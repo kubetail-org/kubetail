@@ -121,6 +121,22 @@ describe('ObjectsList', () => {
     expect(name).toHaveAttribute('title', 'a\\u{200B}b');
   });
 
+  describe('opened on a row far down', () => {
+    const many = Array.from({ length: 200 }, (_, i) => obj(`o${i}`));
+
+    it('starts with the open row in view', () => {
+      show({ rows: many, openUid: 'o150' });
+      expect(row('o150')).toHaveAttribute('aria-current', 'true');
+      expect(screen.queryByText('o0', { selector: '.font-mono' })).toBeNull();
+    });
+
+    // The tab or the search hides it.
+    it('starts at the top when the open row is not among the rows', () => {
+      show({ rows: many, openUid: 'hidden' });
+      expect(row('o0')).toBeInTheDocument();
+    });
+  });
+
   it('counts the rows it shows against those in scope', () => {
     show();
     expect(screen.getByText(/^Showing/)).toHaveTextContent('Showing 2 of 3 pods');
