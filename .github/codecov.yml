@@ -124,6 +124,9 @@ ignore:
   # bundle, which no test runs as. What an answer and a press mean is tested in
   # alerts/.
   - apps/desktop/src-tauri/src/alerts/macos.rs
+  # The macOS tray dot's layer, on a real status bar's button, which no test
+  # has. Which dot to show is tested in tray/dot.rs.
+  - apps/desktop/src-tauri/src/tray/macos.rs
   # The OS glue that registers for wake and network notifications on the
   # system bus or the Win32 API.
   - apps/desktop/src-tauri/src/wake/linux.rs

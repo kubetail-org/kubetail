@@ -114,6 +114,14 @@ type Alert struct {
 	Seq          int64     // its place in the order the alerts committed, from 1
 }
 
+// OpenIncidentsState is the open incidents but baseline ones, as the bell counts
+// them, as the open incidents watch serves it. HighestSeverity is "" when Count
+// is 0.
+type OpenIncidentsState struct {
+	Count           int
+	HighestSeverity Severity
+}
+
 // MonitorTargetCollectionWatchFrame is one frame on the targets watch. Target is
 // nil on the Bookmark.
 type MonitorTargetCollectionWatchFrame struct {

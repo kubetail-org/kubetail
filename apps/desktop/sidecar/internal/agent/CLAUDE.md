@@ -342,7 +342,8 @@ detect](../../../docs/adr/2026-11-28-detect-failures-without-a-model-and-triage-
   A restart takes none; the switch off and a new UID drop it.
 - **An incident alerts once** (`alerted_at`, by `coalesce`), as `alert.go`'s rule says: at its
   first ordinary start, or, with the triage setting on, when its automatic triage fails or is not
-  `DISMISS`. `SubscribeAlertEventFeed` serves it.
+  `DISMISS`. `SubscribeAlertEventFeed` serves it; `WatchOpenIncidentsState` counts the open
+  incidents but a baseline one, as the bell does, for the tray.
 - **A triage is the user's press** (`Monitor.Triage`) **or the setting's** (`setting.go`): its
   first ordinary occurrence and its third queue one in the fold's transaction. Queued per target,
   run through its `Triager` (`monitor/kubetriage`, the one importer of `chat`). The admit and the

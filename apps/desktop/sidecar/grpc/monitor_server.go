@@ -25,16 +25,18 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/monitor/kubesignals"
 )
 
-// AlertFeed is the monitor's alert feed, as the host reads it.
-type AlertFeed interface {
+// MonitorReads is what the host reads of the monitor: its alert feed and the
+// open incidents' state.
+type MonitorReads interface {
 	SubscribeAlertEventFeed(ctx context.Context) (*monitor.Stream[monitor.AlertEventFeedFrame], error)
+	WatchOpenIncidentsState(ctx context.Context) (*monitor.Stream[monitor.OpenIncidentsState], error)
 }
 
-// monitorServer implements monitorpb.MonitorServiceServer; a nil feed ends each
-// stream at once.
+// monitorServer implements monitorpb.MonitorServiceServer; a nil monitor ends
+// each stream at once.
 type monitorServer struct {
 	monitorpb.UnimplementedMonitorServiceServer
-	alerts AlertFeed
+	monitor MonitorReads
 	// streamsCtx ends at shutdown, ending every feed cleanly.
 	streamsCtx context.Context
 }
@@ -43,26 +45,52 @@ type monitorServer struct {
 // cancels, the sidecar shuts down or the feed ends. A monitor that is stopping
 // refuses it Unavailable; a feed that fails ends it Internal.
 func (s *monitorServer) SubscribeAlertEventFeed(_ *monitorpb.SubscribeAlertEventFeedRequest, out monitorpb.MonitorService_SubscribeAlertEventFeedServer) error {
-	if s.alerts == nil {
+	if s.monitor == nil {
 		return nil // clean OK
 	}
-	ctx, cancel := context.WithCancel(out.Context())
-	defer cancel()
-	defer context.AfterFunc(s.streamsCtx, cancel)()
+	return relay(out.Context(), s.streamsCtx, s.monitor.SubscribeAlertEventFeed, toAlertFrame, out.Send)
+}
 
-	feed, err := s.alerts.SubscribeAlertEventFeed(ctx)
+// WatchOpenIncidentsState relays the open incidents' state until the client
+// cancels, the sidecar shuts down or the watch ends, as SubscribeAlertEventFeed
+// relays its feed.
+func (s *monitorServer) WatchOpenIncidentsState(_ *monitorpb.WatchOpenIncidentsStateRequest, out monitorpb.MonitorService_WatchOpenIncidentsStateServer) error {
+	if s.monitor == nil {
+		return nil // clean OK
+	}
+	return relay(out.Context(), s.streamsCtx, s.monitor.WatchOpenIncidentsState, toOpenIncidentsState, out.Send)
+}
+
+// relay opens a monitor stream and sends each of its frames, projected, until
+// the client's ctx or streamsCtx ends. A stream refused is Unavailable; one that
+// fails ends Internal.
+func relay[T, P any](
+	ctx, streamsCtx context.Context,
+	open func(context.Context) (*monitor.Stream[T], error),
+	project func(T) P, send func(P) error,
+) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(streamsCtx, cancel)()
+
+	st, err := open(ctx)
 	if err != nil {
 		return status.Error(codes.Unavailable, err.Error())
 	}
-	for f := range feed.Frames {
-		if err := out.Send(toAlertFrame(f)); err != nil { // coverage:ignore a send fails once the client is gone, whose cancel ends the feed first
+	for f := range st.Frames {
+		if err := send(project(f)); err != nil { // coverage:ignore a send fails once the client is gone, whose cancel ends the stream first
 			return err
 		}
 	}
-	if err := feed.Err(); err != nil {
+	if err := st.Err(); err != nil {
 		return status.Error(codes.Internal, err.Error())
 	}
 	return nil
+}
+
+// toOpenIncidentsState projects the state to the wire.
+func toOpenIncidentsState(s monitor.OpenIncidentsState) *monitorpb.OpenIncidentsState {
+	return &monitorpb.OpenIncidentsState{Count: int32(s.Count), HighestSeverity: string(s.HighestSeverity)}
 }
 
 // toAlertFrame projects a frame to the wire, naming a Kubernetes target's cluster.

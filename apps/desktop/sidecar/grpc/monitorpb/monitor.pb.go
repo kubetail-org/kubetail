@@ -89,7 +89,7 @@ func (x AlertEventFeedFrame_Type) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use AlertEventFeedFrame_Type.Descriptor instead.
 func (AlertEventFeedFrame_Type) EnumDescriptor() ([]byte, []int) {
-	return file_monitor_proto_rawDescGZIP(), []int{1, 0}
+	return file_monitor_proto_rawDescGZIP(), []int{3, 0}
 }
 
 type SubscribeAlertEventFeedRequest struct {
@@ -128,6 +128,99 @@ func (*SubscribeAlertEventFeedRequest) Descriptor() ([]byte, []int) {
 	return file_monitor_proto_rawDescGZIP(), []int{0}
 }
 
+type WatchOpenIncidentsStateRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WatchOpenIncidentsStateRequest) Reset() {
+	*x = WatchOpenIncidentsStateRequest{}
+	mi := &file_monitor_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchOpenIncidentsStateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchOpenIncidentsStateRequest) ProtoMessage() {}
+
+func (x *WatchOpenIncidentsStateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_monitor_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WatchOpenIncidentsStateRequest.ProtoReflect.Descriptor instead.
+func (*WatchOpenIncidentsStateRequest) Descriptor() ([]byte, []int) {
+	return file_monitor_proto_rawDescGZIP(), []int{1}
+}
+
+// OpenIncidentsState is the open incidents but baseline ones, as the bell counts
+// them. One may not have raised its alert yet: with the triage setting on, an
+// incident alerts only once its triage fails or answers other than DISMISS.
+type OpenIncidentsState struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Count int32                  `protobuf:"varint,1,opt,name=count,proto3" json:"count,omitempty"`
+	// The loudest severity among them, as Alert.severity names it; "" when count
+	// is 0.
+	HighestSeverity string `protobuf:"bytes,2,opt,name=highest_severity,json=highestSeverity,proto3" json:"highest_severity,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *OpenIncidentsState) Reset() {
+	*x = OpenIncidentsState{}
+	mi := &file_monitor_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenIncidentsState) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenIncidentsState) ProtoMessage() {}
+
+func (x *OpenIncidentsState) ProtoReflect() protoreflect.Message {
+	mi := &file_monitor_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenIncidentsState.ProtoReflect.Descriptor instead.
+func (*OpenIncidentsState) Descriptor() ([]byte, []int) {
+	return file_monitor_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *OpenIncidentsState) GetCount() int32 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
+func (x *OpenIncidentsState) GetHighestSeverity() string {
+	if x != nil {
+		return x.HighestSeverity
+	}
+	return ""
+}
+
 type AlertEventFeedFrame struct {
 	state         protoimpl.MessageState   `protogen:"open.v1"`
 	Type          AlertEventFeedFrame_Type `protobuf:"varint,1,opt,name=type,proto3,enum=monitor.AlertEventFeedFrame_Type" json:"type,omitempty"`
@@ -138,7 +231,7 @@ type AlertEventFeedFrame struct {
 
 func (x *AlertEventFeedFrame) Reset() {
 	*x = AlertEventFeedFrame{}
-	mi := &file_monitor_proto_msgTypes[1]
+	mi := &file_monitor_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -150,7 +243,7 @@ func (x *AlertEventFeedFrame) String() string {
 func (*AlertEventFeedFrame) ProtoMessage() {}
 
 func (x *AlertEventFeedFrame) ProtoReflect() protoreflect.Message {
-	mi := &file_monitor_proto_msgTypes[1]
+	mi := &file_monitor_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -163,7 +256,7 @@ func (x *AlertEventFeedFrame) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AlertEventFeedFrame.ProtoReflect.Descriptor instead.
 func (*AlertEventFeedFrame) Descriptor() ([]byte, []int) {
-	return file_monitor_proto_rawDescGZIP(), []int{1}
+	return file_monitor_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *AlertEventFeedFrame) GetType() AlertEventFeedFrame_Type {
@@ -202,7 +295,7 @@ type Alert struct {
 
 func (x *Alert) Reset() {
 	*x = Alert{}
-	mi := &file_monitor_proto_msgTypes[2]
+	mi := &file_monitor_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -214,7 +307,7 @@ func (x *Alert) String() string {
 func (*Alert) ProtoMessage() {}
 
 func (x *Alert) ProtoReflect() protoreflect.Message {
-	mi := &file_monitor_proto_msgTypes[2]
+	mi := &file_monitor_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -227,7 +320,7 @@ func (x *Alert) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Alert.ProtoReflect.Descriptor instead.
 func (*Alert) Descriptor() ([]byte, []int) {
-	return file_monitor_proto_rawDescGZIP(), []int{2}
+	return file_monitor_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Alert) GetIncidentId() string {
@@ -305,7 +398,11 @@ var File_monitor_proto protoreflect.FileDescriptor
 const file_monitor_proto_rawDesc = "" +
 	"\n" +
 	"\rmonitor.proto\x12\amonitor\" \n" +
-	"\x1eSubscribeAlertEventFeedRequest\"\xa9\x01\n" +
+	"\x1eSubscribeAlertEventFeedRequest\" \n" +
+	"\x1eWatchOpenIncidentsStateRequest\"U\n" +
+	"\x12OpenIncidentsState\x12\x14\n" +
+	"\x05count\x18\x01 \x01(\x05R\x05count\x12)\n" +
+	"\x10highest_severity\x18\x02 \x01(\tR\x0fhighestSeverity\"\xa9\x01\n" +
 	"\x13AlertEventFeedFrame\x125\n" +
 	"\x04type\x18\x01 \x01(\x0e2!.monitor.AlertEventFeedFrame.TypeR\x04type\x12$\n" +
 	"\x05alert\x18\x02 \x01(\v2\x0e.monitor.AlertR\x05alert\"5\n" +
@@ -327,9 +424,10 @@ const file_monitor_proto_rawDesc = "" +
 	"\x12alerted_at_unix_ms\x18\t \x01(\x03R\x0falertedAtUnixMs\x12\x1b\n" +
 	"\talert_seq\x18\n" +
 	" \x01(\x03R\balertSeqB\r\n" +
-	"\v_cluster_id2t\n" +
+	"\v_cluster_id2\xd7\x01\n" +
 	"\x0eMonitorService\x12b\n" +
-	"\x17SubscribeAlertEventFeed\x12'.monitor.SubscribeAlertEventFeedRequest\x1a\x1c.monitor.AlertEventFeedFrame0\x01BFZDgithub.com/kubetail-org/kubetail/apps/desktop/sidecar/grpc/monitorpbb\x06proto3"
+	"\x17SubscribeAlertEventFeed\x12'.monitor.SubscribeAlertEventFeedRequest\x1a\x1c.monitor.AlertEventFeedFrame0\x01\x12a\n" +
+	"\x17WatchOpenIncidentsState\x12'.monitor.WatchOpenIncidentsStateRequest\x1a\x1b.monitor.OpenIncidentsState0\x01BFZDgithub.com/kubetail-org/kubetail/apps/desktop/sidecar/grpc/monitorpbb\x06proto3"
 
 var (
 	file_monitor_proto_rawDescOnce sync.Once
@@ -344,20 +442,24 @@ func file_monitor_proto_rawDescGZIP() []byte {
 }
 
 var file_monitor_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_monitor_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_monitor_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_monitor_proto_goTypes = []any{
 	(AlertEventFeedFrame_Type)(0),          // 0: monitor.AlertEventFeedFrame.Type
 	(*SubscribeAlertEventFeedRequest)(nil), // 1: monitor.SubscribeAlertEventFeedRequest
-	(*AlertEventFeedFrame)(nil),            // 2: monitor.AlertEventFeedFrame
-	(*Alert)(nil),                          // 3: monitor.Alert
+	(*WatchOpenIncidentsStateRequest)(nil), // 2: monitor.WatchOpenIncidentsStateRequest
+	(*OpenIncidentsState)(nil),             // 3: monitor.OpenIncidentsState
+	(*AlertEventFeedFrame)(nil),            // 4: monitor.AlertEventFeedFrame
+	(*Alert)(nil),                          // 5: monitor.Alert
 }
 var file_monitor_proto_depIdxs = []int32{
 	0, // 0: monitor.AlertEventFeedFrame.type:type_name -> monitor.AlertEventFeedFrame.Type
-	3, // 1: monitor.AlertEventFeedFrame.alert:type_name -> monitor.Alert
+	5, // 1: monitor.AlertEventFeedFrame.alert:type_name -> monitor.Alert
 	1, // 2: monitor.MonitorService.SubscribeAlertEventFeed:input_type -> monitor.SubscribeAlertEventFeedRequest
-	2, // 3: monitor.MonitorService.SubscribeAlertEventFeed:output_type -> monitor.AlertEventFeedFrame
-	3, // [3:4] is the sub-list for method output_type
-	2, // [2:3] is the sub-list for method input_type
+	2, // 3: monitor.MonitorService.WatchOpenIncidentsState:input_type -> monitor.WatchOpenIncidentsStateRequest
+	4, // 4: monitor.MonitorService.SubscribeAlertEventFeed:output_type -> monitor.AlertEventFeedFrame
+	3, // 5: monitor.MonitorService.WatchOpenIncidentsState:output_type -> monitor.OpenIncidentsState
+	4, // [4:6] is the sub-list for method output_type
+	2, // [2:4] is the sub-list for method input_type
 	2, // [2:2] is the sub-list for extension type_name
 	2, // [2:2] is the sub-list for extension extendee
 	0, // [0:2] is the sub-list for field type_name
@@ -368,14 +470,14 @@ func file_monitor_proto_init() {
 	if File_monitor_proto != nil {
 		return
 	}
-	file_monitor_proto_msgTypes[2].OneofWrappers = []any{}
+	file_monitor_proto_msgTypes[4].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_monitor_proto_rawDesc), len(file_monitor_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   3,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

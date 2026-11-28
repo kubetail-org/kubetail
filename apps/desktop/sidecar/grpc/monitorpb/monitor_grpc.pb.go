@@ -40,6 +40,7 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	MonitorService_SubscribeAlertEventFeed_FullMethodName = "/monitor.MonitorService/SubscribeAlertEventFeed"
+	MonitorService_WatchOpenIncidentsState_FullMethodName = "/monitor.MonitorService/WatchOpenIncidentsState"
 )
 
 // MonitorServiceClient is the client API for MonitorService service.
@@ -47,13 +48,16 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
 // MonitorService carries what the monitor raises to the native host, which shows
-// it as an OS notification with no window open. The webview reads the monitor
-// over GraphQL.
+// it as an OS notification and on the tray icon with no window open. The webview
+// reads the monitor over GraphQL.
 type MonitorServiceClient interface {
 	// SubscribeAlertEventFeed sends the retained alerts in the order they
 	// committed, then one Bookmark, then each alert as it is raised, so alert_seq
 	// only grows on a stream. The feed retains the newest 100.
 	SubscribeAlertEventFeed(ctx context.Context, in *SubscribeAlertEventFeedRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[AlertEventFeedFrame], error)
+	// WatchOpenIncidentsState sends the open incidents' state at once, then again
+	// on each change to it. Each frame is the whole state.
+	WatchOpenIncidentsState(ctx context.Context, in *WatchOpenIncidentsStateRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[OpenIncidentsState], error)
 }
 
 type monitorServiceClient struct {
@@ -83,18 +87,40 @@ func (c *monitorServiceClient) SubscribeAlertEventFeed(ctx context.Context, in *
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type MonitorService_SubscribeAlertEventFeedClient = grpc.ServerStreamingClient[AlertEventFeedFrame]
 
+func (c *monitorServiceClient) WatchOpenIncidentsState(ctx context.Context, in *WatchOpenIncidentsStateRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[OpenIncidentsState], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &MonitorService_ServiceDesc.Streams[1], MonitorService_WatchOpenIncidentsState_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[WatchOpenIncidentsStateRequest, OpenIncidentsState]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type MonitorService_WatchOpenIncidentsStateClient = grpc.ServerStreamingClient[OpenIncidentsState]
+
 // MonitorServiceServer is the server API for MonitorService service.
 // All implementations must embed UnimplementedMonitorServiceServer
 // for forward compatibility.
 //
 // MonitorService carries what the monitor raises to the native host, which shows
-// it as an OS notification with no window open. The webview reads the monitor
-// over GraphQL.
+// it as an OS notification and on the tray icon with no window open. The webview
+// reads the monitor over GraphQL.
 type MonitorServiceServer interface {
 	// SubscribeAlertEventFeed sends the retained alerts in the order they
 	// committed, then one Bookmark, then each alert as it is raised, so alert_seq
 	// only grows on a stream. The feed retains the newest 100.
 	SubscribeAlertEventFeed(*SubscribeAlertEventFeedRequest, grpc.ServerStreamingServer[AlertEventFeedFrame]) error
+	// WatchOpenIncidentsState sends the open incidents' state at once, then again
+	// on each change to it. Each frame is the whole state.
+	WatchOpenIncidentsState(*WatchOpenIncidentsStateRequest, grpc.ServerStreamingServer[OpenIncidentsState]) error
 	mustEmbedUnimplementedMonitorServiceServer()
 }
 
@@ -107,6 +133,9 @@ type UnimplementedMonitorServiceServer struct{}
 
 func (UnimplementedMonitorServiceServer) SubscribeAlertEventFeed(*SubscribeAlertEventFeedRequest, grpc.ServerStreamingServer[AlertEventFeedFrame]) error {
 	return status.Errorf(codes.Unimplemented, "method SubscribeAlertEventFeed not implemented")
+}
+func (UnimplementedMonitorServiceServer) WatchOpenIncidentsState(*WatchOpenIncidentsStateRequest, grpc.ServerStreamingServer[OpenIncidentsState]) error {
+	return status.Errorf(codes.Unimplemented, "method WatchOpenIncidentsState not implemented")
 }
 func (UnimplementedMonitorServiceServer) mustEmbedUnimplementedMonitorServiceServer() {}
 func (UnimplementedMonitorServiceServer) testEmbeddedByValue()                        {}
@@ -140,6 +169,17 @@ func _MonitorService_SubscribeAlertEventFeed_Handler(srv interface{}, stream grp
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type MonitorService_SubscribeAlertEventFeedServer = grpc.ServerStreamingServer[AlertEventFeedFrame]
 
+func _MonitorService_WatchOpenIncidentsState_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(WatchOpenIncidentsStateRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(MonitorServiceServer).WatchOpenIncidentsState(m, &grpc.GenericServerStream[WatchOpenIncidentsStateRequest, OpenIncidentsState]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type MonitorService_WatchOpenIncidentsStateServer = grpc.ServerStreamingServer[OpenIncidentsState]
+
 // MonitorService_ServiceDesc is the grpc.ServiceDesc for MonitorService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -151,6 +191,11 @@ var MonitorService_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "SubscribeAlertEventFeed",
 			Handler:       _MonitorService_SubscribeAlertEventFeed_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "WatchOpenIncidentsState",
+			Handler:       _MonitorService_WatchOpenIncidentsState_Handler,
 			ServerStreams: true,
 		},
 	},

@@ -12,11 +12,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! System tray menu + the gRPC auth-state watch that keeps the account section
-//! live. The pure account-section logic lives in [`account_menu`]; installing
-//! the tray icon and starting the watch is wiring, in `app.rs`.
+//! System tray menu + the gRPC watches that keep it live: the auth state for
+//! the account section, the open incidents for the icon's dot. The pure
+//! account-section logic lives in [`account_menu`], the dot's in [`dot`] and
+//! its drawing off macOS in [`icon`]; installing the tray icon and starting the
+//! watches is wiring, in `app.rs`.
 
 pub mod account_menu;
+pub mod dot;
+#[cfg(any(test, not(target_os = "macos")))]
+pub mod icon;
+#[cfg(target_os = "macos")]
+pub mod macos;
 
 use std::future::Future;
 use std::time::Duration;
@@ -25,14 +32,16 @@ use tauri::async_runtime::JoinHandle;
 use tauri::menu::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem, SubmenuBuilder};
 use tauri::{AppHandle, Manager, Runtime};
 
+use crate::services::sidecar::SidecarService;
 use crate::state::AppState;
 use account_menu::{
     account_snapshot_from, build_account_descriptor, AccountMenuDescriptor, ACCOUNT_LOGIN_ID,
     ACCOUNT_LOGOUT_ID, ACCOUNT_SETTINGS_ID,
 };
+use dot::{dot_for, Dot};
 
-/// Latest account-watch snapshot; `None` renders as SignedOut until the stream
-/// delivers. Plain `std::sync::Mutex` — no `.await` is ever held under the
+/// Latest watch snapshots; an account of `None` renders as SignedOut until the
+/// stream delivers. Plain `std::sync::Mutex` — no `.await` is ever held under the
 /// lock.
 #[derive(Default)]
 pub(crate) struct TraySnapshots {
@@ -190,86 +199,114 @@ pub fn current_tray_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R
 }
 
 /// Supervises the gRPC auth-state watch for the app's lifetime, until
-/// [`AppState::shutdown`] is cancelled. First frame is a full snapshot; failed
-/// opens retry with capped backoff; a stream that ends after delivering data
-/// reconnects promptly, one that ends without data backs off (no busy-loop).
-/// `rebuild` redraws the menu after each snapshot: `app.rs` swaps it on the
-/// real tray.
+/// [`AppState::shutdown`] is cancelled, as [`follow`] does. `rebuild` redraws
+/// the menu after each snapshot: `app.rs` swaps it on the real tray.
 pub fn watch_auth_state<R: Runtime>(
     app: AppHandle<R>,
     rebuild: impl Fn(&AppHandle<R>) + Send + 'static,
 ) -> impl Future<Output = ()> {
+    let open = SidecarService::watch_auth_state;
+    follow(app, "auth-state tray", open, move |app, auth_state| {
+        app.state::<AppState>()
+            .tray
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .account = Some(account_snapshot_from(&auth_state));
+        rebuild(app);
+    })
+}
+
+/// Supervises the gRPC open incidents' state watch for the app's lifetime, as
+/// [`follow`] does. `redraw` draws the icon with a dot, or none, and answers
+/// whether it drew: `app.rs` draws it on the real tray. The dot stays as it was
+/// while the watch is down.
+pub fn watch_open_incidents<R: Runtime>(
+    app: AppHandle<R>,
+    redraw: impl Fn(&AppHandle<R>, Option<Dot>) -> bool + Send + 'static,
+) -> impl Future<Output = ()> {
+    let open = SidecarService::watch_open_incidents_state;
+    // The icon starts with no dot. A draw that failed is tried again on the
+    // next frame, since only a drawn dot is recorded.
+    let mut drawn = None;
+    follow(app, "open-incidents tray", open, move |app, open| {
+        let dot = dot_for(&open);
+        if dot != drawn && redraw(app, dot) {
+            drawn = dot;
+        }
+    })
+}
+
+/// Follows a server-streamed watch the sidecar serves, handing each frame to
+/// `take`, until [`AppState::shutdown`] is cancelled. Failed opens retry with
+/// capped backoff; a stream that ends after delivering data reconnects
+/// promptly, one that ends without data backs off (no busy-loop). `name` leads
+/// each log line.
+async fn follow<R: Runtime, T>(
+    app: AppHandle<R>,
+    name: &'static str,
+    open: impl AsyncFn(&SidecarService) -> crate::error::Result<tonic::Streaming<T>>,
+    mut take: impl FnMut(&AppHandle<R>, T),
+) {
     /// First retry delay; doubles each failure up to `MAX_BACKOFF`.
     const BASE_BACKOFF: Duration = Duration::from_millis(500);
     const MAX_BACKOFF: Duration = Duration::from_secs(10);
 
-    async move {
-        let shutdown = app.state::<AppState>().shutdown.clone();
-        let mut backoff = BASE_BACKOFF;
-        loop {
-            let state = app.state::<AppState>();
-            let open = tokio::select! {
-                biased;
-                _ = shutdown.cancelled() => return,
-                open = state.sidecar.watch_auth_state() => open,
-            };
+    let state = app.state::<AppState>();
+    let mut backoff = BASE_BACKOFF;
+    loop {
+        let opened = tokio::select! {
+            biased;
+            _ = state.shutdown.cancelled() => return,
+            opened = open(&state.sidecar) => opened,
+        };
 
-            let delay = match open {
-                Ok(mut stream) => {
-                    let mut saw_snapshot = false;
-                    loop {
-                        let msg = tokio::select! {
-                            biased;
-                            _ = shutdown.cancelled() => return,
-                            msg = stream.message() => msg,
-                        };
-                        match msg {
-                            Ok(Some(auth_state)) => {
-                                saw_snapshot = true;
-                                {
-                                    let app_state = app.state::<AppState>();
-                                    app_state
-                                        .tray
-                                        .lock()
-                                        .unwrap_or_else(|p| p.into_inner())
-                                        .account = Some(account_snapshot_from(&auth_state));
-                                }
-                                rebuild(&app);
-                            }
-                            Ok(None) => break,
-                            Err(err) => {
-                                tracing::warn!(%err, "auth-state tray watch stream error");
-                                break;
-                            }
+        let delay = match opened {
+            Ok(mut stream) => {
+                let mut saw_snapshot = false;
+                loop {
+                    let msg = tokio::select! {
+                        biased;
+                        _ = state.shutdown.cancelled() => return,
+                        msg = stream.message() => msg,
+                    };
+                    match msg {
+                        Ok(Some(frame)) => {
+                            saw_snapshot = true;
+                            take(&app, frame);
+                        }
+                        Ok(None) => break,
+                        Err(err) => {
+                            tracing::warn!(%err, "{name} watch stream error");
+                            break;
                         }
                     }
-                    if saw_snapshot {
-                        backoff = BASE_BACKOFF;
-                        tracing::info!("auth-state tray watch ended; reconnecting");
-                        BASE_BACKOFF
-                    } else {
-                        tracing::warn!(
-                            ?backoff,
-                            "auth-state watch ended before any snapshot; backing off"
-                        );
-                        let delay = backoff;
-                        backoff = (backoff * 2).min(MAX_BACKOFF);
-                        delay
-                    }
                 }
-                Err(err) => {
-                    tracing::warn!(%err, ?backoff, "auth-state tray watch failed; retrying");
+                if saw_snapshot {
+                    backoff = BASE_BACKOFF;
+                    tracing::info!("{name} watch ended; reconnecting");
+                    BASE_BACKOFF
+                } else {
+                    tracing::warn!(
+                        ?backoff,
+                        "{name} watch ended before any snapshot; backing off"
+                    );
                     let delay = backoff;
                     backoff = (backoff * 2).min(MAX_BACKOFF);
                     delay
                 }
-            };
-
-            tokio::select! {
-                biased;
-                _ = shutdown.cancelled() => return,
-                _ = tokio::time::sleep(delay) => {}
             }
+            Err(err) => {
+                tracing::warn!(%err, ?backoff, "{name} watch failed; retrying");
+                let delay = backoff;
+                backoff = (backoff * 2).min(MAX_BACKOFF);
+                delay
+            }
+        };
+
+        tokio::select! {
+            biased;
+            _ = state.shutdown.cancelled() => return,
+            _ = tokio::time::sleep(delay) => {}
         }
     }
 }
@@ -279,7 +316,7 @@ mod tests {
     use super::*;
     use crate::logging::{capture_thread, captured};
     use crate::services::sidecar::testutil::FakeGrpc;
-    use crate::services::sidecar::{AuthState, Identity, SidecarService};
+    use crate::services::sidecar::{AuthState, Identity, OpenIncidentsState};
     use crate::testutil::{mock_app, window, Scratch};
 
     #[test]
@@ -399,6 +436,58 @@ mod tests {
         let out = capture.text();
         assert!(out.contains("auth-state tray watch stream error"), "{out}");
         assert!(out.contains("ended before any snapshot"), "{out}");
+    }
+
+    /// The icon is redrawn when the dot changes, and not for a frame that
+    /// leaves the drawn dot as it was; a draw that failed is tried again on the
+    /// next frame.
+    #[tokio::test]
+    async fn the_open_incidents_watch_redraws_the_icon_as_its_dot_changes() {
+        let open = |count, severity: &str| {
+            Ok(OpenIncidentsState {
+                count,
+                highest_severity: severity.into(),
+            })
+        };
+        let frames = vec![
+            open(1, "critical"),
+            open(2, "critical"),
+            open(3, "critical"),
+            open(0, ""),
+        ];
+        let served = FakeGrpc {
+            open_incidents: frames,
+            ..FakeGrpc::default()
+        }
+        .serve();
+        let scratch = Scratch::new();
+        let app = mock_app(
+            scratch.path(),
+            SidecarService::dialing(served.endpoint.clone()),
+        );
+        let (redrawn, mut redraws) = tokio::sync::mpsc::unbounded_channel();
+        let failed_once = std::sync::atomic::AtomicBool::new(false);
+
+        let watch = tokio::spawn(watch_open_incidents(app.handle().clone(), move |_, dot| {
+            redrawn.send(dot).unwrap();
+            // The first draw fails.
+            failed_once.swap(true, std::sync::atomic::Ordering::Relaxed)
+        }));
+        let mut next = async || {
+            tokio::time::timeout(Duration::from_secs(30), redraws.recv())
+                .await
+                .expect("a redraw")
+                .unwrap()
+        };
+        let drawn = [next().await, next().await, next().await];
+        app.state::<AppState>().shutdown.cancel();
+        watch.await.unwrap();
+
+        assert_eq!(
+            drawn,
+            [Some(Dot::Critical), Some(Dot::Critical), None],
+            "the failed draw is tried again, then the third critical frame draws nothing"
+        );
     }
 
     #[test]

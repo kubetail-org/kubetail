@@ -24,5 +24,5 @@ pub mod testutil;
 pub use graphql::GraphqlResponse;
 #[cfg(test)]
 pub use grpc::Identity;
-pub use grpc::{alert_event_feed_frame, Alert, AlertEventFeedFrame, AuthState};
+pub use grpc::{alert_event_feed_frame, Alert, AlertEventFeedFrame, AuthState, OpenIncidentsState};
 pub use service::SidecarService;
