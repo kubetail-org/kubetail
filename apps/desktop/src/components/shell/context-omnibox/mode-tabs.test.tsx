@@ -59,10 +59,21 @@ describe('ModeTabs', () => {
       expect(link).toHaveAttribute('aria-label', name);
       expect(link.textContent).toBe('');
       expect(link.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
-      // The 15px icon with 12px each side, 28px tall.
-      expect(link).toHaveClass('px-3', 'h-7', 'rounded-full');
+      expect(link).toHaveClass('size-7', 'rounded-full');
       expect(link).not.toHaveClass('flex-1');
     });
+  });
+
+  it('widens the active tab into a pill and fades the inactive one', async () => {
+    await renderWithRouter(buildTree(), '/chat');
+    const chat = screen.getByRole('link', { name: 'Chat' });
+    const dashboard = screen.getByRole('link', { name: 'Dashboard' });
+    expect(chat).toHaveAttribute('data-status', 'active');
+    expect(dashboard).not.toHaveAttribute('data-status', 'active');
+    [chat, dashboard].forEach((link) => {
+      expect(link).toHaveClass('data-[status=active]:w-10', 'text-foreground/50');
+    });
+    expect(screen.getByRole('navigation', { name: 'View' })).toHaveClass('gap-0');
   });
 
   it('sits in a nav named for the view', async () => {

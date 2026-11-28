@@ -13,8 +13,10 @@
 // limitations under the License.
 
 // The omnibox's Chat/Dashboard tabs: a muted track holding two icon tabs, each named in its
-// tooltip, the active one white. Router links, not local state, so each mode is a real
-// deep-linkable route; the active one is styled off the router's `data-status`.
+// tooltip. The active one is a wide white pill; the inactive one a faded 28px circle flush
+// against it, so the pill reads as the switch's position. Router links, not local state, so
+// each mode is a real deep-linkable route; the active one is styled off the router's
+// `data-status`.
 import { Tooltip, TooltipContent, TooltipTrigger } from '@kubetail/ui/elements/tooltip';
 import { cn } from '@kubetail/ui/lib/utils';
 import { Link } from '@tanstack/react-router';
@@ -24,16 +26,27 @@ import type { LucideIcon } from 'lucide-react';
 import { APP_BAR_CAPSULE_CLASS } from '@/lib/control-style';
 
 const TAB_CLASS = cn(
-  'flex h-7 items-center justify-center rounded-full px-3',
-  'text-muted-foreground transition-colors hover:text-foreground',
-  'data-[status=active]:bg-background data-[status=active]:text-foreground data-[status=active]:shadow-pill',
+  'flex size-7 items-center justify-center rounded-full',
+  'text-foreground/50 hover:text-foreground',
+  'transition-[width,background-color,color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
+  'data-[status=active]:w-10 data-[status=active]:bg-background data-[status=active]:text-foreground data-[status=active]:shadow-pill',
 );
 
-function Tab({ to, label, icon: Icon }: { to: '/chat' | '/dashboard'; label: string; icon: LucideIcon }) {
+function Tab({
+  to,
+  label,
+  icon: Icon,
+  className,
+}: {
+  to: '/chat' | '/dashboard';
+  label: string;
+  icon: LucideIcon;
+  className?: string;
+}) {
   return (
     <Tooltip>
-      <TooltipTrigger render={<Link to={to} aria-label={label} className={TAB_CLASS} />}>
-        <Icon className="size-3.75" aria-hidden />
+      <TooltipTrigger render={<Link to={to} aria-label={label} className={cn(TAB_CLASS, className)} />}>
+        <Icon className="size-4" aria-hidden />
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>
@@ -43,8 +56,9 @@ function Tab({ to, label, icon: Icon }: { to: '/chat' | '/dashboard'; label: str
 // The omnibox lays the track out and gives it its hit area.
 export function ModeTabs({ className }: { className?: string }) {
   return (
-    <nav aria-label="View" className={cn(APP_BAR_CAPSULE_CLASS, className)}>
-      <Tab to="/chat" label="Chat" icon={MessageCircle} />
+    <nav aria-label="View" className={cn(APP_BAR_CAPSULE_CLASS, 'gap-0', className)}>
+      {/* The speech bubble's tail weighs it down; lifting it half a pixel centres it by eye. */}
+      <Tab to="/chat" label="Chat" icon={MessageCircle} className="pb-px" />
       <Tab to="/dashboard" label="Dashboard" icon={LayoutDashboard} />
     </nav>
   );
