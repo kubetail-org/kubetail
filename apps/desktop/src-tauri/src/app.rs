@@ -232,7 +232,8 @@ pub fn run() {
         logging::process_subscriber(std::io::stderr, ansi, logging::env_filter());
     subscriber.init();
 
-    // Alerts raised before this are in the bell, not notified.
+    // With no handled alert stored, alerts raised before this are in the
+    // bell, not notified.
     let launched_at_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| {
@@ -327,10 +328,12 @@ pub fn run() {
             #[cfg(not(target_os = "macos"))]
             crate::alerts::listen_for_presses(app.handle());
             let handle = app.handle().clone();
-            let alerts =
-                crate::alerts::watch(app.handle().clone(), launched_at_ms, move |notice| {
-                    crate::alerts::show(&handle, notice)
-                });
+            let alerts = crate::alerts::watch(
+                app.handle().clone(),
+                launched_at_ms,
+                crate::alerts::handled::path(&folders),
+                move |notice| crate::alerts::show(&handle, notice),
+            );
             tauri::async_runtime::spawn(alerts);
 
             #[cfg(any(target_os = "macos", windows))]

@@ -17,8 +17,11 @@
 //! text around names a target returned, stripped and bounded here. macOS sends
 //! through its notification center (`macos.rs`), Windows and Linux through
 //! `tauri-plugin-notification`, which no window is granted. Each reports a
-//! press, which [`pressed`] hands a window.
+//! press, which [`pressed`] hands a window. The highest `alert_seq` handled
+//! is kept in `<state>/alerts.json` (`handled.rs`), so a launch shows what
+//! committed while the app was closed or quitting.
 
+pub mod handled;
 #[cfg(target_os = "macos")]
 pub mod macos;
 mod permission;
@@ -26,6 +29,7 @@ mod permission;
 #[cfg(not(target_os = "macos"))]
 use std::collections::VecDeque;
 use std::future::Future;
+use std::path::{Path, PathBuf};
 #[cfg(not(target_os = "macos"))]
 use std::sync::Mutex;
 use std::time::Duration;
@@ -90,38 +94,108 @@ pub fn alert_body(alert: &Alert) -> String {
 }
 
 /// What the listener keeps across its streams: when the host launched, the
-/// highest `alert_seq` it has handled, and the group it is filling.
+/// highest `alert_seq` an earlier run handled, the highest this run has seen,
+/// and the group it is filling.
 struct Groups {
     launched_at_ms: i64,
-    handled: i64,
+    /// Read from `alerts.json` at launch. `None` on a first launch, or once a
+    /// snapshot shows it is stale: the launch is then the cut instead.
+    earlier: Option<i64>,
+    seen: i64,
+    /// The highest `alert_seq` of the snapshot being read, 0 for none.
+    snapshot_highest: i64,
+    /// What `alerts.json` holds, as far as this run knows.
+    saved: Option<i64>,
     group: Vec<Alert>,
     summaries: u64,
 }
 
 impl Groups {
-    fn new(launched_at_ms: i64) -> Self {
+    fn new(launched_at_ms: i64, earlier: Option<i64>) -> Self {
         Self {
             launched_at_ms,
-            handled: 0,
+            earlier,
+            seen: 0,
+            snapshot_highest: 0,
+            saved: earlier,
             group: Vec::new(),
             summaries: 0,
         }
     }
 
-    /// Takes `alert` into the group, `false` for one handled already or raised
-    /// before the launch. Taken, it is handled. A stream sends in commit order,
-    /// so every alert at or below the highest handled was handled, on this
-    /// stream or an earlier one.
-    fn take(&mut self, alert: Alert) -> bool {
-        if alert.alert_seq <= self.handled {
+    /// Stores [`Groups::handled_seq`] at `path` when it differs from what was
+    /// last stored. A failed write is retried at the next group.
+    fn save(&mut self, path: &Path) {
+        let seq = self.handled_seq();
+        if self.saved == Some(seq) {
+            return;
+        }
+        match handled::write(path, seq) {
+            Ok(()) => self.saved = Some(seq),
+            Err(err) => tracing::warn!(%err, "failed to store the handled alert"),
+        }
+    }
+
+    /// Marks `alert` seen, `false` for one seen already. A stream sends in
+    /// commit order, so every alert at or below the highest seen was seen, on
+    /// this stream or an earlier one.
+    fn see(&mut self, alert: &Alert) -> bool {
+        if alert.alert_seq <= self.seen {
             return false;
         }
-        self.handled = alert.alert_seq;
-        if alert.alerted_at_unix_ms < self.launched_at_ms {
+        self.seen = alert.alert_seq;
+        true
+    }
+
+    /// Takes a snapshot's `alert` into the group, unless seen already. What an
+    /// earlier run handled stays until [`Groups::end_snapshot`], which knows
+    /// whether the stored value stands.
+    fn take_snapshot(&mut self, alert: Alert) {
+        self.snapshot_highest = self.snapshot_highest.max(alert.alert_seq);
+        if self.see(&alert) {
+            self.group.push(alert);
+        }
+    }
+
+    /// Takes a live `alert` into the group, `false` for one seen already or
+    /// handled by an earlier run.
+    fn take(&mut self, alert: Alert) -> bool {
+        if !self.see(&alert) || self.handled_earlier(&alert) {
             return false;
         }
         self.group.push(alert);
         true
+    }
+
+    /// Whether an earlier run handled `alert`: numbered at or below what it
+    /// stored, or, with nothing stored, raised before this launch.
+    fn handled_earlier(&self, alert: &Alert) -> bool {
+        match self.earlier {
+            Some(seq) => alert.alert_seq <= seq,
+            None => alert.alerted_at_unix_ms < self.launched_at_ms,
+        }
+    }
+
+    /// Ends a snapshot's group, dropping what an earlier run handled.
+    /// `complete` when its Bookmark ended it. Numbering never goes back within
+    /// one `app.db`, so a complete snapshot below the stored value means
+    /// `app.db` was replaced or the stored alerts' incidents are gone: either
+    /// way the launch is then the cut.
+    fn end_snapshot(&mut self, complete: bool) -> Vec<Notice> {
+        let highest = std::mem::take(&mut self.snapshot_highest);
+        if complete && self.earlier.is_some_and(|seq| highest < seq) {
+            self.earlier = None;
+        }
+        let mut group = std::mem::take(&mut self.group);
+        group.retain(|alert| !self.handled_earlier(alert));
+        self.group = group;
+        self.end()
+    }
+
+    /// The highest `alert_seq` handled by this run or an earlier one: what the
+    /// next launch reads.
+    fn handled_seq(&self) -> i64 {
+        self.seen.max(self.earlier.unwrap_or(0))
     }
 
     /// Ends the group: a notice for each of its first [`MAX_SHOWN`] alerts,
@@ -161,14 +235,23 @@ enum Relayed {
     Ended { bookmarked: bool },
 }
 
+/// Shows `notices`, then stores what is handled at `store`: a crash between the
+/// two shows a group again rather than losing it.
+fn show_group(notices: Vec<Notice>, show: &impl Fn(Notice), groups: &mut Groups, store: &Path) {
+    notices.into_iter().for_each(show);
+    groups.save(store);
+}
+
 /// Relays one stream into groups and shows each as it ends. The snapshot is one
 /// group, ended by its Bookmark; after it, an alert opens a group that takes
 /// every alert of the next `window`. The group open when the stream ends is
-/// shown as it stands.
+/// shown as it stands. After each group, the handled `alert_seq` is stored at
+/// `store`.
 async fn relay<S>(
     frames: &mut S,
     groups: &mut Groups,
     window: Duration,
+    store: &Path,
     shutdown: &CancellationToken,
     show: &impl Fn(Notice),
 ) -> Relayed
@@ -183,7 +266,7 @@ where
             _ = shutdown.cancelled() => return Relayed::Shutdown,
             _ = tokio::time::sleep_until(closes.unwrap_or_else(Instant::now)), if closes.is_some() => {
                 closes = None;
-                groups.end().into_iter().for_each(show);
+                show_group(groups.end(), show, groups, store);
                 continue;
             }
             frame = frames.next() => frame,
@@ -199,29 +282,38 @@ where
         match frame.r#type() {
             FrameType::Bookmark => {
                 bookmarked = true;
-                groups.end().into_iter().for_each(show);
+                show_group(groups.end_snapshot(true), show, groups, store);
             }
             FrameType::Alert => {
                 let Some(alert) = frame.alert else { continue };
-                if groups.take(alert) && bookmarked && closes.is_none() {
+                if !bookmarked {
+                    groups.take_snapshot(alert);
+                } else if groups.take(alert) && closes.is_none() {
                     closes = Some(Instant::now() + window);
                 }
             }
             FrameType::Unspecified => {}
         }
     }
-    groups.end().into_iter().for_each(show);
+    let notices = if bookmarked {
+        groups.end()
+    } else {
+        groups.end_snapshot(false)
+    };
+    show_group(notices, show, groups, store);
     Relayed::Ended { bookmarked }
 }
 
 /// Listens to the sidecar's alert feed for the app's lifetime, until
-/// [`AppState::shutdown`] is cancelled, showing each alert raised from
-/// `launched_at_ms` on through `show`, once in this process. A feed that ends
-/// after its Bookmark reopens at once, one that fails before it with capped
-/// backoff.
+/// [`AppState::shutdown`] is cancelled, showing through `show` each alert no
+/// run has handled, once. What runs have handled is the `alert_seq` stored at
+/// `store`; with none stored, it is every alert raised before
+/// `launched_at_ms`. A feed that ends after its Bookmark reopens at once, one
+/// that fails before it with capped backoff.
 pub fn watch<R: Runtime>(
     app: AppHandle<R>,
     launched_at_ms: i64,
+    store: PathBuf,
     show: impl Fn(Notice) + Send + 'static,
 ) -> impl Future<Output = ()> {
     /// First retry delay; doubles each failure up to `MAX_BACKOFF`.
@@ -230,7 +322,7 @@ pub fn watch<R: Runtime>(
 
     async move {
         let shutdown = app.state::<AppState>().shutdown.clone();
-        let mut groups = Groups::new(launched_at_ms);
+        let mut groups = Groups::new(launched_at_ms, handled::read(&store));
         let mut backoff = BASE_BACKOFF;
         loop {
             let state = app.state::<AppState>();
@@ -241,7 +333,15 @@ pub fn watch<R: Runtime>(
             };
             let bookmarked = match open {
                 Ok(mut frames) => {
-                    match relay(&mut frames, &mut groups, GROUP_WINDOW, &shutdown, &show).await {
+                    let relayed = relay(
+                        &mut frames,
+                        &mut groups,
+                        GROUP_WINDOW,
+                        &store,
+                        &shutdown,
+                        &show,
+                    );
+                    match relayed.await {
                         Relayed::Shutdown => return,
                         Relayed::Ended { bookmarked } => bookmarked,
                     }
@@ -438,6 +538,11 @@ mod tests {
         }
     }
 
+    /// Where a test's listener stores the handled `alert_seq`.
+    fn store_path(scratch: &Scratch) -> PathBuf {
+        scratch.path().join("state").join("alerts.json")
+    }
+
     type Sent = tokio::sync::mpsc::UnboundedSender<Result<AlertEventFeedFrame, tonic::Status>>;
 
     /// A stream the test feeds frame by frame; dropping the sender ends it.
@@ -582,7 +687,7 @@ mod tests {
     /// six counts one.
     #[test]
     fn a_group_shows_five_then_a_summary() {
-        let mut groups = Groups::new(0);
+        let mut groups = Groups::new(0, None);
         for n in 0..40 {
             assert!(groups.take(alert(&format!("i{n}"), n + 1, 1)));
         }
@@ -604,11 +709,131 @@ mod tests {
         assert!(groups.end().is_empty());
     }
 
+    /// Relays one stream of `alerts`, each `(id, seq, alerted_at)`, then a
+    /// Bookmark when `bookmarked`, and returns the ids it showed.
+    async fn relay_once(
+        groups: &mut Groups,
+        store: &Path,
+        alerts: &[(&str, i64, i64)],
+        bookmarked: bool,
+    ) -> Vec<String> {
+        let (tx, mut frames) = feed();
+        for (id, seq, at) in alerts {
+            tx.send(Ok(alert_frame(id, *seq, *at))).unwrap();
+        }
+        if bookmarked {
+            tx.send(Ok(bookmark())).unwrap();
+        }
+        drop(tx);
+        let shown = Shown::default();
+        let shutdown = CancellationToken::new();
+        let window = Duration::from_secs(2);
+        relay(&mut frames, groups, window, store, &shutdown, &shown.show()).await;
+        shown.ids()
+    }
+
+    /// A launch with a handled `alert_seq` stored shows each alert numbered
+    /// above it, though raised before the launch, and none at or below it: an
+    /// alert committed while the last run quit shows once, at the next launch.
+    #[tokio::test(start_paused = true)]
+    async fn an_alert_committed_while_the_host_quits_shows_at_the_next_launch_once() {
+        let scratch = Scratch::new();
+        let store = store_path(&scratch);
+        let mut first = Groups::new(1000, handled::read(&store));
+        let shown = relay_once(&mut first, &store, &[("old", 1, 10), ("i2", 2, 2000)], true).await;
+        assert_eq!(shown, ["incident/i2"], "a first launch cuts at the launch");
+        assert_eq!(handled::read(&store), Some(2));
+
+        // "quit" committed after the first run stopped listening, before
+        // the second launched.
+        let snapshot = [("old", 1, 10), ("i2", 2, 2000), ("quit", 3, 4000)];
+        let mut second = Groups::new(5000, handled::read(&store));
+        let shown = relay_once(&mut second, &store, &snapshot, true).await;
+        assert_eq!(shown, ["incident/quit"]);
+        assert_eq!(handled::read(&store), Some(3));
+
+        let mut third = Groups::new(9000, handled::read(&store));
+        let shown = relay_once(&mut third, &store, &snapshot, true).await;
+        assert!(shown.is_empty(), "handled by an earlier run: {shown:?}");
+    }
+
+    /// A first launch on an empty feed stores 0, so an alert raised while the
+    /// app is closed afterwards shows at the next launch.
+    #[tokio::test(start_paused = true)]
+    async fn a_first_launch_stores_its_cut_though_the_feed_is_empty() {
+        let scratch = Scratch::new();
+        let store = store_path(&scratch);
+        let mut first = Groups::new(1000, None);
+        assert!(relay_once(&mut first, &store, &[], true).await.is_empty());
+        assert_eq!(handled::read(&store), Some(0));
+
+        let mut second = Groups::new(9000, handled::read(&store));
+        let shown = relay_once(&mut second, &store, &[("closed", 1, 5000)], true).await;
+        assert_eq!(shown, ["incident/closed"]);
+    }
+
+    /// A stored value above the feed's highest counts a replaced `app.db`: the
+    /// launch is the cut instead, and the feed's highest is stored.
+    #[tokio::test(start_paused = true)]
+    async fn a_stored_seq_above_the_feed_falls_back_to_the_launch() {
+        let scratch = Scratch::new();
+        let store = store_path(&scratch);
+        handled::write(&store, 500).unwrap();
+
+        let mut groups = Groups::new(1000, handled::read(&store));
+        let shown = relay_once(
+            &mut groups,
+            &store,
+            &[("old", 1, 10), ("new", 2, 2000)],
+            true,
+        )
+        .await;
+
+        assert_eq!(shown, ["incident/new"]);
+        assert_eq!(handled::read(&store), Some(2));
+    }
+
+    /// A snapshot cut short before its Bookmark does not count as the whole
+    /// feed: the stored value stands, and is not lowered.
+    #[tokio::test(start_paused = true)]
+    async fn a_cut_snapshot_keeps_the_stored_seq() {
+        let scratch = Scratch::new();
+        let store = store_path(&scratch);
+        handled::write(&store, 5).unwrap();
+
+        let mut groups = Groups::new(1000, handled::read(&store));
+        let shown = relay_once(&mut groups, &store, &[("i3", 3, 2000)], false).await;
+        assert!(shown.is_empty(), "{shown:?}");
+        assert_eq!(handled::read(&store), Some(5));
+
+        let shown = relay_once(&mut groups, &store, &[("i6", 6, 2000)], false).await;
+        assert_eq!(shown, ["incident/i6"]);
+        assert_eq!(handled::read(&store), Some(6));
+    }
+
+    /// A store that cannot be written logs a warning and the alert still
+    /// shows; the write is tried again at the next group.
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_store_still_shows_the_alert() {
+        let scratch = Scratch::new();
+        // A file where the store's directory should be.
+        std::fs::write(scratch.path().join("state"), "").unwrap();
+        let store = store_path(&scratch);
+        let (capture, _guard) = capture_thread();
+
+        let mut groups = Groups::new(0, None);
+        let shown = relay_once(&mut groups, &store, &[("i1", 1, 1)], true).await;
+
+        assert_eq!(shown, ["incident/i1"]);
+        assert_eq!(groups.saved, None);
+        assert!(capture.text().contains("failed to store the handled alert"));
+    }
+
     /// An alert raised before the launch is skipped, one raised at it or after is
     /// taken, and none is taken twice.
     #[test]
     fn a_group_takes_each_alert_raised_since_the_launch_once() {
-        let mut groups = Groups::new(1000);
+        let mut groups = Groups::new(1000, None);
         assert!(!groups.take(alert("before", 1, 999)));
         assert!(groups.take(alert("at", 2, 1500)));
         assert!(!groups.take(alert("at", 2, 1500)));
@@ -627,26 +852,19 @@ mod tests {
     /// into a later one as a newer incident is deleted, is not shown again.
     #[tokio::test(start_paused = true)]
     async fn an_older_alert_reentering_a_snapshot_is_not_shown_again() {
-        let shown = Shown::default();
-        let shutdown = CancellationToken::new();
-        let mut groups = Groups::new(0);
-        let show = shown.show();
-        let window = Duration::from_secs(2);
+        let scratch = Scratch::new();
+        let store = store_path(&scratch);
+        let mut groups = Groups::new(0, None);
+        let mut shown = Vec::new();
         for snapshot in [
-            vec![("old", 3), ("i4", 4)],
-            vec![("i4", 4)],
-            vec![("old", 3)],
+            vec![("old", 3, 1), ("i4", 4, 1)],
+            vec![("i4", 4, 1)],
+            vec![("old", 3, 1)],
         ] {
-            let (tx, mut frames) = feed();
-            for (id, seq) in snapshot {
-                tx.send(Ok(alert_frame(id, seq, 1))).unwrap();
-            }
-            tx.send(Ok(bookmark())).unwrap();
-            drop(tx);
-            relay(&mut frames, &mut groups, window, &shutdown, &show).await;
+            shown.extend(relay_once(&mut groups, &store, &snapshot, true).await);
         }
 
-        assert_eq!(shown.ids(), ["incident/old", "incident/i4"]);
+        assert_eq!(shown, ["incident/old", "incident/i4"]);
     }
 
     /// The snapshot is one group, ended by its Bookmark; 40 alerts after it,
@@ -656,14 +874,24 @@ mod tests {
     async fn forty_alerts_raise_five_notifications_and_a_summary() {
         let (tx, mut frames) = feed();
         let shown = Shown::default();
+        let scratch = Scratch::new();
+        let store = store_path(&scratch);
         let shutdown = CancellationToken::new();
-        let mut groups = Groups::new(0);
+        let mut groups = Groups::new(0, None);
         let window = Duration::from_secs(2);
         let relayed = {
             let shutdown = shutdown.clone();
             let shown = shown.clone();
             tokio::spawn(async move {
-                relay(&mut frames, &mut groups, window, &shutdown, &shown.show()).await
+                relay(
+                    &mut frames,
+                    &mut groups,
+                    window,
+                    &store,
+                    &shutdown,
+                    &shown.show(),
+                )
+                .await
             })
         };
 
@@ -703,8 +931,10 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_disconnect_shows_the_open_group_as_it_stands() {
         let shown = Shown::default();
+        let scratch = Scratch::new();
+        let store = store_path(&scratch);
         let shutdown = CancellationToken::new();
-        let mut groups = Groups::new(0);
+        let mut groups = Groups::new(0, None);
         let window = Duration::from_secs(2);
 
         let (tx, mut frames) = feed();
@@ -719,7 +949,7 @@ mod tests {
             let show = shown.show();
             async move {
                 let first = {
-                    let first = relay(&mut frames, &mut groups, window, &shutdown, &show);
+                    let first = relay(&mut frames, &mut groups, window, &store, &shutdown, &show);
                     tokio::pin!(first);
                     tokio::select! {
                         _ = &mut first => unreachable!("the feed is open"),
@@ -732,7 +962,8 @@ mod tests {
                 cut.send(Ok(alert_frame("i3", 4, 1))).unwrap();
                 cut.send(Ok(alert_frame("j0", 9, 1))).unwrap();
                 cut.send(Err(tonic::Status::unavailable("gone"))).unwrap();
-                let second = relay(&mut frames, &mut groups, window, &shutdown, &show).await;
+                let second =
+                    relay(&mut frames, &mut groups, window, &store, &shutdown, &show).await;
                 (first, second)
             }
         };
@@ -770,7 +1001,12 @@ mod tests {
         );
         let shown = Shown::default();
 
-        let listener = tokio::spawn(watch(app.handle().clone(), 1000, shown.show()));
+        let listener = tokio::spawn(watch(
+            app.handle().clone(),
+            1000,
+            store_path(&scratch),
+            shown.show(),
+        ));
         calls.wait_for(|calls| *calls >= 3).await.unwrap();
         app.state::<AppState>().shutdown.cancel();
         listener.await.unwrap();
@@ -794,9 +1030,14 @@ mod tests {
         );
         let (shown, mut snapshot) = tokio::sync::mpsc::unbounded_channel();
 
-        let listener = tokio::spawn(watch(app.handle().clone(), 0, move |notice| {
-            shown.send(notice).unwrap();
-        }));
+        let listener = tokio::spawn(watch(
+            app.handle().clone(),
+            0,
+            store_path(&scratch),
+            move |notice| {
+                shown.send(notice).unwrap();
+            },
+        ));
         snapshot.recv().await.unwrap();
         app.state::<AppState>().shutdown.cancel();
         listener.await.unwrap();
@@ -838,7 +1079,7 @@ mod tests {
         let app = mock_app(scratch.path(), SidecarService::without_process(None));
         let (capture, _guard) = capture_thread();
 
-        let listener = tokio::spawn(watch(app.handle().clone(), 0, |_| {}));
+        let listener = tokio::spawn(watch(app.handle().clone(), 0, store_path(&scratch), |_| {}));
         tokio::time::sleep(Duration::from_secs(8)).await;
         app.state::<AppState>().shutdown.cancel();
         listener.await.unwrap();
@@ -864,7 +1105,7 @@ mod tests {
         );
         let (capture, _guard) = capture_thread();
 
-        let listener = tokio::spawn(watch(app.handle().clone(), 0, |_| {}));
+        let listener = tokio::spawn(watch(app.handle().clone(), 0, store_path(&scratch), |_| {}));
         calls.wait_for(|calls| *calls >= 2).await.unwrap();
         app.state::<AppState>().shutdown.cancel();
         listener.await.unwrap();
