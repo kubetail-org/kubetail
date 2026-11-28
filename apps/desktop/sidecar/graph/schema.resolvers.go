@@ -1152,6 +1152,15 @@ func (r *subscriptionResolver) ClusterCachedDataKindCollectionWatch(ctx context.
 	return subscriptionStream(ctx, stream.Frames, stream.Err), nil
 }
 
+// ClusterCachedDataOverviewStateWatch is the resolver for the clusterCachedDataOverviewStateWatch field.
+func (r *subscriptionResolver) ClusterCachedDataOverviewStateWatch(ctx context.Context, id apimeta.ClusterID, cacheID apimeta.ObjectID, namespace string) (<-chan *cluster.ClusterCachedDataOverview, error) {
+	stream, err := r.ClusterSvc.CachedData().WatchOverviewStateByNamespace(ctx, id, cacheID, namespace)
+	if err != nil {
+		return nil, err
+	}
+	return subscriptionStream(ctx, stream.Frames, stream.Err), nil
+}
+
 // ClusterCachedDataEventCollectionWatch is the resolver for the clusterCachedDataEventCollectionWatch field — one
 // ClusterCache's cached Kubernetes Events as a collection watch, backing the dashboard's
 // events table.

@@ -16,28 +16,70 @@ package cluster
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
 	"github.com/amorey/gochan/watch"
 )
 
-// sharedStateWatch reads a value once per cadence on behalf of every subscriber of a state
-// watch whose reading is the same for all of them. The first subscriber starts the loop and the
-// last to leave stops it. A join asks for a read, so a subscriber's first reading is one
-// begun after it joined, and joiners share that read. Readings fan out as a latest value,
-// so a slow subscriber skips to the newest. A reading is shared by every subscriber, so
-// none may modify it.
+// sharedStateWatch reads a value on behalf of every subscriber of a state watch whose
+// reading is the same for all of them: once per cadence, and on each change its source
+// signals. The first subscriber starts the loop and the last to leave stops it. A join asks
+// for a read, so a subscriber's first reading is one begun after it joined, and joiners share
+// that read. Readings fan out as a latest value, so a slow subscriber skips to the newest. A
+// reading is shared by every subscriber, so none may modify it.
 type sharedStateWatch[T any] struct {
-	read func(context.Context) (T, error)
+	// open makes a run's source, which the run closes when it ends.
+	open func(context.Context) (stateWatchSource[T], error)
+	// minInterval is the least time between the starts of a read and of the
+	// change-triggered read after it.
+	minInterval time.Duration
+	// onIdle, when set, runs once the last subscriber has left, outside the lock.
+	onIdle func()
 
 	mu  sync.Mutex
 	run *stateWatchRun[T]
 }
 
+// stateWatchSource is what one run of the loop reads.
+type stateWatchSource[T any] interface {
+	read(ctx context.Context) (T, error)
+	// changes signals that the value may have moved, and closes when the source has gone;
+	// the read after a close reports how it ended. Nil for a source with no changes.
+	changes() <-chan struct{}
+	close()
+}
+
+// errStateWatchEnded is a source's report that it has gone: a run that reads it ends
+// cleanly, and the next subscriber starts a fresh one.
+var errStateWatchEnded = errors.New("state watch source ended")
+
+// readSource is a source read on the cadence alone.
+type readSource[T any] func(context.Context) (T, error)
+
+func (r readSource[T]) read(ctx context.Context) (T, error) { return r(ctx) }
+func (readSource[T]) changes() <-chan struct{}              { return nil }
+func (readSource[T]) close()                                {}
+
 // newSharedStateWatch makes a sharedStateWatch that reads through read while anyone subscribes.
 func newSharedStateWatch[T any](read func(context.Context) (T, error)) *sharedStateWatch[T] {
-	return &sharedStateWatch[T]{read: read}
+	return newSharedStateWatchFrom(func(context.Context) (stateWatchSource[T], error) {
+		return readSource[T](read), nil
+	}, 0)
+}
+
+// newSharedStateWatchFrom makes a sharedStateWatch over the source open makes for each run,
+// reading on its changes no more often than minInterval.
+func newSharedStateWatchFrom[T any](open func(context.Context) (stateWatchSource[T], error), minInterval time.Duration) *sharedStateWatch[T] {
+	return &sharedStateWatch[T]{open: open, minInterval: minInterval}
+}
+
+// nextChangeRead is the soonest a change-triggered read may begin after a read that began at
+// began and took took: minInterval later, or five times the read's duration, whichever is
+// longer. Reading for changes then takes at most a fifth of a core, at any size.
+func nextChangeRead(began time.Time, took, minInterval time.Duration) time.Time {
+	return began.Add(max(minInterval, 5*took))
 }
 
 // stateWatchRun is one life of the loop, from its first subscriber to its last. A read that
@@ -96,30 +138,97 @@ func (g *sharedStateWatch[T]) loop(ctx context.Context, run *stateWatchRun[T], c
 	// A failed read ends the loop with subscribers still seated, so the loop releases its
 	// own context rather than waiting on the last of them to.
 	defer run.stop()
-	ticker := time.NewTicker(cadence)
-	defer ticker.Stop()
+	src, err := g.open(ctx)
+	if err != nil {
+		g.end(run, stateWatchReading[T]{seq: g.begin(run), err: err})
+		return
+	}
+	defer src.close()
+	pacer := newStateWatchPacer(cadence, g.minInterval, run.wake, src.changes())
+	defer pacer.stop()
 
 	for {
 		reading := stateWatchReading[T]{seq: g.begin(run)}
-		reading.value, reading.err = g.read(ctx)
+		began := time.Now()
+		reading.value, reading.err = src.read(ctx)
+		took := time.Since(began)
 		if reading.err != nil {
-			g.retire(run)
-			_ = run.hub.Sender().Send(reading)
-			run.hub.Sender().Close()
+			g.end(run, reading)
 			return
 		}
 		_ = run.hub.Sender().Send(reading)
-		// The cadence counts from the reading, so a read a join asked for is not followed
-		// at once by the tick's.
-		ticker.Reset(cadence)
-
-		select {
-		case <-ctx.Done():
+		if !pacer.awaitNextRead(ctx, began, took) {
 			return
-		case <-ticker.C:
-		case <-run.wake:
 		}
 	}
+}
+
+// stateWatchPacer says when a run reads next: on the cadence, on a join's wake, and on a
+// change its source signals, spaced by nextChangeRead.
+type stateWatchPacer struct {
+	cadence, minInterval time.Duration
+	ticker               *time.Ticker
+	// spacing holds a change-triggered read back; it is armed only while one is held.
+	spacing *time.Timer
+	wake    <-chan struct{}
+	// changes is nil for a source with none, and once the source has closed it.
+	changes <-chan struct{}
+}
+
+func newStateWatchPacer(cadence, minInterval time.Duration, wake, changes <-chan struct{}) *stateWatchPacer {
+	spacing := time.NewTimer(cadence)
+	spacing.Stop()
+	return &stateWatchPacer{
+		cadence: cadence, minInterval: minInterval,
+		ticker: time.NewTicker(cadence), spacing: spacing,
+		wake: wake, changes: changes,
+	}
+}
+
+func (p *stateWatchPacer) stop() {
+	p.ticker.Stop()
+	p.spacing.Stop()
+}
+
+// awaitNextRead blocks until the read after the one that began at began and took took is
+// due, and reports false if ctx ends first.
+func (p *stateWatchPacer) awaitNextRead(ctx context.Context, began time.Time, took time.Duration) bool {
+	// The cadence counts from the reading, so a read a join asked for is not followed at
+	// once by the tick's. A spaced read the last one began after is answered by it.
+	p.ticker.Reset(p.cadence)
+	p.spacing.Stop()
+
+	spaced := false
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-p.ticker.C:
+			return true
+		case <-p.wake:
+			return true
+		case <-p.spacing.C:
+			return true
+		case _, ok := <-p.changes:
+			if !ok {
+				// The source has gone, and the read says how.
+				p.changes = nil
+				return true
+			}
+			if !spaced {
+				// A spacing already past fires at once.
+				p.spacing.Reset(time.Until(nextChangeRead(began, took, p.minInterval)))
+				spaced = true
+			}
+		}
+	}
+}
+
+// end makes reading, which carries an error, the run's last word.
+func (g *sharedStateWatch[T]) end(run *stateWatchRun[T], reading stateWatchReading[T]) {
+	g.retire(run)
+	_ = run.hub.Sender().Send(reading)
+	run.hub.Sender().Close()
 }
 
 // begin numbers the read about to start and takes any wake asked before it, since this
@@ -172,13 +281,23 @@ func (s *stateWatchSeat[T]) leave() {
 
 	g := s.shared
 	g.mu.Lock()
-	defer g.mu.Unlock()
 	s.run.subs--
-	if s.run.subs > 0 {
-		return
+	last := s.run.subs == 0
+	if last {
+		s.run.stop()
+		if g.run == s.run {
+			g.run = nil
+		}
 	}
-	s.run.stop()
-	if g.run == s.run {
-		g.run = nil
+	g.mu.Unlock()
+	if last && g.onIdle != nil {
+		g.onIdle()
 	}
+}
+
+// idle reports whether no loop runs.
+func (g *sharedStateWatch[T]) idle() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.run == nil
 }

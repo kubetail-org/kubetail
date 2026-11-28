@@ -325,6 +325,12 @@ type CachedData interface {
 	// collection watch keyed by event UID. Woken separately from WatchKindCollection, so an event
 	// burst never drives the kind-catalog re-read.
 	WatchEventCollection(ctx context.Context, clusterID ClusterID, cacheID ClusterCacheID) (*Stream[ClusterCachedDataEventCollectionWatchFrame], error)
+	// WatchOverviewStateByNamespace streams the dashboard Overview's numbers and rows for one
+	// cache under namespace ("" for every one) as a state watch. Subscribers to one pair share
+	// one loop, which counts again on each change, spaced out, and on a cadence. A pair naming
+	// no live cache gets one value with Exists false, then silence; a cleared cache ends the
+	// stream cleanly.
+	WatchOverviewStateByNamespace(ctx context.Context, clusterID ClusterID, cacheID ClusterCacheID, namespace string) (*Stream[ClusterCachedDataOverview], error)
 	// Query runs one statement over the cache's views on a read-only connection of its
 	// own, with args bound to its placeholders, and answers at most maxRows rows and
 	// maxBytes of cells. ok is false for a
@@ -449,6 +455,12 @@ type service struct {
 	stateWatchCadence time.Duration
 	// health is the one read loop every WatchHealthKeyedState subscriber shares.
 	health *sharedStateWatch[[]ClusterCacheHealth]
+	// overviews is the overview state watch's loops. overviewMinInterval spaces the
+	// recounts a change causes and overviewCadence paces the rest; parameters, so a test
+	// picks its own timescale.
+	overviews           overviewWatches
+	overviewMinInterval time.Duration
+	overviewCadence     time.Duration
 }
 
 // beehiveRuntime gives beehive the lifecycle.StartCloser shape. Start already matches; the
@@ -568,7 +580,10 @@ func New(db *appdb.DB, paths Paths, kubeconfigSvc kubeconfigService, pokeSvc *po
 	parts = append(parts, lifecycle.Part{Name: "cluster mirror", StartCloser: newClusterMirror(d, mirrorResyncInterval, mirrorRewatchDelay, mirrorPassRetry)})
 	parts = append(parts, restartSyncsOnResume(kubesyncSvc, pokeSvc))
 
-	s := &service{deps: d, now: time.Now, parts: parts, stateWatchCadence: defaultStateWatchCadence}
+	s := &service{
+		deps: d, now: time.Now, parts: parts, stateWatchCadence: defaultStateWatchCadence,
+		overviewMinInterval: defaultOverviewMinInterval, overviewCadence: defaultOverviewCadence,
+	}
 	s.health = newSharedStateWatch(cachesAPI{s}.readAllCacheHealth)
 	return s, nil
 }

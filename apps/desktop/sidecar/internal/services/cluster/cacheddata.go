@@ -161,6 +161,9 @@ type ClusterCachedDataObject struct {
 	// a Deleted frame, and when the body would not load; the field resolver serves it as the
 	// JSON scalar.
 	RawJSON rawjson.RawJSON
+	// Status is a pod's status as the Pods table draws it, worked out when the pod was
+	// stored. Nil for every other kind, and for a pod with no status yet.
+	Status *ClusterCachedDataObjectStatus
 }
 
 // ClusterCachedDataObjectCollectionWatchFrame is one frame on a cache's per-kind objects watch.
@@ -480,7 +483,17 @@ func hydrateObject(ctx context.Context, s *kubestore.Store, t CollectionWatchFra
 		Name:              r.Name,
 		CreationTimestamp: millisToTime(r.CreatedAt),
 		RawJSON:           rawjson.RawJSON(body),
+		Status:            rowStatus(r),
 	}
+}
+
+// rowStatus is the row's status, nil when it carries no tone.
+func rowStatus(r kubestore.ObjectRow) *ClusterCachedDataObjectStatus {
+	if r.StatusTone == "" {
+		return nil
+	}
+	status := objectStatus(r.StatusLabel, r.StatusTone)
+	return &status
 }
 
 // millisToTime turns a stored unix-millis stamp into a time; zero stays zero, which the

@@ -1329,6 +1329,10 @@ func TestResolverErrorsReachTheCaller(t *testing.T) {
 			_, err := r.Subscription().ClusterCachedDataKindCollectionWatch(ctx, id, objID, "")
 			return err
 		},
+		"Subscription.cachedDataOverviewStateWatch": func() error {
+			_, err := r.Subscription().ClusterCachedDataOverviewStateWatch(ctx, id, objID, "")
+			return err
+		},
 		"Subscription.cachedDataEventsWatch": func() error {
 			_, err := r.Subscription().ClusterCachedDataEventCollectionWatch(ctx, id, objID)
 			return err
@@ -5123,4 +5127,63 @@ func TestAFailedMonitoringReadEndsTheSubscription(t *testing.T) {
 	require.NoError(t, stop(context.Background()))
 	raw := string(postGQL(t, srv.URL, `{"query":"subscription { incidentCollectionWatch { type } }"}`))
 	assert.Contains(t, raw, `"code":"KUBETAIL_SERVICE_UNAVAILABLE"`)
+}
+
+// clusterCachedDataOverviewStateWatch streams the service's value to the wire, the pair it
+// was read for included, with its problem pods' statuses and their nullable times.
+func TestClusterCachedDataOverviewStateWatchStreamsTheValue(t *testing.T) {
+	svc := newFakeClusterService(clusterFixtures())
+	svc.overview = cluster.ClusterCachedDataOverview{
+		Exists: true, AsOf: time.Date(2024, 6, 1, 12, 0, 0, 0, time.UTC),
+		Nodes: cluster.ClusterCachedDataOverviewNodes{Total: 3, Ready: 2},
+		Pods:  cluster.ClusterCachedDataOverviewPods{Total: 4, Running: 2, Failing: 1, Pending: 1},
+		ProblemPods: []cluster.ClusterCachedDataOverviewPod{{
+			UID: "p", Name: "api-0", Namespace: "prod", OwnerKind: "Deployment", OwnerName: "api",
+			Status: cluster.ClusterCachedDataObjectStatus{Label: "CrashLoopBackOff", Tone: cluster.ClusterCachedDataObjectStatusToneFailing},
+		}},
+		Namespaces:   []cluster.ClusterCachedDataOverviewNamespace{{Name: "prod", Workloads: 1, Pods: 4}},
+		WarningCount: 7,
+		Warnings: []cluster.ClusterCachedDataOverviewWarning{{
+			UID: "w", Reason: "BackOff", InvolvedKind: "Pod", InvolvedNamespace: "prod", InvolvedName: "api-0",
+			LastSeen: time.Date(2024, 6, 1, 11, 59, 0, 0, time.UTC),
+		}},
+	}
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{ClusterSvc: svc, Auth: newFakeAuth(oauth.Identity{})}))
+	t.Cleanup(srv.Close)
+
+	resp := openSSESubscription(t, srv.URL, "", `subscription { clusterCachedDataOverviewStateWatch(id: "1", cacheID: "1", namespace: "prod") {
+		exists cacheID namespace asOf nodes { total ready } pods { total running failing pending }
+		problemPods { uid name namespace ownerKind ownerName status { label tone } since }
+		namespaces { name workloads pods } warningCount
+		warnings { uid reason involvedKind involvedNamespace involvedName lastSeen } } }`)
+	defer resp.Body.Close()
+
+	frame := testutil.Recv(t, sseEvents(t, resp), "the value")
+	for _, want := range []string{
+		`"exists":true`, `"cacheID":"1"`, `"namespace":"prod"`, `"nodes":{"total":3,"ready":2}`,
+		`"pods":{"total":4,"running":2,"failing":1,"pending":1}`,
+		`"status":{"label":"CrashLoopBackOff","tone":"Failing"},"since":null`,
+		`"namespaces":[{"name":"prod","workloads":1,"pods":4}]`, `"warningCount":7`,
+		`"lastSeen":"2024-06-01T11:59:00Z"`,
+	} {
+		assert.Contains(t, frame.data, want)
+	}
+}
+
+// A pod's status rides its object; any other kind's is null.
+func TestClusterCachedDataObjectServesItsStatus(t *testing.T) {
+	fix := clusterFixtures()
+	svc := newFakeClusterService(fix)
+	svc.dataObjects = map[cluster.ClusterID][]cluster.ClusterCachedDataObject{fix[0].id: {
+		{UID: "p", Kind: "Pod", Status: &cluster.ClusterCachedDataObjectStatus{Label: "Running", Tone: cluster.ClusterCachedDataObjectStatusToneOk}},
+	}}
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{ClusterSvc: svc, Auth: newFakeAuth(oauth.Identity{})}))
+	t.Cleanup(srv.Close)
+
+	resp := openSSESubscription(t, srv.URL, "", `subscription { clusterCachedDataObjectCollectionWatch(id: "`+string(fix[0].id)+
+		`", cacheID: "1", apiVersion: "v1", resource: "pods") { object { uid status { label tone } } } }`)
+	defer resp.Body.Close()
+
+	frame := testutil.Recv(t, sseEvents(t, resp), "the pod")
+	assert.Contains(t, frame.data, `"status":{"label":"Running","tone":"Ok"}`)
 }

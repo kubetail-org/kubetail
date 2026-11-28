@@ -34,7 +34,9 @@ type scriptedStateWatch struct {
 }
 
 type stateWatchCall struct {
-	ctx    context.Context
+	ctx context.Context
+	// at is when the read began.
+	at     time.Time
 	answer chan stateWatchReading[int]
 }
 
@@ -43,7 +45,7 @@ func newScriptedStateWatch() *scriptedStateWatch {
 }
 
 func (s *scriptedStateWatch) read(ctx context.Context) (int, error) {
-	call := stateWatchCall{ctx: ctx, answer: make(chan stateWatchReading[int], 1)}
+	call := stateWatchCall{ctx: ctx, at: time.Now(), answer: make(chan stateWatchReading[int], 1)}
 	s.calls <- call
 	select {
 	case a := <-call.answer:
@@ -263,4 +265,147 @@ func TestSharedStateWatchCloseIsIdempotent(t *testing.T) {
 	first.Close()
 	first.Close()
 	assert.NoError(t, readCtx.Err(), "the loop stopped while a subscriber still held it")
+}
+
+// scriptedSource is a scripted read with a change feed the test pings.
+type scriptedSource struct {
+	*scriptedStateWatch
+	pings chan struct{}
+}
+
+func newScriptedSource() scriptedSource {
+	return scriptedSource{scriptedStateWatch: newScriptedStateWatch(), pings: make(chan struct{}, 1)}
+}
+
+func (s scriptedSource) changes() <-chan struct{} { return s.pings }
+func (s scriptedSource) close()                   {}
+
+// ping signals a change, as a store write would.
+func (s scriptedSource) ping() {
+	select {
+	case s.pings <- struct{}{}:
+	default:
+	}
+}
+
+// watchOver is a shared state watch over src, its change reads spaced by minInterval.
+func watchOver(src scriptedSource, minInterval time.Duration) *sharedStateWatch[int] {
+	return newSharedStateWatchFrom(func(context.Context) (stateWatchSource[int], error) { return src, nil }, minInterval)
+}
+
+// After a quiet spell, a change is read at once.
+func TestSharedStateWatchReadsAChangeAfterAQuietSpell(t *testing.T) {
+	t.Parallel()
+
+	src := newScriptedSource()
+	sub := watchOver(src, time.Millisecond).subscribe(noTick)
+	t.Cleanup(sub.Close)
+	src.answer(t, 1)
+	assert.Equal(t, 1, mustReading(t, sub))
+
+	src.ping()
+	src.answer(t, 2)
+	assert.Equal(t, 2, mustReading(t, sub))
+}
+
+// A change source that closes has gone: the loop reads at once, and that read reports how
+// the source ended.
+func TestSharedStateWatchReadsWhenItsChangesEnd(t *testing.T) {
+	t.Parallel()
+
+	src := newScriptedSource()
+	sub := watchOver(src, noTick).subscribe(noTick)
+	t.Cleanup(sub.Close)
+	src.answer(t, 1)
+	mustReading(t, sub)
+
+	close(src.pings)
+	src.fail(t, errStateWatchEnded)
+	_, err := nextReading(t, sub)
+	assert.ErrorIs(t, err, errStateWatchEnded)
+}
+
+// A source that will not open ends the run with its error.
+func TestSharedStateWatchEndsARunWhoseSourceWillNotOpen(t *testing.T) {
+	t.Parallel()
+
+	boom := errors.New("store down")
+	g := newSharedStateWatchFrom(func(context.Context) (stateWatchSource[int], error) { return nil, boom }, noTick)
+
+	sub := g.subscribe(noTick)
+	t.Cleanup(sub.Close)
+	_, err := nextReading(t, sub)
+	assert.ErrorIs(t, err, boom)
+}
+
+// A burst of changes right after a read costs one read, once the spacing has passed.
+func TestSharedStateWatchSpacesTheReadsABurstCauses(t *testing.T) {
+	t.Parallel()
+
+	const minInterval = 2 * quietWindow
+	src := newScriptedSource()
+	sub := watchOver(src, minInterval).subscribe(noTick)
+	t.Cleanup(sub.Close)
+	first := testutil.Recv(t, src.calls, "the first read")
+	first.answer <- stateWatchReading[int]{value: 1}
+	mustReading(t, sub)
+
+	for range 3 {
+		src.ping()
+	}
+	// A negative assertion, shorter than the spacing: no read starts inside it.
+	testutil.NoRecv(t, src.calls, quietWindow, "a read inside the spacing")
+	second := testutil.Recv(t, src.calls, "the spaced read")
+	second.answer <- stateWatchReading[int]{value: 2}
+	assert.Equal(t, 2, mustReading(t, sub))
+	assert.GreaterOrEqual(t, second.at.Sub(first.at), minInterval)
+	testutil.NoRecv(t, src.calls, quietWindow, "a read per ping")
+}
+
+// A join during the spacing reads at once: a joiner is owed a fresh value, and that read
+// holds the change too.
+func TestSharedStateWatchReadsForAJoinerDuringTheSpacing(t *testing.T) {
+	t.Parallel()
+
+	src := newScriptedSource()
+	g := watchOver(src, noTick)
+	first := g.subscribe(noTick)
+	t.Cleanup(first.Close)
+	src.answer(t, 1)
+	mustReading(t, first)
+
+	src.ping()
+	second := g.subscribe(noTick)
+	t.Cleanup(second.Close)
+	src.answer(t, 2)
+	assert.Equal(t, 2, mustReading(t, second))
+	assert.Equal(t, 2, mustReading(t, first))
+}
+
+// A slow read pushes the next change read back to five times its duration after it began.
+func TestSharedStateWatchSpacesASlowReadByItsDuration(t *testing.T) {
+	t.Parallel()
+
+	src := newScriptedSource()
+	sub := watchOver(src, time.Millisecond).subscribe(noTick)
+	t.Cleanup(sub.Close)
+	first := testutil.Recv(t, src.calls, "the first read")
+	// Latency injected into the fake read, so the read's duration is known.
+	<-time.After(quietWindow / 2)
+	first.answer <- stateWatchReading[int]{value: 1}
+	mustReading(t, sub)
+	took := time.Since(first.at)
+
+	src.ping()
+	second := testutil.Recv(t, src.calls, "the spaced read")
+	assert.GreaterOrEqual(t, second.at.Sub(first.at), 5*(quietWindow/2))
+	assert.LessOrEqual(t, second.at.Sub(first.at), 5*took+quietWindow)
+}
+
+func TestNextChangeReadIsTheLongerOfTheIntervalAndFiveReads(t *testing.T) {
+	t.Parallel()
+
+	began := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+	assert.Equal(t, began.Add(500*time.Millisecond), nextChangeRead(began, 10*time.Millisecond, 500*time.Millisecond))
+	assert.Equal(t, began.Add(time.Second), nextChangeRead(began, 200*time.Millisecond, 500*time.Millisecond))
 }

@@ -69,6 +69,10 @@ within a timeline only. → [ADR](../../../../docs/adr/2026-09-02-event-timeline
   (`sharedstatewatch.go`): the first starts the loop, the last stops it. A join asks for a read,
   so a first reading is one begun after the join. Each subscriber diffs against its own last
   frames. A failed read ends the run for all; the next subscriber starts a fresh one. → [ADR](../../../../docs/adr/2026-09-02-cache-health-fold.md).
+- **The overview state watch is one `sharedStateWatch` per cache and namespace** (`overview.go`),
+  its source bound as a cached-data watch is (`bind`, then `awaitOpen`). It reads on a join, on a
+  change (spaced by `nextChangeRead`) and on a 30-second cadence; a cleared cache ends the run
+  with `errStateWatchEnded`, a clean end. → [ADR](../../../../docs/adr/2026-11-28-the-sidecar-reads-an-objects-status-and-counts-the-overview-on-each-read.md).
 - **Under `Connecting`, KubeQuery trusts a kind by its cookie**: `CachedData().ListedKinds` reads
   the catalog kinds with one, against the fold's `UnansweredKindRefs`, which is not on the wire. Discovery's `StoreFailed` and `IdentityMismatch`
   are the cache's verdict ahead of the per-kind fold. `Trusted()` and `ReadActiveCache` are
@@ -160,6 +164,8 @@ One SQLite file per cache behind a refcounted `Manager`. → [ADR](../../../../d
   own-query pool, whose connections are kept. Each statement compiles once per file (`ownStmts`).
   Traps: never compile on the pool inside a reading; the row limit is
   written into the wrap, never bound. → [ADR](../../../../docs/adr/2026-10-25-the-sidecars-own-mirror-statements-compile-once-per-file.md).
+- **A pod's `status_summary` and `status_tone` are what the dashboard draws** (`podstatus.go`, a
+  port of kubectl's `printPod`): the Pods table, and the overview's counts and rows.
 - **A kind's count is `kind_counts`, trigger-maintained.** `KindsIn(namespace)` counts on every
   read through an index range per kind (`TestTheNamespacedKindCountsAreServedByIndexes`).
 - The change signal is a coalesced ping, never a row delta. → [ADR](../../../../docs/adr/2026-08-26-store-change-ping-bus.md).

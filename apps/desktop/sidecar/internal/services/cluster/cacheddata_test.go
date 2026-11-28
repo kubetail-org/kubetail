@@ -943,3 +943,34 @@ func TestReadActiveReadsTheServicesCluster(t *testing.T) {
 	assert.ErrorIs(t, f.data().ReadActive(context.Background(), f.clusterID, "", 10, 1<<20, read), ErrSyncing)
 	assert.ErrorIs(t, f.data().ReadActive(context.Background(), "404", "", 10, 1<<20, read), ErrNoCache)
 }
+
+// A pod's frame carries the status the Pods table draws, read by the sidecar when it stored
+// the pod; another kind's carries none.
+func TestWatchObjectCollectionCarriesAPodsStatus(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	f := newDataFixture(t)
+	require.NoError(t, f.store.SyncKinds(ctx, []kubestore.KindRow{
+		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
+		{APIVersion: "v1", Kind: "Node", Resource: "nodes", Scope: kubestore.ScopeCluster},
+	}, true, 7))
+	require.NoError(t, f.store.ApplyChange(ctx, kubestore.Kind{APIVersion: "v1", Kind: "Pod", Resource: "pods"},
+		watch.Added, crashingPod("uid-1", "prod")))
+	require.NoError(t, f.store.ApplyChange(ctx, kubestore.Kind{APIVersion: "v1", Kind: "Node", Resource: "nodes"},
+		watch.Added, &unstructured.Unstructured{Object: map[string]any{
+			"apiVersion": "v1", "kind": "Node", "metadata": map[string]any{"uid": "node-1", "name": "n", "resourceVersion": "1"},
+		}}))
+
+	pods, err := f.data().WatchObjectCollection(ctx, f.clusterID, f.cacheID, "v1", "pods")
+	require.NoError(t, err)
+	pod := testutil.Recv(t, pods.Frames, "the pod")
+	require.NotNil(t, pod.Object)
+	assert.Equal(t, &ClusterCachedDataObjectStatus{Label: "CrashLoopBackOff", Tone: ClusterCachedDataObjectStatusToneFailing}, pod.Object.Status)
+
+	nodes, err := f.data().WatchObjectCollection(ctx, f.clusterID, f.cacheID, "v1", "nodes")
+	require.NoError(t, err)
+	node := testutil.Recv(t, nodes.Frames, "the node")
+	require.NotNil(t, node.Object)
+	assert.Nil(t, node.Object.Status)
+}

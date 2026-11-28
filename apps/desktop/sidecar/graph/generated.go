@@ -303,6 +303,7 @@ type ComplexityRoot struct {
 		Name              func(childComplexity int) int
 		Namespace         func(childComplexity int) int
 		RawJSON           func(childComplexity int) int
+		Status            func(childComplexity int) int
 		UID               func(childComplexity int) int
 	}
 
@@ -312,6 +313,61 @@ type ComplexityRoot struct {
 		Object     func(childComplexity int) int
 		Resource   func(childComplexity int) int
 		Type       func(childComplexity int) int
+	}
+
+	ClusterCachedDataObjectStatus struct {
+		Label func(childComplexity int) int
+		Tone  func(childComplexity int) int
+	}
+
+	ClusterCachedDataOverview struct {
+		AsOf         func(childComplexity int) int
+		CacheID      func(childComplexity int) int
+		Exists       func(childComplexity int) int
+		Namespace    func(childComplexity int) int
+		Namespaces   func(childComplexity int) int
+		Nodes        func(childComplexity int) int
+		Pods         func(childComplexity int) int
+		ProblemPods  func(childComplexity int) int
+		WarningCount func(childComplexity int) int
+		Warnings     func(childComplexity int) int
+	}
+
+	ClusterCachedDataOverviewNamespace struct {
+		Name      func(childComplexity int) int
+		Pods      func(childComplexity int) int
+		Workloads func(childComplexity int) int
+	}
+
+	ClusterCachedDataOverviewNodes struct {
+		Ready func(childComplexity int) int
+		Total func(childComplexity int) int
+	}
+
+	ClusterCachedDataOverviewPod struct {
+		Name      func(childComplexity int) int
+		Namespace func(childComplexity int) int
+		OwnerKind func(childComplexity int) int
+		OwnerName func(childComplexity int) int
+		Since     func(childComplexity int) int
+		Status    func(childComplexity int) int
+		UID       func(childComplexity int) int
+	}
+
+	ClusterCachedDataOverviewPods struct {
+		Failing func(childComplexity int) int
+		Pending func(childComplexity int) int
+		Running func(childComplexity int) int
+		Total   func(childComplexity int) int
+	}
+
+	ClusterCachedDataOverviewWarning struct {
+		InvolvedKind      func(childComplexity int) int
+		InvolvedName      func(childComplexity int) int
+		InvolvedNamespace func(childComplexity int) int
+		LastSeen          func(childComplexity int) int
+		Reason            func(childComplexity int) int
+		UID               func(childComplexity int) int
 	}
 
 	ClusterCachedKind struct {
@@ -1077,6 +1133,7 @@ type ComplexityRoot struct {
 		ClusterCachedDataEventCollectionWatch  func(childComplexity int, id apimeta.ClusterID, cacheID apimeta.ObjectID) int
 		ClusterCachedDataKindCollectionWatch   func(childComplexity int, id apimeta.ClusterID, cacheID apimeta.ObjectID, namespace string) int
 		ClusterCachedDataObjectCollectionWatch func(childComplexity int, id apimeta.ClusterID, cacheID apimeta.ObjectID, apiVersion string, resource string) int
+		ClusterCachedDataOverviewStateWatch    func(childComplexity int, id apimeta.ClusterID, cacheID apimeta.ObjectID, namespace string) int
 		ClusterCachedKindCollectionWatch       func(childComplexity int, cacheID apimeta.ObjectID) int
 		ClusterCollectionWatch                 func(childComplexity int) int
 		ClusterDataRateSampleFeed              func(childComplexity int, id apimeta.ClusterID) int
@@ -1361,6 +1418,7 @@ type SubscriptionResolver interface {
 	ClusterCacheStatsStateWatch(ctx context.Context, id apimeta.ClusterID, cacheID apimeta.ObjectID) (<-chan *cluster.ClusterCacheStats, error)
 	ClusterCacheSyncStateWatch(ctx context.Context, id apimeta.ClusterID, cacheID apimeta.ObjectID) (<-chan *cluster.ClusterCacheSyncState, error)
 	ClusterCachedDataKindCollectionWatch(ctx context.Context, id apimeta.ClusterID, cacheID apimeta.ObjectID, namespace string) (<-chan *cluster.ClusterCachedDataKindCollectionWatchFrame, error)
+	ClusterCachedDataOverviewStateWatch(ctx context.Context, id apimeta.ClusterID, cacheID apimeta.ObjectID, namespace string) (<-chan *cluster.ClusterCachedDataOverview, error)
 	ClusterCachedDataEventCollectionWatch(ctx context.Context, id apimeta.ClusterID, cacheID apimeta.ObjectID) (<-chan *cluster.ClusterCachedDataEventCollectionWatchFrame, error)
 	ClusterCachedDataObjectCollectionWatch(ctx context.Context, id apimeta.ClusterID, cacheID apimeta.ObjectID, apiVersion string, resource string) (<-chan *cluster.ClusterCachedDataObjectCollectionWatchFrame, error)
 	ChatCollectionWatch(ctx context.Context) (<-chan *chat.ChatCollectionWatchFrame, error)
@@ -2340,6 +2398,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ClusterCachedDataObject.RawJSON(childComplexity), true
+	case "ClusterCachedDataObject.status":
+		if e.ComplexityRoot.ClusterCachedDataObject.Status == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataObject.Status(childComplexity), true
 	case "ClusterCachedDataObject.uid":
 		if e.ComplexityRoot.ClusterCachedDataObject.UID == nil {
 			break
@@ -2377,6 +2441,217 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ClusterCachedDataObjectCollectionWatchFrame.Type(childComplexity), true
+
+	case "ClusterCachedDataObjectStatus.label":
+		if e.ComplexityRoot.ClusterCachedDataObjectStatus.Label == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataObjectStatus.Label(childComplexity), true
+	case "ClusterCachedDataObjectStatus.tone":
+		if e.ComplexityRoot.ClusterCachedDataObjectStatus.Tone == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataObjectStatus.Tone(childComplexity), true
+
+	case "ClusterCachedDataOverview.asOf":
+		if e.ComplexityRoot.ClusterCachedDataOverview.AsOf == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverview.AsOf(childComplexity), true
+	case "ClusterCachedDataOverview.cacheID":
+		if e.ComplexityRoot.ClusterCachedDataOverview.CacheID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverview.CacheID(childComplexity), true
+	case "ClusterCachedDataOverview.exists":
+		if e.ComplexityRoot.ClusterCachedDataOverview.Exists == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverview.Exists(childComplexity), true
+	case "ClusterCachedDataOverview.namespace":
+		if e.ComplexityRoot.ClusterCachedDataOverview.Namespace == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverview.Namespace(childComplexity), true
+	case "ClusterCachedDataOverview.namespaces":
+		if e.ComplexityRoot.ClusterCachedDataOverview.Namespaces == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverview.Namespaces(childComplexity), true
+	case "ClusterCachedDataOverview.nodes":
+		if e.ComplexityRoot.ClusterCachedDataOverview.Nodes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverview.Nodes(childComplexity), true
+	case "ClusterCachedDataOverview.pods":
+		if e.ComplexityRoot.ClusterCachedDataOverview.Pods == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverview.Pods(childComplexity), true
+	case "ClusterCachedDataOverview.problemPods":
+		if e.ComplexityRoot.ClusterCachedDataOverview.ProblemPods == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverview.ProblemPods(childComplexity), true
+	case "ClusterCachedDataOverview.warningCount":
+		if e.ComplexityRoot.ClusterCachedDataOverview.WarningCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverview.WarningCount(childComplexity), true
+	case "ClusterCachedDataOverview.warnings":
+		if e.ComplexityRoot.ClusterCachedDataOverview.Warnings == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverview.Warnings(childComplexity), true
+
+	case "ClusterCachedDataOverviewNamespace.name":
+		if e.ComplexityRoot.ClusterCachedDataOverviewNamespace.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverviewNamespace.Name(childComplexity), true
+	case "ClusterCachedDataOverviewNamespace.pods":
+		if e.ComplexityRoot.ClusterCachedDataOverviewNamespace.Pods == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverviewNamespace.Pods(childComplexity), true
+	case "ClusterCachedDataOverviewNamespace.workloads":
+		if e.ComplexityRoot.ClusterCachedDataOverviewNamespace.Workloads == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverviewNamespace.Workloads(childComplexity), true
+
+	case "ClusterCachedDataOverviewNodes.ready":
+		if e.ComplexityRoot.ClusterCachedDataOverviewNodes.Ready == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverviewNodes.Ready(childComplexity), true
+	case "ClusterCachedDataOverviewNodes.total":
+		if e.ComplexityRoot.ClusterCachedDataOverviewNodes.Total == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverviewNodes.Total(childComplexity), true
+
+	case "ClusterCachedDataOverviewPod.name":
+		if e.ComplexityRoot.ClusterCachedDataOverviewPod.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverviewPod.Name(childComplexity), true
+	case "ClusterCachedDataOverviewPod.namespace":
+		if e.ComplexityRoot.ClusterCachedDataOverviewPod.Namespace == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverviewPod.Namespace(childComplexity), true
+	case "ClusterCachedDataOverviewPod.ownerKind":
+		if e.ComplexityRoot.ClusterCachedDataOverviewPod.OwnerKind == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverviewPod.OwnerKind(childComplexity), true
+	case "ClusterCachedDataOverviewPod.ownerName":
+		if e.ComplexityRoot.ClusterCachedDataOverviewPod.OwnerName == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverviewPod.OwnerName(childComplexity), true
+	case "ClusterCachedDataOverviewPod.since":
+		if e.ComplexityRoot.ClusterCachedDataOverviewPod.Since == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverviewPod.Since(childComplexity), true
+	case "ClusterCachedDataOverviewPod.status":
+		if e.ComplexityRoot.ClusterCachedDataOverviewPod.Status == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverviewPod.Status(childComplexity), true
+	case "ClusterCachedDataOverviewPod.uid":
+		if e.ComplexityRoot.ClusterCachedDataOverviewPod.UID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverviewPod.UID(childComplexity), true
+
+	case "ClusterCachedDataOverviewPods.failing":
+		if e.ComplexityRoot.ClusterCachedDataOverviewPods.Failing == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverviewPods.Failing(childComplexity), true
+	case "ClusterCachedDataOverviewPods.pending":
+		if e.ComplexityRoot.ClusterCachedDataOverviewPods.Pending == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverviewPods.Pending(childComplexity), true
+	case "ClusterCachedDataOverviewPods.running":
+		if e.ComplexityRoot.ClusterCachedDataOverviewPods.Running == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverviewPods.Running(childComplexity), true
+	case "ClusterCachedDataOverviewPods.total":
+		if e.ComplexityRoot.ClusterCachedDataOverviewPods.Total == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverviewPods.Total(childComplexity), true
+
+	case "ClusterCachedDataOverviewWarning.involvedKind":
+		if e.ComplexityRoot.ClusterCachedDataOverviewWarning.InvolvedKind == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverviewWarning.InvolvedKind(childComplexity), true
+	case "ClusterCachedDataOverviewWarning.involvedName":
+		if e.ComplexityRoot.ClusterCachedDataOverviewWarning.InvolvedName == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverviewWarning.InvolvedName(childComplexity), true
+	case "ClusterCachedDataOverviewWarning.involvedNamespace":
+		if e.ComplexityRoot.ClusterCachedDataOverviewWarning.InvolvedNamespace == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverviewWarning.InvolvedNamespace(childComplexity), true
+	case "ClusterCachedDataOverviewWarning.lastSeen":
+		if e.ComplexityRoot.ClusterCachedDataOverviewWarning.LastSeen == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverviewWarning.LastSeen(childComplexity), true
+	case "ClusterCachedDataOverviewWarning.reason":
+		if e.ComplexityRoot.ClusterCachedDataOverviewWarning.Reason == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverviewWarning.Reason(childComplexity), true
+	case "ClusterCachedDataOverviewWarning.uid":
+		if e.ComplexityRoot.ClusterCachedDataOverviewWarning.UID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataOverviewWarning.UID(childComplexity), true
 
 	case "ClusterCachedKind.conditions":
 		if e.ComplexityRoot.ClusterCachedKind.Conditions == nil {
@@ -5662,6 +5937,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Subscription.ClusterCachedDataObjectCollectionWatch(childComplexity, args["id"].(apimeta.ClusterID), args["cacheID"].(apimeta.ObjectID), args["apiVersion"].(string), args["resource"].(string)), true
+	case "Subscription.clusterCachedDataOverviewStateWatch":
+		if e.ComplexityRoot.Subscription.ClusterCachedDataOverviewStateWatch == nil {
+			break
+		}
+
+		args, err := ec.field_Subscription_clusterCachedDataOverviewStateWatch_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Subscription.ClusterCachedDataOverviewStateWatch(childComplexity, args["id"].(apimeta.ClusterID), args["cacheID"].(apimeta.ObjectID), args["namespace"].(string)), true
 	case "Subscription.clusterCachedKindCollectionWatch":
 		if e.ComplexityRoot.Subscription.ClusterCachedKindCollectionWatch == nil {
 			break
@@ -6667,6 +6953,8 @@ func (ec *executionContext) childFields_ClusterCachedDataObject(ctx context.Cont
 		return ec.fieldContext_ClusterCachedDataObject_creationTimestamp(ctx, field)
 	case "rawJSON":
 		return ec.fieldContext_ClusterCachedDataObject_rawJSON(ctx, field)
+	case "status":
+		return ec.fieldContext_ClusterCachedDataObject_status(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ClusterCachedDataObject", field.Name)
 }
@@ -6685,6 +6973,116 @@ func (ec *executionContext) childFields_ClusterCachedDataObjectCollectionWatchFr
 		return ec.fieldContext_ClusterCachedDataObjectCollectionWatchFrame_resource(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ClusterCachedDataObjectCollectionWatchFrame", field.Name)
+}
+
+func (ec *executionContext) childFields_ClusterCachedDataObjectStatus(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "label":
+		return ec.fieldContext_ClusterCachedDataObjectStatus_label(ctx, field)
+	case "tone":
+		return ec.fieldContext_ClusterCachedDataObjectStatus_tone(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ClusterCachedDataObjectStatus", field.Name)
+}
+
+func (ec *executionContext) childFields_ClusterCachedDataOverview(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "exists":
+		return ec.fieldContext_ClusterCachedDataOverview_exists(ctx, field)
+	case "cacheID":
+		return ec.fieldContext_ClusterCachedDataOverview_cacheID(ctx, field)
+	case "namespace":
+		return ec.fieldContext_ClusterCachedDataOverview_namespace(ctx, field)
+	case "asOf":
+		return ec.fieldContext_ClusterCachedDataOverview_asOf(ctx, field)
+	case "nodes":
+		return ec.fieldContext_ClusterCachedDataOverview_nodes(ctx, field)
+	case "pods":
+		return ec.fieldContext_ClusterCachedDataOverview_pods(ctx, field)
+	case "problemPods":
+		return ec.fieldContext_ClusterCachedDataOverview_problemPods(ctx, field)
+	case "namespaces":
+		return ec.fieldContext_ClusterCachedDataOverview_namespaces(ctx, field)
+	case "warningCount":
+		return ec.fieldContext_ClusterCachedDataOverview_warningCount(ctx, field)
+	case "warnings":
+		return ec.fieldContext_ClusterCachedDataOverview_warnings(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ClusterCachedDataOverview", field.Name)
+}
+
+func (ec *executionContext) childFields_ClusterCachedDataOverviewNamespace(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "name":
+		return ec.fieldContext_ClusterCachedDataOverviewNamespace_name(ctx, field)
+	case "workloads":
+		return ec.fieldContext_ClusterCachedDataOverviewNamespace_workloads(ctx, field)
+	case "pods":
+		return ec.fieldContext_ClusterCachedDataOverviewNamespace_pods(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ClusterCachedDataOverviewNamespace", field.Name)
+}
+
+func (ec *executionContext) childFields_ClusterCachedDataOverviewNodes(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "total":
+		return ec.fieldContext_ClusterCachedDataOverviewNodes_total(ctx, field)
+	case "ready":
+		return ec.fieldContext_ClusterCachedDataOverviewNodes_ready(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ClusterCachedDataOverviewNodes", field.Name)
+}
+
+func (ec *executionContext) childFields_ClusterCachedDataOverviewPod(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "uid":
+		return ec.fieldContext_ClusterCachedDataOverviewPod_uid(ctx, field)
+	case "name":
+		return ec.fieldContext_ClusterCachedDataOverviewPod_name(ctx, field)
+	case "namespace":
+		return ec.fieldContext_ClusterCachedDataOverviewPod_namespace(ctx, field)
+	case "ownerKind":
+		return ec.fieldContext_ClusterCachedDataOverviewPod_ownerKind(ctx, field)
+	case "ownerName":
+		return ec.fieldContext_ClusterCachedDataOverviewPod_ownerName(ctx, field)
+	case "status":
+		return ec.fieldContext_ClusterCachedDataOverviewPod_status(ctx, field)
+	case "since":
+		return ec.fieldContext_ClusterCachedDataOverviewPod_since(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ClusterCachedDataOverviewPod", field.Name)
+}
+
+func (ec *executionContext) childFields_ClusterCachedDataOverviewPods(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "total":
+		return ec.fieldContext_ClusterCachedDataOverviewPods_total(ctx, field)
+	case "running":
+		return ec.fieldContext_ClusterCachedDataOverviewPods_running(ctx, field)
+	case "failing":
+		return ec.fieldContext_ClusterCachedDataOverviewPods_failing(ctx, field)
+	case "pending":
+		return ec.fieldContext_ClusterCachedDataOverviewPods_pending(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ClusterCachedDataOverviewPods", field.Name)
+}
+
+func (ec *executionContext) childFields_ClusterCachedDataOverviewWarning(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "uid":
+		return ec.fieldContext_ClusterCachedDataOverviewWarning_uid(ctx, field)
+	case "reason":
+		return ec.fieldContext_ClusterCachedDataOverviewWarning_reason(ctx, field)
+	case "involvedKind":
+		return ec.fieldContext_ClusterCachedDataOverviewWarning_involvedKind(ctx, field)
+	case "involvedNamespace":
+		return ec.fieldContext_ClusterCachedDataOverviewWarning_involvedNamespace(ctx, field)
+	case "involvedName":
+		return ec.fieldContext_ClusterCachedDataOverviewWarning_involvedName(ctx, field)
+	case "lastSeen":
+		return ec.fieldContext_ClusterCachedDataOverviewWarning_lastSeen(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ClusterCachedDataOverviewWarning", field.Name)
 }
 
 func (ec *executionContext) childFields_ClusterCachedKind(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -9546,6 +9944,36 @@ func (ec *executionContext) field_Subscription_clusterCachedDataObjectCollection
 		return nil, err
 	}
 	args["resource"] = arg3
+	return args, nil
+}
+
+func (ec *executionContext) field_Subscription_clusterCachedDataOverviewStateWatch_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (apimeta.ClusterID, error) {
+			return ec.unmarshalNClusterID2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋlibᚋapimetaᚐClusterID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "cacheID",
+		func(ctx context.Context, v any) (apimeta.ObjectID, error) {
+			return ec.unmarshalNObjectID2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋlibᚋapimetaᚐObjectID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["cacheID"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "namespace",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["namespace"] = arg2
 	return args, nil
 }
 
@@ -13507,6 +13935,38 @@ func (ec *executionContext) fieldContext_ClusterCachedDataObject_rawJSON(_ conte
 	return graphql.NewScalarFieldContext("ClusterCachedDataObject", field, false, false, "JSON")
 }
 
+func (ec *executionContext) _ClusterCachedDataObject_status(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataObject) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataObject_status(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Status, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *cluster.ClusterCachedDataObjectStatus) graphql.Marshaler {
+			return ec.marshalOClusterCachedDataObjectStatus2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedDataObjectStatus(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataObject_status(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ClusterCachedDataObject",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ClusterCachedDataObjectStatus(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _ClusterCachedDataObjectCollectionWatchFrame_type(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataObjectCollectionWatchFrame) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -13629,6 +14089,842 @@ func (ec *executionContext) _ClusterCachedDataObjectCollectionWatchFrame_resourc
 }
 func (ec *executionContext) fieldContext_ClusterCachedDataObjectCollectionWatchFrame_resource(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ClusterCachedDataObjectCollectionWatchFrame", field, false, false, "String")
+}
+
+func (ec *executionContext) _ClusterCachedDataObjectStatus_label(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataObjectStatus) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataObjectStatus_label(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Label, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataObjectStatus_label(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataObjectStatus", field, false, false, "String")
+}
+
+func (ec *executionContext) _ClusterCachedDataObjectStatus_tone(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataObjectStatus) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataObjectStatus_tone(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Tone, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v cluster.ClusterCachedDataObjectStatusTone) graphql.Marshaler {
+			return ec.marshalNClusterCachedDataObjectStatusTone2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedDataObjectStatusTone(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataObjectStatus_tone(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataObjectStatus", field, false, false, "ClusterCachedDataObjectStatusTone")
+}
+
+func (ec *executionContext) _ClusterCachedDataOverview_exists(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverview_exists(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Exists, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverview_exists(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataOverview", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _ClusterCachedDataOverview_cacheID(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverview_cacheID(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CacheID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v apimeta.ObjectID) graphql.Marshaler {
+			return ec.marshalNObjectID2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋlibᚋapimetaᚐObjectID(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverview_cacheID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataOverview", field, false, false, "ObjectID")
+}
+
+func (ec *executionContext) _ClusterCachedDataOverview_namespace(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverview_namespace(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Namespace, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverview_namespace(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataOverview", field, false, false, "String")
+}
+
+func (ec *executionContext) _ClusterCachedDataOverview_asOf(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverview_asOf(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.AsOf, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverview_asOf(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataOverview", field, false, false, "Time")
+}
+
+func (ec *executionContext) _ClusterCachedDataOverview_nodes(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverview_nodes(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Nodes, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v cluster.ClusterCachedDataOverviewNodes) graphql.Marshaler {
+			return ec.marshalNClusterCachedDataOverviewNodes2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedDataOverviewNodes(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverview_nodes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ClusterCachedDataOverview",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ClusterCachedDataOverviewNodes(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ClusterCachedDataOverview_pods(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverview_pods(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Pods, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v cluster.ClusterCachedDataOverviewPods) graphql.Marshaler {
+			return ec.marshalNClusterCachedDataOverviewPods2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedDataOverviewPods(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverview_pods(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ClusterCachedDataOverview",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ClusterCachedDataOverviewPods(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ClusterCachedDataOverview_problemPods(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverview_problemPods(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ProblemPods, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []cluster.ClusterCachedDataOverviewPod) graphql.Marshaler {
+			return ec.marshalNClusterCachedDataOverviewPod2ᚕgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedDataOverviewPodᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverview_problemPods(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ClusterCachedDataOverview",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ClusterCachedDataOverviewPod(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ClusterCachedDataOverview_namespaces(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverview_namespaces(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Namespaces, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []cluster.ClusterCachedDataOverviewNamespace) graphql.Marshaler {
+			return ec.marshalNClusterCachedDataOverviewNamespace2ᚕgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedDataOverviewNamespaceᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverview_namespaces(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ClusterCachedDataOverview",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ClusterCachedDataOverviewNamespace(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ClusterCachedDataOverview_warningCount(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverview_warningCount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.WarningCount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverview_warningCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataOverview", field, false, false, "Int")
+}
+
+func (ec *executionContext) _ClusterCachedDataOverview_warnings(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverview) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverview_warnings(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Warnings, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []cluster.ClusterCachedDataOverviewWarning) graphql.Marshaler {
+			return ec.marshalNClusterCachedDataOverviewWarning2ᚕgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedDataOverviewWarningᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverview_warnings(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ClusterCachedDataOverview",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ClusterCachedDataOverviewWarning(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ClusterCachedDataOverviewNamespace_name(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverviewNamespace) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverviewNamespace_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverviewNamespace_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataOverviewNamespace", field, false, false, "String")
+}
+
+func (ec *executionContext) _ClusterCachedDataOverviewNamespace_workloads(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverviewNamespace) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverviewNamespace_workloads(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Workloads, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverviewNamespace_workloads(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataOverviewNamespace", field, false, false, "Int")
+}
+
+func (ec *executionContext) _ClusterCachedDataOverviewNamespace_pods(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverviewNamespace) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverviewNamespace_pods(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Pods, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverviewNamespace_pods(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataOverviewNamespace", field, false, false, "Int")
+}
+
+func (ec *executionContext) _ClusterCachedDataOverviewNodes_total(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverviewNodes) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverviewNodes_total(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Total, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverviewNodes_total(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataOverviewNodes", field, false, false, "Int")
+}
+
+func (ec *executionContext) _ClusterCachedDataOverviewNodes_ready(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverviewNodes) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverviewNodes_ready(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Ready, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverviewNodes_ready(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataOverviewNodes", field, false, false, "Int")
+}
+
+func (ec *executionContext) _ClusterCachedDataOverviewPod_uid(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverviewPod) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverviewPod_uid(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverviewPod_uid(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataOverviewPod", field, false, false, "String")
+}
+
+func (ec *executionContext) _ClusterCachedDataOverviewPod_name(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverviewPod) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverviewPod_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverviewPod_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataOverviewPod", field, false, false, "String")
+}
+
+func (ec *executionContext) _ClusterCachedDataOverviewPod_namespace(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverviewPod) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverviewPod_namespace(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Namespace, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverviewPod_namespace(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataOverviewPod", field, false, false, "String")
+}
+
+func (ec *executionContext) _ClusterCachedDataOverviewPod_ownerKind(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverviewPod) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverviewPod_ownerKind(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.OwnerKind, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverviewPod_ownerKind(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataOverviewPod", field, false, false, "String")
+}
+
+func (ec *executionContext) _ClusterCachedDataOverviewPod_ownerName(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverviewPod) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverviewPod_ownerName(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.OwnerName, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverviewPod_ownerName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataOverviewPod", field, false, false, "String")
+}
+
+func (ec *executionContext) _ClusterCachedDataOverviewPod_status(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverviewPod) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverviewPod_status(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Status, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v cluster.ClusterCachedDataObjectStatus) graphql.Marshaler {
+			return ec.marshalNClusterCachedDataObjectStatus2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedDataObjectStatus(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverviewPod_status(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ClusterCachedDataOverviewPod",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ClusterCachedDataObjectStatus(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ClusterCachedDataOverviewPod_since(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverviewPod) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverviewPod_since(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Since, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalOTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverviewPod_since(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataOverviewPod", field, false, false, "Time")
+}
+
+func (ec *executionContext) _ClusterCachedDataOverviewPods_total(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverviewPods) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverviewPods_total(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Total, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverviewPods_total(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataOverviewPods", field, false, false, "Int")
+}
+
+func (ec *executionContext) _ClusterCachedDataOverviewPods_running(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverviewPods) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverviewPods_running(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Running, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverviewPods_running(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataOverviewPods", field, false, false, "Int")
+}
+
+func (ec *executionContext) _ClusterCachedDataOverviewPods_failing(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverviewPods) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverviewPods_failing(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Failing, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverviewPods_failing(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataOverviewPods", field, false, false, "Int")
+}
+
+func (ec *executionContext) _ClusterCachedDataOverviewPods_pending(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverviewPods) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverviewPods_pending(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Pending, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverviewPods_pending(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataOverviewPods", field, false, false, "Int")
+}
+
+func (ec *executionContext) _ClusterCachedDataOverviewWarning_uid(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverviewWarning) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverviewWarning_uid(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverviewWarning_uid(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataOverviewWarning", field, false, false, "String")
+}
+
+func (ec *executionContext) _ClusterCachedDataOverviewWarning_reason(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverviewWarning) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverviewWarning_reason(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Reason, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverviewWarning_reason(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataOverviewWarning", field, false, false, "String")
+}
+
+func (ec *executionContext) _ClusterCachedDataOverviewWarning_involvedKind(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverviewWarning) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverviewWarning_involvedKind(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.InvolvedKind, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverviewWarning_involvedKind(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataOverviewWarning", field, false, false, "String")
+}
+
+func (ec *executionContext) _ClusterCachedDataOverviewWarning_involvedNamespace(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverviewWarning) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverviewWarning_involvedNamespace(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.InvolvedNamespace, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverviewWarning_involvedNamespace(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataOverviewWarning", field, false, false, "String")
+}
+
+func (ec *executionContext) _ClusterCachedDataOverviewWarning_involvedName(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverviewWarning) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverviewWarning_involvedName(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.InvolvedName, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverviewWarning_involvedName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataOverviewWarning", field, false, false, "String")
+}
+
+func (ec *executionContext) _ClusterCachedDataOverviewWarning_lastSeen(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverviewWarning) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataOverviewWarning_lastSeen(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.LastSeen, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalOTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataOverviewWarning_lastSeen(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataOverviewWarning", field, false, false, "Time")
 }
 
 func (ec *executionContext) _ClusterCachedKind_id(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedKind) (ret graphql.Marshaler) {
@@ -26725,6 +28021,50 @@ func (ec *executionContext) fieldContext_Subscription_clusterCachedDataKindColle
 	return fc, nil
 }
 
+func (ec *executionContext) _Subscription_clusterCachedDataOverviewStateWatch(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
+	return graphql.ResolveFieldStream(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Subscription_clusterCachedDataOverviewStateWatch(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Subscription().ClusterCachedDataOverviewStateWatch(ctx, fc.Args["id"].(apimeta.ClusterID), fc.Args["cacheID"].(apimeta.ObjectID), fc.Args["namespace"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *cluster.ClusterCachedDataOverview) graphql.Marshaler {
+			return ec.marshalNClusterCachedDataOverview2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedDataOverview(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Subscription_clusterCachedDataOverviewStateWatch(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Subscription",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ClusterCachedDataOverview(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Subscription_clusterCachedDataOverviewStateWatch_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Subscription_clusterCachedDataEventCollectionWatch(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
 	return graphql.ResolveFieldStream(
 		ctx,
@@ -32062,6 +33402,11 @@ func (ec *executionContext) _ClusterCachedDataObject(ctx context.Context, sel as
 			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
+		case "status":
+			out.Values[i] = ec._ClusterCachedDataObject_status(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -32113,6 +33458,372 @@ func (ec *executionContext) _ClusterCachedDataObjectCollectionWatchFrame(ctx con
 		case "resource":
 			out.Values[i] = ec._ClusterCachedDataObjectCollectionWatchFrame_resource(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var clusterCachedDataObjectStatusImplementors = []string{"ClusterCachedDataObjectStatus"}
+
+func (ec *executionContext) _ClusterCachedDataObjectStatus(ctx context.Context, sel ast.SelectionSet, obj *cluster.ClusterCachedDataObjectStatus) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, clusterCachedDataObjectStatusImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ClusterCachedDataObjectStatus")
+		case "label":
+			out.Values[i] = ec._ClusterCachedDataObjectStatus_label(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "tone":
+			out.Values[i] = ec._ClusterCachedDataObjectStatus_tone(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var clusterCachedDataOverviewImplementors = []string{"ClusterCachedDataOverview"}
+
+func (ec *executionContext) _ClusterCachedDataOverview(ctx context.Context, sel ast.SelectionSet, obj *cluster.ClusterCachedDataOverview) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, clusterCachedDataOverviewImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ClusterCachedDataOverview")
+		case "exists":
+			out.Values[i] = ec._ClusterCachedDataOverview_exists(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "cacheID":
+			out.Values[i] = ec._ClusterCachedDataOverview_cacheID(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "namespace":
+			out.Values[i] = ec._ClusterCachedDataOverview_namespace(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "asOf":
+			out.Values[i] = ec._ClusterCachedDataOverview_asOf(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "nodes":
+			out.Values[i] = ec._ClusterCachedDataOverview_nodes(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pods":
+			out.Values[i] = ec._ClusterCachedDataOverview_pods(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "problemPods":
+			out.Values[i] = ec._ClusterCachedDataOverview_problemPods(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "namespaces":
+			out.Values[i] = ec._ClusterCachedDataOverview_namespaces(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "warningCount":
+			out.Values[i] = ec._ClusterCachedDataOverview_warningCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "warnings":
+			out.Values[i] = ec._ClusterCachedDataOverview_warnings(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var clusterCachedDataOverviewNamespaceImplementors = []string{"ClusterCachedDataOverviewNamespace"}
+
+func (ec *executionContext) _ClusterCachedDataOverviewNamespace(ctx context.Context, sel ast.SelectionSet, obj *cluster.ClusterCachedDataOverviewNamespace) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, clusterCachedDataOverviewNamespaceImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ClusterCachedDataOverviewNamespace")
+		case "name":
+			out.Values[i] = ec._ClusterCachedDataOverviewNamespace_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "workloads":
+			out.Values[i] = ec._ClusterCachedDataOverviewNamespace_workloads(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pods":
+			out.Values[i] = ec._ClusterCachedDataOverviewNamespace_pods(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var clusterCachedDataOverviewNodesImplementors = []string{"ClusterCachedDataOverviewNodes"}
+
+func (ec *executionContext) _ClusterCachedDataOverviewNodes(ctx context.Context, sel ast.SelectionSet, obj *cluster.ClusterCachedDataOverviewNodes) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, clusterCachedDataOverviewNodesImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ClusterCachedDataOverviewNodes")
+		case "total":
+			out.Values[i] = ec._ClusterCachedDataOverviewNodes_total(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "ready":
+			out.Values[i] = ec._ClusterCachedDataOverviewNodes_ready(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var clusterCachedDataOverviewPodImplementors = []string{"ClusterCachedDataOverviewPod"}
+
+func (ec *executionContext) _ClusterCachedDataOverviewPod(ctx context.Context, sel ast.SelectionSet, obj *cluster.ClusterCachedDataOverviewPod) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, clusterCachedDataOverviewPodImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ClusterCachedDataOverviewPod")
+		case "uid":
+			out.Values[i] = ec._ClusterCachedDataOverviewPod_uid(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._ClusterCachedDataOverviewPod_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "namespace":
+			out.Values[i] = ec._ClusterCachedDataOverviewPod_namespace(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "ownerKind":
+			out.Values[i] = ec._ClusterCachedDataOverviewPod_ownerKind(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "ownerName":
+			out.Values[i] = ec._ClusterCachedDataOverviewPod_ownerName(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "status":
+			out.Values[i] = ec._ClusterCachedDataOverviewPod_status(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "since":
+			out.Values[i] = ec._ClusterCachedDataOverviewPod_since(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var clusterCachedDataOverviewPodsImplementors = []string{"ClusterCachedDataOverviewPods"}
+
+func (ec *executionContext) _ClusterCachedDataOverviewPods(ctx context.Context, sel ast.SelectionSet, obj *cluster.ClusterCachedDataOverviewPods) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, clusterCachedDataOverviewPodsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ClusterCachedDataOverviewPods")
+		case "total":
+			out.Values[i] = ec._ClusterCachedDataOverviewPods_total(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "running":
+			out.Values[i] = ec._ClusterCachedDataOverviewPods_running(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "failing":
+			out.Values[i] = ec._ClusterCachedDataOverviewPods_failing(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pending":
+			out.Values[i] = ec._ClusterCachedDataOverviewPods_pending(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var clusterCachedDataOverviewWarningImplementors = []string{"ClusterCachedDataOverviewWarning"}
+
+func (ec *executionContext) _ClusterCachedDataOverviewWarning(ctx context.Context, sel ast.SelectionSet, obj *cluster.ClusterCachedDataOverviewWarning) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, clusterCachedDataOverviewWarningImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ClusterCachedDataOverviewWarning")
+		case "uid":
+			out.Values[i] = ec._ClusterCachedDataOverviewWarning_uid(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "reason":
+			out.Values[i] = ec._ClusterCachedDataOverviewWarning_reason(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "involvedKind":
+			out.Values[i] = ec._ClusterCachedDataOverviewWarning_involvedKind(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "involvedNamespace":
+			out.Values[i] = ec._ClusterCachedDataOverviewWarning_involvedNamespace(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "involvedName":
+			out.Values[i] = ec._ClusterCachedDataOverviewWarning_involvedName(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "lastSeen":
+			out.Values[i] = ec._ClusterCachedDataOverviewWarning_lastSeen(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		default:
@@ -37316,6 +39027,8 @@ func (ec *executionContext) _Subscription(ctx context.Context, sel ast.Selection
 		return ec._Subscription_clusterCacheSyncStateWatch(ctx, fields[0])
 	case "clusterCachedDataKindCollectionWatch":
 		return ec._Subscription_clusterCachedDataKindCollectionWatch(ctx, fields[0])
+	case "clusterCachedDataOverviewStateWatch":
+		return ec._Subscription_clusterCachedDataOverviewStateWatch(ctx, fields[0])
 	case "clusterCachedDataEventCollectionWatch":
 		return ec._Subscription_clusterCachedDataEventCollectionWatch(ctx, fields[0])
 	case "clusterCachedDataObjectCollectionWatch":
@@ -38587,6 +40300,101 @@ func (ec *executionContext) marshalNClusterCachedDataObjectCollectionWatchFrame2
 		return graphql.Null
 	}
 	return ec._ClusterCachedDataObjectCollectionWatchFrame(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNClusterCachedDataObjectStatus2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedDataObjectStatus(ctx context.Context, sel ast.SelectionSet, v cluster.ClusterCachedDataObjectStatus) graphql.Marshaler {
+	return ec._ClusterCachedDataObjectStatus(ctx, sel, &v)
+}
+
+func (ec *executionContext) unmarshalNClusterCachedDataObjectStatusTone2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedDataObjectStatusTone(ctx context.Context, v any) (cluster.ClusterCachedDataObjectStatusTone, error) {
+	tmp, err := graphql.UnmarshalString(v)
+	res := cluster.ClusterCachedDataObjectStatusTone(tmp)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNClusterCachedDataObjectStatusTone2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedDataObjectStatusTone(ctx context.Context, sel ast.SelectionSet, v cluster.ClusterCachedDataObjectStatusTone) graphql.Marshaler {
+	_ = sel
+	res := graphql.MarshalString(string(v))
+	if res == graphql.Null {
+		graphql.AddInvalidNullFromMarshaler(ctx, "ClusterCachedDataObjectStatusTone!")
+	}
+	return res
+}
+
+func (ec *executionContext) marshalNClusterCachedDataOverview2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedDataOverview(ctx context.Context, sel ast.SelectionSet, v *cluster.ClusterCachedDataOverview) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "ClusterCachedDataOverview!")
+		return graphql.Null
+	}
+	return ec._ClusterCachedDataOverview(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNClusterCachedDataOverviewNamespace2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedDataOverviewNamespace(ctx context.Context, sel ast.SelectionSet, v cluster.ClusterCachedDataOverviewNamespace) graphql.Marshaler {
+	return ec._ClusterCachedDataOverviewNamespace(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNClusterCachedDataOverviewNamespace2ᚕgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedDataOverviewNamespaceᚄ(ctx context.Context, sel ast.SelectionSet, v []cluster.ClusterCachedDataOverviewNamespace) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNClusterCachedDataOverviewNamespace2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedDataOverviewNamespace(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNClusterCachedDataOverviewNodes2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedDataOverviewNodes(ctx context.Context, sel ast.SelectionSet, v cluster.ClusterCachedDataOverviewNodes) graphql.Marshaler {
+	return ec._ClusterCachedDataOverviewNodes(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNClusterCachedDataOverviewPod2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedDataOverviewPod(ctx context.Context, sel ast.SelectionSet, v cluster.ClusterCachedDataOverviewPod) graphql.Marshaler {
+	return ec._ClusterCachedDataOverviewPod(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNClusterCachedDataOverviewPod2ᚕgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedDataOverviewPodᚄ(ctx context.Context, sel ast.SelectionSet, v []cluster.ClusterCachedDataOverviewPod) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNClusterCachedDataOverviewPod2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedDataOverviewPod(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNClusterCachedDataOverviewPods2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedDataOverviewPods(ctx context.Context, sel ast.SelectionSet, v cluster.ClusterCachedDataOverviewPods) graphql.Marshaler {
+	return ec._ClusterCachedDataOverviewPods(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNClusterCachedDataOverviewWarning2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedDataOverviewWarning(ctx context.Context, sel ast.SelectionSet, v cluster.ClusterCachedDataOverviewWarning) graphql.Marshaler {
+	return ec._ClusterCachedDataOverviewWarning(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNClusterCachedDataOverviewWarning2ᚕgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedDataOverviewWarningᚄ(ctx context.Context, sel ast.SelectionSet, v []cluster.ClusterCachedDataOverviewWarning) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNClusterCachedDataOverviewWarning2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedDataOverviewWarning(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
 }
 
 func (ec *executionContext) marshalNClusterCachedKind2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedKindᚄ(ctx context.Context, sel ast.SelectionSet, v []*cluster.ClusterCachedKind) graphql.Marshaler {
@@ -40905,6 +42713,13 @@ func (ec *executionContext) marshalOClusterCachedDataObject2ᚖgithubᚗcomᚋku
 		return graphql.Null
 	}
 	return ec._ClusterCachedDataObject(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOClusterCachedDataObjectStatus2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedDataObjectStatus(ctx context.Context, sel ast.SelectionSet, v *cluster.ClusterCachedDataObjectStatus) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._ClusterCachedDataObjectStatus(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalOClusterCachedKind2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedKind(ctx context.Context, sel ast.SelectionSet, v *cluster.ClusterCachedKind) graphql.Marshaler {

@@ -97,7 +97,7 @@ func runCachedDataWatch[T comparable, F any](ctx context.Context, spec cachedDat
 }
 
 func (w cachedDataWatchSpec[T, F]) pump(ctx context.Context, out chan<- F) error {
-	store, sub, err := w.bind()
+	store, sub, err := bind(w.stores, w.cacheID, w.busKeys...)
 	if err != nil {
 		return watchEnd(err)
 	}
@@ -139,7 +139,7 @@ func (w cachedDataWatchSpec[T, F]) pump(ctx context.Context, out chan<- F) error
 	// hold.
 	armed := false
 	if store == nil {
-		if store, sub, err = w.awaitOpen(ctx); err != nil {
+		if store, sub, err = awaitOpen(ctx, w.stores, w.cacheID, w.busKeys...); err != nil {
 			return watchEnd(err)
 		}
 		if store == nil {
@@ -300,7 +300,8 @@ func (w cachedDataWatchSpec[T, F]) sendDiff(ctx context.Context, out chan<- F, s
 	return next, true
 }
 
-// bind claims the cache's store and subscribes to its change notifications, or answers nil when the
+// bind claims the cache's store and subscribes to its change notifications on busKeys (every key
+// when none are given), or answers nil when the
 // cache has no file yet. It never waits and never creates: waiting is awaitOpen's.
 //
 // **It claims rather than borrowing an already-open file**, because nothing holds a cache
@@ -314,15 +315,15 @@ func (w cachedDataWatchSpec[T, F]) sendDiff(ctx context.Context, out chan<- F, s
 // error is terminal — cacheGone tells the expected endings from the broken ones — because
 // no wait resolves them: ListenForCacheOpenChanges fires when a file is CREATED, so a cache whose file is
 // already there and will not open would park on a signal that never comes.
-func (w cachedDataWatchSpec[T, F]) bind() (*kubestore.Store, kubestore.ChangeNotifications, error) {
-	store, ok, err := w.stores.OpenExisting(w.cacheID)
+func bind(stores cachedDataWatchStores, cacheID int64, busKeys ...string) (*kubestore.Store, kubestore.ChangeNotifications, error) {
+	store, ok, err := stores.OpenExisting(cacheID)
 	if err != nil {
 		return nil, nil, err
 	}
 	if !ok {
 		return nil, nil, nil
 	}
-	sub, err := store.ListenForChanges(w.busKeys...)
+	sub, err := store.ListenForChanges(busKeys...)
 	if err != nil {
 		// The file went between the two calls — a clear, a teardown. Terminal, and
 		// cacheGone reads it as the clean ending it is.
@@ -336,11 +337,11 @@ func (w cachedDataWatchSpec[T, F]) bind() (*kubestore.Store, kubestore.ChangeNot
 // error means ctx ended or the manager shut down first. Binding is re-tried after
 // registering and after every open signal, so a file that opens (or opens and closes
 // again) at any point in between is never missed.
-func (w cachedDataWatchSpec[T, F]) awaitOpen(ctx context.Context) (*kubestore.Store, kubestore.ChangeNotifications, error) {
-	opens := w.stores.ListenForCacheOpenChanges(w.cacheID)
+func awaitOpen(ctx context.Context, stores cachedDataWatchStores, cacheID int64, busKeys ...string) (*kubestore.Store, kubestore.ChangeNotifications, error) {
+	opens := stores.ListenForCacheOpenChanges(cacheID)
 	defer opens.Close()
 	for {
-		store, sub, err := w.bind()
+		store, sub, err := bind(stores, cacheID, busKeys...)
 		if err != nil {
 			return nil, nil, err
 		}

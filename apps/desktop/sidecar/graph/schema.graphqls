@@ -874,6 +874,88 @@ type ClusterCachedDataObject {
   creationTimestamp: Time
   "Full native body as JSON, verbatim from the cache (managedFields and the kubectl last-applied annotation stripped). Read only for the rows that become frames, so a watch pays for what it sends rather than for the collection; null on a `Deleted` frame's object, and when the stored body would not load."
   rawJSON: JSON
+  "The object's status as its kind's table draws it, worked out by the sidecar when it stored the object. Null for every kind but pods, and for a pod with no status yet."
+  status: ClusterCachedDataObjectStatus
+}
+
+"An object's status as its kind's table draws it."
+type ClusterCachedDataObjectStatus {
+  "The status as `kubectl get` prints it, e.g. \"Running\", \"CrashLoopBackOff\" or \"Init:1/2\"."
+  label: String!
+  tone: ClusterCachedDataObjectStatusTone!
+}
+
+"The tone a status is drawn in."
+enum ClusterCachedDataObjectStatusTone {
+  Ok
+  Pending
+  Failing
+}
+
+"What the dashboard's Overview shows of one cache under one namespace scope, counted by the sidecar."
+type ClusterCachedDataOverview {
+  "False when the pair names no live cache. Every other field is then empty."
+  exists: Boolean!
+  "The cache and namespace this value was read for."
+  cacheID: ObjectID!
+  namespace: String!
+  "The sidecar's clock when the value was read."
+  asOf: Time!
+  nodes: ClusterCachedDataOverviewNodes!
+  pods: ClusterCachedDataOverviewPods!
+  "The first few problem pods: failing before pending, then the longest-standing first."
+  problemPods: [ClusterCachedDataOverviewPod!]!
+  "Every namespace in scope, the most pods first."
+  namespaces: [ClusterCachedDataOverviewNamespace!]!
+  "How many Warning events were seen in the last hour."
+  warningCount: Int!
+  "The newest few of them."
+  warnings: [ClusterCachedDataOverviewWarning!]!
+}
+
+"Every node, whatever the namespace."
+type ClusterCachedDataOverviewNodes {
+  total: Int!
+  ready: Int!
+}
+
+"The pods in scope that carry a status, finished ones left out."
+type ClusterCachedDataOverviewPods {
+  total: Int!
+  running: Int!
+  failing: Int!
+  pending: Int!
+}
+
+"One failing or pending pod."
+type ClusterCachedDataOverviewPod {
+  uid: String!
+  name: String!
+  namespace: String!
+  "The workload that owns the pod. Empty when it has none."
+  ownerKind: String!
+  ownerName: String!
+  status: ClusterCachedDataObjectStatus!
+  "When the problem began. Null when the pod carries no time."
+  since: Time
+}
+
+"One namespace's workloads and pods, finished pods included."
+type ClusterCachedDataOverviewNamespace {
+  name: String!
+  "Its Deployments, StatefulSets, DaemonSets and CronJobs, plus the Jobs no CronJob created."
+  workloads: Int!
+  pods: Int!
+}
+
+"One recent Warning event."
+type ClusterCachedDataOverviewWarning {
+  uid: String!
+  reason: String!
+  involvedKind: String!
+  involvedNamespace: String!
+  involvedName: String!
+  lastSeen: Time
 }
 
 "One frame on the `clusterCachedDataKindCollectionWatch` stream: a change and the kind it affected, or the `Bookmark` closing the snapshot. Either way it carries its cache provenance."
@@ -2922,6 +3004,14 @@ type Subscription {
     "Counts each namespaced kind in this namespace alone, and Events by the namespace of the object each is about. A cluster-scoped kind keeps its whole count. Empty counts the whole cache."
     namespace: String! = ""
   ): ClusterCachedDataKindCollectionWatchFrame!
+
+  "A state watch of one cache's overview: the Dashboard Overview's numbers and rows, counted by the sidecar. A new value follows each change to the cache, spaced out, and every 30 seconds. A pair naming no live cache gets one value with `exists` false."
+  clusterCachedDataOverviewStateWatch(
+    id: ClusterID!
+    cacheID: ObjectID!
+    "The namespace counted in. Empty counts every namespace."
+    namespace: String! = ""
+  ): ClusterCachedDataOverview!
 
   "A collection watch of one cache's cached Kubernetes Events, newest first, keyed by `uid`; an event the server dropped surfaces as `Deleted`. Distinct from `objectEventFeed`, which streams kubetail's own timeline."
   clusterCachedDataEventCollectionWatch(

@@ -226,3 +226,4 @@ What differs here:
 | 2026-11-28 | [End an occurrence as resolved, stopped or stale](2026-11-28-an-occurrence-ends-as-resolved-stopped-or-stale.md) | sidecar | Accepted |
 | 2026-11-28 | [Raise an alert from the host, with fixed text](2026-11-28-the-host-raises-an-alert-with-fixed-text.md) | cross-cutting | Accepted |
 | 2026-11-28 | [Gate detection with the target's switch, and unattended runs with the triage setting](2026-11-28-the-target-switch-gates-detection-and-the-triage-setting-gates-unattended-runs.md) | cross-cutting | Accepted |
+| 2026-11-28 | [Read an object's status when it is stored, and count the overview on each read](2026-11-28-the-sidecar-reads-an-objects-status-and-counts-the-overview-on-each-read.md) | cross-cutting | Accepted |

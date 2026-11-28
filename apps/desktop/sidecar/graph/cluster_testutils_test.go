@@ -76,6 +76,7 @@ type fakeClusterService struct {
 	kinds       map[cluster.ClusterID][]cluster.ClusterCachedDataKind   // discovered kind catalog, keyed by ClusterID
 	kindsIn     string                                                  // the namespace the last ListKinds counted in
 	dataEvents  map[cluster.ClusterID][]cluster.ClusterCachedDataEvent  // cached Kubernetes Events, keyed by ClusterID
+	overview    cluster.ClusterCachedDataOverview                       // the overview every subscription sends
 	dataObjects map[cluster.ClusterID][]cluster.ClusterCachedDataObject // cached objects for one kind, keyed by ClusterID
 	watchFail   error                                                   // when set, every watch ends with it after its snapshot
 }
@@ -518,6 +519,23 @@ func (f fakeCachedData) WatchKindCollection(ctx context.Context, clusterID clust
 			case <-ctx.Done():
 				return nil
 			}
+		}
+		<-ctx.Done()
+		return nil
+	}), nil
+}
+
+// WatchOverviewStateByNamespace sends one value echoing the pair, as the service's first frame does.
+func (f fakeCachedData) WatchOverviewStateByNamespace(ctx context.Context, _ cluster.ClusterID, cacheID cluster.ClusterCacheID, namespace string) (*cluster.Stream[cluster.ClusterCachedDataOverview], error) {
+	f.s.mu.Lock()
+	value := f.s.overview
+	f.s.mu.Unlock()
+	value.CacheID, value.Namespace = cacheID, namespace
+	return cluster.NewStream(ctx, func(ctx context.Context, out chan<- cluster.ClusterCachedDataOverview) error {
+		select {
+		case out <- value:
+		case <-ctx.Done():
+			return nil
 		}
 		<-ctx.Done()
 		return nil
@@ -1053,6 +1071,10 @@ func (e errCachedData) WatchKindCollection(context.Context, cluster.ClusterID, c
 }
 
 func (e errCachedData) WatchEventCollection(context.Context, cluster.ClusterID, cluster.ClusterCacheID) (*cluster.Stream[cluster.ClusterCachedDataEventCollectionWatchFrame], error) {
+	return nil, e.err
+}
+
+func (e errCachedData) WatchOverviewStateByNamespace(context.Context, cluster.ClusterID, cluster.ClusterCacheID, string) (*cluster.Stream[cluster.ClusterCachedDataOverview], error) {
 	return nil, e.err
 }
 
