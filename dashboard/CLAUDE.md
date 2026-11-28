@@ -14,7 +14,7 @@ The root guide's *Go modules › Checks* holds the commands every Go module shar
 While working:
 
 ```sh
-make vet-cli-changed test-cli-changed   # from the repo root: what the change reaches, with cli/
+make vet-cli test-cli   # from the repo root: what the change reaches, with cli/
 ```
 
 After editing `libs/graphql/dashboard/schema.graphqls`:
@@ -27,7 +27,7 @@ cd ../apps/web && pnpm graphql-codegen   # the UI's types
 Before you push:
 
 ```sh
-make lint-cli vet-cli-changed test-cli-changed cover-cli-changed   # from the repo root, with cli/
+make lint-cli vet-cli test-cli cover-cli   # from the repo root, with cli/
 ```
 
 The CLI and the Dashboard share a coverage area, as CI measures them: `FULL=1` runs the CLI's tests too, which reach Dashboard lines of their own.

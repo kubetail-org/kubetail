@@ -34,7 +34,8 @@ workspace() {
 
 # sidecar: commits to main the desktop's sidecar, a module outside go.work. Its
 # root package imports internal/p; internal/q stands alone.
-# scripts/build-sidecar.go prints that it ran.
+# scripts/build-sidecar.go prints that it ran, which no case expects: make
+# builds the sidecar.
 sidecar() {
   command -v go >/dev/null || skip "needs go"
   mkdir -p "$repo/apps/desktop/sidecar"
@@ -118,6 +119,19 @@ test_changed() {
   [[ "$output" == *"FAIL"*"/libs/go-common/b"* ]]
 }
 
+@test "a Go area and desktop-sidecar fail when go fails" {
+  workspace
+  sidecar
+  printf '#!/bin/sh\nexit 1\n' >"$bin/go"
+  chmod +x "$bin/go"
+  test_changed libs libs/go-common/a/a.go
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"Skipped"* ]]
+  test_changed desktop-sidecar apps/desktop/sidecar/internal/p/p.go
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"Skipped"* ]]
+}
+
 @test "a Markdown change runs nothing" {
   workspace
   test_changed libs libs/go-common/a/README.md libs/go-common/CLAUDE.md
@@ -128,6 +142,7 @@ test_changed() {
 @test "web runs vitest on the tests related to the changed files" {
   test_changed web apps/web/src/app.tsx apps/web/README.md
   [ "$status" -eq 0 ]
+  [[ "$output" == *"→ pnpm -C apps/web install"$'\n'"ran pnpm -C apps/web install"*$'\n'"→ pnpm -C apps/web exec vitest related"* ]]
   [[ "$output" == *"→ pnpm -C apps/web exec vitest related --run --passWithNoTests src/app.tsx"$'\n'* ]]
   [[ "$output" == *"ran pnpm -C apps/web exec vitest related --run --passWithNoTests src/app.tsx in "* ]]
 }
@@ -159,7 +174,7 @@ test_changed() {
   [[ "$output" == *"Skipped cargo test: no change in cluster/agent/ or libs/proto/."* ]]
 }
 
-@test "desktop runs a changed sidecar package and its importers, as test-desktop does" {
+@test "desktop runs a changed sidecar package and its importers, as test-desktop-sidecar FULL=1 does" {
   sidecar
   test_changed desktop apps/desktop/sidecar/internal/p/p.go
   [ "$status" -eq 0 ]
@@ -167,11 +182,11 @@ test_changed() {
   [[ "$output" == *"ok  "*"/internal/p"* ]]
 }
 
-@test "desktop builds the sidecar and runs cargo test, and no Go test, on a host change" {
+@test "desktop runs cargo test, and no Go test, on a host change, leaving the sidecar build to make" {
   sidecar
   test_changed desktop apps/desktop/src-tauri/src/lib.rs
   [ "$status" -eq 0 ]
-  [[ "$output" == *"→ go -C apps/desktop run scripts/build-sidecar.go"$'\n'"built the sidecar"$'\n'* ]]
+  [[ "$output" != *"built the sidecar"* ]]
   [[ "$output" == *"→ cd apps/desktop/src-tauri && cargo test"$'\n'"ran cargo test in apps/desktop/src-tauri"* ]]
   [[ "$output" != *"go -C apps/desktop/sidecar test"* ]]
 }
@@ -183,6 +198,15 @@ test_changed() {
   [[ "$output" == *"ran pnpm -C apps/desktop exec vitest related --run --passWithNoTests src/app.tsx"* ]]
   [[ "$output" == *"Skipped the sidecar's go test: no change reaches a package in apps/desktop/sidecar."* ]]
   [[ "$output" == *"Skipped the host's cargo test: no change in apps/desktop/src-tauri/, apps/desktop/proto/ or the layout fixture."* ]]
+}
+
+@test "desktop-sidecar runs the sidecar's tests alone" {
+  sidecar
+  test_changed desktop-sidecar apps/desktop/sidecar/internal/p/p.go apps/desktop/src-tauri/src/lib.rs apps/desktop/src/app.tsx
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"go -C apps/desktop/sidecar test"*" . ./internal/p"$'\n'* ]]
+  [[ "$output" != *"cargo test"* ]]
+  [[ "$output" != *"vitest"* ]]
 }
 
 @test "repo runs the bats file of a changed script" {

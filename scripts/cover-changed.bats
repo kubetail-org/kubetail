@@ -5,6 +5,10 @@
 # area maps a report's paths back to its files. A case skips when its
 # toolchain is missing.
 
+# make test-repo FULL=1 exports FULL, which would make every case a full run.
+# The FULL=1 case sets it on its own command.
+unset FULL
+
 # A worktree of HEAD with this checkout's uncommitted changes committed on
 # top, so the cases check the scripts and configs as they stand.
 setup_file() {
@@ -113,8 +117,10 @@ go_code=$'\nfunc batsUncovered() int {\n\treturn 1\n}\n'
   [[ "$output" == usage:* ]]
 }
 
-@test "FULL=1 notes the run to make before a push" {
+@test "FULL=1 notes the run to make before a push, and runs every suite with no change" {
   FULL=1 BASE=HEAD run bash "$repo/scripts/cover-changed.sh" libs
   [ "$status" -eq 0 ]
-  [[ "$output" == "note: CI measures the whole area; before a push, run make cover-libs-changed without FULL=1"* ]]
+  [[ "$output" == "note: CI measures the whole area; before a push, run make cover-libs without FULL=1"* ]]
+  [[ "$output" == *"ok  "*"/libs/go-common/"* ]]
+  [[ "$output" == *"Ran every suite in libs/go-common; no line changed, so nothing to check." ]]
 }

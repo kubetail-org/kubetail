@@ -53,6 +53,10 @@ run_in() {
 # The Go workspace's modules, as go.work lists them.
 go_modules='^(cli|cluster/api|dashboard|libs/go-common)/'
 
+# The workspace shares one build list, so a change to go.work or to any of its
+# modules' go.mod or go.sum can move a dependency of every module in it.
+go_workspace_deps="^go\.work(\.sum)?$|${go_modules}go\.(mod|sum)$"
+
 # go_pkgs: the changed Go packages, as paths from the repo root. A go.mod or
 # go.sum change alone names none: CI checks the packages a dependency reaches.
 go_pkgs() {
@@ -99,37 +103,56 @@ go_pkg_dirs() {
 
 # go_scope <module>...: the packages of the named modules that the change
 # reaches, as paths from the repo root: each changed package and every package
-# whose build or tests import one, from any module of their workspace. A go.mod
-# or go.sum change names its module whole (./cli/...).
+# whose build or tests import one, from any module of their workspace. The
+# modules are all of the root workspace, or one module outside it. A change to
+# go_workspace_deps, or to the outside module's go.mod, go.sum or go.work,
+# names each module whole (./cli/...). It runs go only when a file other than
+# Markdown changed in their workspace, and then fails when go fails, so a
+# broken toolchain or workspace is never read as a change that reaches nothing.
 go_scope() {
-  local repo=github.com/kubetail-org/kubetail mods pkgs m asked=() patterns=()
-  for m in "$@"; do
-    if has "^$m/go\.(mod|sum)$"; then echo "./$m/..."; else asked+=("$m"); fi
-  done
-  [ ${#asked[@]} -gt 0 ] || return 0
-  mods=$(go -C "$1" list -m -f '{{.Path}}' | sed "s|^$repo/||")
+  local repo=github.com/kubetail-org/kubetail workspace dep_files mods pkgs deps m patterns=()
+  if [[ "$1/" =~ $go_modules ]]; then
+    workspace=$go_modules
+    dep_files=$go_workspace_deps
+  else
+    workspace="^$1/"
+    dep_files="^$1/go\.(mod|sum|work|work\.sum)$"
+  fi
+  if has "$dep_files"; then
+    printf './%s/...\n' "$@"
+    return
+  fi
+  has_code "$workspace" || return 0
+  mods=$(go -C "$1" list -m -f '{{.Path}}') || return 1
+  mods=${mods//$repo\//}
   pkgs=$(grep -E "^($(paste -sd '|' - <<<"$mods"))/" <<<"$changed" | grep -vE '\.md$|/go\.(mod|sum)$' | go_pkg_dirs | sort -u || true)
   [ -n "$pkgs" ] || return 0
   # -test adds each package's test variants, p.test and `p [p.test]`, whose
   # Deps hold its tests' imports. ForTest names the package of a variant.
   for m in $mods; do patterns+=("$repo/$m/..."); done
+  deps=$(go -C "$1" list -e -test -f '{{or .ForTest .ImportPath}} {{join .Deps " "}}' "${patterns[@]}") || return 1
   # pkgs reaches awk through ENVIRON: macOS's awk rejects a newline in a -v value.
-  go -C "$1" list -e -test -f '{{or .ForTest .ImportPath}} {{join .Deps " "}}' "${patterns[@]}" |
-    pkgs=$pkgs awk -v repo="$repo/" -v asked="${asked[*]}" '
-      BEGIN {
-        split(ENVIRON["pkgs"], p, "\n")
-        for (i in p) changed[repo p[i]] = 1
-        n = split(asked, a, " ")
-      }
-      {
-        pkg = $1
-        sub(/\.test$/, "", pkg)
-        hit = pkg in changed
-        for (i = 2; i <= NF && !hit; i++) hit = $i in changed
-        if (!hit) next
-        dir = substr(pkg, length(repo) + 1)
-        for (i = 1; i <= n; i++) if (dir == a[i] || index(dir, a[i] "/") == 1) print "./" dir
-      }' | sort -u
+  pkgs=$pkgs awk -v repo="$repo/" -v asked="$*" '
+    BEGIN {
+      split(ENVIRON["pkgs"], p, "\n")
+      for (i in p) changed[repo p[i]] = 1
+      n = split(asked, a, " ")
+    }
+    {
+      pkg = $1
+      sub(/\.test$/, "", pkg)
+      hit = pkg in changed
+      for (i = 2; i <= NF && !hit; i++) hit = $i in changed
+      if (!hit) next
+      dir = substr(pkg, length(repo) + 1)
+      for (i = 1; i <= n; i++) if (dir == a[i] || index(dir, a[i] "/") == 1) print "./" dir
+    }' <<<"$deps" | sort -u
+}
+
+# desktop_host_reached: the change reaches the desktop host's Rust. The layout
+# fixture sits in the sidecar's module, and the host's tests read it.
+desktop_host_reached() {
+  has_code '^apps/desktop/(src-tauri|proto)/|^apps/desktop/sidecar/internal/app/layout/testdata/'
 }
 
 # bats_scope: the bats files that cover the changed scripts: scripts/<name>.bats

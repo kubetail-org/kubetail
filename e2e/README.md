@@ -41,14 +41,14 @@ Before you push:
 make lint-e2e              # from the repo root: ruff
 ```
 
-and the tests you changed, as above. `make test-e2e` builds, deploys and runs the whole suite; CI runs it.
+and the tests you changed, as above. `make test-e2e FULL=1` builds, deploys and runs the whole suite; CI runs it.
 
 ## Run the full suite
 
 From the repo root:
 
 ```sh
-make test-e2e
+make test-e2e FULL=1
 ```
 
 This builds the CLI and Docker images, brings up the kind cluster (reusing

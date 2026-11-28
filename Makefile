@@ -17,21 +17,21 @@ LDFLAGS := -ldflags="-s -w -X 'github.com/kubetail-org/kubetail/cli/cmd.version=
 .DEFAULT_GOAL := build
 
 # No target names a file it makes, and build/ is a directory.
-.PHONY: build build-dashboard-ui clean help generate check-generated \
-	lint-cli vet-cli vet-cli-changed test-cli test-cli-changed cover-cli-changed \
-	lint-libs vet-libs vet-libs-changed test-libs test-libs-changed cover-libs-changed \
-	lint-cluster-api vet-cluster-api vet-cluster-api-changed test-cluster-api test-cluster-api-changed cover-cluster-api-changed \
-	lint-cluster-agent vet-cluster-agent vet-cluster-agent-changed test-cluster-agent test-cluster-agent-changed cover-cluster-agent-changed \
-	lint-web vet-web vet-web-changed test-web test-web-changed cover-web-changed \
-	generate-desktop build-desktop lint-desktop vet-desktop vet-desktop-changed test-desktop test-desktop-changed cover-desktop-changed \
+.PHONY: build build-dashboard-ui clean help generate check-generated check-ci-full \
+	lint-cli vet-cli test-cli cover-cli \
+	lint-libs vet-libs test-libs cover-libs \
+	lint-cluster-api vet-cluster-api test-cluster-api cover-cluster-api \
+	lint-cluster-agent vet-cluster-agent test-cluster-agent cover-cluster-agent \
+	lint-web vet-web test-web cover-web \
+	generate-desktop build-desktop lint-desktop vet-desktop test-desktop cover-desktop \
 	lint-desktop-sidecar lint-desktop-host lint-desktop-webview lint-desktop-shared \
 	vet-desktop-sidecar vet-desktop-host vet-desktop-webview test-desktop-sidecar test-desktop-host test-desktop-webview \
-	build-desktop-sidecar build-desktop-sidecar-dev build-desktop-bwrap build-desktop-pasta \
+	build-desktop-sidecar build-desktop-sidecar-for-host build-desktop-sidecar-dev build-desktop-bwrap build-desktop-pasta \
 	build-desktop-embedded-sources generate-desktop-prompts generate-desktop-icons \
 	test-desktop-livecache test-desktop-liveswitch status-desktop-design record-desktop-design \
 	clean-desktop-data clean-desktop-window uninstall-desktop \
 	lint-e2e test-e2e \
-	lint-repo lint-repo-sh lint-repo-md lint-repo-yaml lint-repo-toolchains lint-repo-digests test-repo test-repo-changed
+	lint-repo lint-repo-sh lint-repo-md lint-repo-yaml lint-repo-toolchains lint-repo-digests test-repo
 
 build: build-dashboard-ui ## Build the kubetail CLI, with the UI embedded, for this platform
 	mkdir -p $(OUTPUT_DIR)
@@ -59,6 +59,28 @@ clean: ## Remove every build output and Go's test cache
 # Each check is <verb>-<area>, over the areas CI checks and measures apart: cli
 # (with dashboard/), libs, cluster-api, cluster-agent, web, desktop, e2e and repo. No
 # target runs every area: run the areas a change touches, and CI runs them all.
+#
+# vet-, test- and cover-<area> check what the change reaches, through
+# scripts/vet-changed.sh, test-changed.sh and cover-changed.sh: the local check
+# before a push. FULL=1 runs the whole area, as CI does. lint-<area> has no
+# scoped form.
+#
+# Under CI=true, which GitHub Actions sets, each of them fails without FULL=1:
+# a scoped run there checks next to nothing and passes.
+SCOPED_CHECKS := vet-cli test-cli cover-cli vet-libs test-libs cover-libs \
+	vet-cluster-api test-cluster-api cover-cluster-api \
+	vet-cluster-agent test-cluster-agent cover-cluster-agent \
+	vet-web test-web cover-web \
+	vet-desktop-sidecar test-desktop-sidecar vet-desktop-host test-desktop-host \
+	vet-desktop-webview test-desktop-webview cover-desktop \
+	test-e2e test-repo
+
+$(SCOPED_CHECKS): check-ci-full
+
+check-ci-full:
+	@if [ "$(CI)" = true ] && [ "$(FULL)" != 1 ]; then \
+		echo "make $(MAKECMDGOALS): in CI, pass FULL=1 to check the whole area" >&2; exit 1; \
+	fi
 
 # The Go areas share these recipes, each called with the area's modules.
 
@@ -84,23 +106,22 @@ endef
 lint-cli: ## Check cli/'s and dashboard/'s Go formatting, license headers and coverage markers
 	$(call lint-go,cli dashboard)
 
-vet-cli: ## Run go vet, the go fix check and staticcheck for this platform on cli/ and dashboard/
+vet-cli: ## Vet what the change reaches in cli/ and dashboard/ for this platform (FULL=1: all of it, with staticcheck)
+ifeq ($(FULL),1)
 	$(call vet-go,cli dashboard)
-
-test-cli: ## Test cli/ and dashboard/ with the race detector
-	$(call test-go,cli dashboard)
-
-# One vet-<area>-changed and test-<area>-changed per area, each a wrapper around
-# scripts/vet-changed.sh or scripts/test-changed.sh.
-vet-cli-changed: ## Vet what the change reaches in cli/ and dashboard/ for this platform: the local check before a push; CI runs the full check
+else
 	bash scripts/vet-changed.sh cli
+endif
 
-test-cli-changed: ## Run the tests in cli/ and dashboard/ the change reaches: the local check before a push; CI runs the full check
+test-cli: ## Run the tests in cli/ and dashboard/ the change reaches, with the race detector (FULL=1: all of them)
+ifeq ($(FULL),1)
+	$(call test-go,cli dashboard)
+else
 	bash scripts/test-changed.sh cli
+endif
 
-# One cover target per CI coverage area, each a wrapper around
-# scripts/cover-changed.sh. Each coverage-*.yml's Gate in CI has the last word.
-cover-cli-changed: ## List the changed lines in cli/ and dashboard/ no test covers (FULL=1 runs every test)
+# Each coverage-*.yml's Gate in CI has the last word.
+cover-cli: ## List the changed lines in cli/ and dashboard/ no test covers (FULL=1 runs every test)
 	bash scripts/cover-changed.sh cli
 
 # libs
@@ -108,19 +129,21 @@ cover-cli-changed: ## List the changed lines in cli/ and dashboard/ no test cove
 lint-libs: ## Check libs/go-common/'s Go formatting, license headers and coverage markers
 	$(call lint-go,libs/go-common)
 
-vet-libs: ## Run go vet, the go fix check and staticcheck for this platform on libs/go-common/
+vet-libs: ## Vet what the change reaches in libs/go-common/ for this platform (FULL=1: all of it, with staticcheck)
+ifeq ($(FULL),1)
 	$(call vet-go,libs/go-common)
-
-test-libs: ## Test libs/go-common/ with the race detector
-	$(call test-go,libs/go-common)
-
-vet-libs-changed: ## Vet what the change reaches in libs/go-common/ for this platform: the local check before a push; CI runs the full check
+else
 	bash scripts/vet-changed.sh libs
+endif
 
-test-libs-changed: ## Run the tests in libs/go-common/ the change reaches: the local check before a push; CI runs the full check
+test-libs: ## Run the tests in libs/go-common/ the change reaches, with the race detector (FULL=1: all of them)
+ifeq ($(FULL),1)
+	$(call test-go,libs/go-common)
+else
 	bash scripts/test-changed.sh libs
+endif
 
-cover-libs-changed: ## List the changed lines in libs/go-common/ no test covers (FULL=1 runs every test)
+cover-libs: ## List the changed lines in libs/go-common/ no test covers (FULL=1 runs every test)
 	bash scripts/cover-changed.sh libs
 
 # cluster-api
@@ -128,19 +151,21 @@ cover-libs-changed: ## List the changed lines in libs/go-common/ no test covers 
 lint-cluster-api: ## Check cluster/api/'s Go formatting, license headers and coverage markers
 	$(call lint-go,cluster/api)
 
-vet-cluster-api: ## Run go vet, the go fix check and staticcheck for this platform on cluster/api/
+vet-cluster-api: ## Vet what the change reaches in cluster/api/ for this platform (FULL=1: all of it, with staticcheck)
+ifeq ($(FULL),1)
 	$(call vet-go,cluster/api)
-
-test-cluster-api: ## Test cluster/api/ with the race detector
-	$(call test-go,cluster/api)
-
-vet-cluster-api-changed: ## Vet what the change reaches in cluster/api/ for this platform: the local check before a push; CI runs the full check
+else
 	bash scripts/vet-changed.sh cluster-api
+endif
 
-test-cluster-api-changed: ## Run the tests in cluster/api/ the change reaches: the local check before a push; CI runs the full check
+test-cluster-api: ## Run the tests in cluster/api/ the change reaches, with the race detector (FULL=1: all of them)
+ifeq ($(FULL),1)
+	$(call test-go,cluster/api)
+else
 	bash scripts/test-changed.sh cluster-api
+endif
 
-cover-cluster-api-changed: ## List the changed lines in cluster/api/ no test covers (FULL=1 runs every test)
+cover-cluster-api: ## List the changed lines in cluster/api/ no test covers (FULL=1 runs every test)
 	bash scripts/cover-changed.sh cluster-api
 
 # cluster-agent
@@ -151,20 +176,22 @@ lint-cluster-agent: ## Check cluster/agent/'s Rust formatting, license headers a
 	sh scripts/check-license-headers.sh cluster/agent
 	sh scripts/check-coverage-markers.sh cluster/agent
 
-vet-cluster-agent: ## Run clippy on cluster/agent/
+vet-cluster-agent: ## Run clippy on cluster/agent/ when the change reaches it (FULL=1: always)
+ifeq ($(FULL),1)
 	cd $(CLUSTER_AGENT_DIR) && rustup component add clippy
 	cd $(CLUSTER_AGENT_DIR) && cargo clippy --all --all-targets -- -D warnings
-
-test-cluster-agent: ## Test cluster/agent/
-	cd $(CLUSTER_AGENT_DIR) && cargo test
-
-vet-cluster-agent-changed: ## Vet what the change reaches in cluster/agent/ for this platform: the local check before a push; CI runs the full check
+else
 	bash scripts/vet-changed.sh cluster-agent
+endif
 
-test-cluster-agent-changed: ## Run the tests in cluster/agent/ the change reaches: the local check before a push; CI runs the full check
+test-cluster-agent: ## Test cluster/agent/ when the change reaches it (FULL=1: always)
+ifeq ($(FULL),1)
+	cd $(CLUSTER_AGENT_DIR) && cargo test
+else
 	bash scripts/test-changed.sh cluster-agent
+endif
 
-cover-cluster-agent-changed: ## List the changed lines in cluster/agent/ no test covers (needs cargo-llvm-cov)
+cover-cluster-agent: ## List the changed lines in cluster/agent/ no test covers (needs cargo-llvm-cov)
 	bash scripts/cover-changed.sh cluster-agent
 
 # web
@@ -176,19 +203,21 @@ lint-web: ## Lint apps/web/ and its Tailwind classes, and check its license head
 	sh scripts/check-coverage-markers.sh apps/web/src
 
 # The type-check half of `pnpm build`. The tsconfigs set noEmit, so it writes no JS.
-vet-web: ## Type-check apps/web/ and its tests
+vet-web: ## Type-check apps/web/ and its tests when the change reaches its TypeScript (FULL=1: always)
+ifeq ($(FULL),1)
 	cd $(DASHBOARD_UI_DIR) && pnpm install && pnpm exec tsc -b
-
-test-web: ## Test apps/web/
-	cd $(DASHBOARD_UI_DIR) && pnpm install && pnpm test run
-
-vet-web-changed: ## Type-check apps/web/ when the change reaches its TypeScript: the local check before a push; CI runs the full check
+else
 	bash scripts/vet-changed.sh web
+endif
 
-test-web-changed: ## Run the tests in apps/web/ the change reaches: the local check before a push; CI runs the full check
+test-web: ## Run the tests in apps/web/ the change reaches (FULL=1: all of them)
+ifeq ($(FULL),1)
+	cd $(DASHBOARD_UI_DIR) && pnpm install && pnpm test run
+else
 	bash scripts/test-changed.sh web
+endif
 
-cover-web-changed: ## List the changed lines in apps/web/ no test covers
+cover-web: ## List the changed lines in apps/web/ no test covers (FULL=1 runs every test)
 	bash scripts/cover-changed.sh web
 
 # desktop
@@ -270,33 +299,56 @@ lint-desktop-shared: ## Check the desktop app's license headers, coverage marker
 	cd tools && go run ./designsync check
 	cd tools && go run ./securitymodel check
 
-# The full checks print the -changed target to run before a push. Agents in
-# Claude Code are held to it by scripts/check-make-target-hook.sh.
-changed-note = @echo "note: CI runs $@; before a push, run make $(1)"
+# FULL=1 reproduces a CI failure, so a FULL=1 run prints the check to run
+# before a push.
+full-note = @echo "note: CI runs $@ FULL=1; before a push, run make $(1)"
 
-vet-desktop: vet-desktop-sidecar vet-desktop-host vet-desktop-webview ## Vet the desktop app's sidecar, host and webview for this platform
+vet-desktop: vet-desktop-sidecar vet-desktop-host vet-desktop-webview ## Vet what the change reaches in the desktop app's sidecar, host and webview for this platform (FULL=1: all of it)
 
 # go vet, go fix and staticcheck check the sidecar for this platform, untagged
 # and under each tag scripts/go-builds.sh lists: the live checks sit behind
 # tags no other target builds, and vetting them keeps them compiling. CI vets
 # the other platforms, each of which recompiles every dependency.
 # check-sidecar-deps.sh keeps the typed Kubernetes clients out of the binary.
-vet-desktop-sidecar: ## Vet the desktop sidecar for this platform and each tag, check its deps, and run go fix and staticcheck
-	$(call changed-note,vet-desktop-changed)
+vet-desktop-sidecar: ## Vet what the change reaches in the desktop sidecar (FULL=1: all of it, for each tag, with its deps check and staticcheck)
+ifeq ($(FULL),1)
+	$(call full-note,vet-desktop-sidecar)
 	GO_BUILDS=host sh scripts/go-vet.sh apps/desktop/sidecar
 	sh $(DESKTOP_DIR)/scripts/check-sidecar-deps.sh
 	GO_BUILDS=host sh scripts/check-go-fix.sh apps/desktop/sidecar
 	GO_BUILDS=host sh scripts/staticcheck.sh apps/desktop/sidecar
+else
+	bash scripts/vet-changed.sh desktop-sidecar
+endif
 
-vet-desktop-host: build-desktop-sidecar ## Run clippy on the desktop host, after building the sidecar
-	$(call changed-note,vet-desktop-changed)
+# One prerequisite, so make vet-desktop test-desktop builds the sidecar once,
+# and never twice at once under -j. Without FULL=1 it builds only when the
+# change reaches the host, so a webview change needs no Go or Rust. Go's build
+# cache makes it quick when the sidecar did not change.
+vet-desktop-host test-desktop-host: build-desktop-sidecar-for-host
+
+build-desktop-sidecar-for-host:
+	if [ "$(FULL)" = 1 ] || bash -c '. scripts/changed.sh && desktop_host_reached'; then \
+		cd $(DESKTOP_DIR) && go run scripts/build-sidecar.go; \
+	fi
+
+vet-desktop-host: ## Run clippy on the desktop host when the change reaches it (FULL=1: always), after building the sidecar
+ifeq ($(FULL),1)
+	$(call full-note,vet-desktop-host)
 	cd $(DESKTOP_DIR)/src-tauri && cargo clippy --all-targets -- -D warnings
+else
+	bash scripts/vet-changed.sh desktop-host
+endif
 
-vet-desktop-webview: ## Type-check the desktop app's webview
-	$(call changed-note,vet-desktop-changed)
+vet-desktop-webview: ## Type-check the desktop app's webview when the change reaches its TypeScript (FULL=1: always)
+ifeq ($(FULL),1)
+	$(call full-note,vet-desktop-webview)
 	cd $(DESKTOP_DIR) && pnpm install && pnpm exec tsc -b
+else
+	bash scripts/vet-changed.sh desktop-webview
+endif
 
-test-desktop: test-desktop-sidecar test-desktop-host test-desktop-webview ## Test the desktop app's sidecar with the race detector, its host and its webview
+test-desktop: test-desktop-sidecar test-desktop-host test-desktop-webview ## Run the tests the change reaches in the desktop app's sidecar, with the race detector, its host and its webview (FULL=1: all of them)
 
 # As CI tests the sidecar. checkptr, which -race turns on, is off for modernc's
 # packages, where it spends a quarter of agent/chat's CPU. modernc's
@@ -308,25 +360,31 @@ test-desktop: test-desktop-sidecar test-desktop-host test-desktop-webview ## Tes
 # stress-desktop.yml instruments everything. The login shell's tests read
 # SSH_AUTH_SOCK. GORACE drops the race detector's one-second sleep at each
 # clean exit.
-test-desktop-sidecar: ## Test the desktop sidecar with the race detector
-	$(call changed-note,test-desktop-changed)
+test-desktop-sidecar: ## Run the tests in the desktop sidecar the change reaches, with the race detector (FULL=1: all of them)
+ifeq ($(FULL),1)
+	$(call full-note,test-desktop-sidecar)
 	cd $(DESKTOP_DIR)/sidecar && GORACE=atexit_sleep_ms=0 SSH_AUTH_SOCK= \
 		go test -race -short -gcflags='modernc.org/...=-d=checkptr=0' \
 		-gcflags='modernc.org/sqlite/lib=-race=false' ./...
+else
+	bash scripts/test-changed.sh desktop-sidecar
+endif
 
-test-desktop-host: build-desktop-sidecar ## Test the desktop host, after building the sidecar
-	$(call changed-note,test-desktop-changed)
+test-desktop-host: ## Test the desktop host when the change reaches it (FULL=1: always), after building the sidecar
+ifeq ($(FULL),1)
+	$(call full-note,test-desktop-host)
 	cd $(DESKTOP_DIR)/src-tauri && cargo test
+else
+	bash scripts/test-changed.sh desktop-host
+endif
 
-test-desktop-webview: ## Test the desktop app's webview
-	$(call changed-note,test-desktop-changed)
+test-desktop-webview: ## Run the tests in the desktop app's webview the change reaches (FULL=1: all of them)
+ifeq ($(FULL),1)
+	$(call full-note,test-desktop-webview)
 	cd $(DESKTOP_DIR) && pnpm install && pnpm test --run
-
-vet-desktop-changed: ## Vet what the change reaches in apps/desktop/ for this platform: the local check before a push; CI runs the full check
-	bash scripts/vet-changed.sh desktop
-
-test-desktop-changed: ## Run the tests in apps/desktop/ the change reaches: the local check before a push; CI runs the full check
-	bash scripts/test-changed.sh desktop
+else
+	bash scripts/test-changed.sh desktop-webview
+endif
 
 # Each reaches the vendors and spends real tokens, so nothing runs it
 # automatically: run it before a catalog change, or a change to how a wire
@@ -337,7 +395,7 @@ test-desktop-livecache: ## Check every model whose key is set reads its second t
 test-desktop-liveswitch: ## Walk one desktop chat across every dialect with the keys in the environment
 	cd $(DESKTOP_DIR)/sidecar && go test -tags liveswitch -count=1 -v -run TestAChatSwitchesAcrossEveryDialect ./internal/agent/catalog
 
-cover-desktop-changed: ## List the changed lines in apps/desktop/ no test covers (FULL=1 runs every Go test; the host's needs cargo-llvm-cov)
+cover-desktop: ## List the changed lines in apps/desktop/ no test covers (FULL=1 runs every suite; the host's needs cargo-llvm-cov)
 	bash scripts/cover-changed.sh desktop
 
 # designsync reads Figma when FIGMA_TOKEN is set. On macOS an unset one comes
@@ -368,15 +426,19 @@ uninstall-desktop: ## Uninstall the desktop release and delete all its data, web
 lint-e2e: ## Lint the e2e suite
 	cd e2e && uv sync --group dev && uv run ruff check . && uv run ruff format --check .
 
-# The kind cluster persists across runs; e2e/scripts/down.sh deletes it.
-# ONLY_BUILD=1 suits iterating on the Cluster API or Cluster Agent while a
-# cluster is up.
-test-e2e: ## Build the images and the CLI, then run the e2e suite (ONLY_BUILD=1 skips the run)
-	$(call changed-note,lint-e2e and the tests you changed)
+# The suite has no scoped form, so it runs only with FULL=1. The kind cluster
+# persists across runs; e2e/scripts/down.sh deletes it. ONLY_BUILD=1 suits
+# iterating on the Cluster API or Cluster Agent while a cluster is up.
+test-e2e: ## With FULL=1, build the images and the CLI, then run the e2e suite (ONLY_BUILD=1 skips the run)
+ifeq ($(FULL),1)
+	$(call full-note,lint-e2e and the tests you changed)
 	bash e2e/scripts/build.sh
 ifndef ONLY_BUILD
 	bash e2e/scripts/up.sh
 	cd e2e && uv run pytest -v
+endif
+else
+	@echo "Skipped the e2e suite: FULL=1 runs it, as CI does. Before a push, run make lint-e2e and the tests you changed."
 endif
 
 # repo: what belongs to no component. CI runs each lint-repo-* in a job of its own.
@@ -413,12 +475,13 @@ lint-repo-toolchains: ## Check the Dockerfiles' golang, node and rust images, an
 lint-repo-digests: ## Check every image a Dockerfile pulls is pinned by digest
 	sh scripts/check-image-digests.sh
 
-test-repo: ## Test the scripts with bats, and scripts/stress.go
+test-repo: ## Run the bats files of the changed scripts, and stress.go's test if it changed (FULL=1: all of them)
+ifeq ($(FULL),1)
 	bats scripts/
 	go test scripts/stress.go scripts/stress_test.go
-
-test-repo-changed: ## Run the bats files of the changed scripts, and stress.go's test if it changed: the local check before a push; CI runs the full check
+else
 	bash scripts/test-changed.sh repo
+endif
 
 # scripts/generate.sh
 generate: ## Regenerate the committed protoc, gqlgen, codegen and CLI config output, the desktop's included

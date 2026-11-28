@@ -63,21 +63,21 @@ Kubetail is organized as a monorepo with one folder per component:
 
 ## How to Run Tests and Other Checks
 
-Every check is a `make <verb>-<area>` target, run from the repo root. Before you push, run the quick checks of each area you changed: `lint-<area>`, `vet-<area>-changed`, `test-<area>-changed` and `cover-<area>-changed`. CI runs the full checks of every area on every platform; after you push, watch the pull request's checks and fix what fails. `make help` lists every target and is the authority if this table falls behind.
+Every check is a `make <verb>-<area>` target, run from the repo root. Before you push, run the checks of each area you changed: `lint-<area>`, `vet-<area>`, `test-<area>` and `cover-<area>`. Add `FULL=1` to run the full check of an area, as CI does. CI runs the full checks of every area on every platform; after you push, watch the pull request's checks and fix what fails. `make help` lists every target and is the authority if this table falls behind.
 
-| Area | Paths | quick vet, test | lint | full vet (CI) | full test (CI) | cover |
-|---|---|---|---|---|---|---|
-| `cli` | `cli/`, `dashboard/` | `vet-cli-changed`, `test-cli-changed` | `lint-cli` | `vet-cli` | `test-cli` | `cover-cli-changed` |
-| `libs` | `libs/go-common/` | `vet-libs-changed`, `test-libs-changed` | `lint-libs` | `vet-libs` | `test-libs` | `cover-libs-changed` |
-| `cluster-api` | `cluster/api/` | `vet-cluster-api-changed`, `test-cluster-api-changed` | `lint-cluster-api` | `vet-cluster-api` | `test-cluster-api` | `cover-cluster-api-changed` |
-| `cluster-agent` | `cluster/agent/` | `vet-cluster-agent-changed`, `test-cluster-agent-changed` | `lint-cluster-agent` | `vet-cluster-agent` | `test-cluster-agent` | `cover-cluster-agent-changed` |
-| `web` | `apps/web/` | `vet-web-changed`, `test-web-changed` | `lint-web` | `vet-web` | `test-web` | `cover-web-changed` |
-| `desktop` | `apps/desktop/` | `vet-desktop-changed`, `test-desktop-changed` | `lint-desktop` | `vet-desktop` | `test-desktop` | `cover-desktop-changed` |
-| `e2e` | `e2e/` | | `lint-e2e` | | `test-e2e` | |
-| `repo` | everything else | `test-repo-changed` | `lint-repo` | | `test-repo` | |
+| Area | Paths | lint | vet | test | cover |
+|---|---|---|---|---|---|
+| `cli` | `cli/`, `dashboard/` | `lint-cli` | `vet-cli` | `test-cli` | `cover-cli` |
+| `libs` | `libs/go-common/` | `lint-libs` | `vet-libs` | `test-libs` | `cover-libs` |
+| `cluster-api` | `cluster/api/` | `lint-cluster-api` | `vet-cluster-api` | `test-cluster-api` | `cover-cluster-api` |
+| `cluster-agent` | `cluster/agent/` | `lint-cluster-agent` | `vet-cluster-agent` | `test-cluster-agent` | `cover-cluster-agent` |
+| `web` | `apps/web/` | `lint-web` | `vet-web` | `test-web` | `cover-web` |
+| `desktop` | `apps/desktop/` | `lint-desktop` | `vet-desktop` | `test-desktop` | `cover-desktop` |
+| `e2e` | `e2e/` | `lint-e2e` | | `test-e2e` (`FULL=1` only) | |
+| `repo` | everything else | `lint-repo` | | `test-repo` | |
 
-- **`vet-<area>-changed` and `test-<area>-changed`** vet and test what your branch reaches in one area, on this platform, and print each command they run and each suite they skip. They are the local check: `vet-<area>` and `test-<area>` check the whole area on this platform, and reproduce a CI failure. CI runs the same checks on every platform. `test-repo-changed` runs the bats files of the scripts you changed.
-- **`cover-<area>-changed`** lists the lines your branch changed that no test reaches. Cover or mark each one: CI fails a pull request on them.
+- **`vet-<area>` and `test-<area>`** vet and test what your branch reaches in one area, on this platform, and print each command they run and each suite they skip. With `FULL=1` they check the whole area on this platform, and reproduce a CI failure. CI runs the full checks on every platform. `test-repo` runs the bats files of the scripts you changed. `lint-<area>` always checks the whole area.
+- **`cover-<area>`** lists the lines your branch changed that no test reaches. Cover or mark each one: CI fails a pull request on them.
 - **`lint-repo`** runs `lint-repo-sh`, `lint-repo-md`, `lint-repo-yaml`, `lint-repo-toolchains` and `lint-repo-digests`, which you can also run alone.
 - **A change can reach another area.** The *Checks* section of the root [README](README.md#checks) lists those cases, and each component's README lists what to run while you work.
 - **The targets need `make` and a POSIX shell.** On Windows, use Git Bash or WSL.
@@ -129,7 +129,7 @@ A scope is never a package, crate or file name; put those in the title. The titl
 ### Before Submitting
 
 1. **Check for duplicates**: Review existing [issues](https://github.com/kubetail-org/kubetail/issues) and [pull requests](https://github.com/kubetail-org/kubetail/pulls)
-2. **Run the checks**: Run the *Checks* "before a PR" list in the README of each component you changed, and the extra checks the root [README](README.md#checks) lists for a change that reaches other components. Where a component's tests are measured, its list ends with `make cover-<area>-changed`, which lists the changed lines no test covers: cover or mark each one. CI runs every check on every platform
+2. **Run the checks**: Run the *Checks* "before a PR" list in the README of each component you changed, and the extra checks the root [README](README.md#checks) lists for a change that reaches other components. Where a component's tests are measured, its list ends with `make cover-<area>`, which lists the changed lines no test covers: cover or mark each one. CI runs every check on every platform
 3. **Clean commits**: Ensure each commit is minimal, focused, and follows our [commit format](#commit-guidelines)
 4. **Update docs**: If you change architecture, conventions or commands, update the relevant `CLAUDE.md` in the same PR
 5. **Record decisions**: A new architectural decision, or a change to one, gets an ADR in [`docs/adr/`](docs/adr/README.md)

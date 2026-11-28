@@ -203,6 +203,48 @@ scope() {
   [ "$output" = $'./cli/...\n./libs/go-common/...' ]
 }
 
+@test "go_scope names every workspace module whole on a go.work or go.work.sum change" {
+  workspace
+  scope cli libs/go-common -- go.work
+  [ "$output" = $'./cli/...\n./libs/go-common/...' ]
+  git -C "$repo" checkout -q -- go.work
+  scope cli libs/go-common -- go.work.sum
+  [ "$output" = $'./cli/...\n./libs/go-common/...' ]
+}
+
+@test "go_scope names a module whole when another workspace module's go.mod or go.sum changes" {
+  workspace
+  scope cli -- libs/go-common/go.mod
+  [ "$output" = "./cli/..." ]
+  scope cli -- libs/go-common/go.sum
+  [ "$output" = "./cli/..." ]
+}
+
+@test "go_scope fails when go fails" {
+  workspace
+  mkdir -p "$BATS_TEST_TMPDIR/nogo"
+  printf '#!/bin/sh\necho "go: broken" >&2\nexit 1\n' >"$BATS_TEST_TMPDIR/nogo/go"
+  chmod +x "$BATS_TEST_TMPDIR/nogo/go"
+  echo '// x' >>"$repo/libs/go-common/a/a.go"
+  cd "$repo"
+  BASE=main PATH="$BATS_TEST_TMPDIR/nogo:$PATH" run bash -c '. scripts/changed.sh && go_scope libs/go-common'
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"go: broken"* ]]
+}
+
+@test "go_scope runs no go when nothing changed in the workspace" {
+  workspace
+  mkdir -p "$BATS_TEST_TMPDIR/nogo" "$repo/apps/web/src"
+  printf '#!/bin/sh\nexit 1\n' >"$BATS_TEST_TMPDIR/nogo/go"
+  chmod +x "$BATS_TEST_TMPDIR/nogo/go"
+  echo x >"$repo/apps/web/src/app.ts"
+  echo x >"$repo/libs/go-common/README.md"
+  cd "$repo"
+  BASE=main PATH="$BATS_TEST_TMPDIR/nogo:$PATH" run bash -c '. scripts/changed.sh && go_scope libs/go-common'
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
+}
+
 @test "go_scope names the package above a changed file other than Go" {
   workspace
   scope libs/go-common -- libs/go-common/lone/testdata/in/case.json libs/go-common/lone/prompt.txt
@@ -234,6 +276,19 @@ scope() {
   commit_to_main
   scope apps/desktop/sidecar -- apps/desktop/sidecar/internal/p/p.go libs/go-common/a/a.go
   [ "$output" = $'./apps/desktop/sidecar\n./apps/desktop/sidecar/internal/p' ]
+}
+
+@test "go_scope names a module outside go.work whole on its own go.work change, not the root's" {
+  workspace
+  gomod apps/desktop/sidecar
+  printf 'go 1.26\n\nuse .\n' >"$repo/apps/desktop/sidecar/go.work"
+  gofile apps/desktop/sidecar/internal/p/p.go p
+  commit_to_main
+  scope apps/desktop/sidecar -- go.work libs/go-common/go.mod
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
+  scope apps/desktop/sidecar -- apps/desktop/sidecar/go.work
+  [ "$output" = "./apps/desktop/sidecar/..." ]
 }
 
 # scripts <file>...: commits each file under scripts/ to main, with the line

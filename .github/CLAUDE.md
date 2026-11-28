@@ -10,7 +10,7 @@ While working, and before you push:
 make lint-repo-yaml   # from the repo root: yamllint, actionlint, zizmor and tools/cicallers
 ```
 
-It needs `uv`, Go and `shellcheck`; CI's `Lint · YAML` runs it. A change to `scripts/` also runs `make lint-repo-sh test-repo-changed`.
+It needs `uv`, Go and `shellcheck`; CI's `Lint · YAML` runs it. A change to `scripts/` also runs `make lint-repo-sh test-repo`.
 
 ## Workflows
 
@@ -39,7 +39,8 @@ It needs `uv`, Go and `shellcheck`; CI's `Lint · YAML` runs it. A change to `sc
 
 ## Coverage and stress
 
-- **Each area measures its coverage in its own `coverage-*.yml`**, on the same filter keys as its `ci-*.yml`, so a path that runs a language's tests measures its coverage too. Its uploads carry the area's Codecov flags, and its gate reads the area's component in `codecov.yml`; a new area adds both, with its flags in `flag_management`. No area's flags may measure another component's paths. A coverage job measures as `scripts/cover-changed.sh` does; change both together. A new coverage area also gets a case in `scripts/cover-changed.sh`, a `cover-<area>-changed` target and a case in `scripts/cover-changed.bats`, which runs each area's suite and checks it lists a known uncovered line. The tools it runs live in `tools/`.
+- **A step that runs a `vet-`, `test-` or `cover-<area>` target passes `FULL=1`**, on the `make` line or in `env:`. Under `CI=true`, which every runner sets, the target fails without it.
+- **Each area measures its coverage in its own `coverage-*.yml`**, on the same filter keys as its `ci-*.yml`, so a path that runs a language's tests measures its coverage too. Its uploads carry the area's Codecov flags, and its gate reads the area's component in `codecov.yml`; a new area adds both, with its flags in `flag_management`. No area's flags may measure another component's paths. A coverage job measures as `scripts/cover-changed.sh` does; change both together. A new coverage area also gets a case in `scripts/cover-changed.sh`, a `cover-<area>` target and a case in `scripts/cover-changed.bats`, which runs each area's suite and checks it lists a known uncovered line. The tools it runs live in `tools/`.
 - **Each `stress-<area>.yml` runs its area's tests with `-shuffle=on`, `-count` and several `-cpu` values, with and without `-race`**, and opens an issue labelled with the area per failing test, or per package that fails outside one, with its output. Its report script is `scripts/stress.go`, tested by `make test-repo`. → [ADR: run the stress tests as one workflow per area](../docs/adr/2026-11-26-run-the-stress-tests-as-one-workflow-per-area.md)
 - **`audit.yml` fails a PR only for the advisories it brings in**, and audits the whole tree on `main` and nightly. A failure there opens a `security` issue.
 

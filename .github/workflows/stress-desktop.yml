@@ -125,7 +125,7 @@ jobs:
       # with a goroutine dump rather than the runner killing the job.
       # Each package's result goes to the log as it lands, so a job that dies
       # before its report still shows which package was running. The
-      # sidecar's tests read SSH_AUTH_SOCK, as in make test-desktop.
+      # sidecar's tests read SSH_AUTH_SOCK, as in make test-desktop FULL=1.
       - name: Run tests under stress
         shell: bash
         env:

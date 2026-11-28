@@ -216,7 +216,7 @@ jobs:
           rust-cache-key: ${{ github.job }}-${{ matrix.os }}-${{ matrix.arch }}
           cache-save: ${{ env.CACHE_MODE != 'use' }}
       - uses: ./.github/actions/stub-sidecar
-      # --all-targets lints the tests too, as make vet-desktop does.
+      # --all-targets lints the tests too, as make vet-desktop FULL=1 does.
       - name: Run clippy
         working-directory: ./apps/desktop/src-tauri
         run: cargo clippy --all --all-targets -- -D warnings
@@ -336,7 +336,7 @@ jobs:
         if: ${{ matrix.os == 'windows' && matrix.arch == 'arm64' }}
         working-directory: ./apps/desktop/sidecar
         run: go test ./...
-      # As make test-desktop runs them: checkptr is off for modernc's packages
+      # As make test-desktop FULL=1 runs them: checkptr is off for modernc's packages
       # and the race instrumentation for its transpiled SQLite (sqlite/lib),
       # the login shell's tests read SSH_AUTH_SOCK, and GORACE drops the race
       # detector's one-second sleep at each clean exit. -short: a sweep a test

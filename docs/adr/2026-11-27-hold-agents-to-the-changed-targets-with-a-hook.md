@@ -2,7 +2,7 @@
 title: Hold agents to the -changed targets with a hook
 date: 2026-11-27
 scope: repo
-status: Accepted
+status: Superseded by [scope-the-bare-vet-test-and-cover-targets-and-run-the-full-check-with-full-1](2026-11-28-scope-the-bare-vet-test-and-cover-targets-and-run-the-full-check-with-full-1.md)
 ---
 
 # Hold agents to the -changed targets with a hook
