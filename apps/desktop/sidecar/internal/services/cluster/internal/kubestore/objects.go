@@ -58,6 +58,8 @@ type objectRow struct {
 
 type ownerRef struct {
 	UID          string
+	Kind         string
+	Name         string
 	IsController bool
 }
 
@@ -116,6 +118,8 @@ func projectObject(u *unstructured.Unstructured) (objectRow, error) {
 		}
 		row.OwnerRefs = append(row.OwnerRefs, ownerRef{
 			UID:          string(ref.UID),
+			Kind:         ref.Kind,
+			Name:         ref.Name,
 			IsController: ref.Controller != nil && *ref.Controller,
 		})
 	}
@@ -250,6 +254,7 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 		row.ResourceVersion, row.Generation, row.CreatedAt, stamp.at, rawJSON,
 		nullIfEmpty(row.status.Summary), row.status.Ready, row.status.Total,
 		row.status.Restart, nullIfEmpty(row.status.Host), stamp.seq, stamp.at,
+		nullIfEmpty(row.status.Tone), row.status.Since, nullIfEmpty(row.status.Phase),
 	)
 	if err != nil {
 		return err
@@ -265,14 +270,14 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 	// marshals to `null`, and json_each('null') yields one all-NULL row — a NOT NULL
 	// violation under STRICT. An *empty* array would expand to nothing; a nil does not.
 	if len(row.OwnerRefs) > 0 {
-		refs := make([][2]any, len(row.OwnerRefs))
+		refs := make([][4]any, len(row.OwnerRefs))
 		for i, ref := range row.OwnerRefs {
-			refs[i] = [2]any{ref.UID, ref.IsController}
+			refs[i] = [4]any{ref.UID, ref.Kind, ref.Name, ref.IsController}
 		}
 		// Tuples, so the columns come out of the element's positions. Marshalling
 		// []ownerRef instead gives an array of objects, where `value ->> 0` is NULL.
 		refsJSON, err := json.Marshal(refs)
-		if err != nil { // coverage:ignore pairs of a string and a bool always marshal
+		if err != nil { // coverage:ignore strings and a bool always marshal
 			return err
 		}
 		if _, err := st.Exec(ctx, stmtUpsertOwnerRefs, row.UID, string(refsJSON)); err != nil {

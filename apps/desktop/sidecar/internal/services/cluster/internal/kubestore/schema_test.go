@@ -30,7 +30,7 @@ import (
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed cache has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "16e8432e545d463ba37f873b1a8c0d4325cbda89267f4c52593331483db09c04",
+	"0001_init.sql": "0c65d8833196fcff04d63ae0a24ffb721870486929834d98fe1c16d11e9559f1",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {
@@ -164,4 +164,39 @@ func TestTheNamespacedKindCountsAreServedByIndexes(t *testing.T) {
 	assert.Contains(t, plan, "objects_ns_kind")
 	assert.NotContains(t, plan, "SCAN e")
 	assert.NotContains(t, plan, "SCAN o")
+}
+
+// The overview recounts on every write, so each of its statements is an index range, never
+// a scan of objects or events.
+func TestTheOverviewStatementsAreServedByIndexes(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	for _, c := range []struct {
+		name  string
+		id    stmtID
+		args  []any
+		index string
+	}{
+		{"node counts", stmtOverviewNodes, nil, "COVERING INDEX objects_kind_ready"},
+		{"pod counts", stmtOverviewPodCounts, []any{""}, "COVERING INDEX objects_kind_tone"},
+		{"pod counts in a namespace", stmtOverviewPodCounts, []any{"prod"}, "COVERING INDEX objects_kind_tone"},
+		{"problem pods", stmtOverviewProblemPods, []any{"", 3}, "objects_kind_tone"},
+		{"namespaces", stmtOverviewNamespaces, []any{""}, "COVERING INDEX objects_kind_ns_name"},
+		{"warning count", stmtOverviewWarningCount, []any{int64(0)}, "events_last_seen"},
+		{"warning count in a namespace", stmtOverviewWarningCountIn, []any{int64(0), "prod"}, "events_involved_ns"},
+		{"warnings", stmtOverviewWarnings, []any{int64(0), "", 3}, "events_last_seen"},
+		{"warnings in a namespace", stmtOverviewWarningsIn, []any{int64(0), "prod", 3}, "events_involved_ns"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			plan := queryPlan(t, s, statements[c.id].Text, c.args...)
+			assert.Contains(t, plan, c.index)
+			// A scan of a subquery's own rows is fine (p is the problem pods kept); a scan of
+			// a table is not.
+			for line := range strings.SplitSeq(plan, "\n") {
+				ownRows := strings.HasPrefix(line, "SCAN (") || line == "SCAN p"
+				assert.False(t, strings.HasPrefix(line, "SCAN ") && !ownRows, line)
+			}
+		})
+	}
 }

@@ -33,13 +33,14 @@ const (
 	heldReasons      = crashLoopReasons + `, ` + imagePullReasons
 )
 
-// pendingCandidates is the Pods that may be Pending: their summary is no phase a
-// Pending Pod lacks, and no container waits for a container signal. No other
-// test: an unscheduled Pod has no container statuses, so its counts read 0/0.
+// pendingCandidates is the Pods that may be Pending: their stored phase is Pending,
+// or none is stored, and no container waits for a container signal. The body's
+// phase decides. No other test: an unscheduled Pod has no container statuses, so
+// its counts read 0/0.
 const pendingCandidates = `SELECT p.uid, p.name, p.host, p.status_summary, p.raw_json
   FROM main.objects p INDEXED BY objects_kind_ns_name
   WHERE p.api_version = 'v1' AND p.kind = 'Pod'
-    AND coalesce(p.status_summary, '') NOT IN ('Running', 'Succeeded', 'Failed')
+    AND coalesce(p.phase, 'Pending') = 'Pending'
     AND NOT EXISTS (SELECT 1 FROM main.containers c
       WHERE c.pod_uid = p.uid AND c.state = 'waiting' AND c.reason IN (` + heldReasons + `))`
 

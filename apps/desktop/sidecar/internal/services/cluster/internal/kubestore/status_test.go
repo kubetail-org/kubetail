@@ -104,6 +104,56 @@ func TestStatusFallsBackToTheConditionsConvention(t *testing.T) {
 // Readers key on api GROUP and Kind, never Kind alone: a CRD named Pod in its own
 // group is that user's kind and must reach the fallback rather than a built-in
 // reader hunting fields it lacks.
+// A pod's reading carries the tone the dashboard draws, its phase, and when its status
+// began: its Ready condition's last transition, else its start, else its creation.
+func TestStatusPodCarriesItsTonePhaseAndSince(t *testing.T) {
+	t.Parallel()
+
+	pod := func(status map[string]any) *unstructured.Unstructured {
+		return obj(map[string]any{
+			"apiVersion": "v1", "kind": "Pod",
+			"metadata": map[string]any{"creationTimestamp": "2024-01-01T00:00:00Z"},
+			"status":   status,
+		})
+	}
+
+	got := extractStatus(pod(map[string]any{
+		"phase": "Running", "startTime": "2024-01-01T00:01:00Z",
+		"conditions": []any{map[string]any{"type": "Ready", "status": "False", "lastTransitionTime": "2024-01-01T00:02:00Z"}},
+	}))
+	assert.Equal(t, "Running", got.Summary)
+	assert.Equal(t, TonePending, got.Tone)
+	assert.Equal(t, "Running", got.Phase)
+	assert.Equal(t, int64(1704067320000), got.Since.Int64)
+
+	started := extractStatus(pod(map[string]any{"phase": "Pending", "startTime": "2024-01-01T00:01:00Z"}))
+	assert.Equal(t, int64(1704067260000), started.Since.Int64)
+
+	created := extractStatus(pod(map[string]any{"phase": "Pending"}))
+	assert.Equal(t, int64(1704067200000), created.Since.Int64)
+
+	undated := extractStatus(obj(map[string]any{"apiVersion": "v1", "kind": "Pod", "status": map[string]any{"phase": "Pending"}}))
+	assert.False(t, undated.Since.Valid)
+
+	// A pod with no status yet has no tone, and is left out of every count.
+	unread := extractStatus(obj(map[string]any{"apiVersion": "v1", "kind": "Pod"}))
+	assert.Empty(t, unread.Tone)
+}
+
+// Only a pod carries a tone, a phase or a since.
+func TestStatusOfAnotherKindCarriesNoTone(t *testing.T) {
+	t.Parallel()
+
+	got := extractStatus(obj(map[string]any{
+		"apiVersion": "v1", "kind": "Node",
+		"status": map[string]any{"phase": "Running", "conditions": []any{map[string]any{"type": "Ready", "status": "True"}}},
+	}))
+
+	assert.Empty(t, got.Tone)
+	assert.Empty(t, got.Phase)
+	assert.False(t, got.Since.Valid)
+}
+
 func TestStatusReadersKeyOnTheGroupToo(t *testing.T) {
 	t.Parallel()
 
@@ -148,8 +198,8 @@ func TestStatusPodPrefixesAnInitContainersReason(t *testing.T) {
 	assert.Equal(t, int64(3), got.Restart.Int64)
 }
 
-// A terminated container names its reason, unless it exited normally — "Completed" is a
-// finished job, not a fault.
+// A terminated container names its reason, a clean exit included: "Completed" is a finished
+// job, which only a container running beside it makes stale.
 func TestStatusPodTakesATerminatedReasonButNotACleanExit(t *testing.T) {
 	t.Parallel()
 
@@ -169,26 +219,7 @@ func TestStatusPodTakesATerminatedReasonButNotACleanExit(t *testing.T) {
 	}
 
 	assert.Equal(t, "Error", extractStatus(terminated("Error")).Summary)
-	assert.Equal(t, "Running", extractStatus(terminated("Completed")).Summary)
-}
-
-// The FIRST reason wins, so a pod whose containers fail in sequence keeps naming the one
-// that started it rather than flipping to whichever the list happens to end on.
-func TestStatusPodKeepsTheFirstContainerReason(t *testing.T) {
-	t.Parallel()
-
-	u := obj(map[string]any{
-		"apiVersion": "v1", "kind": "Pod",
-		"status": map[string]any{
-			"phase": "Running",
-			"containerStatuses": []any{
-				map[string]any{"state": map[string]any{"waiting": map[string]any{"reason": "CrashLoopBackOff"}}},
-				map[string]any{"state": map[string]any{"waiting": map[string]any{"reason": "ErrImagePull"}}},
-			},
-		},
-	})
-
-	assert.Equal(t, "CrashLoopBackOff", extractStatus(u).Summary)
+	assert.Equal(t, "Completed", extractStatus(terminated("Completed")).Summary)
 }
 
 // A server that sends something other than an object in the list must not take the

@@ -18,16 +18,18 @@ import (
 	"database/sql"
 	"strconv"
 	"strings"
+	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
 // The only kind-specific code in the write path, feeding the materialized objects columns
-// (status_summary, ready/total/restart, host). Those exist to make the cache QUERYABLE in
-// SQL ("which pods are not ready") without unpacking a blob per row — the dashboard does
-// NOT render them; it derives cells client-side from the verbatim body. Being wrong here
-// is a query nuance, never correctness: every column is nullable, the body is
-// authoritative, and an unknown kind falls back to the conditions convention.
+// (status_summary, ready/total/restart, host, and a pod's status_tone, status_since and
+// phase). They make the cache queryable in SQL ("which pods are not ready") without
+// unpacking a blob per row. A pod's status and tone are also what the dashboard draws, in
+// the Pods table and the overview (podstatus.go); every other kind's cells the webview
+// derives from the body. Every column is nullable, and an unknown kind falls back to the
+// conditions convention.
 //
 // It runs per object write across a cache's hundred-plus workers, so it reads through
 // NestedFieldNoCopy rather than the deep-copying Nested{Slice,Map} helpers, and mutates
@@ -43,6 +45,11 @@ type statusReading struct {
 	Total   sql.NullInt64
 	Restart sql.NullInt64
 	Host    string
+	// Tone, Phase and Since are a pod's alone: its status's tone, its status.phase, and
+	// when its status began, in millis.
+	Tone  string
+	Phase string
+	Since sql.NullInt64
 }
 
 // conditionTrue and conditionFalse are a condition's status values. Spelled out here because
@@ -123,18 +130,14 @@ func nestedSlice(obj map[string]any, fields ...string) []any {
 	return s
 }
 
-// containerScan is what one list of container statuses contributes to a pod's reading.
+// containerScan is what one list of container statuses contributes to a pod's counts.
 type containerScan struct {
 	ready    int64
 	total    int64
 	restarts int64
-	// reason is the first waiting/terminated reason found, which the summary surfaces —
-	// "CrashLoopBackOff" beats "Running" for a pod whose only container is crashing.
-	reason string
 }
 
-// scanContainers reads one containerStatuses-shaped list, shared by the app and init
-// passes so the waiting-then-terminated-unless-Completed precedence can't drift.
+// scanContainers counts one containerStatuses-shaped list, shared by the app and init passes.
 func scanContainers(list []any) containerScan {
 	out := containerScan{total: int64(len(list))}
 	for _, c := range list {
@@ -148,46 +151,38 @@ func scanContainers(list []any) containerScan {
 		if n, _, _ := unstructured.NestedInt64(m, "restartCount"); n > 0 {
 			out.restarts += n
 		}
-		if out.reason != "" {
-			continue
-		}
-		// state carries at most one of waiting/running/terminated, so one lookup serves
-		// both probes. A terminated "Completed" is a normal exit, not a reason.
-		state, _, _ := unstructured.NestedFieldNoCopy(m, "state")
-		sm, _ := state.(map[string]any)
-		if reason, _, _ := unstructured.NestedString(sm, "waiting", "reason"); reason != "" {
-			out.reason = reason
-		} else if reason, _, _ := unstructured.NestedString(sm, "terminated", "reason"); reason != "" && reason != "Completed" {
-			out.reason = reason
-		}
 	}
 	return out
 }
 
 func statusPod(u *unstructured.Unstructured) statusReading {
-	phase, _, _ := unstructured.NestedString(u.Object, "status", "phase")
 	host, _, _ := unstructured.NestedString(u.Object, "spec", "nodeName")
-
 	app := scanContainers(nestedSlice(u.Object, "status", "containerStatuses"))
-	// A pod blocked in init reports its real reason here while containerStatuses still
-	// looks Pending, so an init reason wins and is prefixed "Init:" to match kubectl.
 	init := scanContainers(nestedSlice(u.Object, "status", "initContainerStatuses"))
-
-	worstReason := app.reason
-	if init.reason != "" {
-		worstReason = "Init:" + init.reason
-	}
-	summary := phase
-	if worstReason != "" && phase != "Succeeded" {
-		summary = worstReason
-	}
+	label, tone := podStatus(u)
 	return statusReading{
-		Summary: summary,
+		Summary: label,
 		Ready:   count(app.ready),
 		Total:   count(app.total),
 		Restart: count(app.restarts + init.restarts),
 		Host:    host,
+		Tone:    tone,
+		Phase:   podPhase(u),
+		Since:   podSince(u),
 	}
+}
+
+// podSince is when a pod's status began: its Ready condition's last transition, else its
+// start, else its creation. Kubernetes records no time for a container's waiting state.
+func podSince(u *unstructured.Unstructured) sql.NullInt64 {
+	readyAt, _, _ := unstructured.NestedString(podCondition(u, "Ready"), "lastTransitionTime")
+	if t, err := time.Parse(time.RFC3339Nano, readyAt); err == nil {
+		return count(t.UnixMilli())
+	}
+	if at := firstParsedTime(u, []string{"status", "startTime"}, []string{"metadata", "creationTimestamp"}); at != 0 {
+		return count(at)
+	}
+	return sql.NullInt64{}
 }
 
 func statusReplicaController(u *unstructured.Unstructured) statusReading {

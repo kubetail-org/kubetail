@@ -214,6 +214,9 @@ type ObjectRow struct {
 	ResourceVersion string
 	// CreatedAt is creationTimestamp as unix-millis, 0 if absent.
 	CreatedAt int64
+	// StatusLabel is the object's status_summary. StatusTone is a pod's tone, empty for any
+	// other kind and for a pod with no status yet.
+	StatusLabel, StatusTone string
 }
 
 // ObjectBody is one object's stored body, decompressed. Separate from the row because the
@@ -294,7 +297,7 @@ func scanObjects(ctx context.Context, st stmts, id stmtID, args ...any) ([]Objec
 	for rows.Next() {
 		var r ObjectRow
 		if err := rows.Scan(&r.UID, &r.APIVersion, &r.Kind, &r.Namespace, &r.Name,
-			&r.ResourceVersion, &r.CreatedAt); err != nil {
+			&r.ResourceVersion, &r.CreatedAt, &r.StatusLabel, &r.StatusTone); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

@@ -96,6 +96,15 @@ const (
 	stmtSelectObjectDeletesSince
 	stmtSelectEventsSince
 	stmtSelectEventDeletesSince
+	// The overview's reads.
+	stmtOverviewNodes
+	stmtOverviewPodCounts
+	stmtOverviewProblemPods
+	stmtOverviewNamespaces
+	stmtOverviewWarningCount
+	stmtOverviewWarningCountIn
+	stmtOverviewWarnings
+	stmtOverviewWarningsIn
 	numStmts int = iota
 )
 
@@ -108,8 +117,9 @@ var statements = []sqlstmt.Statement{
 		INSERT INTO objects (
 			uid, api_version, kind, namespace, name,
 			resource_version, generation, created_at, updated_at, raw_json,
-			status_summary, ready_count, total_count, restart_count, host, write_seq, changed_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			status_summary, ready_count, total_count, restart_count, host, write_seq, changed_at,
+			status_tone, status_since, phase
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(uid) DO UPDATE SET
 			api_version=excluded.api_version,
 			kind=excluded.kind,
@@ -146,7 +156,10 @@ var statements = []sqlstmt.Statement{
 			ready_count=excluded.ready_count,
 			total_count=excluded.total_count,
 			restart_count=excluded.restart_count,
-			host=excluded.host`),
+			host=excluded.host,
+			status_tone=excluded.status_tone,
+			status_since=excluded.status_since,
+			phase=excluded.phase`),
 
 	stmtInsertStatusTransition: sqlstmt.OnWriter(`
 		INSERT INTO status_history(uid, at, summary)
@@ -190,9 +203,11 @@ var statements = []sqlstmt.Statement{
 	// WHERE true is required on both: without it SQLite parses ON CONFLICT as a join
 	// constraint on the SELECT and the statement is a syntax error at DO.
 	stmtUpsertOwnerRefs: sqlstmt.OnWriter(`
-		INSERT INTO owner_refs (child_uid, owner_uid, is_controller)
-		SELECT ?1, value ->> 0, value ->> 1 FROM json_each(?2) WHERE true
-		ON CONFLICT(child_uid, owner_uid) DO UPDATE SET is_controller=excluded.is_controller`),
+		INSERT INTO owner_refs (child_uid, owner_uid, owner_kind, owner_name, is_controller)
+		SELECT ?1, value ->> 0, value ->> 1, value ->> 2, value ->> 3 FROM json_each(?2) WHERE true
+		ON CONFLICT(child_uid, owner_uid) DO UPDATE SET
+			owner_kind=excluded.owner_kind, owner_name=excluded.owner_name,
+			is_controller=excluded.is_controller`),
 	stmtUpsertLabels: sqlstmt.OnWriter(`
 		INSERT INTO labels (uid, key, value)
 		SELECT ?1, key, value FROM json_each(?2) WHERE true
@@ -379,15 +394,82 @@ var statements = []sqlstmt.Statement{
 		SELECT uid FROM deletes
 		WHERE api_version = '` + eventsLogAPIVersion + `' AND kind = '` + eventsLogKind + `'
 		  AND seq > ? ORDER BY seq, uid`),
+
+	// Every node has a ready_count, so the partial index holds them all.
+	stmtOverviewNodes: sqlstmt.OnReader(`
+		SELECT COUNT(*), COALESCE(SUM(ready_count), 0) FROM objects
+		WHERE api_version = 'v1' AND kind = 'Node' AND ready_count IS NOT NULL`),
+	// ?1 is the namespace, empty for every one. phase is NULL for a pod that has none, so
+	// the comparison is spelled to keep it.
+	stmtOverviewPodCounts: sqlstmt.OnReader(`
+		SELECT status_tone, COUNT(*) FROM objects
+		WHERE api_version = 'v1' AND kind = 'Pod' AND status_tone IS NOT NULL
+		  AND (?1 = '' OR namespace = ?1) AND phase IS NOT 'Succeeded'
+		GROUP BY status_tone`),
+	// Failing before pending, then the longest-standing first with an undated pod last,
+	// then namespace and name, so the rows kept are the same on every read. ?2 is the limit.
+	// Each kept pod joins its controller and its pod-template-hash label, which a Deployment's
+	// ReplicaSet is named for.
+	stmtOverviewProblemPods: sqlstmt.OnReader(`
+		SELECT p.uid, p.namespace, p.name, p.status_summary, p.status_tone, COALESCE(p.status_since, 0),
+		       COALESCE(r.owner_kind, ''), COALESCE(r.owner_name, ''), COALESCE(l.value, '')
+		FROM (
+			SELECT uid, namespace, name, status_summary, status_tone, status_since
+			FROM objects
+			WHERE api_version = 'v1' AND kind = 'Pod' AND status_tone IN ('failing', 'pending')
+			  AND (?1 = '' OR namespace = ?1) AND phase IS NOT 'Succeeded'
+			ORDER BY status_tone = 'pending', status_since IS NULL, status_since, namespace, name
+			LIMIT ?2
+		) p
+		LEFT JOIN owner_refs r ON r.child_uid = p.uid AND r.is_controller = 1
+		LEFT JOIN labels l ON l.uid = p.uid AND l.key = 'pod-template-hash'
+		ORDER BY p.status_tone = 'pending', p.status_since IS NULL, p.status_since, p.namespace, p.name`),
+	// The namespaces in scope, the most pods first, then by name in byte order. A namespace
+	// counts every pod in it, finished ones included, and its workloads: a Job unless a
+	// CronJob created it, which owner_kind tells whether or not the cache holds the CronJob.
+	stmtOverviewNamespaces: sqlstmt.OnReader(`
+		SELECT n.name,
+		       (SELECT COUNT(*) FROM objects w
+		        WHERE w.namespace = n.name AND w.api_version = 'apps/v1'
+		          AND w.kind IN ('Deployment', 'StatefulSet', 'DaemonSet'))
+		       + (SELECT COUNT(*) FROM objects w
+		          WHERE w.namespace = n.name AND w.api_version = 'batch/v1' AND w.kind = 'CronJob')
+		       + (SELECT COUNT(*) FROM objects j
+		          WHERE j.namespace = n.name AND j.api_version = 'batch/v1' AND j.kind = 'Job'
+		            AND NOT EXISTS (SELECT 1 FROM owner_refs r
+		                            WHERE r.child_uid = j.uid AND r.owner_kind = 'CronJob')) AS workloads,
+		       (SELECT COUNT(*) FROM objects p
+		        WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.namespace = n.name) AS pods
+		FROM objects n
+		WHERE n.api_version = 'v1' AND n.kind = 'Namespace' AND (?1 = '' OR n.name = ?1)
+		ORDER BY pods DESC, n.name`),
+	// The Warning events last seen after ?1, in millis. Every namespace reads the hour off
+	// events_last_seen and one namespace its events off events_involved_ns, so each scope
+	// has its own statement; both check type on the row.
+	stmtOverviewWarningCount: sqlstmt.OnReader(`
+		SELECT COUNT(*) FROM events WHERE last_seen > ?1 AND type = 'Warning'`),
+	stmtOverviewWarningCountIn: sqlstmt.OnReader(`
+		SELECT COUNT(*) FROM events WHERE involved_ns = ?2 AND last_seen > ?1 AND type = 'Warning'`),
+	stmtOverviewWarnings: sqlstmt.OnReader(`
+		SELECT ` + overviewWarningColumns + ` FROM events
+		WHERE last_seen > ?1 AND type = 'Warning'
+		ORDER BY last_seen DESC, uid DESC LIMIT ?3`),
+	stmtOverviewWarningsIn: sqlstmt.OnReader(`
+		SELECT ` + overviewWarningColumns + ` FROM events
+		WHERE involved_ns = ?2 AND last_seen > ?1 AND type = 'Warning'
+		ORDER BY last_seen DESC, uid DESC LIMIT ?3`),
 }
 
 // The column lists the identity reads share, in the order scanObjects and scanEvents scan.
 const (
-	objectColumns = `uid, api_version, kind, namespace, name, resource_version, created_at`
-	eventColumns  = `uid,
+	objectColumns = `uid, api_version, kind, namespace, name, resource_version, created_at,
+	       COALESCE(status_summary, ''), COALESCE(status_tone, '')`
+	eventColumns = `uid,
 	       COALESCE(type, ''), COALESCE(reason, ''), COALESCE(message, ''),
 	       COALESCE(count, 0), COALESCE(first_seen, 0), COALESCE(last_seen, 0),
 	       COALESCE(involved_kind, ''), COALESCE(involved_ns, ''), COALESCE(involved_name, '')`
+	overviewWarningColumns = `uid, COALESCE(reason, ''),
+	       COALESCE(involved_kind, ''), COALESCE(involved_ns, ''), COALESCE(involved_name, ''), last_seen`
 )
 
 // stmts issues the file's prepared statements: a delta writes straight on the writer, a

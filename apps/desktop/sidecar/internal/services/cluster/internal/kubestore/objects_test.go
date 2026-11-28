@@ -200,6 +200,53 @@ func TestProjectKeepsOnlyOwnerRefsThatCarryAUID(t *testing.T) {
 	assert.Equal(t, []ownerRef{{UID: "owner-1", IsController: true}}, row.OwnerRefs)
 }
 
+// An owner's kind and name are written beside its uid, so a reader learns what owns an
+// object whether or not the cache holds the owner.
+func TestInsertWritesEachOwnersKindAndName(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	u := podWith("uid-1", []any{owner("o-1", true)}, nil)
+
+	require.NoError(t, s.ApplyChange(context.Background(), podKind, watch.Added, u))
+
+	var kind, name string
+	require.NoError(t, db(t, s).QueryRowContext(context.Background(),
+		`SELECT owner_kind, owner_name FROM owner_refs WHERE child_uid = 'uid-1'`).Scan(&kind, &name))
+	assert.Equal(t, "ReplicaSet", kind)
+	assert.Equal(t, "rs", name)
+}
+
+// A pod's tone, since and phase land in their columns; another kind's stay NULL.
+func TestInsertWritesAPodsToneSinceAndPhase(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	u := podWith("uid-1", nil, nil)
+	u.Object["metadata"].(map[string]any)["creationTimestamp"] = "2024-01-01T00:00:00Z"
+	u.Object["status"] = map[string]any{
+		"phase": "Running", "containerStatuses": []any{map[string]any{
+			"name": "app", "state": map[string]any{"waiting": map[string]any{"reason": "CrashLoopBackOff"}},
+		}},
+	}
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, u))
+	require.NoError(t, s.ApplyChange(ctx, Kind{APIVersion: "v1", Kind: "Node", Resource: "nodes"}, watch.Added,
+		obj(map[string]any{"apiVersion": "v1", "kind": "Node", "metadata": map[string]any{"uid": "node-1", "name": "n"}})))
+
+	var summary, tone, phase string
+	var since int64
+	require.NoError(t, db(t, s).QueryRowContext(ctx,
+		`SELECT status_summary, status_tone, status_since, phase FROM objects WHERE uid = 'uid-1'`,
+	).Scan(&summary, &tone, &since, &phase))
+	assert.Equal(t, "CrashLoopBackOff", summary)
+	assert.Equal(t, ToneFailing, tone)
+	assert.Equal(t, int64(1704067200000), since)
+	assert.Equal(t, "Running", phase)
+	assert.Zero(t, countRows(t, s,
+		`SELECT COUNT(*) FROM objects WHERE uid = 'node-1' AND (status_tone IS NOT NULL OR status_since IS NOT NULL OR phase IS NOT NULL)`))
+}
+
 // A body with no UID is unkeyable: nothing could address the row later, and a delta
 // for it would book progress against a row that was never written.
 func TestProjectRefusesAnObjectWithNoUID(t *testing.T) {

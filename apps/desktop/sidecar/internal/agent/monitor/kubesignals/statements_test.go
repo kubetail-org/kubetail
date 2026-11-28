@@ -101,6 +101,19 @@ func TestThePendingStatementSkipsTheBodiesItNeedsNot(t *testing.T) {
 	assert.Empty(t, observed(readingOf(t, f), SignalPodPending))
 }
 
+// The pending statement reads no body of a finished Pod, whose status label is
+// kubectl's (Completed) and no phase: its body below says Pending, and is not read.
+func TestThePendingStatementSkipsAFinishedPodsBody(t *testing.T) {
+	done := pod("uid-1", "done", nil, "Succeeded")
+	done["status"].(map[string]any)["containerStatuses"] = []any{map[string]any{
+		"name": "app", "state": map[string]any{"terminated": map[string]any{"reason": "Completed", "exitCode": int64(0)}},
+	}}
+	f := newFake(t, done)
+	f.store.SetBody(t, "uid-1", map[string]any{"status": map[string]any{"phase": "Pending"}})
+
+	assert.Empty(t, observed(readingOf(t, f), SignalPodPending))
+}
+
 // A Node whose Ready condition is not True holds node_not_ready with its
 // condition's status, reason and message; a value the cluster does not give is
 // left out.

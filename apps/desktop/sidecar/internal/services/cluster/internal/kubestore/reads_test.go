@@ -381,7 +381,8 @@ func TestObjectsWithCursorReportsAReadItCannotMake(t *testing.T) {
 		// A NULL uid is a row with nothing for the watch to key on.
 		"a row it cannot scan": func(t *testing.T, s *Store) {
 			swapTable(t, s, "objects", `SELECT NULL AS uid, 'v1' AS api_version, 'Pod' AS kind,
-				'prod' AS namespace, 'api-0' AS name, '42' AS resource_version, 0 AS created_at`)
+				'prod' AS namespace, 'api-0' AS name, '42' AS resource_version, 0 AS created_at,
+				NULL AS status_summary, NULL AS status_tone`)
 		},
 	}
 	for name, brk := range breaks {

@@ -101,6 +101,9 @@ CREATE TABLE objects (
     total_count      INTEGER,
     restart_count    INTEGER,
     host             TEXT,
+    status_tone      TEXT,
+    status_since     INTEGER,
+    phase            TEXT,
     raw_json         BLOB NOT NULL
 ) STRICT;
 CREATE INDEX objects_kind_ns_name ON objects(api_version, kind, namespace, name);
@@ -109,10 +112,14 @@ CREATE INDEX objects_kind_ready   ON objects(api_version, kind, ready_count, tot
 CREATE INDEX objects_ns_kind      ON objects(namespace, api_version, kind);
 -- "What moved in this kind past position X" as a range scan, not a scan of the kind.
 CREATE INDEX objects_kind_seq     ON objects(api_version, kind, write_seq);
+-- The overview's pod counts and problem pods, without reading a row.
+CREATE INDEX objects_kind_tone    ON objects(api_version, kind, status_tone, namespace, status_since, phase)
+    WHERE status_tone IS NOT NULL;
 
 -- owner_refs: the ownership graph (Deployment → ReplicaSet → Pod, Job → Pod,
 -- CRD → CRD), extracted from metadata.ownerReferences so a JOIN replaces JSON
--- parsing.
+-- parsing. owner_kind and owner_name are the reference's own, so what owns an object
+-- is known whether or not the cache holds the owner.
 --
 -- WITHOUT ROWID: the row is its key plus a flag, and ordering rows by that key puts
 -- one child's refs contiguous, so the write path's WHERE child_uid = ? is a single
@@ -122,6 +129,8 @@ CREATE INDEX objects_kind_seq     ON objects(api_version, kind, write_seq);
 CREATE TABLE owner_refs (
     child_uid     TEXT NOT NULL,
     owner_uid     TEXT NOT NULL,
+    owner_kind    TEXT NOT NULL,
+    owner_name    TEXT NOT NULL,
     is_controller INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (child_uid, owner_uid)
 ) STRICT, WITHOUT ROWID;

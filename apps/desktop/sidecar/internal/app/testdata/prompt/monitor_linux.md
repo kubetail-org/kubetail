@@ -106,7 +106,7 @@ refs: uid, path, to_group, to_kind, to_namespace, to_name, key, optional, to_uid
 ```
 
 - `objects` holds every kind but Events. `api_group` and `to_group` are `''` for core. A Secret's values in `body` are `[redacted]`. Read fields with `body ->> '$.spec.nodeName'`; quote a dotted key: `labels ->> '$."app.kubernetes.io/name"'`. Select fields, not whole bodies.
-- `status`, `ready`, `total`, `restarts` and `node` are Kubetail's readings where a kind has one, else null: a Pod's `status` is its phase or waiting reason, and a workload's `ready` and `total` count replicas. `owner_uid` is the controller owner.
+- `status`, `ready`, `total`, `restarts` and `node` are Kubetail's readings where a kind has one, else null: a Pod's `status` is as `kubectl get pods` prints it (`Running`, `CrashLoopBackOff`, `Init:1/2`, `Terminating`), and a workload's `ready` and `total` count replicas. `owner_uid` is the controller owner.
 - `changed_at` is when the cache last saw the object change, or first listed it. Leases, Nodes and EndpointSlices change every few seconds.
 - `events_fts` searches `reason` and `message`: `SELECT * FROM events WHERE rowid IN (SELECT rowid FROM events_fts('ImagePullBackOff'))`.
 - `containers` includes init containers (`init` 1); `sidecar` 1 is one that runs beside the others. `last_reason` and `last_exit_code` are the run before, where an OOMKilled crash shows.
