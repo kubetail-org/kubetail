@@ -1,4 +1,4 @@
-name: Auto assign/unassign issues
+name: auto-assign-issue
 
 permissions:
   contents: read
