@@ -21,6 +21,9 @@
 // moves `scrollTop` by the smallest shift any of them made, so what the user is reading
 // stays put. Native scroll anchoring is off (`overflow-anchor: none`) — Chromium's would
 // stack on top of this correction; WebKit has none.
+//
+// On mount the table can start scrolled to a row, centred where the rows reach far enough;
+// the correction takes over from there.
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@kubetail/ui/elements/table';
 import { cn } from '@kubetail/ui/lib/utils';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -123,6 +126,9 @@ type VirtualTableProps<T> = {
   // The column the caller sorted `rows` by, and the press on a sortable header.
   sort?: TableSort;
   onSort?: (key: string) => void;
+  // The row to start scrolled to, read once on mount. Missing from `rows`, the table starts
+  // at the top.
+  initialRowKey?: string;
 };
 
 type Seen = { key: string; index: number };
@@ -136,6 +142,7 @@ export function VirtualTable<T>({
   headless = false,
   sort,
   onSort,
+  initialRowKey,
 }: VirtualTableProps<T>) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const headerBoxRef = useRef<HTMLDivElement>(null);
@@ -162,6 +169,21 @@ export function VirtualTable<T>({
   const last = Math.min(rows.length, Math.ceil((top + viewHeight) / rowSize.px) + OVERSCAN);
 
   const indexByKey = useMemo(() => new Map(rows.map((row, i) => [rowKey(row), i])), [rows, rowKey]);
+
+  // Cleared by the first commit, so the placement happens once.
+  const initialRowKeyRef = useRef(initialRowKey);
+  useLayoutEffect(() => {
+    if (initialRowKeyRef.current === undefined) return;
+    const index = indexByKey.get(initialRowKeyRef.current);
+    initialRowKeyRef.current = undefined;
+    if (index === undefined) return;
+    const el = scrollerRef.current!;
+    const centred = index * rowSize.px - (el.clientHeight - rowSize.px) / 2;
+    const bottom = Math.max(0, rows.length * rowSize.px - el.clientHeight);
+    el.scrollTop = Math.round(Math.min(Math.max(0, centred), bottom));
+    // Draws the window there before the first paint.
+    setScrollTop(el.scrollTop);
+  }, [indexByKey, rows.length, rowSize.px]);
 
   // The rows on screen at the last commit, from the first visible one down.
   const seenRef = useRef<Seen[]>([]);

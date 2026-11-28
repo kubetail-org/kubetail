@@ -183,6 +183,55 @@ describe('VirtualTable', () => {
     expect(spacers().map((s) => s.style.height)).toEqual(['0px', '0px']);
   });
 
+  describe('started at a row', () => {
+    const start = (rows: Row[], initialRowKey: string) => {
+      const view = render(<VirtualTable rows={rows} rowKey={rowKey} columns={columns} initialRowKey={initialRowKey} />);
+      const scroller = view.container.querySelector<HTMLDivElement>('[tabindex="0"]')!;
+      const rerender = (next: Row[]) =>
+        view.rerender(<VirtualTable rows={next} rowKey={rowKey} columns={columns} initialRowKey={initialRowKey} />);
+      return { scroller, rerender };
+    };
+
+    // The view is ten rows tall: r500 sits at its middle.
+    it('centres the row, and draws it', () => {
+      const { scroller } = start(rowsOf(1_000), 'r500');
+      expect(scroller.scrollTop).toBe(Math.round(495.5 * ROW_H_PX));
+      expect(screen.getByText('r500')).toBeInTheDocument();
+    });
+
+    it('stops at the top for a row near it', () => {
+      const { scroller } = start(rowsOf(1_000), 'r2');
+      expect(scroller.scrollTop).toBe(0);
+    });
+
+    it('stops at the bottom for a row near the end', () => {
+      const { scroller } = start(rowsOf(1_000), 'r998');
+      expect(scroller.scrollTop).toBe(990 * ROW_H_PX);
+    });
+
+    it('starts at the top when the row is not among the rows', () => {
+      const { scroller } = start(rowsOf(1_000), 'gone');
+      expect(scroller.scrollTop).toBe(0);
+      expect(bodyRows()[0]).toHaveTextContent('r0');
+    });
+
+    // Placed once: after that the rows the user reads hold still, as without a start.
+    it('corrects its scroll as before once placed', () => {
+      const { scroller, rerender } = start(rowsOf(1_000), 'r500');
+      const placed = scroller.scrollTop;
+      rerender([...rowsOf(50, 10_000), ...rowsOf(1_000)]);
+      expect(scroller.scrollTop).toBe(placed + 50 * ROW_H_PX);
+    });
+
+    it('stays where the user scrolled, whatever the rows', () => {
+      const { scroller, rerender } = start(rowsOf(1_000), 'r500');
+      scroller.scrollTop = 100 * ROW_H_PX;
+      fireEvent.scroll(scroller);
+      rerender(rowsOf(1_000));
+      expect(scroller.scrollTop).toBe(100 * ROW_H_PX);
+    });
+  });
+
   describe('when the rows change under the viewport', () => {
     // The user is reading r500 at the top of a 1,000-row list.
     const parked = () => {

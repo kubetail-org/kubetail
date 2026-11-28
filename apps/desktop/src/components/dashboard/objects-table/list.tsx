@@ -106,7 +106,7 @@ export function ObjectsList({ rows, inScope, plural, showNamespace, toneOf, open
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border bg-background">
-      <VirtualTable rows={rows} rowKey={rowKey} columns={columns} rowSize={LIST_ROW} headless />
+      <VirtualTable rows={rows} rowKey={rowKey} columns={columns} rowSize={LIST_ROW} headless initialRowKey={openUid} />
       <div className="border-t bg-card px-3 py-2.25 text-xs text-muted-foreground">
         Showing {rows.length} of {inScope} {plural}
       </div>
