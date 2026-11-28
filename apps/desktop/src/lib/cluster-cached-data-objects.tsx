@@ -22,8 +22,12 @@
 import { useMemo } from 'react';
 
 import { graphql } from '@/gql';
-import type { ClusterCachedDataObjectCollectionWatchSubscription } from '@/gql/graphql';
+import type {
+  ClusterCachedDataObjectCollectionWatchSubscription,
+  ClusterCachedDataObjectStatusTone,
+} from '@/gql/graphql';
 import { useActiveCluster } from '@/lib/active-cluster';
+import type { StatusTone } from '@/lib/cluster-health';
 import { useCacheCollectionWatch, joinProvenance } from '@/lib/graphql/use-cache-collection-watch';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { gvrKey } from '@/lib/gvr';
@@ -49,6 +53,10 @@ const ClusterCachedDataObjectCollectionWatchDocument = graphql(`
         name
         creationTimestamp
         rawJSON
+        status {
+          label
+          tone
+        }
       }
     }
   }
@@ -58,6 +66,25 @@ const ClusterCachedDataObjectCollectionWatchDocument = graphql(`
 export type ClusterCachedDataObject = NonNullable<
   ClusterCachedDataObjectCollectionWatchSubscription['clusterCachedDataObjectCollectionWatch']['object']
 >;
+
+// A status the sidecar read, as the webview draws it; undefined for none.
+export function objectStatus(
+  status: { label: string; tone: ClusterCachedDataObjectStatusTone } | null,
+): { label: string; tone: StatusTone } | undefined {
+  return status ? { label: status.label, tone: statusTone(status.tone) } : undefined;
+}
+
+// A status's tone as the webview draws it.
+function statusTone(tone: ClusterCachedDataObjectStatusTone): StatusTone {
+  switch (tone) {
+    case 'Ok':
+      return 'ok';
+    case 'Pending':
+      return 'pending';
+    case 'Failing':
+      return 'failing';
+  }
+}
 
 // Plain code-unit order. Namespaces and names are DNS labels (lowercase ASCII, digits,
 // `-`, `.`), for which this is the collated order too, and it is the order kubectl

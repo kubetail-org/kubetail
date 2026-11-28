@@ -246,10 +246,10 @@ const jobColumns: KindColumn<JobBody>[] = [
   {
     ...jobDuration,
     sortsByClock: true,
-    cell: (b) => {
+    cell: (b, o) => {
       const start = jobStart(b);
       const running = !b.status?.completionTime && !Number.isNaN(start);
-      return running ? <Elapsed since={start} /> : jobDuration.cell(b);
+      return running ? <Elapsed since={start} /> : jobDuration.cell(b, o);
     },
   },
   countColumn('Active', 72, (b) => b.status?.active ?? 0, { hidden: true }),

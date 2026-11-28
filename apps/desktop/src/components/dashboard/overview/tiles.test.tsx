@@ -15,7 +15,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import type { ClusterCachedDataEvent } from '@/lib/cluster-cached-data-events';
 import { TONE } from '@/lib/cluster-health';
 
 import { Tiles } from './tiles';
@@ -26,7 +25,6 @@ function tile(label: string): HTMLElement {
 }
 
 const pods = (failing: number, pending: number) => ({ running: 3, failing, pending, total: 3 + failing + pending });
-const warnings = (n: number) => Array.from({ length: n }, (_, i) => ({ uid: `w${i}` }) as ClusterCachedDataEvent);
 
 describe('Tiles', () => {
   it('draws a spinner in place of every figure while loading', () => {
@@ -77,11 +75,11 @@ describe('Tiles', () => {
   });
 
   it('draws the warnings red only when there are some', () => {
-    const { rerender } = render(<Tiles warnings={warnings(2)} />);
+    const { rerender } = render(<Tiles warningCount={2} />);
     expect(tile('Warnings')).toHaveTextContent('Warnings2in the last hour');
     expect(screen.getByText('2')).toHaveClass(TONE.error.text);
 
-    rerender(<Tiles warnings={[]} />);
+    rerender(<Tiles warningCount={0} />);
     expect(screen.getByText('0')).not.toHaveClass(TONE.error.text);
   });
 });

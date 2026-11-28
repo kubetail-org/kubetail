@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // Dashboard → Overview: the tiles, then *Needs attention*, then the namespaces beside the
-// recent warnings. Every number is `useOverview`'s; a section waits for its own watches.
+// recent warnings. Every number is `useOverview`'s, which reads one value the sidecar counts.
 import { useOverview } from '@/lib/overview';
 
 import { Namespaces } from './namespaces';
@@ -37,8 +37,12 @@ export function OverviewPage() {
     <div className="@container flex-1 overflow-y-auto">
       <div className="flex flex-col gap-3">
         {syncing && <p className="text-xs/4.5 text-muted-foreground">Still syncing — counts may be incomplete.</p>}
-        <Tiles nodes={nodes} pods={pods?.counts} namespaces={namespaces} warnings={warnings} />
-        <NeedsAttention problems={pods?.problems} syncing={syncing} />
+        <Tiles nodes={nodes} pods={pods?.counts} namespaces={namespaces} warningCount={warnings?.count} />
+        <NeedsAttention
+          problems={pods?.problems}
+          total={pods && pods.counts.failing + pods.counts.pending}
+          syncing={syncing}
+        />
         <div className="grid grid-cols-1 gap-3 @3xl:grid-cols-2">
           <Namespaces rows={namespaces} />
           <RecentWarnings warnings={warnings} syncing={syncing} />

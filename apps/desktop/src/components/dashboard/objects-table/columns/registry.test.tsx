@@ -28,8 +28,8 @@ describe('columnsForKind', () => {
     expect(columnsForKind(widgetGVR, [])).toEqual([]);
   });
 
-  // A hand-written accessor exists because it says what a jsonPath cannot — podStatus reads
-  // container state to correct a crash-looping pod that reports phase Running.
+  // A hand-written accessor exists because it says what a jsonPath cannot — a pod's status is
+  // read from container state, which corrects a crash-looping pod that reports phase Running.
   it('prefers the hand-written registry over descriptors', () => {
     const columns = columnsForKind({ apiVersion: 'v1', resource: 'pods' }, [
       { name: 'Phase', type: 'string', jsonPath: '.status.phase', priority: 0 },
@@ -159,23 +159,20 @@ describe('statusForKind', () => {
   });
 
   // The detail's pill and the table's tabs read the same column.
+  // A pod's status is the one the sidecar read when it stored the pod.
+  const pod = (label: string, tone: 'Ok' | 'Pending' | 'Failing') =>
+    ({ ...objectWith({}), status: { label, tone } }) as ClusterCachedDataObject;
+
   it.each([
-    ['a ready pod', { status: { phase: 'Running', conditions: [{ type: 'Ready', status: 'True' }] } }],
-    [
-      'a crash-looping pod',
-      { status: { phase: 'Running', containerStatuses: [{ state: { waiting: { reason: 'CrashLoopBackOff' } } }] } },
-    ],
-    ['a pending pod', { status: { phase: 'Pending' } }],
-  ])('agrees with the tone for %s', (_, rawJSON) => {
-    const o = objectWith(rawJSON);
+    ['a ready pod', pod('Running', 'Ok')],
+    ['a crash-looping pod', pod('CrashLoopBackOff', 'Failing')],
+    ['a pending pod', pod('Pending', 'Pending')],
+  ])('agrees with the tone for %s', (_, o) => {
     expect(statusForKind(pods)!(o)?.tone).toBe(toneForKind(pods)!(o));
   });
 
   it('names the label the table’s pill draws', () => {
-    expect(statusForKind(pods)!(objectWith({ status: { phase: 'Pending' } }))).toEqual({
-      label: 'Pending',
-      tone: 'pending',
-    });
+    expect(statusForKind(pods)!(pod('Pending', 'Pending'))).toEqual({ label: 'Pending', tone: 'pending' });
   });
 
   it('reads no status where the pill draws a dash, and the tabs count it pending', () => {

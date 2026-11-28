@@ -16,7 +16,6 @@
 import { cn } from '@kubetail/ui/lib/utils';
 import type { ReactNode } from 'react';
 
-import type { ClusterCachedDataEvent } from '@/lib/cluster-cached-data-events';
 import { TONE } from '@/lib/cluster-health';
 import type { NamespaceRow, NodeCounts, PodCounts } from '@/lib/overview';
 
@@ -68,10 +67,11 @@ type TilesProps = {
   nodes?: NodeCounts;
   pods?: PodCounts;
   namespaces?: readonly NamespaceRow[];
-  warnings?: readonly ClusterCachedDataEvent[];
+  // How many Warning events were seen in the last hour.
+  warningCount?: number;
 };
 
-export function Tiles({ nodes, pods, namespaces, warnings }: TilesProps) {
+export function Tiles({ nodes, pods, namespaces, warningCount }: TilesProps) {
   return (
     <div className="grid grid-cols-1 gap-3 @sm:grid-cols-2 @3xl:grid-cols-4">
       <Tile label="Nodes ready" value={nodes && `${nodes.ready} / ${nodes.total}`} sub={nodes && nodesLine(nodes)} />
@@ -79,7 +79,11 @@ export function Tiles({ nodes, pods, namespaces, warnings }: TilesProps) {
       <Tile label="Namespaces" value={namespaces?.length} sub={namespaces && workloadsLine(namespaces)} />
       <Tile
         label="Warnings"
-        value={warnings && <span className={cn(warnings.length > 0 && TONE.error.text)}>{warnings.length}</span>}
+        value={
+          warningCount === undefined ? undefined : (
+            <span className={cn(warningCount > 0 && TONE.error.text)}>{warningCount}</span>
+          )
+        }
         sub={<span className={MUTED}>in the last hour</span>}
       />
     </div>

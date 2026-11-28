@@ -24,6 +24,7 @@ export function objectWith(rawJSON: unknown, over: Partial<ClusterCachedDataObje
     name: 'worker-r7tnv',
     creationTimestamp: '2026-11-22T09:14:00Z',
     rawJSON,
+    status: null,
     ...over,
   };
 }

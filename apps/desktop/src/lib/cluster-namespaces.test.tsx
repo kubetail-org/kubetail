@@ -25,7 +25,16 @@ vi.mock('@/lib/cluster-cached-data-objects', () => ({ useClusterCachedDataObject
 const { ClusterNamespacesProvider, useClusterNamespaces } = await import('./cluster-namespaces');
 
 function ns(name: string) {
-  return { uid: name, apiVersion: 'v1', kind: 'Namespace', namespace: '', name, creationTimestamp: null, rawJSON: {} };
+  return {
+    uid: name,
+    apiVersion: 'v1',
+    kind: 'Namespace',
+    namespace: '',
+    name,
+    creationTimestamp: null,
+    rawJSON: {},
+    status: null,
+  };
 }
 
 function wrapper(enabled: boolean) {

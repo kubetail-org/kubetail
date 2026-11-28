@@ -38,16 +38,16 @@ function columns(onAction: (action: ObjectAction, pod: ProblemPod) => void): Car
     {
       key: 'object',
       header: 'Object',
-      cell: ({ object }) => {
-        const owner = podOwnerLine(object);
+      cell: ({ name, namespace, ownerKind, ownerName }) => {
+        const owner = podOwnerLine(ownerKind, ownerName);
         return (
           <div className="flex flex-col gap-0.5">
-            <div className="truncate font-mono text-primary" title={visibleTitle(object.name)}>
-              <VisibleText text={object.name} />
+            <div className="truncate font-mono text-primary" title={visibleTitle(name)}>
+              <VisibleText text={name} />
             </div>
             <div className="truncate text-muted-foreground" title={visibleTitle(owner)}>
               <span className={WIDE_HIDDEN}>
-                <VisibleText text={object.namespace} />
+                <VisibleText text={namespace} />
                 {' · '}
               </span>
               <VisibleText text={owner} />
@@ -60,9 +60,9 @@ function columns(onAction: (action: ObjectAction, pod: ProblemPod) => void): Car
       key: 'namespace',
       header: 'Namespace',
       className: WIDE_ONLY,
-      cell: ({ object }) => (
-        <span title={visibleTitle(object.namespace)}>
-          <VisibleText text={object.namespace} />
+      cell: ({ namespace }) => (
+        <span title={visibleTitle(namespace)}>
+          <VisibleText text={namespace} />
         </span>
       ),
     },
@@ -76,26 +76,27 @@ function columns(onAction: (action: ObjectAction, pod: ProblemPod) => void): Car
     {
       key: 'actions',
       header: '',
-      cell: (pod) => <ActionsMenu gvr={PODS} name={pod.object.name} onAction={(action) => onAction(action, pod)} />,
+      cell: (pod) => <ActionsMenu gvr={PODS} name={pod.name} onAction={(action) => onAction(action, pod)} />,
     },
   ];
 }
 
-type NeedsAttentionProps = { problems?: readonly ProblemPod[]; syncing?: boolean };
+// `problems` is the first few problem pods, of `total`.
+type NeedsAttentionProps = { problems?: readonly ProblemPod[]; total?: number; syncing?: boolean };
 
-export function NeedsAttention({ problems, syncing = false }: NeedsAttentionProps) {
+export function NeedsAttention({ problems, total = 0, syncing = false }: NeedsAttentionProps) {
   const { set: focusObject } = useObjectView();
-  const onAction = (action: ObjectAction, { object: { uid, namespace, name } }: ProblemPod) =>
+  const onAction = (action: ObjectAction, { uid, namespace, name }: ProblemPod) =>
     focusObject({ ...PODS, kind: 'Pod', uid, namespace, name }, action);
-  const n = problems?.length ?? 0;
   return (
     <OverviewCard
       title="Needs attention"
-      count={n}
+      count={total}
+      total={total}
       grid="grid-cols-[minmax(0,1fr)_120px_28px] @xl:grid-cols-[minmax(0,1fr)_130px_170px_56px_28px]"
       columns={columns(onAction)}
       rows={problems}
-      rowKey={(p) => p.object.uid}
+      rowKey={(p) => p.uid}
       empty={syncing ? 'No problem pods found yet' : 'Nothing needs attention'}
       link={{ label: 'Open Pods', resource: 'pods' }}
     />

@@ -20,6 +20,9 @@ import { visibleTitle } from '@/lib/visible-text';
 import { OverviewCard } from './card';
 import type { CardColumn } from './card';
 
+// The card shows the namespaces with the most pods.
+const ROWS = 3;
+
 const COLUMNS: CardColumn<NamespaceRow>[] = [
   {
     key: 'namespace',
@@ -42,7 +45,8 @@ export function Namespaces({ rows }: { rows?: readonly NamespaceRow[] }) {
       count={n}
       grid="grid-cols-[minmax(0,1fr)_64px_40px]"
       columns={COLUMNS}
-      rows={rows}
+      rows={rows?.slice(0, ROWS)}
+      total={n}
       rowKey={(r) => r.name}
       empty="No namespaces"
       link={{ label: `Show all ${n}`, resource: 'namespaces' }}

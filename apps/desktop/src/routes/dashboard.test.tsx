@@ -125,6 +125,12 @@ const { useClusterCachedDataObjectsMock, useClusterCachedDataEventsMock } = vi.h
 }));
 vi.mock('@/lib/cluster-cached-data-objects', () => ({ useClusterCachedDataObjects: useClusterCachedDataObjectsMock }));
 vi.mock('@/lib/cluster-cached-data-events', () => ({ useClusterCachedDataEvents: useClusterCachedDataEventsMock }));
+const { useClusterCachedDataOverviewStateWatchMock } = vi.hoisted(() => ({
+  useClusterCachedDataOverviewStateWatchMock: vi.fn(),
+}));
+vi.mock('@/lib/cluster-cached-data-overview', () => ({
+  useClusterCachedDataOverviewStateWatch: useClusterCachedDataOverviewStateWatchMock,
+}));
 vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: () => ({ cluster: undefined }) }));
 // The window's namespaces provider sits in the layout, above the route.
 vi.mock('@/lib/cluster-namespaces', () => ({
@@ -185,6 +191,7 @@ beforeEach(() => {
   kubeContext.noneSelected = false;
   focusObject.mockClear();
   useClusterCachedDataObjectsMock.mockReturnValue({ objects: [], active: true, phase: 'live' });
+  useClusterCachedDataOverviewStateWatchMock.mockReturnValue({ active: true, overview: undefined });
   useClusterCachedDataEventsMock.mockReturnValue({ events: [], active: true, phase: 'live' });
 });
 
@@ -295,8 +302,7 @@ describe('dashboard route', () => {
       cacheID: undefined,
       phase: 'connecting',
     });
-    useClusterCachedDataObjectsMock.mockReturnValue({ objects: [], active: false, phase: 'connecting' });
-    useClusterCachedDataEventsMock.mockReturnValue({ events: [], active: false, phase: 'connecting' });
+    useClusterCachedDataOverviewStateWatchMock.mockReturnValue({ active: false, overview: undefined });
     await renderWithRouter(
       testRoot.addChildren([appRoute.addChildren([dashboardRoute])]),
       '/dashboard?resource=overview',

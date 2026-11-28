@@ -33,6 +33,7 @@ function obj(uid: string, over: Partial<ClusterCachedDataObject> = {}): ClusterC
     name: uid,
     creationTimestamp: '2026-11-22T09:14:00Z',
     rawJSON: undefined,
+    status: null,
     ...over,
   };
 }
