@@ -1,4 +1,4 @@
-name: Add issues to project
+name: add-issues-to-project
 
 permissions:
   contents: read
