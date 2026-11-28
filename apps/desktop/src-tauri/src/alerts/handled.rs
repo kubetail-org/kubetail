@@ -13,9 +13,10 @@
 // limitations under the License.
 
 //! `<state>/alerts.json`: the highest `alert_seq` the host has handled, so a
-//! launch shows the alerts committed while the app was closed or quitting.
-//! Disposable: a missing, corrupt or unknown-version file reads as nothing
-//! stored, and the next write replaces it.
+//! launch shows the alerts committed while the app was closed or quitting. An
+//! alert is handled once it is handed to the OS, shown or not: one the OS
+//! drops is still in the bell. Disposable: a missing, corrupt, negative or
+//! unknown-version file reads as nothing stored, and the next write replaces it.
 
 use std::path::{Path, PathBuf};
 
@@ -45,7 +46,8 @@ pub fn path(folders: &Folders) -> PathBuf {
 pub fn read(path: &Path) -> Option<i64> {
     let contents = std::fs::read_to_string(path).ok()?;
     let file: AlertsFile = serde_json::from_str(&contents).ok()?;
-    (file.schema_version == SCHEMA_VERSION).then_some(file.handled_alert_seq)
+    (file.schema_version == SCHEMA_VERSION && file.handled_alert_seq >= 0)
+        .then_some(file.handled_alert_seq)
 }
 
 /// Stores `seq`, replacing the file atomically (temp + rename) and making its
@@ -109,7 +111,7 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_corrupt_or_unknown_file_reads_as_nothing_stored() {
+    fn a_missing_corrupt_negative_or_unknown_file_reads_as_nothing_stored() {
         let scratch = Scratch::new();
         let path = scratch.path().join("alerts.json");
         assert_eq!(read(&path), None, "missing");
@@ -119,6 +121,9 @@ mod tests {
 
         std::fs::write(&path, r#"{"schemaVersion": 2, "handledAlertSeq": 7}"#).unwrap();
         assert_eq!(read(&path), None, "a newer build's");
+
+        std::fs::write(&path, r#"{"schemaVersion": 1, "handledAlertSeq": -1}"#).unwrap();
+        assert_eq!(read(&path), None, "negative");
     }
 
     #[test]

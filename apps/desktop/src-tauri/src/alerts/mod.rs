@@ -98,11 +98,12 @@ pub fn alert_body(alert: &Alert) -> String {
 /// and the group it is filling.
 struct Groups {
     launched_at_ms: i64,
-    /// Read from `alerts.json` at launch. `None` on a first launch, or once a
-    /// snapshot shows it is stale: the launch is then the cut instead.
+    /// Read from `alerts.json` at launch; `None` on a first launch, which cuts
+    /// at the launch instead.
     earlier: Option<i64>,
     seen: i64,
-    /// The highest `alert_seq` of the snapshot being read, 0 for none.
+    /// The highest `alert_seq` of the snapshot being read, 0 for none. It
+    /// counts as seen only once the snapshot's Bookmark arrives.
     snapshot_highest: i64,
     /// What `alerts.json` holds, as far as this run knows.
     saved: Option<i64>,
@@ -147,12 +148,12 @@ impl Groups {
         true
     }
 
-    /// Takes a snapshot's `alert` into the group, unless seen already. What an
-    /// earlier run handled stays until [`Groups::end_snapshot`], which knows
-    /// whether the stored value stands.
+    /// Takes a snapshot's `alert` into the group, unless seen already or
+    /// handled by an earlier run. Nothing counts as seen until
+    /// [`Groups::end_snapshot`].
     fn take_snapshot(&mut self, alert: Alert) {
         self.snapshot_highest = self.snapshot_highest.max(alert.alert_seq);
-        if self.see(&alert) {
+        if alert.alert_seq > self.seen && !self.handled_earlier(&alert) {
             self.group.push(alert);
         }
     }
@@ -176,20 +177,19 @@ impl Groups {
         }
     }
 
-    /// Ends a snapshot's group, dropping what an earlier run handled.
-    /// `complete` when its Bookmark ended it. Numbering never goes back within
-    /// one `app.db`, so a complete snapshot below the stored value means
-    /// `app.db` was replaced or the stored alerts' incidents are gone: either
-    /// way the launch is then the cut.
-    fn end_snapshot(&mut self, complete: bool) -> Vec<Notice> {
-        let highest = std::mem::take(&mut self.snapshot_highest);
-        if complete && self.earlier.is_some_and(|seq| highest < seq) {
-            self.earlier = None;
-        }
-        let mut group = std::mem::take(&mut self.group);
-        group.retain(|alert| !self.handled_earlier(alert));
-        self.group = group;
+    /// Ends a snapshot at its Bookmark: what it sent counts as seen, and its
+    /// group ends.
+    fn end_snapshot(&mut self) -> Vec<Notice> {
+        self.seen = self.seen.max(std::mem::take(&mut self.snapshot_highest));
         self.end()
+    }
+
+    /// Drops a snapshot cut short before its Bookmark, unseen: the next
+    /// stream's snapshot sends it again, so the backlog shows once, as one
+    /// group, and nothing is stored before a whole snapshot has been read.
+    fn drop_snapshot(&mut self) {
+        self.snapshot_highest = 0;
+        self.group.clear();
     }
 
     /// The highest `alert_seq` handled by this run or an earlier one: what the
@@ -244,9 +244,9 @@ fn show_group(notices: Vec<Notice>, show: &impl Fn(Notice), groups: &mut Groups,
 
 /// Relays one stream into groups and shows each as it ends. The snapshot is one
 /// group, ended by its Bookmark; after it, an alert opens a group that takes
-/// every alert of the next `window`. The group open when the stream ends is
-/// shown as it stands. After each group, the handled `alert_seq` is stored at
-/// `store`.
+/// every alert of the next `window`. A live group open when the stream ends is
+/// shown as it stands; a snapshot cut short is dropped. After each group, the
+/// handled `alert_seq` is stored at `store`.
 async fn relay<S>(
     frames: &mut S,
     groups: &mut Groups,
@@ -282,7 +282,7 @@ where
         match frame.r#type() {
             FrameType::Bookmark => {
                 bookmarked = true;
-                show_group(groups.end_snapshot(true), show, groups, store);
+                show_group(groups.end_snapshot(), show, groups, store);
             }
             FrameType::Alert => {
                 let Some(alert) = frame.alert else { continue };
@@ -295,12 +295,11 @@ where
             FrameType::Unspecified => {}
         }
     }
-    let notices = if bookmarked {
-        groups.end()
+    if bookmarked {
+        show_group(groups.end(), show, groups, store);
     } else {
-        groups.end_snapshot(false)
-    };
-    show_group(notices, show, groups, store);
+        groups.drop_snapshot();
+    }
     Relayed::Ended { bookmarked }
 }
 
@@ -772,29 +771,34 @@ mod tests {
         assert_eq!(shown, ["incident/closed"]);
     }
 
-    /// A stored value above the feed's highest counts a replaced `app.db`: the
-    /// launch is the cut instead, and the feed's highest is stored.
+    /// A snapshot cut short before its Bookmark shows nothing and stores
+    /// nothing; the next stream's snapshot shows the backlog once, as one group.
     #[tokio::test(start_paused = true)]
-    async fn a_stored_seq_above_the_feed_falls_back_to_the_launch() {
+    async fn a_cut_snapshot_is_dropped_unseen() {
         let scratch = Scratch::new();
         let store = store_path(&scratch);
-        handled::write(&store, 500).unwrap();
+        let backlog: Vec<(String, i64)> = (1..=8).map(|n| (format!("i{n}"), n)).collect();
+        let alerts: Vec<(&str, i64, i64)> = backlog
+            .iter()
+            .map(|(id, seq)| (id.as_str(), *seq, 2000))
+            .collect();
 
-        let mut groups = Groups::new(1000, handled::read(&store));
-        let shown = relay_once(
-            &mut groups,
-            &store,
-            &[("old", 1, 10), ("new", 2, 2000)],
-            true,
-        )
-        .await;
+        let mut groups = Groups::new(1000, None);
+        let shown = relay_once(&mut groups, &store, &alerts[..6], false).await;
+        assert!(shown.is_empty(), "{shown:?}");
+        assert_eq!(
+            handled::read(&store),
+            None,
+            "no cut stored before a Bookmark"
+        );
 
-        assert_eq!(shown, ["incident/new"]);
-        assert_eq!(handled::read(&store), Some(2));
+        let shown = relay_once(&mut groups, &store, &alerts, true).await;
+        assert_eq!(shown.len(), 6, "five and a summary: {shown:?}");
+        assert_eq!(shown[0], "incident/i1");
+        assert_eq!(handled::read(&store), Some(8));
     }
 
-    /// A snapshot cut short before its Bookmark does not count as the whole
-    /// feed: the stored value stands, and is not lowered.
+    /// A snapshot cut short leaves the stored value as it was.
     #[tokio::test(start_paused = true)]
     async fn a_cut_snapshot_keeps_the_stored_seq() {
         let scratch = Scratch::new();
@@ -802,11 +806,11 @@ mod tests {
         handled::write(&store, 5).unwrap();
 
         let mut groups = Groups::new(1000, handled::read(&store));
-        let shown = relay_once(&mut groups, &store, &[("i3", 3, 2000)], false).await;
+        let shown = relay_once(&mut groups, &store, &[("i6", 6, 2000)], false).await;
         assert!(shown.is_empty(), "{shown:?}");
         assert_eq!(handled::read(&store), Some(5));
 
-        let shown = relay_once(&mut groups, &store, &[("i6", 6, 2000)], false).await;
+        let shown = relay_once(&mut groups, &store, &[("i3", 3, 10), ("i6", 6, 2000)], true).await;
         assert_eq!(shown, ["incident/i6"]);
         assert_eq!(handled::read(&store), Some(6));
     }
@@ -926,8 +930,8 @@ mod tests {
     }
 
     /// A disconnect 1 second into a live group of 8 shows it at once, 5 and a
-    /// summary of 3; a snapshot cut short before its Bookmark shows what
-    /// arrived. Neither counts as bookmarked but the first.
+    /// summary of 3; a snapshot cut short before its Bookmark shows nothing.
+    /// Neither counts as bookmarked but the first.
     #[tokio::test(start_paused = true)]
     async fn a_disconnect_shows_the_open_group_as_it_stands() {
         let shown = Shown::default();
@@ -974,9 +978,8 @@ mod tests {
         assert_eq!(first, Relayed::Ended { bookmarked: true });
         assert_eq!(second, Relayed::Ended { bookmarked: false });
         let bodies = shown.bodies();
-        assert_eq!(bodies.len(), 7);
+        assert_eq!(bodies.len(), 6, "{bodies:?}");
         assert_eq!(bodies[5], "3 more incidents");
-        assert_eq!(shown.ids()[6], "incident/j0", "the replayed i3 is handled");
     }
 
     /// An alert raised while the sidecar restarts is notified once the listener
