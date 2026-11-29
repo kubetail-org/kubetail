@@ -73,7 +73,8 @@ vitest_profile() {
   shift
   pnpm -C "$app" install --frozen-lockfile
   pnpm -C "$app" exec vitest run "$@"
-  cp "$app/coverage/lcov.info" "$out"
+  # out may be Vitest's own file, which cp refuses to copy onto itself.
+  [ "$app/coverage/lcov.info" -ef "$out" ] || cp "$app/coverage/lcov.info" "$out"
 }
 
 sidecar=apps/desktop/sidecar

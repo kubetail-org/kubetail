@@ -127,3 +127,33 @@ EOF
   measure=$(grep -n "cargo llvm-cov --lcov" "$GO_LOG" | cut -d: -f1)
   [ -n "$build" ] && [ -n "$measure" ] && [ "$build" -lt "$measure" ]
 }
+
+# vitest_tree: a copy of the script in a temporary tree, with pnpm stubbed to
+# write the app's lcov.info there, so the checkout's coverage/ is untouched.
+vitest_tree() {
+  tree="$BATS_TEST_TMPDIR/tree"
+  mkdir -p "$tree/scripts"
+  cp "$script" "$tree/scripts/"
+  cat >"$bin/pnpm" <<'STUB'
+#!/bin/sh
+if [ "$3" = exec ]; then
+  mkdir -p "$2/coverage"
+  echo "TN:" >"$2/coverage/lcov.info"
+fi
+STUB
+  chmod +x "$bin/pnpm"
+}
+
+@test "a Vitest area copies its LCOV file to the output" {
+  vitest_tree
+  run bash "$tree/scripts/cover-profile.sh" web "$out"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$out")" = "TN:" ]
+}
+
+@test "a Vitest area accepts its own LCOV file as the output" {
+  vitest_tree
+  run bash "$tree/scripts/cover-profile.sh" desktop-webview apps/desktop/coverage/lcov.info
+  [ "$status" -eq 0 ]
+  [ "$(cat "$tree/apps/desktop/coverage/lcov.info")" = "TN:" ]
+}

@@ -30,13 +30,16 @@ case "${1:-}" in
 esac
 : "${CPU:?}" "${COUNT:?}" "${RACE:?}" "${STRESS_ID:?}"
 # As scripts/stress.go reads them, so the report records the run go test
-# made: one CPU count with no leading zero, and RACE true or false.
-case "$CPU" in
-  0* | *[!0-9]*)
-    echo "stress.sh: CPU must be one number with no leading zero, not $CPU" >&2
-    exit 2
-    ;;
-esac
+# made: CPU and COUNT positive numbers with no leading zero, RACE true or
+# false. COUNT=0 would run nothing and pass.
+for v in CPU COUNT; do
+  case "${!v}" in
+    0* | *[!0-9]*)
+      echo "stress.sh: $v must be a positive number with no leading zero, not ${!v}" >&2
+      exit 2
+      ;;
+  esac
+done
 case "$RACE" in
   true | false) ;;
   *)

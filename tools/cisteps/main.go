@@ -44,7 +44,9 @@ import (
 var patterns = []string{"ci-*.yml", "coverage-*.yml", "stress-*.yml"}
 
 var (
-	commandLine = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*=('[^']*'|"[^"]*"|\S*)\s+)*(make|bash scripts/[A-Za-z0-9_-]+\.sh)(\s|$)`)
+	// A bare value takes no quote, so a quoted value is matched whole and a
+	// word inside it is never read as the command.
+	commandLine = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*=('[^']*'|"[^"]*"|[^\s'"]*)\s+)*(make|bash scripts/[A-Za-z0-9_-]+\.sh)(\s|$)`)
 	marker      = regexp.MustCompile(`^#\s*ci-inline:(.*)$`)
 )
 

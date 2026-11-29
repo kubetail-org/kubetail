@@ -40,7 +40,7 @@ Make holds what a developer runs, and CI shares those targets. A command only CI
 - A CI step's command, pasted into a terminal set up as the runner is, reproduces its failure.
 - Each piece of logic a target or CI step runs has a bats test, and runs in bash on every OS, free of make's quirks.
 - `make test-<area> FULL=1` runs the plain and the race pass, so it takes longer locally than before.
-- `make test-desktop-host test-desktop-host-release` builds the sidecar twice, once for each; Go's build cache makes the second quick. Under `-j` the two can run at once, so `apps/desktop/scripts/build-sidecar.go` builds beside the binary and renames over it, and a cargo build never reads half of one.
+- `make test-desktop-host test-desktop-host-release` builds the sidecar twice, once for each; Go's build cache makes the second quick. Under `-j` the two can run at once, so `apps/desktop/scripts/build-sidecar.go` builds to a file that stays beside the binary, so Go skips an unchanged link, and publishes it by a hard link renamed over the binary: a cargo build never reads half of one. Two builds that both relink can still interleave their writes to the kept file.
 - The Windows runners install GNU make, which their images lack, in `setup-environment`, and run it through Git Bash. Targets CI calls on macOS stay within make 3.81.
 - A change to the Makefile runs every area's CI jobs, since `Makefile` is in the `shared` filter.
 - A new check a developer runs is a new target; a new CI-only command is a script, with no target; anything else is a step with a reason.

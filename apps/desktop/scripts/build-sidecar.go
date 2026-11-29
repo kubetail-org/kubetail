@@ -79,18 +79,16 @@ func build(tags string) error {
 		ldflags += " -X github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/version.Version=" + v
 	}
 
-	// Built beside out, then renamed over it, so a cargo build reading out
-	// sees the old binary or the new one whole, even while another build of
-	// the sidecar runs under make -j.
-	tmp, err := os.CreateTemp(outDir, "."+basename+"-*"+ext)
-	if err != nil {
-		return err
-	}
-	tmp.Close()
-	defer os.Remove(tmp.Name())
-
+	// go build writes to built, which stays between runs, so it skips the
+	// link when nothing changed. built is then published by a hard link
+	// renamed over out, so a cargo build reading out sees the old binary or
+	// the new one whole while another build runs under make -j. go build
+	// replaces built rather than writing into it, so out never changes in
+	// place. Two builds that both relink can still interleave their writes
+	// to built.
+	built := filepath.Join(outDir, "."+basename+"-"+triple+ext+".build")
 	fmt.Println("→ building", out)
-	cmd := exec.Command("go", "build", "-trimpath", "-tags", tags, "-ldflags", ldflags, "-o", tmp.Name(), ".")
+	cmd := exec.Command("go", "build", "-trimpath", "-tags", tags, "-ldflags", ldflags, "-o", built, ".")
 	cmd.Dir = "sidecar"
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 	cmd.Stdout = os.Stdout
@@ -98,11 +96,23 @@ func build(tags string) error {
 	if err := cmd.Run(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp.Name(), out); err != nil {
+	if err := publish(built, out); err != nil {
 		return err
 	}
 	fmt.Println("✓", out)
 	return nil
+}
+
+// publish replaces out with a hard link to built, in one rename. When out is
+// already that file, the rename does nothing and leaves link behind.
+func publish(built, out string) error {
+	link := fmt.Sprintf("%s.%d.tmp", built, os.Getpid())
+	os.Remove(link)
+	if err := os.Link(built, link); err != nil {
+		return err
+	}
+	defer os.Remove(link)
+	return os.Rename(link, out)
 }
 
 // Tauri names the binary by the *Rust* host triple, not the Go one.

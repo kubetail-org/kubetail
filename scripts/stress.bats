@@ -78,13 +78,22 @@ EOF
   [ "${lines[0]}" = "CPU=4 COUNT=3 RACE=true STRESS_ID=cli-ubuntu-24.04-race-cpu4 KUBETAIL_REQUIRE_SANDBOX=1 bash scripts/stress.sh desktop-sidecar" ]
 }
 
-@test "a CPU that is not one number with no leading zero fails before any test runs" {
+@test "a CPU that is not a positive number with no leading zero fails before any test runs" {
   for cpu in 1,4 08 010 0; do
     CPU=$cpu run bash "$tree/scripts/stress.sh" cli
     [ "$status" -eq 2 ]
     [ ! -e "$GO_LOG" ]
   done
-  [[ "$output" == *"CPU must be one number"* ]]
+  [[ "$output" == *"CPU must be a positive number"* ]]
+}
+
+@test "a COUNT that is not a positive number fails before any test runs" {
+  for count in 0 03 1,2 x; do
+    COUNT=$count run bash "$tree/scripts/stress.sh" cli
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"COUNT must be a positive number with no leading zero, not $count"* ]]
+    [ ! -e "$GO_LOG" ]
+  done
 }
 
 @test "a RACE other than true or false fails before any test runs" {
