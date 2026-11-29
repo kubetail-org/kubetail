@@ -18,10 +18,10 @@ LDFLAGS := -ldflags="-s -w -X 'github.com/kubetail-org/kubetail/cli/cmd.version=
 
 # No target names a file it makes, and build/ is a directory.
 .PHONY: build build-cli build-web build-dashboard-ui clean help generate check-generated check-ci-full \
-	lint-cli vet-cli staticcheck-cli test-cli cover-cli profile-cli \
-	lint-libs vet-libs staticcheck-libs test-libs cover-libs profile-libs \
+	lint-cli vet-cli staticcheck-cli test-cli cover-cli profile-cli stress-cli \
+	lint-libs vet-libs staticcheck-libs test-libs cover-libs profile-libs stress-libs \
 	lint-cluster-api vet-cluster-api staticcheck-cluster-api test-cluster-api cover-cluster-api \
-	profile-cluster-api \
+	profile-cluster-api stress-cluster-api \
 	lint-cluster-agent vet-cluster-agent test-cluster-agent cover-cluster-agent profile-cluster-agent \
 	lint-web vet-web test-web cover-web profile-web \
 	generate-desktop build-desktop lint-desktop vet-desktop test-desktop cover-desktop \
@@ -29,7 +29,7 @@ LDFLAGS := -ldflags="-s -w -X 'github.com/kubetail-org/kubetail/cli/cmd.version=
 	lint-desktop-headers lint-desktop-design lint-desktop-security-model \
 	vet-desktop-sidecar vet-desktop-host vet-desktop-webview staticcheck-desktop-sidecar \
 	test-desktop-sidecar test-desktop-host test-desktop-webview test-desktop-host-release test-desktop-sandbox \
-	profile-desktop-sidecar profile-desktop-host profile-desktop-webview \
+	profile-desktop-sidecar profile-desktop-host profile-desktop-webview stress-desktop-sidecar \
 	build-desktop-sidecar build-desktop-sidecar-for-host build-desktop-sidecar-dev build-desktop-webview \
 	build-desktop-bwrap build-desktop-pasta \
 	build-desktop-embedded-sources generate-desktop-prompts generate-desktop-icons \
@@ -133,6 +133,14 @@ replay = @echo "make $(1)$(subst } $$,}$$,$(foreach v,$(2),$${$(v):+ $(v)=$$$(v)
 # reach the script from the environment, never as recipe text.
 profile = bash scripts/cover-profile.sh $(1) "$$OUT" "$$LEG"
 
+# stress <area>: runs the area's tests under stress through scripts/stress.sh,
+# which reads CPU, COUNT, RACE and STRESS_ID from the environment or the make
+# command line. The first line replays the run.
+define stress
+	$(call replay,stress-$(1),CPU COUNT RACE STRESS_ID)
+	bash scripts/stress.sh $(1)
+endef
+
 # cli
 
 lint-cli: ## Check cli/'s and dashboard/'s Go formatting, license headers and coverage markers
@@ -165,6 +173,9 @@ cover-cli: ## List the changed lines in cli/ and dashboard/ no test covers (FULL
 profile-cli: ## Write cli/'s and dashboard/'s Go profile, as coverage-cli.yml uploads it, to OUT
 	$(call profile,cli)
 
+stress-cli: ## Run cli/'s and dashboard/'s tests under stress, as stress-*.yml does, with CPU, COUNT, RACE and STRESS_ID
+	$(call stress,cli)
+
 # libs
 
 lint-libs: ## Check libs/go-common/'s Go formatting, license headers and coverage markers
@@ -193,6 +204,9 @@ cover-libs: ## List the changed lines in libs/go-common/ no test covers (FULL=1 
 profile-libs: ## Write libs/go-common/'s Go profile, as coverage-libs.yml uploads it, to OUT
 	$(call profile,libs)
 
+stress-libs: ## Run libs/go-common/'s tests under stress, as stress-*.yml does, with CPU, COUNT, RACE and STRESS_ID
+	$(call stress,libs)
+
 # cluster-api
 
 lint-cluster-api: ## Check cluster/api/'s Go formatting, license headers and coverage markers
@@ -220,6 +234,9 @@ cover-cluster-api: ## List the changed lines in cluster/api/ no test covers (FUL
 
 profile-cluster-api: ## Write cluster/api/'s Go profile, as coverage-cluster.yml uploads it, to OUT
 	$(call profile,cluster-api)
+
+stress-cluster-api: ## Run cluster/api/'s tests under stress, as stress-*.yml does, with CPU, COUNT, RACE and STRESS_ID
+	$(call stress,cluster-api)
 
 # cluster-agent
 
@@ -511,6 +528,9 @@ profile-desktop-host: ## Write the desktop host's LCOV file, as coverage-desktop
 
 profile-desktop-webview: ## Write the desktop webview's LCOV file, as coverage-desktop.yml uploads it, to OUT
 	$(call profile,desktop-webview)
+
+stress-desktop-sidecar: ## Run the desktop sidecar's tests under stress, as stress-desktop.yml does, with CPU, COUNT, RACE and STRESS_ID
+	$(call stress,desktop-sidecar)
 
 # designsync reads Figma when FIGMA_TOKEN is set. On macOS an unset one comes
 # from the Keychain item kubetail-figma-token; without either, the code side alone.
