@@ -14,15 +14,17 @@ mirror](../adr/2026-09-27-the-cluster-is-kubectl-in-bash-and-kubequery.md).
 
 Every object of every kind the cluster serves is already in one SQLite file per cache
 (`kubestore`). Owner references and labels are rows. Events sit beside them with their text
-indexed, and each object's status transitions are kept. So KubeQuery can do what `kubectl`
+indexed, and each change the cache sees to an object's phase, its conditions and its
+containers' states is kept. So KubeQuery can do what `kubectl`
 cannot:
 
 - **Join across kinds.** Owner chains in both directions. Selectors resolved: a Service's Pods, the
   PodDisruptionBudgets and NetworkPolicies over a Pod. References in both directions: the Pods that
   mount a ConfigMap, and the Secret a Pod names that does not exist.
-- **Aggregate.** Counts and sums by namespace, node, owner, image or status.
-- **Look back.** Status transitions per object, what changed lately, and events long after the
-  cluster's one-hour TTL expired them: the cache ages nothing out.
+- **Aggregate.** Counts and sums by namespace, node, owner, image, phase or condition.
+- **Look back.** When the cache saw an object's phase, a condition or a container's state
+  change, for 30 days and about 100 changes of each while the object is cached, and what changed
+  lately.
 - **Answer from one snapshot.** A query is one statement, which SQLite runs in one read
   transaction, so its parts agree.
 - **Cost the cluster nothing, and answer while it is down.** A cache read makes no request. When
@@ -69,7 +71,7 @@ is `''` for the core group.
 ```
 objects         uid, api_version, api_group, version, kind, resource, namespace, name,
                 created_at, changed_at, generation, resource_version,
-                status, ready, total, restarts, node, owner_uid, labels, body
+                phase, ready, total, restarts, node_name, owner_uid, labels, body
                 -- labels and body are JSON text; body is the whole object, as the cache keeps it
 labels          uid, key, value
 annotations     uid, key, value
@@ -77,7 +79,14 @@ owners          uid, owner_uid, controller           -- direct ownerReferences
 ancestors       uid, ancestor_uid, depth             -- every owner above, to depth 8; 1 is direct
 events          rowid, uid, involved_uid, involved_kind, involved_namespace, involved_name,
                 type, reason, message, first_seen, last_seen, count, body
-status_history  uid, at, status
+phase_history   uid, seq, at, phase
+conditions      uid, type, status, reason, transitioned_at
+condition_history uid, type, seq, at, status, reason, removed
+container_status_history
+                pod_uid, name, seq, at, state, reason, exit_code, ready, restarts,
+                last_reason, last_exit_code, running_image, image_id, container_id
+                -- a history row is one change the cache saw, ordered by seq; at is when the
+                -- cache saw it; the oldest row shows only what held then, not when it began
 kinds           api_version, api_group, version, kind, resource, scope, is_crd, count
 containers      pod_uid, name, init, position, sidecar, image, image_id, ready, restarts, state,
                 reason, exit_code, last_reason, last_exit_code,
@@ -103,7 +112,7 @@ call parses a body.
 -- CPU requested per node against what it can allocate. A Pod asks for the larger of its
 -- containers and sidecars summed and, for each other init container, its request plus the
 -- sidecars started before it, then its overhead. A Pod that sets its own asks that.
--- Filter on the phase, not status: a Pod in CrashLoopBackOff still holds its request.
+-- Filter on the phase: a Pod in CrashLoopBackOff is still Running and holds its request.
 WITH c AS (
   SELECT pod_uid, init, sidecar, coalesce(cpu_request, 0) AS cpu,
          coalesce(sum(cpu_request) FILTER (WHERE sidecar = 1)
@@ -117,16 +126,16 @@ pod AS (
   FROM c
   GROUP BY pod_uid
 )
-SELECT p.node,
+SELECT p.node_name,
        round(sum(coalesce(quantity(p.body ->> '$.spec.resources.requests.cpu'), pod.cpu)
                  + coalesce(quantity(p.body ->> '$.spec.overhead.cpu'), 0)), 2) AS cpu_requested,
        quantity(n.body ->> '$.status.allocatable.cpu') AS cpu_allocatable
 FROM objects p
 JOIN pod ON pod.pod_uid = p.uid
-JOIN objects n ON n.kind = 'Node' AND n.name = p.node
-WHERE p.kind = 'Pod' AND p.node IS NOT NULL
-  AND p.body ->> '$.status.phase' NOT IN ('Succeeded', 'Failed')
-GROUP BY p.node
+JOIN objects n ON n.kind = 'Node' AND n.name = p.node_name
+WHERE p.kind = 'Pod' AND p.node_name IS NOT NULL
+  AND p.phase NOT IN ('Succeeded', 'Failed')
+GROUP BY p.node_name
 ORDER BY cpu_requested DESC;
 
 -- Services whose selector matches no ready Pod
@@ -143,6 +152,30 @@ FROM objects
 WHERE changed_at > (unixepoch() - 1800) * 1000
   AND kind NOT IN ('Pod', 'Lease', 'Node', 'EndpointSlice', 'Endpoints')
 ORDER BY changed_at DESC;
+
+-- Each container now in CrashLoopBackOff, and the earliest its history holds it waiting on
+-- it, picked by seq since a clock set back can make a later row's at the smaller. The loop
+-- began by then; how long before, the cache cannot say, and an older row may be an earlier
+-- loop the container recovered from.
+SELECT p.namespace, p.name AS pod, c.name AS container,
+       datetime(h.at / 1000, 'unixepoch') AS earliest_seen
+FROM containers c
+JOIN objects p ON p.uid = c.pod_uid
+JOIN container_status_history h ON h.pod_uid = c.pod_uid AND h.name = c.name
+WHERE c.reason = 'CrashLoopBackOff'
+  AND h.seq = (SELECT min(x.seq) FROM container_status_history x
+               WHERE x.pod_uid = c.pod_uid AND x.name = c.name AND x.reason = 'CrashLoopBackOff');
+
+-- Nodes under DiskPressure now
+SELECT o.name FROM conditions c JOIN objects o ON o.uid = c.uid
+WHERE o.api_version = 'v1' AND o.kind = 'Node' AND c.type = 'DiskPressure' AND c.status = 'True';
+
+-- Every change to a Node's Ready condition in the last day, in order
+SELECT o.name, datetime(h.at / 1000, 'unixepoch') AS at, h.status, h.reason, h.removed
+FROM condition_history h JOIN objects o ON o.uid = h.uid
+WHERE o.api_version = 'v1' AND o.kind = 'Node' AND h.type = 'Ready'
+  AND h.at > (unixepoch() - 86400) * 1000
+ORDER BY o.name, h.seq;
 ```
 
 Measured on a synthetic cache of 10,000 objects (SQLite 3.53): opening a query
@@ -150,10 +183,23 @@ connection with its views, 1 ms; a scan of `objects` that reads no body, under 6
 decompressed; one that reads every Pod's body, 56 ms; the whole `ancestors` closure, 24 ms;
 `annotations` over every object, 87 ms.
 
-The tables written with the object cost on the write: a relist page of 500 Pods, each about 6 KB
-with four containers (`BenchmarkWriteAPodPage`), takes 199 ms with its `containers` and `refs`
-rows and 122 ms without (the Linux sandbox, arm64, 8 cores, SQLite 3.53). A kind with neither
-references nor a selector writes no `refs`, `selectors` or `selector_terms` rows.
+The tables written with the object cost on the write (`BenchmarkWriteAPodPage`: a relist of 500
+Pods the cache already holds, each about 6 KB with four containers and five conditions; the Linux
+sandbox, arm64, 8 cores, SQLite 3.53). A page the cache holds unchanged takes 80 ms, and 64 ms as a
+Pod of another group, which has no `containers` rows: an object whose body the cache holds moves
+only its stamp. A page in which only each Pod's resourceVersion moved takes 254 ms, and one in
+which each Pod's Ready condition and api container's readiness and state flip, so the condition
+and container histories add a row each while the phase stays Running, 261 ms. Before the histories, the same pages took 191, 123, 192 and 197 ms: every write was
+written whole.
+A kind with neither references nor a selector writes no `refs`, `selectors` or `selector_terms`
+rows.
+
+A history row takes about 140 bytes on disk in `phase_history`, 170 in `condition_history` and
+390 in `container_status_history`, over half of it the image reference, digest and container id,
+its indexes included. One run of the history limits over an
+aged cache of 300,000 histories, 100,000 per table, each one row older than the age limit so
+nothing can go (`BenchmarkTrimHistory`): the age limit, 250 ms; the row limit, 490 ms. They run
+once an hour.
 
 `selects` and `refs` were measured on a synthetic cache of 10,000 Pods and 2,000 selectors of two terms in 50
 namespaces, each Pod making five references to 2,000 ConfigMaps and Secrets of which half exist
