@@ -137,7 +137,7 @@ jobs:
         run: sh scripts/check-go-fix.sh apps/desktop/sidecar
 
   desktop-sidecar-staticcheck:
-    name: Staticcheck
+    name: Staticcheck · Go
     needs: plan
     if: needs.plan.outputs.go == 'true'
     runs-on: ubuntu-24.04

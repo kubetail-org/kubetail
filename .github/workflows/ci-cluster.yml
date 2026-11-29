@@ -133,7 +133,7 @@ jobs:
 
   # Restores Build and Test · Go's linux/amd64 cache and saves none.
   cluster-api-staticcheck:
-    name: Staticcheck
+    name: Staticcheck · Go
     needs: plan
     if: needs.plan.outputs.go == 'true'
     runs-on: ubuntu-24.04
