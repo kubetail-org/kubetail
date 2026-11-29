@@ -73,18 +73,11 @@ jobs:
       - uses: ./.github/actions/setup-environment
         with:
           setup-go: "true"
-      # Bash, since PowerShell splits -coverpkg=... at its dot.
       - name: Measure coverage
         shell: bash
-        run: >-
-          go test -timeout 20m -covermode=atomic
-          -coverpkg=github.com/kubetail-org/kubetail/cli/...,github.com/kubetail-org/kubetail/dashboard/...
-          -coverprofile="$RUNNER_TEMP/go.out"
-          ./cli/... ./dashboard/...
-      - name: Merge the profile's blocks and drop marked lines
-        working-directory: ./tools
-        shell: bash
-        run: go run ./coverignore -dir .. -o "$RUNNER_TEMP/cli-${{ matrix.goos }}.out" "$RUNNER_TEMP/go.out"
+        env:
+          OUT: ${{ runner.temp }}/cli-${{ matrix.goos }}.out
+        run: make profile-cli OUT="$OUT"
       # A fork's PR cannot mint the OIDC token; the action then uploads
       # tokenless, which Codecov accepts for a public repository.
       - name: Upload to Codecov
@@ -117,6 +110,7 @@ jobs:
       - uses: ./.github/actions/setup-environment
         with:
           setup-go: "true"
+      # ci-inline: reads Codecov's API for this run
       - name: Gate on Codecov's merged result
         working-directory: ./tools
         env:

@@ -22,6 +22,7 @@ shared: &shared
   - Makefile
   - scripts/check-coverage-markers.sh
   - scripts/check-license-headers.sh
+  - scripts/cover-profile.sh
   - tools/**
   - '!**/*.md'
 cli:
@@ -174,6 +175,7 @@ stress:
   - scripts/stress.go
   - scripts/stress_test.go
 python:
+  - Makefile
   - e2e/**
   - '!**/*.md'
 actions:
