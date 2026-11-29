@@ -24,6 +24,8 @@ import type { ClusterCachedDataEventCollectionWatchSubscription } from '@/gql/gr
 import { useActiveCluster } from '@/lib/active-cluster';
 import { useCacheCollectionWatch, joinProvenance } from '@/lib/graphql/use-cache-collection-watch';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
+import { NODES_GVR, PODS_GVR, gvrKey } from '@/lib/gvr';
+import type { GVR } from '@/lib/gvr';
 
 const ClusterCachedDataEventCollectionWatchDocument = graphql(`
   subscription ClusterCachedDataEventCollectionWatch($id: ClusterID!, $cacheID: ObjectID!) {
@@ -38,6 +40,7 @@ const ClusterCachedDataEventCollectionWatchDocument = graphql(`
         count
         firstSeen
         lastSeen
+        involvedUID
         involvedKind
         involvedNamespace
         involvedName
@@ -50,6 +53,59 @@ const ClusterCachedDataEventCollectionWatchDocument = graphql(`
 export type ClusterCachedDataEvent = NonNullable<
   ClusterCachedDataEventCollectionWatchSubscription['clusterCachedDataEventCollectionWatch']['event']
 >;
+
+// The identity an event names its object by. `uid` is empty where it is unknown.
+export type InvolvedObject = {
+  uid: string;
+  kind: string;
+  namespace: string;
+  name: string;
+  // A core Node: the kubelet names it with the node's name as the uid.
+  isCoreNode?: boolean;
+  // A mirror Pod's static Pod: the kubelet names that uid in its events, not the mirror Pod's.
+  staticPodUID?: string;
+};
+
+// The kubelet's reference to its own Node carries the node's name as the uid.
+function isKubeletNodeReference(e: ClusterCachedDataEvent): boolean {
+  return e.involvedKind === 'Node' && e.involvedNamespace === '' && e.involvedUID === e.involvedName;
+}
+
+// Whether an event is about the object. Kind, namespace and name always match, since an
+// object never changes them. A uid then narrows the match, so an earlier object of the same
+// name keeps its events and a kind of another API group with the same name takes none.
+// `involvedObject.uid` is optional, so an event naming none matches on the name alone.
+export function isEventAbout(e: ClusterCachedDataEvent, object: InvolvedObject): boolean {
+  if (e.involvedKind !== object.kind || e.involvedNamespace !== object.namespace || e.involvedName !== object.name) {
+    return false;
+  }
+  if (isKubeletNodeReference(e)) return !!object.isCoreNode;
+  if (!e.involvedUID) return true;
+  return e.involvedUID === object.uid || e.involvedUID === object.staticPodUID;
+}
+
+// The object an event is about, as the event alone names it.
+export function involvedObjectOf(e: ClusterCachedDataEvent): InvolvedObject {
+  const { involvedUID: uid, involvedKind: kind, involvedNamespace: namespace, involvedName: name } = e;
+  if (isKubeletNodeReference(e)) return { uid: '', kind, namespace, name, isCoreNode: true };
+  return { uid, kind, namespace, name };
+}
+
+// A cached object, as its events name it.
+export function involvedObjectFor(object: GVR & Omit<InvolvedObject, 'isCoreNode'>): InvolvedObject {
+  const { uid, kind, namespace, name, staticPodUID } = object;
+  return { uid, kind, namespace, name, staticPodUID, isCoreNode: gvrKey(object) === gvrKey(NODES_GVR) };
+}
+
+// The uid of the static Pod a mirror Pod stands for, from its `kubernetes.io/config.mirror`
+// annotation. Read off a core Pod alone: any object can carry the annotation.
+export function staticPodUIDOf(gvr: GVR, rawJSON: unknown): string | undefined {
+  if (gvrKey(gvr) !== gvrKey(PODS_GVR)) return undefined;
+  const annotations = (rawJSON as { metadata?: { annotations?: Record<string, unknown> } } | null)?.metadata
+    ?.annotations;
+  const uid = annotations?.['kubernetes.io/config.mirror'];
+  return typeof uid === 'string' && uid ? uid : undefined;
+}
 
 // An event's repetitions: `×3`, or `1` for one seen once.
 export function countText(count: number): string {

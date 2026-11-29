@@ -30,6 +30,7 @@ function warning(uid: string, extra: Partial<ClusterCachedDataEvent> = {}): Clus
     count: 1,
     firstSeen: null,
     lastSeen: new Date(Date.now() - 6 * 60 * 1000).toISOString(),
+    involvedUID: '',
     involvedKind: 'Pod',
     involvedNamespace: 'shop',
     involvedName: uid,

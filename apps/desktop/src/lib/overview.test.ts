@@ -93,6 +93,7 @@ function event(uid: string, lastSeenMs: number, extra: Partial<ClusterCachedData
     count: 5,
     firstSeen: null,
     lastSeen: new Date(lastSeenMs).toISOString(),
+    involvedUID: '',
     involvedKind: 'Pod',
     involvedNamespace: 'shop',
     involvedName: 'web',

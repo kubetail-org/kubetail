@@ -33,6 +33,8 @@ export type FocusedObject = {
   uid: string;
   namespace: string;
   name: string;
+  // A mirror Pod's static Pod, which its kubelet events name (`staticPodUIDOf`).
+  staticPodUID?: string;
 };
 
 export type ObjectTab = 'yaml' | 'events' | 'logs';

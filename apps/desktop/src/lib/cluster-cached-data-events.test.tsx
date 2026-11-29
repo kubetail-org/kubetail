@@ -15,6 +15,8 @@
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { InvolvedObject } from './cluster-cached-data-events';
+
 // Same seams as dashboard-nav.test.tsx: mock useFoldedSubscription (an accumulator
 // stand-in that captures the reducer), the clusters provider, and the active-context
 // hook.
@@ -37,8 +39,16 @@ vi.mock('@/lib/clusters', async (importOriginal) => ({
 }));
 vi.mock('@/lib/active-kube-context', () => ({ useActiveKubeContext: useActiveKubeContextMock }));
 
-const { countText, lastSeenMs, lastSeenSortValue, useClusterCachedDataEvents } =
-  await import('./cluster-cached-data-events');
+const {
+  countText,
+  involvedObjectFor,
+  involvedObjectOf,
+  isEventAbout,
+  lastSeenMs,
+  lastSeenSortValue,
+  staticPodUIDOf,
+  useClusterCachedDataEvents,
+} = await import('./cluster-cached-data-events');
 
 // Event fixtures. `at` drives lastSeen (ISO), used to assert newest-first ordering.
 function evt(uid: string, over: Partial<{ type: string; reason: string; count: number; at: string }> = {}) {
@@ -51,6 +61,7 @@ function evt(uid: string, over: Partial<{ type: string; reason: string; count: n
     count: over.count ?? 1,
     firstSeen: at,
     lastSeen: at,
+    involvedUID: '',
     involvedKind: 'Pod',
     involvedNamespace: 'default',
     involvedName: 'my-pod',
@@ -290,5 +301,124 @@ describe('event readings', () => {
   it('sorts newest first, an event never seen with no value', () => {
     expect(lastSeenSortValue(seen('2026-07-20T10:00:00Z'))).toBe(-Date.parse('2026-07-20T10:00:00Z'));
     expect(lastSeenSortValue(seen(null))).toBeUndefined();
+  });
+});
+
+describe('isEventAbout', () => {
+  const POD = { uid: 'p1', kind: 'Pod', namespace: 'default', name: 'my-pod' };
+  const about = (over: Partial<ReturnType<typeof evt>>, object: InvolvedObject = POD) =>
+    isEventAbout({ ...evt('e1'), ...over }, object);
+
+  it('matches an event naming the object’s uid', () => {
+    expect(about({ involvedUID: 'p1' })).toBe(true);
+  });
+
+  it('refuses an event naming the object’s uid under another kind, namespace or name', () => {
+    expect(about({ involvedUID: 'p1', involvedKind: 'Service' })).toBe(false);
+    expect(about({ involvedUID: 'p1', involvedNamespace: 'other' })).toBe(false);
+    expect(about({ involvedUID: 'p1', involvedName: 'renamed' })).toBe(false);
+  });
+
+  it('refuses an event naming another uid, even when kind, namespace and name match', () => {
+    expect(about({ involvedUID: 'p0' })).toBe(false);
+  });
+
+  it('matches an event naming no uid on kind, namespace and name', () => {
+    expect(about({})).toBe(true);
+    expect(about({ involvedKind: 'Service' })).toBe(false);
+    expect(about({ involvedNamespace: 'other' })).toBe(false);
+    expect(about({ involvedName: 'other' })).toBe(false);
+  });
+
+  it('matches an event naming a uid to no object of unknown uid, which may be any generation', () => {
+    expect(about({ involvedUID: 'p1' }, { ...POD, uid: '' })).toBe(false);
+    expect(about({}, { ...POD, uid: '' })).toBe(true);
+  });
+
+  it('matches a mirror Pod’s event naming its static Pod under its own name, and none naming a stale one', () => {
+    const mirror = { ...POD, staticPodUID: 'hash-2' };
+    expect(about({ involvedUID: 'hash-2' }, mirror)).toBe(true);
+    expect(about({ involvedUID: 'hash-1' }, mirror)).toBe(false);
+    expect(about({ involvedUID: 'p1' }, mirror)).toBe(true);
+  });
+
+  it('keeps apart two nodes’ mirror Pods of one static Pod uid', () => {
+    const onNode1 = { ...POD, name: 'etcd-node-1', staticPodUID: 'hash' };
+    const onNode2 = { ...POD, uid: 'p2', name: 'etcd-node-2', staticPodUID: 'hash' };
+    const event = { involvedUID: 'hash', involvedName: 'etcd-node-1' };
+    expect(about(event, onNode1)).toBe(true);
+    expect(about(event, onNode2)).toBe(false);
+  });
+
+  describe('the kubelet’s reference to its Node, its name as the uid', () => {
+    const NODE = { uid: 'n1', kind: 'Node', namespace: '', name: 'worker-1', isCoreNode: true };
+    const kubelet = { involvedUID: 'worker-1', involvedKind: 'Node', involvedNamespace: '', involvedName: 'worker-1' };
+
+    it('matches the core Node of the name', () => {
+      expect(about(kubelet, NODE)).toBe(true);
+      expect(about(kubelet, { ...NODE, name: 'worker-2' })).toBe(false);
+    });
+
+    it('matches no custom resource of kind Node and the same name', () => {
+      expect(about(kubelet, { ...NODE, isCoreNode: false })).toBe(false);
+    });
+
+    it('leaves an event naming another Node uid apart', () => {
+      expect(about({ ...kubelet, involvedUID: 'n0' }, NODE)).toBe(false);
+    });
+  });
+});
+
+describe('involvedObjectOf', () => {
+  it('reads an event’s object off its involved fields', () => {
+    expect(involvedObjectOf({ ...evt('e1'), involvedUID: 'p1' })).toEqual({
+      uid: 'p1',
+      kind: 'Pod',
+      namespace: 'default',
+      name: 'my-pod',
+    });
+  });
+
+  it('keeps a static Pod event’s object to its own node-qualified name', () => {
+    const onNode = (name: string) => ({ ...evt('e1'), involvedUID: 'hash', involvedName: name });
+    const object = involvedObjectOf(onNode('etcd-node-1'));
+    expect(isEventAbout(onNode('etcd-node-1'), object)).toBe(true);
+    expect(isEventAbout(onNode('etcd-node-2'), object)).toBe(false);
+  });
+
+  it('reads the kubelet’s Node reference as a core Node of no known uid', () => {
+    const e = { ...evt('e1'), involvedUID: 'w1', involvedKind: 'Node', involvedNamespace: '', involvedName: 'w1' };
+    expect(involvedObjectOf(e)).toEqual({ uid: '', kind: 'Node', namespace: '', name: 'w1', isCoreNode: true });
+  });
+});
+
+const PODS = { apiVersion: 'v1', resource: 'pods' };
+const NODES = { apiVersion: 'v1', resource: 'nodes' };
+const mirrored = (hash: unknown) => ({ metadata: { annotations: { 'kubernetes.io/config.mirror': hash } } });
+
+describe('involvedObjectFor', () => {
+  const node = { ...NODES, uid: 'u1', kind: 'Node', namespace: '', name: 'w1' };
+
+  it('marks a core Node alone', () => {
+    expect(involvedObjectFor(node).isCoreNode).toBe(true);
+    expect(involvedObjectFor({ ...node, apiVersion: 'example.com/v1' }).isCoreNode).toBe(false);
+  });
+});
+
+describe('staticPodUIDOf', () => {
+  it('reads a core mirror Pod’s static Pod uid', () => {
+    expect(staticPodUIDOf(PODS, mirrored('abc123'))).toBe('abc123');
+  });
+
+  it('reads none off another kind carrying the annotation, a custom Pod kind included', () => {
+    expect(staticPodUIDOf({ apiVersion: 'apps/v1', resource: 'deployments' }, mirrored('abc123'))).toBeUndefined();
+    expect(staticPodUIDOf({ apiVersion: 'example.com/v1', resource: 'pods' }, mirrored('abc123'))).toBeUndefined();
+  });
+
+  it('reads none off a Pod that mirrors none', () => {
+    expect(staticPodUIDOf(PODS, { metadata: {} })).toBeUndefined();
+    expect(staticPodUIDOf(PODS, mirrored(''))).toBeUndefined();
+    expect(staticPodUIDOf(PODS, mirrored(7))).toBeUndefined();
+    expect(staticPodUIDOf(PODS, null)).toBeUndefined();
   });
 });

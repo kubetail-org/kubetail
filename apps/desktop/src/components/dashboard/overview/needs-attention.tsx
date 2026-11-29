@@ -19,9 +19,11 @@ import { ActionsMenu } from '@/components/dashboard/actions-menu';
 import { StatusPill } from '@/components/dashboard/status-pill';
 import { Elapsed } from '@/components/primitives/elapsed';
 import { VisibleText } from '@/components/primitives/visible-text';
+import { staticPodUIDOf } from '@/lib/cluster-cached-data-events';
+import { PODS_GVR } from '@/lib/gvr';
 import type { ObjectAction } from '@/lib/object-actions';
 import { useObjectView } from '@/lib/object-view';
-import { PODS, podOwnerLine } from '@/lib/overview';
+import { podOwnerLine } from '@/lib/overview';
 import type { ProblemPod } from '@/lib/overview';
 import { visibleTitle } from '@/lib/visible-text';
 
@@ -76,7 +78,7 @@ function columns(onAction: (action: ObjectAction, pod: ProblemPod) => void): Car
     {
       key: 'actions',
       header: '',
-      cell: (pod) => <ActionsMenu gvr={PODS} name={pod.object.name} onAction={(action) => onAction(action, pod)} />,
+      cell: (pod) => <ActionsMenu gvr={PODS_GVR} name={pod.object.name} onAction={(action) => onAction(action, pod)} />,
     },
   ];
 }
@@ -85,8 +87,11 @@ type NeedsAttentionProps = { problems?: readonly ProblemPod[]; syncing?: boolean
 
 export function NeedsAttention({ problems, syncing = false }: NeedsAttentionProps) {
   const { set: focusObject } = useObjectView();
-  const onAction = (action: ObjectAction, { object: { uid, namespace, name } }: ProblemPod) =>
-    focusObject({ ...PODS, kind: 'Pod', uid, namespace, name }, action);
+  const onAction = (action: ObjectAction, { object: { uid, namespace, name, rawJSON } }: ProblemPod) =>
+    focusObject(
+      { ...PODS_GVR, kind: 'Pod', uid, namespace, name, staticPodUID: staticPodUIDOf(PODS_GVR, rawJSON) },
+      action,
+    );
   const n = problems?.length ?? 0;
   return (
     <OverviewCard

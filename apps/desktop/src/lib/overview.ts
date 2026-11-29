@@ -26,13 +26,12 @@ import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects'
 import { cacheCatchingUp } from '@/lib/cluster-health';
 import { useClusterNamespaces } from '@/lib/cluster-namespaces';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
+import { NODES_GVR, PODS_GVR } from '@/lib/gvr';
 import { useNamespaceScope } from '@/lib/namespace-scope';
 import { ownerOf } from '@/lib/object-owner';
 import { podStatus } from '@/lib/pod-status';
 import type { PodBody, PodStatus } from '@/lib/pod-status';
 
-export const PODS = { apiVersion: 'v1', resource: 'pods' };
-const NODES = { apiVersion: 'v1', resource: 'nodes' };
 const DEPLOYMENTS = { apiVersion: 'apps/v1', resource: 'deployments' };
 const STATEFULSETS = { apiVersion: 'apps/v1', resource: 'statefulsets' };
 const DAEMONSETS = { apiVersion: 'apps/v1', resource: 'daemonsets' };
@@ -214,8 +213,8 @@ function loaded(...watches: Watch[]): boolean {
 export function useOverview({ tickMs = 60_000 }: { tickMs?: number } = {}): Overview {
   const { namespace } = useNamespaceScope();
   const { cluster } = useActiveCluster();
-  const nodes = useClusterCachedDataObjects(NODES, UNSHARED);
-  const pods = useClusterCachedDataObjects(PODS, UNSHARED);
+  const nodes = useClusterCachedDataObjects(NODES_GVR, UNSHARED);
+  const pods = useClusterCachedDataObjects(PODS_GVR, UNSHARED);
   const deployments = useClusterCachedDataObjects(DEPLOYMENTS, UNSHARED);
   const statefulsets = useClusterCachedDataObjects(STATEFULSETS, UNSHARED);
   const daemonsets = useClusterCachedDataObjects(DAEMONSETS, UNSHARED);

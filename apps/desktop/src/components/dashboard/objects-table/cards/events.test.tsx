@@ -12,12 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ClusterCachedDataEvent } from '@/lib/cluster-cached-data-events';
 
 import { EventsCard } from './events';
+import { objectWith } from './testutil';
 
 const NOW = Date.parse('2026-11-22T11:14:00Z');
 
@@ -36,6 +37,7 @@ function evt(n: number, over: Partial<ClusterCachedDataEvent> = {}): ClusterCach
     count: 1,
     firstSeen: null,
     lastSeen: new Date(NOW - n * 60_000).toISOString(),
+    involvedUID: '',
     involvedKind: 'Pod',
     involvedNamespace: 'default',
     involvedName: 'web',
@@ -43,8 +45,12 @@ function evt(n: number, over: Partial<ClusterCachedDataEvent> = {}): ClusterCach
   };
 }
 
-function show(events: ClusterCachedDataEvent[], phase: 'live' | 'connecting' = 'live') {
-  render(<EventsCard kind="Pod" namespace="default" name="web" events={events} phase={phase} />);
+const WEB = objectWith({}, { uid: 'p2', name: 'web' });
+
+const PODS = { apiVersion: 'v1', resource: 'pods' };
+
+function show(events: ClusterCachedDataEvent[], phase: 'live' | 'connecting' = 'live', object = WEB, gvr = PODS) {
+  render(<EventsCard gvr={gvr} object={object} events={events} phase={phase} />);
 }
 
 const card = () => screen.getByRole('heading', { level: 3, name: 'Events' }).closest('section')!;
@@ -64,6 +70,51 @@ describe('EventsCard', () => {
       evt(5, { involvedKind: 'Service' }),
     ]);
     expect(reasons()).toEqual(['R1', 'R3']);
+  });
+
+  it('leaves out an earlier object’s events of the same name, and counts none of its warnings', () => {
+    show([evt(1), evt(2, { involvedUID: 'p2' }), evt(3, { involvedUID: 'p1', type: 'Warning' })]);
+    expect(reasons()).toEqual(['R1', 'R2']);
+    expect(within(card()).queryByText(/warning/)).not.toBeInTheDocument();
+  });
+
+  describe('a mirror Pod', () => {
+    const MIRROR = { ...WEB, rawJSON: { metadata: { annotations: { 'kubernetes.io/config.mirror': 'hash-2' } } } };
+
+    it('draws its events naming its static Pod, and none naming a stale one', () => {
+      show(
+        [evt(1, { involvedUID: 'p2' }), evt(2, { involvedUID: 'hash-2' }), evt(3, { involvedUID: 'hash-1' })],
+        'live',
+        MIRROR,
+      );
+      expect(reasons()).toEqual(['R1', 'R2']);
+    });
+
+    it('draws none of another node’s mirror Pod of the same static Pod uid', () => {
+      show([evt(1, { involvedUID: 'hash-2', involvedName: 'web-node-2', type: 'Warning' })], 'live', MIRROR);
+      expect(within(card()).getByText('No events.')).toBeInTheDocument();
+    });
+
+    it('lends no other kind its events, a custom Pod kind included', () => {
+      const events = [evt(1, { involvedUID: 'hash-2' })];
+      show(events, 'live', MIRROR, { apiVersion: 'example.com/v1', resource: 'pods' });
+      expect(within(card()).getByText('No events.')).toBeInTheDocument();
+    });
+  });
+
+  it('draws a core Node’s kubelet events, and none on a custom resource of kind Node', () => {
+    const node = objectWith({}, { uid: 'n1', kind: 'Node', namespace: '', name: 'worker-1' });
+    const kubelet = evt(1, {
+      involvedUID: 'worker-1',
+      involvedKind: 'Node',
+      involvedNamespace: '',
+      involvedName: 'worker-1',
+    });
+    show([kubelet], 'live', node, { apiVersion: 'v1', resource: 'nodes' });
+    expect(reasons()).toEqual(['R1']);
+    cleanup();
+    show([kubelet], 'live', node, { apiVersion: 'example.com/v1', resource: 'nodes' });
+    expect(within(card()).getByText('No events.')).toBeInTheDocument();
   });
 
   it('draws each column, a Warning’s reason in red', () => {

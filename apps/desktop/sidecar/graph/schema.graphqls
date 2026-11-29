@@ -842,6 +842,15 @@ type ClusterCachedDataEvent {
   firstSeen: Time
   "Latest occurrence time, or null when the source Event carried no timestamp."
   lastSeen: Time
+  """
+  UID of the object the event is about, empty when the event names none
+  (`involvedObject.uid` is optional). An object of the same kind, namespace and name made
+  after a deletion has another UID. Two kubelet references name a UID the API server never
+  assigned: a Node's is the node's name, and a static Pod's is the one in its mirror Pod's
+  `kubernetes.io/config.mirror` annotation, which every node loading the same manifest from
+  one URL shares.
+  """
+  involvedUID: String!
   "Kind of the object the event is about, e.g. \"Pod\" (empty if unset)."
   involvedKind: String!
   "Namespace of the involved object (empty for a cluster-scoped or name-only reference)."

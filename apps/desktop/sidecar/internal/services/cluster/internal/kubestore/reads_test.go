@@ -198,6 +198,24 @@ func TestEventsBreaksLastSeenTiesByUID(t *testing.T) {
 		[]string{got[0].UID, got[1].UID, got[2].UID})
 }
 
+// An event reads back the involved object's identity, UID first: it is what tells an
+// object from a deleted one of the same name.
+func TestEventsReadTheInvolvedObject(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	require.NoError(t, s.ApplyChange(ctx, eventsKind, watch.Added, event("uid-a", "2026-08-26T10:00:00Z")))
+
+	got, _, err := s.EventsWithCursor(ctx)
+	require.NoError(t, err)
+
+	require.Len(t, got, 1)
+	assert.Equal(t, "pod-1", got[0].InvolvedUID)
+	assert.Equal(t, "Pod", got[0].InvolvedKind)
+	assert.Equal(t, "api-0", got[0].InvolvedName)
+}
+
 // Objects are keyed by Kind while a watch names the plural, so the read translates through
 // kind_catalog. A kind the sweep has not registered resolves to nothing — which is why the
 // catalog's rows are load-bearing for this family rather than decoration.

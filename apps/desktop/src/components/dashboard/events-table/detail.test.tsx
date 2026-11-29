@@ -30,6 +30,7 @@ function evt(over: Partial<ClusterCachedDataEvent> = {}): ClusterCachedDataEvent
     count: 3,
     firstSeen: new Date(2026, 6, 20, 9, 4).toISOString(),
     lastSeen: new Date(2026, 6, 20, 9, 59, 48).toISOString(),
+    involvedUID: '',
     involvedKind: 'Pod',
     involvedNamespace: 'default',
     involvedName: 'my-pod',
@@ -45,6 +46,10 @@ function show(event: ClusterCachedDataEvent, events: ClusterCachedDataEvent[] = 
 const heading = () => screen.getByRole('heading', { level: 2 });
 const card = (title: RegExp) => screen.getByRole('heading', { level: 3, name: title }).closest('section')!;
 const detailValue = (label: string) => within(card(/^Details$/)).getByText(label).nextElementSibling as HTMLElement;
+const otherReasons = () =>
+  within(card(/^Other events on /))
+    .getAllByRole('button')
+    .map((r) => r.children[0].textContent);
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -147,6 +152,32 @@ describe('EventDetail', () => {
     expect(rows.map((r) => r.textContent)).toEqual(['Startedm2×42m', 'Pulledm111h']);
     fireEvent.click(rows[1]);
     expect(onOpen).toHaveBeenCalledWith('older');
+  });
+
+  it('lists only events naming no uid where the open event names none', () => {
+    const open = evt({ uid: 'open' });
+    const unnamed = evt({ uid: 'unnamed', reason: 'Unnamed' });
+    const earlier = evt({ uid: 'earlier', reason: 'Earlier', involvedUID: 'p1' });
+    const later = evt({ uid: 'later', reason: 'Later', involvedUID: 'p2' });
+    show(open, [open, unnamed, earlier, later]);
+    expect(otherReasons()).toEqual(['Unnamed']);
+  });
+
+  it('lists by the involved uid where the open event names one', () => {
+    const open = evt({ uid: 'open', involvedUID: 'p2' });
+    const same = evt({ uid: 'same', reason: 'Same', involvedUID: 'p2' });
+    const earlier = evt({ uid: 'earlier', reason: 'Earlier', involvedUID: 'p1' });
+    const unnamed = evt({ uid: 'unnamed', reason: 'Unnamed' });
+    show(open, [open, same, earlier, unnamed]);
+    expect(otherReasons()).toEqual(['Same', 'Unnamed']);
+  });
+
+  it('lists none of another node’s static Pod of the same uid', () => {
+    const open = evt({ uid: 'open', involvedUID: 'hash', involvedName: 'etcd-node-1' });
+    const same = evt({ uid: 'same', reason: 'Same', involvedUID: 'hash', involvedName: 'etcd-node-1' });
+    const otherNode = evt({ uid: 'other', reason: 'OtherNode', involvedUID: 'hash', involvedName: 'etcd-node-2' });
+    show(open, [open, same, otherNode]);
+    expect(otherReasons()).toEqual(['Same']);
   });
 
   it('dashes another event’s missing reason and message', () => {

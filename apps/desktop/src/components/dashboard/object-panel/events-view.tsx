@@ -13,14 +13,13 @@
 // limitations under the License.
 
 // The object panel's Events tab: the Kubernetes Events about the focused object, newest
-// first, live. An event names its object by kind, namespace and name alone, so an earlier
-// object of the same name shares its events.
+// first, live.
 import { Spinner } from '@kubetail/ui/elements/spinner';
 import { useMemo } from 'react';
 import ReactTimeAgo from 'react-timeago';
 
 import { VisibleText } from '@/components/primitives/visible-text';
-import { useClusterCachedDataEvents } from '@/lib/cluster-cached-data-events';
+import { involvedObjectFor, isEventAbout, useClusterCachedDataEvents } from '@/lib/cluster-cached-data-events';
 import type { ClusterCachedDataEvent } from '@/lib/cluster-cached-data-events';
 import type { FocusedObject } from '@/lib/object-view';
 
@@ -44,14 +43,10 @@ function TypeBadge({ type }: { type: ClusterCachedDataEvent['type'] }) {
 export function ObjectEventsView({ object }: { object: FocusedObject }) {
   // Its own connection, as the YAML tab's: the Events page may hold the same watch.
   const { events, active, phase } = useClusterCachedDataEvents({ unshared: true });
-  const about = useMemo(
-    () =>
-      events.filter(
-        (e) =>
-          e.involvedKind === object.kind && e.involvedNamespace === object.namespace && e.involvedName === object.name,
-      ),
-    [events, object],
-  );
+  const about = useMemo(() => {
+    const involved = involvedObjectFor(object);
+    return events.filter((e) => isEventAbout(e, involved));
+  }, [events, object]);
 
   if (!active) return <ObjectPanelNote>No synced cache for this cluster.</ObjectPanelNote>;
   if (phase === 'connecting') {

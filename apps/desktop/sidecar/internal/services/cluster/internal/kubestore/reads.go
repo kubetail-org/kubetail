@@ -131,7 +131,8 @@ type EventRow struct {
 	// FirstSeen and LastSeen are unix-millis, 0 when the source carried none.
 	FirstSeen int64
 	LastSeen  int64
-	// The object the event is about; any of the three may be empty.
+	// The object the event is about; any of the four may be empty.
+	InvolvedUID  string
 	InvolvedKind string
 	InvolvedNS   string
 	InvolvedName string
@@ -190,7 +191,7 @@ func scanEvents(ctx context.Context, st stmts, id stmtID, args ...any) ([]EventR
 		var r EventRow
 		if err := rows.Scan(
 			&r.UID, &r.Type, &r.Reason, &r.Message, &r.Count,
-			&r.FirstSeen, &r.LastSeen, &r.InvolvedKind, &r.InvolvedNS, &r.InvolvedName,
+			&r.FirstSeen, &r.LastSeen, &r.InvolvedUID, &r.InvolvedKind, &r.InvolvedNS, &r.InvolvedName,
 		); err != nil {
 			return nil, err
 		}

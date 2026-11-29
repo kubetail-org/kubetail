@@ -387,7 +387,7 @@ const (
 	eventColumns  = `uid,
 	       COALESCE(type, ''), COALESCE(reason, ''), COALESCE(message, ''),
 	       COALESCE(count, 0), COALESCE(first_seen, 0), COALESCE(last_seen, 0),
-	       COALESCE(involved_kind, ''), COALESCE(involved_ns, ''), COALESCE(involved_name, '')`
+	       COALESCE(involved_uid, ''), COALESCE(involved_kind, ''), COALESCE(involved_ns, ''), COALESCE(involved_name, '')`
 )
 
 // stmts issues the file's prepared statements: a delta writes straight on the writer, a
