@@ -209,6 +209,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-environment
         with:
+          setup-make: "true"
           setup-rust: "true"
           rust-workspace: apps/desktop/src-tauri
           rust-cache-key: ${{ github.job }}-${{ matrix.os }}-${{ matrix.arch }}
@@ -302,6 +303,7 @@ jobs:
       - id: setup
         uses: ./.github/actions/setup-environment
         with:
+          setup-make: "true"
           setup-go: "true"
           setup-sandbox: "true"
           install-az: "true"
@@ -399,6 +401,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-environment
         with:
+          setup-make: "true"
           setup-rust: "true"
           rust-workspace: apps/desktop/src-tauri
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -436,6 +439,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-environment
         with:
+          setup-make: "true"
           setup-rust: "true"
           rust-workspace: apps/desktop/src-tauri
           github-token: ${{ secrets.GITHUB_TOKEN }}

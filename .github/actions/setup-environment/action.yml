@@ -54,6 +54,10 @@ inputs:
     description: 'Whether to set up Go'
     required: false
     default: 'false'
+  setup-make:
+    description: 'Whether to install GNU make on a Windows runner, for a job that runs a make target'
+    required: false
+    default: 'false'
   setup-node:
     description: 'Whether to set up Node.js and PNPM'
     required: false
@@ -104,10 +108,10 @@ inputs:
 runs:
   using: "composite"
   steps:
-    # Every check is a make target, and the Windows images ship no GNU make.
-    # Git Bash runs it there, as each job's make step does.
+    # The Windows images ship no GNU make. Git Bash runs it there, as each
+    # job's make step does.
     - name: Install make (Windows)
-      if: runner.os == 'Windows'
+      if: inputs.setup-make == 'true' && runner.os == 'Windows'
       shell: bash
       run: command -v make >/dev/null || choco install make --no-progress -y
 
