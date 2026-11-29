@@ -231,6 +231,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The scoped run diffs against the PR's base, which a shallow
+          # checkout lacks.
+          fetch-depth: ${{ github.event_name == 'pull_request' && matrix.os != 'linux' && '0' || '1' }}
       # For GNU make, which the Windows images lack.
       - uses: ./.github/actions/setup-environment
         with:
@@ -250,9 +253,19 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: npm install -g bats@1.13.0
+      # A process starts slowly on Windows and macOS, so on a PR they run
+      # only the changed scripts' bats files, and main runs them all.
       - name: Run bats
+        if: matrix.os == 'linux' || github.event_name != 'pull_request'
         shell: bash
         run: make test-repo FULL=1
+      # make test-repo without FULL=1 refuses to run under CI=true.
+      - name: Run the changed scripts' bats
+        if: matrix.os != 'linux' && github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: bash scripts/test-changed.sh repo
 
   ##############################
   # Cache jobs

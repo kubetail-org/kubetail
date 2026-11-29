@@ -16,8 +16,9 @@
 #   -sidecar       the sidecar as the Go areas
 #   -host          the host's cargo test, when its inputs changed
 #   -webview       vitest, as web
-#   repo           the bats files of the changed scripts (bats_scope);
-#                  make test-tools runs scripts/stress.go's test
+#   repo           the bats files of the changed scripts (bats_scope), naming
+#                  the ones it skips; make test-tools runs scripts/stress.go's
+#                  test
 #
 # BASE is the ref the branch left, by default upstream/main or else origin/main.
 set -euo pipefail
@@ -110,6 +111,10 @@ case "$area" in
       run bats $files
     else
       echo "Skipped bats: no changed script has a bats file."
+    fi
+    skipped=$(printf '%s\n' scripts/*.bats | existing | grep -vxF -e "$files" || true)
+    if [ -n "$skipped" ]; then
+      echo "Skipped the bats files no change reaches: ${skipped//$'\n'/ }"
     fi
     ;;
 esac
