@@ -1,6 +1,6 @@
 #!/bin/sh
 # Fails if `go fix` would rewrite a Go module, in any build it is checked under
-# (scripts/go-builds.sh). Takes the modules to check, by their directory from
+# (scripts/lib/go-builds.sh). Takes the modules to check, by their directory from
 # the repo root; the workspace's by default.
 # plusbuild is off: it reads files the build ignores, such as tools.go, which
 # the go command leaves out of its cache key, so a cached diff outlives the fix.
@@ -9,7 +9,7 @@
 set -eu
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-. "$root/scripts/go-builds.sh"
+. "$root/scripts/lib/go-builds.sh"
 flags="-plusbuild=false -stringsbuilder=false"
 status=0
 

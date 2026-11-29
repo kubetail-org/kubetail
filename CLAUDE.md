@@ -30,7 +30,7 @@ make                                                     # the CLI with the UI e
 
 `make build-dashboard-ui` builds the UI and copies it to `dashboard/website/`, which the Dashboard embeds. `pnpm build` alone changes nothing a Go binary serves. → [ADR: embed the UI by a copy step](docs/adr/2026-11-09-embed-the-ui-by-a-copy-step-and-render-from-the-vite-manifest.md)
 
-**In the Linux sandbox on a macOS host, `scripts/sandbox-dev-setup.sh` runs before any build, test or install.** A `SessionStart` hook runs it; it is idempotent, so run it yourself if unsure. It keeps Linux build outputs off the host's paths: Cargo's `target/`, the pnpm store and each worktree's `apps/web/node_modules` live under `/home/agent/kubetail-build`, and `apps/web/dist` under `.sandbox-linux/`. pnpm uses its global virtual store there, so `node_modules` holds symlinks into a store every worktree shares: never edit a file under it. After the script remounts `node_modules`, run `pnpm install`. It also pins Go and protoc to CI's versions (rerun it after bumping the `go-version` or `protoc-version` default in `.github/actions/setup-environment/action.yml`), sets `GOFLAGS=-trimpath` so worktrees share Go's build cache (stack traces and coverage then show module paths), and replaces an image `uv` that crashes. → [ADR: keep the sandbox's build outputs off the host mount](docs/adr/2026-11-09-keep-the-sandboxs-build-outputs-off-the-host-mount.md)
+**In the Linux sandbox on a macOS host, `scripts/setup-sandbox-dev.sh` runs before any build, test or install.** A `SessionStart` hook runs it; it is idempotent, so run it yourself if unsure. It keeps Linux build outputs off the host's paths: Cargo's `target/`, the pnpm store and each worktree's `apps/web/node_modules` live under `/home/agent/kubetail-build`, and `apps/web/dist` under `.sandbox-linux/`. pnpm uses its global virtual store there, so `node_modules` holds symlinks into a store every worktree shares: never edit a file under it. After the script remounts `node_modules`, run `pnpm install`. It also pins Go and protoc to CI's versions (rerun it after bumping the `go-version` or `protoc-version` default in `.github/actions/setup-environment/action.yml`), sets `GOFLAGS=-trimpath` so worktrees share Go's build cache (stack traces and coverage then show module paths), and replaces an image `uv` that crashes. → [ADR: keep the sandbox's build outputs off the host mount](docs/adr/2026-11-09-keep-the-sandboxs-build-outputs-off-the-host-mount.md)
 
 ## How a request travels
 
@@ -132,7 +132,7 @@ For every hand-written file, not generated output or lockfiles.
 3. **Comments — terse, necessary, easy for a human to read.** Say what the code cannot: the why, the invariant, the trap. Never restate the code, argue against an alternative you rejected (that is what `docs/adr/` is for), address a reviewer or point at a PR.
 4. **Documentation — simple, concise, easy for a human to read.** Lead with what is true now. One idea per sentence.
 
-`scripts/writing-standards-hook.sh` (`.claude/settings.json`) restates these every turn. Keep the two in sync.
+`.claude/hooks/restate-writing-standards.sh` (`.claude/settings.json`) restates these every turn. Keep the two in sync.
 
 **Every hand-written Go, Rust and TypeScript file opens with the Apache 2.0 header**, first line `Copyright 2024 The Kubetail Authors`, copied from a neighbouring file. Each `make lint-<area>` fails on one without (`scripts/check-license-headers.sh`). Python and shell files carry none.
 
@@ -172,6 +172,7 @@ A change in one place can break another area. Also run:
 
 - **Each check is `make <verb>-<area>`**, over the areas CI checks apart: `cli` (with `dashboard`), `libs`, `cluster-api`, `cluster-agent`, `web`, `desktop`, `e2e` and `repo`, for what belongs to no component, and `tools`. No target runs every area. `make help` lists them. **CI calls the same targets**, and `staticcheck-<area>`.
 - **A target's logic beyond a command or two is a script in `scripts/` with a bats file, and a command only CI runs is a script CI calls directly.** → [ADR: run every CI check through make or a script](docs/adr/2026-11-29-run-every-ci-check-through-make-or-a-script.md)
+- **A script is `<verb>-<object>.sh`**, a make verb where one fits (`check-npm-advisories.sh`). A sourced helper sits in `scripts/lib/` and its first line says what sources it. Claude Code hooks sit in `.claude/hooks/`.
 - **`scripts/cover-changed.sh <area>` lists an area's changed lines that no local test run reaches**, measured as its `coverage-*.yml` measures them.
 - **Markdown links are checked offline in CI** (`make lint-repo-md`): a moved or renamed file breaks every relative link to it.
 - **CI is one workflow per area**, and how the workflows are built is [`.github/CLAUDE.md`](.github/CLAUDE.md). On a pull request each picks its jobs by path, from `.github/ci-config/path-filters.yml`: a change to Markdown alone runs no Go, Rust, TypeScript, Docker or E2E job, and a change to `config/` or `hack/` alone runs no Go, Rust or TypeScript job. A push to `main` or a dispatch runs every job.

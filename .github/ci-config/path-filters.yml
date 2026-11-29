@@ -42,8 +42,8 @@ go-common:
   - go.work.sum
   - libs/go-common/**
   - scripts/check-go-fix.sh
-  - scripts/go-builds.sh
-  - scripts/go-test.sh
+  - scripts/lib/go-builds.sh
+  - scripts/test-go.sh
   - scripts/staticcheck.sh
   - '!**/*.md'
 graphql-dashboard:
@@ -81,9 +81,9 @@ desktop-sidecar:
   - apps/desktop/sidecar/**
   - apps/desktop/src-tauri/linux/**
   - scripts/check-go-fix.sh
-  - scripts/go-builds.sh
-  - scripts/go-test.sh
-  - scripts/go-vet.sh
+  - scripts/lib/go-builds.sh
+  - scripts/test-go.sh
+  - scripts/vet-go.sh
   - scripts/restore-mtime.go
   - scripts/staticcheck.sh
   - '!**/*.md'
@@ -94,7 +94,7 @@ desktop-host:
   - apps/desktop/proto/**
   - apps/desktop/sidecar/internal/app/layout/testdata/**
   - apps/desktop/src-tauri/**
-  - scripts/build-sidecar-for-host.sh
+  - scripts/build-desktop-sidecar.sh
   - '!**/*.md'
 desktop-webview:
   - .gitignore

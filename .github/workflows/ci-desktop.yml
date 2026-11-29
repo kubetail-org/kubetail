@@ -118,7 +118,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Keep in step with scripts/go-builds.sh's sidecar platforms.
+        # Keep in step with scripts/lib/go-builds.sh's sidecar platforms.
         include:
           - {goos: linux, goarch: amd64}
           - {goos: linux, goarch: arm64}

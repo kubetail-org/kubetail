@@ -24,7 +24,7 @@ Dependabot (`.github/dependabot.yml`) proposes updates for `github-actions`, `go
 
 No update merges automatically. A maintainer reviews and merges each one.
 
-`audit.yml` fails a PR only for the advisories it brings in: `dependency-review-action` for Go and Cargo, and `scripts/audit-npm-diff.sh`, which compares `pnpm audit` on the base and the head, for npm. On `main`, nightly and on dispatch it audits the whole tree with `govulncheck`, `cargo audit` and `pnpm audit`, and opens or comments on a `security` issue when that fails on `main`. On `main` it also submits the npm tree to the dependency graph (`scripts/npm-dependency-snapshot.sh`), so Dependabot alerts cover npm.
+`audit.yml` fails a PR only for the advisories it brings in: `dependency-review-action` for Go and Cargo, and `scripts/check-npm-advisories.sh`, which compares `pnpm audit` on the base and the head, for npm. On `main`, nightly and on dispatch it audits the whole tree with `govulncheck`, `cargo audit` and `pnpm audit`, and opens or comments on a `security` issue when that fails on `main`. On `main` it also submits the npm tree to the dependency graph (`scripts/snapshot-npm-dependencies.sh`), so Dependabot alerts cover npm.
 
 Toolchains are bumped by hand: the Go version (each `go.mod` and `setup-environment`'s `go-version`), `packageManager` in `apps/web/package.json` and `setup-environment`'s `node-version`. The audit tools are not toolchains, so Dependabot moves them: `govulncheck` is a `tool` dependency in `tools/go.mod`, and `cargo-audit` is installed by `taiki-e/install-action` with no version, which takes the version and checksums that action's release names.
 
@@ -45,4 +45,4 @@ Toolchains are bumped by hand: the Go version (each `go.mod` and `setup-environm
 
 ## Revisit when
 
-CI's jobs become required checks, which removes the objection to auto-merge; or GitHub's dependency graph reads `pnpm-lock.yaml` whole, which makes `npm-dependency-snapshot.sh` unnecessary.
+CI's jobs become required checks, which removes the objection to auto-merge; or GitHub's dependency graph reads `pnpm-lock.yaml` whole, which makes `snapshot-npm-dependencies.sh` unnecessary.

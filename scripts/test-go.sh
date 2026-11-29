@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Usage: go-test.sh <module>...
-#        go-test.sh apps/desktop/sidecar
+# Usage: test-go.sh <module>...
+#        test-go.sh apps/desktop/sidecar
 #
 # Builds, then tests, Go modules given as paths from the repo root: make
 # test-<area> FULL=1 runs it. The race detector is missing on 386, 32-bit arm
@@ -60,7 +60,7 @@ if [ "$1" = "$sidecar" ]; then
       vars+="$v=$(printf %q "${!v}") "
     fi
   done
-  echo "${vars}bash scripts/go-test.sh $sidecar"
+  echo "${vars}bash scripts/test-go.sh $sidecar"
   cd "$sidecar"
   run go build ./...
   if [ "$race" = true ]; then

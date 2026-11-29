@@ -31,14 +31,14 @@ A pull request is checked only for what it changes:
   over every scope. It compares the base and head dependency graphs, which hold the Go and Cargo
   packages.
 - `TypeScript · Dependency review` runs `pnpm audit` on the base and on the head
-  (`scripts/audit-npm-diff.sh`) and fails on an advisory, at one version, that the base lacks.
+  (`scripts/check-npm-advisories.sh`) and fails on an advisory, at one version, that the base lacks.
 
 The whole-tree audits move to `.github/workflows/audit.yml`, which runs daily, on push to `main`,
 and on dispatch, with their flags unchanged. When one fails on `main`, the run opens an issue
 labelled `security`, or comments on the one still open.
 
 On `main`, `audit.yml` also submits the pnpm tree to the dependency graph. `pnpm sbom` reads the
-lockfile and `scripts/npm-dependency-snapshot.sh` turns it into a snapshot. That gives npm
+lockfile and `scripts/snapshot-npm-dependencies.sh` turns it into a snapshot. That gives npm
 Dependabot alerts and security updates.
 
 ## Alternatives considered
@@ -68,5 +68,5 @@ Dependabot alerts and security updates.
 
 - GitHub's dependency graph reads both documents of `pnpm-lock.yaml`. `Dependency review` then
   covers npm, and the snapshot script, its job, `TypeScript · Dependency review` and
-  `scripts/audit-npm-diff.sh` can go.
+  `scripts/check-npm-advisories.sh` can go.
 - dependency-review reads RustSec.

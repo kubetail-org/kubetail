@@ -1,7 +1,7 @@
 # shellcheck shell=bash
-# Sourced by scripts/*-changed.sh, from the repo root. Sets what the
-# working tree changes since the branch left main: committed, staged, unstaged
-# and untracked.
+# Sourced by scripts/*-changed.sh and build-desktop-sidecar.sh, from the repo
+# root. Sets what the working tree changes since the branch left main:
+# committed, staged, unstaged and untracked.
 #
 #   merge_base  the commit the branch left
 #   untracked   the untracked files
@@ -155,14 +155,15 @@ desktop_host_reached() {
   has_code '^apps/desktop/(src-tauri|proto)/|^apps/desktop/sidecar/internal/app/layout/testdata/'
 }
 
-# bats_scope: the bats files that cover the changed scripts: scripts/<name>.bats
-# for each changed scripts/<name>.sh or .bats and, for a changed helper, for
-# each script that sources it (`. scripts/<name>.sh`, `. "$root/scripts/<name>.sh"`).
+# bats_scope: the bats files that cover the changed scripts: <path>.bats for
+# each changed scripts/[lib/]<name>.sh or .bats and, for a changed helper, for
+# each script that sources it (`. scripts/lib/<name>.sh`,
+# `. "$root/scripts/lib/<name>.sh"`).
 bats_scope() {
-  local f name
-  for f in $(grep -E '^scripts/[^/]+\.(sh|bats)$' <<<"$changed" || true); do
-    name=$(basename "${f%.*}")
-    echo "scripts/$name.bats"
-    grep -lE "^[[:space:]]*\. \"?(\\\$root/)?scripts/$name\.sh\"?$" scripts/*.sh | sed 's/\.sh$/.bats/' || true
+  local f path
+  for f in $(grep -E '^scripts/(lib/)?[^/]+\.(sh|bats)$' <<<"$changed" || true); do
+    path=${f%.*}
+    echo "$path.bats"
+    grep -lE "^[[:space:]]*\. \"?(\\\$root/)?$path\.sh\"?$" scripts/*.sh scripts/lib/*.sh | sed 's/\.sh$/.bats/' || true
   done | sort -u | existing || true
 }

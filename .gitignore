@@ -45,7 +45,7 @@ lerna-debug.log*
 /cluster/agent/target
 /target
 
-# sandbox (scripts/sandbox-dev-setup.sh)
+# sandbox (scripts/setup-sandbox-dev.sh)
 /.sandbox-linux
 
 # tilt (custom)

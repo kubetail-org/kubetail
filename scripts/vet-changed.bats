@@ -4,8 +4,9 @@
 # and pnpm stubbed to print their arguments.
 setup() {
   repo="$BATS_TEST_TMPDIR/repo"
-  mkdir -p "$repo/scripts"
-  cp "$(dirname "$BATS_TEST_FILENAME")"/{changed,vet-changed}.sh "$repo/scripts/"
+  mkdir -p "$repo/scripts/lib"
+  cp "$(dirname "$BATS_TEST_FILENAME")/vet-changed.sh" "$repo/scripts/"
+  cp "$(dirname "$BATS_TEST_FILENAME")/lib/changed.sh" "$repo/scripts/lib/"
   git -C "$repo" init -q -b main
   git -C "$repo" config core.autocrlf false
   git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m base

@@ -3,8 +3,8 @@
 # A repo on a branch off main.
 setup() {
   repo="$BATS_TEST_TMPDIR/repo"
-  mkdir -p "$repo/scripts"
-  cp "$(dirname "$BATS_TEST_FILENAME")/changed.sh" "$repo/scripts/"
+  mkdir -p "$repo/scripts/lib"
+  cp "$(dirname "$BATS_TEST_FILENAME")/changed.sh" "$repo/scripts/lib/"
   git -C "$repo" init -q -b main
   git -C "$repo" config core.autocrlf false
   git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m base
@@ -20,7 +20,7 @@ changed() {
     echo x >"$repo/$f"
   done
   cd "$repo"
-  BASE=main run bash -c ". scripts/changed.sh && $fn"
+  BASE=main run bash -c ". scripts/lib/changed.sh && $fn"
 }
 
 @test "go_pkgs lists each changed package once" {
@@ -148,7 +148,7 @@ scope() {
     echo '// x' >>"$repo/$f"
   done
   cd "$repo"
-  BASE=main run bash -c ". scripts/changed.sh && go_scope ${mods[*]}"
+  BASE=main run bash -c ". scripts/lib/changed.sh && go_scope ${mods[*]}"
 }
 
 @test "go_scope names a changed package nothing imports" {
@@ -227,7 +227,7 @@ scope() {
   chmod +x "$BATS_TEST_TMPDIR/nogo/go"
   echo '// x' >>"$repo/libs/go-common/a/a.go"
   cd "$repo"
-  BASE=main PATH="$BATS_TEST_TMPDIR/nogo:$PATH" run bash -c '. scripts/changed.sh && go_scope libs/go-common'
+  BASE=main PATH="$BATS_TEST_TMPDIR/nogo:$PATH" run bash -c '. scripts/lib/changed.sh && go_scope libs/go-common'
   [ "$status" -ne 0 ]
   [[ "$output" == *"go: broken"* ]]
 }
@@ -240,7 +240,7 @@ scope() {
   echo x >"$repo/apps/web/src/app.ts"
   echo x >"$repo/libs/go-common/README.md"
   cd "$repo"
-  BASE=main PATH="$BATS_TEST_TMPDIR/nogo:$PATH" run bash -c '. scripts/changed.sh && go_scope libs/go-common'
+  BASE=main PATH="$BATS_TEST_TMPDIR/nogo:$PATH" run bash -c '. scripts/lib/changed.sh && go_scope libs/go-common'
   [ "$status" -eq 0 ]
   [ "$output" = "" ]
 }
@@ -318,16 +318,16 @@ scripts() {
 }
 
 @test "bats_scope names the bats files of the scripts that source a changed helper" {
-  scripts changed.bats cover-changed.sh='. scripts/changed.sh' cover-changed.bats \
-    check-go-fix.sh='. "$root/scripts/go-builds.sh"' check-go-fix.bats go-builds.sh install.sh install.bats
-  echo '# x' >>"$repo/scripts/changed.sh"
-  changed bats_scope scripts/go-builds.sh
-  [ "$output" = $'scripts/changed.bats\nscripts/check-go-fix.bats\nscripts/cover-changed.bats' ]
+  scripts lib/changed.bats cover-changed.sh='. scripts/lib/changed.sh' cover-changed.bats \
+    check-go-fix.sh='. "$root/scripts/lib/go-builds.sh"' check-go-fix.bats lib/go-builds.sh install.sh install.bats
+  echo '# x' >>"$repo/scripts/lib/changed.sh"
+  changed bats_scope scripts/lib/go-builds.sh
+  [ "$output" = $'scripts/check-go-fix.bats\nscripts/cover-changed.bats\nscripts/lib/changed.bats' ]
 }
 
 @test "bats_scope names nothing for a changed script without a bats file" {
-  scripts check-go-fix.sh='. "$root/scripts/go-builds.sh"' go-builds.sh
-  changed bats_scope scripts/go-builds.sh scripts/check-go-fix.sh
+  scripts check-go-fix.sh='. "$root/scripts/lib/go-builds.sh"' lib/go-builds.sh
+  changed bats_scope scripts/lib/go-builds.sh scripts/check-go-fix.sh
   [ "$status" -eq 0 ]
   [ "$output" = "" ]
 }

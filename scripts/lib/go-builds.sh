@@ -1,5 +1,5 @@
 # shellcheck shell=sh
-# Sourced by check-go-fix.sh, go-vet.sh and staticcheck.sh, each of which sets
+# Sourced by check-go-fix.sh, vet-go.sh and staticcheck.sh, each of which sets
 # root to the repo root. go_builds <module> prints the builds a module is
 # checked under, one per line: GOOS, GOARCH, build tags and packages, with -
 # for the host's GOARCH and for no tag. A file that only one build compiles is
