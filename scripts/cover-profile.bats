@@ -15,8 +15,8 @@ case "$1" in
 env) echo "$FAKE_GOOS" ;;
 list)
   echo "list under CGO_ENABLED=${CGO_ENABLED-unset}" >>"$GO_LOG"
-  echo "example.com/a [a.go]"
-  if [ "${GOOS:-$FAKE_GOOS}" = linux ]; then echo "example.com/b [b_linux.go]"; else echo "example.com/b [b_other.go]"; fi
+  echo "example.com/a [a.go] [a_test.go] []"
+  if [ "${GOOS:-$FAKE_GOOS}" = linux ]; then echo "example.com/b [b_linux.go] [] []"; else echo "example.com/b [b_other.go] [] []"; fi
   ;;
 esac
 for arg in "$@"; do
@@ -96,12 +96,29 @@ EOF
   ! grep -q "^list under CGO_ENABLED=[^0]" "$GO_LOG"
 }
 
+@test "the sidecar's other legs run a package whose tests alone split by OS" {
+  cat >"$bin/go" <<'EOF'
+#!/bin/sh
+echo "go $*" >>"$GO_LOG"
+case "$1" in
+env) echo windows ;;
+list)
+  case "$*" in *'{{.TestGoFiles}} {{.XTestGoFiles}}'*) ;; *) exit 1 ;; esac
+  if [ "${GOOS:-windows}" = linux ]; then echo "example.com/c [c.go] [] []"; else echo "example.com/c [c.go] [c_windows_test.go] []"; fi
+  ;;
+esac
+EOF
+  run bash "$script" desktop-sidecar "$out" windows
+  [ "$status" -eq 0 ]
+  grep -q -- "-coverprofile=.*/untagged.out example.com/c$" "$GO_LOG"
+}
+
 @test "the sidecar's other legs fail when no package splits by OS" {
   cat >"$bin/go" <<'EOF'
 #!/bin/sh
 case "$1" in
 env) echo darwin ;;
-list) echo "example.com/a [a.go]" ;;
+list) echo "example.com/a [a.go] [] []" ;;
 esac
 EOF
   run bash "$script" desktop-sidecar "$out" darwin

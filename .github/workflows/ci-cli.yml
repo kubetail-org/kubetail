@@ -192,6 +192,7 @@ jobs:
       - id: setup
         uses: ./.github/actions/setup-environment
         with:
+          setup-make: "true"
           setup-go: "true"
           go-cache-key: ${{ github.job }}-${{ matrix.os }}-${{ matrix.arch }}
           go-cache-mode: ${{ env.CACHE_MODE }}

@@ -233,6 +233,8 @@ jobs:
           persist-credentials: false
       # For GNU make, which the Windows images lack.
       - uses: ./.github/actions/setup-environment
+        with:
+          setup-make: "true"
       # ci-inline: installs a system package, setup and not a check
       - name: Install bats (Linux)
         if: runner.os == 'Linux'

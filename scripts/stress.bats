@@ -44,7 +44,7 @@ EOF
   run bash "$tree/scripts/stress.sh" cli
   [ "$status" -eq 0 ]
   grep -qx -- "go -C . test -race -cpu 4 -shuffle=on -count=3 -timeout 90m -json ./cli/... ./dashboard/... (in , SSH_AUTH_SOCK=/agent.sock)" "$GO_LOG"
-  grep -q -- "go run ./scripts/stress.go -cpu 4 -count 3 -race=true -runner cli-ubuntu-24.04-race-cpu4 stress/stress.json" "$GO_LOG"
+  grep -q -- "go run ./scripts/stress.go -cpu 4 -count 3 -race=true -runner cli-ubuntu-24.04-race-cpu4 -env  stress/stress.json" "$GO_LOG"
   [ -s "$tree/stress/stress.json" ]
 }
 
@@ -76,6 +76,18 @@ EOF
   KUBETAIL_REQUIRE_SANDBOX=1 run bash "$tree/scripts/stress.sh" desktop-sidecar
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "CPU=4 COUNT=3 RACE=true STRESS_ID=cli-ubuntu-24.04-race-cpu4 KUBETAIL_REQUIRE_SANDBOX=1 bash scripts/stress.sh desktop-sidecar" ]
+}
+
+@test "the report's commands for the sidecar set SSH_AUTH_SOCK empty" {
+  run bash "$tree/scripts/stress.sh" desktop-sidecar
+  [ "$status" -eq 0 ]
+  grep -q -- "go run ./scripts/stress.go .* -env SSH_AUTH_SOCK= stress/stress.json" "$GO_LOG"
+}
+
+@test "the report's commands carry KUBETAIL_REQUIRE_SANDBOX when set, quoted" {
+  KUBETAIL_REQUIRE_SANDBOX='1 x' run bash "$tree/scripts/stress.sh" desktop-sidecar
+  [ "$status" -eq 0 ]
+  grep -qF -- '-env SSH_AUTH_SOCK= KUBETAIL_REQUIRE_SANDBOX=1\ x stress/stress.json' "$GO_LOG"
 }
 
 @test "a CPU that is not a positive number with no leading zero fails before any test runs" {

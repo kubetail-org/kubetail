@@ -209,6 +209,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-environment
         with:
+          setup-make: "true"
           setup-rust: "true"
           rust-workspace: apps/desktop/src-tauri
           rust-cache-key: ${{ github.job }}-${{ matrix.os }}-${{ matrix.arch }}
@@ -302,6 +303,7 @@ jobs:
       - id: setup
         uses: ./.github/actions/setup-environment
         with:
+          setup-make: "true"
           setup-go: "true"
           setup-sandbox: "true"
           install-az: "true"
@@ -340,7 +342,13 @@ jobs:
       matrix:
         os: [linux]
         arch: [amd64, arm64]
+        include:
+          - {arch: amd64, triple: x86_64-unknown-linux-gnu}
+          - {arch: arm64, triple: aarch64-unknown-linux-gnu}
     runs-on: ${{ fromJSON(needs.plan.outputs.runners)[format('{0}-{1}', matrix.os, matrix.arch)] }}
+    # Names the sidecar's triple, as the release does, since this job has no Rust.
+    env:
+      KUBETAIL_HOST_TRIPLE: ${{ matrix.triple }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -361,15 +369,15 @@ jobs:
       # Build and Test · Go runs on amd64 alone.
       - name: Test the seccomp filter
         run: make test-desktop-sandbox
-      - name: Build bwrap and pasta
-        run: make build-desktop-bwrap build-desktop-pasta
+      # The sidecar the .deb ships, built as the release builds it.
+      - name: Build the sidecar, bwrap and pasta
+        run: make build-desktop-sidecar build-desktop-bwrap build-desktop-pasta
       # Where the .deb puts them, since each profile attaches by path.
       # ci-inline: installs into /usr as root on a stock runner
       - name: Install as the .deb does
         working-directory: ./apps/desktop
         run: |
-          go -C sidecar build -o kubetail-sidecar .
-          sudo install -D -m 0755 sidecar/kubetail-sidecar /usr/bin/kubetail-sidecar
+          sudo install -D -m 0755 "src-tauri/binaries/kubetail-sidecar-$KUBETAIL_HOST_TRIPLE" /usr/bin/kubetail-sidecar
           sudo install -D -m 0755 src-tauri/linux/bwrap /usr/lib/kubetail-desktop/bwrap
           sudo install -D -m 0755 src-tauri/linux/pasta /usr/lib/kubetail-desktop/pasta
           sudo install -D -m 0644 src-tauri/linux/kubetail-desktop-bwrap /usr/lib/kubetail-desktop/apparmor/kubetail-desktop-bwrap
@@ -399,6 +407,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-environment
         with:
+          setup-make: "true"
           setup-rust: "true"
           rust-workspace: apps/desktop/src-tauri
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -436,6 +445,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-environment
         with:
+          setup-make: "true"
           setup-rust: "true"
           rust-workspace: apps/desktop/src-tauri
           github-token: ${{ secrets.GITHUB_TOKEN }}
