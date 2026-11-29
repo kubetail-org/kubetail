@@ -145,19 +145,24 @@ func firstString(u *unstructured.Unstructured, paths ...[]string) string {
 // epoch millis (0 if none). Advancing past an unparseable — not merely absent — value is
 // load-bearing: a malformed series.lastObservedTime would otherwise store a NULL
 // last_seen and sort the cluster's newest event below every timestamped row.
-// RFC3339Nano also accepts plain RFC3339, so second-precision spellings need no extra
-// pass.
 func firstParsedTime(u *unstructured.Unstructured, paths ...[]string) int64 {
 	for _, path := range paths {
 		s, _, _ := unstructured.NestedString(u.Object, path...)
-		if s == "" {
-			continue
-		}
-		if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
-			return t.UnixMilli()
+		if ms, ok := parseMillis(s); ok {
+			return ms
 		}
 	}
 	return 0
+}
+
+// parseMillis reads a Kubernetes timestamp as epoch millis. RFC3339Nano also accepts
+// plain RFC3339, so second-precision spellings need no extra pass.
+func parseMillis(s string) (int64, bool) {
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		return 0, false
+	}
+	return t.UnixMilli(), true
 }
 
 // insertEventRow upserts one event by UID — the chokepoint both the watch-delta and

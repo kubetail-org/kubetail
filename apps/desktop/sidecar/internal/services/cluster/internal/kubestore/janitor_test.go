@@ -32,31 +32,6 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 )
 
-// addStatusRow appends one status transition at a given age, standing in for the write an
-// object's status change makes.
-func addStatusRow(t *testing.T, s *Store, uid string, age time.Duration) {
-	t.Helper()
-	_, err := db(t, s).ExecContext(context.Background(),
-		`INSERT INTO status_history(uid, at, summary) VALUES (?, ?, 'Running')`,
-		uid, time.Now().Add(-age).UnixMilli())
-	require.NoError(t, err)
-}
-
-// status_history is the one table the store owns outright rather than mirroring from the
-// server, so nothing upstream ages it out and the janitor is the only bound it has.
-func TestSweepTrimsStatusHistoryPastItsTTL(t *testing.T) {
-	t.Parallel()
-
-	store := newTestStore(t)
-	addStatusRow(t, store, "uid-old", 48*time.Hour)
-	addStatusRow(t, store, "uid-fresh", time.Minute)
-
-	sweep(context.Background(), openFileOf(t, store), Retention{StatusHistoryTTL: time.Hour})
-
-	assert.Equal(t, 0, countRows(t, store, `SELECT COUNT(*) FROM status_history WHERE uid = 'uid-old'`))
-	assert.Equal(t, 1, countRows(t, store, `SELECT COUNT(*) FROM status_history WHERE uid = 'uid-fresh'`))
-}
-
 // freelist is how many pages the file holds free — the number the vacuum hands back, and
 // the only honest gate on whether there is anything to do.
 func freelist(t *testing.T, s *Store) int64 {
@@ -66,17 +41,17 @@ func freelist(t *testing.T, s *Store) int64 {
 	return pages
 }
 
-// fillStatusHistory writes enough expired rows to span many pages, so freeing them leaves a
-// freelist worth measuring.
-func fillStatusHistory(t *testing.T, s *Store, rows int) {
+// fillDeletes writes enough expired delete entries to span many pages, so freeing them
+// leaves a freelist worth measuring.
+func fillDeletes(t *testing.T, s *Store, rows int) {
 	t.Helper()
 	tx, err := db(t, s).BeginTx(context.Background(), nil)
 	require.NoError(t, err)
 	at := time.Now().Add(-48 * time.Hour).UnixMilli()
 	for i := range rows {
 		_, err := tx.ExecContext(context.Background(),
-			`INSERT INTO status_history(uid, at, summary) VALUES (?, ?, ?)`,
-			"uid", at, strings.Repeat("x", 200)+strconv.Itoa(i))
+			`INSERT INTO deletes(seq, api_version, kind, uid, at) VALUES (?, 'v1', 'Pod', ?, ?)`,
+			i, strings.Repeat("x", 200)+strconv.Itoa(i), at)
 		require.NoError(t, err)
 	}
 	require.NoError(t, tx.Commit())
@@ -89,10 +64,10 @@ func TestSweepHandsFreePagesBack(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
-	fillStatusHistory(t, store, 5000)
+	fillDeletes(t, store, 5000)
 	require.Zero(t, freelist(t, store), "a file that has freed nothing yet")
 
-	sweep(context.Background(), openFileOf(t, store), Retention{StatusHistoryTTL: time.Hour})
+	sweep(context.Background(), openFileOf(t, store), Retention{DeletesTTL: time.Hour})
 
 	assert.Zero(t, freelist(t, store), "the pages the delete freed went back to the OS")
 }
@@ -104,15 +79,15 @@ func TestSweepBoundsWhatOneVacuumHandsBack(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
-	fillStatusHistory(t, store, 5000)
+	fillDeletes(t, store, 5000)
 	f := openFileOf(t, store)
 	f.vacuumPages = 8 // so no assertion here encodes the production page count
 
-	sweep(context.Background(), f, Retention{StatusHistoryTTL: time.Hour})
+	sweep(context.Background(), f, Retention{DeletesTTL: time.Hour})
 	before := freelist(t, store)
 	require.NotZero(t, before, "a bounded sweep leaves a backlog")
 
-	sweep(context.Background(), f, Retention{StatusHistoryTTL: time.Hour})
+	sweep(context.Background(), f, Retention{DeletesTTL: time.Hour})
 
 	assert.Equal(t, before-8, freelist(t, store), "the backlog drains at the same bound")
 }
@@ -123,13 +98,13 @@ func TestSweepBoundsWhatOneVacuumHandsBack(t *testing.T) {
 func TestAJanitorSweepsTheFileItWasOpenedFor(t *testing.T) {
 	t.Parallel()
 
-	m := NewManager(t.TempDir(), Retention{StatusHistoryTTL: time.Hour, Interval: time.Millisecond})
+	m := NewManager(t.TempDir(), Retention{DeletesTTL: time.Hour, Interval: time.Millisecond})
 	t.Cleanup(func() { require.NoError(t, m.Close()) })
 	store, err := m.OpenOrCreate(1)
 	require.NoError(t, err)
 	t.Cleanup(store.Release)
 
-	fillStatusHistory(t, store, 100)
+	fillDeletes(t, store, 100)
 
 	require.Eventually(t, func() bool { return sweptClean(store) },
 		testutil.Timeout, time.Millisecond, "the janitor swept without anybody asking it")
@@ -142,14 +117,14 @@ func TestAJanitorSweepsTheFileItWasOpenedFor(t *testing.T) {
 func TestAClearedCacheKeepsItsJanitor(t *testing.T) {
 	t.Parallel()
 
-	m := NewManager(t.TempDir(), Retention{StatusHistoryTTL: time.Hour, Interval: time.Millisecond})
+	m := NewManager(t.TempDir(), Retention{DeletesTTL: time.Hour, Interval: time.Millisecond})
 	t.Cleanup(func() { require.NoError(t, m.Close()) })
 	store, err := m.OpenOrCreate(1)
 	require.NoError(t, err)
 	t.Cleanup(store.Release)
 
 	require.NoError(t, m.Clear(1))
-	fillStatusHistory(t, store, 100)
+	fillDeletes(t, store, 100)
 
 	require.Eventually(t, func() bool { return sweptClean(store) },
 		testutil.Timeout, time.Millisecond, "the file a clear swapped in sweeps like any other")
@@ -158,7 +133,7 @@ func TestAClearedCacheKeepsItsJanitor(t *testing.T) {
 // sweptClean reports that a sweep has run over this file: the expired rows are the evidence,
 // since the freelist of a file that has freed nothing is legitimately zero.
 func sweptClean(s *Store) bool {
-	return noRows(s, `SELECT COUNT(*) FROM status_history`)
+	return noRows(s, `SELECT COUNT(*) FROM deletes`)
 }
 
 // noRows is countRows for an Eventually check. Its goroutine can outlive the test, so a
@@ -178,16 +153,16 @@ func noRows(s *Store, q string) bool {
 func TestAJanitorKeepsSweepingOnItsInterval(t *testing.T) {
 	t.Parallel()
 
-	m := NewManager(t.TempDir(), Retention{StatusHistoryTTL: time.Hour, Interval: time.Millisecond})
+	m := NewManager(t.TempDir(), Retention{DeletesTTL: time.Hour, Interval: time.Millisecond})
 	t.Cleanup(func() { require.NoError(t, m.Close()) })
 	store, err := m.OpenOrCreate(1)
 	require.NoError(t, err)
 	t.Cleanup(store.Release)
-	fillStatusHistory(t, store, 100)
+	fillDeletes(t, store, 100)
 	require.Eventually(t, func() bool { return sweptClean(store) },
 		testutil.Timeout, time.Millisecond, "the opening sweep")
 
-	fillStatusHistory(t, store, 100)
+	fillDeletes(t, store, 100)
 
 	require.Eventually(t, func() bool { return sweptClean(store) },
 		testutil.Timeout, time.Millisecond, "a second sweep, which only the ticker starts")
@@ -207,8 +182,8 @@ func TestASweepSurvivesAVacuumItCannotRun(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(store.Release)
 	// Rows written and deleted, so the freelist the vacuum walks is not empty.
-	fillStatusHistory(t, store, 2000)
-	_, err = db(t, store).ExecContext(ctx, `DELETE FROM status_history`)
+	fillDeletes(t, store, 2000)
+	_, err = db(t, store).ExecContext(ctx, `DELETE FROM deletes`)
 	require.NoError(t, err)
 
 	// A read-only pool over the same file: the freelist still reads, and the vacuum that
@@ -222,7 +197,7 @@ func TestASweepSurvivesAVacuumItCannotRun(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, displaced.Close()) })
 	f.db = readOnly
 
-	assert.NotPanics(t, func() { sweep(ctx, f, Retention{StatusHistoryTTL: time.Hour}) })
+	assert.NotPanics(t, func() { sweep(ctx, f, Retention{DeletesTTL: time.Hour}) })
 }
 
 // addDeleteEntry logs one delete at a given age, standing in for the entry a delete left.
@@ -284,13 +259,11 @@ func TestAZeroTTLTrimsNothing(t *testing.T) {
 
 	store := newTestStore(t)
 	addDeleteEntry(t, store, "Pod", "uid-1", 5, 48*time.Hour)
-	addStatusRow(t, store, "uid-1", 48*time.Hour)
 
 	sweep(context.Background(), openFileOf(t, store), Retention{})
 
 	assert.Equal(t, 1, countRows(t, store, `SELECT COUNT(*) FROM deletes`))
 	assert.Zero(t, trimmedMark(t, store, "Pod"), "nothing went, so nothing is marked")
-	assert.Equal(t, 1, countRows(t, store, `SELECT COUNT(*) FROM status_history`))
 }
 
 // A mark only ever goes up: a later sweep that takes nothing from a kind must not lower
@@ -343,20 +316,6 @@ func TestSweepSurvivesATrimItCannotMake(t *testing.T) {
 	assert.Contains(t, logs.String(), "kubestore: deletes sweep failed")
 }
 
-// A failed status_history trim is a real failure, so it is still logged.
-func TestSweepWarnsOfAStatusHistoryTrimItCannotMake(t *testing.T) {
-	t.Parallel()
-
-	store := newTestStore(t)
-	swapTable(t, store, "status_history", `SELECT 'uid' AS uid, 0 AS at, 'Running' AS summary`)
-	f := openFileOf(t, store)
-	logs := captureWarnings(f)
-
-	sweep(context.Background(), f, Retention{StatusHistoryTTL: time.Hour})
-
-	assert.Contains(t, logs.String(), "kubestore: status_history sweep failed")
-}
-
 // captureWarnings points f's janitor log at a capture. Safe only on a file with no janitor
 // running, which a zero Interval guarantees.
 func captureWarnings(f *file) *testutil.LogCapture {
@@ -371,16 +330,16 @@ func TestASweepOnAClosingFileLogsNothing(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
-	fillStatusHistory(t, store, 10)
+	fillDeletes(t, store, 10)
 	f := openFileOf(t, store)
 	logs := captureWarnings(f)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	sweep(ctx, f, Retention{StatusHistoryTTL: time.Hour, DeletesTTL: time.Hour, SizeLimit: 1})
+	sweep(ctx, f, Retention{DeletesTTL: time.Hour, SizeLimit: 1})
 
 	assert.Empty(t, logs.String())
-	assert.Equal(t, 10, countRows(t, store, `SELECT COUNT(*) FROM status_history`), "a sweep on a closing file trims nothing")
+	assert.Equal(t, 10, countRows(t, store, `SELECT COUNT(*) FROM deletes`), "a sweep on a closing file trims nothing")
 	assert.Equal(t, sizeUnknown, f.sizeVerdict.Load(), "a sweep on a closing file forms no verdict")
 }
 
@@ -465,7 +424,7 @@ func TestSweepCheckpointsBeforeJudgingAWALHeavyFile(t *testing.T) {
 	// Nothing reclaims the log on its own, so the writes below stay in it.
 	_, err := f.db.ExecContext(ctx, `PRAGMA wal_autocheckpoint = 0`)
 	require.NoError(t, err)
-	fillStatusHistory(t, store, 5000)
+	fillDeletes(t, store, 5000)
 	usage, err := statDiskUsage(f.path)
 	require.NoError(t, err)
 	require.Greater(t, usage.wal, usage.db, "the writes are in the log, not the file")
@@ -594,11 +553,11 @@ func TestEveryCommitWakesTheJanitor(t *testing.T) {
 }
 
 // A wake is what makes the janitor sweep between ticks. The interval is an hour, so nothing
-// but the wake can explain the second sweep, and the expired status row is what says it ran.
+// but the wake can explain the second sweep, and the expired delete entry is what says it ran.
 func TestAWakeStartsASweep(t *testing.T) {
 	t.Parallel()
 
-	m := NewManager(t.TempDir(), Retention{StatusHistoryTTL: time.Hour, Interval: time.Hour, SizeLimit: gib})
+	m := NewManager(t.TempDir(), Retention{DeletesTTL: time.Hour, Interval: time.Hour, SizeLimit: gib})
 	t.Cleanup(func() { require.NoError(t, m.Close()) })
 	news := m.ListenForSizeLimitChanges()
 	t.Cleanup(news.Close)
@@ -608,11 +567,371 @@ func TestAWakeStartsASweep(t *testing.T) {
 	// The opening sweep's verdict, which is what says that sweep is over: the row added
 	// after it is the woken sweep's to trim and nobody else's.
 	testutil.Recv(t, news.Chan(), "the opening sweep")
-	addStatusRow(t, store, "uid-old", 48*time.Hour)
+	addDeleteEntry(t, store, "Pod", "uid-old", 1, 48*time.Hour)
 
 	openFileOf(t, store).wakeJanitor()
 
 	require.Eventually(t, func() bool {
-		return noRows(store, `SELECT COUNT(*) FROM status_history WHERE uid = 'uid-old'`)
+		return noRows(store, `SELECT COUNT(*) FROM deletes WHERE uid = 'uid-old'`)
 	}, testutil.Timeout, time.Millisecond, "the wake started a sweep before the ticker could")
+}
+
+// addPhaseRow appends one row to uid's phase history at position seq, written at time at.
+func addPhaseRow(t *testing.T, s *Store, uid string, seq, at int64, phase string) {
+	t.Helper()
+	_, err := db(t, s).ExecContext(context.Background(),
+		`INSERT INTO phase_history (uid, seq, at, phase) VALUES (?, ?, ?, ?)`,
+		uid, seq, at, phase)
+	require.NoError(t, err)
+}
+
+// addConditionRow appends one row to the history of uid's condition conditionType at seq.
+func addConditionRow(t *testing.T, s *Store, uid, conditionType string, seq int64) {
+	t.Helper()
+	_, err := db(t, s).ExecContext(context.Background(),
+		`INSERT INTO condition_history (uid, type, seq, at, removed) VALUES (?, ?, ?, 0, 0)`,
+		uid, conditionType, seq)
+	require.NoError(t, err)
+}
+
+// addContainerRow appends one row to the history of pod uid's container name at seq.
+func addContainerRow(t *testing.T, s *Store, uid, name string, seq int64) {
+	t.Helper()
+	_, err := db(t, s).ExecContext(context.Background(),
+		`INSERT INTO container_status_history (pod_uid, name, seq, at) VALUES (?, ?, ?, 0)`,
+		uid, name, seq)
+	require.NoError(t, err)
+}
+
+// phaseSeqs is each history's positions that remain, oldest first.
+func phaseSeqs(t *testing.T, s *Store) map[string][]int64 {
+	t.Helper()
+	out := map[string][]int64{}
+	for _, row := range rowsOf(t, s, `SELECT uid, seq FROM phase_history ORDER BY uid, seq`) {
+		out[row[0].(string)] = append(out[row[0].(string)], row[1].(int64))
+	}
+	return out
+}
+
+// The age limit removes the old rows of each history but its newest, however old: so long
+// as the object exists, its current state stays in its history.
+func TestTheAgeLimitKeepsTheNewestRowOfEachHistory(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	old, fresh := time.Now().Add(-48*time.Hour).UnixMilli(), time.Now().UnixMilli()
+	addPhaseRow(t, s, "changed", 1, old, "Pending")
+	addPhaseRow(t, s, "changed", 2, old, "Running")
+	addPhaseRow(t, s, "quiet", 3, old, "Running")
+	addPhaseRow(t, s, "recent", 4, old, "Pending")
+	addPhaseRow(t, s, "recent", 5, fresh, "Running")
+
+	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryTTL: time.Hour})
+
+	assert.Equal(t, map[string][]int64{"changed": {2}, "quiet": {3}, "recent": {5}}, phaseSeqs(t, s))
+}
+
+// The row limit keeps each history's newest rows and leaves a history under it alone.
+func TestTheRowLimitKeepsTheNewestRowsOfEachHistory(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	for seq := range int64(5) {
+		addPhaseRow(t, s, "long", seq+1, 0, "Running")
+	}
+	addPhaseRow(t, s, "short", 6, 0, "Running")
+	addPhaseRow(t, s, "short", 7, 0, "Running")
+
+	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryMaxRows: 3})
+
+	assert.Equal(t, map[string][]int64{"long": {3, 4, 5}, "short": {6, 7}}, phaseSeqs(t, s))
+}
+
+// After a reopen with the clock set back, the newer row has the older time. Both limits
+// take the newest by position, so both keep it.
+func TestTheLimitsKeepTheNewestRowByPositionNotTime(t *testing.T) {
+	t.Parallel()
+
+	for name, ret := range map[string]Retention{
+		"rows": {HistoryMaxRows: 1},
+		"age":  {HistoryTTL: time.Hour},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newTestStore(t)
+			addPhaseRow(t, s, "uid-1", 1, 100, "Pending")
+			addPhaseRow(t, s, "uid-1", 2, 90, "Running")
+
+			trimHistory(context.Background(), openFileOf(t, s), ret)
+
+			assert.Equal(t, [][]any{{"Running"}}, rowsOf(t, s, `SELECT phase FROM phase_history`))
+		})
+	}
+}
+
+func TestZeroLimitsTrimNothing(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	addPhaseRow(t, s, "uid-1", 1, 0, "Pending")
+	addPhaseRow(t, s, "uid-1", 2, 0, "Running")
+
+	trimHistory(context.Background(), openFileOf(t, s), Retention{})
+
+	assert.Equal(t, map[string][]int64{"uid-1": {1, 2}}, phaseSeqs(t, s))
+}
+
+// A limit that fails is logged, by its table.
+func TestTheHistoryLimitsWarnOfATrimTheyCannotMake(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	swapTable(t, s, "phase_history", `SELECT 'uid' AS uid, 1 AS seq, 0 AS at`)
+	f := openFileOf(t, s)
+	logs := captureWarnings(f)
+
+	trimHistory(context.Background(), f, Retention{HistoryTTL: time.Hour, HistoryMaxRows: 1})
+
+	assert.Contains(t, logs.String(), "kubestore: phase_history age limit failed")
+	assert.Contains(t, logs.String(), "kubestore: phase_history row limit failed")
+	assert.Contains(t, logs.String(), "kubestore: phase_history end limit failed")
+}
+
+// A table whose limits fail leaves the other tables' to run.
+func TestAFailedHistoryLimitLeavesTheOthersToRun(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, backupKind, backup("uid-1", "1", ready("False", "")), backup("uid-1", "2", ready("True", "")))
+	swapTable(t, s, "phase_history", `SELECT 'uid' AS uid, 1 AS seq, 0 AS at`)
+
+	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryMaxRows: 1})
+
+	assert.Equal(t, [][]any{{"True"}}, rowsOf(t, s, `SELECT status FROM condition_history`))
+}
+
+// openOverPhaseHistory opens cache 1 under ret over a file that already holds two rows of
+// one phase history, and returns once the opening sweep is over.
+func openOverPhaseHistory(t *testing.T, ret Retention) *Store {
+	t.Helper()
+	dir := t.TempDir()
+	seed := NewManager(dir, Retention{})
+	s, err := seed.OpenOrCreate(1)
+	require.NoError(t, err)
+	addPhaseRow(t, s, "uid-1", 1, 0, "Pending")
+	addPhaseRow(t, s, "uid-1", 2, 0, "Running")
+	s.Release()
+	require.NoError(t, seed.Close())
+
+	ret.SizeLimit = gib
+	m := NewManager(dir, ret)
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	news := m.ListenForSizeLimitChanges()
+	t.Cleanup(news.Close)
+	s, err = m.OpenOrCreate(1)
+	require.NoError(t, err)
+	t.Cleanup(s.Release)
+	testutil.Recv(t, news.Chan(), "the opening sweep")
+	return s
+}
+
+// The opening sweep applies the history limits.
+func TestTheOpeningSweepAppliesTheHistoryLimits(t *testing.T) {
+	t.Parallel()
+
+	s := openOverPhaseHistory(t, Retention{HistoryMaxRows: 1, HistorySweepInterval: time.Hour, Interval: time.Hour})
+
+	assert.Equal(t, map[string][]int64{"uid-1": {2}}, phaseSeqs(t, s))
+}
+
+// A sweep a write started leaves the history alone, even with the limits due: a busy
+// cluster wakes the janitor after nearly every commit. The expired delete entry is what says
+// the sweep ran; the limits run before the rest of a sweep, so by then they would have.
+func TestAWokenSweepLeavesTheHistoryLimits(t *testing.T) {
+	t.Parallel()
+
+	s := openOverPhaseHistory(t, Retention{HistoryMaxRows: 1, HistorySweepInterval: time.Nanosecond,
+		DeletesTTL: time.Hour, Interval: time.Hour})
+	addPhaseRow(t, s, "uid-2", 3, 0, "Pending")
+	addPhaseRow(t, s, "uid-2", 4, 0, "Running")
+	addDeleteEntry(t, s, "Pod", "uid-gone", 5, 48*time.Hour)
+
+	openFileOf(t, s).wakeJanitor()
+
+	require.Eventually(t, func() bool { return noRows(s, `SELECT COUNT(*) FROM deletes`) },
+		testutil.Timeout, time.Millisecond, "the woken sweep")
+	assert.Equal(t, map[string][]int64{"uid-1": {2}, "uid-2": {3, 4}}, phaseSeqs(t, s))
+}
+
+// A tick within HistorySweepInterval of the last run leaves the history alone. Nothing wakes
+// the janitor here, so the ticker alone starts the sweep that takes the delete entry.
+func TestATickWithinTheIntervalLeavesTheHistoryLimits(t *testing.T) {
+	t.Parallel()
+
+	s := openOverPhaseHistory(t, Retention{HistoryMaxRows: 1, HistorySweepInterval: time.Hour,
+		DeletesTTL: time.Hour, Interval: time.Millisecond})
+	addPhaseRow(t, s, "uid-2", 3, 0, "Pending")
+	addPhaseRow(t, s, "uid-2", 4, 0, "Running")
+	addDeleteEntry(t, s, "Pod", "uid-gone", 5, 48*time.Hour)
+
+	require.Eventually(t, func() bool { return noRows(s, `SELECT COUNT(*) FROM deletes`) },
+		testutil.Timeout, time.Millisecond, "a ticked sweep")
+	assert.Equal(t, map[string][]int64{"uid-1": {2}, "uid-2": {3, 4}}, phaseSeqs(t, s))
+}
+
+// Once HistorySweepInterval has passed, the next tick applies the limits again.
+func TestATickAfterTheIntervalAppliesTheHistoryLimits(t *testing.T) {
+	t.Parallel()
+
+	s := openOverPhaseHistory(t, Retention{HistoryMaxRows: 1, HistorySweepInterval: time.Millisecond, Interval: time.Millisecond})
+	addPhaseRow(t, s, "uid-2", 3, 0, "Pending")
+	addPhaseRow(t, s, "uid-2", 4, 0, "Running")
+
+	require.Eventually(t, func() bool {
+		return noRows(s, `SELECT COUNT(*) FROM phase_history WHERE seq = 3`)
+	}, testutil.Timeout, time.Millisecond, "a tick past the interval")
+}
+
+// Each condition of an object is a history of its own.
+func TestTheLimitsTakeEachConditionAsAHistory(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	for seq, conditionType := range []string{"Ready", "Ready", "Synced", "Ready"} {
+		addConditionRow(t, s, "uid-1", conditionType, int64(seq+1))
+	}
+
+	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryMaxRows: 2})
+
+	assert.Equal(t, [][]any{{"Ready", int64(2)}, {"Synced", int64(3)}, {"Ready", int64(4)}},
+		rowsOf(t, s, `SELECT type, seq FROM condition_history ORDER BY seq`))
+}
+
+// Each container of a Pod is a history of its own.
+func TestTheLimitsTakeEachContainerAsAHistory(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	for seq, name := range []string{"app", "app", "proxy", "app"} {
+		addContainerRow(t, s, "uid-1", name, int64(seq+1))
+	}
+
+	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryTTL: time.Hour, HistoryMaxRows: 2})
+
+	assert.Equal(t, [][]any{{"proxy", int64(3)}, {"app", int64(4)}},
+		rowsOf(t, s, `SELECT name, seq FROM container_status_history ORDER BY seq`))
+}
+
+// The age limit runs over a cache's whole history, so each finds its old rows through the
+// table's at index and the newer row of each through the history's own.
+func TestTheAgeLimitsSearchTheirIndexes(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	for id, indexes := range map[stmtID][]string{
+		stmtTrimPhaseHistoryByAge:           {"phase_history_at", "phase_history_uid_seq"},
+		stmtTrimConditionHistoryByAge:       {"condition_history_at", "condition_history_uid_type_seq"},
+		stmtTrimContainerStatusHistoryByAge: {"container_status_history_at", "container_status_history_pod_name_seq"},
+		stmtTrimEndedPhaseHistory:           {"phase_history_at", "phase_history_uid_seq"},
+		stmtTrimEndedConditionHistory:       {"condition_history_at", "condition_history_uid_type_seq"},
+	} {
+		plan := queryPlan(t, s, statements[id].Text, int64(0))
+		for _, index := range indexes {
+			assert.Regexp(t, `SEARCH \S+ USING (COVERING )?INDEX `+index+` `, plan)
+		}
+	}
+}
+
+// One run of the history limits over an aged cache: every history's only row is older than
+// the TTL, so neither limit can delete anything and each run reads what a quiet cache's
+// would. The setup also reports a row's size on disk, its indexes included.
+func BenchmarkTrimHistory(b *testing.B) {
+	const histories = 100_000
+	m := NewManager(b.TempDir(), Retention{})
+	defer m.Close()
+	s, err := m.OpenOrCreate(1)
+	require.NoError(b, err)
+	defer s.Release()
+	f, err := s.file()
+	require.NoError(b, err)
+	ctx := context.Background()
+
+	old := time.Now().Add(-60 * 24 * time.Hour).UnixMilli()
+	for _, table := range []struct{ name, insert string }{
+		{"phase_history", `INSERT INTO phase_history (uid, seq, at, phase)
+			SELECT printf('%036d', i), i, ?2, 'Running' FROM n`},
+		{"condition_history", `INSERT INTO condition_history (uid, type, seq, at, status, reason, removed)
+			SELECT printf('%036d', i), 'ContainersReady', i, ?2, 'True', NULL, 0 FROM n`},
+		{"container_status_history", `INSERT INTO container_status_history (pod_uid, name, seq, at, state,
+			reason, exit_code, ready, restarts, last_reason, last_exit_code, running_image, image_id, container_id)
+			SELECT printf('%036d', i), 'api', i, ?2, 'running', NULL, NULL, 1, 3, 'OOMKilled', 137,
+			       'registry.example.com/team/api:v1.42.7',
+			       'registry.example.com/team/api@sha256:' || printf('%064d', i),
+			       'containerd://' || printf('%064d', i) FROM n`},
+	} {
+		before := pageBytes(b, f)
+		_, err := f.db.ExecContext(ctx, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1) `+
+			table.insert, histories, old)
+		require.NoError(b, err)
+		b.Logf("%s: %.0f bytes a row", table.name, float64(pageBytes(b, f)-before)/histories)
+	}
+
+	for name, ret := range map[string]Retention{
+		"age":  {HistoryTTL: 30 * 24 * time.Hour},
+		"rows": {HistoryMaxRows: 100},
+	} {
+		b.Run(name, func(b *testing.B) {
+			for b.Loop() {
+				trimHistory(ctx, f, ret)
+			}
+		})
+	}
+}
+
+// pageBytes is the size of f's pages in use.
+func pageBytes(b *testing.B, f *file) int64 {
+	b.Helper()
+	var pages, free, size int64
+	require.NoError(b, f.db.QueryRow(`PRAGMA page_count`).Scan(&pages))
+	require.NoError(b, f.db.QueryRow(`PRAGMA freelist_count`).Scan(&free))
+	require.NoError(b, f.db.QueryRow(`PRAGMA page_size`).Scan(&size))
+	return (pages - free) * size
+}
+
+// A history that ends in a removal past the age limit goes whole: a resource that names a new
+// condition type per operation would otherwise keep a row per operation for its life. One
+// whose thing is still there, or went away recently, keeps its newest row. The newest row
+// decides alone: after a clock set back, the removal can have the smaller at, and a row
+// before it left behind would read as the current state.
+func TestTheAgeLimitTakesAHistoryThatEndedInARemoval(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	old, fresh := time.Now().Add(-48*time.Hour).UnixMilli(), time.Now().UnixMilli()
+	for _, r := range []struct {
+		conditionType string
+		seq, at       int64
+		removed       int
+	}{
+		{"Op1", 1, old, 0}, {"Op1", 2, old, 1},
+		{"Op2", 3, old, 0}, {"Op2", 4, old, 1},
+		{"Op3", 5, old, 0},
+		{"Op4", 6, old, 0}, {"Op4", 7, fresh, 1},
+		{"Op5", 8, fresh, 0}, {"Op5", 9, old, 1},
+	} {
+		_, err := db(t, s).ExecContext(context.Background(),
+			`INSERT INTO condition_history (uid, type, seq, at, removed) VALUES ('uid-1', ?, ?, ?, ?)`,
+			r.conditionType, r.seq, r.at, r.removed)
+		require.NoError(t, err)
+	}
+	addPhaseRow(t, s, "uid-gone", 8, old, "Running")
+	addPhaseRow(t, s, "uid-back", 10, fresh, "Running")
+	_, err := db(t, s).ExecContext(context.Background(),
+		`INSERT INTO phase_history (uid, seq, at, phase) VALUES ('uid-gone', 9, ?, NULL), ('uid-back', 11, ?, NULL)`, old, old)
+	require.NoError(t, err)
+
+	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryTTL: time.Hour})
+
+	assert.Equal(t, [][]any{{"Op3", int64(5)}, {"Op4", int64(7)}},
+		rowsOf(t, s, `SELECT type, seq FROM condition_history ORDER BY seq`))
+	assert.Empty(t, rowsOf(t, s, `SELECT seq FROM phase_history`))
 }

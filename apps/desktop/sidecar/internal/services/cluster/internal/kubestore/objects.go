@@ -16,6 +16,7 @@ package kubestore
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -45,6 +46,13 @@ type objectRow struct {
 	// Pod says the body is a core Pod, whose containers are written with it.
 	Pod        bool
 	Containers []containerRow
+	// Conditions are the body's status.conditions, written with it for every kind.
+	Conditions []conditionRow
+	// conditionsJSON and containersJSON are Conditions and Containers as the statements
+	// bind them, `[]` for none, marshalled once for the statements that share them.
+	conditionsJSON, containersJSON string
+	// bodyHash is RawJSON's SHA-256, which a write compares with the stored body's.
+	bodyHash []byte
 	// Referring says the body's kind can make references, which are written with it.
 	Referring bool
 	Refs      []refRow
@@ -86,6 +94,9 @@ func projectObject(u *unstructured.Unstructured) (objectRow, error) {
 	if err != nil {
 		return objectRow{}, fmt.Errorf("%w: %w", errUnprojectable, err)
 	}
+	// SHA-256, not a cheaper hash: the body is the cluster's to choose, and a collision
+	// someone made would keep a stale body in the cache.
+	bodyHash := sha256.Sum256(rawJSON)
 
 	row := objectRow{
 		UID:             uid,
@@ -94,9 +105,11 @@ func projectObject(u *unstructured.Unstructured) (objectRow, error) {
 		ResourceVersion: u.GetResourceVersion(),
 		Generation:      u.GetGeneration(),
 		RawJSON:         rawJSON,
+		bodyHash:        bodyHash[:],
 		Labels:          u.GetLabels(),
 		Pod:             isCorePod(u),
 		Containers:      containersOf(sanitized),
+		Conditions:      conditionsOf(sanitized),
 		Referring:       refersByKind(u),
 		Refs:            refsOf(sanitized),
 		Selecting:       selectsByKind(u),
@@ -108,8 +121,15 @@ func projectObject(u *unstructured.Unstructured) (objectRow, error) {
 		row.CreatedAt = ts.UnixMilli()
 	}
 	// Read the ORIGINAL body, not the sanitized copy, whose redaction and strips could
-	// drop a field a reading depends on.
-	row.status = extractStatus(u)
+	// drop a field a reading depends on. The conditions are the sanitized copy's, which
+	// keeps status.conditions whole.
+	row.status = extractStatus(u, row.Conditions)
+	if row.conditionsJSON, err = rowsJSON(row.Conditions); err != nil { // coverage:ignore plain values always marshal
+		return objectRow{}, fmt.Errorf("%w: %w", errUnprojectable, err)
+	}
+	if row.containersJSON, err = rowsJSON(row.Containers); err != nil { // coverage:ignore plain values always marshal
+		return objectRow{}, fmt.Errorf("%w: %w", errUnprojectable, err)
+	}
 	for _, ref := range u.GetOwnerReferences() {
 		if ref.UID == "" {
 			continue
@@ -238,7 +258,23 @@ func redact(u *unstructured.Unstructured, r redaction) {
 // ownerReference must lose the row too. Both tables are uid-keyed, so it is a point
 // lookup.
 func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp writeStamp) error {
-	if err := recordStatusTransition(ctx, st, row, stamp.at); err != nil {
+	// A relist rewrites every object, and most come back as the body the cache holds: only
+	// the stamp the prune reads moves.
+	touched, err := st.Exec(ctx, stmtTouchUnchangedObject,
+		row.UID, stamp.at, row.bodyHash, k.APIVersion, k.Kind, writerVersion)
+	if err != nil {
+		return err
+	}
+	n, err := touched.RowsAffected()
+	if err != nil { // coverage:ignore SQLite always counts the rows an UPDATE changed
+		return err
+	}
+	if n == 1 {
+		return nil
+	}
+
+	// First: each history compares against the rows the statements below replace.
+	if err := recordHistory(ctx, st, row, stamp); err != nil {
 		return err
 	}
 	rawJSON, err := compressRaw(row.RawJSON)
@@ -248,8 +284,9 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 	_, err = st.Exec(ctx, stmtUpsertObject,
 		row.UID, k.APIVersion, k.Kind, row.Namespace, row.Name,
 		row.ResourceVersion, row.Generation, row.CreatedAt, stamp.at, rawJSON,
-		nullIfEmpty(row.status.Summary), row.status.Ready, row.status.Total,
-		row.status.Restart, nullIfEmpty(row.status.Host), stamp.seq, stamp.at,
+		nullIfEmpty(row.status.Phase), row.status.Ready, row.status.Total,
+		row.status.Restart, nullIfEmpty(row.status.NodeName), stamp.seq, stamp.wall,
+		writerVersion, row.bodyHash,
 	)
 	if err != nil {
 		return err
@@ -297,6 +334,15 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 		}
 	}
 
+	if _, err := st.Exec(ctx, stmtDeleteConditionsOfObject, row.UID); err != nil {
+		return err
+	}
+	if len(row.Conditions) > 0 {
+		if _, err := st.Exec(ctx, stmtInsertConditions, row.UID, row.conditionsJSON); err != nil {
+			return err
+		}
+	}
+
 	// Like the containers, written only for the kinds that can have them.
 	if row.Referring {
 		if err := writeRefs(ctx, st, row); err != nil {
@@ -313,32 +359,13 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 		if _, err := st.Exec(ctx, stmtDeleteContainersOfPod, row.UID); err != nil {
 			return err
 		}
-		// The same guard as the labels': no containers marshals to `null`.
 		if len(row.Containers) > 0 {
-			containersJSON, err := json.Marshal(row.Containers)
-			if err != nil { // coverage:ignore plain values always marshal
-				return err
-			}
-			if _, err := st.Exec(ctx, stmtInsertContainers, row.UID, string(containersJSON)); err != nil {
+			if _, err := st.Exec(ctx, stmtInsertContainers, row.UID, row.containersJSON); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
-}
-
-// recordStatusTransition appends to the status timeline only when the summary CHANGED —
-// a relist rewrites every row, so an unconditional insert would bury real transitions
-// under a copy of the collection each resync. The guard is a NOT EXISTS on the caller's
-// transaction rather than a separate read; this is the hottest path in the store. A
-// summaryless kind records nothing.
-func recordStatusTransition(ctx context.Context, st stmts, row objectRow, now int64) error {
-	if row.status.Summary == "" {
-		return nil
-	}
-	_, err := st.Exec(ctx, stmtInsertStatusTransition,
-		row.UID, now, row.status.Summary, row.UID, row.status.Summary)
-	return err
 }
 
 // cascadeTables are the per-object side tables, as the pair of statements that clears
@@ -359,7 +386,10 @@ var cascadeTables = []struct {
 	{stmtDeleteSelectorTermsOfObject, stmtDeleteSelectorTermsOfObjects},
 	{stmtDeleteOwnerRefsOfChild, stmtDeleteOwnerRefsOfChildren},
 	{stmtDeleteOwnerRefsOwnedBy, stmtDeleteOwnerRefsOwnedByAny},
-	{stmtDeleteStatusHistoryOfObject, stmtDeleteStatusHistoryOfObjects},
+	{stmtDeletePhaseHistoryOfObject, stmtDeletePhaseHistoryOfObjects},
+	{stmtDeleteConditionsOfObject, stmtDeleteConditionsOfObjects},
+	{stmtDeleteConditionHistoryOfObject, stmtDeleteConditionHistoryOfObjects},
+	{stmtDeleteContainerStatusHistoryOfPod, stmtDeleteContainerStatusHistoryOfPods},
 }
 
 // deleteObjectRow removes one object and its edges; the objects delete fires the
@@ -419,6 +449,22 @@ func sweepObjects(ctx context.Context, st stmts, k Kind, mark int64, stamp write
 	}
 	return len(uids), nil
 }
+
+// rowsJSON is rows as the one JSON array a statement binds, `[]` for none: a nil slice
+// marshals to `null`, and json_each('null') yields one all-NULL row.
+func rowsJSON[T any](rows []T) (string, error) {
+	if len(rows) == 0 {
+		return "[]", nil
+	}
+	b, err := json.Marshal(rows)
+	return string(b), err
+}
+
+// writerVersion is the version of what a write derives from a body: the objects columns
+// and the side tables. It is not the release's version: bump it only when that derivation
+// changes, so a relist rewrites each object whose rows an older build wrote, though its body
+// has not moved.
+const writerVersion = 1
 
 // nullIfEmpty writes NULL for an empty string, so an absent reading reads as absence
 // rather than as a value of "".

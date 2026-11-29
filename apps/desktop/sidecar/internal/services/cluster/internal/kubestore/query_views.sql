@@ -18,11 +18,11 @@ SELECT o.uid,
        o.changed_at,
        o.generation,
        o.resource_version,
-       o.status_summary AS status,
+       o.phase,
        o.ready_count AS ready,
        o.total_count AS total,
        o.restart_count AS restarts,
-       o.host AS node,
+       o.node_name,
        (SELECT r.owner_uid FROM main.owner_refs r
          WHERE r.child_uid = o.uid AND r.is_controller = 1) AS owner_uid,
        (SELECT json_group_object(l.key, l.value) FROM main.labels l WHERE l.uid = o.uid) AS labels,
@@ -120,8 +120,19 @@ SELECT e.rowid AS rowid,
        body(e.raw_json) AS body
 FROM main.events e;
 
-CREATE TEMP VIEW status_history AS
-SELECT uid, at, summary AS status FROM main.status_history;
+CREATE TEMP VIEW phase_history AS
+SELECT uid, seq, at, phase FROM main.phase_history;
+
+CREATE TEMP VIEW conditions AS
+SELECT uid, type, status, reason, transitioned_at FROM main.conditions;
+
+CREATE TEMP VIEW condition_history AS
+SELECT uid, type, seq, at, status, reason, removed FROM main.condition_history;
+
+CREATE TEMP VIEW container_status_history AS
+SELECT pod_uid, name, seq, at, state, reason, exit_code, ready, restarts, last_reason,
+       last_exit_code, running_image, image_id, container_id
+FROM main.container_status_history;
 
 CREATE TEMP VIEW kinds AS
 SELECT k.api_version,

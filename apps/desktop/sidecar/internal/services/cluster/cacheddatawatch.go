@@ -58,8 +58,9 @@ type changesRead[T any] func(ctx context.Context, s *kubestore.Store, since int6
 // read it, and how a row becomes a frame.
 //
 // Every row type is comparable — the reads serve identity, never a body — so the diff is
-// ==. For objects that is (uid, resourceVersion) in effect, since the server moves the
-// resourceVersion on every write and the rest of the row is immutable per uid.
+// ==. For objects that is (uid, resourceVersion, writeSeq) in effect: the server moves the
+// resourceVersion on every write, writeSeq moves on a body changed under one version, and
+// the rest of the row is immutable per uid.
 type cachedDataWatchSpec[T comparable, F any] struct {
 	stores  cachedDataWatchStores
 	cacheID int64

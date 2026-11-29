@@ -457,3 +457,25 @@ func TestKindsReportsAReadThatFailsMidway(t *testing.T) {
 
 	assert.Error(t, err)
 }
+
+// A watch that falls back to a full read diffs the rows it reads, so a body that changed
+// under one resourceVersion, as a CRD's conversion can make it, must read as a different row.
+func TestAnObjectRowChangesWithItsBodyUnderOneVersion(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	require.NoError(t, s.SyncKinds(ctx, []KindRow{podRow}, true, 7))
+	applyAll(t, s, podKind, podWith("uid-1", nil, map[string]any{"app": "api"}))
+	before, _, err := s.ObjectsWithCursor(ctx, podKind.APIVersion, podKind.Resource)
+	require.NoError(t, err)
+
+	relist(t, s, podWith("uid-1", nil, map[string]any{"app": "web"}))
+	after, _, err := s.ObjectsWithCursor(ctx, podKind.APIVersion, podKind.Resource)
+	require.NoError(t, err)
+
+	require.Len(t, before, 1)
+	require.Len(t, after, 1)
+	assert.Equal(t, before[0].ResourceVersion, after[0].ResourceVersion)
+	assert.NotEqual(t, before[0], after[0])
+}

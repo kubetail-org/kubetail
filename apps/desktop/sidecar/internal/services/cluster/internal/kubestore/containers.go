@@ -20,25 +20,29 @@ import "k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 // status joined by name. The JSON names are the columns, since the rows bind as one JSON
 // argument; a nil is a field the body did not say.
 type containerRow struct {
-	Init            int      `json:"init"`
-	Position        int      `json:"position"`
-	Name            string   `json:"name"`
-	Sidecar         int      `json:"sidecar"`
-	Image           *string  `json:"image"`
-	ImageID         *string  `json:"image_id"`
-	ContainerID     *string  `json:"container_id"`
-	Ready           *int     `json:"ready"`
-	Restarts        *int64   `json:"restarts"`
-	State           *string  `json:"state"`
-	Reason          *string  `json:"reason"`
-	ExitCode        *int64   `json:"exit_code"`
-	LastReason      *string  `json:"last_reason"`
-	LastExitCode    *int64   `json:"last_exit_code"`
-	LastContainerID *string  `json:"last_container_id"`
-	CPURequest      *float64 `json:"cpu_request"`
-	CPULimit        *float64 `json:"cpu_limit"`
-	MemoryRequest   *float64 `json:"memory_request"`
-	MemoryLimit     *float64 `json:"memory_limit"`
+	Init            int     `json:"init"`
+	Position        int     `json:"position"`
+	Name            string  `json:"name"`
+	Sidecar         int     `json:"sidecar"`
+	Image           *string `json:"image"`
+	ImageID         *string `json:"image_id"`
+	ContainerID     *string `json:"container_id"`
+	Ready           *int    `json:"ready"`
+	Restarts        *int64  `json:"restarts"`
+	State           *string `json:"state"`
+	Reason          *string `json:"reason"`
+	ExitCode        *int64  `json:"exit_code"`
+	LastReason      *string `json:"last_reason"`
+	LastExitCode    *int64  `json:"last_exit_code"`
+	LastContainerID *string `json:"last_container_id"`
+	// RunningImage is the image the instance runs, as the kubelet reports it, which lags
+	// a change to Image until the next instance starts. The history keeps it; the
+	// containers table does not.
+	RunningImage  *string  `json:"running_image"`
+	CPURequest    *float64 `json:"cpu_request"`
+	CPULimit      *float64 `json:"cpu_limit"`
+	MemoryRequest *float64 `json:"memory_request"`
+	MemoryLimit   *float64 `json:"memory_limit"`
 }
 
 // containersOf reads a core Pod's containers, init containers first, each in spec order.
@@ -108,6 +112,7 @@ func readStatus(row *containerRow, st map[string]any) {
 	}
 	row.Restarts = nestedInt64Ptr(st, "restartCount")
 	row.ImageID = nestedStringPtr(st, "imageID")
+	row.RunningImage = nestedStringPtr(st, "image")
 	for _, state := range containerStates {
 		if _, ok, _ := unstructured.NestedFieldNoCopy(st, "state", state); ok {
 			row.State = &state
@@ -155,10 +160,11 @@ func isCorePod(u *unstructured.Unstructured) bool {
 	return u.GetAPIVersion() == "v1" && u.GetKind() == "Pod"
 }
 
-// nestedStringPtr is the string at fields, or nil where there is none.
+// nestedStringPtr is the string at fields, or nil where there is none. An empty string is
+// none too: the kubelet sends "" for an id it does not know yet, which is not a change.
 func nestedStringPtr(m map[string]any, fields ...string) *string {
 	s, ok, err := unstructured.NestedString(m, fields...)
-	if !ok || err != nil {
+	if !ok || err != nil || s == "" {
 		return nil
 	}
 	return &s

@@ -1062,8 +1062,8 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 		CREATE TABLE cluster_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 		CREATE TABLE objects(uid TEXT PRIMARY KEY, api_version TEXT, kind TEXT, namespace TEXT,
 			name TEXT, resource_version TEXT, generation INT, created_at INT, updated_at INT,
-			status_summary TEXT, ready_count INT, total_count INT, restart_count INT, host TEXT,
-			write_seq INT, changed_at INT, raw_json BLOB);
+			phase TEXT, ready_count INT, total_count INT, restart_count INT, node_name TEXT,
+			write_seq INT, changed_at INT, writer_version INT, body_hash BLOB, raw_json BLOB);
 		CREATE TABLE owner_refs(child_uid TEXT, owner_uid TEXT, is_controller INT,
 			PRIMARY KEY(child_uid, owner_uid));
 		CREATE TABLE labels(uid TEXT, key TEXT, value TEXT, PRIMARY KEY(uid, key));
@@ -1077,7 +1077,14 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 		CREATE TABLE selectors(uid TEXT PRIMARY KEY, namespace TEXT);
 		CREATE TABLE selector_terms(uid TEXT, term INT, key TEXT, op TEXT, vals TEXT,
 			PRIMARY KEY(uid, term));
-		CREATE TABLE status_history(uid TEXT, at INT, summary TEXT);
+		CREATE TABLE conditions(uid TEXT, type TEXT, status TEXT, reason TEXT, transitioned_at INT,
+			PRIMARY KEY(uid, type));
+		CREATE TABLE condition_history(uid TEXT, type TEXT, seq INT, at INT, status TEXT,
+			reason TEXT, removed INT);
+		CREATE TABLE container_status_history(pod_uid TEXT, name TEXT, seq INT, at INT,
+			state TEXT, reason TEXT, exit_code INT, ready INT, restarts INT, last_reason TEXT,
+			last_exit_code INT, running_image TEXT, image_id TEXT, container_id TEXT);
+		CREATE TABLE phase_history(uid TEXT, seq INT, at INT, phase TEXT);
 		CREATE TABLE deletes(seq INT, api_version TEXT, kind TEXT, uid TEXT, at INT);
 		CREATE TABLE events(uid TEXT PRIMARY KEY, involved_uid TEXT, involved_kind TEXT,
 			involved_ns TEXT, involved_name TEXT, type TEXT, reason TEXT, message TEXT,

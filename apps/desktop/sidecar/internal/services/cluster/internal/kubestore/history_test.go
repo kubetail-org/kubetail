@@ -1,0 +1,639 @@
+// Copyright 2024 The Kubetail Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package kubestore
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/watch"
+)
+
+// phaseHistory is uid's phase history in order, a NULL phase one that went away.
+func phaseHistory(t *testing.T, s *Store, uid string) [][]any {
+	t.Helper()
+	return rowsOf(t, s, `SELECT phase FROM phase_history WHERE uid = ? ORDER BY seq`, uid)
+}
+
+// podInPhase is pod uid at resourceVersion rv in phase, or with no phase when it is empty.
+func podInPhase(uid, rv, phase string) *unstructured.Unstructured {
+	u := pod(uid, "api-0", rv)
+	if phase == "" {
+		unstructured.RemoveNestedField(u.Object, "status", "phase")
+	} else {
+		u.Object["status"].(map[string]any)["phase"] = phase
+	}
+	return u
+}
+
+func TestThePhaseFirstSeenAddsARow(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, podKind, podInPhase("uid-1", "1", "Running"))
+
+	assert.Equal(t, [][]any{{"Running"}}, phaseHistory(t, s, "uid-1"))
+}
+
+func TestAChangedPhaseAddsARow(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, podKind, podInPhase("uid-1", "1", "Pending"), podInPhase("uid-1", "2", "Running"))
+
+	assert.Equal(t, [][]any{
+		{"Pending"},
+		{"Running"},
+	}, phaseHistory(t, s, "uid-1"))
+}
+
+// A relist rewrites every object, so a rewrite that changes nothing must add nothing.
+func TestARewriteOfTheSamePhaseAddsNoRow(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	applyAll(t, s, podKind, podInPhase("uid-1", "1", "Running"), podInPhase("uid-1", "2", "Running"))
+	session := beginReplace(t, s, podKind)
+	require.NoError(t, session.WritePage(ctx, []*unstructured.Unstructured{podInPhase("uid-1", "2", "Running")}))
+	_, err := session.Commit(ctx, "2")
+	require.NoError(t, err)
+
+	assert.Len(t, phaseHistory(t, s, "uid-1"), 1)
+}
+
+// A phase that goes away is a row of its own, with no phase, and its return is another.
+func TestAPhaseThatGoesAwayIsARowWithNoPhase(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, podKind,
+		podInPhase("uid-1", "1", "Running"), podInPhase("uid-1", "2", ""), podInPhase("uid-1", "3", "Running"))
+
+	assert.Equal(t, [][]any{
+		{"Running"},
+		{nil},
+		{"Running"},
+	}, phaseHistory(t, s, "uid-1"))
+}
+
+func TestAnObjectWithNoPhaseHasNoPhaseHistory(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, podKind, podInPhase("uid-1", "1", ""), podInPhase("uid-1", "2", ""))
+
+	assert.Empty(t, phaseHistory(t, s, "uid-1"))
+}
+
+// Each write takes the next seq, so two changes to one history come back in the order they
+// were written, whatever the clock read.
+func TestEachHistoryOrdersItsRowsByTheirWrites(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	openFileOf(t, s).now = func() int64 { return 1000 }
+	first := podWithStatuses("uid-1", "1", ctr{name: "app", status: waiting("ContainerCreating", 0)})
+	first.Object["status"].(map[string]any)["phase"] = "Pending"
+	first.Object["status"].(map[string]any)["conditions"] = []any{ready("False", "")}
+	second := podWithStatuses("uid-1", "2", ctr{name: "app", status: running(true, 0)})
+	second.Object["status"].(map[string]any)["conditions"] = []any{ready("True", "")}
+	applyAll(t, s, podKind, first, second)
+
+	for table, query := range map[string]string{
+		"phase_history":            `SELECT seq, phase FROM phase_history ORDER BY seq`,
+		"condition_history":        `SELECT seq, status FROM condition_history ORDER BY seq`,
+		"container_status_history": `SELECT seq, state FROM container_status_history ORDER BY seq`,
+	} {
+		rows := rowsOf(t, s, query)
+		require.Len(t, rows, 2, table)
+		assert.Less(t, rows[0][0].(int64), rows[1][0].(int64), table)
+		assert.Equal(t, map[string][]any{
+			"phase_history":            {"Pending", "Running"},
+			"condition_history":        {"False", "True"},
+			"container_status_history": {"waiting", "running"},
+		}[table], column(rows, 1), table)
+	}
+}
+
+// statusTables names each table that holds an object's conditions or one of its
+// histories, by the column that holds the object's uid.
+var statusTables = map[string]string{
+	"phase_history":     "uid",
+	"conditions":        "uid",
+	"condition_history": "uid",
+	// Of the Pod alone: kept-dep is no Pod.
+	"container_status_history": "pod_uid",
+}
+
+// statusRowsOf counts uid's rows in each of statusTables.
+func statusRowsOf(t *testing.T, s *Store, uid string) map[string]int {
+	t.Helper()
+	out := map[string]int{}
+	for table, column := range statusTables {
+		out[table] = countRows(t, s, `SELECT COUNT(*) FROM `+table+` WHERE `+column+` = ?`, uid)
+	}
+	return out
+}
+
+// A delete, the relist prune and a cleared kind each take the object's conditions and
+// history with it, and leave another object's alone.
+func TestConditionsAndHistoryGoWithTheirObject(t *testing.T) {
+	t.Parallel()
+
+	for name, remove := range map[string]func(t *testing.T, s *Store){
+		"delete": func(t *testing.T, s *Store) {
+			require.NoError(t, s.ApplyChange(context.Background(), podKind, watch.Deleted, templatePod("v1", "gone")))
+		},
+		"prune": func(t *testing.T, s *Store) {
+			session := beginReplace(t, s, podKind)
+			require.NoError(t, session.WritePage(context.Background(), []*unstructured.Unstructured{templatePod("v1", "kept")}))
+			_, err := session.Commit(context.Background(), "9")
+			require.NoError(t, err)
+		},
+		"clear": func(t *testing.T, s *Store) {
+			require.NoError(t, s.ClearKind(context.Background(), podKind))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newTestStore(t)
+			applyAll(t, s, podKind, templatePod("v1", "gone"))
+			applyAll(t, s, deploymentKind, obj(map[string]any{
+				"apiVersion": "apps/v1", "kind": "Deployment",
+				"metadata": map[string]any{"uid": "kept-dep", "name": "api", "resourceVersion": "1"},
+				"status":   map[string]any{"phase": "Odd", "conditions": []any{map[string]any{"type": "Available", "status": "True"}}},
+			}))
+			for table, n := range statusRowsOf(t, s, "gone") {
+				require.NotZero(t, n, table)
+			}
+
+			remove(t, s)
+
+			for table, n := range statusRowsOf(t, s, "gone") {
+				assert.Zero(t, n, table)
+			}
+			for table, n := range statusRowsOf(t, s, "kept-dep") {
+				if table != "container_status_history" {
+					assert.NotZero(t, n, table)
+				}
+			}
+		})
+	}
+}
+
+// conditionHistory is the history of uid's condition conditionType in order: status,
+// reason, removed.
+func conditionHistory(t *testing.T, s *Store, uid, conditionType string) [][]any {
+	t.Helper()
+	return rowsOf(t, s, `SELECT status, reason, removed FROM condition_history
+		WHERE uid = ? AND type = ? ORDER BY seq`, uid, conditionType)
+}
+
+// ready is a Ready condition with status and, when set, reason.
+func ready(status, reason string) map[string]any {
+	c := map[string]any{"type": "Ready", "status": status, "lastTransitionTime": "2026-09-27T10:00:00Z"}
+	if reason != "" {
+		c["reason"] = reason
+	}
+	return c
+}
+
+func TestEachConditionFirstSeenAddsARow(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, backupKind, backup("uid-1", "1", ready("True", ""), map[string]any{"type": "Synced"}))
+
+	assert.Equal(t, [][]any{{"True", nil, int64(0)}}, conditionHistory(t, s, "uid-1", "Ready"))
+	assert.Equal(t, [][]any{{nil, nil, int64(0)}}, conditionHistory(t, s, "uid-1", "Synced"),
+		"a condition with no status is present")
+}
+
+// A change of status or of reason alone adds a row; a change of the time alone does not,
+// since Kubernetes moves it on a status change only.
+func TestAConditionsStatusOrReasonChangeAddsARow(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	moved := ready("False", "Unreachable")
+	moved["lastTransitionTime"] = "2026-09-27T12:00:00Z"
+	applyAll(t, s, backupKind,
+		backup("uid-1", "1", ready("True", "")),
+		backup("uid-1", "2", ready("False", "Unhealthy")),
+		backup("uid-1", "3", ready("False", "Unreachable")),
+		backup("uid-1", "4", moved))
+
+	assert.Equal(t, [][]any{
+		{"True", nil, int64(0)},
+		{"False", "Unhealthy", int64(0)},
+		{"False", "Unreachable", int64(0)},
+	}, conditionHistory(t, s, "uid-1", "Ready"))
+}
+
+func TestARewriteOfTheSameConditionsAddsNoRow(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, backupKind, backup("uid-1", "1", ready("True", "")), backup("uid-1", "2", ready("True", "")))
+
+	assert.Len(t, conditionHistory(t, s, "uid-1", "Ready"), 1)
+}
+
+func TestARemovedConditionIsMarkedAndItsReturnIsNot(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, backupKind,
+		backup("uid-1", "1", ready("True", "")), backup("uid-1", "2"), backup("uid-1", "3", ready("True", "")))
+
+	assert.Equal(t, [][]any{
+		{"True", nil, int64(0)},
+		{nil, nil, int64(1)},
+		{"True", nil, int64(0)},
+	}, conditionHistory(t, s, "uid-1", "Ready"))
+}
+
+// A condition that first appears on an object the cache already holds is a row of its own.
+func TestAConditionAddedLaterAddsARow(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, backupKind, backup("uid-1", "1"), backup("uid-1", "2", ready("True", "")))
+
+	assert.Equal(t, [][]any{{"True", nil, int64(0)}}, conditionHistory(t, s, "uid-1", "Ready"))
+}
+
+func TestAnObjectWithNoConditionsHasNoConditionHistory(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, backupKind, backup("uid-1", "1"), backup("uid-1", "2"))
+
+	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM condition_history`))
+}
+
+// A type listed twice is one condition, its last entry.
+func TestARepeatedConditionTypeIsWrittenOnce(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, backupKind, backup("uid-1", "1", ready("False", ""), ready("True", "")))
+
+	assert.Equal(t, [][]any{{"True", nil, int64(0)}}, conditionHistory(t, s, "uid-1", "Ready"))
+	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM conditions WHERE uid = 'uid-1'`))
+}
+
+// A custom resource's boolean status is no status.
+func TestABooleanConditionStatusIsStoredAsNone(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, backupKind, backup("uid-1", "1", map[string]any{"type": "Ready", "status": true}))
+
+	assert.Equal(t, [][]any{{nil}}, rowsOf(t, s, `SELECT status FROM conditions WHERE uid = 'uid-1'`))
+	assert.Equal(t, [][]any{{nil, nil, int64(0)}}, conditionHistory(t, s, "uid-1", "Ready"))
+}
+
+// containerHistory is the history of pod uid's container name in order: state, reason,
+// exit_code, ready, restarts, last_reason, last_exit_code.
+func containerHistory(t *testing.T, s *Store, uid, name string) [][]any {
+	t.Helper()
+	return rowsOf(t, s, `SELECT state, reason, exit_code, ready, restarts, last_reason, last_exit_code
+		FROM container_status_history WHERE pod_uid = ? AND name = ? ORDER BY seq`, uid, name)
+}
+
+// ctr is one container of a Pod: its name, and its status unless status is nil.
+type ctr struct {
+	name   string
+	init   bool
+	status map[string]any
+}
+
+// podWithStatuses is Pod uid at resourceVersion rv with containers.
+func podWithStatuses(uid, rv string, containers ...ctr) *unstructured.Unstructured {
+	spec := map[string]any{}
+	status := map[string]any{"phase": "Running"}
+	for _, c := range containers {
+		field, statusField := "containers", "containerStatuses"
+		if c.init {
+			field, statusField = "initContainers", "initContainerStatuses"
+		}
+		entry := map[string]any{"image": "app:1"}
+		if c.name != "" {
+			entry["name"] = c.name
+		}
+		spec[field] = append(asSlice(spec[field]), entry)
+		if c.status != nil {
+			c.status["name"] = c.name
+			status[statusField] = append(asSlice(status[statusField]), c.status)
+		}
+	}
+	return obj(map[string]any{
+		"apiVersion": "v1", "kind": "Pod",
+		"metadata": map[string]any{"uid": uid, "name": "api-0", "namespace": "prod", "resourceVersion": rv},
+		"spec":     spec, "status": status,
+	})
+}
+
+// asSlice is v as a slice, or an empty one for nil.
+func asSlice(v any) []any {
+	s, _ := v.([]any)
+	return s
+}
+
+// running, waiting and terminated are a container's status in that state, ready or not,
+// after restarts, with the previous run ended by last (a reason and an exit code) if set.
+func running(ready bool, restarts int64, last ...any) map[string]any {
+	return containerStatus(map[string]any{"running": map[string]any{}}, ready, restarts, last)
+}
+
+func waiting(reason string, restarts int64, last ...any) map[string]any {
+	return containerStatus(map[string]any{"waiting": map[string]any{"reason": reason}}, false, restarts, last)
+}
+
+func terminated(reason string, exitCode, restarts int64, last ...any) map[string]any {
+	return containerStatus(map[string]any{"terminated": map[string]any{"reason": reason, "exitCode": exitCode}},
+		false, restarts, last)
+}
+
+func containerStatus(state map[string]any, ready bool, restarts int64, last []any) map[string]any {
+	st := map[string]any{"state": state, "ready": ready, "restartCount": restarts}
+	if len(last) == 2 {
+		st["lastState"] = map[string]any{"terminated": map[string]any{"reason": last[0], "exitCode": last[1]}}
+	}
+	return st
+}
+
+func TestEachContainerFirstSeenAddsARow(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, podKind, podWithStatuses("uid-1", "1", ctr{name: "app", status: running(true, 0)}))
+
+	assert.Equal(t, [][]any{{"running", nil, nil, int64(1), int64(0), nil, nil}},
+		containerHistory(t, s, "uid-1", "app"))
+}
+
+// The spec's example: killed for its memory, restarted, then held in a crash loop.
+func TestACrashLoopIsInTheContainersHistory(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, podKind,
+		podWithStatuses("uid-1", "1", ctr{name: "app", status: running(true, 0)}),
+		podWithStatuses("uid-1", "2", ctr{name: "app", status: running(true, 1, "OOMKilled", int64(137))}),
+		podWithStatuses("uid-1", "3", ctr{name: "app", status: waiting("CrashLoopBackOff", 1, "OOMKilled", int64(137))}),
+		podWithStatuses("uid-1", "4", ctr{name: "app", status: waiting("CrashLoopBackOff", 1, "OOMKilled", int64(137))}))
+
+	assert.Equal(t, [][]any{
+		{"running", nil, nil, int64(1), int64(0), nil, nil},
+		{"running", nil, nil, int64(1), int64(1), "OOMKilled", int64(137)},
+		{"waiting", "CrashLoopBackOff", nil, int64(0), int64(1), "OOMKilled", int64(137)},
+	}, containerHistory(t, s, "uid-1", "app"))
+}
+
+// Restarts the cache missed show as one jump, with the last run's end alone.
+func TestARestartCountThatJumpsAddsOneRow(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, podKind,
+		podWithStatuses("uid-1", "1", ctr{name: "app", status: running(true, 2, "OOMKilled", int64(137))}),
+		podWithStatuses("uid-1", "2", ctr{name: "app", status: running(true, 5, "Error", int64(1))}))
+
+	assert.Equal(t, [][]any{
+		{"running", nil, nil, int64(1), int64(2), "OOMKilled", int64(137)},
+		{"running", nil, nil, int64(1), int64(5), "Error", int64(1)},
+	}, containerHistory(t, s, "uid-1", "app"))
+}
+
+// A failing readiness probe leaves a container running; only ready shows it.
+func TestAReadinessChangeWhileRunningAddsARow(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, podKind,
+		podWithStatuses("uid-1", "1", ctr{name: "app", status: running(true, 0)}),
+		podWithStatuses("uid-1", "2", ctr{name: "app", status: running(false, 0)}))
+
+	assert.Equal(t, []any{int64(1), int64(0)}, column(containerHistory(t, s, "uid-1", "app"), 3))
+}
+
+// A run that ends and is not restarted, such as a failed Job's, ends on its exit code.
+func TestATerminatedContainerEndsOnItsExitCode(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, podKind,
+		podWithStatuses("uid-1", "1", ctr{name: "app", status: running(true, 0)}),
+		podWithStatuses("uid-1", "2", ctr{name: "app", status: terminated("Error", 2, 0)}))
+
+	history := containerHistory(t, s, "uid-1", "app")
+	assert.Equal(t, []any{"terminated", "Error", int64(2), int64(0), int64(0), nil, nil},
+		history[len(history)-1])
+}
+
+// A container the spec lists is present before it has a status.
+func TestAContainerWithNoStatusYetIsPresent(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, podKind, podWithStatuses("uid-1", "1", ctr{name: "app"}))
+
+	assert.Equal(t, [][]any{{nil, nil, nil, nil, nil, nil, nil}},
+		containerHistory(t, s, "uid-1", "app"))
+}
+
+// A container with no name has no history.
+func TestAContainerWithNoNameHasNoHistory(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, podKind, podWithStatuses("uid-1", "1", ctr{}), podWithStatuses("uid-1", "2"))
+
+	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM container_status_history`))
+}
+
+// An init container's runs are its own history, under its name.
+func TestAnInitContainersFailuresAreItsOwnHistory(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, podKind,
+		podWithStatuses("uid-1", "1", ctr{name: "migrate", init: true, status: running(false, 0)}, ctr{name: "app"}),
+		podWithStatuses("uid-1", "2", ctr{name: "migrate", init: true, status: waiting("CrashLoopBackOff", 1, "Error", int64(1))}, ctr{name: "app"}))
+
+	assert.Equal(t, []any{"running", "waiting"}, column(containerHistory(t, s, "uid-1", "migrate"), 0))
+	assert.Len(t, containerHistory(t, s, "uid-1", "app"), 1)
+}
+
+func TestARewriteOfTheSameContainersAddsNoRow(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, podKind,
+		podWithStatuses("uid-1", "1", ctr{name: "app", status: running(true, 0)}),
+		podWithStatuses("uid-1", "2", ctr{name: "app", status: running(true, 0)}))
+
+	assert.Len(t, containerHistory(t, s, "uid-1", "app"), 1)
+}
+
+// Each row records the instance its state describes and the digest it runs, so a restart
+// that pulled a new build of the same tag shows where it happened. A waiting container
+// describes no instance.
+func TestEachContainerRowRecordsItsInstanceAndImage(t *testing.T) {
+	t.Parallel()
+
+	instance := func(st map[string]any, imageID, containerID string) map[string]any {
+		st["image"], st["imageID"], st["containerID"] = "app:1", imageID, containerID
+		return st
+	}
+	s := newTestStore(t)
+	applyAll(t, s, podKind,
+		podWithStatuses("uid-1", "1", ctr{name: "app", status: instance(running(true, 0), "app@sha256:a", "containerd://a")}),
+		podWithStatuses("uid-1", "2", ctr{name: "app", status: instance(waiting("CrashLoopBackOff", 1, "Error", int64(1)), "app@sha256:a", "containerd://a")}),
+		podWithStatuses("uid-1", "3", ctr{name: "app", status: instance(running(true, 1, "Error", int64(1)), "app@sha256:b", "containerd://b")}))
+
+	assert.Equal(t, [][]any{
+		{"app:1", "app@sha256:a", "containerd://a"},
+		{"app:1", "app@sha256:a", nil},
+		{"app:1", "app@sha256:b", "containerd://b"},
+	}, rowsOf(t, s, `SELECT running_image, image_id, container_id FROM container_status_history ORDER BY seq`))
+}
+
+// The kubelet can report an instance's image name, digest and id in any order, and can
+// correct the name later. Each arrival that changes what is known adds a row, so the
+// newest row holds all three.
+func TestAnImageReportedLateStillReachesTheHistory(t *testing.T) {
+	t.Parallel()
+
+	pod := func(rv string, fields ...string) *unstructured.Unstructured {
+		st := running(true, 0)
+		for i := 0; i < len(fields); i += 2 {
+			st[fields[i]] = fields[i+1]
+		}
+		return podWithStatuses("uid-1", rv, ctr{name: "app", status: st})
+	}
+	for _, tc := range []struct {
+		name  string
+		pods  []*unstructured.Unstructured
+		final []any
+	}{
+		{"name after the digest", []*unstructured.Unstructured{
+			pod("1", "containerID", "containerd://a"),
+			pod("2", "containerID", "containerd://a", "imageID", "app@sha256:a"),
+			pod("3", "containerID", "containerd://a", "imageID", "app@sha256:a", "image", "app:1"),
+		}, []any{"app:1", "app@sha256:a", "containerd://a"}},
+		{"digest after the name", []*unstructured.Unstructured{
+			pod("1", "containerID", "containerd://a", "image", "app:1"),
+			pod("2", "containerID", "containerd://a", "image", "app:1", "imageID", "app@sha256:a"),
+		}, []any{"app:1", "app@sha256:a", "containerd://a"}},
+		{"name corrected", []*unstructured.Unstructured{
+			pod("1", "containerID", "containerd://a", "imageID", "app@sha256:a", "image", "sha256:a"),
+			pod("2", "containerID", "containerd://a", "imageID", "app@sha256:a", "image", "app:1"),
+		}, []any{"app:1", "app@sha256:a", "containerd://a"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := newTestStore(t)
+			applyAll(t, s, podKind, tc.pods...)
+
+			rows := rowsOf(t, s, `SELECT running_image, image_id, container_id
+				FROM container_status_history ORDER BY seq`)
+			assert.Len(t, rows, len(tc.pods))
+			assert.Equal(t, tc.final, rows[len(rows)-1])
+		})
+	}
+}
+
+// An empty id is one the kubelet does not know yet, the same as none, so it adds no row.
+func TestAnEmptyIDIsNone(t *testing.T) {
+	t.Parallel()
+
+	pod := func(rv string, empty bool) *unstructured.Unstructured {
+		st := waiting("ContainerCreating", 0)
+		if empty {
+			st["image"], st["imageID"], st["containerID"] = "app:1", "", ""
+		} else {
+			st["image"] = "app:1"
+		}
+		return podWithStatuses("uid-1", rv, ctr{name: "app", status: st})
+	}
+	s := newTestStore(t)
+	applyAll(t, s, podKind, pod("1", false), pod("2", true))
+
+	assert.Equal(t, [][]any{{"app:1", nil, nil}},
+		rowsOf(t, s, `SELECT running_image, image_id, container_id FROM container_status_history`))
+}
+
+// A replacement instance with the state and restart count of the one before, as after a
+// node restarts, is a row of its own.
+func TestAReplacementInstanceAddsARow(t *testing.T) {
+	t.Parallel()
+
+	instance := func(containerID string) map[string]any {
+		st := running(true, 2)
+		st["imageID"], st["containerID"] = "app@sha256:a", containerID
+		return st
+	}
+	s := newTestStore(t)
+	applyAll(t, s, podKind,
+		podWithStatuses("uid-1", "1", ctr{name: "app", status: instance("containerd://a")}),
+		podWithStatuses("uid-1", "2", ctr{name: "app", status: instance("containerd://b")}))
+
+	assert.Equal(t, [][]any{{"containerd://a"}, {"containerd://b"}},
+		rowsOf(t, s, `SELECT container_id FROM container_status_history ORDER BY seq`))
+}
+
+// A history row's at is the clock as read, which the relist's mark is not: that one is
+// forced upward on every write, so with the clock still it would run ahead.
+func TestAHistoryRowIsAtTheClock(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	openFileOf(t, s).now = func() int64 { return 1000 }
+	applyAll(t, s, podKind, podInPhase("uid-1", "1", "Pending"), podInPhase("uid-1", "2", "Running"))
+
+	assert.Equal(t, [][]any{{int64(1000)}, {int64(1000)}}, rowsOf(t, s, `SELECT at FROM phase_history ORDER BY seq`))
+}
+
+// An in-place image update names app:v2 in the spec while the v1 instance still runs. Each
+// row pairs the image and digest the instance runs, so the update reads as a new image, not
+// as a new build of app:v2, and the spec moving alone adds no row.
+func TestAnImageUpdateShowsWithTheInstanceThatRunsIt(t *testing.T) {
+	t.Parallel()
+
+	instance := func(rv, specImage, image, imageID, containerID string, restarts int64) *unstructured.Unstructured {
+		st := running(true, restarts)
+		st["image"], st["imageID"], st["containerID"] = image, imageID, containerID
+		u := podWithStatuses("uid-1", rv, ctr{name: "app", status: st})
+		u.Object["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)["image"] = specImage
+		return u
+	}
+	s := newTestStore(t)
+	applyAll(t, s, podKind,
+		instance("1", "app:v1", "app:v1", "app@sha256:1", "containerd://a", 0),
+		instance("2", "app:v2", "app:v1", "app@sha256:1", "containerd://a", 0),
+		instance("3", "app:v2", "app:v2", "app@sha256:2", "containerd://b", 1))
+
+	assert.Equal(t, [][]any{
+		{"app:v1", "app@sha256:1"},
+		{"app:v2", "app@sha256:2"},
+	}, rowsOf(t, s, `SELECT running_image, image_id FROM container_status_history ORDER BY seq`))
+}

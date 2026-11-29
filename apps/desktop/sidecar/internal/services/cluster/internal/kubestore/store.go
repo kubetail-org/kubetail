@@ -207,8 +207,12 @@ func (f *file) stamp() int64 {
 // within one file's life and not across a reopen, since only the counter is on disk —
 // nothing may assume an order in one from the other (see trimDeletes).
 type writeStamp struct {
-	// at is the wall clock in millis — what a relist prunes by.
+	// at is the wall clock in millis, forced strictly upward — what a relist prunes by.
 	at int64
+	// wall is the wall clock in millis as read: when the cache saw a change, as
+	// objects.changed_at and a history row's at say. Unlike at, it never runs ahead of
+	// the clock.
+	wall int64
 	// seq is the position a reader resumes from.
 	seq int64
 }
@@ -220,7 +224,7 @@ func (f *file) writeStamp(ctx context.Context, st stmts) (writeStamp, error) {
 	if err != nil {
 		return writeStamp{}, err
 	}
-	return writeStamp{at: f.stamp(), seq: seq}, nil
+	return writeStamp{at: f.stamp(), wall: f.now(), seq: seq}, nil
 }
 
 // notify announces a commit: readers of key re-read, and the janitor sweeps. Every write
@@ -597,7 +601,9 @@ func (s *Store) ClearKind(ctx context.Context, k Kind) error {
 			for _, id := range []stmtID{
 				stmtClearOwnerRefsOfKind, stmtClearLabelsOfKind, stmtClearContainersOfKind,
 				stmtClearRefsOfKind, stmtClearSelectorsOfKind, stmtClearSelectorTermsOfKind,
-				stmtClearStatusHistoryOfKind, stmtClearObjectsOfKind,
+				stmtClearPhaseHistoryOfKind,
+				stmtClearConditionsOfKind, stmtClearConditionHistoryOfKind,
+				stmtClearContainerStatusHistoryOfKind, stmtClearObjectsOfKind,
 			} {
 				if _, err := st.Exec(ctx, id, k.APIVersion, k.Kind); err != nil {
 					return fmt.Errorf("delete rows: %w", err)

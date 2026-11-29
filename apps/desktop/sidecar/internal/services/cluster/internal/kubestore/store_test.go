@@ -153,6 +153,45 @@ func countRows(t *testing.T, s *Store, q string, args ...any) int {
 	return n
 }
 
+// rowsOf is every row q answers, each cell as the driver scans it into an any.
+func rowsOf(t *testing.T, s *Store, q string, args ...any) [][]any {
+	t.Helper()
+	rows, err := db(t, s).QueryContext(context.Background(), q, args...)
+	require.NoError(t, err)
+	defer rows.Close()
+	columns, err := rows.Columns()
+	require.NoError(t, err)
+	out := [][]any{}
+	for rows.Next() {
+		row := make([]any, len(columns))
+		ptrs := make([]any, len(columns))
+		for i := range row {
+			ptrs[i] = &row[i]
+		}
+		require.NoError(t, rows.Scan(ptrs...))
+		out = append(out, row)
+	}
+	require.NoError(t, rows.Err())
+	return out
+}
+
+// column is the i-th cell of each row.
+func column(rows [][]any, i int) []any {
+	out := make([]any, len(rows))
+	for r, row := range rows {
+		out[r] = row[i]
+	}
+	return out
+}
+
+// applyAll writes each body as a watch delta of k, in order.
+func applyAll(t *testing.T, s *Store, k Kind, bodies ...*unstructured.Unstructured) {
+	t.Helper()
+	for _, u := range bodies {
+		require.NoError(t, s.ApplyChange(context.Background(), k, watch.Modified, u))
+	}
+}
+
 // A delta lands the row, its edges, and the position that would replay it — in one
 // transaction, so no restart resumes from a position the rows do not back.
 // The last release closes the file under the manager's lock, so a Clear or Remove never
@@ -654,8 +693,6 @@ func TestStoreClearKindDeletesObjectsAndTheirDependentRows(t *testing.T) {
 		require.NoError(t, err)
 		_, err = db.ExecContext(ctx, `INSERT INTO labels (uid, key, value) VALUES (?, 'app', 'x')`, kind.uid)
 		require.NoError(t, err)
-		_, err = db.ExecContext(ctx, `INSERT INTO status_history (uid, at, summary) VALUES (?, 0, 'Running')`, kind.uid)
-		require.NoError(t, err)
 	}
 
 	require.NoError(t, store.ClearKind(ctx, podKind))
@@ -664,7 +701,6 @@ func TestStoreClearKindDeletesObjectsAndTheirDependentRows(t *testing.T) {
 		`SELECT COUNT(*) FROM objects WHERE uid = 'uid-pod'`,
 		`SELECT COUNT(*) FROM owner_refs WHERE child_uid = 'uid-pod'`,
 		`SELECT COUNT(*) FROM labels WHERE uid = 'uid-pod'`,
-		`SELECT COUNT(*) FROM status_history WHERE uid = 'uid-pod'`,
 	} {
 		var n int
 		require.NoError(t, db.QueryRowContext(ctx, q).Scan(&n))
@@ -676,7 +712,6 @@ func TestStoreClearKindDeletesObjectsAndTheirDependentRows(t *testing.T) {
 		`SELECT COUNT(*) FROM objects WHERE uid = 'uid-dep'`,
 		`SELECT COUNT(*) FROM owner_refs WHERE child_uid = 'uid-dep'`,
 		`SELECT COUNT(*) FROM labels WHERE uid = 'uid-dep'`,
-		`SELECT COUNT(*) FROM status_history WHERE uid = 'uid-dep'`,
 	} {
 		var n int
 		require.NoError(t, db.QueryRowContext(ctx, q).Scan(&n))
@@ -1010,7 +1045,7 @@ func TestReplacePruneTakesEverySideTableRowWithIt(t *testing.T) {
 		},
 	})))
 	require.Equal(t, 3, countRows(t, s,
-		`SELECT COUNT(*) FROM status_history WHERE uid IN ('gone-1', 'gone-2', 'gone-3')`),
+		`SELECT COUNT(*) FROM phase_history WHERE uid IN ('gone-1', 'gone-2', 'gone-3')`),
 		"the fixture writes one per pod")
 
 	session := beginReplace(t, s, podKind)
@@ -1024,7 +1059,7 @@ func TestReplacePruneTakesEverySideTableRowWithIt(t *testing.T) {
 	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM owner_refs WHERE child_uid `+gone))
 	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM owner_refs WHERE owner_uid `+gone),
 		"the Deployment's edge into gone-1")
-	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM status_history WHERE uid `+gone))
+	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM phase_history WHERE uid `+gone))
 	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM labels WHERE uid='kept'`))
 	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM owner_refs WHERE child_uid='kept'`))
 }
@@ -1158,7 +1193,7 @@ func TestAnObjectWriteIsAllOrNothing(t *testing.T) {
 	t.Parallel()
 
 	steps := []struct{ table, op string }{
-		{"status_history", "INSERT"},
+		{"phase_history", "INSERT"},
 		{"objects", "INSERT"},
 		{"owner_refs", "DELETE"},
 		{"owner_refs", "INSERT"},
@@ -1175,7 +1210,7 @@ func TestAnObjectWriteIsAllOrNothing(t *testing.T) {
 			require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, seeded))
 			require.NoError(t, s.SetCookie(ctx, podKind.APIVersion, podKind.Resource, "1"))
 
-			// A changed summary, so the second write reaches the timeline too.
+			// A changed phase, so the second write reaches its history too.
 			next := podOwnedBy("uid-1", "api-0", "2", "owner-2")
 			require.NoError(t, unstructured.SetNestedField(next.Object, "Pending", "status", "phase"))
 			next.SetLabels(map[string]string{"app": "web"})

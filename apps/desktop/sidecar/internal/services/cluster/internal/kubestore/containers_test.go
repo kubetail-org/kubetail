@@ -17,6 +17,7 @@ package kubestore
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -275,6 +276,10 @@ func templatePod(apiVersion, uid string) *unstructured.Unstructured {
 			"state":       map[string]any{"running": map[string]any{"startedAt": "2026-09-27T10:00:00Z"}},
 		}
 	}
+	condition := func(conditionType string) map[string]any {
+		return map[string]any{"type": conditionType, "status": "True", "lastProbeTime": nil,
+			"lastTransitionTime": "2026-09-27T10:00:05Z"}
+	}
 	return obj(map[string]any{
 		"apiVersion": apiVersion, "kind": "Pod",
 		"metadata": map[string]any{
@@ -296,19 +301,38 @@ func templatePod(apiVersion, uid string) *unstructured.Unstructured {
 		},
 		"status": map[string]any{
 			"phase": "Running", "podIP": "10.0.3.17", "hostIP": "10.0.0.4", "qosClass": "Burstable",
-			"startTime":             "2026-09-27T10:00:00Z",
+			"startTime": "2026-09-27T10:00:00Z",
+			"conditions": []any{
+				condition("PodReadyToStartContainers"), condition("Initialized"), condition("Ready"),
+				condition("ContainersReady"), condition("PodScheduled"),
+			},
 			"initContainerStatuses": []any{status("migrate")},
 			"containerStatuses":     []any{status("api"), status("worker"), status("proxy")},
 		},
 	})
 }
 
-// The containers write lands on every Pod write, relists included. Without the table, the
-// same page goes out as a Pod of another group, which takes the same write less the rows.
+// A relist of a page of 500 Pods the cache already holds, written and committed before the
+// timer starts: one unchanged; one in which only each Pod's resourceVersion moved, so every
+// side table is rewritten and no history changes; and one in which each Pod's Ready condition
+// and api container's readiness and state flip, so the condition and container histories add
+// a row each while the phase stays Running. Without the containers table, the unchanged page
+// goes out as a Pod of another group.
 func BenchmarkWriteAPodPage(b *testing.B) {
-	for _, bc := range []struct{ name, apiVersion string }{
-		{"with containers", "v1"},
-		{"without", "example.com/v1"},
+	for _, bc := range []struct {
+		name, apiVersion string
+		change           func(u *unstructured.Unstructured, version int)
+	}{
+		{"unchanged", "v1", nil},
+		{"unchanged, without containers", "example.com/v1", nil},
+		{"new version", "v1", func(u *unstructured.Unstructured, version int) {
+			u.SetResourceVersion(strconv.Itoa(version))
+		}},
+		{"new status", "v1", func(u *unstructured.Unstructured, version int) {
+			u.SetResourceVersion(strconv.Itoa(version))
+			// The seeded Pod is ready, so the first timed page, version 2, flips it unready.
+			flipStatus(u, version%2 == 1)
+		}},
 	} {
 		b.Run(bc.name, func(b *testing.B) {
 			m := NewManager(b.TempDir(), Retention{})
@@ -322,14 +346,42 @@ func BenchmarkWriteAPodPage(b *testing.B) {
 				page[i] = templatePod(bc.apiVersion, fmt.Sprintf("pod-%03d", i))
 			}
 			ctx := context.Background()
-			b.ResetTimer()
-			for b.Loop() {
+			relist := func() {
 				session, err := s.BeginReplace(k)
 				require.NoError(b, err)
 				require.NoError(b, session.WritePage(ctx, page))
 				_, err = session.Commit(ctx, "1")
 				require.NoError(b, err)
 			}
+			relist()
+			version := 1
+			for b.Loop() {
+				if bc.change != nil {
+					version++
+					for _, u := range page {
+						bc.change(u, version)
+					}
+				}
+				relist()
+			}
 		})
+	}
+}
+
+// flipStatus sets templatePod's Pod ready or not: its Ready condition, and its api
+// container running and ready or waiting in CrashLoopBackOff.
+func flipStatus(u *unstructured.Unstructured, ready bool) {
+	status := u.Object["status"].(map[string]any)
+	for _, c := range status["conditions"].([]any) {
+		if c := c.(map[string]any); c["type"] == "Ready" {
+			c["status"] = map[bool]string{true: "True", false: "False"}[ready]
+		}
+	}
+	api := status["containerStatuses"].([]any)[0].(map[string]any)
+	api["ready"] = ready
+	if ready {
+		api["state"] = map[string]any{"running": map[string]any{"startedAt": "2026-09-27T10:00:00Z"}}
+	} else {
+		api["state"] = map[string]any{"waiting": map[string]any{"reason": "CrashLoopBackOff"}}
 	}
 }

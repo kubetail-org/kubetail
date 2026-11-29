@@ -30,7 +30,7 @@ import (
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed cache has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "8d99c9c85fc72f14c578112268b770bab3f94bc506f742c662b2bf77462c2f9a",
+	"0001_init.sql": "39739d9f4b30b0833768dbc217ed4ed8439d125a534b6933c4a1813937f99107",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {
@@ -93,7 +93,8 @@ func TestTheWideAndKeylessTablesKeepTheirRowid(t *testing.T) {
 
 	s := newTestStore(t)
 
-	for _, table := range []string{"objects", "events", "status_history", "kind_catalog", "containers"} {
+	for _, table := range []string{"objects", "events", "kind_catalog", "containers",
+		"phase_history", "condition_history", "container_status_history"} {
 		assert.True(t, storesRowid(t, s, table), "%s should keep its rowid", table)
 	}
 }

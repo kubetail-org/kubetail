@@ -33,13 +33,11 @@ const (
 	heldReasons      = crashLoopReasons + `, ` + imagePullReasons
 )
 
-// pendingCandidates is the Pods that may be Pending: their summary is no phase a
-// Pending Pod lacks, and no container waits for a container signal. No other
-// test: an unscheduled Pod has no container statuses, so its counts read 0/0.
-const pendingCandidates = `SELECT p.uid, p.name, p.host, p.status_summary, p.raw_json
-  FROM main.objects p INDEXED BY objects_kind_ns_name
-  WHERE p.api_version = 'v1' AND p.kind = 'Pod'
-    AND coalesce(p.status_summary, '') NOT IN ('Running', 'Succeeded', 'Failed')
+// pendingCandidates is the Pending Pods none of whose containers waits for a
+// container signal.
+const pendingCandidates = `SELECT p.uid, p.name, p.node_name
+  FROM main.objects p INDEXED BY objects_kind_phase
+  WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.phase = 'Pending'
     AND NOT EXISTS (SELECT 1 FROM main.containers c
       WHERE c.pod_uid = p.uid AND c.state = 'waiting' AND c.reason IN (` + heldReasons + `))`
 
@@ -76,9 +74,9 @@ ORDER BY s.api_version, s.kind, s.namespace, s.name, h.pod_name, h.init DESC, h.
 }
 
 // containerHits is the containers waiting for one of reasons, read from
-// main.containers and objects.host alone: no body is decompressed for them.
+// main.containers and objects.node_name alone: no body is decompressed for them.
 func containerHits(reasons string) string {
-	return `SELECT p.uid AS pod_uid, p.name AS pod_name, p.host, c.init, c.position, c.name AS container,
+	return `SELECT p.uid AS pod_uid, p.name AS pod_name, p.node_name, c.init, c.position, c.name AS container,
     c.image, c.restarts, c.reason, c.last_reason, c.last_exit_code
   FROM main.objects p INDEXED BY objects_kind_ns_name
   JOIN main.containers c ON c.pod_uid = p.uid
@@ -89,22 +87,28 @@ var (
 	// stmtCrashLoop answers subject, pod, pod name, node, container, image,
 	// restarts, last reason and last exit code.
 	stmtCrashLoop = podSignal("", containerHits(crashLoopReasons),
-		`h.pod_name, h.host, h.container, h.image, h.restarts, h.last_reason, h.last_exit_code`)
+		`h.pod_name, h.node_name, h.container, h.image, h.restarts, h.last_reason, h.last_exit_code`)
 	// stmtImagePull answers subject, pod, pod name, node, container, image and reason.
 	stmtImagePull = podSignal("", containerHits(imagePullReasons),
-		`h.pod_name, h.host, h.container, h.image, h.reason`)
-	// stmtPodPending answers subject, pod, pod name, node, reason and message.
-	// A body is decompressed for a candidate alone, once: SQLite would otherwise
-	// flatten the bodies into each use of b.
+		`h.pod_name, h.node_name, h.container, h.image, h.reason`)
+	// stmtPodPending answers subject, pod, pod name, node, reason and message. The
+	// reason is the PodScheduled condition's; else the first container reason in
+	// the spec's order that is no clean exit, an init container's prefixed as
+	// kubectl prefixes it; else Pending. A body is decompressed for a candidate
+	// alone, once, for the condition's message, which the cache keeps nowhere
+	// else: SQLite would otherwise flatten the bodies into each use of b.
 	stmtPodPending = podSignal(candidatesCTE+`bodies AS MATERIALIZED (
-  SELECT uid, name, host, status_summary, body(raw_json) AS b FROM candidates
+  SELECT c.uid, c.name, c.node_name, body(o.raw_json) AS b
+  FROM candidates c JOIN main.objects o ON o.uid = c.uid
 ),
-`, `SELECT uid AS pod_uid, name AS pod_name, host, status_summary, 0 AS init, 0 AS position,
-    c.value ->> '$.reason' AS scheduled_reason, c.value ->> '$.message' AS scheduled_message
+`, `SELECT uid AS pod_uid, name AS pod_name, node_name, 0 AS init, 0 AS position,
+    c.value ->> '$.reason' AS scheduled_reason, c.value ->> '$.message' AS scheduled_message,
+    (SELECT CASE k.init WHEN 1 THEN 'Init:' ELSE '' END || k.reason FROM main.containers k
+      WHERE k.pod_uid = bodies.uid AND coalesce(k.reason, '') NOT IN ('', 'Completed')
+      ORDER BY k.init DESC, k.position LIMIT 1) AS container_reason
   FROM bodies LEFT JOIN json_each(bodies.b, '$.status.conditions') c
-    ON c.value ->> '$.type' = 'PodScheduled' AND c.value ->> '$.status' <> 'True'
-  WHERE b ->> '$.status.phase' = 'Pending'`,
-		`h.pod_name, h.host, coalesce(h.scheduled_reason, h.status_summary), h.scheduled_message`)
+    ON c.value ->> '$.type' = 'PodScheduled' AND c.value ->> '$.status' <> 'True'`,
+		`h.pod_name, h.node_name, coalesce(h.scheduled_reason, h.container_reason, 'Pending'), h.scheduled_message`)
 	// stmtNodeNotReady answers name, and the Ready condition's status, reason and message.
 	stmtNodeNotReady = `WITH nodes AS MATERIALIZED (
   SELECT o.name, body(o.raw_json) AS b
@@ -122,7 +126,7 @@ ORDER BY name`
   JOIN main.containers c ON c.pod_uid = p.uid
   WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND c.state = 'waiting' AND c.reason IN (` + heldReasons + `)
   UNION
-  SELECT uid FROM (SELECT uid, body(raw_json) AS b FROM candidates) WHERE b ->> '$.status.phase' = 'Pending'
+  SELECT uid FROM candidates
 )` + ownerWalk + `,
 short AS MATERIALIZED (
   SELECT o.uid, o.kind, o.namespace, o.name, o.generation, o.ready_count, o.total_count, body(o.raw_json) AS b

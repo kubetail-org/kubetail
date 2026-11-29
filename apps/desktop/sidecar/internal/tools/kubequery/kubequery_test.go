@@ -353,7 +353,7 @@ func TestARenderStopsAtTheDeadline(t *testing.T) {
 // model is told of and cannot read costs it a failed call.
 func TestTheSectionListsTheBuiltViews(t *testing.T) {
 	section := New(nil).Prompt()
-	for _, view := range []string{"objects:", "labels, annotations:", "owners:", "ancestors:", "events:", "status_history:", "kinds:", "containers:", "selects:", "refs:", "events_fts", "changed_at", "quantity("} {
+	for _, view := range []string{"objects:", "labels, annotations:", "owners:", "ancestors:", "events:", "phase_history:", "conditions:", "condition_history:", "container_status_history:", "kinds:", "containers:", "selects:", "refs:", "events_fts", "changed_at", "quantity("} {
 		assert.Contains(t, section, view)
 	}
 	assert.NotContains(t, section, "label_selector")
