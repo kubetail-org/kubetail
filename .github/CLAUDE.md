@@ -7,7 +7,7 @@ How the workflows are built. The root guide's *Checks* holds what every change n
 While working, and before you push:
 
 ```sh
-make lint-repo-yaml   # from the repo root: yamllint, actionlint, zizmor and tools/cicallers
+make lint-repo-yaml   # from the repo root: yamllint, actionlint, zizmor, cicallers and cisteps
 ```
 
 It needs `uv`, Go and `shellcheck`; CI's `Lint · YAML` runs it. A change to `scripts/` also runs `make lint-repo-sh test-repo`.
@@ -18,6 +18,7 @@ It needs `uv`, Go and `shellcheck`; CI's `Lint · YAML` runs it. A change to `sc
 - **An area file runs on a pull request only when its caller calls it.** `tools/cicallers` fails when `ci.yml`, `coverage.yml` or `stress.yml` misses a `ci-*.yml`, `coverage-*.yml` or `stress-*.yml` beside it. → [ADR: report CI and coverage without requiring them to merge](../docs/adr/2026-11-19-report-ci-and-coverage-without-requiring-them-to-merge.md)
 - **On a pull request, each workflow's Plan picks its jobs by path.** `.github/actions/plan` composes them from the narrow keys of `ci-config/path-filters.yml`, as `codeql.yml` does. A path is in a key when it matches one of its patterns and none of its `!` patterns; each key that runs code jobs ends in `!**/*.md`. A push to `main` or a dispatch runs every job. Every job needs `Plan`, which skips a fork's push and cron runs.
 - **A push to a `wip/*` branch runs `coverage.yml` and `codeql.yml`, not `ci.yml`**, and saves no Go or Rust cache. It gives the branch's tip the Codecov report and CodeQL baseline a pull request into it is compared with; a pull request into `wip/*` runs CodeQL too. → [ADR: run coverage and CodeQL on a push to a wip branch](../docs/adr/2026-11-19-run-coverage-and-codeql-on-a-push-to-a-wip-branch.md)
+- **A check step is `run: make <target>`**; any other has `# ci-inline: <reason>` above it (`tools/cisteps`). A script a target calls joins its jobs' filter keys. Windows runs make in `shell: bash`; macOS's is 3.81: no `.ONESHELL`, `$(file …)`, `!=`, `::=`. → [ADR: run every CI check through a make target](../docs/adr/2026-11-29-run-every-ci-check-through-a-make-target.md)
 - **Pin a new action to a commit SHA with its exact version in a comment** (`# v7.0.1`), and pass `${{ }}` values to a `run:` script through `env:`. zizmor's config is `ci-config/zizmor.yml`.
 
 ## Caches
@@ -40,8 +41,8 @@ It needs `uv`, Go and `shellcheck`; CI's `Lint · YAML` runs it. A change to `sc
 ## Coverage and stress
 
 - **A step that runs a `vet-`, `test-` or `cover-<area>` target passes `FULL=1`**, on the `make` line or in `env:`. Under `CI=true`, which every runner sets, the target fails without it.
-- **Each area measures its coverage in its own `coverage-*.yml`**, on the same filter keys as its `ci-*.yml`, so a path that runs a language's tests measures its coverage too. Its uploads carry the area's Codecov flags, and its gate reads the area's component in `codecov.yml`; a new area adds both, with its flags in `flag_management`. No area's flags may measure another component's paths. A coverage job measures as `scripts/cover-changed.sh` does; change both together. A new coverage area also gets a case in `scripts/cover-changed.sh`, a `cover-<area>` target and a case in `scripts/cover-changed.bats`, which runs each area's suite and checks it lists a known uncovered line. The tools it runs live in `tools/`.
-- **Each `stress-<area>.yml` runs its area's tests with `-shuffle=on`, `-count` and several `-cpu` values, with and without `-race`**, and opens an issue labelled with the area per failing test, or per package that fails outside one, with its output. Its report script is `scripts/stress.go`, tested by `make test-repo`. → [ADR: run the stress tests as one workflow per area](../docs/adr/2026-11-26-run-the-stress-tests-as-one-workflow-per-area.md)
+- **Each area measures its coverage in its own `coverage-*.yml`**, on the same filter keys as its `ci-*.yml`, so a path that runs a language's tests measures its coverage too. Its uploads carry the area's Codecov flags, and its gate reads the area's component in `codecov.yml`; a new area adds both, with its flags in `flag_management`. No area's flags may measure another component's paths. A coverage job runs `make profile-<area>`, as `scripts/cover-changed.sh` does under `FULL=1`. A new coverage area also gets a case in `scripts/cover-changed.sh`, a `cover-<area>` target and a case in `scripts/cover-changed.bats`, which runs each area's suite and checks it lists a known uncovered line. The tools it runs live in `tools/`.
+- **Each `stress-<area>.yml` runs its area's tests with `-shuffle=on`, `-count` and several `-cpu` values, with and without `-race`**, and opens an issue labelled with the area per failing test, or per package that fails outside one, with its output. It runs `make stress-<area>`; its report script, `scripts/stress.go`, is tested by `make test-tools`. → [ADR: run the stress tests as one workflow per area](../docs/adr/2026-11-26-run-the-stress-tests-as-one-workflow-per-area.md)
 - **`audit.yml` fails a PR only for the advisories it brings in**, and audits the whole tree on `main` and nightly. A failure there opens a `security` issue.
 
 ## Releases

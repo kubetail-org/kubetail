@@ -76,7 +76,7 @@ Before you push:
 go fmt ./...              # in the module; CI fails if `gofmt -l .` prints anything
 ```
 
-then the area's `make lint-<area> vet-<area> test-<area> cover-<area>`, which its guide lists. The areas are `cli` (`cli` and `dashboard`), `libs` and `cluster-api`. `lint-<area>` checks gofmt, the license headers and the coverage markers. `vet-<area>` runs `go vet` and the `go fix` check on what the change reaches; with `FULL=1` it vets the whole area and adds staticcheck, with its unused-code check (U1000) off. Both vet this platform alone; CI vets every platform. `test-<area>` runs `go test -race` on what the change reaches, and on the whole area with `FULL=1`. Ignore a staticcheck finding with `//lint:ignore <check> <reason>` on the line above it. Don't commit a `vendor/` directory.
+then the area's `make lint-<area> vet-<area> test-<area> cover-<area>`, which its guide lists. The areas are `cli` (`cli` and `dashboard`), `libs` and `cluster-api`. `lint-<area>` checks gofmt, the license headers and the coverage markers. `vet-<area>` runs `go vet` and the `go fix` check on what the change reaches, and on the whole area with `FULL=1`, for this `GOOS` and `GOARCH`. `staticcheck-<area>` checks every platform at once. `test-<area>` runs `go test -race` on what the change reaches; `FULL=1` builds the area, then tests it without and with `-race`. Ignore a staticcheck finding with `//lint:ignore <check> <reason>` on the line above it. Don't commit a `vendor/` directory.
 
 Coverage is measured per area: every test binary counts every package of its area (`-coverpkg`), so a `libs/go-common` line counts only when its own tests reach it. Each area's `make cover-<area>` runs only the changed packages' tests; `FULL=1` runs them all, as CI does. → [ADR: measure and gate coverage per area](docs/adr/2026-11-19-measure-and-gate-coverage-per-area.md)
 
@@ -165,12 +165,12 @@ A change in one place can break another area. Also run:
 | `apps/desktop/proto/` or the sidecar's GraphQL schema | `make generate-desktop`, then `make vet-desktop test-desktop` |
 | a `Dockerfile` or a toolchain version | `make lint-repo-toolchains lint-repo-digests` |
 | `.github/` or other YAML | `make lint-repo-yaml` |
-| `scripts/` | `make lint-repo-sh test-repo` |
-| `tools/` | `cd tools && gofmt -l . && go vet ./... && go test ./...`, and `make lint-desktop-shared` for `designsync` or `securitymodel` |
+| `scripts/` | `make lint-repo-sh test-repo`, and `make test-tools` for `stress.go` |
+| `tools/` | `make lint-tools vet-tools test-tools`, and `make lint-desktop-shared` for `designsync` or `securitymodel` |
 | Markdown | `make lint-repo-md` |
 | `config/` or `hack/` | CI runs no code job for these: name the checks you ran in the PR |
 
-- **Each check is `make <verb>-<area>`**, over the areas CI checks apart: `cli` (with `dashboard`), `libs`, `cluster-api`, `cluster-agent`, `web`, `desktop`, `e2e` and `repo`, for what belongs to no component. No target runs every area. `make help` lists them. `vet-web` type-checks the UI with `tsc -b`; no target runs `vite build` or the checks of `tools/`.
+- **Each check is `make <verb>-<area>`**, over the areas CI checks apart: `cli` (with `dashboard`), `libs`, `cluster-api`, `cluster-agent`, `web`, `desktop`, `e2e` and `repo`, for what belongs to no component, and `tools`. No target runs every area. `make help` lists them. **CI calls the same targets**, and `staticcheck-`, `profile-` and `stress-<area>`. → [ADR: run every CI check through a make target](docs/adr/2026-11-29-run-every-ci-check-through-a-make-target.md)
 - **`scripts/cover-changed.sh <area>` lists an area's changed lines that no local test run reaches**, measured as its `coverage-*.yml` measures them.
 - **Markdown links are checked offline in CI** (`make lint-repo-md`): a moved or renamed file breaks every relative link to it.
 - **CI is one workflow per area**, and how the workflows are built is [`.github/CLAUDE.md`](.github/CLAUDE.md). On a pull request each picks its jobs by path, from `.github/ci-config/path-filters.yml`: a change to Markdown alone runs no Go, Rust, TypeScript, Docker or E2E job, and a change to `config/` or `hack/` alone runs no Go, Rust or TypeScript job. A push to `main` or a dispatch runs every job.
