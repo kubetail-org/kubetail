@@ -135,9 +135,10 @@ require_linux() {
   [ "$status" -eq 0 ]
   run_script
   [ "$status" -eq 0 ]
-  for var in CARGO_TARGET_DIR CARGO_PROFILE_DEV_DEBUG PNPM_CONFIG_STORE_DIR PNPM_CONFIG_ENABLE_GLOBAL_VIRTUAL_STORE GOTOOLCHAIN GOFLAGS PATH; do
+  for var in CARGO_TARGET_DIR CARGO_PROFILE_DEV_DEBUG PNPM_CONFIG_STORE_DIR PNPM_CONFIG_ENABLE_GLOBAL_VIRTUAL_STORE GOTOOLCHAIN GOFLAGS; do
     [ "$(grep -c "^export $var=" "$KUBETAIL_SANDBOX_PERSIST")" -eq 1 ]
   done
+  [ "$(grep -c '/protoc-[0-9.]*/bin:' "$KUBETAIL_SANDBOX_PERSIST")" -eq 1 ]
   [ "$(grep -c KUBETAIL_SANDBOX_ENV "$KUBETAIL_SANDBOX_PERSIST")" -eq 1 ]
   grep -qx 'export KEEP=1' "$KUBETAIL_SANDBOX_PERSIST"
 }
@@ -163,7 +164,8 @@ require_linux() {
   [ "$status" -eq 0 ]
   grep -qx "curl https://github.com/protocolbuffers/protobuf/releases/download/v33.1/protoc-33.1-linux-x86_64.zip" "$LOG"
   [ -x "$KUBETAIL_SANDBOX_OVERLAY_ROOT/protoc-33.1/bin/protoc" ]
-  grep -qx "export PATH=\"$KUBETAIL_SANDBOX_OVERLAY_ROOT/protoc-33.1/bin:\$PATH\"" "$KUBETAIL_SANDBOX_PERSIST"
+  [ "$(env -u BASH_ENV PATH=/usr/bin:/bin bash -c ". \"\$1\" && echo \"\$PATH\"" _ "$KUBETAIL_SANDBOX_PERSIST")" = \
+    "$KUBETAIL_SANDBOX_OVERLAY_ROOT/protoc-33.1/bin:/usr/bin:/bin" ]
   # Nothing is left of the download beside the install.
   run compgen -G "$KUBETAIL_SANDBOX_OVERLAY_ROOT/protoc-tmp.*"
   [ "$status" -ne 0 ]
@@ -197,8 +199,30 @@ require_linux() {
   run_script
   [ "$status" -eq 0 ]
   grep -qx "curl https://github.com/protocolbuffers/protobuf/releases/download/v34.0/protoc-34.0-linux-x86_64.zip" "$LOG"
-  [ "$(grep -c '^export PATH=' "$KUBETAIL_SANDBOX_PERSIST")" -eq 1 ]
+  [ "$(grep -c '/protoc-[0-9.]*/bin:' "$KUBETAIL_SANDBOX_PERSIST")" -eq 1 ]
   grep -q "/protoc-34.0/bin:" "$KUBETAIL_SANDBOX_PERSIST"
+}
+
+@test "keeps a stub protoc ahead of CI's protoc when the file is re-sourced" {
+  require_linux
+  set_protoc_version 33.1
+  run_script
+  [ "$status" -eq 0 ]
+  protoc_bin="$KUBETAIL_SANDBOX_OVERLAY_ROOT/protoc-33.1/bin"
+  stub_bin="$BATS_TEST_TMPDIR/stub-bin"
+  path="$stub_bin:$protoc_bin:/usr/bin:/bin"
+  [ "$(env -u BASH_ENV PATH="$path" bash -c ". \"\$1\" && echo \"\$PATH\"" _ "$KUBETAIL_SANDBOX_PERSIST")" = "$path" ]
+}
+
+@test "replaces an unguarded protoc PATH line" {
+  require_linux
+  set_protoc_version 33.1
+  echo "export PATH=\"$KUBETAIL_SANDBOX_OVERLAY_ROOT/protoc-33.1/bin:\$PATH\"" >"$KUBETAIL_SANDBOX_PERSIST"
+  run_script
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '/protoc-[0-9.]*/bin:' "$KUBETAIL_SANDBOX_PERSIST")" -eq 1 ]
+  run grep -q '^export PATH=' "$KUBETAIL_SANDBOX_PERSIST"
+  [ "$status" -ne 0 ]
 }
 
 @test "fails without a protoc-version default" {

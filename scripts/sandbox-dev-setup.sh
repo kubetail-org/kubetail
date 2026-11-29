@@ -120,7 +120,10 @@ bind "$BUILD_ROOT/desktop-dist" "$REPO/apps/desktop/dist"
 #
 # protoc is pinned to setup-environment's protoc-version default, since the
 # committed *.pb.go headers record it and scripts/generate.sh refuses any
-# other. Debian's protobuf-compiler in /usr/bin is far older.
+# other. Debian's protobuf-compiler in /usr/bin is far older. The file is
+# re-sourced by every nested bash, so the prepend skips a PATH that already
+# holds the directory: a tool put ahead of it, such as a test's stub protoc,
+# stays first.
 ACTION="$REPO/.github/actions/setup-environment/action.yml"
 action_default() {
   local version
@@ -148,7 +151,7 @@ sudo sed -i \
   -e '/^export PNPM_CONFIG_ENABLE_GLOBAL_VIRTUAL_STORE=/d' \
   -e '/^export GOTOOLCHAIN=/d' \
   -e '/^export GOFLAGS=/d' \
-  -e '/^export PATH=.*\/protoc-[0-9.]*\/bin:/d' \
+  -e '/\/protoc-[0-9.]*\/bin:\$PATH"/d' \
   "$PERSIST"
 sudo tee -a "$PERSIST" >/dev/null <<EOF
 # KUBETAIL_SANDBOX_ENV — Linux build outputs kept out of the macOS host's paths, Go and protoc pinned to CI's, and Go's build cache shared across worktrees.
@@ -158,7 +161,7 @@ export PNPM_CONFIG_STORE_DIR="$PNPM_STORE"
 export PNPM_CONFIG_ENABLE_GLOBAL_VIRTUAL_STORE=true
 export GOTOOLCHAIN=go$GO_VERSION+auto
 export GOFLAGS=-trimpath
-export PATH="$PROTOC_DIR/bin:\$PATH"
+case ":\$PATH:" in *":$PROTOC_DIR/bin:"*) ;; *) export PATH="$PROTOC_DIR/bin:\$PATH" ;; esac
 EOF
 echo "✓ env vars written to $PERSIST (Go pinned to $GO_VERSION, protoc to $PROTOC_VERSION)"
 
