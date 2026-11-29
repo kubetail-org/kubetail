@@ -97,7 +97,8 @@ sidecar_profile() {
   fi
   if [ -n "$leg" ] && [ "$leg" != linux ]; then
     debug=
-    local files='{{.ImportPath}} {{.GoFiles}}' linux native
+    # Test files too, since a package can split by OS in its tests alone.
+    local files='{{.ImportPath}} {{.GoFiles}} {{.TestGoFiles}} {{.XTestGoFiles}}' linux native
     linux=$(cd "$sidecar" && GOOS=linux go list -f "$files" ./... | sort)
     native=$(cd "$sidecar" && go list -f "$files" ./... | sort)
     pkgs=$(comm -13 <(echo "$linux") <(echo "$native") | cut -d' ' -f1)
