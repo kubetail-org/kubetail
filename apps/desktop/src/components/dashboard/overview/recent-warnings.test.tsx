@@ -34,6 +34,9 @@ function warning(uid: string, extra: Partial<ClusterCachedDataEvent> = {}): Clus
     involvedKind: 'Pod',
     involvedNamespace: 'shop',
     involvedName: uid,
+    name: '',
+    reportingController: '',
+    reportingInstance: '',
     ...extra,
   };
 }

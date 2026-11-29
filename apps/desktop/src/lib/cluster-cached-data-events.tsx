@@ -34,6 +34,7 @@ const ClusterCachedDataEventCollectionWatchDocument = graphql(`
       cacheID
       event {
         uid
+        name
         type
         reason
         message
@@ -44,6 +45,8 @@ const ClusterCachedDataEventCollectionWatchDocument = graphql(`
         involvedKind
         involvedNamespace
         involvedName
+        reportingController
+        reportingInstance
       }
     }
   }

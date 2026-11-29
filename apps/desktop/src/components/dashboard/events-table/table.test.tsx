@@ -32,6 +32,7 @@ const NOW = Date.parse('2026-07-20T10:00:00Z');
 function evt(over: Partial<ClusterCachedDataEvent> = {}): ClusterCachedDataEvent {
   return {
     uid: 'e1',
+    name: 'my-pod.1879c2a4f3e1b2d0',
     type: 'Warning',
     reason: 'BackOff',
     message: 'Back-off restarting failed container',
@@ -42,6 +43,8 @@ function evt(over: Partial<ClusterCachedDataEvent> = {}): ClusterCachedDataEvent
     involvedKind: 'Pod',
     involvedNamespace: 'default',
     involvedName: 'my-pod',
+    reportingController: '',
+    reportingInstance: '',
     ...over,
   };
 }
@@ -322,10 +325,17 @@ describe('EventsTable', () => {
     const heading = () => within(detail()!).getByRole('heading', { level: 2 });
 
     it('opens from a row’s chevron, never the right sidebar, and the list replaces the table', () => {
-      render(<Page {...live(evt({ uid: 'a', involvedName: 'web' }), evt({ uid: 'b', involvedName: 'db' }))} />);
+      render(
+        <Page
+          {...live(
+            evt({ uid: 'a', name: 'web.1', involvedName: 'web' }),
+            evt({ uid: 'b', name: 'db.1', involvedName: 'db' }),
+          )}
+        />,
+      );
       fireEvent.click(screen.getByRole('button', { name: 'Open web' }));
       expect(detail()).toBeInTheDocument();
-      expect(heading()).toHaveTextContent('web');
+      expect(heading()).toHaveTextContent('web.1');
       expect(focusObject).not.toHaveBeenCalled();
       // No header, no picker, no sort control beside the detail.
       expect(screen.queryByRole('button', { name: 'Columns' })).not.toBeInTheDocument();
@@ -338,8 +348,8 @@ describe('EventsTable', () => {
         <Page
           initialOpen="a"
           {...live(
-            evt({ uid: 'a', involvedName: 'web', reason: 'A' }),
-            evt({ uid: 'b', involvedName: 'db', reason: 'B' }),
+            evt({ uid: 'a', name: 'web.1', involvedName: 'web', reason: 'A' }),
+            evt({ uid: 'b', name: 'db.1', involvedName: 'db', reason: 'B' }),
           )}
         />,
       );
@@ -348,7 +358,7 @@ describe('EventsTable', () => {
       expect(row('A')).toHaveAttribute('aria-current', 'true');
       expect(row('B')).not.toHaveAttribute('aria-current');
       fireEvent.click(row('B'));
-      expect(heading()).toHaveTextContent('db');
+      expect(heading()).toHaveTextContent('db.1');
       expect(row('B')).toHaveAttribute('aria-current', 'true');
       expect(row('B')).toHaveClass('bg-sidebar-accent');
     });
@@ -367,15 +377,15 @@ describe('EventsTable', () => {
         <Page
           initialOpen="w"
           {...live(
-            evt({ uid: 'w', type: 'Warning', involvedName: 'web' }),
-            evt({ uid: 'n', type: 'Normal', involvedName: 'db' }),
+            evt({ uid: 'w', type: 'Warning', name: 'web.1', involvedName: 'web' }),
+            evt({ uid: 'n', type: 'Normal', name: 'db.1', involvedName: 'db' }),
           )}
         />,
       );
       fireEvent.click(screen.getByRole('tab', { name: /^Normal/ }));
       fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'db' } });
       expect(footer()).toHaveTextContent('Showing 1 of 2 events');
-      expect(heading()).toHaveTextContent('web');
+      expect(heading()).toHaveTextContent('web.1');
     });
 
     it('dashes a list row’s missing reason', () => {
@@ -408,7 +418,7 @@ describe('EventsTable', () => {
       rerender(<Page initialOpen="a" {...live(b)} />);
       expect(screen.getByText('This event no longer exists.')).toBeInTheDocument();
       expect(within(detail()!).queryByText('Details')).not.toBeInTheDocument();
-      expect(heading()).toHaveTextContent('my-pod');
+      expect(heading()).toHaveTextContent('my-pod.1879c2a4f3e1b2d0');
       expect(within(detail()!).getByRole('button', { name: 'Close event' })).toBeInTheDocument();
     });
 

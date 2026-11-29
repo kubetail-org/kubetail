@@ -55,6 +55,7 @@ function evt(uid: string, over: Partial<{ type: string; reason: string; count: n
   const at = over.at ?? '2026-07-20T10:00:00Z';
   return {
     uid,
+    name: `my-pod.${uid}`,
     type: over.type ?? 'Warning',
     reason: over.reason ?? 'BackOff',
     message: 'Back-off restarting',
@@ -65,6 +66,8 @@ function evt(uid: string, over: Partial<{ type: string; reason: string; count: n
     involvedKind: 'Pod',
     involvedNamespace: 'default',
     involvedName: 'my-pod',
+    reportingController: '',
+    reportingInstance: '',
   };
 }
 
