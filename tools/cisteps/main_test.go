@@ -72,6 +72,8 @@ func TestCheck(t *testing.T) {
 		{"make after a single-quoted assignment", workflow("test", "", "LABEL='desktop host' make test-desktop-host FULL=1"), false},
 		{"make after a double-quoted assignment", workflow("test", "", `LABEL="desktop host" make test-desktop-host FULL=1`), false},
 		{"a quoted assignment hiding a chain", workflow("test", "", "LABEL='a;b' make lint-cli && go test ./..."), false},
+		{"make after an escaped space in an assignment", workflow("test", "", `LABEL=one\ make printf verified`), false},
+		{"make with a comment after a tab", workflow("test", "", "|\n          make lint-cli\t# comment"), false},
 		{"make inside a quoted assignment", workflow("test", "", "LABEL='use make here' go test ./..."), false},
 		{"make inside a double-quoted assignment", workflow("test", "", `LABEL="use make here" go test ./...`), false},
 		{"an operator inside a quoted assignment", workflow("test", "", "LABEL='a;b' make lint-cli"), false},

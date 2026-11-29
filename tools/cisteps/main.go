@@ -44,10 +44,12 @@ import (
 var patterns = []string{"ci-*.yml", "coverage-*.yml", "stress-*.yml"}
 
 var (
-	// An assigned value takes no quote, so no word inside one can pass as the
-	// command.
-	commandLine = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*=[^\s'"]*\s+)*(make|bash scripts/[A-Za-z0-9_-]+\.sh)(\s|$)`)
-	marker      = regexp.MustCompile(`^#\s*ci-inline:(.*)$`)
+	// An assigned value takes no quote and no backslash, so no word inside
+	// one can pass as the command.
+	commandLine = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*=[^\s'"\\]*\s+)*(make|bash scripts/[A-Za-z0-9_-]+\.sh)(\s|$)`)
+	// A # after whitespace starts a comment.
+	comment = regexp.MustCompile(`\s#`)
+	marker  = regexp.MustCompile(`^#\s*ci-inline:(.*)$`)
 )
 
 func main() {
@@ -194,7 +196,7 @@ func runsCommand(script string) bool {
 		if line == "" {
 			continue
 		}
-		if !commandLine.MatchString(line) || strings.ContainsAny(line, "&|;<>`") || strings.Contains(line, "$(") || strings.Contains(line, " #") {
+		if !commandLine.MatchString(line) || strings.ContainsAny(line, "&|;<>`") || strings.Contains(line, "$(") || comment.MatchString(line) {
 			return false
 		}
 		found = true

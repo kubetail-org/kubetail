@@ -31,6 +31,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -80,12 +81,10 @@ func build(tags string) error {
 	}
 
 	// go build writes to built, which stays between runs, so it skips the
-	// link when nothing changed. built is then published by a hard link
-	// renamed over out, so a cargo build reading out sees the old binary or
-	// the new one whole while another build runs under make -j. go build
-	// replaces built rather than writing into it, so out never changes in
-	// place. Two builds that both relink can still interleave their writes
-	// to built.
+	// link when nothing changed. built is then published by a copy renamed
+	// over out, so a cargo build reading out sees the old binary or the new
+	// one whole while another build runs under make -j. Two builds that both
+	// relink can still interleave their writes to built.
 	built := filepath.Join(outDir, "."+basename+"-"+triple+ext+".build")
 	fmt.Println("→ building", out)
 	cmd := exec.Command("go", "build", "-trimpath", "-tags", tags, "-ldflags", ldflags, "-o", built, ".")
@@ -103,16 +102,30 @@ func build(tags string) error {
 	return nil
 }
 
-// publish replaces out with a hard link to built, in one rename. When out is
-// already that file, the rename does nothing and leaves link behind.
+// publish replaces out with a copy of built, in one rename. A copy, not a
+// hard link, works on every filesystem a checkout can sit on, exFAT included.
 func publish(built, out string) error {
-	link := fmt.Sprintf("%s.%d.tmp", built, os.Getpid())
-	os.Remove(link)
-	if err := os.Link(built, link); err != nil {
+	src, err := os.Open(built)
+	if err != nil {
 		return err
 	}
-	defer os.Remove(link)
-	return os.Rename(link, out)
+	defer src.Close()
+	tmp, err := os.CreateTemp(filepath.Dir(out), filepath.Base(built)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := io.Copy(tmp, src); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp.Name(), 0o755); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), out)
 }
 
 // Tauri names the binary by the *Rust* host triple, not the Go one.

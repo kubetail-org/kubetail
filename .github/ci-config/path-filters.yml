@@ -127,6 +127,7 @@ desktop-security-model:
 e2e:
   - .github/workflows/ci-e2e.yml
   - e2e/**
+  - scripts/print-replay.sh
   - '!**/*.md'
 repo:
   - .github/workflows/ci-repo.yml
