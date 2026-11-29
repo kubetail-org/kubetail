@@ -6,8 +6,9 @@ name: report-stress
 # both, titled outside-title. When stress.yml calls every area, their jobs and
 # artifacts share one run, so each report reads only its own area's.
 
-permissions:
-  contents: read
+# A called workflow may ask for no more than its caller's job grants, and
+# the report job declares all it needs.
+permissions: {}
 
 on:
   workflow_call:
