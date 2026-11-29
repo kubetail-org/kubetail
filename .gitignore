@@ -109,3 +109,6 @@ CLAUDE.local.md
 /apps/web/stats.html
 .worktrees
 .sbx
+
+# scripts/stress.sh
+/stress/

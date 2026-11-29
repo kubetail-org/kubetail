@@ -26,6 +26,8 @@ make lint-libs vet-libs test-libs cover-libs   # only this module's own tests co
 make test-cli test-cluster-api                 # the modules that import this one
 ```
 
+CI also runs `make staticcheck-libs`.
+
 ## k8shelpers
 
 - **`ConnectionManager` is the one way to a Kubernetes client.** `NewConnectionManager(env, opts...)` returns `DesktopConnectionManager`, which caches clients per kube context and watches the kubeconfig, or `InClusterConnectionManager`, for which any non-empty kube context is an error and `DerefKubeContext` returns `""`. The desktop one connects to every context in the background unless built with `WithLazyConnect(true)`, as the CLI's `logs` does.

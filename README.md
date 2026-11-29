@@ -347,8 +347,8 @@ A change in one place can break another component. Also run:
 | `apps/desktop/proto/` or the sidecar's GraphQL schema | `make generate-desktop`, then `make vet-desktop test-desktop` |
 | a `Dockerfile` or a toolchain version | `make lint-repo-toolchains lint-repo-digests` |
 | `.github/` or other YAML | `make lint-repo-yaml` |
-| `scripts/` | `make lint-repo-sh test-repo` |
-| `tools/` | `cd tools && gofmt -l . && go vet ./... && go test ./...`, and `make lint-desktop-shared` for `designsync` or `securitymodel` |
+| `scripts/` | `make lint-repo-sh test-repo`, and `make test-tools` for `stress.go` |
+| `tools/` | `make lint-tools vet-tools test-tools`, and `make lint-desktop-shared` for `designsync` or `securitymodel` |
 | Markdown | `make lint-repo-md` |
 | `config/`, `hack/` | CI runs no code job for these: name the checks you ran in the pull request |
 

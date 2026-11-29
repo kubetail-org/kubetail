@@ -65,7 +65,9 @@ make lint-desktop vet-desktop test-desktop
 make cover-desktop      # FULL=1 runs every suite; the host's coverage needs cargo-llvm-cov
 ```
 
-To iterate on one component, run its part: `<verb>-desktop-sidecar`, `-host` or `-webview` for `lint`, `vet` and `test`, and `lint-desktop-shared` for the license headers, coverage markers, design manifest and security model. Each part scopes to the change as the whole target does, and `FULL=1` runs it whole, to reproduce a CI failure. The host's `vet` and `test` build the sidecar first: `tauri-build` fails without the bundled binary.
+CI also runs `staticcheck-desktop-sidecar`.
+
+To iterate on one component, run its part: `<verb>-desktop-sidecar`, `-host` or `-webview` for `lint`, `vet` and `test`, and `lint-desktop-shared` for the checks that span them. Each part scopes to the change as the whole target does, and `FULL=1` runs it whole, to reproduce a CI failure. The host's `vet` and `test` build the sidecar first: `tauri-build` fails without the bundled binary.
 
 Run `vet-desktop` or `test-desktop` with `FULL=1` only to reproduce a CI failure: warm, the full `test-desktop` takes minutes, and cold, far longer. → [ADR: scope the bare vet, test and cover targets, and run the full check with FULL=1](../../docs/adr/2026-11-28-scope-the-bare-vet-test-and-cover-targets-and-run-the-full-check-with-full-1.md)
 

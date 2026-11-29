@@ -52,3 +52,5 @@ Before you push:
 make lint-cluster-api vet-cluster-api test-cluster-api cover-cluster-api   # from the repo root
 ```
 
+CI also runs `make staticcheck-cluster-api`.
+

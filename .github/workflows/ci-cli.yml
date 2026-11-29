@@ -98,18 +98,23 @@ jobs:
       - uses: ./.github/actions/setup-environment
         with:
           setup-go: "true"
-      - name: Check formatting
-        run: test -z "$(gofmt -l cli dashboard)"
-      - name: Check license headers
-        run: sh scripts/check-license-headers.sh cli dashboard
-      - name: Check coverage markers
-        run: sh scripts/check-coverage-markers.sh cli dashboard
+      - name: Lint
+        run: make lint-cli
 
-  # Restores Build and Test's linux/amd64 cache and saves none.
+  # One leg per platform, on Linux: the Windows runners run tests alone, so
+  # this is the one place the _windows.go files are vetted. Restores Build and
+  # Test's linux/amd64 cache and saves none.
   cli-vet:
     name: Vet
     needs: plan
     if: needs.plan.outputs.go == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        # Keep in step with scripts/go-builds.sh's platforms.
+        goos:
+          - linux
+          - windows
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -121,13 +126,9 @@ jobs:
           go-cache-key: cli-test-linux-amd64
           go-cache-mode: ${{ env.CACHE_MODE }}
       - name: Vet
-        run: go vet ./cli/... ./dashboard/...
-      # The Windows runners run tests alone, so this is the one place the
-      # _windows.go files are vetted.
-      - name: Vet (GOOS=windows)
-        run: GOOS=windows go vet ./cli/... ./dashboard/...
-      - name: Check go fix
-        run: sh scripts/check-go-fix.sh cli dashboard
+        env:
+          GOOS: ${{ matrix.goos }}
+        run: make vet-cli FULL=1
 
   # Restores Build and Test's linux/amd64 cache and saves none.
   cli-staticcheck:
@@ -154,11 +155,10 @@ jobs:
           # Never matches, so restore-keys finds the newest cache.
           key: doesntexist
           restore-keys: ${{ github.job }}-ubuntu-24.04-run-
-      # tools/go.mod pins staticcheck.
       - name: Run staticcheck
         env:
           STATICCHECK_CACHE: ${{ runner.temp }}/staticcheck
-        run: sh scripts/staticcheck.sh cli dashboard
+        run: make staticcheck-cli
       - name: Save staticcheck cache
         if: env.CACHE_MODE != 'use'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -195,16 +195,11 @@ jobs:
           setup-go: "true"
           go-cache-key: ${{ github.job }}-${{ matrix.os }}-${{ matrix.arch }}
           go-cache-mode: ${{ env.CACHE_MODE }}
-      # With several packages, go build links each main package, then discards
-      # it.
-      - name: Build
-        run: go build ./cli/... ./dashboard/...
-      - name: Run tests
-        run: go test ./cli/... ./dashboard/...
-      # The race detector does not support windows/arm64.
-      - name: Run race tests
-        if: ${{ !(matrix.os == 'windows' && matrix.arch == 'arm64') }}
-        run: go test -race ./cli/... ./dashboard/...
+      # Builds, then runs the tests without and with the race detector, where
+      # the platform has one.
+      - name: Build and test
+        shell: bash
+        run: make test-cli FULL=1
       # After every test passed, so a failed job leaves its runner's last cache
       # the newest. The test flags must match a PR's, or a PR replays nothing.
       - name: Save Go cache
@@ -266,6 +261,7 @@ jobs:
             || '' }}
       # A final stage copies a binary onto a base image. Starting it checks the
       # copy; each flag exits after start-up.
+      # ci-inline: runs the image this job just built
       - name: Run
         env:
           IMAGE: ${{ matrix.component }}:${{ matrix.target }}
@@ -327,12 +323,11 @@ jobs:
           arch: ${{ matrix.arch }}
           branch: edge
       - name: Build
-        working-directory: ./cli
         env:
           GOARCH: ${{ matrix.goarch }}
           GOARM: ${{ matrix.goarm }}
-        run: |
-          go build -o ../bin/kubetail .
+        run: make build-cli
+      # ci-inline: runs the binary inside the leg's Alpine container
       - name: Verify
         shell: alpine.sh {0}
         run: |
@@ -357,10 +352,8 @@ jobs:
           setup-go: "true"
           go-cache-key: cli-test-linux-amd64
           go-cache-mode: ${{ env.CACHE_MODE }}
-      - name: Run tests
-        env:
-          GOARCH: "386"
-        run: go test ./cli/... ./dashboard/...
+      - name: Build and test
+        run: GOARCH=386 make test-cli FULL=1
 
   ##############################
   # Cache jobs

@@ -104,6 +104,13 @@ inputs:
 runs:
   using: "composite"
   steps:
+    # Every check is a make target, and the Windows images ship no GNU make.
+    # Git Bash runs it there, as each job's make step does.
+    - name: Install make (Windows)
+      if: runner.os == 'Windows'
+      shell: bash
+      run: command -v make >/dev/null || choco install make --no-progress -y
+
     - name: Set up git authentication for GitHub requests in Rust environment
       if: inputs.setup-rust == 'true' && inputs.github-token != ''
       shell: bash

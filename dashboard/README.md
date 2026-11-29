@@ -58,5 +58,7 @@ Before you push:
 make lint-cli vet-cli test-cli cover-cli   # from the repo root, with cli/
 ```
 
+CI also runs `make staticcheck-cli`.
+
 The CLI and the Dashboard share a coverage area, as CI measures them: `FULL=1` runs the CLI's tests too, which reach Dashboard lines of their own.
 

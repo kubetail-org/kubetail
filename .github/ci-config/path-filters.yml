@@ -22,6 +22,7 @@ shared: &shared
   - Makefile
   - scripts/check-coverage-markers.sh
   - scripts/check-license-headers.sh
+  - scripts/cover-profile.sh
   - tools/**
   - '!**/*.md'
 cli:
@@ -42,6 +43,7 @@ go-common:
   - libs/go-common/**
   - scripts/check-go-fix.sh
   - scripts/go-builds.sh
+  - scripts/go-test.sh
   - scripts/staticcheck.sh
   - '!**/*.md'
 graphql-dashboard:
@@ -80,6 +82,7 @@ desktop-sidecar:
   - apps/desktop/src-tauri/linux/**
   - scripts/check-go-fix.sh
   - scripts/go-builds.sh
+  - scripts/go-test.sh
   - scripts/go-vet.sh
   - scripts/restore-mtime.go
   - scripts/staticcheck.sh
@@ -91,6 +94,7 @@ desktop-host:
   - apps/desktop/proto/**
   - apps/desktop/sidecar/internal/app/layout/testdata/**
   - apps/desktop/src-tauri/**
+  - scripts/build-sidecar-for-host.sh
   - '!**/*.md'
 desktop-webview:
   - .gitignore
@@ -123,6 +127,7 @@ desktop-security-model:
 e2e:
   - .github/workflows/ci-e2e.yml
   - e2e/**
+  - scripts/print-replay.sh
   - '!**/*.md'
 repo:
   - .github/workflows/ci-repo.yml
@@ -140,6 +145,7 @@ shell:
   - .github/ci-config/runners.json
   - Makefile
   - '**/*.sh'
+  - '**/*.bats'
 yaml:
   - .github/**
   - .yamllint.yml
@@ -174,6 +180,7 @@ stress:
   - scripts/stress.go
   - scripts/stress_test.go
 python:
+  - Makefile
   - e2e/**
   - '!**/*.md'
 actions:

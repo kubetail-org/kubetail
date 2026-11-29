@@ -6,3 +6,8 @@ apps/desktop/** text=auto eol=lf
 apps/desktop/**/*.ico binary
 apps/desktop/**/*.icns binary
 apps/desktop/**/*.png binary
+
+# bash reads a CRLF script as broken: on Windows `set -euo pipefail` fails
+# before the first command.
+*.sh text eol=lf
+*.bats text eol=lf
