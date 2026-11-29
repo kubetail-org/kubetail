@@ -448,7 +448,7 @@ FROM objects n WHERE n.api_version = 'v1' AND n.kind = 'Node' AND n.name IN (`+c
 // kubectl logs reads it — and the filters narrow it, so the row cap counts only
 // what the view reads, and nothing else applies them.
 func podsStatement(src ScopeSource, kind mirrorKind, filters []ScopeFilter) (string, []any) {
-	sql, args := containersSelect(`p.name, c.name, p.node, p.uid, c.container_id, c.last_container_id, c.state,
+	sql, args := containersSelect(`p.name, c.name, p.node_name, p.uid, c.container_id, c.last_container_id, c.state,
 coalesce(p.body -> '$.metadata.labels', '{}'),
 c.name = `+defaultContainer+`,
 (SELECT s.value FROM json_each(p.body,
@@ -490,7 +490,7 @@ FROM pods p JOIN containers c ON c.pod_uid = p.uid` + containers, append(args, c
 // p.body off objects decompresses it at every mention: for each container row, and
 // again inside each defaultContainer.
 func withPods(cond string) string {
-	return `WITH pods AS MATERIALIZED (SELECT p.uid, p.name, p.node, p.body FROM objects p
+	return `WITH pods AS MATERIALIZED (SELECT p.uid, p.name, p.node_name, p.body FROM objects p
 WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND ` + cond + `)
 `
 }
@@ -530,7 +530,7 @@ func (r reading) podSources(scope Scope) (uids, current, defaults map[string]str
 			continue
 		}
 		pods, args := podsOf(src, mirrorKinds[SourcePod])
-		rows, err := r.rows(withPods(pods)+`SELECT p.uid, coalesce(`+defaultContainer+`, ''), p.node,
+		rows, err := r.rows(withPods(pods)+`SELECT p.uid, coalesce(`+defaultContainer+`, ''), p.node_name,
 (SELECT json_group_object(c.name, coalesce(nullif(c.container_id, ''), c.last_container_id, '')) FROM containers c WHERE c.pod_uid = p.uid)
 FROM pods p`, args...)
 		if err != nil {
@@ -687,9 +687,9 @@ var filterLabels = map[FilterField]string{
 func filterWhere(f ScopeFilter) (string, []any) {
 	in := cluster.Placeholders(len(f.Values))
 	if f.Field == FilterNode {
-		return "p.node IN (" + in + ")", asArgs(f.Values)
+		return "p.node_name IN (" + in + ")", asArgs(f.Values)
 	}
-	return `p.node IN (SELECT n.name FROM objects n JOIN labels l ON l.uid = n.uid
+	return `p.node_name IN (SELECT n.name FROM objects n JOIN labels l ON l.uid = n.uid
 WHERE n.api_version = 'v1' AND n.kind = 'Node' AND l.key = ? AND l.value IN (` + in + "))",
 		append([]any{filterLabels[f.Field]}, asArgs(f.Values)...)
 }

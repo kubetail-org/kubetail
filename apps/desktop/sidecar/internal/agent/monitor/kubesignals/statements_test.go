@@ -279,3 +279,37 @@ func indexesNamed(sql string) []string {
 	}
 	return out
 }
+
+// A Pending Pod with no PodScheduled reason names its first container reason in the
+// spec's order, init containers first and prefixed Init:, and a Completed exit is none.
+// The status lists below are in the other order.
+func TestAPendingPodsReasonIsItsFirstContainerReasonInSpecOrder(t *testing.T) {
+	mixed := pod("uid-1", "mixed", nil, "Pending",
+		ctr{name: "app", image: "app:1", waiting: "ContainerCreating"},
+		ctr{name: "proxy", image: "proxy:1", waiting: "PodInitializing"})
+	slices.Reverse(mixed["status"].(map[string]any)["containerStatuses"].([]any))
+	initFailed := withInits(pod("uid-2", "init-failed", nil, "Pending", ctr{name: "app", image: "app:1", waiting: "PodInitializing"}),
+		map[string]any{"name": "fetch", "state": map[string]any{"terminated": map[string]any{"reason": "Completed", "exitCode": int64(0)}}},
+		map[string]any{"name": "migrate", "state": map[string]any{"terminated": map[string]any{"reason": "Error", "exitCode": int64(1)}}})
+	initDone := withInits(pod("uid-3", "init-done", nil, "Pending"),
+		map[string]any{"name": "fetch", "state": map[string]any{"terminated": map[string]any{"reason": "Completed", "exitCode": int64(0)}}})
+
+	got := observed(readingOf(t, newFake(t, mixed, initFailed, initDone)), SignalPodPending)
+
+	assert.Equal(t, "ContainerCreating", got["/Pod/default/mixed"].Detail["reason"])
+	assert.Equal(t, "Init:Error", got["/Pod/default/init-failed"].Detail["reason"])
+	assert.Equal(t, "Pending", got["/Pod/default/init-done"].Detail["reason"])
+}
+
+// withInits gives p one init container per status, named by it, its statuses listed in
+// the reverse of the spec's order.
+func withInits(p map[string]any, statuses ...map[string]any) map[string]any {
+	var spec, listed []any
+	for _, st := range statuses {
+		spec = append(spec, map[string]any{"name": st["name"], "image": "init:1"})
+		listed = append([]any{st}, listed...)
+	}
+	p["spec"].(map[string]any)["initContainers"] = spec
+	p["status"].(map[string]any)["initContainerStatuses"] = listed
+	return p
+}

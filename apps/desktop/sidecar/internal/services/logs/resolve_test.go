@@ -573,7 +573,7 @@ func TestTheFiltersNarrowTheStatement(t *testing.T) {
 	n := len(f.statements)
 	pods := f.statements[n-2]
 	assert.Contains(t, pods, "c.name IN ('app')")
-	assert.Contains(t, pods, "p.node IN ('node-a')")
+	assert.Contains(t, pods, "p.node_name IN ('node-a')")
 	assert.Contains(t, pods, "l.key = 'topology.kubernetes.io/zone' AND l.value IN ('eu-1a', 'eu-1b')")
 	assert.Contains(t, f.statements[n-1], "n.name IN ('node-a')")
 }

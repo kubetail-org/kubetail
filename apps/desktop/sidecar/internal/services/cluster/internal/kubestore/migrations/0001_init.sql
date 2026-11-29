@@ -42,39 +42,36 @@ INSERT INTO cluster_meta (key, value) VALUES ('seq', '0');
 --
 -- created_at is the object's creationTimestamp; updated_at is the last sync write.
 -- write_seq is the position of the last write that changed the object, off the
--- file's counter: it moves only when resource_version does, so a relist that
--- rewrites a kind unchanged leaves every stamp alone. changed_at is that write's
+-- file's counter: it moves only when the body or what is derived from it does (see
+-- body_hash), so a relist that rewrites a kind unchanged leaves every stamp alone. changed_at is that write's
 -- time, moving under the same rule; the first list counts as a change, so an object
 -- unchanged since the mirror first listed it reads that list's time. A delete takes the row with
 -- it; the deletes table keeps the uid.
 --
--- status_summary, ready_count, total_count, restart_count and host are cross-kind
--- readings objectsync materializes at write time (its status.go) so the cache is
--- queryable in SQL — "which pods in this namespace are not ready" — without
--- unpacking a body per row. They are not what the dashboard renders: the webview
--- derives its cells from raw_json, which is why the body is served verbatim. Each
--- is nullable, and a kind with no meaningful reading stores NULL rather than a zero
--- that would read as "none ready". Per kind:
+-- body_hash is raw_json's SHA-256 before compression. A write whose body hashes the same
+-- touches only updated_at, which the relist prune reads, unless an older build derived the
+-- row: writer_version is the build's version of what a write derives from a body, these
+-- columns and the side tables. A NULL body_hash never matches.
 --
---   Pod         status: phase or container state ("Running",
---                       "CrashLoopBackOff", "ImagePullBackOff")
---               ready/total: ready vs total containers
---               restart_count: sum across containers
---               host: spec.nodeName
---   Deployment  status: "Available 3/3" / "Progressing 1/3"
---               ready/total: readyReplicas / replicas
+-- phase, ready_count, total_count, restart_count and node_name are readings kubestore
+-- materializes at write time (its status.go) so the cache is queryable in SQL — "which
+-- pods in this namespace are not ready" — without unpacking a body per row. They are not
+-- what the dashboard renders: the webview derives its cells from raw_json, which is why
+-- the body is served verbatim. Each is nullable, and a kind with no meaningful reading
+-- stores NULL rather than a zero that would read as "none ready".
+--
+-- phase is status.phase as the object has it, for every kind. The others, per kind:
+--
+--   Pod         ready/total: ready vs total containers
+--               restart_count: sum across containers, init containers included
+--               node_name: spec.nodeName
+--   Deployment  ready/total: readyReplicas / spec.replicas
 --   StatefulSet same as Deployment
+--   ReplicaSet  same as Deployment
 --   DaemonSet   ready/total: numberReady / desiredNumberScheduled
---   ReplicaSet  ready/total: readyReplicas / replicas
---   Node        status: "Ready" / "NotReady (DiskPressure)"
---               ready: 1 if Ready=True else 0
---   Service     status: type + cluster_ip
---   PVC         status: phase ("Bound" / "Pending")
---               ready: 1 if Bound else 0
---   Job         status: condition summary
---               ready: 1 if Complete else 0
---   CronJob     status: "<n> active, last run <when>"
---   CRD         status: best-effort from .status.conditions[].type/status
+--   Node        ready: 1 if Ready=True else 0, of 1
+--   PVC         ready: 1 if Bound else 0, of 1
+--   Job         ready: 1 if Complete=True else 0, of 1
 --
 -- raw_json is the full object, zlib-compressed (kubestore's compressRaw /
 -- decompressRaw), so a BLOB. The format is self-identifying — a zlib stream begins
@@ -96,19 +93,23 @@ CREATE TABLE objects (
     updated_at       INTEGER NOT NULL,
     write_seq        INTEGER NOT NULL,
     changed_at       INTEGER NOT NULL,
-    status_summary   TEXT,
+    writer_version   INTEGER NOT NULL DEFAULT 0,
+    body_hash        BLOB,
+    phase            TEXT,
     ready_count      INTEGER,
     total_count      INTEGER,
     restart_count    INTEGER,
-    host             TEXT,
+    node_name        TEXT,
     raw_json         BLOB NOT NULL
 ) STRICT;
-CREATE INDEX objects_kind_ns_name ON objects(api_version, kind, namespace, name);
-CREATE INDEX objects_kind_host    ON objects(api_version, kind, host);
-CREATE INDEX objects_kind_ready   ON objects(api_version, kind, ready_count, total_count) WHERE ready_count IS NOT NULL;
-CREATE INDEX objects_ns_kind      ON objects(namespace, api_version, kind);
+CREATE INDEX objects_kind_ns_name   ON objects(api_version, kind, namespace, name);
+CREATE INDEX objects_kind_node_name ON objects(api_version, kind, node_name);
+CREATE INDEX objects_kind_ready     ON objects(api_version, kind, ready_count, total_count) WHERE ready_count IS NOT NULL;
+-- Few kinds have a phase, so the index holds only the objects that do.
+CREATE INDEX objects_kind_phase     ON objects(api_version, kind, phase) WHERE phase IS NOT NULL;
+CREATE INDEX objects_ns_kind        ON objects(namespace, api_version, kind);
 -- "What moved in this kind past position X" as a range scan, not a scan of the kind.
-CREATE INDEX objects_kind_seq     ON objects(api_version, kind, write_seq);
+CREATE INDEX objects_kind_seq       ON objects(api_version, kind, write_seq);
 
 -- owner_refs: the ownership graph (Deployment → ReplicaSet → Pod, Job → Pod,
 -- CRD → CRD), extracted from metadata.ownerReferences so a JOIN replaces JSON
@@ -218,14 +219,31 @@ CREATE TABLE selector_terms (
     PRIMARY KEY (uid, term)
 ) STRICT, WITHOUT ROWID;
 
+-- conditions: each object's current status.conditions, of any kind, written with the object
+-- as its labels are, off the sanitized body. A condition is an entry with a non-empty string
+-- type, the last of a repeated one; a status or reason that is not a string is NULL.
+-- transitioned_at is lastTransitionTime.
+--
+-- WITHOUT ROWID, for the reason labels is: a small row keyed by a uid prefix. No index on
+-- type: every object write rewrites its rows, and "which objects are DiskPressure=True"
+-- reads the table whole in a few milliseconds.
+CREATE TABLE conditions (
+    uid             TEXT NOT NULL,
+    type            TEXT NOT NULL,
+    status          TEXT,
+    reason          TEXT,
+    transitioned_at INTEGER,
+    PRIMARY KEY (uid, type)
+) STRICT, WITHOUT ROWID;
+
 -- events: apart from objects because an event has its own columns (first_seen,
 -- last_seen, count) and its own access pattern — filtered by involved_uid and time
 -- range, at high volume. Core v1 and events.k8s.io/v1 events land in this one row
 -- shape, so the row carries no api_version of its own.
 --
--- resource_version and write_seq are the pair objects carries, so "did it change"
--- is one question on both tables. involved_uid is nullable: an event can name its
--- object before that object's UID has been observed. type is Normal or Warning.
+-- Unlike an object's, an event's write_seq moves only when its resource_version
+-- does. involved_uid is nullable: an event can name its object before that object's
+-- UID has been observed. type is Normal or Warning.
 -- raw_json is the zlib-compressed event, like an object's.
 --
 -- Keeps its rowid: events_fts is declared content_rowid='rowid' and its triggers
@@ -280,17 +298,63 @@ CREATE TRIGGER events_fts_update AFTER UPDATE ON events BEGIN
     INSERT INTO events_fts(rowid, reason, message) VALUES (new.rowid, new.reason, new.message);
 END;
 
--- status_history: the status_summary transitions of each object, so "when did this
--- Pod start CrashLooping?" needs no log-scraping. A row is written only when the
--- summary changes, never per sync write; the writer drops consecutive duplicates.
--- A plain rowid table with no (uid, at) key, so two transitions landing in the same
--- millisecond both survive.
-CREATE TABLE status_history (
-    uid     TEXT NOT NULL,
-    at      INTEGER NOT NULL,
-    summary TEXT NOT NULL
+-- phase_history, condition_history and container_status_history: one row per change the
+-- writer saw to an object's phase, to one of its conditions, or to one of a Pod's containers.
+-- A row is added only when the value differs from the stored one, so a relist that rewrites
+-- an object unchanged adds none. at is when the cache saw the change, which may be long after
+-- it happened; seq is the write's position, and is what orders a history, since at can go
+-- backwards across a restart. A history's oldest row shows only what held when the cache
+-- saw it: the cache first saw the object then, or the janitor trimmed what came before. No
+-- key: rows are only appended and trimmed.
+--
+-- A NULL phase is a phase that went away.
+CREATE TABLE phase_history (
+    uid   TEXT NOT NULL,
+    seq   INTEGER NOT NULL,
+    at    INTEGER NOT NULL,
+    phase TEXT
 ) STRICT;
-CREATE INDEX status_history_uid_at ON status_history(uid, at DESC);
+CREATE INDEX phase_history_uid_seq ON phase_history(uid, seq);
+CREATE INDEX phase_history_at      ON phase_history(at);
+
+-- removed marks a condition that went away, its status and reason NULL: a condition can be
+-- present with neither.
+CREATE TABLE condition_history (
+    uid      TEXT NOT NULL,
+    type     TEXT NOT NULL,
+    seq      INTEGER NOT NULL,
+    at       INTEGER NOT NULL,
+    status   TEXT,
+    reason   TEXT,
+    removed  INTEGER NOT NULL
+) STRICT;
+CREATE INDEX condition_history_uid_type_seq ON condition_history(uid, type, seq);
+CREATE INDEX condition_history_at           ON condition_history(at);
+
+-- A container is known by its name, unique across a Pod's init and regular containers. None
+-- goes away while its Pod lives: Kubernetes refuses a change to a Pod's containers.
+-- running_image and image_id are the image and digest the instance runs, as the kubelet
+-- reports them, so a tag that moved to a new build shows; the spec's image can be ahead of
+-- them until the next instance starts. container_id is the instance the state describes,
+-- as in containers.
+CREATE TABLE container_status_history (
+    pod_uid        TEXT NOT NULL,
+    name           TEXT NOT NULL,
+    seq            INTEGER NOT NULL,
+    at             INTEGER NOT NULL,
+    state          TEXT,
+    reason         TEXT,
+    exit_code      INTEGER,
+    ready          INTEGER,
+    restarts       INTEGER,
+    last_reason    TEXT,
+    last_exit_code INTEGER,
+    running_image  TEXT,
+    image_id       TEXT,
+    container_id   TEXT
+) STRICT;
+CREATE INDEX container_status_history_pod_name_seq ON container_status_history(pod_uid, name, seq);
+CREATE INDEX container_status_history_at           ON container_status_history(at);
 
 -- deletes: one entry per row a reader can no longer reach — a deleted object or
 -- event, and an object whose identity moved out of the kind it was read under

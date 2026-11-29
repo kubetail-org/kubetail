@@ -216,15 +216,20 @@ type ObjectRow struct {
 	// Namespace is empty for a cluster-scoped kind.
 	Namespace string
 	Name      string
-	// ResourceVersion is what the objects diff keys on beside the UID: the server bumps it
-	// on every write, so it says an in-place edit happened without inflating the body.
+	// ResourceVersion is what the objects diff keys on beside the UID and WriteSeq: the
+	// server bumps it on every write, so it says an in-place edit happened without
+	// inflating the body.
 	ResourceVersion string
 	// CreatedAt is creationTimestamp as unix-millis, 0 if absent.
 	CreatedAt int64
+	// WriteSeq is the position of the write that last changed the object. A diff compares
+	// it because a body can change under one ResourceVersion, as a CRD's conversion can
+	// make it; it is the store's alone and never sent.
+	WriteSeq int64
 }
 
 // ObjectBody is one object's stored body, decompressed. Separate from the row because the
-// watch diffs on (uid, resourceVersion) and only the rows that become frames need one.
+// watch diffs on the row and only the rows that become frames need one.
 //
 // The bool is false when the row is gone — deleted between the diff read that named it and
 // this call, where the next resync's Deleted frame is the answer and a read failure would
@@ -300,8 +305,8 @@ func scanObjects(ctx context.Context, st stmts, id stmtID, args ...any) ([]Objec
 	var out []ObjectRow
 	for rows.Next() {
 		var r ObjectRow
-		if err := rows.Scan(&r.UID, &r.APIVersion, &r.Kind, &r.Namespace, &r.Name,
-			&r.ResourceVersion, &r.CreatedAt); err != nil {
+		if err := rows.Scan(&r.UID, &r.APIVersion, &r.Kind, &r.Namespace, &r.Name, // coverage:ignore each column is a STRICT NOT NULL one of the type it scans into
+			&r.ResourceVersion, &r.CreatedAt, &r.WriteSeq); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

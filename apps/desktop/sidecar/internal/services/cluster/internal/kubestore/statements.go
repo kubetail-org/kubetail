@@ -16,14 +16,22 @@
 // (sqlstmt.Set). The text lives here and never at a call site.
 package kubestore
 
-import "github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/sqlstmt"
+import (
+	"strings"
+
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/sqlstmt"
+)
 
 // stmtID names one statement, indexing statements.
 type stmtID int
 
 const (
 	stmtUpsertObject stmtID = iota
-	stmtInsertStatusTransition
+	stmtTouchUnchangedObject
+	// One per history table, each run before the rows it compares against are rewritten.
+	stmtRecordPhase
+	stmtRecordConditions
+	stmtRecordContainerStatuses
 	stmtDeleteObject
 	stmtSweepObjects
 	// The deletes log, one id per delete path: each copies the doomed rows off the
@@ -38,12 +46,16 @@ const (
 	stmtDeleteLabelsOfObject
 	stmtDeleteOwnerRefsOfChild
 	stmtDeleteOwnerRefsOwnedBy
-	stmtDeleteStatusHistoryOfObject
-	// The same four over the uid list a sweep returned.
+	stmtDeletePhaseHistoryOfObject
+	stmtDeleteConditionHistoryOfObject
+	stmtDeleteContainerStatusHistoryOfPod
+	// The same six over the uid list a sweep returned.
 	stmtDeleteLabelsOfObjects
 	stmtDeleteOwnerRefsOfChildren
 	stmtDeleteOwnerRefsOwnedByAny
-	stmtDeleteStatusHistoryOfObjects
+	stmtDeletePhaseHistoryOfObjects
+	stmtDeleteConditionHistoryOfObjects
+	stmtDeleteContainerStatusHistoryOfPods
 	stmtUpsertOwnerRefs
 	stmtUpsertLabels
 	stmtDeleteContainersOfPod
@@ -58,6 +70,9 @@ const (
 	stmtDeleteSelectorTermsOfObjects
 	stmtInsertSelector
 	stmtInsertSelectorTerms
+	stmtDeleteConditionsOfObject
+	stmtDeleteConditionsOfObjects
+	stmtInsertConditions
 	// One kind's rows, for a kind that has stopped being synced.
 	stmtClearOwnerRefsOfKind
 	stmtClearLabelsOfKind
@@ -65,7 +80,10 @@ const (
 	stmtClearRefsOfKind
 	stmtClearSelectorsOfKind
 	stmtClearSelectorTermsOfKind
-	stmtClearStatusHistoryOfKind
+	stmtClearPhaseHistoryOfKind
+	stmtClearConditionsOfKind
+	stmtClearConditionHistoryOfKind
+	stmtClearContainerStatusHistoryOfKind
 	stmtClearObjectsOfKind
 	stmtDeleteKindCount
 	stmtUpsertEvent
@@ -80,7 +98,15 @@ const (
 	stmtUpsertKind
 	stmtDeleteAllKinds
 	stmtPruneKinds
-	stmtSweepStatusHistory
+	// The two limits on each history table: by age, then by row count.
+	stmtTrimPhaseHistoryByAge
+	stmtTrimPhaseHistoryByRows
+	stmtTrimConditionHistoryByAge
+	stmtTrimConditionHistoryByRows
+	stmtTrimEndedPhaseHistory
+	stmtTrimEndedConditionHistory
+	stmtTrimContainerStatusHistoryByAge
+	stmtTrimContainerStatusHistoryByRows
 	stmtTrimDeletes
 	stmtSelectMeta
 	stmtCountKind
@@ -108,30 +134,29 @@ var statements = []sqlstmt.Statement{
 		INSERT INTO objects (
 			uid, api_version, kind, namespace, name,
 			resource_version, generation, created_at, updated_at, raw_json,
-			status_summary, ready_count, total_count, restart_count, host, write_seq, changed_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			phase, ready_count, total_count, restart_count, node_name, write_seq, changed_at,
+			writer_version, body_hash
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(uid) DO UPDATE SET
 			api_version=excluded.api_version,
 			kind=excluded.kind,
 			namespace=excluded.namespace,
 			name=excluded.name,
 			resource_version=excluded.resource_version,
-			-- The stamp moves only when the write was effective: a relist rewrites every
-			-- row of a kind, and moving it on each rewrite would make a cold list read as
-			-- one change per object. Two ways a row would otherwise keep a position no
-			-- reader will look below. An EMPTY version (nothing upstream rejects one) is
-			-- equal to itself forever, so the row would freeze at its first write. And
-			-- identity is rewritten by this same SET list, so a uid that moved kind would
-			-- sit below its new kind's readers — objects_identity_change logs the
+			-- The stamp moves only when the write was effective: the body changed, or the
+			-- row moved kind. A relist of an unchanged body takes stmtTouchUnchangedObject
+			-- instead, but one an older build derived lands here, and moving the stamp then
+			-- would read as a change no reader can see. The body is compared, not the
+			-- resourceVersion: it holds the version, and a CRD's conversion can change it
+			-- under one. Identity is rewritten by this same SET list, so a uid that moved
+			-- kind would sit below its new kind's readers — objects_identity_change logs the
 			-- departure to the old kind at the position this CASE hands the row.
-			write_seq=CASE WHEN excluded.resource_version <> ''
-			                AND excluded.resource_version = objects.resource_version
+			write_seq=CASE WHEN excluded.body_hash = objects.body_hash
 			                AND excluded.api_version = objects.api_version
 			                AND excluded.kind = objects.kind
 			               THEN objects.write_seq ELSE excluded.write_seq END,
 			-- The same condition as write_seq's, so the two agree on what a change is.
-			changed_at=CASE WHEN excluded.resource_version <> ''
-			                 AND excluded.resource_version = objects.resource_version
+			changed_at=CASE WHEN excluded.body_hash = objects.body_hash
 			                 AND excluded.api_version = objects.api_version
 			                 AND excluded.kind = objects.kind
 			                THEN objects.changed_at ELSE excluded.changed_at END,
@@ -142,16 +167,68 @@ var statements = []sqlstmt.Statement{
 			created_at=CASE WHEN excluded.created_at > 0 THEN excluded.created_at ELSE created_at END,
 			updated_at=excluded.updated_at,
 			raw_json=excluded.raw_json,
-			status_summary=excluded.status_summary,
+			phase=excluded.phase,
 			ready_count=excluded.ready_count,
 			total_count=excluded.total_count,
 			restart_count=excluded.restart_count,
-			host=excluded.host`),
+			node_name=excluded.node_name,
+			writer_version=excluded.writer_version,
+			body_hash=excluded.body_hash`),
 
-	stmtInsertStatusTransition: sqlstmt.OnWriter(`
-		INSERT INTO status_history(uid, at, summary)
-		SELECT ?, ?, ?
-		WHERE NOT EXISTS (SELECT 1 FROM objects WHERE uid = ? AND status_summary = ?)`),
+	// The body is compared, not the resourceVersion: a CRD's conversion or defaults can
+	// change what the server returns while the version stays.
+	stmtTouchUnchangedObject: sqlstmt.OnWriter(`
+		UPDATE objects SET updated_at = ?2
+		WHERE uid = ?1 AND body_hash = ?3 AND api_version = ?4 AND kind = ?5 AND writer_version = ?6`),
+
+	// A row only when the phase differs from the stored one; NULL is a phase that went away.
+	stmtRecordPhase: sqlstmt.OnWriter(`
+		INSERT INTO phase_history (uid, seq, at, phase)
+		SELECT ?1, ?2, ?3, ?4
+		WHERE ?4 IS NOT (SELECT phase FROM objects WHERE uid = ?1)`),
+
+	// ?4 is the conditions as stmtInsertConditions takes them, never null: json_each('null')
+	// is one row of NULLs, which has no type. A condition changes on its status or reason;
+	// one stored and not in ?4 went away.
+	stmtRecordConditions: sqlstmt.OnWriter(`
+		INSERT INTO condition_history (uid, type, seq, at, status, reason, removed)
+		WITH e(v) AS MATERIALIZED (SELECT value FROM json_each(?4)),
+		new(type, status, reason) AS MATERIALIZED (
+		  SELECT v ->> 'type', v ->> 'status', v ->> 'reason' FROM e)
+		SELECT ?1, n.type, ?2, ?3, n.status, n.reason, 0
+		FROM new n LEFT JOIN conditions c ON c.uid = ?1 AND c.type = n.type
+		WHERE c.type IS NULL OR c.status IS NOT n.status OR c.reason IS NOT n.reason
+		UNION ALL
+		SELECT ?1, c.type, ?2, ?3, NULL, NULL, 1 FROM conditions c
+		WHERE c.uid = ?1 AND c.type NOT IN (SELECT type FROM new)`),
+
+	// ?4 is the Pod's containers as stmtInsertContainers takes them, never null. A container
+	// with no name has no history. A container changes on its state, reason, readiness or
+	// restart count, or on a new instance or digest, which a replacement with the same count
+	// and state shows alone. A change to the spec's image shows once its instance starts.
+	// The reported image is compared against the history's newest row, since containers
+	// keeps only the spec's: the kubelet can report it after the digest, or correct it.
+	// None goes away: Kubernetes refuses a change to a Pod's containers.
+	stmtRecordContainerStatuses: sqlstmt.OnWriter(`
+		INSERT INTO container_status_history (
+		  pod_uid, name, seq, at, state, reason, exit_code, ready, restarts,
+		  last_reason, last_exit_code, running_image, image_id, container_id)
+		WITH e(v) AS MATERIALIZED (SELECT value FROM json_each(?4)),
+		new(name, state, reason, exit_code, ready, restarts, last_reason, last_exit_code, running_image,
+		    image_id, container_id) AS MATERIALIZED (
+		  SELECT v ->> 'name', v ->> 'state', v ->> 'reason', v ->> 'exit_code', v ->> 'ready',
+		         v ->> 'restarts', v ->> 'last_reason', v ->> 'last_exit_code', v ->> 'running_image',
+		         v ->> 'image_id', v ->> 'container_id' FROM e
+		  WHERE v ->> 'name' <> '')
+		SELECT ?1, n.name, ?2, ?3, n.state, n.reason, n.exit_code, n.ready, n.restarts, n.last_reason,
+		       n.last_exit_code, n.running_image, n.image_id, n.container_id
+		FROM new n LEFT JOIN containers c ON c.pod_uid = ?1 AND c.name = n.name
+		WHERE c.name IS NULL OR c.state IS NOT n.state OR c.reason IS NOT n.reason
+		   OR c.ready IS NOT n.ready OR c.restarts IS NOT n.restarts
+		   OR c.container_id IS NOT n.container_id OR c.image_id IS NOT n.image_id
+		   OR n.running_image IS NOT (
+		     SELECT h.running_image FROM container_status_history h
+		     WHERE h.pod_uid = ?1 AND h.name = n.name ORDER BY h.seq DESC LIMIT 1)`),
 
 	stmtDeleteObject: sqlstmt.OnWriter(`DELETE FROM objects WHERE uid=?`),
 
@@ -177,15 +254,19 @@ var statements = []sqlstmt.Statement{
 
 	stmtSweepObjects: sqlstmt.OnWriter(`DELETE FROM objects WHERE api_version=? AND kind=? AND updated_at < ? RETURNING uid`),
 
-	stmtDeleteLabelsOfObject:        sqlstmt.OnWriter(`DELETE FROM labels WHERE uid=?`),
-	stmtDeleteOwnerRefsOfChild:      sqlstmt.OnWriter(`DELETE FROM owner_refs WHERE child_uid=?`),
-	stmtDeleteOwnerRefsOwnedBy:      sqlstmt.OnWriter(`DELETE FROM owner_refs WHERE owner_uid=?`),
-	stmtDeleteStatusHistoryOfObject: sqlstmt.OnWriter(`DELETE FROM status_history WHERE uid=?`),
+	stmtDeleteLabelsOfObject:              sqlstmt.OnWriter(`DELETE FROM labels WHERE uid=?`),
+	stmtDeleteOwnerRefsOfChild:            sqlstmt.OnWriter(`DELETE FROM owner_refs WHERE child_uid=?`),
+	stmtDeleteOwnerRefsOwnedBy:            sqlstmt.OnWriter(`DELETE FROM owner_refs WHERE owner_uid=?`),
+	stmtDeletePhaseHistoryOfObject:        sqlstmt.OnWriter(`DELETE FROM phase_history WHERE uid=?`),
+	stmtDeleteConditionHistoryOfObject:    sqlstmt.OnWriter(`DELETE FROM condition_history WHERE uid=?`),
+	stmtDeleteContainerStatusHistoryOfPod: sqlstmt.OnWriter(`DELETE FROM container_status_history WHERE pod_uid=?`),
 
-	stmtDeleteLabelsOfObjects:        sqlstmt.OnWriter(`DELETE FROM labels WHERE uid IN (SELECT value FROM json_each(?))`),
-	stmtDeleteOwnerRefsOfChildren:    sqlstmt.OnWriter(`DELETE FROM owner_refs WHERE child_uid IN (SELECT value FROM json_each(?))`),
-	stmtDeleteOwnerRefsOwnedByAny:    sqlstmt.OnWriter(`DELETE FROM owner_refs WHERE owner_uid IN (SELECT value FROM json_each(?))`),
-	stmtDeleteStatusHistoryOfObjects: sqlstmt.OnWriter(`DELETE FROM status_history WHERE uid IN (SELECT value FROM json_each(?))`),
+	stmtDeleteLabelsOfObjects:              sqlstmt.OnWriter(`DELETE FROM labels WHERE uid IN (SELECT value FROM json_each(?))`),
+	stmtDeleteOwnerRefsOfChildren:          sqlstmt.OnWriter(`DELETE FROM owner_refs WHERE child_uid IN (SELECT value FROM json_each(?))`),
+	stmtDeleteOwnerRefsOwnedByAny:          sqlstmt.OnWriter(`DELETE FROM owner_refs WHERE owner_uid IN (SELECT value FROM json_each(?))`),
+	stmtDeletePhaseHistoryOfObjects:        sqlstmt.OnWriter(`DELETE FROM phase_history WHERE uid IN (SELECT value FROM json_each(?))`),
+	stmtDeleteConditionHistoryOfObjects:    sqlstmt.OnWriter(`DELETE FROM condition_history WHERE uid IN (SELECT value FROM json_each(?))`),
+	stmtDeleteContainerStatusHistoryOfPods: sqlstmt.OnWriter(`DELETE FROM container_status_history WHERE pod_uid IN (SELECT value FROM json_each(?))`),
 
 	// WHERE true is required on both: without it SQLite parses ON CONFLICT as a join
 	// constraint on the SELECT and the statement is a syntax error at DO.
@@ -237,15 +318,26 @@ var statements = []sqlstmt.Statement{
 		WITH t(i, v) AS MATERIALIZED (SELECT key, value FROM json_each(?2))
 		SELECT ?1, i, v ->> 'key', v ->> 'op', v ->> 'vals' FROM t`),
 
-	stmtClearOwnerRefsOfKind:     sqlstmt.OnWriter(`DELETE FROM owner_refs WHERE child_uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
-	stmtClearLabelsOfKind:        sqlstmt.OnWriter(`DELETE FROM labels WHERE uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
-	stmtClearContainersOfKind:    sqlstmt.OnWriter(`DELETE FROM containers WHERE pod_uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
-	stmtClearRefsOfKind:          sqlstmt.OnWriter(`DELETE FROM refs WHERE uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
-	stmtClearSelectorsOfKind:     sqlstmt.OnWriter(`DELETE FROM selectors WHERE uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
-	stmtClearSelectorTermsOfKind: sqlstmt.OnWriter(`DELETE FROM selector_terms WHERE uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
-	stmtClearStatusHistoryOfKind: sqlstmt.OnWriter(`DELETE FROM status_history WHERE uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
-	stmtClearObjectsOfKind:       sqlstmt.OnWriter(`DELETE FROM objects WHERE api_version = ? AND kind = ?`),
-	stmtDeleteKindCount:          sqlstmt.OnWriter(`DELETE FROM kind_counts WHERE api_version = ? AND kind = ?`),
+	stmtDeleteConditionsOfObject:  sqlstmt.OnWriter(`DELETE FROM conditions WHERE uid=?`),
+	stmtDeleteConditionsOfObjects: sqlstmt.OnWriter(`DELETE FROM conditions WHERE uid IN (SELECT value FROM json_each(?))`),
+	// Materialized for the reason stmtInsertContainers is.
+	stmtInsertConditions: sqlstmt.OnWriter(`
+		INSERT INTO conditions (uid, type, status, reason, transitioned_at)
+		WITH c(v) AS MATERIALIZED (SELECT value FROM json_each(?2))
+		SELECT ?1, v ->> 'type', v ->> 'status', v ->> 'reason', v ->> 'transitioned_at' FROM c`),
+
+	stmtClearOwnerRefsOfKind:              sqlstmt.OnWriter(`DELETE FROM owner_refs WHERE child_uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
+	stmtClearLabelsOfKind:                 sqlstmt.OnWriter(`DELETE FROM labels WHERE uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
+	stmtClearContainersOfKind:             sqlstmt.OnWriter(`DELETE FROM containers WHERE pod_uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
+	stmtClearRefsOfKind:                   sqlstmt.OnWriter(`DELETE FROM refs WHERE uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
+	stmtClearSelectorsOfKind:              sqlstmt.OnWriter(`DELETE FROM selectors WHERE uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
+	stmtClearSelectorTermsOfKind:          sqlstmt.OnWriter(`DELETE FROM selector_terms WHERE uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
+	stmtClearPhaseHistoryOfKind:           sqlstmt.OnWriter(`DELETE FROM phase_history WHERE uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
+	stmtClearConditionsOfKind:             sqlstmt.OnWriter(`DELETE FROM conditions WHERE uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
+	stmtClearConditionHistoryOfKind:       sqlstmt.OnWriter(`DELETE FROM condition_history WHERE uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
+	stmtClearContainerStatusHistoryOfKind: sqlstmt.OnWriter(`DELETE FROM container_status_history WHERE pod_uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
+	stmtClearObjectsOfKind:                sqlstmt.OnWriter(`DELETE FROM objects WHERE api_version = ? AND kind = ?`),
+	stmtDeleteKindCount:                   sqlstmt.OnWriter(`DELETE FROM kind_counts WHERE api_version = ? AND kind = ?`),
 
 	stmtUpsertEvent: sqlstmt.OnWriter(`
 		INSERT INTO events (
@@ -320,8 +412,18 @@ var statements = []sqlstmt.Statement{
 		DELETE FROM kind_catalog
 		WHERE (api_version, kind) NOT IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))`),
 
-	stmtSweepStatusHistory: sqlstmt.OnWriter(`DELETE FROM status_history WHERE at < ?`),
-	stmtTrimDeletes:        sqlstmt.OnWriter(`DELETE FROM deletes WHERE at < ?`),
+	stmtTrimDeletes: sqlstmt.OnWriter(`DELETE FROM deletes WHERE at < ?`),
+
+	// "Newest" is the highest seq in both limits, so they agree on a history's current row
+	// even when the clock went backwards across a restart. The age limit never takes it.
+	stmtTrimPhaseHistoryByAge:            historyAgeLimit("phase_history", "uid"),
+	stmtTrimPhaseHistoryByRows:           historyRowLimit("phase_history", "uid"),
+	stmtTrimConditionHistoryByAge:        historyAgeLimit("condition_history", "uid", "type"),
+	stmtTrimConditionHistoryByRows:       historyRowLimit("condition_history", "uid", "type"),
+	stmtTrimEndedPhaseHistory:            historyEndLimit("phase_history", "h.phase IS NULL", "uid"),
+	stmtTrimEndedConditionHistory:        historyEndLimit("condition_history", "h.removed = 1", "uid", "type"),
+	stmtTrimContainerStatusHistoryByAge:  historyAgeLimit("container_status_history", "pod_uid", "name"),
+	stmtTrimContainerStatusHistoryByRows: historyRowLimit("container_status_history", "pod_uid", "name"),
 
 	stmtSelectMeta: sqlstmt.OnReader(`SELECT value FROM cluster_meta WHERE key = ?`),
 	stmtCountKind:  sqlstmt.OnReader(`SELECT count FROM kind_counts WHERE api_version=? AND kind=?`),
@@ -384,9 +486,53 @@ var statements = []sqlstmt.Statement{
 		  AND seq > ? ORDER BY seq, uid`),
 }
 
+// historyAgeLimit deletes the rows of table older than ?1 but the newest of each history,
+// a history being the rows that share key.
+func historyAgeLimit(table string, key ...string) sqlstmt.Statement {
+	return sqlstmt.OnWriter(`
+		DELETE FROM ` + table + ` AS h
+		WHERE h.at < ?1
+		  AND EXISTS (SELECT 1 FROM ` + table + ` n
+		              WHERE ` + sameKey(key) + ` AND n.seq > h.seq)`)
+}
+
+// historyEndLimit deletes every row of each history of table whose newest row, by seq,
+// records that the thing went away and is older than ?1. gone is that test on h. Such a
+// history says what no rows say, and a resource that names a new condition type per
+// operation would otherwise keep one per operation for its life. The newest row decides
+// alone: a clock set back can give it the smaller at.
+func historyEndLimit(table, gone string, key ...string) sqlstmt.Statement {
+	columns := strings.Join(key, ", ")
+	return sqlstmt.OnWriter(`
+		DELETE FROM ` + table + ` WHERE (` + columns + `) IN (
+		  SELECT ` + columns + ` FROM ` + table + ` AS h
+		  WHERE h.at < ?1 AND ` + gone + `
+		    AND NOT EXISTS (SELECT 1 FROM ` + table + ` n
+		                    WHERE ` + sameKey(key) + ` AND n.seq > h.seq))`)
+}
+
+// sameKey is the condition that rows n and h share key.
+func sameKey(key []string) string {
+	same := make([]string, len(key))
+	for i, column := range key {
+		same[i] = "n." + column + " = h." + column
+	}
+	return strings.Join(same, " AND ")
+}
+
+// historyRowLimit keeps the newest ?1 rows of each history of table.
+func historyRowLimit(table string, key ...string) sqlstmt.Statement {
+	return sqlstmt.OnWriter(`
+		DELETE FROM ` + table + ` WHERE rowid IN (
+		  SELECT rowid FROM (
+		    SELECT rowid, row_number() OVER (PARTITION BY ` + strings.Join(key, ", ") + ` ORDER BY seq DESC) AS n
+		    FROM ` + table + `)
+		  WHERE n > ?1)`)
+}
+
 // The column lists the identity reads share, in the order scanObjects and scanEvents scan.
 const (
-	objectColumns = `uid, api_version, kind, namespace, name, resource_version, created_at`
+	objectColumns = `uid, api_version, kind, namespace, name, resource_version, created_at, write_seq`
 	eventColumns  = `uid,
 	       COALESCE(type, ''), COALESCE(reason, ''), COALESCE(message, ''),
 	       COALESCE(count, 0), COALESCE(first_seen, 0), COALESCE(last_seen, 0),

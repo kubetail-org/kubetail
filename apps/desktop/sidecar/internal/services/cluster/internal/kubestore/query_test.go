@@ -58,7 +58,7 @@ func owned(k Kind, uid, name, owner string) *unstructured.Unstructured {
 		"apiVersion": k.APIVersion, "kind": k.Kind, "metadata": meta,
 		"spec": map[string]any{"nodeName": "node-1",
 			"containers": []any{map[string]any{"name": "api", "image": "api:1"}}},
-		"status": map[string]any{"phase": "Running"},
+		"status": map[string]any{"phase": "Running", "conditions": []any{map[string]any{"type": "Ready", "status": "True"}}},
 	})
 }
 
@@ -106,16 +106,20 @@ func TestEveryViewReads(t *testing.T) {
 	s := populated(t)
 	for view, columns := range map[string][]string{
 		"objects": {"uid", "api_version", "api_group", "version", "kind", "resource", "namespace", "name",
-			"created_at", "changed_at", "generation", "resource_version", "status", "ready", "total",
-			"restarts", "node", "owner_uid", "labels", "body"},
+			"created_at", "changed_at", "generation", "resource_version", "phase", "ready", "total",
+			"restarts", "node_name", "owner_uid", "labels", "body"},
 		"labels":      {"uid", "key", "value"},
 		"annotations": {"uid", "key", "value"},
 		"owners":      {"uid", "owner_uid", "controller"},
 		"ancestors":   {"uid", "ancestor_uid", "depth"},
 		"events": {"rowid", "uid", "involved_uid", "involved_kind", "involved_namespace", "involved_name",
 			"type", "reason", "message", "first_seen", "last_seen", "count", "body"},
-		"status_history": {"uid", "at", "status"},
-		"kinds":          {"api_version", "api_group", "version", "kind", "resource", "scope", "is_crd", "count"},
+		"phase_history":     {"uid", "seq", "at", "phase"},
+		"conditions":        {"uid", "type", "status", "reason", "transitioned_at"},
+		"condition_history": {"uid", "type", "seq", "at", "status", "reason", "removed"},
+		"container_status_history": {"pod_uid", "name", "seq", "at", "state", "reason", "exit_code", "ready",
+			"restarts", "last_reason", "last_exit_code", "running_image", "image_id", "container_id"},
+		"kinds": {"api_version", "api_group", "version", "kind", "resource", "scope", "is_crd", "count"},
 		"containers": {"pod_uid", "name", "init", "position", "sidecar", "image", "image_id", "container_id", "ready", "restarts",
 			"state", "reason", "exit_code", "last_reason", "last_exit_code", "last_container_id",
 			"cpu_request", "cpu_limit", "memory_request", "memory_limit"},
@@ -185,16 +189,16 @@ pod AS (
   FROM c
   GROUP BY pod_uid
 )
-SELECT p.node,
+SELECT p.node_name,
        round(sum(coalesce(quantity(p.body ->> '$.spec.resources.requests.cpu'), pod.cpu)
                  + coalesce(quantity(p.body ->> '$.spec.overhead.cpu'), 0)), 2) AS cpu_requested,
        quantity(n.body ->> '$.status.allocatable.cpu') AS cpu_allocatable
 FROM objects p
 JOIN pod ON pod.pod_uid = p.uid
-JOIN objects n ON n.kind = 'Node' AND n.name = p.node
-WHERE p.kind = 'Pod' AND p.node IS NOT NULL
+JOIN objects n ON n.kind = 'Node' AND n.name = p.node_name
+WHERE p.kind = 'Pod' AND p.node_name IS NOT NULL
   AND p.body ->> '$.status.phase' NOT IN ('Succeeded', 'Failed')
-GROUP BY p.node
+GROUP BY p.node_name
 ORDER BY cpu_requested DESC;`
 
 // scheduledPod is a Pod on node in phase, with init containers, containers and the rest of
@@ -266,7 +270,7 @@ func TestTheContainersViewAnswersRequestsPerNode(t *testing.T) {
 
 	res := query(t, s, requestsPerNode)
 
-	assert.Equal(t, []string{"node", "cpu_requested", "cpu_allocatable"}, res.Columns)
+	assert.Equal(t, []string{"node_name", "cpu_requested", "cpu_allocatable"}, res.Columns)
 	assert.Equal(t, [][]any{{"n1", 1.5, 4.0}, {"n3", 1.4, 4.0}, {"n2", 1.0, 4.0}}, res.Rows)
 }
 
@@ -1194,4 +1198,40 @@ func TestTheRefsViewFindsATargetByItsIndex(t *testing.T) {
 
 	assert.Contains(t, plan, "SEARCH k USING INDEX kind_catalog_kind (kind=?)")
 	assert.Contains(t, plan, "SEARCH o USING INDEX objects_kind_ns_name (api_version=? AND kind=? AND namespace=? AND name=?)")
+}
+
+// crashLoopSeen is the note's example (docs/notes/kubequery.md), as the model would send it,
+// at in milliseconds.
+const crashLoopSeen = `SELECT p.namespace, p.name AS pod, c.name AS container,
+       h.at AS earliest_seen
+FROM containers c
+JOIN objects p ON p.uid = c.pod_uid
+JOIN container_status_history h ON h.pod_uid = c.pod_uid AND h.name = c.name
+WHERE c.reason = 'CrashLoopBackOff'
+  AND h.seq = (SELECT min(x.seq) FROM container_status_history x
+               WHERE x.pod_uid = c.pod_uid AND x.name = c.name AND x.reason = 'CrashLoopBackOff')`
+
+// The example names the first CrashLoopBackOff the history holds: not an earlier restart that
+// ended cleanly, and not a later row whose at a clock set back made the smaller.
+func TestTheCrashLoopExampleFindsTheFirstLoopSeen(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	var at int64
+	openFileOf(t, s).now = func() int64 { return at }
+	for i, u := range []*unstructured.Unstructured{
+		podWithStatuses("uid-1", "1", ctr{name: "app", status: running(true, 0)}),
+		podWithStatuses("uid-1", "2", ctr{name: "app", status: running(true, 1, "Completed", int64(0))}),
+		podWithStatuses("uid-1", "3", ctr{name: "app", status: waiting("CrashLoopBackOff", 2, "Error", int64(1))}),
+		podWithStatuses("uid-1", "4", ctr{name: "app", status: running(false, 3, "Error", int64(1))}),
+		podWithStatuses("uid-1", "5", ctr{name: "app", status: waiting("CrashLoopBackOff", 3, "Error", int64(1))}),
+	} {
+		at = int64(i+1) * 1000
+		applyAll(t, s, podKind, u)
+	}
+	_, err := db(t, s).ExecContext(context.Background(),
+		`UPDATE container_status_history SET at = 500 WHERE seq = (SELECT max(seq) FROM container_status_history)`)
+	require.NoError(t, err)
+
+	assert.Equal(t, [][]any{{"prod", "api-0", "app", int64(3000)}}, query(t, s, crashLoopSeen).Rows)
 }

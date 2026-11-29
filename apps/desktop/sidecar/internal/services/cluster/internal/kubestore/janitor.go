@@ -29,9 +29,18 @@ const vacuumPagesPerSweep = 2048
 // retention is the server's, mirrored by the relist's prune, and the janitor sweeps only
 // tables nothing upstream owns.
 type Retention struct {
-	// StatusHistoryTTL caps the per-object status timeline. A relist rewrites every row
-	// and inserts nothing, so volume is small and a week is cheap. Zero keeps everything.
-	StatusHistoryTTL time.Duration
+	// HistoryTTL is how long a row of the phase, condition and container histories is
+	// kept. The newest row of each history is kept however old it is, unless it records
+	// that the phase or condition went away: then the whole history goes. Zero keeps
+	// every row.
+	HistoryTTL time.Duration
+	// HistoryMaxRows is how many rows each history keeps, newest first, so a container that
+	// crash-loops for weeks cannot fill the cache. Zero keeps every row.
+	HistoryMaxRows int
+	// HistorySweepInterval is how often the two history limits run. Both statements read
+	// far more than they delete, on the cache's one write connection. Zero runs them on
+	// every tick.
+	HistorySweepInterval time.Duration
 	// DeletesTTL caps the deletes log. By age rather than by count, because what it
 	// bounds is how stale a reader's cursor may be before it has to diff again. Zero
 	// keeps everything.
@@ -51,10 +60,12 @@ const gib = 1 << 30
 
 // DefaultRetention is the production setting.
 var DefaultRetention = Retention{
-	StatusHistoryTTL: 7 * 24 * time.Hour,
-	DeletesTTL:       time.Hour,
-	Interval:         5 * time.Minute,
-	SizeLimit:        2 * gib,
+	HistoryTTL:           30 * 24 * time.Hour,
+	HistoryMaxRows:       100,
+	HistorySweepInterval: time.Hour,
+	DeletesTTL:           time.Hour,
+	Interval:             5 * time.Minute,
+	SizeLimit:            2 * gib,
 }
 
 // runJanitor sweeps until ctx is cancelled; a sweep that fails is retried by the next one.
@@ -64,6 +75,9 @@ var DefaultRetention = Retention{
 // inline it would vacuum under m.mu, which Clear holds across close → unlink → reopen and
 // Stats holds for its whole measurement.
 func runJanitor(ctx context.Context, f *file, ret Retention) {
+	// The history limits run before the sweep, so its vacuum hands back what they free.
+	trimHistory(ctx, f, ret)
+	trimmedAt := time.Now()
 	sweep(ctx, f, ret)
 
 	t := time.NewTicker(ret.Interval)
@@ -73,6 +87,11 @@ func runJanitor(ctx context.Context, f *file, ret Retention) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			// Never on a wake: a busy cluster wakes the janitor after nearly every commit.
+			if time.Since(trimmedAt) >= ret.HistorySweepInterval {
+				trimHistory(ctx, f, ret)
+				trimmedAt = time.Now()
+			}
 		case <-f.janitorWakeups:
 		}
 		sweep(ctx, f, ret)
@@ -87,18 +106,6 @@ func sweep(ctx context.Context, f *file, ret Retention) {
 	// independent — so a partial Retention must leave each unset one alone. Without the
 	// guard the cutoff is now, which trims the whole table: for deletes that also raises
 	// every kind's mark to the head of the log, invalidating every reader's cursor at once.
-	if ret.StatusHistoryTTL > 0 {
-		// Unbounded, unlike the vacuum below: `at` carries no index, so this is a full scan
-		// — but the table is append-on-change and small by construction, and one statement
-		// is cheaper than a page-by-page walk. If it ever stops being small the answer is an
-		// index on `at`, not a chunked delete.
-		if _, err := f.set.Stmts().Exec(ctx, stmtSweepStatusHistory,
-			time.Now().Add(-ret.StatusHistoryTTL).UnixMilli(),
-		); err != nil {
-			warn(ctx, f, "kubestore: status_history sweep failed", err)
-		}
-	}
-
 	if ret.DeletesTTL > 0 {
 		if err := trimDeletes(ctx, f, time.Now().Add(-ret.DeletesTTL).UnixMilli()); err != nil {
 			warn(ctx, f, "kubestore: deletes sweep failed", err)
@@ -117,6 +124,41 @@ func sweep(ctx context.Context, f *file, ret Retention) {
 	}
 
 	checkSizeLimit(ctx, f, ret.SizeLimit)
+}
+
+// historyLimits are the limits on each history table, each a statement of its own so one
+// that fails leaves the others to run. A container never goes away, so its table has no
+// end limit.
+var historyLimits = []struct {
+	table                        string
+	ageLimit, rowLimit, endLimit stmtID
+	ends                         bool
+}{
+	{"phase_history", stmtTrimPhaseHistoryByAge, stmtTrimPhaseHistoryByRows, stmtTrimEndedPhaseHistory, true},
+	{"condition_history", stmtTrimConditionHistoryByAge, stmtTrimConditionHistoryByRows, stmtTrimEndedConditionHistory, true},
+	{"container_status_history", stmtTrimContainerStatusHistoryByAge, stmtTrimContainerStatusHistoryByRows, 0, false},
+}
+
+// trimHistory applies the age and row limits to every history table.
+func trimHistory(ctx context.Context, f *file, ret Retention) {
+	cutoff := time.Now().Add(-ret.HistoryTTL).UnixMilli()
+	for _, h := range historyLimits {
+		if ret.HistoryTTL > 0 {
+			if _, err := f.set.Stmts().Exec(ctx, h.ageLimit, cutoff); err != nil {
+				warn(ctx, f, "kubestore: "+h.table+" age limit failed", err)
+			}
+			if h.ends {
+				if _, err := f.set.Stmts().Exec(ctx, h.endLimit, cutoff); err != nil {
+					warn(ctx, f, "kubestore: "+h.table+" end limit failed", err)
+				}
+			}
+		}
+		if ret.HistoryMaxRows > 0 {
+			if _, err := f.set.Stmts().Exec(ctx, h.rowLimit, ret.HistoryMaxRows); err != nil {
+				warn(ctx, f, "kubestore: "+h.table+" row limit failed", err)
+			}
+		}
+	}
 }
 
 // warn logs a sweep's failed step. The file's close cancels ctx, often mid-sweep, and a

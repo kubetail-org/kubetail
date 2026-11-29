@@ -66,7 +66,7 @@ func TestSetBodyReplacesTheBodyAlone(t *testing.T) {
 	var got cluster.ClusterCachedDataQueryResult
 	require.NoError(t, s.Read(context.Background(), func(query cluster.OwnQuery) error {
 		var err error
-		got, err = query(`SELECT status_summary, body(raw_json) ->> '$.status.phase' FROM main.objects`, 10, 1<<20)
+		got, err = query(`SELECT phase, body(raw_json) ->> '$.status.phase' FROM main.objects`, 10, 1<<20)
 		return err
 	}))
 	assert.Equal(t, [][]any{{"Running", "Pending"}}, got.Rows)

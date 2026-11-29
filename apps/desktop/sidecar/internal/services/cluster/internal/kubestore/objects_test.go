@@ -231,6 +231,13 @@ func podWith(uid string, owners []any, labels map[string]any) *unstructured.Unst
 	return obj(map[string]any{"apiVersion": "v1", "kind": "Pod", "metadata": meta})
 }
 
+// atVersion is u at resourceVersion rv: a write of the version the cache holds touches only
+// its stamp.
+func atVersion(u *unstructured.Unstructured, rv string) *unstructured.Unstructured {
+	u.SetResourceVersion(rv)
+	return u
+}
+
 // owner is one ownerReferences entry.
 func owner(uid string, controller bool) map[string]any {
 	return map[string]any{"uid": uid, "kind": "ReplicaSet", "name": "rs", "controller": controller}
@@ -261,7 +268,7 @@ func TestInsertDropsAnOwnerRefTheObjectNoLongerCarries(t *testing.T) {
 		podWith("uid-1", []any{owner("o-1", true), owner("o-2", false)}, nil)))
 
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified,
-		podWith("uid-1", []any{owner("o-1", true)}, nil)))
+		atVersion(podWith("uid-1", []any{owner("o-1", true)}, nil), "2")))
 
 	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM owner_refs WHERE child_uid='uid-1'`))
 }
@@ -303,7 +310,7 @@ func TestInsertDropsALabelTheObjectNoLongerCarries(t *testing.T) {
 		podWith("uid-1", nil, map[string]any{"app": "api", "tier": "web"})))
 
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified,
-		podWith("uid-1", nil, map[string]any{"app": "api"})))
+		atVersion(podWith("uid-1", nil, map[string]any{"app": "api"}), "2")))
 
 	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM labels WHERE uid='uid-1'`))
 }
@@ -319,6 +326,22 @@ func TestInsertTakesAnObjectWithNoLabels(t *testing.T) {
 		podWith("uid-1", nil, nil)))
 
 	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM labels WHERE uid='uid-1'`))
+}
+
+// objects.phase is the object's status.phase, and NULL for an object without one.
+func TestAnObjectRowCarriesItsPhase(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, pod("uid-pod", "api-0", "1")))
+	require.NoError(t, s.ApplyChange(ctx, deploymentKind, watch.Added, obj(map[string]any{
+		"apiVersion": "apps/v1", "kind": "Deployment",
+		"metadata": map[string]any{"uid": "uid-dep", "name": "api", "resourceVersion": "1"},
+	})))
+
+	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM objects WHERE uid = 'uid-pod' AND phase = 'Running'`))
+	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM objects WHERE uid = 'uid-dep' AND phase IS NULL`))
 }
 
 // A body carrying a value JSON cannot represent is skipped, not fatal: a relist drops it
@@ -437,19 +460,35 @@ func TestAnObjectIsStampedWithItsWritePosition(t *testing.T) {
 }
 
 // Nothing upstream rejects a body with no resourceVersion, and an empty one is equal to
-// itself forever — so it must never read as "unchanged", or the row would keep the stamp
-// of its first write for the life of the cache and no reader past that position would
-// ever see it again.
-func TestAnObjectWithNoResourceVersionIsAlwaysAChange(t *testing.T) {
+// itself forever — so the body decides. A changed one must move the stamp, or the row
+// would keep the stamp of its first write and no reader past that position would see it.
+func TestAnObjectWithNoResourceVersionMovesWithItsBody(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
 	s := newTestStore(t)
-
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, pod("uid-1", "api-0", "")))
 	first := writeSeq(t, s, "uid-1")
-	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, pod("uid-1", "api-0", "")))
 
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, pod("uid-1", "api-0", "")))
+	assert.Equal(t, first, writeSeq(t, s, "uid-1"), "the same body")
+
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, podInPhase("uid-1", "", "Pending")))
+	assert.Greater(t, writeSeq(t, s, "uid-1"), first, "a changed body")
+}
+
+// A CRD's conversion or defaults can change the body the server returns while its version
+// stays. The new body is written whole, and its stamp moves, since a reader reads the body.
+func TestABodyThatChangedUnderItsVersionIsWrittenAndMoves(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, podKind, podWith("uid-1", nil, map[string]any{"app": "api"}))
+	first := writeSeq(t, s, "uid-1")
+
+	relist(t, s, podWith("uid-1", nil, map[string]any{"app": "web"}))
+
+	assert.Equal(t, [][]any{{"app", "web"}}, labelsOf(t, s, "uid-1"))
 	assert.Greater(t, writeSeq(t, s, "uid-1"), first)
 }
 
@@ -511,22 +550,39 @@ func TestInsertObjectRowReportsAnEdgeItCouldNotWrite(t *testing.T) {
 			assert.Error(t, err)
 		})
 	}
-	// A Pod's containers are rewritten the same way: the DELETE failing, and the INSERT
-	// after a DELETE that worked.
-	for name, table := range map[string]string{"delete": "", "insert": `CREATE TABLE containers (pod_uid TEXT)`} {
-		t.Run("containers "+name, func(t *testing.T) {
+	// A Pod's containers and an object's conditions are rewritten the same way: the DELETE
+	// failing, and the INSERT after a DELETE that worked. The object is seeded, since a
+	// BEFORE DELETE trigger fires per row.
+	for _, table := range []string{"containers", "conditions"} {
+		for _, op := range []string{"DELETE", "INSERT"} {
+			t.Run(table+" "+op, func(t *testing.T) {
+				ctx := context.Background()
+				s := newTestStore(t)
+				require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, templatePod("v1", "uid-1")))
+				failWrites(t, s, table, op)
+
+				assert.Error(t, s.ApplyChange(ctx, podKind, watch.Modified, atVersion(templatePod("v1", "uid-1"), "2")))
+			})
+		}
+	}
+	// Each history, and the conditions it compares against, are part of the same write.
+	for _, table := range []string{"phase_history", "condition_history", "container_status_history", "conditions"} {
+		t.Run(table, func(t *testing.T) {
 			s := newTestStore(t)
-			dropTable(t, s, "containers")
-			if table != "" {
-				_, err := db(t, s).ExecContext(context.Background(), table)
-				require.NoError(t, err)
-			}
+			dropTable(t, s, table)
 
-			err := s.ApplyChange(context.Background(), podKind, watch.Added, podWithContainers("uid-1", "42", "api"))
-
-			assert.Error(t, err)
+			assert.Error(t, s.ApplyChange(context.Background(), podKind, watch.Added, templatePod("v1", "uid-1")))
 		})
 	}
+	// A write of the held version touches the row, which can fail too.
+	t.Run("objects touch", func(t *testing.T) {
+		ctx := context.Background()
+		s := newTestStore(t)
+		require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, pod("uid-1", "api-0", "42")))
+		failWrites(t, s, "objects", "UPDATE")
+
+		assert.Error(t, s.ApplyChange(ctx, podKind, watch.Modified, pod("uid-1", "api-0", "42")))
+	})
 	// The references and the selector are side tables of the same write.
 	t.Run("refs", func(t *testing.T) {
 		s := newTestStore(t)
@@ -590,36 +646,98 @@ func changedAt(t *testing.T, s *Store, uid string) int64 {
 	return int64(countRows(t, s, `SELECT COALESCE(MAX(changed_at), 0) FROM objects WHERE uid = ?`, uid))
 }
 
-// changed_at is the time of the write that last changed the row, so it agrees with
-// write_seq on what a change is: a rewrite of the same version keeps it, and a new
-// version or a new identity moves it to that write's time.
+// changed_at is the clock as read at the write that last changed the row, so it agrees
+// with write_seq on what a change is: a rewrite of the same body keeps it, and a new body or
+// a new identity moves it to that write's clock. updated_at is the relist's mark, forced
+// upward, so a clock set back leaves changed_at below it.
 func TestChangedAtMovesOnlyWhenTheRowChanges(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
 	s := newTestStore(t)
+	var clock int64
+	openFileOf(t, s).now = func() int64 { return clock }
 	updatedAt := func() int64 {
 		return int64(countRows(t, s, `SELECT updated_at FROM objects WHERE uid = 'uid-1'`))
 	}
 
+	clock = 1000
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, pod("uid-1", "api-0", "42")))
-	first := changedAt(t, s, "uid-1")
-	assert.Equal(t, updatedAt(), first, "the first write is a change")
+	assert.Equal(t, int64(1000), changedAt(t, s, "uid-1"), "the first write is a change")
 
+	clock = 2000
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, pod("uid-1", "api-0", "42")))
-	session := beginReplace(t, s, podKind)
-	require.NoError(t, session.WritePage(ctx, []*unstructured.Unstructured{pod("uid-1", "api-0", "42")}))
-	_, err := session.Commit(ctx, "100")
-	require.NoError(t, err)
-	assert.Equal(t, first, changedAt(t, s, "uid-1"), "a rewrite of the same version")
-	assert.Greater(t, updatedAt(), first)
+	relist(t, s, pod("uid-1", "api-0", "42"))
+	assert.Equal(t, int64(1000), changedAt(t, s, "uid-1"), "a rewrite of the same body")
+	assert.Greater(t, updatedAt(), int64(1000))
 
+	clock = 500
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, pod("uid-1", "api-0", "43")))
-	moved := changedAt(t, s, "uid-1")
-	assert.Equal(t, updatedAt(), moved, "a new resourceVersion")
+	assert.Equal(t, int64(500), changedAt(t, s, "uid-1"), "a new body, under a clock set back")
+	assert.Greater(t, updatedAt(), int64(2000), "the mark keeps rising")
 
+	clock = 3000
 	renamed := Kind{APIVersion: "v1beta1", Kind: "Pod", Resource: "pods"}
 	require.NoError(t, s.ApplyChange(ctx, renamed, watch.Modified, pod("uid-1", "api-0", "43")))
-	assert.Equal(t, updatedAt(), changedAt(t, s, "uid-1"), "a new identity")
-	assert.Greater(t, changedAt(t, s, "uid-1"), moved)
+	assert.Equal(t, int64(3000), changedAt(t, s, "uid-1"), "a new identity")
+}
+
+// labelsOf is uid's labels as the labels table holds them.
+func labelsOf(t *testing.T, s *Store, uid string) [][]any {
+	t.Helper()
+	return rowsOf(t, s, `SELECT key, value FROM labels WHERE uid = ? ORDER BY key`, uid)
+}
+
+// relist writes bodies as one relist page of podKind and commits it.
+func relist(t *testing.T, s *Store, bodies ...*unstructured.Unstructured) {
+	t.Helper()
+	session := beginReplace(t, s, podKind)
+	require.NoError(t, session.WritePage(context.Background(), bodies))
+	_, err := session.Commit(context.Background(), "9")
+	require.NoError(t, err)
+}
+
+// A relist that finds the body the cache holds moves only the object's stamp, so the prune
+// keeps it and nothing derived from the body is written again: the label row deleted below
+// stays gone, where a rewrite would put it back.
+func TestAWriteOfTheHeldBodyTouchesOnlyItsStamp(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, podKind, podWith("uid-1", nil, map[string]any{"app": "api"}))
+	before := countRows(t, s, `SELECT updated_at FROM objects WHERE uid = 'uid-1'`)
+	_, err := db(t, s).ExecContext(context.Background(), `DELETE FROM labels`)
+	require.NoError(t, err)
+
+	relist(t, s, podWith("uid-1", nil, map[string]any{"app": "api"}))
+
+	assert.Empty(t, labelsOf(t, s, "uid-1"))
+	assert.Greater(t, countRows(t, s, `SELECT updated_at FROM objects WHERE uid = 'uid-1'`), before)
+}
+
+// A row an older build derived is written whole at its next relist, though its body has not
+// moved: the label row deleted below comes back. The body is the same, so no reader is told
+// of a change, with a resourceVersion or without one.
+func TestARowAnOlderBuildDerivedIsRewritten(t *testing.T) {
+	t.Parallel()
+
+	for _, rv := range []string{"1", ""} {
+		t.Run("version "+rv, func(t *testing.T) {
+			s := newTestStore(t)
+			body := func() *unstructured.Unstructured {
+				return atVersion(podWith("uid-1", nil, map[string]any{"app": "api"}), rv)
+			}
+			applyAll(t, s, podKind, body())
+			seq, changed := writeSeq(t, s, "uid-1"), changedAt(t, s, "uid-1")
+			_, err := db(t, s).ExecContext(context.Background(), `DELETE FROM labels; UPDATE objects SET writer_version = 0`)
+			require.NoError(t, err)
+
+			relist(t, s, body())
+
+			assert.Equal(t, [][]any{{"app", "api"}}, labelsOf(t, s, "uid-1"))
+			assert.Equal(t, writerVersion, countRows(t, s, `SELECT writer_version FROM objects WHERE uid = 'uid-1'`))
+			assert.Equal(t, seq, writeSeq(t, s, "uid-1"))
+			assert.Equal(t, changed, changedAt(t, s, "uid-1"))
+		})
+	}
 }
