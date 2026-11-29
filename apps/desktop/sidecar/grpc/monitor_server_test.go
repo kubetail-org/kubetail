@@ -32,6 +32,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/monitor/kubesignals"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb/appdbtest"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 )
 
 // noTargets is an integration that lists and finds nothing: the feed reads what
@@ -140,5 +141,47 @@ func TestTheAlertFeedEndsAsItsMonitorDoes(t *testing.T) {
 
 	require.NoError(t, m.Close())
 	_, err = subscribeAlerts(t, t.Context(), failing).Recv()
+	assert.Equal(t, codes.Unavailable, status.Code(err))
+}
+
+// A subscriber gets the open incidents' state at once, the baseline one left
+// out; the watch ends cleanly at shutdown, at once with no monitor, and
+// Unavailable from a monitor that is stopping.
+func TestTheOpenIncidentsWatchSendsTheStateAndEndsAsItsMonitorDoes(t *testing.T) {
+	streams, endStreams := context.WithCancel(context.Background())
+	m, db := alertMonitor(t)
+	_, err := db.Write.Exec(`INSERT INTO incident_occurrences (id, incident_id, number, started_at) VALUES ('o1', 'i1', 1, 0), ('o2', 'i2', 1, 0)`)
+	require.NoError(t, err)
+	_, err = db.Write.Exec(`UPDATE incidents SET baseline = 1 WHERE id = 'i2'`)
+	require.NoError(t, err)
+	srv := grpcserver.NewServer(streams, nil, nil, m)
+	t.Cleanup(srv.Stop)
+	watch := func(srv *grpc.Server) monitorpb.MonitorService_WatchOpenIncidentsStateClient {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), testutil.Timeout)
+		t.Cleanup(cancel)
+		w, err := monitorpb.NewMonitorServiceClient(newGRPCTestConn(t, srv)).WatchOpenIncidentsState(ctx, &monitorpb.WatchOpenIncidentsStateRequest{})
+		require.NoError(t, err)
+		return w
+	}
+
+	w := watch(srv)
+	state, err := w.Recv()
+	require.NoError(t, err)
+	assert.Equal(t, int32(1), state.GetCount())
+	assert.Equal(t, "warning", state.GetHighestSeverity())
+	endStreams()
+	_, err = w.Recv()
+	assert.ErrorIs(t, err, io.EOF, "shutdown ends the watch cleanly")
+
+	none := grpcserver.NewServer(context.Background(), nil, nil, nil)
+	t.Cleanup(none.Stop)
+	_, err = watch(none).Recv()
+	assert.ErrorIs(t, err, io.EOF)
+
+	stopping := grpcserver.NewServer(context.Background(), nil, nil, m)
+	t.Cleanup(stopping.Stop)
+	require.NoError(t, m.Close())
+	_, err = watch(stopping).Recv()
 	assert.Equal(t, codes.Unavailable, status.Code(err))
 }

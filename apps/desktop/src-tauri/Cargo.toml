@@ -180,6 +180,29 @@ objc2-app-kit = { version = "0.3", features = [
   # NSWorkspace + its NSWorkspaceDidWakeNotification, observed to fire a Poke
   # on wake-from-sleep (see wake/macos.rs).
   "NSWorkspace",
+  # The tray icon's dot, a layer over its status item's button (tray/macos.rs).
+  "NSStatusItem",
+  "NSStatusBarButton",
+  "NSButton",
+  "NSControl",
+  "NSView",
+  "NSColor",
+  "objc2-core-foundation",
+  "objc2-core-graphics",
+  "objc2-quartz-core",
+] }
+# The tray icon's dot layer and its frame (tray/macos.rs). The versions Tauri
+# already pulls in.
+objc2-quartz-core = { version = "0.3", default-features = false, features = [
+  "std",
+  "CALayer",
+  "CATransaction",
+  "objc2-core-foundation",
+  "objc2-core-graphics",
+] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = [
+  "std",
+  "CFCGTypes",
 ] }
 # Wake-from-sleep / network-return event sources (wake/macos.rs):
 # objc2-foundation's notification-center types receive NSWorkspace's wake

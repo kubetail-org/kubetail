@@ -75,6 +75,7 @@ const (
 	stmtDeleteOldIncidents
 	stmtSelectServedTargets
 	stmtSelectServedIncidents
+	stmtSelectOpenIncidentsState
 	stmtSelectServedOccurrences
 	stmtSelectServedAlerts
 	stmtSelectServedIncident
@@ -157,6 +158,13 @@ var statements = []sqlstmt.Statement{
 	stmtSelectServedTargets: sqlstmt.OnReader(`SELECT ` + servedTargetColumns + ` FROM monitor_targets
 	WHERE integration IN (SELECT value FROM json_each(?))`),
 	stmtSelectServedIncidents: sqlstmt.OnReader(servedIncidentsQuery),
+	// Ranks a severity as severitiesByRank indexes it.
+	stmtSelectOpenIncidentsState: sqlstmt.OnReader(`SELECT count(*),
+	  coalesce(max(CASE i.severity WHEN 'info' THEN 1 WHEN 'warning' THEN 2 WHEN 'critical' THEN 3 ELSE 0 END), 0)
+	FROM incidents i
+	JOIN monitor_targets t ON t.id = i.target_id
+	JOIN incident_occurrences o ON o.incident_id = i.id AND o.number = i.occurrence_count
+	WHERE t.integration IN (SELECT value FROM json_each(?)) AND o.end_reason IS NULL AND NOT i.baseline`),
 	stmtSelectServedOccurrences: sqlstmt.OnReader(`SELECT o.id, o.number, o.started_at, o.ended_at, o.end_reason, o.detail
 	FROM incident_occurrences o
 	JOIN incidents i ON i.id = o.incident_id
@@ -775,6 +783,22 @@ func (s *store) servedIncidents(ctx context.Context) ([]Incident, error) {
 		return nil, fmt.Errorf("read incidents: %w", err)
 	}
 	return out, nil
+}
+
+// severitiesByRank is each severity at the rank stmtSelectOpenIncidentsState
+// gives it, quietest first; 0 is none.
+var severitiesByRank = []Severity{"", SeverityInfo, SeverityWarning, SeverityCritical}
+
+// openIncidentsState is the state of the open incidents servedIncidents holds,
+// baseline ones left out.
+func (s *store) openIncidentsState(ctx context.Context) (OpenIncidentsState, error) {
+	var st OpenIncidentsState
+	var rank int
+	if err := s.set.Stmts().QueryRow(ctx, stmtSelectOpenIncidentsState, s.integrations).Scan(&st.Count, &rank); err != nil {
+		return OpenIncidentsState{}, fmt.Errorf("read open incidents: %w", err)
+	}
+	st.HighestSeverity = severitiesByRank[rank]
+	return st, nil
 }
 
 // servedIncident is incident id as servedIncidents holds it: ErrNoIncident for

@@ -160,6 +160,37 @@ fn rebuild_tray_menu(app: &AppHandle) {
 }
 // coverage:ignore-stop
 
+// coverage:ignore-start needs a real window system's tray
+/// Draws the tray icon with `dot`, or none, and answers whether it drew: a
+/// layer over the template icon on macOS, the default icon with the dot drawn
+/// in elsewhere. Each call hops to the main thread inside Tauri.
+fn redraw_tray_icon(app: &AppHandle, dot: Option<tray::dot::Dot>) -> bool {
+    let Some(tray) = app.tray_by_id(tray::TRAY_ID) else {
+        return false;
+    };
+
+    #[cfg(target_os = "macos")]
+    let drawn =
+        tray.with_inner_tray_icon(move |inner| tray::macos::show_dot(inner.ns_status_item(), dot));
+
+    #[cfg(not(target_os = "macos"))]
+    let drawn = match app.default_window_icon() {
+        Some(icon) => tray
+            .set_icon(Some(match dot {
+                Some(dot) => tray::icon::with_dot(icon, dot),
+                None => icon.clone(),
+            }))
+            .map(|()| true),
+        None => Ok(false),
+    };
+
+    drawn.unwrap_or_else(|err| {
+        tracing::error!(%err, "failed to draw the tray icon's dot");
+        false
+    })
+}
+// coverage:ignore-stop
+
 // coverage:ignore-start starts the OS's wake sources on the real runtime
 /// Starts the wake/network-return supervisor for the app's lifetime: the
 /// platform's sources feed [`wake::supervise`].
@@ -318,6 +349,11 @@ pub fn run() {
             // Keep the tray's account section live off the sidecar's
             // AuthStateWatch stream.
             let watch = tray::watch_auth_state(app.handle().clone(), rebuild_tray_menu);
+            tauri::async_runtime::spawn(watch);
+
+            // Show a dot on the tray icon while an incident is open, with a
+            // window open or none.
+            let watch = tray::watch_open_incidents(app.handle().clone(), redraw_tray_icon);
             tauri::async_runtime::spawn(watch);
 
             // Notify the monitor's alerts, with a window open or none. macOS

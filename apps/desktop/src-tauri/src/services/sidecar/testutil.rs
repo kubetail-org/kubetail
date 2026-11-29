@@ -34,7 +34,10 @@ use super::grpc::auth::{
     StartLoginResponse,
 };
 use super::grpc::monitor::monitor_service_server::{MonitorService, MonitorServiceServer};
-use super::grpc::monitor::{AlertEventFeedFrame, SubscribeAlertEventFeedRequest};
+use super::grpc::monitor::{
+    AlertEventFeedFrame, OpenIncidentsState, SubscribeAlertEventFeedRequest,
+    WatchOpenIncidentsStateRequest,
+};
 use super::grpc::poke::poke_service_server::{PokeService, PokeServiceServer};
 use super::grpc::poke::{PokeRequest, PokeResponse};
 use super::ipc::{bind_listener, cleanup_path, Endpoint};
@@ -49,7 +52,8 @@ pub async fn read_head(stream: &mut Stream) {
 }
 
 /// What the fake answers. With `refuse` set every call fails with it;
-/// otherwise each watch sends `watch`, and each alert feed `alerts`, then ends.
+/// otherwise each watch sends `watch`, each alert feed `alerts`, and each open
+/// incidents watch `open_incidents`, then ends.
 #[derive(Clone, Default)]
 pub struct FakeGrpc {
     pub refuse: Option<tonic::Code>,
@@ -57,6 +61,7 @@ pub struct FakeGrpc {
     pub alerts: Vec<Result<AlertEventFeedFrame, Status>>,
     /// Holds each alert feed open after `alerts`, as a live sidecar does.
     pub hold_alerts: bool,
+    pub open_incidents: Vec<Result<OpenIncidentsState, Status>>,
     /// Calls answered, of every kind.
     pub calls: Arc<watch::Sender<usize>>,
 }
@@ -149,6 +154,16 @@ impl MonitorService for FakeGrpc {
             Box::pin(frames)
         };
         self.answer(frames)
+    }
+
+    type WatchOpenIncidentsStateStream =
+        futures_util::stream::Iter<std::vec::IntoIter<Result<OpenIncidentsState, Status>>>;
+
+    async fn watch_open_incidents_state(
+        &self,
+        _: Request<WatchOpenIncidentsStateRequest>,
+    ) -> Result<Response<Self::WatchOpenIncidentsStateStream>, Status> {
+        self.answer(futures_util::stream::iter(self.open_incidents.clone()))
     }
 }
 

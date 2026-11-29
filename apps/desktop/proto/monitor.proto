@@ -24,16 +24,32 @@ package monitor;
 option go_package = "github.com/kubetail-org/kubetail/apps/desktop/sidecar/grpc/monitorpb";
 
 // MonitorService carries what the monitor raises to the native host, which shows
-// it as an OS notification with no window open. The webview reads the monitor
-// over GraphQL.
+// it as an OS notification and on the tray icon with no window open. The webview
+// reads the monitor over GraphQL.
 service MonitorService {
   // SubscribeAlertEventFeed sends the retained alerts in the order they
   // committed, then one Bookmark, then each alert as it is raised, so alert_seq
   // only grows on a stream. The feed retains the newest 100.
   rpc SubscribeAlertEventFeed(SubscribeAlertEventFeedRequest) returns (stream AlertEventFeedFrame);
+
+  // WatchOpenIncidentsState sends the open incidents' state at once, then again
+  // on each change to it. Each frame is the whole state.
+  rpc WatchOpenIncidentsState(WatchOpenIncidentsStateRequest) returns (stream OpenIncidentsState);
 }
 
 message SubscribeAlertEventFeedRequest {}
+
+message WatchOpenIncidentsStateRequest {}
+
+// OpenIncidentsState is the open incidents but baseline ones, as the bell counts
+// them. One may not have raised its alert yet: with the triage setting on, an
+// incident alerts only once its triage fails or answers other than DISMISS.
+message OpenIncidentsState {
+  int32 count = 1;
+  // The loudest severity among them, as Alert.severity names it; "" when count
+  // is 0.
+  string highest_severity = 2;
+}
 
 message AlertEventFeedFrame {
   enum Type {

@@ -13,11 +13,11 @@
 // limitations under the License.
 
 //! gRPC client for the sidecar's host-internal control channel (auth-state
-//! watch + login/logout, resync poke, the alert feed). Shares the one socket
-//! with GraphQL via h2c — tonic dials [`ipc::Stream`] with HTTP/2 prior
-//! knowledge (no TLS/ALPN; the socket is user-restricted) through a
-//! `tower::service_fn` connector that reuses [`ipc::connect`]'s retry. One
-//! cached [`Channel`], re-dialed on loss.
+//! watch + login/logout, resync poke, the alert feed, the open incidents'
+//! state). Shares the one socket with GraphQL via h2c — tonic dials
+//! [`ipc::Stream`] with HTTP/2 prior knowledge (no TLS/ALPN; the socket is
+//! user-restricted) through a `tower::service_fn` connector that reuses
+//! [`ipc::connect`]'s retry. One cached [`Channel`], re-dialed on loss.
 //! See docs/adr/2026-10-26-single-socket-h2c-from-the-standard-library.md.
 
 use hyper_util::rt::TokioIo;
@@ -54,8 +54,8 @@ use poke::poke_service_client::PokeServiceClient;
 use poke::PokeRequest;
 
 use monitor::monitor_service_client::MonitorServiceClient;
-use monitor::SubscribeAlertEventFeedRequest;
-pub use monitor::{alert_event_feed_frame, Alert, AlertEventFeedFrame};
+pub use monitor::{alert_event_feed_frame, Alert, AlertEventFeedFrame, OpenIncidentsState};
+use monitor::{SubscribeAlertEventFeedRequest, WatchOpenIncidentsStateRequest};
 
 /// Server-streamed `AuthStateWatch`: each item a full snapshot, or a transport
 /// error ending the stream.
@@ -64,6 +64,10 @@ pub type AuthStateStream = tonic::Streaming<AuthState>;
 /// Server-streamed `SubscribeAlertEventFeed`: the retained alerts, a Bookmark,
 /// then each alert as it is raised, or a transport error ending the stream.
 pub type AlertEventFeed = tonic::Streaming<AlertEventFeedFrame>;
+
+/// Server-streamed `WatchOpenIncidentsState`: the state at once, then on each
+/// change, or a transport error ending the stream.
+pub type OpenIncidentsStateStream = tonic::Streaming<OpenIncidentsState>;
 
 /// Lazily-dialed, cached gRPC channel; re-dials if lost (sidecar restart).
 /// Reach the RPCs through [`SidecarService`](super::SidecarService).
@@ -164,6 +168,22 @@ impl GrpcClient {
             }
         }
     }
+
+    /// Opens the open incidents' state watch (the state at once, then on each
+    /// change); an error resets the cached channel.
+    pub async fn watch_open_incidents_state(&self) -> Result<OpenIncidentsStateStream> {
+        let mut client = MonitorServiceClient::new(self.channel().await?);
+        match client
+            .watch_open_incidents_state(WatchOpenIncidentsStateRequest {})
+            .await
+        {
+            Ok(resp) => Ok(resp.into_inner()),
+            Err(status) => {
+                self.reset().await;
+                Err(status_to_err(status))
+            }
+        }
+    }
 }
 
 /// Dials the IPC socket and completes the h2c handshake. The `http://` origin
@@ -243,6 +263,7 @@ mod tests {
             sidecar.poke().await.unwrap_err(),
             sidecar.watch_auth_state().await.err().unwrap(),
             sidecar.subscribe_alert_event_feed().await.err().unwrap(),
+            sidecar.watch_open_incidents_state().await.err().unwrap(),
         ];
 
         for err in errors {

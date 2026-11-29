@@ -26,7 +26,7 @@ use crate::error::{AppError, Result};
 use crate::paths::Folders;
 
 use super::graphql::{FrameSink, GraphqlResponse, QueryClient, SubscriptionClient};
-use super::grpc::{AlertEventFeed, AuthStateStream, GrpcClient};
+use super::grpc::{AlertEventFeed, AuthStateStream, GrpcClient, OpenIncidentsStateStream};
 use super::ipc::{Endpoint, Target};
 use super::logs::forward_sidecar_line;
 
@@ -275,6 +275,12 @@ impl SidecarService {
     /// end-of-stream means the connection dropped — the listener re-opens it.
     pub async fn subscribe_alert_event_feed(&self) -> Result<AlertEventFeed> {
         self.grpc_client.subscribe_alert_event_feed().await
+    }
+
+    /// Opens the open incidents' state watch, which the tray icon shows. Error /
+    /// end-of-stream means the connection dropped — the watch re-opens it.
+    pub async fn watch_open_incidents_state(&self) -> Result<OpenIncidentsStateStream> {
+        self.grpc_client.watch_open_incidents_state().await
     }
 
     /// Best-effort resync nudge, driven by [`crate::wake`]; failures are the

@@ -572,6 +572,54 @@ func TestASubscriberThatLeavesEndsThePump(t *testing.T) {
 	assert.NoError(t, feed.Err())
 }
 
+// The open incidents watch sends the state at once, with none open the zero
+// state, then the state after each change to it: an incident opening, a baseline
+// one opening, which changes nothing, and the last one ending.
+func TestTheOpenIncidentsWatchSendsTheStateThenEachChange(t *testing.T) {
+	m := newTestMonitor(t)
+	id := targetOf(t, m.store, "t")
+	st, err := m.WatchOpenIncidentsState(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, OpenIncidentsState{}, testutil.Recv(t, st.Frames, "the state at once"))
+
+	insertIncident(t, m.store.db, id, "i1", crash.Name, 1)
+	m.store.db.Notify(appdb.KeyIncidents)
+	assert.Equal(t, OpenIncidentsState{1, SeverityCritical}, testutil.Recv(t, st.Frames, "the incident opening"))
+
+	insertIncident(t, m.store.db, id, "i2", flip.Name, 1)
+	_, err = m.store.db.Write.Exec(`UPDATE incidents SET baseline = 1 WHERE id = 'i2'`)
+	require.NoError(t, err)
+	m.store.db.Notify(appdb.KeyIncidents)
+	// Bounded: the baseline incident changes nothing, so the watch must stay
+	// silent, against many re-reads of a pump that re-reads at once.
+	testutil.NoRecv(t, st.Frames, 50*time.Millisecond, "the baseline incident")
+
+	_, err = m.store.db.Write.Exec(`UPDATE incident_occurrences SET ended_at = started_at, end_reason = 'resolved' WHERE incident_id = 'i1'`)
+	require.NoError(t, err)
+	m.store.db.Notify(appdb.KeyIncidents)
+	assert.Equal(t, OpenIncidentsState{}, testutil.Recv(t, st.Frames, "the last one ending"))
+}
+
+// The open incidents watch ends with the read's error when its read fails, and
+// cleanly when its context does.
+func TestTheOpenIncidentsWatchEndsAsItsReadAndContextDo(t *testing.T) {
+	m := newTestMonitor(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	st, err := m.WatchOpenIncidentsState(ctx)
+	require.NoError(t, err)
+	testutil.Recv(t, st.Frames, "the state at once")
+	cancel()
+	testutil.WaitClosed(t, st.Frames, "the watch")
+	assert.NoError(t, st.Err())
+
+	_, err = m.store.db.Write.Exec(`ALTER TABLE monitor_targets RENAME TO gone_targets`)
+	require.NoError(t, err)
+	st, err = m.WatchOpenIncidentsState(t.Context())
+	require.NoError(t, err)
+	testutil.WaitClosed(t, st.Frames, "the failed watch")
+	assert.ErrorContains(t, st.Err(), "read open incidents")
+}
+
 // A stored map of unknown signals that does not decode fails the targets read,
 // and the watch ends with its error.
 func TestATargetThatDoesNotDecodeEndsTheWatch(t *testing.T) {

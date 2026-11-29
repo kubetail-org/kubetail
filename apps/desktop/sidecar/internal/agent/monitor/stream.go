@@ -107,6 +107,33 @@ func (m *Monitor) SubscribeAlertEventFeed(ctx context.Context) (*Stream[AlertEve
 	})
 }
 
+// WatchOpenIncidentsState streams the open incidents' state at once, then again
+// each time it changes. It re-reads on the targets key too, whose delete
+// cascades to their incidents.
+func (m *Monitor) WatchOpenIncidentsState(ctx context.Context) (*Stream[OpenIncidentsState], error) {
+	return stream(ctx, m, func(ctx context.Context, out chan<- OpenIncidentsState) error {
+		rx := m.store.db.ListenForChanges(appdb.KeyIncidents, appdb.KeyMonitorTargets)
+		defer rx.Close()
+
+		var sent *OpenIncidentsState
+		for {
+			s, err := m.store.openIncidentsState(ctx)
+			if err != nil {
+				return err
+			}
+			if sent == nil || s != *sent {
+				if !deltafold.Send(ctx, out, s) { // coverage:ignore a consumer gone mid-send races the wait on the next notice, and no seam orders them
+					return nil
+				}
+				sent = &s
+			}
+			if _, err := rx.RecvContext(ctx); err != nil {
+				return nil
+			}
+		}
+	})
+}
+
 func servedTargetID(t MonitorTarget) MonitorTargetID { return t.ID }
 
 func targetFrame(typ apimeta.CollectionWatchFrameType, t MonitorTarget) MonitorTargetCollectionWatchFrame {
