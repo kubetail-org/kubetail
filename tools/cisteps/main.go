@@ -17,7 +17,8 @@
 // scripts, so the Makefile and scripts/ are the one record of what CI checks.
 // A step passes when each line of its script is a make command or a
 // `bash scripts/<name>.sh` command, after any VAR=value assignments, chained
-// to nothing. A step that must run something else carries a marker, with its
+// to nothing. A value may be quoted; a line with a comment fails, so a
+// comment goes above the step. A step that must run something else carries a marker, with its
 // reason, among the comments above its first key:
 //
 //	# ci-inline: runs the image this job just built
@@ -43,7 +44,7 @@ import (
 var patterns = []string{"ci-*.yml", "coverage-*.yml", "stress-*.yml"}
 
 var (
-	commandLine = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(make|bash scripts/[A-Za-z0-9_-]+\.sh)(\s|$)`)
+	commandLine = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*=('[^']*'|"[^"]*"|\S*)\s+)*(make|bash scripts/[A-Za-z0-9_-]+\.sh)(\s|$)`)
 	marker      = regexp.MustCompile(`^#\s*ci-inline:(.*)$`)
 )
 
@@ -92,7 +93,7 @@ func check(data []byte) ([]string, error) {
 	if len(doc.Content) == 0 {
 		return nil, nil
 	}
-	jobs := value(doc.Content[0], "jobs")
+	jobs := value(resolve(doc.Content[0]), "jobs")
 	if jobs == nil {
 		return nil, nil
 	}
@@ -105,7 +106,11 @@ func check(data []byte) ([]string, error) {
 			continue
 		}
 		for _, step := range steps.Content {
-			problem := stepProblem(job, step, lines)
+			// A step reused by alias is checked where it is reused: as a
+			// step of this job, under the comments above the alias.
+			line := step.Line
+			step = resolve(step)
+			problem := stepProblem(job, step, line, lines)
 			if problem == "" {
 				continue
 			}
@@ -113,15 +118,15 @@ func check(data []byte) ([]string, error) {
 			if n := value(step, "name"); n != nil {
 				where += fmt.Sprintf(", step %q", n.Value)
 			}
-			problems = append(problems, fmt.Sprintf("%d: %s: %s", step.Line, where, problem))
+			problems = append(problems, fmt.Sprintf("%d: %s: %s", line, where, problem))
 		}
 	}
 	return problems, nil
 }
 
 // stepProblem returns what is wrong with a step of job, or "" when it passes.
-// lines are the workflow's, for the comments above the step.
-func stepProblem(job string, step *yaml.Node, lines []string) string {
+// lines are the workflow's, for the comments above line, where the step sits.
+func stepProblem(job string, step *yaml.Node, line int, lines []string) string {
 	script := value(step, "run")
 	if script == nil {
 		return ""
@@ -129,7 +134,7 @@ func stepProblem(job string, step *yaml.Node, lines []string) string {
 	if job == "plan" && script.Value == "true" {
 		return ""
 	}
-	reason, marked := markerAbove(lines, step.Line)
+	reason, marked := markerAbove(lines, line)
 	switch {
 	case marked && reason == "":
 		return "its ci-inline marker gives no reason"
@@ -139,17 +144,27 @@ func stepProblem(job string, step *yaml.Node, lines []string) string {
 	return "runs something other than make or a script: run it through a make target or `bash scripts/<name>.sh`, or mark it `# ci-inline: <reason>`"
 }
 
-// value returns the value of key in a mapping node, or nil.
+// value returns the value of key in a mapping node, or nil, with any alias
+// resolved.
 func value(node *yaml.Node, key string) *yaml.Node {
+	node = resolve(node)
 	if node.Kind != yaml.MappingNode {
 		return nil
 	}
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		if node.Content[i].Value == key {
-			return node.Content[i+1]
+			return resolve(node.Content[i+1])
 		}
 	}
 	return nil
+}
+
+// resolve returns the node an alias names, or the node itself.
+func resolve(node *yaml.Node) *yaml.Node {
+	for node.Kind == yaml.AliasNode {
+		node = node.Alias
+	}
+	return node
 }
 
 // markerAbove reports whether the comment lines just above line, which
@@ -177,7 +192,7 @@ func runsCommand(script string) bool {
 		if line == "" {
 			continue
 		}
-		if !commandLine.MatchString(line) || strings.ContainsAny(line, "&|;<>`") || strings.Contains(line, "$(") {
+		if !commandLine.MatchString(line) || strings.ContainsAny(line, "&|;<>`") || strings.Contains(line, "$(") || strings.Contains(line, " #") {
 			return false
 		}
 		found = true
