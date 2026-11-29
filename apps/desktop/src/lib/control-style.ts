@@ -28,8 +28,9 @@ export const APP_BAR_HOVER_CLASS =
 // a capsule is raised above the bar, the mode tabs' track is sunk into it.
 export const APP_BAR_TRACK_CLASS = 'flex h-8 items-center gap-0.5 rounded-full p-0.5';
 
-// A raised group of app-bar buttons.
-export const APP_BAR_CAPSULE_CLASS = `${APP_BAR_TRACK_CLASS} bg-app-bar-capsule`;
+// A raised group of app-bar buttons, outlined and shadowed like the omnibox: on the light bar
+// its fill alone is too close to the bar's to read.
+export const APP_BAR_CAPSULE_CLASS = `${APP_BAR_TRACK_CLASS} border border-app-bar-control-border bg-app-bar-capsule shadow-xs`;
 
 // The look of the controls at the top of the left sidebar: New chat and both search
 // boxes. The fill and the border are the chat composer's, so they stay opaque on the

@@ -199,7 +199,7 @@ export function ContextOmnibox() {
         // trigger's 4px, then the name truncates against the tabs, which keep their width.
         className={cn(
           'flex h-9.5 min-w-0 items-center rounded-full px-1 py-0.75',
-          'bg-white shadow-pill dark:bg-input/30',
+          'border border-app-bar-control-border bg-white shadow-xs dark:bg-input/30',
         )}
       >
         <div data-testid="cluster-chip-group" className="flex min-w-0 items-center">

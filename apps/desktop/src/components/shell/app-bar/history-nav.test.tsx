@@ -204,6 +204,11 @@ describe('HistoryNav look', () => {
     for (const button of [back(), forward()]) {
       expect(button).toHaveClass('size-7', 'rounded-full', 'border-transparent');
     }
-    expect(back().parentElement).toHaveClass('rounded-full', 'bg-app-bar-capsule');
+    expect(back().parentElement).toHaveClass(
+      'rounded-full',
+      'bg-app-bar-capsule',
+      'border-app-bar-control-border',
+      'shadow-xs',
+    );
   });
 });
