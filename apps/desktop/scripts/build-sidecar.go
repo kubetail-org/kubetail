@@ -79,13 +79,26 @@ func build(tags string) error {
 		ldflags += " -X github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/version.Version=" + v
 	}
 
+	// Built beside out, then renamed over it, so a cargo build reading out
+	// sees the old binary or the new one whole, even while another build of
+	// the sidecar runs under make -j.
+	tmp, err := os.CreateTemp(outDir, "."+basename+"-*"+ext)
+	if err != nil {
+		return err
+	}
+	tmp.Close()
+	defer os.Remove(tmp.Name())
+
 	fmt.Println("→ building", out)
-	cmd := exec.Command("go", "build", "-trimpath", "-tags", tags, "-ldflags", ldflags, "-o", out, ".")
+	cmd := exec.Command("go", "build", "-trimpath", "-tags", tags, "-ldflags", ldflags, "-o", tmp.Name(), ".")
 	cmd.Dir = "sidecar"
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp.Name(), out); err != nil {
 		return err
 	}
 	fmt.Println("✓", out)

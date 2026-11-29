@@ -322,8 +322,8 @@ root; the host shows it on the start screen. Tests use `sqlitemigrate/sqlitemigr
 - **CI vets every build `scripts/go-builds.sh` lists**: each GOOS, linux/arm64, `debug` over
   the packages whose files it changes (derived with `go list`), and `livecache,liveswitch`
   together over `internal/agent/catalog`. Each platform is a leg running
-  `make vet-desktop-sidecar FULL=1` under its `GOOS` and `GOARCH`, which runs go vet, the `go fix`
-  check and the deps check under each tag. `make staticcheck-desktop-sidecar` runs staticcheck
+  `make vet-desktop-sidecar FULL=1` under its `GOOS` and `GOARCH`, which runs go vet and the
+  `go fix` check under each tag, and the deps check on the untagged build. `make staticcheck-desktop-sidecar` runs staticcheck
   over every build at once. A new split or tag joins that list and `ci-desktop.yml`'s vet matrix.
 - **CI's race step runs `go test -race -short ./...`** with `GORACE=atexit_sleep_ms=0`, as
   `make test-desktop-sidecar` and `test-desktop` do: `checkptr` off for `modernc.org/...`,

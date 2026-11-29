@@ -52,13 +52,15 @@ EOF
 }
 
 @test "the race pass is skipped where the platform has no race detector" {
-  for platform in linux/386 windows/386 windows/arm64; do
+  for platform in linux/386 windows/386 linux/arm windows/arm64; do
     : >"$GO_LOG"
     FAKE_GOOS=${platform%/*} FAKE_GOARCH=${platform#*/} run bash "$script" libs/go-common
     [ "$status" -eq 0 ]
     [[ "$output" == *"Skipped go test -race: $platform has no race detector."* ]]
-    ! grep -q -- -race "$GO_LOG"
-    grep -qx -- "go test ./libs/go-common/... .*" "$GO_LOG"
+    diff "$GO_LOG" - <<'EOF'
+go build ./libs/go-common/... (in , GORACE=unset, SSH_AUTH_SOCK=/agent.sock)
+go test ./libs/go-common/... (in , GORACE=unset, SSH_AUTH_SOCK=/agent.sock)
+EOF
   done
 }
 

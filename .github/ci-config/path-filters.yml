@@ -43,6 +43,7 @@ go-common:
   - libs/go-common/**
   - scripts/check-go-fix.sh
   - scripts/go-builds.sh
+  - scripts/go-test.sh
   - scripts/staticcheck.sh
   - '!**/*.md'
 graphql-dashboard:
@@ -81,6 +82,7 @@ desktop-sidecar:
   - apps/desktop/src-tauri/linux/**
   - scripts/check-go-fix.sh
   - scripts/go-builds.sh
+  - scripts/go-test.sh
   - scripts/go-vet.sh
   - scripts/restore-mtime.go
   - scripts/staticcheck.sh
@@ -92,6 +94,7 @@ desktop-host:
   - apps/desktop/proto/**
   - apps/desktop/sidecar/internal/app/layout/testdata/**
   - apps/desktop/src-tauri/**
+  - scripts/build-sidecar-for-host.sh
   - '!**/*.md'
 desktop-webview:
   - .gitignore
@@ -141,6 +144,7 @@ shell:
   - .github/ci-config/runners.json
   - Makefile
   - '**/*.sh'
+  - '**/*.bats'
 yaml:
   - .github/**
   - .yamllint.yml

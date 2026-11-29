@@ -457,13 +457,13 @@ lint-e2e: ## Lint the e2e suite
 	cd e2e && uv sync --group dev && uv run ruff check . && uv run ruff format --check .
 
 # The suite has no scoped form, so it runs only with FULL=1. The first line
-# replays the run, with KIND_NODE_IMAGE when set; the shell expands its value,
-# so it is never read as code. The kind cluster persists across runs;
+# replays the run, with KIND_NODE_IMAGE and ONLY_BUILD when set; the shell
+# expands each value, so none is read as code. The kind cluster persists across runs;
 # e2e/scripts/down.sh deletes it. ONLY_BUILD=1 suits iterating on the Cluster
 # API or Cluster Agent while a cluster is up.
 test-e2e: ## With FULL=1, build the images and the CLI, then run the e2e suite (ONLY_BUILD=1 skips the run)
 ifeq ($(FULL),1)
-	@echo "make test-e2e FULL=1$${KIND_NODE_IMAGE:+ KIND_NODE_IMAGE=$$KIND_NODE_IMAGE}"
+	@echo "make test-e2e FULL=1$${KIND_NODE_IMAGE:+ KIND_NODE_IMAGE=$$KIND_NODE_IMAGE}$${ONLY_BUILD:+ ONLY_BUILD=$$ONLY_BUILD}"
 	$(call full-note,lint-e2e and the tests you changed)
 	bash e2e/scripts/build.sh
 ifndef ONLY_BUILD

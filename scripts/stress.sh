@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Usage: CPU=<-cpu> COUNT=<-count> RACE=true|false STRESS_ID=<id> stress.sh cli|libs|cluster-api|desktop-sidecar
 #
-# Runs an area's tests under stress: -shuffle=on, COUNT repetitions and the
-# GOMAXPROCS values in CPU, with the race detector when RACE is true. It writes
+# Runs an area's tests under stress: -shuffle=on, COUNT repetitions and
+# GOMAXPROCS set to CPU, one value, which the report records, with the race
+# detector when RACE is true. KUBETAIL_REQUIRE_SANDBOX, when set, fails the
+# sidecar's sandbox tests rather than skipping them. It writes
 # go test's JSON to stress/stress.json, logs each package's result as it lands,
 # so a run that dies before its report still shows which package was running,
 # then has scripts/stress.go write the report report-stress.yml reads, named
@@ -27,8 +29,21 @@ case "${1:-}" in
     ;;
 esac
 : "${CPU:?}" "${COUNT:?}" "${RACE:?}" "${STRESS_ID:?}"
+case "$CPU" in
+  '' | *[!0-9]*)
+    echo "stress.sh: CPU must be one number, not $CPU: scripts/stress.go reports one" >&2
+    exit 2
+    ;;
+esac
+
 # Each value is quoted, so none is read as code: a dispatch input sets some.
-printf 'CPU=%q COUNT=%q RACE=%q STRESS_ID=%q bash scripts/stress.sh %s\n' "$CPU" "$COUNT" "$RACE" "$STRESS_ID" "$1"
+vars=""
+for v in CPU COUNT RACE STRESS_ID KUBETAIL_REQUIRE_SANDBOX; do
+  if [ -n "${!v:-}" ]; then
+    vars+="$v=$(printf %q "${!v}") "
+  fi
+done
+echo "${vars}bash scripts/stress.sh $1"
 
 race_flag=""
 if [ "$RACE" = true ]; then

@@ -3,9 +3,9 @@
 #        go-test.sh apps/desktop/sidecar
 #
 # Builds, then tests, Go modules given as paths from the repo root: make
-# test-<area> FULL=1 runs it. The race detector is missing on 386 and
-# windows/arm64, where the race pass is skipped. The flags are CI's, byte for
-# byte, so main's cached results replay on a PR.
+# test-<area> FULL=1 runs it. The race detector is missing on 386, 32-bit arm
+# and windows/arm64, where the race pass is skipped. The flags are CI's, byte
+# for byte, so main's cached results replay on a PR.
 #
 #   <module>...           go build, which links each main package, then
 #                         discards it, then go test, then go test -race
@@ -46,7 +46,7 @@ run() {
 platform="$(go env GOOS)/$(go env GOARCH)"
 race=true
 case "$platform" in
-  */386 | windows/arm64) race=false ;;
+  */386 | */arm | windows/arm64) race=false ;;
 esac
 skipped="Skipped go test -race: $platform has no race detector."
 
