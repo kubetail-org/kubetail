@@ -45,8 +45,6 @@
   --sidebar-border: #ccd5e2;
   --sidebar-ring: #3b82f6;
   --app-bar: #edf0f6;
-  --app-bar-hover: rgba(30, 37, 48, 0.08);
-  --app-bar-pressed: rgba(30, 37, 48, 0.12);
   --app-bar-capsule: var(--card);
   --segment-active: var(--background);
   --sidebar-hover: var(--app-bar);
@@ -94,8 +92,6 @@
   --sidebar-border: #353d4a;
   --sidebar-ring: #3b82f6;
   --app-bar: #282e3a;
-  --app-bar-hover: rgba(194, 200, 210, 0.08);
-  --app-bar-pressed: rgba(194, 200, 210, 0.12);
   --app-bar-capsule: #343b49;
   --segment-active: #4a5262;
   --sidebar-hover: var(--app-bar);
@@ -106,12 +102,23 @@
   --ansi-bright-white: #eeeeec;
 }
 
+/* Tints of --foreground, so they follow it in each theme. Every theme selector repeats
+   them: a var() resolves where the property is declared. */
+:root,
+.light,
+.dark {
+  --app-bar-hover: color-mix(in oklab, var(--foreground) 8%, transparent);
+  --app-bar-pressed: color-mix(in oklab, var(--foreground) 12%, transparent);
+  --app-bar-control-border: color-mix(in oklab, var(--foreground) 10%, transparent);
+}
+
 @theme {
   --font-sans: 'Roboto Flex Variable', Arial, Helvetica, sans-serif;
   --font-mono: 'Roboto Mono Variable', ui-monospace, monospace;
   --color-app-bar: var(--app-bar);
   --color-app-bar-hover: var(--app-bar-hover);
   --color-app-bar-pressed: var(--app-bar-pressed);
+  --color-app-bar-control-border: var(--app-bar-control-border);
   --color-app-bar-capsule: var(--app-bar-capsule);
   --color-segment-active: var(--segment-active);
   --color-sidebar-hover: var(--sidebar-hover);
