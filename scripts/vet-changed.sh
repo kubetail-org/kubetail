@@ -32,8 +32,8 @@ case "$area" in
     ;;
 esac
 
-# shellcheck source=scripts/changed.sh
-. scripts/changed.sh
+# shellcheck source=scripts/lib/changed.sh
+. scripts/lib/changed.sh
 
 # run_diff <command>...: as run, failing when the command prints a diff.
 run_diff() {

@@ -1,16 +1,16 @@
 #!/bin/sh
 # Runs staticcheck over the Go modules named by their directory from the repo
 # root, or the workspace's, once per build each is checked under
-# (scripts/go-builds.sh), then merges each module's runs. A single run reports
+# (scripts/lib/go-builds.sh), then merges each module's runs. A single run reports
 # code used only by another build as unused; -merge reports U1000 only when
 # every run agrees.
 #
-# With GO_BUILDS=host (scripts/go-builds.sh) U1000 is off: one platform's
+# With GO_BUILDS=host (scripts/lib/go-builds.sh) U1000 is off: one platform's
 # builds report code that only another platform's use.
 set -eu
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-. "$root/scripts/go-builds.sh"
+. "$root/scripts/lib/go-builds.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 

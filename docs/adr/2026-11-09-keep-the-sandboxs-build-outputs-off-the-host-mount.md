@@ -13,11 +13,11 @@ Agents develop Kubetail inside a Linux sandbox on a macOS host. The sandbox bind
 
 The sandbox has its own disk, an overlay of about 20G that a sandbox recreate wipes. The host mount is slow to read and, under Cargo's dense writes, its directory metadata is not coherent. Every worktree runs in the same sandbox and shares one persistent env file, `/etc/sandbox-persistent.sh`.
 
-kstack, which develops in the same kind of sandbox, solved this with `scripts/sandbox-dev-setup.sh` run from a `SessionStart` hook.
+kstack, which develops in the same kind of sandbox, solved this with `scripts/setup-sandbox-dev.sh` run from a `SessionStart` hook.
 
 ## Decision
 
-`scripts/sandbox-dev-setup.sh`, adapted from kstack's, runs from a `SessionStart` hook in `.claude/settings.json`. It no-ops unless `$SANDBOX_VM_ID` is set and the OS is Linux.
+`scripts/setup-sandbox-dev.sh`, adapted from kstack's, runs from a `SessionStart` hook in `.claude/settings.json`. It no-ops unless `$SANDBOX_VM_ID` is set and the OS is Linux.
 
 - Configurable paths move through env vars in `/etc/sandbox-persistent.sh`: `CARGO_TARGET_DIR` and `PNPM_CONFIG_STORE_DIR`, both under `/home/agent/kubetail-build` on the overlay and shared by every worktree. `PNPM_CONFIG_ENABLE_GLOBAL_VIRTUAL_STORE=true` makes each worktree's `node_modules` a set of symlinks into that store.
 - Paths the tooling cannot relocate get a sandbox-only bind mount: `apps/web/node_modules` from a per-worktree directory on the overlay, and `apps/web/dist` from `.sandbox-linux/dist` on the host disk.

@@ -21,7 +21,7 @@ case "${1:-}" in
   cluster-api) dir=. pkgs=(./cluster/api/...) ;;
   desktop-sidecar)
     dir=apps/desktop/sidecar pkgs=(./...)
-    # The login shell's tests read SSH_AUTH_SOCK, as in scripts/go-test.sh.
+    # The login shell's tests read SSH_AUTH_SOCK, as in scripts/test-go.sh.
     export SSH_AUTH_SOCK=""
     test_env="SSH_AUTH_SOCK= "
     ;;

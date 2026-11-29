@@ -9,7 +9,7 @@
 #                                 counting every package of the area
 #   cluster-agent, desktop-host   cargo llvm-cov, which must be installed;
 #                                 desktop-host builds the sidecar first
-#                                 (scripts/build-sidecar-for-host.sh)
+#                                 (scripts/build-desktop-sidecar.sh)
 #   web, desktop-webview          vitest run, with coverage
 #   desktop-sidecar               every package, built as the release is
 #                                 (CGO_ENABLED=0), then every package under
@@ -127,7 +127,7 @@ case "$area" in
   web) vitest_profile apps/web --coverage ;;
   desktop-sidecar) sidecar_profile ;;
   desktop-host)
-    bash scripts/build-sidecar-for-host.sh always
+    bash scripts/build-desktop-sidecar.sh always
     rust_profile apps/desktop/src-tauri
     ;;
   # --mode coverage measures the source without the React compiler.

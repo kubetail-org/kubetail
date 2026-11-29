@@ -14,7 +14,7 @@ setup() {
   PROFDATA="$RUSTLIB/x86_64-unknown-linux-gnu/bin/llvm-profdata"
   mkdir -p "$REPO/scripts" "$REPO/.github/actions/setup-environment" "$REPO/cluster/agent" \
     "$STUBS" "$(dirname "$PROFDATA")"
-  cp "$SRC_REPO/scripts/sandbox-dev-setup.sh" "$REPO/scripts/"
+  cp "$SRC_REPO/scripts/setup-sandbox-dev.sh" "$REPO/scripts/"
   cp "$SRC_REPO/.github/actions/setup-environment/action.yml" "$REPO/.github/actions/setup-environment/"
   : >"$LOG"
 
@@ -93,7 +93,7 @@ set_protoc_version() {
 }
 
 run_script() {
-  run bash "$REPO/scripts/sandbox-dev-setup.sh"
+  run bash "$REPO/scripts/setup-sandbox-dev.sh"
 }
 
 require_linux() {

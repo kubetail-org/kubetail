@@ -5,7 +5,7 @@
 # vulnerable version to another counts as new. Each tree's pnpm-workspace.yaml
 # applies, its auditConfig.ignoreGhsas included.
 #
-#	scripts/audit-npm-diff.sh <base-dir> <head-dir>
+#	scripts/check-npm-advisories.sh <base-dir> <head-dir>
 set -eu
 
 tmp=$(mktemp -d)

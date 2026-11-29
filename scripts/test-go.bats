@@ -22,7 +22,7 @@ echo "go $* (in ${PWD#"$root"}, GORACE=${GORACE-unset}, SSH_AUTH_SOCK=${SSH_AUTH
 EOF
   chmod +x "$bin/go"
   PATH="$bin:$PATH"
-  script="$BATS_TEST_DIRNAME/go-test.sh"
+  script="$BATS_TEST_DIRNAME/test-go.sh"
   export SSH_AUTH_SOCK=/agent.sock
   unset KUBETAIL_REQUIRE_SANDBOX KUBETAIL_TEST_AZ GORACE
 }
@@ -94,12 +94,12 @@ EOF
 
 @test "the sidecar's first line replays the run" {
   run bash "$script" apps/desktop/sidecar
-  [ "${lines[0]}" = "bash scripts/go-test.sh apps/desktop/sidecar" ]
+  [ "${lines[0]}" = "bash scripts/test-go.sh apps/desktop/sidecar" ]
 }
 
 @test "the sidecar's replay carries each variable that is set, quoted" {
   KUBETAIL_REQUIRE_SANDBOX=1 KUBETAIL_TEST_AZ='/opt/az $(id)' run bash "$script" apps/desktop/sidecar
-  [ "${lines[0]}" = 'KUBETAIL_REQUIRE_SANDBOX=1 KUBETAIL_TEST_AZ=/opt/az\ \$\(id\) bash scripts/go-test.sh apps/desktop/sidecar' ]
+  [ "${lines[0]}" = 'KUBETAIL_REQUIRE_SANDBOX=1 KUBETAIL_TEST_AZ=/opt/az\ \$\(id\) bash scripts/test-go.sh apps/desktop/sidecar' ]
   KUBETAIL_TEST_AZ=/opt/az run bash "$script" apps/desktop/sidecar
-  [ "${lines[0]}" = "KUBETAIL_TEST_AZ=/opt/az bash scripts/go-test.sh apps/desktop/sidecar" ]
+  [ "${lines[0]}" = "KUBETAIL_TEST_AZ=/opt/az bash scripts/test-go.sh apps/desktop/sidecar" ]
 }

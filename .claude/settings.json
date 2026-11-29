@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/sandbox-dev-setup.sh\" 2>&1 || true",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/setup-sandbox-dev.sh\" 2>&1 || true",
             "timeout": 120,
             "statusMessage": "Checking sandbox build isolation..."
           }
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/writing-standards-hook.sh\"",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/restate-writing-standards.sh\"",
             "timeout": 10
           }
         ]

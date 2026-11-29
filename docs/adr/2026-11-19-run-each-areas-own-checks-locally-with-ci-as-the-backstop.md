@@ -10,7 +10,7 @@ amended_by: 2026-11-26-scope-local-test-and-vet-runs-to-what-a-change-reaches.md
 
 ## Context
 
-`make check-changed` worked out every local check a branch needed, across every area. It spanned five scripts of about 400 lines (`scripts/changed.sh`, `check-changed.sh`, `test-changed.sh`, `vet-go-changed.sh`, `cover-changed.sh`) that mapped changed paths to make targets, ran them side by side and printed `ok` or `FAILED` per job.
+`make check-changed` worked out every local check a branch needed, across every area. It spanned five scripts of about 400 lines (`scripts/lib/changed.sh`, `check-changed.sh`, `test-changed.sh`, `vet-go-changed.sh`, `cover-changed.sh`) that mapped changed paths to make targets, ran them side by side and printed `ok` or `FAILED` per job.
 
 That mapping re-implemented in bash what `.github/ci-config/path-filters.yml` already decides for CI, so a new area or linter went into both, and the two drifted. Its output hid what it had checked: after the move to one folder per component, the UI half of `cover-changed` matched no line, because the coverage report's `projectRoot` was off by one directory, and `check-changed` still reported `ok` until #1540. And the guides never had to say what to run in an area, since one meta-target stood in for all of them.
 

@@ -13,7 +13,7 @@ status: Accepted
 
 Starting a process is slow on Windows, so each test costs several times what it does on Linux. After #1717 added four bats files, `Test · Shell (windows)` took 517s, against 300s before and 189s for the same suite on Linux. A PR that changed one script waited on the whole suite.
 
-The Windows leg is still worth having. CI runs `go-test.sh`, `cover-profile.sh`, `stress.sh` and `build-sidecar-for-host.sh` in bash on Windows runners, Windows developers run `make` in Git Bash, and the leg has caught real bugs (#1478).
+The Windows leg is still worth having. CI runs `test-go.sh`, `cover-profile.sh`, `stress.sh` and `build-desktop-sidecar.sh` in bash on Windows runners, Windows developers run `make` in Git Bash, and the leg has caught real bugs (#1478).
 
 ## Decision
 

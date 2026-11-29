@@ -6,7 +6,7 @@
 # snapshot, since a snapshot replaces the last one with its correlator. Run
 # from the repo root:
 #
-#	scripts/npm-dependency-snapshot.sh <commit-sha> <git-ref> [app...] >snapshot.json
+#	scripts/snapshot-npm-dependencies.sh <commit-sha> <git-ref> [app...] >snapshot.json
 #	gh api repos/{owner}/{repo}/dependency-graph/snapshots --input snapshot.json
 set -eu
 

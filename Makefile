@@ -55,7 +55,7 @@ build-dashboard-ui: build-web ## Build the dashboard UI and copy it to dashboard
 	touch $(DASHBOARD_SERVER_DIR)/website/.gitkeep
 
 # In the Linux sandbox each app's dist is a mount point and Cargo's target dir
-# lives outside the repo (scripts/sandbox-dev-setup.sh), so dist is emptied
+# lives outside the repo (scripts/setup-sandbox-dev.sh), so dist is emptied
 # rather than removed and cargo clean follows CARGO_TARGET_DIR.
 clean: ## Remove every build output and Go's test cache
 	rm -rf $(OUTPUT_DIR)
@@ -120,7 +120,7 @@ else
 	bash scripts/vet-changed.sh cli
 endif
 
-# staticcheck-<area> runs every build scripts/go-builds.sh lists, in one run:
+# staticcheck-<area> runs every build scripts/lib/go-builds.sh lists, in one run:
 # U1000 reports code as unused only when every build agrees. tools/go.mod pins
 # staticcheck, which reads its cache from STATICCHECK_CACHE.
 staticcheck-cli: ## Run staticcheck on cli/ and dashboard/ over every platform it builds for, unused code included
@@ -128,7 +128,7 @@ staticcheck-cli: ## Run staticcheck on cli/ and dashboard/ over every platform i
 
 test-cli: ## Run the tests in cli/ and dashboard/ the change reaches, with the race detector (FULL=1: build, then all of them, without and with it)
 ifeq ($(FULL),1)
-	bash scripts/go-test.sh cli dashboard
+	bash scripts/test-go.sh cli dashboard
 else
 	bash scripts/test-changed.sh cli
 endif
@@ -154,7 +154,7 @@ staticcheck-libs: ## Run staticcheck on libs/go-common/ over every platform it b
 
 test-libs: ## Run the tests in libs/go-common/ the change reaches, with the race detector (FULL=1: build, then all of them, without and with it)
 ifeq ($(FULL),1)
-	bash scripts/go-test.sh libs/go-common
+	bash scripts/test-go.sh libs/go-common
 else
 	bash scripts/test-changed.sh libs
 endif
@@ -179,7 +179,7 @@ staticcheck-cluster-api: ## Run staticcheck on cluster/api/ over every platform 
 
 test-cluster-api: ## Run the tests in cluster/api/ the change reaches, with the race detector (FULL=1: build, then all of them, without and with it)
 ifeq ($(FULL),1)
-	bash scripts/go-test.sh cluster/api
+	bash scripts/test-go.sh cluster/api
 else
 	bash scripts/test-changed.sh cluster-api
 endif
@@ -334,14 +334,14 @@ full-note = @echo "note: CI runs $@ FULL=1; before a push, run make $(1)"
 vet-desktop: vet-desktop-sidecar vet-desktop-host vet-desktop-webview ## Vet what the change reaches in the desktop app's sidecar, host and webview for this platform (FULL=1: all of it)
 
 # go vet and go fix check the sidecar for this platform, the GOOS and GOARCH
-# make runs under, untagged and under each tag scripts/go-builds.sh lists: the
+# make runs under, untagged and under each tag scripts/lib/go-builds.sh lists: the
 # live checks sit behind tags no other target builds, and vetting them keeps
 # them compiling. CI vets each platform in a leg of its own.
 # check-sidecar-deps.sh keeps the typed Kubernetes clients out of the binary.
 vet-desktop-sidecar: ## Vet what the change reaches in the desktop sidecar (FULL=1: all of it, for each tag, with its deps check)
 ifeq ($(FULL),1)
 	$(call full-note,vet-desktop-sidecar)
-	GO_BUILDS=host sh scripts/go-vet.sh apps/desktop/sidecar
+	GO_BUILDS=host sh scripts/vet-go.sh apps/desktop/sidecar
 	sh $(DESKTOP_DIR)/scripts/check-sidecar-deps.sh
 	GO_BUILDS=host sh scripts/check-go-fix.sh apps/desktop/sidecar
 else
@@ -357,7 +357,7 @@ staticcheck-desktop-sidecar: ## Run staticcheck on the desktop sidecar over ever
 vet-desktop-host test-desktop-host: build-desktop-sidecar-for-host
 
 build-desktop-sidecar-for-host:
-	@bash scripts/build-sidecar-for-host.sh $(if $(filter 1,$(FULL)),always,reached)
+	@bash scripts/build-desktop-sidecar.sh $(if $(filter 1,$(FULL)),always,reached)
 
 vet-desktop-host: ## Run clippy on the desktop host when the change reaches it (FULL=1: always), after building the sidecar
 ifeq ($(FULL),1)
@@ -381,7 +381,7 @@ test-desktop: test-desktop-sidecar test-desktop-host test-desktop-webview ## Run
 # echoes no command before it.
 test-desktop-sidecar: ## Run the tests in the desktop sidecar the change reaches, with the race detector (FULL=1: build, then all of them)
 ifeq ($(FULL),1)
-	@bash scripts/go-test.sh apps/desktop/sidecar
+	@bash scripts/test-go.sh apps/desktop/sidecar
 	$(call full-note,test-desktop-sidecar)
 else
 	bash scripts/test-changed.sh desktop-sidecar
@@ -399,7 +399,7 @@ endif
 # The release profile turns cfg!(debug_assertions) off, which the shipped app
 # runs without. It has no scoped form, so it builds the sidecar always.
 test-desktop-host-release: ## Build and test the desktop host's release profile, after building the sidecar
-	@bash scripts/build-sidecar-for-host.sh always
+	@bash scripts/build-desktop-sidecar.sh always
 	cd $(DESKTOP_DIR)/src-tauri && cargo build --release
 	cd $(DESKTOP_DIR)/src-tauri && cargo test --release
 
@@ -510,7 +510,7 @@ lint-repo-digests: ## Check every image a Dockerfile pulls is pinned by digest
 
 test-repo: ## Run the bats files of the changed scripts (FULL=1: all of them)
 ifeq ($(FULL),1)
-	bats scripts/
+	bats scripts/ scripts/lib/
 else
 	bash scripts/test-changed.sh repo
 endif

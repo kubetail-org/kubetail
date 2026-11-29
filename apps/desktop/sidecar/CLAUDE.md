@@ -319,7 +319,7 @@ root; the host shows it on the start screen. Tests use `sqlitemigrate/sqlitemigr
   doing edge detection needs a lossless fan-out instead.
 - A test outside `services/cluster` that needs a real cache store uses `cluster/clustertest`; its
   `Connection` is one a test can `Retire`.
-- **CI vets every build `scripts/go-builds.sh` lists**: each GOOS, linux/arm64, `debug` over
+- **CI vets every build `scripts/lib/go-builds.sh` lists**: each GOOS, linux/arm64, `debug` over
   the packages whose files it changes (derived with `go list`), and `livecache,liveswitch`
   together over `internal/agent/catalog`. Each platform is a leg running
   `make vet-desktop-sidecar FULL=1` under its `GOOS` and `GOARCH`, which runs go vet and the

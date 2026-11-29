@@ -36,8 +36,8 @@ case "$area" in
     ;;
 esac
 
-# shellcheck source=scripts/changed.sh
-. scripts/changed.sh
+# shellcheck source=scripts/lib/changed.sh
+. scripts/lib/changed.sh
 
 # vitest <app>: runs vitest on the tests the app's change reaches, after pnpm
 # install, as make test-<area> FULL=1 does.
@@ -112,7 +112,7 @@ case "$area" in
     else
       echo "Skipped bats: no changed script has a bats file."
     fi
-    skipped=$(printf '%s\n' scripts/*.bats | existing | grep -vxF -e "$files" || true)
+    skipped=$(printf '%s\n' scripts/*.bats scripts/lib/*.bats | existing | grep -vxF -e "$files" || true)
     if [ -n "$skipped" ]; then
       echo "Skipped the bats files no change reaches: ${skipped//$'\n'/ }"
     fi

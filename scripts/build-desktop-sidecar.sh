@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: build-sidecar-for-host.sh always|reached
+# Usage: build-desktop-sidecar.sh always|reached
 #
 # Builds the desktop sidecar where the host's tauri-build looks for it:
 # Tauri's externalBin bundles src-tauri/binaries/kubetail-sidecar-
@@ -9,7 +9,7 @@
 #
 #   always   builds it
 #   reached  builds it only when the change reaches the host
-#            (scripts/changed.sh), so a webview change needs no Go or Rust
+#            (scripts/lib/changed.sh), so a webview change needs no Go or Rust
 #
 # Either leaves the empty stub CI's host jobs make (.github/actions/stub-sidecar)
 # in place, so they need no Go. KUBETAIL_HOST_TRIPLE names the triple, else
@@ -20,8 +20,8 @@ cd "$(dirname "$0")/.."
 case "${1:-}" in
   always) ;;
   reached)
-    # shellcheck source=scripts/changed.sh
-    . scripts/changed.sh
+    # shellcheck source=scripts/lib/changed.sh
+    . scripts/lib/changed.sh
     desktop_host_reached || exit 0
     ;;
   *)

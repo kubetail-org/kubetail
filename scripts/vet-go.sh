@@ -1,10 +1,10 @@
 #!/bin/sh
 # Runs go vet over the Go modules named by their directory from the repo root,
-# once per build each is checked under (scripts/go-builds.sh).
+# once per build each is checked under (scripts/lib/go-builds.sh).
 set -eu
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-. "$root/scripts/go-builds.sh"
+. "$root/scripts/lib/go-builds.sh"
 status=0
 
 for mod in "$@"; do

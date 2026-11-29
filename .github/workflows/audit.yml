@@ -34,7 +34,7 @@ on:
       - apps/desktop/package.json
       - apps/desktop/pnpm-lock.yaml
       - apps/desktop/pnpm-workspace.yaml
-      - scripts/audit-npm-diff.sh
+      - scripts/check-npm-advisories.sh
       - .github/workflows/audit.yml
   push:
     branches:
@@ -179,10 +179,10 @@ jobs:
         with:
           setup-node: "true"
       - name: Fail on advisories new to the head
-        run: sh scripts/audit-npm-diff.sh base/apps/web apps/web
+        run: sh scripts/check-npm-advisories.sh base/apps/web apps/web
       - name: Fail on advisories new to the head (desktop)
         if: ${{ !cancelled() }}
-        run: sh scripts/audit-npm-diff.sh base/apps/desktop apps/desktop
+        run: sh scripts/check-npm-advisories.sh base/apps/desktop apps/desktop
 
   # GitHub's dependency graph reads only pnpm-lock.yaml's first YAML document,
   # which pins pnpm itself, and Dependabot's alerts and security updates read
@@ -205,7 +205,7 @@ jobs:
         env:
           SHA: ${{ github.sha }}
           REF: ${{ github.ref }}
-        run: sh scripts/npm-dependency-snapshot.sh "$SHA" "$REF" apps/web apps/desktop >"$RUNNER_TEMP/snapshot.json"
+        run: sh scripts/snapshot-npm-dependencies.sh "$SHA" "$REF" apps/web apps/desktop >"$RUNNER_TEMP/snapshot.json"
       - name: Submit the snapshot
         env:
           GH_TOKEN: ${{ github.token }}

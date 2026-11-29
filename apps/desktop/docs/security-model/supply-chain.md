@@ -86,9 +86,9 @@ What our jobs run, what a build installs and what a release signs are each pinne
 
 ### SUPPLY-6
 
-- **Where:** `.github/workflows/audit.yml`, `scripts/audit-npm-diff.sh`
+- **Where:** `.github/workflows/audit.yml`, `scripts/check-npm-advisories.sh`
 - **Records:** [by decision](../../../../docs/adr/2026-10-26-a-pull-request-fails-only-for-the-advisories-it-brings-in.md)
-- `scripts/audit-npm-diff.sh` — `Review dependencies · TypeScript` compares `pnpm audit` on the base and the head, with the head's ignore list.
+- `scripts/check-npm-advisories.sh` — `Review dependencies · TypeScript` compares `pnpm audit` on the base and the head, with the head's ignore list.
 
 ### SUPPLY-7
 
@@ -100,7 +100,7 @@ What our jobs run, what a build installs and what a release signs are each pinne
 - **Where:** `.github/dependabot.yml`
 - `.github/dependabot.yml` — security updates grouped and not delayed.
 - Note: alerts and security updates read GitHub's dependency graph, which reads only `pnpm-lock.yaml`'s first YAML document (pnpm itself).
-- Note: `audit.yml` submits the pnpm tree to the dependency graph on every push to `main` (`scripts/npm-dependency-snapshot.sh`).
+- Note: `audit.yml` submits the pnpm tree to the dependency graph on every push to `main` (`scripts/snapshot-npm-dependencies.sh`).
 
 ### SUPPLY-9
 

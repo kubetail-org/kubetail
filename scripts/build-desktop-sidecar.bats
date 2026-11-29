@@ -1,13 +1,14 @@
 #!/usr/bin/env bats
 
 # The script runs from a copy in a temporary git repo whose main has a commit,
-# so scripts/changed.sh reads its changes there, with go and rustc stubbed: go
+# so scripts/lib/changed.sh reads its changes there, with go and rustc stubbed: go
 # logs each call with its directory, and rustc reports $FAKE_TRIPLE.
 setup() {
   tree="$BATS_TEST_TMPDIR/tree"
   bin="$BATS_TEST_TMPDIR/bin"
-  mkdir -p "$tree/scripts" "$tree/apps/desktop/src-tauri/binaries" "$bin"
-  cp "$BATS_TEST_DIRNAME/build-sidecar-for-host.sh" "$BATS_TEST_DIRNAME/changed.sh" "$tree/scripts/"
+  mkdir -p "$tree/scripts/lib" "$tree/apps/desktop/src-tauri/binaries" "$bin"
+  cp "$BATS_TEST_DIRNAME/build-desktop-sidecar.sh" "$tree/scripts/"
+  cp "$BATS_TEST_DIRNAME/lib/changed.sh" "$tree/scripts/lib/"
   git -C "$tree" init -q -b main
   git -C "$tree" -c user.name=t -c user.email=t@t commit -q --allow-empty -m base
   export BASE=main GO_LOG="$BATS_TEST_TMPDIR/go.log" FAKE_TRIPLE=x86_64-unknown-linux-gnu
@@ -16,7 +17,7 @@ setup() {
   chmod +x "$bin/go" "$bin/rustc"
   PATH="$bin:$PATH"
   unset KUBETAIL_HOST_TRIPLE
-  script="$tree/scripts/build-sidecar-for-host.sh"
+  script="$tree/scripts/build-desktop-sidecar.sh"
 }
 
 @test "no mode fails" {

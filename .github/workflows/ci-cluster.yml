@@ -114,7 +114,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Keep in step with scripts/go-builds.sh's platforms.
+        # Keep in step with scripts/lib/go-builds.sh's platforms.
         goos:
           - linux
           - windows

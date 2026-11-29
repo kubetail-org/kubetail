@@ -14,13 +14,13 @@ amended_by: 2026-11-28-scope-the-bare-vet-test-and-cover-targets-and-run-the-ful
 
 Some full targets are too slow to run during development. `make test-desktop` rebuilds the whole sidecar under `-race` before it reaches `cargo test`, and grows the Go build cache by gigabytes. `vet-desktop` vetted the sidecar for four platforms, each a recompile of every dependency: #1492 measured 44s and 3G of memory for a cold cross-platform vet alone. A hand-scoped `go test ./internal/<pkg>/...` misses the packages that import the changed one, and an agent given that choice tends to run the full target instead.
 
-`scripts/changed.sh` already lists what a branch changed, for `cover-<area>-changed`.
+`scripts/lib/changed.sh` already lists what a branch changed, for `cover-<area>-changed`.
 
 Most changes are made by agents working on their own. They need a local check fast enough to run on every change, and a clear point at which the work is done.
 
 ## Decision
 
-Each area with tests has `make test-<area>-changed`, and each area with vet passes `make vet-<area>-changed`: `cli`, `libs`, `cluster-api`, `cluster-agent`, `web` and `desktop`, plus `make test-repo-changed`. They wrap `scripts/test-changed.sh` and `scripts/vet-changed.sh`, which read the change from `scripts/changed.sh`:
+Each area with tests has `make test-<area>-changed`, and each area with vet passes `make vet-<area>-changed`: `cli`, `libs`, `cluster-api`, `cluster-agent`, `web` and `desktop`, plus `make test-repo-changed`. They wrap `scripts/test-changed.sh` and `scripts/vet-changed.sh`, which read the change from `scripts/lib/changed.sh`:
 
 - A Go area runs the changed packages and every package of the area whose build or tests import one, from any module of the workspace (`go_scope`). A `go.mod` or `go.sum` change runs its module whole. Tests keep `-race`, with `GORACE=atexit_sleep_ms=0`.
 - Vetting is `go vet` and the `go fix` check for this platform and the default build tags, `tsc -b` on a TypeScript change, and clippy when a crate's inputs changed. Staticcheck and the other build tags stay in `vet-<area>` and CI; the other platforms, in CI alone.
@@ -31,7 +31,7 @@ The targets answer both objections. Each covers one area, prints each command it
 
 These targets are the local check before a push. For each area touched, an author runs `make lint-<area>`, `vet-<area>-changed`, `test-<area>-changed` and, where coverage is measured, `cover-<area>-changed`. The full `make vet-<area>` and `test-<area>` keep their names and check the whole area on this platform; locally they reproduce a CI failure. CI runs the same checks with steps of its own, on every platform. After the push, the author watches the pull request's checks and fixes what fails. CI does not block a merge, so the work is done when its checks pass, not when the branch is pushed.
 
-Every `make vet-<area>` vets for this platform alone, as the `-changed` targets do: go vet, and `scripts/check-go-fix.sh` and `scripts/staticcheck.sh` under `GO_BUILDS=host`, which runs each build `scripts/go-builds.sh` lists for this platform, once per set of tags. Staticcheck's U1000 is off there, since one platform reports code only another uses as unused. CI runs every build: `GOOS=windows go vet` in each Go area's vet job, the sidecar's other platforms in `desktop-sidecar-vet`, and both scripts without `GO_BUILDS`.
+Every `make vet-<area>` vets for this platform alone, as the `-changed` targets do: go vet, and `scripts/check-go-fix.sh` and `scripts/staticcheck.sh` under `GO_BUILDS=host`, which runs each build `scripts/lib/go-builds.sh` lists for this platform, once per set of tags. Staticcheck's U1000 is off there, since one platform reports code only another uses as unused. CI runs every build: `GOOS=windows go vet` in each Go area's vet job, the sidecar's other platforms in `desktop-sidecar-vet`, and both scripts without `GO_BUILDS`.
 
 This amends "Run each area's own checks locally, with CI as the backstop" in two ways. The removal of `test-changed` and `vet-go-changed` is reversed in this form, and an area's list of what to run before a pull request names these targets rather than the full ones. The rest of it stands.
 

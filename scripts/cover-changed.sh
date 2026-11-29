@@ -49,8 +49,8 @@ if [ "$full" = 1 ]; then
   echo "note: CI measures the whole area; before a push, run make cover-$area without FULL=1"
 fi
 
-# shellcheck source=scripts/changed.sh
-. scripts/changed.sh
+# shellcheck source=scripts/lib/changed.sh
+. scripts/lib/changed.sh
 
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
