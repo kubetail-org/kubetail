@@ -431,10 +431,9 @@ func init() {
 // Under sandbox-pasta the forwarder takes the run's stderr off stdin: the
 // child writes there, reads the null device, and the launcher's stderr gets
 // runStarted alone. In-process it moves the test's own descriptors 0 and 2,
-// so it saves and restores them.
+// so it saves and restores them. Serial: the process's descriptors are
+// shared, and a parallel test writing to stderr would land in launcher.
 func TestInitMainInProcessTakesTheStderrOnStdin(t *testing.T) {
-	t.Parallel()
-
 	dir := t.TempDir()
 	runStderr, err := os.Create(filepath.Join(dir, "run"))
 	require.NoError(t, err)
@@ -466,10 +465,9 @@ func TestInitMainInProcessTakesTheStderrOnStdin(t *testing.T) {
 
 // With no stdin to take the run's stderr from, the forwarder fails before the
 // child starts. In-process it closes the test's own descriptor 0, so it saves
-// and restores it.
+// and restores it. Serial: a file a parallel test opened meanwhile would take
+// the free descriptor 0.
 func TestInitMainInProcessFailsWithoutTheStderrOnStdin(t *testing.T) {
-	t.Parallel()
-
 	saved, err := unix.Dup(0)
 	require.NoError(t, err)
 	defer func() {
@@ -485,10 +483,9 @@ func TestInitMainInProcessFailsWithoutTheStderrOnStdin(t *testing.T) {
 
 // With no stderr of sandbox-pasta's to keep, the forwarder fails before the
 // child starts. In-process it closes the test's own descriptor 2, so it saves
-// and restores it.
+// and restores it. Serial: a file a parallel test opened meanwhile would take
+// the free descriptor 2.
 func TestInitMainInProcessFailsWithoutAStderr(t *testing.T) {
-	t.Parallel()
-
 	saved, err := unix.Dup(2)
 	require.NoError(t, err)
 	defer func() {
