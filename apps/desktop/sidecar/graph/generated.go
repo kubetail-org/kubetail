@@ -266,6 +266,7 @@ type ComplexityRoot struct {
 		InvolvedKind      func(childComplexity int) int
 		InvolvedName      func(childComplexity int) int
 		InvolvedNamespace func(childComplexity int) int
+		InvolvedUID       func(childComplexity int) int
 		LastSeen          func(childComplexity int) int
 		Message           func(childComplexity int) int
 		Reason            func(childComplexity int) int
@@ -2186,6 +2187,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ClusterCachedDataEvent.InvolvedNamespace(childComplexity), true
+	case "ClusterCachedDataEvent.involvedUID":
+		if e.ComplexityRoot.ClusterCachedDataEvent.InvolvedUID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataEvent.InvolvedUID(childComplexity), true
 	case "ClusterCachedDataEvent.lastSeen":
 		if e.ComplexityRoot.ClusterCachedDataEvent.LastSeen == nil {
 			break
@@ -6595,6 +6602,8 @@ func (ec *executionContext) childFields_ClusterCachedDataEvent(ctx context.Conte
 		return ec.fieldContext_ClusterCachedDataEvent_firstSeen(ctx, field)
 	case "lastSeen":
 		return ec.fieldContext_ClusterCachedDataEvent_lastSeen(ctx, field)
+	case "involvedUID":
+		return ec.fieldContext_ClusterCachedDataEvent_involvedUID(ctx, field)
 	case "involvedKind":
 		return ec.fieldContext_ClusterCachedDataEvent_involvedKind(ctx, field)
 	case "involvedNamespace":
@@ -12926,6 +12935,29 @@ func (ec *executionContext) _ClusterCachedDataEvent_lastSeen(ctx context.Context
 }
 func (ec *executionContext) fieldContext_ClusterCachedDataEvent_lastSeen(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ClusterCachedDataEvent", field, false, false, "Time")
+}
+
+func (ec *executionContext) _ClusterCachedDataEvent_involvedUID(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataEvent) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataEvent_involvedUID(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.InvolvedUID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataEvent_involvedUID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataEvent", field, false, false, "String")
 }
 
 func (ec *executionContext) _ClusterCachedDataEvent_involvedKind(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataEvent) (ret graphql.Marshaler) {
@@ -31828,6 +31860,11 @@ func (ec *executionContext) _ClusterCachedDataEvent(ctx context.Context, sel ast
 		case "lastSeen":
 			out.Values[i] = ec._ClusterCachedDataEvent_lastSeen(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "involvedUID":
+			out.Values[i] = ec._ClusterCachedDataEvent_involvedUID(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
 		case "involvedKind":

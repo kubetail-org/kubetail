@@ -30,6 +30,7 @@ function evt(over: Partial<ClusterCachedDataEvent> = {}): ClusterCachedDataEvent
     count: 3,
     firstSeen: new Date(2026, 6, 20, 9, 4).toISOString(),
     lastSeen: new Date(2026, 6, 20, 9, 59, 48).toISOString(),
+    involvedUID: '',
     involvedKind: 'Pod',
     involvedNamespace: 'default',
     involvedName: 'my-pod',

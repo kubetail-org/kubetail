@@ -488,6 +488,21 @@ func TestWatchEventCollectionStreamsTheNewestWindow(t *testing.T) {
 	assert.Equal(t, f.cacheID, first.CacheID)
 }
 
+// An event carries the involved object's UID beside its kind, namespace and name: the UID
+// is what tells the object from a deleted one of the same name.
+func TestToCachedDataEventCarriesTheInvolvedObject(t *testing.T) {
+	t.Parallel()
+
+	e := toCachedDataEvent(kubestore.EventRow{
+		UID: "uid-ev", InvolvedUID: "pod-1", InvolvedKind: "Pod", InvolvedNS: "prod", InvolvedName: "api-0",
+	})
+
+	assert.Equal(t, "pod-1", e.InvolvedUID)
+	assert.Equal(t, "Pod", e.InvolvedKind)
+	assert.Equal(t, "prod", e.InvolvedNamespace)
+	assert.Equal(t, "api-0", e.InvolvedName)
+}
+
 // A stored stamp of zero is absence, not the epoch: the field resolvers map a zero time to
 // null, and 1970 would sort to the bottom of every window instead.
 func TestMillisToTimeKeepsZeroAsAbsence(t *testing.T) {

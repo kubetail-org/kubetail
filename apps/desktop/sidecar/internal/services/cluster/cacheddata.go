@@ -103,6 +103,9 @@ type ClusterCachedDataEvent struct {
 	// source Event carried no timestamp).
 	FirstSeen time.Time
 	LastSeen  time.Time
+	// InvolvedUID is the UID of the object the event is about, empty when the event
+	// names none (involvedObject.uid is optional).
+	InvolvedUID string
 	// InvolvedKind/InvolvedNamespace/InvolvedName identify the object the event is
 	// about (any may be empty).
 	InvolvedKind      string
@@ -450,6 +453,7 @@ func toCachedDataEvent(r kubestore.EventRow) ClusterCachedDataEvent {
 		Count:             r.Count,
 		FirstSeen:         millisToTime(r.FirstSeen),
 		LastSeen:          millisToTime(r.LastSeen),
+		InvolvedUID:       r.InvolvedUID,
 		InvolvedKind:      r.InvolvedKind,
 		InvolvedNamespace: r.InvolvedNS,
 		InvolvedName:      r.InvolvedName,

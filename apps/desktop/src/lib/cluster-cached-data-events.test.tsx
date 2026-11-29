@@ -51,6 +51,7 @@ function evt(uid: string, over: Partial<{ type: string; reason: string; count: n
     count: over.count ?? 1,
     firstSeen: at,
     lastSeen: at,
+    involvedUID: '',
     involvedKind: 'Pod',
     involvedNamespace: 'default',
     involvedName: 'my-pod',

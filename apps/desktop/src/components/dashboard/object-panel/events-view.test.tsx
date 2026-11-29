@@ -30,6 +30,7 @@ const event = (over: Record<string, unknown> = {}) => ({
   count: 1,
   firstSeen: null,
   lastSeen: new Date(Date.now() - 5 * 60_000).toISOString(),
+  involvedUID: '',
   involvedKind: 'Pod',
   involvedNamespace: 'shop',
   involvedName: 'web-1',

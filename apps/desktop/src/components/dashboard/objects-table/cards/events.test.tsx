@@ -36,6 +36,7 @@ function evt(n: number, over: Partial<ClusterCachedDataEvent> = {}): ClusterCach
     count: 1,
     firstSeen: null,
     lastSeen: new Date(NOW - n * 60_000).toISOString(),
+    involvedUID: '',
     involvedKind: 'Pod',
     involvedNamespace: 'default',
     involvedName: 'web',

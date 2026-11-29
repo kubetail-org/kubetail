@@ -38,6 +38,7 @@ const ClusterCachedDataEventCollectionWatchDocument = graphql(`
         count
         firstSeen
         lastSeen
+        involvedUID
         involvedKind
         involvedNamespace
         involvedName
