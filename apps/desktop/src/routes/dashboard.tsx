@@ -23,7 +23,7 @@ import { OverviewPage } from '@/components/dashboard/overview';
 import { PageHeader } from '@/components/dashboard/page-header';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { useActiveKubeContext } from '@/lib/active-kube-context';
-import { useClusterCachedDataEvents } from '@/lib/cluster-cached-data-events';
+import { staticPodUIDOf, useClusterCachedDataEvents } from '@/lib/cluster-cached-data-events';
 import { useClusterCachedDataKinds } from '@/lib/cluster-cached-data-kinds';
 import { useClusterCachedDataObjects } from '@/lib/cluster-cached-data-objects';
 import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
@@ -152,8 +152,17 @@ function KindPage({ kind, label, openUid, onOpen }: KindPageProps) {
   const onAction = useCallback(
     (action: ObjectAction, o: ClusterCachedDataObject) => {
       const { uid, namespace: ns, name } = o;
+      const staticPodUID = staticPodUIDOf(kind, o.rawJSON);
       focusObject(
-        { apiVersion: kind.apiVersion, resource: kind.resource, kind: kind.kind, uid, namespace: ns, name },
+        {
+          apiVersion: kind.apiVersion,
+          resource: kind.resource,
+          kind: kind.kind,
+          uid,
+          namespace: ns,
+          name,
+          staticPodUID,
+        },
         action,
       );
     },

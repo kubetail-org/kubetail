@@ -24,7 +24,13 @@ import { DetailRow } from '@/components/dashboard/detail-row';
 import { SeenRow } from '@/components/dashboard/seen-row';
 import { StatusPill } from '@/components/dashboard/status-pill';
 import { VisibleText } from '@/components/primitives/visible-text';
-import { countText, lastSeenMs, lastSeenSortValue } from '@/lib/cluster-cached-data-events';
+import {
+  countText,
+  involvedObjectOf,
+  isEventAbout,
+  lastSeenMs,
+  lastSeenSortValue,
+} from '@/lib/cluster-cached-data-events';
 import type { ClusterCachedDataEvent } from '@/lib/cluster-cached-data-events';
 import { TONE } from '@/lib/cluster-health';
 import { useHeldRow } from '@/lib/graphql/use-held-row';
@@ -121,7 +127,7 @@ function Details({ event }: { event: ClusterCachedDataEvent }) {
         <DetailRow label="Reason" title={visibleTitle(event.reason)}>
           <VisibleText text={event.reason || '—'} />
         </DetailRow>
-        {/* Plain text: opening the object needs its uid and apiVersion, which events do not carry. */}
+        {/* Plain text: opening the object needs its apiVersion, which events do not carry. */}
         <DetailRow label="Object" title={visibleTitle(object)} className="font-mono text-primary">
           <VisibleText text={object || '—'} />
         </DetailRow>
@@ -138,8 +144,7 @@ function Details({ event }: { event: ClusterCachedDataEvent }) {
 
 const OTHER_GRID = 'grid grid-cols-[120px_minmax(0,1fr)_40px_56px] gap-x-3 px-3';
 
-// The events about the same object, newest first. An event names its object by kind,
-// namespace and name alone, so an earlier object of the same name shares them.
+// The events about the same object, newest first.
 function OtherEvents({
   event,
   events,
@@ -149,21 +154,14 @@ function OtherEvents({
   events: readonly ClusterCachedDataEvent[];
   onOpen: (uid: string) => void;
 }) {
-  const others = useMemo(
-    () =>
-      sortRows(
-        events.filter(
-          (e) =>
-            e.uid !== event.uid &&
-            e.involvedKind === event.involvedKind &&
-            e.involvedNamespace === event.involvedNamespace &&
-            e.involvedName === event.involvedName,
-        ),
-        lastSeenSortValue,
-        false,
-      ),
-    [events, event],
-  );
+  const others = useMemo(() => {
+    const object = involvedObjectOf(event);
+    return sortRows(
+      events.filter((e) => e.uid !== event.uid && isEventAbout(e, object)),
+      lastSeenSortValue,
+      false,
+    );
+  }, [events, event]);
   return (
     <DetailCard
       title={

@@ -124,7 +124,10 @@ const { useClusterCachedDataObjectsMock, useClusterCachedDataEventsMock } = vi.h
   useClusterCachedDataEventsMock: vi.fn(),
 }));
 vi.mock('@/lib/cluster-cached-data-objects', () => ({ useClusterCachedDataObjects: useClusterCachedDataObjectsMock }));
-vi.mock('@/lib/cluster-cached-data-events', () => ({ useClusterCachedDataEvents: useClusterCachedDataEventsMock }));
+vi.mock('@/lib/cluster-cached-data-events', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/cluster-cached-data-events')>()),
+  useClusterCachedDataEvents: useClusterCachedDataEventsMock,
+}));
 vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: () => ({ cluster: undefined }) }));
 // The window's namespaces provider sits in the layout, above the route.
 vi.mock('@/lib/cluster-namespaces', () => ({

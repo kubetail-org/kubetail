@@ -20,9 +20,18 @@ import { useMemo, useState } from 'react';
 import { Age } from '@/components/dashboard/age';
 import { DetailCard } from '@/components/dashboard/detail-card';
 import { VisibleText } from '@/components/primitives/visible-text';
-import { countText, lastSeenMs, lastSeenSortValue } from '@/lib/cluster-cached-data-events';
+import {
+  countText,
+  involvedObjectFor,
+  isEventAbout,
+  lastSeenMs,
+  lastSeenSortValue,
+  staticPodUIDOf,
+} from '@/lib/cluster-cached-data-events';
 import type { ClusterCachedDataEvent } from '@/lib/cluster-cached-data-events';
+import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
+import type { GVR } from '@/lib/gvr';
 import { sortRows } from '@/lib/sort-rows';
 import { visibleTitle } from '@/lib/visible-text';
 
@@ -59,20 +68,19 @@ const COLUMNS: SmallColumn<ClusterCachedDataEvent>[] = [
 
 export type EventsWatch = { events: readonly ClusterCachedDataEvent[]; phase: SubscriptionPhase };
 
-type EventsCardProps = EventsWatch & { kind: string; namespace: string; name: string };
+type EventsCardProps = EventsWatch & { gvr: GVR; object: ClusterCachedDataObject };
 
-// An event names its object by kind, namespace and name alone, so an earlier object of the
-// same name shares them.
-export function EventsCard({ kind, namespace, name, events, phase }: EventsCardProps) {
-  const about = useMemo(
-    () =>
-      sortRows(
-        events.filter((e) => e.involvedKind === kind && e.involvedNamespace === namespace && e.involvedName === name),
-        lastSeenSortValue,
-        false,
-      ),
-    [events, kind, namespace, name],
-  );
+export function EventsCard({ gvr, object, events, phase }: EventsCardProps) {
+  const about = useMemo(() => {
+    const { uid, kind, namespace, name, rawJSON } = object;
+    const staticPodUID = staticPodUIDOf(gvr, rawJSON);
+    const involved = involvedObjectFor({ ...gvr, uid, kind, namespace, name, staticPodUID });
+    return sortRows(
+      events.filter((e) => isEventAbout(e, involved)),
+      lastSeenSortValue,
+      false,
+    );
+  }, [events, gvr, object]);
   const warnings = about.filter((e) => e.type === 'Warning').length;
   const [all, setAll] = useState(false);
   const shown = all ? about : about.slice(0, FIRST);

@@ -735,10 +735,16 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   `clusterCachedDataEventCollectionWatch` of the whole cache, each beside the page's own. **Shape:** watches
   scoped to one object (by `uid`, or namespace and name), which the pod detail page (dashboard
   spec, step 4) wants too.
-- **An object's Events tab also shows an earlier object's events.** The events watch names an
-  event's object by kind, namespace and name, so a pod deleted and recreated under the same name
-  shows both pods' events (`object-panel/events-view.tsx`). **Fix:** add `involvedUID` to the
-  sidecar's cached event and match on it.
+- **Other events splits a mirror Pod's or a Node's events in two.** The Events page's detail
+  knows an object only by the open event's reference, so a mirror Pod's kubelet events (naming
+  its static Pod's uid) list apart from those naming its own uid, and a Node's kubelet events
+  (naming the node's name as the uid) apart from those naming its API uid. The object's Events
+  card and Events tab show both. **Shape:** resolve the reference through a watch scoped to the
+  one object (above), or have the sidecar record the alias.
+- **A recreated Node takes its predecessor's kubelet events.** The kubelet names its Node with
+  the node's name as the uid, so its events match any Node of that name
+  (`isEventAbout`, `src/lib/cluster-cached-data-events.tsx`). **Shape:** leave out a kubelet
+  event last seen before the Node's `creationTimestamp`.
 - **No way from an object's events to the Events page.** The object panel's Events tab lists the
   object's events alone; the Events page has no filter to open it on. **Shape:** a filter on the
   Events page (by object, and text like the kind tables'), and *Open in Events* at the foot of the

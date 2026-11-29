@@ -16,7 +16,10 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 const { useEventsMock } = vi.hoisted(() => ({ useEventsMock: vi.fn() }));
-vi.mock('@/lib/cluster-cached-data-events', () => ({ useClusterCachedDataEvents: useEventsMock }));
+vi.mock('@/lib/cluster-cached-data-events', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/cluster-cached-data-events')>()),
+  useClusterCachedDataEvents: useEventsMock,
+}));
 
 const { ObjectEventsView } = await import('./events-view');
 
@@ -63,6 +66,39 @@ describe('ObjectEventsView', () => {
     expect(items[1]).toHaveTextContent('BackOff');
     expect(items[1]).toHaveTextContent('Back-off restarting failed container');
     expect(items[1]).toHaveTextContent('5 minutes ago');
+  });
+
+  it('lists a mirror Pod’s events naming its static Pod', () => {
+    watch([
+      event({ uid: 'e2', reason: 'Ours', involvedUID: 'hash-2' }),
+      event({ uid: 'e3', reason: 'Stale', involvedUID: 'hash-1' }),
+    ]);
+    render(<ObjectEventsView object={{ ...POD, staticPodUID: 'hash-2' }} />);
+    const items = screen.getAllByRole('listitem');
+    expect(items).toHaveLength(1);
+    expect(items[0]).toHaveTextContent('Ours');
+  });
+
+  it('lists the kubelet’s events on a core Node, and none on a custom resource of kind Node', () => {
+    const node = { apiVersion: 'v1', resource: 'nodes', kind: 'Node', uid: 'n1', namespace: '', name: 'worker-1' };
+    const ref = { involvedUID: 'worker-1', involvedKind: 'Node', involvedNamespace: '', involvedName: 'worker-1' };
+    watch([event({ uid: 'e2', reason: 'ImageGCFailed', ...ref })]);
+    const { unmount } = render(<ObjectEventsView object={node} />);
+    expect(screen.getByRole('listitem')).toHaveTextContent('ImageGCFailed');
+    unmount();
+    render(<ObjectEventsView object={{ ...node, apiVersion: 'example.com/v1' }} />);
+    expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
+  });
+
+  it('leaves out an event naming another object’s uid, even of the same kind, namespace and name', () => {
+    watch([
+      event({ uid: 'e2', reason: 'Ours', involvedUID: 'u1' }),
+      event({ uid: 'e3', reason: 'Theirs', involvedUID: 'u0' }),
+    ]);
+    render(<ObjectEventsView object={POD} />);
+    const items = screen.getAllByRole('listitem');
+    expect(items).toHaveLength(1);
+    expect(items[0]).toHaveTextContent('Ours');
   });
 
   it('badges an event with no type as Unknown', () => {

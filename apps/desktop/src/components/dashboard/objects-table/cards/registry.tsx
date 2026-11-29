@@ -63,7 +63,7 @@ export function ObjectCards({ gvr, object, namespaced, events }: ObjectCardsProp
     <>
       {kindCards ? kindCards(object) : <DetailsCard object={object} namespaced={namespaced} />}
       <ConditionsCard object={object} />
-      <EventsCard kind={object.kind} namespace={object.namespace} name={object.name} {...events} />
+      <EventsCard gvr={gvr} object={object} {...events} />
       <LabelsCard object={object} />
     </>
   );

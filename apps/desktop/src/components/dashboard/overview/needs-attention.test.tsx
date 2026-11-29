@@ -85,6 +85,19 @@ describe('NeedsAttention', () => {
     );
   });
 
+  it('focuses a mirror Pod with its static Pod’s uid, which its kubelet events name', async () => {
+    const user = userEvent.setup();
+    const pod = problem('etcd-0');
+    pod.object.rawJSON = { metadata: { annotations: { 'kubernetes.io/config.mirror': 'hash-1' } } };
+    await renderOnDashboard(<NeedsAttention problems={[pod]} />);
+    await user.click(screen.getByRole('button', { name: 'Actions for etcd-0' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'View logs' }));
+    expect(focusObject).toHaveBeenCalledWith(
+      expect.objectContaining({ uid: 'u-etcd-0', staticPodUID: 'hash-1' }),
+      'logs',
+    );
+  });
+
   it('opens the Pods page when it has more than it shows', async () => {
     await renderOnDashboard(<NeedsAttention problems={['a', 'b', 'c', 'd'].map((n) => problem(n))} />);
     expect(rows()).toHaveLength(3);
