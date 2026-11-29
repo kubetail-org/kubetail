@@ -35,7 +35,7 @@ The tables that hold an object's current state are still deleted with it: `label
 1. **What is kept?** The columns in rule 1, and the last body of a top-level object (rule 5).
 2. **Where?** A table of its own. A mark on the `objects` row would change every statement that reads `objects`, and the `kind_counts` triggers.
 3. **How long?** `HistoryTTL` from the delete, 30 days, or until the count limit trims it. Its history ages out in full with it (rule 4). Until then a history keeps its newest row, as a live object's does, with the exception a live object's has: a history that ends in a removed phase or condition older than `HistoryTTL` goes whole.
-4. **How much can it grow?** At most `DeletedObjectsMax` rows, 50,000. `HistoryMaxRows` bounds each history, and one object has several: a Pod has one for its phase, one per condition type and one per container. So a deleted Pod with five conditions and three containers can hold 900 history rows, though a healthy one holds a few dozen. Kept bodies have a budget of their own, `DeletedBodiesMaxBytes`, 64 MiB: without one, 50,000 bodies of 64 KiB would pass the cache's 2 GiB limit alone. `Retention.SizeLimit` counts all of it as it counts everything in the file. Task 4 measures real sizes.
+4. **How much can it grow?** At most `DeletedObjectsMax` rows, 20,000. `HistoryMaxRows` bounds each history, and one object has several: a Pod has one for its phase, one per condition type and one per container. So a deleted Pod with five conditions and three containers can hold 900 history rows, though a healthy one holds a few dozen. Kept bodies have a budget of their own, `DeletedBodiesMaxBytes`, 64 MiB: without one, 20,000 bodies of 64 KiB would take 1.25 GiB of the cache's 2 GiB limit alone. `Retention.SizeLimit` counts all of it as it counts everything in the file. Task 4 measured the sizes and set the count from them.
 5. **`ClearKind` and a cache clear?** `ClearKind` removes everything the cache holds of the kind: its live objects, its `deleted_objects` rows, and the history of both. It writes no `deleted_objects` rows, since clearing is not a deletion in the cluster. It has two callers, the user's clear of a kind and the teardown of a kind that is no longer mirrored, and it does the same for both: after a user's clear, no body or history of that kind can be read. Its scope stays one `(api_version, kind)`, so tearing down a version that is no longer served leaves the rows already written under the new one. A cache clear removes the file.
 6. **How does KubeQuery show it?** A `deleted_objects` view. The history views include a deleted object's rows. The prompt says a deleted object is not live.
 7. **Redaction.** The body kept is the stored body, copied as it is. It was redacted when it was written.
@@ -66,7 +66,7 @@ CREATE TABLE deleted_objects (
     raw_json    BLOB                -- the last body, as objects.raw_json held it; see rule 5
 ) STRICT;
 CREATE INDEX deleted_objects_ns_kind_name ON deleted_objects(namespace, kind, name);
-CREATE INDEX deleted_objects_seq          ON deleted_objects(seq);
+CREATE INDEX deleted_objects_seq          ON deleted_objects(seq, uid);
 CREATE INDEX deleted_objects_at           ON deleted_objects(at);
 ```
 
@@ -79,35 +79,38 @@ KubeQuery's `objects` view reads its `owner_uid` from the new column, not from `
 Each delete path already copies the doomed rows into `deletes` before it deletes them (`logDeletes`). The `deleted_objects` row is written beside it, in one statement per path that carries the path's own predicate. It reads the object's own row and nothing else, so it does not matter what was deleted before it.
 
 ```sql
--- stmtRecordDeletedObject: ?1 seq, ?2 at, ?3 the body size limit, ?4 uid
+-- stmtRecordDeletedObject: ?1 seq, ?2 at, ?3 uid
 INSERT OR REPLACE INTO deleted_objects (
   uid, api_version, kind, namespace, name, owner_uid, node_name, created_at, seq, at, relisted, raw_json)
-SELECT o.uid, o.api_version, o.kind, o.namespace, o.name, o.owner_uid, o.node_name, o.created_at, ?1, ?2, 0,
-       CASE WHEN o.owner_uid IS NULL AND length(o.raw_json) <= ?3 THEN o.raw_json END
-FROM objects o
-WHERE o.uid = ?4
+SELECT uid, api_version, kind, namespace, name, owner_uid, node_name, created_at, ?1, ?2, 0,
+       CASE WHEN owner_uid IS NULL AND length(raw_json) <= 65536 THEN raw_json END
+FROM objects WHERE uid = ?3
 ```
 
+Both paths' statements are built by one function, `recordDeleted(relisted, where)`, so the columns and the body rule are written once.
+
 - **`deleteObjectRow`** runs it for a watch delete.
-- **`sweepObjects`** runs its own, `stmtRecordSweptObjects`, with the relist prune's predicate and `relisted = 1`.
-- **`ClearKind`** runs neither. Its history statements clear the uids of the kind in `objects` and in `deleted_objects`, and `stmtClearDeletedObjectsOfKind` then deletes the kind's `deleted_objects` rows.
+- **`sweepObjects`** runs its own, `stmtRecordSweptObjects`, with the relist prune's predicate and `relisted = 1`. It runs first, and is the only statement of the prune that evaluates the predicate: the deletes log and the objects delete read the rows it wrote, by the write's `seq` through `deleted_objects_seq`. No other statement writes a row with `relisted = 1`, and a transaction prunes one kind once.
+- **`ClearKind`** runs neither. Its history statements, `stmtClearPhaseHistoryOfKind`, `stmtClearConditionHistoryOfKind` and `stmtClearContainerStatusHistoryOfKind`, clear the uids of the kind in `objects` and in `deleted_objects`, and `stmtClearDeletedObjectsOfKind` then deletes the kind's `deleted_objects` rows.
 - **`at` is `stamp.wall`**, the clock as read, as in the histories.
 
-`cascadeTables` loses its three history entries. The statements they named stay: the janitor runs the by-uid-list ones (rule 4).
+`cascadeTables` loses its three history entries. The by-uid-list statements stay, for the janitor (rule 4) and a revival; the single-uid ones go.
 
-`insertObjectRow` gets one statement on its full-write path, `stmtReviveObject`: `DELETE FROM deleted_objects WHERE uid = ?` (rule 7). When it deletes a row, the uid's history is deleted by the by-uid statements before the history statements run. The unchanged-body path does not run it.
+`insertObjectRow` gets one statement on its full-write path, `stmtReviveObject`: `DELETE FROM deleted_objects WHERE uid = ?` (rule 7). When it deletes a row, the uid's history is deleted by the by-uid-list statements before `recordHistory` runs. The unchanged-body path does not run it.
 
 ## Limits
 
-Two settings are added to `Retention`.
+Two settings are added to `Retention`, and `HistoryTTL`, which the histories already use, also limits `deleted_objects`.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `HistoryTTL` | 30 days | A `deleted_objects` row older than this is removed. |
-| `DeletedObjectsMax` | 50,000 | The table keeps at most this many rows, newest by `seq`. Zero keeps all. |
+| `HistoryTTL` | 30 days | Already the histories' age limit. A `deleted_objects` row older than this is removed too. |
+| `DeletedObjectsMax` | 20,000 | The table keeps at most this many rows, newest by `seq`, `uid` breaking a tie. Zero keeps all. |
 | `DeletedBodiesMaxBytes` | 64 MiB | The kept bodies sum to at most this, by `length(raw_json)`, the compressed size. Past it the oldest bodies by `seq` are set to NULL, and their rows stay. Zero keeps all. It holds after a run of the limits: between runs the sum can pass it, and the file also holds SQLite's own overhead. |
 
-All three run with the history limits, once per `HistorySweepInterval`. The first two remove rows in batches, and one batch is one transaction: delete the `deleted_objects` rows, take their uids from `RETURNING`, and run each history's by-uid-list delete on them.
+All three run with the history limits, once per `HistorySweepInterval`. The first two remove rows in batches, and one batch is one transaction: delete the `deleted_objects` rows, take their uids from `RETURNING`, and run each history's by-uid-list delete on them. The count limit reads its cutoff, the `(seq, uid)` of the newest row it removes, once per run, so no batch steps over the rows kept.
+
+Each history table is one entry of `historyTables`, with its by-uid-list delete, its clear-of-kind statement and its limits. `ClearKind`, a revival and the janitor reach every history from there.
 
 The existing history limits do not change, and apply to a deleted object's histories as to a live one's. The age limit keeps the newest row of each history, so a deleted object's last known state stays readable until its `deleted_objects` row goes. The end limit still removes a history whose newest row records a removed phase or condition older than `HistoryTTL`.
 
@@ -136,7 +139,8 @@ The prompt must tell the model the following.
 - `events` names an object by `involved_uid`, which matches `deleted_objects.uid`.
 - `body` is kept only for an object with no controller owner, and the oldest are dropped when they pass a size budget, so it can be null for any row. For a deleted Pod, its owner's template is the closest record of its spec. It lacks what was added to the Pod itself, such as an injected container. `container_status_history` names the containers the Pod really had, and their images.
 - A deleted object has no rows in `labels`, `containers`, `conditions`, `refs`, `owners` or `ancestors`. Its `owner_uid` is its controller, which may itself be in `deleted_objects`.
-- Deleted objects are kept 30 days, and the newest 50,000. Each of an object's histories keeps about 100 rows: one per condition type and one per container, so an object can have several hundred.
+- The line that says a history goes with its object is replaced: a deleted object's history stays until its `deleted_objects` row goes.
+- Deleted objects are kept 30 days, and the newest 20,000. Each of an object's histories keeps about 100 rows: one per condition type and one per container, so an object can have several hundred.
 
 ## Tasks
 
@@ -148,8 +152,8 @@ Build these in order. After each one, the checks must pass.
 4. **Measure and document.**
    - Run `BenchmarkWriteAPodPage` on `main` and on the branch, for the cost of `stmtReviveObject`. If a page takes more than 5% longer, stop and raise it on the `wip/object-history` PR.
    - Add a benchmark of a relist prune that deletes a page of Pods.
-   - Add a benchmark of one limits run on a cache with 50,000 deleted objects and nothing to trim, and one of a run that trims a full batch with its history. Both hold the cache's one writer: state how long.
-   - Measure, on a real cluster's objects, the bytes a deleted Pod and its history hold on disk, and the bytes a mixed sample holds: Pods with no body beside top-level objects with theirs. If 50,000 deleted objects of that mix pass 5% of `SizeLimit`, lower the defaults and say so in the PR.
+   - Add a benchmark of one limits run on a cache with `DeletedObjectsMax` deleted objects and nothing to trim, and one of a run that trims a full batch with its history. Both hold the cache's one writer: state how long.
+   - Measure, on a real cluster's objects, the bytes a deleted Pod and its history hold on disk, and the bytes a mixed sample holds: Pods with no body beside top-level objects with theirs. If `DeletedObjectsMax` deleted objects of that mix pass 5% of `SizeLimit`, lower the defaults and say so in the PR. No cluster was reachable when this was built: the mix was built from the test fixtures, nine Pods to one top-level object, and 50,000 of it came to about 230 MB, so the count is 20,000, about 92 MB.
    - Write the numbers, the view and example queries in `apps/desktop/docs/notes/kubequery.md`.
 
 ## Done when
@@ -226,5 +230,5 @@ The landing PR does the following for this step.
 - **Updates `apps/desktop/docs/persisted-data.md`**: the cluster cache's row cites `TestConditionsAndHistoryGoWithTheirObject`, which this step replaces. Name the tests that pin the new rule.
 - **Updates `apps/desktop/docs/security-model.md`**: a deleted object's last body stays in the cache file for up to 30 days, redacted as a live one is.
 - **Updates `apps/desktop/docs/notes/kubequery.md`**: the view, the example queries and the measurements.
-- **Updates the comments in `0001_init.sql`**: the histories' comment says a history is deleted with its object.
+- **Updates the comments in `0001_init.sql`**: the objects comment says a delete takes the row with it and the deletes table keeps the uid; it now also names `deleted_objects`. The histories' comment says a deleted object's history stays until its `deleted_objects` row goes.
 - **Deletes this spec**, removes its row from the sequence's README, and closes #1722.
