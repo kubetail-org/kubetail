@@ -231,21 +231,24 @@ CREATE TABLE selector_terms (
 -- Keeps its rowid: events_fts is declared content_rowid='rowid' and its triggers
 -- insert new.rowid/old.rowid, which a WITHOUT ROWID table does not have.
 CREATE TABLE events (
-    uid              TEXT PRIMARY KEY,
-    resource_version TEXT NOT NULL,
-    write_seq        INTEGER NOT NULL,
-    involved_uid     TEXT,
-    involved_kind    TEXT,
-    involved_ns      TEXT,
-    involved_name    TEXT,
-    type             TEXT,
-    reason           TEXT,
-    message          TEXT,
-    first_seen       INTEGER,
-    last_seen        INTEGER,
-    count            INTEGER,
-    raw_json         BLOB NOT NULL,
-    updated_at       INTEGER NOT NULL
+    uid                  TEXT PRIMARY KEY,
+    resource_version     TEXT NOT NULL,
+    write_seq            INTEGER NOT NULL,
+    name                 TEXT,
+    involved_uid         TEXT,
+    involved_kind        TEXT,
+    involved_ns          TEXT,
+    involved_name        TEXT,
+    type                 TEXT,
+    reason               TEXT,
+    message              TEXT,
+    first_seen           INTEGER,
+    last_seen            INTEGER,
+    count                INTEGER,
+    reporting_controller TEXT,
+    reporting_instance   TEXT,
+    raw_json             BLOB NOT NULL,
+    updated_at           INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX events_involved        ON events(involved_uid, last_seen DESC);
 CREATE INDEX events_kind_ns_name    ON events(involved_kind, involved_ns, involved_name, last_seen DESC);

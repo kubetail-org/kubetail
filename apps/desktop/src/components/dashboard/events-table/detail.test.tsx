@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ClusterCachedDataEvent } from '@/lib/cluster-cached-data-events';
@@ -24,6 +24,7 @@ const NOW = new Date(2026, 6, 20, 10, 0, 0).getTime();
 function evt(over: Partial<ClusterCachedDataEvent> = {}): ClusterCachedDataEvent {
   return {
     uid: 'e1',
+    name: 'my-pod.1879c2a4f3e1b2d0',
     type: 'Warning',
     reason: 'BackOff',
     message: 'Back-off restarting\nfailed container',
@@ -34,6 +35,8 @@ function evt(over: Partial<ClusterCachedDataEvent> = {}): ClusterCachedDataEvent
     involvedKind: 'Pod',
     involvedNamespace: 'default',
     involvedName: 'my-pod',
+    reportingController: 'kubelet',
+    reportingInstance: 'kind-worker2',
     ...over,
   };
 }
@@ -58,15 +61,24 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('EventDetail', () => {
-  it('heads a Warning with the object’s name, the pill and when it was last seen', () => {
+  it('heads a Warning with the event’s name, the pill and when it was last seen', () => {
     show(evt());
-    expect(heading()).toHaveTextContent('my-pod');
+    expect(heading()).toHaveTextContent('my-pod.1879c2a4f3e1b2d0');
     expect(heading()).toHaveClass('font-mono');
     expect(screen.getByText('Warning', { selector: '[data-tone] *' }).closest('[data-tone]')).toHaveAttribute(
       'data-tone',
       'pending',
     );
     expect(screen.getByText(/^Event/)).toHaveTextContent('Event · BackOff · last seen 12s ago');
+  });
+
+  it('heads an unnamed event with its object’s name, else its uid', () => {
+    show(evt({ name: '' }));
+    expect(heading()).toHaveTextContent(/^my-pod$/);
+    expect(heading()).toHaveAttribute('title', 'my-pod');
+    cleanup();
+    show(evt({ name: '', involvedName: '' }));
+    expect(heading()).toHaveTextContent(/^e1$/);
   });
 
   it('leaves out the pill, a missing reason and a missing time', () => {
@@ -95,6 +107,14 @@ describe('EventDetail', () => {
     expect(detailValue('First seen')).toHaveTextContent('2026-07-20 09:04 · 56m ago');
     expect(detailValue('First seen')).toHaveAttribute('title', '2026-07-20 09:04');
     expect(detailValue('Last seen')).toHaveTextContent('2026-07-20 09:59 · 12s ago');
+    expect(detailValue('Source')).toHaveTextContent('kubelet · kind-worker2');
+    expect(detailValue('Source')).toHaveClass('font-mono', 'text-foreground');
+    expect(detailValue('Last seen').parentElement!.nextElementSibling).toBe(detailValue('Source').parentElement);
+  });
+
+  it('leaves out an empty part of the source and its separator', () => {
+    show(evt({ reportingInstance: '' }));
+    expect(detailValue('Source')).toHaveTextContent(/^kubelet$/);
   });
 
   it('fills in what an event leaves out', () => {
@@ -108,11 +128,13 @@ describe('EventDetail', () => {
         involvedNamespace: '',
         firstSeen: null,
         lastSeen: null,
+        reportingController: '',
+        reportingInstance: '',
       }),
     );
     expect(detailValue('Type')).toHaveTextContent('Unknown');
     expect(detailValue('Type')).toHaveClass('text-foreground');
-    for (const label of ['Reason', 'Object', 'Namespace', 'First seen', 'Last seen']) {
+    for (const label of ['Reason', 'Object', 'Namespace', 'First seen', 'Last seen', 'Source']) {
       expect(detailValue(label)).toHaveTextContent('—');
     }
     expect(within(card(/^Message$/)).getByText('—')).toBeInTheDocument();

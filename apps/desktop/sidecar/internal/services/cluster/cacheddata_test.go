@@ -122,6 +122,7 @@ func dataEvent(uid, rv string, count int64) *unstructured.Unstructured {
 		"metadata":       map[string]any{"uid": uid, "name": uid, "resourceVersion": rv},
 		"involvedObject": map[string]any{"uid": "pod-1", "kind": "Pod", "name": "api-0"},
 		"reason":         "BackOff", "message": "restarting", "type": "Warning", "count": count,
+		"source": map[string]any{"component": "kubelet", "host": "kind-worker2"},
 	}}
 }
 
@@ -651,6 +652,34 @@ func TestWatchEventCollectionSendsWhatMovedAfterTheSnapshot(t *testing.T) {
 	assert.Equal(t, CollectionWatchFrameModified, fr.Type)
 	require.NotNil(t, fr.Event)
 	assert.Equal(t, 2, fr.Event.Count)
+}
+
+// Every frame carries the event's name and source: the snapshot, a re-fire, and the
+// last-known row a Deleted carries.
+func TestWatchEventCollectionCarriesTheNameAndSourceOnEveryFrame(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	f := newDataFixture(t)
+	eventsKind := kubestore.Kind{APIVersion: "v1", Kind: "Event", Resource: "events"}
+	require.NoError(t, f.store.ApplyChange(ctx, eventsKind, watch.Added, dataEvent("ev-1", "10", 1)))
+
+	stream, err := f.data().WatchEventCollection(ctx, f.clusterID, f.cacheID)
+	require.NoError(t, err)
+	added := testutil.Recv(t, stream.Frames, "the event")
+	require.Equal(t, CollectionWatchFrameBookmark, testutil.Recv(t, stream.Frames, "the bookmark").Type)
+	require.NoError(t, f.store.ApplyChange(ctx, eventsKind, watch.Modified, dataEvent("ev-1", "11", 2)))
+	modified := testutil.Recv(t, stream.Frames, "the re-fired event")
+	require.NoError(t, f.store.ApplyChange(ctx, eventsKind, watch.Deleted, dataEvent("ev-1", "11", 2)))
+	deleted := testutil.Recv(t, stream.Frames, "the deleted event")
+
+	require.Equal(t, CollectionWatchFrameDeleted, deleted.Type)
+	for _, fr := range []ClusterCachedDataEventCollectionWatchFrame{added, modified, deleted} {
+		require.NotNil(t, fr.Event, fr.Type)
+		assert.Equal(t, "ev-1", fr.Event.Name, fr.Type)
+		assert.Equal(t, "kubelet", fr.Event.ReportingController, fr.Type)
+		assert.Equal(t, "kind-worker2", fr.Event.ReportingInstance, fr.Type)
+	}
 }
 
 // ListObjects is the snapshot WatchObjectCollection would open with, bodies never loaded: a

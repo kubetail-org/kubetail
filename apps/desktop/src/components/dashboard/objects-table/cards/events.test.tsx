@@ -41,6 +41,9 @@ function evt(n: number, over: Partial<ClusterCachedDataEvent> = {}): ClusterCach
     involvedKind: 'Pod',
     involvedNamespace: 'default',
     involvedName: 'web',
+    name: '',
+    reportingController: '',
+    reportingInstance: '',
     ...over,
   };
 }

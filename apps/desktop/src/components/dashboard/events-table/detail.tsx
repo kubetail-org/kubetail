@@ -37,6 +37,8 @@ import { useHeldRow } from '@/lib/graphql/use-held-row';
 import { sortRows } from '@/lib/sort-rows';
 import { visibleTitle } from '@/lib/visible-text';
 
+import { dotted } from './columns';
+
 type EventDetailProps = {
   // The open event as the rows hold it now: absent once it is gone, or while a reconnect
   // masks the rows.
@@ -78,17 +80,14 @@ export function EventDetail({ event, events, settled, onOpen, onClose, className
   );
 }
 
-// The involved object's name, until the event's own is served.
 function Title({ event }: { event: ClusterCachedDataEvent }) {
   const lastSeen = lastSeenMs(event);
+  const title = event.name || event.involvedName || event.uid;
   return (
     <>
       <div className="flex min-w-0 items-center gap-2">
-        <h2
-          className="truncate font-mono text-base/5.5 font-medium text-foreground"
-          title={visibleTitle(event.involvedName)}
-        >
-          <VisibleText text={event.involvedName} />
+        <h2 className="truncate font-mono text-base/5.5 font-medium text-foreground" title={visibleTitle(title)}>
+          <VisibleText text={title} />
         </h2>
         {event.type === 'Warning' && <StatusPill label="Warning" tone="pending" />}
       </div>
@@ -114,6 +113,7 @@ function Title({ event }: { event: ClusterCachedDataEvent }) {
 function Details({ event }: { event: ClusterCachedDataEvent }) {
   const type = event.type || 'Unknown';
   const object = [event.involvedKind, event.involvedName].filter(Boolean).join(' ');
+  const source = dotted(event.reportingController, event.reportingInstance);
   return (
     <DetailCard title="Details">
       <dl className="flex flex-col gap-2 p-3">
@@ -137,6 +137,9 @@ function Details({ event }: { event: ClusterCachedDataEvent }) {
         <DetailRow label="Count">{event.count}</DetailRow>
         <SeenRow label="First seen" ms={timestampMs(event.firstSeen)} />
         <SeenRow label="Last seen" ms={lastSeenMs(event)} />
+        <DetailRow label="Source" title={visibleTitle(source)} className="font-mono text-foreground">
+          <VisibleText text={source || '—'} />
+        </DetailRow>
       </dl>
     </DetailCard>
   );

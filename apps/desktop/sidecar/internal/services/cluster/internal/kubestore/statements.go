@@ -251,8 +251,8 @@ var statements = []sqlstmt.Statement{
 		INSERT INTO events (
 			uid, involved_uid, involved_kind, involved_ns, involved_name,
 			type, reason, message, first_seen, last_seen, count, raw_json, updated_at,
-			resource_version, write_seq
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			resource_version, write_seq, name, reporting_controller, reporting_instance
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(uid) DO UPDATE SET
 			resource_version=excluded.resource_version,
 			-- As on objects: a re-observed event that has not moved keeps its stamp, so a
@@ -272,7 +272,10 @@ var statements = []sqlstmt.Statement{
 			last_seen=excluded.last_seen,
 			count=excluded.count,
 			raw_json=excluded.raw_json,
-			updated_at=excluded.updated_at`),
+			updated_at=excluded.updated_at,
+			name=excluded.name,
+			reporting_controller=excluded.reporting_controller,
+			reporting_instance=excluded.reporting_instance`),
 	stmtDeleteEvent:     sqlstmt.OnWriter(`DELETE FROM events WHERE uid=?`),
 	stmtDeleteAllEvents: sqlstmt.OnWriter(`DELETE FROM events`),
 	stmtPruneEvents:     sqlstmt.OnWriter(`DELETE FROM events WHERE updated_at < ?`),
@@ -387,7 +390,8 @@ const (
 	eventColumns  = `uid,
 	       COALESCE(type, ''), COALESCE(reason, ''), COALESCE(message, ''),
 	       COALESCE(count, 0), COALESCE(first_seen, 0), COALESCE(last_seen, 0),
-	       COALESCE(involved_uid, ''), COALESCE(involved_kind, ''), COALESCE(involved_ns, ''), COALESCE(involved_name, '')`
+	       COALESCE(involved_uid, ''), COALESCE(involved_kind, ''), COALESCE(involved_ns, ''), COALESCE(involved_name, ''),
+	       COALESCE(name, ''), COALESCE(reporting_controller, ''), COALESCE(reporting_instance, '')`
 )
 
 // stmts issues the file's prepared statements: a delta writes straight on the writer, a

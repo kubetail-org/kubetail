@@ -97,6 +97,9 @@ function event(uid: string, lastSeenMs: number, extra: Partial<ClusterCachedData
     involvedKind: 'Pod',
     involvedNamespace: 'shop',
     involvedName: 'web',
+    name: '',
+    reportingController: '',
+    reportingInstance: '',
     ...extra,
   };
 }

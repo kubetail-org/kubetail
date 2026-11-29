@@ -23,6 +23,7 @@ import { EventsList } from './list';
 function evt(uid: string): ClusterCachedDataEvent {
   return {
     uid,
+    name: `my-pod.${uid}`,
     type: 'Normal',
     reason: `Reason-${uid}`,
     message: '',
@@ -33,6 +34,8 @@ function evt(uid: string): ClusterCachedDataEvent {
     involvedKind: 'Pod',
     involvedNamespace: 'default',
     involvedName: 'my-pod',
+    reportingController: '',
+    reportingInstance: '',
   };
 }
 

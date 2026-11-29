@@ -826,6 +826,8 @@ record; the raw event body is not exposed.
 type ClusterCachedDataEvent {
   "The Event's own object UID — the stable identity the watch keys on."
   uid: String!
+  "The Event's own object name, e.g. \"api-0.1879c2a4f3e1b2d0\" (empty if unset)."
+  name: String!
   """
   Severity — conventionally `Normal` or `Warning`, but an **open string** (not the
   closed `EventType` enum): Kubernetes does not constrain `Event.type`, so a cluster may
@@ -857,6 +859,10 @@ type ClusterCachedDataEvent {
   involvedNamespace: String!
   "Name of the involved object (empty if unset)."
   involvedName: String!
+  "What reported the event, e.g. \"kubelet\" (empty if the Event carried none)."
+  reportingController: String!
+  "The instance that reported it: the node for a kubelet, e.g. \"kind-worker2\", else the controller's identity (empty if the Event carried none)."
+  reportingInstance: String!
 }
 
 """
