@@ -215,6 +215,7 @@ test_changed() {
   test_changed repo scripts/check-release-tag.sh
   [ "$status" -eq 0 ]
   [[ "$output" == "→ bats scripts/check-release-tag.bats"$'\n'"ran bats scripts/check-release-tag.bats in "* ]]
+  [[ "$output" == *$'\n'"Skipped the bats files no change reaches: scripts/install.bats" ]]
 }
 
 @test "repo says when no changed script has a bats file" {
@@ -224,6 +225,14 @@ test_changed() {
   [ "$status" -eq 0 ]
   [[ "$output" != *"→"* ]]
   [[ "$output" == *"Skipped bats: no changed script has a bats file."* ]]
+}
+
+@test "repo names every bats file it skips when no changed script has one" {
+  touch "$repo/scripts/"{check-go-fix.sh,install.sh,install.bats,stress.sh,stress.bats}
+  commit_to_main
+  test_changed repo scripts/check-go-fix.sh
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Skipped the bats files no change reaches: scripts/install.bats scripts/stress.bats" ]]
 }
 
 @test "repo leaves the stress tool's test to make test-tools" {
