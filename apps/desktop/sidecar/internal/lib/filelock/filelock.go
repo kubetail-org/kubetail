@@ -29,10 +29,13 @@ import (
 // another.
 var ErrLocked = errors.New("file is locked")
 
-// TryLock opens path, creating it if missing, and locks it. Closing the file
-// releases the lock. No child process inherits it: Go opens files
-// close-on-exec.
-func TryLock(path string) (*os.File, error) {
+// Lock is a held lock on a file.
+type Lock struct {
+	f *os.File
+}
+
+// TryLock opens path, creating it if missing, and locks it.
+func TryLock(path string) (*Lock, error) {
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, err
@@ -41,5 +44,12 @@ func TryLock(path string) (*os.File, error) {
 		_ = f.Close()
 		return nil, err
 	}
-	return f, nil
+	return &Lock{f: f}, nil
+}
+
+// Close releases the lock, then closes the file. It unlocks first because a
+// child process forked but not yet exec'd holds a copy of the descriptor:
+// closing alone would leave the file locked until that child execs.
+func (l *Lock) Close() error {
+	return errors.Join(unlock(l.f), l.f.Close())
 }
