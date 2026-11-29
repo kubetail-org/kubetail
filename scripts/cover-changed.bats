@@ -117,10 +117,11 @@ go_code=$'\nfunc batsUncovered() int {\n\treturn 1\n}\n'
   [[ "$output" == usage:* ]]
 }
 
-@test "FULL=1 notes the run to make before a push, and runs every suite with no change" {
+@test "FULL=1 notes the run to make before a push, and measures every suite as CI does, with no change" {
   FULL=1 BASE=HEAD run bash "$repo/scripts/cover-changed.sh" libs
   [ "$status" -eq 0 ]
   [[ "$output" == "note: CI measures the whole area; before a push, run make cover-libs without FULL=1"* ]]
+  [[ "$output" == *"bash scripts/cover-profile.sh libs "* ]]
   [[ "$output" == *"ok  "*"/libs/go-common/"* ]]
   [[ "$output" == *"Ran every suite in libs/go-common; no line changed, so nothing to check." ]]
 }

@@ -18,16 +18,18 @@ LDFLAGS := -ldflags="-s -w -X 'github.com/kubetail-org/kubetail/cli/cmd.version=
 
 # No target names a file it makes, and build/ is a directory.
 .PHONY: build build-cli build-web build-dashboard-ui clean help generate check-generated check-ci-full \
-	lint-cli vet-cli staticcheck-cli test-cli cover-cli \
-	lint-libs vet-libs staticcheck-libs test-libs cover-libs \
+	lint-cli vet-cli staticcheck-cli test-cli cover-cli profile-cli \
+	lint-libs vet-libs staticcheck-libs test-libs cover-libs profile-libs \
 	lint-cluster-api vet-cluster-api staticcheck-cluster-api test-cluster-api cover-cluster-api \
-	lint-cluster-agent vet-cluster-agent test-cluster-agent cover-cluster-agent \
-	lint-web vet-web test-web cover-web \
+	profile-cluster-api \
+	lint-cluster-agent vet-cluster-agent test-cluster-agent cover-cluster-agent profile-cluster-agent \
+	lint-web vet-web test-web cover-web profile-web \
 	generate-desktop build-desktop lint-desktop vet-desktop test-desktop cover-desktop \
 	lint-desktop-sidecar lint-desktop-host lint-desktop-webview lint-desktop-shared \
 	lint-desktop-headers lint-desktop-design lint-desktop-security-model \
 	vet-desktop-sidecar vet-desktop-host vet-desktop-webview staticcheck-desktop-sidecar \
 	test-desktop-sidecar test-desktop-host test-desktop-webview test-desktop-host-release test-desktop-sandbox \
+	profile-desktop-sidecar profile-desktop-host profile-desktop-webview \
 	build-desktop-sidecar build-desktop-sidecar-for-host build-desktop-sidecar-dev build-desktop-webview \
 	build-desktop-bwrap build-desktop-pasta \
 	build-desktop-embedded-sources generate-desktop-prompts generate-desktop-icons \
@@ -126,6 +128,11 @@ endef
 # input sets some.
 replay = @echo "make $(1)$(subst } $$,}$$,$(foreach v,$(2),$${$(v):+ $(v)=$$$(v)}))"
 
+# profile <area>: writes to OUT the coverage file the area's coverage job
+# uploads, through scripts/cover-profile.sh. LEG is the sidecar's alone. Both
+# reach the script from the environment, never as recipe text.
+profile = bash scripts/cover-profile.sh $(1) "$$OUT" "$$LEG"
+
 # cli
 
 lint-cli: ## Check cli/'s and dashboard/'s Go formatting, license headers and coverage markers
@@ -155,6 +162,9 @@ endif
 cover-cli: ## List the changed lines in cli/ and dashboard/ no test covers (FULL=1 runs every test)
 	bash scripts/cover-changed.sh cli
 
+profile-cli: ## Write cli/'s and dashboard/'s Go profile, as coverage-cli.yml uploads it, to OUT
+	$(call profile,cli)
+
 # libs
 
 lint-libs: ## Check libs/go-common/'s Go formatting, license headers and coverage markers
@@ -180,6 +190,9 @@ endif
 cover-libs: ## List the changed lines in libs/go-common/ no test covers (FULL=1 runs every test)
 	bash scripts/cover-changed.sh libs
 
+profile-libs: ## Write libs/go-common/'s Go profile, as coverage-libs.yml uploads it, to OUT
+	$(call profile,libs)
+
 # cluster-api
 
 lint-cluster-api: ## Check cluster/api/'s Go formatting, license headers and coverage markers
@@ -204,6 +217,9 @@ endif
 
 cover-cluster-api: ## List the changed lines in cluster/api/ no test covers (FULL=1 runs every test)
 	bash scripts/cover-changed.sh cluster-api
+
+profile-cluster-api: ## Write cluster/api/'s Go profile, as coverage-cluster.yml uploads it, to OUT
+	$(call profile,cluster-api)
 
 # cluster-agent
 
@@ -232,6 +248,9 @@ endif
 cover-cluster-agent: ## List the changed lines in cluster/agent/ no test covers (needs cargo-llvm-cov)
 	bash scripts/cover-changed.sh cluster-agent
 
+profile-cluster-agent: ## Write cluster/agent/'s LCOV file (needs cargo-llvm-cov), as coverage-cluster.yml uploads it, to OUT
+	$(call profile,cluster-agent)
+
 # web
 
 # lint:tailwind is a run apart from lint for its time (.oxlintrc.tailwind.json).
@@ -257,6 +276,9 @@ endif
 
 cover-web: ## List the changed lines in apps/web/ no test covers (FULL=1 runs every test)
 	bash scripts/cover-changed.sh web
+
+profile-web: ## Write apps/web/'s LCOV file, as coverage-web.yml uploads it, to OUT
+	$(call profile,web)
 
 # desktop
 
@@ -375,11 +397,11 @@ staticcheck-desktop-sidecar: ## Run staticcheck on the desktop sidecar over ever
 # targets with no scoped form build it always. Go's build cache makes it
 # quick when the sidecar did not change. It leaves the empty stub CI's host
 # jobs make (.github/actions/stub-sidecar) in place, so they need no Go.
-vet-desktop-host test-desktop-host test-desktop-host-release: build-desktop-sidecar-for-host
+vet-desktop-host test-desktop-host test-desktop-host-release profile-desktop-host: build-desktop-sidecar-for-host
 
 # From the goals, not a target-specific variable: make runs the shared
 # prerequisite once, under whichever goal reaches it first.
-sidecar-always := $(filter test-desktop-host-release,$(MAKECMDGOALS))
+sidecar-always := $(filter test-desktop-host-release profile-desktop-host,$(MAKECMDGOALS))
 
 build-desktop-sidecar-for-host:
 	@if [ "$(FULL)" = 1 ] || [ -n "$(sidecar-always)" ] || bash -c '. scripts/changed.sh && desktop_host_reached'; then \
@@ -478,6 +500,17 @@ test-desktop-liveswitch: ## Walk one desktop chat across every dialect with the 
 
 cover-desktop: ## List the changed lines in apps/desktop/ no test covers (FULL=1 runs every suite; the host's needs cargo-llvm-cov)
 	bash scripts/cover-changed.sh desktop
+
+# LEG=<goos> runs the part of the suite coverage-desktop.yml's leg for that OS
+# runs; without it, the whole suite and the debug pass.
+profile-desktop-sidecar: ## Write the desktop sidecar's Go profile, as coverage-desktop.yml uploads it, to OUT (LEG=<goos>: that leg's part)
+	$(call profile,desktop-sidecar)
+
+profile-desktop-host: ## Write the desktop host's LCOV file, as coverage-desktop.yml uploads it, to OUT (needs cargo-llvm-cov), after building the sidecar
+	$(call profile,desktop-host)
+
+profile-desktop-webview: ## Write the desktop webview's LCOV file, as coverage-desktop.yml uploads it, to OUT
+	$(call profile,desktop-webview)
 
 # designsync reads Figma when FIGMA_TOKEN is set. On macOS an unset one comes
 # from the Keychain item kubetail-figma-token; without either, the code side alone.
