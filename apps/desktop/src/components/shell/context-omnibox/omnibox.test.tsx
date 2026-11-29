@@ -121,7 +121,7 @@ describe('ContextOmnibox', () => {
     render(<ContextOmnibox />);
     const box = screen.getByTestId('context-omnibox');
     expect(box).toHaveClass('h-9.5', 'min-w-0', 'rounded-full', 'px-1', 'py-0.75');
-    expect(box).toHaveClass('bg-white', 'dark:bg-input/30', 'shadow-xs', 'border-app-bar-control-border');
+    expect(box).toHaveClass('bg-white', 'dark:bg-input/30', 'shadow-xs', 'inset-ring-app-bar-control-border');
     // No cap of its own: a long name shows whole while the column has room for it.
     expect(box.className).not.toMatch(/max-w-/);
   });

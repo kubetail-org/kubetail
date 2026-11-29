@@ -35,11 +35,11 @@ import { RightSidebarToggle } from './right-sidebar-toggle';
 import { SettingsButton } from './settings-button';
 
 // The narrowest the omnibox's column goes before the omnibox leaves the centre line: the
-// pill with an empty name. Its 138px are the pill's 8px of padding, the chip's 46px (its 6px
+// pill with an empty name. Its 126px are the pill's 8px of padding, the chip's 46px (its 6px
 // of padding, the status button, a 2px gap and the trigger's 10px of padding) and the tab
-// track's 84px; the room after the chip has closed by then. Under it the shorter end gives
+// track's 72px; the room after the chip has closed by then. Under it the shorter end gives
 // up its spare space.
-const OMNIBOX_MIN_WIDTH = '8.625rem';
+const OMNIBOX_MIN_WIDTH = '7.875rem';
 
 // An end's column: its own content, or the other end's while that leaves the omnibox
 // `OMNIBOX_MIN_WIDTH`, so equal ends centre the omnibox when there is room for it.

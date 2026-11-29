@@ -120,11 +120,11 @@ describe('AppBar', () => {
     render(<AppBar />);
     const bar = screen.getByTestId('app-bar');
     // Ends as wide as their own content and the other end's while that leaves the omnibox
-    // 8.625rem, around a column taking the rest, which gives way first.
+    // 7.875rem, around a column taking the rest, which gives way first.
     expect(bar).toHaveClass('grid');
     expect(bar.style.gridTemplateColumns).toBe(
-      'max(260px, min(112px, 100% - 112px - 8.625rem)) minmax(0px, 1fr) ' +
-        'max(112px, min(260px, 100% - 260px - 8.625rem))',
+      'max(260px, min(112px, 100% - 112px - 7.875rem)) minmax(0px, 1fr) ' +
+        'max(112px, min(260px, 100% - 260px - 7.875rem))',
     );
     expect(screen.getByTestId('app-bar-start')).toHaveClass('justify-self-start');
     expect(screen.getByTestId('app-bar-end')).toHaveClass('justify-self-end');

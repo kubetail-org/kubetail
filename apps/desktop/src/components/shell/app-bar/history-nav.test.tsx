@@ -207,7 +207,7 @@ describe('HistoryNav look', () => {
     expect(back().parentElement).toHaveClass(
       'rounded-full',
       'bg-app-bar-capsule',
-      'border-app-bar-control-border',
+      'inset-ring-app-bar-control-border',
       'shadow-xs',
     );
   });

@@ -14,9 +14,9 @@
 
 // The looks controls share across areas that do not import each other.
 
-// The app bar's controls share `APP_BAR_HOVER_CLASS` and `APP_BAR_CAPSULE_CLASS` with
-// components the bar imports: the omnibox and the window's caption buttons. They sit outside
-// `app-bar/`, so neither has to import the folder that imports it.
+// The app bar's controls share the `APP_BAR_*` classes with components the bar imports: the
+// omnibox and the window's caption buttons. They sit outside `app-bar/`, so neither has to
+// import the folder that imports it.
 
 // Hover and press are washes over the bar's own tint rather than the library's fixed `bg-muted`.
 // The `dark:` form is needed too: `ghost` carries its own `dark:hover:bg-muted/50`, which
@@ -24,13 +24,17 @@
 export const APP_BAR_HOVER_CLASS =
   'hover:bg-app-bar-hover dark:hover:bg-app-bar-hover active:bg-app-bar-pressed dark:active:bg-app-bar-pressed';
 
-// The round 32px shape that groups related controls in the app bar. It carries no fill:
-// a capsule is raised above the bar, the mode tabs' track is sunk into it.
-export const APP_BAR_TRACK_CLASS = 'flex h-8 items-center gap-0.5 rounded-full p-0.5';
+// The round 32px shape that groups related controls in the app bar. It carries no fill and
+// no gap: a capsule is raised above the bar, the mode tabs' track is sunk into it.
+export const APP_BAR_TRACK_CLASS = 'flex h-8 items-center rounded-full p-0.5';
 
-// A raised group of app-bar buttons, outlined and shadowed like the omnibox: on the light bar
-// its fill alone is too close to the bar's to read.
-export const APP_BAR_CAPSULE_CLASS = `${APP_BAR_TRACK_CLASS} border border-app-bar-control-border bg-app-bar-capsule shadow-xs`;
+// The outline and shadow of what is raised above the bar, the omnibox and the capsules: on
+// the light bar a fill alone is too close to the bar's to read. The outline is an inset ring,
+// which takes no room, so the omnibox's hit areas reach its edge.
+export const APP_BAR_RAISED_CLASS = 'inset-ring inset-ring-app-bar-control-border shadow-xs';
+
+// A raised group of app-bar buttons.
+export const APP_BAR_CAPSULE_CLASS = `${APP_BAR_TRACK_CLASS} ${APP_BAR_RAISED_CLASS} gap-0.5 bg-app-bar-capsule`;
 
 // The look of the controls at the top of the left sidebar: New chat and both search
 // boxes. The fill and the border are the chat composer's, so they stay opaque on the

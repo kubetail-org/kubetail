@@ -73,7 +73,8 @@ describe('ModeTabs', () => {
     [chat, dashboard].forEach((link) => {
       expect(link).toHaveClass('data-[status=active]:w-10', 'text-foreground/50');
     });
-    expect(screen.getByRole('navigation', { name: 'View' })).toHaveClass('gap-0');
+    // Flush: the track sets no gap between them.
+    expect(screen.getByRole('navigation', { name: 'View' }).className).not.toMatch(/\bgap-/);
   });
 
   it('sits in a nav named for the view', async () => {
@@ -99,7 +100,7 @@ describe('ModeTabs', () => {
     expect(screen.getByRole('link', { name: 'Chat' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Chat' })).toHaveAttribute('data-status', 'active');
     expect(screen.getByRole('link', { name: 'Chat' })).toHaveClass(
-      'data-[status=active]:bg-segment-active',
+      'data-[status=active]:bg-app-bar-tab-active',
       'data-[status=active]:text-foreground',
       'data-[status=active]:shadow-pill',
     );

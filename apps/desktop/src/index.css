@@ -46,8 +46,7 @@
   --sidebar-ring: #3b82f6;
   --app-bar: #edf0f6;
   --app-bar-capsule: var(--card);
-  --segment-active: var(--background);
-  --sidebar-hover: var(--app-bar);
+  --app-bar-tab-active: var(--background);
   /* A log line's colours are fancy-ansi's defaults but where the theme's background would
      drown them: white on the light one. */
   --ansi-white: #8a9099;
@@ -93,8 +92,7 @@
   --sidebar-ring: #3b82f6;
   --app-bar: #282e3a;
   --app-bar-capsule: #343b49;
-  --segment-active: #4a5262;
-  --sidebar-hover: var(--app-bar);
+  --app-bar-tab-active: #4a5262;
   /* Black on the dark one; white goes back to its default. */
   --ansi-black: #7a808b;
   --ansi-bright-black: #949aa5;
@@ -102,7 +100,7 @@
   --ansi-bright-white: #eeeeec;
 }
 
-/* Tints of --foreground, so they follow it in each theme. Every theme selector repeats
+/* What each theme derives from its own colours the same way. Every theme selector repeats
    them: a var() resolves where the property is declared. */
 :root,
 .light,
@@ -110,6 +108,7 @@
   --app-bar-hover: color-mix(in oklab, var(--foreground) 8%, transparent);
   --app-bar-pressed: color-mix(in oklab, var(--foreground) 12%, transparent);
   --app-bar-control-border: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --sidebar-hover: var(--app-bar);
 }
 
 @theme {
@@ -120,7 +119,7 @@
   --color-app-bar-pressed: var(--app-bar-pressed);
   --color-app-bar-control-border: var(--app-bar-control-border);
   --color-app-bar-capsule: var(--app-bar-capsule);
-  --color-segment-active: var(--segment-active);
+  --color-app-bar-tab-active: var(--app-bar-tab-active);
   --color-sidebar-hover: var(--sidebar-hover);
   /* The omnibox's pill and its active tab. */
   --shadow-pill: 0 0.75px 1.5px -0.75px rgb(0 0 0 / 0.1), 0 0.75px 2.25px 0 rgb(0 0 0 / 0.1);
