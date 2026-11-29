@@ -120,7 +120,7 @@ jobs:
       # Its first line is the command that replays the job.
       - name: Run tests under stress
         shell: bash
-        run: make stress-cli
+        run: bash scripts/stress.sh cli
       # On a cancel, too: timeout-minutes cancels the job, and the partial
       # stress.json is all that says where it stopped.
       - name: Upload failures

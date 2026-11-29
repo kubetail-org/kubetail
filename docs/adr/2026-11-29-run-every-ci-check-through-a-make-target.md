@@ -3,6 +3,7 @@ title: Run every CI check through a make target
 date: 2026-11-29
 scope: repo
 status: Accepted
+amended_by: 2026-11-29-keep-recipe-logic-in-scripts-and-call-ci-only-scripts-directly.md
 ---
 
 # Run every CI check through a make target

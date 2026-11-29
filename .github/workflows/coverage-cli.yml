@@ -77,7 +77,7 @@ jobs:
         shell: bash
         env:
           OUT: ${{ runner.temp }}/cli-${{ matrix.goos }}.out
-        run: make profile-cli OUT="$OUT"
+        run: bash scripts/cover-profile.sh cli "$OUT"
       # A fork's PR cannot mint the OIDC token; the action then uploads
       # tokenless, which Codecov accepts for a public repository.
       - name: Upload to Codecov

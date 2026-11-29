@@ -101,7 +101,7 @@ jobs:
         env:
           LEG: ${{ matrix.goos }}
           OUT: ${{ runner.temp }}/desktop-sidecar-${{ matrix.goos }}.out
-        run: make profile-desktop-sidecar LEG="$LEG" OUT="$OUT"
+        run: bash scripts/cover-profile.sh desktop-sidecar "$OUT" "$LEG"
       # A fork's PR cannot mint the OIDC token; the action then uploads
       # tokenless, which Codecov accepts for a public repository.
       - name: Upload to Codecov
@@ -154,7 +154,7 @@ jobs:
         shell: bash
         env:
           OUT: ${{ runner.temp }}/desktop-host-${{ matrix.goos }}.lcov
-        run: make profile-desktop-host OUT="$OUT"
+        run: bash scripts/cover-profile.sh desktop-host "$OUT"
       - name: Upload to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
@@ -185,7 +185,7 @@ jobs:
           # Restores the pnpm store ci-desktop.yml saves on main, and saves none.
           node-cache: "true"
       - name: Measure coverage
-        run: make profile-desktop-webview OUT="$RUNNER_TEMP/desktop-webview.lcov"
+        run: bash scripts/cover-profile.sh desktop-webview "$RUNNER_TEMP/desktop-webview.lcov"
       - name: Upload to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:

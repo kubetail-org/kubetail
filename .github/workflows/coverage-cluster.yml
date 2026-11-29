@@ -65,7 +65,7 @@ jobs:
         with:
           setup-go: "true"
       - name: Measure coverage
-        run: make profile-cluster-api OUT="$RUNNER_TEMP/cluster-api.out"
+        run: bash scripts/cover-profile.sh cluster-api "$RUNNER_TEMP/cluster-api.out"
       # A fork's PR cannot mint the OIDC token; the action then uploads
       # tokenless, which Codecov accepts for a public repository.
       - name: Upload to Codecov
@@ -103,7 +103,7 @@ jobs:
         with:
           tool: cargo-llvm-cov@0.9.1
       - name: Measure coverage
-        run: make profile-cluster-agent OUT="$RUNNER_TEMP/cluster-agent.lcov"
+        run: bash scripts/cover-profile.sh cluster-agent "$RUNNER_TEMP/cluster-agent.lcov"
       - name: Upload to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:

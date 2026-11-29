@@ -19,11 +19,11 @@
 #
 # A Go area runs the changed packages' tests, and -coverpkg names them alone,
 # since only their lines are judged: a dashboard/ line only the CLI's tests
-# reach is listed. FULL=1 runs every suite of the area through make
-# profile-<area>, as its coverage-*.yml does (scripts/cover-profile.sh), the
-# sidecar's -tags debug run included, even when no line changed. The Rust
-# suites run whole through it every time. A scoped run measures its packages
-# with cover-profile.sh's flags; keep the two in step.
+# reach is listed. FULL=1 runs every suite of the area through
+# scripts/cover-profile.sh, as its coverage-*.yml does, the sidecar's -tags
+# debug run included, even when no line changed. The Rust suites run whole
+# through it every time. A scoped run measures its packages with
+# cover-profile.sh's flags; keep the two in step.
 #
 # BASE is the ref the branch left, by default upstream/main or else
 # origin/main.
@@ -112,8 +112,7 @@ repo=github.com/kubetail-org/kubetail
 
 # profile <area> <out>: the area's whole suite, as its coverage job measures it.
 profile() {
-  # LEG= keeps a LEG in the environment, which only the sidecar takes, out.
-  make --no-print-directory "profile-$1" OUT="$2" LEG=
+  run bash scripts/cover-profile.sh "$1" "$2"
 }
 
 case "$area" in
@@ -176,7 +175,7 @@ case "$area" in
         reports+=(-lcov "$PWD/apps/desktop/coverage/lcov.info")
       fi
     fi
-    # make builds the sidecar first, which tauri-build needs.
+    # cover-profile.sh builds the sidecar first, which tauri-build needs.
     if [ "$full" = 1 ] || desktop_host_reached; then
       profile desktop-host "$out/host.lcov"
       reports+=(-lcov "$out/host.lcov")

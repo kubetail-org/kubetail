@@ -13,11 +13,12 @@
 // limitations under the License.
 
 // Command cisteps checks that every step of a ci-*.yml, coverage-*.yml or
-// stress-*.yml workflow that runs a script runs make, so the Makefile is the
-// one record of what CI checks. A step passes when each line of its script is
-// a make command, after any VAR=value assignments, chained to nothing. A step
-// that must run something else carries a marker, with its reason, among the
-// comments above its first key:
+// stress-*.yml workflow that runs a script runs make or one of the repo's
+// scripts, so the Makefile and scripts/ are the one record of what CI checks.
+// A step passes when each line of its script is a make command or a
+// `bash scripts/<name>.sh` command, after any VAR=value assignments, chained
+// to nothing. A step that must run something else carries a marker, with its
+// reason, among the comments above its first key:
 //
 //	# ci-inline: runs the image this job just built
 //
@@ -42,8 +43,8 @@ import (
 var patterns = []string{"ci-*.yml", "coverage-*.yml", "stress-*.yml"}
 
 var (
-	makeLine = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*=\S*\s+)*make(\s|$)`)
-	marker   = regexp.MustCompile(`^#\s*ci-inline:(.*)$`)
+	commandLine = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(make|bash scripts/[A-Za-z0-9_-]+\.sh)(\s|$)`)
+	marker      = regexp.MustCompile(`^#\s*ci-inline:(.*)$`)
 )
 
 func main() {
@@ -82,7 +83,7 @@ func run(dir string) error {
 }
 
 // check returns a problem, prefixed by its line, per step of the workflow
-// that runs something other than make with no marker to say why.
+// that runs something other than make or a script with no marker to say why.
 func check(data []byte) ([]string, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil {
@@ -132,10 +133,10 @@ func stepProblem(job string, step *yaml.Node, lines []string) string {
 	switch {
 	case marked && reason == "":
 		return "its ci-inline marker gives no reason"
-	case marked || runsMake(script.Value):
+	case marked || runsCommand(script.Value):
 		return ""
 	}
-	return "runs something other than make: run it through a make target, or mark it `# ci-inline: <reason>`"
+	return "runs something other than make or a script: run it through a make target or `bash scripts/<name>.sh`, or mark it `# ci-inline: <reason>`"
 }
 
 // value returns the value of key in a mapping node, or nil.
@@ -166,16 +167,17 @@ func markerAbove(lines []string, line int) (reason string, marked bool) {
 	return "", false
 }
 
-// runsMake reports whether each line of a script is a make command, after any
-// VAR=value assignments, with no other command chained to it.
-func runsMake(script string) bool {
+// runsCommand reports whether each line of a script is a make command or a
+// `bash scripts/<name>.sh` command, after any VAR=value assignments, with no
+// other command chained to it.
+func runsCommand(script string) bool {
 	found := false
 	for line := range strings.Lines(script) {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
-		if !makeLine.MatchString(line) || strings.ContainsAny(line, "&|;<>`") || strings.Contains(line, "$(") {
+		if !commandLine.MatchString(line) || strings.ContainsAny(line, "&|;<>`") || strings.Contains(line, "$(") {
 			return false
 		}
 		found = true

@@ -34,8 +34,6 @@ make lint-web vet-web test-web   # from the repo root; vet-web is `tsc -b`, the 
 make cover-web                   # from the repo root: the changed lines no test covers
 ```
 
-CI measures coverage with `make profile-web OUT=<file>`.
-
 ## Build
 
 To package the application into a standalone static website run the build step:

@@ -31,5 +31,5 @@ make lint-libs vet-libs test-libs cover-libs   # only this module's own tests co
 make test-cli test-cluster-api                 # the modules that import this one
 ```
 
-CI also runs `make staticcheck-libs`, and measures coverage with `make profile-libs OUT=<file>`.
+CI also runs `make staticcheck-libs`.
 

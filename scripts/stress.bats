@@ -64,3 +64,9 @@ EOF
   [ "$status" -eq 1 ]
   grep -q -- "go run ./scripts/stress.go " "$GO_LOG"
 }
+
+@test "the first line replays the run, each value quoted" {
+  CPU='1,4' STRESS_ID='x $(id)' run bash "$tree/scripts/stress.sh" desktop-sidecar
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = 'CPU=1\,4 COUNT=3 RACE=true STRESS_ID=x\ \$\(id\) bash scripts/stress.sh desktop-sidecar' ]
+}

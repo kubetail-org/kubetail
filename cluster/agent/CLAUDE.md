@@ -26,8 +26,6 @@ make vet-cluster-agent test-cluster-agent   # from the repo root: clippy and car
 make cover-cluster-agent                    # from the repo root; needs cargo-llvm-cov
 ```
 
-CI measures coverage with `make profile-cluster-agent OUT=<file>`.
-
 CI tests and builds on Linux alone. To run a local agent under Tilt, set `KUBETAIL_RUST_DEV_MODE` to `docker` or `local`; without it Tilt pulls the published image and your changes to `cluster/agent/` are not deployed.
 
 ## cluster_agent

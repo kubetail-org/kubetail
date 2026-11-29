@@ -62,7 +62,7 @@ jobs:
           # Restores the pnpm store ci-web.yml saves on main, and saves none.
           node-cache: "true"
       - name: Measure coverage
-        run: make profile-web OUT="$RUNNER_TEMP/web.lcov"
+        run: bash scripts/cover-profile.sh web "$RUNNER_TEMP/web.lcov"
       # A fork's PR cannot mint the OIDC token; the action then uploads
       # tokenless, which Codecov accepts for a public repository.
       - name: Upload to Codecov

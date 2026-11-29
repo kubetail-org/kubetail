@@ -18,18 +18,16 @@ LDFLAGS := -ldflags="-s -w -X 'github.com/kubetail-org/kubetail/cli/cmd.version=
 
 # No target names a file it makes, and build/ is a directory.
 .PHONY: build build-cli build-web build-dashboard-ui clean help generate check-generated check-ci-full \
-	lint-cli vet-cli staticcheck-cli test-cli cover-cli profile-cli stress-cli \
-	lint-libs vet-libs staticcheck-libs test-libs cover-libs profile-libs stress-libs \
+	lint-cli vet-cli staticcheck-cli test-cli cover-cli \
+	lint-libs vet-libs staticcheck-libs test-libs cover-libs \
 	lint-cluster-api vet-cluster-api staticcheck-cluster-api test-cluster-api cover-cluster-api \
-	profile-cluster-api stress-cluster-api \
-	lint-cluster-agent vet-cluster-agent test-cluster-agent cover-cluster-agent profile-cluster-agent \
-	lint-web vet-web test-web cover-web profile-web \
+	lint-cluster-agent vet-cluster-agent test-cluster-agent cover-cluster-agent \
+	lint-web vet-web test-web cover-web \
 	generate-desktop build-desktop lint-desktop vet-desktop test-desktop cover-desktop \
 	lint-desktop-sidecar lint-desktop-host lint-desktop-webview lint-desktop-shared \
 	lint-desktop-headers lint-desktop-design lint-desktop-security-model \
 	vet-desktop-sidecar vet-desktop-host vet-desktop-webview staticcheck-desktop-sidecar \
 	test-desktop-sidecar test-desktop-host test-desktop-webview test-desktop-host-release test-desktop-sandbox \
-	profile-desktop-sidecar profile-desktop-host profile-desktop-webview stress-desktop-sidecar \
 	build-desktop-sidecar build-desktop-sidecar-for-host build-desktop-sidecar-dev build-desktop-webview \
 	build-desktop-bwrap build-desktop-pasta \
 	build-desktop-embedded-sources generate-desktop-prompts generate-desktop-icons \
@@ -92,7 +90,7 @@ $(SCOPED_CHECKS): check-ci-full
 
 check-ci-full:
 	@if [ "$(CI)" = true ] && [ "$(FULL)" != 1 ]; then \
-		echo "make $(MAKECMDGOALS): in CI, pass FULL=1 to check the whole area" >&2; exit 1; \
+		echo "in CI, pass FULL=1: a scoped vet-, test- or cover- run checks next to nothing" >&2; exit 1; \
 	fi
 
 # The Go areas share these recipes, each called with the area's modules.
@@ -108,37 +106,6 @@ endef
 define vet-go
 	go vet $(foreach m,$(1),./$(m)/...)
 	GO_BUILDS=host sh scripts/check-go-fix.sh $(1)
-endef
-
-# The race detector is missing on 386 and windows/arm64.
-race-supported = case "$$(go env GOOS)/$$(go env GOARCH)" in */386 | windows/arm64) false ;; esac
-
-# With several packages, go build links each main package, then discards it.
-# The flags are CI's, byte for byte, so main's cached results replay on a PR.
-define test-go
-	go build $(foreach m,$(1),./$(m)/...)
-	go test $(foreach m,$(1),./$(m)/...)
-	if $(race-supported); then go test -race $(foreach m,$(1),./$(m)/...); \
-	else echo "Skipped go test -race: $$(go env GOOS)/$$(go env GOARCH) has no race detector."; fi
-endef
-
-# replay <command>,<variables>: prints the make command that replays this run,
-# with each of the variables that is set, since each selects or hardens the
-# tests. The shell expands each value, so none is read as code: a dispatch
-# input sets some.
-replay = @echo "make $(1)$(subst } $$,}$$,$(foreach v,$(2),$${$(v):+ $(v)=$$$(v)}))"
-
-# profile <area>: writes to OUT the coverage file the area's coverage job
-# uploads, through scripts/cover-profile.sh. LEG is the sidecar's alone. Both
-# reach the script from the environment, never as recipe text.
-profile = bash scripts/cover-profile.sh $(1) "$$OUT" "$$LEG"
-
-# stress <area>: runs the area's tests under stress through scripts/stress.sh,
-# which reads CPU, COUNT, RACE and STRESS_ID from the environment or the make
-# command line. The first line replays the run.
-define stress
-	$(call replay,stress-$(1),CPU COUNT RACE STRESS_ID)
-	bash scripts/stress.sh $(1)
 endef
 
 # cli
@@ -161,7 +128,7 @@ staticcheck-cli: ## Run staticcheck on cli/ and dashboard/ over every platform i
 
 test-cli: ## Run the tests in cli/ and dashboard/ the change reaches, with the race detector (FULL=1: build, then all of them, without and with it)
 ifeq ($(FULL),1)
-	$(call test-go,cli dashboard)
+	bash scripts/go-test.sh cli dashboard
 else
 	bash scripts/test-changed.sh cli
 endif
@@ -169,12 +136,6 @@ endif
 # Each coverage-*.yml's Gate in CI has the last word.
 cover-cli: ## List the changed lines in cli/ and dashboard/ no test covers (FULL=1 runs every test)
 	bash scripts/cover-changed.sh cli
-
-profile-cli: ## Write cli/'s and dashboard/'s Go profile, as coverage-cli.yml uploads it, to OUT
-	$(call profile,cli)
-
-stress-cli: ## Run cli/'s and dashboard/'s tests under stress, as stress-*.yml does, with CPU, COUNT, RACE and STRESS_ID
-	$(call stress,cli)
 
 # libs
 
@@ -193,19 +154,13 @@ staticcheck-libs: ## Run staticcheck on libs/go-common/ over every platform it b
 
 test-libs: ## Run the tests in libs/go-common/ the change reaches, with the race detector (FULL=1: build, then all of them, without and with it)
 ifeq ($(FULL),1)
-	$(call test-go,libs/go-common)
+	bash scripts/go-test.sh libs/go-common
 else
 	bash scripts/test-changed.sh libs
 endif
 
 cover-libs: ## List the changed lines in libs/go-common/ no test covers (FULL=1 runs every test)
 	bash scripts/cover-changed.sh libs
-
-profile-libs: ## Write libs/go-common/'s Go profile, as coverage-libs.yml uploads it, to OUT
-	$(call profile,libs)
-
-stress-libs: ## Run libs/go-common/'s tests under stress, as stress-*.yml does, with CPU, COUNT, RACE and STRESS_ID
-	$(call stress,libs)
 
 # cluster-api
 
@@ -224,19 +179,13 @@ staticcheck-cluster-api: ## Run staticcheck on cluster/api/ over every platform 
 
 test-cluster-api: ## Run the tests in cluster/api/ the change reaches, with the race detector (FULL=1: build, then all of them, without and with it)
 ifeq ($(FULL),1)
-	$(call test-go,cluster/api)
+	bash scripts/go-test.sh cluster/api
 else
 	bash scripts/test-changed.sh cluster-api
 endif
 
 cover-cluster-api: ## List the changed lines in cluster/api/ no test covers (FULL=1 runs every test)
 	bash scripts/cover-changed.sh cluster-api
-
-profile-cluster-api: ## Write cluster/api/'s Go profile, as coverage-cluster.yml uploads it, to OUT
-	$(call profile,cluster-api)
-
-stress-cluster-api: ## Run cluster/api/'s tests under stress, as stress-*.yml does, with CPU, COUNT, RACE and STRESS_ID
-	$(call stress,cluster-api)
 
 # cluster-agent
 
@@ -265,9 +214,6 @@ endif
 cover-cluster-agent: ## List the changed lines in cluster/agent/ no test covers (needs cargo-llvm-cov)
 	bash scripts/cover-changed.sh cluster-agent
 
-profile-cluster-agent: ## Write cluster/agent/'s LCOV file (needs cargo-llvm-cov), as coverage-cluster.yml uploads it, to OUT
-	$(call profile,cluster-agent)
-
 # web
 
 # lint:tailwind is a run apart from lint for its time (.oxlintrc.tailwind.json).
@@ -293,9 +239,6 @@ endif
 
 cover-web: ## List the changed lines in apps/web/ no test covers (FULL=1 runs every test)
 	bash scripts/cover-changed.sh web
-
-profile-web: ## Write apps/web/'s LCOV file, as coverage-web.yml uploads it, to OUT
-	$(call profile,web)
 
 # desktop
 
@@ -410,28 +353,11 @@ staticcheck-desktop-sidecar: ## Run staticcheck on the desktop sidecar over ever
 
 # One prerequisite, so make vet-desktop test-desktop builds the sidecar once,
 # and never twice at once under -j. Without FULL=1 it builds only when the
-# change reaches the host, so a webview change needs no Go or Rust; the
-# targets with no scoped form build it always. Go's build cache makes it
-# quick when the sidecar did not change. It leaves the empty stub CI's host
-# jobs make (.github/actions/stub-sidecar) in place, so they need no Go.
-vet-desktop-host test-desktop-host test-desktop-host-release profile-desktop-host: build-desktop-sidecar-for-host
-
-# From the goals, not a target-specific variable: make runs the shared
-# prerequisite once, under whichever goal reaches it first.
-sidecar-always := $(filter test-desktop-host-release profile-desktop-host,$(MAKECMDGOALS))
+# change reaches the host.
+vet-desktop-host test-desktop-host: build-desktop-sidecar-for-host
 
 build-desktop-sidecar-for-host:
-	@if [ "$(FULL)" = 1 ] || [ -n "$(sidecar-always)" ] || bash -c '. scripts/changed.sh && desktop_host_reached'; then \
-		triple=$${KUBETAIL_HOST_TRIPLE:-$$(cd $(DESKTOP_DIR)/src-tauri && rustc -vV | sed -n 's/^host: //p')}; \
-		bin=$(DESKTOP_DIR)/src-tauri/binaries/kubetail-sidecar-$$triple; \
-		case $$bin in *windows*) bin=$$bin.exe ;; esac; \
-		if [ -f "$$bin" ] && [ ! -s "$$bin" ]; then \
-			echo "Built no sidecar: $$bin is the stub."; \
-		else \
-			echo "cd $(DESKTOP_DIR) && go run scripts/build-sidecar.go"; \
-			cd $(DESKTOP_DIR) && go run scripts/build-sidecar.go; \
-		fi; \
-	fi
+	@bash scripts/build-sidecar-for-host.sh $(if $(filter 1,$(FULL)),always,reached)
 
 vet-desktop-host: ## Run clippy on the desktop host when the change reaches it (FULL=1: always), after building the sidecar
 ifeq ($(FULL),1)
@@ -451,29 +377,12 @@ endif
 
 test-desktop: test-desktop-sidecar test-desktop-host test-desktop-webview ## Run the tests the change reaches in the desktop app's sidecar, with the race detector, its host and its webview (FULL=1: all of them)
 
-# As CI tests the sidecar. checkptr, which -race turns on, is off for modernc's
-# packages, where it spends a quarter of agent/chat's CPU. modernc's
-# transpiled SQLite (sqlite/lib) is also left out of the race instrumentation,
-# which runs every memory access it makes through ThreadSanitizer. The later
-# -gcflags pattern wins for it, and without -race checkptr is off too. libc
-# stays instrumented: without it, the detector loses happens-before edges and
-# reports false races.
-# stress-desktop.yml instruments everything. The login shell's tests read
-# SSH_AUTH_SOCK. GORACE drops the race detector's one-second sleep at each
-# clean exit. -short: a sweep a test shrinks under it runs whole in
-# stress-desktop.yml. Where the race detector is missing, the plain run takes
-# its place. KUBETAIL_REQUIRE_SANDBOX fails the sandbox's tests rather than
-# skipping them, and KUBETAIL_TEST_AZ names the az the Azure tests run.
+# As CI tests the sidecar. The script's first line replays the run, so make
+# echoes no command before it.
 test-desktop-sidecar: ## Run the tests in the desktop sidecar the change reaches, with the race detector (FULL=1: build, then all of them)
 ifeq ($(FULL),1)
-	$(call replay,test-desktop-sidecar FULL=1,KUBETAIL_REQUIRE_SANDBOX KUBETAIL_TEST_AZ)
+	@bash scripts/go-test.sh apps/desktop/sidecar
 	$(call full-note,test-desktop-sidecar)
-	cd $(DESKTOP_DIR)/sidecar && go build ./...
-	cd $(DESKTOP_DIR)/sidecar && if $(race-supported); then \
-		GORACE=atexit_sleep_ms=0 SSH_AUTH_SOCK= \
-		go test -race -short -gcflags='modernc.org/...=-d=checkptr=0' \
-		-gcflags='modernc.org/sqlite/lib=-race=false' ./...; \
-	else go test ./...; fi
 else
 	bash scripts/test-changed.sh desktop-sidecar
 endif
@@ -488,8 +397,9 @@ else
 endif
 
 # The release profile turns cfg!(debug_assertions) off, which the shipped app
-# runs without.
+# runs without. It has no scoped form, so it builds the sidecar always.
 test-desktop-host-release: ## Build and test the desktop host's release profile, after building the sidecar
+	@bash scripts/build-sidecar-for-host.sh always
 	cd $(DESKTOP_DIR)/src-tauri && cargo build --release
 	cd $(DESKTOP_DIR)/src-tauri && cargo test --release
 
@@ -517,20 +427,6 @@ test-desktop-liveswitch: ## Walk one desktop chat across every dialect with the 
 
 cover-desktop: ## List the changed lines in apps/desktop/ no test covers (FULL=1 runs every suite; the host's needs cargo-llvm-cov)
 	bash scripts/cover-changed.sh desktop
-
-# LEG=<goos> runs the part of the suite coverage-desktop.yml's leg for that OS
-# runs; without it, the whole suite and the debug pass.
-profile-desktop-sidecar: ## Write the desktop sidecar's Go profile, as coverage-desktop.yml uploads it, to OUT (LEG=<goos>: that leg's part)
-	$(call profile,desktop-sidecar)
-
-profile-desktop-host: ## Write the desktop host's LCOV file, as coverage-desktop.yml uploads it, to OUT (needs cargo-llvm-cov), after building the sidecar
-	$(call profile,desktop-host)
-
-profile-desktop-webview: ## Write the desktop webview's LCOV file, as coverage-desktop.yml uploads it, to OUT
-	$(call profile,desktop-webview)
-
-stress-desktop-sidecar: ## Run the desktop sidecar's tests under stress, as stress-desktop.yml does, with CPU, COUNT, RACE and STRESS_ID
-	$(call stress,desktop-sidecar)
 
 # designsync reads Figma when FIGMA_TOKEN is set. On macOS an unset one comes
 # from the Keychain item kubetail-figma-token; without either, the code side alone.
@@ -560,12 +456,14 @@ uninstall-desktop: ## Uninstall the desktop release and delete all its data, web
 lint-e2e: ## Lint the e2e suite
 	cd e2e && uv sync --group dev && uv run ruff check . && uv run ruff format --check .
 
-# The suite has no scoped form, so it runs only with FULL=1. The kind cluster
-# persists across runs; e2e/scripts/down.sh deletes it. ONLY_BUILD=1 suits
-# iterating on the Cluster API or Cluster Agent while a cluster is up.
+# The suite has no scoped form, so it runs only with FULL=1. The first line
+# replays the run, with KIND_NODE_IMAGE when set; the shell expands its value,
+# so it is never read as code. The kind cluster persists across runs;
+# e2e/scripts/down.sh deletes it. ONLY_BUILD=1 suits iterating on the Cluster
+# API or Cluster Agent while a cluster is up.
 test-e2e: ## With FULL=1, build the images and the CLI, then run the e2e suite (ONLY_BUILD=1 skips the run)
 ifeq ($(FULL),1)
-	$(call replay,test-e2e FULL=1,KIND_NODE_IMAGE)
+	@echo "make test-e2e FULL=1$${KIND_NODE_IMAGE:+ KIND_NODE_IMAGE=$$KIND_NODE_IMAGE}"
 	$(call full-note,lint-e2e and the tests you changed)
 	bash e2e/scripts/build.sh
 ifndef ONLY_BUILD
@@ -593,7 +491,7 @@ lint-repo-md: ## Check local paths and anchors in every Markdown file, and every
 # zizmor's online audits run only when GH_TOKEN is set, as in CI. tools/go.mod
 # pins actionlint. tools/cicallers checks that ci.yml, coverage.yml and
 # stress.yml call every area workflow beside them, and tools/cisteps that each
-# of their steps runs make or says why not.
+# of their steps runs make or a script, or says why not.
 lint-repo-yaml: ## Lint every YAML file, then the workflows with actionlint, zizmor, cicallers and cisteps
 	uv tool run yamllint@1.38.0 --strict .
 	sc=$$(command -v shellcheck) || { echo "shellcheck not found" >&2; exit 1; }; \

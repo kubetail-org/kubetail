@@ -7,7 +7,8 @@
 # so a run that dies before its report still shows which package was running,
 # then has scripts/stress.go write the report report-stress.yml reads, named
 # for STRESS_ID. A failing test fails the run after the report is written.
-# make stress-<area> runs it.
+# Each stress-*.yml runs it, and its first line is the command that replays
+# the run.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -17,7 +18,7 @@ case "${1:-}" in
   cluster-api) dir=. pkgs=(./cluster/api/...) ;;
   desktop-sidecar)
     dir=apps/desktop/sidecar pkgs=(./...)
-    # The login shell's tests read SSH_AUTH_SOCK, as in make test-desktop-sidecar.
+    # The login shell's tests read SSH_AUTH_SOCK, as in scripts/go-test.sh.
     export SSH_AUTH_SOCK=""
     ;;
   *)
@@ -26,6 +27,8 @@ case "${1:-}" in
     ;;
 esac
 : "${CPU:?}" "${COUNT:?}" "${RACE:?}" "${STRESS_ID:?}"
+# Each value is quoted, so none is read as code: a dispatch input sets some.
+printf 'CPU=%q COUNT=%q RACE=%q STRESS_ID=%q bash scripts/stress.sh %s\n' "$CPU" "$COUNT" "$RACE" "$STRESS_ID" "$1"
 
 race_flag=""
 if [ "$RACE" = true ]; then

@@ -3,11 +3,13 @@
 #
 # Writes to <out> the coverage file the area's coverage job uploads to
 # Codecov: a Go profile or a Rust LCOV file, each with its marked lines dropped
-# (tools/coverignore), or Vitest's LCOV output. make profile-<area> runs it.
+# (tools/coverignore), or Vitest's LCOV output. Each coverage-*.yml runs it.
 #
 #   cli, libs, cluster-api        the area's whole suite, each test binary
 #                                 counting every package of the area
-#   cluster-agent, desktop-host   cargo llvm-cov, which must be installed
+#   cluster-agent, desktop-host   cargo llvm-cov, which must be installed;
+#                                 desktop-host builds the sidecar first
+#                                 (scripts/build-sidecar-for-host.sh)
 #   web, desktop-webview          vitest run, with coverage
 #   desktop-sidecar               every package, built as the release is
 #                                 (CGO_ENABLED=0), then every package under
@@ -122,7 +124,10 @@ case "$area" in
   cluster-agent) rust_profile cluster/agent ;;
   web) vitest_profile apps/web --coverage ;;
   desktop-sidecar) sidecar_profile ;;
-  desktop-host) rust_profile apps/desktop/src-tauri ;;
+  desktop-host)
+    bash scripts/build-sidecar-for-host.sh always
+    rust_profile apps/desktop/src-tauri
+    ;;
   # --mode coverage measures the source without the React compiler.
   desktop-webview) vitest_profile apps/desktop --mode coverage ;;
   *) usage ;;

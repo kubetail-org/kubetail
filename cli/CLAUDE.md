@@ -21,7 +21,7 @@ Before you push:
 make lint-cli vet-cli test-cli cover-cli   # from the repo root, with dashboard/
 ```
 
-CI also runs `make staticcheck-cli`, and measures coverage with `make profile-cli OUT=<file>`.
+CI also runs `make staticcheck-cli`.
 
 ## Commands
 

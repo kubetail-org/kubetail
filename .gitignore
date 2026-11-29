@@ -110,5 +110,5 @@ CLAUDE.local.md
 .worktrees
 .sbx
 
-# make stress-<area>
+# scripts/stress.sh
 /stress/

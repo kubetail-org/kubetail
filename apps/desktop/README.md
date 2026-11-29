@@ -65,7 +65,7 @@ make lint-desktop vet-desktop test-desktop
 make cover-desktop      # FULL=1 runs every suite; the host's coverage needs cargo-llvm-cov
 ```
 
-CI also runs `staticcheck-desktop-sidecar` and `profile-desktop-<part> OUT=<file>`.
+CI also runs `staticcheck-desktop-sidecar`.
 
 To iterate on one component, run its part: `<verb>-desktop-sidecar`, `-host` or `-webview` for `lint`, `vet` and `test`, and `lint-desktop-shared` for the checks that span them. Each part scopes to the change as the whole target does, and `FULL=1` runs it whole, to reproduce a CI failure. The host's `vet` and `test` build the sidecar first: `tauri-build` fails without the bundled binary.
 

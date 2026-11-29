@@ -114,3 +114,16 @@ EOF
   run bash "$script" libs "$out"
   [ "$status" -ne 0 ]
 }
+
+@test "the desktop host builds the sidecar, then measures the host" {
+  printf '#!/bin/sh\necho "cargo $*" >>"$GO_LOG"\nfor a; do [ "$prev" = --output-path ] && : >"$a"; prev=$a; done; exit 0\n' >"$bin/cargo"
+  printf '#!/bin/sh\nexit 0\n' >"$bin/rustup"
+  chmod +x "$bin/cargo" "$bin/rustup"
+  # A triple with no binary, so the sidecar builds whatever this checkout holds.
+  KUBETAIL_HOST_TRIPLE=bats-no-such-triple run bash "$script" desktop-host "$out"
+  [ "$status" -eq 0 ]
+  [ -f "$out" ]
+  build=$(grep -n "go run scripts/build-sidecar.go" "$GO_LOG" | cut -d: -f1)
+  measure=$(grep -n "cargo llvm-cov --lcov" "$GO_LOG" | cut -d: -f1)
+  [ -n "$build" ] && [ -n "$measure" ] && [ "$build" -lt "$measure" ]
+}
