@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 
-# Each test runs a copy of the script in a scratch repo, with sudo, uname, uv,
-# python3, rustc and rustup stubbed on PATH, so nothing touches the real repo,
+# Each test runs a copy of the script in a scratch repo, with sudo, uname, curl,
+# unzip, uv, python3, rustc and rustup stubbed on PATH, so nothing touches the real repo,
 # mounts, toolchain or /etc/sandbox-persistent.sh.
 
 setup() {
@@ -28,7 +28,21 @@ esac
 EOF
   cat >"$STUBS/uname" <<'EOF'
 #!/usr/bin/env sh
-printf '%s\n' "${UNAME_S:?}"
+case "$1" in
+  -m) printf '%s\n' "${UNAME_M:?}" ;;
+  *) printf '%s\n' "${UNAME_S:?}" ;;
+esac
+EOF
+  # curl logs the URL it fetches, and unzip unpacks a protoc into its -d.
+  cat >"$STUBS/curl" <<EOF
+#!/usr/bin/env sh
+for arg; do url="\$arg"; done
+echo "curl \$url" >>"$LOG"
+EOF
+  cat >"$STUBS/unzip" <<'EOF'
+#!/usr/bin/env sh
+while [ "$1" != "-d" ]; do shift; done
+mkdir -p "$2/bin" && printf '#!/bin/sh\n' >"$2/bin/protoc" && chmod +x "$2/bin/protoc"
 EOF
   # uv exits UV_EXIT until python3 installs one that runs, which it does when
   # UV_INSTALL_RUNS is set.
@@ -70,6 +84,12 @@ EOF
   export KUBETAIL_SANDBOX_PERSIST="$BATS_TEST_TMPDIR/persist.sh"
   export SANDBOX_VM_ID=test
   export UNAME_S=Linux
+  export UNAME_M=x86_64
+}
+
+set_protoc_version() {
+  sed -i "/^  protoc-version:/,/^  [^ ]/s/^    default: .*/    default: '$1'/" \
+    "$REPO/.github/actions/setup-environment/action.yml"
 }
 
 run_script() {
@@ -115,7 +135,7 @@ require_linux() {
   [ "$status" -eq 0 ]
   run_script
   [ "$status" -eq 0 ]
-  for var in CARGO_TARGET_DIR CARGO_PROFILE_DEV_DEBUG PNPM_CONFIG_STORE_DIR PNPM_CONFIG_ENABLE_GLOBAL_VIRTUAL_STORE GOTOOLCHAIN GOFLAGS; do
+  for var in CARGO_TARGET_DIR CARGO_PROFILE_DEV_DEBUG PNPM_CONFIG_STORE_DIR PNPM_CONFIG_ENABLE_GLOBAL_VIRTUAL_STORE GOTOOLCHAIN GOFLAGS PATH; do
     [ "$(grep -c "^export $var=" "$KUBETAIL_SANDBOX_PERSIST")" -eq 1 ]
   done
   [ "$(grep -c KUBETAIL_SANDBOX_ENV "$KUBETAIL_SANDBOX_PERSIST")" -eq 1 ]
@@ -134,6 +154,67 @@ require_linux() {
   run_script
   [ "$status" -eq 0 ]
   grep -qx 'export GOFLAGS=-trimpath' "$KUBETAIL_SANDBOX_PERSIST"
+}
+
+@test "installs CI's protoc and puts it first on PATH" {
+  require_linux
+  set_protoc_version 33.1
+  run_script
+  [ "$status" -eq 0 ]
+  grep -qx "curl https://github.com/protocolbuffers/protobuf/releases/download/v33.1/protoc-33.1-linux-x86_64.zip" "$LOG"
+  [ -x "$KUBETAIL_SANDBOX_OVERLAY_ROOT/protoc-33.1/bin/protoc" ]
+  grep -qx "export PATH=\"$KUBETAIL_SANDBOX_OVERLAY_ROOT/protoc-33.1/bin:\$PATH\"" "$KUBETAIL_SANDBOX_PERSIST"
+  # Nothing is left of the download beside the install.
+  run compgen -G "$KUBETAIL_SANDBOX_OVERLAY_ROOT/protoc-tmp.*"
+  [ "$status" -ne 0 ]
+}
+
+@test "downloads the aarch_64 protoc on arm64" {
+  require_linux
+  set_protoc_version 33.1
+  UNAME_M=aarch64 run_script
+  [ "$status" -eq 0 ]
+  grep -qx "curl https://github.com/protocolbuffers/protobuf/releases/download/v33.1/protoc-33.1-linux-aarch_64.zip" "$LOG"
+}
+
+@test "downloads nothing when CI's protoc is installed" {
+  require_linux
+  run_script
+  [ "$status" -eq 0 ]
+  : >"$LOG"
+  run_script
+  [ "$status" -eq 0 ]
+  run grep -q '^curl' "$LOG"
+  [ "$status" -ne 0 ]
+}
+
+@test "follows a change to protoc-version" {
+  require_linux
+  set_protoc_version 33.1
+  run_script
+  [ "$status" -eq 0 ]
+  set_protoc_version 34.0
+  run_script
+  [ "$status" -eq 0 ]
+  grep -qx "curl https://github.com/protocolbuffers/protobuf/releases/download/v34.0/protoc-34.0-linux-x86_64.zip" "$LOG"
+  [ "$(grep -c '^export PATH=' "$KUBETAIL_SANDBOX_PERSIST")" -eq 1 ]
+  grep -q "/protoc-34.0/bin:" "$KUBETAIL_SANDBOX_PERSIST"
+}
+
+@test "fails without a protoc-version default" {
+  require_linux
+  sed -i '/^  protoc-version:/,/^  [^ ]/{/^    default:/d}' \
+    "$REPO/.github/actions/setup-environment/action.yml"
+  run_script
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no protoc-version default"* ]]
+}
+
+@test "fails on an architecture protoc has no release for" {
+  require_linux
+  UNAME_M=riscv64 run_script
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no protoc release for riscv64"* ]]
 }
 
 @test "leaves a working uv alone" {

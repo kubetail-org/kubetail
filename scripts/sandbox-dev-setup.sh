@@ -117,15 +117,27 @@ bind "$BUILD_ROOT/desktop-dist" "$REPO/apps/desktop/dist"
 # output, and so out of its build cache key: every worktree then shares Go's
 # one build cache rather than filling it with a copy per worktree. Stack traces
 # and coverage show module paths instead of absolute ones.
-GO_VERSION="$(awk '
-  /^  go-version:/ { in_go = 1; next }
-  /^  [^ ]/        { in_go = 0 }
-  in_go && /^    default:/ { gsub(/[^0-9.]/, "", $2); print $2; exit }
-' "$REPO/.github/actions/setup-environment/action.yml")"
-if [ -z "$GO_VERSION" ]; then
-  echo "✗ no go-version default in .github/actions/setup-environment/action.yml" >&2
-  exit 1
-fi
+#
+# protoc is pinned to setup-environment's protoc-version default, since the
+# committed *.pb.go headers record it and scripts/generate.sh refuses any
+# other. Debian's protobuf-compiler in /usr/bin is far older.
+ACTION="$REPO/.github/actions/setup-environment/action.yml"
+action_default() {
+  local version
+  version="$(awk -v input="  $1:" '
+    $0 == input { in_input = 1; next }
+    /^  [^ ]/   { in_input = 0 }
+    in_input && /^    default:/ { gsub(/[^0-9.]/, "", $2); print $2; exit }
+  ' "$ACTION")"
+  if [ -z "$version" ]; then
+    echo "✗ no $1 default in .github/actions/setup-environment/action.yml" >&2
+    return 1
+  fi
+  echo "$version"
+}
+GO_VERSION="$(action_default go-version)"
+PROTOC_VERSION="$(action_default protoc-version)"
+PROTOC_DIR="$OVERLAY_ROOT/protoc-$PROTOC_VERSION"
 
 sudo touch "$PERSIST"
 sudo sed -i \
@@ -136,19 +148,49 @@ sudo sed -i \
   -e '/^export PNPM_CONFIG_ENABLE_GLOBAL_VIRTUAL_STORE=/d' \
   -e '/^export GOTOOLCHAIN=/d' \
   -e '/^export GOFLAGS=/d' \
+  -e '/^export PATH=.*\/protoc-[0-9.]*\/bin:/d' \
   "$PERSIST"
 sudo tee -a "$PERSIST" >/dev/null <<EOF
-# KUBETAIL_SANDBOX_ENV — Linux build outputs kept out of the macOS host's paths, Go pinned to CI's, and Go's build cache shared across worktrees.
+# KUBETAIL_SANDBOX_ENV — Linux build outputs kept out of the macOS host's paths, Go and protoc pinned to CI's, and Go's build cache shared across worktrees.
 export CARGO_TARGET_DIR="$OVERLAY_ROOT/target"
 export CARGO_PROFILE_DEV_DEBUG=line-tables-only
 export PNPM_CONFIG_STORE_DIR="$PNPM_STORE"
 export PNPM_CONFIG_ENABLE_GLOBAL_VIRTUAL_STORE=true
 export GOTOOLCHAIN=go$GO_VERSION+auto
 export GOFLAGS=-trimpath
+export PATH="$PROTOC_DIR/bin:\$PATH"
 EOF
-echo "✓ env vars written to $PERSIST (Go pinned to $GO_VERSION)"
+echo "✓ env vars written to $PERSIST (Go pinned to $GO_VERSION, protoc to $PROTOC_VERSION)"
 
-# --- 3. a uv that runs -----------------------------------------------------
+# --- 3. protoc at CI's version ---------------------------------------------
+# Unpacked beside its final path and moved into place, so a failed download
+# leaves nothing that a re-run would take for an install.
+if [ -x "$PROTOC_DIR/bin/protoc" ]; then
+  echo "✓ protoc $PROTOC_VERSION installed"
+else
+  case "$(uname -m)" in
+    aarch64 | arm64) protoc_arch=aarch_64 ;;
+    x86_64) protoc_arch=x86_64 ;;
+    *)
+      echo "✗ no protoc release for $(uname -m)" >&2
+      exit 1
+      ;;
+  esac
+  if ! command -v unzip >/dev/null; then
+    sudo apt-get update -qq
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq unzip >/dev/null
+  fi
+  protoc_tmp="$(mktemp -d "$OVERLAY_ROOT/protoc-tmp.XXXXXX")"
+  trap 'rm -rf "$protoc_tmp"' EXIT
+  curl -fsSL -o "$protoc_tmp/protoc.zip" \
+    "https://github.com/protocolbuffers/protobuf/releases/download/v$PROTOC_VERSION/protoc-$PROTOC_VERSION-linux-$protoc_arch.zip"
+  unzip -q "$protoc_tmp/protoc.zip" -d "$protoc_tmp/protoc"
+  rm -rf "$PROTOC_DIR"
+  mv "$protoc_tmp/protoc" "$PROTOC_DIR"
+  echo "✓ protoc $PROTOC_VERSION installed in $PROTOC_DIR"
+fi
+
+# --- 4. a uv that runs -----------------------------------------------------
 # Checks that uv runs, not the page size, so this is a no-op once the image's
 # package works. Calling a function with stderr discarded keeps bash's
 # "Aborted" report for a crashing uv out of the output.
@@ -165,7 +207,7 @@ else
   echo "✓ uv $UV_VERSION installed in ~/.local/bin"
 fi
 
-# --- 4. llvm-tools for cargo-llvm-cov --------------------------------------
+# --- 5. llvm-tools for cargo-llvm-cov --------------------------------------
 # A half-installed llvm-tools is either listed in the toolchain's components,
 # so `component add` answers "up to date", or left on disk unregistered, so
 # `component add` fails on a conflict. Healthy means llvm-profdata on disk and
