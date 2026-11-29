@@ -29,20 +29,23 @@ import (
 
 // eventRow is one row of the events table, flattened from an Event body.
 type eventRow struct {
-	UID string
+	UID  string
+	Name string
 	// ResourceVersion is the event's own, and the fact the stamp moves on.
-	ResourceVersion string
-	InvolvedUID     string
-	InvolvedKind    string
-	InvolvedNS      string
-	InvolvedName    string
-	Type            string
-	Reason          string
-	Message         string
-	FirstSeen       int64
-	LastSeen        int64
-	Count           int
-	RawJSON         []byte
+	ResourceVersion     string
+	InvolvedUID         string
+	InvolvedKind        string
+	InvolvedNS          string
+	InvolvedName        string
+	Type                string
+	Reason              string
+	Message             string
+	FirstSeen           int64
+	LastSeen            int64
+	Count               int
+	ReportingController string
+	ReportingInstance   string
+	RawJSON             []byte
 }
 
 // extractEvent flattens an Event body into the events columns, normalising both the
@@ -57,7 +60,12 @@ func extractEvent(u *unstructured.Unstructured) (eventRow, error) {
 	if err != nil {
 		return eventRow{}, fmt.Errorf("%w: %w", errUnprojectable, err)
 	}
-	row := eventRow{UID: string(u.GetUID()), ResourceVersion: u.GetResourceVersion(), RawJSON: rawJSON}
+	row := eventRow{
+		UID:             string(u.GetUID()),
+		Name:            u.GetName(),
+		ResourceVersion: u.GetResourceVersion(),
+		RawJSON:         rawJSON,
+	}
 	if row.UID == "" {
 		return eventRow{}, fmt.Errorf("%w: event has empty UID", errUnprojectable)
 	}
@@ -79,6 +87,21 @@ func extractEvent(u *unstructured.Unstructured) (eventRow, error) {
 	if row.Message == "" {
 		row.Message, _, _ = unstructured.NestedString(u.Object, "note")
 	}
+
+	// events.k8s.io/v1 reports through reportingController and keeps core/v1's source as
+	// deprecatedSource.
+	row.ReportingController = firstString(u,
+		[]string{"reportingController"},
+		[]string{"reportingComponent"},
+		[]string{"source", "component"},
+		[]string{"deprecatedSource", "component"},
+	)
+	// The reporter's instance: the node for a kubelet, else the controller's own identity.
+	row.ReportingInstance = firstString(u,
+		[]string{"reportingInstance"},
+		[]string{"source", "host"},
+		[]string{"deprecatedSource", "host"},
+	)
 
 	// Take the first spelling PRESENT, so a genuine 0 is not read as absent; default to
 	// 1 only when none carries it.
@@ -105,6 +128,17 @@ func extractEvent(u *unstructured.Unstructured) (eventRow, error) {
 		row.FirstSeen = row.LastSeen
 	}
 	return row, nil
+}
+
+// firstString returns the first of the given fields that is a non-empty string ("" if
+// none).
+func firstString(u *unstructured.Unstructured, paths ...[]string) string {
+	for _, path := range paths {
+		if s, _, _ := unstructured.NestedString(u.Object, path...); s != "" {
+			return s
+		}
+	}
+	return ""
 }
 
 // firstParsedTime returns the first of the given fields that is present AND parses, as
@@ -139,6 +173,7 @@ func insertEventRow(ctx context.Context, st stmts, row eventRow, stamp writeStam
 		nullIfEmpty(row.Type), nullIfEmpty(row.Reason), nullIfEmpty(row.Message),
 		nullableInt64(row.FirstSeen), nullableInt64(row.LastSeen), row.Count, rawJSON, stamp.at,
 		row.ResourceVersion, stamp.seq,
+		nullIfEmpty(row.Name), nullIfEmpty(row.ReportingController), nullIfEmpty(row.ReportingInstance),
 	)
 	return err
 }

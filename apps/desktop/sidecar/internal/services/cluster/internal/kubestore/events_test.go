@@ -32,7 +32,7 @@ func TestExtractEventReadsTheCoreSpelling(t *testing.T) {
 
 	u := obj(map[string]any{
 		"apiVersion": "v1", "kind": "Event",
-		"metadata":       map[string]any{"uid": "ev-1"},
+		"metadata":       map[string]any{"uid": "ev-1", "name": "api-0.1879c2a4f3e1b2d0"},
 		"involvedObject": map[string]any{"uid": "pod-1", "kind": "Pod", "namespace": "prod", "name": "api-0"},
 		"type":           "Warning", "reason": "BackOff", "message": "restarting",
 		"count":          int64(3),
@@ -44,6 +44,7 @@ func TestExtractEventReadsTheCoreSpelling(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, "ev-1", row.UID)
+	assert.Equal(t, "api-0.1879c2a4f3e1b2d0", row.Name)
 	assert.Equal(t, "pod-1", row.InvolvedUID)
 	assert.Equal(t, "Pod", row.InvolvedKind)
 	assert.Equal(t, "prod", row.InvolvedNS)
@@ -289,4 +290,65 @@ func TestExtractEventReadsTheResourceVersion(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, "10", row.ResourceVersion)
+}
+
+// Core and events.k8s.io Events spell the source differently; the first spelling present
+// wins.
+func TestExtractEventReadsEachSpellingOfTheSource(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name      string
+		fields    map[string]any
+		component string
+		instance  string
+	}{
+		{"reportingController", map[string]any{"reportingController": "kubelet", "reportingInstance": "node-1"}, "kubelet", "node-1"},
+		{"reportingComponent", map[string]any{"reportingComponent": "kubelet"}, "kubelet", ""},
+		{"source", map[string]any{"source": map[string]any{"component": "kubelet", "host": "node-1"}}, "kubelet", "node-1"},
+		{"deprecatedSource", map[string]any{"deprecatedSource": map[string]any{"component": "kubelet", "host": "node-1"}}, "kubelet", "node-1"},
+		{"a controller's instance identity", map[string]any{
+			"reportingController": "deployment-controller", "reportingInstance": "kube-controller-manager-cp-1",
+		}, "deployment-controller", "kube-controller-manager-cp-1"},
+		{"the first spelling wins", map[string]any{
+			"reportingController": "kubelet", "reportingInstance": "node-1",
+			"source": map[string]any{"component": "scheduler", "host": "node-2"},
+		}, "kubelet", "node-1"},
+		{"none", map[string]any{}, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			row, err := extractEvent(bodyOf("v1", "Event", tc.fields))
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.component, row.ReportingController)
+			assert.Equal(t, tc.instance, row.ReportingInstance)
+		})
+	}
+}
+
+// The name and source are columns, so the events reads serve them without loading a body.
+func TestAnEventsNameAndSourceAreStoredAndRead(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	require.NoError(t, s.ApplyChange(ctx, eventsKind, watch.Added, obj(map[string]any{
+		"apiVersion": "v1", "kind": "Event",
+		"metadata": map[string]any{"uid": "ev-1", "name": "api-0.1879c2a4f3e1b2d0"},
+		"source":   map[string]any{"component": "kubelet", "host": "kind-worker2"},
+	})))
+
+	snapshot, _, err := s.EventsWithCursor(ctx)
+	require.NoError(t, err)
+	changes, err := s.EventChanges(ctx, 0)
+	require.NoError(t, err)
+
+	for _, rows := range [][]EventRow{snapshot, changes.Written} {
+		require.Len(t, rows, 1)
+		assert.Equal(t, "api-0.1879c2a4f3e1b2d0", rows[0].Name)
+		assert.Equal(t, "kubelet", rows[0].ReportingController)
+		assert.Equal(t, "kind-worker2", rows[0].ReportingInstance)
+	}
 }

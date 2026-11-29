@@ -89,6 +89,8 @@ type ClusterCachedDataKindCollectionWatchFrame struct {
 type ClusterCachedDataEvent struct {
 	// UID is the Event's own object UID — the stable identity a watch keys on.
 	UID string
+	// Name is the Event's own object name (empty if unset).
+	Name string
 	// Type is the event severity — conventionally Normal or Warning, but an open string
 	// (Kubernetes doesn't constrain Event.type), so it's passed through verbatim rather
 	// than bound to the closed EventType enum. Empty when the source Event omitted it.
@@ -111,6 +113,10 @@ type ClusterCachedDataEvent struct {
 	InvolvedKind      string
 	InvolvedNamespace string
 	InvolvedName      string
+	// ReportingController and ReportingInstance say what reported the event and which
+	// instance of it: the node for a kubelet (either may be empty).
+	ReportingController string
+	ReportingInstance   string
 }
 
 // ClusterCachedDataEventCollectionWatchFrame is one frame on a cache's events watch. Consumers key on
@@ -446,17 +452,20 @@ func toCachedDataKind(r kubestore.KindRow) ClusterCachedDataKind {
 // field resolver maps to null.
 func toCachedDataEvent(r kubestore.EventRow) ClusterCachedDataEvent {
 	return ClusterCachedDataEvent{
-		UID:               r.UID,
-		Type:              r.Type,
-		Reason:            r.Reason,
-		Message:           r.Message,
-		Count:             r.Count,
-		FirstSeen:         millisToTime(r.FirstSeen),
-		LastSeen:          millisToTime(r.LastSeen),
-		InvolvedUID:       r.InvolvedUID,
-		InvolvedKind:      r.InvolvedKind,
-		InvolvedNamespace: r.InvolvedNS,
-		InvolvedName:      r.InvolvedName,
+		UID:                 r.UID,
+		Name:                r.Name,
+		Type:                r.Type,
+		Reason:              r.Reason,
+		Message:             r.Message,
+		Count:               r.Count,
+		FirstSeen:           millisToTime(r.FirstSeen),
+		LastSeen:            millisToTime(r.LastSeen),
+		InvolvedUID:         r.InvolvedUID,
+		InvolvedKind:        r.InvolvedKind,
+		InvolvedNamespace:   r.InvolvedNS,
+		InvolvedName:        r.InvolvedName,
+		ReportingController: r.ReportingController,
+		ReportingInstance:   r.ReportingInstance,
 	}
 }
 

@@ -261,17 +261,20 @@ type ComplexityRoot struct {
 	}
 
 	ClusterCachedDataEvent struct {
-		Count             func(childComplexity int) int
-		FirstSeen         func(childComplexity int) int
-		InvolvedKind      func(childComplexity int) int
-		InvolvedName      func(childComplexity int) int
-		InvolvedNamespace func(childComplexity int) int
-		InvolvedUID       func(childComplexity int) int
-		LastSeen          func(childComplexity int) int
-		Message           func(childComplexity int) int
-		Reason            func(childComplexity int) int
-		Type              func(childComplexity int) int
-		UID               func(childComplexity int) int
+		Count               func(childComplexity int) int
+		FirstSeen           func(childComplexity int) int
+		InvolvedKind        func(childComplexity int) int
+		InvolvedName        func(childComplexity int) int
+		InvolvedNamespace   func(childComplexity int) int
+		InvolvedUID         func(childComplexity int) int
+		LastSeen            func(childComplexity int) int
+		Message             func(childComplexity int) int
+		Name                func(childComplexity int) int
+		Reason              func(childComplexity int) int
+		ReportingController func(childComplexity int) int
+		ReportingInstance   func(childComplexity int) int
+		Type                func(childComplexity int) int
+		UID                 func(childComplexity int) int
 	}
 
 	ClusterCachedDataEventCollectionWatchFrame struct {
@@ -2205,12 +2208,30 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ClusterCachedDataEvent.Message(childComplexity), true
+	case "ClusterCachedDataEvent.name":
+		if e.ComplexityRoot.ClusterCachedDataEvent.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataEvent.Name(childComplexity), true
 	case "ClusterCachedDataEvent.reason":
 		if e.ComplexityRoot.ClusterCachedDataEvent.Reason == nil {
 			break
 		}
 
 		return e.ComplexityRoot.ClusterCachedDataEvent.Reason(childComplexity), true
+	case "ClusterCachedDataEvent.reportingController":
+		if e.ComplexityRoot.ClusterCachedDataEvent.ReportingController == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataEvent.ReportingController(childComplexity), true
+	case "ClusterCachedDataEvent.reportingInstance":
+		if e.ComplexityRoot.ClusterCachedDataEvent.ReportingInstance == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataEvent.ReportingInstance(childComplexity), true
 	case "ClusterCachedDataEvent.type":
 		if e.ComplexityRoot.ClusterCachedDataEvent.Type == nil {
 			break
@@ -6590,6 +6611,8 @@ func (ec *executionContext) childFields_ClusterCachedDataEvent(ctx context.Conte
 	switch field.Name {
 	case "uid":
 		return ec.fieldContext_ClusterCachedDataEvent_uid(ctx, field)
+	case "name":
+		return ec.fieldContext_ClusterCachedDataEvent_name(ctx, field)
 	case "type":
 		return ec.fieldContext_ClusterCachedDataEvent_type(ctx, field)
 	case "reason":
@@ -6610,6 +6633,10 @@ func (ec *executionContext) childFields_ClusterCachedDataEvent(ctx context.Conte
 		return ec.fieldContext_ClusterCachedDataEvent_involvedNamespace(ctx, field)
 	case "involvedName":
 		return ec.fieldContext_ClusterCachedDataEvent_involvedName(ctx, field)
+	case "reportingController":
+		return ec.fieldContext_ClusterCachedDataEvent_reportingController(ctx, field)
+	case "reportingInstance":
+		return ec.fieldContext_ClusterCachedDataEvent_reportingInstance(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ClusterCachedDataEvent", field.Name)
 }
@@ -12799,6 +12826,29 @@ func (ec *executionContext) fieldContext_ClusterCachedDataEvent_uid(_ context.Co
 	return graphql.NewScalarFieldContext("ClusterCachedDataEvent", field, false, false, "String")
 }
 
+func (ec *executionContext) _ClusterCachedDataEvent_name(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataEvent) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataEvent_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataEvent_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataEvent", field, false, false, "String")
+}
+
 func (ec *executionContext) _ClusterCachedDataEvent_type(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataEvent) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -13026,6 +13076,52 @@ func (ec *executionContext) _ClusterCachedDataEvent_involvedName(ctx context.Con
 	)
 }
 func (ec *executionContext) fieldContext_ClusterCachedDataEvent_involvedName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataEvent", field, false, false, "String")
+}
+
+func (ec *executionContext) _ClusterCachedDataEvent_reportingController(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataEvent) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataEvent_reportingController(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ReportingController, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataEvent_reportingController(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataEvent", field, false, false, "String")
+}
+
+func (ec *executionContext) _ClusterCachedDataEvent_reportingInstance(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataEvent) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataEvent_reportingInstance(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ReportingInstance, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataEvent_reportingInstance(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ClusterCachedDataEvent", field, false, false, "String")
 }
 
@@ -31832,6 +31928,11 @@ func (ec *executionContext) _ClusterCachedDataEvent(ctx context.Context, sel ast
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "name":
+			out.Values[i] = ec._ClusterCachedDataEvent_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "type":
 			out.Values[i] = ec._ClusterCachedDataEvent_type(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -31879,6 +31980,16 @@ func (ec *executionContext) _ClusterCachedDataEvent(ctx context.Context, sel ast
 			}
 		case "involvedName":
 			out.Values[i] = ec._ClusterCachedDataEvent_involvedName(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "reportingController":
+			out.Values[i] = ec._ClusterCachedDataEvent_reportingController(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "reportingInstance":
+			out.Values[i] = ec._ClusterCachedDataEvent_reportingInstance(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

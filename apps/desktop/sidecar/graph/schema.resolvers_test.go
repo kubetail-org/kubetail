@@ -1230,6 +1230,26 @@ func TestAnAbsentTimestampSerializesAsNull(t *testing.T) {
 	assert.Contains(t, frame.data, `"lastSeen":"2026-08-30T12:00:00Z"`)
 }
 
+// An event serves its own name and its source beside the involved object's identity.
+func TestACachedEventServesItsNameAndSource(t *testing.T) {
+	svc := newFakeClusterService(clusterFixtures())
+	svc.dataEvents = map[cluster.ClusterID][]cluster.ClusterCachedDataEvent{
+		"1": {{UID: "e-1", Name: "api-0.1879c2a4f3e1b2d0", ReportingController: "kubelet", ReportingInstance: "kind-worker2"}},
+	}
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{ClusterSvc: svc, Auth: newFakeAuth(oauth.Identity{})}))
+	t.Cleanup(srv.Close)
+
+	resp := openSSESubscription(t, srv.URL, "",
+		`subscription { clusterCachedDataEventCollectionWatch(id: "1", cacheID: "1") { event { name reportingController reportingInstance } } }`)
+	defer resp.Body.Close()
+
+	frame := testutil.Recv(t, sseEvents(t, resp), "the first frame")
+
+	assert.Contains(t, frame.data, `"name":"api-0.1879c2a4f3e1b2d0"`)
+	assert.Contains(t, frame.data, `"reportingController":"kubelet"`)
+	assert.Contains(t, frame.data, `"reportingInstance":"kind-worker2"`)
+}
+
 // --- Chat ---
 
 // The cluster service's named errors reach the client as codes the same way: an id

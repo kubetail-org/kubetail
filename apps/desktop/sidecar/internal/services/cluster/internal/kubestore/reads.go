@@ -122,7 +122,9 @@ func scanKinds(ctx context.Context, st stmts, namespace string) ([]KindRow, erro
 // deliberately not read: nothing serves it.
 type EventRow struct {
 	// UID is the Event's own object UID — the watch key.
-	UID     string
+	UID string
+	// Name is the Event's own object name.
+	Name    string
 	Type    string
 	Reason  string
 	Message string
@@ -136,6 +138,9 @@ type EventRow struct {
 	InvolvedKind string
 	InvolvedNS   string
 	InvolvedName string
+	// What reported the event and on which host; either may be empty.
+	ReportingController string
+	ReportingInstance   string
 }
 
 // EventsWithCursor reads every cached event, newest first, beside the position it is current
@@ -192,6 +197,7 @@ func scanEvents(ctx context.Context, st stmts, id stmtID, args ...any) ([]EventR
 		if err := rows.Scan(
 			&r.UID, &r.Type, &r.Reason, &r.Message, &r.Count,
 			&r.FirstSeen, &r.LastSeen, &r.InvolvedUID, &r.InvolvedKind, &r.InvolvedNS, &r.InvolvedName,
+			&r.Name, &r.ReportingController, &r.ReportingInstance,
 		); err != nil {
 			return nil, err
 		}
