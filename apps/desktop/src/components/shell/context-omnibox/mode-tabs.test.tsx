@@ -99,7 +99,7 @@ describe('ModeTabs', () => {
     expect(screen.getByRole('link', { name: 'Chat' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Chat' })).toHaveAttribute('data-status', 'active');
     expect(screen.getByRole('link', { name: 'Chat' })).toHaveClass(
-      'data-[status=active]:bg-background',
+      'data-[status=active]:bg-segment-active',
       'data-[status=active]:text-foreground',
       'data-[status=active]:shadow-pill',
     );

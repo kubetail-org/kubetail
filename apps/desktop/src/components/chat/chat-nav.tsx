@@ -51,11 +51,11 @@ import { ChatDeleteDialog } from './chat-delete-dialog';
 import { ChatRenameBox } from './chat-rename-box';
 
 // The highlight sits on the row, not the link, so it runs under the actions button.
-// Hover is half the active row's tint, and leaves the active row alone.
+// Hover is a neutral lift, so it never reads as the active row's blue, and leaves the active row alone.
 const ROW =
   'group/row flex items-center rounded-md text-muted-foreground transition-colors ' +
-  'hover:text-foreground not-has-data-[status=active]:hover:bg-sidebar-accent/50 ' +
-  'has-data-[status=active]:bg-sidebar-accent has-data-[status=active]:text-foreground';
+  'hover:text-foreground not-has-data-[status=active]:hover:bg-sidebar-hover ' +
+  'has-data-[status=active]:bg-sidebar-accent has-data-[status=active]:text-sidebar-accent-foreground';
 const ROW_LINK = 'flex min-w-0 flex-1 items-center gap-1 py-1.5 pr-1 pl-2 text-left text-sm';
 const NOTE = 'px-2 py-1 text-xs text-muted-foreground';
 

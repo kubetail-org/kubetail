@@ -23,13 +23,13 @@ import { Link } from '@tanstack/react-router';
 import { LayoutDashboard, MessageCircle } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
-import { APP_BAR_CAPSULE_CLASS } from '@/lib/control-style';
+import { APP_BAR_TRACK_CLASS } from '@/lib/control-style';
 
 const TAB_CLASS = cn(
   'flex size-7 items-center justify-center rounded-full',
   'text-foreground/50 hover:text-foreground',
   'transition-[width,background-color,color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
-  'data-[status=active]:w-10 data-[status=active]:bg-background data-[status=active]:text-foreground data-[status=active]:shadow-pill',
+  'data-[status=active]:w-10 data-[status=active]:bg-segment-active data-[status=active]:text-foreground data-[status=active]:shadow-pill',
 );
 
 function Tab({
@@ -56,7 +56,7 @@ function Tab({
 // The omnibox lays the track out and gives it its hit area.
 export function ModeTabs({ className }: { className?: string }) {
   return (
-    <nav aria-label="View" className={cn(APP_BAR_CAPSULE_CLASS, 'gap-0', className)}>
+    <nav aria-label="View" className={cn(APP_BAR_TRACK_CLASS, 'gap-0 bg-muted', className)}>
       {/* The speech bubble's tail weighs it down; lifting it half a pixel centres it by eye. */}
       <Tab to="/chat" label="Chat" icon={MessageCircle} className="pb-px" />
       <Tab to="/dashboard" label="Dashboard" icon={LayoutDashboard} />

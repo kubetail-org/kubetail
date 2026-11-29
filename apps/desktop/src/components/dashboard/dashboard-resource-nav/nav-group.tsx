@@ -34,7 +34,7 @@ export function NavGroup({ label, open, onToggle, count, active = false }: NavGr
       onClick={onToggle}
       aria-expanded={open}
       data-active={active}
-      className={`flex min-h-6 w-full items-center gap-1.5 rounded-md py-0.5 pr-2 pl-1 text-left text-[13px] font-medium text-sidebar-foreground transition-colors hover:bg-sidebar-accent/50 ${SELECTED}`}
+      className={`flex min-h-6 w-full items-center gap-1.5 rounded-md py-0.5 pr-2 pl-1 text-left text-[13px] font-medium text-sidebar-foreground transition-colors not-data-[active=true]:hover:bg-sidebar-hover not-data-[active=true]:hover:text-foreground ${SELECTED}`}
     >
       <ChevronRight className={`size-3.5 shrink-0 transition-transform ${open ? 'rotate-90' : ''}`} aria-hidden />
       <span className="truncate">{label}</span>

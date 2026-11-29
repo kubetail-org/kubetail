@@ -18,14 +18,18 @@
 // components the bar imports: the omnibox and the window's caption buttons. They sit outside
 // `app-bar/`, so neither has to import the folder that imports it.
 
-// Hover is a wash over the bar's own tint rather than the library's fixed `bg-muted`. The
-// `dark:` form is needed too: `ghost` carries its own `dark:hover:bg-muted/50`, which
+// Hover and press are washes over the bar's own tint rather than the library's fixed `bg-muted`.
+// The `dark:` form is needed too: `ghost` carries its own `dark:hover:bg-muted/50`, which
 // tailwind-merge only replaces with a class in the same variant chain.
-export const APP_BAR_HOVER_CLASS = 'hover:bg-app-bar-hover dark:hover:bg-app-bar-hover';
+export const APP_BAR_HOVER_CLASS =
+  'hover:bg-app-bar-hover dark:hover:bg-app-bar-hover active:bg-app-bar-pressed dark:active:bg-app-bar-pressed';
 
-// The muted, round 32px track that groups related controls in the app bar: its button
-// capsules and the omnibox's mode tabs.
-export const APP_BAR_CAPSULE_CLASS = 'flex h-8 items-center gap-0.5 rounded-full bg-muted p-0.5';
+// The round 32px shape that groups related controls in the app bar. It carries no fill:
+// a capsule is raised above the bar, the mode tabs' track is sunk into it.
+export const APP_BAR_TRACK_CLASS = 'flex h-8 items-center gap-0.5 rounded-full p-0.5';
+
+// A raised group of app-bar buttons.
+export const APP_BAR_CAPSULE_CLASS = `${APP_BAR_TRACK_CLASS} bg-app-bar-capsule`;
 
 // The look of the controls at the top of the left sidebar: New chat and both search
 // boxes. The fill and the border are the chat composer's, so they stay opaque on the
