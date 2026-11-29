@@ -592,14 +592,16 @@ lint-repo-md: ## Check local paths and anchors in every Markdown file, and every
 # their `run:` blocks; zizmor audits them against .github/ci-config/zizmor.yml.
 # zizmor's online audits run only when GH_TOKEN is set, as in CI. tools/go.mod
 # pins actionlint. tools/cicallers checks that ci.yml, coverage.yml and
-# stress.yml call every area workflow beside them.
-lint-repo-yaml: ## Lint every YAML file, then the workflows with actionlint, zizmor and cicallers
+# stress.yml call every area workflow beside them, and tools/cisteps that each
+# of their steps runs make or says why not.
+lint-repo-yaml: ## Lint every YAML file, then the workflows with actionlint, zizmor, cicallers and cisteps
 	uv tool run yamllint@1.38.0 --strict .
 	sc=$$(command -v shellcheck) || { echo "shellcheck not found" >&2; exit 1; }; \
 		cd tools && SHELLCHECK_OPTS="--severity=warning --exclude=SC2155" \
 		go tool actionlint -shellcheck "$$sc" -config-file ../.github/ci-config/actionlint.yaml
 	uv tool run zizmor@1.31.1 --config .github/ci-config/zizmor.yml .
 	cd tools && go run ./cicallers ../.github/workflows
+	cd tools && go run ./cisteps ../.github/workflows
 
 # scripts/check-toolchain-versions.sh
 lint-repo-toolchains: ## Check the Dockerfiles' golang, node and rust images, and the desktop's Rust and pnpm pins, match CI's versions
