@@ -1,0 +1,230 @@
+# Keep deleted objects and their history
+
+Step 1 of [object history](README.md). Answers [#1722](https://github.com/kubetail-org/kubetail/issues/1722).
+
+## Summary
+
+When an object is deleted, the cache deletes its history with it. That loses the history most worth asking about: the crash-looping Pod a rollout replaced, the Pod evicted from a node, the Pod of a failed Job.
+
+This step keeps it. A deleted object leaves one row in a new `deleted_objects` table: what it was and when the cache saw it go. Its history rows stay, and they go when that row goes.
+
+The chat model's SQL tool, KubeQuery, can then answer "what happened to the Pod that was here an hour ago?".
+
+## How it works
+
+**1. Every row deleted from `objects` leaves a row.** The row holds its uid, kind, namespace, name, controller owner, node, creation time, and the position and time of the delete. Core Events are not in `objects`: they have their own table and delete paths, and leave nothing.
+
+**2. The histories are not deleted with the object.** They stay, keyed by the same uid.
+
+**3. A history row's uid is always in `objects` or in `deleted_objects`.** Nothing else keeps a history row reachable, so this is the invariant every writer and the janitor hold.
+
+**4. A deleted object's history lives as long as its row.** When the janitor trims a `deleted_objects` row, it deletes that uid's history in the same transaction.
+
+**5. The last body is kept for a top-level object only.** A top-level object has no controller owner: a Deployment, a ConfigMap, a NetworkPolicy, a bare Pod. Its body exists nowhere else. The body of a controlled object, such as a ReplicaSet's Pod, is not kept: a busy cluster deletes thousands a day. Its owner's template is the closest record of its spec. The template lacks what was added to the Pod itself, such as a container an admission webhook injected or the node it ran on. A body larger than 64 KiB compressed is not kept either.
+
+**6. `at` is when the cache saw the object go, and `relisted` says how.** A delete the watch delivered has `relisted = 0`. One a relist found, because the object was missing from the list, has `relisted = 1`: the object went at some time since the cache last listed its kind, and `seq` does not order it against rows of other kinds.
+
+**7. A uid that comes back starts again.** A relist can prune an object the cluster still has: the relist writer skips a body it cannot project, and the sweep that follows prunes the row it held. A later list can return it. Writing such an object deletes its `deleted_objects` row and the history kept under its uid, and then writes it as a new object. The delete the cache recorded was wrong, so what happened in between cannot be described: a condition that went away in the gap would have no row to say so. Its histories then hold what a new object's hold.
+
+### What is not kept
+
+The tables that hold an object's current state are still deleted with it: `labels`, `containers`, `conditions`, `refs`, `selectors`, `selector_terms` and `owner_refs`. A deleted object has no current state.
+
+### Answers to the issue's questions
+
+1. **What is kept?** The columns in rule 1, and the last body of a top-level object (rule 5).
+2. **Where?** A table of its own. A mark on the `objects` row would change every statement that reads `objects`, and the `kind_counts` triggers.
+3. **How long?** `HistoryTTL` from the delete, 30 days, or until the count limit trims it. Its history ages out in full with it (rule 4). Until then a history keeps its newest row, as a live object's does, with the exception a live object's has: a history that ends in a removed phase or condition older than `HistoryTTL` goes whole.
+4. **How much can it grow?** At most `DeletedObjectsMax` rows, 50,000. `HistoryMaxRows` bounds each history, and one object has several: a Pod has one for its phase, one per condition type and one per container. So a deleted Pod with five conditions and three containers can hold 900 history rows, though a healthy one holds a few dozen. Kept bodies have a budget of their own, `DeletedBodiesMaxBytes`, 64 MiB: without one, 50,000 bodies of 64 KiB would pass the cache's 2 GiB limit alone. `Retention.SizeLimit` counts all of it as it counts everything in the file. Task 4 measures real sizes.
+5. **`ClearKind` and a cache clear?** `ClearKind` removes everything the cache holds of the kind: its live objects, its `deleted_objects` rows, and the history of both. It writes no `deleted_objects` rows, since clearing is not a deletion in the cluster. It has two callers, the user's clear of a kind and the teardown of a kind that is no longer mirrored, and it does the same for both: after a user's clear, no body or history of that kind can be read. Its scope stays one `(api_version, kind)`, so tearing down a version that is no longer served leaves the rows already written under the new one. A cache clear removes the file.
+6. **How does KubeQuery show it?** A `deleted_objects` view. The history views include a deleted object's rows. The prompt says a deleted object is not live.
+7. **Redaction.** The body kept is the stored body, copied as it is. It was redacted when it was written.
+
+## The schema
+
+One column is added to `objects`:
+
+```sql
+    owner_uid  TEXT,   -- its controller owner, from its own metadata.ownerReferences; NULL for none
+```
+
+The upsert writes it with the row. `owner_refs` cannot stand in for it: deleting an owner deletes the edges into it, so a ReplicaSet deleted before its Pod would leave the Pod looking top-level.
+
+```sql
+CREATE TABLE deleted_objects (
+    uid         TEXT PRIMARY KEY,
+    api_version TEXT NOT NULL,
+    kind        TEXT NOT NULL,
+    namespace   TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    owner_uid   TEXT,               -- its controller owner; NULL for a top-level object
+    node_name   TEXT,               -- a Pod's node
+    created_at  INTEGER NOT NULL,
+    seq         INTEGER NOT NULL,   -- the delete's write position
+    at          INTEGER NOT NULL,   -- when the cache saw it go
+    relisted    INTEGER NOT NULL,   -- 1 when a relist found it missing; see rule 6
+    raw_json    BLOB                -- the last body, as objects.raw_json held it; see rule 5
+) STRICT;
+CREATE INDEX deleted_objects_ns_kind_name ON deleted_objects(namespace, kind, name);
+CREATE INDEX deleted_objects_seq          ON deleted_objects(seq);
+CREATE INDEX deleted_objects_at           ON deleted_objects(at);
+```
+
+`seq` is from the same counter as `objects.write_seq` and the histories. It is the order the cache wrote things: a delete with a higher `seq` than a status change was written after the cache recorded that change, which is not always the order they happened.
+
+KubeQuery's `objects` view reads its `owner_uid` from the new column, not from `owner_refs`, so the view and the delete statements give one answer for an object's controller. The `owners` and `ancestors` views, the monitor's walk and the log resolution keep reading `owner_refs`. Those are the edges the cache holds, and an edge can name an owner the cache does not hold: the views return it as it is, and the monitor checks that its target is live.
+
+## Deleting an object
+
+Each delete path already copies the doomed rows into `deletes` before it deletes them (`logDeletes`). The `deleted_objects` row is written beside it, in one statement per path that carries the path's own predicate. It reads the object's own row and nothing else, so it does not matter what was deleted before it.
+
+```sql
+-- stmtRecordDeletedObject: ?1 seq, ?2 at, ?3 the body size limit, ?4 uid
+INSERT OR REPLACE INTO deleted_objects (
+  uid, api_version, kind, namespace, name, owner_uid, node_name, created_at, seq, at, relisted, raw_json)
+SELECT o.uid, o.api_version, o.kind, o.namespace, o.name, o.owner_uid, o.node_name, o.created_at, ?1, ?2, 0,
+       CASE WHEN o.owner_uid IS NULL AND length(o.raw_json) <= ?3 THEN o.raw_json END
+FROM objects o
+WHERE o.uid = ?4
+```
+
+- **`deleteObjectRow`** runs it for a watch delete.
+- **`sweepObjects`** runs its own, `stmtRecordSweptObjects`, with the relist prune's predicate and `relisted = 1`.
+- **`ClearKind`** runs neither. Its history statements clear the uids of the kind in `objects` and in `deleted_objects`, and `stmtClearDeletedObjectsOfKind` then deletes the kind's `deleted_objects` rows.
+- **`at` is `stamp.wall`**, the clock as read, as in the histories.
+
+`cascadeTables` loses its three history entries. The statements they named stay: the janitor runs the by-uid-list ones (rule 4).
+
+`insertObjectRow` gets one statement on its full-write path, `stmtReviveObject`: `DELETE FROM deleted_objects WHERE uid = ?` (rule 7). When it deletes a row, the uid's history is deleted by the by-uid statements before the history statements run. The unchanged-body path does not run it.
+
+## Limits
+
+Two settings are added to `Retention`.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `HistoryTTL` | 30 days | A `deleted_objects` row older than this is removed. |
+| `DeletedObjectsMax` | 50,000 | The table keeps at most this many rows, newest by `seq`. Zero keeps all. |
+| `DeletedBodiesMaxBytes` | 64 MiB | The kept bodies sum to at most this, by `length(raw_json)`, the compressed size. Past it the oldest bodies by `seq` are set to NULL, and their rows stay. Zero keeps all. It holds after a run of the limits: between runs the sum can pass it, and the file also holds SQLite's own overhead. |
+
+All three run with the history limits, once per `HistorySweepInterval`. The first two remove rows in batches, and one batch is one transaction: delete the `deleted_objects` rows, take their uids from `RETURNING`, and run each history's by-uid-list delete on them.
+
+The existing history limits do not change, and apply to a deleted object's histories as to a live one's. The age limit keeps the newest row of each history, so a deleted object's last known state stays readable until its `deleted_objects` row goes. The end limit still removes a history whose newest row records a removed phase or condition older than `HistoryTTL`.
+
+## KubeQuery
+
+### The `deleted_objects` view
+
+| Column | |
+| --- | --- |
+| `uid`, `kind`, `namespace`, `name`, `owner_uid`, `node_name`, `created_at` | as stored |
+| `api_version`, `api_group`, `version` | split as in `objects` |
+| `seq` | the delete's position |
+| `deleted_at` | the stored `at` |
+| `relisted` | as stored |
+| `body` | `body(raw_json)`; null for a controlled object |
+
+The history views do not change. They now return a deleted object's rows too.
+
+### Prompt
+
+The prompt must tell the model the following.
+
+- A deleted object is in `deleted_objects`, not in `objects`. It is not live: never report it as running.
+- A history row's `uid` is in one of the two. Join `deleted_objects` to read the history of an object that is gone.
+- A deleted object's history ends at its last row. The object went by `deleted_at`, which is when the cache saw it go. With `relisted` 1 the cache found it missing after a gap: when it went, and whether that was before or after a change to another kind, is unknown.
+- `events` names an object by `involved_uid`, which matches `deleted_objects.uid`.
+- `body` is kept only for an object with no controller owner, and the oldest are dropped when they pass a size budget, so it can be null for any row. For a deleted Pod, its owner's template is the closest record of its spec. It lacks what was added to the Pod itself, such as an injected container. `container_status_history` names the containers the Pod really had, and their images.
+- A deleted object has no rows in `labels`, `containers`, `conditions`, `refs`, `owners` or `ancestors`. Its `owner_uid` is its controller, which may itself be in `deleted_objects`.
+- Deleted objects are kept 30 days, and the newest 50,000. Each of an object's histories keeps about 100 rows: one per condition type and one per container, so an object can have several hundred.
+
+## Tasks
+
+Build these in order. After each one, the checks must pass.
+
+1. **Keep the row and the history.** Add `objects.owner_uid` and the table, `stmtRecordDeletedObject`, `stmtRecordSweptObjects`, `stmtReviveObject` and `stmtClearDeletedObjectsOfKind`. Remove the history entries from `cascadeTables`, and widen `ClearKind`'s history statements to the kind's deleted objects. Add a test helper that asserts rule 3, and call it from the delete, prune and `ClearKind` tests. These land together: a history row with no `deleted_objects` row is unreachable.
+2. **Limits.** Add `Retention.DeletedObjectsMax` and `DeletedBodiesMaxBytes`, the age, count and body statements, and the history cascade.
+3. **The view**, with the prompt, its copies and the notes. Point the `objects` view's `owner_uid` at the column.
+4. **Measure and document.**
+   - Run `BenchmarkWriteAPodPage` on `main` and on the branch, for the cost of `stmtReviveObject`. If a page takes more than 5% longer, stop and raise it on the `wip/object-history` PR.
+   - Add a benchmark of a relist prune that deletes a page of Pods.
+   - Add a benchmark of one limits run on a cache with 50,000 deleted objects and nothing to trim, and one of a run that trims a full batch with its history. Both hold the cache's one writer: state how long.
+   - Measure, on a real cluster's objects, the bytes a deleted Pod and its history hold on disk, and the bytes a mixed sample holds: Pods with no body beside top-level objects with theirs. If 50,000 deleted objects of that mix pass 5% of `SizeLimit`, lower the defaults and say so in the PR.
+   - Write the numbers, the view and example queries in `apps/desktop/docs/notes/kubequery.md`.
+
+## Done when
+
+**The row**
+
+- A watch delete and a relist prune each leave one row, with the object's identity, node, creation time and controller owner.
+- **Parent first.** A ReplicaSet is deleted in one transaction and its Pod in a later one. The Pod's row has the ReplicaSet as `owner_uid` and no body. The same holds when a relist prune takes the ReplicaSet's kind before the Pod's.
+- Between the two deletes, while the Pod is still live, KubeQuery's `objects` view returns the ReplicaSet's uid as the Pod's `owner_uid`.
+- A deleted core Event leaves no row.
+- A top-level object's row has its last body. A controlled object's row and an oversized body's row have none.
+- A Secret's kept body has `[redacted]` for every value.
+- A watch delete's row has `relisted = 0`, and a relist prune's has 1.
+- `ClearKind` leaves no row for the objects it clears.
+- An object whose `api_version` moved leaves no row.
+
+**The history**
+
+- After a watch delete and after a relist prune, the object's rows in each history remain, and its rows in `labels`, `containers`, `conditions`, `refs` and `owner_refs` are gone.
+- After `ClearKind`, nothing of the kind can be read: its live objects, the `deleted_objects` rows and kept bodies of objects of that kind deleted earlier, and the history of both are gone. Another kind's rows are not touched.
+- The same holds through each caller: the user's clear of a kind (`CachedKinds().Clear`) and the teardown of a kind that is no longer mirrored.
+- After every test that deletes, each history row's uid is in `objects` or `deleted_objects`.
+
+**Coming back**
+
+- An object pruned and then written again unchanged has no `deleted_objects` row, and each history holds exactly the rows a new object's holds: one per thing present, at the write's `seq`, and none from before the prune.
+- An object that had a condition before the prune and comes back without it has no row for that condition.
+
+**Limits**
+
+- A row older than `HistoryTTL` is removed with every history row of its uid. A newer one is not touched.
+- Past `DeletedObjectsMax`, the oldest rows by `seq` go, with their history.
+- A zero `HistoryTTL` removes none by age. A zero `DeletedObjectsMax` removes none by count.
+- Neither runs on a sweep that a write started, or within `HistorySweepInterval` of its last run.
+- A deleted object's histories keep their newest row past `HistoryTTL` until its `deleted_objects` row goes, but one whose newest row records a removed phase or condition older than `HistoryTTL` goes whole.
+- Past `DeletedBodiesMaxBytes`, the oldest bodies are NULL and their rows and history remain. A zero keeps every body.
+
+**KubeQuery**
+
+- A query joins `deleted_objects` to `container_status_history` and to `events`, and reads a deleted Pod's last container states and its events.
+- KubeQuery's views, prompt, prompt copies and notes describe the view.
+
+**Checks**
+
+- `make lint-desktop vet-desktop test-desktop` passes.
+- `make cover-desktop` reports no uncovered changed line.
+
+## Risks
+
+- **The cache grows.** The count limit bounds the deleted objects, not their history rows: a deleted Pod has a history per condition type and per container, each of up to 100 rows. Task 4 measures the usual case and sets the default from it.
+- **A cache over `SizeLimit` pauses its sync.** Nothing evicts history to make room. If measurement shows deleted objects can fill the file, that eviction is work of its own.
+- **A revived object loses its earlier history.** Rule 7 says why and when: a relist skipped a body it could not project, and a later one could.
+- **A deleted controlled object's spec is not kept.** Its owner's template is the closest record. It lacks what was added to the Pod itself, and the owner may have changed since. Step 2 records how the owner changed.
+- **The janitor's limits hold the writer longer.** Batches bound each hold.
+
+## Related work
+
+- [#1721](https://github.com/kubetail-org/kubetail/issues/1721) sets one rule for naming the columns that point at an object. This step follows today's names.
+- The `deletes` log does not change. It serves the watch cursors and is kept for an hour.
+
+## Not in scope
+
+- Showing deleted objects in the dashboard.
+- Keeping a deleted object's labels, containers or references.
+- Keeping a controlled object's last body.
+- Evicting history when the cache is over its size limit.
+
+## When it lands
+
+The landing PR does the following for this step.
+
+- **Writes a new ADR** in `apps/desktop/docs/adr/`. It records why a deleted object is a row of its own table and not a mark on `objects`, why its history lives as long as that row, why only a top-level object keeps its body and what its owner's template cannot say, why `ClearKind` removes a kind's deleted objects too, what `relisted` marks, why an object's controller is a column of its own row, why a uid that comes back starts again, and how the count and body limits were chosen.
+- **Updates `apps/desktop/sidecar/internal/services/cluster/CLAUDE.md`**, in *The store*: every delete writes `deleted_objects` before the cascade; a history row's uid is in `objects` or `deleted_objects`; a new history table is cleared in `ClearKind`, for the kind's live and deleted objects, and in the janitor's cascade, not in `cascadeTables`. If the guide goes over its byte budget, raise the budget and say why in the commit.
+- **Updates `apps/desktop/docs/persisted-data.md`**: the cluster cache's row cites `TestConditionsAndHistoryGoWithTheirObject`, which this step replaces. Name the tests that pin the new rule.
+- **Updates `apps/desktop/docs/security-model.md`**: a deleted object's last body stays in the cache file for up to 30 days, redacted as a live one is.
+- **Updates `apps/desktop/docs/notes/kubequery.md`**: the view, the example queries and the measurements.
+- **Updates the comments in `0001_init.sql`**: the histories' comment says a history is deleted with its object.
+- **Deletes this spec**, removes its row from the sequence's README, and closes #1722.
