@@ -226,12 +226,10 @@ test_changed() {
   [[ "$output" == *"Skipped bats: no changed script has a bats file."* ]]
 }
 
-@test "repo runs the stress tool's test on a change to it" {
-  command -v go >/dev/null || skip "needs go"
-  printf 'package main\n\nfunc main() {}\n' >"$repo/scripts/stress.go"
-  printf 'package main\n\nimport "testing"\n\nfunc TestOK(t *testing.T) {}\n' >"$repo/scripts/stress_test.go"
+@test "repo leaves the stress tool's test to make test-tools" {
+  touch "$repo/scripts/stress.go"
   commit_to_main
   test_changed repo scripts/stress.go
   [ "$status" -eq 0 ]
-  [[ "$output" == *"→ go test scripts/stress.go scripts/stress_test.go"$'\n'"ok  "* ]]
+  [[ "$output" != *"go test"* ]]
 }

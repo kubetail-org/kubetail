@@ -133,7 +133,7 @@ vet_changed() {
   vet_changed desktop apps/desktop/src-tauri/src/lib.rs
   [ "$status" -eq 0 ]
   [[ "$output" != *"built the sidecar"* ]]
-  [[ "$output" == *"→ cd apps/desktop/src-tauri && cargo clippy --all-targets -- -D warnings"$'\n'"ran cargo clippy --all-targets -- -D warnings in apps/desktop/src-tauri"* ]]
+  [[ "$output" == *"→ cd apps/desktop/src-tauri && cargo clippy --all --all-targets -- -D warnings"$'\n'"ran cargo clippy --all --all-targets -- -D warnings in apps/desktop/src-tauri"* ]]
   [[ "$output" != *"→ go -C apps/desktop/sidecar vet"* ]]
 }
 
@@ -149,7 +149,7 @@ vet_changed() {
   sidecar
   vet_changed desktop-host apps/desktop/src-tauri/src/lib.rs apps/desktop/sidecar/internal/p/p.go
   [ "$status" -eq 0 ]
-  [[ "$output" == *"→ cd apps/desktop/src-tauri && cargo clippy --all-targets -- -D warnings"* ]]
+  [[ "$output" == *"→ cd apps/desktop/src-tauri && cargo clippy --all --all-targets -- -D warnings"* ]]
   [[ "$output" != *"go -C apps/desktop/sidecar vet"* ]]
   [[ "$output" != *"tsc"* ]]
 }
@@ -183,11 +183,11 @@ vet_changed() {
 @test "a Go area names the passes it leaves to CI" {
   workspace
   vet_changed libs libs/go-common/b/b.go
-  [[ "$output" == *"Skipped staticcheck, which FULL=1 runs, and the other platforms, which CI runs."* ]]
+  [[ "$output" == *"Skipped staticcheck, which make staticcheck-libs runs, and the other platforms, which CI runs."* ]]
 }
 
 @test "desktop names the passes it leaves to CI" {
   sidecar
   vet_changed desktop apps/desktop/sidecar/internal/p/p.go
-  [[ "$output" == *"Skipped the sidecar's debug, livecache and liveswitch tags, staticcheck and check-sidecar-deps.sh, which FULL=1 runs, and the other platforms, which CI runs."* ]]
+  [[ "$output" == *"Skipped the sidecar's debug, livecache and liveswitch tags and check-sidecar-deps.sh, which FULL=1 runs, staticcheck, which make staticcheck-desktop-sidecar runs, and the other platforms, which CI runs."* ]]
 }
