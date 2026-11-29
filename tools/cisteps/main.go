@@ -16,10 +16,10 @@
 // stress-*.yml workflow that runs a script runs make or one of the repo's
 // scripts, so the Makefile and scripts/ are the one record of what CI checks.
 // A step passes when each line of its script is a make command or a
-// `bash scripts/<name>.sh` command, after any VAR=value assignments, chained
-// to nothing. A value may be quoted; a line with a comment fails, so a
-// comment goes above the step. A step that must run something else carries a marker, with its
-// reason, among the comments above its first key:
+// `bash scripts/<name>.sh` command, after any unquoted VAR=value
+// assignments, with nothing chained to it and no comment after it. A step
+// that must run something else carries a marker, with its reason, among the
+// comments above its first key:
 //
 //	# ci-inline: runs the image this job just built
 //
@@ -44,9 +44,9 @@ import (
 var patterns = []string{"ci-*.yml", "coverage-*.yml", "stress-*.yml"}
 
 var (
-	// A bare value takes no quote, so a quoted value is matched whole and a
-	// word inside it is never read as the command.
-	commandLine = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*=('[^']*'|"[^"]*"|[^\s'"]*)\s+)*(make|bash scripts/[A-Za-z0-9_-]+\.sh)(\s|$)`)
+	// An assigned value takes no quote, so no word inside one can pass as the
+	// command.
+	commandLine = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*=[^\s'"]*\s+)*(make|bash scripts/[A-Za-z0-9_-]+\.sh)(\s|$)`)
 	marker      = regexp.MustCompile(`^#\s*ci-inline:(.*)$`)
 )
 
