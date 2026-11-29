@@ -191,26 +191,39 @@ Kubetail API をインストールしたユーザーは、ノードレベルの�
 
 ### リポジトリ構成
 
-このモノレポには次のモジュールが含まれています:
+このモノレポはコンポーネントごとに 1 つのフォルダーを持ちます:
 
-* Kubetail CLI ([modules/cli](../modules/cli))
-* Kubetail Cluster API ([modules/cluster-api](../modules/cluster-api))
-* Kubetail Cluster Agent ([crates/cluster_agent](../crates/cluster_agent))
-* Kubetail Dashboard ([modules/dashboard](../modules/dashboard))
+* [apps/web](../apps/web): Dashboard UI（React のシングルページアプリ）
+* [dashboard](../dashboard): Dashboard のバックエンド。UI と、Kubernetes API の上の GraphQL API を提供します
+* [cli](../cli): `kubetail` CLI
+* [cluster/api](../cluster/api): Cluster API。クラスター内で動く GraphQL サーバーで、Cluster Agent を通してログを読みます
+* [cluster/agent](../cluster/agent): Rust ワークスペース。各ノードで動く Cluster Agent（[cluster_agent](../cluster/agent/cluster_agent)）と、それがリンクするログファイルリーダー（[rgkl](../cluster/agent/rgkl)）を含みます
+* [apps/desktop](../apps/desktop) と [apps/mobile](../apps/mobile): デスクトップアプリとモバイルアプリのプレースホルダー
 
-また、Kubetail Dashboard のフロントエンドのソースコードも含まれています:
+共有フォルダーは次のとおりです:
 
-* Dashboard UI ([dashboard-ui](../dashboard-ui))
+* [libs/go-common](../libs/go-common): 他の Go コンポーネントがインポートする Go パッケージ
+* [libs/proto](../libs/proto): Cluster API と Cluster Agent の間の gRPC 契約
+* [libs/graphql](../libs/graphql): 各 GraphQL サーバーのスキーマ（`libs/graphql/<server>/`）
+* [go.work](../go.work): `cli`、`dashboard`、`cluster/api`、`libs/go-common` の Go ワークスペース
+* [config/default](../config/default): 各コンポーネントの、ドキュメント付きのデフォルト設定ファイル
+* [e2e](../e2e): kind クラスターに対して実行する Python の E2E テスト
+* [tools](../tools): CI が実行する Go ツール（独立したモジュール）
+* [docs/adr](../docs/adr): Architecture Decision Records。設計がなぜ今の形なのかを記録します
+
+どのフォルダーから始めるかは [CONTRIBUTING.md](../CONTRIBUTING.md#quick-reference) にあります。
 
 ### 開発環境のセットアップ
 
 #### 依存関係
 
-* [Go](https://go.dev/)
-* [pnpm](https://pnpm.io/)
+* [Go](https://go.dev/) 1.26
+* [Node.js](https://nodejs.org/) 26 と [pnpm](https://pnpm.io/)
 * [Tilt](https://tilt.dev/)
 * [Tilt と互換性のあるクラスター](https://docs.tilt.dev/choosing_clusters.html)（例: [minikube](https://minikube.sigs.k8s.io/docs/)、[kind](https://kind.sigs.k8s.io/docs/user/quick-start/)、[docker-desktop](https://docs.tilt.dev/choosing_clusters.html#docker-for-desktop)）
 * [ctlptl](https://github.com/tilt-dev/ctlptl)（任意）
+
+CI は Go と Node.js の正確なバージョンを [.github/actions/setup-environment/action.yml](actions/setup-environment/action.yml) で固定しています。`make` は CLI の前に UI をビルドするため、Go に加えて Node.js と pnpm が必要です。
 
 #### 次の手順
 
@@ -236,19 +249,21 @@ tilt up
 3. Dashboard サーバーを起動します:
 
 ```console
-cd modules/dashboard
+cd dashboard
 go run cmd/main.go -c hack/config.yaml
 ```
+
+サーバーはポート 4000 で待ち受けます。UI を配信するのは `make build-dashboard-ui` がビルドを `dashboard/website/` にコピーした後だけです。それまではすべてのページルートが 404 を返すため、次の手順の開発サーバーから UI にアクセスします。
 
 4. Dashboard UI をローカルで起動します:
 
 ```console
-cd dashboard-ui
+cd apps/web
 pnpm install
 pnpm dev
 ```
 
-次に、[http://localhost:5173](http://localhost:5173) でダッシュボードへアクセスできます。
+次に、[http://localhost:5173](http://localhost:5173) でダッシュボードへアクセスできます。開発サーバーは API リクエストをポート 4000 の Dashboard サーバーへプロキシします。
 
 <details>
   <summary><h3>Rust 開発（任意）</h3></summary>
@@ -316,6 +331,26 @@ pnpm dev
   ```
 </details>
 
+### チェック
+
+変更のテスト方法とプルリクエストの作り方は [CONTRIBUTING.md](../CONTRIBUTING.md) にあります。各コンポーネントの README には *Checks* セクションがあり（例: [dashboard/README.md](../dashboard/README.md#checks)）、作業中に実行するものとプルリクエストの前に実行するものを示しています。CI はすべてのチェックをすべてのプラットフォームで実行します。
+
+ある場所の変更が別のコンポーネントを壊すことがあります。次も実行します:
+
+| 変更した場所 | 追加で実行するもの |
+|---|---|
+| `libs/go-common/` | `make test-cli test-cluster-api` |
+| `libs/graphql/*/schema.graphqls` | `make generate`, `make vet-web` |
+| `libs/proto/` | `make generate`, Go と Rust のチェック |
+| `Dockerfile` またはツールチェーンのバージョン | `make lint-repo-toolchains lint-repo-digests` |
+| `.github/` またはその他の YAML | `make lint-repo-yaml` |
+| `scripts/` | `make lint-repo-sh test-repo` |
+| `tools/` | `cd tools && gofmt -l . && go vet ./... && go test ./...` |
+| Markdown | `make lint-repo-md` |
+| `config/`, `hack/` | CI はこれらに対してコードのジョブを実行しません。実行したチェックをプルリクエストに書きます |
+
+`make help` はすべてのターゲットを一覧表示します。
+
 ## ビルド
 
 ### CLI ツール
@@ -333,7 +368,7 @@ make
 本番デプロイ用の Kubetail Dashboard サーバーの Docker イメージをビルドするには、次のコマンドを実行します:
 
 ```console
-docker build -f build/package/Dockerfile.dashboard -t kubetail-dashboard:latest .
+docker build -f dashboard/Dockerfile -t kubetail-dashboard:latest .
 ```
 
 ### Cluster API
@@ -341,7 +376,7 @@ docker build -f build/package/Dockerfile.dashboard -t kubetail-dashboard:latest 
 本番デプロイ用の Kubetail Cluster API サーバーの Docker イメージをビルドするには、次のコマンドを実行します:
 
 ```console
-docker build -f build/package/Dockerfile.cluster-api -t kubetail-cluster-api:latest .
+docker build -f cluster/api/Dockerfile -t kubetail-cluster-api:latest .
 ```
 
 ### Cluster Agent
@@ -349,7 +384,7 @@ docker build -f build/package/Dockerfile.cluster-api -t kubetail-cluster-api:lat
 本番デプロイ用の Kubetail Cluster Agent の Docker イメージをビルドするには、次のコマンドを実行します:
 
 ```console
-docker build -f build/package/Dockerfile.cluster-agent -t kubetail-cluster-agent:latest .
+docker build -f cluster/agent/Dockerfile -t kubetail-cluster-agent:latest .
 ```
 
 ## 参加する

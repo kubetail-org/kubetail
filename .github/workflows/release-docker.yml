@@ -24,7 +24,7 @@ on:
 
 jobs:
   config:
-    name: Configure workflow
+    name: Plan
     runs-on: ubuntu-slim
     outputs:
       git_sha: ${{ steps.config.outputs.git_sha }}
@@ -106,6 +106,7 @@ jobs:
           fi
 
   build-and-publish:
+    name: Build · Docker (${{ matrix.arch }}${{ matrix.variant }})
     needs: [config]
     environment: production
     strategy:
@@ -138,14 +139,14 @@ jobs:
 
       - name: Login to Docker Hub
         if: ${{ needs.config.outputs.dry_run == 'false' }}
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Login to GitHub Container Registry
         if: ${{ needs.config.outputs.dry_run == 'false' }}
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.repository_owner }}
@@ -171,10 +172,13 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: build/package/Dockerfile.${{ needs.config.outputs.component }}
+          # Each Dockerfile sits in its component's folder: cluster-api's in
+          # cluster/api, cluster-agent's in cluster/agent.
+          file: >-
+            ${{ fromJSON('{"cli": "cli/Dockerfile", "dashboard": "dashboard/Dockerfile", "cluster-api": "cluster/api/Dockerfile", "cluster-agent": "cluster/agent/Dockerfile"}')[needs.config.outputs.component] }}
           push: ${{ needs.config.outputs.dry_run == 'false' }}
           target: ${{ steps.vars.outputs.docker_target }}
-          # Only Dockerfile.cli declares VERSION; the others ignore it.
+          # Only cli/Dockerfile declares VERSION; the others ignore it.
           build-args: VERSION=${{ needs.config.outputs.base_image_tag }}
           # An SPDX SBOM attestation, which imagetools create carries into
           # the multi-arch manifest.
@@ -205,6 +209,7 @@ jobs:
           retention-days: 1
 
   create-and-publish-manifest:
+    name: Publish · Manifest${{ matrix.variant == '-alpine' && ' (alpine)' || '' }}
     environment: production
     runs-on: ubuntu-24.04
     needs: [config, build-and-publish]
@@ -232,14 +237,14 @@ jobs:
 
       - name: Login to Docker Hub
         if: ${{ needs.config.outputs.dry_run == 'false' }}
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Login to GitHub Container Registry
         if: ${{ needs.config.outputs.dry_run == 'false' }}
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.repository_owner }}

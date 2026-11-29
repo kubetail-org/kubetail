@@ -7,34 +7,36 @@ on:
   push:
     branches:
       - main
+      - wip/**
   pull_request:
     branches:
       - main
+      - wip/**
   schedule:
     - cron: "17 6 * * 1"
   workflow_dispatch:
 
-# A PR's new push cancels its last run. Pushes to main share a group that never
-# cancels a running run, which would leave main without a baseline for Reuse
-# base: a newer push replaces only the run still waiting. Every other run has a
-# group of its own.
+# A PR's new push cancels its last run. A branch's pushes share a group that
+# never cancels a running run, which would leave the branch without a baseline
+# for Reuse · Base analysis: a newer push replaces only the run still waiting.
+# Every other run has a group of its own.
 concurrency:
-  group: codeql-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && 'main' || github.run_id }}
+  group: codeql-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # Only main saves the Go and Rust caches, and Caches · Prune keeps the newest
+  # Only main saves the Go and Rust caches, and Prune · Caches keeps the newest
   # of each. A PR saving its own copy would push the repo past its cache limit.
   CACHE_SAVE: ${{ github.ref == 'refs/heads/main' }}
 
 jobs:
   # A pull request analyzes a language only when a path it reads changed. A
-  # push, the schedule or a dispatch analyzes them all, so main's baseline
-  # stays complete. GitHub starts push and schedule runs in forks too. Outside
+  # push, the schedule or a dispatch analyzes them all, so the baseline of
+  # main and of each wip/* branch stays complete. GitHub starts push and schedule runs in forks too. Outside
   # kubetail-org/kubetail this job runs only for a PR or a dispatch, and every
   # other job needs it, so a fork's automatic run skips whole. A job whose
   # `if:` runs past a skipped need (`always()`) checks that Plan succeeded.
-  changes:
+  plan:
     name: Plan
     if: >-
       github.repository == 'kubetail-org/kubetail'
@@ -44,43 +46,53 @@ jobs:
     permissions:
       pull-requests: read
     outputs:
-      go: ${{ github.event_name != 'pull_request' || steps.filter.outputs.codeql == 'true' || steps.filter.outputs.go == 'true' }}
-      rust: ${{ github.event_name != 'pull_request' || steps.filter.outputs.codeql == 'true' || steps.filter.outputs.rust == 'true' }}
-      typescript: ${{ github.event_name != 'pull_request' || steps.filter.outputs.codeql == 'true' || steps.filter.outputs.typescript == 'true' }}
-      python: ${{ github.event_name != 'pull_request' || steps.filter.outputs.codeql == 'true' || steps.filter.outputs.python == 'true' }}
-      actions: ${{ github.event_name != 'pull_request' || steps.filter.outputs.codeql == 'true' || steps.filter.outputs.actions == 'true' }}
-      skipped: ${{ steps.skipped.outputs.categories || '[]' }}
+      go: ${{ fromJSON(steps.plan.outputs.jobs).go }}
+      rust: ${{ fromJSON(steps.plan.outputs.jobs).rust }}
+      desktop-go: ${{ fromJSON(steps.plan.outputs.jobs).desktop-go }}
+      desktop-rust: ${{ fromJSON(steps.plan.outputs.jobs).desktop-rust }}
+      typescript: ${{ fromJSON(steps.plan.outputs.jobs).typescript }}
+      python: ${{ fromJSON(steps.plan.outputs.jobs).python }}
+      actions: ${{ fromJSON(steps.plan.outputs.jobs).actions }}
+      skipped: ${{ steps.skipped.outputs.analyses }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'pull_request'
         with:
           persist-credentials: false
           sparse-checkout: .github
-      - id: filter
-        if: github.event_name == 'pull_request'
-        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+      - id: plan
+        uses: ./.github/actions/plan
         with:
-          filters: .github/ci-config/path-filters.yml
+          jobs: |
+            go: codeql shared cli dashboard go-common cluster-api graphql-dashboard graphql-cluster-api
+            rust: codeql shared cluster-agent proto
+            desktop-go: codeql shared desktop-sidecar
+            desktop-rust: codeql shared desktop-host
+            typescript: codeql shared web graphql-dashboard graphql-cluster-api desktop-webview
+            python: codeql python
+            actions: codeql actions
 
-      # The category of every analysis the pull request skips, for Reuse base's
-      # matrix.
+      # Every analysis the pull request skips, for Reuse · Base analysis's
+      # matrix. The desktop's Go and Rust have one per OS. GitHub appends each
+      # entry's values to the job's name, so an entry holds the parts of its
+      # category, not the category itself.
       - id: skipped
-        if: github.event_name == 'pull_request'
         env:
-          CHANGED: ${{ toJSON(steps.filter.outputs) }}
+          JOBS: ${{ steps.plan.outputs.jobs }}
         run: |
-          jq -c 'if .codeql == "true" then [] else [
-            (select(.go != "true") | {category: "/language:go"}),
-            (select(.rust != "true") | {category: "/language:rust"}),
-            (select(.typescript != "true") | {category: "/language:javascript-typescript"}),
-            (select(.python != "true") | {category: "/language:python"}),
-            (select(.actions != "true") | {category: "/language:actions"})
-          ] end' <<<"$CHANGED" | sed 's/^/categories=/' >> "$GITHUB_OUTPUT"
+          jq -c '[
+            (select(.go | not) | {language: "go"}),
+            (select(.rust | not) | {language: "rust"}),
+            (select(."desktop-go" | not) | {language: "go", os: ("linux", "macos", "windows"), variant: "desktop"}),
+            (select(."desktop-rust" | not) | {language: "rust", os: ("linux", "macos", "windows"), variant: "desktop"}),
+            (select(.typescript | not) | {language: "javascript-typescript"}),
+            (select(.python | not) | {language: "python"}),
+            (select(.actions | not) | {language: "actions"})
+          ]' <<<"$JOBS" | sed 's/^/analyses=/' >> "$GITHUB_OUTPUT"
 
   go:
     name: Go
-    needs: changes
-    if: needs.changes.outputs.go == 'true'
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -99,8 +111,7 @@ jobs:
           languages: go
           build-mode: manual
       - name: Build modules
-        working-directory: ./modules
-        run: go build ./cli/... ./cluster-api/... ./dashboard/... ./shared/...
+        run: go build ./cli/... ./cluster/api/... ./dashboard/... ./libs/go-common/...
       - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:
           category: /language:go
@@ -113,11 +124,11 @@ jobs:
           key: ${{ steps.setup.outputs.go-cache-key }}
 
   # The extractor runs build.rs, so the job needs protoc to generate the gRPC
-  # code from proto/.
+  # code from libs/proto/.
   rust:
     name: Rust
-    needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    needs: plan
+    if: needs.plan.outputs.rust == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -140,14 +151,105 @@ jobs:
       # unless told otherwise; this is the one the Rust cache restores.
       - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         env:
-          CODEQL_EXTRACTOR_RUST_OPTION_CARGO_TARGET_DIR: ${{ github.workspace }}/crates/target
+          CODEQL_EXTRACTOR_RUST_OPTION_CARGO_TARGET_DIR: ${{ github.workspace }}/cluster/agent/target
         with:
           category: /language:rust
 
+  # The desktop's sidecar is a module outside go.work, and its host a Cargo
+  # workspace of its own. CodeQL analyzes only the files the runner's OS
+  # compiles, so each runs once per OS, under a category of its own.
+  desktop-go:
+    name: Go · Desktop (${{ matrix.os }})
+    needs: plan
+    if: needs.plan.outputs.desktop-go == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            runner: ubuntu-24.04
+          - os: macos
+            runner: macos-15
+          - os: windows
+            runner: windows-2025-vs2026
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: setup
+        uses: ./.github/actions/setup-environment
+        with:
+          setup-go: "true"
+          go-cache-key: codeql-desktop-${{ matrix.os }}
+      - uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          languages: go
+          build-mode: manual
+      - name: Build the sidecar
+        working-directory: ./apps/desktop/sidecar
+        run: go build ./...
+      - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          category: /language:go/desktop/os:${{ matrix.os }}
+      # Last, so a failed job leaves the last good cache the newest.
+      - name: Save Go cache
+        if: env.CACHE_SAVE == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.setup.outputs.go-cache-path }}
+          key: ${{ steps.setup.outputs.go-cache-key }}
+
+  # The extractor runs build.rs, so the job needs what a real build does: the
+  # toolchain, Tauri's Linux packages and a sidecar binary for tauri-build to
+  # find. Without them OUT_DIR and cfg(desktop) are unset.
+  desktop-rust:
+    name: Rust · Desktop (${{ matrix.os }})
+    needs: plan
+    if: needs.plan.outputs.desktop-rust == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            runner: ubuntu-24.04
+          - os: macos
+            runner: macos-15
+          - os: windows
+            runner: windows-2025-vs2026
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-environment
+        with:
+          setup-rust: "true"
+          rust-workspace: apps/desktop/src-tauri
+          rust-cache-key: codeql-desktop-${{ matrix.os }}
+          cache-save: ${{ env.CACHE_SAVE }}
+      - uses: ./.github/actions/stub-sidecar
+      - uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          languages: rust
+          build-mode: none
+      # As the Rust job's: the directory the Rust cache restores.
+      - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        env:
+          CODEQL_EXTRACTOR_RUST_OPTION_CARGO_TARGET_DIR: ${{ github.workspace }}/apps/desktop/src-tauri/target
+        with:
+          category: /language:rust/desktop/os:${{ matrix.os }}
+
   typescript:
     name: TypeScript
-    needs: changes
-    if: needs.changes.outputs.typescript == 'true'
+    needs: plan
+    if: needs.plan.outputs.typescript == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -166,8 +268,8 @@ jobs:
 
   python:
     name: Python
-    needs: changes
-    if: needs.changes.outputs.python == 'true'
+    needs: plan
+    if: needs.plan.outputs.python == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -186,8 +288,8 @@ jobs:
 
   actions:
     name: Actions
-    needs: changes
-    if: needs.changes.outputs.actions == 'true'
+    needs: plan
+    if: needs.plan.outputs.actions == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -205,14 +307,16 @@ jobs:
           category: /language:actions
 
   # Leaves one copy of each cache on main, the newest. It runs after the Rust
-  # job because rust-cache saves in a post step.
+  # jobs because rust-cache saves in a post step.
   cache-prune:
-    name: Caches · Prune
+    name: Prune · Caches
     needs:
-      - changes
+      - plan
       - go
       - rust
-    if: always() && needs.changes.result == 'success' && github.ref == 'refs/heads/main'
+      - desktop-go
+      - desktop-rust
+    if: always() && needs.plan.result == 'success' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
       actions: write
@@ -223,6 +327,8 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/actions/prune-caches
       - uses: ./.github/actions/prune-caches
+        with:
+          caches: codeql
 
   # A skipped category's files are unchanged, so uploading the base branch's
   # analysis under it lets code scanning still compare the pull request to its
@@ -235,15 +341,17 @@ jobs:
   # The name leaves out the matrix so a skipped job, whose matrix GitHub never
   # expands, shows plain text; GitHub appends each entry's values to it.
   reuse-base:
-    name: Reuse base
+    name: Reuse · Base analysis
     needs:
-      - changes
+      - plan
       - go
       - rust
+      - desktop-go
+      - desktop-rust
       - typescript
       - python
       - actions
-    if: always() && needs.changes.result == 'success' && needs.changes.outputs.skipped != '[]'
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.skipped != '[]'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -251,18 +359,32 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.changes.outputs.skipped) }}
+        include: ${{ fromJSON(needs.plan.outputs.skipped) }}
     steps:
+      # The desktop's categories are /language:<language>/desktop/os:<os>.
+      - id: category
+        env:
+          LANGUAGE: ${{ matrix.language }}
+          OS: ${{ matrix.os }}
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          category="/language:$LANGUAGE"
+          if [ -n "$VARIANT" ]; then
+            category="$category/$VARIANT/os:$OS"
+          fi
+          echo "category=$category" >> "$GITHUB_OUTPUT"
       - name: Download the base branch's analysis
         env:
           GH_TOKEN: ${{ github.token }}
-          CATEGORY: ${{ matrix.category }}
+          CATEGORY: ${{ steps.category.outputs.category }}
         run: |
-          # A cancelled run records a failed analysis, which has no SARIF.
+          # A cancelled run records a failed analysis, which has no SARIF. A
+          # wip/* branch has none until its first push run, so a pull request
+          # into it fails here until then.
           id=$(gh api "repos/$GITHUB_REPOSITORY/code-scanning/analyses?ref=refs/heads/$GITHUB_BASE_REF&tool_name=CodeQL&per_page=100" \
             --jq "[.[] | select(.category == \"$CATEGORY\" and .error == \"\")][0].id")
           if [ -z "$id" ] || [ "$id" = null ]; then
-            echo "::error::$GITHUB_BASE_REF has no successful CodeQL analysis for $CATEGORY; run codeql.yml on it"
+            echo "::error::$GITHUB_BASE_REF has no successful CodeQL analysis for $CATEGORY; push to it, or run codeql.yml on it, then re-run this job"
             exit 1
           fi
           gh api -H "Accept: application/sarif+json" \
@@ -270,4 +392,4 @@ jobs:
       - uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:
           sarif_file: ${{ runner.temp }}/base.sarif
-          category: ${{ matrix.category }}
+          category: ${{ steps.category.outputs.category }}

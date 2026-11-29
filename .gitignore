@@ -9,25 +9,25 @@ pnpm-debug.log*
 lerna-debug.log*
 
 # dependencies
-/dashboard-ui/node_modules
-/dashboard-ui/.pnp
-/dashboard-ui/.pnp.js
+/apps/web/node_modules
+/apps/web/.pnp
+/apps/web/.pnp.js
 
 # dev
-/dashboard-ui/*.local
+/apps/web/*.local
 
 # testing
-/dashboard-ui/coverage
+/apps/web/coverage
 
 # build
 /bin
-/dashboard-ui/dist
-/dashboard-ui/dist-ssr
+/apps/web/dist
+/apps/web/dist-ssr
 
 # build artifacts
-/modules/dashboard/website/*
-!/modules/dashboard/website/
-!/modules/dashboard/website/.gitkeep
+/dashboard/website/*
+!/dashboard/website/
+!/dashboard/website/.gitkeep
 
 # pnpm
 .pnpm-store
@@ -41,8 +41,8 @@ lerna-debug.log*
 *.so
 *.dylib
 *.rmeta
-/crates/*/target
-/crates/target
+/cluster/agent/*/target
+/cluster/agent/target
 /target
 
 # sandbox (scripts/sandbox-dev-setup.sh)
@@ -75,8 +75,30 @@ CLAUDE.local.md
 .claude/skills/*
 !.claude/skills/release-cli/
 !.claude/skills/release-cluster/
+!.claude/skills/release-desktop/
 !.claude/skills/release-notes/
 !.claude/skills/release-version/
+
+# desktop
+/apps/desktop/node_modules
+/apps/desktop/dist
+/apps/desktop/dist-ssr
+/apps/desktop/*.local
+/apps/desktop/coverage
+/apps/desktop/sidecar/coverage.out
+/apps/desktop/src-tauri/target
+# The dev app's logs; two source folders share the name.
+/apps/desktop/**/logs
+!/apps/desktop/sidecar/internal/services/logs/
+!/apps/desktop/src/components/logs/
+# The outputs of make build-desktop-sidecar, build-desktop-bwrap,
+# build-desktop-pasta and build-desktop-embedded-sources.
+/apps/desktop/src-tauri/binaries/
+/apps/desktop/src-tauri/linux/bwrap
+/apps/desktop/src-tauri/linux/bubblewrap-*.tar.xz
+/apps/desktop/src-tauri/linux/pasta
+/apps/desktop/src-tauri/linux/passt-*.tar.xz
+/apps/desktop/src-tauri/linux/embedded-sources.tar.gz
 
 # e2e
 /e2e/.venv
@@ -84,6 +106,6 @@ CLAUDE.local.md
 **/.pytest_cache
 
 # Misc
-/dashboard-ui/stats.html
+/apps/web/stats.html
 .worktrees
 .sbx

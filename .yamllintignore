@@ -1,2 +1,3 @@
 # Generated.
-dashboard-ui/pnpm-lock.yaml
+apps/web/pnpm-lock.yaml
+apps/desktop/pnpm-lock.yaml

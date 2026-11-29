@@ -1,4 +1,4 @@
-# zizmor configuration. `make lint-yaml` and CI's `YAML · Lint` job fail on any
+# zizmor configuration. `make lint-repo-yaml` and CI's `Lint · YAML` job fail on any
 # finding not ignored here. Every entry gives its reason.
 rules:
   # Every action pinned to a commit SHA, first-party ones included.
@@ -12,6 +12,21 @@ rules:
   # it uses a local action, so `./` names the same code `$/` would.
   self-repository:
     disable: true
+
+  # The desktop's release token can publish to every job, and nothing gates the
+  # release job: R-08 (apps/desktop/docs/TODO.md#security).
+  excessive-permissions:
+    ignore:
+      - release-desktop.yml
+
+  # zizmor cannot see which triggers run a composite action, so it flags every
+  # env-file write in one. setup-environment's kubectl install adds a fixed
+  # directory to PATH, under workflows with no trigger an outsider's fork
+  # controls. An entry names a file by its name alone, so the line keeps it to
+  # that step; moving the step moves the line.
+  github-env:
+    ignore:
+      - action.yml:288
 
   # The prow action reads the comment only to match /assign and /unassign, runs
   # no code from the repository, and holds `issues: write` alone.
@@ -29,7 +44,7 @@ rules:
   # pinned to a version.
   adhoc-packages:
     ignore:
-      - ci.yml
+      - ci-repo.yml
 
   # action-gh-release takes the tag from the pushed ref; `gh release create`
   # would need it worked out in shell, including on a dispatch.

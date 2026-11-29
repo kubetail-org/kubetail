@@ -29,7 +29,7 @@ on:
 
 jobs:
   config:
-    name: Configure workflow
+    name: Plan
     runs-on: ubuntu-slim
     outputs:
       version: ${{ steps.config.outputs.version }}
@@ -53,7 +53,7 @@ jobs:
           fi
 
   prepare:
-    name: Prepare source
+    name: Prepare · Source
     needs: config
     runs-on: ubuntu-24.04
     steps:
@@ -68,7 +68,7 @@ jobs:
           setup-go: "true"
 
       - name: Build frontend
-        working-directory: dashboard-ui
+        working-directory: apps/web
         run: |
           pnpm install
           pnpm build
@@ -77,15 +77,15 @@ jobs:
         env:
           GOWORK: "off"
         run: |
-          rm -rf modules/dashboard/website
-          mv dashboard-ui/dist modules/dashboard/website
-          cd modules/cli
+          rm -rf dashboard/website
+          mv apps/web/dist dashboard/website
+          cd cli
           go mod vendor
 
       - name: Clean up source directory
         run: |
           rm -rf .git
-          rm -rf dashboard-ui/node_modules
+          rm -rf apps/web/node_modules
 
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -95,7 +95,7 @@ jobs:
           include-hidden-files: true
 
   sbom:
-    name: Generate SBOM
+    name: Build · SBOM
     needs: [config, prepare]
     runs-on: ubuntu-24.04
     steps:
@@ -115,7 +115,7 @@ jobs:
           SYFT_SOURCE_NAME: kubetail
           SYFT_SOURCE_VERSION: ${{ needs.config.outputs.version }}
         with:
-          path: kubetail-cli/modules/cli
+          path: kubetail-cli/cli
           format: spdx-json
           output-file: sbom/kubetail-${{ needs.config.outputs.version }}.spdx.json
           upload-artifact: false
@@ -130,7 +130,7 @@ jobs:
           path: sbom
 
   build:
-    name: Build binaries
+    name: Build · Binaries
     needs: [config, prepare]
     strategy:
       matrix:
@@ -181,16 +181,16 @@ jobs:
           path: kubetail-cli
 
       - name: Build binary
-        working-directory: kubetail-cli/modules/cli
+        working-directory: kubetail-cli/cli
         env:
           GOWORK: "off"
           CGO_ENABLED: 0
           GOOS: ${{ matrix.os }}
           GOARCH: ${{ matrix.arch }}
-          LDFLAGS: "-s -w -X 'github.com/kubetail-org/kubetail/modules/cli/cmd.version=${{ needs.config.outputs.version }}'"
+          LDFLAGS: "-s -w -X 'github.com/kubetail-org/kubetail/cli/cmd.version=${{ needs.config.outputs.version }}'"
         shell: bash
         run: |
-          go build -mod=vendor -ldflags="${LDFLAGS}" -o ../../bin/kubetail .
+          go build -mod=vendor -ldflags="${LDFLAGS}" -o ../bin/kubetail .
 
       - name: Append os/arch to binary file name
         working-directory: kubetail-cli
@@ -206,7 +206,7 @@ jobs:
           name: assets-${{ matrix.os }}-${{ matrix.arch }}
 
   sign-darwin:
-    name: Sign darwin binaries
+    name: Sign · Binaries (darwin, ${{ matrix.arch }})
     needs: [config, build]
     if: ${{ needs.config.outputs.dry_run == 'false' }}
     environment: production
@@ -271,7 +271,7 @@ jobs:
           overwrite: true
 
   sign-windows:
-    name: Create windows zip and sign binaries
+    name: Sign · Binaries (windows, ${{ matrix.arch }})
     needs: [config, build]
     if: ${{ needs.config.outputs.dry_run == 'false' }}
     environment: production
@@ -308,7 +308,7 @@ jobs:
           overwrite: true
 
       - name: Sign Windows Binaries
-        uses: signpath/github-action-submit-signing-request@f6d04783b4569d051e0c80105fe66e82819d0092 # v3.0
+        uses: signpath/github-action-submit-signing-request@4a84eb4ad763290f059275786f2deed97c2c672b # v3.1
         with:
           api-token: "${{ secrets.SIGNPATH_API_TOKEN }}"
           organization-id: "${{ vars.SIGNPATH_ORGANIZATION_ID }}"
@@ -332,7 +332,7 @@ jobs:
   # Checks the artifacts the release job downloads, not the files the signing
   # jobs held, so a binary that reaches the release unsigned fails here.
   verify-signatures:
-    name: Verify signatures
+    name: Verify · Binaries
     needs: [config, sign-darwin, sign-windows]
     if: ${{ needs.config.outputs.dry_run == 'false' }}
     runs-on: ${{ matrix.runner }}
@@ -402,7 +402,7 @@ jobs:
           if ($failed) { exit 1 }
 
   package-tarball:
-    name: Create gzipped tarballs
+    name: Package · Binaries
     # On a dry run the signing jobs are skipped and the unsigned build
     # artifacts, which carry the same names, are packaged instead.
     needs: [config, build, sign-darwin, sign-windows, verify-signatures]
@@ -462,7 +462,7 @@ jobs:
           path: out
 
   release:
-    name: Create GitHub release
+    name: Release · GitHub
     needs: [config, sbom, package-tarball]
     # A skipped signing job upstream would skip this job by default.
     if: ${{ !failure() && !cancelled() }}
@@ -533,7 +533,7 @@ jobs:
           cat assets/SHA256SUMS
 
       - name: Create release
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         if: ${{ needs.config.outputs.dry_run == 'false' }}
         with:
           tag_name: cli/v${{ needs.config.outputs.version }}

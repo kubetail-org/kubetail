@@ -13,8 +13,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # GitHub starts schedule runs in forks too. Outside kubetail-org/kubetail
+  # this job runs only for a dispatch, and every other job needs it, so a
+  # fork's scheduled run skips whole. Report · Failures runs past a skipped
+  # need (`always()`), so it checks that Plan succeeded.
+  plan:
+    name: Plan
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-slim
+    steps:
+      - run: "true"
+
   linux:
-    if: github.repository == 'kubetail-org/kubetail'
+    name: Test · Packages (${{ matrix.mgr }}, ${{ matrix.os }}, ${{ matrix.arch }})
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
@@ -153,7 +167,8 @@ jobs:
           retention-days: 1
 
   linux-apk:
-    if: github.repository == 'kubetail-org/kubetail'
+    name: Test · Packages (apk, alpine-edge, ${{ matrix.arch }})
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
@@ -201,7 +216,8 @@ jobs:
           retention-days: 1
 
   linux-apt:
-    if: github.repository == 'kubetail-org/kubetail'
+    name: Test · Packages (apt, ${{ matrix.series }}, ${{ matrix.arch }})
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
@@ -261,7 +277,8 @@ jobs:
       - *upload_step
 
   linux-apt-emulated:
-    if: github.repository == 'kubetail-org/kubetail'
+    name: Test · Packages (apt, ${{ matrix.series }}, ${{ matrix.arch }})
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
@@ -302,7 +319,7 @@ jobs:
       TRIPLET: apt_${{ matrix.series }}_${{ matrix.arch }}
     steps:
       - name: Test on ${{ matrix.arch }}
-        uses: uraimo/run-on-arch-action@fa1f3e7de95534497266c7265950b5188355fbfb # v3.2.1
+        uses: uraimo/run-on-arch-action@9893a0f995e5148dcc313ba661820f3992cffcc1 # v3.3
         with:
           arch: ${{ matrix.arch }}
           distro: ${{ matrix.distro }}
@@ -330,7 +347,8 @@ jobs:
           retention-days: 1
 
   linux-copr:
-    if: github.repository == 'kubetail-org/kubetail'
+    name: Test · Packages (copr, ${{ matrix.os }}, ${{ matrix.arch }})
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
@@ -401,7 +419,8 @@ jobs:
       - *upload_step
 
   linux-dnf:
-    if: github.repository == 'kubetail-org/kubetail'
+    name: Test · Packages (dnf, ${{ matrix.os }}, ${{ matrix.arch }})
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
@@ -478,7 +497,8 @@ jobs:
       - *upload_step
 
   linux-snap:
-    if: github.repository == 'kubetail-org/kubetail'
+    name: Test · Packages (snap, ubuntu-24.04, ${{ matrix.arch }})
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
@@ -517,7 +537,8 @@ jobs:
       - *upload_step
 
   linux-zypper:
-    if: github.repository == 'kubetail-org/kubetail'
+    name: Test · Packages (zypper, ${{ matrix.os }}, ${{ matrix.arch }})
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
@@ -573,7 +594,8 @@ jobs:
       - *upload_step
 
   macos:
-    if: github.repository == 'kubetail-org/kubetail'
+    name: Test · Packages (${{ matrix.mgr }}, ${{ matrix.os }}, ${{ matrix.arch }})
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
@@ -671,7 +693,8 @@ jobs:
       - *upload_step
 
   windows:
-    if: github.repository == 'kubetail-org/kubetail'
+    name: Test · Packages (${{ matrix.mgr }}, windows, ${{ matrix.arch }})
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
@@ -806,7 +829,8 @@ jobs:
           retention-days: 1
 
   install-sh:
-    if: github.repository == 'kubetail-org/kubetail'
+    name: Test · install.sh (${{ matrix.os }}, ${{ matrix.arch }})
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
@@ -864,7 +888,9 @@ jobs:
           retention-days: 1
 
   summary:
+    name: Report · Failures
     needs:
+      - plan
       - install-sh
       - linux
       - linux-apk
@@ -877,7 +903,7 @@ jobs:
       - macos
       - windows
     runs-on: ubuntu-24.04
-    if: always() && github.repository == 'kubetail-org/kubetail'
+    if: always() && needs.plan.result == 'success'
     steps:
       - name: Download all artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

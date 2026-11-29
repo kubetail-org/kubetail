@@ -12,6 +12,8 @@ docs/adr/YYYY-MM-DD-short-slug.md
 
 The date is the day the ADR was **written**. For a decision made earlier, the body says roughly when it was made. Several ADRs can share a date. There is one flat sequence for the whole repo, with no per-area directories: the decisions with the most reasoning behind them cross areas and would have no natural home. Scope is a frontmatter field instead.
 
+The desktop app is the exception: its decisions are its own sequence, in [`apps/desktop/docs/adr/`](../../apps/desktop/docs/adr/README.md). A decision about the app goes there; one that holds for the whole repo, the desktop included, goes here.
+
 ## Frontmatter
 
 ```yaml
@@ -24,7 +26,7 @@ amended_by: 2026-12-01-some-later-decision.md                # only when a later
 ---
 ```
 
-`scope` is one of `cross-cutting`, `dashboard-ui`, `dashboard`, `cluster-api`, `cli`, `shared`, `cluster-agent`, `proto` or `repo`.
+`scope` is one of `cross-cutting`, `web`, `dashboard`, `cluster-api`, `cli`, `go-common`, `cluster-agent`, `proto` or `repo`. ADRs written before the move to one folder per component use `dashboard-ui` for `web` and `shared` for `go-common`, and keep those names.
 
 ## Sections
 
@@ -40,7 +42,7 @@ Link by path and name it by its title or slug, never by date alone:
 → [ADR: reach the Cluster API through the aggregation layer](docs/adr/2026-11-09-reach-the-cluster-api-through-the-aggregation-layer.md)
 ```
 
-The path is relative to the file that holds the link, so a nested guide climbs to the root (`../../docs/adr/…` from `modules/cli/CLAUDE.md`). The `AGENTS.md` symlinks resolve it the same way.
+The path is relative to the file that holds the link, so a nested guide climbs to the root (`../../docs/adr/…` from `cluster/api/CLAUDE.md`). The `AGENTS.md` symlinks resolve it the same way.
 
 ## Status
 
@@ -59,6 +61,7 @@ The root `CLAUDE.md` asks code comments and docs to describe only the current co
 
 | Date | ADR | Scope | Status |
 | --- | --- | --- | --- |
+| 2026-10-26 | [A pull request fails only for the advisories it brings in](2026-10-26-a-pull-request-fails-only-for-the-advisories-it-brings-in.md) | repo | Accepted |
 | 2026-11-09 | [Record architecture decisions as ADRs](2026-11-09-record-architecture-decisions.md) | repo | Accepted |
 | 2026-11-09 | [Commit generated Go and TypeScript, generate Rust at build time](2026-11-09-commit-generated-go-and-typescript-generate-rust-at-build-time.md) | cross-cutting | Accepted |
 | 2026-11-09 | [Embed the UI by a copy step and render from the Vite manifest](2026-11-09-embed-the-ui-by-a-copy-step-and-render-from-the-vite-manifest.md) | cross-cutting | Accepted |
@@ -79,7 +82,7 @@ The root `CLAUDE.md` asks code comments and docs to describe only the current co
 | 2026-11-09 | [Each component owns its config](2026-11-09-each-component-owns-its-config.md) | repo | Accepted |
 | 2026-11-09 | [Gate PRs on changed lines with Codecov's merged result](2026-11-09-gate-prs-on-changed-lines-with-codecovs-merged-result.md) | repo | Accepted |
 | 2026-11-09 | [Keep the sandbox's build outputs off the host mount](2026-11-09-keep-the-sandboxs-build-outputs-off-the-host-mount.md) | repo | Accepted |
-| 2026-11-09 | [Measure Go coverage across the workspace](2026-11-09-measure-go-coverage-across-the-workspace.md) | repo | Accepted |
+| 2026-11-09 | [Measure Go coverage across the workspace](2026-11-09-measure-go-coverage-across-the-workspace.md) | repo | Superseded by [measure-and-gate-coverage-per-area](2026-11-19-measure-and-gate-coverage-per-area.md) |
 | 2026-11-09 | [Pin fsnotify to v1.8.0](2026-11-09-pin-fsnotify-to-v1-8-0.md) | repo | Accepted |
 | 2026-11-09 | [Release each component by its own tag](2026-11-09-release-each-component-by-its-own-tag.md) | repo | Accepted |
 | 2026-11-10 | [Attest build provenance in the release jobs](2026-11-10-attest-build-provenance-in-the-release-jobs.md) | repo | Accepted |
@@ -90,4 +93,21 @@ The root `CLAUDE.md` asks code comments and docs to describe only the current co
 | 2026-11-10 | [Test each component on the platforms it ships for, or record why not](2026-11-10-test-each-component-on-the-platforms-it-ships-for.md) | repo | Accepted |
 | 2026-11-09 | [Tests sit beside their files, never sleep, and take seams as parameters](2026-11-09-tests-sit-beside-their-files-never-sleep-and-take-seams-as-parameters.md) | repo | Accepted |
 | 2026-11-10 | [Write release notes with a skill over deterministic tooling](2026-11-10-write-release-notes-with-a-skill-over-deterministic-tooling.md) | repo | Accepted |
+| 2026-11-15 | [Agent guides sit beside the components they describe](2026-11-15-agent-guides-sit-beside-the-components-they-describe.md) | repo | Accepted |
+| 2026-11-17 | [Keep one folder per component](2026-11-17-one-folder-per-component.md) | repo | Accepted |
+| 2026-11-17 | [Define the CI runner matrix in one runners.json file](2026-11-17-define-the-ci-runner-matrix-in-one-runners-json-file.md) | repo | Accepted |
+| 2026-11-17 | [Keep specs off main and build them on a wip branch](2026-11-17-keep-specs-off-main-and-build-them-on-a-wip-branch.md) | repo | Accepted |
+| 2026-11-19 | [Require CI to merge to main](2026-11-19-require-ci-to-merge-to-main.md) | repo | Superseded by [report-ci-and-coverage-without-requiring-them-to-merge](2026-11-19-report-ci-and-coverage-without-requiring-them-to-merge.md) |
+| 2026-11-19 | [Report CI and coverage without requiring them to merge](2026-11-19-report-ci-and-coverage-without-requiring-them-to-merge.md) | repo | Accepted |
+| 2026-11-19 | [Measure and gate coverage per area](2026-11-19-measure-and-gate-coverage-per-area.md) | repo | Accepted |
+| 2026-11-19 | [Run CI as one workflow per area](2026-11-19-run-ci-as-one-workflow-per-area.md) | repo | Accepted |
+| 2026-11-19 | [Run each area's own checks locally, with CI as the backstop](2026-11-19-run-each-areas-own-checks-locally-with-ci-as-the-backstop.md) | repo | Accepted |
+| 2026-11-19 | [Name workflow jobs verb first](2026-11-19-name-workflow-jobs-verb-first.md) | repo | Accepted |
+| 2026-11-19 | [Run coverage and CodeQL on a push to a wip branch](2026-11-19-run-coverage-and-codeql-on-a-push-to-a-wip-branch.md) | repo | Accepted |
+| 2026-11-20 | [Lint Tailwind classes in a run of their own](2026-11-20-lint-tailwind-classes-in-a-run-of-their-own.md) | web | Accepted |
+| 2026-11-25 | [Keep a runner set per area in runners.json](2026-11-25-keep-a-runner-set-per-area-in-runners-json.md) | repo | Accepted |
+| 2026-11-25 | [Leave the desktop sidecar outside the fsnotify pin](2026-11-25-leave-the-desktop-sidecar-outside-the-fsnotify-pin.md) | repo | Accepted |
+| 2026-11-26 | [Run the stress tests as one workflow per area](2026-11-26-run-the-stress-tests-as-one-workflow-per-area.md) | repo | Accepted |
+| 2026-11-26 | [Scope local test and vet runs to what a change reaches](2026-11-26-scope-local-test-and-vet-runs-to-what-a-change-reaches.md) | repo | Accepted |
+| 2026-11-27 | [Hold agents to the -changed targets with a hook](2026-11-27-hold-agents-to-the-changed-targets-with-a-hook.md) | repo | Accepted |
 | 2026-11-09 | [Share informers and gate each caller with an access review](2026-11-09-share-informers-and-gate-each-caller-with-an-access-review.md) | shared | Accepted |

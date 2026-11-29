@@ -191,26 +191,39 @@ Os usuarios poderao personalizar completamente sua experiencia com o Kubetail ao
 
 ### Estrutura do repositorio
 
-Este monorepo contem os seguintes modulos:
+Este monorepo tem uma pasta por componente:
 
-* Kubetail CLI ([modules/cli](../modules/cli))
-* Kubetail Cluster API ([modules/cluster-api](../modules/cluster-api))
-* Kubetail Cluster Agent ([crates/cluster_agent](../crates/cluster_agent))
-* Kubetail Dashboard ([modules/dashboard](../modules/dashboard))
+* [apps/web](../apps/web): a Dashboard UI, uma aplicacao React de pagina unica
+* [dashboard](../dashboard): o backend do Dashboard, que serve a UI e uma API GraphQL sobre a API do Kubernetes
+* [cli](../cli): a CLI `kubetail`
+* [cluster/api](../cluster/api): a Cluster API, um servidor GraphQL dentro do cluster que le os logs por meio dos Cluster Agents
+* [cluster/agent](../cluster/agent): um workspace Rust com o Cluster Agent ([cluster_agent](../cluster/agent/cluster_agent)), que roda em cada no, e o leitor de arquivos de log que ele inclui ([rgkl](../cluster/agent/rgkl))
+* [apps/desktop](../apps/desktop) e [apps/mobile](../apps/mobile): espacos reservados para os apps desktop e mobile
 
-Ele tambem contem o codigo-fonte do frontend do Kubetail Dashboard:
+E estas pastas compartilhadas:
 
-* Dashboard UI ([dashboard-ui](../dashboard-ui))
+* [libs/go-common](../libs/go-common): os pacotes Go que os demais componentes Go importam
+* [libs/proto](../libs/proto): o contrato gRPC entre a Cluster API e o Cluster Agent
+* [libs/graphql](../libs/graphql): o schema de cada servidor GraphQL, em `libs/graphql/<server>/`
+* [go.work](../go.work): o workspace Go de `cli`, `dashboard`, `cluster/api` e `libs/go-common`
+* [config/default](../config/default): o arquivo de configuracao padrao, documentado, de cada componente
+* [e2e](../e2e): testes end-to-end em Python, executados contra um cluster kind
+* [tools](../tools): as ferramentas Go que o CI executa, em um modulo proprio
+* [docs/adr](../docs/adr): Architecture Decision Records, que explicam por que o design e como e
+
+[CONTRIBUTING.md](../CONTRIBUTING.md#quick-reference) indica em qual pasta comecar.
 
 ### Configurando o ambiente de desenvolvimento
 
 #### Dependencias
 
-* [Go](https://go.dev/)
-* [pnpm](https://pnpm.io/)
+* [Go](https://go.dev/) 1.26
+* [Node.js](https://nodejs.org/) 26 e [pnpm](https://pnpm.io/)
 * [Tilt](https://tilt.dev/)
 * [Cluster compativel com Tilt](https://docs.tilt.dev/choosing_clusters.html) (por exemplo, [minikube](https://minikube.sigs.k8s.io/docs/), [kind](https://kind.sigs.k8s.io/docs/user/quick-start/), [docker-desktop](https://docs.tilt.dev/choosing_clusters.html#docker-for-desktop))
 * [ctlptl](https://github.com/tilt-dev/ctlptl) (opcional)
+
+O CI fixa as versoes exatas de Go e Node.js em [.github/actions/setup-environment/action.yml](actions/setup-environment/action.yml). O `make` precisa de Node.js e pnpm alem de Go, pois compila a UI antes da CLI.
 
 #### Proximos passos
 
@@ -236,19 +249,21 @@ tilt up
 3. Inicie o servidor do Dashboard:
 
 ```console
-cd modules/dashboard
+cd dashboard
 go run cmd/main.go -c hack/config.yaml
 ```
+
+O servidor escuta na porta 4000. Ele serve a UI somente depois que `make build-dashboard-ui` copia um build para `dashboard/website/`; ate la, toda rota de pagina responde 404, e voce acessa a UI pelo servidor de desenvolvimento do proximo passo.
 
 4. Execute a Dashboard UI localmente:
 
 ```console
-cd dashboard-ui
+cd apps/web
 pnpm install
 pnpm dev
 ```
 
-Agora acesse o dashboard em [http://localhost:5173](http://localhost:5173).
+Agora acesse o dashboard em [http://localhost:5173](http://localhost:5173). O servidor de desenvolvimento encaminha as requisicoes da API para o servidor do Dashboard na porta 4000.
 
 <details>
   <summary><h3>Desenvolvimento Rust (opcional)</h3></summary>
@@ -316,6 +331,26 @@ Agora acesse o dashboard em [http://localhost:5173](http://localhost:5173).
   ```
 </details>
 
+### Verificacoes
+
+[CONTRIBUTING.md](../CONTRIBUTING.md) descreve como testar uma mudanca e abrir um pull request. O README de cada componente tem uma secao *Checks* (por exemplo [dashboard/README.md](../dashboard/README.md#checks)): o que executar enquanto voce trabalha e o que executar antes de abrir um pull request. A CI executa todas as verificacoes em todas as plataformas.
+
+Uma mudanca em um lugar pode quebrar outro componente. Execute tambem:
+
+| Uma mudanca em | Execute tambem |
+|---|---|
+| `libs/go-common/` | `make test-cli test-cluster-api` |
+| `libs/graphql/*/schema.graphqls` | `make generate`, `make vet-web` |
+| `libs/proto/` | `make generate`, as verificacoes de Go e Rust |
+| um `Dockerfile` ou uma versao de toolchain | `make lint-repo-toolchains lint-repo-digests` |
+| `.github/` ou outro YAML | `make lint-repo-yaml` |
+| `scripts/` | `make lint-repo-sh test-repo` |
+| `tools/` | `cd tools && gofmt -l . && go vet ./... && go test ./...` |
+| Markdown | `make lint-repo-md` |
+| `config/`, `hack/` | A CI nao executa nenhum job de codigo para estes: informe no pull request as verificacoes que voce executou |
+
+`make help` lista todos os targets.
+
 ## Build
 
 ### Ferramenta CLI
@@ -333,7 +368,7 @@ Quando o processo de build terminar, voce encontrara o executavel no diretorio l
 Para compilar uma imagem Docker para um deploy de producao do servidor Kubetail Dashboard, execute o seguinte comando:
 
 ```console
-docker build -f build/package/Dockerfile.dashboard -t kubetail-dashboard:latest .
+docker build -f dashboard/Dockerfile -t kubetail-dashboard:latest .
 ```
 
 ### Cluster API
@@ -341,7 +376,7 @@ docker build -f build/package/Dockerfile.dashboard -t kubetail-dashboard:latest 
 Para compilar uma imagem Docker para um deploy de producao do servidor Kubetail Cluster API, execute o seguinte comando:
 
 ```console
-docker build -f build/package/Dockerfile.cluster-api -t kubetail-cluster-api:latest .
+docker build -f cluster/api/Dockerfile -t kubetail-cluster-api:latest .
 ```
 
 ### Cluster Agent
@@ -349,7 +384,7 @@ docker build -f build/package/Dockerfile.cluster-api -t kubetail-cluster-api:lat
 Para compilar uma imagem Docker para um deploy de producao do Kubetail Cluster Agent, execute o seguinte comando:
 
 ```console
-docker build -f build/package/Dockerfile.cluster-agent -t kubetail-cluster-agent:latest .
+docker build -f cluster/agent/Dockerfile -t kubetail-cluster-agent:latest .
 ```
 
 ## Envolva-se

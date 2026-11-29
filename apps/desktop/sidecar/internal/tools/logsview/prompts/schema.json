@@ -1,0 +1,43 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["sources"],
+  "properties": {
+    "description": { "type": "string", "description": "What the view is for, in 5-10 words. The user sees it on the card." },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["namespace", "resource"],
+        "properties": {
+          "namespace": { "type": "string" },
+          "resource": { "type": "string", "description": "<kind>/<name>, such as deployments/web" },
+          "containers": { "type": "array", "items": { "type": "string" }, "description": "By exact name. Omit for the default container." },
+          "all_containers": { "type": "boolean", "description": "Not with containers." },
+          "previous": { "type": "boolean", "description": "The instance before the last restart." }
+        }
+      }
+    },
+    "filters": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Keep only lines from nodes with these names, or region, zone, os or arch labels.",
+      "properties": {
+        "node": { "type": "array", "items": { "type": "string" } },
+        "region": { "type": "array", "items": { "type": "string" } },
+        "zone": { "type": "array", "items": { "type": "string" } },
+        "os": { "type": "array", "items": { "type": "string" } },
+        "arch": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "grep": { "type": "string", "description": "A regular expression the message must match." },
+    "anchor": {
+      "type": "string",
+      "description": "tail (the default), head, an RFC 3339 time, or an ISO 8601 duration back from now such as PT15M."
+    },
+    "pin_to_end": { "type": "boolean", "description": "Keep the newest line in view. Default false; true to tail." }
+  }
+}

@@ -1,0 +1,1217 @@
+{
+  "$schema": "./components.schema.json",
+  "version": 1,
+  "components": [
+    {
+      "id": "primitives/app-mark",
+      "figma": {
+        "node": "7:227",
+        "name": "AppMark",
+        "hash": "9be5a667e7a6e1eb"
+      },
+      "code": [
+        {
+          "path": "src/components/primitives/app-mark.tsx",
+          "blob": "0296fe718789f239cafda00f48bd85db01b79c7e"
+        }
+      ],
+      "notes": [
+        "The tile is color/app-mark-tile and the glyph color/app-mark-glyph, each holding its master's colour per mode; the masters are src-icons/app-light.svg and app-dark.svg."
+      ]
+    },
+    {
+      "id": "primitives/app-logo",
+      "figma": {
+        "node": "7:231",
+        "name": "AppLogo",
+        "hash": "8b82a80f7498f666"
+      },
+      "code": [
+        {
+          "path": "src/components/primitives/app-logo.tsx",
+          "blob": "1fd093f362fbe6c314e32eb0d6ee99e82c1e98a7"
+        }
+      ]
+    },
+    {
+      "id": "primitives/section-heading",
+      "figma": {
+        "node": "9:93",
+        "name": "SectionHeading",
+        "hash": "7744b8b773e4a44b"
+      },
+      "code": [
+        {
+          "path": "src/components/primitives/section-heading.tsx",
+          "blob": "bb533306fe41a059d3660d78c242aac634e19a1c"
+        }
+      ]
+    },
+    {
+      "id": "primitives/window-controls",
+      "figma": {
+        "node": "22:164",
+        "name": "WindowControls",
+        "hash": "17511f78bcc15b9a"
+      },
+      "code": [
+        {
+          "path": "src/components/primitives/window-controls.tsx",
+          "blob": "dffbe502038305de38874e2bb13375e2d9bf833c"
+        }
+      ],
+      "notes": [
+        "An instance fills its bar's height: 48px in AppBar, 40px in LogsWindowBar."
+      ]
+    },
+    {
+      "id": "primitives/window-frame",
+      "figma": {
+        "node": "22:228",
+        "name": "WindowFrame",
+        "hash": "88990412f950fdc9"
+      },
+      "code": [
+        {
+          "path": "src/components/primitives/window-frame.tsx",
+          "blob": "06dd88c2e104d816aec7bec3e6610f0dc883fcc4"
+        }
+      ],
+      "notes": [
+        "The screen goes in the Window slot."
+      ]
+    },
+    {
+      "id": "shell/history-nav",
+      "figma": {
+        "node": "7:248",
+        "name": "HistoryNav",
+        "hash": "6d2ec21aaa228627"
+      },
+      "code": [
+        {
+          "path": "src/components/shell/app-bar/history-nav.tsx",
+          "blob": "61d11c6b75bca3a8ed0469a573b7eb64ce610619"
+        }
+      ]
+    },
+    {
+      "id": "shell/app-bar/actions",
+      "figma": {
+        "node": "7:262",
+        "name": "AppBar/Actions",
+        "hash": "71a2edc39ba4a975"
+      },
+      "code": [
+        {
+          "path": "src/components/shell/app-bar/bar.tsx",
+          "blob": "637831577f61f38268b840e2c923709fa5dd7006"
+        }
+      ]
+    },
+    {
+      "id": "shell/app-menu",
+      "figma": {
+        "node": "22:159",
+        "name": "AppMenu",
+        "hash": "c38d7ad77756650e"
+      },
+      "code": [
+        {
+          "path": "src/components/shell/app-bar/menu.tsx",
+          "blob": "b2c8b57bb5cdaa2737a8ccc0466a9f02a27422f0"
+        }
+      ]
+    },
+    {
+      "id": "shell/context-omnibox",
+      "figma": {
+        "node": "7:264",
+        "name": "ContextOmnibox",
+        "hash": "b86ee3f54228543c"
+      },
+      "code": [
+        {
+          "path": "src/components/shell/context-omnibox/omnibox.tsx",
+          "blob": "a64a35f1ee10ae39c4181cff42ca8853e763602e"
+        }
+      ]
+    },
+    {
+      "id": "shell/mode-nav",
+      "figma": {
+        "node": "9:92",
+        "name": "ModeTabs",
+        "hash": "263ab85ba34d8380"
+      },
+      "code": [
+        {
+          "path": "src/components/shell/context-omnibox/mode-tabs.tsx",
+          "blob": "242645892779895c229e4d652f7135719f8962b8"
+        }
+      ]
+    },
+    {
+      "id": "shell/app-bar",
+      "figma": {
+        "node": "22:203",
+        "name": "AppBar",
+        "hash": "96b79ded15be513a"
+      },
+      "code": [
+        {
+          "path": "src/components/shell/app-bar/bar.tsx",
+          "blob": "637831577f61f38268b840e2c923709fa5dd7006"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/dashboard-breadcrumb-bar",
+      "figma": {
+        "node": "3060:14938",
+        "name": "DashboardBreadcrumbBar",
+        "hash": "bab23d57ce005db8"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/breadcrumb-bar/bar.tsx",
+          "blob": "535763f738f181b1064def9c60d56adea1470a55"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/scope-trigger",
+      "figma": {
+        "node": "9:130",
+        "name": "ScopeTrigger",
+        "hash": "9216b8e2e8122d42"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/breadcrumb-bar/scope-menu.tsx",
+          "blob": "729da665127077fec6de98518b6e53f5fb9f7d9c"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/status-pill",
+      "figma": {
+        "node": "9:148",
+        "name": "StatusPill",
+        "hash": "944cabc2bc37d8ab"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/status-pill.tsx",
+          "blob": "13b642822e4df46222b39d0f0a2782381429a81a"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/page-header",
+      "figma": {
+        "node": "9:149",
+        "name": "PageHeader",
+        "hash": "6ebdcf87d72ad36f"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/page-header.tsx",
+          "blob": "1c5d2aa60c2d7c13c9dd84cd59dedcf118596490"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/nav-group",
+      "figma": {
+        "node": "9:129",
+        "name": "NavGroup",
+        "hash": "abc0d23215a8ceea"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/dashboard-resource-nav/nav-group.tsx",
+          "blob": "229e8dafc342a1951e94fd0ab5d2a7f522e15961"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/nav-item",
+      "figma": {
+        "node": "9:113",
+        "name": "NavItem",
+        "hash": "6d168d5675750cbf"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/dashboard-resource-nav/nav-item.tsx",
+          "blob": "ebd73003ed1b0cf37cb8c68cdd9be869d79ade74"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/objects-table/header",
+      "figma": {
+        "node": "10:91",
+        "name": "ObjectsTable/Header",
+        "hash": "b0eede219aec6f62"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/virtual-table.tsx",
+          "blob": "c2bffbcc872310abcc26fdb61c940709716849a3"
+        },
+        {
+          "path": "src/components/dashboard/table-style.ts",
+          "symbol": "TABLE_HEADER",
+          "blob": "d09afcc15e5b6b939dda49ea1d8b6a12d3dd4b14"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/objects-table/pod-row",
+      "figma": {
+        "node": "10:128",
+        "name": "ObjectsTable/PodRow",
+        "hash": "48cba8085a7c70c3"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/objects-table/columns/pods.tsx",
+          "blob": "95f2e81dc2c391c2b30c48b52b22cc86d34c07f8"
+        },
+        {
+          "path": "src/components/dashboard/objects-table/table.tsx",
+          "blob": "d09afcc15e5b6b939dda49ea1d8b6a12d3dd4b14"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/objects-table/footer",
+      "figma": {
+        "node": "10:156",
+        "name": "ObjectsTable/Footer",
+        "hash": "76a9e97d4af7e0bf"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/objects-table/table.tsx",
+          "blob": "d09afcc15e5b6b939dda49ea1d8b6a12d3dd4b14"
+        }
+      ]
+    },
+    {
+      "id": "cluster/cluster-dot",
+      "figma": {
+        "node": "29:238",
+        "name": "ClusterDot",
+        "hash": "ccf983e5a7fe8af8"
+      },
+      "code": [
+        {
+          "path": "src/components/cluster/cluster-dot.tsx",
+          "blob": "51333b4b5becf32def17b8c9ecc71d3e5e97bce7"
+        }
+      ]
+    },
+    {
+      "id": "cluster/data-rate-sparkline",
+      "figma": {
+        "node": "29:239",
+        "name": "DataRateSparkline",
+        "hash": "673b1eede49696ea"
+      },
+      "code": [
+        {
+          "path": "src/components/cluster/data-rate-sparkline.tsx",
+          "blob": "b4c6dac0445adfd6f41fadf539cd19ac2c5e2dc7"
+        }
+      ],
+      "notes": [
+        "Sample data, drawn as receivedOnly: the received rate alone.",
+        "The fill's fillOpacity={0.15} is layer opacity on the Fill layer."
+      ]
+    },
+    {
+      "id": "cluster/unverified-tls-badge",
+      "figma": {
+        "node": "36:1324",
+        "name": "UnverifiedTLSBadge",
+        "hash": "066ff0bc60051e01"
+      },
+      "code": [
+        {
+          "path": "src/components/cluster/unverified-tls-badge.tsx",
+          "blob": "3eaac6aebd15f2e2a4b0c9e58603da631e63931d"
+        }
+      ]
+    },
+    {
+      "id": "cluster/cluster-status/pill",
+      "figma": {
+        "node": "29:259",
+        "name": "ClusterStatus/Pill",
+        "hash": "8347301a7c86558c"
+      },
+      "code": [
+        {
+          "path": "src/components/cluster/cluster-status/popover.tsx",
+          "symbol": "PILL",
+          "blob": "3199167f1fb29f26764f5974c08d513f003b92ac"
+        }
+      ]
+    },
+    {
+      "id": "cluster/cluster-status/verdict",
+      "figma": {
+        "node": "29:276",
+        "name": "ClusterStatus/Verdict",
+        "hash": "bc7d430c12f14482"
+      },
+      "code": [
+        {
+          "path": "src/components/cluster/cluster-status/popover.tsx",
+          "symbol": "Verdict",
+          "blob": "3199167f1fb29f26764f5974c08d513f003b92ac"
+        }
+      ]
+    },
+    {
+      "id": "cluster/cluster-status/stat",
+      "figma": {
+        "node": "29:277",
+        "name": "ClusterStatus/Stat",
+        "hash": "2fa4038d5426cf52"
+      },
+      "code": [
+        {
+          "path": "src/components/cluster/cluster-status/popover.tsx",
+          "symbol": "Stat",
+          "blob": "3199167f1fb29f26764f5974c08d513f003b92ac"
+        }
+      ]
+    },
+    {
+      "id": "cluster/cluster-status",
+      "figma": {
+        "node": "31:985",
+        "name": "ClusterStatus",
+        "hash": "299b0540325fd104"
+      },
+      "code": [
+        {
+          "path": "src/components/cluster/cluster-status/popover.tsx",
+          "blob": "3199167f1fb29f26764f5974c08d513f003b92ac"
+        }
+      ],
+      "notes": [
+        "Sample data.",
+        "State is the combination a person sees, from connectionStatus and syncStatus in src/lib/cluster-health.ts, not every product of the two.",
+        "Not reached is the header alone: no record for the context yet.",
+        "Every value is always drawn, a dash for a missing one, so the popup never reflows."
+      ]
+    },
+    {
+      "id": "cluster/cluster-picker/row",
+      "figma": {
+        "node": "36:1326",
+        "name": "ClusterPicker/Row",
+        "hash": "1a5eb5eb122b20ba"
+      },
+      "code": [
+        {
+          "path": "src/components/cluster/cluster-picker/list.tsx",
+          "blob": "de8b9d566d7593625087ff0008e33e27c063df8a"
+        }
+      ],
+      "notes": [
+        "The nested ClusterDot is exposed: set the context's tone through its Tone."
+      ]
+    },
+    {
+      "id": "cluster/cluster-picker",
+      "figma": {
+        "node": "36:1666",
+        "name": "ClusterPicker",
+        "hash": "49879b1e8864e078"
+      },
+      "code": [
+        {
+          "path": "src/components/cluster/cluster-picker/popover.tsx",
+          "blob": "85647cc405c50eb18eeb5dc7782de5889f9af2e5"
+        }
+      ],
+      "notes": [
+        "Sample data.",
+        "Context names and summaries are cluster data, drawn as text."
+      ]
+    },
+    {
+      "id": "cluster/memory/row",
+      "figma": {
+        "node": "2767:2576",
+        "name": "Memory/Row",
+        "hash": "467f48a6f405ffea"
+      },
+      "code": [
+        {
+          "path": "src/components/cluster/memory-list.tsx",
+          "symbol": "Row",
+          "blob": "b3d2093e993d00c3f99e72c9f20509e61672ec68"
+        }
+      ],
+      "notes": [
+        "Default hides the trash button without giving up its space: layer opacity here, opacity-0 in code.",
+        "The age is humanDuration's, as everywhere in the app: \"3d ago\", not \"3 days ago\".",
+        "Editing and New draw the library Textarea at State=Focus with its effect removed: the primitive marks focus by its border alone.",
+        "The editor's box is min-h-10 (40px), so New is as tall as a saved one-line note (60px).",
+        "The body is model-writable text."
+      ]
+    },
+    {
+      "id": "cluster/memory/instructions",
+      "figma": {
+        "node": "2767:2637",
+        "name": "Memory/Instructions",
+        "hash": "01ec40fd14e5900c"
+      },
+      "code": [
+        {
+          "path": "src/components/cluster/memory-instructions.tsx",
+          "blob": "a9379b06d3b4a471aa8aefeacae9783335aaa1be"
+        }
+      ],
+      "notes": [
+        "Focus marks the box's border alone, with no ring/50 ring.",
+        "The grip is src/assets/resize-thumb.svg in the border's color: input on hover or with text, ring on focus.",
+        "Saved keeps its place at opacity 0 until a save."
+      ]
+    },
+    {
+      "id": "chat/chat-nav/row",
+      "figma": {
+        "node": "20:132",
+        "name": "ChatNav/Row",
+        "hash": "5a75540c03426169"
+      },
+      "code": [
+        {
+          "path": "src/components/chat/chat-nav.tsx",
+          "blob": "a435904dfbcf1a74c5a4585355c74146c9ee61bf"
+        }
+      ]
+    },
+    {
+      "id": "chat/chat-header",
+      "figma": {
+        "node": "3079:12448",
+        "name": "ChatHeader",
+        "hash": "fc8e981f347de866"
+      },
+      "code": [
+        {
+          "path": "src/components/chat/chat-header.tsx",
+          "blob": "b2b978e230483a5c5471dece8cc98a4c728cdca0"
+        }
+      ]
+    },
+    {
+      "id": "chat/user-message",
+      "figma": {
+        "node": "2177:2257",
+        "name": "Chat/UserMessage",
+        "hash": "40a4a8a1b6cd557b"
+      },
+      "code": [
+        {
+          "path": "src/components/chat/chat-transcript/transcript.tsx",
+          "blob": "fdb11f56235a988a8155db8ca01a98e85681c247"
+        }
+      ]
+    },
+    {
+      "id": "chat/tool-call",
+      "figma": {
+        "node": "2161:546",
+        "name": "Chat/CallRow",
+        "hash": "4730bc86d747fa10"
+      },
+      "code": [
+        {
+          "path": "src/components/chat/chat-transcript/transcript.tsx",
+          "symbol": "ToolCalls",
+          "blob": "fdb11f56235a988a8155db8ca01a98e85681c247"
+        },
+        {
+          "path": "src/components/chat/chat-transcript/kube-query.tsx",
+          "blob": "cd8e4294f23e3ce77e086abea5208c20cd38faa5"
+        }
+      ],
+      "security": true,
+      "notes": [
+        "The Tag is drawn as error, in color/destructive. Any other tag (denied, not run, cancelled — may have run) is the row's color at opacity-70."
+      ]
+    },
+    {
+      "id": "chat/user-turn",
+      "figma": {
+        "node": "2106:10949",
+        "name": "Chat/UserTurn",
+        "hash": "e2c1e31725b4e266"
+      },
+      "code": [
+        {
+          "path": "src/components/chat/chat-transcript/transcript.tsx",
+          "symbol": "Message",
+          "blob": "fdb11f56235a988a8155db8ca01a98e85681c247"
+        },
+        {
+          "path": "src/components/chat/chat-transcript/turn-actions.tsx",
+          "symbol": "TurnActions",
+          "blob": "abf82c036b5b0896201c21aee47ad5afa9b435c2"
+        }
+      ]
+    },
+    {
+      "id": "chat/agent-turn",
+      "figma": {
+        "node": "2106:10963",
+        "name": "Chat/AgentTurn",
+        "hash": "ca974ceff88bee5f"
+      },
+      "code": [
+        {
+          "path": "src/components/chat/chat-transcript/transcript.tsx",
+          "symbol": "Message",
+          "blob": "fdb11f56235a988a8155db8ca01a98e85681c247"
+        },
+        {
+          "path": "src/components/chat/chat-transcript/turn-actions.tsx",
+          "symbol": "TurnActions",
+          "blob": "abf82c036b5b0896201c21aee47ad5afa9b435c2"
+        }
+      ]
+    },
+    {
+      "id": "chat/code-fence",
+      "figma": {
+        "node": "2106:10986",
+        "name": "Chat/CodeFence",
+        "hash": "3cd7b89390a6d07e"
+      },
+      "code": [
+        {
+          "path": "src/components/primitives/markdown/markdown.tsx",
+          "symbol": "CodeBlock",
+          "blob": "e047db987ce20df758e9e8803ca4ad4057760ffa"
+        }
+      ]
+    },
+    {
+      "id": "chat/work",
+      "figma": {
+        "node": "2150:420",
+        "name": "Chat/Work",
+        "hash": "1fecf8518bb58488"
+      },
+      "code": [
+        {
+          "path": "src/components/chat/chat-transcript/transcript.tsx",
+          "symbol": "Work",
+          "blob": "fdb11f56235a988a8155db8ca01a98e85681c247"
+        }
+      ]
+    },
+    {
+      "id": "chat/approval-request",
+      "figma": {
+        "node": "20:232",
+        "name": "Chat/ApprovalRequest",
+        "hash": "0a94d4e056c2b9dd"
+      },
+      "code": [
+        {
+          "path": "src/components/chat/chat-transcript/transcript.tsx",
+          "symbol": "ApprovalRequest",
+          "blob": "fdb11f56235a988a8155db8ca01a98e85681c247"
+        }
+      ],
+      "security": true
+    },
+    {
+      "id": "chat/logs-view-card",
+      "figma": {
+        "node": "20:263",
+        "name": "Chat/LogsViewCard",
+        "hash": "3b89f3894c33f7c7"
+      },
+      "code": [
+        {
+          "path": "src/components/chat/log-cards/view-card.tsx",
+          "blob": "d37f8a7f6f0334f93c779b477c1eab98cb52510f"
+        }
+      ],
+      "security": true
+    },
+    {
+      "id": "chat/chat-composer",
+      "figma": {
+        "node": "20:224",
+        "name": "ChatComposer",
+        "hash": "a6b2b962b67e6b89"
+      },
+      "code": [
+        {
+          "path": "src/components/chat/chat-composer/composer.tsx",
+          "blob": "2520b84def580d21afcbc6673551436bde7bd24f"
+        },
+        {
+          "path": "src/components/chat/chat-composer/context-popover.tsx",
+          "blob": "11af047c5d866392d221cb30a8f04c6c73f596e3"
+        }
+      ]
+    },
+    {
+      "id": "chat/model-picker/provider-mark",
+      "figma": {
+        "node": "2030:2196",
+        "name": "ModelPicker/ProviderMark",
+        "hash": "6951c917be6ad9be"
+      },
+      "code": [
+        {
+          "path": "src/components/primitives/model-picker.tsx",
+          "symbol": "ProviderMark",
+          "blob": "a66bd95fb459f16c398b1998fa8a71e8f041205b"
+        }
+      ],
+      "notes": [
+        "A provider with no brand colour (Local here) draws its initial on bg-muted.",
+        "Google's blue is a sample: providers are configurable."
+      ]
+    },
+    {
+      "id": "chat/model-picker/segment",
+      "figma": {
+        "node": "2030:2205",
+        "name": "ModelPicker/Segment",
+        "hash": "62920bff06439d67"
+      },
+      "code": [
+        {
+          "path": "src/components/primitives/model-picker.tsx",
+          "blob": "a66bd95fb459f16c398b1998fa8a71e8f041205b"
+        }
+      ],
+      "notes": [
+        "Figma only: the code has no Segment component. It is one option of the menu's provider tabs and of its effort control.",
+        "The active one bg-background shadow-sm on a bg-muted track."
+      ]
+    },
+    {
+      "id": "chat/model-picker/model-row",
+      "figma": {
+        "node": "2030:2222",
+        "name": "ModelPicker/ModelRow",
+        "hash": "83cfc147f314c39b"
+      },
+      "code": [
+        {
+          "path": "src/components/primitives/model-picker.tsx",
+          "blob": "a66bd95fb459f16c398b1998fa8a71e8f041205b"
+        }
+      ],
+      "notes": [
+        "Figma only: the code has no ModelRow component. It is a Base UI Radio in the menu's RadioGroup."
+      ]
+    },
+    {
+      "id": "chat/model-picker/menu",
+      "figma": {
+        "node": "2034:2328",
+        "name": "ModelPicker/Menu",
+        "hash": "b95a7391556d5cc0"
+      },
+      "code": [
+        {
+          "path": "src/components/primitives/model-picker.tsx",
+          "blob": "a66bd95fb459f16c398b1998fa8a71e8f041205b"
+        }
+      ],
+      "notes": [
+        "Sample data. Only Anthropic's tab is drawn.",
+        "Its surface is the composer's (color/composer, bg-background dark:bg-card), not bg-popover.",
+        "Manage providers leads nowhere yet."
+      ]
+    },
+    {
+      "id": "chat/sandbox-popover/menu",
+      "figma": {
+        "node": "3073:5543",
+        "name": "SandboxPopover/Menu",
+        "hash": "13c7df46b759e8cc"
+      },
+      "code": [
+        {
+          "path": "src/components/chat/chat-composer/sandbox-popover.tsx",
+          "blob": "caf3d78020d0659265c7dbe8d060ff8c01900156"
+        }
+      ],
+      "notes": [
+        "A placeholder popup: the code's `bg-popover` `w-72` panel with a title and one muted line, as ContextPopover.",
+        "Hangs 8px from the trigger, its left edge on the trigger's: below it on a new chat, above it on an open one."
+      ]
+    },
+    {
+      "id": "chat/context-popover",
+      "figma": {
+        "node": "2087:2455",
+        "name": "ContextPopover",
+        "hash": "a35cfe80c28f6400"
+      },
+      "code": [
+        {
+          "path": "src/components/chat/chat-composer/context-popover.tsx",
+          "blob": "11af047c5d866392d221cb30a8f04c6c73f596e3"
+        }
+      ],
+      "notes": [
+        "A placeholder popup: the code's `bg-popover` `w-72` panel with a title and one muted line."
+      ]
+    },
+    {
+      "id": "logs/logs-window-bar",
+      "figma": {
+        "node": "22:226",
+        "name": "LogsWindowBar",
+        "hash": "3685ac979b241bb1"
+      },
+      "code": [
+        {
+          "path": "src/components/logs/log-window/bar.tsx",
+          "blob": "dbacb47d71da78d290ec4ff9c6ac4a7bdfba7202"
+        }
+      ]
+    },
+    {
+      "id": "logs/logs-view-header",
+      "figma": {
+        "node": "18:522",
+        "name": "LogsViewHeader",
+        "hash": "da7370d490e2dae2"
+      },
+      "code": [
+        {
+          "path": "src/components/logs/log-panel.tsx",
+          "blob": "b30b25c3f51739755812b69c093b00a555dd1a4b"
+        }
+      ]
+    },
+    {
+      "id": "logs/log-viewer/toolbar",
+      "figma": {
+        "node": "18:527",
+        "name": "LogViewer/Toolbar",
+        "hash": "76aa9fd42f0244c2"
+      },
+      "code": [
+        {
+          "path": "src/components/logs/log-viewer/toolbar.tsx",
+          "blob": "93201eddde00459b1017c6a83d8d078989ec4c8d"
+        }
+      ]
+    },
+    {
+      "id": "logs/log-viewer/header",
+      "figma": {
+        "node": "18:566",
+        "name": "LogViewer/Header",
+        "hash": "2aa1e77ce217039a"
+      },
+      "code": [
+        {
+          "path": "src/components/logs/log-viewer/header.tsx",
+          "blob": "7eedf8eaf98eef6fe98658744180c38025ea90be"
+        }
+      ]
+    },
+    {
+      "id": "logs/log-viewer/row",
+      "figma": {
+        "node": "18:591",
+        "name": "LogViewer/Row",
+        "hash": "c099367b858ab1d1"
+      },
+      "code": [
+        {
+          "path": "src/components/logs/log-viewer/row.tsx",
+          "blob": "b21e0b9dc5b0a0bb7458b0f6a0b30ec092f89add"
+        }
+      ],
+      "notes": [
+        "The dot's colour is a sample: the code picks it from DOT_PALETTE by a hash of namespace/pod/container."
+      ]
+    },
+    {
+      "id": "logs/log-viewer/gap-notice",
+      "figma": {
+        "node": "18:592",
+        "name": "LogViewer/GapNotice",
+        "hash": "1407e343690d3271"
+      },
+      "code": [
+        {
+          "path": "src/components/logs/log-viewer/row.tsx",
+          "symbol": "GapNotice",
+          "blob": "b21e0b9dc5b0a0bb7458b0f6a0b30ec092f89add"
+        }
+      ]
+    },
+    {
+      "id": "settings/folder-grant-form",
+      "figma": {
+        "node": "2235:2287",
+        "name": "FolderGrantForm",
+        "hash": "8722acc0cc7a634c"
+      },
+      "code": [
+        {
+          "path": "src/components/settings/folder-grant-form.tsx",
+          "blob": "8a3de62e6e2477c7112037a3327dad89c0c947e2"
+        }
+      ],
+      "notes": [
+        "Drawn with one duration, as the Settings dialog passes it: no How long tabs and no Cancel."
+      ]
+    },
+    {
+      "id": "settings/settings-dialog",
+      "figma": {
+        "node": "3048:2973",
+        "name": "SettingsDialog",
+        "hash": "d8e886c2f5a07f6c"
+      },
+      "code": [
+        {
+          "path": "src/components/settings/settings-dialog/dialog.tsx",
+          "blob": "9d100ce1dd0bc4dd1e3032070412ef71df7040e8"
+        },
+        {
+          "path": "src/components/settings/settings-dialog/sandbox.tsx",
+          "blob": "6e0e404f9fdd2c71dedd689ba493ecc6c88c8f9c"
+        },
+        {
+          "path": "src/components/settings/settings-dialog/clusters.tsx",
+          "blob": "5b245975166d1f0e9696d614ed503e2555aed452"
+        },
+        {
+          "path": "src/components/settings/settings-dialog/permissions.tsx",
+          "blob": "273eb00b3f78aa599173efecb1491f7a1c94c8bd"
+        },
+        {
+          "path": "src/components/settings/settings-dialog/memory.tsx",
+          "blob": "a6097024b56e8f3ce673a5060dc465f120688663"
+        },
+        {
+          "path": "src/components/settings/settings-dialog/monitoring.tsx",
+          "blob": "b3d3f86520c236b1190062e1aac4c4f1dee4d097"
+        },
+        {
+          "path": "src/components/settings/settings-dialog/tools.tsx",
+          "blob": "fde5c5cef69e56a3ae347ee0918cf72c0a79d038"
+        },
+        {
+          "path": "src/components/settings/settings-dialog/general.tsx",
+          "blob": "8c00fe2aaa21d574aab4fc468d36d1f9168873f5"
+        },
+        {
+          "path": "src/components/settings/settings-dialog/connectors.tsx",
+          "blob": "dc9ab598de70c320ee1a4f58d013e699467c10c9"
+        },
+        {
+          "path": "src/components/settings/settings-dialog/providers.tsx",
+          "blob": "9e13953e4d3f1effb68beafd481aeb43ba7e4cd9"
+        },
+        {
+          "path": "src/components/settings/settings-dialog/environment.tsx",
+          "blob": "ac42e15391b9082a5e4ab859be9a1f5b612ae9e7"
+        }
+      ],
+      "security": true,
+      "notes": [
+        "Sample data.",
+        "Drawn on macOS with the sandbox available, so Sandbox's folders and Permissions' modes show.",
+        "A Tab variant per tab, at the code's fixed h-160 w-220; a pane taller than the dialog clips, as its overflow-y-auto scrolls it.",
+        "The panel is DialogContent's classes on a local frame: kubetail-ui's Dialog holds its body in a text slot.",
+        "The colour scheme tiles use the code's literal colours, which are not tokens.",
+        "The ring is color/dialog-ring, ring-foreground/10 with the alpha in the variable: a bound paint at 10% drew opaque here."
+      ]
+    }
+  ],
+  "screens": [
+    {
+      "id": "screens/platforms",
+      "figma": {
+        "node": "22:2516",
+        "name": "Platforms",
+        "hash": "073d68a2b5841bdb"
+      },
+      "code": [
+        {
+          "path": "src/layouts/app-layout.tsx",
+          "blob": "0227463de78822d7c89637d97e4b08e22634d571"
+        },
+        {
+          "path": "src/routes/__root.tsx",
+          "blob": "6c601e4e2c8704bde6b1db73815f41ce61800741"
+        }
+      ]
+    },
+    {
+      "id": "screens/popups-on-shell",
+      "figma": {
+        "node": "42:10238",
+        "name": "Popups on Shell",
+        "hash": "755a58764a58ba31"
+      },
+      "code": [
+        {
+          "path": "src/layouts/app-layout.tsx",
+          "blob": "0227463de78822d7c89637d97e4b08e22634d571"
+        }
+      ],
+      "notes": [
+        "The section's own layer is `Shell`, the screen every popup's frame holds an instance of."
+      ]
+    },
+    {
+      "id": "screens/popups-on-shell/cluster-status",
+      "figma": {
+        "node": "42:10239",
+        "name": "ClusterStatus",
+        "hash": "da44dcbdeafb0425"
+      },
+      "code": [
+        {
+          "path": "src/components/cluster/cluster-status/popover.tsx",
+          "blob": "3199167f1fb29f26764f5974c08d513f003b92ac"
+        }
+      ]
+    },
+    {
+      "id": "screens/popups-on-shell/cluster-picker",
+      "figma": {
+        "node": "42:10240",
+        "name": "ClusterPicker",
+        "hash": "849e96f95f19a270"
+      },
+      "code": [
+        {
+          "path": "src/components/cluster/cluster-picker/popover.tsx",
+          "blob": "85647cc405c50eb18eeb5dc7782de5889f9af2e5"
+        }
+      ]
+    },
+    {
+      "id": "screens/popups-on-shell/app-menu",
+      "figma": {
+        "node": "43:9226",
+        "name": "AppMenu",
+        "hash": "94481c40582a22d3"
+      },
+      "code": [
+        {
+          "path": "src/components/shell/app-bar/menu.tsx",
+          "blob": "b2c8b57bb5cdaa2737a8ccc0466a9f02a27422f0"
+        }
+      ]
+    },
+    {
+      "id": "screens/dashboard-pods",
+      "figma": {
+        "node": "42:10242",
+        "name": "Dashboard / Pods",
+        "hash": "a808151dcbc6237d"
+      },
+      "code": [
+        {
+          "path": "src/layouts/app-layout.tsx",
+          "blob": "0227463de78822d7c89637d97e4b08e22634d571"
+        },
+        {
+          "path": "src/routes/dashboard.tsx",
+          "blob": "eda680aff41d034d372f00acc9b615a78a361c08"
+        }
+      ]
+    },
+    {
+      "id": "screens/chat-new",
+      "figma": {
+        "node": "42:10243",
+        "name": "Chat / New",
+        "hash": "df68e9ac31a344eb"
+      },
+      "code": [
+        {
+          "path": "src/layouts/app-layout.tsx",
+          "blob": "0227463de78822d7c89637d97e4b08e22634d571"
+        },
+        {
+          "path": "src/routes/chat.tsx",
+          "blob": "aea2181c24b049823438863a9a8e2bb3f8dc7555"
+        },
+        {
+          "path": "src/components/chat/chat-pane.tsx",
+          "blob": "9e9c06441faf37bbd2dea48cb2aa198e5c600772"
+        }
+      ]
+    },
+    {
+      "id": "screens/chat-open",
+      "figma": {
+        "node": "42:10244",
+        "name": "Chat / Open",
+        "hash": "e61a4d7cecf076cd"
+      },
+      "code": [
+        {
+          "path": "src/layouts/app-layout.tsx",
+          "blob": "0227463de78822d7c89637d97e4b08e22634d571"
+        },
+        {
+          "path": "src/routes/chat-id.tsx",
+          "blob": "5e927f5bf253f715936173a563b6d8ec55829759"
+        },
+        {
+          "path": "src/components/chat/chat-pane.tsx",
+          "blob": "9e9c06441faf37bbd2dea48cb2aa198e5c600772"
+        }
+      ]
+    },
+    {
+      "id": "screens/chat-model-picker-open",
+      "figma": {
+        "node": "2031:6729",
+        "name": "Chat / Model picker open",
+        "hash": "5ec629b68c02a119"
+      },
+      "code": [
+        {
+          "path": "src/components/primitives/model-picker.tsx",
+          "blob": "a66bd95fb459f16c398b1998fa8a71e8f041205b"
+        }
+      ]
+    },
+    {
+      "id": "screens/chat-sandbox-open",
+      "figma": {
+        "node": "2050:7406",
+        "name": "Chat / Sandbox open",
+        "hash": "862eb33b6d4d0e62"
+      },
+      "code": [
+        {
+          "path": "src/components/chat/chat-composer/sandbox-popover.tsx",
+          "blob": "caf3d78020d0659265c7dbe8d060ff8c01900156"
+        }
+      ]
+    },
+    {
+      "id": "screens/chat-context-open",
+      "figma": {
+        "node": "2087:8438",
+        "name": "Chat / Context open",
+        "hash": "4ecf23a47658dadf"
+      },
+      "code": [
+        {
+          "path": "src/components/chat/chat-composer/context-popover.tsx",
+          "blob": "11af047c5d866392d221cb30a8f04c6c73f596e3"
+        }
+      ]
+    },
+    {
+      "id": "screens/log-window",
+      "figma": {
+        "node": "42:10245",
+        "name": "Log window",
+        "hash": "c214be9dfee46e42"
+      },
+      "code": [
+        {
+          "path": "src/layouts/logs-window-layout.tsx",
+          "blob": "11bf18f68408ab23b5ce00b68f6a146204cb22bf"
+        },
+        {
+          "path": "src/components/logs/log-window/window.tsx",
+          "blob": "eeefc9a5d3252734d4ce2f4ef9dc9108c2bea99f"
+        }
+      ]
+    },
+    {
+      "id": "screens/chat-working",
+      "figma": {
+        "node": "2178:6011",
+        "name": "Chat / Working",
+        "hash": "fb3041e6f17e11ab"
+      },
+      "code": [
+        {
+          "path": "src/layouts/app-layout.tsx",
+          "blob": "0227463de78822d7c89637d97e4b08e22634d571"
+        },
+        {
+          "path": "src/routes/chat-id.tsx",
+          "blob": "5e927f5bf253f715936173a563b6d8ec55829759"
+        },
+        {
+          "path": "src/components/chat/chat-pane.tsx",
+          "blob": "9e9c06441faf37bbd2dea48cb2aa198e5c600772"
+        }
+      ]
+    },
+    {
+      "id": "screens/chat-waiting",
+      "figma": {
+        "node": "2178:5891",
+        "name": "Chat / Waiting",
+        "hash": "a27a85e411619376"
+      },
+      "code": [
+        {
+          "path": "src/layouts/app-layout.tsx",
+          "blob": "0227463de78822d7c89637d97e4b08e22634d571"
+        },
+        {
+          "path": "src/routes/chat-id.tsx",
+          "blob": "5e927f5bf253f715936173a563b6d8ec55829759"
+        },
+        {
+          "path": "src/components/chat/chat-pane.tsx",
+          "blob": "9e9c06441faf37bbd2dea48cb2aa198e5c600772"
+        }
+      ]
+    },
+    {
+      "id": "screens/settings",
+      "figma": {
+        "node": "2236:8530",
+        "name": "Settings",
+        "hash": "3e8912db06f178c2"
+      },
+      "code": [
+        {
+          "path": "src/components/primitives/dialog.tsx",
+          "blob": "ec5eb485c2aaae43f51ef8b1f42fff47de87cae4"
+        },
+        {
+          "path": "src/components/shell/app-dialogs.tsx",
+          "blob": "827e89b95232d5edbe333a06c1fcfc4695a9e8fd"
+        }
+      ],
+      "notes": [
+        "SettingsDialog — open sits centered at 85% of the window's height, over the Overlay (bg-black/50)."
+      ]
+    }
+  ]
+}

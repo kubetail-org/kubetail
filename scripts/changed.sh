@@ -1,7 +1,7 @@
 # shellcheck shell=bash
-# Sourced by the *-changed.sh scripts, from the repo root. Sets what the working
-# tree changes since the branch left main: committed, staged, unstaged and
-# untracked.
+# Sourced by scripts/*-changed.sh, from the repo root. Sets what the
+# working tree changes since the branch left main: committed, staged, unstaged
+# and untracked.
 #
 #   merge_base  the commit the branch left
 #   untracked   the untracked files
@@ -30,26 +30,116 @@ changed=$({
 
 has() { grep -qE "$1" <<<"$changed"; }
 
+# has_code <regex>: a changed file other than Markdown matches.
+has_code() { awk -v re="$1" '$0 ~ re && !/\.md$/ { found = 1 } END { exit !found }' <<<"$changed"; }
+
 # A deleted file has nothing to check, and vitest refuses a path that isn't there.
 existing() { while read -r f; do [ -e "$f" ] && echo "$f"; done; }
 
-# go_pkgs: the changed Go packages, as paths from modules/. A go.mod or go.sum
-# change alone names none: CI checks the packages a dependency reaches.
-go_pkgs() {
-  grep -E '^modules/.*\.go$' <<<"$changed" | xargs -r -n1 dirname | sort -u | existing | sed 's|^modules|.|' || true
+# run <command>...: prints the command, then runs it.
+run() {
+  echo "→ $*"
+  "$@"
 }
 
-# vitest_scope: the vitest arguments, from dashboard-ui/, that run the changed
-# files' tests: `run`, the whole suite, when the toolchain changed, else
-# `related` with the changed source files, else nothing. `related` follows
-# imports, but misses a test that reaches a file only through a computed
-# dynamic import.
+# run_in <dir> <command>...: as run, in the directory.
+run_in() {
+  local dir=$1
+  shift
+  echo "→ cd $dir && $*"
+  (cd "$dir" && "$@")
+}
+
+# The Go workspace's modules, as go.work lists them.
+go_modules='^(cli|cluster/api|dashboard|libs/go-common)/'
+
+# go_pkgs: the changed Go packages, as paths from the repo root. A go.mod or
+# go.sum change alone names none: CI checks the packages a dependency reaches.
+go_pkgs() {
+  grep -E "$go_modules.*\.go$" <<<"$changed" | xargs -r -n1 dirname | sort -u | existing | sed 's|^|./|' || true
+}
+
+# go_dirs <module>: the changed Go packages of a module outside the workspace,
+# as paths from the module's directory. A `go:build ignore` script, which only
+# `go run` builds, is no package's file.
+go_dirs() {
+  grep -E "^$1/.*\.go$" <<<"$changed" |
+    while read -r f; do sed '/^package /q' "$f" 2>/dev/null | grep -qx '//go:build ignore' || echo "$f"; done |
+    xargs -r -n1 dirname | sort -u | existing | sed "s|^$1|.|" || true
+}
+
+# vitest_scope <app>: the vitest arguments, from the app's directory, that run
+# the changed files' tests: `run`, the whole suite, when the toolchain changed,
+# else `related` with the changed files in src/ and lint/, else nothing.
+# `related` follows imports, but misses a test that reaches a file only through
+# a computed dynamic import.
 vitest_scope() {
-  if has '^dashboard-ui/(package\.json|pnpm-lock\.yaml|vite\.config\.ts|vitest\.setup\.ts|tsconfig[^/]*\.json)$'; then
+  if has "^$1/(package\.json|pnpm-lock\.yaml|vite\.config\.ts|vitest\.setup\.ts|tsconfig[^/]*\.json)$"; then
     echo run
     return
   fi
   local ts
-  ts=$(grep -E '^dashboard-ui/src/.*\.tsx?$' <<<"$changed" | existing | sed 's|^dashboard-ui/||' | paste -sd ' ' - || true)
+  ts=$(grep -E "^$1/(src/.*\.tsx?|lint/.*\.[jt]s)$" <<<"$changed" | existing | sed "s|^$1/||" | paste -sd ' ' - || true)
   [ -z "$ts" ] || echo "related --run --passWithNoTests $ts"
+}
+
+# go_pkg_dirs: the package directory of each changed file read from stdin. A
+# file other than Go counts for the nearest directory above it that holds Go
+# (testdata/, an embedded file).
+go_pkg_dirs() {
+  local f d
+  while read -r f; do
+    d=$(dirname "$f")
+    if [[ "$f" != *.go ]]; then
+      while [ "$d" != . ] && ! compgen -G "$d/*.go" >/dev/null; do d=$(dirname "$d"); done
+    fi
+    [ "$d" = . ] || echo "$d"
+  done
+}
+
+# go_scope <module>...: the packages of the named modules that the change
+# reaches, as paths from the repo root: each changed package and every package
+# whose build or tests import one, from any module of their workspace. A go.mod
+# or go.sum change names its module whole (./cli/...).
+go_scope() {
+  local repo=github.com/kubetail-org/kubetail mods pkgs m asked=() patterns=()
+  for m in "$@"; do
+    if has "^$m/go\.(mod|sum)$"; then echo "./$m/..."; else asked+=("$m"); fi
+  done
+  [ ${#asked[@]} -gt 0 ] || return 0
+  mods=$(go -C "$1" list -m -f '{{.Path}}' | sed "s|^$repo/||")
+  pkgs=$(grep -E "^($(paste -sd '|' - <<<"$mods"))/" <<<"$changed" | grep -vE '\.md$|/go\.(mod|sum)$' | go_pkg_dirs | sort -u || true)
+  [ -n "$pkgs" ] || return 0
+  # -test adds each package's test variants, p.test and `p [p.test]`, whose
+  # Deps hold its tests' imports. ForTest names the package of a variant.
+  for m in $mods; do patterns+=("$repo/$m/..."); done
+  # pkgs reaches awk through ENVIRON: macOS's awk rejects a newline in a -v value.
+  go -C "$1" list -e -test -f '{{or .ForTest .ImportPath}} {{join .Deps " "}}' "${patterns[@]}" |
+    pkgs=$pkgs awk -v repo="$repo/" -v asked="${asked[*]}" '
+      BEGIN {
+        split(ENVIRON["pkgs"], p, "\n")
+        for (i in p) changed[repo p[i]] = 1
+        n = split(asked, a, " ")
+      }
+      {
+        pkg = $1
+        sub(/\.test$/, "", pkg)
+        hit = pkg in changed
+        for (i = 2; i <= NF && !hit; i++) hit = $i in changed
+        if (!hit) next
+        dir = substr(pkg, length(repo) + 1)
+        for (i = 1; i <= n; i++) if (dir == a[i] || index(dir, a[i] "/") == 1) print "./" dir
+      }' | sort -u
+}
+
+# bats_scope: the bats files that cover the changed scripts: scripts/<name>.bats
+# for each changed scripts/<name>.sh or .bats and, for a changed helper, for
+# each script that sources it (`. scripts/<name>.sh`, `. "$root/scripts/<name>.sh"`).
+bats_scope() {
+  local f name
+  for f in $(grep -E '^scripts/[^/]+\.(sh|bats)$' <<<"$changed" || true); do
+    name=$(basename "${f%.*}")
+    echo "scripts/$name.bats"
+    grep -lE "^[[:space:]]*\. \"?(\\\$root/)?scripts/$name\.sh\"?$" scripts/*.sh | sed 's/\.sh$/.bats/' || true
+  done | sort -u | existing || true
 }

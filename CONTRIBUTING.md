@@ -18,24 +18,31 @@ This document will guide you through the contribution process.
 
 ## Where to Find Code
 
-Kubetail is organized as a monorepo with components in different languages:
+Kubetail is organized as a monorepo with one folder per component:
 
 ### Main Components
 
-- **`/crates`** - Rust crates
-  - `cluster_agent/` - Cluster Agent
-  - `rgkl/` - Log reading library
-  - `types/` - Shared types
-  
-- **`/modules`** - Go modules
-  - `cli/` - CLI tool
-  - `cluster-api/` - Cluster API server
-  - `dashboard/` - Dashboard backend
-  - `shared/` - Shared packages
-  
-- **`/dashboard-ui`** - React/TypeScript frontend
-  
-- **`/proto`** - Protocol Buffer definitions
+- **`/apps/web`** - React/TypeScript frontend
+
+- **`/apps/desktop`** - Kubetail Desktop, a Tauri app
+  - `src/` - React/TypeScript webview
+  - `src-tauri/` - Rust native host (windows, tray, sidecar lifecycle)
+  - `sidecar/` - Go sidecar (GraphQL API, Kubernetes and cloud logic, AI agents)
+  - `proto/` - gRPC contract between the host and the sidecar
+  - `docs/` - the desktop's design decisions (`adr/`) and security model
+
+- **`/cli`** - CLI tool (Go)
+
+- **`/dashboard`** - Dashboard backend (Go)
+
+- **`/cluster`**
+  - `api/` - Cluster API server (Go)
+  - `agent/` - Cluster Agent, a Rust workspace: `cluster_agent/`, `rgkl/` (log reading library) and `types/` (shared types)
+
+- **`/libs`**
+  - `go-common/` - Shared Go packages
+  - `proto/` - Protocol Buffer definitions
+  - `graphql/` - GraphQL schemas
 
 - **`/docs`** - Architecture Decision Records (`adr/`)
 
@@ -43,91 +50,38 @@ Kubetail is organized as a monorepo with components in different languages:
 
 | Working on... | Go to |
 |---------------|-------|
-| CLI | `modules/cli/` |
-| Web UI | `dashboard-ui/` |
-| Backend | `modules/dashboard/` or `modules/cluster-api/` |
-| Agent | `crates/cluster_agent/` |
+| CLI | `cli/` |
+| Web UI | `apps/web/` |
+| Backend | `dashboard/` or `cluster/api/` |
+| Agent | `cluster/agent/cluster_agent/` |
+| Desktop pages, components and hooks | `apps/desktop/src/` |
+| Desktop windows, tray, menus | `apps/desktop/src-tauri/src/` |
+| Desktop GraphQL API | `apps/desktop/sidecar/graph/` |
+| Desktop clusters, logs, settings | `apps/desktop/sidecar/internal/services/` |
+| Desktop AI agent, providers and tools | `apps/desktop/sidecar/internal/agent/`, `llm/`, `tools/` |
+| Desktop command sandbox | `apps/desktop/sidecar/internal/run/` |
 
 ## How to Run Tests and Other Checks
 
-Make sure your changes pass all tests and checks before submitting a pull request.
+Every check is a `make <verb>-<area>` target, run from the repo root. Before you push, run the quick checks of each area you changed: `lint-<area>`, `vet-<area>-changed`, `test-<area>-changed` and `cover-<area>-changed`. CI runs the full checks of every area on every platform; after you push, watch the pull request's checks and fix what fails. `make help` lists every target and is the authority if this table falls behind.
 
-### TypeScript/React (Dashboard UI)
+| Area | Paths | quick vet, test | lint | full vet (CI) | full test (CI) | cover |
+|---|---|---|---|---|---|---|
+| `cli` | `cli/`, `dashboard/` | `vet-cli-changed`, `test-cli-changed` | `lint-cli` | `vet-cli` | `test-cli` | `cover-cli-changed` |
+| `libs` | `libs/go-common/` | `vet-libs-changed`, `test-libs-changed` | `lint-libs` | `vet-libs` | `test-libs` | `cover-libs-changed` |
+| `cluster-api` | `cluster/api/` | `vet-cluster-api-changed`, `test-cluster-api-changed` | `lint-cluster-api` | `vet-cluster-api` | `test-cluster-api` | `cover-cluster-api-changed` |
+| `cluster-agent` | `cluster/agent/` | `vet-cluster-agent-changed`, `test-cluster-agent-changed` | `lint-cluster-agent` | `vet-cluster-agent` | `test-cluster-agent` | `cover-cluster-agent-changed` |
+| `web` | `apps/web/` | `vet-web-changed`, `test-web-changed` | `lint-web` | `vet-web` | `test-web` | `cover-web-changed` |
+| `desktop` | `apps/desktop/` | `vet-desktop-changed`, `test-desktop-changed` | `lint-desktop` | `vet-desktop` | `test-desktop` | `cover-desktop-changed` |
+| `e2e` | `e2e/` | | `lint-e2e` | | `test-e2e` | |
+| `repo` | everything else | `test-repo-changed` | `lint-repo` | | `test-repo` | |
 
-```bash
-cd dashboard-ui
-
-# Install dependencies 
-pnpm install
-
-# Run linter and format check
-pnpm lint
-
-# Format code and sort imports
-pnpm format
-
-# Run tests
-pnpm test run
-
-# Build check
-pnpm build
-```
-
-### Go Modules
-
-```bash
-cd modules
-
-# Format check
-test -z $(gofmt -l .)
-
-# Format check (Windows PowerShell)
-$output = gofmt -l .; if ($output) { throw "Files need formatting: $output" }
-
-# Vet (static analysis)
-go vet github.com/kubetail-org/kubetail/modules/...
-
-# From the repo root: vet for Windows too, check go fix, run staticcheck
-make vet-go
-
-# Run tests
-go test -race github.com/kubetail-org/kubetail/modules/...
-```
-
-### Rust Crates
-
-The Rust crates form one Cargo workspace in `crates/`. Run cargo from there, not from a crate's directory. Building needs `protoc` on your `PATH`.
-
-```bash
-cd crates
-
-# Format check
-cargo fmt --all -- --check
-
-# Lint
-cargo clippy --all --all-targets -- -D warnings
-
-# Run tests
-cargo test
-
-# Build
-cargo build --release
-```
-
-From the repo root, `make lint-rust`, `make vet-rust` and `make test-rust` run the same checks.
-
-### Python (E2E Tests)
-
-```bash
-cd e2e
-
-# Install dependencies (including dev tools)
-uv sync --group dev
-
-# Lint
-uv run ruff check .
-uv run ruff format --check .
-```
+- **`vet-<area>-changed` and `test-<area>-changed`** vet and test what your branch reaches in one area, on this platform, and print each command they run and each suite they skip. They are the local check: `vet-<area>` and `test-<area>` check the whole area on this platform, and reproduce a CI failure. CI runs the same checks on every platform. `test-repo-changed` runs the bats files of the scripts you changed.
+- **`cover-<area>-changed`** lists the lines your branch changed that no test reaches. Cover or mark each one: CI fails a pull request on them.
+- **`lint-repo`** runs `lint-repo-sh`, `lint-repo-md`, `lint-repo-yaml`, `lint-repo-toolchains` and `lint-repo-digests`, which you can also run alone.
+- **A change can reach another area.** The *Checks* section of the root [README](README.md#checks) lists those cases, and each component's README lists what to run while you work.
+- **The targets need `make` and a POSIX shell.** On Windows, use Git Bash or WSL.
+- **After editing a GraphQL schema or a `.proto` file**, `make generate` regenerates both sides; `make generate-desktop` does the desktop's alone. The desktop's [README](apps/desktop/README.md) has its toolchain and how to run it (`pnpm tauri dev`).
 
 ## Commit Guidelines
 
@@ -139,7 +93,7 @@ Keep commits minimal and focused. Multiple commits in a PR are fine if they repr
 We follow the [Conventional Commits](https://www.conventionalcommits.org) format:
 
 ```
-<type>[optional scope]: commit title goes here (all lowercase)
+<type>(<scope>): commit title goes here (all lowercase)
 
 [optional body]
 
@@ -148,7 +102,7 @@ Signed-off-by: Your Name <you@example.com>
 
 **Types:**
 
-- `build` - Changes that affect the build system or external dependencies (example scopes: gulp, broccoli, npm)
+- `build` - Changes that affect the build system or external dependencies
 - `chore` - Routine maintenance or housekeeping changes (e.g., updating configs, dependencies, or scripts)
 - `ci` - Changes to our CI configuration files and scripts
 - `docs` - Documentation only changes
@@ -160,12 +114,22 @@ Signed-off-by: Your Name <you@example.com>
 - `style` - Changes that do not affect the meaning of the code (white-space, formatting, missing semi-colons, etc)
 - `test` - Adding missing tests or correcting existing tests
 
+**Scopes:**
+
+The scope is `<component>[/<part>]`, from this list:
+
+- A component, as its release tag names it: `cli`, `dashboard`, `cluster-api`, `cluster-agent`, `desktop`. Or `web`, `libs`, `e2e`, or `repo` for what belongs to no component.
+- A part, only where it has a guide of its own: `desktop/webview`, `desktop/host`, `desktop/sidecar`, `libs/proto`, `libs/graphql`, `libs/go-common`. A change that spans a component's parts uses the component alone.
+- `deps`, for dependency updates.
+
+A scope is never a package, crate or file name; put those in the title. The title doesn't repeat the scope: write `feat(desktop/sidecar): add X`, not `feat(desktop/sidecar): add X to the sidecar`.
+
 ## Pull Request Guidelines
 
 ### Before Submitting
 
 1. **Check for duplicates**: Review existing [issues](https://github.com/kubetail-org/kubetail/issues) and [pull requests](https://github.com/kubetail-org/kubetail/pulls)
-2. **Run the checks**: Run `make check-changed` and fix what it reports. It runs the linters, the static analysis and the tests for the areas you changed, on your platform, then lists the changed lines no test covers: cover or mark each one. `ALL_PLATFORMS=1 make check-changed` adds staticcheck and the Windows checks for the Go packages you changed; CI runs them on every PR
+2. **Run the checks**: Run the *Checks* "before a PR" list in the README of each component you changed, and the extra checks the root [README](README.md#checks) lists for a change that reaches other components. Where a component's tests are measured, its list ends with `make cover-<area>-changed`, which lists the changed lines no test covers: cover or mark each one. CI runs every check on every platform
 3. **Clean commits**: Ensure each commit is minimal, focused, and follows our [commit format](#commit-guidelines)
 4. **Update docs**: If you change architecture, conventions or commands, update the relevant `CLAUDE.md` in the same PR
 5. **Record decisions**: A new architectural decision, or a change to one, gets an ADR in [`docs/adr/`](docs/adr/README.md)
@@ -206,7 +170,8 @@ The repo's `.claude/settings.json` runs `scripts/writing-standards-hook.sh` on e
 ### Visual Studio Code
 
 Recommended extensions (also listed in `.vscode/extensions.json`):
-- **Oxc**: `oxc.oxc-vscode`, which runs oxlint and oxfmt for the dashboard UI
+- **Oxc**: `oxc.oxc-vscode`, which runs oxlint and oxfmt for the dashboard UI and the desktop webview
+- **Tauri**: `tauri-apps.tauri-vscode`, for the desktop app
 - **Rust**: `rust-lang.rust-analyzer`
 - **Go**: `golang.go`
 
@@ -255,7 +220,7 @@ Where:
 Example:
 
 ```
-git commit -a -s --trailer "Assisted-by: Claude:claude-opus-4.6" -m "<message>"
+git commit -a -s --trailer "Assisted-by: Claude:claude-opus-5-5" -m "<message>"
 ```
 
 ## Community

@@ -1,4 +1,4 @@
-name: Auto assign/unassign issues
+name: auto-assign-issue
 
 permissions:
   contents: read
@@ -10,6 +10,7 @@ on:
 
 jobs:
   execute:
+    name: Assign · Issue
     if: github.repository == 'kubetail-org/kubetail'
     runs-on: ubuntu-slim
     steps:
