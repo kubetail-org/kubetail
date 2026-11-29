@@ -69,7 +69,7 @@ describe('LeftSidebarToggle', () => {
   });
 
   // The library's `ghost` would paint the open sidebar's toggle as pressed.
-  it('keeps its resting look and hover while expanded', () => {
+  it('keeps its resting look, hover and press while expanded', () => {
     render(
       <SidebarProvider>
         <LeftSidebarToggle />
@@ -81,6 +81,7 @@ describe('LeftSidebarToggle', () => {
       'aria-expanded:text-muted-foreground',
       'aria-expanded:hover:bg-app-bar-hover',
       'aria-expanded:hover:text-foreground',
+      'aria-expanded:active:bg-app-bar-pressed',
     );
     expect(toggle).not.toHaveClass('aria-expanded:bg-muted', 'aria-expanded:text-foreground');
   });

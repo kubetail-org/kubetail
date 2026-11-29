@@ -32,7 +32,7 @@ import { useActiveKubeContext } from '@/lib/active-kube-context';
 import { contextHealth } from '@/lib/cluster-health';
 import type { Health } from '@/lib/cluster-health';
 import { clusterForContext, useClusters } from '@/lib/clusters';
-import { APP_BAR_HOVER_CLASS } from '@/lib/control-style';
+import { APP_BAR_HOVER_CLASS, APP_BAR_RAISED_CLASS } from '@/lib/control-style';
 import { tlsUnverifiedReason } from '@/lib/kube-config';
 
 import { ModeTabs } from './mode-tabs';
@@ -199,7 +199,8 @@ export function ContextOmnibox() {
         // trigger's 4px, then the name truncates against the tabs, which keep their width.
         className={cn(
           'flex h-9.5 min-w-0 items-center rounded-full px-1 py-0.75',
-          'bg-white shadow-pill dark:bg-input/30',
+          APP_BAR_RAISED_CLASS,
+          'bg-white dark:bg-input/30',
         )}
       >
         <div data-testid="cluster-chip-group" className="flex min-w-0 items-center">

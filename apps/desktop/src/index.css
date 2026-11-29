@@ -36,16 +36,17 @@
   /* The data-rate sparkline's two lines: categorical slots 1 and 2, validated on --card. */
   --series-received: #2a78d6;
   --series-sent: #eb6834;
-  --sidebar: #f1f4f9;
+  --sidebar: #f8f9fc;
   --sidebar-foreground: #414c5c;
   --sidebar-primary: #326ce5;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #bedbff;
+  --sidebar-accent: #dde7fb;
   --sidebar-accent-foreground: #1e3a8a;
   --sidebar-border: #ccd5e2;
   --sidebar-ring: #3b82f6;
-  --app-bar: #f2f3fa;
-  --app-bar-hover: rgba(23, 23, 23, 0.06);
+  --app-bar: #edf0f6;
+  --app-bar-capsule: var(--card);
+  --app-bar-tab-active: var(--background);
   /* A log line's colours are fancy-ansi's defaults but where the theme's background would
      drown them: white on the light one. */
   --ansi-white: #8a9099;
@@ -85,12 +86,13 @@
   --sidebar-foreground: #c2c8d2;
   --sidebar-primary: #3b82f6;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #1e3a8a;
-  --sidebar-accent-foreground: #bfdbfe;
+  --sidebar-accent: #253a66;
+  --sidebar-accent-foreground: #d3defd;
   --sidebar-border: #353d4a;
   --sidebar-ring: #3b82f6;
-  --app-bar: #232935;
-  --app-bar-hover: rgba(255, 255, 255, 0.135);
+  --app-bar: #282e3a;
+  --app-bar-capsule: #343b49;
+  --app-bar-tab-active: #4a5262;
   /* Black on the dark one; white goes back to its default. */
   --ansi-black: #7a808b;
   --ansi-bright-black: #949aa5;
@@ -98,11 +100,27 @@
   --ansi-bright-white: #eeeeec;
 }
 
+/* What each theme derives from its own colours the same way. Every theme selector repeats
+   them: a var() resolves where the property is declared. */
+:root,
+.light,
+.dark {
+  --app-bar-hover: color-mix(in oklab, var(--foreground) 8%, transparent);
+  --app-bar-pressed: color-mix(in oklab, var(--foreground) 12%, transparent);
+  --app-bar-control-border: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --sidebar-hover: var(--app-bar);
+}
+
 @theme {
   --font-sans: 'Roboto Flex Variable', Arial, Helvetica, sans-serif;
   --font-mono: 'Roboto Mono Variable', ui-monospace, monospace;
   --color-app-bar: var(--app-bar);
   --color-app-bar-hover: var(--app-bar-hover);
+  --color-app-bar-pressed: var(--app-bar-pressed);
+  --color-app-bar-control-border: var(--app-bar-control-border);
+  --color-app-bar-capsule: var(--app-bar-capsule);
+  --color-app-bar-tab-active: var(--app-bar-tab-active);
+  --color-sidebar-hover: var(--sidebar-hover);
   /* The omnibox's pill and its active tab. */
   --shadow-pill: 0 0.75px 1.5px -0.75px rgb(0 0 0 / 0.1), 0 0.75px 2.25px 0 rgb(0 0 0 / 0.1);
 

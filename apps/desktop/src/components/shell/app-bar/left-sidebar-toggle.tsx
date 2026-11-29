@@ -21,9 +21,10 @@ import { PanelLeft } from 'lucide-react';
 import { AppBarButton } from './button';
 
 // `ghost` paints an expanded button as a popup's open trigger, over the bar's hover wash. The
-// sidebar is open most of the time, so the toggle keeps its resting look and its hover.
+// sidebar is open most of the time, so the toggle keeps its resting look, its hover and its
+// press. The press is restated: the expanded hover outranks the bar's plain `active:`.
 const EXPANDED_AT_REST =
-  'aria-expanded:bg-transparent aria-expanded:text-muted-foreground aria-expanded:hover:bg-app-bar-hover aria-expanded:hover:text-foreground';
+  'aria-expanded:bg-transparent aria-expanded:text-muted-foreground aria-expanded:hover:bg-app-bar-hover aria-expanded:hover:text-foreground aria-expanded:active:bg-app-bar-pressed';
 
 export function LeftSidebarToggle() {
   const { open, isMobile, openMobile, toggleSidebar } = useSidebar();

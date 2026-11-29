@@ -24,7 +24,10 @@ import type { DashboardResource } from '@/lib/dashboard-resources';
 // The current page's look; a closed group holding it borrows it.
 export const SELECTED = 'data-[active=true]:bg-sidebar-accent data-[active=true]:text-sidebar-accent-foreground';
 
-const ITEM = `flex w-full items-center gap-2 rounded-md text-sidebar-foreground transition-colors hover:bg-sidebar-accent/50 ${SELECTED}`;
+// A neutral lift, which leaves the current page's row alone.
+export const HOVER = 'not-data-[active=true]:hover:bg-sidebar-hover not-data-[active=true]:hover:text-foreground';
+
+const ITEM = `flex w-full items-center gap-2 rounded-md text-sidebar-foreground transition-colors ${HOVER} ${SELECTED}`;
 
 const LEVEL = {
   top: 'h-8 px-2 text-sm font-medium',

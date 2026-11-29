@@ -199,11 +199,16 @@ describe('HistoryNav (standalone-site browser history)', () => {
 });
 
 describe('HistoryNav look', () => {
-  it('draws two round ghost buttons in a muted capsule', async () => {
+  it('draws two round ghost buttons in a raised capsule', async () => {
     await renderWithRouter(buildTree(), '/chat');
     for (const button of [back(), forward()]) {
       expect(button).toHaveClass('size-7', 'rounded-full', 'border-transparent');
     }
-    expect(back().parentElement).toHaveClass('rounded-full', 'bg-muted');
+    expect(back().parentElement).toHaveClass(
+      'rounded-full',
+      'bg-app-bar-capsule',
+      'inset-ring-app-bar-control-border',
+      'shadow-xs',
+    );
   });
 });
