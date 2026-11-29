@@ -21,6 +21,8 @@ Before you push:
 make lint-cli vet-cli test-cli cover-cli   # from the repo root, with dashboard/
 ```
 
+CI also runs `make staticcheck-cli`, and measures coverage with `make profile-cli OUT=<file>`.
+
 ## Commands
 
 - **Each command is a package-level `var xCmd = &cobra.Command{…}` in a file of its own under `cmd/`**, wired in that file's `init()` with `AddCommand` on its parent. Keep its `Run` body thin: parse flags into a config struct, then call a function that takes the struct.

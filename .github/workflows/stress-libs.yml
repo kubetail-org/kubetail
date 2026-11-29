@@ -116,28 +116,10 @@ jobs:
           # that job built. Its keys name the OS without a version. This job
           # never saves one: its flags differ from a PR's.
           go-cache-key: libs-test-${{ startsWith(matrix.os, 'macos') && 'macos' || matrix.os }}-${{ matrix.arch }}
-      # -timeout sits under timeout-minutes, so a hang fails the test binary
-      # with a goroutine dump rather than the runner killing the job.
-      # Each package's result goes to the log as it lands, so a job that dies
-      # before its report still shows which package was running.
+      # Its first line is the command that replays the job.
       - name: Run tests under stress
         shell: bash
-        run: |
-          race_flag=""
-          if [ "$RACE" = true ]; then
-            race_flag=-race
-          fi
-          mkdir -p stress
-          status=0
-          go test $race_flag -cpu "$CPU" -shuffle=on -count="$COUNT" -timeout 90m -json \
-              ./libs/go-common/... \
-            | tee stress/stress.json \
-            | jq -rR --unbuffered 'fromjson? | select(.Test == null and (.Action == "pass" or .Action == "fail"))
-                | "\(.Action) \(.Package) \(.Elapsed)s"' \
-            || status=$?
-          go run ./scripts/stress.go -cpu "$CPU" -count "$COUNT" -race="$RACE" \
-            -runner "$STRESS_ID" stress/stress.json
-          exit "$status"
+        run: make stress-libs
       # On a cancel, too: timeout-minutes cancels the job, and the partial
       # stress.json is all that says where it stopped.
       - name: Upload failures

@@ -284,7 +284,8 @@ and its resolver reports a failed stream, as
 - **Production code reaches the API server through `kubeconn.Connection`'s `Dynamic` client or raw
   requests on its `HTTPClient`.** Never import `k8s.io/api/...`, `client-go/discovery` or the typed
   clientset: `kubernetes/scheme` links every API group, about 16 MB. Tests may.
-  `scripts/check-sidecar-deps.sh` fails on them (`make vet-desktop FULL=1`, CI).
+  `scripts/check-sidecar-deps.sh` fails on them, for the platform it runs under
+  (`make vet-desktop-sidecar FULL=1`).
 
 ## Persisted formats
 
@@ -318,11 +319,12 @@ root; the host shows it on the start screen. Tests use `sqlitemigrate/sqlitemigr
   doing edge detection needs a lossless fan-out instead.
 - A test outside `services/cluster` that needs a real cache store uses `cluster/clustertest`; its
   `Connection` is one a test can `Retire`.
-- **CI runs go vet, staticcheck and the `go fix` check on every build `scripts/go-builds.sh`
-  lists**: each GOOS, linux/arm64, `debug` over the packages whose files it changes (derived
-  with `go list`), and `livecache,liveswitch` together over `internal/agent/catalog`.
-  `make vet-desktop FULL=1` runs them for this platform alone, under each tag. A new split or tag
-  joins that list.
+- **CI vets every build `scripts/go-builds.sh` lists**: each GOOS, linux/arm64, `debug` over
+  the packages whose files it changes (derived with `go list`), and `livecache,liveswitch`
+  together over `internal/agent/catalog`. Each platform is a leg running
+  `make vet-desktop-sidecar FULL=1` under its `GOOS` and `GOARCH`, which runs go vet, the `go fix`
+  check and the deps check under each tag. `make staticcheck-desktop-sidecar` runs staticcheck
+  over every build at once. A new split or tag joins that list and `ci-desktop.yml`'s vet matrix.
 - **CI's race step runs `go test -race -short ./...`** with `GORACE=atexit_sleep_ms=0`, as
   `make test-desktop-sidecar` and `test-desktop` do: `checkptr` off for `modernc.org/...`,
   and `-race=false` for `modernc.org/sqlite/lib` alone. Never widen that to `modernc.org/...`:

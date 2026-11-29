@@ -102,18 +102,22 @@ jobs:
       - uses: ./.github/actions/setup-environment
         with:
           setup-go: "true"
-      - name: Check formatting
-        run: test -z "$(gofmt -l cluster/api)"
-      - name: Check license headers
-        run: sh scripts/check-license-headers.sh cluster/api
-      - name: Check coverage markers
-        run: sh scripts/check-coverage-markers.sh cluster/api
+      - name: Lint
+        run: make lint-cluster-api
 
-  # Restores Build and Test · Go's linux/amd64 cache and saves none.
+  # One leg per platform, on Linux. Restores Build and Test · Go's linux/amd64
+  # cache and saves none.
   cluster-api-vet:
     name: Vet · Go
     needs: plan
     if: needs.plan.outputs.go == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        # Keep in step with scripts/go-builds.sh's platforms.
+        goos:
+          - linux
+          - windows
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -125,11 +129,9 @@ jobs:
           go-cache-key: cluster-api-test-linux-amd64
           go-cache-mode: ${{ env.CACHE_MODE }}
       - name: Vet
-        run: go vet ./cluster/api/...
-      - name: Vet (GOOS=windows)
-        run: GOOS=windows go vet ./cluster/api/...
-      - name: Check go fix
-        run: sh scripts/check-go-fix.sh cluster/api
+        env:
+          GOOS: ${{ matrix.goos }}
+        run: make vet-cluster-api FULL=1
 
   # Restores Build and Test · Go's linux/amd64 cache and saves none.
   cluster-api-staticcheck:
@@ -156,11 +158,10 @@ jobs:
           # Never matches, so restore-keys finds the newest cache.
           key: doesntexist
           restore-keys: ${{ github.job }}-ubuntu-24.04-run-
-      # tools/go.mod pins staticcheck.
       - name: Run staticcheck
         env:
           STATICCHECK_CACHE: ${{ runner.temp }}/staticcheck
-        run: sh scripts/staticcheck.sh cluster/api
+        run: make staticcheck-cluster-api
       - name: Save staticcheck cache
         if: env.CACHE_MODE != 'use'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -181,13 +182,8 @@ jobs:
         with:
           setup-rust: "true"
           setup-protoc: "true"
-      - name: Run format check
-        working-directory: ./cluster/agent
-        run: cargo fmt --all -- --check
-      - name: Check license headers
-        run: sh scripts/check-license-headers.sh cluster/agent
-      - name: Check coverage markers
-        run: sh scripts/check-coverage-markers.sh cluster/agent
+      - name: Lint
+        run: make lint-cluster-agent
 
   rust-vet:
     name: Vet · Rust
@@ -205,8 +201,7 @@ jobs:
           rust-cache-key: ${{ github.job }}-ubuntu-24.04
           cache-save: ${{ env.CACHE_MODE != 'use' }}
       - name: Run clippy
-        working-directory: ./cluster/agent
-        run: cargo clippy --all --all-targets -- -D warnings
+        run: make vet-cluster-agent FULL=1
 
   ##############################
   # Test jobs
@@ -237,12 +232,9 @@ jobs:
           setup-go: "true"
           go-cache-key: ${{ github.job }}-${{ matrix.os }}-${{ matrix.arch }}
           go-cache-mode: ${{ env.CACHE_MODE }}
-      - name: Build
-        run: go build ./cluster/api/...
-      - name: Run tests
-        run: go test ./cluster/api/...
-      - name: Run race tests
-        run: go test -race ./cluster/api/...
+      # Builds, then runs the tests without and with the race detector.
+      - name: Build and test
+        run: make test-cluster-api FULL=1
       # After every test passed, so a failed job leaves its runner's last cache
       # the newest. The test flags must match a PR's, or a PR replays nothing.
       - name: Save Go cache
@@ -278,12 +270,8 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           rust-cache-key: ${{ github.job }}-${{ matrix.os }}-${{ matrix.arch }}
           cache-save: ${{ env.CACHE_MODE != 'use' }}
-      - name: Build
-        working-directory: ./cluster/agent
-        run: cargo build --locked
-      - name: Run tests
-        working-directory: ./cluster/agent
-        run: cargo test
+      - name: Build and test
+        run: make test-cluster-agent FULL=1
 
   ##############################
   # Build jobs
@@ -338,6 +326,7 @@ jobs:
       # A final stage copies a binary, and for the agent its libraries, onto
       # a base image. Starting it checks the copy; --help exits after
       # start-up.
+      # ci-inline: runs the image this job just built
       - name: Run
         env:
           IMAGE: ${{ matrix.component }}:${{ matrix.target }}

@@ -109,3 +109,6 @@ CLAUDE.local.md
 /apps/web/stats.html
 .worktrees
 .sbx
+
+# make stress-<area>
+/stress/

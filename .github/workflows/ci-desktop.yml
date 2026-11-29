@@ -104,21 +104,26 @@ jobs:
       - uses: ./.github/actions/setup-environment
         with:
           setup-go: "true"
-      - name: Check formatting
-        run: test -z "$(gofmt -l apps/desktop/sidecar apps/desktop/scripts)"
-      - name: Check license headers
-        run: sh scripts/check-license-headers.sh apps/desktop
-      - name: Check coverage markers
-        run: sh scripts/check-coverage-markers.sh apps/desktop
+      - name: Lint
+        run: make lint-desktop-sidecar lint-desktop-headers
 
-  # The macOS and Windows runners run tests alone, so this job is the one place
-  # the _darwin.go and _windows.go files are vetted. The sidecar splits by
-  # GOARCH on Linux (seccomp_linux_<arch>.go) and by the debug and live-check
-  # tags, so it is vetted under each.
+  # One leg per platform, on Linux: the macOS and Windows runners run tests
+  # alone, so this job is the one place the _darwin.go and _windows.go files
+  # are vetted. The sidecar splits by GOARCH on Linux (seccomp_linux_<arch>.go)
+  # and by the debug and live-check tags, so each leg vets each set of tags.
   desktop-sidecar-vet:
     name: Vet · Go
     needs: plan
     if: needs.plan.outputs.go == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        # Keep in step with scripts/go-builds.sh's sidecar platforms.
+        include:
+          - {goos: linux, goarch: amd64}
+          - {goos: linux, goarch: arm64}
+          - {goos: darwin, goarch: amd64}
+          - {goos: windows, goarch: amd64}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -130,11 +135,10 @@ jobs:
           go-cache-key: desktop-sidecar-test-linux-amd64
           go-cache-mode: ${{ env.CACHE_MODE }}
       - name: Vet
-        run: sh scripts/go-vet.sh apps/desktop/sidecar
-      - name: Check sidecar dependencies
-        run: sh apps/desktop/scripts/check-sidecar-deps.sh
-      - name: Check go fix
-        run: sh scripts/check-go-fix.sh apps/desktop/sidecar
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: make vet-desktop-sidecar FULL=1
 
   desktop-sidecar-staticcheck:
     name: Staticcheck · Go
@@ -160,11 +164,10 @@ jobs:
           # Never matches, so restore-keys finds the newest cache.
           key: doesntexist
           restore-keys: ${{ github.job }}-ubuntu-24.04-run-
-      # tools/go.mod pins staticcheck.
       - name: Run staticcheck
         env:
           STATICCHECK_CACHE: ${{ runner.temp }}/staticcheck
-        run: sh scripts/staticcheck.sh apps/desktop/sidecar
+        run: make staticcheck-desktop-sidecar
       - name: Save staticcheck cache
         if: env.CACHE_MODE != 'use'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -185,13 +188,8 @@ jobs:
         with:
           setup-rust: "true"
           rust-workspace: apps/desktop/src-tauri
-      - name: Check formatting
-        working-directory: ./apps/desktop/src-tauri
-        run: cargo fmt --all -- --check
-      - name: Check license headers
-        run: sh scripts/check-license-headers.sh apps/desktop
-      - name: Check coverage markers
-        run: sh scripts/check-coverage-markers.sh apps/desktop
+      - name: Lint
+        run: make lint-desktop-host lint-desktop-headers
 
   # Runs the pull request's legs on every event: nothing in src-tauri branches
   # on the architecture or the macOS release, so one runner per OS sees every
@@ -215,11 +213,11 @@ jobs:
           rust-workspace: apps/desktop/src-tauri
           rust-cache-key: ${{ github.job }}-${{ matrix.os }}-${{ matrix.arch }}
           cache-save: ${{ env.CACHE_MODE != 'use' }}
+      # make builds no sidecar over the stub.
       - uses: ./.github/actions/stub-sidecar
-      # --all-targets lints the tests too, as make vet-desktop FULL=1 does.
       - name: Run clippy
-        working-directory: ./apps/desktop/src-tauri
-        run: cargo clippy --all --all-targets -- -D warnings
+        shell: bash
+        run: make vet-desktop-host FULL=1
 
   desktop-webview-lint:
     name: Lint · TypeScript
@@ -236,26 +234,17 @@ jobs:
           setup-node: "true"
           node-workspace: apps/desktop
           node-cache: "true"
-      - name: Install dependencies
-        working-directory: ./apps/desktop
-        run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: make lint-desktop-webview lint-desktop-headers
       - name: Save pnpm store
+        # After the check, which installs the store: a store from a failed
+        # install would hold the lockfile's key with half its packages.
         if: env.CACHE_MODE != 'use' && steps.setup.outputs.node-cache-hit != 'true'
         uses: ./.github/actions/save-pnpm-store
         with:
           path: ${{ steps.setup.outputs.node-cache-path }}
           key: ${{ steps.setup.outputs.node-cache-key }}
           node-workspace: apps/desktop
-      - name: Lint
-        working-directory: ./apps/desktop
-        run: pnpm lint
-      - name: Lint Tailwind classes
-        working-directory: ./apps/desktop
-        run: pnpm lint:tailwind
-      - name: Check license headers
-        run: sh scripts/check-license-headers.sh apps/desktop
-      - name: Check coverage markers
-        run: sh scripts/check-coverage-markers.sh apps/desktop
 
   desktop-design-lint:
     name: Lint · Design
@@ -270,8 +259,7 @@ jobs:
         with:
           setup-go: "true"
       - name: Check the design manifest
-        working-directory: ./tools
-        run: go run ./designsync check
+        run: make lint-desktop-design
 
   # On any change to the app: a renamed test anywhere is a stale citation.
   desktop-security-model-lint:
@@ -287,8 +275,7 @@ jobs:
         with:
           setup-go: "true"
       - name: Check the security model
-        working-directory: ./tools
-        run: go run ./securitymodel check
+        run: make lint-desktop-security-model
 
   ###########################
   # Test jobs
@@ -323,31 +310,15 @@ jobs:
       # Go's test cache keys a test on the files it reads by modification time,
       # which a checkout resets, so a test reading a repo file would never
       # replay a restored result.
+      # ci-inline: rewrites every file's mtime, setup for CI's test cache that would harm a working tree
       - name: Date files by their last commit
         run: go run scripts/restore-mtime.go
-      # Outside the tree: a test that lists sidecar/ would see a new binary on
-      # every run.
-      - name: Build
-        working-directory: ./apps/desktop/sidecar
-        run: go build -o ${{ runner.temp }}
-      # The race detector does not support windows/arm64, so it alone runs the
-      # tests without -race.
-      - name: Run tests
-        if: ${{ matrix.os == 'windows' && matrix.arch == 'arm64' }}
-        working-directory: ./apps/desktop/sidecar
-        run: go test ./...
-      # As make test-desktop FULL=1 runs them: checkptr is off for modernc's packages
-      # and the race instrumentation for its transpiled SQLite (sqlite/lib),
-      # the login shell's tests read SSH_AUTH_SOCK, and GORACE drops the race
-      # detector's one-second sleep at each clean exit. -short: a sweep a test
-      # shrinks under it runs whole in stress-desktop.yml.
-      - name: Run race tests
-        if: ${{ !(matrix.os == 'windows' && matrix.arch == 'arm64') }}
-        working-directory: ./apps/desktop/sidecar
-        env:
-          GORACE: atexit_sleep_ms=0
-          SSH_AUTH_SOCK: ""
-        run: go test -race -short -gcflags='modernc.org/...=-d=checkptr=0' -gcflags='modernc.org/sqlite/lib=-race=false' ./...
+      # Builds, then runs the tests under the race detector, or without it
+      # where the platform has none. Its first line is the command that
+      # replays the leg, with the variables setup-environment set.
+      - name: Build and test
+        shell: bash
+        run: make test-desktop-sidecar FULL=1
       # After every test passed, so a failed job leaves its runner's last cache
       # the newest. The test flags must match a PR's, or a PR replays nothing.
       - name: Save Go cache
@@ -378,27 +349,26 @@ jobs:
         with:
           setup-go: "true"
       # Unrestricted, the check proves nothing about the profiles.
+      # ci-inline: asserts the stock runner restricts user namespaces, which the job exists to test under
       - name: Assert user namespaces are restricted
         run: test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
+      # ci-inline: installs system packages, setup and not a check
       - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y meson ninja-build libcap-dev
       # The sidecar's seccomp filter is per architecture, and a pull request's
-      # Build and Test · Go runs on amd64 alone. TestTheFilter* read the
-      # filter's verdicts; TestTheShell* install it and ask the kernel.
+      # Build and Test · Go runs on amd64 alone.
       - name: Test the seccomp filter
-        working-directory: ./apps/desktop/sidecar
-        run: go test -run '^TestThe(Filter|Shell)' ./internal/run/sandbox
+        run: make test-desktop-sandbox
       - name: Build bwrap and pasta
         run: make build-desktop-bwrap build-desktop-pasta
-      - name: Build the sidecar
-        working-directory: ./apps/desktop/sidecar
-        run: go build -o kubetail-sidecar .
       # Where the .deb puts them, since each profile attaches by path.
+      # ci-inline: installs into /usr as root on a stock runner
       - name: Install as the .deb does
         working-directory: ./apps/desktop
         run: |
+          go -C sidecar build -o kubetail-sidecar .
           sudo install -D -m 0755 sidecar/kubetail-sidecar /usr/bin/kubetail-sidecar
           sudo install -D -m 0755 src-tauri/linux/bwrap /usr/lib/kubetail-desktop/bwrap
           sudo install -D -m 0755 src-tauri/linux/pasta /usr/lib/kubetail-desktop/pasta
@@ -406,6 +376,7 @@ jobs:
           sudo install -D -m 0644 src-tauri/linux/kubetail-desktop-pasta /usr/lib/kubetail-desktop/apparmor/kubetail-desktop-pasta
           sudo sh src-tauri/linux/postinst.sh configure
           sudo aa-status | grep -E 'kubetail_desktop_(bwrap|pasta)'
+      # ci-inline: runs the chains through the profiles the install step loaded
       - name: Run the sandbox's chains
         working-directory: ./apps/desktop
         run: scripts/check-sandbox-chain.sh
@@ -433,13 +404,11 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           rust-cache-key: ${{ github.job }}-${{ matrix.os }}-${{ matrix.arch }}
           cache-save: ${{ env.CACHE_MODE != 'use' }}
+      # make builds no sidecar over the stub.
       - uses: ./.github/actions/stub-sidecar
-      - name: Build
-        working-directory: ./apps/desktop/src-tauri
-        run: cargo build
-      - name: Run tests
-        working-directory: ./apps/desktop/src-tauri
-        run: cargo test
+      - name: Build and test
+        shell: bash
+        run: make test-desktop-host FULL=1
 
   # The shipped app is the release profile, which turns cfg!(debug_assertions)
   # off: is_app_origin refuses the dev server, the data directories and the
@@ -472,13 +441,11 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           rust-cache-key: ${{ github.job }}-${{ matrix.os }}-${{ matrix.arch }}
           cache-save: ${{ env.CACHE_MODE != 'use' }}
+      # make builds no sidecar over the stub.
       - uses: ./.github/actions/stub-sidecar
-      - name: Build
-        working-directory: ./apps/desktop/src-tauri
-        run: cargo build --release
-      - name: Run tests
-        working-directory: ./apps/desktop/src-tauri
-        run: cargo test --release
+      - name: Build and test
+        shell: bash
+        run: make test-desktop-host-release
 
   desktop-webview-test:
     name: Test · TypeScript
@@ -495,19 +462,17 @@ jobs:
           setup-node: "true"
           node-workspace: apps/desktop
           node-cache: "true"
-      - name: Install dependencies
-        working-directory: ./apps/desktop
-        run: pnpm install --frozen-lockfile
+      - name: Test
+        run: make test-desktop-webview FULL=1
       - name: Save pnpm store
+        # After the check, which installs the store: a store from a failed
+        # install would hold the lockfile's key with half its packages.
         if: env.CACHE_MODE != 'use' && steps.setup.outputs.node-cache-hit != 'true'
         uses: ./.github/actions/save-pnpm-store
         with:
           path: ${{ steps.setup.outputs.node-cache-path }}
           key: ${{ steps.setup.outputs.node-cache-key }}
           node-workspace: apps/desktop
-      - name: Test
-        working-directory: ./apps/desktop
-        run: pnpm test run
 
   # tsc -b, then vite build: the type-check of the webview and its tests.
   desktop-webview-build:
@@ -525,19 +490,17 @@ jobs:
           setup-node: "true"
           node-workspace: apps/desktop
           node-cache: "true"
-      - name: Install dependencies
-        working-directory: ./apps/desktop
-        run: pnpm install --frozen-lockfile
+      - name: Build
+        run: make build-desktop-webview
       - name: Save pnpm store
+        # After the check, which installs the store: a store from a failed
+        # install would hold the lockfile's key with half its packages.
         if: env.CACHE_MODE != 'use' && steps.setup.outputs.node-cache-hit != 'true'
         uses: ./.github/actions/save-pnpm-store
         with:
           path: ${{ steps.setup.outputs.node-cache-path }}
           key: ${{ steps.setup.outputs.node-cache-key }}
           node-workspace: apps/desktop
-      - name: Build
-        working-directory: ./apps/desktop
-        run: pnpm build
 
   # Leaves one copy of each cache this workflow saves on the ref. It runs last
   # because rust-cache saves in a post step, which no later step in its own job

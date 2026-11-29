@@ -90,18 +90,23 @@ jobs:
       - uses: ./.github/actions/setup-environment
         with:
           setup-go: "true"
-      - name: Check formatting
-        run: test -z "$(gofmt -l libs/go-common)"
-      - name: Check license headers
-        run: sh scripts/check-license-headers.sh libs/go-common
-      - name: Check coverage markers
-        run: sh scripts/check-coverage-markers.sh libs/go-common
+      - name: Lint
+        run: make lint-libs
 
-  # Restores Build and Test's linux/amd64 cache and saves none.
+  # One leg per platform, on Linux: the Windows runners run tests alone, so
+  # this is the one place the _windows.go files are vetted. Restores Build and
+  # Test's linux/amd64 cache and saves none.
   libs-vet:
     name: Vet
     needs: plan
     if: needs.plan.outputs.go == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        # Keep in step with scripts/go-builds.sh's platforms.
+        goos:
+          - linux
+          - windows
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -113,13 +118,9 @@ jobs:
           go-cache-key: libs-test-linux-amd64
           go-cache-mode: ${{ env.CACHE_MODE }}
       - name: Vet
-        run: go vet ./libs/go-common/...
-      # The Windows runners run tests alone, so this is the one place the
-      # _windows.go files are vetted.
-      - name: Vet (GOOS=windows)
-        run: GOOS=windows go vet ./libs/go-common/...
-      - name: Check go fix
-        run: sh scripts/check-go-fix.sh libs/go-common
+        env:
+          GOOS: ${{ matrix.goos }}
+        run: make vet-libs FULL=1
 
   # Restores Build and Test's linux/amd64 cache and saves none.
   libs-staticcheck:
@@ -146,11 +147,10 @@ jobs:
           # Never matches, so restore-keys finds the newest cache.
           key: doesntexist
           restore-keys: ${{ github.job }}-ubuntu-24.04-run-
-      # tools/go.mod pins staticcheck.
       - name: Run staticcheck
         env:
           STATICCHECK_CACHE: ${{ runner.temp }}/staticcheck
-        run: sh scripts/staticcheck.sh libs/go-common
+        run: make staticcheck-libs
       - name: Save staticcheck cache
         if: env.CACHE_MODE != 'use'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -187,14 +187,11 @@ jobs:
           setup-go: "true"
           go-cache-key: ${{ github.job }}-${{ matrix.os }}-${{ matrix.arch }}
           go-cache-mode: ${{ env.CACHE_MODE }}
-      - name: Build
-        run: go build ./libs/go-common/...
-      - name: Run tests
-        run: go test ./libs/go-common/...
-      # The race detector does not support windows/arm64.
-      - name: Run race tests
-        if: ${{ !(matrix.os == 'windows' && matrix.arch == 'arm64') }}
-        run: go test -race ./libs/go-common/...
+      # Builds, then runs the tests without and with the race detector, where
+      # the platform has one.
+      - name: Build and test
+        shell: bash
+        run: make test-libs FULL=1
       # After every test passed, so a failed job leaves its runner's last cache
       # the newest. The test flags must match a PR's, or a PR replays nothing.
       - name: Save Go cache
@@ -228,10 +225,8 @@ jobs:
           setup-go: "true"
           go-cache-key: libs-test-linux-amd64
           go-cache-mode: ${{ env.CACHE_MODE }}
-      - name: Run tests
-        env:
-          GOARCH: "386"
-        run: go test ./libs/go-common/...
+      - name: Build and test
+        run: GOARCH=386 make test-libs FULL=1
 
   ##############################
   # Cache jobs

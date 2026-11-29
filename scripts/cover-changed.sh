@@ -19,12 +19,14 @@
 #
 # A Go area runs the changed packages' tests, and -coverpkg names them alone,
 # since only their lines are judged: a dashboard/ line only the CLI's tests
-# reach is listed. FULL=1 runs every suite of the area, as CI does, the
-# sidecar's -tags debug run included, even when no line changed.
+# reach is listed. FULL=1 runs every suite of the area through make
+# profile-<area>, as its coverage-*.yml does (scripts/cover-profile.sh), the
+# sidecar's -tags debug run included, even when no line changed. The Rust
+# suites run whole through it every time. A scoped run measures its packages
+# with cover-profile.sh's flags; keep the two in step.
 #
-# Each area is measured as its coverage-*.yml measures it; a change to one
-# belongs in the other. BASE is the ref the branch left, by default
-# upstream/main or else origin/main.
+# BASE is the ref the branch left, by default upstream/main or else
+# origin/main.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -108,74 +110,76 @@ fi
 reports=()
 repo=github.com/kubetail-org/kubetail
 
+# profile <area> <out>: the area's whole suite, as its coverage job measures it.
+profile() {
+  # LEG= keeps a LEG in the environment, which only the sidecar takes, out.
+  make --no-print-directory "profile-$1" OUT="$2" LEG=
+}
+
 case "$area" in
   cli | libs | cluster-api)
     if [ "$full" = 1 ]; then
-      pkgs=$(printf './%s/...\n' "${paths[@]}")
-      cover=$(printf "$repo/%s/...\n" "${paths[@]}" | paste -sd, -)
+      profile "$area" "$out/go.out"
+      reports+=(-go ".=$out/go.out")
     else
       pattern=$(IFS='|' && echo "${paths[*]}")
       pkgs=$(grep -E "^\./($pattern)(/|$)" <<<"$(go_pkgs)" || true)
       cover=$(paste -sd, - <<<"${pkgs//.\//$repo/}")
-    fi
-    if [ -n "$pkgs" ]; then
-      # shellcheck disable=SC2086 # one argument per package
-      go test -covermode=atomic -coverpkg="$cover" -coverprofile="$out/go.out" $pkgs
-      (cd tools && go run ./coverignore -dir .. -o "$out/go-filtered.out" "$out/go.out")
-      reports+=(-go ".=$out/go-filtered.out")
+      if [ -n "$pkgs" ]; then
+        # shellcheck disable=SC2086 # one argument per package
+        go test -covermode=atomic -coverpkg="$cover" -coverprofile="$out/go.out" $pkgs
+        (cd tools && go run ./coverignore -dir .. -o "$out/go-filtered.out" "$out/go.out")
+        reports+=(-go ".=$out/go-filtered.out")
+      fi
     fi
     ;;
   cluster-agent)
-    if ! (cd cluster/agent && cargo llvm-cov --version >/dev/null 2>&1); then
-      echo "cargo-llvm-cov is not installed: cargo install cargo-llvm-cov --locked" >&2
-      exit 1
-    fi
-    (cd cluster/agent && cargo llvm-cov --lcov --output-path "$out/rust.lcov")
-    (cd tools && go run ./coverignore -lcov -o "$out/rust-filtered.lcov" "$out/rust.lcov")
-    reports+=(-lcov "$out/rust-filtered.lcov")
+    profile cluster-agent "$out/rust.lcov"
+    reports+=(-lcov "$out/rust.lcov")
     ;;
   web)
-    if [ "$full" = 1 ]; then vitest=run; else vitest=$(vitest_scope apps/web); fi
-    if [ -n "$vitest" ]; then
-      pnpm -C apps/web install
-      # shellcheck disable=SC2086 # one argument per word
-      pnpm -C apps/web exec vitest $vitest --coverage
-      reports+=(-lcov "$PWD/apps/web/coverage/lcov.info")
+    if [ "$full" = 1 ]; then
+      profile web "$out/web.lcov"
+      reports+=(-lcov "$out/web.lcov")
+    else
+      vitest=$(vitest_scope apps/web)
+      if [ -n "$vitest" ]; then
+        pnpm -C apps/web install --frozen-lockfile
+        # shellcheck disable=SC2086 # one argument per word
+        pnpm -C apps/web exec vitest $vitest --coverage
+        reports+=(-lcov "$PWD/apps/web/coverage/lcov.info")
+      fi
     fi
     ;;
   desktop)
     sidecar=apps/desktop/sidecar
-    if [ "$full" = 1 ]; then pkgs=./...; else pkgs=$(go_dirs "$sidecar"); fi
-    if [ -n "$pkgs" ]; then
-      # The login shell's tests read SSH_AUTH_SOCK, as in CI's run.
-      profiles=("$out/sidecar.out")
-      # shellcheck disable=SC2086 # one argument per package
-      SSH_AUTH_SOCK="" go -C "$sidecar" test -covermode=atomic -coverpkg=./... -coverprofile="$out/sidecar.out" $pkgs
-      if [ "$full" = 1 ]; then
-        SSH_AUTH_SOCK="" go -C "$sidecar" test -tags debug -covermode=atomic -coverpkg=./... -coverprofile="$out/sidecar-debug.out" ./...
-        profiles+=("$out/sidecar-debug.out")
+    if [ "$full" = 1 ]; then
+      profile desktop-sidecar "$out/sidecar.out"
+      reports+=(-go "$sidecar=$out/sidecar.out")
+      profile desktop-webview "$out/webview.lcov"
+      reports+=(-lcov "$out/webview.lcov")
+    else
+      pkgs=$(go_dirs "$sidecar")
+      if [ -n "$pkgs" ]; then
+        # The login shell's tests read SSH_AUTH_SOCK, as in CI's run.
+        # shellcheck disable=SC2086 # one argument per package
+        CGO_ENABLED=0 SSH_AUTH_SOCK="" go -C "$sidecar" test -covermode=atomic -coverpkg=./... -coverprofile="$out/sidecar.out" $pkgs
+        (cd tools && go run ./coverignore -dir "../$sidecar" -o "$out/sidecar-filtered.out" "$out/sidecar.out")
+        reports+=(-go "$sidecar=$out/sidecar-filtered.out")
       fi
-      (cd tools && go run ./coverignore -dir "../$sidecar" -o "$out/sidecar-filtered.out" "${profiles[@]}")
-      reports+=(-go "$sidecar=$out/sidecar-filtered.out")
+      vitest=$(vitest_scope apps/desktop)
+      if [ -n "$vitest" ]; then
+        pnpm -C apps/desktop install --frozen-lockfile
+        # --mode coverage measures the source without the React compiler.
+        # shellcheck disable=SC2086 # one argument per word
+        pnpm -C apps/desktop exec vitest $vitest --mode coverage
+        reports+=(-lcov "$PWD/apps/desktop/coverage/lcov.info")
+      fi
     fi
-    if [ "$full" = 1 ]; then vitest=run; else vitest=$(vitest_scope apps/desktop); fi
-    if [ -n "$vitest" ]; then
-      pnpm -C apps/desktop install
-      # --mode coverage measures the source without the React compiler.
-      # shellcheck disable=SC2086 # one argument per word
-      pnpm -C apps/desktop exec vitest $vitest --mode coverage
-      reports+=(-lcov "$PWD/apps/desktop/coverage/lcov.info")
-    fi
+    # make builds the sidecar first, which tauri-build needs.
     if [ "$full" = 1 ] || desktop_host_reached; then
-      if ! (cd apps/desktop/src-tauri && cargo llvm-cov --version >/dev/null 2>&1); then
-        echo "cargo-llvm-cov is not installed: cargo install cargo-llvm-cov --locked" >&2
-        exit 1
-      fi
-      # tauri-build fails without the bundled sidecar binary.
-      (cd apps/desktop && go run scripts/build-sidecar.go)
-      (cd apps/desktop/src-tauri && cargo llvm-cov --lcov --output-path "$out/rust.lcov")
-      (cd tools && go run ./coverignore -lcov -o "$out/rust-filtered.lcov" "$out/rust.lcov")
-      reports+=(-lcov "$out/rust-filtered.lcov")
+      profile desktop-host "$out/host.lcov"
+      reports+=(-lcov "$out/host.lcov")
     fi
     ;;
 esac

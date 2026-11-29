@@ -85,6 +85,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # ci-inline: installs a system package, setup and not a check
       - name: Install shellcheck
         run: |
           sudo apt-get update
@@ -102,18 +103,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Collect tracked Markdown files
-        run: git ls-files '*.md' > "$RUNNER_TEMP/markdown-files"
-      - name: Check local Markdown links
-        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
-        with:
-          # Keep in step with version in scripts/check-markdown-links.sh.
-          lycheeVersion: v0.24.2
-          args: >-
-            --config .github/ci-config/lychee.toml
-            --files-from '${{ runner.temp }}/markdown-files'
-      - name: Check guide size budgets
-        run: sh scripts/check-claude-md.sh
+      - name: Check links and guide size budgets
+        run: make lint-repo-md
 
   # Runs on every PR: the versions it compares sit in paths no one filter holds.
   toolchains-lint:
@@ -142,11 +133,7 @@ jobs:
         with:
           save-cache: ${{ env.CACHE_MODE != 'use' }}
       - name: Lint
-        working-directory: ./e2e
-        run: |
-          uv sync --group dev
-          uv run ruff check .
-          uv run ruff format --check .
+        run: make lint-e2e
 
   yaml-lint:
     name: Lint · YAML
@@ -214,19 +201,8 @@ jobs:
       - uses: ./.github/actions/setup-environment
         with:
           setup-go: "true"
-      - name: Check license headers
-        run: sh scripts/check-license-headers.sh tools scripts
       - name: Lint, vet and test
-        working-directory: ./tools
-        run: |
-          test -z "$(gofmt -l .)"
-          go vet ./...
-          go test ./...
-      - name: Vet and test stress.go
-        run: |
-          test -z "$(gofmt -l scripts/stress.go scripts/stress_test.go)"
-          go vet scripts/stress.go scripts/stress_test.go
-          go test scripts/stress.go scripts/stress_test.go
+        run: make lint-tools vet-tools test-tools
 
   shell-test:
     name: Test · Shell
@@ -255,21 +231,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # For GNU make, which the Windows images lack.
+      - uses: ./.github/actions/setup-environment
+      # ci-inline: installs a system package, setup and not a check
       - name: Install bats (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y bats
+      # ci-inline: installs a system package, setup and not a check
       - name: Install bats (macOS)
         if: runner.os == 'macOS'
         run: brew install bats-core
+      # ci-inline: installs a system package, setup and not a check
       - name: Install bats (Windows)
         if: runner.os == 'Windows'
         shell: bash
         run: npm install -g bats@1.13.0
       - name: Run bats
         shell: bash
-        run: bats scripts/
+        run: make test-repo FULL=1
 
   ##############################
   # Cache jobs

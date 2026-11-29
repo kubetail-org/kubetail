@@ -73,14 +73,14 @@ desktop_sidecar() {
   else
     echo "Skipped the sidecar's go vet and go fix: no change reaches a package in $sidecar."
   fi
-  echo "Skipped the sidecar's debug, livecache and liveswitch tags, staticcheck and check-sidecar-deps.sh, which FULL=1 runs, and the other platforms, which CI runs."
+  echo "Skipped the sidecar's debug, livecache and liveswitch tags and check-sidecar-deps.sh, which FULL=1 runs, staticcheck, which make staticcheck-desktop-sidecar runs, and the other platforms, which CI runs."
 }
 
 desktop_host() {
   if desktop_host_reached; then
     # tauri-build fails without the bundled sidecar binary, which make
     # vet-desktop-host and test-desktop-host build first.
-    run_in apps/desktop/src-tauri cargo clippy --all-targets -- -D warnings
+    run_in apps/desktop/src-tauri cargo clippy --all --all-targets -- -D warnings
   else
     echo "Skipped clippy: no change in apps/desktop/src-tauri/, apps/desktop/proto/ or the layout fixture."
   fi
@@ -99,7 +99,7 @@ case "$area" in
     else
       echo "Skipped go vet and go fix: no change reaches a package in ${mods[*]}."
     fi
-    echo "Skipped staticcheck, which FULL=1 runs, and the other platforms, which CI runs."
+    echo "Skipped staticcheck, which make staticcheck-$area runs, and the other platforms, which CI runs."
     ;;
   cluster-agent)
     if has_code '^(cluster/agent|libs/proto)/'; then
