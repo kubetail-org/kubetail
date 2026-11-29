@@ -14,6 +14,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+test_env=""
 case "${1:-}" in
   cli) dir=. pkgs=(./cli/... ./dashboard/...) ;;
   libs) dir=. pkgs=(./libs/go-common/...) ;;
@@ -22,6 +23,7 @@ case "${1:-}" in
     dir=apps/desktop/sidecar pkgs=(./...)
     # The login shell's tests read SSH_AUTH_SOCK, as in scripts/go-test.sh.
     export SSH_AUTH_SOCK=""
+    test_env="SSH_AUTH_SOCK= "
     ;;
   *)
     echo "usage: $0 cli|libs|cluster-api|desktop-sidecar" >&2
@@ -56,6 +58,11 @@ for v in CPU COUNT RACE STRESS_ID KUBETAIL_REQUIRE_SANDBOX; do
   fi
 done
 echo "${vars}bash scripts/stress.sh $1"
+# The report's commands set what the tests read, so a replay in a fresh
+# shell runs them as here.
+if [ -n "${KUBETAIL_REQUIRE_SANDBOX:-}" ]; then
+  test_env+="KUBETAIL_REQUIRE_SANDBOX=$(printf %q "$KUBETAIL_REQUIRE_SANDBOX") "
+fi
 
 race_flag=""
 if [ "$RACE" = true ]; then
@@ -71,5 +78,5 @@ go -C "$dir" test $race_flag -cpu "$CPU" -shuffle=on -count="$COUNT" -timeout 90
   jq -rR --unbuffered 'fromjson? | select(.Test == null and (.Action == "pass" or .Action == "fail"))
     | "\(.Action) \(.Package) \(.Elapsed)s"' ||
   status=$?
-go run ./scripts/stress.go -cpu "$CPU" -count "$COUNT" -race="$RACE" -runner "$STRESS_ID" stress/stress.json
+go run ./scripts/stress.go -cpu "$CPU" -count "$COUNT" -race="$RACE" -runner "$STRESS_ID" -env "${test_env% }" stress/stress.json
 exit "$status"

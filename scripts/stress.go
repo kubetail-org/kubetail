@@ -132,25 +132,26 @@ func main() {
 	count := flag.Int("count", 1, "the -count go test ran with")
 	race := flag.Bool("race", true, "whether go test ran with -race")
 	runner := flag.String("runner", "", "the job's name in the report")
+	env := flag.String("env", "", "the variables go test ran under, as shell assignments already quoted, which each command sets")
 	flag.Parse()
 	if flag.NArg() != 1 {
 		fmt.Fprintln(os.Stderr, "usage: go run ../scripts/stress.go [flags] stress.json")
 		os.Exit(2)
 	}
 
-	if err := run(flag.Arg(0), *runner, *cpu, *count, *race); err != nil {
+	if err := run(flag.Arg(0), *runner, *env, *cpu, *count, *race); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(path, runner string, cpu, count int, race bool) error {
+func run(path, runner, env string, cpu, count int, race bool) error {
 	in, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	r, err := read(in, cpu, count, race)
+	r, err := read(in, env, cpu, count, race)
 	if err != nil {
 		return err
 	}
@@ -180,7 +181,7 @@ func run(path, runner string, cpu, count int, race bool) error {
 }
 
 // read folds the event stream into failures.
-func read(in io.Reader, cpu, count int, race bool) (report, error) {
+func read(in io.Reader, env string, cpu, count int, race bool) (report, error) {
 	pkgs := map[string]*pkgState{}
 	builds := map[string]*buffer{}
 	seq := 0
@@ -284,13 +285,13 @@ func read(in io.Reader, cpu, count int, race bool) (report, error) {
 				bufs = append(bufs, b)
 			}
 			o.Output, o.Omitted = excerpt(bufs)
-			o.Command = command(name, cpu, p.seed, count, race)
+			o.Command = command(env, name, cpu, p.seed, count, race)
 			r.Outside = append(r.Outside, o)
 			continue
 		}
 		for _, f := range p.failures {
 			f.Seed = p.seed
-			f.Command = command(f.Package, f.CPU, f.Seed, count, race)
+			f.Command = command(env, f.Package, f.CPU, f.Seed, count, race)
 			r.Failures = append(r.Failures, f)
 		}
 	}
@@ -362,10 +363,14 @@ func excerpt(bufs []*buffer) (string, int) {
 
 // command reproduces a failure from the repo root. The seed orders the whole
 // package, so it runs the whole package. A package that failed before its
-// tests started printed no seed.
-func command(pkg string, cpu int, seed string, count int, race bool) string {
+// tests started printed no seed. env, when set, goes in front, so a test
+// that reads it runs as it did in the job.
+func command(env, pkg string, cpu int, seed string, count int, race bool) string {
 	rel := strings.TrimPrefix(pkg, workspacePath+"/")
 	var b strings.Builder
+	if env != "" {
+		b.WriteString(env + " ")
+	}
 	b.WriteString("go")
 	for _, m := range outsideModules {
 		if inModule, ok := strings.CutPrefix(rel, m); ok && (inModule == "" || inModule[0] == '/') {

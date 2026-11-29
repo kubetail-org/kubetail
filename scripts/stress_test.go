@@ -49,7 +49,7 @@ func act(test, a string) event { return event{Action: a, Package: pkg, Test: tes
 
 func readStream(t *testing.T, events ...event) report {
 	t.Helper()
-	r, err := read(stream(t, events...), 4, 3, true)
+	r, err := read(stream(t, events...), "", 4, 3, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,8 +89,13 @@ func TestCommandRunsAnOutsideModuleInItsDirectory(t *testing.T) {
 		{workspacePath + "/apps/desktop/sidecar", "go -C apps/desktop/sidecar test -cpu 1 -shuffle=7 -count=3 ./"},
 		{workspacePath + "/apps/desktop/sidecarx", "go test -cpu 1 -shuffle=7 -count=3 ./apps/desktop/sidecarx"},
 	} {
-		equal(t, command(tt.pkg, 1, "7", 3, false), tt.want)
+		equal(t, command("", tt.pkg, 1, "7", 3, false), tt.want)
 	}
+}
+
+func TestCommandSetsTheEnvironmentTheTestsRanUnder(t *testing.T) {
+	got := command("SSH_AUTH_SOCK= KUBETAIL_REQUIRE_SANDBOX=1", workspacePath+"/apps/desktop/sidecar/internal/run/sandbox", 2, "7", 3, true)
+	equal(t, got, "SSH_AUTH_SOCK= KUBETAIL_REQUIRE_SANDBOX=1 go -C apps/desktop/sidecar test -race -cpu 2 -shuffle=7 -count=3 ./internal/run/sandbox")
 }
 
 func TestReadTimeoutBlamesRunningTests(t *testing.T) {
