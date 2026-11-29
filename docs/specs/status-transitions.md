@@ -30,7 +30,7 @@ The issue says only KubeQuery reads the summary. That is not so. The monitor rea
 
 ## How the history works
 
-There are three history tables: `phase_history`, `condition_history` and `container_status_history`. They follow the same seven rules.
+There are three history tables: `phase_history`, `condition_history` and `container_status_history`. They follow the same six rules.
 
 **1. One row is one change.** A row is added only when the value differs from what the cache already holds. The cache rewrites every object each time it relists a kind. A rewrite that changes nothing adds no row.
 
@@ -38,13 +38,11 @@ There are three history tables: `phase_history`, `condition_history` and `contai
 
 **3. `seq` orders the writes.** It is the number of the write that added the row, from the same counter as `objects.write_seq`. One write can add many rows: a relist page writes hundreds of objects under one number, so rows of different histories can share a `seq`. Within one history, each write adds at most one row, so `seq` puts that history's rows in order. The counter is saved in the cache file, so it keeps rising after the app restarts. The clock does not: `at` can go backwards across a restart. Everything that needs "newest" or "in order" uses `seq`, never `at`.
 
-**4. `removed` marks something that went away.** A row with `removed = 1` records that the phase, the condition or the container is no longer on the object. Its other values are NULL. A NULL value on a row with `removed = 0` means only that Kubernetes reported nothing for that field. If the thing comes back, it gets a new row with `removed = 0`.
+**4. A phase or condition that goes away is a row of its own.** A phase that goes away is a row with a NULL `phase`, since a present phase is never NULL. A condition that goes away is a row with `removed = 1` and its status and reason NULL; it needs the flag because a present condition can have neither. If the thing comes back, it gets a new row. A container never goes away while its Pod lives: Kubernetes refuses a change to a Pod's containers, and the cache does not track ephemeral ones.
 
-**5. `initial` marks what the cache found when it first saw the object.** The cache cannot know how long the object had been in that state. So a row written at first sight has `initial = 1`, and the state is at least as old as its `at`.
+**5. A history's oldest row shows only what held.** A row with one before it is a change the cache saw after that row: `seq` gives the order, and the change happened by the row's own `at`, with no earlier bound, since a resumed watch can deliver changes that all happened before the first of them was written. The oldest row is not a change: it is the state as the cache found it, when it first saw the object or once the janitor had trimmed what came before. When that state began is unknown. A container whose oldest row shows restarts had restarted before it; it was failing only if the row's `last_reason` or `last_exit_code` says so, since a `Completed` exit with code 0 restarts it too.
 
-**6. `revision` shows whether older rows were removed.** It counts a history's rows from 1: the first change the cache recorded is 1, the next is 2, and so on. The limits below delete old rows but never renumber. So if the oldest row of a history has a `revision` above 1, older rows were deleted, and the history does not reach back to its start. Without it, a trimmed history of a phase or a condition would look the same as a complete one.
-
-**7. History is deleted with its object.** Deleting an object, or clearing its kind from the cache, deletes its history.
+**6. History is deleted with its object.** Deleting an object, or clearing its kind from the cache, deletes its history.
 
 ### What counts as present
 
@@ -60,7 +58,7 @@ Something present always has at least one history row. An object with no phase a
 | --- | --- | --- |
 | `phase_history` | object | the phase appears, changes or is removed |
 | `condition_history` | object and condition type | the condition appears, its `status` or `reason` changes, or it is removed |
-| `container_status_history` | Pod and container name | the container appears, its `state`, `reason`, `ready` or `restarts` changes, or it is removed |
+| `container_status_history` | Pod and container name | the container appears, or its `state`, `reason`, `ready`, `restarts`, instance or digest changes |
 
 ### Readiness
 
@@ -74,6 +72,10 @@ A row whose state is `terminated` saves the run's `exit_code`, as the `container
 
 Each `container_status_history` row also saves three values as they were at that moment: `restarts`, `last_reason` and `last_exit_code`. They are the same values the `containers` table holds: the restart count, and why and how the container's previous run ended.
 
+### Instance and image
+
+Each row also saves `running_image` and `image_id`, the image and digest the instance runs as the kubelet reports them, and `container_id`, the instance its state describes, NULL while it waits, as the `containers` table holds the last two. `running_image` comes from the status, not the spec: during an in-place image update the spec names the new image while the old instance still runs, and a row that paired the spec's image with the running digest would read as a new build of the new tag. A tag that moved to a new build shows as two instances with the same `running_image` and different `image_id`; an `image_id` where there was none is not one. A new instance or digest adds a row even when the state and restart count match, as after a node restarts; a change to the spec's image shows once its instance starts. A new `running_image` adds a row too, compared against the history's newest row, since the kubelet can report the name after the digest or correct it. An empty id or image is stored as NULL: the kubelet sends `""` for one it does not know yet.
+
 A row is added when the restart count changes, even if the state does not. This matters because the cache often never sees a container as `terminated`. When a container dies, its status usually goes straight to `waiting` or back to `running`, and the reason it died is only in the previous run's fields. Saving them with each row keeps each termination the cache saw, such as an `OOMKilled` with exit code 137, not just the latest.
 
 **The cache does not see every restart.** If the app was closed while a container restarted three times, the next row shows the count jump from 2 to 5. It holds the reason and exit code of the last of those runs only. The other two, and the time of each, are not known.
@@ -84,25 +86,25 @@ A Pod is running when the cache first sees it at 10:00. At 14:30 its container i
 
 `container_status_history`:
 
-| seq | at | revision | name | state | reason | ready | restarts | last_reason | last_exit_code | initial |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 812 | 10:00 | 1 | app | running | | 1 | 0 | | | 1 |
-| 5140 | 14:30 | 2 | app | running | | 1 | 1 | OOMKilled | 137 | 0 |
-| 5163 | 14:31 | 3 | app | waiting | CrashLoopBackOff | 0 | 1 | OOMKilled | 137 | 0 |
-| 5190 | 14:32 | 4 | app | running | | 1 | 2 | OOMKilled | 137 | 0 |
-| … | | | | | | | | | | |
+| seq | at | name | state | reason | ready | restarts | last_reason | last_exit_code |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 812 | 10:00 | app | running | | 1 | 0 | | |
+| 5140 | 14:30 | app | running | | 1 | 1 | OOMKilled | 137 |
+| 5163 | 14:31 | app | waiting | CrashLoopBackOff | 0 | 1 | OOMKilled | 137 |
+| 5190 | 14:32 | app | running | | 1 | 2 | OOMKilled | 137 |
+| … | | | | | | | | |
 
-Every row here has `removed = 0`. A day later the row limit has deleted the oldest rows, and the oldest one left has `revision` 300. That tells a reader the history no longer shows when the loop began.
+A day later the row limit has deleted the oldest rows. The oldest one left has a restart count far above 0, which tells a reader the history no longer shows when the loop began.
 
 The Pod's phase stays `Running` the whole time, so `phase_history` has one row, from 10:00. This is why container states are saved: a crash loop shows up nowhere else.
 
 ### Answers to the issue's questions
 
-1. **How is something that goes away recorded?** As a row with `removed = 1` (rule 4).
+1. **How is something that goes away recorded?** As a row with a NULL phase, or a condition's row with `removed = 1` (rule 4).
 2. **How is a container identified?** By its name. A name is unique within a Pod, and a query can read it without a join.
 3. **One retention time, or one per table?** One for all three. Nothing sets the tables apart.
 4. **Which indexes?** See *Indexes* below. `objects` does get an index on the phase.
-5. **What is recorded on the first list?** A row marked `initial = 1` (rule 5).
+5. **What is recorded on the first list?** A row for each thing present, as the cache found it (rule 5). It is not marked: the oldest row of any history says no more than that.
 
 ## The schema
 
@@ -136,16 +138,12 @@ CREATE TABLE conditions (
     transitioned_at INTEGER,          -- lastTransitionTime, in Unix milliseconds
     PRIMARY KEY (uid, type)
 ) STRICT, WITHOUT ROWID;
-CREATE INDEX conditions_type_status ON conditions(type, status);
 
 CREATE TABLE phase_history (
     uid     TEXT NOT NULL,
     seq     INTEGER NOT NULL,
     at      INTEGER NOT NULL,
-    revision INTEGER NOT NULL,
-    phase   TEXT,
-    initial INTEGER NOT NULL,
-    removed INTEGER NOT NULL
+    phase   TEXT
 ) STRICT;
 CREATE INDEX phase_history_uid_seq ON phase_history(uid, seq);
 CREATE INDEX phase_history_at      ON phase_history(at);
@@ -155,10 +153,8 @@ CREATE TABLE condition_history (
     type    TEXT NOT NULL,
     seq     INTEGER NOT NULL,
     at      INTEGER NOT NULL,
-    revision INTEGER NOT NULL,
     status  TEXT,
     reason  TEXT,
-    initial INTEGER NOT NULL,
     removed INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX condition_history_uid_type_seq ON condition_history(uid, type, seq);
@@ -169,7 +165,6 @@ CREATE TABLE container_status_history (
     name           TEXT NOT NULL,
     seq            INTEGER NOT NULL,
     at             INTEGER NOT NULL,
-    revision  INTEGER NOT NULL,
     state          TEXT,
     reason         TEXT,
     exit_code      INTEGER,
@@ -177,8 +172,9 @@ CREATE TABLE container_status_history (
     restarts       INTEGER,
     last_reason    TEXT,
     last_exit_code INTEGER,
-    initial        INTEGER NOT NULL,
-    removed        INTEGER NOT NULL
+    running_image  TEXT,
+    image_id       TEXT,
+    container_id   TEXT
 ) STRICT;
 CREATE INDEX container_status_history_pod_name_seq ON container_status_history(pod_uid, name, seq);
 CREATE INDEX container_status_history_at           ON container_status_history(at);
@@ -190,7 +186,7 @@ The history tables have no unique key, as `status_history` has none today.
 
 - **Phase.** Read `status.phase` from every object, of any kind, if it is a non-empty string. No per-kind code is needed. It goes in `statusReading`, next to the counts.
 - **Conditions.** Read `status.conditions` from every object, of any kind. Read them from the sanitized body, as every side table is. Keep each entry that is a map with a non-empty string `type`. If a type appears twice, keep the last one, so the primary key holds. `status` and `reason` are read only when they are strings: some custom resources report a boolean `status`, which is stored as NULL. If `lastTransitionTime` is missing or cannot be parsed, `transitioned_at` is NULL.
-- **Containers.** These are read as they are today. `container_status_history` uses the `name`, `state`, `reason`, `exit_code`, `ready`, `restarts`, `last_reason` and `last_exit_code` of the same `containerRow` values. Those include init containers and leave out ephemeral ones, so the history does too. A name is unique across a Pod's init and regular containers. `containerRow` gives a container with no name an empty `name`. The history statement skips such a row on both sides: it records neither an appearance nor a removal for it.
+- **Containers.** These are read as they are today. `container_status_history` uses the `name`, `state`, `reason`, `exit_code`, `ready`, `restarts`, `last_reason`, `last_exit_code`, `image_id` and `container_id` of the same `containerRow` values, and its `running_image`, the status's `image`, which the `containers` table does not keep. Those include init containers and leave out ephemeral ones, so the history does too. A name is unique across a Pod's init and regular containers. `containerRow` gives a container with no name an empty `name`. The history statement skips such a row.
 
 Changes to `status.go`:
 
@@ -201,7 +197,9 @@ Changes to `status.go`:
 
 ## Writing an object
 
-`insertObjectRow` writes one object. It must do things in this order:
+**An object whose body the cache holds is written no further.** A relist rewrites every object, and most come back unchanged. `objects.body_hash` is the SHA-256 of the stored body. When a write's body hashes the same and its `api_version` and `kind` match, the write moves only `updated_at`, which the relist prune reads. It writes no history, no `conditions` and no other side table. The body is compared rather than the `resource_version`, since a CRD's conversion or defaults can change what the server returns while the version stays; `write_seq` and `changed_at` move by the same rule, on a changed body or identity, so a body that changed under one version moves them, since a reader reads the body, and a full write that only re-derives an unchanged body does not. `objects.writer_version` guards the derived rows: a build that changes what a write derives from a body bumps it, and a row an older build wrote is written whole at its next relist.
+
+Otherwise `insertObjectRow` writes the object. It must do things in this order:
 
 1. Add the history rows.
 2. Write the object row.
@@ -213,63 +211,50 @@ Step 1 is one SQL statement per history table. Each runs on the writer, inside t
 
 ```sql
 -- stmtRecordPhase: ?1 uid, ?2 seq, ?3 at, ?4 phase
-INSERT INTO phase_history (uid, seq, at, revision, phase, initial, removed)
-SELECT ?1, ?2, ?3,
-       1 + coalesce((SELECT h.revision FROM phase_history h
-                     WHERE h.uid = ?1 ORDER BY h.seq DESC LIMIT 1), 0),
-       ?4, NOT EXISTS (SELECT 1 FROM objects WHERE uid = ?1), ?4 IS NULL
+INSERT INTO phase_history (uid, seq, at, phase)
+SELECT ?1, ?2, ?3, ?4
 WHERE ?4 IS NOT (SELECT phase FROM objects WHERE uid = ?1)
 
 -- stmtRecordConditions: ?1 uid, ?2 seq, ?3 at, ?4 the conditions as a JSON array
-INSERT INTO condition_history (uid, type, seq, at, revision, status, reason, initial, removed)
-WITH new(type, status, reason) AS MATERIALIZED (
-  SELECT value ->> 'type', value ->> 'status', value ->> 'reason' FROM json_each(?4)),
-changed(type, status, reason, initial, removed) AS (
-  -- conditions that are new or changed
-  SELECT n.type, n.status, n.reason, NOT EXISTS (SELECT 1 FROM objects WHERE uid = ?1), 0
-  FROM new n LEFT JOIN conditions c ON c.uid = ?1 AND c.type = n.type
-  WHERE c.type IS NULL OR c.status IS NOT n.status OR c.reason IS NOT n.reason
-  UNION ALL
-  -- conditions that were removed
-  SELECT c.type, NULL, NULL, 0, 1 FROM conditions c
-  WHERE c.uid = ?1 AND c.type NOT IN (SELECT type FROM new))
-SELECT ?1, type, ?2, ?3,
-       1 + coalesce((SELECT h.revision FROM condition_history h
-                     WHERE h.uid = ?1 AND h.type = changed.type ORDER BY h.seq DESC LIMIT 1), 0),
-       status, reason, initial, removed
-FROM changed
+INSERT INTO condition_history (uid, type, seq, at, status, reason, removed)
+WITH e(v) AS MATERIALIZED (SELECT value FROM json_each(?4)),
+new(type, status, reason) AS MATERIALIZED (
+  SELECT v ->> 'type', v ->> 'status', v ->> 'reason' FROM e)
+-- conditions that are new or changed
+SELECT ?1, n.type, ?2, ?3, n.status, n.reason, 0
+FROM new n LEFT JOIN conditions c ON c.uid = ?1 AND c.type = n.type
+WHERE c.type IS NULL OR c.status IS NOT n.status OR c.reason IS NOT n.reason
+UNION ALL
+-- conditions that were removed
+SELECT ?1, c.type, ?2, ?3, NULL, NULL, 1 FROM conditions c
+WHERE c.uid = ?1 AND c.type NOT IN (SELECT type FROM new)
 
 -- stmtRecordContainerStatuses: ?1 pod uid, ?2 seq, ?3 at, ?4 the containers as a JSON array
 INSERT INTO container_status_history (
-  pod_uid, name, seq, at, revision, state, reason, exit_code, ready, restarts,
-  last_reason, last_exit_code, initial, removed)
-WITH new(name, state, reason, exit_code, ready, restarts, last_reason, last_exit_code) AS MATERIALIZED (
-  SELECT value ->> 'name', value ->> 'state', value ->> 'reason', value ->> 'exit_code', value ->> 'ready',
-         value ->> 'restarts', value ->> 'last_reason', value ->> 'last_exit_code' FROM json_each(?4)
-  WHERE value ->> 'name' <> ''),
-changed(name, state, reason, exit_code, ready, restarts, last_reason, last_exit_code, initial, removed) AS (
-  -- containers that are new or changed
-  SELECT n.name, n.state, n.reason, n.exit_code, n.ready, n.restarts, n.last_reason, n.last_exit_code,
-         NOT EXISTS (SELECT 1 FROM objects WHERE uid = ?1), 0
-  FROM new n LEFT JOIN containers c ON c.pod_uid = ?1 AND c.name = n.name
-  WHERE c.name IS NULL OR c.state IS NOT n.state OR c.reason IS NOT n.reason
-     OR c.ready IS NOT n.ready OR c.restarts IS NOT n.restarts
-  UNION ALL
-  -- containers that were removed
-  SELECT c.name, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 1 FROM containers c
-  WHERE c.pod_uid = ?1 AND c.name <> '' AND c.name NOT IN (SELECT name FROM new))
-SELECT ?1, name, ?2, ?3,
-       1 + coalesce((SELECT h.revision FROM container_status_history h
-                     WHERE h.pod_uid = ?1 AND h.name = changed.name ORDER BY h.seq DESC LIMIT 1), 0),
-       state, reason, exit_code, ready, restarts, last_reason, last_exit_code, initial, removed
-FROM changed
+  pod_uid, name, seq, at, state, reason, exit_code, ready, restarts, last_reason, last_exit_code,
+  running_image, image_id, container_id)
+WITH e(v) AS MATERIALIZED (SELECT value FROM json_each(?4)),
+new(name, state, reason, exit_code, ready, restarts, last_reason, last_exit_code, running_image, image_id,
+    container_id) AS MATERIALIZED (
+  SELECT v ->> 'name', v ->> 'state', v ->> 'reason', v ->> 'exit_code', v ->> 'ready',
+         v ->> 'restarts', v ->> 'last_reason', v ->> 'last_exit_code', v ->> 'running_image', v ->> 'image_id',
+         v ->> 'container_id' FROM e
+  WHERE v ->> 'name' <> '')
+-- containers that are new or changed
+SELECT ?1, n.name, ?2, ?3, n.state, n.reason, n.exit_code, n.ready, n.restarts, n.last_reason,
+       n.last_exit_code, n.running_image, n.image_id, n.container_id
+FROM new n LEFT JOIN containers c ON c.pod_uid = ?1 AND c.name = n.name
+WHERE c.name IS NULL OR c.state IS NOT n.state OR c.reason IS NOT n.reason
+   OR c.ready IS NOT n.ready OR c.restarts IS NOT n.restarts
+   OR c.container_id IS NOT n.container_id OR c.image_id IS NOT n.image_id
+   OR n.running_image IS NOT (
+     SELECT h.running_image FROM container_status_history h
+     WHERE h.pod_uid = ?1 AND h.name = n.name ORDER BY h.seq DESC LIMIT 1)
 ```
 
-`seq` and `at` are the write's stamp: `stamp.seq` and `stamp.at`.
+`seq` and `at` are the write's stamp: `stamp.seq`, and `stamp.wall`, the clock as read. The stamp's `at` is the relist's mark, forced strictly upward so a prune can tell two writes in one millisecond apart; it can run ahead of the clock, so neither a history row nor `objects.changed_at` uses it.
 
-`revision` is one more than the number on the history's newest row. The limits always keep that row, so the count never restarts while the object lives. The lookup runs only for a row that is being added, not on every write.
-
-The three statements were run in SQLite 3.46, through an appearance, an unchanged rewrite, a removal, a reappearance and an unnamed container. The lookups of `objects` and `conditions` use their primary keys. The lookup of `containers` searches by `pod_uid`, the start of its key, and reads that Pod's few rows to match the name. The `revision` lookup searches the history's own index.
+The three statements were run in SQLite 3.46, through an appearance, an unchanged rewrite, a removal, a reappearance and an unnamed container. The lookup of `conditions` uses its primary key. The lookup of `containers` searches by `pod_uid`, the start of its key, and reads that Pod's few rows to match the name.
 
 Notes for whoever builds it:
 
@@ -279,7 +264,7 @@ Notes for whoever builds it:
 - **Rewrite `conditions` the way `labels` is rewritten.** Delete the object's rows (`stmtDeleteConditionsOfObject`), then insert the new ones (`stmtInsertConditions`) if there are any.
 - **Declare every new statement on the writer** in `statements.go`.
 
-Each object write runs two or three more statements than today. Task 6 measures what that costs.
+A write that changes the object runs two or three more statements than before; one at the held version runs one statement in all. Task 6 measures both.
 
 ## Cleaning up
 
@@ -307,6 +292,8 @@ The default age goes from 7 days to 30. The row limit now bounds the histories t
 **"Newest" always means the highest `seq`.** Both limits use it, so they agree on which row is the current one, even when the clock went backwards across a restart.
 
 **The age limit keeps the newest row.** The janitor never removes the newest row of a history, however old it is. So as long as an object exists, its current state stays in the history.
+
+**A history that ends in a removal goes whole.** When a history's newest row, by `seq`, records that its phase or condition went away and is older than `HistoryTTL`, every row of that history is deleted, whatever their own `at`: a clock set back can give the removal the smaller `at`, and a row before it left behind would read as the current state. No rows say "absent" as well as that row does. Without it, a resource that names a new condition type per operation would keep one row per operation for its life, which neither limit could reclaim. A container never goes away, so its newest row always stays. This is a statement of its own per table, `stmtTrimEndedPhaseHistory` and `stmtTrimEndedConditionHistory`, so the age limit keeps its index plan.
 
 ```sql
 -- stmtTrimConditionHistoryByAge: ?1 the cutoff time.
@@ -363,7 +350,7 @@ Each query below was checked with `EXPLAIN QUERY PLAN` on the schema above.
 | Everything that changed since a given time | searches the table's `at` index |
 | The age limit | searches the `at` index, then the first index for a newer row |
 | The row limit | scans the first index |
-| Which objects have a condition, such as `DiskPressure` = `True` | searches `conditions_type_status`, then looks up each object by `uid` |
+| Which objects have a condition, such as `DiskPressure` = `True` | scans `conditions`, then looks up each object by `uid`. An index on `type` would cost every object write, which rewrites its conditions; the scan reads 50,000 rows, a 10,000-Pod cache's, in about 2 ms. |
 | The monitor's list of Pending Pods | searches `objects_kind_phase` |
 | A KubeQuery filter on `kind` and `phase`, without `api_version` | scans `objects_kind_phase` |
 
@@ -376,10 +363,10 @@ Each query below was checked with `EXPLAIN QUERY PLAN` on the schema above.
 | View | Columns |
 | --- | --- |
 | `objects` | removes `status`, adds `phase`, renames `node` to `node_name` |
-| `phase_history` | `uid`, `seq`, `at`, `revision`, `phase`, `initial`, `removed` |
+| `phase_history` | `uid`, `seq`, `at`, `phase` |
 | `conditions` | `uid`, `type`, `status`, `reason`, `transitioned_at` |
-| `condition_history` | `uid`, `type`, `seq`, `at`, `revision`, `status`, `reason`, `initial`, `removed` |
-| `container_status_history` | `pod_uid`, `name`, `seq`, `at`, `revision`, `state`, `reason`, `exit_code`, `ready`, `restarts`, `last_reason`, `last_exit_code`, `initial`, `removed` |
+| `condition_history` | `uid`, `type`, `seq`, `at`, `status`, `reason`, `removed` |
+| `container_status_history` | `pod_uid`, `name`, `seq`, `at`, `state`, `reason`, `exit_code`, `ready`, `restarts`, `last_reason`, `last_exit_code`, `running_image`, `image_id`, `container_id` |
 
 The `status_history` view is removed. A query joins `container_status_history` to `containers` on `pod_uid` and `name`.
 
@@ -390,20 +377,19 @@ List the new views. Replace the line about `status`, `ready`, `total`, `restarts
 About the columns:
 
 - `phase` is the object's `status.phase`. It is null for a kind that has none.
-- The phase does not show a crash loop. A Pod whose regular container crash-loops stays `Running`, and a Pod whose init container keeps failing stays `Pending`. In either phase, read the container's `state` and `reason` in `containers` and `container_status_history`.
+- The phase does not show a crash loop. A Pod whose container crash-loops can be `Running` or `Pending`, init containers and sidecars included. Read each container's `state` and `reason` in `containers` and `container_status_history`.
 - `ready`, `total` and `restarts` are Kubetail's counts, for the kinds that have them. `node_name` is a Pod's node.
 
 About the history:
 
-- A history row is one change the cache saw. Order rows by `seq`.
-- `at` is when the cache saw the change, not when it happened. If the app was closed or disconnected, the change happened some time before `at`.
-- `initial` 1 means the object was already in that state when the cache first saw it.
-- `removed` 1 means the phase, condition or container went away.
-- A `container_status_history` row has the restart count, and the reason and exit code of the run before, as they were then.
-- When `restarts` rises by more than one between two rows, the cache missed restarts. Only the last one's reason and exit code are known.
-- History is kept for 30 days, and about 100 rows per condition or container. The newest row is always kept.
-- `revision` counts a history's rows from 1. If the oldest row of a history has a `revision` above 1, older rows were deleted, and when that history began is unknown. Say so.
-- A `BackOff` event is evidence of a crash loop, but its times do not prove when the loop began.
+- A history row is one change the cache saw. Order rows by `seq`, the order the cache saw them.
+- `at` is when the cache saw the change, not when it happened: the change happened by `at`, and when is otherwise unknown. After the app was closed or disconnected, the cache catches up on several changes at once, so their `at` values can be seconds apart for changes hours apart.
+- A NULL `phase` in `phase_history`, and `removed` 1 in `condition_history`, mean the phase or condition went away.
+- A `container_status_history` row has the restart count, and the reason and exit code of the run before, as they were then. `running_image` and `image_id` are the image and digest the kubelet reported, which can trail the spec's `image`; they show what an instance ran only on a row with a `container_id`. Report a digest change as it shows; call it a new build of a tag only when two instances ran the same `running_image` with different `image_id`, never when an `image_id` appears where there was none. `container_id` is the instance the state describes.
+- When `restarts` rises by more than one between two rows, the history lacks the restarts between them, whether the cache never saw them or retention removed them. Only the last one's reason and exit code are known.
+- History is kept for objects the cache holds: 30 days, and about 100 rows per phase, condition or container. The newest row is kept, but a history whose newest row records that the phase or condition went away is deleted whole once that row is 30 days old, so a condition missing from `condition_history` may have existed. A deleted object's history goes with it.
+- A history's oldest row shows only what held at its `at`. When that state began is unknown. Say so. A container whose oldest row shows restarts had restarted before then; it was failing only if `last_reason` or `last_exit_code` says so, since `Completed` with exit code 0 is a normal exit.
+- A `BackOff` event shows a crash loop only when its message is about restarting a failed container, since image pulls back off too. Its times do not prove when the loop began.
 
 After changing the prompt, regenerate the copies of it with `make generate-desktop-prompts`. It rewrites those under `internal/app` and `internal/agent/chat`.
 
@@ -452,11 +438,10 @@ A task that changes a view also changes, in the same task: the prompt, the promp
 
 **The history**, tested for each of the three tables
 
-- Writing a new object adds one row with `initial = 1` for each thing present.
-- Changing the value adds one row with `initial = 0`.
+- Writing a new object adds one row for each thing present.
+- Changing the value adds one row.
 - Relisting the object unchanged adds no row.
-- A history's rows are numbered 1, 2, 3 in `revision`. After either limit deletes its oldest rows, the rest keep their numbers, and the next row continues the count.
-- Removing the thing adds one row with `removed = 1`. Bringing it back adds one row with `removed = 0`.
+- Removing a phase adds one row with a NULL `phase`, and removing a condition one row with `removed = 1`. Bringing it back adds one row.
 - A new object with no phase and no conditions adds no row to those two tables.
 - Two changes to the same history, written one after the other in the same millisecond, come back in that order when ordered by `seq`. Rows of different histories written by one page may share a `seq`.
 
@@ -474,15 +459,18 @@ A task that changes a view also changes, in the same task: the prompt, the promp
 - A container whose restart count goes up while its state stays `running` adds a row, with the previous run's reason and exit code.
 - A restart count that jumps from 2 to 5 adds one row, with the last run's reason and exit code.
 - A container in the spec with no status yet adds a row with a NULL `state`.
-- A container with no name adds no row, and no removal row on the next write.
+- A container with no name adds no row.
 - A container that ends in `terminated` and is not restarted has its exit code on its last row.
 - An init container that fails adds its rows to `container_status_history`, under its own name.
+- A restart that pulls a new build of the same tag records the `running_image`, the new `image_id` and `container_id` on its row; a waiting row has a NULL `container_id`.
+- An in-place image update adds no row while the old instance runs, and its new instance's row pairs the new image with the new digest.
+- A replacement instance with the same state and restart count adds a row.
 - A container whose `ready` changes while its state stays `running` adds a row.
 
 **Cleanup**
 
 - Deleting an object removes its rows from the four new tables. So does the relist prune, and so does `ClearKind`.
-- The sweep removes rows older than `HistoryTTL`, but keeps the newest row of each history.
+- The sweep removes rows older than `HistoryTTL`, but keeps the newest row of each history, unless that row records a removal older than `HistoryTTL`: a condition type that came and went is gone whole.
 - A history with more than `HistoryMaxRows` rows keeps its newest ones. Other histories are not touched.
 - After a reopen with the clock set back, a history holds `waiting` at time 100 and then `running` at time 90. A row limit of one keeps `running`, and so does the age limit.
 - Neither limit runs on a sweep that a write started, or within `HistorySweepInterval` of its last run.
@@ -536,7 +524,7 @@ A task that changes a view also changes, in the same task: the prompt, the promp
 
 The PR that lands this work on `main` also does the following.
 
-- **Writes a new ADR** in `apps/desktop/docs/adr/`. It explains why the cache saves phases, conditions and container states and no summary of its own. It records these decisions: why rows are ordered by `seq` and not by time, what `removed`, `initial` and `revision` mean, what the history cannot know, why a container is known by its name, why the three tables share one age limit and why it went from 7 days to 30, why there is a row limit and what it costs, why the newest row is always kept, and why both limits run hourly.
+- **Writes a new ADR** in `apps/desktop/docs/adr/`. It explains why the cache saves phases, conditions and container states and no summary of its own. It records these decisions: why rows are ordered by `seq` and not by time, why only a condition needs `removed`, why a container is never removed, why a history's oldest row says no more than what held then, what the history cannot know, why a container is known by its name, why the three tables share one age limit and why it went from 7 days to 30, why there is a row limit and what it costs, why the newest row is always kept, and why both limits run hourly.
 - **Updates `apps/desktop/sidecar/internal/services/cluster/CLAUDE.md`**, in *The store*. Add two rules. History rows are written before the object row and its side tables. A new history table needs an entry in `cascadeTables`, in `ClearKind` and in the janitor's sweep. If the guide goes over its byte budget, raise the budget and say why in the commit.
 - **Updates `apps/desktop/docs/notes/kubequery.md`**: the list of views, the example queries and the measurements.
 - **Updates `apps/desktop/docs/TODO.md`** in two places. The paging item names `status_summary` and `host` as columns. The health-verdict item names `status_summary`. Name the columns that exist.
