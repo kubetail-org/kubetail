@@ -15,7 +15,7 @@ The root guide's *Go modules › Checks* holds the commands every Go module shar
 While working:
 
 ```sh
-make vet-cluster-api-changed test-cluster-api-changed   # from the repo root: what the change reaches
+make vet-cluster-api test-cluster-api   # from the repo root: what the change reaches
 ```
 
 After editing `libs/graphql/cluster-api/schema.graphqls`:
@@ -28,7 +28,7 @@ cd ../../apps/web && pnpm graphql-codegen   # the UI's types
 Before you push:
 
 ```sh
-make lint-cluster-api vet-cluster-api-changed test-cluster-api-changed cover-cluster-api-changed   # from the repo root
+make lint-cluster-api vet-cluster-api test-cluster-api cover-cluster-api   # from the repo root
 ```
 
 ## Routes

@@ -36,7 +36,7 @@ workspace() {
 
 # sidecar: commits to main the desktop's sidecar, a module outside go.work,
 # whose root package imports internal/p. scripts/build-sidecar.go prints that
-# it ran.
+# it ran, which no case expects: make builds the sidecar.
 sidecar() {
   command -v go >/dev/null || skip "needs go"
   local dir="$repo/apps/desktop/sidecar"
@@ -99,12 +99,12 @@ vet_changed() {
   [[ "$output" == *"Skipped go vet and go fix: no change reaches a package in libs/go-common."* ]]
 }
 
-@test "web type-checks on a TypeScript or tsconfig change" {
-  for f in apps/web/src/app.tsx apps/web/tsconfig.app.json; do
+@test "web installs and type-checks on a TypeScript, tsconfig or lockfile change" {
+  for f in apps/web/src/app.tsx apps/web/tsconfig.app.json apps/web/pnpm-lock.yaml; do
     rm -rf "$repo/apps"
     vet_changed web "$f"
     [ "$status" -eq 0 ]
-    [[ "$output" == *"→ pnpm -C apps/web exec tsc -b"$'\n'"ran pnpm -C apps/web exec tsc -b"* ]]
+    [[ "$output" == *"→ pnpm -C apps/web install"$'\n'"ran pnpm -C apps/web install"*$'\n'"→ pnpm -C apps/web exec tsc -b"$'\n'"ran pnpm -C apps/web exec tsc -b"* ]]
   done
 }
 
@@ -112,7 +112,7 @@ vet_changed() {
   vet_changed web apps/web/index.html apps/web/src/index.css
   [ "$status" -eq 0 ]
   [[ "$output" != *"→"* ]]
-  [[ "$output" == *"Skipped tsc: no change to apps/web/'s TypeScript, tsconfigs or package.json."* ]]
+  [[ "$output" == *"Skipped tsc: no change to apps/web/'s TypeScript, tsconfigs, package.json or pnpm-lock.yaml."* ]]
 }
 
 @test "cluster-agent runs clippy on a change to the crate" {
@@ -128,11 +128,11 @@ vet_changed() {
   [[ "$output" == *"Skipped clippy: no change in cluster/agent/ or libs/proto/."* ]]
 }
 
-@test "desktop builds the sidecar and runs clippy, and no go vet, on a host change" {
+@test "desktop runs clippy, and no go vet, on a host change, leaving the sidecar build to make" {
   sidecar
   vet_changed desktop apps/desktop/src-tauri/src/lib.rs
   [ "$status" -eq 0 ]
-  [[ "$output" == *"→ go -C apps/desktop run scripts/build-sidecar.go"$'\n'"built the sidecar"$'\n'* ]]
+  [[ "$output" != *"built the sidecar"* ]]
   [[ "$output" == *"→ cd apps/desktop/src-tauri && cargo clippy --all-targets -- -D warnings"$'\n'"ran cargo clippy --all-targets -- -D warnings in apps/desktop/src-tauri"* ]]
   [[ "$output" != *"→ go -C apps/desktop/sidecar vet"* ]]
 }
@@ -145,14 +145,49 @@ vet_changed() {
   [[ "$output" == *"→ go -C apps/desktop/sidecar fix -plusbuild=false -stringsbuilder=false -diff . ./internal/p"$'\n'* ]]
 }
 
+@test "desktop-host runs the host's clippy alone" {
+  sidecar
+  vet_changed desktop-host apps/desktop/src-tauri/src/lib.rs apps/desktop/sidecar/internal/p/p.go
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"→ cd apps/desktop/src-tauri && cargo clippy --all-targets -- -D warnings"* ]]
+  [[ "$output" != *"go -C apps/desktop/sidecar vet"* ]]
+  [[ "$output" != *"tsc"* ]]
+}
+
+@test "a Go area and desktop-sidecar fail when go fails" {
+  workspace
+  sidecar
+  printf '#!/bin/sh\nexit 1\n' >"$bin/go"
+  chmod +x "$bin/go"
+  vet_changed libs libs/go-common/a/a.go
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"Skipped"* ]]
+  vet_changed desktop-sidecar apps/desktop/sidecar/internal/p/p.go
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"Skipped"* ]]
+}
+
+@test "a Go area and desktop-sidecar run no go when nothing changed in their workspace" {
+  workspace
+  sidecar
+  printf '#!/bin/sh\nexit 1\n' >"$bin/go"
+  chmod +x "$bin/go"
+  vet_changed libs apps/desktop/src/app.ts
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Skipped go vet and go fix"* ]]
+  vet_changed desktop apps/desktop/src/app.ts
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Skipped the sidecar's go vet and go fix"* ]]
+}
+
 @test "a Go area names the passes it leaves to CI" {
   workspace
   vet_changed libs libs/go-common/b/b.go
-  [[ "$output" == *"Skipped staticcheck and the other platforms: CI runs them."* ]]
+  [[ "$output" == *"Skipped staticcheck, which FULL=1 runs, and the other platforms, which CI runs."* ]]
 }
 
 @test "desktop names the passes it leaves to CI" {
   sidecar
   vet_changed desktop apps/desktop/sidecar/internal/p/p.go
-  [[ "$output" == *"Skipped the sidecar's debug, livecache and liveswitch tags, staticcheck, check-sidecar-deps.sh and the other platforms: CI runs them."* ]]
+  [[ "$output" == *"Skipped the sidecar's debug, livecache and liveswitch tags, staticcheck and check-sidecar-deps.sh, which FULL=1 runs, and the other platforms, which CI runs."* ]]
 }

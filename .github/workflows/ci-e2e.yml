@@ -117,7 +117,7 @@ jobs:
         env:
           KIND_NODE_IMAGE: ${{ matrix.k8s-version == '1.21' && 'kindest/node:v1.21.14' || '' }}
           CACHE_ARCH: ${{ matrix.arch }}
-        run: make test-e2e
+        run: make test-e2e FULL=1
       - name: Save pnpm store
         if: env.CACHE_MODE != 'use' && steps.setup.outputs.node-cache-hit != 'true'
         uses: ./.github/actions/save-pnpm-store

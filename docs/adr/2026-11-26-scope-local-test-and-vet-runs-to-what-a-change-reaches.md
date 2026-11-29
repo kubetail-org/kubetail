@@ -3,6 +3,7 @@ title: Scope local test and vet runs to what a change reaches
 date: 2026-11-26
 scope: repo
 status: Accepted
+amended_by: 2026-11-28-scope-the-bare-vet-test-and-cover-targets-and-run-the-full-check-with-full-1.md
 ---
 
 # Scope local test and vet runs to what a change reaches

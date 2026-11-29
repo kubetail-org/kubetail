@@ -58,17 +58,17 @@ What the desktop adds to the root *Testing conventions*. → [ADR: test conventi
 While working, from the repo root, on what the change reaches:
 
 ```sh
-make vet-desktop-changed test-desktop-changed   # this platform alone; a host-only change runs no Go test
+make vet-desktop test-desktop   # this platform alone; a host-only change runs no Go test
 ```
 
 Before you push, from the repo root:
 
 ```sh
-make generate-desktop                 # after a change to proto/ or the GraphQL schema
-make lint-desktop vet-desktop-changed test-desktop-changed
-make cover-desktop-changed            # FULL=1 runs every Go test; the host's coverage needs cargo-llvm-cov
+make generate-desktop   # after a change to proto/ or the GraphQL schema
+make lint-desktop vet-desktop test-desktop
+make cover-desktop      # FULL=1 runs every suite; the host's coverage needs cargo-llvm-cov
 ```
 
-To iterate on one component, or reproduce a CI failure in it, run its part of a full check: `<verb>-desktop-sidecar`, `-host` or `-webview` for `lint`, `vet` and `test`, and `lint-desktop-shared` for the license headers, coverage markers, design manifest and security model. The host's `vet` and `test` build the sidecar first: `tauri-build` fails without the bundled binary.
+To iterate on one component, run its part: `<verb>-desktop-sidecar`, `-host` or `-webview` for `lint`, `vet` and `test`, and `lint-desktop-shared` for the license headers, coverage markers, design manifest and security model. Each part scopes to the change as the whole target does, and `FULL=1` runs it whole, to reproduce a CI failure. The host's `vet` and `test` build the sidecar first: `tauri-build` fails without the bundled binary.
 
-In Claude Code a hook refuses `vet-desktop`, `test-desktop` and their parts; `CHECKS=full` in the command runs one. Each prints its `-changed` target first. → [ADR: hold agents to the -changed targets with a hook](../../docs/adr/2026-11-27-hold-agents-to-the-changed-targets-with-a-hook.md)
+Run `vet-desktop` or `test-desktop` with `FULL=1` only to reproduce a CI failure: warm, the full `test-desktop` takes minutes, and cold, far longer. → [ADR: scope the bare vet, test and cover targets, and run the full check with FULL=1](../../docs/adr/2026-11-28-scope-the-bare-vet-test-and-cover-targets-and-run-the-full-check-with-full-1.md)

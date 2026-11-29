@@ -15,15 +15,15 @@ The root guide's *Go modules › Checks* holds the commands every Go module shar
 While working, from the repo root:
 
 ```sh
-make vet-libs-changed test-libs-changed          # what the change reaches in this module
-make test-cli-changed test-cluster-api-changed   # what it reaches in the modules that import this one
+make vet-libs test-libs          # what the change reaches in this module
+make test-cli test-cluster-api   # what it reaches in the modules that import this one
 ```
 
 Before you push, from the repo root:
 
 ```sh
-make lint-libs vet-libs-changed test-libs-changed cover-libs-changed   # only this module's own tests count toward its coverage
-make test-cli-changed test-cluster-api-changed                         # the modules that import this one
+make lint-libs vet-libs test-libs cover-libs   # only this module's own tests count toward its coverage
+make test-cli test-cluster-api                 # the modules that import this one
 ```
 
 ## k8shelpers

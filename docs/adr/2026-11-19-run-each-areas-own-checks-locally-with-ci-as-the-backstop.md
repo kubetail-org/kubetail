@@ -20,7 +20,7 @@ With one folder per component, each area's checks are a handful of commands in t
 
 Each area's `CLAUDE.md` and `README.md` have the same `## Checks` section: what to run while working, scoped to what was touched, and what to run before a PR. The four Go modules share theirs in the root guide's *Go modules › Checks*. The root guide and `README.md` hold a table of changes that reach other areas, and what to run for each.
 
-Coverage stays a script, because it is the one check whose result is not a test passing: `scripts/cover-changed.sh <area>` measures one CI coverage area, as its `coverage-*.yml` does, and lists the changed lines no test reached. Each area has a `make cover-<area>-changed` target: `cli` (with `dashboard`), `libs`, `cluster-api`, `cluster-agent` and `web`. `scripts/cover-changed.bats` runs each area's real suite and checks that it lists a known uncovered line, so a broken path mapping fails a test.
+Coverage stays a script, because it is the one check whose result is not a test passing: `scripts/cover-changed.sh <area>` measures one CI coverage area, as its `coverage-*.yml` does, and lists the changed lines no test reached. Each area has a `make cover-<area>` target: `cli` (with `dashboard`), `libs`, `cluster-api`, `cluster-agent` and `web`. `scripts/cover-changed.bats` runs each area's real suite and checks that it lists a known uncovered line, so a broken path mapping fails a test.
 
 Every check is a `make <verb>-<area>` target over the same areas: `cli` (with `dashboard`), `libs`, `cluster-api`, `cluster-agent`, `web`, `e2e`, and `repo` for what belongs to no component, whose `lint-repo` runs each `lint-repo-<part>` that CI runs as a job of its own. An area's guide then names one target per verb. No target runs every area: `make lint`, `vet`, `test` and `check` are removed.
 
@@ -39,7 +39,7 @@ CI checks every area on every platform and is the backstop. `check-changed`, `te
 - A contributor or an agent runs the commands an area's guide names, and sees each one's output.
 - Nothing checks that a branch ran the right checks. CI does, after the push, so a missed local check costs a CI round trip.
 - A guide's `## Checks` and its README's say the same; a change to one changes both.
-- A new coverage area adds a case to `scripts/cover-changed.sh`, a `cover-<area>-changed` target and a case in `scripts/cover-changed.bats`.
+- A new coverage area adds a case to `scripts/cover-changed.sh`, a `cover-<area>` target and a case in `scripts/cover-changed.bats`.
 - `scripts/cover-changed.bats` runs real Go, Vitest and Rust suites, and skips an area whose toolchain is missing.
 
 ## Revisit when
