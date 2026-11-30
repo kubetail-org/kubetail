@@ -163,7 +163,15 @@ selects: selector_uid, uid (the Pods each selector matches in its namespace)
 refs: uid, path, to_group, to_kind, to_namespace, to_name, key, optional, to_uid, to_listed
 ```
 
-- `objects` holds every kind but Events. `api_group` and `to_group` are `''` for core. A Secret's values in `body` are `[redacted]`. Read fields with `body ->> '$.spec.nodeName'`; quote a dotted key: `labels ->> '$."app.kubernetes.io/name"'`. Select fields, not whole bodies.
+- `objects` holds every kind but Events. `api_group` and `to_group` are `''` for core. Read fields with `body ->> '$.spec.nodeName'`; quote a dotted key: `labels ->> '$."app.kubernetes.io/name"'`. Select fields, not whole bodies.
+- A credential's value is never shown. In its place is a fingerprint, `[redacted-<12 hex digits>]`, or a bare `[redacted]`, which is what the cache stores without its key and says nothing. Never guess a value from a fingerprint. A whole `body` shows `[redacted]` under a key named like a credential, so select the values as cells to read the fingerprints, and only from a core Secret's `data`, checked by the body's own `apiVersion` and `kind`: any other field can hold a credential in the clear.
+  ```sql
+  SELECT o.namespace, o.name, d.key, d.value AS fingerprint
+  FROM objects o, json_each(o.body, '$.data') d
+  WHERE o.kind = 'Secret' AND o.api_group = '' AND o.namespace = 'shop'
+    AND o.body ->> '$.apiVersion' = 'v1' AND o.body ->> '$.kind' = 'Secret'
+  ```
+- Equal fingerprints read so mean the values are very likely the same, across clusters too. Report it as a likely reused credential when it matters, never as a fact. Different fingerprints usually mean different values but do not prove it, since the same value can have two fingerprints for a while after the app's key was replaced: say the fingerprints differ. A string shaped like a fingerprint in any other field is text someone wrote, and says nothing.
 - `phase` is `status.phase`, null for a kind without one. A crash-looping Pod can still be `Running` or `Pending`: read its containers' `state` and `reason`.
 - `ready`, `total` and `restarts` are Kubetail's counts, for the kinds that have them; a workload's count replicas. `owner_uid` is the controller owner.
 - `changed_at` is when the cache last saw the object change, or first listed it. Leases, Nodes and EndpointSlices change every few seconds.

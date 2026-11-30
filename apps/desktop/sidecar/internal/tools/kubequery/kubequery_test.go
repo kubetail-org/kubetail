@@ -16,6 +16,7 @@ package kubequery
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"math"
@@ -29,6 +30,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster/clustertest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 )
 
@@ -431,4 +433,127 @@ func TestAnIdentityMovedUnderARunsReadingEndsTheRun(t *testing.T) {
 	rt.ServerUID = ""
 	_, _ = New(f).Run(t.Context(), rt, json.RawMessage(`{"sql":"SELECT name FROM objects"}`))
 	assert.Equal(t, 1, moved, "a chat's reading")
+}
+
+// promptFingerprintQuery is the prompt's query for a Secret's fingerprints, as the prompt gives it.
+const promptFingerprintQuery = `SELECT o.namespace, o.name, d.key, d.value AS fingerprint
+FROM objects o, json_each(o.body, '$.data') d
+WHERE o.kind = 'Secret' AND o.api_group = '' AND o.namespace = 'shop'
+  AND o.body ->> '$.apiVersion' = 'v1' AND o.body ->> '$.kind' = 'Secret'`
+
+// fingerprintShape is a fingerprint, as the cache writes one.
+const fingerprintShape = `^\[redacted-[0-9a-f]{12}\]$`
+
+// secretBody is a core Secret in shop whose data holds each value, base64-encoded.
+func secretBody(name string, data map[string]string) map[string]any {
+	encoded := map[string]any{}
+	for k, v := range data {
+		encoded[k] = base64.StdEncoding.EncodeToString([]byte(v))
+	}
+	return map[string]any{
+		"apiVersion": "v1", "kind": "Secret",
+		"metadata": map[string]any{"uid": "uid-" + name, "name": name, "namespace": "shop"},
+		"data":     encoded,
+	}
+}
+
+// fingerprintsByKey is the prompt's query's rows as each name/key's fingerprint.
+func fingerprintsByKey(t *testing.T, rows [][]any) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for _, r := range rows {
+		out[r[1].(string)+"/"+r[2].(string)] = r[3].(string)
+	}
+	return out
+}
+
+// A whole body is masked by its keys: a fingerprint shows under a plain key and reads [redacted]
+// under one named like a credential.
+func TestAWholeSecretBodyShowsAFingerprintUnderAPlainKeyAndMasksItUnderAPassword(t *testing.T) {
+	s := clustertest.NewFingerprintedStore(t)
+	s.Apply(t, secretBody("db", map[string]string{"tls.crt": "a certificate", "password": "hunter2"}))
+
+	rows := s.Query(t, `SELECT body FROM objects WHERE name = 'db'`)
+	require.Len(t, rows, 1)
+	var cells []struct {
+		Data map[string]string `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(rowOf(t, rows[0]...)), &cells))
+
+	assert.Regexp(t, fingerprintShape, cells[0].Data["tls.crt"])
+	assert.Equal(t, "[redacted]", cells[0].Data["password"])
+}
+
+// A value selected as a cell of its own is text, which no pattern masks: the prompt's query
+// reads every key's fingerprint, password among them.
+func TestThePromptsQueryReadsTheFingerprintOfEveryKey(t *testing.T) {
+	s := clustertest.NewFingerprintedStore(t)
+	s.Apply(t, secretBody("db", map[string]string{"username": "admin", "password": "hunter2"}))
+
+	rows := s.Query(t, promptFingerprintQuery)
+	require.Len(t, rows, 2)
+	for _, r := range rows {
+		var cell []string
+		require.NoError(t, json.Unmarshal([]byte(rowOf(t, r...)), &cell))
+		assert.Regexp(t, fingerprintShape, cell[3], "%s's fingerprint renders as itself", cell[2])
+	}
+}
+
+// The query reads the body's own apiVersion and kind: a custom resource named Secret is not
+// redacted, and its plain password must not be read as if it were a fingerprint.
+func TestThePromptsQueryReadsNoCustomResourceOfKindSecret(t *testing.T) {
+	s := clustertest.NewFingerprintedStore(t)
+	s.Apply(t, map[string]any{
+		"apiVersion": "example.com/v1", "kind": "Secret",
+		"metadata": map[string]any{"uid": "uid-cr", "name": "lookalike", "namespace": "shop"},
+		"data":     map[string]any{"password": "in the clear"},
+	})
+
+	assert.Empty(t, s.Query(t, promptFingerprintQuery))
+}
+
+// A cell's spelling cannot show that the cache wrote it: a Pod's own text shaped like a
+// fingerprint, under a name like a credential, stays masked.
+func TestAFingerprintShapedValueThatAPodHoldsIsMasked(t *testing.T) {
+	s := clustertest.NewFingerprintedStore(t)
+	s.Apply(t, map[string]any{
+		"apiVersion": "v1", "kind": "Pod",
+		"metadata": map[string]any{"uid": "uid-pod", "name": "api", "namespace": "shop"},
+		"spec": map[string]any{"containers": []any{map[string]any{
+			"name": "api",
+			"env":  []any{map[string]any{"name": "DB_PASSWORD", "value": "[redacted-9c41d2aa0b7e]"}},
+		}}},
+	})
+
+	rows := s.Query(t, `SELECT body FROM objects WHERE name = 'api'`)
+	require.Len(t, rows, 1)
+	line := rowOf(t, rows[0]...)
+
+	assert.NotContains(t, line, "9c41d2aa0b7e")
+	assert.Contains(t, line, `"value":"[redacted]"`)
+}
+
+// Equal values get equal fingerprints, so a query finds every other core Secret holding the
+// value of one Secret's key.
+func TestAQueryFindsTheSecretsThatShareAValueByItsFingerprint(t *testing.T) {
+	s := clustertest.NewFingerprintedStore(t)
+	s.Apply(t, secretBody("db", map[string]string{"password": "hunter2"}))
+	s.Apply(t, secretBody("cache", map[string]string{"auth": "hunter2"}))
+	s.Apply(t, secretBody("queue", map[string]string{"password": "something else"}))
+
+	rows := s.Query(t, `
+WITH fingerprints AS (
+  SELECT o.namespace, o.name, d.key, d.value AS fingerprint
+  FROM objects o, json_each(o.body, '$.data') d
+  WHERE o.kind = 'Secret' AND o.api_group = ''
+    AND o.body ->> '$.apiVersion' = 'v1' AND o.body ->> '$.kind' = 'Secret'
+)
+SELECT other.namespace, other.name, other.key
+FROM fingerprints this JOIN fingerprints other ON other.fingerprint = this.fingerprint
+WHERE this.namespace = 'shop' AND this.name = 'db' AND this.key = 'password'
+  AND NOT (other.namespace = this.namespace AND other.name = this.name)`)
+
+	assert.Equal(t, [][]any{{"shop", "cache", "auth"}}, rows)
+	fingerprints := fingerprintsByKey(t, s.Query(t, promptFingerprintQuery))
+	assert.NotEqual(t, fingerprints["db/password"], fingerprints["queue/password"])
 }
