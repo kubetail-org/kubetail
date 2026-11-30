@@ -845,6 +845,25 @@ func TestTheAgeLimitsSearchTheirIndexes(t *testing.T) {
 	}
 }
 
+// The row limit counts each history off its covering index, then numbers only the rows of
+// the histories past the limit, which it seeks by their key, so a cache whose histories are
+// all within the limit numbers no row.
+func TestTheRowLimitsCountTheirHistoriesOffTheirIndexes(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	for id, index := range map[stmtID]string{
+		stmtTrimPhaseHistoryByRows:           "phase_history_uid_seq",
+		stmtTrimConditionHistoryByRows:       "condition_history_uid_type_seq",
+		stmtTrimContainerStatusHistoryByRows: "container_status_history_pod_name_seq",
+		stmtTrimSpecChangesByRows:            "spec_changes_uid_seq",
+	} {
+		plan := queryPlan(t, s, statements[id].Text, int64(0))
+		assert.Regexp(t, `SEARCH \S+ USING COVERING INDEX `+index+` \(`, plan, id)
+		assert.Regexp(t, `SCAN \S+ USING COVERING INDEX `+index+`\n`, plan, id)
+	}
+}
+
 // One run of the history limits over an aged cache: every history's only row is older than
 // the TTL, so neither limit can delete anything and each run reads what a quiet cache's
 // would. The setup also reports a row's size on disk, its indexes included.
