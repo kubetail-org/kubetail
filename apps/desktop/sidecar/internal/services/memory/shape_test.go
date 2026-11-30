@@ -24,14 +24,14 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/safe"
 )
 
-func TestCheckNotePassesAWellFormedNote(t *testing.T) {
-	require.NoError(t, checkNote("payments-pages", "Treat its pods as prod."))
-	require.NoError(t, checkNote(strings.Repeat("a", NameMax), strings.Repeat("b", BodyMax)))
+func TestCheckMemoryPassesAWellFormedMemory(t *testing.T) {
+	require.NoError(t, checkMemory("payments-pages", "Treat its pods as prod."))
+	require.NoError(t, checkMemory(strings.Repeat("a", NameMax), strings.Repeat("b", BodyMax)))
 }
 
 // Each refusal names the field it is about, so the tool can tell the model which
 // one to fix.
-func TestCheckNoteNamesTheBadField(t *testing.T) {
+func TestCheckMemoryNamesTheBadField(t *testing.T) {
 	cases := map[string]struct {
 		name, body, field string
 	}{
@@ -46,7 +46,7 @@ func TestCheckNoteNamesTheBadField(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			err := checkNote(tc.name, tc.body)
+			err := checkMemory(tc.name, tc.body)
 			require.ErrorIs(t, err, ErrBadInput)
 			var fe *FieldError
 			require.ErrorAs(t, err, &fe)
@@ -55,28 +55,28 @@ func TestCheckNoteNamesTheBadField(t *testing.T) {
 	}
 }
 
-// A forget names a note and carries no body, so its name is checked alone.
-func TestCheckNoteNameChecksTheNameAlone(t *testing.T) {
-	require.NoError(t, checkNoteName("payments-pages"))
+// A forget names a memory and carries no body, so its name is checked alone.
+func TestCheckMemoryNameChecksTheNameAlone(t *testing.T) {
+	require.NoError(t, checkMemoryName("payments-pages"))
 	var fe *FieldError
-	require.ErrorAs(t, checkNoteName("Pay ments"), &fe)
+	require.ErrorAs(t, checkMemoryName("Pay ments"), &fe)
 	assert.Equal(t, "name", fe.Field)
 }
 
 // A registered key can fit the name's pattern, and the name reaches every later
 // chat as the body does, so it is checked the same way.
-func TestCheckNoteRefusesACredentialInTheName(t *testing.T) {
+func TestCheckMemoryRefusesACredentialInTheName(t *testing.T) {
 	t.Cleanup(safe.ResetSecrets)
 	key := "0123456789abcdef0123456789abcdef"
 	safe.AddSecret(key)
 
-	assert.ErrorIs(t, checkNote(key, "an innocuous body"), ErrSecret)
-	assert.ErrorIs(t, checkNoteName(key), ErrSecret)
-	assert.ErrorIs(t, checkNote("the-key-"+key, "b"), ErrSecret)
+	assert.ErrorIs(t, checkMemory(key, "an innocuous body"), ErrSecret)
+	assert.ErrorIs(t, checkMemoryName(key), ErrSecret)
+	assert.ErrorIs(t, checkMemory("the-key-"+key, "b"), ErrSecret)
 }
 
-func TestCheckNoteRefusesACredential(t *testing.T) {
+func TestCheckMemoryRefusesACredential(t *testing.T) {
 	for _, body := range []string{"log in with:\ntoken: 0123456789abcdef", "key sk-ant-0123456789abcdefghij"} {
-		assert.ErrorIs(t, checkNote("pages", body), ErrSecret)
+		assert.ErrorIs(t, checkMemory("pages", body), ErrSecret)
 	}
 }

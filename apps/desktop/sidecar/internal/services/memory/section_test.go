@@ -46,9 +46,9 @@ func (h *harness) section(t *testing.T) (json.RawMessage, sectionJSON) {
 	return raw, s
 }
 
-// Every note the cluster sees goes to the model whole, with who wrote it, so the
-// model can tell the user's requests from its own notes.
-func TestTheSectionCarriesEveryNote(t *testing.T) {
+// Every memory the cluster sees goes to the model whole, with who wrote it, so
+// the model can tell the user's requests from its own memories.
+func TestTheSectionCarriesEveryMemory(t *testing.T) {
 	h := newHarness(t)
 	_, s := h.section(t)
 	assert.Equal(t, "2026-09-23", s.Today)
@@ -78,19 +78,19 @@ func TestTheSectionCarriesEveryNote(t *testing.T) {
 	assert.Equal(t, "user", s.Memories[0].By, "the section's author follows the row")
 }
 
-// Cluster first, then by name, so the section only changes when a note does.
+// Cluster first, then by name, so the section only changes when a memory does.
 func TestTheSectionIsSortedByName(t *testing.T) {
 	h := newHarness(t)
 	h.global(t, "a-global")
-	h.save(t, clusterA, "z-note")
-	h.save(t, clusterA, "b-note")
+	h.save(t, clusterA, "z-memory")
+	h.save(t, clusterA, "b-memory")
 
 	_, s := h.section(t)
 	var names []string
 	for _, m := range s.Memories {
 		names = append(names, m.Name)
 	}
-	assert.Equal(t, []string{"b-note", "z-note", "a-global"}, names)
+	assert.Equal(t, []string{"b-memory", "z-memory", "a-global"}, names)
 }
 
 // A UID stamped on a write is not read back: a rebuilt cluster flags nothing.

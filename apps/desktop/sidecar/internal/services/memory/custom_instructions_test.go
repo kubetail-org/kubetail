@@ -75,7 +75,8 @@ func TestInstructionsAreRefusedPastTheBudget(t *testing.T) {
 	assert.Equal(t, fits, h.instructionsOf(t, nil), "a refused set changes nothing")
 }
 
-// Instructions reach every later chat, so they keep no credential, as a note does.
+// Instructions reach every later chat, so they keep no credential, as a memory
+// does.
 func TestTheInstructionsRefuseACredential(t *testing.T) {
 	h := newHarness(t)
 	require.ErrorIs(t, h.svc.SetCustomInstructions(t.Context(), nil, "use eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln"), ErrSecret)

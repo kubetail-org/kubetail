@@ -134,8 +134,9 @@ func scopeKey(cluster *apimeta.ClusterID) string {
 	return string(*cluster)
 }
 
-// scopeNotes is every memory in the scope: a cluster's, or the global ones for nil.
-func scopeNotes(ctx context.Context, st stmts, cluster *apimeta.ClusterID) ([]Memory, error) {
+// scopeMemories is every memory in the scope: a cluster's, or the global ones
+// for nil.
+func scopeMemories(ctx context.Context, st stmts, cluster *apimeta.ClusterID) ([]Memory, error) {
 	return memories(ctx, st, stmtSelectScope, scopeKey(cluster))
 }
 

@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// One scope's notes, in one bordered card. A note's text edits in place on a
-// click, and its trash button deletes it after a confirm. A note may have been
+// One scope's memories, in one bordered card. A memory's text edits in place on a
+// click, and its trash button deletes it after a confirm. A memory may have been
 // written by the model from cluster data, so its body is drawn as text, never
 // as markdown. The name is the model's key and is never shown.
 import { Button } from '@kubetail/ui/elements/button';
@@ -36,10 +36,10 @@ function Provenance({ memory }: { memory: Memory }) {
   );
 }
 
-// Edits one note's body in place, or writes a new note when there is none. The
+// Edits one memory's body in place, or writes a new memory when there is none. The
 // draft is fixed when it opens, so a change arriving meanwhile never replaces
 // what the user is saving. A refused save keeps the draft and says why.
-function NoteEditor({
+function MemoryEditor({
   memory,
   onSave,
   onClose,
@@ -51,7 +51,7 @@ function NoteEditor({
   onClose: () => void;
 }) {
   // The body as the editor opened on it. Edits are measured against this, not
-  // the live note, so a change the watch brings meanwhile never reads as one.
+  // the live memory, so a change the watch brings meanwhile never reads as one.
   const [opened] = useState(memory?.body ?? '');
   const [draft, setDraft] = useState(opened);
   const [refusal, setRefusal] = useState('');
@@ -74,7 +74,7 @@ function NoteEditor({
     onClose();
   };
 
-  // Only an explicit save adopts one of Kubetail's notes unchanged; a blur never does.
+  // Only an explicit save adopts one of Kubetail's memories unchanged; a blur never does.
   const save = async (explicit: boolean) => {
     if (saving || closed.current || !fits) return;
     const adopting = explicit && memory?.writtenBy === 'Model';
@@ -105,13 +105,13 @@ function NoteEditor({
   };
 
   return (
-    // At its minimum, a new note's row is as tall as a saved one-line note's:
+    // At its minimum, a new memory's row is as tall as a saved one-line memory's:
     // the box's 40px takes the place of the text and its provenance line.
     <div className="flex flex-col gap-1.5 px-4 py-2.5">
       <Textarea
         prose
         ref={box}
-        aria-label={memory ? 'Note' : 'New note'}
+        aria-label={memory ? 'Memory' : 'New memory'}
         placeholder="What should Kubetail remember?"
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
@@ -124,7 +124,7 @@ function NoteEditor({
       />
       {memory && <Provenance memory={memory} />}
       {memory?.writtenBy === 'Model' && (
-        <p className="text-xs text-muted-foreground">Saving makes this your note: Kubetail will follow it.</p>
+        <p className="text-xs text-muted-foreground">Saving makes this your memory: Kubetail will follow it.</p>
       )}
       {!fits && <p className="text-xs text-destructive">{BODY_RULE}</p>}
       {refusal !== '' && <p className="text-xs text-destructive">{refusal}</p>}
@@ -134,15 +134,15 @@ function NoteEditor({
 
 function Row({ memory, onEdit, onDelete }: { memory: Memory; onEdit: () => void; onDelete: () => void }) {
   return (
-    // Each button is named by its action and the note's body, so a screen
-    // reader tells the notes apart. The trash button hides by opacity alone,
+    // Each button is named by its action and the memory's body, so a screen
+    // reader tells the memories apart. The trash button hides by opacity alone,
     // keeping its space and its tab stop, so focus inside the row shows it. It
     // has no fade: one would trail the pointer from row to row.
     <div className="group/row flex items-start gap-3 py-2.5 pr-3 pl-4 focus-within:bg-secondary hover:bg-secondary">
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <button
           type="button"
-          aria-label={`Edit note: ${memory.body}`}
+          aria-label={`Edit memory: ${memory.body}`}
           onClick={onEdit}
           className="text-left text-sm wrap-break-word whitespace-pre-wrap text-popover-foreground outline-none"
         >
@@ -153,7 +153,7 @@ function Row({ memory, onEdit, onDelete }: { memory: Memory; onEdit: () => void;
       <Button
         variant="ghost"
         size="icon-sm"
-        aria-label={`Delete note: ${memory.body}`}
+        aria-label={`Delete memory: ${memory.body}`}
         onClick={onDelete}
         className="self-center text-muted-foreground opacity-0 transition-none group-focus-within/row:opacity-100 group-hover/row:opacity-100"
       >
@@ -171,18 +171,18 @@ export function MemoryList({
   onAddDone,
   onDelete,
 }: {
-  // Where the notes live, as the delete confirm names it.
+  // Where the memories live, as the delete confirm names it.
   scope: string;
   memories: Memory[];
-  // Whether the new-note editor is open.
+  // Whether the new-memory editor is open.
   adding: boolean;
   // Resolves to why the sidecar refused, or null once saved; no memory adds one.
   onSave: (memory: Memory | undefined, name: string, body: string) => Promise<string | null>;
   onAddDone: () => void;
-  // Resolves to whether the note is gone.
+  // Resolves to whether the memory is gone.
   onDelete: (id: string) => Promise<boolean>;
 }) {
-  // The notes open for editing. Starting another blurs the first, which saves
+  // The memories open for editing. Starting another blurs the first, which saves
   // it, but each editor closes only once its own save lands or it is
   // discarded: a draft whose save failed stays open with its reason.
   const [editing, setEditing] = useState<ReadonlySet<string>>(new Set());
@@ -211,17 +211,17 @@ export function MemoryList({
   };
 
   if (memories.length === 0 && !adding) {
-    return <p className="text-xs text-muted-foreground">No notes yet.</p>;
+    return <p className="text-xs text-muted-foreground">No memories yet.</p>;
   }
 
   return (
     <div className="flex flex-col overflow-hidden rounded-lg border">
-      {adding && <NoteEditor onSave={(body) => onSave(undefined, nameFor(body, taken), body)} onClose={onAddDone} />}
+      {adding && <MemoryEditor onSave={(body) => onSave(undefined, nameFor(body, taken), body)} onClose={onAddDone} />}
       {memories.map((memory, i) => (
         <Fragment key={memory.id}>
           {(adding || i > 0) && <Separator />}
           {editing.has(memory.id) ? (
-            <NoteEditor
+            <MemoryEditor
               memory={memory}
               onSave={(body) => onSave(memory, memory.name, body)}
               onClose={() => stopEditing(memory.id)}
@@ -238,16 +238,16 @@ export function MemoryList({
       <Dialog
         open={deleting.open}
         onOpenChange={(open) => !open && closeConfirm()}
-        title="Delete note?"
-        description={`The note will be permanently deleted from ${scope}. This cannot be undone.`}
+        title="Delete memory?"
+        description={`The memory will be permanently deleted from ${scope}. This cannot be undone.`}
       >
-        {deleteFailed && <p className="text-sm text-destructive">The note could not be deleted.</p>}
+        {deleteFailed && <p className="text-sm text-destructive">The memory could not be deleted.</p>}
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={closeConfirm}>
             Cancel
           </Button>
           <Button variant="destructive" onClick={confirmDelete}>
-            Delete note
+            Delete memory
           </Button>
         </div>
       </Dialog>

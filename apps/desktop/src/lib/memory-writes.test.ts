@@ -39,12 +39,12 @@ describe('useMemoryWrites', () => {
   });
 
   it.each([
-    ['KUBETAIL_RECORD_NOT_FOUND', 'This note or its cluster is gone.'],
-    ['KUBETAIL_MEMORY_NAME_TAKEN', 'Another note here starts the same way. Reword its opening.'],
-    ['KUBETAIL_MEMORY_FULL', 'There is no room for this note here. Shorten or delete one first.'],
-    ['KUBETAIL_MEMORY_SECRET', 'This looks like a credential. Notes never keep one.'],
-    ['KUBETAIL_VALIDATION_ERROR', 'A note is at most 500 bytes.'],
-    ['KUBETAIL_SOMETHING_ELSE', 'The note could not be saved.'],
+    ['KUBETAIL_RECORD_NOT_FOUND', 'This memory or its cluster is gone.'],
+    ['KUBETAIL_MEMORY_NAME_TAKEN', 'Another memory here starts the same way. Reword its opening.'],
+    ['KUBETAIL_MEMORY_FULL', 'There is no room for this memory here. Shorten or delete one first.'],
+    ['KUBETAIL_MEMORY_SECRET', 'This looks like a credential. Memories never keep one.'],
+    ['KUBETAIL_VALIDATION_ERROR', 'A memory is at most 500 bytes.'],
+    ['KUBETAIL_SOMETHING_ELSE', 'The memory could not be saved.'],
   ])('says why a save was refused with %s', async (code, message) => {
     saveMock.mockResolvedValue(refused(code));
     expect(await writes().save(input)).toBe(message);
@@ -106,9 +106,9 @@ describe('nameFor', () => {
     expect(nameFor('Page payments.', new Set(['page-payments']))).toBe('page-payments-2');
   });
 
-  it('falls back to "note" for a body with no Latin letters', () => {
-    expect(nameFor('本番環境', new Set())).toBe('note');
-    expect(nameFor('本番環境', new Set(['note']))).toBe('note-2');
+  it('falls back to "memory" for a body with no Latin letters', () => {
+    expect(nameFor('本番環境', new Set())).toBe('memory');
+    expect(nameFor('本番環境', new Set(['memory']))).toBe('memory-2');
   });
 });
 

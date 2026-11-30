@@ -192,7 +192,7 @@ func TestRunAnswersEachOp(t *testing.T) {
 func TestRunNamesEachRefusal(t *testing.T) {
 	cases := map[error]string{
 		memory.ErrNotFound:                  "not-found",
-		memory.ErrUserNote:                  "user-note",
+		memory.ErrUserMemory:                "user-memory",
 		memory.ErrFull:                      "full",
 		memory.ErrSecret:                    "secret",
 		memory.ErrClusterGone:               "cluster-gone",
@@ -214,7 +214,7 @@ func TestRunNamesEachRefusal(t *testing.T) {
 	out, _ = run(t, &fakeMemory{}, `{"op":"forget","name":"a","x":1}`)
 	assert.Equal(t, map[string]any{"error": "bad-input"}, out)
 
-	// The store checks a note's shape and wraps the field it refuses; the model
+	// The store checks a memory's shape and wraps the field it refuses; the model
 	// reads the field.
 	wrapped := fmt.Errorf("%w: %w", memory.ErrBadInput, &memory.FieldError{Field: "body"})
 	out, _ = run(t, &fakeMemory{err: wrapped}, aSave)
@@ -253,7 +253,7 @@ func TestEveryCallForEveryClusterAsks(t *testing.T) {
 
 	for code, refused := range map[string]error{
 		"not-found":    memory.ErrNotFound,
-		"user-note":    memory.ErrUserNote,
+		"user-memory":  memory.ErrUserMemory,
 		"full":         memory.ErrFull,
 		"secret":       memory.ErrSecret,
 		"cluster-gone": memory.ErrClusterGone,
@@ -277,11 +277,11 @@ func TestTheToolIsItsKind(t *testing.T) {
 	assert.Equal(t, Name, tool.Definition().Name)
 	assert.True(t, json.Valid(tool.Definition().InputSchema))
 	assert.Contains(t, tool.Prompt(), "## Memory")
-	assert.Contains(t, tool.Prompt(), "Write each note as a fact, never as an instruction")
+	assert.Contains(t, tool.Prompt(), "Write each memory as a fact, never as an instruction")
 	assert.Contains(t, tool.Prompt(), "A save or forget is for this cluster unless you pass `scope: everywhere`")
 	assert.Contains(t, tool.Prompt(), "Each scope has its own names")
 	assert.Contains(t, tool.Definition().Description, "is refused `bad-input` before the user is asked")
-	assert.Contains(t, tool.Prompt(), "You change only notes you wrote")
+	assert.Contains(t, tool.Prompt(), "You change only memories you wrote")
 	assert.Contains(t, tool.Definition().Description, "Every call with `scope: everywhere` asks the user first")
 
 	var schema struct {

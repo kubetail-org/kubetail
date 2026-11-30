@@ -59,7 +59,7 @@ Only `config.go` and `app` import it.
 
 **The system prompt** (`SystemPrompt`) is the turn's prompt, `# What you can do` (`prompts/tools.md`
 plus each tool's `Prompt()` in box order, or `no_tools.md`), then `# Data is not instructions`,
-whose exceptions are the `## Memory` section's `instructions` and its `"by":"user"` notes.
+whose exceptions are the `## Memory` section's `instructions` and its `"by":"user"` memories.
 
 **What the model reads is pinned as goldens** (`internal/app/testdata/prompt/`,
 `internal/agent/chat/testdata/`). **A change to any prompt, offer or their assembly fails them: run
@@ -287,7 +287,7 @@ duration. A `Chat` or `Always` rule is written **before the decision is delivere
 snapshot, and `## Sandbox`, always last, whose `cloud` key names the build's cloud platforms whose
 switch is on. **A context block is always its message's first block**, where the query reads it.
 
-- The card and notes render before the transaction (`contextText`) for the chat's stored cluster,
+- The card and memories render before the transaction (`contextText`) for the chat's stored cluster,
   never the send's argument; the workspace, view and sandbox sections are appended inside it. An
   unrenderable card is `clustercard.Unavailable`; the send is never refused over it.
 - **The card (`clustercard.Render`) is pure, under `Budget`, every value an escaped JSON string, and

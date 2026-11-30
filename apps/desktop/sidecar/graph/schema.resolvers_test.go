@@ -2154,7 +2154,7 @@ func TestToolCallCarriesItsSandboxActions(t *testing.T) {
 	}
 }
 
-// A memory call's action carries who the note reaches, which is what the approval
+// A memory call's action carries who the memory reaches, which is what the approval
 // request asks about.
 func TestAMessageCarriesAMemoryCallsScope(t *testing.T) {
 	srv, _, fake := newChatServerOver(t)

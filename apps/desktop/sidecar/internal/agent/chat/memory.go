@@ -24,13 +24,13 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/memory"
 )
 
-// Memories is the notes a chat's cluster sees, as the section its context block
-// carries.
+// Memories is the memories a chat's cluster sees, as the section its context
+// block carries.
 type Memories interface {
 	Section(ctx context.Context, clusterID apimeta.ClusterID) json.RawMessage
 }
 
-// withMemory is card with the cluster's notes appended as their own section,
+// withMemory is card with the cluster's memories appended as their own section,
 // or card alone when the service holds no Memories.
 func (s *service) withMemory(ctx context.Context, card string, clusterID apimeta.ClusterID) string {
 	if s.memories == nil {

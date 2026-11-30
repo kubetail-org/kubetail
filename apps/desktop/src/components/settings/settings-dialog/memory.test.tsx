@@ -183,20 +183,22 @@ describe('MemorySettings', () => {
     });
   });
 
-  describe('notes', () => {
+  describe('memories', () => {
     const ALL = [
       memory(),
       memory({ id: 'm2', clusterID: null, name: 'prefs', body: 'Answer briefly.' }),
       memory({ id: 'm3', clusterID: 'id-dev', name: 'dev', body: 'Dev is shared.' }),
     ];
 
-    it('heads the notes with what they are for', () => {
+    it('heads the memories with what they are for', () => {
       render(<MemorySettings />);
-      expect(screen.getByRole('heading', { name: 'Notes' })).toBeInTheDocument();
-      expect(screen.getByText('Read at the start of each chat. You can edit or remove any note.')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Memories' })).toBeInTheDocument();
+      expect(
+        screen.getByText('Read at the start of each chat. You can edit or remove any memory.'),
+      ).toBeInTheDocument();
     });
 
-    it("shows every cluster's notes alone, off the window's cluster's watch", () => {
+    it("shows every cluster's memories alone, off the window's cluster's watch", () => {
       watched.memories = ALL;
       render(<MemorySettings />);
       expect(watched.ids.at(-1)).toBe('id-dev');
@@ -211,7 +213,7 @@ describe('MemorySettings', () => {
       expect(watched.ids.at(-1)).toBe('id-prod');
     });
 
-    it("shows a cluster's own notes alone, off its own watch", async () => {
+    it("shows a cluster's own memories alone, off its own watch", async () => {
       watched.memories = ALL;
       const user = userEvent.setup();
       render(<MemorySettings />);
@@ -226,7 +228,7 @@ describe('MemorySettings', () => {
     it('waits for the snapshot, never drawing the empty state', () => {
       watched.phase = 'connecting';
       render(<MemorySettings />);
-      expect(screen.queryByText('No notes yet.')).toBeNull();
+      expect(screen.queryByText('No memories yet.')).toBeNull();
       expect(screen.getByText('Loading...')).toBeInTheDocument();
     });
 
@@ -244,17 +246,17 @@ describe('MemorySettings', () => {
       render(<MemorySettings />);
       expect(watched.ids.at(-1)).toBeUndefined();
       expect(screen.getByText('Kubetail has not reached a cluster yet.')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Add note' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Add memory' })).toBeDisabled();
     });
   });
 
   describe('instructions', () => {
     const box = () => screen.getByRole('textbox', { name: 'Custom instructions' });
 
-    it('draws the instructions, given to every chat, over the notes', () => {
+    it('draws the instructions, given to every chat, over the memories', () => {
       render(<MemorySettings />);
       expect(screen.getByText('Given to every chat.')).toBeInTheDocument();
-      expect(box().compareDocumentPosition(screen.getByRole('heading', { name: 'Notes' }))).toBe(
+      expect(box().compareDocumentPosition(screen.getByRole('heading', { name: 'Memories' }))).toBe(
         Node.DOCUMENT_POSITION_FOLLOWING,
       );
     });
@@ -278,27 +280,27 @@ describe('MemorySettings', () => {
     });
   });
 
-  describe('Add note', () => {
-    const add = () => screen.getByRole('button', { name: 'Add note' });
-    const newNote = () => screen.queryByRole('textbox', { name: 'New note' });
+  describe('Add memory', () => {
+    const add = () => screen.getByRole('button', { name: 'Add memory' });
+    const newMemory = () => screen.queryByRole('textbox', { name: 'New memory' });
 
     it.each([
       ['every cluster', undefined, null],
       ['a cluster', 'prod', 'id-prod'],
-    ])("saves a new note for %s with the scope's cluster", async (_, scope, clusterID) => {
+    ])("saves a new memory for %s with the scope's cluster", async (_, scope, clusterID) => {
       const user = userEvent.setup();
       render(<MemorySettings />);
       if (scope) await pick(user, scope);
 
       await user.click(add());
       expect(add()).toBeDisabled();
-      await user.type(newNote()!, 'Use traefik.');
+      await user.type(newMemory()!, 'Use traefik.');
       await user.keyboard('{Meta>}{Enter}{/Meta}');
 
       expect(saveMock).toHaveBeenCalledWith({
         input: { id: null, clusterID, name: 'use-traefik', body: 'Use traefik.' },
       });
-      expect(newNote()).toBeNull();
+      expect(newMemory()).toBeNull();
       expect(add()).toBeEnabled();
     });
 
@@ -306,16 +308,16 @@ describe('MemorySettings', () => {
       const user = userEvent.setup();
       render(<MemorySettings />);
       await user.click(add());
-      expect(newNote()).toBeInTheDocument();
+      expect(newMemory()).toBeInTheDocument();
 
       await pick(user, 'prod');
-      expect(newNote()).toBeNull();
+      expect(newMemory()).toBeNull();
       expect(add()).toBeEnabled();
     });
   });
 
   describe('Clear memory', () => {
-    const NOTES = [
+    const MEMORIES = [
       memory(),
       memory({ id: 'm2', clusterID: 'id-prod', name: 'more', body: 'Pages go to ops.' }),
       memory({ id: 'm3', clusterID: null, name: 'prefs', body: 'Answer briefly.' }),
@@ -326,18 +328,18 @@ describe('MemorySettings', () => {
       return screen.findByRole('dialog');
     }
 
-    it("asks before clearing every cluster's memory, counting its notes", async () => {
-      watched.memories = NOTES;
+    it("asks before clearing every cluster's memory, counting its memories", async () => {
+      watched.memories = MEMORIES;
       const user = userEvent.setup();
       render(<MemorySettings />);
 
       const confirm = await openConfirm(user);
       expect(confirm).toHaveAccessibleName('Clear memory for every cluster?');
-      expect(confirm).toHaveAccessibleDescription('This deletes its instructions and 1 notes.');
+      expect(confirm).toHaveAccessibleDescription('This deletes its custom instructions and 1 memories.');
     });
 
-    it("asks before clearing a cluster's memory, naming it and counting its notes", async () => {
-      watched.memories = NOTES;
+    it("asks before clearing a cluster's memory, naming it and counting its memories", async () => {
+      watched.memories = MEMORIES;
       const user = userEvent.setup();
       render(<MemorySettings />);
       await pick(user, 'prod');
@@ -345,7 +347,7 @@ describe('MemorySettings', () => {
       const confirm = await openConfirm(user);
       expect(confirm).toHaveAccessibleName('Clear memory for prod?');
       expect(confirm).toHaveAccessibleDescription(
-        "This deletes its instructions and 2 notes. Other clusters aren't affected.",
+        "This deletes its custom instructions and 2 memories. Other clusters aren't affected.",
       );
     });
 

@@ -126,12 +126,12 @@ func TestAWatchNobodyReadsEndsWithTheService(t *testing.T) {
 	for _, inSnapshot := range []bool{true, false} {
 		h := newHarness(t)
 		if inSnapshot {
-			insertModelNotes(t, h.db, "a", "b", "c", "d")
+			insertModelMemories(t, h.db, "a", "b", "c", "d")
 		}
 		st := h.watch(t, clusterA)
 		if !inSnapshot {
 			expect(t, st, apimeta.CollectionWatchFrameBookmark, "")
-			insertModelNotes(t, h.db, "a", "b", "c", "d")
+			insertModelMemories(t, h.db, "a", "b", "c", "d")
 			h.db.Notify(appdb.KeyMemories)
 		}
 		expect(t, st, apimeta.CollectionWatchFrameAdded, "a")
@@ -157,9 +157,9 @@ func TestAWatchWhoseReadFailsEndsWithItsReason(t *testing.T) {
 	require.ErrorContains(t, st.Err(), "scan memory")
 }
 
-// insertModelNotes files the model's notes under clusterA in one transaction, so
-// a watch reads them all in one pass.
-func insertModelNotes(t *testing.T, db *appdb.DB, names ...string) {
+// insertModelMemories files the model's memories under clusterA in one
+// transaction, so a watch reads them all in one pass.
+func insertModelMemories(t *testing.T, db *appdb.DB, names ...string) {
 	t.Helper()
 	tx, err := db.Write.Begin()
 	require.NoError(t, err)

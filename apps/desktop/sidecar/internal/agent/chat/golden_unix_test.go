@@ -37,8 +37,8 @@ import (
 )
 
 // A question's context block, pinned as the model reads it in testdata/context.md:
-// the card, the instructions and notes, the workspace, the view and the sandbox, in that order, in
-// its tags, then the question. The sample is one cluster with a cache, two notes,
+// the card, the instructions and memories, the workspace, the view and the sandbox, in that order, in
+// its tags, then the question. The sample is one cluster with a cache, two memories,
 // a tail with one selected line and two granted folders. `make generate-desktop-prompts` rewrites it, beside the system prompt's goldens
 // in internal/app. Unix alone, since the paths it names are Unix paths.
 func TestTheContextBlockMatchesItsGolden(t *testing.T) {
@@ -83,9 +83,9 @@ func TestTheContextBlockMatchesItsGolden(t *testing.T) {
 	assert.Equal(t, string(want), got)
 }
 
-// sampleMemories is the instructions and two notes as memory.Section writes
-// them: every cluster's instructions and the cluster's, the user's note for the
-// cluster, and one Kubetail kept for every cluster.
+// sampleMemories is the instructions and two memories as memory.Section
+// writes them: every cluster's instructions and the cluster's, the user's memory
+// for the cluster, and one Kubetail kept for every cluster.
 type sampleMemories struct{}
 
 func (sampleMemories) Section(context.Context, apimeta.ClusterID) json.RawMessage {

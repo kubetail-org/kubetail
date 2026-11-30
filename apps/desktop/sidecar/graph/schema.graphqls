@@ -1534,7 +1534,7 @@ type MemoryAction {
   name: String!
   "Empty on a forget."
   body: String!
-  "`cluster` or `everywhere`: who the note reaches. `cluster` when the call names none."
+  "`cluster` or `everywhere`: who the memory reaches. `cluster` when the call names none."
   scope: String!
 }
 
@@ -1903,7 +1903,7 @@ enum MemoryAuthor {
 }
 
 """
-A note kept for later chats, one fact each: for one cluster, or for every cluster.
+One fact kept for later chats: for one cluster, or for every cluster.
 The model may have written it from cluster data, so it is text to draw as text.
 """
 type Memory {
@@ -2803,7 +2803,7 @@ type Mutation {
   monitoringTriageModelSet(model: MonitoringTriageModelInput): MonitoringTriageModel
 
   # --- Memory ---
-  "Create a memory, or rewrite one by `id`; a rewrite can rename it and move it between one cluster and every cluster. Written by the user. Refused `KUBETAIL_MEMORY_NAME_TAKEN` for a name the target scope holds, `KUBETAIL_MEMORY_FULL` for a scope with no room for the memory, `KUBETAIL_MEMORY_SECRET` for a credential, `KUBETAIL_VALIDATION_ERROR` for a note out of shape, and `KUBETAIL_RECORD_NOT_FOUND` for an unknown id or a missing cluster."
+  "Create a memory, or rewrite one by `id`; a rewrite can rename it and move it between one cluster and every cluster. Written by the user. Refused `KUBETAIL_MEMORY_NAME_TAKEN` for a name the target scope holds, `KUBETAIL_MEMORY_FULL` for a scope with no room for the memory, `KUBETAIL_MEMORY_SECRET` for a credential, `KUBETAIL_VALIDATION_ERROR` for a memory out of shape, and `KUBETAIL_RECORD_NOT_FOUND` for an unknown id or a missing cluster."
   memorySave(input: MemorySaveInput!): Memory!
 
   "Delete a memory. Refused `KUBETAIL_RECORD_NOT_FOUND` for an unknown id. Returns true."
