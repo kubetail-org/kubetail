@@ -52,8 +52,10 @@ var showableTypes = map[string]bool{
 }
 
 // redactedMarks are what the sandbox reads in place of a redacted value: the
-// text, and its base64 as a Secret's data holds it.
-var redactedMarks = []string{safe.Redacted, redactedData}
+// text, and its base64 as a Secret's data holds it. A cache fingerprint
+// ([redacted-<12 hex digits>], which KubeQuery shows) is matched by its prefix,
+// and its base64 by the 13 characters "[redacted-" always begins with.
+var redactedMarks = []string{safe.Redacted, redactedData, "[redacted-", "W3JlZGFjdGVkL"}
 
 // releasePrefix names every helm release Secret.
 const releasePrefix = "sh.helm.release.v1."

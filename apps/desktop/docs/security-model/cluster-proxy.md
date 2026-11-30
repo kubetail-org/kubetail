@@ -219,6 +219,7 @@ Editing a rule from Settings is reviewed in [the Permissions pane is reachable](
 - **Where:** `sidecar/internal/run/kubeproxy/write.go`
 - **Records:** [the prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md), [cluster writes ask](../security/2026-09-29-cluster-writes-ask.md)
 - `TestAWriteCarryingRedactedIsRefused`, `TestAWriteCarryingRedactedIsStillRefused` — a write carrying `[redacted]` is refused.
+- `TestAWriteCarryingACacheFingerprintIsRefused` — so is one carrying a cache fingerprint, `[redacted-<12 hex digits>]`, as text or as its base64.
 - `TestAHelmReleaseWriteFollowsWhatTheCommandRead`, `TestARedactedReleaseIsRefusedUnderTheGrant` — a helm release write follows what the command read, and a redacted release is refused.
 
 ### KUBE-25

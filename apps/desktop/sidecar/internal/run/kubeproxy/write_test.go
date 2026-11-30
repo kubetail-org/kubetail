@@ -520,6 +520,29 @@ func TestAWriteCarryingRedactedIsRefused(t *testing.T) {
 	assert.Empty(t, api.requests())
 }
 
+// A write carrying a fingerprint the cache stored in place of a value, as text or as its
+// base64, is refused as the bare mark is: the model reads fingerprints through KubeQuery and
+// could write one back.
+func TestAWriteCarryingACacheFingerprintIsRefused(t *testing.T) {
+	api := newAPIServer(t, func(http.ResponseWriter, *http.Request) {})
+	asker := make(fakeAsker, 1)
+	s := serveAsking(t, api.upstream(), asker)
+	const datasource = "/apis/grafana.integreatly.org/v1beta1/namespaces/web/grafanadatasources/x"
+
+	for name, c := range map[string]writeCase{
+		"as text":   {path: datasource, body: `{"spec":{"datasource":{"secureJsonData":{"password":"[redacted-9c41d2aa0b7e]"}}}}`},
+		"as base64": {path: "/api/v1/namespaces/web/secrets/x", body: `{"data":{"a":"W3JlZGFjdGVkLTljNDFkMmFhMGI3ZV0="}}`},
+	} {
+		c.method, c.contentType = "PATCH", "application/merge-patch+json"
+		r, write := s.sendWrite(t, asker, c)
+		t.Run(name, func(t *testing.T) {
+			assert.Nil(t, write)
+			assertForbidden(t, r.resp, r.body, refusedRedacted)
+		})
+	}
+	assert.Empty(t, api.requests())
+}
+
 // A body its media type cannot decode is refused unasked, since what it would
 // do cannot be read off it.
 func TestAWriteThatDoesNotDecodeIsRefused(t *testing.T) {
