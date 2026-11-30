@@ -102,7 +102,7 @@ const (
 	stmtPruneEvents
 	stmtUpsertMeta
 	stmtDeleteMeta
-	stmtMarkTrimmedDeletes
+	stmtRaiseTrimmedThrough
 	stmtNextSeq
 	stmtResolveKindRename
 	stmtUpsertKind
@@ -433,14 +433,14 @@ var statements = []sqlstmt.Statement{
 		INSERT INTO cluster_meta (key, value) VALUES (?, ?)
 		ON CONFLICT(key) DO UPDATE SET value = excluded.value`),
 	stmtDeleteMeta: sqlstmt.OnWriter(`DELETE FROM cluster_meta WHERE key = ?`),
-	// The trim's marks, read from the rows the delete beside it is about to take — same
-	// predicate, same transaction, so the two cannot disagree about which entries went.
-	// The key mirrors deletesTrimmedKey; trimmedMark reads through it, so a drift fails
-	// every janitor mark test. Raise-only: `at` and `seq` rise together only within one
-	// file lifetime (the clock stamp restarts on reopen, the counter is on disk), so a
-	// later sweep can compute a LOWER mark, and following it down would revalidate a
-	// cursor whose deletes are gone.
-	stmtMarkTrimmedDeletes: sqlstmt.OnWriter(`
+	// Each kind's trimmedThrough, read from the rows the delete beside it is about to take —
+	// same predicate, same transaction, so the two cannot disagree about which entries went.
+	// The key mirrors deletesTrimmedKey; trimmedThroughOf reads through it, so a drift
+	// fails every janitor trim test. Raise-only: `at` and `seq` rise together only
+	// within one file lifetime (the clock stamp restarts on reopen, the counter is on disk),
+	// so a later sweep can compute a LOWER position, and following it down would revalidate
+	// a cursor whose deletes are gone.
+	stmtRaiseTrimmedThrough: sqlstmt.OnWriter(`
 		INSERT INTO cluster_meta (key, value)
 		SELECT 'deletes/trimmed/' || api_version || '/' || kind, CAST(MAX(seq) AS TEXT)
 		FROM deletes WHERE at < ?

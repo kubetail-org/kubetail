@@ -124,7 +124,7 @@ func (f *watchFixture) push(c kubestore.Changes[row]) {
 }
 
 // pushRaw sets an answer verbatim, for the two a reader must not take at face value: a
-// cursor below the trim mark and an answer under a different Kind.
+// cursor below TrimmedThrough and an answer under a different Kind.
 func (f *watchFixture) pushRaw(c kubestore.Changes[row]) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -655,7 +655,7 @@ func TestCacheWatchAppliesDeletesBeforeWrites(t *testing.T) {
 	assert.Equal(t, row{UID: "a", Data: "2"}, *fr.Row)
 }
 
-// A cursor at or below the kind's trim mark has lost deletes it never saw, so what moved
+// A cursor at or below the kind's TrimmedThrough has lost deletes it never saw, so what moved
 // past it can no longer be trusted: the loop re-reads the collection and diffs it, which is
 // what every burst cost before the cursor existed.
 func TestCacheWatchFallsBackWhenItsCursorWasTrimmed(t *testing.T) {
@@ -672,9 +672,9 @@ func TestCacheWatchFallsBackWhenItsCursorWasTrimmed(t *testing.T) {
 	require.Equal(t, CollectionWatchFrameBookmark, recvFrame(t, s).Type)
 	require.Equal(t, 1, f.readCount())
 
-	// The mark is above the cursor, and the changes answer is deliberately empty: taking it
+	// TrimmedThrough is above the cursor, and the changes answer is deliberately empty: taking it
 	// at face value would send nothing at all.
-	f.pushRaw(kubestore.Changes[row]{At: kubestore.Cursor{Seq: 99}, Trimmed: 99})
+	f.pushRaw(kubestore.Changes[row]{At: kubestore.Cursor{Seq: 99}, TrimmedThrough: 99})
 	f.set(row{UID: "a", Data: "2"})
 	f.ping()
 

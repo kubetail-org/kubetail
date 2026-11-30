@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The file's write counter: the position a row is stamped with, and the marks that say
-// how far the deletes log has been trimmed.
+// The file's write counter: the position a row is stamped with, and the positions that
+// say how far the deletes log has been trimmed.
 package kubestore
 
 import (

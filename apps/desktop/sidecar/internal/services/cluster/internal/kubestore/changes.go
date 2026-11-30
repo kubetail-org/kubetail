@@ -37,9 +37,9 @@ type Changes[T any] struct {
 	// At is where this read leaves the caller — its next cursor, and only once every frame
 	// the read produced is out.
 	At Cursor
-	// Trimmed is how far this collection's deletes log has been trimmed. A cursor below it
-	// has lost deletes it never saw, so the caller falls back to a full read.
-	Trimmed int64
+	// TrimmedThrough is how far this collection's deletes log has been trimmed. A cursor
+	// below it has lost deletes it never saw, so the caller falls back to a full read.
+	TrimmedThrough int64
 }
 
 // Cursor is what a set of rows is current with: the write position they were read at, and
@@ -56,7 +56,7 @@ type Cursor struct {
 }
 
 // ObjectChanges reads one kind's changes above since. Everything comes out of one read
-// transaction — the two ranges, the head and the mark — so the answer describes one snapshot
+// transaction — the two ranges, the head and trimmedThrough — so the answer describes one snapshot
 // of the file rather than three.
 func (s *Store) ObjectChanges(ctx context.Context, apiVersion, resource string, since int64) (Changes[ObjectRow], error) {
 	f, done, err := s.use()
@@ -82,7 +82,7 @@ func (s *Store) ObjectChanges(ctx context.Context, apiVersion, resource string, 
 			if out.Deleted, err = scanDeletedUIDs(ctx, st, stmtSelectObjectDeletesSince, apiVersion, kind, since); err != nil {
 				return err
 			}
-			if out.Trimmed, err = trimmed(ctx, st, apiVersion, kind); err != nil {
+			if out.TrimmedThrough, err = trimmedThrough(ctx, st, apiVersion, kind); err != nil {
 				return err
 			}
 		}
@@ -110,7 +110,7 @@ func (s *Store) EventChanges(ctx context.Context, since int64) (Changes[EventRow
 		if out.Deleted, err = scanDeletedUIDs(ctx, st, stmtSelectEventDeletesSince, since); err != nil {
 			return err
 		}
-		if out.Trimmed, err = trimmed(ctx, st, eventsLogAPIVersion, eventsLogKind); err != nil {
+		if out.TrimmedThrough, err = trimmedThrough(ctx, st, eventsLogAPIVersion, eventsLogKind); err != nil {
 			return err
 		}
 		out.At.Seq, err = head(ctx, st)

@@ -42,20 +42,20 @@ const (
 	eventsLogKind       = "Event"
 )
 
-// deletesTrimmedKey is the cluster_meta key one kind's trim mark lives under. Per kind
-// because cursors are: a single mark would have one busy kind's deletes push every quiet
-// kind's cursor past it within minutes.
+// deletesTrimmedKey is the cluster_meta key one kind's trimmedThrough lives under. Per kind
+// because cursors are: a single position would have one busy kind's deletes push every
+// quiet kind's cursor past it within minutes.
 func deletesTrimmedKey(apiVersion, kind string) string {
 	return "deletes/trimmed/" + apiVersion + "/" + kind
 }
 
-// trimmed is how far one kind's log has been trimmed — the highest position no longer in
-// it. A kind that has never been trimmed reads 0: nothing above there has gone.
+// trimmedThrough is how far one kind's log has been trimmed — the highest position no
+// longer in it. A kind that has never been trimmed reads 0: nothing above there has gone.
 //
-// A mark that will not parse is an error, not a zero. The mark is there because entries
-// went, so reading it as "none did" would tell a reader every cursor it holds is valid —
-// the silently missed delete this log exists to prevent.
-func trimmed(ctx context.Context, st stmts, apiVersion, kind string) (int64, error) {
+// A value that will not parse is an error, not a zero. It is there because entries went,
+// so reading it as "none did" would tell a reader every cursor it holds is valid — the
+// silently missed delete this log exists to prevent.
+func trimmedThrough(ctx context.Context, st stmts, apiVersion, kind string) (int64, error) {
 	v, ok, err := getMeta(ctx, st, deletesTrimmedKey(apiVersion, kind))
 	if err != nil || !ok {
 		return 0, err
@@ -64,13 +64,13 @@ func trimmed(ctx context.Context, st stmts, apiVersion, kind string) (int64, err
 }
 
 // trimDeletes drops every entry older than cutoff and records how far each kind was
-// trimmed, in one transaction — a reader that takes a mark and the entries above it in one
-// transaction of its own then cannot be trimmed between the two. The marks are written
-// first, while the rows they are read from are still there.
+// trimmed, in one transaction — a reader that takes a kind's trimmedThrough and the entries
+// above it in one transaction of its own then cannot be trimmed between the two. The
+// positions are raised first, while the rows they are read from are still there.
 func trimDeletes(ctx context.Context, f *file, cutoff int64) error {
 	err := f.set.InTx(ctx, func(st stmts) error {
-		if _, err := st.Exec(ctx, stmtMarkTrimmedDeletes, cutoff); err != nil {
-			return fmt.Errorf("mark: %w", err)
+		if _, err := st.Exec(ctx, stmtRaiseTrimmedThrough, cutoff); err != nil {
+			return fmt.Errorf("raise trimmed through: %w", err)
 		}
 		_, err := st.Exec(ctx, stmtTrimDeletes, cutoff)
 		return err
