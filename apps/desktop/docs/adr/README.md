@@ -230,3 +230,4 @@ What differs here:
 | 2026-11-30 | [Keep a deleted object and its history in a table of its own](2026-11-30-keep-a-deleted-object-and-its-history-in-a-table-of-its-own.md) | sidecar | Accepted |
 | 2026-11-30 | [Record each spec change as a diff, masked when it is written](2026-11-30-record-each-spec-change-as-a-diff.md) | sidecar | Accepted |
 | 2026-11-30 | [Store a keyed fingerprint of each redacted value, under one key per install](2026-11-30-store-a-keyed-fingerprint-of-each-redacted-value.md) | sidecar | Accepted |
+| 2026-11-30 | [Keep a deleted event in a table of its own](2026-11-30-keep-a-deleted-event-in-a-table-of-its-own.md) | sidecar | Accepted |
