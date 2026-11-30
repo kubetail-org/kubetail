@@ -171,6 +171,7 @@ A change in one place can break another area. Also run:
 | `config/` or `hack/` | CI runs no code job for these: name the checks you ran in the PR |
 
 - **Each check is `make <verb>-<area>`**, over the areas CI checks apart: `cli` (with `dashboard`), `libs`, `cluster-api`, `cluster-agent`, `web`, `desktop`, `e2e` and `repo`, for what belongs to no component, and `tools`. No target runs every area. `make help` lists them. **CI calls the same targets**, and `staticcheck-<area>`.
+- **A target that runs an app's pnpm scripts depends on `install-web` or `install-desktop`** (`*_PNPM_TARGETS`), so `make -j` installs each app once.
 - **A target's logic beyond a command or two is a script in `scripts/` with a bats file, and a command only CI runs is a script CI calls directly.** → [ADR: run every CI check through make or a script](docs/adr/2026-11-29-run-every-ci-check-through-make-or-a-script.md)
 - **A script is `<verb>-<object>.sh`**, a make verb where one fits (`check-npm-advisories.sh`). A sourced helper sits in `scripts/lib/` and its first line says what sources it. Claude Code hooks sit in `.claude/hooks/`.
 - **`scripts/cover-changed.sh <area>` lists an area's changed lines that no local test run reaches**, measured as its `coverage-*.yml` measures them.

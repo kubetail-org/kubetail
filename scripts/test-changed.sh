@@ -21,6 +21,8 @@
 #                  test
 #
 # BASE is the ref the branch left, by default upstream/main or else origin/main.
+# PNPM_INSTALLED=1, which make sets once install-web or install-desktop has
+# run, skips the pnpm install before vitest.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -45,7 +47,7 @@ vitest() {
   local scope
   scope=$(vitest_scope "$1")
   if [ -n "$scope" ]; then
-    run pnpm -C "$1" install
+    [ "${PNPM_INSTALLED:-}" = 1 ] || run pnpm -C "$1" install --frozen-lockfile
     # shellcheck disable=SC2086 # one argument per word
     run pnpm -C "$1" exec vitest $scope
   else

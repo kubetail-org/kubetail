@@ -67,6 +67,14 @@ OUT
 )" ]
 }
 
+@test "skips the pnpm installs once make has run them" {
+  PNPM_INSTALLED=1 generate
+  [ "$status" -eq 0 ]
+  [[ "$(cat "$calls")" != *"pnpm install"* ]]
+  grep -qx "pnpm graphql-codegen in apps/web" "$calls"
+  grep -qx "pnpm codegen in apps/desktop" "$calls"
+}
+
 @test "an unknown area fails before anything runs" {
   generate web
   [ "$status" -eq 2 ]

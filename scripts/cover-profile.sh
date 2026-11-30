@@ -22,7 +22,8 @@
 # debug pass: no debug-tagged file is OS-specific.
 #
 # scripts/cover-changed.sh runs it under FULL=1, so a local run measures as CI
-# does.
+# does. PNPM_INSTALLED=1, which make sets once install-web or install-desktop
+# has run, skips the pnpm install before vitest.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -71,7 +72,7 @@ rust_profile() {
 vitest_profile() {
   local app=$1
   shift
-  pnpm -C "$app" install --frozen-lockfile
+  [ "${PNPM_INSTALLED:-}" = 1 ] || pnpm -C "$app" install --frozen-lockfile
   pnpm -C "$app" exec vitest run "$@"
   # out may be Vitest's own file, which cp refuses to copy onto itself.
   [ "$app/coverage/lcov.info" -ef "$out" ] || cp "$app/coverage/lcov.info" "$out"

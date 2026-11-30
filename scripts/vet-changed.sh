@@ -17,6 +17,8 @@
 #   -webview       tsc -b, as web
 #
 # BASE is the ref the branch left, by default upstream/main or else origin/main.
+# PNPM_INSTALLED=1, which make sets once install-web or install-desktop has
+# run, skips the pnpm install before a TypeScript check.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -55,7 +57,7 @@ fix_flags=(-plusbuild=false -stringsbuilder=false)
 # incremental, so it checks the app whole.
 tsc() {
   if has_code "^$1/.*\.tsx?$|^$1/(package\.json|pnpm-lock\.yaml|tsconfig[^/]*\.json)$"; then
-    run pnpm -C "$1" install
+    [ "${PNPM_INSTALLED:-}" = 1 ] || run pnpm -C "$1" install --frozen-lockfile
     run pnpm -C "$1" exec tsc -b
   else
     echo "Skipped tsc: no change to $1/'s TypeScript, tsconfigs, package.json or pnpm-lock.yaml."

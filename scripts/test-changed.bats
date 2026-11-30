@@ -143,8 +143,15 @@ test_changed() {
 @test "web runs vitest on the tests related to the changed files" {
   test_changed web apps/web/src/app.tsx apps/web/README.md
   [ "$status" -eq 0 ]
-  [[ "$output" == *"→ pnpm -C apps/web install"$'\n'"ran pnpm -C apps/web install"*$'\n'"→ pnpm -C apps/web exec vitest related"* ]]
+  [[ "$output" == *"→ pnpm -C apps/web install --frozen-lockfile"$'\n'"ran pnpm -C apps/web install --frozen-lockfile"*$'\n'"→ pnpm -C apps/web exec vitest related"* ]]
   [[ "$output" == *"→ pnpm -C apps/web exec vitest related --run --passWithNoTests src/app.tsx"$'\n'* ]]
+  [[ "$output" == *"ran pnpm -C apps/web exec vitest related --run --passWithNoTests src/app.tsx in "* ]]
+}
+
+@test "web skips the install once make has run it" {
+  PNPM_INSTALLED=1 test_changed web apps/web/src/app.tsx
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"install"* ]]
   [[ "$output" == *"ran pnpm -C apps/web exec vitest related --run --passWithNoTests src/app.tsx in "* ]]
 }
 
