@@ -17,6 +17,8 @@ package kubestore
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
 	"maps"
 	"reflect"
 	"slices"
@@ -73,7 +75,7 @@ type specDiff struct {
 // then the new list's items in its order — so the same two bodies always give the same row.
 func diffSpecs(old, new map[string]any) specDiff {
 	d := specDiff{size: len("[]")}
-	d.walkMap("$", old, new)
+	d.walkMap(nil, old, new)
 	return d
 }
 
@@ -101,7 +103,7 @@ func (d *specDiff) emit(c specChange) {
 }
 
 // walk compares the values at path.
-func (d *specDiff) walk(path string, old, new any) {
+func (d *specDiff) walk(path *fieldPath, old, new any) {
 	switch o := old.(type) {
 	case map[string]any:
 		if n, ok := new.(map[string]any); ok {
@@ -121,13 +123,13 @@ func (d *specDiff) walk(path string, old, new any) {
 
 // walkMap compares two objects key by key. A member that holds a credential is compared whole
 // and never walked into, so nothing under it is copied out, not even into a path.
-func (d *specDiff) walkMap(path string, old, new map[string]any) {
+func (d *specDiff) walkMap(path *fieldPath, old, new map[string]any) {
 	oldNamed, newNamed := safe.NamedCredential(old), safe.NamedCredential(new)
 	for _, key := range unionKeys(old, new) {
 		if d.truncated {
 			return
 		}
-		at := path + pathKey(key)
+		at := path.member(key)
 		o, inOld := old[key]
 		n, inNew := new[key]
 		switch {
@@ -135,7 +137,7 @@ func (d *specDiff) walkMap(path string, old, new map[string]any) {
 			if inOld == inNew && reflect.DeepEqual(o, n) {
 				continue
 			}
-			c := specChange{Path: at}
+			c := specChange{Path: at.String()}
 			if inOld {
 				c.Old = redactedJSON
 			}
@@ -162,7 +164,7 @@ func unionKeys(a, b map[string]any) []string {
 
 // walkList compares two lists: by name when both are named, by index when they have the same
 // length, and whole otherwise.
-func (d *specDiff) walkList(path string, old, new []any) {
+func (d *specDiff) walkList(path *fieldPath, old, new []any) {
 	oldNames, oldNamed := namesOf(old)
 	newNames, newNamed := namesOf(new)
 	switch {
@@ -175,17 +177,17 @@ func (d *specDiff) walkList(path string, old, new []any) {
 			if d.truncated {
 				return
 			}
-			d.walk(path+"["+strconv.Itoa(i)+"]", old[i], new[i])
+			d.walk(path.index(i), old[i], new[i])
 		}
 	}
 }
 
 // walkNamed compares two named lists item by item. An item added or removed does not move the
 // rest, so the order is compared over the names both lists hold.
-func (d *specDiff) walkNamed(path string, old, new []any, oldNames, newNames []string) {
+func (d *specDiff) walkNamed(path *fieldPath, old, new []any, oldNames, newNames []string) {
 	oldAt, newAt := byName(old, oldNames), byName(new, newNames)
 	if !slices.Equal(namesIn(oldNames, newAt), namesIn(newNames, oldAt)) {
-		c := specChange{Path: path}
+		c := specChange{Path: path.String()}
 		c.OldOrder, c.OldOrderBytes = keptValue(oldNames)
 		c.NewOrder, c.NewOrderBytes = keptValue(newNames)
 		d.emit(c)
@@ -195,14 +197,14 @@ func (d *specDiff) walkNamed(path string, old, new []any, oldNames, newNames []s
 			return
 		}
 		if _, ok := newAt[name]; !ok {
-			d.emit(removalOf(itemPath(path, name), oldAt[name]))
+			d.emit(removalOf(path.item(name), oldAt[name]))
 		}
 	}
 	for i, name := range newNames {
 		if d.truncated {
 			return
 		}
-		at := itemPath(path, name)
+		at := path.item(name)
 		if o, ok := oldAt[name]; ok {
 			d.walk(at, o, new[i])
 		} else {
@@ -251,23 +253,23 @@ func namesOf(list []any) ([]string, bool) {
 }
 
 // changeOf is the entry for a field whose value went from old to new.
-func changeOf(path string, old, new any) specChange {
-	c := specChange{Path: path}
+func changeOf(path *fieldPath, old, new any) specChange {
+	c := specChange{Path: path.String()}
 	c.Old, c.OldBytes = maskedValue(old)
 	c.New, c.NewBytes = maskedValue(new)
 	return c
 }
 
 // additionOf is the entry for a field added with the value new.
-func additionOf(path string, new any) specChange {
-	c := specChange{Path: path}
+func additionOf(path *fieldPath, new any) specChange {
+	c := specChange{Path: path.String()}
 	c.New, c.NewBytes = maskedValue(new)
 	return c
 }
 
 // removalOf is the entry for a field removed with the value old.
-func removalOf(path string, old any) specChange {
-	c := specChange{Path: path}
+func removalOf(path *fieldPath, old any) specChange {
+	c := specChange{Path: path.String()}
 	c.Old, c.OldBytes = maskedValue(old)
 	return c
 }
@@ -286,10 +288,57 @@ func keptValue(v any) (json.RawMessage, int) {
 	return b, 0
 }
 
-// pathKey is the path segment of an object member, written as SQLite writes a JSON path: a
-// key that is not a plain name is quoted, so a path with no [name=…] segment reads its value
-// back with ->>. The key is redacted first: a rule that reads a credential at the start of a
-// line finds it in the key alone, never once the path is in front of it.
+// fieldPath is a field's path, a step per member or list item down from the root, which is
+// nil. It is written out only for an entry the diff keeps: each key and item name is redacted
+// as it is written, and redacting every field the walk visits would slow every write.
+type fieldPath struct {
+	parent *fieldPath
+	kind   stepKind
+	// text is the member's key, the item's name, or the item's index.
+	text string
+}
+
+type stepKind int
+
+const (
+	memberStep stepKind = iota
+	namedItemStep
+	indexStep
+)
+
+func (p *fieldPath) member(key string) *fieldPath {
+	return &fieldPath{parent: p, kind: memberStep, text: key}
+}
+
+func (p *fieldPath) item(name string) *fieldPath {
+	return &fieldPath{parent: p, kind: namedItemStep, text: name}
+}
+
+func (p *fieldPath) index(i int) *fieldPath {
+	return &fieldPath{parent: p, kind: indexStep, text: strconv.Itoa(i)}
+}
+
+// String is the path as SQLite writes a JSON path, from $. A named item's name is redacted as
+// pathKey redacts a key, and a \ or ] in it is escaped with a \, so its segment ends at the
+// first ] that is not.
+func (p *fieldPath) String() string {
+	if p == nil {
+		return "$"
+	}
+	switch p.kind {
+	case memberStep:
+		return p.parent.String() + pathKey(p.text)
+	case namedItemStep:
+		return p.parent.String() + "[name=" + itemNameEscaper.Replace(safe.Redact(p.text)) + "]"
+	default:
+		return p.parent.String() + "[" + p.text + "]"
+	}
+}
+
+// pathKey is the path segment of an object member: a key that is not a plain name is quoted,
+// so a path with no [name=…] segment reads its value back with ->>. The key is redacted first:
+// a rule that reads a credential at the start of a line finds it in the key alone, never once
+// the path is in front of it.
 func pathKey(key string) string {
 	key = safe.Redact(key)
 	if isPlainName(key) {
@@ -310,12 +359,6 @@ func isPlainName(key string) bool {
 	return key != ""
 }
 
-// itemPath is the path of a named list's item, its name redacted as pathKey redacts a key. A \
-// or ] in the name is escaped with a \, so the segment ends at the first ] that is not.
-func itemPath(path, name string) string {
-	return path + "[name=" + itemNameEscaper.Replace(safe.Redact(name)) + "]"
-}
-
 var itemNameEscaper = strings.NewReplacer(`\`, `\\`, `]`, `\]`)
 
 // marshalJSON is v as compact JSON, with <, > and & as they are: a decoded body's values
@@ -328,6 +371,10 @@ func marshalJSON(v any) []byte {
 	return bytes.TrimSuffix(b.Bytes(), []byte("\n"))
 }
 
+// errNotABody is a body that is not one JSON object: null, another value, or an object with
+// more after it.
+var errNotABody = errors.New("not one JSON object")
+
 // decodeBody decodes a body as the diff compares it, its numbers as written.
 func decodeBody(b []byte) (map[string]any, error) {
 	dec := json.NewDecoder(bytes.NewReader(b))
@@ -335,6 +382,9 @@ func decodeBody(b []byte) (map[string]any, error) {
 	var out map[string]any
 	if err := dec.Decode(&out); err != nil {
 		return nil, err
+	}
+	if _, err := dec.Token(); out == nil || !errors.Is(err, io.EOF) {
+		return nil, errNotABody
 	}
 	return out, nil
 }
