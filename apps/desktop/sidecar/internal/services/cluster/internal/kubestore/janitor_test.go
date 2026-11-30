@@ -68,8 +68,10 @@ func TestSweepHandsFreePagesBack(t *testing.T) {
 	store := newTestStore(t)
 	fillDeletes(t, store, 5000)
 	require.Zero(t, freelist(t, store), "a file that has freed nothing yet")
+	f := openFileOf(t, store)
+	trimDeletesLog(context.Background(), f, Retention{DeletesTTL: time.Hour})
 
-	sweep(context.Background(), openFileOf(t, store), Retention{DeletesTTL: time.Hour})
+	sweep(context.Background(), f, Retention{})
 
 	assert.Zero(t, freelist(t, store), "the pages the delete freed went back to the OS")
 }
@@ -84,12 +86,13 @@ func TestSweepBoundsWhatOneVacuumHandsBack(t *testing.T) {
 	fillDeletes(t, store, 5000)
 	f := openFileOf(t, store)
 	f.vacuumPages = 8 // so no assertion here encodes the production page count
+	trimDeletesLog(context.Background(), f, Retention{DeletesTTL: time.Hour})
 
-	sweep(context.Background(), f, Retention{DeletesTTL: time.Hour})
+	sweep(context.Background(), f, Retention{})
 	before := freelist(t, store)
 	require.NotZero(t, before, "a bounded sweep leaves a backlog")
 
-	sweep(context.Background(), f, Retention{DeletesTTL: time.Hour})
+	sweep(context.Background(), f, Retention{})
 
 	assert.Equal(t, before-8, freelist(t, store), "the backlog drains at the same bound")
 }
@@ -199,7 +202,7 @@ func TestASweepSurvivesAVacuumItCannotRun(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, displaced.Close()) })
 	f.db = readOnly
 
-	assert.NotPanics(t, func() { sweep(ctx, f, Retention{DeletesTTL: time.Hour}) })
+	assert.NotPanics(t, func() { sweep(ctx, f, Retention{}) })
 }
 
 // addDeleteEntry logs one delete at a given age, standing in for the entry a delete left.
@@ -222,7 +225,7 @@ func trimmedMark(t *testing.T, s *Store, kind string) int64 {
 // A reader's cursor goes stale by time, not by count, so the log is bounded by age. What
 // it trims it must also announce: a cursor at or below the mark can no longer be trusted
 // to have seen every delete above it.
-func TestSweepTrimsTheDeletesLogPastItsTTL(t *testing.T) {
+func TestTheTrimTakesTheDeletesLogPastItsTTL(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
@@ -230,7 +233,7 @@ func TestSweepTrimsTheDeletesLogPastItsTTL(t *testing.T) {
 	addDeleteEntry(t, store, "Pod", "uid-older", 4, 49*time.Hour)
 	addDeleteEntry(t, store, "Pod", "uid-fresh", 9, time.Minute)
 
-	sweep(context.Background(), openFileOf(t, store), Retention{DeletesTTL: time.Hour})
+	trimDeletesLog(context.Background(), openFileOf(t, store), Retention{DeletesTTL: time.Hour})
 
 	assert.Equal(t, 1, countRows(t, store, `SELECT COUNT(*) FROM deletes`), "only the fresh entry stays")
 	assert.Equal(t, int64(7), trimmedMark(t, store, "Pod"), "the highest position removed")
@@ -238,7 +241,7 @@ func TestSweepTrimsTheDeletesLogPastItsTTL(t *testing.T) {
 
 // Cursors are per kind, so the marks are too: a global one would have a busy kind's
 // deletes push every quiet kind's cursor into the diff within minutes.
-func TestSweepMarksEachKindSeparately(t *testing.T) {
+func TestTheTrimMarksEachKindSeparately(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
@@ -246,7 +249,7 @@ func TestSweepMarksEachKindSeparately(t *testing.T) {
 	addDeleteEntry(t, store, "ConfigMap", "uid-2", 8, 48*time.Hour)
 	addDeleteEntry(t, store, "Secret", "uid-3", 9, time.Minute)
 
-	sweep(context.Background(), openFileOf(t, store), Retention{DeletesTTL: time.Hour})
+	trimDeletesLog(context.Background(), openFileOf(t, store), Retention{DeletesTTL: time.Hour})
 
 	assert.Equal(t, int64(3), trimmedMark(t, store, "Pod"))
 	assert.Equal(t, int64(8), trimmedMark(t, store, "ConfigMap"))
@@ -255,29 +258,29 @@ func TestSweepMarksEachKindSeparately(t *testing.T) {
 
 // Retention's fields are independent, so a manager given one TTL and not the other must
 // leave the unset table alone. A cutoff of now trims the whole log and raises every kind's
-// mark to the head of it, invalidating every reader's cursor in one sweep.
+// mark to the head of it, invalidating every reader's cursor in one trim.
 func TestAZeroTTLTrimsNothing(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
 	addDeleteEntry(t, store, "Pod", "uid-1", 5, 48*time.Hour)
 
-	sweep(context.Background(), openFileOf(t, store), Retention{})
+	trimDeletesLog(context.Background(), openFileOf(t, store), Retention{})
 
 	assert.Equal(t, 1, countRows(t, store, `SELECT COUNT(*) FROM deletes`))
 	assert.Zero(t, trimmedMark(t, store, "Pod"), "nothing went, so nothing is marked")
 }
 
-// A mark only ever goes up: a later sweep that takes nothing from a kind must not lower
+// A mark only ever goes up: a later trim that takes nothing from a kind must not lower
 // what an earlier one recorded, or a cursor below it would read as valid again.
-func TestASweepThatRemovesNothingLeavesTheMarkAlone(t *testing.T) {
+func TestATrimThatRemovesNothingLeavesTheMarkAlone(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
 	addDeleteEntry(t, store, "Pod", "uid-1", 5, 48*time.Hour)
-	sweep(context.Background(), openFileOf(t, store), Retention{DeletesTTL: time.Hour})
+	trimDeletesLog(context.Background(), openFileOf(t, store), Retention{DeletesTTL: time.Hour})
 
-	sweep(context.Background(), openFileOf(t, store), Retention{DeletesTTL: time.Hour})
+	trimDeletesLog(context.Background(), openFileOf(t, store), Retention{DeletesTTL: time.Hour})
 
 	assert.Equal(t, int64(5), trimmedMark(t, store, "Pod"))
 }
@@ -285,27 +288,27 @@ func TestASweepThatRemovesNothingLeavesTheMarkAlone(t *testing.T) {
 // `at` and `seq` rise together only within one file lifetime: the clock stamp is forced
 // upward in memory and starts again from the wall clock on reopen, while the counter is on
 // disk and does not. So a burst that ran the stamps ahead of the clock leaves entries whose
-// age and position disagree, and a later sweep can take a LOWER position than an earlier
+// age and position disagree, and a later trim can take a LOWER position than an earlier
 // one. The mark must not follow it down — a cursor between the two marks would read as
 // valid over deletes that are already gone.
-func TestASweepNeverLowersAKindsMark(t *testing.T) {
+func TestATrimNeverLowersAKindsMark(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
 	addDeleteEntry(t, store, "Pod", "uid-high", 200, 90*time.Minute)
 	addDeleteEntry(t, store, "Pod", "uid-low", 100, 30*time.Minute)
 
-	sweep(context.Background(), openFileOf(t, store), Retention{DeletesTTL: time.Hour})
+	trimDeletesLog(context.Background(), openFileOf(t, store), Retention{DeletesTTL: time.Hour})
 	require.Equal(t, int64(200), trimmedMark(t, store, "Pod"))
-	sweep(context.Background(), openFileOf(t, store), Retention{DeletesTTL: 10 * time.Minute})
+	trimDeletesLog(context.Background(), openFileOf(t, store), Retention{DeletesTTL: 10 * time.Minute})
 
 	assert.Equal(t, int64(200), trimmedMark(t, store, "Pod"), "the older entry's lower position")
 	assert.Zero(t, countRows(t, store, `SELECT COUNT(*) FROM deletes`), "both entries went")
 }
 
-// A failed trim is logged and the sweep carries on to the vacuum: the next sweep retries,
+// A failed trim is logged and the janitor carries on to the sweep: the next tick retries,
 // and a cache whose log will not trim must still hand its free pages back.
-func TestSweepSurvivesATrimItCannotMake(t *testing.T) {
+func TestTheDeletesTrimSurvivesATrimItCannotMake(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
@@ -314,7 +317,7 @@ func TestSweepSurvivesATrimItCannotMake(t *testing.T) {
 
 	f := openFileOf(t, store)
 	logs := captureWarnings(f)
-	assert.NotPanics(t, func() { sweep(context.Background(), f, Retention{DeletesTTL: time.Hour}) })
+	assert.NotPanics(t, func() { trimDeletesLog(context.Background(), f, Retention{DeletesTTL: time.Hour}) })
 	assert.Contains(t, logs.String(), "kubestore: deletes sweep failed")
 }
 
@@ -327,7 +330,7 @@ func captureWarnings(f *file) *testutil.LogCapture {
 }
 
 // Closing a cache cancels its janitor's context, often mid-sweep. That is no failure, so
-// the sweep warns of nothing, trims nothing and forms no verdict.
+// the janitor warns of nothing, trims nothing and forms no verdict.
 func TestASweepOnAClosingFileLogsNothing(t *testing.T) {
 	t.Parallel()
 
@@ -338,10 +341,11 @@ func TestASweepOnAClosingFileLogsNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	sweep(ctx, f, Retention{DeletesTTL: time.Hour, SizeLimit: 1})
+	trimDeletesLog(ctx, f, Retention{DeletesTTL: time.Hour})
+	sweep(ctx, f, Retention{SizeLimit: 1})
 
 	assert.Empty(t, logs.String())
-	assert.Equal(t, 10, countRows(t, store, `SELECT COUNT(*) FROM deletes`), "a sweep on a closing file trims nothing")
+	assert.Equal(t, 10, countRows(t, store, `SELECT COUNT(*) FROM deletes`), "a trim on a closing file trims nothing")
 	assert.Equal(t, sizeUnknown, f.sizeVerdict.Load(), "a sweep on a closing file forms no verdict")
 }
 
@@ -555,27 +559,65 @@ func TestEveryCommitWakesTheJanitor(t *testing.T) {
 }
 
 // A wake is what makes the janitor sweep between ticks. The interval is an hour, so nothing
-// but the wake can explain the second sweep, and the expired delete entry is what says it ran.
+// but the wake can explain the second sweep, and the verdict it publishes is what says it ran.
 func TestAWakeStartsASweep(t *testing.T) {
 	t.Parallel()
 
-	m := NewManager(t.TempDir(), Retention{DeletesTTL: time.Hour, Interval: time.Hour, SizeLimit: gib})
+	m := NewManager(t.TempDir(), Retention{Interval: time.Hour, SizeLimit: gib})
 	t.Cleanup(func() { require.NoError(t, m.Close()) })
 	news := m.ListenForSizeLimitChanges()
 	t.Cleanup(news.Close)
 	store, err := m.OpenOrCreate(1)
 	require.NoError(t, err)
 	t.Cleanup(store.Release)
-	// The opening sweep's verdict, which is what says that sweep is over: the row added
-	// after it is the woken sweep's to trim and nobody else's.
 	testutil.Recv(t, news.Chan(), "the opening sweep")
-	addDeleteEntry(t, store, "Pod", "uid-old", 1, 48*time.Hour)
+	// A verdict is published only when it changes, so the woken sweep's needs one to differ from.
+	f := openFileOf(t, store)
+	f.sizeVerdict.Store(sizeUnknown)
 
-	openFileOf(t, store).wakeJanitor()
+	f.wakeJanitor()
 
-	require.Eventually(t, func() bool {
-		return noRows(store, `SELECT COUNT(*) FROM deletes WHERE deleted_uid = 'uid-old'`)
-	}, testutil.Timeout, time.Millisecond, "the wake started a sweep before the ticker could")
+	testutil.Recv(t, news.Chan(), "the wake started a sweep before the ticker could")
+}
+
+// wakeAndAwaitSweep wakes s's janitor and returns once the sweep the wake started is over.
+// It forgets the file's size verdict first, so the verdict the sweep forms is what says it
+// ran. Safe only after the opening sweep, on a janitor whose ticker will not fire.
+func wakeAndAwaitSweep(t *testing.T, s *Store) {
+	t.Helper()
+	f := openFileOf(t, s)
+	f.sizeVerdict.Store(sizeUnknown)
+
+	f.wakeJanitor()
+
+	require.Eventually(t, func() bool { return f.sizeVerdict.Load() != sizeUnknown },
+		testutil.Timeout, time.Millisecond, "the woken sweep")
+}
+
+// A busy cluster wakes the janitor after nearly every commit, and the deletes trim reads
+// the whole log, so a woken sweep leaves it for the tick.
+func TestAWokenSweepLeavesTheDeletesLog(t *testing.T) {
+	t.Parallel()
+
+	s := openOverPhaseHistory(t, Retention{DeletesTTL: time.Hour, Interval: time.Hour})
+	addDeleteEntry(t, s, "Pod", "uid-gone", 5, 48*time.Hour)
+
+	wakeAndAwaitSweep(t, s)
+
+	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM deletes`))
+	assert.Zero(t, trimmedMark(t, s, "Pod"), "nothing went, so nothing is marked")
+}
+
+// The tick trims the log with no write behind it, so DeletesTTL holds on a quiet cache.
+func TestATickTrimsTheDeletesLog(t *testing.T) {
+	t.Parallel()
+
+	s := openOverPhaseHistory(t, Retention{DeletesTTL: time.Hour, Interval: time.Millisecond})
+	addDeleteEntry(t, s, "Pod", "uid-gone", 5, 48*time.Hour)
+
+	require.Eventually(t, func() bool { return noRows(s, `SELECT COUNT(*) FROM deletes`) },
+		testutil.Timeout, time.Millisecond, "a ticked trim")
+	assert.Equal(t, int64(5), trimmedMark(t, s, "Pod"))
 }
 
 // addPhaseRow appends one row to uid's phase history at position seq, written at time at.
@@ -748,21 +790,18 @@ func TestTheOpeningSweepAppliesTheHistoryLimits(t *testing.T) {
 }
 
 // A sweep a write started leaves the history alone, even with the limits due: a busy
-// cluster wakes the janitor after nearly every commit. The expired delete entry is what says
-// the sweep ran; the limits run before the rest of a sweep, so by then they would have.
+// cluster wakes the janitor after nearly every commit. The limits run before the rest of a
+// pass, so by the end of the sweep they would have.
 func TestAWokenSweepLeavesTheHistoryLimits(t *testing.T) {
 	t.Parallel()
 
 	s := openOverPhaseHistory(t, Retention{HistoryMaxRows: 1, HistorySweepInterval: time.Nanosecond,
-		DeletesTTL: time.Hour, Interval: time.Hour})
+		Interval: time.Hour})
 	addPhaseRow(t, s, "uid-2", 3, 0, "Pending")
 	addPhaseRow(t, s, "uid-2", 4, 0, "Running")
-	addDeleteEntry(t, s, "Pod", "uid-gone", 5, 48*time.Hour)
 
-	openFileOf(t, s).wakeJanitor()
+	wakeAndAwaitSweep(t, s)
 
-	require.Eventually(t, func() bool { return noRows(s, `SELECT COUNT(*) FROM deletes`) },
-		testutil.Timeout, time.Millisecond, "the woken sweep")
 	assert.Equal(t, map[string][]int64{"uid-1": {2}, "uid-2": {3, 4}}, historySeqs(t, s, "phase_history"))
 }
 
@@ -1202,14 +1241,11 @@ func TestAWokenSweepLeavesTheDeletedObjects(t *testing.T) {
 	t.Parallel()
 
 	s := openOverPhaseHistory(t, Retention{HistoryTTL: time.Hour, HistorySweepInterval: time.Nanosecond,
-		DeletesTTL: time.Hour, Interval: time.Hour})
+		Interval: time.Hour})
 	addDeletedObject(t, s, "expired", 10, 0, 0)
-	addDeleteEntry(t, s, "Pod", "uid-gone", 11, 48*time.Hour)
 
-	openFileOf(t, s).wakeJanitor()
+	wakeAndAwaitSweep(t, s)
 
-	require.Eventually(t, func() bool { return noRows(s, `SELECT COUNT(*) FROM deletes`) },
-		testutil.Timeout, time.Millisecond, "the woken sweep")
 	assert.Equal(t, [][]any{{"expired", int64(0)}}, deletedUIDs(t, s))
 }
 

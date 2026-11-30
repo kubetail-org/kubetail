@@ -50,8 +50,8 @@ type Retention struct {
 	// tick.
 	HistorySweepInterval time.Duration
 	// DeletesTTL caps the deletes log. By age rather than by count, because what it
-	// bounds is how stale a reader's cursor may be before it has to diff again. Zero
-	// keeps everything.
+	// bounds is how stale a reader's cursor may be before it has to diff again. The trim
+	// runs on the tick, so an entry can outlive it by an Interval. Zero keeps everything.
 	DeletesTTL time.Duration
 	// Interval is the sweep cadence. Zero runs no janitor at all, which is what a test
 	// about anything else opens its manager with.
@@ -81,13 +81,14 @@ var DefaultRetention = Retention{
 // runJanitor sweeps until ctx is cancelled; a sweep that fails is retried by the next one.
 // Two things wake it: a write, so a cache filling fast is measured within seconds, and the
 // ticker, for the checkpoints and vacuums that move a file's size with no write behind
-// them. The first sweep runs here rather than in the open that spawned this goroutine:
-// inline it would vacuum under m.mu, which Clear holds across close → unlink → reopen and
-// Stats holds for its whole measurement.
+// them, and for the trims. The first sweep runs here rather than in the open that spawned
+// this goroutine: inline it would vacuum under m.mu, which Clear holds across close →
+// unlink → reopen and Stats holds for its whole measurement.
 func runJanitor(ctx context.Context, f *file, ret Retention) {
-	// The history limits run before the sweep, so its vacuum hands back what they free.
+	// The trims run before the sweep, so its vacuum hands back what they free.
 	trimHistory(ctx, f, ret)
 	trimmedAt := time.Now()
+	trimDeletesLog(ctx, f, ret)
 	sweep(ctx, f, ret)
 
 	t := time.NewTicker(ret.Interval)
@@ -97,31 +98,37 @@ func runJanitor(ctx context.Context, f *file, ret Retention) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			// Never on a wake: a busy cluster wakes the janitor after nearly every commit.
+			// The trims never run on a wake: a busy cluster wakes the janitor after nearly
+			// every commit, and each trim reads its whole table.
 			if time.Since(trimmedAt) >= ret.HistorySweepInterval {
 				trimHistory(ctx, f, ret)
 				trimmedAt = time.Now()
 			}
+			trimDeletesLog(ctx, f, ret)
 		case <-f.janitorWakeups:
 		}
 		sweep(ctx, f, ret)
 	}
 }
 
-// sweep is one janitor pass: trim the tables past their retention, hand freed pages back
-// to the OS, then check the file against its size limit. Sweeps are ordinary writes, so
-// they serialize with the syncs behind the writer pool's single connection.
-func sweep(ctx context.Context, f *file, ret Retention) {
+// trimDeletesLog removes the deletes log's entries past DeletesTTL.
+func trimDeletesLog(ctx context.Context, f *file, ret Retention) {
 	// A zero TTL is a table this manager was not given a retention for, and the fields are
 	// independent — so a partial Retention must leave each unset one alone. Without the
 	// guard the cutoff is now, which trims the whole table: for deletes that also raises
 	// every kind's mark to the head of the log, invalidating every reader's cursor at once.
-	if ret.DeletesTTL > 0 {
-		if err := trimDeletes(ctx, f, time.Now().Add(-ret.DeletesTTL).UnixMilli()); err != nil {
-			warn(ctx, f, "kubestore: deletes sweep failed", err)
-		}
+	if ret.DeletesTTL <= 0 {
+		return
 	}
+	if err := trimDeletes(ctx, f, time.Now().Add(-ret.DeletesTTL).UnixMilli()); err != nil {
+		warn(ctx, f, "kubestore: deletes sweep failed", err)
+	}
+}
 
+// sweep is one janitor pass, on a tick or a wake: hand freed pages back to the OS, then
+// check the file against its size limit. Sweeps are ordinary writes, so they serialize
+// with the syncs behind the writer pool's single connection.
+func sweep(ctx context.Context, f *file, ret Retention) {
 	// Under auto_vacuum=INCREMENTAL this walks only the freelist. THE FREELIST decides,
 	// never what this sweep itself deleted — the writers that actually free pages (a
 	// relist's prune, ClearKind, a Remove) do not vacuum, so a rows-deleted gate would
