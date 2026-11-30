@@ -53,11 +53,24 @@ type Store struct {
 // store costs, many times over under the race detector.
 func NewStore(t testing.TB) *Store {
 	t.Helper()
+	return newStore(t)
+}
+
+// NewFingerprintedStore is NewStore fingerprinting every redacted value under one fixed key, as an
+// install with its key file does.
+func NewFingerprintedStore(t testing.TB) *Store {
+	t.Helper()
+	fingerprinter := kubestore.NewFingerprinter([]byte("clustertest's fixed 32-byte fingerprint!"))
+	return newStore(t, kubestore.WithFingerprinter(func() *kubestore.Fingerprinter { return fingerprinter }))
+}
+
+func newStore(t testing.TB, opts ...kubestore.Option) *Store {
+	t.Helper()
 	empty, err := emptyStore()
 	require.NoError(t, err)
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "1.db"), empty, 0o600))
-	m := kubestore.NewManager(dir, kubestore.Retention{})
+	m := kubestore.NewManager(dir, kubestore.Retention{}, opts...)
 	t.Cleanup(func() { require.NoError(t, m.Close()) })
 	s, err := m.OpenOrCreate(1)
 	require.NoError(t, err)
@@ -109,6 +122,14 @@ func (s *Store) Delete(t testing.TB, body map[string]any) {
 	u := &unstructured.Unstructured{Object: body}
 	k := kubestore.Kind{APIVersion: u.GetAPIVersion(), Kind: u.GetKind(), Resource: strings.ToLower(u.GetKind()) + "s"}
 	require.NoError(t, s.s.ApplyChange(context.Background(), k, watch.Deleted, u))
+}
+
+// Query runs sql as KubeQuery does, over the query views, and answers its rows.
+func (s *Store) Query(t testing.TB, sql string, args ...any) [][]any {
+	t.Helper()
+	res, err := s.s.Query(context.Background(), sql, 1000, 1<<20, args...)
+	require.NoError(t, err)
+	return res.Rows
 }
 
 // BodyCalls is how many times the statements on the store have called body(), each

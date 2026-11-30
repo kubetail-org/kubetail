@@ -2,13 +2,13 @@
 
 [← Security model](../security-model.md)
 
-The sidecar mirrors each cluster into a SQLite cache on disk, and this page covers what goes into those files and what bounds them. Secret values are redacted at write time, a credential field the redactor cannot parse is dropped, and server noise is stripped before storage. The caches and `app.db` are left unencrypted, protected by file mode or ACL; disk encryption is an operator responsibility. A cache has a size ceiling, and every non-watch Kubernetes request carries an idle-read bound. A retention policy, a gesture before a kubeconfig `exec` plugin runs, and budgets on the work an operation causes are not built.
+The sidecar mirrors each cluster into a SQLite cache on disk, and this page covers what goes into those files and what bounds them. Secret values are redacted at write time, each replaced by a keyed fingerprint under the install's key, or by `[redacted]` without one; a credential field the redactor cannot parse is dropped, and server noise is stripped before storage. The caches and `app.db` are left unencrypted, protected by file mode or ACL; disk encryption is an operator responsibility. A cache has a size ceiling, and every non-watch Kubernetes request carries an idle-read bound. A retention policy, a gesture before a kubeconfig `exec` plugin runs, and budgets on the work an operation causes are not built.
 
 ## Protections
 
 | ID | Protection | Status | Residual |
 | --- | --- | --- | --- |
-| DATA-1 | Secret values are redacted at write time, keyed off the body's own group and kind. | **Enforced** | — |
+| DATA-1 | Secret values are redacted at write time, keyed off the body's own group and kind: each is replaced by a keyed fingerprint, or by `[redacted]` with no key. No value reaches any table of the cache file. | **Enforced** | Equal values get equal fingerprints in every cluster's cache: whoever holds the file learns which are equal, and with the key can test guesses. See the [ADR](../adr/2026-11-30-store-a-keyed-fingerprint-of-each-redacted-value.md). |
 | DATA-2 | `managedFields` and the last-applied annotation are stripped before storage. | **Enforced** | — |
 | DATA-3 | A credential field the redactor cannot parse is dropped, not stored. | **Enforced** | — |
 | DATA-4 | The redaction table is chosen from the body, not from how the object was addressed. | **Enforced** | — |
@@ -22,6 +22,7 @@ The sidecar mirrors each cluster into a SQLite cache on disk, and this page cove
 | DATA-12 | A retention policy, so a cache stops outliving the user's interest in its cluster. | **Not built** | — |
 | DATA-13 | A gesture before a kubeconfig `exec` plugin runs. | **Not built** | Every imported context is dialled, so a kubeconfig write runs the plugin it names. |
 | DATA-14 | Query cost, concurrency, fan-out and total-disk budgets. | **Not built** | The outer request-size and timeout bounds are not budgets on the work an operation causes. |
+| DATA-15 | The fingerprint key stays in its file under `<data>`, owner-only on Unix and behind the profile folder's ACL on Windows, and in memory. No cache file, column or log line holds it. | **Enforced** | A reader of the whole disk, or of a backup holding both `<data>` and `<cache>`, has the key with the fingerprints. |
 
 ## Evidence
 
@@ -29,6 +30,9 @@ The sidecar mirrors each cluster into a SQLite cache on disk, and this page cove
 
 - **Where:** `sidecar/internal/services/cluster/internal/kubestore/objects.go`
 - `TestProjectRedactsSecretValues`, `TestProjectRedactsOnlyCoreSecrets` — Secret values are redacted at write time, keyed off the body's own group and kind.
+- `TestNoRedactedValueReachesTheCacheFile` — no column of any table holds a value, with every body inflated, after a write, a change and a delete.
+- `TestAFingerprintIsTheKeyedHashOfTheValueAlone`, `TestSanitizeFingerprintsEachSecretValueKeepingItsKey`, `TestSanitizeWithNoFingerprinterStoresTheBareMark` — a value becomes its fingerprint, or the bare mark with no key.
+- **Records:** [a keyed fingerprint of each redacted value](../adr/2026-11-30-store-a-keyed-fingerprint-of-each-redacted-value.md), [security record](../security/2026-11-30-fingerprints-of-redacted-values.md)
 
 ### DATA-2
 
@@ -102,3 +106,16 @@ The sidecar mirrors each cluster into a SQLite cache on disk, and this page cove
 
 - **Records:** [TODO](../TODO.md#security)
 - Note: no spec yet.
+
+### DATA-15
+
+- **Where:** `sidecar/internal/services/cluster/fingerprintkey.go`, `sidecar/internal/services/cluster/internal/kubestore/fingerprint.go`
+- `TestTheFingerprintKeyNeverReachesTheCacheFile` — neither the key nor its base64 is in the cache file, its WAL or any column.
+- `TestTheFingerprintKeyNeverReachesALog` — a log line handed the key shows `[redacted]`.
+- `TestAFingerprinterHoldsTheDerivedKeysNotTheKey` — the store holds only the derived keys.
+- `TestEveryPathIsUnderItsKind` — the key file is under `<data>`, apart from the caches under `<cache>`.
+- `TestAStartWithNoFingerprintKeyFileMakesAndSavesOne`, `TestTheNextStartReadsTheSameFingerprintKey`, `TestAFingerprintKeyFileThatDoesNotParseIsReplaced`, `TestAFingerprintKeyFileOfANewerVersionIsLeft`, `TestAFingerprintKeyThatCannotBeSavedIsNotUsed`, `TestAFingerprintKeyFileThatCannotBeReadLeavesNoKey` — the file's life.
+- `TestAFingerprintKeyFileOthersCanReadIsMadeOwnerOnly` — on Unix an existing file is made owner-only before its key is used.
+- `TestAFingerprintKeyFilePastTheLimitIsLeft`, `TestAFingerprintKeyPathThatIsNotARegularFileIsLeft` — a file past 4 KiB, a link or a FIFO is left in place, never read, followed or waited on.
+- `TestAClosedFingerprintKeyIsForgotten` — the key's registrations with `safe` end with the service.
+- **Records:** [security record](../security/2026-11-30-fingerprints-of-redacted-values.md)

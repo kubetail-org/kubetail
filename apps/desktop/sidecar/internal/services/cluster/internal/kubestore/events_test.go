@@ -40,7 +40,7 @@ func TestExtractEventReadsTheCoreSpelling(t *testing.T) {
 		"lastTimestamp":  "2026-08-01T00:05:00Z",
 	})
 
-	row, err := extractEvent(u)
+	row, err := extractEvent(u, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, "ev-1", row.UID)
@@ -67,7 +67,7 @@ func TestExtractEventReadsTheNewSpelling(t *testing.T) {
 		"series":    map[string]any{"count": int64(5), "lastObservedTime": "2026-08-01T00:09:00Z"},
 	})
 
-	row, err := extractEvent(u)
+	row, err := extractEvent(u, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, "pod-2", row.InvolvedUID)
@@ -88,7 +88,7 @@ func TestExtractEventPrefersTheGroupThatIsPresent(t *testing.T) {
 		"regarding":      map[string]any{"uid": "wrong", "name": "wrong"},
 	})
 
-	row, err := extractEvent(u)
+	row, err := extractEvent(u, nil)
 
 	require.NoError(t, err)
 	assert.Empty(t, row.InvolvedUID)
@@ -106,7 +106,7 @@ func TestExtractEventKeepsAnExplicitZeroCount(t *testing.T) {
 		"series":   map[string]any{"count": int64(9)},
 	})
 
-	row, err := extractEvent(u)
+	row, err := extractEvent(u, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, 0, row.Count)
@@ -121,7 +121,7 @@ func TestExtractEventDefaultsTheCountToOne(t *testing.T) {
 		"metadata": map[string]any{"uid": "ev-5"},
 	})
 
-	row, err := extractEvent(u)
+	row, err := extractEvent(u, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, row.Count)
@@ -140,7 +140,7 @@ func TestExtractEventSkipsAnUnparseableTime(t *testing.T) {
 		"eventTime": "2026-08-01T01:00:00Z",
 	})
 
-	row, err := extractEvent(u)
+	row, err := extractEvent(u, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, time.Date(2026, 8, 1, 1, 0, 0, 0, time.UTC).UnixMilli(), row.LastSeen)
@@ -151,7 +151,7 @@ func TestExtractEventSkipsAnUnparseableTime(t *testing.T) {
 func TestExtractEventRefusesAnEventWithNoUID(t *testing.T) {
 	t.Parallel()
 
-	_, err := extractEvent(obj(map[string]any{"apiVersion": "v1", "kind": "Event"}))
+	_, err := extractEvent(obj(map[string]any{"apiVersion": "v1", "kind": "Event"}), nil)
 
 	assert.Error(t, err)
 }
@@ -175,7 +175,7 @@ func TestExtractEventStripsServerNoise(t *testing.T) {
 		"reason":         "BackOff",
 	})
 
-	row, err := extractEvent(u)
+	row, err := extractEvent(u, nil)
 
 	require.NoError(t, err)
 	var stored map[string]any
@@ -185,11 +185,29 @@ func TestExtractEventStripsServerNoise(t *testing.T) {
 	assert.NotContains(t, meta, "annotations")
 }
 
+// Redaction reads the body's own identity, so a body on the event path that names redacted
+// fields is fingerprinted under the install's key, as on the object path.
+func TestAnEventPathBodyThatNamesRedactedFieldsIsFingerprinted(t *testing.T) {
+	t.Parallel()
+
+	u := obj(map[string]any{
+		"apiVersion": "v1", "kind": "Secret",
+		"metadata": map[string]any{"uid": "ev-1"},
+		"data":     map[string]any{"password": "aHVudGVyMg=="},
+	})
+
+	row, err := extractEvent(u, NewFingerprinter(testKey()))
+
+	require.NoError(t, err)
+	assert.Contains(t, string(row.RawJSON), `"password":"[redacted-70dc2fc656fc]"`)
+	assert.NotContains(t, string(row.RawJSON), "aHVudGVyMg==")
+}
+
 // A nil body would panic on the projection, taking the worker's goroutine with it.
 func TestExtractEventRefusesAnEmptyBody(t *testing.T) {
 	t.Parallel()
 
-	_, err := extractEvent(nil)
+	_, err := extractEvent(nil, nil)
 
 	assert.ErrorIs(t, err, errUnprojectable)
 }
@@ -205,7 +223,7 @@ func TestExtractEventRefusesABodyThatWillNotMarshal(t *testing.T) {
 		"count":    math.NaN(),
 	})
 
-	_, err := extractEvent(u)
+	_, err := extractEvent(u, nil)
 
 	assert.ErrorIs(t, err, errUnprojectable)
 }
@@ -286,7 +304,7 @@ func TestAnEventWithNoResourceVersionIsAlwaysAChange(t *testing.T) {
 func TestExtractEventReadsTheResourceVersion(t *testing.T) {
 	t.Parallel()
 
-	row, err := extractEvent(firing("ev-1", "10", 1))
+	row, err := extractEvent(firing("ev-1", "10", 1), nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, "10", row.ResourceVersion)
@@ -319,7 +337,7 @@ func TestExtractEventReadsEachSpellingOfTheSource(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			row, err := extractEvent(bodyOf("v1", "Event", tc.fields))
+			row, err := extractEvent(bodyOf("v1", "Event", tc.fields), nil)
 
 			require.NoError(t, err)
 			assert.Equal(t, tc.component, row.ReportingController)

@@ -246,6 +246,42 @@ The connection and the wrap are the guard, not the text:
 The residual: a sort over a large join, or a value built to the length limit, allocates memory or
 temp disk until the deadline stops it. It is local, and bounded per call and per turn.
 
+## Fingerprints
+
+A redacted value is stored as a fingerprint, `[redacted-<12 hex digits>]`: a keyed hash of the value under
+the install's key, or `[redacted]` with no key. Equal values get equal fingerprints in every cluster's cache.
+→ [ADR](../adr/2026-11-30-store-a-keyed-fingerprint-of-each-redacted-value.md).
+
+A whole body masks a fingerprint under a key named like a credential, so a query reads the fingerprints as cells,
+from a core Secret's `data`. It compares fingerprints alone, since `[redacted]` and an empty value are the same everywhere. These are the core
+Secrets that hold the same value as `shop/db`'s `password`:
+
+```sql
+WITH fingerprints AS (
+  SELECT o.namespace, o.name, d.key, d.value AS fingerprint
+  FROM objects o, json_each(o.body, '$.data') d
+  WHERE o.kind = 'Secret' AND o.api_group = ''
+    AND d.value GLOB '[[]redacted-*]'
+)
+SELECT other.namespace, other.name, other.key
+FROM fingerprints this JOIN fingerprints other ON other.fingerprint = this.fingerprint
+WHERE this.namespace = 'shop' AND this.name = 'db' AND this.key = 'password'
+  AND NOT (other.namespace = this.namespace AND other.name = this.name)
+```
+
+What a fingerprint costs a relist, on linux/arm64 with 8 cores (`kubestore`'s benchmarks, the mean of four
+runs of 20):
+
+| Benchmark | Without a key | With a key |
+| --- | ---: | ---: |
+| `BenchmarkWriteASecretPage`, 500 Secrets of three short values, unchanged | 5.5 ms | 7.4 ms |
+| `BenchmarkWriteAHelmReleasePage`, 10 Helm release Secrets of 1 MiB, unchanged | 0.2 ms | 20.8 ms |
+| `BenchmarkFingerprintAHelmRelease`, one fingerprint of 1 MiB of base64 | — | 2.0 ms |
+
+An unchanged Secret takes the touch with a key as without one; what a key adds is the hash of every
+value, which a large value dominates. `BenchmarkWriteAPodPage` does not move: a Pod has nothing to
+redact.
+
 ## Security
 
 **A new class of data leaves the machine.** Object bodies go to the model provider on the model's
@@ -254,7 +290,7 @@ request, with no call-by-call approval. That is the line the
 own record before it lands". [KubeQuery reads the mirror](../security/2026-09-27-kubequery-reads-the-mirror.md)
 is that record. What bounds it:
 
-- A Secret's values are redacted at write time, and `managedFields` and the last-applied annotation
+- A Secret's values are redacted at write time, each stored as its fingerprint, and `managedFields` and the last-applied annotation
   (which holds a Secret's data in the clear) are dropped. KubeQuery shows a Secret's type, keys and
   metadata.
 - Every text cell is redacted as a command's output is, so KubeQuery is not a way around it. A

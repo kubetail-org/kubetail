@@ -153,6 +153,9 @@ One SQLite file per cache behind a refcounted `Manager`. → [ADR](../../../../d
   entry in `cascadeTables`, in `ClearKind` and in the janitor's sweep. → [ADR](../../../../docs/adr/2026-11-30-record-phase-condition-and-container-history-in-place-of-a-status-summary.md).
 - One janitor per file. → [ADR](../../../../docs/adr/2026-09-02-kubestore-janitor.md).
 - `Retention.SizeLimit` caps the three files summed. → [ADR](../../../../docs/adr/2026-09-03-bound-the-cache-by-total-size.md).
+- **A redacted value is stored as a fingerprint** of the install's key (`fingerprint.go`), or `[redacted]` with no
+  key; only `sanitize` writes one. `body_hash` covers the fingerprints, so a new key is a change. The key
+  is a file under `<data>` (`fingerprintkey.go`), read in `New`; never put it beside the caches. → [ADR](../../../../docs/adr/2026-11-30-store-a-keyed-fingerprint-of-each-redacted-value.md).
 - **Side tables are written with their object, off the sanitized body.** A non-selectable selector
   writes no row: read `Requirements()`' flag, never the empty list. → [ADR](../../../../docs/adr/2026-09-27-kubequery-reads-tables-written-with-the-object.md).
 - **KubeQuery reads `Store.Query` through `TEMP` views** (`query_views.sql`), the tool prompt's

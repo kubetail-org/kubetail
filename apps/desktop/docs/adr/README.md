@@ -43,7 +43,7 @@ What differs here:
 | 2026-08-28 | [A cache's sync is armed by a record's pass, never by a reader](2026-08-28-arming-is-policy-never-interest.md) | sidecar | Accepted |
 | 2026-08-28 | [A record anchors a timeline; it does not mirror a status](2026-08-28-records-as-timeline-anchors.md) | sidecar | Accepted |
 | 2026-08-29 | [The objects watch reads identity, and fetches a body only for the rows it sends](2026-08-29-object-read-split.md) | sidecar | Accepted |
-| 2026-08-30 | [Redact credentials on the way into the cache, and never store a function of a secret](2026-08-30-secret-redaction-at-write-time.md) | sidecar | Accepted |
+| 2026-08-30 | [Redact credentials on the way into the cache, and never store a function of a secret](2026-08-30-secret-redaction-at-write-time.md) | sidecar | Superseded by [store-a-keyed-fingerprint-of-each-redacted-value](2026-11-30-store-a-keyed-fingerprint-of-each-redacted-value.md) |
 | 2026-08-30 | [Resolve a connection retry when its own probe finishes](2026-08-30-retry-resolves-with-its-probe.md) | sidecar | Accepted |
 | 2026-08-30 | [Stamp every row with its write position, and log deletes](2026-08-30-write-positions-and-the-deletes-log.md) | sidecar | Accepted |
 | 2026-09-02 | [Kind records mirror the catalog on disk, and Paused is the user's field](2026-09-02-kind-records-mirror-the-catalog.md) | sidecar | Accepted |
@@ -227,3 +227,4 @@ What differs here:
 | 2026-11-28 | [Raise an alert from the host, with fixed text](2026-11-28-the-host-raises-an-alert-with-fixed-text.md) | cross-cutting | Accepted |
 | 2026-11-28 | [Gate detection with the target's switch, and unattended runs with the triage setting](2026-11-28-the-target-switch-gates-detection-and-the-triage-setting-gates-unattended-runs.md) | cross-cutting | Accepted |
 | 2026-11-30 | [Record phase, condition and container history in place of a status summary](2026-11-30-record-phase-condition-and-container-history-in-place-of-a-status-summary.md) | sidecar | Accepted |
+| 2026-11-30 | [Store a keyed fingerprint of each redacted value, under one key per install](2026-11-30-store-a-keyed-fingerprint-of-each-redacted-value.md) | sidecar | Accepted |

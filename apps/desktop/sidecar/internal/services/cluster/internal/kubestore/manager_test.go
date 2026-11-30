@@ -1218,3 +1218,32 @@ func TestTheLastReleaseKeepsAFileStillClosing(t *testing.T) {
 	require.NoError(t, m.Clear(1))
 	assert.NoFileExists(t, m.path(1))
 }
+
+// Each body is fingerprinted under the fingerprinter the source answers at its write, a delta
+// and a relist page alike, and a source that answers none stores the bare mark.
+func TestAStoreFingerprintsUnderTheFingerprinterItsManagerAnswers(t *testing.T) {
+	t.Parallel()
+
+	s, current := newFingerprintedTestStore(t, nil)
+	password := map[string]any{"password": "aHVudGVyMg=="}
+
+	applyAll(t, s, secretKind, secret("uid-1", "1", password))
+	assert.Equal(t, map[string]any{"password": redactedValue}, storedBody(t, s, "uid-1")["data"])
+
+	current.Store(NewFingerprinter(testKey()))
+	applyAll(t, s, secretKind, secret("uid-2", "1", password))
+	assert.Equal(t, map[string]any{"password": fingerprintOf("hunter2")}, storedBody(t, s, "uid-2")["data"])
+
+	relistOf(t, s, secretKind, secret("uid-3", "1", password))
+	assert.Equal(t, map[string]any{"password": fingerprintOf("hunter2")}, storedBody(t, s, "uid-3")["data"])
+}
+
+// A nil source is no source: the manager stores the bare mark rather than call it.
+func TestANilFingerprinterSourceStoresTheBareMark(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t, WithFingerprinter(nil))
+	applyAll(t, s, secretKind, secret("uid-1", "1", map[string]any{"password": "aHVudGVyMg=="}))
+
+	assert.Equal(t, map[string]any{"password": redactedValue}, storedBody(t, s, "uid-1")["data"])
+}

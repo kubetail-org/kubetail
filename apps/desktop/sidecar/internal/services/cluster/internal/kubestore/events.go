@@ -49,14 +49,15 @@ type eventRow struct {
 }
 
 // extractEvent flattens an Event body into the events columns, normalising both the
-// core/v1 and events.k8s.io/v1 spellings of the same data into one row shape.
-func extractEvent(u *unstructured.Unstructured) (eventRow, error) {
+// core/v1 and events.k8s.io/v1 spellings of the same data into one row shape. A body
+// whose own identity names redacted fields is fingerprinted as an object's would be.
+func extractEvent(u *unstructured.Unstructured, fingerprinter *Fingerprinter) (eventRow, error) {
 	if u == nil || u.Object == nil {
 		return eventRow{}, fmt.Errorf("%w: event is empty", errUnprojectable)
 	}
 	// Through the same sanitize as an object: an event carries managedFields like
 	// anything else, and this is the highest-volume table in the file.
-	rawJSON, err := json.Marshal(sanitize(u).Object)
+	rawJSON, err := json.Marshal(sanitize(u, fingerprinter).Object)
 	if err != nil {
 		return eventRow{}, fmt.Errorf("%w: %w", errUnprojectable, err)
 	}
