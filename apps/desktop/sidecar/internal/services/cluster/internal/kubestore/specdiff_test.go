@@ -193,6 +193,27 @@ func TestAPathRedactsAKeyAndAnItemsName(t *testing.T) {
 	}
 }
 
+// A path is written only while it fits what the row has left: a long key near the root fails
+// the write at its own step, and a diff of a field under it keeps no entry.
+func TestAPathPastTheRowsBudgetIsNotWritten(t *testing.T) {
+	t.Parallel()
+
+	var root *fieldPath
+	long := strings.Repeat("k", specChangesMaxBytes)
+	deep := root.member(long).member("spec").index(0).item("app").member("image")
+	_, ok := deep.write(specChangesMaxBytes - 2)
+	assert.False(t, ok)
+	path, ok := root.member("spec").index(0).item("app").member("image").write(64)
+	assert.True(t, ok)
+	assert.Equal(t, "$.spec[0][name=app].image", path)
+
+	old := string(marshalJSON(map[string]any{long: map[string]any{"a": map[string]any{"b": "1"}}}))
+	new := string(marshalJSON(map[string]any{long: map[string]any{"a": map[string]any{"b": "2"}}}))
+	entries, truncated := diffJSON(t, old, new)
+	assert.Empty(t, entries)
+	assert.True(t, truncated)
+}
+
 func TestAValueOverTheLimitIsLeftOut(t *testing.T) {
 	t.Parallel()
 
