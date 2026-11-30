@@ -18,7 +18,7 @@ The sidecar mirrors each cluster into a SQLite cache on disk, and this page cove
 | DATA-8 | `app.db` holds the name of every kube-context the importer has seen, in the `clusters` table. A context that left the file keeps its row. | **By decision** | — |
 | DATA-9 | A cache has a size ceiling: the janitor judges each sweep and publishes the edge. | **Built** | Soft by one sweep interval. |
 | DATA-10 | The cache pass stops the sync of a cache over its size ceiling and says why. | **Built** | Soft by one sweep interval, and a stopped cache stays stopped until the user clears it. |
-| DATA-11 | Cached Kubernetes events have no retention beyond the relist's prune. The size ceiling (DATA-9, DATA-10) is what bounds them. | **By decision** | — |
+| DATA-11 | Cached Kubernetes events, and those the cache saw deleted (`deleted_events`), have no retention but the size ceiling (DATA-9, DATA-10): an event's message, which nothing redacts, stays on disk until the cache is cleared. | **By decision** | — |
 | DATA-12 | A retention policy, so a cache stops outliving the user's interest in its cluster. | **Not built** | — |
 | DATA-13 | A gesture before a kubeconfig `exec` plugin runs. | **Not built** | Every imported context is dialled, so a kubeconfig write runs the plugin it names. |
 | DATA-14 | Query cost, concurrency, fan-out and total-disk budgets. | **Not built** | The outer request-size and timeout bounds are not budgets on the work an operation causes. |

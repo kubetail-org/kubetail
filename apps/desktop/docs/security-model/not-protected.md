@@ -48,7 +48,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [DATA-8](cluster-data.md#data-8), By decision. `app.db` holds the name of every kube-context the importer has seen, in the `clusters` table. A context that left the file keeps its row.
 - [DATA-9](cluster-data.md#data-9), Built. A cache has a size ceiling: the janitor judges each sweep and publishes the edge. Residual: Soft by one sweep interval.
 - [DATA-10](cluster-data.md#data-10), Built. The cache pass stops the sync of a cache over its size ceiling and says why. Residual: Soft by one sweep interval, and a stopped cache stays stopped until the user clears it.
-- [DATA-11](cluster-data.md#data-11), By decision. Cached Kubernetes events have no retention beyond the relist's prune. The size ceiling (DATA-9, DATA-10) is what bounds them.
+- [DATA-11](cluster-data.md#data-11), By decision. Cached Kubernetes events, and those the cache saw deleted (`deleted_events`), have no retention but the size ceiling (DATA-9, DATA-10): an event's message, which nothing redacts, stays on disk until the cache is cleared.
 - [DATA-12](cluster-data.md#data-12), Not built. A retention policy, so a cache stops outliving the user's interest in its cluster.
 - [DATA-13](cluster-data.md#data-13), Not built. A gesture before a kubeconfig `exec` plugin runs. Residual: Every imported context is dialled, so a kubeconfig write runs the plugin it names.
 - [DATA-14](cluster-data.md#data-14), Not built. Query cost, concurrency, fan-out and total-disk budgets. Residual: The outer request-size and timeout bounds are not budgets on the work an operation causes.

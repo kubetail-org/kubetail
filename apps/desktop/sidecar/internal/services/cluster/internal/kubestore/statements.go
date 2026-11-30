@@ -97,8 +97,11 @@ const (
 	stmtClearDeletedObjectsOfKind
 	stmtDeleteKindCount
 	stmtUpsertEvent
+	stmtRecordDeletedEvent
+	stmtRecordPrunedEvents
 	stmtDeleteEvent
 	stmtDeleteAllEvents
+	stmtDeleteAllDeletedEvents
 	stmtPruneEvents
 	stmtUpsertMeta
 	stmtDeleteMeta
@@ -425,9 +428,14 @@ var statements = []sqlstmt.Statement{
 			name=excluded.name,
 			reporting_controller=excluded.reporting_controller,
 			reporting_instance=excluded.reporting_instance`),
-	stmtDeleteEvent:     sqlstmt.OnWriter(`DELETE FROM events WHERE uid=?`),
-	stmtDeleteAllEvents: sqlstmt.OnWriter(`DELETE FROM events`),
-	stmtPruneEvents:     sqlstmt.OnWriter(`DELETE FROM events WHERE updated_at < ?`),
+	// ?3 the uid.
+	stmtRecordDeletedEvent: recordDeletedEvents(`uid = ?3`),
+	// ?3 the relist's mark.
+	stmtRecordPrunedEvents:     recordDeletedEvents(`updated_at < ?3`),
+	stmtDeleteEvent:            sqlstmt.OnWriter(`DELETE FROM events WHERE uid=?`),
+	stmtDeleteAllEvents:        sqlstmt.OnWriter(`DELETE FROM events`),
+	stmtDeleteAllDeletedEvents: sqlstmt.OnWriter(`DELETE FROM deleted_events`),
+	stmtPruneEvents:            sqlstmt.OnWriter(`DELETE FROM events WHERE updated_at < ?`),
 
 	stmtUpsertMeta: sqlstmt.OnWriter(`
 		INSERT INTO cluster_meta (key, value) VALUES (?, ?)
@@ -588,6 +596,18 @@ func recordDeleted(relisted int, where string) sqlstmt.Statement {
 		SELECT uid, api_version, kind, namespace, name, owner_uid, node_name, created_at, ?1, ?2, ` + strconv.Itoa(relisted) + `, ?3,
 		       CASE WHEN owner_uid IS NULL AND length(raw_json) <= ` + strconv.Itoa(deletedBodyMaxBytes) + ` THEN raw_json END
 		FROM objects WHERE ` + where)
+}
+
+// recordDeletedEvents copies each event where selects into deleted_events, ?1 its seq and ?2
+// its at, before the path that deletes it runs.
+func recordDeletedEvents(where string) sqlstmt.Statement {
+	return sqlstmt.OnWriter(`
+		INSERT INTO deleted_events (
+		  id, uid, name, involved_uid, involved_kind, involved_ns, involved_name, type, reason, message,
+		  first_seen, last_seen, count, reporting_controller, reporting_instance, seq, at)
+		SELECT id, uid, name, involved_uid, involved_kind, involved_ns, involved_name, type, reason, message,
+		       first_seen, last_seen, count, reporting_controller, reporting_instance, ?1, ?2
+		FROM events WHERE ` + where)
 }
 
 // historyAgeLimit deletes the oldest ?4 rows of table older than ?1 but the newest of each
