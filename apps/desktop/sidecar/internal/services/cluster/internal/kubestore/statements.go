@@ -622,13 +622,18 @@ func sameKey(key []string) string {
 	return strings.Join(same, " AND ")
 }
 
-// historyRowLimit keeps the newest ?1 rows of each history of table.
+// historyRowLimit keeps the newest ?1 rows of each history of table. It counts each
+// history off its covering index first and numbers only the rows of those past the limit:
+// almost none are, and numbering every row sorts the whole table.
 func historyRowLimit(table string, key ...string) sqlstmt.Statement {
+	cols := strings.Join(key, ", ")
 	return sqlstmt.OnWriter(`
 		DELETE FROM ` + table + ` WHERE rowid IN (
 		  SELECT rowid FROM (
-		    SELECT rowid, row_number() OVER (PARTITION BY ` + strings.Join(key, ", ") + ` ORDER BY seq DESC) AS n
-		    FROM ` + table + `)
+		    SELECT rowid, row_number() OVER (PARTITION BY ` + cols + ` ORDER BY seq DESC) AS n
+		    FROM ` + table + `
+		    WHERE (` + cols + `) IN (
+		      SELECT ` + cols + ` FROM ` + table + ` GROUP BY ` + cols + ` HAVING count(*) > ?1))
 		  WHERE n > ?1)`)
 }
 
