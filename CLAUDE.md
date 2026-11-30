@@ -80,8 +80,6 @@ then the area's `make lint-<area> vet-<area> test-<area> cover-<area>`, which it
 
 Coverage is measured per area: every test binary counts every package of its area (`-coverpkg`), so a `libs/go-common` line counts only when its own tests reach it. Each area's `make cover-<area>` runs only the changed packages' tests; `FULL=1` runs them all, as CI does. → [ADR: measure and gate coverage per area](docs/adr/2026-11-19-measure-and-gate-coverage-per-area.md)
 
-`go generate ./...` in a module runs its generators: gqlgen in `dashboard` and `cluster/api`, `protoc` in `libs/go-common`, a copy of `config/default/cli.*` in `cli`.
-
 ### Conventions
 
 - **`context.Context` is the first parameter**, and it carries the caller's identity. Pass the request's context down; never start a Kubernetes or gRPC call from `context.Background()` on a request path.
