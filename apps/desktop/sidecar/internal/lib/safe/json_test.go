@@ -16,6 +16,7 @@ package safe_test
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -100,4 +101,52 @@ func TestRedactJSONRedactsANamedValue(t *testing.T) {
 		`{"name":"DB_HOST","value":"db.prod"},`+
 		`{"name":"API_TOKEN","valueFrom":{"secretKeyRef":{"name":"api","key":"token"}}},`+
 		`{"name":"GITHUB_TOKEN","value":{"nested":["[redacted]","[redacted]"]}}]}`, got)
+}
+
+func TestHoldsCredential(t *testing.T) {
+	for _, c := range []struct {
+		key  string
+		name any
+		want bool
+	}{
+		{"password", nil, true},
+		{"clientSecret", nil, true},
+		{"value", "DB_PASSWORD", true},
+		{"value", "LOG_LEVEL", false},
+		{"value", nil, false},
+		{"value", 3, false},
+		{"image", "DB_PASSWORD", false},
+		{"replicas", nil, false},
+	} {
+		named := safe.NamedCredential(map[string]any{"name": c.name})
+		assert.Equal(t, c.want, safe.HoldsCredential(c.key, named), "%s beside name %v", c.key, c.name)
+	}
+}
+
+// The differ masks a decoded value by the rules RedactJSON masks the text by, so on a body
+// with nothing Redact's patterns catch, the two agree.
+func TestMaskCredentialsMasksAsRedactJSONDoes(t *testing.T) {
+	for _, in := range []string{
+		`{"data":{"password":"hunter2","user":"bob"}}`,
+		`{"env":[{"name":"DB_PASSWORD","value":"hunter2"},{"name":"LOG_LEVEL","value":"debug"}]}`,
+		`{"spec":{"setting":{"name":"API_TOKEN","value":{"a":"x","n":3,"ok":true,"none":null}}}}`,
+		`{"spec":{"password":[{"name":"one","v":"x"}],"replicas":2}}`,
+		`[{"name":"db-secret","value":"plain"}]`,
+	} {
+		var v any
+		dec := json.NewDecoder(strings.NewReader(in))
+		dec.UseNumber()
+		require.NoError(t, dec.Decode(&v))
+		masked, err := json.Marshal(safe.MaskCredentials(v))
+		require.NoError(t, err)
+		assert.JSONEq(t, redactJSON(t, in), string(masked), in)
+	}
+}
+
+func TestMaskCredentialsLeavesItsInputAlone(t *testing.T) {
+	in := map[string]any{"password": "hunter2", "env": []any{map[string]any{"name": "DB_PASSWORD", "value": "x"}}}
+	assert.Equal(t, map[string]any{"password": safe.Redacted,
+		"env": []any{map[string]any{"name": "DB_PASSWORD", "value": safe.Redacted}}}, safe.MaskCredentials(in))
+	assert.Equal(t, map[string]any{"password": "hunter2",
+		"env": []any{map[string]any{"name": "DB_PASSWORD", "value": "x"}}}, in)
 }

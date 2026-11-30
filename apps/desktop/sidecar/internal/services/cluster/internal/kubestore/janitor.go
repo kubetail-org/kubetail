@@ -29,10 +29,11 @@ const vacuumPagesPerSweep = 2048
 // retention is the server's, mirrored by the relist's prune, and the janitor sweeps only
 // tables nothing upstream owns.
 type Retention struct {
-	// HistoryTTL is how long a row of the phase, condition and container histories is
-	// kept. The newest row of each history is kept however old it is, unless it records
-	// that the phase or condition went away: then the whole history goes. A deleted object
-	// is kept as long, from its delete, and its history goes with it. Zero keeps every row.
+	// HistoryTTL is how long a row of a history is kept. The newest row of a phase,
+	// condition or container history is kept however old it is, unless it records that
+	// the phase or condition went away: then the whole history goes. A spec change keeps
+	// no newest row. A deleted object is kept as long, from its delete, and its history
+	// goes with it. Zero keeps every row.
 	HistoryTTL time.Duration
 	// HistoryMaxRows is how many rows each history keeps, newest first, so a container that
 	// crash-loops for weeks cannot fill the cache. Zero keeps every row.
@@ -69,7 +70,7 @@ const gib = 1 << 30
 var DefaultRetention = Retention{
 	HistoryTTL:            30 * 24 * time.Hour,
 	HistoryMaxRows:        100,
-	DeletedObjectsMax:     14_000,
+	DeletedObjectsMax:     13_000,
 	DeletedBodiesMaxBytes: 64 << 20,
 	HistorySweepInterval:  time.Hour,
 	DeletesTTL:            time.Hour,

@@ -605,11 +605,12 @@ func addContainerRow(t *testing.T, s *Store, uid, name string, seq int64) {
 	require.NoError(t, err)
 }
 
-// phaseSeqs is each history's positions that remain, oldest first.
-func phaseSeqs(t *testing.T, s *Store) map[string][]int64 {
+// historySeqs is the positions that remain in table, a history keyed by uid, by uid and oldest
+// first.
+func historySeqs(t *testing.T, s *Store, table string) map[string][]int64 {
 	t.Helper()
 	out := map[string][]int64{}
-	for _, row := range rowsOf(t, s, `SELECT uid, seq FROM phase_history ORDER BY uid, seq`) {
+	for _, row := range rowsOf(t, s, `SELECT uid, seq FROM `+table+` ORDER BY uid, seq`) {
 		out[row[0].(string)] = append(out[row[0].(string)], row[1].(int64))
 	}
 	return out
@@ -630,7 +631,7 @@ func TestTheAgeLimitKeepsTheNewestRowOfEachHistory(t *testing.T) {
 
 	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryTTL: time.Hour})
 
-	assert.Equal(t, map[string][]int64{"changed": {2}, "quiet": {3}, "recent": {5}}, phaseSeqs(t, s))
+	assert.Equal(t, map[string][]int64{"changed": {2}, "quiet": {3}, "recent": {5}}, historySeqs(t, s, "phase_history"))
 }
 
 // The row limit keeps each history's newest rows and leaves a history under it alone.
@@ -646,7 +647,7 @@ func TestTheRowLimitKeepsTheNewestRowsOfEachHistory(t *testing.T) {
 
 	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryMaxRows: 3})
 
-	assert.Equal(t, map[string][]int64{"long": {3, 4, 5}, "short": {6, 7}}, phaseSeqs(t, s))
+	assert.Equal(t, map[string][]int64{"long": {3, 4, 5}, "short": {6, 7}}, historySeqs(t, s, "phase_history"))
 }
 
 // After a reopen with the clock set back, the newer row has the older time. Both limits
@@ -679,7 +680,7 @@ func TestZeroLimitsTrimNothing(t *testing.T) {
 
 	trimHistory(context.Background(), openFileOf(t, s), Retention{})
 
-	assert.Equal(t, map[string][]int64{"uid-1": {1, 2}}, phaseSeqs(t, s))
+	assert.Equal(t, map[string][]int64{"uid-1": {1, 2}}, historySeqs(t, s, "phase_history"))
 }
 
 // A limit that fails is logged, by its table.
@@ -742,7 +743,7 @@ func TestTheOpeningSweepAppliesTheHistoryLimits(t *testing.T) {
 
 	s := openOverPhaseHistory(t, Retention{HistoryMaxRows: 1, HistorySweepInterval: time.Hour, Interval: time.Hour})
 
-	assert.Equal(t, map[string][]int64{"uid-1": {2}}, phaseSeqs(t, s))
+	assert.Equal(t, map[string][]int64{"uid-1": {2}}, historySeqs(t, s, "phase_history"))
 }
 
 // A sweep a write started leaves the history alone, even with the limits due: a busy
@@ -761,7 +762,7 @@ func TestAWokenSweepLeavesTheHistoryLimits(t *testing.T) {
 
 	require.Eventually(t, func() bool { return noRows(s, `SELECT COUNT(*) FROM deletes`) },
 		testutil.Timeout, time.Millisecond, "the woken sweep")
-	assert.Equal(t, map[string][]int64{"uid-1": {2}, "uid-2": {3, 4}}, phaseSeqs(t, s))
+	assert.Equal(t, map[string][]int64{"uid-1": {2}, "uid-2": {3, 4}}, historySeqs(t, s, "phase_history"))
 }
 
 // A tick within HistorySweepInterval of the last run leaves the history alone. Nothing wakes
@@ -777,7 +778,7 @@ func TestATickWithinTheIntervalLeavesTheHistoryLimits(t *testing.T) {
 
 	require.Eventually(t, func() bool { return noRows(s, `SELECT COUNT(*) FROM deletes`) },
 		testutil.Timeout, time.Millisecond, "a ticked sweep")
-	assert.Equal(t, map[string][]int64{"uid-1": {2}, "uid-2": {3, 4}}, phaseSeqs(t, s))
+	assert.Equal(t, map[string][]int64{"uid-1": {2}, "uid-2": {3, 4}}, historySeqs(t, s, "phase_history"))
 }
 
 // Once HistorySweepInterval has passed, the next tick applies the limits again.
@@ -999,7 +1000,7 @@ func TestTheAgeLimitTakesADeletedObjectWithItsHistory(t *testing.T) {
 	trimDeletedObjects(context.Background(), openFileOf(t, s), Retention{HistoryTTL: time.Hour}, 2)
 
 	assert.Equal(t, [][]any{{"fresh", int64(0)}}, deletedUIDs(t, s))
-	assert.Equal(t, map[string][]int64{"fresh": {39}}, phaseSeqs(t, s))
+	assert.Equal(t, map[string][]int64{"fresh": {39}}, historySeqs(t, s, "phase_history"))
 	for _, uid := range []string{"old-1", "old-2", "old-3", "fresh"} {
 		for table, n := range rowsByTable(t, s, linkColumns, uid) {
 			if uid == "fresh" {
@@ -1026,7 +1027,7 @@ func TestTheCountLimitKeepsTheNewestDeletedObjects(t *testing.T) {
 	trimDeletedObjects(context.Background(), openFileOf(t, s), Retention{DeletedObjectsMax: 2}, 2)
 
 	assert.Equal(t, [][]any{{"uid-4", int64(0)}, {"uid-5", int64(0)}}, deletedUIDs(t, s))
-	assert.Equal(t, map[string][]int64{"uid-4": {39}, "uid-5": {49}}, phaseSeqs(t, s))
+	assert.Equal(t, map[string][]int64{"uid-4": {39}, "uid-5": {49}}, historySeqs(t, s, "phase_history"))
 }
 
 // A relist prune writes its deleted objects at one seq. The count limit breaks the tie by uid,
@@ -1084,7 +1085,7 @@ func TestTheBodyBudgetDropsTheOldestBodies(t *testing.T) {
 
 	assert.Equal(t, [][]any{{"oldest", int64(0)}, {"bodiless", int64(0)}, {"older", int64(1)}, {"newest", int64(1)}},
 		deletedUIDs(t, s))
-	assert.Len(t, phaseSeqs(t, s), 4)
+	assert.Len(t, historySeqs(t, s, "phase_history"), 4)
 }
 
 // The budget drops bodies a batch to a statement, oldest first, as many batches as it takes.
@@ -1213,7 +1214,7 @@ func TestADeletedObjectsHistoryKeepsItsNewestRow(t *testing.T) {
 
 	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryTTL: time.Hour, DeletedObjectsMax: 10})
 
-	assert.Equal(t, map[string][]int64{"uid-1": {2}}, phaseSeqs(t, s))
+	assert.Equal(t, map[string][]int64{"uid-1": {2}}, historySeqs(t, s, "phase_history"))
 	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM condition_history`))
 	assert.Equal(t, [][]any{{"uid-1", int64(0)}}, deletedUIDs(t, s))
 }
@@ -1254,13 +1255,27 @@ func addDeletedPods(b *testing.B, f *file, from, to int) {
 	require.NoError(b, err)
 }
 
-// podLife is templatePod uid at step of its life: 0 scheduled with its containers creating,
-// 1 running and ready, 2 terminating with its containers ended.
+// podLife is templatePod uid at step of its life: 0 not yet scheduled, 1 scheduled with its
+// containers creating, 2 running and ready, its network plugin's annotations set, 3 terminating
+// with its containers ended. Steps 1 and 2 are each a spec change.
 func podLife(uid string, step int) *unstructured.Unstructured {
 	u := templatePod("v1", uid)
 	u.SetResourceVersion(strconv.Itoa(step + 1))
+	if step == 0 {
+		unstructured.RemoveNestedField(u.Object, "spec", "nodeName")
+	}
+	if step >= 2 {
+		annotations := u.GetAnnotations()
+		if annotations == nil {
+			annotations = map[string]string{}
+		}
+		annotations["cni.projectcalico.org/containerID"] = "4f1c0e9a7b3d2c6e8f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e"
+		annotations["cni.projectcalico.org/podIP"] = "10.244.1.17/32"
+		annotations["cni.projectcalico.org/podIPs"] = "10.244.1.17/32"
+		u.SetAnnotations(annotations)
+	}
 	status := u.Object["status"].(map[string]any)
-	if step == 1 {
+	if step == 2 {
 		return u
 	}
 	conditions := status["conditions"].([]any)
@@ -1271,7 +1286,7 @@ func podLife(uid string, step int) *unstructured.Unstructured {
 		for _, c := range status[field].([]any) {
 			c := c.(map[string]any)
 			c["ready"] = false
-			if step == 0 {
+			if step <= 1 {
 				c["state"] = map[string]any{"waiting": map[string]any{"reason": "PodInitializing"}}
 				delete(c, "containerID")
 			} else {
@@ -1279,7 +1294,7 @@ func podLife(uid string, step int) *unstructured.Unstructured {
 			}
 		}
 	}
-	if step == 0 {
+	if step <= 1 {
 		status["phase"] = "Pending"
 		conditions[len(conditions)-1].(map[string]any)["status"] = "True"
 	}
@@ -1320,7 +1335,7 @@ func BenchmarkTrimDeletedObjects(b *testing.B) {
 		body  func(uid string, step int) *unstructured.Unstructured
 		steps int
 	}{
-		{"a Pod through its life", podKind, podLife, 3},
+		{"a Pod through its life", podKind, podLife, 4},
 		{"a Pod whose status flipped seven times", Kind{APIVersion: "v1", Kind: "FlippingPod", Resource: "flippingpods"}, flipping, 7},
 		{"a top-level Deployment", deploymentKind, deployment, 1},
 	} {
@@ -1387,4 +1402,57 @@ func BenchmarkTrimDeletedObjects(b *testing.B) {
 			trimDeletedObjects(ctx, f, ret, deletedObjectsBatch)
 		}
 	})
+}
+
+// addSpecChange writes one spec_changes row as the writer would.
+func addSpecChange(t *testing.T, s *Store, uid string, seq, at int64) {
+	t.Helper()
+	_, err := db(t, s).ExecContext(context.Background(), `
+		INSERT INTO spec_changes (uid, seq, at, relisted, changes, truncated) VALUES (?, ?, ?, 0, '[]', 0)`, uid, seq, at)
+	require.NoError(t, err)
+}
+
+// Unlike a status history, an object's newest change goes with the rest past the age limit:
+// the current spec is the object's own body.
+func TestTheAgeLimitTakesEveryOldSpecChange(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+
+	old := time.Now().Add(-2 * time.Hour).UnixMilli()
+	addSpecChange(t, s, "only", 1, old)
+	addSpecChange(t, s, "mixed", 2, old)
+	addSpecChange(t, s, "mixed", 3, time.Now().UnixMilli())
+
+	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryTTL: time.Hour})
+
+	assert.Equal(t, map[string][]int64{"mixed": {3}}, historySeqs(t, s, "spec_changes"))
+}
+
+func TestTheRowLimitKeepsEachObjectsNewestSpecChanges(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+
+	for seq := range int64(5) {
+		addSpecChange(t, s, "busy", seq+1, 0)
+	}
+	addSpecChange(t, s, "quiet", 6, 0)
+
+	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryMaxRows: 2})
+
+	assert.Equal(t, map[string][]int64{"busy": {4, 5}, "quiet": {6}}, historySeqs(t, s, "spec_changes"))
+}
+
+func TestTrimmingADeletedObjectTakesItsSpecChanges(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+
+	changedDeployment(t, s, "d-1")
+	deleteDeployment(t, s, "d-1")
+	_, err := db(t, s).ExecContext(context.Background(), `UPDATE deleted_objects SET at = 0`)
+	require.NoError(t, err)
+
+	trimDeletedObjects(context.Background(), openFileOf(t, s), Retention{HistoryTTL: 24 * time.Hour}, deletedObjectsBatch)
+
+	assert.Empty(t, specChanges(t, s, "d-1"))
+	requireHistoryReachable(t, s)
 }

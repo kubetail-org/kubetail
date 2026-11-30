@@ -19,6 +19,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -109,19 +111,16 @@ func redactNode(n *jsonNode, secret bool) {
 		for i := range n.keys {
 			n.keys[i] = Redact(n.keys[i])
 		}
-		named := namesACredential(n)
+		named := nodeNamedCredential(n)
 		for i, kid := range n.kids {
-			under := n.kind == '{' && (isCredentialKey(n.keys[i]) || named && n.keys[i] == "value")
+			under := n.kind == '{' && HoldsCredential(n.keys[i], named)
 			redactNode(kid, secret || under)
 		}
 	}
 }
 
-// namesACredential reports an object whose name member is a string that is a credential
-// key, so its value member holds the credential: a Pod's env var
-// ({"name":"DB_PASSWORD","value":…}), a Helm value, an Argo parameter. Its valueFrom
-// names a reference, not a credential, and stays.
-func namesACredential(n *jsonNode) bool {
+// nodeNamedCredential is NamedCredential of an object node.
+func nodeNamedCredential(n *jsonNode) bool {
 	for i, key := range n.keys {
 		if key == "name" && n.kids[i].kind == '"' && isCredentialKey(n.kids[i].text) {
 			return true
@@ -130,22 +129,110 @@ func namesACredential(n *jsonNode) bool {
 	return false
 }
 
+// NamedCredential reports whether an object's name member is a string named like a credential,
+// as an env var's DB_PASSWORD is. A caller reads it once per object, for HoldsCredential.
+func NamedCredential(object map[string]any) bool {
+	name, _ := object["name"].(string)
+	return isCredentialKey(name)
+}
+
+// HoldsCredential reports whether an object's member key holds a credential: key is named like
+// one, or key is value and the object is NamedCredential, as in a Pod's env var
+// ({"name":"DB_PASSWORD","value":…}), a Helm value or an Argo parameter. Its valueFrom names a
+// reference, not a credential, and stays.
+//
+// These are the structural rules of RedactJSON and MaskCredentials alike: one implementation, so
+// a value masked where it is stored is masked as the renderer would mask it in place.
+func HoldsCredential(key string, named bool) bool {
+	return key == "value" && named || isCredentialKey(key)
+}
+
+// MaskCredentials is v, a value json.Unmarshal decoded, with what RedactJSON masks by structure
+// masked: every string and number under a member HoldsCredential names is Redacted, and keys,
+// booleans and nulls stay. A string that only looks like a credential is left to Redact. v is
+// not modified, and is returned as it is when it holds nothing to mask.
+func MaskCredentials(v any) any {
+	masked, _ := maskValue(v, false)
+	return masked
+}
+
+// maskValue is v masked, and whether anything in it was. It copies only the maps and lists on
+// the way to a masked value.
+func maskValue(v any, secret bool) (any, bool) {
+	switch v := v.(type) {
+	case map[string]any:
+		named := NamedCredential(v)
+		var out map[string]any
+		for key, kid := range v {
+			masked, changed := maskValue(kid, secret || HoldsCredential(key, named))
+			if !changed {
+				continue
+			}
+			if out == nil {
+				out = maps.Clone(v)
+			}
+			out[key] = masked
+		}
+		if out == nil {
+			return v, false
+		}
+		return out, true
+	case []any:
+		var out []any
+		for i, kid := range v {
+			masked, changed := maskValue(kid, secret)
+			if !changed {
+				continue
+			}
+			if out == nil {
+				out = slices.Clone(v)
+			}
+			out[i] = masked
+		}
+		if out == nil {
+			return v, false
+		}
+		return out, true
+	case bool, nil:
+		return v, false
+	default:
+		// A string or a number, as json.Unmarshal decodes either.
+		if secret {
+			return Redacted, true
+		}
+		return v, false
+	}
+}
+
 // isCredentialKey reports a key that, lower-cased with - and _ removed, equals or ends
 // with one of credentialNames spelled the same way: DB_PASSWORD, clientSecret,
 // serviceAccountToken.
 func isCredentialKey(key string) bool {
 	k := squash(key)
-	for _, name := range credentialNames {
-		if strings.HasSuffix(k, squash(name)) {
+	for _, name := range squashedCredentialNames {
+		if strings.HasSuffix(k, name) {
 			return true
 		}
 	}
 	return false
 }
 
+// squashedCredentialNames are credentialNames squashed, once: a diff reads every key of a body
+// against them.
+var squashedCredentialNames = func() []string {
+	out := make([]string, len(credentialNames))
+	for i, name := range credentialNames {
+		out[i] = squash(name)
+	}
+	return out
+}()
+
+// separators are what squash removes.
+var separators = strings.NewReplacer("-", "", "_", "")
+
 // squash is s lower-cased with - and _ removed.
 func squash(s string) string {
-	return strings.NewReplacer("-", "", "_", "").Replace(strings.ToLower(s))
+	return separators.Replace(strings.ToLower(s))
 }
 
 func writeJSON(b *bytes.Buffer, n *jsonNode) {

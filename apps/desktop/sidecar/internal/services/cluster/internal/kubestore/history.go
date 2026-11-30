@@ -43,7 +43,8 @@ var historyTables = []struct {
 	// objects, before either table's rows go.
 	byUIDs, ofKind               stmtID
 	ageLimit, rowLimit, endLimit stmtID
-	// ends says the table has an end limit. A container never goes away, so its table has none.
+	// ends says the table has an end limit. A container never goes away and a spec change is
+	// not a thing that can, so their tables have none.
 	ends bool
 }{
 	{
@@ -70,6 +71,13 @@ var historyTables = []struct {
 		ofKind:   stmtClearContainerStatusHistoryOfKind,
 		ageLimit: stmtTrimContainerStatusHistoryByAge,
 		rowLimit: stmtTrimContainerStatusHistoryByRows,
+	},
+	{
+		table:    "spec_changes",
+		byUIDs:   stmtDeleteSpecChangesOfObjects,
+		ofKind:   stmtClearSpecChangesOfKind,
+		ageLimit: stmtTrimSpecChangesByAge,
+		rowLimit: stmtTrimSpecChangesByRows,
 	},
 }
 
