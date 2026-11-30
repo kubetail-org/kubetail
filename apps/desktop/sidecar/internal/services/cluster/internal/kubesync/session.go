@@ -220,8 +220,8 @@ func (sess *session) start() error {
 // settled sweep is scheduled rather than parked — so without this it would read Discovered until
 // its interval came round.
 //
-// The pool's answer is ONE fact for every kind under the cache, so the guard below is applied
-// once per session rather than per kind: a suspended cache of three hundred kinds is not polled
+// The pool's answer is ONE fact for every kind under the cache, so needsWake is asked once per
+// session rather than per kind: a suspended cache of three hundred kinds is not polled
 // per frame.
 //
 // Level-triggered against the facts rather than edge-triggered on the connection: WatchState
@@ -233,23 +233,26 @@ func (sess *session) wakeOnConnectionChange(ctx context.Context, connStateSub *k
 		if _, err := connStateSub.RecvContext(ctx); err != nil {
 			return
 		}
-		switch _, err := sess.lease.ConnFor(ctx, sess.params.ServerUID); {
-		case err != nil:
-			// Only what the answers do not already say. This feed publishes every pass, not
-			// only the ones that changed something, so waking on each frame would make a
-			// suspended cache poll — which is the one thing suspending is for.
-			//
-			// Two questions, because a settled sweep and a parked run are wrong in different
-			// ways: the sweep's verdict outlives the connection it was drawn over, and a run
-			// at the gate names a cause the pool may have replaced since it was asked.
-			if sess.discoveryReason() != connectionReason(err, ReasonDiscoveryFailed) ||
-				sess.waitingOtherThan(connectionReason(err, ReasonSyncFailed)) {
-				sess.wakeAll()
-			}
-		case sess.anyWaiting():
+		if _, err := sess.lease.ConnFor(ctx, sess.params.ServerUID); sess.needsWake(err) {
 			sess.wakeAll()
 		}
 	}
+}
+
+// needsWake reports whether err, the pool's answer from ConnFor, is news to this cache. The
+// feed publishes every pass, changed or not, so waking on an answer the cache already reports
+// would make a suspended cache poll.
+//
+// A connection is news only to a run waiting for one. A refusal is news to a sweep whose verdict
+// says otherwise, and to a run at the gate recorded under another cause: the sweep's verdict
+// outlives the connection it was drawn over, and the pool may have replaced a run's cause since
+// the run asked.
+func (sess *session) needsWake(err error) bool {
+	if err == nil {
+		return sess.anyWaiting()
+	}
+	return sess.discoveryReason() != connectionReason(err, ReasonDiscoveryFailed) ||
+		sess.waitingOtherThan(connectionReason(err, ReasonSyncFailed))
 }
 
 // wakeAll brings back everything under this cache: the sweep, and every kind, each of which
