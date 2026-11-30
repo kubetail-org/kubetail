@@ -39,12 +39,20 @@ type sectionEntry struct {
 	Body    string `json:"body"`
 }
 
-type section struct {
-	Today    string         `json:"today"`
-	Memories []sectionEntry `json:"memories"`
+// instructionsEntry is one scope's instructions as the model reads them.
+type instructionsEntry struct {
+	Scope string `json:"scope"`
+	Body  string `json:"body"`
 }
 
-// UnavailableSection is the section when the notes could not be read.
+type section struct {
+	Today        string              `json:"today"`
+	Instructions []instructionsEntry `json:"instructions,omitempty"`
+	Memories     []sectionEntry      `json:"memories"`
+}
+
+// UnavailableSection is the section when the instructions or the notes could
+// not be read.
 var UnavailableSection = json.RawMessage(`{"unavailable":true}`)
 
 // sectionSize is what v costs in the context block, measured as the card
@@ -54,16 +62,39 @@ func sectionSize(v any) int {
 	return len(raw)
 }
 
-// Section is every note cluster sees, whole, as the model reads it in the context
-// block: the cluster's own, then the ones for every cluster, each by name.
+// Section is the instructions and every note cluster sees, whole, as the model
+// reads them in the context block: every cluster's instructions, then the
+// cluster's; the cluster's own notes, then the ones for every cluster, each by
+// name.
 func (s *service) Section(ctx context.Context, cluster apimeta.ClusterID) json.RawMessage {
+	in, err := sectionInstructions(ctx, s.store.Stmts(), cluster)
+	if err != nil {
+		slog.Warn("memory section unavailable", "err", err)
+		return UnavailableSection
+	}
 	ms, err := visible(ctx, s.store.Stmts(), cluster)
 	if err != nil {
 		slog.Warn("memory section unavailable", "err", err)
 		return UnavailableSection
 	}
-	raw, _ := json.Marshal(section{Today: s.now().Local().Format(time.DateOnly), Memories: entries(ms)}) // strings always marshal
+	raw, _ := json.Marshal(section{Today: s.now().Local().Format(time.DateOnly), Instructions: in, Memories: entries(ms)}) // strings always marshal
 	return raw
+}
+
+// sectionInstructions is every cluster's instructions, then cluster's, leaving
+// out a scope that holds none.
+func sectionInstructions(ctx context.Context, st stmts, cluster apimeta.ClusterID) ([]instructionsEntry, error) {
+	var out []instructionsEntry
+	for _, scope := range []*apimeta.ClusterID{nil, &cluster} {
+		body, err := instructions(ctx, st, scope)
+		if err != nil {
+			return nil, err
+		}
+		if body != "" {
+			out = append(out, instructionsEntry{Scope: scopeName(scope), Body: body})
+		}
+	}
+	return out, nil
 }
 
 // entries is ms as the section lists them, never nil.
@@ -72,7 +103,7 @@ func entries(ms []Memory) []sectionEntry {
 	for _, m := range ms {
 		out = append(out, sectionEntry{
 			Name:    m.Name,
-			Scope:   scopeOf(m),
+			Scope:   scopeName(m.ClusterID),
 			By:      string(m.WrittenBy),
 			Updated: m.UpdatedAt.Local().Format(time.DateOnly),
 			Body:    m.Body,
@@ -81,9 +112,9 @@ func entries(ms []Memory) []sectionEntry {
 	return out
 }
 
-// scopeOf is who sees m.
-func scopeOf(m Memory) string {
-	if m.ClusterID == nil {
+// scopeName is a scope as the section names it.
+func scopeName(cluster *apimeta.ClusterID) string {
+	if cluster == nil {
 		return "everywhere"
 	}
 	return "cluster"

@@ -8,7 +8,7 @@
 ## Memory
 
 ```json
-{"memories":[{"body":"Never restart payments pods between 09:00 and 11:00 UTC.","by":"user","name":"deploy-window","scope":"cluster","updated":"2026-02-02"},{"body":"Istio 1.24 serves both the v1 and v1beta1 VirtualService APIs.","by":"model","name":"istio-apis","scope":"everywhere","updated":"2026-01-20"}],"today":"2026-03-15"}
+{"instructions":[{"body":"Keep answers brief.","scope":"everywhere"},{"body":"This is production: say so before any change.","scope":"cluster"}],"memories":[{"body":"Never restart payments pods between 09:00 and 11:00 UTC.","by":"user","name":"deploy-window","scope":"cluster","updated":"2026-02-02"},{"body":"Istio 1.24 serves both the v1 and v1beta1 VirtualService APIs.","by":"model","name":"istio-apis","scope":"everywhere","updated":"2026-01-20"}],"today":"2026-03-15"}
 ```
 
 ## Workspace

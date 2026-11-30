@@ -23,7 +23,11 @@ import (
 )
 
 type sectionJSON struct {
-	Today    string `json:"today"`
+	Today        string `json:"today"`
+	Instructions []struct {
+		Scope string `json:"scope"`
+		Body  string `json:"body"`
+	} `json:"instructions"`
 	Memories []struct {
 		Name    string `json:"name"`
 		Scope   string `json:"scope"`
@@ -98,6 +102,38 @@ func TestTheSectionNeverFlagsARebuild(t *testing.T) {
 
 	raw, _ := h.section(t)
 	assert.NotContains(t, string(raw), "rebuilt")
+}
+
+// The section carries every cluster's instructions, then the cluster's, and
+// leaves a scope with none out; another cluster's never reach it.
+func TestTheSectionCarriesTheInstructionsEveryClustersFirst(t *testing.T) {
+	h := newHarness(t)
+	raw, _ := h.section(t)
+	assert.NotContains(t, string(raw), "instructions", "none written")
+
+	require.NoError(t, h.svc.SetInstructions(t.Context(), new(clusterA), "This is production."))
+	require.NoError(t, h.svc.SetInstructions(t.Context(), new(clusterB), "This is staging."))
+	_, s := h.section(t)
+	require.Len(t, s.Instructions, 1)
+	assert.Equal(t, "cluster", s.Instructions[0].Scope)
+	assert.Equal(t, "This is production.", s.Instructions[0].Body)
+
+	require.NoError(t, h.svc.SetInstructions(t.Context(), nil, "Keep answers brief."))
+	_, s = h.section(t)
+	require.Len(t, s.Instructions, 2)
+	assert.Equal(t, "everywhere", s.Instructions[0].Scope)
+	assert.Equal(t, "Keep answers brief.", s.Instructions[0].Body)
+	assert.Equal(t, "This is production.", s.Instructions[1].Body)
+}
+
+// Instructions that cannot be read make the whole section unavailable, never
+// a section that silently lacks them.
+func TestUnreadableInstructionsMakeTheSectionUnavailable(t *testing.T) {
+	h := newHarness(t)
+	exec(t, h.db, `DROP TABLE memory_instructions`)
+
+	_, s := h.section(t)
+	assert.True(t, s.Unavailable)
 }
 
 func TestAnUnreadableSectionSaysSo(t *testing.T) {

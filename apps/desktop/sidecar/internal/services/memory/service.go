@@ -116,7 +116,8 @@ type Service interface {
 	GetInstructions(ctx context.Context, cluster *apimeta.ClusterID) (string, error)
 	SetInstructions(ctx context.Context, cluster *apimeta.ClusterID, body string) error
 
-	// Section is every note cluster sees, whole, for its chats' context block.
+	// Section is the instructions and every note cluster sees, whole, for its
+	// chats' context block.
 	Section(ctx context.Context, cluster apimeta.ClusterID) json.RawMessage
 }
 
