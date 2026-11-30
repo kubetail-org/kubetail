@@ -1085,7 +1085,8 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 			reason TEXT, removed INT);
 		CREATE TABLE container_status_history(pod_uid TEXT, name TEXT, seq INT, at INT,
 			state TEXT, reason TEXT, exit_code INT, ready INT, restarts INT, last_reason TEXT,
-			last_exit_code INT, running_image TEXT, image_id TEXT, container_id TEXT);
+			last_exit_code INT, last_started_at INT, last_finished_at INT, running_image TEXT, image_id TEXT,
+			container_id TEXT);
 		CREATE TABLE phase_history(uid TEXT, seq INT, at INT, phase TEXT);
 		CREATE TABLE spec_changes(uid TEXT, seq INT, at INT, written_at INT, relisted INT,
 			changes TEXT, truncated INT);

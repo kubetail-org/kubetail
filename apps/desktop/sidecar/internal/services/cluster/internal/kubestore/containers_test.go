@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -388,5 +389,30 @@ func flipStatus(u *unstructured.Unstructured, ready bool) {
 		api["state"] = map[string]any{"running": map[string]any{"startedAt": "2026-09-27T10:00:00Z"}}
 	} else {
 		api["state"] = map[string]any{"waiting": map[string]any{"reason": "CrashLoopBackOff"}}
+	}
+}
+
+// A last instance's times are read in millis, and one missing or unparsable is none.
+func TestALastRunsTimesAreReadInMillis(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		value any
+		want  *int64
+	}{
+		"a time":       {at.Format(time.RFC3339), new(at.UnixMilli())},
+		"missing":      {nil, nil},
+		"unparsable":   {"yesterday", nil},
+		"not a string": {int64(5), nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			status := map[string]any{"lastState": map[string]any{"terminated": map[string]any{}}}
+			if c.value != nil {
+				status["lastState"].(map[string]any)["terminated"].(map[string]any)["startedAt"] = c.value
+			}
+			assert.Equal(t, c.want, nestedMillisPtr(status, "lastState", "terminated", "startedAt"))
+		})
 	}
 }
