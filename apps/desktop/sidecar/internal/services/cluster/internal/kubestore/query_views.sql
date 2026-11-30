@@ -164,30 +164,39 @@ WITH RECURSIVE up(uid, ancestor_uid, depth) AS (
 SELECT uid, ancestor_uid, depth FROM up;
 
 -- related's owner walk, which the prompt does not list. Each object, live or deleted, beside
--- itself (depth 0) and each owner up its chain: a step reads the owner's row in objects or in
--- deleted_objects, so the chain ends at the first owner in neither, or at depth 8, so an owner
--- cycle ends. The walk is a correlated subquery, not a recursive view, so a query's uid
--- reaches it: SQLite pushes no filter into a recursive CTE, which would walk every object.
+-- itself (depth 0) and each owner up its chain. A live object's owners are its ownerReferences
+-- and its controller, which outlives the owner's delete; a deleted object keeps its controller
+-- alone. A chain ends at the first owner in neither objects nor deleted_objects, or at depth 8,
+-- so an owner cycle ends. The walk is a correlated subquery, not a recursive view, so a query's
+-- uid reaches it: SQLite pushes no filter into a recursive CTE, which would walk every object.
 CREATE TEMP VIEW owner_chain AS
 SELECT s.uid, c.value ->> 0 AS depth, c.value ->> 1 AS owner_uid
-FROM (SELECT uid, owner_uid FROM main.objects
-      UNION ALL SELECT uid, owner_uid FROM main.deleted_objects) s,
+FROM (SELECT uid FROM main.objects UNION ALL SELECT uid FROM main.deleted_objects) s,
      json_each((
-       WITH RECURSIVE up(uid, depth, next_uid) AS (
-         SELECT s.uid, 0, s.owner_uid
-         UNION ALL
-         SELECT up.next_uid, up.depth + 1, coalesce(o.owner_uid, d.owner_uid)
-         FROM up
-         LEFT JOIN main.objects o ON o.uid = up.next_uid
-         LEFT JOIN main.deleted_objects d ON d.uid = up.next_uid
-         WHERE up.depth < 8 AND (o.uid IS NOT NULL OR d.uid IS NOT NULL))
-       SELECT json_group_array(json_array(depth, uid)) FROM up)) c;
+       WITH RECURSIVE up(uid, depth) AS (
+         SELECT s.uid, 0
+         UNION
+         SELECT r.owner_uid, up.depth + 1
+         FROM up JOIN main.owner_refs r ON r.child_uid = up.uid
+         WHERE up.depth < 8
+         UNION
+         SELECT o.owner_uid, up.depth + 1
+         FROM up JOIN main.objects o ON o.uid = up.uid
+         WHERE up.depth < 8 AND o.owner_uid IS NOT NULL
+         UNION
+         SELECT d.owner_uid, up.depth + 1
+         FROM up JOIN main.deleted_objects d ON d.uid = up.uid
+         WHERE up.depth < 8 AND d.owner_uid IS NOT NULL)
+       SELECT json_group_array(json_array(depth, uid)) FROM up
+       WHERE depth = 0
+          OR uid IN (SELECT uid FROM main.objects)
+          OR uid IN (SELECT uid FROM main.deleted_objects))) c;
 
 -- Each object an object depends on now, by the links the cache holds today: itself, its
 -- owners, what it or a live owner names (refs), a deleted object of a name it names
 -- (ref-by-name: a candidate, since a name is reused), for a live Pod each selector that
 -- selects it, and for a Pod its node, or each Node of its node name while it lived when there
--- are several (node-by-name). Distinct rows.
+-- are several or one a relist found missing (node-by-name). Distinct rows.
 CREATE TEMP VIEW related AS
 SELECT uid, CASE depth WHEN 0 THEN 'self' ELSE 'owner' END AS relation, owner_uid AS related_uid
 FROM owner_chain
@@ -206,14 +215,17 @@ UNION
 SELECT s.uid, 'selector', s.selector_uid FROM selects s
 UNION
 SELECT p.uid,
-       CASE WHEN (SELECT count(*) FROM (
+       CASE WHEN NOT EXISTS (SELECT 1 FROM main.deleted_objects WHERE uid = n.uid AND relisted = 1)
+                 AND (SELECT count(*) FROM (
                     SELECT uid, created_at FROM main.objects
                     WHERE api_version = 'v1' AND kind = 'Node' AND namespace = '' AND name = p.node_name
                     UNION ALL
                     SELECT uid, created_at FROM main.deleted_objects
                     WHERE api_version = 'v1' AND kind = 'Node' AND namespace = '' AND name = p.node_name) c
-                  WHERE c.created_at <= coalesce((SELECT at FROM main.deleted_objects WHERE uid = p.uid), c.created_at)
-                    AND coalesce((SELECT at FROM main.deleted_objects WHERE uid = c.uid), p.created_at) >= p.created_at) = 1
+                  WHERE c.created_at <= coalesce((SELECT CASE relisted WHEN 0 THEN at END
+                                                  FROM main.deleted_objects WHERE uid = p.uid), c.created_at)
+                    AND coalesce((SELECT CASE relisted WHEN 0 THEN at END
+                                  FROM main.deleted_objects WHERE uid = c.uid), p.created_at) >= p.created_at) = 1
             THEN 'node' ELSE 'node-by-name' END,
        n.uid
 FROM (SELECT uid, api_version, kind, node_name, created_at FROM main.objects
@@ -221,12 +233,15 @@ FROM (SELECT uid, api_version, kind, node_name, created_at FROM main.objects
 JOIN (SELECT uid, api_version, kind, namespace, name, created_at FROM main.objects
       UNION ALL SELECT uid, api_version, kind, namespace, name, created_at FROM main.deleted_objects) n
   ON n.api_version = 'v1' AND n.kind = 'Node' AND n.namespace = '' AND n.name = p.node_name
--- A Node of the name counts only while its life overlaps the Pod's, each life ending at its
--- deleted_objects row's at: a name is given to a new Node once the old one is deleted. The
--- count says whether that leaves one.
+-- A Node of the name counts only while its life overlaps the Pod's: a name is given to a new
+-- Node once the old one is deleted. A life ends at its deleted_objects row's at, unless a relist
+-- found it missing: the cluster may still have it, so its end is unknown and it stays a
+-- candidate. The count says whether that leaves one.
 WHERE p.api_version = 'v1' AND p.kind = 'Pod'
-  AND n.created_at <= coalesce((SELECT at FROM main.deleted_objects WHERE uid = p.uid), n.created_at)
-  AND coalesce((SELECT at FROM main.deleted_objects WHERE uid = n.uid), p.created_at) >= p.created_at;
+  AND n.created_at <= coalesce((SELECT CASE relisted WHEN 0 THEN at END
+                                FROM main.deleted_objects WHERE uid = p.uid), n.created_at)
+  AND coalesce((SELECT CASE relisted WHEN 0 THEN at END
+                FROM main.deleted_objects WHERE uid = n.uid), p.created_at) >= p.created_at;
 
 -- rowid is the table's, which events_fts is keyed by.
 CREATE TEMP VIEW events AS
