@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster/internal/kubeconn"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster/internal/kubestore"
 )
 
@@ -213,32 +214,25 @@ func TestASettledSweepReportsAConnectionThatStartedAnsweringAsAnotherCluster(t *
 	awaitReason(t, svc, 1, ReasonIdentityMismatch)
 }
 
+// The feed publishes every pass, changed or not, so a frame that repeats what the cache already
+// reports must not wake it. The decision is asked directly: a frame that wakes nothing leaves no
+// signal to wait on.
 func TestALostConnectionReportedOnceIsNotWokenAgain(t *testing.T) {
 	t.Parallel()
 
-	cluster := newFakeCluster(t)
-	cluster.serve("v1", listable("Pod", "pods", true))
-	svc, pool := newTestService(t)
-	pool.lease("prod").connect(t, cluster, "uid-1")
-	start(t, svc)
-	svc.TrackDiscovery(1, testParams)
-	awaitDiscovered(t, svc, 1)
+	svc, _ := newTestService(t)
+	sess := newSession(svc, 1, testParams)
+	sess.discoveryState, sess.hasDiscoveryState = DiscoveryState{Reason: ReasonNoConnection}, true
+	sess.waitingOn(probeGateKey(nameResources), ReasonNoConnection)
+	sess.waitingOn(kindGateKey(idOf(podKind)), ReasonNoConnection)
 
-	pool.lease("prod").drop()
-	awaitReason(t, svc, 1, ReasonNoConnection)
+	assert.False(t, sess.needsWake(kubeconn.ErrNoConnection),
+		"a cache woken by a refusal it already reports")
 
-	// The feed publishes every pass, not only the ones that changed something. A verdict
-	// that already names the connection is not news, and re-waking on each frame would be
-	// the poll a suspended sweep exists to avoid. One dial per frame is the wake loop
-	// looking; a further one is a run it woke — so the baseline is the point the cache has
-	// stopped dialing, not the point one probe committed.
-	lease := pool.lease("prod")
-	awaitDialsQuiet(t, lease)
-	lease.drop()
-
-	lease.dialed.Await(t, "the wake loop to look at the frame")
-	testutil.NoRecv(t, lease.dialed.Chan(), quietWindow,
-		"a sweep re-woken by a connection whose verdict is already reported")
+	// A run that has not answered yet may record any cause, so the same refusal is news to it.
+	sess.setWaiting(probeGateKey(nameAPIGroups))
+	assert.True(t, sess.needsWake(kubeconn.ErrNoConnection),
+		"a run at the gate with no answer is woken")
 }
 
 func TestAKindParkedAtTheGateReportsWhyItWaits(t *testing.T) {
