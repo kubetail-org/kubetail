@@ -75,8 +75,7 @@ INSERT INTO cluster_meta (key, value) VALUES ('seq', '0');
 --   Job         ready: 1 if Complete=True else 0, of 1
 --
 -- owner_uid is the object's controller owner, from its own metadata.ownerReferences, NULL for
--- none. It is the object's own column, not an owner_refs row, so it outlives the owner's
--- delete, which takes the edges into the owner.
+-- none, and deleted_objects keeps it when the object goes.
 --
 -- raw_json is the full object, zlib-compressed (kubestore's compressRaw /
 -- decompressRaw), so a BLOB. The format is self-identifying — a zlib stream begins

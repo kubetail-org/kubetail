@@ -100,14 +100,15 @@ refs            uid, path, to_group, to_kind, to_namespace, to_name, key, option
 ```
 
 A deleted object leaves a `deleted_objects` row, and its history stays under its uid until the
-row goes: at the first history sweep past 30 days, or once the newest 15,000 have passed it. The
-history sweep runs when the cache opens and hourly while it is open. `deleted_at` is when the
-object left the cache. `relisted` 1 is an object a relist found missing, at some time since the
-kind was last listed, or one whose body the cache could not read, so the cluster may still have
-it. A watch delete that follows sets it to 0 and keeps `deleted_at`, so the cluster's delete can
-come after it. `owner_uid`, in both views, is the object's controller read off its own row, so a Pod still names
-a ReplicaSet deleted before it. Only an object with no controller owner keeps its last `body`, and
-the oldest are dropped past a 64 MiB budget.
+row goes: at the first history sweep past 30 days, or once the newest 14,000 have passed it. The
+history sweep runs when the cache opens and hourly while it is open. `deleted_at` is when the object
+left the cache. `relisted` 1 is an object a relist found missing, at some time since the kind was
+last listed, or one whose body the cache could not read, so the cluster may still have it. A watch
+delete that follows sets it to 0 and keeps `deleted_at`, so the cluster's delete can come after it.
+`owner_uid`, in both views, is the object's controller read off its own row, so a Pod still names a
+ReplicaSet deleted before it. A deleted object keeps its `labels`, `refs`, `owners` and `ancestors`
+rows as they stood, and `selects` pairs only a live selector with a live Pod. Only an object with no
+controller owner keeps its last `body`, and the oldest are dropped past a 64 MiB budget.
 
 `changed_at` is when the cache last saw the object change: the store keeps it with the write
 position, and a relist that finds the object unchanged leaves it. An object unchanged since the
@@ -232,19 +233,19 @@ aged cache of 300,000 histories, 100,000 per table, each one row older than the 
 nothing can go (`BenchmarkTrimHistory`): the age limit, 250 ms; the row limit, 490 ms. They run
 once an hour.
 
-A deleted object takes, with its history and their indexes, about 6,800 bytes for a Pod that was
-scheduled, ran and terminated (`podLife`), 5,800 for one whose status flipped between running and
-waiting seven times, and 1,230 for a top-level Deployment with its body
-(`BenchmarkTrimDeletedObjects`, written through the store's own paths, with 36-character uids as
-a cluster's are, and without the deletes log, which the janitor empties within the hour). A mix
-of nine Pods to one top-level object is about 6,280 bytes, so 20,000 would take 126 MB, over 5%
-of the 2 GiB `SizeLimit`; the default of 15,000 is about 94 MB. One run of the limits on deleted
-objects over 15,000 of them with nothing to trim takes 7 ms, one that trims a batch of 1,000 with
-ten history rows each 40 ms, and one that drops 1,024 bodies of 64 KiB past the body budget, a
-batch of 1,000 to a statement, 32 ms. A relist prune of 500 Pods (`BenchmarkPruneAPodPage`) takes
-23 ms. A `ClearKind` of a kind with no rows beside 15,000 deleted Pods takes 7 ms
-(`BenchmarkClearAKindBesideDeletedObjects`): it scans `deleted_objects` for the kind, which an
-index would spare at the cost of a write on every delete.
+A deleted object takes, with its history, its links and their indexes, about 8,090 bytes for a Pod
+that was scheduled, ran and terminated (`podLife`), 7,070 for one whose status flipped between
+running and waiting seven times, and 2,500 for a top-level Deployment with its body
+(`BenchmarkTrimDeletedObjects`, written through the store's own paths, with 36-character uids as a
+cluster's are, and without the deletes log, which the janitor empties within the hour). A mix of
+nine Pods to one top-level object is about 7,530 bytes, so 15,000 would take 113 MB, over 5% of the
+2 GiB `SizeLimit`; the default of 14,000 is about 105 MB. One run of the limits on deleted objects
+over 15,000 of them with nothing to trim takes 7 ms, one that trims a batch of 1,000 with ten
+history rows each 40 ms, and one that drops 1,024 bodies of 64 KiB past the body budget, a batch of
+1,000 to a statement, 32 ms. A relist prune of 500 Pods (`BenchmarkPruneAPodPage`) takes 23 ms. A
+`ClearKind` of a kind with no rows beside 15,000 deleted Pods takes 7 ms
+(`BenchmarkClearAKindBesideDeletedObjects`): it scans `deleted_objects` for the kind, which an index
+would spare at the cost of a write on every delete.
 
 `selects` and `refs` were measured on a synthetic cache of 10,000 Pods and 2,000 selectors of two terms in 50
 namespaces, each Pod making five references to 2,000 ConfigMaps and Secrets of which half exist

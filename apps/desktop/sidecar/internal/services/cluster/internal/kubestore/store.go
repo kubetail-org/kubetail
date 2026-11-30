@@ -596,9 +596,8 @@ func (s *Store) ClearKind(ctx context.Context, k Kind) error {
 		} else {
 			// owner_refs by child_uid only: an edge is extracted from the CHILD's
 			// ownerReferences, so a retained child's edge into a cleared owner is still what
-			// that child says, and only rewriting the child could put it back. Traversals
-			// join against objects, where a missing owner reads the same as one whose kind
-			// is not mirrored at all.
+			// that child says, and only rewriting the child could put it back. A missing owner
+			// reads the same as one whose kind is not mirrored at all.
 			if err := logDeletes(ctx, st, stmtLogClearObjectsOfKind, stamp, k.APIVersion, k.Kind); err != nil {
 				return fmt.Errorf("log rows: %w", err)
 			}

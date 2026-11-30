@@ -1045,6 +1045,15 @@ func TestTheSelectsViewMatchesPods(t *testing.T) {
 
 	one := query(t, s, `SELECT selector_uid FROM selects WHERE uid = 'web-3'`)
 	assert.Equal(t, [][]any{{"svc-other"}}, one.Rows)
+
+	// A deleted selector, and a deleted Pod, keep their rows and select nothing.
+	require.NoError(t, s.ApplyChange(ctx, serviceKind, watch.Deleted,
+		selecting(serviceKind, "svc-other", "other", map[string]any{"selector": map[string]any{"app": "web"}})))
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Deleted,
+		labeledPod("web-2", "prod", map[string]any{"app": "web"})))
+	require.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM selectors WHERE uid = 'svc-other'`))
+	require.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM labels WHERE uid = 'web-2'`))
+	assert.Empty(t, query(t, s, `SELECT * FROM selects WHERE selector_uid = 'svc-other' OR uid = 'web-2'`).Rows)
 }
 
 func TestTheRefsViewResolvesTargets(t *testing.T) {

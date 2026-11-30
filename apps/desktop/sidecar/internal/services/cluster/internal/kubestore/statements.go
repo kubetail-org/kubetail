@@ -53,11 +53,9 @@ const (
 	// The per-object cascade: one point delete per side table.
 	stmtDeleteLabelsOfObject
 	stmtDeleteOwnerRefsOfChild
-	stmtDeleteOwnerRefsOwnedBy
 	// The same three over the uid list a sweep returned.
 	stmtDeleteLabelsOfObjects
 	stmtDeleteOwnerRefsOfChildren
-	stmtDeleteOwnerRefsOwnedByAny
 	// Each history's rows of a uid list.
 	stmtDeletePhaseHistoryOfObjects
 	stmtDeleteConditionHistoryOfObjects
@@ -285,11 +283,9 @@ var statements = []sqlstmt.Statement{
 
 	stmtDeleteLabelsOfObject:   sqlstmt.OnWriter(`DELETE FROM labels WHERE uid=?`),
 	stmtDeleteOwnerRefsOfChild: sqlstmt.OnWriter(`DELETE FROM owner_refs WHERE child_uid=?`),
-	stmtDeleteOwnerRefsOwnedBy: sqlstmt.OnWriter(`DELETE FROM owner_refs WHERE owner_uid=?`),
 
 	stmtDeleteLabelsOfObjects:              sqlstmt.OnWriter(`DELETE FROM labels WHERE uid IN (SELECT value FROM json_each(?))`),
 	stmtDeleteOwnerRefsOfChildren:          sqlstmt.OnWriter(`DELETE FROM owner_refs WHERE child_uid IN (SELECT value FROM json_each(?))`),
-	stmtDeleteOwnerRefsOwnedByAny:          sqlstmt.OnWriter(`DELETE FROM owner_refs WHERE owner_uid IN (SELECT value FROM json_each(?))`),
 	stmtDeletePhaseHistoryOfObjects:        sqlstmt.OnWriter(`DELETE FROM phase_history WHERE uid IN (SELECT value FROM json_each(?))`),
 	stmtDeleteConditionHistoryOfObjects:    sqlstmt.OnWriter(`DELETE FROM condition_history WHERE uid IN (SELECT value FROM json_each(?))`),
 	stmtDeleteContainerStatusHistoryOfPods: sqlstmt.OnWriter(`DELETE FROM container_status_history WHERE pod_uid IN (SELECT value FROM json_each(?))`),
@@ -352,12 +348,12 @@ var statements = []sqlstmt.Statement{
 		WITH c(v) AS MATERIALIZED (SELECT value FROM json_each(?2))
 		SELECT ?1, v ->> 'type', v ->> 'status', v ->> 'reason', v ->> 'transitioned_at' FROM c`),
 
-	stmtClearOwnerRefsOfKind:              sqlstmt.OnWriter(`DELETE FROM owner_refs WHERE child_uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
-	stmtClearLabelsOfKind:                 sqlstmt.OnWriter(`DELETE FROM labels WHERE uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
+	stmtClearOwnerRefsOfKind:              sqlstmt.OnWriter(`DELETE FROM owner_refs WHERE child_uid IN ` + uidsOfKind),
+	stmtClearLabelsOfKind:                 sqlstmt.OnWriter(`DELETE FROM labels WHERE uid IN ` + uidsOfKind),
 	stmtClearContainersOfKind:             sqlstmt.OnWriter(`DELETE FROM containers WHERE pod_uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
-	stmtClearRefsOfKind:                   sqlstmt.OnWriter(`DELETE FROM refs WHERE uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
-	stmtClearSelectorsOfKind:              sqlstmt.OnWriter(`DELETE FROM selectors WHERE uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
-	stmtClearSelectorTermsOfKind:          sqlstmt.OnWriter(`DELETE FROM selector_terms WHERE uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
+	stmtClearRefsOfKind:                   sqlstmt.OnWriter(`DELETE FROM refs WHERE uid IN ` + uidsOfKind),
+	stmtClearSelectorsOfKind:              sqlstmt.OnWriter(`DELETE FROM selectors WHERE uid IN ` + uidsOfKind),
+	stmtClearSelectorTermsOfKind:          sqlstmt.OnWriter(`DELETE FROM selector_terms WHERE uid IN ` + uidsOfKind),
 	stmtClearPhaseHistoryOfKind:           sqlstmt.OnWriter(`DELETE FROM phase_history WHERE uid IN ` + uidsOfKind),
 	stmtClearConditionsOfKind:             sqlstmt.OnWriter(`DELETE FROM conditions WHERE uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
 	stmtClearConditionHistoryOfKind:       sqlstmt.OnWriter(`DELETE FROM condition_history WHERE uid IN ` + uidsOfKind),
@@ -535,8 +531,8 @@ var statements = []sqlstmt.Statement{
 		  AND seq > ? ORDER BY seq, uid`),
 }
 
-// uidsOfKind is every uid of the kind ?1, ?2 the cache holds a history for: its live objects'
-// and its deleted ones'.
+// uidsOfKind is every uid of the kind ?1, ?2 the cache holds a history or links for: its live
+// objects' and its deleted ones'.
 const uidsOfKind = `(
 	SELECT uid FROM objects WHERE api_version = ?1 AND kind = ?2
 	UNION ALL SELECT uid FROM deleted_objects WHERE api_version = ?1 AND kind = ?2)`

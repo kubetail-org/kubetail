@@ -149,8 +149,10 @@ One SQLite file per cache behind a refcounted `Manager`. → [ADR](../../../../d
 - Every statement is in `statements.go`, no `OnBoth`. → [ADR](../../../../docs/adr/2026-09-02-kubestore-sql-discipline.md).
 - **Every SQLite file is owner-only** (umask 0o077, `sqlitepool.OpenWriter` chmods). → [ADR](../../../../docs/adr/2026-09-02-windows-cache-files-rely-on-the-profile-acl.md).
 - **History rows are written before the object row and its side tables**: each history statement
-  finds a change by comparing with the rows those steps overwrite. A new history table needs an
-  entry in `cascadeTables`, in `ClearKind` and in the janitor's sweep. → [ADR](../../../../docs/adr/2026-11-30-record-phase-condition-and-container-history-in-place-of-a-status-summary.md).
+  finds a change by comparing with the rows those steps overwrite. **A deleted object keeps its
+  history and its links** (`historyTables`, `linkTables`) until its `deleted_objects` row goes;
+  `cascadeTables` clears only what it is now. A new side table joins one of the three lists and
+  `ClearKind`, for the kind's live and deleted objects. → [ADR](../../../../docs/adr/2026-11-30-record-phase-condition-and-container-history-in-place-of-a-status-summary.md).
 - One janitor per file. → [ADR](../../../../docs/adr/2026-09-02-kubestore-janitor.md).
 - `Retention.SizeLimit` caps the three files summed. → [ADR](../../../../docs/adr/2026-09-03-bound-the-cache-by-total-size.md).
 - **A redacted value is stored as a fingerprint** of the install's key (`fingerprint.go`), or `[redacted]` with no

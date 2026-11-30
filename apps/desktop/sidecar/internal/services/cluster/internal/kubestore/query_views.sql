@@ -49,6 +49,7 @@ SELECT d.uid,
        body(d.raw_json) AS body
 FROM main.deleted_objects d;
 
+-- A deleted object keeps its labels, refs and owners as they stood when it went.
 CREATE TEMP VIEW labels AS
 SELECT uid, key, value FROM main.labels;
 
@@ -58,14 +59,16 @@ SELECT pod_uid, name, init, position, sidecar, image, image_id, container_id, re
        cpu_request, cpu_limit, memory_request, memory_limit
 FROM main.containers;
 
--- Each selector beside each Pod of its namespace for which no term fails. A NotIn or
--- DoesNotExist term passes a Pod without the key, as apimachinery's does.
+-- Each live selector beside each live Pod of its namespace for which no term fails: a deleted
+-- object's selector is kept, and selects nothing now. A NotIn or DoesNotExist term passes a
+-- Pod without the key, as apimachinery's does.
 CREATE TEMP VIEW selects AS
 SELECT s.uid AS selector_uid, p.uid
 FROM main.selectors s
 JOIN main.objects p
   ON p.namespace = s.namespace AND p.api_version = 'v1' AND p.kind = 'Pod'
-WHERE NOT EXISTS (
+WHERE EXISTS (SELECT 1 FROM main.objects o WHERE o.uid = s.uid)
+  AND NOT EXISTS (
   SELECT 1 FROM main.selector_terms t
   WHERE t.uid = s.uid
     AND CASE t.op

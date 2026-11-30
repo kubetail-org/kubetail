@@ -424,34 +424,46 @@ func reviveObject(ctx context.Context, st stmts, uid string) error {
 	if err != nil || n == 0 {
 		return err
 	}
-	return deleteHistories(ctx, st, []string{uid})
+	return deleteKeptRows(ctx, st, []string{uid})
 }
 
-// cascadeTables are the tables of an object's current state, as the pair of statements that
-// clears one. Every deleter walks this list before the objects row, so it lives here once and
-// no deleter can silently skip a table. The histories are not among them: see historyTables.
-//
-// owner_refs appears TWICE on purpose: a deleted object is both a child (references
-// out) and an owner (its children's references in), and with orphan deletion the
-// children outlive it, so inbound edges left behind point at a uid that is gone.
+// cascadeTables are the tables of what an object is now, as the pair of statements that clears
+// one. Every deleter walks this list before the objects row, so it lives here once and no
+// deleter can silently skip a table. A deleted object keeps its history (historyTables) and
+// its links (linkTables).
 var cascadeTables = []struct {
 	// byUID deletes one object's rows; byUIDs deletes every row of a bound uid list.
 	byUID, byUIDs stmtID
 }{
-	{stmtDeleteLabelsOfObject, stmtDeleteLabelsOfObjects},
 	{stmtDeleteContainersOfPod, stmtDeleteContainersOfPods},
-	{stmtDeleteRefsOfObject, stmtDeleteRefsOfObjects},
-	{stmtDeleteSelectorOfObject, stmtDeleteSelectorsOfObjects},
-	{stmtDeleteSelectorTermsOfObject, stmtDeleteSelectorTermsOfObjects},
-	{stmtDeleteOwnerRefsOfChild, stmtDeleteOwnerRefsOfChildren},
-	{stmtDeleteOwnerRefsOwnedBy, stmtDeleteOwnerRefsOwnedByAny},
 	{stmtDeleteConditionsOfObject, stmtDeleteConditionsOfObjects},
+}
+
+// linkTables are the tables of an object's links, each by the statement that deletes a bound
+// uid list's rows. A deleted object keeps them as they stood, so what it named, what selected
+// it and what owned it stay readable: they go with its deleted_objects row, as its history
+// does. An edge into an owner is its child's, and goes only with the child's rows.
+var linkTables = []stmtID{
+	stmtDeleteLabelsOfObjects,
+	stmtDeleteRefsOfObjects,
+	stmtDeleteSelectorsOfObjects,
+	stmtDeleteSelectorTermsOfObjects,
+	stmtDeleteOwnerRefsOfChildren,
+}
+
+// deleteKeptRows deletes what each uid in uids kept beside its deleted_objects row: its history
+// and its links.
+func deleteKeptRows(ctx context.Context, st stmts, uids []string) error {
+	if err := deleteHistories(ctx, st, uids); err != nil {
+		return err
+	}
+	return deleteByUIDs(ctx, st, linkTables, uids)
 }
 
 // deletedBodyMaxBytes is the largest body, compressed, a deleted top-level object keeps.
 const deletedBodyMaxBytes = 64 << 10
 
-// deleteObjectRow removes one object and its edges, leaving its deleted_objects row; the
+// deleteObjectRow removes one object and what it is now, leaving its deleted_objects row; the
 // objects delete fires the kind_counts trigger, keeping the per-kind tally exact. A delete of
 // an object the cache does not hold live, such as a replay or one a relist pruned, confirms
 // the prune and touches nothing else: a live child's edge to it is its own.
@@ -477,7 +489,7 @@ func deleteObjectRow(ctx context.Context, st stmts, uid string, stamp writeStamp
 }
 
 // sweepObjects is the relist prune: it deletes one kind's objects left behind by the
-// mark, plus their edges, leaving their deleted_objects rows, and returns how many objects
+// mark, plus what each is now, leaving their deleted_objects rows, and returns how many objects
 // went.
 //
 // The prune's predicate is evaluated once, by the statement that records the deleted objects:

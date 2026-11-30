@@ -69,7 +69,7 @@ const gib = 1 << 30
 var DefaultRetention = Retention{
 	HistoryTTL:            30 * 24 * time.Hour,
 	HistoryMaxRows:        100,
-	DeletedObjectsMax:     15_000,
+	DeletedObjectsMax:     14_000,
 	DeletedBodiesMaxBytes: 64 << 20,
 	HistorySweepInterval:  time.Hour,
 	DeletesTTL:            time.Hour,
@@ -197,7 +197,7 @@ func trimDeletedBodies(ctx context.Context, f *file, maxBytes int64, batch int) 
 }
 
 // trimDeletedObjectsBy runs one limit's statement on args and a batch size, which deletes at
-// most batch rows and returns their uids, and deletes those uids' history in the same
+// most batch rows and returns their uids, and deletes what those uids kept in the same
 // transaction, until a batch comes back short.
 func trimDeletedObjectsBy(ctx context.Context, f *file, batch int, id stmtID, args ...any) error {
 	args = append(args, batch)
@@ -209,7 +209,7 @@ func trimDeletedObjectsBy(ctx context.Context, f *file, batch int, id stmtID, ar
 				return err
 			}
 			n = len(uids)
-			return deleteHistories(ctx, st, uids)
+			return deleteKeptRows(ctx, st, uids)
 		})
 		if err != nil || n < batch {
 			return err

@@ -960,6 +960,22 @@ func addDeletedObject(t *testing.T, s *Store, uid string, seq, at int64, bodyByt
 		VALUES (?1, 'v1', 'Pod', 'prod', ?1, 0, ?2, ?3, 0, ?4)`, uid, seq, at, body)
 	require.NoError(t, err)
 	addPhaseRow(t, s, uid, seq-1, at, "Running")
+	addLinks(t, s, uid)
+}
+
+// addLinks writes one row of each link table for uid, as a deleted object keeps them, and a
+// live child's edge into it.
+func addLinks(t *testing.T, s *Store, uid string) {
+	t.Helper()
+	_, err := db(t, s).ExecContext(context.Background(), `
+		INSERT INTO labels (uid, key, value) VALUES (?1, 'app', 'api');
+		INSERT INTO refs (uid, path, to_group, to_kind, to_namespace, to_name, optional)
+		VALUES (?1, '$.spec.volumes[0].configMap.name', '', 'ConfigMap', 'prod', 'cfg', 0);
+		INSERT INTO selectors (uid, namespace) VALUES (?1, 'prod');
+		INSERT INTO selector_terms (uid, term, key, op, vals) VALUES (?1, 0, 'app', 'In', '["api"]');
+		INSERT INTO owner_refs (child_uid, owner_uid, is_controller) VALUES (?1, 'rs-' || ?1, 1);
+		INSERT INTO owner_refs (child_uid, owner_uid, is_controller) VALUES ('child-of-' || ?1, ?1, 0)`, uid)
+	require.NoError(t, err)
 }
 
 // deletedUIDs is every uid deleted_objects holds, by seq, and whether its body is kept.
@@ -984,6 +1000,17 @@ func TestTheAgeLimitTakesADeletedObjectWithItsHistory(t *testing.T) {
 
 	assert.Equal(t, [][]any{{"fresh", int64(0)}}, deletedUIDs(t, s))
 	assert.Equal(t, map[string][]int64{"fresh": {39}}, phaseSeqs(t, s))
+	for _, uid := range []string{"old-1", "old-2", "old-3", "fresh"} {
+		for table, n := range rowsByTable(t, s, linkColumns, uid) {
+			if uid == "fresh" {
+				assert.Equal(t, 1, n, "%s of %s", table, uid)
+			} else {
+				assert.Zero(t, n, "%s of %s", table, uid)
+			}
+		}
+	}
+	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM owner_refs WHERE owner_uid = 'old-1'`),
+		"an edge into a trimmed owner is its live child's")
 }
 
 // Past DeletedObjectsMax the oldest rows by seq go, with their history.

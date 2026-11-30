@@ -138,6 +138,11 @@ var historyColumns = map[string]string{
 	"container_status_history": "pod_uid",
 }
 
+// linkColumns names each link table's uid column, for rowsByTable.
+var linkColumns = map[string]string{
+	"labels": "uid", "refs": "uid", "selectors": "uid", "selector_terms": "uid", "owner_refs": "child_uid",
+}
+
 // rowsByTable counts uid's rows in each table of tables, which names each by its uid column.
 func rowsByTable(t *testing.T, s *Store, tables map[string]string, uid string) map[string]int {
 	t.Helper()
@@ -164,9 +169,9 @@ func requireHistoryReachable(t *testing.T, s *Store) {
 func TestADeletedObjectKeepsItsHistory(t *testing.T) {
 	t.Parallel()
 
-	currentTables := map[string]string{
-		"labels": "uid", "containers": "pod_uid", "conditions": "uid", "refs": "uid", "owner_refs": "child_uid",
-	}
+	currentTables := map[string]string{"containers": "pod_uid", "conditions": "uid"}
+	// A Pod has no selector.
+	podLinks := map[string]string{"labels": "uid", "refs": "uid", "owner_refs": "child_uid"}
 	for name, remove := range map[string]func(t *testing.T, s *Store){
 		"delete": func(t *testing.T, s *Store) {
 			require.NoError(t, s.ApplyChange(context.Background(), podKind, watch.Deleted, templatePod("v1", "gone")))
@@ -177,13 +182,18 @@ func TestADeletedObjectKeepsItsHistory(t *testing.T) {
 			s := newTestStore(t)
 			applyAll(t, s, podKind, templatePod("v1", "gone"))
 			history := rowsByTable(t, s, historyColumns, "gone")
+			links := rowsByTable(t, s, podLinks, "gone")
 			for table, n := range rowsByTable(t, s, currentTables, "gone") {
+				require.NotZero(t, n, table)
+			}
+			for table, n := range links {
 				require.NotZero(t, n, table)
 			}
 
 			remove(t, s)
 
 			assert.Equal(t, history, rowsByTable(t, s, historyColumns, "gone"))
+			assert.Equal(t, links, rowsByTable(t, s, podLinks, "gone"), "a deleted object keeps its links")
 			for table, n := range rowsByTable(t, s, currentTables, "gone") {
 				assert.Zero(t, n, table)
 			}
@@ -655,6 +665,9 @@ func TestClearKindTakesEverythingOfTheKind(t *testing.T) {
 	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM deleted_objects WHERE kind = 'Pod'`))
 	for _, uid := range []string{"live", "gone", "bare"} {
 		for table, n := range rowsByTable(t, s, historyColumns, uid) {
+			assert.Zero(t, n, "%s of %s", table, uid)
+		}
+		for table, n := range rowsByTable(t, s, linkColumns, uid) {
 			assert.Zero(t, n, "%s of %s", table, uid)
 		}
 	}
