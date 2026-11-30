@@ -176,6 +176,23 @@ func TestAnItemsNameEscapesTheCharactersThatEndIt(t *testing.T) {
 		[]string{entries[0]["path"].(string), entries[1]["path"].(string)})
 }
 
+// A key or an item's name is redacted before it joins a path, where a rule that reads a
+// credential at the start of a line would no longer find it.
+func TestAPathRedactsAKeyAndAnItemsName(t *testing.T) {
+	t.Parallel()
+
+	entries, _ := diffJSON(t,
+		`{"spec":{"vars":{},"params":[]}}`,
+		`{"spec":{"vars":{"password: alpha":"v"},"params":[{"name":"password: bravo","v":"1"}]}}`)
+	require.Len(t, entries, 2)
+	for _, e := range entries {
+		path := e["path"].(string)
+		assert.NotContains(t, path, "alpha")
+		assert.NotContains(t, path, "bravo")
+		assert.Contains(t, path, "password: [redacted")
+	}
+}
+
 func TestAValueOverTheLimitIsLeftOut(t *testing.T) {
 	t.Parallel()
 

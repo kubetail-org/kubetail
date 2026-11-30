@@ -288,8 +288,10 @@ func keptValue(v any) (json.RawMessage, int) {
 
 // pathKey is the path segment of an object member, written as SQLite writes a JSON path: a
 // key that is not a plain name is quoted, so a path with no [name=…] segment reads its value
-// back with ->>.
+// back with ->>. The key is redacted first: a rule that reads a credential at the start of a
+// line finds it in the key alone, never once the path is in front of it.
 func pathKey(key string) string {
+	key = safe.Redact(key)
 	if isPlainName(key) {
 		return "." + key
 	}
@@ -308,10 +310,10 @@ func isPlainName(key string) bool {
 	return key != ""
 }
 
-// itemPath is the path of a named list's item. A \ or ] in the name is escaped with a \, so
-// the segment ends at the first ] that is not.
+// itemPath is the path of a named list's item, its name redacted as pathKey redacts a key. A \
+// or ] in the name is escaped with a \, so the segment ends at the first ] that is not.
 func itemPath(path, name string) string {
-	return path + "[name=" + itemNameEscaper.Replace(name) + "]"
+	return path + "[name=" + itemNameEscaper.Replace(safe.Redact(name)) + "]"
 }
 
 var itemNameEscaper = strings.NewReplacer(`\`, `\\`, `]`, `\]`)
