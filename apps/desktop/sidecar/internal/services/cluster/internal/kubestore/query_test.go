@@ -1584,6 +1584,39 @@ func TestTheRelatedViewMatchesADeletedPodsNodeByItsLife(t *testing.T) {
 	}
 }
 
+// A live object's owners are every ownerReference it holds, not its controller alone.
+func TestTheRelatedViewFollowsAnOwnerThatIsNotTheController(t *testing.T) {
+	t.Parallel()
+	s := suspectsCache(t)
+	ctx := context.Background()
+
+	require.NoError(t, s.ApplyChange(ctx, deploymentKind, watch.Added, workload(deploymentKind, "dep-2", "api-2", "", "1", 1)))
+	pod := suspectsPod("2", map[string]any{})
+	pod.SetOwnerReferences(append(pod.GetOwnerReferences(), metav1.OwnerReference{
+		APIVersion: "apps/v1", Kind: "Deployment", Name: "api-2", UID: "dep-2",
+	}))
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, pod))
+
+	assert.Contains(t, relatedOf(t, s, "pod"), []any{"owner", "dep-2"})
+}
+
+// A Node a relist found missing may still run: its life has no known end, so a Pod created on
+// its name later may be on it, and it is a candidate.
+func TestTheRelatedViewKeepsANodeARelistFoundMissing(t *testing.T) {
+	t.Parallel()
+	s := suspectsCache(t)
+	ctx := context.Background()
+	gone := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+
+	openFileOf(t, s).now = func() int64 { return gone.UnixMilli() }
+	relist(t, s, nodeKind)
+	pod := suspectsPod("2", map[string]any{})
+	pod.SetCreationTimestamp(metav1.NewTime(gone.Add(time.Hour)))
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, pod))
+
+	assert.Contains(t, relatedOf(t, s, "pod"), []any{"node-by-name", "node"})
+}
+
 // promptQueries are the SQL blocks of KubeQuery's prompt that read spec_changes, with uid,
 // namespace and container written in, as the model writes them: the suspects in what the
 // object depends on, then in its namespace.
@@ -1603,6 +1636,12 @@ func promptQueries(t testing.TB, uid, namespace, container string) (byRelation, 
 	}
 	require.Len(t, blocks, 2)
 	return blocks[0], blocks[1]
+}
+
+// page is q with clause added to its found CTE, as the prompt tells the model to page.
+func page(q, clause string) string {
+	const window = "AND (c.seq <= onset.seq OR c.at <= onset.at + 600000)"
+	return strings.Replace(q, window, window+"\n    "+clause, 2)
 }
 
 // suspect is one row of the prompt's queries: relation (empty for the namespace query), kind,
@@ -1757,6 +1796,89 @@ func TestTheSuspectQueries(t *testing.T) {
 			assert.Equal(t, []suspect{{"ref", "ConfigMap", "settings", "update", 0, c.afterOnset}}, suspects(t, s, byRelation))
 		})
 	}
+
+	t.Run("a short wait and a run past ten minutes start a new loop", func(t *testing.T) {
+		t.Parallel()
+		s := suspectsCache(t)
+		clock := time.Now().UnixMilli()
+		openFileOf(t, s).now = func() int64 { return clock }
+		crashLoop(t, s, "3")
+		clock += (30 * time.Second).Milliseconds()
+		require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified,
+			suspectsPod("4", map[string]any{"running": map[string]any{}})))
+		clock += time.Minute.Milliseconds()
+		require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Modified, settings("2", "debug")))
+		clock += (11 * time.Minute).Milliseconds()
+		crashLoop(t, s, "5")
+
+		assert.Equal(t, []suspect{{"ref", "ConfigMap", "settings", "update", 0, 0}}, suspects(t, s, byRelation))
+	})
+
+	t.Run("a relist's changes, which share a seq, are paged by uid", func(t *testing.T) {
+		t.Parallel()
+		s := suspectsCache(t)
+		configMaps := func(rv string) []*unstructured.Unstructured {
+			out := []*unstructured.Unstructured{settings("1", "info")}
+			for i := range 20 {
+				cm := settings(rv, rv)
+				cm.SetUID(types.UID(fmt.Sprintf("cm-%02d", i)))
+				cm.SetName(fmt.Sprintf("cm-%02d", i))
+				out = append(out, cm)
+			}
+			return out
+		}
+		relist(t, s, configMapKind, configMaps("1")...)
+		relist(t, s, configMapKind, configMaps("2")...)
+		crashLoop(t, s, "3")
+
+		first := query(t, s, byNamespace)
+		require.Len(t, first.Rows, 15)
+		oldest := first.Rows[14]
+		cell := func(row []any, column string) any { return row[slices.Index(first.Columns, column)] }
+		rest := query(t, s, page(byNamespace, fmt.Sprintf("AND (c.seq, c.uid) < (%d, '%s')",
+			cell(oldest, "seq"), cell(oldest, "uid"))))
+		require.Len(t, rest.Rows, 5)
+
+		seen := map[any]bool{}
+		for _, row := range append(first.Rows, rest.Rows...) {
+			assert.Equal(t, cell(oldest, "seq"), cell(row, "seq"))
+			seen[cell(row, "uid")] = true
+		}
+		assert.Len(t, seen, 20)
+	})
+
+	t.Run("a sixth change after the onset is a page forward", func(t *testing.T) {
+		t.Parallel()
+		s := suspectsCache(t)
+		crashLoop(t, s, "3")
+		for i := range 6 {
+			require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Modified, settings(strconv.Itoa(i+2), strconv.Itoa(i))))
+		}
+
+		first := query(t, s, byRelation)
+		require.Len(t, first.Rows, 5)
+		cell := func(row []any, column string) any { return row[slices.Index(first.Columns, column)] }
+		newest := first.Rows[0]
+		next := query(t, s, page(byRelation, fmt.Sprintf("AND (c.seq, c.uid) > (%d, '%s')",
+			cell(newest, "seq"), cell(newest, "uid"))))
+		require.Len(t, next.Rows, 1)
+		assert.Greater(t, cell(next.Rows[0], "seq"), cell(newest, "seq"))
+		assert.Contains(t, cell(next.Rows[0], "changes"), `"new":"5"`)
+	})
+
+	t.Run("a truncated diff says so", func(t *testing.T) {
+		t.Parallel()
+		s := suspectsCache(t)
+		key := strings.Repeat("k", specChangesMaxBytes)
+		require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Modified, obj(withField(t, settings("2", "info").Object, "a", "data", key))))
+		require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Modified, obj(withField(t, settings("3", "info").Object, "b", "data", key))))
+		crashLoop(t, s, "4")
+
+		for name, q := range map[string]string{"byRelation": byRelation, "byNamespace": byNamespace} {
+			res := query(t, s, `SELECT changes, truncated FROM (`+q+`) WHERE truncated`)
+			assert.Equal(t, [][]any{{"[]", int64(1)}, {"[]", int64(1)}}, res.Rows, name, "the key added, then its value changed")
+		}
+	})
 
 	t.Run("the namespace query reads its namespace and the cluster's", func(t *testing.T) {
 		t.Parallel()

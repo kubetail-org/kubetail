@@ -178,47 +178,67 @@ related: uid, relation, related_uid (what an object depends on now: self, owner,
 - A `spec_changes` row with `op` `update` is one change the cache saw to an object's spec, labels or annotations. `changes` lists each field by `path`, with `old` and `new`: one with only `new` was added, one with only `old` removed, and `old_order` with `new_order` is a list whose items changed order. `old_bytes` or `new_bytes` stands in for a value too long to keep, and `truncated` 1 means entries are missing. `[redacted]` in a value is a credential's, and the field still changed; `{"path": "$.data", "redacted": true}` on a Secret means its values may have changed. A Secret change without that entry does not mean its values stayed the same: a write that also changed a label or an annotation shows only that. Values are never shown.
 - `op` `delete` is an object with no controller owner that the cluster deleted, with `last_body` when it was kept, and null when it was too large or has been dropped. `op` `left-cache` is one a relist found missing or could not read: the cluster may still have it, so it is not a change in the cluster, and may be a failure to read it; it becomes `delete` if the watch later reports the delete. A deleted Pod of a workload is not there: read `deleted_objects` for one evicted or deleted by hand. A new object has no row: read its `created_at`. Rows are kept 30 days, and about 100 per object.
 - `seq` orders one object's changes. Across objects it is only the order the cache wrote them, not which happened first. `at` is when the cache saw the change; `relisted` 1 means it found it after a gap, when the app was closed or the connection lost, so it can be much older, and `relisted` 0 is usually seconds old but not always. `written_at` is a hint of when the object was last written and may be wrong: never rule a change in or out by it. A change before a failure is a suspect, not a proof: check it against events and logs.
-- To find what caused a problem, find where it began in the status histories, then run both queries below, each with the object's uid and namespace written in: the changes to what it depends on, and to its namespace and cluster-scoped objects. Always run both: `related` reads today's links, so a cause that removed its own link, such as a Service selector that stopped matching, is only in the second. A row with `after_onset` 1 was written after the cache recorded the onset and may still have caused it: report it as a suspect whose order is unknown, and never rule it out for coming later. The queries look ten minutes past the onset, and miss a cause the cache saw later: widen the window when nothing fits. Each returns the 15 changes nearest before the onset and the 5 nearest after it; when 15 come back from before, add `AND c.seq < ` the oldest `seq` returned to the `found` CTE for the ones before them. A `ref-by-name` row matched a deleted object by name only, and may be an earlier object of that name: say so. A `node-by-name` row is one of several Nodes of the Pod's node name whose lives overlap the Pod's: say which may have run it. Take the onset from the history that matches the failure: with no onset row both queries return nothing, which says nothing about what changed. Here the onset is where the failing container's current crash loop began, with its uid, namespace and container written in. The kubelet waits at most five minutes before a restart, and starts its wait over once a container has run ten minutes, so a gap over fifteen minutes between two `CrashLoopBackOff` rows starts a new loop, and an earlier loop, or another container's, does not set the onset. A container that runs over ten minutes before each crash starts a new loop at each: the onset is then its latest crash, so page back for the changes before the first:
+- To find what caused a problem, find where it began in the status histories, then run both queries below, each with the object's uid and namespace written in: the changes to what it depends on, and to its namespace and cluster-scoped objects. Always run both: `related` reads today's links, so a cause that removed its own link, such as a Service selector that stopped matching, is only in the second. A row with `after_onset` 1 was written after the cache recorded the onset and may still have caused it: report it as a suspect whose order is unknown, and never rule it out for coming later. The queries look ten minutes past the onset, and miss a cause the cache saw later: widen the window when nothing fits. Each returns the 15 changes nearest before the onset and the 5 nearest after it, in `seq` then `uid` order, since a relist writes many with one `seq`. When 15 come back from before, page back: add `AND (c.seq, c.uid) < (<seq>, '<uid>')` of the oldest row returned to the `found` CTE. When 5 come back from after, page forward: add `AND (c.seq, c.uid) > (<seq>, '<uid>')` of the newest. A row with `truncated` 1 lacks entries, so `changes` `[]` there is not an empty diff. A `ref-by-name` row matched a deleted object by name only, and may be an earlier object of that name: say so. A `node-by-name` row is one of several Nodes of the Pod's node name whose lives overlap the Pod's: say which may have run it. Take the onset from the history that matches the failure: with no onset row both queries return nothing, which says nothing about what changed. Here the onset is where the failing container's current crash loop began, with its uid, namespace and container written in. The kubelet waits at most five minutes before a restart, and starts its wait over once a container has run ten minutes, so a `CrashLoopBackOff` row starts a new loop after a `running` row that lasted ten minutes, or over fifteen minutes after the previous `CrashLoopBackOff` row, for a run the cache missed. An earlier loop, or another container's, does not set the onset. A container that runs over ten minutes before each crash starts a new loop at each: the onset is then its latest crash, so page back for the changes before the first:
 
 ```sql
-WITH loop AS (
-  SELECT seq, at, at - lag(at) OVER (ORDER BY seq) AS gap FROM container_status_history
-  WHERE pod_uid = '<uid>' AND name = '<container>' AND reason = 'CrashLoopBackOff'),
+WITH h AS (
+  SELECT seq, at, state, reason, lead(at) OVER (ORDER BY seq) AS next_at FROM container_status_history
+  WHERE pod_uid = '<uid>' AND name = '<container>'),
+loop AS (
+  SELECT seq, at, at - lag(at) OVER (ORDER BY seq) AS gap, lag(seq) OVER (ORDER BY seq) AS prev_seq
+  FROM h WHERE reason = 'CrashLoopBackOff'),
 onset AS (
-  SELECT seq, at FROM loop WHERE gap IS NULL OR gap > 900000 ORDER BY seq DESC LIMIT 1),
-rel AS (
+  SELECT seq, at FROM loop
+  WHERE gap IS NULL OR gap > 900000 OR EXISTS (
+    SELECT 1 FROM h WHERE h.seq > loop.prev_seq AND h.seq < loop.seq
+      AND h.state = 'running' AND h.next_at - h.at >= 600000)
+  ORDER BY seq DESC LIMIT 1),
+rel AS MATERIALIZED (
   SELECT related_uid, min(relation) AS relation FROM related
   WHERE uid = '<uid>' GROUP BY related_uid),
 found AS MATERIALIZED (
-  SELECT c.uid, c.kind, c.namespace, c.name, c.op, c.seq, c.at, c.relisted,
-         c.seq > onset.seq AS after_onset, c.changes
+  SELECT c.uid, c.seq, c.op, c.seq > onset.seq AS after_onset
   FROM onset, spec_changes c
   WHERE c.uid IN (SELECT related_uid FROM rel)
-    AND (c.seq <= onset.seq OR c.at <= onset.at + 600000))
-SELECT (SELECT relation FROM rel WHERE related_uid = f.uid) AS relation, f.kind, f.namespace, f.name,
-       f.op, f.seq, f.at, f.relisted, f.after_onset, f.changes
-FROM (SELECT * FROM (SELECT * FROM found WHERE NOT after_onset ORDER BY seq DESC LIMIT 15)
-      UNION ALL
-      SELECT * FROM (SELECT * FROM found WHERE after_onset ORDER BY seq LIMIT 5)) f
-ORDER BY f.seq DESC
+    AND (c.seq <= onset.seq OR c.at <= onset.at + 600000)),
+picked AS MATERIALIZED (
+  SELECT * FROM (SELECT * FROM found WHERE NOT after_onset ORDER BY seq DESC, uid DESC LIMIT 15)
+  UNION ALL
+  SELECT * FROM (SELECT * FROM found WHERE after_onset ORDER BY seq, uid LIMIT 5))
+SELECT (SELECT relation FROM rel WHERE related_uid = c.uid) AS relation, c.uid, c.kind, c.namespace, c.name, c.op, c.seq, c.at, c.relisted,
+       c.seq > (SELECT seq FROM onset) AS after_onset, c.changes, c.truncated
+FROM spec_changes c
+WHERE c.uid IN (SELECT uid FROM picked) AND (c.uid, c.seq, c.op) IN (SELECT uid, seq, op FROM picked)
+ORDER BY c.seq DESC, c.uid DESC
 ```
 
 ```sql
-WITH loop AS (
-  SELECT seq, at, at - lag(at) OVER (ORDER BY seq) AS gap FROM container_status_history
-  WHERE pod_uid = '<uid>' AND name = '<container>' AND reason = 'CrashLoopBackOff'),
+WITH h AS (
+  SELECT seq, at, state, reason, lead(at) OVER (ORDER BY seq) AS next_at FROM container_status_history
+  WHERE pod_uid = '<uid>' AND name = '<container>'),
+loop AS (
+  SELECT seq, at, at - lag(at) OVER (ORDER BY seq) AS gap, lag(seq) OVER (ORDER BY seq) AS prev_seq
+  FROM h WHERE reason = 'CrashLoopBackOff'),
 onset AS (
-  SELECT seq, at FROM loop WHERE gap IS NULL OR gap > 900000 ORDER BY seq DESC LIMIT 1),
+  SELECT seq, at FROM loop
+  WHERE gap IS NULL OR gap > 900000 OR EXISTS (
+    SELECT 1 FROM h WHERE h.seq > loop.prev_seq AND h.seq < loop.seq
+      AND h.state = 'running' AND h.next_at - h.at >= 600000)
+  ORDER BY seq DESC LIMIT 1),
 found AS MATERIALIZED (
-  SELECT c.kind, c.namespace, c.name, c.op, c.seq, c.at, c.relisted,
-         c.seq > onset.seq AS after_onset, c.changes
+  SELECT c.uid, c.seq, c.op, c.seq > onset.seq AS after_onset
   FROM onset, spec_changes c
   WHERE c.namespace IN ('<namespace>', '')
-    AND (c.seq <= onset.seq OR c.at <= onset.at + 600000))
-SELECT * FROM (SELECT * FROM found WHERE NOT after_onset ORDER BY seq DESC LIMIT 15)
-UNION ALL
-SELECT * FROM (SELECT * FROM found WHERE after_onset ORDER BY seq LIMIT 5)
-ORDER BY seq DESC
+    AND (c.seq <= onset.seq OR c.at <= onset.at + 600000)),
+picked AS MATERIALIZED (
+  SELECT * FROM (SELECT * FROM found WHERE NOT after_onset ORDER BY seq DESC, uid DESC LIMIT 15)
+  UNION ALL
+  SELECT * FROM (SELECT * FROM found WHERE after_onset ORDER BY seq, uid LIMIT 5))
+SELECT c.uid, c.kind, c.namespace, c.name, c.op, c.seq, c.at, c.relisted,
+       c.seq > (SELECT seq FROM onset) AS after_onset, c.changes, c.truncated
+FROM spec_changes c
+WHERE c.uid IN (SELECT uid FROM picked) AND (c.uid, c.seq, c.op) IN (SELECT uid, seq, op FROM picked)
+ORDER BY c.seq DESC, c.uid DESC
 ```
 
 - `quantity('250m')` is 0.25: a Kubernetes quantity as a number, or null.
