@@ -18,7 +18,12 @@ package kubestore
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -86,7 +91,7 @@ var DefaultRetention = Retention{
 // unlink → reopen and Stats holds for its whole measurement.
 func runJanitor(ctx context.Context, f *file, ret Retention) {
 	// The trims run before the sweep, so its vacuum hands back what they free.
-	trimHistory(ctx, f, ret)
+	trimHistory(ctx, f, ret, historyBatches)
 	trimmedAt := time.Now()
 	trimDeletesLog(ctx, f, ret)
 	sweep(ctx, f, ret)
@@ -101,7 +106,7 @@ func runJanitor(ctx context.Context, f *file, ret Retention) {
 			// The trims never run on a wake: a busy cluster wakes the janitor after nearly
 			// every commit, and each trim reads its whole table.
 			if time.Since(trimmedAt) >= ret.HistorySweepInterval {
-				trimHistory(ctx, f, ret)
+				trimHistory(ctx, f, ret, historyBatches)
 				trimmedAt = time.Now()
 			}
 			trimDeletesLog(ctx, f, ret)
@@ -144,14 +149,30 @@ func sweep(ctx context.Context, f *file, ret Retention) {
 	checkSizeLimit(ctx, f, ret.SizeLimit)
 }
 
+// historyBatch is how much one statement of the history limits takes, so one run holds the
+// cache's one writer a statement at a time: rows for the age limit, histories for the row
+// limit.
+type historyBatch struct{ rows, histories int }
+
+// historyBatches is the production setting.
+var historyBatches = historyBatch{rows: 2000, histories: 50}
+
 // trimHistory applies the limits on deleted objects, then the age, end and row limits to every
-// history table, each a statement of its own so one that fails leaves the others to run.
-func trimHistory(ctx context.Context, f *file, ret Retention) {
+// history table, each on its own so one that fails leaves the others to run. The age and row
+// limits run in batches; the end limit sees about one row per ended history, and is one
+// statement.
+func trimHistory(ctx context.Context, f *file, ret Retention, batch historyBatch) {
 	trimDeletedObjects(ctx, f, ret, deletedObjectsBatch)
 	cutoff := time.Now().Add(-ret.HistoryTTL).UnixMilli()
 	for _, h := range historyTables {
 		if ret.HistoryTTL > 0 {
-			if _, err := f.set.Stmts().Exec(ctx, h.ageLimit, cutoff); err != nil {
+			var ageLimit batchFunc
+			if h.keepsNewest {
+				ageLimit = resumedAgeBatches(ctx, f, h.ageLimit, cutoff, batch.rows)
+			} else {
+				ageLimit = batchesUntilNone(ctx, f, h.ageLimit, cutoff, batch.rows)
+			}
+			if err := inBatches(ctx, ageLimit); err != nil {
 				warn(ctx, f, "kubestore: "+h.table+" age limit failed", err)
 			}
 			if h.ends {
@@ -161,10 +182,107 @@ func trimHistory(ctx context.Context, f *file, ret Retention) {
 			}
 		}
 		if ret.HistoryMaxRows > 0 {
-			if _, err := f.set.Stmts().Exec(ctx, h.rowLimit, ret.HistoryMaxRows); err != nil {
+			rowLimit := resumedRowBatches(ctx, f, h.rowLimit, ret.HistoryMaxRows, batch.histories)
+			if err := inBatches(ctx, rowLimit); err != nil {
 				warn(ctx, f, "kubestore: "+h.table+" row limit failed", err)
 			}
 		}
+	}
+}
+
+// batchFunc runs one batch of a limit and reports whether it was the last.
+type batchFunc func() (last bool, err error)
+
+// inBatches runs batch until it reports it was the last, it fails, or ctx ends.
+func inBatches(ctx context.Context, batch batchFunc) error {
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if last, err := batch(); last || err != nil {
+			return err
+		}
+	}
+}
+
+// batchesUntilNone is a limit's statement on args, the last batch the one that deletes nothing.
+func batchesUntilNone(ctx context.Context, f *file, id stmtID, args ...any) batchFunc {
+	return func() (bool, error) {
+		n, err := execAffected(ctx, f.set.Stmts(), id, args...)
+		return n == 0, err
+	}
+}
+
+// resumedAgeBatches is an age limit that keeps each history's newest row, size rows to a
+// batch, the last batch a short one. Each batch resumes after the last row the one before it
+// took, where that one stopped its scan. The position lives only as long as the batches: a
+// newest row they passed becomes trimmable once a newer row arrives.
+func resumedAgeBatches(ctx context.Context, f *file, id stmtID, cutoff int64, size int) batchFunc {
+	resumeAt, resumeRowid := int64(math.MinInt64), int64(math.MinInt64)
+	return func() (bool, error) {
+		rows, err := f.set.Stmts().Query(ctx, id, cutoff, resumeAt, resumeRowid, size)
+		if err != nil {
+			return false, err
+		}
+		n := 0
+		for rows.Next() {
+			var at, rowid int64
+			if err := rows.Scan(&at, &rowid); err != nil { // coverage:ignore at and rowid are a STRICT table's INTEGER columns, never NULL
+				rows.Close()
+				return false, err
+			}
+			n++
+			// RETURNING promises no order.
+			if at > resumeAt || at == resumeAt && rowid > resumeRowid {
+				resumeAt, resumeRowid = at, rowid
+			}
+		}
+		return n < size, errors.Join(rows.Err(), rows.Close())
+	}
+}
+
+// resumedRowBatches is a row limit keeping maxRows rows of each history, size histories to a
+// batch, the last batch a short one. Each batch resumes after the last history the one before
+// it trimmed, so a run reads the index once and ends however fast the writer adds rows.
+func resumedRowBatches(ctx context.Context, f *file, id stmtID, maxRows, size int) batchFunc {
+	var resume any // NULL until the first batch: start from the first history.
+	return func() (bool, error) {
+		rows, err := f.set.Stmts().Query(ctx, id, maxRows, size, resume)
+		if err != nil {
+			return false, err
+		}
+		columns, err := rows.Columns()
+		if err != nil { // coverage:ignore a statement that ran has its columns
+			rows.Close()
+			return false, err
+		}
+		var last []string
+		histories := map[string]bool{}
+		for rows.Next() {
+			key := make([]string, len(columns))
+			ptrs := make([]any, len(key))
+			for i := range key {
+				ptrs[i] = &key[i]
+			}
+			if err := rows.Scan(ptrs...); err != nil { // coverage:ignore a key is a STRICT table's NOT NULL TEXT columns
+				rows.Close()
+				return false, err
+			}
+			histories[strings.Join(key, "\x00")] = true
+			// RETURNING promises no order.
+			if slices.Compare(key, last) > 0 {
+				last = key
+			}
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil { // coverage:ignore RETURNING makes every change at the first step, which Query takes
+			return false, err
+		}
+		lastJSON, err := json.Marshal(last)
+		if err != nil { // coverage:ignore a list of strings always marshals
+			return false, err
+		}
+		resume = string(lastJSON)
+		return len(histories) < size, nil
 	}
 }
 

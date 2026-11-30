@@ -1855,8 +1855,8 @@ func TestTheViewsForACauseUseTheirIndexes(t *testing.T) {
 		"SEARCH c USING INDEX spec_changes_object_seq (object_uid=?)")
 	assert.Contains(t, planDetails(t, conn, `SELECT * FROM crash_loop_onsets WHERE pod_uid = 'pod' AND name = 'app'`),
 		"SEARCH h USING INDEX container_status_history_pod_name_seq (pod_uid=? AND name=?)")
-	assert.Contains(t, queryPlan(t, s, statements[stmtTrimSpecChangesByAge].Text, 1),
-		"SEARCH spec_changes USING INDEX spec_changes_at (at<?)")
+	assert.Contains(t, queryPlan(t, s, statements[stmtTrimSpecChangesByAge].Text, 1, 1),
+		"SEARCH spec_changes USING COVERING INDEX spec_changes_at (at<?)")
 }
 
 // The cache writes each kind's stream as it comes, so seq can put a cause after the failure it

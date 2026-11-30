@@ -45,34 +45,40 @@ var historyTables = []struct {
 	// objects, before either table's rows go.
 	byUIDs, ofKind               stmtID
 	ageLimit, rowLimit, endLimit stmtID
+	// keepsNewest says the age limit keeps each history's newest row, so its batches resume
+	// past the last row taken. A spec change keeps none: the current spec is the object's body.
+	keepsNewest bool
 	// ends says the table has an end limit. A container never goes away and a spec change is
 	// not a thing that can, so their tables have none.
 	ends bool
 }{
 	{
-		table:    "phase_history",
-		byUIDs:   stmtDeletePhaseHistoryOfObjects,
-		ofKind:   stmtClearPhaseHistoryOfKind,
-		ageLimit: stmtTrimPhaseHistoryByAge,
-		rowLimit: stmtTrimPhaseHistoryByRows,
-		endLimit: stmtTrimEndedPhaseHistory,
-		ends:     true,
+		table:       "phase_history",
+		byUIDs:      stmtDeletePhaseHistoryOfObjects,
+		ofKind:      stmtClearPhaseHistoryOfKind,
+		ageLimit:    stmtTrimPhaseHistoryByAge,
+		rowLimit:    stmtTrimPhaseHistoryByRows,
+		endLimit:    stmtTrimEndedPhaseHistory,
+		keepsNewest: true,
+		ends:        true,
 	},
 	{
-		table:    "condition_history",
-		byUIDs:   stmtDeleteConditionHistoryOfObjects,
-		ofKind:   stmtClearConditionHistoryOfKind,
-		ageLimit: stmtTrimConditionHistoryByAge,
-		rowLimit: stmtTrimConditionHistoryByRows,
-		endLimit: stmtTrimEndedConditionHistory,
-		ends:     true,
+		table:       "condition_history",
+		byUIDs:      stmtDeleteConditionHistoryOfObjects,
+		ofKind:      stmtClearConditionHistoryOfKind,
+		ageLimit:    stmtTrimConditionHistoryByAge,
+		rowLimit:    stmtTrimConditionHistoryByRows,
+		endLimit:    stmtTrimEndedConditionHistory,
+		keepsNewest: true,
+		ends:        true,
 	},
 	{
-		table:    "container_status_history",
-		byUIDs:   stmtDeleteContainerStatusHistoryOfPods,
-		ofKind:   stmtClearContainerStatusHistoryOfKind,
-		ageLimit: stmtTrimContainerStatusHistoryByAge,
-		rowLimit: stmtTrimContainerStatusHistoryByRows,
+		table:       "container_status_history",
+		byUIDs:      stmtDeleteContainerStatusHistoryOfPods,
+		ofKind:      stmtClearContainerStatusHistoryOfKind,
+		ageLimit:    stmtTrimContainerStatusHistoryByAge,
+		rowLimit:    stmtTrimContainerStatusHistoryByRows,
+		keepsNewest: true,
 	},
 	{
 		table:    "spec_changes",
