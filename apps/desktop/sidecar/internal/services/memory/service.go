@@ -13,8 +13,8 @@
 // limitations under the License.
 
 // Package memory keeps the notes the model and the user write for later chats:
-// one fact each, for one cluster or for every cluster, and the user's standing
-// instructions for each scope. It owns the memories and memory_instructions
+// one fact each, for one cluster or for every cluster, and the user's custom
+// instructions for each scope. It owns the memories and custom_instructions
 // tables and the rules each keeps, serves the dialog's reads and writes and the
 // model's writes, and renders the section a chat's context block carries.
 package memory
@@ -111,10 +111,11 @@ type Service interface {
 	CheckSaveEverywhere(ctx context.Context, name, body string) error
 	CheckForgetEverywhere(ctx context.Context, name string) error
 
-	// GetInstructions and SetInstructions are the user's instructions for one
-	// scope, a cluster's or every cluster's for nil, from the dialog.
-	GetInstructions(ctx context.Context, cluster *apimeta.ClusterID) (string, error)
-	SetInstructions(ctx context.Context, cluster *apimeta.ClusterID, body string) error
+	// GetCustomInstructions and SetCustomInstructions are the user's custom
+	// instructions for one scope, a cluster's or every cluster's for nil, from
+	// the dialog.
+	GetCustomInstructions(ctx context.Context, cluster *apimeta.ClusterID) (string, error)
+	SetCustomInstructions(ctx context.Context, cluster *apimeta.ClusterID, body string) error
 
 	// Section is the instructions and every note cluster sees, whole, for its
 	// chats' context block.

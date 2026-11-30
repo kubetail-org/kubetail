@@ -24,21 +24,21 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/safe"
 )
 
-// InstructionsBudget is the most one scope's instructions may take in the
-// section, as it encodes them, so a question carries at most two of it.
-const InstructionsBudget = 2 << 10
+// CustomInstructionsBudget is the most one scope's custom instructions may take
+// in the section, as it encodes them, so a question carries at most two of it.
+const CustomInstructionsBudget = 2 << 10
 
-// GetInstructions is one scope's instructions, a cluster's or every cluster's
-// for nil: "" when the user has written none.
-func (s *service) GetInstructions(ctx context.Context, cluster *apimeta.ClusterID) (string, error) {
+// GetCustomInstructions is one scope's custom instructions, a cluster's or every
+// cluster's for nil: "" when the user has written none.
+func (s *service) GetCustomInstructions(ctx context.Context, cluster *apimeta.ClusterID) (string, error) {
 	return instructions(ctx, s.store.Stmts(), cluster)
 }
 
-// SetInstructions replaces one scope's instructions, a cluster's or every
-// cluster's for nil. Empty clears them. Only the user writes them, from the
+// SetCustomInstructions replaces one scope's custom instructions, a cluster's or
+// every cluster's for nil. Empty clears them. Only the user writes them, from the
 // dialog.
-func (s *service) SetInstructions(ctx context.Context, cluster *apimeta.ClusterID, body string) error {
-	if err := checkInstructions(body); err != nil {
+func (s *service) SetCustomInstructions(ctx context.Context, cluster *apimeta.ClusterID, body string) error {
+	if err := checkCustomInstructions(body); err != nil {
 		return err
 	}
 	at := millis(s.now())
@@ -49,23 +49,24 @@ func (s *service) SetInstructions(ctx context.Context, cluster *apimeta.ClusterI
 			}
 		}
 		if body == "" {
-			if _, err := st.Exec(ctx, stmtDeleteInstructions, scopeKey(cluster)); err != nil {
+			if _, err := st.Exec(ctx, stmtDeleteCustomInstructions, scopeKey(cluster)); err != nil {
 				return fmt.Errorf("delete instructions: %w", err)
 			}
 			return nil
 		}
-		if _, err := st.Exec(ctx, stmtUpsertInstructions, nullable(cluster), body, at, at); err != nil {
+		if _, err := st.Exec(ctx, stmtUpsertCustomInstructions, nullable(cluster), body, at, at); err != nil {
 			return fmt.Errorf("write instructions: %w", err)
 		}
 		return nil
 	})
 }
 
-// checkInstructions is the one check of instructions: nil, ErrBadInput
-// wrapping the *FieldError for ones past InstructionsBudget, or ErrSecret.
-func checkInstructions(body string) error {
+// checkCustomInstructions is the one check of custom instructions: nil,
+// ErrBadInput wrapping the *FieldError for ones past CustomInstructionsBudget,
+// or ErrSecret.
+func checkCustomInstructions(body string) error {
 	switch {
-	case sectionSize(body) > InstructionsBudget:
+	case sectionSize(body) > CustomInstructionsBudget:
 		return badField("instructions")
 	case safe.HasSecret(body):
 		return ErrSecret
@@ -76,7 +77,7 @@ func checkInstructions(body string) error {
 // instructions is one scope's instructions, "" when it holds none.
 func instructions(ctx context.Context, st stmts, cluster *apimeta.ClusterID) (string, error) {
 	var body string
-	err := st.QueryRow(ctx, stmtSelectInstructions, scopeKey(cluster)).Scan(&body)
+	err := st.QueryRow(ctx, stmtSelectCustomInstructions, scopeKey(cluster)).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

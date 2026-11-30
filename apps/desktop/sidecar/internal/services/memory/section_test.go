@@ -111,14 +111,14 @@ func TestTheSectionCarriesTheInstructionsEveryClustersFirst(t *testing.T) {
 	raw, _ := h.section(t)
 	assert.NotContains(t, string(raw), "instructions", "none written")
 
-	require.NoError(t, h.svc.SetInstructions(t.Context(), new(clusterA), "This is production."))
-	require.NoError(t, h.svc.SetInstructions(t.Context(), new(clusterB), "This is staging."))
+	require.NoError(t, h.svc.SetCustomInstructions(t.Context(), new(clusterA), "This is production."))
+	require.NoError(t, h.svc.SetCustomInstructions(t.Context(), new(clusterB), "This is staging."))
 	_, s := h.section(t)
 	require.Len(t, s.Instructions, 1)
 	assert.Equal(t, "cluster", s.Instructions[0].Scope)
 	assert.Equal(t, "This is production.", s.Instructions[0].Body)
 
-	require.NoError(t, h.svc.SetInstructions(t.Context(), nil, "Keep answers brief."))
+	require.NoError(t, h.svc.SetCustomInstructions(t.Context(), nil, "Keep answers brief."))
 	_, s = h.section(t)
 	require.Len(t, s.Instructions, 2)
 	assert.Equal(t, "everywhere", s.Instructions[0].Scope)
@@ -130,7 +130,7 @@ func TestTheSectionCarriesTheInstructionsEveryClustersFirst(t *testing.T) {
 // a section that silently lacks them.
 func TestUnreadableInstructionsMakeTheSectionUnavailable(t *testing.T) {
 	h := newHarness(t)
-	exec(t, h.db, `DROP TABLE memory_instructions`)
+	exec(t, h.db, `DROP TABLE custom_instructions`)
 
 	_, s := h.section(t)
 	assert.True(t, s.Unavailable)

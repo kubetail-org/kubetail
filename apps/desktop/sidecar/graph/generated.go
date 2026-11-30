@@ -813,6 +813,7 @@ type ComplexityRoot struct {
 		ClusterDelete                   func(childComplexity int, id apimeta.ClusterID) int
 		ClusterEnabledSet               func(childComplexity int, id apimeta.ClusterID, enabled bool) int
 		ClusterSyncEnabledSet           func(childComplexity int, id apimeta.ClusterID, syncEnabled bool) int
+		CustomInstructionsSet           func(childComplexity int, clusterID *apimeta.ClusterID, text string) int
 		EnvVarRemove                    func(childComplexity int, clusterID *apimeta.ClusterID, name string) int
 		EnvVarSet                       func(childComplexity int, clusterID *apimeta.ClusterID, name string, value string, target envvars.Target) int
 		FolderGrant                     func(childComplexity int, chatID *apimeta.ChatID, path string, write bool, duration model.GrantDuration) int
@@ -826,7 +827,6 @@ type ComplexityRoot struct {
 		GoogleDisconnect                func(childComplexity int) int
 		IncidentTriage                  func(childComplexity int, id monitor.IncidentID, providerID string, modelID string, effort *string, always *bool) int
 		MemoryDelete                    func(childComplexity int, id memory.MemoryID) int
-		MemoryInstructionsSet           func(childComplexity int, clusterID *apimeta.ClusterID, text string) int
 		MemorySave                      func(childComplexity int, input model.MemorySaveInput) int
 		MonitorTargetEnabledSet         func(childComplexity int, id monitor.MonitorTargetID, enabled bool) int
 		MonitoringTriageModelSet        func(childComplexity int, model *model.MonitoringTriageModelInput) int
@@ -946,9 +946,9 @@ type ComplexityRoot struct {
 
 	Query struct {
 		ChatPermissionRulesGet func(childComplexity int, chatID apimeta.ChatID) int
+		CustomInstructionsGet  func(childComplexity int, clusterID *apimeta.ClusterID) int
 		EnvVarsGet             func(childComplexity int, clusterID *apimeta.ClusterID) int
 		LogsFetch              func(childComplexity int, id apimeta.ClusterID, request model.LogsFetchInput) int
-		MemoryInstructionsGet  func(childComplexity int, clusterID *apimeta.ClusterID) int
 		MonitorSignalList      func(childComplexity int) int
 		PermissionSettingsGet  func(childComplexity int) int
 		SandboxCloudAccessGet  func(childComplexity int) int
@@ -1296,7 +1296,7 @@ type MutationResolver interface {
 	MonitoringTriageModelSet(ctx context.Context, model *model.MonitoringTriageModelInput) (*monitor.TriageModel, error)
 	MemorySave(ctx context.Context, input model.MemorySaveInput) (*memory.Memory, error)
 	MemoryDelete(ctx context.Context, id memory.MemoryID) (bool, error)
-	MemoryInstructionsSet(ctx context.Context, clusterID *apimeta.ClusterID, text string) (string, error)
+	CustomInstructionsSet(ctx context.Context, clusterID *apimeta.ClusterID, text string) (string, error)
 	ToolSettingSet(ctx context.Context, name string, enabled bool) ([]*toolsettings.Setting, error)
 	PermissionDefaultModeSet(ctx context.Context, target permissions.Target, mode permissions.Mode) (*model.PermissionSettings, error)
 	PermissionModeSet(ctx context.Context, target permissions.Target, account string, mode permissions.Mode) (*model.PermissionSettings, error)
@@ -1351,7 +1351,7 @@ type QueryResolver interface {
 	SandboxPathGet(ctx context.Context) (*model.SandboxPath, error)
 	SandboxPathFaultGet(ctx context.Context) (*string, error)
 	EnvVarsGet(ctx context.Context, clusterID *apimeta.ClusterID) ([]*envvars.Var, error)
-	MemoryInstructionsGet(ctx context.Context, clusterID *apimeta.ClusterID) (string, error)
+	CustomInstructionsGet(ctx context.Context, clusterID *apimeta.ClusterID) (string, error)
 	MonitorSignalList(ctx context.Context) ([]*monitor.MonitorSignal, error)
 	PermissionSettingsGet(ctx context.Context) (*model.PermissionSettings, error)
 	ChatPermissionRulesGet(ctx context.Context, chatID apimeta.ChatID) ([]*permissions.Rule, error)
@@ -4398,6 +4398,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.ClusterSyncEnabledSet(childComplexity, args["id"].(apimeta.ClusterID), args["syncEnabled"].(bool)), true
+	case "Mutation.customInstructionsSet":
+		if e.ComplexityRoot.Mutation.CustomInstructionsSet == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_customInstructionsSet_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CustomInstructionsSet(childComplexity, args["clusterID"].(*apimeta.ClusterID), args["text"].(string)), true
 	case "Mutation.envVarRemove":
 		if e.ComplexityRoot.Mutation.EnvVarRemove == nil {
 			break
@@ -4511,17 +4522,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.MemoryDelete(childComplexity, args["id"].(memory.MemoryID)), true
-	case "Mutation.memoryInstructionsSet":
-		if e.ComplexityRoot.Mutation.MemoryInstructionsSet == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_memoryInstructionsSet_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.MemoryInstructionsSet(childComplexity, args["clusterID"].(*apimeta.ClusterID), args["text"].(string)), true
 	case "Mutation.memorySave":
 		if e.ComplexityRoot.Mutation.MemorySave == nil {
 			break
@@ -5137,6 +5137,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.ChatPermissionRulesGet(childComplexity, args["chatID"].(apimeta.ChatID)), true
+	case "Query.customInstructionsGet":
+		if e.ComplexityRoot.Query.CustomInstructionsGet == nil {
+			break
+		}
+
+		args, err := ec.field_Query_customInstructionsGet_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.CustomInstructionsGet(childComplexity, args["clusterID"].(*apimeta.ClusterID)), true
 	case "Query.envVarsGet":
 		if e.ComplexityRoot.Query.EnvVarsGet == nil {
 			break
@@ -5160,17 +5171,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.LogsFetch(childComplexity, args["id"].(apimeta.ClusterID), args["request"].(model.LogsFetchInput)), true
-	case "Query.memoryInstructionsGet":
-		if e.ComplexityRoot.Query.MemoryInstructionsGet == nil {
-			break
-		}
-
-		args, err := ec.field_Query_memoryInstructionsGet_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Query.MemoryInstructionsGet(childComplexity, args["clusterID"].(*apimeta.ClusterID)), true
 	case "Query.monitorSignalList":
 		if e.ComplexityRoot.Query.MonitorSignalList == nil {
 			break
@@ -8805,6 +8805,28 @@ func (ec *executionContext) field_Mutation_clusterSyncEnabledSet_args(ctx contex
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_customInstructionsSet_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "clusterID",
+		func(ctx context.Context, v any) (*apimeta.ClusterID, error) {
+			return ec.unmarshalOClusterID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋlibᚋapimetaᚐClusterID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["clusterID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "text",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["text"] = arg1
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_envVarRemove_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -9004,28 +9026,6 @@ func (ec *executionContext) field_Mutation_memoryDelete_args(ctx context.Context
 		return nil, err
 	}
 	args["id"] = arg0
-	return args, nil
-}
-
-func (ec *executionContext) field_Mutation_memoryInstructionsSet_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "clusterID",
-		func(ctx context.Context, v any) (*apimeta.ClusterID, error) {
-			return ec.unmarshalOClusterID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋlibᚋapimetaᚐClusterID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["clusterID"] = arg0
-	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "text",
-		func(ctx context.Context, v any) (string, error) {
-			return ec.unmarshalNString2string(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["text"] = arg1
 	return args, nil
 }
 
@@ -9449,6 +9449,20 @@ func (ec *executionContext) field_Query_chatPermissionRulesGet_args(ctx context.
 	return args, nil
 }
 
+func (ec *executionContext) field_Query_customInstructionsGet_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "clusterID",
+		func(ctx context.Context, v any) (*apimeta.ClusterID, error) {
+			return ec.unmarshalOClusterID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋlibᚋapimetaᚐClusterID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["clusterID"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Query_envVarsGet_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -9482,20 +9496,6 @@ func (ec *executionContext) field_Query_logsFetch_args(ctx context.Context, rawA
 		return nil, err
 	}
 	args["request"] = arg1
-	return args, nil
-}
-
-func (ec *executionContext) field_Query_memoryInstructionsGet_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "clusterID",
-		func(ctx context.Context, v any) (*apimeta.ClusterID, error) {
-			return ec.unmarshalOClusterID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋlibᚋapimetaᚐClusterID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["clusterID"] = arg0
 	return args, nil
 }
 
@@ -22261,17 +22261,17 @@ func (ec *executionContext) fieldContext_Mutation_memoryDelete(ctx context.Conte
 	return fc, nil
 }
 
-func (ec *executionContext) _Mutation_memoryInstructionsSet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+func (ec *executionContext) _Mutation_customInstructionsSet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Mutation_memoryInstructionsSet(ctx, field)
+			return ec.fieldContext_Mutation_customInstructionsSet(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().MemoryInstructionsSet(ctx, fc.Args["clusterID"].(*apimeta.ClusterID), fc.Args["text"].(string))
+			return ec.Resolvers.Mutation().CustomInstructionsSet(ctx, fc.Args["clusterID"].(*apimeta.ClusterID), fc.Args["text"].(string))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
@@ -22281,7 +22281,7 @@ func (ec *executionContext) _Mutation_memoryInstructionsSet(ctx context.Context,
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_Mutation_memoryInstructionsSet(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Mutation_customInstructionsSet(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Mutation",
 		Field:      field,
@@ -22298,7 +22298,7 @@ func (ec *executionContext) fieldContext_Mutation_memoryInstructionsSet(ctx cont
 		}
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_memoryInstructionsSet_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+	if fc.Args, err = ec.field_Mutation_customInstructionsSet_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -24725,17 +24725,17 @@ func (ec *executionContext) fieldContext_Query_envVarsGet(ctx context.Context, f
 	return fc, nil
 }
 
-func (ec *executionContext) _Query_memoryInstructionsGet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+func (ec *executionContext) _Query_customInstructionsGet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Query_memoryInstructionsGet(ctx, field)
+			return ec.fieldContext_Query_customInstructionsGet(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Query().MemoryInstructionsGet(ctx, fc.Args["clusterID"].(*apimeta.ClusterID))
+			return ec.Resolvers.Query().CustomInstructionsGet(ctx, fc.Args["clusterID"].(*apimeta.ClusterID))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
@@ -24745,7 +24745,7 @@ func (ec *executionContext) _Query_memoryInstructionsGet(ctx context.Context, fi
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_Query_memoryInstructionsGet(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Query_customInstructionsGet(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Query",
 		Field:      field,
@@ -24762,7 +24762,7 @@ func (ec *executionContext) fieldContext_Query_memoryInstructionsGet(ctx context
 		}
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Query_memoryInstructionsGet_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+	if fc.Args, err = ec.field_Query_customInstructionsGet_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -35880,9 +35880,9 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "memoryInstructionsSet":
+		case "customInstructionsSet":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_memoryInstructionsSet(ctx, field)
+				return ec._Mutation_customInstructionsSet(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -36758,11 +36758,11 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_envVarsGet(ctx, field)
 				})
-		case "memoryInstructionsGet":
+		case "customInstructionsGet":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
 				true, true,
 				func(ctx context.Context) graphql.Marshaler {
-					return ec._Query_memoryInstructionsGet(ctx, field)
+					return ec._Query_customInstructionsGet(ctx, field)
 				})
 		case "monitorSignalList":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,

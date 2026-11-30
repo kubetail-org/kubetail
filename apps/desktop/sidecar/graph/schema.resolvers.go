@@ -683,9 +683,9 @@ func (r *mutationResolver) MemoryDelete(ctx context.Context, id memory.MemoryID)
 	return true, nil
 }
 
-// MemoryInstructionsSet is the resolver for the memoryInstructionsSet field.
-func (r *mutationResolver) MemoryInstructionsSet(ctx context.Context, clusterID *apimeta.ClusterID, text string) (string, error) {
-	if err := r.MemorySvc.SetInstructions(ctx, clusterID, text); err != nil {
+// CustomInstructionsSet is the resolver for the customInstructionsSet field.
+func (r *mutationResolver) CustomInstructionsSet(ctx context.Context, clusterID *apimeta.ClusterID, text string) (string, error) {
+	if err := r.MemorySvc.SetCustomInstructions(ctx, clusterID, text); err != nil {
 		return "", memoryErr(err)
 	}
 	return text, nil
@@ -1013,9 +1013,9 @@ func (r *queryResolver) EnvVarsGet(ctx context.Context, clusterID *apimeta.Clust
 	return r.envVars(ctx, scopeOf(clusterID))
 }
 
-// MemoryInstructionsGet is the resolver for the memoryInstructionsGet field.
-func (r *queryResolver) MemoryInstructionsGet(ctx context.Context, clusterID *apimeta.ClusterID) (string, error) {
-	body, err := r.MemorySvc.GetInstructions(ctx, clusterID)
+// CustomInstructionsGet is the resolver for the customInstructionsGet field.
+func (r *queryResolver) CustomInstructionsGet(ctx context.Context, clusterID *apimeta.ClusterID) (string, error) {
+	body, err := r.MemorySvc.GetCustomInstructions(ctx, clusterID)
 	if err != nil {
 		return "", memoryErr(err)
 	}

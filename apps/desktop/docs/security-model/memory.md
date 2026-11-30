@@ -2,7 +2,7 @@
 
 [← Security model](../security-model.md)
 
-A memory is a note the model reads in later chats, scoped to one cluster or to every cluster. Each scope also holds the user's instructions, which every chat in it reads as the user's request. The rule is that text the model read on one cluster reaches another only through the user's eye, and that only a note the user wrote or adopted counts as the user's request. A note the model wrote is information. These rows defend against an injection that steers the model into saving a note. A memory changes no permission, and every command is still approved on its own. A save to one cluster is not approved, by decision, and a saved note reaches later chats whole.
+A memory is a note the model reads in later chats, scoped to one cluster or to every cluster. Each scope also holds the user's custom instructions, which every chat in it reads as the user's request. The rule is that text the model read on one cluster reaches another only through the user's eye, and that only a note the user wrote or adopted counts as the user's request. A note the model wrote is information. These rows defend against an injection that steers the model into saving a note. A memory changes no permission, and every command is still approved on its own. A save to one cluster is not approved, by decision, and a saved note reaches later chats whole.
 
 ## Protections
 
@@ -22,7 +22,7 @@ A memory is a note the model reads in later chats, scoped to one cluster or to e
 | MEM-12 | A save to one cluster is not approved. | **By decision** | — |
 | MEM-13 | A memory the model saved for every cluster reaches every cluster's chats, whole, once approved. | **By decision** | An injection that gets the model to propose a note and the user to approve it lands in every cluster's chats as information. |
 | MEM-14 | A memory the model saved reaches every later question on its cluster, whole. | **By decision** | A note shaped by an injection lands in the context unasked, up to 500 bytes. |
-| MEM-15 | Only the user writes the instructions: no tool reaches them, and they refuse a credential. A chat reads every cluster's and its own cluster's alone. | **Enforced** | Anything running in the webview can call the mutation, as it can every other. |
+| MEM-15 | Only the user writes the custom instructions: no tool reaches them, and they refuse a credential. A chat reads every cluster's and its own cluster's alone. | **Enforced** | Anything running in the webview can call the mutation, as it can every other. |
 
 ## Evidence
 
@@ -124,7 +124,7 @@ A memory is a note the model reads in later chats, scoped to one cluster or to e
 
 ### MEM-15
 
-- **Where:** `sidecar/internal/services/memory/instructions.go`, `sidecar/internal/services/memory/section.go`, `src/components/cluster/memory-instructions.tsx`
+- **Where:** `sidecar/internal/services/memory/custom_instructions.go`, `sidecar/internal/services/memory/section.go`, `src/components/cluster/custom-instructions.tsx`
 - `TestTheInstructionsRefuseACredential` — a set holding a credential is refused and stores nothing.
 - `TestTheSectionCarriesTheInstructionsEveryClustersFirst`, `TestANewChatsPromptCarriesTheSavedInstructions` — a chat reads every cluster's instructions, then its own cluster's, and never another cluster's.
-- Note: the `Memory` tool's service has no instructions method; only `memoryInstructionsSet`, which Settings' Memory tab calls, writes them.
+- Note: the `Memory` tool's service has no custom instructions method; only `customInstructionsSet`, which Settings' Memory tab calls, writes them.

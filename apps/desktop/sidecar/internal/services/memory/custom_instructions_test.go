@@ -27,7 +27,7 @@ import (
 // instructionsOf is one scope's instructions, which must read.
 func (h *harness) instructionsOf(t *testing.T, cluster *apimeta.ClusterID) string {
 	t.Helper()
-	body, err := h.svc.GetInstructions(t.Context(), cluster)
+	body, err := h.svc.GetCustomInstructions(t.Context(), cluster)
 	require.NoError(t, err)
 	return body
 }
@@ -38,14 +38,14 @@ func TestEachScopeKeepsItsOwnInstructions(t *testing.T) {
 	ctx := t.Context()
 	assert.Empty(t, h.instructionsOf(t, nil), "none written")
 
-	require.NoError(t, h.svc.SetInstructions(ctx, nil, "Keep answers brief."))
-	require.NoError(t, h.svc.SetInstructions(ctx, new(clusterA), "This is production."))
+	require.NoError(t, h.svc.SetCustomInstructions(ctx, nil, "Keep answers brief."))
+	require.NoError(t, h.svc.SetCustomInstructions(ctx, new(clusterA), "This is production."))
 
 	assert.Equal(t, "Keep answers brief.", h.instructionsOf(t, nil))
 	assert.Equal(t, "This is production.", h.instructionsOf(t, new(clusterA)))
 	assert.Empty(t, h.instructionsOf(t, new(clusterB)))
 
-	require.NoError(t, h.svc.SetInstructions(ctx, nil, "Answer in Spanish."))
+	require.NoError(t, h.svc.SetCustomInstructions(ctx, nil, "Answer in Spanish."))
 	assert.Equal(t, "Answer in Spanish.", h.instructionsOf(t, nil))
 	assert.Equal(t, "This is production.", h.instructionsOf(t, new(clusterA)), "another scope is left alone")
 }
@@ -54,20 +54,20 @@ func TestEachScopeKeepsItsOwnInstructions(t *testing.T) {
 func TestEmptyInstructionsClearTheScope(t *testing.T) {
 	h := newHarness(t)
 	ctx := t.Context()
-	require.NoError(t, h.svc.SetInstructions(ctx, new(clusterA), "This is production."))
+	require.NoError(t, h.svc.SetCustomInstructions(ctx, new(clusterA), "This is production."))
 
-	require.NoError(t, h.svc.SetInstructions(ctx, new(clusterA), ""))
+	require.NoError(t, h.svc.SetCustomInstructions(ctx, new(clusterA), ""))
 	assert.Empty(t, h.instructionsOf(t, new(clusterA)))
-	require.NoError(t, h.svc.SetInstructions(ctx, new(clusterA), ""))
+	require.NoError(t, h.svc.SetCustomInstructions(ctx, new(clusterA), ""))
 }
 
 func TestInstructionsAreRefusedPastTheBudget(t *testing.T) {
 	h := newHarness(t)
 	// Measured as the section encodes them: in quotes.
-	fits := strings.Repeat("a", InstructionsBudget-2)
-	require.NoError(t, h.svc.SetInstructions(t.Context(), nil, fits), "the budget itself fits")
+	fits := strings.Repeat("a", CustomInstructionsBudget-2)
+	require.NoError(t, h.svc.SetCustomInstructions(t.Context(), nil, fits), "the budget itself fits")
 
-	err := h.svc.SetInstructions(t.Context(), nil, fits+"a")
+	err := h.svc.SetCustomInstructions(t.Context(), nil, fits+"a")
 	require.ErrorIs(t, err, ErrBadInput)
 	var field *FieldError
 	require.ErrorAs(t, err, &field)
@@ -78,22 +78,22 @@ func TestInstructionsAreRefusedPastTheBudget(t *testing.T) {
 // Instructions reach every later chat, so they keep no credential, as a note does.
 func TestTheInstructionsRefuseACredential(t *testing.T) {
 	h := newHarness(t)
-	require.ErrorIs(t, h.svc.SetInstructions(t.Context(), nil, "use eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln"), ErrSecret)
+	require.ErrorIs(t, h.svc.SetCustomInstructions(t.Context(), nil, "use eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln"), ErrSecret)
 	assert.Empty(t, h.instructionsOf(t, nil))
 }
 
 func TestInstructionsForAGoneClusterAreRefused(t *testing.T) {
 	h := newHarness(t)
-	require.ErrorIs(t, h.svc.SetInstructions(t.Context(), new(apimeta.ClusterID("nowhere")), "x"), ErrClusterGone)
+	require.ErrorIs(t, h.svc.SetCustomInstructions(t.Context(), new(apimeta.ClusterID("nowhere")), "x"), ErrClusterGone)
 
 	exec(t, h.db, `UPDATE clusters SET delete_requested_at = 1 WHERE id = ?`, string(clusterB))
-	require.ErrorIs(t, h.svc.SetInstructions(t.Context(), new(clusterB), "x"), ErrClusterGone, "a cluster marked for deletion")
+	require.ErrorIs(t, h.svc.SetCustomInstructions(t.Context(), new(clusterB), "x"), ErrClusterGone, "a cluster marked for deletion")
 }
 
 // A cluster's instructions go with it.
 func TestAClustersInstructionsGoWithIt(t *testing.T) {
 	h := newHarness(t)
-	require.NoError(t, h.svc.SetInstructions(t.Context(), new(clusterA), "This is production."))
+	require.NoError(t, h.svc.SetCustomInstructions(t.Context(), new(clusterA), "This is production."))
 
 	exec(t, h.db, `DELETE FROM clusters WHERE id = ?`, string(clusterA))
 	assert.Empty(t, h.instructionsOf(t, new(clusterA)))
@@ -103,18 +103,18 @@ func TestUnreadableInstructionsAreAnError(t *testing.T) {
 	h := newHarness(t)
 	require.NoError(t, h.db.Close())
 
-	_, err := h.svc.GetInstructions(t.Context(), nil)
+	_, err := h.svc.GetCustomInstructions(t.Context(), nil)
 	require.Error(t, err)
-	require.Error(t, h.svc.SetInstructions(t.Context(), nil, "x"))
-	require.Error(t, h.svc.SetInstructions(t.Context(), nil, ""))
+	require.Error(t, h.svc.SetCustomInstructions(t.Context(), nil, "x"))
+	require.Error(t, h.svc.SetCustomInstructions(t.Context(), nil, ""))
 }
 
 // A write that fails is an error and keeps nothing: here the table is gone
 // under the prepared statements.
 func TestAFailedInstructionsWriteIsAnError(t *testing.T) {
 	h := newHarness(t)
-	exec(t, h.db, `DROP TABLE memory_instructions`)
+	exec(t, h.db, `DROP TABLE custom_instructions`)
 
-	require.Error(t, h.svc.SetInstructions(t.Context(), nil, "x"))
-	require.Error(t, h.svc.SetInstructions(t.Context(), nil, ""))
+	require.Error(t, h.svc.SetCustomInstructions(t.Context(), nil, "x"))
+	require.Error(t, h.svc.SetCustomInstructions(t.Context(), nil, ""))
 }

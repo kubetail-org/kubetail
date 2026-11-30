@@ -923,7 +923,7 @@
       },
       "code": [
         {
-          "path": "src/components/cluster/memory-instructions.tsx",
+          "path": "src/components/cluster/custom-instructions.tsx",
           "blob": "a9379b06d3b4a471aa8aefeacae9783335aaa1be"
         }
       ],

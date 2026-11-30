@@ -71,6 +71,8 @@ type Documents = {
     "\n  mutation GoogleConnect($fresh: Boolean!) {\n    googleConnect(fresh: $fresh)\n  }\n": typeof types.GoogleConnectDocument,
     "\n  mutation GoogleConnectCancel {\n    googleConnectCancel\n  }\n": typeof types.GoogleConnectCancelDocument,
     "\n  mutation GoogleDisconnect {\n    googleDisconnect\n  }\n": typeof types.GoogleDisconnectDocument,
+    "\n  query CustomInstructionsGet($clusterID: ClusterID) {\n    customInstructionsGet(clusterID: $clusterID)\n  }\n": typeof types.CustomInstructionsGetDocument,
+    "\n  mutation CustomInstructionsSet($clusterID: ClusterID, $text: String!) {\n    customInstructionsSet(clusterID: $clusterID, text: $text)\n  }\n": typeof types.CustomInstructionsSetDocument,
     "\n  query EnvVarsGet($clusterID: ClusterID) {\n    envVarsGet(clusterID: $clusterID) {\n      name\n      value\n      target\n      refusal\n    }\n  }\n": typeof types.EnvVarsGetDocument,
     "\n  mutation EnvVarSet($clusterID: ClusterID, $name: String!, $value: String!, $target: EnvVarTarget!) {\n    envVarSet(clusterID: $clusterID, name: $name, value: $value, target: $target) {\n      name\n    }\n  }\n": typeof types.EnvVarSetDocument,
     "\n  mutation EnvVarRemove($clusterID: ClusterID, $name: String!) {\n    envVarRemove(clusterID: $clusterID, name: $name) {\n      name\n    }\n  }\n": typeof types.EnvVarRemoveDocument,
@@ -85,8 +87,6 @@ type Documents = {
     "\n  query LogsFetch($id: ClusterID!, $request: LogsFetchInput!) {\n    logsFetch(id: $id, request: $request) {\n      records {\n        timestamp\n        message\n        truncatedBytes\n        cursor\n        stream {\n          namespace\n          pod\n          container\n          previous\n        }\n        place {\n          node\n          region\n          zone\n          os\n          arch\n        }\n        gap {\n          after\n          before\n        }\n      }\n      page {\n        prev\n        next\n        follow\n      }\n      notices {\n        code\n        message\n      }\n    }\n  }\n": typeof types.LogsFetchDocument,
     "\n  subscription LogsTail($id: ClusterID!, $request: LogsTailInput!) {\n    logsTail(id: $id, request: $request) {\n      type\n      record {\n        timestamp\n        message\n        truncatedBytes\n        cursor\n        stream {\n          namespace\n          pod\n          container\n          previous\n        }\n        place {\n          node\n          region\n          zone\n          os\n          arch\n        }\n        gap {\n          after\n          before\n        }\n      }\n      notice {\n        code\n        message\n      }\n      ended {\n        code\n        message\n      }\n    }\n  }\n": typeof types.LogsTailDocument,
     "\n  subscription MemoryCollectionWatch($clusterID: ClusterID!) {\n    memoryCollectionWatch(clusterID: $clusterID) {\n      type\n      memory {\n        id\n        clusterID\n        name\n        body\n        writtenBy\n        updatedAt\n      }\n    }\n  }\n": typeof types.MemoryCollectionWatchDocument,
-    "\n  query MemoryInstructionsGet($clusterID: ClusterID) {\n    memoryInstructionsGet(clusterID: $clusterID)\n  }\n": typeof types.MemoryInstructionsGetDocument,
-    "\n  mutation MemoryInstructionsSet($clusterID: ClusterID, $text: String!) {\n    memoryInstructionsSet(clusterID: $clusterID, text: $text)\n  }\n": typeof types.MemoryInstructionsSetDocument,
     "\n  mutation MemorySave($input: MemorySaveInput!) {\n    memorySave(input: $input) {\n      id\n    }\n  }\n": typeof types.MemorySaveDocument,
     "\n  mutation MemoryDelete($id: MemoryID!) {\n    memoryDelete(id: $id)\n  }\n": typeof types.MemoryDeleteDocument,
     "\n  subscription ModelsStateWatch {\n    modelsStateWatch {\n      provider {\n        id\n        label\n      }\n      id\n      label\n      efforts\n      defaultEffort\n    }\n  }\n": typeof types.ModelsStateWatchDocument,
@@ -181,6 +181,8 @@ const documents: Documents = {
     "\n  mutation GoogleConnect($fresh: Boolean!) {\n    googleConnect(fresh: $fresh)\n  }\n": types.GoogleConnectDocument,
     "\n  mutation GoogleConnectCancel {\n    googleConnectCancel\n  }\n": types.GoogleConnectCancelDocument,
     "\n  mutation GoogleDisconnect {\n    googleDisconnect\n  }\n": types.GoogleDisconnectDocument,
+    "\n  query CustomInstructionsGet($clusterID: ClusterID) {\n    customInstructionsGet(clusterID: $clusterID)\n  }\n": types.CustomInstructionsGetDocument,
+    "\n  mutation CustomInstructionsSet($clusterID: ClusterID, $text: String!) {\n    customInstructionsSet(clusterID: $clusterID, text: $text)\n  }\n": types.CustomInstructionsSetDocument,
     "\n  query EnvVarsGet($clusterID: ClusterID) {\n    envVarsGet(clusterID: $clusterID) {\n      name\n      value\n      target\n      refusal\n    }\n  }\n": types.EnvVarsGetDocument,
     "\n  mutation EnvVarSet($clusterID: ClusterID, $name: String!, $value: String!, $target: EnvVarTarget!) {\n    envVarSet(clusterID: $clusterID, name: $name, value: $value, target: $target) {\n      name\n    }\n  }\n": types.EnvVarSetDocument,
     "\n  mutation EnvVarRemove($clusterID: ClusterID, $name: String!) {\n    envVarRemove(clusterID: $clusterID, name: $name) {\n      name\n    }\n  }\n": types.EnvVarRemoveDocument,
@@ -195,8 +197,6 @@ const documents: Documents = {
     "\n  query LogsFetch($id: ClusterID!, $request: LogsFetchInput!) {\n    logsFetch(id: $id, request: $request) {\n      records {\n        timestamp\n        message\n        truncatedBytes\n        cursor\n        stream {\n          namespace\n          pod\n          container\n          previous\n        }\n        place {\n          node\n          region\n          zone\n          os\n          arch\n        }\n        gap {\n          after\n          before\n        }\n      }\n      page {\n        prev\n        next\n        follow\n      }\n      notices {\n        code\n        message\n      }\n    }\n  }\n": types.LogsFetchDocument,
     "\n  subscription LogsTail($id: ClusterID!, $request: LogsTailInput!) {\n    logsTail(id: $id, request: $request) {\n      type\n      record {\n        timestamp\n        message\n        truncatedBytes\n        cursor\n        stream {\n          namespace\n          pod\n          container\n          previous\n        }\n        place {\n          node\n          region\n          zone\n          os\n          arch\n        }\n        gap {\n          after\n          before\n        }\n      }\n      notice {\n        code\n        message\n      }\n      ended {\n        code\n        message\n      }\n    }\n  }\n": types.LogsTailDocument,
     "\n  subscription MemoryCollectionWatch($clusterID: ClusterID!) {\n    memoryCollectionWatch(clusterID: $clusterID) {\n      type\n      memory {\n        id\n        clusterID\n        name\n        body\n        writtenBy\n        updatedAt\n      }\n    }\n  }\n": types.MemoryCollectionWatchDocument,
-    "\n  query MemoryInstructionsGet($clusterID: ClusterID) {\n    memoryInstructionsGet(clusterID: $clusterID)\n  }\n": types.MemoryInstructionsGetDocument,
-    "\n  mutation MemoryInstructionsSet($clusterID: ClusterID, $text: String!) {\n    memoryInstructionsSet(clusterID: $clusterID, text: $text)\n  }\n": types.MemoryInstructionsSetDocument,
     "\n  mutation MemorySave($input: MemorySaveInput!) {\n    memorySave(input: $input) {\n      id\n    }\n  }\n": types.MemorySaveDocument,
     "\n  mutation MemoryDelete($id: MemoryID!) {\n    memoryDelete(id: $id)\n  }\n": types.MemoryDeleteDocument,
     "\n  subscription ModelsStateWatch {\n    modelsStateWatch {\n      provider {\n        id\n        label\n      }\n      id\n      label\n      efforts\n      defaultEffort\n    }\n  }\n": types.ModelsStateWatchDocument,
@@ -479,6 +479,14 @@ export function graphql(source: "\n  mutation GoogleDisconnect {\n    googleDisc
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
+export function graphql(source: "\n  query CustomInstructionsGet($clusterID: ClusterID) {\n    customInstructionsGet(clusterID: $clusterID)\n  }\n"): (typeof documents)["\n  query CustomInstructionsGet($clusterID: ClusterID) {\n    customInstructionsGet(clusterID: $clusterID)\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation CustomInstructionsSet($clusterID: ClusterID, $text: String!) {\n    customInstructionsSet(clusterID: $clusterID, text: $text)\n  }\n"): (typeof documents)["\n  mutation CustomInstructionsSet($clusterID: ClusterID, $text: String!) {\n    customInstructionsSet(clusterID: $clusterID, text: $text)\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
 export function graphql(source: "\n  query EnvVarsGet($clusterID: ClusterID) {\n    envVarsGet(clusterID: $clusterID) {\n      name\n      value\n      target\n      refusal\n    }\n  }\n"): (typeof documents)["\n  query EnvVarsGet($clusterID: ClusterID) {\n    envVarsGet(clusterID: $clusterID) {\n      name\n      value\n      target\n      refusal\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
@@ -532,14 +540,6 @@ export function graphql(source: "\n  subscription LogsTail($id: ClusterID!, $req
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  subscription MemoryCollectionWatch($clusterID: ClusterID!) {\n    memoryCollectionWatch(clusterID: $clusterID) {\n      type\n      memory {\n        id\n        clusterID\n        name\n        body\n        writtenBy\n        updatedAt\n      }\n    }\n  }\n"): (typeof documents)["\n  subscription MemoryCollectionWatch($clusterID: ClusterID!) {\n    memoryCollectionWatch(clusterID: $clusterID) {\n      type\n      memory {\n        id\n        clusterID\n        name\n        body\n        writtenBy\n        updatedAt\n      }\n    }\n  }\n"];
-/**
- * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
- */
-export function graphql(source: "\n  query MemoryInstructionsGet($clusterID: ClusterID) {\n    memoryInstructionsGet(clusterID: $clusterID)\n  }\n"): (typeof documents)["\n  query MemoryInstructionsGet($clusterID: ClusterID) {\n    memoryInstructionsGet(clusterID: $clusterID)\n  }\n"];
-/**
- * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
- */
-export function graphql(source: "\n  mutation MemoryInstructionsSet($clusterID: ClusterID, $text: String!) {\n    memoryInstructionsSet(clusterID: $clusterID, text: $text)\n  }\n"): (typeof documents)["\n  mutation MemoryInstructionsSet($clusterID: ClusterID, $text: String!) {\n    memoryInstructionsSet(clusterID: $clusterID, text: $text)\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

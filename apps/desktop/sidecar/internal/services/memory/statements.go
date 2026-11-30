@@ -31,9 +31,9 @@ const (
 	stmtSelectByID
 	stmtSelectScope
 	stmtDelete
-	stmtSelectInstructions
-	stmtUpsertInstructions
-	stmtDeleteInstructions
+	stmtSelectCustomInstructions
+	stmtUpsertCustomInstructions
+	stmtDeleteCustomInstructions
 	numStmts int = iota
 )
 
@@ -60,10 +60,10 @@ var statements = []sqlstmt.Statement{
 	stmtSelectScope: sqlstmt.OnBoth(`SELECT ` + memoryColumns + ` FROM memories WHERE ifnull(cluster_id, '') = ?`),
 	stmtDelete:      sqlstmt.OnWriter(`DELETE FROM memories WHERE id = ?`),
 	// One scope's instructions: a cluster's by its id, every cluster's by ''.
-	stmtSelectInstructions: sqlstmt.OnBoth(`SELECT body FROM memory_instructions WHERE ifnull(cluster_id, '') = ?`),
-	stmtUpsertInstructions: sqlstmt.OnWriter(`INSERT INTO memory_instructions (cluster_id, body, created_at, updated_at)
+	stmtSelectCustomInstructions: sqlstmt.OnBoth(`SELECT body FROM custom_instructions WHERE ifnull(cluster_id, '') = ?`),
+	stmtUpsertCustomInstructions: sqlstmt.OnWriter(`INSERT INTO custom_instructions (cluster_id, body, created_at, updated_at)
 	VALUES (?, ?, ?, ?) ON CONFLICT (ifnull(cluster_id, '')) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at`),
-	stmtDeleteInstructions: sqlstmt.OnWriter(`DELETE FROM memory_instructions WHERE ifnull(cluster_id, '') = ?`),
+	stmtDeleteCustomInstructions: sqlstmt.OnWriter(`DELETE FROM custom_instructions WHERE ifnull(cluster_id, '') = ?`),
 }
 
 type stmts = sqlstmt.Stmts[stmtID]

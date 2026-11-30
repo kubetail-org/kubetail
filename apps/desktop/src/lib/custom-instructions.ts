@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// One scope's instructions, the user's standing instructions to every chat
+// One scope's custom instructions, the user's standing instructions to every chat
 // there, and the user's save. The one reader of the query and the mutation.
 // After a save the query is asked again; another window can change them, so it
 // is also asked again on focus.
@@ -21,26 +21,26 @@ import { useMutation, useQuery } from 'urql';
 
 import { graphql } from '@/gql';
 
-const MemoryInstructionsGetDocument = graphql(`
-  query MemoryInstructionsGet($clusterID: ClusterID) {
-    memoryInstructionsGet(clusterID: $clusterID)
+const CustomInstructionsGetDocument = graphql(`
+  query CustomInstructionsGet($clusterID: ClusterID) {
+    customInstructionsGet(clusterID: $clusterID)
   }
 `);
 
-const MemoryInstructionsSetMutation = graphql(`
-  mutation MemoryInstructionsSet($clusterID: ClusterID, $text: String!) {
-    memoryInstructionsSet(clusterID: $clusterID, text: $text)
+const CustomInstructionsSetMutation = graphql(`
+  mutation CustomInstructionsSet($clusterID: ClusterID, $text: String!) {
+    customInstructionsSet(clusterID: $clusterID, text: $text)
   }
 `);
 
 // Why a save was refused, by the code the sidecar sent.
 const REFUSALS: Record<string, string> = {
   KUBETAIL_RECORD_NOT_FOUND: 'This cluster is gone.',
-  KUBETAIL_MEMORY_SECRET: 'This looks like a credential. Instructions never keep one.',
+  KUBETAIL_MEMORY_SECRET: 'This looks like a credential. Custom instructions never keep one.',
   KUBETAIL_VALIDATION_ERROR: 'These instructions are too long. Shorten them.',
 };
 
-export type MemoryInstructions = {
+export type CustomInstructions = {
   /** What the scope holds; undefined until the sidecar has answered for this scope. */
   text: string | undefined;
   /** The instructions could not be read. */
@@ -50,13 +50,13 @@ export type MemoryInstructions = {
 };
 
 /** The instructions of one cluster's chats, or with null every cluster's. */
-export function useMemoryInstructions(clusterID: string | null): MemoryInstructions {
+export function useCustomInstructions(clusterID: string | null): CustomInstructions {
   const [{ data, error, operation }, reexecute] = useQuery({
-    query: MemoryInstructionsGetDocument,
+    query: CustomInstructionsGetDocument,
     variables: { clusterID },
     requestPolicy: 'cache-and-network',
   });
-  const [, setMutation] = useMutation(MemoryInstructionsSetMutation);
+  const [, setMutation] = useMutation(CustomInstructionsSetMutation);
   // urql keeps the last scope's answer while it asks for the next.
   const answered = (operation?.variables.clusterID ?? null) === clusterID;
 
@@ -78,7 +78,7 @@ export function useMemoryInstructions(clusterID: string | null): MemoryInstructi
   );
 
   return {
-    text: answered ? data?.memoryInstructionsGet : undefined,
+    text: answered ? data?.customInstructionsGet : undefined,
     loadFailed: answered && !!error,
     save,
   };

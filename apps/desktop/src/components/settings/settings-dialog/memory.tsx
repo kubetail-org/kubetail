@@ -12,14 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The Settings dialog's Memory tab: the instructions and notes of one scope,
+// The Settings dialog's Memory tab: the custom instructions and notes of one scope,
 // every cluster or one.
 import { Button } from '@kubetail/ui/elements/button';
 import { Spinner } from '@kubetail/ui/elements/spinner';
 import { Plus } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 
-import { MemoryInstructions } from '@/components/cluster/memory-instructions';
+import { CustomInstructions } from '@/components/cluster/custom-instructions';
 import { MemoryList } from '@/components/cluster/memory-list';
 import { Dialog } from '@/components/primitives/dialog';
 import { VisibleText } from '@/components/primitives/visible-text';
@@ -111,7 +111,7 @@ function ScopeMemory({
 
   return (
     <>
-      <MemoryInstructions clusterID={clusterID} description="Given to every chat." />
+      <CustomInstructions clusterID={clusterID} description="Given to every chat." />
       <section className="flex flex-col gap-2.5">
         <div className="flex items-end justify-between gap-3">
           <div className="flex flex-col gap-0.5">

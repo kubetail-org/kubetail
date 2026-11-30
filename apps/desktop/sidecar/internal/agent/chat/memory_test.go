@@ -129,9 +129,9 @@ func TestANewChatsPromptCarriesTheSavedInstructions(t *testing.T) {
 		require.NoError(t, memories.Close())
 	})
 	ctx := t.Context()
-	require.NoError(t, memories.SetInstructions(ctx, nil, "Keep answers brief."))
-	require.NoError(t, memories.SetInstructions(ctx, new(apimeta.ClusterID("1")), "This is production."))
-	require.NoError(t, memories.SetInstructions(ctx, new(apimeta.ClusterID("2")), "This is staging."))
+	require.NoError(t, memories.SetCustomInstructions(ctx, nil, "Keep answers brief."))
+	require.NoError(t, memories.SetCustomInstructions(ctx, new(apimeta.ClusterID("1")), "This is production."))
+	require.NoError(t, memories.SetCustomInstructions(ctx, new(apimeta.ClusterID("2")), "This is staging."))
 
 	s, err := newService(db, chatsDirIn(dir), monitorDirIn(dir), fakeLLM(), &stubClusterCards{card: "## Cluster\n\n```json\n{}\n```"}, memories, testReaders, noLists, sandbox.State{}, testSettings(t), nil)
 	require.NoError(t, err)

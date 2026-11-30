@@ -2681,9 +2681,9 @@ type Query {
   "A Get of one scope's variables in the order added, a refused one with its refusal: a cluster's, or with no `clusterID` every cluster's. A command gets every cluster's, its chat's cluster's value in place of one of the same name, of the targets that reach it."
   envVarsGet(clusterID: ClusterID): [EnvVar!]!
 
-  # --- Memory ---
-  "A Get of one scope's instructions, the user's standing instructions to every chat in it: a cluster's, or with no `clusterID` every cluster's. Empty when the user has written none."
-  memoryInstructionsGet(clusterID: ClusterID): String!
+  # --- Custom instructions ---
+  "A Get of one scope's custom instructions, the user's standing instructions to every chat in it: a cluster's, or with no `clusterID` every cluster's. Empty when the user has written none."
+  customInstructionsGet(clusterID: ClusterID): String!
 
   # --- Monitoring ---
   "A List of every signal this build can find, in a fixed order. The list is fixed for the life of the process: keep it by `name` and join labels from it."
@@ -2809,8 +2809,9 @@ type Mutation {
   "Delete a memory. Refused `KUBETAIL_RECORD_NOT_FOUND` for an unknown id. Returns true."
   memoryDelete(id: MemoryID!): Boolean!
 
-  "Replace one scope's instructions: a cluster's, or with no `clusterID` every cluster's. Empty clears them. Returns what `memoryInstructionsGet` now does. Refused `KUBETAIL_MEMORY_SECRET` for a credential, `KUBETAIL_VALIDATION_ERROR` for instructions past the limit, and `KUBETAIL_RECORD_NOT_FOUND` for a missing cluster."
-  memoryInstructionsSet(clusterID: ClusterID, text: String!): String!
+  # --- Custom instructions ---
+  "Replace one scope's custom instructions: a cluster's, or with no `clusterID` every cluster's. Empty clears them. Returns what `customInstructionsGet` now does. Refused `KUBETAIL_MEMORY_SECRET` for a credential, `KUBETAIL_VALIDATION_ERROR` for instructions past the limit, and `KUBETAIL_RECORD_NOT_FOUND` for a missing cluster."
+  customInstructionsSet(clusterID: ClusterID, text: String!): String!
 
   # --- Tools ---
   "Turn a tool on or off for every chat, subagent and monitor run, from its next turn. A running turn keeps its tools. Refused `KUBETAIL_VALIDATION_ERROR` for a name no listed tool has. Returns the whole list."

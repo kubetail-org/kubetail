@@ -43,8 +43,8 @@ vi.mock('@/lib/memories', () => ({
     return { memories: watched.memories, phase: watched.phase };
   },
 }));
-vi.mock('@/lib/memory-instructions', () => ({
-  useMemoryInstructions: (clusterID: string | null) => ({
+vi.mock('@/lib/custom-instructions', () => ({
+  useCustomInstructions: (clusterID: string | null) => ({
     text: instructions[clusterID ?? ''] ?? '',
     loadFailed: false,
     save: async () => null,
@@ -249,7 +249,7 @@ describe('MemorySettings', () => {
   });
 
   describe('instructions', () => {
-    const box = () => screen.getByRole('textbox', { name: 'Instructions' });
+    const box = () => screen.getByRole('textbox', { name: 'Custom instructions' });
 
     it('draws the instructions, given to every chat, over the notes', () => {
       render(<MemorySettings />);
