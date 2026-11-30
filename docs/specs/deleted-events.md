@@ -247,7 +247,7 @@ and the caps stay provisional until then.
 Built in this order. Each starts Planned.
 
 1. **Keep a deleted event.** `events.id`, `deleted_events`, `events_text`, the triggers, the
-   copy on a watch delete and on a prune, `ClearKind`. — Planned
+   copy on a watch delete and on a prune, `ClearKind`. — In review, #1812
 2. **Measure, and settle the caps.** Watch a busy cluster's event deletes and run task 1's build
    against it, as *Measurements* says. Write the results there and the caps into *The budget* and the prompt
    text. — Planned
@@ -300,10 +300,6 @@ Task 4:
   records the table, the shared id and index, the dropped body, the two caps and the
   measurements, with the rejected `deleted_at` column on `events`, a second index and tying an
   event to its object's row.
-- **`apps/desktop/sidecar/internal/services/cluster/CLAUDE.md`**, *The store*: a watch delete or
-  a prune writes `deleted_events` before the delete; `events_fts` covers both tables by `id`.
-  The guide has about 100 bytes of budget left, so raise it in
-  `.github/ci-config/claude-md-budgets.yml` and say why in the commit.
 - **`apps/desktop/docs/security-model/cluster-data.md`** and `not-protected.md`, DATA-11: events
   are now kept past the prune, bounded by age and two caps, so an event's message, which
   nothing redacts, stays on disk up to 30 days rather than about an hour. It moves from
