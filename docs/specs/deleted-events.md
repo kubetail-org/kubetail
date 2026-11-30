@@ -62,8 +62,10 @@ It has no `raw_json`, `resource_version`, `write_seq` or `updated_at`, and no `r
 
 Indexes follow the reads: `(involved_uid, last_seen DESC)`,
 `(involved_kind, involved_ns, involved_name, last_seen DESC)`, `(last_seen DESC)`, `(at)`
-for the age limit, and `(seq)` twice, as partial indexes on `type = 'Warning'` and
-`type IS NOT 'Warning'`, for the two row caps.
+for the age limit, and two partial indexes for the row caps: `(seq)` on `type = 'Warning'`, and
+`(seq, id, type)` on `type IS NOT 'Warning'`. SQLite counts only an equality in an index's
+`WHERE` as covered, so the second holds `type` itself, after `id` to keep the `(seq, id)` order;
+without it the cap reads a row for each entry it steps over.
 
 ### 2. One id for an event's whole life
 
@@ -146,8 +148,8 @@ Three limits, applied by the janitor at each history sweep, after the deleted ob
   highest `id`, the events the cache wrote last: a prune does not say which went first.
 - **Age runs from `at`**, the cache's own clock. `last_seen` is the cluster's text and
   may be missing or in the future.
-- Each limit deletes in batches, a transaction each, as `trimDeletedObjectsBy` does. The batch
-  size is set by measurement in task 3: each row also deletes its index entry.
+- Each limit deletes in batches of 1,000, a statement each, until a batch comes back short. Each
+  row also deletes its index entry. *Measurements* has the cost.
 - A zero field keeps every row, as the other `Retention` fields do.
 
 `SizeLimit` still bounds the whole file.
@@ -209,6 +211,11 @@ nor pushes a join's term into the union, so each reads both tables and sorts or 
 automatic index. A `SELECT *` of either calls `body()` on every live event. Unused columns
 are dropped, so a query that leaves out `body` inflates none.
 
+**The limits' cost, measured.** `BenchmarkTrimDeletedEvents`, on linux/arm64, with the table at
+both caps: a run with nothing to trim takes 3 ms, and one batch of 1,000 rows past a cap 16 ms.
+A relist's prune of 20,000 events, which copies each into `deleted_events`, holds the writer
+about 0.4 s. So a batch holds the one writer about a twentieth as long as one prune.
+
 **Deletion rate, not yet measured.** What fills `deleted_events` is the events the cache sees
 deleted an hour, `Warning` and other apart. No cluster was reachable when this was written, so
 the caps are provisional, set from the size budget alone. How far back they would reach:
@@ -258,7 +265,7 @@ Built in this order, but for task 2, which waits on a reachable cluster. Each st
    text, and say whether `AUTOINCREMENT`'s cost is worth avoiding. — Planned, waiting on a
    cluster
 3. **Bound them.** The two `Retention` fields, the three limits in `trimHistory`, the batch
-   size. Measure a batch and a 20,000-event prune under the one writer. — Planned
+   size. Measure a batch and a 20,000-event prune under the one writer. — In review, #1815
 4. **Show them to KubeQuery.** The `events` view and the prompt. — Planned
 
 ## Acceptance cases
