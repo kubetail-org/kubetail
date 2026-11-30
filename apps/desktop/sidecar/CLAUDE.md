@@ -136,8 +136,8 @@ Full picture: [`docs/security-model.md`](../docs/security-model.md).
 - **Redaction happens at write time, off the body's own group and kind** (`kubestore/objects.go`);
   a read path never re-derives it. It fails closed (check a `Nested*` read's `err`, not `found`). A
   cache file holds cluster data in the clear, by decision. → [ADR: the cache is ordinary application
-  data](../docs/adr/2026-09-02-the-cache-is-ordinary-application-data.md), [ADR: secret
-  redaction](../docs/adr/2026-08-30-secret-redaction-at-write-time.md).
+  data](../docs/adr/2026-09-02-the-cache-is-ordinary-application-data.md), [ADR: a keyed fingerprint of
+  each redacted value](../docs/adr/2026-11-30-store-a-keyed-fingerprint-of-each-redacted-value.md).
 - **Reading a kubeconfig can execute code** (`exec` plugins, on every probe). Widening what is
   probed widens what runs.
 - **Diagnostics exclude request data.** The GraphQL presenter logs operation type, Go error type,
