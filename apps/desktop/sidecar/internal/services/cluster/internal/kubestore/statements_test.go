@@ -126,6 +126,27 @@ func TestTheSweepEvaluatesItsPredicateOnce(t *testing.T) {
 	s := newTestStore(t)
 	for _, id := range []stmtID{stmtLogSweepObjects, stmtSweepObjects} {
 		plan := queryPlan(t, s, statements[id].Text, int64(1), int64(2), "v1", "Pod")
-		assert.Regexp(t, `SEARCH deleted_objects USING INDEX deleted_objects_seq \(seq=\?\)`, plan, id)
+		assert.Regexp(t, `SEARCH deleted_objects USING INDEX deleted_objects_kind_seq \(api_version=\? AND kind=\? AND seq=\?\)`, plan, id)
+	}
+}
+
+// A clear finds the kind's deleted objects by deleted_objects_kind_seq. A scan would read every
+// leaf page of the table, which holds the deleted objects' kept bodies, once per statement.
+func TestAClearSearchesDeletedObjectsByKind(t *testing.T) {
+	t.Parallel()
+
+	ids := []stmtID{stmtClearDeletedObjectsOfKind}
+	for id, st := range statements {
+		if strings.Contains(st.Text, uidsOfKind) {
+			ids = append(ids, stmtID(id))
+		}
+	}
+	require.Len(t, ids, 10)
+
+	s := newTestStore(t)
+	for _, id := range ids {
+		plan := queryPlan(t, s, statements[id].Text, "v1", "Pod")
+		assert.Regexp(t, `SEARCH deleted_objects USING INDEX deleted_objects_kind_seq \(api_version=\? AND kind=\?\)`, plan, id)
+		assert.NotRegexp(t, `SCAN deleted_objects\b`, plan, id)
 	}
 }

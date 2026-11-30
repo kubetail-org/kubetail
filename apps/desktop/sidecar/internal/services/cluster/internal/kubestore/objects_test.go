@@ -1488,15 +1488,27 @@ func BenchmarkPruneAPodPage(b *testing.B) {
 
 // ClearKind of a kind with no rows, over a cache holding DefaultRetention's count of deleted
 // Pods, each with ten history rows: what a clear of any kind pays for the deleted objects of
-// the others.
+// the others. With bodies, the Pods share DefaultRetention's body budget evenly, in random
+// bytes, since a kept body is compressed.
 func BenchmarkClearAKindBesideDeletedObjects(b *testing.B) {
-	s := newTestStore(b)
-	f, err := s.file()
-	require.NoError(b, err)
-	ctx := context.Background()
-	addDeletedPods(b, f, 1, DefaultRetention.DeletedObjectsMax)
+	for name, bodyBytes := range map[string]int64{
+		"no bodies": 0,
+		"bodies":    DefaultRetention.DeletedBodiesMaxBytes / int64(DefaultRetention.DeletedObjectsMax),
+	} {
+		b.Run(name, func(b *testing.B) {
+			s := newTestStore(b)
+			f, err := s.file()
+			require.NoError(b, err)
+			ctx := context.Background()
+			addDeletedPods(b, f, 1, DefaultRetention.DeletedObjectsMax)
+			if bodyBytes > 0 {
+				_, err = f.db.ExecContext(ctx, `UPDATE deleted_objects SET raw_json = randomblob(?)`, bodyBytes)
+				require.NoError(b, err)
+			}
 
-	for b.Loop() {
-		require.NoError(b, s.ClearKind(ctx, serviceKind))
+			for b.Loop() {
+				require.NoError(b, s.ClearKind(ctx, serviceKind))
+			}
+		})
 	}
 }
