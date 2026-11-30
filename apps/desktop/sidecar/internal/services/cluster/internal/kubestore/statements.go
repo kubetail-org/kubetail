@@ -114,6 +114,11 @@ const (
 	stmtTrimEndedConditionHistory
 	stmtTrimContainerStatusHistoryByAge
 	stmtTrimContainerStatusHistoryByRows
+	// The limits on deleted objects: by age and by count, each a batch of ?2 that names the
+	// uids it took, and the body budget.
+	stmtTrimDeletedObjectsByAge
+	stmtTrimDeletedObjectsByCount
+	stmtTrimDeletedBodies
 	stmtTrimDeletes
 	stmtSelectMeta
 	stmtCountKind
@@ -446,6 +451,28 @@ var statements = []sqlstmt.Statement{
 	stmtTrimEndedConditionHistory:        historyEndLimit("condition_history", "h.removed = 1", "uid", "type"),
 	stmtTrimContainerStatusHistoryByAge:  historyAgeLimit("container_status_history", "pod_uid", "name"),
 	stmtTrimContainerStatusHistoryByRows: historyRowLimit("container_status_history", "pod_uid", "name"),
+
+	stmtTrimDeletedObjectsByAge: sqlstmt.OnWriter(`
+		DELETE FROM deleted_objects WHERE uid IN (
+		  SELECT uid FROM deleted_objects WHERE at < ?1 LIMIT ?2)
+		RETURNING uid`),
+	// The oldest ?2 of the rows past the newest ?1, by seq, uid breaking a tie. Each batch finds
+	// its cutoff in its own transaction, so a row a concurrent clear made room for stays.
+	stmtTrimDeletedObjectsByCount: sqlstmt.OnWriter(`
+		DELETE FROM deleted_objects WHERE uid IN (
+		  SELECT uid FROM deleted_objects
+		  WHERE (seq, uid) <= (SELECT seq, uid FROM deleted_objects ORDER BY seq DESC, uid DESC LIMIT 1 OFFSET ?1)
+		  ORDER BY seq, uid LIMIT ?2)
+		RETURNING uid`),
+	// The oldest ?2 of the bodies past the first ?1 bytes, newest first by seq, uid breaking a
+	// tie as the count limit does: a prune records its objects at one seq. length() of a BLOB
+	// reads no overflow page.
+	stmtTrimDeletedBodies: sqlstmt.OnWriter(`
+		UPDATE deleted_objects SET raw_json = NULL WHERE uid IN (
+		  SELECT uid FROM (
+		    SELECT uid, seq, sum(length(raw_json)) OVER (ORDER BY seq DESC, uid DESC) AS kept
+		    FROM deleted_objects WHERE raw_json IS NOT NULL)
+		  WHERE kept > ?1 ORDER BY seq, uid LIMIT ?2)`),
 
 	stmtSelectMeta: sqlstmt.OnReader(`SELECT value FROM cluster_meta WHERE key = ?`),
 	stmtCountKind:  sqlstmt.OnReader(`SELECT count FROM kind_counts WHERE api_version=? AND kind=?`),

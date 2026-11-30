@@ -1486,3 +1486,18 @@ func BenchmarkPruneAPodPage(b *testing.B) {
 		require.Equal(b, 500, pruned)
 	}
 }
+
+// ClearKind of a kind with no rows, over a cache holding DefaultRetention's count of deleted
+// Pods, each with ten history rows: what a clear of any kind pays for the deleted objects of
+// the others.
+func BenchmarkClearAKindBesideDeletedObjects(b *testing.B) {
+	s := newTestStore(b)
+	f, err := s.file()
+	require.NoError(b, err)
+	ctx := context.Background()
+	addDeletedPods(b, f, 1, DefaultRetention.DeletedObjectsMax)
+
+	for b.Loop() {
+		require.NoError(b, s.ClearKind(ctx, serviceKind))
+	}
+}
