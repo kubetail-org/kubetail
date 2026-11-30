@@ -124,15 +124,15 @@ func TestEveryViewReads(t *testing.T) {
 		"objects": {"uid", "api_version", "api_group", "version", "kind", "resource", "namespace", "name",
 			"created_at", "changed_at", "generation", "resource_version", "phase", "ready", "total",
 			"restarts", "node_name", "owner_uid", "labels", "body"},
-		"labels":      {"uid", "key", "value"},
-		"annotations": {"uid", "key", "value"},
-		"owners":      {"uid", "owner_uid", "controller"},
-		"ancestors":   {"uid", "ancestor_uid", "depth"},
+		"labels":      {"object_uid", "key", "value"},
+		"annotations": {"object_uid", "key", "value"},
+		"owners":      {"object_uid", "owner_uid", "controller"},
+		"ancestors":   {"object_uid", "ancestor_uid", "depth"},
 		"events": {"rowid", "uid", "involved_uid", "involved_kind", "involved_namespace", "involved_name",
 			"type", "reason", "message", "first_seen", "last_seen", "count", "body"},
-		"phase_history":     {"uid", "seq", "at", "phase", "resource_version"},
-		"conditions":        {"uid", "type", "status", "reason", "transitioned_at"},
-		"condition_history": {"uid", "type", "seq", "at", "status", "reason", "removed", "resource_version"},
+		"phase_history":     {"object_uid", "seq", "at", "phase", "resource_version"},
+		"conditions":        {"object_uid", "type", "status", "reason", "transitioned_at"},
+		"condition_history": {"object_uid", "type", "seq", "at", "status", "reason", "removed", "resource_version"},
 		"container_status_history": {"pod_uid", "name", "seq", "at", "state", "reason", "exit_code", "ready",
 			"restarts", "last_reason", "last_exit_code", "last_started_at", "last_finished_at", "running_image", "image_id", "container_id",
 			"resource_version"},
@@ -140,14 +140,14 @@ func TestEveryViewReads(t *testing.T) {
 		"containers": {"pod_uid", "name", "init", "position", "sidecar", "image", "image_id", "container_id", "ready", "restarts",
 			"state", "reason", "exit_code", "last_reason", "last_exit_code", "last_container_id",
 			"cpu_request", "cpu_limit", "memory_request", "memory_limit"},
-		"selects": {"selector_uid", "uid"},
-		"refs":    {"uid", "path", "to_group", "to_kind", "to_namespace", "to_name", "key", "optional", "to_uid", "to_listed"},
+		"selects": {"selector_uid", "pod_uid"},
+		"refs":    {"object_uid", "path", "to_group", "to_kind", "to_namespace", "to_name", "key", "optional", "to_uid", "to_listed"},
 		"deleted_objects": {"uid", "api_version", "api_group", "version", "kind", "namespace", "name",
 			"owner_uid", "node_name", "created_at", "seq", "deleted_at", "relisted", "confirmed_at", "resource_version", "body"},
-		"spec_changes": {"uid", "seq", "at", "relisted", "op", "api_group", "kind", "namespace",
+		"spec_changes": {"object_uid", "seq", "at", "relisted", "op", "api_group", "kind", "namespace",
 			"name", "resource_version", "changes", "truncated", "last_body"},
 		"crash_loop_onsets": {"pod_uid", "name", "seq", "at", "resource_version"},
-		"related":           {"uid", "relation", "related_uid"},
+		"related":           {"object_uid", "relation", "related_uid"},
 	} {
 		res := query(t, s, `SELECT * FROM `+view)
 		assert.Equal(t, columns, res.Columns, view)
@@ -167,10 +167,10 @@ func TestTheViewsReadTheTables(t *testing.T) {
 	dep := query(t, s, `SELECT api_group, version, resource, owner_uid FROM objects WHERE uid = 'dep'`)
 	assert.Equal(t, [][]any{{"apps", "v1", "deployments", nil}}, dep.Rows)
 
-	up := query(t, s, `SELECT ancestor_uid, depth FROM ancestors WHERE uid = 'pod' ORDER BY depth`)
+	up := query(t, s, `SELECT ancestor_uid, depth FROM ancestors WHERE object_uid = 'pod' ORDER BY depth`)
 	assert.Equal(t, [][]any{{"rs", int64(1)}, {"dep", int64(2)}}, up.Rows)
 
-	notes := query(t, s, `SELECT key, value FROM annotations WHERE uid = 'rs'`)
+	notes := query(t, s, `SELECT key, value FROM annotations WHERE object_uid = 'rs'`)
 	assert.Equal(t, [][]any{{"note", "hello api-7d9f"}}, notes.Rows)
 
 	found := query(t, s, `SELECT uid, involved_namespace FROM events
@@ -1052,7 +1052,7 @@ func TestTheSelectsViewMatchesPods(t *testing.T) {
 		require.NoError(t, s.ApplyChange(ctx, sel.k, watch.Added, selecting(sel.k, sel.uid, sel.ns, sel.spec)))
 	}
 
-	res := query(t, s, `SELECT selector_uid, uid FROM selects ORDER BY selector_uid, uid`)
+	res := query(t, s, `SELECT selector_uid, pod_uid FROM selects ORDER BY selector_uid, pod_uid`)
 	assert.Equal(t, [][]any{
 		{"absent", "bare"}, {"absent", "db-1"}, {"absent", "web-2"},
 		{"both", "web-1"},
@@ -1065,7 +1065,7 @@ func TestTheSelectsViewMatchesPods(t *testing.T) {
 		{"svc-other", "web-3"},
 	}, res.Rows)
 
-	one := query(t, s, `SELECT selector_uid FROM selects WHERE uid = 'web-3'`)
+	one := query(t, s, `SELECT selector_uid FROM selects WHERE pod_uid = 'web-3'`)
 	assert.Equal(t, [][]any{{"svc-other"}}, one.Rows)
 
 	// A deleted selector, and a deleted Pod, keep their rows and select nothing.
@@ -1073,9 +1073,9 @@ func TestTheSelectsViewMatchesPods(t *testing.T) {
 		selecting(serviceKind, "svc-other", "other", map[string]any{"selector": map[string]any{"app": "web"}})))
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Deleted,
 		labeledPod("web-2", "prod", map[string]any{"app": "web"})))
-	require.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM selectors WHERE uid = 'svc-other'`))
-	require.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM labels WHERE uid = 'web-2'`))
-	assert.Empty(t, query(t, s, `SELECT * FROM selects WHERE selector_uid = 'svc-other' OR uid = 'web-2'`).Rows)
+	require.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM selectors WHERE object_uid = 'svc-other'`))
+	require.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM labels WHERE object_uid = 'web-2'`))
+	assert.Empty(t, query(t, s, `SELECT * FROM selects WHERE selector_uid = 'svc-other' OR pod_uid = 'web-2'`).Rows)
 }
 
 func TestTheRefsViewResolvesTargets(t *testing.T) {
@@ -1123,7 +1123,7 @@ func TestTheRefsViewResolvesTargets(t *testing.T) {
 		require.NoError(t, s.ApplyChange(ctx, o.k, watch.Added, o.u))
 	}
 
-	res := query(t, s, `SELECT uid, path, to_namespace, to_uid, to_listed FROM refs ORDER BY uid, path`)
+	res := query(t, s, `SELECT object_uid, path, to_namespace, to_uid, to_listed FROM refs ORDER BY object_uid, path`)
 	assert.Equal(t, [][]any{
 		{"hpa", "$.spec.scaleTargetRef", "prod", "w", int64(1)},
 		{"pod", "$.spec.volumes[0].configMap.name", "prod", "cm", int64(1)},
@@ -1259,10 +1259,10 @@ func BenchmarkSelects(b *testing.B) {
 	s := syntheticCache(b)
 	b.Run("every row", func(b *testing.B) { benchQuery(b, s, `SELECT count(*) FROM selects`) })
 	b.Run("one selector", func(b *testing.B) {
-		benchQuery(b, s, `SELECT uid FROM selects WHERE selector_uid = 'ns-25-sel-7'`)
+		benchQuery(b, s, `SELECT pod_uid FROM selects WHERE selector_uid = 'ns-25-sel-7'`)
 	})
 	b.Run("one pod", func(b *testing.B) {
-		benchQuery(b, s, `SELECT selector_uid FROM selects WHERE uid = 'ns-25-pod-17'`)
+		benchQuery(b, s, `SELECT selector_uid FROM selects WHERE pod_uid = 'ns-25-pod-17'`)
 	})
 }
 
@@ -1346,9 +1346,9 @@ func TestTheSpecChangesView(t *testing.T) {
 	applyAll(t, s, podKind, owned(podKind, "pod", "api-0", "rs"))
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Deleted, owned(podKind, "pod", "api-0", "rs")))
 
-	res := query(t, s, `SELECT uid, op, api_group, kind, namespace, name, changes IS NOT NULL, truncated,
-		last_body ->> '$.data.level', seq = (SELECT seq FROM deleted_objects d WHERE d.uid = spec_changes.uid)
-		FROM spec_changes ORDER BY uid, op DESC`)
+	res := query(t, s, `SELECT object_uid, op, api_group, kind, namespace, name, changes IS NOT NULL, truncated,
+		last_body ->> '$.data.level', seq = (SELECT seq FROM deleted_objects d WHERE d.uid = spec_changes.object_uid)
+		FROM spec_changes ORDER BY object_uid, op DESC`)
 	assert.Equal(t, [][]any{
 		{"cm", "delete", "", "ConfigMap", "shop", "settings", int64(0), nil, "info", int64(1)},
 		{"gone", "update", "apps", "Deployment", "shop", "api", int64(1), int64(0), nil, int64(0)},
@@ -1359,7 +1359,7 @@ func TestTheSpecChangesView(t *testing.T) {
 	// A top-level delete whose body the budget dropped is still a row.
 	_, err := db(t, s).ExecContext(ctx, `UPDATE deleted_objects SET raw_json = NULL WHERE uid = 'cm'`)
 	require.NoError(t, err)
-	res = query(t, s, `SELECT uid, op, seq IS NOT NULL, last_body FROM spec_changes WHERE uid = 'cm'`)
+	res = query(t, s, `SELECT object_uid, op, seq IS NOT NULL, last_body FROM spec_changes WHERE object_uid = 'cm'`)
 	assert.Equal(t, [][]any{{"cm", "delete", int64(1), nil}}, res.Rows)
 
 	// A top-level object a relist found missing left the cache; the cluster may still have it.
@@ -1368,13 +1368,13 @@ func TestTheSpecChangesView(t *testing.T) {
 	other.SetName("other")
 	applyAll(t, s, configMapKind, other)
 	relist(t, s, configMapKind)
-	res = query(t, s, `SELECT op, relisted FROM spec_changes WHERE uid = 'other-cm'`)
+	res = query(t, s, `SELECT op, relisted FROM spec_changes WHERE object_uid = 'other-cm'`)
 	assert.Equal(t, [][]any{{"left-cache", int64(1)}}, res.Rows)
 
 	// The watch's delete then confirms the cluster deleted it, and the row stays relisted: the
 	// cache saw it gone after a gap, so its order against another change is unknown.
 	require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Deleted, other))
-	res = query(t, s, `SELECT op, relisted FROM spec_changes WHERE uid = 'other-cm'`)
+	res = query(t, s, `SELECT op, relisted FROM spec_changes WHERE object_uid = 'other-cm'`)
 	assert.Equal(t, [][]any{{"delete", int64(1)}}, res.Rows)
 }
 
@@ -1474,7 +1474,7 @@ func suspectsCache(t *testing.T) *Store {
 // relatedOf is the related view's rows for uid, as relation and related_uid, in order.
 func relatedOf(t *testing.T, s *Store, uid string) [][]any {
 	t.Helper()
-	return query(t, s, `SELECT relation, related_uid FROM related WHERE uid = '`+uid+`'
+	return query(t, s, `SELECT relation, related_uid FROM related WHERE object_uid = '`+uid+`'
 		ORDER BY relation, related_uid`).Rows
 }
 
@@ -1506,7 +1506,7 @@ func TestTheRelatedViewEndsAnOwnerCycle(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, [][]any{{"owner", "a"}, {"owner", "b"}, {"self", "a"}}, relatedOf(t, s, "a"))
-	assert.Equal(t, [][]any{{int64(8)}}, query(t, s, `SELECT max(depth) FROM owner_chain WHERE uid = 'a'`).Rows)
+	assert.Equal(t, [][]any{{int64(8)}}, query(t, s, `SELECT max(depth) FROM owner_chain WHERE object_uid = 'a'`).Rows)
 }
 
 func TestTheRelatedViewMatchesADeletedReferenceByName(t *testing.T) {
@@ -1844,15 +1844,15 @@ func TestTheViewsForACauseUseTheirIndexes(t *testing.T) {
 	s := suspectsCache(t)
 	conn := queryConnOf(t, s)
 
-	for _, line := range planDetails(t, conn, `SELECT * FROM related WHERE uid = 'pod'`) {
+	for _, line := range planDetails(t, conn, `SELECT * FROM related WHERE object_uid = 'pod'`) {
 		for _, table := range []string{"objects", "deleted_objects", "refs", "selectors", "labels"} {
 			assert.NotRegexp(t, `^SCAN (main\.)?`+table+`\b`, line)
 		}
 		assert.NotRegexp(t, `^SCAN (o|p|d|r|n|s|l|k)\b`, line)
 	}
 	assert.Contains(t, planDetails(t, conn, `SELECT * FROM spec_changes
-		WHERE uid IN (SELECT related_uid FROM related WHERE uid = 'pod')`),
-		"SEARCH c USING INDEX spec_changes_uid_seq (uid=?)")
+		WHERE object_uid IN (SELECT related_uid FROM related WHERE object_uid = 'pod')`),
+		"SEARCH c USING INDEX spec_changes_object_seq (object_uid=?)")
 	assert.Contains(t, planDetails(t, conn, `SELECT * FROM crash_loop_onsets WHERE pod_uid = 'pod' AND name = 'app'`),
 		"SEARCH h USING INDEX container_status_history_pod_name_seq (pod_uid=? AND name=?)")
 	assert.Contains(t, queryPlan(t, s, statements[stmtTrimSpecChangesByAge].Text, 1),

@@ -104,5 +104,5 @@ func TestTheConditionsTableHoldsAnObjectsCurrentConditions(t *testing.T) {
 			map[string]any{"type": "Ready", "status": "True", "lastTransitionTime": "2026-09-27T11:00:00Z"}))
 
 	assert.Equal(t, [][]any{{"Ready", "True", nil, int64(1790506800000)}},
-		rowsOf(t, s, `SELECT type, status, reason, transitioned_at FROM conditions WHERE uid = 'uid-1'`))
+		rowsOf(t, s, `SELECT type, status, reason, transitioned_at FROM conditions WHERE object_uid = 'uid-1'`))
 }

@@ -76,22 +76,22 @@ objects         uid, api_version, api_group, version, kind, resource, namespace,
 deleted_objects uid, api_version, api_group, version, kind, namespace, name, owner_uid,
                 node_name, created_at, seq, deleted_at, relisted, confirmed_at, resource_version, body
                 -- an object the cache saw deleted; body only for one with no controller owner
-spec_changes    uid, seq, at, relisted, op, api_group, kind, namespace, name,
+spec_changes    object_uid, seq, at, relisted, op, api_group, kind, namespace, name,
                 resource_version, changes, truncated, last_body
                 -- op 'update': one change to an object's spec, labels or annotations, changes its
                 -- diff; op 'delete': an object with no controller owner the cluster deleted, its
                 -- last body; op 'left-cache': one a relist found missing, which may still exist
-related         uid, relation, related_uid
+related         object_uid, relation, related_uid
                 -- what an object depends on now: self, owner, ref, ref-by-name, selector, node, node-by-name
-labels          uid, key, value
-annotations     uid, key, value
-owners          uid, owner_uid, controller           -- direct ownerReferences
-ancestors       uid, ancestor_uid, depth             -- every owner above, to depth 8; 1 is direct
+labels          object_uid, key, value
+annotations     object_uid, key, value
+owners          object_uid, owner_uid, controller    -- direct ownerReferences
+ancestors       object_uid, ancestor_uid, depth      -- every owner above, to depth 8; 1 is direct
 events          rowid, uid, involved_uid, involved_kind, involved_namespace, involved_name,
                 type, reason, message, first_seen, last_seen, count, body
-phase_history   uid, seq, at, phase, resource_version
-conditions      uid, type, status, reason, transitioned_at
-condition_history uid, type, seq, at, status, reason, removed, resource_version
+phase_history   object_uid, seq, at, phase, resource_version
+conditions      object_uid, type, status, reason, transitioned_at
+condition_history object_uid, type, seq, at, status, reason, removed, resource_version
 container_status_history
                 pod_uid, name, seq, at, state, reason, exit_code, ready, restarts,
                 last_reason, last_exit_code, last_started_at, last_finished_at, running_image,
@@ -104,8 +104,8 @@ kinds           api_version, api_group, version, kind, resource, scope, is_crd, 
 containers      pod_uid, name, init, position, sidecar, image, image_id, ready, restarts, state,
                 reason, exit_code, last_reason, last_exit_code,
                 cpu_request, cpu_limit, memory_request, memory_limit   -- cores and bytes
-selects         selector_uid, uid                    -- the Pods each selector matches in its namespace
-refs            uid, path, to_group, to_kind, to_namespace, to_name, key, optional, to_uid, to_listed
+selects         selector_uid, pod_uid                -- the Pods each selector matches in its namespace
+refs            object_uid, path, to_group, to_kind, to_namespace, to_name, key, optional, to_uid, to_listed
                 -- to_uid null with to_listed 1: a missing target; to_listed 0: the cache cannot tell
 ```
 
@@ -146,8 +146,8 @@ model to read the namespace's changes too. `crash_loop_onsets` gives each contai
 `CrashLoopBackOff` at or after the latest row whose last run, `last_finished_at` minus
 `last_started_at` by the kubelet's clock, lasted ten minutes, so an earlier loop does not set it:
 the kubelet starts its wait over once a container has run ten. The prompt gives no query: it states
-the rules one needs, and the model writes it. A read of an object's changes by `uid IN (SELECT
-related_uid FROM related WHERE uid = …)` reaches them by `spec_changes_uid_seq`.
+the rules one needs, and the model writes it. A read of an object's changes by `object_uid IN (SELECT
+related_uid FROM related WHERE object_uid = …)` reaches them by `spec_changes_object_seq`.
 
 `changed_at` is when the cache last saw the object change: the store keeps it with the write
 position, and a relist that finds the object unchanged leaves it. An object unchanged since the
@@ -196,7 +196,7 @@ SELECT s.namespace, s.name
 FROM objects s
 WHERE s.kind = 'Service' AND json_extract(s.body, '$.spec.selector') IS NOT NULL
   AND NOT EXISTS (
-    SELECT 1 FROM selects x JOIN objects p ON p.uid = x.uid
+    SELECT 1 FROM selects x JOIN objects p ON p.uid = x.pod_uid
     WHERE x.selector_uid = s.uid AND p.total > 0 AND p.ready = p.total);
 
 -- What changed in the last 30 minutes, leaving out what changes every few seconds
@@ -220,7 +220,7 @@ WHERE c.reason = 'CrashLoopBackOff'
                WHERE x.pod_uid = c.pod_uid AND x.name = c.name AND x.reason = 'CrashLoopBackOff');
 
 -- Nodes under DiskPressure now
-SELECT o.name FROM conditions c JOIN objects o ON o.uid = c.uid
+SELECT o.name FROM conditions c JOIN objects o ON o.uid = c.object_uid
 WHERE o.api_version = 'v1' AND o.kind = 'Node' AND c.type = 'DiskPressure' AND c.status = 'True';
 
 -- The Pods gone from the cache in the last hour, and each container's last state the cache saw.
@@ -250,7 +250,7 @@ ORDER BY c.seq DESC;
 
 -- Every change to a Node's Ready condition in the last day, in order
 SELECT o.name, datetime(h.at / 1000, 'unixepoch') AS at, h.status, h.reason, h.removed
-FROM condition_history h JOIN objects o ON o.uid = h.uid
+FROM condition_history h JOIN objects o ON o.uid = h.object_uid
 WHERE o.api_version = 'v1' AND o.kind = 'Node' AND h.type = 'Ready'
   AND h.at > (unixepoch() - 86400) * 1000
 ORDER BY o.name, h.seq;

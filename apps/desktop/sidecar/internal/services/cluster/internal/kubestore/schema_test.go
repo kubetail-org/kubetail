@@ -31,7 +31,7 @@ import (
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed cache has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "4397a6a4b16fc1463ee91c851261b7b362d1014e4caff07f6292f6840be4b15f",
+	"0001_init.sql": "2cce687f6857a9008bb941bb25f02bbf9445f051a0f9b4ecaa07fb572cc79fa1",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {
@@ -84,6 +84,62 @@ func TestTheAllKeyTablesHaveNoRowid(t *testing.T) {
 		"selectors", "selector_terms"} {
 		assert.False(t, storesRowid(t, s, table), "%s should be WITHOUT ROWID", table)
 	}
+}
+
+// tableColumns is the names of table's columns in main.
+func tableColumns(t *testing.T, s *Store, table string) []string {
+	t.Helper()
+	rows, err := db(t, s).QueryContext(context.Background(),
+		`SELECT name FROM pragma_table_info(?, 'main')`, table)
+	require.NoError(t, err)
+	defer rows.Close()
+
+	var columns []string
+	for rows.Next() {
+		var name string
+		require.NoError(t, rows.Scan(&name))
+		columns = append(columns, name)
+	}
+	require.NoError(t, rows.Err())
+	return columns
+}
+
+// uid is only a row's own id: a column that points at an object is named for what it points
+// at, so a join reads which object each side is.
+func TestAColumnThatPointsAtAnObjectIsNamedForIt(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+
+	for _, tc := range []struct{ table, column string }{
+		{"labels", "object_uid"},
+		{"refs", "object_uid"},
+		{"selectors", "object_uid"},
+		{"selector_terms", "object_uid"},
+		{"conditions", "object_uid"},
+		{"phase_history", "object_uid"},
+		{"condition_history", "object_uid"},
+		{"spec_changes", "object_uid"},
+		{"deletes", "deleted_uid"},
+	} {
+		t.Run(tc.table, func(t *testing.T) {
+			columns := tableColumns(t, s, tc.table)
+			assert.Contains(t, columns, tc.column)
+			assert.NotContains(t, columns, "uid")
+		})
+	}
+}
+
+// A table whose rows are objects of their own is the only one with a uid column: a new table
+// that points at an object names its column for it.
+func TestOnlyATableOfObjectsHasAUIDColumn(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+
+	assert.Equal(t, [][]any{{"deleted_objects"}, {"events"}, {"objects"}}, rowsOf(t, s, `
+		SELECT t.name FROM pragma_table_list t, pragma_table_info(t.name, t.schema) c
+		WHERE t.schema = 'main' AND c.name = 'uid' ORDER BY t.name`))
 }
 
 // The exclusions, each for its own reason — a wide row, an FTS index keyed by rowid, or a

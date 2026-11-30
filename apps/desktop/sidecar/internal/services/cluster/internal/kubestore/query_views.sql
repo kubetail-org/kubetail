@@ -24,7 +24,7 @@ SELECT o.uid,
        o.restart_count AS restarts,
        o.node_name,
        o.owner_uid,
-       (SELECT json_group_object(l.key, l.value) FROM main.labels l WHERE l.uid = o.uid) AS labels,
+       (SELECT json_group_object(l.key, l.value) FROM main.labels l WHERE l.object_uid = o.uid) AS labels,
        body(o.raw_json) AS body
 FROM main.objects o
 LEFT JOIN main.kind_catalog k ON k.api_version = o.api_version AND k.kind = o.kind;
@@ -58,7 +58,7 @@ FROM main.deleted_objects d;
 -- delete a relist found first stays relisted once the watch confirms it: the cache saw it gone
 -- after a gap, so its order against another change is unknown.
 CREATE TEMP VIEW spec_changes AS
-SELECT c.uid,
+SELECT c.object_uid,
        c.seq,
        c.at,
        c.relisted,
@@ -72,8 +72,8 @@ SELECT c.uid,
        c.truncated,
        NULL AS last_body
 FROM main.spec_changes c
-LEFT JOIN main.objects o ON o.uid = c.uid
-LEFT JOIN main.deleted_objects d ON d.uid = c.uid
+LEFT JOIN main.objects o ON o.uid = c.object_uid
+LEFT JOIN main.deleted_objects d ON d.uid = c.object_uid
 UNION ALL
 SELECT d.uid,
        d.seq,
@@ -93,7 +93,7 @@ WHERE d.owner_uid IS NULL;
 
 -- A deleted object keeps its labels, refs and owners as they stood when it went.
 CREATE TEMP VIEW labels AS
-SELECT uid, key, value FROM main.labels;
+SELECT object_uid, key, value FROM main.labels;
 
 CREATE TEMP VIEW containers AS
 SELECT pod_uid, name, init, position, sidecar, image, image_id, container_id, ready, restarts, state,
@@ -105,21 +105,21 @@ FROM main.containers;
 -- object's selector is kept, and selects nothing now. A NotIn or DoesNotExist term passes a
 -- Pod without the key, as apimachinery's does.
 CREATE TEMP VIEW selects AS
-SELECT s.uid AS selector_uid, p.uid
+SELECT s.object_uid AS selector_uid, p.uid AS pod_uid
 FROM main.selectors s
 JOIN main.objects p
   ON p.namespace = s.namespace AND p.api_version = 'v1' AND p.kind = 'Pod'
-WHERE EXISTS (SELECT 1 FROM main.objects o WHERE o.uid = s.uid)
+WHERE EXISTS (SELECT 1 FROM main.objects o WHERE o.uid = s.object_uid)
   AND NOT EXISTS (
   SELECT 1 FROM main.selector_terms t
-  WHERE t.uid = s.uid
+  WHERE t.object_uid = s.object_uid
     AND CASE t.op
-      WHEN 'In'           THEN NOT EXISTS (SELECT 1 FROM main.labels l WHERE l.uid = p.uid AND l.key = t.key
+      WHEN 'In'           THEN NOT EXISTS (SELECT 1 FROM main.labels l WHERE l.object_uid = p.uid AND l.key = t.key
                                              AND l.value IN (SELECT value FROM json_each(t.vals)))
-      WHEN 'NotIn'        THEN EXISTS (SELECT 1 FROM main.labels l WHERE l.uid = p.uid AND l.key = t.key
+      WHEN 'NotIn'        THEN EXISTS (SELECT 1 FROM main.labels l WHERE l.object_uid = p.uid AND l.key = t.key
                                          AND l.value IN (SELECT value FROM json_each(t.vals)))
-      WHEN 'Exists'       THEN NOT EXISTS (SELECT 1 FROM main.labels l WHERE l.uid = p.uid AND l.key = t.key)
-      WHEN 'DoesNotExist' THEN EXISTS (SELECT 1 FROM main.labels l WHERE l.uid = p.uid AND l.key = t.key)
+      WHEN 'Exists'       THEN NOT EXISTS (SELECT 1 FROM main.labels l WHERE l.object_uid = p.uid AND l.key = t.key)
+      WHEN 'DoesNotExist' THEN EXISTS (SELECT 1 FROM main.labels l WHERE l.object_uid = p.uid AND l.key = t.key)
     END);
 
 -- Each reference beside the object it names, when the cache holds it, and whether the cache
@@ -129,7 +129,7 @@ WHERE EXISTS (SELECT 1 FROM main.objects o WHERE o.uid = s.uid)
 -- outer loop, so objects_kind_ns_name answers with every column known; left to itself the
 -- planner walks every object of the namespace instead.
 CREATE TEMP VIEW refs AS
-SELECT r.uid, r.path, r.to_group, r.to_kind, r.to_namespace, r.to_name, r.key, r.optional,
+SELECT r.object_uid, r.path, r.to_group, r.to_kind, r.to_namespace, r.to_name, r.key, r.optional,
        (SELECT o.uid
         FROM main.kind_catalog k
         CROSS JOIN main.objects o
@@ -150,31 +150,31 @@ SELECT r.uid, r.path, r.to_group, r.to_kind, r.to_namespace, r.to_name, r.key, r
 FROM main.refs r;
 
 CREATE TEMP VIEW annotations AS
-SELECT o.uid, a.key, a.value
+SELECT o.uid AS object_uid, a.key, a.value
 FROM main.objects o, json_each(body(o.raw_json), '$.metadata.annotations') a;
 
 CREATE TEMP VIEW owners AS
-SELECT child_uid AS uid, owner_uid, is_controller AS controller FROM main.owner_refs;
+SELECT child_uid AS object_uid, owner_uid, is_controller AS controller FROM main.owner_refs;
 
 -- Depth 8 bounds the walk, so an owner cycle ends.
 CREATE TEMP VIEW ancestors AS
-WITH RECURSIVE up(uid, ancestor_uid, depth) AS (
+WITH RECURSIVE up(object_uid, ancestor_uid, depth) AS (
     SELECT child_uid, owner_uid, 1 FROM main.owner_refs
     UNION ALL
-    SELECT up.uid, r.owner_uid, up.depth + 1
+    SELECT up.object_uid, r.owner_uid, up.depth + 1
     FROM up JOIN main.owner_refs r ON r.child_uid = up.ancestor_uid
     WHERE up.depth < 8
 )
-SELECT uid, ancestor_uid, depth FROM up;
+SELECT object_uid, ancestor_uid, depth FROM up;
 
 -- related's owner walk, which the prompt does not list. Each object, live or deleted, beside
 -- itself (depth 0) and each owner up its chain, by the edges in owner_refs, which a deleted
 -- object keeps. A chain ends at an owner the cache holds no edges of, or at depth 8, so an owner
 -- cycle ends; an owner in neither objects nor deleted_objects is left out. The walk is a
--- correlated subquery, not a recursive view, so a query's uid reaches it: SQLite pushes no
+-- correlated subquery, not a recursive view, so a query's object_uid reaches it: SQLite pushes no
 -- filter into a recursive CTE, which would walk every object.
 CREATE TEMP VIEW owner_chain AS
-SELECT s.uid, c.value ->> 0 AS depth, c.value ->> 1 AS owner_uid
+SELECT s.uid AS object_uid, c.value ->> 0 AS depth, c.value ->> 1 AS owner_uid
 FROM (SELECT uid FROM main.objects UNION ALL SELECT uid FROM main.deleted_objects) s,
      json_each((
        WITH RECURSIVE up(uid, depth) AS (
@@ -194,21 +194,21 @@ FROM (SELECT uid FROM main.objects UNION ALL SELECT uid FROM main.deleted_object
 -- selector that selects it, and for a Pod its node (node when both are live) or each Node of its
 -- node name that may have run it (node-by-name). Distinct rows.
 CREATE TEMP VIEW related AS
-SELECT uid, CASE depth WHEN 0 THEN 'self' ELSE 'owner' END AS relation, owner_uid AS related_uid
+SELECT object_uid, CASE depth WHEN 0 THEN 'self' ELSE 'owner' END AS relation, owner_uid AS related_uid
 FROM owner_chain
 UNION
-SELECT c.uid, 'ref', r.to_uid
-FROM owner_chain c JOIN refs r ON r.uid = c.owner_uid
+SELECT c.object_uid, 'ref', r.to_uid
+FROM owner_chain c JOIN refs r ON r.object_uid = c.owner_uid
 WHERE r.to_uid IS NOT NULL
 UNION
-SELECT c.uid, 'ref-by-name', d.uid
+SELECT c.object_uid, 'ref-by-name', d.uid
 FROM owner_chain c
-JOIN main.refs r ON r.uid = c.owner_uid
+JOIN main.refs r ON r.object_uid = c.owner_uid
 JOIN main.deleted_objects d
   ON d.namespace = r.to_namespace AND d.kind = r.to_kind AND d.name = r.to_name
 WHERE api_group(d.api_version) = r.to_group
 UNION
-SELECT s.uid, 'selector', s.selector_uid FROM selects s
+SELECT s.pod_uid, 'selector', s.selector_uid FROM selects s
 UNION
 -- A live Pod names a Node that exists now, and only one live Node has a name. Otherwise a Node
 -- of the name is a candidate while its life may overlap the Pod's, since a name is given to a
@@ -249,13 +249,13 @@ SELECT e.rowid AS rowid,
 FROM main.events e;
 
 CREATE TEMP VIEW phase_history AS
-SELECT uid, seq, at, phase, resource_version FROM main.phase_history;
+SELECT object_uid, seq, at, phase, resource_version FROM main.phase_history;
 
 CREATE TEMP VIEW conditions AS
-SELECT uid, type, status, reason, transitioned_at FROM main.conditions;
+SELECT object_uid, type, status, reason, transitioned_at FROM main.conditions;
 
 CREATE TEMP VIEW condition_history AS
-SELECT uid, type, seq, at, status, reason, removed, resource_version FROM main.condition_history;
+SELECT object_uid, type, seq, at, status, reason, removed, resource_version FROM main.condition_history;
 
 CREATE TEMP VIEW container_status_history AS
 SELECT pod_uid, name, seq, at, state, reason, exit_code, ready, restarts, last_reason,

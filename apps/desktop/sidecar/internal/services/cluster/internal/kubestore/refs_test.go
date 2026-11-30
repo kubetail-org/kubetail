@@ -288,7 +288,7 @@ func TestRefsReadOptional(t *testing.T) {
 func refNames(t *testing.T, s *Store, uid string) []string {
 	t.Helper()
 	rows, err := db(t, s).QueryContext(context.Background(),
-		`SELECT path || '=' || to_name FROM refs WHERE uid = ? ORDER BY path`, uid)
+		`SELECT path || '=' || to_name FROM refs WHERE object_uid = ? ORDER BY path`, uid)
 	require.NoError(t, err)
 	defer rows.Close()
 	names := []string{}
@@ -321,7 +321,7 @@ func TestRefsFollowTheirObject(t *testing.T) {
 	s := newTestStore(t)
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, podMounting("pod", "1", "a", "b")))
 	assert.Equal(t, []string{"$.spec.volumes[0].configMap.name=a", "$.spec.volumes[1].configMap.name=b"}, refNames(t, s, "pod"))
-	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM refs WHERE uid = 'pod' AND to_name = 'a'
+	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM refs WHERE object_uid = 'pod' AND to_name = 'a'
 		AND to_group = '' AND to_kind = 'ConfigMap' AND to_namespace = 'prod' AND key IS NULL AND optional = 1`))
 
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, podMounting("pod", "2", "b")))

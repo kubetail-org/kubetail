@@ -133,13 +133,13 @@ func service(uid, rv string, selector map[string]any) *unstructured.Unstructured
 // or nil when it has no selectors row.
 func selectorTerms(t *testing.T, s *Store, uid string) []string {
 	t.Helper()
-	if countRows(t, s, `SELECT COUNT(*) FROM selectors WHERE uid = ?`, uid) == 0 {
+	if countRows(t, s, `SELECT COUNT(*) FROM selectors WHERE object_uid = ?`, uid) == 0 {
 		return nil
 	}
 	rows, err := db(t, s).QueryContext(context.Background(), `
 		SELECT s.namespace || ':' || t.key || ' ' || t.op || ' ' || t.vals
-		FROM selectors s JOIN selector_terms t ON t.uid = s.uid
-		WHERE s.uid = ? ORDER BY t.term`, uid)
+		FROM selectors s JOIN selector_terms t ON t.object_uid = s.object_uid
+		WHERE s.object_uid = ? ORDER BY t.term`, uid)
 	require.NoError(t, err)
 	defer rows.Close()
 	terms := []string{}
@@ -192,6 +192,6 @@ func TestSelectorsFollowTheirObject(t *testing.T) {
 
 	// A clear takes the selectors of the kind's live and deleted objects.
 	require.NoError(t, s.ClearKind(ctx, serviceKind))
-	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM selectors WHERE uid IN ('svc', 'gone', 'kept')`))
+	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM selectors WHERE object_uid IN ('svc', 'gone', 'kept')`))
 	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM selector_terms`))
 }

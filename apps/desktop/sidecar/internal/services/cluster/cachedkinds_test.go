@@ -327,9 +327,9 @@ func TestClearKindRowsTakesTheKindsDeletedObjects(t *testing.T) {
 
 	require.NoError(t, clearKindRows(ctx, stores, 1, deploymentsSpec))
 
-	res, err := store.Query(ctx, `SELECT d.uid, count(h.uid) FROM deleted_objects d
-		LEFT JOIN phase_history h ON h.uid = d.uid GROUP BY d.uid
-		UNION ALL SELECT uid, 0 FROM phase_history WHERE uid = 'Deployment'`, 10, 1<<20)
+	res, err := store.Query(ctx, `SELECT d.uid, count(h.object_uid) FROM deleted_objects d
+		LEFT JOIN phase_history h ON h.object_uid = d.uid GROUP BY d.uid
+		UNION ALL SELECT object_uid, 0 FROM phase_history WHERE object_uid = 'Deployment'`, 10, 1<<20)
 	require.NoError(t, err)
 	assert.Equal(t, [][]any{{"Pod", int64(1)}}, res.Rows)
 }

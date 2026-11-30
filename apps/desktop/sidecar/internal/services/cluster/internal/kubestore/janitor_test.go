@@ -52,7 +52,7 @@ func fillDeletes(t *testing.T, s *Store, rows int) {
 	at := time.Now().Add(-48 * time.Hour).UnixMilli()
 	for i := range rows {
 		_, err := tx.ExecContext(context.Background(),
-			`INSERT INTO deletes(seq, api_version, kind, uid, at) VALUES (?, 'v1', 'Pod', ?, ?)`,
+			`INSERT INTO deletes(seq, api_version, kind, deleted_uid, at) VALUES (?, 'v1', 'Pod', ?, ?)`,
 			i, strings.Repeat("x", 200)+strconv.Itoa(i), at)
 		require.NoError(t, err)
 	}
@@ -206,7 +206,7 @@ func TestASweepSurvivesAVacuumItCannotRun(t *testing.T) {
 func addDeleteEntry(t *testing.T, s *Store, kind, uid string, seq int64, age time.Duration) {
 	t.Helper()
 	_, err := db(t, s).ExecContext(context.Background(),
-		`INSERT INTO deletes(seq, api_version, kind, uid, at) VALUES (?, 'v1', ?, ?, ?)`,
+		`INSERT INTO deletes(seq, api_version, kind, deleted_uid, at) VALUES (?, 'v1', ?, ?, ?)`,
 		seq, kind, uid, time.Now().Add(-age).UnixMilli())
 	require.NoError(t, err)
 }
@@ -310,7 +310,7 @@ func TestSweepSurvivesATrimItCannotMake(t *testing.T) {
 
 	store := newTestStore(t)
 	swapTable(t, store, "deletes",
-		`SELECT 1 AS seq, 'v1' AS api_version, 'Pod' AS kind, 'uid-1' AS uid, 0 AS at`)
+		`SELECT 1 AS seq, 'v1' AS api_version, 'Pod' AS kind, 'uid-1' AS deleted_uid, 0 AS at`)
 
 	f := openFileOf(t, store)
 	logs := captureWarnings(f)
@@ -574,7 +574,7 @@ func TestAWakeStartsASweep(t *testing.T) {
 	openFileOf(t, store).wakeJanitor()
 
 	require.Eventually(t, func() bool {
-		return noRows(store, `SELECT COUNT(*) FROM deletes WHERE uid = 'uid-old'`)
+		return noRows(store, `SELECT COUNT(*) FROM deletes WHERE deleted_uid = 'uid-old'`)
 	}, testutil.Timeout, time.Millisecond, "the wake started a sweep before the ticker could")
 }
 
@@ -582,7 +582,7 @@ func TestAWakeStartsASweep(t *testing.T) {
 func addPhaseRow(t *testing.T, s *Store, uid string, seq, at int64, phase string) {
 	t.Helper()
 	_, err := db(t, s).ExecContext(context.Background(),
-		`INSERT INTO phase_history (uid, seq, at, phase) VALUES (?, ?, ?, ?)`,
+		`INSERT INTO phase_history (object_uid, seq, at, phase) VALUES (?, ?, ?, ?)`,
 		uid, seq, at, phase)
 	require.NoError(t, err)
 }
@@ -591,7 +591,7 @@ func addPhaseRow(t *testing.T, s *Store, uid string, seq, at int64, phase string
 func addConditionRow(t *testing.T, s *Store, uid, conditionType string, seq int64) {
 	t.Helper()
 	_, err := db(t, s).ExecContext(context.Background(),
-		`INSERT INTO condition_history (uid, type, seq, at, removed) VALUES (?, ?, ?, 0, 0)`,
+		`INSERT INTO condition_history (object_uid, type, seq, at, removed) VALUES (?, ?, ?, 0, 0)`,
 		uid, conditionType, seq)
 	require.NoError(t, err)
 }
@@ -605,12 +605,13 @@ func addContainerRow(t *testing.T, s *Store, uid, name string, seq int64) {
 	require.NoError(t, err)
 }
 
-// historySeqs is the positions that remain in table, a history keyed by uid, by uid and oldest
+// historySeqs is the positions that remain in table, a history table, by object uid and oldest
 // first.
 func historySeqs(t *testing.T, s *Store, table string) map[string][]int64 {
 	t.Helper()
 	out := map[string][]int64{}
-	for _, row := range rowsOf(t, s, `SELECT uid, seq FROM `+table+` ORDER BY uid, seq`) {
+	column := historyColumns[table]
+	for _, row := range rowsOf(t, s, `SELECT `+column+`, seq FROM `+table+` ORDER BY `+column+`, seq`) {
 		out[row[0].(string)] = append(out[row[0].(string)], row[1].(int64))
 	}
 	return out
@@ -688,7 +689,7 @@ func TestTheHistoryLimitsWarnOfATrimTheyCannotMake(t *testing.T) {
 	t.Parallel()
 
 	s := newTestStore(t)
-	swapTable(t, s, "phase_history", `SELECT 'uid' AS uid, 1 AS seq, 0 AS at`)
+	swapTable(t, s, "phase_history", `SELECT 'uid' AS object_uid, 1 AS seq, 0 AS at`)
 	f := openFileOf(t, s)
 	logs := captureWarnings(f)
 
@@ -705,7 +706,7 @@ func TestAFailedHistoryLimitLeavesTheOthersToRun(t *testing.T) {
 
 	s := newTestStore(t)
 	applyAll(t, s, backupKind, backup("uid-1", "1", ready("False", "")), backup("uid-1", "2", ready("True", "")))
-	swapTable(t, s, "phase_history", `SELECT 'uid' AS uid, 1 AS seq, 0 AS at`)
+	swapTable(t, s, "phase_history", `SELECT 'uid' AS object_uid, 1 AS seq, 0 AS at`)
 
 	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryMaxRows: 1})
 
@@ -831,11 +832,11 @@ func TestTheAgeLimitsSearchTheirIndexes(t *testing.T) {
 
 	s := newTestStore(t)
 	for id, indexes := range map[stmtID][]string{
-		stmtTrimPhaseHistoryByAge:           {"phase_history_at", "phase_history_uid_seq"},
-		stmtTrimConditionHistoryByAge:       {"condition_history_at", "condition_history_uid_type_seq"},
+		stmtTrimPhaseHistoryByAge:           {"phase_history_at", "phase_history_object_seq"},
+		stmtTrimConditionHistoryByAge:       {"condition_history_at", "condition_history_object_type_seq"},
 		stmtTrimContainerStatusHistoryByAge: {"container_status_history_at", "container_status_history_pod_name_seq"},
-		stmtTrimEndedPhaseHistory:           {"phase_history_at", "phase_history_uid_seq"},
-		stmtTrimEndedConditionHistory:       {"condition_history_at", "condition_history_uid_type_seq"},
+		stmtTrimEndedPhaseHistory:           {"phase_history_at", "phase_history_object_seq"},
+		stmtTrimEndedConditionHistory:       {"condition_history_at", "condition_history_object_type_seq"},
 	} {
 		plan := queryPlan(t, s, statements[id].Text, int64(0))
 		for _, index := range indexes {
@@ -860,9 +861,9 @@ func BenchmarkTrimHistory(b *testing.B) {
 
 	old := time.Now().Add(-60 * 24 * time.Hour).UnixMilli()
 	for _, table := range []struct{ name, insert string }{
-		{"phase_history", `INSERT INTO phase_history (uid, seq, at, phase)
+		{"phase_history", `INSERT INTO phase_history (object_uid, seq, at, phase)
 			SELECT printf('%036d', i), i, ?2, 'Running' FROM n`},
-		{"condition_history", `INSERT INTO condition_history (uid, type, seq, at, status, reason, removed)
+		{"condition_history", `INSERT INTO condition_history (object_uid, type, seq, at, status, reason, removed)
 			SELECT printf('%036d', i), 'ContainersReady', i, ?2, 'True', NULL, 0 FROM n`},
 		{"container_status_history", `INSERT INTO container_status_history (pod_uid, name, seq, at, state,
 			reason, exit_code, ready, restarts, last_reason, last_exit_code, running_image, image_id, container_id)
@@ -931,14 +932,14 @@ func TestTheAgeLimitTakesAHistoryThatEndedInARemoval(t *testing.T) {
 		{"Op5", 8, fresh, 0}, {"Op5", 9, old, 1},
 	} {
 		_, err := db(t, s).ExecContext(context.Background(),
-			`INSERT INTO condition_history (uid, type, seq, at, removed) VALUES ('uid-1', ?, ?, ?, ?)`,
+			`INSERT INTO condition_history (object_uid, type, seq, at, removed) VALUES ('uid-1', ?, ?, ?, ?)`,
 			r.conditionType, r.seq, r.at, r.removed)
 		require.NoError(t, err)
 	}
 	addPhaseRow(t, s, "uid-gone", 8, old, "Running")
 	addPhaseRow(t, s, "uid-back", 10, fresh, "Running")
 	_, err := db(t, s).ExecContext(context.Background(),
-		`INSERT INTO phase_history (uid, seq, at, phase) VALUES ('uid-gone', 9, ?, NULL), ('uid-back', 11, ?, NULL)`, old, old)
+		`INSERT INTO phase_history (object_uid, seq, at, phase) VALUES ('uid-gone', 9, ?, NULL), ('uid-back', 11, ?, NULL)`, old, old)
 	require.NoError(t, err)
 
 	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryTTL: time.Hour})
@@ -969,11 +970,11 @@ func addDeletedObject(t *testing.T, s *Store, uid string, seq, at int64, bodyByt
 func addLinks(t *testing.T, s *Store, uid string) {
 	t.Helper()
 	_, err := db(t, s).ExecContext(context.Background(), `
-		INSERT INTO labels (uid, key, value) VALUES (?1, 'app', 'api');
-		INSERT INTO refs (uid, path, to_group, to_kind, to_namespace, to_name, optional)
+		INSERT INTO labels (object_uid, key, value) VALUES (?1, 'app', 'api');
+		INSERT INTO refs (object_uid, path, to_group, to_kind, to_namespace, to_name, optional)
 		VALUES (?1, '$.spec.volumes[0].configMap.name', '', 'ConfigMap', 'prod', 'cfg', 0);
-		INSERT INTO selectors (uid, namespace) VALUES (?1, 'prod');
-		INSERT INTO selector_terms (uid, term, key, op, vals) VALUES (?1, 0, 'app', 'In', '["api"]');
+		INSERT INTO selectors (object_uid, namespace) VALUES (?1, 'prod');
+		INSERT INTO selector_terms (object_uid, term, key, op, vals) VALUES (?1, 0, 'app', 'In', '["api"]');
 		INSERT INTO owner_refs (child_uid, owner_uid, is_controller) VALUES (?1, 'rs-' || ?1, 1);
 		INSERT INTO owner_refs (child_uid, owner_uid, is_controller) VALUES ('child-of-' || ?1, ?1, 0)`, uid)
 	require.NoError(t, err)
@@ -1207,7 +1208,7 @@ func TestADeletedObjectsHistoryKeepsItsNewestRow(t *testing.T) {
 	addPhaseRow(t, s, "uid-1", 2, old, "Running")
 	for seq, removed := range []int{0, 1} {
 		_, err := db(t, s).ExecContext(context.Background(),
-			`INSERT INTO condition_history (uid, type, seq, at, removed) VALUES ('uid-1', 'Ready', ?, ?, ?)`,
+			`INSERT INTO condition_history (object_uid, type, seq, at, removed) VALUES ('uid-1', 'Ready', ?, ?, ?)`,
 			int64(seq+3), old, removed)
 		require.NoError(t, err)
 	}
@@ -1249,7 +1250,7 @@ func addDeletedPods(b *testing.B, f *file, from, to int) {
 		from, to, time.Now().UnixMilli())
 	require.NoError(b, err)
 	_, err = f.db.ExecContext(ctx, `WITH RECURSIVE n(i) AS (SELECT ?1 UNION ALL SELECT i + 1 FROM n WHERE i < ?2)
-		INSERT INTO condition_history (uid, type, seq, at, status, removed)
+		INSERT INTO condition_history (object_uid, type, seq, at, status, removed)
 		SELECT printf('%036d', i), 'Type' || t.value, 1000000 + i, 0, 'True', 0 FROM n, json_each('[1,2,3,4,5,6,7,8,9,10]') t`,
 		from, to)
 	require.NoError(b, err)
@@ -1408,7 +1409,7 @@ func BenchmarkTrimDeletedObjects(b *testing.B) {
 func addSpecChange(t *testing.T, s *Store, uid string, seq, at int64) {
 	t.Helper()
 	_, err := db(t, s).ExecContext(context.Background(), `
-		INSERT INTO spec_changes (uid, seq, at, relisted, changes, truncated) VALUES (?, ?, ?, 0, '[]', 0)`, uid, seq, at)
+		INSERT INTO spec_changes (object_uid, seq, at, relisted, changes, truncated) VALUES (?, ?, ?, 0, '[]', 0)`, uid, seq, at)
 	require.NoError(t, err)
 }
 
