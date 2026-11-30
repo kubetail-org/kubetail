@@ -35,6 +35,10 @@ type containerRow struct {
 	LastReason      *string `json:"last_reason"`
 	LastExitCode    *int64  `json:"last_exit_code"`
 	LastContainerID *string `json:"last_container_id"`
+	// LastStartedAt and LastFinishedAt are when the last instance ran, in millis, by the
+	// kubelet's clock. The history keeps them; the containers table does not.
+	LastStartedAt  *int64 `json:"last_started_at"`
+	LastFinishedAt *int64 `json:"last_finished_at"`
 	// RunningImage is the image the instance runs, as the kubelet reports it, which lags
 	// a change to Image until the next instance starts. The history keeps it; the
 	// containers table does not.
@@ -128,6 +132,8 @@ func readStatus(row *containerRow, st map[string]any) {
 	row.LastReason = nestedStringPtr(st, "lastState", "terminated", "reason")
 	row.LastExitCode = nestedInt64Ptr(st, "lastState", "terminated", "exitCode")
 	row.LastContainerID = nestedStringPtr(st, "lastState", "terminated", "containerID")
+	row.LastStartedAt = nestedMillisPtr(st, "lastState", "terminated", "startedAt")
+	row.LastFinishedAt = nestedMillisPtr(st, "lastState", "terminated", "finishedAt")
 }
 
 // stateContainerID is the runtime id of the instance st's state describes: the
@@ -153,6 +159,20 @@ func nestedInt64Ptr(m map[string]any, fields ...string) *int64 {
 		return nil
 	}
 	return &n
+}
+
+// nestedMillisPtr is the timestamp at fields in millis, or nil where there is none or it does
+// not parse.
+func nestedMillisPtr(m map[string]any, fields ...string) *int64 {
+	s := nestedStringPtr(m, fields...)
+	if s == nil {
+		return nil
+	}
+	ms, ok := parseMillis(*s)
+	if !ok {
+		return nil
+	}
+	return &ms
 }
 
 // isCorePod says the body is a core Pod, by its own apiVersion and kind.

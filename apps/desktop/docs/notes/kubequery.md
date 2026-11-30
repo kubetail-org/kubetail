@@ -132,26 +132,26 @@ object's rows and no more: each kind has its own stream. `relisted` 1 is a chang
 after a gap. Rows are kept 30 days and 100 per object, and a deleted object's until its
 `deleted_objects` row goes.
 
-`related` reads the links the cache holds now: the owner chains through live and deleted rows, to
-depth 8, a live object's every ownerReference included; what the object or a live owner names in `refs`; a deleted object with a referenced
-group, kind, namespace and name (`ref-by-name`, a candidate); for a live Pod each selector that
-selects it, a workload's included; and a Pod's node, the Node of its node name whose life overlaps the Pod's, or each
-such Node as `node-by-name` when there are several, or when the one's overlap with the Pod is not certain:
-a life a relist ended has no known end, and one the watch then confirmed ends by `confirmed_at`. It cannot see a selector that stopped matching, or a deleted
-object's own links, so the prompt's two suspect queries are always run together: one over
-`related`, one over the object's namespace and cluster-scoped objects, each admitting a change the
-cache saw up to ten minutes after the onset and marking it `after_onset`. Each needs an onset
-row: with none, from a history that does not match the failure, both return nothing. A crash
-loop's onset is the failing container's latest `CrashLoopBackOff` that follows an instance,
-by `container_id`, that ran ten minutes, or comes over fifteen minutes after the one before it, so an earlier loop does not
-set it: the kubelet waits at most five minutes, and starts its wait over once a container has run
-ten. Each returns the 15 changes nearest before the onset and the 5 nearest after it, so writes
-after the onset cannot crowd out the change before it, ordered and paged by `seq` and `uid`,
-since a relist writes a page under one `seq`. Each keeps only the matches' keys until it has
-picked its 20, then reads their `changes` and `truncated`. The first is written
-`c.uid IN (SELECT related_uid FROM rel)`, not a join: SQLite pushes the `IN` into both arms of the
-`spec_changes` view and reaches each object's rows by `spec_changes_uid_seq`, where a join
-materializes the whole view.
+`related` reads the links the cache holds, a deleted object's as they stood when it went: the owner
+chains through every ownerReference, to depth 8; what the object or an owner names in `refs`; a
+deleted object with a referenced group, kind, namespace and name (`ref-by-name`, a candidate); for a
+live Pod each live selector that selects it, a workload's included; and a Pod's node, `node` when
+both are live, or each Node of its node name whose life may overlap the Pod's as `node-by-name`: a
+life a relist ended has no known end, and one the watch then confirmed ends by `confirmed_at`. It
+cannot see a selector that stopped matching, or one of a deleted object, so the prompt's two suspect
+queries are always run together: one over `related`, one over the object's namespace and
+cluster-scoped objects, each admitting a change the cache saw up to ten minutes after the onset and
+marking it `after_onset`. Each needs an onset row: with none, from a history that does not match the
+failure, both return nothing. A crash loop's onset is the failing container's first
+`CrashLoopBackOff` at or after the latest row whose last run, `last_finished_at` minus
+`last_started_at` by the kubelet's clock, lasted ten minutes, so an earlier loop does not set it:
+the kubelet starts its wait over once a container has run ten. Each returns the 15 changes nearest
+before the onset and the 5 nearest after it, so writes after the onset cannot crowd out the change
+before it, ordered and paged by `seq` and `uid`, since a relist writes a page under one `seq`. Each
+keeps only the matches' keys until it has picked its 20, then reads their `changes` and `truncated`.
+The first is written `c.uid IN (SELECT related_uid FROM rel)`, not a join: SQLite pushes the `IN`
+into both arms of the `spec_changes` view and reaches each object's rows by `spec_changes_uid_seq`,
+where a join materializes the whole view.
 
 `changed_at` is when the cache last saw the object change: the store keeps it with the write
 position, and a relist that finds the object unchanged leaves it. An object unchanged since the

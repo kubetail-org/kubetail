@@ -233,16 +233,19 @@ var statements = []sqlstmt.Statement{
 	stmtRecordContainerStatuses: sqlstmt.OnWriter(`
 		INSERT INTO container_status_history (
 		  pod_uid, name, seq, at, state, reason, exit_code, ready, restarts,
-		  last_reason, last_exit_code, running_image, image_id, container_id)
+		  last_reason, last_exit_code, last_started_at, last_finished_at, running_image, image_id,
+		  container_id)
 		WITH e(v) AS MATERIALIZED (SELECT value FROM json_each(?4)),
-		new(name, state, reason, exit_code, ready, restarts, last_reason, last_exit_code, running_image,
-		    image_id, container_id) AS MATERIALIZED (
+		new(name, state, reason, exit_code, ready, restarts, last_reason, last_exit_code,
+		    last_started_at, last_finished_at, running_image, image_id, container_id) AS MATERIALIZED (
 		  SELECT v ->> 'name', v ->> 'state', v ->> 'reason', v ->> 'exit_code', v ->> 'ready',
-		         v ->> 'restarts', v ->> 'last_reason', v ->> 'last_exit_code', v ->> 'running_image',
-		         v ->> 'image_id', v ->> 'container_id' FROM e
+		         v ->> 'restarts', v ->> 'last_reason', v ->> 'last_exit_code', v ->> 'last_started_at',
+		         v ->> 'last_finished_at', v ->> 'running_image', v ->> 'image_id', v ->> 'container_id'
+		  FROM e
 		  WHERE v ->> 'name' <> '')
 		SELECT ?1, n.name, ?2, ?3, n.state, n.reason, n.exit_code, n.ready, n.restarts, n.last_reason,
-		       n.last_exit_code, n.running_image, n.image_id, n.container_id
+		       n.last_exit_code, n.last_started_at, n.last_finished_at, n.running_image, n.image_id,
+		       n.container_id
 		FROM new n LEFT JOIN containers c ON c.pod_uid = ?1 AND c.name = n.name
 		WHERE c.name IS NULL OR c.state IS NOT n.state OR c.reason IS NOT n.reason
 		   OR c.ready IS NOT n.ready OR c.restarts IS NOT n.restarts

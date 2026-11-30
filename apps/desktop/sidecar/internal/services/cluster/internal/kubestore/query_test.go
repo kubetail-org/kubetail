@@ -131,7 +131,7 @@ func TestEveryViewReads(t *testing.T) {
 		"conditions":        {"uid", "type", "status", "reason", "transitioned_at"},
 		"condition_history": {"uid", "type", "seq", "at", "status", "reason", "removed"},
 		"container_status_history": {"pod_uid", "name", "seq", "at", "state", "reason", "exit_code", "ready",
-			"restarts", "last_reason", "last_exit_code", "running_image", "image_id", "container_id"},
+			"restarts", "last_reason", "last_exit_code", "last_started_at", "last_finished_at", "running_image", "image_id", "container_id"},
 		"kinds": {"api_version", "api_group", "version", "kind", "resource", "scope", "is_crd", "count"},
 		"containers": {"pod_uid", "name", "init", "position", "sidecar", "image", "image_id", "container_id", "ready", "restarts",
 			"state", "reason", "exit_code", "last_reason", "last_exit_code", "last_container_id",
@@ -141,7 +141,7 @@ func TestEveryViewReads(t *testing.T) {
 		"deleted_objects": {"uid", "api_version", "api_group", "version", "kind", "namespace", "name",
 			"owner_uid", "node_name", "created_at", "seq", "deleted_at", "relisted", "confirmed_at", "body"},
 		"spec_changes": {"uid", "seq", "at", "written_at", "relisted", "op", "api_group", "kind", "namespace",
-			"name", "changes", "truncated", "last_body"},
+			"name", "changes", "truncated", "last_body", "confirmed_at"},
 		"related": {"uid", "relation", "related_uid"},
 	} {
 		res := query(t, s, `SELECT * FROM `+view)
@@ -1366,10 +1366,12 @@ func TestTheSpecChangesView(t *testing.T) {
 	res = query(t, s, `SELECT op, relisted FROM spec_changes WHERE uid = 'other-cm'`)
 	assert.Equal(t, [][]any{{"left-cache", int64(1)}}, res.Rows)
 
-	// The watch's delete then confirms the cluster deleted it.
+	// The watch's delete then confirms the cluster deleted it, and the row stays relisted: the
+	// cache saw it gone after a gap, so its order against another change is unknown.
+	openFileOf(t, s).now = func() int64 { return 5000 }
 	require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Deleted, other))
-	res = query(t, s, `SELECT op, relisted FROM spec_changes WHERE uid = 'other-cm'`)
-	assert.Equal(t, [][]any{{"delete", int64(0)}}, res.Rows)
+	res = query(t, s, `SELECT op, relisted, confirmed_at FROM spec_changes WHERE uid = 'other-cm'`)
+	assert.Equal(t, [][]any{{"delete", int64(1), int64(5000)}}, res.Rows)
 }
 
 // suspectsPod is the Pod of suspectsCache: api-1's, on node-1, mounting the ConfigMap settings,
@@ -1495,7 +1497,8 @@ func TestTheRelatedViewEndsAnOwnerCycle(t *testing.T) {
 	_, err := db(t, s).ExecContext(context.Background(), `
 		INSERT INTO deleted_objects (uid, api_version, kind, namespace, name, owner_uid, created_at, seq, at, relisted)
 		VALUES ('a', 'apps/v1', 'ReplicaSet', 'shop', 'a', 'b', 0, 1, 0, 0),
-		       ('b', 'apps/v1', 'ReplicaSet', 'shop', 'b', 'a', 0, 2, 0, 0)`)
+		       ('b', 'apps/v1', 'ReplicaSet', 'shop', 'b', 'a', 0, 2, 0, 0);
+		INSERT INTO owner_refs (child_uid, owner_uid, is_controller) VALUES ('a', 'b', 1), ('b', 'a', 1)`)
 	require.NoError(t, err)
 
 	assert.Equal(t, [][]any{{"owner", "a"}, {"owner", "b"}, {"self", "a"}}, relatedOf(t, s, "a"))
@@ -1529,7 +1532,7 @@ func TestTheRelatedViewOfADeletedPod(t *testing.T) {
 	require.NoError(t, s.ApplyChange(ctx, replicaSetKind, watch.Deleted, workload(replicaSetKind, "rs", "api-1", "dep", "2", 2)))
 
 	assert.Equal(t, [][]any{
-		{"node", "node"},
+		{"node-by-name", "node"},
 		{"owner", "dep"},
 		{"owner", "rs"},
 		{"ref", "cm"},
@@ -1543,7 +1546,7 @@ func TestTheRelatedViewOfADeletedPod(t *testing.T) {
 	require.NoError(t, openFileOf(t, s).set.InTx(ctx, func(st stmts) error {
 		return deleteKeptRows(ctx, st, []string{"rs"})
 	}))
-	assert.Equal(t, [][]any{{"node", "node"}, {"ref", "cm"}, {"self", "pod"}}, relatedOf(t, s, "pod"))
+	assert.Equal(t, [][]any{{"node-by-name", "node"}, {"ref", "cm"}, {"self", "pod"}}, relatedOf(t, s, "pod"))
 }
 
 // nodeAt is the Node node-1 under uid, created at created.
@@ -1568,7 +1571,7 @@ func TestTheRelatedViewMatchesADeletedPodsNodeByItsLife(t *testing.T) {
 	}{
 		"a Node of the name created after the Pod went": {
 			oldGone: 2 * time.Hour, podGone: 3 * time.Hour, newCreated: 4 * time.Hour,
-			want: [][]any{{"node", "node"}, {"self", "pod"}},
+			want: [][]any{{"node-by-name", "node"}, {"self", "pod"}},
 		},
 		"two Nodes of the name while the Pod lived": {
 			oldGone: 2 * time.Hour, podGone: 3 * time.Hour, newCreated: 150 * time.Minute,
@@ -1597,7 +1600,8 @@ func TestTheRelatedViewMatchesADeletedPodsNodeByItsLife(t *testing.T) {
 	}
 }
 
-// A live object's owners are every ownerReference it holds, not its controller alone.
+// A live object's owners are every ownerReference it holds, not its controller alone, a deleted
+// one's included.
 func TestTheRelatedViewFollowsAnOwnerThatIsNotTheController(t *testing.T) {
 	t.Parallel()
 	s := suspectsCache(t)
@@ -1611,12 +1615,16 @@ func TestTheRelatedViewFollowsAnOwnerThatIsNotTheController(t *testing.T) {
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, pod))
 
 	assert.Contains(t, relatedOf(t, s, "pod"), []any{"owner", "dep-2"})
+
+	// Deleted, it stays the Pod's owner while the Pod names it.
+	require.NoError(t, s.ApplyChange(ctx, deploymentKind, watch.Deleted, workload(deploymentKind, "dep-2", "api-2", "", "2", 1)))
+	assert.Contains(t, relatedOf(t, s, "pod"), []any{"owner", "dep-2"})
 }
 
 // A Node's life and a Pod's are read by what the cache saw: a life it saw end ends then, one a
 // relist pruned has no known end, and one the watch then confirmed ended by the confirmation.
-// The only candidate is the Pod's node when the two lives surely overlapped, each up to when
-// it was last seen, and node-by-name when they overlap only if one outlived that.
+// Only a live Pod and a live Node are each other's node: a Node a relist pruned may have gone
+// before the Pod was created, while the cache was not watching.
 func TestTheRelatedViewReadsALifeByWhatTheCacheSaw(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -1651,13 +1659,13 @@ func TestTheRelatedViewReadsALifeByWhatTheCacheSaw(t *testing.T) {
 			},
 			want: []any{"node-by-name", "node"},
 		},
-		"a Node pruned after the Pod was created": {
+		"a live Pod's Node pruned after the Pod was created": {
 			build: func(t *testing.T, s *Store, now func(int)) {
 				writePodCreatedAt(t, s, 10)
 				now(20)
 				relist(t, s, nodeKind)
 			},
-			want: []any{"node", "node"},
+			want: []any{"node-by-name", "node"},
 		},
 		"a Pod pruned, then the only Node of its name created": {
 			build: func(t *testing.T, s *Store, now func(int)) {
@@ -1750,6 +1758,22 @@ func crashLoop(t *testing.T, s *Store, rv string) {
 	require.NoError(t, s.ApplyChange(context.Background(), podKind, watch.Modified, suspectsPod(rv, backingOff())))
 }
 
+// crashedAfter writes the suspects Pod back in its crash loop after its restarts-th restart,
+// the last instance having run for ran by the kubelet's clock.
+func crashedAfter(t *testing.T, s *Store, rv string, restarts int64, ran time.Duration) {
+	t.Helper()
+	pod := suspectsPod(rv, backingOff())
+	status := appStatus(pod)
+	status["restartCount"] = restarts
+	finished := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	status["lastState"] = map[string]any{"terminated": map[string]any{
+		"reason": "Error", "exitCode": int64(1),
+		"startedAt":  finished.Add(-ran).Format(time.RFC3339),
+		"finishedAt": finished.Format(time.RFC3339),
+	}}
+	require.NoError(t, s.ApplyChange(context.Background(), podKind, watch.Modified, pod))
+}
+
 func TestTheSuspectQueries(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -1811,15 +1835,11 @@ func TestTheSuspectQueries(t *testing.T) {
 	t.Run("an earlier crash loop does not set the onset", func(t *testing.T) {
 		t.Parallel()
 		s := suspectsCache(t)
-		clock := time.Now().UnixMilli()
-		openFileOf(t, s).now = func() int64 { return clock }
 		crashLoop(t, s, "3")
 		require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified,
 			suspectsPod("4", map[string]any{"running": map[string]any{}})))
-		clock += 60 * 60 * 1000
 		require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Modified, settings("2", "debug")))
-		clock += 60 * 1000
-		crashLoop(t, s, "5")
+		crashedAfter(t, s, "5", 2, time.Hour)
 
 		assert.Equal(t, []suspect{{"ref", "ConfigMap", "settings", "update", 0, 0}}, suspects(t, s, byRelation))
 		assert.Equal(t, []suspect{{"", "ConfigMap", "settings", "update", 0, 0}}, suspects(t, s, byNamespace))
@@ -1844,33 +1864,41 @@ func TestTheSuspectQueries(t *testing.T) {
 		}
 	})
 
-	// The kubelet's back-off is at most five minutes, and it resets the back-off once a container
-	// has run ten minutes, so within one loop two back-off rows are at most fifteen minutes apart.
+	// The kubelet starts its back-off over once a container has run ten minutes, which its own
+	// times for the last instance say. The cache's times say nothing of it: a ready change splits
+	// one run into rows, and a gap in what the cache saw is no run at all.
 	for name, c := range map[string]struct {
-		run        time.Duration
+		ran        time.Duration
 		afterOnset int64
 	}{
-		"a loop's back-off rows minutes apart keep its onset": {9 * time.Minute, 1},
-		"a run past ten minutes starts a new loop":            {11 * time.Minute, 0},
+		"a run under ten minutes keeps the loop's onset":   {9 * time.Minute, 1},
+		"a run of ten minutes starts a new loop":           {10 * time.Minute, 0},
+		"a run past ten minutes that turned ready halfway": {12 * time.Minute, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := suspectsCache(t)
-			clock := time.Now().UnixMilli()
-			openFileOf(t, s).now = func() int64 { return clock }
+			running := func(rv string, ready bool) *unstructured.Unstructured {
+				pod := suspectsPod(rv, map[string]any{"running": map[string]any{}})
+				status := pod.Object["status"].(map[string]any)["containerStatuses"].([]any)[0].(map[string]any)
+				status["containerID"] = "containerd://b"
+				status["ready"] = ready
+				return pod
+			}
 			crashLoop(t, s, "3")
-			clock += time.Minute.Milliseconds()
+			require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, running("4", false)))
 			require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Modified, settings("2", "debug")))
-			clock += (4*time.Minute + c.run).Milliseconds()
-			require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified,
-				suspectsPod("4", map[string]any{"running": map[string]any{}})))
-			crashLoop(t, s, "5")
+			require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, running("5", true)))
+			crashedAfter(t, s, "6", 2, c.ran)
 
-			assert.Equal(t, []suspect{{"ref", "ConfigMap", "settings", "update", 0, c.afterOnset}}, suspects(t, s, byRelation))
+			want := suspect{"ref", "ConfigMap", "settings", "update", 0, c.afterOnset}
+			assert.Equal(t, []suspect{want}, suspects(t, s, byRelation))
+			want.relation = ""
+			assert.Equal(t, []suspect{want}, suspects(t, s, byNamespace))
 		})
 	}
 
-	t.Run("a short wait and a run past ten minutes start a new loop", func(t *testing.T) {
+	t.Run("a gap in what the cache saw is no run", func(t *testing.T) {
 		t.Parallel()
 		s := suspectsCache(t)
 		clock := time.Now().UnixMilli()
@@ -1879,41 +1907,13 @@ func TestTheSuspectQueries(t *testing.T) {
 		clock += (30 * time.Second).Milliseconds()
 		require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified,
 			suspectsPod("4", map[string]any{"running": map[string]any{}})))
-		clock += time.Minute.Milliseconds()
-		require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Modified, settings("2", "debug")))
-		clock += (11 * time.Minute).Milliseconds()
-		crashLoop(t, s, "5")
-
-		assert.Equal(t, []suspect{{"ref", "ConfigMap", "settings", "update", 0, 0}}, suspects(t, s, byRelation))
-	})
-
-	// One instance that runs twelve minutes and turns ready halfway leaves two running rows,
-	// six minutes each: the run is measured over the instance, not a row.
-	t.Run("a run past ten minutes that turned ready starts a new loop", func(t *testing.T) {
-		t.Parallel()
-		s := suspectsCache(t)
-		clock := time.Now().UnixMilli()
-		openFileOf(t, s).now = func() int64 { return clock }
-		running := func(rv string, ready bool) *unstructured.Unstructured {
-			pod := suspectsPod(rv, map[string]any{"running": map[string]any{}})
-			status := pod.Object["status"].(map[string]any)["containerStatuses"].([]any)[0].(map[string]any)
-			status["containerID"] = "containerd://b"
-			status["ready"] = ready
-			return pod
-		}
-		crashLoop(t, s, "3")
 		clock += (30 * time.Second).Milliseconds()
-		require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, running("4", false)))
-		clock += time.Minute.Milliseconds()
 		require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Modified, settings("2", "debug")))
-		clock += (5 * time.Minute).Milliseconds()
-		require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, running("5", true)))
-		clock += (6 * time.Minute).Milliseconds()
-		crashLoop(t, s, "6")
-		require.Equal(t, 5, countRows(t, s, `SELECT count(*) FROM container_status_history WHERE pod_uid = 'pod'`))
+		// The container crashed a minute in; the cache saw nothing for twenty.
+		clock += (20 * time.Minute).Milliseconds()
+		crashedAfter(t, s, "5", 2, time.Minute)
 
-		assert.Equal(t, []suspect{{"ref", "ConfigMap", "settings", "update", 0, 0}}, suspects(t, s, byRelation))
-		assert.Equal(t, []suspect{{"", "ConfigMap", "settings", "update", 0, 0}}, suspects(t, s, byNamespace))
+		assert.Equal(t, []suspect{{"ref", "ConfigMap", "settings", "update", 0, 1}}, suspects(t, s, byRelation))
 	})
 
 	t.Run("a relist's changes, which share a seq, are paged by uid", func(t *testing.T) {

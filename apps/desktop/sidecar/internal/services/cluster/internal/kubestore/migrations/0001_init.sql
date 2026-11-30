@@ -347,22 +347,25 @@ CREATE INDEX condition_history_at           ON condition_history(at);
 -- running_image and image_id are the image and digest the instance runs, as the kubelet
 -- reports them, so a tag that moved to a new build shows; the spec's image can be ahead of
 -- them until the next instance starts. container_id is the instance the state describes,
--- as in containers.
+-- as in containers. last_started_at and last_finished_at are when the last instance ran, in
+-- millis by the kubelet's clock, from lastState.terminated.
 CREATE TABLE container_status_history (
-    pod_uid        TEXT NOT NULL,
-    name           TEXT NOT NULL,
-    seq            INTEGER NOT NULL,
-    at             INTEGER NOT NULL,
-    state          TEXT,
-    reason         TEXT,
-    exit_code      INTEGER,
-    ready          INTEGER,
-    restarts       INTEGER,
-    last_reason    TEXT,
-    last_exit_code INTEGER,
-    running_image  TEXT,
-    image_id       TEXT,
-    container_id   TEXT
+    pod_uid          TEXT NOT NULL,
+    name             TEXT NOT NULL,
+    seq              INTEGER NOT NULL,
+    at               INTEGER NOT NULL,
+    state            TEXT,
+    reason           TEXT,
+    exit_code        INTEGER,
+    ready            INTEGER,
+    restarts         INTEGER,
+    last_reason      TEXT,
+    last_exit_code   INTEGER,
+    last_started_at  INTEGER,
+    last_finished_at INTEGER,
+    running_image    TEXT,
+    image_id         TEXT,
+    container_id     TEXT
 ) STRICT;
 CREATE INDEX container_status_history_pod_name_seq ON container_status_history(pod_uid, name, seq);
 CREATE INDEX container_status_history_at           ON container_status_history(at);
@@ -393,8 +396,8 @@ CREATE INDEX spec_changes_at      ON spec_changes(at);
 -- listed). A cleared kind leaves none: clearing is not a deletion in the cluster. Events are
 -- not in objects, so they leave none either. seq is the delete's write position, from the
 -- counter the histories share; at is when the cache saw the object go. confirmed_at is when a
--- watch delete then confirmed a prune's row: the cluster deleted the object between at and
--- confirmed_at. It is NULL for every other row. owner_uid and node_name are the object's
+-- watch delete then confirmed a prune's row: the cluster deleted the object by then, and may
+-- have before at. It is NULL for every other row. owner_uid and node_name are the object's
 -- columns as they stood.
 --
 -- raw_json is the last body, as objects.raw_json held it, kept only for a top-level object, one
