@@ -672,9 +672,66 @@ func TestTheAgeLimitKeepsTheNewestRowOfEachHistory(t *testing.T) {
 	addPhaseRow(t, s, "recent", 4, old, "Pending")
 	addPhaseRow(t, s, "recent", 5, fresh, "Running")
 
-	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryTTL: time.Hour})
+	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryTTL: time.Hour}, historyBatches)
 
 	assert.Equal(t, map[string][]int64{"changed": {2}, "quiet": {3}, "recent": {5}}, historySeqs(t, s, "phase_history"))
+}
+
+// A batch of the age limit takes the oldest rows after its resume point, by at then rowid, at
+// most its size, and returns each row it took.
+func TestAnAgeLimitBatchResumesAfterItsLastRow(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	for seq := range int64(5) {
+		addPhaseRow(t, s, "uid-1", seq+1, 10, "Running")
+	}
+	addPhaseRow(t, s, "uid-1", 6, time.Now().UnixMilli(), "Running")
+	resume := rowsOf(t, s, `SELECT at, rowid FROM phase_history WHERE seq = 1`)[0]
+
+	returned := rowsOf(t, s, statements[stmtTrimPhaseHistoryByAge].Text, time.Now().Add(-time.Hour).UnixMilli(),
+		resume[0], resume[1], 2)
+
+	assert.ElementsMatch(t, [][]any{{int64(10), int64(2)}, {int64(10), int64(3)}}, returned)
+	assert.Equal(t, map[string][]int64{"uid-1": {1, 4, 5, 6}}, historySeqs(t, s, "phase_history"))
+}
+
+// One run of the age limit takes a backlog of many batches whole, past old histories whose
+// newest row it keeps, and each history keeps its newest row.
+func TestTheAgeLimitTrimsABacklogBatchByBatch(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	for seq := range int64(3) {
+		addPhaseRow(t, s, fmt.Sprintf("quiet-%d", seq), seq+1, 10, "Running")
+	}
+	for seq := range int64(7) {
+		addPhaseRow(t, s, "busy", seq+4, 20, "Running")
+	}
+
+	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryTTL: time.Hour}, historyBatch{rows: 2, histories: 1})
+
+	assert.Equal(t, map[string][]int64{"busy": {10}, "quiet-0": {1}, "quiet-1": {2}, "quiet-2": {3}},
+		historySeqs(t, s, "phase_history"))
+}
+
+// Each run of the age limit starts from the oldest row: a newest row the last run passed
+// goes once a newer row arrives.
+func TestEachAgeLimitRunStartsFromTheOldestRow(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	f := openFileOf(t, s)
+	ret, batch := Retention{HistoryTTL: time.Hour}, historyBatch{rows: 1, histories: 1}
+	addPhaseRow(t, s, "quiet", 1, 10, "Running")
+	addPhaseRow(t, s, "busy", 2, 20, "Running")
+	addPhaseRow(t, s, "busy", 3, 20, "Running")
+	trimHistory(context.Background(), f, ret, batch)
+
+	addPhaseRow(t, s, "quiet", 4, time.Now().UnixMilli(), "Running")
+	trimHistory(context.Background(), f, ret, batch)
+
+	assert.Equal(t, map[string][]int64{"busy": {3}, "quiet": {4}}, historySeqs(t, s, "phase_history"))
 }
 
 // The row limit keeps each history's newest rows and leaves a history under it alone.
@@ -688,9 +745,76 @@ func TestTheRowLimitKeepsTheNewestRowsOfEachHistory(t *testing.T) {
 	addPhaseRow(t, s, "short", 6, 0, "Running")
 	addPhaseRow(t, s, "short", 7, 0, "Running")
 
-	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryMaxRows: 3})
+	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryMaxRows: 3}, historyBatches)
 
 	assert.Equal(t, map[string][]int64{"long": {3, 4, 5}, "short": {6, 7}}, historySeqs(t, s, "phase_history"))
+}
+
+// A batch of the row limit trims at most its size in the histories past the limit after its
+// resume point, in key order, and returns the key of each row it took.
+func TestARowLimitBatchResumesAfterItsLastHistory(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	for i, uid := range []string{"a", "a", "b", "b", "c", "c", "d", "d"} {
+		addPhaseRow(t, s, uid, int64(i+1), 0, "Running")
+	}
+
+	returned := rowsOf(t, s, statements[stmtTrimPhaseHistoryByRows].Text, 1, 2, `["a"]`)
+
+	assert.ElementsMatch(t, [][]any{{"b"}, {"c"}}, returned)
+	assert.Equal(t, map[string][]int64{"a": {1, 2}, "b": {4}, "c": {6}, "d": {7, 8}}, historySeqs(t, s, "phase_history"))
+}
+
+// One run of the row limit trims every history past it, a batch of histories at a time.
+func TestTheRowLimitTrimsABacklogBatchByBatch(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	for i, uid := range []string{"a", "a", "a", "b", "b", "c", "c", "c", "d"} {
+		addPhaseRow(t, s, uid, int64(i+1), 0, "Running")
+	}
+
+	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryMaxRows: 1}, historyBatch{rows: 1, histories: 1})
+
+	assert.Equal(t, map[string][]int64{"a": {3}, "b": {5}, "c": {8}, "d": {9}}, historySeqs(t, s, "phase_history"))
+}
+
+// A run of the row limit ends while the writer keeps adding rows: each history it trims is
+// past the limit again before the next batch, as a busy cluster's would be.
+func TestARowLimitRunEndsWhileHistoriesKeepGrowing(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	for i, uid := range []string{"a", "a", "b", "b", "c", "c"} {
+		addPhaseRow(t, s, uid, int64(i+1), 0, "Running")
+	}
+	_, err := db(t, s).ExecContext(context.Background(), `
+		CREATE TRIGGER refill AFTER DELETE ON phase_history BEGIN
+		  INSERT INTO phase_history (object_uid, seq, at, phase)
+		  SELECT OLD.object_uid, max(seq) + 1, 0, 'Running' FROM phase_history;
+		END`)
+	require.NoError(t, err)
+
+	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryMaxRows: 1}, historyBatch{rows: 1, histories: 1})
+
+	assert.Len(t, rowsOf(t, s, `SELECT seq FROM phase_history`), 6, "each history trimmed once, then refilled")
+}
+
+// A cancelled ctx, the file's close, stops a limit between its batches.
+func TestACancelledRunStopsBetweenBatches(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	batches := 0
+	err := inBatches(ctx, func() (bool, error) {
+		batches++
+		cancel()
+		return false, nil
+	})
+
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, 1, batches)
 }
 
 // After a reopen with the clock set back, the newer row has the older time. Both limits
@@ -707,7 +831,7 @@ func TestTheLimitsKeepTheNewestRowByPositionNotTime(t *testing.T) {
 			addPhaseRow(t, s, "uid-1", 1, 100, "Pending")
 			addPhaseRow(t, s, "uid-1", 2, 90, "Running")
 
-			trimHistory(context.Background(), openFileOf(t, s), ret)
+			trimHistory(context.Background(), openFileOf(t, s), ret, historyBatches)
 
 			assert.Equal(t, [][]any{{"Running"}}, rowsOf(t, s, `SELECT phase FROM phase_history`))
 		})
@@ -721,7 +845,7 @@ func TestZeroLimitsTrimNothing(t *testing.T) {
 	addPhaseRow(t, s, "uid-1", 1, 0, "Pending")
 	addPhaseRow(t, s, "uid-1", 2, 0, "Running")
 
-	trimHistory(context.Background(), openFileOf(t, s), Retention{})
+	trimHistory(context.Background(), openFileOf(t, s), Retention{}, historyBatches)
 
 	assert.Equal(t, map[string][]int64{"uid-1": {1, 2}}, historySeqs(t, s, "phase_history"))
 }
@@ -735,7 +859,7 @@ func TestTheHistoryLimitsWarnOfATrimTheyCannotMake(t *testing.T) {
 	f := openFileOf(t, s)
 	logs := captureWarnings(f)
 
-	trimHistory(context.Background(), f, Retention{HistoryTTL: time.Hour, HistoryMaxRows: 1})
+	trimHistory(context.Background(), f, Retention{HistoryTTL: time.Hour, HistoryMaxRows: 1}, historyBatches)
 
 	assert.Contains(t, logs.String(), "kubestore: phase_history age limit failed")
 	assert.Contains(t, logs.String(), "kubestore: phase_history row limit failed")
@@ -750,7 +874,7 @@ func TestAFailedHistoryLimitLeavesTheOthersToRun(t *testing.T) {
 	applyAll(t, s, backupKind, backup("uid-1", "1", ready("False", "")), backup("uid-1", "2", ready("True", "")))
 	swapTable(t, s, "phase_history", `SELECT 'uid' AS object_uid, 1 AS seq, 0 AS at`)
 
-	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryMaxRows: 1})
+	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryMaxRows: 1}, historyBatches)
 
 	assert.Equal(t, [][]any{{"True"}}, rowsOf(t, s, `SELECT status FROM condition_history`))
 }
@@ -843,7 +967,7 @@ func TestTheLimitsTakeEachConditionAsAHistory(t *testing.T) {
 		addConditionRow(t, s, "uid-1", conditionType, int64(seq+1))
 	}
 
-	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryMaxRows: 2})
+	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryMaxRows: 2}, historyBatches)
 
 	assert.Equal(t, [][]any{{"Ready", int64(2)}, {"Synced", int64(3)}, {"Ready", int64(4)}},
 		rowsOf(t, s, `SELECT type, seq FROM condition_history ORDER BY seq`))
@@ -858,35 +982,46 @@ func TestTheLimitsTakeEachContainerAsAHistory(t *testing.T) {
 		addContainerRow(t, s, "uid-1", name, int64(seq+1))
 	}
 
-	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryTTL: time.Hour, HistoryMaxRows: 2})
+	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryTTL: time.Hour, HistoryMaxRows: 2}, historyBatches)
 
 	assert.Equal(t, [][]any{{"proxy", int64(3)}, {"app", int64(4)}},
 		rowsOf(t, s, `SELECT name, seq FROM container_status_history ORDER BY seq`))
 }
 
 // The age limit runs over a cache's whole history, so each finds its old rows through the
-// table's at index and the newer row of each through the history's own.
+// table's at index and the newer row of each through the history's own. A batch of the age
+// limit seeks past its resume point and reads the at index in order, so it sorts nothing.
 func TestTheAgeLimitsSearchTheirIndexes(t *testing.T) {
 	t.Parallel()
 
 	s := newTestStore(t)
+	searchesItsIndexes := func(id stmtID, indexes []string, args ...any) string {
+		plan := queryPlan(t, s, statements[id].Text, args...)
+		for _, index := range indexes {
+			assert.Regexp(t, `SEARCH \S+ (EXISTS )?USING (COVERING )?INDEX `+index+` `, plan, id)
+		}
+		return plan
+	}
 	for id, indexes := range map[stmtID][]string{
 		stmtTrimPhaseHistoryByAge:           {"phase_history_at", "phase_history_object_seq"},
 		stmtTrimConditionHistoryByAge:       {"condition_history_at", "condition_history_object_type_seq"},
 		stmtTrimContainerStatusHistoryByAge: {"container_status_history_at", "container_status_history_pod_name_seq"},
-		stmtTrimEndedPhaseHistory:           {"phase_history_at", "phase_history_object_seq"},
-		stmtTrimEndedConditionHistory:       {"condition_history_at", "condition_history_object_type_seq"},
 	} {
-		plan := queryPlan(t, s, statements[id].Text, int64(0))
-		for _, index := range indexes {
-			assert.Regexp(t, `SEARCH \S+ USING (COVERING )?INDEX `+index+` `, plan)
-		}
+		plan := searchesItsIndexes(id, indexes, int64(0), int64(0), int64(0), int64(1))
+		assert.Regexp(t, `SEARCH h USING INDEX `+indexes[0]+` \(at>\? AND at<\?\)`, plan, id)
+		assert.NotContains(t, plan, "TEMP B-TREE", id)
+	}
+	for id, indexes := range map[stmtID][]string{
+		stmtTrimEndedPhaseHistory:     {"phase_history_at", "phase_history_object_seq"},
+		stmtTrimEndedConditionHistory: {"condition_history_at", "condition_history_object_type_seq"},
+	} {
+		searchesItsIndexes(id, indexes, int64(0))
 	}
 }
 
-// The row limit counts each history off its covering index, then numbers only the rows of
-// the histories past the limit, which it seeks by their key, so a cache whose histories are
-// all within the limit numbers no row.
+// The row limit counts each history off its covering index from its resume point, then numbers
+// only the rows of a batch of the histories past the limit, which it seeks by their key, so a
+// cache whose histories are all within the limit numbers no row.
 func TestTheRowLimitsCountTheirHistoriesOffTheirIndexes(t *testing.T) {
 	t.Parallel()
 
@@ -897,15 +1032,17 @@ func TestTheRowLimitsCountTheirHistoriesOffTheirIndexes(t *testing.T) {
 		stmtTrimContainerStatusHistoryByRows: "container_status_history_pod_name_seq",
 		stmtTrimSpecChangesByRows:            "spec_changes_object_seq",
 	} {
-		plan := queryPlan(t, s, statements[id].Text, int64(0))
-		assert.Regexp(t, `SEARCH \S+ USING COVERING INDEX `+index+` \(`, plan, id)
-		assert.Regexp(t, `SCAN \S+ USING COVERING INDEX `+index+`\n`, plan, id)
+		plan := queryPlan(t, s, statements[id].Text, int64(0), int64(1), nil)
+		assert.Regexp(t, `SEARCH \S+ USING COVERING INDEX `+index+` \(\w+=\?`, plan, id)
+		assert.Regexp(t, `SEARCH \S+ USING COVERING INDEX `+index+` \(\(?[\w,]+\)?>\(?[?,]+\)?\)`, plan, id)
 	}
 }
 
 // One run of the history limits over an aged cache: every history's only row is older than
 // the TTL, so neither limit can delete anything and each run reads what a quiet cache's
-// would. The setup also reports a row's size on disk, its indexes included.
+// would. Then a backlog in container_status_history behind those rows, which each limit takes
+// a batch at a time, reporting its longest statement. The setup also reports a row's size on
+// disk, its indexes included.
 func BenchmarkTrimHistory(b *testing.B) {
 	const histories = 100_000
 	m := NewManager(b.TempDir(), Retention{})
@@ -943,10 +1080,59 @@ func BenchmarkTrimHistory(b *testing.B) {
 	} {
 		b.Run(name, func(b *testing.B) {
 			for b.Loop() {
-				trimHistory(ctx, f, ret)
+				trimHistory(ctx, f, ret, historyBatches)
 			}
 		})
 	}
+
+	cutoff := time.Now().Add(-30 * 24 * time.Hour).UnixMilli()
+	ageLimit := func() batchFunc {
+		return resumedAgeBatches(ctx, f, stmtTrimContainerStatusHistoryByAge, cutoff, historyBatches.rows)
+	}
+	rowLimit := func() batchFunc {
+		return resumedRowBatches(ctx, f, stmtTrimContainerStatusHistoryByRows, 100, historyBatches.histories)
+	}
+	for _, c := range []struct {
+		name              string
+		backlog, rowsEach int
+		batches           func() batchFunc
+	}{
+		{"age backlog of 5000 histories of 100 rows", 5_000, 100, ageLimit},
+		{"age backlog of 50000 histories of 10 rows", 50_000, 10, ageLimit},
+		{"row backlog of 2500 histories of 200 rows", 2_500, 200, rowLimit},
+	} {
+		b.Run(c.name, func(b *testing.B) {
+			var longest time.Duration
+			for b.Loop() {
+				b.StopTimer()
+				addContainerBacklog(b, f, c.backlog, c.rowsEach, old+1)
+				batch := c.batches()
+				b.StartTimer()
+
+				require.NoError(b, inBatches(ctx, func() (bool, error) {
+					start := time.Now()
+					last, err := batch()
+					longest = max(longest, time.Since(start))
+					return last, err
+				}))
+			}
+			b.ReportMetric(float64(longest)/float64(time.Millisecond), "ms/longest-statement")
+		})
+	}
+}
+
+// addContainerBacklog replaces the backlog in container_status_history with histories of
+// rowsEach rows, all at at, past the uids and positions the benchmark's other rows take.
+func addContainerBacklog(b *testing.B, f *file, histories, rowsEach int, at int64) {
+	b.Helper()
+	ctx := context.Background()
+	_, err := f.db.ExecContext(ctx, `DELETE FROM container_status_history WHERE pod_uid >= 'b'`)
+	require.NoError(b, err)
+	_, err = f.db.ExecContext(ctx, `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < ?1 * ?2 - 1)
+		INSERT INTO container_status_history (pod_uid, name, seq, at, state, ready, restarts)
+		SELECT 'b' || printf('%035d', i % ?1), 'api', 1000000 + i, ?3, 'running', 1, 0 FROM n`,
+		histories, rowsEach, at)
+	require.NoError(b, err)
 }
 
 // keptPageBytes is pageBytes once the deletes log is emptied: the janitor trims it within the
@@ -1000,7 +1186,7 @@ func TestTheAgeLimitTakesAHistoryThatEndedInARemoval(t *testing.T) {
 		`INSERT INTO phase_history (object_uid, seq, at, phase) VALUES ('uid-gone', 9, ?, NULL), ('uid-back', 11, ?, NULL)`, old, old)
 	require.NoError(t, err)
 
-	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryTTL: time.Hour})
+	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryTTL: time.Hour}, historyBatches)
 
 	assert.Equal(t, [][]any{{"Op3", int64(5)}, {"Op4", int64(7)}},
 		rowsOf(t, s, `SELECT type, seq FROM condition_history ORDER BY seq`))
@@ -1195,7 +1381,7 @@ func TestZeroLimitsKeepEveryDeletedObject(t *testing.T) {
 	addDeletedObject(t, s, "uid-1", 10, 0, 100)
 	addDeletedObject(t, s, "uid-2", 20, 0, 100)
 
-	trimHistory(context.Background(), openFileOf(t, s), Retention{})
+	trimHistory(context.Background(), openFileOf(t, s), Retention{}, historyBatches)
 
 	assert.Equal(t, [][]any{{"uid-1", int64(1)}, {"uid-2", int64(1)}}, deletedUIDs(t, s))
 }
@@ -1268,7 +1454,7 @@ func TestADeletedObjectsHistoryKeepsItsNewestRow(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryTTL: time.Hour, DeletedObjectsMax: 10})
+	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryTTL: time.Hour, DeletedObjectsMax: 10}, historyBatches)
 
 	assert.Equal(t, map[string][]int64{"uid-1": {2}}, historySeqs(t, s, "phase_history"))
 	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM condition_history`))
@@ -1479,9 +1665,40 @@ func TestTheAgeLimitTakesEveryOldSpecChange(t *testing.T) {
 	addSpecChange(t, s, "mixed", 2, old)
 	addSpecChange(t, s, "mixed", 3, time.Now().UnixMilli())
 
-	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryTTL: time.Hour})
+	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryTTL: time.Hour}, historyBatches)
 
 	assert.Equal(t, map[string][]int64{"mixed": {3}}, historySeqs(t, s, "spec_changes"))
+}
+
+// A batch of the spec changes' age limit takes at most its size.
+func TestASpecChangeAgeLimitBatchTakesAtMostItsSize(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+
+	for seq := range int64(3) {
+		addSpecChange(t, s, "busy", seq+1, 10)
+	}
+
+	_, err := db(t, s).ExecContext(context.Background(), statements[stmtTrimSpecChangesByAge].Text,
+		time.Now().UnixMilli(), 2)
+
+	require.NoError(t, err)
+	assert.Len(t, historySeqs(t, s, "spec_changes")["busy"], 1)
+}
+
+// A backlog of old spec changes many batches long goes in one run.
+func TestTheAgeLimitTakesASpecChangeBacklogBatchByBatch(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+
+	for seq := range int64(5) {
+		addSpecChange(t, s, "busy", seq+1, 10)
+	}
+	addSpecChange(t, s, "busy", 6, time.Now().UnixMilli())
+
+	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryTTL: time.Hour}, historyBatch{rows: 2, histories: 1})
+
+	assert.Equal(t, map[string][]int64{"busy": {6}}, historySeqs(t, s, "spec_changes"))
 }
 
 func TestTheRowLimitKeepsEachObjectsNewestSpecChanges(t *testing.T) {
@@ -1493,7 +1710,7 @@ func TestTheRowLimitKeepsEachObjectsNewestSpecChanges(t *testing.T) {
 	}
 	addSpecChange(t, s, "quiet", 6, 0)
 
-	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryMaxRows: 2})
+	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryMaxRows: 2}, historyBatches)
 
 	assert.Equal(t, map[string][]int64{"busy": {4, 5}, "quiet": {6}}, historySeqs(t, s, "spec_changes"))
 }

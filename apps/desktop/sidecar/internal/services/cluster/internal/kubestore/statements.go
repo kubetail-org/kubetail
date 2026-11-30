@@ -481,8 +481,10 @@ var statements = []sqlstmt.Statement{
 	stmtTrimEndedConditionHistory:        historyEndLimit("condition_history", "h.removed = 1", "object_uid", "type"),
 	stmtTrimContainerStatusHistoryByAge:  historyAgeLimit("container_status_history", "pod_uid", "name"),
 	stmtTrimContainerStatusHistoryByRows: historyRowLimit("container_status_history", "pod_uid", "name"),
-	// No newest row is kept past the age limit: the current spec is the object's own body.
-	stmtTrimSpecChangesByAge:  sqlstmt.OnWriter(`DELETE FROM spec_changes WHERE at < ?1`),
+	// No newest row is kept past the age limit: the current spec is the object's own body. A
+	// batch so leaves no old row behind it, and the next needs no resume point.
+	stmtTrimSpecChangesByAge: sqlstmt.OnWriter(`
+		DELETE FROM spec_changes WHERE rowid IN (SELECT rowid FROM spec_changes WHERE at < ?1 LIMIT ?2)`),
 	stmtTrimSpecChangesByRows: historyRowLimit("spec_changes", "object_uid"),
 
 	stmtTrimDeletedObjectsByAge: sqlstmt.OnWriter(`
@@ -588,14 +590,19 @@ func recordDeleted(relisted int, where string) sqlstmt.Statement {
 		FROM objects WHERE ` + where)
 }
 
-// historyAgeLimit deletes the rows of table older than ?1 but the newest of each history,
-// a history being the rows that share key.
+// historyAgeLimit deletes the oldest ?4 rows of table older than ?1 but the newest of each
+// history, a history being the rows that share key, and returns each one's at and rowid. It
+// starts after (?2, ?3) in (at, rowid) order: the newest rows it keeps sit at the front of the
+// at index, and a batch that starts from the oldest row scans every one again.
 func historyAgeLimit(table string, key ...string) sqlstmt.Statement {
 	return sqlstmt.OnWriter(`
-		DELETE FROM ` + table + ` AS h
-		WHERE h.at < ?1
-		  AND EXISTS (SELECT 1 FROM ` + table + ` n
-		              WHERE ` + sameKey(key) + ` AND n.seq > h.seq)`)
+		DELETE FROM ` + table + ` WHERE rowid IN (
+		  SELECT h.rowid FROM ` + table + ` AS h
+		  WHERE h.at < ?1 AND (h.at, h.rowid) > (?2, ?3)
+		    AND EXISTS (SELECT 1 FROM ` + table + ` n
+		                WHERE ` + sameKey(key) + ` AND n.seq > h.seq)
+		  ORDER BY h.at, h.rowid LIMIT ?4)
+		RETURNING at, rowid`)
 }
 
 // historyEndLimit deletes every row of each history of table whose newest row, by seq,
@@ -622,19 +629,29 @@ func sameKey(key []string) string {
 	return strings.Join(same, " AND ")
 }
 
-// historyRowLimit keeps the newest ?1 rows of each history of table. It counts each
-// history off its covering index first and numbers only the rows of those past the limit:
-// almost none are, and numbering every row sorts the whole table.
+// historyRowLimit trims at most ?2 histories of table longer than ?1 rows to their newest ?1,
+// and returns the key of each row it takes. It takes the first histories in key order after
+// ?3, a JSON array of a key, or NULL to start from the first: each statement counts the
+// histories off the covering index, and one that started from the first would count every
+// history the run already trimmed again. It numbers only the rows of the histories it takes:
+// numbering every row sorts the whole table.
 func historyRowLimit(table string, key ...string) sqlstmt.Statement {
 	cols := strings.Join(key, ", ")
+	resume := make([]string, len(key))
+	for i := range key {
+		resume[i] = "coalesce(?3 ->> " + strconv.Itoa(i) + ", '')"
+	}
 	return sqlstmt.OnWriter(`
 		DELETE FROM ` + table + ` WHERE rowid IN (
 		  SELECT rowid FROM (
 		    SELECT rowid, row_number() OVER (PARTITION BY ` + cols + ` ORDER BY seq DESC) AS n
 		    FROM ` + table + `
 		    WHERE (` + cols + `) IN (
-		      SELECT ` + cols + ` FROM ` + table + ` GROUP BY ` + cols + ` HAVING count(*) > ?1))
-		  WHERE n > ?1)`)
+		      SELECT ` + cols + ` FROM ` + table + `
+		      WHERE (` + cols + `) > (` + strings.Join(resume, ", ") + `)
+		      GROUP BY ` + cols + ` HAVING count(*) > ?1 ORDER BY ` + cols + ` LIMIT ?2))
+		  WHERE n > ?1)
+		RETURNING ` + cols)
 }
 
 // The column lists the identity reads share, in the order scanObjects and scanEvents scan.
