@@ -23,12 +23,31 @@ SELECT o.uid,
        o.total_count AS total,
        o.restart_count AS restarts,
        o.node_name,
-       (SELECT r.owner_uid FROM main.owner_refs r
-         WHERE r.child_uid = o.uid AND r.is_controller = 1) AS owner_uid,
+       o.owner_uid,
        (SELECT json_group_object(l.key, l.value) FROM main.labels l WHERE l.uid = o.uid) AS labels,
        body(o.raw_json) AS body
 FROM main.objects o
 LEFT JOIN main.kind_catalog k ON k.api_version = o.api_version AND k.kind = o.kind;
+
+-- One row per object the cache saw deleted, kept after its live row went. body is the last
+-- body of an object with no controller owner, and null otherwise.
+CREATE TEMP VIEW deleted_objects AS
+SELECT d.uid,
+       d.api_version,
+       CASE WHEN instr(d.api_version, '/') = 0 THEN ''
+            ELSE substr(d.api_version, 1, instr(d.api_version, '/') - 1) END AS api_group,
+       substr(d.api_version, instr(d.api_version, '/') + 1) AS version,
+       d.kind,
+       d.namespace,
+       d.name,
+       d.owner_uid,
+       d.node_name,
+       nullif(d.created_at, 0) AS created_at,
+       d.seq,
+       d.at AS deleted_at,
+       d.relisted,
+       body(d.raw_json) AS body
+FROM main.deleted_objects d;
 
 CREATE TEMP VIEW labels AS
 SELECT uid, key, value FROM main.labels;

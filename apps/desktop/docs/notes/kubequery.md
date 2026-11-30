@@ -73,6 +73,9 @@ objects         uid, api_version, api_group, version, kind, resource, namespace,
                 created_at, changed_at, generation, resource_version,
                 phase, ready, total, restarts, node_name, owner_uid, labels, body
                 -- labels and body are JSON text; body is the whole object, as the cache keeps it
+deleted_objects uid, api_version, api_group, version, kind, namespace, name, owner_uid,
+                node_name, created_at, seq, deleted_at, relisted, body
+                -- an object the cache saw deleted; body only for one with no controller owner
 labels          uid, key, value
 annotations     uid, key, value
 owners          uid, owner_uid, controller           -- direct ownerReferences
@@ -95,6 +98,16 @@ selects         selector_uid, uid                    -- the Pods each selector m
 refs            uid, path, to_group, to_kind, to_namespace, to_name, key, optional, to_uid, to_listed
                 -- to_uid null with to_listed 1: a missing target; to_listed 0: the cache cannot tell
 ```
+
+A deleted object leaves a `deleted_objects` row, and its history stays under its uid until the
+row goes: at the first history sweep past 30 days, or once the newest 15,000 have passed it. The
+history sweep runs when the cache opens and hourly while it is open. `deleted_at` is when the
+object left the cache. `relisted` 1 is an object a relist found missing, at some time since the
+kind was last listed, or one whose body the cache could not read, so the cluster may still have
+it. A watch delete that follows sets it to 0 and keeps `deleted_at`, so the cluster's delete can
+come after it. `owner_uid`, in both views, is the object's controller read off its own row, so a Pod still names
+a ReplicaSet deleted before it. Only an object with no controller owner keeps its last `body`, and
+the oldest are dropped past a 64 MiB budget.
 
 `changed_at` is when the cache last saw the object change: the store keeps it with the write
 position, and a relist that finds the object unchanged leaves it. An object unchanged since the
@@ -170,6 +183,24 @@ WHERE c.reason = 'CrashLoopBackOff'
 SELECT o.name FROM conditions c JOIN objects o ON o.uid = c.uid
 WHERE o.api_version = 'v1' AND o.kind = 'Node' AND c.type = 'DiskPressure' AND c.status = 'True';
 
+-- The Pods gone from the cache in the last hour, and each container's last state the cache saw.
+-- relisted 1 is one a relist found missing, which the cluster may still have.
+SELECT d.namespace, d.name, d.deleted_at, d.relisted, h.name AS container, h.state, h.reason,
+       h.restarts, h.last_reason
+FROM deleted_objects d
+JOIN container_status_history h ON h.pod_uid = d.uid
+WHERE d.api_version = 'v1' AND d.kind = 'Pod' AND d.deleted_at > (unixepoch() - 3600) * 1000
+  AND h.seq = (SELECT max(x.seq) FROM container_status_history x
+               WHERE x.pod_uid = d.uid AND x.name = h.name)
+ORDER BY d.deleted_at DESC, h.name;
+
+-- The same Pods' warnings
+SELECT d.namespace, d.name, e.last_seen, e.reason, e.message
+FROM deleted_objects d
+JOIN events e ON e.involved_uid = d.uid AND e.type = 'Warning'
+WHERE d.api_version = 'v1' AND d.kind = 'Pod' AND d.deleted_at > (unixepoch() - 3600) * 1000
+ORDER BY d.deleted_at DESC, e.last_seen;
+
 -- Every change to a Node's Ready condition in the last day, in order
 SELECT o.name, datetime(h.at / 1000, 'unixepoch') AS at, h.status, h.reason, h.removed
 FROM condition_history h JOIN objects o ON o.uid = h.uid
@@ -200,6 +231,20 @@ its indexes included. One run of the history limits over an
 aged cache of 300,000 histories, 100,000 per table, each one row older than the age limit so
 nothing can go (`BenchmarkTrimHistory`): the age limit, 250 ms; the row limit, 490 ms. They run
 once an hour.
+
+A deleted object takes, with its history and their indexes, about 6,800 bytes for a Pod that was
+scheduled, ran and terminated (`podLife`), 5,800 for one whose status flipped between running and
+waiting seven times, and 1,230 for a top-level Deployment with its body
+(`BenchmarkTrimDeletedObjects`, written through the store's own paths, with 36-character uids as
+a cluster's are, and without the deletes log, which the janitor empties within the hour). A mix
+of nine Pods to one top-level object is about 6,280 bytes, so 20,000 would take 126 MB, over 5%
+of the 2 GiB `SizeLimit`; the default of 15,000 is about 94 MB. One run of the limits on deleted
+objects over 15,000 of them with nothing to trim takes 7 ms, one that trims a batch of 1,000 with
+ten history rows each 40 ms, and one that drops 1,024 bodies of 64 KiB past the body budget, a
+batch of 1,000 to a statement, 32 ms. A relist prune of 500 Pods (`BenchmarkPruneAPodPage`) takes
+23 ms. A `ClearKind` of a kind with no rows beside 15,000 deleted Pods takes 7 ms
+(`BenchmarkClearAKindBesideDeletedObjects`): it scans `deleted_objects` for the kind, which an
+index would spare at the cost of a write on every delete.
 
 `selects` and `refs` were measured on a synthetic cache of 10,000 Pods and 2,000 selectors of two terms in 50
 namespaces, each Pod making five references to 2,000 ConfigMaps and Secrets of which half exist

@@ -40,6 +40,7 @@ import (
 var (
 	deploymentKind = Kind{APIVersion: "apps/v1", Kind: "Deployment", Resource: "deployments"}
 	replicaSetKind = Kind{APIVersion: "apps/v1", Kind: "ReplicaSet", Resource: "replicasets"}
+	configMapKind  = Kind{APIVersion: "v1", Kind: "ConfigMap", Resource: "configmaps"}
 )
 
 // owned builds a body of kind k owned by owner (controller), with one annotation.
@@ -64,7 +65,7 @@ func owned(k Kind, uid, name, owner string) *unstructured.Unstructured {
 
 // populated is a store holding a Deployment that owns a ReplicaSet that owns a Pod the
 // Deployment selects, running as a ServiceAccount the store does not hold, the three kinds in
-// the catalog, and one event about the Pod.
+// the catalog, one event about the Pod, and a ConfigMap that was deleted.
 func populated(t *testing.T) *Store {
 	t.Helper()
 	ctx := context.Background()
@@ -88,6 +89,14 @@ func populated(t *testing.T) *Store {
 		"reason":         "BackOff", "message": "Back-off pulling image ImagePullBackOff",
 		"type": "Warning", "lastTimestamp": "2026-09-27T10:00:00Z",
 	})))
+	configMap := obj(map[string]any{
+		"apiVersion": "v1", "kind": "ConfigMap",
+		"metadata": map[string]any{"uid": "cm", "name": "api-config", "namespace": "prod", "resourceVersion": "1",
+			"creationTimestamp": "2026-09-27T09:00:00Z"},
+		"data": map[string]any{"LOG_LEVEL": "debug"},
+	})
+	require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Added, configMap))
+	require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Deleted, configMap))
 	return s
 }
 
@@ -125,6 +134,8 @@ func TestEveryViewReads(t *testing.T) {
 			"cpu_request", "cpu_limit", "memory_request", "memory_limit"},
 		"selects": {"selector_uid", "uid"},
 		"refs":    {"uid", "path", "to_group", "to_kind", "to_namespace", "to_name", "key", "optional", "to_uid", "to_listed"},
+		"deleted_objects": {"uid", "api_version", "api_group", "version", "kind", "namespace", "name",
+			"owner_uid", "node_name", "created_at", "seq", "deleted_at", "relisted", "body"},
 	} {
 		res := query(t, s, `SELECT * FROM `+view)
 		assert.Equal(t, columns, res.Columns, view)
@@ -156,6 +167,69 @@ func TestTheViewsReadTheTables(t *testing.T) {
 
 	kinds := query(t, s, `SELECT count FROM kinds WHERE kind = 'Pod'`)
 	assert.Equal(t, [][]any{{int64(1)}}, kinds.Rows)
+
+	gone := query(t, s, `SELECT api_group, version, kind, name, owner_uid, created_at, deleted_at > 0, relisted,
+		body ->> '$.data.LOG_LEVEL' FROM deleted_objects WHERE uid = 'cm'`)
+	assert.Equal(t, [][]any{{"", "v1", "ConfigMap", "api-config", nil, int64(1790499600000), int64(1), int64(0), "debug"}},
+		gone.Rows)
+}
+
+// The objects view reads a Pod's controller off its own row, so the Pod still names its
+// ReplicaSet once the ReplicaSet is deleted, and the deleted ReplicaSet is in deleted_objects.
+func TestTheObjectsViewNamesADeletedController(t *testing.T) {
+	t.Parallel()
+
+	s := populated(t)
+	require.NoError(t, s.ApplyChange(context.Background(), replicaSetKind, watch.Deleted,
+		owned(replicaSetKind, "rs", "api-7d9f", "dep")))
+
+	assert.Equal(t, [][]any{{"rs", "dep"}}, query(t, s, `
+		SELECT o.owner_uid, d.owner_uid FROM objects o JOIN deleted_objects d ON d.uid = o.owner_uid
+		WHERE o.uid = 'pod'`).Rows)
+}
+
+// deletedPodsLastStates and deletedPodsWarnings are the note's examples
+// (docs/notes/kubequery.md), as the model would send them.
+const (
+	deletedPodsLastStates = `SELECT d.namespace, d.name, d.deleted_at, d.relisted, h.name AS container, h.state, h.reason,
+       h.restarts, h.last_reason
+FROM deleted_objects d
+JOIN container_status_history h ON h.pod_uid = d.uid
+WHERE d.api_version = 'v1' AND d.kind = 'Pod' AND d.deleted_at > (unixepoch() - 3600) * 1000
+  AND h.seq = (SELECT max(x.seq) FROM container_status_history x
+               WHERE x.pod_uid = d.uid AND x.name = h.name)
+ORDER BY d.deleted_at DESC, h.name`
+	deletedPodsWarnings = `SELECT d.namespace, d.name, e.last_seen, e.reason, e.message
+FROM deleted_objects d
+JOIN events e ON e.involved_uid = d.uid AND e.type = 'Warning'
+WHERE d.api_version = 'v1' AND d.kind = 'Pod' AND d.deleted_at > (unixepoch() - 3600) * 1000
+ORDER BY d.deleted_at DESC, e.last_seen`
+)
+
+// A deleted Pod's last container states and its warnings are one join away each, a container
+// and an event once.
+func TestADeletedPodsLastStatesAndEventsAreReadable(t *testing.T) {
+	t.Parallel()
+
+	s := populated(t)
+	ctx := context.Background()
+	failing := podWithStatuses("pod", "2", ctr{name: "api", status: waiting("CrashLoopBackOff", 3, "Error", int64(1))})
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, failing))
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Deleted, failing))
+
+	states := query(t, s, deletedPodsLastStates)
+	require.Len(t, states.Rows, 1)
+	row := states.Rows[0]
+	assert.Positive(t, row[2], "deleted_at")
+	row[2] = nil
+	assert.Equal(t, []any{"prod", "api-0", nil, int64(0), "api", "waiting", "CrashLoopBackOff", int64(3), "Error"}, row)
+
+	warnings := query(t, s, deletedPodsWarnings)
+	require.Len(t, warnings.Rows, countRows(t, s,
+		`SELECT COUNT(*) FROM events WHERE involved_uid = 'pod' AND type = 'Warning'`))
+	row = warnings.Rows[0]
+	row[2] = nil
+	assert.Equal(t, []any{"prod", "api-0", nil, "BackOff", "Back-off pulling image ImagePullBackOff"}, row)
 }
 
 // quantity() is a statement's own call, so its bounds are what keep it cheap: 16 MB of
@@ -978,7 +1052,6 @@ func TestTheRefsViewResolvesTargets(t *testing.T) {
 
 	ctx := context.Background()
 	s := newTestStore(t)
-	configMapKind := Kind{APIVersion: "v1", Kind: "ConfigMap", Resource: "configmaps"}
 	clusterRoleKind := Kind{APIVersion: rbacGroup + "/v1", Kind: "ClusterRole", Resource: "clusterroles"}
 	bindingKind := Kind{APIVersion: rbacGroup + "/v1", Kind: "RoleBinding", Resource: "rolebindings"}
 	widgetV1 := Kind{APIVersion: "example.com/v1", Kind: "Widget", Resource: "widgets"}
@@ -1073,13 +1146,8 @@ func TestTheRefsViewSaysWhenItCannotTell(t *testing.T) {
 func syntheticCache(b *testing.B) *Store {
 	b.Helper()
 	ctx := context.Background()
-	m := NewManager(b.TempDir(), Retention{})
-	b.Cleanup(func() { require.NoError(b, m.Close()) })
-	s, err := m.OpenOrCreate(1)
-	require.NoError(b, err)
-	b.Cleanup(s.Release)
+	s := newTestStore(b)
 
-	configMapKind := Kind{APIVersion: "v1", Kind: "ConfigMap", Resource: "configmaps"}
 	secretKind := Kind{APIVersion: "v1", Kind: "Secret", Resource: "secrets"}
 	kinds := []Kind{podKind, configMapKind, secretKind, serviceKind, deploymentKind}
 	var rows []KindRow
