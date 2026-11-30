@@ -88,7 +88,9 @@ annotations     object_uid, key, value
 owners          object_uid, owner_uid, controller    -- direct ownerReferences
 ancestors       object_uid, ancestor_uid, depth      -- every owner above, to depth 8; 1 is direct
 events          rowid, uid, involved_uid, involved_kind, involved_namespace, involved_name,
-                type, reason, message, first_seen, last_seen, count, body
+                type, reason, message, first_seen, last_seen, count, reporting_controller,
+                reporting_instance, deleted_at, body
+                -- the events in the cache and those that left it, which have deleted_at and a null body
 phase_history   object_uid, seq, at, phase, resource_version
 conditions      object_uid, type, status, reason, transitioned_at
 condition_history object_uid, type, seq, at, status, reason, removed, resource_version
@@ -234,11 +236,14 @@ WHERE d.api_version = 'v1' AND d.kind = 'Pod' AND d.deleted_at > (unixepoch() - 
                WHERE x.pod_uid = d.uid AND x.name = h.name)
 ORDER BY d.deleted_at DESC, h.name;
 
--- The same Pods' warnings
+-- The same Pods' warnings, those the cluster has expired included. The IN reaches each events
+-- table's index; the join alone would read every event. The Pod's own row names it.
 SELECT d.namespace, d.name, e.last_seen, e.reason, e.message
 FROM deleted_objects d
-JOIN events e ON e.involved_uid = d.uid AND e.type = 'Warning'
-WHERE d.api_version = 'v1' AND d.kind = 'Pod' AND d.deleted_at > (unixepoch() - 3600) * 1000
+JOIN events e ON e.involved_uid = d.uid
+WHERE e.type = 'Warning' AND e.involved_uid IN (
+  SELECT uid FROM deleted_objects
+  WHERE api_version = 'v1' AND kind = 'Pod' AND deleted_at > (unixepoch() - 3600) * 1000)
 ORDER BY d.deleted_at DESC, e.last_seen;
 
 -- Every change to one Deployment's spec, newest first
