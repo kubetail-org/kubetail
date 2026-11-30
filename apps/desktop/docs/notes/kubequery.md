@@ -74,10 +74,10 @@ objects         uid, api_version, api_group, version, kind, resource, namespace,
                 phase, ready, total, restarts, node_name, owner_uid, labels, body
                 -- labels and body are JSON text; body is the whole object, as the cache keeps it
 deleted_objects uid, api_version, api_group, version, kind, namespace, name, owner_uid,
-                node_name, created_at, seq, deleted_at, relisted, confirmed_at, body
+                node_name, created_at, seq, deleted_at, relisted, confirmed_at, resource_version, body
                 -- an object the cache saw deleted; body only for one with no controller owner
 spec_changes    uid, seq, at, relisted, op, api_group, kind, namespace, name,
-                changes, truncated, last_body
+                resource_version, changes, truncated, last_body
                 -- op 'update': one change to an object's spec, labels or annotations, changes its
                 -- diff; op 'delete': an object with no controller owner the cluster deleted, its
                 -- last body; op 'left-cache': one a relist found missing, which may still exist
@@ -89,16 +89,17 @@ owners          uid, owner_uid, controller           -- direct ownerReferences
 ancestors       uid, ancestor_uid, depth             -- every owner above, to depth 8; 1 is direct
 events          rowid, uid, involved_uid, involved_kind, involved_namespace, involved_name,
                 type, reason, message, first_seen, last_seen, count, body
-phase_history   uid, seq, at, phase
+phase_history   uid, seq, at, phase, resource_version
 conditions      uid, type, status, reason, transitioned_at
-condition_history uid, type, seq, at, status, reason, removed
+condition_history uid, type, seq, at, status, reason, removed, resource_version
 container_status_history
                 pod_uid, name, seq, at, state, reason, exit_code, ready, restarts,
                 last_reason, last_exit_code, last_started_at, last_finished_at, running_image,
-                image_id, container_id
+                image_id, container_id, resource_version
                 -- a history row is one change the cache saw, ordered by seq; at is when the
-                -- cache saw it; the oldest row shows only what held then, not when it began
-crash_loop_onsets pod_uid, name, seq, at              -- where each container's current crash loop began
+                -- cache saw it; the oldest row shows only what held then, not when it began;
+                -- resource_version is the write's, etcd's revision on most clusters
+crash_loop_onsets pod_uid, name, seq, at, resource_version -- where each container's current crash loop began
 kinds           api_version, api_group, version, kind, resource, scope, is_crd, count
 containers      pod_uid, name, init, position, sidecar, image, image_id, ready, restarts, state,
                 reason, exit_code, last_reason, last_exit_code,

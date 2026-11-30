@@ -47,6 +47,7 @@ SELECT d.uid,
        d.at AS deleted_at,
        d.relisted,
        d.confirmed_at,
+       d.resource_version,
        body(d.raw_json) AS body
 FROM main.deleted_objects d;
 
@@ -66,6 +67,7 @@ SELECT c.uid,
        coalesce(o.kind, d.kind) AS kind,
        coalesce(o.namespace, d.namespace) AS namespace,
        coalesce(o.name, d.name) AS name,
+       c.resource_version,
        c.changes,
        c.truncated,
        NULL AS last_body
@@ -82,6 +84,7 @@ SELECT d.uid,
        d.kind,
        d.namespace,
        d.name,
+       d.resource_version,
        NULL,
        NULL,
        body(d.raw_json)
@@ -246,26 +249,27 @@ SELECT e.rowid AS rowid,
 FROM main.events e;
 
 CREATE TEMP VIEW phase_history AS
-SELECT uid, seq, at, phase FROM main.phase_history;
+SELECT uid, seq, at, phase, resource_version FROM main.phase_history;
 
 CREATE TEMP VIEW conditions AS
 SELECT uid, type, status, reason, transitioned_at FROM main.conditions;
 
 CREATE TEMP VIEW condition_history AS
-SELECT uid, type, seq, at, status, reason, removed FROM main.condition_history;
+SELECT uid, type, seq, at, status, reason, removed, resource_version FROM main.condition_history;
 
 CREATE TEMP VIEW container_status_history AS
 SELECT pod_uid, name, seq, at, state, reason, exit_code, ready, restarts, last_reason,
-       last_exit_code, last_started_at, last_finished_at, running_image, image_id, container_id
+       last_exit_code, last_started_at, last_finished_at, running_image, image_id, container_id,
+       resource_version
 FROM main.container_status_history;
 
 -- Where each container's current crash loop began: its first CrashLoopBackOff row at or after
 -- the latest row whose last run lasted ten minutes, by the kubelet's clock, since the kubelet
 -- starts its back-off over after such a run. A run the cache did not see starts no loop, so an
--- onset can be early. A container with no CrashLoopBackOff row since has none. The bare at is
--- the min(seq) row's, as SQLite gives it.
+-- onset can be early. A container with no CrashLoopBackOff row since has none. The bare at and
+-- resource_version are the min(seq) row's, as SQLite gives them.
 CREATE TEMP VIEW crash_loop_onsets AS
-SELECT h.pod_uid, h.name, min(h.seq) AS seq, h.at
+SELECT h.pod_uid, h.name, min(h.seq) AS seq, h.at, h.resource_version
 FROM main.container_status_history h
 WHERE h.reason = 'CrashLoopBackOff'
   AND h.seq >= coalesce((SELECT max(r.seq) FROM main.container_status_history r

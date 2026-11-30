@@ -20,16 +20,17 @@ import "context"
 // Each statement compares the new values with the stored object and side tables, so it
 // must run before the write that replaces them.
 func recordHistory(ctx context.Context, st stmts, row objectRow, stamp writeStamp) error {
-	if _, err := st.Exec(ctx, stmtRecordPhase, row.UID, stamp.seq, stamp.wall, nullIfEmpty(row.status.Phase)); err != nil {
+	rv := nullIfEmpty(row.ResourceVersion)
+	if _, err := st.Exec(ctx, stmtRecordPhase, row.UID, stamp.seq, stamp.wall, nullIfEmpty(row.status.Phase), rv); err != nil {
 		return err
 	}
-	if _, err := st.Exec(ctx, stmtRecordConditions, row.UID, stamp.seq, stamp.wall, row.conditionsJSON); err != nil {
+	if _, err := st.Exec(ctx, stmtRecordConditions, row.UID, stamp.seq, stamp.wall, row.conditionsJSON, rv); err != nil {
 		return err
 	}
 	if !row.Pod {
 		return nil
 	}
-	_, err := st.Exec(ctx, stmtRecordContainerStatuses, row.UID, stamp.seq, stamp.wall, row.containersJSON)
+	_, err := st.Exec(ctx, stmtRecordContainerStatuses, row.UID, stamp.seq, stamp.wall, row.containersJSON, rv)
 	return err
 }
 

@@ -129,20 +129,21 @@ KubeQuery reads Kubetail's cache of this chat's cluster, kept current by watches
 objects: uid, api_version, api_group, version, kind, resource, namespace, name, created_at, changed_at,
   generation, resource_version, phase, ready, total, restarts, node_name, owner_uid, labels (JSON), body (JSON)
 deleted_objects: uid, api_version, api_group, version, kind, namespace, name, owner_uid, node_name, created_at,
-  seq, deleted_at, relisted, confirmed_at, body (JSON)
-spec_changes: uid, seq, at, relisted, op, api_group, kind, namespace, name, changes (JSON), truncated,
-  last_body (JSON)
+  seq, deleted_at, relisted, confirmed_at, resource_version, body (JSON)
+spec_changes: uid, seq, at, relisted, op, api_group, kind, namespace, name, resource_version, changes (JSON),
+  truncated, last_body (JSON)
 labels, annotations: uid, key, value
 owners: uid, owner_uid, controller (direct ownerReferences)
 ancestors: uid, ancestor_uid, depth (every owner above, to depth 8; 1 is direct)
 events: rowid, uid, involved_uid, involved_kind, involved_namespace, involved_name,
   type, reason, message, first_seen, last_seen, count, body (JSON)
-phase_history: uid, seq, at, phase
+phase_history: uid, seq, at, phase, resource_version
 conditions: uid, type, status, reason, transitioned_at
-condition_history: uid, type, seq, at, status, reason, removed
+condition_history: uid, type, seq, at, status, reason, removed, resource_version
 container_status_history: pod_uid, name, seq, at, state, reason, exit_code, ready, restarts,
-  last_reason, last_exit_code, last_started_at, last_finished_at, running_image, image_id, container_id
-crash_loop_onsets: pod_uid, name, seq, at (where each container's current crash loop began)
+  last_reason, last_exit_code, last_started_at, last_finished_at, running_image, image_id, container_id,
+  resource_version
+crash_loop_onsets: pod_uid, name, seq, at, resource_version (where each container's current crash loop began)
 kinds: api_version, api_group, version, kind, resource, scope, is_crd, count
 containers: pod_uid, name, init, position, sidecar, image, image_id, container_id, ready, restarts, state, reason,
   exit_code, last_reason, last_exit_code, last_container_id, cpu_request, cpu_limit, memory_request, memory_limit
@@ -167,7 +168,8 @@ related: uid, relation, related_uid (what an object depends on now: self, owner,
 - A `spec_changes` row with `op` `update` is one change the cache saw to an object's spec, labels or annotations. `changes` lists each field by `path`, with `old` and `new`: only `new` is an addition, only `old` a removal, and `old_order` with `new_order` a reorder. `old_bytes` or `new_bytes` stands in for a value too long to keep. `truncated` 1 means entries are missing, so `[]` there is not an empty diff. `[redacted]` is a credential's value, and the field still changed. `{"path": "$.data", "redacted": true}` on a Secret means its values may have changed; a Secret change without it may still have changed them.
 - `op` `delete` is an object with no controller owner that the cluster deleted, with `last_body` when kept. `op` `left-cache` is one a relist found missing or could not read, which the cluster may still have. A controlled object's delete, such as a workload's Pod, is only in `deleted_objects`. A new object has no row: read its `created_at`. Rows are kept 30 days, and about 100 per object.
 - `seq` orders one object's changes. Across objects it is only the order the cache wrote them, and a relist writes many under one `seq`: order by `seq`, then `uid`. `relisted` 1 is a change the cache found after a gap: it can be much older than `at`, and its order against other changes is unknown.
-- To find what caused a failure, take its onset from the history that matches it (`crash_loop_onsets` for a crash loop; a run the cache did not see starts no loop, so an onset can be early). Then read the changes before it and up to ten minutes after it, nearest first, of the objects `related` lists for it and of its namespace and cluster-scoped objects: `related` reads today's links, so a cause that removed its own link is only in the namespace. A change seen after the onset may still be its cause. Select `changes` only for the rows you keep. A change is a suspect, not a proof: check it against events and logs. `ref-by-name` and `node-by-name` are matched by name and may not be the object it used: say so. `node` is a live Pod's live Node.
+- `resource_version` is the object's as the write carried it (a delete's for `deleted_objects`; null for one a relist found). On most clusters it is etcd's revision, one counter shared by core kinds and custom resources, so it gives the server's order where `seq` cannot, a relisted change's included: compare `CAST(resource_version AS INTEGER)`, never the text, and only when both are whole numbers. A lower one was written first. After a gap it is the latest write's, so the change was written by then. It is opaque by the API's contract, and an aggregated API or a resource in a separate etcd has its own counter: when you order by it, say so.
+- To find what caused a failure, take its onset from the history that matches it (`crash_loop_onsets` for a crash loop; a run the cache did not see starts no loop, so an onset can be early). Then read the changes before it and up to ten minutes after it, nearest first, of the objects `related` lists for it and of its namespace and cluster-scoped objects: `related` reads today's links, so a cause that removed its own link is only in the namespace. A change seen after the onset may still be its cause: a lower `resource_version` than the onset's says it was written first. Select `changes` only for the rows you keep. A change is a suspect, not a proof: check it against events and logs. `ref-by-name` and `node-by-name` are matched by name and may not be the object it used: say so. `node` is a live Pod's live Node.
 - `quantity('250m')` is 0.25: a Kubernetes quantity as a number, or null.
 - `refs` holds the references by name in Pod specs and templates, StatefulSets, ServiceAccounts, Ingresses, PVCs, PVs, role bindings and HPAs. It is not every reference: others, custom resources' included, are only in `body`, so an object no `refs` row points at may still be in use. A null `to_uid` is a missing target only when `to_listed` is 1. `optional` 1 is a reference the Pod starts without.
 

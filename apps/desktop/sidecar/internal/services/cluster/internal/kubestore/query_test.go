@@ -130,11 +130,12 @@ func TestEveryViewReads(t *testing.T) {
 		"ancestors":   {"uid", "ancestor_uid", "depth"},
 		"events": {"rowid", "uid", "involved_uid", "involved_kind", "involved_namespace", "involved_name",
 			"type", "reason", "message", "first_seen", "last_seen", "count", "body"},
-		"phase_history":     {"uid", "seq", "at", "phase"},
+		"phase_history":     {"uid", "seq", "at", "phase", "resource_version"},
 		"conditions":        {"uid", "type", "status", "reason", "transitioned_at"},
-		"condition_history": {"uid", "type", "seq", "at", "status", "reason", "removed"},
+		"condition_history": {"uid", "type", "seq", "at", "status", "reason", "removed", "resource_version"},
 		"container_status_history": {"pod_uid", "name", "seq", "at", "state", "reason", "exit_code", "ready",
-			"restarts", "last_reason", "last_exit_code", "last_started_at", "last_finished_at", "running_image", "image_id", "container_id"},
+			"restarts", "last_reason", "last_exit_code", "last_started_at", "last_finished_at", "running_image", "image_id", "container_id",
+			"resource_version"},
 		"kinds": {"api_version", "api_group", "version", "kind", "resource", "scope", "is_crd", "count"},
 		"containers": {"pod_uid", "name", "init", "position", "sidecar", "image", "image_id", "container_id", "ready", "restarts",
 			"state", "reason", "exit_code", "last_reason", "last_exit_code", "last_container_id",
@@ -142,10 +143,10 @@ func TestEveryViewReads(t *testing.T) {
 		"selects": {"selector_uid", "uid"},
 		"refs":    {"uid", "path", "to_group", "to_kind", "to_namespace", "to_name", "key", "optional", "to_uid", "to_listed"},
 		"deleted_objects": {"uid", "api_version", "api_group", "version", "kind", "namespace", "name",
-			"owner_uid", "node_name", "created_at", "seq", "deleted_at", "relisted", "confirmed_at", "body"},
+			"owner_uid", "node_name", "created_at", "seq", "deleted_at", "relisted", "confirmed_at", "resource_version", "body"},
 		"spec_changes": {"uid", "seq", "at", "relisted", "op", "api_group", "kind", "namespace",
-			"name", "changes", "truncated", "last_body"},
-		"crash_loop_onsets": {"pod_uid", "name", "seq", "at"},
+			"name", "resource_version", "changes", "truncated", "last_body"},
+		"crash_loop_onsets": {"pod_uid", "name", "seq", "at", "resource_version"},
 		"related":           {"uid", "relation", "related_uid"},
 	} {
 		res := query(t, s, `SELECT * FROM `+view)
@@ -1856,4 +1857,23 @@ func TestTheViewsForACauseUseTheirIndexes(t *testing.T) {
 		"SEARCH h USING INDEX container_status_history_pod_name_seq (pod_uid=? AND name=?)")
 	assert.Contains(t, queryPlan(t, s, statements[stmtTrimSpecChangesByAge].Text, 1),
 		"SEARCH spec_changes USING INDEX spec_changes_at (at<?)")
+}
+
+// The cache writes each kind's stream as it comes, so seq can put a cause after the failure it
+// caused. On an etcd-backed server the resourceVersions of two kinds share one counter, and give
+// the server's order: here a ConfigMap change the cache saw after a crash loop's onset was
+// written by the server before it.
+func TestResourceVersionsOrderAChangeAndAnOnsetAcrossKinds(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := suspectsCache(t)
+
+	crashLoop(t, s, "110")
+	require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Modified, settings("105", "debug")))
+
+	res := query(t, s, `SELECT c.name, c.seq > o.seq AS seen_after
+		FROM spec_changes c, crash_loop_onsets o
+		WHERE o.pod_uid = 'pod' AND c.namespace = 'shop'
+		  AND CAST(c.resource_version AS INTEGER) < CAST(o.resource_version AS INTEGER)`)
+	assert.Equal(t, [][]any{{"settings", int64(1)}}, res.Rows)
 }

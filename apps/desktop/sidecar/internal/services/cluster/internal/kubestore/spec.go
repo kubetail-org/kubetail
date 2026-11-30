@@ -168,7 +168,7 @@ func recordSpecChange(ctx context.Context, st stmts, k Kind, row objectRow, stam
 		d.emit(&fieldPath{kind: memberStep, text: "data"}, specChange{Redacted: true})
 	}
 	_, err = st.Exec(ctx, stmtRecordSpecChange, row.UID, stamp.seq, stamp.wall,
-		stamp.relisted, d.changesJSON(), d.truncated)
+		stamp.relisted, d.changesJSON(), d.truncated, nullIfEmpty(row.ResourceVersion))
 	return err
 }
 

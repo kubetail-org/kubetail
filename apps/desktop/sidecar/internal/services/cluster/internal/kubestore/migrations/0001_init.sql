@@ -317,13 +317,17 @@ END;
 -- saw it: the cache first saw the object then, or the janitor trimmed what came before. No
 -- key: rows are only appended and trimmed. A deleted object's history stays until its
 -- deleted_objects row goes, so a history row's uid is always in objects or deleted_objects.
+-- resource_version is the object's metadata.resourceVersion as the write carried it, NULL for
+-- none. On an etcd-backed API server it is etcd's revision, one counter for every resource in
+-- that etcd, so it orders writes across kinds where seq cannot; the API calls it opaque.
 --
 -- A NULL phase is a phase that went away.
 CREATE TABLE phase_history (
-    uid   TEXT NOT NULL,
-    seq   INTEGER NOT NULL,
-    at    INTEGER NOT NULL,
-    phase TEXT
+    uid              TEXT NOT NULL,
+    seq              INTEGER NOT NULL,
+    at               INTEGER NOT NULL,
+    phase            TEXT,
+    resource_version TEXT
 ) STRICT;
 CREATE INDEX phase_history_uid_seq ON phase_history(uid, seq);
 CREATE INDEX phase_history_at      ON phase_history(at);
@@ -331,13 +335,14 @@ CREATE INDEX phase_history_at      ON phase_history(at);
 -- removed marks a condition that went away, its status and reason NULL: a condition can be
 -- present with neither.
 CREATE TABLE condition_history (
-    uid      TEXT NOT NULL,
-    type     TEXT NOT NULL,
-    seq      INTEGER NOT NULL,
-    at       INTEGER NOT NULL,
-    status   TEXT,
-    reason   TEXT,
-    removed  INTEGER NOT NULL
+    uid              TEXT NOT NULL,
+    type             TEXT NOT NULL,
+    seq              INTEGER NOT NULL,
+    at               INTEGER NOT NULL,
+    status           TEXT,
+    reason           TEXT,
+    removed          INTEGER NOT NULL,
+    resource_version TEXT
 ) STRICT;
 CREATE INDEX condition_history_uid_type_seq ON condition_history(uid, type, seq);
 CREATE INDEX condition_history_at           ON condition_history(at);
@@ -365,7 +370,8 @@ CREATE TABLE container_status_history (
     last_finished_at INTEGER,
     running_image    TEXT,
     image_id         TEXT,
-    container_id     TEXT
+    container_id     TEXT,
+    resource_version TEXT
 ) STRICT;
 CREATE INDEX container_status_history_pod_name_seq ON container_status_history(pod_uid, name, seq);
 CREATE INDEX container_status_history_at           ON container_status_history(at);
@@ -376,15 +382,17 @@ CREATE INDEX container_status_history_at           ON container_status_history(a
 -- entry per field that changed, its values masked by safe's rules where they sat in the body;
 -- truncated says entries past the row's limits were dropped. seq orders the rows of one
 -- object, and across objects only the cache's writes: each kind has its own stream. relisted is
--- 1 for a change a relist found, which happened at some time since the kind's last list. A
--- create or a delete adds no row. No key: rows are only appended and trimmed.
+-- 1 for a change a relist found, which happened at some time since the kind's last list.
+-- resource_version is the write's, as in the histories. A create or a delete adds no row. No
+-- key: rows are only appended and trimmed.
 CREATE TABLE spec_changes (
-    uid       TEXT NOT NULL,
-    seq       INTEGER NOT NULL,
-    at        INTEGER NOT NULL,
-    relisted  INTEGER NOT NULL,
-    changes   TEXT NOT NULL,
-    truncated INTEGER NOT NULL
+    uid              TEXT NOT NULL,
+    seq              INTEGER NOT NULL,
+    at               INTEGER NOT NULL,
+    relisted         INTEGER NOT NULL,
+    changes          TEXT NOT NULL,
+    truncated        INTEGER NOT NULL,
+    resource_version TEXT
 ) STRICT;
 CREATE INDEX spec_changes_uid_seq ON spec_changes(uid, seq);
 CREATE INDEX spec_changes_at      ON spec_changes(at);
@@ -395,8 +403,9 @@ CREATE INDEX spec_changes_at      ON spec_changes(at);
 -- not in objects, so they leave none either. seq is the delete's write position, from the
 -- counter the histories share; at is when the cache saw the object go. confirmed_at is when a
 -- watch delete then confirmed a prune's row: the cluster deleted the object by then, and may
--- have before at. It is NULL for every other row. owner_uid and node_name are the object's
--- columns as they stood.
+-- have before at. It is NULL for every other row. resource_version is the watch delete's, as
+-- in the histories, and NULL for a prune that no watch delete confirmed. owner_uid and
+-- node_name are the object's columns as they stood.
 --
 -- raw_json is the last body, as objects.raw_json held it, kept only for a top-level object, one
 -- with no controller owner: a controlled object's spec is in its owner's template, and a busy
@@ -405,19 +414,20 @@ CREATE INDEX spec_changes_at      ON spec_changes(at);
 -- histories of each uid with them. A uid written again starts over, however it went: its row
 -- and its history go before it is written as a new object.
 CREATE TABLE deleted_objects (
-    uid         TEXT PRIMARY KEY,
-    api_version TEXT NOT NULL,
-    kind        TEXT NOT NULL,
-    namespace   TEXT NOT NULL,
-    name        TEXT NOT NULL,
-    owner_uid   TEXT,
-    node_name   TEXT,
-    created_at  INTEGER NOT NULL,
-    seq         INTEGER NOT NULL,
-    at          INTEGER NOT NULL,
-    relisted    INTEGER NOT NULL,
-    confirmed_at INTEGER,
-    raw_json    BLOB
+    uid              TEXT PRIMARY KEY,
+    api_version      TEXT NOT NULL,
+    kind             TEXT NOT NULL,
+    namespace        TEXT NOT NULL,
+    name             TEXT NOT NULL,
+    owner_uid        TEXT,
+    node_name        TEXT,
+    created_at       INTEGER NOT NULL,
+    seq              INTEGER NOT NULL,
+    at               INTEGER NOT NULL,
+    relisted         INTEGER NOT NULL,
+    confirmed_at     INTEGER,
+    resource_version TEXT,
+    raw_json         BLOB
 ) STRICT;
 CREATE INDEX deleted_objects_ns_kind_name ON deleted_objects(namespace, kind, name);
 CREATE INDEX deleted_objects_seq          ON deleted_objects(seq, uid);

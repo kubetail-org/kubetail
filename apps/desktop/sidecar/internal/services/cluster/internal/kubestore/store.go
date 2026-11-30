@@ -472,7 +472,7 @@ func (s *Store) ApplyChange(ctx context.Context, k Kind, t watch.EventType, u *u
 					_, err = st.Exec(ctx, stmtDeleteEvent, uid)
 				}
 			} else {
-				err = deleteObjectRow(ctx, st, uid, stamp)
+				err = deleteObjectRow(ctx, st, uid, u.GetResourceVersion(), stamp)
 			}
 		} else if k.isCoreEvents() {
 			err = f.writeEvent(ctx, st, u, stamp)

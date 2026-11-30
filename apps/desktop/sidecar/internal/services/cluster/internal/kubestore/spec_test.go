@@ -760,3 +760,18 @@ func TestAFingerprintedValueThatChangedIsRecorded(t *testing.T) {
 	row := onlySpecChange(t, s, "c-1")
 	assert.JSONEq(t, `[{"path":"$.spec.keystores.jks.password","old":"[redacted]","new":"[redacted]"}]`, row.Changes)
 }
+
+// A change carries the resourceVersion of the write that made it, and none when the body had
+// none.
+func TestASpecChangeCarriesItsWritesResourceVersion(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+
+	applyAll(t, s, deploymentKind,
+		obj(deployment("d-1", "7", "shop/api:1.4.1")),
+		obj(deployment("d-1", "8", "shop/api:1.5.0")),
+		obj(deployment("d-1", "", "shop/api:1.6.0")))
+
+	assert.Equal(t, [][]any{{"8"}, {nil}},
+		rowsOf(t, s, `SELECT resource_version FROM spec_changes WHERE uid = 'd-1' ORDER BY seq`))
+}

@@ -479,16 +479,17 @@ const deletedBodyMaxBytes = 64 << 10
 // objects delete fires the kind_counts trigger, keeping the per-kind tally exact. A delete of
 // an object the cache does not hold live, such as a replay or one a relist pruned, confirms
 // the prune and touches nothing else: a live child's edge to it is its own.
-func deleteObjectRow(ctx context.Context, st stmts, uid string, stamp writeStamp) error {
+func deleteObjectRow(ctx context.Context, st stmts, uid, resourceVersion string, stamp writeStamp) error {
 	if err := logDeletes(ctx, st, stmtLogDeleteObject, stamp, uid); err != nil {
 		return err
 	}
-	recorded, err := execAffected(ctx, st, stmtRecordDeletedObject, stamp.seq, stamp.wall, uid)
+	rv := nullIfEmpty(resourceVersion)
+	recorded, err := execAffected(ctx, st, stmtRecordDeletedObject, stamp.seq, stamp.wall, rv, uid)
 	if err != nil {
 		return err
 	}
 	if recorded == 0 {
-		_, err = st.Exec(ctx, stmtConfirmDeletedObject, stamp.wall, uid)
+		_, err = st.Exec(ctx, stmtConfirmDeletedObject, stamp.wall, rv, uid)
 		return err
 	}
 	for _, c := range cascadeTables {
@@ -511,7 +512,7 @@ func deleteObjectRow(ctx context.Context, st stmts, uid string, stamp writeStamp
 // sweep back on any failure.
 func sweepObjects(ctx context.Context, st stmts, k Kind, mark int64, stamp writeStamp) (int, error) {
 	if _, err := st.Exec(ctx, stmtRecordSweptObjects,
-		stamp.seq, stamp.wall, k.APIVersion, k.Kind, mark); err != nil {
+		stamp.seq, stamp.wall, nil, k.APIVersion, k.Kind, mark); err != nil {
 		return 0, err
 	}
 	if err := logDeletes(ctx, st, stmtLogSweepObjects, stamp, k.APIVersion, k.Kind); err != nil {

@@ -43,8 +43,13 @@ its old and new values (`specdiff.go`).
   object, so only the cache's projection moved, as when the fingerprint key changes. The stored
   body is not even read.
 - **`seq` orders one object's rows and nothing more.** Each kind has its own stream, so a Pod's
-  failure can be written before the ConfigMap change that caused it. A change seen after a
-  failure's onset stays a suspect.
+  failure can be written before the ConfigMap change that caused it.
+- **Every history and change row carries its write's `resourceVersion`**, and a deleted object
+  its watch delete's. On an etcd-backed API server it is etcd's revision, one counter for core
+  kinds and custom resources, so it gives the server's order across kinds, for a change a relist
+  found late too. The API calls it opaque, and an aggregated API or a resource in a separate etcd
+  counts on its own, so the prompt has the model compare it as an integer and say when it did.
+  Without it, a change seen after a failure's onset stays a suspect.
 - **`relisted` marks a row a relist wrote**: the change happened at some time since the kind was
   last listed, which can be days.
 - **A crash loop's onset is read off the kubelet's run times.** `container_status_history` keeps
@@ -76,6 +81,8 @@ to 13,000 to keep deleted objects near 5% of the 2 GiB `SizeLimit`.
 - **Ship the suspect queries in the prompt.** They fixed choices the model is better placed to
   make, and every review of them found a rule they got wrong. Views carry the rules that need
   code, such as the onset; the prompt states the rest.
+- **Order across kinds by time.** The cache's clock is when it saw a write, and the server's
+  `managedFields` times are per manager, to the second, and absent on a status write.
 - **Measure a run from the cache's own history rows.** A readiness change or a sync gap misreads
   it.
 - **Record links as they were at each change.** Every link table would need a history of its

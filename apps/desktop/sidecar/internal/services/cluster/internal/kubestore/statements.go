@@ -202,25 +202,28 @@ var statements = []sqlstmt.Statement{
 
 	stmtReviveObject: sqlstmt.OnWriter(`DELETE FROM deleted_objects WHERE uid = ?`),
 
+	// Each history statement takes ?1 the uid, ?2 the seq, ?3 the at and ?5 the write's
+	// resourceVersion, NULL for none.
+	//
 	// A row only when the phase differs from the stored one; NULL is a phase that went away.
 	stmtRecordPhase: sqlstmt.OnWriter(`
-		INSERT INTO phase_history (uid, seq, at, phase)
-		SELECT ?1, ?2, ?3, ?4
+		INSERT INTO phase_history (uid, seq, at, phase, resource_version)
+		SELECT ?1, ?2, ?3, ?4, ?5
 		WHERE ?4 IS NOT (SELECT phase FROM objects WHERE uid = ?1)`),
 
 	// ?4 is the conditions as stmtInsertConditions takes them, never null: json_each('null')
 	// is one row of NULLs, which has no type. A condition changes on its status or reason;
 	// one stored and not in ?4 went away.
 	stmtRecordConditions: sqlstmt.OnWriter(`
-		INSERT INTO condition_history (uid, type, seq, at, status, reason, removed)
+		INSERT INTO condition_history (uid, type, seq, at, status, reason, removed, resource_version)
 		WITH e(v) AS MATERIALIZED (SELECT value FROM json_each(?4)),
 		new(type, status, reason) AS MATERIALIZED (
 		  SELECT v ->> 'type', v ->> 'status', v ->> 'reason' FROM e)
-		SELECT ?1, n.type, ?2, ?3, n.status, n.reason, 0
+		SELECT ?1, n.type, ?2, ?3, n.status, n.reason, 0, ?5
 		FROM new n LEFT JOIN conditions c ON c.uid = ?1 AND c.type = n.type
 		WHERE c.type IS NULL OR c.status IS NOT n.status OR c.reason IS NOT n.reason
 		UNION ALL
-		SELECT ?1, c.type, ?2, ?3, NULL, NULL, 1 FROM conditions c
+		SELECT ?1, c.type, ?2, ?3, NULL, NULL, 1, ?5 FROM conditions c
 		WHERE c.uid = ?1 AND c.type NOT IN (SELECT type FROM new)`),
 
 	// ?4 is the Pod's containers as stmtInsertContainers takes them, never null. A container
@@ -234,7 +237,7 @@ var statements = []sqlstmt.Statement{
 		INSERT INTO container_status_history (
 		  pod_uid, name, seq, at, state, reason, exit_code, ready, restarts,
 		  last_reason, last_exit_code, last_started_at, last_finished_at, running_image, image_id,
-		  container_id)
+		  container_id, resource_version)
 		WITH e(v) AS MATERIALIZED (SELECT value FROM json_each(?4)),
 		new(name, state, reason, exit_code, ready, restarts, last_reason, last_exit_code,
 		    last_started_at, last_finished_at, running_image, image_id, container_id) AS MATERIALIZED (
@@ -245,7 +248,7 @@ var statements = []sqlstmt.Statement{
 		  WHERE v ->> 'name' <> '')
 		SELECT ?1, n.name, ?2, ?3, n.state, n.reason, n.exit_code, n.ready, n.restarts, n.last_reason,
 		       n.last_exit_code, n.last_started_at, n.last_finished_at, n.running_image, n.image_id,
-		       n.container_id
+		       n.container_id, ?5
 		FROM new n LEFT JOIN containers c ON c.pod_uid = ?1 AND c.name = n.name
 		WHERE c.name IS NULL OR c.state IS NOT n.state OR c.reason IS NOT n.reason
 		   OR c.ready IS NOT n.ready OR c.restarts IS NOT n.restarts
@@ -265,21 +268,23 @@ var statements = []sqlstmt.Statement{
 		WHERE uid = ?1 AND (spec_hash IS NOT ?2 OR ?3)
 		  AND (resource_version != ?4 OR ?4 = '')`),
 	stmtRecordSpecChange: sqlstmt.OnWriter(`
-		INSERT INTO spec_changes (uid, seq, at, relisted, changes, truncated)
-		VALUES (?, ?, ?, ?, ?, ?)`),
+		INSERT INTO spec_changes (uid, seq, at, relisted, changes, truncated, resource_version)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`),
 
 	stmtDeleteObject: sqlstmt.OnWriter(`DELETE FROM objects WHERE uid=?`),
 
-	// ?3 the uid.
-	stmtRecordDeletedObject: recordDeleted(0, `uid = ?3`),
+	// ?3 the delete's resourceVersion, ?4 the uid.
+	stmtRecordDeletedObject: recordDeleted(0, `uid = ?4`),
 	// A watch delete of an object a relist pruned, which left no objects row to record: the
-	// prune's record, its seq, at and body, stays, and now says the cluster deleted it by ?1.
-	// ?2 the uid.
+	// prune's record, its seq, at and body, stays, and now says the cluster deleted it by ?1,
+	// at the delete's resourceVersion ?2. ?3 the uid.
 	stmtConfirmDeletedObject: sqlstmt.OnWriter(`
-		UPDATE deleted_objects SET relisted = 0, confirmed_at = ?1 WHERE uid = ?2 AND relisted = 1`),
+		UPDATE deleted_objects SET relisted = 0, confirmed_at = ?1, resource_version = ?2
+		WHERE uid = ?3 AND relisted = 1`),
 	// The prune's predicate, evaluated here alone: the prune's log and delete read the rows
-	// this writes. ?3 api_version, ?4 kind, ?5 the relist's mark.
-	stmtRecordSweptObjects: recordDeleted(1, `api_version = ?3 AND kind = ?4 AND updated_at < ?5`),
+	// this writes. ?3 NULL, since a prune has no resourceVersion, ?4 api_version, ?5 kind, ?6
+	// the relist's mark.
+	stmtRecordSweptObjects: recordDeleted(1, `api_version = ?4 AND kind = ?5 AND updated_at < ?6`),
 
 	stmtLogDeleteObject: sqlstmt.OnWriter(`
 		INSERT INTO deletes (seq, api_version, kind, uid, at)
@@ -569,15 +574,16 @@ const uidsOfKind = `(
 	SELECT uid FROM objects WHERE api_version = ?1 AND kind = ?2
 	UNION ALL SELECT uid FROM deleted_objects WHERE api_version = ?1 AND kind = ?2)`
 
-// recordDeleted copies each object where selects into deleted_objects, ?1 its seq and ?2 its
-// at, before the path that deletes it runs. A top-level object keeps its body, up to
-// deletedBodyMaxBytes. OR REPLACE, so a delete never fails over a row of the same uid: a write
-// that brings a uid back takes its row first.
+// recordDeleted copies each object where selects into deleted_objects, ?1 its seq, ?2 its at
+// and ?3 its resourceVersion, before the path that deletes it runs. A top-level object keeps
+// its body, up to deletedBodyMaxBytes. OR REPLACE, so a delete never fails over a row of the
+// same uid: a write that brings a uid back takes its row first.
 func recordDeleted(relisted int, where string) sqlstmt.Statement {
 	return sqlstmt.OnWriter(`
 		INSERT OR REPLACE INTO deleted_objects (
-		  uid, api_version, kind, namespace, name, owner_uid, node_name, created_at, seq, at, relisted, raw_json)
-		SELECT uid, api_version, kind, namespace, name, owner_uid, node_name, created_at, ?1, ?2, ` + strconv.Itoa(relisted) + `,
+		  uid, api_version, kind, namespace, name, owner_uid, node_name, created_at, seq, at, relisted,
+		  resource_version, raw_json)
+		SELECT uid, api_version, kind, namespace, name, owner_uid, node_name, created_at, ?1, ?2, ` + strconv.Itoa(relisted) + `, ?3,
 		       CASE WHEN owner_uid IS NULL AND length(raw_json) <= ` + strconv.Itoa(deletedBodyMaxBytes) + ` THEN raw_json END
 		FROM objects WHERE ` + where)
 }
