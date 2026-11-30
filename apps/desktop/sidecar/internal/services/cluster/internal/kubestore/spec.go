@@ -25,7 +25,6 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
-	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
@@ -169,7 +168,7 @@ func recordSpecChange(ctx context.Context, st stmts, k Kind, row objectRow, stam
 		d.emit(&fieldPath{kind: memberStep, text: "data"}, specChange{Redacted: true})
 	}
 	_, err = st.Exec(ctx, stmtRecordSpecChange, row.UID, stamp.seq, stamp.wall,
-		nullableInt64(row.writtenAt), stamp.relisted, d.changesJSON(), d.truncated)
+		stamp.relisted, d.changesJSON(), d.truncated)
 	return err
 }
 
@@ -193,29 +192,6 @@ func resourceVersionOf(body map[string]any) string {
 	meta, _ := body["metadata"].(map[string]any)
 	rv, _ := meta["resourceVersion"].(string)
 	return rv
-}
-
-// specWrittenAt is the newest time in u's metadata.managedFields among the entries that are not
-// status writes, in millis, and 0 when there is none. The server merges and drops entries, so
-// it is a hint of when the spec was last written, not a bound on a change. It reads the two
-// fields it needs, not GetManagedFields, which converts every entry's fieldsV1 tree.
-func specWrittenAt(u *unstructured.Unstructured) int64 {
-	fields, _, _ := unstructured.NestedFieldNoCopy(u.Object, "metadata", "managedFields")
-	entries, _ := fields.([]any)
-	var newest int64
-	for _, e := range entries {
-		entry, _ := e.(map[string]any)
-		if subresource, _ := entry["subresource"].(string); subresource == "status" {
-			continue
-		}
-		at, _ := entry["time"].(string)
-		t, err := time.Parse(time.RFC3339, at)
-		if err != nil {
-			continue
-		}
-		newest = max(newest, t.UnixMilli())
-	}
-	return newest
 }
 
 // isCoreSecret reports a core Secret, whose values the cache does not store.

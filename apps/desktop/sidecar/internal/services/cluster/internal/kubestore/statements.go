@@ -261,8 +261,8 @@ var statements = []sqlstmt.Statement{
 		SELECT raw_json, api_version, kind, writer_version FROM objects
 		WHERE uid = ?1 AND (spec_hash IS NOT ?2 OR ?3)`),
 	stmtRecordSpecChange: sqlstmt.OnWriter(`
-		INSERT INTO spec_changes (uid, seq, at, written_at, relisted, changes, truncated)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`),
+		INSERT INTO spec_changes (uid, seq, at, relisted, changes, truncated)
+		VALUES (?, ?, ?, ?, ?, ?)`),
 
 	stmtDeleteObject: sqlstmt.OnWriter(`DELETE FROM objects WHERE uid=?`),
 

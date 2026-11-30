@@ -61,9 +61,6 @@ type objectRow struct {
 	specHash []byte
 	// secret says the body is a core Secret, whose values the cache does not store.
 	secret bool
-	// writtenAt is the newest metadata.managedFields time of a write that is not a status
-	// write, read off the original body since sanitize strips the field; 0 for none.
-	writtenAt int64
 	// Referring says the body's kind can make references, which are written with it.
 	Referring bool
 	Refs      []refRow
@@ -127,9 +124,6 @@ func projectObject(u *unstructured.Unstructured, fingerprinter *Fingerprinter) (
 		Referring:       refersByKind(u),
 		Refs:            refsOf(sanitized),
 		Selecting:       selectsByKind(u),
-	}
-	if tracked {
-		row.writtenAt = specWrittenAt(u)
 	}
 	if sel, ok := selectorOf(sanitized); ok {
 		row.Selector = &sel

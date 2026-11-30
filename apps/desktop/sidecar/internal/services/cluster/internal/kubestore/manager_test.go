@@ -1088,7 +1088,7 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 			last_exit_code INT, last_started_at INT, last_finished_at INT, running_image TEXT, image_id TEXT,
 			container_id TEXT);
 		CREATE TABLE phase_history(uid TEXT, seq INT, at INT, phase TEXT);
-		CREATE TABLE spec_changes(uid TEXT, seq INT, at INT, written_at INT, relisted INT,
+		CREATE TABLE spec_changes(uid TEXT, seq INT, at INT, relisted INT,
 			changes TEXT, truncated INT);
 		CREATE TABLE deletes(seq INT, api_version TEXT, kind TEXT, uid TEXT, at INT);
 		CREATE TABLE deleted_objects(uid TEXT PRIMARY KEY, api_version TEXT, kind TEXT,

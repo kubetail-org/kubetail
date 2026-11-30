@@ -23,7 +23,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -101,6 +100,10 @@ func populated(t *testing.T) *Store {
 	})
 	require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Added, configMap))
 	require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Deleted, configMap))
+	// A back-off row of a Pod the cache no longer holds, so crash_loop_onsets has one.
+	_, err := db(t, s).ExecContext(ctx, `INSERT INTO container_status_history (pod_uid, name, seq, at, reason)
+		VALUES ('gone-pod', 'app', 1000, 0, 'CrashLoopBackOff')`)
+	require.NoError(t, err)
 	return s
 }
 
@@ -140,9 +143,10 @@ func TestEveryViewReads(t *testing.T) {
 		"refs":    {"uid", "path", "to_group", "to_kind", "to_namespace", "to_name", "key", "optional", "to_uid", "to_listed"},
 		"deleted_objects": {"uid", "api_version", "api_group", "version", "kind", "namespace", "name",
 			"owner_uid", "node_name", "created_at", "seq", "deleted_at", "relisted", "confirmed_at", "body"},
-		"spec_changes": {"uid", "seq", "at", "written_at", "relisted", "op", "api_group", "kind", "namespace",
-			"name", "changes", "truncated", "last_body", "confirmed_at"},
-		"related": {"uid", "relation", "related_uid"},
+		"spec_changes": {"uid", "seq", "at", "relisted", "op", "api_group", "kind", "namespace",
+			"name", "changes", "truncated", "last_body"},
+		"crash_loop_onsets": {"pod_uid", "name", "seq", "at"},
+		"related":           {"uid", "relation", "related_uid"},
 	} {
 		res := query(t, s, `SELECT * FROM `+view)
 		assert.Equal(t, columns, res.Columns, view)
@@ -1342,13 +1346,13 @@ func TestTheSpecChangesView(t *testing.T) {
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Deleted, owned(podKind, "pod", "api-0", "rs")))
 
 	res := query(t, s, `SELECT uid, op, api_group, kind, namespace, name, changes IS NOT NULL, truncated,
-		last_body ->> '$.data.level', written_at, seq = (SELECT seq FROM deleted_objects d WHERE d.uid = spec_changes.uid)
+		last_body ->> '$.data.level', seq = (SELECT seq FROM deleted_objects d WHERE d.uid = spec_changes.uid)
 		FROM spec_changes ORDER BY uid, op DESC`)
 	assert.Equal(t, [][]any{
-		{"cm", "delete", "", "ConfigMap", "shop", "settings", int64(0), nil, "info", nil, int64(1)},
-		{"gone", "update", "apps", "Deployment", "shop", "api", int64(1), int64(0), nil, nil, int64(0)},
-		{"gone", "delete", "apps", "Deployment", "shop", "api", int64(0), nil, nil, nil, int64(1)},
-		{"live", "update", "apps", "Deployment", "shop", "api", int64(1), int64(0), nil, nil, nil},
+		{"cm", "delete", "", "ConfigMap", "shop", "settings", int64(0), nil, "info", int64(1)},
+		{"gone", "update", "apps", "Deployment", "shop", "api", int64(1), int64(0), nil, int64(0)},
+		{"gone", "delete", "apps", "Deployment", "shop", "api", int64(0), nil, nil, int64(1)},
+		{"live", "update", "apps", "Deployment", "shop", "api", int64(1), int64(0), nil, nil},
 	}, res.Rows, "a controlled Pod's delete is not a row")
 
 	// A top-level delete whose body the budget dropped is still a row.
@@ -1368,10 +1372,9 @@ func TestTheSpecChangesView(t *testing.T) {
 
 	// The watch's delete then confirms the cluster deleted it, and the row stays relisted: the
 	// cache saw it gone after a gap, so its order against another change is unknown.
-	openFileOf(t, s).now = func() int64 { return 5000 }
 	require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Deleted, other))
-	res = query(t, s, `SELECT op, relisted, confirmed_at FROM spec_changes WHERE uid = 'other-cm'`)
-	assert.Equal(t, [][]any{{"delete", int64(1), int64(5000)}}, res.Rows)
+	res = query(t, s, `SELECT op, relisted FROM spec_changes WHERE uid = 'other-cm'`)
+	assert.Equal(t, [][]any{{"delete", int64(1)}}, res.Rows)
 }
 
 // suspectsPod is the Pod of suspectsCache: api-1's, on node-1, mounting the ConfigMap settings,
@@ -1699,60 +1702,7 @@ func TestTheRelatedViewReadsALifeByWhatTheCacheSaw(t *testing.T) {
 	}
 }
 
-// promptQueries are the SQL blocks of KubeQuery's prompt that read spec_changes, with uid,
-// namespace and container written in, as the model writes them: the suspects in what the
-// object depends on, then in its namespace.
-func promptQueries(t testing.TB, uid, namespace, container string) (byRelation, byNamespace string) {
-	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "tools", "kubequery", "prompts", "kubequery.md"))
-	require.NoError(t, err)
-	var blocks []string
-	written := strings.NewReplacer("<uid>", uid, "<namespace>", namespace, "<container>", container)
-	// The text before the first block is not one.
-	for _, part := range strings.Split(string(b), "```sql\n")[1:] {
-		sql, _, ok := strings.Cut(part, "```")
-		require.True(t, ok)
-		if strings.Contains(sql, "spec_changes") {
-			blocks = append(blocks, written.Replace(sql))
-		}
-	}
-	require.Len(t, blocks, 2)
-	return blocks[0], blocks[1]
-}
-
-// page is q with clause added to its found CTE, as the prompt tells the model to page.
-func page(q, clause string) string {
-	const window = "AND (c.seq <= onset.seq OR c.at <= onset.at + 600000)"
-	return strings.Replace(q, window, window+"\n    "+clause, 2)
-}
-
-// suspect is one row of the prompt's queries: relation (empty for the namespace query), kind,
-// name, op, relisted and after_onset.
-type suspect struct {
-	relation, kind, name, op string
-	relisted, afterOnset     int64
-}
-
-// suspects runs q and returns its rows as suspects, in its order.
-func suspects(t *testing.T, s *Store, q string) []suspect {
-	t.Helper()
-	res := query(t, s, q)
-	var out []suspect
-	for _, row := range res.Rows {
-		cell := func(column string) any { return row[slices.Index(res.Columns, column)] }
-		found := suspect{
-			kind: cell("kind").(string), name: cell("name").(string), op: cell("op").(string),
-			relisted: cell("relisted").(int64), afterOnset: cell("after_onset").(int64),
-		}
-		if slices.Contains(res.Columns, "relation") {
-			found.relation = cell("relation").(string)
-		}
-		out = append(out, found)
-	}
-	return out
-}
-
-// crashLoop writes the suspects Pod into a crash loop, the onset the queries read.
+// crashLoop writes the suspects Pod into a crash loop.
 func crashLoop(t *testing.T, s *Store, rv string) {
 	t.Helper()
 	require.NoError(t, s.ApplyChange(context.Background(), podKind, watch.Modified, suspectsPod(rv, backingOff())))
@@ -1774,127 +1724,85 @@ func crashedAfter(t *testing.T, s *Store, rv string, restarts int64, ran time.Du
 	require.NoError(t, s.ApplyChange(context.Background(), podKind, watch.Modified, pod))
 }
 
-func TestTheSuspectQueries(t *testing.T) {
+// onsetOf is the seq crash_loop_onsets gives the suspects Pod's container, nil for none.
+func onsetOf(t *testing.T, s *Store) any {
+	t.Helper()
+	rows := query(t, s, `SELECT seq FROM crash_loop_onsets WHERE pod_uid = 'pod' AND name = 'app'`).Rows
+	if len(rows) == 0 {
+		return nil
+	}
+	require.Len(t, rows, 1)
+	return rows[0][0]
+}
+
+// lastBackOff is the seq of the suspects Pod container's newest CrashLoopBackOff row.
+func lastBackOff(t *testing.T, s *Store) any {
+	t.Helper()
+	return query(t, s, `SELECT max(seq) FROM container_status_history
+		WHERE pod_uid = 'pod' AND name = 'app' AND reason = 'CrashLoopBackOff'`).Rows[0][0]
+}
+
+// A loop begins at the first back-off row after the latest run of ten minutes, which the
+// kubelet's own times for the last instance say. The cache's times say nothing of it: a ready
+// change splits one run into rows, and a gap in what the cache saw is no run at all.
+func TestTheCrashLoopOnsetsView(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	byRelation, byNamespace := promptQueries(t, "pod", "shop", "app")
+	running := func(rv string, ready bool) *unstructured.Unstructured {
+		pod := suspectsPod(rv, map[string]any{"running": map[string]any{}})
+		status := appStatus(pod)
+		status["containerID"] = "containerd://b"
+		status["ready"] = ready
+		return pod
+	}
 
-	t.Run("what the Pod depends on changed before it failed", func(t *testing.T) {
+	t.Run("a container that never backed off has none", func(t *testing.T) {
 		t.Parallel()
 		s := suspectsCache(t)
-		require.NoError(t, s.ApplyChange(ctx, deploymentKind, watch.Modified, workload(deploymentKind, "dep", "api", "", "2", 3)))
-		require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Modified, settings("2", "debug")))
-		svc := shopService("2", map[string]any{"app": "api"})
-		svc.SetAnnotations(map[string]string{"owner": "edge"})
-		require.NoError(t, s.ApplyChange(ctx, serviceKind, watch.Modified, svc))
-		require.NoError(t, s.ApplyChange(ctx, nodeKind, watch.Modified, node("2", "b")))
-		crashLoop(t, s, "3")
-
-		assert.Equal(t, []suspect{
-			{"node", "Node", "node-1", "update", 0, 0},
-			{"selector", "Service", "svc", "update", 0, 0},
-			{"ref", "ConfigMap", "settings", "update", 0, 0},
-			{"owner", "Deployment", "api", "update", 0, 0},
-		}, suspects(t, s, byRelation), "the ConfigMap three objects name is one row")
+		assert.Nil(t, onsetOf(t, s))
 	})
 
-	t.Run("a relist writes the cause after the failure", func(t *testing.T) {
+	t.Run("a loop begins at its first back-off row", func(t *testing.T) {
 		t.Parallel()
 		s := suspectsCache(t)
-		relist(t, s, podKind, suspectsPod("3", map[string]any{"waiting": map[string]any{"reason": "CrashLoopBackOff"}}))
-		relist(t, s, configMapKind, settings("2", "debug"))
-
-		assert.Equal(t, []suspect{{"ref", "ConfigMap", "settings", "update", 1, 1}}, suspects(t, s, byRelation))
+		crashLoop(t, s, "2")
+		first := lastBackOff(t, s)
+		crashedAfter(t, s, "3", 2, time.Minute)
+		crashedAfter(t, s, "4", 3, time.Minute)
+		assert.Equal(t, first, onsetOf(t, s))
 	})
 
-	t.Run("a resumed watch delivers the cause after the failure", func(t *testing.T) {
+	t.Run("an earlier loop does not set it", func(t *testing.T) {
 		t.Parallel()
 		s := suspectsCache(t)
-		crashLoop(t, s, "3")
-		require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Modified, settings("2", "debug")))
-
-		want := suspect{"ref", "ConfigMap", "settings", "update", 0, 1}
-		assert.Equal(t, []suspect{want}, suspects(t, s, byRelation))
-		want.relation = ""
-		assert.Equal(t, []suspect{want}, suspects(t, s, byNamespace))
+		crashLoop(t, s, "2")
+		require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, running("3", true)))
+		crashedAfter(t, s, "4", 2, time.Hour)
+		assert.Equal(t, lastBackOff(t, s), onsetOf(t, s))
 	})
 
-	t.Run("a change seen past the window is not a suspect", func(t *testing.T) {
-		t.Parallel()
-		s := suspectsCache(t)
-		clock := time.Now().UnixMilli()
-		openFileOf(t, s).now = func() int64 { return clock }
-		crashLoop(t, s, "3")
-		clock += 11 * 60 * 1000
-		require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Modified, settings("2", "debug")))
-
-		assert.Empty(t, suspects(t, s, byRelation))
-		assert.Empty(t, suspects(t, s, byNamespace))
-	})
-
-	t.Run("an earlier crash loop does not set the onset", func(t *testing.T) {
-		t.Parallel()
-		s := suspectsCache(t)
-		crashLoop(t, s, "3")
-		require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified,
-			suspectsPod("4", map[string]any{"running": map[string]any{}})))
-		require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Modified, settings("2", "debug")))
-		crashedAfter(t, s, "5", 2, time.Hour)
-
-		assert.Equal(t, []suspect{{"ref", "ConfigMap", "settings", "update", 0, 0}}, suspects(t, s, byRelation))
-		assert.Equal(t, []suspect{{"", "ConfigMap", "settings", "update", 0, 0}}, suspects(t, s, byNamespace))
-	})
-
-	t.Run("changes after the onset leave room for one before it", func(t *testing.T) {
-		t.Parallel()
-		s := suspectsCache(t)
-		require.NoError(t, s.ApplyChange(ctx, deploymentKind, watch.Modified, workload(deploymentKind, "dep", "api", "", "2", 3)))
-		crashLoop(t, s, "3")
-		for i := range 20 {
-			require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Modified, settings(strconv.Itoa(i+2), strconv.Itoa(i))))
-		}
-
-		for name, q := range map[string]string{"byRelation": byRelation, "byNamespace": byNamespace} {
-			got := suspects(t, s, q)
-			require.Len(t, got, 6, name)
-			assert.Equal(t, suspect{got[5].relation, "Deployment", "api", "update", 0, 0}, got[5], name)
-			for _, row := range got[:5] {
-				assert.Equal(t, int64(1), row.afterOnset, name)
-			}
-		}
-	})
-
-	// The kubelet starts its back-off over once a container has run ten minutes, which its own
-	// times for the last instance say. The cache's times say nothing of it: a ready change splits
-	// one run into rows, and a gap in what the cache saw is no run at all.
 	for name, c := range map[string]struct {
-		ran        time.Duration
-		afterOnset int64
+		ran     time.Duration
+		newLoop bool
 	}{
-		"a run under ten minutes keeps the loop's onset":   {9 * time.Minute, 1},
-		"a run of ten minutes starts a new loop":           {10 * time.Minute, 0},
-		"a run past ten minutes that turned ready halfway": {12 * time.Minute, 0},
+		"a run under ten minutes keeps the loop":           {9 * time.Minute, false},
+		"a run of ten minutes starts a new loop":           {10 * time.Minute, true},
+		"a run past ten minutes that turned ready halfway": {12 * time.Minute, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := suspectsCache(t)
-			running := func(rv string, ready bool) *unstructured.Unstructured {
-				pod := suspectsPod(rv, map[string]any{"running": map[string]any{}})
-				status := pod.Object["status"].(map[string]any)["containerStatuses"].([]any)[0].(map[string]any)
-				status["containerID"] = "containerd://b"
-				status["ready"] = ready
-				return pod
-			}
-			crashLoop(t, s, "3")
-			require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, running("4", false)))
-			require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Modified, settings("2", "debug")))
-			require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, running("5", true)))
-			crashedAfter(t, s, "6", 2, c.ran)
+			crashLoop(t, s, "2")
+			first := lastBackOff(t, s)
+			require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, running("3", false)))
+			require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, running("4", true)))
+			crashedAfter(t, s, "5", 2, c.ran)
 
-			want := suspect{"ref", "ConfigMap", "settings", "update", 0, c.afterOnset}
-			assert.Equal(t, []suspect{want}, suspects(t, s, byRelation))
-			want.relation = ""
-			assert.Equal(t, []suspect{want}, suspects(t, s, byNamespace))
+			want := first
+			if c.newLoop {
+				want = lastBackOff(t, s)
+			}
+			assert.Equal(t, want, onsetOf(t, s))
 		})
 	}
 
@@ -1903,166 +1811,49 @@ func TestTheSuspectQueries(t *testing.T) {
 		s := suspectsCache(t)
 		clock := time.Now().UnixMilli()
 		openFileOf(t, s).now = func() int64 { return clock }
-		crashLoop(t, s, "3")
-		clock += (30 * time.Second).Milliseconds()
-		require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified,
-			suspectsPod("4", map[string]any{"running": map[string]any{}})))
-		clock += (30 * time.Second).Milliseconds()
-		require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Modified, settings("2", "debug")))
+		crashLoop(t, s, "2")
+		first := lastBackOff(t, s)
+		require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, running("3", true)))
 		// The container crashed a minute in; the cache saw nothing for twenty.
 		clock += (20 * time.Minute).Milliseconds()
-		crashedAfter(t, s, "5", 2, time.Minute)
-
-		assert.Equal(t, []suspect{{"ref", "ConfigMap", "settings", "update", 0, 1}}, suspects(t, s, byRelation))
+		crashedAfter(t, s, "4", 2, time.Minute)
+		assert.Equal(t, first, onsetOf(t, s))
 	})
 
-	t.Run("a relist's changes, which share a seq, are paged by uid", func(t *testing.T) {
+	t.Run("a container that ran ten minutes since its loop has none", func(t *testing.T) {
 		t.Parallel()
 		s := suspectsCache(t)
-		configMaps := func(rv string) []*unstructured.Unstructured {
-			out := []*unstructured.Unstructured{settings("1", "info")}
-			for i := range 20 {
-				cm := settings(rv, rv)
-				cm.SetUID(types.UID(fmt.Sprintf("cm-%02d", i)))
-				cm.SetName(fmt.Sprintf("cm-%02d", i))
-				out = append(out, cm)
-			}
-			return out
-		}
-		relist(t, s, configMapKind, configMaps("1")...)
-		relist(t, s, configMapKind, configMaps("2")...)
-		crashLoop(t, s, "3")
-
-		first := query(t, s, byNamespace)
-		require.Len(t, first.Rows, 15)
-		oldest := first.Rows[14]
-		cell := func(row []any, column string) any { return row[slices.Index(first.Columns, column)] }
-		rest := query(t, s, page(byNamespace, fmt.Sprintf("AND (c.seq, c.uid) < (%d, '%s')",
-			cell(oldest, "seq"), cell(oldest, "uid"))))
-		require.Len(t, rest.Rows, 5)
-
-		seen := map[any]bool{}
-		for _, row := range append(first.Rows, rest.Rows...) {
-			assert.Equal(t, cell(oldest, "seq"), cell(row, "seq"))
-			seen[cell(row, "uid")] = true
-		}
-		assert.Len(t, seen, 20)
-	})
-
-	t.Run("a sixth change after the onset is a page forward", func(t *testing.T) {
-		t.Parallel()
-		s := suspectsCache(t)
-		crashLoop(t, s, "3")
-		for i := range 6 {
-			require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Modified, settings(strconv.Itoa(i+2), strconv.Itoa(i))))
-		}
-
-		first := query(t, s, byRelation)
-		require.Len(t, first.Rows, 5)
-		cell := func(row []any, column string) any { return row[slices.Index(first.Columns, column)] }
-		newest := first.Rows[0]
-		next := query(t, s, page(byRelation, fmt.Sprintf("AND (c.seq, c.uid) > (%d, '%s')",
-			cell(newest, "seq"), cell(newest, "uid"))))
-		require.Len(t, next.Rows, 1)
-		assert.Greater(t, cell(next.Rows[0], "seq"), cell(newest, "seq"))
-		assert.Contains(t, cell(next.Rows[0], "changes"), `"new":"5"`)
-	})
-
-	t.Run("a truncated diff says so", func(t *testing.T) {
-		t.Parallel()
-		s := suspectsCache(t)
-		key := strings.Repeat("k", specChangesMaxBytes)
-		require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Modified, obj(withField(t, settings("2", "info").Object, "a", "data", key))))
-		require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Modified, obj(withField(t, settings("3", "info").Object, "b", "data", key))))
-		crashLoop(t, s, "4")
-
-		for name, q := range map[string]string{"byRelation": byRelation, "byNamespace": byNamespace} {
-			res := query(t, s, `SELECT changes, truncated FROM (`+q+`) WHERE truncated`)
-			assert.Equal(t, [][]any{{"[]", int64(1)}, {"[]", int64(1)}}, res.Rows, name, "the key added, then its value changed")
-		}
-	})
-
-	t.Run("the namespace query reads its namespace and the cluster's", func(t *testing.T) {
-		t.Parallel()
-		s := suspectsCache(t)
-		other := settings("1", "info")
-		other.SetUID("other-cm")
-		other.SetNamespace("billing")
-		require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Added, other))
-		other.SetResourceVersion("2")
-		require.NoError(t, unstructured.SetNestedField(other.Object, "debug", "data", "level"))
-		require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Modified, other))
-		require.NoError(t, s.ApplyChange(ctx, nodeKind, watch.Modified, node("2", "b")))
-		crashLoop(t, s, "3")
-
-		assert.Equal(t, []suspect{{"", "Node", "node-1", "update", 0, 0}}, suspects(t, s, byNamespace))
-	})
-
-	t.Run("a selector that stopped matching is only in the namespace query", func(t *testing.T) {
-		t.Parallel()
-		s := suspectsCache(t)
-		require.NoError(t, s.ApplyChange(ctx, serviceKind, watch.Modified, shopService("2", map[string]any{"app": "web"})))
-		crashLoop(t, s, "3")
-
-		assert.Empty(t, suspects(t, s, byRelation))
-		assert.Equal(t, []suspect{{"", "Service", "svc", "update", 0, 0}}, suspects(t, s, byNamespace))
+		crashLoop(t, s, "2")
+		running := running("3", true)
+		status := appStatus(running)
+		status["restartCount"] = int64(2)
+		status["lastState"] = map[string]any{"terminated": map[string]any{
+			"startedAt": "2026-11-01T11:00:00Z", "finishedAt": "2026-11-01T12:00:00Z",
+		}}
+		require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, running))
+		assert.Nil(t, onsetOf(t, s))
 	})
 }
 
-// The first query reaches each object's changes and each table of related by its index, so
-// its cost is the rows it returns. The namespace query reads spec_changes whole, since a change's
-// namespace is its object's, and reaches each object by its key. Both find the onset by the
-// container history's index. The age limit is a range of its index.
-func TestTheSuspectQueriesUseTheirIndexes(t *testing.T) {
+// related reaches each table by its index, so its cost is the rows it returns, and so does a
+// read of an object's changes by uid. An onset is read off the container history's index. The
+// age limit is a range of its index.
+func TestTheViewsForACauseUseTheirIndexes(t *testing.T) {
 	t.Parallel()
 	s := suspectsCache(t)
 	conn := queryConnOf(t, s)
-	byRelation, byNamespace := promptQueries(t, "pod", "shop", "app")
 
-	for name, q := range map[string]string{
-		"related":         `SELECT * FROM related WHERE uid = 'pod'`,
-		"the first query": byRelation,
-	} {
-		for _, line := range planDetails(t, conn, q) {
-			for _, table := range []string{"objects", "deleted_objects", "refs", "selectors", "labels", "spec_changes"} {
-				assert.NotRegexp(t, `^SCAN (main\.)?`+table+`\b`, line, name)
-			}
-			assert.NotRegexp(t, `^SCAN (o|p|d|r|n|s|l|k)\b`, line, name)
-		}
-	}
-	assert.Contains(t, planDetails(t, conn, byRelation), "SEARCH c USING INDEX spec_changes_uid_seq (uid=?)")
-	for _, line := range planDetails(t, conn, byNamespace) {
-		for _, table := range []string{"objects", "deleted_objects", "container_status_history"} {
+	for _, line := range planDetails(t, conn, `SELECT * FROM related WHERE uid = 'pod'`) {
+		for _, table := range []string{"objects", "deleted_objects", "refs", "selectors", "labels"} {
 			assert.NotRegexp(t, `^SCAN (main\.)?`+table+`\b`, line)
 		}
-		assert.NotRegexp(t, `^SCAN (o|d)\b`, line)
+		assert.NotRegexp(t, `^SCAN (o|p|d|r|n|s|l|k)\b`, line)
 	}
-	onset := "SEARCH main.container_status_history USING INDEX container_status_history_pod_name_seq (pod_uid=? AND name=?)"
-	assert.Contains(t, planDetails(t, conn, byRelation), onset)
-	assert.Contains(t, planDetails(t, conn, byNamespace), onset)
+	assert.Contains(t, planDetails(t, conn, `SELECT * FROM spec_changes
+		WHERE uid IN (SELECT related_uid FROM related WHERE uid = 'pod')`),
+		"SEARCH c USING INDEX spec_changes_uid_seq (uid=?)")
+	assert.Contains(t, planDetails(t, conn, `SELECT * FROM crash_loop_onsets WHERE pod_uid = 'pod' AND name = 'app'`),
+		"SEARCH h USING INDEX container_status_history_pod_name_seq (pod_uid=? AND name=?)")
 	assert.Contains(t, queryPlan(t, s, statements[stmtTrimSpecChangesByAge].Text, 1),
 		"SEARCH spec_changes USING INDEX spec_changes_at (at<?)")
-}
-
-// The prompt's two queries on syntheticCache's 10,000 Pods, each object with two changes, for
-// a Pod whose crash loop the cache recorded after all of them.
-func BenchmarkTheSuspectQueries(b *testing.B) {
-	s := syntheticCache(b)
-	f, err := s.file()
-	require.NoError(b, err)
-	ctx := context.Background()
-	_, err = f.db.ExecContext(ctx, `
-		INSERT INTO spec_changes (uid, seq, at, relisted, changes, truncated)
-		SELECT o.uid, o.write_seq + n.value, 1000 + n.value, 0,
-		       '[{"path":"$.metadata.labels.rollout","old":"1","new":"2"}]', 0
-		FROM objects o, json_each('[1,2]') n`)
-	require.NoError(b, err)
-	_, err = f.db.ExecContext(ctx, `
-		INSERT INTO container_status_history (pod_uid, name, seq, at, reason)
-		VALUES ('ns-25-pod-17', 'api', 1000000, 2000, 'CrashLoopBackOff')`)
-	require.NoError(b, err)
-
-	byRelation, byNamespace := promptQueries(b, "ns-25-pod-17", "ns-25", "api")
-	b.Run("what it depends on", func(b *testing.B) { benchQuery(b, s, byRelation) })
-	b.Run("its namespace", func(b *testing.B) { benchQuery(b, s, byNamespace) })
 }

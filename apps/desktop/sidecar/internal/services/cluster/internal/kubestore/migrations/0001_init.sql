@@ -376,17 +376,15 @@ CREATE INDEX container_status_history_at           ON container_status_history(a
 -- entry per field that changed, its values masked by safe's rules where they sat in the body;
 -- truncated says entries past the row's limits were dropped. seq orders the rows of one
 -- object, and across objects only the cache's writes: each kind has its own stream. relisted is
--- 1 for a change a relist found, which happened at some time since the kind's last list.
--- written_at is a hint: the newest time in metadata.managedFields of an entry that is not a
--- status write. A create or a delete adds no row. No key: rows are only appended and trimmed.
+-- 1 for a change a relist found, which happened at some time since the kind's last list. A
+-- create or a delete adds no row. No key: rows are only appended and trimmed.
 CREATE TABLE spec_changes (
-    uid        TEXT NOT NULL,
-    seq        INTEGER NOT NULL,
-    at         INTEGER NOT NULL,
-    written_at INTEGER,
-    relisted   INTEGER NOT NULL,
-    changes    TEXT NOT NULL,
-    truncated  INTEGER NOT NULL
+    uid       TEXT NOT NULL,
+    seq       INTEGER NOT NULL,
+    at        INTEGER NOT NULL,
+    relisted  INTEGER NOT NULL,
+    changes   TEXT NOT NULL,
+    truncated INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX spec_changes_uid_seq ON spec_changes(uid, seq);
 CREATE INDEX spec_changes_at      ON spec_changes(at);

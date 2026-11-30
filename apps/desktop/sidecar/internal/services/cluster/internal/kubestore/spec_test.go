@@ -21,7 +21,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -175,7 +174,6 @@ func TestTheUpsertWritesTheSpecHash(t *testing.T) {
 // specChangeRow is one spec_changes row of uid as stored.
 type specChangeRow struct {
 	Seq, At   int64
-	WrittenAt *int64
 	Relisted  bool
 	Changes   string
 	Truncated bool
@@ -185,13 +183,13 @@ type specChangeRow struct {
 func specChanges(t *testing.T, s *Store, uid string) []specChangeRow {
 	t.Helper()
 	rows, err := db(t, s).QueryContext(context.Background(), `
-		SELECT seq, at, written_at, relisted, changes, truncated FROM spec_changes WHERE uid = ? ORDER BY seq`, uid)
+		SELECT seq, at, relisted, changes, truncated FROM spec_changes WHERE uid = ? ORDER BY seq`, uid)
 	require.NoError(t, err)
 	defer rows.Close()
 	var out []specChangeRow
 	for rows.Next() {
 		var r specChangeRow
-		require.NoError(t, rows.Scan(&r.Seq, &r.At, &r.WrittenAt, &r.Relisted, &r.Changes, &r.Truncated))
+		require.NoError(t, rows.Scan(&r.Seq, &r.At, &r.Relisted, &r.Changes, &r.Truncated))
 		out = append(out, r)
 	}
 	require.NoError(t, rows.Err())
@@ -324,30 +322,6 @@ func TestARelistedChangeIsMarked(t *testing.T) {
 
 	row := onlySpecChange(t, s, "d-1")
 	assert.True(t, row.Relisted)
-}
-
-func TestWrittenAtIsTheNewestSpecWrite(t *testing.T) {
-	t.Parallel()
-	s := newTestStore(t)
-
-	fields := []any{
-		map[string]any{"manager": "kubectl", "operation": "Update", "time": "2026-11-29T10:00:00Z"},
-		map[string]any{"manager": "helm", "operation": "Apply", "time": "2026-11-29T11:00:00Z"},
-		map[string]any{"manager": "kube-controller-manager", "operation": "Update", "subresource": "status", "time": "2026-11-29T12:00:00Z"},
-		map[string]any{"manager": "kubelet", "operation": "Update"},
-	}
-	applyAll(t, s, deploymentKind,
-		obj(deployment("d-1", "7", "shop/api:1.4.1")),
-		obj(withField(t, deployment("d-1", "8", "shop/api:1.5.0"), fields, "metadata", "managedFields")),
-		obj(deployment("d-1", "9", "shop/api:1.6.0")))
-
-	rows := specChanges(t, s, "d-1")
-	require.Len(t, rows, 2)
-	require.NotNil(t, rows[0].WrittenAt)
-	helm, err := time.Parse(time.RFC3339, "2026-11-29T11:00:00Z")
-	require.NoError(t, err)
-	assert.Equal(t, helm.UnixMilli(), *rows[0].WrittenAt, "helm's write, the newest that is not a status write")
-	assert.Nil(t, rows[1].WrittenAt, "a body with no managedFields")
 }
 
 // dbSecret is the Secret s-1, its password alpha.
