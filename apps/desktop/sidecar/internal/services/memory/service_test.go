@@ -54,11 +54,11 @@ func TestVisibleIsTheClustersThenTheGlobalOnesByName(t *testing.T) {
 	h := newHarness(t)
 
 	h.global(t, "a-user")
-	h.save(t, clusterA, "z-note")
-	h.save(t, clusterA, "b-note")
+	h.save(t, clusterA, "z-memory")
+	h.save(t, clusterA, "b-memory")
 	h.save(t, clusterB, "other")
 
-	assert.Equal(t, []string{"b-note", "z-note", "a-user"}, h.names(t, clusterA))
+	assert.Equal(t, []string{"b-memory", "z-memory", "a-user"}, h.names(t, clusterA))
 	assert.Equal(t, []string{"other", "a-user"}, h.names(t, clusterB))
 	assert.Nil(t, h.get(t, clusterA, "a-user").ClusterID)
 }
@@ -93,20 +93,20 @@ func TestADeletedChatLeavesItsMemories(t *testing.T) {
 	assert.Nil(t, h.get(t, clusterA, "n").ChatID)
 }
 
-// A note the user wrote is a standing request, on one cluster or every cluster,
+// A memory the user wrote is a standing request, on one cluster or every cluster,
 // so the model can neither save over one nor forget one, and changes nothing
 // trying.
-func TestTheModelChangesOnlyItsOwnNotes(t *testing.T) {
+func TestTheModelChangesOnlyItsOwnMemories(t *testing.T) {
 	h := newHarness(t)
 	ctx := t.Context()
 	h.global(t, "prefs")
 	_, err := h.svc.Create(ctx, Input{ClusterID: new(clusterA), Name: "runbook", Body: "the body of runbook"})
 	require.NoError(t, err)
 
-	require.ErrorIs(t, h.svc.Save(ctx, clusterA, "runbook", "narrowed", ""), ErrUserNote)
-	require.ErrorIs(t, h.svc.Forget(ctx, clusterA, "runbook"), ErrUserNote)
-	require.ErrorIs(t, h.svc.SaveEverywhere(ctx, "prefs", "narrowed", ""), ErrUserNote)
-	require.ErrorIs(t, h.svc.ForgetEverywhere(ctx, "prefs"), ErrUserNote)
+	require.ErrorIs(t, h.svc.Save(ctx, clusterA, "runbook", "narrowed", ""), ErrUserMemory)
+	require.ErrorIs(t, h.svc.Forget(ctx, clusterA, "runbook"), ErrUserMemory)
+	require.ErrorIs(t, h.svc.SaveEverywhere(ctx, "prefs", "narrowed", ""), ErrUserMemory)
+	require.ErrorIs(t, h.svc.ForgetEverywhere(ctx, "prefs"), ErrUserMemory)
 	for _, name := range []string{"prefs", "runbook"} {
 		m := h.get(t, clusterA, name)
 		assert.Equal(t, "the body of "+name, m.Body)
@@ -115,9 +115,9 @@ func TestTheModelChangesOnlyItsOwnNotes(t *testing.T) {
 }
 
 // Each of the model's calls reaches only the scope it names. A call for the
-// cluster never reaches a note for every cluster, whoever wrote it, so a call
+// cluster never reaches a memory for every cluster, whoever wrote it, so a call
 // nobody was asked about cannot change what every cluster reads.
-func TestACallForTheClusterNeverReachesANoteForEveryCluster(t *testing.T) {
+func TestACallForTheClusterNeverReachesAMemoryForEveryCluster(t *testing.T) {
 	h := newHarness(t)
 	ctx := t.Context()
 	h.global(t, "prefs")
@@ -133,7 +133,7 @@ func TestACallForTheClusterNeverReachesANoteForEveryCluster(t *testing.T) {
 	assert.Equal(t, "for every cluster", h.get(t, clusterB, "pages").Body)
 }
 
-// A save for every cluster is the model's own note, like a save for the
+// A save for every cluster is the model's own memory, like a save for the
 // cluster: no cluster, no server UID, and the chat that asked.
 func TestASaveForEveryClusterIsTheModels(t *testing.T) {
 	h := newHarness(t)
@@ -150,14 +150,14 @@ func TestASaveForEveryClusterIsTheModels(t *testing.T) {
 	assert.Contains(t, string(h.svc.Section(ctx, clusterB)), `"name":"prefs","scope":"everywhere","by":"model"`)
 }
 
-// A save for every cluster replaces the model's own note of that name there, and
-// never the user's.
-func TestASaveForEveryClusterReplacesOnlyTheModelsNote(t *testing.T) {
+// A save for every cluster replaces the model's own memory of that name there,
+// and never the user's.
+func TestASaveForEveryClusterReplacesOnlyTheModelsMemory(t *testing.T) {
 	h := newHarness(t)
 	ctx := t.Context()
 	h.global(t, "prefs")
 
-	require.ErrorIs(t, h.svc.SaveEverywhere(ctx, "prefs", "replaced", ""), ErrUserNote)
+	require.ErrorIs(t, h.svc.SaveEverywhere(ctx, "prefs", "replaced", ""), ErrUserMemory)
 	assert.Equal(t, "the body of prefs", h.get(t, clusterA, "prefs").Body)
 
 	require.NoError(t, h.svc.SaveEverywhere(ctx, "pages", "first", ""))
@@ -169,9 +169,9 @@ func TestASaveForEveryClusterReplacesOnlyTheModelsNote(t *testing.T) {
 	assert.Nil(t, m.ClusterID)
 }
 
-// A forget for every cluster removes the model's own note there, never the
-// user's, and never a cluster's note of the same name.
-func TestAForgetForEveryClusterRemovesOnlyTheModelsNote(t *testing.T) {
+// A forget for every cluster removes the model's own memory there, never the
+// user's, and never a cluster's memory of the same name.
+func TestAForgetForEveryClusterRemovesOnlyTheModelsMemory(t *testing.T) {
 	h := newHarness(t)
 	ctx := t.Context()
 	h.global(t, "prefs")
@@ -185,8 +185,8 @@ func TestAForgetForEveryClusterRemovesOnlyTheModelsNote(t *testing.T) {
 	assert.Equal(t, clusterA, *h.get(t, clusterA, "pages").ClusterID)
 }
 
-// A cluster's note and a note for every cluster may share a name; within one
-// scope a name is unique, whoever moves a note into it.
+// A cluster's memory and a memory for every cluster may share a name; within one
+// scope a name is unique, whoever moves a memory into it.
 func TestANameIsUniqueInItsScope(t *testing.T) {
 	h := newHarness(t)
 	ctx := t.Context()
@@ -210,7 +210,7 @@ func TestANameIsUniqueInItsScope(t *testing.T) {
 	require.ErrorIs(t, err, ErrNameTaken, "a rename onto a name the scope holds")
 }
 
-func TestForgetRemovesTheClustersOwnNote(t *testing.T) {
+func TestForgetRemovesTheClustersOwnMemory(t *testing.T) {
 	h := newHarness(t)
 	ctx := t.Context()
 	h.save(t, clusterA, "mine")
@@ -222,8 +222,8 @@ func TestForgetRemovesTheClustersOwnNote(t *testing.T) {
 	assert.Equal(t, []string{"mine"}, h.names(t, clusterB))
 }
 
-// A forget for one cluster reaches its own notes alone: another cluster's note and a
-// note for every cluster are not found, and both stay.
+// A forget for one cluster reaches its own memories alone: another cluster's
+// memory and a memory for every cluster are not found, and both stay.
 func TestAForgetReachesOnlyItsOwnScope(t *testing.T) {
 	h := newHarness(t)
 	h.save(t, clusterB, "theirs")
@@ -265,7 +265,7 @@ func TestTheUserCreatesUpdatesAndDeletesByID(t *testing.T) {
 	assert.Empty(t, h.names(t, clusterB))
 }
 
-// written_by changes one way: every dialog write makes a note the user's, and
+// written_by changes one way: every dialog write makes a memory the user's, and
 // no model write makes one the user's.
 func TestOnlyTheUserWritesARequest(t *testing.T) {
 	h := newHarness(t)
@@ -330,7 +330,7 @@ func TestAWriteStampsTheServerUID(t *testing.T) {
 	assert.Nil(t, moved.ServerUID, "a move to every cluster clears it")
 }
 
-// ownSize is what cluster's own notes take in the section, as it encodes them.
+// ownSize is what cluster's own memories take in the section, as it encodes them.
 func (h *harness) ownSize(t *testing.T, cluster apimeta.ClusterID) int {
 	t.Helper()
 	ms, err := h.svc.Visible(t.Context(), cluster)
@@ -344,13 +344,13 @@ func (h *harness) ownSize(t *testing.T, cluster apimeta.ClusterID) int {
 	return sectionSize(entries(own))
 }
 
-// fill saves notes of body into cluster until the next is refused ErrFull.
+// fill saves memories of body into cluster until the next is refused ErrFull.
 func (h *harness) fill(t *testing.T, cluster apimeta.ClusterID, body string) {
 	t.Helper()
 	for i := 0; ; i++ {
 		err := h.svc.Save(t.Context(), cluster, fmt.Sprintf("n%02d", i), body, "")
 		if errors.Is(err, ErrFull) {
-			require.Positive(t, i, "the first note fits")
+			require.Positive(t, i, "the first memory fits")
 			return
 		}
 		require.NoError(t, err)
@@ -358,21 +358,22 @@ func (h *harness) fill(t *testing.T, cluster apimeta.ClusterID, body string) {
 }
 
 // A scope holds what fits in ScopeBudget as the section encodes it, so the
-// section never has to cut a note.
+// section never has to cut a memory.
 func TestEachScopeIsBoundedBySize(t *testing.T) {
 	h := newHarness(t)
 	ctx := t.Context()
 
 	h.fill(t, clusterA, strings.Repeat("b", 400))
 	assert.LessOrEqual(t, h.ownSize(t, clusterA), ScopeBudget)
-	require.NoError(t, h.svc.Save(ctx, clusterA, "n00", "shrunk", ""), "a save that shrinks a note in a full scope")
+	require.NoError(t, h.svc.Save(ctx, clusterA, "n00", "shrunk", ""), "a save that shrinks a memory in a full scope")
 
 	// Each < encodes as six bytes, so these fill the scope long before their raw
 	// bytes would.
 	require.NoError(t, h.svc.Save(ctx, clusterB, "escaped", strings.Repeat("<", 400), ""))
 	require.ErrorIs(t, h.svc.Save(ctx, clusterB, "escaped-too", strings.Repeat("<", 400), ""), ErrFull)
 
-	// Fill every cluster's scope with notes just smaller than the one that moves.
+	// Fill every cluster's scope with memories just smaller than the one that
+	// moves.
 	for i := 0; ; i++ {
 		_, err := h.svc.Create(ctx, input(nil, fmt.Sprintf("g%02d", i)))
 		if errors.Is(err, ErrFull) {
@@ -426,7 +427,7 @@ func TestASaveForEveryClusterIsBoundedBySize(t *testing.T) {
 	for i := 0; ; i++ {
 		err := h.svc.SaveEverywhere(t.Context(), fmt.Sprintf("g%02d", i), strings.Repeat("b", 400), "")
 		if errors.Is(err, ErrFull) {
-			require.Positive(t, i, "the first note fits")
+			require.Positive(t, i, "the first memory fits")
 			assert.Len(t, h.names(t, clusterA), i, "the refused one is not written")
 			return
 		}
@@ -461,11 +462,11 @@ func TestACheckForEveryClusterAnswersAsTheWrite(t *testing.T) {
 
 	require.NoError(t, h.svc.CheckSaveEverywhere(ctx, "pages", "rewritten"))
 	require.NoError(t, h.svc.CheckSaveEverywhere(ctx, "new", "b"))
-	require.ErrorIs(t, h.svc.CheckSaveEverywhere(ctx, "prefs", "b"), ErrUserNote)
+	require.ErrorIs(t, h.svc.CheckSaveEverywhere(ctx, "prefs", "b"), ErrUserMemory)
 	require.ErrorIs(t, h.svc.CheckSaveEverywhere(ctx, "Bad Name", "b"), ErrBadInput)
 	require.ErrorIs(t, h.svc.CheckSaveEverywhere(ctx, "jwt", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln"), ErrSecret)
 	require.NoError(t, h.svc.CheckForgetEverywhere(ctx, "pages"))
-	require.ErrorIs(t, h.svc.CheckForgetEverywhere(ctx, "prefs"), ErrUserNote)
+	require.ErrorIs(t, h.svc.CheckForgetEverywhere(ctx, "prefs"), ErrUserMemory)
 	require.ErrorIs(t, h.svc.CheckForgetEverywhere(ctx, "nothing"), ErrNotFound)
 	require.ErrorIs(t, h.svc.CheckForgetEverywhere(ctx, "Bad Name"), ErrBadInput)
 
@@ -481,7 +482,7 @@ func TestACheckForEveryClusterIsBoundedBySize(t *testing.T) {
 		name := fmt.Sprintf("g%02d", i)
 		err := h.svc.CheckSaveEverywhere(t.Context(), name, body)
 		if errors.Is(err, ErrFull) {
-			require.Positive(t, i, "the first note fits")
+			require.Positive(t, i, "the first memory fits")
 			require.ErrorIs(t, h.svc.SaveEverywhere(t.Context(), name, body, ""), ErrFull)
 			return
 		}

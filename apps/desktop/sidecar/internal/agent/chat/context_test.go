@@ -53,7 +53,7 @@ var (
 func TestContextCeilingLeavesRoomForTheAnswerAndTheTurn(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, (clustercard.Budget+2*(memory.ScopeBudget+memory.InstructionsBudget)+workspaceShare+viewBudget)/bytesPerToken, contextTokens)
+	assert.Equal(t, (clustercard.Budget+2*(memory.ScopeBudget+memory.CustomInstructionsBudget)+workspaceShare+viewBudget)/bytesPerToken, contextTokens)
 	base := contextTokens + questionTokens
 	results := MaxToolCalls * typicalResultBytes / bytesPerToken
 

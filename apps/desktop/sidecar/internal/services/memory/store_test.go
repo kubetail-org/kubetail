@@ -52,7 +52,7 @@ func TestAFailedStoreIsAnError(t *testing.T) {
 	assert.Error(t, checkName(ctx, st, Memory{Name: "n", ClusterID: new(clusterA)}))
 	_, err = memoryByID(ctx, st, m.ID)
 	assert.Error(t, err)
-	_, err = scopeNotes(ctx, st, nil)
+	_, err = scopeMemories(ctx, st, nil)
 	assert.Error(t, err)
 	assert.Error(t, checkRoom(ctx, st, Memory{}))
 	_, err = deleteMemory(ctx, st, m.ID)

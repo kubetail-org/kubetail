@@ -9,11 +9,11 @@
     "op": {
       "type": "string",
       "enum": ["save", "forget"],
-      "description": "What to do with the note"
+      "description": "What to do with the memory"
     },
     "name": {
       "type": "string",
-      "description": "The note's name: lower-case letters, digits and single hyphens, at most 48"
+      "description": "The memory's name: lower-case letters, digits and single hyphens, at most 48"
     },
     "body": {
       "type": "string",
@@ -22,7 +22,7 @@
     "scope": {
       "type": "string",
       "enum": ["cluster", "everywhere"],
-      "description": "Who the note reaches: this cluster (the default) or every cluster, which asks the user"
+      "description": "Who the memory reaches: this cluster (the default) or every cluster, which asks the user"
     }
   }
 }

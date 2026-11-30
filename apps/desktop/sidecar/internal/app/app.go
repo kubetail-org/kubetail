@@ -392,13 +392,13 @@ func chatTools(d toolDeps) (tools.Box, error) {
 		now = time.Now
 	}
 	search := anthropicwebsearch.New(now)
-	notes := memorytool.New(d.memory)
+	memories := memorytool.New(d.memory)
 	query := kubequery.New(d.clusters)
 	views := logsview.New(d.clusters)
 	reads := logsread.New(d.clusters, d.logs)
 	watches := logswatch.New(d.clusters, d.logs)
 	if d.shell == nil {
-		return tools.NewBox([]tools.Tool{reader, notes, writer, editor, fetcher, taskstop.New(), agent.New(), search, query, views, reads, watches}, bash.Reader{}), nil
+		return tools.NewBox([]tools.Tool{reader, memories, writer, editor, fetcher, taskstop.New(), agent.New(), search, query, views, reads, watches}, bash.Reader{}), nil
 	}
-	return tools.NewBox([]tools.Tool{d.shell, reader, notes, writer, editor, fetcher, taskstop.New(), agent.New(), search, query, views, reads, watches}), nil
+	return tools.NewBox([]tools.Tool{d.shell, reader, memories, writer, editor, fetcher, taskstop.New(), agent.New(), search, query, views, reads, watches}), nil
 }

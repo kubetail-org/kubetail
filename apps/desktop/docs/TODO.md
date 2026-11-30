@@ -676,7 +676,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   [memory](security/2026-09-24-memory.md) or [KubeQuery](security/2026-09-27-kubequery-reads-the-mirror.md).
   A setting in the Settings dialog, stored in `host.json` with the others. Off, a turn is offered
   no `Memory` tool and its `<context>` block carries no `## Memory` section, and a turn is offered
-  no `KubeQuery`. The notes stay, and the dialog still lists and edits them. The sidecar
+  no `KubeQuery`. The memories stay, and the dialog still lists and edits them. The sidecar
   never reads `host.json`, so the host passes the value over the gRPC control channel
   (`proto/`), on connect and on every change. This is the first setting the sidecar reads, so
   the message it adds is the one later settings reuse.
@@ -684,16 +684,16 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
 - **How memory grows.** Memory is cut to a name and a body, and each step below adds to it without
   undoing it. Each waits for its reason
   ([ADR](adr/2026-09-24-memory-is-rows-scoped-to-a-cluster-or-every-cluster.md)).
-  - **Flag notes from before a rebuild**, when a recreated cluster leads the model astray. Every
+  - **Flag memories from before a rebuild**, when a recreated cluster leads the model astray. Every
     write already stamps `server_uid`. Decide then what a throwaway kind or minikube cluster does.
-  - **Find notes by UID across contexts**, when a renamed or aliased context loses its notes. Add
+  - **Find memories by UID across contexts**, when a renamed or aliased context loses its memories. Add
     an index on `server_uid`.
-  - **An index and a `read` op**, when notes outgrow the section. Add `description` then, and
-    `type` if some kinds of note should stay whole in the context while others do not.
+  - **An index and a `read` op**, when memories outgrow the section. Add `description` then, and
+    `type` if some kinds of memory should stay whole in the context while others do not.
   - **Versions**, if the dialog and the model are ever seen overwriting each other.
-  - **Tie a note to a namespace or object**, so the dashboard can bring up the notes for what is on
-    screen and flag a note whose namespace is gone.
-  - **Revisit the limits** (500 bytes a note, 4 KiB a scope) after use. Any note change resends the
+  - **Tie a memory to a namespace or object**, so the dashboard can bring up the memories for what is
+    on screen and flag a memory whose namespace is gone.
+  - **Revisit the limits** (500 bytes a memory, 4 KiB a scope) after use. Any memory change resends the
     card and the whole section, up to about 12 KiB, on the next question.
 
 - **Recent webview errors on screen.** `ConnectionStatus` shows only the newest bus error and

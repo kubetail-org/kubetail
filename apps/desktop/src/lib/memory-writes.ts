@@ -13,8 +13,7 @@
 // limitations under the License.
 
 // The user's memory writes to the sidecar, and the rules a write must fit.
-// Every save from here marks the memory as the user's. The webview calls a
-// memory a note.
+// Every save from here marks the memory as the user's.
 import { useMutation } from 'urql';
 
 import { graphql } from '@/gql';
@@ -33,7 +32,7 @@ const MemoryDeleteMutation = graphql(`
   }
 `);
 
-// The sidecar's shape rules (memory.checkNote). A name is a slug, since it is
+// The sidecar's shape rules (memory.checkMemory). A name is a slug, since it is
 // the key the model saves and forgets by; the user never sees one.
 const NAME_MAX = 48;
 const BODY_MAX_BYTES = 500;
@@ -71,16 +70,16 @@ export function uniqueName(base: string, taken: ReadonlySet<string>): string {
   }
 }
 
-// A new note's name: its body's opening words, clear of `taken`.
-export const nameFor = (body: string, taken: ReadonlySet<string>) => uniqueName(slugify(body) || 'note', taken);
+// A new memory's name: its body's opening words, clear of `taken`.
+export const nameFor = (body: string, taken: ReadonlySet<string>) => uniqueName(slugify(body) || 'memory', taken);
 
 // Why a save was refused, by the code the sidecar sent.
 const REFUSALS: Record<string, string> = {
-  KUBETAIL_RECORD_NOT_FOUND: 'This note or its cluster is gone.',
-  KUBETAIL_MEMORY_NAME_TAKEN: 'Another note here starts the same way. Reword its opening.',
-  KUBETAIL_MEMORY_FULL: 'There is no room for this note here. Shorten or delete one first.',
-  KUBETAIL_MEMORY_SECRET: 'This looks like a credential. Notes never keep one.',
-  KUBETAIL_VALIDATION_ERROR: `A note is at most ${BODY_MAX_BYTES} bytes.`,
+  KUBETAIL_RECORD_NOT_FOUND: 'This memory or its cluster is gone.',
+  KUBETAIL_MEMORY_NAME_TAKEN: 'Another memory here starts the same way. Reword its opening.',
+  KUBETAIL_MEMORY_FULL: 'There is no room for this memory here. Shorten or delete one first.',
+  KUBETAIL_MEMORY_SECRET: 'This looks like a credential. Memories never keep one.',
+  KUBETAIL_VALIDATION_ERROR: `A memory is at most ${BODY_MAX_BYTES} bytes.`,
 };
 
 // `clusterID` null saves the memory for every cluster.
@@ -100,7 +99,7 @@ export function useMemoryWrites(): {
     const result = await memorySave({ input });
     if (!result.error) return null;
     const code = result.error.graphQLErrors[0]?.extensions?.code;
-    return REFUSALS[String(code)] ?? 'The note could not be saved.';
+    return REFUSALS[String(code)] ?? 'The memory could not be saved.';
   };
 
   const remove = async (id: string) => {

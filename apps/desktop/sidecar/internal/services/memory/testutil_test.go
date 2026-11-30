@@ -94,7 +94,7 @@ func (h *harness) save(t *testing.T, cluster apimeta.ClusterID, name string) {
 	require.NoError(t, h.svc.Save(t.Context(), cluster, name, "the body of "+name, ""))
 }
 
-// global is the user's note for every cluster named name, from the dialog.
+// global is the user's memory for every cluster named name, from the dialog.
 func (h *harness) global(t *testing.T, name string) Memory {
 	t.Helper()
 	m, err := h.svc.Create(t.Context(), Input{Name: name, Body: "the body of " + name})

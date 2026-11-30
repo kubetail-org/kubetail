@@ -24,16 +24,16 @@ const { stored, saveMock } = vi.hoisted(() => ({
   stored: { text: '', loadFailed: false, clusterIDs: [] } as Stored,
   saveMock: vi.fn<(text: string) => Promise<string | null>>(),
 }));
-vi.mock('@/lib/memory-instructions', () => ({
-  useMemoryInstructions: (clusterID: string | null) => {
+vi.mock('@/lib/custom-instructions', () => ({
+  useCustomInstructions: (clusterID: string | null) => {
     stored.clusterIDs.push(clusterID);
     return { text: stored.text, loadFailed: stored.loadFailed, save: saveMock };
   },
 }));
 
-const { MemoryInstructions, SAVED_SHOWN_MS } = await import('./memory-instructions');
+const { CustomInstructions, SAVED_SHOWN_MS } = await import('./custom-instructions');
 
-const box = () => screen.getByRole('textbox', { name: 'Instructions' });
+const box = () => screen.getByRole('textbox', { name: 'Custom instructions' });
 // Hidden by opacity, so it is in the tree throughout.
 const saved = () => screen.getByText('Saved');
 const type = (text: string) => fireEvent.change(box(), { target: { value: text } });
@@ -49,7 +49,7 @@ const advance = (ms: number) => {
   });
 };
 
-describe('MemoryInstructions', () => {
+describe('CustomInstructions', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     stored.text = '';
@@ -63,27 +63,27 @@ describe('MemoryInstructions', () => {
   });
 
   it('keeps spellcheck but no other suggestions', () => {
-    render(<MemoryInstructions clusterID={null} />);
+    render(<CustomInstructions clusterID={null} />);
     expectProseText(box());
   });
 
   it('describes itself for one cluster unless told otherwise', () => {
-    const { rerender } = render(<MemoryInstructions clusterID="prod" />);
+    const { rerender } = render(<CustomInstructions clusterID="prod" />);
     expect(screen.getByText('How Kubetail should behave on this cluster.')).toBeInTheDocument();
-    rerender(<MemoryInstructions clusterID={null} description="Given to every chat." />);
+    rerender(<CustomInstructions clusterID={null} description="Given to every chat." />);
     expect(screen.getByText('Given to every chat.')).toBeInTheDocument();
   });
 
   it("reads its scope's stored instructions", () => {
     stored.text = 'Keep answers brief.';
-    render(<MemoryInstructions clusterID="prod" />);
+    render(<CustomInstructions clusterID="prod" />);
     expect(stored.clusterIDs).toContain('prod');
     expect(box()).toHaveValue('Keep answers brief.');
     expect(box()).not.toHaveAttribute('readonly');
   });
 
   it('opens empty, with its placeholder and "Saved" hidden', () => {
-    render(<MemoryInstructions clusterID={null} />);
+    render(<CustomInstructions clusterID={null} />);
     expect(box()).toHaveValue('');
     expect(box()).toHaveAttribute('placeholder', 'e.g. keep explanations brief and to the point');
     expect(saved()).toHaveAttribute('aria-hidden', 'true');
@@ -92,13 +92,13 @@ describe('MemoryInstructions', () => {
 
   it('is read-only and saves nothing until the stored text arrives', async () => {
     stored.text = undefined;
-    const { rerender } = render(<MemoryInstructions clusterID={null} />);
+    const { rerender } = render(<CustomInstructions clusterID={null} />);
     expect(box()).toHaveAttribute('readonly');
     await leave();
     expect(saveMock).not.toHaveBeenCalled();
 
     stored.text = 'Keep answers brief.';
-    rerender(<MemoryInstructions clusterID={null} />);
+    rerender(<CustomInstructions clusterID={null} />);
     expect(box()).toHaveValue('Keep answers brief.');
     expect(box()).not.toHaveAttribute('readonly');
   });
@@ -106,12 +106,12 @@ describe('MemoryInstructions', () => {
   it('says so when the stored text cannot be read', () => {
     stored.text = undefined;
     stored.loadFailed = true;
-    render(<MemoryInstructions clusterID={null} />);
+    render(<CustomInstructions clusterID={null} />);
     expect(screen.getByRole('alert')).toHaveTextContent('The instructions could not be read.');
   });
 
   it('never saves while typing, however long the pause', () => {
-    render(<MemoryInstructions clusterID={null} />);
+    render(<CustomInstructions clusterID={null} />);
     type('Always use traefik.');
     expect(box()).toHaveValue('Always use traefik.');
     advance(60_000);
@@ -127,7 +127,7 @@ describe('MemoryInstructions', () => {
           answer = resolve;
         }),
     );
-    render(<MemoryInstructions clusterID="prod" />);
+    render(<CustomInstructions clusterID="prod" />);
     type('Always use traefik.');
     await leave();
     expect(saveMock).toHaveBeenCalledWith('Always use traefik.');
@@ -145,12 +145,14 @@ describe('MemoryInstructions', () => {
   });
 
   it('shows why a save failed, never "Saved", and saves again on the next blur', async () => {
-    saveMock.mockResolvedValueOnce('This looks like a credential. Instructions never keep one.');
-    render(<MemoryInstructions clusterID={null} />);
+    saveMock.mockResolvedValueOnce('This looks like a credential. Custom instructions never keep one.');
+    render(<CustomInstructions clusterID={null} />);
     type('token sk-ant-0123456789abcdefghij');
     await leave();
     expect(saved()).toHaveAttribute('aria-hidden', 'true');
-    expect(screen.getByRole('alert')).toHaveTextContent('This looks like a credential. Instructions never keep one.');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'This looks like a credential. Custom instructions never keep one.',
+    );
     expect(box()).toHaveAttribute('aria-invalid', 'true');
     expect(box()).toHaveValue('token sk-ant-0123456789abcdefghij');
 
@@ -162,7 +164,7 @@ describe('MemoryInstructions', () => {
 
   it('clears the error when typing resumes', async () => {
     saveMock.mockResolvedValueOnce('These instructions are too long. Shorten them.');
-    render(<MemoryInstructions clusterID={null} />);
+    render(<CustomInstructions clusterID={null} />);
     type('long');
     await leave();
     type('short');
@@ -170,7 +172,7 @@ describe('MemoryInstructions', () => {
   });
 
   it('saves on Cmd+Enter or Ctrl+Enter, keeping the text', async () => {
-    render(<MemoryInstructions clusterID={null} />);
+    render(<CustomInstructions clusterID={null} />);
     type('Always use traefik.');
     await act(async () => {
       fireEvent.keyDown(box(), { key: 'Enter', metaKey: true });
@@ -188,7 +190,7 @@ describe('MemoryInstructions', () => {
   });
 
   it('does not save on a bare Enter or while an IME composes', () => {
-    render(<MemoryInstructions clusterID={null} />);
+    render(<CustomInstructions clusterID={null} />);
     type('Always use traefik.');
     fireEvent.keyDown(box(), { key: 'Enter' });
     fireEvent.keyDown(box(), { key: 'Enter', metaKey: true, isComposing: true });
@@ -196,7 +198,7 @@ describe('MemoryInstructions', () => {
   });
 
   it('does not save when the text is unchanged since the last save', async () => {
-    render(<MemoryInstructions clusterID={null} />);
+    render(<CustomInstructions clusterID={null} />);
     await leave();
     expect(saveMock).not.toHaveBeenCalled();
 
@@ -210,27 +212,27 @@ describe('MemoryInstructions', () => {
 
   it('keeps its saved text while the stored answer is stale, and takes a newer one', async () => {
     stored.text = 'old';
-    const { rerender } = render(<MemoryInstructions clusterID={null} />);
+    const { rerender } = render(<CustomInstructions clusterID={null} />);
     type('new');
     await leave();
-    rerender(<MemoryInstructions clusterID={null} />);
+    rerender(<CustomInstructions clusterID={null} />);
     expect(box()).toHaveValue('new');
 
     stored.text = 'from another window';
-    rerender(<MemoryInstructions clusterID={null} />);
+    rerender(<CustomInstructions clusterID={null} />);
     expect(box()).toHaveValue('from another window');
   });
 
   it('never overwrites an unsaved draft with a newer stored value', () => {
-    const { rerender } = render(<MemoryInstructions clusterID={null} />);
+    const { rerender } = render(<CustomInstructions clusterID={null} />);
     type('draft');
     stored.text = 'from another window';
-    rerender(<MemoryInstructions clusterID={null} />);
+    rerender(<CustomInstructions clusterID={null} />);
     expect(box()).toHaveValue('draft');
   });
 
   it('hides "Saved" when typing resumes', async () => {
-    render(<MemoryInstructions clusterID={null} />);
+    render(<CustomInstructions clusterID={null} />);
     type('Always');
     await leave();
     type('Always use traefik.');
@@ -240,7 +242,7 @@ describe('MemoryInstructions', () => {
   });
 
   it('drops its timer when it unmounts', async () => {
-    const { unmount } = render(<MemoryInstructions clusterID={null} />);
+    const { unmount } = render(<CustomInstructions clusterID={null} />);
     type('Always use traefik.');
     await leave();
     unmount();

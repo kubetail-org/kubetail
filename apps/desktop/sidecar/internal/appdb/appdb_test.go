@@ -159,6 +159,7 @@ func requireTables(t *testing.T, db *sql.DB) {
 		"background_tasks wr=1 strict=1",
 		"chats wr=1 strict=1",
 		"clusters wr=1 strict=1",
+		"custom_instructions wr=0 strict=1",
 		"env_vars wr=0 strict=1",
 		"executables wr=0 strict=1",
 		"folder_grants wr=0 strict=1",
@@ -166,7 +167,6 @@ func requireTables(t *testing.T, db *sql.DB) {
 		"incidents wr=0 strict=1",
 		"llm_calls wr=0 strict=1",
 		"memories wr=0 strict=1",
-		"memory_instructions wr=0 strict=1",
 		"messages wr=0 strict=1",
 		"monitor_alert_seq wr=0 strict=1",
 		"monitor_targets wr=0 strict=1",
@@ -200,6 +200,7 @@ func requireTables(t *testing.T, db *sql.DB) {
 		"CREATE INDEX approvals_pending_idx ON approvals (id) WHERE status = 'pending'",
 		"CREATE INDEX background_tasks_chat_idx ON background_tasks (chat_id)",
 		"CREATE UNIQUE INDEX clusters_one_default ON clusters (is_default) WHERE is_default = 1",
+		"CREATE UNIQUE INDEX custom_instructions_scope ON custom_instructions (ifnull(cluster_id, ''))",
 		"CREATE UNIQUE INDEX env_vars_name ON env_vars (ifnull(cluster_id, ''), name)",
 		"CREATE INDEX folder_grants_chat_idx ON folder_grants (chat_id, created_at, id)",
 		"CREATE UNIQUE INDEX folder_grants_folder ON folder_grants (ifnull(chat_id, ''), folder)",
@@ -210,7 +211,6 @@ func requireTables(t *testing.T, db *sql.DB) {
 		"CREATE INDEX incidents_triage_run ON incidents (triage_run_id) WHERE triage_run_id IS NOT NULL",
 		"CREATE UNIQUE INDEX llm_calls_run_idx ON llm_calls (run_id, seq)",
 		"CREATE UNIQUE INDEX memories_name ON memories (ifnull(cluster_id, ''), name)",
-		"CREATE UNIQUE INDEX memory_instructions_scope ON memory_instructions (ifnull(cluster_id, ''))",
 		"CREATE INDEX messages_run_idx ON messages (run_id)",
 		"CREATE INDEX monitor_triage_starts_target ON monitor_triage_starts (target_id, started_at)",
 		"CREATE INDEX permission_rules_chat_idx ON permission_rules (chat_id, created_at, id)",
@@ -514,7 +514,7 @@ func TestOpenRefusesANewerFile(t *testing.T) {
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed app.db has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "f61675af862abbfbc86da7cd21b643049a02ae0177ba4d17f678dd7ca08b12e7",
+	"0001_init.sql": "8dd3b2b5fe8b160080b7a3257785d6d702c1c17a2fb706dabfd4440df80be509",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {

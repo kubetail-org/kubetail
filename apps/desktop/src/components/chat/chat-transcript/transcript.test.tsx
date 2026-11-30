@@ -1620,7 +1620,7 @@ describe('ChatTranscript', () => {
       const remembering = (body: string, name = 'prefs') => everywhere({ op: 'save', name, body });
       const memoryRequest = () => screen.getByRole('group', { name: 'Memory save awaiting approval' });
 
-      // The note is the thing approved: its name, then every character it will
+      // The memory is the thing approved: its name, then every character it will
       // hold, and who will read it.
       it('draws the name and the body as text, with two buttons', async () => {
         draw([remembering('The user is Bob.\u{202E}', 'user-name')]);

@@ -105,8 +105,8 @@ func (s *service) RunMonitor(ctx context.Context, clusterID apimeta.ClusterID, s
 	// The run ends with the service too.
 	defer context.AfterFunc(s.ctx, m.cancel)()
 
-	// The card alone: a send's card carries the cluster's memory notes, and a
-	// note the user wrote reads to the model as a request nobody is here to
+	// The card alone: a send's card carries the cluster's memories, and a
+	// memory the user wrote reads to the model as a request nobody is here to
 	// stand behind. Read before the insert, so a cluster that reaches another
 	// server takes no run.
 	cardCtx, cancelCard := context.WithTimeout(m.ctx, s.clusterCardTimeout)

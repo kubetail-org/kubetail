@@ -357,9 +357,9 @@ CREATE UNIQUE INDEX approvals_call_idx ON approvals (tool_call_id) WHERE kind = 
 CREATE INDEX approvals_actions_idx ON approvals (tool_call_id) WHERE kind = 'action';
 CREATE INDEX approvals_pending_idx ON approvals (id) WHERE status = 'pending';
 
--- memories: notes kept for later chats. cluster_id NULL is a note for every cluster.
--- server_uid is the cluster's kube-system UID at the last write, NULL for a note for
--- every cluster or a cluster never identified.
+-- memories: facts kept for later chats. cluster_id NULL is a memory for every
+-- cluster. server_uid is the cluster's kube-system UID at the last write, NULL for
+-- a memory for every cluster or a cluster never identified.
 CREATE TABLE memories (
   id          TEXT    PRIMARY KEY,
   cluster_id  TEXT    REFERENCES clusters(id) ON DELETE CASCADE,
@@ -376,10 +376,10 @@ CREATE TABLE memories (
 -- One name per scope.
 CREATE UNIQUE INDEX memories_name ON memories (ifnull(cluster_id, ''), name);
 
--- memory_instructions: the user's standing instructions to every chat, a row per
+-- custom_instructions: the user's standing instructions to every chat, a row per
 -- scope that holds any. cluster_id NULL is every cluster's; set, it is that
 -- cluster's alone and goes with the cluster. No row is no instructions.
-CREATE TABLE memory_instructions (
+CREATE TABLE custom_instructions (
   cluster_id TEXT    REFERENCES clusters(id) ON DELETE CASCADE,
   body       TEXT    NOT NULL CHECK (body <> ''),
   created_at INTEGER NOT NULL,
@@ -387,7 +387,7 @@ CREATE TABLE memory_instructions (
 ) STRICT;
 
 -- One row per scope.
-CREATE UNIQUE INDEX memory_instructions_scope ON memory_instructions (ifnull(cluster_id, ''));
+CREATE UNIQUE INDEX custom_instructions_scope ON custom_instructions (ifnull(cluster_id, ''));
 
 -- background_tasks: one row per command started with run_in_background, per
 -- agent an Agent call started and per watch a LogsWatch call started, written

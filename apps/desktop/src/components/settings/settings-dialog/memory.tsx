@@ -12,14 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The Settings dialog's Memory tab: the instructions and notes of one scope,
-// every cluster or one.
+// The Settings dialog's Memory tab: the custom instructions and memories of one
+// scope, every cluster or one.
 import { Button } from '@kubetail/ui/elements/button';
 import { Spinner } from '@kubetail/ui/elements/spinner';
 import { Plus } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 
-import { MemoryInstructions } from '@/components/cluster/memory-instructions';
+import { CustomInstructions } from '@/components/cluster/custom-instructions';
 import { MemoryList } from '@/components/cluster/memory-list';
 import { Dialog } from '@/components/primitives/dialog';
 import { VisibleText } from '@/components/primitives/visible-text';
@@ -32,7 +32,7 @@ import { useMemoryWrites } from '@/lib/memory-writes';
 import { ScopePicker } from './scope-picker';
 
 // Placeholder: awaits a count field on `Cluster`, or a `memoryCounts` query.
-const noteCount = (_scope: string): number | undefined => undefined;
+const memoryCount = (_scope: string): number | undefined => undefined;
 
 export function MemorySettings() {
   const { clusters } = useClusters();
@@ -45,10 +45,10 @@ export function MemorySettings() {
   const name = cluster && displayName(cluster);
   const clusterID = cluster?.id ?? null;
 
-  // Every cluster's notes ride on any cluster's watch.
+  // Every cluster's memories ride on any cluster's watch.
   const watchID = cluster?.id ?? activeID ?? clusters?.[0]?.id;
   const { memories, phase } = useMemories(watchID);
-  const notes = memories.filter((m) => m.clusterID === clusterID);
+  const scopeMemories = memories.filter((m) => m.clusterID === clusterID);
 
   let pending;
   if (!watchID && clusters !== null) {
@@ -60,7 +60,7 @@ export function MemorySettings() {
   return (
     <>
       <div className="flex items-end justify-between gap-3">
-        <ScopePicker scope={scope} onPick={setPicked} count={noteCount} />
+        <ScopePicker scope={scope} onPick={setPicked} count={memoryCount} />
         <Button variant="ghost" size="sm" className="text-destructive" onClick={() => setClearing(true)}>
           Clear memory
         </Button>
@@ -70,14 +70,14 @@ export function MemorySettings() {
         key={clusterID}
         scope={name ?? 'every cluster'}
         clusterID={clusterID}
-        notes={notes}
+        memories={scopeMemories}
         pending={pending}
       />
       <Dialog
         open={clearing}
         onOpenChange={setClearing}
         title={<>Clear memory for {name ? <VisibleText text={name} /> : 'every cluster'}?</>}
-        description={`This deletes its instructions and ${notes.length} notes.${cluster ? " Other clusters aren't affected." : ''}`}
+        description={`This deletes its custom instructions and ${scopeMemories.length} memories.${cluster ? " Other clusters aren't affected." : ''}`}
       >
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={() => setClearing(false)}>
@@ -93,17 +93,17 @@ export function MemorySettings() {
   );
 }
 
-// One scope's instructions and notes. `pending` stands in for the list until
-// the notes arrive.
+// One scope's custom instructions and memories. `pending` stands in for the
+// list until the memories arrive.
 function ScopeMemory({
   scope,
   clusterID,
-  notes,
+  memories,
   pending,
 }: {
   scope: string;
   clusterID: string | null;
-  notes: Memory[];
+  memories: Memory[];
   pending: ReactNode;
 }) {
   const { save, remove } = useMemoryWrites();
@@ -111,24 +111,24 @@ function ScopeMemory({
 
   return (
     <>
-      <MemoryInstructions clusterID={clusterID} description="Given to every chat." />
+      <CustomInstructions clusterID={clusterID} description="Given to every chat." />
       <section className="flex flex-col gap-2.5">
         <div className="flex items-end justify-between gap-3">
           <div className="flex flex-col gap-0.5">
-            <h4 className="text-sm font-medium">Notes</h4>
+            <h4 className="text-sm font-medium">Memories</h4>
             <p className="text-xs text-muted-foreground">
-              Read at the start of each chat. You can edit or remove any note.
+              Read at the start of each chat. You can edit or remove any memory.
             </p>
           </div>
           <Button variant="outline" size="sm" disabled={adding || !!pending} onClick={() => setAdding(true)}>
             <Plus aria-hidden />
-            Add note
+            Add memory
           </Button>
         </div>
         {pending ?? (
           <MemoryList
             scope={scope}
-            memories={notes}
+            memories={memories}
             adding={adding}
             onSave={(memory, name, body) => save({ id: memory?.id ?? null, clusterID, name, body })}
             onAddDone={() => setAdding(false)}

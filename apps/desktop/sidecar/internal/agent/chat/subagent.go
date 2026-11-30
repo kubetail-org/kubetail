@@ -112,7 +112,7 @@ func (t *turn) Start(ctx context.Context, d tools.Delegation) (string, error) {
 }
 
 // SubagentBox is what a subagent is offered of the chat's box: no Agent, so
-// depth is one, no Memory, since a note outlives the chat and the chat's own
+// depth is one, no Memory, since a memory outlives the chat and the chat's own
 // turns are what write one, no LogsView, since a view is the user's window and
 // the chat's own turn is what answers them, and no LogsWatch, since a watch's
 // point is the turn it starts and the subagent is gone by then.

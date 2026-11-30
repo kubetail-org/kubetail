@@ -24,13 +24,13 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/fencejson"
 )
 
-// ScopeBudget is the most one scope's notes may take in the section, as it
+// ScopeBudget is the most one scope's memories may take in the section, as it
 // encodes them, so a question carries at most two of it and today. Every write
-// is held to it, so the section never cuts a note.
+// is held to it, so the section never cuts a memory.
 const ScopeBudget = 4 << 10
 
-// sectionEntry is one note as the model reads it. By is who wrote it last: the
-// system prompt makes a user's note a request and the model's a note of its own.
+// sectionEntry is one memory as the model reads it. By is who wrote it last: the
+// system prompt makes a user's memory a request and the model's information.
 type sectionEntry struct {
 	Name    string `json:"name"`
 	Scope   string `json:"scope"`
@@ -51,7 +51,7 @@ type section struct {
 	Memories     []sectionEntry      `json:"memories"`
 }
 
-// UnavailableSection is the section when the instructions or the notes could
+// UnavailableSection is the section when the instructions or the memories could
 // not be read.
 var UnavailableSection = json.RawMessage(`{"unavailable":true}`)
 
@@ -62,9 +62,9 @@ func sectionSize(v any) int {
 	return len(raw)
 }
 
-// Section is the instructions and every note cluster sees, whole, as the model
+// Section is the instructions and every memory cluster sees, whole, as the model
 // reads them in the context block: every cluster's instructions, then the
-// cluster's; the cluster's own notes, then the ones for every cluster, each by
+// cluster's; the cluster's own memories, then the ones for every cluster, each by
 // name.
 func (s *service) Section(ctx context.Context, cluster apimeta.ClusterID) json.RawMessage {
 	in, err := sectionInstructions(ctx, s.store.Stmts(), cluster)

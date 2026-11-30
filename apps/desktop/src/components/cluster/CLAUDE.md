@@ -1,6 +1,6 @@
 # src/components/cluster — the cluster's controls
 
-The context omnibox (in `components/shell/`) and what it opens: the cluster picker, the status popover and the sync panel; and memory. Also owns `src/lib/`'s `cluster-health.ts`, `cluster-diagnostics.ts`, `cluster-mutations.ts`, `kube-config.tsx`, `memories.tsx`, `memory-instructions.ts` and `memory-writes.ts`.
+The context omnibox (in `components/shell/`) and what it opens: the cluster picker, the status popover and the sync panel; and memory. Also owns `src/lib/`'s `cluster-health.ts`, `cluster-diagnostics.ts`, `cluster-mutations.ts`, `kube-config.tsx`, `memories.tsx`, `custom-instructions.ts` and `memory-writes.ts`.
 
 ## The context omnibox
 
@@ -27,9 +27,9 @@ The **context omnibox** (`components/shell/context-omnibox/`) is the cluster chi
 
 ## Memory
 
-`useMemories(clusterID)` (`src/lib/memories.tsx`) lists the cluster's own notes first, then every cluster's, each by name — the model's order. Settings' Memory tab draws `memory-instructions.tsx` and `memory-list.tsx` for one scope. → [ADR: memory is rows](../../../docs/adr/2026-09-24-memory-is-rows-scoped-to-a-cluster-or-every-cluster.md), [memory](../../../docs/security/2026-09-24-memory.md).
+`useMemories(clusterID)` (`src/lib/memories.tsx`) lists the cluster's own first, then every cluster's, each by name — the model's order. Settings' Memory tab draws `custom-instructions.tsx` and `memory-list.tsx` for one scope. → [ADR: memory is rows](../../../docs/adr/2026-09-24-memory-is-rows-scoped-to-a-cluster-or-every-cluster.md), [memory](../../../docs/security/2026-09-24-memory.md).
 
-- The list draws bodies as plain text, never markdown, and never shows a name. The name stays a slug because it is the model's key: a new note's is derived from its body, unique in the cluster, and the editor checks the body's size itself (`memory-writes.ts`).
-- Cmd/Ctrl+Enter or blur saves, Escape discards; both keys are left to an IME while it composes. The box is read-only while its save is in flight, and an editor closes only once its save lands or it is discarded, so a refused draft stays open beside the next note's.
-- The editor holds its draft fixed against the watch. Saving one of Kubetail's notes makes it the user's, which the editor says; Cmd/Ctrl+Enter saves one even unchanged, adopting it, and a blur never does. Each delete confirms.
-- The instructions are one stored text per scope, saved as a note is, never on a pause. *Saved* shows only once the save lands; a refusal shows why.
+- The list draws bodies as plain text, never markdown, and never shows a name. The name stays a slug because it is the model's key: a new memory's is derived from its body, unique in the cluster, and the editor checks the body's size itself (`memory-writes.ts`).
+- Cmd/Ctrl+Enter or blur saves, Escape discards; both keys are left to an IME while it composes. The box is read-only while its save is in flight, and an editor closes only once its save lands or it is discarded, so a refused draft stays open beside the next memory's.
+- The editor holds its draft fixed against the watch. Saving one of Kubetail's memories makes it the user's, which the editor says; Cmd/Ctrl+Enter saves one even unchanged, adopting it, and a blur never does. Each delete confirms.
+- The custom instructions are one stored text per scope, saved as a memory is, never on a pause. *Saved* shows only once the save lands; a refusal shows why.

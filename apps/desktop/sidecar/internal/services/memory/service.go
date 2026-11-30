@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package memory keeps the notes the model and the user write for later chats:
-// one fact each, for one cluster or for every cluster, and the user's standing
-// instructions for each scope. It owns the memories and memory_instructions
+// Package memory keeps the memories the model and the user write for later chats:
+// one fact each, for one cluster or for every cluster, and the user's custom
+// instructions for each scope. It owns the memories and custom_instructions
 // tables and the rules each keeps, serves the dialog's reads and writes and the
 // model's writes, and renders the section a chat's context block carries.
 package memory
@@ -44,7 +44,7 @@ const (
 	AuthorUser  Author = "user"
 )
 
-// Memory is one note, as the store and the wire hold it.
+// Memory is one fact kept for later chats, as the store and the wire hold it.
 type Memory struct {
 	ID        MemoryID
 	ClusterID *apimeta.ClusterID // nil: every cluster
@@ -58,20 +58,22 @@ type Memory struct {
 }
 
 var (
-	// ErrBadInput is a note out of shape; it wraps the *FieldError naming the field.
+	// ErrBadInput is a memory out of shape; it wraps the *FieldError naming the
+	// field.
 	ErrBadInput = errors.New("memory: bad input")
 	// ErrClusterGone is a write under a cluster that is missing or marked for
 	// deletion: its row's delete would take the memory anyway.
 	ErrClusterGone = errors.New("memory: cluster not found")
 	// ErrNameTaken is the user's memory under a name its scope already holds.
 	ErrNameTaken = errors.New("memory: name taken")
-	// ErrUserNote is a model's save or forget of a name the user's note holds.
-	ErrUserNote = errors.New("memory: the user's note")
+	// ErrUserMemory is a model's save or forget of a name the user's memory
+	// holds.
+	ErrUserMemory = errors.New("memory: the user's memory")
 	// ErrNotFound is a name the cluster does not see, or an id no memory has.
 	ErrNotFound = errors.New("memory: not found")
 	// ErrFull is a write that would take its scope past ScopeBudget.
 	ErrFull = errors.New("memory: scope full")
-	// ErrSecret is a note holding a credential.
+	// ErrSecret is a memory holding a credential.
 	ErrSecret = errors.New("memory: holds a credential")
 	// ErrStopping is a watch opened as the service stops.
 	ErrStopping = errors.New("memory: stopping")
@@ -84,8 +86,8 @@ type ServerUIDReader interface {
 	ServerUID(ctx context.Context, clusterID apimeta.ClusterID) string
 }
 
-// Service is the memory store: the chats' notes, the user's dialog, and the section
-// a chat's context block carries.
+// Service is the memory store: the chats' memories, the user's dialog, and the
+// section a chat's context block carries.
 type Service interface {
 	Start(ctx context.Context) (func(context.Context) error, error)
 	Close() error
@@ -100,7 +102,7 @@ type Service interface {
 	Delete(ctx context.Context, id MemoryID) error
 
 	// Save, Forget and their Everywhere pair are the model's writes, from chatID:
-	// each reaches only its own scope and refuses a name the user's note holds.
+	// each reaches only its own scope and refuses a name the user's memory holds.
 	// SaveEverywhere and ForgetEverywhere change what every cluster's chats read.
 	Save(ctx context.Context, cluster apimeta.ClusterID, name, body string, chatID apimeta.ChatID) error
 	Forget(ctx context.Context, cluster apimeta.ClusterID, name string) error
@@ -111,12 +113,13 @@ type Service interface {
 	CheckSaveEverywhere(ctx context.Context, name, body string) error
 	CheckForgetEverywhere(ctx context.Context, name string) error
 
-	// GetInstructions and SetInstructions are the user's instructions for one
-	// scope, a cluster's or every cluster's for nil, from the dialog.
-	GetInstructions(ctx context.Context, cluster *apimeta.ClusterID) (string, error)
-	SetInstructions(ctx context.Context, cluster *apimeta.ClusterID, body string) error
+	// GetCustomInstructions and SetCustomInstructions are the user's custom
+	// instructions for one scope, a cluster's or every cluster's for nil, from
+	// the dialog.
+	GetCustomInstructions(ctx context.Context, cluster *apimeta.ClusterID) (string, error)
+	SetCustomInstructions(ctx context.Context, cluster *apimeta.ClusterID, body string) error
 
-	// Section is the instructions and every note cluster sees, whole, for its
+	// Section is the instructions and every memory cluster sees, whole, for its
 	// chats' context block.
 	Section(ctx context.Context, cluster apimeta.ClusterID) json.RawMessage
 }
@@ -199,8 +202,8 @@ func checkCluster(ctx context.Context, st stmts, cluster apimeta.ClusterID) erro
 	return nil
 }
 
-// checkName refuses a name another memory holds in m's scope. A cluster's note
-// and a note for every cluster may share one.
+// checkName refuses a name another memory holds in m's scope. A cluster's memory
+// and a memory for every cluster may share one.
 func checkName(ctx context.Context, st stmts, m Memory) error {
 	taken, err := exists(ctx, st, stmtSelectNameInScope, scopeKey(m.ClusterID), m.Name, string(m.ID))
 	if err != nil {
@@ -213,10 +216,10 @@ func checkName(ctx context.Context, st stmts, m Memory) error {
 }
 
 // checkRoom refuses a write that would take m's scope past ScopeBudget: the
-// scope's notes after it, measured as the section encodes them. A move is
+// scope's memories after it, measured as the section encodes them. A move is
 // measured against the scope it enters.
 func checkRoom(ctx context.Context, st stmts, m Memory) error {
-	ms, err := scopeNotes(ctx, st, m.ClusterID)
+	ms, err := scopeMemories(ctx, st, m.ClusterID)
 	if err != nil {
 		return err
 	}
@@ -252,13 +255,13 @@ func (s *service) CheckSaveEverywhere(ctx context.Context, name, body string) er
 	return s.save(ctx, nil, name, body, "", true)
 }
 
-// save writes the model's note under name in one scope, a cluster's or the
-// global ones for nil, replacing the model's own note of that name there. It
-// never reaches the other scope. A name the user's note holds in the scope is
-// ErrUserNote: the user's notes are standing requests the model does not change.
-// A dry save runs every check and writes nothing.
+// save writes the model's memory under name in one scope, a cluster's or the
+// global ones for nil, replacing the model's own memory of that name there. It
+// never reaches the other scope. A name the user's memory holds in the scope is
+// ErrUserMemory: the user's memories are standing requests the model does not
+// change. A dry save runs every check and writes nothing.
 func (s *service) save(ctx context.Context, cluster *apimeta.ClusterID, name, body string, chatID apimeta.ChatID, dry bool) error {
-	if err := checkNote(name, body); err != nil {
+	if err := checkMemory(name, body); err != nil {
 		return err
 	}
 	m := Memory{ClusterID: cluster, Name: name, Body: body, WrittenBy: AuthorModel}
@@ -277,7 +280,7 @@ func (s *service) save(ctx context.Context, cluster *apimeta.ClusterID, name, bo
 			return err
 		}
 		if prev != nil && prev.WrittenBy == AuthorUser {
-			return ErrUserNote
+			return ErrUserMemory
 		}
 		if dry {
 			return checkRoom(ctx, st, s.placed(m, prev))
@@ -312,7 +315,7 @@ func (s *service) Update(ctx context.Context, id MemoryID, in Input) (Memory, er
 
 // write is Create, with a nil id, and Update.
 func (s *service) write(ctx context.Context, id *MemoryID, in Input) (Memory, error) {
-	if err := checkNote(in.Name, in.Body); err != nil {
+	if err := checkMemory(in.Name, in.Body); err != nil {
 		return Memory{}, err
 	}
 	m := Memory{ClusterID: in.ClusterID, Name: in.Name, Body: in.Body, WrittenBy: AuthorUser}
@@ -368,7 +371,7 @@ func (s *service) Delete(ctx context.Context, id MemoryID) error {
 }
 
 // stamp is the server UID a write to cluster records: which physical cluster the
-// note was written against, kept because it cannot be recovered later. Nil for
+// memory was written against, kept because it cannot be recovered later. Nil for
 // every cluster, or a cluster never identified. Read before the write
 // transaction, since it asks another service.
 func (s *service) stamp(ctx context.Context, cluster *apimeta.ClusterID) *string {
@@ -408,12 +411,12 @@ func (s *service) placed(m Memory, prev *Memory) Memory {
 	return m
 }
 
-// Forget is the model's delete of its own note under name in cluster.
+// Forget is the model's delete of its own memory under name in cluster.
 func (s *service) Forget(ctx context.Context, cluster apimeta.ClusterID, name string) error {
 	return s.forget(ctx, &cluster, name, false)
 }
 
-// ForgetEverywhere is the model's delete of its own note for every cluster.
+// ForgetEverywhere is the model's delete of its own memory for every cluster.
 func (s *service) ForgetEverywhere(ctx context.Context, name string) error {
 	return s.forget(ctx, nil, name, false)
 }
@@ -423,12 +426,12 @@ func (s *service) CheckForgetEverywhere(ctx context.Context, name string) error 
 	return s.forget(ctx, nil, name, true)
 }
 
-// forget deletes the model's own note under name in one scope, a cluster's or
+// forget deletes the model's own memory under name in one scope, a cluster's or
 // the global ones for nil. It never reaches the other scope. A name the user's
-// note holds in the scope is ErrUserNote. A dry forget runs every check and
+// memory holds in the scope is ErrUserMemory. A dry forget runs every check and
 // deletes nothing.
 func (s *service) forget(ctx context.Context, cluster *apimeta.ClusterID, name string, dry bool) error {
-	if err := checkNoteName(name); err != nil {
+	if err := checkMemoryName(name); err != nil {
 		return err
 	}
 	err := s.store.InTx(ctx, func(st stmts) error {
@@ -445,7 +448,7 @@ func (s *service) forget(ctx context.Context, cluster *apimeta.ClusterID, name s
 			return ErrNotFound
 		}
 		if m.WrittenBy == AuthorUser {
-			return ErrUserNote
+			return ErrUserMemory
 		}
 		if dry {
 			return nil

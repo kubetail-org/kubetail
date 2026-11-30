@@ -191,8 +191,8 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [MEM-9](memory.md#mem-9), residual. A credential in no shape it knows is stored in the clear in `app.db`, like the chat that produced it.
 - [MEM-11](memory.md#mem-11), Held by review. A memory changes no permission: no tool offer, approval or gate reads one.
 - [MEM-12](memory.md#mem-12), By decision. A save to one cluster is not approved.
-- [MEM-13](memory.md#mem-13), By decision. A memory the model saved for every cluster reaches every cluster's chats, whole, once approved. Residual: An injection that gets the model to propose a note and the user to approve it lands in every cluster's chats as information.
-- [MEM-14](memory.md#mem-14), By decision. A memory the model saved reaches every later question on its cluster, whole. Residual: A note shaped by an injection lands in the context unasked, up to 500 bytes.
+- [MEM-13](memory.md#mem-13), By decision. A memory the model saved for every cluster reaches every cluster's chats, whole, once approved. Residual: An injection that gets the model to propose a memory and the user to approve it lands in every cluster's chats as information.
+- [MEM-14](memory.md#mem-14), By decision. A memory the model saved reaches every later question on its cluster, whole. Residual: A memory shaped by an injection lands in the context unasked, up to 500 bytes.
 - [MEM-15](memory.md#mem-15), residual. Anything running in the webview can call the mutation, as it can every other.
 
 ## Model providers and what leaves the machine

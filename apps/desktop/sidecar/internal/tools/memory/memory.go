@@ -12,9 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package memory is the tool that saves and forgets the model's notes, for a
-// chat's cluster or, once the user approves, for every cluster, through the memory
-// service. The cluster and the chat are the runtime's; the model names neither.
+// Package memory is the tool that saves and forgets the model's memories, for a
+// chat's cluster or, once the user approves, for every cluster, through the
+// memory service. The cluster and the chat are the runtime's; the model names
+// neither.
 package memory
 
 import (
@@ -94,7 +95,7 @@ func (t *Tool) Prompt() string { return prompt }
 // would take it, so the user is never asked to approve a call that must fail and
 // a credential never reaches the request. A refused check is a *tools.Refusal
 // carrying the result Run would give, never a skip: a skip would change every
-// cluster's notes unasked should the store change its answer by then. A call
+// cluster's memories unasked should the store change its answer by then. A call
 // that does not parse skips, and Run refuses it.
 func (t *Tool) Approval(ctx context.Context, _ tools.Runtime, raw json.RawMessage) (tools.Approval, error) {
 	in, err := parse(raw)
@@ -145,7 +146,7 @@ var codes = []struct {
 	code string
 }{
 	{memory.ErrNotFound, "not-found"},
-	{memory.ErrUserNote, "user-note"},
+	{memory.ErrUserMemory, "user-memory"},
 	{memory.ErrFull, "full"},
 	{memory.ErrSecret, "secret"},
 	{memory.ErrClusterGone, "cluster-gone"},

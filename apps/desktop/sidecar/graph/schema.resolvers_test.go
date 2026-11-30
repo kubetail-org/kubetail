@@ -2154,7 +2154,7 @@ func TestToolCallCarriesItsSandboxActions(t *testing.T) {
 	}
 }
 
-// A memory call's action carries who the note reaches, which is what the approval
+// A memory call's action carries who the memory reaches, which is what the approval
 // request asks about.
 func TestAMessageCarriesAMemoryCallsScope(t *testing.T) {
 	srv, _, fake := newChatServerOver(t)
@@ -2441,27 +2441,27 @@ func memorySave(input string) string {
 
 // Each scope's instructions are set and read back by scope; the set answers what
 // the Get then does.
-func TestMemoryInstructionsAreSetAndReadByScope(t *testing.T) {
+func TestCustomInstructionsAreSetAndReadByScope(t *testing.T) {
 	srv := newMemoryServer(t)
 
-	assert.Equal(t, map[string]any{"memoryInstructionsGet": ""}, mutate(t, srv, `{ memoryInstructionsGet }`), "none written")
-	assert.Equal(t, map[string]any{"memoryInstructionsSet": "Keep answers brief."},
-		mutate(t, srv, `mutation { memoryInstructionsSet(text: "Keep answers brief.") }`))
-	mutate(t, srv, `mutation { memoryInstructionsSet(clusterID: "1", text: "This is production.") }`)
+	assert.Equal(t, map[string]any{"customInstructionsGet": ""}, mutate(t, srv, `{ customInstructionsGet }`), "none written")
+	assert.Equal(t, map[string]any{"customInstructionsSet": "Keep answers brief."},
+		mutate(t, srv, `mutation { customInstructionsSet(text: "Keep answers brief.") }`))
+	mutate(t, srv, `mutation { customInstructionsSet(clusterID: "1", text: "This is production.") }`)
 
-	assert.Equal(t, map[string]any{"memoryInstructionsGet": "Keep answers brief."}, mutate(t, srv, `{ memoryInstructionsGet }`))
-	assert.Equal(t, map[string]any{"memoryInstructionsGet": "This is production."}, mutate(t, srv, `{ memoryInstructionsGet(clusterID: "1") }`))
-	assert.Equal(t, map[string]any{"memoryInstructionsGet": ""}, mutate(t, srv, `{ memoryInstructionsGet(clusterID: "2") }`))
+	assert.Equal(t, map[string]any{"customInstructionsGet": "Keep answers brief."}, mutate(t, srv, `{ customInstructionsGet }`))
+	assert.Equal(t, map[string]any{"customInstructionsGet": "This is production."}, mutate(t, srv, `{ customInstructionsGet(clusterID: "1") }`))
+	assert.Equal(t, map[string]any{"customInstructionsGet": ""}, mutate(t, srv, `{ customInstructionsGet(clusterID: "2") }`))
 }
 
 // Each refusal of the instructions carries its code, which the box words.
-func TestAMemoryInstructionsRefusalCarriesItsCode(t *testing.T) {
+func TestACustomInstructionsRefusalCarriesItsCode(t *testing.T) {
 	srv := newMemoryServer(t)
 
 	for code, op := range map[string]string{
-		"KUBETAIL_MEMORY_SECRET":    `mutation { memoryInstructionsSet(text: "sk-ant-0123456789abcdefghij") }`,
-		"KUBETAIL_VALIDATION_ERROR": `mutation { memoryInstructionsSet(text: "` + strings.Repeat("a", memory.InstructionsBudget) + `") }`,
-		"KUBETAIL_RECORD_NOT_FOUND": `mutation { memoryInstructionsSet(clusterID: "gone", text: "x") }`,
+		"KUBETAIL_MEMORY_SECRET":    `mutation { customInstructionsSet(text: "sk-ant-0123456789abcdefghij") }`,
+		"KUBETAIL_VALIDATION_ERROR": `mutation { customInstructionsSet(text: "` + strings.Repeat("a", memory.CustomInstructionsBudget) + `") }`,
+		"KUBETAIL_RECORD_NOT_FOUND": `mutation { customInstructionsSet(clusterID: "gone", text: "x") }`,
 	} {
 		t.Run(code, func(t *testing.T) {
 			body, _ := json.Marshal(map[string]string{"query": op})
@@ -2471,11 +2471,11 @@ func TestAMemoryInstructionsRefusalCarriesItsCode(t *testing.T) {
 }
 
 // A store that cannot be read is an error with no code, never empty instructions.
-func TestUnreadableMemoryInstructionsAreAnError(t *testing.T) {
+func TestUnreadableCustomInstructionsAreAnError(t *testing.T) {
 	srv, db, _ := newMemoryServerOver(t)
 	require.NoError(t, db.Close())
 
-	body, _ := json.Marshal(map[string]string{"query": `{ memoryInstructionsGet }`})
+	body, _ := json.Marshal(map[string]string{"query": `{ customInstructionsGet }`})
 	raw := string(postGQL(t, srv.URL, string(body)))
 	assert.Contains(t, raw, `"errors"`)
 	assert.NotContains(t, raw, `"code":"KUBETAIL_`)

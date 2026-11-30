@@ -1306,7 +1306,7 @@ function ApprovalRequest({
       </>
     );
   } else if (memory?.op === 'forget') {
-    // A forget carries no body, and the dialog shows what the note holds.
+    // A forget carries no body, and the dialog shows what the memory holds.
     label = 'Memory forget awaiting approval';
     body = (
       <>

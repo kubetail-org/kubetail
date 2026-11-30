@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A scope's standing instructions. They save on Cmd/Ctrl+Enter or when the
-// box loses focus, never mid-edit, so a chat never reads them half-written.
+// A scope's custom instructions. They save on Cmd/Ctrl+Enter or when the box
+// loses focus, never mid-edit, so a chat never reads them half-written.
 // "Saved" shows only once the sidecar has stored them. The parent remounts
 // this on a scope switch, so text never carries over to another scope.
 import { cn } from '@kubetail/ui/lib/utils';
@@ -23,13 +23,13 @@ import type { KeyboardEvent } from 'react';
 
 import ResizeThumb from '@/assets/resize-thumb.svg?react';
 import { Textarea } from '@/components/primitives/text-entry';
-import { useMemoryInstructions } from '@/lib/memory-instructions';
+import { useCustomInstructions } from '@/lib/custom-instructions';
 
 // How long "Saved" shows after a save.
 export const SAVED_SHOWN_MS = 2000;
 
-// `clusterID` null is every cluster's instructions.
-export function MemoryInstructions({
+// `clusterID` null is every cluster's custom instructions.
+export function CustomInstructions({
   clusterID,
   description = 'How Kubetail should behave on this cluster.',
 }: {
@@ -37,7 +37,7 @@ export function MemoryInstructions({
   description?: string;
 }) {
   const id = useId();
-  const stored = useMemoryInstructions(clusterID);
+  const stored = useCustomInstructions(clusterID);
   const [text, setText] = useState('');
   // What the sidecar holds, as this box last read or wrote it.
   const [savedText, setSavedText] = useState<string | undefined>(undefined);
@@ -93,7 +93,7 @@ export function MemoryInstructions({
       <div className="flex items-end justify-between gap-3">
         <div className="flex flex-col gap-0.5">
           <label htmlFor={id} className="text-sm font-medium">
-            Instructions
+            Custom instructions
           </label>
           <p className="text-xs text-muted-foreground">{description}</p>
         </div>

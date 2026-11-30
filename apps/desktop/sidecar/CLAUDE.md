@@ -155,13 +155,13 @@ Full picture: [`docs/security-model.md`](../docs/security-model.md).
 
 ## Small services
 
-**Memory (`services/memory`): one row per note**, scoped to a cluster or every cluster. `checkNote`
-guards every write; `ScopeBudget` caps a scope. The model's writes reach only notes it wrote
-(`ErrUserNote`); the dialog's make a note the user's. The `Memory` tool asks only for `scope:
-everywhere`, after a dry check. **A note the user wrote is a request; one the model wrote is
-information.** Each scope also holds the user's instructions, one row in `memory_instructions`
-under `InstructionsBudget`, which only the dialog writes; `Section` carries every cluster's, then
-the cluster's, ahead of the notes. → [ADR](../docs/adr/2026-09-24-memory-is-rows-scoped-to-a-cluster-or-every-cluster.md),
+**Memory (`services/memory`): one row per memory**, scoped to a cluster or every cluster.
+`checkMemory` guards every write; `ScopeBudget` caps a scope. The model's writes reach only
+memories it wrote (`ErrUserMemory`); the dialog's make a memory the user's. The `Memory` tool asks
+only for `scope: everywhere`, after a dry check. **A memory the user wrote is a request; one the
+model wrote is information.** Each scope also holds the user's custom instructions, one row in
+`custom_instructions` under `CustomInstructionsBudget`, which only the dialog writes; `Section`
+carries every cluster's, then the cluster's, ahead of the memories. → [ADR](../docs/adr/2026-09-24-memory-is-rows-scoped-to-a-cluster-or-every-cluster.md),
 [security record](../docs/security/2026-09-24-memory.md).
 
 **User's variables (`services/envvars`): one row per variable**, for every cluster or one, with a

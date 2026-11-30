@@ -321,7 +321,7 @@ type FetchAction struct {
 }
 
 // MemoryAction is a call of the Memory tool as its arguments name it: Op, Name,
-// on a save the note's Body, and Scope, who the note reaches: cluster, or
+// on a save the memory's Body, and Scope, who the memory reaches: cluster, or
 // everywhere for a call that asks the user.
 type MemoryAction struct {
 	Op    string `json:"op"`

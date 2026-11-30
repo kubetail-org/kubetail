@@ -195,7 +195,7 @@ func TestTheSubagentsMessageIsTheNewestCardThenThePrompt(t *testing.T) {
 func TestTheSubagentIsOfferedEveryToolButAgentAndMemory(t *testing.T) {
 	t.Parallel()
 
-	s := startServiceWithAgent(t, testTool{name: "echo"}, kindTool{testTool{name: "notes"}, tools.ActionMemory})
+	s := startServiceWithAgent(t, testTool{name: "echo"}, kindTool{testTool{name: "memories"}, tools.ActionMemory})
 	sub := subagentFake(s, "Count the pods.")
 	fakeOf(s).SetToolCalls(agentCall("Count the pods."))
 
@@ -204,7 +204,7 @@ func TestTheSubagentIsOfferedEveryToolButAgentAndMemory(t *testing.T) {
 	awaitTasks(t, s, msg.ChatID)
 
 	parent, own := fakeOf(s).Requests()[0], sub.LastRequest()
-	assert.Equal(t, []string{agent.Name, "echo", "notes"}, offered(parent))
+	assert.Equal(t, []string{agent.Name, "echo", "memories"}, offered(parent))
 	assert.Equal(t, []string{"echo"}, offered(own))
 	assert.Equal(t, parent.NativeTools, own.NativeTools)
 	assert.NotEmpty(t, own.NativeTools)

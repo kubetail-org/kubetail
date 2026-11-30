@@ -49,7 +49,7 @@ var toolListings = []toolsettings.Listing{
 	{Name: logsview.Name, Label: "LogsView", Group: toolsettings.GroupLogs, Description: "Open a log view for you to look at."},
 	{Name: logsread.Name, Label: "LogsRead", Group: toolsettings.GroupLogs, Description: "Read a window of logs."},
 	{Name: logswatch.Name, Label: "LogsWatch", Group: toolsettings.GroupLogs, Description: "Watch logs in the background until a line matches."},
-	{Name: memory.Name, Label: "Memory", Group: toolsettings.GroupMemory, Description: "Save and edit notes kept across chats."},
+	{Name: memory.Name, Label: "Memory", Group: toolsettings.GroupMemory, Description: "Save and edit memories kept across chats."},
 	{Name: agent.Name, Label: "Agent", Group: toolsettings.GroupAgents, Description: "Hand a task to a subagent that runs in the background."},
 }
 

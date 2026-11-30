@@ -910,7 +910,7 @@
         "Default hides the trash button without giving up its space: layer opacity here, opacity-0 in code.",
         "The age is humanDuration's, as everywhere in the app: \"3d ago\", not \"3 days ago\".",
         "Editing and New draw the library Textarea at State=Focus with its effect removed: the primitive marks focus by its border alone.",
-        "The editor's box is min-h-10 (40px), so New is as tall as a saved one-line note (60px).",
+        "The editor's box is min-h-10 (40px), so New is as tall as a saved one-line memory (60px).",
         "The body is model-writable text."
       ]
     },
@@ -923,7 +923,7 @@
       },
       "code": [
         {
-          "path": "src/components/cluster/memory-instructions.tsx",
+          "path": "src/components/cluster/custom-instructions.tsx",
           "blob": "a9379b06d3b4a471aa8aefeacae9783335aaa1be"
         }
       ],
