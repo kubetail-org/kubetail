@@ -101,7 +101,7 @@ container_status_history
                 -- resource_version is the write's, etcd's revision on most clusters
 crash_loop_onsets pod_uid, name, seq, at, resource_version -- where each container's current crash loop began
 kinds           api_version, api_group, version, kind, resource, scope, is_crd, count
-containers      pod_uid, name, init, position, sidecar, image, image_id, ready, restarts, state,
+containers      pod_uid, name, init, position, sidecar, image, running_image, image_id, ready, restarts, state,
                 reason, exit_code, last_reason, last_exit_code,
                 cpu_request, cpu_limit, memory_request, memory_limit   -- cores and bytes
 selects         selector_uid, pod_uid                -- the Pods each selector matches in its namespace

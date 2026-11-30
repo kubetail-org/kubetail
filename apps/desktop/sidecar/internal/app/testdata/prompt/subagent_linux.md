@@ -157,8 +157,8 @@ container_status_history: pod_uid, name, seq, at, state, reason, exit_code, read
   resource_version
 crash_loop_onsets: pod_uid, name, seq, at, resource_version (where each container's current crash loop began)
 kinds: api_version, api_group, version, kind, resource, scope, is_crd, count
-containers: pod_uid, name, init, position, sidecar, image, image_id, container_id, ready, restarts, state, reason,
-  exit_code, last_reason, last_exit_code, last_container_id, cpu_request, cpu_limit, memory_request, memory_limit
+containers: pod_uid, name, init, position, sidecar, image, running_image, image_id, container_id, ready, restarts,
+  state, reason, exit_code, last_reason, last_exit_code, last_container_id, cpu_request, cpu_limit, memory_request, memory_limit
   (cores and bytes)
 selects: selector_uid, pod_uid (the Pods each selector matches in its namespace)
 refs: object_uid, path, to_group, to_kind, to_namespace, to_name, key, optional, to_uid, to_listed
@@ -171,7 +171,7 @@ related: object_uid, relation, related_uid (what an object depends on now: self,
 - `ready`, `total` and `restarts` are Kubetail's counts, for the kinds that have them; a workload's count replicas. `owner_uid` is the controller owner.
 - `changed_at` is when the cache last saw the object change, or first listed it. Leases, Nodes and EndpointSlices change every few seconds.
 - `events_fts` searches `reason` and `message`: `SELECT * FROM events WHERE rowid IN (SELECT rowid FROM events_fts('ImagePullBackOff'))`.
-- `containers` includes init containers (`init` 1); `sidecar` 1 is one that runs beside the others. `last_reason` and `last_exit_code` are the run before, where an OOMKilled crash shows.
+- `containers` includes init containers (`init` 1); `sidecar` 1 is one that runs beside the others. `last_reason` and `last_exit_code` are the run before, where an OOMKilled crash shows. `image` is the spec's; `running_image` is what the kubelet reports, behind `image` until the next instance starts.
 - Each `phase_history`, `condition_history` and `container_status_history` row is one change the cache saw. `at` is when the cache saw it, so the change happened by then; after a gap, changes hours apart can have `at` seconds apart. A null `phase` or `removed` 1 means it went away. Join containers on `pod_uid` and `name`.
 - In `container_status_history`, `restarts`, `last_reason` and `last_exit_code` are as they were then. `container_id` is the instance, null while waiting. `running_image` and `image_id` are what the kubelet reported, and show what ran only with a `container_id`. A tag got a new build only when two `container_id`s ran the same `running_image` with different `image_id`. If `restarts` jumps by more than one, rows are missing, and only the last restart's reason is known.
 - A history lasts 30 days and about 100 rows, and an object has one per condition type and per container. One whose phase or condition went away over 30 days ago is gone, so a missing history does not prove it never existed. A history's oldest row shows what held then, not when it began; `restarts` above 0 there means earlier restarts, which were failures only if `last_reason` or `last_exit_code` says so (`Completed` with 0 is normal). A `BackOff` event is a crash loop only if its message is about restarting a failed container, and does not date the loop.

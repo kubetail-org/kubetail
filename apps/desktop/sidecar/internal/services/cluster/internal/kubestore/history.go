@@ -30,7 +30,8 @@ func recordHistory(ctx context.Context, st stmts, row objectRow, stamp writeStam
 	if !row.Pod {
 		return nil
 	}
-	_, err := st.Exec(ctx, stmtRecordContainerStatuses, row.UID, stamp.seq, stamp.wall, row.containersJSON, rv)
+	_, err := st.Exec(ctx, stmtRecordContainerStatuses, row.UID, stamp.seq, stamp.wall, row.containersJSON, rv,
+		runningImageWriterVersion)
 	return err
 }
 

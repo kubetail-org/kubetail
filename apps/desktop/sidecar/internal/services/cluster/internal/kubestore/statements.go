@@ -230,9 +230,10 @@ var statements = []sqlstmt.Statement{
 	// with no name has no history. A container changes on its state, reason, readiness or
 	// restart count, or on a new instance or digest, which a replacement with the same count
 	// and state shows alone. A change to the spec's image shows once its instance starts.
-	// The reported image is compared against the history's newest row, since containers
-	// keeps only the spec's: the kubelet can report it after the digest, or correct it.
-	// None goes away: Kubernetes refuses a change to a Pod's containers.
+	// The reported image is compared too: the kubelet can report it after the digest, or
+	// correct it. A Pod an older build wrote has none stored, so its reported image is
+	// compared only from ?6, the first writerVersion that stores it. None goes away:
+	// Kubernetes refuses a change to a Pod's containers.
 	stmtRecordContainerStatuses: sqlstmt.OnWriter(`
 		INSERT INTO container_status_history (
 		  pod_uid, name, seq, at, state, reason, exit_code, ready, restarts,
@@ -253,9 +254,8 @@ var statements = []sqlstmt.Statement{
 		WHERE c.name IS NULL OR c.state IS NOT n.state OR c.reason IS NOT n.reason
 		   OR c.ready IS NOT n.ready OR c.restarts IS NOT n.restarts
 		   OR c.container_id IS NOT n.container_id OR c.image_id IS NOT n.image_id
-		   OR n.running_image IS NOT (
-		     SELECT h.running_image FROM container_status_history h
-		     WHERE h.pod_uid = ?1 AND h.name = n.name ORDER BY h.seq DESC LIMIT 1)`),
+		   OR (c.running_image IS NOT n.running_image
+		       AND (SELECT writer_version FROM objects WHERE uid = ?1) >= ?6)`),
 
 	// On the writer, though a read: it must see the row the same transaction is about to
 	// replace. ?2 is the new spec_hash; ?3 is 1 for a core Secret, whose stored body is read
@@ -340,14 +340,14 @@ var statements = []sqlstmt.Statement{
 	// it eighteen times. Read off one text, the extractions share SQLite's parse of it.
 	stmtInsertContainers: sqlstmt.OnWriter(`
 		INSERT INTO containers (
-			pod_uid, init, position, name, sidecar, image, image_id, container_id, ready, restarts,
-			state, reason, exit_code, last_reason, last_exit_code, last_container_id,
+			pod_uid, init, position, name, sidecar, image, running_image, image_id, container_id,
+			ready, restarts, state, reason, exit_code, last_reason, last_exit_code, last_container_id,
 			cpu_request, cpu_limit, memory_request, memory_limit
 		)
 		WITH c(v) AS MATERIALIZED (SELECT value FROM json_each(?2))
 		SELECT ?1, v ->> 'init', v ->> 'position', v ->> 'name', v ->> 'sidecar',
-			v ->> 'image', v ->> 'image_id', v ->> 'container_id', v ->> 'ready', v ->> 'restarts',
-			v ->> 'state', v ->> 'reason', v ->> 'exit_code', v ->> 'last_reason',
+			v ->> 'image', v ->> 'running_image', v ->> 'image_id', v ->> 'container_id', v ->> 'ready',
+			v ->> 'restarts', v ->> 'state', v ->> 'reason', v ->> 'exit_code', v ->> 'last_reason',
 			v ->> 'last_exit_code', v ->> 'last_container_id', v ->> 'cpu_request', v ->> 'cpu_limit',
 			v ->> 'memory_request', v ->> 'memory_limit'
 		FROM c`),

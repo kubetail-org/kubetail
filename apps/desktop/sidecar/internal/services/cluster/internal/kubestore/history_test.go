@@ -645,6 +645,31 @@ func TestAnImageUpdateShowsWithTheInstanceThatRunsIt(t *testing.T) {
 	}, rowsOf(t, s, `SELECT running_image, image_id FROM container_status_history ORDER BY seq`))
 }
 
+// A Pod an older build wrote has no running image stored. The relist that rewrites it stores
+// the image without reading its arrival as a change, and the next change to it is a row.
+func TestAPodAnOlderBuildWroteGainsItsRunningImageWithoutARow(t *testing.T) {
+	t.Parallel()
+
+	pod := func(rv, image string) *unstructured.Unstructured {
+		st := running(true, 0)
+		st["image"], st["imageID"], st["containerID"] = image, "app@sha256:a", "containerd://a"
+		return podWithStatuses("uid-1", rv, ctr{name: "app", status: st})
+	}
+	s := newTestStore(t)
+	applyAll(t, s, podKind, pod("1", "sha256:a"))
+	_, err := db(t, s).ExecContext(context.Background(), `UPDATE containers SET running_image = NULL;
+		UPDATE objects SET writer_version = ?`, runningImageWriterVersion-1)
+	require.NoError(t, err)
+
+	relist(t, s, podKind, pod("1", "sha256:a"))
+	assert.Equal(t, [][]any{{"sha256:a"}}, rowsOf(t, s, `SELECT running_image FROM containers`))
+	assert.Len(t, containerHistory(t, s, "uid-1", "app"), 1)
+
+	applyAll(t, s, podKind, pod("2", "app:1"))
+	assert.Equal(t, [][]any{{"sha256:a"}, {"app:1"}},
+		rowsOf(t, s, `SELECT running_image FROM container_status_history ORDER BY seq`))
+}
+
 // ClearKind takes everything the cache holds of the kind: its live objects, the deleted ones
 // with their bodies, and the history of both. Clearing is not a deletion, so it records
 // none. Another kind's rows stay.

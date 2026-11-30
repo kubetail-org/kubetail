@@ -585,7 +585,10 @@ func rowsJSON[T any](rows []T) (string, error) {
 // and the side tables. It is not the release's version: bump it only when that derivation
 // changes, so a relist rewrites each object whose rows an older build wrote, though its body
 // has not moved.
-const writerVersion = 1
+const writerVersion = 2
+
+// runningImageWriterVersion is the first writerVersion that stores a container's running_image.
+const runningImageWriterVersion = 2
 
 // nullIfEmpty writes NULL for an empty string, so an absent reading reads as absence
 // rather than as a value of "".

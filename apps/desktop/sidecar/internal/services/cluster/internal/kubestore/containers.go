@@ -40,8 +40,7 @@ type containerRow struct {
 	LastStartedAt  *int64 `json:"last_started_at"`
 	LastFinishedAt *int64 `json:"last_finished_at"`
 	// RunningImage is the image the instance runs, as the kubelet reports it, which lags
-	// a change to Image until the next instance starts. The history keeps it; the
-	// containers table does not.
+	// a change to Image until the next instance starts.
 	RunningImage  *string  `json:"running_image"`
 	CPURequest    *float64 `json:"cpu_request"`
 	CPULimit      *float64 `json:"cpu_limit"`
