@@ -163,7 +163,8 @@ selects: selector_uid, uid (the Pods each selector matches in its namespace)
 refs: uid, path, to_group, to_kind, to_namespace, to_name, key, optional, to_uid, to_listed
 ```
 
-- `objects` holds every kind but Events. `api_group` and `to_group` are `''` for core. A Secret's values in `body` are `[redacted]`. Read fields with `body ->> '$.spec.nodeName'`; quote a dotted key: `labels ->> '$."app.kubernetes.io/name"'`. Select fields, not whole bodies.
+- `objects` holds every kind but Events. `api_group` and `to_group` are `''` for core. Read fields with `body ->> '$.spec.nodeName'`; quote a dotted key: `labels ->> '$."app.kubernetes.io/name"'`. Select fields, not whole bodies.
+- A credential's value is never shown. In its place is a fingerprint, `[redacted-<12 hex digits>]`, a keyed hash that cannot be reversed: equal fingerprints mean the values are very likely the same, across Secrets and clusters; different ones usually mean different values. `[redacted]` (no key) and empty values say nothing. A whole `body` masks values under credential-like keys, so read fingerprints as cells: `SELECT o.name, d.key, d.value FROM objects o, json_each(o.body, '$.data') d WHERE o.kind = 'Secret' AND o.api_group = ''`.
 - `phase` is `status.phase`, null for a kind without one. A crash-looping Pod can still be `Running` or `Pending`: read its containers' `state` and `reason`.
 - `ready`, `total` and `restarts` are Kubetail's counts, for the kinds that have them; a workload's count replicas. `owner_uid` is the controller owner.
 - `changed_at` is when the cache last saw the object change, or first listed it. Leases, Nodes and EndpointSlices change every few seconds.
