@@ -36,6 +36,12 @@
   /* The data-rate sparkline's two lines: categorical slots 1 and 2, validated on --card. */
   --series-received: #2a78d6;
   --series-sent: #eb6834;
+  /* The chrome's surfaces keep one order in both themes, so each edge reads without a
+     border. The bar is darker than the sidebar and the content in light, and lighter than
+     both in dark, a slate never near black. What sits on the bar is a step lighter than it
+     (the capsules, the omnibox, the active tab) except the tab track, which is sunk into it.
+     A sidebar row's rest, hover and selected never look alike: hover is the bar's neutral
+     colour, and only selected is blue. */
   --sidebar: #f8f9fc;
   --sidebar-foreground: #414c5c;
   --sidebar-primary: #326ce5;
