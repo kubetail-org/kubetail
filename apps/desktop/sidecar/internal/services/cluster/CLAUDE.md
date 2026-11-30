@@ -148,6 +148,9 @@ One SQLite file per cache behind a refcounted `Manager`. → [ADR](../../../../d
 - Every delete logs to `deletes` first; readers apply deletes before writes. → [ADR](../../../../docs/adr/2026-08-30-write-positions-and-the-deletes-log.md).
 - Every statement is in `statements.go`, no `OnBoth`. → [ADR](../../../../docs/adr/2026-09-02-kubestore-sql-discipline.md).
 - **Every SQLite file is owner-only** (umask 0o077, `sqlitepool.OpenWriter` chmods). → [ADR](../../../../docs/adr/2026-09-02-windows-cache-files-rely-on-the-profile-acl.md).
+- **History rows are written before the object row and its side tables**: each history statement
+  finds a change by comparing with the rows those steps overwrite. A new history table needs an
+  entry in `cascadeTables`, in `ClearKind` and in the janitor's sweep. → [ADR](../../../../docs/adr/2026-11-30-record-phase-condition-and-container-history-in-place-of-a-status-summary.md).
 - One janitor per file. → [ADR](../../../../docs/adr/2026-09-02-kubestore-janitor.md).
 - `Retention.SizeLimit` caps the three files summed. → [ADR](../../../../docs/adr/2026-09-03-bound-the-cache-by-total-size.md).
 - **Side tables are written with their object, off the sanitized body.** A non-selectable selector
