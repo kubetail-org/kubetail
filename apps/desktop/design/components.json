@@ -86,7 +86,7 @@
       "figma": {
         "node": "7:248",
         "name": "HistoryNav",
-        "hash": "6d2ec21aaa228627"
+        "hash": "e2503cf80b8786d7"
       },
       "code": [
         {
@@ -100,12 +100,12 @@
       "figma": {
         "node": "7:262",
         "name": "AppBar/Actions",
-        "hash": "71a2edc39ba4a975"
+        "hash": "9e36df373cdb2daf"
       },
       "code": [
         {
           "path": "src/components/shell/app-bar/bar.tsx",
-          "blob": "637831577f61f38268b840e2c923709fa5dd7006"
+          "blob": "1918d87d1c8ecc4b5f506392350ec7af4102be45"
         }
       ]
     },
@@ -128,12 +128,12 @@
       "figma": {
         "node": "7:264",
         "name": "ContextOmnibox",
-        "hash": "b86ee3f54228543c"
+        "hash": "d6061f3861e066d9"
       },
       "code": [
         {
           "path": "src/components/shell/context-omnibox/omnibox.tsx",
-          "blob": "a64a35f1ee10ae39c4181cff42ca8853e763602e"
+          "blob": "fb85c28739c96add69c4d4ceeba76d03ae9bf7d5"
         }
       ]
     },
@@ -142,12 +142,12 @@
       "figma": {
         "node": "9:92",
         "name": "ModeTabs",
-        "hash": "263ab85ba34d8380"
+        "hash": "95b9f6992487b51d"
       },
       "code": [
         {
           "path": "src/components/shell/context-omnibox/mode-tabs.tsx",
-          "blob": "242645892779895c229e4d652f7135719f8962b8"
+          "blob": "fb9860cebb84ef9888bfc51f7c7f712a4c10f77d"
         }
       ]
     },
@@ -156,12 +156,12 @@
       "figma": {
         "node": "22:203",
         "name": "AppBar",
-        "hash": "96b79ded15be513a"
+        "hash": "360efc31ad6320fd"
       },
       "code": [
         {
           "path": "src/components/shell/app-bar/bar.tsx",
-          "blob": "637831577f61f38268b840e2c923709fa5dd7006"
+          "blob": "1918d87d1c8ecc4b5f506392350ec7af4102be45"
         }
       ]
     },
@@ -938,12 +938,12 @@
       "figma": {
         "node": "20:132",
         "name": "ChatNav/Row",
-        "hash": "5a75540c03426169"
+        "hash": "22f47a65460b9feb"
       },
       "code": [
         {
           "path": "src/components/chat/chat-nav.tsx",
-          "blob": "a435904dfbcf1a74c5a4585355c74146c9ee61bf"
+          "blob": "03b2426ac76b399fa12ac03db8195b7e6effa1db"
         }
       ]
     },
