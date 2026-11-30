@@ -97,6 +97,8 @@ type file struct {
 	// cacheID is the key the size verdict is published under, and what the janitor's log
 	// lines name.
 	cacheID int64
+	// fingerprinter is the manager's source of the fingerprinter each body is written under.
+	fingerprinter func() *Fingerprinter
 	// log is where the janitor warns: slog's default, or a capture in a test.
 	log *slog.Logger
 	db  *sqlitepool.Pool
@@ -497,7 +499,7 @@ func (s *Store) ApplyChange(ctx context.Context, k Kind, t watch.EventType, u *u
 
 // writeObject projects and upserts one object body.
 func (f *file) writeObject(ctx context.Context, st stmts, k Kind, u *unstructured.Unstructured, stamp writeStamp) error {
-	row, err := projectObject(u)
+	row, err := projectObject(u, f.fingerprinter())
 	if err != nil {
 		return err
 	}
@@ -506,7 +508,7 @@ func (f *file) writeObject(ctx context.Context, st stmts, k Kind, u *unstructure
 
 // writeEvent projects and upserts one event body.
 func (f *file) writeEvent(ctx context.Context, st stmts, u *unstructured.Unstructured, stamp writeStamp) error {
-	row, err := extractEvent(u)
+	row, err := extractEvent(u, f.fingerprinter())
 	if err != nil {
 		return err
 	}
@@ -737,7 +739,7 @@ func (r *ReplaceSession) use() (func(), error) {
 
 // writeObject lands one page item, skipping a body that will not project.
 func (r *ReplaceSession) writeObject(ctx context.Context, st stmts, u *unstructured.Unstructured, stamp writeStamp) error {
-	row, err := projectObject(u)
+	row, err := projectObject(u, r.f.fingerprinter())
 	if errors.Is(err, errUnprojectable) {
 		return nil
 	} else if err != nil { // coverage:ignore projectObject wraps every error it returns in errUnprojectable
@@ -748,7 +750,7 @@ func (r *ReplaceSession) writeObject(ctx context.Context, st stmts, u *unstructu
 
 // writeEvent is writeObject for the events table.
 func (r *ReplaceSession) writeEvent(ctx context.Context, st stmts, u *unstructured.Unstructured, stamp writeStamp) error {
-	row, err := extractEvent(u)
+	row, err := extractEvent(u, r.f.fingerprinter())
 	if errors.Is(err, errUnprojectable) {
 		return nil
 	} else if err != nil { // coverage:ignore extractEvent wraps every error it returns in errUnprojectable

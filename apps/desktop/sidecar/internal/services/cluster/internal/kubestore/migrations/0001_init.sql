@@ -48,7 +48,8 @@ INSERT INTO cluster_meta (key, value) VALUES ('seq', '0');
 -- unchanged since the mirror first listed it reads that list's time. A delete takes the row with
 -- it; the deletes table keeps the uid.
 --
--- body_hash is raw_json's SHA-256 before compression. A write whose body hashes the same
+-- body_hash is raw_json's SHA-256 before compression, fingerprints included, so a body
+-- fingerprinted under a new key is a change. A write whose body hashes the same
 -- touches only updated_at, which the relist prune reads, unless an older build derived the
 -- row: writer_version is the build's version of what a write derives from a body, these
 -- columns and the side tables. A NULL body_hash never matches.

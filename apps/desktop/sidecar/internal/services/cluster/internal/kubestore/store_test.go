@@ -17,7 +17,9 @@ package kubestore
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,17 +34,30 @@ import (
 var (
 	podKind    = Kind{APIVersion: "v1", Kind: "Pod", Resource: "pods"}
 	eventsKind = Kind{APIVersion: "v1", Kind: "Event", Resource: "events"}
+	secretKind = Kind{APIVersion: "v1", Kind: "Secret", Resource: "secrets"}
+
+	certificateKind = Kind{APIVersion: "cert-manager.io/v1", Kind: "Certificate", Resource: "certificates"}
+	datasourceKind  = Kind{APIVersion: "grafana.integreatly.org/v1beta1", Kind: "GrafanaDatasource", Resource: "grafanadatasources"}
 )
 
 // newTestStore opens one cache's store for the test's life.
-func newTestStore(t *testing.T) *Store {
+func newTestStore(t testing.TB, opts ...Option) *Store {
 	t.Helper()
-	m := NewManager(t.TempDir(), Retention{})
+	m := NewManager(t.TempDir(), Retention{}, opts...)
 	t.Cleanup(func() { require.NoError(t, m.Close()) })
 	store, err := m.OpenOrCreate(1)
 	require.NoError(t, err)
 	t.Cleanup(store.Release)
 	return store
+}
+
+// newFingerprintedTestStore is newTestStore under a manager that fingerprints under current's
+// fingerprinter, which starts as fingerprinter.
+func newFingerprintedTestStore(t *testing.T, fingerprinter *Fingerprinter) (s *Store, current *atomic.Pointer[Fingerprinter]) {
+	t.Helper()
+	current = new(atomic.Pointer[Fingerprinter])
+	current.Store(fingerprinter)
+	return newTestStore(t, WithFingerprinter(current.Load)), current
 }
 
 // pod builds a Pod body with the given uid, name and resourceVersion.
@@ -181,6 +196,19 @@ func column(rows [][]any, i int) []any {
 	for r, row := range rows {
 		out[r] = row[i]
 	}
+	return out
+}
+
+// storedBody is uid's stored body, inflated and decoded.
+func storedBody(t *testing.T, s *Store, uid string) map[string]any {
+	t.Helper()
+	var packed []byte
+	require.NoError(t, db(t, s).QueryRowContext(context.Background(),
+		`SELECT raw_json FROM objects WHERE uid = ?`, uid).Scan(&packed))
+	raw, err := decompressRaw(packed)
+	require.NoError(t, err)
+	var out map[string]any
+	require.NoError(t, json.Unmarshal(raw, &out))
 	return out
 }
 

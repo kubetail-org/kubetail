@@ -94,6 +94,9 @@ type Manager struct {
 	// body() on them.
 	queryDriver *sqlite.Driver
 	bodyCalls   atomic.Int64
+
+	// fingerprinter answers what each body's redacted values are fingerprinted under, nil for none.
+	fingerprinter func() *Fingerprinter
 }
 
 // entry is one cache's open file and the claims on it. The file pointer is what Clear
@@ -125,46 +128,58 @@ var (
 // NewManager returns a Manager rooted at dir, whose files hold what ret says. Nothing is
 // opened until OpenOrCreate. A zero Interval runs no janitor, which is what a test about
 // anything but sweeping opens with.
-func NewManager(dir string, ret Retention) *Manager {
-	return newManagerWithOptions(dir, withRetention(ret))
+func NewManager(dir string, ret Retention, opts ...Option) *Manager {
+	return newManagerWithOptions(dir, append([]Option{withRetention(ret)}, opts...)...)
 }
 
-// withRetention is what NewManager passes; the seams below are the test-only ones.
-func withRetention(ret Retention) option {
+// Option tunes NewManager. The unexported ones are test seams.
+type Option func(*Manager)
+
+// WithFingerprinter is the source of the fingerprinter a body's redacted values are
+// fingerprinted under, asked once per body. A source that answers nil, and a manager without
+// one, store redactedValue.
+func WithFingerprinter(fingerprinter func() *Fingerprinter) Option {
+	return func(m *Manager) {
+		if fingerprinter != nil {
+			m.fingerprinter = fingerprinter
+		}
+	}
+}
+
+// withRetention is what NewManager passes.
+func withRetention(ret Retention) Option {
 	return func(m *Manager) { m.retention = ret }
 }
 
-// option is a test seam, reachable only from white-box tests.
-type option func(*Manager)
-
 // withDeleteFiles substitutes the unlink both clears go through.
-func withDeleteFiles(f func(path string) error) option {
+func withDeleteFiles(f func(path string) error) Option {
 	return func(m *Manager) { m.deleteFiles = f }
 }
 
 // withCloseFile substitutes the close both clears and the last release go through.
 // Close calls it once per open file, at once.
-func withCloseFile(fn func(f *file) error) option {
+func withCloseFile(fn func(f *file) error) Option {
 	return func(m *Manager) { m.closeFile = fn }
 }
 
 // withCloseBudget shrinks how long a close waits for a connection still in use.
-func withCloseBudget(d time.Duration) option {
+func withCloseBudget(d time.Duration) Option {
 	return func(m *Manager) { m.closeBudget = d }
 }
 
 // newManagerWithOptions is NewManager plus the seams.
-func newManagerWithOptions(dir string, opts ...option) *Manager {
+func newManagerWithOptions(dir string, opts ...Option) *Manager {
 	m := &Manager{
-		dir:          dir,
-		closeBudget:  sqlitepool.CloseBudget,
-		entries:      map[int64]*entry{},
-		stale:        map[int64]*file{},
-		cacheOpenHub: conflate.New[int64, struct{}](),
-		sizeLimitHub: conflate.New[int64, struct{}](),
-		deleteFiles:  deleteStoreFiles,
-		closeFile:    (*file).close,
-		removed:      map[int64]bool{},
+		dir:           dir,
+		closeBudget:   sqlitepool.CloseBudget,
+		entries:       map[int64]*entry{},
+		stale:         map[int64]*file{},
+		cacheOpenHub:  conflate.New[int64, struct{}](),
+		sizeLimitHub:  conflate.New[int64, struct{}](),
+		deleteFiles:   deleteStoreFiles,
+		closeFile:     (*file).close,
+		removed:       map[int64]bool{},
+		fingerprinter: func() *Fingerprinter { return nil },
 	}
 	m.queryDriver = newQueryDriver(&m.bodyCalls)
 	for _, opt := range opts {
@@ -582,6 +597,7 @@ func (m *Manager) openFile(cacheID int64) (*file, error) {
 		sqlitepool.OpenQuery(m.queryDriver, path, queryPoolSize),
 		sqlitepool.OpenOwnQuery(m.queryDriver, path, queryPoolSize), set, m.sizeLimitHub.Sender(),
 		m.closeBudget)
+	f.fingerprinter = m.fingerprinter
 	f.startJanitor(m.retention)
 	return f, nil
 }
