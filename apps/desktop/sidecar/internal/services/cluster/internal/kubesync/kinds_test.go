@@ -1286,14 +1286,20 @@ func TestACacheRemovedUnderAQuietKindFailsItsReopen(t *testing.T) {
 	cluster.serveKind(podKind, true)
 	cluster.hasObjects(podKind, "10")
 	stream := cluster.streamKind(podKind)
+	// The file goes while the first open is held, so the window, which starts once the watch
+	// is up, cannot elapse and reopen from the file before it is gone. Deferred as well as
+	// released below: a held open holds the fake cluster's lock.
+	release := stream.hold()
+	defer release()
 
 	// Short, because this test is about the window elapsing.
 	svc := newSyncingService(t, cluster, func(p *pacing) { p.staleAfter = 50 * time.Millisecond })
 	syncKind(t, svc, 1, podKind)
-	awaitKindReason(t, svc, 1, podKind, ReasonWatching)
-	stream.opened.Await(t, "the watch to open")
+	stream.parked.Await(t, "the watch's open to park")
 
 	require.NoError(t, svc.storeMgr.(*kubestore.Manager).Remove(1))
+	release()
+	stream.opened.Await(t, "the watch to open")
 
 	state := awaitKindState(t, svc, 1, podKind, "the reopen to fail on the removed file", func(state KindState) bool {
 		return state.Reason == ReasonSyncFailed
