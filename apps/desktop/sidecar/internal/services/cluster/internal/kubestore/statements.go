@@ -257,9 +257,13 @@ var statements = []sqlstmt.Statement{
 	// On the writer, though a read: it must see the row the same transaction is about to
 	// replace. ?2 is the new spec_hash; ?3 is 1 for a core Secret, whose stored body is read
 	// whatever its hash, since a change to its values moves only what the cache does not store.
+	// ?4 is the new resourceVersion: under the stored one the server has not written the object,
+	// so only the cache's projection of it moved, such as a fingerprint under a new key. An
+	// empty one is unknown, and never the same.
 	stmtStoredBodyOfChangedSpec: sqlstmt.OnWriter(`
 		SELECT raw_json, api_version, kind, writer_version FROM objects
-		WHERE uid = ?1 AND (spec_hash IS NOT ?2 OR ?3)`),
+		WHERE uid = ?1 AND (spec_hash IS NOT ?2 OR ?3)
+		  AND (resource_version != ?4 OR ?4 = '')`),
 	stmtRecordSpecChange: sqlstmt.OnWriter(`
 		INSERT INTO spec_changes (uid, seq, at, relisted, changes, truncated)
 		VALUES (?, ?, ?, ?, ?, ?)`),

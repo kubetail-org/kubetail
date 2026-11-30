@@ -399,17 +399,14 @@ func TestAChangeTooLargeForARowStillLeavesOne(t *testing.T) {
 	s := newTestStore(t)
 
 	key := strings.Repeat("k", specChangesMaxBytes)
-	configMap := map[string]any{
-		"apiVersion": "v1", "kind": "ConfigMap",
-		"metadata": map[string]any{"uid": "c-1", "name": "c", "namespace": "shop", "resourceVersion": "1"},
-		"data":     map[string]any{key: "a"},
+	withKey := func(rv, value string) *unstructured.Unstructured {
+		return obj(withField(t, settings(rv, "info").Object, value, "data", key))
 	}
-	applyAll(t, s, configMapKind, obj(configMap), obj(withField(t, configMap, "b", "data", key)))
+	applyAll(t, s, configMapKind, withKey("1", "a"), withKey("2", "b"))
 
-	rows := specChanges(t, s, "c-1")
-	require.Len(t, rows, 1)
-	assert.Equal(t, "[]", rows[0].Changes)
-	assert.True(t, rows[0].Truncated)
+	row := onlySpecChange(t, s, "cm")
+	assert.Equal(t, "[]", row.Changes)
+	assert.True(t, row.Truncated)
 }
 
 // deleteDeployment deletes the Deployment changedDeployment wrote, as the watch does.
@@ -689,7 +686,7 @@ func TestARowAnOlderBuildWroteIsRewrittenWithoutAChange(t *testing.T) {
 		s := newTestStore(t)
 		relist(t, s, deploymentKind, obj(withField(t, deployment("d-1", "7", "a"), "kept", "metadata", "annotations", "derived")))
 		olderBuild(t, s)
-		relist(t, s, deploymentKind, obj(deployment("d-1", "7", "a")))
+		relist(t, s, deploymentKind, obj(deployment("d-1", "8", "a")))
 		assert.Empty(t, specChanges(t, s, "d-1"))
 	})
 }
@@ -726,4 +723,40 @@ func TestASecretsResourceVersionThatIsNotAStringIsUnknown(t *testing.T) {
 			assert.JSONEq(t, `[{"path":"$.data","redacted":true}]`, row.Changes)
 		})
 	}
+}
+
+// A new fingerprint key moves every fingerprint in the cache. Under an unchanged
+// resourceVersion the server wrote nothing, so the relist that rewrites them records no change.
+func TestANewFingerprintKeyAloneRecordsNoChange(t *testing.T) {
+	t.Parallel()
+
+	for name, from := range map[string]*Fingerprinter{"no key": nil, "another key": NewFingerprinter(otherKey())} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, current := newFingerprintedTestStore(t, from)
+			s1 := secret("s-1", "1", map[string]any{"password": "aHVudGVyMg=="})
+			c1 := certificate("c-1", "1", "hunter2")
+			relist(t, s, secretKind, s1)
+			relist(t, s, certificateKind, c1)
+
+			current.Store(NewFingerprinter(testKey()))
+			relist(t, s, secretKind, s1)
+			relist(t, s, certificateKind, c1)
+
+			assert.Equal(t, map[string]any{"password": fingerprintOf("hunter2")}, dataOf(t, s, "s-1"), "the relist rewrote the body")
+			assert.Empty(t, specChanges(t, s, "s-1"))
+			assert.Empty(t, specChanges(t, s, "c-1"))
+		})
+	}
+}
+
+// A value the server changed is recorded under the same key, its old and new fingerprints masked.
+func TestAFingerprintedValueThatChangedIsRecorded(t *testing.T) {
+	t.Parallel()
+	s, _ := newFingerprintedTestStore(t, NewFingerprinter(testKey()))
+
+	applyAll(t, s, certificateKind, certificate("c-1", "1", "hunter2"), certificate("c-1", "2", "hunter3"))
+
+	row := onlySpecChange(t, s, "c-1")
+	assert.JSONEq(t, `[{"path":"$.spec.keystores.jks.password","old":"[redacted]","new":"[redacted]"}]`, row.Changes)
 }
