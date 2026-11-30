@@ -166,7 +166,7 @@ func recordSpecChange(ctx context.Context, st stmts, k Kind, row objectRow, stam
 		// The Secret was written with its tracked part unchanged, so what changed may be what
 		// the cache does not store: a value, or a field sanitize strips. It may also be untracked
 		// metadata such as finalizers or owners.
-		d.emit(specChange{Path: "$.data", Redacted: true})
+		d.emit(&fieldPath{kind: memberStep, text: "data"}, specChange{Redacted: true})
 	}
 	_, err = st.Exec(ctx, stmtRecordSpecChange, row.UID, stamp.seq, stamp.wall,
 		nullableInt64(row.writtenAt), stamp.relisted, d.changesJSON(), d.truncated)

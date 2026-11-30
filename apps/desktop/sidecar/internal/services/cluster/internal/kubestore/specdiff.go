@@ -84,11 +84,17 @@ func (d specDiff) changesJSON() string {
 	return "[" + string(bytes.Join(d.entries, []byte(","))) + "]"
 }
 
-// emit keeps c if it fits under the row's limits, and otherwise marks the diff truncated. The
-// walk stops at the first entry that does not fit, so which are kept does not depend on their
-// sizes past it: each walker checks truncated before it emits.
-func (d *specDiff) emit(c specChange) {
+// emit keeps c at path if it fits under the row's limits, and otherwise marks the diff
+// truncated. The walk stops at the first entry that does not fit, so which are kept does not
+// depend on their sizes past it: each walker checks truncated before it emits. A path is
+// written only up to what the row has left, so a long key is not copied once it cannot fit.
+func (d *specDiff) emit(path *fieldPath, c specChange) {
 	d.found = true
+	var ok bool
+	if c.Path, ok = path.write(specChangesMaxBytes - d.size); !ok {
+		d.truncated = true
+		return
+	}
 	b := marshalJSON(c)
 	size := d.size + len(b)
 	if len(d.entries) > 0 {
@@ -117,7 +123,7 @@ func (d *specDiff) walk(path *fieldPath, old, new any) {
 		}
 	}
 	if !reflect.DeepEqual(old, new) {
-		d.emit(changeOf(path, old, new))
+		d.emit(path, changeOf(old, new))
 	}
 }
 
@@ -137,20 +143,20 @@ func (d *specDiff) walkMap(path *fieldPath, old, new map[string]any) {
 			if inOld == inNew && reflect.DeepEqual(o, n) {
 				continue
 			}
-			c := specChange{Path: at.String()}
+			var c specChange
 			if inOld {
 				c.Old = redactedJSON
 			}
 			if inNew {
 				c.New = redactedJSON
 			}
-			d.emit(c)
+			d.emit(at, c)
 		case inOld && inNew:
 			d.walk(at, o, n)
 		case inOld:
-			d.emit(removalOf(at, o))
+			d.emit(at, removalOf(o))
 		default:
-			d.emit(additionOf(at, n))
+			d.emit(at, additionOf(n))
 		}
 	}
 }
@@ -171,7 +177,7 @@ func (d *specDiff) walkList(path *fieldPath, old, new []any) {
 	case oldNamed && newNamed:
 		d.walkNamed(path, old, new, oldNames, newNames)
 	case len(old) != len(new):
-		d.emit(changeOf(path, old, new))
+		d.emit(path, changeOf(old, new))
 	default:
 		for i := range old {
 			if d.truncated {
@@ -187,17 +193,17 @@ func (d *specDiff) walkList(path *fieldPath, old, new []any) {
 func (d *specDiff) walkNamed(path *fieldPath, old, new []any, oldNames, newNames []string) {
 	oldAt, newAt := byName(old, oldNames), byName(new, newNames)
 	if !slices.Equal(namesIn(oldNames, newAt), namesIn(newNames, oldAt)) {
-		c := specChange{Path: path.String()}
+		var c specChange
 		c.OldOrder, c.OldOrderBytes = keptValue(oldNames)
 		c.NewOrder, c.NewOrderBytes = keptValue(newNames)
-		d.emit(c)
+		d.emit(path, c)
 	}
 	for _, name := range oldNames {
 		if d.truncated {
 			return
 		}
 		if _, ok := newAt[name]; !ok {
-			d.emit(removalOf(path.item(name), oldAt[name]))
+			d.emit(path.item(name), removalOf(oldAt[name]))
 		}
 	}
 	for i, name := range newNames {
@@ -208,7 +214,7 @@ func (d *specDiff) walkNamed(path *fieldPath, old, new []any, oldNames, newNames
 		if o, ok := oldAt[name]; ok {
 			d.walk(at, o, new[i])
 		} else {
-			d.emit(additionOf(at, new[i]))
+			d.emit(at, additionOf(new[i]))
 		}
 	}
 }
@@ -253,23 +259,23 @@ func namesOf(list []any) ([]string, bool) {
 }
 
 // changeOf is the entry for a field whose value went from old to new.
-func changeOf(path *fieldPath, old, new any) specChange {
-	c := specChange{Path: path.String()}
+func changeOf(old, new any) specChange {
+	var c specChange
 	c.Old, c.OldBytes = maskedValue(old)
 	c.New, c.NewBytes = maskedValue(new)
 	return c
 }
 
 // additionOf is the entry for a field added with the value new.
-func additionOf(path *fieldPath, new any) specChange {
-	c := specChange{Path: path.String()}
+func additionOf(new any) specChange {
+	var c specChange
 	c.New, c.NewBytes = maskedValue(new)
 	return c
 }
 
 // removalOf is the entry for a field removed with the value old.
-func removalOf(path *fieldPath, old any) specChange {
-	c := specChange{Path: path.String()}
+func removalOf(old any) specChange {
+	var c specChange
 	c.Old, c.OldBytes = maskedValue(old)
 	return c
 }
@@ -318,21 +324,34 @@ func (p *fieldPath) index(i int) *fieldPath {
 	return &fieldPath{parent: p, kind: indexStep, text: strconv.Itoa(i)}
 }
 
-// String is the path as SQLite writes a JSON path, from $. A named item's name is redacted as
-// pathKey redacts a key, and a \ or ] in it is escaped with a \, so its segment ends at the
-// first ] that is not.
-func (p *fieldPath) String() string {
-	if p == nil {
-		return "$"
+// write is the path as SQLite writes a JSON path, from $, and false once it passes max bytes.
+// Its steps are written root first into one buffer, and a step stops the write as soon as it
+// cannot fit. A named item's name is redacted as pathKey redacts a key, and a \ or ] in it is
+// escaped with a \, so its segment ends at the first ] that is not.
+func (p *fieldPath) write(max int) (string, bool) {
+	var steps []*fieldPath
+	for q := p; q != nil; q = q.parent {
+		steps = append(steps, q)
 	}
-	switch p.kind {
-	case memberStep:
-		return p.parent.String() + pathKey(p.text)
-	case namedItemStep:
-		return p.parent.String() + "[name=" + itemNameEscaper.Replace(safe.Redact(p.text)) + "]"
-	default:
-		return p.parent.String() + "[" + p.text + "]"
+	var b strings.Builder
+	b.WriteString("$")
+	for _, q := range slices.Backward(steps) {
+		if b.Len() > max {
+			return "", false
+		}
+		switch q.kind {
+		case memberStep:
+			b.WriteString(pathKey(q.text))
+		case namedItemStep:
+			b.WriteString("[name=" + itemNameEscaper.Replace(safe.Redact(q.text)) + "]")
+		default:
+			b.WriteString("[" + q.text + "]")
+		}
 	}
+	if b.Len() > max {
+		return "", false
+	}
+	return b.String(), true
 }
 
 // pathKey is the path segment of an object member: a key that is not a plain name is quoted,

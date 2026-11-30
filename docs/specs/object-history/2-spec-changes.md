@@ -373,7 +373,7 @@ Build these in order. After each one, the checks must pass.
 - A list of the same length without names is compared by index. A list whose length changed is one entry.
 - An added field has no `old`, and a removed one no `new`.
 - A key with a `.`, a `"` or a `\` in it is quoted in the path, and the path reads the value back from the body with `->>`. An item name with a `]` is escaped in its `[name=…]` segment.
-- A key or an item name that reads as a credential's line alone, such as `password: alpha`, is redacted in the path. Only an emitted entry's path is written and redacted, so a page of 500 Pods whose labels change writes as fast as before redaction.
+- A key or an item name that reads as a credential's line alone, such as `password: alpha`, is redacted in the path. Only an emitted entry's path is written and redacted, so a page of 500 Pods whose labels change writes as fast as before redaction. A path is written root first into one buffer and stops at the step that passes what the row has left, so a long key near the root is not copied at every level.
 - A value over the size limit is left out, with its length in `old_bytes` or `new_bytes`.
 - A diff over the entry limit keeps the limit's worth and sets `truncated`.
 - A named list loses three items with one place left under the entry limit. The entry kept is the removal of the item that came first in the old list.
