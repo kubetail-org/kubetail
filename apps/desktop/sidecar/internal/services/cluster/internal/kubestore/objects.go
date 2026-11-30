@@ -494,7 +494,7 @@ func deleteObjectRow(ctx context.Context, st stmts, uid string, stamp writeStamp
 		return err
 	}
 	if recorded == 0 {
-		_, err = st.Exec(ctx, stmtConfirmDeletedObject, uid)
+		_, err = st.Exec(ctx, stmtConfirmDeletedObject, stamp.wall, uid)
 		return err
 	}
 	for _, c := range cascadeTables {

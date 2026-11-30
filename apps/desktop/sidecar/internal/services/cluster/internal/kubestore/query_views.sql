@@ -46,6 +46,7 @@ SELECT d.uid,
        d.seq,
        d.at AS deleted_at,
        d.relisted,
+       d.confirmed_at,
        body(d.raw_json) AS body
 FROM main.deleted_objects d;
 
@@ -195,8 +196,8 @@ FROM (SELECT uid FROM main.objects UNION ALL SELECT uid FROM main.deleted_object
 -- Each object an object depends on now, by the links the cache holds today: itself, its
 -- owners, what it or a live owner names (refs), a deleted object of a name it names
 -- (ref-by-name: a candidate, since a name is reused), for a live Pod each selector that
--- selects it, and for a Pod its node, or each Node of its node name while it lived when there
--- are several or one a relist found missing (node-by-name). Distinct rows.
+-- selects it, and for a Pod its node, or each Node of its node name that may have run it when
+-- that is not certain (node-by-name). Distinct rows.
 CREATE TEMP VIEW related AS
 SELECT uid, CASE depth WHEN 0 THEN 'self' ELSE 'owner' END AS relation, owner_uid AS related_uid
 FROM owner_chain
@@ -214,18 +215,28 @@ WHERE api_group(d.api_version) = r.to_group
 UNION
 SELECT s.uid, 'selector', s.selector_uid FROM selects s
 UNION
+-- A Node of the name is a candidate while its life may overlap the Pod's: a name is given to a
+-- new Node once the old one is deleted. A deleted life ends by its deleted_objects row's at,
+-- or by its confirmed_at for a prune the watch then confirmed; a relist's prune alone leaves
+-- the end unknown, since the cluster may still have the object. A candidate is the Pod's node
+-- when it is the only one and the two lives surely overlap, each read up to the at it was last
+-- seen; otherwise each is node-by-name.
 SELECT p.uid,
-       CASE WHEN NOT EXISTS (SELECT 1 FROM main.deleted_objects WHERE uid = n.uid AND relisted = 1)
+       CASE WHEN n.created_at <= coalesce((SELECT at FROM main.deleted_objects WHERE uid = p.uid),
+                                          n.created_at)
+                 AND coalesce((SELECT at FROM main.deleted_objects WHERE uid = n.uid),
+                              p.created_at) >= p.created_at
                  AND (SELECT count(*) FROM (
                     SELECT uid, created_at FROM main.objects
                     WHERE api_version = 'v1' AND kind = 'Node' AND namespace = '' AND name = p.node_name
                     UNION ALL
                     SELECT uid, created_at FROM main.deleted_objects
                     WHERE api_version = 'v1' AND kind = 'Node' AND namespace = '' AND name = p.node_name) c
-                  WHERE c.created_at <= coalesce((SELECT CASE relisted WHEN 0 THEN at END
+                  WHERE c.created_at <= coalesce((SELECT CASE relisted WHEN 0 THEN coalesce(confirmed_at, at) END
                                                   FROM main.deleted_objects WHERE uid = p.uid), c.created_at)
-                    AND coalesce((SELECT CASE relisted WHEN 0 THEN at END
-                                  FROM main.deleted_objects WHERE uid = c.uid), p.created_at) >= p.created_at) = 1
+                    AND coalesce((SELECT CASE relisted WHEN 0 THEN coalesce(confirmed_at, at) END
+                                  FROM main.deleted_objects WHERE uid = c.uid),
+                                 p.created_at) >= p.created_at) = 1
             THEN 'node' ELSE 'node-by-name' END,
        n.uid
 FROM (SELECT uid, api_version, kind, node_name, created_at FROM main.objects
@@ -233,14 +244,10 @@ FROM (SELECT uid, api_version, kind, node_name, created_at FROM main.objects
 JOIN (SELECT uid, api_version, kind, namespace, name, created_at FROM main.objects
       UNION ALL SELECT uid, api_version, kind, namespace, name, created_at FROM main.deleted_objects) n
   ON n.api_version = 'v1' AND n.kind = 'Node' AND n.namespace = '' AND n.name = p.node_name
--- A Node of the name counts only while its life overlaps the Pod's: a name is given to a new
--- Node once the old one is deleted. A life ends at its deleted_objects row's at, unless a relist
--- found it missing: the cluster may still have it, so its end is unknown and it stays a
--- candidate. The count says whether that leaves one.
 WHERE p.api_version = 'v1' AND p.kind = 'Pod'
-  AND n.created_at <= coalesce((SELECT CASE relisted WHEN 0 THEN at END
+  AND n.created_at <= coalesce((SELECT CASE relisted WHEN 0 THEN coalesce(confirmed_at, at) END
                                 FROM main.deleted_objects WHERE uid = p.uid), n.created_at)
-  AND coalesce((SELECT CASE relisted WHEN 0 THEN at END
+  AND coalesce((SELECT CASE relisted WHEN 0 THEN coalesce(confirmed_at, at) END
                 FROM main.deleted_objects WHERE uid = n.uid), p.created_at) >= p.created_at;
 
 -- rowid is the table's, which events_fts is keyed by.

@@ -392,8 +392,10 @@ CREATE INDEX spec_changes_at      ON spec_changes(at);
 -- a relist's prune (relisted 1, which found it missing at some time since the kind was last
 -- listed). A cleared kind leaves none: clearing is not a deletion in the cluster. Events are
 -- not in objects, so they leave none either. seq is the delete's write position, from the
--- counter the histories share; at is when the cache saw the object go. owner_uid and node_name
--- are the object's columns as they stood.
+-- counter the histories share; at is when the cache saw the object go. confirmed_at is when a
+-- watch delete then confirmed a prune's row: the cluster deleted the object between at and
+-- confirmed_at. It is NULL for every other row. owner_uid and node_name are the object's
+-- columns as they stood.
 --
 -- raw_json is the last body, as objects.raw_json held it, kept only for a top-level object, one
 -- with no controller owner: a controlled object's spec is in its owner's template, and a busy
@@ -413,6 +415,7 @@ CREATE TABLE deleted_objects (
     seq         INTEGER NOT NULL,
     at          INTEGER NOT NULL,
     relisted    INTEGER NOT NULL,
+    confirmed_at INTEGER,
     raw_json    BLOB
 ) STRICT;
 CREATE INDEX deleted_objects_ns_kind_name ON deleted_objects(namespace, kind, name);

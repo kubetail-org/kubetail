@@ -221,13 +221,13 @@ One row per object that a given object depends on **now**. It reads the links th
 | `ref-by-name` | each deleted object with the API group, kind, namespace and name of a reference above |
 | `selector` | for a live Pod, each object whose selector selects it (`selects`): a Service, a NetworkPolicy, a PodDisruptionBudget, and a workload such as a Deployment or ReplicaSet, whether or not it owns the Pod |
 | `node` | for a Pod, live or deleted, the one Node of its node name whose life overlaps the Pod's |
-| `node-by-name` | each such Node, when there are several or one a relist found missing |
+| `node-by-name` | each such Node, when there are several, or when the one's overlap with the Pod is not certain |
 
 The owner walk is the `owner_chain` view, one row per step with its `depth`. The model can read it, and the prompt does not name it.
 
 **A `ref-by-name` row is a candidate.** It matches a name, and a name is reused: the deleted object may be an earlier one of that name that this object never read. The match is on the API group too, so a deleted object of another group with the same kind and name is not returned.
 
-**A Pod's node is matched by name and by life.** A Pod names its node only by name, and a name is given to a new Node once the old one is deleted: EKS names a Node after its IP address. A life runs from `created_at` to the `at` of the object's `deleted_objects` row, or to now. A row with `relisted` 1 has no known end: a relist found the object missing, and the cluster may still have it. A Node counts when its life overlaps the Pod's. One that does, with a known end or live, is `node`; several, or one with no known end, are each `node-by-name`, a candidate.
+**A Pod's node is matched by name and by life.** A Pod names its node only by name, and a name is given to a new Node once the old one is deleted: EKS names a Node after its IP address. A life runs from `created_at` to the `at` of the object's `deleted_objects` row, or to now. A row with `relisted` 1 has no known end: a relist found the object missing, and the cluster may still have it. A row the watch then confirmed ends by its `confirmed_at`: the cluster deleted the object between `at` and then. A Node counts when its life may overlap the Pod's. It is `node` when it is the only one and the two lives surely overlap, each read up to the `at` it was last seen; otherwise each is `node-by-name`, a candidate.
 
 **What the view cannot find.** Each is a real cause, and each is why the namespace query below is always run.
 
@@ -240,20 +240,22 @@ The owner walk is the `owner_chain` view, one row per step with its `depth`. The
 
 Finding what caused a problem takes two queries, always both. KubeQuery sends one SQL text and binds nothing, so each is written whole, with the object's uid in it and the onset read by a CTE.
 
-**1. Changes to what the object depends on.** Here for a Pod whose container `app` is crash-looping. `onset` is where that container's current loop began: the latest `CrashLoopBackOff` row that follows a `running` row lasting ten minutes, or that comes over fifteen minutes after the one before it. The kubelet waits at most five minutes before a restart, and starts its wait over once a container has run ten minutes. A run of ten minutes in the history therefore ends a loop, however short the wait before it. Without one, two rows of one loop are at most a ten-minute run and a five-minute wait apart, so the fifteen minutes catch a run the cache did not see. An earlier loop, or another container's, does not set the onset. A container that runs over ten minutes before each crash starts a new loop at each, as the kubelet's wait does: the onset is its latest crash. It may be later than when the loop began: the history's oldest rows are trimmed, and a gap in syncing reads as a new loop. A later onset admits more rows before it, so it misses no cause, but a change between the loop's start and the onset reads as before it.
+**1. Changes to what the object depends on.** Here for a Pod whose container `app` is crash-looping. `onset` is where that container's current loop began: the latest `CrashLoopBackOff` row that follows an instance that ran ten minutes, or that comes over fifteen minutes after the one before it. An instance's run is measured by its `container_id`, from its first `running` row to the row after its last, since a change of readiness splits one run into rows. The kubelet waits at most five minutes before a restart, and starts its wait over once a container has run ten minutes. A run of ten minutes in the history therefore ends a loop, however short the wait before it and however many rows it took. Without one, two rows of one loop are at most a ten-minute run and a five-minute wait apart, so the fifteen minutes catch a run the cache did not see. An earlier loop, or another container's, does not set the onset. A container that runs over ten minutes before each crash starts a new loop at each, as the kubelet's wait does: the onset is its latest crash. It may be later than when the loop began: the history's oldest rows are trimmed, and a gap in syncing reads as a new loop. A later onset admits more rows before it, so it misses no cause, but a change between the loop's start and the onset reads as before it.
 
 ```sql
 WITH h AS (
-  SELECT seq, at, state, reason, lead(at) OVER (ORDER BY seq) AS next_at FROM container_status_history
-  WHERE pod_uid = '0c6a…' AND name = 'app'),
+  SELECT seq, at, state, reason, container_id, lead(at) OVER (ORDER BY seq) AS next_at
+  FROM container_status_history WHERE pod_uid = '0c6a…' AND name = 'app'),
+run AS (
+  SELECT min(seq) AS seq, max(next_at) - min(at) AS ran FROM h
+  WHERE state = 'running' GROUP BY coalesce(container_id, seq)),
 loop AS (
   SELECT seq, at, at - lag(at) OVER (ORDER BY seq) AS gap, lag(seq) OVER (ORDER BY seq) AS prev_seq
   FROM h WHERE reason = 'CrashLoopBackOff'),
 onset AS (
   SELECT seq, at FROM loop
   WHERE gap IS NULL OR gap > 900000 OR EXISTS (
-    SELECT 1 FROM h WHERE h.seq > loop.prev_seq AND h.seq < loop.seq
-      AND h.state = 'running' AND h.next_at - h.at >= 600000)
+    SELECT 1 FROM run WHERE run.seq > loop.prev_seq AND run.seq < loop.seq AND run.ran >= 600000)
   ORDER BY seq DESC LIMIT 1),
 rel AS MATERIALIZED (
   SELECT related_uid, min(relation) AS relation FROM related
@@ -280,16 +282,18 @@ ORDER BY c.seq DESC, c.uid DESC
 
 ```sql
 WITH h AS (
-  SELECT seq, at, state, reason, lead(at) OVER (ORDER BY seq) AS next_at FROM container_status_history
-  WHERE pod_uid = '0c6a…' AND name = 'app'),
+  SELECT seq, at, state, reason, container_id, lead(at) OVER (ORDER BY seq) AS next_at
+  FROM container_status_history WHERE pod_uid = '0c6a…' AND name = 'app'),
+run AS (
+  SELECT min(seq) AS seq, max(next_at) - min(at) AS ran FROM h
+  WHERE state = 'running' GROUP BY coalesce(container_id, seq)),
 loop AS (
   SELECT seq, at, at - lag(at) OVER (ORDER BY seq) AS gap, lag(seq) OVER (ORDER BY seq) AS prev_seq
   FROM h WHERE reason = 'CrashLoopBackOff'),
 onset AS (
   SELECT seq, at FROM loop
   WHERE gap IS NULL OR gap > 900000 OR EXISTS (
-    SELECT 1 FROM h WHERE h.seq > loop.prev_seq AND h.seq < loop.seq
-      AND h.state = 'running' AND h.next_at - h.at >= 600000)
+    SELECT 1 FROM run WHERE run.seq > loop.prev_seq AND run.seq < loop.seq AND run.ran >= 600000)
   ORDER BY seq DESC LIMIT 1),
 found AS MATERIALIZED (
   SELECT c.uid, c.seq, c.op, c.seq > onset.seq AS after_onset
@@ -325,7 +329,7 @@ List the two views. The prompt must tell the model the following, and must not p
 - The queries look ten minutes past the onset. A cause the cache saw later than that is missed: widen the window when nothing fits.
 - `relisted` 1 means the cache found the change after a gap, when the app was closed or the connection was lost, and it can be much older than its `at`. `relisted` 0 is usually seconds old, but not always.
 - `at` is when the cache saw the change. `written_at` is a hint of when the object was last written, and may be wrong: never rule a change in or out by it.
-- `ref-by-name` in `related` matched a deleted object by name only. It may be an earlier object of that name. Say so. `node-by-name` is a Node of the Pod's node name that may have run it: say which may have.
+- `ref-by-name` in `related` matched a deleted object by name only. It may be an earlier object of that name. Say so. `node-by-name` is a Node of the Pod's node name that may have run it, one of several or the only one when the overlap is not certain: say which may have.
 - Take the onset from the history that matches the failure. With no onset row, both queries return nothing, which says nothing about what changed.
 - A container that runs over ten minutes before each crash starts a new loop at each, so the onset is its latest crash: page back for the changes before the first.
 - `op` `delete` is an object with no controller owner that the cluster deleted. `op` `left-cache` is one a relist found missing or could not read: the cluster may still have it, so it is not a change in the cluster and may be a read failure. It becomes `delete` if the watch later reports the delete. A deleted Pod of a workload is not here: read `deleted_objects` for a Pod that was evicted or deleted by hand. Its last body is in `last_body` when it was kept, and null when it was too large or has been dropped.
@@ -431,12 +435,13 @@ Each case checks that the stored row, read from the table itself, holds neither 
 - The first query, run for a Pod, returns a change to its Deployment, to a ConfigMap it mounts, to a Service that selects it and to its node.
 - A ConfigMap that the Pod, its ReplicaSet and its Deployment all name is one row of the result per change.
 - **The catch-up case, by relist.** A ConfigMap changes while the cache is not syncing, and a Pod that mounts it then fails. On reconnect the Pod's relist is written first, then the ConfigMap's. The first query returns the ConfigMap's change with `relisted` 1 and `after_onset` 1.
-- An earlier crash loop of the same container, an hour before, does not set the onset: a change between the two loops is returned as before it. Back-off rows fourteen minutes apart, a nine-minute run and a five-minute wait, are one loop. Rows sixteen minutes apart, after an eleven-minute run, are two. So are rows twelve and a half minutes apart, a thirty-second wait and a twelve-minute `running` row.
+- An earlier crash loop of the same container, an hour before, does not set the onset: a change between the two loops is returned as before it. Back-off rows fourteen minutes apart, a nine-minute run and a five-minute wait, are one loop. Rows sixteen minutes apart, after an eleven-minute run, are two. So are rows twelve and a half minutes apart, a thirty-second wait and a twelve-minute `running` row, and the same run when the container turned ready halfway, which leaves two six-minute rows of one instance.
 - A relist that changes twenty ConfigMaps writes them under one `seq`: the namespace query returns 15, and paging back from the oldest returns the other 5.
 - Six changes after the onset: the first query returns 5, and paging forward from the newest returns the sixth.
 - A diff cut to `[]` comes back from both queries with `truncated` 1.
 - For a deleted Pod, a Node created under its node name after the Pod went is not related; two Nodes of the name whose lives overlap the Pod's are each `node-by-name`.
-- A Node a relist found missing is `node-by-name` for a Pod created on its name after it went.
+- A Node a relist found missing is `node-by-name` for a Pod created on its name after it went, and stays so once the watch confirms the delete after the Pod started. A Node pruned after the Pod started is still its `node`. A Pod a relist found missing, and the only Node of its name created after it went, give `node-by-name`.
+- A confirmed prune keeps its `at` and records `confirmed_at`, the watch delete's time.
 - A live Pod's ownerReference that is not its controller is an `owner` in `related`.
 - **The catch-up case, by watch.** The Pod's failure is written, and the ConfigMap's change then arrives on its resumed watch. The first query returns it with `relisted` 0 and `after_onset` 1. The namespace query returns it too.
 - A row the cache saw more than ten minutes after the onset is not returned.
