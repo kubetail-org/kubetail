@@ -335,7 +335,7 @@ Now access the dashboard at [http://localhost:5173](http://localhost:5173). The 
 
 ### Checks
 
-[CONTRIBUTING.md](CONTRIBUTING.md) describes how to test a change and open a pull request. Each component's README has a *Checks* section (for example [dashboard/README.md](dashboard/README.md#checks)): what to run while you work, and what to run before you push. CI runs the full checks on every platform; after you push, watch the pull request's checks and fix what fails. `make vet-<area>`, `test-<area>` and `cover-<area>` check what your change reaches; `FULL=1` runs the full check, as CI does. Run one with `FULL=1` only to reproduce a CI failure: the full desktop checks and `make test-e2e` take minutes.
+[CONTRIBUTING.md](CONTRIBUTING.md) describes how to test a change and open a pull request. Each component's README has a *Checks* section (for example [dashboard/README.md](dashboard/README.md#checks)): what to run while you work, and what to run before you push. CI runs the full checks on every platform; after you push, watch the pull request's checks and fix what fails. `make vet-<area>`, `test-<area>` and `cover-<area>` check what your change reaches; `FULL=1` runs the full check, as CI does. Run several targets in one `make -j -O`, which needs GNU Make 4 or later (macOS ships 3.81); after a fresh `node_modules`, run one web or desktop target alone first. Run one with `FULL=1` only to reproduce a CI failure: the full desktop checks and `make test-e2e` take minutes.
 
 A change in one place can break another component. Also run:
 
