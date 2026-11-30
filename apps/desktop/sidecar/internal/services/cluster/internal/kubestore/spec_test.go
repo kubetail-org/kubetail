@@ -647,11 +647,16 @@ func TestASpecChangeThatCannotBeRecordedFailsTheWrite(t *testing.T) {
 func TestAnUnreadableStoredBodyIsReplacedWithoutARow(t *testing.T) {
 	t.Parallel()
 
-	notJSON, err := compressRaw([]byte(`not json`))
-	require.NoError(t, err)
+	compressed := func(body string) []byte {
+		raw, err := compressRaw([]byte(body))
+		require.NoError(t, err)
+		return raw
+	}
 	for name, raw := range map[string][]byte{
-		"not zlib": {0},
-		"not JSON": notJSON,
+		"not zlib":                {0},
+		"not JSON":                compressed(`not json`),
+		"null":                    compressed(`null`),
+		"an object and then more": compressed(`{"spec":{}} x`),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

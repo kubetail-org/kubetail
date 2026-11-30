@@ -369,7 +369,7 @@ Build these in order. After each one, the checks must pass.
 - A list of the same length without names is compared by index. A list whose length changed is one entry.
 - An added field has no `old`, and a removed one no `new`.
 - A key with a `.`, a `"` or a `\` in it is quoted in the path, and the path reads the value back from the body with `->>`. An item name with a `]` is escaped in its `[name=…]` segment.
-- A key or an item name that reads as a credential's line alone, such as `password: alpha`, is redacted in the path.
+- A key or an item name that reads as a credential's line alone, such as `password: alpha`, is redacted in the path. Only an emitted entry's path is written and redacted, so a page of 500 Pods whose labels change writes as fast as before redaction.
 - A value over the size limit is left out, with its length in `old_bytes` or `new_bytes`.
 - A diff over the entry limit keeps the limit's worth and sets `truncated`.
 - A named list loses three items with one place left under the entry limit. The entry kept is the removal of the item that came first in the old list.
@@ -400,7 +400,7 @@ Each case checks that the stored row, read from the table itself, holds neither 
 - A Secret whose owners alone changed adds the redacted entry, since its values may have changed in the same write.
 - A row an older build wrote, rewritten unchanged after a `writerVersion` bump, adds none, a Secret's included.
 - A Secret whose `resourceVersion` is missing or not a string has an unknown one: a write of it adds the redacted entry, and nothing panics.
-- A stored body that is not zlib or not JSON records no change and fails nothing; the next change is diffed against the body the write stored.
+- A stored body that is not zlib, not JSON, `null` or an object with more after it records no change and fails nothing; the next change is diffed against the body the write stored.
 
 **Deletes**
 

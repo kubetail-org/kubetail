@@ -416,9 +416,14 @@ func TestAnEmptyKeyIsQuoted(t *testing.T) {
 	assert.Equal(t, `$.data.""`, entries[0]["path"])
 }
 
-func TestDecodeBodyRefusesWhatIsNotAnObject(t *testing.T) {
+func TestDecodeBodyRefusesWhatIsNotOneObject(t *testing.T) {
 	t.Parallel()
 
-	_, err := decodeBody([]byte(`[1]`))
-	assert.Error(t, err)
+	for _, body := range []string{`[1]`, `null`, `{"spec":{}} x`, `{"spec":{}} {}`} {
+		_, err := decodeBody([]byte(body))
+		assert.Error(t, err, body)
+	}
+	got, err := decodeBody([]byte("{\"spec\":{}}\n"))
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"spec": map[string]any{}}, got)
 }
