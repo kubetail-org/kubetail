@@ -46,8 +46,9 @@ gone, and so is `AUTOINCREMENT`.
   `deleted_events_at` covers.
 - **KubeQuery's `events` view has no `rowid`.** Its `body` is looked up by `uid`, and the prompt
   reads bodies by `uid` once the rows are picked.
-- **The prompt searches with `reason = …` and `message LIKE '%…%'`**, which matches inside a word
-  and ignores ASCII case.
+- **The prompt searches with `reason = …` and `message LIKE '%…%'`.** The first matches the exact
+  text and case. `LIKE` matches inside a word and ignores the case of ASCII letters only, so the
+  prompt tells the model that an empty search is no proof the event never happened.
 
 The rest of the previous ADR holds: a table of its own, no body, the three limits and the view
 over both tables.

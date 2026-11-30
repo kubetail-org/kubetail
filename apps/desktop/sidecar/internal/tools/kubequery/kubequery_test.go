@@ -429,8 +429,11 @@ func TestTheSectionListsTheBuiltViews(t *testing.T) {
 	// sweep's, which an event can outlast between two. The example is kubestore's latestBodies.
 	assert.Contains(t, section, "WITH latest AS MATERIALIZED (SELECT uid, last_seen FROM events ORDER BY last_seen DESC LIMIT 5) SELECT uid, last_seen, body FROM events WHERE uid IN (SELECT uid FROM latest) ORDER BY last_seen DESC")
 	assert.Contains(t, section, "Each hourly history sweep")
-	// The search is a LIKE, which matches inside a word.
+	// The search is a LIKE, which matches inside a word and folds only ASCII case, and an
+	// empty search is no proof the event never happened.
 	assert.Contains(t, section, "`message LIKE '%PullBackOff%'`")
+	assert.Contains(t, section, "ignores the case of ASCII letters only")
+	assert.Contains(t, section, "try another before concluding no such event occurred")
 	assert.Contains(t, section, "a join from many objects reads every event")
 	assert.Contains(t, description, "events past their expiry")
 }
