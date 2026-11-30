@@ -266,8 +266,10 @@ var statements = []sqlstmt.Statement{
 	// ?3 the uid.
 	stmtRecordDeletedObject: recordDeleted(0, `uid = ?3`),
 	// A watch delete of an object a relist pruned, which left no objects row to record: the
-	// prune's record, its seq, at and body, stays, and now says the cluster deleted it.
-	stmtConfirmDeletedObject: sqlstmt.OnWriter(`UPDATE deleted_objects SET relisted = 0 WHERE uid = ? AND relisted = 1`),
+	// prune's record, its seq, at and body, stays, and now says the cluster deleted it by ?1.
+	// ?2 the uid.
+	stmtConfirmDeletedObject: sqlstmt.OnWriter(`
+		UPDATE deleted_objects SET relisted = 0, confirmed_at = ?1 WHERE uid = ?2 AND relisted = 1`),
 	// The prune's predicate, evaluated here alone: the prune's log and delete read the rows
 	// this writes. ?3 api_version, ?4 kind, ?5 the relist's mark.
 	stmtRecordSweptObjects: recordDeleted(1, `api_version = ?3 AND kind = ?4 AND updated_at < ?5`),

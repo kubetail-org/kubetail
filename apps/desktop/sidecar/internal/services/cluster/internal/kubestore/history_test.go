@@ -773,12 +773,16 @@ func TestAWatchDeleteConfirmsAPrune(t *testing.T) {
 	relist(t, s, podKind)
 	const record = `SELECT seq, at, raw_json FROM deleted_objects WHERE uid = 'uid-1'`
 	const relisted = `SELECT relisted FROM deleted_objects WHERE uid = 'uid-1'`
+	const confirmedAt = `SELECT confirmed_at FROM deleted_objects WHERE uid = 'uid-1'`
 	prunedRecord, prunedHistory := rowsOf(t, s, record), rowsOf(t, s, `SELECT * FROM phase_history ORDER BY seq`)
 	require.Equal(t, 1, countRows(t, s, relisted))
+	require.Equal(t, [][]any{{nil}}, rowsOf(t, s, confirmedAt))
 
+	openFileOf(t, s).now = func() int64 { return 5000 }
 	require.NoError(t, s.ApplyChange(context.Background(), podKind, watch.Deleted, templatePod("v1", "uid-1")))
 
 	assert.Zero(t, countRows(t, s, relisted))
+	assert.Equal(t, [][]any{{int64(5000)}}, rowsOf(t, s, confirmedAt))
 	assert.Equal(t, prunedRecord, rowsOf(t, s, record))
 	assert.Equal(t, prunedHistory, rowsOf(t, s, `SELECT * FROM phase_history ORDER BY seq`))
 	requireHistoryReachable(t, s)
