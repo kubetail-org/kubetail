@@ -129,7 +129,8 @@ func TestEveryViewReads(t *testing.T) {
 		"owners":      {"object_uid", "owner_uid", "controller"},
 		"ancestors":   {"object_uid", "ancestor_uid", "depth"},
 		"events": {"rowid", "uid", "involved_uid", "involved_kind", "involved_namespace", "involved_name",
-			"type", "reason", "message", "first_seen", "last_seen", "count", "body"},
+			"type", "reason", "message", "first_seen", "last_seen", "count", "reporting_controller",
+			"reporting_instance", "deleted_at", "body"},
 		"phase_history":     {"object_uid", "seq", "at", "phase", "resource_version"},
 		"conditions":        {"object_uid", "type", "status", "reason", "transitioned_at"},
 		"condition_history": {"object_uid", "type", "seq", "at", "status", "reason", "removed", "resource_version"},
@@ -213,8 +214,10 @@ WHERE d.api_version = 'v1' AND d.kind = 'Pod' AND d.deleted_at > (unixepoch() - 
 ORDER BY d.deleted_at DESC, h.name`
 	deletedPodsWarnings = `SELECT d.namespace, d.name, e.last_seen, e.reason, e.message
 FROM deleted_objects d
-JOIN events e ON e.involved_uid = d.uid AND e.type = 'Warning'
-WHERE d.api_version = 'v1' AND d.kind = 'Pod' AND d.deleted_at > (unixepoch() - 3600) * 1000
+JOIN events e ON e.involved_uid = d.uid
+WHERE e.type = 'Warning' AND e.involved_uid IN (
+  SELECT uid FROM deleted_objects
+  WHERE api_version = 'v1' AND kind = 'Pod' AND deleted_at > (unixepoch() - 3600) * 1000)
 ORDER BY d.deleted_at DESC, e.last_seen`
 )
 
@@ -242,6 +245,173 @@ func TestADeletedPodsLastStatesAndEventsAreReadable(t *testing.T) {
 	row = warnings.Rows[0]
 	row[2] = nil
 	assert.Equal(t, []any{"prod", "api-0", nil, "BackOff", "Back-off pulling image ImagePullBackOff"}, row)
+}
+
+// The events view holds the events in the cache and those that have left it, each under the id
+// it keeps for its whole life. One that has left has deleted_at, when the cache saw it go, and
+// no body.
+func TestTheEventsViewReadsALiveAndADeletedEvent(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	openFileOf(t, s).now = func() int64 { return 5000 }
+	applyAll(t, s, eventsKind, warning("ev-live"), warning("ev-gone"))
+	gone := eventID(t, s, "events", "ev-gone")
+	require.NoError(t, s.ApplyChange(context.Background(), eventsKind, watch.Deleted, warning("ev-gone")))
+
+	res := query(t, s, `SELECT rowid, uid, type, reporting_controller, reporting_instance, deleted_at,
+		body ->> '$.reason' FROM events ORDER BY uid`)
+
+	assert.Equal(t, [][]any{
+		{gone, "ev-gone", "Warning", "kubelet", "node-1", int64(5000), nil},
+		{eventID(t, s, "events", "ev-live"), "ev-live", "Warning", "kubelet", "node-1", nil, "BackOff"},
+	}, res.Rows)
+}
+
+// latestEvents is twenty events, a minute apart, the newest of them deleted.
+func latestEvents(t *testing.T) *Store {
+	t.Helper()
+	s := newTestStore(t)
+	for i := range 20 {
+		e := warning(fmt.Sprintf("ev-%02d", i))
+		e.Object["lastTimestamp"] = fmt.Sprintf("2026-08-01T00:%02d:00Z", i)
+		applyAll(t, s, eventsKind, e)
+	}
+	require.NoError(t, s.ApplyChange(context.Background(), eventsKind, watch.Deleted, warning("ev-19")))
+	return s
+}
+
+// The latest events, selected with last_seen, merge the two tables' last_seen indexes, newest
+// first. A bare NULL for a live event's deleted_at gives the two arms different affinities, and
+// SQLite then sorts both tables whole.
+func TestTheLatestEventsMergeTheTwoLastSeenIndexes(t *testing.T) {
+	t.Parallel()
+
+	s := latestEvents(t)
+	latest := `SELECT uid, last_seen FROM events ORDER BY last_seen DESC LIMIT 3`
+
+	res := query(t, s, latest)
+
+	var uids []any
+	for _, row := range res.Rows {
+		uids = append(uids, row[0])
+	}
+	assert.Equal(t, []any{"ev-19", "ev-18", "ev-17"}, uids)
+	plan := planDetails(t, queryConnOf(t, s), latest)
+	assert.Contains(t, plan, "MERGE (UNION ALL)")
+	assert.Contains(t, plan, "SCAN e USING COVERING INDEX events_last_seen")
+	assert.Contains(t, plan, "SCAN d USING INDEX deleted_events_last_seen")
+}
+
+// latestBodies is the prompt's read of the latest events' bodies, as it prints it.
+const latestBodies = `WITH latest AS MATERIALIZED (SELECT rowid, last_seen FROM events ORDER BY last_seen DESC LIMIT 5) SELECT uid, last_seen, body FROM events WHERE rowid IN (SELECT rowid FROM latest) ORDER BY last_seen DESC`
+
+// A query that orders events and selects body inflates bodies its LIMIT drops: every live one
+// when it sorts, and the head of each table when it merges. The prompt's read picks the rows
+// first, through the merged last_seen indexes, then reads their bodies by rowid: newest first,
+// inflating only the live bodies it returns. MATERIALIZED keeps last_seen in the picking query,
+// which SQLite would otherwise flatten away, sorting both tables whole.
+func TestTheLatestBodiesAreReadByRowidAfterTheirOrder(t *testing.T) {
+	t.Parallel()
+
+	s := latestEvents(t)
+	before := s.m.BodyCalls()
+
+	res := query(t, s, latestBodies)
+
+	var got [][]any
+	for _, row := range res.Rows {
+		got = append(got, []any{row[0], row[2] == nil})
+	}
+	assert.Equal(t, [][]any{{"ev-19", true}, {"ev-18", false}, {"ev-17", false}, {"ev-16", false}, {"ev-15", false}}, got)
+	assert.Equal(t, int64(4), s.m.BodyCalls()-before)
+	plan := planDetails(t, queryConnOf(t, s), latestBodies)
+	assert.Contains(t, plan, "MERGE (UNION ALL)")
+	assert.Contains(t, plan, "SCAN e USING COVERING INDEX events_last_seen")
+	assert.Contains(t, plan, "SCAN d USING COVERING INDEX deleted_events_last_seen")
+
+	before = s.m.BodyCalls()
+	res = query(t, s, strings.Replace(latestBodies, "LIMIT 5", "LIMIT 1", 1))
+	require.Len(t, res.Rows, 1)
+	assert.Equal(t, "ev-19", res.Rows[0][0])
+	assert.Zero(t, s.m.BodyCalls()-before, "the newest is a deleted event, with no body to read")
+}
+
+// The prompt's search reaches a live and a deleted event alike.
+func TestEventsFTSFindsALiveAndADeletedEvent(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, eventsKind, warning("ev-live"), warning("ev-gone"))
+	require.NoError(t, s.ApplyChange(context.Background(), eventsKind, watch.Deleted, warning("ev-gone")))
+
+	res := query(t, s, `SELECT uid, deleted_at IS NOT NULL FROM events
+		WHERE rowid IN (SELECT rowid FROM events_fts('restarting')) ORDER BY uid`)
+
+	assert.Equal(t, [][]any{{"ev-gone", int64(1)}, {"ev-live", int64(0)}}, res.Rows)
+}
+
+// Once the cluster expires a deleted Pod's events, the prompt's join still finds them.
+func TestADeletedPodJoinsItsDeletedEvents(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := populated(t)
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Deleted, owned(podKind, "pod", "api-7d9f-0", "rs")))
+	require.NoError(t, s.ApplyChange(ctx, eventsKind, watch.Deleted, obj(map[string]any{
+		"apiVersion": "v1", "kind": "Event", "metadata": map[string]any{"uid": "ev", "namespace": "prod"},
+	})))
+	require.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM events`))
+
+	res := query(t, s, deletedPodsWarnings)
+
+	require.Len(t, res.Rows, 1)
+	row := res.Rows[0]
+	row[2] = nil
+	assert.Equal(t, []any{"prod", "api-7d9f-0", nil, "BackOff", "Back-off pulling image ImagePullBackOff"}, row)
+}
+
+// Each filter the prompt asks for reaches an index on each of the view's two tables, and so do a
+// join from one deleted object and the note's read of many deleted objects' events.
+func TestTheEventsViewSearchesAnIndexOnEachTable(t *testing.T) {
+	t.Parallel()
+
+	conn := queryConnOf(t, newTestStore(t))
+	for q, want := range map[string][]string{
+		`SELECT * FROM events WHERE uid = 'ev'`: {
+			"SEARCH e USING INDEX sqlite_autoindex_events_1 (uid=?)",
+			"SEARCH d USING INDEX sqlite_autoindex_deleted_events_1 (uid=?)",
+		},
+		`SELECT * FROM events WHERE involved_uid = 'pod'`: {
+			"SEARCH e USING INDEX events_involved (involved_uid=?)",
+			"SEARCH d USING INDEX deleted_events_involved (involved_uid=?)",
+		},
+		`SELECT * FROM events WHERE involved_kind = 'Pod' AND involved_namespace = 'prod' AND involved_name = 'api-0'`: {
+			"SEARCH e USING INDEX events_kind_ns_name (involved_kind=? AND involved_ns=? AND involved_name=?)",
+			"SEARCH d USING INDEX deleted_events_kind_ns_name (involved_kind=? AND involved_ns=? AND involved_name=?)",
+		},
+		`SELECT * FROM events WHERE last_seen > 1000`: {
+			"SEARCH e USING INDEX events_last_seen (last_seen>?)",
+			"SEARCH d USING INDEX deleted_events_last_seen (last_seen>?)",
+		},
+		`SELECT * FROM events WHERE rowid IN (SELECT rowid FROM events_fts('BackOff'))`: {
+			"SEARCH e USING INTEGER PRIMARY KEY (rowid=?)",
+			"SEARCH d USING INTEGER PRIMARY KEY (rowid=?)",
+		},
+		`SELECT e.* FROM deleted_objects o JOIN events e ON e.involved_uid = o.uid WHERE o.uid = 'pod'`: {
+			"SEARCH e USING INDEX events_involved (involved_uid=?)",
+			"SEARCH d USING INDEX deleted_events_involved (involved_uid=?)",
+		},
+		deletedPodsWarnings: {
+			"SEARCH e USING INDEX events_involved (involved_uid=?)",
+			"SEARCH d USING INDEX deleted_events_involved (involved_uid=?)",
+		},
+	} {
+		plan := planDetails(t, conn, q)
+		for _, step := range want {
+			assert.Contains(t, plan, step, q)
+		}
+	}
 }
 
 // quantity() is a statement's own call, so its bounds are what keep it cheap: 16 MB of

@@ -62,8 +62,10 @@ It has no `raw_json`, `resource_version`, `write_seq` or `updated_at`, and no `r
 
 Indexes follow the reads: `(involved_uid, last_seen DESC)`,
 `(involved_kind, involved_ns, involved_name, last_seen DESC)`, `(last_seen DESC)`, `(at)`
-for the age limit, and `(seq)` twice, as partial indexes on `type = 'Warning'` and
-`type IS NOT 'Warning'`, for the two row caps.
+for the age limit, and two partial indexes for the row caps: `(seq)` on `type = 'Warning'`, and
+`(seq, id, type)` on `type IS NOT 'Warning'`. SQLite counts only an equality in an index's
+`WHERE` as covered, so the second holds `type` itself, after `id` to keep the `(seq, id)` order;
+without it the cap reads a row for each entry it steps over.
 
 ### 2. One id for an event's whole life
 
@@ -146,8 +148,8 @@ Three limits, applied by the janitor at each history sweep, after the deleted ob
   highest `id`, the events the cache wrote last: a prune does not say which went first.
 - **Age runs from `at`**, the cache's own clock. `last_seen` is the cluster's text and
   may be missing or in the future.
-- Each limit deletes in batches, a transaction each, as `trimDeletedObjectsBy` does. The batch
-  size is set by measurement in task 3: each row also deletes its index entry.
+- Each limit deletes in batches of 1,000, a statement each, until a batch comes back short. Each
+  row also deletes its index entry. *Measurements* has the cost.
 - A zero field keeps every row, as the other `Retention` fields do.
 
 `SizeLimit` still bounds the whole file.
@@ -164,28 +166,45 @@ events: rowid, uid, involved_uid, involved_kind, involved_namespace, involved_na
 
 - `rowid` is `id`.
 - `deleted_at` is null for a row of the live `events` table, and `deleted_events.at` for one of
-  `deleted_events`, as the `deleted_objects` view names its `at`.
-- `body` is null for a deleted event.
+  `deleted_events`, as the `deleted_objects` view names its `at`. The live arm's null is cast to
+  an integer: SQLite merges the two arms' indexes only while each column has one affinity in both.
+- `body` is null for a deleted event. It is looked up by `rowid` outside the union. A query that
+  selects it can still inflate rows its `LIMIT` drops, every live row when it sorts, so the
+  prompt picks the rows first and reads their bodies by `rowid`.
 - `reporting_controller` and `reporting_instance` are new to the view. They say which component
   and node reported an event, which the body said until now.
-- A filter on `rowid`, `involved_uid`, kind, namespace and name, or a `last_seen` range reaches
-  an index on each table. An `ORDER BY last_seen … LIMIT` with no such filter, or a join on
-  `involved_uid` from every row of another table, reads both tables whole, and with `body`
-  selected inflates every live event's body. The prompt asks for a filter first.
+- A filter on `rowid`, `uid`, `involved_uid`, kind, namespace and name, or a `last_seen` range
+  reaches an index on each table, and so does a join from one deleted object. An `ORDER BY
+  last_seen` merges the two `last_seen` indexes when the query selects `last_seen`. An order no
+  index holds, or a join on `involved_uid` from many rows of another table, reads both tables
+  whole. The prompt names those shapes.
 
 The prompt (`internal/tools/kubequery/prompts/kubequery.md`) gains, in its own words:
 
 > `events` holds the events in the cache now and the ones that have left it. One that has left
-> has `deleted_at`, when the cache saw it go, which after a gap can be long after the cluster
-> dropped it, and a null `body`. The cluster deletes an event once it has
-> gone unreported for its TTL, one hour by default, so a delete does not say anything happened,
-> and `kubectl get events` will usually not show the event. When the event was last reported is
-> `last_seen`, which can be null. Deleted events are kept 30 days, up to the newest 50,000
-> `Warning` events and 100,000 others, so on a busy cluster they may reach back only hours: no
-> event does not prove nothing happened. Filter by `rowid`, `involved_uid`, object or a
-> `last_seen` range before you order or join: without one a query reads every event.
+> has `deleted_at`, when the cache saw it go, and a null `body`. `deleted_at` says only when it
+> left the cache, never why, and after a gap it can be long after: the cluster deletes an event
+> once it has gone unreported for its TTL, one hour by default, and a relist removes one the
+> cache could not read, which the cluster may still have. So a delete does not say anything
+> happened, and `kubectl get events` will usually not show the event. When the event was last
+> reported is `last_seen`, which can be null. Each hourly history sweep removes the deleted
+> events 30 days past `deleted_at` and all but the newest 50,000 `Warning` events and 100,000
+> others, so between sweeps there can be older and more, and on a busy cluster they may reach
+> back only hours: no event does not prove nothing happened. A filter on an indexed column, such
+> as `rowid`, `uid`, `involved_uid`, the object or a `last_seen` range, reads only the events it
+> matches. An order no index holds reads every event: by `first_seen`, `count` or an
+> expression, or by `last_seen` when the query does not select it. A query that selects `body`
+> inflates it for rows its `LIMIT` drops, so pick the rows first and read `body` by `rowid`:
+> `WITH latest AS MATERIALIZED (SELECT rowid, last_seen FROM events ORDER BY last_seen DESC
+> LIMIT 5) SELECT uid, last_seen, body FROM events WHERE rowid IN (SELECT rowid FROM latest)
+> ORDER BY last_seen DESC`.
 
-The `deleted_objects` line keeps its "`events` on `involved_uid`" advice, which now works.
+`MATERIALIZED` keeps `last_seen` in the query that picks the rows: flattened, SQLite drops it
+and sorts both tables whole.
+
+The `deleted_objects` line no longer advises joining `events` on `involved_uid`. It reads the
+events of many deleted objects with `involved_uid IN (SELECT uid FROM deleted_objects WHERE …)`,
+which reaches both indexes, where a join from many objects reads every event.
 
 ## Measurements
 
@@ -203,11 +222,16 @@ events take about 100 MB, 5% of the 2 GiB `SizeLimit`, the share the deleted obj
 
 The same run confirmed the design: a query on the unioned view by `involved_uid`, by kind,
 namespace and name, by a `last_seen` range and by `rowid IN (… events_fts(…))` searches an index
-on each table, and `events_fts`'s `integrity-check` passes with a view as its content. Two shapes
-do not: SQLite neither merges the two tables' `last_seen` indexes under an `ORDER BY … LIMIT`
-nor pushes a join's term into the union, so each reads both tables and sorts or builds an
-automatic index. A `SELECT *` of either calls `body()` on every live event. Unused columns
-are dropped, so a query that leaves out `body` inflates none.
+on each table, and `events_fts`'s `integrity-check` passes with a view as its content. SQLite
+does not push a join's term from many rows into the union, so such a join reads both tables and
+builds an automatic index. Task 4 found that it does merge the two `last_seen` indexes under an
+`ORDER BY last_seen … LIMIT`, when the query selects `last_seen` and the arms' `deleted_at` share
+one affinity.
+
+**The limits' cost, measured.** `BenchmarkTrimDeletedEvents`, on linux/arm64, with the table at
+both caps: a run with nothing to trim takes 3 ms, and one batch of 1,000 rows past a cap 16 ms.
+A relist's prune of 20,000 events, which copies each into `deleted_events`, holds the writer
+about 0.4 s. So a batch holds the one writer about a twentieth as long as one prune.
 
 **Deletion rate, not yet measured.** What fills `deleted_events` is the events the cache sees
 deleted an hour, `Warning` and other apart. No cluster was reachable when this was written, so
@@ -258,8 +282,8 @@ Built in this order, but for task 2, which waits on a reachable cluster. Each st
    text, and say whether `AUTOINCREMENT`'s cost is worth avoiding. — Planned, waiting on a
    cluster
 3. **Bound them.** The two `Retention` fields, the three limits in `trimHistory`, the batch
-   size. Measure a batch and a 20,000-event prune under the one writer. — Planned
-4. **Show them to KubeQuery.** The `events` view and the prompt. — Planned
+   size. Measure a batch and a 20,000-event prune under the one writer. — In review, #1815
+4. **Show them to KubeQuery.** The `events` view and the prompt. — In review, #1817
 
 ## Acceptance cases
 
@@ -295,10 +319,16 @@ Task 4:
 
 - The view returns a live and a deleted event, with `deleted_at` and `body` null as stated.
 - `rowid IN (SELECT rowid FROM events_fts(…))` finds both.
-- A query by `involved_uid`, by kind, namespace and name, and by `last_seen` searches an index
-  on each table (a plan test, as `TestTheRefsViewFindsATargetByItsIndex`).
+- A query by `uid`, by `involved_uid`, by kind, namespace and name, and by `last_seen` searches an
+  index on each table (a plan test, as `TestTheRefsViewFindsATargetByItsIndex`).
 - A `deleted_objects` row joins its deleted events on `involved_uid`, and a join from one
   `deleted_objects` uid searches an index on each table.
+- The note's read of many deleted Pods' warnings, by `involved_uid IN (…)`, searches an index on
+  each table.
+- The latest events, `last_seen` selected and ordered by, merge the two `last_seen` indexes.
+- The prompt's read of the latest bodies merges the two `last_seen` indexes, returns the rows
+  newest first, and inflates only the live bodies returned, none when the newest event is a
+  deleted one.
 
 ## When it lands
 
