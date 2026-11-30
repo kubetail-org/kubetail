@@ -227,7 +227,8 @@ server will](../../../docs/adr/2026-10-17-the-cluster-proxy-reads-a-request-as-t
   JSON and `Accept-Encoding` dropped; any other response type or encoding is a 502. The body is
   rewritten as a stream, `items`/`rows` one element at a time. `redact` replaces each
   `data`/`stringData` value and every `last-applied-configuration`. **A helm release is redacted
-  inside** (`redact_helm.go`). **A failure fails closed**: a 502 before the first piece, a cut body
+  inside** (`redact_helm.go`), refused when a `manifest` or `hooks` field is spelled in another case
+  or its manifests hold more than `maxManifestDocuments` documents. **A failure fails closed**: a 502 before the first piece, a cut body
   after (a watch sends its status line at once). → [ADR: helm release Secrets pass redacted
   inside](../../../docs/adr/2026-09-28-helm-release-secrets-pass-redacted-inside.md).
 

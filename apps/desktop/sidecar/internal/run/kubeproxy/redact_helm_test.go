@@ -218,6 +218,61 @@ func TestAReleaseThatDoesNotDecodeFailsClosed(t *testing.T) {
 	}
 }
 
+// helm decodes field names in any case, so a release whose manifest or hooks,
+// or a hook's manifest, is spelled in another case fails closed: its Secrets
+// would pass unredacted.
+func TestAReleaseFieldSpelledInAnotherCaseFailsClosed(t *testing.T) {
+	secret := marshaled("kind: Secret\ndata:\n  password: aHVudGVyMg==\n")
+	for name, release := range map[string]string{
+		"Manifest":                    `{"Manifest":` + secret + `}`,
+		"MANIFEST":                    `{"MANIFEST":` + secret + `}`,
+		"Manifest beside manifest":    `{"manifest":"","Manifest":` + secret + `}`,
+		"Hooks":                       `{"Hooks":[{"manifest":` + secret + `}]}`,
+		"HOOKS":                       `{"HOOKS":[{"manifest":` + secret + `}]}`,
+		"Hooks beside hooks":          `{"hooks":[],"Hooks":[{"manifest":` + secret + `}]}`,
+		"a hook's Manifest":           `{"hooks":[{"Manifest":` + secret + `}]}`,
+		"a hook's MANIFEST":           `{"hooks":[{"MANIFEST":` + secret + `}]}`,
+		"a hook's Manifest, the last": `{"hooks":[{"manifest":""},{"manifest":"","mANIFEST":` + secret + `}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := redactRelease(releaseValue(t, release, true))
+			assert.ErrorIs(t, err, errUnredactable)
+		})
+	}
+}
+
+// documents is a manifest of n documents.
+func documents(n int) string {
+	return "a: 1" + strings.Repeat("\n---\na: 1", n-1)
+}
+
+// A release whose manifest and hooks' manifests together hold more documents
+// than the budget fails closed; one at the budget is redacted.
+func TestAReleasePastTheDocumentBudgetFailsClosed(t *testing.T) {
+	release := func(manifest string, hooks ...string) string {
+		for i, hook := range hooks {
+			hooks[i] = `{"manifest":` + marshaled(hook) + `}`
+		}
+		return releaseValue(t, `{"manifest":`+marshaled(manifest)+`,"hooks":[`+strings.Join(hooks, ",")+`]}`, true)
+	}
+
+	_, err := redactRelease(release(documents(maxManifestDocuments-2), documents(1), documents(1)))
+	require.NoError(t, err)
+
+	for name, value := range map[string]string{
+		"in the manifest":               release(documents(maxManifestDocuments + 1)),
+		"in blank documents":            release(strings.Repeat("\n---", 2*maxManifestDocuments)),
+		"across the manifest and hook":  release(documents(maxManifestDocuments), documents(1)),
+		"across the hooks":              release(documents(1), documents(maxManifestDocuments-1), documents(1)),
+		"in a hook after a full budget": release(documents(maxManifestDocuments), ""),
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := redactRelease(value)
+			assert.ErrorIs(t, err, errUnredactable)
+		})
+	}
+}
+
 // A release that inflates past the limit fails closed; one at it inflates.
 func TestAReleasePastTheLimitFailsClosed(t *testing.T) {
 	const size = 1 << 10

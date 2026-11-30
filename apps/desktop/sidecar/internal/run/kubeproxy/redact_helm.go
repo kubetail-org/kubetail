@@ -135,9 +135,13 @@ func scalarsRedacted(v any) any {
 }
 
 // redactManifests redacts the Secrets in the release's manifest and in each
-// hook's.
+// hook's. The manifests together hold at most maxManifestDocuments documents.
 func redactManifests(release map[string]json.RawMessage) error {
-	if err := redactManifestField(release); err != nil {
+	budget := maxManifestDocuments
+	if err := redactManifestField(release, &budget); err != nil {
+		return err
+	}
+	if err := checkSpelling(release, "hooks"); err != nil {
 		return err
 	}
 	raw, ok := release["hooks"]
@@ -152,7 +156,7 @@ func redactManifests(release map[string]json.RawMessage) error {
 		if hook == nil {
 			return fmt.Errorf("%w: a release hook that is not an object", errUnredactable)
 		}
-		if err := redactManifestField(hook); err != nil {
+		if err := redactManifestField(hook, &budget); err != nil {
 			return err
 		}
 	}
@@ -160,8 +164,23 @@ func redactManifests(release map[string]json.RawMessage) error {
 	return nil
 }
 
-// redactManifestField redacts the Secrets in obj's manifest, a string or null.
-func redactManifestField(obj map[string]json.RawMessage) error {
+// checkSpelling refuses an obj holding name in another case: helm decodes
+// field names in any case, so it would read a field the redaction skipped.
+func checkSpelling(obj map[string]json.RawMessage, name string) error {
+	for key := range obj {
+		if key != name && strings.EqualFold(key, name) {
+			return fmt.Errorf("%w: a release field spelled %q", errUnredactable, key)
+		}
+	}
+	return nil
+}
+
+// redactManifestField redacts the Secrets in obj's manifest, a string or
+// null, spending budget.
+func redactManifestField(obj map[string]json.RawMessage, budget *int) error {
+	if err := checkSpelling(obj, "manifest"); err != nil {
+		return err
+	}
 	raw, ok := obj["manifest"]
 	if !ok {
 		return nil
@@ -173,7 +192,7 @@ func redactManifestField(obj map[string]json.RawMessage) error {
 	if manifest == nil {
 		return nil
 	}
-	redacted, err := redactManifest(*manifest)
+	redacted, err := redactManifest(*manifest, budget)
 	if err != nil {
 		return err
 	}
@@ -187,26 +206,29 @@ func redactManifestField(obj map[string]json.RawMessage) error {
 var manifestSeparator = regexp.MustCompile(`(?:^|\s*\n)---\s*`)
 
 // redactManifest is manifest with the values of every Secret in it redacted.
-// The separators and every document holding no Secret keep their bytes.
-func redactManifest(manifest string) (string, error) {
+// The separators and every document holding no Secret keep their bytes. Each
+// document, blank or not, spends one of budget, and a manifest past it is
+// refused before any document is read.
+func redactManifest(manifest string, budget *int) (string, error) {
+	separators := manifestSeparator.FindAllStringIndex(manifest, *budget)
+	if *budget -= len(separators) + 1; *budget < 0 {
+		return "", fmt.Errorf("%w: a release past %d manifest documents", errUnredactable, maxManifestDocuments)
+	}
 	var out strings.Builder
 	start := 0
-	emit := func(end int) error {
-		// helm's separator can end on the line a document starts on.
-		midLine := start > 0 && manifest[start-1] != '\n'
-		doc, err := redactDocument(manifest[start:end], midLine)
-		out.WriteString(doc)
-		return err
-	}
-	for _, sep := range manifestSeparator.FindAllStringIndex(manifest, -1) {
-		if err := emit(sep[0]); err != nil {
-			return "", err
+	for _, sep := range append(separators, []int{len(manifest), len(manifest)}) {
+		doc := manifest[start:sep[0]]
+		if strings.TrimSpace(doc) != "" {
+			// helm's separator can end on the line a document starts on.
+			midLine := start > 0 && manifest[start-1] != '\n'
+			var err error
+			if doc, err = redactDocument(doc, midLine); err != nil {
+				return "", err
+			}
 		}
+		out.WriteString(doc)
 		out.WriteString(manifest[sep[0]:sep[1]])
 		start = sep[1]
-	}
-	if err := emit(len(manifest)); err != nil {
-		return "", err
 	}
 	return out.String(), nil
 }
