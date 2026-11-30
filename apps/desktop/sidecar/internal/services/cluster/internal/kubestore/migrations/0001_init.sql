@@ -449,8 +449,8 @@ CREATE INDEX deleted_objects_kind_seq     ON deleted_objects(api_version, kind, 
 -- retention sweep. An event logs under the fixed ('v1', 'Event') the count
 -- triggers use, since the events table has no api_version of its own.
 --
--- The janitor trims by age and records how far per kind, so a cursor at or below
--- its kind's mark can no longer be trusted to have seen every delete above it.
+-- The janitor trims by age and records how far per kind, its trimmed_through, so
+-- a cursor at or below it can no longer be trusted to have seen every delete above it.
 CREATE TABLE deletes (
     seq          INTEGER NOT NULL,
     api_version  TEXT NOT NULL,
