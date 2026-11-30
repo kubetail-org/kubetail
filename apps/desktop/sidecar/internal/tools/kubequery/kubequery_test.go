@@ -258,7 +258,8 @@ func TestEveryTextCellIsRedacted(t *testing.T) {
 }
 
 // A credential in a spec change reaches the model by no query: the rows a real store answers,
-// run through the tool, hold neither value, whole or picked out of an entry.
+// run through the tool, hold neither value, whole or picked out of an entry, nor in a path,
+// where a key that reads as a credential's line alone is no longer at a line's start.
 func TestASpecChangesCredentialsReachNoAnswer(t *testing.T) {
 	store := clustertest.NewStore(t)
 	for _, password := range []string{"alpha", "bravo"} {
@@ -273,8 +274,9 @@ func TestASpecChangesCredentialsReachNoAnswer(t *testing.T) {
 		})
 		store.Apply(t, map[string]any{
 			"apiVersion": "v1", "kind": "ConfigMap",
-			"metadata": map[string]any{"uid": "cm", "name": "settings", "namespace": "shop"},
-			"data":     map[string]any{"password": password},
+			"metadata": map[string]any{"uid": "cm", "name": "settings", "namespace": "shop",
+				"annotations": map[string]any{"password: " + password: "set"}},
+			"data": map[string]any{"password": password},
 		})
 		store.Apply(t, map[string]any{
 			"apiVersion": "v1", "kind": "Secret",

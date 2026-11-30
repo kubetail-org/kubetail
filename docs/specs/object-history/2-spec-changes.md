@@ -369,6 +369,7 @@ Each case checks that the stored row, read from the table itself, holds neither 
 - A value is left out for size by its masked length, not its original one.
 - An env var named `LOG_LEVEL` keeps its `old` and `new`.
 - `safe.RedactJSON`'s own tests pass unchanged on the shared rules.
+- A key or an item name that reads as a credential's line alone, such as `password: alpha`, is redacted in the path.
 
 **Secrets**
 
