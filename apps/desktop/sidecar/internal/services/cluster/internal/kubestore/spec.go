@@ -122,19 +122,19 @@ func writeMember(w io.Writer, more bool, key, value []byte) {
 }
 
 // recordSpecChange adds a spec_changes row when the write changes the object's tracked part,
-// diffing the stored body against row's. It reads the stored body only when the stored hash
-// differs from row's, or for a core Secret: the hash is a shortcut, and a row is written when
-// the diff found a change, never because the hash differs. It must run before the write that
-// replaces the stored row.
+// diffing the stored body against row's. It reads the stored body only when the server wrote the
+// object since and the stored hash differs from row's, or for a core Secret: the hash is a
+// shortcut, and a row is written when the diff found a change, never because the hash differs.
+// It must run before the write that replaces the stored row.
 func recordSpecChange(ctx context.Context, st stmts, k Kind, row objectRow, stamp writeStamp) error {
 	var raw []byte
 	var apiVersion, kind string
 	var version int
-	err := st.QueryRow(ctx, stmtStoredBodyOfChangedSpec, row.UID, row.specHash, row.secret).
+	err := st.QueryRow(ctx, stmtStoredBodyOfChangedSpec, row.UID, row.specHash, row.secret, row.ResourceVersion).
 		Scan(&raw, &apiVersion, &kind, &version)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		// A new object, or a tracked part that did not move.
+		// A new object, a tracked part that did not move, or a resourceVersion that did not.
 		return nil
 	case err != nil: // coverage:ignore the touch read objects by the same key a statement before, in this transaction
 		return err
@@ -159,7 +159,7 @@ func recordSpecChange(ctx context.Context, st stmts, k Kind, row objectRow, stam
 	}
 	d := diffSpecs(trackedPart(storedBody), trackedPart(newBody))
 	if !d.found {
-		if !row.secret || sameResourceVersion(storedBody, newBody) {
+		if !row.secret {
 			return nil
 		}
 		// The Secret was written with its tracked part unchanged, so what changed may be what
@@ -179,19 +179,6 @@ func storedBodyOf(raw []byte) (map[string]any, error) {
 		return nil, err
 	}
 	return decodeBody(stored)
-}
-
-// sameResourceVersion reports whether a and b carry the same resourceVersion. One that is
-// missing or not a string is unknown, and never the same.
-func sameResourceVersion(a, b map[string]any) bool {
-	av, bv := resourceVersionOf(a), resourceVersionOf(b)
-	return av != "" && av == bv
-}
-
-func resourceVersionOf(body map[string]any) string {
-	meta, _ := body["metadata"].(map[string]any)
-	rv, _ := meta["resourceVersion"].(string)
-	return rv
 }
 
 // isCoreSecret reports a core Secret, whose values the cache does not store.

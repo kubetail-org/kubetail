@@ -76,15 +76,13 @@ The cache file holds cluster data in the clear by decision, and a diff entry mas
 
 ### Secrets
 
-A Secret's values are stored as `[redacted]`, so a changed value shows in no diff. The cache still records that it happened.
+A Secret's values are stored as fingerprints, or as the bare `[redacted]` when the install has no fingerprint key. Under a key, a changed value is an entry at its key, with `old` and `new` masked as `[redacted]`. Without one, a changed value shows in no diff, and the cache still records that it happened.
 
-When a core Secret is written with a new `metadata.resourceVersion` and an unchanged tracked part, the change may have been to a value, which the cache does not store. A row is written with one entry: `{"path": "$.data", "redacted": true}`.
+When a core Secret is written with a new `metadata.resourceVersion` and an unchanged tracked part, the change may have been to a value the cache could not compare. A row is written with one entry: `{"path": "$.data", "redacted": true}`.
 
 This can be wrong in both directions. A write that changes only untracked metadata, such as `managedFields`, finalizers or owners, reads the same. A write that changes a value and a label or annotation together shows the label or annotation alone. The prompt says a redacted entry means the values *may* have changed.
 
 It applies to core Secrets only. Other kinds with a redacted field have a status, whose updates move the `resourceVersion` all the time.
-
-No digest of a Secret's value is stored. The cache file holds nothing derived from a credential.
 
 ### Creates and deletes
 
@@ -139,15 +137,17 @@ The table has no key: rows are only appended and trimmed.
 `insertObjectRow` first checks whether the stored body is the same, and stops if it is. That does not change. A write that gets past it does one more thing, before the object row is written:
 
 1. Take the new tracked part's hash, computed with the body.
-2. Read the stored body, but only if the stored `spec_hash` differs or the object is a core Secret:
+2. Read the stored body, but only if the stored `spec_hash` differs or the object is a core Secret, and the `resourceVersion` moved or is unknown:
 
    ```sql
-   -- stmtStoredBodyOfChangedSpec: ?1 uid, ?2 the new spec_hash, ?3 1 for a core Secret
+   -- stmtStoredBodyOfChangedSpec: ?1 uid, ?2 the new spec_hash, ?3 1 for a core Secret,
+   -- ?4 the new resourceVersion
    SELECT raw_json, api_version, kind, writer_version FROM objects
    WHERE uid = ?1 AND (spec_hash IS NOT ?2 OR ?3)
+     AND (resource_version != ?4 OR ?4 = '')
    ```
 
-3. No row back: the object is new, or its tracked part did not move. Record nothing.
+3. No row back: the object is new, its tracked part did not move, or the server has not written it since. Record nothing. An unchanged `resourceVersion` with a changed body means only the cache's projection moved: a redacted value fingerprinted under a new key.
 4. A row back: if the identity moved, or an older build wrote the row (its `writer_version` is not this build's), record nothing: an older build can derive a different body from the same object, and a `writerVersion` bump rewrites every object. Otherwise diff the stored body's tracked part against the new one, and insert a `spec_changes` row if the diff found a change.
 
 The hash is only a shortcut. A row is written when the diff found a change, never because the hash differs. A diff that found one and lost every entry to the size limits still writes its row.
@@ -314,6 +314,7 @@ Each case checks that the stored row, read from the table itself, holds neither 
 - A Secret whose owners alone changed adds the redacted entry, since its values may have changed in the same write.
 - A row an older build wrote, rewritten unchanged after a `writerVersion` bump, adds none, a Secret's included.
 - A Secret whose `resourceVersion` is missing or not a string has an unknown one: a write of it adds the redacted entry, and nothing panics.
+- A relist under a new fingerprint key, of objects whose `resourceVersion` did not move, adds none.
 - A stored body that is not zlib, not JSON, `null` or an object with more after it records no change and fails nothing; the next change is diffed against the body the write stored.
 
 **Deletes**
@@ -390,7 +391,6 @@ Each case checks that the stored row, read from the table itself, holds neither 
 - Rebuilding an object's whole spec as it was at a past time.
 - A row for a created object.
 - Showing changes in the dashboard.
-- A digest of a Secret's values.
 - Using `managedFields` to say which manager made a change, or when each field was written.
 - What an object depended on at a past time. `related` reads today's links.
 - A `relisted` flag on the status histories.
@@ -399,7 +399,7 @@ Each case checks that the stored row, read from the table itself, holds neither 
 
 The landing PR does the following for this step.
 
-- **Writes a new ADR** in `apps/desktop/docs/adr/`. It records why a spec change is saved as a diff and not as a snapshot or a generation, what the tracked part is and why labels and annotations are in it, why a list is compared by name, why no create or delete row is written, how a Secret's change is found without a digest, why a diff's values are masked when they are written though the cache otherwise holds cluster data in the clear, why `seq` does not order rows across objects and a change seen past the onset stays a suspect, what `relisted` marks, why a crash loop's onset is read off the kubelet's times, why the prompt gives rules and no query, why `related` reads today's links, and why the table has no newest-row rule.
+- **Writes a new ADR** in `apps/desktop/docs/adr/`. It records why a spec change is saved as a diff and not as a snapshot or a generation, what the tracked part is and why labels and annotations are in it, why a list is compared by name, why no create or delete row is written, how a Secret's change is found without its values, why a diff's values are masked when they are written though the cache otherwise holds cluster data in the clear, why `seq` does not order rows across objects and a change seen past the onset stays a suspect, what `relisted` marks, why a crash loop's onset is read off the kubelet's times, why the prompt gives rules and no query, why `related` reads today's links, and why the table has no newest-row rule.
 - **Updates `apps/desktop/sidecar/internal/services/cluster/CLAUDE.md`**, in *The store*: a spec change is recorded before the object row is written, and a diff's values are masked there by `safe`'s rules. If the guide goes over its byte budget, raise the budget and say why in the commit.
 - **Updates the security model** (`apps/desktop/docs/security-model/`): the row for what KubeQuery shows the model gains the diff's masking and the test that pins it, and a review record goes in `apps/desktop/docs/security/`.
 - **Updates `apps/desktop/sidecar/internal/tools/CLAUDE.md`** if it states how KubeQuery's cells are redacted: a diff entry is masked at write time.
