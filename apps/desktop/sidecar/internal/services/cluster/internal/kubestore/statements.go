@@ -127,6 +127,9 @@ const (
 	stmtTrimDeletedObjectsByAge
 	stmtTrimDeletedObjectsByCount
 	stmtTrimDeletedBodies
+	stmtTrimDeletedEventsByAge
+	stmtTrimDeletedWarningEventsByCount
+	stmtTrimDeletedOtherEventsByCount
 	stmtTrimDeletes
 	stmtSelectMeta
 	stmtCountKind
@@ -515,6 +518,12 @@ var statements = []sqlstmt.Statement{
 		    FROM deleted_objects WHERE raw_json IS NOT NULL)
 		  WHERE kept > ?1 ORDER BY seq, uid LIMIT ?2)`),
 
+	stmtTrimDeletedEventsByAge: sqlstmt.OnWriter(`
+		DELETE FROM deleted_events WHERE id IN (
+		  SELECT id FROM deleted_events WHERE at < ?1 LIMIT ?2)`),
+	stmtTrimDeletedWarningEventsByCount: deletedEventsCountLimit(`type = 'Warning'`),
+	stmtTrimDeletedOtherEventsByCount:   deletedEventsCountLimit(`type IS NOT 'Warning'`),
+
 	stmtSelectMeta: sqlstmt.OnReader(`SELECT value FROM cluster_meta WHERE key = ?`),
 	stmtCountKind:  sqlstmt.OnReader(`SELECT count FROM kind_counts WHERE api_version=? AND kind=?`),
 	// The kind catalog with each kind's count. ?1 is a namespace: empty reads every
@@ -606,6 +615,19 @@ func recordDeletedEvents(where string) sqlstmt.Statement {
 		SELECT id, uid, name, involved_uid, involved_kind, involved_ns, involved_name, type, reason, message,
 		       first_seen, last_seen, count, reporting_controller, reporting_instance, ?1, ?2
 		FROM events WHERE ` + where)
+}
+
+// deletedEventsCountLimit deletes the oldest ?2 of the deleted events where selects past the
+// newest ?1, by seq, id breaking a tie: a prune records its events at one seq. Each batch finds
+// its cutoff in its own statement, as the deleted objects' count limit does.
+func deletedEventsCountLimit(where string) sqlstmt.Statement {
+	return sqlstmt.OnWriter(`
+		DELETE FROM deleted_events WHERE id IN (
+		  SELECT id FROM deleted_events
+		  WHERE ` + where + ` AND (seq, id) <= (
+		    SELECT seq, id FROM deleted_events WHERE ` + where + `
+		    ORDER BY seq DESC, id DESC LIMIT 1 OFFSET ?1)
+		  ORDER BY seq, id LIMIT ?2)`)
 }
 
 // historyAgeLimit deletes the rows of table older than ?1 but the newest of each history,
