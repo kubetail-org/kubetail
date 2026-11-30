@@ -31,14 +31,13 @@ import (
 const vacuumPagesPerSweep = 2048
 
 // Retention is what the janitor's own tables hold. Live events are absent on purpose: their
-// retention is the server's, mirrored by the relist's prune. Nothing here bounds deleted_events
-// yet but SizeLimit.
+// retention is the server's, mirrored by the relist's prune.
 type Retention struct {
 	// HistoryTTL is how long a row of a history is kept. The newest row of a phase,
 	// condition or container history is kept however old it is, unless it records that
 	// the phase or condition went away: then the whole history goes. A spec change keeps
 	// no newest row. A deleted object is kept as long, from its delete, and its history
-	// goes with it. Zero keeps every row.
+	// goes with it. A deleted event is kept as long, from its delete. Zero keeps every row.
 	HistoryTTL time.Duration
 	// HistoryMaxRows is how many rows each history keeps, newest first, so a container that
 	// crash-loops for weeks cannot fill the cache. Zero keeps every row.
@@ -46,13 +45,20 @@ type Retention struct {
 	// DeletedObjectsMax is how many deleted objects are kept, newest by position, each with
 	// its history. Zero keeps every one.
 	DeletedObjectsMax int
+	// DeletedWarningEventsMax is how many deleted Warning events are kept, newest by position.
+	// Zero keeps every one.
+	DeletedWarningEventsMax int
+	// DeletedOtherEventsMax is how many other deleted events are kept, newest by position, apart
+	// from the Warning ones so a burst of Normal events cannot push those out. Zero keeps every
+	// one.
+	DeletedOtherEventsMax int
 	// DeletedBodiesMaxBytes caps the deleted objects' kept bodies summed, by their compressed
 	// size: past it the oldest bodies go and their rows stay. Between runs the sum can pass
 	// it. Zero keeps every body.
 	DeletedBodiesMaxBytes int64
-	// HistorySweepInterval is how often the history and deleted-object limits run. They read
-	// far more than they delete, on the cache's one write connection. Zero runs them on every
-	// tick.
+	// HistorySweepInterval is how often the history, deleted-object and deleted-event limits
+	// run. They read far more than they delete, on the cache's one write connection. Zero runs
+	// them on every tick.
 	HistorySweepInterval time.Duration
 	// DeletesTTL caps the deletes log. By age rather than by count, because what it
 	// bounds is how stale a reader's cursor may be before it has to diff again. The trim
@@ -77,10 +83,13 @@ var DefaultRetention = Retention{
 	HistoryMaxRows:        100,
 	DeletedObjectsMax:     13_000,
 	DeletedBodiesMaxBytes: 64 << 20,
-	HistorySweepInterval:  time.Hour,
-	DeletesTTL:            time.Hour,
-	Interval:              5 * time.Minute,
-	SizeLimit:             2 * gib,
+	// Provisional, from the size budget alone: about 100 MB at the measured 675 bytes a row.
+	DeletedWarningEventsMax: 50_000,
+	DeletedOtherEventsMax:   100_000,
+	HistorySweepInterval:    time.Hour,
+	DeletesTTL:              time.Hour,
+	Interval:                5 * time.Minute,
+	SizeLimit:               2 * gib,
 }
 
 // runJanitor sweeps until ctx is cancelled; a sweep that fails is retried by the next one.
@@ -157,12 +166,13 @@ type historyBatch struct{ rows, histories int }
 // historyBatches is the production setting.
 var historyBatches = historyBatch{rows: 2000, histories: 50}
 
-// trimHistory applies the limits on deleted objects, then the age, end and row limits to every
-// history table, each on its own so one that fails leaves the others to run. The age and row
-// limits run in batches; the end limit sees about one row per ended history, and is one
-// statement.
+// trimHistory applies the limits on deleted objects and deleted events, then the age, end and
+// row limits to every history table, each on its own so one that fails leaves the others to run.
+// The age and row limits run in batches; the end limit sees about one row per ended history,
+// and is one statement.
 func trimHistory(ctx context.Context, f *file, ret Retention, batch historyBatch) {
 	trimDeletedObjects(ctx, f, ret, deletedObjectsBatch)
+	trimDeletedEvents(ctx, f, ret, deletedEventsBatch)
 	cutoff := time.Now().Add(-ret.HistoryTTL).UnixMilli()
 	for _, h := range historyTables {
 		if ret.HistoryTTL > 0 {
@@ -306,19 +316,9 @@ func trimDeletedObjects(ctx context.Context, f *file, ret Retention, batch int) 
 		}
 	}
 	if ret.DeletedBodiesMaxBytes > 0 {
-		if err := trimDeletedBodies(ctx, f, ret.DeletedBodiesMaxBytes, batch); err != nil {
+		// A batch at a time: a budget far exceeded would otherwise free a GiB under the one writer.
+		if err := execInBatches(ctx, f, batch, stmtTrimDeletedBodies, ret.DeletedBodiesMaxBytes); err != nil {
 			warn(ctx, f, "kubestore: deleted_objects body limit failed", err)
-		}
-	}
-}
-
-// trimDeletedBodies drops the oldest bodies past maxBytes, batch to a statement, until a batch
-// comes back short: a budget far exceeded would otherwise free a GiB under the one writer.
-func trimDeletedBodies(ctx context.Context, f *file, maxBytes int64, batch int) error {
-	for {
-		n, err := execAffected(ctx, f.set.Stmts(), stmtTrimDeletedBodies, maxBytes, batch)
-		if err != nil || n < int64(batch) {
-			return err
 		}
 	}
 }
@@ -339,6 +339,44 @@ func trimDeletedObjectsBy(ctx context.Context, f *file, batch int, id stmtID, ar
 			return deleteKeptRows(ctx, st, uids)
 		})
 		if err != nil || n < batch {
+			return err
+		}
+	}
+}
+
+// deletedEventsBatch is how many deleted events one statement of their limits removes, each
+// with its search entry. BenchmarkTrimDeletedEvents puts a batch at about a twentieth of the time
+// a 20,000-event prune holds the writer.
+const deletedEventsBatch = 1000
+
+// trimDeletedEvents applies the age limit and the two count limits to deleted_events, batch rows
+// to a statement. Each limit is a step of its own, so one that fails leaves the others to run.
+func trimDeletedEvents(ctx context.Context, f *file, ret Retention, batch int) {
+	if ret.HistoryTTL > 0 {
+		cutoff := time.Now().Add(-ret.HistoryTTL).UnixMilli()
+		if err := execInBatches(ctx, f, batch, stmtTrimDeletedEventsByAge, cutoff); err != nil {
+			warn(ctx, f, "kubestore: deleted_events age limit failed", err)
+		}
+	}
+	if ret.DeletedWarningEventsMax > 0 {
+		if err := execInBatches(ctx, f, batch, stmtTrimDeletedWarningEventsByCount, ret.DeletedWarningEventsMax); err != nil {
+			warn(ctx, f, "kubestore: deleted_events Warning limit failed", err)
+		}
+	}
+	if ret.DeletedOtherEventsMax > 0 {
+		if err := execInBatches(ctx, f, batch, stmtTrimDeletedOtherEventsByCount, ret.DeletedOtherEventsMax); err != nil {
+			warn(ctx, f, "kubestore: deleted_events other limit failed", err)
+		}
+	}
+}
+
+// execInBatches runs a limit's statement on args and a batch size, which changes at most batch
+// rows, until a batch comes back short.
+func execInBatches(ctx context.Context, f *file, batch int, id stmtID, args ...any) error {
+	args = append(args, batch)
+	for {
+		n, err := execAffected(ctx, f.set.Stmts(), id, args...)
+		if err != nil || n < int64(batch) {
 			return err
 		}
 	}

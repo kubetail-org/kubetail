@@ -323,9 +323,10 @@ CREATE INDEX deleted_events_kind_ns_name ON deleted_events(involved_kind, involv
 CREATE INDEX deleted_events_last_seen    ON deleted_events(last_seen DESC);
 CREATE INDEX deleted_events_at           ON deleted_events(at);
 -- Warning events and the rest, each in (seq, id) order: id is the rowid every index entry
--- ends with.
+-- ends with. The planner counts only an equality in an index's WHERE as covered, so the other
+-- index holds type itself, after id so as not to break the order.
 CREATE INDEX deleted_events_warning_seq  ON deleted_events(seq) WHERE type = 'Warning';
-CREATE INDEX deleted_events_other_seq    ON deleted_events(seq) WHERE type IS NOT 'Warning';
+CREATE INDEX deleted_events_other_seq    ON deleted_events(seq, id, type) WHERE type IS NOT 'Warning';
 
 -- events_fts: full-text search over reason and message, so "anything
 -- ImagePullBackOff anywhere?" is one query. One index over the live and the deleted

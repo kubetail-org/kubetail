@@ -72,6 +72,10 @@ The `id` survives the move: a `deleted_events` row has the `id` its `events` row
 `AUTOINCREMENT` is what makes that safe: without it SQLite gives the next insert the id of the
 newest row once that row has been deleted. An id is never used twice, in either table.
 
+Its cost: every upsert writes `sqlite_sequence`, an update included, which also uses up an id. In
+memory that made an event update about 27% slower. Task 2 says whether it is worth avoiding, by
+running an `UPDATE` before the insert.
+
 ### 3. Full-text search
 
 `events_fts` stays the one index, keyed by `id`, over both tables. Its content becomes a view:
@@ -237,20 +241,22 @@ WHERE name LIKE 'deleted_events%' OR name LIKE 'events_fts%'
 
 That sum counts the live events' search entries too, so read it when the deleted events far
 outnumber the live ones. Task 2 records the cluster's size, the interval, the two rates and the
-bytes per event here, and sets the caps. Task 3 does not start before it.
+bytes per event here, and sets the caps. Task 3 is built on the provisional caps: settling them
+changes two defaults and the prompt text.
 
 #1796's *Done when* asks for the measured volume in the spec. Task 2 is where it is recorded,
 and the caps stay provisional until then.
 
 ## Tasks
 
-Built in this order. Each starts Planned.
+Built in this order, but for task 2, which waits on a reachable cluster. Each starts Planned.
 
 1. **Keep a deleted event.** `events.id`, `deleted_events`, `events_text`, the triggers, the
-   copy on a watch delete and on a prune, `ClearKind`. — In review, #1812
+   copy on a watch delete and on a prune, `ClearKind`. — Done, #1812
 2. **Measure, and settle the caps.** Watch a busy cluster's event deletes and run task 1's build
    against it, as *Measurements* says. Write the results there and the caps into *The budget* and the prompt
-   text. — Planned
+   text, and say whether `AUTOINCREMENT`'s cost is worth avoiding. — Planned, waiting on a
+   cluster
 3. **Bound them.** The two `Retention` fields, the three limits in `trimHistory`, the batch
    size. Measure a batch and a 20,000-event prune under the one writer. — Planned
 4. **Show them to KubeQuery.** The `events` view and the prompt. — Planned
