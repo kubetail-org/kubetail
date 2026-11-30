@@ -22,8 +22,8 @@ LDFLAGS := -ldflags="-s -w -X 'github.com/kubetail-org/kubetail/cli/cmd.version=
 	lint-libs vet-libs staticcheck-libs test-libs cover-libs \
 	lint-cluster-api vet-cluster-api staticcheck-cluster-api test-cluster-api cover-cluster-api \
 	lint-cluster-agent vet-cluster-agent test-cluster-agent cover-cluster-agent \
-	lint-web vet-web test-web cover-web \
-	generate-desktop build-desktop lint-desktop vet-desktop test-desktop cover-desktop \
+	install-web lint-web vet-web test-web cover-web \
+	install-desktop generate-desktop build-desktop lint-desktop vet-desktop test-desktop cover-desktop \
 	lint-desktop-sidecar lint-desktop-host lint-desktop-webview lint-desktop-shared \
 	lint-desktop-headers lint-desktop-design lint-desktop-security-model \
 	vet-desktop-sidecar vet-desktop-host vet-desktop-webview staticcheck-desktop-sidecar \
@@ -47,7 +47,7 @@ build-cli: ## Build the kubetail CLI for GOOS, GOARCH and GOARM, with whatever U
 
 # tsc -b, then vite build.
 build-web: ## Build the dashboard UI into apps/web/dist
-	cd $(DASHBOARD_UI_DIR) && pnpm install --frozen-lockfile && pnpm build
+	cd $(DASHBOARD_UI_DIR) && pnpm build
 
 build-dashboard-ui: build-web ## Build the dashboard UI and copy it to dashboard/website
 	rm -rf $(DASHBOARD_SERVER_DIR)/website
@@ -214,25 +214,42 @@ endif
 cover-cluster-agent: ## List the changed lines in cluster/agent/ no test covers (needs cargo-llvm-cov)
 	bash scripts/cover-changed.sh cluster-agent
 
+# Each app installs once, as a prerequisite of every target that runs its pnpm
+# scripts, so make -j never runs two installs in one node_modules. The scripts
+# those targets run install only without PNPM_INSTALLED.
+WEB_PNPM_TARGETS := build-web lint-web vet-web test-web cover-web generate check-generated
+DESKTOP_PNPM_TARGETS := build-desktop-webview lint-desktop-webview vet-desktop-webview \
+	test-desktop-webview cover-desktop generate generate-desktop check-generated
+
+$(WEB_PNPM_TARGETS): install-web
+$(DESKTOP_PNPM_TARGETS): install-desktop
+$(WEB_PNPM_TARGETS) $(DESKTOP_PNPM_TARGETS): export PNPM_INSTALLED = 1
+
+install-web: ## Install apps/web/'s dependencies from its lockfile
+	cd $(DASHBOARD_UI_DIR) && pnpm install --frozen-lockfile
+
+install-desktop: ## Install apps/desktop/'s dependencies from its lockfile
+	cd $(DESKTOP_DIR) && pnpm install --frozen-lockfile
+
 # web
 
 # lint:tailwind is a run apart from lint for its time (.oxlintrc.tailwind.json).
 lint-web: ## Lint apps/web/ and its Tailwind classes, and check its license headers and coverage markers
-	cd $(DASHBOARD_UI_DIR) && pnpm install --frozen-lockfile && pnpm lint && pnpm lint:tailwind
+	cd $(DASHBOARD_UI_DIR) && pnpm lint && pnpm lint:tailwind
 	sh scripts/check-license-headers.sh apps/web
 	sh scripts/check-coverage-markers.sh apps/web/src
 
 # The type-check half of `pnpm build`. The tsconfigs set noEmit, so it writes no JS.
 vet-web: ## Type-check apps/web/ and its tests when the change reaches its TypeScript (FULL=1: always)
 ifeq ($(FULL),1)
-	cd $(DASHBOARD_UI_DIR) && pnpm install --frozen-lockfile && pnpm exec tsc -b
+	cd $(DASHBOARD_UI_DIR) && pnpm exec tsc -b
 else
 	bash scripts/vet-changed.sh web
 endif
 
 test-web: ## Run the tests in apps/web/ the change reaches (FULL=1: all of them)
 ifeq ($(FULL),1)
-	cd $(DASHBOARD_UI_DIR) && pnpm install --frozen-lockfile && pnpm test run
+	cd $(DASHBOARD_UI_DIR) && pnpm test run
 else
 	bash scripts/test-changed.sh web
 endif
@@ -252,7 +269,7 @@ build-desktop: build-desktop-sidecar build-desktop-webview ## Build the desktop 
 
 # tsc -b, then vite build.
 build-desktop-webview: ## Build the desktop app's webview into apps/desktop/dist
-	cd $(DESKTOP_DIR) && pnpm install --frozen-lockfile && pnpm build
+	cd $(DESKTOP_DIR) && pnpm build
 
 build-desktop-sidecar: ## Build the desktop app's sidecar into src-tauri/binaries/, untagged, as every release does
 	cd $(DESKTOP_DIR) && go run scripts/build-sidecar.go
@@ -312,7 +329,7 @@ lint-desktop-host: ## Check the desktop host's Rust formatting
 
 # lint:tailwind is a run apart from lint for its time (.oxlintrc.tailwind.json).
 lint-desktop-webview: ## Lint the desktop app's webview and its Tailwind classes
-	cd $(DESKTOP_DIR) && pnpm install --frozen-lockfile && pnpm lint && pnpm lint:tailwind
+	cd $(DESKTOP_DIR) && pnpm lint && pnpm lint:tailwind
 
 lint-desktop-shared: lint-desktop-headers lint-desktop-design lint-desktop-security-model ## Check the desktop app's license headers, coverage markers, design manifest and security model
 
@@ -370,7 +387,7 @@ endif
 vet-desktop-webview: ## Type-check the desktop app's webview when the change reaches its TypeScript (FULL=1: always)
 ifeq ($(FULL),1)
 	$(call full-note,vet-desktop-webview)
-	cd $(DESKTOP_DIR) && pnpm install --frozen-lockfile && pnpm exec tsc -b
+	cd $(DESKTOP_DIR) && pnpm exec tsc -b
 else
 	bash scripts/vet-changed.sh desktop-webview
 endif
@@ -411,7 +428,7 @@ test-desktop-sandbox: ## Run the desktop sidecar's seccomp filter tests (Linux o
 test-desktop-webview: ## Run the tests in the desktop app's webview the change reaches (FULL=1: all of them)
 ifeq ($(FULL),1)
 	$(call full-note,test-desktop-webview)
-	cd $(DESKTOP_DIR) && pnpm install --frozen-lockfile && pnpm test run
+	cd $(DESKTOP_DIR) && pnpm test run
 else
 	bash scripts/test-changed.sh desktop-webview
 endif

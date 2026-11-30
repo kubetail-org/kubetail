@@ -26,7 +26,9 @@
 # cover-profile.sh's flags; keep the two in step.
 #
 # BASE is the ref the branch left, by default upstream/main or else
-# origin/main.
+# origin/main. PNPM_INSTALLED=1, which make sets once install-web or
+# install-desktop has run, skips the pnpm install before vitest, here and in
+# cover-profile.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -143,7 +145,7 @@ case "$area" in
     else
       vitest=$(vitest_scope apps/web)
       if [ -n "$vitest" ]; then
-        pnpm -C apps/web install --frozen-lockfile
+        [ "${PNPM_INSTALLED:-}" = 1 ] || pnpm -C apps/web install --frozen-lockfile
         # shellcheck disable=SC2086 # one argument per word
         pnpm -C apps/web exec vitest $vitest --coverage
         reports+=(-lcov "$PWD/apps/web/coverage/lcov.info")
@@ -168,7 +170,7 @@ case "$area" in
       fi
       vitest=$(vitest_scope apps/desktop)
       if [ -n "$vitest" ]; then
-        pnpm -C apps/desktop install --frozen-lockfile
+        [ "${PNPM_INSTALLED:-}" = 1 ] || pnpm -C apps/desktop install --frozen-lockfile
         # --mode coverage measures the source without the React compiler.
         # shellcheck disable=SC2086 # one argument per word
         pnpm -C apps/desktop exec vitest $vitest --mode coverage

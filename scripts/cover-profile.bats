@@ -146,13 +146,15 @@ EOF
 }
 
 # vitest_tree: a copy of the script in a temporary tree, with pnpm stubbed to
-# write the app's lcov.info there, so the checkout's coverage/ is untouched.
+# log each call and write the app's lcov.info there, so the checkout's
+# coverage/ is untouched.
 vitest_tree() {
   tree="$BATS_TEST_TMPDIR/tree"
   mkdir -p "$tree/scripts"
   cp "$script" "$tree/scripts/"
   cat >"$bin/pnpm" <<'STUB'
 #!/bin/sh
+echo "pnpm $*" >>"$GO_LOG"
 if [ "$3" = exec ]; then
   mkdir -p "$2/coverage"
   echo "TN:" >"$2/coverage/lcov.info"
@@ -166,6 +168,18 @@ STUB
   run bash "$tree/scripts/cover-profile.sh" web "$out"
   [ "$status" -eq 0 ]
   [ "$(cat "$out")" = "TN:" ]
+}
+
+@test "a Vitest area installs, unless make has" {
+  vitest_tree
+  run bash "$tree/scripts/cover-profile.sh" web "$out"
+  [ "$status" -eq 0 ]
+  grep -qx "pnpm -C apps/web install --frozen-lockfile" "$GO_LOG"
+  : >"$GO_LOG"
+  PNPM_INSTALLED=1 run bash "$tree/scripts/cover-profile.sh" web "$out"
+  [ "$status" -eq 0 ]
+  [[ "$(cat "$GO_LOG")" != *install* ]]
+  grep -q "pnpm -C apps/web exec vitest run" "$GO_LOG"
 }
 
 @test "a Vitest area accepts its own LCOV file as the output" {

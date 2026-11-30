@@ -40,12 +40,22 @@ trap 'rm -rf "$bin"' EXIT
   google.golang.org/grpc/cmd/protoc-gen-go-grpc)
 export PATH="$bin:$PATH"
 
+# codegen <app> <script>: runs the app's codegen script after pnpm install.
+# make sets PNPM_INSTALLED=1 once install-web and install-desktop have run.
+codegen() {
+  (
+    cd "$1"
+    [ "${PNPM_INSTALLED:-}" = 1 ] || pnpm install --frozen-lockfile
+    pnpm "$2"
+  )
+}
+
 if [ -z "$only" ]; then
   for module in libs/go-common dashboard cluster/api cli; do
     (cd "$module" && go generate ./...)
   done
-  (cd apps/web && pnpm install --frozen-lockfile && pnpm graphql-codegen)
+  codegen apps/web graphql-codegen
 fi
 # The webview's codegen reads the schema the sidecar's gqlgen reads.
 (cd apps/desktop/sidecar && go generate ./...)
-(cd apps/desktop && pnpm install --frozen-lockfile && pnpm codegen)
+codegen apps/desktop codegen

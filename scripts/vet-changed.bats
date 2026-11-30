@@ -105,8 +105,15 @@ vet_changed() {
     rm -rf "$repo/apps"
     vet_changed web "$f"
     [ "$status" -eq 0 ]
-    [[ "$output" == *"→ pnpm -C apps/web install"$'\n'"ran pnpm -C apps/web install"*$'\n'"→ pnpm -C apps/web exec tsc -b"$'\n'"ran pnpm -C apps/web exec tsc -b"* ]]
+    [[ "$output" == *"→ pnpm -C apps/web install --frozen-lockfile"$'\n'"ran pnpm -C apps/web install --frozen-lockfile"*$'\n'"→ pnpm -C apps/web exec tsc -b"$'\n'"ran pnpm -C apps/web exec tsc -b"* ]]
   done
+}
+
+@test "web skips the install once make has run it" {
+  PNPM_INSTALLED=1 vet_changed web apps/web/src/app.tsx
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"install"* ]]
+  [[ "$output" == *"ran pnpm -C apps/web exec tsc -b"* ]]
 }
 
 @test "web type-checks nothing on a change other than TypeScript" {
