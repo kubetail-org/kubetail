@@ -155,6 +155,8 @@ One SQLite file per cache behind a refcounted `Manager`. → [ADR](../../../../d
   (`historyTables`, `linkTables`) until that row goes; `cascadeTables` clears only what it is now.
   A new side table joins one of the three lists and `ClearKind`, for the kind's live and deleted
   objects. → [ADR](../../../../docs/adr/2026-11-30-keep-a-deleted-object-and-its-history-in-a-table-of-its-own.md).
+- **An event delete writes `deleted_events` before it removes the row**, which keeps its `id` and
+  so its `events_fts` entry: the index covers both tables by `id`.
 - **A spec change is recorded before the object row is written**, since the diff reads the row the
   write replaces, and its values are masked there by `safe`'s rules: never store an unmasked
   diff. → [ADR](../../../../docs/adr/2026-11-30-record-each-spec-change-as-a-diff.md).

@@ -25,9 +25,9 @@ import (
 // vacuumPagesPerSweep bounds the free pages one pass hands back (~8MiB at a 4KiB page).
 const vacuumPagesPerSweep = 2048
 
-// Retention is what the janitor's own tables hold. Events are absent on purpose: their
-// retention is the server's, mirrored by the relist's prune, and the janitor sweeps only
-// tables nothing upstream owns.
+// Retention is what the janitor's own tables hold. Live events are absent on purpose: their
+// retention is the server's, mirrored by the relist's prune. Nothing here bounds deleted_events
+// yet but SizeLimit.
 type Retention struct {
 	// HistoryTTL is how long a row of a history is kept. The newest row of a phase,
 	// condition or container history is kept however old it is, unless it records that

@@ -31,7 +31,7 @@ import (
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed cache has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "0c779921a24443d8b1d84482a40ea0a3787724e9b9a4496b8e5fb0f2c9bf2093",
+	"0001_init.sql": "e5dd157657ff5122ab783d5ba28857317bf6a2a5209449c6b2639d4aa487374f",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {
@@ -137,7 +137,7 @@ func TestOnlyATableOfObjectsHasAUIDColumn(t *testing.T) {
 
 	s := newTestStore(t)
 
-	assert.Equal(t, [][]any{{"deleted_objects"}, {"events"}, {"objects"}}, rowsOf(t, s, `
+	assert.Equal(t, [][]any{{"deleted_events"}, {"deleted_objects"}, {"events"}, {"objects"}}, rowsOf(t, s, `
 		SELECT t.name FROM pragma_table_list t, pragma_table_info(t.name, t.schema) c
 		WHERE t.schema = 'main' AND c.name = 'uid' ORDER BY t.name`))
 }

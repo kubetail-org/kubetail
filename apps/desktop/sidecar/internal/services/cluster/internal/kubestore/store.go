@@ -468,9 +468,7 @@ func (s *Store) ApplyChange(ctx context.Context, k Kind, t watch.EventType, u *u
 				return errors.New("delete: empty UID")
 			}
 			if k.isCoreEvents() {
-				if err = logDeletes(ctx, st, stmtLogDeleteEvent, stamp, uid); err == nil {
-					_, err = st.Exec(ctx, stmtDeleteEvent, uid)
-				}
+				err = deleteEventRow(ctx, st, uid, stamp)
 			} else {
 				err = deleteObjectRow(ctx, st, uid, u.GetResourceVersion(), stamp)
 			}
@@ -595,6 +593,9 @@ func (s *Store) ClearKind(ctx context.Context, k Kind) error {
 			}
 			if _, err := st.Exec(ctx, stmtDeleteAllEvents); err != nil {
 				return fmt.Errorf("delete events: %w", err)
+			}
+			if _, err := st.Exec(ctx, stmtDeleteAllDeletedEvents); err != nil {
+				return fmt.Errorf("delete deleted events: %w", err)
 			}
 		} else {
 			// owner_refs by child_uid only: an edge is extracted from the CHILD's
@@ -785,19 +786,9 @@ func (r *ReplaceSession) Commit(ctx context.Context, resourceVersion string) (in
 		}
 
 		if r.kind.isCoreEvents() {
-			// The events table is this collection's outright, so the prune is unscoped.
-			if err := logDeletes(ctx, st, stmtLogPruneEvents, stamp, r.mark); err != nil {
-				return fmt.Errorf("log pruned events: %w", err)
+			if pruned, err = pruneEvents(ctx, st, r.mark, stamp); err != nil {
+				return fmt.Errorf("prune: %w", err)
 			}
-			res, err := st.Exec(ctx, stmtPruneEvents, r.mark)
-			if err != nil {
-				return fmt.Errorf("prune events: %w", err)
-			}
-			n, err := res.RowsAffected()
-			if err != nil { // coverage:ignore SQLite's driver always reports the rows affected
-				return fmt.Errorf("prune events: %w", err)
-			}
-			pruned = int(n)
 		} else {
 			if pruned, err = sweepObjects(ctx, st, r.kind, r.mark, stamp); err != nil {
 				return fmt.Errorf("prune: %w", err)

@@ -192,3 +192,35 @@ func nullableInt64(n int64) any {
 	}
 	return n
 }
+
+// deleteEventRow removes one event, keeping it in deleted_events and logging its delete. A
+// delete of an event the cache does not hold writes nothing.
+func deleteEventRow(ctx context.Context, st stmts, uid string, stamp writeStamp) error {
+	if _, err := st.Exec(ctx, stmtRecordDeletedEvent, stamp.seq, stamp.wall, uid); err != nil {
+		return fmt.Errorf("keep event: %w", err)
+	}
+	if err := logDeletes(ctx, st, stmtLogDeleteEvent, stamp, uid); err != nil {
+		return fmt.Errorf("log event: %w", err)
+	}
+	if _, err := st.Exec(ctx, stmtDeleteEvent, uid); err != nil {
+		return fmt.Errorf("delete event: %w", err)
+	}
+	return nil
+}
+
+// pruneEvents is the relist prune of the events table, which the Event sync owns outright:
+// it removes every event the relist left behind mark, keeping each in deleted_events and
+// logging its delete, and returns how many went.
+func pruneEvents(ctx context.Context, st stmts, mark int64, stamp writeStamp) (int, error) {
+	if _, err := st.Exec(ctx, stmtRecordPrunedEvents, stamp.seq, stamp.wall, mark); err != nil {
+		return 0, fmt.Errorf("keep pruned events: %w", err)
+	}
+	if err := logDeletes(ctx, st, stmtLogPruneEvents, stamp, mark); err != nil {
+		return 0, fmt.Errorf("log pruned events: %w", err)
+	}
+	n, err := execAffected(ctx, st, stmtPruneEvents, mark)
+	if err != nil {
+		return 0, fmt.Errorf("prune events: %w", err)
+	}
+	return int(n), nil
+}
