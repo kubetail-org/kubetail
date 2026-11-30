@@ -144,7 +144,7 @@ func TestPastaMainInProcessRefusesAMissingCommand(t *testing.T) {
 func TestTheLauncherNeedsTheLifelineItIsTold(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, initFailed, PastaMain([]string{lifelineFlag, "1000", "--", "/bin/true"}))
+	assert.Equal(t, initFailed, PastaMain([]string{lifelineFlag, strconv.Itoa(notOpen), "--", "/bin/true"}))
 	assert.Equal(t, initFailed, PastaMain([]string{lifelineFlag, "2", "--", "/bin/true"}))
 	assert.Equal(t, initFailed, PastaMain([]string{lifelineFlag, "x", "--", "/bin/true"}))
 	assert.Equal(t, initFailed, PastaMain([]string{lifelineFlag + "=2", "--", "/bin/true"}))
