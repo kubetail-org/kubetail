@@ -170,12 +170,12 @@
       "figma": {
         "node": "3060:14938",
         "name": "DashboardBreadcrumbBar",
-        "hash": "bab23d57ce005db8"
+        "hash": "f8ba20c1e7abc2b4"
       },
       "code": [
         {
           "path": "src/components/dashboard/breadcrumb-bar/bar.tsx",
-          "blob": "535763f738f181b1064def9c60d56adea1470a55"
+          "blob": "7e25a482aa77a4e81ad27156db8427dfc4eaac5d"
         }
       ]
     },
@@ -203,7 +203,7 @@
       "code": [
         {
           "path": "src/components/dashboard/status-pill.tsx",
-          "blob": "13b642822e4df46222b39d0f0a2782381429a81a"
+          "blob": "72213a43d9088a9b259fc8a732cd946706a746a5"
         }
       ]
     },
@@ -226,12 +226,12 @@
       "figma": {
         "node": "9:129",
         "name": "NavGroup",
-        "hash": "abc0d23215a8ceea"
+        "hash": "a023ad23add32241"
       },
       "code": [
         {
           "path": "src/components/dashboard/dashboard-resource-nav/nav-group.tsx",
-          "blob": "229e8dafc342a1951e94fd0ab5d2a7f522e15961"
+          "blob": "fd4b5d14770d1060353d3e3eec29fb0a8b780fa5"
         }
       ]
     },
@@ -240,12 +240,12 @@
       "figma": {
         "node": "9:113",
         "name": "NavItem",
-        "hash": "6d168d5675750cbf"
+        "hash": "ca4afb4781627b07"
       },
       "code": [
         {
           "path": "src/components/dashboard/dashboard-resource-nav/nav-item.tsx",
-          "blob": "ebd73003ed1b0cf37cb8c68cdd9be869d79ade74"
+          "blob": "033ac6c7218cf6571f4a6367f1ae703f4b60f747"
         }
       ]
     },
@@ -259,12 +259,12 @@
       "code": [
         {
           "path": "src/components/dashboard/virtual-table.tsx",
-          "blob": "c2bffbcc872310abcc26fdb61c940709716849a3"
+          "blob": "e431b325788936590cb720ec3ac58dfd861466ee"
         },
         {
           "path": "src/components/dashboard/table-style.ts",
           "symbol": "TABLE_HEADER",
-          "blob": "d09afcc15e5b6b939dda49ea1d8b6a12d3dd4b14"
+          "blob": "dbb99ca6438bba5b28b57804550f0e1f22e64332"
         }
       ]
     },
@@ -273,16 +273,16 @@
       "figma": {
         "node": "10:128",
         "name": "ObjectsTable/PodRow",
-        "hash": "48cba8085a7c70c3"
+        "hash": "ff97fb13184fb76b"
       },
       "code": [
         {
           "path": "src/components/dashboard/objects-table/columns/pods.tsx",
-          "blob": "95f2e81dc2c391c2b30c48b52b22cc86d34c07f8"
+          "blob": "56dd9270a9e70b62309fc1535b9a0a33ec9173e9"
         },
         {
           "path": "src/components/dashboard/objects-table/table.tsx",
-          "blob": "d09afcc15e5b6b939dda49ea1d8b6a12d3dd4b14"
+          "blob": "9a0f2f02e068847b65929440f255cab4ae334bcc"
         }
       ]
     },
@@ -296,7 +296,453 @@
       "code": [
         {
           "path": "src/components/dashboard/objects-table/table.tsx",
-          "blob": "d09afcc15e5b6b939dda49ea1d8b6a12d3dd4b14"
+          "blob": "9a0f2f02e068847b65929440f255cab4ae334bcc"
+        },
+        {
+          "path": "src/components/dashboard/events-table/table.tsx",
+          "blob": "e4703937addc0534d55d6ff1fcd1f4ee7efd7126"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/detail-row",
+      "figma": {
+        "node": "3296:2261",
+        "name": "DetailRow",
+        "hash": "e408c1a0a900550c"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/detail-row.tsx",
+          "blob": "61908e9ba6db370ee1cdbcd5e65a070cd52fab76"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/detail-card",
+      "figma": {
+        "node": "3296:2262",
+        "name": "DetailCard",
+        "hash": "ad5a1ec0bcc8ea52"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/detail-card.tsx",
+          "blob": "6b4671edba59ffd70b1a5b0024792c72dc9bb259"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/detail-pane/header",
+      "figma": {
+        "node": "3296:2267",
+        "name": "DetailPane/Header",
+        "hash": "c8a26743c74561f9"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/detail-pane.tsx",
+          "blob": "147d1dc61777223ce2caa264557baaa3546a4dec"
+        },
+        {
+          "path": "src/components/dashboard/objects-table/detail.tsx",
+          "symbol": "Title",
+          "blob": "9217c4debd0b329d2aaadc338b5798b6654e9a80"
+        },
+        {
+          "path": "src/components/dashboard/events-table/detail.tsx",
+          "symbol": "Title",
+          "blob": "0645c75ac985e24ffea4e4a013eed488bb41fbe1"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/objects-list/row",
+      "figma": {
+        "node": "3296:2306",
+        "name": "ObjectsList/Row",
+        "hash": "c0ecd813a967abcb"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/objects-table/list.tsx",
+          "symbol": "listColumns",
+          "blob": "8f623caf7a71d324f90549a28dbbc6b168bb96b9"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/objects-list/footer",
+      "figma": {
+        "node": "3296:2324",
+        "name": "ObjectsList/Footer",
+        "hash": "2b7bc4f6fd909147"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/objects-table/list.tsx",
+          "symbol": "ObjectsList",
+          "blob": "8f623caf7a71d324f90549a28dbbc6b168bb96b9"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/events-list/row",
+      "figma": {
+        "node": "3296:2323",
+        "name": "EventsList/Row",
+        "hash": "01c25dbbfe9c9414"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/events-table/list.tsx",
+          "symbol": "listColumns",
+          "blob": "d6675611f8563143a71656b9b540b10031e0edab"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/events-list/footer",
+      "figma": {
+        "node": "3296:2326",
+        "name": "EventsList/Footer",
+        "hash": "4d9e41c2d57a9e37"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/events-table/list.tsx",
+          "symbol": "EventsList",
+          "blob": "d6675611f8563143a71656b9b540b10031e0edab"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/pod-details-card",
+      "figma": {
+        "node": "3297:2255",
+        "name": "PodDetailsCard",
+        "hash": "0e8c67eaadc74456"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/objects-table/cards/pods.tsx",
+          "symbol": "PodDetailsCard",
+          "blob": "6020e3bd55d2f11b052131a706890af5002a4761"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/containers-card",
+      "figma": {
+        "node": "3297:2304",
+        "name": "ContainersCard",
+        "hash": "fef11c419b7f5ea8"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/objects-table/cards/pods.tsx",
+          "symbol": "ContainersCard",
+          "blob": "6020e3bd55d2f11b052131a706890af5002a4761"
+        },
+        {
+          "path": "src/components/dashboard/objects-table/cards/small-table.tsx",
+          "blob": "bfd89f2a532e276fa2141dc1ee9210fe29ac55cb"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/resources-card",
+      "figma": {
+        "node": "3297:2337",
+        "name": "ResourcesCard",
+        "hash": "b15e78ee2c566688"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/objects-table/cards/pods.tsx",
+          "symbol": "ResourcesCard",
+          "blob": "6020e3bd55d2f11b052131a706890af5002a4761"
+        },
+        {
+          "path": "src/components/dashboard/objects-table/cards/small-table.tsx",
+          "blob": "bfd89f2a532e276fa2141dc1ee9210fe29ac55cb"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/conditions-card",
+      "figma": {
+        "node": "3297:2362",
+        "name": "ConditionsCard",
+        "hash": "38d124f29fd4bf27"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/objects-table/cards/generic.tsx",
+          "symbol": "ConditionsCard",
+          "blob": "e575fe34340dc1dfdc6cf8af09cf0c7cfd7dd82a"
+        },
+        {
+          "path": "src/components/dashboard/objects-table/cards/small-table.tsx",
+          "blob": "bfd89f2a532e276fa2141dc1ee9210fe29ac55cb"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/events-card",
+      "figma": {
+        "node": "3297:2431",
+        "name": "EventsCard",
+        "hash": "70da2871a05f6a75"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/objects-table/cards/events.tsx",
+          "blob": "aefb184f34c641e1c7d5910ba0dfd76b1f4b39e2"
+        },
+        {
+          "path": "src/components/dashboard/objects-table/cards/small-table.tsx",
+          "blob": "bfd89f2a532e276fa2141dc1ee9210fe29ac55cb"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/labels-card",
+      "figma": {
+        "node": "3297:2480",
+        "name": "LabelsCard",
+        "hash": "d842dd5d3521140e"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/objects-table/cards/generic.tsx",
+          "symbol": "LabelsCard",
+          "blob": "e575fe34340dc1dfdc6cf8af09cf0c7cfd7dd82a"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/node-details-card",
+      "figma": {
+        "node": "3297:2497",
+        "name": "NodeDetailsCard",
+        "hash": "8e037db95c636d13"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/objects-table/cards/nodes.tsx",
+          "symbol": "NodeDetailsCard",
+          "blob": "bd98de1b8502097acbcc2745361e97a09ee55b5a"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/capacity-card",
+      "figma": {
+        "node": "3297:2538",
+        "name": "CapacityCard",
+        "hash": "c10f097c3418bdc4"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/objects-table/cards/nodes.tsx",
+          "symbol": "CapacityCard",
+          "blob": "bd98de1b8502097acbcc2745361e97a09ee55b5a"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/event-detail/message",
+      "figma": {
+        "node": "3297:2559",
+        "name": "EventDetail/Message",
+        "hash": "599b6c40b3b41901"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/events-table/detail.tsx",
+          "symbol": "EventDetail",
+          "blob": "0645c75ac985e24ffea4e4a013eed488bb41fbe1"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/event-detail/details",
+      "figma": {
+        "node": "3297:2570",
+        "name": "EventDetail/Details",
+        "hash": "500b99d8dc368010"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/events-table/detail.tsx",
+          "symbol": "Details",
+          "blob": "0645c75ac985e24ffea4e4a013eed488bb41fbe1"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/event-detail/other-events",
+      "figma": {
+        "node": "3297:2611",
+        "name": "EventDetail/OtherEvents",
+        "hash": "416d59115c9ce3ec"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/events-table/detail.tsx",
+          "symbol": "OtherEvents",
+          "blob": "0645c75ac985e24ffea4e4a013eed488bb41fbe1"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/objects-table/node-header",
+      "figma": {
+        "node": "3298:2488",
+        "name": "ObjectsTable/NodeHeader",
+        "hash": "d9751d1b8ea37b84"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/virtual-table.tsx",
+          "blob": "e431b325788936590cb720ec3ac58dfd861466ee"
+        },
+        {
+          "path": "src/components/dashboard/table-style.ts",
+          "blob": "dbb99ca6438bba5b28b57804550f0e1f22e64332"
+        },
+        {
+          "path": "src/components/dashboard/objects-table/columns/cluster.tsx",
+          "symbol": "clusterKinds",
+          "blob": "fd8b673c7b681ba072bf3f61181d30eb7ca5630f"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/objects-table/node-row",
+      "figma": {
+        "node": "3298:2607",
+        "name": "ObjectsTable/NodeRow",
+        "hash": "7ab17e5c582e8474"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/objects-table/columns/cluster.tsx",
+          "symbol": "clusterKinds",
+          "blob": "fd8b673c7b681ba072bf3f61181d30eb7ca5630f"
+        },
+        {
+          "path": "src/components/dashboard/objects-table/table.tsx",
+          "blob": "9a0f2f02e068847b65929440f255cab4ae334bcc"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/events-table/header",
+      "figma": {
+        "node": "3298:2545",
+        "name": "EventsTable/Header",
+        "hash": "82019d2d4e20bd68"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/virtual-table.tsx",
+          "blob": "e431b325788936590cb720ec3ac58dfd861466ee"
+        },
+        {
+          "path": "src/components/dashboard/table-style.ts",
+          "blob": "dbb99ca6438bba5b28b57804550f0e1f22e64332"
+        },
+        {
+          "path": "src/components/dashboard/events-table/columns.tsx",
+          "blob": "6e58477c5529678ddd32167a2159d6a61fb840f0"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/events-table/row",
+      "figma": {
+        "node": "3298:2703",
+        "name": "EventsTable/Row",
+        "hash": "09c1632cfc5ae438"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/events-table/columns.tsx",
+          "blob": "6e58477c5529678ddd32167a2159d6a61fb840f0"
+        },
+        {
+          "path": "src/components/dashboard/events-table/table.tsx",
+          "blob": "e4703937addc0534d55d6ff1fcd1f4ee7efd7126"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/overview/tile",
+      "figma": {
+        "node": "3300:2500",
+        "name": "Overview/Tile",
+        "hash": "4f422251298a7d71"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/overview/tiles.tsx",
+          "blob": "712892adada335871fabdca949db157a3d31df3a"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/overview/needs-attention",
+      "figma": {
+        "node": "3300:2504",
+        "name": "Overview/NeedsAttention",
+        "hash": "b5440f5f747cd069"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/overview/needs-attention.tsx",
+          "blob": "73ba0a24b30f9eac4e6f727f964a1292cdc5f183"
+        },
+        {
+          "path": "src/components/dashboard/overview/card.tsx",
+          "blob": "21360165adaa0283ba713b2b0ea2cf57e2c22a67"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/overview/namespaces",
+      "figma": {
+        "node": "3300:2559",
+        "name": "Overview/Namespaces",
+        "hash": "fe1965dc13f8b57a"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/overview/namespaces.tsx",
+          "blob": "f3757e49f8824ee8c751658501f105444efa2780"
+        },
+        {
+          "path": "src/components/dashboard/overview/card.tsx",
+          "blob": "21360165adaa0283ba713b2b0ea2cf57e2c22a67"
+        }
+      ]
+    },
+    {
+      "id": "dashboard/overview/recent-warnings",
+      "figma": {
+        "node": "3300:2581",
+        "name": "Overview/RecentWarnings",
+        "hash": "f8a47d9e5b9c74d6"
+      },
+      "code": [
+        {
+          "path": "src/components/dashboard/overview/recent-warnings.tsx",
+          "blob": "2f6b1e5afbba7b291fafb3ab0cc3e8fbcbda022c"
+        },
+        {
+          "path": "src/components/dashboard/overview/card.tsx",
+          "blob": "21360165adaa0283ba713b2b0ea2cf57e2c22a67"
         }
       ]
     },
@@ -1027,20 +1473,102 @@
       ]
     },
     {
-      "id": "screens/dashboard-pods",
+      "id": "screens/dashboard-overview",
       "figma": {
-        "node": "42:10242",
-        "name": "Dashboard / Pods",
-        "hash": "a808151dcbc6237d"
+        "node": "3300:13069",
+        "name": "Dashboard / Overview",
+        "hash": "21f026cfbc902ebd"
       },
       "code": [
         {
           "path": "src/layouts/app-layout.tsx",
-          "blob": "0227463de78822d7c89637d97e4b08e22634d571"
+          "blob": "3d52044f6cb27af46e18cdf509777087fce43b28"
         },
         {
           "path": "src/routes/dashboard.tsx",
-          "blob": "eda680aff41d034d372f00acc9b615a78a361c08"
+          "blob": "f5b91f8e95592018dc56f49960e83b0dd74d825a"
+        },
+        {
+          "path": "src/components/dashboard/overview/page.tsx",
+          "blob": "787c4935653d786e920230b50db18ac3dbfd90f1"
+        }
+      ]
+    },
+    {
+      "id": "screens/dashboard-events",
+      "figma": {
+        "node": "3300:13070",
+        "name": "Dashboard / Events",
+        "hash": "ef7d0956bb69adc4"
+      },
+      "code": [
+        {
+          "path": "src/layouts/app-layout.tsx",
+          "blob": "3d52044f6cb27af46e18cdf509777087fce43b28"
+        },
+        {
+          "path": "src/routes/dashboard.tsx",
+          "blob": "f5b91f8e95592018dc56f49960e83b0dd74d825a"
+        },
+        {
+          "path": "src/components/dashboard/events-table/table.tsx",
+          "blob": "e4703937addc0534d55d6ff1fcd1f4ee7efd7126"
+        },
+        {
+          "path": "src/components/dashboard/list-pane.tsx",
+          "blob": "8ee4111c5a1b1d2986da57c164f0e59b1da1980e"
+        }
+      ]
+    },
+    {
+      "id": "screens/dashboard-nodes",
+      "figma": {
+        "node": "3300:13071",
+        "name": "Dashboard / Nodes",
+        "hash": "4007653a94dceec9"
+      },
+      "code": [
+        {
+          "path": "src/layouts/app-layout.tsx",
+          "blob": "3d52044f6cb27af46e18cdf509777087fce43b28"
+        },
+        {
+          "path": "src/routes/dashboard.tsx",
+          "blob": "f5b91f8e95592018dc56f49960e83b0dd74d825a"
+        },
+        {
+          "path": "src/components/dashboard/objects-table/table.tsx",
+          "blob": "9a0f2f02e068847b65929440f255cab4ae334bcc"
+        },
+        {
+          "path": "src/components/dashboard/list-pane.tsx",
+          "blob": "8ee4111c5a1b1d2986da57c164f0e59b1da1980e"
+        }
+      ]
+    },
+    {
+      "id": "screens/dashboard-pods",
+      "figma": {
+        "node": "42:10242",
+        "name": "Dashboard / Pods",
+        "hash": "3769100426a891d2"
+      },
+      "code": [
+        {
+          "path": "src/layouts/app-layout.tsx",
+          "blob": "3d52044f6cb27af46e18cdf509777087fce43b28"
+        },
+        {
+          "path": "src/routes/dashboard.tsx",
+          "blob": "f5b91f8e95592018dc56f49960e83b0dd74d825a"
+        },
+        {
+          "path": "src/components/dashboard/objects-table/table.tsx",
+          "blob": "9a0f2f02e068847b65929440f255cab4ae334bcc"
+        },
+        {
+          "path": "src/components/dashboard/list-pane.tsx",
+          "blob": "8ee4111c5a1b1d2986da57c164f0e59b1da1980e"
         }
       ]
     },
