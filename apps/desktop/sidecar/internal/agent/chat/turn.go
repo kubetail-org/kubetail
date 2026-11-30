@@ -250,6 +250,7 @@ func (s *service) run(t *turn) (res loop.Result, err error) {
 			ClusterID: t.clusterID, ChatID: t.chatID, Session: t.session(),
 			Dir: s.chatDir(t.chatID), Tasks: s.chatTasks(t.chatID, t.runJournal), Files: s.chatFiles(t.chatID),
 			Agent: t, Watches: s.chatWatches(t.chatID, t.runJournal), ActionAsker: actionAsker{j: t.runJournal, run: t.ctx},
+			Notes: tools.NewSentNotes(history),
 		},
 		MaxToolCalls: MaxToolCalls, DefaultToolTimeout: defaultToolTimeout,
 	}

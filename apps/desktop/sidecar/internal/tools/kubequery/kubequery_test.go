@@ -625,3 +625,84 @@ func TestAQueryFindsTheSecretsThatShareAValueByItsFingerprint(t *testing.T) {
 	fingerprints := fingerprintsByKey(t, s.Query(t, promptFingerprintQuery))
 	assert.NotEqual(t, fingerprints["db/password"], fingerprints["queue/password"])
 }
+
+// reading is a cluster whose every query reads views.
+func reading(views ...string) *fakeService {
+	f := watching([]string{"n"}, []any{int64(1)})
+	f.query.Views = views
+	return f
+}
+
+// A run's first query of each history view carries the history notes ahead of its
+// answer, and its next query does not.
+func TestARunsFirstQueryOfAHistoryViewGetsTheNotes(t *testing.T) {
+	for _, view := range historyViews {
+		t.Run(view, func(t *testing.T) {
+			f := reading("objects", view)
+			rt := tools.Runtime{ClusterID: "7", Notes: tools.NewSentNotes(nil)}
+			raw := json.RawMessage(`{"sql":"SELECT 1"}`)
+
+			first, isError := New(f).Run(t.Context(), rt, raw)
+			require.False(t, isError)
+			second, _ := New(f).Run(t.Context(), rt, raw)
+
+			plain, _ := run(t, reading("objects"), `{"sql":"SELECT 1"}`)
+			assert.Equal(t, tools.WithNote(historyNote, historyNotes, plain), first)
+			assert.Equal(t, plain, second)
+		})
+	}
+}
+
+func TestAQueryOfObjectsAloneNeverGetsTheNotes(t *testing.T) {
+	rt := tools.Runtime{ClusterID: "7", Notes: tools.NewSentNotes(nil)}
+
+	text, _ := New(reading("objects", "owners", "refs")).Run(t.Context(), rt, json.RawMessage(`{"sql":"SELECT 1"}`))
+
+	assert.True(t, strings.HasPrefix(text, `{"cluster":`), text)
+	assert.True(t, rt.Notes.MarkSent(Name, historyNote))
+}
+
+// The notes go in front of a saved answer too, outside its file and its preview.
+func TestTheNotesGoInFrontOfASavedAnswer(t *testing.T) {
+	dir := t.TempDir()
+	f := wide(20, 2000)
+	f.query.Views = []string{"spec_changes"}
+
+	text, isError := New(f).Run(t.Context(), tools.Runtime{ClusterID: "7", Dir: chatDir(dir), Notes: tools.NewSentNotes(nil)},
+		json.RawMessage(`{"sql":"SELECT 1"}`))
+
+	require.False(t, isError)
+	_, saved, ok := strings.Cut(text, "</notes>\n\n")
+	require.True(t, ok)
+	assert.True(t, strings.HasPrefix(saved, "<persisted-output>"), saved)
+}
+
+// An error carries no notes, and leaves them for the run's first answer.
+func TestAnErrorLeavesTheNotesForTheNextAnswer(t *testing.T) {
+	f := reading("spec_changes")
+	f.queryErr = &cluster.QueryError{Message: "no such column: nope"}
+	rt := tools.Runtime{ClusterID: "7", Notes: tools.NewSentNotes(nil)}
+
+	text, isError := New(f).Run(t.Context(), rt, json.RawMessage(`{"sql":"SELECT 1"}`))
+
+	require.True(t, isError)
+	assert.NotContains(t, text, "<notes")
+	assert.True(t, rt.Notes.MarkSent(Name, historyNote))
+}
+
+// The section names every view whose rules arrive as notes, and the notes hold the rules
+// the section left out.
+func TestTheSectionPointsAtTheHistoryNotes(t *testing.T) {
+	section := New(nil).Prompt()
+	for _, view := range historyViews {
+		assert.Contains(t, section, view+":", view)
+		assert.Contains(t, historyNotes, "`"+view+"`", view)
+	}
+	assert.Contains(t, section, "`<notes>`")
+	assert.Contains(t, section, "never report one as running")
+	assert.Contains(t, section, "a suspect, not a proof")
+	for _, rule := range []string{"order by `seq`, then `uid`", "CAST(resource_version AS INTEGER)", "`relisted` 1", "`truncated` 1", "To find what caused a failure"} {
+		assert.Contains(t, historyNotes, rule)
+		assert.NotContains(t, section, rule)
+	}
+}

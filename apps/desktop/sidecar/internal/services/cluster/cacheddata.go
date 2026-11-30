@@ -136,6 +136,8 @@ type ClusterCachedDataQueryResult struct {
 	Columns []string
 	Rows    [][]any
 	More    bool
+	// Views is each view the statement read, sorted; a reading's statements leave it nil.
+	Views []string
 }
 
 // QueryError is SQLite refusing a statement: its message, and nothing of the store's.
@@ -596,7 +598,7 @@ func queryResult(cacheID ClusterCacheID, res kubestore.QueryResult, err error) (
 	case err != nil:
 		return ClusterCachedDataQueryResult{}, fmt.Errorf("query cache %d: %w", cacheID, err)
 	}
-	return ClusterCachedDataQueryResult{Columns: res.Columns, Rows: res.Rows, More: res.More}, nil
+	return ClusterCachedDataQueryResult{Columns: res.Columns, Rows: res.Rows, More: res.More, Views: res.Views}, nil
 }
 
 func (a cachedDataAPI) ReadActive(ctx context.Context, id ClusterID, serverUID string, maxRows, maxBytes int, read func(CacheReading, ActiveCluster) error) error {

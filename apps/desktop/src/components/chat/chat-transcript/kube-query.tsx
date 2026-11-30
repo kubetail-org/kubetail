@@ -14,15 +14,17 @@
 
 import { HighlightedText } from '@/components/primitives/highlighted-text';
 import { VisibleText } from '@/components/primitives/visible-text';
-import { queryResultOf } from '@/lib/chats';
+import { queryResultOf, withoutNotes } from '@/lib/chats';
 import type { QueryResult } from '@/lib/chats';
 
 // A KubeQuery call's body: its SQL, highlighted, over the rows it read as a
 // table and a footer counting them and naming the cluster. An answer that is not
-// rows (an error, a withheld or saved result) draws as its text. The SQL is the
-// model's and the cells are the cluster's, so both draw through VisibleText.
+// rows (an error, a withheld or saved result) draws as its text. The notes in front
+// of an answer are the model's alone. The SQL is the model's and the cells are the
+// cluster's, so both draw through VisibleText.
 export function KubeQuery({ sql, output }: { sql: string; output: string }) {
-  const result = queryResultOf(output);
+  const answer = withoutNotes(output);
+  const result = queryResultOf(answer);
   return (
     <div className="overflow-hidden rounded-md border border-border">
       <pre className="bg-muted px-3 py-2.5 font-mono leading-4.5 break-all whitespace-pre-wrap text-muted-foreground">
@@ -36,9 +38,9 @@ export function KubeQuery({ sql, output }: { sql: string; output: string }) {
           </p>
         </>
       ) : (
-        output !== '' && (
+        answer !== '' && (
           <pre className="border-t border-border px-3 py-2.5 font-mono leading-4.5 break-all whitespace-pre-wrap">
-            {output}
+            {answer}
           </pre>
         )
       )}

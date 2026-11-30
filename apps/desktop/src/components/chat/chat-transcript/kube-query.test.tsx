@@ -100,6 +100,13 @@ describe('KubeQuery', () => {
     expect(container.querySelectorAll('pre')[1]).toHaveTextContent(output);
   });
 
+  it('draws the rows of an answer the history notes came in front of', () => {
+    const output = `<notes name="history">\nRead it.\n</notes>\n\n${answer()}`;
+    render(<KubeQuery sql={SQL} output={output} />);
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(screen.queryByText(/Read it/)).toBeNull();
+  });
+
   it('draws the SQL alone while the call has no output', () => {
     const { container } = render(<KubeQuery sql={SQL} output="" />);
     expect(container.querySelectorAll('pre')).toHaveLength(1);

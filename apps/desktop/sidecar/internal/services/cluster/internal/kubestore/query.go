@@ -23,6 +23,9 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"maps"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -37,6 +40,15 @@ const queryPoolSize = 2
 
 //go:embed query_views.sql
 var queryViews string
+
+// viewNames is the name of each view queryViews creates.
+var viewNames = func() map[string]bool {
+	names := map[string]bool{}
+	for _, m := range regexp.MustCompile(`(?m)^CREATE TEMP VIEW (\w+)`).FindAllStringSubmatch(queryViews, -1) {
+		names[m[1]] = true
+	}
+	return names
+}()
 
 // newQueryDriver is the driver of a manager's query connections alone, so body() and the
 // views reach no other connection in the process. Each call of body() adds one to bodyCalls.
@@ -102,11 +114,14 @@ func apiGroupFunc(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value,
 }
 
 // QueryResult is one statement's answer. Cells are what the driver scans: int64, float64,
-// string, []byte or nil. More says rows were left out, past maxRows or maxBytes.
+// string, []byte or nil. More says rows were left out, past maxRows or maxBytes. Views
+// is each view the statement reads, sorted, those read through another view, a CTE or a
+// subquery included; only Store.Query fills it.
 type QueryResult struct {
 	Columns []string
 	Rows    [][]any
 	More    bool
+	Views   []string
 }
 
 // QueryError is SQLite refusing the statement: its message, and nothing of the store's.
@@ -131,7 +146,13 @@ func (s *Store) Query(ctx context.Context, text string, maxRows, maxBytes int, a
 			return err
 		}
 		defer conn.Close()
+		views, err := recordViews(conn)
+		if err != nil { // coverage:ignore registering fails only for a connection of another driver
+			return err
+		}
+		defer views.stop()
 		res, err = f.query(ctx, conn, text, maxRows, maxBytes, args)
+		res.Views = views.read()
 		return err
 	})
 	if err != nil {
@@ -438,6 +459,63 @@ func queryConn(ctx context.Context, pool *sql.DB) (*sql.Conn, error) {
 	}
 	return conn, nil
 }
+
+// viewRecorder is the views SQLite reports reading while it compiles statements on one
+// connection.
+type viewRecorder struct {
+	conn *sql.Conn
+	mu   sync.Mutex
+	seen map[string]bool
+}
+
+// recordViews installs on conn an authorizer that notes each view a statement reads and
+// refuses nothing. SQLite names the innermost view or CTE behind each column it reads, so
+// a view read through a CTE, a subquery or another view counts too.
+func recordViews(conn *sql.Conn) (*viewRecorder, error) {
+	r := &viewRecorder{conn: conn, seen: map[string]bool{}}
+	err := r.register(func(action sqlite.AuthorizerActionCode, _, _, _, view string) sqlite.AuthorizerReturnCode {
+		if action == sqlite.AuthRead && viewNames[view] {
+			r.mu.Lock()
+			r.seen[view] = true
+			r.mu.Unlock()
+		}
+		return sqlite.AuthorizerOK
+	})
+	if err != nil { // coverage:ignore every query connection is modernc's, behind the pool's wrapper
+		return nil, err
+	}
+	return r, nil
+}
+
+// register installs fn as the connection's authorizer, nil removing it.
+func (r *viewRecorder) register(fn sqlite.AuthorizerFn) error {
+	return r.conn.Raw(func(dc any) error {
+		// The pool wraps the driver's connection; the authorizer is the driver's own.
+		for {
+			w, ok := dc.(interface{ Unwrap() driver.Conn })
+			if !ok {
+				break
+			}
+			dc = w.Unwrap()
+		}
+		reg, ok := dc.(sqlite.AuthorizerRegisterer)
+		if !ok { // coverage:ignore every query connection is modernc's, behind the pool's wrapper
+			return fmt.Errorf("kubestore: %T takes no authorizer", dc)
+		}
+		return reg.RegisterAuthorizer(fn)
+	})
+}
+
+// read is the views noted so far, sorted.
+func (r *viewRecorder) read() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Sorted(maps.Keys(r.seen))
+}
+
+// stop removes the authorizer, so the connection goes back to the pool as it came. A
+// removal that fails leaves one that refuses nothing.
+func (r *viewRecorder) stop() { _ = r.register(nil) }
 
 // cellBytes is what a row's text and blob cells hold.
 func cellBytes(row []any) int {

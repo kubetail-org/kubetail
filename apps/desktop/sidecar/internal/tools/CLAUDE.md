@@ -143,7 +143,10 @@ that have listed](../../../docs/adr/2026-11-03-a-connecting-cache-answers-from-t
 Errors pass through `safe.String`, and `read-failed` carries none of its text. Cells go through
 `safe.RedactJSON`/`safe.Redact`; a spec change's diff is masked when it is written. **No answer ends mid-row**: past `InlineLimit` it is saved, and a
 head too large for any row is `too-large`. `prompts/kubequery.md` lists only the views that are
-built. → [kubequery reads the mirror](../../../docs/security/2026-09-27-kubequery-reads-the-mirror.md),
+built. **The history views' rules are `prompts/history.md`, a note** (`notes.go`) in front of a
+run's first answer that reads one: which views a statement read is SQLite's authorizer's account
+(`QueryResult.Views`), never the SQL text. `Runtime.Notes` is what a run has sent; a chat's turn
+seeds it from its history. → [kubequery reads the mirror](../../../docs/security/2026-09-27-kubequery-reads-the-mirror.md),
 [ADR: the cluster is kubectl in Bash, and KubeQuery over the mirror](../../../docs/adr/2026-09-27-the-cluster-is-kubectl-in-bash-and-kubequery.md),
 [ADR: views on a connection of its own](../../../docs/adr/2026-09-27-kubequery-reads-views-on-a-connection-of-its-own.md),
 [ADR: tables written with the object](../../../docs/adr/2026-09-27-kubequery-reads-tables-written-with-the-object.md),

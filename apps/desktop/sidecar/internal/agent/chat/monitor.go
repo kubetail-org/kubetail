@@ -150,7 +150,7 @@ func (s *service) RunMonitor(ctx context.Context, clusterID apimeta.ClusterID, s
 		Tools:       MonitorBox(box),
 		Runtime: tools.Runtime{
 			ClusterID: clusterID, Session: monitorSession(),
-			Dir: s.monitorDir(clusterID), Tasks: monitorTasks{}, Files: runStamps{},
+			Dir: s.monitorDir(clusterID), Tasks: monitorTasks{}, Files: runStamps{}, Notes: tools.NewSentNotes(nil),
 			ActionAsker: monitorAsker{j: m.runJournal},
 			ServerUID:   serverUID, OnServerMoved: m.serverMoved,
 		},

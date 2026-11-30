@@ -732,6 +732,16 @@ export function noticesOf(content: unknown): TaskNotice[] {
   });
 }
 
+/**
+ * A tool's output without the notes the sidecar put in front of it: guidance for the
+ * model, opened by a `<notes name="…">` line and closed by a `</notes>` line.
+ */
+export function withoutNotes(output: string): string {
+  if (!output.startsWith('<notes name="')) return output;
+  const end = output.indexOf('\n</notes>\n\n');
+  return end === -1 ? output : output.slice(end + '\n</notes>\n\n'.length);
+}
+
 /** What a KubeQuery call answered: the cluster it read and the rows. */
 export type QueryResult = {
   cluster: string;

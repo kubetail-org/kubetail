@@ -717,7 +717,10 @@ type Runtime struct {
 	Agent       Spawner
 	Watches     Watches
 	ActionAsker ActionAsker
-	ServerUID   string
+	// Notes is what the run has sent of the notes tools put in front of a result; nil
+	// sends each every time.
+	Notes     *SentNotes
+	ServerUID string
 	// OnServerMoved ends the run; nil where ServerUID is "".
 	OnServerMoved func()
 }

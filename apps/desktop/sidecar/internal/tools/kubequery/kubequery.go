@@ -24,6 +24,7 @@ import (
 	"errors"
 	"io"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,6 +37,21 @@ import (
 
 //go:embed prompts/kubequery.md
 var prompt string
+
+// historyNotes is the rules for the views historyViews names, put in front of a run's
+// first result that reads one.
+//
+//go:embed prompts/history.md
+var historyNotes string
+
+// historyNote is the name historyNotes is sent under.
+const historyNote = "history"
+
+// historyViews is the views whose rules are historyNotes.
+var historyViews = []string{
+	"condition_history", "container_status_history", "crash_loop_onsets", "deleted_objects",
+	"phase_history", "related", "spec_changes",
+}
 
 // description is the tool description the model reads with the schema.
 //
@@ -141,23 +157,37 @@ func (t *Tool) Run(ctx context.Context, rt tools.Runtime, raw json.RawMessage) (
 		return readFailed, true
 	}
 
-	text, err := render(ctx, res, t.fileLimit)
+	text, err := answerText(ctx, rt, res, t.fileLimit)
 	if err != nil {
 		return renderFailed(err), true
 	}
+	if readsHistory(res.rows.Views) && rt.Notes.MarkSent(Name, historyNote) {
+		text = tools.WithNote(historyNote, historyNotes, text)
+	}
+	return text, false
+}
+
+// answerText is the answer as the model reads it: inline within tools.InlineLimit, else
+// saved to the chat's directory with a preview.
+func answerText(ctx context.Context, rt tools.Runtime, res answer, fileLimit int) (string, error) {
+	text, err := render(ctx, res, fileLimit)
+	if err != nil {
+		return "", err
+	}
 	if len(text) <= tools.InlineLimit {
-		return text, false
+		return text, nil
 	}
 	if path, ok := tools.SaveTo(rt.Dir)(text); ok {
-		return tools.Persisted(path, text, len(text), "result"), false
+		return tools.Persisted(path, text, len(text), "result"), nil
 	}
 	// Not Fit's fallback, which cuts at a byte: the render again, whole rows within
 	// what an answer holds inline.
-	text, err = render(ctx, res, tools.InlineLimit)
-	if err != nil {
-		return renderFailed(err), true
-	}
-	return text, false
+	return render(ctx, res, tools.InlineLimit)
+}
+
+// readsHistory says whether views holds one whose rules are historyNotes.
+func readsHistory(views []string) bool {
+	return slices.ContainsFunc(views, func(v string) bool { return slices.Contains(historyViews, v) })
 }
 
 // renderFailed is a render's error as the model reads it: column names it can shorten,

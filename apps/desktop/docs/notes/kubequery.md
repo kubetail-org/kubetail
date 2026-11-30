@@ -141,11 +141,11 @@ deleted object with a referenced group, kind, namespace and name (`ref-by-name`,
 live Pod each live selector that selects it, a workload's included; and a Pod's node, `node` when
 both are live, or each Node of its node name whose life may overlap the Pod's as `node-by-name`: a
 life a relist ended has no known end, and one the watch then confirmed ends by `confirmed_at`. It
-cannot see a selector that stopped matching, or one of a deleted object, so the prompt tells the
-model to read the namespace's changes too. `crash_loop_onsets` gives each container's first
+cannot see a selector that stopped matching, or one of a deleted object, so the history notes tell
+the model to read the namespace's changes too. `crash_loop_onsets` gives each container's first
 `CrashLoopBackOff` at or after the latest row whose last run, `last_finished_at` minus
 `last_started_at` by the kubelet's clock, lasted ten minutes, so an earlier loop does not set it:
-the kubelet starts its wait over once a container has run ten. The prompt gives no query: it states
+the kubelet starts its wait over once a container has run ten. The notes give no query: they state
 the rules one needs, and the model writes it. A read of an object's changes by `uid IN (SELECT
 related_uid FROM related WHERE uid = …)` reaches them by `spec_changes_uid_seq`.
 
@@ -309,6 +309,25 @@ namespaces, each Pod making five references to 2,000 ConfigMaps and Secrets of w
 selector's Pods, 2 ms; one Pod's selectors, 1.4 ms; every reference whose target is missing,
 120 ms. The last drives its lookup from the catalog: in the planner's own order it walked every
 object of each namespace and took 2.7 s.
+
+## The history notes
+
+The tool's prompt section holds the view list and the rules every query needs. The rules for the
+histories, `deleted_objects`, `spec_changes` and `related` are
+[`prompts/history.md`](../../sidecar/internal/tools/kubequery/prompts/history.md), sent once a run:
+in a `<notes name="history">` block in front of the first answer that reads one of those views.
+The section says they arrive so, and keeps two guardrails inline: a `deleted_objects` row is not
+running, and a spec change is a suspect, not a proof.
+
+SQLite says which views a statement reads. While it compiles, an authorizer on the query
+connection notes the innermost view behind each column read, so a view read in a CTE, a subquery
+or through `related` counts, and a CTE named for a view does not. The authorizer refuses nothing
+and is removed before the connection goes back to its pool.
+
+A chat's turn starts with the notes its history's KubeQuery results carry (`tools.NewSentNotes`),
+which a restart keeps; a turn that failed, whose results the model is not shown again, does not
+count. A subagent and a monitor run start with none. An
+error carries none. The transcript drops the block and draws the answer.
 
 ## The guard
 

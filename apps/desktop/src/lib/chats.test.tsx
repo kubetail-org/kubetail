@@ -44,6 +44,7 @@ const {
   useChatMessages,
   useChats,
   waitingRequestsOf,
+  withoutNotes,
 } = await import('./chats');
 
 let acc: unknown;
@@ -903,6 +904,20 @@ describe('grantOffered', () => {
       };
       expect(grantOffered(task), status).toBe(false);
     });
+  });
+});
+
+describe('withoutNotes', () => {
+  it('drops the notes in front of an output', () => {
+    expect(withoutNotes('<notes name="history">\nRead it.\n</notes>\n\n{"rows":[]}')).toBe('{"rows":[]}');
+  });
+
+  it.each([
+    ['an output with no notes', '{"rows":[]}'],
+    ['notes that never close', '<notes name="history">\nRead it.'],
+    ['notes past the start', 'x<notes name="history">\nRead it.\n</notes>\n\n{}'],
+  ])('keeps %s whole', (_, output) => {
+    expect(withoutNotes(output)).toBe(output);
   });
 });
 

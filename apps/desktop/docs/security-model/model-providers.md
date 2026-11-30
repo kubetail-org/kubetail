@@ -131,9 +131,10 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 ### MODEL-11
 
 - **Where:** `sidecar/internal/services/cluster/internal/kubestore/query.go`, `sidecar/internal/lib/sqlitepool`
-- `TestAQueryConnectionCannotWrite`, `TestAQueryConnectionCannotAttach`, `TestAQueryConnectionLeavesNothingForTheNext` — enforced by the connection.
+- `TestAQueryConnectionCannotWrite`, `TestAQueryConnectionCannotAttach`, `TestAQueryConnectionLeavesNothingForTheNext`, `TestAQueryLeavesNoAuthorizer` — enforced by the connection.
 - `TestOnlyAQueryRuns`, `TestACommentCannotEscapeTheWrap`, `TestASemicolonBeforeTheEndIsRefused` — enforced by the wrap.
 - Note: the wrap prepares the statement as a subquery before anything else, so no pragma compiles.
+- Note: an authorizer notes the views a statement reads, for the history notes; it refuses nothing and is removed before the connection goes back.
 
 ### MODEL-12
 

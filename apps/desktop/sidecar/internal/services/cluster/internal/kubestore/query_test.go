@@ -416,6 +416,56 @@ func TestAStatementErrorIsAQueryError(t *testing.T) {
 	assert.Equal(t, qe.Message, err.Error())
 }
 
+// The views a statement reads are SQLite's account of it, whether it names them at the
+// top, in a CTE, in a subquery or through another view.
+func TestAQueryNamesTheViewsItReads(t *testing.T) {
+	t.Parallel()
+
+	s := populated(t)
+	for _, tc := range []struct {
+		sql   string
+		views []string
+	}{
+		{`SELECT name FROM objects`, []string{"objects"}},
+		{`SELECT count(*) FROM phase_history`, []string{"phase_history"}},
+		{`WITH x AS (SELECT * FROM crash_loop_onsets) SELECT count(*) FROM x`, []string{"crash_loop_onsets"}},
+		{`SELECT name FROM objects WHERE uid IN (SELECT uid FROM deleted_objects)`, []string{"deleted_objects", "objects"}},
+		{`SELECT name FROM objects o WHERE EXISTS (SELECT 1 FROM spec_changes c WHERE c.uid = o.uid)`, []string{"objects", "spec_changes"}},
+		{`SELECT count(*) FROM related`, []string{"owner_chain", "refs", "related", "selects"}},
+		// A CTE named for a view, reading no view, reads none.
+		{`WITH related AS (SELECT 1) SELECT * FROM related`, nil},
+		{`SELECT 1`, nil},
+	} {
+		res, err := s.Query(context.Background(), tc.sql, 10, 1<<20)
+		require.NoError(t, err, tc.sql)
+		assert.Equal(t, tc.views, res.Views, tc.sql)
+	}
+}
+
+// The authorizer that notes the views is the query's alone: the connection goes back to
+// the pool without it.
+func TestAQueryLeavesNoAuthorizer(t *testing.T) {
+	t.Parallel()
+
+	s := populated(t)
+	conn := queryConnOf(t, s)
+	views, err := recordViews(conn)
+	require.NoError(t, err)
+	views.stop()
+
+	_, err = conn.ExecContext(context.Background(), `SELECT name FROM objects`)
+	require.NoError(t, err)
+	assert.Empty(t, views.read())
+}
+
+func TestEveryViewIsNamed(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, strings.Count(queryViews, "CREATE TEMP VIEW "), len(viewNames))
+	assert.True(t, viewNames["objects"])
+	assert.True(t, viewNames["related"])
+}
+
 // slowPastTheFirstRow answers its first row at once and computes its second for minutes.
 const slowPastTheFirstRow = `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2)
 	SELECT i, CASE WHEN i = 1 THEN 0 ELSE (

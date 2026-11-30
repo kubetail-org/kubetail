@@ -77,6 +77,8 @@ func (t *turn) Start(ctx context.Context, d tools.Delegation) (string, error) {
 		Runtime: tools.Runtime{
 			ClusterID: t.clusterID, ChatID: chatID, Session: session.Narrow(t.session()),
 			Dir: s.chatDir(chatID), Tasks: s.chatTasks(chatID, c.runJournal), Files: runStamps{},
+			// It reads none of its chat's results, so it is sent every note again.
+			Notes: tools.NewSentNotes(nil),
 		},
 		MaxToolCalls: MaxSubagentToolCalls, DefaultToolTimeout: defaultToolTimeout,
 	}

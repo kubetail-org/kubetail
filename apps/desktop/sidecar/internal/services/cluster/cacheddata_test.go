@@ -777,7 +777,7 @@ func TestListObjectsAnswersACacheWhoseFileIsGoneAsMissing(t *testing.T) {
 	assert.Empty(t, got)
 }
 
-// Query runs a statement over the cache's views, a paused cache's included.
+// Query runs a statement over the cache's views, a paused cache's included, and names the views it read.
 func TestQueryReadsTheCache(t *testing.T) {
 	t.Parallel()
 
@@ -791,7 +791,7 @@ func TestQueryReadsTheCache(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.True(t, ok)
-	assert.Equal(t, ClusterCachedDataQueryResult{Columns: []string{"name"}, Rows: [][]any{{"api-0"}}}, got)
+	assert.Equal(t, ClusterCachedDataQueryResult{Columns: []string{"name"}, Rows: [][]any{{"api-0"}}, Views: []string{"objects"}}, got)
 }
 
 // A reading's statements read the cache's views as Query does, their values bound.
