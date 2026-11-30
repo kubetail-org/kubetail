@@ -23,13 +23,33 @@ SELECT o.uid,
        o.total_count AS total,
        o.restart_count AS restarts,
        o.node_name,
-       (SELECT r.owner_uid FROM main.owner_refs r
-         WHERE r.child_uid = o.uid AND r.is_controller = 1) AS owner_uid,
+       o.owner_uid,
        (SELECT json_group_object(l.key, l.value) FROM main.labels l WHERE l.uid = o.uid) AS labels,
        body(o.raw_json) AS body
 FROM main.objects o
 LEFT JOIN main.kind_catalog k ON k.api_version = o.api_version AND k.kind = o.kind;
 
+-- One row per object the cache saw deleted, kept after its live row went. body is the last
+-- body of an object with no controller owner, and null otherwise.
+CREATE TEMP VIEW deleted_objects AS
+SELECT d.uid,
+       d.api_version,
+       CASE WHEN instr(d.api_version, '/') = 0 THEN ''
+            ELSE substr(d.api_version, 1, instr(d.api_version, '/') - 1) END AS api_group,
+       substr(d.api_version, instr(d.api_version, '/') + 1) AS version,
+       d.kind,
+       d.namespace,
+       d.name,
+       d.owner_uid,
+       d.node_name,
+       nullif(d.created_at, 0) AS created_at,
+       d.seq,
+       d.at AS deleted_at,
+       d.relisted,
+       body(d.raw_json) AS body
+FROM main.deleted_objects d;
+
+-- A deleted object keeps its labels, refs and owners as they stood when it went.
 CREATE TEMP VIEW labels AS
 SELECT uid, key, value FROM main.labels;
 
@@ -39,14 +59,16 @@ SELECT pod_uid, name, init, position, sidecar, image, image_id, container_id, re
        cpu_request, cpu_limit, memory_request, memory_limit
 FROM main.containers;
 
--- Each selector beside each Pod of its namespace for which no term fails. A NotIn or
--- DoesNotExist term passes a Pod without the key, as apimachinery's does.
+-- Each live selector beside each live Pod of its namespace for which no term fails: a deleted
+-- object's selector is kept, and selects nothing now. A NotIn or DoesNotExist term passes a
+-- Pod without the key, as apimachinery's does.
 CREATE TEMP VIEW selects AS
 SELECT s.uid AS selector_uid, p.uid
 FROM main.selectors s
 JOIN main.objects p
   ON p.namespace = s.namespace AND p.api_version = 'v1' AND p.kind = 'Pod'
-WHERE NOT EXISTS (
+WHERE EXISTS (SELECT 1 FROM main.objects o WHERE o.uid = s.uid)
+  AND NOT EXISTS (
   SELECT 1 FROM main.selector_terms t
   WHERE t.uid = s.uid
     AND CASE t.op

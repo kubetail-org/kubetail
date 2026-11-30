@@ -131,67 +131,73 @@ func TestEachHistoryOrdersItsRowsByTheirWrites(t *testing.T) {
 	}
 }
 
-// statusTables names each table that holds an object's conditions or one of its
-// histories, by the column that holds the object's uid.
-var statusTables = map[string]string{
-	"phase_history":     "uid",
-	"conditions":        "uid",
-	"condition_history": "uid",
-	// Of the Pod alone: kept-dep is no Pod.
+// historyColumns names each history table by the column that holds the object's uid.
+var historyColumns = map[string]string{
+	"phase_history":            "uid",
+	"condition_history":        "uid",
 	"container_status_history": "pod_uid",
 }
 
-// statusRowsOf counts uid's rows in each of statusTables.
-func statusRowsOf(t *testing.T, s *Store, uid string) map[string]int {
+// linkColumns names each link table's uid column, for rowsByTable.
+var linkColumns = map[string]string{
+	"labels": "uid", "refs": "uid", "selectors": "uid", "selector_terms": "uid", "owner_refs": "child_uid",
+}
+
+// rowsByTable counts uid's rows in each table of tables, which names each by its uid column.
+func rowsByTable(t *testing.T, s *Store, tables map[string]string, uid string) map[string]int {
 	t.Helper()
 	out := map[string]int{}
-	for table, column := range statusTables {
+	for table, column := range tables {
 		out[table] = countRows(t, s, `SELECT COUNT(*) FROM `+table+` WHERE `+column+` = ?`, uid)
 	}
 	return out
 }
 
-// A delete, the relist prune and a cleared kind each take the object's conditions and
-// history with it, and leave another object's alone.
-func TestConditionsAndHistoryGoWithTheirObject(t *testing.T) {
+// requireHistoryReachable fails unless every history row's uid is a live object's or a
+// deleted one's: a row of neither is one no query can name.
+func requireHistoryReachable(t *testing.T, s *Store) {
+	t.Helper()
+	for table, column := range historyColumns {
+		require.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM `+table+` h WHERE NOT EXISTS (
+			SELECT 1 FROM objects o WHERE o.uid = h.`+column+`) AND NOT EXISTS (
+			SELECT 1 FROM deleted_objects d WHERE d.uid = h.`+column+`)`), table)
+	}
+}
+
+// A delete and the relist prune keep the object's history and take its current state: its
+// labels, containers, conditions, references and owner edges.
+func TestADeletedObjectKeepsItsHistory(t *testing.T) {
 	t.Parallel()
 
+	currentTables := map[string]string{"containers": "pod_uid", "conditions": "uid"}
+	// A Pod has no selector.
+	podLinks := map[string]string{"labels": "uid", "refs": "uid", "owner_refs": "child_uid"}
 	for name, remove := range map[string]func(t *testing.T, s *Store){
 		"delete": func(t *testing.T, s *Store) {
 			require.NoError(t, s.ApplyChange(context.Background(), podKind, watch.Deleted, templatePod("v1", "gone")))
 		},
-		"prune": func(t *testing.T, s *Store) {
-			session := beginReplace(t, s, podKind)
-			require.NoError(t, session.WritePage(context.Background(), []*unstructured.Unstructured{templatePod("v1", "kept")}))
-			_, err := session.Commit(context.Background(), "9")
-			require.NoError(t, err)
-		},
-		"clear": func(t *testing.T, s *Store) {
-			require.NoError(t, s.ClearKind(context.Background(), podKind))
-		},
+		"prune": func(t *testing.T, s *Store) { relist(t, s, podKind) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newTestStore(t)
 			applyAll(t, s, podKind, templatePod("v1", "gone"))
-			applyAll(t, s, deploymentKind, obj(map[string]any{
-				"apiVersion": "apps/v1", "kind": "Deployment",
-				"metadata": map[string]any{"uid": "kept-dep", "name": "api", "resourceVersion": "1"},
-				"status":   map[string]any{"phase": "Odd", "conditions": []any{map[string]any{"type": "Available", "status": "True"}}},
-			}))
-			for table, n := range statusRowsOf(t, s, "gone") {
+			history := rowsByTable(t, s, historyColumns, "gone")
+			links := rowsByTable(t, s, podLinks, "gone")
+			for table, n := range rowsByTable(t, s, currentTables, "gone") {
+				require.NotZero(t, n, table)
+			}
+			for table, n := range links {
 				require.NotZero(t, n, table)
 			}
 
 			remove(t, s)
 
-			for table, n := range statusRowsOf(t, s, "gone") {
+			assert.Equal(t, history, rowsByTable(t, s, historyColumns, "gone"))
+			assert.Equal(t, links, rowsByTable(t, s, podLinks, "gone"), "a deleted object keeps its links")
+			for table, n := range rowsByTable(t, s, currentTables, "gone") {
 				assert.Zero(t, n, table)
 			}
-			for table, n := range statusRowsOf(t, s, "kept-dep") {
-				if table != "container_status_history" {
-					assert.NotZero(t, n, table)
-				}
-			}
+			requireHistoryReachable(t, s)
 		})
 	}
 }
@@ -636,4 +642,143 @@ func TestAnImageUpdateShowsWithTheInstanceThatRunsIt(t *testing.T) {
 		{"app:v1", "app@sha256:1"},
 		{"app:v2", "app@sha256:2"},
 	}, rowsOf(t, s, `SELECT running_image, image_id FROM container_status_history ORDER BY seq`))
+}
+
+// ClearKind takes everything the cache holds of the kind: its live objects, the deleted ones
+// with their bodies, and the history of both. Clearing is not a deletion, so it records
+// none. Another kind's rows stay.
+func TestClearKindTakesEverythingOfTheKind(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	applyAll(t, s, podKind, templatePod("v1", "live"), templatePod("v1", "gone"), podInPhase("bare", "1", "Running"))
+	applyAll(t, s, backupKind, backup("kept-live", "1", ready("True", "")), backup("kept-gone", "1", ready("True", "")))
+	for _, u := range []*unstructured.Unstructured{templatePod("v1", "gone"), podInPhase("bare", "1", "Running")} {
+		require.NoError(t, s.ApplyChange(ctx, podKind, watch.Deleted, u))
+	}
+	require.NoError(t, s.ApplyChange(ctx, backupKind, watch.Deleted, backup("kept-gone", "1")))
+	require.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM deleted_objects WHERE uid = 'bare' AND raw_json IS NOT NULL`))
+
+	require.NoError(t, s.ClearKind(ctx, podKind))
+
+	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM deleted_objects WHERE kind = 'Pod'`))
+	for _, uid := range []string{"live", "gone", "bare"} {
+		for table, n := range rowsByTable(t, s, historyColumns, uid) {
+			assert.Zero(t, n, "%s of %s", table, uid)
+		}
+		for table, n := range rowsByTable(t, s, linkColumns, uid) {
+			assert.Zero(t, n, "%s of %s", table, uid)
+		}
+	}
+	for _, uid := range []string{"kept-live", "kept-gone"} {
+		assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM condition_history WHERE uid = ?`, uid), uid)
+	}
+	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM deleted_objects WHERE uid = 'kept-gone'`))
+	requireHistoryReachable(t, s)
+}
+
+// A uid the cache recorded as deleted and is then written again is one the cluster has: one a
+// relist pruned, or one an etcd restore brought back after a watch delete, by the watch or by
+// a relist. The cache cannot say what happened in between, so the object starts again, its row
+// and history gone. Its histories then hold what a new object's hold: one row per thing
+// present, at the write's position, and none for a condition that went away in the gap.
+func TestAnObjectThatComesBackStartsAgain(t *testing.T) {
+	t.Parallel()
+
+	gone := map[string]func(*testing.T, *Store){
+		"pruned": func(t *testing.T, s *Store) { relist(t, s, podKind) },
+		"watch deleted": func(t *testing.T, s *Store) {
+			require.NoError(t, s.ApplyChange(context.Background(), podKind, watch.Deleted, templatePod("v1", "uid-1")))
+		},
+	}
+	back := map[string]func(*testing.T, *Store, *unstructured.Unstructured){
+		"by the watch": func(t *testing.T, s *Store, u *unstructured.Unstructured) { applyAll(t, s, podKind, u) },
+		"by a relist":  func(t *testing.T, s *Store, u *unstructured.Unstructured) { relist(t, s, podKind, u) },
+	}
+	bodies := map[string]*unstructured.Unstructured{
+		"unchanged": templatePod("v1", "uid-1"),
+		"without Ready": func() *unstructured.Unstructured {
+			u := templatePod("v1", "uid-1")
+			status := u.Object["status"].(map[string]any)
+			status["conditions"] = status["conditions"].([]any)[:2]
+			return u
+		}(),
+	}
+	for goneName, goes := range gone {
+		for backName, comes := range back {
+			for bodyName, body := range bodies {
+				t.Run(goneName+" "+backName+" "+bodyName, func(t *testing.T) {
+					s := newTestStore(t)
+					applyAll(t, s, podKind, templatePod("v1", "uid-1"))
+					goes(t, s)
+					require.NotNil(t, deletedObject(t, s, "uid-1"))
+
+					comes(t, s, body)
+
+					assert.Nil(t, deletedObject(t, s, "uid-1"))
+					seq := writeSeq(t, s, "uid-1")
+					conditions := len(body.Object["status"].(map[string]any)["conditions"].([]any))
+					for table, want := range map[string]int{"phase_history": 1, "condition_history": conditions,
+						"container_status_history": 4} {
+						assert.Equal(t, [][]any{{int64(want), seq}}, rowsOf(t, s, `SELECT COUNT(*), MIN(seq) FROM `+table), table)
+					}
+					assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM condition_history WHERE removed = 1`))
+					requireHistoryReachable(t, s)
+				})
+			}
+		}
+	}
+}
+
+// whatADeleteLeft is everything the cache holds of uid once it is deleted: its deleted_objects
+// row whole and each history's rows, in order.
+func whatADeleteLeft(t *testing.T, s *Store, uid string) map[string][][]any {
+	t.Helper()
+	return map[string][][]any{
+		"deleted_objects":          rowsOf(t, s, `SELECT * FROM deleted_objects WHERE uid = ?`, uid),
+		"phase_history":            rowsOf(t, s, `SELECT * FROM phase_history WHERE uid = ? ORDER BY seq`, uid),
+		"condition_history":        rowsOf(t, s, `SELECT * FROM condition_history WHERE uid = ? ORDER BY seq, type`, uid),
+		"container_status_history": rowsOf(t, s, `SELECT * FROM container_status_history WHERE pod_uid = ? ORDER BY seq, name`, uid),
+	}
+}
+
+// A delete the cache already applied, replayed, leaves what was written since alone: a Pod
+// written after its ReplicaSet went keeps its edge to it.
+func TestAReplayedDeleteKeepsALiveChildsEdge(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	ctx := context.Background()
+	rs := owned(replicaSetKind, "rs", "api", "")
+	applyAll(t, s, replicaSetKind, rs)
+	require.NoError(t, s.ApplyChange(ctx, replicaSetKind, watch.Deleted, rs))
+	applyAll(t, s, podKind, owned(podKind, "uid-1", "api-0", "rs"))
+	left := whatADeleteLeft(t, s, "rs")
+
+	require.NoError(t, s.ApplyChange(ctx, replicaSetKind, watch.Deleted, rs))
+
+	assert.Equal(t, [][]any{{"uid-1", "rs"}}, rowsOf(t, s, `SELECT child_uid, owner_uid FROM owner_refs`))
+	assert.Equal(t, left, whatADeleteLeft(t, s, "rs"))
+}
+
+// A watch delete of an object a relist pruned confirms the prune's record: it keeps its seq,
+// at, body and history, and now says the cluster deleted it.
+func TestAWatchDeleteConfirmsAPrune(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, podKind, templatePod("v1", "uid-1"))
+	relist(t, s, podKind)
+	const record = `SELECT seq, at, raw_json FROM deleted_objects WHERE uid = 'uid-1'`
+	const relisted = `SELECT relisted FROM deleted_objects WHERE uid = 'uid-1'`
+	prunedRecord, prunedHistory := rowsOf(t, s, record), rowsOf(t, s, `SELECT * FROM phase_history ORDER BY seq`)
+	require.Equal(t, 1, countRows(t, s, relisted))
+
+	require.NoError(t, s.ApplyChange(context.Background(), podKind, watch.Deleted, templatePod("v1", "uid-1")))
+
+	assert.Zero(t, countRows(t, s, relisted))
+	assert.Equal(t, prunedRecord, rowsOf(t, s, record))
+	assert.Equal(t, prunedHistory, rowsOf(t, s, `SELECT * FROM phase_history ORDER BY seq`))
+	requireHistoryReachable(t, s)
 }

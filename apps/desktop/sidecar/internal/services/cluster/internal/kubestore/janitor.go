@@ -31,15 +31,22 @@ const vacuumPagesPerSweep = 2048
 type Retention struct {
 	// HistoryTTL is how long a row of the phase, condition and container histories is
 	// kept. The newest row of each history is kept however old it is, unless it records
-	// that the phase or condition went away: then the whole history goes. Zero keeps
-	// every row.
+	// that the phase or condition went away: then the whole history goes. A deleted object
+	// is kept as long, from its delete, and its history goes with it. Zero keeps every row.
 	HistoryTTL time.Duration
 	// HistoryMaxRows is how many rows each history keeps, newest first, so a container that
 	// crash-loops for weeks cannot fill the cache. Zero keeps every row.
 	HistoryMaxRows int
-	// HistorySweepInterval is how often the two history limits run. Both statements read
-	// far more than they delete, on the cache's one write connection. Zero runs them on
-	// every tick.
+	// DeletedObjectsMax is how many deleted objects are kept, newest by position, each with
+	// its history. Zero keeps every one.
+	DeletedObjectsMax int
+	// DeletedBodiesMaxBytes caps the deleted objects' kept bodies summed, by their compressed
+	// size: past it the oldest bodies go and their rows stay. Between runs the sum can pass
+	// it. Zero keeps every body.
+	DeletedBodiesMaxBytes int64
+	// HistorySweepInterval is how often the history and deleted-object limits run. They read
+	// far more than they delete, on the cache's one write connection. Zero runs them on every
+	// tick.
 	HistorySweepInterval time.Duration
 	// DeletesTTL caps the deletes log. By age rather than by count, because what it
 	// bounds is how stale a reader's cursor may be before it has to diff again. Zero
@@ -60,12 +67,14 @@ const gib = 1 << 30
 
 // DefaultRetention is the production setting.
 var DefaultRetention = Retention{
-	HistoryTTL:           30 * 24 * time.Hour,
-	HistoryMaxRows:       100,
-	HistorySweepInterval: time.Hour,
-	DeletesTTL:           time.Hour,
-	Interval:             5 * time.Minute,
-	SizeLimit:            2 * gib,
+	HistoryTTL:            30 * 24 * time.Hour,
+	HistoryMaxRows:        100,
+	DeletedObjectsMax:     14_000,
+	DeletedBodiesMaxBytes: 64 << 20,
+	HistorySweepInterval:  time.Hour,
+	DeletesTTL:            time.Hour,
+	Interval:              5 * time.Minute,
+	SizeLimit:             2 * gib,
 }
 
 // runJanitor sweeps until ctx is cancelled; a sweep that fails is retried by the next one.
@@ -126,23 +135,12 @@ func sweep(ctx context.Context, f *file, ret Retention) {
 	checkSizeLimit(ctx, f, ret.SizeLimit)
 }
 
-// historyLimits are the limits on each history table, each a statement of its own so one
-// that fails leaves the others to run. A container never goes away, so its table has no
-// end limit.
-var historyLimits = []struct {
-	table                        string
-	ageLimit, rowLimit, endLimit stmtID
-	ends                         bool
-}{
-	{"phase_history", stmtTrimPhaseHistoryByAge, stmtTrimPhaseHistoryByRows, stmtTrimEndedPhaseHistory, true},
-	{"condition_history", stmtTrimConditionHistoryByAge, stmtTrimConditionHistoryByRows, stmtTrimEndedConditionHistory, true},
-	{"container_status_history", stmtTrimContainerStatusHistoryByAge, stmtTrimContainerStatusHistoryByRows, 0, false},
-}
-
-// trimHistory applies the age and row limits to every history table.
+// trimHistory applies the limits on deleted objects, then the age, end and row limits to every
+// history table, each a statement of its own so one that fails leaves the others to run.
 func trimHistory(ctx context.Context, f *file, ret Retention) {
+	trimDeletedObjects(ctx, f, ret, deletedObjectsBatch)
 	cutoff := time.Now().Add(-ret.HistoryTTL).UnixMilli()
-	for _, h := range historyLimits {
+	for _, h := range historyTables {
 		if ret.HistoryTTL > 0 {
 			if _, err := f.set.Stmts().Exec(ctx, h.ageLimit, cutoff); err != nil {
 				warn(ctx, f, "kubestore: "+h.table+" age limit failed", err)
@@ -157,6 +155,64 @@ func trimHistory(ctx context.Context, f *file, ret Retention) {
 			if _, err := f.set.Stmts().Exec(ctx, h.rowLimit, ret.HistoryMaxRows); err != nil {
 				warn(ctx, f, "kubestore: "+h.table+" row limit failed", err)
 			}
+		}
+	}
+}
+
+// deletedObjectsBatch is how many deleted objects one transaction of their limits removes,
+// with their history, so one run holds the cache's one writer a batch at a time.
+const deletedObjectsBatch = 1000
+
+// trimDeletedObjects applies the age and count limits to deleted_objects, batch rows to a
+// transaction, then the body budget. Each limit is a step of its own, so one that fails leaves
+// the others to run.
+func trimDeletedObjects(ctx context.Context, f *file, ret Retention, batch int) {
+	if ret.HistoryTTL > 0 {
+		cutoff := time.Now().Add(-ret.HistoryTTL).UnixMilli()
+		if err := trimDeletedObjectsBy(ctx, f, batch, stmtTrimDeletedObjectsByAge, cutoff); err != nil {
+			warn(ctx, f, "kubestore: deleted_objects age limit failed", err)
+		}
+	}
+	if ret.DeletedObjectsMax > 0 {
+		if err := trimDeletedObjectsBy(ctx, f, batch, stmtTrimDeletedObjectsByCount, ret.DeletedObjectsMax); err != nil {
+			warn(ctx, f, "kubestore: deleted_objects count limit failed", err)
+		}
+	}
+	if ret.DeletedBodiesMaxBytes > 0 {
+		if err := trimDeletedBodies(ctx, f, ret.DeletedBodiesMaxBytes, batch); err != nil {
+			warn(ctx, f, "kubestore: deleted_objects body limit failed", err)
+		}
+	}
+}
+
+// trimDeletedBodies drops the oldest bodies past maxBytes, batch to a statement, until a batch
+// comes back short: a budget far exceeded would otherwise free a GiB under the one writer.
+func trimDeletedBodies(ctx context.Context, f *file, maxBytes int64, batch int) error {
+	for {
+		n, err := execAffected(ctx, f.set.Stmts(), stmtTrimDeletedBodies, maxBytes, batch)
+		if err != nil || n < int64(batch) {
+			return err
+		}
+	}
+}
+
+// trimDeletedObjectsBy runs one limit's statement on args and a batch size, which deletes at
+// most batch rows and returns their uids, and deletes what those uids kept in the same
+// transaction, until a batch comes back short.
+func trimDeletedObjectsBy(ctx context.Context, f *file, batch int, id stmtID, args ...any) error {
+	args = append(args, batch)
+	for {
+		var n int
+		err := f.set.InTx(ctx, func(st stmts) error {
+			uids, err := returnedUIDs(ctx, st, id, args...)
+			if err != nil {
+				return err
+			}
+			n = len(uids)
+			return deleteKeptRows(ctx, st, uids)
+		})
+		if err != nil || n < batch {
+			return err
 		}
 	}
 }

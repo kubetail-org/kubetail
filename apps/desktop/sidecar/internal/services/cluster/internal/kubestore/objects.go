@@ -43,7 +43,9 @@ type objectRow struct {
 	CreatedAt       int64
 	RawJSON         []byte
 	OwnerRefs       []ownerRef
-	Labels          map[string]string
+	// OwnerUID is the controller owner's uid, empty for none.
+	OwnerUID string
+	Labels   map[string]string
 	// Pod says the body is a core Pod, whose containers are written with it.
 	Pod        bool
 	Containers []containerRow
@@ -136,10 +138,11 @@ func projectObject(u *unstructured.Unstructured, fingerprinter *Fingerprinter) (
 		if ref.UID == "" {
 			continue
 		}
-		row.OwnerRefs = append(row.OwnerRefs, ownerRef{
-			UID:          string(ref.UID),
-			IsController: ref.Controller != nil && *ref.Controller,
-		})
+		isController := ref.Controller != nil && *ref.Controller
+		row.OwnerRefs = append(row.OwnerRefs, ownerRef{UID: string(ref.UID), IsController: isController})
+		if isController {
+			row.OwnerUID = string(ref.UID)
+		}
 	}
 	return row, nil
 }
@@ -310,6 +313,9 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 		return nil
 	}
 
+	if err := reviveObject(ctx, st, row.UID); err != nil {
+		return err
+	}
 	// First: each history compares against the rows the statements below replace.
 	if err := recordHistory(ctx, st, row, stamp); err != nil {
 		return err
@@ -323,7 +329,7 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 		row.ResourceVersion, row.Generation, row.CreatedAt, stamp.at, rawJSON,
 		nullIfEmpty(row.status.Phase), row.status.Ready, row.status.Total,
 		row.status.Restart, nullIfEmpty(row.status.NodeName), stamp.seq, stamp.wall,
-		writerVersion, row.bodyHash,
+		writerVersion, row.bodyHash, nullIfEmpty(row.OwnerUID),
 	)
 	if err != nil {
 		return err
@@ -405,34 +411,72 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 	return nil
 }
 
-// cascadeTables are the per-object side tables, as the pair of statements that clears
-// one. Every deleter walks this list before the objects row, so it lives here once and no
-// deleter can silently skip a table.
+// reviveObject writes a uid the cache recorded as deleted as live again: its deleted_objects
+// row and its history go, and it is written as a new object. The object is one the cluster
+// has, such as one a relist pruned as unprojectable or one an etcd restore brought back, and
+// what happened to it in between is unknown.
 //
-// owner_refs appears TWICE on purpose: a deleted object is both a child (references
-// out) and an owner (its children's references in), and with orphan deletion the
-// children outlive it, so inbound edges left behind point at a uid that is gone.
+// A write of a uid is never stale: the one writer, kubesync, runs a kind's list and its watch
+// in turn, never at once, and commits the cookie with each row, so a resumed watch starts past
+// any delete it applied. A second writer per kind would break that, and the history with it.
+func reviveObject(ctx context.Context, st stmts, uid string) error {
+	n, err := execAffected(ctx, st, stmtReviveObject, uid)
+	if err != nil || n == 0 {
+		return err
+	}
+	return deleteKeptRows(ctx, st, []string{uid})
+}
+
+// cascadeTables are the tables of what an object is now, as the pair of statements that clears
+// one. Every deleter walks this list before the objects row, so it lives here once and no
+// deleter can silently skip a table. A deleted object keeps its history (historyTables) and
+// its links (linkTables).
 var cascadeTables = []struct {
 	// byUID deletes one object's rows; byUIDs deletes every row of a bound uid list.
 	byUID, byUIDs stmtID
 }{
-	{stmtDeleteLabelsOfObject, stmtDeleteLabelsOfObjects},
 	{stmtDeleteContainersOfPod, stmtDeleteContainersOfPods},
-	{stmtDeleteRefsOfObject, stmtDeleteRefsOfObjects},
-	{stmtDeleteSelectorOfObject, stmtDeleteSelectorsOfObjects},
-	{stmtDeleteSelectorTermsOfObject, stmtDeleteSelectorTermsOfObjects},
-	{stmtDeleteOwnerRefsOfChild, stmtDeleteOwnerRefsOfChildren},
-	{stmtDeleteOwnerRefsOwnedBy, stmtDeleteOwnerRefsOwnedByAny},
-	{stmtDeletePhaseHistoryOfObject, stmtDeletePhaseHistoryOfObjects},
 	{stmtDeleteConditionsOfObject, stmtDeleteConditionsOfObjects},
-	{stmtDeleteConditionHistoryOfObject, stmtDeleteConditionHistoryOfObjects},
-	{stmtDeleteContainerStatusHistoryOfPod, stmtDeleteContainerStatusHistoryOfPods},
 }
 
-// deleteObjectRow removes one object and its edges; the objects delete fires the
-// kind_counts trigger, keeping the per-kind tally exact.
+// linkTables are the tables of an object's links, each by the statement that deletes a bound
+// uid list's rows. A deleted object keeps them as they stood, so what it named, what selected
+// it and what owned it stay readable: they go with its deleted_objects row, as its history
+// does. An edge into an owner is its child's, and goes only with the child's rows.
+var linkTables = []stmtID{
+	stmtDeleteLabelsOfObjects,
+	stmtDeleteRefsOfObjects,
+	stmtDeleteSelectorsOfObjects,
+	stmtDeleteSelectorTermsOfObjects,
+	stmtDeleteOwnerRefsOfChildren,
+}
+
+// deleteKeptRows deletes what each uid in uids kept beside its deleted_objects row: its history
+// and its links.
+func deleteKeptRows(ctx context.Context, st stmts, uids []string) error {
+	if err := deleteHistories(ctx, st, uids); err != nil {
+		return err
+	}
+	return deleteByUIDs(ctx, st, linkTables, uids)
+}
+
+// deletedBodyMaxBytes is the largest body, compressed, a deleted top-level object keeps.
+const deletedBodyMaxBytes = 64 << 10
+
+// deleteObjectRow removes one object and what it is now, leaving its deleted_objects row; the
+// objects delete fires the kind_counts trigger, keeping the per-kind tally exact. A delete of
+// an object the cache does not hold live, such as a replay or one a relist pruned, confirms
+// the prune and touches nothing else: a live child's edge to it is its own.
 func deleteObjectRow(ctx context.Context, st stmts, uid string, stamp writeStamp) error {
 	if err := logDeletes(ctx, st, stmtLogDeleteObject, stamp, uid); err != nil {
+		return err
+	}
+	recorded, err := execAffected(ctx, st, stmtRecordDeletedObject, stamp.seq, stamp.wall, uid)
+	if err != nil {
+		return err
+	}
+	if recorded == 0 {
+		_, err = st.Exec(ctx, stmtConfirmDeletedObject, uid)
 		return err
 	}
 	for _, c := range cascadeTables {
@@ -440,51 +484,78 @@ func deleteObjectRow(ctx context.Context, st stmts, uid string, stamp writeStamp
 			return err
 		}
 	}
-	_, err := st.Exec(ctx, stmtDeleteObject, uid)
+	_, err = st.Exec(ctx, stmtDeleteObject, uid)
 	return err
 }
 
 // sweepObjects is the relist prune: it deletes one kind's objects left behind by the
-// mark, plus their edges, and returns how many objects went.
+// mark, plus what each is now, leaving their deleted_objects rows, and returns how many objects
+// went.
 //
-// The objects delete goes first and names the uids it took, so the predicate is evaluated
-// once rather than once per side table. Safe in that order because nothing references
-// objects — the side tables are uid-keyed with no foreign key — and the caller's
-// transaction rolls the whole sweep back on any failure.
+// The prune's predicate is evaluated once, by the statement that records the deleted objects:
+// the deletes log and the objects delete read the rows it wrote, and the side tables take the
+// uids the delete returned. Safe in that order because nothing references objects — the side
+// tables are uid-keyed with no foreign key — and the caller's transaction rolls the whole
+// sweep back on any failure.
 func sweepObjects(ctx context.Context, st stmts, k Kind, mark int64, stamp writeStamp) (int, error) {
-	if err := logDeletes(ctx, st, stmtLogSweepObjects, stamp, k.APIVersion, k.Kind, mark); err != nil {
+	if _, err := st.Exec(ctx, stmtRecordSweptObjects,
+		stamp.seq, stamp.wall, k.APIVersion, k.Kind, mark); err != nil {
 		return 0, err
 	}
-	rows, err := st.Query(ctx, stmtSweepObjects, k.APIVersion, k.Kind, mark)
+	if err := logDeletes(ctx, st, stmtLogSweepObjects, stamp, k.APIVersion, k.Kind); err != nil {
+		return 0, err
+	}
+	uids, err := returnedUIDs(ctx, st, stmtSweepObjects, stamp.seq, k.APIVersion, k.Kind)
 	if err != nil {
 		return 0, err
 	}
-	// Drained to the end, and Err checked: the delete runs whether or not its rows are
-	// read, so a short read yields a short uid list and orphans every side-table row of
-	// the objects it never saw — silently, since the delete itself succeeded.
+	byUIDs := make([]stmtID, len(cascadeTables))
+	for i, c := range cascadeTables {
+		byUIDs[i] = c.byUIDs
+	}
+	if err := deleteByUIDs(ctx, st, byUIDs, uids); err != nil {
+		return 0, err
+	}
+	return len(uids), nil
+}
+
+// returnedUIDs runs a DELETE ... RETURNING uid and returns the uids it took.
+//
+// Drained to the end, and Err checked: the delete runs whether or not its rows are read, so
+// a short read yields a short uid list and orphans every row the caller deletes by it —
+// silently, since the delete itself succeeded.
+func returnedUIDs(ctx context.Context, st stmts, id stmtID, args ...any) ([]string, error) {
+	rows, err := st.Query(ctx, id, args...)
+	if err != nil {
+		return nil, err
+	}
 	uids := []string{}
 	for rows.Next() {
 		var uid string
-		if err := rows.Scan(&uid); err != nil { // coverage:ignore objects.uid is a STRICT table's primary key, never NULL
+		if err := rows.Scan(&uid); err != nil { // coverage:ignore uid is a STRICT table's primary key, never NULL
 			rows.Close()
-			return 0, err
+			return nil, err
 		}
 		uids = append(uids, uid)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil { // coverage:ignore RETURNING makes every change at the first step, which Query takes
-		return 0, err
+		return nil, err
 	}
+	return uids, nil
+}
 
-	uidsJSON, err := json.Marshal(uids)
+// deleteByUIDs runs each statement of ids, a delete of every row of a bound uid list, on uids.
+func deleteByUIDs(ctx context.Context, st stmts, ids []stmtID, uids []string) error {
+	uidsJSON, err := rowsJSON(uids)
 	if err != nil { // coverage:ignore a list of strings always marshals
-		return 0, err
+		return err
 	}
-	for _, c := range cascadeTables {
-		if _, err := st.Exec(ctx, c.byUIDs, string(uidsJSON)); err != nil {
-			return 0, err
+	for _, id := range ids {
+		if _, err := st.Exec(ctx, id, uidsJSON); err != nil {
+			return err
 		}
 	}
-	return len(uids), nil
+	return nil
 }
 
 // rowsJSON is rows as the one JSON array a statement binds, `[]` for none: a nil slice

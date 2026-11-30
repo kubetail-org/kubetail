@@ -563,8 +563,10 @@ func countKinds(ctx context.Context, db *sql.DB) (Counts, error) {
 }
 
 // ClearKind deletes one kind's rows, everything hanging off them, and its cookie, in one
-// transaction — for a kind that has stopped being synced. The catalog row is not one of
-// them: that table says what the cluster serves, and its one writer is the sweep.
+// transaction — for a kind that has stopped being synced. The kind's deleted objects and
+// their history go too, and it records no deleted object: clearing is not a deletion in the
+// cluster. The catalog row is not one of them: that table says what the cluster serves, and
+// its one writer is the sweep.
 //
 // It takes the whole Kind because the rows are keyed by the singular while a watch is
 // opened on the plural, and **the caller is what knows both**: the record carries the
@@ -594,19 +596,22 @@ func (s *Store) ClearKind(ctx context.Context, k Kind) error {
 		} else {
 			// owner_refs by child_uid only: an edge is extracted from the CHILD's
 			// ownerReferences, so a retained child's edge into a cleared owner is still what
-			// that child says, and only rewriting the child could put it back. Traversals
-			// join against objects, where a missing owner reads the same as one whose kind
-			// is not mirrored at all.
+			// that child says, and only rewriting the child could put it back. A missing owner
+			// reads the same as one whose kind is not mirrored at all.
 			if err := logDeletes(ctx, st, stmtLogClearObjectsOfKind, stamp, k.APIVersion, k.Kind); err != nil {
 				return fmt.Errorf("log rows: %w", err)
 			}
-			for _, id := range []stmtID{
+			ids := []stmtID{
 				stmtClearOwnerRefsOfKind, stmtClearLabelsOfKind, stmtClearContainersOfKind,
 				stmtClearRefsOfKind, stmtClearSelectorsOfKind, stmtClearSelectorTermsOfKind,
-				stmtClearPhaseHistoryOfKind,
-				stmtClearConditionsOfKind, stmtClearConditionHistoryOfKind,
-				stmtClearContainerStatusHistoryOfKind, stmtClearObjectsOfKind,
-			} {
+				stmtClearConditionsOfKind,
+			}
+			// The histories before the objects and deleted objects that name their uids.
+			for _, h := range historyTables {
+				ids = append(ids, h.ofKind)
+			}
+			ids = append(ids, stmtClearObjectsOfKind, stmtClearDeletedObjectsOfKind)
+			for _, id := range ids {
 				if _, err := st.Exec(ctx, id, k.APIVersion, k.Kind); err != nil {
 					return fmt.Errorf("delete rows: %w", err)
 				}

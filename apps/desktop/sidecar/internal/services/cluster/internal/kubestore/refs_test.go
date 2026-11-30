@@ -327,8 +327,9 @@ func TestRefsFollowTheirObject(t *testing.T) {
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, podMounting("pod", "2", "b")))
 	assert.Equal(t, []string{"$.spec.volumes[0].configMap.name=b"}, refNames(t, s, "pod"))
 
+	// A deleted object keeps what it named.
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Deleted, podMounting("pod", "3", "b")))
-	assert.Empty(t, refNames(t, s, "pod"))
+	assert.Equal(t, []string{"$.spec.volumes[0].configMap.name=b"}, refNames(t, s, "pod"))
 
 	for _, uid := range []string{"gone", "kept"} {
 		require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, podMounting(uid, "1", "a")))
@@ -337,7 +338,7 @@ func TestRefsFollowTheirObject(t *testing.T) {
 	require.NoError(t, session.WritePage(ctx, []*unstructured.Unstructured{podMounting("kept", "1", "a")}))
 	_, err := session.Commit(ctx, "100")
 	require.NoError(t, err)
-	assert.Empty(t, refNames(t, s, "gone"))
+	assert.NotEmpty(t, refNames(t, s, "gone"))
 	assert.NotEmpty(t, refNames(t, s, "kept"))
 
 	require.NoError(t, s.ClearKind(ctx, podKind))
