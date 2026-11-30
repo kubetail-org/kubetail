@@ -31,7 +31,7 @@ import (
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed cache has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "700ac277f573a3177ff871ecf3a344037aba24d53ba2d802aafbb11cbb1419e4",
+	"0001_init.sql": "aec0109f40d861e55e3f1a2d353871fb57688170f00bd227f59298ce7e1fa591",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {
@@ -142,8 +142,7 @@ func TestOnlyATableOfObjectsHasAUIDColumn(t *testing.T) {
 		WHERE t.schema = 'main' AND c.name = 'uid' ORDER BY t.name`))
 }
 
-// The exclusions, each for its own reason — a wide row, an FTS index keyed by rowid, or a
-// table with no key at all. The schema states which beside each; this is what would notice
+// The exclusions, each for its own reason — a wide row or a table with no key at all. The schema states which beside each; this is what would notice
 // one of them being swept into the change.
 func TestTheWideAndKeylessTablesKeepTheirRowid(t *testing.T) {
 	t.Parallel()

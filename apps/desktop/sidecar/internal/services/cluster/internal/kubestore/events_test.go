@@ -390,7 +390,7 @@ func warning(uid string) *unstructured.Unstructured {
 func eventColumnsOf(t *testing.T, s *Store, table, uid string) [][]any {
 	t.Helper()
 	return rowsOf(t, s, `
-		SELECT id, uid, name, involved_uid, involved_kind, involved_ns, involved_name, type, reason,
+		SELECT uid, name, involved_uid, involved_kind, involved_ns, involved_name, type, reason,
 		       message, first_seen, last_seen, count, reporting_controller, reporting_instance
 		FROM `+table+` WHERE uid = ?`, uid)
 }
@@ -452,66 +452,6 @@ func TestARelistPruneKeepsEachEventItRemoves(t *testing.T) {
 	}
 }
 
-// searchEvents is the ids events_fts matches for query, in order, as KubeQuery reads them.
-func searchEvents(t *testing.T, s *Store, query string) [][]any {
-	t.Helper()
-	res, err := s.Query(context.Background(), `SELECT rowid FROM events_fts(?) ORDER BY rowid`, 10, 1<<20, query)
-	require.NoError(t, err)
-	return res.Rows
-}
-
-// requireSearchIndexIntact fails unless events_fts holds exactly what its content says.
-func requireSearchIndexIntact(t *testing.T, s *Store) {
-	t.Helper()
-	_, err := db(t, s).ExecContext(context.Background(),
-		`INSERT INTO events_fts(events_fts, rank) VALUES ('integrity-check', 1)`)
-	require.NoError(t, err)
-}
-
-// eventID is the id an event's row in table holds.
-func eventID(t *testing.T, s *Store, table, uid string) int64 {
-	t.Helper()
-	rows := rowsOf(t, s, `SELECT id FROM `+table+` WHERE uid = ?`, uid)
-	require.Len(t, rows, 1)
-	return rows[0][0].(int64)
-}
-
-// The entry an event's write put in events_fts stays as it was: the delete keeps the row it
-// indexes, under the same id.
-func TestADeletedEventIsStillSearchable(t *testing.T) {
-	t.Parallel()
-
-	ctx := context.Background()
-	s := newTestStore(t)
-	require.NoError(t, s.ApplyChange(ctx, eventsKind, watch.Added, warning("ev-1")))
-	id := eventID(t, s, "events", "ev-1")
-	index := rowsOf(t, s, `SELECT id, block FROM events_fts_data ORDER BY id`)
-
-	require.NoError(t, s.ApplyChange(ctx, eventsKind, watch.Deleted, warning("ev-1")))
-
-	assert.Equal(t, index, rowsOf(t, s, `SELECT id, block FROM events_fts_data ORDER BY id`),
-		"the delete wrote nothing to the index")
-	assert.Equal(t, [][]any{{id}}, searchEvents(t, s, "restarting"))
-	requireSearchIndexIntact(t, s)
-}
-
-// A deleted event keeps its id, so a new event must never be given it: SQLite would otherwise
-// give the next insert the id of the newest row once that row is gone.
-func TestAnEventWrittenAfterTheNewestWasDeletedGetsANewID(t *testing.T) {
-	t.Parallel()
-
-	ctx := context.Background()
-	s := newTestStore(t)
-	require.NoError(t, s.ApplyChange(ctx, eventsKind, watch.Added, firing("ev-1", "10", 1)))
-	require.NoError(t, s.ApplyChange(ctx, eventsKind, watch.Added, firing("ev-2", "11", 1)))
-	require.NoError(t, s.ApplyChange(ctx, eventsKind, watch.Deleted, firing("ev-2", "11", 1)))
-
-	require.NoError(t, s.ApplyChange(ctx, eventsKind, watch.Added, firing("ev-3", "12", 1)))
-
-	assert.NotEqual(t, eventID(t, s, "deleted_events", "ev-2"), eventID(t, s, "events", "ev-3"))
-	requireSearchIndexIntact(t, s)
-}
-
 // saying is warning(uid) with message as its message.
 func saying(uid, message string) *unstructured.Unstructured {
 	u := warning(uid)
@@ -520,7 +460,7 @@ func saying(uid, message string) *unstructured.Unstructured {
 }
 
 // A relist that could not read an event prunes it while the cluster still has it. Its next write
-// makes it live again, as a new row, and search finds only what it says now.
+// makes it live again, as it is now.
 func TestAnEventThatComesBackIsLiveAgain(t *testing.T) {
 	t.Parallel()
 
@@ -528,18 +468,12 @@ func TestAnEventThatComesBackIsLiveAgain(t *testing.T) {
 	s := newTestStore(t)
 	relist(t, s, eventsKind, saying("ev-1", "pulling oldimage"))
 	relist(t, s, eventsKind)
-	gone := eventID(t, s, "deleted_events", "ev-1")
+	require.Equal(t, [][]any{{"deleted_events", "ev-1"}}, eventUIDs(t, s))
 
 	require.NoError(t, s.ApplyChange(ctx, eventsKind, watch.Added, saying("ev-1", "pulling newimage")))
 
-	assert.Zero(t, countRows(t, s, `SELECT count(*) FROM deleted_events`))
-	assert.Equal(t, 1, countRows(t, s, `SELECT count(*) FROM events WHERE uid = 'ev-1'`))
-	live := eventID(t, s, "events", "ev-1")
-	assert.Greater(t, live, gone)
-	for term, want := range map[string][][]any{"oldimage": nil, "newimage": {{live}}, "pulling": {{live}}} {
-		assert.Equal(t, want, searchEvents(t, s, term), term)
-	}
-	requireSearchIndexIntact(t, s)
+	assert.Equal(t, [][]any{{"events", "ev-1"}}, eventUIDs(t, s))
+	assert.Equal(t, [][]any{{"pulling newimage"}}, rowsOf(t, s, `SELECT message FROM events WHERE uid = 'ev-1'`))
 }
 
 // eventUIDs is every uid events and deleted_events hold, each table's in order.
@@ -551,8 +485,7 @@ func eventUIDs(t *testing.T, s *Store) [][]any {
 		ORDER BY 1 DESC, 2`)
 }
 
-// Clearing is not a deletion in the cluster, so a cleared Event sync keeps nothing, and leaves
-// nothing in the index.
+// Clearing is not a deletion in the cluster, so a cleared Event sync keeps nothing.
 func TestClearingTheEventsKindTakesTheDeletedEvents(t *testing.T) {
 	t.Parallel()
 
@@ -564,8 +497,6 @@ func TestClearingTheEventsKindTakesTheDeletedEvents(t *testing.T) {
 	require.NoError(t, s.ClearKind(ctx, eventsKind))
 
 	assert.Equal(t, [][]any{}, eventUIDs(t, s))
-	assert.Empty(t, searchEvents(t, s, "restarting"))
-	requireSearchIndexIntact(t, s)
 }
 
 // The events about a kind's objects are the Event sync's, live or deleted.

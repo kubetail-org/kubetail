@@ -231,18 +231,16 @@ WHERE p.api_version = 'v1' AND p.kind = 'Pod'
   AND coalesce((SELECT CASE relisted WHEN 0 THEN coalesce(confirmed_at, at) END
                 FROM main.deleted_objects WHERE uid = n.uid), p.created_at) >= p.created_at;
 
--- The events in the cache, then those that left it. rowid is the id an event keeps for its
--- whole life, which events_fts is keyed by. A deleted event keeps no body. A filter reaches each
--- table's own index. ORDER BY last_seen merges the two tables' last_seen indexes only when the
--- query selects last_seen and each column has one affinity in both arms: hence the CAST. An
--- order no index holds, or a join from every row of another table, reads both tables whole. body is
--- looked up by rowid outside the union. A query that selects it can still inflate rows its LIMIT
--- drops, so the prompt reads bodies by rowid once the rows are picked.
+-- The events in the cache, then those that left it. A deleted event keeps no body. A filter
+-- reaches each table's own index. ORDER BY last_seen merges the two tables' last_seen indexes
+-- only when the query selects last_seen and each column has one affinity in both arms: hence the
+-- CAST. An order no index holds, or a join from every row of another table, reads both tables
+-- whole. body is looked up by uid outside the union. A query that selects it can still inflate
+-- rows its LIMIT drops, so the prompt reads bodies by uid once the rows are picked.
 CREATE TEMP VIEW events AS
 SELECT u.*,
-       (SELECT body(b.raw_json) FROM main.events b WHERE b.id = u.rowid) AS body
-FROM (SELECT e.id AS rowid,
-             e.uid,
+       (SELECT body(b.raw_json) FROM main.events b WHERE b.uid = u.uid) AS body
+FROM (SELECT e.uid,
              e.involved_uid,
              e.involved_kind,
              e.involved_ns AS involved_namespace,
@@ -258,8 +256,7 @@ FROM (SELECT e.id AS rowid,
              CAST(NULL AS INTEGER) AS deleted_at
       FROM main.events e
       UNION ALL
-      SELECT d.id,
-             d.uid,
+      SELECT d.uid,
              d.involved_uid,
              d.involved_kind,
              d.involved_ns,

@@ -2,7 +2,7 @@
 title: Keep a deleted event in a table of its own
 date: 2026-11-30
 scope: sidecar
-status: Accepted
+status: Superseded by [2026-11-30-key-a-deleted-event-by-its-uid-and-search-events-with-like](2026-11-30-key-a-deleted-event-by-its-uid-and-search-events-with-like.md)
 ---
 
 # Keep a deleted event in a table of its own

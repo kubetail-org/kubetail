@@ -408,7 +408,7 @@ func TestARenderStopsAtTheDeadline(t *testing.T) {
 // model is told of and cannot read costs it a failed call.
 func TestTheSectionListsTheBuiltViews(t *testing.T) {
 	section := New(nil).Prompt()
-	for _, view := range []string{"objects:", "deleted_objects:", "spec_changes:", "crash_loop_onsets:", "labels, annotations:", "owners:", "ancestors:", "events:", "phase_history:", "conditions:", "condition_history:", "container_status_history:", "kinds:", "containers:", "selects:", "refs:", "related:", "events_fts", "changed_at", "quantity("} {
+	for _, view := range []string{"objects:", "deleted_objects:", "spec_changes:", "crash_loop_onsets:", "labels, annotations:", "owners:", "ancestors:", "events:", "phase_history:", "conditions:", "condition_history:", "container_status_history:", "kinds:", "containers:", "selects:", "refs:", "related:", "changed_at", "quantity("} {
 		assert.Contains(t, section, view)
 	}
 	assert.NotContains(t, section, "label_selector")
@@ -427,8 +427,13 @@ func TestTheSectionListsTheBuiltViews(t *testing.T) {
 	assert.Contains(t, section, "or by `last_seen` when the query does not select it")
 	// A body is inflated for every row a query reads before its LIMIT, and the limits are a
 	// sweep's, which an event can outlast between two. The example is kubestore's latestBodies.
-	assert.Contains(t, section, "WITH latest AS MATERIALIZED (SELECT rowid, last_seen FROM events ORDER BY last_seen DESC LIMIT 5) SELECT uid, last_seen, body FROM events WHERE rowid IN (SELECT rowid FROM latest) ORDER BY last_seen DESC")
+	assert.Contains(t, section, "WITH latest AS MATERIALIZED (SELECT uid, last_seen FROM events ORDER BY last_seen DESC LIMIT 5) SELECT uid, last_seen, body FROM events WHERE uid IN (SELECT uid FROM latest) ORDER BY last_seen DESC")
 	assert.Contains(t, section, "Each hourly history sweep")
+	// The search is a LIKE, which matches inside a word and folds only ASCII case, and an
+	// empty search is no proof the event never happened.
+	assert.Contains(t, section, "`message LIKE '%PullBackOff%'`")
+	assert.Contains(t, section, "ignores the case of ASCII letters only")
+	assert.Contains(t, section, "try another before concluding no such event occurred")
 	assert.Contains(t, section, "a join from many objects reads every event")
 	assert.Contains(t, description, "events past their expiry")
 }
