@@ -3,6 +3,7 @@ title: Keep a deleted object and its history in a table of its own
 date: 2026-11-30
 scope: sidecar
 status: Accepted
+amended_by: [Record each spec change as a diff, masked when it is written](2026-11-30-record-each-spec-change-as-a-diff.md)
 ---
 
 # Keep a deleted object and its history in a table of its own
