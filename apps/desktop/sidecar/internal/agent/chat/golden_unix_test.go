@@ -37,7 +37,7 @@ import (
 )
 
 // A question's context block, pinned as the model reads it in testdata/context.md:
-// the card, the notes, the workspace, the view and the sandbox, in that order, in
+// the card, the instructions and notes, the workspace, the view and the sandbox, in that order, in
 // its tags, then the question. The sample is one cluster with a cache, two notes,
 // a tail with one selected line and two granted folders. `make generate-desktop-prompts` rewrites it, beside the system prompt's goldens
 // in internal/app. Unix alone, since the paths it names are Unix paths.
@@ -83,12 +83,15 @@ func TestTheContextBlockMatchesItsGolden(t *testing.T) {
 	assert.Equal(t, string(want), got)
 }
 
-// sampleMemories is two notes as memory.Section writes them: the user's for the
+// sampleMemories is the instructions and two notes as memory.Section writes
+// them: every cluster's instructions and the cluster's, the user's note for the
 // cluster, and one Kubetail kept for every cluster.
 type sampleMemories struct{}
 
 func (sampleMemories) Section(context.Context, apimeta.ClusterID) json.RawMessage {
-	return json.RawMessage(`{"today":"2026-03-15","memories":[` +
+	return json.RawMessage(`{"today":"2026-03-15","instructions":[` +
+		`{"scope":"everywhere","body":"Keep answers brief."},` +
+		`{"scope":"cluster","body":"This is production: say so before any change."}],"memories":[` +
 		`{"name":"deploy-window","scope":"cluster","by":"user","updated":"2026-02-02","body":"Never restart payments pods between 09:00 and 11:00 UTC."},` +
 		`{"name":"istio-apis","scope":"everywhere","by":"model","updated":"2026-01-20","body":"Istio 1.24 serves both the v1 and v1beta1 VirtualService APIs."}]}`)
 }

@@ -111,8 +111,7 @@ function ScopeMemory({
 
   return (
     <>
-      {/* Placeholder: local state, awaiting a stored instructions record per scope. */}
-      <MemoryInstructions description="Given to every chat." />
+      <MemoryInstructions clusterID={clusterID} description="Given to every chat." />
       <section className="flex flex-col gap-2.5">
         <div className="flex items-end justify-between gap-3">
           <div className="flex flex-col gap-0.5">

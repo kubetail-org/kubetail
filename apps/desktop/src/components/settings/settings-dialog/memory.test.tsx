@@ -21,10 +21,12 @@ import type { Memory } from '@/lib/memories';
 import { clusterRecord } from '@/test-utils';
 
 // The seams: the cluster records, the kubeconfig's contexts (none before the
-// records), the window's cluster, the memories watch and urql's mutation hook.
-const { state, watched, saveMock } = vi.hoisted(() => ({
+// records), the window's cluster, the memories watch, each scope's stored
+// instructions and urql's mutation hook.
+const { state, watched, instructions, saveMock } = vi.hoisted(() => ({
   state: { clusters: null as Cluster[] | null, contexts: [] as string[], activeID: undefined as string | undefined },
   watched: { ids: [] as (string | undefined)[], memories: [] as unknown[], phase: 'live' },
+  instructions: {} as Record<string, string>,
   saveMock: vi.fn(),
 }));
 vi.mock('@/lib/clusters', async (importOriginal) => ({
@@ -40,6 +42,13 @@ vi.mock('@/lib/memories', () => ({
     watched.ids.push(clusterID);
     return { memories: watched.memories, phase: watched.phase };
   },
+}));
+vi.mock('@/lib/memory-instructions', () => ({
+  useMemoryInstructions: (clusterID: string | null) => ({
+    text: instructions[clusterID ?? ''] ?? '',
+    loadFailed: false,
+    save: async () => null,
+  }),
 }));
 vi.mock('urql', () => ({ useMutation: () => [{}, saveMock] }));
 vi.mock('@/lib/dialog', () => ({ useDialogHost: () => null }));
@@ -67,6 +76,7 @@ const memory = (over: Partial<Memory> = {}): Memory => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  for (const scope of Object.keys(instructions)) delete instructions[scope];
   state.clusters = [
     cluster('prod'),
     cluster('dev'),
@@ -247,6 +257,16 @@ describe('MemorySettings', () => {
       expect(box().compareDocumentPosition(screen.getByRole('heading', { name: 'Notes' }))).toBe(
         Node.DOCUMENT_POSITION_FOLLOWING,
       );
+    });
+
+    it("reads each scope's own stored instructions", async () => {
+      const user = userEvent.setup();
+      instructions[''] = 'Keep answers brief.';
+      instructions['id-prod'] = 'This is production.';
+      render(<MemorySettings />);
+      expect(box()).toHaveValue('Keep answers brief.');
+      await pick(user, 'prod');
+      expect(box()).toHaveValue('This is production.');
     });
 
     it('drops their text on a scope switch', async () => {

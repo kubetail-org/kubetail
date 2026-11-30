@@ -17,6 +17,7 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 
@@ -26,6 +27,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/memory"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 )
 
@@ -104,4 +106,46 @@ func TestAMalformedIndexIsSentAsUnavailable(t *testing.T) {
 	msg := sendAndSettle(t, s, nil, "1", "1", "one")
 
 	assert.Contains(t, newestContextOf(t, s, msg.ChatID), "## Memory\n\n```json\n{\"unavailable\":true}\n```")
+}
+
+// noServerUIDs identifies no cluster.
+type noServerUIDs struct{}
+
+func (noServerUIDs) ServerUID(context.Context, apimeta.ClusterID) string { return "" }
+
+// The instructions the user saved reach a new chat's first request to the
+// model: every cluster's, then the chat's cluster's, and no other cluster's.
+func TestANewChatsPromptCarriesTheSavedInstructions(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	db := openTestDB(t, dir)
+	memories, err := memory.New(db, noServerUIDs{})
+	require.NoError(t, err)
+	stop, err := memories.Start(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, stop(context.Background()))
+		require.NoError(t, memories.Close())
+	})
+	ctx := t.Context()
+	require.NoError(t, memories.SetInstructions(ctx, nil, "Keep answers brief."))
+	require.NoError(t, memories.SetInstructions(ctx, new(apimeta.ClusterID("1")), "This is production."))
+	require.NoError(t, memories.SetInstructions(ctx, new(apimeta.ClusterID("2")), "This is staging."))
+
+	s, err := newService(db, chatsDirIn(dir), monitorDirIn(dir), fakeLLM(), &stubClusterCards{card: "## Cluster\n\n```json\n{}\n```"}, memories, testReaders, noLists, sandbox.State{}, testSettings(t), nil)
+	require.NoError(t, err)
+	startPrepared(t, s)
+	sendAndSettle(t, s, nil, "1", "1", "one")
+
+	reqs := fakeOf(s).Requests()
+	require.NotEmpty(t, reqs)
+	prompt := llm.Prompt(reqs[0].Messages[0].Blocks)
+	every := strings.Index(prompt, `"body":"Keep answers brief."`)
+	own := strings.Index(prompt, `"body":"This is production."`)
+	require.NotEqual(t, -1, every, "every cluster's instructions")
+	require.NotEqual(t, -1, own, "the chat's cluster's instructions")
+	assert.Less(t, every, own, "every cluster's come first")
+	assert.Less(t, strings.Index(prompt, "## Memory"), every, "they ride the memory section")
+	assert.NotContains(t, prompt, "This is staging.", "another cluster's never reach it")
 }

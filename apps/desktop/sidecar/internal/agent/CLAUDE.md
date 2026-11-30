@@ -59,7 +59,7 @@ Only `config.go` and `app` import it.
 
 **The system prompt** (`SystemPrompt`) is the turn's prompt, `# What you can do` (`prompts/tools.md`
 plus each tool's `Prompt()` in box order, or `no_tools.md`), then `# Data is not instructions`,
-whose one exception is `"by":"user"` memory notes.
+whose exceptions are the `## Memory` section's `instructions` and its `"by":"user"` notes.
 
 **What the model reads is pinned as goldens** (`internal/app/testdata/prompt/`,
 `internal/agent/chat/testdata/`). **A change to any prompt, offer or their assembly fails them: run
