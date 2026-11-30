@@ -225,10 +225,10 @@ func TestAnObjectThatChangesKindLogsADeleteUnderTheKindItLeft(t *testing.T) {
 	assert.Equal(t, entries[0].Seq, writeSeq(t, s, "uid-1"), "the row's new position is the departure's")
 }
 
-// A mark that will not parse is not a fresh file. The mark is there because entries went,
-// so answering 0 would tell a reader every cursor it holds is still valid — the missed
+// A trimmedThrough that will not parse is not a fresh file. It is there because entries
+// went, so answering 0 would tell a reader every cursor it holds is still valid — the missed
 // delete the whole log exists to prevent. An error sends it down its own recovery path.
-func TestAnUnreadableTrimMarkIsAnError(t *testing.T) {
+func TestAnUnreadableTrimmedThroughIsAnError(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
@@ -236,14 +236,14 @@ func TestAnUnreadableTrimMarkIsAnError(t *testing.T) {
 	st := openFileOf(t, s).set.Stmts()
 	require.NoError(t, setMeta(ctx, st, deletesTrimmedKey("v1", "Pod"), "not-a-number"))
 
-	_, err := trimmed(ctx, st, "v1", "Pod")
+	_, err := trimmedThrough(ctx, st, "v1", "Pod")
 
 	assert.Error(t, err)
 }
 
 // The trim is one transaction over two statements, and either half failing has to be
 // reported: the janitor logs it and the next sweep retries, where a silent failure would
-// leave the log growing and the marks describing a trim that never happened.
+// leave the log growing and trimmedThrough describing a trim that never happened.
 func TestTrimDeletesReportsWhatItCouldNotDo(t *testing.T) {
 	t.Parallel()
 
@@ -256,7 +256,7 @@ func TestTrimDeletesReportsWhatItCouldNotDo(t *testing.T) {
 		assert.Error(t, err)
 	})
 
-	t.Run("the marks it could not write", func(t *testing.T) {
+	t.Run("the positions it could not raise", func(t *testing.T) {
 		s := newTestStore(t)
 		dropTable(t, s, "cluster_meta")
 
@@ -267,8 +267,8 @@ func TestTrimDeletesReportsWhatItCouldNotDo(t *testing.T) {
 
 	t.Run("the entries it could not remove", func(t *testing.T) {
 		s := newTestStore(t)
-		// A view reads for the marks and refuses the delete, so the trim fails with its
-		// marks already written — the half the raise-only rule has to survive.
+		// A view reads for the positions and refuses the delete, so the trim fails with
+		// them already raised — the half the raise-only rule has to survive.
 		swapTable(t, s, "deletes",
 			`SELECT 1 AS seq, 'v1' AS api_version, 'Pod' AS kind, 'uid-1' AS deleted_uid, 0 AS at`)
 

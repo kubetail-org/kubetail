@@ -116,7 +116,8 @@ func trimDeletesLog(ctx context.Context, f *file, ret Retention) {
 	// A zero TTL is a table this manager was not given a retention for, and the fields are
 	// independent — so a partial Retention must leave each unset one alone. Without the
 	// guard the cutoff is now, which trims the whole table: for deletes that also raises
-	// every kind's mark to the head of the log, invalidating every reader's cursor at once.
+	// every kind's trimmedThrough to the head of the log, invalidating every reader's cursor
+	// at once.
 	if ret.DeletesTTL <= 0 {
 		return
 	}

@@ -187,13 +187,13 @@ func (w cachedDataWatchSpec[T, F]) pump(ctx context.Context, out chan<- F) error
 			return true
 		}
 		// Two answers the loop must not take at face value, both of them empty and neither
-		// a fault. A cursor below the trim mark has lost deletes the log no longer holds —
-		// the mark is the highest position removed, so a cursor AT it has seen everything
-		// still above. And a read answering under a different Kind — the catalog remapped
+		// a fault. A cursor below TrimmedThrough has lost deletes the log no longer holds —
+		// it is the highest position removed, so a cursor AT it has seen everything still
+		// above. And a read answering under a different Kind — the catalog remapped
 		// the plural onto a renamed Kind, or dropped its row — holds the rows this watch
 		// has, and the deletes the old Kind's worker logged, in neither range. One full
 		// read is what either costs.
-		if cursor.Seq < c.Trimmed || c.At.Kind != cursor.Kind {
+		if cursor.Seq < c.TrimmedThrough || c.At.Kind != cursor.Kind {
 			return full()
 		}
 		if !w.apply(ctx, out, store, prev, c) {

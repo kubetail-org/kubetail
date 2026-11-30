@@ -214,16 +214,16 @@ func addDeleteEntry(t *testing.T, s *Store, kind, uid string, seq int64, age tim
 	require.NoError(t, err)
 }
 
-// trimmedMark is how far a kind's log has been trimmed, as a reader reads it.
-func trimmedMark(t *testing.T, s *Store, kind string) int64 {
+// trimmedThroughOf is how far a kind's log has been trimmed, as a reader reads it.
+func trimmedThroughOf(t *testing.T, s *Store, kind string) int64 {
 	t.Helper()
-	mark, err := trimmed(context.Background(), openFileOf(t, s).set.Stmts(), "v1", kind)
+	through, err := trimmedThrough(context.Background(), openFileOf(t, s).set.Stmts(), "v1", kind)
 	require.NoError(t, err)
-	return mark
+	return through
 }
 
 // A reader's cursor goes stale by time, not by count, so the log is bounded by age. What
-// it trims it must also announce: a cursor at or below the mark can no longer be trusted
+// it trims it must also announce: a cursor at or below its trimmedThrough can no longer be trusted
 // to have seen every delete above it.
 func TestTheTrimTakesTheDeletesLogPastItsTTL(t *testing.T) {
 	t.Parallel()
@@ -236,12 +236,12 @@ func TestTheTrimTakesTheDeletesLogPastItsTTL(t *testing.T) {
 	trimDeletesLog(context.Background(), openFileOf(t, store), Retention{DeletesTTL: time.Hour})
 
 	assert.Equal(t, 1, countRows(t, store, `SELECT COUNT(*) FROM deletes`), "only the fresh entry stays")
-	assert.Equal(t, int64(7), trimmedMark(t, store, "Pod"), "the highest position removed")
+	assert.Equal(t, int64(7), trimmedThroughOf(t, store, "Pod"), "the highest position removed")
 }
 
-// Cursors are per kind, so the marks are too: a global one would have a busy kind's
+// Cursors are per kind, so trimmedThrough is too: a global one would have a busy kind's
 // deletes push every quiet kind's cursor into the diff within minutes.
-func TestTheTrimMarksEachKindSeparately(t *testing.T) {
+func TestTheTrimRecordsEachKindSeparately(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
@@ -251,14 +251,14 @@ func TestTheTrimMarksEachKindSeparately(t *testing.T) {
 
 	trimDeletesLog(context.Background(), openFileOf(t, store), Retention{DeletesTTL: time.Hour})
 
-	assert.Equal(t, int64(3), trimmedMark(t, store, "Pod"))
-	assert.Equal(t, int64(8), trimmedMark(t, store, "ConfigMap"))
-	assert.Zero(t, trimmedMark(t, store, "Secret"), "a kind with nothing removed has no mark")
+	assert.Equal(t, int64(3), trimmedThroughOf(t, store, "Pod"))
+	assert.Equal(t, int64(8), trimmedThroughOf(t, store, "ConfigMap"))
+	assert.Zero(t, trimmedThroughOf(t, store, "Secret"), "a kind with nothing removed reads 0")
 }
 
 // Retention's fields are independent, so a manager given one TTL and not the other must
 // leave the unset table alone. A cutoff of now trims the whole log and raises every kind's
-// mark to the head of it, invalidating every reader's cursor in one trim.
+// trimmedThrough to the head of it, invalidating every reader's cursor in one trim.
 func TestAZeroTTLTrimsNothing(t *testing.T) {
 	t.Parallel()
 
@@ -268,12 +268,12 @@ func TestAZeroTTLTrimsNothing(t *testing.T) {
 	trimDeletesLog(context.Background(), openFileOf(t, store), Retention{})
 
 	assert.Equal(t, 1, countRows(t, store, `SELECT COUNT(*) FROM deletes`))
-	assert.Zero(t, trimmedMark(t, store, "Pod"), "nothing went, so nothing is marked")
+	assert.Zero(t, trimmedThroughOf(t, store, "Pod"), "nothing went, so nothing is recorded")
 }
 
-// A mark only ever goes up: a later trim that takes nothing from a kind must not lower
-// what an earlier one recorded, or a cursor below it would read as valid again.
-func TestATrimThatRemovesNothingLeavesTheMarkAlone(t *testing.T) {
+// trimmedThrough only ever goes up: a later trim that takes nothing from a kind must not
+// lower what an earlier one recorded, or a cursor below it would read as valid again.
+func TestATrimThatRemovesNothingLeavesTrimmedThroughAlone(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
@@ -282,16 +282,16 @@ func TestATrimThatRemovesNothingLeavesTheMarkAlone(t *testing.T) {
 
 	trimDeletesLog(context.Background(), openFileOf(t, store), Retention{DeletesTTL: time.Hour})
 
-	assert.Equal(t, int64(5), trimmedMark(t, store, "Pod"))
+	assert.Equal(t, int64(5), trimmedThroughOf(t, store, "Pod"))
 }
 
 // `at` and `seq` rise together only within one file lifetime: the clock stamp is forced
 // upward in memory and starts again from the wall clock on reopen, while the counter is on
 // disk and does not. So a burst that ran the stamps ahead of the clock leaves entries whose
 // age and position disagree, and a later trim can take a LOWER position than an earlier
-// one. The mark must not follow it down — a cursor between the two marks would read as
-// valid over deletes that are already gone.
-func TestATrimNeverLowersAKindsMark(t *testing.T) {
+// one. trimmedThrough must not follow it down — a cursor between the two positions would
+// read as valid over deletes that are already gone.
+func TestATrimNeverLowersAKindsTrimmedThrough(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
@@ -299,10 +299,10 @@ func TestATrimNeverLowersAKindsMark(t *testing.T) {
 	addDeleteEntry(t, store, "Pod", "uid-low", 100, 30*time.Minute)
 
 	trimDeletesLog(context.Background(), openFileOf(t, store), Retention{DeletesTTL: time.Hour})
-	require.Equal(t, int64(200), trimmedMark(t, store, "Pod"))
+	require.Equal(t, int64(200), trimmedThroughOf(t, store, "Pod"))
 	trimDeletesLog(context.Background(), openFileOf(t, store), Retention{DeletesTTL: 10 * time.Minute})
 
-	assert.Equal(t, int64(200), trimmedMark(t, store, "Pod"), "the older entry's lower position")
+	assert.Equal(t, int64(200), trimmedThroughOf(t, store, "Pod"), "the older entry's lower position")
 	assert.Zero(t, countRows(t, store, `SELECT COUNT(*) FROM deletes`), "both entries went")
 }
 
@@ -605,7 +605,7 @@ func TestAWokenSweepLeavesTheDeletesLog(t *testing.T) {
 	wakeAndAwaitSweep(t, s)
 
 	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM deletes`))
-	assert.Zero(t, trimmedMark(t, s, "Pod"), "nothing went, so nothing is marked")
+	assert.Zero(t, trimmedThroughOf(t, s, "Pod"), "nothing went, so nothing is recorded")
 }
 
 // The tick trims the log with no write behind it, so DeletesTTL holds on a quiet cache.
@@ -617,7 +617,7 @@ func TestATickTrimsTheDeletesLog(t *testing.T) {
 
 	require.Eventually(t, func() bool { return noRows(s, `SELECT COUNT(*) FROM deletes`) },
 		testutil.Timeout, time.Millisecond, "a ticked trim")
-	assert.Equal(t, int64(5), trimmedMark(t, s, "Pod"))
+	assert.Equal(t, int64(5), trimmedThroughOf(t, s, "Pod"))
 }
 
 // addPhaseRow appends one row to uid's phase history at position seq, written at time at.

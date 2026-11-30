@@ -102,10 +102,10 @@ func TestObjectChangesCarriesBothHalvesOfARelist(t *testing.T) {
 	assert.Equal(t, []string{"uid-2"}, got.Deleted)
 }
 
-// The mark rides the read, out of the same transaction as the rows: a reader compares it
-// against the cursor it came in with to know whether the deletes above that cursor are all
-// still in the log, and a mark read separately could be raised between the two.
-func TestObjectChangesCarriesTheKindsTrimMark(t *testing.T) {
+// trimmedThrough rides the read, out of the same transaction as the rows: a reader compares
+// it against the cursor it came in with to know whether the deletes above that cursor are
+// all still in the log, and one read separately could be raised between the two.
+func TestObjectChangesCarriesTheKindsTrimmedThrough(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
@@ -119,8 +119,8 @@ func TestObjectChangesCarriesTheKindsTrimMark(t *testing.T) {
 	got, err := s.ObjectChanges(ctx, "v1", "pods", 0)
 
 	require.NoError(t, err)
-	assert.Equal(t, trimmedMark(t, s, "Pod"), got.Trimmed)
-	assert.Positive(t, got.Trimmed)
+	assert.Equal(t, trimmedThroughOf(t, s, "Pod"), got.TrimmedThrough)
+	assert.Positive(t, got.TrimmedThrough)
 }
 
 // A plural naming no catalog row answers under the empty Kind. The rows are keyed by Kind,
@@ -172,7 +172,7 @@ func TestObjectChangesReportsAReadItCannotMake(t *testing.T) {
 		"the kind": func(t *testing.T, s *Store) { dropTable(t, s, "kind_catalog") },
 		"the rows": func(t *testing.T, s *Store) { dropTable(t, s, "objects") },
 		"the log":  func(t *testing.T, s *Store) { dropTable(t, s, "deletes") },
-		"the trim mark": func(t *testing.T, s *Store) {
+		"the trimmed through": func(t *testing.T, s *Store) {
 			require.NoError(t, setMeta(context.Background(), openFileOf(t, s).set.Stmts(),
 				deletesTrimmedKey("v1", "Pod"), "not-a-number"))
 		},
@@ -198,7 +198,7 @@ func TestEventChangesReportsAReadItCannotMake(t *testing.T) {
 	breaks := map[string]func(*testing.T, *Store){
 		"the rows": func(t *testing.T, s *Store) { dropTable(t, s, "events") },
 		"the log":  func(t *testing.T, s *Store) { dropTable(t, s, "deletes") },
-		"the trim mark": func(t *testing.T, s *Store) {
+		"the trimmed through": func(t *testing.T, s *Store) {
 			require.NoError(t, setMeta(context.Background(), openFileOf(t, s).set.Stmts(),
 				deletesTrimmedKey(eventsLogAPIVersion, eventsLogKind), "not-a-number"))
 		},
