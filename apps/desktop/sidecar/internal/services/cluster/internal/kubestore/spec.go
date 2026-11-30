@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"maps"
 	"slices"
 	"time"
@@ -146,13 +147,12 @@ func recordSpecChange(ctx context.Context, st stmts, k Kind, row objectRow, stam
 		// object.
 		return nil
 	}
-	stored, err := decompressRaw(raw)
+	storedBody, err := storedBodyOf(raw)
 	if err != nil {
-		return err
-	}
-	storedBody, err := decodeBody(stored)
-	if err != nil {
-		return err
+		// A damaged row would fail every write of the object, and with it the kind's sync. The
+		// write replaces it, and the next change is diffed against this one.
+		slog.Warn("kubestore: stored body unreadable, spec change not recorded", "err", err)
+		return nil
 	}
 	newBody, err := decodeBody(row.RawJSON)
 	if err != nil { // coverage:ignore RawJSON is what projectObject marshalled
@@ -160,7 +160,7 @@ func recordSpecChange(ctx context.Context, st stmts, k Kind, row objectRow, stam
 	}
 	d := diffSpecs(trackedPart(storedBody), trackedPart(newBody))
 	if !d.found {
-		if !row.secret || resourceVersionOf(storedBody) == resourceVersionOf(newBody) {
+		if !row.secret || sameResourceVersion(storedBody, newBody) {
 			return nil
 		}
 		// The Secret was written with its tracked part unchanged, so what changed may be what
@@ -173,9 +173,26 @@ func recordSpecChange(ctx context.Context, st stmts, k Kind, row objectRow, stam
 	return err
 }
 
-func resourceVersionOf(body map[string]any) any {
+// storedBodyOf decodes a stored body as compressRaw wrote it.
+func storedBodyOf(raw []byte) (map[string]any, error) {
+	stored, err := decompressRaw(raw)
+	if err != nil {
+		return nil, err
+	}
+	return decodeBody(stored)
+}
+
+// sameResourceVersion reports whether a and b carry the same resourceVersion. One that is
+// missing or not a string is unknown, and never the same.
+func sameResourceVersion(a, b map[string]any) bool {
+	av, bv := resourceVersionOf(a), resourceVersionOf(b)
+	return av != "" && av == bv
+}
+
+func resourceVersionOf(body map[string]any) string {
 	meta, _ := body["metadata"].(map[string]any)
-	return meta["resourceVersion"]
+	rv, _ := meta["resourceVersion"].(string)
+	return rv
 }
 
 // specWrittenAt is the newest time in u's metadata.managedFields among the entries that are not
