@@ -126,6 +126,7 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 - Note: the send is the gesture.
 - Note: the transcript shows every query and what it read.
 - Note: a deleted top-level object keeps its last body, up to 64 KiB compressed, until a history sweep drops it, which runs when the cache opens and hourly while it is open: past 30 days, past the newest 13,000 or past the body budget. A cache the app has not opened keeps it on disk however long it stays closed. So KubeQuery reads a ConfigMap's values after it has left the cluster. The body is stored redacted as a live one is ([DATA-1](cluster-data.md#data-1)), and KubeQuery masks what its renderer finds ([kubequery reads the mirror](../security/2026-09-27-kubequery-reads-the-mirror.md)); a ConfigMap's ordinary values are neither.
+- Note: an event's reason and message are read after the cluster expires it, for as long as [DATA-11](cluster-data.md#data-11) keeps its row: until a history sweep finds it 30 days past when the cache saw it go, or outside the newest 50,000 `Warning` events and 100,000 others. The cache stores the message as the cluster wrote it. KubeQuery's renderer masks the credentials `safe.Redact` recognizes in it, and passes the rest of the text on.
 - `TestADeletedSecretsBodyIsRedacted` — a deleted Secret's kept body holds no value.
 
 ### MODEL-11

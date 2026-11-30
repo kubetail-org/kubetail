@@ -417,6 +417,19 @@ func TestTheSectionListsTheBuiltViews(t *testing.T) {
 	for _, rule := range []string{"`to_listed` is 1", "It is not every reference", "`optional` 1"} {
 		assert.Contains(t, section, rule)
 	}
+	// The events view holds the events that left the cache too, and the model must not read one as
+	// the cluster's own.
+	assert.Contains(t, section, "reporting_controller, reporting_instance, deleted_at, body (JSON)")
+	assert.Contains(t, section, "`events` holds the events in the cache now and the ones that have left it")
+	// A relist removes an event the cluster may still have, and the latest events are cheap only
+	// ordered by a selected last_seen.
+	assert.Contains(t, section, "`deleted_at` says only when it left the cache")
+	assert.Contains(t, section, "or by `last_seen` when the query does not select it")
+	// A body is inflated for every row a query reads before its LIMIT, and the limits are a
+	// sweep's, which an event can outlast between two. The example is kubestore's latestBodies.
+	assert.Contains(t, section, "WITH latest AS MATERIALIZED (SELECT rowid, last_seen FROM events ORDER BY last_seen DESC LIMIT 5) SELECT uid, last_seen, body FROM events WHERE rowid IN (SELECT rowid FROM latest) ORDER BY last_seen DESC")
+	assert.Contains(t, section, "Each hourly history sweep")
+	assert.Contains(t, section, "a join from many objects reads every event")
 	assert.Contains(t, description, "events past their expiry")
 }
 

@@ -1294,19 +1294,29 @@ func TestADeleteIsAllOrNothing(t *testing.T) {
 	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM owner_refs`))
 }
 
-// A core Event is deleted from its own table, not from objects — the two are separate
-// tables, and a delta that removed the wrong one would leave the event cached forever.
-func TestApplyChangeDeletedRemovesACoreEventFromTheEventsTable(t *testing.T) {
+// An event's delete keeps it, logs it and removes it, or does none of the three.
+func TestAnEventDeleteIsAllOrNothing(t *testing.T) {
 	t.Parallel()
 
-	ctx := context.Background()
-	s := newTestStore(t)
-	ev := event("ev-1", "2026-08-01T00:00:00Z")
-	require.NoError(t, s.ApplyChange(ctx, eventsKind, watch.Added, ev))
+	for _, step := range []struct{ table, op string }{
+		{"deleted_events", "INSERT"},
+		{"deletes", "INSERT"},
+		{"events", "DELETE"},
+	} {
+		t.Run(step.table+" "+step.op, func(t *testing.T) {
+			ctx := context.Background()
+			s := newTestStore(t)
+			ev := event("ev-1", "2026-08-01T00:00:00Z")
+			require.NoError(t, s.ApplyChange(ctx, eventsKind, watch.Added, ev))
+			failWrites(t, s, step.table, step.op)
 
-	require.NoError(t, s.ApplyChange(ctx, eventsKind, watch.Deleted, ev))
+			require.Error(t, s.ApplyChange(ctx, eventsKind, watch.Deleted, ev))
 
-	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM events`))
+			assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM events`))
+			assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM deleted_events`))
+			assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM deletes`))
+		})
+	}
 }
 
 // A delete names its object by uid alone, so a body carrying none says nothing about what
@@ -1416,6 +1426,7 @@ func TestARelistCommitIsAllOrNothing(t *testing.T) {
 		{"deleted_objects", "INSERT", podKind, pod("uid-1", "api-0", "1"), "objects"},
 		{"conditions", "DELETE", podKind, templatePod("v1", "uid-1"), "objects"},
 		{"events", "DELETE", eventsKind, event("ev-1", "2026-08-01T00:00:00Z"), "events"},
+		{"deleted_events", "INSERT", eventsKind, event("ev-1", "2026-08-01T00:00:00Z"), "events"},
 		{"cluster_meta", "INSERT", podKind, pod("uid-1", "api-0", "1"), "objects"},
 	}
 
@@ -1605,8 +1616,11 @@ func TestClearKindReportsWhatItCouldNotDo(t *testing.T) {
 	}{
 		"the position it could not take": {podKind, func(t *testing.T, s *Store) { dropTable(t, s, "cluster_meta") }},
 		"the events it could not log":    {eventsKind, func(t *testing.T, s *Store) { dropTable(t, s, "deletes") }},
-		"the rows it could not log":      {podKind, func(t *testing.T, s *Store) { dropTable(t, s, "deletes") }},
-		"the commit that failed":         {podKind, func(t *testing.T, s *Store) { failCommit(t, s, "DELETE", "objects") }},
+		"the deleted events it could not delete": {eventsKind, func(t *testing.T, s *Store) {
+			swapTable(t, s, "deleted_events", `SELECT 1 AS id`)
+		}},
+		"the rows it could not log": {podKind, func(t *testing.T, s *Store) { dropTable(t, s, "deletes") }},
+		"the commit that failed":    {podKind, func(t *testing.T, s *Store) { failCommit(t, s, "DELETE", "objects") }},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -1676,7 +1690,10 @@ func TestCommitRelistReportsWhatItCouldNotDo(t *testing.T) {
 		}},
 		"the events it could not prune": {eventsKind, func(t *testing.T, s *Store) {
 			// A view logs like a table and refuses the delete behind it.
-			swapTable(t, s, "events", `SELECT 'ev-1' AS uid, 0 AS updated_at, 0 AS write_seq`)
+			swapTable(t, s, "events", `SELECT 1 AS id, 'ev-1' AS uid, NULL AS name, NULL AS involved_uid,
+				NULL AS involved_kind, NULL AS involved_ns, NULL AS involved_name, NULL AS type,
+				NULL AS reason, NULL AS message, NULL AS first_seen, NULL AS last_seen, 1 AS count,
+				NULL AS reporting_controller, NULL AS reporting_instance, 0 AS updated_at, 0 AS write_seq`)
 		}},
 		"the commit that failed": {podKind, func(t *testing.T, s *Store) { failCommit(t, s, "UPDATE", "cluster_meta") }},
 	}

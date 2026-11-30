@@ -97,8 +97,11 @@ const (
 	stmtClearDeletedObjectsOfKind
 	stmtDeleteKindCount
 	stmtUpsertEvent
+	stmtRecordDeletedEvent
+	stmtRecordPrunedEvents
 	stmtDeleteEvent
 	stmtDeleteAllEvents
+	stmtDeleteAllDeletedEvents
 	stmtPruneEvents
 	stmtUpsertMeta
 	stmtDeleteMeta
@@ -124,6 +127,9 @@ const (
 	stmtTrimDeletedObjectsByAge
 	stmtTrimDeletedObjectsByCount
 	stmtTrimDeletedBodies
+	stmtTrimDeletedEventsByAge
+	stmtTrimDeletedWarningEventsByCount
+	stmtTrimDeletedOtherEventsByCount
 	stmtTrimDeletes
 	stmtSelectMeta
 	stmtCountKind
@@ -425,9 +431,14 @@ var statements = []sqlstmt.Statement{
 			name=excluded.name,
 			reporting_controller=excluded.reporting_controller,
 			reporting_instance=excluded.reporting_instance`),
-	stmtDeleteEvent:     sqlstmt.OnWriter(`DELETE FROM events WHERE uid=?`),
-	stmtDeleteAllEvents: sqlstmt.OnWriter(`DELETE FROM events`),
-	stmtPruneEvents:     sqlstmt.OnWriter(`DELETE FROM events WHERE updated_at < ?`),
+	// ?3 the uid.
+	stmtRecordDeletedEvent: recordDeletedEvents(`uid = ?3`),
+	// ?3 the relist's mark.
+	stmtRecordPrunedEvents:     recordDeletedEvents(`updated_at < ?3`),
+	stmtDeleteEvent:            sqlstmt.OnWriter(`DELETE FROM events WHERE uid=?`),
+	stmtDeleteAllEvents:        sqlstmt.OnWriter(`DELETE FROM events`),
+	stmtDeleteAllDeletedEvents: sqlstmt.OnWriter(`DELETE FROM deleted_events`),
+	stmtPruneEvents:            sqlstmt.OnWriter(`DELETE FROM events WHERE updated_at < ?`),
 
 	stmtUpsertMeta: sqlstmt.OnWriter(`
 		INSERT INTO cluster_meta (key, value) VALUES (?, ?)
@@ -509,6 +520,12 @@ var statements = []sqlstmt.Statement{
 		    FROM deleted_objects WHERE raw_json IS NOT NULL)
 		  WHERE kept > ?1 ORDER BY seq, uid LIMIT ?2)`),
 
+	stmtTrimDeletedEventsByAge: sqlstmt.OnWriter(`
+		DELETE FROM deleted_events WHERE id IN (
+		  SELECT id FROM deleted_events WHERE at < ?1 LIMIT ?2)`),
+	stmtTrimDeletedWarningEventsByCount: deletedEventsCountLimit(`type = 'Warning'`),
+	stmtTrimDeletedOtherEventsByCount:   deletedEventsCountLimit(`type IS NOT 'Warning'`),
+
 	stmtSelectMeta: sqlstmt.OnReader(`SELECT value FROM cluster_meta WHERE key = ?`),
 	stmtCountKind:  sqlstmt.OnReader(`SELECT count FROM kind_counts WHERE api_version=? AND kind=?`),
 	// The kind catalog with each kind's count. ?1 is a namespace: empty reads every
@@ -588,6 +605,31 @@ func recordDeleted(relisted int, where string) sqlstmt.Statement {
 		SELECT uid, api_version, kind, namespace, name, owner_uid, node_name, created_at, ?1, ?2, ` + strconv.Itoa(relisted) + `, ?3,
 		       CASE WHEN owner_uid IS NULL AND length(raw_json) <= ` + strconv.Itoa(deletedBodyMaxBytes) + ` THEN raw_json END
 		FROM objects WHERE ` + where)
+}
+
+// recordDeletedEvents copies each event where selects into deleted_events, ?1 its seq and ?2
+// its at, before the path that deletes it runs.
+func recordDeletedEvents(where string) sqlstmt.Statement {
+	return sqlstmt.OnWriter(`
+		INSERT INTO deleted_events (
+		  id, uid, name, involved_uid, involved_kind, involved_ns, involved_name, type, reason, message,
+		  first_seen, last_seen, count, reporting_controller, reporting_instance, seq, at)
+		SELECT id, uid, name, involved_uid, involved_kind, involved_ns, involved_name, type, reason, message,
+		       first_seen, last_seen, count, reporting_controller, reporting_instance, ?1, ?2
+		FROM events WHERE ` + where)
+}
+
+// deletedEventsCountLimit deletes the oldest ?2 of the deleted events where selects past the
+// newest ?1, by seq, id breaking a tie: a prune records its events at one seq. Each batch finds
+// its cutoff in its own statement, as the deleted objects' count limit does.
+func deletedEventsCountLimit(where string) sqlstmt.Statement {
+	return sqlstmt.OnWriter(`
+		DELETE FROM deleted_events WHERE id IN (
+		  SELECT id FROM deleted_events
+		  WHERE ` + where + ` AND (seq, id) <= (
+		    SELECT seq, id FROM deleted_events WHERE ` + where + `
+		    ORDER BY seq DESC, id DESC LIMIT 1 OFFSET ?1)
+		  ORDER BY seq, id LIMIT ?2)`)
 }
 
 // historyAgeLimit deletes the oldest ?4 rows of table older than ?1 but the newest of each

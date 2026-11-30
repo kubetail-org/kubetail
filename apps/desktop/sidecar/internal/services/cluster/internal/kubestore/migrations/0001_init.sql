@@ -262,10 +262,11 @@ CREATE TABLE conditions (
 -- UID has been observed. type is Normal or Warning.
 -- raw_json is the zlib-compressed event, like an object's.
 --
--- Keeps its rowid: events_fts is declared content_rowid='rowid' and its triggers
--- insert new.rowid/old.rowid, which a WITHOUT ROWID table does not have.
+-- id is the rowid events_fts is keyed by. AUTOINCREMENT, so no id is given twice: SQLite
+-- would otherwise give the next insert the id of the newest row once that row is gone.
 CREATE TABLE events (
-    uid                  TEXT PRIMARY KEY,
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    uid                  TEXT NOT NULL UNIQUE,
     resource_version     TEXT NOT NULL,
     write_seq            INTEGER NOT NULL,
     name                 TEXT,
@@ -295,23 +296,71 @@ CREATE INDEX events_seq             ON events(write_seq);
 -- alone. events_kind_ns_name holds involved_ns too, but behind involved_kind.
 CREATE INDEX events_involved_ns     ON events(involved_ns);
 
+-- deleted_events: one row per event a watch delete or a relist's prune took from events, for
+-- whatever reason. id is the one the events row had, and keeps its events_fts entry. seq is the
+-- delete's write position; at is when the cache saw the event go.
+CREATE TABLE deleted_events (
+    id                   INTEGER PRIMARY KEY,
+    uid                  TEXT NOT NULL UNIQUE,
+    name                 TEXT,
+    involved_uid         TEXT,
+    involved_kind        TEXT,
+    involved_ns          TEXT,
+    involved_name        TEXT,
+    type                 TEXT,
+    reason               TEXT,
+    message              TEXT,
+    first_seen           INTEGER,
+    last_seen            INTEGER,
+    count                INTEGER,
+    reporting_controller TEXT,
+    reporting_instance   TEXT,
+    seq                  INTEGER NOT NULL,
+    at                   INTEGER NOT NULL
+) STRICT;
+CREATE INDEX deleted_events_involved     ON deleted_events(involved_uid, last_seen DESC);
+CREATE INDEX deleted_events_kind_ns_name ON deleted_events(involved_kind, involved_ns, involved_name, last_seen DESC);
+CREATE INDEX deleted_events_last_seen    ON deleted_events(last_seen DESC);
+CREATE INDEX deleted_events_at           ON deleted_events(at);
+-- Warning events and the rest, each in (seq, id) order: id is the rowid every index entry
+-- ends with. The planner counts only an equality in an index's WHERE as covered, so the other
+-- index holds type itself, after id so as not to break the order.
+CREATE INDEX deleted_events_warning_seq  ON deleted_events(seq) WHERE type = 'Warning';
+CREATE INDEX deleted_events_other_seq    ON deleted_events(seq, id, type) WHERE type IS NOT 'Warning';
+
 -- events_fts: full-text search over reason and message, so "anything
--- ImagePullBackOff anywhere?" is one query. The triggers keep it in step with
--- events.
+-- ImagePullBackOff anywhere?" is one query. One index over the live and the deleted
+-- events, by id: the triggers keep it in step with both tables.
+CREATE VIEW events_text AS
+SELECT id, reason, message FROM events
+UNION ALL
+SELECT id, reason, message FROM deleted_events;
+
 CREATE VIRTUAL TABLE events_fts USING fts5(
     reason, message,
-    content='events',
-    content_rowid='rowid'
+    content='events_text',
+    content_rowid='id'
 );
 CREATE TRIGGER events_fts_insert AFTER INSERT ON events BEGIN
-    INSERT INTO events_fts(rowid, reason, message) VALUES (new.rowid, new.reason, new.message);
+    INSERT INTO events_fts(rowid, reason, message) VALUES (new.id, new.reason, new.message);
 END;
-CREATE TRIGGER events_fts_delete AFTER DELETE ON events BEGIN
-    INSERT INTO events_fts(events_fts, rowid, reason, message) VALUES('delete', old.rowid, old.reason, old.message);
+-- A delete that keeps its event writes the deleted_events row first, so the entry stays.
+CREATE TRIGGER events_fts_delete AFTER DELETE ON events
+WHEN NOT EXISTS (SELECT 1 FROM deleted_events WHERE id = old.id) BEGIN
+    INSERT INTO events_fts(events_fts, rowid, reason, message) VALUES('delete', old.id, old.reason, old.message);
 END;
 CREATE TRIGGER events_fts_update AFTER UPDATE ON events BEGIN
-    INSERT INTO events_fts(events_fts, rowid, reason, message) VALUES('delete', old.rowid, old.reason, old.message);
-    INSERT INTO events_fts(rowid, reason, message) VALUES (new.rowid, new.reason, new.message);
+    INSERT INTO events_fts(events_fts, rowid, reason, message) VALUES('delete', old.id, old.reason, old.message);
+    INSERT INTO events_fts(rowid, reason, message) VALUES (new.id, new.reason, new.message);
+END;
+-- A uid written again is live again, under a new id: a relist prunes an event it could not
+-- read while the cluster still has it. Its kept row goes, and that row's index entry with it.
+-- The upsert's update path fires no insert trigger, so only a new event pays the lookup.
+CREATE TRIGGER events_insert_takes_deleted AFTER INSERT ON events BEGIN
+    DELETE FROM deleted_events WHERE uid = new.uid;
+END;
+CREATE TRIGGER deleted_events_fts_delete AFTER DELETE ON deleted_events BEGIN
+    INSERT INTO events_fts(events_fts, rowid, reason, message) VALUES('delete', old.id, old.reason, old.message);
 END;
 
 -- phase_history, condition_history and container_status_history: one row per change the
