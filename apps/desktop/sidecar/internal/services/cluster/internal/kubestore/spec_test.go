@@ -633,29 +633,39 @@ func TestSwappedInitContainersAddOneReorderEntry(t *testing.T) {
 		"old_order":["migrate","seed"],"new_order":["seed","migrate"]}]`, row.Changes)
 }
 
-// A stored body the write cannot read back, or a row it cannot insert, fails the write.
+// A row the write cannot insert fails the write.
 func TestASpecChangeThatCannotBeRecordedFailsTheWrite(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	applyAll(t, s, deploymentKind, obj(deployment("d-1", "1", "a")))
+	dropTable(t, s, "spec_changes")
+	assert.Error(t, s.ApplyChange(context.Background(), deploymentKind, watch.Modified, obj(deployment("d-1", "2", "b"))))
+}
+
+// A stored body the write cannot read back records no change and fails nothing: the write
+// replaces it, and the next change is diffed against what it wrote.
+func TestAnUnreadableStoredBodyIsReplacedWithoutARow(t *testing.T) {
 	t.Parallel()
 
 	notJSON, err := compressRaw([]byte(`not json`))
 	require.NoError(t, err)
-	for name, breakIt := range map[string]func(t *testing.T, s *Store){
-		"a stored body that is not zlib": func(t *testing.T, s *Store) {
-			_, err := db(t, s).ExecContext(context.Background(), `UPDATE objects SET raw_json = x'00'`)
-			require.NoError(t, err)
-		},
-		"a stored body that is not JSON": func(t *testing.T, s *Store) {
-			_, err := db(t, s).ExecContext(context.Background(), `UPDATE objects SET raw_json = ?`, notJSON)
-			require.NoError(t, err)
-		},
-		"no table to record in": func(t *testing.T, s *Store) { dropTable(t, s, "spec_changes") },
+	for name, raw := range map[string][]byte{
+		"not zlib": {0},
+		"not JSON": notJSON,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := newTestStore(t)
 			applyAll(t, s, deploymentKind, obj(deployment("d-1", "1", "a")))
-			breakIt(t, s)
-			assert.Error(t, s.ApplyChange(context.Background(), deploymentKind, watch.Modified, obj(deployment("d-1", "2", "b"))))
+			_, err := db(t, s).ExecContext(context.Background(), `UPDATE objects SET raw_json = ?`, raw)
+			require.NoError(t, err)
+
+			applyAll(t, s, deploymentKind, obj(deployment("d-1", "2", "b")))
+			assert.Empty(t, specChanges(t, s, "d-1"))
+
+			applyAll(t, s, deploymentKind, obj(deployment("d-1", "3", "c")))
+			row := onlySpecChange(t, s, "d-1")
+			assert.Contains(t, row.Changes, `"old":"b","new":"c"`)
 		})
 	}
 }
@@ -715,4 +725,26 @@ func TestASecretThatMovedOutsideItsTrackedPartMayHaveNewValues(t *testing.T) {
 
 	row := onlySpecChange(t, s, "s-1")
 	assert.JSONEq(t, `[{"path":"$.data","redacted":true}]`, row.Changes)
+}
+
+// A Secret whose resourceVersion is not a string has an unknown one, never the same as another,
+// so a write of it may have changed its values.
+func TestASecretsResourceVersionThatIsNotAStringIsUnknown(t *testing.T) {
+	t.Parallel()
+
+	for name, rv := range map[string]any{
+		"a map":   map[string]any{"v": "1"},
+		"a list":  []any{"1"},
+		"missing": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newTestStore(t)
+			body := withField(t, dbSecret("1"), rv, "metadata", "resourceVersion")
+			applyAll(t, s, secretKind, obj(body), obj(ownedByAServiceAccount(t, body)))
+
+			row := onlySpecChange(t, s, "s-1")
+			assert.JSONEq(t, `[{"path":"$.data","redacted":true}]`, row.Changes)
+		})
+	}
 }

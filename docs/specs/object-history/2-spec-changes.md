@@ -399,6 +399,8 @@ Each case checks that the stored row, read from the table itself, holds neither 
 - An object with more than `HistoryMaxRows` rows keeps its newest. Other objects are not touched.
 
 **KubeQuery**
+- A Secret whose `resourceVersion` is missing or not a string has an unknown one: a write of it adds the redacted entry, and nothing panics.
+- A stored body that is not zlib or not JSON records no change and fails nothing; the next change is diffed against the body the write stored.
 
 - The `spec_changes` view names a deleted object's rows from `deleted_objects`, shows a deleted ConfigMap as a `delete` row with its last body, and shows no `delete` row for a deleted Pod of a ReplicaSet.
 - A deleted ConfigMap whose body the budget dropped is still a `delete` row, with its uid, `op`, `seq` and a null `last_body`.
