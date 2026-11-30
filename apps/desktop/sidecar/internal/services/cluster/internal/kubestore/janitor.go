@@ -126,23 +126,11 @@ func sweep(ctx context.Context, f *file, ret Retention) {
 	checkSizeLimit(ctx, f, ret.SizeLimit)
 }
 
-// historyLimits are the limits on each history table, each a statement of its own so one
-// that fails leaves the others to run. A container never goes away, so its table has no
-// end limit.
-var historyLimits = []struct {
-	table                        string
-	ageLimit, rowLimit, endLimit stmtID
-	ends                         bool
-}{
-	{"phase_history", stmtTrimPhaseHistoryByAge, stmtTrimPhaseHistoryByRows, stmtTrimEndedPhaseHistory, true},
-	{"condition_history", stmtTrimConditionHistoryByAge, stmtTrimConditionHistoryByRows, stmtTrimEndedConditionHistory, true},
-	{"container_status_history", stmtTrimContainerStatusHistoryByAge, stmtTrimContainerStatusHistoryByRows, 0, false},
-}
-
-// trimHistory applies the age and row limits to every history table.
+// trimHistory applies the age, end and row limits to every history table, each a statement of
+// its own so one that fails leaves the others to run.
 func trimHistory(ctx context.Context, f *file, ret Retention) {
 	cutoff := time.Now().Add(-ret.HistoryTTL).UnixMilli()
-	for _, h := range historyLimits {
+	for _, h := range historyTables {
 		if ret.HistoryTTL > 0 {
 			if _, err := f.set.Stmts().Exec(ctx, h.ageLimit, cutoff); err != nil {
 				warn(ctx, f, "kubestore: "+h.table+" age limit failed", err)

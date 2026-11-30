@@ -470,7 +470,7 @@ func TestAnObjectRowChangesWithItsBodyUnderOneVersion(t *testing.T) {
 	before, _, err := s.ObjectsWithCursor(ctx, podKind.APIVersion, podKind.Resource)
 	require.NoError(t, err)
 
-	relist(t, s, podWith("uid-1", nil, map[string]any{"app": "web"}))
+	relist(t, s, podKind, podWith("uid-1", nil, map[string]any{"app": "web"}))
 	after, _, err := s.ObjectsWithCursor(ctx, podKind.APIVersion, podKind.Resource)
 	require.NoError(t, err)
 

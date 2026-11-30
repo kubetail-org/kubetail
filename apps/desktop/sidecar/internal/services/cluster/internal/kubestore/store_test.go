@@ -1087,7 +1087,9 @@ func TestReplacePruneTakesEverySideTableRowWithIt(t *testing.T) {
 	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM owner_refs WHERE child_uid `+gone))
 	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM owner_refs WHERE owner_uid `+gone),
 		"the Deployment's edge into gone-1")
-	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM phase_history WHERE uid `+gone))
+	assert.Equal(t, 3, countRows(t, s, `SELECT COUNT(*) FROM phase_history WHERE uid `+gone),
+		"a history stays with its deleted object")
+	requireHistoryReachable(t, s)
 	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM labels WHERE uid='kept'`))
 	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM owner_refs WHERE child_uid='kept'`))
 }

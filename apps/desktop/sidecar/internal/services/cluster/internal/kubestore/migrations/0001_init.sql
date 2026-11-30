@@ -46,7 +46,7 @@ INSERT INTO cluster_meta (key, value) VALUES ('seq', '0');
 -- body_hash), so a relist that rewrites a kind unchanged leaves every stamp alone. changed_at is that write's
 -- time, moving under the same rule; the first list counts as a change, so an object
 -- unchanged since the mirror first listed it reads that list's time. A delete takes the row with
--- it; the deletes table keeps the uid.
+-- it; the deletes table keeps the uid, and deleted_objects what the object was.
 --
 -- body_hash is raw_json's SHA-256 before compression, fingerprints included, so a body
 -- fingerprinted under a new key is a change. A write whose body hashes the same
@@ -73,6 +73,10 @@ INSERT INTO cluster_meta (key, value) VALUES ('seq', '0');
 --   Node        ready: 1 if Ready=True else 0, of 1
 --   PVC         ready: 1 if Bound else 0, of 1
 --   Job         ready: 1 if Complete=True else 0, of 1
+--
+-- owner_uid is the object's controller owner, from its own metadata.ownerReferences, NULL for
+-- none. It is the object's own column, not an owner_refs row, so it outlives the owner's
+-- delete, which takes the edges into the owner.
 --
 -- raw_json is the full object, zlib-compressed (kubestore's compressRaw /
 -- decompressRaw), so a BLOB. The format is self-identifying — a zlib stream begins
@@ -101,6 +105,7 @@ CREATE TABLE objects (
     total_count      INTEGER,
     restart_count    INTEGER,
     node_name        TEXT,
+    owner_uid        TEXT,
     raw_json         BLOB NOT NULL
 ) STRICT;
 CREATE INDEX objects_kind_ns_name   ON objects(api_version, kind, namespace, name);
@@ -306,7 +311,8 @@ END;
 -- it happened; seq is the write's position, and is what orders a history, since at can go
 -- backwards across a restart. A history's oldest row shows only what held when the cache
 -- saw it: the cache first saw the object then, or the janitor trimmed what came before. No
--- key: rows are only appended and trimmed.
+-- key: rows are only appended and trimmed. A deleted object's history stays until its
+-- deleted_objects row goes, so a history row's uid is always in objects or deleted_objects.
 --
 -- A NULL phase is a phase that went away.
 CREATE TABLE phase_history (
@@ -356,6 +362,37 @@ CREATE TABLE container_status_history (
 ) STRICT;
 CREATE INDEX container_status_history_pod_name_seq ON container_status_history(pod_uid, name, seq);
 CREATE INDEX container_status_history_at           ON container_status_history(at);
+
+-- deleted_objects: one row per object deleted from objects, by a watch delete (relisted 0) or
+-- a relist's prune (relisted 1, which found it missing at some time since the kind was last
+-- listed). A cleared kind leaves none: clearing is not a deletion in the cluster. Events are
+-- not in objects, so they leave none either. seq is the delete's write position, from the
+-- counter the histories share; at is when the cache saw the object go. owner_uid and node_name
+-- are the object's columns as they stood.
+--
+-- raw_json is the last body, as objects.raw_json held it, kept only for a top-level object, one
+-- with no controller owner: a controlled object's spec is in its owner's template, and a busy
+-- cluster deletes thousands a day. It is NULL past a size bound, and the janitor drops the
+-- oldest when they pass a budget. The janitor trims the rows by age and count, and the
+-- histories of each uid with them. A uid written again starts over, however it went: its row
+-- and its history go before it is written as a new object.
+CREATE TABLE deleted_objects (
+    uid         TEXT PRIMARY KEY,
+    api_version TEXT NOT NULL,
+    kind        TEXT NOT NULL,
+    namespace   TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    owner_uid   TEXT,
+    node_name   TEXT,
+    created_at  INTEGER NOT NULL,
+    seq         INTEGER NOT NULL,
+    at          INTEGER NOT NULL,
+    relisted    INTEGER NOT NULL,
+    raw_json    BLOB
+) STRICT;
+CREATE INDEX deleted_objects_ns_kind_name ON deleted_objects(namespace, kind, name);
+CREATE INDEX deleted_objects_seq          ON deleted_objects(seq, uid);
+CREATE INDEX deleted_objects_at           ON deleted_objects(at);
 
 -- deletes: one entry per row a reader can no longer reach — a deleted object or
 -- event, and an object whose identity moved out of the kind it was read under

@@ -32,3 +32,52 @@ func recordHistory(ctx context.Context, st stmts, row objectRow, stamp writeStam
 	_, err := st.Exec(ctx, stmtRecordContainerStatuses, row.UID, stamp.seq, stamp.wall, row.containersJSON)
 	return err
 }
+
+// historyTables are the history tables, each with the statements that clear and trim it. A
+// history outlives its object: it goes when the object's deleted_objects row does, when the
+// uid comes back as a new object, or when its kind is cleared. A new history table joins this
+// list, and every clear and limit reaches it from here.
+var historyTables = []struct {
+	table string
+	// byUIDs deletes the rows of a bound uid list; ofKind those of a kind's live and deleted
+	// objects, before either table's rows go.
+	byUIDs, ofKind               stmtID
+	ageLimit, rowLimit, endLimit stmtID
+	// ends says the table has an end limit. A container never goes away, so its table has none.
+	ends bool
+}{
+	{
+		table:    "phase_history",
+		byUIDs:   stmtDeletePhaseHistoryOfObjects,
+		ofKind:   stmtClearPhaseHistoryOfKind,
+		ageLimit: stmtTrimPhaseHistoryByAge,
+		rowLimit: stmtTrimPhaseHistoryByRows,
+		endLimit: stmtTrimEndedPhaseHistory,
+		ends:     true,
+	},
+	{
+		table:    "condition_history",
+		byUIDs:   stmtDeleteConditionHistoryOfObjects,
+		ofKind:   stmtClearConditionHistoryOfKind,
+		ageLimit: stmtTrimConditionHistoryByAge,
+		rowLimit: stmtTrimConditionHistoryByRows,
+		endLimit: stmtTrimEndedConditionHistory,
+		ends:     true,
+	},
+	{
+		table:    "container_status_history",
+		byUIDs:   stmtDeleteContainerStatusHistoryOfPods,
+		ofKind:   stmtClearContainerStatusHistoryOfKind,
+		ageLimit: stmtTrimContainerStatusHistoryByAge,
+		rowLimit: stmtTrimContainerStatusHistoryByRows,
+	},
+}
+
+// deleteHistories deletes the history of every uid in uids.
+func deleteHistories(ctx context.Context, st stmts, uids []string) error {
+	ids := make([]stmtID, len(historyTables))
+	for i, h := range historyTables {
+		ids[i] = h.byUIDs
+	}
+	return deleteByUIDs(ctx, st, ids, uids)
+}

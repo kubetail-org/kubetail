@@ -17,6 +17,8 @@
 package kubestore
 
 import (
+	"context"
+	"strconv"
 	"strings"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/sqlstmt"
@@ -28,12 +30,18 @@ type stmtID int
 const (
 	stmtUpsertObject stmtID = iota
 	stmtTouchUnchangedObject
+	stmtReviveObject
 	// One per history table, each run before the rows it compares against are rewritten.
 	stmtRecordPhase
 	stmtRecordConditions
 	stmtRecordContainerStatuses
 	stmtDeleteObject
 	stmtSweepObjects
+	// What a deleted object leaves, one id per delete path, each off the path's own
+	// predicate and run before it.
+	stmtRecordDeletedObject
+	stmtRecordSweptObjects
+	stmtConfirmDeletedObject
 	// The deletes log, one id per delete path: each copies the doomed rows off the
 	// delete's own predicate, and runs before it.
 	stmtLogDeleteObject
@@ -46,13 +54,11 @@ const (
 	stmtDeleteLabelsOfObject
 	stmtDeleteOwnerRefsOfChild
 	stmtDeleteOwnerRefsOwnedBy
-	stmtDeletePhaseHistoryOfObject
-	stmtDeleteConditionHistoryOfObject
-	stmtDeleteContainerStatusHistoryOfPod
-	// The same six over the uid list a sweep returned.
+	// The same three over the uid list a sweep returned.
 	stmtDeleteLabelsOfObjects
 	stmtDeleteOwnerRefsOfChildren
 	stmtDeleteOwnerRefsOwnedByAny
+	// Each history's rows of a uid list.
 	stmtDeletePhaseHistoryOfObjects
 	stmtDeleteConditionHistoryOfObjects
 	stmtDeleteContainerStatusHistoryOfPods
@@ -85,6 +91,7 @@ const (
 	stmtClearConditionHistoryOfKind
 	stmtClearContainerStatusHistoryOfKind
 	stmtClearObjectsOfKind
+	stmtClearDeletedObjectsOfKind
 	stmtDeleteKindCount
 	stmtUpsertEvent
 	stmtDeleteEvent
@@ -135,8 +142,8 @@ var statements = []sqlstmt.Statement{
 			uid, api_version, kind, namespace, name,
 			resource_version, generation, created_at, updated_at, raw_json,
 			phase, ready_count, total_count, restart_count, node_name, write_seq, changed_at,
-			writer_version, body_hash
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			writer_version, body_hash, owner_uid
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(uid) DO UPDATE SET
 			api_version=excluded.api_version,
 			kind=excluded.kind,
@@ -173,13 +180,16 @@ var statements = []sqlstmt.Statement{
 			restart_count=excluded.restart_count,
 			node_name=excluded.node_name,
 			writer_version=excluded.writer_version,
-			body_hash=excluded.body_hash`),
+			body_hash=excluded.body_hash,
+			owner_uid=excluded.owner_uid`),
 
 	// The body is compared, not the resourceVersion: a CRD's conversion or defaults can
 	// change what the server returns while the version stays.
 	stmtTouchUnchangedObject: sqlstmt.OnWriter(`
 		UPDATE objects SET updated_at = ?2
 		WHERE uid = ?1 AND body_hash = ?3 AND api_version = ?4 AND kind = ?5 AND writer_version = ?6`),
+
+	stmtReviveObject: sqlstmt.OnWriter(`DELETE FROM deleted_objects WHERE uid = ?`),
 
 	// A row only when the phase differs from the stored one; NULL is a phase that went away.
 	stmtRecordPhase: sqlstmt.OnWriter(`
@@ -232,6 +242,15 @@ var statements = []sqlstmt.Statement{
 
 	stmtDeleteObject: sqlstmt.OnWriter(`DELETE FROM objects WHERE uid=?`),
 
+	// ?3 the uid.
+	stmtRecordDeletedObject: recordDeleted(0, `uid = ?3`),
+	// A watch delete of an object a relist pruned, which left no objects row to record: the
+	// prune's record, its seq, at and body, stays, and now says the cluster deleted it.
+	stmtConfirmDeletedObject: sqlstmt.OnWriter(`UPDATE deleted_objects SET relisted = 0 WHERE uid = ? AND relisted = 1`),
+	// The prune's predicate, evaluated here alone: the prune's log and delete read the rows
+	// this writes. ?3 api_version, ?4 kind, ?5 the relist's mark.
+	stmtRecordSweptObjects: recordDeleted(1, `api_version = ?3 AND kind = ?4 AND updated_at < ?5`),
+
 	stmtLogDeleteObject: sqlstmt.OnWriter(`
 		INSERT INTO deletes (seq, api_version, kind, uid, at)
 		SELECT ?, api_version, kind, uid, ? FROM objects WHERE uid = ?`),
@@ -240,8 +259,8 @@ var statements = []sqlstmt.Statement{
 		SELECT ?, 'v1', 'Event', uid, ? FROM events WHERE uid = ?`),
 	stmtLogSweepObjects: sqlstmt.OnWriter(`
 		INSERT INTO deletes (seq, api_version, kind, uid, at)
-		SELECT ?, api_version, kind, uid, ?
-		FROM objects WHERE api_version=? AND kind=? AND updated_at < ?`),
+		SELECT ?1, api_version, kind, uid, ?2
+		FROM deleted_objects WHERE seq = ?1 AND api_version = ?3 AND kind = ?4 AND relisted = 1`),
 	stmtLogPruneEvents: sqlstmt.OnWriter(`
 		INSERT INTO deletes (seq, api_version, kind, uid, at)
 		SELECT ?, 'v1', 'Event', uid, ? FROM events WHERE updated_at < ?`),
@@ -252,14 +271,16 @@ var statements = []sqlstmt.Statement{
 		INSERT INTO deletes (seq, api_version, kind, uid, at)
 		SELECT ?, 'v1', 'Event', uid, ? FROM events`),
 
-	stmtSweepObjects: sqlstmt.OnWriter(`DELETE FROM objects WHERE api_version=? AND kind=? AND updated_at < ? RETURNING uid`),
+	// The objects stmtRecordSweptObjects recorded in this transaction, ?1 its seq: nothing else
+	// writes a relisted row, and a transaction prunes one kind once.
+	stmtSweepObjects: sqlstmt.OnWriter(`
+		DELETE FROM objects WHERE uid IN (
+		  SELECT uid FROM deleted_objects WHERE seq = ?1 AND api_version = ?2 AND kind = ?3 AND relisted = 1)
+		RETURNING uid`),
 
-	stmtDeleteLabelsOfObject:              sqlstmt.OnWriter(`DELETE FROM labels WHERE uid=?`),
-	stmtDeleteOwnerRefsOfChild:            sqlstmt.OnWriter(`DELETE FROM owner_refs WHERE child_uid=?`),
-	stmtDeleteOwnerRefsOwnedBy:            sqlstmt.OnWriter(`DELETE FROM owner_refs WHERE owner_uid=?`),
-	stmtDeletePhaseHistoryOfObject:        sqlstmt.OnWriter(`DELETE FROM phase_history WHERE uid=?`),
-	stmtDeleteConditionHistoryOfObject:    sqlstmt.OnWriter(`DELETE FROM condition_history WHERE uid=?`),
-	stmtDeleteContainerStatusHistoryOfPod: sqlstmt.OnWriter(`DELETE FROM container_status_history WHERE pod_uid=?`),
+	stmtDeleteLabelsOfObject:   sqlstmt.OnWriter(`DELETE FROM labels WHERE uid=?`),
+	stmtDeleteOwnerRefsOfChild: sqlstmt.OnWriter(`DELETE FROM owner_refs WHERE child_uid=?`),
+	stmtDeleteOwnerRefsOwnedBy: sqlstmt.OnWriter(`DELETE FROM owner_refs WHERE owner_uid=?`),
 
 	stmtDeleteLabelsOfObjects:              sqlstmt.OnWriter(`DELETE FROM labels WHERE uid IN (SELECT value FROM json_each(?))`),
 	stmtDeleteOwnerRefsOfChildren:          sqlstmt.OnWriter(`DELETE FROM owner_refs WHERE child_uid IN (SELECT value FROM json_each(?))`),
@@ -332,11 +353,12 @@ var statements = []sqlstmt.Statement{
 	stmtClearRefsOfKind:                   sqlstmt.OnWriter(`DELETE FROM refs WHERE uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
 	stmtClearSelectorsOfKind:              sqlstmt.OnWriter(`DELETE FROM selectors WHERE uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
 	stmtClearSelectorTermsOfKind:          sqlstmt.OnWriter(`DELETE FROM selector_terms WHERE uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
-	stmtClearPhaseHistoryOfKind:           sqlstmt.OnWriter(`DELETE FROM phase_history WHERE uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
+	stmtClearPhaseHistoryOfKind:           sqlstmt.OnWriter(`DELETE FROM phase_history WHERE uid IN ` + uidsOfKind),
 	stmtClearConditionsOfKind:             sqlstmt.OnWriter(`DELETE FROM conditions WHERE uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
-	stmtClearConditionHistoryOfKind:       sqlstmt.OnWriter(`DELETE FROM condition_history WHERE uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
-	stmtClearContainerStatusHistoryOfKind: sqlstmt.OnWriter(`DELETE FROM container_status_history WHERE pod_uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
+	stmtClearConditionHistoryOfKind:       sqlstmt.OnWriter(`DELETE FROM condition_history WHERE uid IN ` + uidsOfKind),
+	stmtClearContainerStatusHistoryOfKind: sqlstmt.OnWriter(`DELETE FROM container_status_history WHERE pod_uid IN ` + uidsOfKind),
 	stmtClearObjectsOfKind:                sqlstmt.OnWriter(`DELETE FROM objects WHERE api_version = ? AND kind = ?`),
+	stmtClearDeletedObjectsOfKind:         sqlstmt.OnWriter(`DELETE FROM deleted_objects WHERE api_version = ? AND kind = ?`),
 	stmtDeleteKindCount:                   sqlstmt.OnWriter(`DELETE FROM kind_counts WHERE api_version = ? AND kind = ?`),
 
 	stmtUpsertEvent: sqlstmt.OnWriter(`
@@ -486,6 +508,25 @@ var statements = []sqlstmt.Statement{
 		  AND seq > ? ORDER BY seq, uid`),
 }
 
+// uidsOfKind is every uid of the kind ?1, ?2 the cache holds a history for: its live objects'
+// and its deleted ones'.
+const uidsOfKind = `(
+	SELECT uid FROM objects WHERE api_version = ?1 AND kind = ?2
+	UNION ALL SELECT uid FROM deleted_objects WHERE api_version = ?1 AND kind = ?2)`
+
+// recordDeleted copies each object where selects into deleted_objects, ?1 its seq and ?2 its
+// at, before the path that deletes it runs. A top-level object keeps its body, up to
+// deletedBodyMaxBytes. OR REPLACE, so a delete never fails over a row of the same uid: a write
+// that brings a uid back takes its row first.
+func recordDeleted(relisted int, where string) sqlstmt.Statement {
+	return sqlstmt.OnWriter(`
+		INSERT OR REPLACE INTO deleted_objects (
+		  uid, api_version, kind, namespace, name, owner_uid, node_name, created_at, seq, at, relisted, raw_json)
+		SELECT uid, api_version, kind, namespace, name, owner_uid, node_name, created_at, ?1, ?2, ` + strconv.Itoa(relisted) + `,
+		       CASE WHEN owner_uid IS NULL AND length(raw_json) <= ` + strconv.Itoa(deletedBodyMaxBytes) + ` THEN raw_json END
+		FROM objects WHERE ` + where)
+}
+
 // historyAgeLimit deletes the rows of table older than ?1 but the newest of each history,
 // a history being the rows that share key.
 func historyAgeLimit(table string, key ...string) sqlstmt.Statement {
@@ -544,3 +585,12 @@ const (
 // relist page inside its transaction, a read that pairs rows with a position inside one on
 // the reader, and one helper serves all three.
 type stmts = sqlstmt.Stmts[stmtID]
+
+// execAffected runs a write and returns how many rows it changed.
+func execAffected(ctx context.Context, st stmts, id stmtID, args ...any) (int64, error) {
+	res, err := st.Exec(ctx, id, args...)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
