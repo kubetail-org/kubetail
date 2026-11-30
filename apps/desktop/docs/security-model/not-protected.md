@@ -42,6 +42,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 
 ## Cluster data and the caches
 
+- [DATA-1](cluster-data.md#data-1), residual. Equal values get equal fingerprints in every cluster's cache: whoever holds the file learns which are equal, and with the key can test guesses. See the [ADR](../adr/2026-11-30-store-a-keyed-fingerprint-of-each-redacted-value.md).
 - [DATA-6](cluster-data.md#data-6), By decision. Cache contents are left unencrypted, protected by file mode/ACL. Disk encryption is an operator responsibility.
 - [DATA-7](cluster-data.md#data-7), By decision. `app.db` holds chat text in the clear, protected by the same file mode. Sign-out does not clear it. Residual: A user can paste anything from a cluster into a chat, and nothing deletes old chats.
 - [DATA-8](cluster-data.md#data-8), By decision. `app.db` holds the name of every kube-context the importer has seen, in the `clusters` table. A context that left the file keeps its row.
@@ -51,6 +52,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [DATA-12](cluster-data.md#data-12), Not built. A retention policy, so a cache stops outliving the user's interest in its cluster.
 - [DATA-13](cluster-data.md#data-13), Not built. A gesture before a kubeconfig `exec` plugin runs. Residual: Every imported context is dialled, so a kubeconfig write runs the plugin it names.
 - [DATA-14](cluster-data.md#data-14), Not built. Query cost, concurrency, fan-out and total-disk budgets. Residual: The outer request-size and timeout bounds are not budgets on the work an operation causes.
+- [DATA-15](cluster-data.md#data-15), residual. A reader of the whole disk, or of a backup holding both `<data>` and `<cache>`, has the key with the fingerprints.
 
 ## The cluster proxy and permissions
 
