@@ -203,8 +203,9 @@ server will](../../../docs/adr/2026-10-17-the-cluster-proxy-reads-a-request-as-t
   the order decided; reads the body under `maxWriteBody` (1 MiB); runs **the helm gate** (refuses a
   helm release write when `redactedReads` holds its namespace or `""`, since helm rebuilds a release
   from the Secrets it read; ahead of `checkBody`, so the refusal says why); then `checkBody`
-  (encoding, UTF-8, media type, `decodeBody`, `uniqueKeys`, any `[redacted]` mark or its base64, and
-  `checkRelease` inside a release). It takes one verdict: `Authorize` over the session's `Policy` for
+  (encoding, UTF-8, media type, `decodeBody`, `uniqueKeys`, any `[redacted]` mark or its base64 or a
+  whole fingerprint, also in any decoded base64 value or byte array, and `checkRelease` inside a release and each
+  manifest document). It takes one verdict: `Authorize` over the session's `Policy` for
   the grant's cluster plus the grant's `commandRules` (no `Policy` is read-only), the session's kind
   its principal. A `read` (an honored dry run) is forwarded unasked and unrecorded.
 - **Verdicts.** `Allowed` is recorded through `Asker.Record`, then forwarded; a failed record

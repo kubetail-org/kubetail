@@ -32,7 +32,7 @@ Editing a rule from Settings is reviewed in [the Permissions pane is reachable](
 | KUBE-21 | The diff redacts Secret values and every last-applied annotation. | **Enforced** | — |
 | KUBE-22 | The raw request is one fold away under *Show the request*: the method, the path and query as sent, the media type, and the body byte for byte. It is drawn open, with Approve waiting on its body, when there is no diff or the diff is cut at 2,000 lines. Approve waits on a folded diff. | **Enforced** | — |
 | KUBE-23 | A write Kubetail cannot show is refused: a query that does not parse, a body it cannot draw as text or decode as its media type, and one past 1 MiB. | **Enforced** | — |
-| KUBE-24 | A write carrying `[redacted]` or its base64 in any decoded string is refused. So are a helm release whose decoded body carries it, and a helm release write after the command read Secret data redacted in its namespace or across the cluster. | **Enforced** | — |
+| KUBE-24 | A write carrying `[redacted]` or its base64, or a whole cache fingerprint as text or in a decoded base64 value or byte array, in any decoded string is refused. So are a helm release whose decoded body or manifests carry either, and a helm release write after the command read Secret data redacted in its namespace or across the cluster. | **Enforced** | — |
 | KUBE-25 | A dry run runs unasked as a read, and its heading ends *(dry run)*. It is only a `POST`, `PUT` or `PATCH` whose every `dryRun` is `All`, on a stable group version the API server serves itself. | **Enforced** | Its body reaches the cluster's admission webhooks. |
 | KUBE-26 | A sandboxed read of a Secret reads its values, `last-applied-configuration`, and a helm release's values and manifest Secrets `[redacted]` unless `Authorize` permits it for the session, per read: a rule, the user's answer to the read's request, or `Auto`. | **Enforced** | — |
 | KUBE-27 | The rewriter fails closed on anything it cannot read. | **Enforced** | — |
@@ -219,6 +219,8 @@ Editing a rule from Settings is reviewed in [the Permissions pane is reachable](
 - **Where:** `sidecar/internal/run/kubeproxy/write.go`
 - **Records:** [the prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md), [cluster writes ask](../security/2026-09-29-cluster-writes-ask.md)
 - `TestAWriteCarryingRedactedIsRefused`, `TestAWriteCarryingRedactedIsStillRefused` — a write carrying `[redacted]` is refused.
+- `TestAWriteCarryingACacheFingerprintIsRefused` — so is one carrying a whole cache fingerprint, `[redacted-<12 hex digits>]`, as text or in what a base64 value decodes to, line breaks and all.
+- `TestAWriteThatOnlyLooksLikeAFingerprintIsAsked` — text that only begins like a fingerprint is put to the user.
 - `TestAHelmReleaseWriteFollowsWhatTheCommandRead`, `TestARedactedReleaseIsRefusedUnderTheGrant` — a helm release write follows what the command read, and a redacted release is refused.
 
 ### KUBE-25

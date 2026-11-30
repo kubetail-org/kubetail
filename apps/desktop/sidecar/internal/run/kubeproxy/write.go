@@ -17,6 +17,7 @@ package kubeproxy
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -24,6 +25,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -54,6 +56,11 @@ var showableTypes = map[string]bool{
 // redactedMarks are what the sandbox reads in place of a redacted value: the
 // text, and its base64 as a Secret's data holds it.
 var redactedMarks = []string{safe.Redacted, redactedData}
+
+// fingerprintMark is a cache fingerprint, which KubeQuery shows in place of a
+// redacted value. Only the whole fingerprint is matched, so text that merely
+// begins like one is the user's to approve.
+var fingerprintMark = regexp.MustCompile(`\[redacted-[0-9a-f]{12}\]`)
 
 // releasePrefix names every helm release Secret.
 const releasePrefix = "sh.helm.release.v1."
@@ -304,9 +311,86 @@ func checkRelease(mediaType string, value any) refusal {
 	if err != nil {
 		return refusedUnshowable
 	}
-	for _, field := range release {
+	budget := maxManifestDocuments
+	for name, field := range release {
 		v, err := decodeBody("application/json", field)
 		if err != nil { // coverage:ignore each field is a json.RawMessage that decodeRelease's Unmarshal validated
+			return refusedUnshowable
+		}
+		if holdsMark(v) {
+			return refusedRedacted
+		}
+		manifests, ok := manifestsIn(name, v, budget)
+		if !ok {
+			return refusedUnshowable
+		}
+		for _, manifest := range manifests {
+			if why := checkManifest(manifest, &budget); why != pass {
+				return why
+			}
+		}
+	}
+	return pass
+}
+
+// maxManifestDocuments is the most documents checkRelease reads across a
+// release's manifests, far above any chart's: a release inflates to 64 MiB,
+// and the write lock is held while it is read.
+const maxManifestDocuments = 10_000
+
+// manifestsIn is the manifests of a release's field: the release's own, or
+// each hook's. helm decodes field names in any case, so a manifest or hooks
+// field spelled otherwise is not ok, and nor are more hooks than budget, since
+// each hook's manifest is at least one document.
+func manifestsIn(name string, v any, budget int) ([]string, bool) {
+	switch {
+	case name == "manifest":
+		manifest, _ := v.(string)
+		return []string{manifest}, true
+	case name == "hooks":
+		hooks, _ := v.([]any)
+		if len(hooks) > budget {
+			return nil, false
+		}
+		manifests := make([]string, 0, len(hooks))
+		for _, hook := range hooks {
+			obj, _ := hook.(map[string]any)
+			for key := range obj {
+				if key != "manifest" && strings.EqualFold(key, "manifest") {
+					return nil, false
+				}
+			}
+			manifest, _ := obj["manifest"].(string)
+			manifests = append(manifests, manifest)
+		}
+		return manifests, true
+	case strings.EqualFold(name, "manifest"), strings.EqualFold(name, "hooks"):
+		return nil, false
+	}
+	return nil, true
+}
+
+// checkManifest is why a manifest helm would apply cannot be sent, or pass.
+// To holdsMark it is one string, whose base64 values are never decoded, so
+// each document is decoded and read as helm splits them. Each document,
+// blank or not, spends one of budget.
+func checkManifest(manifest string, budget *int) refusal {
+	separators := manifestSeparator.FindAllStringIndex(manifest, *budget)
+	if *budget -= len(separators) + 1; *budget < 0 {
+		return refusedUnshowable
+	}
+	start := 0
+	for _, sep := range append(separators, []int{len(manifest), len(manifest)}) {
+		doc := manifest[start:sep[0]]
+		start = sep[1]
+		if strings.TrimSpace(doc) == "" {
+			continue
+		}
+		if _, err := oneDocument(doc); err != nil {
+			return refusedUnshowable
+		}
+		v, err := decodeBody("application/apply-patch+yaml", []byte(doc))
+		if err != nil {
 			return refusedUnshowable
 		}
 		if holdsMark(v) {
@@ -390,14 +474,17 @@ func uniqueKeysIn(dec *json.Decoder) bool {
 }
 
 // holdsMark is whether any string in value, a key included, holds a redacted
-// mark.
+// mark, as text or once decoded from base64, and whether a list of bytes does:
+// the API server decodes a Secret's data from base64, skipping line breaks, or
+// from an array of numbers, so either can hide a mark.
 func holdsMark(value any) bool {
 	switch v := value.(type) {
 	case string:
-		for _, mark := range redactedMarks {
-			if strings.Contains(v, mark) {
-				return true
-			}
+		if holdsMarkText(v) {
+			return true
+		}
+		if decoded, err := base64.StdEncoding.DecodeString(v); err == nil && holdsMarkText(string(decoded)) {
+			return true
 		}
 	case map[string]any:
 		for k, item := range v {
@@ -406,11 +493,47 @@ func holdsMark(value any) bool {
 			}
 		}
 	case []any:
+		if b, ok := bytesOf(v); ok && holdsMarkText(string(b)) {
+			return true
+		}
 		if slices.ContainsFunc(v, holdsMark) {
 			return true
 		}
 	}
 	return false
+}
+
+// bytesOf is list as the bytes the API server decodes a []byte field from
+// when it is a JSON array, and whether every item is a byte. The decoder
+// leaves a null item zero.
+func bytesOf(list []any) ([]byte, bool) {
+	b := make([]byte, 0, len(list))
+	for _, item := range list {
+		if item == nil {
+			b = append(b, 0)
+			continue
+		}
+		n, ok := item.(json.Number)
+		if !ok {
+			return nil, false
+		}
+		i, err := n.Int64()
+		if err != nil || i < 0 || i > 255 {
+			return nil, false
+		}
+		b = append(b, byte(i))
+	}
+	return b, true
+}
+
+// holdsMarkText is whether s holds a redacted mark or a whole fingerprint.
+func holdsMarkText(s string) bool {
+	for _, mark := range redactedMarks {
+		if strings.Contains(s, mark) {
+			return true
+		}
+	}
+	return fingerprintMark.MatchString(s)
 }
 
 // writesRelease is whether r writes a helm release Secret: a PUT, PATCH or

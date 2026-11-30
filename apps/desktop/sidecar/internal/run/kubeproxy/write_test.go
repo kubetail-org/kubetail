@@ -520,6 +520,61 @@ func TestAWriteCarryingRedactedIsRefused(t *testing.T) {
 	assert.Empty(t, api.requests())
 }
 
+// A write carrying a fingerprint the cache stored in place of a value, as text or as its
+// base64, is refused as the bare mark is: the model reads fingerprints through KubeQuery and
+// could write one back.
+func TestAWriteCarryingACacheFingerprintIsRefused(t *testing.T) {
+	api := newAPIServer(t, func(http.ResponseWriter, *http.Request) {})
+	asker := make(fakeAsker, 1)
+	s := serveAsking(t, api.upstream(), asker)
+	const datasource = "/apis/grafana.integreatly.org/v1beta1/namespaces/web/grafanadatasources/x"
+	const release = "/api/v1/namespaces/web/secrets/sh.helm.release.v1.x.v1"
+	inManifest := releaseBody(t, `{"name":"x","manifest":"---\nkind: ConfigMap\n---\nkind: Secret\ndata:\n  password: W3JlZGFjdGVkLTljNDFkMmFhMGI3ZV0=\n"}`)
+	inHook := releaseBody(t, `{"name":"x","hooks":[{"manifest":"kind: Secret\ndata:\n  password: W3JlZGFjdGVkLTljNDFkMmFhMGI3ZV0=\n"}]}`)
+
+	for name, c := range map[string]writeCase{
+		"as text":   {path: datasource, body: `{"spec":{"datasource":{"secureJsonData":{"password":"[redacted-9c41d2aa0b7e]"}}}}`},
+		"as base64": {path: "/api/v1/namespaces/web/secrets/x", body: `{"data":{"a":"W3JlZGFjdGVkLTljNDFkMmFhMGI3ZV0="}}`},
+		// The API server skips line breaks in base64, and a value can hold more
+		// than the fingerprint.
+		"as wrapped base64":     {path: "/api/v1/namespaces/web/secrets/x", body: `{"data":{"a":"W3JlZGFj\r\ndGVkLTljNDFkMmFhMGI3ZV0="}}`},
+		"inside a base64 value": {path: "/api/v1/namespaces/web/secrets/x", body: `{"data":{"a":"dXNlcjpbcmVkYWN0ZWQtOWM0MWQyYWEwYjdlXQ=="}}`},
+		// A manifest is one string in the release, so each of its documents is read.
+		"in a release's manifest":      {path: release, body: inManifest},
+		"in a release hook's manifest": {path: release, body: inHook},
+		// The API server also decodes a []byte field from an array of numbers.
+		"as bytes":               {path: "/api/v1/namespaces/web/secrets/x", body: `{"data":{"a":[91,114,101,100,97,99,116,101,100,45,57,99,52,49,100,50,97,97,48,98,55,101,93]}}`},
+		"the bare mark as bytes": {path: "/api/v1/namespaces/web/secrets/x", body: `{"data":{"a":[91,114,101,100,97,99,116,101,100,93]}}`},
+		"as bytes after a null":  {path: "/api/v1/namespaces/web/secrets/x", body: `{"data":{"a":[null,91,114,101,100,97,99,116,101,100,45,57,99,52,49,100,50,97,97,48,98,55,101,93]}}`},
+	} {
+		c.method, c.contentType = "PATCH", "application/merge-patch+json"
+		r, write := s.sendWrite(t, asker, c)
+		t.Run(name, func(t *testing.T) {
+			assert.Nil(t, write)
+			assertForbidden(t, r.resp, r.body, refusedRedacted)
+		})
+	}
+	assert.Empty(t, api.requests())
+}
+
+// Only a whole fingerprint is refused: text that begins like one, base64 of it,
+// or a list of numbers that are not all bytes, is the user's to approve.
+func TestAWriteThatOnlyLooksLikeAFingerprintIsAsked(t *testing.T) {
+	api := newAPIServer(t, func(http.ResponseWriter, *http.Request) {})
+	asker := make(fakeAsker, 1)
+	s := serveAsking(t, api.upstream(), asker)
+
+	for _, c := range []writeCase{
+		{path: "/api/v1/namespaces/web/configmaps/x", body: `{"data":{"note":"[redacted-example]"}}`},
+		{path: "/api/v1/namespaces/web/secrets/x", body: `{"data":{"a":"W3JlZGFjdGVkLWV4YW1wbGVd"}}`},
+		{path: "/api/v1/namespaces/web/configmaps/x", body: `{"data":{"ports":[91,114,101,100,443]}}`},
+	} {
+		c.method, c.contentType = "PATCH", "application/merge-patch+json"
+		_, write := s.sendWrite(t, asker, c)
+		assert.NotNil(t, write, c.body)
+	}
+}
+
 // A body its media type cannot decode is refused unasked, since what it would
 // do cannot be read off it.
 func TestAWriteThatDoesNotDecodeIsRefused(t *testing.T) {
@@ -634,13 +689,23 @@ func TestARedactedReleaseIsRefusedUnderTheGrant(t *testing.T) {
 		write writeCase
 		why   refusal
 	}{
-		"a put, config":        {writeCase{method: "PUT", path: release, contentType: "application/json", body: inConfig}, refusedRedacted},
-		"a post, config":       {writeCase{method: "POST", path: secrets, contentType: "application/json", body: inConfig}, refusedRedacted},
-		"a put, manifest":      {writeCase{method: "PUT", path: release, contentType: "application/json", body: inManifest}, refusedRedacted},
-		"a post, manifest":     {writeCase{method: "POST", path: secrets, contentType: "application/json", body: inManifest}, refusedRedacted},
-		"one not decoding":     {writeCase{method: "PUT", path: release, contentType: "application/json", body: `{"type":"helm.sh/release.v1","data":{"release":"bm90IGEgcmVsZWFzZQ=="}}`}, refusedUnshowable},
-		"one under stringData": {writeCase{method: "PUT", path: release, contentType: "application/json", body: `{"type":"helm.sh/release.v1","stringData":{"release":"x"}}`}, refusedUnshowable},
-		"a json patch":         {writeCase{method: "PATCH", path: release, contentType: "application/json-patch+json", body: `[{"op":"replace","path":"/data/release","value":"x"}]`}, refusedUnshowable},
+		"a put, config":                       {writeCase{method: "PUT", path: release, contentType: "application/json", body: inConfig}, refusedRedacted},
+		"a post, config":                      {writeCase{method: "POST", path: secrets, contentType: "application/json", body: inConfig}, refusedRedacted},
+		"a put, manifest":                     {writeCase{method: "PUT", path: release, contentType: "application/json", body: inManifest}, refusedRedacted},
+		"a post, manifest":                    {writeCase{method: "POST", path: secrets, contentType: "application/json", body: inManifest}, refusedRedacted},
+		"one not decoding":                    {writeCase{method: "PUT", path: release, contentType: "application/json", body: `{"type":"helm.sh/release.v1","data":{"release":"bm90IGEgcmVsZWFzZQ=="}}`}, refusedUnshowable},
+		"one under stringData":                {writeCase{method: "PUT", path: release, contentType: "application/json", body: `{"type":"helm.sh/release.v1","stringData":{"release":"x"}}`}, refusedUnshowable},
+		"a json patch":                        {writeCase{method: "PATCH", path: release, contentType: "application/json-patch+json", body: `[{"op":"replace","path":"/data/release","value":"x"}]`}, refusedUnshowable},
+		"a manifest not YAML":                 {writeCase{method: "PUT", path: release, contentType: "application/json", body: releaseBody(t, `{"name":"x","manifest":"a: [\n"}`)}, refusedUnshowable},
+		"a manifest document holding another": {writeCase{method: "PUT", path: release, contentType: "application/json", body: releaseBody(t, `{"name":"x","manifest":"a: 1\n...\nb: 2\n"}`)}, refusedUnshowable},
+		"a manifest value JSON cannot hold":   {writeCase{method: "PUT", path: release, contentType: "application/json", body: releaseBody(t, `{"name":"x","manifest":"a: .nan\n"}`)}, refusedUnshowable},
+		// helm decodes field names in any case.
+		"a manifest spelled otherwise":        {writeCase{method: "PUT", path: release, contentType: "application/json", body: releaseBody(t, `{"name":"x","Manifest":"kind: Secret\n"}`)}, refusedUnshowable},
+		"hooks spelled otherwise":             {writeCase{method: "PUT", path: release, contentType: "application/json", body: releaseBody(t, `{"name":"x","HOOKS":[]}`)}, refusedUnshowable},
+		"a hook's manifest spelled otherwise": {writeCase{method: "PUT", path: release, contentType: "application/json", body: releaseBody(t, `{"name":"x","hooks":[{"MANIFEST":"kind: Secret\n"}]}`)}, refusedUnshowable},
+		// One budget of documents covers the manifest and every hook's.
+		"manifests past the document budget":  {writeCase{method: "PUT", path: release, contentType: "application/json", body: releaseBody(t, `{"name":"x","manifest":"`+strings.Repeat("x: 1\\n---\\n", 6000)+`","hooks":[{"manifest":"`+strings.Repeat("x: 1\\n---\\n", 6000)+`"}]}`)}, refusedUnshowable},
+		"more hooks than the document budget": {writeCase{method: "PUT", path: release, contentType: "application/json", body: releaseBody(t, `{"name":"x","hooks":[`+strings.Repeat(`{},`, maxManifestDocuments)+`{}]}`)}, refusedUnshowable},
 	} {
 		r, write := s.sendWrite(t, asker, c.write)
 		assert.Nil(t, write, name)
@@ -648,9 +713,10 @@ func TestARedactedReleaseIsRefusedUnderTheGrant(t *testing.T) {
 	}
 
 	for name, c := range map[string]writeCase{
-		"a release with no mark": {method: "PUT", path: release, contentType: "application/json", body: releaseBody(t, `{"name":"x","config":{"password":"hunter2"}}`)},
-		"a delete":               {method: "DELETE", path: release},
-		"a patch of its labels":  {method: "PATCH", path: release, contentType: "application/merge-patch+json", body: `{"metadata":{"labels":{"status":"superseded"}}}`},
+		"a release with no mark":                 {method: "PUT", path: release, contentType: "application/json", body: releaseBody(t, `{"name":"x","config":{"password":"hunter2"}}`)},
+		"a release whose manifests hold no mark": {method: "PUT", path: release, contentType: "application/json", body: releaseBody(t, `{"name":"x","manifest":"kind: Secret\ndata:\n  password: aHVudGVyMg==\n","hooks":[{"manifest":"kind: Job\n"}]}`)},
+		"a delete":                               {method: "DELETE", path: release},
+		"a patch of its labels":                  {method: "PATCH", path: release, contentType: "application/merge-patch+json", body: `{"metadata":{"labels":{"status":"superseded"}}}`},
 	} {
 		_, write := s.sendWrite(t, asker, c)
 		assert.NotNil(t, write, name)
