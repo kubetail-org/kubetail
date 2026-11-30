@@ -35,6 +35,9 @@ const (
 	stmtRecordPhase
 	stmtRecordConditions
 	stmtRecordContainerStatuses
+	// A spec change: the stored body to diff against, read on the writer, and the row.
+	stmtStoredBodyOfChangedSpec
+	stmtRecordSpecChange
 	stmtDeleteObject
 	stmtSweepObjects
 	// What a deleted object leaves, one id per delete path, each off the path's own
@@ -60,6 +63,7 @@ const (
 	stmtDeletePhaseHistoryOfObjects
 	stmtDeleteConditionHistoryOfObjects
 	stmtDeleteContainerStatusHistoryOfPods
+	stmtDeleteSpecChangesOfObjects
 	stmtUpsertOwnerRefs
 	stmtUpsertLabels
 	stmtDeleteContainersOfPod
@@ -88,6 +92,7 @@ const (
 	stmtClearConditionsOfKind
 	stmtClearConditionHistoryOfKind
 	stmtClearContainerStatusHistoryOfKind
+	stmtClearSpecChangesOfKind
 	stmtClearObjectsOfKind
 	stmtClearDeletedObjectsOfKind
 	stmtDeleteKindCount
@@ -112,6 +117,8 @@ const (
 	stmtTrimEndedConditionHistory
 	stmtTrimContainerStatusHistoryByAge
 	stmtTrimContainerStatusHistoryByRows
+	stmtTrimSpecChangesByAge
+	stmtTrimSpecChangesByRows
 	// The limits on deleted objects: by age and by count, each a batch of ?2 that names the
 	// uids it took, and the body budget.
 	stmtTrimDeletedObjectsByAge
@@ -145,8 +152,8 @@ var statements = []sqlstmt.Statement{
 			uid, api_version, kind, namespace, name,
 			resource_version, generation, created_at, updated_at, raw_json,
 			phase, ready_count, total_count, restart_count, node_name, write_seq, changed_at,
-			writer_version, body_hash, owner_uid
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			writer_version, body_hash, owner_uid, spec_hash
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(uid) DO UPDATE SET
 			api_version=excluded.api_version,
 			kind=excluded.kind,
@@ -184,7 +191,8 @@ var statements = []sqlstmt.Statement{
 			node_name=excluded.node_name,
 			writer_version=excluded.writer_version,
 			body_hash=excluded.body_hash,
-			owner_uid=excluded.owner_uid`),
+			owner_uid=excluded.owner_uid,
+			spec_hash=excluded.spec_hash`),
 
 	// The body is compared, not the resourceVersion: a CRD's conversion or defaults can
 	// change what the server returns while the version stays.
@@ -243,6 +251,16 @@ var statements = []sqlstmt.Statement{
 		     SELECT h.running_image FROM container_status_history h
 		     WHERE h.pod_uid = ?1 AND h.name = n.name ORDER BY h.seq DESC LIMIT 1)`),
 
+	// On the writer, though a read: it must see the row the same transaction is about to
+	// replace. ?2 is the new spec_hash; ?3 is 1 for a core Secret, whose stored body is read
+	// whatever its hash, since a change to its values moves only what the cache does not store.
+	stmtStoredBodyOfChangedSpec: sqlstmt.OnWriter(`
+		SELECT raw_json, api_version, kind, writer_version FROM objects
+		WHERE uid = ?1 AND (spec_hash IS NOT ?2 OR ?3)`),
+	stmtRecordSpecChange: sqlstmt.OnWriter(`
+		INSERT INTO spec_changes (uid, seq, at, written_at, relisted, changes, truncated)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`),
+
 	stmtDeleteObject: sqlstmt.OnWriter(`DELETE FROM objects WHERE uid=?`),
 
 	// ?3 the uid.
@@ -289,6 +307,7 @@ var statements = []sqlstmt.Statement{
 	stmtDeletePhaseHistoryOfObjects:        sqlstmt.OnWriter(`DELETE FROM phase_history WHERE uid IN (SELECT value FROM json_each(?))`),
 	stmtDeleteConditionHistoryOfObjects:    sqlstmt.OnWriter(`DELETE FROM condition_history WHERE uid IN (SELECT value FROM json_each(?))`),
 	stmtDeleteContainerStatusHistoryOfPods: sqlstmt.OnWriter(`DELETE FROM container_status_history WHERE pod_uid IN (SELECT value FROM json_each(?))`),
+	stmtDeleteSpecChangesOfObjects:         sqlstmt.OnWriter(`DELETE FROM spec_changes WHERE uid IN (SELECT value FROM json_each(?))`),
 
 	// WHERE true is required on both: without it SQLite parses ON CONFLICT as a join
 	// constraint on the SELECT and the statement is a syntax error at DO.
@@ -358,6 +377,7 @@ var statements = []sqlstmt.Statement{
 	stmtClearConditionsOfKind:             sqlstmt.OnWriter(`DELETE FROM conditions WHERE uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
 	stmtClearConditionHistoryOfKind:       sqlstmt.OnWriter(`DELETE FROM condition_history WHERE uid IN ` + uidsOfKind),
 	stmtClearContainerStatusHistoryOfKind: sqlstmt.OnWriter(`DELETE FROM container_status_history WHERE pod_uid IN ` + uidsOfKind),
+	stmtClearSpecChangesOfKind:            sqlstmt.OnWriter(`DELETE FROM spec_changes WHERE uid IN ` + uidsOfKind),
 	stmtClearObjectsOfKind:                sqlstmt.OnWriter(`DELETE FROM objects WHERE api_version = ? AND kind = ?`),
 	stmtClearDeletedObjectsOfKind:         sqlstmt.OnWriter(`DELETE FROM deleted_objects WHERE api_version = ? AND kind = ?`),
 	stmtDeleteKindCount:                   sqlstmt.OnWriter(`DELETE FROM kind_counts WHERE api_version = ? AND kind = ?`),
@@ -447,6 +467,9 @@ var statements = []sqlstmt.Statement{
 	stmtTrimEndedConditionHistory:        historyEndLimit("condition_history", "h.removed = 1", "uid", "type"),
 	stmtTrimContainerStatusHistoryByAge:  historyAgeLimit("container_status_history", "pod_uid", "name"),
 	stmtTrimContainerStatusHistoryByRows: historyRowLimit("container_status_history", "pod_uid", "name"),
+	// No newest row is kept past the age limit: the current spec is the object's own body.
+	stmtTrimSpecChangesByAge:  sqlstmt.OnWriter(`DELETE FROM spec_changes WHERE at < ?1`),
+	stmtTrimSpecChangesByRows: historyRowLimit("spec_changes", "uid"),
 
 	stmtTrimDeletedObjectsByAge: sqlstmt.OnWriter(`
 		DELETE FROM deleted_objects WHERE uid IN (

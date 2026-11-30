@@ -77,6 +77,10 @@ INSERT INTO cluster_meta (key, value) VALUES ('seq', '0');
 -- owner_uid is the object's controller owner, from its own metadata.ownerReferences, NULL for
 -- none, and deleted_objects keeps it when the object goes.
 --
+-- spec_hash is the SHA-256 of the tracked part of the body, what a spec change is recorded
+-- for (see spec_changes): a write reads the stored body to diff only when it moved. NULL for
+-- a kind that is not tracked.
+--
 -- raw_json is the full object, zlib-compressed (kubestore's compressRaw /
 -- decompressRaw), so a BLOB. The format is self-identifying — a zlib stream begins
 -- with 0x78, plain JSON with '{' — so it carries no version prefix; one can be
@@ -105,6 +109,7 @@ CREATE TABLE objects (
     restart_count    INTEGER,
     node_name        TEXT,
     owner_uid        TEXT,
+    spec_hash        BLOB,
     raw_json         BLOB NOT NULL
 ) STRICT;
 CREATE INDEX objects_kind_ns_name   ON objects(api_version, kind, namespace, name);
@@ -361,6 +366,27 @@ CREATE TABLE container_status_history (
 ) STRICT;
 CREATE INDEX container_status_history_pod_name_seq ON container_status_history(pod_uid, name, seq);
 CREATE INDEX container_status_history_at           ON container_status_history(at);
+
+-- spec_changes: one row per write that changed an object's tracked part — its body without
+-- status, apiVersion, kind and every metadata key but labels and annotations (kubestore's
+-- spec.go) — kept and trimmed as the histories are. changes is the diff, a JSON array of one
+-- entry per field that changed, its values masked by safe's rules where they sat in the body;
+-- truncated says entries past the row's limits were dropped. seq orders the rows of one
+-- object, and across objects only the cache's writes: each kind has its own stream. relisted is
+-- 1 for a change a relist found, which happened at some time since the kind's last list.
+-- written_at is a hint: the newest time in metadata.managedFields of an entry that is not a
+-- status write. A create or a delete adds no row. No key: rows are only appended and trimmed.
+CREATE TABLE spec_changes (
+    uid        TEXT NOT NULL,
+    seq        INTEGER NOT NULL,
+    at         INTEGER NOT NULL,
+    written_at INTEGER,
+    relisted   INTEGER NOT NULL,
+    changes    TEXT NOT NULL,
+    truncated  INTEGER NOT NULL
+) STRICT;
+CREATE INDEX spec_changes_uid_seq ON spec_changes(uid, seq);
+CREATE INDEX spec_changes_at      ON spec_changes(at);
 
 -- deleted_objects: one row per object deleted from objects, by a watch delete (relisted 0) or
 -- a relist's prune (relisted 1, which found it missing at some time since the kind was last

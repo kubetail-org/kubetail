@@ -314,10 +314,11 @@ func templatePod(apiVersion, uid string) *unstructured.Unstructured {
 
 // A relist of a page of 500 Pods the cache already holds, written and committed before the
 // timer starts: one unchanged; one in which only each Pod's resourceVersion moved, so every
-// side table is rewritten and no history changes; and one in which each Pod's Ready condition
+// side table is rewritten and no history changes; one in which each Pod's Ready condition
 // and api container's readiness and state flip, so the condition and container histories add
-// a row each while the phase stays Running. Without the containers table, the unchanged page
-// goes out as a Pod of another group.
+// a row each while the phase stays Running; and one in which each Pod's labels change, so
+// every write diffs its stored body and adds a spec change. Without the containers table, the
+// unchanged page goes out as a Pod of another group.
 func BenchmarkWriteAPodPage(b *testing.B) {
 	for _, bc := range []struct {
 		name, apiVersion string
@@ -332,6 +333,10 @@ func BenchmarkWriteAPodPage(b *testing.B) {
 			u.SetResourceVersion(strconv.Itoa(version))
 			// The seeded Pod is ready, so the first timed page, version 2, flips it unready.
 			flipStatus(u, version%2 == 1)
+		}},
+		{"new labels", "v1", func(u *unstructured.Unstructured, version int) {
+			u.SetResourceVersion(strconv.Itoa(version))
+			u.SetLabels(map[string]string{"rollout": strconv.Itoa(version)})
 		}},
 	} {
 		b.Run(bc.name, func(b *testing.B) {

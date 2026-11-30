@@ -136,6 +136,7 @@ var historyColumns = map[string]string{
 	"phase_history":            "uid",
 	"condition_history":        "uid",
 	"container_status_history": "pod_uid",
+	"spec_changes":             "uid",
 }
 
 // linkColumns names each link table's uid column, for rowsByTable.

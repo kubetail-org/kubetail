@@ -76,6 +76,13 @@ objects         uid, api_version, api_group, version, kind, resource, namespace,
 deleted_objects uid, api_version, api_group, version, kind, namespace, name, owner_uid,
                 node_name, created_at, seq, deleted_at, relisted, body
                 -- an object the cache saw deleted; body only for one with no controller owner
+spec_changes    uid, seq, at, written_at, relisted, op, api_group, kind, namespace, name,
+                changes, truncated, last_body
+                -- op 'update': one change to an object's spec, labels or annotations, changes its
+                -- diff; op 'delete': an object with no controller owner the cluster deleted, its
+                -- last body; op 'left-cache': one a relist found missing, which may still exist
+related         uid, relation, related_uid
+                -- what an object depends on now: self, owner, ref, ref-by-name, selector, node, node-by-name
 labels          uid, key, value
 annotations     uid, key, value
 owners          uid, owner_uid, controller           -- direct ownerReferences
@@ -100,7 +107,7 @@ refs            uid, path, to_group, to_kind, to_namespace, to_name, key, option
 ```
 
 A deleted object leaves a `deleted_objects` row, and its history stays under its uid until the
-row goes: at the first history sweep past 30 days, or once the newest 14,000 have passed it. The
+row goes: at the first history sweep past 30 days, or once the newest 13,000 have passed it. The
 history sweep runs when the cache opens and hourly while it is open. `deleted_at` is when the object
 left the cache. `relisted` 1 is an object a relist found missing, at some time since the kind was
 last listed, or one whose body the cache could not read, so the cluster may still have it. A watch
@@ -109,6 +116,39 @@ delete that follows sets it to 0 and keeps `deleted_at`, so the cluster's delete
 ReplicaSet deleted before it. A deleted object keeps its `labels`, `refs`, `owners` and `ancestors`
 rows as they stood, and `selects` pairs only a live selector with a live Pod. Only an object with no
 controller owner keeps its last `body`, and the oldest are dropped past a 64 MiB budget.
+
+A `spec_changes` row is one write that changed an object's tracked part: its body without
+`status`, `apiVersion`, `kind` and every `metadata` key but `labels` and `annotations`.
+EndpointSlices are not tracked. `changes` holds an entry per field that changed, its `path`
+written as SQLite writes one (a quoted key takes JSON's escapes; a `\` or `]` in a `[name=…]`
+item has a `\` before it) and its `old` and `new` values: a map is compared key by key, a list
+whose items all have a unique `name` by name (`containers[name=app]`, with a reorder an entry of
+its own), any other list by index or whole. A value over 1 KiB leaves its length, a row keeps 64
+entries and 16 KiB, and a credential's values are `[redacted]`, masked when the row is written by
+the rules `safe.RedactJSON` reads a body by. A Secret written with a new
+`resourceVersion` and an unchanged tracked part gets one entry, `{"path": "$.data", "redacted": true}`. A row an older build
+wrote is rewritten with no entry: its body may be derived differently. `seq` orders one
+object's rows and no more: each kind has its own stream. `relisted` 1 is a change a relist found
+after a gap. Rows are kept 30 days and 100 per object, and a deleted object's until its
+`deleted_objects` row goes.
+
+`related` reads the links the cache holds now: the owner chain through live and deleted rows, to
+depth 8; what the object or a live owner names in `refs`; a deleted object with a referenced
+group, kind, namespace and name (`ref-by-name`, a candidate); for a live Pod each selector that
+selects it, a workload's included; and a Pod's node, the Node of its node name whose life overlaps the Pod's, or each
+such Node as `node-by-name` when there are several. It cannot see a selector that stopped matching, or a deleted
+object's own links, so the prompt's two suspect queries are always run together: one over
+`related`, one over the object's namespace and cluster-scoped objects, each admitting a change the
+cache saw up to ten minutes after the onset and marking it `after_onset`. Each needs an onset
+row: with none, from a history that does not match the failure, both return nothing. A crash
+loop's onset is the failing container's first `CrashLoopBackOff` after a gap of over fifteen
+minutes between two of them, so an earlier loop does not set it: the kubelet waits at most five
+minutes, and starts its wait over once a container has run ten. Each returns the 15 changes
+nearest before the onset and the 5 nearest after it, so writes after the onset cannot crowd
+out the change before it. The first is written
+`c.uid IN (SELECT related_uid FROM rel)`, not a join: SQLite pushes the `IN` into both arms of the
+`spec_changes` view and reaches each object's rows by `spec_changes_uid_seq`, where a join
+materializes the whole view.
 
 `changed_at` is when the cache last saw the object change: the store keeps it with the write
 position, and a relist that finds the object unchanged leaves it. An object unchanged since the
@@ -202,6 +242,13 @@ JOIN events e ON e.involved_uid = d.uid AND e.type = 'Warning'
 WHERE d.api_version = 'v1' AND d.kind = 'Pod' AND d.deleted_at > (unixepoch() - 3600) * 1000
 ORDER BY d.deleted_at DESC, e.last_seen;
 
+-- Every change to one Deployment's spec, newest first
+SELECT datetime(c.at / 1000, 'unixepoch') AS at, c.relisted, e.value ->> 'path' AS path,
+       e.value ->> 'old' AS old, e.value ->> 'new' AS new
+FROM spec_changes c, json_each(c.changes) e
+WHERE c.kind = 'Deployment' AND c.namespace = 'shop' AND c.name = 'api' AND c.op = 'update'
+ORDER BY c.seq DESC;
+
 -- Every change to a Node's Ready condition in the last day, in order
 SELECT o.name, datetime(h.at / 1000, 'unixepoch') AS at, h.status, h.reason, h.removed
 FROM condition_history h JOIN objects o ON o.uid = h.uid
@@ -233,19 +280,31 @@ aged cache of 300,000 histories, 100,000 per table, each one row older than the 
 nothing can go (`BenchmarkTrimHistory`): the age limit, 250 ms; the row limit, 490 ms. They run
 once an hour.
 
-A deleted object takes, with its history, its links and their indexes, about 8,090 bytes for a Pod
-that was scheduled, ran and terminated (`podLife`), 7,070 for one whose status flipped between
-running and waiting seven times, and 2,500 for a top-level Deployment with its body
-(`BenchmarkTrimDeletedObjects`, written through the store's own paths, with 36-character uids as a
-cluster's are, and without the deletes log, which the janitor empties within the hour). A mix of
-nine Pods to one top-level object is about 7,530 bytes, so 15,000 would take 113 MB, over 5% of the
-2 GiB `SizeLimit`; the default of 14,000 is about 105 MB. One run of the limits on deleted objects
-over 15,000 of them with nothing to trim takes 7 ms, one that trims a batch of 1,000 with ten
-history rows each 40 ms, and one that drops 1,024 bodies of 64 KiB past the body budget, a batch of
-1,000 to a statement, 32 ms. A relist prune of 500 Pods (`BenchmarkPruneAPodPage`) takes 23 ms. A
-`ClearKind` of a kind with no rows beside 15,000 deleted Pods takes 7 ms
-(`BenchmarkClearAKindBesideDeletedObjects`): it scans `deleted_objects` for the kind, which an index
-would spare at the cost of a write on every delete.
+A deleted object takes, with its history, its links and their indexes, about 8,660 bytes for a Pod
+that was scheduled, annotated by its network plugin, ran and terminated, two spec changes among its
+rows (`podLife`), 7,070 for one whose status flipped between running and waiting seven times, and
+2,500 for a top-level Deployment with its body (`BenchmarkTrimDeletedObjects`, written through the
+store's own paths, with 36-character uids as a cluster's are, and without the deletes log, which the
+janitor empties within the hour). A mix of nine Pods to one top-level object is about 8,050 bytes,
+so 14,000 would take 113 MB, over 5% of the 2 GiB `SizeLimit`; the default of 13,000 is about 105
+MB. One run of the limits on deleted objects over 15,000 of them with nothing to trim takes 7 ms,
+one that trims a batch of 1,000 with ten history rows each 40 ms, and one that drops 1,024 bodies of
+64 KiB past the body budget, a batch of 1,000 to a statement, 32 ms. A relist prune of 500 Pods
+(`BenchmarkPruneAPodPage`) takes 23 ms. A `ClearKind` of a kind with no rows beside 15,000 deleted
+Pods takes 7 ms (`BenchmarkClearAKindBesideDeletedObjects`): it scans `deleted_objects` for the
+kind, which an index would spare at the cost of a write on every delete.
+
+Recording spec changes adds a hash and a lookup by key to every write past the unchanged-body
+check. Measured together on the same machine, a page in which only the resourceVersion moved
+takes 271 ms and one with the histories' flips 279 ms, against 263 and 271 ms without the
+recording. A page in which every Pod's labels changed, so each write diffs its stored body and
+adds a row (`BenchmarkWriteAPodPage`'s "new labels"), takes 481 ms. A row takes, with its indexes,
+about 240 bytes for a Pod's network annotation, 410 for a Deployment's image and replicas, and 310
+for a ConfigMap's data; none of these, written through the store's paths from fixtures, hit a size
+limit, though any value over 1 KiB, such as a ConfigMap's file, leaves its length. No cluster was
+measured. On syntheticCache's 10,000 Pods with two changes per object
+(`BenchmarkTheSuspectQueries`), the first suspect query takes 4 ms and the namespace query, which
+reads the table whole, 20 ms.
 
 `selects` and `refs` were measured on a synthetic cache of 10,000 Pods and 2,000 selectors of two terms in 50
 namespaces, each Pod making five references to 2,000 ConfigMaps and Secrets of which half exist
