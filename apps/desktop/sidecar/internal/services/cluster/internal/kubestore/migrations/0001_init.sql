@@ -436,6 +436,7 @@ CREATE TABLE deleted_objects (
 CREATE INDEX deleted_objects_ns_kind_name ON deleted_objects(namespace, kind, name);
 CREATE INDEX deleted_objects_seq          ON deleted_objects(seq, uid);
 CREATE INDEX deleted_objects_at           ON deleted_objects(at);
+CREATE INDEX deleted_objects_kind_seq     ON deleted_objects(api_version, kind, seq);
 
 -- deletes: one entry per row a reader can no longer reach — a deleted object or
 -- event, and an object whose identity moved out of the kind it was read under
