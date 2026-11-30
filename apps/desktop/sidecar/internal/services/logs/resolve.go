@@ -416,10 +416,10 @@ func (r reading) place(streams []stream) error {
 	}
 	args := append([]any{labelRegion, labelZone, labelOS, labelArch}, asArgs(names)...)
 	rows, err := r.rows(`SELECT n.name,
-(SELECT value FROM labels l WHERE l.uid = n.uid AND l.key = ?),
-(SELECT value FROM labels l WHERE l.uid = n.uid AND l.key = ?),
-(SELECT value FROM labels l WHERE l.uid = n.uid AND l.key = ?),
-(SELECT value FROM labels l WHERE l.uid = n.uid AND l.key = ?)
+(SELECT value FROM labels l WHERE l.object_uid = n.uid AND l.key = ?),
+(SELECT value FROM labels l WHERE l.object_uid = n.uid AND l.key = ?),
+(SELECT value FROM labels l WHERE l.object_uid = n.uid AND l.key = ?),
+(SELECT value FROM labels l WHERE l.object_uid = n.uid AND l.key = ?)
 FROM objects n WHERE n.api_version = 'v1' AND n.kind = 'Node' AND n.name IN (`+cluster.Placeholders(len(names))+`)`, args...)
 	if err != nil {
 		return err
@@ -465,9 +465,9 @@ WHERE s.value ->> '$.name' = c.name),
 // podOwners is the controllers above the pod p as a JSON array of UIDs, nearest
 // first: the walk podsOf makes down, read up, to the same depth.
 const podOwners = `(SELECT json_group_array(uid) FROM (WITH RECURSIVE up(uid, depth) AS (
-SELECT r.owner_uid, 1 FROM owners r WHERE r.uid = p.uid AND r.controller = 1
+SELECT r.owner_uid, 1 FROM owners r WHERE r.object_uid = p.uid AND r.controller = 1
 UNION ALL
-SELECT r.owner_uid, up.depth + 1 FROM up JOIN owners r ON r.uid = up.uid WHERE r.controller = 1 AND up.depth < 8
+SELECT r.owner_uid, up.depth + 1 FROM up JOIN owners r ON r.object_uid = up.uid WHERE r.controller = 1 AND up.depth < 8
 ) SELECT uid FROM up ORDER BY depth))`
 
 // containersSelect is the SELECT of columns from the containers c that src reads
@@ -616,7 +616,7 @@ func podsOf(src ScopeSource, kind mirrorKind) (string, []any) {
 	return `p.namespace = ? AND p.uid IN (WITH RECURSIVE down(uid, depth) AS (
 SELECT o.uid, 0 FROM objects o WHERE o.api_version = ? AND o.kind = ? AND o.namespace = ? AND o.name = ?
 UNION ALL
-SELECT r.uid, down.depth + 1 FROM down JOIN owners r ON r.owner_uid = down.uid WHERE r.controller = 1 AND down.depth < 8
+SELECT r.object_uid, down.depth + 1 FROM down JOIN owners r ON r.owner_uid = down.uid WHERE r.controller = 1 AND down.depth < 8
 ) SELECT uid FROM down)`, []any{src.Namespace, kind.apiVersion, kind.kind, src.Namespace, src.Name}
 }
 
@@ -689,7 +689,7 @@ func filterWhere(f ScopeFilter) (string, []any) {
 	if f.Field == FilterNode {
 		return "p.node_name IN (" + in + ")", asArgs(f.Values)
 	}
-	return `p.node_name IN (SELECT n.name FROM objects n JOIN labels l ON l.uid = n.uid
+	return `p.node_name IN (SELECT n.name FROM objects n JOIN labels l ON l.object_uid = n.uid
 WHERE n.api_version = 'v1' AND n.kind = 'Node' AND l.key = ? AND l.value IN (` + in + "))",
 		append([]any{filterLabels[f.Field]}, asArgs(f.Values)...)
 }

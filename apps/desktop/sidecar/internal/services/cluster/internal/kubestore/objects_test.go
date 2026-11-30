@@ -304,9 +304,9 @@ func TestInsertRoundTripsEveryLabel(t *testing.T) {
 
 	require.NoError(t, s.ApplyChange(context.Background(), podKind, watch.Added, u))
 
-	assert.Equal(t, 3, countRows(t, s, `SELECT COUNT(*) FROM labels WHERE uid='uid-1'`))
+	assert.Equal(t, 3, countRows(t, s, `SELECT COUNT(*) FROM labels WHERE object_uid='uid-1'`))
 	assert.Equal(t, 1, countRows(t, s,
-		`SELECT COUNT(*) FROM labels WHERE uid='uid-1' AND key='tier' AND value='web'`))
+		`SELECT COUNT(*) FROM labels WHERE object_uid='uid-1' AND key='tier' AND value='web'`))
 }
 
 // The insert upserts, so only the DELETE ahead of it can retire a label the object dropped.
@@ -321,7 +321,7 @@ func TestInsertDropsALabelTheObjectNoLongerCarries(t *testing.T) {
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified,
 		atVersion(podWith("uid-1", nil, map[string]any{"app": "api"}), "2")))
 
-	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM labels WHERE uid='uid-1'`))
+	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM labels WHERE object_uid='uid-1'`))
 }
 
 // The other half of the nil guard: an unlabelled object's Labels is the nil map
@@ -334,7 +334,7 @@ func TestInsertTakesAnObjectWithNoLabels(t *testing.T) {
 	require.NoError(t, s.ApplyChange(context.Background(), podKind, watch.Added,
 		podWith("uid-1", nil, nil)))
 
-	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM labels WHERE uid='uid-1'`))
+	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM labels WHERE object_uid='uid-1'`))
 }
 
 // objects.phase is the object's status.phase, and NULL for an object without one.
@@ -694,7 +694,7 @@ func TestChangedAtMovesOnlyWhenTheRowChanges(t *testing.T) {
 // labelsOf is uid's labels as the labels table holds them.
 func labelsOf(t *testing.T, s *Store, uid string) [][]any {
 	t.Helper()
-	return rowsOf(t, s, `SELECT key, value FROM labels WHERE uid = ? ORDER BY key`, uid)
+	return rowsOf(t, s, `SELECT key, value FROM labels WHERE object_uid = ? ORDER BY key`, uid)
 }
 
 // relist writes bodies as one relist page of k and commits it, pruning every object of k it

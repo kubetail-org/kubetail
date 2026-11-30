@@ -17,6 +17,10 @@
 -- its owner refs and labels as rows a query can join, its events beside it, and
 -- the full body kept for deep questions. Timestamps are unix millis.
 --
+-- uid is only ever a row's own id. A column that points at an object is named for what it
+-- points at: object_uid for any object, or its role where one applies (pod_uid, owner_uid,
+-- child_uid, involved_uid, deleted_uid).
+--
 -- auto_vacuum=INCREMENTAL, which the janitor's PRAGMA incremental_vacuum needs to
 -- return freed pages to the OS, cannot be set here: it must run before any table
 -- exists, the migration runner's own schema_migrations included, and SQLite
@@ -141,14 +145,14 @@ CREATE INDEX owner_refs_owner ON owner_refs(owner_uid);
 -- labels: one row per (object, key), so Service-selector resolution — "which Pods
 -- match these key/value pairs?" — is a JOIN.
 --
--- WITHOUT ROWID, for the reason owner_refs is: a small row keyed by a uid prefix,
+-- WITHOUT ROWID, for the reason owner_refs is: a small row keyed by an object_uid prefix,
 -- so rewriting one object's labels is one contiguous descent. labels_kv carries
--- (key, value, uid) where a rowid table's would carry (key, value, rowid).
+-- (key, value, object_uid) where a rowid table's would carry (key, value, rowid).
 CREATE TABLE labels (
-    uid   TEXT NOT NULL,
-    key   TEXT NOT NULL,
-    value TEXT NOT NULL,
-    PRIMARY KEY (uid, key)
+    object_uid TEXT NOT NULL,
+    key        TEXT NOT NULL,
+    value      TEXT NOT NULL,
+    PRIMARY KEY (object_uid, key)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX labels_kv ON labels(key, value);
 
@@ -190,10 +194,10 @@ CREATE TABLE containers (
 -- from the sanitized body by refs.go's table. path is where the reference was found, indices
 -- included; to_namespace is empty for a cluster-scoped target; key is a key reference's key.
 --
--- WITHOUT ROWID, for the reason labels is: a small row keyed by a uid prefix. refs_to is the
+-- WITHOUT ROWID, for the reason labels is: a small row keyed by an object_uid prefix. refs_to is the
 -- reverse question, "who names this object".
 CREATE TABLE refs (
-    uid          TEXT NOT NULL,
+    object_uid   TEXT NOT NULL,
     path         TEXT NOT NULL,
     to_group     TEXT NOT NULL,
     to_kind      TEXT NOT NULL,
@@ -201,7 +205,7 @@ CREATE TABLE refs (
     to_name      TEXT NOT NULL,
     key          TEXT,
     optional     INTEGER NOT NULL,
-    PRIMARY KEY (uid, path)
+    PRIMARY KEY (object_uid, path)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX refs_to ON refs(to_group, to_kind, to_namespace, to_name);
 
@@ -215,18 +219,18 @@ CREATE INDEX refs_to ON refs(to_group, to_kind, to_namespace, to_name);
 -- WITHOUT ROWID, for the reason labels is. selectors_ns finds the selectors in one Pod's
 -- namespace.
 CREATE TABLE selectors (
-    uid       TEXT PRIMARY KEY,
-    namespace TEXT NOT NULL
+    object_uid TEXT PRIMARY KEY,
+    namespace  TEXT NOT NULL
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX selectors_ns ON selectors(namespace);
 
 CREATE TABLE selector_terms (
-    uid  TEXT NOT NULL,
-    term INTEGER NOT NULL,
-    key  TEXT NOT NULL,
-    op   TEXT NOT NULL,
-    vals TEXT NOT NULL,
-    PRIMARY KEY (uid, term)
+    object_uid TEXT NOT NULL,
+    term       INTEGER NOT NULL,
+    key        TEXT NOT NULL,
+    op         TEXT NOT NULL,
+    vals       TEXT NOT NULL,
+    PRIMARY KEY (object_uid, term)
 ) STRICT, WITHOUT ROWID;
 
 -- conditions: each object's current status.conditions, of any kind, written with the object
@@ -234,16 +238,16 @@ CREATE TABLE selector_terms (
 -- type, the last of a repeated one; a status or reason that is not a string is NULL.
 -- transitioned_at is lastTransitionTime.
 --
--- WITHOUT ROWID, for the reason labels is: a small row keyed by a uid prefix. No index on
+-- WITHOUT ROWID, for the reason labels is: a small row keyed by an object_uid prefix. No index on
 -- type: every object write rewrites its rows, and "which objects are DiskPressure=True"
 -- reads the table whole in a few milliseconds.
 CREATE TABLE conditions (
-    uid             TEXT NOT NULL,
+    object_uid      TEXT NOT NULL,
     type            TEXT NOT NULL,
     status          TEXT,
     reason          TEXT,
     transitioned_at INTEGER,
-    PRIMARY KEY (uid, type)
+    PRIMARY KEY (object_uid, type)
 ) STRICT, WITHOUT ROWID;
 
 -- events: apart from objects because an event has its own columns (first_seen,
@@ -316,26 +320,26 @@ END;
 -- backwards across a restart. A history's oldest row shows only what held when the cache
 -- saw it: the cache first saw the object then, or the janitor trimmed what came before. No
 -- key: rows are only appended and trimmed. A deleted object's history stays until its
--- deleted_objects row goes, so a history row's uid is always in objects or deleted_objects.
+-- deleted_objects row goes, so a history row's object_uid is always in objects or deleted_objects.
 -- resource_version is the object's metadata.resourceVersion as the write carried it, NULL for
 -- none. On an etcd-backed API server it is etcd's revision, one counter for every resource in
 -- that etcd, so it orders writes across kinds where seq cannot; the API calls it opaque.
 --
 -- A NULL phase is a phase that went away.
 CREATE TABLE phase_history (
-    uid              TEXT NOT NULL,
+    object_uid       TEXT NOT NULL,
     seq              INTEGER NOT NULL,
     at               INTEGER NOT NULL,
     phase            TEXT,
     resource_version TEXT
 ) STRICT;
-CREATE INDEX phase_history_uid_seq ON phase_history(uid, seq);
-CREATE INDEX phase_history_at      ON phase_history(at);
+CREATE INDEX phase_history_object_seq ON phase_history(object_uid, seq);
+CREATE INDEX phase_history_at         ON phase_history(at);
 
 -- removed marks a condition that went away, its status and reason NULL: a condition can be
 -- present with neither.
 CREATE TABLE condition_history (
-    uid              TEXT NOT NULL,
+    object_uid       TEXT NOT NULL,
     type             TEXT NOT NULL,
     seq              INTEGER NOT NULL,
     at               INTEGER NOT NULL,
@@ -344,8 +348,8 @@ CREATE TABLE condition_history (
     removed          INTEGER NOT NULL,
     resource_version TEXT
 ) STRICT;
-CREATE INDEX condition_history_uid_type_seq ON condition_history(uid, type, seq);
-CREATE INDEX condition_history_at           ON condition_history(at);
+CREATE INDEX condition_history_object_type_seq ON condition_history(object_uid, type, seq);
+CREATE INDEX condition_history_at              ON condition_history(at);
 
 -- A container is known by its name, unique across a Pod's init and regular containers. None
 -- goes away while its Pod lives: Kubernetes refuses a change to a Pod's containers.
@@ -386,7 +390,7 @@ CREATE INDEX container_status_history_at           ON container_status_history(a
 -- resource_version is the write's, as in the histories. A create or a delete adds no row. No
 -- key: rows are only appended and trimmed.
 CREATE TABLE spec_changes (
-    uid              TEXT NOT NULL,
+    object_uid       TEXT NOT NULL,
     seq              INTEGER NOT NULL,
     at               INTEGER NOT NULL,
     relisted         INTEGER NOT NULL,
@@ -394,8 +398,8 @@ CREATE TABLE spec_changes (
     truncated        INTEGER NOT NULL,
     resource_version TEXT
 ) STRICT;
-CREATE INDEX spec_changes_uid_seq ON spec_changes(uid, seq);
-CREATE INDEX spec_changes_at      ON spec_changes(at);
+CREATE INDEX spec_changes_object_seq ON spec_changes(object_uid, seq);
+CREATE INDEX spec_changes_at         ON spec_changes(at);
 
 -- deleted_objects: one row per object deleted from objects, by a watch delete (relisted 0) or
 -- a relist's prune (relisted 1, which found it missing at some time since the kind was last
@@ -436,8 +440,8 @@ CREATE INDEX deleted_objects_at           ON deleted_objects(at);
 -- deletes: one entry per row a reader can no longer reach — a deleted object or
 -- event, and an object whose identity moved out of the kind it was read under
 -- (objects_identity_change). A write's position rides the row itself as write_seq,
--- but the row is gone by the time a reader learns of a delete, so the uid is kept
--- here. Identity only: the reader holds the row's last-known state and keys the
+-- but the row is gone by the time a reader learns of a delete, so its uid is kept
+-- here, as deleted_uid. Identity only: the reader holds the row's last-known state and keys the
 -- removal by uid. seq is the counter write_seq is stamped from; at is for the
 -- retention sweep. An event logs under the fixed ('v1', 'Event') the count
 -- triggers use, since the events table has no api_version of its own.
@@ -448,7 +452,7 @@ CREATE TABLE deletes (
     seq          INTEGER NOT NULL,
     api_version  TEXT NOT NULL,
     kind         TEXT NOT NULL,
-    uid          TEXT NOT NULL,
+    deleted_uid  TEXT NOT NULL,
     at           INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX deletes_kind_seq ON deletes(api_version, kind, seq);
@@ -551,7 +555,7 @@ WHEN old.api_version <> new.api_version OR old.kind <> new.kind BEGIN
     INSERT INTO kind_counts (api_version, kind, count)
     VALUES (new.api_version, new.kind, 1)
     ON CONFLICT(api_version, kind) DO UPDATE SET count = count + 1;
-    INSERT INTO deletes (seq, api_version, kind, uid, at)
+    INSERT INTO deletes (seq, api_version, kind, deleted_uid, at)
     VALUES (new.write_seq, old.api_version, old.kind, old.uid, new.updated_at);
 END;
 

@@ -183,7 +183,7 @@ type specChangeRow struct {
 func specChanges(t *testing.T, s *Store, uid string) []specChangeRow {
 	t.Helper()
 	rows, err := db(t, s).QueryContext(context.Background(), `
-		SELECT seq, at, relisted, changes, truncated FROM spec_changes WHERE uid = ? ORDER BY seq`, uid)
+		SELECT seq, at, relisted, changes, truncated FROM spec_changes WHERE object_uid = ? ORDER BY seq`, uid)
 	require.NoError(t, err)
 	defer rows.Close()
 	var out []specChangeRow
@@ -773,5 +773,5 @@ func TestASpecChangeCarriesItsWritesResourceVersion(t *testing.T) {
 		obj(deployment("d-1", "", "shop/api:1.6.0")))
 
 	assert.Equal(t, [][]any{{"8"}, {nil}},
-		rowsOf(t, s, `SELECT resource_version FROM spec_changes WHERE uid = 'd-1' ORDER BY seq`))
+		rowsOf(t, s, `SELECT resource_version FROM spec_changes WHERE object_uid = 'd-1' ORDER BY seq`))
 }

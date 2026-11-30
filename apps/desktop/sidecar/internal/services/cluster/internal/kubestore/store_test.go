@@ -301,7 +301,7 @@ func TestApplyChangeWritesTheObjectAndAdvancesTheCookie(t *testing.T) {
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, pod("uid-1", "api-0", "42")))
 
 	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM objects WHERE uid='uid-1'`))
-	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM labels WHERE uid='uid-1'`))
+	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM labels WHERE object_uid='uid-1'`))
 	assert.Equal(t, 1, countRows(t, s, `SELECT count FROM kind_counts WHERE api_version='v1' AND kind='Pod'`))
 
 	rv, ok, err := s.Cookie(ctx, "v1", "pods")
@@ -719,7 +719,7 @@ func TestStoreClearKindDeletesObjectsAndTheirDependentRows(t *testing.T) {
 		require.NoError(t, err)
 		_, err = db.ExecContext(ctx, `INSERT INTO owner_refs (child_uid, owner_uid) VALUES (?, 'owner')`, kind.uid)
 		require.NoError(t, err)
-		_, err = db.ExecContext(ctx, `INSERT INTO labels (uid, key, value) VALUES (?, 'app', 'x')`, kind.uid)
+		_, err = db.ExecContext(ctx, `INSERT INTO labels (object_uid, key, value) VALUES (?, 'app', 'x')`, kind.uid)
 		require.NoError(t, err)
 	}
 
@@ -728,7 +728,7 @@ func TestStoreClearKindDeletesObjectsAndTheirDependentRows(t *testing.T) {
 	for _, q := range []string{
 		`SELECT COUNT(*) FROM objects WHERE uid = 'uid-pod'`,
 		`SELECT COUNT(*) FROM owner_refs WHERE child_uid = 'uid-pod'`,
-		`SELECT COUNT(*) FROM labels WHERE uid = 'uid-pod'`,
+		`SELECT COUNT(*) FROM labels WHERE object_uid = 'uid-pod'`,
 	} {
 		var n int
 		require.NoError(t, db.QueryRowContext(ctx, q).Scan(&n))
@@ -739,7 +739,7 @@ func TestStoreClearKindDeletesObjectsAndTheirDependentRows(t *testing.T) {
 	for _, q := range []string{
 		`SELECT COUNT(*) FROM objects WHERE uid = 'uid-dep'`,
 		`SELECT COUNT(*) FROM owner_refs WHERE child_uid = 'uid-dep'`,
-		`SELECT COUNT(*) FROM labels WHERE uid = 'uid-dep'`,
+		`SELECT COUNT(*) FROM labels WHERE object_uid = 'uid-dep'`,
 	} {
 		var n int
 		require.NoError(t, db.QueryRowContext(ctx, q).Scan(&n))
@@ -1071,9 +1071,9 @@ func TestReplacePruneKeepsEachObjectsLinks(t *testing.T) {
 		},
 	})))
 	const gone = `IN ('gone-1', 'gone-2', 'gone-3')`
-	require.Equal(t, 3, countRows(t, s, `SELECT COUNT(*) FROM phase_history WHERE uid `+gone),
+	require.Equal(t, 3, countRows(t, s, `SELECT COUNT(*) FROM phase_history WHERE object_uid `+gone),
 		"the fixture writes one per pod")
-	links := rowsOf(t, s, `SELECT 'labels', uid, key FROM labels
+	links := rowsOf(t, s, `SELECT 'labels', object_uid, key FROM labels
 		UNION ALL SELECT 'owner_refs', child_uid, owner_uid FROM owner_refs ORDER BY 1, 2, 3`)
 
 	session := beginReplace(t, s, podKind)
@@ -1082,13 +1082,13 @@ func TestReplacePruneKeepsEachObjectsLinks(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Equal(t, 3, pruned)
-	assert.Equal(t, links, rowsOf(t, s, `SELECT 'labels', uid, key FROM labels
+	assert.Equal(t, links, rowsOf(t, s, `SELECT 'labels', object_uid, key FROM labels
 		UNION ALL SELECT 'owner_refs', child_uid, owner_uid FROM owner_refs ORDER BY 1, 2, 3`))
 	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM owner_refs WHERE owner_uid = 'gone-1'`),
 		"the Deployment's edge into gone-1")
-	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM conditions WHERE uid `+gone))
+	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM conditions WHERE object_uid `+gone))
 	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM containers WHERE pod_uid `+gone))
-	assert.Equal(t, 3, countRows(t, s, `SELECT COUNT(*) FROM phase_history WHERE uid `+gone),
+	assert.Equal(t, 3, countRows(t, s, `SELECT COUNT(*) FROM phase_history WHERE object_uid `+gone),
 		"a history stays with its deleted object")
 	requireHistoryReachable(t, s)
 }
@@ -1250,7 +1250,7 @@ func TestAnObjectWriteIsAllOrNothing(t *testing.T) {
 			assert.Equal(t, 1, countRows(t, s,
 				`SELECT COUNT(*) FROM objects WHERE resource_version = '1'`))
 			assert.Equal(t, 1, countRows(t, s,
-				`SELECT COUNT(*) FROM labels WHERE uid = 'uid-1' AND value = 'api'`))
+				`SELECT COUNT(*) FROM labels WHERE object_uid = 'uid-1' AND value = 'api'`))
 			assert.Equal(t, 1, countRows(t, s,
 				`SELECT COUNT(*) FROM owner_refs WHERE owner_uid = 'owner-1'`))
 			rv, _, err := s.Cookie(ctx, podKind.APIVersion, podKind.Resource)

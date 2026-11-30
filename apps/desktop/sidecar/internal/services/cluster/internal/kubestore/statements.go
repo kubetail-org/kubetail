@@ -207,7 +207,7 @@ var statements = []sqlstmt.Statement{
 	//
 	// A row only when the phase differs from the stored one; NULL is a phase that went away.
 	stmtRecordPhase: sqlstmt.OnWriter(`
-		INSERT INTO phase_history (uid, seq, at, phase, resource_version)
+		INSERT INTO phase_history (object_uid, seq, at, phase, resource_version)
 		SELECT ?1, ?2, ?3, ?4, ?5
 		WHERE ?4 IS NOT (SELECT phase FROM objects WHERE uid = ?1)`),
 
@@ -215,16 +215,16 @@ var statements = []sqlstmt.Statement{
 	// is one row of NULLs, which has no type. A condition changes on its status or reason;
 	// one stored and not in ?4 went away.
 	stmtRecordConditions: sqlstmt.OnWriter(`
-		INSERT INTO condition_history (uid, type, seq, at, status, reason, removed, resource_version)
+		INSERT INTO condition_history (object_uid, type, seq, at, status, reason, removed, resource_version)
 		WITH e(v) AS MATERIALIZED (SELECT value FROM json_each(?4)),
 		new(type, status, reason) AS MATERIALIZED (
 		  SELECT v ->> 'type', v ->> 'status', v ->> 'reason' FROM e)
 		SELECT ?1, n.type, ?2, ?3, n.status, n.reason, 0, ?5
-		FROM new n LEFT JOIN conditions c ON c.uid = ?1 AND c.type = n.type
+		FROM new n LEFT JOIN conditions c ON c.object_uid = ?1 AND c.type = n.type
 		WHERE c.type IS NULL OR c.status IS NOT n.status OR c.reason IS NOT n.reason
 		UNION ALL
 		SELECT ?1, c.type, ?2, ?3, NULL, NULL, 1, ?5 FROM conditions c
-		WHERE c.uid = ?1 AND c.type NOT IN (SELECT type FROM new)`),
+		WHERE c.object_uid = ?1 AND c.type NOT IN (SELECT type FROM new)`),
 
 	// ?4 is the Pod's containers as stmtInsertContainers takes them, never null. A container
 	// with no name has no history. A container changes on its state, reason, readiness or
@@ -268,7 +268,7 @@ var statements = []sqlstmt.Statement{
 		WHERE uid = ?1 AND (spec_hash IS NOT ?2 OR ?3)
 		  AND (resource_version != ?4 OR ?4 = '')`),
 	stmtRecordSpecChange: sqlstmt.OnWriter(`
-		INSERT INTO spec_changes (uid, seq, at, relisted, changes, truncated, resource_version)
+		INSERT INTO spec_changes (object_uid, seq, at, relisted, changes, truncated, resource_version)
 		VALUES (?, ?, ?, ?, ?, ?, ?)`),
 
 	stmtDeleteObject: sqlstmt.OnWriter(`DELETE FROM objects WHERE uid=?`),
@@ -287,23 +287,23 @@ var statements = []sqlstmt.Statement{
 	stmtRecordSweptObjects: recordDeleted(1, `api_version = ?4 AND kind = ?5 AND updated_at < ?6`),
 
 	stmtLogDeleteObject: sqlstmt.OnWriter(`
-		INSERT INTO deletes (seq, api_version, kind, uid, at)
+		INSERT INTO deletes (seq, api_version, kind, deleted_uid, at)
 		SELECT ?, api_version, kind, uid, ? FROM objects WHERE uid = ?`),
 	stmtLogDeleteEvent: sqlstmt.OnWriter(`
-		INSERT INTO deletes (seq, api_version, kind, uid, at)
+		INSERT INTO deletes (seq, api_version, kind, deleted_uid, at)
 		SELECT ?, 'v1', 'Event', uid, ? FROM events WHERE uid = ?`),
 	stmtLogSweepObjects: sqlstmt.OnWriter(`
-		INSERT INTO deletes (seq, api_version, kind, uid, at)
+		INSERT INTO deletes (seq, api_version, kind, deleted_uid, at)
 		SELECT ?1, api_version, kind, uid, ?2
 		FROM deleted_objects WHERE seq = ?1 AND api_version = ?3 AND kind = ?4 AND relisted = 1`),
 	stmtLogPruneEvents: sqlstmt.OnWriter(`
-		INSERT INTO deletes (seq, api_version, kind, uid, at)
+		INSERT INTO deletes (seq, api_version, kind, deleted_uid, at)
 		SELECT ?, 'v1', 'Event', uid, ? FROM events WHERE updated_at < ?`),
 	stmtLogClearObjectsOfKind: sqlstmt.OnWriter(`
-		INSERT INTO deletes (seq, api_version, kind, uid, at)
+		INSERT INTO deletes (seq, api_version, kind, deleted_uid, at)
 		SELECT ?, api_version, kind, uid, ? FROM objects WHERE api_version = ? AND kind = ?`),
 	stmtLogDeleteAllEvents: sqlstmt.OnWriter(`
-		INSERT INTO deletes (seq, api_version, kind, uid, at)
+		INSERT INTO deletes (seq, api_version, kind, deleted_uid, at)
 		SELECT ?, 'v1', 'Event', uid, ? FROM events`),
 
 	// The objects stmtRecordSweptObjects recorded in this transaction, ?1 its seq: nothing else
@@ -313,15 +313,15 @@ var statements = []sqlstmt.Statement{
 		  SELECT uid FROM deleted_objects WHERE seq = ?1 AND api_version = ?2 AND kind = ?3 AND relisted = 1)
 		RETURNING uid`),
 
-	stmtDeleteLabelsOfObject:   sqlstmt.OnWriter(`DELETE FROM labels WHERE uid=?`),
+	stmtDeleteLabelsOfObject:   sqlstmt.OnWriter(`DELETE FROM labels WHERE object_uid=?`),
 	stmtDeleteOwnerRefsOfChild: sqlstmt.OnWriter(`DELETE FROM owner_refs WHERE child_uid=?`),
 
-	stmtDeleteLabelsOfObjects:              sqlstmt.OnWriter(`DELETE FROM labels WHERE uid IN (SELECT value FROM json_each(?))`),
+	stmtDeleteLabelsOfObjects:              sqlstmt.OnWriter(`DELETE FROM labels WHERE object_uid IN (SELECT value FROM json_each(?))`),
 	stmtDeleteOwnerRefsOfChildren:          sqlstmt.OnWriter(`DELETE FROM owner_refs WHERE child_uid IN (SELECT value FROM json_each(?))`),
-	stmtDeletePhaseHistoryOfObjects:        sqlstmt.OnWriter(`DELETE FROM phase_history WHERE uid IN (SELECT value FROM json_each(?))`),
-	stmtDeleteConditionHistoryOfObjects:    sqlstmt.OnWriter(`DELETE FROM condition_history WHERE uid IN (SELECT value FROM json_each(?))`),
+	stmtDeletePhaseHistoryOfObjects:        sqlstmt.OnWriter(`DELETE FROM phase_history WHERE object_uid IN (SELECT value FROM json_each(?))`),
+	stmtDeleteConditionHistoryOfObjects:    sqlstmt.OnWriter(`DELETE FROM condition_history WHERE object_uid IN (SELECT value FROM json_each(?))`),
 	stmtDeleteContainerStatusHistoryOfPods: sqlstmt.OnWriter(`DELETE FROM container_status_history WHERE pod_uid IN (SELECT value FROM json_each(?))`),
-	stmtDeleteSpecChangesOfObjects:         sqlstmt.OnWriter(`DELETE FROM spec_changes WHERE uid IN (SELECT value FROM json_each(?))`),
+	stmtDeleteSpecChangesOfObjects:         sqlstmt.OnWriter(`DELETE FROM spec_changes WHERE object_uid IN (SELECT value FROM json_each(?))`),
 
 	// WHERE true is required on both: without it SQLite parses ON CONFLICT as a join
 	// constraint on the SELECT and the statement is a syntax error at DO.
@@ -330,9 +330,9 @@ var statements = []sqlstmt.Statement{
 		SELECT ?1, value ->> 0, value ->> 1 FROM json_each(?2) WHERE true
 		ON CONFLICT(child_uid, owner_uid) DO UPDATE SET is_controller=excluded.is_controller`),
 	stmtUpsertLabels: sqlstmt.OnWriter(`
-		INSERT INTO labels (uid, key, value)
+		INSERT INTO labels (object_uid, key, value)
 		SELECT ?1, key, value FROM json_each(?2) WHERE true
-		ON CONFLICT(uid, key) DO UPDATE SET value=excluded.value`),
+		ON CONFLICT(object_uid, key) DO UPDATE SET value=excluded.value`),
 
 	stmtDeleteContainersOfPod:  sqlstmt.OnWriter(`DELETE FROM containers WHERE pod_uid=?`),
 	stmtDeleteContainersOfPods: sqlstmt.OnWriter(`DELETE FROM containers WHERE pod_uid IN (SELECT value FROM json_each(?))`),
@@ -352,46 +352,46 @@ var statements = []sqlstmt.Statement{
 			v ->> 'memory_request', v ->> 'memory_limit'
 		FROM c`),
 
-	stmtDeleteRefsOfObject:  sqlstmt.OnWriter(`DELETE FROM refs WHERE uid=?`),
-	stmtDeleteRefsOfObjects: sqlstmt.OnWriter(`DELETE FROM refs WHERE uid IN (SELECT value FROM json_each(?))`),
+	stmtDeleteRefsOfObject:  sqlstmt.OnWriter(`DELETE FROM refs WHERE object_uid=?`),
+	stmtDeleteRefsOfObjects: sqlstmt.OnWriter(`DELETE FROM refs WHERE object_uid IN (SELECT value FROM json_each(?))`),
 	// Materialized for the reason stmtInsertContainers is.
 	stmtInsertRefs: sqlstmt.OnWriter(`
-		INSERT INTO refs (uid, path, to_group, to_kind, to_namespace, to_name, key, optional)
+		INSERT INTO refs (object_uid, path, to_group, to_kind, to_namespace, to_name, key, optional)
 		WITH r(v) AS MATERIALIZED (SELECT value FROM json_each(?2))
 		SELECT ?1, v ->> 'path', v ->> 'to_group', v ->> 'to_kind', v ->> 'to_namespace',
 			v ->> 'to_name', v ->> 'key', v ->> 'optional'
 		FROM r`),
 
-	stmtDeleteSelectorOfObject:       sqlstmt.OnWriter(`DELETE FROM selectors WHERE uid=?`),
-	stmtDeleteSelectorsOfObjects:     sqlstmt.OnWriter(`DELETE FROM selectors WHERE uid IN (SELECT value FROM json_each(?))`),
-	stmtDeleteSelectorTermsOfObject:  sqlstmt.OnWriter(`DELETE FROM selector_terms WHERE uid=?`),
-	stmtDeleteSelectorTermsOfObjects: sqlstmt.OnWriter(`DELETE FROM selector_terms WHERE uid IN (SELECT value FROM json_each(?))`),
-	stmtInsertSelector:               sqlstmt.OnWriter(`INSERT INTO selectors (uid, namespace) VALUES (?, ?)`),
+	stmtDeleteSelectorOfObject:       sqlstmt.OnWriter(`DELETE FROM selectors WHERE object_uid=?`),
+	stmtDeleteSelectorsOfObjects:     sqlstmt.OnWriter(`DELETE FROM selectors WHERE object_uid IN (SELECT value FROM json_each(?))`),
+	stmtDeleteSelectorTermsOfObject:  sqlstmt.OnWriter(`DELETE FROM selector_terms WHERE object_uid=?`),
+	stmtDeleteSelectorTermsOfObjects: sqlstmt.OnWriter(`DELETE FROM selector_terms WHERE object_uid IN (SELECT value FROM json_each(?))`),
+	stmtInsertSelector:               sqlstmt.OnWriter(`INSERT INTO selectors (object_uid, namespace) VALUES (?, ?)`),
 	// A term's number is its index in the bound array; vals comes out as the array's JSON text.
 	stmtInsertSelectorTerms: sqlstmt.OnWriter(`
-		INSERT INTO selector_terms (uid, term, key, op, vals)
+		INSERT INTO selector_terms (object_uid, term, key, op, vals)
 		WITH t(i, v) AS MATERIALIZED (SELECT key, value FROM json_each(?2))
 		SELECT ?1, i, v ->> 'key', v ->> 'op', v ->> 'vals' FROM t`),
 
-	stmtDeleteConditionsOfObject:  sqlstmt.OnWriter(`DELETE FROM conditions WHERE uid=?`),
-	stmtDeleteConditionsOfObjects: sqlstmt.OnWriter(`DELETE FROM conditions WHERE uid IN (SELECT value FROM json_each(?))`),
+	stmtDeleteConditionsOfObject:  sqlstmt.OnWriter(`DELETE FROM conditions WHERE object_uid=?`),
+	stmtDeleteConditionsOfObjects: sqlstmt.OnWriter(`DELETE FROM conditions WHERE object_uid IN (SELECT value FROM json_each(?))`),
 	// Materialized for the reason stmtInsertContainers is.
 	stmtInsertConditions: sqlstmt.OnWriter(`
-		INSERT INTO conditions (uid, type, status, reason, transitioned_at)
+		INSERT INTO conditions (object_uid, type, status, reason, transitioned_at)
 		WITH c(v) AS MATERIALIZED (SELECT value FROM json_each(?2))
 		SELECT ?1, v ->> 'type', v ->> 'status', v ->> 'reason', v ->> 'transitioned_at' FROM c`),
 
 	stmtClearOwnerRefsOfKind:              sqlstmt.OnWriter(`DELETE FROM owner_refs WHERE child_uid IN ` + uidsOfKind),
-	stmtClearLabelsOfKind:                 sqlstmt.OnWriter(`DELETE FROM labels WHERE uid IN ` + uidsOfKind),
+	stmtClearLabelsOfKind:                 sqlstmt.OnWriter(`DELETE FROM labels WHERE object_uid IN ` + uidsOfKind),
 	stmtClearContainersOfKind:             sqlstmt.OnWriter(`DELETE FROM containers WHERE pod_uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
-	stmtClearRefsOfKind:                   sqlstmt.OnWriter(`DELETE FROM refs WHERE uid IN ` + uidsOfKind),
-	stmtClearSelectorsOfKind:              sqlstmt.OnWriter(`DELETE FROM selectors WHERE uid IN ` + uidsOfKind),
-	stmtClearSelectorTermsOfKind:          sqlstmt.OnWriter(`DELETE FROM selector_terms WHERE uid IN ` + uidsOfKind),
-	stmtClearPhaseHistoryOfKind:           sqlstmt.OnWriter(`DELETE FROM phase_history WHERE uid IN ` + uidsOfKind),
-	stmtClearConditionsOfKind:             sqlstmt.OnWriter(`DELETE FROM conditions WHERE uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
-	stmtClearConditionHistoryOfKind:       sqlstmt.OnWriter(`DELETE FROM condition_history WHERE uid IN ` + uidsOfKind),
+	stmtClearRefsOfKind:                   sqlstmt.OnWriter(`DELETE FROM refs WHERE object_uid IN ` + uidsOfKind),
+	stmtClearSelectorsOfKind:              sqlstmt.OnWriter(`DELETE FROM selectors WHERE object_uid IN ` + uidsOfKind),
+	stmtClearSelectorTermsOfKind:          sqlstmt.OnWriter(`DELETE FROM selector_terms WHERE object_uid IN ` + uidsOfKind),
+	stmtClearPhaseHistoryOfKind:           sqlstmt.OnWriter(`DELETE FROM phase_history WHERE object_uid IN ` + uidsOfKind),
+	stmtClearConditionsOfKind:             sqlstmt.OnWriter(`DELETE FROM conditions WHERE object_uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
+	stmtClearConditionHistoryOfKind:       sqlstmt.OnWriter(`DELETE FROM condition_history WHERE object_uid IN ` + uidsOfKind),
 	stmtClearContainerStatusHistoryOfKind: sqlstmt.OnWriter(`DELETE FROM container_status_history WHERE pod_uid IN ` + uidsOfKind),
-	stmtClearSpecChangesOfKind:            sqlstmt.OnWriter(`DELETE FROM spec_changes WHERE uid IN ` + uidsOfKind),
+	stmtClearSpecChangesOfKind:            sqlstmt.OnWriter(`DELETE FROM spec_changes WHERE object_uid IN ` + uidsOfKind),
 	stmtClearObjectsOfKind:                sqlstmt.OnWriter(`DELETE FROM objects WHERE api_version = ? AND kind = ?`),
 	stmtClearDeletedObjectsOfKind:         sqlstmt.OnWriter(`DELETE FROM deleted_objects WHERE api_version = ? AND kind = ?`),
 	stmtDeleteKindCount:                   sqlstmt.OnWriter(`DELETE FROM kind_counts WHERE api_version = ? AND kind = ?`),
@@ -473,17 +473,17 @@ var statements = []sqlstmt.Statement{
 
 	// "Newest" is the highest seq in both limits, so they agree on a history's current row
 	// even when the clock went backwards across a restart. The age limit never takes it.
-	stmtTrimPhaseHistoryByAge:            historyAgeLimit("phase_history", "uid"),
-	stmtTrimPhaseHistoryByRows:           historyRowLimit("phase_history", "uid"),
-	stmtTrimConditionHistoryByAge:        historyAgeLimit("condition_history", "uid", "type"),
-	stmtTrimConditionHistoryByRows:       historyRowLimit("condition_history", "uid", "type"),
-	stmtTrimEndedPhaseHistory:            historyEndLimit("phase_history", "h.phase IS NULL", "uid"),
-	stmtTrimEndedConditionHistory:        historyEndLimit("condition_history", "h.removed = 1", "uid", "type"),
+	stmtTrimPhaseHistoryByAge:            historyAgeLimit("phase_history", "object_uid"),
+	stmtTrimPhaseHistoryByRows:           historyRowLimit("phase_history", "object_uid"),
+	stmtTrimConditionHistoryByAge:        historyAgeLimit("condition_history", "object_uid", "type"),
+	stmtTrimConditionHistoryByRows:       historyRowLimit("condition_history", "object_uid", "type"),
+	stmtTrimEndedPhaseHistory:            historyEndLimit("phase_history", "h.phase IS NULL", "object_uid"),
+	stmtTrimEndedConditionHistory:        historyEndLimit("condition_history", "h.removed = 1", "object_uid", "type"),
 	stmtTrimContainerStatusHistoryByAge:  historyAgeLimit("container_status_history", "pod_uid", "name"),
 	stmtTrimContainerStatusHistoryByRows: historyRowLimit("container_status_history", "pod_uid", "name"),
 	// No newest row is kept past the age limit: the current spec is the object's own body.
 	stmtTrimSpecChangesByAge:  sqlstmt.OnWriter(`DELETE FROM spec_changes WHERE at < ?1`),
-	stmtTrimSpecChangesByRows: historyRowLimit("spec_changes", "uid"),
+	stmtTrimSpecChangesByRows: historyRowLimit("spec_changes", "object_uid"),
 
 	stmtTrimDeletedObjectsByAge: sqlstmt.OnWriter(`
 		DELETE FROM deleted_objects WHERE uid IN (
@@ -557,15 +557,15 @@ var statements = []sqlstmt.Statement{
 		WHERE api_version = ? AND kind = ? AND write_seq > ?
 		ORDER BY write_seq, uid`),
 	stmtSelectObjectDeletesSince: sqlstmt.OnReader(`
-		SELECT uid FROM deletes
-		WHERE api_version = ? AND kind = ? AND seq > ? ORDER BY seq, uid`),
+		SELECT deleted_uid FROM deletes
+		WHERE api_version = ? AND kind = ? AND seq > ? ORDER BY seq, deleted_uid`),
 	stmtSelectEventsSince: sqlstmt.OnReader(`
 		SELECT ` + eventColumns + `
 		FROM events WHERE write_seq > ? ORDER BY write_seq, uid`),
 	stmtSelectEventDeletesSince: sqlstmt.OnReader(`
-		SELECT uid FROM deletes
+		SELECT deleted_uid FROM deletes
 		WHERE api_version = '` + eventsLogAPIVersion + `' AND kind = '` + eventsLogKind + `'
-		  AND seq > ? ORDER BY seq, uid`),
+		  AND seq > ? ORDER BY seq, deleted_uid`),
 }
 
 // uidsOfKind is every uid of the kind ?1, ?2 the cache holds a history or links for: its live

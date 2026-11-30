@@ -9,16 +9,16 @@ objects: uid, api_version, api_group, version, kind, resource, namespace, name, 
   generation, resource_version, phase, ready, total, restarts, node_name, owner_uid, labels (JSON), body (JSON)
 deleted_objects: uid, api_version, api_group, version, kind, namespace, name, owner_uid, node_name, created_at,
   seq, deleted_at, relisted, confirmed_at, resource_version, body (JSON)
-spec_changes: uid, seq, at, relisted, op, api_group, kind, namespace, name, resource_version, changes (JSON),
+spec_changes: object_uid, seq, at, relisted, op, api_group, kind, namespace, name, resource_version, changes (JSON),
   truncated, last_body (JSON)
-labels, annotations: uid, key, value
-owners: uid, owner_uid, controller (direct ownerReferences)
-ancestors: uid, ancestor_uid, depth (every owner above, to depth 8; 1 is direct)
+labels, annotations: object_uid, key, value
+owners: object_uid, owner_uid, controller (direct ownerReferences)
+ancestors: object_uid, ancestor_uid, depth (every owner above, to depth 8; 1 is direct)
 events: rowid, uid, involved_uid, involved_kind, involved_namespace, involved_name,
   type, reason, message, first_seen, last_seen, count, body (JSON)
-phase_history: uid, seq, at, phase, resource_version
-conditions: uid, type, status, reason, transitioned_at
-condition_history: uid, type, seq, at, status, reason, removed, resource_version
+phase_history: object_uid, seq, at, phase, resource_version
+conditions: object_uid, type, status, reason, transitioned_at
+condition_history: object_uid, type, seq, at, status, reason, removed, resource_version
 container_status_history: pod_uid, name, seq, at, state, reason, exit_code, ready, restarts,
   last_reason, last_exit_code, last_started_at, last_finished_at, running_image, image_id, container_id,
   resource_version
@@ -27,9 +27,9 @@ kinds: api_version, api_group, version, kind, resource, scope, is_crd, count
 containers: pod_uid, name, init, position, sidecar, image, image_id, container_id, ready, restarts, state, reason,
   exit_code, last_reason, last_exit_code, last_container_id, cpu_request, cpu_limit, memory_request, memory_limit
   (cores and bytes)
-selects: selector_uid, uid (the Pods each selector matches in its namespace)
-refs: uid, path, to_group, to_kind, to_namespace, to_name, key, optional, to_uid, to_listed
-related: uid, relation, related_uid (what an object depends on now: self, owner, ref, ref-by-name, selector, node, node-by-name)
+selects: selector_uid, pod_uid (the Pods each selector matches in its namespace)
+refs: object_uid, path, to_group, to_kind, to_namespace, to_name, key, optional, to_uid, to_listed
+related: object_uid, relation, related_uid (what an object depends on now: self, owner, ref, ref-by-name, selector, node, node-by-name)
 ```
 
 - `objects` holds every kind but Events. `api_group` and `to_group` are `''` for core. Read fields with `body ->> '$.spec.nodeName'`; quote a dotted key: `labels ->> '$."app.kubernetes.io/name"'`. Select fields, not whole bodies.
@@ -46,7 +46,7 @@ related: uid, relation, related_uid (what an object depends on now: self, owner,
 - A deleted object's `body` is kept only when it had no controller owner, and the oldest are dropped past a size budget, so it can be null. For a deleted Pod's spec, read its own `body` first. Its owner's template is only an approximation: it may have changed since, and it lacks what was added to the Pod itself, such as an injected container. A `container_id`, `restarts` above 0 or a `last_exit_code` says the runtime started a container, not that the application ran: a `StartError` or `ContainerCannotRun` is an entrypoint that never ran.
 - A `spec_changes` row with `op` `update` is one change the cache saw to an object's spec, labels or annotations. `changes` lists each field by `path`, with `old` and `new`: only `new` is an addition, only `old` a removal, and `old_order` with `new_order` a reorder. `old_bytes` or `new_bytes` stands in for a value too long to keep. `truncated` 1 means entries are missing, so `[]` there is not an empty diff. `[redacted]` is a credential's value, and the field still changed. `{"path": "$.data", "redacted": true}` on a Secret means its values may have changed; a Secret change without it may still have changed them.
 - `op` `delete` is an object with no controller owner that the cluster deleted, with `last_body` when kept. `op` `left-cache` is one a relist found missing or could not read, which the cluster may still have. A controlled object's delete, such as a workload's Pod, is only in `deleted_objects`. A new object has no row: read its `created_at`. Rows are kept as a history is.
-- `seq` orders one object's changes. Across objects it is only the order the cache wrote them, and a relist writes many under one `seq`: order by `seq`, then `uid`. `relisted` 1 is a change the cache found after a gap: it can be much older than `at`, and its order against other changes is unknown.
+- `seq` orders one object's changes. Across objects it is only the order the cache wrote them, and a relist writes many under one `seq`: order by `seq`, then `object_uid`. `relisted` 1 is a change the cache found after a gap: it can be much older than `at`, and its order against other changes is unknown.
 - `resource_version` is the write's (a watch delete's in `deleted_objects`; null for a relist's). On most clusters it is etcd's revision, shared by core kinds and custom resources, so `CAST(resource_version AS INTEGER)` orders writes across objects where `seq` cannot, a relisted change's included: the lower was written first, and after a gap, by then. Compare only whole numbers, never the text. An aggregated API or a separate etcd counts on its own, so say when you rely on it.
 - To find what caused a failure, take its onset from the history that matches it (`crash_loop_onsets` for a crash loop; a run the cache did not see starts no loop, so an onset can be early). Then read the changes before it and up to ten minutes after it, nearest first, of the objects `related` lists for it and of its namespace and cluster-scoped objects: `related` reads today's links, so a cause that removed its own link is only in the namespace. A change seen after the onset may still be its cause: a lower `resource_version` than the onset's says it was written first. Select `changes` only for the rows you keep. A change is a suspect, not a proof: check it against events and logs. A `*-by-name` relation is matched by name: say it may not be the object it used.
 - `quantity('250m')` is 0.25: a Kubernetes quantity as a number, or null.

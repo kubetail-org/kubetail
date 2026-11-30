@@ -36,7 +36,7 @@ type deleteEntry struct {
 func loggedDeletes(t *testing.T, s *Store) []deleteEntry {
 	t.Helper()
 	rows, err := db(t, s).QueryContext(context.Background(),
-		`SELECT seq, api_version, kind, uid FROM deletes ORDER BY seq, uid`)
+		`SELECT seq, api_version, kind, deleted_uid FROM deletes ORDER BY seq, deleted_uid`)
 	require.NoError(t, err)
 	defer rows.Close()
 
@@ -270,7 +270,7 @@ func TestTrimDeletesReportsWhatItCouldNotDo(t *testing.T) {
 		// A view reads for the marks and refuses the delete, so the trim fails with its
 		// marks already written — the half the raise-only rule has to survive.
 		swapTable(t, s, "deletes",
-			`SELECT 1 AS seq, 'v1' AS api_version, 'Pod' AS kind, 'uid-1' AS uid, 0 AS at`)
+			`SELECT 1 AS seq, 'v1' AS api_version, 'Pod' AS kind, 'uid-1' AS deleted_uid, 0 AS at`)
 
 		err := trimDeletes(context.Background(), openFileOf(t, s), 1)
 

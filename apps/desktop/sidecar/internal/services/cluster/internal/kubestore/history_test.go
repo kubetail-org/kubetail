@@ -27,7 +27,7 @@ import (
 // phaseHistory is uid's phase history in order, a NULL phase one that went away.
 func phaseHistory(t *testing.T, s *Store, uid string) [][]any {
 	t.Helper()
-	return rowsOf(t, s, `SELECT phase FROM phase_history WHERE uid = ? ORDER BY seq`, uid)
+	return rowsOf(t, s, `SELECT phase FROM phase_history WHERE object_uid = ? ORDER BY seq`, uid)
 }
 
 // podInPhase is pod uid at resourceVersion rv in phase, or with no phase when it is empty.
@@ -133,15 +133,15 @@ func TestEachHistoryOrdersItsRowsByTheirWrites(t *testing.T) {
 
 // historyColumns names each history table by the column that holds the object's uid.
 var historyColumns = map[string]string{
-	"phase_history":            "uid",
-	"condition_history":        "uid",
+	"phase_history":            "object_uid",
+	"condition_history":        "object_uid",
 	"container_status_history": "pod_uid",
-	"spec_changes":             "uid",
+	"spec_changes":             "object_uid",
 }
 
 // linkColumns names each link table's uid column, for rowsByTable.
 var linkColumns = map[string]string{
-	"labels": "uid", "refs": "uid", "selectors": "uid", "selector_terms": "uid", "owner_refs": "child_uid",
+	"labels": "object_uid", "refs": "object_uid", "selectors": "object_uid", "selector_terms": "object_uid", "owner_refs": "child_uid",
 }
 
 // rowsByTable counts uid's rows in each table of tables, which names each by its uid column.
@@ -170,9 +170,9 @@ func requireHistoryReachable(t *testing.T, s *Store) {
 func TestADeletedObjectKeepsItsHistory(t *testing.T) {
 	t.Parallel()
 
-	currentTables := map[string]string{"containers": "pod_uid", "conditions": "uid"}
+	currentTables := map[string]string{"containers": "pod_uid", "conditions": "object_uid"}
 	// A Pod has no selector.
-	podLinks := map[string]string{"labels": "uid", "refs": "uid", "owner_refs": "child_uid"}
+	podLinks := map[string]string{"labels": "object_uid", "refs": "object_uid", "owner_refs": "child_uid"}
 	for name, remove := range map[string]func(t *testing.T, s *Store){
 		"delete": func(t *testing.T, s *Store) {
 			require.NoError(t, s.ApplyChange(context.Background(), podKind, watch.Deleted, templatePod("v1", "gone")))
@@ -208,7 +208,7 @@ func TestADeletedObjectKeepsItsHistory(t *testing.T) {
 func conditionHistory(t *testing.T, s *Store, uid, conditionType string) [][]any {
 	t.Helper()
 	return rowsOf(t, s, `SELECT status, reason, removed FROM condition_history
-		WHERE uid = ? AND type = ? ORDER BY seq`, uid, conditionType)
+		WHERE object_uid = ? AND type = ? ORDER BY seq`, uid, conditionType)
 }
 
 // ready is a Ready condition with status and, when set, reason.
@@ -302,7 +302,7 @@ func TestARepeatedConditionTypeIsWrittenOnce(t *testing.T) {
 	applyAll(t, s, backupKind, backup("uid-1", "1", ready("False", ""), ready("True", "")))
 
 	assert.Equal(t, [][]any{{"True", nil, int64(0)}}, conditionHistory(t, s, "uid-1", "Ready"))
-	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM conditions WHERE uid = 'uid-1'`))
+	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM conditions WHERE object_uid = 'uid-1'`))
 }
 
 // A custom resource's boolean status is no status.
@@ -312,7 +312,7 @@ func TestABooleanConditionStatusIsStoredAsNone(t *testing.T) {
 	s := newTestStore(t)
 	applyAll(t, s, backupKind, backup("uid-1", "1", map[string]any{"type": "Ready", "status": true}))
 
-	assert.Equal(t, [][]any{{nil}}, rowsOf(t, s, `SELECT status FROM conditions WHERE uid = 'uid-1'`))
+	assert.Equal(t, [][]any{{nil}}, rowsOf(t, s, `SELECT status FROM conditions WHERE object_uid = 'uid-1'`))
 	assert.Equal(t, [][]any{{nil, nil, int64(0)}}, conditionHistory(t, s, "uid-1", "Ready"))
 }
 
@@ -673,7 +673,7 @@ func TestClearKindTakesEverythingOfTheKind(t *testing.T) {
 		}
 	}
 	for _, uid := range []string{"kept-live", "kept-gone"} {
-		assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM condition_history WHERE uid = ?`, uid), uid)
+		assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM condition_history WHERE object_uid = ?`, uid), uid)
 	}
 	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM deleted_objects WHERE uid = 'kept-gone'`))
 	requireHistoryReachable(t, s)
@@ -738,8 +738,8 @@ func whatADeleteLeft(t *testing.T, s *Store, uid string) map[string][][]any {
 	t.Helper()
 	return map[string][][]any{
 		"deleted_objects":          rowsOf(t, s, `SELECT * FROM deleted_objects WHERE uid = ?`, uid),
-		"phase_history":            rowsOf(t, s, `SELECT * FROM phase_history WHERE uid = ? ORDER BY seq`, uid),
-		"condition_history":        rowsOf(t, s, `SELECT * FROM condition_history WHERE uid = ? ORDER BY seq, type`, uid),
+		"phase_history":            rowsOf(t, s, `SELECT * FROM phase_history WHERE object_uid = ? ORDER BY seq`, uid),
+		"condition_history":        rowsOf(t, s, `SELECT * FROM condition_history WHERE object_uid = ? ORDER BY seq, type`, uid),
 		"container_status_history": rowsOf(t, s, `SELECT * FROM container_status_history WHERE pod_uid = ? ORDER BY seq, name`, uid),
 	}
 }
