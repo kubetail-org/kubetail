@@ -853,10 +853,10 @@ func TestTheRowLimitsCountTheirHistoriesOffTheirIndexes(t *testing.T) {
 
 	s := newTestStore(t)
 	for id, index := range map[stmtID]string{
-		stmtTrimPhaseHistoryByRows:           "phase_history_uid_seq",
-		stmtTrimConditionHistoryByRows:       "condition_history_uid_type_seq",
+		stmtTrimPhaseHistoryByRows:           "phase_history_object_seq",
+		stmtTrimConditionHistoryByRows:       "condition_history_object_type_seq",
 		stmtTrimContainerStatusHistoryByRows: "container_status_history_pod_name_seq",
-		stmtTrimSpecChangesByRows:            "spec_changes_uid_seq",
+		stmtTrimSpecChangesByRows:            "spec_changes_object_seq",
 	} {
 		plan := queryPlan(t, s, statements[id].Text, int64(0))
 		assert.Regexp(t, `SEARCH \S+ USING COVERING INDEX `+index+` \(`, plan, id)
