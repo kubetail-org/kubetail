@@ -25,6 +25,8 @@ import (
 	"github.com/amorey/beehive"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/watch"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster/internal/kubestore"
@@ -298,6 +300,38 @@ func TestClearKindRowsClearsOnlyThatKind(t *testing.T) {
 	_, ok, err = store.Cookie(ctx, "v1", "pods")
 	require.NoError(t, err)
 	assert.True(t, ok, "another kind's position went with it")
+}
+
+// Both teardown paths take the kind's deleted objects and their history too, so after a
+// user's clear nothing of the kind can be read; another kind's stay.
+func TestClearKindRowsTakesTheKindsDeletedObjects(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	stores := newFakeKubestore(t)
+	store, _, err := stores.OpenExisting(1)
+	require.NoError(t, err)
+	defer store.Release()
+	for _, k := range []kubestore.Kind{
+		{APIVersion: "apps/v1", Kind: "Deployment", Resource: "deployments"},
+		{APIVersion: "v1", Kind: "Pod", Resource: "pods"},
+	} {
+		u := &unstructured.Unstructured{Object: map[string]any{
+			"apiVersion": k.APIVersion, "kind": k.Kind,
+			"metadata": map[string]any{"uid": k.Kind, "name": "api", "namespace": "prod", "resourceVersion": "1"},
+			"status":   map[string]any{"phase": "Running"},
+		}}
+		require.NoError(t, store.ApplyChange(ctx, k, watch.Added, u))
+		require.NoError(t, store.ApplyChange(ctx, k, watch.Deleted, u))
+	}
+
+	require.NoError(t, clearKindRows(ctx, stores, 1, deploymentsSpec))
+
+	res, err := store.Query(ctx, `SELECT d.uid, count(h.uid) FROM deleted_objects d
+		LEFT JOIN phase_history h ON h.uid = d.uid GROUP BY d.uid
+		UNION ALL SELECT uid, 0 FROM phase_history WHERE uid = 'Deployment'`, 10, 1<<20)
+	require.NoError(t, err)
+	assert.Equal(t, [][]any{{"Pod", int64(1)}}, res.Rows)
 }
 
 // A cache with no file has nothing to clear, and finding that out must not create one.

@@ -37,14 +37,19 @@ import (
 func TestEveryStatementDeclaresWhatItDoes(t *testing.T) {
 	t.Parallel()
 
+	// Reads the writer runs inside its own transaction, each with its reason.
+	onWriter := map[stmtID]string{
+		stmtStoredBodyOfChangedSpec: "it must see the row the same transaction is about to replace",
+	}
+
 	require.Len(t, statements, numStmts)
-	for _, st := range statements {
+	for id, st := range statements {
 		text := strings.TrimSpace(st.Text)
 		// WITH counts: a read written as a CTE is still a read, and misfiling one as a
 		// write would prepare it on the writer alone and queue it behind the single
 		// write connection — the queuing the reader pool exists to prevent.
 		want := sqlstmt.Writer
-		if strings.HasPrefix(text, "SELECT") || strings.HasPrefix(text, "WITH") {
+		if _, ok := onWriter[stmtID(id)]; !ok && (strings.HasPrefix(text, "SELECT") || strings.HasPrefix(text, "WITH")) {
 			want = sqlstmt.Reader
 		}
 		assert.Equal(t, want, st.On, "declaration disagrees with the text: %s", text)
@@ -100,22 +105,27 @@ func TestNoSQLTextLivesOutsideTheTable(t *testing.T) {
 	}
 }
 
-// The relist prune's cascades used to re-derive the doomed set with the same subquery, so
-// the predicate ran once per side table and again for the delete itself.
-func TestTheSweepNamesObjectsOnce(t *testing.T) {
+// The relist prune evaluates its predicate once: the statement that records the deleted
+// objects reads it, the log and the delete find those rows by the write's seq, and the
+// cascades take the uids the delete returned.
+func TestTheSweepEvaluatesItsPredicateOnce(t *testing.T) {
 	t.Parallel()
 
-	ids := []stmtID{stmtSweepObjects}
+	ids := []stmtID{stmtRecordSweptObjects, stmtLogSweepObjects, stmtSweepObjects}
 	for _, c := range cascadeTables {
 		ids = append(ids, c.byUIDs)
 	}
-
-	var namesObjects int
+	var predicates int
 	for _, id := range ids {
-		if strings.Contains(statements[id].Text, "objects") {
-			namesObjects++
+		if strings.Contains(statements[id].Text, "updated_at <") {
+			predicates++
 		}
 	}
+	assert.Equal(t, 1, predicates)
 
-	assert.Equal(t, 1, namesObjects, "the cascades take the uids the delete returned")
+	s := newTestStore(t)
+	for _, id := range []stmtID{stmtLogSweepObjects, stmtSweepObjects} {
+		plan := queryPlan(t, s, statements[id].Text, int64(1), int64(2), "v1", "Pod")
+		assert.Regexp(t, `SEARCH deleted_objects USING INDEX deleted_objects_seq \(seq=\?\)`, plan, id)
+	}
 }

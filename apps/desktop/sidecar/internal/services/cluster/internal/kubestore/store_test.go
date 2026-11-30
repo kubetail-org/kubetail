@@ -357,7 +357,7 @@ func TestApplyChangeDeletedRemovesTheRowAndItsEdges(t *testing.T) {
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Deleted, pod("uid-1", "api-0", "43")))
 
 	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM objects WHERE uid='uid-1'`))
-	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM labels WHERE uid='uid-1'`))
+	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM deleted_objects WHERE uid='uid-1'`))
 	// The kind's tally rests at 0 rather than vanishing: an advertised but empty kind
 	// must read 0, and only a clear retires the row.
 	assert.Zero(t, countRows(t, s, `SELECT count FROM kind_counts WHERE api_version='v1' AND kind='Pod'`))
@@ -1049,11 +1049,10 @@ func podOwnedBy(uid, name, rv, ownerUID string) *unstructured.Unstructured {
 	})
 }
 
-// The prune is the only path that removes an object without knowing its uid, so it is the
-// only one that can leave a side table behind. owner_refs is checked in both directions: a
-// swept object is a child of something and an owner of something, and its children outlive
-// it, so an inbound edge left behind points at a uid that is gone.
-func TestReplacePruneTakesEverySideTableRowWithIt(t *testing.T) {
+// The prune removes what each object it takes is now and keeps its links, in both directions:
+// a swept object is a child of something and an owner of something, and its children outlive
+// it, so an inbound edge is a live child's own.
+func TestReplacePruneKeepsEachObjectsLinks(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
@@ -1062,8 +1061,7 @@ func TestReplacePruneTakesEverySideTableRowWithIt(t *testing.T) {
 		require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, podOwnedBy(uid, uid, "1", "rs-1")))
 	}
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, podOwnedBy("kept", "kept", "1", "rs-1")))
-	// Another kind, so the Pod relist keeps it — and it owns gone-1, which is the inbound
-	// edge nothing else would clear.
+	// Another kind, so the Pod relist keeps it, and it names gone-1 as its owner.
 	deployments := Kind{APIVersion: "apps/v1", Kind: "Deployment", Resource: "deployments"}
 	require.NoError(t, s.ApplyChange(ctx, deployments, watch.Added, obj(map[string]any{
 		"apiVersion": "apps/v1", "kind": "Deployment",
@@ -1072,9 +1070,11 @@ func TestReplacePruneTakesEverySideTableRowWithIt(t *testing.T) {
 			"ownerReferences": []any{map[string]any{"uid": "gone-1", "kind": "Pod", "name": "gone-1"}},
 		},
 	})))
-	require.Equal(t, 3, countRows(t, s,
-		`SELECT COUNT(*) FROM phase_history WHERE uid IN ('gone-1', 'gone-2', 'gone-3')`),
+	const gone = `IN ('gone-1', 'gone-2', 'gone-3')`
+	require.Equal(t, 3, countRows(t, s, `SELECT COUNT(*) FROM phase_history WHERE uid `+gone),
 		"the fixture writes one per pod")
+	links := rowsOf(t, s, `SELECT 'labels', uid, key FROM labels
+		UNION ALL SELECT 'owner_refs', child_uid, owner_uid FROM owner_refs ORDER BY 1, 2, 3`)
 
 	session := beginReplace(t, s, podKind)
 	require.NoError(t, session.WritePage(ctx, []*unstructured.Unstructured{podOwnedBy("kept", "kept", "9", "rs-1")}))
@@ -1082,14 +1082,15 @@ func TestReplacePruneTakesEverySideTableRowWithIt(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Equal(t, 3, pruned)
-	const gone = `IN ('gone-1', 'gone-2', 'gone-3')`
-	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM labels WHERE uid `+gone))
-	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM owner_refs WHERE child_uid `+gone))
-	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM owner_refs WHERE owner_uid `+gone),
+	assert.Equal(t, links, rowsOf(t, s, `SELECT 'labels', uid, key FROM labels
+		UNION ALL SELECT 'owner_refs', child_uid, owner_uid FROM owner_refs ORDER BY 1, 2, 3`))
+	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM owner_refs WHERE owner_uid = 'gone-1'`),
 		"the Deployment's edge into gone-1")
-	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM phase_history WHERE uid `+gone))
-	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM labels WHERE uid='kept'`))
-	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM owner_refs WHERE child_uid='kept'`))
+	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM conditions WHERE uid `+gone))
+	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM containers WHERE pod_uid `+gone))
+	assert.Equal(t, 3, countRows(t, s, `SELECT COUNT(*) FROM phase_history WHERE uid `+gone),
+		"a history stays with its deleted object")
+	requireHistoryReachable(t, s)
 }
 
 // openFileOf is the open file behind a claim — the white-box reach a test that drives a
@@ -1282,11 +1283,13 @@ func TestADeleteIsAllOrNothing(t *testing.T) {
 	u := podOwnedBy("uid-1", "api-0", "1", "owner-1")
 	u.SetLabels(map[string]string{"app": "api"})
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, u))
-	failWrites(t, s, "labels", "DELETE")
+	failWrites(t, s, "objects", "DELETE")
 
 	require.Error(t, s.ApplyChange(ctx, podKind, watch.Deleted, u))
 
 	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM objects`))
+	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM deleted_objects`))
+	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM deletes`))
 	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM labels`))
 	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM owner_refs`))
 }
@@ -1410,7 +1413,8 @@ func TestARelistCommitIsAllOrNothing(t *testing.T) {
 		rows string
 	}{
 		{"objects", "DELETE", podKind, pod("uid-1", "api-0", "1"), "objects"},
-		{"labels", "DELETE", podKind, pod("uid-1", "api-0", "1"), "objects"},
+		{"deleted_objects", "INSERT", podKind, pod("uid-1", "api-0", "1"), "objects"},
+		{"conditions", "DELETE", podKind, templatePod("v1", "uid-1"), "objects"},
 		{"events", "DELETE", eventsKind, event("ev-1", "2026-08-01T00:00:00Z"), "events"},
 		{"cluster_meta", "INSERT", podKind, pod("uid-1", "api-0", "1"), "objects"},
 	}

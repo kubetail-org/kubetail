@@ -46,7 +46,7 @@ INSERT INTO cluster_meta (key, value) VALUES ('seq', '0');
 -- body_hash), so a relist that rewrites a kind unchanged leaves every stamp alone. changed_at is that write's
 -- time, moving under the same rule; the first list counts as a change, so an object
 -- unchanged since the mirror first listed it reads that list's time. A delete takes the row with
--- it; the deletes table keeps the uid.
+-- it; the deletes table keeps the uid, and deleted_objects what the object was.
 --
 -- body_hash is raw_json's SHA-256 before compression, fingerprints included, so a body
 -- fingerprinted under a new key is a change. A write whose body hashes the same
@@ -73,6 +73,13 @@ INSERT INTO cluster_meta (key, value) VALUES ('seq', '0');
 --   Node        ready: 1 if Ready=True else 0, of 1
 --   PVC         ready: 1 if Bound else 0, of 1
 --   Job         ready: 1 if Complete=True else 0, of 1
+--
+-- owner_uid is the object's controller owner, from its own metadata.ownerReferences, NULL for
+-- none, and deleted_objects keeps it when the object goes.
+--
+-- spec_hash is the SHA-256 of the tracked part of the body, what a spec change is recorded
+-- for (see spec_changes): a write reads the stored body to diff only when it moved. NULL for
+-- a kind that is not tracked.
 --
 -- raw_json is the full object, zlib-compressed (kubestore's compressRaw /
 -- decompressRaw), so a BLOB. The format is self-identifying — a zlib stream begins
@@ -101,6 +108,8 @@ CREATE TABLE objects (
     total_count      INTEGER,
     restart_count    INTEGER,
     node_name        TEXT,
+    owner_uid        TEXT,
+    spec_hash        BLOB,
     raw_json         BLOB NOT NULL
 ) STRICT;
 CREATE INDEX objects_kind_ns_name   ON objects(api_version, kind, namespace, name);
@@ -306,14 +315,19 @@ END;
 -- it happened; seq is the write's position, and is what orders a history, since at can go
 -- backwards across a restart. A history's oldest row shows only what held when the cache
 -- saw it: the cache first saw the object then, or the janitor trimmed what came before. No
--- key: rows are only appended and trimmed.
+-- key: rows are only appended and trimmed. A deleted object's history stays until its
+-- deleted_objects row goes, so a history row's uid is always in objects or deleted_objects.
+-- resource_version is the object's metadata.resourceVersion as the write carried it, NULL for
+-- none. On an etcd-backed API server it is etcd's revision, one counter for every resource in
+-- that etcd, so it orders writes across kinds where seq cannot; the API calls it opaque.
 --
 -- A NULL phase is a phase that went away.
 CREATE TABLE phase_history (
-    uid   TEXT NOT NULL,
-    seq   INTEGER NOT NULL,
-    at    INTEGER NOT NULL,
-    phase TEXT
+    uid              TEXT NOT NULL,
+    seq              INTEGER NOT NULL,
+    at               INTEGER NOT NULL,
+    phase            TEXT,
+    resource_version TEXT
 ) STRICT;
 CREATE INDEX phase_history_uid_seq ON phase_history(uid, seq);
 CREATE INDEX phase_history_at      ON phase_history(at);
@@ -321,13 +335,14 @@ CREATE INDEX phase_history_at      ON phase_history(at);
 -- removed marks a condition that went away, its status and reason NULL: a condition can be
 -- present with neither.
 CREATE TABLE condition_history (
-    uid      TEXT NOT NULL,
-    type     TEXT NOT NULL,
-    seq      INTEGER NOT NULL,
-    at       INTEGER NOT NULL,
-    status   TEXT,
-    reason   TEXT,
-    removed  INTEGER NOT NULL
+    uid              TEXT NOT NULL,
+    type             TEXT NOT NULL,
+    seq              INTEGER NOT NULL,
+    at               INTEGER NOT NULL,
+    status           TEXT,
+    reason           TEXT,
+    removed          INTEGER NOT NULL,
+    resource_version TEXT
 ) STRICT;
 CREATE INDEX condition_history_uid_type_seq ON condition_history(uid, type, seq);
 CREATE INDEX condition_history_at           ON condition_history(at);
@@ -337,25 +352,86 @@ CREATE INDEX condition_history_at           ON condition_history(at);
 -- running_image and image_id are the image and digest the instance runs, as the kubelet
 -- reports them, so a tag that moved to a new build shows; the spec's image can be ahead of
 -- them until the next instance starts. container_id is the instance the state describes,
--- as in containers.
+-- as in containers. last_started_at and last_finished_at are when the last instance ran, in
+-- millis by the kubelet's clock, from lastState.terminated.
 CREATE TABLE container_status_history (
-    pod_uid        TEXT NOT NULL,
-    name           TEXT NOT NULL,
-    seq            INTEGER NOT NULL,
-    at             INTEGER NOT NULL,
-    state          TEXT,
-    reason         TEXT,
-    exit_code      INTEGER,
-    ready          INTEGER,
-    restarts       INTEGER,
-    last_reason    TEXT,
-    last_exit_code INTEGER,
-    running_image  TEXT,
-    image_id       TEXT,
-    container_id   TEXT
+    pod_uid          TEXT NOT NULL,
+    name             TEXT NOT NULL,
+    seq              INTEGER NOT NULL,
+    at               INTEGER NOT NULL,
+    state            TEXT,
+    reason           TEXT,
+    exit_code        INTEGER,
+    ready            INTEGER,
+    restarts         INTEGER,
+    last_reason      TEXT,
+    last_exit_code   INTEGER,
+    last_started_at  INTEGER,
+    last_finished_at INTEGER,
+    running_image    TEXT,
+    image_id         TEXT,
+    container_id     TEXT,
+    resource_version TEXT
 ) STRICT;
 CREATE INDEX container_status_history_pod_name_seq ON container_status_history(pod_uid, name, seq);
 CREATE INDEX container_status_history_at           ON container_status_history(at);
+
+-- spec_changes: one row per write that changed an object's tracked part — its body without
+-- status, apiVersion, kind and every metadata key but labels and annotations (kubestore's
+-- spec.go) — kept and trimmed as the histories are. changes is the diff, a JSON array of one
+-- entry per field that changed, its values masked by safe's rules where they sat in the body;
+-- truncated says entries past the row's limits were dropped. seq orders the rows of one
+-- object, and across objects only the cache's writes: each kind has its own stream. relisted is
+-- 1 for a change a relist found, which happened at some time since the kind's last list.
+-- resource_version is the write's, as in the histories. A create or a delete adds no row. No
+-- key: rows are only appended and trimmed.
+CREATE TABLE spec_changes (
+    uid              TEXT NOT NULL,
+    seq              INTEGER NOT NULL,
+    at               INTEGER NOT NULL,
+    relisted         INTEGER NOT NULL,
+    changes          TEXT NOT NULL,
+    truncated        INTEGER NOT NULL,
+    resource_version TEXT
+) STRICT;
+CREATE INDEX spec_changes_uid_seq ON spec_changes(uid, seq);
+CREATE INDEX spec_changes_at      ON spec_changes(at);
+
+-- deleted_objects: one row per object deleted from objects, by a watch delete (relisted 0) or
+-- a relist's prune (relisted 1, which found it missing at some time since the kind was last
+-- listed). A cleared kind leaves none: clearing is not a deletion in the cluster. Events are
+-- not in objects, so they leave none either. seq is the delete's write position, from the
+-- counter the histories share; at is when the cache saw the object go. confirmed_at is when a
+-- watch delete then confirmed a prune's row: the cluster deleted the object by then, and may
+-- have before at. It is NULL for every other row. resource_version is the watch delete's, as
+-- in the histories, and NULL for a prune that no watch delete confirmed. owner_uid and
+-- node_name are the object's columns as they stood.
+--
+-- raw_json is the last body, as objects.raw_json held it, kept only for a top-level object, one
+-- with no controller owner: a controlled object's spec is in its owner's template, and a busy
+-- cluster deletes thousands a day. It is NULL past a size bound, and the janitor drops the
+-- oldest when they pass a budget. The janitor trims the rows by age and count, and the
+-- histories of each uid with them. A uid written again starts over, however it went: its row
+-- and its history go before it is written as a new object.
+CREATE TABLE deleted_objects (
+    uid              TEXT PRIMARY KEY,
+    api_version      TEXT NOT NULL,
+    kind             TEXT NOT NULL,
+    namespace        TEXT NOT NULL,
+    name             TEXT NOT NULL,
+    owner_uid        TEXT,
+    node_name        TEXT,
+    created_at       INTEGER NOT NULL,
+    seq              INTEGER NOT NULL,
+    at               INTEGER NOT NULL,
+    relisted         INTEGER NOT NULL,
+    confirmed_at     INTEGER,
+    resource_version TEXT,
+    raw_json         BLOB
+) STRICT;
+CREATE INDEX deleted_objects_ns_kind_name ON deleted_objects(namespace, kind, name);
+CREATE INDEX deleted_objects_seq          ON deleted_objects(seq, uid);
+CREATE INDEX deleted_objects_at           ON deleted_objects(at);
 
 -- deletes: one entry per row a reader can no longer reach — a deleted object or
 -- event, and an object whose identity moved out of the kind it was read under

@@ -47,6 +47,7 @@ func newQueryDriver(bodyCalls *atomic.Int64) *sqlite.Driver {
 		return bodyFunc(fc, args)
 	})
 	d.MustRegisterDeterministicScalarFunction("quantity", 1, quantityFunc)
+	d.MustRegisterDeterministicScalarFunction("api_group", 1, apiGroupFunc)
 	d.RegisterConnectionHook(func(conn sqlite.ExecQuerierContext, _ string) error {
 		_, err := conn.ExecContext(context.Background(), queryViews, nil)
 		return err
@@ -88,6 +89,16 @@ func quantityFunc(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value,
 		return v, nil
 	}
 	return nil, nil
+}
+
+// apiGroupFunc is SQL's api_group(): the group of an api_version, the empty string for the
+// core group, and NULL for anything but text.
+func apiGroupFunc(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+	v, ok := args[0].(string)
+	if !ok {
+		return nil, nil
+	}
+	return apiGroup(v), nil
 }
 
 // QueryResult is one statement's answer. Cells are what the driver scans: int64, float64,

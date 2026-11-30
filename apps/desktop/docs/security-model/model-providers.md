@@ -24,7 +24,7 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 | MODEL-12 | A KubeQuery statement ends at its deadline and at its cache's clear. | **Enforced** | — |
 | MODEL-13 | KubeQuery's functions bound their own work, since the deadline cannot interrupt them. | **Enforced** | — |
 | MODEL-14 | A KubeQuery statement's temp disk is bounded by its deadline alone, a few hundred MB a call. | **By decision** | The row and byte limits trim the answer, not the work. No pragma caps a materialized subquery's temp storage. |
-| MODEL-15 | A KubeQuery result is redacted as a command's output is, a JSON cell by its structure. | **Enforced** | An env value under an ordinary name, ConfigMap data and annotations are not redacted, as stated in the record. |
+| MODEL-15 | A KubeQuery result is redacted as a command's output is, a JSON cell by its structure, and a spec change's diff is masked when it is written. | **Enforced** | An env value under an ordinary name, ConfigMap data and annotations are not redacted, as stated in the record. |
 | MODEL-16 | A chat's KubeQuery reads its own cluster alone. | **Enforced** | — |
 | MODEL-17 | A subagent's session is never looser than its parent's. | **Enforced** | The sandbox switch is copied at spawn, so a subagent started outside keeps running outside after the user switches back, each command still asking. |
 | MODEL-18 | The model hands a task it wrote after reading the cluster to a subagent through `Agent`. The task is prose in the subagent's one message, after the chat's newest card. | **By decision** | — |
@@ -125,6 +125,8 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 - **Records:** [KubeQuery reads without asking](../adr/2026-09-27-kubequery-reads-without-asking.md), recorded in [KubeQuery reads the mirror](../security/2026-09-27-kubequery-reads-the-mirror.md), [TODO](../TODO.md#security)
 - Note: the send is the gesture.
 - Note: the transcript shows every query and what it read.
+- Note: a deleted top-level object keeps its last body, up to 64 KiB compressed, until a history sweep drops it, which runs when the cache opens and hourly while it is open: past 30 days, past the newest 13,000 or past the body budget. A cache the app has not opened keeps it on disk however long it stays closed. So KubeQuery reads a ConfigMap's values after it has left the cluster. The body is stored redacted as a live one is ([DATA-1](cluster-data.md#data-1)), and KubeQuery masks what its renderer finds ([kubequery reads the mirror](../security/2026-09-27-kubequery-reads-the-mirror.md)); a ConfigMap's ordinary values are neither.
+- `TestADeletedSecretsBodyIsRedacted` — a deleted Secret's kept body holds no value.
 
 ### MODEL-11
 
@@ -155,9 +157,13 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 
 ### MODEL-15
 
-- **Where:** `sidecar/internal/tools/kubequery`, `sidecar/internal/lib/safe/json.go`
+- **Where:** `sidecar/internal/tools/kubequery`, `sidecar/internal/lib/safe/json.go`, `sidecar/internal/services/cluster/internal/kubestore/specdiff.go`
+- **Records:** [A spec change's diff](../security/2026-11-30-a-spec-changes-diff.md)
 - `TestEveryTextCellIsRedacted` — every text cell of a result is redacted.
 - `TestRedactJSONReadsEscapedLines`, `TestRedactJSONRedactsACredentialMember`, `TestRedactJSONRedactsANamedValue` — a JSON cell is redacted by its structure.
+- `TestADiffMasksCredentials`, `TestADiffsCredentialsReachNoQuery` — a diff's values are masked before they are stored, so a scalar a query picks out of an entry, which has no key left for the renderer to read, holds no credential.
+- `TestAPathRedactsAKeyAndAnItemsName`, `TestASpecChangesCredentialsReachNoAnswer` — a diff's path is redacted segment by segment, and no answer holds a credential in a value or a path.
+- Note: a diff of a value under an ordinary name is stored as it is, as a body's is.
 
 ### MODEL-16
 

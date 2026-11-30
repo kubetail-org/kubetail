@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -314,10 +315,11 @@ func templatePod(apiVersion, uid string) *unstructured.Unstructured {
 
 // A relist of a page of 500 Pods the cache already holds, written and committed before the
 // timer starts: one unchanged; one in which only each Pod's resourceVersion moved, so every
-// side table is rewritten and no history changes; and one in which each Pod's Ready condition
+// side table is rewritten and no history changes; one in which each Pod's Ready condition
 // and api container's readiness and state flip, so the condition and container histories add
-// a row each while the phase stays Running. Without the containers table, the unchanged page
-// goes out as a Pod of another group.
+// a row each while the phase stays Running; and one in which each Pod's labels change, so
+// every write diffs its stored body and adds a spec change. Without the containers table, the
+// unchanged page goes out as a Pod of another group.
 func BenchmarkWriteAPodPage(b *testing.B) {
 	for _, bc := range []struct {
 		name, apiVersion string
@@ -332,6 +334,10 @@ func BenchmarkWriteAPodPage(b *testing.B) {
 			u.SetResourceVersion(strconv.Itoa(version))
 			// The seeded Pod is ready, so the first timed page, version 2, flips it unready.
 			flipStatus(u, version%2 == 1)
+		}},
+		{"new labels", "v1", func(u *unstructured.Unstructured, version int) {
+			u.SetResourceVersion(strconv.Itoa(version))
+			u.SetLabels(map[string]string{"rollout": strconv.Itoa(version)})
 		}},
 	} {
 		b.Run(bc.name, func(b *testing.B) {
@@ -383,5 +389,30 @@ func flipStatus(u *unstructured.Unstructured, ready bool) {
 		api["state"] = map[string]any{"running": map[string]any{"startedAt": "2026-09-27T10:00:00Z"}}
 	} else {
 		api["state"] = map[string]any{"waiting": map[string]any{"reason": "CrashLoopBackOff"}}
+	}
+}
+
+// A last instance's times are read in millis, and one missing or unparsable is none.
+func TestALastRunsTimesAreReadInMillis(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		value any
+		want  *int64
+	}{
+		"a time":       {at.Format(time.RFC3339), new(at.UnixMilli())},
+		"missing":      {nil, nil},
+		"unparsable":   {"yesterday", nil},
+		"not a string": {int64(5), nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			status := map[string]any{"lastState": map[string]any{"terminated": map[string]any{}}}
+			if c.value != nil {
+				status["lastState"].(map[string]any)["terminated"].(map[string]any)["startedAt"] = c.value
+			}
+			assert.Equal(t, c.want, nestedMillisPtr(status, "lastState", "terminated", "startedAt"))
+		})
 	}
 }

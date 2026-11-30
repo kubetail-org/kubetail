@@ -20,6 +20,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -494,7 +495,7 @@ func TestABodyThatChangedUnderItsVersionIsWrittenAndMoves(t *testing.T) {
 	applyAll(t, s, podKind, podWith("uid-1", nil, map[string]any{"app": "api"}))
 	first := writeSeq(t, s, "uid-1")
 
-	relist(t, s, podWith("uid-1", nil, map[string]any{"app": "web"}))
+	relist(t, s, podKind, podWith("uid-1", nil, map[string]any{"app": "web"}))
 
 	assert.Equal(t, [][]any{{"app", "web"}}, labelsOf(t, s, "uid-1"))
 	assert.Greater(t, writeSeq(t, s, "uid-1"), first)
@@ -675,7 +676,7 @@ func TestChangedAtMovesOnlyWhenTheRowChanges(t *testing.T) {
 
 	clock = 2000
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, pod("uid-1", "api-0", "42")))
-	relist(t, s, pod("uid-1", "api-0", "42"))
+	relist(t, s, podKind, pod("uid-1", "api-0", "42"))
 	assert.Equal(t, int64(1000), changedAt(t, s, "uid-1"), "a rewrite of the same body")
 	assert.Greater(t, updatedAt(), int64(1000))
 
@@ -696,14 +697,9 @@ func labelsOf(t *testing.T, s *Store, uid string) [][]any {
 	return rowsOf(t, s, `SELECT key, value FROM labels WHERE uid = ? ORDER BY key`, uid)
 }
 
-// relist writes bodies as one relist page of podKind and commits it.
-func relist(t *testing.T, s *Store, bodies ...*unstructured.Unstructured) {
-	t.Helper()
-	relistOf(t, s, podKind, bodies...)
-}
-
-// relistOf writes bodies as one relist page of k and commits it.
-func relistOf(t *testing.T, s *Store, k Kind, bodies ...*unstructured.Unstructured) {
+// relist writes bodies as one relist page of k and commits it, pruning every object of k it
+// does not carry.
+func relist(t *testing.T, s *Store, k Kind, bodies ...*unstructured.Unstructured) {
 	t.Helper()
 	session := beginReplace(t, s, k)
 	require.NoError(t, session.WritePage(context.Background(), bodies))
@@ -723,7 +719,7 @@ func TestAWriteOfTheHeldBodyTouchesOnlyItsStamp(t *testing.T) {
 	_, err := db(t, s).ExecContext(context.Background(), `DELETE FROM labels`)
 	require.NoError(t, err)
 
-	relist(t, s, podWith("uid-1", nil, map[string]any{"app": "api"}))
+	relist(t, s, podKind, podWith("uid-1", nil, map[string]any{"app": "api"}))
 
 	assert.Empty(t, labelsOf(t, s, "uid-1"))
 	assert.Greater(t, countRows(t, s, `SELECT updated_at FROM objects WHERE uid = 'uid-1'`), before)
@@ -746,7 +742,7 @@ func TestARowAnOlderBuildDerivedIsRewritten(t *testing.T) {
 			_, err := db(t, s).ExecContext(context.Background(), `DELETE FROM labels; UPDATE objects SET writer_version = 0`)
 			require.NoError(t, err)
 
-			relist(t, s, body())
+			relist(t, s, podKind, body())
 
 			assert.Equal(t, [][]any{{"app", "api"}}, labelsOf(t, s, "uid-1"))
 			assert.Equal(t, writerVersion, countRows(t, s, `SELECT writer_version FROM objects WHERE uid = 'uid-1'`))
@@ -956,7 +952,7 @@ func TestAnUnchangedSecretRelistedUnderItsKeyIsOnlyTouched(t *testing.T) {
 	_, err := db(t, s).ExecContext(context.Background(), `UPDATE objects SET name = 'touched only'`)
 	require.NoError(t, err)
 
-	relistOf(t, s, secretKind, u)
+	relist(t, s, secretKind, u)
 
 	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM objects WHERE name = 'touched only'`))
 	assert.Equal(t, before, stamps(t, s, "uid-1"))
@@ -979,7 +975,7 @@ func TestARelistUnderANewKeyRewritesTheFingerprintsAndMovesTheStamps(t *testing.
 
 			clock = 2000
 			current.Store(NewFingerprinter(testKey()))
-			relistOf(t, s, secretKind, u)
+			relist(t, s, secretKind, u)
 
 			assert.Equal(t, map[string]any{"password": fingerprintOf("hunter2")}, dataOf(t, s, "uid-1"))
 			after := stamps(t, s, "uid-1")
@@ -997,7 +993,7 @@ func TestAKeylessRelistStoresTheBareMark(t *testing.T) {
 	applyAll(t, s, certificateKind, certificate("uid-1", "1", "hunter2"))
 
 	current.Store(nil)
-	relistOf(t, s, certificateKind, certificate("uid-1", "1", "hunter2"))
+	relist(t, s, certificateKind, certificate("uid-1", "1", "hunter2"))
 
 	assert.Equal(t, redactedValue, keystorePasswordOf(t, s, "uid-1"))
 }
@@ -1034,7 +1030,7 @@ func TestAnUnchangedPodRelistedWithAKeyIsOnlyTouched(t *testing.T) {
 	_, err := db(t, s).ExecContext(context.Background(), `DELETE FROM labels`)
 	require.NoError(t, err)
 
-	relist(t, s, podWith("uid-1", nil, map[string]any{"app": "api"}))
+	relist(t, s, podKind, podWith("uid-1", nil, map[string]any{"app": "api"}))
 
 	assert.Empty(t, labelsOf(t, s, "uid-1"))
 }
@@ -1214,4 +1210,293 @@ func BenchmarkWriteAHelmReleasePage(b *testing.B) {
 	}
 	b.Run("without a key", func(b *testing.B) { benchmarkSecretPage(b, nil, page) })
 	b.Run("with a key", func(b *testing.B) { benchmarkSecretPage(b, NewFingerprinter(testKey()), page) })
+}
+
+// An object's controller is a column of its own row, read off its own ownerReferences.
+func TestAnObjectsControllerIsWrittenWithIt(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	notController := owned(podKind, "uid-2", "api-1", "rs")
+	notController.Object["metadata"].(map[string]any)["ownerReferences"].([]any)[0].(map[string]any)["controller"] = false
+	applyAll(t, s, podKind, owned(podKind, "uid-1", "api-0", "rs"), notController, owned(podKind, "uid-3", "api-2", ""))
+
+	assert.Equal(t, [][]any{{"uid-1", "rs"}, {"uid-2", nil}, {"uid-3", nil}},
+		rowsOf(t, s, `SELECT uid, owner_uid FROM objects ORDER BY uid`))
+}
+
+// deletedObject is uid's deleted_objects row without its body: api_version, kind, namespace,
+// name, owner_uid, node_name, created_at, relisted. Nil when it has none.
+func deletedObject(t *testing.T, s *Store, uid string) []any {
+	t.Helper()
+	rows := rowsOf(t, s, `SELECT api_version, kind, namespace, name, owner_uid, node_name, created_at, relisted
+		FROM deleted_objects WHERE uid = ?`, uid)
+	if len(rows) == 0 {
+		return nil
+	}
+	return rows[0]
+}
+
+// A watch delete leaves a row naming what the object was, at the delete's position and the
+// clock as read.
+func TestAWatchDeleteLeavesADeletedObject(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	openFileOf(t, s).now = func() int64 { return 5000 }
+	applyAll(t, s, podKind, templatePod("v1", "uid-1"))
+
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Deleted, templatePod("v1", "uid-1")))
+
+	assert.Equal(t, []any{"v1", "Pod", "prod", "api-7d9f8c6b5-uid-1", "rs-uid-1", "node-1",
+		int64(1790503200000), int64(0)}, deletedObject(t, s, "uid-1"))
+	assert.Equal(t, [][]any{{int64(5000), int64(1)}}, rowsOf(t, s, `
+		SELECT d.at, d.seq = (SELECT MAX(seq) FROM deletes) FROM deleted_objects d`))
+}
+
+// A relist's prune leaves the same row, marked as found missing by a relist.
+func TestARelistPruneLeavesADeletedObject(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, podKind, templatePod("v1", "uid-1"), templatePod("v1", "uid-2"))
+
+	relist(t, s, podKind, templatePod("v1", "uid-2"))
+
+	assert.Equal(t, []any{"v1", "Pod", "prod", "api-7d9f8c6b5-uid-1", "rs-uid-1", "node-1",
+		int64(1790503200000), int64(1)}, deletedObject(t, s, "uid-1"))
+	assert.Nil(t, deletedObject(t, s, "uid-2"))
+}
+
+// deletedBody is uid's kept body, decoded; nil when none was kept.
+func deletedBody(t *testing.T, s *Store, uid string) map[string]any {
+	t.Helper()
+	rows := rowsOf(t, s, `SELECT raw_json FROM deleted_objects WHERE uid = ?`, uid)
+	require.Len(t, rows, 1)
+	if rows[0][0] == nil {
+		return nil
+	}
+	raw, err := decompressRaw(rows[0][0].([]byte))
+	require.NoError(t, err)
+	var out map[string]any
+	require.NoError(t, json.Unmarshal(raw, &out))
+	return out
+}
+
+// withNoise is u with an annotation of n random hex characters, which compress to about half.
+func withNoise(u *unstructured.Unstructured, n int) *unstructured.Unstructured {
+	noise := make([]byte, n/2)
+	_, _ = rand.Read(noise)
+	u.SetAnnotations(map[string]string{"noise": hex.EncodeToString(noise)})
+	return u
+}
+
+// Only a top-level object keeps its last body, and only one under the size bound, whichever
+// way it went.
+func TestOnlyATopLevelObjectKeepsItsBody(t *testing.T) {
+	t.Parallel()
+
+	for name, remove := range map[string]func(t *testing.T, s *Store){
+		"delete": func(t *testing.T, s *Store) {
+			for _, uid := range []string{"top", "controlled", "large"} {
+				require.NoError(t, s.ApplyChange(context.Background(), podKind, watch.Deleted, owned(podKind, uid, uid, "")))
+			}
+		},
+		"prune": func(t *testing.T, s *Store) { relist(t, s, podKind) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newTestStore(t)
+			applyAll(t, s, podKind, owned(podKind, "top", "top", ""), owned(podKind, "controlled", "controlled", "rs"),
+				withNoise(owned(podKind, "large", "large", ""), 200<<10))
+
+			remove(t, s)
+
+			assert.Equal(t, "top", deletedBody(t, s, "top")["metadata"].(map[string]any)["name"])
+			assert.Nil(t, deletedBody(t, s, "controlled"))
+			assert.Nil(t, deletedBody(t, s, "large"))
+		})
+	}
+}
+
+// The kept body is the stored one, redacted when it was written.
+func TestADeletedSecretsBodyIsRedacted(t *testing.T) {
+	t.Parallel()
+
+	secret := obj(map[string]any{
+		"apiVersion": "v1", "kind": "Secret",
+		"metadata": map[string]any{"uid": "uid-1", "name": "db", "namespace": "prod", "resourceVersion": "1"},
+		"data":     map[string]any{"password": "aHVudGVyMg==", "user": "YWRtaW4="},
+	})
+	s := newTestStore(t)
+	applyAll(t, s, secretKind, secret)
+
+	require.NoError(t, s.ApplyChange(context.Background(), secretKind, watch.Deleted, secret))
+
+	assert.Equal(t, map[string]any{"password": redactedValue, "user": redactedValue}, deletedBody(t, s, "uid-1")["data"])
+}
+
+// Events are not objects: their deletes leave no row.
+func TestADeletedEventLeavesNoDeletedObject(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, eventsKind, event("ev-1", "2026-09-27T10:00:00Z"), event("ev-2", "2026-09-27T10:00:00Z"))
+
+	require.NoError(t, s.ApplyChange(context.Background(), eventsKind, watch.Deleted, event("ev-1", "")))
+	relist(t, s, eventsKind)
+
+	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM deleted_objects`))
+}
+
+// A ReplicaSet deleted before its Pod leaves the Pod controlled: the Pod's row names the
+// ReplicaSet and keeps no body, whether a watch or a relist took each.
+func TestADeletedPodNamesItsDeletedOwner(t *testing.T) {
+	t.Parallel()
+
+	for name, remove := range map[string]func(t *testing.T, s *Store){
+		"delete": func(t *testing.T, s *Store) {
+			require.NoError(t, s.ApplyChange(context.Background(), replicaSetKind, watch.Deleted, owned(replicaSetKind, "rs", "api", "")))
+			require.NoError(t, s.ApplyChange(context.Background(), podKind, watch.Deleted, owned(podKind, "pod", "api-0", "rs")))
+		},
+		"prune": func(t *testing.T, s *Store) {
+			relist(t, s, replicaSetKind)
+			relist(t, s, podKind)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newTestStore(t)
+			applyAll(t, s, replicaSetKind, owned(replicaSetKind, "rs", "api", ""))
+			applyAll(t, s, podKind, owned(podKind, "pod", "api-0", "rs"))
+
+			remove(t, s)
+
+			assert.Equal(t, [][]any{{"rs"}}, rowsOf(t, s, `SELECT owner_uid FROM deleted_objects WHERE uid = 'pod'`))
+			assert.Nil(t, deletedBody(t, s, "pod"))
+			assert.NotNil(t, deletedBody(t, s, "rs"))
+		})
+	}
+}
+
+// An object whose api_version moved is still in the cluster, under its new version: it
+// leaves no row, and the clear of its old version does not take it.
+func TestAnObjectWhoseAPIVersionMovedLeavesNoDeletedObject(t *testing.T) {
+	t.Parallel()
+
+	v1beta1 := Kind{APIVersion: "example.com/v1beta1", Kind: "Backup", Resource: "backups"}
+	s := newTestStore(t)
+	applyAll(t, s, v1beta1, backup("uid-1", "1"))
+	moved := backup("uid-1", "2")
+	moved.SetAPIVersion("example.com/v1")
+	applyAll(t, s, backupKind, moved)
+
+	require.NoError(t, s.ClearKind(context.Background(), v1beta1))
+
+	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM deleted_objects`))
+	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM objects WHERE uid = 'uid-1'`))
+}
+
+// The deleted object's row is part of the delete: a delete that cannot write it fails whole.
+func TestADeleteThatCannotRecordItsObjectFails(t *testing.T) {
+	t.Parallel()
+
+	t.Run("delete", func(t *testing.T) {
+		ctx := context.Background()
+		s := newTestStore(t)
+		applyAll(t, s, podKind, templatePod("v1", "uid-1"))
+		failWrites(t, s, "deleted_objects", "INSERT")
+
+		assert.Error(t, s.ApplyChange(ctx, podKind, watch.Deleted, templatePod("v1", "uid-1")))
+		assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM objects`))
+	})
+	t.Run("prune", func(t *testing.T) {
+		s := newTestStore(t)
+		applyAll(t, s, podKind, templatePod("v1", "uid-1"))
+		session := beginReplace(t, s, podKind)
+		failWrites(t, s, "deleted_objects", "INSERT")
+
+		_, err := session.Commit(context.Background(), "100")
+
+		assert.Error(t, err)
+		assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM objects`))
+	})
+}
+
+// Starting again is part of the write: one that cannot take the uid's deleted_objects row or
+// its history fails whole, and the row stays.
+func TestAWriteThatCannotStartItsObjectAgainFails(t *testing.T) {
+	t.Parallel()
+
+	for _, table := range []string{"deleted_objects", "phase_history"} {
+		t.Run(table, func(t *testing.T) {
+			s := newTestStore(t)
+			applyAll(t, s, podKind, templatePod("v1", "uid-1"))
+			relist(t, s, podKind)
+			failWrites(t, s, table, "DELETE")
+
+			assert.Error(t, s.ApplyChange(context.Background(), podKind, watch.Added, templatePod("v1", "uid-1")))
+			assert.NotNil(t, deletedObject(t, s, "uid-1"))
+		})
+	}
+}
+
+// A watch delete that cannot confirm a prune's record fails, and the record stays the prune's.
+func TestAWatchDeleteThatCannotConfirmAPruneFails(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	applyAll(t, s, podKind, templatePod("v1", "uid-1"))
+	relist(t, s, podKind)
+	failWrites(t, s, "deleted_objects", "UPDATE")
+
+	assert.Error(t, s.ApplyChange(context.Background(), podKind, watch.Deleted, templatePod("v1", "uid-1")))
+	assert.Equal(t, 1, countRows(t, s, `SELECT relisted FROM deleted_objects WHERE uid = 'uid-1'`))
+}
+
+// A relist prune that deletes a page of 500 Pods the cache holds, each leaving its
+// deleted_objects row and keeping its history. The page is written before the timer starts,
+// under the same uids each time, so the write brings each back and every prune meets the same
+// tables; the short-lived deletes log is emptied with it.
+func BenchmarkPruneAPodPage(b *testing.B) {
+	s := newTestStore(b)
+	f, err := s.file()
+	require.NoError(b, err)
+	ctx := context.Background()
+	page := make([]*unstructured.Unstructured, 500)
+	for i := range page {
+		page[i] = templatePod("v1", fmt.Sprintf("pod-%03d", i))
+	}
+	for b.Loop() {
+		b.StopTimer()
+		session, err := s.BeginReplace(podKind)
+		require.NoError(b, err)
+		require.NoError(b, session.WritePage(ctx, page))
+		_, err = session.Commit(ctx, "1")
+		require.NoError(b, err)
+		_, err = f.db.ExecContext(ctx, `DELETE FROM deletes`)
+		require.NoError(b, err)
+		session, err = s.BeginReplace(podKind)
+		require.NoError(b, err)
+		b.StartTimer()
+
+		require.NoError(b, session.WritePage(ctx, nil))
+		pruned, err := session.Commit(ctx, "2")
+		require.NoError(b, err)
+		require.Equal(b, 500, pruned)
+	}
+}
+
+// ClearKind of a kind with no rows, over a cache holding DefaultRetention's count of deleted
+// Pods, each with ten history rows: what a clear of any kind pays for the deleted objects of
+// the others.
+func BenchmarkClearAKindBesideDeletedObjects(b *testing.B) {
+	s := newTestStore(b)
+	f, err := s.file()
+	require.NoError(b, err)
+	ctx := context.Background()
+	addDeletedPods(b, f, 1, DefaultRetention.DeletedObjectsMax)
+
+	for b.Loop() {
+		require.NoError(b, s.ClearKind(ctx, serviceKind))
+	}
 }

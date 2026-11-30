@@ -176,8 +176,9 @@ func TestSelectorsFollowTheirObject(t *testing.T) {
 	assert.Equal(t, []string{}, selectorTerms(t, s, "dep"))
 
 	require.NoError(t, s.ApplyChange(ctx, serviceKind, watch.Modified, service("svc", "4", map[string]any{"app": "web"})))
+	// A deleted object keeps its selector.
 	require.NoError(t, s.ApplyChange(ctx, serviceKind, watch.Deleted, service("svc", "5", map[string]any{"app": "web"})))
-	assert.Nil(t, selectorTerms(t, s, "svc"))
+	assert.Equal(t, []string{`prod:app In ["web"]`}, selectorTerms(t, s, "svc"))
 
 	for _, uid := range []string{"gone", "kept"} {
 		require.NoError(t, s.ApplyChange(ctx, serviceKind, watch.Added, service(uid, "1", map[string]any{"app": "web"})))
@@ -186,10 +187,11 @@ func TestSelectorsFollowTheirObject(t *testing.T) {
 	require.NoError(t, session.WritePage(ctx, []*unstructured.Unstructured{service("kept", "1", map[string]any{"app": "web"})}))
 	_, err := session.Commit(ctx, "100")
 	require.NoError(t, err)
-	assert.Nil(t, selectorTerms(t, s, "gone"))
+	assert.NotNil(t, selectorTerms(t, s, "gone"))
 	assert.NotNil(t, selectorTerms(t, s, "kept"))
 
+	// A clear takes the selectors of the kind's live and deleted objects.
 	require.NoError(t, s.ClearKind(ctx, serviceKind))
-	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM selectors WHERE uid = 'kept'`))
+	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM selectors WHERE uid IN ('svc', 'gone', 'kept')`))
 	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM selector_terms`))
 }

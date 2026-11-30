@@ -16,6 +16,7 @@ package kubestore
 
 import (
 	"context"
+	"database/sql"
 	"strings"
 	"testing"
 
@@ -30,7 +31,7 @@ import (
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed cache has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "b1ee82343ae8d31b6397a6e038e1785ae91edcfb69d7062bc66c090e6970a35d",
+	"0001_init.sql": "4397a6a4b16fc1463ee91c851261b7b362d1014e4caff07f6292f6840be4b15f",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {
@@ -122,7 +123,16 @@ func TestTheKindCounterMovesInBothDirections(t *testing.T) {
 // queryPlan is what SQLite would do to answer a statement with args bound.
 func queryPlan(t *testing.T, s *Store, query string, args ...any) string {
 	t.Helper()
-	rows, err := db(t, s).QueryContext(context.Background(), `EXPLAIN QUERY PLAN `+query, args...)
+	return strings.Join(planDetails(t, db(t, s), query, args...), "\n")
+}
+
+// planDetails is each step of what SQLite would do to answer a statement on q, a database or
+// one of its connections, with args bound.
+func planDetails(t *testing.T, q interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, query string, args ...any) []string {
+	t.Helper()
+	rows, err := q.QueryContext(context.Background(), `EXPLAIN QUERY PLAN `+query, args...)
 	require.NoError(t, err)
 	defer rows.Close()
 
@@ -134,7 +144,7 @@ func queryPlan(t *testing.T, s *Store, query string, args ...any) string {
 		plan = append(plan, detail)
 	}
 	require.NoError(t, rows.Err())
-	return strings.Join(plan, "\n")
+	return plan
 }
 
 // The events snapshot is the largest read in the file — nothing ages events out and nothing
