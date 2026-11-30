@@ -56,7 +56,7 @@ func extractEvent(u *unstructured.Unstructured) (eventRow, error) {
 	}
 	// Through the same sanitize as an object: an event carries managedFields like
 	// anything else, and this is the highest-volume table in the file.
-	rawJSON, err := json.Marshal(sanitize(u).Object)
+	rawJSON, err := json.Marshal(sanitize(u, nil).Object)
 	if err != nil {
 		return eventRow{}, fmt.Errorf("%w: %w", errUnprojectable, err)
 	}

@@ -15,9 +15,17 @@
 package kubestore
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"math"
+	"os"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -47,7 +55,7 @@ func TestProjectReadsTheIdentityColumns(t *testing.T) {
 		},
 	})
 
-	row, err := projectObject(u)
+	row, err := projectObject(u, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, "uid-1", row.UID)
@@ -76,7 +84,7 @@ func TestProjectStripsServerNoise(t *testing.T) {
 		},
 	})
 
-	row, err := projectObject(u)
+	row, err := projectObject(u, nil)
 
 	require.NoError(t, err)
 	meta := body(t, row)["metadata"].(map[string]any)
@@ -97,7 +105,7 @@ func TestProjectRedactsSecretValues(t *testing.T) {
 		"stringData": map[string]any{"password": "hunter2"},
 	})
 
-	row, err := projectObject(u)
+	row, err := projectObject(u, nil)
 
 	require.NoError(t, err)
 	stored := body(t, row)
@@ -118,7 +126,7 @@ func TestProjectRedactsOnlyCoreSecrets(t *testing.T) {
 		"data":     map[string]any{"password": "kept"},
 	})
 
-	row, err := projectObject(u)
+	row, err := projectObject(u, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, map[string]any{"password": "kept"}, body(t, row)["data"])
@@ -138,7 +146,7 @@ func TestProjectRedactsInlineCRDCredentials(t *testing.T) {
 		},
 	})
 
-	row, err := projectObject(u)
+	row, err := projectObject(u, nil)
 
 	require.NoError(t, err)
 	jks := body(t, row)["spec"].(map[string]any)["keystores"].(map[string]any)["jks"].(map[string]any)
@@ -159,7 +167,7 @@ func TestProjectRedactsCRDCredentialMapValuesKeepingKeys(t *testing.T) {
 		}},
 	})
 
-	row, err := projectObject(u)
+	row, err := projectObject(u, nil)
 
 	require.NoError(t, err)
 	ds := body(t, row)["spec"].(map[string]any)["datasource"].(map[string]any)
@@ -177,7 +185,7 @@ func TestSanitizeLeavesABodyMissingARedactedPath(t *testing.T) {
 		"spec":     map[string]any{"dnsNames": []any{"api.example.com"}},
 	})
 
-	got := sanitize(u)
+	got := sanitize(u, nil)
 
 	assert.NotContains(t, got.Object["spec"], "keystores")
 }
@@ -194,7 +202,7 @@ func TestProjectKeepsOnlyOwnerRefsThatCarryAUID(t *testing.T) {
 		}},
 	})
 
-	row, err := projectObject(u)
+	row, err := projectObject(u, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, []ownerRef{{UID: "owner-1", IsController: true}}, row.OwnerRefs)
@@ -205,7 +213,7 @@ func TestProjectKeepsOnlyOwnerRefsThatCarryAUID(t *testing.T) {
 func TestProjectRefusesAnObjectWithNoUID(t *testing.T) {
 	t.Parallel()
 
-	_, err := projectObject(obj(map[string]any{"apiVersion": "v1", "kind": "Pod"}))
+	_, err := projectObject(obj(map[string]any{"apiVersion": "v1", "kind": "Pod"}), nil)
 
 	assert.Error(t, err)
 }
@@ -213,7 +221,7 @@ func TestProjectRefusesAnObjectWithNoUID(t *testing.T) {
 func TestProjectRefusesAnEmptyBody(t *testing.T) {
 	t.Parallel()
 
-	_, err := projectObject(&unstructured.Unstructured{})
+	_, err := projectObject(&unstructured.Unstructured{}, nil)
 
 	assert.Error(t, err)
 }
@@ -356,7 +364,7 @@ func TestProjectObjectRefusesABodyThatWillNotMarshal(t *testing.T) {
 		"spec": map[string]any{"weight": math.NaN()},
 	})
 
-	_, err := projectObject(u)
+	_, err := projectObject(u, nil)
 
 	assert.ErrorIs(t, err, errUnprojectable)
 }
@@ -372,7 +380,7 @@ func TestSanitizeDropsASecretWhoseDataIsNotAMap(t *testing.T) {
 		"data":     "not-a-map",
 	})
 
-	got := sanitize(u)
+	got := sanitize(u, nil)
 
 	assert.NotContains(t, got.Object, "data")
 }
@@ -388,7 +396,7 @@ func TestSanitizeDropsAPasswordThatIsNotAString(t *testing.T) {
 		}},
 	})
 
-	got := sanitize(u)
+	got := sanitize(u, nil)
 
 	jks, _, err := unstructured.NestedMap(got.Object, "spec", "keystores", "jks")
 	require.NoError(t, err)
@@ -422,12 +430,12 @@ func TestSanitizeRedactsByTheBodysOwnGroupAndKind(t *testing.T) {
 		"apiVersion": "v1", "kind": "Secret",
 		"metadata": map[string]any{"uid": "uid-1", "name": "creds"},
 		"data":     map[string]any{"password": "aHVudGVyMg=="},
-	}))
+	}), nil)
 	lookalike := sanitize(obj(map[string]any{
 		"apiVersion": "example.com/v1", "kind": "Secret",
 		"metadata": map[string]any{"uid": "uid-2", "name": "creds"},
 		"data":     map[string]any{"password": "aHVudGVyMg=="},
-	}))
+	}), nil)
 
 	assert.Equal(t, map[string]any{"password": redactedValue}, secret.Object["data"])
 	assert.Equal(t, map[string]any{"password": "aHVudGVyMg=="}, lookalike.Object["data"])
@@ -691,7 +699,13 @@ func labelsOf(t *testing.T, s *Store, uid string) [][]any {
 // relist writes bodies as one relist page of podKind and commits it.
 func relist(t *testing.T, s *Store, bodies ...*unstructured.Unstructured) {
 	t.Helper()
-	session := beginReplace(t, s, podKind)
+	relistOf(t, s, podKind, bodies...)
+}
+
+// relistOf writes bodies as one relist page of k and commits it.
+func relistOf(t *testing.T, s *Store, k Kind, bodies ...*unstructured.Unstructured) {
+	t.Helper()
+	session := beginReplace(t, s, k)
 	require.NoError(t, session.WritePage(context.Background(), bodies))
 	_, err := session.Commit(context.Background(), "9")
 	require.NoError(t, err)
@@ -740,4 +754,473 @@ func TestARowAnOlderBuildDerivedIsRewritten(t *testing.T) {
 			assert.Equal(t, changed, changedAt(t, s, "uid-1"))
 		})
 	}
+}
+
+// fingerprintOf is value's fingerprint under testKey.
+func fingerprintOf(value any) string {
+	return NewFingerprinter(testKey()).forBody().fingerprintValue(value)
+}
+
+// secret is a core Secret whose data holds each value, base64-encoded as the server sends it.
+func secret(uid, rv string, data map[string]any) *unstructured.Unstructured {
+	return obj(map[string]any{
+		"apiVersion": "v1", "kind": "Secret",
+		"metadata": map[string]any{"uid": uid, "name": "creds-" + uid, "namespace": "shop", "resourceVersion": rv},
+		"data":     data,
+	})
+}
+
+// certificate is a cert-manager Certificate with a literal JKS keystore password.
+func certificate(uid, rv, password string) *unstructured.Unstructured {
+	return obj(map[string]any{
+		"apiVersion": "cert-manager.io/v1", "kind": "Certificate",
+		"metadata": map[string]any{"uid": uid, "name": "tls", "namespace": "shop", "resourceVersion": rv},
+		"spec": map[string]any{"keystores": map[string]any{
+			"jks": map[string]any{"create": true, "password": password},
+		}},
+	})
+}
+
+// datasource is a GrafanaDatasource whose secureJsonData is secure.
+func datasource(uid, rv string, secure map[string]any) *unstructured.Unstructured {
+	return obj(map[string]any{
+		"apiVersion": "grafana.integreatly.org/v1beta1", "kind": "GrafanaDatasource",
+		"metadata": map[string]any{"uid": uid, "name": "prom", "namespace": "shop", "resourceVersion": rv},
+		"spec": map[string]any{"datasource": map[string]any{
+			"jsonData":       map[string]any{"timeInterval": "5s"},
+			"secureJsonData": secure,
+		}},
+	})
+}
+
+func TestSanitizeFingerprintsEachSecretValueKeepingItsKey(t *testing.T) {
+	t.Parallel()
+
+	got := sanitize(secret("uid-1", "1", map[string]any{
+		"username": "YWRtaW4=",     // admin
+		"password": "aHVudGVyMg==", // hunter2
+	}), NewFingerprinter(testKey()))
+
+	assert.Equal(t, map[string]any{
+		"username": fingerprintOf("admin"),
+		"password": fingerprintOf("hunter2"),
+	}, got.Object["data"])
+}
+
+// A Secret's password and a keystore's password that hold the same text get the same fingerprint.
+func TestTheSameTextInASecretAndAKeystoreGetsTheSameFingerprint(t *testing.T) {
+	t.Parallel()
+
+	fp := NewFingerprinter(testKey())
+	s := sanitize(secret("uid-1", "1", map[string]any{"password": "aHVudGVyMg=="}), fp)
+	c := sanitize(certificate("uid-2", "1", "hunter2"), fp)
+
+	jks, _, err := unstructured.NestedMap(c.Object, "spec", "keystores", "jks")
+	require.NoError(t, err)
+	assert.Equal(t, s.Object["data"].(map[string]any)["password"], jks["password"])
+	assert.Equal(t, true, jks["create"], "the rest of the body survives")
+}
+
+// secureJsonData's values may be any JSON: each is fingerprinted by its JSON, keys kept.
+func TestSanitizeFingerprintsADatasourcesSecureValuesByTheirJSON(t *testing.T) {
+	t.Parallel()
+
+	got := sanitize(datasource("uid-1", "1", map[string]any{
+		"basicAuthPassword": "hunter2",
+		"port":              int64(5),
+	}), NewFingerprinter(testKey()))
+
+	ds, _, err := unstructured.NestedMap(got.Object, "spec", "datasource")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{
+		"basicAuthPassword": fingerprintOf("hunter2"),
+		"port":              fingerprintOf(int64(5)),
+	}, ds["secureJsonData"])
+	assert.Equal(t, map[string]any{"timeInterval": "5s"}, ds["jsonData"])
+}
+
+// A fingerprint of nothing would say the same thing in more bytes.
+func TestSanitizeStoresAnEmptyValueAsItIs(t *testing.T) {
+	t.Parallel()
+
+	fp := NewFingerprinter(testKey())
+
+	s := sanitize(secret("uid-1", "1", map[string]any{"empty": ""}), fp)
+	assert.Equal(t, map[string]any{"empty": ""}, s.Object["data"])
+
+	d := sanitize(datasource("uid-2", "1", map[string]any{
+		"s": "", "null": nil, "object": map[string]any{}, "list": []any{},
+	}), fp)
+	secure, _, err := unstructured.NestedMap(d.Object, "spec", "datasource", "secureJsonData")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"s": "", "null": nil, "object": map[string]any{}, "list": []any{}}, secure)
+
+	none := sanitize(datasource("uid-3", "1", map[string]any{}), fp)
+	secure, _, err = unstructured.NestedMap(none.Object, "spec", "datasource", "secureJsonData")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{}, secure)
+
+	c := sanitize(certificate("uid-4", "1", ""), fp)
+	password, _, err := unstructured.NestedString(c.Object, "spec", "keystores", "jks", "password")
+	require.NoError(t, err)
+	assert.Empty(t, password)
+}
+
+// With no fingerprinter the body is today's, byte for byte: every value is the bare mark, an
+// empty one included.
+func TestSanitizeWithNoFingerprinterStoresTheBareMark(t *testing.T) {
+	t.Parallel()
+
+	got := sanitize(secret("uid-1", "1", map[string]any{"password": "aHVudGVyMg==", "empty": ""}), nil)
+
+	assert.Equal(t, map[string]any{"password": redactedValue, "empty": redactedValue}, got.Object["data"])
+}
+
+// A field the redactor cannot read is dropped with a fingerprinter as without one.
+func TestSanitizeWithAFingerprinterStillDropsWhatItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	fp := NewFingerprinter(testKey())
+	s := sanitize(obj(map[string]any{
+		"apiVersion": "v1", "kind": "Secret",
+		"metadata": map[string]any{"uid": "uid-1", "name": "creds"},
+		"data":     "not-a-map",
+	}), fp)
+	assert.NotContains(t, s.Object, "data")
+
+	c := sanitize(obj(map[string]any{
+		"apiVersion": "cert-manager.io/v1", "kind": "Certificate",
+		"metadata": map[string]any{"uid": "uid-2", "name": "tls"},
+		"spec": map[string]any{"keystores": map[string]any{
+			"jks": map[string]any{"password": map[string]any{"value": "hunter2"}},
+		}},
+	}), fp)
+	jks, _, err := unstructured.NestedMap(c.Object, "spec", "keystores", "jks")
+	require.NoError(t, err)
+	assert.NotContains(t, jks, "password")
+}
+
+// The bad bytes are the server's never to send, so the write does not fail over them.
+func TestASecretValueThatIsNotBase64IsStoredAsTheFingerprintOfItsText(t *testing.T) {
+	t.Parallel()
+
+	row, err := projectObject(secret("uid-1", "1", map[string]any{"password": "aHVudGVy!!!"}), NewFingerprinter(testKey()))
+
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"password": fingerprintOf("aHVudGVy!!!")}, body(t, row)["data"])
+}
+
+// body_hash is the stored body's, fingerprints included: a relist under the key that
+// fingerprinted a row finds the same hash and takes the touch.
+func TestTheBodyHashIsOfTheStoredBody(t *testing.T) {
+	t.Parallel()
+
+	u := secret("uid-1", "1", map[string]any{"password": "aHVudGVyMg=="})
+	for _, fingerprinter := range []*Fingerprinter{nil, NewFingerprinter(testKey())} {
+		row, err := projectObject(u, fingerprinter)
+		require.NoError(t, err)
+
+		want := sha256.Sum256(row.RawJSON)
+		assert.Equal(t, want[:], row.bodyHash)
+	}
+}
+
+// stamps is uid's write_seq and changed_at.
+func stamps(t *testing.T, s *Store, uid string) [2]int64 {
+	t.Helper()
+	return [2]int64{writeSeq(t, s, uid), changedAt(t, s, uid)}
+}
+
+// bodyHashOf is uid's stored body_hash.
+func bodyHashOf(t *testing.T, s *Store, uid string) []byte {
+	t.Helper()
+	var hash []byte
+	require.NoError(t, db(t, s).QueryRowContext(context.Background(),
+		`SELECT body_hash FROM objects WHERE uid = ?`, uid).Scan(&hash))
+	return hash
+}
+
+// dataOf is uid's stored Secret data.
+func dataOf(t *testing.T, s *Store, uid string) any {
+	t.Helper()
+	return storedBody(t, s, uid)["data"]
+}
+
+// keystorePasswordOf is uid's stored JKS keystore password.
+func keystorePasswordOf(t *testing.T, s *Store, uid string) any {
+	t.Helper()
+	spec := storedBody(t, s, uid)["spec"].(map[string]any)
+	return spec["keystores"].(map[string]any)["jks"].(map[string]any)["password"]
+}
+
+// An unchanged Secret relisted under the key that fingerprinted it takes the touch: the name
+// changed below stays as it is, where a rewrite would put the body's back.
+func TestAnUnchangedSecretRelistedUnderItsKeyIsOnlyTouched(t *testing.T) {
+	t.Parallel()
+
+	s, _ := newFingerprintedTestStore(t, NewFingerprinter(testKey()))
+	u := secret("uid-1", "1", map[string]any{"password": "aHVudGVyMg=="})
+	applyAll(t, s, secretKind, u)
+	before := stamps(t, s, "uid-1")
+	_, err := db(t, s).ExecContext(context.Background(), `UPDATE objects SET name = 'touched only'`)
+	require.NoError(t, err)
+
+	relistOf(t, s, secretKind, u)
+
+	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM objects WHERE name = 'touched only'`))
+	assert.Equal(t, before, stamps(t, s, "uid-1"))
+}
+
+// A fingerprint is part of the body, so a new key is a change to every redacted value: the next
+// relist writes the new fingerprints and moves both stamps, as it does when a key first
+// arrives.
+func TestARelistUnderANewKeyRewritesTheFingerprintsAndMovesTheStamps(t *testing.T) {
+	t.Parallel()
+
+	for name, from := range map[string]*Fingerprinter{"no key": nil, "another key": NewFingerprinter(otherKey())} {
+		t.Run(name, func(t *testing.T) {
+			s, current := newFingerprintedTestStore(t, from)
+			var clock int64 = 1000
+			openFileOf(t, s).now = func() int64 { return clock }
+			u := secret("uid-1", "1", map[string]any{"password": "aHVudGVyMg=="})
+			applyAll(t, s, secretKind, u)
+			before := stamps(t, s, "uid-1")
+
+			clock = 2000
+			current.Store(NewFingerprinter(testKey()))
+			relistOf(t, s, secretKind, u)
+
+			assert.Equal(t, map[string]any{"password": fingerprintOf("hunter2")}, dataOf(t, s, "uid-1"))
+			after := stamps(t, s, "uid-1")
+			assert.Greater(t, after[0], before[0])
+			assert.Equal(t, int64(2000), after[1])
+		})
+	}
+}
+
+// With no key, a row is stored with the bare mark, whatever fingerprinted it before.
+func TestAKeylessRelistStoresTheBareMark(t *testing.T) {
+	t.Parallel()
+
+	s, current := newFingerprintedTestStore(t, NewFingerprinter(testKey()))
+	applyAll(t, s, certificateKind, certificate("uid-1", "1", "hunter2"))
+
+	current.Store(nil)
+	relistOf(t, s, certificateKind, certificate("uid-1", "1", "hunter2"))
+
+	assert.Equal(t, redactedValue, keystorePasswordOf(t, s, "uid-1"))
+}
+
+func TestAChangedSecretValueMovesBothStampsAndOnlyItsOwnFingerprint(t *testing.T) {
+	t.Parallel()
+
+	s, _ := newFingerprintedTestStore(t, NewFingerprinter(testKey()))
+	var clock int64 = 1000
+	openFileOf(t, s).now = func() int64 { return clock }
+	applyAll(t, s, secretKind, secret("uid-1", "1", map[string]any{
+		"username": "YWRtaW4=", "password": "aHVudGVyMg==",
+	}))
+	before := stamps(t, s, "uid-1")
+
+	clock = 2000
+	applyAll(t, s, secretKind, secret("uid-1", "2", map[string]any{
+		"username": "YWRtaW4=", "password": "aHVudGVyMw==", // hunter3
+	}))
+
+	assert.Equal(t, map[string]any{"username": fingerprintOf("admin"), "password": fingerprintOf("hunter3")}, dataOf(t, s, "uid-1"))
+	after := stamps(t, s, "uid-1")
+	assert.Greater(t, after[0], before[0])
+	assert.Equal(t, int64(2000), after[1])
+}
+
+// A Pod has nothing to redact, so a key changes nothing about its relist: the label row
+// deleted below stays gone, where a rewrite would put it back.
+func TestAnUnchangedPodRelistedWithAKeyIsOnlyTouched(t *testing.T) {
+	t.Parallel()
+
+	s, _ := newFingerprintedTestStore(t, NewFingerprinter(testKey()))
+	applyAll(t, s, podKind, podWith("uid-1", nil, map[string]any{"app": "api"}))
+	_, err := db(t, s).ExecContext(context.Background(), `DELETE FROM labels`)
+	require.NoError(t, err)
+
+	relist(t, s, podWith("uid-1", nil, map[string]any{"app": "api"}))
+
+	assert.Empty(t, labelsOf(t, s, "uid-1"))
+}
+
+// everyColumn is every value of every column of every table in s's file, as text, a
+// compressed body inflated.
+func everyColumn(t *testing.T, s *Store) []string {
+	t.Helper()
+	ctx := context.Background()
+	tables := column(rowsOf(t, s, `SELECT name FROM sqlite_master WHERE type = 'table'`), 0)
+	var out []string
+	for _, name := range tables {
+		rows, err := db(t, s).QueryContext(ctx, `SELECT * FROM "`+name.(string)+`"`)
+		require.NoError(t, err)
+		cols, err := rows.Columns()
+		require.NoError(t, err)
+		for rows.Next() {
+			values := make([]any, len(cols))
+			ptrs := make([]any, len(cols))
+			for i := range values {
+				ptrs[i] = &values[i]
+			}
+			require.NoError(t, rows.Scan(ptrs...))
+			for _, v := range values {
+				switch v := v.(type) {
+				case []byte:
+					if raw, err := decompressRaw(v); err == nil {
+						out = append(out, string(raw))
+					}
+					out = append(out, string(v))
+				case string:
+					out = append(out, v)
+				}
+			}
+		}
+		require.NoError(t, errors.Join(rows.Err(), rows.Close()))
+	}
+	return out
+}
+
+// assertNoColumnHolds fails if any column of s's file holds any of values.
+func assertNoColumnHolds(t *testing.T, s *Store, values ...string) {
+	t.Helper()
+	for _, cell := range everyColumn(t, s) {
+		for _, v := range values {
+			assert.NotContains(t, cell, v)
+		}
+	}
+}
+
+// What the redaction table names never reaches the cache file, in any table: not when an
+// object is written, not when its credentials change, and not once it is deleted.
+func TestNoRedactedValueReachesTheCacheFile(t *testing.T) {
+	t.Parallel()
+
+	s, _ := newFingerprintedTestStore(t, NewFingerprinter(testKey()))
+	ctx := context.Background()
+	write := func(rv, password, keystore, datasourcePassword string) {
+		applyAll(t, s, secretKind, secret("uid-s", rv, map[string]any{
+			"password": base64.StdEncoding.EncodeToString([]byte(password)),
+		}))
+		applyAll(t, s, certificateKind, certificate("uid-c", rv, keystore))
+		applyAll(t, s, datasourceKind, datasource("uid-d", rv, map[string]any{
+			"basicAuthPassword": datasourcePassword,
+		}))
+	}
+	// withBase64 is vs and the base64 of each.
+	withBase64 := func(vs ...string) []string {
+		out := slices.Clone(vs)
+		for _, v := range vs {
+			out = append(out, base64.StdEncoding.EncodeToString([]byte(v)))
+		}
+		return out
+	}
+	first := withBase64("first-secret-password", "first-keystore-password", "first-datasource-password")
+	second := withBase64("second-secret-password", "second-keystore-password", "second-datasource-password")
+
+	write("1", "first-secret-password", "first-keystore-password", "first-datasource-password")
+	assertNoColumnHolds(t, s, first...)
+
+	write("2", "second-secret-password", "second-keystore-password", "second-datasource-password")
+	assertNoColumnHolds(t, s, slices.Concat(first, second)...)
+
+	for _, d := range []struct {
+		k   Kind
+		uid string
+	}{{secretKind, "uid-s"}, {certificateKind, "uid-c"}, {datasourceKind, "uid-d"}} {
+		require.NoError(t, s.ApplyChange(ctx, d.k, watch.Deleted, obj(map[string]any{
+			"apiVersion": d.k.APIVersion, "kind": d.k.Kind,
+			"metadata": map[string]any{"uid": d.uid, "name": "gone"},
+		})))
+	}
+	assertNoColumnHolds(t, s, slices.Concat(first, second)...)
+}
+
+// The key is the install's, held in the keyring and memory: neither it nor its base64 is
+// written to the cache file, its WAL, or any column.
+func TestTheFingerprintKeyNeverReachesTheCacheFile(t *testing.T) {
+	t.Parallel()
+
+	key := make([]byte, 32)
+	_, err := rand.Read(key)
+	require.NoError(t, err)
+	s, _ := newFingerprintedTestStore(t, NewFingerprinter(key))
+	applyAll(t, s, secretKind, secret("uid-1", "1", map[string]any{"password": "aHVudGVyMg=="}))
+	applyAll(t, s, certificateKind, certificate("uid-2", "1", "hunter2"))
+	encoded := base64.StdEncoding.EncodeToString(key)
+
+	path := openFileOf(t, s).path
+	for _, p := range []string{path, path + "-wal"} {
+		data, err := os.ReadFile(p)
+		require.NoError(t, err)
+		assert.False(t, bytes.Contains(data, key), "%s holds the key", p)
+		assert.False(t, bytes.Contains(data, []byte(encoded)), "%s holds the key's base64", p)
+	}
+	assertNoColumnHolds(t, s, string(key), encoded)
+}
+
+// benchmarkSecretPage relists page, a page of one kind the cache already holds, unchanged,
+// under fingerprinter: the cost of a relist that writes each redacted body whole.
+func benchmarkSecretPage(b *testing.B, fingerprinter *Fingerprinter, page []*unstructured.Unstructured) {
+	b.Helper()
+	s := newTestStore(b, WithFingerprinter(func() *Fingerprinter { return fingerprinter }))
+	ctx := context.Background()
+	relist := func() {
+		session, err := s.BeginReplace(secretKind)
+		require.NoError(b, err)
+		require.NoError(b, session.WritePage(ctx, page))
+		_, err = session.Commit(ctx, "1")
+		require.NoError(b, err)
+	}
+	relist()
+	for b.Loop() {
+		relist()
+	}
+}
+
+// A relist of 500 Secrets of a few short values each, unchanged, without a key and with one: each
+// takes the touch, and fingerprinted hashes every value.
+func BenchmarkWriteASecretPage(b *testing.B) {
+	page := make([]*unstructured.Unstructured, 500)
+	for i := range page {
+		page[i] = secret(fmt.Sprintf("uid-%03d", i), "1", map[string]any{
+			"username": "YWRtaW4=", "password": "aHVudGVyMg==", "host": "ZGIuc2hvcC5zdmM=",
+		})
+	}
+	b.Run("without a key", func(b *testing.B) { benchmarkSecretPage(b, nil, page) })
+	b.Run("with a key", func(b *testing.B) { benchmarkSecretPage(b, NewFingerprinter(testKey()), page) })
+}
+
+// helmRelease is a Helm release Secret whose one value is 1 MiB of base64.
+func helmRelease(uid string) *unstructured.Unstructured {
+	value := make([]byte, 3<<18) // 768 KiB, which base64 writes as 1 MiB
+	for i := range value {
+		value[i] = byte(i)
+	}
+	return secret(uid, "1", map[string]any{"release": base64.StdEncoding.EncodeToString(value)})
+}
+
+// The fingerprint of one Helm release's value, by itself: b.SetBytes makes the MB/s the cost of a
+// fingerprint per MiB of base64.
+func BenchmarkFingerprintAHelmRelease(b *testing.B) {
+	value := helmRelease("uid-1").Object["data"].(map[string]any)["release"].(string)
+	fp := NewFingerprinter(testKey()).forBody()
+	b.SetBytes(int64(len(value)))
+	for b.Loop() {
+		fp.fingerprintSecretValue(value)
+	}
+}
+
+// A relist of a page of 10 Helm release Secrets of 1 MiB each, unchanged, without a key and
+// with one.
+func BenchmarkWriteAHelmReleasePage(b *testing.B) {
+	page := make([]*unstructured.Unstructured, 10)
+	for i := range page {
+		page[i] = helmRelease(fmt.Sprintf("uid-%02d", i))
+	}
+	b.Run("without a key", func(b *testing.B) { benchmarkSecretPage(b, nil, page) })
+	b.Run("with a key", func(b *testing.B) { benchmarkSecretPage(b, NewFingerprinter(testKey()), page) })
 }

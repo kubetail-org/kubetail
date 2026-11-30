@@ -28,8 +28,9 @@ import (
 // land it. Every statement is kind-scoped — the table is shared by every kind a cache
 // mirrors, and concurrent workers touch disjoint rows.
 
-// redactedValue replaces a credential at write time, so the cache file never holds one.
-// What it replaces is named by the redactions table below.
+// redactedValue replaces a credential at write time when there is no key to fingerprint it
+// under, so the cache file never holds one. What it replaces is named by the redactions table
+// below; with a key, each value is replaced by its fingerprint (fingerprint.go).
 const redactedValue = "[redacted]"
 
 // objectRow is one row of the objects table, flattened from an object body.
@@ -51,7 +52,8 @@ type objectRow struct {
 	// conditionsJSON and containersJSON are Conditions and Containers as the statements
 	// bind them, `[]` for none, marshalled once for the statements that share them.
 	conditionsJSON, containersJSON string
-	// bodyHash is RawJSON's SHA-256, which a write compares with the stored body's.
+	// bodyHash is RawJSON's SHA-256, fingerprints included: what a write compares with the
+	// stored body's.
 	bodyHash []byte
 	// Referring says the body's kind can make references, which are written with it.
 	Referring bool
@@ -76,7 +78,7 @@ type ownerRef struct {
 // a delta the server replays from its position would be handed back forever.
 var errUnprojectable = errors.New("kubestore: unprojectable body")
 
-func projectObject(u *unstructured.Unstructured) (objectRow, error) {
+func projectObject(u *unstructured.Unstructured, fingerprinter *Fingerprinter) (objectRow, error) {
 	// A nil body would panic on GetUID inside a worker goroutine, taking the process
 	// with it.
 	if u == nil || u.Object == nil {
@@ -89,7 +91,7 @@ func projectObject(u *unstructured.Unstructured) (objectRow, error) {
 
 	// Every side table read from the body is read from the sanitized copy: a table a query
 	// reads must never hold what redaction removed.
-	sanitized := sanitize(u)
+	sanitized := sanitize(u, fingerprinter)
 	rawJSON, err := json.Marshal(sanitized.Object)
 	if err != nil {
 		return objectRow{}, fmt.Errorf("%w: %w", errUnprojectable, err)
@@ -143,12 +145,13 @@ func projectObject(u *unstructured.Unstructured) (objectRow, error) {
 }
 
 // sanitize returns the body as it should be stored: server noise removed, Secret values
-// redacted. It deep-copies because the caller's body is the live watch object.
+// redacted, each replaced by its fingerprint or, with a nil fingerprinter, by redactedValue. It
+// deep-copies because the caller's body is the live watch object.
 //
 // Stripping is a real saving — managedFields plus the last-applied annotation are
 // roughly half a typical object's bytes and nothing reads them. Reads are then pure
 // pass-through, which is what lets ClusterCachedDataObject serve raw_json verbatim.
-func sanitize(u *unstructured.Unstructured) *unstructured.Unstructured {
+func sanitize(u *unstructured.Unstructured, fingerprinter *Fingerprinter) *unstructured.Unstructured {
 	out := u.DeepCopy()
 	unstructured.RemoveNestedField(out.Object, "metadata", "managedFields")
 	unstructured.RemoveNestedField(out.Object, "metadata", "annotations",
@@ -157,8 +160,9 @@ func sanitize(u *unstructured.Unstructured) *unstructured.Unstructured {
 	if ann, ok, _ := unstructured.NestedMap(out.Object, "metadata", "annotations"); ok && len(ann) == 0 {
 		unstructured.RemoveNestedField(out.Object, "metadata", "annotations")
 	}
+	bf := fingerprinter.forBody()
 	for _, r := range redactionsFor(out) {
-		redact(out, r)
+		redact(out, r, bf)
 	}
 	return out
 }
@@ -179,6 +183,8 @@ const (
 type redaction struct {
 	path []string
 	mode int
+	// base64 says each value is a core Secret's, fingerprinted as the bytes it decodes to.
+	base64 bool
 }
 
 // redactions names every field a mirrored body carries in the clear, keyed by api group —
@@ -195,7 +201,7 @@ type redaction struct {
 // Every entry below was read off the CRD's own schema, not inferred from the field's name.
 var redactions = map[[2]string][]redaction{
 	{"", "Secret"}: {
-		{path: []string{"data"}, mode: redactMapValues},
+		{path: []string{"data"}, mode: redactMapValues, base64: true},
 		// Write-only server-side: a stored object claiming to hold it would be a lie.
 		{path: []string{"stringData"}, mode: dropField},
 	},
@@ -224,15 +230,15 @@ func redactionsFor(u *unstructured.Unstructured) []redaction {
 // A value we cannot read is a value we cannot prove is safe. Dropping it loses a
 // diagnostic; keeping it can store a credential. An err from a Nested* read means the
 // path is occupied by the wrong type — not that it is missing, which stays a no-op.
-func redact(u *unstructured.Unstructured, r redaction) {
+func redact(u *unstructured.Unstructured, r redaction, bf *bodyFingerprinter) {
 	switch r.mode {
 	case dropField:
 		unstructured.RemoveNestedField(u.Object, r.path...)
 	case redactValue:
-		_, ok, err := unstructured.NestedString(u.Object, r.path...)
+		v, ok, err := unstructured.NestedString(u.Object, r.path...)
 		switch {
 		case ok:
-			_ = unstructured.SetNestedField(u.Object, redactedValue, r.path...)
+			_ = unstructured.SetNestedField(u.Object, redacted(v, r, bf), r.path...)
 		case err != nil:
 			unstructured.RemoveNestedField(u.Object, r.path...)
 		}
@@ -244,11 +250,42 @@ func redact(u *unstructured.Unstructured, r redaction) {
 			}
 			return
 		}
-		for k := range m {
-			m[k] = redactedValue
+		for k, v := range m {
+			m[k] = redacted(v, r, bf)
 		}
 		_ = unstructured.SetNestedMap(u.Object, m, r.path...)
 	}
+}
+
+// redacted is what v is stored as: redactedValue with no fingerprinter, else v's fingerprint.
+// An empty value is stored as it is, since a fingerprint of nothing would say the same in more
+// bytes.
+func redacted(v any, r redaction, bf *bodyFingerprinter) any {
+	if bf == nil {
+		return redactedValue
+	}
+	if isEmptyValue(v) {
+		return v
+	}
+	if s, ok := v.(string); ok && r.base64 {
+		return bf.fingerprintSecretValue(s)
+	}
+	return bf.fingerprintValue(v)
+}
+
+// isEmptyValue says v is an empty string, null, {} or [].
+func isEmptyValue(v any) bool {
+	switch v := v.(type) {
+	case nil:
+		return true
+	case string:
+		return v == ""
+	case map[string]any:
+		return len(v) == 0
+	case []any:
+		return len(v) == 0
+	}
+	return false
 }
 
 // insertObjectRow upserts one object and rewrites its edges — the chokepoint both the
