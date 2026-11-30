@@ -33,17 +33,18 @@ func TestEveryPathIsUnderItsKind(t *testing.T) {
 	p := pathsOf(Config{Folders: Folders{Data: data, Cache: cache, Runtime: runtime}})
 
 	for want, got := range map[string]string{
-		filepath.Join(data, "sidecar.lock"): p.LockFile,
-		filepath.Join(data, "app.db"):       p.AppDBFile,
-		filepath.Join(data, "chats"):        p.ChatsDir,
-		filepath.Join(data, "monitor"):      p.MonitorDir,
-		filepath.Join(data, "beehive.db"):   p.Cluster.BeehiveDBFile,
-		filepath.Join(cache, "kube"):        p.Cluster.KubestoreDir,
-		filepath.Join(cache, "logs"):        p.LogsDir,
-		filepath.Join(cache, "kubectl"):     p.Bash.KubectlDir,
-		filepath.Join(runtime, "shell"):     p.Bash.ShellDir,
-		filepath.Join(runtime, "runs"):      p.Bash.RunsDir,
-		filepath.Join(cache, "tmp"):         p.Bash.TmpDir,
+		filepath.Join(data, "sidecar.lock"):         p.LockFile,
+		filepath.Join(data, "app.db"):               p.AppDBFile,
+		filepath.Join(data, "chats"):                p.ChatsDir,
+		filepath.Join(data, "monitor"):              p.MonitorDir,
+		filepath.Join(data, "beehive.db"):           p.Cluster.BeehiveDBFile,
+		filepath.Join(data, "fingerprint-key.json"): p.Cluster.FingerprintKeyFile,
+		filepath.Join(cache, "kube"):                p.Cluster.KubestoreDir,
+		filepath.Join(cache, "logs"):                p.LogsDir,
+		filepath.Join(cache, "kubectl"):             p.Bash.KubectlDir,
+		filepath.Join(runtime, "shell"):             p.Bash.ShellDir,
+		filepath.Join(runtime, "runs"):              p.Bash.RunsDir,
+		filepath.Join(cache, "tmp"):                 p.Bash.TmpDir,
 	} {
 		assert.Equal(t, want, got)
 	}

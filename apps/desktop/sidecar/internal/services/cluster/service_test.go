@@ -67,7 +67,11 @@ func TestTheMirrorIsInTheCacheDirectory(t *testing.T) {
 	t.Parallel()
 
 	data, cache := t.TempDir(), t.TempDir()
-	paths := Paths{BeehiveDBFile: filepath.Join(data, "beehive.db"), KubestoreDir: filepath.Join(cache, "kube")}
+	paths := Paths{
+		BeehiveDBFile:      filepath.Join(data, "beehive.db"),
+		KubestoreDir:       filepath.Join(cache, "kube"),
+		FingerprintKeyFile: filepath.Join(data, "fingerprint-key.json"),
+	}
 	svc, err := New(openTestDB(t), paths, newTestKubeconfig(t), nil)
 	require.NoError(t, err)
 	defer func() { assert.NoError(t, svc.Close()) }()
