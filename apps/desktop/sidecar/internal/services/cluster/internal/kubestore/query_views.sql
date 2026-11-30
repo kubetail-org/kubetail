@@ -46,8 +46,50 @@ SELECT d.uid,
        d.seq,
        d.at AS deleted_at,
        d.relisted,
+       d.confirmed_at,
+       d.resource_version,
        body(d.raw_json) AS body
 FROM main.deleted_objects d;
+
+-- One row per change the cache saw to an object's spec, labels or annotations, named from
+-- objects or, once the object is gone, from deleted_objects; and one per deleted object with no
+-- controller owner, its delete, with its last body when it was kept. A controlled object's
+-- delete is in deleted_objects alone: most are a controller replacing its own objects. A
+-- delete a relist found first stays relisted once the watch confirms it: the cache saw it gone
+-- after a gap, so its order against another change is unknown.
+CREATE TEMP VIEW spec_changes AS
+SELECT c.uid,
+       c.seq,
+       c.at,
+       c.relisted,
+       'update' AS op,
+       api_group(coalesce(o.api_version, d.api_version)) AS api_group,
+       coalesce(o.kind, d.kind) AS kind,
+       coalesce(o.namespace, d.namespace) AS namespace,
+       coalesce(o.name, d.name) AS name,
+       c.resource_version,
+       c.changes,
+       c.truncated,
+       NULL AS last_body
+FROM main.spec_changes c
+LEFT JOIN main.objects o ON o.uid = c.uid
+LEFT JOIN main.deleted_objects d ON d.uid = c.uid
+UNION ALL
+SELECT d.uid,
+       d.seq,
+       d.at,
+       d.relisted OR d.confirmed_at IS NOT NULL,
+       CASE d.relisted WHEN 1 THEN 'left-cache' ELSE 'delete' END,
+       api_group(d.api_version),
+       d.kind,
+       d.namespace,
+       d.name,
+       d.resource_version,
+       NULL,
+       NULL,
+       body(d.raw_json)
+FROM main.deleted_objects d
+WHERE d.owner_uid IS NULL;
 
 -- A deleted object keeps its labels, refs and owners as they stood when it went.
 CREATE TEMP VIEW labels AS
@@ -125,6 +167,70 @@ WITH RECURSIVE up(uid, ancestor_uid, depth) AS (
 )
 SELECT uid, ancestor_uid, depth FROM up;
 
+-- related's owner walk, which the prompt does not list. Each object, live or deleted, beside
+-- itself (depth 0) and each owner up its chain, by the edges in owner_refs, which a deleted
+-- object keeps. A chain ends at an owner the cache holds no edges of, or at depth 8, so an owner
+-- cycle ends; an owner in neither objects nor deleted_objects is left out. The walk is a
+-- correlated subquery, not a recursive view, so a query's uid reaches it: SQLite pushes no
+-- filter into a recursive CTE, which would walk every object.
+CREATE TEMP VIEW owner_chain AS
+SELECT s.uid, c.value ->> 0 AS depth, c.value ->> 1 AS owner_uid
+FROM (SELECT uid FROM main.objects UNION ALL SELECT uid FROM main.deleted_objects) s,
+     json_each((
+       WITH RECURSIVE up(uid, depth) AS (
+         SELECT s.uid, 0
+         UNION
+         SELECT r.owner_uid, up.depth + 1
+         FROM up JOIN main.owner_refs r ON r.child_uid = up.uid
+         WHERE up.depth < 8)
+       SELECT json_group_array(json_array(depth, uid)) FROM up
+       WHERE depth = 0
+          OR uid IN (SELECT uid FROM main.objects)
+          OR uid IN (SELECT uid FROM main.deleted_objects))) c;
+
+-- Each object an object depends on, by the links the cache holds, a deleted object's as they
+-- stood when it went: itself, its owners, what it or an owner names (refs), a deleted object of
+-- a name it names (ref-by-name: a candidate, since a name is reused), for a live Pod each live
+-- selector that selects it, and for a Pod its node (node when both are live) or each Node of its
+-- node name that may have run it (node-by-name). Distinct rows.
+CREATE TEMP VIEW related AS
+SELECT uid, CASE depth WHEN 0 THEN 'self' ELSE 'owner' END AS relation, owner_uid AS related_uid
+FROM owner_chain
+UNION
+SELECT c.uid, 'ref', r.to_uid
+FROM owner_chain c JOIN refs r ON r.uid = c.owner_uid
+WHERE r.to_uid IS NOT NULL
+UNION
+SELECT c.uid, 'ref-by-name', d.uid
+FROM owner_chain c
+JOIN main.refs r ON r.uid = c.owner_uid
+JOIN main.deleted_objects d
+  ON d.namespace = r.to_namespace AND d.kind = r.to_kind AND d.name = r.to_name
+WHERE api_group(d.api_version) = r.to_group
+UNION
+SELECT s.uid, 'selector', s.selector_uid FROM selects s
+UNION
+-- A live Pod names a Node that exists now, and only one live Node has a name. Otherwise a Node
+-- of the name is a candidate while its life may overlap the Pod's, since a name is given to a
+-- new Node once the old one is deleted. A deleted life ends by its deleted_objects row's at, or
+-- by its confirmed_at for a prune the watch then confirmed; a relist's prune alone leaves the end
+-- unknown, since the cluster may still have the object.
+SELECT p.uid,
+       CASE WHEN EXISTS (SELECT 1 FROM main.objects WHERE uid = p.uid)
+                 AND EXISTS (SELECT 1 FROM main.objects WHERE uid = n.uid)
+            THEN 'node' ELSE 'node-by-name' END,
+       n.uid
+FROM (SELECT uid, api_version, kind, node_name, created_at FROM main.objects
+      UNION ALL SELECT uid, api_version, kind, node_name, created_at FROM main.deleted_objects) p
+JOIN (SELECT uid, api_version, kind, namespace, name, created_at FROM main.objects
+      UNION ALL SELECT uid, api_version, kind, namespace, name, created_at FROM main.deleted_objects) n
+  ON n.api_version = 'v1' AND n.kind = 'Node' AND n.namespace = '' AND n.name = p.node_name
+WHERE p.api_version = 'v1' AND p.kind = 'Pod'
+  AND n.created_at <= coalesce((SELECT CASE relisted WHEN 0 THEN coalesce(confirmed_at, at) END
+                                FROM main.deleted_objects WHERE uid = p.uid), n.created_at)
+  AND coalesce((SELECT CASE relisted WHEN 0 THEN coalesce(confirmed_at, at) END
+                FROM main.deleted_objects WHERE uid = n.uid), p.created_at) >= p.created_at;
+
 -- rowid is the table's, which events_fts is keyed by.
 CREATE TEMP VIEW events AS
 SELECT e.rowid AS rowid,
@@ -143,18 +249,33 @@ SELECT e.rowid AS rowid,
 FROM main.events e;
 
 CREATE TEMP VIEW phase_history AS
-SELECT uid, seq, at, phase FROM main.phase_history;
+SELECT uid, seq, at, phase, resource_version FROM main.phase_history;
 
 CREATE TEMP VIEW conditions AS
 SELECT uid, type, status, reason, transitioned_at FROM main.conditions;
 
 CREATE TEMP VIEW condition_history AS
-SELECT uid, type, seq, at, status, reason, removed FROM main.condition_history;
+SELECT uid, type, seq, at, status, reason, removed, resource_version FROM main.condition_history;
 
 CREATE TEMP VIEW container_status_history AS
 SELECT pod_uid, name, seq, at, state, reason, exit_code, ready, restarts, last_reason,
-       last_exit_code, running_image, image_id, container_id
+       last_exit_code, last_started_at, last_finished_at, running_image, image_id, container_id,
+       resource_version
 FROM main.container_status_history;
+
+-- Where each container's current crash loop began: its first CrashLoopBackOff row at or after
+-- the latest row whose last run lasted ten minutes, by the kubelet's clock, since the kubelet
+-- starts its back-off over after such a run. A run the cache did not see starts no loop, so an
+-- onset can be early. A container with no CrashLoopBackOff row since has none. The bare at and
+-- resource_version are the min(seq) row's, as SQLite gives them.
+CREATE TEMP VIEW crash_loop_onsets AS
+SELECT h.pod_uid, h.name, min(h.seq) AS seq, h.at, h.resource_version
+FROM main.container_status_history h
+WHERE h.reason = 'CrashLoopBackOff'
+  AND h.seq >= coalesce((SELECT max(r.seq) FROM main.container_status_history r
+                         WHERE r.pod_uid = h.pod_uid AND r.name = h.name
+                           AND r.last_finished_at - r.last_started_at >= 600000), 0)
+GROUP BY h.pod_uid, h.name;
 
 CREATE TEMP VIEW kinds AS
 SELECT k.api_version,

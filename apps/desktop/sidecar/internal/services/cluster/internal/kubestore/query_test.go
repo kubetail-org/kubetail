@@ -31,7 +31,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/watch"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
@@ -41,6 +43,7 @@ var (
 	deploymentKind = Kind{APIVersion: "apps/v1", Kind: "Deployment", Resource: "deployments"}
 	replicaSetKind = Kind{APIVersion: "apps/v1", Kind: "ReplicaSet", Resource: "replicasets"}
 	configMapKind  = Kind{APIVersion: "v1", Kind: "ConfigMap", Resource: "configmaps"}
+	nodeKind       = Kind{APIVersion: "v1", Kind: "Node", Resource: "nodes"}
 )
 
 // owned builds a body of kind k owned by owner (controller), with one annotation.
@@ -97,6 +100,10 @@ func populated(t *testing.T) *Store {
 	})
 	require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Added, configMap))
 	require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Deleted, configMap))
+	// A back-off row of a Pod the cache no longer holds, so crash_loop_onsets has one.
+	_, err := db(t, s).ExecContext(ctx, `INSERT INTO container_status_history (pod_uid, name, seq, at, reason)
+		VALUES ('gone-pod', 'app', 1000, 0, 'CrashLoopBackOff')`)
+	require.NoError(t, err)
 	return s
 }
 
@@ -123,11 +130,12 @@ func TestEveryViewReads(t *testing.T) {
 		"ancestors":   {"uid", "ancestor_uid", "depth"},
 		"events": {"rowid", "uid", "involved_uid", "involved_kind", "involved_namespace", "involved_name",
 			"type", "reason", "message", "first_seen", "last_seen", "count", "body"},
-		"phase_history":     {"uid", "seq", "at", "phase"},
+		"phase_history":     {"uid", "seq", "at", "phase", "resource_version"},
 		"conditions":        {"uid", "type", "status", "reason", "transitioned_at"},
-		"condition_history": {"uid", "type", "seq", "at", "status", "reason", "removed"},
+		"condition_history": {"uid", "type", "seq", "at", "status", "reason", "removed", "resource_version"},
 		"container_status_history": {"pod_uid", "name", "seq", "at", "state", "reason", "exit_code", "ready",
-			"restarts", "last_reason", "last_exit_code", "running_image", "image_id", "container_id"},
+			"restarts", "last_reason", "last_exit_code", "last_started_at", "last_finished_at", "running_image", "image_id", "container_id",
+			"resource_version"},
 		"kinds": {"api_version", "api_group", "version", "kind", "resource", "scope", "is_crd", "count"},
 		"containers": {"pod_uid", "name", "init", "position", "sidecar", "image", "image_id", "container_id", "ready", "restarts",
 			"state", "reason", "exit_code", "last_reason", "last_exit_code", "last_container_id",
@@ -135,7 +143,11 @@ func TestEveryViewReads(t *testing.T) {
 		"selects": {"selector_uid", "uid"},
 		"refs":    {"uid", "path", "to_group", "to_kind", "to_namespace", "to_name", "key", "optional", "to_uid", "to_listed"},
 		"deleted_objects": {"uid", "api_version", "api_group", "version", "kind", "namespace", "name",
-			"owner_uid", "node_name", "created_at", "seq", "deleted_at", "relisted", "body"},
+			"owner_uid", "node_name", "created_at", "seq", "deleted_at", "relisted", "confirmed_at", "resource_version", "body"},
+		"spec_changes": {"uid", "seq", "at", "relisted", "op", "api_group", "kind", "namespace",
+			"name", "resource_version", "changes", "truncated", "last_body"},
+		"crash_loop_onsets": {"pod_uid", "name", "seq", "at", "resource_version"},
+		"related":           {"uid", "relation", "related_uid"},
 	} {
 		res := query(t, s, `SELECT * FROM `+view)
 		assert.Equal(t, columns, res.Columns, view)
@@ -243,6 +255,16 @@ func TestQuantityOnAQueryConnection(t *testing.T) {
 		quantity(x'3130'), quantity('1e-999999999'), quantity(replace(hex(zeroblob(8000000)), '0', '9'))`)
 
 	assert.Equal(t, [][]any{{0.25, 3.0, 1.5, nil, nil, nil, nil, nil}}, res.Rows)
+}
+
+func TestAPIGroupOnAQueryConnection(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+
+	res := query(t, s, `SELECT api_group('apps/v1'), api_group('v1'), api_group(NULL), api_group(3)`)
+
+	assert.Equal(t, [][]any{{"apps", "", nil, nil}}, res.Rows)
 }
 
 // requestsPerNode is the note's example (docs/notes/kubequery.md), as the model would send it.
@@ -1116,7 +1138,6 @@ func TestTheRefsViewSaysWhenItCannotTell(t *testing.T) {
 
 	ctx := context.Background()
 	s := newTestStore(t)
-	secretKind := Kind{APIVersion: "v1", Kind: "Secret", Resource: "secrets"}
 	require.NoError(t, s.SyncKinds(ctx, []KindRow{podRow,
 		{APIVersion: "v1", Kind: "Secret", Resource: "secrets", Scope: ScopeNamespaced}}, true, 1))
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, obj(map[string]any{"apiVersion": "v1", "kind": "Pod",
@@ -1157,7 +1178,6 @@ func syntheticCache(b *testing.B) *Store {
 	ctx := context.Background()
 	s := newTestStore(b)
 
-	secretKind := Kind{APIVersion: "v1", Kind: "Secret", Resource: "secrets"}
 	kinds := []Kind{podKind, configMapKind, secretKind, serviceKind, deploymentKind}
 	var rows []KindRow
 	for _, k := range kinds {
@@ -1311,4 +1331,549 @@ func TestTheCrashLoopExampleFindsTheFirstLoopSeen(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, [][]any{{"prod", "api-0", "app", int64(3000)}}, query(t, s, crashLoopSeen).Rows)
+}
+
+func TestTheSpecChangesView(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	changedDeployment(t, s, "live")
+	changedDeployment(t, s, "gone")
+	deleteDeployment(t, s, "gone")
+	applyAll(t, s, configMapKind, settings("1", "info"))
+	require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Deleted, settings("1", "info")))
+	applyAll(t, s, podKind, owned(podKind, "pod", "api-0", "rs"))
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Deleted, owned(podKind, "pod", "api-0", "rs")))
+
+	res := query(t, s, `SELECT uid, op, api_group, kind, namespace, name, changes IS NOT NULL, truncated,
+		last_body ->> '$.data.level', seq = (SELECT seq FROM deleted_objects d WHERE d.uid = spec_changes.uid)
+		FROM spec_changes ORDER BY uid, op DESC`)
+	assert.Equal(t, [][]any{
+		{"cm", "delete", "", "ConfigMap", "shop", "settings", int64(0), nil, "info", int64(1)},
+		{"gone", "update", "apps", "Deployment", "shop", "api", int64(1), int64(0), nil, int64(0)},
+		{"gone", "delete", "apps", "Deployment", "shop", "api", int64(0), nil, nil, int64(1)},
+		{"live", "update", "apps", "Deployment", "shop", "api", int64(1), int64(0), nil, nil},
+	}, res.Rows, "a controlled Pod's delete is not a row")
+
+	// A top-level delete whose body the budget dropped is still a row.
+	_, err := db(t, s).ExecContext(ctx, `UPDATE deleted_objects SET raw_json = NULL WHERE uid = 'cm'`)
+	require.NoError(t, err)
+	res = query(t, s, `SELECT uid, op, seq IS NOT NULL, last_body FROM spec_changes WHERE uid = 'cm'`)
+	assert.Equal(t, [][]any{{"cm", "delete", int64(1), nil}}, res.Rows)
+
+	// A top-level object a relist found missing left the cache; the cluster may still have it.
+	other := settings("1", "info")
+	other.SetUID("other-cm")
+	other.SetName("other")
+	applyAll(t, s, configMapKind, other)
+	relist(t, s, configMapKind)
+	res = query(t, s, `SELECT op, relisted FROM spec_changes WHERE uid = 'other-cm'`)
+	assert.Equal(t, [][]any{{"left-cache", int64(1)}}, res.Rows)
+
+	// The watch's delete then confirms the cluster deleted it, and the row stays relisted: the
+	// cache saw it gone after a gap, so its order against another change is unknown.
+	require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Deleted, other))
+	res = query(t, s, `SELECT op, relisted FROM spec_changes WHERE uid = 'other-cm'`)
+	assert.Equal(t, [][]any{{"delete", int64(1)}}, res.Rows)
+}
+
+// suspectsPod is the Pod of suspectsCache: api-1's, on node-1, mounting the ConfigMap settings,
+// its container in state.
+func suspectsPod(rv string, state map[string]any) *unstructured.Unstructured {
+	return obj(map[string]any{
+		"apiVersion": "v1", "kind": "Pod",
+		"metadata": map[string]any{
+			"uid": "pod", "name": "api-1-x", "namespace": "shop", "resourceVersion": rv,
+			"labels": map[string]any{"app": "api"},
+			"ownerReferences": []any{map[string]any{
+				"apiVersion": "apps/v1", "kind": "ReplicaSet", "name": "api-1", "uid": "rs", "controller": true,
+			}},
+		},
+		"spec": map[string]any{
+			"nodeName":   "node-1",
+			"containers": []any{map[string]any{"name": "app", "image": "shop/api:1"}},
+			"volumes":    []any{map[string]any{"name": "cfg", "configMap": map[string]any{"name": "settings"}}},
+		},
+		"status": map[string]any{"phase": "Running", "containerStatuses": []any{map[string]any{
+			"name": "app", "ready": false, "restartCount": int64(1), "state": state,
+		}}},
+	})
+}
+
+// appStatus is the status of a suspectsPod's container.
+func appStatus(pod *unstructured.Unstructured) map[string]any {
+	return pod.Object["status"].(map[string]any)["containerStatuses"].([]any)[0].(map[string]any)
+}
+
+// backingOff is the state of a container in a crash loop.
+func backingOff() map[string]any {
+	return map[string]any{"waiting": map[string]any{"reason": "CrashLoopBackOff"}}
+}
+
+// workload is a Deployment, or a ReplicaSet owned by owner, whose template mounts settings.
+func workload(k Kind, uid, name, owner, rv string, replicas int64) *unstructured.Unstructured {
+	meta := map[string]any{"uid": uid, "name": name, "namespace": "shop", "resourceVersion": rv}
+	if owner != "" {
+		meta["ownerReferences"] = []any{map[string]any{
+			"apiVersion": "apps/v1", "kind": "Deployment", "name": "api", "uid": owner, "controller": true,
+		}}
+	}
+	return obj(map[string]any{
+		"apiVersion": k.APIVersion, "kind": k.Kind, "metadata": meta,
+		"spec": map[string]any{
+			"replicas": replicas,
+			"selector": map[string]any{"matchLabels": map[string]any{"app": "api"}},
+			"template": map[string]any{"spec": map[string]any{
+				"containers": []any{map[string]any{"name": "app", "image": "shop/api:1"}},
+				"volumes":    []any{map[string]any{"name": "cfg", "configMap": map[string]any{"name": "settings"}}},
+			}},
+		},
+	})
+}
+
+// node is the Node node-1, labelled zone.
+func node(rv, zone string) *unstructured.Unstructured {
+	return obj(map[string]any{
+		"apiVersion": "v1", "kind": "Node",
+		"metadata": map[string]any{"uid": "node", "name": "node-1", "resourceVersion": rv,
+			"labels": map[string]any{"zone": zone}},
+	})
+}
+
+// shopService is the Service svc of suspectsCache, selecting by selector.
+func shopService(rv string, selector map[string]any) *unstructured.Unstructured {
+	svc := service("svc", rv, selector)
+	svc.SetNamespace("shop")
+	return svc
+}
+
+// suspectsCache holds a Deployment that owns a ReplicaSet that owns a Pod on node-1, each
+// naming the ConfigMap settings, and a Service selecting the Pod.
+func suspectsCache(t *testing.T) *Store {
+	t.Helper()
+	ctx := context.Background()
+	s := newTestStore(t)
+	require.NoError(t, s.SyncKinds(ctx, []KindRow{
+		podRow, deploymentRow,
+		{APIVersion: "apps/v1", Kind: "ReplicaSet", Resource: "replicasets", Scope: ScopeNamespaced},
+		{APIVersion: "v1", Kind: "ConfigMap", Resource: "configmaps", Scope: ScopeNamespaced},
+		{APIVersion: "v1", Kind: "Service", Resource: "services", Scope: ScopeNamespaced},
+		{APIVersion: "v1", Kind: "Node", Resource: "nodes", Scope: ScopeCluster},
+	}, true, 1))
+	require.NoError(t, s.ApplyChange(ctx, nodeKind, watch.Added, node("1", "a")))
+	require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Added, settings("1", "info")))
+	require.NoError(t, s.ApplyChange(ctx, deploymentKind, watch.Added, workload(deploymentKind, "dep", "api", "", "1", 2)))
+	require.NoError(t, s.ApplyChange(ctx, replicaSetKind, watch.Added, workload(replicaSetKind, "rs", "api-1", "dep", "1", 2)))
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added,
+		suspectsPod("1", map[string]any{"running": map[string]any{}})))
+	require.NoError(t, s.ApplyChange(ctx, serviceKind, watch.Added, shopService("1", map[string]any{"app": "api"})))
+	return s
+}
+
+// relatedOf is the related view's rows for uid, as relation and related_uid, in order.
+func relatedOf(t *testing.T, s *Store, uid string) [][]any {
+	t.Helper()
+	return query(t, s, `SELECT relation, related_uid FROM related WHERE uid = '`+uid+`'
+		ORDER BY relation, related_uid`).Rows
+}
+
+func TestTheRelatedViewOfALivePod(t *testing.T) {
+	t.Parallel()
+	s := suspectsCache(t)
+
+	assert.Equal(t, [][]any{
+		{"node", "node"},
+		{"owner", "dep"},
+		{"owner", "rs"},
+		{"ref", "cm"},
+		{"selector", "dep"},
+		{"selector", "rs"},
+		{"selector", "svc"},
+		{"self", "pod"},
+	}, relatedOf(t, s, "pod"), "settings once, though the Pod and both owners name it")
+}
+
+func TestTheRelatedViewEndsAnOwnerCycle(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+
+	_, err := db(t, s).ExecContext(context.Background(), `
+		INSERT INTO deleted_objects (uid, api_version, kind, namespace, name, owner_uid, created_at, seq, at, relisted)
+		VALUES ('a', 'apps/v1', 'ReplicaSet', 'shop', 'a', 'b', 0, 1, 0, 0),
+		       ('b', 'apps/v1', 'ReplicaSet', 'shop', 'b', 'a', 0, 2, 0, 0);
+		INSERT INTO owner_refs (child_uid, owner_uid, is_controller) VALUES ('a', 'b', 1), ('b', 'a', 1)`)
+	require.NoError(t, err)
+
+	assert.Equal(t, [][]any{{"owner", "a"}, {"owner", "b"}, {"self", "a"}}, relatedOf(t, s, "a"))
+	assert.Equal(t, [][]any{{int64(8)}}, query(t, s, `SELECT max(depth) FROM owner_chain WHERE uid = 'a'`).Rows)
+}
+
+func TestTheRelatedViewMatchesADeletedReferenceByName(t *testing.T) {
+	t.Parallel()
+	s := suspectsCache(t)
+	ctx := context.Background()
+
+	require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Deleted, settings("2", "info")))
+	// Another group's object of the same kind and name is not the one the Pod names.
+	_, err := db(t, s).ExecContext(ctx, `
+		INSERT INTO deleted_objects (uid, api_version, kind, namespace, name, created_at, seq, at, relisted)
+		VALUES ('other', 'example.com/v1', 'ConfigMap', 'shop', 'settings', 0, 99, 0, 0)`)
+	require.NoError(t, err)
+
+	rows := relatedOf(t, s, "pod")
+	assert.Contains(t, rows, []any{"ref-by-name", "cm"})
+	assert.NotContains(t, rows, []any{"ref-by-name", "other"})
+	assert.NotContains(t, rows, []any{"ref", "cm"}, "the ConfigMap is not live")
+}
+
+func TestTheRelatedViewOfADeletedPod(t *testing.T) {
+	t.Parallel()
+	s := suspectsCache(t)
+	ctx := context.Background()
+
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Deleted, suspectsPod("2", map[string]any{})))
+	require.NoError(t, s.ApplyChange(ctx, replicaSetKind, watch.Deleted, workload(replicaSetKind, "rs", "api-1", "dep", "2", 2)))
+
+	assert.Equal(t, [][]any{
+		{"node-by-name", "node"},
+		{"owner", "dep"},
+		{"owner", "rs"},
+		{"ref", "cm"},
+		{"self", "pod"},
+	}, relatedOf(t, s, "pod"), "the Deployment's template names the ConfigMap")
+
+	// With the ReplicaSet's row gone with what it kept, as the janitor trims one, the chain ends
+	// there, and the Pod keeps what it named.
+	_, err := db(t, s).ExecContext(ctx, `DELETE FROM deleted_objects WHERE uid = 'rs'`)
+	require.NoError(t, err)
+	require.NoError(t, openFileOf(t, s).set.InTx(ctx, func(st stmts) error {
+		return deleteKeptRows(ctx, st, []string{"rs"})
+	}))
+	assert.Equal(t, [][]any{{"node-by-name", "node"}, {"ref", "cm"}, {"self", "pod"}}, relatedOf(t, s, "pod"))
+}
+
+// nodeAt is the Node node-1 under uid, created at created.
+func nodeAt(uid string, created time.Time) *unstructured.Unstructured {
+	u := node("1", "a")
+	u.SetUID(types.UID(uid))
+	u.SetCreationTimestamp(metav1.NewTime(created))
+	return u
+}
+
+// A deleted Pod's node is the Node of its node name whose life overlaps its own: one created
+// under that name after the Pod went is not it. Two that overlap are each a candidate.
+func TestTheRelatedViewMatchesADeletedPodsNodeByItsLife(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	start := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	ms := func(d time.Duration) int64 { return start.Add(d).UnixMilli() }
+
+	for name, c := range map[string]struct {
+		oldGone, podGone, newCreated time.Duration
+		want                         [][]any
+	}{
+		"a Node of the name created after the Pod went": {
+			oldGone: 2 * time.Hour, podGone: 3 * time.Hour, newCreated: 4 * time.Hour,
+			want: [][]any{{"node-by-name", "node"}, {"self", "pod"}},
+		},
+		"two Nodes of the name while the Pod lived": {
+			oldGone: 2 * time.Hour, podGone: 3 * time.Hour, newCreated: 150 * time.Minute,
+			want: [][]any{{"node-by-name", "node"}, {"node-by-name", "node-new"}, {"self", "pod"}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := suspectsCache(t)
+			f := openFileOf(t, s)
+			require.NoError(t, s.ApplyChange(ctx, nodeKind, watch.Modified, nodeAt("node", start)))
+			pod := suspectsPod("2", map[string]any{})
+			pod.SetOwnerReferences(nil)
+			pod.SetCreationTimestamp(metav1.NewTime(start.Add(time.Hour)))
+			require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, pod))
+
+			f.now = func() int64 { return ms(c.oldGone) }
+			require.NoError(t, s.ApplyChange(ctx, nodeKind, watch.Deleted, nodeAt("node", start)))
+			f.now = func() int64 { return ms(c.podGone) }
+			require.NoError(t, s.ApplyChange(ctx, podKind, watch.Deleted, pod))
+			require.NoError(t, s.ApplyChange(ctx, nodeKind, watch.Added, nodeAt("node-new", start.Add(c.newCreated))))
+
+			got := relatedOf(t, s, "pod")
+			assert.Equal(t, c.want, slices.DeleteFunc(got, func(r []any) bool { return r[0] == "ref" }))
+		})
+	}
+}
+
+// A live object's owners are every ownerReference it holds, not its controller alone, a deleted
+// one's included.
+func TestTheRelatedViewFollowsAnOwnerThatIsNotTheController(t *testing.T) {
+	t.Parallel()
+	s := suspectsCache(t)
+	ctx := context.Background()
+
+	require.NoError(t, s.ApplyChange(ctx, deploymentKind, watch.Added, workload(deploymentKind, "dep-2", "api-2", "", "1", 1)))
+	pod := suspectsPod("2", map[string]any{})
+	pod.SetOwnerReferences(append(pod.GetOwnerReferences(), metav1.OwnerReference{
+		APIVersion: "apps/v1", Kind: "Deployment", Name: "api-2", UID: "dep-2",
+	}))
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, pod))
+
+	assert.Contains(t, relatedOf(t, s, "pod"), []any{"owner", "dep-2"})
+
+	// Deleted, it stays the Pod's owner while the Pod names it.
+	require.NoError(t, s.ApplyChange(ctx, deploymentKind, watch.Deleted, workload(deploymentKind, "dep-2", "api-2", "", "2", 1)))
+	assert.Contains(t, relatedOf(t, s, "pod"), []any{"owner", "dep-2"})
+}
+
+// A Node's life and a Pod's are read by what the cache saw: a life it saw end ends then, one a
+// relist pruned has no known end, and one the watch then confirmed ended by the confirmation.
+// Only a live Pod and a live Node are each other's node: a Node a relist pruned may have gone
+// before the Pod was created, while the cache was not watching.
+func TestTheRelatedViewReadsALifeByWhatTheCacheSaw(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	start := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	at := func(minutes int) time.Time { return start.Add(time.Duration(minutes) * time.Minute) }
+	writePodCreatedAt := func(t *testing.T, s *Store, minutes int) {
+		t.Helper()
+		pod := suspectsPod("2", map[string]any{})
+		pod.SetCreationTimestamp(metav1.NewTime(at(minutes)))
+		require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, pod))
+	}
+
+	for name, c := range map[string]struct {
+		build func(t *testing.T, s *Store, now func(minutes int))
+		want  []any
+	}{
+		"a Node pruned, then a Pod created on its name": {
+			build: func(t *testing.T, s *Store, now func(int)) {
+				now(20)
+				relist(t, s, nodeKind)
+				writePodCreatedAt(t, s, 35)
+			},
+			want: []any{"node-by-name", "node"},
+		},
+		"a Node pruned, a Pod created on its name, then the prune confirmed": {
+			build: func(t *testing.T, s *Store, now func(int)) {
+				now(20)
+				relist(t, s, nodeKind)
+				writePodCreatedAt(t, s, 35)
+				now(50)
+				require.NoError(t, s.ApplyChange(ctx, nodeKind, watch.Deleted, node("2", "a")))
+			},
+			want: []any{"node-by-name", "node"},
+		},
+		"a live Pod's Node pruned after the Pod was created": {
+			build: func(t *testing.T, s *Store, now func(int)) {
+				writePodCreatedAt(t, s, 10)
+				now(20)
+				relist(t, s, nodeKind)
+			},
+			want: []any{"node-by-name", "node"},
+		},
+		"a Pod pruned, then the only Node of its name created": {
+			build: func(t *testing.T, s *Store, now func(int)) {
+				now(10)
+				require.NoError(t, s.ApplyChange(ctx, nodeKind, watch.Deleted, node("2", "a")))
+				_, err := db(t, s).ExecContext(ctx, `DELETE FROM deleted_objects WHERE uid = 'node'`)
+				require.NoError(t, err)
+				now(20)
+				relist(t, s, podKind)
+				require.NoError(t, s.ApplyChange(ctx, nodeKind, watch.Added, nodeAt("node-new", at(30))))
+			},
+			want: []any{"node-by-name", "node-new"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := suspectsCache(t)
+			f := openFileOf(t, s)
+			c.build(t, s, func(minutes int) {
+				f.now = func() int64 { return at(minutes).UnixMilli() }
+			})
+
+			rows := relatedOf(t, s, "pod")
+			assert.Contains(t, rows, c.want)
+			for _, row := range rows {
+				if row[0] == "node" || row[0] == "node-by-name" {
+					assert.Equal(t, c.want, row)
+				}
+			}
+		})
+	}
+}
+
+// crashLoop writes the suspects Pod into a crash loop.
+func crashLoop(t *testing.T, s *Store, rv string) {
+	t.Helper()
+	require.NoError(t, s.ApplyChange(context.Background(), podKind, watch.Modified, suspectsPod(rv, backingOff())))
+}
+
+// crashedAfter writes the suspects Pod back in its crash loop after its restarts-th restart,
+// the last instance having run for ran by the kubelet's clock.
+func crashedAfter(t *testing.T, s *Store, rv string, restarts int64, ran time.Duration) {
+	t.Helper()
+	pod := suspectsPod(rv, backingOff())
+	status := appStatus(pod)
+	status["restartCount"] = restarts
+	finished := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	status["lastState"] = map[string]any{"terminated": map[string]any{
+		"reason": "Error", "exitCode": int64(1),
+		"startedAt":  finished.Add(-ran).Format(time.RFC3339),
+		"finishedAt": finished.Format(time.RFC3339),
+	}}
+	require.NoError(t, s.ApplyChange(context.Background(), podKind, watch.Modified, pod))
+}
+
+// onsetOf is the seq crash_loop_onsets gives the suspects Pod's container, nil for none.
+func onsetOf(t *testing.T, s *Store) any {
+	t.Helper()
+	rows := query(t, s, `SELECT seq FROM crash_loop_onsets WHERE pod_uid = 'pod' AND name = 'app'`).Rows
+	if len(rows) == 0 {
+		return nil
+	}
+	require.Len(t, rows, 1)
+	return rows[0][0]
+}
+
+// lastBackOff is the seq of the suspects Pod container's newest CrashLoopBackOff row.
+func lastBackOff(t *testing.T, s *Store) any {
+	t.Helper()
+	return query(t, s, `SELECT max(seq) FROM container_status_history
+		WHERE pod_uid = 'pod' AND name = 'app' AND reason = 'CrashLoopBackOff'`).Rows[0][0]
+}
+
+// A loop begins at the first back-off row after the latest run of ten minutes, which the
+// kubelet's own times for the last instance say. The cache's times say nothing of it: a ready
+// change splits one run into rows, and a gap in what the cache saw is no run at all.
+func TestTheCrashLoopOnsetsView(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	running := func(rv string, ready bool) *unstructured.Unstructured {
+		pod := suspectsPod(rv, map[string]any{"running": map[string]any{}})
+		status := appStatus(pod)
+		status["containerID"] = "containerd://b"
+		status["ready"] = ready
+		return pod
+	}
+
+	t.Run("a container that never backed off has none", func(t *testing.T) {
+		t.Parallel()
+		s := suspectsCache(t)
+		assert.Nil(t, onsetOf(t, s))
+	})
+
+	t.Run("a loop begins at its first back-off row", func(t *testing.T) {
+		t.Parallel()
+		s := suspectsCache(t)
+		crashLoop(t, s, "2")
+		first := lastBackOff(t, s)
+		crashedAfter(t, s, "3", 2, time.Minute)
+		crashedAfter(t, s, "4", 3, time.Minute)
+		assert.Equal(t, first, onsetOf(t, s))
+	})
+
+	t.Run("an earlier loop does not set it", func(t *testing.T) {
+		t.Parallel()
+		s := suspectsCache(t)
+		crashLoop(t, s, "2")
+		require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, running("3", true)))
+		crashedAfter(t, s, "4", 2, time.Hour)
+		assert.Equal(t, lastBackOff(t, s), onsetOf(t, s))
+	})
+
+	for name, c := range map[string]struct {
+		ran     time.Duration
+		newLoop bool
+	}{
+		"a run under ten minutes keeps the loop":           {9 * time.Minute, false},
+		"a run of ten minutes starts a new loop":           {10 * time.Minute, true},
+		"a run past ten minutes that turned ready halfway": {12 * time.Minute, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := suspectsCache(t)
+			crashLoop(t, s, "2")
+			first := lastBackOff(t, s)
+			require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, running("3", false)))
+			require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, running("4", true)))
+			crashedAfter(t, s, "5", 2, c.ran)
+
+			want := first
+			if c.newLoop {
+				want = lastBackOff(t, s)
+			}
+			assert.Equal(t, want, onsetOf(t, s))
+		})
+	}
+
+	t.Run("a gap in what the cache saw is no run", func(t *testing.T) {
+		t.Parallel()
+		s := suspectsCache(t)
+		clock := time.Now().UnixMilli()
+		openFileOf(t, s).now = func() int64 { return clock }
+		crashLoop(t, s, "2")
+		first := lastBackOff(t, s)
+		require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, running("3", true)))
+		// The container crashed a minute in; the cache saw nothing for twenty.
+		clock += (20 * time.Minute).Milliseconds()
+		crashedAfter(t, s, "4", 2, time.Minute)
+		assert.Equal(t, first, onsetOf(t, s))
+	})
+
+	t.Run("a container that ran ten minutes since its loop has none", func(t *testing.T) {
+		t.Parallel()
+		s := suspectsCache(t)
+		crashLoop(t, s, "2")
+		running := running("3", true)
+		status := appStatus(running)
+		status["restartCount"] = int64(2)
+		status["lastState"] = map[string]any{"terminated": map[string]any{
+			"startedAt": "2026-11-01T11:00:00Z", "finishedAt": "2026-11-01T12:00:00Z",
+		}}
+		require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, running))
+		assert.Nil(t, onsetOf(t, s))
+	})
+}
+
+// related reaches each table by its index, so its cost is the rows it returns, and so does a
+// read of an object's changes by uid. An onset is read off the container history's index. The
+// age limit is a range of its index.
+func TestTheViewsForACauseUseTheirIndexes(t *testing.T) {
+	t.Parallel()
+	s := suspectsCache(t)
+	conn := queryConnOf(t, s)
+
+	for _, line := range planDetails(t, conn, `SELECT * FROM related WHERE uid = 'pod'`) {
+		for _, table := range []string{"objects", "deleted_objects", "refs", "selectors", "labels"} {
+			assert.NotRegexp(t, `^SCAN (main\.)?`+table+`\b`, line)
+		}
+		assert.NotRegexp(t, `^SCAN (o|p|d|r|n|s|l|k)\b`, line)
+	}
+	assert.Contains(t, planDetails(t, conn, `SELECT * FROM spec_changes
+		WHERE uid IN (SELECT related_uid FROM related WHERE uid = 'pod')`),
+		"SEARCH c USING INDEX spec_changes_uid_seq (uid=?)")
+	assert.Contains(t, planDetails(t, conn, `SELECT * FROM crash_loop_onsets WHERE pod_uid = 'pod' AND name = 'app'`),
+		"SEARCH h USING INDEX container_status_history_pod_name_seq (pod_uid=? AND name=?)")
+	assert.Contains(t, queryPlan(t, s, statements[stmtTrimSpecChangesByAge].Text, 1),
+		"SEARCH spec_changes USING INDEX spec_changes_at (at<?)")
+}
+
+// The cache writes each kind's stream as it comes, so seq can put a cause after the failure it
+// caused. On an etcd-backed server the resourceVersions of two kinds share one counter, and give
+// the server's order: here a ConfigMap change the cache saw after a crash loop's onset was
+// written by the server before it.
+func TestResourceVersionsOrderAChangeAndAnOnsetAcrossKinds(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := suspectsCache(t)
+
+	crashLoop(t, s, "110")
+	require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Modified, settings("105", "debug")))
+
+	res := query(t, s, `SELECT c.name, c.seq > o.seq AS seen_after
+		FROM spec_changes c, crash_loop_onsets o
+		WHERE o.pod_uid = 'pod' AND c.namespace = 'shop'
+		  AND CAST(c.resource_version AS INTEGER) < CAST(o.resource_version AS INTEGER)`)
+	assert.Equal(t, [][]any{{"settings", int64(1)}}, res.Rows)
 }

@@ -29,6 +29,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/safe"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster/clustertest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
@@ -256,6 +257,58 @@ func TestEveryTextCellIsRedacted(t *testing.T) {
 		rowOf(t, jwt, pod, configMap))
 }
 
+// A credential in a spec change reaches the model by no query: the rows a real store answers,
+// run through the tool, hold neither value, whole or picked out of an entry, nor in a path,
+// where a key that reads as a credential's line alone is no longer at a line's start.
+func TestASpecChangesCredentialsReachNoAnswer(t *testing.T) {
+	store := clustertest.NewStore(t)
+	for _, password := range []string{"alpha", "bravo"} {
+		store.Apply(t, map[string]any{
+			"apiVersion": "apps/v1", "kind": "Deployment",
+			"metadata": map[string]any{"uid": "dep", "name": "api", "namespace": "shop"},
+			"spec": map[string]any{"template": map[string]any{"spec": map[string]any{
+				"containers": []any{map[string]any{"name": "app", "env": []any{
+					map[string]any{"name": "DB_PASSWORD", "value": password},
+				}}},
+			}}},
+		})
+		store.Apply(t, map[string]any{
+			"apiVersion": "v1", "kind": "ConfigMap",
+			"metadata": map[string]any{"uid": "cm", "name": "settings", "namespace": "shop",
+				"annotations": map[string]any{"password: " + password: "set"}},
+			"data": map[string]any{"password": password},
+		})
+		store.Apply(t, map[string]any{
+			"apiVersion": "v1", "kind": "Secret",
+			"metadata": map[string]any{"uid": "secret", "name": "db", "namespace": "shop"},
+			"data":     map[string]any{"password": base64.StdEncoding.EncodeToString([]byte(password))},
+		})
+	}
+
+	for _, sql := range []string{
+		`SELECT kind, changes FROM spec_changes`,
+		`SELECT kind, changes ->> '$[0].new' FROM spec_changes`,
+	} {
+		var res cluster.ClusterCachedDataQueryResult
+		require.NoError(t, store.Read(t.Context(), func(q cluster.OwnQuery) error {
+			var err error
+			res, err = q(sql, 10, tools.FileLimit)
+			return err
+		}))
+		require.Len(t, res.Rows, 3, sql)
+		raw, err := json.Marshal(map[string]string{"sql": sql})
+		require.NoError(t, err)
+
+		text, isError := run(t, watching(res.Columns, res.Rows...), string(raw))
+
+		require.False(t, isError, text)
+		for _, value := range []string{"alpha", "bravo", "YWxwaGE", "YnJhdm8"} {
+			assert.NotContains(t, text, value, sql)
+		}
+		assert.Contains(t, text, safe.Redacted, sql)
+	}
+}
+
 // chatDir is a chat's directory at a path of the test's.
 type chatDir string
 
@@ -355,7 +408,7 @@ func TestARenderStopsAtTheDeadline(t *testing.T) {
 // model is told of and cannot read costs it a failed call.
 func TestTheSectionListsTheBuiltViews(t *testing.T) {
 	section := New(nil).Prompt()
-	for _, view := range []string{"objects:", "deleted_objects:", "labels, annotations:", "owners:", "ancestors:", "events:", "phase_history:", "conditions:", "condition_history:", "container_status_history:", "kinds:", "containers:", "selects:", "refs:", "events_fts", "changed_at", "quantity("} {
+	for _, view := range []string{"objects:", "deleted_objects:", "spec_changes:", "crash_loop_onsets:", "labels, annotations:", "owners:", "ancestors:", "events:", "phase_history:", "conditions:", "condition_history:", "container_status_history:", "kinds:", "containers:", "selects:", "refs:", "related:", "events_fts", "changed_at", "quantity("} {
 		assert.Contains(t, section, view)
 	}
 	assert.NotContains(t, section, "label_selector")

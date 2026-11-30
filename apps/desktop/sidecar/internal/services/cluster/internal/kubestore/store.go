@@ -217,6 +217,9 @@ type writeStamp struct {
 	wall int64
 	// seq is the position a reader resumes from.
 	seq int64
+	// relisted says the transaction is a relist's page, whose changes happened at some time
+	// since the kind's last list.
+	relisted bool
 }
 
 // writeStamp takes this transaction's pair. The counter read is a write, so it must run
@@ -469,7 +472,7 @@ func (s *Store) ApplyChange(ctx context.Context, k Kind, t watch.EventType, u *u
 					_, err = st.Exec(ctx, stmtDeleteEvent, uid)
 				}
 			} else {
-				err = deleteObjectRow(ctx, st, uid, stamp)
+				err = deleteObjectRow(ctx, st, uid, u.GetResourceVersion(), stamp)
 			}
 		} else if k.isCoreEvents() {
 			err = f.writeEvent(ctx, st, u, stamp)
@@ -702,6 +705,7 @@ func (r *ReplaceSession) WritePage(ctx context.Context, items []*unstructured.Un
 		if err != nil {
 			return err
 		}
+		stamp.relisted = true
 		for _, u := range items {
 			var err error
 			if r.kind.isCoreEvents() {

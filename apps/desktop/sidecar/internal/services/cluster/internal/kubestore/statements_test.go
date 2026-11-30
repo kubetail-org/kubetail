@@ -37,14 +37,19 @@ import (
 func TestEveryStatementDeclaresWhatItDoes(t *testing.T) {
 	t.Parallel()
 
+	// Reads the writer runs inside its own transaction, each with its reason.
+	onWriter := map[stmtID]string{
+		stmtStoredBodyOfChangedSpec: "it must see the row the same transaction is about to replace",
+	}
+
 	require.Len(t, statements, numStmts)
-	for _, st := range statements {
+	for id, st := range statements {
 		text := strings.TrimSpace(st.Text)
 		// WITH counts: a read written as a CTE is still a read, and misfiling one as a
 		// write would prepare it on the writer alone and queue it behind the single
 		// write connection — the queuing the reader pool exists to prevent.
 		want := sqlstmt.Writer
-		if strings.HasPrefix(text, "SELECT") || strings.HasPrefix(text, "WITH") {
+		if _, ok := onWriter[stmtID(id)]; !ok && (strings.HasPrefix(text, "SELECT") || strings.HasPrefix(text, "WITH")) {
 			want = sqlstmt.Reader
 		}
 		assert.Equal(t, want, st.On, "declaration disagrees with the text: %s", text)

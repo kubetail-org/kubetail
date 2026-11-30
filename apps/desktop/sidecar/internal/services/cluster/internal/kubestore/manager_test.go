@@ -1064,6 +1064,7 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 			name TEXT, resource_version TEXT, generation INT, created_at INT, updated_at INT,
 			phase TEXT, ready_count INT, total_count INT, restart_count INT, node_name TEXT,
 			write_seq INT, changed_at INT, writer_version INT, body_hash BLOB, owner_uid TEXT,
+			spec_hash BLOB,
 			raw_json BLOB);
 		CREATE TABLE owner_refs(child_uid TEXT, owner_uid TEXT, is_controller INT,
 			PRIMARY KEY(child_uid, owner_uid));
@@ -1081,15 +1082,18 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 		CREATE TABLE conditions(uid TEXT, type TEXT, status TEXT, reason TEXT, transitioned_at INT,
 			PRIMARY KEY(uid, type));
 		CREATE TABLE condition_history(uid TEXT, type TEXT, seq INT, at INT, status TEXT,
-			reason TEXT, removed INT);
+			reason TEXT, removed INT, resource_version TEXT);
 		CREATE TABLE container_status_history(pod_uid TEXT, name TEXT, seq INT, at INT,
 			state TEXT, reason TEXT, exit_code INT, ready INT, restarts INT, last_reason TEXT,
-			last_exit_code INT, running_image TEXT, image_id TEXT, container_id TEXT);
-		CREATE TABLE phase_history(uid TEXT, seq INT, at INT, phase TEXT);
+			last_exit_code INT, last_started_at INT, last_finished_at INT, running_image TEXT, image_id TEXT,
+			container_id TEXT, resource_version TEXT);
+		CREATE TABLE phase_history(uid TEXT, seq INT, at INT, phase TEXT, resource_version TEXT);
+		CREATE TABLE spec_changes(uid TEXT, seq INT, at INT, relisted INT,
+			changes TEXT, truncated INT, resource_version TEXT);
 		CREATE TABLE deletes(seq INT, api_version TEXT, kind TEXT, uid TEXT, at INT);
 		CREATE TABLE deleted_objects(uid TEXT PRIMARY KEY, api_version TEXT, kind TEXT,
 			namespace TEXT, name TEXT, owner_uid TEXT, node_name TEXT, created_at INT, seq INT,
-			at INT, relisted INT, raw_json BLOB);
+			at INT, relisted INT, confirmed_at INT, resource_version TEXT, raw_json BLOB);
 		CREATE TABLE events(uid TEXT PRIMARY KEY, involved_uid TEXT, involved_kind TEXT,
 			involved_ns TEXT, involved_name TEXT, type TEXT, reason TEXT, message TEXT,
 			first_seen INT, last_seen INT, count INT, raw_json BLOB, updated_at INT,

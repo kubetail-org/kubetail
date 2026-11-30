@@ -57,6 +57,10 @@ type objectRow struct {
 	// bodyHash is RawJSON's SHA-256, fingerprints included: what a write compares with the
 	// stored body's.
 	bodyHash []byte
+	// specHash is the SHA-256 of RawJSON's tracked part, nil for a kind that is not tracked.
+	specHash []byte
+	// secret says the body is a core Secret, whose values the cache does not store.
+	secret bool
 	// Referring says the body's kind can make references, which are written with it.
 	Referring bool
 	Refs      []refRow
@@ -94,7 +98,8 @@ func projectObject(u *unstructured.Unstructured, fingerprinter *Fingerprinter) (
 	// Every side table read from the body is read from the sanitized copy: a table a query
 	// reads must never hold what redaction removed.
 	sanitized := sanitize(u, fingerprinter)
-	rawJSON, err := json.Marshal(sanitized.Object)
+	tracked := !untrackedKinds[groupKindOf(u)]
+	rawJSON, specHash, err := marshalBody(sanitized.Object, tracked)
 	if err != nil {
 		return objectRow{}, fmt.Errorf("%w: %w", errUnprojectable, err)
 	}
@@ -110,6 +115,8 @@ func projectObject(u *unstructured.Unstructured, fingerprinter *Fingerprinter) (
 		Generation:      u.GetGeneration(),
 		RawJSON:         rawJSON,
 		bodyHash:        bodyHash[:],
+		specHash:        specHash,
+		secret:          isCoreSecret(u),
 		Labels:          u.GetLabels(),
 		Pod:             isCorePod(u),
 		Containers:      containersOf(sanitized),
@@ -316,6 +323,11 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 	if err := reviveObject(ctx, st, row.UID); err != nil {
 		return err
 	}
+	if row.specHash != nil {
+		if err := recordSpecChange(ctx, st, k, row, stamp); err != nil {
+			return err
+		}
+	}
 	// First: each history compares against the rows the statements below replace.
 	if err := recordHistory(ctx, st, row, stamp); err != nil {
 		return err
@@ -329,7 +341,7 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 		row.ResourceVersion, row.Generation, row.CreatedAt, stamp.at, rawJSON,
 		nullIfEmpty(row.status.Phase), row.status.Ready, row.status.Total,
 		row.status.Restart, nullIfEmpty(row.status.NodeName), stamp.seq, stamp.wall,
-		writerVersion, row.bodyHash, nullIfEmpty(row.OwnerUID),
+		writerVersion, row.bodyHash, nullIfEmpty(row.OwnerUID), row.specHash,
 	)
 	if err != nil {
 		return err
@@ -467,16 +479,17 @@ const deletedBodyMaxBytes = 64 << 10
 // objects delete fires the kind_counts trigger, keeping the per-kind tally exact. A delete of
 // an object the cache does not hold live, such as a replay or one a relist pruned, confirms
 // the prune and touches nothing else: a live child's edge to it is its own.
-func deleteObjectRow(ctx context.Context, st stmts, uid string, stamp writeStamp) error {
+func deleteObjectRow(ctx context.Context, st stmts, uid, resourceVersion string, stamp writeStamp) error {
 	if err := logDeletes(ctx, st, stmtLogDeleteObject, stamp, uid); err != nil {
 		return err
 	}
-	recorded, err := execAffected(ctx, st, stmtRecordDeletedObject, stamp.seq, stamp.wall, uid)
+	rv := nullIfEmpty(resourceVersion)
+	recorded, err := execAffected(ctx, st, stmtRecordDeletedObject, stamp.seq, stamp.wall, rv, uid)
 	if err != nil {
 		return err
 	}
 	if recorded == 0 {
-		_, err = st.Exec(ctx, stmtConfirmDeletedObject, uid)
+		_, err = st.Exec(ctx, stmtConfirmDeletedObject, stamp.wall, rv, uid)
 		return err
 	}
 	for _, c := range cascadeTables {
@@ -499,7 +512,7 @@ func deleteObjectRow(ctx context.Context, st stmts, uid string, stamp writeStamp
 // sweep back on any failure.
 func sweepObjects(ctx context.Context, st stmts, k Kind, mark int64, stamp writeStamp) (int, error) {
 	if _, err := st.Exec(ctx, stmtRecordSweptObjects,
-		stamp.seq, stamp.wall, k.APIVersion, k.Kind, mark); err != nil {
+		stamp.seq, stamp.wall, nil, k.APIVersion, k.Kind, mark); err != nil {
 		return 0, err
 	}
 	if err := logDeletes(ctx, st, stmtLogSweepObjects, stamp, k.APIVersion, k.Kind); err != nil {

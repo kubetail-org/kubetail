@@ -1323,7 +1323,6 @@ func TestOnlyATopLevelObjectKeepsItsBody(t *testing.T) {
 func TestADeletedSecretsBodyIsRedacted(t *testing.T) {
 	t.Parallel()
 
-	secretKind := Kind{APIVersion: "v1", Kind: "Secret", Resource: "secrets"}
 	secret := obj(map[string]any{
 		"apiVersion": "v1", "kind": "Secret",
 		"metadata": map[string]any{"uid": "uid-1", "name": "db", "namespace": "prod", "resourceVersion": "1"},

@@ -136,6 +136,7 @@ var historyColumns = map[string]string{
 	"phase_history":            "uid",
 	"condition_history":        "uid",
 	"container_status_history": "pod_uid",
+	"spec_changes":             "uid",
 }
 
 // linkColumns names each link table's uid column, for rowsByTable.
@@ -772,13 +773,62 @@ func TestAWatchDeleteConfirmsAPrune(t *testing.T) {
 	relist(t, s, podKind)
 	const record = `SELECT seq, at, raw_json FROM deleted_objects WHERE uid = 'uid-1'`
 	const relisted = `SELECT relisted FROM deleted_objects WHERE uid = 'uid-1'`
+	const confirmedAt = `SELECT confirmed_at FROM deleted_objects WHERE uid = 'uid-1'`
 	prunedRecord, prunedHistory := rowsOf(t, s, record), rowsOf(t, s, `SELECT * FROM phase_history ORDER BY seq`)
 	require.Equal(t, 1, countRows(t, s, relisted))
+	require.Equal(t, [][]any{{nil}}, rowsOf(t, s, confirmedAt))
 
+	openFileOf(t, s).now = func() int64 { return 5000 }
 	require.NoError(t, s.ApplyChange(context.Background(), podKind, watch.Deleted, templatePod("v1", "uid-1")))
 
 	assert.Zero(t, countRows(t, s, relisted))
+	assert.Equal(t, [][]any{{int64(5000)}}, rowsOf(t, s, confirmedAt))
 	assert.Equal(t, prunedRecord, rowsOf(t, s, record))
 	assert.Equal(t, prunedHistory, rowsOf(t, s, `SELECT * FROM phase_history ORDER BY seq`))
 	requireHistoryReachable(t, s)
+}
+
+// Each history row carries the resourceVersion of the write that added it, and none when the
+// body had none.
+func TestEachHistoryRowCarriesItsWritesResourceVersion(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	first := podWithStatuses("uid-1", "7", ctr{name: "app", status: waiting("ContainerCreating", 0)})
+	first.Object["status"].(map[string]any)["phase"] = "Pending"
+	first.Object["status"].(map[string]any)["conditions"] = []any{ready("False", "")}
+	second := podWithStatuses("uid-1", "", ctr{name: "app", status: running(true, 0)})
+	second.Object["status"].(map[string]any)["conditions"] = []any{ready("True", "")}
+	applyAll(t, s, podKind, first, second)
+
+	for _, table := range []string{"phase_history", "condition_history", "container_status_history"} {
+		assert.Equal(t, [][]any{{"7"}, {nil}},
+			rowsOf(t, s, `SELECT resource_version FROM `+table+` ORDER BY seq`), table)
+	}
+}
+
+// A watch delete records the delete's resourceVersion, and a prune none, until a watch delete
+// confirms it.
+func TestADeletedObjectCarriesItsDeletesResourceVersion(t *testing.T) {
+	t.Parallel()
+	const rv = `SELECT resource_version FROM deleted_objects WHERE uid = 'uid-1'`
+
+	t.Run("a watch delete", func(t *testing.T) {
+		t.Parallel()
+		s := newTestStore(t)
+		applyAll(t, s, podKind, pod("uid-1", "api", "7"))
+		require.NoError(t, s.ApplyChange(context.Background(), podKind, watch.Deleted, pod("uid-1", "api", "9")))
+		assert.Equal(t, [][]any{{"9"}}, rowsOf(t, s, rv))
+	})
+
+	t.Run("a prune, then its watch delete", func(t *testing.T) {
+		t.Parallel()
+		s := newTestStore(t)
+		applyAll(t, s, podKind, pod("uid-1", "api", "7"))
+		relist(t, s, podKind)
+		assert.Equal(t, [][]any{{nil}}, rowsOf(t, s, rv))
+
+		require.NoError(t, s.ApplyChange(context.Background(), podKind, watch.Deleted, pod("uid-1", "api", "9")))
+		assert.Equal(t, [][]any{{"9"}}, rowsOf(t, s, rv))
+	})
 }
