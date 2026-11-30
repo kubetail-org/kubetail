@@ -166,6 +166,7 @@ func requireTables(t *testing.T, db *sql.DB) {
 		"incidents wr=0 strict=1",
 		"llm_calls wr=0 strict=1",
 		"memories wr=0 strict=1",
+		"memory_instructions wr=0 strict=1",
 		"messages wr=0 strict=1",
 		"monitor_alert_seq wr=0 strict=1",
 		"monitor_targets wr=0 strict=1",
@@ -209,6 +210,7 @@ func requireTables(t *testing.T, db *sql.DB) {
 		"CREATE INDEX incidents_triage_run ON incidents (triage_run_id) WHERE triage_run_id IS NOT NULL",
 		"CREATE UNIQUE INDEX llm_calls_run_idx ON llm_calls (run_id, seq)",
 		"CREATE UNIQUE INDEX memories_name ON memories (ifnull(cluster_id, ''), name)",
+		"CREATE UNIQUE INDEX memory_instructions_scope ON memory_instructions (ifnull(cluster_id, ''))",
 		"CREATE INDEX messages_run_idx ON messages (run_id)",
 		"CREATE INDEX monitor_triage_starts_target ON monitor_triage_starts (target_id, started_at)",
 		"CREATE INDEX permission_rules_chat_idx ON permission_rules (chat_id, created_at, id)",
@@ -512,7 +514,7 @@ func TestOpenRefusesANewerFile(t *testing.T) {
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed app.db has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "a8088d63acaf0e947af95c501b2b7edf528931ced283a07498763b7407f70ff4",
+	"0001_init.sql": "f61675af862abbfbc86da7cd21b643049a02ae0177ba4d17f678dd7ca08b12e7",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {

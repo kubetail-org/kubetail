@@ -683,6 +683,14 @@ func (r *mutationResolver) MemoryDelete(ctx context.Context, id memory.MemoryID)
 	return true, nil
 }
 
+// MemoryInstructionsSet is the resolver for the memoryInstructionsSet field.
+func (r *mutationResolver) MemoryInstructionsSet(ctx context.Context, clusterID *apimeta.ClusterID, text string) (string, error) {
+	if err := r.MemorySvc.SetInstructions(ctx, clusterID, text); err != nil {
+		return "", memoryErr(err)
+	}
+	return text, nil
+}
+
 // ToolSettingSet is the resolver for the toolSettingSet field.
 func (r *mutationResolver) ToolSettingSet(ctx context.Context, name string, enabled bool) ([]*toolsettings.Setting, error) {
 	err := r.ToolSettings.Set(ctx, name, enabled)
@@ -1003,6 +1011,15 @@ func (r *queryResolver) SandboxPathFaultGet(ctx context.Context) (*string, error
 // EnvVarsGet is the resolver for the envVarsGet field.
 func (r *queryResolver) EnvVarsGet(ctx context.Context, clusterID *apimeta.ClusterID) ([]*envvars.Var, error) {
 	return r.envVars(ctx, scopeOf(clusterID))
+}
+
+// MemoryInstructionsGet is the resolver for the memoryInstructionsGet field.
+func (r *queryResolver) MemoryInstructionsGet(ctx context.Context, clusterID *apimeta.ClusterID) (string, error) {
+	body, err := r.MemorySvc.GetInstructions(ctx, clusterID)
+	if err != nil {
+		return "", memoryErr(err)
+	}
+	return body, nil
 }
 
 // MonitorSignalList is the resolver for the monitorSignalList field.
