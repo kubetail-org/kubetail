@@ -128,7 +128,7 @@ func TestEveryViewReads(t *testing.T) {
 		"annotations": {"object_uid", "key", "value"},
 		"owners":      {"object_uid", "owner_uid", "controller"},
 		"ancestors":   {"object_uid", "ancestor_uid", "depth"},
-		"events": {"rowid", "uid", "involved_uid", "involved_kind", "involved_namespace", "involved_name",
+		"events": {"uid", "involved_uid", "involved_kind", "involved_namespace", "involved_name",
 			"type", "reason", "message", "first_seen", "last_seen", "count", "reporting_controller",
 			"reporting_instance", "deleted_at", "body"},
 		"phase_history":     {"object_uid", "seq", "at", "phase", "resource_version"},
@@ -174,8 +174,7 @@ func TestTheViewsReadTheTables(t *testing.T) {
 	notes := query(t, s, `SELECT key, value FROM annotations WHERE object_uid = 'rs'`)
 	assert.Equal(t, [][]any{{"note", "hello api-7d9f"}}, notes.Rows)
 
-	found := query(t, s, `SELECT uid, involved_namespace FROM events
-		WHERE rowid IN (SELECT rowid FROM events_fts('ImagePullBackOff'))`)
+	found := query(t, s, `SELECT uid, involved_namespace FROM events WHERE message LIKE '%ImagePullBackOff%'`)
 	assert.Equal(t, [][]any{{"ev", "prod"}}, found.Rows)
 
 	kinds := query(t, s, `SELECT count FROM kinds WHERE kind = 'Pod'`)
@@ -247,24 +246,22 @@ func TestADeletedPodsLastStatesAndEventsAreReadable(t *testing.T) {
 	assert.Equal(t, []any{"prod", "api-0", nil, "BackOff", "Back-off pulling image ImagePullBackOff"}, row)
 }
 
-// The events view holds the events in the cache and those that have left it, each under the id
-// it keeps for its whole life. One that has left has deleted_at, when the cache saw it go, and
-// no body.
+// The events view holds the events in the cache and those that have left it. One that has left
+// has deleted_at, when the cache saw it go, and no body.
 func TestTheEventsViewReadsALiveAndADeletedEvent(t *testing.T) {
 	t.Parallel()
 
 	s := newTestStore(t)
 	openFileOf(t, s).now = func() int64 { return 5000 }
 	applyAll(t, s, eventsKind, warning("ev-live"), warning("ev-gone"))
-	gone := eventID(t, s, "events", "ev-gone")
 	require.NoError(t, s.ApplyChange(context.Background(), eventsKind, watch.Deleted, warning("ev-gone")))
 
-	res := query(t, s, `SELECT rowid, uid, type, reporting_controller, reporting_instance, deleted_at,
+	res := query(t, s, `SELECT uid, type, reporting_controller, reporting_instance, deleted_at,
 		body ->> '$.reason' FROM events ORDER BY uid`)
 
 	assert.Equal(t, [][]any{
-		{gone, "ev-gone", "Warning", "kubelet", "node-1", int64(5000), nil},
-		{eventID(t, s, "events", "ev-live"), "ev-live", "Warning", "kubelet", "node-1", nil, "BackOff"},
+		{"ev-gone", "Warning", "kubelet", "node-1", int64(5000), nil},
+		{"ev-live", "Warning", "kubelet", "node-1", nil, "BackOff"},
 	}, res.Rows)
 }
 
@@ -304,14 +301,14 @@ func TestTheLatestEventsMergeTheTwoLastSeenIndexes(t *testing.T) {
 }
 
 // latestBodies is the prompt's read of the latest events' bodies, as it prints it.
-const latestBodies = `WITH latest AS MATERIALIZED (SELECT rowid, last_seen FROM events ORDER BY last_seen DESC LIMIT 5) SELECT uid, last_seen, body FROM events WHERE rowid IN (SELECT rowid FROM latest) ORDER BY last_seen DESC`
+const latestBodies = `WITH latest AS MATERIALIZED (SELECT uid, last_seen FROM events ORDER BY last_seen DESC LIMIT 5) SELECT uid, last_seen, body FROM events WHERE uid IN (SELECT uid FROM latest) ORDER BY last_seen DESC`
 
 // A query that orders events and selects body inflates bodies its LIMIT drops: every live one
 // when it sorts, and the head of each table when it merges. The prompt's read picks the rows
-// first, through the merged last_seen indexes, then reads their bodies by rowid: newest first,
+// first, through the merged last_seen indexes, then reads their bodies by uid: newest first,
 // inflating only the live bodies it returns. MATERIALIZED keeps last_seen in the picking query,
 // which SQLite would otherwise flatten away, sorting both tables whole.
-func TestTheLatestBodiesAreReadByRowidAfterTheirOrder(t *testing.T) {
+func TestTheLatestBodiesAreReadByUIDAfterTheirOrder(t *testing.T) {
 	t.Parallel()
 
 	s := latestEvents(t)
@@ -328,7 +325,7 @@ func TestTheLatestBodiesAreReadByRowidAfterTheirOrder(t *testing.T) {
 	plan := planDetails(t, queryConnOf(t, s), latestBodies)
 	assert.Contains(t, plan, "MERGE (UNION ALL)")
 	assert.Contains(t, plan, "SCAN e USING COVERING INDEX events_last_seen")
-	assert.Contains(t, plan, "SCAN d USING COVERING INDEX deleted_events_last_seen")
+	assert.Contains(t, plan, "SCAN d USING INDEX deleted_events_last_seen")
 
 	before = s.m.BodyCalls()
 	res = query(t, s, strings.Replace(latestBodies, "LIMIT 5", "LIMIT 1", 1))
@@ -337,8 +334,8 @@ func TestTheLatestBodiesAreReadByRowidAfterTheirOrder(t *testing.T) {
 	assert.Zero(t, s.m.BodyCalls()-before, "the newest is a deleted event, with no body to read")
 }
 
-// The prompt's search reaches a live and a deleted event alike.
-func TestEventsFTSFindsALiveAndADeletedEvent(t *testing.T) {
+// The prompt's search reaches a live and a deleted event alike, in any case.
+func TestTheEventsSearchFindsALiveAndADeletedEvent(t *testing.T) {
 	t.Parallel()
 
 	s := newTestStore(t)
@@ -346,7 +343,7 @@ func TestEventsFTSFindsALiveAndADeletedEvent(t *testing.T) {
 	require.NoError(t, s.ApplyChange(context.Background(), eventsKind, watch.Deleted, warning("ev-gone")))
 
 	res := query(t, s, `SELECT uid, deleted_at IS NOT NULL FROM events
-		WHERE rowid IN (SELECT rowid FROM events_fts('restarting')) ORDER BY uid`)
+		WHERE message LIKE '%RESTARTING%' ORDER BY uid`)
 
 	assert.Equal(t, [][]any{{"ev-gone", int64(1)}, {"ev-live", int64(0)}}, res.Rows)
 }
@@ -393,10 +390,6 @@ func TestTheEventsViewSearchesAnIndexOnEachTable(t *testing.T) {
 		`SELECT * FROM events WHERE last_seen > 1000`: {
 			"SEARCH e USING INDEX events_last_seen (last_seen>?)",
 			"SEARCH d USING INDEX deleted_events_last_seen (last_seen>?)",
-		},
-		`SELECT * FROM events WHERE rowid IN (SELECT rowid FROM events_fts('BackOff'))`: {
-			"SEARCH e USING INTEGER PRIMARY KEY (rowid=?)",
-			"SEARCH d USING INTEGER PRIMARY KEY (rowid=?)",
 		},
 		`SELECT e.* FROM deleted_objects o JOIN events e ON e.involved_uid = o.uid WHERE o.uid = 'pod'`: {
 			"SEARCH e USING INDEX events_involved (involved_uid=?)",

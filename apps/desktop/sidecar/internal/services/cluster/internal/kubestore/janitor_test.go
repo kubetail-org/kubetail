@@ -1730,8 +1730,8 @@ func TestTrimmingADeletedObjectTakesItsSpecChanges(t *testing.T) {
 	requireHistoryReachable(t, s)
 }
 
-// A deleted event older than HistoryTTL goes with its search entry; a newer one keeps both.
-func TestTheAgeLimitTakesAnOldDeletedEventAndItsSearchEntry(t *testing.T) {
+// A deleted event older than HistoryTTL goes; a newer one stays.
+func TestTheAgeLimitTakesAnOldDeletedEvent(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
@@ -1747,34 +1747,29 @@ func TestTheAgeLimitTakesAnOldDeletedEventAndItsSearchEntry(t *testing.T) {
 	trimDeletedEvents(ctx, openFileOf(t, s), Retention{HistoryTTL: time.Hour}, 2)
 
 	assert.Equal(t, [][]any{{"deleted_events", "ev-new"}}, eventUIDs(t, s))
-	assert.Empty(t, searchEvents(t, s, "evicted"))
-	assert.Equal(t, [][]any{{eventID(t, s, "deleted_events", "ev-new")}}, searchEvents(t, s, "pulled"))
-	requireSearchIndexIntact(t, s)
 }
 
-// addDeletedEvents writes a deleted_events row of each type and its search entry, as a kept
-// delete leaves them: the first at id 1 and seq 10, the next at id 2 and seq 20. A nil type is
-// an event with no type.
+// addDeletedEvents writes a deleted_events row of each type, as a kept delete leaves it: the
+// first as ev-1 at seq 10, the next as ev-2 at seq 20. A nil type is an event with no type.
 func addDeletedEvents(t *testing.T, s *Store, types ...any) {
 	t.Helper()
 	for i, typ := range types {
 		_, err := db(t, s).ExecContext(context.Background(), `
-			INSERT INTO deleted_events (id, uid, type, reason, message, seq, at)
-			VALUES (?1, 'ev-' || ?1, ?2, 'BackOff', 'restarting', 10 * ?1, ?3);
-			INSERT INTO events_fts (rowid, reason, message) VALUES (?1, 'BackOff', 'restarting')`,
+			INSERT INTO deleted_events (uid, type, reason, message, seq, at)
+			VALUES ('ev-' || ?1, ?2, 'BackOff', 'restarting', 10 * ?1, ?3)`,
 			i+1, typ, time.Now().UnixMilli())
 		require.NoError(t, err)
 	}
 }
 
-// deletedEventIDs is every id deleted_events holds, in order.
-func deletedEventIDs(t *testing.T, s *Store) []int64 {
+// deletedEventUIDs is every uid deleted_events holds, in order.
+func deletedEventUIDs(t *testing.T, s *Store) []string {
 	t.Helper()
-	ids := []int64{}
-	for _, row := range rowsOf(t, s, `SELECT id FROM deleted_events ORDER BY id`) {
-		ids = append(ids, row[0].(int64))
+	uids := []string{}
+	for _, row := range rowsOf(t, s, `SELECT uid FROM deleted_events ORDER BY uid`) {
+		uids = append(uids, row[0].(string))
 	}
-	return ids
+	return uids
 }
 
 // Each cap keeps the newest of its own events by position, and an event with no type counts
@@ -1788,8 +1783,7 @@ func TestEachCapKeepsItsNewestDeletedEvents(t *testing.T) {
 	trimDeletedEvents(context.Background(), openFileOf(t, s),
 		Retention{DeletedWarningEventsMax: 2, DeletedOtherEventsMax: 2}, 2)
 
-	assert.Equal(t, []int64{3, 4, 5, 6}, deletedEventIDs(t, s))
-	requireSearchIndexIntact(t, s)
+	assert.Equal(t, []string{"ev-3", "ev-4", "ev-5", "ev-6"}, deletedEventUIDs(t, s))
 }
 
 // A burst of Normal events cannot push out the Warning ones.
@@ -1801,12 +1795,12 @@ func TestAFullOtherCapTakesNoWarningEvent(t *testing.T) {
 
 	trimDeletedEvents(context.Background(), openFileOf(t, s), Retention{DeletedOtherEventsMax: 1}, 2)
 
-	assert.Equal(t, []int64{1, 3, 5}, deletedEventIDs(t, s))
+	assert.Equal(t, []string{"ev-1", "ev-3", "ev-5"}, deletedEventUIDs(t, s))
 }
 
 // A prune gives every event it removes one seq. A cap trimming it over several batches leaves
-// exactly its number of rows, those the cache wrote last.
-func TestACapTrimsOnePruneToItsHighestIDs(t *testing.T) {
+// exactly its number of rows, those with the highest uids.
+func TestACapTrimsOnePruneToItsHighestUIDs(t *testing.T) {
 	t.Parallel()
 
 	s := newTestStore(t)
@@ -1814,12 +1808,10 @@ func TestACapTrimsOnePruneToItsHighestIDs(t *testing.T) {
 		firing("ev-4", "4", 1), firing("ev-5", "5", 1))
 	relist(t, s, eventsKind)
 	require.Len(t, rowsOf(t, s, `SELECT DISTINCT seq FROM deleted_events`), 1)
-	newest := deletedEventIDs(t, s)[3:]
 
 	trimDeletedEvents(context.Background(), openFileOf(t, s), Retention{DeletedOtherEventsMax: 2}, 1)
 
-	assert.Equal(t, newest, deletedEventIDs(t, s))
-	requireSearchIndexIntact(t, s)
+	assert.Equal(t, []string{"ev-4", "ev-5"}, deletedEventUIDs(t, s))
 }
 
 // The deleted events' limits run with the history limits.
@@ -1831,7 +1823,7 @@ func TestTrimHistoryBoundsTheDeletedEvents(t *testing.T) {
 
 	trimHistory(context.Background(), openFileOf(t, s), Retention{DeletedWarningEventsMax: 1, DeletedOtherEventsMax: 1}, historyBatches)
 
-	assert.Equal(t, []int64{2, 4}, deletedEventIDs(t, s))
+	assert.Equal(t, []string{"ev-2", "ev-4"}, deletedEventUIDs(t, s))
 }
 
 // A zero limit is one the manager was not given: it keeps every deleted event.
@@ -1845,7 +1837,7 @@ func TestZeroLimitsKeepEveryDeletedEvent(t *testing.T) {
 
 	trimHistory(context.Background(), openFileOf(t, s), Retention{}, historyBatches)
 
-	assert.Equal(t, []int64{1, 2}, deletedEventIDs(t, s))
+	assert.Equal(t, []string{"ev-1", "ev-2"}, deletedEventUIDs(t, s))
 }
 
 // Each deleted-event limit that fails is logged by name and leaves the others to run.
@@ -1853,8 +1845,8 @@ func TestTheDeletedEventLimitsWarnOfATrimTheyCannotMake(t *testing.T) {
 	t.Parallel()
 
 	s := newTestStore(t)
-	swapTable(t, s, "deleted_events", `SELECT 1 AS id, 'Warning' AS type, 1 AS seq, 0 AS at
-		UNION ALL SELECT 2, 'Normal', 2, 0`)
+	swapTable(t, s, "deleted_events", `SELECT 'ev-1' AS uid, 'Warning' AS type, 1 AS seq, 0 AS at
+		UNION ALL SELECT 'ev-2', 'Normal', 2, 0`)
 	f := openFileOf(t, s)
 	logs := captureWarnings(f)
 
@@ -1882,28 +1874,21 @@ func TestTheDeletedEventLimitsSearchTheirIndexes(t *testing.T) {
 	}
 }
 
-// seededEventIDs is where addDeletedEventRows numbers its rows: far past any id the store gives a
-// live event, which a deleted one keeps, so the two never meet however long a benchmark runs.
-const seededEventIDs = 1 << 40
-
-// addDeletedEventRows records events from to to, each of type typ, as deleted now, with their
-// search entries, at positions past any a store's own write takes in a benchmark.
+// addDeletedEventRows records events from to to, each of type typ, as deleted now, at positions
+// past any a store's own write takes in a benchmark. Their uids never meet pulled's.
 func addDeletedEventRows(b *testing.B, f *file, typ string, from, to int) {
 	b.Helper()
 	ctx := context.Background()
 	_, err := f.db.ExecContext(ctx, `WITH RECURSIVE n(i) AS (SELECT ?1 UNION ALL SELECT i + 1 FROM n WHERE i < ?2)
-		INSERT INTO deleted_events (id, uid, name, involved_uid, involved_kind, involved_ns, involved_name, type,
+		INSERT INTO deleted_events (uid, name, involved_uid, involved_kind, involved_ns, involved_name, type,
 		  reason, message, first_seen, last_seen, count, reporting_controller, reporting_instance, seq, at)
-		SELECT ?5 + i, printf('%08x-0000-4000-8000-%012x', i, i), printf('api-%d.1879c2a4f3e1b2d0', i),
+		SELECT printf('%08x-0000-4000-8000-%012x', i, i), printf('api-%d.1879c2a4f3e1b2d0', i),
 		  printf('%08x-0000-4000-9000-%012x', i, i), 'Pod', 'prod', printf('api-%d', i), ?4,
 		  CASE WHEN ?4 = 'Warning' THEN 'BackOff' ELSE 'Pulled' END,
 		  CASE WHEN ?4 = 'Warning' THEN printf('Back-off restarting failed container api in pod api-%d_prod(%08x)', i, i)
 		       ELSE printf('Container image "registry.example.com/api:%d" already present on machine', i) END,
 		  ?3, ?3, 1, 'kubelet', printf('node-%d', i % 50), 1000000 + i, ?3 FROM n`,
-		from, to, time.Now().UnixMilli(), typ, seededEventIDs)
-	require.NoError(b, err)
-	_, err = f.db.ExecContext(ctx, `INSERT INTO events_fts (rowid, reason, message)
-		SELECT id, reason, message FROM deleted_events WHERE id BETWEEN ?3 + ?1 AND ?3 + ?2`, from, to, seededEventIDs)
+		from, to, time.Now().UnixMilli(), typ)
 	require.NoError(b, err)
 }
 
@@ -1923,7 +1908,7 @@ func pulled(i int) *unstructured.Unstructured {
 }
 
 // One run of the deleted events' limits over a cache holding DefaultRetention's caps: one with
-// nothing to trim, and one that trims a full batch past the other cap, with its search entries.
+// nothing to trim, and one that trims a full batch past the other cap.
 // Then a relist's prune of 20,000 events, which copies each into deleted_events in the one
 // write transaction the prune holds, over the same cache each time.
 func BenchmarkTrimDeletedEvents(b *testing.B) {
@@ -1973,7 +1958,7 @@ func BenchmarkTrimDeletedEvents(b *testing.B) {
 			require.NoError(b, err)
 
 			b.StopTimer()
-			_, err = f.db.ExecContext(ctx, `DELETE FROM deleted_events WHERE id < ?`, seededEventIDs)
+			_, err = f.db.ExecContext(ctx, `DELETE FROM deleted_events WHERE uid GLOB '*-a000-*'`)
 			require.NoError(b, err)
 			_, err = f.db.ExecContext(ctx, `DELETE FROM deletes`)
 			require.NoError(b, err)

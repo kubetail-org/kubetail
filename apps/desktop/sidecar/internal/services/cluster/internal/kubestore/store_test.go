@@ -1617,7 +1617,7 @@ func TestClearKindReportsWhatItCouldNotDo(t *testing.T) {
 		"the position it could not take": {podKind, func(t *testing.T, s *Store) { dropTable(t, s, "cluster_meta") }},
 		"the events it could not log":    {eventsKind, func(t *testing.T, s *Store) { dropTable(t, s, "deletes") }},
 		"the deleted events it could not delete": {eventsKind, func(t *testing.T, s *Store) {
-			swapTable(t, s, "deleted_events", `SELECT 1 AS id`)
+			swapTable(t, s, "deleted_events", `SELECT 'ev-1' AS uid`)
 		}},
 		"the rows it could not log": {podKind, func(t *testing.T, s *Store) { dropTable(t, s, "deletes") }},
 		"the commit that failed":    {podKind, func(t *testing.T, s *Store) { failCommit(t, s, "DELETE", "objects") }},

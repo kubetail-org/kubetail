@@ -344,9 +344,9 @@ func trimDeletedObjectsBy(ctx context.Context, f *file, batch int, id stmtID, ar
 	}
 }
 
-// deletedEventsBatch is how many deleted events one statement of their limits removes, each
-// with its search entry. BenchmarkTrimDeletedEvents puts a batch at about a twentieth of the time
-// a 20,000-event prune holds the writer.
+// deletedEventsBatch is how many deleted events one statement of their limits removes.
+// BenchmarkTrimDeletedEvents puts a batch at about a twentieth of the time a 20,000-event prune
+// holds the writer.
 const deletedEventsBatch = 1000
 
 // trimDeletedEvents applies the age limit and the two count limits to deleted_events, batch rows

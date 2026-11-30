@@ -1094,11 +1094,11 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 		CREATE TABLE deleted_objects(uid TEXT PRIMARY KEY, api_version TEXT, kind TEXT,
 			namespace TEXT, name TEXT, owner_uid TEXT, node_name TEXT, created_at INT, seq INT,
 			at INT, relisted INT, confirmed_at INT, resource_version TEXT, raw_json BLOB);
-		CREATE TABLE deleted_events(id INTEGER PRIMARY KEY, uid TEXT, name TEXT, involved_uid TEXT,
+		CREATE TABLE deleted_events(uid TEXT PRIMARY KEY, name TEXT, involved_uid TEXT,
 			involved_kind TEXT, involved_ns TEXT, involved_name TEXT, type TEXT, reason TEXT,
 			message TEXT, first_seen INT, last_seen INT, count INT, reporting_controller TEXT,
 			reporting_instance TEXT, seq INT, at INT);
-		CREATE TABLE events(id INTEGER PRIMARY KEY, uid TEXT UNIQUE, involved_uid TEXT, involved_kind TEXT,
+		CREATE TABLE events(uid TEXT PRIMARY KEY, involved_uid TEXT, involved_kind TEXT,
 			involved_ns TEXT, involved_name TEXT, type TEXT, reason TEXT, message TEXT,
 			first_seen INT, last_seen INT, count INT, raw_json BLOB, updated_at INT,
 			resource_version TEXT, write_seq INT, name TEXT, reporting_controller TEXT,

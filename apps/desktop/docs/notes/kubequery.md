@@ -87,7 +87,7 @@ labels          object_uid, key, value
 annotations     object_uid, key, value
 owners          object_uid, owner_uid, controller    -- direct ownerReferences
 ancestors       object_uid, ancestor_uid, depth      -- every owner above, to depth 8; 1 is direct
-events          rowid, uid, involved_uid, involved_kind, involved_namespace, involved_name,
+events          uid, involved_uid, involved_kind, involved_namespace, involved_name,
                 type, reason, message, first_seen, last_seen, count, reporting_controller,
                 reporting_instance, deleted_at, body
                 -- the events in the cache and those that left it, which have deleted_at and a null body
@@ -153,9 +153,9 @@ related_uid FROM related WHERE object_uid = …)` reaches them by `spec_changes_
 
 `changed_at` is when the cache last saw the object change: the store keeps it with the write
 position, and a relist that finds the object unchanged leaves it. An object unchanged since the
-cache first listed it reads that list's time. `events_fts`, the store's full-text index over
-`reason` and `message`, is reached through `events.rowid`:
-`SELECT * FROM events WHERE rowid IN (SELECT rowid FROM events_fts('ImagePullBackOff'))`.
+cache first listed it reads that list's time. Events are searched with `reason = …` and
+`message LIKE '%…%'`, which scans every event, live and deleted: tens of milliseconds at the
+caps. → [ADR](../adr/2026-11-30-key-a-deleted-event-by-its-uid-and-search-events-with-like.md)
 
 One function: `quantity(text)`, a quantity as a number (`quantity('250m')` is 0.25,
 `quantity('1Gi')` is 1073741824). What a view reads from bodies, the store reads when it writes
