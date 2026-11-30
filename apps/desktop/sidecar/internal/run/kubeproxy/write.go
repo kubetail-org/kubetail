@@ -333,9 +333,10 @@ func checkRelease(mediaType string, value any) refusal {
 	return pass
 }
 
-// maxManifestDocuments is the most documents checkRelease reads across a
-// release's manifests, far above any chart's: a release inflates to 64 MiB,
-// and the write lock is held while it is read.
+// maxManifestDocuments is the most documents a release's manifests hold
+// together, to a write's checkRelease and a read's redactManifests alike. It
+// is far above any chart's: a release inflates to 64 MiB, and the write lock
+// is held while one is read.
 const maxManifestDocuments = 10_000
 
 // manifestsIn is the manifests of a release's field: the release's own, or
