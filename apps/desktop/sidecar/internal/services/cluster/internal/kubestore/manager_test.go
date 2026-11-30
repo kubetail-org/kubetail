@@ -1070,7 +1070,7 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 			PRIMARY KEY(child_uid, owner_uid));
 		CREATE TABLE labels(object_uid TEXT, key TEXT, value TEXT, PRIMARY KEY(object_uid, key));
 		CREATE TABLE containers(pod_uid TEXT, init INT, position INT, name TEXT, sidecar INT,
-			image TEXT, image_id TEXT, container_id TEXT, ready INT, restarts INT, state TEXT,
+			image TEXT, running_image TEXT, image_id TEXT, container_id TEXT, ready INT, restarts INT, state TEXT,
 			reason TEXT, exit_code INT, last_reason TEXT, last_exit_code INT,
 			last_container_id TEXT, cpu_request REAL,
 			cpu_limit REAL, memory_request REAL, memory_limit REAL);

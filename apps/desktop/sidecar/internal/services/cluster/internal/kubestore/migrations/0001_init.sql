@@ -160,7 +160,8 @@ CREATE INDEX labels_kv ON labels(key, value);
 -- its status joined by name, written with the Pod as its labels are. The quantities are
 -- parsed: cores for CPU, bytes for memory. container_id is the runtime's id of the instance
 -- the state describes, NULL while it waits, and last_container_id that of the one before it:
--- each names one log.
+-- each names one log. running_image is the image the instance runs, as the kubelet reports it;
+-- the spec's image can be ahead of it until the next instance starts.
 -- Read from the sanitized body, so the table holds nothing the stored body does not.
 --
 -- A rowid table, as objects is: a row is about 250 bytes, past the size WITHOUT ROWID
@@ -172,6 +173,7 @@ CREATE TABLE containers (
     name              TEXT NOT NULL,
     sidecar           INTEGER NOT NULL,
     image             TEXT,
+    running_image     TEXT,
     image_id          TEXT,
     container_id      TEXT,
     ready             INTEGER,
