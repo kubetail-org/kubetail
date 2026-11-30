@@ -1,6 +1,6 @@
 # src/components/cluster — the cluster's controls
 
-The context omnibox (in `components/shell/`) and what it opens: the cluster picker, the status popover and the sync panel; and memory. Also owns `src/lib/`'s `cluster-health.ts`, `cluster-diagnostics.ts`, `cluster-mutations.ts`, `kube-config.tsx`, `memories.tsx` and `memory-writes.ts`.
+The context omnibox (in `components/shell/`) and what it opens: the cluster picker, the status popover and the sync panel; and memory. Also owns `src/lib/`'s `cluster-health.ts`, `cluster-diagnostics.ts`, `cluster-mutations.ts`, `kube-config.tsx`, `memories.tsx`, `memory-instructions.ts` and `memory-writes.ts`.
 
 ## The context omnibox
 
@@ -32,4 +32,4 @@ The **context omnibox** (`components/shell/context-omnibox/`) is the cluster chi
 - The list draws bodies as plain text, never markdown, and never shows a name. The name stays a slug because it is the model's key: a new note's is derived from its body, unique in the cluster, and the editor checks the body's size itself (`memory-writes.ts`).
 - Cmd/Ctrl+Enter or blur saves, Escape discards; both keys are left to an IME while it composes. The box is read-only while its save is in flight, and an editor closes only once its save lands or it is discarded, so a refused draft stays open beside the next note's.
 - The editor holds its draft fixed against the watch. Saving one of Kubetail's notes makes it the user's, which the editor says; Cmd/Ctrl+Enter saves one even unchanged, adopting it, and a blur never does. Each delete confirms.
-- The instructions are local state until something stores them; Cmd/Ctrl+Enter or a blur saves them, never a pause, and *Saved* marks that alone.
+- The instructions are one stored text per scope, saved as a note is, never on a pause. *Saved* shows only once the save lands; a refusal shows why.

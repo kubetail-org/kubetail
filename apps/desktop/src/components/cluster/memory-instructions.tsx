@@ -14,9 +14,8 @@
 
 // A scope's standing instructions. They save on Cmd/Ctrl+Enter or when the
 // box loses focus, never mid-edit, so a chat never reads them half-written.
-// Nothing stores them yet: the text lives here and is lost on unmount. The
-// parent remounts this on a scope switch, so text never carries over to
-// another scope.
+// "Saved" shows only once the sidecar has stored them. The parent remounts
+// this on a scope switch, so text never carries over to another scope.
 import { cn } from '@kubetail/ui/lib/utils';
 import { Check } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -24,31 +23,58 @@ import type { KeyboardEvent } from 'react';
 
 import ResizeThumb from '@/assets/resize-thumb.svg?react';
 import { Textarea } from '@/components/primitives/text-entry';
+import { useMemoryInstructions } from '@/lib/memory-instructions';
 
 // How long "Saved" shows after a save.
 export const SAVED_SHOWN_MS = 2000;
 
+// `clusterID` null is every cluster's instructions.
 export function MemoryInstructions({
+  clusterID,
   description = 'How Kubetail should behave on this cluster.',
 }: {
+  clusterID: string | null;
   description?: string;
 }) {
   const id = useId();
+  const stored = useMemoryInstructions(clusterID);
   const [text, setText] = useState('');
-  const [savedText, setSavedText] = useState('');
+  // What the sidecar holds, as this box last read or wrote it.
+  const [savedText, setSavedText] = useState<string | undefined>(undefined);
+  // The last stored value read, so a stale answer is never taken twice.
+  const [seen, setSeen] = useState<string | undefined>(undefined);
+  const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => () => clearTimeout(timer.current), []);
 
+  // A newly read stored value replaces the text, unless the user is editing:
+  // an unsaved draft is never overwritten.
+  if (stored.text !== undefined && stored.text !== seen) {
+    setSeen(stored.text);
+    if (text === (savedText ?? '')) {
+      setSavedText(stored.text);
+      setText(stored.text);
+    }
+  }
+  const loaded = savedText !== undefined;
+
   const onChange = (value: string) => {
     setText(value);
     setSaved(false);
+    setError(null);
     clearTimeout(timer.current);
   };
 
-  const save = () => {
-    if (text === savedText) return;
+  const save = async () => {
+    if (!loaded || saving || text === savedText) return;
+    setSaving(true);
+    const refusal = await stored.save(text);
+    setSaving(false);
+    setError(refusal);
+    if (refusal) return;
     setSavedText(text);
     setSaved(true);
     timer.current = setTimeout(() => setSaved(false), SAVED_SHOWN_MS);
@@ -58,7 +84,7 @@ export function MemoryInstructions({
     // An Enter that ends an IME composition belongs to the input method.
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      save();
+      void save();
     }
   };
 
@@ -90,7 +116,11 @@ export function MemoryInstructions({
           value={text}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={onKeyDown}
-          onBlur={save}
+          onBlur={() => void save()}
+          // Read-only until the stored text arrives, and while a save is in flight.
+          readOnly={!loaded || saving}
+          aria-invalid={error !== null}
+          aria-describedby={error ? `${id}-error` : undefined}
           placeholder="e.g. keep explanations brief and to the point"
           // A fixed box the user can stretch: the library's grows with its text.
           className="field-sizing-fixed h-15 min-h-15 resize-y border-border bg-background px-3 py-2.5 text-sm not-placeholder-shown:border-input hover:border-input md:text-sm dark:bg-background [&::-webkit-resizer]:bg-transparent"
@@ -101,6 +131,16 @@ export function MemoryInstructions({
           className="pointer-events-none absolute right-0.5 bottom-0.5 size-5 text-border group-hover/box:text-input group-has-not-placeholder-shown/box:text-input group-has-focus-visible/box:text-ring"
         />
       </div>
+      {error && (
+        <p id={`${id}-error`} role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+      {stored.loadFailed && !loaded && (
+        <p role="alert" className="text-xs text-destructive">
+          The instructions could not be read.
+        </p>
+      )}
     </section>
   );
 }
