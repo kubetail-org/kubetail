@@ -340,6 +340,9 @@ func TestMain(m *testing.M) {
 	if ready := os.Getenv("KUBETAIL_BASH_HELPER_READY"); ready != "" {
 		testutil.ExitHelper(holdThePipe(ready, os.Getenv("KUBETAIL_BASH_HELPER_RELEASE")))
 	}
+	if os.Getenv("KUBETAIL_BASH_COVER_SEED") != "" {
+		os.Exit(0) // not ExitHelper: os.Exit runs the hook that writes the meta-data file
+	}
 	if code, ok := sandbox.Main(os.Args); ok {
 		testutil.ExitHelper(code)
 	}
@@ -350,10 +353,33 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
+	if testing.CoverMode() != "" {
+		if err := seedCoverDir(dir); err != nil {
+			panic(err)
+		}
+	}
 	childCoverDir = dir
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
+}
+
+// seedCoverDir writes the test binary's coverage meta-data file to dir, by
+// starting it once to exit there. A child that finds no meta-data file writes
+// one through a temp file named by the clock, which on macOS ticks in
+// microseconds: two children exiting together pick the same name, and the
+// second's rename fails and prints an error into the run's output.
+func seedCoverDir(dir string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(exe)
+	cmd.Env = append(os.Environ(), "KUBETAIL_BASH_COVER_SEED=1", "GOCOVERDIR="+dir)
+	if out, err := cmd.CombinedOutput(); err != nil || len(out) > 0 {
+		return fmt.Errorf("seeding %s: %v: %s", dir, err, out)
+	}
+	return nil
 }
 
 // holdThePipe is the helper: it leaves bash's group, so the kill after bash
