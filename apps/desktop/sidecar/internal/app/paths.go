@@ -32,6 +32,7 @@ import (
 //	  sidecar.lock                         app: held while a sidecar runs; never deleted
 //	  app.db                               app
 //	  beehive.db                           cluster
+//	  fingerprint-key.json                 cluster: the key a cache fingerprints redacted values under
 //	  chats/<chat id>/                     chat: results/, tasks/, workspace/
 //	  monitor/<cluster id>/                chat: a monitor's results/, workspace/, toolhome/
 //	<cache>/                               what Kubetail rebuilds
@@ -73,8 +74,9 @@ func pathsOf(cfg Config) paths {
 		MonitorDir: filepath.Join(data, "monitor"),
 		LogsDir:    filepath.Join(cache, "logs"),
 		Cluster: cluster.Paths{
-			BeehiveDBFile: filepath.Join(data, "beehive.db"),
-			KubestoreDir:  filepath.Join(cache, "kube"),
+			BeehiveDBFile:      filepath.Join(data, "beehive.db"),
+			KubestoreDir:       filepath.Join(cache, "kube"),
+			FingerprintKeyFile: filepath.Join(data, "fingerprint-key.json"),
 		},
 		Bash: bash.Paths{
 			ShellDir:   filepath.Join(runtime, "shell"),

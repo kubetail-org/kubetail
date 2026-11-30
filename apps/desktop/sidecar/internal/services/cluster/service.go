@@ -475,6 +475,9 @@ const maxEventRuns = 20
 // KubestoreDir holds the mirror, one file per cache, which Kubetail rebuilds.
 type Paths struct {
 	BeehiveDBFile, KubestoreDir string
+	// FingerprintKeyFile holds the key every cache fingerprints redacted values under. It is
+	// kept apart from KubestoreDir, so a cache file copied elsewhere never carries it.
+	FingerprintKeyFile string
 }
 
 func (s *service) SetCacheFiles(owner CacheFileOwner) { s.cacheFiles.set(owner) }
@@ -536,7 +539,9 @@ func New(db *appdb.DB, paths Paths, kubeconfigSvc kubeconfigService, pokeSvc *po
 	kubeconnSvc := kubeconn.New(kubeconfigSvc, kubeconn.WithFaults(faults))
 	// One store per cache under the registry, which the boundary reads, clears, and
 	// removes.
-	kubestoreMgr := kubestore.NewManager(paths.KubestoreDir, kubestore.DefaultRetention)
+	key := loadFingerprintKey(paths.FingerprintKeyFile)
+	kubestoreMgr := kubestore.NewManager(paths.KubestoreDir, kubestore.DefaultRetention,
+		kubestore.WithFingerprinter(func() *kubestore.Fingerprinter { return key.fingerprinter }))
 	// What fills them: it discovers what each cluster serves and mirrors every served kind
 	// into that cluster's file. Armed by the cache and kind passes, never by a reader.
 	kubesyncSvc := kubesync.New(kubeconnSvc, syncStores(kubestoreMgr, faults))
@@ -548,7 +553,9 @@ func New(db *appdb.DB, paths Paths, kubeconfigSvc kubeconfigService, pokeSvc *po
 	}
 
 	parts := []lifecycle.Part{
-		// First, so the reverse close order releases the statements after every part
+		// First, so the key stays blanked in logs until every other part has closed.
+		{Name: "fingerprint key", StartCloser: lifecycle.CloseFunc(key.Close)},
+		// Next, so the reverse close order releases the statements after every part
 		// that issues one.
 		{Name: "cluster statements", StartCloser: lifecycle.CloseFunc(store.Close)},
 		// Ahead of beehive: closing drops sockets and open files, and both have to
