@@ -105,11 +105,9 @@ The `spec_changes` view shows a top-level object's delete as a row of its own, s
 
 **4. `at` is when the cache saw the change, not when it happened.** After a gap the diff is still right, because the old body was stored, but `at` is the catch-up time. Several changes made during the gap are one row.
 
-**5. `written_at` is a hint.** It is the newest `time` in `metadata.managedFields` among the entries whose `subresource` is not `status`. It is often when the spec was last written. It is not a bound on the change: the server merges and drops entries, and a later write that is not a status write moves it. Nothing filters or orders by it. It is NULL when the object has no such entry.
+**5. A row's uid is in `objects` or in `deleted_objects`**, as step 1 requires of every history.
 
-**6. A row's uid is in `objects` or in `deleted_objects`**, as step 1 requires of every history.
-
-**7. An identity change adds no row.** When an object's `api_version` or `kind` moves, the server converted it. Nobody changed it.
+**6. An identity change adds no row.** When an object's `api_version` or `kind` moves, the server converted it. Nobody changed it.
 
 ## The schema
 
@@ -126,7 +124,6 @@ CREATE TABLE spec_changes (
     uid        TEXT NOT NULL,
     seq        INTEGER NOT NULL,
     at         INTEGER NOT NULL,
-    written_at INTEGER,
     relisted   INTEGER NOT NULL,
     changes    TEXT NOT NULL,      -- the diff, a JSON array
     truncated  INTEGER NOT NULL
@@ -164,7 +161,6 @@ Most writes are status updates. They pay for one hash and one lookup by primary 
 Notes for whoever builds it:
 
 - **The hash is taken in `projectObject` as the body is marshalled** (`marshalBody`): each tracked member's JSON goes into the hash as it is written into the body, so tracking costs no buffer of the tracked part, and a second marshal of only the labels and annotations. A relist of unchanged objects pays for the hash, which costs less than the copy it replaces.
-- **`written_at` is read from the original body in `projectObject`**, since `sanitize` strips `managedFields`. It reads each entry's `subresource` and `time` alone: `GetManagedFields` converts every entry's `fieldsV1` tree.
 - **The diff is a pure function** in a file of its own, `specdiff.go`: two tracked parts in, the entries and `truncated` out, masked as *Credentials in a diff* says. The tracked part and its hash are in `spec.go`.
 - **A kind that is not tracked** has a NULL `spec_hash` and skips the lookup.
 - **Declare every new statement on the writer** in `statements.go`.
@@ -195,7 +191,7 @@ One row per change, and one per deleted top-level object.
 
 | Column | |
 | --- | --- |
-| `uid`, `seq`, `at`, `written_at`, `relisted` | as stored. For a delete, `seq`, `at` and `relisted` are the `deleted_objects` row's, and `written_at` is null |
+| `uid`, `seq`, `at`, `relisted` | as stored. For a delete, `seq` and `at` are the `deleted_objects` row's, and `relisted` is 1 for one a relist found first, confirmed or not |
 | `op` | `update`; `delete` for a top-level object the cluster deleted (`relisted` 0); `left-cache` for one a relist found missing or could not read (`relisted` 1), which the cluster may still have. A `left-cache` row becomes `delete` when the watch later reports the delete |
 | `api_group`, `kind`, `namespace`, `name` | from `objects`, or from `deleted_objects` when the object is gone |
 | `changes`, `truncated` | an update's diff. Null for a delete |
@@ -229,105 +225,30 @@ The owner walk is the `owner_chain` view, one row per step with its `depth`. The
 
 **A Pod's node is matched by name and by life.** A Pod names its node only by name, and a name is given to a new Node once the old one is deleted: EKS names a Node after its IP address. A life runs from `created_at` to the `at` of the object's `deleted_objects` row, or to now. A row with `relisted` 1 has no known end: a relist found the object missing, and the cluster may still have it. A row the watch then confirmed ends by its `confirmed_at`: the cluster deleted the object by then, and may have before `at`. A Node counts when its life may overlap the Pod's. It is `node` when the Pod and the Node are both live: a live Pod names a Node that exists now, and only one live Node has a name. Every other Node that counts is `node-by-name`, a candidate: a Node a relist pruned may have gone before the Pod was created, while the cache was not watching.
 
-**What the view cannot find.** Each is a real cause, and each is why the namespace query below is always run.
+**What the view cannot find.** Each is a real cause, and each is why the prompt has the model read the namespace's changes too.
 
 - **A selector that stopped matching.** When a Service's selector changes and no longer selects a Pod, the change that broke it also removed the link.
-- **A deleted object's selector.** A deleted NetworkPolicy keeps its selector, but `selects` pairs only a live selector with a live Pod, so it is not related to the Pods it selected. Its delete is in the namespace query.
+- **A deleted object's selector.** A deleted NetworkPolicy keeps its selector, but `selects` pairs only a live selector with a live Pod, so it is not related to the Pods it selected. Its delete is in the namespace's changes.
 - **An owner past its trim.** A deleted owner counts while its `deleted_objects` row is kept, and the chain ends where one has been trimmed with its links.
 - **A reference the `refs` table does not hold**, such as a custom resource's.
 
-### The queries
+### The `crash_loop_onsets` view
 
-Finding what caused a problem takes two queries, always both. KubeQuery sends one SQL text and binds nothing, so each is written whole, with the object's uid in it and the onset read by a CTE.
+One row per container whose current crash loop the cache saw: `pod_uid`, `name`, and the `seq` and `at` of the loop's first `CrashLoopBackOff` row. A loop begins at the first such row at or after the latest row whose last run lasted ten minutes, since the kubelet starts its back-off over after such a run. The run is the kubelet's own: each row after a restart keeps the last instance's `startedAt` and `finishedAt` from `lastState.terminated`, as `last_started_at` and `last_finished_at`. The cache's own times cannot measure a run: a change of readiness splits one run into rows, and a gap in syncing is no run at all. A run the cache did not see starts no loop, so an onset can be earlier than the loop's start, and a container with no back-off row since its latest long run has none.
 
-**1. Changes to what the object depends on.** Here for a Pod whose container `app` is crash-looping. `onset` is where that container's current loop began: the first `CrashLoopBackOff` row at or after the latest row whose last run lasted ten minutes. The kubelet starts its wait over once a container has run ten minutes, and each row after a restart carries the last instance's `startedAt` and `finishedAt` from `lastState.terminated`, by the kubelet's own clock, as `last_started_at` and `last_finished_at`. The cache's own times cannot measure a run: a change of readiness splits one run into rows, and a gap in syncing is no run at all. A run the cache did not see starts no loop, so the onset can be earlier than the loop's start, and the cause then reads as after the onset, which the queries admit. An earlier loop, or another container's, does not set the onset. A container that runs over ten minutes before each crash starts a new loop at each, as the kubelet's wait does: the onset is its latest crash. It may be later than when the loop began once the history's oldest rows are trimmed: a later onset admits more rows before it, so it misses no cause, but a change between the loop's start and the onset reads as before it.
+### Finding a cause
 
-```sql
-WITH h AS (
-  SELECT seq, at, reason, last_finished_at - last_started_at AS last_ran FROM container_status_history
-  WHERE pod_uid = '0c6a…' AND name = 'app'),
-onset AS (
-  SELECT seq, at FROM h
-  WHERE reason = 'CrashLoopBackOff'
-    AND seq >= coalesce((SELECT max(seq) FROM h WHERE last_ran >= 600000), 0)
-  ORDER BY seq LIMIT 1),
-rel AS MATERIALIZED (
-  SELECT related_uid, min(relation) AS relation FROM related
-  WHERE uid = '0c6a…' GROUP BY related_uid),
-found AS MATERIALIZED (
-  SELECT c.uid, c.seq, c.op, c.seq > onset.seq AS after_onset
-  FROM onset, spec_changes c
-  WHERE c.uid IN (SELECT related_uid FROM rel)
-    AND (c.seq <= onset.seq OR c.at <= onset.at + 600000)),
-picked AS MATERIALIZED (
-  SELECT * FROM (SELECT * FROM found WHERE NOT after_onset ORDER BY seq DESC, uid DESC LIMIT 15)
-  UNION ALL
-  SELECT * FROM (SELECT * FROM found WHERE after_onset ORDER BY seq, uid LIMIT 5))
-SELECT (SELECT relation FROM rel WHERE related_uid = c.uid) AS relation, c.uid, c.kind, c.namespace, c.name, c.op, c.seq, c.at, c.relisted,
-       c.seq > (SELECT seq FROM onset) AS after_onset, c.changes, c.truncated,
-       c.confirmed_at
-FROM spec_changes c
-WHERE c.uid IN (SELECT uid FROM picked) AND (c.uid, c.seq, c.op) IN (SELECT uid, seq, op FROM picked)
-ORDER BY c.seq DESC, c.uid DESC
-```
-
-`rel` names each related object once. `found` keeps each change's key alone, and the last step reads the 20 it picked by `uid`, so no other change's payload is copied. The changes are filtered by `IN`, not joined: SQLite pushes the `IN` into both arms of the `spec_changes` view, where a join to it materializes the whole view. A ConfigMap that a Pod, its ReplicaSet and its Deployment all name is one row, so one change does not take three of the twenty places.
-
-**2. Changes in the object's namespace and in cluster-scoped objects**, for what the first cannot find:
-
-```sql
-WITH h AS (
-  SELECT seq, at, reason, last_finished_at - last_started_at AS last_ran FROM container_status_history
-  WHERE pod_uid = '0c6a…' AND name = 'app'),
-onset AS (
-  SELECT seq, at FROM h
-  WHERE reason = 'CrashLoopBackOff'
-    AND seq >= coalesce((SELECT max(seq) FROM h WHERE last_ran >= 600000), 0)
-  ORDER BY seq LIMIT 1),
-found AS MATERIALIZED (
-  SELECT c.uid, c.seq, c.op, c.seq > onset.seq AS after_onset
-  FROM onset, spec_changes c
-  WHERE c.namespace IN ('shop', '')
-    AND (c.seq <= onset.seq OR c.at <= onset.at + 600000)),
-picked AS MATERIALIZED (
-  SELECT * FROM (SELECT * FROM found WHERE NOT after_onset ORDER BY seq DESC, uid DESC LIMIT 15)
-  UNION ALL
-  SELECT * FROM (SELECT * FROM found WHERE after_onset ORDER BY seq, uid LIMIT 5))
-SELECT c.uid, c.kind, c.namespace, c.name, c.op, c.seq, c.at, c.relisted,
-       c.seq > (SELECT seq FROM onset) AS after_onset, c.changes, c.truncated,
-       c.confirmed_at
-FROM spec_changes c
-WHERE c.uid IN (SELECT uid FROM picked) AND (c.uid, c.seq, c.op) IN (SELECT uid, seq, op FROM picked)
-ORDER BY c.seq DESC, c.uid DESC
-```
-
-**The second arm of the `WHERE` is the catch-up rule.** A row written after the cache recorded the onset can still be its cause (rule 2), whichever way it was delivered. The query admits any row the cache saw up to ten minutes after the onset. Such a row has `after_onset` 1, and its order against the onset is unknown. Ten minutes is a search default, not a bound: a cause the cache saw later is missed, and the model can widen the window.
-
-**The namespace query reads `spec_changes` whole.** A change's namespace is its object's, so no index of the table can select it. It keeps each match's key alone, reads the payloads of the 20 it picks, and reaches each object by its key, and takes 20 ms on a cache of 10,000 Pods with two changes each.
-
-**Each side of the onset has its own places.** A query returns the 15 changes nearest before the onset and the 5 nearest after it, so a burst of writes after the onset cannot push the change just before it out of the result. Each side is ordered by `seq`, then `uid`: a relist writes a page of changes under one `seq`. When 15 come back from before, the model pages back with `AND (c.seq, c.uid) < (…)` of the oldest row returned; when 5 come back from after, it pages forward with `AND (c.seq, c.uid) > (…)` of the newest. Both queries return `truncated`, since a diff whose first entry passed the byte limit is `[]`, which reads as no change without it.
+The prompt gives no query. It names the views and states the rules a query needs: take the onset from the history that matches the failure, read the changes before it and up to ten minutes after it, nearest first, of the objects `related` lists and of the namespace and cluster-scoped objects, order by `seq` then `uid`, and treat a change seen after the onset, or `relisted` 1, as a suspect whose order is unknown. The model writes the query. KubeQuery's deadline and row limit bound one that reads too much.
 
 ### Prompt
 
-List the two views. The prompt must tell the model the following, and must not promise more than the cache knows.
+List `spec_changes`, `crash_loop_onsets` and `related`, and give the rules, not a query. The prompt must not promise more than the cache knows.
 
-- A `spec_changes` row is one change the cache saw to an object's spec, labels or annotations. `changes` lists each field's `old` and `new`. A field with only `new` was added, and one with only `old` was removed. An entry with `old_order` and `new_order` is a list whose items changed order.
-- To find what caused a problem, find the row where it began in the status histories, then run both queries above: the object's `related` rows, and its namespace. `related` reads today's links, so a cause that removed its own link, such as a Service selector that stopped matching, is only in the namespace query.
-- A change before a failure is a suspect, not a proof. Check it against events and logs.
-- `seq` is the order the cache wrote rows. It orders the rows of one object. Across objects it does not say which happened first.
-- A row with `after_onset` 1 was written after the cache recorded the onset and may still have caused it. Report it as a suspect whose order is unknown, and never rule it out because it comes later.
-- The queries look ten minutes past the onset. A cause the cache saw later than that is missed: widen the window when nothing fits.
-- `relisted` 1 means the cache found the change after a gap, when the app was closed or the connection was lost, and it can be much older than its `at`. `relisted` 0 is usually seconds old, but not always.
-- `at` is when the cache saw the change. `written_at` is a hint of when the object was last written, and may be wrong: never rule a change in or out by it.
-- `ref-by-name` in `related` matched a deleted object by name only. It may be an earlier object of that name. Say so. `node` is a live Pod's live Node. `node-by-name` is a Node of the Pod's node name that may have run it, when the Pod or the Node is gone: say which may have.
-- Take the onset from the history that matches the failure. With no onset row, both queries return nothing, which says nothing about what changed.
-- A container that runs over ten minutes before each crash starts a new loop at each, so the onset is its latest crash: page back for the changes before the first.
-- `op` `delete` is an object with no controller owner that the cluster deleted. `op` `left-cache` is one a relist found missing or could not read: the cluster may still have it, so it is not a change in the cluster and may be a read failure. It becomes `delete` if the watch later reports the delete. A deleted Pod of a workload is not here: read `deleted_objects` for a Pod that was evicted or deleted by hand. Its last body is in `last_body` when it was kept, and null when it was too large or has been dropped.
-- A new object has no row. Read `objects.created_at`.
-- An entry with `old_bytes` or `new_bytes` had a value too long to keep. `truncated` 1 means the row lacks some entries, so `changes` `[]` there is not an empty diff.
-- Each side of the onset pages by `(seq, uid)`: back from the oldest row returned, forward from the newest.
-- `[redacted]` in an entry's `old` or `new`, or inside one, is a credential's value. The entry still means the field changed. `{"path": "$.data", "redacted": true}` on a Secret means its values may have changed. A Secret change without that entry does not mean its values stayed the same. The values are never shown.
-- Rows are kept 30 days, and about 100 per object.
+- What an `update` row's entries mean, `truncated`, `[redacted]`, and the Secret's `$.data` entry, which may be missing when its values changed.
+- What `delete` and `left-cache` are, that a controlled object's delete is only in `deleted_objects`, and that a new object has no row.
+- `seq` orders one object's changes, and only the cache's writes across objects; order by `seq` then `uid`. `relisted` 1 can be much older than `at`, and its order against other changes is unknown.
+- The way to a cause: the onset from the matching history, then the changes around it of what `related` lists and of the namespace, since `related` reads today's links. A change seen after the onset may still be the cause. A change is a suspect, not a proof.
+- `ref-by-name` and `node-by-name` are matched by name; `node` is a live Pod's live Node.
 
 ## Tasks
 
@@ -335,13 +256,12 @@ Build these in order. After each one, the checks must pass.
 
 1. **The tracked part and its hash.** Add `spec.go`: the tracked part of a body, its hash, and the table of kinds left out. Add `objects.spec_hash` and write it in the upsert. Nothing reads the hash yet.
 2. **The diff.** Export from `safe` the structural rules of `RedactJSON` over a decoded value, and move `RedactJSON` onto them. Add `specdiff.go`, with its tests: the list rules, the reorder entry, the three limits, the fixed order and the masking.
-3. **Record changes.** Add the `spec_changes` table, `stmtStoredBodyOfChangedSpec`, the insert, `relisted`, `written_at` and the Secret rule. Add the statement's entry to `TestEveryStatementDeclaresWhatItDoes`. Add the table's `historyTables` entry: `stmtDeleteSpecChangesOfObjects`, `stmtClearSpecChangesOfKind`, `stmtTrimSpecChangesByAge` and its row limit. Extend `requireHistoryReachable`, the test helper for step 1's rule 3, to this table.
+3. **Record changes.** Add the `spec_changes` table, `stmtStoredBodyOfChangedSpec`, the insert, `relisted` and the Secret rule. Add the statement's entry to `TestEveryStatementDeclaresWhatItDoes`. Add the table's `historyTables` entry: `stmtDeleteSpecChangesOfObjects`, `stmtClearSpecChangesOfKind`, `stmtTrimSpecChangesByAge` and its row limit. Extend `requireHistoryReachable`, the test helper for step 1's rule 3, to this table.
 4. **The `spec_changes` view**, with the prompt, its copies and the notes.
 5. **The `related` view**, with the prompt's two queries, each run on the store's query connection as the prompt writes it. Check with `EXPLAIN QUERY PLAN` that `WHERE uid = ?` reaches each branch as a search, not a scan of `objects`. If the `owner` or `selector` branch cannot be made to, raise it on the `wip/object-history` PR.
 6. **Measure and document.**
    - Run `BenchmarkWriteAPodPage` on the branch before and after this step. Its page is status updates, the common write. If a page takes more than 10% longer, stop and raise it on the `wip/object-history` PR.
    - Add a benchmark of a page where every object's spec changed.
-   - Add a benchmark of each of the two queries on a cache of 10,000 Pods. The namespace query has no index of its own: it reads the table whole (*The queries*).
    - Measure the size of a row on disk, and how often the value and entry limits are hit on a real cluster's objects.
    - Write the numbers, the new views and example queries in `apps/desktop/docs/notes/kubequery.md`.
 
@@ -406,7 +326,6 @@ Each case checks that the stored row, read from the table itself, holds neither 
 
 **Times and order**
 
-- `written_at` is the newest non-status `managedFields` time, and NULL for an object with none.
 - A row the watch wrote has `relisted = 0`, and one a relist wrote has 1.
 - A spec change and a container state change in the same write share a `seq`. Two spec changes to one object come back in order by `seq`, with the clock set back between them.
 
@@ -420,29 +339,17 @@ Each case checks that the stored row, read from the table itself, holds neither 
 - The `spec_changes` view names a deleted object's rows from `deleted_objects`, shows a deleted ConfigMap as a `delete` row with its last body, and shows no `delete` row for a deleted Pod of a ReplicaSet.
 - A deleted ConfigMap whose body the budget dropped is still a `delete` row, with its uid, `op`, `seq` and a null `last_body`.
 - A top-level ConfigMap a relist pruned is a `left-cache` row with `relisted` 1.
-- Twenty changes after the onset leave the change just before it in both queries' results.
-- Each query below is the prompt's text, with a uid and a namespace written in, run on the store's query connection.
-- The first query, run for a Pod, returns a change to its Deployment, to a ConfigMap it mounts, to a Service that selects it and to its node.
-- A ConfigMap that the Pod, its ReplicaSet and its Deployment all name is one row of the result per change.
-- **The catch-up case, by relist.** A ConfigMap changes while the cache is not syncing, and a Pod that mounts it then fails. On reconnect the Pod's relist is written first, then the ConfigMap's. The first query returns the ConfigMap's change with `relisted` 1 and `after_onset` 1.
-- An earlier crash loop of the same container, an hour before, does not set the onset: a change between the two loops is returned as before it. A back-off row whose last run lasted nine minutes keeps the loop's onset; one of ten minutes, or of twelve minutes in which the container turned ready halfway, starts a new loop. A container that crashed a minute in, which the cache saw again only twenty minutes later, keeps its onset.
-- A relist that changes twenty ConfigMaps writes them under one `seq`: the namespace query returns 15, and paging back from the oldest returns the other 5.
-- Six changes after the onset: the first query returns 5, and paging forward from the newest returns the sixth.
-- A diff cut to `[]` comes back from both queries with `truncated` 1.
+- `crash_loop_onsets` gives a container's first back-off row, and none before one. An earlier loop, an hour before, does not set the onset. A back-off row whose last run lasted nine minutes keeps the loop's onset; one of ten minutes, or of twelve minutes in which the container turned ready halfway, starts a new loop. A container that crashed a minute in, which the cache saw again only twenty minutes later, keeps its onset. One that ran ten minutes since its last back-off row has none.
 - For a deleted Pod, a Node created under its node name after the Pod went is not related; two Nodes of the name whose lives overlap the Pod's are each `node-by-name`.
 - A Node a relist found missing is `node-by-name` for a Pod created on its name after it went, and stays so once the watch confirms the delete after the Pod started. A live Pod's Node pruned after the Pod started is `node-by-name` too: it may have gone before the Pod, while the cache was not watching. A Pod a relist found missing, and the only Node of its name created after it went, give `node-by-name`. A live Pod and its live Node give `node`.
 - A deleted non-controller owner stays an `owner` of the live Pod that names it.
-- A confirmed prune keeps its `at` and records `confirmed_at`, the watch delete's time. In `spec_changes` it is a `delete` with `relisted` 1 and its `confirmed_at`.
+- A confirmed prune keeps its `at` and records `confirmed_at`, the watch delete's time. In `spec_changes` it is a `delete` with `relisted` 1.
 - A live Pod's ownerReference that is not its controller is an `owner` in `related`.
-- **The catch-up case, by watch.** The Pod's failure is written, and the ConfigMap's change then arrives on its resumed watch. The first query returns it with `relisted` 0 and `after_onset` 1. The namespace query returns it too.
-- A row the cache saw more than ten minutes after the onset is not returned.
-- The namespace query does not return a row of another namespace that is otherwise within the window.
 - An owner cycle among deleted objects ends the `owner` walk at depth 8.
 - A Pod names a ConfigMap that was deleted. `related` returns it as `ref-by-name`. A deleted object of the same kind and name in another API group is not returned.
-- A Service's selector changes and stops selecting a Pod. The first query does not return the change, and the namespace query does.
 - For a deleted Pod whose ReplicaSet is deleted too and whose Deployment lives, `related` returns both owners, the ConfigMap the Deployment's template names, and the node. With the ReplicaSet's `deleted_objects` row trimmed, it returns `self` and the node.
-- A test checks that the two queries and the age limit use their indexes, and that the namespace query scans no table but `spec_changes`.
-- KubeQuery's views, prompt, prompt copies and notes describe the two views.
+- A test checks that `related`, a read of `spec_changes` by uid, `crash_loop_onsets` for one container and the age limit use their indexes.
+- KubeQuery's views, prompt, prompt copies and notes describe the three views.
 
 **Checks**
 
@@ -455,7 +362,6 @@ Each case checks that the stored row, read from the table itself, holds neither 
 - **The ten-minute window is a search default.** A kind whose stream alone was down for longer delivers its change later, past the window. The prompt says the search can miss it.
 - **The window also admits changes that came after the failure** and did not cause it. They are marked, not removed.
 - **The status histories have no `relisted`.** The model cannot tell whether the onset itself was found after a gap. Adding the flag there is work of its own.
-- **`written_at` can be wrong.** It is a hint, and nothing filters by it.
 - **Masking by name misses a credential under a plain name**, as it does in a body. `safe.Redact`'s patterns at the render are the second line.
 - **A reader of the table that is not KubeQuery** gets the structural masking and not the patterns. There is none today.
 - **A Secret's redacted entry can be a false alarm.** See *Secrets*.
@@ -463,13 +369,13 @@ Each case checks that the stored row, read from the table itself, holds neither 
 - **Writes may get slower.** Task 6 measures it and stops the work if it is too slow.
 - **Every Pod adds a row or two**, when it is scheduled and when its network plugin annotates it. They are kept with the deleted Pod. With both, a deleted Pod takes about 8,660 bytes, against step 1's 8,090, and 14,000 deleted objects of step 1's mix take about 113 MB. That is over 5% of `SizeLimit`, about 107 MB, so `DeletedObjectsMax` is 13,000, about 105 MB.
 - **An object rewritten without end** adds a row per write. The next history sweep trims it to its newest 100.
-- **A kind a controller rewrites on a timer** adds a row per rewrite: a status ConfigMap such as `cluster-autoscaler-status`, or annotation-based leader election. Only EndpointSlice is untracked, so such rows can push a real change out of the 15 places the queries give the changes before the onset, and out of the object's 100 rows.
+- **A kind a controller rewrites on a timer** adds a row per rewrite: a status ConfigMap such as `cluster-autoscaler-status`, or annotation-based leader election. Only EndpointSlice is untracked, so such rows can crowd a real change among those before the onset, and push it out of the object's 100 rows.
 - **A change to a value `sanitize` redacts in a kind other than a core Secret adds no row**: a cert-manager keystore password, a Grafana datasource's `secureJsonData` or a dashboard's `accessToken`. The redacted entry is written for core Secrets alone.
 - **A Node's life is read off two clocks.** `created_at` is the server's and a deleted row's `at` is the desktop's, so a skewed clock can drop a candidate or admit a replacement as `node-by-name`. It needs a skew larger than the gap between one Node's delete and the next one's creation under its name.
-- **A container that runs over ten minutes before each crash reads as a new loop at each crash.** The onset is its latest crash, so the 15 places before it can fill with changes since the first, and the model pages back.
-- **A loop the cache saw only in part can begin before its onset reads.** A run of ten minutes the cache never saw, during a gap in syncing, starts no loop, so the onset is the earlier loop's and the cause reads as after it.
-- **An empty onset empties both queries.** A Pod failing with `ImagePullBackOff` or `OOMKilled` has no `CrashLoopBackOff` row: the prompt says to take the onset from the history that matches the failure, and that no onset row says nothing about what changed.
-- **A preferred-version change loses spec changes.** Step 1's version change loses the old version's deleted objects, and their `spec_changes` rows go with them. While both versions sync, a write by one version over a body the other stored is an identity change (rule 7), so a change made in that overlap may not be recorded.
+- **A container that runs over ten minutes before each crash reads as a new loop at each crash.** The onset is its latest crash, so the model reads further back for the changes since the first.
+- **A loop the cache saw only in part can begin after its onset reads.** A run of ten minutes the cache never saw, during a gap in syncing, starts no loop, so the onset is the earlier loop's and the cause reads as after it.
+- **A failure with no back-off has no onset in `crash_loop_onsets`.** A Pod failing with `ImagePullBackOff` or `OOMKilled` has no `CrashLoopBackOff` row: the prompt says to take the onset from the history that matches the failure.
+- **A preferred-version change loses spec changes.** Step 1's version change loses the old version's deleted objects, and their `spec_changes` rows go with them. While both versions sync, a write by one version over a body the other stored is an identity change (rule 6), so a change made in that overlap may not be recorded.
 - **A change made in the same write as a `writerVersion` bump is not recorded**, since the stored body cannot be compared.
 - **The diff of a list compared by index is noisy** when an item is inserted in the middle of a list of the same length. That needs an add and a remove in one write, and is rare.
 
@@ -493,7 +399,7 @@ Each case checks that the stored row, read from the table itself, holds neither 
 
 The landing PR does the following for this step.
 
-- **Writes a new ADR** in `apps/desktop/docs/adr/`. It records why a spec change is saved as a diff and not as a snapshot or a generation, what the tracked part is and why labels and annotations are in it, why a list is compared by name, why no create or delete row is written, how a Secret's change is found without a digest, why a diff's values are masked when they are written though the cache otherwise holds cluster data in the clear, why `seq` does not order rows across objects and the queries admit a row past the onset, what `relisted` marks, why `written_at` is only a hint, why `related` reads today's links, and why the table has no newest-row rule.
+- **Writes a new ADR** in `apps/desktop/docs/adr/`. It records why a spec change is saved as a diff and not as a snapshot or a generation, what the tracked part is and why labels and annotations are in it, why a list is compared by name, why no create or delete row is written, how a Secret's change is found without a digest, why a diff's values are masked when they are written though the cache otherwise holds cluster data in the clear, why `seq` does not order rows across objects and a change seen past the onset stays a suspect, what `relisted` marks, why a crash loop's onset is read off the kubelet's times, why the prompt gives rules and no query, why `related` reads today's links, and why the table has no newest-row rule.
 - **Updates `apps/desktop/sidecar/internal/services/cluster/CLAUDE.md`**, in *The store*: a spec change is recorded before the object row is written, and a diff's values are masked there by `safe`'s rules. If the guide goes over its byte budget, raise the budget and say why in the commit.
 - **Updates the security model** (`apps/desktop/docs/security-model/`): the row for what KubeQuery shows the model gains the diff's masking and the test that pins it, and a review record goes in `apps/desktop/docs/security/`.
 - **Updates `apps/desktop/sidecar/internal/tools/CLAUDE.md`** if it states how KubeQuery's cells are redacted: a diff entry is masked at write time.

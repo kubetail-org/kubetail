@@ -74,9 +74,9 @@ objects         uid, api_version, api_group, version, kind, resource, namespace,
                 phase, ready, total, restarts, node_name, owner_uid, labels, body
                 -- labels and body are JSON text; body is the whole object, as the cache keeps it
 deleted_objects uid, api_version, api_group, version, kind, namespace, name, owner_uid,
-                node_name, created_at, seq, deleted_at, relisted, body
+                node_name, created_at, seq, deleted_at, relisted, confirmed_at, body
                 -- an object the cache saw deleted; body only for one with no controller owner
-spec_changes    uid, seq, at, written_at, relisted, op, api_group, kind, namespace, name,
+spec_changes    uid, seq, at, relisted, op, api_group, kind, namespace, name,
                 changes, truncated, last_body
                 -- op 'update': one change to an object's spec, labels or annotations, changes its
                 -- diff; op 'delete': an object with no controller owner the cluster deleted, its
@@ -94,9 +94,11 @@ conditions      uid, type, status, reason, transitioned_at
 condition_history uid, type, seq, at, status, reason, removed
 container_status_history
                 pod_uid, name, seq, at, state, reason, exit_code, ready, restarts,
-                last_reason, last_exit_code, running_image, image_id, container_id
+                last_reason, last_exit_code, last_started_at, last_finished_at, running_image,
+                image_id, container_id
                 -- a history row is one change the cache saw, ordered by seq; at is when the
                 -- cache saw it; the oldest row shows only what held then, not when it began
+crash_loop_onsets pod_uid, name, seq, at              -- where each container's current crash loop began
 kinds           api_version, api_group, version, kind, resource, scope, is_crd, count
 containers      pod_uid, name, init, position, sidecar, image, image_id, ready, restarts, state,
                 reason, exit_code, last_reason, last_exit_code,
@@ -138,20 +140,13 @@ deleted object with a referenced group, kind, namespace and name (`ref-by-name`,
 live Pod each live selector that selects it, a workload's included; and a Pod's node, `node` when
 both are live, or each Node of its node name whose life may overlap the Pod's as `node-by-name`: a
 life a relist ended has no known end, and one the watch then confirmed ends by `confirmed_at`. It
-cannot see a selector that stopped matching, or one of a deleted object, so the prompt's two suspect
-queries are always run together: one over `related`, one over the object's namespace and
-cluster-scoped objects, each admitting a change the cache saw up to ten minutes after the onset and
-marking it `after_onset`. Each needs an onset row: with none, from a history that does not match the
-failure, both return nothing. A crash loop's onset is the failing container's first
+cannot see a selector that stopped matching, or one of a deleted object, so the prompt tells the
+model to read the namespace's changes too. `crash_loop_onsets` gives each container's first
 `CrashLoopBackOff` at or after the latest row whose last run, `last_finished_at` minus
 `last_started_at` by the kubelet's clock, lasted ten minutes, so an earlier loop does not set it:
-the kubelet starts its wait over once a container has run ten. Each returns the 15 changes nearest
-before the onset and the 5 nearest after it, so writes after the onset cannot crowd out the change
-before it, ordered and paged by `seq` and `uid`, since a relist writes a page under one `seq`. Each
-keeps only the matches' keys until it has picked its 20, then reads their `changes` and `truncated`.
-The first is written `c.uid IN (SELECT related_uid FROM rel)`, not a join: SQLite pushes the `IN`
-into both arms of the `spec_changes` view and reaches each object's rows by `spec_changes_uid_seq`,
-where a join materializes the whole view.
+the kubelet starts its wait over once a container has run ten. The prompt gives no query: it states
+the rules one needs, and the model writes it. A read of an object's changes by `uid IN (SELECT
+related_uid FROM related WHERE uid = …)` reaches them by `spec_changes_uid_seq`.
 
 `changed_at` is when the cache last saw the object change: the store keeps it with the write
 position, and a relist that finds the object unchanged leaves it. An object unchanged since the
@@ -305,9 +300,7 @@ adds a row (`BenchmarkWriteAPodPage`'s "new labels"), takes 481 ms. A row takes,
 about 240 bytes for a Pod's network annotation, 410 for a Deployment's image and replicas, and 310
 for a ConfigMap's data; none of these, written through the store's paths from fixtures, hit a size
 limit, though any value over 1 KiB, such as a ConfigMap's file, leaves its length. No cluster was
-measured. On syntheticCache's 10,000 Pods with two changes per object
-(`BenchmarkTheSuspectQueries`), the first suspect query takes 4 ms and the namespace query, which
-reads the table whole, 20 ms.
+measured.
 
 `selects` and `refs` were measured on a synthetic cache of 10,000 Pods and 2,000 selectors of two terms in 50
 namespaces, each Pod making five references to 2,000 ConfigMaps and Secrets of which half exist
