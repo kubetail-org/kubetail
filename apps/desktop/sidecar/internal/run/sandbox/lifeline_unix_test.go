@@ -19,6 +19,7 @@ package sandbox
 import (
 	"bufio"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"strconv"
@@ -61,16 +62,17 @@ func TestTheWatchEndsAtTheLifelinesEOF(t *testing.T) {
 	ended.Wait(t, "the watch to end")
 }
 
+// notOpen is a descriptor number no open can take: above the highest the
+// kernel allows. A closed descriptor's number will not do in a parallel test:
+// another test's next open takes it, and the watch then reads that test's
+// pipe.
+const notOpen = math.MaxInt32
+
 // A descriptor that is not open is no lifeline.
-func TestTheWatchRefusesAClosedDescriptor(t *testing.T) {
+func TestTheWatchRefusesADescriptorThatIsNotOpen(t *testing.T) {
 	t.Parallel()
 
-	r, _ := pipe(t)
-	fd, err := unix.Dup(int(r.Fd()))
-	require.NoError(t, err)
-	require.NoError(t, unix.Close(fd))
-
-	assert.Error(t, watchLifeline(fd, func() {}))
+	assert.Error(t, watchLifeline(notOpen, func() {}))
 }
 
 // lifeline is a Sandbox holding a lifeline and nothing else, for a test to

@@ -494,8 +494,9 @@ func TestAReadUnderTmpReadsBesideARootRead(t *testing.T) {
 	r := shRun(t, "cat "+f)
 	r.files.Read = []string{"/", dir}
 
-	_, out := run(t, s, r)
+	code, out := run(t, s, r)
 
+	assert.Equal(t, 0, code)
 	assert.Equal(t, "granted", out)
 }
 
