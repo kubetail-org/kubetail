@@ -18,6 +18,7 @@ package kubestore
 
 import (
 	"context"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,8 +28,17 @@ import (
 	"time"
 )
 
-// vacuumPagesPerSweep bounds the free pages one pass hands back (~8MiB at a 4KiB page).
-const vacuumPagesPerSweep = 2048
+// vacuumPagesPerSweep bounds the free pages one vacuum hands back (2MiB at a 4KiB page). At
+// the slowest rate measured, 68µs a page, that holds the writer about 35ms, under the 40ms a
+// batch of trimDeletedObjects holds it for.
+const vacuumPagesPerSweep = 512
+
+// A sweep vacuums only a freelist above both freePagesFloor pages and 1/freePagesFloorDivisor
+// of the file, so a churning cache keeps the pages its next inserts reuse.
+const (
+	freePagesFloor        = 256
+	freePagesFloorDivisor = 8
+)
 
 // Retention is what the janitor's own tables hold, deleted events among them. Live events are
 // absent on purpose: their retention is the server's, mirrored by the relist's prune.
@@ -67,10 +77,10 @@ type Retention struct {
 	// Interval is the sweep cadence. Zero runs no janitor at all, which is what a test
 	// about anything else opens its manager with.
 	Interval time.Duration
-	// SizeLimit caps the cache's whole footprint in bytes — the database plus its
-	// -wal/-shm sidecars, the same sum Stats.Bytes reports. Zero is unbounded. The limit
-	// is soft: a sweep is what notices, so a cache overshoots by whatever the cluster
-	// sends between one sweep and the next.
+	// SizeLimit caps the bytes of the pages the cache has in use, the sum Stats.LiveBytes
+	// reports. Free pages and the write-ahead log are not counted: both hold no data the
+	// cache keeps. Zero is unbounded. The limit is soft: a sweep is what notices, so a cache
+	// overshoots by whatever the cluster sends between one sweep and the next.
 	SizeLimit int64
 }
 
@@ -141,21 +151,93 @@ func trimDeletesLog(ctx context.Context, f *file, ret Retention) {
 }
 
 // sweep is one janitor pass, on a tick or a wake: hand freed pages back to the OS, then
-// check the file against its size limit. Sweeps are ordinary writes, so they serialize
+// check the cache against its size limit. Sweeps are ordinary writes, so they serialize
 // with the syncs behind the writer pool's single connection.
+//
+// A sweep that leaves the freelist above the floor wakes the janitor again, so a backlog
+// drains in consecutive bites with the writer free between them: an idle cache writes
+// nothing, and the tick alone would take hours.
 func sweep(ctx context.Context, f *file, ret Retention) {
+	backlog := reclaim(ctx, f)
+	checkSizeLimit(ctx, f, ret.SizeLimit)
+	if backlog {
+		f.wakeJanitor()
+	}
+}
+
+// reclaim takes one bite of a freelist above the floor and reports whether the freelist is
+// still above it. A step that fails ends it, and the tick or the next commit tries again.
+//
+// It first checkpoints a log that is owed one or outweighs its database. While a reader
+// holds that checkpoint back it takes no bite: each would only grow a log nothing can move.
+// One checkpoint that fails is all it tries: the reader that held it holds the rest of the
+// sweep too, and each try takes the writer.
+func reclaim(ctx context.Context, f *file) bool {
+	if f.checkpointOwed || logOutweighsDatabase(f) {
+		f.checkpointOwed = !checkpoint(ctx, f)
+	}
+	if f.checkpointOwed {
+		return false
+	}
 	// Under auto_vacuum=INCREMENTAL this walks only the freelist. THE FREELIST decides,
 	// never what this sweep itself deleted — the writers that actually free pages (a
 	// relist's prune, ClearKind, a Remove) do not vacuum, so a rows-deleted gate would
 	// strand the file at its high-water mark forever.
-	var freePages int64
-	if err := f.db.QueryRowContext(ctx, `PRAGMA freelist_count`).Scan(&freePages); err != nil {
-		warn(ctx, f, "kubestore: freelist_count failed", err)
-	} else if freePages > 0 {
-		vacuum(ctx, f, freePages)
+	freePages, err := freelistCount(ctx, f)
+	if err != nil {
+		return false
 	}
+	if above, err := aboveFloor(ctx, f, freePages); err != nil || !above {
+		return false
+	}
+	if err := vacuum(ctx, f, freePages); err != nil {
+		return false
+	}
+	// The vacuum shrinks the database only once its truncation leaves the log.
+	f.checkpointOwed = !checkpoint(ctx, f)
+	if f.checkpointOwed {
+		return false
+	}
+	// Read again, not predicted: a vacuum can also drop a pointer-map page.
+	if freePages, err = freelistCount(ctx, f); err != nil { // coverage:ignore the vacuum and the checkpoint before it reached the same database
+		return false
+	}
+	above, err := aboveFloor(ctx, f, freePages)
+	return err == nil && above
+}
 
-	checkSizeLimit(ctx, f, ret.SizeLimit)
+// logOutweighsDatabase reports whether the log is larger than its database. Such a log is a
+// checkpoint owed: SQLite's own checkpoints reuse a log and never shrink it, so one that grew
+// under a reader would keep its size until the close.
+func logOutweighsDatabase(f *file) bool {
+	usage, err := statDiskUsage(f.path)
+	return err == nil && usage.wal > usage.db
+}
+
+// freelistCount is how many pages the file holds free, read on the reader: the writer is
+// taken only to vacuum and to checkpoint.
+func freelistCount(ctx context.Context, f *file) (int64, error) {
+	var pages int64
+	if err := f.readDB.QueryRowContext(ctx, `PRAGMA freelist_count`).Scan(&pages); err != nil {
+		warn(ctx, f, "kubestore: freelist_count failed", err)
+		return 0, err
+	}
+	return pages, nil
+}
+
+// aboveFloor reports whether the file holds more free pages than it keeps: the larger of
+// freePagesFloor and 1/freePagesFloorDivisor of its pages. The page count is read only when
+// it can decide.
+func aboveFloor(ctx context.Context, f *file, freePages int64) (bool, error) {
+	if freePages <= freePagesFloor {
+		return false, nil
+	}
+	var pages int64
+	if err := f.readDB.QueryRowContext(ctx, `PRAGMA page_count`).Scan(&pages); err != nil {
+		warn(ctx, f, "kubestore: page_count failed", err)
+		return false, err
+	}
+	return freePages > pages/freePagesFloorDivisor, nil
 }
 
 // historyBatch is how much one statement of the history limits takes, so one run holds the
@@ -394,22 +476,57 @@ func warn(ctx context.Context, f *file, msg string, err error) {
 // vacuum hands at most f.vacuumPages free pages back to the OS. Bounded because the
 // argument-less form reclaims the whole freelist in one statement, holding the single
 // writer for as long as that takes.
-func vacuum(ctx context.Context, f *file, freePages int64) {
+func vacuum(ctx context.Context, f *file, freePages int64) error {
 	pages := min(freePages, f.vacuumPages)
 	if _, err := f.db.ExecContext(ctx, fmt.Sprintf(`PRAGMA incremental_vacuum(%d)`, pages)); err != nil {
 		warn(ctx, f, "kubestore: incremental_vacuum failed", err)
+		return err
 	}
+	return nil
 }
 
-// checkpoint moves the write-ahead log into the database and truncates it. A reader still
-// on the log leaves part of it behind, which SQLite reports as busy rather than as a
-// failure: the sweep judges whatever size that left, and the next one takes the rest.
-func checkpoint(ctx context.Context, f *file) {
-	var busy, logPages, movedPages int64
-	if err := f.db.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).
-		Scan(&busy, &logPages, &movedPages); err != nil {
+// checkpoint moves the write-ahead log into the database and truncates it, waiting on no
+// reader, and reports whether it moved all of it. A reader still on the log, or another
+// connection's checkpoint, leaves part of it behind: the next checkpoint takes the rest.
+// The busy timeout is lifted for the one statement, since the writer it would hold is the
+// cache's only one.
+func checkpoint(ctx context.Context, f *file) bool {
+	moved, err := tryCheckpoint(ctx, f)
+	if err != nil {
 		warn(ctx, f, "kubestore: wal_checkpoint failed", err)
 	}
+	return moved
+}
+
+// tryCheckpoint is checkpoint's work, on one connection so the busy timeout it lifts is the
+// one the statement runs under.
+func tryCheckpoint(ctx context.Context, f *file) (bool, error) {
+	conn, err := f.db.Conn(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer conn.Close()
+	var timeout int64
+	if err := conn.QueryRowContext(ctx, `PRAGMA busy_timeout`).Scan(&timeout); err != nil { // coverage:ignore a connection just checked out fails a pragma only once it has broken
+		return false, err
+	}
+	if _, err := conn.ExecContext(ctx, `PRAGMA busy_timeout = 0`); err != nil { // coverage:ignore the read before it reached the same connection
+		return false, err
+	}
+	defer func() {
+		// Uncancelled: a writer left with no busy timeout would fail every contended write.
+		_, err := conn.ExecContext(context.WithoutCancel(ctx), fmt.Sprintf(`PRAGMA busy_timeout = %d`, timeout))
+		if err != nil { // coverage:ignore-start only a connection that broke mid-checkpoint fails a pragma
+			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+		} // coverage:ignore-stop
+	}()
+	var busy, logPages, movedPages int64
+	if err := conn.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).
+		Scan(&busy, &logPages, &movedPages); err != nil {
+		return false, err
+	}
+	// A checkpoint another connection holds the lock for reports busy and -1 frames.
+	return busy == 0 && logPages >= 0 && movedPages >= logPages, nil
 }
 
 // A sweep's verdict on the file's size, kept in file.sizeVerdict. sizeUnknown is where a
@@ -422,34 +539,27 @@ const (
 	sizeOver
 )
 
-// checkSizeLimit measures the file, records whether it is over its limit, and publishes
-// the verdict when it changed. It runs after the vacuum: before it the size is the file's
-// high-water mark, and free pages would trip a limit nothing is filling.
+// checkSizeLimit measures the cache, records whether it is over its limit, and publishes
+// the verdict when it changed.
 //
-// A failed measurement leaves the verdict alone. A file gone from under a sweep is a clear
-// or a teardown, and answering "under" for it would publish a release nothing released.
-// A closing file is not measured at all.
+// The measure is the pages in use, read in one statement on the reader, so a sweep with
+// nothing to vacuum never takes the writer. It does not move with the
+// freelist, the log or a checkpoint a reader holds, so the verdict needs no vacuum or
+// checkpoint first, and a cache stopped on it reads the same once its file is closed.
+//
+// A failed measurement leaves the verdict alone: answering "under" for it would publish a
+// release nothing released. A closing file is not judged at all.
 func checkSizeLimit(ctx context.Context, f *file, limit int64) {
 	if limit <= 0 || ctx.Err() != nil {
 		return
 	}
-	usage, err := statDiskUsage(f.path)
+	live, err := f.liveBytes(ctx)
 	if err != nil {
 		warn(ctx, f, "kubestore: size check failed", err)
 		return
 	}
-	// A log larger than its database is a checkpoint owed, not a full cache: its pages
-	// overwrite ones the database already counts, so the sum would count them twice and
-	// could pause a cache whose contents fit.
-	if usage.wal > usage.db {
-		checkpoint(ctx, f)
-		if usage, err = statDiskUsage(f.path); err != nil { // coverage:ignore only the file going during the checkpoint reaches it, and the stat before it found the file
-			warn(ctx, f, "kubestore: size check failed", err)
-			return
-		}
-	}
 	verdict := sizeUnder
-	if usage.total() > limit {
+	if live > limit {
 		verdict = sizeOver
 	}
 	if f.sizeVerdict.Swap(verdict) != verdict {

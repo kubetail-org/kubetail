@@ -48,7 +48,7 @@ What differs here:
 | 2026-08-30 | [Stamp every row with its write position, and log deletes](2026-08-30-write-positions-and-the-deletes-log.md) | sidecar | Accepted |
 | 2026-09-02 | [Kind records mirror the catalog on disk, and Paused is the user's field](2026-09-02-kind-records-mirror-the-catalog.md) | sidecar | Accepted |
 | 2026-09-02 | [The cache store prepares every statement once and binds collections as JSON](2026-09-02-kubestore-sql-discipline.md) | sidecar | Accepted |
-| 2026-09-02 | [One janitor per open cache file, gated on the freelist and trimming per kind](2026-09-02-kubestore-janitor.md) | sidecar | Accepted |
+| 2026-09-02 | [One janitor per open cache file, gated on the freelist and trimming per kind](2026-09-02-kubestore-janitor.md) | sidecar | Superseded by [vacuum-a-cache-file-above-a-floor-and-drain-it-in-bites](2026-11-30-vacuum-a-cache-file-above-a-floor-and-drain-it-in-bites.md) |
 | 2026-09-02 | [The Cluster pass folds its claim into two conditions and never writes timing](2026-09-02-cluster-conditions-two-subjects.md) | sidecar | Accepted |
 | 2026-09-02 | [Every non-watch request carries an idle-read bound](2026-09-02-idle-read-bound.md) | sidecar | Accepted |
 | 2026-09-02 | [The discovery sweep writes only on a changed fingerprint, drops a fixed list, and never prunes a partial answer](2026-09-02-discovery-sweep-rules.md) | sidecar | Accepted |
@@ -232,3 +232,5 @@ What differs here:
 | 2026-11-30 | [Store a keyed fingerprint of each redacted value, under one key per install](2026-11-30-store-a-keyed-fingerprint-of-each-redacted-value.md) | sidecar | Accepted |
 | 2026-11-30 | [Keep a deleted event in a table of its own](2026-11-30-keep-a-deleted-event-in-a-table-of-its-own.md) | sidecar | Superseded by [2026-11-30-key-a-deleted-event-by-its-uid-and-search-events-with-like](2026-11-30-key-a-deleted-event-by-its-uid-and-search-events-with-like.md) |
 | 2026-11-30 | [Key a deleted event by its uid, and search events with LIKE](2026-11-30-key-a-deleted-event-by-its-uid-and-search-events-with-like.md) | sidecar | Accepted |
+| 2026-11-30 | [Vacuum a cache file above a floor, and drain it in bites the janitor wakes itself for](2026-11-30-vacuum-a-cache-file-above-a-floor-and-drain-it-in-bites.md) | sidecar | Accepted |
+| 2026-12-01 | [Judge the cache size limit on the pages in use](2026-12-01-judge-the-cache-size-limit-on-the-pages-in-use.md) | sidecar | Accepted |

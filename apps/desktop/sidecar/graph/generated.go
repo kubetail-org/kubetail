@@ -246,6 +246,7 @@ type ComplexityRoot struct {
 		DBBytes        func(childComplexity int) int
 		Exists         func(childComplexity int) int
 		KindCount      func(childComplexity int) int
+		LiveBytes      func(childComplexity int) int
 		ObjectCount    func(childComplexity int) int
 		OverSizeLimit  func(childComplexity int) int
 		SHMBytes       func(childComplexity int) int
@@ -2108,6 +2109,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ClusterCacheStats.KindCount(childComplexity), true
+	case "ClusterCacheStats.liveBytes":
+		if e.ComplexityRoot.ClusterCacheStats.LiveBytes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCacheStats.LiveBytes(childComplexity), true
 	case "ClusterCacheStats.objectCount":
 		if e.ComplexityRoot.ClusterCacheStats.ObjectCount == nil {
 			break
@@ -6611,6 +6618,8 @@ func (ec *executionContext) childFields_ClusterCacheStats(ctx context.Context, f
 		return ec.fieldContext_ClusterCacheStats_objectCount(ctx, field)
 	case "kindCount":
 		return ec.fieldContext_ClusterCacheStats_kindCount(ctx, field)
+	case "liveBytes":
+		return ec.fieldContext_ClusterCacheStats_liveBytes(ctx, field)
 	case "overSizeLimit":
 		return ec.fieldContext_ClusterCacheStats_overSizeLimit(ctx, field)
 	case "sizeLimitBytes":
@@ -12706,6 +12715,29 @@ func (ec *executionContext) _ClusterCacheStats_kindCount(ctx context.Context, fi
 	)
 }
 func (ec *executionContext) fieldContext_ClusterCacheStats_kindCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCacheStats", field, false, false, "Int")
+}
+
+func (ec *executionContext) _ClusterCacheStats_liveBytes(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCacheStats) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCacheStats_liveBytes(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.LiveBytes, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int64) graphql.Marshaler {
+			return ec.marshalNInt2int64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCacheStats_liveBytes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ClusterCacheStats", field, false, false, "Int")
 }
 
@@ -31984,6 +32016,11 @@ func (ec *executionContext) _ClusterCacheStats(ctx context.Context, sel ast.Sele
 			}
 		case "kindCount":
 			out.Values[i] = ec._ClusterCacheStats_kindCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "liveBytes":
+			out.Values[i] = ec._ClusterCacheStats_liveBytes(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

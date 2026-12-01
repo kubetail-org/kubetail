@@ -2,7 +2,7 @@
 title: One janitor per open cache file, gated on the freelist and trimming per kind
 date: 2026-09-02
 scope: sidecar
-status: Accepted
+status: Superseded by [vacuum-a-cache-file-above-a-floor-and-drain-it-in-bites](2026-11-30-vacuum-a-cache-file-above-a-floor-and-drain-it-in-bites.md)
 ---
 
 # One janitor per open cache file, gated on the freelist and trimming per kind

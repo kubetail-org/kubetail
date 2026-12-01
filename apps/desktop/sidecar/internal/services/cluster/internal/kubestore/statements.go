@@ -145,8 +145,15 @@ const (
 	stmtSelectObjectDeletesSince
 	stmtSelectEventsSince
 	stmtSelectEventDeletesSince
+	stmtLiveBytes
 	numStmts int = iota
 )
+
+// liveBytesSQL is the size of the pages a database has in use: every page but the free
+// ones, the log's included. One statement, so the three counts are of one snapshot. A const
+// because a closed cache is read through a per-call open that has no prepared set.
+const liveBytesSQL = `SELECT (page_count - freelist_count) * page_size
+	FROM pragma_page_count(), pragma_freelist_count(), pragma_page_size()`
 
 // statements is the SQL each id stands for and the pool it is prepared on. The pool is
 // declared by hand beside the text, so a write filed as a read is invisible until SQLite
@@ -526,6 +533,7 @@ var statements = []sqlstmt.Statement{
 	stmtTrimDeletedWarningEventsByCount: deletedEventsCountLimit(`type = 'Warning'`),
 	stmtTrimDeletedOtherEventsByCount:   deletedEventsCountLimit(`type IS NOT 'Warning'`),
 
+	stmtLiveBytes:  sqlstmt.OnReader(liveBytesSQL),
 	stmtSelectMeta: sqlstmt.OnReader(`SELECT value FROM cluster_meta WHERE key = ?`),
 	stmtCountKind:  sqlstmt.OnReader(`SELECT count FROM kind_counts WHERE api_version=? AND kind=?`),
 	// The kind catalog with each kind's count. ?1 is a namespace: empty reads every

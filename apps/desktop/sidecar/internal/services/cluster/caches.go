@@ -98,7 +98,10 @@ type ClusterCacheStats struct {
 	// (events are not a catalog kind).
 	ObjectCount int
 	KindCount   int
-	// OverSizeLimit is the janitor's verdict on the footprint, and SizeLimitBytes the
+	// LiveBytes is the size of the pages in use, which SizeLimitBytes caps. Bytes also
+	// counts free pages and the log.
+	LiveBytes int64
+	// OverSizeLimit is the janitor's verdict on the pages in use, and SizeLimitBytes the
 	// ceiling it judged against (0 when unbounded). The verdict is soft by one sweep
 	// interval, and reads false for a cache nobody has open, which cannot grow.
 	OverSizeLimit  bool
@@ -441,6 +444,7 @@ func (a cachesAPI) measureCache(ctx context.Context, cacheID ClusterCacheID) (Cl
 		SHMBytes:       stats.SHMBytes,
 		ObjectCount:    stats.ObjectCount,
 		KindCount:      stats.KindCount,
+		LiveBytes:      stats.LiveBytes,
 		OverSizeLimit:  stats.OverSizeLimit,
 		SizeLimitBytes: stats.SizeLimitBytes,
 	}, nil
@@ -1011,9 +1015,9 @@ func (c *clusterCacheController) Reconcile(
 // reports OverSizeLimit false, so a pass reading the verdict alone would restart the cache
 // it had just stopped, refill it, and stop it again.
 //
-// Which is why the way out is the bytes rather than the verdict. Nothing writes a stopped
-// cache, so there is no WAL mid-checkpoint for a measurement and the janitor to disagree
-// over. A limit of zero is an unbounded manager or a file that is not there; both release.
+// Which is why the way out is a measurement rather than the verdict: the live bytes, the
+// quantity the janitor judged, which reads the same once the file is closed. A limit of zero
+// is an unbounded manager or a file that is not there; both release.
 //
 // A measurement that failed decides nothing: answering under would restart a cache nobody
 // measured, and answering over would stop one over an error.
@@ -1032,7 +1036,7 @@ func (c *clusterCacheController) checkSizeLimit(
 		return stopped, nil
 	}
 	if stopped {
-		return stats.SizeLimitBytes > 0 && stats.Bytes() > stats.SizeLimitBytes, &stats
+		return stats.SizeLimitBytes > 0 && stats.LiveBytes > stats.SizeLimitBytes, &stats
 	}
 	return stats.OverSizeLimit, &stats
 }
@@ -1054,7 +1058,7 @@ func (c *clusterCacheController) reportSizeLimit(
 	switch {
 	case limited && measured != nil:
 		cond := LiveCondition(ConditionSynced, ConditionFalse, ReasonSizeLimit,
-			fmt.Sprintf("cache is %d bytes, over its %d-byte limit", measured.Bytes(), measured.SizeLimitBytes))
+			fmt.Sprintf("cache holds %d bytes, over its %d-byte limit", measured.LiveBytes, measured.SizeLimitBytes))
 		if err := client.SetCondition(ctx, cond); err != nil {
 			return fmt.Errorf("set cluster cache %d size condition: %w", obj.ID, err)
 		}

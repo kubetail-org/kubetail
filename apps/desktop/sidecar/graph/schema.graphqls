@@ -564,9 +564,11 @@ type ClusterCacheStats {
   objectCount: Int!
   "Number of distinct kinds with at least one cached object. 0 when not cached."
   kindCount: Int!
-  "True when the cache's footprint is over its configured ceiling. Soft by one sweep interval, so a cache can read over before anything acts on it; false for a cache nobody has open, which cannot grow."
+  "The pages the cache has in use, in bytes: what `sizeLimitBytes` caps. Free pages and the write-ahead log are in `bytes` and not here, so `bytes` can pass the ceiling while this is under it. 0 when not cached."
+  liveBytes: Int!
+  "True when `liveBytes` is over the ceiling. Soft by one sweep interval, so a cache can read over before anything acts on it; false for a cache nobody has open, which cannot grow."
   overSizeLimit: Boolean!
-  "The ceiling in bytes, 0 when unbounded. Sent so a client can render how close a cache is without hardcoding the sidecar's default."
+  "The ceiling on `liveBytes`, 0 when unbounded. Sent so a client can render how close a cache is without hardcoding the sidecar's default."
   sizeLimitBytes: Int!
 }
 
