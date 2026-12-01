@@ -67,9 +67,6 @@ type ClusterCachedDataOverviewPod struct {
 	OwnerKind string
 	OwnerName string
 	Status    ClusterCachedDataObjectStatus
-	// StatusChangedAt is when the pod's Ready condition last changed, else when it started,
-	// else when it was created; zero for a pod with no time.
-	StatusChangedAt time.Time
 	// StaticPodUID is the static Pod a mirror Pod stands for, nil for any other pod.
 	StaticPodUID *string
 }
@@ -97,6 +94,11 @@ type ClusterCachedDataObjectStatus struct {
 	// Reason is the status as `kubectl get` prints it, free text.
 	Reason  string
 	Verdict ClusterCachedDataObjectStatusVerdict
+	// FirstSeenAt is the cache's clock at the first write that showed the verdict.
+	FirstSeenAt time.Time
+	// ClusterAt is the cluster's own time on the fact the reading came from, zero when that
+	// fact carries none.
+	ClusterAt time.Time
 }
 
 // ClusterCachedDataObjectStatusVerdict is what a status amounts to. The values are the
@@ -107,6 +109,7 @@ const (
 	ClusterCachedDataObjectStatusVerdictOk      ClusterCachedDataObjectStatusVerdict = "ok"
 	ClusterCachedDataObjectStatusVerdictPending ClusterCachedDataObjectStatusVerdict = "pending"
 	ClusterCachedDataObjectStatusVerdictFailing ClusterCachedDataObjectStatusVerdict = "failing"
+	ClusterCachedDataObjectStatusVerdictPaused  ClusterCachedDataObjectStatusVerdict = "paused"
 )
 
 // The overview's pacing. The cadence moves the warnings' hour forward when nothing is written.
@@ -340,8 +343,7 @@ func toCachedDataOverview(cacheID ClusterCacheID, namespace string, asOf time.Ti
 	for _, p := range o.ProblemPods {
 		pod := ClusterCachedDataOverviewPod{
 			UID: p.UID, Name: p.Name, Namespace: p.Namespace, OwnerKind: p.OwnerKind, OwnerName: p.OwnerName,
-			Status:          objectStatusOf(p.StatusReason, p.StatusVerdict),
-			StatusChangedAt: millisToTime(p.StatusChangedAt),
+			Status: objectStatusOf(p.StatusReason, p.StatusVerdict, p.StatusFirstSeenAt, p.StatusClusterAt),
 		}
 		if p.StaticPodUID != "" {
 			pod.StaticPodUID = &p.StaticPodUID

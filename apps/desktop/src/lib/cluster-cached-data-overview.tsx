@@ -46,8 +46,9 @@ const ClusterCachedDataOverviewStateWatchDocument = graphql(`
         status {
           verdict
           reason
+          firstSeenAt
+          clusterAt
         }
-        statusChangedAt
         staticPodUID
       }
       namespaceCount

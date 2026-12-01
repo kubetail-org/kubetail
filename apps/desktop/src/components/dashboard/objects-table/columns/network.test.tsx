@@ -16,7 +16,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
 
-import { columnsForKind, toneForKind } from './registry';
+import { columnsForKind } from './registry';
 import { cellText, objectWith } from './testutil';
 
 function columns(apiVersion: string, resource: string) {
@@ -218,27 +218,10 @@ describe('ip addresses', () => {
 });
 
 describe('service CIDRs', () => {
-  const gvr = { apiVersion: 'networking.k8s.io/v1', resource: 'servicecidrs' };
-  const [status, cidrs] = columnsForKind(gvr);
-  const tone = toneForKind(gvr)!;
-  const withReady = (ready?: string, deleting = false) =>
-    objectWith({
-      metadata: deleting ? { deletionTimestamp: 'now' } : {},
-      spec: { cidrs: ['10.96.0.0/16', 'fd00::/108'] },
-      status: { conditions: ready ? [{ type: 'Ready', status: ready }] : [] },
-    });
+  const [, cidrs] = columnsForKind({ apiVersion: 'networking.k8s.io/v1', resource: 'servicecidrs' });
 
   it('draws its ranges', () => {
-    expect(cellText(cidrs, withReady('True'))).toBe('10.96.0.0/16, fd00::/108');
-  });
-
-  it('reads its Ready condition', () => {
-    const cases = [withReady('True'), withReady('False'), withReady(), withReady('True', true)];
-    expect(cases.map((o) => [cellText(status, o), tone(o)])).toEqual([
-      ['Ready', 'ok'],
-      ['Not ready', 'failing'],
-      ['Pending', 'pending'],
-      ['Terminating', 'pending'],
-    ]);
+    const o = objectWith({ spec: { cidrs: ['10.96.0.0/16', 'fd00::/108'] } });
+    expect(cellText(cidrs, o)).toBe('10.96.0.0/16, fd00::/108');
   });
 });

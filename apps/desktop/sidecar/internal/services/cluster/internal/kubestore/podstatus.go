@@ -23,15 +23,8 @@ import (
 )
 
 // A pod's status as kubectl's `printPod` reads it, and the verdict on it: what the dashboard
-// draws for a pod, and nothing else reads. Kubernetes defines no such status, so a query reads the phase,
-// conditions and containers instead.
-
-// What a pod's status amounts to, as status_verdict stores it.
-const (
-	verdictOK      = "ok"
-	verdictPending = "pending"
-	verdictFailing = "failing"
-)
+// draws for a pod, and nothing else reads. Kubernetes defines no such status, so a query reads
+// the phase, conditions and containers instead.
 
 // failingReasons are the statuses that mean a pod is broken, rather than on its way somewhere.
 // An init container's carries an `Init:` prefix.
@@ -50,22 +43,28 @@ var failingReasons = map[string]bool{
 	"ContainerStatusUnknown":     true,
 }
 
-// readPodStatus reads a pod body's status and the verdict on it, both empty for a pod with no
-// status yet. The verdict is the status's, except that a running pod is healthy only once it is
-// ready, and a pod in phase Failed is failing whatever its reason (DeadlineExceeded).
-func readPodStatus(pod map[string]any, conditions []conditionRow) (reason, verdict string) {
-	reason = podReason(pod, conditions)
+// podStatus reads a pod body's status, empty for a pod with no status yet. The verdict is the
+// reason's, except that a running pod reads NotReady, and pending, until it is ready, and a pod
+// in phase Failed is failing whatever its reason (DeadlineExceeded). Its time is the one on the
+// fact the reason came from: the Ready condition's for a reading readiness decides.
+func podStatus(pod map[string]any, conditions []conditionRow) objectStatus {
+	reason, at := podReason(pod, conditions)
 	if reason == "" {
-		return "", ""
+		return objectStatus{}
 	}
+	verdict := podStatusVerdict(reason)
 	phase, _, _ := unstructured.NestedString(pod, "status", "phase")
 	switch {
 	case phase == "Failed":
-		return reason, verdictFailing
+		verdict = verdictFailing
 	case reason == "Running" && !conditionIsTrue(conditions, "Ready"):
-		return reason, verdictPending
+		reason, verdict = "NotReady", verdictPending
 	}
-	return reason, podStatusVerdict(reason)
+	// Readiness decides only these readings; any other the Ready time may predate by hours.
+	if reason == "Running" || reason == "NotReady" {
+		_, at = conditionOf(conditions, "Ready")
+	}
+	return objectStatus{Reason: reason, Verdict: verdict, ClusterAt: at}
 }
 
 // podStatusVerdict is the verdict on a status alone.
@@ -80,13 +79,14 @@ func podStatusVerdict(status string) string {
 	return verdictPending
 }
 
-// podReason mirrors kubectl's printPod. The bare status.phase misreads a crash-looping pod
-// (phase Running), an initializing one and a terminating one: the status that matters lives in
-// the containers' states.
-func podReason(pod map[string]any, conditions []conditionRow) string {
+// podReason mirrors kubectl's printPod, and gives the time on the fact its label came from: a
+// container's termination or the pod's deletion, 0 for any other. The bare status.phase misreads
+// a crash-looping pod (phase Running), an initializing one and a terminating one: the status that
+// matters lives in the containers' states.
+func podReason(pod map[string]any, conditions []conditionRow) (label string, at int64) {
 	phase, _, _ := unstructured.NestedString(pod, "status", "phase")
 	reason, _, _ := unstructured.NestedString(pod, "status", "reason")
-	label := reason
+	label = reason
 	if label == "" {
 		label = phase
 	}
@@ -109,6 +109,7 @@ func podReason(pod map[string]any, conditions []conditionRow) string {
 			continue
 		}
 		waitingReason := stringField(waiting, "reason")
+		at = millisAt(term, "finishedAt")
 		switch {
 		case terminated && stringField(term, "reason") != "":
 			label = "Init:" + stringField(term, "reason")
@@ -134,16 +135,17 @@ func podReason(pod map[string]any, conditions []conditionRow) string {
 			waiting, _ := nestedMap(c, "state", "waiting")
 			_, running := nestedMap(c, "state", "running")
 			ready, _, _ := unstructured.NestedBool(c, "ready")
+			finishedAt := millisAt(term, "finishedAt")
 			switch {
 			case stringField(waiting, "reason") != "":
-				label = stringField(waiting, "reason")
+				label, at = stringField(waiting, "reason"), 0
 			case stringField(term, "reason") != "":
-				label = stringField(term, "reason")
+				label, at = stringField(term, "reason"), finishedAt
 			case terminated && signalOf(term) != 0:
-				label = "Signal:" + strconv.FormatInt(signalOf(term), 10)
+				label, at = "Signal:"+strconv.FormatInt(signalOf(term), 10), finishedAt
 			case terminated:
 				exitCode, _, _ := unstructured.NestedInt64(term, "exitCode")
-				label = "ExitCode:" + strconv.FormatInt(exitCode, 10)
+				label, at = "ExitCode:"+strconv.FormatInt(exitCode, 10), finishedAt
 			case ready && running:
 				hasRunning = true
 			}
@@ -151,7 +153,7 @@ func podReason(pod map[string]any, conditions []conditionRow) string {
 		// A restarted-and-recovered container leaves a stale Completed from its last
 		// termination.
 		if label == "Completed" && hasRunning {
-			label = "NotReady"
+			label, at = "NotReady", 0
 			if conditionIsTrue(conditions, "Ready") {
 				label = "Running"
 			}
@@ -162,30 +164,12 @@ func podReason(pod map[string]any, conditions []conditionRow) string {
 	if deleting, _, _ := unstructured.NestedString(pod, "metadata", "deletionTimestamp"); deleting != "" {
 		switch {
 		case reason == "NodeLost":
-			label = "Unknown"
+			label, at = "Unknown", deletionRequestedAt(pod)
 		case phase != "Succeeded" && phase != "Failed":
-			label = "Terminating"
+			label, at = "Terminating", deletionRequestedAt(pod)
 		}
 	}
-	return label
-}
-
-// statusChangedAt is when a pod's Ready condition last changed, else when it started, else when it
-// was created, in unix milliseconds: when its problem, if it has one, can be said to have
-// begun. Kubernetes records no time for a container's waiting state. 0 is no time at all.
-func statusChangedAt(pod *unstructured.Unstructured, conditions []conditionRow) int64 {
-	for _, c := range conditions {
-		if c.Type == "Ready" && c.TransitionedAt != nil {
-			return *c.TransitionedAt
-		}
-	}
-	if started := timeAt(pod.Object, "status", "startTime"); started != nil {
-		return *started
-	}
-	if created := pod.GetCreationTimestamp(); !created.IsZero() {
-		return created.UnixMilli()
-	}
-	return 0
+	return label, at
 }
 
 // isRestartableInit says an init container is a native sidecar (restartPolicy Always), which
@@ -205,20 +189,4 @@ func isRestartableInit(specs []any, status map[string]any) bool {
 func signalOf(term map[string]any) int64 {
 	signal, _, _ := unstructured.NestedInt64(term, "signal")
 	return signal
-}
-
-// nestedMap reads a map without a copy, and whether it is there.
-func nestedMap(obj map[string]any, fields ...string) (map[string]any, bool) {
-	v, found, err := unstructured.NestedFieldNoCopy(obj, fields...)
-	if !found || err != nil {
-		return nil, false
-	}
-	m, ok := v.(map[string]any)
-	return m, ok
-}
-
-// stringField is a map's string field, "" when it is absent or not a string.
-func stringField(m map[string]any, key string) string {
-	s, _ := m[key].(string)
-	return s
 }

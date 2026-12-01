@@ -16,8 +16,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
 
-import { columnsForKind, toneForKind } from './registry';
-import { cellText, objectWith, pillTone } from './testutil';
+import { columnsForKind } from './registry';
+import { cellText, objectWith } from './testutil';
 
 const RBAC = 'rbac.authorization.k8s.io/v1';
 
@@ -111,12 +111,7 @@ describe('binding columns', () => {
 });
 
 describe('certificate signing request columns', () => {
-  const GVR = { apiVersion: 'certificates.k8s.io/v1', resource: 'certificatesigningrequests' };
-  const csr = columns(GVR.apiVersion, GVR.resource);
-  const tone = toneForKind(GVR)!;
-  const status = csr.byHeader('Status');
-  const withConditions = (types: string[], certificate?: string) =>
-    objectWith({ status: { conditions: types.map((type) => ({ type })), certificate } });
+  const csr = columns('certificates.k8s.io/v1', 'certificatesigningrequests');
 
   it('shows status, signer, requestor and requested duration', () => {
     expect(shown(csr)).toEqual(['Status', 'Signer', 'Requestor', 'Requested duration']);
@@ -135,28 +130,5 @@ describe('certificate signing request columns', () => {
     const d = (expirationSeconds?: number) =>
       csr.text('Requested duration', objectWith({ spec: { expirationSeconds } }));
     expect([d(7200), d(600), d(90), d()]).toEqual(['120m', '10m', '90s', '—']);
-  });
-
-  it('reads an issued certificate as done', () => {
-    const o = withConditions(['Approved'], 'LS0t');
-    expect(cellText(status, o)).toBe('Approved,Issued');
-    expect([pillTone(status, o), tone(o)]).toEqual(['ok', 'ok']);
-  });
-
-  it('reads one awaiting approval or issue as pending', () => {
-    expect([withConditions([]), withConditions(['Approved'])].map((o) => [cellText(status, o), tone(o)])).toEqual([
-      ['Pending', 'pending'],
-      ['Approved', 'pending'],
-    ]);
-    expect(tone(objectWith({}))).toBe('pending');
-  });
-
-  it('reads a denied or failed request as failing', () => {
-    expect(
-      [withConditions(['Denied']), withConditions(['Approved', 'Failed'])].map((o) => [cellText(status, o), tone(o)]),
-    ).toEqual([
-      ['Denied', 'failing'],
-      ['Approved,Failed', 'failing'],
-    ]);
   });
 });

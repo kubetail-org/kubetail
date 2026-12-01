@@ -1663,3 +1663,13 @@ func BenchmarkClearAKindBesideDeletedObjects(b *testing.B) {
 		})
 	}
 }
+
+func TestAnOwnerRefCarriesTheOwnersKind(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	require.NoError(t, s.ApplyChange(context.Background(), podKind, watch.Added,
+		podWith("uid-1", []any{owner("o-1", true)}, nil)))
+
+	assert.Equal(t, [][]any{{"o-1", "ReplicaSet"}}, rowsOf(t, s, `SELECT owner_uid, owner_kind FROM owner_refs`))
+}

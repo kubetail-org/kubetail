@@ -30,7 +30,7 @@ import {
   textColumn,
 } from './common';
 import type { KindColumn } from './common';
-import { cellText, objectWith, pillTone } from './testutil';
+import { cellText, objectWith, objectWithStatus, pillTone } from './testutil';
 
 type Body = {
   name?: string;
@@ -127,23 +127,23 @@ describe('ageColumn', () => {
 });
 
 describe('statusColumn', () => {
-  const read = (b: Body) =>
-    b.phase ? { label: b.phase, tone: b.phase === 'Up' ? ('ok' as const) : ('failing' as const) } : undefined;
-  const column = one(statusColumn('Status', 96, read));
+  const column = one(statusColumn<Body>('Status', 96));
   const tone = column.tone!;
 
-  it('draws a pill in the status’s tone and sorts by its word', () => {
-    const o = objectWith({ phase: 'Up' });
-    expect(cellText(column, o)).toBe('Up');
-    expect(pillTone(column, o)).toBe('ok');
-    expect(column.sortValue?.(o)).toBe('Up');
-    expect(tone(objectWith({ phase: 'Down' }))).toBe('failing');
+  // The body would read Up: the sidecar's reading is the one.
+  it('draws the sidecar’s status in its tone and sorts by its word', () => {
+    const o = objectWithStatus({ verdict: 'Paused', reason: 'Suspended' }, { phase: 'Up' });
+    expect(cellText(column, o)).toBe('Suspended');
+    expect(pillTone(column, o)).toBe('paused');
+    expect(column.sortValue?.(o)).toBe('Suspended');
+    expect(tone(objectWithStatus({ verdict: 'Failing', reason: 'Failed' }))).toBe('failing');
   });
 
   it('dashes no status, which the tabs count as pending', () => {
-    expect(cellText(column, empty)).toBe('—');
-    expect(column.sortValue?.(empty)).toBeUndefined();
-    expect(tone(empty)).toBe('pending');
+    const none = objectWithStatus(null, { phase: 'Up' });
+    expect(cellText(column, none)).toBe('—');
+    expect(column.sortValue?.(none)).toBeUndefined();
+    expect(tone(none)).toBe('pending');
   });
 });
 

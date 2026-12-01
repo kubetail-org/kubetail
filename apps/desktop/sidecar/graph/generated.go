@@ -322,8 +322,10 @@ type ComplexityRoot struct {
 	}
 
 	ClusterCachedDataObjectStatus struct {
-		Reason  func(childComplexity int) int
-		Verdict func(childComplexity int) int
+		ClusterAt   func(childComplexity int) int
+		FirstSeenAt func(childComplexity int) int
+		Reason      func(childComplexity int) int
+		Verdict     func(childComplexity int) int
 	}
 
 	ClusterCachedDataOverview struct {
@@ -353,14 +355,13 @@ type ComplexityRoot struct {
 	}
 
 	ClusterCachedDataOverviewPod struct {
-		Name            func(childComplexity int) int
-		Namespace       func(childComplexity int) int
-		OwnerKind       func(childComplexity int) int
-		OwnerName       func(childComplexity int) int
-		StaticPodUID    func(childComplexity int) int
-		Status          func(childComplexity int) int
-		StatusChangedAt func(childComplexity int) int
-		UID             func(childComplexity int) int
+		Name         func(childComplexity int) int
+		Namespace    func(childComplexity int) int
+		OwnerKind    func(childComplexity int) int
+		OwnerName    func(childComplexity int) int
+		StaticPodUID func(childComplexity int) int
+		Status       func(childComplexity int) int
+		UID          func(childComplexity int) int
 	}
 
 	ClusterCachedDataOverviewPods struct {
@@ -2488,6 +2489,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ClusterCachedDataObjectCollectionWatchFrame.Type(childComplexity), true
 
+	case "ClusterCachedDataObjectStatus.clusterAt":
+		if e.ComplexityRoot.ClusterCachedDataObjectStatus.ClusterAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataObjectStatus.ClusterAt(childComplexity), true
+	case "ClusterCachedDataObjectStatus.firstSeenAt":
+		if e.ComplexityRoot.ClusterCachedDataObjectStatus.FirstSeenAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataObjectStatus.FirstSeenAt(childComplexity), true
 	case "ClusterCachedDataObjectStatus.reason":
 		if e.ComplexityRoot.ClusterCachedDataObjectStatus.Reason == nil {
 			break
@@ -2642,12 +2655,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ClusterCachedDataOverviewPod.Status(childComplexity), true
-	case "ClusterCachedDataOverviewPod.statusChangedAt":
-		if e.ComplexityRoot.ClusterCachedDataOverviewPod.StatusChangedAt == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ClusterCachedDataOverviewPod.StatusChangedAt(childComplexity), true
 	case "ClusterCachedDataOverviewPod.uid":
 		if e.ComplexityRoot.ClusterCachedDataOverviewPod.UID == nil {
 			break
@@ -7077,6 +7084,10 @@ func (ec *executionContext) childFields_ClusterCachedDataObjectStatus(ctx contex
 		return ec.fieldContext_ClusterCachedDataObjectStatus_verdict(ctx, field)
 	case "reason":
 		return ec.fieldContext_ClusterCachedDataObjectStatus_reason(ctx, field)
+	case "firstSeenAt":
+		return ec.fieldContext_ClusterCachedDataObjectStatus_firstSeenAt(ctx, field)
+	case "clusterAt":
+		return ec.fieldContext_ClusterCachedDataObjectStatus_clusterAt(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ClusterCachedDataObjectStatus", field.Name)
 }
@@ -7147,8 +7158,6 @@ func (ec *executionContext) childFields_ClusterCachedDataOverviewPod(ctx context
 		return ec.fieldContext_ClusterCachedDataOverviewPod_ownerName(ctx, field)
 	case "status":
 		return ec.fieldContext_ClusterCachedDataOverviewPod_status(ctx, field)
-	case "statusChangedAt":
-		return ec.fieldContext_ClusterCachedDataOverviewPod_statusChangedAt(ctx, field)
 	case "staticPodUID":
 		return ec.fieldContext_ClusterCachedDataOverviewPod_staticPodUID(ctx, field)
 	}
@@ -14390,6 +14399,52 @@ func (ec *executionContext) fieldContext_ClusterCachedDataObjectStatus_reason(_ 
 	return graphql.NewScalarFieldContext("ClusterCachedDataObjectStatus", field, false, false, "String")
 }
 
+func (ec *executionContext) _ClusterCachedDataObjectStatus_firstSeenAt(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataObjectStatus) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataObjectStatus_firstSeenAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.FirstSeenAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalOTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataObjectStatus_firstSeenAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataObjectStatus", field, false, false, "Time")
+}
+
+func (ec *executionContext) _ClusterCachedDataObjectStatus_clusterAt(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataObjectStatus) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataObjectStatus_clusterAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ClusterAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalOTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataObjectStatus_clusterAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataObjectStatus", field, false, false, "Time")
+}
+
 func (ec *executionContext) _ClusterCachedDataOverview_exists(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverview) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -14971,29 +15026,6 @@ func (ec *executionContext) fieldContext_ClusterCachedDataOverviewPod_status(_ c
 		},
 	}
 	return fc, nil
-}
-
-func (ec *executionContext) _ClusterCachedDataOverviewPod_statusChangedAt(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverviewPod) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_ClusterCachedDataOverviewPod_statusChangedAt(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.StatusChangedAt, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
-			return ec.marshalOTime2timeᚐTime(ctx, selections, v)
-		},
-		true,
-		false,
-	)
-}
-func (ec *executionContext) fieldContext_ClusterCachedDataOverviewPod_statusChangedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("ClusterCachedDataOverviewPod", field, false, false, "Time")
 }
 
 func (ec *executionContext) _ClusterCachedDataOverviewPod_staticPodUID(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataOverviewPod) (ret graphql.Marshaler) {
@@ -33934,6 +33966,16 @@ func (ec *executionContext) _ClusterCachedDataObjectStatus(ctx context.Context, 
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "firstSeenAt":
+			out.Values[i] = ec._ClusterCachedDataObjectStatus_firstSeenAt(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "clusterAt":
+			out.Values[i] = ec._ClusterCachedDataObjectStatus_clusterAt(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -34159,11 +34201,6 @@ func (ec *executionContext) _ClusterCachedDataOverviewPod(ctx context.Context, s
 		case "status":
 			out.Values[i] = ec._ClusterCachedDataOverviewPod_status(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "statusChangedAt":
-			out.Values[i] = ec._ClusterCachedDataOverviewPod_statusChangedAt(ctx, field, obj)
-			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		case "staticPodUID":
@@ -40790,11 +40827,13 @@ var (
 		"Ok":      cluster.ClusterCachedDataObjectStatusVerdictOk,
 		"Pending": cluster.ClusterCachedDataObjectStatusVerdictPending,
 		"Failing": cluster.ClusterCachedDataObjectStatusVerdictFailing,
+		"Paused":  cluster.ClusterCachedDataObjectStatusVerdictPaused,
 	}
 	marshalNClusterCachedDataObjectStatusVerdict2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐClusterCachedDataObjectStatusVerdict = map[cluster.ClusterCachedDataObjectStatusVerdict]string{
 		cluster.ClusterCachedDataObjectStatusVerdictOk:      "Ok",
 		cluster.ClusterCachedDataObjectStatusVerdictPending: "Pending",
 		cluster.ClusterCachedDataObjectStatusVerdictFailing: "Failing",
+		cluster.ClusterCachedDataObjectStatusVerdictPaused:  "Paused",
 	}
 )
 

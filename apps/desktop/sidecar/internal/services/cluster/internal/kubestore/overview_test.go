@@ -76,7 +76,7 @@ func object(t testing.TB, k Kind, ns, name, meta, rest string) *unstructured.Uns
 	if rest != "" {
 		rest = "," + rest
 	}
-	return podBody(t, fmt.Sprintf(`{"apiVersion":%q,"kind":%q,"metadata":{"uid":"%s/%s","name":%q,"namespace":%q,"resourceVersion":"1"%s}%s}`,
+	return jsonBody(t, fmt.Sprintf(`{"apiVersion":%q,"kind":%q,"metadata":{"uid":"%s/%s","name":%q,"namespace":%q,"resourceVersion":"1"%s}%s}`,
 		k.APIVersion, k.Kind, ns, name, name, ns, meta, rest))
 }
 
@@ -102,6 +102,13 @@ func crashingPod(since string) string {
 	return `{"phase":"Running","containerStatuses":[{"name":"web","state":{"waiting":{"reason":"CrashLoopBackOff"}}}]` + conditions + `}`
 }
 
+// failedPod is a pod's status whose container exited with an error at finishedAt, the time the
+// cluster puts on its reading.
+func failedPod(finishedAt string) string {
+	return fmt.Sprintf(`{"phase":"Running","containerStatuses":[{"name":"web",
+		"state":{"terminated":{"exitCode":1,"reason":"Error","finishedAt":%q}}}]}`, finishedAt)
+}
+
 func namespaceObject(t testing.TB, name string) *unstructured.Unstructured {
 	t.Helper()
 	return object(t, namespaceKind, "", name, "", "")
@@ -123,7 +130,7 @@ func warningIn(t testing.TB, uid, ns string, lastSeen time.Time) *unstructured.U
 	if !lastSeen.IsZero() {
 		seen = fmt.Sprintf(`,"lastTimestamp":%q`, lastSeen.Format(time.RFC3339))
 	}
-	return podBody(t, fmt.Sprintf(`{"apiVersion":"v1","kind":"Event","type":"Warning","reason":"BackOff",
+	return jsonBody(t, fmt.Sprintf(`{"apiVersion":"v1","kind":"Event","type":"Warning","reason":"BackOff",
 		"metadata":{"uid":%q,"name":%q,"namespace":%q},
 		"involvedObject":{"kind":"Pod","namespace":%q,"name":"web"}%s}`, uid, uid, ns, ns, seen))
 }
@@ -173,24 +180,30 @@ func TestTheOverviewListsTheProblemPodsFailingFirstThenTheLongestStanding(t *tes
 	t.Parallel()
 
 	s := overviewStore(t)
-	put(t, s, podKind,
-		overviewPod(t, "shop", "pending", notReadyPod),
-		overviewPod(t, "shop", "undated", crashingPod("")),
-		overviewPod(t, "shop", "newer", crashingPod("2026-11-30T11:00:00Z")),
-		overviewPod(t, "shop", "older", crashingPod("2026-11-30T10:00:00Z")),
-	)
+	f := openFileOf(t, s)
+	at := func(rfc3339 string) func() int64 {
+		clock := ms(t, rfc3339)
+		return func() int64 { return clock }
+	}
+	f.now = at("2026-11-30T12:00:00Z")
+	put(t, s, podKind, overviewPod(t, "shop", "pending", notReadyPod), overviewPod(t, "shop", "older", crashingPod("")))
+	f.now = at("2026-11-30T13:00:00Z")
+	put(t, s, podKind, overviewPod(t, "shop", "newer", crashingPod("")))
+	// First seen last, but the cluster dates its failure before the others were seen.
+	put(t, s, podKind, overviewPod(t, "shop", "dated", failedPod("2026-11-30T09:00:00Z")))
 
 	var names []string
 	for _, p := range overviewOf(t, s, "").ProblemPods {
 		names = append(names, p.Name)
 	}
-	assert.Equal(t, []string{"older", "newer", "undated"}, names, "three rows, the undated last of its tone")
+	assert.Equal(t, []string{"dated", "older", "newer"}, names, "three rows, the pending one past them")
 }
 
 func TestTheProblemPodsKeptAreTheSameOnEveryRead(t *testing.T) {
 	t.Parallel()
 
 	s := overviewStore(t)
+	openFileOf(t, s).now = func() int64 { return 1000 }
 	since := crashingPod("2026-11-30T10:00:00Z")
 	put(t, s, podKind,
 		overviewPod(t, "shop", "b", since),
@@ -210,12 +223,13 @@ func TestAProblemPodCarriesItsStatusAndSince(t *testing.T) {
 	t.Parallel()
 
 	s := overviewStore(t)
-	put(t, s, podKind, overviewPod(t, "shop", "web", crashingPod("2026-11-30T10:00:00Z")))
+	openFileOf(t, s).now = func() int64 { return 1000 }
+	put(t, s, podKind, overviewPod(t, "shop", "web", failedPod("2026-11-30T10:00:00Z")))
 
 	assert.Equal(t, []OverviewPod{{
 		UID: "shop/web", Name: "web", Namespace: "shop",
-		StatusReason: "CrashLoopBackOff", StatusVerdict: verdictFailing,
-		StatusChangedAt: time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC).UnixMilli(),
+		StatusReason: "Error", StatusVerdict: verdictFailing,
+		StatusFirstSeenAt: 1000, StatusClusterAt: time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC).UnixMilli(),
 	}}, overviewOf(t, s, "").ProblemPods)
 }
 
@@ -227,10 +241,10 @@ func TestAProblemPodNamesItsWorkload(t *testing.T) {
 	put(t, s, podKind,
 		object(t, podKind, "shop", "web-7d9f-x", `"labels":{"pod-template-hash":"7d9f"},
 			"ownerReferences":[{"uid":"rs","kind":"ReplicaSet","name":"web-7d9f","controller":true}]`,
-			`"status":`+crashingPod("2026-11-30T09:00:00Z")),
+			`"status":`+failedPod("2026-11-30T09:00:00Z")),
 		object(t, podKind, "shop", "db-0", `"ownerReferences":[{"uid":"sts","kind":"StatefulSet","name":"db","controller":true}]`,
-			`"status":`+crashingPod("2026-11-30T10:00:00Z")),
-		overviewPod(t, "shop", "bare", crashingPod("2026-11-30T11:00:00Z")),
+			`"status":`+failedPod("2026-11-30T10:00:00Z")),
+		overviewPod(t, "shop", "bare", failedPod("2026-11-30T11:00:00Z")),
 	)
 
 	var owners [][2]string
@@ -280,7 +294,7 @@ func TestGetOverviewByNamespaceReportsAReadItCannotMake(t *testing.T) {
 		"a problem pod's body": {"pods", func(t *testing.T, s *Store) {
 			swapTable(t, s, "objects", `SELECT 'v1' AS api_version, 'Pod' AS kind, NULL AS ready_count,
 				'failing' AS status_verdict, 'Running' AS phase, 'shop' AS namespace, 'p' AS uid, 'p' AS name,
-				'CrashLoopBackOff' AS status_reason, 1 AS status_changed_at`)
+				'CrashLoopBackOff' AS status_reason, 1 AS status_first_seen_at, NULL AS status_cluster_at`)
 		}},
 		"the namespaces":    {"namespaces", func(t *testing.T, s *Store) { dropTable(t, s, "owner_refs") }},
 		"the warning count": {"warnings", func(t *testing.T, s *Store) { dropTable(t, s, "events") }},
@@ -392,7 +406,7 @@ func TestTheOverviewCountsTheWarningsOfTheLastHour(t *testing.T) {
 		warningIn(t, "b", "shop", overviewNow.Add(-10*time.Minute)),
 		warningIn(t, "elsewhere", "ops", overviewNow.Add(-5*time.Minute)),
 	)
-	put(t, s, eventsKind, podBody(t, fmt.Sprintf(`{"apiVersion":"v1","kind":"Event","type":"Normal","reason":"Pulled",
+	put(t, s, eventsKind, jsonBody(t, fmt.Sprintf(`{"apiVersion":"v1","kind":"Event","type":"Normal","reason":"Pulled",
 		"metadata":{"uid":"normal","name":"normal","namespace":"shop"},"involvedObject":{"kind":"Pod","namespace":"shop","name":"web"},
 		"lastTimestamp":%q}`, overviewNow.Format(time.RFC3339))))
 
@@ -499,7 +513,7 @@ func TestNoViewShowsTheDashboardsColumns(t *testing.T) {
 	for _, row := range views.Rows {
 		view := row[0].(string)
 		columns := query(t, s, `SELECT * FROM `+view+` LIMIT 0`).Columns
-		for _, hidden := range []string{"status_reason", "status_verdict", "status_changed_at", "owner_kind"} {
+		for _, hidden := range []string{"status_reason", "status_verdict", "status_first_seen_at", "status_cluster_at", "owner_kind"} {
 			assert.NotContains(t, columns, hidden, view)
 		}
 	}

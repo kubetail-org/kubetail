@@ -14,7 +14,7 @@
 
 // Access-control kinds' columns, as kubectl's printers draw them.
 import { countColumn, durationColumn, kind, listColumn, selectorText, statusColumn, textColumn } from './common';
-import type { KindColumn, LabelSelector, Status } from './common';
+import type { KindColumn, LabelSelector } from './common';
 
 type ServiceAccountBody = {
   secrets?: unknown[];
@@ -61,24 +61,7 @@ const bindingColumns: KindColumn<BindingBody>[] = [
 
 type CSRBody = {
   spec?: { signerName?: string; username?: string; expirationSeconds?: number };
-  status?: { conditions?: { type?: string }[]; certificate?: string };
 };
-
-// kubectl's `extractCSRStatus`: Approved, Denied or Pending, then Failed and Issued. Only an
-// issued certificate is done; a denial or failure never will be.
-function csrStatus(b: CSRBody): Status {
-  const types = new Set((b.status?.conditions ?? []).map((c) => c.type));
-  const denied = types.has('Denied');
-  const failed = types.has('Failed');
-  const issued = Boolean(b.status?.certificate);
-  let label = 'Pending';
-  if (denied) label = 'Denied';
-  else if (types.has('Approved')) label = 'Approved';
-  if (failed) label += ',Failed';
-  if (issued) label += ',Issued';
-  if (denied || failed) return { label, tone: 'failing' };
-  return { label, tone: issued ? 'ok' : 'pending' };
-}
 
 export const accessKinds = [
   kind<ServiceAccountBody>('v1', 'serviceaccounts', [
@@ -104,7 +87,7 @@ export const accessKinds = [
   kind('rbac.authorization.k8s.io/v1', 'rolebindings', bindingColumns),
   kind('rbac.authorization.k8s.io/v1', 'clusterrolebindings', bindingColumns),
   kind<CSRBody>('certificates.k8s.io/v1', 'certificatesigningrequests', [
-    statusColumn('Status', 160, csrStatus),
+    statusColumn('Status', 160),
     textColumn('Signer', 224, (b) => b.spec?.signerName, { mono: true }),
     textColumn('Requestor', 192, (b) => b.spec?.username),
     durationColumn('Requested duration', 136, (b) => b.spec?.expirationSeconds),

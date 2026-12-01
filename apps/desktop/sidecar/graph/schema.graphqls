@@ -891,7 +891,7 @@ type ClusterCachedDataObject {
   creationTimestamp: Time
   "Full native body as JSON, verbatim from the cache (managedFields and the kubectl last-applied annotation stripped). Read only for the rows that become frames, so a watch pays for what it sends rather than for the collection; null on a `Deleted` frame's object, and when the stored body would not load."
   rawJSON: JSON
-  "A pod's status as its table draws it, read off the row with no body. Null for every other kind, and for a pod with no status yet."
+  "The object's status as its kind's table draws it, read off the row with no body. Null for a kind with no status, and for an object with none yet."
   status: ClusterCachedDataObjectStatus
 }
 
@@ -899,8 +899,12 @@ type ClusterCachedDataObject {
 type ClusterCachedDataObjectStatus {
   "What the status amounts to."
   verdict: ClusterCachedDataObjectStatusVerdict!
-  "The status as `kubectl get` prints it, e.g. \"CrashLoopBackOff\" or \"Init:1/3\". Free text."
+  "The dashboard's label for the status, in kubectl's words where `kubectl get` prints one, e.g. \"CrashLoopBackOff\" or \"Init:1/3\". Free text."
   reason: String!
+  "When the cache first saw this verdict, by its own clock. The verdict has held at least this long; a status the object already had when first cached may have begun earlier."
+  firstSeenAt: Time
+  "A time the cluster recorded on the fact the reading came from: a condition's lastTransitionTime, a deletion's request, a container's finishedAt. A hint, not when the verdict began. Null when that fact carries no time."
+  clusterAt: Time
 }
 
 "What a status amounts to, whatever the object's kind."
@@ -911,6 +915,8 @@ enum ClusterCachedDataObjectStatusVerdict {
   Pending
   "Broken."
   Failing
+  "Stopped on purpose: a cordoned node, a suspended Job or CronJob, a paused Deployment."
+  Paused
 }
 
 """
@@ -969,8 +975,6 @@ type ClusterCachedDataOverviewPod {
   "The name of that workload. Empty when it has none."
   ownerName: String!
   status: ClusterCachedDataObjectStatus!
-  "When the pod's Ready condition last changed, else when it started, else when it was created. The status itself can be newer. Null when the pod carries no time."
-  statusChangedAt: Time
   "The static Pod a mirror Pod stands for, which its kubelet events name. Null for any other pod."
   staticPodUID: String
 }

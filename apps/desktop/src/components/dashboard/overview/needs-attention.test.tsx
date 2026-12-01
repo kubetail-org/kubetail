@@ -33,6 +33,7 @@ function problem(name: string, label = 'CrashLoopBackOff', tone: 'failing' | 'pe
     ownerName: 'db',
     status: { label, tone },
     sinceMs: Date.now() - 4 * 60 * 60 * 1000,
+    sinceSeen: false,
   };
 }
 
@@ -75,6 +76,13 @@ describe('NeedsAttention', () => {
   it('draws a dash for a pod with no time to count from', async () => {
     await renderOnDashboard(<NeedsAttention {...all([{ ...problem('db-0'), sinceMs: Number.NaN }])} />);
     expect(within(rows()[0]).getAllByRole('cell')[3]).toHaveTextContent('—');
+  });
+
+  it('says when its time is Kubetail’s first sight, which the problem may predate', async () => {
+    await renderOnDashboard(<NeedsAttention {...all([{ ...problem('db-0'), sinceSeen: true }, problem('db-1')])} />);
+    const since = (i: number) => within(rows()[i]).getAllByRole('cell')[3].querySelector('[title]');
+    expect(since(0)).toHaveAttribute('title', 'First seen by Kubetail; it may have begun earlier');
+    expect(since(1)).toBeNull();
   });
 
   it('opens a row’s actions menu onto the pod', async () => {

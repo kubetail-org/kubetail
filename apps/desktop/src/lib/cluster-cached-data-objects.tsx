@@ -56,6 +56,8 @@ const ClusterCachedDataObjectCollectionWatchDocument = graphql(`
         status {
           verdict
           reason
+          firstSeenAt
+          clusterAt
         }
       }
     }
@@ -74,6 +76,7 @@ const TONES: Record<ClusterCachedDataObjectStatusVerdict, StatusTone> = {
   Ok: 'ok',
   Pending: 'pending',
   Failing: 'failing',
+  Paused: 'paused',
 };
 
 // The tone a pill draws a verdict in.
@@ -81,8 +84,8 @@ export function statusTone(verdict: ClusterCachedDataObjectStatusVerdict): Statu
   return TONES[verdict];
 }
 
-// The status the sidecar reads for an object, a pod's as kubectl's printPod reads it; undefined
-// for every other kind and for a pod with no status yet.
+// The status the sidecar read for an object; undefined for a kind with none and for an object
+// with none yet.
 export function objectStatus(o: ClusterCachedDataObject): ObjectStatus | undefined {
   return o.status ? { label: o.status.reason, tone: statusTone(o.status.verdict) } : undefined;
 }

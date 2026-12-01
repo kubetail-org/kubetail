@@ -72,11 +72,9 @@ type objectRow struct {
 	Selector  *selectorRow
 	// status holds the materialized status columns — see status.go.
 	status statusReading
-	// statusReason and statusVerdict are a core Pod's status and what it amounts to, and
-	// statusChangedAt its time, as the dashboard draws them (podstatus.go): empty and 0 for
-	// every other kind.
-	statusReason, statusVerdict string
-	statusChangedAt             int64
+	// objectStatus is the status as the dashboard draws it (objectstatus.go), empty for a
+	// kind with none.
+	objectStatus objectStatus
 }
 
 type ownerRef struct {
@@ -143,13 +141,9 @@ func projectObject(u *unstructured.Unstructured, fingerprinter *Fingerprinter) (
 	// drop a field a reading depends on. The conditions are the sanitized copy's, which
 	// keeps status.conditions whole.
 	row.status = extractStatus(u, row.Conditions)
-	if row.Pod {
-		row.statusReason, row.statusVerdict = readPodStatus(sanitized.Object, row.Conditions)
-		// A pod with no status has no time either, as it has no reason.
-		if row.statusReason != "" {
-			row.statusChangedAt = statusChangedAt(sanitized, row.Conditions)
-		}
-	}
+	// The status is text a reader sees, so it is read off the sanitized copy, as the side
+	// tables are: a redaction that reaches a field a reader uses changes that kind's status.
+	row.objectStatus = readObjectStatus(sanitized, row.Conditions)
 	if row.conditionsJSON, err = rowsJSON(row.Conditions); err != nil { // coverage:ignore plain values always marshal
 		return objectRow{}, fmt.Errorf("%w: %w", errUnprojectable, err)
 	}
@@ -357,7 +351,7 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 		nullIfEmpty(row.status.Phase), row.status.Ready, row.status.Total,
 		row.status.Restart, nullIfEmpty(row.status.NodeName), stamp.seq, stamp.wall,
 		writerVersion, row.bodyHash, nullIfEmpty(row.OwnerUID), row.specHash,
-		nullIfEmpty(row.statusReason), nullIfEmpty(row.statusVerdict), nullableInt64(row.statusChangedAt),
+		nullIfEmpty(row.objectStatus.Reason), nullIfEmpty(row.objectStatus.Verdict), nullableInt64(row.objectStatus.ClusterAt),
 	)
 	if err != nil {
 		return err
@@ -656,8 +650,9 @@ func rowsJSON[T any](rows []T) (string, error) {
 // writerVersion is the version of what a write derives from a body: the objects columns
 // and the side tables. It is not the release's version: bump it only when that derivation
 // changes, so a relist rewrites each object whose rows an older build wrote, though its body
-// has not moved.
-const writerVersion = 3
+// has not moved. A kind that resumes from its cookie lists nothing, so a bump in a release
+// ships with a migration that deletes the affected kinds' cookies.
+const writerVersion = 4
 
 // runningImageWriterVersion is the first writerVersion that stores a container's running_image.
 const runningImageWriterVersion = 2
