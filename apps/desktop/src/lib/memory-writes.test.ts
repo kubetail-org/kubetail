@@ -15,10 +15,21 @@
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { saveMock, deleteMock } = vi.hoisted(() => ({ saveMock: vi.fn(), deleteMock: vi.fn() }));
-vi.mock('urql', () => ({
-  useMutation: (doc: unknown) => [{}, JSON.stringify(doc).includes('memoryDelete') ? deleteMock : saveMock],
+const { saveMock, deleteMock, clearMock } = vi.hoisted(() => ({
+  saveMock: vi.fn(),
+  deleteMock: vi.fn(),
+  clearMock: vi.fn(),
 }));
+vi.mock('urql', () => ({
+  useMutation: (doc: unknown) => {
+    const text = JSON.stringify(doc);
+    if (text.includes('memoryDelete')) return [{}, deleteMock];
+    if (text.includes('memoryClear')) return [{}, clearMock];
+    return [{}, saveMock];
+  },
+}));
+
+const { customInstructionsContext } = await import('./custom-instructions');
 
 const { bodyFits, nameFor, slugify, uniqueName, useMemoryWrites } = await import('./memory-writes');
 
@@ -30,6 +41,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   saveMock.mockResolvedValue({ data: { memorySave: { id: 'm1' } } });
   deleteMock.mockResolvedValue({ data: { memoryDelete: true } });
+  clearMock.mockResolvedValue({ data: { memoryClear: true } });
 });
 
 describe('useMemoryWrites', () => {
@@ -61,6 +73,24 @@ describe('useMemoryWrites', () => {
   it('counts a memory already gone as deleted', async () => {
     deleteMock.mockResolvedValue(refused('KUBETAIL_RECORD_NOT_FOUND'));
     expect(await writes().remove('m1')).toBe(true);
+  });
+});
+
+describe('useMemoryWrites().clear', () => {
+  it.each([
+    ['every cluster', null],
+    ['a cluster', 'c1'],
+  ])("clears %s's scope, naming the instructions so they are asked again", async (_, clusterID) => {
+    expect(await writes().clear(clusterID)).toBeNull();
+    expect(clearMock).toHaveBeenCalledWith({ clusterID }, customInstructionsContext);
+  });
+
+  it.each([
+    ['KUBETAIL_RECORD_NOT_FOUND', 'This cluster is gone.'],
+    ['KUBETAIL_SOMETHING_ELSE', 'The memory could not be cleared.'],
+  ])('says why a clear was refused with %s', async (code, message) => {
+    clearMock.mockResolvedValue(refused(code));
+    expect(await writes().clear('c1')).toBe(message);
   });
 });
 

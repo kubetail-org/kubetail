@@ -231,6 +231,23 @@ describe('CustomInstructions', () => {
     expect(box()).toHaveValue('draft');
   });
 
+  // A clear empties the stored text under a draft whose save was refused.
+  it('saves a draft that matches the old stored value once a newer one lands', async () => {
+    stored.text = 'Keep answers brief.';
+    saveMock.mockResolvedValueOnce('The sidecar refused.');
+    const { rerender } = render(<CustomInstructions clusterID={null} />);
+    type('draft');
+    await leave();
+    expect(box()).toHaveValue('draft');
+
+    stored.text = '';
+    rerender(<CustomInstructions clusterID={null} />);
+    expect(box()).toHaveValue('draft');
+    type('Keep answers brief.');
+    await leave();
+    expect(saveMock).toHaveBeenLastCalledWith('Keep answers brief.');
+  });
+
   it('hides "Saved" when typing resumes', async () => {
     render(<CustomInstructions clusterID={null} />);
     type('Always');

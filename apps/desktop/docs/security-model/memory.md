@@ -127,4 +127,4 @@ A memory is a fact the model reads in later chats, scoped to one cluster or to e
 - **Where:** `sidecar/internal/services/memory/custom_instructions.go`, `sidecar/internal/services/memory/section.go`, `src/components/cluster/custom-instructions.tsx`
 - `TestTheInstructionsRefuseACredential` — a set holding a credential is refused and stores nothing.
 - `TestTheSectionCarriesTheInstructionsEveryClustersFirst`, `TestANewChatsPromptCarriesTheSavedInstructions` — a chat reads every cluster's instructions, then its own cluster's, and never another cluster's.
-- Note: the `Memory` tool's service has no custom instructions method; only `customInstructionsSet`, which Settings' Memory tab calls, writes them.
+- Note: the `Memory` tool calls no custom instructions method; only `customInstructionsSet` and `memoryClear`, which Settings' Memory tab calls, write them.

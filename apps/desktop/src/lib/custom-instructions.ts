@@ -14,8 +14,9 @@
 
 // One scope's custom instructions, the user's standing instructions to every chat
 // there, and the user's save. The one reader of the query and the mutation.
-// After a save the query is asked again; another window can change them, so it
-// is also asked again on focus.
+// Every write that changes them, the save here and the clear in
+// `memory-writes.ts`, carries `customInstructionsContext`, so the query is asked
+// again; another window can change them, so it is also asked again on focus.
 import { useCallback, useEffect } from 'react';
 import { useMutation, useQuery } from 'urql';
 
@@ -40,6 +41,13 @@ const REFUSALS: Record<string, string> = {
   KUBETAIL_VALIDATION_ERROR: 'These instructions are too long. Shorten them.',
 };
 
+/**
+ * Names a type for urql's cache to key the instructions on, since the String
+ * the query answers carries none. The query and every write that changes them
+ * carry it, so a write asks the query again.
+ */
+export const customInstructionsContext = { additionalTypenames: ['CustomInstructions'] };
+
 export type CustomInstructions = {
   /** What the scope holds; undefined until the sidecar has answered for this scope. */
   text: string | undefined;
@@ -54,6 +62,7 @@ export function useCustomInstructions(clusterID: string | null): CustomInstructi
   const [{ data, error, operation }, reexecute] = useQuery({
     query: CustomInstructionsGetDocument,
     variables: { clusterID },
+    context: customInstructionsContext,
     requestPolicy: 'cache-and-network',
   });
   const [, setMutation] = useMutation(CustomInstructionsSetMutation);
@@ -68,13 +77,12 @@ export function useCustomInstructions(clusterID: string | null): CustomInstructi
 
   const save = useCallback(
     async (text: string) => {
-      const result = await setMutation({ clusterID, text });
-      askAgain();
+      const result = await setMutation({ clusterID, text }, customInstructionsContext);
       if (!result.error) return null;
       const code = result.error.graphQLErrors[0]?.extensions?.code;
       return REFUSALS[String(code)] ?? 'The instructions could not be saved.';
     },
-    [clusterID, setMutation, askAgain],
+    [clusterID, setMutation],
   );
 
   return {

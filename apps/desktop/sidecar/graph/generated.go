@@ -888,6 +888,7 @@ type ComplexityRoot struct {
 		GoogleConnectCancel             func(childComplexity int) int
 		GoogleDisconnect                func(childComplexity int) int
 		IncidentTriage                  func(childComplexity int, id monitor.IncidentID, providerID string, modelID string, effort *string, always *bool) int
+		MemoryClear                     func(childComplexity int, clusterID *apimeta.ClusterID) int
 		MemoryDelete                    func(childComplexity int, id memory.MemoryID) int
 		MemorySave                      func(childComplexity int, input model.MemorySaveInput) int
 		MonitorTargetEnabledSet         func(childComplexity int, id monitor.MonitorTargetID, enabled bool) int
@@ -1362,6 +1363,7 @@ type MutationResolver interface {
 	MonitoringTriageModelSet(ctx context.Context, model *model.MonitoringTriageModelInput) (*monitor.TriageModel, error)
 	MemorySave(ctx context.Context, input model.MemorySaveInput) (*memory.Memory, error)
 	MemoryDelete(ctx context.Context, id memory.MemoryID) (bool, error)
+	MemoryClear(ctx context.Context, clusterID *apimeta.ClusterID) (bool, error)
 	CustomInstructionsSet(ctx context.Context, clusterID *apimeta.ClusterID, text string) (string, error)
 	ToolSettingSet(ctx context.Context, name string, enabled bool) ([]*toolsettings.Setting, error)
 	PermissionDefaultModeSet(ctx context.Context, target permissions.Target, mode permissions.Mode) (*model.PermissionSettings, error)
@@ -4825,6 +4827,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.IncidentTriage(childComplexity, args["id"].(monitor.IncidentID), args["providerID"].(string), args["modelID"].(string), args["effort"].(*string), args["always"].(*bool)), true
+	case "Mutation.memoryClear":
+		if e.ComplexityRoot.Mutation.MemoryClear == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_memoryClear_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.MemoryClear(childComplexity, args["clusterID"].(*apimeta.ClusterID)), true
 	case "Mutation.memoryDelete":
 		if e.ComplexityRoot.Mutation.MemoryDelete == nil {
 			break
@@ -9459,6 +9472,20 @@ func (ec *executionContext) field_Mutation_incidentTriage_args(ctx context.Conte
 		return nil, err
 	}
 	args["always"] = arg4
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_memoryClear_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "clusterID",
+		func(ctx context.Context, v any) (*apimeta.ClusterID, error) {
+			return ec.unmarshalOClusterID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋlibᚋapimetaᚐClusterID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["clusterID"] = arg0
 	return args, nil
 }
 
@@ -23721,6 +23748,50 @@ func (ec *executionContext) fieldContext_Mutation_memoryDelete(ctx context.Conte
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_memoryClear(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_memoryClear(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().MemoryClear(ctx, fc.Args["clusterID"].(*apimeta.ClusterID))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_memoryClear(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_memoryClear_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_customInstructionsSet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -37777,6 +37848,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "memoryDelete":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_memoryDelete(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "memoryClear":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_memoryClear(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++

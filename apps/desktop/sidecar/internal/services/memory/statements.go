@@ -31,6 +31,7 @@ const (
 	stmtSelectByID
 	stmtSelectScope
 	stmtDelete
+	stmtDeleteScope
 	stmtSelectCustomInstructions
 	stmtUpsertCustomInstructions
 	stmtDeleteCustomInstructions
@@ -59,6 +60,8 @@ var statements = []sqlstmt.Statement{
 	// The memories in one scope: a cluster's by its id, the global ones by ''.
 	stmtSelectScope: sqlstmt.OnBoth(`SELECT ` + memoryColumns + ` FROM memories WHERE ifnull(cluster_id, '') = ?`),
 	stmtDelete:      sqlstmt.OnWriter(`DELETE FROM memories WHERE id = ?`),
+	// Every memory in one scope, keyed as stmtSelectScope is.
+	stmtDeleteScope: sqlstmt.OnWriter(`DELETE FROM memories WHERE ifnull(cluster_id, '') = ?`),
 	// One scope's instructions: a cluster's by its id, every cluster's by ''.
 	stmtSelectCustomInstructions: sqlstmt.OnBoth(`SELECT body FROM custom_instructions WHERE ifnull(cluster_id, '') = ?`),
 	stmtUpsertCustomInstructions: sqlstmt.OnWriter(`INSERT INTO custom_instructions (cluster_id, body, created_at, updated_at)

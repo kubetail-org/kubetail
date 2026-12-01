@@ -692,6 +692,14 @@ func (r *mutationResolver) MemoryDelete(ctx context.Context, id memory.MemoryID)
 	return true, nil
 }
 
+// MemoryClear is the resolver for the memoryClear field.
+func (r *mutationResolver) MemoryClear(ctx context.Context, clusterID *apimeta.ClusterID) (bool, error) {
+	if err := r.MemorySvc.Clear(ctx, clusterID); err != nil {
+		return false, memoryErr(err)
+	}
+	return true, nil
+}
+
 // CustomInstructionsSet is the resolver for the customInstructionsSet field.
 func (r *mutationResolver) CustomInstructionsSet(ctx context.Context, clusterID *apimeta.ClusterID, text string) (string, error) {
 	if err := r.MemorySvc.SetCustomInstructions(ctx, clusterID, text); err != nil {

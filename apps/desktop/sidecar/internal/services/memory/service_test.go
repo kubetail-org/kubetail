@@ -490,3 +490,65 @@ func TestACheckForEveryClusterIsBoundedBySize(t *testing.T) {
 		require.NoError(t, h.svc.SaveEverywhere(t.Context(), name, body, ""))
 	}
 }
+
+// A clear takes its scope's memories, the user's and the model's, and its
+// instructions, and leaves every other scope alone. Every cluster's scope is
+// the global rows alone, not each cluster's.
+func TestAClearReachesOnlyItsScope(t *testing.T) {
+	h := newHarness(t)
+	ctx := t.Context()
+	h.save(t, clusterA, "a-model")
+	_, err := h.svc.Create(ctx, input(new(clusterA), "a-user"))
+	require.NoError(t, err)
+	h.save(t, clusterB, "b-model")
+	require.NoError(t, h.svc.SaveEverywhere(ctx, "g-model", "the body of g-model", ""))
+	h.global(t, "g-user")
+	require.NoError(t, h.svc.SetCustomInstructions(ctx, new(clusterA), "This is production."))
+	require.NoError(t, h.svc.SetCustomInstructions(ctx, new(clusterB), "This is staging."))
+	require.NoError(t, h.svc.SetCustomInstructions(ctx, nil, "Keep answers brief."))
+
+	require.NoError(t, h.svc.Clear(ctx, new(clusterA)))
+	assert.Equal(t, []string{"g-model", "g-user"}, h.names(t, clusterA))
+	assert.Empty(t, h.instructionsOf(t, new(clusterA)))
+	assert.Equal(t, []string{"b-model", "g-model", "g-user"}, h.names(t, clusterB))
+	assert.Equal(t, "This is staging.", h.instructionsOf(t, new(clusterB)))
+	assert.Equal(t, "Keep answers brief.", h.instructionsOf(t, nil))
+
+	require.NoError(t, h.svc.Clear(ctx, nil))
+	assert.Empty(t, h.names(t, clusterA))
+	assert.Equal(t, []string{"b-model"}, h.names(t, clusterB))
+	assert.Empty(t, h.instructionsOf(t, nil))
+	assert.Equal(t, "This is staging.", h.instructionsOf(t, new(clusterB)))
+
+	require.NoError(t, h.svc.Clear(ctx, nil), "clearing an empty scope is no error")
+}
+
+func TestAClearForAGoneClusterIsRefused(t *testing.T) {
+	h := newHarness(t)
+	require.ErrorIs(t, h.svc.Clear(t.Context(), new(apimeta.ClusterID("nowhere"))), ErrClusterGone)
+
+	h.save(t, clusterB, "n")
+	exec(t, h.db, `UPDATE clusters SET delete_requested_at = 1 WHERE id = ?`, string(clusterB))
+	require.ErrorIs(t, h.svc.Clear(t.Context(), new(clusterB)), ErrClusterGone, "a cluster marked for deletion")
+	assert.Equal(t, []string{"n"}, h.names(t, clusterB))
+}
+
+// A clear is one transaction: when the instructions' delete fails, the
+// memories its first delete took come back. Here the instructions' table is
+// gone under the prepared statements.
+func TestAFailedClearLeavesBothTablesAsTheyWere(t *testing.T) {
+	h := newHarness(t)
+	h.save(t, clusterA, "n")
+	exec(t, h.db, `DROP TABLE custom_instructions`)
+
+	require.Error(t, h.svc.Clear(t.Context(), new(clusterA)))
+	assert.Equal(t, []string{"n"}, h.names(t, clusterA))
+}
+
+// The memories' delete failing is an error: here a view, which takes no
+// DELETE, stands in for the table.
+func TestAClearOfUnwritableMemoriesIsAnError(t *testing.T) {
+	h := newHarness(t)
+	unscannable(t, h.db)
+	require.Error(t, h.svc.Clear(t.Context(), nil))
+}

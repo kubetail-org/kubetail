@@ -2535,6 +2535,20 @@ func TestAMemoryRefusalCarriesItsCode(t *testing.T) {
 	t.Fatal("the scope never filled")
 }
 
+// The service's tests pin which rows a scope holds.
+func TestMemoryClearEmptiesItsScope(t *testing.T) {
+	srv := newMemoryServer(t)
+	mutate(t, srv, `mutation { customInstructionsSet(clusterID: "1", text: "This is production.") }`)
+
+	assert.Equal(t, map[string]any{"memoryClear": true}, mutate(t, srv, `mutation { memoryClear(clusterID: "1") }`))
+	assert.Equal(t, map[string]any{"customInstructionsGet": ""}, mutate(t, srv, `{ customInstructionsGet(clusterID: "1") }`))
+}
+
+func TestMemoryClearForAMissingClusterIsRefused(t *testing.T) {
+	_, code := refusalOf(t, newMemoryServer(t), `mutation { memoryClear(clusterID: "gone") }`)
+	assert.Equal(t, "KUBETAIL_RECORD_NOT_FOUND", code)
+}
+
 func TestMemoryCollectionWatchOpensWithASnapshot(t *testing.T) {
 	srv := newMemoryServer(t)
 	mutate(t, srv, memorySave(`clusterID: "1", name: "pages", body: "b"`))

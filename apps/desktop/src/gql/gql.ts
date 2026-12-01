@@ -90,6 +90,7 @@ type Documents = {
     "\n  subscription MemoryCollectionWatch($clusterID: ClusterID!) {\n    memoryCollectionWatch(clusterID: $clusterID) {\n      type\n      memory {\n        id\n        clusterID\n        name\n        body\n        writtenBy\n        updatedAt\n      }\n    }\n  }\n": typeof types.MemoryCollectionWatchDocument,
     "\n  mutation MemorySave($input: MemorySaveInput!) {\n    memorySave(input: $input) {\n      id\n    }\n  }\n": typeof types.MemorySaveDocument,
     "\n  mutation MemoryDelete($id: MemoryID!) {\n    memoryDelete(id: $id)\n  }\n": typeof types.MemoryDeleteDocument,
+    "\n  mutation MemoryClear($clusterID: ClusterID) {\n    memoryClear(clusterID: $clusterID)\n  }\n": typeof types.MemoryClearDocument,
     "\n  subscription ModelsStateWatch {\n    modelsStateWatch {\n      provider {\n        id\n        label\n      }\n      id\n      label\n      efforts\n      defaultEffort\n    }\n  }\n": typeof types.ModelsStateWatchDocument,
     "\n  mutation ChatNetworkEnabledSet($id: ChatID!, $enabled: Boolean!) {\n    chatNetworkEnabledSet(id: $id, enabled: $enabled) {\n      id\n      networkEnabled\n    }\n  }\n": typeof types.ChatNetworkEnabledSetDocument,
     "\n  query PermissionSettingsGet {\n    permissionSettingsGet {\n      targets {\n        target\n        defaultMode\n        accounts {\n          account\n          name\n          clusterID\n          mode\n          source\n        }\n      }\n      rules {\n        id\n        effect\n        accessLevel\n        principal\n        target\n        scope\n        service\n        operation\n        resource\n        line\n      }\n      alwaysAsks\n      accessControl\n    }\n  }\n": typeof types.PermissionSettingsGetDocument,
@@ -201,6 +202,7 @@ const documents: Documents = {
     "\n  subscription MemoryCollectionWatch($clusterID: ClusterID!) {\n    memoryCollectionWatch(clusterID: $clusterID) {\n      type\n      memory {\n        id\n        clusterID\n        name\n        body\n        writtenBy\n        updatedAt\n      }\n    }\n  }\n": types.MemoryCollectionWatchDocument,
     "\n  mutation MemorySave($input: MemorySaveInput!) {\n    memorySave(input: $input) {\n      id\n    }\n  }\n": types.MemorySaveDocument,
     "\n  mutation MemoryDelete($id: MemoryID!) {\n    memoryDelete(id: $id)\n  }\n": types.MemoryDeleteDocument,
+    "\n  mutation MemoryClear($clusterID: ClusterID) {\n    memoryClear(clusterID: $clusterID)\n  }\n": types.MemoryClearDocument,
     "\n  subscription ModelsStateWatch {\n    modelsStateWatch {\n      provider {\n        id\n        label\n      }\n      id\n      label\n      efforts\n      defaultEffort\n    }\n  }\n": types.ModelsStateWatchDocument,
     "\n  mutation ChatNetworkEnabledSet($id: ChatID!, $enabled: Boolean!) {\n    chatNetworkEnabledSet(id: $id, enabled: $enabled) {\n      id\n      networkEnabled\n    }\n  }\n": types.ChatNetworkEnabledSetDocument,
     "\n  query PermissionSettingsGet {\n    permissionSettingsGet {\n      targets {\n        target\n        defaultMode\n        accounts {\n          account\n          name\n          clusterID\n          mode\n          source\n        }\n      }\n      rules {\n        id\n        effect\n        accessLevel\n        principal\n        target\n        scope\n        service\n        operation\n        resource\n        line\n      }\n      alwaysAsks\n      accessControl\n    }\n  }\n": types.PermissionSettingsGetDocument,
@@ -554,6 +556,10 @@ export function graphql(source: "\n  mutation MemorySave($input: MemorySaveInput
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation MemoryDelete($id: MemoryID!) {\n    memoryDelete(id: $id)\n  }\n"): (typeof documents)["\n  mutation MemoryDelete($id: MemoryID!) {\n    memoryDelete(id: $id)\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation MemoryClear($clusterID: ClusterID) {\n    memoryClear(clusterID: $clusterID)\n  }\n"): (typeof documents)["\n  mutation MemoryClear($clusterID: ClusterID) {\n    memoryClear(clusterID: $clusterID)\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
