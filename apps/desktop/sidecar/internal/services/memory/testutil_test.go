@@ -16,7 +16,6 @@ package memory
 
 import (
 	"context"
-	"sync"
 	"testing"
 	"time"
 
@@ -34,31 +33,9 @@ const (
 	clusterB apimeta.ClusterID = "b"
 )
 
-// fakeUIDs is each cluster's last-probed UID, settable mid-test.
-type fakeUIDs struct {
-	mu   sync.Mutex
-	uids map[apimeta.ClusterID]string
-}
-
-func (f *fakeUIDs) ServerUID(_ context.Context, id apimeta.ClusterID) string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.uids[id]
-}
-
-func (f *fakeUIDs) set(id apimeta.ClusterID, uid string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.uids == nil {
-		f.uids = map[apimeta.ClusterID]string{}
-	}
-	f.uids[id] = uid
-}
-
 type harness struct {
-	svc  *service
-	db   *appdb.DB
-	uids *fakeUIDs
+	svc *service
+	db  *appdb.DB
 }
 
 // newHarness is a started service over an app.db of the test's own, with two
@@ -69,8 +46,7 @@ func newHarness(t *testing.T) *harness {
 	for _, id := range []apimeta.ClusterID{clusterA, clusterB} {
 		exec(t, db, `INSERT INTO clusters (id, source, source_key, created_at, updated_at) VALUES (?, 'kubeconfig', ?, 0, 0)`, string(id), "ctx-"+string(id))
 	}
-	uids := &fakeUIDs{}
-	svc, err := newService(db, uids)
+	svc, err := newService(db)
 	require.NoError(t, err)
 	svc.now = func() time.Time { return time.Date(2026, 9, 23, 10, 0, 0, 0, time.Local) }
 	stop, err := svc.Start(t.Context())
@@ -79,7 +55,7 @@ func newHarness(t *testing.T) *harness {
 		require.NoError(t, stop(context.Background()))
 		require.NoError(t, svc.Close())
 	})
-	return &harness{svc: svc, db: db, uids: uids}
+	return &harness{svc: svc, db: db}
 }
 
 func exec(t *testing.T, db *appdb.DB, q string, args ...any) {
@@ -133,6 +109,6 @@ func (h *harness) get(t *testing.T, cluster apimeta.ClusterID, name string) Memo
 func unscannable(t *testing.T, db *appdb.DB) {
 	t.Helper()
 	exec(t, db, `ALTER TABLE memories RENAME TO memories_held`)
-	exec(t, db, `CREATE VIEW memories AS SELECT id, cluster_id, server_uid, name, body,
+	exec(t, db, `CREATE VIEW memories AS SELECT id, cluster_id, name, body,
 	written_by, chat_id, 'never' AS created_at, updated_at FROM memories_held`)
 }

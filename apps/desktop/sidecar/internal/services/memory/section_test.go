@@ -93,17 +93,6 @@ func TestTheSectionIsSortedByName(t *testing.T) {
 	assert.Equal(t, []string{"b-memory", "z-memory", "a-global"}, names)
 }
 
-// A UID stamped on a write is not read back: a rebuilt cluster flags nothing.
-func TestTheSectionNeverFlagsARebuild(t *testing.T) {
-	h := newHarness(t)
-	h.uids.set(clusterA, "uid-1")
-	h.save(t, clusterA, "stamped")
-	h.uids.set(clusterA, "uid-2")
-
-	raw, _ := h.section(t)
-	assert.NotContains(t, string(raw), "rebuilt")
-}
-
 // The section carries every cluster's instructions, then the cluster's, and
 // leaves a scope with none out; another cluster's never reach it.
 func TestTheSectionCarriesTheInstructionsEveryClustersFirst(t *testing.T) {

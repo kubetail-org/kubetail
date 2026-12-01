@@ -39,15 +39,15 @@ const (
 )
 
 // memoryColumns is the projection every read scans, in scanMemory's order.
-const memoryColumns = `id, cluster_id, server_uid, name, body, written_by, chat_id, created_at, updated_at`
+const memoryColumns = `id, cluster_id, name, body, written_by, chat_id, created_at, updated_at`
 
 // statements is the table. A read that runs inside a write transaction is OnBoth.
 var statements = []sqlstmt.Statement{
 	// A cluster's own first, then the global ones, each by name.
 	stmtSelectVisible: sqlstmt.OnBoth(`SELECT ` + memoryColumns + ` FROM memories
 	WHERE cluster_id = ? OR cluster_id IS NULL ORDER BY cluster_id IS NULL, name`),
-	stmtInsert: sqlstmt.OnWriter(`INSERT INTO memories (` + memoryColumns + `) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`),
-	stmtUpdate: sqlstmt.OnWriter(`UPDATE memories SET cluster_id = ?, server_uid = ?, name = ?, body = ?,
+	stmtInsert: sqlstmt.OnWriter(`INSERT INTO memories (` + memoryColumns + `) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
+	stmtUpdate: sqlstmt.OnWriter(`UPDATE memories SET cluster_id = ?, name = ?, body = ?,
 	written_by = ?, chat_id = ?, updated_at = ? WHERE id = ?`),
 	stmtSelectClusterAccepts: sqlstmt.OnBoth(`SELECT 1 FROM clusters WHERE id = ? AND delete_requested_at IS NULL`),
 	// Whether any memory but the one named holds the name in a scope: a cluster's

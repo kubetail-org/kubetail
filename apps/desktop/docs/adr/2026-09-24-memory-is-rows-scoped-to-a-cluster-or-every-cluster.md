@@ -3,6 +3,7 @@ title: Memory is rows, one fact each, scoped to a cluster or every cluster
 date: 2026-09-24
 scope: cross-cutting
 status: Accepted
+amended_by: [Drop the server UID from memories](2026-12-01-drop-the-server-uid-from-memories.md)
 ---
 
 # Memory is rows, one fact each, scoped to a cluster or every cluster

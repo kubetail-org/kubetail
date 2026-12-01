@@ -108,11 +108,6 @@ func TestAMalformedIndexIsSentAsUnavailable(t *testing.T) {
 	assert.Contains(t, newestContextOf(t, s, msg.ChatID), "## Memory\n\n```json\n{\"unavailable\":true}\n```")
 }
 
-// noServerUIDs identifies no cluster.
-type noServerUIDs struct{}
-
-func (noServerUIDs) ServerUID(context.Context, apimeta.ClusterID) string { return "" }
-
 // The instructions the user saved reach a new chat's first request to the
 // model: every cluster's, then the chat's cluster's, and no other cluster's.
 func TestANewChatsPromptCarriesTheSavedInstructions(t *testing.T) {
@@ -120,7 +115,7 @@ func TestANewChatsPromptCarriesTheSavedInstructions(t *testing.T) {
 
 	dir := t.TempDir()
 	db := openTestDB(t, dir)
-	memories, err := memory.New(db, noServerUIDs{})
+	memories, err := memory.New(db)
 	require.NoError(t, err)
 	stop, err := memories.Start(t.Context())
 	require.NoError(t, err)

@@ -134,7 +134,7 @@ func TestACallForTheClusterNeverReachesAMemoryForEveryCluster(t *testing.T) {
 }
 
 // A save for every cluster is the model's own memory, like a save for the
-// cluster: no cluster, no server UID, and the chat that asked.
+// cluster: no cluster, and the chat that asked.
 func TestASaveForEveryClusterIsTheModels(t *testing.T) {
 	h := newHarness(t)
 	ctx := t.Context()
@@ -144,7 +144,6 @@ func TestASaveForEveryClusterIsTheModels(t *testing.T) {
 
 	m := h.get(t, clusterB, "prefs")
 	assert.Nil(t, m.ClusterID)
-	assert.Nil(t, m.ServerUID)
 	assert.Equal(t, AuthorModel, m.WrittenBy)
 	assert.Equal(t, apimeta.ChatID("c"), *m.ChatID)
 	assert.Contains(t, string(h.svc.Section(ctx, clusterB)), `"name":"prefs","scope":"everywhere","by":"model"`)
@@ -304,30 +303,6 @@ func TestTheUsersWritesFollowTheStoresRules(t *testing.T) {
 	exec(t, h.db, `UPDATE clusters SET delete_requested_at = 1 WHERE id = ?`, string(clusterB))
 	_, err = h.svc.Create(ctx, input(new(clusterB), "late"))
 	require.ErrorIs(t, err, ErrClusterGone)
-}
-
-func TestAWriteStampsTheServerUID(t *testing.T) {
-	h := newHarness(t)
-	ctx := t.Context()
-
-	h.save(t, clusterA, "unknown")
-	assert.Nil(t, h.get(t, clusterA, "unknown").ServerUID, "a cluster with no UID")
-
-	h.uids.set(clusterA, "uid-1")
-	h.save(t, clusterA, "saved")
-	assert.Equal(t, "uid-1", *h.get(t, clusterA, "saved").ServerUID)
-	created, err := h.svc.Create(ctx, input(new(clusterA), "created"))
-	require.NoError(t, err)
-	assert.Equal(t, "uid-1", *created.ServerUID)
-
-	h.uids.set(clusterA, "uid-2")
-	updated, err := h.svc.Update(ctx, created.ID, input(new(clusterA), "created"))
-	require.NoError(t, err)
-	assert.Equal(t, "uid-2", *updated.ServerUID, "a rewrite after a rebuild stamps the new one")
-
-	moved, err := h.svc.Update(ctx, h.get(t, clusterA, "saved").ID, input(nil, "saved"))
-	require.NoError(t, err)
-	assert.Nil(t, moved.ServerUID, "a move to every cluster clears it")
 }
 
 // ownSize is what cluster's own memories take in the section, as it encodes them.

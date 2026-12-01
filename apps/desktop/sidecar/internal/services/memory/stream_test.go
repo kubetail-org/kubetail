@@ -88,8 +88,7 @@ func TestAClustersDeleteLeavesItsWatchAsDeleted(t *testing.T) {
 	expect(t, st, apimeta.CollectionWatchFrameDeleted, "n")
 }
 
-// The chat and the stamp are off the wire, so a change to either alone sends
-// nothing: the next frame is the save that follows.
+// The chat is off the wire, so a change to it alone sends nothing: the next frame is the save that follows.
 func TestAChangeOffTheWireSendsNoFrame(t *testing.T) {
 	h := newHarness(t)
 	exec(t, h.db, `INSERT INTO chats (id, cluster_id, mode, created_at, updated_at) VALUES ('c', ?, 'chat', 0, 0)`, string(clusterA))
@@ -100,8 +99,6 @@ func TestAChangeOffTheWireSendsNoFrame(t *testing.T) {
 
 	exec(t, h.db, `DELETE FROM chats WHERE id = 'c'`)
 	h.db.Notify(appdb.KeyChats)
-	exec(t, h.db, `UPDATE memories SET server_uid = 'uid-9'`)
-	h.db.Notify(appdb.KeyMemories)
 	h.save(t, clusterA, "next")
 	expect(t, st, apimeta.CollectionWatchFrameAdded, "next")
 }

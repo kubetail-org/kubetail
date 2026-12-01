@@ -37,7 +37,6 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/graph"
 	grpcserver "github.com/kubetail-org/kubetail/apps/desktop/sidecar/grpc"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/catalog"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/lifecycle"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/oskeyring"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
@@ -245,23 +244,6 @@ func (a *App) WaitRequests() {
 func (a *App) Close() error {
 	a.grpcServer.Stop()
 	return a.rt.Close()
-}
-
-// serverUIDLookup reads a cluster's last-probed kube-system UID off the cluster
-// service, which memory stamps on a cluster memory: "" for a cluster the service
-// does not know or has never probed.
-type serverUIDLookup struct {
-	clusters interface {
-		Get(ctx context.Context, id apimeta.ClusterID) (*cluster.Cluster, error)
-	}
-}
-
-func (u serverUIDLookup) ServerUID(ctx context.Context, id apimeta.ClusterID) string {
-	c, err := u.clusters.Get(ctx, id)
-	if err != nil || c == nil || c.Status.Server.UID == nil {
-		return ""
-	}
-	return *c.Status.Server.UID
 }
 
 // newCatalog is the providers cfg lists, each at the base URL a debug build

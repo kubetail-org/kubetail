@@ -32,21 +32,18 @@ type scanner interface{ Scan(dest ...any) error }
 
 func scanMemory(r scanner) (Memory, error) {
 	var (
-		m                  Memory
-		cluster, uid, chat sql.NullString
-		author             string
-		created, updated   int64
+		m                Memory
+		cluster, chat    sql.NullString
+		author           string
+		created, updated int64
 	)
-	if err := r.Scan(&m.ID, &cluster, &uid, &m.Name, &m.Body,
+	if err := r.Scan(&m.ID, &cluster, &m.Name, &m.Body,
 		&author, &chat, &created, &updated); err != nil {
 		return Memory{}, err
 	}
 	if cluster.Valid {
 		id := apimeta.ClusterID(cluster.String)
 		m.ClusterID = &id
-	}
-	if uid.Valid {
-		m.ServerUID = &uid.String
 	}
 	if chat.Valid {
 		id := apimeta.ChatID(chat.String)
@@ -154,7 +151,7 @@ func deleteMemory(ctx context.Context, st stmts, id MemoryID) (bool, error) {
 }
 
 func insertMemory(ctx context.Context, st stmts, m Memory) error {
-	_, err := st.Exec(ctx, stmtInsert, string(m.ID), nullable(m.ClusterID), nullable(m.ServerUID), m.Name,
+	_, err := st.Exec(ctx, stmtInsert, string(m.ID), nullable(m.ClusterID), m.Name,
 		m.Body, string(m.WrittenBy), nullable(m.ChatID), millis(m.CreatedAt), millis(m.UpdatedAt))
 	if err != nil {
 		return fmt.Errorf("insert memory: %w", err)
@@ -163,7 +160,7 @@ func insertMemory(ctx context.Context, st stmts, m Memory) error {
 }
 
 func updateMemory(ctx context.Context, st stmts, m Memory) error {
-	_, err := st.Exec(ctx, stmtUpdate, nullable(m.ClusterID), nullable(m.ServerUID), m.Name,
+	_, err := st.Exec(ctx, stmtUpdate, nullable(m.ClusterID), m.Name,
 		m.Body, string(m.WrittenBy), nullable(m.ChatID), millis(m.UpdatedAt), string(m.ID))
 	if err != nil {
 		return fmt.Errorf("update memory: %w", err)

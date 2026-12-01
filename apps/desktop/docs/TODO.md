@@ -687,10 +687,6 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
 - **How memory grows.** Memory is cut to a name and a body, and each step below adds to it without
   undoing it. Each waits for its reason
   ([ADR](adr/2026-09-24-memory-is-rows-scoped-to-a-cluster-or-every-cluster.md)).
-  - **Flag memories from before a rebuild**, when a recreated cluster leads the model astray. Every
-    write already stamps `server_uid`. Decide then what a throwaway kind or minikube cluster does.
-  - **Find memories by UID across contexts**, when a renamed or aliased context loses its memories. Add
-    an index on `server_uid`.
   - **An index and a `read` op**, when memories outgrow the section. Add `description` then, and
     `type` if some kinds of memory should stay whole in the context while others do not.
   - **Versions**, if the dialog and the model are ever seen overwriting each other.
