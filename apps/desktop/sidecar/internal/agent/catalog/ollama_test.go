@@ -28,12 +28,15 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/poke"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials"
 )
 
 // OLLAMA_HOST is read as Ollama's own client reads it, so Kubetail dials the
@@ -273,6 +276,87 @@ func TestOllamaDiscoveryFails(t *testing.T) {
 		assert.Error(t, err, name)
 		srv.Close()
 	}
+}
+
+// ollamaApp is the catalog over a stub daemon at the debug base, its catalog
+// synced, read through reader.
+func ollamaApp(t *testing.T, stub *ollamaStub, keys map[string]string, reader func(context.Context, llm.Provider) ([]llm.Model, error)) (*providercredentials.Service, *llm.Service) {
+	t.Helper()
+	baseURLs := map[string]string{OllamaID: stub.URL}
+	creds := newCredentials(t, credentials{keys: keys, baseURLs: baseURLs})
+	svc := llm.New(New(Config{Credentials: creds, BaseURLs: baseURLs}).Providers()...)
+	if reader == nil {
+		reader = Models(baseURLs, "")
+	}
+	stop := creds.SyncCatalogs(poke.New(), svc, reader)
+	t.Cleanup(stop)
+	return creds, svc
+}
+
+// Off, Kubetail sends the daemon nothing. Turned on, it lists the daemon's
+// models, a turn on one completes, unsigned, and turned off it lists none.
+func TestOllamaIsDialedOnlyOnceTurnedOn(t *testing.T) {
+	t.Parallel()
+	stub := newOllamaStub(t, `{"models":[{"name":"m","capabilities":["completion","tools"]}]}`, nil)
+	creds, svc := ollamaApp(t, stub, nil, nil)
+	frames, cancel := svc.WatchProvidersState()
+	defer cancel()
+	listed := func() []llm.Model {
+		p, _ := svc.Provider(OllamaID)
+		return p.Catalog
+	}
+	await := func(what string, ok func() bool) {
+		t.Helper()
+		for !ok() {
+			testutil.Recv(t, frames, what)
+		}
+	}
+
+	// A negative assertion: a read would start at once, so a short window
+	// shows none did.
+	select {
+	case <-stub.asked:
+		t.Fatal("the daemon was asked while Ollama is off")
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	require.NoError(t, creds.SetEnabled(t.Context(), OllamaID, true))
+	await("the daemon's models", func() bool { return len(listed()) > 0 })
+	target, err := svc.Resolve(OllamaID, "m", "")
+	require.NoError(t, err)
+	_, err = target.Stream(t.Context(), "", []llm.Message{{Role: "user", Blocks: []llm.Block{llm.TextBlock("hi")}}}, "", nil, nil, func(llm.Chunk) {})
+	require.NoError(t, err)
+	seen := stub.seen()
+	last := seen[len(seen)-1]
+	assert.Equal(t, "/v1/chat/completions", last.Path)
+	assert.False(t, last.Auth, "nothing signs Ollama")
+
+	require.NoError(t, creds.SetEnabled(t.Context(), OllamaID, false))
+	await("the models leave", func() bool { return len(listed()) == 0 })
+}
+
+// On with no daemon running, Ollama lists nothing and every other provider is
+// as it was.
+func TestOllamaWithNoDaemonListsNothing(t *testing.T) {
+	t.Parallel()
+	stub := newOllamaStub(t, "", nil)
+	stub.Close()
+	reads := make(chan error, 8)
+	models := Models(map[string]string{OllamaID: stub.URL}, "")
+	creds, svc := ollamaApp(t, stub, map[string]string{"openai": "sk-test-0123456789abcdef"}, func(ctx context.Context, p llm.Provider) ([]llm.Model, error) {
+		m, err := models(ctx, p)
+		if p.ID == OllamaID {
+			reads <- err
+		}
+		return m, err
+	})
+
+	require.NoError(t, creds.SetEnabled(t.Context(), OllamaID, true))
+	assert.Error(t, testutil.Recv(t, reads, "the failed read"))
+	ollama, _ := svc.Provider(OllamaID)
+	assert.Empty(t, ollama.Catalog)
+	openai, _ := svc.Provider("openai")
+	assert.NotEmpty(t, openai.Catalog)
 }
 
 // A daemon that cannot be reached is an error naming the failure, never the

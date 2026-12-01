@@ -122,7 +122,8 @@ Full picture: [`docs/security-model.md`](../docs/security-model.md).
   through `applyEnvOverrides`, a no-op without `-tags debug` (`make build-desktop-sidecar-dev`),
   via the `getenv` it is handed; `KUBETAIL_FAULTS` is among what it reads. A release build reads
   only `KUBETAIL_LOG_LEVEL` (a log level redirects nothing) and the folder roots
-  (`layout.RootsFromEnv`, which the host reads too) directly.
+  (`layout.RootsFromEnv`, which the host reads too) directly, and, through `Config.Getenv`
+  once the login shell's import is in, the Google project and `OLLAMA_HOST`.
 - **Provider keys are the exception**: one variable per provider, read once per launch in every
   build, registered with `safe.AddSecret` before the logger exists, then stripped from the process
   (`takeProviderKeys`). The login shell's keys (the launch's winning) join `Config.LLMKeys` and are

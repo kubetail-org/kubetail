@@ -45,6 +45,7 @@ function credential(c: Partial<ProviderCredentialState> = {}): ProviderCredentia
     id: 'groq',
     label: 'Groq',
     keyVariable: 'GROQ_API_KEY',
+    host: null,
     source: 'None',
     hasEnvironmentKey: false,
     hasSavedKey: false,

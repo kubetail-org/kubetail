@@ -1003,6 +1003,7 @@ type ComplexityRoot struct {
 		Failure           func(childComplexity int) int
 		HasEnvironmentKey func(childComplexity int) int
 		HasSavedKey       func(childComplexity int) int
+		Host              func(childComplexity int) int
 		ID                func(childComplexity int) int
 		KeyVariable       func(childComplexity int) int
 		Label             func(childComplexity int) int
@@ -1426,6 +1427,7 @@ type PermissionRuleResolver interface {
 }
 type ProviderCredentialStateResolver interface {
 	KeyVariable(ctx context.Context, obj *providercredentials.State) (*string, error)
+	Host(ctx context.Context, obj *providercredentials.State) (*string, error)
 
 	Failure(ctx context.Context, obj *providercredentials.State) (*providercredentials.Failure, error)
 }
@@ -5462,6 +5464,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ProviderCredentialState.HasSavedKey(childComplexity), true
+	case "ProviderCredentialState.host":
+		if e.ComplexityRoot.ProviderCredentialState.Host == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ProviderCredentialState.Host(childComplexity), true
 	case "ProviderCredentialState.id":
 		if e.ComplexityRoot.ProviderCredentialState.ID == nil {
 			break
@@ -8367,6 +8375,8 @@ func (ec *executionContext) childFields_ProviderCredentialState(ctx context.Cont
 		return ec.fieldContext_ProviderCredentialState_label(ctx, field)
 	case "keyVariable":
 		return ec.fieldContext_ProviderCredentialState_keyVariable(ctx, field)
+	case "host":
+		return ec.fieldContext_ProviderCredentialState_host(ctx, field)
 	case "source":
 		return ec.fieldContext_ProviderCredentialState_source(ctx, field)
 	case "hasEnvironmentKey":
@@ -26171,6 +26181,29 @@ func (ec *executionContext) fieldContext_ProviderCredentialState_keyVariable(_ c
 	return graphql.NewScalarFieldContext("ProviderCredentialState", field, true, true, "String")
 }
 
+func (ec *executionContext) _ProviderCredentialState_host(ctx context.Context, field graphql.CollectedField, obj *providercredentials.State) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ProviderCredentialState_host(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.ProviderCredentialState().Host(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ProviderCredentialState_host(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ProviderCredentialState", field, true, true, "String")
+}
+
 func (ec *executionContext) _ProviderCredentialState_source(ctx context.Context, field graphql.CollectedField, obj *providercredentials.State) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -39028,6 +39061,12 @@ func (ec *executionContext) _ProviderCredentialState(ctx context.Context, sel as
 				true, false,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._ProviderCredentialState_keyVariable(ctx, field, obj)
+				})
+		case "host":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._ProviderCredentialState_host(ctx, field, obj)
 				})
 		case "source":
 			out.Values[i] = ec._ProviderCredentialState_source(ctx, field, obj)

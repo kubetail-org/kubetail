@@ -31,6 +31,9 @@ type row struct {
 	provider llm.Provider
 	// keyVar is "" for a provider that takes no key: its connector alone signs it.
 	keyVar string
+	// hosted is a provider at a host the user runs: it takes no credential,
+	// nothing signs it, and it starts off.
+	hosted bool
 	// models reads the provider's catalog off its listed row. Nil reads the
 	// written catalog, with no request.
 	models func(context.Context, llm.Provider) ([]llm.Model, error)
@@ -38,9 +41,9 @@ type row struct {
 
 // rows is every provider but the fake, in picker order. The fake needs no
 // credential, and New lists it last when it is given one. Every catalog but
-// chatgpt's is written, and no test reaches a vendor, so each row's comment
-// says whether its ids were checked against the vendor's GET /models; one
-// marked UNVERIFIED is owed that check by whoever holds a key.
+// chatgpt's and Ollama's is written, and no test reaches a vendor, so each
+// row's comment says whether its ids were checked against the vendor's GET
+// /models; one marked UNVERIFIED is owed that check by whoever holds a key.
 func rows(vertexBaseURL string) []row {
 	return []row{
 		{provider: newAnthropicProvider(), keyVar: "ANTHROPIC_API_KEY"},
@@ -56,6 +59,7 @@ func rows(vertexBaseURL string) []row {
 		{provider: newOpenCodeGoProvider(), keyVar: "OPENCODE_GO_API_KEY"},
 		{provider: newChatGPTProvider(), models: ReadChatGPTModels},
 		{provider: newGoogleProvider(vertexBaseURL)},
+		{provider: newOllamaProvider(), models: ReadOllamaModels, hosted: true},
 	}
 }
 
@@ -80,13 +84,16 @@ func rowsAt(baseURLs map[string]string, vertexBaseURL string) []row {
 }
 
 // Providers is every row of rowsAt as providercredentials needs it. A row with
-// no key variable has no route.
+// no key variable has no route; a hosted row's host is its base URL.
 func Providers(baseURLs map[string]string, vertexBaseURL string) []providercredentials.Provider {
 	var providers []providercredentials.Provider
 	for _, r := range rowsAt(baseURLs, vertexBaseURL) {
 		p := providercredentials.Provider{ID: r.provider.ID, Label: r.provider.Label, KeyVar: r.keyVar}
 		if r.keyVar != "" {
 			p.Routes = routes(r.provider)
+		}
+		if r.hosted {
+			p.Host = r.provider.BaseURL
 		}
 		providers = append(providers, p)
 	}

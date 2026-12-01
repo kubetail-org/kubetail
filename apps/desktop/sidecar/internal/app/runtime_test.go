@@ -15,8 +15,10 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -277,8 +279,8 @@ func TestTheGoogleRowFollowsTheProject(t *testing.T) {
 }
 
 // The state watch lists exactly the providers the catalog holds, less the fake, with
-// and without a project, and the service signs each one. One part syncs every
-// provider's catalog.
+// and without a project, and the service signs each one but Ollama, which
+// nothing signs. One part syncs every provider's catalog.
 func TestTheStateWatchListsEveryProviderTheCatalogHolds(t *testing.T) {
 	t.Parallel()
 
@@ -290,8 +292,13 @@ func TestTheStateWatchListsEveryProviderTheCatalogHolds(t *testing.T) {
 
 		var held, listed []string
 		for _, p := range testutil.Current(t, rt.LLM.WatchProvidersState, "the providers") {
-			if p.ID != "fake" {
-				held = append(held, p.ID)
+			if p.ID == "fake" {
+				continue
+			}
+			held = append(held, p.ID)
+			if p.ID == catalog.OllamaID {
+				assert.Nil(t, p.Signer)
+			} else {
 				assert.Equal(t, rt.ProviderCredentials.Signer(p.ID), p.Signer, p.ID)
 			}
 		}
@@ -419,6 +426,64 @@ func TestFindGoogleProject(t *testing.T) {
 	assert.Empty(t, base, "no Getenv")
 }
 
+// OLLAMA_HOST moves the Ollama row, unless a debug build moved it already.
+// The map it is handed is never written.
+func TestWithOllamaHost(t *testing.T) {
+	t.Parallel()
+	env := func(host string) func(string) string {
+		return func(name string) string {
+			if name == "OLLAMA_HOST" {
+				return host
+			}
+			return ""
+		}
+	}
+	debug := map[string]string{"groq": "http://127.0.0.1:1"}
+
+	assert.Equal(t, map[string]string{"groq": "http://127.0.0.1:1", catalog.OllamaID: "http://gpu.lan:8080"}, withOllamaHost(debug, env("gpu.lan:8080")))
+	assert.Equal(t, map[string]string{catalog.OllamaID: "http://127.0.0.1:11434"}, withOllamaHost(nil, env("")), "the default")
+	assert.Equal(t, map[string]string{"groq": "http://127.0.0.1:1"}, debug, "the given map is never written")
+
+	moved := map[string]string{catalog.OllamaID: "http://127.0.0.1:2"}
+	assert.Equal(t, moved, withOllamaHost(moved, env("gpu.lan:8080")), "a debug base wins")
+	assert.Nil(t, withOllamaHost(nil, nil), "no Getenv")
+}
+
+// A value Kubetail cannot use warns, naming the variable and never its value,
+// and dials the default. Serial: it swaps the default logger.
+func TestAnUnusableOllamaHostWarnsWithoutTheValue(t *testing.T) {
+	var logged bytes.Buffer
+	prev := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+
+	got := withOllamaHost(nil, func(string) string { return "ftp://private-host.lan" })
+
+	assert.Equal(t, map[string]string{catalog.OllamaID: "http://127.0.0.1:11434"}, got)
+	assert.Contains(t, logged.String(), "OLLAMA_HOST")
+	assert.NotContains(t, logged.String(), "private-host")
+}
+
+// The user's Ollama switch is a setting, so it survives a restart.
+func TestTheOllamaSwitchSurvivesARestart(t *testing.T) {
+	t.Parallel()
+	cfg := withDirs(t, Config{Keyring: oskeyringtest.New()})
+	a, err := New(t.Context(), cfg)
+	require.NoError(t, err)
+	awaitRestored(t, a.rt)
+	st, _ := a.rt.ProviderCredentials.State(catalog.OllamaID)
+	assert.False(t, st.Enabled, "off until the user turns it on")
+	require.NoError(t, a.rt.ProviderCredentials.SetEnabled(t.Context(), catalog.OllamaID, true))
+	require.NoError(t, a.Close())
+
+	b, err := New(t.Context(), cfg)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, b.Close()) })
+	awaitRestored(t, b.rt)
+	st, _ = b.rt.ProviderCredentials.State(catalog.OllamaID)
+	assert.True(t, st.Enabled)
+}
+
 // A debug build's keyed base with no host fails the build, naming the provider.
 func TestABadKeyedBaseFailsTheBuild(t *testing.T) {
 	t.Parallel()
@@ -484,7 +549,8 @@ func everyConnectorIs(phase connectors.Phase) map[string]connectors.Phase {
 const savedEntry = `{"v":1,"key":"sk-saved-0123456789abcdef"}`
 
 // New returns while the keyring holds every call, with every connector and
-// every keyed provider Restoring, and closes with the reads still held.
+// every provider the keyring restores Restoring, and closes with the reads
+// still held. Ollama's switch is in app.db, so the keyring never holds it.
 func TestTheLaunchDoesNotWaitForTheKeyring(t *testing.T) {
 	t.Parallel()
 
@@ -499,7 +565,9 @@ func TestTheLaunchDoesNotWaitForTheKeyring(t *testing.T) {
 	credentials := testutil.Current(t, a.rt.ProviderCredentials.WatchCredentialsState, "the credentials")
 	require.NotEmpty(t, credentials)
 	for _, st := range credentials {
-		assert.Equal(t, providercredentials.SourceRestoring, st.Source, st.ID)
+		if st.ID != catalog.OllamaID {
+			assert.Equal(t, providercredentials.SourceRestoring, st.Source, st.ID)
+		}
 	}
 	testutil.WaitReturn(t, func() { assert.NoError(t, a.Close()) }, "Close")
 	release()

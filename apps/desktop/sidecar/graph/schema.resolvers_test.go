@@ -4543,20 +4543,25 @@ func startProviderCredentialsServer(t *testing.T, k *oskeyringtest.Keyring) (*ht
 }
 
 // The state watch lists every provider with where its credential comes from, and no
-// key. One that takes no key has no key variable.
+// key. One that takes no key has no key variable; only one with a host has a
+// host, and it starts off.
 func TestProviderCredentialsProjectTheState(t *testing.T) {
 	srv, _ := providerCredentialsServer(t, oskeyringtest.New())
 
-	data := firstFrame(t, srv.URL, `subscription { providerCredentialsStateWatch { id label keyVariable source hasEnvironmentKey hasSavedKey failure enabled } }`)
+	data := firstFrame(t, srv.URL, `subscription { providerCredentialsStateWatch { id label keyVariable host source hasEnvironmentKey hasSavedKey failure enabled } }`)
 	rows := data["providerCredentialsStateWatch"].([]any)
 	require.Len(t, rows, len(catalog.Providers(nil, "")))
 	assert.Equal(t, map[string]any{
-		"id": "anthropic", "label": "Anthropic", "keyVariable": "ANTHROPIC_API_KEY",
+		"id": "anthropic", "label": "Anthropic", "keyVariable": "ANTHROPIC_API_KEY", "host": nil,
 		"source": "EnvironmentKey", "hasEnvironmentKey": true, "hasSavedKey": false, "failure": nil, "enabled": true,
 	}, rows[0])
 	assert.Equal(t, map[string]any{
-		"id": "chatgpt", "label": "ChatGPT plan", "keyVariable": nil,
+		"id": "chatgpt", "label": "ChatGPT plan", "keyVariable": nil, "host": nil,
 		"source": "None", "hasEnvironmentKey": false, "hasSavedKey": false, "failure": nil, "enabled": true,
+	}, rows[len(rows)-2])
+	assert.Equal(t, map[string]any{
+		"id": "ollama", "label": "Ollama", "keyVariable": nil, "host": "http://127.0.0.1:11434",
+		"source": "None", "hasEnvironmentKey": false, "hasSavedKey": false, "failure": nil, "enabled": false,
 	}, rows[len(rows)-1])
 }
 

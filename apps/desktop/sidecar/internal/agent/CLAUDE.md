@@ -20,6 +20,10 @@ Only `config.go` and `app` import it.
   `KeyVars()` is what `config.go` reads keys from and clears from the environment. **Every entry
   states its `Cache`** (and `AffinityRoute` where the vendor routes by key); a new entry lands with
   the line `make test-desktop-livecache` prints for it.
+- **Ollama is the one hosted row**: it starts off, nothing signs it, and it is read only while
+  on. Its base URL is the daemon's, from `OLLAMA_HOST` (`withOllamaHost`); its models are served
+  under `/v1`. →
+  [ADR](../../../docs/adr/2026-12-01-keep-ollama-off-until-the-user-turns-it-on.md).
 - **`chatgpt`'s catalog is the account's `GET /models`** (signed, following no redirect), each
   entry taking the `openai` row's entry of the same id where it has one. Its route is a preview: a
   field it refuses goes in the row's `Omit`. `google` is Vertex AI, whose catalog is `gemini`'s

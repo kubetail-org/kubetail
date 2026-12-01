@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -161,6 +162,7 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 		cfg.LLMKeys = withShellKeys(cfg.LLMKeys, login.keys)
 	}
 	cfg.googleProject, cfg.vertexBaseURL = findGoogleProject(cfg.Getenv)
+	cfg.LLMBaseURLs = withOllamaHost(cfg.LLMBaseURLs, cfg.Getenv)
 
 	// The app owns app.db and hands it to every service that writes or watches it.
 	// It closes after every service over it.
@@ -445,6 +447,29 @@ func cloudTargets(platforms []bash.CloudPlatform) []permissions.Target {
 		targets = append(targets, p.Target())
 	}
 	return targets
+}
+
+// withOllamaHost is baseURLs with the Ollama row at the daemon OLLAMA_HOST
+// names, unless a debug build moved it. A value it cannot use warns, naming the
+// variable and never its value, and keeps the default. With no getenv it is
+// baseURLs.
+func withOllamaHost(baseURLs map[string]string, getenv func(string) string) map[string]string {
+	if getenv == nil {
+		return baseURLs
+	}
+	if _, moved := baseURLs[catalog.OllamaID]; moved {
+		return baseURLs
+	}
+	base, ok := catalog.OllamaBaseURL(getenv(catalog.OllamaHostVar))
+	if !ok {
+		slog.Warn("could not use the Ollama host; dialing its default", "variable", catalog.OllamaHostVar)
+	}
+	out := maps.Clone(baseURLs)
+	if out == nil {
+		out = map[string]string{}
+	}
+	out[catalog.OllamaID] = base
+	return out
 }
 
 // findGoogleProject is the Google Cloud project getenv names and its Vertex AI

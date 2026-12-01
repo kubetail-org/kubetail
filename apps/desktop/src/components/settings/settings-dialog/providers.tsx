@@ -58,11 +58,10 @@ type Entry = Omit<Provider, 'status'>;
 // The dialog a row's menu opens.
 type RowDialog = 'configure' | 'remove' | 'disable';
 
-// Placeholder: Bedrock, Foundry and Ollama await the LLM rebuild.
+// Placeholder: Bedrock and Foundry await the LLM rebuild.
 const PROVIDERS: Entry[] = [
   { id: 'bedrock', label: 'Amazon Bedrock', sources: ['aws-connector', 'access-key'], missing: 'Needs credentials' },
   { id: 'foundry', label: 'Microsoft Foundry', sources: ['azure-connector', 'api-key'], missing: 'Needs credentials' },
-  { id: 'ollama', label: 'Ollama', sources: ['host'], missing: 'No host set' },
 ];
 
 // The connector that signs a provider's own endpoint, by id.
@@ -77,17 +76,13 @@ const CONNECTORS: Record<string, CredentialSource> = {
 // sources.
 function providersFrom(models: Catalog['models'], credentials: ProviderCredentialState[]): Provider[] {
   const served = providersOf(models);
-  const reported = credentials.map((c): Provider => {
-    const keys: CredentialSource[] = c.keyVariable === null ? [] : ['environment', 'api-key'];
-    const connector = CONNECTORS[c.id];
-    return {
-      id: c.id,
-      label: c.label,
-      sources: connector ? [...keys, connector] : keys,
-      credential: c,
-      status: statusOf(c),
-    };
-  });
+  const reported = credentials.map((c): Provider => ({
+    id: c.id,
+    label: c.label,
+    sources: sourcesOf(c),
+    credential: c,
+    status: statusOf(c),
+  }));
   const others = PROVIDERS.map((p): Provider => ({
     ...p,
     status: served.some((s) => s.id === p.id) ? 'set-up' : 'not-set-up',
@@ -99,9 +94,19 @@ function providersFrom(models: Catalog['models'], credentials: ProviderCredentia
   return [...reported, ...others, ...unknown].toSorted((a, b) => a.label.localeCompare(b.label));
 }
 
-function statusOf({ source, enabled }: ProviderCredentialState): Provider['status'] {
+// A provider with a host takes no credential: its one source is the host.
+function sourcesOf(c: ProviderCredentialState): CredentialSource[] {
+  if (c.host !== null) return ['host'];
+  const keys: CredentialSource[] = c.keyVariable === null ? [] : ['environment', 'api-key'];
+  const connector = CONNECTORS[c.id];
+  return connector ? [...keys, connector] : keys;
+}
+
+// A provider with a host needs no credential, so on is set up.
+function statusOf({ source, enabled, host }: ProviderCredentialState): Provider['status'] {
   if (source === 'Restoring') return 'checking';
   if (!enabled) return 'disabled';
+  if (host !== null) return 'set-up';
   return source === 'None' ? 'not-set-up' : 'set-up';
 }
 
@@ -286,6 +291,11 @@ export function keyFailureText({ failure, source, keyVariable }: ProviderCredent
 function Detail({ provider: { status, credential, missing } }: { provider: Provider }) {
   if (!credential) return status === 'set-up' ? 'Configured' : missing;
   if (credential.source === 'Restoring') return CHECKING_KEYCHAIN;
+  // The host may be another machine: the row says where chats go.
+  if (credential.host !== null) {
+    const host = <VisibleText text={credential.host} />;
+    return status === 'disabled' ? <>Disabled. Uses {host} once enabled.</> : <>Using {host}</>;
+  }
   // A disabled provider keeps its key, so a failure still says what is wrong with it.
   const failed = keyFailureText(credential);
   if (status === 'disabled') return failed ? <>Disabled. {failed}</> : 'Disabled';

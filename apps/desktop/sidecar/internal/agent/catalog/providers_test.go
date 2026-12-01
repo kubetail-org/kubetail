@@ -84,12 +84,14 @@ func keyedRows() []row {
 var keyedIDs = []string{"anthropic", "openai", "gemini", "groq", "mistral", "deepseek", "xai", "openrouter", "together", "fireworks", "opencode-go"}
 
 // Every provider is one row, in picker order: the keyed ones, then those only a
-// connector signs. Only chatgpt reads its catalog.
+// connector signs, then Ollama, which takes no credential. Only chatgpt and
+// Ollama read their catalogs, and only Ollama is hosted.
 func TestRowsAtListsEveryProviderOnce(t *testing.T) {
 	all := rowsAt(nil, vertexBase)
-	assert.Equal(t, append(slices.Clone(keyedIDs), "chatgpt", "google"), rowIDs(all))
+	assert.Equal(t, append(slices.Clone(keyedIDs), "chatgpt", "google", "ollama"), rowIDs(all))
 	for _, r := range all {
-		assert.Equal(t, r.provider.ID == ChatGPTID, r.models != nil, r.provider.ID)
+		assert.Equal(t, r.provider.ID == ChatGPTID || r.provider.ID == OllamaID, r.models != nil, r.provider.ID)
+		assert.Equal(t, r.provider.ID == OllamaID, r.hosted, r.provider.ID)
 		assert.Equal(t, slices.Contains(keyedIDs, r.provider.ID), r.keyVar != "", r.provider.ID)
 	}
 }
@@ -97,7 +99,7 @@ func TestRowsAtListsEveryProviderOnce(t *testing.T) {
 // With no project and no debug base, Vertex AI has no endpoint: its row alone
 // is left out.
 func TestRowsAtLeavesOutARowWithNoBaseURL(t *testing.T) {
-	assert.Equal(t, append(slices.Clone(keyedIDs), "chatgpt"), rowIDs(rowsAt(nil, "")))
+	assert.Equal(t, append(slices.Clone(keyedIDs), "chatgpt", "ollama"), rowIDs(rowsAt(nil, "")))
 	assert.Contains(t, rowIDs(rowsAt(map[string]string{GoogleID: "http://127.0.0.1:1"}, "")), GoogleID)
 }
 
@@ -361,7 +363,7 @@ func TestKeyVarsIsTheKeyedTable(t *testing.T) {
 	}, KeyVars())
 }
 
-// Each keyed provider's base URL moves under a variable of its own, and the fake,
+// Each provider's base URL moves under a variable of its own, and the fake,
 // with no URL, under none. A hyphen in an id, which no shell variable can hold,
 // is spelled as an underscore.
 func TestBaseURLVarsNamesEachProvidersOverride(t *testing.T) {
@@ -379,6 +381,7 @@ func TestBaseURLVarsNamesEachProvidersOverride(t *testing.T) {
 		"opencode-go": "KUBETAIL_OPENCODE_GO_BASE_URL",
 		"chatgpt":     "KUBETAIL_CHATGPT_BASE_URL",
 		"google":      "KUBETAIL_GOOGLE_BASE_URL",
+		"ollama":      "KUBETAIL_OLLAMA_BASE_URL",
 	}, BaseURLVars())
 	assert.Equal(t, "KUBETAIL_BEDROCK_GPT_BASE_URL", idVar("bedrock-gpt", "BASE_URL"))
 }
@@ -528,7 +531,8 @@ func TestModelsAnswersTheWrittenCatalog(t *testing.T) {
 
 // Every row is a provider for the service, in picker order. A keyed row's routes
 // are its bases and their headers: one in a release, and opencode-go's two. A
-// row with no key has neither a key variable nor a route.
+// row with no key has neither a key variable nor a route. A hosted row's host
+// is its base URL, wherever a debug build moved it.
 func TestProviders(t *testing.T) {
 	rows := Providers(nil, vertexBase)
 	require.Len(t, rows, len(rowsAt(nil, vertexBase)))
@@ -537,13 +541,19 @@ func TestProviders(t *testing.T) {
 		assert.NotEmpty(t, r.Label, r.ID)
 		switch r.ID {
 		case "opencode-go":
-		case ChatGPTID, GoogleID:
+		case ChatGPTID, GoogleID, OllamaID:
 			assert.Empty(t, r.Routes, r.ID)
 		default:
 			assert.Len(t, r.Routes, 1, r.ID)
 		}
+		if r.ID != OllamaID {
+			assert.Empty(t, r.Host, r.ID)
+		}
 	}
-	assert.Equal(t, []string{ChatGPTID, GoogleID}, []string{rows[len(rows)-2].ID, rows[len(rows)-1].ID})
+	assert.Equal(t, []string{ChatGPTID, GoogleID, OllamaID}, []string{rows[len(rows)-3].ID, rows[len(rows)-2].ID, rows[len(rows)-1].ID})
+	assert.Equal(t, "http://127.0.0.1:11434", rows[len(rows)-1].Host)
+	movedOllama := Providers(map[string]string{OllamaID: "http://127.0.0.1:1"}, vertexBase)
+	assert.Equal(t, "http://127.0.0.1:1", movedOllama[len(movedOllama)-1].Host)
 	assert.Equal(t, []providercredentials.Route{{BaseURL: "https://api.anthropic.com", Header: "X-Api-Key"}}, rows[0].Routes)
 	assert.Equal(t, []providercredentials.Route{{BaseURL: "https://api.openai.com/v1", Header: "Authorization", Prefix: "Bearer "}}, rows[1].Routes)
 	assert.Equal(t, []providercredentials.Route{

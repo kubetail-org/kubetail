@@ -981,6 +981,8 @@ models:
     fields:
       keyVariable:
         resolver: true
+      host:
+        resolver: true
       failure:
         resolver: true
   ProviderCredentialSource:

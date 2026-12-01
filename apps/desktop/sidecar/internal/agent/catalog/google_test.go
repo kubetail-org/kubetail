@@ -25,7 +25,7 @@ import (
 
 const vertexBase = "https://aiplatform.googleapis.com/v1/projects/my-project/locations/global/endpoints/openapi"
 
-// The Google row is listed after ChatGPT's and before the fake when the
+// The Google row is listed after ChatGPT's and before Ollama when the
 // project's endpoint is given, signed by the service, with no models until it
 // connects.
 func TestTheGoogleRowIsListedWhenConfigured(t *testing.T) {
@@ -34,8 +34,8 @@ func TestTheGoogleRowIsListedWhenConfigured(t *testing.T) {
 	providers := New(Config{Credentials: creds, VertexBaseURL: vertexBase, Fake: llm.NewFake(0)}).Providers()
 
 	n := len(providers)
-	assert.Equal(t, []string{"chatgpt", "google", "fake"}, providerIDs(providers[n-3:]))
-	p := providers[n-2]
+	assert.Equal(t, []string{"chatgpt", "google", "ollama", "fake"}, providerIDs(providers[n-4:]))
+	p := providers[n-3]
 	assert.Equal(t, "Vertex AI", p.Label)
 	assert.Equal(t, llm.DialectChatCompletions, p.Dialect)
 	assert.Equal(t, vertexBase, p.BaseURL)
@@ -50,7 +50,7 @@ func TestAConnectedGoogleRowListsItsCatalog(t *testing.T) {
 
 	providers := New(Config{Credentials: creds, VertexBaseURL: vertexBase}).Providers()
 
-	assert.Equal(t, newGoogleProvider(vertexBase).Catalog, providers[len(providers)-1].Catalog)
+	assert.Equal(t, newGoogleProvider(vertexBase).Catalog, providers[len(providers)-2].Catalog)
 }
 
 // With no project there is no endpoint to sign: the Google provider is left out.
@@ -72,7 +72,7 @@ func TestADebugBuildMovesTheGoogleRow(t *testing.T) {
 	baseURLs := map[string]string{GoogleID: "http://127.0.0.1:1/v1"}
 	providers := New(Config{Credentials: newKeys(t, nil, baseURLs), BaseURLs: baseURLs}).Providers()
 
-	p := providers[len(providers)-1]
+	p := providers[len(providers)-2]
 	require.Equal(t, GoogleID, p.ID)
 	assert.Equal(t, "http://127.0.0.1:1/v1", p.BaseURL)
 }

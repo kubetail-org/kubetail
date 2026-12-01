@@ -1121,8 +1121,10 @@ type ProviderCredentialState {
   "The provider's id, as Provider.id."
   id: String!
   label: String!
-  "The environment variable its key is read from. Null for a provider that takes no key: only its connector signs it."
+  "The environment variable its key is read from. Null for a provider that takes no key: only its connector signs it, or it has a host and takes no credential."
   keyVariable: String
+  "Where a provider that takes no credential runs: the address Kubetail sends its requests to. Such a provider starts off. Null for every other provider."
+  host: String
   source: ProviderCredentialSource!
   "Whether the launch held the key variable."
   hasEnvironmentKey: Boolean!
