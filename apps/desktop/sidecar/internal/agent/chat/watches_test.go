@@ -327,7 +327,7 @@ func TestAWatchsTaskCarriesItsLines(t *testing.T) {
 	w.finish(end)
 	testutil.Wait(t, tk.done, "the watch's row")
 
-	msgs, err := s.transcript(t.Context(), first.ChatID)
+	msgs, _, err := s.transcript(t.Context(), first.ChatID)
 	require.NoError(t, err)
 	task := toolCallsOf(t, msgs[1])[0].Background
 	require.NotNil(t, task)

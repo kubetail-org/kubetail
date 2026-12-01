@@ -126,6 +126,9 @@ The migrations are the only schema authority.
   [ADR](../../../docs/adr/2026-10-04-network-is-the-users-switch.md).
 - **Ids are UUIDv7 and identity alone**: transcript order is `messages.seq`, list order
   `chats.updated_at`.
+- **`chats.revision` orders a read against a commit**: `writeTurnRows` adds one per transaction
+  (a resend's delete too) and stamps the turn's `commit_revision`; `transcript` reads it
+  with the messages.
 - `content` is the provider's blocks **verbatim**; draw from the blocks, never the role.
 - `updated_at` moves on create and settle only — not on a checkpoint or the startup reconcile.
 - **`messages` has no status or model columns**: an answer's are its run's (`messageStatusOf`).
@@ -198,10 +201,10 @@ paths alike, since SQLite's `json_object` and Go escape differently. The tool-ca
   (`failStrandedRuns`, `closeStrandedLLMCalls`). Nothing resumes.
 - **The chat sweeper** (`sweep.go`) deletes marked clusters' chats, and pings `KeyClusters` only
   when a delete removed a row — a no-op ping would loop with the mirror.
-- **Two watches** (`chats`, `messages/<chatID>`): subscribe, read, `Added` frames, one `Bookmark`.
-  Writers notify **after** commit. A turn's `Progress` pings the messages key, so a chunk is a
-  re-read and a diff. `stream/<chatID>` is not wired: a stream ping that finds no live message
-  sends nothing.
+- **Two watches** (`chats`, `messages/<chatID>`): subscribe, read, `Added` frames, a `Bookmark`.
+  Writers notify **after** commit. A turn's `Progress` pings the messages key: a chunk is a
+  re-read and a diff. **`pumpMessages` sends a `Bookmark` at each new revision after a read's
+  frames**, empty diff or not.
 
 ### Subagents, monitors and tasks
 

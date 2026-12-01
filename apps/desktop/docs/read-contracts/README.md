@@ -214,7 +214,7 @@ from it.
 | --- | --- | --- | --- | --- | --- | --- |
 | State watch | The whole value | The whole value again on each change | Intermediate values | Replace | Start again | Never |
 | Keyed state watch | One whole value per key | The whole value of the key that changed | Intermediate values of a key | Replace by key | Start again | Never |
-| Collection watch | Every item, then one `Bookmark` | One `Added`, `Modified` or `Deleted` per item | Intermediate states of an item, and an item that came and went between two reads | Reconcile by id | Start again | Never |
+| Collection watch | Every item, then one `Bookmark` | One `Added`, `Modified` or `Deleted` per item, and a publisher's later `Bookmark` | Intermediate states of an item, and an item that came and went between two reads | Reconcile by id | Start again | Never |
 | Event feed | The retained events, then one `Bookmark` | New events; a repeat upserts by id | Intermediate states of an event | Upsert by id and cap | Start again | Never |
 | Sample feed | The whole retained window, even if empty | Only the samples taken since the last | Samples that left the window before they were sent | Append and trim | Start again | Never |
 | Cursor tail | The entries past the start position | Each entry, in order | Nothing | Append and keep the cursor | Resume from the cursor | With a final `Ended` frame |
@@ -272,6 +272,10 @@ upsert on `Added` and `Modified`, remove on `Deleted`.
   The `Bookmark` carries no item. An empty set sends the `Bookmark` alone.
 - **Everything before the `Bookmark` is loading.** Never draw an empty state before it. Fold the
   `Bookmark` away; never key it.
+- **A publisher may send a `Bookmark` again after a later read, and a `Bookmark` may carry a
+  revision.** The first still ends the snapshot; a later one adds no loading boundary. The
+  subscriber folds it away and keeps its revision. `chatMessageCollectionWatch` is the one
+  publisher that does.
 - **A `Deleted` carries the item's last-known state.**
 - **A frame of a scoped watch carries its scope** (`cacheID`, and for objects `apiVersion` and
   `resource`). Reject a frame whose scope is not the one now subscribed to: a superseded

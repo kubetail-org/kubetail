@@ -41,10 +41,12 @@ type ChatCollectionWatchFrame struct {
 }
 
 // ChatMessageCollectionWatchFrame is one frame on a chat's transcript watch. Message is nil
-// on the Bookmark.
+// on a Bookmark, and Revision is set on a Bookmark alone: the revision of the read
+// whose frames it follows. A Bookmark after the snapshot's adds no loading boundary.
 type ChatMessageCollectionWatchFrame struct {
-	Type    CollectionWatchFrameType
-	Message *ChatMessage
+	Type     CollectionWatchFrameType
+	Message  *ChatMessage
+	Revision *int64
 }
 
 // Stream is a watch: its frames, and why they stopped. Frames closes on every exit,
@@ -115,9 +117,7 @@ func chatFrame(t CollectionWatchFrameType, c Chat) ChatCollectionWatchFrame {
 
 func messageKey(m ChatMessage) MessageID { return m.ID }
 
+// messageFrame builds a change's frame; pumpMessages sends the Bookmarks itself.
 func messageFrame(t CollectionWatchFrameType, m ChatMessage) ChatMessageCollectionWatchFrame {
-	if t == CollectionWatchFrameBookmark {
-		return ChatMessageCollectionWatchFrame{Type: t}
-	}
 	return ChatMessageCollectionWatchFrame{Type: t, Message: &m}
 }

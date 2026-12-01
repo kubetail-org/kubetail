@@ -132,6 +132,7 @@ type ComplexityRoot struct {
 		AwaitingApproval func(childComplexity int) int
 		ChatID           func(childComplexity int) int
 		Citations        func(childComplexity int) int
+		CommitRevision   func(childComplexity int) int
 		Content          func(childComplexity int) int
 		CreatedAt        func(childComplexity int) int
 		Effort           func(childComplexity int) int
@@ -150,8 +151,9 @@ type ComplexityRoot struct {
 	}
 
 	ChatMessageCollectionWatchFrame struct {
-		Message func(childComplexity int) int
-		Type    func(childComplexity int) int
+		Message  func(childComplexity int) int
+		Revision func(childComplexity int) int
+		Type     func(childComplexity int) int
 	}
 
 	Citation struct {
@@ -1711,6 +1713,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ChatMessage.Citations(childComplexity), true
+	case "ChatMessage.commitRevision":
+		if e.ComplexityRoot.ChatMessage.CommitRevision == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatMessage.CommitRevision(childComplexity), true
 	case "ChatMessage.content":
 		if e.ComplexityRoot.ChatMessage.Content == nil {
 			break
@@ -1808,6 +1816,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ChatMessageCollectionWatchFrame.Message(childComplexity), true
+	case "ChatMessageCollectionWatchFrame.revision":
+		if e.ComplexityRoot.ChatMessageCollectionWatchFrame.Revision == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatMessageCollectionWatchFrame.Revision(childComplexity), true
 	case "ChatMessageCollectionWatchFrame.type":
 		if e.ComplexityRoot.ChatMessageCollectionWatchFrame.Type == nil {
 			break
@@ -6903,6 +6917,8 @@ func (ec *executionContext) childFields_ChatMessage(ctx context.Context, field g
 		return ec.fieldContext_ChatMessage_chatID(ctx, field)
 	case "seq":
 		return ec.fieldContext_ChatMessage_seq(ctx, field)
+	case "commitRevision":
+		return ec.fieldContext_ChatMessage_commitRevision(ctx, field)
 	case "role":
 		return ec.fieldContext_ChatMessage_role(ctx, field)
 	case "content":
@@ -6943,6 +6959,8 @@ func (ec *executionContext) childFields_ChatMessageCollectionWatchFrame(ctx cont
 		return ec.fieldContext_ChatMessageCollectionWatchFrame_type(ctx, field)
 	case "message":
 		return ec.fieldContext_ChatMessageCollectionWatchFrame_message(ctx, field)
+	case "revision":
+		return ec.fieldContext_ChatMessageCollectionWatchFrame_revision(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ChatMessageCollectionWatchFrame", field.Name)
 }
@@ -11508,6 +11526,29 @@ func (ec *executionContext) fieldContext_ChatMessage_seq(_ context.Context, fiel
 	return graphql.NewScalarFieldContext("ChatMessage", field, false, false, "Int")
 }
 
+func (ec *executionContext) _ChatMessage_commitRevision(ctx context.Context, field graphql.CollectedField, obj *chat.ChatMessage) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatMessage_commitRevision(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CommitRevision, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int64) graphql.Marshaler {
+			return ec.marshalNInt2int64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ChatMessage_commitRevision(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ChatMessage", field, false, false, "Int")
+}
+
 func (ec *executionContext) _ChatMessage_role(ctx context.Context, field graphql.CollectedField, obj *chat.ChatMessage) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -11933,6 +11974,29 @@ func (ec *executionContext) fieldContext_ChatMessageCollectionWatchFrame_message
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _ChatMessageCollectionWatchFrame_revision(ctx context.Context, field graphql.CollectedField, obj *chat.ChatMessageCollectionWatchFrame) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatMessageCollectionWatchFrame_revision(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Revision, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *int64) graphql.Marshaler {
+			return ec.marshalOInt2ᚖint64(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ChatMessageCollectionWatchFrame_revision(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ChatMessageCollectionWatchFrame", field, false, false, "Int")
 }
 
 func (ec *executionContext) _Citation_type(ctx context.Context, field graphql.CollectedField, obj *llm.Citation) (ret graphql.Marshaler) {
@@ -33720,6 +33784,11 @@ func (ec *executionContext) _ChatMessage(ctx context.Context, sel ast.SelectionS
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "commitRevision":
+			out.Values[i] = ec._ChatMessage_commitRevision(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
 		case "role":
 			out.Values[i] = ec._ChatMessage_role(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -33835,6 +33904,11 @@ func (ec *executionContext) _ChatMessageCollectionWatchFrame(ctx context.Context
 			}
 		case "message":
 			out.Values[i] = ec._ChatMessageCollectionWatchFrame_message(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "revision":
+			out.Values[i] = ec._ChatMessageCollectionWatchFrame_revision(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
@@ -44737,6 +44811,24 @@ func (ec *executionContext) marshalOInt2ᚖint(ctx context.Context, sel ast.Sele
 	_ = sel
 	_ = ctx
 	res := graphql.MarshalInt(*v)
+	return res
+}
+
+func (ec *executionContext) unmarshalOInt2ᚖint64(ctx context.Context, v any) (*int64, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := graphql.UnmarshalInt64(v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOInt2ᚖint64(ctx context.Context, sel ast.SelectionSet, v *int64) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	_ = sel
+	_ = ctx
+	res := graphql.MarshalInt64(*v)
 	return res
 }
 

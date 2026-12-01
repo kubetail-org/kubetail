@@ -1792,6 +1792,26 @@ func TestChatMessageCollectionWatchCarriesTheAnswerToCompletion(t *testing.T) {
 	assert.NotNil(t, frame["message"].(map[string]any)["finishedAt"])
 }
 
+// chatSend returns the answer's commit revision, each message on the watch carries
+// its own, and the Bookmark carries the read's revision and every other frame none.
+func TestChatMessageCollectionWatchCarriesTheRevisions(t *testing.T) {
+	srv := newChatServer(t)
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandboxDisabled: false, networkEnabled: false, networkThisTurn: false, sandboxDisabledThisTurn: false, providerID: "fake", modelID: "fake", effort: "high",
+		requestID: "`+appdb.NewID()+`", content: "hi") { chatID commitRevision } }`)
+	answer := sent["chatSend"].(map[string]any)
+	assert.Equal(t, float64(1), answer["commitRevision"])
+
+	resp, events := chatFrames(t, srv,
+		`subscription { chatMessageCollectionWatch(chatID: "`+answer["chatID"].(string)+`") { type revision message { seq commitRevision } } }`)
+	defer resp.Body.Close()
+
+	assert.Equal(t, map[string]any{"type": "Added", "revision": nil, "message": map[string]any{"seq": float64(0), "commitRevision": float64(1)}},
+		nextChatFrame(t, events))
+	assert.Equal(t, map[string]any{"type": "Added", "revision": nil, "message": map[string]any{"seq": float64(1), "commitRevision": float64(1)}},
+		nextChatFrame(t, events))
+	assert.Equal(t, map[string]any{"type": "Bookmark", "revision": float64(1), "message": nil}, nextChatFrame(t, events))
+}
+
 // A transcript watch serves its own chat's rows alone: the snapshot is the question,
 // the answer as far as it has streamed, and the Bookmark; then the answer's changes.
 func TestChatMessageCollectionWatchIsScopedAndStreamsChanges(t *testing.T) {

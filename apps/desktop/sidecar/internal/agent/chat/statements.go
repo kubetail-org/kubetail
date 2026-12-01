@@ -36,6 +36,7 @@ const (
 	stmtSelectChatIDsByCluster
 
 	stmtNextSeq
+	stmtBumpRevision
 	stmtInsertMessage
 	stmtInsertRun
 	stmtInsertSubagentRun
@@ -47,6 +48,7 @@ const (
 	stmtSettleRun
 	stmtFailStrandedRuns
 	stmtSelectMessages
+	stmtSelectChatRevision
 	stmtSelectAnswerByRequestKey
 	stmtSelectNewestContext
 	stmtSelectQuestion
@@ -107,7 +109,7 @@ const chatColumns = `id, COALESCE(title, ''), mode, cluster_id, sandbox_disabled
 
 // The insert projections, in the order the helpers bind them.
 const (
-	messageColumns = `id, chat_id, seq, role, content, request_key, run_id, created_at`
+	messageColumns = `id, chat_id, seq, role, content, request_key, run_id, commit_revision, created_at`
 	runColumns     = `id, agent_type, app_version, trigger, chat_id, trigger_message_id,
 	provider, model, effort, dialect, status, created_at`
 	llmCallColumns  = `id, run_id, seq, provider, model, effort, started_at`
@@ -144,13 +146,13 @@ const sandboxActionReadColumns = `a.tool_call_id, a.id, a.status, COALESCE(a.dur
 const sandboxActionReadFrom = ` FROM approvals a JOIN tool_calls t ON t.id = a.tool_call_id
 	JOIN llm_calls c ON c.id = t.llm_call_id JOIN agent_runs r ON r.id = c.run_id`
 
-// messageReadColumns is the public projection of a message: its row, then what its
-// run says — status, error, what it was asked to run, when it finished — NULL on a
-// user message, which has no run; then the run's latest stop reason, a correlated
+// messageReadColumns is the public projection of a message: its row and the
+// revision it was committed at, then what its run says — status, error, what it
+// was asked to run, when it finished — NULL on a user message, which has no run; then the run's latest stop reason, a correlated
 // subselect over its llm_calls; then the run's dialect, which reads the content's
 // citations; then whether its run or a subagent's under it waits on the user. The
 // reads alias messages as m and agent_runs as r.
-const messageReadColumns = `m.id, m.chat_id, m.seq, m.role, m.content, m.run_id,
+const messageReadColumns = `m.id, m.chat_id, m.seq, m.role, m.content, m.run_id, m.commit_revision,
 	r.status, r.error, r.provider, r.model, r.effort, r.finished_at, m.created_at,
 	(SELECT c.stop_reason FROM llm_calls c WHERE c.run_id = m.run_id AND c.stop_reason IS NOT NULL ORDER BY c.seq DESC LIMIT 1),
 	r.dialect,
@@ -188,8 +190,10 @@ var statements = []sqlstmt.Statement{
 	stmtSelectChatIDsByCluster: sqlstmt.OnReader(`SELECT id FROM chats WHERE cluster_id = ?`),
 
 	// Inside the send's transaction, so two sends cannot take one seq.
-	stmtNextSeq:       sqlstmt.OnBoth(`SELECT COALESCE(MAX(seq), -1) + 1 FROM messages WHERE chat_id = ?`),
-	stmtInsertMessage: sqlstmt.OnWriter(`INSERT INTO messages (` + messageColumns + `) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
+	stmtNextSeq: sqlstmt.OnBoth(`SELECT COALESCE(MAX(seq), -1) + 1 FROM messages WHERE chat_id = ?`),
+	// Once per transaction that inserts or deletes the chat's message rows.
+	stmtBumpRevision:  sqlstmt.OnWriter(`UPDATE chats SET revision = revision + 1 WHERE id = ? RETURNING revision`),
+	stmtInsertMessage: sqlstmt.OnWriter(`INSERT INTO messages (` + messageColumns + `) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`),
 	stmtInsertRun: sqlstmt.OnWriter(`INSERT INTO agent_runs (` + runColumns + `)
 	VALUES (?, 'chat', ?, 'chat', ?, ?, ?, ?, ?, ?, 'queued', ?)`),
 	// A subagent's run goes in running: the goroutine that runs it is the one
@@ -214,7 +218,8 @@ var statements = []sqlstmt.Statement{
 	// RETURNING the chat, so the watchers of each stranded chat can be told.
 	stmtFailStrandedRuns: sqlstmt.OnWriter(`UPDATE agent_runs SET status = 'failed', error = ?, finished_at = ?
 	WHERE status IN ('queued', 'running', 'waiting_approval') RETURNING chat_id`),
-	stmtSelectMessages: sqlstmt.OnReader(`SELECT ` + messageReadColumns + messageReadFrom + ` WHERE m.chat_id = ? ORDER BY m.seq`),
+	stmtSelectMessages:     sqlstmt.OnReader(`SELECT ` + messageReadColumns + messageReadFrom + ` WHERE m.chat_id = ? ORDER BY m.seq`),
+	stmtSelectChatRevision: sqlstmt.OnReader(`SELECT revision FROM chats WHERE id = ?`),
 	// The message carrying the key, the run it triggered, and that run's answer — one
 	// statement, so a delete committing between them cannot show a message with no
 	// answer. The answer is aliased m so the projection is the transcript read's.

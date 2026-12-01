@@ -155,11 +155,14 @@ type Chat struct {
 // Comparable by value — the watch diff is ==, so the nullable columns are sql.Null*
 // rather than pointers.
 type ChatMessage struct {
-	ID      MessageID
-	ChatID  ChatID
-	Seq     int64
-	Role    Role
-	Content rawjson.RawJSON
+	ID     MessageID
+	ChatID ChatID
+	Seq    int64
+	// CommitRevision is the chat's revision when the message was committed. A
+	// turn's question and answer share it.
+	CommitRevision int64
+	Role           Role
+	Content        rawjson.RawJSON
 	// RunID is the run that produces an assistant message; empty on a user message.
 	RunID  RunID
 	Status MessageStatus

@@ -48,7 +48,7 @@ func settledTurn(t *testing.T, s *service, chatID *ChatID, key, text string) Cha
 // transcriptOf is the chat's messages as a reader is served them.
 func transcriptOf(t *testing.T, s *service, chatID ChatID) []ChatMessage {
 	t.Helper()
-	msgs, err := s.readMessages(t.Context(), chatID)
+	msgs, _, err := s.readMessages(t.Context(), chatID)
 	require.NoError(t, err)
 	return msgs
 }
@@ -86,6 +86,23 @@ func TestAResendReplacesTheTailWithOneTurn(t *testing.T) {
 	assert.Equal(t, StatusComplete, msgs[3].Status)
 	assert.Equal(t, 2, tableCount(t, s.db, "agent_runs"))
 	assert.Equal(t, 2, tableCount(t, s.db, "llm_calls"))
+}
+
+// A resend deletes and inserts in one transaction, so it adds one to the chat's
+// revision, which its new question and answer carry.
+func TestAResendAddsOneToTheChatsRevision(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	first := settledTurn(t, s, nil, "1", "hi")
+	question := transcriptOf(t, s, first.ChatID)[0]
+
+	got := resend(t, s, first.ChatID, question.ID, "2", "hello")
+	awaitSettled(t, s, first.ChatID, got.ID)
+
+	assert.Equal(t, int64(2), got.CommitRevision)
+	assert.Equal(t, int64(2), revisionOf(t, s.db, first.ChatID))
+	assert.Equal(t, int64(2), transcriptOf(t, s, first.ChatID)[0].CommitRevision)
 }
 
 // A resend into a chat whose turn is running is refused, and nothing goes.
