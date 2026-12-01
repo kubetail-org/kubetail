@@ -12,17 +12,24 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { createElement, type ReactNode } from 'react';
+import { type Exchange, makeResult } from 'urql';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { map, pipe } from 'wonka';
 
 const { useQueryMock, setMock, reexecute } = vi.hoisted(() => ({
   useQueryMock: vi.fn(),
   setMock: vi.fn(),
   reexecute: vi.fn(),
 }));
-vi.mock('urql', () => ({ useQuery: useQueryMock, useMutation: () => [{}, setMock] }));
+vi.mock('urql', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('urql')>()),
+  useQuery: useQueryMock,
+  useMutation: () => [{}, setMock],
+}));
 
-const { useCustomInstructions } = await import('./custom-instructions');
+const { customInstructionsContext, useCustomInstructions } = await import('./custom-instructions');
 
 // The answer is the scope's own unless a test says otherwise.
 const answering = (over: object = {}) =>
@@ -44,6 +51,30 @@ describe('useCustomInstructions', () => {
     expect(useQueryMock).toHaveBeenCalledWith(expect.objectContaining({ variables: { clusterID: 'prod' } }));
   });
 
+  // A String carries no type for urql's cache to key on: the context names one.
+  it('reads them again once a write naming its context lands, without a refocus', async () => {
+    const urql = await vi.importActual<typeof import('urql')>('urql');
+    useQueryMock.mockImplementation(urql.useQuery);
+    let stored = 'Keep answers brief.';
+    // The sidecar: a query answers what is stored, a mutation true.
+    const sidecar: Exchange = () => (ops$) =>
+      pipe(
+        ops$,
+        map((op) =>
+          makeResult(op, { data: op.kind === 'query' ? { customInstructionsGet: stored } : { memoryClear: true } }),
+        ),
+      );
+    const client = new urql.Client({ url: 'http://sidecar', exchanges: [urql.cacheExchange, sidecar] });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(urql.Provider, { value: client }, children);
+    const { result } = renderHook(() => useCustomInstructions(null), { wrapper });
+    await waitFor(() => expect(result.current.text).toBe('Keep answers brief.'));
+
+    stored = '';
+    await act(() => client.mutation('mutation { memoryClear }', {}, customInstructionsContext).toPromise());
+    await waitFor(() => expect(result.current.text).toBe(''));
+  });
+
   it("holds nothing while urql still answers another scope's query", () => {
     useQueryMock.mockImplementation(() => [
       { data: { customInstructionsGet: 'theirs' }, operation: { variables: { clusterID: 'dev' } } },
@@ -60,16 +91,15 @@ describe('useCustomInstructions', () => {
     expect(result.current.loadFailed).toBe(true);
   });
 
-  it('saves for its scope, answers null once stored, and asks again', async () => {
+  it('saves for its scope, naming its context, and answers null once stored', async () => {
     setMock.mockResolvedValue({ data: { customInstructionsSet: 'x' } });
     const { result } = renderHook(() => useCustomInstructions('prod'));
     let refusal: string | null = 'unset';
     await act(async () => {
       refusal = await result.current.save('x');
     });
-    expect(setMock).toHaveBeenCalledWith({ clusterID: 'prod', text: 'x' });
+    expect(setMock).toHaveBeenCalledWith({ clusterID: 'prod', text: 'x' }, customInstructionsContext);
     expect(refusal).toBeNull();
-    expect(reexecute).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
   });
 
   it.each([

@@ -118,6 +118,10 @@ type Service interface {
 	// the dialog.
 	GetCustomInstructions(ctx context.Context, cluster *apimeta.ClusterID) (string, error)
 	SetCustomInstructions(ctx context.Context, cluster *apimeta.ClusterID, body string) error
+	// Clear deletes one scope's memories, the user's and the model's, and its
+	// custom instructions, from the dialog. Nil is every cluster's scope: the
+	// global rows alone, never a cluster's own.
+	Clear(ctx context.Context, cluster *apimeta.ClusterID) error
 
 	// Section is the instructions and every memory cluster sees, whole, for its
 	// chats' context block.
@@ -365,6 +369,30 @@ func (s *service) Delete(ctx context.Context, id MemoryID) error {
 	}
 	if !found {
 		return ErrNotFound
+	}
+	s.db.Notify(appdb.KeyMemories)
+	return nil
+}
+
+// Clear deletes one scope's memories and custom instructions in one
+// transaction, so a failed clear deletes neither.
+func (s *service) Clear(ctx context.Context, cluster *apimeta.ClusterID) error {
+	err := s.store.InTx(ctx, func(st stmts) error {
+		if cluster != nil {
+			if err := checkCluster(ctx, st, *cluster); err != nil {
+				return err
+			}
+		}
+		if _, err := st.Exec(ctx, stmtDeleteScope, scopeKey(cluster)); err != nil {
+			return fmt.Errorf("delete memories: %w", err)
+		}
+		if _, err := st.Exec(ctx, stmtDeleteCustomInstructions, scopeKey(cluster)); err != nil {
+			return fmt.Errorf("delete instructions: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	s.db.Notify(appdb.KeyMemories)
 	return nil

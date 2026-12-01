@@ -170,3 +170,15 @@ func insertModelMemories(t *testing.T, db *appdb.DB, names ...string) {
 	}
 	require.NoError(t, tx.Commit())
 }
+
+// Each memory a clear takes arrives as Deleted on the watch.
+func TestAClearLeavesItsWatchAsDeleted(t *testing.T) {
+	h := newHarness(t)
+	h.save(t, clusterA, "n")
+	st := h.watch(t, clusterA)
+	expect(t, st, apimeta.CollectionWatchFrameAdded, "n")
+	expect(t, st, apimeta.CollectionWatchFrameBookmark, "")
+
+	require.NoError(t, h.svc.Clear(t.Context(), new(clusterA)))
+	expect(t, st, apimeta.CollectionWatchFrameDeleted, "n")
+}

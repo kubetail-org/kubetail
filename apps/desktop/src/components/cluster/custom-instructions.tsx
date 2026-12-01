@@ -51,13 +51,12 @@ export function CustomInstructions({
   useEffect(() => () => clearTimeout(timer.current), []);
 
   // A newly read stored value replaces the text, unless the user is editing:
-  // an unsaved draft is never overwritten.
+  // an unsaved draft is never overwritten, though it is now measured against
+  // the new value.
   if (stored.text !== undefined && stored.text !== seen) {
     setSeen(stored.text);
-    if (text === (savedText ?? '')) {
-      setSavedText(stored.text);
-      setText(stored.text);
-    }
+    setSavedText(stored.text);
+    if (text === (savedText ?? '')) setText(stored.text);
   }
   const loaded = savedText !== undefined;
 

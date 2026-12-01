@@ -161,7 +161,7 @@ memories it wrote (`ErrUserMemory`); the dialog's make a memory the user's. The 
 only for `scope: everywhere`, after a dry check. **A memory the user wrote is a request; one the
 model wrote is information.** Each scope also holds the user's custom instructions, one row in
 `custom_instructions` under `CustomInstructionsBudget`, which only the dialog writes; `Section`
-carries every cluster's, then the cluster's, ahead of the memories. → [ADR](../docs/adr/2026-09-24-memory-is-rows-scoped-to-a-cluster-or-every-cluster.md),
+carries every cluster's, then the cluster's, ahead of the memories. `Clear` deletes one scope's memories, both authors', and its instructions in one transaction; every cluster's scope is its own rows alone. → [ADR](../docs/adr/2026-09-24-memory-is-rows-scoped-to-a-cluster-or-every-cluster.md),
 [security record](../docs/security/2026-09-24-memory.md).
 
 **User's variables (`services/envvars`): one row per variable**, for every cluster or one, with a

@@ -2915,6 +2915,9 @@ type Mutation {
   "Delete a memory. Refused `KUBETAIL_RECORD_NOT_FOUND` for an unknown id. Returns true."
   memoryDelete(id: MemoryID!): Boolean!
 
+  "Delete one scope's memories, the user's and the model's, and its custom instructions, in one transaction: a cluster's, or with no `clusterID` only those for every cluster, never a cluster's own. Refused `KUBETAIL_RECORD_NOT_FOUND` for a missing cluster. Returns true."
+  memoryClear(clusterID: ClusterID): Boolean!
+
   # --- Custom instructions ---
   "Replace one scope's custom instructions: a cluster's, or with no `clusterID` every cluster's. Empty clears them. Returns what `customInstructionsGet` now does. Refused `KUBETAIL_MEMORY_SECRET` for a credential, `KUBETAIL_VALIDATION_ERROR` for instructions past the limit, and `KUBETAIL_RECORD_NOT_FOUND` for a missing cluster."
   customInstructionsSet(clusterID: ClusterID, text: String!): String!

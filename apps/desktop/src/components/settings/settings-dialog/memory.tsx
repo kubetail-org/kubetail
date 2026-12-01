@@ -38,7 +38,11 @@ export function MemorySettings() {
   const { clusters } = useClusters();
   const { clusterID: activeID } = useActiveCluster();
   const [picked, setPicked] = useState(EVERY);
-  const [clearing, setClearing] = useState(false);
+  // The scope the confirm was opened for; undefined while it is closed.
+  const [clearTarget, setClearTarget] = useState<string | null>();
+  const [clearBusy, setClearBusy] = useState(false);
+  const [clearRefusal, setClearRefusal] = useState<string | null>(null);
+  const { clear } = useMemoryWrites();
 
   const scope = useScope(picked);
   const { cluster } = scope;
@@ -49,6 +53,30 @@ export function MemorySettings() {
   const watchID = cluster?.id ?? activeID ?? clusters?.[0]?.id;
   const { memories, phase } = useMemories(watchID);
   const scopeMemories = memories.filter((m) => m.clusterID === clusterID);
+  const count = `${scopeMemories.length} ${scopeMemories.length === 1 ? 'memory' : 'memories'}`;
+  // A reconnecting watch's count may be stale: the clear deletes the rows as they are now.
+  const live = phase === 'live';
+
+  // The confirm closes once its scope is gone, so a vanished cluster's clear
+  // never falls through to every cluster's.
+  if (clearTarget !== undefined && clearTarget !== clusterID) setClearTarget(undefined);
+
+  // A reopened confirm shows no earlier refusal. A clear in flight holds it
+  // open, so its answer lands where the user is looking.
+  const setConfirmOpen = (open: boolean) => {
+    if (clearBusy) return;
+    setClearTarget(open ? clusterID : undefined);
+    setClearRefusal(null);
+  };
+
+  // The watch drops each cleared memory; the instructions are asked again.
+  const onClear = async (target: string | null) => {
+    setClearBusy(true);
+    const refusal = await clear(target);
+    setClearBusy(false);
+    setClearRefusal(refusal);
+    if (!refusal) setClearTarget(undefined);
+  };
 
   let pending;
   if (!watchID && clusters !== null) {
@@ -61,7 +89,14 @@ export function MemorySettings() {
     <>
       <div className="flex items-end justify-between gap-3">
         <ScopePicker scope={scope} onPick={setPicked} count={memoryCount} />
-        <Button variant="ghost" size="sm" className="text-destructive" onClick={() => setClearing(true)}>
+        {/* Held until the memories are live: the confirm counts what it deletes. */}
+        <Button
+          variant="ghost"
+          size="sm"
+          className="text-destructive"
+          disabled={!!pending || !live}
+          onClick={() => setConfirmOpen(true)}
+        >
           Clear memory
         </Button>
       </div>
@@ -74,17 +109,25 @@ export function MemorySettings() {
         pending={pending}
       />
       <Dialog
-        open={clearing}
-        onOpenChange={setClearing}
+        open={clearTarget !== undefined}
+        onOpenChange={setConfirmOpen}
         title={<>Clear memory for {name ? <VisibleText text={name} /> : 'every cluster'}?</>}
-        description={`This deletes its custom instructions and ${scopeMemories.length} memories.${cluster ? " Other clusters aren't affected." : ''}`}
+        description={
+          cluster
+            ? `This deletes its custom instructions and ${count}. Other clusters aren't affected.`
+            : `This deletes the custom instructions and ${count} for every cluster. Each cluster's own are kept.`
+        }
       >
+        {clearRefusal && (
+          <p role="alert" className="text-xs text-destructive">
+            {clearRefusal}
+          </p>
+        )}
         <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={() => setClearing(false)}>
+          <Button variant="outline" disabled={clearBusy} onClick={() => setConfirmOpen(false)}>
             Cancel
           </Button>
-          {/* Placeholder: awaits a `memoryClear(clusterID: ClusterID)` mutation. */}
-          <Button variant="destructive" disabled>
+          <Button variant="destructive" disabled={clearBusy || !live} onClick={() => void onClear(clearTarget ?? null)}>
             Clear
           </Button>
         </div>

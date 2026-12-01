@@ -18,6 +18,8 @@ import { useMutation } from 'urql';
 
 import { graphql } from '@/gql';
 
+import { customInstructionsContext } from './custom-instructions';
+
 const MemorySaveMutation = graphql(`
   mutation MemorySave($input: MemorySaveInput!) {
     memorySave(input: $input) {
@@ -29,6 +31,12 @@ const MemorySaveMutation = graphql(`
 const MemoryDeleteMutation = graphql(`
   mutation MemoryDelete($id: MemoryID!) {
     memoryDelete(id: $id)
+  }
+`);
+
+const MemoryClearMutation = graphql(`
+  mutation MemoryClear($clusterID: ClusterID) {
+    memoryClear(clusterID: $clusterID)
   }
 `);
 
@@ -82,6 +90,11 @@ const REFUSALS: Record<string, string> = {
   KUBETAIL_VALIDATION_ERROR: `A memory is at most ${BODY_MAX_BYTES} bytes.`,
 };
 
+// Why a clear was refused, by the code the sidecar sent.
+const CLEAR_REFUSALS: Record<string, string> = {
+  KUBETAIL_RECORD_NOT_FOUND: 'This cluster is gone.',
+};
+
 // `clusterID` null saves the memory for every cluster.
 export type MemorySaveInput = { id: string | null; clusterID: string | null; name: string; body: string };
 
@@ -91,9 +104,14 @@ export function useMemoryWrites(): {
   // Resolves to whether the memory is gone. One already gone counts as
   // deleted, so a retry can succeed.
   remove: (id: string) => Promise<boolean>;
+  // Clears one scope's memories and custom instructions. `clusterID` null is
+  // every cluster's scope, never a cluster's own. Resolves to why the sidecar
+  // refused, or null once cleared.
+  clear: (clusterID: string | null) => Promise<string | null>;
 } {
   const [, memorySave] = useMutation(MemorySaveMutation);
   const [, memoryDelete] = useMutation(MemoryDeleteMutation);
+  const [, memoryClear] = useMutation(MemoryClearMutation);
 
   const save = async (input: MemorySaveInput) => {
     const result = await memorySave({ input });
@@ -107,5 +125,13 @@ export function useMemoryWrites(): {
     return !error || error.graphQLErrors[0]?.extensions?.code === 'KUBETAIL_RECORD_NOT_FOUND';
   };
 
-  return { save, remove };
+  // The instructions have no watch: the context asks their query again.
+  const clear = async (clusterID: string | null) => {
+    const { error } = await memoryClear({ clusterID }, customInstructionsContext);
+    if (!error) return null;
+    const code = error.graphQLErrors[0]?.extensions?.code;
+    return CLEAR_REFUSALS[String(code)] ?? 'The memory could not be cleared.';
+  };
+
+  return { save, remove, clear };
 }

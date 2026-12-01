@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -22,12 +22,14 @@ import { clusterRecord } from '@/test-utils';
 
 // The seams: the cluster records, the kubeconfig's contexts (none before the
 // records), the window's cluster, the memories watch, each scope's stored
-// instructions and urql's mutation hook.
-const { state, watched, instructions, saveMock } = vi.hoisted(() => ({
+// instructions, urql's mutation hook and the clear.
+const { state, watched, instructions, instructionsChanged, saveMock, clearMock } = vi.hoisted(() => ({
   state: { clusters: null as Cluster[] | null, contexts: [] as string[], activeID: undefined as string | undefined },
   watched: { ids: [] as (string | undefined)[], memories: [] as unknown[], phase: 'live' },
   instructions: {} as Record<string, string>,
+  instructionsChanged: new Set<() => void>(),
   saveMock: vi.fn(),
+  clearMock: vi.fn(),
 }));
 vi.mock('@/lib/clusters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/clusters')>()),
@@ -43,14 +45,32 @@ vi.mock('@/lib/memories', () => ({
     return { memories: watched.memories, phase: watched.phase };
   },
 }));
-vi.mock('@/lib/custom-instructions', () => ({
-  useCustomInstructions: (clusterID: string | null) => ({
-    text: instructions[clusterID ?? ''] ?? '',
-    loadFailed: false,
-    save: async () => null,
-  }),
-}));
+// A store, as urql's cache is: the React compiler memoizes the box's parent, so
+// only a store's change redraws it.
+const storeInstructions = (scope: string | null, text: string) => {
+  instructions[scope ?? ''] = text;
+  for (const redraw of instructionsChanged) redraw();
+};
+vi.mock('@/lib/custom-instructions', async (importOriginal) => {
+  const { useSyncExternalStore } = await import('react');
+  const subscribe = (redraw: () => void) => {
+    instructionsChanged.add(redraw);
+    return () => instructionsChanged.delete(redraw);
+  };
+  return {
+    ...(await importOriginal<typeof import('@/lib/custom-instructions')>()),
+    useCustomInstructions: (clusterID: string | null) => ({
+      text: useSyncExternalStore(subscribe, () => instructions[clusterID ?? ''] ?? ''),
+      loadFailed: false,
+      save: async () => null,
+    }),
+  };
+});
 vi.mock('urql', () => ({ useMutation: () => [{}, saveMock] }));
+vi.mock('@/lib/memory-writes', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/memory-writes')>();
+  return { ...actual, useMemoryWrites: () => ({ ...actual.useMemoryWrites(), clear: clearMock }) };
+});
 vi.mock('@/lib/dialog', () => ({ useDialogHost: () => null }));
 
 const { MemorySettings } = await import('./memory');
@@ -89,6 +109,7 @@ beforeEach(() => {
   watched.memories = [];
   watched.phase = 'live';
   saveMock.mockResolvedValue({ data: { memorySave: { id: 'm9' } } });
+  clearMock.mockResolvedValue(null);
 });
 
 const trigger = () => screen.getByRole('combobox', { name: 'Applies to' });
@@ -328,14 +349,16 @@ describe('MemorySettings', () => {
       return screen.findByRole('dialog');
     }
 
-    it("asks before clearing every cluster's memory, counting its memories", async () => {
+    it("asks before clearing every cluster's memory, counting its memories alone", async () => {
       watched.memories = MEMORIES;
       const user = userEvent.setup();
       render(<MemorySettings />);
 
       const confirm = await openConfirm(user);
       expect(confirm).toHaveAccessibleName('Clear memory for every cluster?');
-      expect(confirm).toHaveAccessibleDescription('This deletes its custom instructions and 1 memories.');
+      expect(confirm).toHaveAccessibleDescription(
+        "This deletes the custom instructions and 1 memory for every cluster. Each cluster's own are kept.",
+      );
     });
 
     it("asks before clearing a cluster's memory, naming it and counting its memories", async () => {
@@ -362,14 +385,131 @@ describe('MemorySettings', () => {
       expect(confirm.textContent).not.toContain('\u202e');
     });
 
-    it('holds Clear disabled, and Cancel closes', async () => {
+    // The count would be wrong, and the clear would take rows the user was never told of.
+    it.each([
+      [
+        'the memories are loading',
+        () => {
+          watched.phase = 'connecting';
+        },
+      ],
+      [
+        'the memories are reconnecting',
+        () => {
+          watched.phase = 'reconnecting';
+        },
+      ],
+      [
+        'no cluster is reached',
+        () => {
+          state.clusters = [];
+          state.activeID = undefined;
+        },
+      ],
+    ])('holds Clear memory while %s', (_, arrange) => {
+      arrange();
+      render(<MemorySettings />);
+      expect(screen.getByRole('button', { name: 'Clear memory' })).toBeDisabled();
+    });
+
+    it('holds Clear while the memories reconnect under an open confirm', async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(<MemorySettings />);
+      const confirm = await openConfirm(user);
+
+      watched.phase = 'reconnecting';
+      rerender(<MemorySettings />);
+      expect(within(confirm).getByRole('button', { name: 'Clear' })).toBeDisabled();
+    });
+
+    // Its scope would fall back to every cluster, and the clear with it.
+    it("closes the confirm once its cluster's record is gone", async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(<MemorySettings />);
+      await pick(user, 'prod');
+      await openConfirm(user);
+
+      state.clusters = state.clusters!.filter((c) => displayName(c) !== 'prod');
+      rerender(<MemorySettings />);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(clearMock).not.toHaveBeenCalled();
+    });
+
+    it('Cancel closes, clearing nothing', async () => {
       const user = userEvent.setup();
       render(<MemorySettings />);
 
       const confirm = await openConfirm(user);
-      expect(within(confirm).getByRole('button', { name: 'Clear' })).toBeDisabled();
       await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
       expect(screen.queryByRole('dialog')).toBeNull();
+      expect(clearMock).not.toHaveBeenCalled();
+    });
+
+    // The sidecar's answer: the watch drops each cleared memory and the
+    // instructions' query answers empty.
+    it.each([
+      ['every cluster', undefined, null, 'Answer briefly.'],
+      ['a cluster', 'prod', 'id-prod', 'Treat its pods as prod.'],
+    ])('clears %s, closing once it lands and dropping what it cleared', async (_, scope, clusterID, body) => {
+      watched.memories = MEMORIES;
+      instructions[clusterID ?? ''] = 'Keep answers brief.';
+      clearMock.mockImplementation(async () => {
+        watched.memories = MEMORIES.filter((m) => m.clusterID !== clusterID);
+        storeInstructions(clusterID, '');
+        return null;
+      });
+      const user = userEvent.setup();
+      render(<MemorySettings />);
+      if (scope) await pick(user, scope);
+      expect(screen.getByText(body)).toBeInTheDocument();
+      expect(screen.getByRole('textbox', { name: 'Custom instructions' })).toHaveValue('Keep answers brief.');
+
+      const confirm = await openConfirm(user);
+      await user.click(within(confirm).getByRole('button', { name: 'Clear' }));
+
+      expect(clearMock).toHaveBeenCalledWith(clusterID);
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(screen.queryByText(body)).toBeNull();
+      expect(screen.getByRole('textbox', { name: 'Custom instructions' })).toHaveValue('');
+    });
+
+    it('holds Clear while the clear is in flight', async () => {
+      let land!: (refusal: string | null) => void;
+      clearMock.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            land = resolve;
+          }),
+      );
+      const user = userEvent.setup();
+      render(<MemorySettings />);
+
+      const confirm = await openConfirm(user);
+      const clear = within(confirm).getByRole('button', { name: 'Clear' });
+      await user.click(clear);
+      expect(clear).toBeDisabled();
+      expect(within(confirm).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      await user.keyboard('{Escape}');
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+      await act(async () => land(null));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('keeps the confirm open and says why when the clear is refused', async () => {
+      clearMock.mockResolvedValue('This cluster is gone.');
+      const user = userEvent.setup();
+      render(<MemorySettings />);
+
+      const confirm = await openConfirm(user);
+      await user.click(within(confirm).getByRole('button', { name: 'Clear' }));
+
+      expect(await within(confirm).findByRole('alert')).toHaveTextContent('This cluster is gone.');
+      expect(within(confirm).getByRole('button', { name: 'Clear' })).toBeEnabled();
+
+      await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+      await openConfirm(user);
+      expect(screen.queryByRole('alert')).toBeNull();
     });
   });
 });
