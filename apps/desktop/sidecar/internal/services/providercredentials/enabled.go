@@ -23,8 +23,9 @@ import (
 
 // Settings keeps each provider's switch: *settings.Store.
 type Settings interface {
-	// OffProviders is the ids of the providers turned off.
-	OffProviders(ctx context.Context) ([]string, error)
+	// OffProviders is the ids of the providers turned off. Each of startOff
+	// is off until it is turned on.
+	OffProviders(ctx context.Context, startOff ...string) ([]string, error)
 	SetProviderEnabled(ctx context.Context, id string, enabled bool) error
 }
 
