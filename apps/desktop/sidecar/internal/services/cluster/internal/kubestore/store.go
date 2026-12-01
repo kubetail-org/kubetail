@@ -406,7 +406,7 @@ func (f *file) subscribe(keys ...string) ChangeNotifications {
 }
 
 // Cookie returns the watch resourceVersion recorded for one kind, and whether one is
-// recorded. Keys into cluster_meta, per the schema's bookkeeping bag.
+// recorded.
 func (s *Store) Cookie(ctx context.Context, apiVersion, resource string) (string, bool, error) {
 	f, done, err := s.use()
 	if err != nil {
@@ -414,7 +414,7 @@ func (s *Store) Cookie(ctx context.Context, apiVersion, resource string) (string
 	}
 	defer done()
 	var v string
-	err = f.set.Stmts().QueryRow(ctx, stmtSelectMeta, cookieKey(apiVersion, resource)).Scan(&v)
+	err = f.set.Stmts().QueryRow(ctx, stmtSelectCookie, apiVersion, resource).Scan(&v)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
@@ -651,7 +651,7 @@ func (s *Store) ClearKind(ctx context.Context, k Kind) error {
 		}
 		// The catalog row stays: it says the CLUSTER serves this kind, which clearing the
 		// cache does not change. SyncKinds' prune is what takes one out.
-		if _, err := st.Exec(ctx, stmtDeleteMeta, cookieKey(k.APIVersion, k.Resource)); err != nil {
+		if err := deleteCookie(ctx, st, k.APIVersion, k.Resource); err != nil {
 			return fmt.Errorf("delete cookie: %w", err)
 		}
 		return nil
@@ -862,7 +862,8 @@ func getMeta(ctx context.Context, st stmts, key string) (string, bool, error) {
 // setCookie writes one kind's resume position, so a delta and a relist commit share the
 // statement.
 func setCookie(ctx context.Context, st stmts, apiVersion, resource, resourceVersion string) error {
-	return setMeta(ctx, st, cookieKey(apiVersion, resource), resourceVersion)
+	_, err := st.Exec(ctx, stmtUpsertCookie, apiVersion, resource, resourceVersion)
+	return err
 }
 
 // ListedKinds is every catalog kind with a cookie: the kinds whose list has committed,
@@ -894,14 +895,6 @@ func (s *Store) ListedKinds(ctx context.Context) ([]Kind, error) {
 
 // deleteCookie durably removes one kind's resume position, so the next start cold-lists.
 func deleteCookie(ctx context.Context, st stmts, apiVersion, resource string) error {
-	_, err := st.Exec(ctx, stmtDeleteMeta, cookieKey(apiVersion, resource))
+	_, err := st.Exec(ctx, stmtDeleteCookie, apiVersion, resource)
 	return err
-}
-
-// cookieKey is the cluster_meta key one kind's watch resourceVersion is stored under.
-// Never parsed back — apiVersion and resource are read from the caller's own arguments,
-// not recovered from the key. The refs view (query_views.sql) and stmtSelectListedKinds
-// build the same key to ask whether a kind is listed, so the three change together.
-func cookieKey(apiVersion, resource string) string {
-	return "cookie/" + apiVersion + "/" + resource
 }

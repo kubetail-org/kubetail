@@ -246,22 +246,6 @@ func TestAPageCarryingAUIDTwiceLogsItsDepartureOnce(t *testing.T) {
 	assert.Equal(t, deleteEntry{Seq: entries[0].Seq, APIVersion: "v1", Kind: "Pod", UID: "uid-1"}, entries[0])
 }
 
-// A trimmedThrough that will not parse is not a fresh file. It is there because entries
-// went, so answering 0 would tell a reader every cursor it holds is still valid — the missed
-// delete the whole log exists to prevent. An error sends it down its own recovery path.
-func TestAnUnreadableTrimmedThroughIsAnError(t *testing.T) {
-	t.Parallel()
-
-	ctx := context.Background()
-	s := newTestStore(t)
-	st := openFileOf(t, s).set.Stmts()
-	require.NoError(t, setMeta(ctx, st, deletesTrimmedKey("v1", "Pod"), "not-a-number"))
-
-	_, err := trimmedThrough(ctx, st, "v1", "Pod")
-
-	assert.Error(t, err)
-}
-
 // The trim is one transaction over two statements, and either half failing has to be
 // reported: the janitor logs it and the next sweep retries, where a silent failure would
 // leave the log growing and trimmedThrough describing a trim that never happened.
@@ -279,7 +263,7 @@ func TestTrimDeletesReportsWhatItCouldNotDo(t *testing.T) {
 
 	t.Run("the positions it could not raise", func(t *testing.T) {
 		s := newTestStore(t)
-		dropTable(t, s, "cluster_meta")
+		dropTable(t, s, "deletes_trimmed")
 
 		err := trimDeletes(context.Background(), openFileOf(t, s), 0)
 

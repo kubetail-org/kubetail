@@ -1132,6 +1132,9 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 		CREATE TABLE schema_migrations(version INTEGER NOT NULL);
 		INSERT INTO schema_migrations(version) VALUES (`+currentSchemaVersion(t)+`);
 		CREATE TABLE cluster_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+		CREATE TABLE cluster_seq(id INTEGER PRIMARY KEY, seq INT);
+		CREATE TABLE kind_cookies(api_version TEXT, resource TEXT, resource_version TEXT,
+			PRIMARY KEY(api_version, resource));
 		CREATE TABLE objects(uid TEXT PRIMARY KEY, api_version TEXT, kind TEXT, namespace TEXT,
 			name TEXT, resource_version TEXT, generation INT, created_at INT, updated_at INT,
 			phase TEXT, ready_count INT, total_count INT, restart_count INT, node_name TEXT,
@@ -1163,6 +1166,8 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 		CREATE TABLE spec_changes(object_uid TEXT, seq INT, at INT, relisted INT,
 			changes TEXT, truncated INT, resource_version TEXT);
 		CREATE TABLE deletes(seq INT, api_version TEXT, kind TEXT, deleted_uid TEXT, at INT);
+		CREATE TABLE deletes_trimmed(api_version TEXT, kind TEXT, trimmed_through INT,
+			PRIMARY KEY(api_version, kind));
 		CREATE TABLE deleted_objects(uid TEXT PRIMARY KEY, api_version TEXT, kind TEXT,
 			namespace TEXT, name TEXT, owner_uid TEXT, node_name TEXT, created_at INT, seq INT,
 			at INT, relisted INT, confirmed_at INT, resource_version TEXT, raw_json BLOB);

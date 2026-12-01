@@ -142,7 +142,7 @@ SELECT r.object_uid, r.path, r.to_group, r.to_kind, r.to_namespace, r.to_name, r
        EXISTS (
         SELECT 1
         FROM main.kind_catalog k
-        JOIN main.cluster_meta m ON m.key = 'cookie/' || k.api_version || '/' || k.resource
+        JOIN main.kind_cookies c ON c.api_version = k.api_version AND c.resource = k.resource
         WHERE k.kind = r.to_kind
           AND CASE WHEN instr(k.api_version, '/') = 0 THEN ''
                    ELSE substr(k.api_version, 1, instr(k.api_version, '/') - 1) END = r.to_group

@@ -48,8 +48,8 @@ type KindRow struct {
 }
 
 // kindsFingerprintKey is the cluster_meta key the sweep's last answer is fingerprinted
-// under — its own namespace beside the cookies'. An absent key is a wipe, which is the
-// state a fresh file is in; no migration backfills it.
+// under. An absent key is a wipe, which is the state a fresh file is in; no migration
+// backfills it.
 const kindsFingerprintKey = "kinds/fingerprint"
 
 // SyncKinds reconciles the whole catalog against one sweep's answer, in one transaction.

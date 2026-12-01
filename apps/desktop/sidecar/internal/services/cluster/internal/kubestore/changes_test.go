@@ -169,13 +169,10 @@ func TestObjectChangesReportsAReadItCannotMake(t *testing.T) {
 	t.Parallel()
 
 	breaks := map[string]func(*testing.T, *Store){
-		"the kind": func(t *testing.T, s *Store) { dropTable(t, s, "kind_catalog") },
-		"the rows": func(t *testing.T, s *Store) { dropTable(t, s, "objects") },
-		"the log":  func(t *testing.T, s *Store) { dropTable(t, s, "deletes") },
-		"the trimmed through": func(t *testing.T, s *Store) {
-			require.NoError(t, setMeta(context.Background(), openFileOf(t, s).set.Stmts(),
-				deletesTrimmedKey("v1", "Pod"), "not-a-number"))
-		},
+		"the kind":            func(t *testing.T, s *Store) { dropTable(t, s, "kind_catalog") },
+		"the rows":            func(t *testing.T, s *Store) { dropTable(t, s, "objects") },
+		"the log":             func(t *testing.T, s *Store) { dropTable(t, s, "deletes") },
+		"the trimmed through": func(t *testing.T, s *Store) { dropTable(t, s, "deletes_trimmed") },
 	}
 	for name, brk := range breaks {
 		t.Run(name, func(t *testing.T) {
@@ -196,12 +193,9 @@ func TestEventChangesReportsAReadItCannotMake(t *testing.T) {
 	t.Parallel()
 
 	breaks := map[string]func(*testing.T, *Store){
-		"the rows": func(t *testing.T, s *Store) { dropTable(t, s, "events") },
-		"the log":  func(t *testing.T, s *Store) { dropTable(t, s, "deletes") },
-		"the trimmed through": func(t *testing.T, s *Store) {
-			require.NoError(t, setMeta(context.Background(), openFileOf(t, s).set.Stmts(),
-				deletesTrimmedKey(eventsLogAPIVersion, eventsLogKind), "not-a-number"))
-		},
+		"the rows":            func(t *testing.T, s *Store) { dropTable(t, s, "events") },
+		"the log":             func(t *testing.T, s *Store) { dropTable(t, s, "deletes") },
+		"the trimmed through": func(t *testing.T, s *Store) { dropTable(t, s, "deletes_trimmed") },
 	}
 	for name, brk := range breaks {
 		t.Run(name, func(t *testing.T) {

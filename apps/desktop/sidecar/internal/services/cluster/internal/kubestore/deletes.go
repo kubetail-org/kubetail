@@ -19,8 +19,9 @@ package kubestore
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
-	"strconv"
 )
 
 // logDeletes copies the rows a delete is about to take into the log, at the transaction's
@@ -42,25 +43,15 @@ const (
 	eventsLogKind       = "Event"
 )
 
-// deletesTrimmedKey is the cluster_meta key one kind's trimmedThrough lives under. Per kind
-// because cursors are: a single position would have one busy kind's deletes push every
-// quiet kind's cursor past it within minutes.
-func deletesTrimmedKey(apiVersion, kind string) string {
-	return "deletes/trimmed/" + apiVersion + "/" + kind
-}
-
 // trimmedThrough is how far one kind's log has been trimmed — the highest position no
 // longer in it. A kind that has never been trimmed reads 0: nothing above there has gone.
-//
-// A value that will not parse is an error, not a zero. It is there because entries went,
-// so reading it as "none did" would tell a reader every cursor it holds is valid — the
-// silently missed delete this log exists to prevent.
 func trimmedThrough(ctx context.Context, st stmts, apiVersion, kind string) (int64, error) {
-	v, ok, err := getMeta(ctx, st, deletesTrimmedKey(apiVersion, kind))
-	if err != nil || !ok {
-		return 0, err
+	var through int64
+	err := st.QueryRow(ctx, stmtSelectTrimmedThrough, apiVersion, kind).Scan(&through)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
 	}
-	return strconv.ParseInt(v, 10, 64)
+	return through, err
 }
 
 // trimDeletes drops every entry older than cutoff and records how far each kind was
