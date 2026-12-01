@@ -100,7 +100,7 @@ func Apply(ctx context.Context, db *sql.DB, fsys fs.FS, dir string) (int, error)
 		version    INTEGER PRIMARY KEY,
 		name       TEXT NOT NULL,
 		applied_at INTEGER NOT NULL
-	)`); err != nil {
+	) STRICT`); err != nil {
 		return 0, fmt.Errorf("create schema_migrations: %w", err)
 	}
 

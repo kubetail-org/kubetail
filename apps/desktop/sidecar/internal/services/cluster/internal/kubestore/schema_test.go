@@ -39,6 +39,11 @@ func TestAShippedMigrationIsNeverEdited(t *testing.T) {
 	assert.Equal(t, shippedMigrations, sqlitemigratetest.Checksums(t, migrationsFS, "migrations"))
 }
 
+func TestEveryTableIsStrict(t *testing.T) {
+	t.Parallel()
+	assert.Empty(t, sqlitemigratetest.TablesNotStrict(t, db(t, newTestStore(t))))
+}
+
 // A namespace's events are found through events_involved_ns.
 func TestTheEventsAreIndexedByInvolvedNamespace(t *testing.T) {
 	t.Parallel()

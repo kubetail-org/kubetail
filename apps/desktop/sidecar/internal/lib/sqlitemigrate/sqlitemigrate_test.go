@@ -26,6 +26,8 @@ import (
 	"github.com/stretchr/testify/require"
 	// Registers the "sqlite" driver openDB opens through.
 	_ "modernc.org/sqlite"
+
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/sqlitemigrate/sqlitemigratetest"
 )
 
 // openDB opens a fresh on-disk SQLite database in a temp dir. A file (not
@@ -81,6 +83,15 @@ func TestApplyRunsInOrderAndRecords(t *testing.T) {
 		`SELECT group_concat(version, ',') FROM (SELECT version FROM schema_migrations ORDER BY version)`,
 	).Scan(&versions))
 	require.Equal(t, "1,2", versions)
+}
+
+func TestTheSchemaMigrationsTableIsStrict(t *testing.T) {
+	db := openDB(t)
+
+	_, err := Apply(context.Background(), db, fsWith(t, nil), "migrations")
+	require.NoError(t, err)
+	require.True(t, tableExists(t, db, "schema_migrations"))
+	require.Empty(t, sqlitemigratetest.TablesNotStrict(t, db))
 }
 
 func TestApplyIsIdempotent(t *testing.T) {

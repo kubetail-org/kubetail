@@ -33,3 +33,8 @@ func TestAShippedMigrationIsNeverEdited(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, shippedMigrations, sqlitemigratetest.Checksums(t, migrationsFS, "migrations"))
 }
+
+func TestEveryTableIsStrict(t *testing.T) {
+	t.Parallel()
+	assert.Empty(t, sqlitemigratetest.TablesNotStrict(t, openTestFile(t).db.DB))
+}
