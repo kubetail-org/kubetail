@@ -75,9 +75,13 @@ type Documents = {
     "\n  mutation GoogleDisconnect {\n    googleDisconnect\n  }\n": typeof types.GoogleDisconnectDocument,
     "\n  query CustomInstructionsGet($clusterID: ClusterID) {\n    customInstructionsGet(clusterID: $clusterID)\n  }\n": typeof types.CustomInstructionsGetDocument,
     "\n  mutation CustomInstructionsSet($clusterID: ClusterID, $text: String!) {\n    customInstructionsSet(clusterID: $clusterID, text: $text)\n  }\n": typeof types.CustomInstructionsSetDocument,
-    "\n  query EnvVarsGet($clusterID: ClusterID) {\n    envVarsGet(clusterID: $clusterID) {\n      name\n      value\n      target\n      refusal\n    }\n  }\n": typeof types.EnvVarsGetDocument,
+    "\n  query EnvVarsGet($clusterID: ClusterID) {\n    envVarsGet(clusterID: $clusterID) {\n      name\n      target\n      refusal\n      updatedAt\n    }\n  }\n": typeof types.EnvVarsGetDocument,
     "\n  mutation EnvVarSet($clusterID: ClusterID, $name: String!, $value: String!, $target: EnvVarTarget!) {\n    envVarSet(clusterID: $clusterID, name: $name, value: $value, target: $target) {\n      name\n    }\n  }\n": typeof types.EnvVarSetDocument,
     "\n  mutation EnvVarRemove($clusterID: ClusterID, $name: String!) {\n    envVarRemove(clusterID: $clusterID, name: $name) {\n      name\n    }\n  }\n": typeof types.EnvVarRemoveDocument,
+    "\n  query EnvVarShellCandidatesGet {\n    envVarShellCandidatesGet {\n      name\n    }\n  }\n": typeof types.EnvVarShellCandidatesGetDocument,
+    "\n  query EnvVarValueGet($clusterID: ClusterID, $name: String!) {\n    envVarValueGet(clusterID: $clusterID, name: $name)\n  }\n": typeof types.EnvVarValueGetDocument,
+    "\n  query EnvVarShellValueGet($name: String!) {\n    envVarShellValueGet(name: $name)\n  }\n": typeof types.EnvVarShellValueGetDocument,
+    "\n  mutation EnvVarsImport($names: [String!]!) {\n    envVarsImport(names: $names) {\n      name\n    }\n  }\n": typeof types.EnvVarsImportDocument,
     "\n  subscription MonitorTargetCollectionWatch {\n    monitorTargetCollectionWatch {\n      type\n      target {\n        id\n        integration\n        label\n        clusterID\n        currentUID\n        enabled\n        readState\n        unknownSignals {\n          name\n          reason\n        }\n        canTriage\n      }\n    }\n  }\n": typeof types.MonitorTargetCollectionWatchDocument,
     "\n  subscription IncidentCollectionWatch {\n    incidentCollectionWatch {\n      type\n      incident {\n        id\n        targetID\n        targetUID\n        subjectLabel\n        subjectAttributes {\n          label\n          value\n        }\n        signal\n        signalLabel\n        severity\n        firstSeenAt\n        open\n        occurrenceCount\n        lastStartedAt\n        lastSeenAt\n        lastEndReason\n        baseline\n        triage {\n          state\n          verdict\n          error\n          report\n          providerID\n          modelID\n          effort\n        }\n      }\n    }\n  }\n": typeof types.IncidentCollectionWatchDocument,
     "\n  query MonitorSignalList {\n    monitorSignalList {\n      name\n      integration\n      label\n      severity\n    }\n  }\n": typeof types.MonitorSignalListDocument,
@@ -191,9 +195,13 @@ const documents: Documents = {
     "\n  mutation GoogleDisconnect {\n    googleDisconnect\n  }\n": types.GoogleDisconnectDocument,
     "\n  query CustomInstructionsGet($clusterID: ClusterID) {\n    customInstructionsGet(clusterID: $clusterID)\n  }\n": types.CustomInstructionsGetDocument,
     "\n  mutation CustomInstructionsSet($clusterID: ClusterID, $text: String!) {\n    customInstructionsSet(clusterID: $clusterID, text: $text)\n  }\n": types.CustomInstructionsSetDocument,
-    "\n  query EnvVarsGet($clusterID: ClusterID) {\n    envVarsGet(clusterID: $clusterID) {\n      name\n      value\n      target\n      refusal\n    }\n  }\n": types.EnvVarsGetDocument,
+    "\n  query EnvVarsGet($clusterID: ClusterID) {\n    envVarsGet(clusterID: $clusterID) {\n      name\n      target\n      refusal\n      updatedAt\n    }\n  }\n": types.EnvVarsGetDocument,
     "\n  mutation EnvVarSet($clusterID: ClusterID, $name: String!, $value: String!, $target: EnvVarTarget!) {\n    envVarSet(clusterID: $clusterID, name: $name, value: $value, target: $target) {\n      name\n    }\n  }\n": types.EnvVarSetDocument,
     "\n  mutation EnvVarRemove($clusterID: ClusterID, $name: String!) {\n    envVarRemove(clusterID: $clusterID, name: $name) {\n      name\n    }\n  }\n": types.EnvVarRemoveDocument,
+    "\n  query EnvVarShellCandidatesGet {\n    envVarShellCandidatesGet {\n      name\n    }\n  }\n": types.EnvVarShellCandidatesGetDocument,
+    "\n  query EnvVarValueGet($clusterID: ClusterID, $name: String!) {\n    envVarValueGet(clusterID: $clusterID, name: $name)\n  }\n": types.EnvVarValueGetDocument,
+    "\n  query EnvVarShellValueGet($name: String!) {\n    envVarShellValueGet(name: $name)\n  }\n": types.EnvVarShellValueGetDocument,
+    "\n  mutation EnvVarsImport($names: [String!]!) {\n    envVarsImport(names: $names) {\n      name\n    }\n  }\n": types.EnvVarsImportDocument,
     "\n  subscription MonitorTargetCollectionWatch {\n    monitorTargetCollectionWatch {\n      type\n      target {\n        id\n        integration\n        label\n        clusterID\n        currentUID\n        enabled\n        readState\n        unknownSignals {\n          name\n          reason\n        }\n        canTriage\n      }\n    }\n  }\n": types.MonitorTargetCollectionWatchDocument,
     "\n  subscription IncidentCollectionWatch {\n    incidentCollectionWatch {\n      type\n      incident {\n        id\n        targetID\n        targetUID\n        subjectLabel\n        subjectAttributes {\n          label\n          value\n        }\n        signal\n        signalLabel\n        severity\n        firstSeenAt\n        open\n        occurrenceCount\n        lastStartedAt\n        lastSeenAt\n        lastEndReason\n        baseline\n        triage {\n          state\n          verdict\n          error\n          report\n          providerID\n          modelID\n          effort\n        }\n      }\n    }\n  }\n": types.IncidentCollectionWatchDocument,
     "\n  query MonitorSignalList {\n    monitorSignalList {\n      name\n      integration\n      label\n      severity\n    }\n  }\n": types.MonitorSignalListDocument,
@@ -507,7 +515,7 @@ export function graphql(source: "\n  mutation CustomInstructionsSet($clusterID: 
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query EnvVarsGet($clusterID: ClusterID) {\n    envVarsGet(clusterID: $clusterID) {\n      name\n      value\n      target\n      refusal\n    }\n  }\n"): (typeof documents)["\n  query EnvVarsGet($clusterID: ClusterID) {\n    envVarsGet(clusterID: $clusterID) {\n      name\n      value\n      target\n      refusal\n    }\n  }\n"];
+export function graphql(source: "\n  query EnvVarsGet($clusterID: ClusterID) {\n    envVarsGet(clusterID: $clusterID) {\n      name\n      target\n      refusal\n      updatedAt\n    }\n  }\n"): (typeof documents)["\n  query EnvVarsGet($clusterID: ClusterID) {\n    envVarsGet(clusterID: $clusterID) {\n      name\n      target\n      refusal\n      updatedAt\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -516,6 +524,22 @@ export function graphql(source: "\n  mutation EnvVarSet($clusterID: ClusterID, $
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation EnvVarRemove($clusterID: ClusterID, $name: String!) {\n    envVarRemove(clusterID: $clusterID, name: $name) {\n      name\n    }\n  }\n"): (typeof documents)["\n  mutation EnvVarRemove($clusterID: ClusterID, $name: String!) {\n    envVarRemove(clusterID: $clusterID, name: $name) {\n      name\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query EnvVarShellCandidatesGet {\n    envVarShellCandidatesGet {\n      name\n    }\n  }\n"): (typeof documents)["\n  query EnvVarShellCandidatesGet {\n    envVarShellCandidatesGet {\n      name\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query EnvVarValueGet($clusterID: ClusterID, $name: String!) {\n    envVarValueGet(clusterID: $clusterID, name: $name)\n  }\n"): (typeof documents)["\n  query EnvVarValueGet($clusterID: ClusterID, $name: String!) {\n    envVarValueGet(clusterID: $clusterID, name: $name)\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query EnvVarShellValueGet($name: String!) {\n    envVarShellValueGet(name: $name)\n  }\n"): (typeof documents)["\n  query EnvVarShellValueGet($name: String!) {\n    envVarShellValueGet(name: $name)\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation EnvVarsImport($names: [String!]!) {\n    envVarsImport(names: $names) {\n      name\n    }\n  }\n"): (typeof documents)["\n  mutation EnvVarsImport($names: [String!]!) {\n    envVarsImport(names: $names) {\n      name\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

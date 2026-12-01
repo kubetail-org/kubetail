@@ -15,7 +15,10 @@
 package envvars
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -37,7 +40,7 @@ const (
 // newService is a service over an app.db of the test's own holding the prod
 // and dev clusters, on a clock that steps a second at each read, so every row
 // has its own created_at.
-func newService(t *testing.T) (*Service, *appdb.DB) {
+func newService(t *testing.T, opts ...Option) (*Service, *appdb.DB) {
 	t.Helper()
 	db := appdbtest.Open(t)
 	for _, id := range []apimeta.ClusterID{prod, dev} {
@@ -49,7 +52,7 @@ func newService(t *testing.T) (*Service, *appdb.DB) {
 	s, err := New(db, func() time.Time {
 		at = at.Add(time.Second)
 		return at
-	})
+	}, opts...)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, s.Close()) })
 	return s, db
@@ -61,10 +64,15 @@ func set(t *testing.T, s *Service, cluster apimeta.ClusterID, name, value string
 	require.NoError(t, s.Set(t.Context(), Var{ClusterID: cluster, Name: name, Value: value, Target: Both}))
 }
 
+// list is s.List with each UpdatedAt zeroed, so a test compares what it set;
+// TestAWriteMovesUpdatedAt reads it.
 func list(t *testing.T, s *Service, cluster apimeta.ClusterID) []Var {
 	t.Helper()
 	vars, err := s.List(t.Context(), cluster)
 	require.NoError(t, err)
+	for i := range vars {
+		vars[i].UpdatedAt = time.Time{}
+	}
 	return vars
 }
 
@@ -239,4 +247,226 @@ func TestNewFailsWithoutTheTable(t *testing.T) {
 	require.NoError(t, err)
 	_, err = New(db, time.Now)
 	assert.ErrorContains(t, err, "prepare envvars statements")
+}
+
+// shellExporting is a login shell's read that answers env.
+func shellExporting(env map[string]string) Option {
+	return WithShell(func(context.Context) (map[string]string, error) { return env, nil })
+}
+
+// shellFailing is a login shell's read that fails with err.
+func shellFailing(err error) Option {
+	return WithShell(func(context.Context) (map[string]string, error) { return nil, err })
+}
+
+func TestShellCandidatesAreWhatImportableOffers(t *testing.T) {
+	s, _ := newService(t, shellExporting(map[string]string{
+		"EDITOR": "vi", "PAGER": "less", "VAULT_TOKEN": "s.opaque", "LD_PRELOAD": "/x",
+	}))
+	set(t, s, every, "PAGER", "more")
+	set(t, s, prod, "EDITOR", "nano")
+
+	got, err := s.ShellCandidates(t.Context())
+	require.NoError(t, err)
+	// A cluster's EDITOR does not hold every cluster's.
+	assert.Equal(t, []Var{
+		{Name: "EDITOR", Value: "vi", Target: Sandbox},
+		{Name: "VAULT_TOKEN", Value: "s.opaque", Target: Sandbox},
+	}, got)
+}
+
+func TestImportWritesTheNamesPickedForEveryClustersSandbox(t *testing.T) {
+	s, _ := newService(t, shellExporting(map[string]string{"EDITOR": "vi", "HELM_NAMESPACE": "apps", "TZ_EXTRA": "x"}))
+	require.NoError(t, s.Import(t.Context(), []string{"HELM_NAMESPACE", "EDITOR"}))
+	assert.Equal(t, []Var{
+		{Name: "HELM_NAMESPACE", Value: "apps", Target: Sandbox},
+		{Name: "EDITOR", Value: "vi", Target: Sandbox},
+	}, list(t, s, every))
+}
+
+func TestAnImportedNameTheScopeHoldsKeepsItsValue(t *testing.T) {
+	s, _ := newService(t, shellExporting(map[string]string{"EDITOR": "vi", "PAGER": "less"}))
+	set(t, s, every, "PAGER", "more")
+	require.NoError(t, s.Import(t.Context(), []string{"PAGER", "EDITOR"}))
+	assert.Equal(t, []Var{
+		{Name: "PAGER", Value: "more", Target: Both},
+		{Name: "EDITOR", Value: "vi", Target: Sandbox},
+	}, list(t, s, every))
+}
+
+func TestImportWritesNothingCheckRefuses(t *testing.T) {
+	env := map[string]string{"EDITOR": "vi", "LATIN1": "caf\xe9", "LD_PRELOAD": "/x", "AWS_PROFILE": "work"}
+	s, _ := newService(t, shellExporting(env))
+	for name := range env {
+		if name == "EDITOR" {
+			continue
+		}
+		err := s.Import(t.Context(), []string{"EDITOR", name})
+		require.ErrorIs(t, err, ErrNotOffered, name)
+	}
+	// Nor one the shell does not export.
+	require.ErrorIs(t, s.Import(t.Context(), []string{"EDITOR", "MISSING"}), ErrNotOffered)
+	assert.Empty(t, list(t, s, every), "a refused import writes nothing")
+}
+
+func TestImportWritesACredentialTheUserPicks(t *testing.T) {
+	s, _ := newService(t, shellExporting(map[string]string{"VAULT_TOKEN": "hvs.0123456789abcdefghijklmnop"}))
+	require.NoError(t, s.Import(t.Context(), []string{"VAULT_TOKEN"}))
+	assert.Equal(t, []Var{
+		{Name: "VAULT_TOKEN", Value: "hvs.0123456789abcdefghijklmnop", Target: Sandbox},
+	}, list(t, s, every))
+}
+
+func TestAnImportPastAFullScopeWritesNothing(t *testing.T) {
+	s, _ := newService(t, shellExporting(map[string]string{"EDITOR": "vi", "PAGER": "less"}))
+	for i := range maxVars - 1 {
+		set(t, s, every, fmt.Sprintf("V%d", i), "x")
+	}
+	require.ErrorIs(t, s.Import(t.Context(), []string{"EDITOR", "PAGER"}), ErrFull)
+	assert.Len(t, list(t, s, every), maxVars-1)
+}
+
+func TestAnImportIsRefusedWithoutAShell(t *testing.T) {
+	s, _ := newService(t)
+	_, err := s.ShellCandidates(t.Context())
+	require.ErrorIs(t, err, ErrNoShell)
+	require.ErrorIs(t, s.Import(t.Context(), []string{"EDITOR"}), ErrNoShell)
+}
+
+func TestAShellThatDoesNotAnswerIsARefusal(t *testing.T) {
+	s, _ := newService(t, shellFailing(errors.New("timeout")))
+	want := Refusal("Your shell did not answer: timeout.")
+	_, err := s.ShellCandidates(t.Context())
+	require.Equal(t, want, err)
+	require.Equal(t, want, s.Import(t.Context(), []string{"EDITOR"}))
+}
+
+func TestAnUnsupportedShellIsRefusedInItsOwnWords(t *testing.T) {
+	s, _ := newService(t, shellFailing(ErrUnsupportedShell))
+	_, err := s.ShellCandidates(t.Context())
+	require.Equal(t, ErrUnsupportedShell, err)
+}
+
+func TestAnImportOverAFailedStoreIsAnError(t *testing.T) {
+	s, db := newService(t, shellExporting(map[string]string{"EDITOR": "vi"}))
+	_, err := db.Write.Exec(`DROP TABLE env_vars`)
+	require.NoError(t, err)
+	require.ErrorContains(t, s.Import(t.Context(), []string{"EDITOR"}), "select variable")
+	_, err = s.ShellCandidates(t.Context())
+	require.Error(t, err)
+}
+
+func TestAnImportThatCannotInsertIsAnError(t *testing.T) {
+	s, db := newService(t, shellExporting(map[string]string{"EDITOR": "vi"}))
+	_, err := db.Write.Exec(`CREATE TRIGGER refuse BEFORE INSERT ON env_vars BEGIN SELECT RAISE(ABORT, 'refused'); END`)
+	require.NoError(t, err)
+	require.ErrorContains(t, s.Import(t.Context(), []string{"EDITOR"}), "insert variable")
+	assert.Empty(t, list(t, s, every))
+}
+
+// Import reads the shell again and writes the value it exports now, never
+// the one the preview showed.
+func TestImportRereadsTheShellAfterThePreview(t *testing.T) {
+	reads := 0
+	s, _ := newService(t, WithShell(func(context.Context) (map[string]string, error) {
+		reads++
+		if reads == 1 {
+			return map[string]string{"DEPLOY_ID": "build-42", "PAGER": "less"}, nil
+		}
+		return map[string]string{"DEPLOY_ID": "build-43"}, nil
+	}))
+	got, err := s.ShellCandidates(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []Var{
+		{Name: "DEPLOY_ID", Value: "build-42", Target: Sandbox},
+		{Name: "PAGER", Value: "less", Target: Sandbox},
+	}, got)
+
+	require.ErrorIs(t, s.Import(t.Context(), []string{"PAGER"}), ErrNotOffered, "PAGER is no longer exported")
+	require.NoError(t, s.Import(t.Context(), []string{"DEPLOY_ID"}))
+	assert.Equal(t, []Var{{Name: "DEPLOY_ID", Value: "build-43", Target: Sandbox}}, list(t, s, every))
+}
+
+// A name given twice is written once, and a list longer than any scope can
+// take is refused before the shell runs.
+func TestImportTakesEachNameOnceAndBoundsTheList(t *testing.T) {
+	reads := 0
+	s, _ := newService(t, WithShell(func(context.Context) (map[string]string, error) {
+		reads++
+		return map[string]string{"EDITOR": "vi", "PAGER": "less"}, nil
+	}))
+	require.NoError(t, s.Import(t.Context(), []string{"EDITOR", "PAGER", "EDITOR"}))
+	assert.Equal(t, []Var{
+		{Name: "EDITOR", Value: "vi", Target: Sandbox},
+		{Name: "PAGER", Value: "less", Target: Sandbox},
+	}, list(t, s, every))
+
+	require.ErrorIs(t, s.Import(t.Context(), slices.Repeat([]string{"EDITOR"}, maxVars+1)), ErrFull)
+	assert.Equal(t, 1, reads, "a refused list runs no shell")
+}
+
+func TestValueReadsOneScopesVariable(t *testing.T) {
+	s, _ := newService(t)
+	set(t, s, every, "EDITOR", "vi")
+	set(t, s, prod, "EDITOR", "nano")
+
+	got, err := s.Value(t.Context(), "", "EDITOR")
+	require.NoError(t, err)
+	assert.Equal(t, "vi", got)
+	got, err = s.Value(t.Context(), prod, "EDITOR")
+	require.NoError(t, err)
+	assert.Equal(t, "nano", got)
+
+	_, err = s.Value(t.Context(), dev, "EDITOR")
+	require.ErrorIs(t, err, ErrNotSet)
+}
+
+func TestAValueOverAFailedStoreIsAnError(t *testing.T) {
+	s, db := newService(t)
+	_, err := db.Write.Exec(`DROP TABLE env_vars`)
+	require.NoError(t, err)
+	_, err = s.Value(t.Context(), "", "EDITOR")
+	require.Error(t, err)
+}
+
+// A shell value is read again each time, and only for a name the shell offers.
+func TestShellValueReadsTheShellForANameOffered(t *testing.T) {
+	values := []string{"vi", "nvim"}
+	s, _ := newService(t, WithShell(func(context.Context) (map[string]string, error) {
+		v := values[0]
+		values = values[1:]
+		return map[string]string{"EDITOR": v, "LD_PRELOAD": "/x"}, nil
+	}))
+	got, err := s.ShellValue(t.Context(), "EDITOR")
+	require.NoError(t, err)
+	assert.Equal(t, "vi", got)
+	got, err = s.ShellValue(t.Context(), "EDITOR")
+	require.NoError(t, err)
+	assert.Equal(t, "nvim", got)
+}
+
+func TestShellValueRefusesANameNotOffered(t *testing.T) {
+	s, _ := newService(t, shellExporting(map[string]string{"EDITOR": "vi", "PAGER": "less", "LD_PRELOAD": "/x"}))
+	set(t, s, every, "PAGER", "more")
+	for _, name := range []string{"LD_PRELOAD", "PAGER", "MISSING"} {
+		_, err := s.ShellValue(t.Context(), name)
+		require.ErrorIs(t, err, ErrNotOffered, name)
+	}
+
+	noShell, _ := newService(t)
+	_, err := noShell.ShellValue(t.Context(), "EDITOR")
+	require.ErrorIs(t, err, ErrNoShell)
+}
+
+// Every write moves UpdatedAt, a value's change alone too.
+func TestAWriteMovesUpdatedAt(t *testing.T) {
+	s, _ := newService(t)
+	set(t, s, every, "EDITOR", "vi")
+	first, err := s.List(t.Context(), every)
+	require.NoError(t, err)
+	set(t, s, every, "EDITOR", "nvim")
+	second, err := s.List(t.Context(), every)
+	require.NoError(t, err)
+	assert.Equal(t, time.Date(2026, 11, 20, 10, 0, 1, 0, time.UTC), first[0].UpdatedAt)
+	assert.True(t, second[0].UpdatedAt.After(first[0].UpdatedAt))
 }

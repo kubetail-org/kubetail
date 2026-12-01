@@ -76,6 +76,12 @@ func bounded[T any](ctx context.Context, f func() (T, error)) (T, error) {
 	}
 }
 
+// Bounded is bounded, for a caller outside the package that reads what a
+// stalled mount can hang: a direct Never or System.
+func Bounded[T any](ctx context.Context, f func() (T, error)) (T, error) {
+	return bounded(ctx, f)
+}
+
 // maxBoundedCalls is how many calls bounded runs at once.
 const maxBoundedCalls = 16
 

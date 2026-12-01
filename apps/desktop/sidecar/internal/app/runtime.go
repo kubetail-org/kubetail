@@ -298,7 +298,12 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 		return func(context.Context) error { stop(); return nil }, nil
 	}))
 
-	rt.EnvVars, err = envvars.New(db, time.Now)
+	// Only main runs the login shell, so no test reads its developer's.
+	var readShell func(context.Context) (map[string]string, error)
+	if cfg.RunLoginShell {
+		readShell = shellEnvReader(boxer, p.Bash.DeniedDirs, p.Bash.TmpDir)
+	}
+	rt.EnvVars, err = envvars.New(db, time.Now, envvars.WithShell(readShell))
 	if err != nil {
 		return fail(err)
 	}

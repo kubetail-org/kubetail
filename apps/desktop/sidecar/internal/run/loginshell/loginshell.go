@@ -36,6 +36,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 )
 
 // DefaultTimeout bounds the whole resolution — spawn, read, kill, reap. A shell
@@ -271,25 +273,23 @@ var findShell = accountShell
 
 // findShellOrTimeout is findShell, or a timeout when ctx ends first. Finding
 // the shell stats the one the record names and reads the account, which can
-// block on a dead network mount past any cancel, so it runs on a goroutine
-// abandoned when ctx ends.
+// block on a dead network mount past any cancel. sandbox.Bounded runs it on a
+// goroutine left behind when ctx ends, and holds one of its slots until the
+// lookup returns, so lookups the user repeats cannot pile up blocked threads.
 func findShellOrTimeout(ctx context.Context) (string, *Fault) {
 	type found struct {
 		shell string
 		f     *Fault
 	}
-	answer := make(chan found, 1)
 	find := findShell
-	go func() {
+	a, err := sandbox.Bounded(ctx, func() (found, error) {
 		shell, f := find(ctx)
-		answer <- found{shell, f}
-	}()
-	select {
-	case a := <-answer:
-		return a.shell, a.f
-	case <-ctx.Done():
+		return found{shell, f}, nil
+	})
+	if err != nil {
 		return "", fault(reasonTimeout)
 	}
+	return a.shell, a.f
 }
 
 // Path is Resolve's Path alone, bounded by DefaultTimeout, for a caller that
@@ -312,15 +312,18 @@ func Path(ctx context.Context, start Start) ([]string, error) {
 // on every run, and the agent leaves the shell's session, so the kill misses it.
 func scrubbedEnv(shell string) []string {
 	env := []string{"SHELL=" + shell, "TERM=dumb", "DISABLE_AUTO_UPDATE=true", "PATH=" + DefaultPath}
-	for _, name := range []string{
-		"HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "TZ",
-		"SSH_AUTH_SOCK", "SSH_AGENT_PID", "GPG_AGENT_INFO", "XDG_RUNTIME_DIR",
-	} {
+	for _, name := range copiedEnv {
 		if value, ok := os.LookupEnv(name); ok {
 			env = append(env, name+"="+value)
 		}
 	}
 	return env
+}
+
+// copiedEnv is what scrubbedEnv copies from the process.
+var copiedEnv = []string{
+	"HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "TZ",
+	"SSH_AUTH_SOCK", "SSH_AGENT_PID", "GPG_AGENT_INFO", "XDG_RUNTIME_DIR",
 }
 
 // InteractiveLogin is the arguments that run command in an interactive login
@@ -466,8 +469,11 @@ func readMarked(r io.Reader, limit int, done func([]byte, int) bool) outcome {
 		if n > 0 {
 			from := len(buf)
 			buf = append(buf, chunk[:n]...)
-			if done(buf, from) {
-				return outcome{out: buf}
+			// Only the bytes within the cap can end the answer: the read that
+			// brings the closing marker can also bring output past it.
+			within := buf[:min(len(buf), limit)]
+			if done(within, from) {
+				return outcome{out: within}
 			}
 			if len(buf) > limit {
 				return outcome{reason: reasonOutputLimit}
@@ -479,22 +485,36 @@ func readMarked(r io.Reader, limit int, done func([]byte, int) bool) outcome {
 	}
 }
 
-// parse returns the n frames the shell printed between the markers. It
-// reports false while the last marker has not arrived yet, so a caller reading
-// a stream can keep going; out is the bytes read so far.
-func parse(out []byte, n int) ([][]byte, bool) {
+// cut returns the n spans the shell printed between the markers, byte for
+// byte. It reports false while the last marker has not arrived yet, so a
+// caller reading a stream can keep going; out is the bytes read so far.
+func cut(out []byte, n int) ([][]byte, bool) {
 	delimiter := []byte("\x00" + marker + "\x00")
 	_, rest, ok := bytes.Cut(out, delimiter)
 	if !ok {
 		return nil, false
 	}
-	frames := make([][]byte, 0, n)
+	spans := make([][]byte, 0, n)
 	for range n {
-		var frame []byte
-		frame, rest, ok = bytes.Cut(rest, delimiter)
+		var span []byte
+		span, rest, ok = bytes.Cut(rest, delimiter)
 		if !ok {
 			return nil, false
 		}
+		spans = append(spans, span)
+	}
+	return spans, true
+}
+
+// parse returns the n frames the shell printed between the markers, one
+// utility's output each. It reports false while the last marker has not
+// arrived yet, as cut does.
+func parse(out []byte, n int) ([][]byte, bool) {
+	frames, ok := cut(out, n)
+	if !ok {
+		return nil, false
+	}
+	for i, frame := range frames {
 		// The utility's own trailing newline, and only that one: a value may
 		// hold any byte but NUL, newlines included, so nothing further is
 		// trimmed and nothing else is judged.
@@ -504,7 +524,7 @@ func parse(out []byte, n int) ([][]byte, bool) {
 		if bytes.IndexByte(frame, 0) >= 0 {
 			return nil, false
 		}
-		frames = append(frames, frame)
+		frames[i] = frame
 	}
 	return frames, true
 }

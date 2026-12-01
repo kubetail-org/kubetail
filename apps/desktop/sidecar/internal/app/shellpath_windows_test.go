@@ -24,5 +24,5 @@ import (
 func TestShellPathResolverIsNil(t *testing.T) {
 	t.Parallel()
 
-	assert.Nil(t, shellPathResolver(nil, `C:\Users\x`, nil, `C:\Temp`))
+	assert.Nil(t, shellPathResolver(nil, nil, `C:\Temp`))
 }

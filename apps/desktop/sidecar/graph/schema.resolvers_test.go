@@ -4787,13 +4787,19 @@ func TestProviderKeySaveReturnsAndLogsNoKey(t *testing.T) {
 }
 
 // envVarServer is a server whose resolver holds the variables service over an
-// app.db of the test's own, holding the cluster prod.
-func envVarServer(t *testing.T) (*httptest.Server, *appdb.DB) {
+// app.db of the test's own, holding the cluster prod. Its clock moves a second
+// at each write, so two writes never share a time.
+func envVarServer(t *testing.T, opts ...envvars.Option) (*httptest.Server, *appdb.DB) {
 	t.Helper()
 	db := appdbtest.Open(t)
 	_, err := db.Write.Exec(`INSERT INTO clusters (id, source, source_key, created_at, updated_at) VALUES ('prod', 'kubeconfig', 'prod', 0, 0)`)
 	require.NoError(t, err)
-	svc, err := envvars.New(db, time.Now)
+	at := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
+	now := func() time.Time {
+		at = at.Add(time.Second)
+		return at
+	}
+	svc, err := envvars.New(db, now, opts...)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, svc.Close()) })
 	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{EnvVars: svc}))
@@ -4811,17 +4817,21 @@ func TestEnvVarMutationsAnswerTheirScopesList(t *testing.T) {
 	assert.Equal(t, []any{}, data["envVarsGet"])
 
 	mutation(t, srv.URL, `mutation { envVarSet(name: "HELM_NAMESPACE", value: "apps", target: Both) { name } }`)
-	data, _ = mutation(t, srv.URL, `mutation { envVarSet(name: "AWS_PROFILE", value: "dev", target: Outside) { clusterID name value target refusal } }`)
+	data, _ = mutation(t, srv.URL, `mutation { envVarSet(name: "AWS_PROFILE", value: "dev", target: Outside) { clusterID name target refusal } }`)
 	assert.Equal(t, []any{
-		map[string]any{"clusterID": nil, "name": "HELM_NAMESPACE", "value": "apps", "target": "Both", "refusal": nil},
-		map[string]any{"clusterID": nil, "name": "AWS_PROFILE", "value": "dev", "target": "Outside", "refusal": nil},
+		map[string]any{"clusterID": nil, "name": "HELM_NAMESPACE", "target": "Both", "refusal": nil},
+		map[string]any{"clusterID": nil, "name": "AWS_PROFILE", "target": "Outside", "refusal": nil},
 	}, data["envVarSet"])
 
-	data, _ = mutation(t, srv.URL, `mutation { envVarSet(clusterID: "prod", name: "HELM_NAMESPACE", value: "prod-apps", target: Sandbox) { clusterID name value target } }`)
-	prod := []any{map[string]any{"clusterID": "prod", "name": "HELM_NAMESPACE", "value": "prod-apps", "target": "Sandbox"}}
+	data, _ = mutation(t, srv.URL, `mutation { envVarSet(clusterID: "prod", name: "HELM_NAMESPACE", value: "prod-apps", target: Sandbox) { clusterID name target } }`)
+	prod := []any{map[string]any{"clusterID": "prod", "name": "HELM_NAMESPACE", "target": "Sandbox"}}
 	assert.Equal(t, prod, data["envVarSet"])
-	data, _ = mutation(t, srv.URL, `{ envVarsGet(clusterID: "prod") { clusterID name value target } }`)
+	data, _ = mutation(t, srv.URL, `{ envVarsGet(clusterID: "prod") { clusterID name target } }`)
 	assert.Equal(t, prod, data["envVarsGet"])
+
+	// A value is read one at a time, by scope; a name not set is null.
+	data, _ = mutation(t, srv.URL, `{ every: envVarValueGet(name: "HELM_NAMESPACE") prod: envVarValueGet(clusterID: "prod", name: "HELM_NAMESPACE") unset: envVarValueGet(name: "PAGER") }`)
+	assert.Equal(t, map[string]any{"every": "apps", "prod": "prod-apps", "unset": nil}, data)
 
 	data, _ = mutation(t, srv.URL, `mutation { envVarRemove(name: "HELM_NAMESPACE") { name } }`)
 	assert.Equal(t, []any{map[string]any{"name": "AWS_PROFILE"}}, data["envVarRemove"])
@@ -4845,6 +4855,86 @@ func TestEnvVarMutationsAnswerTheirScopesList(t *testing.T) {
 	assert.Equal(t, []any{map[string]any{"name": "AWS_PROFILE", "target": "Outside"}}, data["envVarsGet"], "a refusal writes nothing")
 }
 
+// shellExporting is a login shell's read that answers env.
+func shellExporting(env map[string]string) envvars.Option {
+	return envvars.WithShell(func(context.Context) (map[string]string, error) { return env, nil })
+}
+
+// A change of value alone moves the variable's updatedAt, which is how a list
+// with no value says it changed.
+func TestAValueChangeMovesUpdatedAt(t *testing.T) {
+	srv, _ := envVarServer(t)
+	setTo := func(value string) any {
+		data, _ := mutation(t, srv.URL, `mutation { envVarSet(name: "EDITOR", value: "`+value+`", target: Both) { updatedAt } }`)
+		return data["envVarSet"].([]any)[0].(map[string]any)["updatedAt"]
+	}
+	assert.NotEqual(t, setTo("vi"), setTo("nvim"))
+}
+
+// The shell's candidates are offered for every cluster's sandboxed commands,
+// and an import answers every cluster's list, a held name keeping its value.
+func TestEnvVarImportAnswersEveryClustersList(t *testing.T) {
+	srv, _ := envVarServer(t, shellExporting(map[string]string{
+		"EDITOR": "vi", "PAGER": "less", "VAULT_TOKEN": "s.opaque", "LD_PRELOAD": "/x",
+	}))
+	mutation(t, srv.URL, `mutation { envVarSet(name: "PAGER", value: "more", target: Both) { name } }`)
+
+	data, _ := mutation(t, srv.URL, `{ envVarShellCandidatesGet { name } }`)
+	assert.Equal(t, []any{
+		map[string]any{"name": "EDITOR"},
+		map[string]any{"name": "VAULT_TOKEN"},
+	}, data["envVarShellCandidatesGet"])
+
+	// A shell value is read one at a time; a name the shell does not offer is null.
+	data, _ = mutation(t, srv.URL, `{ token: envVarShellValueGet(name: "VAULT_TOKEN") held: envVarShellValueGet(name: "PAGER") refused: envVarShellValueGet(name: "LD_PRELOAD") }`)
+	assert.Equal(t, map[string]any{"token": "s.opaque", "held": nil, "refused": nil}, data)
+
+	data, _ = mutation(t, srv.URL, `mutation { envVarsImport(names: ["EDITOR", "PAGER"]) { name target } }`)
+	assert.Equal(t, []any{
+		map[string]any{"name": "PAGER", "target": "Both"},
+		map[string]any{"name": "EDITOR", "target": "Sandbox"},
+	}, data["envVarsImport"])
+	data, _ = mutation(t, srv.URL, `{ envVarValueGet(name: "PAGER") }`)
+	assert.Equal(t, "more", data["envVarValueGet"], "a held name keeps its value")
+
+	_, errs := mutation(t, srv.URL, `mutation { envVarsImport(names: ["LD_PRELOAD"]) { name } }`)
+	code, got := refusal(t, errs)
+	assert.Equal(t, "KUBETAIL_VALIDATION_ERROR", code)
+	assert.Equal(t, "Your shell does not offer that variable.", got)
+}
+
+// An import that took, whose list could not be read after, says it took.
+func TestAnImportThatTookSaysSoWhenTheListFails(t *testing.T) {
+	srv, db := envVarServer(t, shellExporting(map[string]string{"EDITOR": "vi"}))
+	require.NoError(t, db.Read.Close())
+
+	_, errs := mutation(t, srv.URL, `mutation { envVarsImport(names: ["EDITOR"]) { name } }`)
+	code, message := refusal(t, errs)
+	assert.Equal(t, "KUBETAIL_SAVED_UNREAD", code)
+	assert.Contains(t, message, "The variables were imported")
+	var value string
+	require.NoError(t, db.Write.QueryRow(`SELECT value FROM env_vars WHERE name = 'EDITOR'`).Scan(&value))
+	assert.Equal(t, "vi", value, "the import took")
+
+	_, errs = mutation(t, srv.URL, `{ envVarValueGet(name: "EDITOR") }`)
+	assert.NotEmpty(t, errs, "a value that cannot be read is an error, never null")
+}
+
+// With no shell to read, both are refused in the user's words.
+func TestEnvVarImportWithoutAShellIsRefused(t *testing.T) {
+	srv, _ := envVarServer(t)
+	for _, query := range []string{
+		`{ envVarShellCandidatesGet { name } }`,
+		`{ envVarShellValueGet(name: "EDITOR") }`,
+		`mutation { envVarsImport(names: ["EDITOR"]) { name } }`,
+	} {
+		_, errs := mutation(t, srv.URL, query)
+		code, got := refusal(t, errs)
+		assert.Equal(t, "KUBETAIL_VALIDATION_ERROR", code, query)
+		assert.Equal(t, "This machine has no sandbox, so Kubetail does not read your shell.", got, query)
+	}
+}
+
 // A stored row the check refuses is listed with its reason, and removed like
 // any other.
 func TestARefusedVariableIsListedWithItsReason(t *testing.T) {
@@ -4852,8 +4942,9 @@ func TestARefusedVariableIsListedWithItsReason(t *testing.T) {
 	_, err := db.Write.Exec(`INSERT INTO env_vars (id, name, value, target, created_at, updated_at) VALUES (?, 'PATH', '/evil', 'both', 0, 0)`, appdb.NewID())
 	require.NoError(t, err)
 
-	data, _ := mutation(t, srv.URL, `{ envVarsGet { name value refusal } }`)
-	assert.Equal(t, []any{map[string]any{"name": "PATH", "value": "/evil", "refusal": "Kubetail sets PATH itself."}}, data["envVarsGet"])
+	data, _ := mutation(t, srv.URL, `{ envVarsGet { name refusal } envVarValueGet(name: "PATH") }`)
+	assert.Equal(t, []any{map[string]any{"name": "PATH", "refusal": "Kubetail sets PATH itself."}}, data["envVarsGet"])
+	assert.Equal(t, "/evil", data["envVarValueGet"])
 
 	data, errs := mutation(t, srv.URL, `mutation { envVarRemove(name: "PATH") { name } }`)
 	assert.Empty(t, errs)

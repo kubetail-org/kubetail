@@ -15,16 +15,21 @@
 // The Sandbox pane's Environment: what a sandboxed command's environment holds,
 // and what never passes. Custom is the user's variables for every cluster that
 // reach sandboxed commands, read-only here: the Environment tab edits them.
-// Each name and value is their text, drawn through VisibleText.
+// Each name is their text, drawn through VisibleText; each value is masked
+// until shown (MaskedValue). Import from shell adds to that list
+// (SandboxShellImport).
 // Placeholder: From your shell, Set by Kubetail and Never passed await a query of
-// the run's environment table and NeverEnv, and Import from shell an import mutation.
+// the run's environment table and NeverEnv.
 import { Button } from '@kubetail/ui/elements/button';
+import { useState } from 'react';
 
+import { MaskedValue } from '@/components/primitives/masked-value';
 import { VisibleText } from '@/components/primitives/visible-text';
-import { type EnvVar, useEnvVars } from '@/lib/env-vars';
+import { type EnvVars, useEnvVars } from '@/lib/env-vars';
 import { useSelectSettingsTab } from '@/lib/settings-tab';
 
 import { Group, InfoPopover, NoteRow } from './group';
+import { SandboxShellImport } from './sandbox-shell-import';
 
 const FROM_SHELL = ['PATH', 'LANG', 'TZ'];
 const SET_BY_KUBETAIL = ['HOME', 'TMPDIR', 'KUBECONFIG', 'KUBECACHEDIR', 'TERM=dumb'];
@@ -59,7 +64,7 @@ function Names({ names }: { names: string[] }) {
   );
 }
 
-function CustomVariables({ vars, loadError }: { vars: EnvVar[] | undefined; loadError: string | null }) {
+function CustomVariables({ env: { vars, loadError, readValue } }: { env: EnvVars }) {
   const sandboxed = vars?.filter((v) => v.target !== 'Outside' && !v.refusal);
   return (
     <div className="flex flex-col gap-1">
@@ -78,7 +83,8 @@ function CustomVariables({ vars, loadError }: { vars: EnvVar[] | undefined; load
           <li key={v.name} className="py-1.5 font-mono text-xs break-all whitespace-pre-wrap">
             <VisibleText text={v.name} trailing="end" />
             <span className="text-muted-foreground">=</span>
-            <VisibleText text={v.value} trailing="edges" />
+            {/* Keyed on its last write, so a value changed elsewhere is dropped, not shown stale. */}
+            <MaskedValue key={v.updatedAt} name={v.name} read={() => readValue(v.name)} />
           </li>
         ))}
       </ul>
@@ -88,7 +94,8 @@ function CustomVariables({ vars, loadError }: { vars: EnvVar[] | undefined; load
 
 export function SandboxEnvironment() {
   const selectTab = useSelectSettingsTab();
-  const { vars, loadError } = useEnvVars(null);
+  const env = useEnvVars(null);
+  const [importing, setImporting] = useState(false);
   return (
     <Group
       title="Environment"
@@ -105,7 +112,7 @@ export function SandboxEnvironment() {
       }
       action={
         <div className="flex gap-2">
-          <Button variant="outline" size="sm" disabled>
+          <Button variant="outline" size="sm" onClick={() => setImporting(true)}>
             Import from shell
           </Button>
           <Button variant="outline" size="sm" onClick={() => selectTab('Environment')}>
@@ -123,7 +130,8 @@ export function SandboxEnvironment() {
         </NoteRow>
       </ul>
       <p className="text-xs text-muted-foreground">Coming soon</p>
-      <CustomVariables vars={vars} loadError={loadError} />
+      <CustomVariables env={env} />
+      <SandboxShellImport open={importing} onOpenChange={setImporting} onImported={env.reload} />
     </Group>
   );
 }

@@ -104,6 +104,18 @@ func TestTheLaunchResolutionRunsInTheSandbox(t *testing.T) {
 	require.Zero(t, p.Network)
 }
 
+// A Start shellStart refuses starts no shell at launch, and is its fault.
+func TestTheLaunchNeedsAStart(t *testing.T) {
+	// It sets HOME, process state, so it stays serial.
+	t.Setenv("HOME", "")
+	sb := &refusingSandbox{}
+
+	got := launchShell(t.Context(), sb, nil, t.TempDir())
+
+	require.Equal(t, launch{fault: "no home folder"}, got)
+	require.Empty(t, sb.runs)
+}
+
 // stubLaunch makes the login shell's run answer res and f, and counts the
 // runs it was asked for. A res with an Env is set process-wide on macOS, so a
 // test that stubs one sets each of its names with t.Setenv first.

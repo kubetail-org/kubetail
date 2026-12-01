@@ -20,14 +20,18 @@ import (
 	"context"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/loginshell"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools/bash"
 )
 
-// shellPathResolver is Refresh PATH's resolver: the login shell run again in
-// sb, with the denied-always list, read at each call, and Kubetail's directories
-// shut to it, its TMPDIR under tmpDir.
-func shellPathResolver(sb sandboxer, home string, kubetailDirs []string, tmpDir string) func(context.Context) ([]string, error) {
+// shellPathResolver is Refresh PATH's resolver: the login shell run again,
+// through shellStart.
+func shellPathResolver(sb sandboxer, kubetailDirs []string, tmpDir string) func(context.Context) ([]string, error) {
 	return func(ctx context.Context) ([]string, error) {
-		return loginshell.Path(ctx, loginshell.In(sb, sb.Never(home), kubetailDirs, bash.TempDir(tmpDir)))
+		ctx, cancel := context.WithTimeout(ctx, loginshell.DefaultTimeout)
+		defer cancel()
+		start, err := shellStart(ctx, sb, kubetailDirs, tmpDir)
+		if err != nil {
+			return nil, err
+		}
+		return loginshell.Path(ctx, start)
 	}
 }

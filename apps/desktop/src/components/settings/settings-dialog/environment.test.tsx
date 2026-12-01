@@ -12,16 +12,22 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { MASK, UNREADABLE } from '@/components/primitives/masked-value';
 import type { EnvVars } from '@/lib/env-vars';
+import { type AppError, onError } from '@/lib/error-bus';
 import { expectCodeText } from '@/test-utils';
 
-// The seams: the variables hook, which records the scope it is asked for, and
-// the scope picker, a button that picks the cluster prod.
-const { env } = vi.hoisted(() => ({ env: { current: {} as EnvVars, scopes: [] as (string | null)[] } }));
+// The seams: the variables hook, which records the scope it is asked for and
+// reads each value from `values`, and the scope picker, a button that picks the
+// cluster prod.
+const { env } = vi.hoisted(() => {
+  const values: Record<string, string> = {};
+  return { env: { current: {} as EnvVars, scopes: [] as (string | null)[], values } };
+});
 vi.mock('@/lib/env-vars', () => ({
   useEnvVars: (clusterID: string | null) => {
     env.scopes.push(clusterID);
@@ -50,13 +56,20 @@ function withEnv(over: Partial<EnvVars>) {
     removeError: null,
     set: vi.fn(async () => null),
     remove: vi.fn(async () => {}),
+    reload: vi.fn(),
+    readValue: vi.fn(async (name: string) =>
+      name in env.values ? { value: env.values[name] } : { error: 'That variable is not set.' },
+    ),
     ...over,
   };
 }
 
-const helm = { name: 'HELM_NAMESPACE', value: 'apps', target: 'Both', refusal: null } as const;
+// The time every fixture's variable was last written.
+const T0 = '2026-11-20T10:00:00Z';
+const helm = { name: 'HELM_NAMESPACE', target: 'Both', refusal: null, updatedAt: T0 } as const;
 
 beforeEach(() => {
+  env.values = { HELM_NAMESPACE: 'apps', AWS_PROFILE: 'dev', PAGER: 'less' };
   withEnv({});
   env.scopes = [];
 });
@@ -81,16 +94,19 @@ describe('EnvironmentSettings', () => {
     expect(screen.queryByText('No variables.')).not.toBeInTheDocument();
   });
 
-  it('lists each variable, its name and value spelled out, with the commands it reaches', () => {
+  it('lists each variable, its name spelled out and its value masked, with the commands it reaches', async () => {
+    env.values.HELM_NAMESPACE = 'apps\u200b';
     withEnv({
       vars: [
-        { ...helm, value: 'apps\u200b' },
-        { name: 'AWS_PROFILE', value: 'dev', target: 'Outside', refusal: null },
-        { name: 'PAGER', value: 'less', target: 'Sandbox', refusal: null },
+        helm,
+        { name: 'AWS_PROFILE', target: 'Outside', refusal: null, updatedAt: T0 },
+        { name: 'PAGER', target: 'Sandbox', refusal: null, updatedAt: T0 },
       ],
     });
     render(<EnvironmentSettings />);
     const rows = within(screen.getByRole('list', { name: 'Variables' })).getAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent(`HELM_NAMESPACE=${MASK}`);
+    await userEvent.click(within(rows[0]).getByRole('button', { name: 'Show the value of HELM_NAMESPACE' }));
     expect(rows[0]).toHaveTextContent('HELM_NAMESPACE=apps\\u{200B}');
     expect(rows[0]).toHaveTextContent('All commands');
     expect(rows[1]).toHaveTextContent('Commands outside the sandbox');
@@ -143,7 +159,7 @@ describe('EnvironmentSettings', () => {
 
     expect(screen.getByRole('textbox', { name: 'Variable name' })).toBeDisabled();
     const value = screen.getByRole('textbox', { name: 'Variable value' });
-    expect(value).toHaveValue('apps');
+    await waitFor(() => expect(value).toHaveValue('apps'));
     await userEvent.clear(value);
     await userEvent.type(value, 'web');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -164,13 +180,103 @@ describe('EnvironmentSettings', () => {
     expect(screen.getByRole('button', { name: 'Add variable' })).toBeEnabled();
   });
 
-  it('reopens an edit with the value another window set', async () => {
+  // The list carries no value: its updatedAt alone says another window changed it.
+  it('reopens an edit, reading the value again, when another window changes the value alone', async () => {
     withEnv({ vars: [helm] });
     const { rerender } = render(<EnvironmentSettings />);
     await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
-    withEnv({ vars: [{ ...helm, value: 'web' }] });
+    const value = screen.getByRole('textbox', { name: 'Variable value' });
+    await waitFor(() => expect(value).toHaveValue('apps'));
+
+    env.values.HELM_NAMESPACE = 'web';
+    withEnv({ vars: [{ ...helm, updatedAt: '2026-11-20T10:05:00Z' }] });
     rerender(<EnvironmentSettings />);
-    expect(screen.getByRole('textbox', { name: 'Variable value' })).toHaveValue('web');
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Variable value' })).toHaveValue('web'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(env.current.set).toHaveBeenCalledWith('HELM_NAMESPACE', 'web', 'Both');
+  });
+
+  it('hides a shown value once another window changes it', async () => {
+    withEnv({ vars: [helm] });
+    const { rerender } = render(<EnvironmentSettings />);
+    const row = () => within(screen.getByRole('list', { name: 'Variables' })).getByRole('listitem');
+    await userEvent.click(screen.getByRole('button', { name: 'Show the value of HELM_NAMESPACE' }));
+    await waitFor(() => expect(row()).toHaveTextContent('HELM_NAMESPACE=apps'));
+
+    withEnv({ vars: [{ ...helm, updatedAt: '2026-11-20T10:05:00Z' }] });
+    rerender(<EnvironmentSettings />);
+    expect(row()).toHaveTextContent(`HELM_NAMESPACE=${MASK}`);
+  });
+
+  it('drops a value read that ends after its form closed', async () => {
+    let answer!: (read: { value: string }) => void;
+    withEnv({
+      vars: [helm],
+      readValue: vi.fn(
+        () =>
+          new Promise<{ value: string }>((resolve) => {
+            answer = resolve;
+          }),
+      ),
+    });
+    render(<EnvironmentSettings />);
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await act(async () => answer({ value: 'apps' }));
+    expect(screen.queryByRole('textbox', { name: 'Variable value' })).not.toBeInTheDocument();
+  });
+
+  it('reports a value read that throws after its form closed, and shows nothing', async () => {
+    let fail!: (err: Error) => void;
+    withEnv({
+      vars: [helm],
+      readValue: vi.fn(
+        () =>
+          new Promise<never>((_, reject) => {
+            fail = reject;
+          }),
+      ),
+    });
+    const reported: AppError[] = [];
+    const stop = onError((e) => reported.push(e));
+    render(<EnvironmentSettings />);
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await act(async () => fail(new Error('boom')));
+    stop();
+    expect(reported.map((e) => e.message)).toEqual(['boom']);
+    expect(screen.queryByText(UNREADABLE)).not.toBeInTheDocument();
+  });
+
+  it('says so when the reader throws before it answers, and saves nothing', async () => {
+    withEnv({
+      vars: [helm],
+      readValue: vi.fn(() => {
+        throw new Error('boom');
+      }),
+    });
+    render(<EnvironmentSettings />);
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(await screen.findByText(UNREADABLE)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  it('says so when reading the value throws, and saves nothing', async () => {
+    withEnv({ vars: [helm], readValue: vi.fn(() => Promise.reject(new Error('boom'))) });
+    render(<EnvironmentSettings />);
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(await screen.findByText(UNREADABLE)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  it('holds an edit until its value is read, and says when it cannot be', async () => {
+    env.values = {};
+    withEnv({ vars: [helm] });
+    render(<EnvironmentSettings />);
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(await screen.findByText('That variable is not set.')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Variable value' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 
   it('removes a variable, and shows a refused remove', async () => {
@@ -233,12 +339,17 @@ describe('EnvironmentSettings', () => {
   it('draws a refused variable on its own row with its reason, and removes it', async () => {
     withEnv({
       vars: [
-        { name: 'LD_PRELOAD', value: '/x', target: 'Both', refusal: 'LD_PRELOAD changes how\u200b a program starts.' },
+        {
+          name: 'LD_PRELOAD',
+          target: 'Both',
+          refusal: 'LD_PRELOAD changes how\u200b a program starts.',
+          updatedAt: T0,
+        },
       ],
     });
     render(<EnvironmentSettings />);
     const row = within(screen.getByRole('list', { name: 'Variables' })).getByRole('listitem');
-    expect(row).toHaveTextContent('LD_PRELOAD=/x');
+    expect(row).toHaveTextContent(`LD_PRELOAD=${MASK}`);
     expect(row).toHaveTextContent('Not given to any command: LD_PRELOAD changes how\\u{200B} a program starts.');
     expect(row).not.toHaveTextContent('All commands');
 

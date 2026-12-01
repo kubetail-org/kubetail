@@ -20,14 +20,12 @@ import (
 	"context"
 	"log/slog"
 	"maps"
-	"os"
 	"slices"
 	"time"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/catalog"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/safe"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/loginshell"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools/bash"
 )
 
 // resolveShell is loginshell.Resolve, which a test replaces.
@@ -36,34 +34,39 @@ var resolveShell = loginshell.Resolve
 // launchShell runs the account's login shell once, in sb: its environment is
 // set where the platform needs it, its PATH is what the sandbox's is resolved
 // from, and the provider keys are read from it, since a GUI launch inherits
-// none a startup file exports. Its output leaves the sandbox, so it reads
-// nothing on the denied-always list, and nothing of Kubetail's directories
-// (kubetailDirs); its TMPDIR is a run's, under tmpDir. sb is nil for no sandbox,
-// where the shell runs unconfined, or not at all where nothing reads its
-// answer (skipResolution).
+// none a startup file exports. Its output leaves the sandbox, so it runs
+// through shellStart, and a Start refused is the launch's fault. sb is nil for
+// no sandbox, where the shell runs unconfined, or not at all where nothing
+// reads its answer (skipResolution). The deny list and the shell share the
+// shell's timeout.
 func launchShell(ctx context.Context, sb sandboxer, kubetailDirs []string, tmpDir string) launch {
 	if skipResolution(sb) {
 		return launch{}
 	}
-	var deny []string
+	ctx, cancel := context.WithTimeout(ctx, loginshell.DefaultTimeout)
+	defer cancel()
+
+	start := loginshell.In(nil, nil, nil, nil)
 	if sb == nil {
 		slog.Warn("login shell runs unconfined: this machine has no sandbox")
 	} else {
-		home, _ := os.UserHomeDir()
-		deny = sb.Never(home)
+		var err error
+		start, err = shellStart(ctx, sb, kubetailDirs, tmpDir)
+		if err != nil {
+			slog.Warn("login shell not read", "reason", err.Error())
+			return launch{fault: err.Error()}
+		}
 	}
 	keyVars := slices.Sorted(maps.Values(catalog.KeyVars()))
-	return runShell(ctx, loginshell.In(sb, deny, kubetailDirs, bash.TempDir(tmpDir)), keyVars, resolveShell)
+	return runShell(ctx, start, keyVars, resolveShell)
 }
 
-// runShell calls resolve once, through start, under the shell's timeout, and
-// hands its answer to its readers. It logs how long the shell took, so the
-// timeout can be judged against real startup files. A failure is not a startup
-// error: it logs the reason, never a value, and answers nothing.
+// runShell calls resolve once, through start, under ctx's deadline, and hands
+// its answer to its readers. It logs how long the shell took, so the timeout
+// can be judged against real startup files. A failure is not a startup error:
+// it logs the reason, never a value, and answers nothing.
 func runShell(ctx context.Context, start loginshell.Start, keyVars []string, resolve func(context.Context, loginshell.Start, []string) (loginshell.Result, *loginshell.Fault)) launch {
 	started := time.Now()
-	ctx, cancel := context.WithTimeout(ctx, loginshell.DefaultTimeout)
-	defer cancel()
 
 	res, f := resolve(ctx, start, keyVars)
 	if f != nil {

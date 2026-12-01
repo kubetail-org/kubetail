@@ -18,6 +18,6 @@ import "context"
 
 // shellPathResolver is nil: Windows has no sandbox, so no PATH is resolved
 // for one.
-func shellPathResolver(sandboxer, string, []string, string) func(context.Context) ([]string, error) {
+func shellPathResolver(sandboxer, []string, string) func(context.Context) ([]string, error) {
 	return nil
 }

@@ -32,15 +32,18 @@ const networkRetryExchange = retryExchange({
   retryIf: (error, operation) => !!error.networkError && operation.kind === 'query',
 });
 
-export function createGraphqlClient() {
+// Without `cached`, no answer is kept: urql's cacheExchange keeps every
+// query's, a network-only one's too.
+export function createGraphqlClient({ cached = true }: { cached?: boolean } = {}) {
+  // Order matters: subscriptions before fetchExchange (which discards them);
+  // errorReport after cache (no cache-hit reports) and before retry (final
+  // post-retry error only). Retry never fights the subscription auto-reconnect
+  // — subscribe-exchange never surfaces an error result to it.
+  const exchanges = [errorReportExchange, networkRetryExchange, tauriSubscriptionExchange, fetchExchange];
   return new Client({
     // Unused (invokeFetch ignores it) but urql requires one.
     url: 'tauri://graphql',
-    // Order matters: subscriptions before fetchExchange (which discards them);
-    // errorReport after cache (no cache-hit reports) and before retry (final
-    // post-retry error only). Retry never fights the subscription auto-reconnect
-    // — subscribe-exchange never surfaces an error result to it.
-    exchanges: [cacheExchange, errorReportExchange, networkRetryExchange, tauriSubscriptionExchange, fetchExchange],
+    exchanges: cached ? [cacheExchange, ...exchanges] : exchanges,
     fetch: invokeFetch,
     // The Tauri bridge only handles POST bodies; urql defaults short queries to GET.
     preferGetMethod: false,

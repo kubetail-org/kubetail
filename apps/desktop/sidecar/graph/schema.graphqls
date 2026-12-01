@@ -2463,15 +2463,21 @@ enum EnvVarTarget {
   Both
 }
 
-"A variable the user gives their commands. Not a secret: any command can print it."
+"A variable the user's login shell exports that `envVarsImport` may add, by name: `envVarShellValueGet` reads its value."
+type EnvVarShellCandidate {
+  "The variable's name. User text: draw it through VisibleText."
+  name: String!
+}
+
+"A variable the user gives their commands, without its value: `envVarValueGet` reads one. Not a secret: any command can print it."
 type EnvVar {
   "The cluster whose chats' commands get it; null for every cluster's."
   clusterID: ClusterID
   "The variable's name. User text: draw it through VisibleText."
   name: String!
-  "The variable's value. User text: draw it through VisibleText."
-  value: String!
   target: EnvVarTarget!
+  "When it was last written, its value included. No list carries the value, so a reader that read one drops it once this moves."
+  updatedAt: Time!
   "Why no command gets it, in the user's words; null when its target's commands do. A variable is checked each time it is read, so one Kubetail kept and now refuses is listed with its reason until the user removes it. User-visible text: draw it through VisibleText."
   refusal: String
 }
@@ -2811,6 +2817,15 @@ type Query {
   "A Get of one scope's variables in the order added, a refused one with its refusal: a cluster's, or with no `clusterID` every cluster's. A command gets every cluster's, its chat's cluster's value in place of one of the same name, of the targets that reach it."
   envVarsGet(clusterID: ClusterID): [EnvVar!]!
 
+  "A Get of the value of one scope's variable, a refused one's too: a cluster's, or with no `clusterID` every cluster's. No list carries a value, so the webview holds one only while it is shown. Null for a name the scope does not hold. User text: draw it through VisibleText."
+  envVarValueGet(clusterID: ClusterID, name: String!): String
+
+  "A Get of what the user's login shell exports that `envVarsImport` may add for every cluster's sandboxed commands, by name: every one a sandboxed command may have, a credential's too, but none every cluster's list holds, without their values: `envVarShellValueGet` reads one. Each runs the login shell once. Refused KUBETAIL_VALIDATION_ERROR on a machine with no sandbox, and when the shell does not answer."
+  envVarShellCandidatesGet: [EnvVarShellCandidate!]!
+
+  "A Get of the value the user's login shell exports now for a name `envVarShellCandidatesGet` offers. Each runs the login shell once; the value is kept for the request alone. Null for a name the shell does not offer. Refused as `envVarShellCandidatesGet` is. User text: draw it through VisibleText."
+  envVarShellValueGet(name: String!): String
+
   # --- Custom instructions ---
   "A Get of one scope's custom instructions, the user's standing instructions to every chat in it: a cluster's, or with no `clusterID` every cluster's. Empty when the user has written none."
   customInstructionsGet(clusterID: ClusterID): String!
@@ -2928,6 +2943,9 @@ type Mutation {
 
   "Set a variable in one scope, from the next command that starts: a new name joins the scope's end, a listed one changes in place. Refused KUBETAIL_VALIDATION_ERROR, with the reason, for a name or value its target's commands may not have or a new name when the scope is full, and KUBETAIL_RECORD_NOT_FOUND for a missing cluster. Returns the scope's list as it stands now."
   envVarSet(clusterID: ClusterID, name: String!, value: String!, target: EnvVarTarget!): [EnvVar!]!
+
+  "Add each name picked to every cluster's variables for sandboxed commands, with the value the login shell exports now. A name the list holds keeps its value. All or nothing: refused KUBETAIL_VALIDATION_ERROR, with the reason, for a name `envVarShellCandidatesGet` would not offer, an import that would overfill the list, a machine with no sandbox, and a shell that does not answer. Returns every cluster's list as it stands now; KUBETAIL_SAVED_UNREAD when it took but the list could not be read back."
+  envVarsImport(names: [String!]!): [EnvVar!]!
 
   "Remove a scope's variable, a refused one too. Refused KUBETAIL_VALIDATION_ERROR, with the reason, for a name not set. Returns the scope's list as it stands now."
   envVarRemove(clusterID: ClusterID, name: String!): [EnvVar!]!

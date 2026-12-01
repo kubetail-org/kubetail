@@ -98,6 +98,8 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 | CMD-88 | A sandboxed command ends with the sidecar however it dies, through the lifeline its forwarder watches. | **By decision** | On macOS a process that left the run's group survives the lifeline too. |
 | CMD-89 | A chat starts with its default: its cluster's, else every cluster's, else sandboxed. A default reaches new chats alone, and a value Kubetail cannot read is sandboxed. A machine with no sandbox ignores a stored default. | **Enforced** | A default set outside opens every new chat; each command there still asks. |
 | CMD-90 | A message's override is refused on a machine with no sandbox and beside this turn's network, which only the sandbox can give or take. | **Enforced** | — |
+| CMD-91 | An import from the login shell offers and writes only variables a sandboxed command may have (`envvars.Check`), with a UTF-8 value. The mutation takes names alone and reads each value from the shell again. | **Enforced** | A credential is offered and, once ticked, written: the user decides what a command may have. None is ticked by default. The webview masks every value until the user shows it, which hides it from the screen alone. |
+| CMD-92 | The import's read of the login shell runs in the sandbox, as the launch's does, and not at all on a machine with no sandbox, with no home it can resolve, or with a denied-always list it cannot build in time. The sidecar keeps its values for the request alone, and a name every cluster's list holds keeps its value. Its lookup of the shell holds a `sandbox.Bounded` slot until it returns. No list of variables carries a value: the webview reads one at a time to show it, keeps it in no cache, and drops it on Hide or once the variable's `updatedAt` moves. | **Enforced** | A dropped value stays in the webview's memory until the engine reuses it: JavaScript cannot erase a string. |
 
 ## Evidence
 
@@ -691,3 +693,26 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 - **Where:** `sidecar/internal/agent/chat/service.go`
 - **Records:** [new-chat defaults and a message's override](../security/2026-11-27-new-chat-defaults-and-a-messages-override.md)
 - `TestAnOverrideIsRefusedWithoutASandboxOrWithNetwork` — the override is refused with no sandbox and beside this turn's network.
+
+### CMD-91
+
+- **Where:** `sidecar/internal/services/envvars/importable.go`, `sidecar/internal/services/envvars/service.go`, `src/components/primitives/masked-value.tsx`
+- **Records:** [variables imported from the login shell](../security/2026-12-01-variables-imported-from-the-login-shell.md)
+- `TestImportableOffersWhatCheckPasses` — nothing `Check` refuses for a sandboxed command, and no value that is not UTF-8, is offered.
+- `TestImportWritesNothingCheckRefuses` — nor written, and a refused import writes nothing.
+- `TestEnvironFailsWhenEnvFails` — an `env` that fails is a failed read, never an empty environment.
+- `TestImportRereadsTheShellAfterThePreview` — the import reads the shell again and writes the value it reads now.
+
+### CMD-92
+
+- **Where:** `sidecar/internal/run/loginshell/environ.go`, `sidecar/internal/app/shellenv_unix.go`, `sidecar/internal/app/shellstart_unix.go`, `sidecar/internal/services/envvars/service.go`, `src/lib/env-vars.tsx`, `src/lib/graphql/uncached-query.ts`
+- **Records:** [variables imported from the login shell](../security/2026-12-01-variables-imported-from-the-login-shell.md)
+- `TestTheShellImportReadsInTheSandbox`, `TestTheShellImportNeedsASandbox` — the read runs in the sandbox, and not without one.
+- `TestTheShellImportNeedsAStart`, `TestShellStartNeedsAHome`, `TestShellStartGivesUpOnAStalledDenyList` — nor without the home's own denials, nor past its deadline while the deny list's read is stalled.
+- `TestAStalledShellLookupHoldsItsSlot` — a stalled lookup of the shell keeps its slot until it returns, and no lookup starts past the bound.
+- `TestAnImportedNameTheScopeHoldsKeepsItsValue` — a held name keeps its value.
+- `TestNoVariableListCarriesAValue`, `TestAShellCandidateIsANameAlone` — no list of variables carries a value; `TestEnvVarMutationsAnswerTheirScopesList` and `TestEnvVarImportAnswersEveryClustersList` read one at a time through `envVarValueGet` and `envVarShellValueGet`.
+- `client.test.ts`, `uncached-query.test.ts`, `masked-value.test.tsx` — a value is read on a client of its own with no cache, joined to no read in flight, only to be shown, and dropped on Hide.
+- `env-vars.test.tsx` — a set is sent through the client, never `useMutation`, whose state would keep the value.
+- `TestAValueChangeMovesUpdatedAt`, `environment.test.tsx` — a value changed elsewhere moves `updatedAt`, which reopens an edit with the new value and hides a shown one.
+

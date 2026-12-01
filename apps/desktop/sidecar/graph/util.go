@@ -628,6 +628,18 @@ func envVarErr(err error) error {
 	return err
 }
 
+// envVarValue is a value read's answer on the wire: null when err is absent,
+// the refusal for a name that is not there, else err through envVarErr.
+func envVarValue(value string, err, absent error) (*string, error) {
+	if errors.Is(err, absent) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, envVarErr(err)
+	}
+	return &value, nil
+}
+
 // sandboxExecutablesOf is reports on the wire, in order.
 func sandboxExecutablesOf(reports []bash.ExecutableReport) []*model.SandboxExecutable {
 	out := make([]*model.SandboxExecutable, len(reports))

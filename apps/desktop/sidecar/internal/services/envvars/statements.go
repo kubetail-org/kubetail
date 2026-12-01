@@ -27,13 +27,14 @@ const (
 	stmtSelectScope stmtID = iota
 	stmtSelectFor
 	stmtSelectClusterAccepts
+	stmtSelectHeld
 	stmtInsert
 	stmtUpdate
 	stmtDelete
 	numStmts int = iota
 )
 
-const columns = `ifnull(cluster_id, ''), name, value, target`
+const columns = `ifnull(cluster_id, ''), name, value, target, updated_at`
 
 // statements is the table. A read that runs inside a write transaction is OnBoth.
 var statements = []sqlstmt.Statement{
@@ -45,6 +46,7 @@ var statements = []sqlstmt.Statement{
 	WHERE (cluster_id IS NULL OR cluster_id = ?) AND target IN (?, 'both')
 	ORDER BY cluster_id IS NOT NULL, created_at, id`),
 	stmtSelectClusterAccepts: sqlstmt.OnBoth(`SELECT 1 FROM clusters WHERE id = ? AND delete_requested_at IS NULL`),
+	stmtSelectHeld:           sqlstmt.OnBoth(`SELECT 1 FROM env_vars WHERE ifnull(cluster_id, '') = ? AND name = ?`),
 	// Inserts nothing once the scope holds the last argument's rows.
 	stmtInsert: sqlstmt.OnWriter(`INSERT INTO env_vars (id, cluster_id, name, value, target, created_at, updated_at)
 	SELECT ?1, nullif(?2, ''), ?3, ?4, ?5, ?6, ?6
