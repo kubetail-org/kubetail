@@ -53,10 +53,12 @@ const ChatMessageCollectionWatchDocument = graphql(`
   subscription ChatMessageCollectionWatch($chatID: ChatID!) {
     chatMessageCollectionWatch(chatID: $chatID) {
       type
+      revision
       message {
         id
         chatID
         seq
+        commitRevision
         role
         createdAt
         finishedAt
@@ -441,9 +443,10 @@ const reduceChats = collectionWatchReducer(
 );
 
 const reduceChatMessages = collectionWatchReducer(
-  ({ chatMessageCollectionWatch: { type, message } }: ChatMessageCollectionWatchSubscription) => ({
+  ({ chatMessageCollectionWatch: { type, message, revision } }: ChatMessageCollectionWatchSubscription) => ({
     type,
     item: message,
+    revision,
   }),
 );
 
@@ -482,25 +485,43 @@ export function useChats(): { chats: Chat[]; phase: SubscriptionPhase } {
 
 /**
  * One chat's messages in `seq` order. A streaming answer arrives as `Modified` frames
- * carrying the whole text so far. `generation` is the connection's, which a reconnect
- * moves on: each generation's snapshot is read afresh.
+ * carrying the whole text so far. `revision` is the last `Bookmark`'s: every message
+ * committed at or before it is in `messages` unless a later write deleted it. It is
+ * null before the first, across a reconnect until the new snapshot's, and once a
+ * change was dropped.
  */
 export function useChatMessages(chatID: string): {
   messages: ChatMessage[];
   phase: SubscriptionPhase;
-  generation: number;
+  revision: number | null;
 } {
-  const { data, connected, generation } = useFoldedSubscription(
+  const { data, connected, reopen } = useFoldedSubscription(
     { query: ChatMessageCollectionWatchDocument, variables: { chatID } },
     reduceChatMessages,
     { unshared: true },
   );
 
+  // A dropped change may be the answer a send awaits, so the stream opens again and
+  // its replay folds onto nothing. Once: a replay that drops too is left without a
+  // revision, never reopened in a loop. A snapshot folded whole arms it again.
+  const dropped = data?.dropped ?? false;
+  const [armed, setArmed] = useState(true);
+  if (dropped && armed) {
+    setArmed(false);
+    reopen();
+  } else if (!dropped && !armed && data?.snapshotComplete) {
+    setArmed(true);
+  }
+
   const items = data?.items;
   // `seq` is the order; `createdAt` is not, since two windows can send into one chat.
   const messages = useMemo(() => [...(items?.values() ?? [])].toSorted((a, b) => a.seq - b.seq), [items]);
 
-  return { messages, phase: subscriptionPhase(!!data?.snapshotComplete, connected), generation };
+  return {
+    messages,
+    phase: subscriptionPhase(!!data?.snapshotComplete, connected),
+    revision: data?.revision ?? null,
+  };
 }
 
 type TextBlock = { type: 'text'; text: string };

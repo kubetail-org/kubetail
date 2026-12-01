@@ -167,6 +167,7 @@ function msg(over: Partial<ChatMessage> = {}): ChatMessage {
     id: 'm1',
     chatID: 'c1',
     seq: 1,
+    commitRevision: 1,
     role: 'Assistant',
     createdAt: '2026-11-15T10:00:00Z',
     finishedAt: null,

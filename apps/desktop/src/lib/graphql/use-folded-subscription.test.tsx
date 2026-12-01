@@ -114,6 +114,25 @@ describe('useFoldedSubscription', () => {
     await waitFor(() => expect(subscribeCount()).toBe(2));
   });
 
+  it('opens a stream of its own on reopen, and folds its replay onto nothing', async () => {
+    const watch = renderWatch(makeWrapper(), { unshared: true });
+    await waitFor(() => expect(channels.length).toBe(1));
+    await emitOn(0, OPEN);
+    await emitOn(0, NEXT(1));
+    expect(state(watch).data).toEqual([1]);
+
+    act(() => watch.result.current.reopen());
+    await waitFor(() => expect(channels.length).toBe(2));
+    expect(state(watch).data).toBeUndefined();
+
+    await emitOn(1, OPEN);
+    await emitOn(1, NEXT(1));
+    expect(state(watch).data).toEqual([1]);
+    // The first stream is closed: a late frame on it folds nowhere.
+    await emitOn(0, NEXT(2));
+    expect(state(watch).data).toEqual([1]);
+  });
+
   it('lists again for an unshared consumer that remounts beside a live one', async () => {
     // A popover closing and reopening while the page keeps the same watch: a shared
     // stream would hand the remounted consumer no snapshot, leaving it to fold later

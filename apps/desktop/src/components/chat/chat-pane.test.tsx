@@ -166,7 +166,7 @@ type Watches = {
   listPhase?: string;
   messages?: ReturnType<typeof message>[];
   messagesPhase?: string;
-  generation?: number;
+  revision?: number | null;
 };
 
 function setWatches({
@@ -174,10 +174,10 @@ function setWatches({
   listPhase = 'live',
   messages = [message()],
   messagesPhase = 'live',
-  generation = 1,
+  revision = 1,
 }: Watches) {
   useChatsMock.mockReturnValue({ chats, phase: listPhase });
-  useChatMessagesMock.mockReturnValue({ messages, phase: messagesPhase, generation });
+  useChatMessagesMock.mockReturnValue({ messages, phase: messagesPhase, revision });
 }
 
 // One provider across rerenders, as the layout's is, so a draft can be followed
@@ -407,32 +407,10 @@ describe('ChatPane', () => {
     expect(screen.queryByRole('button', { name: 'show' })).toBeNull();
   });
 
-  // A send accepted before the pane opened its watch committed before the watch's
-  // snapshot, which the composer settles on once it is in.
-  it('hands the composer the answer awaited before its watch opened', async () => {
-    sendMock.mockResolvedValue({ data: { chatSend: { id: 'm9', chatID: 'c1', seq: 3, status: 'Streaming' } } });
-    const panes = renderPanes();
-    panes.open('c1');
-    await userEvent.click(screen.getByRole('button', { name: 'ask' }));
-    expect(props('composer')).toMatchObject({ awaitedBeforeWatch: null });
-
-    panes.open('c2', { chats: [chat('c2')] });
-    panes.open('c1');
-    expect(props('composer')).toMatchObject({ awaitedBeforeWatch: 'm9' });
-  });
-
-  // A reconnect reads the snapshot afresh, after the commit of a send accepted
-  // before it.
-  it('hands the composer the answer awaited when its watch reconnected', async () => {
-    sendMock.mockResolvedValue({ data: { chatSend: { id: 'm9', chatID: 'c1', seq: 3, status: 'Streaming' } } });
-    const panes = renderPanes();
-    panes.open('c1');
-    await userEvent.click(screen.getByRole('button', { name: 'ask' }));
-    panes.open('c1');
-    expect(props('composer')).toMatchObject({ awaitedBeforeWatch: null });
-
-    panes.open('c1', { generation: 2 });
-    expect(props('composer')).toMatchObject({ awaitedBeforeWatch: 'm9' });
+  // The composer settles a send on the revision of the read the pane holds.
+  it("hands the composer the messages watch's revision", () => {
+    renderPanes().open('c1', { revision: 7 });
+    expect(props('composer')).toMatchObject({ revision: 7 });
   });
 
   it('keeps each chat’s draft to itself', async () => {

@@ -49,6 +49,10 @@ scope is not the one now subscribed to.
 errors nulls its parent, so a null item also arrives on ordinary changes: a `Bookmark` is
 `type === 'Bookmark'`. A change that carries no item is dropped, not folded.
 
+`collectionWatchReducer` keeps the last `Bookmark`'s revision, null until one carries one. A
+dropped change sets `dropped` and costs the fold its revision for the rest of the stream: the item
+it lacks may be the one the revision vouches for.
+
 ## Shared and unshared streams
 
 **One stream is shared among the consumers of an operation**, so a consumer that mounts late
