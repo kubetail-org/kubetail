@@ -196,6 +196,15 @@ func TestAStaleStreamWhoseReopenHangsStaysStaleUntilTheReopenLands(t *testing.T)
 		return state.Reason == ReasonStale
 	})
 	stream.parked.Await(t, "the reopen to hang")
+
+	// File the Stale before subscribing. The verdict is readable off the supervisor before the
+	// pass that carries it has filed anything, so that pass could otherwise wake the
+	// subscription below with the Stale this test has already read.
+	subject := kindSubject(1, podKind)
+	snap, ok := svc.kindSupervisor.Read(subject)
+	require.True(t, ok)
+	svc.publishKind(subject, snap)
+
 	news := svc.ListenForKindChanges()
 	t.Cleanup(news.Close)
 	// A bounded wait: the negative assertion, three times the window a slow open announces at.
