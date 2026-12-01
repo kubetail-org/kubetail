@@ -239,6 +239,15 @@ func TestObjectsResolveThePluralThroughTheCatalog(t *testing.T) {
 	assert.Equal(t, "42", got[0].ResourceVersion)
 }
 
+// notReadyPodSince is pod uid-1, running, its Ready condition False since the given time.
+func notReadyPodSince(t *testing.T, since string) *unstructured.Unstructured {
+	t.Helper()
+	p := pod("uid-1", "api-0", "42")
+	require.NoError(t, unstructured.SetNestedSlice(p.Object, []any{map[string]any{
+		"type": "Ready", "status": "False", "lastTransitionTime": since}}, "status", "conditions"))
+	return p
+}
+
 // The body is fetched by uid, decompressed, for the rows that become frames — the diff
 // keys on (uid, resource_version) and never loads one.
 func TestObjectBodyReturnsTheDecompressedBody(t *testing.T) {
@@ -247,15 +256,18 @@ func TestObjectBodyReturnsTheDecompressedBody(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 	require.NoError(t, s.SyncKinds(ctx, []KindRow{podRow}, true, 7))
-	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, pod("uid-1", "api-0", "42")))
+	openFileOf(t, s).now = func() int64 { return 1000 }
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, notReadyPodSince(t, transitioned)))
 
 	body, ok, err := s.ObjectBody(ctx, "uid-1")
 
 	require.NoError(t, err)
 	require.True(t, ok)
 	assert.Contains(t, string(body.RawJSON), `"uid":"uid-1"`)
-	assert.Equal(t, "Running", body.StatusReason)
+	assert.Equal(t, "NotReady", body.StatusReason)
 	assert.Equal(t, verdictPending, body.StatusVerdict)
+	assert.Equal(t, int64(1000), body.StatusFirstSeenAt)
+	assert.Equal(t, ms(t, transitioned), body.StatusClusterAt)
 }
 
 // The row can be deleted between the diff read that named it and the fetch, and the next
@@ -489,16 +501,19 @@ func TestAnObjectRowCarriesAPodsStatus(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 	require.NoError(t, s.SyncKinds(ctx, []KindRow{podRow}, true, 7))
-	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, pod("uid-1", "api-0", "42")))
+	openFileOf(t, s).now = func() int64 { return 1000 }
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, notReadyPodSince(t, transitioned)))
 
 	got, _, err := s.ObjectsWithCursor(ctx, "v1", "pods")
 	require.NoError(t, err)
 	require.Len(t, got, 1)
-	assert.Equal(t, "Running", got[0].StatusReason)
+	assert.Equal(t, "NotReady", got[0].StatusReason)
 	assert.Equal(t, verdictPending, got[0].StatusVerdict, "running but not ready")
+	assert.Equal(t, int64(1000), got[0].StatusFirstSeenAt)
+	assert.Equal(t, ms(t, transitioned), got[0].StatusClusterAt)
 
 	changes, err := s.ObjectChanges(ctx, "v1", "pods", 0)
 	require.NoError(t, err)
 	require.Len(t, changes.Written, 1)
-	assert.Equal(t, "Running", changes.Written[0].StatusReason)
+	assert.Equal(t, "NotReady", changes.Written[0].StatusReason)
 }

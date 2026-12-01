@@ -15,8 +15,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ObjectColumn } from './common';
-import { columnsForKind, toneForKind } from './registry';
-import { cellText, objectWith, pillTone } from './testutil';
+import { columnsForKind } from './registry';
+import { cellText, objectWith } from './testutil';
 
 const resource = (r: string) => ({ apiVersion: 'resource.k8s.io/v1', resource: r });
 const headers = (columns: ObjectColumn[], hidden: boolean) =>
@@ -31,8 +31,6 @@ const requests = [
 
 describe('resource claims', () => {
   const columns = columnsForKind(resource('resourceclaims'));
-  const tone = toneForKind(resource('resourceclaims'))!;
-  const state = columns[0];
 
   it('draws the state, its classes, devices and reservations hidden', () => {
     expect(headers(columns, false)).toEqual(['State']);
@@ -41,16 +39,8 @@ describe('resource claims', () => {
       spec: { devices: { requests } },
       status: { allocation: { devices: { results: [{ device: 'gpu-0' }] } }, reservedFor: [{}] },
     };
-    expect(texts(columns, claim)).toEqual(['allocated,reserved', 'gpu, big-gpu, small-gpu', 'gpu-0', '1']);
-    expect(texts(columns, {})).toEqual(['pending', '—', '—', '0']);
-  });
-
-  it('reads an allocated claim as healthy, one waiting or deleted as pending', () => {
-    const allocated = objectWith({ status: { allocation: {} } });
-    const deleted = objectWith({ metadata: { deletionTimestamp: 'now' }, status: { allocation: {} } });
-    expect([pillTone(state, allocated), tone(allocated)]).toEqual(['ok', 'ok']);
-    expect(cellText(state, deleted)).toBe('allocated,deleted');
-    expect([tone(deleted), tone(objectWith({}))]).toEqual(['pending', 'pending']);
+    expect(texts(columns, claim)).toEqual(['—', 'gpu, big-gpu, small-gpu', 'gpu-0', '1']);
+    expect(texts(columns, {})).toEqual(['—', '—', '—', '0']);
   });
 });
 

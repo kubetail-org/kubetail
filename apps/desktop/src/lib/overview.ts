@@ -38,8 +38,10 @@ export type ProblemPod = {
   ownerKind: string;
   ownerName: string;
   status: ObjectStatus;
-  // NaN for a pod with no time.
+  // The earlier of the cluster's time on the reading and the cache's first sight of it; NaN
+  // for a pod with neither. sinceSeen says it is the first sight, which the problem may predate.
   sinceMs: number;
+  sinceSeen: boolean;
   // The static Pod a mirror Pod stands for.
   staticPodUID?: string;
 };
@@ -76,6 +78,16 @@ export function podOwnerLine({ ownerKind, ownerName }: ProblemPod): string {
     : `Pod · ${ownerKind.toLowerCase()}/${ownerName}`;
 }
 
+// When a problem began, as the dashboard dates it: the cluster's time when it is the earlier.
+function since(
+  status: ClusterCachedDataOverview['problemPods'][number]['status'],
+): Pick<ProblemPod, 'sinceMs' | 'sinceSeen'> {
+  const cluster = status.clusterAt ? Date.parse(status.clusterAt) : Number.NaN;
+  const seen = status.firstSeenAt ? Date.parse(status.firstSeenAt) : Number.NaN;
+  if (!Number.isNaN(cluster) && (Number.isNaN(seen) || cluster < seen)) return { sinceMs: cluster, sinceSeen: false };
+  return { sinceMs: seen, sinceSeen: true };
+}
+
 function problemPod(p: ClusterCachedDataOverview['problemPods'][number]): ProblemPod {
   return {
     uid: p.uid,
@@ -84,7 +96,7 @@ function problemPod(p: ClusterCachedDataOverview['problemPods'][number]): Proble
     ownerKind: p.ownerKind,
     ownerName: p.ownerName,
     status: { label: p.status.reason, tone: statusTone(p.status.verdict) },
-    sinceMs: p.statusChangedAt ? Date.parse(p.statusChangedAt) : Number.NaN,
+    ...since(p.status),
     staticPodUID: p.staticPodUID ?? undefined,
   };
 }

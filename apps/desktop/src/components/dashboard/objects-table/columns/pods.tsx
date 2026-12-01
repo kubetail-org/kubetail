@@ -14,7 +14,6 @@
 
 // A pod's columns: kubectl's, its status as the sidecar reads it (kubectl's `printPod`), and
 // more of its fields hidden until picked.
-import { objectStatus } from '@/lib/cluster-cached-data-objects';
 import { ownerOf } from '@/lib/object-owner';
 import { podReady, podRestarts } from '@/lib/pod-detail';
 import type { PodBody } from '@/lib/pod-detail';
@@ -24,7 +23,7 @@ import { ageColumn, countColumn, DASH, kind, listColumn, readyColumn, statusColu
 // The mockup's order: Status, Ready, Restarts, Node.
 export const podKinds = [
   kind<PodBody>('v1', 'pods', [
-    statusColumn('Status', 136, (_b, o) => objectStatus(o)),
+    statusColumn('Status', 136),
     readyColumn('Ready', podReady),
     {
       ...countColumn('Restarts', 80, podRestarts),

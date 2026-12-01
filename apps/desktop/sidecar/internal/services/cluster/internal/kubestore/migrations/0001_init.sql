@@ -96,12 +96,13 @@ CREATE TABLE kind_cookies (
 --   PVC         ready: 1 if Bound else 0, of 1
 --   Job         ready: 1 if Complete=True else 0, of 1
 --
--- status_verdict, status_reason and status_changed_at are a write-time summary of a core Pod's
--- status, which the dashboard draws and nothing else reads: what the status amounts to (ok,
--- pending or failing), the status as kubectl prints it, which is free text, and when its Ready
--- condition last changed, else when it started, else when it was created, in milliseconds (its
--- podstatus.go). The KubeQuery views leave them out: a query reads what Kubernetes defines.
--- NULL for every other kind, and for a pod with no status yet.
+-- status_verdict, status_reason, status_first_seen_at and status_cluster_at are a write-time
+-- reading of an object's status, which the dashboard draws (objectstatus.go): what the status
+-- amounts to (ok, pending, failing or paused); the dashboard's label for it, free text in
+-- kubectl's words where kubectl prints one; the cache's clock at the first write that showed
+-- the verdict; and the cluster's own time on the fact the reading came from, NULL when that
+-- fact carries none. Times are milliseconds. The KubeQuery views leave them out: a query reads
+-- what Kubernetes defines. NULL for a kind with no reader, and for an object with no status yet.
 --
 -- owner_uid is the object's controller owner, from its own metadata.ownerReferences, NULL for
 -- none, and deleted_objects keeps it when the object goes.
@@ -141,7 +142,8 @@ CREATE TABLE objects (
     spec_hash        BLOB,
     status_reason     TEXT,
     status_verdict      TEXT,
-    status_changed_at      INTEGER,
+    status_first_seen_at INTEGER,
+    status_cluster_at INTEGER,
     raw_json         BLOB NOT NULL
 ) STRICT;
 CREATE INDEX objects_kind_ns_name   ON objects(api_version, kind, namespace, name);
@@ -153,7 +155,7 @@ CREATE INDEX objects_ns_kind        ON objects(namespace, api_version, kind);
 -- "What moved in this kind past position X" as a range scan, not a scan of the kind.
 CREATE INDEX objects_kind_seq       ON objects(api_version, kind, write_seq);
 -- The dashboard overview's pod counts, off the index alone, and its problem pods.
-CREATE INDEX objects_kind_verdict      ON objects(api_version, kind, status_verdict, namespace, status_changed_at, phase)
+CREATE INDEX objects_kind_verdict      ON objects(api_version, kind, status_verdict, namespace, status_first_seen_at, phase)
     WHERE status_verdict IS NOT NULL;
 
 -- owner_refs: the ownership graph (Deployment → ReplicaSet → Pod, Job → Pod,

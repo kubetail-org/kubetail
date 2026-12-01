@@ -132,8 +132,14 @@ function isShown(c: VirtualColumn<ClusterCachedDataObject>, choices: Readonly<Re
 
 // The status tabs, in order, for a kind whose objects have a tone.
 type Bucket = 'all' | StatusTone;
-const BUCKETS: readonly Bucket[] = ['all', 'ok', 'failing', 'pending'];
-const BUCKET_LABEL: Record<Bucket, string> = { all: 'All', ok: 'Healthy', failing: 'Failing', pending: 'Pending' };
+const BUCKETS: readonly Bucket[] = ['all', 'ok', 'failing', 'pending', 'paused'];
+const BUCKET_LABEL: Record<Bucket, string> = {
+  all: 'All',
+  ok: 'Healthy',
+  failing: 'Failing',
+  pending: 'Pending',
+  paused: 'Paused',
+};
 
 export function ObjectsTable({
   apiVersion,
@@ -189,7 +195,7 @@ export function ObjectsTable({
   // Each row's tone is read once, for both the counts and the tab's rows.
   const tones = useMemo(() => (toneOf ? matched.map(toneOf) : undefined), [matched, toneOf]);
   const counts = useMemo(() => {
-    const n: Record<Bucket, number> = { all: matched.length, ok: 0, failing: 0, pending: 0 };
+    const n: Record<Bucket, number> = { all: matched.length, ok: 0, failing: 0, pending: 0, paused: 0 };
     if (tones) for (const t of tones) n[t] += 1;
     return n;
   }, [matched, tones]);

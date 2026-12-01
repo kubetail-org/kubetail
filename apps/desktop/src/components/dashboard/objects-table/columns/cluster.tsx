@@ -29,25 +29,8 @@ import {
   statusColumn,
   textColumn,
 } from './common';
-import type { Status } from './common';
 
 type Conditions = { type?: string; status?: string; message?: string; error?: string }[];
-
-// kubectl's: the Ready condition, then SchedulingDisabled for a cordoned node.
-function nodeStatus(b: NodeBody): Status {
-  const ready = conditionStatus(b.status?.conditions, 'Ready');
-  const cordoned = Boolean(b.spec?.unschedulable);
-  const suffix = cordoned ? ',SchedulingDisabled' : '';
-  if (ready === 'True') return { label: `Ready${suffix}`, tone: cordoned ? 'pending' : 'ok' };
-  return { label: `${ready === 'False' ? 'NotReady' : 'Unknown'}${suffix}`, tone: 'failing' };
-}
-
-type NamespaceBody = { status?: { phase?: string } };
-
-function namespaceStatus(b: NamespaceBody): Status | undefined {
-  const phase = b.status?.phase;
-  return phase ? { label: phase, tone: phase === 'Active' ? 'ok' : 'pending' } : undefined;
-}
 
 type PriorityClassBody = { value?: number; globalDefault?: boolean; preemptionPolicy?: string; description?: string };
 
@@ -60,12 +43,6 @@ type LeaseBody = {
 type ComponentStatusBody = { conditions?: Conditions };
 
 const healthy = (b: ComponentStatusBody) => b.conditions?.find((c) => c.type === 'Healthy');
-
-function componentStatus(b: ComponentStatusBody): Status | undefined {
-  const status = healthy(b)?.status;
-  if (!status) return undefined;
-  return status === 'True' ? { label: 'Healthy', tone: 'ok' } : { label: 'Unhealthy', tone: 'failing' };
-}
 
 type FlowSchemaBody = {
   spec?: {
@@ -90,7 +67,7 @@ const queuing = (b: PriorityLevelBody) => b.spec?.limited?.limitResponse?.queuin
 
 export const clusterKinds = [
   kind<NodeBody>('v1', 'nodes', [
-    statusColumn('Status', 200, nodeStatus),
+    statusColumn('Status', 200),
     listColumn('Roles', 128, nodeRoles),
     textColumn('Version', 112, (b) => b.status?.nodeInfo?.kubeletVersion),
     textColumn('Internal IP', 120, (b) => nodeAddress(b, 'InternalIP'), { hidden: true, mono: true }),
@@ -106,7 +83,7 @@ export const clusterKinds = [
     quantityColumn('Pod limit', 88, (b) => b.status?.capacity?.pods, { hidden: true }),
     countColumn('Taints', 72, (b) => b.spec?.taints?.length ?? 0, { hidden: true }),
   ]),
-  kind('v1', 'namespaces', [statusColumn('Status', 136, namespaceStatus)]),
+  kind('v1', 'namespaces', [statusColumn('Status', 136)]),
   kind<PriorityClassBody>('scheduling.k8s.io/v1', 'priorityclasses', [
     countColumn('Value', 112, (b) => b.value),
     textColumn('Global default', 120, (b) => String(b.globalDefault ?? false)),
@@ -127,7 +104,7 @@ export const clusterKinds = [
     countColumn('Transitions', 104, (b) => b.spec?.leaseTransitions, { hidden: true }),
   ]),
   kind<ComponentStatusBody>('v1', 'componentstatuses', [
-    statusColumn('Status', 128, componentStatus),
+    statusColumn('Status', 128),
     textColumn('Message', 224, (b) => healthy(b)?.message),
     textColumn('Error', 224, (b) => healthy(b)?.error),
   ]),

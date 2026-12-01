@@ -48,8 +48,12 @@ const OVERVIEW: ClusterCachedDataOverview = {
       namespace: 'kube-system',
       ownerKind: '',
       ownerName: '',
-      status: { verdict: 'Failing', reason: 'CrashLoopBackOff' },
-      statusChangedAt: '2026-11-30T10:00:00Z',
+      status: {
+        verdict: 'Failing',
+        reason: 'CrashLoopBackOff',
+        firstSeenAt: '2026-11-30T11:00:00Z',
+        clusterAt: '2026-11-30T10:00:00Z',
+      },
       staticPodUID: 'static-1',
     },
     {
@@ -58,8 +62,12 @@ const OVERVIEW: ClusterCachedDataOverview = {
       namespace: 'shop',
       ownerKind: 'Deployment',
       ownerName: 'web',
-      status: { verdict: 'Pending', reason: 'Running' },
-      statusChangedAt: null,
+      status: {
+        verdict: 'Pending',
+        reason: 'NotReady',
+        firstSeenAt: '2026-11-30T11:30:00Z',
+        clusterAt: '2026-11-30T12:00:00Z',
+      },
       staticPodUID: null,
     },
   ],
@@ -112,7 +120,9 @@ describe('useOverview', () => {
             ownerKind: '',
             ownerName: '',
             status: { label: 'CrashLoopBackOff', tone: 'failing' },
+            // The cluster's time is the earlier.
             sinceMs: Date.parse('2026-11-30T10:00:00Z'),
+            sinceSeen: false,
             staticPodUID: 'static-1',
           },
           {
@@ -121,8 +131,10 @@ describe('useOverview', () => {
             namespace: 'shop',
             ownerKind: 'Deployment',
             ownerName: 'web',
-            status: { label: 'Running', tone: 'pending' },
-            sinceMs: Number.NaN,
+            status: { label: 'NotReady', tone: 'pending' },
+            // The cache saw the verdict before the time the cluster put on it.
+            sinceMs: Date.parse('2026-11-30T11:30:00Z'),
+            sinceSeen: true,
             staticPodUID: undefined,
           },
         ],
@@ -130,6 +142,20 @@ describe('useOverview', () => {
       namespaces: { count: 5, workloads: 7, rows: [{ name: 'shop', workloads: 2, pods: 4 }] },
       warnings: { count: 4, rows: OVERVIEW.warnings },
     });
+  });
+
+  it.each([
+    ['the cluster gave none', null, '2026-11-30T11:00:00Z', Date.parse('2026-11-30T11:00:00Z'), true],
+    ['the cache saw none', '2026-11-30T10:00:00Z', null, Date.parse('2026-11-30T10:00:00Z'), false],
+    ['neither has one', null, null, Number.NaN, true],
+  ])('dates a problem by the time it has when %s', (_, clusterAt, firstSeenAt, sinceMs, sinceSeen) => {
+    const [pod] = OVERVIEW.problemPods;
+    overviewMock.mockReturnValue({
+      ...OVERVIEW,
+      problemPods: [{ ...pod, status: { ...pod.status, clusterAt, firstSeenAt } }],
+    });
+    const [row] = renderHook(() => useOverview()).result.current.problems!.rows;
+    expect(row).toMatchObject({ sinceMs, sinceSeen });
   });
 
   it('gives no section before the first value', () => {

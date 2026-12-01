@@ -1,0 +1,419 @@
+// Copyright 2024 The Kubetail Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package kubestore
+
+import (
+	"slices"
+	"strings"
+
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+)
+
+// An object's status as its kind's table draws it, and the verdict on it, read once per write
+// into status_reason, status_verdict and status_cluster_at. The rules are the ADR's
+// (docs/adr/2026-12-01-judge-each-objects-status-in-the-sidecar.md); a pod's are podstatus.go's.
+
+// What a status amounts to, as status_verdict stores it. The set is the same for every kind.
+const (
+	verdictOK      = "ok"
+	verdictPending = "pending"
+	verdictFailing = "failing"
+	// verdictPaused is an object stopped on purpose: neither healthy, on its way, nor broken.
+	verdictPaused = "paused"
+)
+
+// objectStatus is one object's status. Reason and Verdict are both empty for an object with
+// none. ClusterAt is a time the cluster recorded on the fact the reading came from, in unix
+// milliseconds: a condition's lastTransitionTime, a deletionTimestamp, a container's finishedAt.
+// It is copied, never derived, and 0 when that fact carries none. It is a hint, not when the
+// verdict began.
+type objectStatus struct {
+	Reason    string
+	Verdict   string
+	ClusterAt int64
+}
+
+// objectStatusReaders maps a built-in's api group and kind to its status reader. A kind with
+// no reader has no status.
+var objectStatusReaders = map[[2]string]func(obj map[string]any, conditions []conditionRow) objectStatus{
+	{"", "Pod"}:       podStatus,
+	{"", "Node"}:      nodeStatus,
+	{"", "Namespace"}: phaseStatus(map[string]string{"Active": verdictOK}),
+	{"", "PersistentVolume"}: phaseStatus(map[string]string{
+		"Bound": verdictOK, "Available": verdictOK, "Failed": verdictFailing,
+	}),
+	{"", "PersistentVolumeClaim"}:                        phaseStatus(map[string]string{"Bound": verdictOK, "Lost": verdictFailing}),
+	{"batch", "Job"}:                                     jobStatus,
+	{"batch", "CronJob"}:                                 cronJobStatus,
+	{"apps", "Deployment"}:                               deploymentStatus,
+	{"apps", "StatefulSet"}:                              statefulSetStatus,
+	{"apps", "DaemonSet"}:                                daemonSetStatus,
+	{"apps", "ReplicaSet"}:                               replicaSetStatus,
+	{"", "ReplicationController"}:                        replicaSetStatus,
+	{"certificates.k8s.io", "CertificateSigningRequest"}: csrStatus,
+	{"apiextensions.k8s.io", "CustomResourceDefinition"}: crdStatus,
+	{"apiregistration.k8s.io", "APIService"}:             apiServiceStatus,
+	{"networking.k8s.io", "ServiceCIDR"}:                 serviceCIDRStatus,
+	{"storage.k8s.io", "VolumeAttachment"}:               volumeAttachmentStatus,
+	{"resource.k8s.io", "ResourceClaim"}:                 resourceClaimStatus,
+	{"", "ComponentStatus"}:                              componentStatus,
+}
+
+// readObjectStatus reads a body's status by its group and kind.
+func readObjectStatus(u *unstructured.Unstructured, conditions []conditionRow) objectStatus {
+	read, ok := objectStatusReaders[groupKindOf(u)]
+	if !ok {
+		return objectStatus{}
+	}
+	return read(u.Object, conditions)
+}
+
+// nodeStatus is kubectl's: the Ready condition, then SchedulingDisabled for a cordoned node. A
+// cordon pauses a ready node; a node that is not ready is failing whatever else holds.
+func nodeStatus(obj map[string]any, conditions []conditionRow) objectStatus {
+	ready, at := conditionOf(conditions, "Ready")
+	s := objectStatus{Reason: "Unknown", Verdict: verdictFailing, ClusterAt: at}
+	switch ready {
+	case conditionTrue:
+		s.Reason, s.Verdict = "Ready", verdictOK
+	case "False":
+		s.Reason = "NotReady"
+	}
+	if cordoned, _, _ := unstructured.NestedBool(obj, "spec", "unschedulable"); cordoned {
+		s.Reason += ",SchedulingDisabled"
+		if s.Verdict == verdictOK {
+			// The reading comes from the cordon, which carries no time.
+			s.Verdict, s.ClusterAt = verdictPaused, 0
+		}
+	}
+	return s
+}
+
+// jobStatus follows kubectl's order: a finished job's condition wins over its deletion, which
+// wins over the conditions a job holds on its way to finishing.
+func jobStatus(obj map[string]any, conditions []conditionRow) objectStatus {
+	for _, c := range []struct{ conditionType, verdict string }{
+		{"Complete", verdictOK},
+		{"Failed", verdictFailing},
+	} {
+		if status, at := conditionOf(conditions, c.conditionType); status == conditionTrue {
+			return objectStatus{Reason: c.conditionType, Verdict: c.verdict, ClusterAt: at}
+		}
+	}
+	if s, ok := terminating(obj); ok {
+		return s
+	}
+	for _, c := range []struct{ conditionType, verdict string }{
+		{"FailureTarget", verdictFailing},
+		{"SuccessCriteriaMet", verdictOK},
+		{"Suspended", verdictPaused},
+	} {
+		if status, at := conditionOf(conditions, c.conditionType); status == conditionTrue {
+			return objectStatus{Reason: c.conditionType, Verdict: c.verdict, ClusterAt: at}
+		}
+	}
+	return objectStatus{Reason: "Running", Verdict: verdictPending, ClusterAt: millisAt(obj, "status", "startTime")}
+}
+
+// cronJobStatus is Scheduled unless suspended: kubectl prints a CronJob no status. A CronJob
+// records no time for a suspend.
+func cronJobStatus(obj map[string]any, _ []conditionRow) objectStatus {
+	if s, ok := terminating(obj); ok {
+		return s
+	}
+	if suspended, _, _ := unstructured.NestedBool(obj, "spec", "suspend"); suspended {
+		return objectStatus{Reason: "Suspended", Verdict: verdictPaused}
+	}
+	return objectStatus{Reason: "Scheduled", Verdict: verdictOK}
+}
+
+// deploymentStatus is `kubectl rollout status`'s reading. Until the controller has seen the
+// current spec, the status describes the one before, an earlier rollout's failure included.
+// Failed is what kubectl gives up on. Done is every desired replica updated, no old one left,
+// and every updated one available: availableReplicas alone also counts the old pods.
+func deploymentStatus(obj map[string]any, conditions []conditionRow) objectStatus {
+	if intAt(obj, "status", "observedGeneration") < intAt(obj, "metadata", "generation") {
+		return objectStatus{Reason: "Progressing", Verdict: verdictPending}
+	}
+	if progressing, at := conditionOf(conditions, "Progressing"); progressing == "False" {
+		return objectStatus{Reason: "Failed", Verdict: verdictFailing, ClusterAt: at}
+	}
+	if failure, at := conditionOf(conditions, "ReplicaFailure"); failure == conditionTrue {
+		return objectStatus{Reason: "Failed", Verdict: verdictFailing, ClusterAt: at}
+	}
+	if paused, _, _ := unstructured.NestedBool(obj, "spec", "paused"); paused {
+		return objectStatus{Reason: "Paused", Verdict: verdictPaused}
+	}
+	desired := intAt(obj, "spec", "replicas")
+	if desired == 0 {
+		return objectStatus{Reason: "Scaled to zero", Verdict: verdictOK}
+	}
+	updated := intAt(obj, "status", "updatedReplicas")
+	if updated >= desired && intAt(obj, "status", "replicas") <= updated && intAt(obj, "status", "availableReplicas") >= updated {
+		// The Available condition is minimum availability, which can come first: the rollout's
+		// end has no time of its own.
+		return objectStatus{Reason: "Available", Verdict: verdictOK}
+	}
+	return objectStatus{Reason: "Progressing", Verdict: verdictPending}
+}
+
+// replicaStatus reads a set of replicas converging on a desired count: ready once all are,
+// with zeroLabel when none are wanted.
+func replicaStatus(desired, ready int64, zeroLabel string) objectStatus {
+	switch {
+	case desired == 0:
+		return objectStatus{Reason: zeroLabel, Verdict: verdictOK}
+	case ready >= desired:
+		return objectStatus{Reason: "Ready", Verdict: verdictOK}
+	}
+	return objectStatus{Reason: "Not ready", Verdict: verdictPending}
+}
+
+// statefulSetStatus is the ready replicas against the desired count.
+func statefulSetStatus(obj map[string]any, _ []conditionRow) objectStatus {
+	return replicaStatus(intAt(obj, "spec", "replicas"), intAt(obj, "status", "readyReplicas"), "Scaled to zero")
+}
+
+// daemonSetStatus counts nodes: a DaemonSet has no spec.replicas, and the controller decides
+// how many nodes want one.
+func daemonSetStatus(obj map[string]any, _ []conditionRow) objectStatus {
+	return replicaStatus(intAt(obj, "status", "desiredNumberScheduled"), intAt(obj, "status", "numberReady"), "No nodes")
+}
+
+// replicaSetStatus is a ReplicaSet's or a ReplicationController's: ReplicaFailure is the
+// controller failing to create pods, such as over a quota.
+func replicaSetStatus(obj map[string]any, conditions []conditionRow) objectStatus {
+	if failure, at := conditionOf(conditions, "ReplicaFailure"); failure == conditionTrue {
+		return objectStatus{Reason: "Failed", Verdict: verdictFailing, ClusterAt: at}
+	}
+	return replicaStatus(intAt(obj, "spec", "replicas"), intAt(obj, "status", "readyReplicas"), "Scaled to zero")
+}
+
+// csrStatus is kubectl's extractCSRStatus: Approved, Denied or Pending, then Failed and
+// Issued. Only an issued certificate is done; a denial or failure never will be. kubectl reads
+// a condition's type alone.
+func csrStatus(obj map[string]any, conditions []conditionRow) objectStatus {
+	s := objectStatus{Reason: "Pending", Verdict: verdictPending}
+	if denied, ok := findCondition(conditions, "Denied"); ok {
+		s = objectStatus{Reason: "Denied", Verdict: verdictFailing, ClusterAt: millisOf(denied.TransitionedAt)}
+	} else if _, ok := findCondition(conditions, "Approved"); ok {
+		// Still pending, as it was before the approval: a first sight starts from the creation.
+		s = objectStatus{Reason: "Approved", Verdict: verdictPending}
+	}
+	if failed, ok := findCondition(conditions, "Failed"); ok {
+		s = objectStatus{Reason: s.Reason + ",Failed", Verdict: verdictFailing, ClusterAt: millisOf(failed.TransitionedAt)}
+	}
+	if certificate, _, _ := unstructured.NestedString(obj, "status", "certificate"); certificate != "" {
+		s.Reason += ",Issued"
+		// The issue decides the verdict, and a request records no time for it.
+		if s.Verdict == verdictPending {
+			s.Verdict, s.ClusterAt = verdictOK, 0
+		}
+	}
+	return s
+}
+
+// crdStatus is whether a definition serves its kind, which it does once Established; names a
+// sibling already took never will.
+func crdStatus(obj map[string]any, conditions []conditionRow) objectStatus {
+	if s, ok := terminating(obj); ok {
+		return s
+	}
+	if accepted, at := conditionOf(conditions, "NamesAccepted"); accepted == "False" {
+		return objectStatus{Reason: "Names not accepted", Verdict: verdictFailing, ClusterAt: at}
+	}
+	if established, at := conditionOf(conditions, "Established"); established == conditionTrue {
+		return objectStatus{Reason: "Established", Verdict: verdictOK, ClusterAt: at}
+	}
+	return objectStatus{Reason: "Pending", Verdict: verdictPending}
+}
+
+// apiServiceStatus is kubectl's Available: the condition's status, with its reason when it is
+// not True.
+func apiServiceStatus(_ map[string]any, conditions []conditionRow) objectStatus {
+	available, _ := findCondition(conditions, "Available")
+	if available.Status == nil {
+		return objectStatus{}
+	}
+	status, at := *available.Status, millisOf(available.TransitionedAt)
+	if status == conditionTrue {
+		return objectStatus{Reason: status, Verdict: verdictOK, ClusterAt: at}
+	}
+	s := objectStatus{Reason: status, Verdict: verdictPending, ClusterAt: at}
+	if status == "False" {
+		s.Verdict = verdictFailing
+	}
+	if available.Reason != nil {
+		s.Reason += " (" + *available.Reason + ")"
+	}
+	return s
+}
+
+// serviceCIDRStatus is the Ready condition, which the allocator sets once it serves the range.
+func serviceCIDRStatus(obj map[string]any, conditions []conditionRow) objectStatus {
+	if s, ok := terminating(obj); ok {
+		return s
+	}
+	switch ready, at := conditionOf(conditions, "Ready"); ready {
+	case conditionTrue:
+		return objectStatus{Reason: "Ready", Verdict: verdictOK, ClusterAt: at}
+	case "False":
+		return objectStatus{Reason: "Not ready", Verdict: verdictFailing, ClusterAt: at}
+	default:
+		// An Unknown condition carries its time; with none, at is 0.
+		return objectStatus{Reason: "Pending", Verdict: verdictPending, ClusterAt: at}
+	}
+}
+
+// volumeAttachmentStatus is whether the volume is attached. An error on either side is the
+// attacher giving up for now; it retries.
+func volumeAttachmentStatus(obj map[string]any, _ []conditionRow) objectStatus {
+	for _, e := range []struct{ field, reason string }{
+		{"attachError", "Attach failed"},
+		{"detachError", "Detach failed"},
+	} {
+		if failure, failed := nestedMap(obj, "status", e.field); failed {
+			return objectStatus{Reason: e.reason, Verdict: verdictFailing, ClusterAt: millisAt(failure, "time")}
+		}
+	}
+	if attached, _, _ := unstructured.NestedBool(obj, "status", "attached"); attached {
+		return objectStatus{Reason: "Attached", Verdict: verdictOK}
+	}
+	return objectStatus{Reason: "Attaching", Verdict: verdictPending}
+}
+
+// resourceClaimStatus is kubectl's State: what holds of allocated, reserved and deleted, else
+// pending. Only an allocation that is not being deleted is done.
+func resourceClaimStatus(obj map[string]any, _ []conditionRow) objectStatus {
+	allocation, allocated := nestedMap(obj, "status", "allocation")
+	deleted := timeAt(obj, "metadata", "deletionTimestamp") != nil
+	var states []string
+	if allocated {
+		states = append(states, "allocated")
+	}
+	if len(nestedSlice(obj, "status", "reservedFor")) > 0 {
+		states = append(states, "reserved")
+	}
+	if deleted {
+		states = append(states, "deleted")
+	}
+	reason := "pending"
+	if len(states) > 0 {
+		reason = strings.Join(states, ",")
+	}
+	switch {
+	case deleted:
+		return objectStatus{Reason: reason, Verdict: verdictPending, ClusterAt: deletionRequestedAt(obj)}
+	case allocated:
+		return objectStatus{Reason: reason, Verdict: verdictOK, ClusterAt: millisAt(allocation, "allocationTimestamp")}
+	}
+	return objectStatus{Reason: reason, Verdict: verdictPending}
+}
+
+// componentStatus is a component's Healthy condition, which it keeps at the top level, not
+// under status, and with no time.
+func componentStatus(obj map[string]any, _ []conditionRow) objectStatus {
+	for _, item := range nestedSlice(obj, "conditions") {
+		c, _ := item.(map[string]any)
+		if stringField(c, "type") != "Healthy" {
+			continue
+		}
+		switch stringField(c, "status") {
+		case "":
+			return objectStatus{}
+		case conditionTrue:
+			return objectStatus{Reason: "Healthy", Verdict: verdictOK}
+		}
+		return objectStatus{Reason: "Unhealthy", Verdict: verdictFailing}
+	}
+	return objectStatus{}
+}
+
+// phaseStatus reads a status off status.phase, whose verdicts are named, any other phase
+// pending. Deletion wins, as in kubectl: a claim held by its protection finalizer keeps the
+// phase Bound.
+func phaseStatus(verdicts map[string]string) func(map[string]any, []conditionRow) objectStatus {
+	return func(obj map[string]any, _ []conditionRow) objectStatus {
+		if s, ok := terminating(obj); ok {
+			return s
+		}
+		phase, _, _ := unstructured.NestedString(obj, "status", "phase")
+		if phase == "" {
+			return objectStatus{}
+		}
+		verdict, ok := verdicts[phase]
+		if !ok {
+			verdict = verdictPending
+		}
+		return objectStatus{Reason: phase, Verdict: verdict, ClusterAt: millisAt(obj, "status", "lastPhaseTransitionTime")}
+	}
+}
+
+// terminating is the status of an object being deleted, stamped with when its deletion
+// began, and whether it is one.
+func terminating(obj map[string]any) (objectStatus, bool) {
+	if timeAt(obj, "metadata", "deletionTimestamp") == nil {
+		return objectStatus{}, false
+	}
+	return objectStatus{Reason: "Terminating", Verdict: verdictPending, ClusterAt: deletionRequestedAt(obj)}, true
+}
+
+// deletionRequestedAt is when the object's deletion was requested, 0 for none. A graceful
+// delete sets deletionTimestamp to its deadline, deletionGracePeriodSeconds after the request.
+func deletionRequestedAt(obj map[string]any) int64 {
+	deadline := millisAt(obj, "metadata", "deletionTimestamp")
+	if deadline == 0 {
+		return 0
+	}
+	return deadline - intAt(obj, "metadata", "deletionGracePeriodSeconds")*1000
+}
+
+// intAt is the integer at fields, 0 for none.
+func intAt(obj map[string]any, fields ...string) int64 {
+	n, _, _ := unstructured.NestedInt64(obj, fields...)
+	return n
+}
+
+// millisAt is the time at fields in unix milliseconds, 0 for none.
+func millisAt(obj map[string]any, fields ...string) int64 {
+	return millisOf(timeAt(obj, fields...))
+}
+
+// millisOf is a stored time, 0 for none.
+func millisOf(at *int64) int64 {
+	if at == nil {
+		return 0
+	}
+	return *at
+}
+
+// findCondition is the condition of conditionType, and whether the object has one.
+func findCondition(conditions []conditionRow, conditionType string) (conditionRow, bool) {
+	i := slices.IndexFunc(conditions, func(c conditionRow) bool { return c.Type == conditionType })
+	if i < 0 {
+		return conditionRow{}, false
+	}
+	return conditions[i], true
+}
+
+// conditionOf is a condition's status by type and when it last changed, in unix
+// milliseconds: "" and 0 when the object has no such condition, 0 when it has no time.
+func conditionOf(conditions []conditionRow, conditionType string) (status string, at int64) {
+	c, _ := findCondition(conditions, conditionType)
+	if c.Status != nil {
+		status = *c.Status
+	}
+	return status, millisOf(c.TransitionedAt)
+}

@@ -228,6 +228,8 @@ models:
         value: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster.ClusterCachedDataObjectStatusVerdictPending
       Failing:
         value: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster.ClusterCachedDataObjectStatusVerdictFailing
+      Paused:
+        value: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster.ClusterCachedDataObjectStatusVerdictPaused
 
   ClusterCachedDataOverview:
     model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster.ClusterCachedDataOverview

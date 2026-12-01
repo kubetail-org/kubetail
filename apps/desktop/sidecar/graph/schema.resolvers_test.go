@@ -5227,7 +5227,8 @@ func TestClusterCachedDataOverviewStateWatchServesTheOverview(t *testing.T) {
 			{UID: "p1", Name: "etcd", Namespace: "kube-system", StaticPodUID: &static,
 				Status: cluster.ClusterCachedDataObjectStatus{Reason: "CrashLoopBackOff", Verdict: cluster.ClusterCachedDataObjectStatusVerdictFailing}},
 			{UID: "p2", Name: "web", Namespace: "shop", OwnerKind: "Deployment", OwnerName: "web",
-				Status: cluster.ClusterCachedDataObjectStatus{Reason: "Running", Verdict: cluster.ClusterCachedDataObjectStatusVerdictPending}},
+				Status: cluster.ClusterCachedDataObjectStatus{Reason: "NotReady", Verdict: cluster.ClusterCachedDataObjectStatusVerdictPending,
+					FirstSeenAt: time.Date(2026, 11, 30, 11, 0, 0, 0, time.UTC), ClusterAt: time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)}},
 		},
 		Namespaces: []cluster.ClusterCachedDataOverviewNamespace{}, Warnings: []cluster.ClusterCachedDataOverviewWarning{},
 	}
@@ -5239,7 +5240,7 @@ func TestClusterCachedDataOverviewStateWatchServesTheOverview(t *testing.T) {
 	resp := openSSESubscription(t, srv.URL, "",
 		`subscription { clusterCachedDataOverviewStateWatch(id: "1", cacheID: "7", namespace: "shop") {
 			exists cacheID namespace asOf pods { total failing pending }
-			problemPods { name ownerKind status { verdict reason } statusChangedAt staticPodUID }
+			problemPods { name ownerKind status { verdict reason firstSeenAt clusterAt } staticPodUID }
 		} }`)
 	defer resp.Body.Close()
 
@@ -5253,11 +5254,12 @@ func TestClusterCachedDataOverviewStateWatchServesTheOverview(t *testing.T) {
 				ProblemPods []struct {
 					Name   string `json:"name"`
 					Status struct {
-						Verdict string `json:"verdict"`
-						Reason  string `json:"reason"`
+						Verdict     string  `json:"verdict"`
+						Reason      string  `json:"reason"`
+						FirstSeenAt *string `json:"firstSeenAt"`
+						ClusterAt   *string `json:"clusterAt"`
 					} `json:"status"`
-					StatusChangedAt *string `json:"statusChangedAt"`
-					StaticPodUID    *string `json:"staticPodUID"`
+					StaticPodUID *string `json:"staticPodUID"`
 				} `json:"problemPods"`
 			} `json:"clusterCachedDataOverviewStateWatch"`
 		} `json:"data"`
@@ -5271,20 +5273,24 @@ func TestClusterCachedDataOverviewStateWatchServesTheOverview(t *testing.T) {
 	require.Len(t, v.ProblemPods, 2)
 	assert.Equal(t, "Failing", v.ProblemPods[0].Status.Verdict)
 	assert.Equal(t, "Pending", v.ProblemPods[1].Status.Verdict)
-	assert.Nil(t, v.ProblemPods[0].StatusChangedAt, "a pod with no time")
+	assert.Nil(t, v.ProblemPods[0].Status.FirstSeenAt, "a pod with no time")
+	assert.Nil(t, v.ProblemPods[0].Status.ClusterAt)
+	assert.Equal(t, new("2026-11-30T11:00:00Z"), v.ProblemPods[1].Status.FirstSeenAt)
+	assert.Equal(t, new("2026-11-30T10:00:00Z"), v.ProblemPods[1].Status.ClusterAt)
 	assert.Equal(t, &static, v.ProblemPods[0].StaticPodUID)
 	assert.Nil(t, v.ProblemPods[1].StaticPodUID)
 }
 
-// A pod's row carries its status; every other kind's is null.
+// An object's row carries its status; an object with none has a null one.
 func TestClusterCachedDataObjectStatusIsNullForAnObjectWithNone(t *testing.T) {
 	fix := clusterFixtures()
 	svc := newFakeClusterService(fix)
 	id := fix[0].id
 	svc.dataObjects = map[cluster.ClusterID][]cluster.ClusterCachedDataObject{
 		id: {
-			{UID: "p", Kind: "Pod", Name: "web",
-				Status: cluster.ClusterCachedDataObjectStatus{Reason: "Running", Verdict: cluster.ClusterCachedDataObjectStatusVerdictOk}},
+			{UID: "d", Kind: "Deployment", Name: "web",
+				Status: cluster.ClusterCachedDataObjectStatus{Reason: "Paused", Verdict: cluster.ClusterCachedDataObjectStatusVerdictPaused,
+					FirstSeenAt: time.Date(2026, 11, 30, 11, 0, 0, 0, time.UTC)}},
 		},
 	}
 	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{
@@ -5294,7 +5300,7 @@ func TestClusterCachedDataObjectStatusIsNullForAnObjectWithNone(t *testing.T) {
 
 	query := func(t *testing.T) map[string]any {
 		resp := openSSESubscription(t, srv.URL, "", `subscription { clusterCachedDataObjectCollectionWatch(id: "`+string(id)+
-			`", cacheID: "1", apiVersion: "v1", resource: "pods") { object { status { verdict reason } } } }`)
+			`", cacheID: "1", apiVersion: "v1", resource: "deployments") { object { status { verdict reason firstSeenAt clusterAt } } } }`)
 		defer resp.Body.Close()
 		var frame struct {
 			Data struct {
@@ -5308,10 +5314,10 @@ func TestClusterCachedDataObjectStatusIsNullForAnObjectWithNone(t *testing.T) {
 		nextFrameData(t, sseEvents(t, resp), &frame)
 		return frame.Data.Watch.Object.Status
 	}
-	assert.Equal(t, map[string]any{"verdict": "Ok", "reason": "Running"}, query(t))
+	assert.Equal(t, map[string]any{"verdict": "Paused", "reason": "Paused", "firstSeenAt": "2026-11-30T11:00:00Z", "clusterAt": nil}, query(t))
 
 	svc.mu.Lock()
-	svc.dataObjects[id] = []cluster.ClusterCachedDataObject{{UID: "d", Kind: "Deployment", Name: "web"}}
+	svc.dataObjects[id] = []cluster.ClusterCachedDataObject{{UID: "c", Kind: "ConfigMap", Name: "web"}}
 	svc.mu.Unlock()
 	assert.Nil(t, query(t))
 }

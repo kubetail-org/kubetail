@@ -180,8 +180,8 @@ One SQLite file per cache behind a refcounted `Manager`. → [ADR](../../../../d
   own-query pool, whose connections are kept. Each statement compiles once per file (`ownStmts`).
   Traps: never compile on the pool inside a reading; the row limit is
   written into the wrap, never bound. → [ADR](../../../../docs/adr/2026-10-25-the-sidecars-own-mirror-statements-compile-once-per-file.md).
-- **A pod's `status_reason`, `status_verdict` and `status_changed_at` are the dashboard's** (`podstatus.go`):
-  no KubeQuery view shows them.
+- **`status_first_seen_at` is the cache's clock, `status_cluster_at` the cluster's**: never
+  combine them. No KubeQuery view shows a `status_` column.
 - **A kind's count is `kind_counts`, trigger-maintained.** `KindsIn(namespace)` counts on every
   read through an index range per kind (`TestTheNamespacedKindCountsAreServedByIndexes`).
 - The change signal is a coalesced ping, never a row delta. → [ADR](../../../../docs/adr/2026-08-26-store-change-ping-bus.md).

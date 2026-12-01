@@ -16,7 +16,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { ObjectColumn } from './common';
 import { columnsForKind, toneForKind } from './registry';
-import { cellText, objectWith, pillTone } from './testutil';
+import { cellText, objectWith } from './testutil';
 
 const core = (resource: string) => ({ apiVersion: 'v1', resource });
 const storage = (resource: string) => ({ apiVersion: 'storage.k8s.io/v1', resource });
@@ -50,7 +50,7 @@ describe('persistent volumes', () => {
     ]);
     expect(headers(columns, true)).toEqual(['Reason', 'Volume mode']);
     expect(texts(columns, pv)).toEqual([
-      'Bound',
+      '—',
       '10Gi',
       'RWO, RWOP, Custom',
       'Retain',
@@ -71,25 +71,6 @@ describe('persistent volumes', () => {
     expect(cellText(columns[4], objectWith({ spec: { claimRef: { name: 'data' } } }))).toBe('data');
   });
 
-  it('reads one being deleted as terminating, whatever its phase', () => {
-    const o = objectWith({ metadata: { deletionTimestamp: '2026-01-01T00:00:00Z' }, status: { phase: 'Bound' } });
-    expect(cellText(columns[0], o)).toBe('Terminating');
-    expect(tone(o)).toBe('pending');
-  });
-
-  it('tones each phase', () => {
-    const phases = ['Bound', 'Available', 'Released', 'Pending', 'Failed', 'Odd'];
-    expect(phases.map((phase) => tone(objectWith({ status: { phase } })))).toEqual([
-      'ok',
-      'ok',
-      'pending',
-      'pending',
-      'failing',
-      'pending',
-    ]);
-    expect(pillTone(columns[0], objectWith({ status: { phase: 'Failed' } }))).toBe('failing');
-  });
-
   it('dashes an empty body', () => {
     expect(texts(columns, {})).toEqual(columns.map(() => '—'));
     expect(tone(objectWith({}))).toBe('pending');
@@ -98,7 +79,6 @@ describe('persistent volumes', () => {
 
 describe('persistent volume claims', () => {
   const columns = columnsForKind(core('persistentvolumeclaims'));
-  const tone = toneForKind(core('persistentvolumeclaims'))!;
 
   it('draws kubectl’s columns, the request and mode hidden', () => {
     expect(headers(columns, false)).toEqual(['Status', 'Volume', 'Capacity', 'Access modes', 'Storage class']);
@@ -112,22 +92,8 @@ describe('persistent volume claims', () => {
       },
       status: { phase: 'Bound', capacity: { storage: '8Gi' }, accessModes: ['ReadWriteMany', 'ReadOnlyMany'] },
     };
-    expect(texts(columns, pvc)).toEqual(['Bound', 'pvc-1', '8Gi', 'RWX, ROX', 'fast', '5Gi', 'Block']);
+    expect(texts(columns, pvc)).toEqual(['—', 'pvc-1', '8Gi', 'RWX, ROX', 'fast', '5Gi', 'Block']);
     expect(columns[5].sortValue?.(objectWith(pvc))).toBe(5 * 2 ** 30);
-  });
-
-  it('reads one being deleted as terminating, whatever its phase', () => {
-    const o = objectWith({ metadata: { deletionTimestamp: '2026-01-01T00:00:00Z' }, status: { phase: 'Bound' } });
-    expect(cellText(columns[0], o)).toBe('Terminating');
-    expect(tone(o)).toBe('pending');
-  });
-
-  it('tones each phase', () => {
-    expect(['Bound', 'Pending', 'Lost'].map((phase) => tone(objectWith({ status: { phase } })))).toEqual([
-      'ok',
-      'pending',
-      'failing',
-    ]);
   });
 });
 
@@ -155,30 +121,14 @@ describe('storage classes', () => {
 
 describe('volume attachments', () => {
   const columns = columnsForKind(storage('volumeattachments'));
-  const tone = toneForKind(storage('volumeattachments'))!;
   const spec = { attacher: 'csi.x', nodeName: 'node-1', source: { persistentVolumeName: 'pv-1' } };
 
   it('reads the attacher, volume and node, the error hidden', () => {
     expect(headers(columns, false)).toEqual(['Status', 'Attacher', 'PV', 'Node']);
     expect(headers(columns, true)).toEqual(['Error']);
-    expect(texts(columns, { spec, status: { attached: true } })).toEqual(['Attached', 'csi.x', 'pv-1', 'node-1', '—']);
-  });
-
-  it('reads either error as failing, else attached or on its way', () => {
-    const cases = [
-      { attachError: { message: 'boom' } },
-      { attached: true, detachError: { message: 'stuck' } },
-      { attached: true },
-      {},
-    ];
-    expect(cases.map((status) => tone(objectWith({ status })))).toEqual(['failing', 'failing', 'ok', 'pending']);
-    expect(cases.map((status) => cellText(columns[0], objectWith({ status })))).toEqual([
-      'Attach failed',
-      'Detach failed',
-      'Attached',
-      'Attaching',
-    ]);
-    expect(cases.slice(0, 2).map((status) => cellText(columns[4], objectWith({ status })))).toEqual(['boom', 'stuck']);
+    expect(texts(columns, { spec, status: { attached: true } })).toEqual(['—', 'csi.x', 'pv-1', 'node-1', '—']);
+    const errors = [{ attachError: { message: 'boom' } }, { attached: true, detachError: { message: 'stuck' } }];
+    expect(errors.map((status) => cellText(columns[4], objectWith({ status })))).toEqual(['boom', 'stuck']);
   });
 });
 

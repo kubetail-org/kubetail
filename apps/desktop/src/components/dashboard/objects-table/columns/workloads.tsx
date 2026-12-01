@@ -19,7 +19,6 @@ import { ownerOf } from '@/lib/object-owner';
 
 import {
   ageColumn,
-  conditionStatus,
   countColumn,
   durationColumn,
   kind,
@@ -30,9 +29,7 @@ import {
   statusColumn,
   textColumn,
 } from './common';
-import type { KindColumn, LabelSelector, Status } from './common';
-
-type Conditions = { type?: string; status?: string; reason?: string }[];
+import type { KindColumn, LabelSelector } from './common';
 
 type PodTemplate = {
   metadata?: { labels?: Record<string, string> };
@@ -54,50 +51,20 @@ function templateColumns<T>(
   ];
 }
 
-// A set of replicas converging on a desired count: ready once all are, scaled to zero when
-// none are wanted.
-function replicaStatus(desired: number, ready: number, { failed = false, zeroLabel = 'Scaled to zero' } = {}): Status {
-  if (failed) return { label: 'Failed', tone: 'failing' };
-  if (desired === 0) return { label: zeroLabel, tone: 'ok' };
-  if (ready >= desired) return { label: 'Ready', tone: 'ok' };
-  return { label: 'Not ready', tone: 'pending' };
-}
-
 // ---- Deployment
 
 type DeploymentBody = {
-  metadata?: { generation?: number };
-  spec?: { replicas?: number; paused?: boolean; selector?: LabelSelector; template?: PodTemplate };
+  spec?: { replicas?: number; selector?: LabelSelector; template?: PodTemplate };
   status?: {
-    observedGeneration?: number;
     replicas?: number;
     readyReplicas?: number;
     updatedReplicas?: number;
     availableReplicas?: number;
-    conditions?: Conditions;
   };
 };
 
-// `kubectl rollout status`'s reading. Until the controller has seen the current spec, the
-// status describes the one before, an earlier rollout's failure included. Failed is what
-// kubectl gives up on. Done is every desired replica updated, no old one left, and every
-// updated one available: `availableReplicas` alone also counts the old pods.
-function deploymentStatus(b: DeploymentBody): Status {
-  const s = b.status ?? {};
-  if ((s.observedGeneration ?? 0) < (b.metadata?.generation ?? 0)) return { label: 'Progressing', tone: 'pending' };
-  const conditions = s.conditions;
-  const stalled = conditions?.some((c) => c.type === 'Progressing' && c.status === 'False');
-  if (stalled || conditionStatus(conditions, 'ReplicaFailure') === 'True') return { label: 'Failed', tone: 'failing' };
-  const desired = b.spec?.replicas ?? 0;
-  if (b.spec?.paused) return { label: 'Paused', tone: 'pending' };
-  if (desired === 0) return { label: 'Scaled to zero', tone: 'ok' };
-  const updated = s.updatedReplicas ?? 0;
-  const done = updated >= desired && (s.replicas ?? 0) <= updated && (s.availableReplicas ?? 0) >= updated;
-  return done ? { label: 'Available', tone: 'ok' } : { label: 'Progressing', tone: 'pending' };
-}
-
 const deploymentColumns: KindColumn<DeploymentBody>[] = [
-  statusColumn('Status', 120, deploymentStatus),
+  statusColumn('Status', 120),
   readyColumn('Ready', (b) => ({ ready: b.status?.readyReplicas ?? 0, total: b.spec?.replicas ?? 0 })),
   countColumn('Up-to-date', 96, (b) => b.status?.updatedReplicas ?? 0),
   countColumn('Available', 88, (b) => b.status?.availableReplicas ?? 0),
@@ -114,10 +81,8 @@ type StatefulSetBody = {
   status?: { readyReplicas?: number; currentReplicas?: number; updatedReplicas?: number };
 };
 
-const statefulSetStatus = (b: StatefulSetBody) => replicaStatus(b.spec?.replicas ?? 0, b.status?.readyReplicas ?? 0);
-
 const statefulSetColumns: KindColumn<StatefulSetBody>[] = [
-  statusColumn('Status', 120, statefulSetStatus),
+  statusColumn('Status', 120),
   readyColumn('Ready', (b) => ({ ready: b.status?.readyReplicas ?? 0, total: b.spec?.replicas ?? 0 })),
   ...templateColumns<StatefulSetBody>((b) => b.spec?.template),
   textColumn('Service', 144, (b) => b.spec?.serviceName, { hidden: true }),
@@ -137,11 +102,8 @@ type DaemonSetBody = {
   };
 };
 
-const daemonSetStatus = (b: DaemonSetBody) =>
-  replicaStatus(b.status?.desiredNumberScheduled ?? 0, b.status?.numberReady ?? 0, { zeroLabel: 'No nodes' });
-
 const daemonSetColumns: KindColumn<DaemonSetBody>[] = [
-  statusColumn('Status', 120, daemonSetStatus),
+  statusColumn('Status', 120),
   countColumn('Desired', 80, (b) => b.status?.desiredNumberScheduled ?? 0),
   countColumn('Current', 80, (b) => b.status?.currentNumberScheduled ?? 0),
   countColumn('Ready', 72, (b) => b.status?.numberReady ?? 0),
@@ -160,18 +122,12 @@ const daemonSetColumns: KindColumn<DaemonSetBody>[] = [
 
 type ReplicasBody = {
   spec?: { replicas?: number; selector?: unknown; template?: PodTemplate };
-  status?: { replicas?: number; readyReplicas?: number; conditions?: Conditions };
+  status?: { replicas?: number; readyReplicas?: number };
 };
-
-// ReplicaFailure is the controller failing to create pods, such as over a quota.
-function replicasStatus(b: ReplicasBody): Status {
-  const failed = conditionStatus(b.status?.conditions, 'ReplicaFailure') === 'True';
-  return replicaStatus(b.spec?.replicas ?? 0, b.status?.readyReplicas ?? 0, { failed });
-}
 
 function replicasColumns(selector: (s: unknown) => string | undefined): KindColumn<ReplicasBody>[] {
   return [
-    statusColumn('Status', 120, replicasStatus),
+    statusColumn('Status', 120),
     countColumn('Desired', 80, (b) => b.spec?.replicas ?? 0),
     countColumn('Current', 80, (b) => b.status?.replicas ?? 0),
     countColumn('Ready', 72, (b) => b.status?.readyReplicas ?? 0),
@@ -185,7 +141,6 @@ function replicasColumns(selector: (s: unknown) => string | undefined): KindColu
 // ---- Job
 
 type JobBody = {
-  metadata?: { deletionTimestamp?: string };
   spec?: { completions?: number; parallelism?: number; selector?: LabelSelector; template?: PodTemplate };
   status?: {
     succeeded?: number;
@@ -193,22 +148,8 @@ type JobBody = {
     active?: number;
     startTime?: string;
     completionTime?: string;
-    conditions?: Conditions;
   };
 };
-
-// kubectl's order: a finished job's condition wins over its deletion, which wins over the
-// conditions a job holds on its way to finishing.
-function jobStatus(b: JobBody): Status {
-  const is = (type: string) => conditionStatus(b.status?.conditions, type) === 'True';
-  if (is('Complete')) return { label: 'Complete', tone: 'ok' };
-  if (is('Failed')) return { label: 'Failed', tone: 'failing' };
-  if (b.metadata?.deletionTimestamp) return { label: 'Terminating', tone: 'pending' };
-  if (is('FailureTarget')) return { label: 'FailureTarget', tone: 'failing' };
-  if (is('SuccessCriteriaMet')) return { label: 'SuccessCriteriaMet', tone: 'ok' };
-  if (is('Suspended')) return { label: 'Suspended', tone: 'pending' };
-  return { label: 'Running', tone: 'pending' };
-}
 
 // kubectl's: `succeeded/completions`, and a work queue's `succeeded/1 of parallelism`.
 function jobCompletions(b: JobBody): string {
@@ -233,7 +174,7 @@ function jobDurationSeconds(b: JobBody): number | undefined {
 const jobDuration = durationColumn('Duration', 88, jobDurationSeconds);
 
 const jobColumns: KindColumn<JobBody>[] = [
-  statusColumn('Status', 136, jobStatus),
+  statusColumn('Status', 136),
   {
     key: 'Completions',
     header: 'Completions',
@@ -273,6 +214,7 @@ type CronJobBody = {
 };
 
 const cronJobColumns: KindColumn<CronJobBody>[] = [
+  statusColumn('Status', 112),
   textColumn('Schedule', 128, (b) => b.spec?.schedule, { mono: true }),
   textColumn('Suspend', 80, (b) => (b.spec?.suspend ? 'True' : 'False')),
   countColumn('Active', 72, (b) => b.status?.active?.length ?? 0),
