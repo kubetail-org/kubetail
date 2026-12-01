@@ -626,7 +626,7 @@ func processesOf(token string) map[int]string {
 func startSleeping(t *testing.T, s *Sandbox, token string) *exec.Cmd {
 	t.Helper()
 	r := withNet(t, shRun(t, "sleep 3600; echo woke", token))
-	cmd := command(t, s, context.Background(), r.on(s))
+	cmd := command(t, s, context.Background(), r.on(t, s))
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	require.NoError(t, cmd.Start())
 	t.Cleanup(func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); _ = cmd.Wait() })
@@ -909,7 +909,7 @@ func TestARunWithTheInternetEndsWithTheLifeline(t *testing.T) {
 	t.Parallel()
 
 	s := networked(t)
-	cmd := command(t, s, t.Context(), withNet(t, shRun(t, "sleep 1000 & echo up; wait")).on(s))
+	cmd := command(t, s, t.Context(), withNet(t, shRun(t, "sleep 1000 & echo up; wait")).on(t, s))
 
 	requireEndsWithTheLifeline(t, cmd, s)
 }

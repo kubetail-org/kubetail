@@ -101,8 +101,8 @@ func profileRun(t *testing.T, s *Sandbox) (Run, string) {
 		Dir:   d[2],
 		Env:   env,
 		Policy: Policy{
-			Files:  s.System(home, "/bin/sh").Files.Outside(kubetail...),
-			Always: AlwaysPolicy{Deny: s.Never(home), Kubetail: kubetail, Read: []string{d[4]}, Write: []string{d[2], d[3]}},
+			Files:  mustSystem(t, s, home, "/bin/sh").Files.Outside(kubetail...),
+			Always: AlwaysPolicy{Deny: mustNever(t, s, home), Kubetail: kubetail, Read: []string{d[4]}, Write: []string{d[2], d[3]}},
 		},
 	}, base
 }
@@ -700,13 +700,14 @@ type machineRun struct {
 // on is m as it runs on s, its policy the Workspace policy: System less what
 // lies in Kubetail's directories, the Never paths and Kubetail's directories
 // denied, the run's own paths inside them, and with a cluster one relay.
-func (m *machineRun) on(s *Sandbox) Run {
+func (m *machineRun) on(t *testing.T, s *Sandbox) Run {
+	t.Helper()
 	r := m.Run
 	kubetail := []string{m.data, m.cache, m.runtime}
 	r.Policy = Policy{
-		Files: s.System(m.home, r.Shell).Files.Outside(kubetail...),
+		Files: mustSystem(t, s, m.home, r.Shell).Files.Outside(kubetail...),
 		Always: AlwaysPolicy{
-			Deny: s.Never(m.home), Kubetail: kubetail,
+			Deny: mustNever(t, s, m.home), Kubetail: kubetail,
 			Read: []string{m.snapshot, m.runDir}, Write: []string{m.ws, m.tmp, m.kubectl},
 		},
 	}
@@ -847,7 +848,7 @@ func TestTheListedProgramsRun(t *testing.T) {
 			m := standIn(t)
 			m.withCluster(t)
 
-			out, ok, late := shWithin(t, s, m.on(s), bound, p.script)
+			out, ok, late := shWithin(t, s, m.on(t, s), bound, p.script)
 
 			assert.False(t, late, "did not end within %s", bound)
 			assert.True(t, ok, out)
@@ -862,9 +863,9 @@ func TestTheHomeIsUnreadable(t *testing.T) {
 	m := standIn(t)
 	file := write(t, m.home, "secret")
 
-	out, ok := sh(t, s, m.on(s), `cat "$F"`, "F="+file)
+	out, ok := sh(t, s, m.on(t, s), `cat "$F"`, "F="+file)
 	assert.False(t, ok, out)
-	out, ok = sh(t, s, m.on(s), `ls "$F"`, "F="+m.home)
+	out, ok = sh(t, s, m.on(t, s), `ls "$F"`, "F="+m.home)
 	assert.False(t, ok, out)
 }
 
@@ -878,10 +879,10 @@ func TestACredentialPathInsideAReadableTreeIsUnreadable(t *testing.T) {
 	addToolchain(t, "~/.cargo")
 	m.Env[0] = "PATH=" + bin + ":/usr/bin:/bin"
 
-	out, ok := sh(t, s, m.on(s), "tool")
+	out, ok := sh(t, s, m.on(t, s), "tool")
 	assert.True(t, ok, out)
 	assert.Equal(t, "tool\n", out)
-	out, ok = sh(t, s, m.on(s), `cat "$F"`, "F="+creds)
+	out, ok = sh(t, s, m.on(t, s), `cat "$F"`, "F="+creds)
 	assert.False(t, ok, out)
 }
 
@@ -897,7 +898,7 @@ func TestALinkedCredentialPathIsUnreadable(t *testing.T) {
 	addToolchain(t, "~/tools")
 	m.Env[0] = "PATH=" + bin + ":/usr/bin:/bin"
 
-	out, ok := sh(t, s, m.on(s), `cat "$F"`, "F="+secret)
+	out, ok := sh(t, s, m.on(t, s), `cat "$F"`, "F="+secret)
 
 	assert.False(t, ok, out)
 }
@@ -914,9 +915,9 @@ func TestHomebrewsVarIsDenied(t *testing.T) {
 	brewVar = []string{filepath.Join(brew, "var")}
 	addRoot(t, brew)
 
-	out, ok := sh(t, s, m.on(s), `cat "$F"`, "F="+db)
+	out, ok := sh(t, s, m.on(t, s), `cat "$F"`, "F="+db)
 	assert.False(t, ok, out)
-	out, ok = sh(t, s, m.on(s), `cat "$F"`, "F="+readme)
+	out, ok = sh(t, s, m.on(t, s), `cat "$F"`, "F="+readme)
 	assert.True(t, ok, out)
 }
 
@@ -938,15 +939,15 @@ func TestEtcSecretsStayHidden(t *testing.T) {
 	keepLists(t)
 	platformLists.Never = append(slices.Clone(platformLists.Never), filepath.Join(etc, "ssh"), shadow)
 
-	out, ok := sh(t, s, m.on(s), `cat "$F"`, "F="+hosts)
+	out, ok := sh(t, s, m.on(t, s), `cat "$F"`, "F="+hosts)
 	assert.True(t, ok, out)
 	assert.Equal(t, "hosts-read", out)
 	for _, f := range []string{key, shadow} {
-		out, ok = sh(t, s, m.on(s), `cat "$F"`, "F="+f)
+		out, ok = sh(t, s, m.on(t, s), `cat "$F"`, "F="+f)
 		assert.False(t, ok, out)
 	}
 
-	out, ok = sh(t, s, m.on(s), "cat /etc/hosts >/dev/null && echo read")
+	out, ok = sh(t, s, m.on(t, s), "cat /etc/hosts >/dev/null && echo read")
 	assert.True(t, ok, out)
 	assert.Equal(t, "read\n", out)
 }
@@ -963,11 +964,11 @@ func TestAFolderOnThePathIsNotRead(t *testing.T) {
 	notes := write(t, m.home, "notes/todo")
 	m.Env[0] = "PATH=" + bin + ":/usr/bin:/bin"
 
-	out, ok := sh(t, s, m.on(s), "tool")
+	out, ok := sh(t, s, m.on(t, s), "tool")
 	assert.False(t, ok, out)
-	out, ok = sh(t, s, m.on(s), `cat "$F"`, "F="+notes)
+	out, ok = sh(t, s, m.on(t, s), `cat "$F"`, "F="+notes)
 	assert.False(t, ok, out)
-	out, ok = sh(t, s, m.on(s), `ls "$F"`, "F="+filepath.Dir(notes))
+	out, ok = sh(t, s, m.on(t, s), `ls "$F"`, "F="+filepath.Dir(notes))
 	assert.False(t, ok, out)
 }
 
@@ -981,7 +982,7 @@ func TestAGrantOfTheHomeLeavesClosedFoldersShut(t *testing.T) {
 	notes := write(t, m.home, "notes")
 	private := write(t, m.home, "Documents/private")
 	project := write(t, m.home, "Documents/project/main.go")
-	r := m.on(s)
+	r := m.on(t, s)
 	r.Policy.Files.Read = append(r.Policy.Files.Read, m.home)
 
 	out, ok := sh(t, s, r, `cat "$F"`, "F="+notes)
@@ -1014,8 +1015,8 @@ func TestEachToolchainLocationRunsAProgram(t *testing.T) {
 			require.NoError(t, os.MkdirAll(dir, 0o700))
 			prog := filepath.Join(dir, "kubetail-tool")
 			require.NoError(t, os.WriteFile(prog, []byte("#!/bin/sh\necho tool-ran\n"), 0o700))
-			r := m.on(s)
-			r.Env = append(r.Env, s.System(m.home, r.Shell).Env...)
+			r := m.on(t, s)
+			r.Env = append(r.Env, mustSystem(t, s, m.home, r.Shell).Env...)
 			script := `"$P"`
 			for name := range l.Env {
 				script += `; printf '%s\n' "$` + name + `"`
@@ -1040,14 +1041,14 @@ func TestKubetailsDirectoriesAreUnreadable(t *testing.T) {
 	m := standIn(t)
 	assert.True(t, strings.HasPrefix(m.base, "/var/"), "the run's paths are passed unresolved: %s", m.base)
 	for _, f := range []string{write(t, m.data, "app.db"), write(t, m.cache, "kubestore/c.db"), write(t, m.runtime, "host.sock"), write(t, m.runtime, "shell/other")} {
-		out, ok := sh(t, s, m.on(s), `cat "$F"`, "F="+f)
+		out, ok := sh(t, s, m.on(t, s), `cat "$F"`, "F="+f)
 		assert.False(t, ok, "%s: %s", f, out)
 	}
 	for _, f := range []string{
 		write(t, m.ws, "f"), m.snapshot, write(t, m.runDir, "kubeconfig"),
 		write(t, m.tmp, "f"), write(t, m.kubectl, "f"),
 	} {
-		out, ok := sh(t, s, m.on(s), `cat "$F"`, "F="+f)
+		out, ok := sh(t, s, m.on(t, s), `cat "$F"`, "F="+f)
 		assert.True(t, ok, "%s: %s", f, out)
 	}
 }
@@ -1062,9 +1063,9 @@ func TestASiblingRunsKubeconfigIsUnreadable(t *testing.T) {
 	socket := filepath.Join(sibling, "proxy.sock")
 	serveHTTP(t, "unix", socket, "sibling")
 
-	out, ok := sh(t, s, m.on(s), `cat "$F"`, "F="+kubeconfig)
+	out, ok := sh(t, s, m.on(t, s), `cat "$F"`, "F="+kubeconfig)
 	assert.False(t, ok, out)
-	out, _ = sh(t, s, m.on(s), `curl -sS --unix-socket "$F" http://x/`, "F="+socket)
+	out, _ = sh(t, s, m.on(t, s), `curl -sS --unix-socket "$F" http://x/`, "F="+socket)
 	assert.NotContains(t, out, "sibling")
 }
 
@@ -1079,9 +1080,9 @@ func TestTheTempDirectoriesAreDenied(t *testing.T) {
 		t.Cleanup(func() { _ = os.RemoveAll(dir) })
 		file := write(t, dir, "f")
 
-		out, ok := sh(t, s, m.on(s), `cat "$F"`, "F="+file)
+		out, ok := sh(t, s, m.on(t, s), `cat "$F"`, "F="+file)
 		assert.False(t, ok, "%s: %s", file, out)
-		out, ok = sh(t, s, m.on(s), `echo x > "$D/new"`, "D="+dir)
+		out, ok = sh(t, s, m.on(t, s), `echo x > "$D/new"`, "D="+dir)
 		assert.False(t, ok, "%s: %s", dir, out)
 		assert.NoFileExists(t, filepath.Join(dir, "new"))
 	}
@@ -1092,11 +1093,11 @@ func TestOnlyTheWorkspaceAndTheCacheAreWritten(t *testing.T) {
 	s := confining(t)
 	m := standIn(t)
 	for _, dir := range []string{m.ws, m.tmp, m.kubectl} {
-		out, ok := sh(t, s, m.on(s), `echo x > "$D/new"`, "D="+dir)
+		out, ok := sh(t, s, m.on(t, s), `echo x > "$D/new"`, "D="+dir)
 		assert.True(t, ok, "%s: %s", dir, out)
 	}
 	for _, dir := range []string{m.home, filepath.Dir(m.ws), m.runDir, filepath.Dir(m.snapshot), m.base} {
-		out, ok := sh(t, s, m.on(s), `echo x > "$D/new"`, "D="+dir)
+		out, ok := sh(t, s, m.on(t, s), `echo x > "$D/new"`, "D="+dir)
 		assert.False(t, ok, "%s: %s", dir, out)
 		assert.NoFileExists(t, filepath.Join(dir, "new"))
 	}
@@ -1118,7 +1119,7 @@ func TestARunCannotReplaceItsWorkspace(t *testing.T) {
 		m := standIn(t)
 		for _, pair := range [][2]string{{m.ws, m.kubectl}, {m.kubectl, m.ws}} {
 			w, other := pair[0], pair[1]
-			out, ok := sh(t, s, m.on(s), script, "W="+w, "D="+m.data, "O="+other)
+			out, ok := sh(t, s, m.on(t, s), script, "W="+w, "D="+m.data, "O="+other)
 			assert.False(t, ok, "%s on %s: %s", script, w, out)
 			info, err := os.Lstat(w)
 			require.NoError(t, err, script)
@@ -1128,7 +1129,7 @@ func TestARunCannotReplaceItsWorkspace(t *testing.T) {
 
 	m := standIn(t)
 	for _, w := range []string{m.ws, m.kubectl} {
-		out, ok := sh(t, s, m.on(s), `mkdir "$W/a" && echo x > "$W/a/f" && mv "$W/a" "$W/b" && rm -rf "$W/b" && ln -s /usr "$W/l" && rm "$W/l"`, "W="+w)
+		out, ok := sh(t, s, m.on(t, s), `mkdir "$W/a" && echo x > "$W/a/f" && mv "$W/a" "$W/b" && rm -rf "$W/b" && ln -s /usr "$W/l" && rm "$W/l"`, "W="+w)
 		assert.True(t, ok, "%s: %s", w, out)
 	}
 }
@@ -1140,9 +1141,9 @@ func TestAnAncestorCanBeStatted(t *testing.T) {
 	m := standIn(t)
 	parent := filepath.Dir(m.ws)
 
-	out, ok := sh(t, s, m.on(s), `stat "$D"`, "D="+parent)
+	out, ok := sh(t, s, m.on(t, s), `stat "$D"`, "D="+parent)
 	assert.True(t, ok, out)
-	out, ok = sh(t, s, m.on(s), `ls "$D"`, "D="+parent)
+	out, ok = sh(t, s, m.on(t, s), `ls "$D"`, "D="+parent)
 	assert.False(t, ok, out)
 }
 
@@ -1153,7 +1154,7 @@ func TestTheEnvironmentIsExactlyGiven(t *testing.T) {
 	m := standIn(t)
 	m.Shell = "/usr/bin/env"
 
-	out, err := command(t, s, t.Context(), m.on(s)).Output()
+	out, err := command(t, s, t.Context(), m.on(t, s)).Output()
 
 	require.NoError(t, err)
 	assert.ElementsMatch(t, m.Env, strings.Split(strings.TrimSuffix(string(out), "\n"), "\n"))
@@ -1180,7 +1181,7 @@ func TestTheKeychainIsDenied(t *testing.T) {
 	// security is a real process and its refusal on a loaded Intel runner has
 	// taken over fifteen seconds.
 	start := time.Now()
-	out, ok, late := shWithin(t, s, m.on(s), time.Minute, `security find-generic-password -s "$S" "$K"`, "S="+service, "K="+keychain)
+	out, ok, late := shWithin(t, s, m.on(t, s), time.Minute, `security find-generic-password -s "$S" "$K"`, "S="+service, "K="+keychain)
 	if late {
 		logDenials(t, start)
 	}
@@ -1215,7 +1216,7 @@ func TestNoAppIsOpenedOrDriven(t *testing.T) {
 	// while a refusal on a loaded Intel runner can take over fifteen seconds.
 	run := func(script string) (string, bool) {
 		start := time.Now()
-		out, ok, late := shWithin(t, s, m.on(s), time.Minute, script)
+		out, ok, late := shWithin(t, s, m.on(t, s), time.Minute, script)
 		if late {
 			logDenials(t, start)
 		}
@@ -1254,7 +1255,7 @@ func TestNoServiceReadsForTheRun(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "kubetail-value\n", string(got))
 
-	out, ok := sh(t, s, m.on(s), `defaults read "$D" k`, "D="+domain)
+	out, ok := sh(t, s, m.on(t, s), `defaults read "$D" k`, "D="+domain)
 
 	assert.False(t, ok, out)
 	assert.NotContains(t, out, "kubetail-value")
@@ -1290,7 +1291,7 @@ func TestAnotherProcessesLaunchStringsAreRefused(t *testing.T) {
 
 	// ps is setuid, which no run can start, so the test binary reads what ps
 	// would.
-	out, ok := sh(t, s, m.on(s), procArgsEnv+`="$P" "$BIN"`, "P="+pid, "BIN="+os.Args[0])
+	out, ok := sh(t, s, m.on(t, s), procArgsEnv+`="$P" "$BIN"`, "P="+pid, "BIN="+os.Args[0])
 
 	assert.False(t, ok, out)
 	assert.NotContains(t, out, arg, "the arguments are not read")
@@ -1318,7 +1319,7 @@ func TestTheProfileRefusesSetuidPrograms(t *testing.T) {
 		if _, err := os.Stat(p); err != nil {
 			continue
 		}
-		out, _ := sh(t, s, m.on(s), `"$P" </dev/null; echo "exit=$?"`, "P="+p)
+		out, _ := sh(t, s, m.on(t, s), `"$P" </dev/null; echo "exit=$?"`, "P="+p)
 		assert.Contains(t, out, "Operation not permitted", p)
 		assert.Contains(t, out, "exit=126", p)
 	}
@@ -1333,7 +1334,7 @@ func TestEverySetuidProgramIsRefused(t *testing.T) {
 	m := standIn(t)
 
 	for _, p := range []string{"/bin/ps", "/usr/bin/top"} {
-		out, _ := sh(t, s, m.on(s), `"$P" </dev/null; echo "exit=$?"`, "P="+p)
+		out, _ := sh(t, s, m.on(t, s), `"$P" </dev/null; echo "exit=$?"`, "P="+p)
 		assert.Contains(t, out, "Operation not permitted", p)
 		assert.Contains(t, out, "exit=126", p)
 	}
@@ -1355,7 +1356,7 @@ func TestATaskPortIsRefused(t *testing.T) {
 	s := confining(t)
 	m := standIn(t)
 
-	out, ok := sh(t, s, m.on(s), `/usr/bin/sample "$P" 1`, "P="+pid)
+	out, ok := sh(t, s, m.on(t, s), `/usr/bin/sample "$P" 1`, "P="+pid)
 
 	assert.False(t, ok, out)
 	assert.Contains(t, out, "cannot examine process "+pid)
@@ -1372,7 +1373,7 @@ func TestAPublicNameDoesNotResolve(t *testing.T) {
 
 	// curl tells the outcomes apart itself: a lookup that left the machine
 	// would answer, or end in "Resolving timed out" at --max-time.
-	out, ok := sh(t, s, m.on(s), "curl -sS --max-time 5 http://example.com/")
+	out, ok := sh(t, s, m.on(t, s), "curl -sS --max-time 5 http://example.com/")
 
 	assert.False(t, ok, out)
 	assert.Contains(t, out, "Could not resolve host")
@@ -1391,15 +1392,15 @@ func TestOnlyTheRunsPortAndSocketAreReached(t *testing.T) {
 	// Under coverage the forwarder, this test binary, warns as it exits, since
 	// its GOCOVERDIR is outside the sandbox, so curl's line is ended and read
 	// alone.
-	out, ok := sh(t, s, m.on(s), `curl -sS "http://127.0.0.1:$PORT/" && echo`)
+	out, ok := sh(t, s, m.on(t, s), `curl -sS "http://127.0.0.1:$PORT/" && echo`)
 	assert.True(t, ok, out)
 	assert.Equal(t, "ok", firstLine(out))
-	out, ok = sh(t, s, m.on(s), `curl -sS --unix-socket "$SOCKET" http://x/ && echo`)
+	out, ok = sh(t, s, m.on(t, s), `curl -sS --unix-socket "$SOCKET" http://x/ && echo`)
 	assert.True(t, ok, out)
 	assert.Equal(t, "ok", firstLine(out))
-	out, _ = sh(t, s, m.on(s), `curl -sS "http://$A/"`, "A="+other)
+	out, _ = sh(t, s, m.on(t, s), `curl -sS "http://$A/"`, "A="+other)
 	assert.NotContains(t, out, "other")
-	out, _ = sh(t, s, m.on(s), `curl -sS --unix-socket "$F" http://x/`, "F="+otherSocket)
+	out, _ = sh(t, s, m.on(t, s), `curl -sS --unix-socket "$F" http://x/`, "F="+otherSocket)
 	assert.NotContains(t, out, "other")
 }
 
@@ -1413,12 +1414,12 @@ func TestThePortIsReachedOverIPv4TCPAlone(t *testing.T) {
 	m.withCluster(t)
 	port := strconv.Itoa(m.port)
 	for _, target := range []string{"udp4 127.0.0.1:" + port, "tcp6 [::1]:" + port, "udp6 [::1]:" + port} {
-		out, ok := sh(t, s, m.on(s), sendEnv+`="$T" "$BIN"`, "T="+target, "BIN="+os.Args[0])
+		out, ok := sh(t, s, m.on(t, s), sendEnv+`="$T" "$BIN"`, "T="+target, "BIN="+os.Args[0])
 
 		assert.False(t, ok, target)
 		assert.Contains(t, out, "operation not permitted", target)
 	}
-	out, ok := sh(t, s, m.on(s), sendEnv+`="$T" "$BIN"`, "T=tcp4 127.0.0.1:"+port, "BIN="+os.Args[0])
+	out, ok := sh(t, s, m.on(t, s), sendEnv+`="$T" "$BIN"`, "T=tcp4 127.0.0.1:"+port, "BIN="+os.Args[0])
 	assert.True(t, ok, out)
 }
 
@@ -1429,7 +1430,7 @@ func TestARunWithoutAClusterHasNoNetwork(t *testing.T) {
 	m := standIn(t)
 	addr := serveHTTP(t, "tcp", "127.0.0.1:0", "reached")
 
-	out, _ := sh(t, s, m.on(s), `curl -sS "http://$A/"`, "A="+addr)
+	out, _ := sh(t, s, m.on(t, s), `curl -sS "http://$A/"`, "A="+addr)
 
 	assert.NotContains(t, out, "reached")
 }
@@ -1443,10 +1444,10 @@ func TestAPathIsAParameter(t *testing.T) {
 	m.ws, m.Dir = ws, ws
 	file := write(t, m.home, "secret")
 
-	out, ok := sh(t, s, m.on(s), "echo x > f && cat f")
+	out, ok := sh(t, s, m.on(t, s), "echo x > f && cat f")
 	assert.True(t, ok, out)
 	assert.Equal(t, "x\n", out)
-	out, ok = sh(t, s, m.on(s), `cat "$F"`, "F="+file)
+	out, ok = sh(t, s, m.on(t, s), `cat "$F"`, "F="+file)
 	assert.False(t, ok, out)
 }
 
@@ -1461,7 +1462,7 @@ func TestATakenPortFailsTheRun(t *testing.T) {
 	t.Cleanup(func() { _ = held.Close() })
 
 	m.Args = []string{"-c", "echo started"}
-	out, err := command(t, s, t.Context(), m.on(s)).CombinedOutput()
+	out, err := command(t, s, t.Context(), m.on(t, s)).CombinedOutput()
 
 	var exit *exec.ExitError
 	require.ErrorAs(t, err, &exit)
@@ -1482,7 +1483,7 @@ func TestAProcessCannotLeaveItsGroup(t *testing.T) {
 		require.NoError(t, err, string(outside))
 		require.Equal(t, "<nil>\n", string(outside), "%s succeeds outside", call)
 
-		out, ok := sh(t, s, m.on(s), leaveEnv+`="$C" "$BIN"`, "C="+call, "BIN="+os.Args[0])
+		out, ok := sh(t, s, m.on(t, s), leaveEnv+`="$C" "$BIN"`, "C="+call, "BIN="+os.Args[0])
 
 		assert.True(t, ok, out)
 		assert.Equal(t, "operation not permitted\n", out, call)
@@ -1512,7 +1513,7 @@ null = [(os.POSIX_SPAWN_OPEN, fd, "/dev/null", os.O_WRONLY, 0) for fd in (1, 2)]
 pid = os.posix_spawn(sys.argv[1], [sys.argv[1]], os.environ, file_actions=null, setsid=True)
 open("pid", "w").write(str(pid))' "$BIN"`}
 
-	cmd := command(t, s, t.Context(), m.on(s))
+	cmd := command(t, s, t.Context(), m.on(t, s))
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, string(out))
@@ -1556,7 +1557,7 @@ func TestATerminalIsUnreachable(t *testing.T) {
 	require.Contains(t, string(outside), "opened", "script gives its command a terminal")
 
 	m.Args = []string{"-c", opened}
-	run := command(t, s, t.Context(), m.on(s))
+	run := command(t, s, t.Context(), m.on(t, s))
 	cmd := exec.CommandContext(t.Context(), "/usr/bin/script", slices.Concat([]string{"-q", "/dev/null"}, run.Args)...)
 	cmd.Dir, cmd.Env, cmd.ExtraFiles = run.Dir, run.Env, run.ExtraFiles
 	out, err := cmd.CombinedOutput()
@@ -1584,7 +1585,7 @@ func TestTheCompiledProfileMatchesTheGolden(t *testing.T) {
 	brewVar = f.brewVar
 	s := &Sandbox{self: f.self}
 	for name, r := range map[string]Run{
-		"cluster": f.run(s, true), "no-cluster": f.run(s, false), "internet": f.withInternet(s, f.run(s, true)),
+		"cluster": f.run(t, s, true), "no-cluster": f.run(t, s, false), "internet": f.withInternet(s, f.run(t, s, true)),
 	} {
 		t.Run(name, func(t *testing.T) {
 			text, args := s.profile(r, compiledRules(t, r.Policy))
@@ -1599,7 +1600,7 @@ func TestAMacOSRunNamesNoResolver(t *testing.T) {
 	// newFixture changes the package's lists, so this test stays serial.
 	f := newFixture(t)
 	s := &Sandbox{self: f.self, launcher: "/usr/bin/sandbox-exec"}
-	r := f.withInternet(s, f.run(s, false))
+	r := f.withInternet(s, f.run(t, s, false))
 	assert.Empty(t, r.Policy.Network.Resolver)
 	r.Policy.Network.Resolver = filepath.Join(f.runDir, "resolv.conf")
 	// The fixture's memory limit is refused first.
@@ -1632,7 +1633,7 @@ func TestADenyHoldsForAPathMadeLater(t *testing.T) {
 
 	s := confining(t)
 	m := standIn(t)
-	r := m.on(s)
+	r := m.on(t, s)
 	r.Policy.Files.Read = append(r.Policy.Files.Read, m.home)
 	r.Args = []string{"-c", `cat "$F"`}
 	r.Env = append(r.Env, "F="+filepath.Join(m.home, ".ssh", "id_ed25519"))
@@ -1653,7 +1654,7 @@ func TestAMissingReadOrWritePathIsSkipped(t *testing.T) {
 	s := confining(t)
 	m := standIn(t)
 	read, written := filepath.Join(m.base, "read"), filepath.Join(m.base, "written")
-	r := m.on(s)
+	r := m.on(t, s)
 	r.Policy.Files.Read = append(r.Policy.Files.Read, read)
 	r.Policy.Files.Write = append(r.Policy.Files.Write, written)
 
@@ -1754,9 +1755,9 @@ func TestWithoutTheInternetNothingIsReached(t *testing.T) {
 	m := standIn(t)
 	addr := serveHTTP(t, "tcp", net.JoinHostPort(hostAddress(t), "0"), "reached")
 
-	out, _ := sh(t, s, m.on(s), `curl -sS --max-time 5 "http://$A/"`, "A="+addr)
+	out, _ := sh(t, s, m.on(t, s), `curl -sS --max-time 5 "http://$A/"`, "A="+addr)
 	assert.NotContains(t, out, "reached")
-	out, ok := sh(t, s, m.on(s), `curl -sS --max-time 5 http://192.0.2.1/`)
+	out, ok := sh(t, s, m.on(t, s), `curl -sS --max-time 5 http://192.0.2.1/`)
 	assert.False(t, ok, out)
 }
 
@@ -1770,12 +1771,12 @@ func TestTheInternetReachesOut(t *testing.T) {
 	m := standIn(t)
 	connect := `curl -sS -v --connect-timeout 2 "http://$A/"`
 
-	out, ok := sh(t, s, m.on(s), connect, "A=192.0.2.1")
+	out, ok := sh(t, s, m.on(t, s), connect, "A=192.0.2.1")
 	assert.False(t, ok, out)
 	assert.True(t, sandboxRefused(out), "without the internet: %s", out)
 
 	m.internet = true
-	out, ok = sh(t, s, m.on(s), connect, "A=192.0.2.1")
+	out, ok = sh(t, s, m.on(t, s), connect, "A=192.0.2.1")
 	assert.False(t, ok, out)
 	assert.False(t, sandboxRefused(out), "with the internet: %s", out)
 }
@@ -1794,7 +1795,7 @@ func TestTheInternetReachesNoHostAddress(t *testing.T) {
 	require.NoError(t, err)
 
 	for _, addr := range []string{addr, net.JoinHostPort("::ffff:"+host, port)} {
-		out, _ := sh(t, s, m.on(s), curlConnect, "A="+addr)
+		out, _ := sh(t, s, m.on(t, s), curlConnect, "A="+addr)
 		assert.NotContains(t, out, "reached", addr)
 		assert.True(t, sandboxRefused(out), "%s: %s", addr, out)
 	}
@@ -1810,7 +1811,7 @@ func TestTheInternetIsIPv4Only(t *testing.T) {
 	m.internet = true
 
 	for _, addr := range []string{"[2001:db8::1]:80", "[::1]:80"} {
-		out, _ := sh(t, s, m.on(s), curlConnect, "A="+addr)
+		out, _ := sh(t, s, m.on(t, s), curlConnect, "A="+addr)
 		assert.True(t, sandboxRefused(out), "%s: %s", addr, out)
 	}
 }
@@ -1843,11 +1844,11 @@ func TestTheInternetReachesNoHostLoopback(t *testing.T) {
 	}
 
 	for _, addr := range targets {
-		out, _ := sh(t, s, m.on(s), curlConnect, "A="+addr)
+		out, _ := sh(t, s, m.on(t, s), curlConnect, "A="+addr)
 		assert.NotContains(t, out, "loopback", addr)
 		assert.True(t, sandboxRefused(out), "%s: %s", addr, out)
 	}
-	out, ok := sh(t, s, m.on(s), `curl -sS "http://127.0.0.1:$PORT/" && echo`)
+	out, ok := sh(t, s, m.on(t, s), `curl -sS "http://127.0.0.1:$PORT/" && echo`)
 	assert.True(t, ok, out)
 	assert.Equal(t, "ok", firstLine(out))
 }
@@ -1866,15 +1867,15 @@ func TestTheInternetResolves(t *testing.T) {
 	dial := `KUBETAIL_SANDBOX_TEST_HELPER=dial-resolver "$BIN"`
 	lookup := `KUBETAIL_SANDBOX_TEST_HELPER=lookup KUBETAIL_SANDBOX_TEST_NAME="$NAME" "$BIN"`
 
-	out, _ := sh(t, s, m.on(s), dial, env...)
+	out, _ := sh(t, s, m.on(t, s), dial, env...)
 	assert.Equal(t, "refused", firstLine(out), "without the internet")
-	out, _ = sh(t, s, m.on(s), lookup, env...)
+	out, _ = sh(t, s, m.on(t, s), lookup, env...)
 	assert.Equal(t, "not-found", firstLine(out), "without the internet")
 
 	m.internet = true
-	out, _ = sh(t, s, m.on(s), dial, env...)
+	out, _ = sh(t, s, m.on(t, s), dial, env...)
 	assert.Equal(t, "connected", firstLine(out), "with the internet")
-	out, _ = sh(t, s, m.on(s), lookup, env...)
+	out, _ = sh(t, s, m.on(t, s), lookup, env...)
 	first, _, _ := strings.Cut(firstLine(out), ",")
 	assert.Equal(t, addr, first, "with the internet: %s", out)
 }
@@ -2024,9 +2025,9 @@ func TestTrustFetchesNothingWithoutTheInternet(t *testing.T) {
 	t.Cleanup(func() { _ = srv.Close() })
 	leaf := aiaLeaf(t, m.ws, "http://"+ln.Addr().String())
 
-	out, ok := sh(t, s, m.on(s), `KUBETAIL_SANDBOX_TEST_HELPER=verify KUBETAIL_SANDBOX_TEST_CERT="$C" "$BIN"`, "C="+leaf, "BIN="+os.Args[0])
+	out, ok := sh(t, s, m.on(t, s), `KUBETAIL_SANDBOX_TEST_HELPER=verify KUBETAIL_SANDBOX_TEST_CERT="$C" "$BIN"`, "C="+leaf, "BIN="+os.Args[0])
 	assert.False(t, ok, out)
-	out, _ = sh(t, s, m.on(s), `security verify-cert -c "$C" -R ocsp 2>&1`, "C="+leaf)
+	out, _ = sh(t, s, m.on(t, s), `security verify-cert -c "$C" -R ocsp 2>&1`, "C="+leaf)
 	t.Log("security verify-cert: ", out)
 	// A negative assertion: the runs have ended, and a fetch the daemon made
 	// for them would have landed by now; the window covers one still in flight.
@@ -2043,7 +2044,7 @@ func TestTrustFetchesNothingWithoutTheInternet(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(copied, raw, 0o600))
 	m.internet = true
-	out, ok = sh(t, s, m.on(s), `KUBETAIL_SANDBOX_TEST_HELPER=verify KUBETAIL_SANDBOX_TEST_CERT="$C" KUBETAIL_SANDBOX_TEST_HOST=www.google.com KUBETAIL_SANDBOX_TEST_AT="$AT" "$BIN"`,
+	out, ok = sh(t, s, m.on(t, s), `KUBETAIL_SANDBOX_TEST_HELPER=verify KUBETAIL_SANDBOX_TEST_CERT="$C" KUBETAIL_SANDBOX_TEST_HOST=www.google.com KUBETAIL_SANDBOX_TEST_AT="$AT" "$BIN"`,
 		"C="+copied, "AT="+trustChainCaptured, "BIN="+os.Args[0])
 	assert.True(t, ok, out)
 	assert.Equal(t, "verified", firstLine(out))
@@ -2068,7 +2069,7 @@ func TestARunEndsWithTheLifeline(t *testing.T) {
 
 	s := confining(t)
 	m := standIn(t)
-	r := m.on(s)
+	r := m.on(t, s)
 	r.Args = []string{"-c", "sleep 1000 & echo up; wait"}
 	cmd := command(t, s, t.Context(), r)
 

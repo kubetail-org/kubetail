@@ -12,8 +12,8 @@ opener resolves `open` against it too; its `Keys` are never set on the process. 
 account record's (`accountShell`), never `$SHELL`. The environment is scrubbed and `PATH` starts at
 `DefaultPath`. **`sandboxed.go`** holds its whole sandbox policy: `In` builds it, and a failed start is a
 `Fault`, so it never runs unconfined where a sandbox exists. **`Confined`** is the Start of every
-read whose answer leaves the sandbox: no home, or a denied-always list not built in time, starts
-no shell. → [ADR: the login
+read whose answer leaves the sandbox: no home, or a denied-always list not built whole in time,
+starts no shell. → [ADR: the login
 shell runs in the sandbox](../../../docs/adr/2026-10-04-the-login-shell-runs-in-the-sandbox.md),
 [security record](../../../docs/security/2026-10-04-the-login-shell-in-the-sandbox.md).
 **`Environ`** is the one read of the whole environment, for *Import from shell* alone: `env -0`
@@ -84,8 +84,11 @@ Settings draws**, built in the same pass, never from a second list, less what co
 (`enforced`); `Files` keeps those, since the grant checks cache it. Whoever drops Kubetail's
 directories from `Files` with `Outside` drops them from `Reads` too. `FixedMount(p)` is what no
 grant may name. A stalled mount can hang building a probe's policy or a command: both are
-`bounded`, as `loginshell`'s lookup of the shell and `tools/bash`'s run folders are, all in one pool of slots; a direct `System` or `Never` is not. A test
-that strands one waits on `boundedCalls`.
+`bounded`, as `loginshell`'s lookup of the shell and `tools/bash`'s run folders are, all in one
+pool of slots; a direct `System` or `Never` is not. A test that strands one waits on
+`boundedCalls`. **A homes folder that cannot be listed is `ErrHomesUnlisted`** from `Never` and
+`System`, never a list without the other homes, and every caller refuses its run; only the
+probe's policy (`probeZones`) leaves the homes out and runs.
 → [ADR: the sandbox's zones are Kubetail's
 lists](../../../docs/adr/2026-10-02-the-sandboxs-zones-are-kubetails-lists.md),
 [path grants](../../../docs/security/2026-10-04-path-grants.md).

@@ -78,7 +78,10 @@ the function and `TestCheckFolderRefusesEachRule`).
   `PATH` as files** (`realpath.Under`, `realpath.Same`), never by text: macOS opens `/Users/ME` as
   `/Users/me`.
 - **The service holds the zones as a snapshot** taken by each `SetShellPath`, or on first use;
-  checks re-resolve its paths but never re-run the zones function. They read `PathNoWrite` for the
+  checks re-resolve its paths but never re-run the zones function. Once a read of the zones
+  answers an error, not a timeout, checks trust no snapshot an earlier read took, a running one
+  included, and take a new one, whatever order callers keep theirs in; an older snapshot never
+  replaces a newer, and `Hidden` answers the newest held. They read `PathNoWrite` for the
   `PATH`; a read that fails is an error, never a `FolderRefusal`. `SystemReads`, the groups
   Settings draws as what every run reads, runs the zones function afresh, as a run does. Every read of the zones goes through `scanZones`,
   which joins the one in flight, so a stuck mount strands one goroutine however often callers retry;

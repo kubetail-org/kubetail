@@ -105,14 +105,15 @@ func newFixture(t *testing.T) fixture {
 // run is the run Bash builds over the fixture on s, with a cluster or
 // without: its policy is the Workspace policy, with its limits on an 8-CPU
 // machine whose kernel counts the run's namespace alone.
-func (f fixture) run(s *Sandbox, cluster bool) Run {
+func (f fixture) run(t *testing.T, s *Sandbox, cluster bool) Run {
+	t.Helper()
 	kubetail := []string{f.data, f.cache, f.runtime}
 	r := Run{
 		Shell: f.shell, Args: []string{"-c", "true"}, Dir: f.workspace, Env: f.env,
 		Policy: Policy{
-			Files: s.System(f.home, f.shell).Files.Outside(kubetail...),
+			Files: mustSystem(t, s, f.home, f.shell).Files.Outside(kubetail...),
 			Always: AlwaysPolicy{
-				Deny: s.Never(f.home), Kubetail: kubetail,
+				Deny: mustNever(t, s, f.home), Kubetail: kubetail,
 				Read: []string{f.runDir}, Write: []string{f.workspace, f.tmp},
 			},
 			Limits: Limits{CPUSeconds: 4840, MemoryBytes: 16 << 30, OpenFiles: 4096, Processes: 1024},

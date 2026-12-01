@@ -58,7 +58,9 @@ func TestAHomeInAnotherCaseIsNotAnotherUsersHome(t *testing.T) {
 	otherHomesIn(t, parent)
 	s := &Sandbox{self: "/usr/bin/true"}
 
-	assert.Equal(t, []string{d[1]}, otherHomes(home))
-	assert.NotContains(t, s.Never(home), d[0])
+	homes, err := otherHomes(parent, home)
+	require.NoError(t, err)
+	assert.Equal(t, []string{d[1]}, homes)
+	assert.NotContains(t, mustNever(t, s, home), d[0])
 	require.NoError(t, s.probePolicy("/bin/sh", canonicalOf(t, t.TempDir())[0], home).Check())
 }

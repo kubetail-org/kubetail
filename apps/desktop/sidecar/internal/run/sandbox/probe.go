@@ -23,9 +23,9 @@ import (
 // its shell, its folder dir writable, and the Never paths under home denied.
 // It names no Kubetail path and no relay.
 func (s *Sandbox) probePolicy(shell, dir, home string) Policy {
-	files := s.System(home, shell).Files
+	files, deny := s.probeZones(home, shell)
 	files.Write = append(files.Write, dir)
-	return Policy{Files: files, Always: AlwaysPolicy{Deny: s.Never(home)}}
+	return Policy{Files: files, Always: AlwaysPolicy{Deny: deny}}
 }
 
 // probePolicyWithin is probePolicy, or ctx's error if ctx ends first: the

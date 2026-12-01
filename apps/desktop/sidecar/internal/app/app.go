@@ -269,8 +269,8 @@ var probeSandbox = sandbox.Probe
 // sandbox: *sandbox.Sandbox, or a test's fake.
 type sandboxer interface {
 	Command(ctx context.Context, r sandbox.Run) (*exec.Cmd, error)
-	System(home, shell string) sandbox.System
-	Never(home string) []string
+	System(home, shell string) (sandbox.System, error)
+	Never(home string) ([]string, error)
 }
 
 // newSettingsService is the user's settings and the login shell's PATH kept
@@ -287,12 +287,19 @@ func newSettingsService(store *settings.Store, sb sandboxer, shell *bash.Tool, s
 		return settings.NewService(store, nil, nil, nil, "")
 	}
 	home, _ := os.UserHomeDir()
-	zones := func() settings.Zones {
-		sys := sb.System(home, shell.Shell())
-		return settings.Zones{
-			Never: slices.Concat(sb.Never(home), kubetail.DeniedDirs), Open: sys.Files, Reads: sys.Reads.Outside(kubetail.DeniedDirs...), Home: home, NoWrite: sandbox.NoWrite(home),
-			Links: kubetail.Links,
+	zones := func() (settings.Zones, error) {
+		sys, err := sb.System(home, shell.Shell())
+		if err != nil {
+			return settings.Zones{}, err
 		}
+		never, err := sb.Never(home)
+		if err != nil {
+			return settings.Zones{}, err
+		}
+		return settings.Zones{
+			Never: slices.Concat(never, kubetail.DeniedDirs), Open: sys.Files, Reads: sys.Reads.Outside(kubetail.DeniedDirs...), Home: home, NoWrite: sandbox.NoWrite(home),
+			Links: kubetail.Links,
+		}, nil
 	}
 	return settings.NewService(store, zones, shellPathResolver(sb, kubetail.DeniedDirs, kubetail.TmpDir), filepath.SplitList(bash.DefaultPath), fault)
 }

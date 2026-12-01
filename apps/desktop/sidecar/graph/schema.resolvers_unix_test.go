@@ -48,7 +48,7 @@ func newFolderServer(t *testing.T) (*httptest.Server, string) {
 	}
 	store, err := settings.Open(appdbtest.Open(t))
 	require.NoError(t, err)
-	security := settings.NewService(store, func() settings.Zones {
+	security := settings.NewService(store, func() (settings.Zones, error) {
 		return settings.Zones{
 			Never: []string{filepath.Join(home, ".ssh")},
 			Open:  sandbox.FilePolicy{Read: []string{"/usr", filepath.Join(home, ".nvm"), "/opt/zsh"}, Deny: []string{filepath.Join(home, "Documents")}},
@@ -61,7 +61,7 @@ func newFolderServer(t *testing.T) (*httptest.Server, string) {
 				Shell: []string{"/opt/zsh"},
 			},
 			Home: home,
-		}
+		}, nil
 	}, nil, nil, "")
 	srv, _, _ := newChatServerOn(t, sandbox.State{Available: true}, security)
 	return srv, home
@@ -173,9 +173,9 @@ func TestTheGrantsNeverReadWhatEveryRunReads(t *testing.T) {
 	store, err := settings.Open(appdbtest.Open(t))
 	require.NoError(t, err)
 	var reads atomic.Int32
-	security := settings.NewService(store, func() settings.Zones {
+	security := settings.NewService(store, func() (settings.Zones, error) {
 		reads.Add(1)
-		return settings.Zones{Reads: sandbox.Reads{System: []string{"/usr"}}, Home: home}
+		return settings.Zones{Reads: sandbox.Reads{System: []string{"/usr"}}, Home: home}, nil
 	}, nil, nil, "")
 	srv, _, _ := newChatServerOn(t, sandbox.State{Available: true}, security)
 
@@ -200,9 +200,9 @@ func TestAStoredGrantOutlivesAZonesTimeout(t *testing.T) {
 	require.NoError(t, err)
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	security := settings.NewService(store, func() settings.Zones {
+	security := settings.NewService(store, func() (settings.Zones, error) {
 		<-release
-		return settings.Zones{}
+		return settings.Zones{}, nil
 	}, nil, nil, "")
 	srv, _, _ := newChatServerOn(t, sandbox.State{Available: true}, security)
 	require.NoError(t, store.GrantFolder(t.Context(), "/home/me/code", false))
@@ -380,7 +380,7 @@ func TestSandboxFoldersFailWithTheirRead(t *testing.T) {
 	home := testutil.GrantableDir(t)
 	store, err := settings.Open(appdbtest.Open(t))
 	require.NoError(t, err)
-	security := settings.NewService(store, func() settings.Zones { return settings.Zones{Home: home} }, nil, nil, "")
+	security := settings.NewService(store, func() (settings.Zones, error) { return settings.Zones{Home: home}, nil }, nil, nil, "")
 	srv, db, _ := newChatServerOn(t, sandbox.State{Available: true}, security)
 	chatID := newChatOn(t, srv)
 	_, err = db.Write.Exec(`DROP TABLE folder_grants`)
@@ -402,7 +402,7 @@ func TestAFolderWriteThatTookSaysSoWhenTheListsFail(t *testing.T) {
 	settingsDB := appdbtest.Open(t)
 	store, err := settings.Open(settingsDB)
 	require.NoError(t, err)
-	security := settings.NewService(store, func() settings.Zones { return settings.Zones{Home: home} }, nil, nil, "")
+	security := settings.NewService(store, func() (settings.Zones, error) { return settings.Zones{Home: home}, nil }, nil, nil, "")
 	srv, _, _ := newChatServerOn(t, sandbox.State{Available: true}, security)
 	// A row whose folder no read can scan, beside the index the grant's upsert needs.
 	for _, q := range []string{
@@ -445,8 +445,8 @@ func sandboxPathServer(t *testing.T, available bool, resolve func(context.Contex
 	require.NoError(t, err)
 	svc = settings.NewService(store, nil, nil, nil, "")
 	if available {
-		zones := func() settings.Zones {
-			return settings.Zones{Open: sandbox.FilePolicy{Read: []string{filepath.Join(base, "open")}}, Home: filepath.Join(base, "home")}
+		zones := func() (settings.Zones, error) {
+			return settings.Zones{Open: sandbox.FilePolicy{Read: []string{filepath.Join(base, "open")}}, Home: filepath.Join(base, "home")}, nil
 		}
 		svc = settings.NewService(store, zones, resolve, nil, "timeout")
 		_, err := svc.SetShellPath(t.Context(), []string{filepath.Join(base, "open"), filepath.Join(base, "home/closed")})

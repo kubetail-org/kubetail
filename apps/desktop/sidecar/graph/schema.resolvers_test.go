@@ -3713,7 +3713,7 @@ func newSandboxDefaultServer(t *testing.T, none bool) (*httptest.Server, *settin
 	cfg, err := settings.Open(db)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, cfg.Close()) })
-	zones := func() settings.Zones { return settings.Zones{} }
+	zones := func() (settings.Zones, error) { return settings.Zones{}, nil }
 	if none {
 		zones = nil
 	}

@@ -800,8 +800,8 @@ func grantable(t *testing.T, s *service) string {
 	for _, d := range []string{".ssh", "code/svc"} {
 		require.NoError(t, os.MkdirAll(filepath.Join(home, d), 0o755))
 	}
-	s.settings = settings.NewService(settingsStore(t, s.db), func() settings.Zones {
-		return settings.Zones{Never: []string{filepath.Join(home, ".ssh")}, Home: home, NoWrite: sandbox.NoWrite(home)}
+	s.settings = settings.NewService(settingsStore(t, s.db), func() (settings.Zones, error) {
+		return settings.Zones{Never: []string{filepath.Join(home, ".ssh")}, Home: home, NoWrite: sandbox.NoWrite(home)}, nil
 	}, nil, nil, "")
 	s.sandboxState = sandbox.State{Available: true}
 	return home

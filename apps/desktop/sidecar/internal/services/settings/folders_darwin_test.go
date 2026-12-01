@@ -52,7 +52,7 @@ func TestAFolderSpelledInAnotherCaseIsRefused(t *testing.T) {
 func TestWideHoldsTheVolumesOnMacOS(t *testing.T) {
 	f := newGrantFixture(t)
 	store := newStore(t)
-	s := NewService(store, func() Zones { return f.zones }, nil, nil, "")
+	s := NewService(store, func() (Zones, error) { return f.zones, nil }, nil, nil, "")
 	wide, err := s.WideFolders(t.Context())
 	require.NoError(t, err)
 	assert.Contains(t, wide, "/Volumes")
@@ -67,7 +67,7 @@ func TestWideSpellsTheHomeAsTheDiskDoes(t *testing.T) {
 		t.Skip("the filesystem is case-sensitive")
 	}
 	store := newStore(t)
-	s := NewService(store, func() Zones { return Zones{Home: upper} }, nil, nil, "")
+	s := NewService(store, func() (Zones, error) { return Zones{Home: upper}, nil }, nil, nil, "")
 
 	wide, err := s.WideFolders(t.Context())
 	require.NoError(t, err)

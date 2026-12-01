@@ -17,6 +17,8 @@
 package sandbox
 
 import (
+	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -26,14 +28,28 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
 )
 
+// ErrHomesUnlisted is a folder of the users' homes that cannot be listed. No
+// run starts then: its denied-always list would leave the other homes out.
+var ErrHomesUnlisted = errors.New("other users' homes cannot be listed")
+
 // Never is the paths no run on this machine can read, whatever its policy
 // grants: the Never lists with ~/ under home, /root, the other users' homes
 // and, on Linux, the rootless container sockets. The homes and the sockets
 // are read at call time, and listing a folder can hang on a network mount, so
 // the caller bounds it. A path on or above home, compared canonical, is left
-// out, so a home of /root does not deny itself.
-func (s *Sandbox) Never(home string) []string {
-	paths := slices.Concat(neverPaths(home), []string{"/root"}, otherHomes(home), runtimeNever())
+// out, so a home of /root does not deny itself. A homes folder that cannot
+// be listed is ErrHomesUnlisted, never a list without them.
+func (s *Sandbox) Never(home string) ([]string, error) {
+	homes, err := otherHomes(s.homesFolder(), home)
+	if err != nil {
+		return nil, err
+	}
+	return neverWith(home, homes), nil
+}
+
+// neverWith is Never with homes as the other users' homes.
+func neverWith(home string, homes []string) []string {
+	paths := slices.Concat(neverPaths(home), []string{"/root"}, homes, runtimeNever())
 	if home == "" {
 		return paths
 	}
@@ -73,24 +89,34 @@ func inHome(home string, paths []string) []string {
 	return out
 }
 
-// otherHomes is each entry of homesParent but notHomes and any on or above
-// home (notAbove), so a home nested in an entry keeps that entry. A parent
-// that cannot be listed adds nothing.
-func otherHomes(home string) []string {
-	entries, err := os.ReadDir(homesParent)
-	if err != nil { // coverage:ignore homesParent, /home or /Users, exists on every system Kubetail supports
-		return nil
+// homesFolder is the folder the users' homes sit in: homesParent, or a
+// test's.
+func (s *Sandbox) homesFolder() string {
+	if s == nil || s.homes == "" {
+		return homesParent
+	}
+	return s.homes
+}
+
+// otherHomes is each entry of parent but notHomes and any on or above home
+// (notAbove), so a home nested in an entry keeps that entry. A parent that
+// cannot be listed, as one of mode 0711 can be entered but not, is
+// ErrHomesUnlisted.
+func otherHomes(parent, home string) ([]string, error) {
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrHomesUnlisted, err)
 	}
 	var homes []string
 	for _, e := range entries {
 		if !slices.Contains(notHomes, e.Name()) {
-			homes = append(homes, filepath.Join(homesParent, e.Name()))
+			homes = append(homes, filepath.Join(parent, e.Name()))
 		}
 	}
 	if home == "" {
-		return homes
+		return homes, nil
 	}
-	return notAbove(home, homes)
+	return notAbove(home, homes), nil
 }
 
 // System is what every sandboxed run on this machine starts from, from one
@@ -99,10 +125,31 @@ func otherHomes(home string) []string {
 // shell's folders (shellReads), and denies Homebrew's var and the Closed
 // folders. It holds no Read on or inside a path Never lists, and none over a
 // fixed mount. Its Reads are what a run's policy enforces of them (enforced).
-// A location's Env is set when its first folder exists.
-func (s *Sandbox) System(home, shell string) System {
+// A location's Env is set when its first folder exists. Never's error is
+// its own: no run starts from a System that leaves the other homes readable.
+func (s *Sandbox) System(home, shell string) (System, error) {
+	deny, err := s.Never(home)
+	if err != nil {
+		return System{}, err
+	}
+	return s.system(home, shell, deny), nil
+}
+
+// probeZones is System's files over shell and the Never paths for a probe's
+// run. The probe runs Kubetail's own command, so a homes folder that cannot
+// be listed leaves only the homes out: refusing it would leave no sandbox,
+// and the login shell would run unconfined. Every run after it refuses
+// (ErrHomesUnlisted).
+func (s *Sandbox) probeZones(home, shell string) (FilePolicy, []string) {
+	homes, _ := otherHomes(s.homesFolder(), home)
+	denied := neverWith(home, homes)
+	return s.system(home, shell, denied).Files, denied
+}
+
+// system is System with denied as the denied-always list.
+func (s *Sandbox) system(home, shell string, denied []string) System {
 	var sys System
-	never := realpath.ResolveDirs(s.Never(home))
+	never := realpath.ResolveDirs(denied)
 	// readable is paths less each no Read rule may name.
 	readable := func(paths []string) []string {
 		return rulesOutside(never, slices.DeleteFunc(slices.Clone(paths), overFixedMount))

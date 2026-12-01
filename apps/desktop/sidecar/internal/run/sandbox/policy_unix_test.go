@@ -64,10 +64,10 @@ func accessOf(t *testing.T, s *Sandbox, base string, files FilePolicy, always Al
 	}
 	script.WriteString("true")
 	env := []string{"PATH=/usr/bin:/bin"}
-	system := s.System(home, "/bin/sh").Files
+	system := mustSystem(t, s, home, "/bin/sh").Files
 	files.Read = append(system.Read, files.Read...)
 	files.Deny = append(system.Deny, files.Deny...)
-	always.Deny = append(s.Never(home), always.Deny...)
+	always.Deny = append(mustNever(t, s, home), always.Deny...)
 	r := Run{Shell: "/bin/sh", Args: []string{"-c", script.String()}, Dir: "/", Env: env, Policy: Policy{Files: files, Always: always}}
 
 	out, err := command(t, s, t.Context(), r).Output()
@@ -198,7 +198,7 @@ func TestTheDeniedAlwaysListWinsOverARead(t *testing.T) {
 	got := accessOf(t, s, base, FilePolicy{Read: []string{home}}, AlwaysPolicy{}, "home/.zshrc", "home/.ssh/id_ed25519")
 
 	assert.Equal(t, map[string]access{"home/.zshrc": readOnly, "home/.ssh/id_ed25519": none}, got)
-	p := Policy{Files: FilePolicy{Read: []string{filepath.Join(home, ".ssh", "keys")}}, Always: AlwaysPolicy{Deny: s.Never(home)}}
+	p := Policy{Files: FilePolicy{Read: []string{filepath.Join(home, ".ssh", "keys")}}, Always: AlwaysPolicy{Deny: mustNever(t, s, home)}}
 	assert.Error(t, p.Check())
 }
 
@@ -297,11 +297,11 @@ func limitedRunOf(t *testing.T, s *Sandbox, l Limits, env []string, argv ...stri
 	t.Helper()
 	d := mkdirs(t, realpath.Resolved(t.TempDir()), "home", "ws")
 	env = append([]string{"PATH=/usr/bin:/bin"}, env...)
-	files := s.System(d[0], "/bin/sh").Files
+	files := mustSystem(t, s, d[0], "/bin/sh").Files
 	files.Write = append(files.Write, d[1])
 	return Run{
 		Shell: argv[0], Args: argv[1:], Dir: d[1], Env: env,
-		Policy: Policy{Files: files, Always: AlwaysPolicy{Deny: s.Never(d[0])}, Limits: l},
+		Policy: Policy{Files: files, Always: AlwaysPolicy{Deny: mustNever(t, s, d[0])}, Limits: l},
 	}
 }
 

@@ -38,7 +38,7 @@ type Commander interface {
 // *sandbox.Sandbox, or a test's fake.
 type Sandboxer interface {
 	Commander
-	Never(home string) []string
+	Never(home string) ([]string, error)
 }
 
 // TempDir makes one run's TMPDIR, the one folder the login shell writes, and
@@ -52,22 +52,26 @@ var errNoScratch = errors.New("no scratch folder")
 // Confined's refusals, worded as the fixed reasons a Fault carries: each
 // reaches sandboxPathFaultGet.
 var (
-	errNoHome       = errors.New("no home folder")
-	errShellTimeout = errors.New(reasonTimeout)
+	errNoHome        = errors.New("no home folder")
+	errShellTimeout  = errors.New(reasonTimeout)
+	errHomesUnlisted = errors.New("other users' homes cannot be listed")
 )
 
 // Confined is the Start of a login shell whose answer leaves the sandbox: the
 // shell run in sb with the denied-always list, read at each call, and
 // Kubetail's directories shut to it, its TMPDIR made by tmp. A home it cannot
-// resolve, or a denied-always list it cannot build before ctx ends, answers no
-// Start: either would leave the home's own denials out.
+// resolve, or a denied-always list it cannot build whole before ctx ends,
+// answers no Start: either would leave denials out.
 func Confined(ctx context.Context, sb Sandboxer, kubetailDirs []string, tmp TempDir) (Start, error) {
 	home, err := os.UserHomeDir()
 	if err != nil || !filepath.IsAbs(home) {
 		return nil, errNoHome
 	}
-	deny, err := sandbox.Bounded(ctx, func() ([]string, error) { return sb.Never(home), nil })
-	if err != nil {
+	deny, err := sandbox.Bounded(ctx, func() ([]string, error) { return sb.Never(home) })
+	switch {
+	case errors.Is(err, sandbox.ErrHomesUnlisted):
+		return nil, errHomesUnlisted
+	case err != nil:
 		return nil, errShellTimeout
 	}
 	return In(sb, deny, kubetailDirs, tmp), nil

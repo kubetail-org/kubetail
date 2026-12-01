@@ -19,6 +19,7 @@ package settings
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -268,9 +269,9 @@ func TestTheZonesAreASnapshot(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filtered, 0o755))
 	store := newStore(t)
 	var calls atomic.Int32
-	s := NewService(store, func() Zones {
+	s := NewService(store, func() (Zones, error) {
 		calls.Add(1)
-		return f.zones
+		return f.zones, nil
 	}, func(context.Context) ([]string, error) { return []string{filtered}, nil }, nil, "")
 
 	_, err := s.SetShellPath(t.Context(), []string{filtered})
@@ -305,9 +306,9 @@ func TestAFolderIsRefusedWhenTheSnapshotRunsPastTheBound(t *testing.T) {
 	store := newStore(t)
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	s := NewService(store, func() Zones {
+	s := NewService(store, func() (Zones, error) {
 		<-release
-		return Zones{}
+		return Zones{}, nil
 	}, nil, nil, "")
 	s.diskTimeout = time.Millisecond
 
@@ -319,9 +320,9 @@ func TestTheSnapshotIsTakenOnFirstUse(t *testing.T) {
 	f := newGrantFixture(t)
 	store := newStore(t)
 	var calls atomic.Int32
-	s := NewService(store, func() Zones {
+	s := NewService(store, func() (Zones, error) {
 		calls.Add(1)
-		return f.zones
+		return f.zones, nil
 	}, nil, nil, "")
 	never, _ := s.Hidden()
 	assert.Empty(t, never, "Hidden reads the snapshot and never takes one")
@@ -342,12 +343,12 @@ func TestSystemReadsAreReadAfresh(t *testing.T) {
 	asdf := sandbox.ToolchainReads{Name: "asdf", Folders: []string{"/home/me/.asdf"}, Read: []string{}}
 	installed := sandbox.ToolchainReads{Name: "asdf", Folders: asdf.Folders, Read: asdf.Folders}
 	var calls atomic.Int32
-	s := NewService(store, func() Zones {
+	s := NewService(store, func() (Zones, error) {
 		tool := asdf
 		if calls.Add(1) > 1 {
 			tool = installed
 		}
-		return Zones{Reads: sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{tool}, Shell: []string{"/opt/zsh"}}}
+		return Zones{Reads: sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{tool}, Shell: []string{"/opt/zsh"}}}, nil
 	}, nil, nil, "")
 
 	first, err := s.SystemReads(t.Context())
@@ -359,9 +360,9 @@ func TestSystemReadsAreReadAfresh(t *testing.T) {
 
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	stalled := NewService(store, func() Zones {
+	stalled := NewService(store, func() (Zones, error) {
 		<-release
-		return Zones{}
+		return Zones{}, nil
 	}, nil, nil, "")
 	stalled.diskTimeout = time.Millisecond
 	_, err = stalled.SystemReads(t.Context())
@@ -373,9 +374,9 @@ func TestSystemReadsAreReadAfresh(t *testing.T) {
 func TestADrawnListPastTheBoundFails(t *testing.T) {
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	s := NewService(newStore(t), func() Zones {
+	s := NewService(newStore(t), func() (Zones, error) {
 		<-release
-		return Zones{}
+		return Zones{}, nil
 	}, nil, nil, "")
 	s.diskTimeout = time.Millisecond
 	for _, read := range []func(context.Context) ([]string, error){s.NeverReadable, s.ClosedFolders, s.WideFolders} {
@@ -384,17 +385,194 @@ func TestADrawnListPastTheBoundFails(t *testing.T) {
 	}
 }
 
+// Zones that cannot be read whole, as when the other users' homes cannot be
+// listed, are never read as empty: every folder is refused naming why, every
+// drawn list and the shell's PATH write fail, no run's PATH is read, and the
+// file tools hide nothing because no folder passed. Once the zones read, the
+// next check reads them afresh.
+func TestZonesThatCannotBeReadRefuseEveryFolder(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	unlisted := fmt.Errorf("%w: permission denied", sandbox.ErrHomesUnlisted)
+	var listed atomic.Bool
+	s := NewService(newStore(t), func() (Zones, error) {
+		if !listed.Load() {
+			return Zones{}, unlisted
+		}
+		return Zones{Open: sandbox.FilePolicy{Read: []string{dir}}}, nil
+	}, nil, nil, "")
+
+	err := s.CheckFolder(t.Context(), dir, false)
+	var refusal FolderRefusal
+	require.ErrorAs(t, err, &refusal)
+	assert.Equal(t, "Kubetail could not check this folder: "+unlisted.Error()+".", refusal.Reason)
+	for _, read := range []func(context.Context) ([]string, error){s.NeverReadable, s.ClosedFolders, s.WideFolders} {
+		_, err := read(t.Context())
+		assert.ErrorIs(t, err, sandbox.ErrHomesUnlisted)
+	}
+	_, err = s.SystemReads(t.Context())
+	assert.ErrorIs(t, err, sandbox.ErrHomesUnlisted)
+	_, err = s.SetShellPath(t.Context(), []string{dir})
+	assert.ErrorIs(t, err, sandbox.ErrHomesUnlisted)
+	_, err = s.RunPath(t.Context())
+	assert.ErrorAs(t, err, &refusal)
+	_, folders, err := s.PathFolders(t.Context())
+	assert.NoError(t, err)
+	assert.Empty(t, folders)
+	never, closed := s.Hidden()
+	assert.Nil(t, never)
+	assert.Nil(t, closed)
+
+	listed.Store(true)
+	_, err = s.SystemReads(t.Context())
+	assert.NoError(t, err)
+	_, err = s.NeverReadable(t.Context())
+	assert.NoError(t, err)
+}
+
+// Once a fresh read of the zones fails, through SetShellPath or SystemReads,
+// no check trusts the snapshot taken before: every folder is refused until the
+// zones read again. Hidden still answers the old lists, so a folder that
+// passed before keeps them shut.
+func TestAFailedReadOfTheZonesMakesTheSnapshotStale(t *testing.T) {
+	t.Parallel()
+
+	for name, fail := range map[string]func(context.Context, *Service) error{
+		"SetShellPath": func(ctx context.Context, s *Service) error {
+			_, err := s.SetShellPath(ctx, []string{"/usr/bin"})
+			return err
+		},
+		"SystemReads": func(ctx context.Context, s *Service) error {
+			_, err := s.SystemReads(ctx)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newGrantFixture(t)
+			dir := f.in("code/svc")
+			var unlisted atomic.Bool
+			s := NewService(newStore(t), func() (Zones, error) {
+				if unlisted.Load() {
+					return Zones{}, sandbox.ErrHomesUnlisted
+				}
+				return f.zones, nil
+			}, nil, nil, "")
+			require.NoError(t, s.CheckFolder(t.Context(), dir, false))
+
+			unlisted.Store(true)
+			require.ErrorIs(t, fail(t.Context(), s), sandbox.ErrHomesUnlisted)
+
+			assert.Equal(t, "unread", ruleOf(t, s.CheckFolder(t.Context(), dir, false)))
+			assert.Equal(t, "unread", ruleOf(t, s.CheckStoredFolder(t.Context(), dir, false)))
+			_, err := s.NeverReadable(t.Context())
+			assert.ErrorIs(t, err, sandbox.ErrHomesUnlisted)
+			hidden, _ := s.Hidden()
+			assert.Equal(t, f.zones.Never, hidden)
+
+			unlisted.Store(false)
+			assert.NoError(t, s.CheckFolder(t.Context(), dir, false))
+		})
+	}
+}
+
+// A snapshot kept after a later read of the zones failed is not trusted: a
+// SetShellPath whose read answered before the failure stores its zones only
+// once the write is done, and no check reads them.
+func TestASnapshotKeptAfterALaterFailedReadIsNotTrusted(t *testing.T) {
+	t.Parallel()
+
+	f := newGrantFixture(t)
+	dir := f.in("code/svc")
+	var unlisted atomic.Bool
+	s := NewService(newStore(t), func() (Zones, error) {
+		if unlisted.Load() {
+			return Zones{}, sandbox.ErrHomesUnlisted
+		}
+		return f.zones, nil
+	}, nil, nil, "")
+	require.NoError(t, s.CheckFolder(t.Context(), dir, false))
+
+	// SetShellPath's read, then a failed one, then SetShellPath keeps its own.
+	snap, err := s.scanZones(t.Context())
+	require.NoError(t, err)
+	unlisted.Store(true)
+	_, err = s.SystemReads(t.Context())
+	require.ErrorIs(t, err, sandbox.ErrHomesUnlisted)
+	s.snapMu.Lock()
+	s.keepSnapshot_UNSAFE(snap)
+	s.snapMu.Unlock()
+
+	assert.Equal(t, "unread", ruleOf(t, s.CheckFolder(t.Context(), dir, false)))
+	hidden, _ := s.Hidden()
+	assert.Equal(t, f.zones.Never, hidden)
+}
+
+// A check whose zones a read failed against while it ran is refused, though
+// the snapshot was trusted when it started.
+func TestACheckIsRefusedWhenAReadFailsWhileItRuns(t *testing.T) {
+	t.Parallel()
+
+	f := newGrantFixture(t)
+	dir := f.in("code/svc")
+	var unlisted atomic.Bool
+	s := NewService(newStore(t), func() (Zones, error) {
+		if unlisted.Load() {
+			return Zones{}, sandbox.ErrHomesUnlisted
+		}
+		return f.zones, nil
+	}, nil, nil, "")
+	pass := s.checkFolder
+	s.checkFolder = func(path string, write bool, z zones, pathNoWrite []string, stored bool) error {
+		unlisted.Store(true)
+		_, err := s.SystemReads(t.Context())
+		require.ErrorIs(t, err, sandbox.ErrHomesUnlisted)
+		return pass(path, write, z, pathNoWrite, stored)
+	}
+
+	assert.Equal(t, "unread", ruleOf(t, s.CheckFolder(t.Context(), dir, false)))
+}
+
+// A slower caller never puts back zones older than those held, so Hidden
+// keeps hiding a home a later read found.
+func TestAnOlderSnapshotNeverReplacesANewerOne(t *testing.T) {
+	t.Parallel()
+
+	f := newGrantFixture(t)
+	newHome := filepath.Join(f.base, "bo")
+	var calls atomic.Int32
+	s := NewService(newStore(t), func() (Zones, error) {
+		z := f.zones
+		if calls.Add(1) > 1 {
+			z.Never = append(slices.Clone(z.Never), newHome)
+		}
+		return z, nil
+	}, nil, nil, "")
+
+	older, err := s.scanZones(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, s.CheckFolder(t.Context(), f.in("code/svc"), false))
+	s.snapMu.Lock()
+	s.keepSnapshot_UNSAFE(older)
+	s.snapMu.Unlock()
+
+	never, _ := s.Hidden()
+	assert.Contains(t, never, newHome)
+}
+
 // Every caller that asks while a read of the zones is stuck joins it, so a dead
 // mount strands one goroutine however often its callers time out and ask
 // again; once it returns, the next read reads the disk afresh.
 func TestAStuckReadOfTheZonesIsShared(t *testing.T) {
 	release := make(chan struct{})
 	var calls atomic.Int32
-	s := NewService(newStore(t), func() Zones {
+	s := NewService(newStore(t), func() (Zones, error) {
 		if calls.Add(1) == 1 {
 			<-release
 		}
-		return Zones{Reads: sandbox.Reads{System: []string{"/usr"}}}
+		return Zones{Reads: sandbox.Reads{System: []string{"/usr"}}}, nil
 	}, nil, nil, "")
 	s.diskTimeout = time.Millisecond
 	for range 3 {
@@ -419,7 +597,7 @@ func TestAStuckReadOfTheZonesIsShared(t *testing.T) {
 func TestAClosedFolderOpensOnlyAFolderInsideIt(t *testing.T) {
 	f := newGrantFixture(t)
 	store := newStore(t)
-	s := NewService(store, func() Zones { return f.zones }, nil, nil, "")
+	s := NewService(store, func() (Zones, error) { return f.zones, nil }, nil, nil, "")
 	closed, err := s.ClosedFolders(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, []string{f.in("Documents")}, closed)
@@ -430,7 +608,7 @@ func TestAClosedFolderOpensOnlyAFolderInsideIt(t *testing.T) {
 func TestWideIsTheHomeAndEachFolderOverIt(t *testing.T) {
 	f := newGrantFixture(t)
 	store := newStore(t)
-	s := NewService(store, func() Zones { return f.zones }, nil, nil, "")
+	s := NewService(store, func() (Zones, error) { return f.zones, nil }, nil, nil, "")
 	wide, err := s.WideFolders(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, f.home, wide[0])
@@ -454,7 +632,7 @@ func TestACheckResolvesTheZonesNow(t *testing.T) {
 	require.NoError(t, os.RemoveAll(f.in(".ssh")))
 	require.NoError(t, os.Symlink(f.in("dotfiles/ssh-a"), f.in(".ssh")))
 	store := newStore(t)
-	s := NewService(store, func() Zones { return f.zones }, nil, nil, "")
+	s := NewService(store, func() (Zones, error) { return f.zones, nil }, nil, nil, "")
 	assert.Equal(t, "never", ruleOf(t, s.CheckFolder(t.Context(), f.in("dotfiles/ssh-a"), false)))
 	assert.NoError(t, s.CheckFolder(t.Context(), f.in("dotfiles/ssh-b"), false))
 
@@ -505,7 +683,7 @@ func TestAWriteGrantOnAShellFolderIsRefusedWithoutPath(t *testing.T) {
 	shell := f.in("tools/shell")
 	require.NoError(t, os.MkdirAll(shell, 0o755))
 	store := newStore(t)
-	s := NewService(store, func() Zones { return f.zones }, nil, nil, "")
+	s := NewService(store, func() (Zones, error) { return f.zones, nil }, nil, nil, "")
 	_, err := s.SetShellPath(t.Context(), []string{shell})
 	require.NoError(t, err)
 	require.NoError(t, s.SetPath(t.Context(), "~/code"))
@@ -517,7 +695,7 @@ func TestAWriteGrantOnAShellFolderIsRefusedWithoutPath(t *testing.T) {
 func TestAWriteGrantOnATypedPathFolderIsRefused(t *testing.T) {
 	f := newGrantFixture(t)
 	store := newStore(t)
-	s := NewService(store, func() Zones { return f.zones }, nil, nil, "")
+	s := NewService(store, func() (Zones, error) { return f.zones, nil }, nil, nil, "")
 	require.NoError(t, s.SetPath(t.Context(), "$PATH:~/code"))
 
 	assert.Equal(t, "tool", ruleOf(t, s.CheckFolder(t.Context(), f.in("code/svc"), true)))
@@ -530,7 +708,7 @@ func TestAFolderCheckReadThatFailsIsAnError(t *testing.T) {
 	f := newGrantFixture(t)
 	db := appdbtest.Open(t)
 	store := openStore(t, db)
-	s := NewService(store, func() Zones { return f.zones }, nil, nil, "")
+	s := NewService(store, func() (Zones, error) { return f.zones, nil }, nil, nil, "")
 	exec(t, db, `DROP TABLE shell_path`)
 
 	err := s.CheckStoredFolder(t.Context(), f.in("code/svc"), true)

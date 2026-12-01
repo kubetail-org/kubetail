@@ -289,7 +289,7 @@ func TestAProbeThatFailsSilentlySaysHowItExited(t *testing.T) {
 // warns there as it exits, since its GOCOVERDIR is outside the sandbox.
 func run(t *testing.T, s *Sandbox, r testRun) (int, string) {
 	t.Helper()
-	cmd := command(t, s, t.Context(), r.on(s))
+	cmd := command(t, s, t.Context(), r.on(t, s))
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -313,13 +313,14 @@ type testRun struct {
 // on is r as it runs on s, its policy built as Bash builds one: System less
 // what lies in r's Kubetail paths, then r's own Files rules, and the Never paths
 // denied beside r's Always part.
-func (r testRun) on(s *Sandbox) Run {
-	files := s.System(r.home, r.Shell).Files.Outside(r.always.Kubetail...)
+func (r testRun) on(t *testing.T, s *Sandbox) Run {
+	t.Helper()
+	files := mustSystem(t, s, r.home, r.Shell).Files.Outside(r.always.Kubetail...)
 	files.Read = append(files.Read, r.files.Read...)
 	files.Write = append(files.Write, r.files.Write...)
 	files.Deny = append(files.Deny, r.files.Deny...)
 	always := r.always
-	always.Deny = append(s.Never(r.home), always.Deny...)
+	always.Deny = append(mustNever(t, s, r.home), always.Deny...)
 	r.Policy = Policy{Files: files, Always: always, Network: r.Policy.Network}
 	return r.Run
 }
@@ -931,7 +932,7 @@ func TestNothingOutlivesTheGroupsKill(t *testing.T) {
 	s := confining(t)
 	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGKILL} {
 		marker := fmt.Sprintf("3001.%d%d", os.Getpid(), sig)
-		cmd := command(t, s, t.Context(), shRun(t, "sleep "+marker+" & echo up; exec sleep 3002").on(s))
+		cmd := command(t, s, t.Context(), shRun(t, "sleep "+marker+" & echo up; exec sleep 3002").on(t, s))
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		out, err := cmd.StdoutPipe()
 		require.NoError(t, err)
@@ -968,7 +969,7 @@ func TestAnOrphanIsReaped(t *testing.T) {
 	defer cancel()
 	r := shRun(t, `pid=$(sh -c 'true & echo $!'); while [ -e /proc/$pid ]; do :; done; echo reaped`)
 
-	cmd := command(t, s, ctx, r.on(s))
+	cmd := command(t, s, ctx, r.on(t, s))
 	out, err := cmd.Output()
 
 	require.NoError(t, err)
@@ -983,7 +984,7 @@ func TestTheCompiledArgumentsMatchTheGolden(t *testing.T) {
 	s := &Sandbox{self: f.self, bwrap: "/usr/bin/bwrap"}
 	for name, cluster := range map[string]bool{"cluster": true, "no-cluster": false} {
 		t.Run(name, func(t *testing.T) {
-			cmd := command(t, s, context.Background(), f.run(s, cluster))
+			cmd := command(t, s, context.Background(), f.run(t, s, cluster))
 			f.golden(t, "args_linux_"+name+".golden", cmd.Args[1:])
 		})
 	}
@@ -1018,7 +1019,7 @@ func TestTheResolverBindsWhereTheHostsLinkLeads(t *testing.T) {
 	old := hostResolvConf
 	t.Cleanup(func() { hostResolvConf = old })
 	s := &Sandbox{self: f.self, bwrap: "/usr/bin/bwrap", pasta: "/usr/bin/pasta"}
-	r := f.withInternet(s, f.run(s, true))
+	r := f.withInternet(s, f.run(t, s, true))
 
 	hostResolvConf = link
 	cmd := command(t, s, context.Background(), r)
@@ -1050,12 +1051,12 @@ func TestSystemLeavesOutTheFixedMounts(t *testing.T) {
 	s := &Sandbox{self: "/usr/bin/true"}
 
 	for _, shell := range []string{"/tmp/sh", "/proc/1/sh", "/proc/sh", "/dev/sh"} {
-		got := s.System("/nonexistent/home", shell).Files
+		got := mustSystem(t, s, "/nonexistent/home", shell).Files
 		for _, p := range []string{"/tmp", "/dev", "/proc/1", "/proc"} {
 			assert.NotContains(t, got.Read, p, shell)
 		}
 	}
-	assert.Contains(t, s.System("/nonexistent/home", filepath.Join(under, "sh")).Files.Read, under)
+	assert.Contains(t, mustSystem(t, s, "/nonexistent/home", filepath.Join(under, "sh")).Files.Read, under)
 }
 
 // A policy that fails Check answers its error and no command.
@@ -1234,7 +1235,7 @@ func TestEachToolchainLocationRunsAProgram(t *testing.T) {
 				dir = filepath.Join(dir, "bin")
 			}
 			prog := program(t, filepath.Join(dir, "kubetail-tool"), "tool-ran")
-			sys := s.System(r.home, r.Shell)
+			sys := mustSystem(t, s, r.home, r.Shell)
 			r.Env = append(r.Env, sys.Env...)
 			script := prog
 			for name := range l.Env {
@@ -1552,7 +1553,7 @@ func TestARunEndsWithTheLifeline(t *testing.T) {
 	t.Parallel()
 
 	s := confining(t)
-	cmd := command(t, s, t.Context(), shRun(t, "sleep 1000 & echo up; wait").on(s))
+	cmd := command(t, s, t.Context(), shRun(t, "sleep 1000 & echo up; wait").on(t, s))
 
 	requireEndsWithTheLifeline(t, cmd, s)
 }

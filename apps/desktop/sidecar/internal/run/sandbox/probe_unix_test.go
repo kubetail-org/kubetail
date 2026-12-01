@@ -43,15 +43,15 @@ func TestTheProbeKeepsTheCredentialsHidden(t *testing.T) {
 	p := s.probePolicy("/bin/sh", dir, home)
 
 	require.NoError(t, p.Check())
-	assert.Equal(t, s.System(home, "/bin/sh").Files.Read, p.Files.Read)
+	assert.Equal(t, mustSystem(t, s, home, "/bin/sh").Files.Read, p.Files.Read)
 	assert.Equal(t, []string{dir}, p.Files.Write)
-	assert.Equal(t, AlwaysPolicy{Deny: s.Never(home)}, p.Always)
+	assert.Equal(t, AlwaysPolicy{Deny: mustNever(t, s, home)}, p.Always)
 	assert.Empty(t, p.Network.Relays)
 
 	p = s.probePolicy("/bin/sh", dir, "")
 
 	require.NoError(t, p.Check())
-	assert.Equal(t, s.Never(""), p.Always.Deny)
+	assert.Equal(t, mustNever(t, s, ""), p.Always.Deny)
 	for _, d := range p.Always.Deny {
 		assert.True(t, filepath.IsAbs(d), d)
 	}

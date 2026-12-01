@@ -95,13 +95,13 @@ func TestNeverWithNoHomeIsTheAbsolutePaths(t *testing.T) {
 	platformLists.Never = append(slices.Clone(platformLists.Never), "/etc/kubetail-secret")
 	var s *Sandbox
 
-	for _, p := range s.Never("") {
+	for _, p := range mustNever(t, s, "") {
 		assert.True(t, filepath.IsAbs(p), p)
 	}
-	assert.Contains(t, s.Never(""), "/etc/kubetail-secret")
-	assert.Contains(t, s.Never(""), "/root")
-	assert.Contains(t, s.Never("/home/ana"), "/home/ana/.kube")
-	assert.Contains(t, s.Never("/home/ana"), "/etc/kubetail-secret")
+	assert.Contains(t, mustNever(t, s, ""), "/etc/kubetail-secret")
+	assert.Contains(t, mustNever(t, s, ""), "/root")
+	assert.Contains(t, mustNever(t, s, "/home/ana"), "/home/ana/.kube")
+	assert.Contains(t, mustNever(t, s, "/home/ana"), "/etc/kubetail-secret")
 }
 
 // Every other folder where the users' homes sit is Never, read at call time,
@@ -113,15 +113,38 @@ func TestTheOtherHomesAreNever(t *testing.T) {
 	otherHomesIn(t, parent)
 	s := &Sandbox{self: "/usr/bin/true"}
 
-	never := s.Never(d[3])
+	never := mustNever(t, s, d[3])
 
 	assert.Contains(t, never, d[0])
 	assert.Contains(t, never, d[1])
 	assert.NotContains(t, never, d[2])
 	assert.NotContains(t, never, d[3])
-	read := s.System(d[3], "/bin/sh").Files.Read
+	read := mustSystem(t, s, d[3], "/bin/sh").Files.Read
 	assert.NotContains(t, read, d[0])
 	assert.NotContains(t, read, d[1])
+}
+
+// A homes folder that cannot be listed refuses every run: Never and System
+// answer ErrHomesUnlisted, never a list without the other homes. The probe,
+// which runs Kubetail's own command, still builds its policy. A file stands
+// in for the folder, since root lists one it may not read.
+func TestARunRefusesWhenTheOtherHomesCannotBeListed(t *testing.T) {
+	t.Parallel()
+	dir := realpath.Resolved(t.TempDir())
+	parent := filepath.Join(dir, "home")
+	require.NoError(t, os.WriteFile(parent, nil, 0o600))
+	home := filepath.Join(dir, "ana")
+	s := &Sandbox{self: "/usr/bin/true", homes: parent}
+
+	never, err := s.Never(home)
+	require.ErrorIs(t, err, ErrHomesUnlisted)
+	assert.Nil(t, never)
+	sys, err := s.System(home, "/bin/sh")
+	require.ErrorIs(t, err, ErrHomesUnlisted)
+	assert.Equal(t, System{}, sys)
+	p := s.probePolicy("/bin/sh", realpath.Resolved(t.TempDir()), home)
+	assert.Contains(t, p.Always.Deny, "/root")
+	assert.NoError(t, p.Check())
 }
 
 // A home nested in a folder of the homes parent keeps its own reads: that
@@ -135,12 +158,14 @@ func TestANestedHomeIsNotAnotherUsersHome(t *testing.T) {
 	withLists(t, Lists{Toolchain: []Location{{Name: "nvm", Read: []string{"~/.nvm"}}}})
 	s := &Sandbox{self: "/usr/bin/true"}
 
-	read := s.System(home, filepath.Join(home, "bin", "bash")).Files.Read
+	read := mustSystem(t, s, home, filepath.Join(home, "bin", "bash")).Files.Read
 
 	assert.Contains(t, read, d[0])
 	assert.Contains(t, read, filepath.Join(home, "bin"))
-	assert.Equal(t, []string{d[1]}, otherHomes(home))
-	assert.NotContains(t, s.Never(home), filepath.Join(parent, "company"))
+	homes, err := otherHomes(parent, home)
+	require.NoError(t, err)
+	assert.Equal(t, []string{d[1]}, homes)
+	assert.NotContains(t, mustNever(t, s, home), filepath.Join(parent, "company"))
 }
 
 // A Never path on or above the home is dropped, so a home of /root or one
@@ -153,9 +178,9 @@ func TestANeverPathAboveTheHomeIsDropped(t *testing.T) {
 	platformLists.Never = append(slices.Clone(platformLists.Never), filepath.Join(base, "never"))
 	var s *Sandbox
 
-	assert.NotContains(t, s.Never("/root"), "/root")
-	assert.Contains(t, s.Never("/root"), "/root/.ssh")
-	assert.NotContains(t, s.Never(filepath.Join(base, "never", "ana")), filepath.Join(base, "never"))
+	assert.NotContains(t, mustNever(t, s, "/root"), "/root")
+	assert.Contains(t, mustNever(t, s, "/root"), "/root/.ssh")
+	assert.NotContains(t, mustNever(t, s, filepath.Join(base, "never", "ana")), filepath.Join(base, "never"))
 }
 
 // addRoot makes dir one of the system roots for the rest of the test.
@@ -205,7 +230,7 @@ func TestSystemReadsTheZones(t *testing.T) {
 	brewVar = []string{filepath.Join(base, "usr", "var")}
 	s := &Sandbox{self: filepath.Join(base, "self-link")}
 
-	got := s.System(home, filepath.Join(d[2], "zsh"))
+	got := mustSystem(t, s, home, filepath.Join(d[2], "zsh"))
 
 	assert.Equal(t, FilePolicy{
 		Read: []string{filepath.Join(base, "usr"), self, d[0], d[1], d[3], d[2]},
@@ -215,7 +240,7 @@ func TestSystemReadsTheZones(t *testing.T) {
 	assert.True(t, got.Asdf)
 
 	withLists(t, Lists{Toolchain: []Location{{Name: "asdf", Read: []string{"~/none"}, Env: map[string]string{"ASDF_DIR": "~/none"}}}})
-	got = s.System(home, "/bin/sh")
+	got = mustSystem(t, s, home, "/bin/sh")
 	assert.Empty(t, got.Env)
 	assert.False(t, got.Asdf)
 }
@@ -242,7 +267,7 @@ func TestSystemGroupsItsReads(t *testing.T) {
 	})
 	s := &Sandbox{self: "/usr/bin/true"}
 
-	got := s.System(home, filepath.Join(d[2], "zsh")).Reads
+	got := mustSystem(t, s, home, filepath.Join(d[2], "zsh")).Reads
 
 	assert.Equal(t, Reads{
 		System: []string{filepath.Join(base, "usr"), realpath.Resolved(s.self)},
@@ -265,7 +290,7 @@ func TestTheReadGroupsAddUpToWhatEveryRunReads(t *testing.T) {
 	require.NoError(t, err)
 	s := &Sandbox{self: "/usr/bin/true"}
 	for _, h := range []string{home, ""} {
-		sys := s.System(h, "/bin/sh")
+		sys := mustSystem(t, s, h, "/bin/sh")
 		union := slices.Concat(sys.Reads.System, sys.Reads.Shell)
 		for _, tool := range sys.Reads.Toolchains {
 			union = append(union, tool.Read...)
@@ -289,7 +314,7 @@ func TestAToolchainLinkToAClosedFolderIsNotRead(t *testing.T) {
 	})
 	s := &Sandbox{self: "/usr/bin/true"}
 
-	got := s.System(home, "/bin/sh")
+	got := mustSystem(t, s, home, "/bin/sh")
 
 	assert.Equal(t, []ToolchainReads{
 		{Name: "nvm", Folders: []string{filepath.Join(home, ".nvm")}, Read: []string{}},
@@ -321,7 +346,7 @@ func TestAToolchainLinkToABroadFolderIsNotRead(t *testing.T) {
 	withLists(t, Lists{Toolchain: []Location{{Name: "links", Read: read, Env: map[string]string{"X": "~/bin"}}}})
 	s := &Sandbox{self: "/usr/bin/true"}
 
-	got := s.System(home, "/bin/sh")
+	got := mustSystem(t, s, home, "/bin/sh")
 
 	for name, target := range links {
 		if target == d[3] {
@@ -340,7 +365,7 @@ func TestWithNoHomeSystemHoldsNoHomeRule(t *testing.T) {
 
 	s := &Sandbox{self: "/usr/bin/true"}
 
-	got := s.System("", "/bin/sh")
+	got := mustSystem(t, s, "", "/bin/sh")
 
 	assert.Equal(t, append(systemFolders(), realpath.Resolved("/usr/bin/true")), got.Files.Read)
 	assert.Equal(t, brewVar, got.Files.Deny)
@@ -362,7 +387,7 @@ func TestTheShellsPrefixIsReadButNeverTheHome(t *testing.T) {
 	withLists(t, Lists{})
 	s := &Sandbox{self: "/usr/bin/true"}
 	read := func(shell string) []string {
-		return slices.DeleteFunc(s.System(home, shell).Files.Read, func(p string) bool { return p == realpath.Resolved(s.self) })
+		return slices.DeleteFunc(mustSystem(t, s, home, shell).Files.Read, func(p string) bool { return p == realpath.Resolved(s.self) })
 	}
 
 	assert.Equal(t, []string{filepath.Join(base, "opt", "zsh")}, read(filepath.Join(base, "opt", "zsh", "bin", "zsh")))
@@ -387,7 +412,7 @@ func TestAShellInABroadFolderReadsOnlyItself(t *testing.T) {
 	s := &Sandbox{self: "/usr/bin/true"}
 
 	for _, shell := range []string{filepath.Join(home, "bash"), filepath.Join(home, ".config", "bash"), "/sh"} {
-		read := s.System(home, shell).Files.Read
+		read := mustSystem(t, s, home, shell).Files.Read
 		assert.Contains(t, read, shell)
 		assert.NotContains(t, read, filepath.Dir(shell))
 	}
@@ -406,12 +431,12 @@ func TestARemovedShellPrefixIsNotRead(t *testing.T) {
 	prefix := filepath.Join(base, "opt", "zsh-5.9")
 	shell := filepath.Join(prefix, "bin", "zsh")
 
-	got := s.System(home, shell)
+	got := mustSystem(t, s, home, shell)
 	assert.Contains(t, got.Files.Read, prefix)
 	assert.Empty(t, got.Reads.Shell)
 
 	mkdirs(t, base, "opt/zsh-5.9")
-	assert.Equal(t, []string{prefix}, s.System(home, shell).Reads.Shell)
+	assert.Equal(t, []string{prefix}, mustSystem(t, s, home, shell).Reads.Shell)
 }
 
 // A shell that is a link reads where each link on its way leads, so the
@@ -428,7 +453,7 @@ func TestAShellLinkReadsWhereItLeads(t *testing.T) {
 	withLists(t, Lists{})
 	s := &Sandbox{self: "/usr/bin/true"}
 
-	read := s.System(home, filepath.Join(d[0], "bash")).Files.Read
+	read := mustSystem(t, s, home, filepath.Join(d[0], "bash")).Files.Read
 
 	assert.Equal(t, []string{realpath.Resolved(s.self), d[0], d[1], d[2]}, read)
 }
@@ -446,11 +471,11 @@ func TestSystemLeavesOutTheNeverPaths(t *testing.T) {
 	})
 	s := &Sandbox{self: "/usr/bin/true"}
 
-	got := s.System(home, "/bin/sh").Files
+	got := mustSystem(t, s, home, "/bin/sh").Files
 
 	assert.NotContains(t, got.Read, d[0])
 	assert.Contains(t, got.Read, d[1])
-	assert.NoError(t, Policy{Files: got, Always: AlwaysPolicy{Deny: s.Never(home)}}.Check())
+	assert.NoError(t, Policy{Files: got, Always: AlwaysPolicy{Deny: mustNever(t, s, home)}}.Check())
 }
 
 func TestNoWriteIsUnderTheHome(t *testing.T) {

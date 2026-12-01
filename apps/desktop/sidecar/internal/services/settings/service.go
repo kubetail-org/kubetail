@@ -50,7 +50,7 @@ type Zones struct {
 type Service struct {
 	*Store
 	// zones and resolve are nil on a machine with no sandbox.
-	zones   func() Zones
+	zones   func() (Zones, error)
 	resolve func(context.Context) ([]string, error)
 
 	// pathMu guards fault, why the last read of the login shell failed, ""
@@ -60,12 +60,18 @@ type Service struct {
 	// diskTimeout is DiskTimeout, or a test's shorter one.
 	diskTimeout time.Duration
 
-	// snapMu guards snap, the zones as the folder checks read them.
+	// snapMu guards snap, the zones as the folder checks read them. It is
+	// taken before scanMu.
 	snapMu sync.Mutex
 	snap   *snapshot
-	// scanMu guards scan, the read of the zones in flight, nil when none is.
-	scanMu sync.Mutex
-	scan   *zonesScan
+	// scanMu guards scan, the read of the zones in flight, nil when none is;
+	// scans, the number of reads started; and failed and failedErr, the number
+	// and error of the last one that answered an error.
+	scanMu    sync.Mutex
+	scan      *zonesScan
+	scans     uint64
+	failed    uint64
+	failedErr error
 	// checkFolder is the package's checkFolder, or a test's stand-in.
 	checkFolder func(path string, write bool, z zones, pathNoWrite []string, stored bool) error
 	// writing holds one write of the shell's PATH at a time.
@@ -81,10 +87,11 @@ type Service struct {
 const DiskTimeout = 5 * time.Second
 
 // NewService is the store with the login shell's PATH. zones is read at each
-// read of the shell; resolve runs the login shell for a refresh; fault is why
+// read of the shell, and an error from it is refused, never read as empty
+// zones; resolve runs the login shell for a refresh; fault is why
 // the launch's read failed, "" when it answered. defaults is what $PATH
 // expands to before a read of the shell ever answered.
-func NewService(store *Store, zones func() Zones, resolve func(context.Context) ([]string, error), defaults []string, fault string) *Service {
+func NewService(store *Store, zones func() (Zones, error), resolve func(context.Context) ([]string, error), defaults []string, fault string) *Service {
 	return &Service{Store: store, zones: zones, resolve: resolve, defaults: defaults, fault: fault, diskTimeout: DiskTimeout, checkFolder: checkFolder, writing: make(chan struct{}, 1)}
 }
 
@@ -115,16 +122,19 @@ func (s *Service) SetShellPath(ctx context.Context, dirs []string) (changed bool
 	case <-ctx.Done():
 		return false, ctx.Err()
 	}
-	snap, ok := s.scanZones(ctx)
-	if !ok {
+	snap, err := s.scanZones(ctx)
+	if errors.Is(err, errZonesTimeout) {
 		return false, ctx.Err()
+	}
+	if err != nil {
+		return false, err
 	}
 	before, changed, err := s.writeShellPath(ctx, dirs)
 	if err != nil {
 		return false, err
 	}
 	s.snapMu.Lock()
-	s.snap = snap
+	s.keepSnapshot_UNSAFE(snap)
 	s.snapMu.Unlock()
 	s.db.Notify(appdb.KeySandboxPath)
 	if changed {
@@ -206,11 +216,11 @@ func (s *Service) PathFolders(ctx context.Context) (PathSetting, []CheckedFolder
 		setting, _, _, err := s.readPath(ctx)
 		return setting, nil, err
 	}
-	// A disk that does not answer still leaves the setting to show and edit:
-	// with no folder when the zones run past the bound, each folder
-	// unjudged when the checks do.
+	// A disk that does not answer, or zones that cannot be read, still leave
+	// the setting to show and edit: with no folder when the zones fail, each
+	// folder unjudged when the checks run past the bound.
 	p, err := s.expandPath(ctx)
-	if err == timeoutRefusal {
+	if errors.As(err, new(FolderRefusal)) {
 		return p.setting, nil, nil
 	}
 	if err != nil || p.setting.Refusal != "" {
@@ -232,6 +242,9 @@ func (s *Service) PathFolders(ctx context.Context) (PathSetting, []CheckedFolder
 // the shell's PATH, which the user's terminal runs from whatever the setting
 // says, and the typed folders of a setting Kubetail can use.
 func (s *Service) PathNoWrite(ctx context.Context) ([]string, error) {
+	if s.zones == nil {
+		return nil, ErrNoSandbox
+	}
 	p, err := s.expandPath(ctx)
 	if err != nil {
 		return nil, err
@@ -247,7 +260,7 @@ type expandedPath struct {
 	// search is nil while the setting is refused.
 	search []PathFolder
 	// snap is the snapshot whose home ~ and $HOME expanded to; nil while the
-	// setting is refused, or when the zones run past the bound.
+	// setting is refused, or when the zones cannot be read.
 	snap *snapshot
 }
 
@@ -266,8 +279,8 @@ func (s *Service) expandPath(ctx context.Context) (expandedPath, error) {
 	if setting.Refusal != "" {
 		return p, nil
 	}
-	if p.snap = s.currentSnapshot(ctx); p.snap == nil {
-		return p, timeoutRefusal
+	if p.snap, err = s.currentSnapshot(ctx); err != nil {
+		return p, zonesRefusal(err)
 	}
 	// The setting passed its grammar, so it expands.
 	p.search, _ = ExpandPath(setting.Value, shell, p.snap.home)

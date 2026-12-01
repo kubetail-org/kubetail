@@ -49,7 +49,7 @@ func (s *Sandbox) NeedsResolver() bool { return false }
 func (s *Sandbox) Port() (int, error) { return 0, errNone }
 
 // Never answers nothing, since no command runs sandboxed.
-func (s *Sandbox) Never(string) []string { return nil }
+func (s *Sandbox) Never(string) ([]string, error) { return nil, nil }
 
 // overFixedMount and worldWritable answer false, and broadDirs nothing, since
 // no command runs sandboxed and a Windows mode is not a Unix permission.
@@ -64,7 +64,10 @@ func NoWrite(string) []string { return nil }
 func FixedMount(string) bool { return false }
 
 // System answers the zero System, since no command runs sandboxed.
-func (s *Sandbox) System(string, string) System { return System{} }
+func (s *Sandbox) System(string, string) (System, error) { return System{}, nil }
+
+// probeZones answers nothing, since no probe runs.
+func (s *Sandbox) probeZones(string, string) (FilePolicy, []string) { return FilePolicy{}, nil } // coverage:ignore no probe runs on Windows
 
 // NetworkStatus answers no network, since no command runs sandboxed.
 func (s *Sandbox) NetworkStatus() (bool, string) { return false, errNone.Error() }

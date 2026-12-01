@@ -198,8 +198,8 @@ func TestAClosedShellFolderIsFoundOnceTyped(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(scripts, "hello"), []byte("#!/bin/sh\necho hi\n"), 0o755))
 	store, err := settings.Open(appdbtest.Open(t))
 	require.NoError(t, err)
-	svc := settings.NewService(store, func() settings.Zones {
-		return settings.Zones{Never: f.fake.never, Open: f.fake.system.Files}
+	svc := settings.NewService(store, func() (settings.Zones, error) {
+		return settings.Zones{Never: f.fake.never, Open: f.fake.system.Files}, nil
 	}, nil, nil, "")
 	_, err = svc.SetShellPath(t.Context(), []string{scripts})
 	require.NoError(t, err)

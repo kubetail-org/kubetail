@@ -164,11 +164,12 @@ func absolute(dirs []string) []string {
 type snapshot struct {
 	zones Zones
 	home  string // canonical, or as given when the kernel cannot name it; "" for none
+	scan  uint64 // the number of the read of the zones that took it
 }
 
 // takeSnapshot reads the disk.
-func takeSnapshot(z Zones) *snapshot {
-	snap := &snapshot{zones: z}
+func takeSnapshot(z Zones, scan uint64) *snapshot {
+	snap := &snapshot{zones: z, scan: scan}
 	if z.Home != "" {
 		home, _ := realpath.Canonical([]string{z.Home})
 		snap.home = home[0]
@@ -195,34 +196,46 @@ func readWithin[T any](ctx context.Context, bound time.Duration, read func() T) 
 }
 
 // zonesScan is one read of the zones, shared by every caller that asks while
-// it runs. snap is set before done closes.
+// it runs. snap, or err when the zones could not be read, is set before done
+// closes.
 type zonesScan struct {
+	number  uint64
 	started time.Time
 	done    chan struct{}
 	snap    *snapshot
+	err     error
 }
 
 // scanZones reads the zones and takes a snapshot of them, joining the read in
-// flight when there is one, or false when ctx or diskTimeout ends first. A
+// flight when there is one, or errZonesTimeout when ctx or diskTimeout ends
+// first, or the zones' own error when they cannot be read whole. A
 // stat on a dead network mount blocks in a syscall no context reaches, so
 // every caller that times out and asks again joins the one stuck read rather
 // than strand another goroutine beside it, and one that finds it past the
 // bound already fails at once. A read that starts after one ends reads the
 // disk afresh.
-func (s *Service) scanZones(ctx context.Context) (*snapshot, bool) {
+func (s *Service) scanZones(ctx context.Context) (*snapshot, error) {
 	s.scanMu.Lock()
 	scan := s.scan
 	if scan != nil && time.Since(scan.started) > s.diskTimeout {
 		s.scanMu.Unlock()
-		return nil, false
+		return nil, errZonesTimeout
 	}
 	if scan == nil {
-		scan = &zonesScan{started: time.Now(), done: make(chan struct{})}
+		s.scans++
+		scan = &zonesScan{number: s.scans, started: time.Now(), done: make(chan struct{})}
 		s.scan = scan
 		go func() {
-			scan.snap = takeSnapshot(s.zones())
+			if z, err := s.zones(); err != nil {
+				scan.err = err
+			} else {
+				scan.snap = takeSnapshot(z, scan.number)
+			}
 			s.scanMu.Lock()
 			s.scan = nil
+			if scan.err != nil {
+				s.failed, s.failedErr = scan.number, scan.err
+			}
 			s.scanMu.Unlock()
 			close(scan.done)
 		}()
@@ -232,45 +245,76 @@ func (s *Service) scanZones(ctx context.Context) (*snapshot, bool) {
 	defer cancel()
 	select {
 	case <-scan.done:
-		return scan.snap, true
+		return scan.snap, scan.err
 	case <-ctx.Done():
-		return nil, false
+		return nil, errZonesTimeout
 	}
 }
 
 // currentSnapshot is the snapshot, taken on its first use when no read of the
-// shell has taken one: zones reads the disk, so it is bounded. Nil when ctx
-// or the bound ends first, or on a machine with no sandbox.
-func (s *Service) currentSnapshot(ctx context.Context) *snapshot {
+// shell has taken one, and again when a read of the zones started after it
+// answered an error: it may lack what they list now, such as another user's
+// home. A read past the bound leaves it trusted, since a slow disk says
+// nothing of the lists. zones reads the disk, so it is bounded. Nil on a
+// machine with no sandbox, and scanZones' error when taking one fails.
+func (s *Service) currentSnapshot(ctx context.Context) (*snapshot, error) {
 	if s.zones == nil {
-		return nil
+		return nil, nil
 	}
 	s.snapMu.Lock()
 	defer s.snapMu.Unlock()
-	if s.snap == nil {
-		s.snap, _ = s.scanZones(ctx)
+	if s.snap == nil || s.failedSince(s.snap) != nil {
+		snap, err := s.scanZones(ctx)
+		if err != nil {
+			return nil, err
+		}
+		s.keepSnapshot_UNSAFE(snap)
 	}
-	return s.snap
+	return s.snap, nil
+}
+
+// failedSince is the error of the last read of the zones when it started after
+// the one that took snap and failed, else nil.
+func (s *Service) failedSince(snap *snapshot) error {
+	s.scanMu.Lock()
+	defer s.scanMu.Unlock()
+	if s.failed > snap.scan {
+		return s.failedErr
+	}
+	return nil
+}
+
+// keepSnapshot_UNSAFE holds snap unless one a later read took is held, so a
+// slow caller never puts back zones older than those a check has read.
+func (s *Service) keepSnapshot_UNSAFE(snap *snapshot) {
+	if s.snap == nil || snap.scan > s.snap.scan {
+		s.snap = snap
+	}
 }
 
 // errZonesTimeout is a read of the zones for Settings that ran past the bound.
 var errZonesTimeout = errors.New("settings: the sandbox's folders were not read in time")
 
 // drawnSnapshot is the snapshot Settings draws: nil on a machine with no
-// sandbox, and errZonesTimeout when taking it runs past the bound, so no one
-// draws an unread list as an empty one.
+// sandbox, and currentSnapshot's error when taking it fails, so no one draws
+// an unread list as an empty one.
 func (s *Service) drawnSnapshot(ctx context.Context) (*snapshot, error) {
-	snap := s.currentSnapshot(ctx)
-	if snap == nil && s.zones != nil {
-		return nil, errZonesTimeout
-	}
-	return snap, nil
+	return s.currentSnapshot(ctx)
 }
 
 var (
 	noSandboxRefusal = FolderRefusal{Rule: "no-sandbox", Reason: "This machine has no sandbox."}
 	timeoutRefusal   = FolderRefusal{Rule: "timeout", Reason: "Kubetail could not check this folder in time."}
 )
+
+// zonesRefusal is the refusal of a folder checked against zones that could
+// not be read: timeoutRefusal past the bound, else one naming err.
+func zonesRefusal(err error) FolderRefusal {
+	if errors.Is(err, errZonesTimeout) {
+		return timeoutRefusal
+	}
+	return FolderRefusal{Rule: "unread", Reason: "Kubetail could not check this folder: " + err.Error() + "."}
+}
 
 // CheckFolder is CheckFolder against the snapshot's zones, resolved now, and
 // the PATH's NoWrite folders (PathNoWrite). Its disk reads are bounded by
@@ -290,9 +334,9 @@ func (s *Service) checkWithin(ctx context.Context, path string, write, stored bo
 	if s.zones == nil {
 		return noSandboxRefusal
 	}
-	snap := s.currentSnapshot(ctx)
-	if snap == nil {
-		return timeoutRefusal
+	snap, err := s.currentSnapshot(ctx)
+	if err != nil {
+		return zonesRefusal(err)
 	}
 	// Only a write grant is compared with the PATH. A read that fails is an
 	// error, not a refusal: whoever asked decides what it costs.
@@ -309,14 +353,21 @@ func (s *Service) checkWithin(ctx context.Context, path string, write, stored bo
 	if !ok {
 		return timeoutRefusal
 	}
+	// A read of the zones that failed while the check ran leaves it unvouched.
+	if err == nil {
+		if failed := s.failedSince(snap); failed != nil {
+			return zonesRefusal(failed)
+		}
+	}
 	return err
 }
 
 // Hidden is what the sandbox keeps shut under any grant, as the zones list it:
 // never, the denied-always list with Kubetail's directories, and closed, the
 // closed folders. It reads the snapshot and never takes one: with none, no
-// folder passed a check either. It touches no disk; the file tools resolve the
-// paths when they compare them.
+// folder passed a check either. One the checks no longer trust still
+// answers, since a folder that passed a check against it may still be in use.
+// It touches no disk; the file tools resolve the paths when they compare them.
 func (s *Service) Hidden() (never, closed []string) {
 	s.snapMu.Lock()
 	defer s.snapMu.Unlock()
@@ -349,14 +400,14 @@ func (s *Service) ClosedFolders(ctx context.Context) ([]string, error) {
 // SystemReads is what every run reads, in the groups Settings draws. Each run
 // reads its zones afresh, so this does too rather than read the snapshot: a
 // toolchain installed since shows as read. The zero Reads on a machine with
-// no sandbox; errZonesTimeout when the zones run past the bound.
+// no sandbox; scanZones' error when the zones cannot be read.
 func (s *Service) SystemReads(ctx context.Context) (sandbox.Reads, error) {
 	if s.zones == nil {
 		return sandbox.Reads{}, nil
 	}
-	snap, ok := s.scanZones(ctx)
-	if !ok {
-		return sandbox.Reads{}, errZonesTimeout
+	snap, err := s.scanZones(ctx)
+	if err != nil {
+		return sandbox.Reads{}, err
 	}
 	return snap.zones.Reads, nil
 }

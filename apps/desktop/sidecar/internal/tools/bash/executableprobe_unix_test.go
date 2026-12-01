@@ -18,6 +18,7 @@ package bash
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -679,6 +680,30 @@ func TestACallerThatLeavesGetsNoReport(t *testing.T) {
 
 	close(fake.gate)
 	require.Eventually(t, func() bool { return tl.LastProbe() != nil }, testutil.Timeout, time.Millisecond)
+}
+
+// A sandbox that cannot list the other users' homes starts no probe: each
+// report says why.
+func TestAProbeRefusesWhenTheOtherHomesCannotBeListed(t *testing.T) {
+	t.Parallel()
+
+	unlisted := fmt.Errorf("%w: permission denied", sandbox.ErrHomesUnlisted)
+	for name, fail := range map[string]func(*fakeSandboxer){
+		"system": func(f *fakeSandboxer) { f.systemErr = unlisted },
+		"never":  func(f *fakeSandboxer) { f.neverErr = unlisted },
+	} {
+		t.Run(name, func(t *testing.T) {
+			tl, fake, bin := probingTool(t)
+			writeExecutable(t, bin, "kubectl", "true")
+			fail(fake)
+
+			got := tl.ProbeExecutables(t.Context(), nil)
+			k := reportOf(t, got, kubectl.Name)
+			assert.False(t, k.Probed)
+			assert.Equal(t, "could not start: "+unlisted.Error(), k.Error)
+			assert.Empty(t, fake.seen())
+		})
+	}
 }
 
 // A PATH that cannot be read starts no probe: each report says why.

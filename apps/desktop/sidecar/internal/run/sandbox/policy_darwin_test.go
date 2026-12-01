@@ -56,7 +56,7 @@ func TestAnIgnoredSIGXCPUOutlivesTheLimit(t *testing.T) {
 
 	s := confining(t)
 	m := standIn(t)
-	r := m.on(s)
+	r := m.on(t, s)
 	r.Policy.Limits = Limits{CPUSeconds: 1}
 	r.Args = []string{"-c", `trap '' XCPU; echo $$; while :; do :; done`}
 	cmd := command(t, s, t.Context(), r)

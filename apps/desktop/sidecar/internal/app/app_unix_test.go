@@ -474,11 +474,13 @@ func TestTheSandboxIsProbedOnce(t *testing.T) {
 }
 
 // refusingSandbox records each Run it is handed and refuses it; its Never
-// list is never, and it reads system.
+// list is never, or neverErr, and it reads system, or fails with systemErr.
 type refusingSandbox struct {
-	never  []string
-	system sandbox.System
-	runs   []sandbox.Run
+	never     []string
+	neverErr  error
+	system    sandbox.System
+	systemErr error
+	runs      []sandbox.Run
 }
 
 func (s *refusingSandbox) Command(_ context.Context, r sandbox.Run) (*exec.Cmd, error) {
@@ -486,9 +488,11 @@ func (s *refusingSandbox) Command(_ context.Context, r sandbox.Run) (*exec.Cmd, 
 	return nil, errors.New("refused")
 }
 
-func (s *refusingSandbox) Never(string) []string { return s.never }
+func (s *refusingSandbox) Never(string) ([]string, error) { return s.never, s.neverErr }
 
-func (s *refusingSandbox) System(string, string) sandbox.System { return s.system }
+func (s *refusingSandbox) System(string, string) (sandbox.System, error) {
+	return s.system, s.systemErr
+}
 
 // Settings draws what every run reads in the groups the sandbox's System
 // built them in, never a list of its own, less what is inside Kubetail's
@@ -514,6 +518,16 @@ func TestSettingsReadTheSandboxsGroups(t *testing.T) {
 	got, err := svc.SystemReads(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{{Name: "nvm", Folders: []string{inside}, Read: []string{}}}, Shell: []string{"/opt/zsh"}}, got)
+
+	// Settings reads no zones from a sandbox that cannot list the other
+	// users' homes.
+	unlisted := fmt.Errorf("%w: permission denied", sandbox.ErrHomesUnlisted)
+	sb.neverErr = unlisted
+	_, err = svc.SystemReads(t.Context())
+	assert.ErrorIs(t, err, sandbox.ErrHomesUnlisted)
+	sb.systemErr = unlisted
+	_, err = svc.SystemReads(t.Context())
+	assert.ErrorIs(t, err, sandbox.ErrHomesUnlisted)
 }
 
 // Refresh PATH runs the login shell in the sandbox, under the launch's
@@ -538,6 +552,27 @@ func TestTheRefreshRunsInTheSandbox(t *testing.T) {
 	assert.Equal(t, []string{"/never"}, sb.runs[0].Policy.Always.Deny)
 	assert.Equal(t, kubetailDirs, sb.runs[0].Policy.Always.Kubetail)
 	assert.Equal(t, []string{"/never", "/home/new"}, sb.runs[1].Policy.Always.Deny)
+}
+
+// A sandbox that cannot list the other users' homes runs no login shell, for
+// the launch or a refresh, and each says why.
+func TestNoLoginShellRunsWhenTheOtherHomesCannotBeListed(t *testing.T) {
+	t.Parallel()
+
+	store, err := settings.Open(appdbtest.Open(t))
+	require.NoError(t, err)
+	sb := &refusingSandbox{neverErr: fmt.Errorf("%w: permission denied", sandbox.ErrHomesUnlisted)}
+	dirs := []string{t.TempDir()}
+	tmp := filepath.Join(dirs[0], "tmp")
+	svc := newSettingsService(store, sb, nil, sandbox.State{Available: true}, bash.Paths{DeniedDirs: dirs, TmpDir: tmp}, "")
+
+	launched := launchShell(t.Context(), sb, dirs, tmp)
+	err = svc.RefreshPath(t.Context())
+
+	assert.Equal(t, "other users' homes cannot be listed", launched.fault)
+	require.ErrorContains(t, err, "other users' homes cannot be listed")
+	assert.Equal(t, "other users' homes cannot be listed", svc.PathFault())
+	assert.Empty(t, sb.runs)
 }
 
 // A context that ends during startup stops New before the login shell runs,

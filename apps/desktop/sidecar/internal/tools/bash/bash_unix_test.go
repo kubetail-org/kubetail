@@ -1438,6 +1438,30 @@ func TestASandboxedRunThatCannotBePreparedCouldNotStart(t *testing.T) {
 	}
 }
 
+// A sandbox whose denied-always list cannot list the other users' homes starts
+// no run: the call could not start and says why, and nothing reaches the
+// sandbox.
+func TestASandboxedRunRefusesWhenTheOtherHomesCannotBeListed(t *testing.T) {
+	t.Parallel()
+
+	unlisted := fmt.Errorf("%w: permission denied", sandbox.ErrHomesUnlisted)
+	for name, fake := range map[string]*fakeSandboxer{
+		"system": {systemErr: unlisted},
+		"never":  {neverErr: unlisted},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tl := tool(t)
+			tl.sandboxer = fake
+
+			text, isError := tl.Run(t.Context(), testRuntime(t), command("echo ran"))
+
+			assert.True(t, isError)
+			assert.Equal(t, "could not start: "+unlisted.Error(), text)
+			assert.Empty(t, fake.seen())
+		})
+	}
+}
+
 // A sandboxed run whose tool home cannot be made could not start, naming the
 // tool home, and nothing runs.
 func TestASandboxedRunWithNoToolHomeCouldNotStart(t *testing.T) {

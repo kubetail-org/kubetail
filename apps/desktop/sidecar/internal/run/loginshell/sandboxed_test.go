@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"net"
 	"os"
@@ -116,13 +117,14 @@ func (f *fakeCommander) Command(ctx context.Context, r sandbox.Run) (*exec.Cmd, 
 	return cmd, nil
 }
 
-// neverCommander is a fakeCommander whose Never list is never.
+// neverCommander is a fakeCommander whose Never list is never, or err.
 type neverCommander struct {
 	fakeCommander
 	never []string
+	err   error
 }
 
-func (n *neverCommander) Never(string) []string { return n.never }
+func (n *neverCommander) Never(string) ([]string, error) { return n.never, n.err }
 
 // stallingCommander's Never is a stalled mount: it closes started, then
 // blocks until release closes.
@@ -131,10 +133,10 @@ type stallingCommander struct {
 	started, release chan struct{}
 }
 
-func (s *stallingCommander) Never(string) []string {
+func (s *stallingCommander) Never(string) ([]string, error) {
 	close(s.started)
 	<-s.release
-	return nil
+	return nil, nil
 }
 
 // The Start shuts the denied-always list and Kubetail's directories.
@@ -177,6 +179,19 @@ func TestConfinedGivesUpOnAStalledDenyList(t *testing.T) {
 	a := testutil.Recv(t, answered, "Confined's answer while Never is stalled")
 	require.Nil(t, a.start)
 	require.ErrorIs(t, a.err, errShellTimeout)
+}
+
+// A denied-always list that cannot list the other users' homes is no Start,
+// and its refusal says so.
+func TestConfinedRefusesWhenTheOtherHomesCannotBeListed(t *testing.T) {
+	t.Parallel()
+
+	sb := &neverCommander{err: fmt.Errorf("%w: permission denied", sandbox.ErrHomesUnlisted)}
+	start, err := Confined(t.Context(), sb, nil, tempDirIn(t.TempDir()))
+
+	require.Nil(t, start)
+	require.ErrorIs(t, err, errHomesUnlisted)
+	assert.Empty(t, sb.runs)
 }
 
 // A home that does not resolve is no Start: the denied-always list would lack
@@ -388,7 +403,9 @@ func TestTheResolutionCannotReadTheNeverList(t *testing.T) {
 	f := newFixture(t)
 	f.profile(t, appendContents(f.write(t, "home/.ssh/id_ed25519", "key"))+appendContents(f.write(t, "home/notes", "notes")))
 
-	path := resolvedPath(t, f.start(sb, sb.Never(f.home)))
+	never, err := sb.Never(f.home)
+	require.NoError(t, err)
+	path := resolvedPath(t, f.start(sb, never))
 
 	assert.Contains(t, path, "/read-notes")
 	assert.NotContains(t, path, "/read-key")

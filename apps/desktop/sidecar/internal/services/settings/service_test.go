@@ -32,4 +32,6 @@ func TestAServiceWithNoSandboxChangesNothing(t *testing.T) {
 	assert.ErrorIs(t, s.SetPath(t.Context(), "$PATH"), ErrNoSandbox)
 	_, err = s.RunPath(t.Context())
 	assert.ErrorIs(t, err, ErrNoSandbox)
+	_, err = s.PathNoWrite(t.Context())
+	assert.ErrorIs(t, err, ErrNoSandbox)
 }

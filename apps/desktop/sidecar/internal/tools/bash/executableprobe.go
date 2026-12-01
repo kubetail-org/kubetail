@@ -301,15 +301,31 @@ func ReportOver(last []ExecutableReport, registered []settings.Executable) []Exe
 func (t *Tool) runProbe(ctx context.Context, registered []settings.Executable) []ExecutableReport {
 	reports := executableList(registered)
 	list, err := t.readPath(ctx)
+	// searched is the folders a run would search, or why it would not start.
+	type searched struct {
+		path []string
+		err  error
+	}
 	var path []string
 	if err == nil {
 		// System stats folders under the home, Never lists the other homes
 		// and runPath stats each folder.
-		path, err = onDisk(ctx, t.probe.diskTimeout, func() []string {
-			sys := t.sandboxer.System(t.home, t.shell)
-			path, _ := runPath(list.Search, sys.Files, slices.Concat(t.sandboxer.Never(t.home), t.denied), t.home)
-			return path
+		var s searched
+		s, err = onDisk(ctx, t.probe.diskTimeout, func() searched {
+			sys, err := t.sandboxer.System(t.home, t.shell)
+			if err != nil {
+				return searched{err: err}
+			}
+			never, err := t.sandboxer.Never(t.home)
+			if err != nil {
+				return searched{err: err}
+			}
+			path, _ := runPath(list.Search, sys.Files, slices.Concat(never, t.denied), t.home)
+			return searched{path: path}
 		})
+		if err == nil {
+			path, err = s.path, s.err
+		}
 	}
 	for i := range reports {
 		if reports[i].Refusal != "" {

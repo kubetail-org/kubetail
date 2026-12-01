@@ -67,7 +67,7 @@ func (z *zoneFixture) dir(t *testing.T, rel string) string {
 func newTestService(t *testing.T, z *zoneFixture, resolve func(context.Context) ([]string, error)) *Service {
 	t.Helper()
 	store := newStore(t)
-	return NewService(store, func() Zones { return z.zones }, resolve, nil, "")
+	return NewService(store, func() (Zones, error) { return z.zones, nil }, resolve, nil, "")
 }
 
 // shellDirs is the shell_path row, split; nil with none.
@@ -146,7 +146,7 @@ func TestShellPathWritesRunOneAtATime(t *testing.T) {
 	t.Cleanup(release)
 	var once sync.Once
 	zones := s.zones
-	s.zones = func() Zones {
+	s.zones = func() (Zones, error) {
 		reading.Fire(struct{}{})
 		once.Do(func() { <-gate })
 		return zones()
@@ -182,9 +182,9 @@ func TestAShellPathWriteIsBounded(t *testing.T) {
 
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	s.zones = func() Zones {
+	s.zones = func() (Zones, error) {
 		<-release
-		return z.zones
+		return z.zones, nil
 	}
 	_, err := s.SetShellPath(t.Context(), []string{dir})
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
@@ -281,7 +281,7 @@ func TestTheShellsPathOutlivesARestart(t *testing.T) {
 	db := appdbtest.Open(t)
 	open := func() *Service {
 		store := openStore(t, db)
-		return NewService(store, func() Zones { return z.zones }, nil, nil, "")
+		return NewService(store, func() (Zones, error) { return z.zones, nil }, nil, nil, "")
 	}
 	_, err := open().SetShellPath(t.Context(), []string{dir})
 	require.NoError(t, err)
@@ -296,7 +296,7 @@ func TestARunPathExpandsTheSetting(t *testing.T) {
 	z.zones.Home = z.home
 	fallback, shell, typed := z.dir(t, "open/default"), z.dir(t, "open/shell"), z.dir(t, "home/bin")
 	store := newStore(t)
-	s := NewService(store, func() Zones { return z.zones }, nil, []string{fallback}, "")
+	s := NewService(store, func() (Zones, error) { return z.zones, nil }, nil, []string{fallback}, "")
 	ctx := t.Context()
 
 	got, err := s.RunPath(ctx)
@@ -333,7 +333,7 @@ func TestARefusedPathStartsNoRun(t *testing.T) {
 	shell := z.dir(t, "open/shell")
 	db := appdbtest.Open(t)
 	store := openStore(t, db)
-	s := NewService(store, func() Zones { return z.zones }, nil, nil, "")
+	s := NewService(store, func() (Zones, error) { return z.zones, nil }, nil, nil, "")
 	_, err := s.SetShellPath(t.Context(), []string{shell})
 	require.NoError(t, err)
 	exec(t, db, `INSERT INTO settings (key, value, created_at, updated_at) VALUES ('sandbox.path', 'bin:$PATH', 0, 0)`)
@@ -354,7 +354,7 @@ func TestARunPathReadThatFailsIsAnError(t *testing.T) {
 		z := newZones(t)
 		db := appdbtest.Open(t)
 		store := openStore(t, db)
-		s := NewService(store, func() Zones { return z.zones }, nil, []string{z.open}, "")
+		s := NewService(store, func() (Zones, error) { return z.zones, nil }, nil, []string{z.open}, "")
 		exec(t, db, `DROP TABLE `+table)
 
 		_, err := s.RunPath(t.Context())
@@ -372,7 +372,7 @@ func TestSettingsListsThePathsFolders(t *testing.T) {
 	open, closed, typed := z.dir(t, "open/bin"), z.dir(t, "home/closed"), z.dir(t, "home/bin")
 	db := appdbtest.Open(t)
 	store := openStore(t, db)
-	s := NewService(store, func() Zones { return z.zones }, nil, nil, "")
+	s := NewService(store, func() (Zones, error) { return z.zones, nil }, nil, nil, "")
 	ctx := t.Context()
 	_, err := s.SetShellPath(ctx, []string{open, closed})
 	require.NoError(t, err)
@@ -436,9 +436,9 @@ func TestAPathWhoseZonesRunPastTheBoundIsRefused(t *testing.T) {
 	s := newTestService(t, z, nil)
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	s.zones = func() Zones {
+	s.zones = func() (Zones, error) {
 		<-release
-		return z.zones
+		return z.zones, nil
 	}
 	s.diskTimeout = time.Millisecond
 

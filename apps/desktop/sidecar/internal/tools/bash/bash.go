@@ -119,8 +119,8 @@ type sandboxer interface {
 	Command(ctx context.Context, r sandbox.Run) (*exec.Cmd, error)
 	NetworkStatus() (available bool, reason string)
 	NeedsResolver() bool
-	System(home, shell string) sandbox.System
-	Never(home string) []string
+	System(home, shell string) (sandbox.System, error)
+	Never(home string) ([]string, error)
 	Confines() bool
 	Port() (int, error)
 	CountedProcesses(internet bool) (int, error)
@@ -947,8 +947,16 @@ func (t *Tool) sandboxedRunFor(ctx context.Context, boxer sandboxer, rt tools.Ru
 			built <- build{err: err}
 			return
 		}
-		sys := boxer.System(t.home, t.shell)
-		never := boxer.Never(t.home)
+		sys, err := boxer.System(t.home, t.shell)
+		if err != nil {
+			built <- build{err: err}
+			return
+		}
+		never, err := boxer.Never(t.home)
+		if err != nil {
+			built <- build{err: err}
+			return
+		}
 		folders, pathReads := runPath(list.Search, sys.Files, slices.Concat(never, t.denied), t.home)
 		toolchain := sys.Env
 		if sys.Asdf {

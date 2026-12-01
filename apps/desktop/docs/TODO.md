@@ -938,6 +938,16 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
   account wherever `accountOf` reads one
   ([#1224](https://github.com/kstackhq/kstack/issues/1224)).
 
+- **Read the sandbox's zones again when they may have changed (medium; sidecar owner).**
+  Settings checks folder grants against a snapshot of the zones, and the file tools hide what it
+  lists; nothing reads the zones on a schedule. A home made since the snapshot is missing from
+  it, and a homes folder that becomes unlistable goes unnoticed until a read of the zones fails
+  (SBX-49) ([#1924](https://github.com/kubetail-org/kubetail/issues/1924)).
+
+- **Check a write grant against one snapshot of the zones (low; sidecar owner).** `checkWithin`
+  reads the snapshot, then `PathNoWrite` reads it again, so a `SetShellPath` between them mixes
+  two snapshots in one check ([#1925](https://github.com/kubetail-org/kubetail/issues/1925)).
+
 - **Refuse a macOS directory whose ACL grants another account write (low; host owner).**
   `src-tauri/src/paths.rs` makes each of Kubetail's directories owner-only by its mode bits: it
   sets 0700 (`ensure_data_dir`), or leaves the config directory and the app folder alone when

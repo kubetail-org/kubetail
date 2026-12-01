@@ -10,7 +10,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 | --- | --- | --- | --- |
 | SBX-1 | A command the sandbox confines runs without asking, in the foreground or the background, on macOS and Linux. | **By decision** | — |
 | SBX-2 | A sandboxed command reads no file of the user's but the system's and the toolchain folders Kubetail lists, less the denied-always list and Kubetail's directories. | **Enforced** | — |
-| SBX-3 | The zones are the lists. The denied-always list holds the credentials, histories, container sockets, browser profiles, `/etc`'s secret files, `/root` and the other users' homes. | **Enforced** | — |
+| SBX-3 | The zones are the lists. The denied-always list holds the credentials, histories, container sockets, browser profiles, `/etc`'s secret files, `/root` and the other users' homes, listed at each run. | **Enforced** | — |
 | SBX-4 | A sandboxed command writes only its workspace, its tool home, its kubectl cache and its `TMPDIR`. | **Enforced** | — |
 | SBX-5 | A run whose own path is a link is refused. | **Enforced** | — |
 | SBX-6 | Of the user's `PATH`, only a folder every run reads already or one the user typed is readable. The zones open no `PATH` entry. | **Enforced** | — |
@@ -56,6 +56,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 | SBX-46 | A folder check whose read of the `PATH` fails is an error, never a refusal on the grant. | **Enforced** | — |
 | SBX-47 | A sandboxed command's tools write under its chat's tool home, never another chat's. Only the kubectl cache is shared by a cluster's chats. | **Enforced** | The kubectl discovery cache is shared, so one chat can plant a document a later chat's `kubectl` reads. |
 | SBX-48 | Settings' *Folders* draws what every sandboxed run reads, in its *System*, *Tools* and *Shell* groups: the run's Read rules less what its policy drops (Kubetail's directories, the denied-always list, a missing folder, a Read a same-folder Deny shuts). They are a watch of their own, which a read past the disk bound fails, never drawing none. A stalled mount never hides or blocks removing a grant. Each path and location name is drawn through `VisibleText`. | **Enforced** | — |
+| SBX-49 | A denied-always list that cannot list the other users' homes is no list. No Bash run, executable probe or read of the login shell's `PATH` or variables starts, and each says why (the shell snapshot runs without the list by decision, SBX-27); once a read of the zones fails, Settings refuses every folder check and draws no list. The sandbox's own probe still runs, with the other homes left out, since it runs Kubetail's own command. | **Enforced** | — |
 
 ## Evidence
 
@@ -82,6 +83,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 - **Records:** [Bash runs in a sandbox](../security/2026-09-28-bash-runs-in-a-sandbox.md)
 - `TestSystemReadsTheZones`, `TestAToolchainLinkToABroadFolderIsNotRead`, `TestAShellInABroadFolderReadsOnlyItself`, `TestTheShellsPrefixIsReadButNeverTheHome` — the zones are the lists.
 - `TestEtcSecretsStayHidden`, `TestTheOtherHomesAreNever`, `TestANeverPathAboveTheHomeIsDropped`, `TestANestedHomeIsNotAnotherUsersHome` — the zones are the lists.
+- `TestARunRefusesWhenTheOtherHomesCannotBeListed` — a homes folder that cannot be listed is no list (SBX-49).
 
 ### SBX-4
 
@@ -360,3 +362,14 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 - `TestADrawnListPastTheBoundFails`, `TestAStuckReadOfTheZonesIsShared`, `TestTheGrantsNeverReadWhatEveryRunReads`, `keeps the grants while what every command reads is unknown` — a stalled mount fails only what draws from it, strands one read, and never hides the grants.
 - `TestReadsOutsideDropsTheFoldersInsideKubetailsDirectories`, `TestSettingsReadTheSandboxsGroups` — a folder inside Kubetail's directories is in no group.
 - `lists each toolchain location's folders, saying which every command reads`, `lists the shell and system folders every command reads, System collapsed` — each path and location name is drawn through `VisibleText`.
+
+### SBX-49
+
+- **Where:** `sidecar/internal/run/sandbox/lists_unix.go`, `sidecar/internal/tools/bash/bash.go`, `sidecar/internal/tools/bash/executableprobe.go`, `sidecar/internal/run/loginshell/sandboxed.go`, `sidecar/internal/services/settings/folders.go`, `sidecar/internal/app/app.go`
+- **Records:** [a run refuses when the other homes cannot be listed](../security/2026-12-01-a-run-refuses-when-the-other-homes-cannot-be-listed.md)
+- `TestARunRefusesWhenTheOtherHomesCannotBeListed` — a homes folder that cannot be listed makes `Never` and `System` refuse, and the sandbox's probe still builds its policy.
+- `TestASandboxedRunRefusesWhenTheOtherHomesCannotBeListed`, `TestAProbeRefusesWhenTheOtherHomesCannotBeListed` — no Bash run and no executable probe starts, and each says why.
+- `TestConfinedRefusesWhenTheOtherHomesCannotBeListed`, `TestNoLoginShellRunsWhenTheOtherHomesCannotBeListed` — no read of the login shell starts, at launch or on Refresh PATH, and the PATH's fault says why.
+- `TestZonesThatCannotBeReadRefuseEveryFolder`, `TestSettingsReadTheSandboxsGroups` — once a read of the zones fails, Settings refuses every folder check, draws no list and stores no shell `PATH`.
+- `TestAFailedReadOfTheZonesMakesTheSnapshotStale`, `TestASnapshotKeptAfterALaterFailedReadIsNotTrusted`, `TestACheckIsRefusedWhenAReadFailsWhileItRuns` — once a fresh read fails, no check trusts a snapshot taken before, even one a slower caller keeps after it or one a running check holds when the failure lands before its last look, and the file tools keep hiding its lists.
+- `TestAnOlderSnapshotNeverReplacesANewerOne` — a slower caller never rolls back the lists the file tools hide.

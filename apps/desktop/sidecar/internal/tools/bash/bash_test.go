@@ -647,6 +647,8 @@ type fakeSandboxer struct {
 	countErr      error
 	system        sandbox.System   // what System answers
 	never         []string         // what Never answers
+	neverErr      error            // what Never fails with
+	systemErr     error            // what System fails with
 	hold          *testutil.Signal // when set, Command fires it and waits for ctx to end
 	entered       chan struct{}    // when gate is set, Command sends on it, then waits for gate to close
 	gate          chan struct{}
@@ -692,15 +694,15 @@ func (f *fakeSandboxer) NetworkStatus() (bool, string) { return f.networkReason 
 
 func (f *fakeSandboxer) NeedsResolver() bool { return f.needsResolver }
 
-func (f *fakeSandboxer) System(string, string) sandbox.System {
+func (f *fakeSandboxer) System(string, string) (sandbox.System, error) {
 	if f.onSystem != nil {
 		f.onSystem()
 		<-f.holdSys
 	}
-	return f.system
+	return f.system, f.systemErr
 }
 
-func (f *fakeSandboxer) Never(string) []string { return f.never }
+func (f *fakeSandboxer) Never(string) ([]string, error) { return f.never, f.neverErr }
 
 func (f *fakeSandboxer) Confines() bool { return f.confines }
 

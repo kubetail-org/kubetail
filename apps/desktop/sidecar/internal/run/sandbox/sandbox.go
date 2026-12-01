@@ -138,6 +138,8 @@ type Sandbox struct {
 	stat             func(string) (os.FileInfo, error)
 	buildProfile     func(Run, []rule) (text string, params []string)
 	buildProbePolicy func(shell, dir, home string) Policy
+	// homes is a test's stand-in for homesParent; "" lists homesParent.
+	homes string
 	// testCPUGrace is a test's stand-in for cpuGrace; 0 runs under cpuGrace.
 	testCPUGrace int
 	// lifeline is the read end of a pipe every run inherits, and held its

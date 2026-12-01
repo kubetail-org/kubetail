@@ -66,7 +66,7 @@ func TestAToolchainLinkToRootIsNotRead(t *testing.T) {
 	withLists(t, Lists{Toolchain: []Location{{Name: "nvm", Read: []string{"~/.nvm"}}}})
 	s := &Sandbox{self: "/usr/bin/true"}
 
-	got := s.System(home, "/bin/sh")
+	got := mustSystem(t, s, home, "/bin/sh")
 
 	assert.NotContains(t, got.Files.Read, filepath.Join(home, ".nvm"))
 	assert.Equal(t, []ToolchainReads{{Name: "nvm", Folders: []string{filepath.Join(home, ".nvm")}, Read: []string{}}}, got.Reads.Toolchains)
