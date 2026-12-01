@@ -253,7 +253,9 @@ func TestObjectBodyReturnsTheDecompressedBody(t *testing.T) {
 
 	require.NoError(t, err)
 	require.True(t, ok)
-	assert.Contains(t, string(body), `"uid":"uid-1"`)
+	assert.Contains(t, string(body.RawJSON), `"uid":"uid-1"`)
+	assert.Equal(t, "Running", body.StatusReason)
+	assert.Equal(t, verdictPending, body.StatusVerdict)
 }
 
 // The row can be deleted between the diff read that named it and the fetch, and the next
@@ -268,7 +270,7 @@ func TestObjectBodyReportsARowThatIsGone(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.False(t, ok)
-	assert.Nil(t, body)
+	assert.Zero(t, body)
 }
 
 // Ordered by (namespace, name), which is what the table renders and what the index serves.
@@ -478,4 +480,25 @@ func TestAnObjectRowChangesWithItsBodyUnderOneVersion(t *testing.T) {
 	require.Len(t, after, 1)
 	assert.Equal(t, before[0].ResourceVersion, after[0].ResourceVersion)
 	assert.NotEqual(t, before[0], after[0])
+}
+
+// A pod's row carries its status, so the objects watch serves it with no body.
+func TestAnObjectRowCarriesAPodsStatus(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	require.NoError(t, s.SyncKinds(ctx, []KindRow{podRow}, true, 7))
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, pod("uid-1", "api-0", "42")))
+
+	got, _, err := s.ObjectsWithCursor(ctx, "v1", "pods")
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, "Running", got[0].StatusReason)
+	assert.Equal(t, verdictPending, got[0].StatusVerdict, "running but not ready")
+
+	changes, err := s.ObjectChanges(ctx, "v1", "pods", 0)
+	require.NoError(t, err)
+	require.Len(t, changes.Written, 1)
+	assert.Equal(t, "Running", changes.Written[0].StatusReason)
 }

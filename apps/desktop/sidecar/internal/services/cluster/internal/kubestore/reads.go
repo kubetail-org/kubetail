@@ -225,31 +225,46 @@ type ObjectRow struct {
 	// it because a body can change under one ResourceVersion, as a CRD's conversion can
 	// make it; it is the store's alone and never sent.
 	WriteSeq int64
+	// StatusReason and StatusVerdict are a pod's status and what it amounts to, as the dashboard
+	// draws them, empty for every other kind and for a pod with no status yet.
+	StatusReason  string
+	StatusVerdict string
 }
 
-// ObjectBody is one object's stored body, decompressed. Separate from the row because the
-// watch diffs on the row and only the rows that become frames need one.
+// ObjectBody is an object's body with the status stored beside it. Both are one row's, so
+// they describe one write.
+type ObjectBody struct {
+	RawJSON       []byte
+	StatusReason  string
+	StatusVerdict string
+}
+
+// ObjectBody is one object's stored body, decompressed, and its status. Separate from the row
+// because the watch diffs on the row and only the rows that become frames need one.
 //
 // The bool is false when the row is gone — deleted between the diff read that named it and
 // this call, where the next resync's Deleted frame is the answer and a read failure would
 // be reporting a race as a breakage.
-func (s *Store) ObjectBody(ctx context.Context, uid string) ([]byte, bool, error) {
+func (s *Store) ObjectBody(ctx context.Context, uid string) (ObjectBody, bool, error) {
 	f, done, err := s.use()
 	if err != nil {
-		return nil, false, err
+		return ObjectBody{}, false, err
 	}
 	defer done()
-	var stored []byte
-	err = f.set.Stmts().QueryRow(ctx, stmtSelectObjectBody, uid).Scan(&stored)
+	var (
+		stored []byte
+		body   ObjectBody
+	)
+	err = f.set.Stmts().QueryRow(ctx, stmtSelectObjectBodyWithStatus, uid).Scan(&stored, &body.StatusReason, &body.StatusVerdict)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, false, nil
+		return ObjectBody{}, false, nil
 	}
 	if err != nil {
-		return nil, false, fmt.Errorf("read object body %s: %w", uid, err)
+		return ObjectBody{}, false, fmt.Errorf("read object body %s: %w", uid, err)
 	}
-	body, err := decompressRaw(stored)
+	body.RawJSON, err = decompressRaw(stored)
 	if err != nil {
-		return nil, false, fmt.Errorf("read object body %s: %w", uid, err)
+		return ObjectBody{}, false, fmt.Errorf("read object body %s: %w", uid, err)
 	}
 	return body, true, nil
 }
@@ -305,7 +320,7 @@ func scanObjects(ctx context.Context, st stmts, id stmtID, args ...any) ([]Objec
 	for rows.Next() {
 		var r ObjectRow
 		if err := rows.Scan(&r.UID, &r.APIVersion, &r.Kind, &r.Namespace, &r.Name, // coverage:ignore each column is a STRICT NOT NULL one of the type it scans into
-			&r.ResourceVersion, &r.CreatedAt, &r.WriteSeq); err != nil {
+			&r.ResourceVersion, &r.CreatedAt, &r.WriteSeq, &r.StatusReason, &r.StatusVerdict); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

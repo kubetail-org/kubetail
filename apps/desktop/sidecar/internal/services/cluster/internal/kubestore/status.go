@@ -21,11 +21,12 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
-// The only kind-specific code in the write path, feeding the materialized objects columns
+// The kind-specific code in the write path that feeds the materialized objects columns
 // (phase, ready/total/restart, node_name). Those exist to make the cache QUERYABLE in SQL
-// ("which pods are not ready") without unpacking a blob per row — the dashboard does NOT
-// render them; it derives cells client-side from the verbatim body. Being wrong here is a
-// query nuance, never correctness: every column is nullable and the body is authoritative.
+// ("which pods are not ready") without unpacking a blob per row; the dashboard derives its
+// cells from the verbatim body, except a pod's status, which podstatus.go reads. Being wrong
+// here is a query nuance, never correctness: every column is nullable and the body is
+// authoritative.
 //
 // It runs per object write across a cache's hundred-plus workers, so it reads through
 // NestedFieldNoCopy rather than the deep-copying Nested{Slice,Map} helpers, and mutates

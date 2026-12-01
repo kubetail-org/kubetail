@@ -47,8 +47,8 @@ INSERT INTO cluster_meta (key, value) VALUES ('seq', '0');
 -- created_at is the object's creationTimestamp; updated_at is the last sync write.
 -- write_seq is the position of the last write that changed the object, off the
 -- file's counter: it moves only when the body or what is derived from it does (see
--- body_hash), so a relist that rewrites a kind unchanged leaves every stamp alone. changed_at is that write's
--- time, moving under the same rule; the first list counts as a change, so an object
+-- body_hash), so a relist that rewrites a kind unchanged leaves every stamp alone. changed_at is the
+-- time the body last moved; the first list counts as a change, so an object
 -- unchanged since the mirror first listed it reads that list's time. A delete takes the row with
 -- it; the deletes table keeps the uid, and deleted_objects what the object was.
 --
@@ -60,10 +60,10 @@ INSERT INTO cluster_meta (key, value) VALUES ('seq', '0');
 --
 -- phase, ready_count, total_count, restart_count and node_name are readings kubestore
 -- materializes at write time (its status.go) so the cache is queryable in SQL — "which
--- pods in this namespace are not ready" — without unpacking a body per row. They are not
--- what the dashboard renders: the webview derives its cells from raw_json, which is why
--- the body is served verbatim. Each is nullable, and a kind with no meaningful reading
--- stores NULL rather than a zero that would read as "none ready".
+-- pods in this namespace are not ready" — without unpacking a body per row. The webview
+-- derives its cells from raw_json, which is why the body is served verbatim. Each is
+-- nullable, and a kind with no meaningful reading stores NULL rather than a zero that would
+-- read as "none ready".
 --
 -- phase is status.phase as the object has it, for every kind. The others, per kind:
 --
@@ -77,6 +77,13 @@ INSERT INTO cluster_meta (key, value) VALUES ('seq', '0');
 --   Node        ready: 1 if Ready=True else 0, of 1
 --   PVC         ready: 1 if Bound else 0, of 1
 --   Job         ready: 1 if Complete=True else 0, of 1
+--
+-- status_verdict, status_reason and status_changed_at are a write-time summary of a core Pod's
+-- status, which the dashboard draws and nothing else reads: what the status amounts to (ok,
+-- pending or failing), the status as kubectl prints it, which is free text, and when its Ready
+-- condition last changed, else when it started, else when it was created, in milliseconds (its
+-- podstatus.go). The KubeQuery views leave them out: a query reads what Kubernetes defines.
+-- NULL for every other kind, and for a pod with no status yet.
 --
 -- owner_uid is the object's controller owner, from its own metadata.ownerReferences, NULL for
 -- none, and deleted_objects keeps it when the object goes.
@@ -114,6 +121,9 @@ CREATE TABLE objects (
     node_name        TEXT,
     owner_uid        TEXT,
     spec_hash        BLOB,
+    status_reason     TEXT,
+    status_verdict      TEXT,
+    status_changed_at      INTEGER,
     raw_json         BLOB NOT NULL
 ) STRICT;
 CREATE INDEX objects_kind_ns_name   ON objects(api_version, kind, namespace, name);
@@ -129,7 +139,10 @@ CREATE INDEX objects_kind_seq       ON objects(api_version, kind, write_seq);
 -- CRD → CRD), extracted from metadata.ownerReferences so a JOIN replaces JSON
 -- parsing.
 --
--- WITHOUT ROWID: the row is its key plus a flag, and ordering rows by that key puts
+-- owner_kind is the owner's kind as the reference names it, so a query can tell a CronJob's
+-- Job from a standalone one when the cache does not hold the CronJob.
+--
+-- WITHOUT ROWID: the row is its key plus a flag and a kind, and ordering rows by that key puts
 -- one child's refs contiguous, so the write path's WHERE child_uid = ? is a single
 -- descent of the table rather than an autoindex probe and a rowid fetch per row.
 -- owner_refs_owner pays part of it back, carrying the full key where a rowid table
@@ -138,6 +151,7 @@ CREATE TABLE owner_refs (
     child_uid     TEXT NOT NULL,
     owner_uid     TEXT NOT NULL,
     is_controller INTEGER NOT NULL DEFAULT 0,
+    owner_kind    TEXT NOT NULL,
     PRIMARY KEY (child_uid, owner_uid)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX owner_refs_owner ON owner_refs(owner_uid);

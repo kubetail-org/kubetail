@@ -717,7 +717,7 @@ func TestStoreClearKindDeletesObjectsAndTheirDependentRows(t *testing.T) {
 			 VALUES (?, ?, ?, 'x', '1', 0, 0, 1, 0, x'7b7d')`,
 			kind.uid, kind.apiVersion, kind.kind)
 		require.NoError(t, err)
-		_, err = db.ExecContext(ctx, `INSERT INTO owner_refs (child_uid, owner_uid) VALUES (?, 'owner')`, kind.uid)
+		_, err = db.ExecContext(ctx, `INSERT INTO owner_refs (child_uid, owner_uid, owner_kind) VALUES (?, 'owner', 'Owner')`, kind.uid)
 		require.NoError(t, err)
 		_, err = db.ExecContext(ctx, `INSERT INTO labels (object_uid, key, value) VALUES (?, 'app', 'x')`, kind.uid)
 		require.NoError(t, err)
@@ -804,7 +804,7 @@ func TestStoreClearKindKeepsARetainedChildsEdgeIntoTheClearedKind(t *testing.T) 
 		`INSERT INTO objects (uid, api_version, kind, name, resource_version, created_at, updated_at, write_seq, changed_at, raw_json)
 		 VALUES ('uid-pod', 'v1', 'Pod', 'web-1', '1', 0, 0, 1, 0, x'7b7d')`)
 	require.NoError(t, err)
-	_, err = db.ExecContext(ctx, `INSERT INTO owner_refs (child_uid, owner_uid) VALUES ('uid-pod', 'uid-dep')`)
+	_, err = db.ExecContext(ctx, `INSERT INTO owner_refs (child_uid, owner_uid, owner_kind) VALUES ('uid-pod', 'uid-dep', 'Deployment')`)
 	require.NoError(t, err)
 
 	require.NoError(t, store.ClearKind(ctx, Kind{APIVersion: "apps/v1", Kind: "Deployment", Resource: "deployments"}))

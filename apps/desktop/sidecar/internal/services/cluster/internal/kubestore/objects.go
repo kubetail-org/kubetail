@@ -70,10 +70,16 @@ type objectRow struct {
 	Selector  *selectorRow
 	// status holds the materialized status columns — see status.go.
 	status statusReading
+	// statusReason and statusVerdict are a core Pod's status and what it amounts to, and
+	// statusChangedAt its time, as the dashboard draws them (podstatus.go): empty and 0 for
+	// every other kind.
+	statusReason, statusVerdict string
+	statusChangedAt             int64
 }
 
 type ownerRef struct {
 	UID          string
+	Kind         string
 	IsController bool
 }
 
@@ -135,6 +141,13 @@ func projectObject(u *unstructured.Unstructured, fingerprinter *Fingerprinter) (
 	// drop a field a reading depends on. The conditions are the sanitized copy's, which
 	// keeps status.conditions whole.
 	row.status = extractStatus(u, row.Conditions)
+	if row.Pod {
+		row.statusReason, row.statusVerdict = readPodStatus(sanitized.Object, row.Conditions)
+		// A pod with no status has no time either, as it has no reason.
+		if row.statusReason != "" {
+			row.statusChangedAt = statusChangedAt(sanitized, row.Conditions)
+		}
+	}
 	if row.conditionsJSON, err = rowsJSON(row.Conditions); err != nil { // coverage:ignore plain values always marshal
 		return objectRow{}, fmt.Errorf("%w: %w", errUnprojectable, err)
 	}
@@ -146,7 +159,7 @@ func projectObject(u *unstructured.Unstructured, fingerprinter *Fingerprinter) (
 			continue
 		}
 		isController := ref.Controller != nil && *ref.Controller
-		row.OwnerRefs = append(row.OwnerRefs, ownerRef{UID: string(ref.UID), IsController: isController})
+		row.OwnerRefs = append(row.OwnerRefs, ownerRef{UID: string(ref.UID), Kind: ref.Kind, IsController: isController})
 		if isController {
 			row.OwnerUID = string(ref.UID)
 		}
@@ -342,6 +355,7 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 		nullIfEmpty(row.status.Phase), row.status.Ready, row.status.Total,
 		row.status.Restart, nullIfEmpty(row.status.NodeName), stamp.seq, stamp.wall,
 		writerVersion, row.bodyHash, nullIfEmpty(row.OwnerUID), row.specHash,
+		nullIfEmpty(row.statusReason), nullIfEmpty(row.statusVerdict), nullableInt64(row.statusChangedAt),
 	)
 	if err != nil {
 		return err
@@ -357,14 +371,14 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 	// marshals to `null`, and json_each('null') yields one all-NULL row — a NOT NULL
 	// violation under STRICT. An *empty* array would expand to nothing; a nil does not.
 	if len(row.OwnerRefs) > 0 {
-		refs := make([][2]any, len(row.OwnerRefs))
+		refs := make([][3]any, len(row.OwnerRefs))
 		for i, ref := range row.OwnerRefs {
-			refs[i] = [2]any{ref.UID, ref.IsController}
+			refs[i] = [3]any{ref.UID, ref.IsController, ref.Kind}
 		}
 		// Tuples, so the columns come out of the element's positions. Marshalling
 		// []ownerRef instead gives an array of objects, where `value ->> 0` is NULL.
 		refsJSON, err := json.Marshal(refs)
-		if err != nil { // coverage:ignore pairs of a string and a bool always marshal
+		if err != nil { // coverage:ignore tuples of strings and a bool always marshal
 			return err
 		}
 		if _, err := st.Exec(ctx, stmtUpsertOwnerRefs, row.UID, string(refsJSON)); err != nil {
@@ -585,7 +599,7 @@ func rowsJSON[T any](rows []T) (string, error) {
 // and the side tables. It is not the release's version: bump it only when that derivation
 // changes, so a relist rewrites each object whose rows an older build wrote, though its body
 // has not moved.
-const writerVersion = 2
+const writerVersion = 3
 
 // runningImageWriterVersion is the first writerVersion that stores a container's running_image.
 const runningImageWriterVersion = 2

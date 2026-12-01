@@ -482,7 +482,7 @@ func hydrateObject(ctx context.Context, s *kubestore.Store, t CollectionWatchFra
 	var body []byte
 	if t != CollectionWatchFrameDeleted {
 		if b, ok, err := s.ObjectBody(ctx, r.UID); ok && err == nil {
-			body = b
+			body = b.RawJSON
 		}
 	}
 	return ClusterCachedDataObject{

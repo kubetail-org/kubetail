@@ -1665,7 +1665,7 @@ func TestTheRelatedViewEndsAnOwnerCycle(t *testing.T) {
 		INSERT INTO deleted_objects (uid, api_version, kind, namespace, name, owner_uid, created_at, seq, at, relisted)
 		VALUES ('a', 'apps/v1', 'ReplicaSet', 'shop', 'a', 'b', 0, 1, 0, 0),
 		       ('b', 'apps/v1', 'ReplicaSet', 'shop', 'b', 'a', 0, 2, 0, 0);
-		INSERT INTO owner_refs (child_uid, owner_uid, is_controller) VALUES ('a', 'b', 1), ('b', 'a', 1)`)
+		INSERT INTO owner_refs (child_uid, owner_uid, is_controller, owner_kind) VALUES ('a', 'b', 1, 'Pod'), ('b', 'a', 1, 'Pod')`)
 	require.NoError(t, err)
 
 	assert.Equal(t, [][]any{{"owner", "a"}, {"owner", "b"}, {"self", "a"}}, relatedOf(t, s, "a"))
