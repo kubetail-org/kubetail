@@ -46,7 +46,9 @@ const (
 	stmtRecordSweptObjects
 	stmtConfirmDeletedObject
 	// The deletes log, one id per delete path: each copies the doomed rows off the
-	// delete's own predicate, and runs before it.
+	// delete's own predicate, and runs before it. Each reads one uid-keyed table for one
+	// kind, so none logs a uid twice at its transaction's position, which the log's key
+	// refuses.
 	stmtLogDeleteObject
 	stmtLogDeleteEvent
 	stmtLogSweepObjects
@@ -603,8 +605,8 @@ var statements = []sqlstmt.Statement{
 		ORDER BY namespace, name`),
 
 	stmtResolveKind: sqlstmt.OnReader(`SELECT kind FROM kind_catalog WHERE api_version = ? AND resource = ?`),
-	// Both ranges are index descents: objects_kind_seq and deletes_kind_seq are keyed by
-	// (api_version, kind) with the position last, so the cost is the rows returned.
+	// Both ranges are index descents: objects_kind_seq and the deletes key lead with
+	// (api_version, kind) and then the position, so the cost is the rows returned.
 	// Ordered by it, so a burst of writes to one row reads as that row at its latest
 	// position and the frames come out in the order the writes landed.
 	stmtSelectObjectsSince: sqlstmt.OnReader(`

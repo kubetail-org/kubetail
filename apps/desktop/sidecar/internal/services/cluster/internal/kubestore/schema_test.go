@@ -31,7 +31,7 @@ import (
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed cache has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "eac4485f1301e2189ca55c6e849632d162ca3de5b12fc22594af8036cf4dc843",
+	"0001_init.sql": "2388306b525a1b14c45d5c79a97b78f1ecc518b6982af4ebf765f0b7fae3e2c2",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {
@@ -73,7 +73,7 @@ func storesRowid(t *testing.T, s *Store, table string) bool {
 	return !withoutRowid
 }
 
-// The four all-key tables store their key once, in the table's own b-tree, rather than
+// The all-key tables store their key once, in the table's own b-tree, rather than
 // under a rowid with a second copy in an autoindex.
 func TestTheAllKeyTablesHaveNoRowid(t *testing.T) {
 	t.Parallel()
@@ -230,4 +230,42 @@ func TestTheNamespacedKindCountsAreServedByIndexes(t *testing.T) {
 	assert.Contains(t, plan, "objects_ns_kind")
 	assert.NotContains(t, plan, "SCAN e")
 	assert.NotContains(t, plan, "SCAN o")
+}
+
+// A watch resumes from its cursor on every write ping, so each read of the deletes log is a
+// range of its key with the uid in it: no table fetch per entry and no sort for a tie on seq.
+func TestTheDeletesCursorReadsAreServedByTheKey(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	require.False(t, storesRowid(t, s, "deletes"), "deletes should be WITHOUT ROWID")
+
+	for _, tc := range []struct {
+		name string
+		id   stmtID
+		args []any
+	}{
+		{"objects", stmtSelectObjectDeletesSince, []any{"v1", "Pod", 0}},
+		{"events", stmtSelectEventDeletesSince, []any{0}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan := queryPlan(t, s, statements[tc.id].Text, tc.args...)
+
+			assert.Contains(t, plan, "SEARCH deletes USING PRIMARY KEY (api_version=? AND kind=? AND seq>?)")
+			assert.NotContains(t, plan, "TEMP B-TREE")
+		})
+	}
+}
+
+// The trim reads each kind's highest trimmed position in one pass over the log; the key's
+// order is the GROUP BY's, so the pass never sorts.
+func TestTheDeletesTrimPositionScansInKeyOrder(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+
+	plan := queryPlan(t, s, statements[stmtRaiseTrimmedThrough].Text, 0)
+
+	assert.Contains(t, plan, "SCAN deletes")
+	assert.NotContains(t, plan, "TEMP B-TREE")
 }
