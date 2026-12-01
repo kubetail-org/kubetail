@@ -27,6 +27,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials/providercredentialstest"
 )
 
 // credentials is what newCredentials builds the service from.
@@ -38,6 +39,8 @@ type credentials struct {
 	connected []string
 	// connectors replaces the connector of each provider it names.
 	connectors map[string]providercredentials.Connector
+	// off is each provider the user disabled.
+	off []string
 }
 
 // newCredentials is every provider's credentials service over an empty
@@ -54,6 +57,7 @@ func newCredentials(t *testing.T, c credentials) *providercredentials.Service {
 		Providers:  Providers(c.baseURLs, c.vertexBaseURL),
 		EnvKeys:    c.keys,
 		Connectors: connectors,
+		Settings:   providercredentialstest.NewSettings(c.off...),
 	})
 	require.NoError(t, err)
 	t.Cleanup(s.Close)

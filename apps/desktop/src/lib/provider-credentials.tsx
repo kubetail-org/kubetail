@@ -12,9 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Where each keyed provider's credential comes from, and the two mutations that
-// save and remove a key. A key passes through here once, in a mutation's
-// variables, and is never kept: no operation result is held in React state.
+// Where each keyed provider's credential comes from, the two mutations that
+// save and remove a key, and the provider's switch. A key passes through here
+// once, in a mutation's variables, and is never kept: no operation result is
+// held in React state.
 import { useCallback, useMemo } from 'react';
 import { type CombinedError, useClient } from 'urql';
 
@@ -38,6 +39,8 @@ export type ProviderCredentials = {
   saveKey: (providerID: string, key: string) => Promise<SaveKeyResult>;
   // True once the saved key is gone.
   deleteKey: (providerID: string) => Promise<boolean>;
+  // True once the provider is on or off.
+  setEnabled: (providerID: string, enabled: boolean) => Promise<boolean>;
 };
 
 const ProviderCredentialsStateWatchDocument = graphql(`
@@ -50,6 +53,7 @@ const ProviderCredentialsStateWatchDocument = graphql(`
       hasEnvironmentKey
       hasSavedKey
       failure
+      enabled
     }
   }
 `);
@@ -63,6 +67,12 @@ const ProviderKeySaveDocument = graphql(`
 const ProviderKeyDeleteDocument = graphql(`
   mutation ProviderKeyDelete($providerID: String!) {
     providerKeyDelete(providerID: $providerID)
+  }
+`);
+
+const ProviderEnabledSetDocument = graphql(`
+  mutation ProviderEnabledSet($providerID: String!, $enabled: Boolean!) {
+    providerEnabledSet(providerID: $providerID, enabled: $enabled)
   }
 `);
 
@@ -98,9 +108,22 @@ export function useProviderCredentials(): ProviderCredentials {
     },
     [client],
   );
+  const setEnabled = useCallback(
+    async (providerID: string, enabled: boolean) => {
+      const { error } = await client.mutation(ProviderEnabledSetDocument, { providerID, enabled }).toPromise();
+      return !error;
+    },
+    [client],
+  );
   return useMemo(
-    () => ({ credentials: data ?? NO_CREDENTIALS, snapshotComplete: data !== undefined, saveKey, deleteKey }),
-    [data, saveKey, deleteKey],
+    () => ({
+      credentials: data ?? NO_CREDENTIALS,
+      snapshotComplete: data !== undefined,
+      saveKey,
+      deleteKey,
+      setEnabled,
+    }),
+    [data, saveKey, deleteKey, setEnabled],
   );
 }
 

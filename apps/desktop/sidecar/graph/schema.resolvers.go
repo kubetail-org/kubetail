@@ -375,6 +375,14 @@ func (r *mutationResolver) ProviderKeyDelete(ctx context.Context, providerID str
 	return true, nil
 }
 
+// ProviderEnabledSet is the resolver for the providerEnabledSet field.
+func (r *mutationResolver) ProviderEnabledSet(ctx context.Context, providerID string, enabled bool) (bool, error) {
+	if err := r.ProviderCredentials.SetEnabled(ctx, providerID, enabled); err != nil {
+		return false, providerKeyErr(err)
+	}
+	return true, nil
+}
+
 // ClusterEnabledSet is the resolver for the clusterEnabledSet field. The change
 // reaches the webview through the cluster watch.
 func (r *mutationResolver) ClusterEnabledSet(ctx context.Context, id apimeta.ClusterID, enabled bool) (*cluster.Cluster, error) {

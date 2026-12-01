@@ -39,6 +39,7 @@ const (
 	stmtSelectShellPath
 	stmtUpsertShellPath
 	stmtSelectCloudPlatformSwitches
+	stmtSelectProviderSwitches
 	stmtSelectScopedSetting
 	stmtSelectSettingScopes
 	stmtUpsertSetting
@@ -89,6 +90,9 @@ var statements = []sqlstmt.Statement{
 	// The four switches for every cluster, by their keys (cloudPlatformSwitchKeys).
 	stmtSelectCloudPlatformSwitches: sqlstmt.OnReader(`SELECT key, value FROM settings
 	WHERE ifnull(cluster_id, '') = '' AND key IN (?, ?, ?, ?)`),
+	// Every provider's switch for every cluster, through the index.
+	stmtSelectProviderSwitches: sqlstmt.OnReader(`SELECT key, value FROM settings
+	WHERE ifnull(cluster_id, '') = '' AND key >= 'providers.' AND key < 'providers/'`),
 	// The settings reads below are OnBoth, so a caller reads inside its own write.
 	stmtSelectScopedSetting: sqlstmt.OnBoth(selectScopedSettingQuery),
 	stmtSelectSettingScopes: sqlstmt.OnBoth(`SELECT ifnull(cluster_id, ''), value FROM settings WHERE key = ?`),

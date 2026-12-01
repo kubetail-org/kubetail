@@ -903,6 +903,7 @@ type ComplexityRoot struct {
 		PermissionRuleAdd               func(childComplexity int, input model.PermissionRuleInput) int
 		PermissionRuleRemove            func(childComplexity int, id string) int
 		PermissionRuleUpdate            func(childComplexity int, id string, input model.PermissionRuleInput) int
+		ProviderEnabledSet              func(childComplexity int, providerID string, enabled bool) int
 		ProviderKeyDelete               func(childComplexity int, providerID string) int
 		ProviderKeySave                 func(childComplexity int, providerID string, key string) int
 		SandboxCloudAccessSet           func(childComplexity int, target permissions.Target, on bool) int
@@ -998,6 +999,7 @@ type ComplexityRoot struct {
 	}
 
 	ProviderCredentialState struct {
+		Enabled           func(childComplexity int) int
 		Failure           func(childComplexity int) int
 		HasEnvironmentKey func(childComplexity int) int
 		HasSavedKey       func(childComplexity int) int
@@ -1331,6 +1333,7 @@ type MonitoringTriageModelResolver interface {
 type MutationResolver interface {
 	ProviderKeySave(ctx context.Context, providerID string, key string) (bool, error)
 	ProviderKeyDelete(ctx context.Context, providerID string) (bool, error)
+	ProviderEnabledSet(ctx context.Context, providerID string, enabled bool) (bool, error)
 	ClusterEnabledSet(ctx context.Context, id apimeta.ClusterID, enabled bool) (*cluster.Cluster, error)
 	ClusterSyncEnabledSet(ctx context.Context, id apimeta.ClusterID, syncEnabled bool) (*cluster.Cluster, error)
 	ClusterDefaultSet(ctx context.Context, id apimeta.ClusterID, isDefault bool) (*cluster.Cluster, error)
@@ -4972,6 +4975,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.PermissionRuleUpdate(childComplexity, args["id"].(string), args["input"].(model.PermissionRuleInput)), true
+	case "Mutation.providerEnabledSet":
+		if e.ComplexityRoot.Mutation.ProviderEnabledSet == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_providerEnabledSet_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.ProviderEnabledSet(childComplexity, args["providerID"].(string), args["enabled"].(bool)), true
 	case "Mutation.providerKeyDelete":
 		if e.ComplexityRoot.Mutation.ProviderKeyDelete == nil {
 			break
@@ -5410,6 +5424,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Provider.LlmDialect(childComplexity), true
 
+	case "ProviderCredentialState.enabled":
+		if e.ComplexityRoot.ProviderCredentialState.Enabled == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ProviderCredentialState.Enabled(childComplexity), true
 	case "ProviderCredentialState.failure":
 		if e.ComplexityRoot.ProviderCredentialState.Failure == nil {
 			break
@@ -8297,6 +8317,8 @@ func (ec *executionContext) childFields_ProviderCredentialState(ctx context.Cont
 		return ec.fieldContext_ProviderCredentialState_hasSavedKey(ctx, field)
 	case "failure":
 		return ec.fieldContext_ProviderCredentialState_failure(ctx, field)
+	case "enabled":
+		return ec.fieldContext_ProviderCredentialState_enabled(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ProviderCredentialState", field.Name)
 }
@@ -9674,6 +9696,28 @@ func (ec *executionContext) field_Mutation_permissionRuleUpdate_args(ctx context
 		return nil, err
 	}
 	args["input"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_providerEnabledSet_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "providerID",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["providerID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "enabled",
+		func(ctx context.Context, v any) (bool, error) {
+			return ec.unmarshalNBoolean2bool(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["enabled"] = arg1
 	return args, nil
 }
 
@@ -22364,6 +22408,50 @@ func (ec *executionContext) fieldContext_Mutation_providerKeyDelete(ctx context.
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_providerEnabledSet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_providerEnabledSet(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().ProviderEnabledSet(ctx, fc.Args["providerID"].(string), fc.Args["enabled"].(bool))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_providerEnabledSet(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_providerEnabledSet_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_clusterEnabledSet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -26091,6 +26179,29 @@ func (ec *executionContext) _ProviderCredentialState_failure(ctx context.Context
 }
 func (ec *executionContext) fieldContext_ProviderCredentialState_failure(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ProviderCredentialState", field, true, true, "ProviderKeyFailure")
+}
+
+func (ec *executionContext) _ProviderCredentialState_enabled(ctx context.Context, field graphql.CollectedField, obj *providercredentials.State) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ProviderCredentialState_enabled(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Enabled, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ProviderCredentialState_enabled(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ProviderCredentialState", field, false, false, "Boolean")
 }
 
 func (ec *executionContext) _Query_sandboxStateGet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
@@ -37628,6 +37739,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "providerEnabledSet":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_providerEnabledSet(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "clusterEnabledSet":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_clusterEnabledSet(ctx, field)
@@ -38671,6 +38789,11 @@ func (ec *executionContext) _ProviderCredentialState(ctx context.Context, sel as
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._ProviderCredentialState_failure(ctx, field, obj)
 				})
+		case "enabled":
+			out.Values[i] = ec._ProviderCredentialState_enabled(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}

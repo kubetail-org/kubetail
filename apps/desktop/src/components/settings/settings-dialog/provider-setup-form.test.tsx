@@ -36,6 +36,7 @@ function credential(c: Partial<ProviderCredentialState> = {}): ProviderCredentia
     hasEnvironmentKey: false,
     hasSavedKey: false,
     failure: null,
+    enabled: true,
     ...c,
   };
 }

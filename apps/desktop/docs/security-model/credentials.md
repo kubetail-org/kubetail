@@ -40,6 +40,7 @@ A credential stays in the keyring and in memory. No log line, file, `app.db` row
 | CRED-30 | Auth tokens are absent from the GraphQL auth projection. | **Enforced** | — |
 | CRED-31 | Sign-out clears the local credential, and nothing is revoked before it. | **Enforced** | The server-side revoke beside it is not a promise. A failed revoke, or a quit before it finishes, leaves the grant live while the app reports signed out. |
 | CRED-32 | A sign-out holds when one store's write fails, and errs only when the row's and the entry's both do. | **Enforced** | — |
+| CRED-33 | A provider the user disabled signs no request, one under a binding made before the disable included, and keeps its credentials. | **Enforced** | A request already sent when the provider is disabled runs to its end, and its turn can run the tools the reply asks for. |
 
 ## Evidence
 
@@ -245,3 +246,13 @@ A credential stays in the keyring and in memory. No log line, file, `app.db` row
 
 - **Where:** `sidecar/internal/services/connectors/internal/oauthconn/disconnect.go`
 - `TestADisconnectThatCannotWrite` — a sign-out holds when one store's write fails, and errs only when the row's and the entry's both do.
+
+### CRED-33
+
+- **Where:** `sidecar/internal/services/providercredentials/enabled.go`, `sidecar/internal/services/providercredentials/sign.go`, `sidecar/internal/agent/catalog/catalog.go`
+- **Records:** [saved provider keys](../security/2026-11-20-saved-provider-keys.md)
+- `TestADisabledProviderSignsNothing`, `TestABindingEndsWhenItsProviderIsDisabled` — a disabled provider signs nothing, and a binding made before the disable stays ended once the provider is enabled again.
+- `TestADisableWhileSigningRefusesTheSignature` — a disable while a signer waits or refreshes refuses what it signed.
+- `TestADisableWhileWaitingForTheRestoreRefusesTheRequest`, `TestARequestWhileDisabledIsRefusedBeforeTheRestore` — a request keeps the switch it started under through the wait for the restore.
+- `TestNewListsNoModelOfADisabledProvider` — a disabled provider lists no model from launch.
+- `TestSetEnabledTurnsAProviderOffAndBackOn` — the credentials stay.

@@ -305,7 +305,8 @@ function ChatGPTMenu({
 }
 
 // Signed out, the detail names the key that signs the row in the connector's
-// place, or what is wrong with it.
+// place, or what is wrong with it. A disabled provider's key is kept but signs
+// nothing, so the detail says it is off instead.
 function openRouterDetail(
   { phase, failure }: OpenRouterConnection,
   { name, detail: offer }: Connector,
@@ -317,6 +318,9 @@ function openRouterDetail(
     case 'SignedOut': {
       if (credential?.source === 'Restoring') return CHECKING_KEYCHAIN;
       const failed = credential && keyFailureText(credential);
+      if (credential && !credential.enabled) {
+        return failed ? <>Disabled on the Providers tab. {failed}</> : 'Disabled on the Providers tab';
+      }
       if (failed) return failed;
       if (credential?.source === 'SavedKey') return 'Using a saved key';
       if (credential?.source === 'EnvironmentKey' && credential.keyVariable !== null) {

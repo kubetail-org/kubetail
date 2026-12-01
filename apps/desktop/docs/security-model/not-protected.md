@@ -137,6 +137,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [CRED-27](credentials.md#cred-27), Built, not yet checked end to end. The Google connector's bearer reaches Vertex AI in the user's project alone, under endpoints written in code. The environment's project and location cannot move it off `aiplatform.googleapis.com`. Residual: The source's status is "Built, not yet checked end to end": Enforced once the Google live checks in `TODO.md` pass.
 - [CRED-29](credentials.md#cred-29), Held by review for authorization use. A restored account is display-only. Residual: At launch the account is read from the `oauth_connections` row, unverified, and nothing keeps it out of an authorization decision but review.
 - [CRED-31](credentials.md#cred-31), residual. The server-side revoke beside it is not a promise. A failed revoke, or a quit before it finishes, leaves the grant live while the app reports signed out.
+- [CRED-33](credentials.md#cred-33), residual. A request already sent when the provider is disabled runs to its end, and its turn can run the tools the reply asks for.
 
 ## The file and web tools
 

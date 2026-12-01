@@ -75,10 +75,12 @@ function credentials(
       hasEnvironmentKey: false,
       hasSavedKey: false,
       failure: null,
+      enabled: true,
       ...changes[id],
     })),
     saveKey: vi.fn(() => Promise.resolve('saved' as const)),
     deleteKey: vi.fn(() => Promise.resolve(true)),
+    setEnabled: vi.fn(() => Promise.resolve(true)),
   };
 }
 
@@ -188,8 +190,99 @@ describe('ProvidersSettings', () => {
 
     await openMenu('Anthropic');
     expect(await screen.findByRole('menuitem', { name: 'Configure…' })).not.toHaveAttribute('aria-disabled');
-    expect(screen.getByRole('menuitem', { name: 'Disable' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('menuitem', { name: 'Disable…' })).not.toHaveAttribute('aria-disabled');
+    expect(screen.queryByRole('menuitem', { name: 'Enable' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: 'Remove key…' })).toBeNull();
+  });
+
+  it('disables a provider behind a confirm saying its credentials stay and what stops', async () => {
+    const user = userEvent.setup();
+    credentials({ openai: { source: 'SavedKey', hasSavedKey: true } });
+    render(<ProvidersSettings />);
+
+    await openMenu('OpenAI');
+    await user.click(await screen.findByRole('menuitem', { name: 'Disable…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Disable OpenAI?' });
+    expect(dialog).toHaveTextContent(
+      "OpenAI's models leave the picker, and chats and automatic triage that use them stop until you enable it. A reply already running finishes. Its credentials stay.",
+    );
+    expect(keys.current.setEnabled).not.toHaveBeenCalled();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Disable' }));
+    expect(keys.current.setEnabled).toHaveBeenCalledExactlyOnceWith('openai', false);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('keeps a provider on when the confirm is cancelled', async () => {
+    const user = userEvent.setup();
+    credentials({ openai: { source: 'SavedKey', hasSavedKey: true } });
+    render(<ProvidersSettings />);
+
+    await openMenu('OpenAI');
+    await user.click(await screen.findByRole('menuitem', { name: 'Disable…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Disable OpenAI?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(keys.current.setEnabled).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['openai', 'OpenAI', { source: 'SavedKey', hasSavedKey: true }],
+    ['openai', 'OpenAI', { source: 'None' }],
+    ['chatgpt', 'ChatGPT plan', { source: 'Connector' }],
+  ] as const)('draws disabled %s with %o as Disabled, and enables it from the menu', async (id, name, state) => {
+    const user = userEvent.setup();
+    credentials({ [id]: { ...state, enabled: false } });
+    render(<ProvidersSettings />);
+
+    expect(row(name)).toHaveTextContent('Disabled');
+    expect(row(name).querySelector('[data-slot="status"]')).toHaveAttribute('data-set-up', 'false');
+    await openMenu(name);
+    expect(screen.queryByRole('menuitem', { name: 'Disable…' })).toBeNull();
+    await user.click(await screen.findByRole('menuitem', { name: 'Enable' }));
+    expect(keys.current.setEnabled).toHaveBeenCalledExactlyOnceWith(id, true);
+  });
+
+  it("draws a disabled provider's key failure beside Disabled", () => {
+    credentials({ openai: { source: 'None', failure: 'NotDeleted', enabled: false } });
+    render(<ProvidersSettings />);
+    expect(row('OpenAI')).toHaveTextContent(
+      'Disabled. Kubetail could not remove the saved key. It returns after a restart.',
+    );
+  });
+
+  it('keeps Remove key… on a disabled provider', async () => {
+    credentials({ openai: { source: 'SavedKey', hasSavedKey: true, enabled: false } });
+    render(<ProvidersSettings />);
+
+    await openMenu('OpenAI');
+    expect(await screen.findByRole('menuitem', { name: 'Remove key…' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['anthropic', 'Anthropic', 'Set up'],
+    ['chatgpt', 'ChatGPT plan', 'Connect'],
+  ] as const)('offers %s Disable beside %s before it is set up', async (id, name, action) => {
+    const user = userEvent.setup();
+    credentials({ [id]: { source: 'None' } });
+    render(<ProvidersSettings />);
+
+    expect(within(row(name)).getByRole('button', { name: action })).toBeInTheDocument();
+    await openMenu(name);
+    await user.click(await screen.findByRole('menuitem', { name: 'Disable…' }));
+    await user.click(
+      within(await screen.findByRole('dialog', { name: `Disable ${name}?` })).getByRole('button', { name: 'Disable' }),
+    );
+    expect(keys.current.setEnabled).toHaveBeenCalledExactlyOnceWith(id, false);
+  });
+
+  it('offers no Disable for a provider the state watch does not report', async () => {
+    serve([model('ollama', 'Ollama', 'llama')]);
+    render(<ProvidersSettings />);
+
+    await openMenu('Ollama');
+    expect(await screen.findByRole('menuitem', { name: 'Disable…' })).toHaveAttribute('aria-disabled', 'true');
   });
 
   it("opens a keyed provider's form on the source that signs, and saves a key through the hook", async () => {
@@ -217,8 +310,13 @@ describe('ProvidersSettings', () => {
       { source: 'SavedKey', hasSavedKey: true, hasEnvironmentKey: true },
       'Kubetail will use OPENAI_API_KEY from your environment.',
     ],
+    [
+      { source: 'SavedKey', hasSavedKey: true, hasEnvironmentKey: true, enabled: false },
+      'Kubetail will use OPENAI_API_KEY from your environment once you enable OpenAI.',
+    ],
     [{ source: 'SavedKey', hasSavedKey: true }, "OpenAI's models leave the picker."],
     [{ source: 'None', failure: 'NotDeleted' }, "OpenAI's models leave the picker."],
+    [{ source: 'SavedKey', hasSavedKey: true, enabled: false }, 'OpenAI will have no key when you enable it.'],
   ] as const)('removes a saved key behind a confirm naming what follows, for %o', async (state, follows) => {
     const user = userEvent.setup();
     credentials({ openai: state });
@@ -380,6 +478,7 @@ describe('ProvidersSettings', () => {
       hasEnvironmentKey: false,
       hasSavedKey: false,
       failure: 'KeyRejected',
+      enabled: true,
     };
     expect(keyFailureText(plan)).toBeUndefined();
   });

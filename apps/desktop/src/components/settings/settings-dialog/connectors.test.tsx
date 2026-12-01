@@ -38,7 +38,15 @@ const { state } = vi.hoisted(() => {
     keysLoaded: boolean;
     openRouterSource: ProviderCredentialSource;
     openRouterFailure: ProviderCredentialState['failure'];
-  } = { connectors: [], snapshotComplete: true, keysLoaded: true, openRouterSource: 'None', openRouterFailure: null };
+    openRouterEnabled: boolean;
+  } = {
+    connectors: [],
+    snapshotComplete: true,
+    keysLoaded: true,
+    openRouterSource: 'None',
+    openRouterFailure: null,
+    openRouterEnabled: true,
+  };
   return { state: shared };
 });
 vi.mock('@/lib/connectors', () => ({
@@ -55,6 +63,7 @@ vi.mock('@/lib/provider-credentials', () => ({
         keyVariable: 'OPENROUTER_API_KEY',
         source: state.openRouterSource,
         failure: state.openRouterFailure,
+        enabled: state.openRouterEnabled,
       },
     ],
   }),
@@ -72,6 +81,7 @@ beforeEach(() => {
   state.keysLoaded = true;
   state.openRouterSource = 'None';
   state.openRouterFailure = null;
+  state.openRouterEnabled = true;
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -526,6 +536,31 @@ describe('the OpenRouter row', () => {
 
     expect(row()).toHaveTextContent(text);
     expect(within(row()).getByRole('button', { name: 'Connect' })).toBeInTheDocument();
+  });
+
+  it.each(['SavedKey', 'EnvironmentKey'] as const)(
+    'says the provider is off while signed out with a %s it keeps',
+    (source) => {
+      state.openRouterSource = source;
+      state.openRouterEnabled = false;
+      state.connectors = [openRouter({ phase: 'SignedOut' })];
+      render(<ConnectorsSettings />);
+
+      expect(row()).toHaveTextContent('Disabled on the Providers tab');
+      expect(row()).not.toHaveTextContent('Using');
+    },
+  );
+
+  it("keeps a failed key removal beside a disabled provider's status while signed out", () => {
+    state.openRouterSource = 'None';
+    state.openRouterFailure = 'NotDeleted';
+    state.openRouterEnabled = false;
+    state.connectors = [openRouter({ phase: 'SignedOut' })];
+    render(<ConnectorsSettings />);
+
+    expect(row()).toHaveTextContent(
+      'Disabled on the Providers tab. Kubetail could not remove the saved key. It returns after a restart.',
+    );
   });
 
   it.each([

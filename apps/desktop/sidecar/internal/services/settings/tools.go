@@ -25,13 +25,14 @@ import (
 // a turn's offer. services/toolsettings writes it and agent/chat reads it,
 // both through what this file exports, so neither spells a row apart.
 
-const (
-	toolKeyPrefix = "tools."
-	toolKeySuffix = ".enabled"
-)
+const toolKeyPrefix = "tools."
+
+// switchKeySuffix ends the key of each switch named by a prefix and a name:
+// a tool's and a provider's.
+const switchKeySuffix = ".enabled"
 
 func toolEntry(name string) Entry[bool] {
-	return Entry[bool]{Key: toolKeyPrefix + name + toolKeySuffix, Default: true, Strictest: new(false)}
+	return Entry[bool]{Key: toolKeyPrefix + name + switchKeySuffix, Default: true, Strictest: new(false)}
 }
 
 // SelectToolSettings reads every tool's setting for every cluster, through
@@ -53,14 +54,20 @@ func ToolSettingValues(name string, enabled bool, at int64) []any {
 // OffTools is the names of the tools SelectToolSettings' rows turn off,
 // sorted. It closes rows.
 func OffTools(rows *sql.Rows) ([]string, error) {
+	return offNames(rows, toolKeyPrefix, toolEntry)
+}
+
+// offNames is the names of the switches rows turn off, each keyed prefix,
+// its name, then switchKeySuffix, sorted. It closes rows.
+func offNames(rows *sql.Rows, prefix string, entry func(name string) Entry[bool]) ([]string, error) {
 	stored, err := scanSettings[string](rows)
 	if err != nil { // coverage:ignore scanSettings fails only past a row that read
 		return nil, err
 	}
 	var off []string
 	for key := range stored {
-		name, ok := strings.CutSuffix(strings.TrimPrefix(key, toolKeyPrefix), toolKeySuffix)
-		if ok && !toolEntry(name).valueIn(stored) {
+		name, ok := strings.CutSuffix(strings.TrimPrefix(key, prefix), switchKeySuffix)
+		if ok && !entry(name).valueIn(stored) {
 			off = append(off, name)
 		}
 	}

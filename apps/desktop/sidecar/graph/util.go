@@ -269,7 +269,7 @@ func connectorErr(err error) error {
 	return err
 }
 
-// providerKeyErr is a refused Save or Delete as the wire codes it.
+// providerKeyErr is a refused Save, Delete or SetEnabled as the wire codes it.
 func providerKeyErr(err error) error {
 	switch {
 	case errors.Is(err, providercredentials.ErrUnknownProvider), errors.Is(err, providercredentials.ErrBadKey),

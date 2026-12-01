@@ -49,11 +49,14 @@ type Provider = {
   credential?: ProviderCredentialState;
   /** What a provider with no key lacks until it is set up. */
   missing?: string;
-  /** Checking until the launch has read the keyring. */
-  status: 'set-up' | 'not-set-up' | 'checking';
+  /** Checking until the launch has read the keyring. A disabled provider serves no models. */
+  status: 'set-up' | 'not-set-up' | 'checking' | 'disabled';
 };
 
 type Entry = Omit<Provider, 'status'>;
+
+// The dialog a row's menu opens.
+type RowDialog = 'configure' | 'remove' | 'disable';
 
 // Placeholder: Bedrock, Foundry and Ollama await the LLM rebuild.
 const PROVIDERS: Entry[] = [
@@ -82,7 +85,7 @@ function providersFrom(models: Catalog['models'], credentials: ProviderCredentia
       label: c.label,
       sources: connector ? [...keys, connector] : keys,
       credential: c,
-      status: statusOf(c.source),
+      status: statusOf(c),
     };
   });
   const others = PROVIDERS.map((p): Provider => ({
@@ -96,8 +99,9 @@ function providersFrom(models: Catalog['models'], credentials: ProviderCredentia
   return [...reported, ...others, ...unknown].toSorted((a, b) => a.label.localeCompare(b.label));
 }
 
-function statusOf(source: ProviderCredentialState['source']): Provider['status'] {
+function statusOf({ source, enabled }: ProviderCredentialState): Provider['status'] {
   if (source === 'Restoring') return 'checking';
+  if (!enabled) return 'disabled';
   return source === 'None' ? 'not-set-up' : 'set-up';
 }
 
@@ -120,12 +124,12 @@ function ProviderList({
   // the dialog keeps its content while it animates closed; the provider is read
   // from each render's list, so an open dialog follows the state watch.
   const [targetID, setTargetID] = useState<string | null>(null);
-  const [open, setOpen] = useState<'configure' | 'remove' | null>(null);
+  const [open, setOpen] = useState<RowDialog | null>(null);
   // Nothing before both first frames: until then every row would read as not set up.
   if (!snapshotComplete || !keys.snapshotComplete) return null;
   const providers = providersFrom(models, keys.credentials);
   const target = providers.find((p) => p.id === targetID);
-  const show = (p: Provider, dialog: 'configure' | 'remove') => {
+  const show = (p: Provider, dialog: RowDialog) => {
     setTargetID(p.id);
     setOpen(dialog);
   };
@@ -140,6 +144,8 @@ function ProviderList({
             provider={p}
             onConfigure={() => show(p, 'configure')}
             onRemoveKey={() => show(p, 'remove')}
+            onDisable={() => show(p, 'disable')}
+            onEnable={() => void keys.setEnabled(p.id, true)}
           />
         ))}
       </ul>
@@ -149,7 +155,7 @@ function ProviderList({
           onOpenChange={close}
           title={
             <>
-              {target.status === 'set-up' ? 'Configure' : 'Set up'} <VisibleText text={target.label} />
+              {target.status === 'not-set-up' ? 'Set up' : 'Configure'} <VisibleText text={target.label} />
             </>
           }
         >
@@ -174,6 +180,18 @@ function ProviderList({
           }}
         />
       )}
+      {target?.credential && (
+        <DisableDialog
+          open={open === 'disable'}
+          onCancel={close}
+          label={target.label}
+          onDisable={() => {
+            close();
+            // The row follows the state watch.
+            void keys.setEnabled(target.id, false);
+          }}
+        />
+      )}
     </>
   );
 }
@@ -183,13 +201,18 @@ function ProviderRow({
   provider,
   onConfigure,
   onRemoveKey,
+  onDisable,
+  onEnable,
 }: {
   provider: Provider;
   onConfigure: () => void;
   onRemoveKey: () => void;
+  onDisable: () => void;
+  onEnable: () => void;
 }) {
   const { label, status, sources, credential } = provider;
   const setUp = status === 'set-up';
+  const disabled = status === 'disabled';
   const removable =
     credential !== undefined &&
     credential.keyVariable !== null &&
@@ -216,16 +239,20 @@ function ProviderRow({
           <Detail provider={provider} />
         </span>
       </div>
-      {status !== 'checking' &&
-        (setUp || removable ? (
-          <RowMenu
-            label={label}
-            onConfigure={sources.length > 0 ? onConfigure : undefined}
-            onRemoveKey={removable ? onRemoveKey : undefined}
-          />
-        ) : (
-          <SetUpButton sources={sources} onSetUp={onConfigure} />
-        ))}
+      {status !== 'checking' && !setUp && !removable && !disabled && (
+        <SetUpButton sources={sources} onSetUp={onConfigure} />
+      )}
+      {/* A reported provider not yet set up offers the menu too, so it can be kept off
+          before a key or a session turns up. */}
+      {status !== 'checking' && (setUp || removable || disabled || credential) && (
+        <RowMenu
+          label={label}
+          onConfigure={sources.length > 0 ? onConfigure : undefined}
+          onRemoveKey={removable ? onRemoveKey : undefined}
+          onDisable={credential && !disabled ? onDisable : undefined}
+          onEnable={disabled ? onEnable : undefined}
+        />
+      )}
     </li>
   );
 }
@@ -259,11 +286,13 @@ export function keyFailureText({ failure, source, keyVariable }: ProviderCredent
 function Detail({ provider: { status, credential, missing } }: { provider: Provider }) {
   if (!credential) return status === 'set-up' ? 'Configured' : missing;
   if (credential.source === 'Restoring') return CHECKING_KEYCHAIN;
+  // A disabled provider keeps its key, so a failure still says what is wrong with it.
+  const failed = keyFailureText(credential);
+  if (status === 'disabled') return failed ? <>Disabled. {failed}</> : 'Disabled';
   if (credential.keyVariable === null) {
     return credential.source === 'Connector' ? 'Connected on the Connectors tab' : 'Not connected';
   }
   const keyVariable = <VisibleText text={credential.keyVariable} />;
-  const failed = keyFailureText(credential);
   if (failed) return failed;
   switch (credential.source) {
     case 'Connector':
@@ -293,16 +322,20 @@ function SetUpButton({ sources, onSetUp }: { sources: CredentialSource[]; onSetU
   );
 }
 
-// Placeholder: Disable awaits its mutation, then a confirm Dialog. Configure is
-// disabled for a provider with no source to pick.
+// Configure is disabled for a provider with no source to pick, and Disable for
+// one the state watch does not report. A disabled provider offers Enable.
 function RowMenu({
   label,
   onConfigure,
   onRemoveKey,
+  onDisable,
+  onEnable,
 }: {
   label: string;
   onConfigure?: () => void;
   onRemoveKey?: () => void;
+  onDisable?: () => void;
+  onEnable?: () => void;
 }) {
   return (
     <DropdownMenu>
@@ -318,15 +351,20 @@ function RowMenu({
         </DropdownMenuItem>
         {onRemoveKey && <DropdownMenuItem onClick={onRemoveKey}>Remove key…</DropdownMenuItem>}
         <DropdownMenuSeparator />
-        <DropdownMenuItem variant="destructive" disabled>
-          Disable
-        </DropdownMenuItem>
+        {onEnable ? (
+          <DropdownMenuItem onClick={onEnable}>Enable</DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem variant="destructive" disabled={!onDisable} onClick={onDisable}>
+            Disable…
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
-// The confirm before a saved key goes, naming what signs after it.
+// The confirm before a saved key goes, naming what signs after it, or would once
+// a disabled provider is enabled.
 function RemoveKeyDialog({
   open,
   onCancel,
@@ -349,11 +387,13 @@ function RemoveKeyDialog({
         <code>
           <VisibleText text={credential.keyVariable} />
         </code>{' '}
-        from your environment.
+        from your environment{credential.enabled ? '' : <> once you enable {label}</>}.
       </>
     );
-  } else {
+  } else if (credential.enabled) {
     follows = <>{label}&apos;s models leave the picker.</>;
+  } else {
+    follows = <>{label} will have no key when you enable it.</>;
   }
   return (
     <Dialog open={open} onOpenChange={onCancel} title={<>Remove the saved key for {label}?</>} description={follows}>
@@ -363,6 +403,43 @@ function RemoveKeyDialog({
         </Button>
         <Button type="button" variant="destructive" onClick={onRemove}>
           Remove
+        </Button>
+      </div>
+    </Dialog>
+  );
+}
+
+// The confirm before a provider goes off, naming what stops and what stays.
+function DisableDialog({
+  open,
+  onCancel,
+  label,
+  onDisable,
+}: {
+  open: boolean;
+  onCancel: () => void;
+  label: string;
+  onDisable: () => void;
+}) {
+  const name = <VisibleText text={label} />;
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onCancel}
+      title={<>Disable {name}?</>}
+      description={
+        <>
+          {name}&apos;s models leave the picker, and chats and automatic triage that use them stop until you enable it.
+          A reply already running finishes. Its credentials stay.
+        </>
+      }
+    >
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="button" variant="destructive" onClick={onDisable}>
+          Disable
         </Button>
       </div>
     </Dialog>

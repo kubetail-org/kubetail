@@ -49,6 +49,7 @@ function credential(c: Partial<ProviderCredentialState> = {}): ProviderCredentia
     hasEnvironmentKey: false,
     hasSavedKey: false,
     failure: null,
+    enabled: true,
     ...c,
   };
 }
@@ -103,5 +104,17 @@ describe('useProviderCredentials', () => {
     answers('KUBETAIL_PROVIDER_KEY_NOT_DELETED');
     await expect(result.current.deleteKey('groq')).resolves.toBe(false);
     expect(client.mutation).toHaveBeenLastCalledWith({ name: 'ProviderKeyDelete' }, { providerID: 'groq' });
+  });
+
+  it('turns a provider on or off and says whether it took', async () => {
+    const { result } = renderHook(() => useProviderCredentials());
+    answers();
+    await expect(result.current.setEnabled('groq', false)).resolves.toBe(true);
+    expect(client.mutation).toHaveBeenLastCalledWith(
+      { name: 'ProviderEnabledSet' },
+      { providerID: 'groq', enabled: false },
+    );
+    answers('KUBETAIL_VALIDATION_ERROR');
+    await expect(result.current.setEnabled('groq', true)).resolves.toBe(false);
   });
 });

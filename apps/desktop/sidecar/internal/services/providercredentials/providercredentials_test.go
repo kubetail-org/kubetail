@@ -33,6 +33,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/internal/signer"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/poke"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials/providercredentialstest"
 )
 
 func TestNewRefusesAProviderItCannotUse(t *testing.T) {
@@ -47,7 +48,7 @@ func TestNewRefusesAProviderItCannotUse(t *testing.T) {
 		{"a base that does not parse", []Provider{{ID: "x", Routes: []Route{{BaseURL: "http://[::1"}}}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := New(Config{Providers: tc.providers})
+			_, err := New(Config{Providers: tc.providers, Settings: providercredentialstest.NewSettings()})
 			assert.Error(t, err)
 		})
 	}
@@ -57,8 +58,8 @@ func TestStatesFollowTheRows(t *testing.T) {
 	t.Parallel()
 	s := newService(t, Config{EnvKeys: map[string]string{twinID: envKey}})
 	assert.Equal(t, []State{
-		{ID: routerID, Label: "Router", KeyVar: "ROUTER_API_KEY", Source: SourceNone},
-		{ID: twinID, Label: "Twin", KeyVar: "TWIN_API_KEY", Source: SourceEnvironmentKey, HasEnvironmentKey: true},
+		{ID: routerID, Label: "Router", KeyVar: "ROUTER_API_KEY", Source: SourceNone, Enabled: true},
+		{ID: twinID, Label: "Twin", KeyVar: "TWIN_API_KEY", Source: SourceEnvironmentKey, HasEnvironmentKey: true, Enabled: true},
 	}, testutil.Current(t, s.WatchCredentialsState, "the credentials"))
 	_, ok := s.State("nope")
 	assert.False(t, ok)
@@ -74,7 +75,7 @@ func TestAProviderWithNoKeyHoldsNone(t *testing.T) {
 		Providers: []Provider{planProvider},
 		EnvKeys:   map[string]string{planID: envKey},
 	})
-	assert.Equal(t, State{ID: planID, Label: "Plan", Source: SourceNone}, state(t, s, planID))
+	assert.Equal(t, State{ID: planID, Label: "Plan", Source: SourceNone, Enabled: true}, state(t, s, planID))
 	assert.Equal(t, signer.Ended{}, s.Signer(planID).Bind())
 	_, err := bearer(t, s.Signer(planID), routerChat)
 	assert.ErrorIs(t, err, llm.ErrSignedOut)

@@ -119,6 +119,7 @@ type ProviderCredentialStore interface {
 	WatchCredentialsState() (<-chan []providercredentials.State, func())
 	Save(id, key string) error
 	Delete(id string) error
+	SetEnabled(ctx context.Context, id string, enabled bool) error
 }
 
 // AuthConnector is the Kubetail Cloud connector as the wire drives it.

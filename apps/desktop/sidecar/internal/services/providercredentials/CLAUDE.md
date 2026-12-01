@@ -19,11 +19,11 @@ It is not a connector: nothing signs in.
   restored**; a keyless provider waits on its connector alone. A follower subscribes to
   `WatchSessionGenerationState` only after the connector's `Restored()`, and lands on its `RestoredSession()`,
   `landedGen`, which moves no `keyGen`. Until then `Save` and `Delete` answer `ErrRestoring`,
-  `Sign` waits, and `Bind` is a `signer.Pending` of the session at the bind: the connector's
+  `Sign` waits unless disabled, and `Bind` is a `signer.Pending` of the session at the bind: the connector's
   binding says, or `landedGen` while the connector restores. `HasCredential` holds for the
   environment key alone meanwhile.
-- **Two locks, in this order.** `writes` serializes `Save` and `Delete`, the only lock held across
-  a keyring call. `mu` guards every provider and publishes each change, so the state watch never ends on
+- **Two locks, in this order.** `writes` serializes `Save`, `Delete` and `SetEnabled`, the only
+  lock held across a keyring call. `mu` guards every provider and publishes each change, so the state watch never ends on
   an older list. Neither is held across a connector call.
 - **`keyGen` moves only when the saved key in memory changes or the connector starts a session.**
   A key's binding (`keyBinding`) signs until it moves.
@@ -37,4 +37,8 @@ It is not a connector: nothing signs in.
 - **`WatchCredentialGenerationState` is `0` for no credential, `1` for a keyed provider, else the session's
   generation**, so a keyless provider's catalog is read per session and a keyed one's never
   moves. `SyncCatalogs` runs `catalogsync` over it.
+- **A disabled provider keeps its keys and its connector's session**, reads its catalog under `0`,
+  and signs nothing: `Bind` is `signer.Ended{}`, and every other binding is an `enabledBinding`,
+  which ends for good at a disable. The switch is `providers.<id>.enabled` (`Config.Settings`),
+  written before it takes effect.
 - Every saved key is registered with `safe.AddSecret` while held.

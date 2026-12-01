@@ -282,6 +282,7 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 		Providers:  catalog.Providers(cfg.LLMBaseURLs, cfg.vertexBaseURL),
 		EnvKeys:    cfg.LLMKeys,
 		Connectors: map[string]providercredentials.Connector{openrouter.ID: rt.OpenRouter, chatgpt.ID: rt.ChatGPT, google.ID: rt.Google},
+		Settings:   settingsStore,
 	})
 	if err != nil {
 		return fail(err)
