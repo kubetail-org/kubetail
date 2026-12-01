@@ -123,7 +123,8 @@ func TestEveryViewReads(t *testing.T) {
 	for view, columns := range map[string][]string{
 		"objects": {"uid", "api_version", "api_group", "version", "kind", "resource", "namespace", "name",
 			"created_at", "changed_at", "generation", "resource_version", "phase", "ready", "total",
-			"restarts", "node_name", "owner_uid", "labels", "body"},
+			"restarts", "node_name", "owner_uid", "status_reason", "status_verdict", "status_first_seen_at", "status_cluster_at",
+			"labels", "body"},
 		"labels":      {"object_uid", "key", "value"},
 		"annotations": {"object_uid", "key", "value"},
 		"owners":      {"object_uid", "owner_uid", "controller"},
@@ -154,6 +155,27 @@ func TestEveryViewReads(t *testing.T) {
 		assert.Equal(t, columns, res.Columns, view)
 		assert.NotEmpty(t, res.Rows, view)
 	}
+}
+
+// The dashboard's reading of an object's status is a query's too; a kind with none reads null.
+func TestTheObjectsViewShowsEachObjectsStatus(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	openFileOf(t, s).now = func() int64 { return 1000 }
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, jsonBody(t,
+		`{"apiVersion":"v1","kind":"Pod","metadata":{"uid":"p","name":"web","namespace":"shop","resourceVersion":"1"},
+			"status":{"phase":"Running","conditions":[`+conditionAt("Ready", "False")+`]}}`)))
+	require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Added, jsonBody(t,
+		`{"apiVersion":"v1","kind":"ConfigMap","metadata":{"uid":"c","name":"web","namespace":"shop","resourceVersion":"1"}}`)))
+
+	res := query(t, s, `SELECT kind, status_reason, status_verdict, status_first_seen_at, status_cluster_at
+		FROM objects ORDER BY kind`)
+	assert.Equal(t, [][]any{
+		{"ConfigMap", nil, nil, nil, nil},
+		{"Pod", "NotReady", verdictPending, int64(1000), ms(t, transitioned)},
+	}, res.Rows)
 }
 
 func TestTheViewsReadTheTables(t *testing.T) {
