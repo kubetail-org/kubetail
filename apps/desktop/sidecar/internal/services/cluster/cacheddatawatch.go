@@ -43,11 +43,13 @@ import (
 )
 
 // cachedDataWatchStores is the registry as a watch reaches it: claim a cache whose file exists,
-// or learn when one is created. **Never a create** — a read that created a file would
+// or learn when one is created or the cache is cleared or removed. **Never a create** — a read that created a file would
 // resurrect a cache being torn down as an orphan nothing will ever name again.
 type cachedDataWatchStores interface {
 	OpenExisting(cacheID int64) (*kubestore.Store, bool, error)
 	ListenForCacheOpenChanges(cacheID int64) kubestore.CacheOpenChangeNotifications
+	Removed(cacheID int64) bool
+	Clears(cacheID int64) uint64
 }
 
 // changesRead is what one collection answers about a cursor. The store's own type, since
@@ -98,7 +100,10 @@ func runCachedDataWatch[T comparable, F any](ctx context.Context, spec cachedDat
 }
 
 func (w cachedDataWatchSpec[T, F]) pump(ctx context.Context, out chan<- F) error {
-	store, sub, err := w.bind()
+	// Counted before the bind, so a clear that comes while there is no file ends the watch
+	// rather than carrying it onto the replacement file without a new snapshot.
+	clears := w.stores.Clears(w.cacheID)
+	store, sub, err := bind(w.stores, w.cacheID, w.busKeys...)
 	if err != nil {
 		return watchEnd(err)
 	}
@@ -140,7 +145,7 @@ func (w cachedDataWatchSpec[T, F]) pump(ctx context.Context, out chan<- F) error
 	// hold.
 	armed := false
 	if store == nil {
-		if store, sub, err = w.awaitOpen(ctx); err != nil {
+		if store, sub, err = w.awaitOpen(ctx, clears); err != nil {
 			return watchEnd(err)
 		}
 		if store == nil {
@@ -311,19 +316,23 @@ func (w cachedDataWatchSpec[T, F]) sendDiff(ctx context.Context, out chan<- F, s
 // Subscribing before reading is what closes the ordering gap — a write landing between the
 // two costs one idempotent re-read rather than a lost frame.
 //
-// A nil store with a nil error is a cache with no file yet, which awaitOpen waits for. Any
+// A nil store with a nil error is a cache with no file yet, which awaitOpen waits for; a
+// removed cache will never have one, and answers ErrRemoved. Any
 // error is terminal — cacheGone tells the expected endings from the broken ones — because
 // no wait resolves them: ListenForCacheOpenChanges fires when a file is CREATED, so a cache whose file is
 // already there and will not open would park on a signal that never comes.
-func (w cachedDataWatchSpec[T, F]) bind() (*kubestore.Store, kubestore.ChangeNotifications, error) {
-	store, ok, err := w.stores.OpenExisting(w.cacheID)
+func bind(stores cachedDataWatchStores, cacheID int64, busKeys ...string) (*kubestore.Store, kubestore.ChangeNotifications, error) {
+	store, ok, err := stores.OpenExisting(cacheID)
 	if err != nil {
 		return nil, nil, err
 	}
 	if !ok {
+		if stores.Removed(cacheID) {
+			return nil, nil, kubestore.ErrRemoved
+		}
 		return nil, nil, nil
 	}
-	sub, err := store.ListenForChanges(w.busKeys...)
+	sub, err := store.ListenForChanges(busKeys...)
 	if err != nil {
 		// The file went between the two calls — a clear, a teardown. Terminal, and
 		// cacheGone reads it as the clean ending it is.
@@ -333,16 +342,32 @@ func (w cachedDataWatchSpec[T, F]) bind() (*kubestore.Store, kubestore.ChangeNot
 	return store, sub, nil
 }
 
+// bindUncleared is bind for a reader that counted the cache's clears, as clears, before it:
+// cleared says one has come since, and the reader ends. Counted after the bind, whatever it
+// answered: a clear before it ends the reader, even when the file made after the clear is there
+// or will not open.
+func bindUncleared(stores cachedDataWatchStores, cacheID int64, clears uint64, busKeys ...string) (store *kubestore.Store, sub kubestore.ChangeNotifications, cleared bool, err error) {
+	store, sub, err = bind(stores, cacheID, busKeys...)
+	if stores.Clears(cacheID) != clears {
+		if store != nil {
+			store.Release()
+			sub.Close()
+		}
+		return nil, nil, true, nil
+	}
+	return store, sub, false, err
+}
+
 // awaitOpen blocks until the cache's file exists and binds to it. A nil store with a nil
-// error means ctx ended or the manager shut down first. Binding is re-tried after
-// registering and after every open signal, so a file that opens (or opens and closes
-// again) at any point in between is never missed.
-func (w cachedDataWatchSpec[T, F]) awaitOpen(ctx context.Context) (*kubestore.Store, kubestore.ChangeNotifications, error) {
+// error means ctx ended, the manager shut down, or the cache was cleared since its count
+// was clears. Binding is re-tried after registering and after every open signal, so a file
+// that opens (or opens and closes again) at any point in between is never missed.
+func (w cachedDataWatchSpec[T, F]) awaitOpen(ctx context.Context, clears uint64) (*kubestore.Store, kubestore.ChangeNotifications, error) {
 	opens := w.stores.ListenForCacheOpenChanges(w.cacheID)
 	defer opens.Close()
 	for {
-		store, sub, err := w.bind()
-		if err != nil {
+		store, sub, cleared, err := bindUncleared(w.stores, w.cacheID, clears, w.busKeys...)
+		if cleared || err != nil {
 			return nil, nil, err
 		}
 		if store != nil {

@@ -377,6 +377,10 @@ func (f *fakeKubestore) ListenForCacheOpenChanges(cacheID int64) kubestore.Cache
 	return f.mgr.ListenForCacheOpenChanges(cacheID)
 }
 
+func (f *fakeKubestore) Removed(cacheID int64) bool { return f.mgr.Removed(cacheID) }
+
+func (f *fakeKubestore) Clears(cacheID int64) uint64 { return f.mgr.Clears(cacheID) }
+
 func (f *fakeKubestore) Remove(cacheID int64) error {
 	if f.onRemove != nil {
 		f.onRemove(cacheID)

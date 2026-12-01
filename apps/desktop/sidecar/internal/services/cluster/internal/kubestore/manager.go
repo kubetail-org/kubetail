@@ -89,6 +89,9 @@ type Manager struct {
 	// holding a view of the cache from before its teardown, from opening a fresh file
 	// nothing will ever name again.
 	removed map[int64]bool
+	// clears counts each cache's Clears, so a reader with no file can tell a clear from an
+	// open, even once both have happened.
+	clears map[int64]uint64
 
 	// queryDriver opens every file's query connections, and bodyCalls counts the calls of
 	// body() on them.
@@ -109,8 +112,9 @@ type entry struct {
 	refs int
 }
 
-// CacheOpenChangeNotifications reports that a cache's file has come into existence. The value carries
-// nothing — the key is the whole news, and the reader answers it by binding.
+// CacheOpenChangeNotifications reports that a cache's file has come into existence, or that the
+// cache was cleared or removed. The value carries nothing — the key is the whole news, and the
+// reader answers it by binding, after asking Clears and Removed which it was.
 type CacheOpenChangeNotifications = *conflate.Receiver[int64, struct{}]
 
 // SizeLimitChangeNotifications carries the caches whose size verdict has changed. The key is the whole
@@ -179,6 +183,7 @@ func newManagerWithOptions(dir string, opts ...Option) *Manager {
 		deleteFiles:   deleteStoreFiles,
 		closeFile:     (*file).close,
 		removed:       map[int64]bool{},
+		clears:        map[int64]uint64{},
 		fingerprinter: func() *Fingerprinter { return nil },
 	}
 	m.queryDriver = newQueryDriver(&m.bodyCalls)
@@ -232,13 +237,30 @@ func (m *Manager) openOrCreateLocked(cacheID int64) (*Store, error) {
 }
 
 // ListenForCacheOpenChanges reports when cacheID's file next comes into existence, for a reader that found
-// none. **Close it when done.** A cache that already has a file never fires: the caller
-// tries OpenExisting first, and this exists only for the gap before anything created one.
+// none, or when the cache is cleared or removed, which Clears and Removed then tell apart. **Close it
+// when done.**
+// A cache that already has a file never fires: the caller tries OpenExisting first, and this
+// exists only for the gap before anything created one.
 //
 // Keyed at enqueue, so a cache opening never wakes a watch on another one — the same shape
 // as Store.ListenForChanges, over the manager's own bus rather than a file's.
 func (m *Manager) ListenForCacheOpenChanges(cacheID int64) CacheOpenChangeNotifications {
 	return m.cacheOpenHub.Receiver(m.cacheOpenHub.WithKey(cacheID))
+}
+
+// Removed reports whether Remove has retired cacheID, so it will never have a file again.
+func (m *Manager) Removed(cacheID int64) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.removed[cacheID]
+}
+
+// Clears reports how many times Clear has run on cacheID. A reader that found no file reads it
+// before it binds, and a later count that differs says a clear came between.
+func (m *Manager) Clears(cacheID int64) uint64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.clears[cacheID]
 }
 
 // ListenForSizeLimitChanges reports every cache that crossed its size limit or came back under
@@ -306,6 +328,12 @@ func (m *Manager) Clear(cacheID int64) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	// Counted as it begins, as Remove marks: a failed clear has still taken the file a reader
+	// may have read. A reader with no file holds no subscription for the clear to close, so it
+	// is told on the open signal.
+	m.clears[cacheID]++
+	_ = m.cacheOpenHub.Sender().Send(cacheID, struct{}{})
+
 	path := m.path(cacheID)
 	e, held := m.entries[cacheID]
 	if held {
@@ -365,6 +393,8 @@ func (m *Manager) Remove(cacheID int64) error {
 	// Retiring is the decision, not the outcome: a failed close or unlink is retried by
 	// the caller's next pass, and until it lands nothing may open the file again.
 	m.removed[cacheID] = true
+	// A reader waiting for the cache's first file would otherwise wait for good.
+	_ = m.cacheOpenHub.Sender().Send(cacheID, struct{}{})
 
 	var closeErr error
 	if e, held := m.entries[cacheID]; held {

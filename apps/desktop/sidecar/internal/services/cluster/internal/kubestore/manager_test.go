@@ -775,6 +775,46 @@ func TestListenForCacheOpenChangesFiresWhenTheStoreOpens(t *testing.T) {
 	testutil.Recv(t, opened.Chan(), "the open signal")
 }
 
+// A reader waiting for a first file is told when the cache is removed, since no file will come.
+func TestRemoveWakesAReaderWaitingForTheFirstFile(t *testing.T) {
+	t.Parallel()
+
+	m := NewManager(t.TempDir(), Retention{})
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+
+	opened := m.ListenForCacheOpenChanges(1)
+	defer opened.Close()
+	assert.False(t, m.Removed(1))
+
+	require.NoError(t, m.Remove(1))
+
+	testutil.Recv(t, opened.Chan(), "the removal's signal")
+	assert.True(t, m.Removed(1))
+	assert.False(t, m.Removed(2), "another cache")
+}
+
+// A reader waiting for a first file is told of a clear, which leaves no file, and can tell it
+// from an open by the count.
+func TestClearWakesAReaderWaitingForTheFirstFileAndIsCounted(t *testing.T) {
+	t.Parallel()
+
+	m := NewManager(t.TempDir(), Retention{})
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+
+	before := m.Clears(1)
+	opened := m.ListenForCacheOpenChanges(1)
+	defer opened.Close()
+
+	require.NoError(t, m.Clear(1))
+
+	testutil.Recv(t, opened.Chan(), "the clear's signal")
+	assert.Equal(t, before+1, m.Clears(1))
+	assert.Zero(t, m.Clears(2), "another cache")
+	_, ok, err := m.OpenExisting(1)
+	require.NoError(t, err)
+	assert.False(t, ok, "a clear makes no file")
+}
+
 // The signal is for a store that was not there yet; one already open needs no wait, and
 // OpenExisting is what the caller tries first.
 func TestListenForCacheOpenChangesDoesNotFireForAnAlreadyOpenStore(t *testing.T) {
