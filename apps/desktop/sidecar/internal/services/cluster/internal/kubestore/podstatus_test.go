@@ -116,6 +116,8 @@ func TestAPodsClusterAtIsTheTimeOnItsReading(t *testing.T) {
 		// The timestamp is the deletion's deadline: the request came a grace period before it.
 		{"its deletion", `{"metadata":{"deletionTimestamp":"` + deleting + `","deletionGracePeriodSeconds":3600},
 			"status":{"phase":"Running",` + ready + `}}`, transitioned},
+		{"a deletion whose timestamp does not parse", `{"metadata":{"deletionTimestamp":"soon"},
+			"status":{"phase":"Running",` + ready + `}}`, ""},
 		{"a not-ready pod's Ready condition", `{"status":{"phase":"Running",` + ready + `,"containerStatuses":[
 			{"name":"web","state":{"running":{"startedAt":"` + created + `"}}}]}}`, transitioned},
 		// A retry keeps the time the pod stopped being ready.

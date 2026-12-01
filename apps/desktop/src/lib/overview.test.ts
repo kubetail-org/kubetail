@@ -144,6 +144,20 @@ describe('useOverview', () => {
     });
   });
 
+  it.each([
+    ['the cluster gave none', null, '2026-11-30T11:00:00Z', Date.parse('2026-11-30T11:00:00Z'), true],
+    ['the cache saw none', '2026-11-30T10:00:00Z', null, Date.parse('2026-11-30T10:00:00Z'), false],
+    ['neither has one', null, null, Number.NaN, true],
+  ])('dates a problem by the time it has when %s', (_, clusterAt, firstSeenAt, sinceMs, sinceSeen) => {
+    const [pod] = OVERVIEW.problemPods;
+    overviewMock.mockReturnValue({
+      ...OVERVIEW,
+      problemPods: [{ ...pod, status: { ...pod.status, clusterAt, firstSeenAt } }],
+    });
+    const [row] = renderHook(() => useOverview()).result.current.problems!.rows;
+    expect(row).toMatchObject({ sinceMs, sinceSeen });
+  });
+
   it('gives no section before the first value', () => {
     overviewMock.mockReturnValue(undefined);
     const { result } = renderHook(() => useOverview());
