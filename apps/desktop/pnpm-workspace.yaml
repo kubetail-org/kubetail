@@ -13,9 +13,9 @@ overrides:
   browserslist: ^4.28.8
   js-yaml@4: ^4.3.2
   # Patched major (GHSA-g3hv-75wg-m249); graphql-config asks for ^10 but calls only `minimatch()`.
-  minimatch: ^11.0.3
+  minimatch: ^11.0.8
   shell-quote: ^1.11.0
-  ws: ^8.21.3
+  ws: ^8.23.0
   zod@4: ^4.6.6
 minimumReleaseAgeExclude:
   # Younger than the minimum release age. Drop once it ages past it.
