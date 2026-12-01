@@ -221,9 +221,8 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [MODEL-26](model-providers.md#model-26), Pending rebuild, was By decision. A transcript sent to a platform leaves the machine to the user's own cloud account, under that account's logging and retention.
 - [MODEL-27](model-providers.md#model-27), Pending rebuild, was By decision. The sidecar can sign outbound model requests with the user's own cloud identity (AWS, Google, Entra ID) to a platform's own endpoints. It does so for no platform until a setting turns one on. Residual: The setting is not built.
 - [MODEL-33](model-providers.md#model-33), residual. A startup file chooses the key, the trust a terminal launch gives it.
-- [MODEL-37](model-providers.md#model-37), Pending rebuild, was Enforced. The sidecar dials loopback at startup: Ollama discovery runs in every build, with no key. It sends nothing but `GET /api/tags` and, per model listed without capabilities, `POST /api/show` naming it.
-- [MODEL-38](model-providers.md#model-38), Pending rebuild, was Enforced. A cloud-backed Ollama model is never listed. A model with a `remote_host` runs on Ollama's servers, and a transcript sent to it would leave the machine under a heading that says local.
-- [MODEL-39](model-providers.md#model-39), Pending rebuild, was By decision. `OLLAMA_HOST` is honoured wherever it points.
+- [MODEL-37](model-providers.md#model-37), residual. Turning Ollama off stops new turns; a turn already running sends its later rounds to the daemon until it ends.
+- [MODEL-39](model-providers.md#model-39), By decision. `OLLAMA_HOST` is honoured wherever it points. Residual: A remote host receives the transcript over plain HTTP unless `OLLAMA_HOST` names `https`.
 - [MODEL-43](model-providers.md#model-43), By decision. A model's query leaves the machine to its provider's search backend, on every turn of a Claude model on the Anthropic provider, capped at 5 per turn.
 - [MODEL-44](model-providers.md#model-44), By decision. The transcript draws every search query the client was told of, and the sources beside it, so the user sees what went.
 - [MODEL-45](model-providers.md#model-45), By decision. The search is the model's direct call, never a code-execution container's. Every Claude model is offered it, and no other provider's list but the fake's names a vendor's tool.

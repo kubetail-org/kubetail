@@ -45,10 +45,10 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 | MODEL-33 | The launch's login shell is asked for every provider key too, apart from the allowlist, and a key the launch set wins. | **Enforced** | A startup file chooses the key, the trust a terminal launch gives it. |
 | MODEL-34 | No key the login shell answers is set on the process or inherited by a child. | **Enforced** | — |
 | MODEL-35 | Redaction knows every provider key by value, whatever its shape. | **Enforced** | — |
-| MODEL-36 | No discovery runs: every provider's catalog is written, and every base URL is a constant. | **Enforced** | — |
-| MODEL-37 | The sidecar dials loopback at startup: Ollama discovery runs in every build, with no key. It sends nothing but `GET /api/tags` and, per model listed without capabilities, `POST /api/show` naming it. | **Pending rebuild**, was Enforced | — |
-| MODEL-38 | A cloud-backed Ollama model is never listed. A model with a `remote_host` runs on Ollama's servers, and a transcript sent to it would leave the machine under a heading that says local. | **Pending rebuild**, was Enforced | — |
-| MODEL-39 | `OLLAMA_HOST` is honoured wherever it points. | **Pending rebuild**, was By decision | — |
+| MODEL-36 | No keyed provider's catalog is discovered: each is written, and every base URL but Ollama's is a constant. | **Enforced** | — |
+| MODEL-37 | The sidecar sends Ollama nothing until the user turns it on, and a switch value it cannot use is off. Then its catalog read sends nothing but `GET /api/tags` and, per model listed without capabilities, `POST /api/show` naming it, with no key. | **Enforced** | Turning Ollama off stops new turns; a turn already running sends its later rounds to the daemon until it ends. |
+| MODEL-38 | A cloud-backed Ollama model is never listed. A model with a `remote_host` runs on Ollama's servers, and a transcript sent to it would leave the machine through an account the user never keyed. | **Enforced** | — |
+| MODEL-39 | `OLLAMA_HOST` is honoured wherever it points. | **By decision** | A remote host receives the transcript over plain HTTP unless `OLLAMA_HOST` names `https`. |
 | MODEL-40 | `OLLAMA_HOST` is on the macOS shell-environment allowlist. | **Enforced** | — |
 | MODEL-41 | `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION` and `CLOUDSDK_ACTIVE_CONFIG_NAME` are on the macOS shell-environment allowlist. | **Enforced** | — |
 | MODEL-42 | A provider's error is stored as its status, type and code, never its response body. | **Enforced** | — |
@@ -313,26 +313,31 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 - `TestEveryKeyedProviderIsWhole` — every provider's dialect, base URL, key variable and catalog.
 - `TestEachKeyedProviderIsWrittenAsItsRow` — each row's values.
 - Note: both tests are in `catalog/providers_test.go`.
-- Note: the providers are data, so nothing is fetched before a send and no `GET /models` leaves the machine.
-- Note: discovery returns with the Ollama entry, which cannot exist without it, and the debug-build base-URL override with it.
+- Note: the keyed providers are data, so nothing is fetched before a send and no `GET /models` leaves the machine for one.
+- Note: Ollama's base URL is the one `OLLAMA_HOST` names (MODEL-39); a debug build's base-URL override moves any row.
 
 ### MODEL-37
 
+- **Where:** `sidecar/internal/agent/catalog/ollama.go`, `sidecar/internal/services/providercredentials/providercredentials.go`, `sidecar/internal/services/settings/providers.go`
+- **Records:** [keep Ollama off until the user turns it on](../adr/2026-12-01-keep-ollama-off-until-the-user-turns-it-on.md), [security record](../security/2026-12-01-ollama.md)
+- `TestOllamaIsDialedOnlyOnceTurnedOn` — off, a stub daemon is asked nothing; on, its models are listed and a turn reaches it unsigned.
+- `TestAProviderWithAHostStartsOff`, `TestAProviderCanStartOff`, `TestAProviderValueKubetailCannotUseIsOff` — a provider with a host starts off, its catalog unread, and a switch value Kubetail cannot use is off.
+- `TestAProviderWithAHostIsReadEachTimeItIsTurnedOn` — turned on, its catalog is read, and again on each turn-on.
 - `TestOllamaDiscoveryReadsTheCurrentTags`, `TestOllamaDiscoveryAsksShowWhenTagsLacksCapabilities` — each request's method, path and body, and that no `Authorization` header is sent.
-- Note: was in `sidecar/internal/llm/providers/ollama.go`, `sidecar/internal/llm/discover.go`.
 
 ### MODEL-38
 
-- Note: was in `sidecar/internal/llm/providers/ollama.go`.
-- Note: both discovery tests serve a cloud-backed model and assert it is absent.
+- **Where:** `sidecar/internal/agent/catalog/ollama.go`
+- `TestOllamaDiscoveryReadsTheCurrentTags`, `TestOllamaDiscoveryAsksShowWhenTagsLacksCapabilities` — each serves a cloud-backed model and asserts it is absent, and the second that it is never shown.
 
 ### MODEL-39
 
-- **Where:** `sidecar/config.go`
-- `TestParseOllamaHost` — the reading, wildcard-to-loopback included.
-- `TestResolveProviderEndpointsWarnsOnAnUnusableOllamaHost` — a bad value warns without echoing it.
-- Note: was in `sidecar/internal/llm/providers/ollama.go`.
-- Note: the decision is *Ollama is local, and `OLLAMA_HOST` says where*.
+- **Where:** `sidecar/internal/agent/catalog/ollama.go`, `sidecar/internal/app/runtime.go`
+- **Records:** [keep Ollama off until the user turns it on](../adr/2026-12-01-keep-ollama-off-until-the-user-turns-it-on.md), [security record](../security/2026-12-01-ollama.md)
+- `TestOllamaBaseURL`, `TestOllamaBaseURLRefusesAnUnusableHost` — the reading, wildcard-to-loopback included.
+- `TestWithOllamaHost` — the host moves the row, and a debug base wins.
+- `TestAnUnusableOllamaHostWarnsWithoutTheValue` — a bad value warns without echoing it.
+- `TestOllamaDiscoveryErrorNamesNoEndpoint`, `TestOllamaReachErrorKeepsTheKindAlone` — a failed read names its kind, never the endpoint.
 - Note: it names the user's own daemon, which every Ollama client on the machine dials, so a transcript reaching it is the same decision as a transcript reaching a vendor.
 
 ### MODEL-40
