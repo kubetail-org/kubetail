@@ -14,12 +14,14 @@
 
 package bash
 
+import "context"
+
 // sweepRunDirs has nothing to sweep: a run's directory exists only where a
 // sandbox does, and Windows has none yet.
 func sweepRunDirs(string) {}
 
 // holdRunLock is never asked on Windows, for the same reason.
-func holdRunLock(string, int) error { return nil }
+func holdRunLock(context.Context, string, int) error { return nil }
 
 // checkPrivate has nothing to check: the runtime directory is under the data
 // directory, which the profile ACL covers.

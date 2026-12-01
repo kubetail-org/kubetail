@@ -15,8 +15,14 @@
 package bash
 
 import (
+	"context"
+	"errors"
 	"os"
 	"strconv"
+	"time"
+
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 )
 
 // scratchDir is a throwaway chat directory for one run that belongs to no
@@ -24,18 +30,82 @@ import (
 // sweep takes what a crash left.
 type scratchDir string
 
-// newScratchDir makes a scratchDir under tmpDir, named for kind, a plain word
-// such as "probe": it becomes part of an os.MkdirTemp pattern.
-func newScratchDir(tmpDir, kind string) (scratchDir, error) {
+// newScratchDir makes a scratchDir and its workspace under tmpDir, named for
+// kind, a plain word such as "probe": it becomes part of an os.MkdirTemp
+// pattern. It is made under makeOwned, as a run's folders are, so a stalled
+// cache holds the caller no longer than ctx. onMade, when set, runs once the
+// directory exists.
+func newScratchDir(ctx context.Context, tmpDir, kind string, onMade func(path string)) (scratchDir, error) {
+	return makeOwned(ctx, func() (scratchDir, error) { return makeScratchDir(ctx, tmpDir, kind, onMade) }, scratchDir.remove, scratchDirNotRemoved)
+}
+
+func makeScratchDir(ctx context.Context, tmpDir, kind string, onMade func(path string)) (scratchDir, error) {
 	if err := os.MkdirAll(tmpDir, 0o700); err != nil {
 		return "", err
 	}
 	pid := os.Getpid()
-	if err := holdRunLock(tmpDir, pid); err != nil {
+	if err := holdRunLock(ctx, tmpDir, pid); err != nil {
 		return "", err
 	}
-	dir, err := os.MkdirTemp(tmpDir, strconv.Itoa(pid)+"-"+kind+"-*")
-	return scratchDir(dir), err
+	path, err := os.MkdirTemp(tmpDir, strconv.Itoa(pid)+"-"+kind+"-*")
+	if err != nil {
+		return "", err
+	}
+	if onMade != nil {
+		onMade(path)
+	}
+	d := scratchDir(path)
+	if err := makeWorkspace(d); err != nil { // coverage:ignore the directory was just made, empty and the process's own
+		logRemoval(d.remove(), scratchDirNotRemoved)
+		return "", err
+	}
+	return d, nil
+}
+
+const scratchDirNotRemoved = "could not remove a scratch directory; the next start sweeps it"
+
+func (d scratchDir) remove() error { return removeUnder(string(d)) }
+
+// removeLogged removes d, waiting for it at most removeWait; a failure is the
+// next start's sweep's.
+func (d scratchDir) removeLogged() {
+	removeOwned(removeWait, d.remove, scratchDirNotRemoved)
+}
+
+// scratchRun makes a scratch directory named for kind and builds rt's
+// sandboxed run in it, starting in its workspace. Both touch the cache, which
+// can stall, so they share one bound: past timeout the error is cause. The
+// caller calls end when the run ends, which ends the run and removes the
+// directory.
+func (t *Tool) scratchRun(ctx context.Context, kind string, timeout time.Duration, cause error, rt tools.Runtime, network session.Network) (sandboxed *sandboxedRun, workspace string, end func(), err error) {
+	setup, cancel := context.WithTimeoutCause(ctx, timeout, cause)
+	// Deferred, so setupErr reads the cause before the cancel sets its own.
+	defer cancel()
+	dir, err := newScratchDir(setup, t.tmpDir, kind, t.onScratchDir)
+	if err != nil {
+		return nil, "", nil, setupErr(setup, err)
+	}
+	rt.Dir = dir
+	workspace = tools.WorkspacePath(dir)
+	sandboxed, err = t.sandboxedRunFor(setup, t.sandboxer, rt, workspace, false, network)
+	if err != nil {
+		dir.removeLogged()
+		return nil, "", nil, setupErr(setup, err)
+	}
+	return sandboxed, workspace, func() {
+		sandboxed.end()
+		dir.removeLogged()
+	}, nil
+}
+
+// setupErr is err, or setup's cause once setup's own deadline has passed. A
+// dependency's deadline, with setup still live, keeps its error: setup's cause
+// is nil until setup ends, and a nil error would read as a run built.
+func setupErr(setup context.Context, err error) error {
+	if setup.Err() != nil && errors.Is(err, context.DeadlineExceeded) {
+		return context.Cause(setup)
+	}
+	return err
 }
 
 func (d scratchDir) Path() string { return string(d) }

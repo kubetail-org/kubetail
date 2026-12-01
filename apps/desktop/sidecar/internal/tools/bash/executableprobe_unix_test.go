@@ -433,6 +433,24 @@ func TestAProbesRunBuildIsBounded(t *testing.T) {
 	assert.True(t, next[0].OK, next[0].Error)
 }
 
+// A probe whose directory stalls once made, as on a cache mount that stops
+// answering, could not start once its build's bound is out, and the directory
+// is removed when the stall ends.
+func TestAProbesDirectoryIsBounded(t *testing.T) {
+	t.Parallel()
+
+	tl, _, bin := probingTool(t)
+	writeExecutable(t, bin, "kubectl", "true")
+	tl.probe.buildTimeout = 50 * time.Millisecond
+	made, release := stallScratchDirs(t, tl)
+	got := tl.ProbeExecutables(t.Context(), nil)
+
+	assert.Equal(t, "could not start: the disk did not answer in time", got[0].Error)
+	dir := testutil.Recv(t, made, "the stalled directory")
+	release()
+	waitRemoved(t, dir)
+}
+
 // A run's build that fails on its own, before the deadline, reports its own
 // error: a runs directory too long for a socket is one no deadline caused.
 func TestAProbesSetupFailureKeepsItsError(t *testing.T) {
@@ -492,7 +510,7 @@ func TestAProbeDirectoryThatCannotBeRemovedIsLogged(t *testing.T) {
 	got := tl.ProbeExecutables(t.Context(), nil)
 
 	assert.True(t, got[0].OK, got[0].Error)
-	assert.Contains(t, logs.String(), "could not remove a probe's directory")
+	assert.Contains(t, logs.String(), scratchDirNotRemoved)
 }
 
 // recording is a real sandbox that keeps each Run it was handed.

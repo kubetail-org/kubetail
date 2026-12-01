@@ -18,7 +18,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -293,38 +292,17 @@ func (c *console) publishEvery(tick time.Duration, ended <-chan struct{}) {
 // consoleResult runs req once in a throwaway chat directory, removed after
 // it, handing its output to the console as it comes.
 func (t *Tool) consoleResult(ctx context.Context, req ConsoleRequest, network session.Network) result {
-	dir, err := newScratchDir(t.tmpDir, "console")
-	if err != nil {
-		return result{Error: err.Error()}
-	}
-	defer func() {
-		if err := removeUnder(string(dir)); err != nil {
-			slog.Warn("could not remove a console command's directory; the next start sweeps it", "err", err)
-		}
-	}()
-	if err := makeWorkspace(dir); err != nil { // coverage:ignore the directory was just made, empty and the process's own
-		return result{Error: err.Error()}
-	}
 	// No chat and nobody to ask: the folders granted always are all the
 	// session holds, and the run's grants refuse every change.
 	rt := tools.Runtime{
 		ClusterID: req.ClusterID,
-		Dir:       dir,
 		Session:   session.Session{Kind: session.Console, Folders: t.alwaysFolders},
 	}
-	workspace := tools.WorkspacePath(dir)
-	setup, cancel := context.WithTimeoutCause(ctx, t.console.setup, errConsoleSetup)
-	sandboxed, err := t.sandboxedRunFor(setup, t.sandboxer, rt, workspace, false, network)
-	// Read before the cancel, which sets a cause of its own; a failure of the
-	// build's own keeps its error.
-	if errors.Is(err, context.DeadlineExceeded) {
-		err = context.Cause(setup)
-	}
-	cancel()
+	sandboxed, workspace, end, err := t.scratchRun(ctx, "console", t.console.setup, errConsoleSetup, rt, network)
 	if err != nil {
 		return result{Error: err.Error()}
 	}
-	defer sandboxed.end()
+	defer end()
 	return run(ctx, spec{
 		sandboxedRun: sandboxed, shell: t.shell, dir: workspace,
 		command: wrapper(t.kind, "", req.Command),

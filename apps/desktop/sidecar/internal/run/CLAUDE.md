@@ -84,7 +84,7 @@ Settings draws**, built in the same pass, never from a second list, less what co
 (`enforced`); `Files` keeps those, since the grant checks cache it. Whoever drops Kubetail's
 directories from `Files` with `Outside` drops them from `Reads` too. `FixedMount(p)` is what no
 grant may name. A stalled mount can hang building a probe's policy or a command: both are
-`bounded`, as `loginshell`'s lookup of the shell is; a direct `System` or `Never` is not. A test
+`bounded`, as `loginshell`'s lookup of the shell and `tools/bash`'s run folders are, all in one pool of slots; a direct `System` or `Never` is not. A test
 that strands one waits on `boundedCalls`.
 → [ADR: the sandbox's zones are Kubetail's
 lists](../../../docs/adr/2026-10-02-the-sandboxs-zones-are-kubetails-lists.md),

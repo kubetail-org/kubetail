@@ -42,8 +42,9 @@ type Sandboxer interface {
 }
 
 // TempDir makes one run's TMPDIR, the one folder the login shell writes, and
-// the cleanup that removes it once the shell has exited.
-type TempDir func() (dir string, cleanup func(), err error)
+// the cleanup that removes it once the shell has exited. It answers ctx's
+// error once ctx ends, even while the folder is still being made.
+type TempDir func(ctx context.Context) (dir string, cleanup func(), err error)
 
 // errNoScratch is a TMPDIR that could not be made.
 var errNoScratch = errors.New("no scratch folder")
@@ -83,7 +84,7 @@ func In(sb Commander, deny, kubetailDirs []string, tmp TempDir) Start {
 		return plainStart
 	}
 	return func(ctx context.Context, name string, args, env []string) (*exec.Cmd, func(), error) {
-		scratch, cleanup, err := tmp()
+		scratch, cleanup, err := tmp(ctx)
 		if err != nil {
 			return nil, nil, fmt.Errorf("%w: %w", errNoScratch, err)
 		}

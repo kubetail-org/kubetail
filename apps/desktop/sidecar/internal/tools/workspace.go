@@ -48,10 +48,17 @@ func ToolHomePath(dir ChatDir) string {
 	return filepath.Join(dir.Path(), toolHomeName)
 }
 
-// OpenToolHome opens the chat's tool home as a root, as openIn opens it. The
-// caller closes the root.
+// OpenToolHome opens the chat's tool home as a root, as rootdir.Open opens it,
+// making the tool home when create is set but never the chat's directory,
+// which must exist: a tool home made after the directory's owner removed it
+// would bring the directory back. The caller closes the root.
 func OpenToolHome(dir ChatDir, create bool) (*os.Root, error) {
-	return openIn(dir, toolHomeName, create)
+	chat, err := dir.Root(false)
+	if err != nil {
+		return nil, err
+	}
+	defer chat.Close()
+	return rootdir.Open(chat, toolHomeName, create)
 }
 
 // openIn opens name under the chat's directory, reached through the chat's root

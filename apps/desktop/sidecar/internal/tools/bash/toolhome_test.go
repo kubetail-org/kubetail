@@ -15,6 +15,7 @@
 package bash
 
 import (
+	"io/fs"
 	"path/filepath"
 	"testing"
 
@@ -55,4 +56,15 @@ func TestCloudSDKConfigIsUnderTheToolHome(t *testing.T) {
 	t.Parallel()
 
 	assert.Contains(t, toolHomeEnv("/home/t"), "CLOUDSDK_CONFIG=/home/t/gcloud")
+}
+
+// A tool home made late, once its scratch directory's owner has removed the
+// directory, brings no directory back.
+func TestAToolHomeNeverBringsItsDirectoryBack(t *testing.T) {
+	t.Parallel()
+
+	dir := scratchDir(filepath.Join(t.TempDir(), "removed"))
+
+	require.ErrorIs(t, makeToolHome(dir), fs.ErrNotExist)
+	assert.NoDirExists(t, string(dir))
 }

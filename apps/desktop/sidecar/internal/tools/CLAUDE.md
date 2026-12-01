@@ -237,6 +237,9 @@ turn](../../../docs/security/2026-09-22-bash-offered-to-every-turn.md).
   into `tools.Approval.Env`, the row keeps them, and `RunApproved` takes them from the approval,
   never `userEnv` again. → [the user's variables](../../../docs/security/2026-11-20-the-users-variables.md).
 - **Whatever can hang on a network mount is built on a goroutine abandoned when the context ends.**
+  A run's folders, the login shell's TMPDIR and the console's and probe's scratch directories among
+  them, are made by `makeOwned`, whose call removes a folder made after its caller gave up, and
+  removed by `removeOwned`, which waits `removeWait`.
 - The cluster's kubectl cache is keyed by `serverKey(uid)`; the kubeconfig names a fixed server →
   [ADR](../../../docs/adr/2026-10-17-a-sandboxed-kubeconfig-names-a-fixed-server.md).
 - Folder grants are rechecked at the run (`grantRules`), and a read of them that fails fails the

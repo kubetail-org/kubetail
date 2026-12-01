@@ -17,6 +17,7 @@
 package bash
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -25,7 +26,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/rootdir"
@@ -35,27 +35,38 @@ import (
 
 // TempDir makes a login shell's TMPDIR as a sandboxed run's is made: a <pid>-*
 // folder under tmpDir, taken under the sidecar's lock so a sweep never removes
-// it mid-run, seeded, and removed by the cleanup it answers.
+// it mid-run, seeded, and removed by the cleanup it answers. Both are owned as
+// a run's folders are (makeOwned, removeOwned).
 func TempDir(tmpDir string) loginshell.TempDir {
-	return func() (string, func(), error) {
-		pid := os.Getpid()
-		if err := os.MkdirAll(tmpDir, 0o700); err != nil {
-			return "", nil, err
-		}
-		if err := holdRunLock(tmpDir, pid); err != nil {
-			return "", nil, err
-		}
-		dir, err := os.MkdirTemp(tmpDir, strconv.Itoa(pid)+"-*")
+	return func(ctx context.Context) (string, func(), error) {
+		dir, err := makeOwned(ctx, func() (string, error) { return makeTempDir(ctx, tmpDir) }, removeUnder, tempDirNotRemoved)
 		if err != nil {
 			return "", nil, err
 		}
-		sandbox.SeedTmpDir(dir)
-		return dir, func() {
-			if err := removeUnder(dir); err != nil {
-				slog.Warn("could not remove the login shell's TMPDIR; the next start sweeps it", "err", err)
-			}
-		}, nil
+		return dir, func() { removeTempDir(dir) }, nil
 	}
+}
+
+func makeTempDir(ctx context.Context, tmpDir string) (string, error) {
+	pid := os.Getpid()
+	if err := os.MkdirAll(tmpDir, 0o700); err != nil {
+		return "", err
+	}
+	if err := holdRunLock(ctx, tmpDir, pid); err != nil {
+		return "", err
+	}
+	dir, err := os.MkdirTemp(tmpDir, strconv.Itoa(pid)+"-*")
+	if err != nil {
+		return "", err
+	}
+	sandbox.SeedTmpDir(dir)
+	return dir, nil
+}
+
+const tempDirNotRemoved = "could not remove the login shell's TMPDIR; the next start sweeps it"
+
+func removeTempDir(dir string) {
+	removeOwned(removeWait, func() error { return removeUnder(dir) }, tempDirNotRemoved)
 }
 
 // A sidecar holds a lock, <pid>.lock in each directory it makes its runs'
@@ -65,22 +76,32 @@ func TempDir(tmpDir string) loginshell.TempDir {
 
 // heldLocks is every lock this process holds, by path. Each is taken once and
 // kept, since a second flock of the file from this process would wait on the
-// first.
+// first. turn is its mutex: a channel, so a caller waiting behind a flock that
+// stalls gives up when its ctx ends rather than holding its bounded slot.
 var heldLocks = struct {
-	sync.Mutex
+	turn  chan struct{}
 	files map[string]*os.File
-}{files: map[string]*os.File{}}
+}{turn: make(chan struct{}, 1), files: map[string]*os.File{}}
 
 func lockName(pid int) string { return strconv.Itoa(pid) + ".lock" }
 
 // holdRunLock takes the lock of the sidecar pid names in dir, once, and keeps
 // it for the life of the process. It waits out a sweep holding the lock for a
 // moment, and takes it again when that sweep removed the file, since a lock on
-// a removed file guards nothing.
-func holdRunLock(dir string, pid int) error {
+// a removed file guards nothing. A caller whose ctx ends while another holds
+// heldLocks returns ctx's error.
+func holdRunLock(ctx context.Context, dir string, pid int) error {
 	path := filepath.Join(dir, lockName(pid))
-	heldLocks.Lock()
-	defer heldLocks.Unlock()
+	select {
+	case heldLocks.turn <- struct{}{}:
+		defer func() { <-heldLocks.turn }()
+	case <-ctx.Done():
+	}
+	// select takes either case when both are ready: a caller that has gone must
+	// not start a flock that can stall while it holds the turn.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if heldLocks.files[path] != nil {
 		return nil
 	}

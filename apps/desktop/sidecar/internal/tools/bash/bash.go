@@ -192,6 +192,10 @@ type Tool struct {
 	// onRunDir runs once a sandboxed run's directory is made, before anything
 	// is put in it: a test's hook, nil in production.
 	onRunDir func(path string)
+	// onScratchDir runs inside newScratchDir's bounded call once a scratch
+	// directory is made, before its workspace: a test's hook, nil in
+	// production.
+	onScratchDir func(path string)
 	// after starts a call's deadline: time.After, or a test's stand-in set by
 	// SetCallDeadline.
 	after func(d time.Duration) <-chan time.Time
@@ -861,7 +865,7 @@ func (t *Tool) sandboxedRunFor(ctx context.Context, boxer sandboxer, rt tools.Ru
 			return nil, err
 		}
 	}
-	if r.dir, err = newRunDir(t.runsDir, t.tmpDir, os.Getpid()); err != nil {
+	if r.dir, err = newRunDir(ctx, t.runsDir, t.tmpDir, os.Getpid()); err != nil {
 		r.end()
 		return nil, err
 	}
@@ -877,9 +881,11 @@ func (t *Tool) sandboxedRunFor(ctx context.Context, boxer sandboxer, rt tools.Ru
 			return nil, err
 		}
 	}
-	if err := makeToolHome(rt.Dir); err != nil {
+	// The tool home sits in the chat's directory or, for a run of no chat,
+	// under the cache, either of which can be a mount that stalls.
+	if _, err := sandbox.Bounded(ctx, func() (struct{}, error) { return struct{}{}, makeToolHome(rt.Dir) }); err != nil {
 		r.end()
-		return nil, errors.New("the tool home " + tools.ToolHomePath(rt.Dir) + " could not be made: " + err.Error())
+		return nil, fmt.Errorf("the tool home %s could not be made: %w", tools.ToolHomePath(rt.Dir), err)
 	}
 	ws, toolHome := tools.WorkspacePath(rt.Dir), tools.ToolHomePath(rt.Dir)
 	writes := []string{ws, toolHome, r.dir.tmp}

@@ -179,6 +179,42 @@ func TestAConsoleCommandsSetupIsBounded(t *testing.T) {
 	assert.Equal(t, "ran\n", next.Output)
 }
 
+// A command whose directory stalls once made, as on a cache mount that stops
+// answering, could not start once its setup bound is out, and the directory
+// is removed when the stall ends.
+func TestAConsoleCommandsDirectoryIsBounded(t *testing.T) {
+	t.Parallel()
+
+	tl, fake := consoleTool(t)
+	tl.console.setup = 50 * time.Millisecond
+	made, release := stallScratchDirs(t, tl)
+	end, _ := consoleEnd(t, tl, ConsoleRequest{Command: "echo ran"})
+
+	assert.Equal(t, "could not start: the sandbox was not ready in time", end.Notice)
+	assert.Empty(t, fake.seen())
+	dir := testutil.Recv(t, made, "the stalled directory")
+	release()
+	waitRemoved(t, dir)
+}
+
+// A command whose setup fails on a dependency's own deadline, while the setup's
+// bound is still live, could not start: it never runs, and never unconfined.
+func TestAConsoleCommandWhoseDependencyTimesOutNeverRunsUnconfined(t *testing.T) {
+	t.Parallel()
+
+	tl, fake := consoleTool(t)
+	tl.userEnv = func(context.Context, apimeta.ClusterID, bool) ([]string, error) {
+		return nil, context.DeadlineExceeded
+	}
+
+	end, _ := consoleEnd(t, tl, ConsoleRequest{Command: "echo ran"})
+
+	assert.Equal(t, "could not start: read the user's environment variables: context deadline exceeded", end.Notice)
+	assert.Nil(t, end.ExitCode)
+	assert.Empty(t, end.Output)
+	assert.Empty(t, fake.seen())
+}
+
 // A command's directory that cannot be made could not start.
 func TestAConsoleCommandWithNoDirectoryCouldNotStart(t *testing.T) {
 	t.Parallel()
@@ -210,7 +246,7 @@ func TestAConsoleDirectoryThatCannotBeRemovedIsLogged(t *testing.T) {
 
 	require.NotNil(t, end.ExitCode)
 	assert.Zero(t, *end.ExitCode, end.Output)
-	assert.Contains(t, logs.String(), "could not remove a console command's directory")
+	assert.Contains(t, logs.String(), scratchDirNotRemoved)
 }
 
 // Output reaches a watcher while the command still runs, and a second
