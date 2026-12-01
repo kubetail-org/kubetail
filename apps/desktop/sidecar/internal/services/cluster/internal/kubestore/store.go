@@ -138,6 +138,13 @@ type file struct {
 	stopJanitor func()
 	// vacuumPages bounds what one vacuum hands back: vacuumPagesPerSweep, or less in a test.
 	vacuumPages int64
+	// clearBatch and pruneBatch are how many objects one transaction of a kind's clear and of a
+	// relist's prune takes: clearBatchSize and pruneBatchSize, or less in a test.
+	clearBatch, pruneBatch int
+	// afterBatch is a seam for a test: it runs after each transaction of a clear or a prune
+	// commits, with how long the transaction held the writer, from taking it to the commit.
+	// Nil in production.
+	afterBatch func(held time.Duration)
 	// closeBudget is how long closePools waits for a connection still in use.
 	closeBudget time.Duration
 	// now is the wall clock in millis; a seam so a test can freeze it. Reads go through
@@ -308,6 +315,8 @@ func newFile(
 		janitorWakeups:  make(chan struct{}, 1),
 		sizeLimitSender: sizeLimitSender,
 		vacuumPages:     vacuumPagesPerSweep,
+		clearBatch:      clearBatchSize,
+		pruneBatch:      pruneBatchSize,
 		closeBudget:     closeBudget,
 		now:             func() int64 { return time.Now().UnixMilli() },
 	}
@@ -585,11 +594,22 @@ func liveBytes(ctx context.Context, db *sql.DB) (int64, error) {
 	return bytes, nil
 }
 
-// ClearKind deletes one kind's rows, everything hanging off them, and its cookie, in one
-// transaction — for a kind that has stopped being synced. The kind's deleted objects and
-// their history go too, and it records no deleted object: clearing is not a deletion in the
-// cluster. The catalog row is not one of them: that table says what the cluster serves, and
-// its one writer is the sweep.
+// clearBatchSize is how many objects one transaction of a clear takes: about 40 ms of the
+// cache's one writer for Pods with history (BenchmarkClearAKindOfPods).
+const clearBatchSize = 300
+
+// ClearKind deletes one kind's rows, everything hanging off them, and its cookie — for a kind
+// that has stopped being synced. The kind's deleted objects and their history go too, and it
+// records no deleted object: clearing is not a deletion in the cluster. The catalog row is not
+// one of them: that table says what the cluster serves, and its one writer is the sweep.
+//
+// **It is not one transaction.** The first deletes the cookie, so the kind no longer reads as
+// listed; each after it takes a batch of the kind's objects (clearObjects), so the clear holds
+// the cache's one writer a batch at a time. A reader between two sees a partly cleared kind,
+// every batch's deletes logged at its own position. The last also deletes the kind's count,
+// which the triggers have kept exact until then. A clear that fails part way leaves rows the
+// caller's retry of the clear takes; a kind still synced is also finished by its next list,
+// which prunes the live rows, and by the janitor, which trims the deleted objects.
 //
 // It takes the whole Kind because the rows are keyed by the singular while a watch is
 // opened on the plural, and **the caller is what knows both**: the record carries the
@@ -601,65 +621,95 @@ func (s *Store) ClearKind(ctx context.Context, k Kind) error {
 		return err
 	}
 	defer done()
-	err = f.set.InTx(ctx, func(st stmts) error {
-		stamp, err := f.writeStamp(ctx, st)
-		if err != nil {
-			return err
-		}
-
-		// Core events are not in objects: they have their own table, which this collection
-		// owns outright.
-		if k.isCoreEvents() {
-			if err := logDeletes(ctx, st, stmtLogDeleteAllEvents, stamp); err != nil {
-				return fmt.Errorf("log events: %w", err)
-			}
-			if _, err := st.Exec(ctx, stmtDeleteAllEvents); err != nil {
-				return fmt.Errorf("delete events: %w", err)
-			}
-			if _, err := st.Exec(ctx, stmtDeleteAllDeletedEvents); err != nil {
-				return fmt.Errorf("delete deleted events: %w", err)
-			}
-		} else {
-			// owner_refs by child_uid only: an edge is extracted from the CHILD's
-			// ownerReferences, so a retained child's edge into a cleared owner is still what
-			// that child says, and only rewriting the child could put it back. A missing owner
-			// reads the same as one whose kind is not mirrored at all.
-			if err := logDeletes(ctx, st, stmtLogClearObjectsOfKind, stamp, k.APIVersion, k.Kind); err != nil {
-				return fmt.Errorf("log rows: %w", err)
-			}
-			ids := []stmtID{
-				stmtClearOwnerRefsOfKind, stmtClearLabelsOfKind, stmtClearContainersOfKind,
-				stmtClearRefsOfKind, stmtClearSelectorsOfKind, stmtClearSelectorTermsOfKind,
-				stmtClearConditionsOfKind,
-			}
-			// The histories before the objects and deleted objects that name their uids.
-			for _, h := range historyTables {
-				ids = append(ids, h.ofKind)
-			}
-			ids = append(ids, stmtClearObjectsOfKind, stmtClearDeletedObjectsOfKind)
-			for _, id := range ids {
-				if _, err := st.Exec(ctx, id, k.APIVersion, k.Kind); err != nil {
-					return fmt.Errorf("delete rows: %w", err)
-				}
-			}
-		}
-
-		// The sweep above leaves the tally at 0, which is what an advertised but empty kind
-		// must read. A forgotten kind is different: nothing will name it again.
-		if _, err := st.Exec(ctx, stmtDeleteKindCount, k.APIVersion, k.Kind); err != nil {
-			return fmt.Errorf("delete counts: %w", err)
-		}
+	err = f.writeBatch(ctx, k, func(st stmts, stamp writeStamp) error {
 		// The catalog row stays: it says the CLUSTER serves this kind, which clearing the
 		// cache does not change. SyncKinds' prune is what takes one out.
 		if err := deleteCookie(ctx, st, k.APIVersion, k.Resource); err != nil {
 			return fmt.Errorf("delete cookie: %w", err)
 		}
-		return nil
+		if !k.isCoreEvents() {
+			return nil
+		}
+		// Core events are not in objects: they have their own table, which this collection
+		// owns outright, cleared in this one transaction.
+		if err := logDeletes(ctx, st, stmtLogDeleteAllEvents, stamp); err != nil {
+			return fmt.Errorf("log events: %w", err)
+		}
+		if _, err := st.Exec(ctx, stmtDeleteAllEvents); err != nil {
+			return fmt.Errorf("delete events: %w", err)
+		}
+		if _, err := st.Exec(ctx, stmtDeleteAllDeletedEvents); err != nil {
+			return fmt.Errorf("delete deleted events: %w", err)
+		}
+		return deleteKindCount(ctx, st, k)
 	})
+	if err == nil && !k.isCoreEvents() {
+		err = f.writeBatches(ctx, k, func(st stmts, stamp writeStamp) (bool, error) {
+			n, err := clearObjects(ctx, st, k, stamp, f.clearBatch)
+			if err != nil {
+				return false, err
+			}
+			if n == f.clearBatch {
+				return false, nil
+			}
+			// The batches leave the tally at 0, which is what an advertised but empty kind
+			// must read. A forgotten kind is different: nothing will name it again.
+			return true, deleteKindCount(ctx, st, k)
+		})
+	}
 	if err != nil {
 		return fmt.Errorf("clear kind: %w", err)
 	}
+	return nil
+}
+
+// deleteKindCount deletes one kind's count, for a kind nothing will name again.
+func deleteKindCount(ctx context.Context, st stmts, k Kind) error {
+	if _, err := st.Exec(ctx, stmtDeleteKindCount, k.APIVersion, k.Kind); err != nil {
+		return fmt.Errorf("delete counts: %w", err)
+	}
+	return nil
+}
+
+// writeBatch runs one transaction of a clear or a relist's prune at a write position of its
+// own, then announces it, so a reader takes each batch as it commits.
+func (f *file) writeBatch(ctx context.Context, k Kind, fn func(st stmts, stamp writeStamp) error) error {
+	// Timed from inside the transaction, so a wait for the writer is not counted as holding it.
+	var began time.Time
+	err := f.set.InTx(ctx, func(st stmts) error {
+		began = time.Now()
+		stamp, err := f.writeStamp(ctx, st)
+		if err != nil {
+			return err
+		}
+		return fn(st, stamp)
+	})
+	if err != nil {
+		return err
+	}
+	held := time.Since(began)
 	f.notify(busKey(k))
+	if f.afterBatch != nil {
+		f.afterBatch(held)
+	}
+	return nil
+}
+
+// writeBatches runs fn a transaction at a time, as writeBatch does, until fn reports its last.
+// It stops between two once the file is closing, so a close waits out one batch, not the rest.
+func (f *file) writeBatches(ctx context.Context, k Kind, fn func(st stmts, stamp writeStamp) (last bool, err error)) error {
+	for last := false; !last; {
+		if f.queryCtx.Err() != nil {
+			return fmt.Errorf("cache %d: %w", f.cacheID, ErrClosed)
+		}
+		err := f.writeBatch(ctx, k, func(st stmts, stamp writeStamp) (err error) {
+			last, err = fn(st, stamp)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -791,43 +841,60 @@ func (r *ReplaceSession) writeEvent(ctx context.Context, st stmts, u *unstructur
 	return insertEventRow(ctx, st, row, stamp)
 }
 
-// Commit sweeps the rows no page rewrote, then persists the cookie in the same
-// transaction — a failed persist must not leave the cookie durably advanced, which
-// would resume the next watch past the objects before it.
+// pruneBatchSize is how many objects one transaction of a relist's prune examines: about 40 ms
+// of the cache's one writer for Pods with history (BenchmarkPruneAKindOfPods).
+const pruneBatchSize = 800
+
+// Commit sweeps the rows no page rewrote, then persists the cookie in the last transaction
+// of the sweep — a failed persist must not leave the cookie durably advanced, which would
+// resume the next watch past the objects before it.
+//
+// **A sweep of objects is not one transaction**: it pages through the kind a batch per
+// transaction (sweepObjects), so it holds the cache's one writer a batch at a time, and each
+// batch is announced as it commits. A sweep that fails part way leaves no cookie, which the
+// first page or the sweep's first batch deleted, so the next start relists and prunes the
+// rest. The events table is pruned in one transaction.
 func (r *ReplaceSession) Commit(ctx context.Context, resourceVersion string) (int, error) {
 	done, err := r.use()
 	if err != nil {
 		return 0, err
 	}
 	defer done()
+	// Local, so a Commit that fails starts its retry from the kind's first object: the batches
+	// that committed have taken their rows, and the one that failed took none.
+	var after objectKey
 	var pruned int
-	err = r.f.set.InTx(ctx, func(st stmts) error {
-		stamp, err := r.f.writeStamp(ctx, st)
-		if err != nil {
-			return err
+	err = r.f.writeBatches(ctx, r.kind, func(st stmts, stamp writeStamp) (bool, error) {
+		// A relist with no page has left the cookie standing, which must not outlive a batch
+		// that commits ahead of a failed one.
+		if !r.cookieCleared {
+			if err := deleteCookie(ctx, st, r.kind.APIVersion, r.kind.Resource); err != nil {
+				return false, fmt.Errorf("clear cookie: %w", err)
+			}
 		}
-
+		var n int
+		var last bool
+		var err error
 		if r.kind.isCoreEvents() {
-			if pruned, err = pruneEvents(ctx, st, r.mark, stamp); err != nil {
-				return fmt.Errorf("prune: %w", err)
-			}
+			n, err = pruneEvents(ctx, st, r.mark, stamp)
+			last = true
 		} else {
-			if pruned, err = sweepObjects(ctx, st, r.kind, r.mark, stamp); err != nil {
-				return fmt.Errorf("prune: %w", err)
-			}
+			n, after, last, err = sweepObjects(ctx, st, r.kind, r.mark, after, stamp, r.f.pruneBatch)
 		}
-
-		if resourceVersion != "" {
+		if err != nil {
+			return false, fmt.Errorf("prune: %w", err)
+		}
+		pruned += n
+		if last && resourceVersion != "" {
 			if err := setCookie(ctx, st, r.kind.APIVersion, r.kind.Resource, resourceVersion); err != nil {
-				return fmt.Errorf("persist cookie: %w", err)
+				return false, fmt.Errorf("persist cookie: %w", err)
 			}
 		}
-		return nil
+		return last, nil
 	})
 	if err != nil {
 		return 0, fmt.Errorf("commit relist: %w", err)
 	}
-	r.f.notify(busKey(r.kind))
 	return pruned, nil
 }
 

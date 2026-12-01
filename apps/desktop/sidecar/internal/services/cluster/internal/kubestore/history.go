@@ -41,9 +41,8 @@ func recordHistory(ctx context.Context, st stmts, row objectRow, stamp writeStam
 // list, and every clear and limit reaches it from here.
 var historyTables = []struct {
 	table string
-	// byUIDs deletes the rows of a bound uid list; ofKind those of a kind's live and deleted
-	// objects, before either table's rows go.
-	byUIDs, ofKind               stmtID
+	// byUIDs deletes the rows of a bound uid list.
+	byUIDs                       stmtID
 	ageLimit, rowLimit, endLimit stmtID
 	// keepsNewest says the age limit keeps each history's newest row, so its batches resume
 	// past the last row taken. A spec change keeps none: the current spec is the object's body.
@@ -55,7 +54,6 @@ var historyTables = []struct {
 	{
 		table:       "phase_history",
 		byUIDs:      stmtDeletePhaseHistoryOfObjects,
-		ofKind:      stmtClearPhaseHistoryOfKind,
 		ageLimit:    stmtTrimPhaseHistoryByAge,
 		rowLimit:    stmtTrimPhaseHistoryByRows,
 		endLimit:    stmtTrimEndedPhaseHistory,
@@ -65,7 +63,6 @@ var historyTables = []struct {
 	{
 		table:       "condition_history",
 		byUIDs:      stmtDeleteConditionHistoryOfObjects,
-		ofKind:      stmtClearConditionHistoryOfKind,
 		ageLimit:    stmtTrimConditionHistoryByAge,
 		rowLimit:    stmtTrimConditionHistoryByRows,
 		endLimit:    stmtTrimEndedConditionHistory,
@@ -75,7 +72,6 @@ var historyTables = []struct {
 	{
 		table:       "container_status_history",
 		byUIDs:      stmtDeleteContainerStatusHistoryOfPods,
-		ofKind:      stmtClearContainerStatusHistoryOfKind,
 		ageLimit:    stmtTrimContainerStatusHistoryByAge,
 		rowLimit:    stmtTrimContainerStatusHistoryByRows,
 		keepsNewest: true,
@@ -83,17 +79,21 @@ var historyTables = []struct {
 	{
 		table:    "spec_changes",
 		byUIDs:   stmtDeleteSpecChangesOfObjects,
-		ofKind:   stmtClearSpecChangesOfKind,
 		ageLimit: stmtTrimSpecChangesByAge,
 		rowLimit: stmtTrimSpecChangesByRows,
 	},
 }
 
-// deleteHistories deletes the history of every uid in uids.
-func deleteHistories(ctx context.Context, st stmts, uids []string) error {
+// historyByUIDs is each history table's delete of a bound uid list.
+func historyByUIDs() []stmtID {
 	ids := make([]stmtID, len(historyTables))
 	for i, h := range historyTables {
 		ids[i] = h.byUIDs
 	}
-	return deleteByUIDs(ctx, st, ids, uids)
+	return ids
+}
+
+// deleteHistories deletes the history of every uid in uids.
+func deleteHistories(ctx context.Context, st stmts, uids []string) error {
+	return deleteByUIDs(ctx, st, historyByUIDs(), uids)
 }
