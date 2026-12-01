@@ -314,13 +314,13 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 
 ### PROC-40
 
-- **Where:** `sidecar/internal/run/loginshell`, `sidecar/internal/app/launchshell_unix.go`, `sidecar/internal/app/shellstart_unix.go`, `sidecar/internal/app/launchshell_darwin.go`
+- **Where:** `sidecar/internal/run/loginshell`, `sidecar/internal/app/launchshell_unix.go`, `sidecar/internal/run/loginshell/sandboxed.go`, `sidecar/internal/app/launchshell_darwin.go`
 - **Records:** [ADR](../adr/2026-09-07-shell-environment-allowlist.md), [`PATH` from the login shell](../security/2026-10-02-path-from-the-login-shell.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md), [variables imported from the login shell](../security/2026-12-01-variables-imported-from-the-login-shell.md), [TODO](../TODO.md#security)
 - `TestTheLoginShellCannotReadKubetailsDirectories`, `TestTheResolutionCannotReadTheNeverList` — it reads nothing in Kubetail's directories or on the denied-always list.
 - `TestTheLoginShellWritesItsScratch`, `TestTheLoginShellCannotWriteTheHome` — it writes only a scratch folder of its own.
 - `TestTheLoginShellHasNoNetwork` — it reaches no network.
 - `TestTheLaunchResolutionRunsInTheSandbox`, `TestTheRefreshRunsInTheSandbox` — the launch's run and Refresh PATH's both run in the sandbox.
-- `TestShellStartNeedsAHome`, `TestShellStartGivesUpOnAStalledDenyList`, `TestTheLaunchNeedsAStart`, `TestRefreshPathNeedsAStart` — neither runs without the home's own denials.
+- `TestConfinedNeedsAHome`, `TestConfinedGivesUpOnAStalledDenyList`, `TestTheLaunchNeedsAStart`, `TestRefreshPathNeedsAStart` — neither runs without the home's own denials.
 
 ### PROC-41
 

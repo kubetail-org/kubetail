@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
@@ -33,6 +34,13 @@ type Commander interface {
 	Command(ctx context.Context, r sandbox.Run) (*exec.Cmd, error)
 }
 
+// Sandboxer is a Commander that also lists the denied-always paths for a home:
+// *sandbox.Sandbox, or a test's fake.
+type Sandboxer interface {
+	Commander
+	Never(home string) []string
+}
+
 // TempDir makes one run's TMPDIR, the one folder the login shell writes, and
 // the cleanup that removes it once the shell has exited.
 type TempDir func() (dir string, cleanup func(), err error)
@@ -40,11 +48,35 @@ type TempDir func() (dir string, cleanup func(), err error)
 // errNoScratch is a TMPDIR that could not be made.
 var errNoScratch = errors.New("no scratch folder")
 
+// Confined's refusals, worded as the fixed reasons a Fault carries: each
+// reaches sandboxPathFaultGet.
+var (
+	errNoHome       = errors.New("no home folder")
+	errShellTimeout = errors.New(reasonTimeout)
+)
+
+// Confined is the Start of a login shell whose answer leaves the sandbox: the
+// shell run in sb with the denied-always list, read at each call, and
+// Kubetail's directories shut to it, its TMPDIR made by tmp. A home it cannot
+// resolve, or a denied-always list it cannot build before ctx ends, answers no
+// Start: either would leave the home's own denials out.
+func Confined(ctx context.Context, sb Sandboxer, kubetailDirs []string, tmp TempDir) (Start, error) {
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		return nil, errNoHome
+	}
+	deny, err := sandbox.Bounded(ctx, func() ([]string, error) { return sb.Never(home), nil })
+	if err != nil {
+		return nil, errShellTimeout
+	}
+	return In(sb, deny, kubetailDirs, tmp), nil
+}
+
 // In is the Start that runs the login shell through sb: it reads everything but
 // deny and Kubetail's directories, writes nothing but the TMPDIR tmp makes for the
 // run, and reaches no network. A nil sb is no sandbox, and the shell runs as a
-// plain command. deny is the run's denied-always list: the PATH resolution's
-// output leaves the sandbox, so it passes the sandbox's Never list; the
+// plain command. deny is the run's denied-always list: a read whose answer
+// leaves the sandbox passes the sandbox's Never list, through Confined; the
 // snapshot's reaches only commands that read the home anyway, so it passes none.
 func In(sb Commander, deny, kubetailDirs []string, tmp TempDir) Start {
 	if sb == nil {

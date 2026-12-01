@@ -68,7 +68,7 @@ func (s *answeringSandbox) Command(ctx context.Context, r sandbox.Run) (*exec.Cm
 	return exec.CommandContext(ctx, r.Shell), nil
 }
 
-// A Start shellStart refuses starts no shell for the import.
+// A Start loginshell.Confined refuses starts no shell for the import.
 func TestTheShellImportNeedsAStart(t *testing.T) {
 	// It sets HOME, process state, so it stays serial.
 	t.Setenv("HOME", "")
@@ -76,7 +76,7 @@ func TestTheShellImportNeedsAStart(t *testing.T) {
 
 	env, err := shellEnvReaderUsing(sb, nil, t.TempDir(), starting(nil))(t.Context())
 	require.Nil(t, env)
-	require.ErrorIs(t, err, errNoHome)
+	require.EqualError(t, err, "no home folder")
 	assert.Empty(t, sb.runs)
 }
 

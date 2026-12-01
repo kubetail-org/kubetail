@@ -26,6 +26,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/catalog"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/safe"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/loginshell"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools/bash"
 )
 
 // resolveShell is loginshell.Resolve, which a test replaces.
@@ -35,7 +36,7 @@ var resolveShell = loginshell.Resolve
 // set where the platform needs it, its PATH is what the sandbox's is resolved
 // from, and the provider keys are read from it, since a GUI launch inherits
 // none a startup file exports. Its output leaves the sandbox, so it runs
-// through shellStart, and a Start refused is the launch's fault. sb is nil for
+// through loginshell.Confined, and a Start refused is the launch's fault. sb is nil for
 // no sandbox, where the shell runs unconfined, or not at all where nothing
 // reads its answer (skipResolution). The deny list and the shell share the
 // shell's timeout.
@@ -51,7 +52,7 @@ func launchShell(ctx context.Context, sb sandboxer, kubetailDirs []string, tmpDi
 		slog.Warn("login shell runs unconfined: this machine has no sandbox")
 	} else {
 		var err error
-		start, err = shellStart(ctx, sb, kubetailDirs, tmpDir)
+		start, err = loginshell.Confined(ctx, sb, kubetailDirs, bash.TempDir(tmpDir))
 		if err != nil {
 			slog.Warn("login shell not read", "reason", err.Error())
 			return launch{fault: err.Error()}

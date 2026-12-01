@@ -10,10 +10,10 @@ Posture and the tests that pin it: [`docs/security-model.md`](../../../docs/secu
 and Linux; never on Windows). Its `Env` is set process-wide on macOS, so the connectors' browser
 opener resolves `open` against it too; its `Keys` are never set on the process. The shell is the
 account record's (`accountShell`), never `$SHELL`. The environment is scrubbed and `PATH` starts at
-`DefaultPath`. **`loginshell.In`** (`sandboxed.go`) is the one place its sandbox policy is built; a
-failed start is a `Fault`, so it never runs unconfined where a sandbox exists. `app`'s `shellStart`
-is the one caller for a read whose answer leaves the sandbox: no home, or a denied-always list
-not built in time, starts no shell. → [ADR: the login
+`DefaultPath`. **`sandboxed.go`** holds its whole sandbox policy: `In` builds it, and a failed start is a
+`Fault`, so it never runs unconfined where a sandbox exists. **`Confined`** is the Start of every
+read whose answer leaves the sandbox: no home, or a denied-always list not built in time, starts
+no shell. → [ADR: the login
 shell runs in the sandbox](../../../docs/adr/2026-10-04-the-login-shell-runs-in-the-sandbox.md),
 [security record](../../../docs/security/2026-10-04-the-login-shell-in-the-sandbox.md).
 **`Environ`** is the one read of the whole environment, for *Import from shell* alone: `env -0`

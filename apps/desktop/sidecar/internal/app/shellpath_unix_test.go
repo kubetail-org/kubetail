@@ -23,7 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A Start shellStart refuses starts no shell for Refresh PATH.
+// A Start loginshell.Confined refuses starts no shell for Refresh PATH.
 func TestRefreshPathNeedsAStart(t *testing.T) {
 	// It sets HOME, process state, so it stays serial.
 	t.Setenv("HOME", "")
@@ -31,6 +31,6 @@ func TestRefreshPathNeedsAStart(t *testing.T) {
 
 	path, err := shellPathResolver(sb, nil, t.TempDir())(t.Context())
 	require.Nil(t, path)
-	require.ErrorIs(t, err, errNoHome)
+	require.EqualError(t, err, "no home folder")
 	assert.Empty(t, sb.runs)
 }
