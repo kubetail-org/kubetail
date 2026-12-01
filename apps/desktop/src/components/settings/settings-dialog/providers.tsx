@@ -32,7 +32,7 @@ import { VisibleText } from '@/components/primitives/visible-text';
 import { GOOGLE_ID, OPENROUTER_ID } from '@/lib/connectors';
 import { type Catalog, providersOf, useModels } from '@/lib/models';
 import {
-  type ProviderCredentialState,
+  type ModelProviderCredentialState,
   type ProviderCredentials,
   useProviderCredentials,
 } from '@/lib/provider-credentials';
@@ -46,7 +46,7 @@ type Provider = {
   label: string;
   sources: CredentialSource[];
   /** The provider's credential, from the state watch. */
-  credential?: ProviderCredentialState;
+  credential?: ModelProviderCredentialState;
   /** What a provider with no key lacks until it is set up. */
   missing?: string;
   /** Checking until the launch has read the keyring. A disabled provider serves no models. */
@@ -74,7 +74,7 @@ const CONNECTORS: Record<string, CredentialSource> = {
 // Every provider, by name: those from the state watch, then PROVIDERS, set up while
 // the catalog serves them, then any other provider the catalog serves, with no
 // sources.
-function providersFrom(models: Catalog['models'], credentials: ProviderCredentialState[]): Provider[] {
+function providersFrom(models: Catalog['models'], credentials: ModelProviderCredentialState[]): Provider[] {
   const served = providersOf(models);
   const reported = credentials.map((c): Provider => ({
     id: c.id,
@@ -95,7 +95,7 @@ function providersFrom(models: Catalog['models'], credentials: ProviderCredentia
 }
 
 // A provider with a host takes no credential: its one source is the host.
-function sourcesOf(c: ProviderCredentialState): CredentialSource[] {
+function sourcesOf(c: ModelProviderCredentialState): CredentialSource[] {
   if (c.host !== null) return ['host'];
   const keys: CredentialSource[] = c.keyVariable === null ? [] : ['environment', 'api-key'];
   const connector = CONNECTORS[c.id];
@@ -103,7 +103,7 @@ function sourcesOf(c: ProviderCredentialState): CredentialSource[] {
 }
 
 // A provider with a host needs no credential, so on is set up.
-function statusOf({ source, enabled, host }: ProviderCredentialState): Provider['status'] {
+function statusOf({ source, enabled, host }: ModelProviderCredentialState): Provider['status'] {
   if (source === 'Restoring') return 'checking';
   if (!enabled) return 'disabled';
   if (host !== null) return 'set-up';
@@ -266,7 +266,7 @@ function ProviderRow({
 export const CHECKING_KEYCHAIN = 'Checking your keychain…';
 
 /** What is wrong with a credential's key, in words; undefined when nothing is. */
-export function keyFailureText({ failure, source, keyVariable }: ProviderCredentialState): ReactNode {
+export function keyFailureText({ failure, source, keyVariable }: ModelProviderCredentialState): ReactNode {
   // A failure is a key's, so a provider that takes none has none.
   if (keyVariable === null) return undefined;
   switch (failure) {
@@ -383,7 +383,7 @@ function RemoveKeyDialog({
 }: {
   open: boolean;
   onCancel: () => void;
-  credential: ProviderCredentialState;
+  credential: ModelProviderCredentialState;
   onRemove: () => void;
 }) {
   const label = <VisibleText text={credential.label} />;

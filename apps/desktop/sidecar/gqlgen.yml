@@ -252,7 +252,7 @@ models:
   # --- Models ---
   # The dialect a provider speaks, named for the API. Every member binds to its
   # constant, or gqlgen refuses the binding, which is what keeps a new schema value
-  # from reaching the wire with nothing behind it. Model and Provider are the
+  # from reaching the wire with nothing behind it. Model and ModelProvider are the
   # catalog's and bind when it lands.
   LLMDialect:
     model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm.Dialect
@@ -681,8 +681,8 @@ models:
     enum_values:
       Sidecar:
         value: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/chat.ToolCallRunsOnSidecar
-      Provider:
-        value: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/chat.ToolCallRunsOnProvider
+      ModelProvider:
+        value: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/chat.ToolCallRunsOnModelProvider
 
   ApprovalDecision:
     model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/chat.ApprovalDecision
@@ -975,8 +975,8 @@ models:
       identity:
         resolver: true
 
-  # --- Provider credentials ---
-  ProviderCredentialState:
+  # --- Model provider credentials ---
+  ModelProviderCredentialState:
     model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials.State
     fields:
       keyVariable:
@@ -985,7 +985,7 @@ models:
         resolver: true
       failure:
         resolver: true
-  ProviderCredentialSource:
+  ModelProviderCredentialSource:
     model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials.Source
     enum_values:
       Restoring:
@@ -998,7 +998,7 @@ models:
         value: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials.SourceSavedKey
       Connector:
         value: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials.SourceConnector
-  ProviderKeyFailure:
+  ModelProviderKeyFailure:
     model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials.Failure
     enum_values:
       NotDeleted:

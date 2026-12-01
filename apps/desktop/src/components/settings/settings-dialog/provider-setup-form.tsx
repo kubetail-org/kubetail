@@ -25,7 +25,11 @@ import { useId, useState } from 'react';
 
 import { Input } from '@/components/primitives/text-entry';
 import { VisibleText } from '@/components/primitives/visible-text';
-import type { ProviderCredentialState, ProviderCredentialSource, SaveKeyResult } from '@/lib/provider-credentials';
+import type {
+  ModelProviderCredentialState,
+  ModelProviderCredentialSource,
+  SaveKeyResult,
+} from '@/lib/provider-credentials';
 import { useSelectSettingsTab } from '@/lib/settings-tab';
 
 /** Where a provider's credentials can come from. */
@@ -86,7 +90,7 @@ export function ProviderSetupForm({
   onClose,
 }: {
   sources: CredentialSource[];
-  credential?: ProviderCredentialState;
+  credential?: ModelProviderCredentialState;
   onSaveKey?: (key: string) => Promise<SaveKeyResult>;
   onClose: () => void;
 }) {
@@ -139,7 +143,7 @@ export function ProviderSetupForm({
 }
 
 // Whether a form's source is the one behind a credential's source.
-const SIGNS: Record<ProviderCredentialSource, (s: CredentialSource) => boolean> = {
+const SIGNS: Record<ModelProviderCredentialSource, (s: CredentialSource) => boolean> = {
   Restoring: () => false,
   None: () => false,
   EnvironmentKey: (s) => s === 'environment',
@@ -147,12 +151,12 @@ const SIGNS: Record<ProviderCredentialSource, (s: CredentialSource) => boolean> 
   Connector: isConnector,
 };
 
-function initialSource(sources: CredentialSource[], credential?: ProviderCredentialState): CredentialSource {
+function initialSource(sources: CredentialSource[], credential?: ModelProviderCredentialState): CredentialSource {
   return (credential && sources.find(SIGNS[credential.source])) ?? sources[0];
 }
 
 // One source's radio: its label, with a line saying what it means.
-function SourceOption({ source, credential }: { source: CredentialSource; credential?: ProviderCredentialState }) {
+function SourceOption({ source, credential }: { source: CredentialSource; credential?: ModelProviderCredentialState }) {
   const labelID = useId();
   const noteID = useId();
   const { label, soon } = SOURCES[source];
@@ -181,7 +185,7 @@ function SourceOption({ source, credential }: { source: CredentialSource; creden
 
 // A source's note, from what the sidecar holds. It reads the key variable from
 // its launch environment or the login shell, once, at start.
-function SourceNote({ source, credential }: { source: CredentialSource; credential?: ProviderCredentialState }) {
+function SourceNote({ source, credential }: { source: CredentialSource; credential?: ModelProviderCredentialState }) {
   if (source === 'environment' && credential && credential.keyVariable !== null) {
     const name = (
       <code>

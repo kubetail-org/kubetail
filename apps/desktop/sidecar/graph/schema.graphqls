@@ -1071,7 +1071,7 @@ enum LLMDialect {
 }
 
 "A provider the sidecar can send a turn to."
-type Provider {
+type ModelProvider {
   "Stable for the life of the app: what `chatSend` and a stored message name."
   id: String!
   "What a picker shows as the group heading."
@@ -1082,7 +1082,7 @@ type Provider {
 
 "A model the sidecar can answer with."
 type Model {
-  provider: Provider!
+  provider: ModelProvider!
   id: String!
   label: String!
   "The effort levels this model accepts, in the provider's own words, least to most. Empty when it has no such knob."
@@ -1091,12 +1091,12 @@ type Model {
   defaultEffort: String!
 }
 
-# --- Provider credentials ---
+# --- Model provider credentials ---
 # Where each provider's credential comes from. A key typed into the Providers pane is
 # saved in the OS keyring; no key ever leaves the sidecar.
 
 "Which credential signs a provider's requests. The highest one present does: Connector, then SavedKey, then EnvironmentKey."
-enum ProviderCredentialSource {
+enum ModelProviderCredentialSource {
   "The launch has not read the keyring yet, or the provider's connector has not."
   Restoring
   None
@@ -1109,29 +1109,29 @@ enum ProviderCredentialSource {
 }
 
 "What is wrong with a provider's key."
-enum ProviderKeyFailure {
-  "The keyring would not delete the saved key. It is out of use now and returns after a restart; providerKeyDelete retries."
+enum ModelProviderKeyFailure {
+  "The keyring would not delete the saved key. It is out of use now and returns after a restart; modelProviderKeyDelete retries."
   NotDeleted
   "The provider answered 401 to the key that signs. The key is kept and still used. Never reported while NotDeleted is."
   KeyRejected
 }
 
 "A provider and where its credential comes from. No key is ever here."
-type ProviderCredentialState {
-  "The provider's id, as Provider.id."
+type ModelProviderCredentialState {
+  "The provider's id, as ModelProvider.id."
   id: String!
   label: String!
   "The environment variable its key is read from. Null for a provider that takes no key: only its connector signs it, or it has a host and takes no credential."
   keyVariable: String
   "Where a provider that takes no credential runs: the address Kubetail sends its requests to. Such a provider starts off. Null for every other provider."
   host: String
-  source: ProviderCredentialSource!
+  source: ModelProviderCredentialSource!
   "Whether the launch held the key variable."
   hasEnvironmentKey: Boolean!
   "Whether a saved key is held."
   hasSavedKey: Boolean!
   "Null when nothing is wrong."
-  failure: ProviderKeyFailure
+  failure: ModelProviderKeyFailure
   "The user's switch, on by default. A disabled provider keeps its credentials, lists no models and signs no request."
   enabled: Boolean!
 }
@@ -1274,7 +1274,7 @@ type ChatMessage {
   The provider whose model it was. Null on a user message, which no provider wrote. A
   message outlives its provider: one the sidecar no longer holds is labelled by its id.
   """
-  provider: Provider
+  provider: ModelProvider
   "How hard it was asked to think, in the provider's own words. Empty where the model has no such knob, and on a user message."
   effort: String!
   "The last model call's."
@@ -1320,9 +1320,9 @@ type ToolCall {
   arguments: JSON!
   "What kind of thing the call did, whoever ran it. Null for a call of a tool this build does not know."
   actionKind: ToolActionKind
-  "Where the call is. Null on a `Provider` call: the app ran nothing, so it has no status to report."
+  "Where the call is. Null on a `ModelProvider` call: the app ran nothing, so it has no status to report."
   status: ToolCallStatus
-  "Who ran it. A `Provider` call ran on the model's provider: never asked about, and with no output of its own."
+  "Who ran it. A `ModelProvider` call ran on the model's provider: never asked about, and with no output of its own."
   runsOn: ToolCallRunsOn!
   "What the call does, read from its arguments by its own tool. Null when the tool has no way to show a call, or refuses the arguments."
   action: ToolAction
@@ -1651,7 +1651,7 @@ type MemoryAction {
 "Who ran a tool call: the sidecar, on the user's machine, or the model's provider, on its own servers."
 enum ToolCallRunsOn {
   Sidecar
-  Provider
+  ModelProvider
 }
 
 "A command, exactly as the shell receives it."
@@ -2835,13 +2835,13 @@ type Query {
 }
 
 type Mutation {
-  # --- Provider credentials ---
-  "Save a provider's API key in the OS keyring, replacing any saved one. Always true when it does not error. It signs the provider's requests from the next one, unless its connector is connected. The key is not checked against the provider. Never returns the key. Refused (KUBETAIL_VALIDATION_ERROR) for an unknown provider, for one that takes no key, and for a key that, once trimmed of surrounding whitespace, is under 16 or over 512 bytes or holds a space or anything but printable ASCII; KUBETAIL_PROVIDER_KEY_NOT_SAVED when the keyring refused, and nothing changed. Refused (KUBETAIL_VALIDATION_ERROR) while the provider is Restoring."
-  providerKeySave(providerID: String!, key: String!): Boolean!
-  "Delete a provider's saved key. Always true when it does not error, including when none was saved; an entry a newer Kubetail wrote is left in the keyring. KUBETAIL_PROVIDER_KEY_NOT_DELETED when the keyring refused: the key is out of use, returns after a restart, and calling again retries. Refused (KUBETAIL_VALIDATION_ERROR) for an unknown provider, for one that takes no key, and while it is Restoring."
-  providerKeyDelete(providerID: String!): Boolean!
+  # --- Model provider credentials ---
+  "Save a provider's API key in the OS keyring, replacing any saved one. Always true when it does not error. It signs the provider's requests from the next one, unless its connector is connected. The key is not checked against the provider. Never returns the key. Refused (KUBETAIL_VALIDATION_ERROR) for an unknown provider, for one that takes no key, and for a key that, once trimmed of surrounding whitespace, is under 16 or over 512 bytes or holds a space or anything but printable ASCII; KUBETAIL_MODEL_PROVIDER_KEY_NOT_SAVED when the keyring refused, and nothing changed. Refused (KUBETAIL_VALIDATION_ERROR) while the provider is Restoring."
+  modelProviderKeySave(providerID: String!, key: String!): Boolean!
+  "Delete a provider's saved key. Always true when it does not error, including when none was saved; an entry a newer Kubetail wrote is left in the keyring. KUBETAIL_MODEL_PROVIDER_KEY_NOT_DELETED when the keyring refused: the key is out of use, returns after a restart, and calling again retries. Refused (KUBETAIL_VALIDATION_ERROR) for an unknown provider, for one that takes no key, and while it is Restoring."
+  modelProviderKeyDelete(providerID: String!): Boolean!
   "Turn a provider on or off. Always true when it does not error. Off, its models leave the catalog and every request it would sign after is refused, while a request already sent runs to its end; its keys and its connector's session stay. Refused (KUBETAIL_VALIDATION_ERROR) for an unknown provider."
-  providerEnabledSet(providerID: String!, enabled: Boolean!): Boolean!
+  modelProviderEnabledSet(providerID: String!, enabled: Boolean!): Boolean!
 
   # --- Cluster ---
   "Enable or disable a cluster in the app. Disabling keeps the record tracked but dormant (no connection, hidden from context pickers). Returns the updated cluster."
@@ -3182,9 +3182,9 @@ type Subscription {
   "A state watch of every model the sidecar can answer with, in catalog order (the first entry is what a picker starts on), a fresh list each time a provider's catalog changes. The ChatGPT plan's models come and go with its connection."
   modelsStateWatch: [Model!]!
 
-  # --- Provider credentials ---
+  # --- Model provider credentials ---
   "A state watch of every provider, in picker order: the latest list after each change, so changes close together arrive as one."
-  providerCredentialsStateWatch: [ProviderCredentialState!]!
+  modelProviderCredentialsStateWatch: [ModelProviderCredentialState!]!
 
   # --- Tools ---
   "A state watch of every tool a chat can be offered on this machine, with its setting, in the order Settings draws them: the latest list after each change."

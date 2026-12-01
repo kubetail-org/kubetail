@@ -39,7 +39,7 @@ It is not a connector: nothing signs in.
   moves. `SyncCatalogs` runs `catalogsync` over it.
 - **A disabled provider keeps its keys and its connector's session**, reads its catalog under `0`,
   and signs nothing: `Bind` is `signer.Ended{}`, and every other binding is an `enabledBinding`,
-  which ends for good at a disable. The switch is `providers.<id>.enabled` (`Config.Settings`),
+  which ends for good at a disable. The switch is `model_providers.<id>.enabled` (`Config.Settings`),
   written before it takes effect.
 - **A provider with a `Host` takes no credential and starts off** (Ollama). Nothing signs it, and
   while it is on its catalog is read under `disabledGen + 1`, so each turn-on reads it again.

@@ -95,15 +95,15 @@ func (r *chatMessageResolver) Thinking(ctx context.Context, obj *chat.ChatMessag
 // Provider is the resolver for the provider field: the stored id, labelled through
 // the llm service. A provider it no longer holds is labelled by its id, with no
 // dialect: a message outlives its row. Nil on a user message, which has none.
-func (r *chatMessageResolver) Provider(ctx context.Context, obj *chat.ChatMessage) (*model.Provider, error) {
+func (r *chatMessageResolver) Provider(ctx context.Context, obj *chat.ChatMessage) (*model.ModelProvider, error) {
 	if obj.ProviderID == "" {
 		return nil, nil
 	}
 	p, ok := r.LLMSvc.Provider(obj.ProviderID)
 	if !ok {
-		return &model.Provider{ID: obj.ProviderID, Label: obj.ProviderID}, nil
+		return &model.ModelProvider{ID: obj.ProviderID, Label: obj.ProviderID}, nil
 	}
-	return &model.Provider{ID: p.ID, Label: p.Label, LlmDialect: &p.Dialect}, nil
+	return &model.ModelProvider{ID: p.ID, Label: p.Label, LlmDialect: &p.Dialect}, nil
 }
 
 // FinishedAt is the resolver for the finishedAt field.
@@ -324,6 +324,30 @@ func (r *incidentTriageResolver) Effort(ctx context.Context, obj *monitor.Incide
 	return nonZero(obj.Effort), nil
 }
 
+// KeyVariable is the resolver for the keyVariable field.
+func (r *modelProviderCredentialStateResolver) KeyVariable(ctx context.Context, obj *providercredentials.State) (*string, error) {
+	if obj.KeyVar == "" {
+		return nil, nil
+	}
+	return &obj.KeyVar, nil
+}
+
+// Host is the resolver for the host field.
+func (r *modelProviderCredentialStateResolver) Host(ctx context.Context, obj *providercredentials.State) (*string, error) {
+	if obj.Host == "" {
+		return nil, nil
+	}
+	return &obj.Host, nil
+}
+
+// Failure is the resolver for the failure field.
+func (r *modelProviderCredentialStateResolver) Failure(ctx context.Context, obj *providercredentials.State) (*providercredentials.Failure, error) {
+	if obj.Failure == "" {
+		return nil, nil
+	}
+	return &obj.Failure, nil
+}
+
 // Integration is the resolver for the integration field.
 func (r *monitorSignalResolver) Integration(ctx context.Context, obj *monitor.MonitorSignal) (model.MonitorIntegration, error) {
 	return monitorIntegrationOf(obj.Integration)
@@ -359,24 +383,24 @@ func (r *monitoringTriageModelResolver) Effort(ctx context.Context, obj *monitor
 	return nonZero(obj.Effort), nil
 }
 
-// ProviderKeySave is the resolver for the providerKeySave field.
-func (r *mutationResolver) ProviderKeySave(ctx context.Context, providerID string, key string) (bool, error) {
+// ModelProviderKeySave is the resolver for the modelProviderKeySave field.
+func (r *mutationResolver) ModelProviderKeySave(ctx context.Context, providerID string, key string) (bool, error) {
 	if err := r.ProviderCredentials.Save(providerID, key); err != nil {
 		return false, providerKeyErr(err)
 	}
 	return true, nil
 }
 
-// ProviderKeyDelete is the resolver for the providerKeyDelete field.
-func (r *mutationResolver) ProviderKeyDelete(ctx context.Context, providerID string) (bool, error) {
+// ModelProviderKeyDelete is the resolver for the modelProviderKeyDelete field.
+func (r *mutationResolver) ModelProviderKeyDelete(ctx context.Context, providerID string) (bool, error) {
 	if err := r.ProviderCredentials.Delete(providerID); err != nil {
 		return false, providerKeyErr(err)
 	}
 	return true, nil
 }
 
-// ProviderEnabledSet is the resolver for the providerEnabledSet field.
-func (r *mutationResolver) ProviderEnabledSet(ctx context.Context, providerID string, enabled bool) (bool, error) {
+// ModelProviderEnabledSet is the resolver for the modelProviderEnabledSet field.
+func (r *mutationResolver) ModelProviderEnabledSet(ctx context.Context, providerID string, enabled bool) (bool, error) {
 	if err := r.ProviderCredentials.SetEnabled(ctx, providerID, enabled); err != nil {
 		return false, providerKeyErr(err)
 	}
@@ -1006,30 +1030,6 @@ func (r *permissionRuleResolver) Line(ctx context.Context, obj *permissions.Rule
 	return r.ruleLine(ctx, *obj)
 }
 
-// KeyVariable is the resolver for the keyVariable field.
-func (r *providerCredentialStateResolver) KeyVariable(ctx context.Context, obj *providercredentials.State) (*string, error) {
-	if obj.KeyVar == "" {
-		return nil, nil
-	}
-	return &obj.KeyVar, nil
-}
-
-// Host is the resolver for the host field.
-func (r *providerCredentialStateResolver) Host(ctx context.Context, obj *providercredentials.State) (*string, error) {
-	if obj.Host == "" {
-		return nil, nil
-	}
-	return &obj.Host, nil
-}
-
-// Failure is the resolver for the failure field.
-func (r *providerCredentialStateResolver) Failure(ctx context.Context, obj *providercredentials.State) (*providercredentials.Failure, error) {
-	if obj.Failure == "" {
-		return nil, nil
-	}
-	return &obj.Failure, nil
-}
-
 // SandboxStateGet is the resolver for the sandboxStateGet field.
 func (r *queryResolver) SandboxStateGet(ctx context.Context) (*sandbox.State, error) {
 	return &r.Resolver.SandboxState, nil
@@ -1583,8 +1583,8 @@ func (r *subscriptionResolver) ModelsStateWatch(ctx context.Context) (<-chan []*
 	return mapSubscription(ctx, frames, cancel, modelsOf), nil
 }
 
-// ProviderCredentialsStateWatch is the resolver for the providerCredentialsStateWatch field.
-func (r *subscriptionResolver) ProviderCredentialsStateWatch(ctx context.Context) (<-chan []*providercredentials.State, error) {
+// ModelProviderCredentialsStateWatch is the resolver for the modelProviderCredentialsStateWatch field.
+func (r *subscriptionResolver) ModelProviderCredentialsStateWatch(ctx context.Context) (<-chan []*providercredentials.State, error) {
 	states, cancel := r.ProviderCredentials.WatchCredentialsState()
 	return mapSubscription(ctx, states, cancel, ptrSlice[providercredentials.State]), nil
 }
@@ -1662,6 +1662,11 @@ func (r *Resolver) IncidentOccurrence() IncidentOccurrenceResolver {
 // IncidentTriage returns IncidentTriageResolver implementation.
 func (r *Resolver) IncidentTriage() IncidentTriageResolver { return &incidentTriageResolver{r} }
 
+// ModelProviderCredentialState returns ModelProviderCredentialStateResolver implementation.
+func (r *Resolver) ModelProviderCredentialState() ModelProviderCredentialStateResolver {
+	return &modelProviderCredentialStateResolver{r}
+}
+
 // MonitorSignal returns MonitorSignalResolver implementation.
 func (r *Resolver) MonitorSignal() MonitorSignalResolver { return &monitorSignalResolver{r} }
 
@@ -1687,11 +1692,6 @@ func (r *Resolver) PermissionAction() PermissionActionResolver { return &permiss
 // PermissionRule returns PermissionRuleResolver implementation.
 func (r *Resolver) PermissionRule() PermissionRuleResolver { return &permissionRuleResolver{r} }
 
-// ProviderCredentialState returns ProviderCredentialStateResolver implementation.
-func (r *Resolver) ProviderCredentialState() ProviderCredentialStateResolver {
-	return &providerCredentialStateResolver{r}
-}
-
 // Query returns QueryResolver implementation.
 func (r *Resolver) Query() QueryResolver { return &queryResolver{r} }
 
@@ -1702,31 +1702,31 @@ func (r *Resolver) Subscription() SubscriptionResolver { return &subscriptionRes
 func (r *Resolver) ToolCall() ToolCallResolver { return &toolCallResolver{r} }
 
 type (
-	aWSConnectionResolver           struct{ *Resolver }
-	authStateResolver               struct{ *Resolver }
-	chatGPTConnectionResolver       struct{ *Resolver }
-	chatMessageResolver             struct{ *Resolver }
-	clusterResolver                 struct{ *Resolver }
-	clusterCacheResolver            struct{ *Resolver }
-	clusterCachedDataObjectResolver struct{ *Resolver }
-	clusterCachedKindResolver       struct{ *Resolver }
-	clusterCachedKindSpecResolver   struct{ *Resolver }
-	clusterPrincipalResolver        struct{ *Resolver }
-	envVarResolver                  struct{ *Resolver }
-	gitHubConnectionResolver        struct{ *Resolver }
-	googleConnectionResolver        struct{ *Resolver }
-	incidentResolver                struct{ *Resolver }
-	incidentOccurrenceResolver      struct{ *Resolver }
-	incidentTriageResolver          struct{ *Resolver }
-	monitorSignalResolver           struct{ *Resolver }
-	monitorTargetResolver           struct{ *Resolver }
-	monitoringTriageModelResolver   struct{ *Resolver }
-	mutationResolver                struct{ *Resolver }
-	openRouterConnectionResolver    struct{ *Resolver }
-	permissionActionResolver        struct{ *Resolver }
-	permissionRuleResolver          struct{ *Resolver }
-	providerCredentialStateResolver struct{ *Resolver }
-	queryResolver                   struct{ *Resolver }
-	subscriptionResolver            struct{ *Resolver }
-	toolCallResolver                struct{ *Resolver }
+	aWSConnectionResolver                struct{ *Resolver }
+	authStateResolver                    struct{ *Resolver }
+	chatGPTConnectionResolver            struct{ *Resolver }
+	chatMessageResolver                  struct{ *Resolver }
+	clusterResolver                      struct{ *Resolver }
+	clusterCacheResolver                 struct{ *Resolver }
+	clusterCachedDataObjectResolver      struct{ *Resolver }
+	clusterCachedKindResolver            struct{ *Resolver }
+	clusterCachedKindSpecResolver        struct{ *Resolver }
+	clusterPrincipalResolver             struct{ *Resolver }
+	envVarResolver                       struct{ *Resolver }
+	gitHubConnectionResolver             struct{ *Resolver }
+	googleConnectionResolver             struct{ *Resolver }
+	incidentResolver                     struct{ *Resolver }
+	incidentOccurrenceResolver           struct{ *Resolver }
+	incidentTriageResolver               struct{ *Resolver }
+	modelProviderCredentialStateResolver struct{ *Resolver }
+	monitorSignalResolver                struct{ *Resolver }
+	monitorTargetResolver                struct{ *Resolver }
+	monitoringTriageModelResolver        struct{ *Resolver }
+	mutationResolver                     struct{ *Resolver }
+	openRouterConnectionResolver         struct{ *Resolver }
+	permissionActionResolver             struct{ *Resolver }
+	permissionRuleResolver               struct{ *Resolver }
+	queryResolver                        struct{ *Resolver }
+	subscriptionResolver                 struct{ *Resolver }
+	toolCallResolver                     struct{ *Resolver }
 )

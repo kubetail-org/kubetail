@@ -637,7 +637,7 @@ describe('ChatTranscript', () => {
         name: 'anthropic_web_search_20260318',
         actionKind: 'Search',
         status: null,
-        runsOn: 'Provider',
+        runsOn: 'ModelProvider',
         action: {
           description: '',
           command: null,
@@ -736,7 +736,7 @@ describe('ChatTranscript', () => {
         name: 'acme_fetch',
         actionKind: null,
         status: null,
-        runsOn: 'Provider',
+        runsOn: 'ModelProvider',
         action: null,
         approval: null,
       });

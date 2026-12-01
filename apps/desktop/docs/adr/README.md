@@ -239,3 +239,4 @@ What differs here:
 | 2026-12-01 | [Judge each object's status in the sidecar, with one set of verdicts for every kind](2026-12-01-judge-each-objects-status-in-the-sidecar.md) | cross-cutting | Accepted |
 | 2026-12-01 | [Show each object's status in KubeQuery's objects view](2026-12-01-show-each-objects-status-in-kubequerys-objects-view.md) | sidecar | Accepted |
 | 2026-12-01 | [Keep Ollama off until the user turns it on, and dial it where OLLAMA_HOST says](2026-12-01-keep-ollama-off-until-the-user-turns-it-on.md) | sidecar | Accepted |
+| 2026-12-01 | [Name a model provider ModelProvider where it is saved or on the wire](2026-12-01-name-a-model-provider-modelprovider-where-it-is-saved-or-on-the-wire.md) | cross-cutting | Accepted |

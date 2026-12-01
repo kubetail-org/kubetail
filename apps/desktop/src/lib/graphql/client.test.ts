@@ -150,7 +150,7 @@ describe('createGraphqlClient', () => {
         command === 'graphql_query'
           ? {
               status: 200,
-              body: '{"errors":[{"message":"The keyring refused the key","extensions":{"code":"KUBETAIL_PROVIDER_KEY_NOT_SAVED"}}]}',
+              body: '{"errors":[{"message":"The keyring refused the key","extensions":{"code":"KUBETAIL_MODEL_PROVIDER_KEY_NOT_SAVED"}}]}',
             }
           : undefined,
       ),
@@ -161,7 +161,7 @@ describe('createGraphqlClient', () => {
 
     const result = await createGraphqlClient()
       .mutation(
-        'mutation ($providerID: String!, $key: String!) { providerKeySave(providerID: $providerID, key: $key) }',
+        'mutation ($providerID: String!, $key: String!) { modelProviderKeySave(providerID: $providerID, key: $key) }',
         {
           providerID: 'groq',
           key,
@@ -171,9 +171,9 @@ describe('createGraphqlClient', () => {
     unsubscribe();
     stopForwarder();
 
-    expect(result.error?.graphQLErrors[0]?.extensions.code).toBe('KUBETAIL_PROVIDER_KEY_NOT_SAVED');
+    expect(result.error?.graphQLErrors[0]?.extensions.code).toBe('KUBETAIL_MODEL_PROVIDER_KEY_NOT_SAVED');
     expect(reported).toHaveLength(1);
-    expect(holds(reported, 'KUBETAIL_PROVIDER_KEY_NOT_SAVED')).toBe(true); // the walk reaches the cause
+    expect(holds(reported, 'KUBETAIL_MODEL_PROVIDER_KEY_NOT_SAVED')).toBe(true); // the walk reaches the cause
     expect(holds(reported, key)).toBe(false);
     const sent = invokeMock.mock.calls.filter(([command]) => command === 'webview_record_error');
     expect(sent).toHaveLength(1);

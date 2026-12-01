@@ -65,6 +65,7 @@ type ResolverRoot interface {
 	Incident() IncidentResolver
 	IncidentOccurrence() IncidentOccurrenceResolver
 	IncidentTriage() IncidentTriageResolver
+	ModelProviderCredentialState() ModelProviderCredentialStateResolver
 	MonitorSignal() MonitorSignalResolver
 	MonitorTarget() MonitorTargetResolver
 	MonitoringTriageModel() MonitoringTriageModelResolver
@@ -72,7 +73,6 @@ type ResolverRoot interface {
 	OpenRouterConnection() OpenRouterConnectionResolver
 	PermissionAction() PermissionActionResolver
 	PermissionRule() PermissionRuleResolver
-	ProviderCredentialState() ProviderCredentialStateResolver
 	Query() QueryResolver
 	Subscription() SubscriptionResolver
 	ToolCall() ToolCallResolver
@@ -809,6 +809,24 @@ type ComplexityRoot struct {
 		Provider      func(childComplexity int) int
 	}
 
+	ModelProvider struct {
+		ID         func(childComplexity int) int
+		Label      func(childComplexity int) int
+		LlmDialect func(childComplexity int) int
+	}
+
+	ModelProviderCredentialState struct {
+		Enabled           func(childComplexity int) int
+		Failure           func(childComplexity int) int
+		HasEnvironmentKey func(childComplexity int) int
+		HasSavedKey       func(childComplexity int) int
+		Host              func(childComplexity int) int
+		ID                func(childComplexity int) int
+		KeyVariable       func(childComplexity int) int
+		Label             func(childComplexity int) int
+		Source            func(childComplexity int) int
+	}
+
 	MonitorAttribute struct {
 		Label func(childComplexity int) int
 		Value func(childComplexity int) int
@@ -892,6 +910,9 @@ type ComplexityRoot struct {
 		MemoryClear                     func(childComplexity int, clusterID *apimeta.ClusterID) int
 		MemoryDelete                    func(childComplexity int, id memory.MemoryID) int
 		MemorySave                      func(childComplexity int, input model.MemorySaveInput) int
+		ModelProviderEnabledSet         func(childComplexity int, providerID string, enabled bool) int
+		ModelProviderKeyDelete          func(childComplexity int, providerID string) int
+		ModelProviderKeySave            func(childComplexity int, providerID string, key string) int
 		MonitorTargetEnabledSet         func(childComplexity int, id monitor.MonitorTargetID, enabled bool) int
 		MonitoringTriageModelSet        func(childComplexity int, model *model.MonitoringTriageModelInput) int
 		OpenRouterConnect               func(childComplexity int) int
@@ -904,9 +925,6 @@ type ComplexityRoot struct {
 		PermissionRuleAdd               func(childComplexity int, input model.PermissionRuleInput) int
 		PermissionRuleRemove            func(childComplexity int, id string) int
 		PermissionRuleUpdate            func(childComplexity int, id string, input model.PermissionRuleInput) int
-		ProviderEnabledSet              func(childComplexity int, providerID string, enabled bool) int
-		ProviderKeyDelete               func(childComplexity int, providerID string) int
-		ProviderKeySave                 func(childComplexity int, providerID string, key string) int
 		SandboxCloudAccessSet           func(childComplexity int, target permissions.Target, on bool) int
 		SandboxConsoleRun               func(childComplexity int, command string, clusterID *apimeta.ClusterID, network bool) int
 		SandboxConsoleStop              func(childComplexity int, number *int) int
@@ -991,24 +1009,6 @@ type ComplexityRoot struct {
 		Name     func(childComplexity int) int
 		Priority func(childComplexity int) int
 		Type     func(childComplexity int) int
-	}
-
-	Provider struct {
-		ID         func(childComplexity int) int
-		Label      func(childComplexity int) int
-		LlmDialect func(childComplexity int) int
-	}
-
-	ProviderCredentialState struct {
-		Enabled           func(childComplexity int) int
-		Failure           func(childComplexity int) int
-		HasEnvironmentKey func(childComplexity int) int
-		HasSavedKey       func(childComplexity int) int
-		Host              func(childComplexity int) int
-		ID                func(childComplexity int) int
-		KeyVariable       func(childComplexity int) int
-		Label             func(childComplexity int) int
-		Source            func(childComplexity int) int
 	}
 
 	Query struct {
@@ -1174,12 +1174,12 @@ type ComplexityRoot struct {
 		IncidentOccurrenceEventFeed            func(childComplexity int, incidentID monitor.IncidentID) int
 		LogsTail                               func(childComplexity int, id apimeta.ClusterID, request model.LogsTailInput) int
 		MemoryCollectionWatch                  func(childComplexity int, clusterID apimeta.ClusterID) int
+		ModelProviderCredentialsStateWatch     func(childComplexity int) int
 		ModelsStateWatch                       func(childComplexity int) int
 		MonitorTargetCollectionWatch           func(childComplexity int) int
 		MonitoringTriageModelStateWatch        func(childComplexity int) int
 		ObjectEventFeed                        func(childComplexity int, id apimeta.ObjectID, category *string) int
 		OpenRouterConnectionStateWatch         func(childComplexity int) int
-		ProviderCredentialsStateWatch          func(childComplexity int) int
 		SandboxConsoleStateWatch               func(childComplexity int) int
 		SandboxDefaultStateWatch               func(childComplexity int, clusterID *apimeta.ClusterID) int
 		SandboxExecutablesStateWatch           func(childComplexity int) int
@@ -1270,7 +1270,7 @@ type ChatGPTConnectionResolver interface {
 type ChatMessageResolver interface {
 	Thinking(ctx context.Context, obj *chat.ChatMessage) (string, error)
 
-	Provider(ctx context.Context, obj *chat.ChatMessage) (*model.Provider, error)
+	Provider(ctx context.Context, obj *chat.ChatMessage) (*model.ModelProvider, error)
 
 	FinishedAt(ctx context.Context, obj *chat.ChatMessage) (*time.Time, error)
 	ToolCalls(ctx context.Context, obj *chat.ChatMessage) ([]*chat.ToolCall, error)
@@ -1331,6 +1331,12 @@ type IncidentTriageResolver interface {
 	ModelID(ctx context.Context, obj *monitor.IncidentTriage) (*string, error)
 	Effort(ctx context.Context, obj *monitor.IncidentTriage) (*string, error)
 }
+type ModelProviderCredentialStateResolver interface {
+	KeyVariable(ctx context.Context, obj *providercredentials.State) (*string, error)
+	Host(ctx context.Context, obj *providercredentials.State) (*string, error)
+
+	Failure(ctx context.Context, obj *providercredentials.State) (*providercredentials.Failure, error)
+}
 type MonitorSignalResolver interface {
 	Integration(ctx context.Context, obj *monitor.MonitorSignal) (model.MonitorIntegration, error)
 }
@@ -1346,9 +1352,9 @@ type MonitoringTriageModelResolver interface {
 	Effort(ctx context.Context, obj *monitor.TriageModel) (*string, error)
 }
 type MutationResolver interface {
-	ProviderKeySave(ctx context.Context, providerID string, key string) (bool, error)
-	ProviderKeyDelete(ctx context.Context, providerID string) (bool, error)
-	ProviderEnabledSet(ctx context.Context, providerID string, enabled bool) (bool, error)
+	ModelProviderKeySave(ctx context.Context, providerID string, key string) (bool, error)
+	ModelProviderKeyDelete(ctx context.Context, providerID string) (bool, error)
+	ModelProviderEnabledSet(ctx context.Context, providerID string, enabled bool) (bool, error)
 	ClusterEnabledSet(ctx context.Context, id apimeta.ClusterID, enabled bool) (*cluster.Cluster, error)
 	ClusterSyncEnabledSet(ctx context.Context, id apimeta.ClusterID, syncEnabled bool) (*cluster.Cluster, error)
 	ClusterDefaultSet(ctx context.Context, id apimeta.ClusterID, isDefault bool) (*cluster.Cluster, error)
@@ -1427,12 +1433,6 @@ type PermissionRuleResolver interface {
 
 	Line(ctx context.Context, obj *permissions.Rule) (string, error)
 }
-type ProviderCredentialStateResolver interface {
-	KeyVariable(ctx context.Context, obj *providercredentials.State) (*string, error)
-	Host(ctx context.Context, obj *providercredentials.State) (*string, error)
-
-	Failure(ctx context.Context, obj *providercredentials.State) (*providercredentials.Failure, error)
-}
 type QueryResolver interface {
 	SandboxStateGet(ctx context.Context) (*sandbox.State, error)
 	SandboxCloudAccessGet(ctx context.Context) ([]*model.CloudAccess, error)
@@ -1480,7 +1480,7 @@ type SubscriptionResolver interface {
 	GoogleConnectionStateWatch(ctx context.Context) (<-chan *connectors.State, error)
 	AWSConnectionStateWatch(ctx context.Context) (<-chan *connectors.State, error)
 	ModelsStateWatch(ctx context.Context) (<-chan []*model.Model, error)
-	ProviderCredentialsStateWatch(ctx context.Context) (<-chan []*providercredentials.State, error)
+	ModelProviderCredentialsStateWatch(ctx context.Context) (<-chan []*providercredentials.State, error)
 	ToolSettingsStateWatch(ctx context.Context) (<-chan []*toolsettings.Setting, error)
 }
 type ToolCallResolver interface {
@@ -4362,6 +4362,80 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Model.Provider(childComplexity), true
 
+	case "ModelProvider.id":
+		if e.ComplexityRoot.ModelProvider.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProvider.ID(childComplexity), true
+	case "ModelProvider.label":
+		if e.ComplexityRoot.ModelProvider.Label == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProvider.Label(childComplexity), true
+	case "ModelProvider.llmDialect":
+		if e.ComplexityRoot.ModelProvider.LlmDialect == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProvider.LlmDialect(childComplexity), true
+
+	case "ModelProviderCredentialState.enabled":
+		if e.ComplexityRoot.ModelProviderCredentialState.Enabled == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProviderCredentialState.Enabled(childComplexity), true
+	case "ModelProviderCredentialState.failure":
+		if e.ComplexityRoot.ModelProviderCredentialState.Failure == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProviderCredentialState.Failure(childComplexity), true
+	case "ModelProviderCredentialState.hasEnvironmentKey":
+		if e.ComplexityRoot.ModelProviderCredentialState.HasEnvironmentKey == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProviderCredentialState.HasEnvironmentKey(childComplexity), true
+	case "ModelProviderCredentialState.hasSavedKey":
+		if e.ComplexityRoot.ModelProviderCredentialState.HasSavedKey == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProviderCredentialState.HasSavedKey(childComplexity), true
+	case "ModelProviderCredentialState.host":
+		if e.ComplexityRoot.ModelProviderCredentialState.Host == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProviderCredentialState.Host(childComplexity), true
+	case "ModelProviderCredentialState.id":
+		if e.ComplexityRoot.ModelProviderCredentialState.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProviderCredentialState.ID(childComplexity), true
+	case "ModelProviderCredentialState.keyVariable":
+		if e.ComplexityRoot.ModelProviderCredentialState.KeyVariable == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProviderCredentialState.KeyVariable(childComplexity), true
+	case "ModelProviderCredentialState.label":
+		if e.ComplexityRoot.ModelProviderCredentialState.Label == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProviderCredentialState.Label(childComplexity), true
+	case "ModelProviderCredentialState.source":
+		if e.ComplexityRoot.ModelProviderCredentialState.Source == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProviderCredentialState.Source(childComplexity), true
+
 	case "MonitorAttribute.label":
 		if e.ComplexityRoot.MonitorAttribute.Label == nil {
 			break
@@ -4892,6 +4966,39 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.MemorySave(childComplexity, args["input"].(model.MemorySaveInput)), true
+	case "Mutation.modelProviderEnabledSet":
+		if e.ComplexityRoot.Mutation.ModelProviderEnabledSet == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_modelProviderEnabledSet_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.ModelProviderEnabledSet(childComplexity, args["providerID"].(string), args["enabled"].(bool)), true
+	case "Mutation.modelProviderKeyDelete":
+		if e.ComplexityRoot.Mutation.ModelProviderKeyDelete == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_modelProviderKeyDelete_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.ModelProviderKeyDelete(childComplexity, args["providerID"].(string)), true
+	case "Mutation.modelProviderKeySave":
+		if e.ComplexityRoot.Mutation.ModelProviderKeySave == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_modelProviderKeySave_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.ModelProviderKeySave(childComplexity, args["providerID"].(string), args["key"].(string)), true
 	case "Mutation.monitorTargetEnabledSet":
 		if e.ComplexityRoot.Mutation.MonitorTargetEnabledSet == nil {
 			break
@@ -5004,39 +5111,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.PermissionRuleUpdate(childComplexity, args["id"].(string), args["input"].(model.PermissionRuleInput)), true
-	case "Mutation.providerEnabledSet":
-		if e.ComplexityRoot.Mutation.ProviderEnabledSet == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_providerEnabledSet_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.ProviderEnabledSet(childComplexity, args["providerID"].(string), args["enabled"].(bool)), true
-	case "Mutation.providerKeyDelete":
-		if e.ComplexityRoot.Mutation.ProviderKeyDelete == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_providerKeyDelete_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.ProviderKeyDelete(childComplexity, args["providerID"].(string)), true
-	case "Mutation.providerKeySave":
-		if e.ComplexityRoot.Mutation.ProviderKeySave == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_providerKeySave_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.ProviderKeySave(childComplexity, args["providerID"].(string), args["key"].(string)), true
 	case "Mutation.sandboxCloudAccessSet":
 		if e.ComplexityRoot.Mutation.SandboxCloudAccessSet == nil {
 			break
@@ -5433,80 +5507,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.PrinterColumn.Type(childComplexity), true
-
-	case "Provider.id":
-		if e.ComplexityRoot.Provider.ID == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Provider.ID(childComplexity), true
-	case "Provider.label":
-		if e.ComplexityRoot.Provider.Label == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Provider.Label(childComplexity), true
-	case "Provider.llmDialect":
-		if e.ComplexityRoot.Provider.LlmDialect == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Provider.LlmDialect(childComplexity), true
-
-	case "ProviderCredentialState.enabled":
-		if e.ComplexityRoot.ProviderCredentialState.Enabled == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ProviderCredentialState.Enabled(childComplexity), true
-	case "ProviderCredentialState.failure":
-		if e.ComplexityRoot.ProviderCredentialState.Failure == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ProviderCredentialState.Failure(childComplexity), true
-	case "ProviderCredentialState.hasEnvironmentKey":
-		if e.ComplexityRoot.ProviderCredentialState.HasEnvironmentKey == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ProviderCredentialState.HasEnvironmentKey(childComplexity), true
-	case "ProviderCredentialState.hasSavedKey":
-		if e.ComplexityRoot.ProviderCredentialState.HasSavedKey == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ProviderCredentialState.HasSavedKey(childComplexity), true
-	case "ProviderCredentialState.host":
-		if e.ComplexityRoot.ProviderCredentialState.Host == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ProviderCredentialState.Host(childComplexity), true
-	case "ProviderCredentialState.id":
-		if e.ComplexityRoot.ProviderCredentialState.ID == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ProviderCredentialState.ID(childComplexity), true
-	case "ProviderCredentialState.keyVariable":
-		if e.ComplexityRoot.ProviderCredentialState.KeyVariable == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ProviderCredentialState.KeyVariable(childComplexity), true
-	case "ProviderCredentialState.label":
-		if e.ComplexityRoot.ProviderCredentialState.Label == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ProviderCredentialState.Label(childComplexity), true
-	case "ProviderCredentialState.source":
-		if e.ComplexityRoot.ProviderCredentialState.Source == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ProviderCredentialState.Source(childComplexity), true
 
 	case "Query.chatPermissionRulesGet":
 		if e.ComplexityRoot.Query.ChatPermissionRulesGet == nil {
@@ -6248,6 +6248,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Subscription.MemoryCollectionWatch(childComplexity, args["clusterID"].(apimeta.ClusterID)), true
+	case "Subscription.modelProviderCredentialsStateWatch":
+		if e.ComplexityRoot.Subscription.ModelProviderCredentialsStateWatch == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Subscription.ModelProviderCredentialsStateWatch(childComplexity), true
 	case "Subscription.modelsStateWatch":
 		if e.ComplexityRoot.Subscription.ModelsStateWatch == nil {
 			break
@@ -6283,12 +6289,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Subscription.OpenRouterConnectionStateWatch(childComplexity), true
-	case "Subscription.providerCredentialsStateWatch":
-		if e.ComplexityRoot.Subscription.ProviderCredentialsStateWatch == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Subscription.ProviderCredentialsStateWatch(childComplexity), true
 	case "Subscription.sandboxConsoleStateWatch":
 		if e.ComplexityRoot.Subscription.SandboxConsoleStateWatch == nil {
 			break
@@ -8142,6 +8142,42 @@ func (ec *executionContext) childFields_Model(ctx context.Context, field graphql
 	return nil, fmt.Errorf("no field named %q was found under type Model", field.Name)
 }
 
+func (ec *executionContext) childFields_ModelProvider(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_ModelProvider_id(ctx, field)
+	case "label":
+		return ec.fieldContext_ModelProvider_label(ctx, field)
+	case "llmDialect":
+		return ec.fieldContext_ModelProvider_llmDialect(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ModelProvider", field.Name)
+}
+
+func (ec *executionContext) childFields_ModelProviderCredentialState(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_ModelProviderCredentialState_id(ctx, field)
+	case "label":
+		return ec.fieldContext_ModelProviderCredentialState_label(ctx, field)
+	case "keyVariable":
+		return ec.fieldContext_ModelProviderCredentialState_keyVariable(ctx, field)
+	case "host":
+		return ec.fieldContext_ModelProviderCredentialState_host(ctx, field)
+	case "source":
+		return ec.fieldContext_ModelProviderCredentialState_source(ctx, field)
+	case "hasEnvironmentKey":
+		return ec.fieldContext_ModelProviderCredentialState_hasEnvironmentKey(ctx, field)
+	case "hasSavedKey":
+		return ec.fieldContext_ModelProviderCredentialState_hasSavedKey(ctx, field)
+	case "failure":
+		return ec.fieldContext_ModelProviderCredentialState_failure(ctx, field)
+	case "enabled":
+		return ec.fieldContext_ModelProviderCredentialState_enabled(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ModelProviderCredentialState", field.Name)
+}
+
 func (ec *executionContext) childFields_MonitorAttribute(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "label":
@@ -8366,42 +8402,6 @@ func (ec *executionContext) childFields_PrinterColumn(ctx context.Context, field
 		return ec.fieldContext_PrinterColumn_priority(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type PrinterColumn", field.Name)
-}
-
-func (ec *executionContext) childFields_Provider(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-	switch field.Name {
-	case "id":
-		return ec.fieldContext_Provider_id(ctx, field)
-	case "label":
-		return ec.fieldContext_Provider_label(ctx, field)
-	case "llmDialect":
-		return ec.fieldContext_Provider_llmDialect(ctx, field)
-	}
-	return nil, fmt.Errorf("no field named %q was found under type Provider", field.Name)
-}
-
-func (ec *executionContext) childFields_ProviderCredentialState(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-	switch field.Name {
-	case "id":
-		return ec.fieldContext_ProviderCredentialState_id(ctx, field)
-	case "label":
-		return ec.fieldContext_ProviderCredentialState_label(ctx, field)
-	case "keyVariable":
-		return ec.fieldContext_ProviderCredentialState_keyVariable(ctx, field)
-	case "host":
-		return ec.fieldContext_ProviderCredentialState_host(ctx, field)
-	case "source":
-		return ec.fieldContext_ProviderCredentialState_source(ctx, field)
-	case "hasEnvironmentKey":
-		return ec.fieldContext_ProviderCredentialState_hasEnvironmentKey(ctx, field)
-	case "hasSavedKey":
-		return ec.fieldContext_ProviderCredentialState_hasSavedKey(ctx, field)
-	case "failure":
-		return ec.fieldContext_ProviderCredentialState_failure(ctx, field)
-	case "enabled":
-		return ec.fieldContext_ProviderCredentialState_enabled(ctx, field)
-	}
-	return nil, fmt.Errorf("no field named %q was found under type ProviderCredentialState", field.Name)
 }
 
 func (ec *executionContext) childFields_ReadAction(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -9722,6 +9722,64 @@ func (ec *executionContext) field_Mutation_memorySave_args(ctx context.Context, 
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_modelProviderEnabledSet_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "providerID",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["providerID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "enabled",
+		func(ctx context.Context, v any) (bool, error) {
+			return ec.unmarshalNBoolean2bool(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["enabled"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_modelProviderKeyDelete_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "providerID",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["providerID"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_modelProviderKeySave_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "providerID",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["providerID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "key",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["key"] = arg1
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_monitorTargetEnabledSet_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -9879,64 +9937,6 @@ func (ec *executionContext) field_Mutation_permissionRuleUpdate_args(ctx context
 		return nil, err
 	}
 	args["input"] = arg1
-	return args, nil
-}
-
-func (ec *executionContext) field_Mutation_providerEnabledSet_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "providerID",
-		func(ctx context.Context, v any) (string, error) {
-			return ec.unmarshalNString2string(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["providerID"] = arg0
-	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "enabled",
-		func(ctx context.Context, v any) (bool, error) {
-			return ec.unmarshalNBoolean2bool(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["enabled"] = arg1
-	return args, nil
-}
-
-func (ec *executionContext) field_Mutation_providerKeyDelete_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "providerID",
-		func(ctx context.Context, v any) (string, error) {
-			return ec.unmarshalNString2string(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["providerID"] = arg0
-	return args, nil
-}
-
-func (ec *executionContext) field_Mutation_providerKeySave_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "providerID",
-		func(ctx context.Context, v any) (string, error) {
-			return ec.unmarshalNString2string(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["providerID"] = arg0
-	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "key",
-		func(ctx context.Context, v any) (string, error) {
-			return ec.unmarshalNString2string(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["key"] = arg1
 	return args, nil
 }
 
@@ -11561,8 +11561,8 @@ func (ec *executionContext) _ChatMessage_provider(ctx context.Context, field gra
 			return ec.Resolvers.ChatMessage().Provider(ctx, obj)
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *model.Provider) graphql.Marshaler {
-			return ec.marshalOProvider2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐProvider(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v *model.ModelProvider) graphql.Marshaler {
+			return ec.marshalOModelProvider2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐModelProvider(ctx, selections, v)
 		},
 		true,
 		false,
@@ -11575,7 +11575,7 @@ func (ec *executionContext) fieldContext_ChatMessage_provider(_ context.Context,
 		IsMethod:   true,
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_Provider(ctx, field)
+			return ec.childFields_ModelProvider(ctx, field)
 		},
 	}
 	return fc, nil
@@ -21867,8 +21867,8 @@ func (ec *executionContext) _Model_provider(ctx context.Context, field graphql.C
 			return obj.Provider, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *model.Provider) graphql.Marshaler {
-			return ec.marshalNProvider2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐProvider(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v *model.ModelProvider) graphql.Marshaler {
+			return ec.marshalNModelProvider2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐModelProvider(ctx, selections, v)
 		},
 		true,
 		true,
@@ -21881,7 +21881,7 @@ func (ec *executionContext) fieldContext_Model_provider(_ context.Context, field
 		IsMethod:   false,
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_Provider(ctx, field)
+			return ec.childFields_ModelProvider(ctx, field)
 		},
 	}
 	return fc, nil
@@ -21977,6 +21977,282 @@ func (ec *executionContext) _Model_defaultEffort(ctx context.Context, field grap
 }
 func (ec *executionContext) fieldContext_Model_defaultEffort(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("Model", field, false, false, "String")
+}
+
+func (ec *executionContext) _ModelProvider_id(ctx context.Context, field graphql.CollectedField, obj *model.ModelProvider) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProvider_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProvider_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProvider", field, false, false, "String")
+}
+
+func (ec *executionContext) _ModelProvider_label(ctx context.Context, field graphql.CollectedField, obj *model.ModelProvider) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProvider_label(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Label, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProvider_label(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProvider", field, false, false, "String")
+}
+
+func (ec *executionContext) _ModelProvider_llmDialect(ctx context.Context, field graphql.CollectedField, obj *model.ModelProvider) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProvider_llmDialect(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.LlmDialect, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *llm.Dialect) graphql.Marshaler {
+			return ec.marshalOLLMDialect2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋllmᚐDialect(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProvider_llmDialect(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProvider", field, false, false, "LLMDialect")
+}
+
+func (ec *executionContext) _ModelProviderCredentialState_id(ctx context.Context, field graphql.CollectedField, obj *providercredentials.State) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProviderCredentialState_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProviderCredentialState_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProviderCredentialState", field, false, false, "String")
+}
+
+func (ec *executionContext) _ModelProviderCredentialState_label(ctx context.Context, field graphql.CollectedField, obj *providercredentials.State) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProviderCredentialState_label(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Label, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProviderCredentialState_label(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProviderCredentialState", field, false, false, "String")
+}
+
+func (ec *executionContext) _ModelProviderCredentialState_keyVariable(ctx context.Context, field graphql.CollectedField, obj *providercredentials.State) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProviderCredentialState_keyVariable(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.ModelProviderCredentialState().KeyVariable(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProviderCredentialState_keyVariable(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProviderCredentialState", field, true, true, "String")
+}
+
+func (ec *executionContext) _ModelProviderCredentialState_host(ctx context.Context, field graphql.CollectedField, obj *providercredentials.State) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProviderCredentialState_host(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.ModelProviderCredentialState().Host(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProviderCredentialState_host(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProviderCredentialState", field, true, true, "String")
+}
+
+func (ec *executionContext) _ModelProviderCredentialState_source(ctx context.Context, field graphql.CollectedField, obj *providercredentials.State) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProviderCredentialState_source(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Source, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v providercredentials.Source) graphql.Marshaler {
+			return ec.marshalNModelProviderCredentialSource2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐSource(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProviderCredentialState_source(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProviderCredentialState", field, false, false, "ModelProviderCredentialSource")
+}
+
+func (ec *executionContext) _ModelProviderCredentialState_hasEnvironmentKey(ctx context.Context, field graphql.CollectedField, obj *providercredentials.State) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProviderCredentialState_hasEnvironmentKey(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.HasEnvironmentKey, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProviderCredentialState_hasEnvironmentKey(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProviderCredentialState", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _ModelProviderCredentialState_hasSavedKey(ctx context.Context, field graphql.CollectedField, obj *providercredentials.State) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProviderCredentialState_hasSavedKey(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.HasSavedKey, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProviderCredentialState_hasSavedKey(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProviderCredentialState", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _ModelProviderCredentialState_failure(ctx context.Context, field graphql.CollectedField, obj *providercredentials.State) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProviderCredentialState_failure(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.ModelProviderCredentialState().Failure(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *providercredentials.Failure) graphql.Marshaler {
+			return ec.marshalOModelProviderKeyFailure2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐFailure(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProviderCredentialState_failure(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProviderCredentialState", field, true, true, "ModelProviderKeyFailure")
+}
+
+func (ec *executionContext) _ModelProviderCredentialState_enabled(ctx context.Context, field graphql.CollectedField, obj *providercredentials.State) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProviderCredentialState_enabled(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Enabled, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProviderCredentialState_enabled(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProviderCredentialState", field, false, false, "Boolean")
 }
 
 func (ec *executionContext) _MonitorAttribute_label(ctx context.Context, field graphql.CollectedField, obj *model.MonitorAttribute) (ret graphql.Marshaler) {
@@ -22503,17 +22779,17 @@ func (ec *executionContext) fieldContext_MonitoringTriageModel_effort(_ context.
 	return graphql.NewScalarFieldContext("MonitoringTriageModel", field, true, true, "String")
 }
 
-func (ec *executionContext) _Mutation_providerKeySave(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+func (ec *executionContext) _Mutation_modelProviderKeySave(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Mutation_providerKeySave(ctx, field)
+			return ec.fieldContext_Mutation_modelProviderKeySave(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().ProviderKeySave(ctx, fc.Args["providerID"].(string), fc.Args["key"].(string))
+			return ec.Resolvers.Mutation().ModelProviderKeySave(ctx, fc.Args["providerID"].(string), fc.Args["key"].(string))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
@@ -22523,7 +22799,7 @@ func (ec *executionContext) _Mutation_providerKeySave(ctx context.Context, field
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_Mutation_providerKeySave(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Mutation_modelProviderKeySave(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Mutation",
 		Field:      field,
@@ -22540,24 +22816,24 @@ func (ec *executionContext) fieldContext_Mutation_providerKeySave(ctx context.Co
 		}
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_providerKeySave_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+	if fc.Args, err = ec.field_Mutation_modelProviderKeySave_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
 	return fc, nil
 }
 
-func (ec *executionContext) _Mutation_providerKeyDelete(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+func (ec *executionContext) _Mutation_modelProviderKeyDelete(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Mutation_providerKeyDelete(ctx, field)
+			return ec.fieldContext_Mutation_modelProviderKeyDelete(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().ProviderKeyDelete(ctx, fc.Args["providerID"].(string))
+			return ec.Resolvers.Mutation().ModelProviderKeyDelete(ctx, fc.Args["providerID"].(string))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
@@ -22567,7 +22843,7 @@ func (ec *executionContext) _Mutation_providerKeyDelete(ctx context.Context, fie
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_Mutation_providerKeyDelete(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Mutation_modelProviderKeyDelete(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Mutation",
 		Field:      field,
@@ -22584,24 +22860,24 @@ func (ec *executionContext) fieldContext_Mutation_providerKeyDelete(ctx context.
 		}
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_providerKeyDelete_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+	if fc.Args, err = ec.field_Mutation_modelProviderKeyDelete_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
 	return fc, nil
 }
 
-func (ec *executionContext) _Mutation_providerEnabledSet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+func (ec *executionContext) _Mutation_modelProviderEnabledSet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Mutation_providerEnabledSet(ctx, field)
+			return ec.fieldContext_Mutation_modelProviderEnabledSet(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().ProviderEnabledSet(ctx, fc.Args["providerID"].(string), fc.Args["enabled"].(bool))
+			return ec.Resolvers.Mutation().ModelProviderEnabledSet(ctx, fc.Args["providerID"].(string), fc.Args["enabled"].(bool))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
@@ -22611,7 +22887,7 @@ func (ec *executionContext) _Mutation_providerEnabledSet(ctx context.Context, fi
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_Mutation_providerEnabledSet(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Mutation_modelProviderEnabledSet(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Mutation",
 		Field:      field,
@@ -22628,7 +22904,7 @@ func (ec *executionContext) fieldContext_Mutation_providerEnabledSet(ctx context
 		}
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_providerEnabledSet_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+	if fc.Args, err = ec.field_Mutation_modelProviderEnabledSet_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -26178,282 +26454,6 @@ func (ec *executionContext) fieldContext_PrinterColumn_priority(_ context.Contex
 	return graphql.NewScalarFieldContext("PrinterColumn", field, false, false, "Int")
 }
 
-func (ec *executionContext) _Provider_id(ctx context.Context, field graphql.CollectedField, obj *model.Provider) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Provider_id(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.ID, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNString2string(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Provider_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("Provider", field, false, false, "String")
-}
-
-func (ec *executionContext) _Provider_label(ctx context.Context, field graphql.CollectedField, obj *model.Provider) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Provider_label(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Label, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNString2string(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Provider_label(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("Provider", field, false, false, "String")
-}
-
-func (ec *executionContext) _Provider_llmDialect(ctx context.Context, field graphql.CollectedField, obj *model.Provider) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Provider_llmDialect(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.LlmDialect, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *llm.Dialect) graphql.Marshaler {
-			return ec.marshalOLLMDialect2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋllmᚐDialect(ctx, selections, v)
-		},
-		true,
-		false,
-	)
-}
-func (ec *executionContext) fieldContext_Provider_llmDialect(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("Provider", field, false, false, "LLMDialect")
-}
-
-func (ec *executionContext) _ProviderCredentialState_id(ctx context.Context, field graphql.CollectedField, obj *providercredentials.State) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_ProviderCredentialState_id(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.ID, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNString2string(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_ProviderCredentialState_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("ProviderCredentialState", field, false, false, "String")
-}
-
-func (ec *executionContext) _ProviderCredentialState_label(ctx context.Context, field graphql.CollectedField, obj *providercredentials.State) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_ProviderCredentialState_label(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Label, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNString2string(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_ProviderCredentialState_label(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("ProviderCredentialState", field, false, false, "String")
-}
-
-func (ec *executionContext) _ProviderCredentialState_keyVariable(ctx context.Context, field graphql.CollectedField, obj *providercredentials.State) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_ProviderCredentialState_keyVariable(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.ProviderCredentialState().KeyVariable(ctx, obj)
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
-			return ec.marshalOString2ᚖstring(ctx, selections, v)
-		},
-		true,
-		false,
-	)
-}
-func (ec *executionContext) fieldContext_ProviderCredentialState_keyVariable(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("ProviderCredentialState", field, true, true, "String")
-}
-
-func (ec *executionContext) _ProviderCredentialState_host(ctx context.Context, field graphql.CollectedField, obj *providercredentials.State) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_ProviderCredentialState_host(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.ProviderCredentialState().Host(ctx, obj)
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
-			return ec.marshalOString2ᚖstring(ctx, selections, v)
-		},
-		true,
-		false,
-	)
-}
-func (ec *executionContext) fieldContext_ProviderCredentialState_host(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("ProviderCredentialState", field, true, true, "String")
-}
-
-func (ec *executionContext) _ProviderCredentialState_source(ctx context.Context, field graphql.CollectedField, obj *providercredentials.State) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_ProviderCredentialState_source(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Source, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v providercredentials.Source) graphql.Marshaler {
-			return ec.marshalNProviderCredentialSource2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐSource(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_ProviderCredentialState_source(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("ProviderCredentialState", field, false, false, "ProviderCredentialSource")
-}
-
-func (ec *executionContext) _ProviderCredentialState_hasEnvironmentKey(ctx context.Context, field graphql.CollectedField, obj *providercredentials.State) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_ProviderCredentialState_hasEnvironmentKey(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.HasEnvironmentKey, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
-			return ec.marshalNBoolean2bool(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_ProviderCredentialState_hasEnvironmentKey(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("ProviderCredentialState", field, false, false, "Boolean")
-}
-
-func (ec *executionContext) _ProviderCredentialState_hasSavedKey(ctx context.Context, field graphql.CollectedField, obj *providercredentials.State) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_ProviderCredentialState_hasSavedKey(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.HasSavedKey, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
-			return ec.marshalNBoolean2bool(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_ProviderCredentialState_hasSavedKey(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("ProviderCredentialState", field, false, false, "Boolean")
-}
-
-func (ec *executionContext) _ProviderCredentialState_failure(ctx context.Context, field graphql.CollectedField, obj *providercredentials.State) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_ProviderCredentialState_failure(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.ProviderCredentialState().Failure(ctx, obj)
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *providercredentials.Failure) graphql.Marshaler {
-			return ec.marshalOProviderKeyFailure2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐFailure(ctx, selections, v)
-		},
-		true,
-		false,
-	)
-}
-func (ec *executionContext) fieldContext_ProviderCredentialState_failure(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("ProviderCredentialState", field, true, true, "ProviderKeyFailure")
-}
-
-func (ec *executionContext) _ProviderCredentialState_enabled(ctx context.Context, field graphql.CollectedField, obj *providercredentials.State) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_ProviderCredentialState_enabled(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Enabled, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
-			return ec.marshalNBoolean2bool(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_ProviderCredentialState_enabled(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("ProviderCredentialState", field, false, false, "Boolean")
-}
-
 func (ec *executionContext) _Query_sandboxStateGet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -29886,33 +29886,33 @@ func (ec *executionContext) fieldContext_Subscription_modelsStateWatch(_ context
 	return fc, nil
 }
 
-func (ec *executionContext) _Subscription_providerCredentialsStateWatch(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
+func (ec *executionContext) _Subscription_modelProviderCredentialsStateWatch(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
 	return graphql.ResolveFieldStream(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Subscription_providerCredentialsStateWatch(ctx, field)
+			return ec.fieldContext_Subscription_modelProviderCredentialsStateWatch(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.Subscription().ProviderCredentialsStateWatch(ctx)
+			return ec.Resolvers.Subscription().ModelProviderCredentialsStateWatch(ctx)
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v []*providercredentials.State) graphql.Marshaler {
-			return ec.marshalNProviderCredentialState2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐStateᚄ(ctx, selections, v)
+			return ec.marshalNModelProviderCredentialState2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐStateᚄ(ctx, selections, v)
 		},
 		true,
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_Subscription_providerCredentialsStateWatch(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Subscription_modelProviderCredentialsStateWatch(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Subscription",
 		Field:      field,
 		IsMethod:   true,
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_ProviderCredentialState(ctx, field)
+			return ec.childFields_ModelProviderCredentialState(ctx, field)
 		},
 	}
 	return fc, nil
@@ -37851,6 +37851,125 @@ func (ec *executionContext) _Model(ctx context.Context, sel ast.SelectionSet, ob
 	return out
 }
 
+var modelProviderImplementors = []string{"ModelProvider"}
+
+func (ec *executionContext) _ModelProvider(ctx context.Context, sel ast.SelectionSet, obj *model.ModelProvider) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, modelProviderImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ModelProvider")
+		case "id":
+			out.Values[i] = ec._ModelProvider_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "label":
+			out.Values[i] = ec._ModelProvider_label(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "llmDialect":
+			out.Values[i] = ec._ModelProvider_llmDialect(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var modelProviderCredentialStateImplementors = []string{"ModelProviderCredentialState"}
+
+func (ec *executionContext) _ModelProviderCredentialState(ctx context.Context, sel ast.SelectionSet, obj *providercredentials.State) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, modelProviderCredentialStateImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ModelProviderCredentialState")
+		case "id":
+			out.Values[i] = ec._ModelProviderCredentialState_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "label":
+			out.Values[i] = ec._ModelProviderCredentialState_label(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "keyVariable":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._ModelProviderCredentialState_keyVariable(ctx, field, obj)
+				})
+		case "host":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._ModelProviderCredentialState_host(ctx, field, obj)
+				})
+		case "source":
+			out.Values[i] = ec._ModelProviderCredentialState_source(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "hasEnvironmentKey":
+			out.Values[i] = ec._ModelProviderCredentialState_hasEnvironmentKey(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "hasSavedKey":
+			out.Values[i] = ec._ModelProviderCredentialState_hasSavedKey(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "failure":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._ModelProviderCredentialState_failure(ctx, field, obj)
+				})
+		case "enabled":
+			out.Values[i] = ec._ModelProviderCredentialState_enabled(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
 var monitorAttributeImplementors = []string{"MonitorAttribute"}
 
 func (ec *executionContext) _MonitorAttribute(ctx context.Context, sel ast.SelectionSet, obj *model.MonitorAttribute) graphql.Marshaler {
@@ -38154,23 +38273,23 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		switch field.Name {
 		case "__typename":
 			out.Values[i] = graphql.MarshalString("Mutation")
-		case "providerKeySave":
+		case "modelProviderKeySave":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_providerKeySave(ctx, field)
+				return ec._Mutation_modelProviderKeySave(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "providerKeyDelete":
+		case "modelProviderKeyDelete":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_providerKeyDelete(ctx, field)
+				return ec._Mutation_modelProviderKeyDelete(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "providerEnabledSet":
+		case "modelProviderEnabledSet":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_providerEnabledSet(ctx, field)
+				return ec._Mutation_modelProviderEnabledSet(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -39116,125 +39235,6 @@ func (ec *executionContext) _PrinterColumn(ctx context.Context, sel ast.Selectio
 			out.Values[i] = ec._PrinterColumn_priority(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
-			}
-		default:
-			panic("unknown field " + strconv.Quote(field.Name))
-		}
-	}
-	out.Dispatch(ctx)
-	if out.Invalids > 0 {
-		return graphql.Null
-	}
-
-	if n := len(deferred.Defers); n > 0 {
-		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
-		ec.ProcessDeferredGroup(deferred)
-	}
-
-	return out
-}
-
-var providerImplementors = []string{"Provider"}
-
-func (ec *executionContext) _Provider(ctx context.Context, sel ast.SelectionSet, obj *model.Provider) graphql.Marshaler {
-	fields := graphql.CollectFields(ec.OperationContext, sel, providerImplementors)
-
-	out := graphql.NewFieldSet(fields)
-	deferred := graphql.NewDeferredGroup(ctx)
-	for i, field := range fields {
-		switch field.Name {
-		case "__typename":
-			out.Values[i] = graphql.MarshalString("Provider")
-		case "id":
-			out.Values[i] = ec._Provider_id(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "label":
-			out.Values[i] = ec._Provider_label(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "llmDialect":
-			out.Values[i] = ec._Provider_llmDialect(ctx, field, obj)
-			if out.Values[i] == graphql.RequiredNull {
-				out.Invalids++
-			}
-		default:
-			panic("unknown field " + strconv.Quote(field.Name))
-		}
-	}
-	out.Dispatch(ctx)
-	if out.Invalids > 0 {
-		return graphql.Null
-	}
-
-	if n := len(deferred.Defers); n > 0 {
-		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
-		ec.ProcessDeferredGroup(deferred)
-	}
-
-	return out
-}
-
-var providerCredentialStateImplementors = []string{"ProviderCredentialState"}
-
-func (ec *executionContext) _ProviderCredentialState(ctx context.Context, sel ast.SelectionSet, obj *providercredentials.State) graphql.Marshaler {
-	fields := graphql.CollectFields(ec.OperationContext, sel, providerCredentialStateImplementors)
-
-	out := graphql.NewFieldSet(fields)
-	deferred := graphql.NewDeferredGroup(ctx)
-	for i, field := range fields {
-		switch field.Name {
-		case "__typename":
-			out.Values[i] = graphql.MarshalString("ProviderCredentialState")
-		case "id":
-			out.Values[i] = ec._ProviderCredentialState_id(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				atomic.AddUint32(&out.Invalids, 1)
-			}
-		case "label":
-			out.Values[i] = ec._ProviderCredentialState_label(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				atomic.AddUint32(&out.Invalids, 1)
-			}
-		case "keyVariable":
-			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
-				true, false,
-				func(ctx context.Context) graphql.Marshaler {
-					return ec._ProviderCredentialState_keyVariable(ctx, field, obj)
-				})
-		case "host":
-			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
-				true, false,
-				func(ctx context.Context) graphql.Marshaler {
-					return ec._ProviderCredentialState_host(ctx, field, obj)
-				})
-		case "source":
-			out.Values[i] = ec._ProviderCredentialState_source(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				atomic.AddUint32(&out.Invalids, 1)
-			}
-		case "hasEnvironmentKey":
-			out.Values[i] = ec._ProviderCredentialState_hasEnvironmentKey(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				atomic.AddUint32(&out.Invalids, 1)
-			}
-		case "hasSavedKey":
-			out.Values[i] = ec._ProviderCredentialState_hasSavedKey(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				atomic.AddUint32(&out.Invalids, 1)
-			}
-		case "failure":
-			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
-				true, false,
-				func(ctx context.Context) graphql.Marshaler {
-					return ec._ProviderCredentialState_failure(ctx, field, obj)
-				})
-		case "enabled":
-			out.Values[i] = ec._ProviderCredentialState_enabled(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				atomic.AddUint32(&out.Invalids, 1)
 			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
@@ -40303,8 +40303,8 @@ func (ec *executionContext) _Subscription(ctx context.Context, sel ast.Selection
 		return ec._Subscription_awsConnectionStateWatch(ctx, fields[0])
 	case "modelsStateWatch":
 		return ec._Subscription_modelsStateWatch(ctx, fields[0])
-	case "providerCredentialsStateWatch":
-		return ec._Subscription_providerCredentialsStateWatch(ctx, fields[0])
+	case "modelProviderCredentialsStateWatch":
+		return ec._Subscription_modelProviderCredentialsStateWatch(ctx, fields[0])
 	case "toolSettingsStateWatch":
 		return ec._Subscription_toolSettingsStateWatch(ctx, fields[0])
 	default:
@@ -42665,6 +42665,70 @@ func (ec *executionContext) marshalNModel2ᚖgithubᚗcomᚋkubetailᚑorgᚋkub
 	return ec._Model(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNModelProvider2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐModelProvider(ctx context.Context, sel ast.SelectionSet, v *model.ModelProvider) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "ModelProvider!")
+		return graphql.Null
+	}
+	return ec._ModelProvider(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNModelProviderCredentialSource2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐSource(ctx context.Context, v any) (providercredentials.Source, error) {
+	tmp, err := graphql.UnmarshalString(v)
+	res := unmarshalNModelProviderCredentialSource2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐSource[tmp]
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNModelProviderCredentialSource2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐSource(ctx context.Context, sel ast.SelectionSet, v providercredentials.Source) graphql.Marshaler {
+	_ = sel
+	res := graphql.MarshalString(marshalNModelProviderCredentialSource2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐSource[v])
+	if res == graphql.Null {
+		graphql.AddInvalidNullFromMarshaler(ctx, "ModelProviderCredentialSource!")
+	}
+	return res
+}
+
+var (
+	unmarshalNModelProviderCredentialSource2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐSource = map[string]providercredentials.Source{
+		"Restoring":      providercredentials.SourceRestoring,
+		"None":           providercredentials.SourceNone,
+		"EnvironmentKey": providercredentials.SourceEnvironmentKey,
+		"SavedKey":       providercredentials.SourceSavedKey,
+		"Connector":      providercredentials.SourceConnector,
+	}
+	marshalNModelProviderCredentialSource2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐSource = map[providercredentials.Source]string{
+		providercredentials.SourceRestoring:      "Restoring",
+		providercredentials.SourceNone:           "None",
+		providercredentials.SourceEnvironmentKey: "EnvironmentKey",
+		providercredentials.SourceSavedKey:       "SavedKey",
+		providercredentials.SourceConnector:      "Connector",
+	}
+)
+
+func (ec *executionContext) marshalNModelProviderCredentialState2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐStateᚄ(ctx context.Context, sel ast.SelectionSet, v []*providercredentials.State) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNModelProviderCredentialState2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐState(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNModelProviderCredentialState2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐState(ctx context.Context, sel ast.SelectionSet, v *providercredentials.State) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "ModelProviderCredentialState!")
+		return graphql.Null
+	}
+	return ec._ModelProviderCredentialState(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNMonitorAttribute2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐMonitorAttributeᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.MonitorAttribute) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
@@ -43177,70 +43241,6 @@ func (ec *executionContext) marshalNPrinterColumn2ᚕgithubᚗcomᚋkubetailᚑo
 	return ret
 }
 
-func (ec *executionContext) marshalNProvider2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐProvider(ctx context.Context, sel ast.SelectionSet, v *model.Provider) graphql.Marshaler {
-	if v == nil {
-		graphql.AddInvalidNullError(ctx, "Provider!")
-		return graphql.Null
-	}
-	return ec._Provider(ctx, sel, v)
-}
-
-func (ec *executionContext) unmarshalNProviderCredentialSource2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐSource(ctx context.Context, v any) (providercredentials.Source, error) {
-	tmp, err := graphql.UnmarshalString(v)
-	res := unmarshalNProviderCredentialSource2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐSource[tmp]
-	return res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) marshalNProviderCredentialSource2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐSource(ctx context.Context, sel ast.SelectionSet, v providercredentials.Source) graphql.Marshaler {
-	_ = sel
-	res := graphql.MarshalString(marshalNProviderCredentialSource2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐSource[v])
-	if res == graphql.Null {
-		graphql.AddInvalidNullFromMarshaler(ctx, "ProviderCredentialSource!")
-	}
-	return res
-}
-
-var (
-	unmarshalNProviderCredentialSource2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐSource = map[string]providercredentials.Source{
-		"Restoring":      providercredentials.SourceRestoring,
-		"None":           providercredentials.SourceNone,
-		"EnvironmentKey": providercredentials.SourceEnvironmentKey,
-		"SavedKey":       providercredentials.SourceSavedKey,
-		"Connector":      providercredentials.SourceConnector,
-	}
-	marshalNProviderCredentialSource2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐSource = map[providercredentials.Source]string{
-		providercredentials.SourceRestoring:      "Restoring",
-		providercredentials.SourceNone:           "None",
-		providercredentials.SourceEnvironmentKey: "EnvironmentKey",
-		providercredentials.SourceSavedKey:       "SavedKey",
-		providercredentials.SourceConnector:      "Connector",
-	}
-)
-
-func (ec *executionContext) marshalNProviderCredentialState2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐStateᚄ(ctx context.Context, sel ast.SelectionSet, v []*providercredentials.State) graphql.Marshaler {
-	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
-		fc := graphql.GetFieldContext(ctx)
-		fc.Result = &v[i]
-		return ec.marshalNProviderCredentialState2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐState(ctx, sel, v[i])
-	})
-
-	for _, e := range ret {
-		if e == graphql.Null {
-			return graphql.Null
-		}
-	}
-
-	return ret
-}
-
-func (ec *executionContext) marshalNProviderCredentialState2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐState(ctx context.Context, sel ast.SelectionSet, v *providercredentials.State) graphql.Marshaler {
-	if v == nil {
-		graphql.AddInvalidNullError(ctx, "ProviderCredentialState!")
-		return graphql.Null
-	}
-	return ec._ProviderCredentialState(ctx, sel, v)
-}
-
 func (ec *executionContext) marshalNRequestDetail2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋtoolsᚐDetail(ctx context.Context, sel ast.SelectionSet, v tools.Detail) graphql.Marshaler {
 	return ec._RequestDetail(ctx, sel, &v)
 }
@@ -43592,12 +43592,12 @@ func (ec *executionContext) marshalNToolCallRunsOn2githubᚗcomᚋkubetailᚑorg
 
 var (
 	unmarshalNToolCallRunsOn2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋagentᚋchatᚐToolCallRunsOn = map[string]chat.ToolCallRunsOn{
-		"Sidecar":  chat.ToolCallRunsOnSidecar,
-		"Provider": chat.ToolCallRunsOnProvider,
+		"Sidecar":       chat.ToolCallRunsOnSidecar,
+		"ModelProvider": chat.ToolCallRunsOnModelProvider,
 	}
 	marshalNToolCallRunsOn2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋagentᚋchatᚐToolCallRunsOn = map[chat.ToolCallRunsOn]string{
-		chat.ToolCallRunsOnSidecar:  "Sidecar",
-		chat.ToolCallRunsOnProvider: "Provider",
+		chat.ToolCallRunsOnSidecar:       "Sidecar",
+		chat.ToolCallRunsOnModelProvider: "ModelProvider",
 	}
 )
 
@@ -44458,6 +44458,43 @@ func (ec *executionContext) marshalOMemoryID2ᚖgithubᚗcomᚋkubetailᚑorgᚋ
 	return res
 }
 
+func (ec *executionContext) marshalOModelProvider2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐModelProvider(ctx context.Context, sel ast.SelectionSet, v *model.ModelProvider) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._ModelProvider(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOModelProviderKeyFailure2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐFailure(ctx context.Context, v any) (*providercredentials.Failure, error) {
+	if v == nil {
+		return nil, nil
+	}
+	tmp, err := graphql.UnmarshalString(v)
+	res := unmarshalOModelProviderKeyFailure2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐFailure[tmp]
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOModelProviderKeyFailure2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐFailure(ctx context.Context, sel ast.SelectionSet, v *providercredentials.Failure) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	_ = sel
+	_ = ctx
+	res := graphql.MarshalString(marshalOModelProviderKeyFailure2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐFailure[*v])
+	return res
+}
+
+var (
+	unmarshalOModelProviderKeyFailure2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐFailure = map[string]providercredentials.Failure{
+		"NotDeleted":  providercredentials.NotDeleted,
+		"KeyRejected": providercredentials.KeyRejected,
+	}
+	marshalOModelProviderKeyFailure2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐFailure = map[providercredentials.Failure]string{
+		providercredentials.NotDeleted:  "NotDeleted",
+		providercredentials.KeyRejected: "KeyRejected",
+	}
+)
+
 func (ec *executionContext) marshalOMonitorTarget2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋagentᚋmonitorᚐMonitorTarget(ctx context.Context, sel ast.SelectionSet, v *monitor.MonitorTarget) graphql.Marshaler {
 	if v == nil {
 		return graphql.Null
@@ -44554,43 +44591,6 @@ var (
 		permissions.GitHub:     "GitHub",
 		permissions.GCP:        "GCP",
 		permissions.Azure:      "Azure",
-	}
-)
-
-func (ec *executionContext) marshalOProvider2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐProvider(ctx context.Context, sel ast.SelectionSet, v *model.Provider) graphql.Marshaler {
-	if v == nil {
-		return graphql.Null
-	}
-	return ec._Provider(ctx, sel, v)
-}
-
-func (ec *executionContext) unmarshalOProviderKeyFailure2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐFailure(ctx context.Context, v any) (*providercredentials.Failure, error) {
-	if v == nil {
-		return nil, nil
-	}
-	tmp, err := graphql.UnmarshalString(v)
-	res := unmarshalOProviderKeyFailure2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐFailure[tmp]
-	return &res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) marshalOProviderKeyFailure2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐFailure(ctx context.Context, sel ast.SelectionSet, v *providercredentials.Failure) graphql.Marshaler {
-	if v == nil {
-		return graphql.Null
-	}
-	_ = sel
-	_ = ctx
-	res := graphql.MarshalString(marshalOProviderKeyFailure2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐFailure[*v])
-	return res
-}
-
-var (
-	unmarshalOProviderKeyFailure2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐFailure = map[string]providercredentials.Failure{
-		"NotDeleted":  providercredentials.NotDeleted,
-		"KeyRejected": providercredentials.KeyRejected,
-	}
-	marshalOProviderKeyFailure2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋprovidercredentialsᚐFailure = map[providercredentials.Failure]string{
-		providercredentials.NotDeleted:  "NotDeleted",
-		providercredentials.KeyRejected: "KeyRejected",
 	}
 )
 

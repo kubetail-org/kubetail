@@ -2243,7 +2243,7 @@ func TestAMessageCarriesItsSearchesAndCitations(t *testing.T) {
 	})
 	msg := frame["message"].(map[string]any)
 	assert.Equal(t, []any{map[string]any{
-		"name": "anthropic_web_search_20260318", "contract": "web_search_20260318", "status": nil, "runsOn": "Provider",
+		"name": "anthropic_web_search_20260318", "contract": "web_search_20260318", "status": nil, "runsOn": "ModelProvider",
 		"action": map[string]any{"search": map[string]any{"query": "kubernetes 1.36"}},
 	}}, msg["toolCalls"])
 	assert.Equal(t, []any{map[string]any{
@@ -4588,8 +4588,8 @@ func startProviderCredentialsServer(t *testing.T, k *oskeyringtest.Keyring) (*ht
 func TestProviderCredentialsProjectTheState(t *testing.T) {
 	srv, _ := providerCredentialsServer(t, oskeyringtest.New())
 
-	data := firstFrame(t, srv.URL, `subscription { providerCredentialsStateWatch { id label keyVariable host source hasEnvironmentKey hasSavedKey failure enabled } }`)
-	rows := data["providerCredentialsStateWatch"].([]any)
+	data := firstFrame(t, srv.URL, `subscription { modelProviderCredentialsStateWatch { id label keyVariable host source hasEnvironmentKey hasSavedKey failure enabled } }`)
+	rows := data["modelProviderCredentialsStateWatch"].([]any)
 	require.Len(t, rows, len(catalog.Providers(nil, "")))
 	assert.Equal(t, map[string]any{
 		"id": "anthropic", "label": "Anthropic", "keyVariable": "ANTHROPIC_API_KEY", "host": nil,
@@ -4611,20 +4611,20 @@ func TestProviderKeyMutationsAndWatch(t *testing.T) {
 	const key = "gsk-wire-0123456789abcdef"
 	k := oskeyringtest.New()
 	srv, keys := providerCredentialsServer(t, k)
-	resp := openSSESubscription(t, srv.URL, "", `subscription { providerCredentialsStateWatch { id source hasSavedKey failure } }`)
+	resp := openSSESubscription(t, srv.URL, "", `subscription { modelProviderCredentialsStateWatch { id source hasSavedKey failure } }`)
 	defer resp.Body.Close()
 	events := sseEvents(t, resp)
 	assert.Contains(t, nextSSE(t, events).data, `{"id":"groq","source":"None","hasSavedKey":false,"failure":null}`)
 
-	data, errs := mutation(t, srv.URL, `mutation { providerKeySave(providerID: "groq", key: "`+key+`") }`)
+	data, errs := mutation(t, srv.URL, `mutation { modelProviderKeySave(providerID: "groq", key: "`+key+`") }`)
 	require.Empty(t, errs)
-	assert.Equal(t, true, data["providerKeySave"])
+	assert.Equal(t, true, data["modelProviderKeySave"])
 	assert.Contains(t, nextSSE(t, events).data, `{"id":"groq","source":"SavedKey","hasSavedKey":true,"failure":null}`)
 
 	k.FailDelete = errors.New("locked")
-	_, errs = mutation(t, srv.URL, `mutation { providerKeyDelete(providerID: "groq") }`)
+	_, errs = mutation(t, srv.URL, `mutation { modelProviderKeyDelete(providerID: "groq") }`)
 	require.Len(t, errs, 1)
-	assert.Equal(t, "KUBETAIL_PROVIDER_KEY_NOT_DELETED", errs[0].Extensions["code"])
+	assert.Equal(t, "KUBETAIL_MODEL_PROVIDER_KEY_NOT_DELETED", errs[0].Extensions["code"])
 	// The delete publishes the cleared provider, then the failure; the state watch may send either first.
 	event := nextSSE(t, events)
 	for !strings.Contains(event.data, `"NotDeleted"`) {
@@ -4633,30 +4633,30 @@ func TestProviderKeyMutationsAndWatch(t *testing.T) {
 	assert.Contains(t, event.data, `{"id":"groq","source":"None","hasSavedKey":false,"failure":"NotDeleted"}`)
 
 	k.FailDelete = nil
-	data, errs = mutation(t, srv.URL, `mutation { providerKeyDelete(providerID: "groq") }`)
+	data, errs = mutation(t, srv.URL, `mutation { modelProviderKeyDelete(providerID: "groq") }`)
 	require.Empty(t, errs)
-	assert.Equal(t, true, data["providerKeyDelete"])
+	assert.Equal(t, true, data["modelProviderKeyDelete"])
 	st, _ := keys.State("groq")
 	assert.Empty(t, st.Failure)
 }
 
-// providerEnabledSet turns a provider off and back on, keeping its key; the
+// modelProviderEnabledSet turns a provider off and back on, keeping its key; the
 // state watch sends each change.
 func TestProviderEnabledSetAndWatch(t *testing.T) {
 	srv, _ := providerCredentialsServer(t, oskeyringtest.New())
-	resp := openSSESubscription(t, srv.URL, "", `subscription { providerCredentialsStateWatch { id source enabled } }`)
+	resp := openSSESubscription(t, srv.URL, "", `subscription { modelProviderCredentialsStateWatch { id source enabled } }`)
 	defer resp.Body.Close()
 	events := sseEvents(t, resp)
 	assert.Contains(t, nextSSE(t, events).data, `{"id":"anthropic","source":"EnvironmentKey","enabled":true}`)
 
-	data, errs := mutation(t, srv.URL, `mutation { providerEnabledSet(providerID: "anthropic", enabled: false) }`)
+	data, errs := mutation(t, srv.URL, `mutation { modelProviderEnabledSet(providerID: "anthropic", enabled: false) }`)
 	require.Empty(t, errs)
-	assert.Equal(t, true, data["providerEnabledSet"])
+	assert.Equal(t, true, data["modelProviderEnabledSet"])
 	assert.Contains(t, nextSSE(t, events).data, `{"id":"anthropic","source":"EnvironmentKey","enabled":false}`)
 
-	data, errs = mutation(t, srv.URL, `mutation { providerEnabledSet(providerID: "anthropic", enabled: true) }`)
+	data, errs = mutation(t, srv.URL, `mutation { modelProviderEnabledSet(providerID: "anthropic", enabled: true) }`)
 	require.Empty(t, errs)
-	assert.Equal(t, true, data["providerEnabledSet"])
+	assert.Equal(t, true, data["modelProviderEnabledSet"])
 	assert.Contains(t, nextSSE(t, events).data, `{"id":"anthropic","source":"EnvironmentKey","enabled":true}`)
 }
 
@@ -4666,14 +4666,14 @@ func TestProviderKeyRefusals(t *testing.T) {
 	srv, _ := providerCredentialsServer(t, k)
 	k.FailSet = errors.New("locked")
 	for op, code := range map[string]string{
-		`mutation { providerKeySave(providerID: "nope", key: "key-0123456789abcdef") }`: "KUBETAIL_VALIDATION_ERROR",
-		`mutation { providerKeySave(providerID: "groq", key: "short") }`:                "KUBETAIL_VALIDATION_ERROR",
-		`mutation { providerKeySave(providerID: "groq", key: "key-0123456789abcdef") }`: "KUBETAIL_PROVIDER_KEY_NOT_SAVED",
-		`mutation { providerKeyDelete(providerID: "nope") }`:                            "KUBETAIL_VALIDATION_ERROR",
-		`mutation { providerEnabledSet(providerID: "nope", enabled: false) }`:           "KUBETAIL_VALIDATION_ERROR",
+		`mutation { modelProviderKeySave(providerID: "nope", key: "key-0123456789abcdef") }`: "KUBETAIL_VALIDATION_ERROR",
+		`mutation { modelProviderKeySave(providerID: "groq", key: "short") }`:                "KUBETAIL_VALIDATION_ERROR",
+		`mutation { modelProviderKeySave(providerID: "groq", key: "key-0123456789abcdef") }`: "KUBETAIL_MODEL_PROVIDER_KEY_NOT_SAVED",
+		`mutation { modelProviderKeyDelete(providerID: "nope") }`:                            "KUBETAIL_VALIDATION_ERROR",
+		`mutation { modelProviderEnabledSet(providerID: "nope", enabled: false) }`:           "KUBETAIL_VALIDATION_ERROR",
 		// A provider that takes no key.
-		`mutation { providerKeySave(providerID: "chatgpt", key: "key-0123456789abcdef") }`: "KUBETAIL_VALIDATION_ERROR",
-		`mutation { providerKeyDelete(providerID: "chatgpt") }`:                            "KUBETAIL_VALIDATION_ERROR",
+		`mutation { modelProviderKeySave(providerID: "chatgpt", key: "key-0123456789abcdef") }`: "KUBETAIL_VALIDATION_ERROR",
+		`mutation { modelProviderKeyDelete(providerID: "chatgpt") }`:                            "KUBETAIL_VALIDATION_ERROR",
 	} {
 		_, errs := mutation(t, srv.URL, op)
 		require.Len(t, errs, 1, op)
@@ -4688,11 +4688,11 @@ func TestProviderKeysWhileRestoring(t *testing.T) {
 	t.Cleanup(k.Hold(oskeyringtest.Get))
 	srv, _ := startProviderCredentialsServer(t, k)
 
-	data := firstFrame(t, srv.URL, `subscription { providerCredentialsStateWatch { id source hasEnvironmentKey hasSavedKey } }`)
-	assert.Contains(t, data["providerCredentialsStateWatch"], map[string]any{"id": "anthropic", "source": "Restoring", "hasEnvironmentKey": true, "hasSavedKey": false})
+	data := firstFrame(t, srv.URL, `subscription { modelProviderCredentialsStateWatch { id source hasEnvironmentKey hasSavedKey } }`)
+	assert.Contains(t, data["modelProviderCredentialsStateWatch"], map[string]any{"id": "anthropic", "source": "Restoring", "hasEnvironmentKey": true, "hasSavedKey": false})
 	for _, op := range []string{
-		`mutation { providerKeySave(providerID: "groq", key: "key-0123456789abcdef") }`,
-		`mutation { providerKeyDelete(providerID: "groq") }`,
+		`mutation { modelProviderKeySave(providerID: "groq", key: "key-0123456789abcdef") }`,
+		`mutation { modelProviderKeyDelete(providerID: "groq") }`,
 	} {
 		_, errs := mutation(t, srv.URL, op)
 		require.Len(t, errs, 1, op)
@@ -4713,10 +4713,10 @@ func TestProviderKeySaveReturnsAndLogsNoKey(t *testing.T) {
 	srv, _ := providerCredentialsServer(t, k)
 	var bodies []string
 	for _, key := range []string{saved, refused} {
-		bodies = append(bodies, string(postGQL(t, srv.URL, `{"query":"mutation { providerKeySave(providerID: \"groq\", key: \"`+key+`\") }"}`)))
+		bodies = append(bodies, string(postGQL(t, srv.URL, `{"query":"mutation { modelProviderKeySave(providerID: \"groq\", key: \"`+key+`\") }"}`)))
 		k.FailSet = errors.New("locked")
 	}
-	data := firstFrame(t, srv.URL, `subscription { providerCredentialsStateWatch { id source hasSavedKey } }`)
+	data := firstFrame(t, srv.URL, `subscription { modelProviderCredentialsStateWatch { id source hasSavedKey } }`)
 	watched, _ := json.Marshal(data)
 	bodies = append(bodies, string(watched))
 	for _, key := range []string{saved, refused} {
@@ -4725,7 +4725,7 @@ func TestProviderKeySaveReturnsAndLogsNoKey(t *testing.T) {
 		}
 		assert.NotContains(t, logs.String(), key)
 	}
-	assert.Contains(t, bodies[1], "KUBETAIL_PROVIDER_KEY_NOT_SAVED")
+	assert.Contains(t, bodies[1], "KUBETAIL_MODEL_PROVIDER_KEY_NOT_SAVED")
 }
 
 // envVarServer is a server whose resolver holds the variables service over an

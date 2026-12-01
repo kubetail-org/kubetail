@@ -283,13 +283,13 @@ CREATE UNIQUE INDEX llm_calls_run_idx ON llm_calls (run_id, seq);
 -- for a call of a tool the app does not know. A row is read only under its
 -- tool's current contract.
 --
--- runs_on is who ran the call: 'sidecar' for every call above, 'provider' for a
--- call the model's provider ran on its own servers (a web search). A provider
--- row is written the moment the stream shows the call: tool_use_id is the
--- provider's id, arguments what it sent, and no result, since the provider's
--- results are the model's alone. status, started_at and finished_at are the
--- sidecar's lifecycle, so a provider row has none of them: the app ran nothing,
--- and the CHECKs below hold both shapes. It is never gated. seq counts it among
+-- runs_on is who ran the call: 'sidecar' for every call above, 'model_provider'
+-- for a call the model's provider ran on its own servers (a web search). A
+-- model_provider row is written the moment the stream shows the call:
+-- tool_use_id is the provider's id, arguments what it sent, and no result, since
+-- the provider's results are the model's alone. status, started_at and
+-- finished_at are the sidecar's lifecycle, so a model_provider row has none of
+-- them: the app ran nothing, and the CHECKs below hold both shapes. It is never gated. seq counts it among
 -- the reply's calls: a reply's server calls all come before the tool_use blocks
 -- that end it.
 --
@@ -300,7 +300,7 @@ CREATE TABLE tool_calls (
   id             TEXT    PRIMARY KEY,
   llm_call_id    TEXT    NOT NULL REFERENCES llm_calls(id) ON DELETE CASCADE,
   seq            INTEGER NOT NULL,
-  runs_on        TEXT    NOT NULL DEFAULT 'sidecar' CHECK (runs_on IN ('sidecar', 'provider')),
+  runs_on        TEXT    NOT NULL DEFAULT 'sidecar' CHECK (runs_on IN ('sidecar', 'model_provider')),
 
   tool_name      TEXT    NOT NULL,
   contract_name  TEXT,
@@ -324,7 +324,7 @@ CREATE TABLE tool_calls (
   finished_at    INTEGER,
   env            TEXT    NOT NULL DEFAULT '',
 
-  CHECK ((runs_on = 'provider') = (status IS NULL)),
+  CHECK ((runs_on = 'model_provider') = (status IS NULL)),
   CHECK (runs_on = 'sidecar' OR (started_at IS NULL AND finished_at IS NULL))
 ) STRICT;
 
@@ -434,9 +434,10 @@ CREATE TABLE background_tasks (
 
 CREATE INDEX background_tasks_chat_idx ON background_tasks (chat_id);
 
--- oauth_connections: one row per model provider the user signs in to with OAuth,
--- keyed by the catalog's provider id ('chatgpt'). It holds no token: the refresh
--- token is in the OS keyring, in an entry that names its sign-in.
+-- oauth_connections: one row per sign-in provider the user signs in to with
+-- OAuth, a model provider ('chatgpt') or not ('kubetail-cloud', 'google'),
+-- keyed by its connector's id. It holds no token: the refresh token is in the
+-- OS keyring, in an entry that names its sign-in.
 --
 -- client_id is the OAuth client the provider issued this installation, NULL until
 -- one is registered and for a provider whose client is fixed in code. subject and

@@ -29,15 +29,15 @@ import type {
   OpenRouterActions,
   OpenRouterConnection,
 } from '@/lib/connectors';
-import type { ProviderCredentialState, ProviderCredentialSource } from '@/lib/provider-credentials';
+import type { ModelProviderCredentialState, ModelProviderCredentialSource } from '@/lib/provider-credentials';
 
 const { state } = vi.hoisted(() => {
   const shared: {
     connectors: Connector[];
     snapshotComplete: boolean;
     keysLoaded: boolean;
-    openRouterSource: ProviderCredentialSource;
-    openRouterFailure: ProviderCredentialState['failure'];
+    openRouterSource: ModelProviderCredentialSource;
+    openRouterFailure: ModelProviderCredentialState['failure'];
     openRouterEnabled: boolean;
   } = {
     connectors: [],

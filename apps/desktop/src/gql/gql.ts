@@ -101,10 +101,10 @@ type Documents = {
     "\n  mutation PermissionRuleAdd($input: PermissionRuleInput!) {\n    permissionRuleAdd(input: $input) {\n      alwaysAsks\n    }\n  }\n": typeof types.PermissionRuleAddDocument,
     "\n  mutation PermissionRuleUpdate($id: String!, $input: PermissionRuleInput!) {\n    permissionRuleUpdate(id: $id, input: $input) {\n      alwaysAsks\n    }\n  }\n": typeof types.PermissionRuleUpdateDocument,
     "\n  mutation PermissionRuleRemove($id: String!) {\n    permissionRuleRemove(id: $id) {\n      alwaysAsks\n    }\n  }\n": typeof types.PermissionRuleRemoveDocument,
-    "\n  subscription ProviderCredentialsStateWatch {\n    providerCredentialsStateWatch {\n      id\n      label\n      keyVariable\n      host\n      source\n      hasEnvironmentKey\n      hasSavedKey\n      failure\n      enabled\n    }\n  }\n": typeof types.ProviderCredentialsStateWatchDocument,
-    "\n  mutation ProviderKeySave($providerID: String!, $key: String!) {\n    providerKeySave(providerID: $providerID, key: $key)\n  }\n": typeof types.ProviderKeySaveDocument,
-    "\n  mutation ProviderKeyDelete($providerID: String!) {\n    providerKeyDelete(providerID: $providerID)\n  }\n": typeof types.ProviderKeyDeleteDocument,
-    "\n  mutation ProviderEnabledSet($providerID: String!, $enabled: Boolean!) {\n    providerEnabledSet(providerID: $providerID, enabled: $enabled)\n  }\n": typeof types.ProviderEnabledSetDocument,
+    "\n  subscription ModelProviderCredentialsStateWatch {\n    modelProviderCredentialsStateWatch {\n      id\n      label\n      keyVariable\n      host\n      source\n      hasEnvironmentKey\n      hasSavedKey\n      failure\n      enabled\n    }\n  }\n": typeof types.ModelProviderCredentialsStateWatchDocument,
+    "\n  mutation ModelProviderKeySave($providerID: String!, $key: String!) {\n    modelProviderKeySave(providerID: $providerID, key: $key)\n  }\n": typeof types.ModelProviderKeySaveDocument,
+    "\n  mutation ModelProviderKeyDelete($providerID: String!) {\n    modelProviderKeyDelete(providerID: $providerID)\n  }\n": typeof types.ModelProviderKeyDeleteDocument,
+    "\n  mutation ModelProviderEnabledSet($providerID: String!, $enabled: Boolean!) {\n    modelProviderEnabledSet(providerID: $providerID, enabled: $enabled)\n  }\n": typeof types.ModelProviderEnabledSetDocument,
     "\n  query SandboxCloudAccessGet {\n    sandboxCloudAccessGet {\n      target\n      on\n    }\n  }\n": typeof types.SandboxCloudAccessGetDocument,
     "\n  subscription SandboxConsoleStateWatch {\n    sandboxConsoleStateWatch {\n      run {\n        number\n        command\n        clusterID\n        network\n        running\n        output\n        discarded\n        exitCode\n        notice\n        durationMs\n      }\n    }\n  }\n": typeof types.SandboxConsoleStateWatchDocument,
     "\n  mutation SandboxConsoleRun($command: String!, $clusterID: ClusterID, $network: Boolean!) {\n    sandboxConsoleRun(command: $command, clusterID: $clusterID, network: $network)\n  }\n": typeof types.SandboxConsoleRunDocument,
@@ -216,10 +216,10 @@ const documents: Documents = {
     "\n  mutation PermissionRuleAdd($input: PermissionRuleInput!) {\n    permissionRuleAdd(input: $input) {\n      alwaysAsks\n    }\n  }\n": types.PermissionRuleAddDocument,
     "\n  mutation PermissionRuleUpdate($id: String!, $input: PermissionRuleInput!) {\n    permissionRuleUpdate(id: $id, input: $input) {\n      alwaysAsks\n    }\n  }\n": types.PermissionRuleUpdateDocument,
     "\n  mutation PermissionRuleRemove($id: String!) {\n    permissionRuleRemove(id: $id) {\n      alwaysAsks\n    }\n  }\n": types.PermissionRuleRemoveDocument,
-    "\n  subscription ProviderCredentialsStateWatch {\n    providerCredentialsStateWatch {\n      id\n      label\n      keyVariable\n      host\n      source\n      hasEnvironmentKey\n      hasSavedKey\n      failure\n      enabled\n    }\n  }\n": types.ProviderCredentialsStateWatchDocument,
-    "\n  mutation ProviderKeySave($providerID: String!, $key: String!) {\n    providerKeySave(providerID: $providerID, key: $key)\n  }\n": types.ProviderKeySaveDocument,
-    "\n  mutation ProviderKeyDelete($providerID: String!) {\n    providerKeyDelete(providerID: $providerID)\n  }\n": types.ProviderKeyDeleteDocument,
-    "\n  mutation ProviderEnabledSet($providerID: String!, $enabled: Boolean!) {\n    providerEnabledSet(providerID: $providerID, enabled: $enabled)\n  }\n": types.ProviderEnabledSetDocument,
+    "\n  subscription ModelProviderCredentialsStateWatch {\n    modelProviderCredentialsStateWatch {\n      id\n      label\n      keyVariable\n      host\n      source\n      hasEnvironmentKey\n      hasSavedKey\n      failure\n      enabled\n    }\n  }\n": types.ModelProviderCredentialsStateWatchDocument,
+    "\n  mutation ModelProviderKeySave($providerID: String!, $key: String!) {\n    modelProviderKeySave(providerID: $providerID, key: $key)\n  }\n": types.ModelProviderKeySaveDocument,
+    "\n  mutation ModelProviderKeyDelete($providerID: String!) {\n    modelProviderKeyDelete(providerID: $providerID)\n  }\n": types.ModelProviderKeyDeleteDocument,
+    "\n  mutation ModelProviderEnabledSet($providerID: String!, $enabled: Boolean!) {\n    modelProviderEnabledSet(providerID: $providerID, enabled: $enabled)\n  }\n": types.ModelProviderEnabledSetDocument,
     "\n  query SandboxCloudAccessGet {\n    sandboxCloudAccessGet {\n      target\n      on\n    }\n  }\n": types.SandboxCloudAccessGetDocument,
     "\n  subscription SandboxConsoleStateWatch {\n    sandboxConsoleStateWatch {\n      run {\n        number\n        command\n        clusterID\n        network\n        running\n        output\n        discarded\n        exitCode\n        notice\n        durationMs\n      }\n    }\n  }\n": types.SandboxConsoleStateWatchDocument,
     "\n  mutation SandboxConsoleRun($command: String!, $clusterID: ClusterID, $network: Boolean!) {\n    sandboxConsoleRun(command: $command, clusterID: $clusterID, network: $network)\n  }\n": types.SandboxConsoleRunDocument,
@@ -609,19 +609,19 @@ export function graphql(source: "\n  mutation PermissionRuleRemove($id: String!)
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  subscription ProviderCredentialsStateWatch {\n    providerCredentialsStateWatch {\n      id\n      label\n      keyVariable\n      host\n      source\n      hasEnvironmentKey\n      hasSavedKey\n      failure\n      enabled\n    }\n  }\n"): (typeof documents)["\n  subscription ProviderCredentialsStateWatch {\n    providerCredentialsStateWatch {\n      id\n      label\n      keyVariable\n      host\n      source\n      hasEnvironmentKey\n      hasSavedKey\n      failure\n      enabled\n    }\n  }\n"];
+export function graphql(source: "\n  subscription ModelProviderCredentialsStateWatch {\n    modelProviderCredentialsStateWatch {\n      id\n      label\n      keyVariable\n      host\n      source\n      hasEnvironmentKey\n      hasSavedKey\n      failure\n      enabled\n    }\n  }\n"): (typeof documents)["\n  subscription ModelProviderCredentialsStateWatch {\n    modelProviderCredentialsStateWatch {\n      id\n      label\n      keyVariable\n      host\n      source\n      hasEnvironmentKey\n      hasSavedKey\n      failure\n      enabled\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  mutation ProviderKeySave($providerID: String!, $key: String!) {\n    providerKeySave(providerID: $providerID, key: $key)\n  }\n"): (typeof documents)["\n  mutation ProviderKeySave($providerID: String!, $key: String!) {\n    providerKeySave(providerID: $providerID, key: $key)\n  }\n"];
+export function graphql(source: "\n  mutation ModelProviderKeySave($providerID: String!, $key: String!) {\n    modelProviderKeySave(providerID: $providerID, key: $key)\n  }\n"): (typeof documents)["\n  mutation ModelProviderKeySave($providerID: String!, $key: String!) {\n    modelProviderKeySave(providerID: $providerID, key: $key)\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  mutation ProviderKeyDelete($providerID: String!) {\n    providerKeyDelete(providerID: $providerID)\n  }\n"): (typeof documents)["\n  mutation ProviderKeyDelete($providerID: String!) {\n    providerKeyDelete(providerID: $providerID)\n  }\n"];
+export function graphql(source: "\n  mutation ModelProviderKeyDelete($providerID: String!) {\n    modelProviderKeyDelete(providerID: $providerID)\n  }\n"): (typeof documents)["\n  mutation ModelProviderKeyDelete($providerID: String!) {\n    modelProviderKeyDelete(providerID: $providerID)\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  mutation ProviderEnabledSet($providerID: String!, $enabled: Boolean!) {\n    providerEnabledSet(providerID: $providerID, enabled: $enabled)\n  }\n"): (typeof documents)["\n  mutation ProviderEnabledSet($providerID: String!, $enabled: Boolean!) {\n    providerEnabledSet(providerID: $providerID, enabled: $enabled)\n  }\n"];
+export function graphql(source: "\n  mutation ModelProviderEnabledSet($providerID: String!, $enabled: Boolean!) {\n    modelProviderEnabledSet(providerID: $providerID, enabled: $enabled)\n  }\n"): (typeof documents)["\n  mutation ModelProviderEnabledSet($providerID: String!, $enabled: Boolean!) {\n    modelProviderEnabledSet(providerID: $providerID, enabled: $enabled)\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

@@ -43,7 +43,7 @@ import {
   OPENROUTER_ID,
   useConnectors,
 } from '@/lib/connectors';
-import { type ProviderCredentialState, useProviderCredentials } from '@/lib/provider-credentials';
+import { type ModelProviderCredentialState, useProviderCredentials } from '@/lib/provider-credentials';
 import { storageKey } from '@/lib/storage-key';
 
 import { Intro } from './group';
@@ -310,7 +310,7 @@ function ChatGPTMenu({
 function openRouterDetail(
   { phase, failure }: OpenRouterConnection,
   { name, detail: offer }: Connector,
-  credential: ProviderCredentialState | undefined,
+  credential: ModelProviderCredentialState | undefined,
 ): ReactNode {
   switch (phase) {
     case 'Restoring':
@@ -351,7 +351,7 @@ function OpenRouterRow({
   actions,
 }: {
   connector: Connector;
-  credential: ProviderCredentialState | undefined;
+  credential: ModelProviderCredentialState | undefined;
   connection: OpenRouterConnection;
   actions: OpenRouterActions;
 }) {

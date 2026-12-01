@@ -17,7 +17,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Catalog, Model } from '@/lib/models';
-import type { ProviderCredentialState, ProviderCredentials } from '@/lib/provider-credentials';
+import type { ModelProviderCredentialState, ProviderCredentials } from '@/lib/provider-credentials';
 
 const { catalog, keys } = vi.hoisted(() => ({
   catalog: { current: undefined as unknown as Catalog },
@@ -65,7 +65,7 @@ const OLLAMA_HOST = 'http://127.0.0.1:11434';
 // Serves the state watch: every provider with no credential, but for changes, by id,
 // and less the ids in omit.
 function credentials(
-  changes: Record<string, Partial<ProviderCredentialState>> = {},
+  changes: Record<string, Partial<ModelProviderCredentialState>> = {},
   snapshotComplete = true,
   omit: string[] = [],
 ) {
@@ -505,7 +505,7 @@ describe('ProvidersSettings', () => {
   });
 
   it('reads no key failure on a provider that takes no key', () => {
-    const plan: ProviderCredentialState = {
+    const plan: ModelProviderCredentialState = {
       id: 'chatgpt',
       label: 'ChatGPT plan',
       keyVariable: null,

@@ -16,7 +16,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { ProviderCredentialState, SaveKeyResult } from '@/lib/provider-credentials';
+import type { ModelProviderCredentialState, SaveKeyResult } from '@/lib/provider-credentials';
 import { expectCodeText, mockTauriCore } from '@/test-utils';
 
 const { factory } = mockTauriCore();
@@ -27,7 +27,7 @@ const { ProviderSetupForm } = await import('./provider-setup-form');
 
 const KEY = 'sk-typed-0123456789abcdef';
 
-function credential(c: Partial<ProviderCredentialState> = {}): ProviderCredentialState {
+function credential(c: Partial<ModelProviderCredentialState> = {}): ModelProviderCredentialState {
   return {
     id: 'openai',
     label: 'OpenAI',

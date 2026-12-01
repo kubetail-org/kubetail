@@ -37,7 +37,7 @@ func TestAProviderCanStartOff(t *testing.T) {
 	db := appdbtest.Open(t)
 	s := openStore(t, db)
 	ctx := t.Context()
-	exec(t, db, `INSERT INTO settings (key, value, created_at, updated_at) VALUES ('providers.lmstudio.enabled', NULL, 0, 0)`)
+	exec(t, db, `INSERT INTO settings (key, value, created_at, updated_at) VALUES ('model_providers.lmstudio.enabled', NULL, 0, 0)`)
 
 	off, err := s.OffProviders(ctx, "ollama", "lmstudio")
 	require.NoError(t, err)
@@ -63,7 +63,7 @@ func TestSetProviderEnabledWritesOneProvider(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"openai"}, off)
 	var n int
-	require.NoError(t, db.Read.QueryRow(`SELECT count(*) FROM settings WHERE key = 'providers.anthropic.enabled' AND value = 1`).Scan(&n))
+	require.NoError(t, db.Read.QueryRow(`SELECT count(*) FROM settings WHERE key = 'model_providers.anthropic.enabled' AND value = 1`).Scan(&n))
 	assert.Equal(t, 1, n)
 }
 
@@ -76,10 +76,10 @@ func TestAProviderValueKubetailCannotUseIsOff(t *testing.T) {
 	s := openStore(t, db)
 	seedCluster(t, db, "dev", "dev-eks")
 	exec(t, db, `INSERT INTO settings (key, cluster_id, value, created_at, updated_at) VALUES
-		('providers.groq.enabled', NULL, 'yes', 0, 0),
-		('providers.xai.enabled', NULL, NULL, 0, 0),
-		('providers.mistral.enabled', 'dev', 0, 0, 0),
-		('providers.openai.extra', NULL, 0, 0, 0),
+		('model_providers.groq.enabled', NULL, 'yes', 0, 0),
+		('model_providers.xai.enabled', NULL, NULL, 0, 0),
+		('model_providers.mistral.enabled', 'dev', 0, 0, 0),
+		('model_providers.openai.extra', NULL, 0, 0, 0),
 		('tools.Bash.enabled', NULL, 0, 0, 0)`)
 
 	off, err := s.OffProviders(t.Context())
