@@ -101,8 +101,8 @@ CREATE TABLE kind_cookies (
 -- amounts to (ok, pending, failing or paused); the dashboard's label for it, free text in
 -- kubectl's words where kubectl prints one; the cache's clock at the first write that showed
 -- the verdict; and the cluster's own time on the fact the reading came from, NULL when that
--- fact carries none. Times are milliseconds. The KubeQuery views leave them out: a query reads
--- what Kubernetes defines. NULL for a kind with no reader, and for an object with no status yet.
+-- fact carries none. Times are milliseconds. KubeQuery's objects view shows them. NULL for a kind
+-- with no reader, and for an object with no status yet.
 --
 -- owner_uid is the object's controller owner, from its own metadata.ownerReferences, NULL for
 -- none, and deleted_objects keeps it when the object goes.

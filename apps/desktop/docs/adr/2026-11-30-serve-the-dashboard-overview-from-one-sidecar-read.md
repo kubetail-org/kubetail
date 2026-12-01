@@ -3,7 +3,9 @@ title: Serve the Dashboard Overview from one sidecar read, over a stored pod sta
 date: 2026-11-30
 scope: cross-cutting
 status: Accepted
-amended_by: 2026-12-01-judge-each-objects-status-in-the-sidecar.md
+amended_by:
+  - 2026-12-01-judge-each-objects-status-in-the-sidecar.md
+  - 2026-12-01-show-each-objects-status-in-kubequerys-objects-view.md
 ---
 
 # Serve the Dashboard Overview from one sidecar read, over a stored pod status

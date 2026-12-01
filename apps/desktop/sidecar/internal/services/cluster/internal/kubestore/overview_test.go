@@ -502,9 +502,8 @@ func TestTheOverviewIsServedByIndexes(t *testing.T) {
 	}
 }
 
-// A pod's status and an owner's kind are the dashboard's: a query reads what Kubernetes
-// defines, so no KubeQuery view shows them.
-func TestNoViewShowsTheDashboardsColumns(t *testing.T) {
+// An owner's kind is the dashboard's: a query joins owners for it, so no KubeQuery view shows it.
+func TestNoViewShowsAnOwnersKind(t *testing.T) {
 	t.Parallel()
 
 	s := populated(t)
@@ -513,9 +512,7 @@ func TestNoViewShowsTheDashboardsColumns(t *testing.T) {
 	for _, row := range views.Rows {
 		view := row[0].(string)
 		columns := query(t, s, `SELECT * FROM `+view+` LIMIT 0`).Columns
-		for _, hidden := range []string{"status_reason", "status_verdict", "status_first_seen_at", "status_cluster_at", "owner_kind"} {
-			assert.NotContains(t, columns, hidden, view)
-		}
+		assert.NotContains(t, columns, "owner_kind", view)
 	}
 }
 
