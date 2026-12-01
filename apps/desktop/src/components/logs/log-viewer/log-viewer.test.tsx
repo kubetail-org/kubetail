@@ -273,7 +273,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('LogViewer', () => {
+// A test takes over a second unloaded, and past vitest's default 5s under a loaded coverage
+// run. One that times out keeps running inside its `act`, so every later `mount` nests in
+// it and React holds the landing's effects: the next tests find no fetch and fail too.
+describe('LogViewer', { timeout: 30_000 }, () => {
   it('opens at the tail with the last page drawn as rows', async () => {
     const s = scripted();
     mount();
