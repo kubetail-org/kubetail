@@ -20,15 +20,23 @@ package sqlitepool
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"time"
 
 	"modernc.org/sqlite"
 )
 
+// JournalSizeLimit is the size a writer cuts its -wal file back to. SQLite reuses the log
+// from its start after a checkpoint but never shortens it, so without a limit the file
+// keeps the size of the largest transaction it has held. The cut happens on the first
+// write after a checkpoint that moved the whole log, which a reader on an older snapshot
+// prevents. Four times the ~4MiB auto-checkpoint, so ordinary writes never reach it.
+const JournalSizeLimit = 16 << 20
+
 // OpenWriter opens a store's writer at path: one connection, so writes serialize at the
 // pool rather than fighting at the SQLite layer, with the standard PRAGMAs in the DSN
 // (WAL, 5s busy_timeout, synchronous=NORMAL, foreign_keys, auto_vacuum=INCREMENTAL,
-// immediate txlock).
+// JournalSizeLimit, immediate txlock).
 func OpenWriter(path string) (*Pool, error) {
 	// modernc applies these _pragma values on each new connection.
 	//
@@ -42,6 +50,7 @@ func OpenWriter(path string) (*Pool, error) {
 		"&_pragma=synchronous(NORMAL)" +
 		"&_pragma=foreign_keys(on)" +
 		"&_pragma=auto_vacuum(incremental)" +
+		"&_pragma=journal_size_limit(" + strconv.Itoa(JournalSizeLimit) + ")" +
 		"&_txlock=immediate"
 	db := newPool(newConnector(&sqlite.Driver{}, dsn))
 	db.SetMaxOpenConns(1)

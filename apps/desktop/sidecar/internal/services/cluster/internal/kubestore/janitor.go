@@ -26,6 +26,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/sqlitepool"
 )
 
 // vacuumPagesPerSweep bounds the free pages one vacuum hands back (2MiB at a 4KiB page). At
@@ -168,12 +170,12 @@ func sweep(ctx context.Context, f *file, ret Retention) {
 // reclaim takes one bite of a freelist above the floor and reports whether the freelist is
 // still above it. A step that fails ends it, and the tick or the next commit tries again.
 //
-// It first checkpoints a log that is owed one or outweighs its database. While a reader
-// holds that checkpoint back it takes no bite: each would only grow a log nothing can move.
-// One checkpoint that fails is all it tries: the reader that held it holds the rest of the
-// sweep too, and each try takes the writer.
+// It first checkpoints a log that is owed one or is due one. While a reader holds that
+// checkpoint back it takes no bite: each would only grow a log nothing can move. One
+// checkpoint that fails is all it tries: the reader that held it holds the rest of the sweep
+// too, and each try takes the writer.
 func reclaim(ctx context.Context, f *file) bool {
-	if f.checkpointOwed || logOutweighsDatabase(f) {
+	if f.checkpointOwed || logDueACheckpoint(f) {
 		f.checkpointOwed = !checkpoint(ctx, f)
 	}
 	if f.checkpointOwed {
@@ -206,12 +208,13 @@ func reclaim(ctx context.Context, f *file) bool {
 	return err == nil && above
 }
 
-// logOutweighsDatabase reports whether the log is larger than its database. Such a log is a
-// checkpoint owed: SQLite's own checkpoints reuse a log and never shrink it, so one that grew
-// under a reader would keep its size until the close.
-func logOutweighsDatabase(f *file) bool {
+// logDueACheckpoint reports whether the log is larger than its database or than the writer's
+// journal_size_limit. SQLite's own checkpoints reuse a log and never shrink it, so one that
+// grew under a reader would keep its size until the close. The writer cuts a log past its
+// limit back only on its next write, and a cache can go quiet after a large transaction.
+func logDueACheckpoint(f *file) bool {
 	usage, err := statDiskUsage(f.path)
-	return err == nil && usage.wal > usage.db
+	return err == nil && (usage.wal > usage.db || usage.wal > sqlitepool.JournalSizeLimit)
 }
 
 // freelistCount is how many pages the file holds free, read on the reader: the writer is

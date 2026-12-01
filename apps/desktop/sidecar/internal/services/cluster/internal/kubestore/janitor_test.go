@@ -31,6 +31,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/watch"
 
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/sqlitepool"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 )
 
@@ -737,6 +738,38 @@ func TestSweepFormsNoVerdictWithoutALimit(t *testing.T) {
 	sweep(context.Background(), f, Retention{})
 
 	assert.Equal(t, sizeUnknown, f.sizeVerdict.Load())
+}
+
+// The writer cuts its log back only on its next write, so a cache that goes quiet after a
+// large transaction would keep the log at that size on disk for as long as the file stays
+// open.
+func TestSweepCutsTheLogBackAfterALargeTransaction(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store := newTestStore(t)
+	f := openFileOf(t, store)
+	// Two transactions past the limit, so the log the second leaves is smaller than the
+	// file. Each commit's auto-checkpoint moves the whole log into the database, and nothing
+	// writes after the second.
+	for range 2 {
+		_, err := f.db.ExecContext(ctx, `
+			WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < ?)
+			INSERT INTO deletes(seq, api_version, kind, deleted_uid, at)
+			SELECT i, 'v1', 'Pod', hex(zeroblob(1000)) || i, 0 FROM n`,
+			2*sqlitepool.JournalSizeLimit/2000)
+		require.NoError(t, err)
+	}
+	usage, err := statDiskUsage(f.path)
+	require.NoError(t, err)
+	require.Greater(t, usage.wal, int64(sqlitepool.JournalSizeLimit), "the transaction grew the log")
+	require.LessOrEqual(t, usage.wal, usage.db, "a log no larger than its database")
+
+	sweep(ctx, f, Retention{SizeLimit: gib})
+
+	usage, err = statDiskUsage(f.path)
+	require.NoError(t, err)
+	assert.LessOrEqual(t, usage.wal, int64(sqlitepool.JournalSizeLimit))
 }
 
 // The verdict is published as an edge: a reader is woken when the answer changes and left
