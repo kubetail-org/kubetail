@@ -1130,6 +1130,8 @@ type ProviderCredentialState {
   hasSavedKey: Boolean!
   "Null when nothing is wrong."
   failure: ProviderKeyFailure
+  "The user's switch, on by default. A disabled provider keeps its credentials, lists no models and signs no request."
+  enabled: Boolean!
 }
 
 # --- Chat ---
@@ -2816,6 +2818,8 @@ type Mutation {
   providerKeySave(providerID: String!, key: String!): Boolean!
   "Delete a provider's saved key. Always true when it does not error, including when none was saved; an entry a newer Kubetail wrote is left in the keyring. KUBETAIL_PROVIDER_KEY_NOT_DELETED when the keyring refused: the key is out of use, returns after a restart, and calling again retries. Refused (KUBETAIL_VALIDATION_ERROR) for an unknown provider, for one that takes no key, and while it is Restoring."
   providerKeyDelete(providerID: String!): Boolean!
+  "Turn a provider on or off. Always true when it does not error. Off, its models leave the catalog and every request it would sign after is refused, while a request already sent runs to its end; its keys and its connector's session stay. Refused (KUBETAIL_VALIDATION_ERROR) for an unknown provider."
+  providerEnabledSet(providerID: String!, enabled: Boolean!): Boolean!
 
   # --- Cluster ---
   "Enable or disable a cluster in the app. Disabling keeps the record tracked but dormant (no connection, hidden from context pickers). Returns the updated cluster."

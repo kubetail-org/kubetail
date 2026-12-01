@@ -4547,16 +4547,16 @@ func startProviderCredentialsServer(t *testing.T, k *oskeyringtest.Keyring) (*ht
 func TestProviderCredentialsProjectTheState(t *testing.T) {
 	srv, _ := providerCredentialsServer(t, oskeyringtest.New())
 
-	data := firstFrame(t, srv.URL, `subscription { providerCredentialsStateWatch { id label keyVariable source hasEnvironmentKey hasSavedKey failure } }`)
+	data := firstFrame(t, srv.URL, `subscription { providerCredentialsStateWatch { id label keyVariable source hasEnvironmentKey hasSavedKey failure enabled } }`)
 	rows := data["providerCredentialsStateWatch"].([]any)
 	require.Len(t, rows, len(catalog.Providers(nil, "")))
 	assert.Equal(t, map[string]any{
 		"id": "anthropic", "label": "Anthropic", "keyVariable": "ANTHROPIC_API_KEY",
-		"source": "EnvironmentKey", "hasEnvironmentKey": true, "hasSavedKey": false, "failure": nil,
+		"source": "EnvironmentKey", "hasEnvironmentKey": true, "hasSavedKey": false, "failure": nil, "enabled": true,
 	}, rows[0])
 	assert.Equal(t, map[string]any{
 		"id": "chatgpt", "label": "ChatGPT plan", "keyVariable": nil,
-		"source": "None", "hasEnvironmentKey": false, "hasSavedKey": false, "failure": nil,
+		"source": "None", "hasEnvironmentKey": false, "hasSavedKey": false, "failure": nil, "enabled": true,
 	}, rows[len(rows)-1])
 }
 
@@ -4595,6 +4595,26 @@ func TestProviderKeyMutationsAndWatch(t *testing.T) {
 	assert.Empty(t, st.Failure)
 }
 
+// providerEnabledSet turns a provider off and back on, keeping its key; the
+// state watch sends each change.
+func TestProviderEnabledSetAndWatch(t *testing.T) {
+	srv, _ := providerCredentialsServer(t, oskeyringtest.New())
+	resp := openSSESubscription(t, srv.URL, "", `subscription { providerCredentialsStateWatch { id source enabled } }`)
+	defer resp.Body.Close()
+	events := sseEvents(t, resp)
+	assert.Contains(t, nextSSE(t, events).data, `{"id":"anthropic","source":"EnvironmentKey","enabled":true}`)
+
+	data, errs := mutation(t, srv.URL, `mutation { providerEnabledSet(providerID: "anthropic", enabled: false) }`)
+	require.Empty(t, errs)
+	assert.Equal(t, true, data["providerEnabledSet"])
+	assert.Contains(t, nextSSE(t, events).data, `{"id":"anthropic","source":"EnvironmentKey","enabled":false}`)
+
+	data, errs = mutation(t, srv.URL, `mutation { providerEnabledSet(providerID: "anthropic", enabled: true) }`)
+	require.Empty(t, errs)
+	assert.Equal(t, true, data["providerEnabledSet"])
+	assert.Contains(t, nextSSE(t, events).data, `{"id":"anthropic","source":"EnvironmentKey","enabled":true}`)
+}
+
 // Each refusal reaches the wire as its code.
 func TestProviderKeyRefusals(t *testing.T) {
 	k := oskeyringtest.New()
@@ -4605,6 +4625,7 @@ func TestProviderKeyRefusals(t *testing.T) {
 		`mutation { providerKeySave(providerID: "groq", key: "short") }`:                "KUBETAIL_VALIDATION_ERROR",
 		`mutation { providerKeySave(providerID: "groq", key: "key-0123456789abcdef") }`: "KUBETAIL_PROVIDER_KEY_NOT_SAVED",
 		`mutation { providerKeyDelete(providerID: "nope") }`:                            "KUBETAIL_VALIDATION_ERROR",
+		`mutation { providerEnabledSet(providerID: "nope", enabled: false) }`:           "KUBETAIL_VALIDATION_ERROR",
 		// A provider that takes no key.
 		`mutation { providerKeySave(providerID: "chatgpt", key: "key-0123456789abcdef") }`: "KUBETAIL_VALIDATION_ERROR",
 		`mutation { providerKeyDelete(providerID: "chatgpt") }`:                            "KUBETAIL_VALIDATION_ERROR",
