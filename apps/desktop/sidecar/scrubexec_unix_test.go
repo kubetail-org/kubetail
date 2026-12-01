@@ -39,6 +39,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials/providercredentialstest"
 )
 
 // The test binary is started as a sidecar by the tests that need one of its
@@ -72,7 +73,7 @@ func scrubChild() int {
 	if err != nil {
 		return 2
 	}
-	keys, err := providercredentials.New(providercredentials.Config{Keyring: oskeyringtest.New(), Providers: catalog.Providers(nil, ""), EnvKeys: cfg.App.LLMKeys})
+	keys, err := providercredentials.New(providercredentials.Config{Keyring: oskeyringtest.New(), Providers: catalog.Providers(nil, ""), EnvKeys: cfg.App.LLMKeys, Settings: providercredentialstest.NewSettings()})
 	if err != nil {
 		return 2
 	}

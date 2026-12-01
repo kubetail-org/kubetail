@@ -39,6 +39,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb/appdbtest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials/providercredentialstest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -151,7 +152,7 @@ func everyCatalog(t *testing.T) catalog.Catalog {
 // empty keyring, holding keys as the environment's.
 func newProviderCredentials(t *testing.T, keys, baseURLs map[string]string) *providercredentials.Service {
 	t.Helper()
-	s, err := providercredentials.New(providercredentials.Config{Keyring: oskeyringtest.New(), Providers: catalog.Providers(baseURLs, ""), EnvKeys: keys})
+	s, err := providercredentials.New(providercredentials.Config{Keyring: oskeyringtest.New(), Providers: catalog.Providers(baseURLs, ""), EnvKeys: keys, Settings: providercredentialstest.NewSettings()})
 	require.NoError(t, err)
 	t.Cleanup(s.Close)
 	return s

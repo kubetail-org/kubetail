@@ -29,6 +29,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/poke"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials/providercredentialstest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools/agent"
 )
 
@@ -104,6 +105,7 @@ func TestNewListsAnEnvironmentKeyBeforeTheKeyringAnswers(t *testing.T) {
 	t.Cleanup(k.Hold(oskeyringtest.Get))
 	creds, err := providercredentials.New(providercredentials.Config{
 		Keyring: k, Providers: Providers(nil, ""), EnvKeys: map[string]string{"openai": "sk-test-0123456789abcdef"},
+		Settings: providercredentialstest.NewSettings(),
 	})
 	require.NoError(t, err)
 	t.Cleanup(creds.Close)
@@ -116,6 +118,21 @@ func TestNewListsAnEnvironmentKeyBeforeTheKeyringAnswers(t *testing.T) {
 	}
 	assert.Equal(t, newOpenAIProvider().Catalog, byID["openai"].Catalog)
 	assert.Empty(t, byID["anthropic"].Catalog, "anthropic's saved key is unread")
+}
+
+// A disabled provider lists no model at launch, whatever credential it holds.
+func TestNewListsNoModelOfADisabledProvider(t *testing.T) {
+	providers := New(Config{Credentials: newCredentials(t, credentials{
+		keys: map[string]string{"openai": "sk-test-0123456789abcdef", "anthropic": "sk-ant-0123456789abcdef"},
+		off:  []string{"openai"},
+	})}).Providers()
+
+	byID := map[string]llm.Provider{}
+	for _, p := range providers {
+		byID[p.ID] = p
+	}
+	assert.Empty(t, byID["openai"].Catalog)
+	assert.NotEmpty(t, byID["anthropic"].Catalog)
 }
 
 // A debug build's base URL moves the provider it names and nothing else.

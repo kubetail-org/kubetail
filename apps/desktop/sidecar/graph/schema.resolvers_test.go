@@ -4526,10 +4526,14 @@ func providerCredentialsServer(t *testing.T, k *oskeyringtest.Keyring) (*httptes
 // restore.
 func startProviderCredentialsServer(t *testing.T, k *oskeyringtest.Keyring) (*httptest.Server, *providercredentials.Service) {
 	t.Helper()
+	store, err := settings.Open(appdbtest.Open(t))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	keys, err := providercredentials.New(providercredentials.Config{
 		Keyring:   k,
 		Providers: catalog.Providers(nil, ""),
 		EnvKeys:   map[string]string{"anthropic": "sk-ant-env-0123456789abcdef"},
+		Settings:  store,
 	})
 	require.NoError(t, err)
 	t.Cleanup(keys.Close)

@@ -27,6 +27,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"sync"
 
 	"github.com/amorey/gochan/watch"
@@ -83,6 +84,9 @@ type State struct {
 	HasSavedKey       bool
 	// Failure is "" for none.
 	Failure Failure
+	// Enabled is the user's switch. A disabled provider keeps its keys and
+	// lists no models.
+	Enabled bool
 }
 
 // HasCredential says a credential is known to be present: while Restoring,
@@ -139,15 +143,19 @@ type Config struct {
 	EnvKeys map[string]string
 	// Connectors is each provider's connector, by provider id.
 	Connectors map[string]Connector
+	// Settings keeps each provider's switch.
+	Settings Settings
 }
 
-// Service holds every provider's keys. writes serializes Save and Delete
-// and is the only lock held across a keyring call; mu guards every provider's
-// state, and each change is published under it, so a frame never carries one
-// provider's older state after a newer one went out. mu is never held across a call to
-// the keyring or a connector.
+// Service holds every provider's keys and switch. writes serializes Save,
+// Delete and SetEnabled and is the only lock held across a keyring call or a
+// settings write; mu guards every provider's state, and each change is
+// published under it, so a frame never carries one provider's older state
+// after a newer one went out. mu is never held across a call to the keyring,
+// the settings or a connector.
 type Service struct {
 	keyring   oskeyring.Keyring
+	settings  Settings
 	providers []*provider
 	byID      map[string]*provider
 
@@ -191,13 +199,21 @@ type provider struct {
 	// undeleted is a saved key the keyring would not delete; rejected is a 401
 	// to the key that signs; newer is an entry a newer Kubetail wrote.
 	undeleted, rejected, newer bool
+	// disabled is the user's switch off. disabledGen counts the disables, so
+	// a binding made before one ends even once the provider is enabled again.
+	disabled    bool
+	disabledGen uint64
 }
 
 // New builds the service, every provider Restoring, and restores each one's
 // saved key and its connector's session on goroutines. It reaches no network
 // and makes no keyring call.
 func New(cfg Config) (*Service, error) {
-	s := &Service{keyring: cfg.Keyring, byID: map[string]*provider{}, restored: make(chan struct{})}
+	s := &Service{keyring: cfg.Keyring, settings: cfg.Settings, byID: map[string]*provider{}, restored: make(chan struct{})}
+	off, err := s.settings.OffProviders(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("providercredentials: read the switches: %w", err)
+	}
 	for _, in := range cfg.Providers {
 		p, err := newProvider(in)
 		if err != nil {
@@ -207,6 +223,7 @@ func New(cfg Config) (*Service, error) {
 			return nil, fmt.Errorf("providercredentials: %s is listed twice", p.ID)
 		}
 		p.connector = cfg.Connectors[p.ID]
+		p.disabled = slices.Contains(off, p.ID)
 		if p.KeyVar != "" {
 			p.env = cfg.EnvKeys[p.ID]
 		}
@@ -391,11 +408,14 @@ func (p *provider) stateLocked() State {
 		HasEnvironmentKey: p.env != "",
 		HasSavedKey:       p.saved != "",
 		Failure:           failure(p.undeleted, p.rejected, src),
+		Enabled:           !p.disabled,
 	}
 }
 
 func (p *provider) credentialLocked() uint64 {
 	switch {
+	case p.disabled:
+		return 0
 	case p.KeyVar == "":
 		return p.connectorGen
 	case !p.stateLocked().HasCredential():

@@ -59,7 +59,7 @@ type Config struct {
 
 // New is every row of the table the service holds, in picker order, at the
 // base URL cfg moves it to, then the fake. A provider with no credential lists
-// no model until it has one.
+// no model until it has one, and a disabled one none until it is enabled.
 func New(cfg Config) Catalog {
 	var c Catalog
 	if cfg.Credentials != nil {
@@ -70,8 +70,8 @@ func New(cfg Config) Catalog {
 				continue
 			}
 			p.Signer = cfg.Credentials.Signer(p.ID)
-			if !st.HasCredential() {
-				// SyncCatalogs lists it once the provider has a credential.
+			if !st.HasCredential() || !st.Enabled {
+				// SyncCatalogs lists it once the provider has a credential and is enabled.
 				p.Catalog = nil
 			}
 			c.providers = append(c.providers, p)

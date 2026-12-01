@@ -197,7 +197,8 @@ The root package is their vocabulary; `oauthconn` is in `connectors/internal/`; 
 `signer` in `services/internal/`. → [ADR](../docs/adr/2026-11-19-a-connector-is-one-package-and-its-machinery-is-internal.md).
 
 **`catalogsync` is a provider's catalog's only writer**: it reads when the credential changes, on a
-poke and every six hours, and empties the catalog while there is no credential.
+poke and every six hours, and empties the catalog while there is no credential or the provider is
+disabled.
 
 **Kubeconfig (`services/kubeconfig`): the one reader of the user's kubeconfig.** Nothing else
 watches the file, calls `clientcmd` or builds a `rest.Config`. `New` reads nothing, not even

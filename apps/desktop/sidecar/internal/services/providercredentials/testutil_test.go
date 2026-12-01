@@ -27,6 +27,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/internal/signer"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials/providercredentialstest"
 )
 
 // Two keyed providers, one with a connector's place, one with two routes, and
@@ -88,6 +89,9 @@ func startService(t *testing.T, cfg Config) *Service {
 	if cfg.Providers == nil {
 		cfg.Providers = []Provider{routerProvider, twinProvider}
 	}
+	if cfg.Settings == nil {
+		cfg.Settings = providercredentialstest.NewSettings()
+	}
 	s, err := New(cfg)
 	require.NoError(t, err)
 	t.Cleanup(s.Close)
@@ -141,6 +145,9 @@ type fakeConnector struct {
 	mu      sync.Mutex
 	session uint64
 	refused int
+	// onSign, when set before the first Sign, runs at the start of each
+	// signature, its own or a binding's.
+	onSign func()
 }
 
 func newFakeConnector() *fakeConnector {
@@ -186,6 +193,9 @@ func (c *fakeConnector) connect(id uint64) {
 }
 
 func (c *fakeConnector) Sign(r *http.Request) error {
+	if c.onSign != nil {
+		c.onSign()
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.session == 0 {
@@ -237,6 +247,9 @@ type connectorBinding struct {
 }
 
 func (b connectorBinding) Sign(r *http.Request) error {
+	if b.c.onSign != nil {
+		b.c.onSign()
+	}
 	b.c.mu.Lock()
 	defer b.c.mu.Unlock()
 	if b.c.session != b.session {

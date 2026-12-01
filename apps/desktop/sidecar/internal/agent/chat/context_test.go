@@ -34,6 +34,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster/clustercard"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/memory"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials/providercredentialstest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools/agent"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools/anthropicwebsearch"
@@ -90,7 +91,7 @@ func TestEveryStatedWindowLeavesACeiling(t *testing.T) {
 	for id := range catalog.KeyVars() {
 		keys[id] = "key-0123456789abcdef"
 	}
-	credentials, err := providercredentials.New(providercredentials.Config{Keyring: oskeyringtest.New(), Providers: catalog.Providers(nil, ""), EnvKeys: keys})
+	credentials, err := providercredentials.New(providercredentials.Config{Keyring: oskeyringtest.New(), Providers: catalog.Providers(nil, ""), EnvKeys: keys, Settings: providercredentialstest.NewSettings()})
 	require.NoError(t, err)
 	t.Cleanup(credentials.Close)
 	largest := turnInputAllowance(runnerAndBoth, MaxToolCalls)

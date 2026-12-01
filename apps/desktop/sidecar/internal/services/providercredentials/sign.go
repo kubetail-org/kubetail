@@ -45,11 +45,22 @@ type providerSigner struct {
 }
 
 // Sign waits for the provider to leave Restoring, then signs with the highest
-// credential present.
+// credential present. A disabled provider signs nothing. The switch is read
+// before the wait, so a disable during it refuses the request even when the
+// provider is enabled again by the time the restore ends.
 func (ps providerSigner) Sign(req *http.Request) error {
+	disabled, gen := ps.switchState()
+	if disabled {
+		return llm.ErrSignedOut
+	}
 	if err := ps.awaitRestore(req.Context()); err != nil {
 		return err
 	}
+	return ps.s.signWhileEnabled(ps.p, gen, req, ps.signHighest)
+}
+
+// signHighest signs with the highest credential present, whatever the switch.
+func (ps providerSigner) signHighest(req *http.Request) error {
 	if c := ps.p.connector; c != nil {
 		if err := c.Sign(req); !errors.Is(err, llm.ErrSignedOut) {
 			return err
@@ -82,8 +93,29 @@ func (ps providerSigner) Refused(req *http.Request) {
 // current key alone, which fails with llm.ErrCredentialChanged once the saved
 // key changes or the connector starts a session. While Restoring nothing signs
 // until both are known: a saved key must not sign and then be replaced by the
-// connector a moment later.
+// connector a moment later. A disabled provider binds nothing, and a binding
+// ends when its provider is disabled.
 func (ps providerSigner) Bind() llm.Signer {
+	disabled, gen := ps.switchState()
+	if disabled {
+		return signer.Ended{}
+	}
+	b := ps.bind()
+	if b == llm.Signer(signer.Ended{}) {
+		return b
+	}
+	return enabledBinding{s: ps.s, p: ps.p, gen: gen, bound: b}
+}
+
+// switchState is whether the provider is disabled, and its disabledGen.
+func (ps providerSigner) switchState() (disabled bool, disabledGen uint64) {
+	ps.s.mu.Lock()
+	defer ps.s.mu.Unlock()
+	return ps.p.disabled, ps.p.disabledGen
+}
+
+// bind is Bind's binding, whatever the switch.
+func (ps providerSigner) bind() llm.Signer {
 	if ps.s.restoring(ps.p) {
 		return ps.pending()
 	}
