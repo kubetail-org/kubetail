@@ -533,13 +533,22 @@ func TestAWatchThatErrorsOutIsRetried(t *testing.T) {
 	svc := newSyncingService(t, cluster)
 	syncKind(t, svc, 1, podKind)
 	awaitKindReason(t, svc, 1, podKind, ReasonWatching)
+	w := stream.opened.Await(t, "the watch to open")
+
+	// The retry's open is held, so the failed verdict stands until it has been read: otherwise
+	// only the ladder's first rung holds it up, and a loaded machine can sleep through that.
+	release := stream.hold()
+	defer release()
 
 	// The server ends a watch it will not serve by sending a Status, not by closing.
-	stream.opened.Await(t, "the watch to open").Error(&metav1.Status{Message: "too old resource version"})
+	w.Error(&metav1.Status{Message: "too old resource version"})
 
 	awaitKindState(t, svc, 1, podKind, "a run down for the frame that ended it", func(state KindState) bool {
 		return state.Reason == ReasonSyncFailed && strings.Contains(state.Message, "too old resource version")
 	})
+	stream.parked.Await(t, "the retry to open")
+	release()
+	awaitKindReason(t, svc, 1, podKind, ReasonWatching)
 }
 
 func TestAFrameThatIsNotAnObjectEndsTheRun(t *testing.T) {
