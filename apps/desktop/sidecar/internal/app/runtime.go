@@ -316,7 +316,7 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 	rt.CloudTargets = cloudTargets(platforms)
 	rt.Settings = newSettingsService(settingsStore, boxer, shell, rt.SandboxState, p.Bash, login.fault)
 
-	rt.Memory, err = memory.New(db, serverUIDLookup{clusters: rt.Cluster.Clusters()})
+	rt.Memory, err = memory.New(db)
 	if err != nil {
 		return fail(err)
 	}

@@ -367,19 +367,16 @@ CREATE INDEX approvals_actions_idx ON approvals (tool_call_id) WHERE kind = 'act
 CREATE INDEX approvals_pending_idx ON approvals (id) WHERE status = 'pending';
 
 -- memories: facts kept for later chats. cluster_id NULL is a memory for every
--- cluster. server_uid is the cluster's kube-system UID at the last write, NULL for
--- a memory for every cluster or a cluster never identified.
+-- cluster.
 CREATE TABLE memories (
   id          TEXT    PRIMARY KEY,
   cluster_id  TEXT    REFERENCES clusters(id) ON DELETE CASCADE,
-  server_uid  TEXT,
   name        TEXT    NOT NULL,
   body        TEXT    NOT NULL,
   written_by  TEXT    NOT NULL CHECK (written_by IN ('model', 'user')),
   chat_id     TEXT    REFERENCES chats(id) ON DELETE SET NULL,
   created_at  INTEGER NOT NULL,
-  updated_at  INTEGER NOT NULL,
-  CHECK (cluster_id IS NOT NULL OR server_uid IS NULL)
+  updated_at  INTEGER NOT NULL
 ) STRICT;
 
 -- One name per scope.

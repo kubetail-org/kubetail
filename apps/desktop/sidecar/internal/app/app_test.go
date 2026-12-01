@@ -48,14 +48,12 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/catalog"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/app/layout"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/filelock"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/lifecycle"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/oskeyring/oskeyringtest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools/anthropicwebsearch"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools/bash"
@@ -628,25 +626,6 @@ func TestTheMonitorIsBuiltAfterTheChatService(t *testing.T) {
 	stop, err := a.Start(t.Context())
 	require.NoError(t, err)
 	require.NoError(t, stop(t.Context()))
-}
-
-// The UIDs memory stamps are the cluster service's last probe; a cluster it
-// does not know, or has never probed, has none.
-func TestServerUIDLookupReadsTheClusterService(t *testing.T) {
-	t.Parallel()
-
-	uid := "uid-1"
-	uids := serverUIDLookup{clusters: fakeClusters{"probed": {Status: cluster.ClusterStatus{Server: cluster.ClusterServer{UID: &uid}}}, "unprobed": {}}}
-
-	assert.Equal(t, "uid-1", uids.ServerUID(t.Context(), "probed"))
-	assert.Empty(t, uids.ServerUID(t.Context(), "unprobed"))
-	assert.Empty(t, uids.ServerUID(t.Context(), "unknown"))
-}
-
-type fakeClusters map[apimeta.ClusterID]*cluster.Cluster
-
-func (f fakeClusters) Get(_ context.Context, id apimeta.ClusterID) (*cluster.Cluster, error) {
-	return f[id], nil
 }
 
 // partIndex returns where the named part sits in start order.

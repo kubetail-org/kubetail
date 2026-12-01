@@ -51,7 +51,6 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/monitor/kubesignals"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb/appdbtest"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/logging"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/oskeyring/oskeyringtest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
@@ -2428,10 +2427,6 @@ func chatFrameOf(t *testing.T, ev sseEvent) map[string]any {
 
 // --- memory ---
 
-type noUIDs struct{}
-
-func (noUIDs) ServerUID(context.Context, apimeta.ClusterID) string { return "" }
-
 // newMemoryServer is a GraphQL server over a real memory service, with clusters
 // "1" and "2" seeded.
 func newMemoryServer(t *testing.T) *httptest.Server {
@@ -2449,7 +2444,7 @@ func newMemoryServerOver(t *testing.T) (*httptest.Server, *appdb.DB, func(contex
 		_, err := db.Write.Exec(`INSERT INTO clusters (id, source, source_key, created_at, updated_at) VALUES (?, 'kubeconfig', ?, 0, 0)`, id, "ctx-"+id)
 		require.NoError(t, err)
 	}
-	memorySvc, err := memory.New(db, noUIDs{})
+	memorySvc, err := memory.New(db)
 	require.NoError(t, err)
 	stop, err := memorySvc.Start(t.Context())
 	require.NoError(t, err)

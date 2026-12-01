@@ -48,7 +48,6 @@ const (
 type Memory struct {
 	ID        MemoryID
 	ClusterID *apimeta.ClusterID // nil: every cluster
-	ServerUID *string            // the cluster's UID at the last write; nil when unknown or global
 	Name      string
 	Body      string
 	WrittenBy Author
@@ -78,13 +77,6 @@ var (
 	// ErrStopping is a watch opened as the service stops.
 	ErrStopping = errors.New("memory: stopping")
 )
-
-// ServerUIDReader reads a cluster's last-probed kube-system UID at each call, ""
-// when it has none: a rebuilt cluster's UID changes while the app runs. app
-// implements it over the cluster service.
-type ServerUIDReader interface {
-	ServerUID(ctx context.Context, clusterID apimeta.ClusterID) string
-}
 
 // Service is the memory store: the chats' memories, the user's dialog, and the
 // section a chat's context block carries.
@@ -130,14 +122,12 @@ type Service interface {
 
 var _ Service = (*service)(nil)
 
-// New builds the service over the app's DB and each cluster's last-probed UID.
-// Nothing runs until Start.
-func New(db *appdb.DB, uids ServerUIDReader) (Service, error) { return newService(db, uids) }
+// New builds the service over the app's DB. Nothing runs until Start.
+func New(db *appdb.DB) (Service, error) { return newService(db) }
 
 type service struct {
 	db    *appdb.DB
 	store *sqlstmt.Set[stmtID]
-	uids  ServerUIDReader
 
 	// Shutdown: wg holds the watch pumps, which join through enter.
 	wg       sync.WaitGroup
@@ -151,12 +141,12 @@ type service struct {
 }
 
 // newService prepares the statements over db. Nothing runs until Start.
-func newService(db *appdb.DB, uids ServerUIDReader) (*service, error) {
+func newService(db *appdb.DB) (*service, error) {
 	st, err := sqlstmt.Prepare[stmtID](context.Background(), db.Write.DB, db.Read.DB, statements)
 	if err != nil {
 		return nil, fmt.Errorf("prepare memory statements: %w", err)
 	}
-	s := &service{db: db, store: st, uids: uids, stopped: make(chan struct{}), now: time.Now}
+	s := &service{db: db, store: st, stopped: make(chan struct{}), now: time.Now}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	return s, nil
 }
@@ -272,7 +262,6 @@ func (s *service) save(ctx context.Context, cluster *apimeta.ClusterID, name, bo
 	if chatID != "" {
 		m.ChatID = &chatID
 	}
-	m.ServerUID = s.stamp(ctx, cluster)
 	err := s.store.InTx(ctx, func(st stmts) error {
 		if cluster != nil {
 			if err := checkCluster(ctx, st, *cluster); err != nil {
@@ -323,7 +312,6 @@ func (s *service) write(ctx context.Context, id *MemoryID, in Input) (Memory, er
 		return Memory{}, err
 	}
 	m := Memory{ClusterID: in.ClusterID, Name: in.Name, Body: in.Body, WrittenBy: AuthorUser}
-	m.ServerUID = s.stamp(ctx, m.ClusterID)
 	var out Memory
 	err := s.store.InTx(ctx, func(st stmts) error {
 		var (
@@ -395,20 +383,6 @@ func (s *service) Clear(ctx context.Context, cluster *apimeta.ClusterID) error {
 		return err
 	}
 	s.db.Notify(appdb.KeyMemories)
-	return nil
-}
-
-// stamp is the server UID a write to cluster records: which physical cluster the
-// memory was written against, kept because it cannot be recovered later. Nil for
-// every cluster, or a cluster never identified. Read before the write
-// transaction, since it asks another service.
-func (s *service) stamp(ctx context.Context, cluster *apimeta.ClusterID) *string {
-	if cluster == nil {
-		return nil
-	}
-	if uid := s.uids.ServerUID(ctx, *cluster); uid != "" {
-		return &uid
-	}
 	return nil
 }
 

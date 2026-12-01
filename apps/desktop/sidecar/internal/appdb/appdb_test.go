@@ -315,9 +315,6 @@ func TestMemoriesHangOffTheirClusterAndOutliveTheirChat(t *testing.T) {
 	_, err = db.Write.Exec(`INSERT INTO memories (id, cluster_id, name, body, written_by, created_at, updated_at)
 		VALUES ('m3', NULL, 'n', 'b', 'user', 0, 0)`)
 	require.Error(t, err, "a second global memory under one name")
-	_, err = db.Write.Exec(`INSERT INTO memories (id, cluster_id, server_uid, name, body, written_by, created_at, updated_at)
-		VALUES ('m5', NULL, 'uid', 'h', 'b', 'user', 0, 0)`)
-	require.Error(t, err, "a global memory with a server UID")
 
 	_, err = db.Write.Exec(`DELETE FROM chats WHERE id = 'c'`)
 	require.NoError(t, err)
@@ -517,7 +514,7 @@ func TestOpenRefusesANewerFile(t *testing.T) {
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed app.db has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "da8f9077017acb62bee623ae84c9cdd69fa79a127adf287ddf34d3bd11d45398",
+	"0001_init.sql": "064a4b39ca607af80d269bc2987ebc7b00744c071b29af171f7732a1d8ce3133",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {
