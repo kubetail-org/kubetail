@@ -15,14 +15,20 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
-const { useQueryMock, useMutationMock, reexecute, mutations, sources } = vi.hoisted(() => ({
+const { useQueryMock, useMutationMock, uncachedQueryMock, reexecute, mutations, sources } = vi.hoisted(() => ({
+  uncachedQueryMock: vi.fn(),
   useQueryMock: vi.fn(),
   useMutationMock: vi.fn(),
   reexecute: vi.fn(),
   mutations: {} as Record<string, Mock<(variables: unknown) => Promise<unknown>>>,
   sources: [] as string[],
 }));
-vi.mock('urql', () => ({ useQuery: useQueryMock, useMutation: useMutationMock }));
+// The client sends a mutation through the same mutations table, by document.
+const client = {
+  mutation: (doc: string, variables: unknown) => ({ toPromise: () => mutations[doc](variables) }),
+};
+vi.mock('urql', () => ({ useQuery: useQueryMock, useMutation: useMutationMock, useClient: () => client }));
+vi.mock('@/lib/graphql/uncached-query', () => ({ uncachedQuery: uncachedQueryMock }));
 // Each document is its name, so the mock can tell the mutations apart; its
 // source is kept for the test to read.
 vi.mock('@/gql', () => ({
@@ -32,11 +38,11 @@ vi.mock('@/gql', () => ({
   },
 }));
 
-const { useEnvVars } = await import('./env-vars');
+const { useEnvVarImport, useEnvVars } = await import('./env-vars');
 
 const listed = [
-  { name: 'HELM_NAMESPACE', value: 'apps', target: 'Both', refusal: null },
-  { name: 'LD_PRELOAD', value: '/x', target: 'Sandbox', refusal: 'LD_PRELOAD changes how a program starts.' },
+  { name: 'HELM_NAMESPACE', target: 'Both', refusal: null },
+  { name: 'LD_PRELOAD', target: 'Sandbox', refusal: 'LD_PRELOAD changes how a program starts.' },
 ];
 
 beforeEach(() => {
@@ -48,6 +54,7 @@ beforeEach(() => {
   ]);
   mutations.EnvVarSet = vi.fn();
   mutations.EnvVarRemove = vi.fn();
+  mutations.EnvVarsImport = vi.fn();
   useMutationMock.mockImplementation((doc: string) => [{}, mutations[doc]]);
 });
 
@@ -60,14 +67,25 @@ describe('useEnvVars', () => {
     );
   });
 
-  it('asks one query, the list with each target and refusal', () => {
+  it('asks one query, the list with each target, refusal and last write', () => {
     renderHook(() => useEnvVars(null));
     expect(useQueryMock).toHaveBeenCalledWith(expect.objectContaining({ variables: { clusterID: null } }));
-    const queries = sources.filter((s) => s.trim().startsWith('query'));
+    const queries = sources.filter((s) => s.trim().startsWith('query EnvVarsGet'));
     expect(queries).toHaveLength(1);
     expect(queries[0].replaceAll(/\s+/g, ' ')).toContain(
-      'envVarsGet(clusterID: $clusterID) { name value target refusal }',
+      'envVarsGet(clusterID: $clusterID) { name target refusal updatedAt }',
     );
+  });
+
+  // useMutation's state keeps the variables it last sent, the value among them.
+  it('sends a set through the client, never useMutation', async () => {
+    mutations.EnvVarSet.mockResolvedValue({ data: { envVarSet: [] } });
+    const { result } = renderHook(() => useEnvVars('prod'));
+    await act(async () => {
+      await result.current.set('VAULT_TOKEN', 'hvs.opaque', 'Sandbox');
+    });
+    expect(mutations.EnvVarSet).toHaveBeenCalledOnce();
+    expect(useMutationMock).not.toHaveBeenCalledWith('EnvVarSet');
   });
 
   it('sets a variable, in flight until it answers, then asks for the list again', async () => {
@@ -185,5 +203,115 @@ describe('useEnvVars', () => {
     renderHook(() => useEnvVars('prod'));
     window.dispatchEvent(new Event('focus'));
     expect(reexecute).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+  });
+
+  it('reloads by asking for the list again', () => {
+    const { result } = renderHook(() => useEnvVars(null));
+    result.current.reload();
+    expect(reexecute).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+  });
+});
+
+describe('useEnvVarImport', () => {
+  const offered = [{ name: 'EDITOR' }];
+
+  beforeEach(() => {
+    useQueryMock.mockReturnValue([{ fetching: false, data: { envVarShellCandidatesGet: offered } }, reexecute]);
+  });
+
+  it('asks the shell afresh each time it mounts', () => {
+    const { result } = renderHook(() => useEnvVarImport());
+    expect(result.current.candidates).toEqual(offered);
+    expect(useQueryMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        query: 'EnvVarShellCandidatesGet',
+        requestPolicy: 'network-only',
+        // Refreshed by an import sent from another opening, whose answer is EnvVars.
+        context: { additionalTypenames: ['EnvVar'] },
+      }),
+    );
+  });
+
+  it("answers why the shell's variables could not be read", () => {
+    useQueryMock.mockReturnValue([
+      { fetching: false, error: { graphQLErrors: [{ message: 'Your shell did not answer: timeout.' }] } },
+      reexecute,
+    ]);
+    const { result } = renderHook(() => useEnvVarImport());
+    expect(result.current.candidates).toBeUndefined();
+    expect(result.current.loadError).toBe('Your shell did not answer: timeout.');
+  });
+
+  it('imports the names picked, in flight until it answers, and answers a refusal', async () => {
+    let answer!: (value: unknown) => void;
+    mutations.EnvVarsImport.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const { result } = renderHook(() => useEnvVarImport());
+
+    let refusal: Promise<string | null>;
+    act(() => {
+      refusal = result.current.importNames(['EDITOR']);
+    });
+    expect(mutations.EnvVarsImport).toHaveBeenCalledWith({ names: ['EDITOR'] });
+    expect(result.current.importing).toBe(true);
+    expect(useQueryMock).toHaveBeenLastCalledWith(expect.objectContaining({ pause: true }));
+
+    await act(async () => answer({ error: { graphQLErrors: [{ message: 'The list holds at most 100 variables.' }] } }));
+    await expect(refusal!).resolves.toBe('The list holds at most 100 variables.');
+    expect(result.current.importing).toBe(false);
+  });
+
+  it('takes an import whose list could not be read back', async () => {
+    mutations.EnvVarsImport.mockResolvedValue({
+      error: {
+        graphQLErrors: [
+          { message: 'The variables were imported, but…', extensions: { code: 'KUBETAIL_SAVED_UNREAD' } },
+        ],
+      },
+    });
+    const { result } = renderHook(() => useEnvVarImport());
+    let refusal: string | null = 'unset';
+    await act(async () => {
+      refusal = await result.current.importNames(['EDITOR']);
+    });
+    expect(refusal).toBeNull();
+  });
+});
+
+describe('readValue', () => {
+  it("reads a scope's value through the uncached query, and says when it is not set", async () => {
+    uncachedQueryMock.mockResolvedValueOnce({ data: { envVarValueGet: 'apps' } });
+    const { result } = renderHook(() => useEnvVars('prod'));
+    await expect(result.current.readValue('HELM_NAMESPACE')).resolves.toEqual({ value: 'apps' });
+    expect(uncachedQueryMock).toHaveBeenCalledWith('EnvVarValueGet', { clusterID: 'prod', name: 'HELM_NAMESPACE' });
+
+    uncachedQueryMock.mockResolvedValueOnce({ data: { envVarValueGet: null } });
+    await expect(result.current.readValue('GONE')).resolves.toEqual({ error: 'That variable is not set.' });
+  });
+
+  it("reads a shell value through the uncached query, and answers the shell's refusal", async () => {
+    uncachedQueryMock.mockResolvedValueOnce({ data: { envVarShellValueGet: 'vi' } });
+    const { result } = renderHook(() => useEnvVarImport());
+    await expect(result.current.readValue('EDITOR')).resolves.toEqual({ value: 'vi' });
+    expect(uncachedQueryMock).toHaveBeenCalledWith('EnvVarShellValueGet', { name: 'EDITOR' });
+
+    uncachedQueryMock.mockResolvedValueOnce({ data: { envVarShellValueGet: null } });
+    await expect(result.current.readValue('EDITOR')).resolves.toEqual({
+      error: 'Your shell no longer offers that variable.',
+    });
+    uncachedQueryMock.mockResolvedValueOnce({
+      error: { graphQLErrors: [{ message: 'Your shell did not answer: timeout.' }] },
+    });
+    await expect(result.current.readValue('EDITOR')).resolves.toEqual({ error: 'Your shell did not answer: timeout.' });
+  });
+
+  it('asks no list for a value', () => {
+    const lists = sources.filter((s) => /query EnvVar(sGet|ShellCandidatesGet)\b/.test(s));
+    expect(lists).toHaveLength(2);
+    for (const list of lists) expect(list).not.toMatch(/\bvalue\b/);
   });
 });

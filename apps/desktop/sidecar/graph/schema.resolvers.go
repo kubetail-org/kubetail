@@ -665,6 +665,18 @@ func (r *mutationResolver) EnvVarSet(ctx context.Context, clusterID *apimeta.Clu
 	return r.envVars(ctx, v.ClusterID)
 }
 
+// EnvVarsImport is the resolver for the envVarsImport field.
+func (r *mutationResolver) EnvVarsImport(ctx context.Context, names []string) ([]*envvars.Var, error) {
+	if err := r.EnvVars.Import(ctx, names); err != nil {
+		return nil, envVarErr(err)
+	}
+	vars, err := r.envVars(ctx, "")
+	if err != nil {
+		return nil, savedUnread("The variables were imported", err)
+	}
+	return vars, nil
+}
+
 // EnvVarRemove is the resolver for the envVarRemove field.
 func (r *mutationResolver) EnvVarRemove(ctx context.Context, clusterID *apimeta.ClusterID, name string) ([]*envvars.Var, error) {
 	if err := r.EnvVars.Remove(ctx, scopeOf(clusterID), name); err != nil {
@@ -1056,6 +1068,31 @@ func (r *queryResolver) SandboxPathFaultGet(ctx context.Context) (*string, error
 // EnvVarsGet is the resolver for the envVarsGet field.
 func (r *queryResolver) EnvVarsGet(ctx context.Context, clusterID *apimeta.ClusterID) ([]*envvars.Var, error) {
 	return r.envVars(ctx, scopeOf(clusterID))
+}
+
+// EnvVarValueGet is the resolver for the envVarValueGet field.
+func (r *queryResolver) EnvVarValueGet(ctx context.Context, clusterID *apimeta.ClusterID, name string) (*string, error) {
+	value, err := r.EnvVars.Value(ctx, scopeOf(clusterID), name)
+	return envVarValue(value, err, envvars.ErrNotSet)
+}
+
+// EnvVarShellCandidatesGet is the resolver for the envVarShellCandidatesGet field.
+func (r *queryResolver) EnvVarShellCandidatesGet(ctx context.Context) ([]*model.EnvVarShellCandidate, error) {
+	vars, err := r.EnvVars.ShellCandidates(ctx)
+	if err != nil {
+		return nil, envVarErr(err)
+	}
+	out := make([]*model.EnvVarShellCandidate, len(vars))
+	for i, v := range vars {
+		out[i] = &model.EnvVarShellCandidate{Name: v.Name}
+	}
+	return out, nil
+}
+
+// EnvVarShellValueGet is the resolver for the envVarShellValueGet field.
+func (r *queryResolver) EnvVarShellValueGet(ctx context.Context, name string) (*string, error) {
+	value, err := r.EnvVars.ShellValue(ctx, name)
+	return envVarValue(value, err, envvars.ErrNotOffered)
 }
 
 // CustomInstructionsGet is the resolver for the customInstructionsGet field.

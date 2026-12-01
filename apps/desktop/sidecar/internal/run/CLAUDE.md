@@ -11,9 +11,14 @@ and Linux; never on Windows). Its `Env` is set process-wide on macOS, so the con
 opener resolves `open` against it too; its `Keys` are never set on the process. The shell is the
 account record's (`accountShell`), never `$SHELL`. The environment is scrubbed and `PATH` starts at
 `DefaultPath`. **`loginshell.In`** (`sandboxed.go`) is the one place its sandbox policy is built; a
-failed start is a `Fault`, so it never runs unconfined where a sandbox exists. → [ADR: the login
+failed start is a `Fault`, so it never runs unconfined where a sandbox exists. `app`'s `shellStart`
+is the one caller for a read whose answer leaves the sandbox: no home, or a denied-always list
+not built in time, starts no shell. → [ADR: the login
 shell runs in the sandbox](../../../docs/adr/2026-10-04-the-login-shell-runs-in-the-sandbox.md),
 [security record](../../../docs/security/2026-10-04-the-login-shell-in-the-sandbox.md).
+**`Environ`** is the one read of the whole environment, for *Import from shell* alone: `env -0`
+between markers, never logged, never set on the process, and in the sandbox only →
+[record](../../../docs/security/2026-12-01-variables-imported-from-the-login-shell.md).
 
 **The allowlist (`imported`) is the security boundary**; adding a row is a security change, since
 credential plugins inherit it. No wildcards, no secrets (`TestImportedIsExactlyTheAllowlist`).
@@ -79,7 +84,8 @@ Settings draws**, built in the same pass, never from a second list, less what co
 (`enforced`); `Files` keeps those, since the grant checks cache it. Whoever drops Kubetail's
 directories from `Files` with `Outside` drops them from `Reads` too. `FixedMount(p)` is what no
 grant may name. A stalled mount can hang building a probe's policy or a command: both are
-`bounded`, a direct `System` or `Never` is not. A test that strands one waits on `boundedCalls`.
+`bounded`, as `loginshell`'s lookup of the shell is; a direct `System` or `Never` is not. A test
+that strands one waits on `boundedCalls`.
 → [ADR: the sandbox's zones are Kubetail's
 lists](../../../docs/adr/2026-10-02-the-sandboxs-zones-are-kubetails-lists.md),
 [path grants](../../../docs/security/2026-10-04-path-grants.md).

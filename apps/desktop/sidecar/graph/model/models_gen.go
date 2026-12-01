@@ -41,6 +41,12 @@ type ClusterPermissions struct {
 	Incomplete bool `json:"incomplete"`
 }
 
+// A variable the user's login shell exports that `envVarsImport` may add, by name: `envVarShellValueGet` reads its value.
+type EnvVarShellCandidate struct {
+	// The variable's name. User text: draw it through VisibleText.
+	Name string `json:"name"`
+}
+
 // The page's place in the window, each a page cursor to pass back as `cursor`, null where there is
 // none. A page cursor is an opaque string that holds everything the next page needs, and it never
 // expires. `prev` goes on toward older lines and `next` toward newer; `follow` polls a live window's

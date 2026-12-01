@@ -19,6 +19,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
@@ -35,9 +36,11 @@ func vars(ctx context.Context, st stmts, id stmtID, args ...any) ([]Var, error) 
 	out := []Var{}
 	for rows.Next() {
 		var v Var
-		if err := rows.Scan(&v.ClusterID, &v.Name, &v.Value, &v.Target); err != nil {
+		var updatedAt int64
+		if err := rows.Scan(&v.ClusterID, &v.Name, &v.Value, &v.Target, &updatedAt); err != nil {
 			return nil, fmt.Errorf("scan variable: %w", err)
 		}
+		v.UpdatedAt = time.UnixMilli(updatedAt).UTC()
 		if err := Check(v.Name, v.Value, v.Target); err != nil {
 			v.Refusal = err.Error()
 		}
@@ -58,6 +61,19 @@ func checkCluster(ctx context.Context, st stmts, cluster apimeta.ClusterID) erro
 		return fmt.Errorf("select cluster: %w", err)
 	}
 	return nil
+}
+
+// holds is whether v's scope has a variable of v's name.
+func holds(ctx context.Context, st stmts, v Var) (bool, error) {
+	var one int
+	err := st.QueryRow(ctx, stmtSelectHeld, v.ClusterID, v.Name).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("select variable: %w", err)
+	}
+	return true, nil
 }
 
 // insert adds v at the end of its scope, false when the scope already holds

@@ -537,7 +537,11 @@ type ComplexityRoot struct {
 		Name      func(childComplexity int) int
 		Refusal   func(childComplexity int) int
 		Target    func(childComplexity int) int
-		Value     func(childComplexity int) int
+		UpdatedAt func(childComplexity int) int
+	}
+
+	EnvVarShellCandidate struct {
+		Name func(childComplexity int) int
 	}
 
 	Event struct {
@@ -897,6 +901,7 @@ type ComplexityRoot struct {
 		CustomInstructionsSet           func(childComplexity int, clusterID *apimeta.ClusterID, text string) int
 		EnvVarRemove                    func(childComplexity int, clusterID *apimeta.ClusterID, name string) int
 		EnvVarSet                       func(childComplexity int, clusterID *apimeta.ClusterID, name string, value string, target envvars.Target) int
+		EnvVarsImport                   func(childComplexity int, names []string) int
 		FolderGrant                     func(childComplexity int, chatID *apimeta.ChatID, path string, write bool, duration model.GrantDuration) int
 		FolderRevoke                    func(childComplexity int, chatID *apimeta.ChatID, id string, duration model.GrantDuration) int
 		GitHubConnect                   func(childComplexity int) int
@@ -1012,17 +1017,20 @@ type ComplexityRoot struct {
 	}
 
 	Query struct {
-		ChatPermissionRulesGet func(childComplexity int, chatID apimeta.ChatID) int
-		CustomInstructionsGet  func(childComplexity int, clusterID *apimeta.ClusterID) int
-		EnvVarsGet             func(childComplexity int, clusterID *apimeta.ClusterID) int
-		LogsFetch              func(childComplexity int, id apimeta.ClusterID, request model.LogsFetchInput) int
-		MonitorSignalList      func(childComplexity int) int
-		PermissionRuleList     func(childComplexity int, clusterID apimeta.ClusterID) int
-		PermissionSettingsGet  func(childComplexity int) int
-		SandboxCloudAccessGet  func(childComplexity int) int
-		SandboxPathFaultGet    func(childComplexity int) int
-		SandboxPathGet         func(childComplexity int) int
-		SandboxStateGet        func(childComplexity int) int
+		ChatPermissionRulesGet   func(childComplexity int, chatID apimeta.ChatID) int
+		CustomInstructionsGet    func(childComplexity int, clusterID *apimeta.ClusterID) int
+		EnvVarShellCandidatesGet func(childComplexity int) int
+		EnvVarShellValueGet      func(childComplexity int, name string) int
+		EnvVarValueGet           func(childComplexity int, clusterID *apimeta.ClusterID, name string) int
+		EnvVarsGet               func(childComplexity int, clusterID *apimeta.ClusterID) int
+		LogsFetch                func(childComplexity int, id apimeta.ClusterID, request model.LogsFetchInput) int
+		MonitorSignalList        func(childComplexity int) int
+		PermissionRuleList       func(childComplexity int, clusterID apimeta.ClusterID) int
+		PermissionSettingsGet    func(childComplexity int) int
+		SandboxCloudAccessGet    func(childComplexity int) int
+		SandboxPathFaultGet      func(childComplexity int) int
+		SandboxPathGet           func(childComplexity int) int
+		SandboxStateGet          func(childComplexity int) int
 	}
 
 	ReadAction struct {
@@ -1383,6 +1391,7 @@ type MutationResolver interface {
 	SandboxExecutableRegister(ctx context.Context, name string, invocation *string) ([]*model.SandboxExecutable, error)
 	SandboxExecutableRemove(ctx context.Context, name string) ([]*model.SandboxExecutable, error)
 	EnvVarSet(ctx context.Context, clusterID *apimeta.ClusterID, name string, value string, target envvars.Target) ([]*envvars.Var, error)
+	EnvVarsImport(ctx context.Context, names []string) ([]*envvars.Var, error)
 	EnvVarRemove(ctx context.Context, clusterID *apimeta.ClusterID, name string) ([]*envvars.Var, error)
 	MonitorTargetEnabledSet(ctx context.Context, id monitor.MonitorTargetID, enabled bool) (*monitor.MonitorTarget, error)
 	IncidentTriage(ctx context.Context, id monitor.IncidentID, providerID string, modelID string, effort *string, always *bool) (*monitor.Incident, error)
@@ -1440,6 +1449,9 @@ type QueryResolver interface {
 	SandboxPathGet(ctx context.Context) (*model.SandboxPath, error)
 	SandboxPathFaultGet(ctx context.Context) (*string, error)
 	EnvVarsGet(ctx context.Context, clusterID *apimeta.ClusterID) ([]*envvars.Var, error)
+	EnvVarValueGet(ctx context.Context, clusterID *apimeta.ClusterID, name string) (*string, error)
+	EnvVarShellCandidatesGet(ctx context.Context) ([]*model.EnvVarShellCandidate, error)
+	EnvVarShellValueGet(ctx context.Context, name string) (*string, error)
 	CustomInstructionsGet(ctx context.Context, clusterID *apimeta.ClusterID) (string, error)
 	MonitorSignalList(ctx context.Context) ([]*monitor.MonitorSignal, error)
 	PermissionSettingsGet(ctx context.Context) (*model.PermissionSettings, error)
@@ -3304,12 +3316,19 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.EnvVar.Target(childComplexity), true
-	case "EnvVar.value":
-		if e.ComplexityRoot.EnvVar.Value == nil {
+	case "EnvVar.updatedAt":
+		if e.ComplexityRoot.EnvVar.UpdatedAt == nil {
 			break
 		}
 
-		return e.ComplexityRoot.EnvVar.Value(childComplexity), true
+		return e.ComplexityRoot.EnvVar.UpdatedAt(childComplexity), true
+
+	case "EnvVarShellCandidate.name":
+		if e.ComplexityRoot.EnvVarShellCandidate.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EnvVarShellCandidate.Name(childComplexity), true
 
 	case "Event.category":
 		if e.ComplexityRoot.Event.Category == nil {
@@ -4855,6 +4874,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.EnvVarSet(childComplexity, args["clusterID"].(*apimeta.ClusterID), args["name"].(string), args["value"].(string), args["target"].(envvars.Target)), true
+	case "Mutation.envVarsImport":
+		if e.ComplexityRoot.Mutation.EnvVarsImport == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_envVarsImport_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.EnvVarsImport(childComplexity, args["names"].([]string)), true
 	case "Mutation.folderGrant":
 		if e.ComplexityRoot.Mutation.FolderGrant == nil {
 			break
@@ -5532,6 +5562,34 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.CustomInstructionsGet(childComplexity, args["clusterID"].(*apimeta.ClusterID)), true
+	case "Query.envVarShellCandidatesGet":
+		if e.ComplexityRoot.Query.EnvVarShellCandidatesGet == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.EnvVarShellCandidatesGet(childComplexity), true
+	case "Query.envVarShellValueGet":
+		if e.ComplexityRoot.Query.EnvVarShellValueGet == nil {
+			break
+		}
+
+		args, err := ec.field_Query_envVarShellValueGet_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.EnvVarShellValueGet(childComplexity, args["name"].(string)), true
+	case "Query.envVarValueGet":
+		if e.ComplexityRoot.Query.EnvVarValueGet == nil {
+			break
+		}
+
+		args, err := ec.field_Query_envVarValueGet_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.EnvVarValueGet(childComplexity, args["clusterID"].(*apimeta.ClusterID), args["name"].(string)), true
 	case "Query.envVarsGet":
 		if e.ComplexityRoot.Query.EnvVarsGet == nil {
 			break
@@ -7607,14 +7665,22 @@ func (ec *executionContext) childFields_EnvVar(ctx context.Context, field graphq
 		return ec.fieldContext_EnvVar_clusterID(ctx, field)
 	case "name":
 		return ec.fieldContext_EnvVar_name(ctx, field)
-	case "value":
-		return ec.fieldContext_EnvVar_value(ctx, field)
 	case "target":
 		return ec.fieldContext_EnvVar_target(ctx, field)
+	case "updatedAt":
+		return ec.fieldContext_EnvVar_updatedAt(ctx, field)
 	case "refusal":
 		return ec.fieldContext_EnvVar_refusal(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type EnvVar", field.Name)
+}
+
+func (ec *executionContext) childFields_EnvVarShellCandidate(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "name":
+		return ec.fieldContext_EnvVarShellCandidate_name(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type EnvVarShellCandidate", field.Name)
 }
 
 func (ec *executionContext) childFields_Event(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -9565,6 +9631,20 @@ func (ec *executionContext) field_Mutation_envVarSet_args(ctx context.Context, r
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_envVarsImport_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "names",
+		func(ctx context.Context, v any) ([]string, error) {
+			return ec.unmarshalNString2ᚕstringᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["names"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_folderGrant_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -10174,6 +10254,42 @@ func (ec *executionContext) field_Query_customInstructionsGet_args(ctx context.C
 		return nil, err
 	}
 	args["clusterID"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_envVarShellValueGet_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "name",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["name"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_envVarValueGet_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "clusterID",
+		func(ctx context.Context, v any) (*apimeta.ClusterID, error) {
+			return ec.unmarshalOClusterID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋlibᚋapimetaᚐClusterID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["clusterID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "name",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["name"] = arg1
 	return args, nil
 }
 
@@ -17712,29 +17828,6 @@ func (ec *executionContext) fieldContext_EnvVar_name(_ context.Context, field gr
 	return graphql.NewScalarFieldContext("EnvVar", field, false, false, "String")
 }
 
-func (ec *executionContext) _EnvVar_value(ctx context.Context, field graphql.CollectedField, obj *envvars.Var) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_EnvVar_value(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Value, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNString2string(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_EnvVar_value(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("EnvVar", field, false, false, "String")
-}
-
 func (ec *executionContext) _EnvVar_target(ctx context.Context, field graphql.CollectedField, obj *envvars.Var) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -17758,6 +17851,29 @@ func (ec *executionContext) fieldContext_EnvVar_target(_ context.Context, field 
 	return graphql.NewScalarFieldContext("EnvVar", field, false, false, "EnvVarTarget")
 }
 
+func (ec *executionContext) _EnvVar_updatedAt(ctx context.Context, field graphql.CollectedField, obj *envvars.Var) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EnvVar_updatedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UpdatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EnvVar_updatedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EnvVar", field, false, false, "Time")
+}
+
 func (ec *executionContext) _EnvVar_refusal(ctx context.Context, field graphql.CollectedField, obj *envvars.Var) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -17779,6 +17895,29 @@ func (ec *executionContext) _EnvVar_refusal(ctx context.Context, field graphql.C
 }
 func (ec *executionContext) fieldContext_EnvVar_refusal(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("EnvVar", field, true, true, "String")
+}
+
+func (ec *executionContext) _EnvVarShellCandidate_name(ctx context.Context, field graphql.CollectedField, obj *model.EnvVarShellCandidate) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EnvVarShellCandidate_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EnvVarShellCandidate_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EnvVarShellCandidate", field, false, false, "String")
 }
 
 func (ec *executionContext) _Event_id(ctx context.Context, field graphql.CollectedField, obj *cluster.Event) (ret graphql.Marshaler) {
@@ -24102,6 +24241,50 @@ func (ec *executionContext) fieldContext_Mutation_envVarSet(ctx context.Context,
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_envVarsImport(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_envVarsImport(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().EnvVarsImport(ctx, fc.Args["names"].([]string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*envvars.Var) graphql.Marshaler {
+			return ec.marshalNEnvVar2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋenvvarsᚐVarᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_envVarsImport(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_EnvVar(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_envVarsImport_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_envVarRemove(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -26638,6 +26821,126 @@ func (ec *executionContext) fieldContext_Query_envVarsGet(ctx context.Context, f
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Query_envVarsGet_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_envVarValueGet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_envVarValueGet(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().EnvVarValueGet(ctx, fc.Args["clusterID"].(*apimeta.ClusterID), fc.Args["name"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Query_envVarValueGet(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_envVarValueGet_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_envVarShellCandidatesGet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_envVarShellCandidatesGet(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().EnvVarShellCandidatesGet(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.EnvVarShellCandidate) graphql.Marshaler {
+			return ec.marshalNEnvVarShellCandidate2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐEnvVarShellCandidateᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_envVarShellCandidatesGet(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_EnvVarShellCandidate(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_envVarShellValueGet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_envVarShellValueGet(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().EnvVarShellValueGet(ctx, fc.Args["name"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Query_envVarShellValueGet(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_envVarShellValueGet_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -36097,13 +36400,13 @@ func (ec *executionContext) _EnvVar(ctx context.Context, sel ast.SelectionSet, o
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
-		case "value":
-			out.Values[i] = ec._EnvVar_value(ctx, field, obj)
+		case "target":
+			out.Values[i] = ec._EnvVar_target(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
-		case "target":
-			out.Values[i] = ec._EnvVar_target(ctx, field, obj)
+		case "updatedAt":
+			out.Values[i] = ec._EnvVar_updatedAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
@@ -36113,6 +36416,39 @@ func (ec *executionContext) _EnvVar(ctx context.Context, sel ast.SelectionSet, o
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._EnvVar_refusal(ctx, field, obj)
 				})
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var envVarShellCandidateImplementors = []string{"EnvVarShellCandidate"}
+
+func (ec *executionContext) _EnvVarShellCandidate(ctx context.Context, sel ast.SelectionSet, obj *model.EnvVarShellCandidate) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, envVarShellCandidateImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("EnvVarShellCandidate")
+		case "name":
+			out.Values[i] = ec._EnvVarShellCandidate_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -38554,6 +38890,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "envVarsImport":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_envVarsImport(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "envVarRemove":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_envVarRemove(ctx, field)
@@ -39372,6 +39715,24 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				true, true,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_envVarsGet(ctx, field)
+				})
+		case "envVarValueGet":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_envVarValueGet(ctx, field)
+				})
+		case "envVarShellCandidatesGet":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_envVarShellCandidatesGet(ctx, field)
+				})
+		case "envVarShellValueGet":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_envVarShellValueGet(ctx, field)
 				})
 		case "customInstructionsGet":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
@@ -41952,6 +42313,30 @@ func (ec *executionContext) marshalNEnvVar2ᚖgithubᚗcomᚋkubetailᚑorgᚋku
 		return graphql.Null
 	}
 	return ec._EnvVar(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNEnvVarShellCandidate2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐEnvVarShellCandidateᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.EnvVarShellCandidate) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNEnvVarShellCandidate2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐEnvVarShellCandidate(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNEnvVarShellCandidate2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐEnvVarShellCandidate(ctx context.Context, sel ast.SelectionSet, v *model.EnvVarShellCandidate) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "EnvVarShellCandidate!")
+		return graphql.Null
+	}
+	return ec._EnvVarShellCandidate(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalNEnvVarTarget2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋenvvarsᚐTarget(ctx context.Context, v any) (envvars.Target, error) {

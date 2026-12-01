@@ -14,16 +14,18 @@
 
 // The Settings dialog's Environment tab: the variables the user gives their
 // commands, for every cluster or one, each reaching commands in the sandbox,
-// outside it, or both. A name and a value are the user's text, drawn through
-// VisibleText.
+// outside it, or both. A name is the user's text, drawn through VisibleText;
+// a value is masked until shown (MaskedValue), and shown in the form that edits it.
 import { Button } from '@kubetail/ui/elements/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@kubetail/ui/elements/select';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
+import { MaskedValue, UNREADABLE } from '@/components/primitives/masked-value';
 import { Input, Textarea } from '@/components/primitives/text-entry';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { EVERY, useScope } from '@/lib/cluster-scope';
 import { type EnvVar, type EnvVars, type EnvVarTarget, useEnvVars } from '@/lib/env-vars';
+import { errorMessage, reportError } from '@/lib/error-bus';
 
 import { Intro } from './group';
 import { ScopePicker } from './scope-picker';
@@ -68,13 +70,14 @@ function Variables({ env }: { env: EnvVars }) {
       <ul className="divide-y" aria-label="Variables">
         {env.vars?.map((v) =>
           form === v.name ? (
-            // Keyed on what it holds, so a change from another window reopens the form with it.
-            <li key={`${v.name}=${v.value} ${v.target}`} className="py-1.5">
+            // Keyed on its last write, so a change from another window, of the value
+            // alone too, reopens the form with the value read again.
+            <li key={`${v.name} ${v.updatedAt}`} className="py-1.5">
               <VariableForm env={env} variable={v} onDone={close} />
             </li>
           ) : (
             <li key={v.name} className="flex items-center gap-2 py-1.5 text-xs">
-              <VariableText variable={v} />
+              <VariableText env={env} variable={v} />
               {/* Held while a form is open, so switching forms drops nothing typed. */}
               <Button
                 size="sm"
@@ -110,13 +113,14 @@ function Variables({ env }: { env: EnvVars }) {
   );
 }
 
-function VariableText({ variable: v }: { variable: EnvVar }) {
+function VariableText({ env, variable: v }: { env: EnvVars; variable: EnvVar }) {
   return (
     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
       <span className="font-mono break-all whitespace-pre-wrap">
         <VisibleText text={v.name} trailing="end" />
         <span className="text-muted-foreground">=</span>
-        <VisibleText text={v.value} trailing="edges" />
+        {/* Keyed on its last write, so a value changed elsewhere is dropped, not shown stale. */}
+        <MaskedValue key={v.updatedAt} name={v.name} read={() => env.readValue(v.name)} />
       </span>
       {v.refusal ? (
         <span className="text-destructive">
@@ -130,7 +134,8 @@ function VariableText({ variable: v }: { variable: EnvVar }) {
 }
 
 // The form a variable is added or edited in; an edit keeps its name, and an add
-// takes no listed one, since a set changes a listed name in place.
+// takes no listed one, since a set changes a listed name in place. An edit reads
+// the value when it opens, since no list carries one.
 function VariableForm({
   env,
   variable,
@@ -142,12 +147,37 @@ function VariableForm({
   onDone: () => void;
 }) {
   const [name, setName] = useState(variable?.name ?? '');
-  const [value, setValue] = useState(variable?.value ?? '');
+  // Null while an edit's value is read.
+  const [value, setValue] = useState<string | null>(variable ? null : '');
+  const [readError, setReadError] = useState<string | null>(null);
   const [target, setTarget] = useState<EnvVarTarget>(variable?.target ?? 'Both');
   const [refusal, setRefusal] = useState<string | null>(null);
   const listed = variable === undefined && env.vars?.some((v) => v.name === name);
 
+  const { readValue } = env;
+  const editing = variable?.name;
+  useEffect(() => {
+    if (editing === undefined) return undefined;
+    let current = true;
+    void (async () => {
+      try {
+        const read = await readValue(editing);
+        if (!current) return;
+        if ('value' in read) setValue(read.value);
+        else setReadError(read.error);
+      } catch (err) {
+        reportError({ source: 'render', message: errorMessage(err), cause: err });
+        if (current) setReadError(UNREADABLE);
+      }
+    })();
+    return () => {
+      current = false;
+    };
+  }, [readValue, editing]);
+
   const save = async () => {
+    /* v8 ignore next -- Save is disabled until the value is read */
+    if (value === null) return;
     const refused = await env.set(name, value, target);
     if (refused === null) onDone();
     else setRefusal(refused);
@@ -170,7 +200,8 @@ function VariableForm({
           className="min-h-8 min-w-48 flex-1 font-mono text-xs"
           rows={1}
           placeholder="value"
-          value={value}
+          value={value ?? ''}
+          disabled={value === null}
           onChange={(e) => setValue(e.target.value)}
         />
         <Select value={target} onValueChange={(next) => setTarget(next as EnvVarTarget)}>
@@ -185,7 +216,12 @@ function VariableForm({
             ))}
           </SelectContent>
         </Select>
-        <Button size="sm" variant="outline" disabled={env.changing || name === '' || listed} onClick={save}>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={env.changing || name === '' || listed || value === null}
+          onClick={save}
+        >
           Save
         </Button>
         {/* Held while a save is in flight, since its answer closes the form. */}
@@ -199,6 +235,11 @@ function VariableForm({
       {listed && (
         <p className="text-xs text-destructive">
           <VisibleText text={name} trailing="end" /> is already listed. Edit it instead.
+        </p>
+      )}
+      {readError && (
+        <p className="text-xs text-destructive">
+          <VisibleText text={readError} />
         </p>
       )}
       {refusal && (

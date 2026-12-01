@@ -77,6 +77,20 @@ describe('createGraphqlClient', () => {
     );
   });
 
+  it("keeps a query's answer, a network-only one's too, and without `cached` keeps none", async () => {
+    invokeMock.mockResolvedValue({ status: 200, body: '{"data":{"ping":"pong"}}' });
+    const cached = createGraphqlClient();
+    await cached.query('{ ping }', {}, { requestPolicy: 'network-only' }).toPromise();
+    await cached.query('{ ping }', {}, { requestPolicy: 'cache-only' }).toPromise();
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+
+    const uncached = createGraphqlClient({ cached: false });
+    await uncached.query('{ ping }', {}).toPromise();
+    const again = await uncached.query('{ ping }', {}, { requestPolicy: 'cache-first' }).toPromise();
+    expect(again.data).toEqual({ ping: 'pong' });
+    expect(invokeMock).toHaveBeenCalledTimes(3);
+  });
+
   it('retries a query that fails with a network error, then succeeds', async () => {
     vi.useFakeTimers();
     invokeMock

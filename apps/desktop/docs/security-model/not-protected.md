@@ -117,6 +117,8 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [CMD-87](commands.md#cmd-87), By decision. A background command's output file is raw on disk and redacted when `Read` opens it.
 - [CMD-88](commands.md#cmd-88), By decision. A sandboxed command ends with the sidecar however it dies, through the lifeline its forwarder watches. Residual: On macOS a process that left the run's group survives the lifeline too.
 - [CMD-89](commands.md#cmd-89), residual. A default set outside opens every new chat; each command there still asks.
+- [CMD-91](commands.md#cmd-91), residual. A credential is offered and, once ticked, written: the user decides what a command may have. None is ticked by default. The webview masks every value until the user shows it, which hides it from the screen alone.
+- [CMD-92](commands.md#cmd-92), residual. A dropped value stays in the webview's memory until the engine reuses it: JavaScript cannot erase a string.
 
 ## Sign-in, connectors and stored credentials
 

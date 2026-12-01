@@ -57,7 +57,7 @@ func TestEveryQueryFieldHasACaller(t *testing.T) {
 		}
 	}
 	slices.Sort(got)
-	want := []string{"chatPermissionRulesGet", "customInstructionsGet", "envVarsGet", "logsFetch", "monitorSignalList", "permissionRuleList", "permissionSettingsGet", "sandboxCloudAccessGet", "sandboxPathFaultGet", "sandboxPathGet", "sandboxStateGet"}
+	want := []string{"chatPermissionRulesGet", "customInstructionsGet", "envVarShellCandidatesGet", "envVarShellValueGet", "envVarValueGet", "envVarsGet", "logsFetch", "monitorSignalList", "permissionRuleList", "permissionSettingsGet", "sandboxCloudAccessGet", "sandboxPathFaultGet", "sandboxPathGet", "sandboxStateGet"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("Query fields = %v, want %v", got, want)
 	}
@@ -99,5 +99,49 @@ func TestQueryResultTypesAreNamedForTheirContract(t *testing.T) {
 	}
 	if got := results["sandboxStateGet"]; got != "SandboxState" {
 		t.Errorf("sandboxStateGet returns %s, want SandboxState", got)
+	}
+}
+
+// No list of variables carries a value: the webview reads one at a time
+// (envVarValueGet, envVarShellValueGet), only to show it.
+func TestNoVariableListCarriesAValue(t *testing.T) {
+	lists := 0
+	for _, f := range slices.Concat(parsedSchema.Query.Fields, parsedSchema.Mutation.Fields) {
+		if !strings.HasPrefix(f.Name, "envVar") || f.Type.Elem == nil {
+			continue
+		}
+		lists++
+		item := parsedSchema.Types[f.Type.Elem.Name()]
+		if item == nil {
+			t.Fatalf("%s: %s is not in the schema", f.Name, f.Type.Elem.Name())
+		}
+		if item.Fields.ForName("value") != nil {
+			t.Errorf("%s lists %s, which carries a value", f.Name, item.Name)
+		}
+	}
+	// envVarsGet, envVarShellCandidatesGet, envVarSet, envVarsImport and envVarRemove.
+	if lists != 5 {
+		t.Errorf("found %d lists of variables, want 5", lists)
+	}
+}
+
+// The shell's candidates are names alone: no value, and none of a stored
+// variable's fields, which a candidate does not have.
+func TestAShellCandidateIsANameAlone(t *testing.T) {
+	f := parsedSchema.Query.Fields.ForName("envVarShellCandidatesGet")
+	if f == nil || f.Type.Elem == nil {
+		t.Fatal("envVarShellCandidatesGet: not a list in the schema")
+	}
+	if got := f.Type.Elem.Name(); got != "EnvVarShellCandidate" {
+		t.Fatalf("envVarShellCandidatesGet lists %s, want EnvVarShellCandidate", got)
+	}
+	var fields []string
+	for _, field := range parsedSchema.Types["EnvVarShellCandidate"].Fields {
+		if !strings.HasPrefix(field.Name, "__") {
+			fields = append(fields, field.Name)
+		}
+	}
+	if !slices.Equal(fields, []string{"name"}) {
+		t.Errorf("EnvVarShellCandidate fields = %v, want [name]", fields)
 	}
 }

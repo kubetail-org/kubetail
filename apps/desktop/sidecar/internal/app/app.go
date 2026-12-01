@@ -291,7 +291,7 @@ func newSettingsService(store *settings.Store, sb sandboxer, shell *bash.Tool, s
 			Links: kubetail.Links,
 		}
 	}
-	return settings.NewService(store, zones, shellPathResolver(sb, home, kubetail.DeniedDirs, kubetail.TmpDir), filepath.SplitList(bash.DefaultPath), fault)
+	return settings.NewService(store, zones, shellPathResolver(sb, kubetail.DeniedDirs, kubetail.TmpDir), filepath.SplitList(bash.DefaultPath), fault)
 }
 
 // setShellPath stores the PATH the launch read from the login shell, and

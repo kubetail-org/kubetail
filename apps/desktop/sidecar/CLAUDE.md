@@ -169,10 +169,15 @@ carries every cluster's, then the cluster's, ahead of the memories. `Clear` dele
 `Target`: commands in the sandbox, outside it, or both. `Check` guards every write and every read
 against the target; a stored row it refuses is listed with its `Refusal` and given to no command.
 `For(cluster, sandboxed)` is what a command gets: every cluster's, the cluster's value in place of
-one of the same name. When a command reads it is `internal/tools/CLAUDE.md`. →
+one of the same name. When a command reads it is `internal/tools/CLAUDE.md`. GraphQL lists carry no
+value: `Value` and `ShellValue` read one, for the webview to show. **`Import` adds
+what the login shell exports** (`WithShell`, absent with no sandbox) to every cluster's sandboxed
+list: only names `importable` offers, what `Check` passes, a credential's too (the webview masks
+every value), never one held. The mutation takes names alone and reads each value again. →
 [ADR: rows](../docs/adr/2026-11-20-a-setting-with-scopes-is-rows.md),
 [ADR: either side of the sandbox](../docs/adr/2026-11-20-the-users-variables-reach-commands-on-either-side-of-the-sandbox.md),
-[security record](../docs/security/2026-11-20-the-users-variables.md).
+[security record](../docs/security/2026-11-20-the-users-variables.md),
+[import record](../docs/security/2026-12-01-variables-imported-from-the-login-shell.md).
 
 **Tool settings (`services/toolsettings`): a `tools.<name>.enabled` row of `settings` per tool,
 overriding on.** Only every cluster's scope is written; turning a tool back on keeps its row; a

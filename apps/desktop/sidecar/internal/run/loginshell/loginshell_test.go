@@ -24,6 +24,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -563,6 +564,24 @@ func TestLaunchKeepsItsCap(t *testing.T) {
 	require.Equal(t, reasonOutputLimit, f.Reason)
 }
 
+// An answer past the cap is refused even when the read that brings it past
+// also brings its end, and one within the cap is read whatever follows it.
+func TestReadMarkedKeepsItsCapOnTheLastRead(t *testing.T) {
+	out := append(bytes.Repeat([]byte("x"), 1000), "END"...)
+	ended := func(buf []byte, _ int) bool { return bytes.HasSuffix(buf, []byte("END")) }
+
+	got := readMarked(bytes.NewReader(out), 1000, ended)
+	require.Equal(t, reasonOutputLimit, got.reason)
+
+	got = readMarked(bytes.NewReader(out), len(out), ended)
+	require.Equal(t, out, got.out, "an answer at the cap is read whole")
+
+	// Output after an answer within the cap, in the same read, ends nothing.
+	ending := func(buf []byte, _ int) bool { return bytes.Contains(buf, []byte("END")) }
+	got = readMarked(bytes.NewReader(append(slices.Clone(out), "!"...)), len(out), ending)
+	require.Equal(t, out, got.out, "an answer at the cap, then one more byte")
+}
+
 // A caller off this package holds a Fault as an error, its reason the message.
 func TestAFaultIsAnError(t *testing.T) {
 	var err error = fault(reasonTimeout)
@@ -739,4 +758,47 @@ func TestResolveRefusesAnEmptyNuPath(t *testing.T) {
 	_, f := Resolve(ctx, plainStart, nil)
 	require.NotNil(t, f)
 	require.Equal(t, reasonBadOutput, f.Reason)
+}
+
+// A lookup stalled on a dead mount keeps its slot until it returns, so
+// abandoned lookups are bounded: once every slot is held, a new lookup never
+// starts and answers a timeout. Serial: it swaps findShell and fills the
+// bounded pool the whole test binary shares.
+func TestAStalledShellLookupHoldsItsSlot(t *testing.T) {
+	defer func(find func(context.Context) (string, *Fault)) { findShell = find }(findShell)
+	release := make(chan struct{})
+	started := make(chan struct{}, 1024)
+	findShell = func(context.Context) (string, *Fault) {
+		started <- struct{}{}
+		<-release
+		return "/bin/sh", nil
+	}
+
+	held := 0
+	for full := false; !full; {
+		ctx, cancel := context.WithCancel(t.Context())
+		answer := make(chan *Fault, 1)
+		go func() {
+			_, f := findShellOrTimeout(ctx)
+			answer <- f
+		}()
+		select {
+		case <-started:
+			held++
+			require.Less(t, held, cap(started), "lookups are bounded")
+		// A negative assertion: a lookup with a free slot starts at once.
+		case <-time.After(100 * time.Millisecond):
+			full = true
+		}
+		cancel()
+		f := testutil.Recv(t, answer, "an abandoned lookup's answer")
+		require.Equal(t, reasonTimeout, f.Reason)
+	}
+	require.Greater(t, held, 1)
+	testutil.NoRecv(t, started, 100*time.Millisecond, "a lookup started past the bound")
+
+	close(release)
+	shell, f := findShellOrTimeout(t.Context())
+	require.Nil(t, f)
+	require.Equal(t, "/bin/sh", shell, "a returned lookup gives its slot back")
 }
