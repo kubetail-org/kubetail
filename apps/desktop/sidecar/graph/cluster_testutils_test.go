@@ -77,6 +77,7 @@ type fakeClusterService struct {
 	kindsIn     string                                                  // the namespace the last ListKinds counted in
 	dataEvents  map[cluster.ClusterID][]cluster.ClusterCachedDataEvent  // cached Kubernetes Events, keyed by ClusterID
 	dataObjects map[cluster.ClusterID][]cluster.ClusterCachedDataObject // cached objects for one kind, keyed by ClusterID
+	overview    cluster.ClusterCachedDataOverview                       // the overview every overview watch sends, scoped to its pair
 	watchFail   error                                                   // when set, every watch ends with it after its snapshot
 }
 
@@ -535,6 +536,21 @@ func (f fakeCachedData) WatchEventCollection(ctx context.Context, clusterID clus
 			case <-ctx.Done():
 				return nil
 			}
+		}
+		<-ctx.Done()
+		return nil
+	}), nil
+}
+
+func (f fakeCachedData) WatchOverviewStateByNamespace(ctx context.Context, _ cluster.ClusterID, cacheID cluster.ClusterCacheID, namespace string) (*cluster.Stream[cluster.ClusterCachedDataOverview], error) {
+	f.s.mu.Lock()
+	v := f.s.overview
+	f.s.mu.Unlock()
+	v.CacheID, v.Namespace = cacheID, namespace
+	return cluster.NewStream(ctx, func(ctx context.Context, out chan<- cluster.ClusterCachedDataOverview) error {
+		select {
+		case out <- v:
+		case <-ctx.Done():
 		}
 		<-ctx.Done()
 		return nil
@@ -1057,6 +1073,10 @@ func (e errCachedData) WatchEventCollection(context.Context, cluster.ClusterID, 
 }
 
 func (e errCachedData) WatchObjectCollection(context.Context, cluster.ClusterID, cluster.ClusterCacheID, string, string) (*cluster.Stream[cluster.ClusterCachedDataObjectCollectionWatchFrame], error) {
+	return nil, e.err
+}
+
+func (e errCachedData) WatchOverviewStateByNamespace(context.Context, cluster.ClusterID, cluster.ClusterCacheID, string) (*cluster.Stream[cluster.ClusterCachedDataOverview], error) {
 	return nil, e.err
 }
 

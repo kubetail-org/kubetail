@@ -233,4 +233,5 @@ What differs here:
 | 2026-11-30 | [Keep a deleted event in a table of its own](2026-11-30-keep-a-deleted-event-in-a-table-of-its-own.md) | sidecar | Superseded by [2026-11-30-key-a-deleted-event-by-its-uid-and-search-events-with-like](2026-11-30-key-a-deleted-event-by-its-uid-and-search-events-with-like.md) |
 | 2026-11-30 | [Key a deleted event by its uid, and search events with LIKE](2026-11-30-key-a-deleted-event-by-its-uid-and-search-events-with-like.md) | sidecar | Accepted |
 | 2026-11-30 | [Vacuum a cache file above a floor, and drain it in bites the janitor wakes itself for](2026-11-30-vacuum-a-cache-file-above-a-floor-and-drain-it-in-bites.md) | sidecar | Accepted |
+| 2026-11-30 | [Serve the Dashboard Overview from one sidecar read, over a stored pod status](2026-11-30-serve-the-dashboard-overview-from-one-sidecar-read.md) | cross-cutting | Accepted |
 | 2026-12-01 | [Judge the cache size limit on the pages in use](2026-12-01-judge-the-cache-size-limit-on-the-pages-in-use.md) | sidecar | Accepted |

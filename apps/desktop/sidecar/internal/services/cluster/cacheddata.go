@@ -170,6 +170,9 @@ type ClusterCachedDataObject struct {
 	// a Deleted frame, and when the body would not load; the field resolver serves it as the
 	// JSON scalar.
 	RawJSON rawjson.RawJSON
+	// Status is a pod's status as its table draws it, read off the row; empty for every other
+	// kind and for a pod with no status yet, which the field resolver serves as null.
+	Status ClusterCachedDataObjectStatus
 }
 
 // ClusterCachedDataObjectCollectionWatchFrame is one frame on a cache's per-kind objects watch.
@@ -274,6 +277,23 @@ func (a cachedDataAPI) WatchKindCollection(ctx context.Context, clusterID Cluste
 	}), nil
 }
 
+func (a cachedDataAPI) WatchOverviewStateByNamespace(ctx context.Context, clusterID ClusterID, cacheID ClusterCacheID, namespace string) (*Stream[ClusterCachedDataOverview], error) {
+	// Checked before the join: a loop's key has no cluster.
+	live, err := a.gate(ctx, clusterID, cacheID)
+	if err != nil {
+		return nil, err
+	}
+	return NewStream(ctx, func(ctx context.Context, out chan<- ClusterCachedDataOverview) error {
+		if !live {
+			sendAbsent(ctx, out, toCachedDataOverview(cacheID, namespace, a.s.now(), false, kubestore.Overview{}))
+			return nil
+		}
+		seat, leave := a.s.joinOverview(cacheID, namespace)
+		defer leave()
+		return streamOverview(ctx, out, seat)
+	}), nil
+}
+
 func (a cachedDataAPI) ListObjects(ctx context.Context, clusterID ClusterID, cacheID ClusterCacheID, apiVersion, resource string) ([]ClusterCachedDataObject, bool, error) {
 	live, err := a.gate(ctx, clusterID, cacheID)
 	if err != nil || !live {
@@ -298,10 +318,7 @@ func (a cachedDataAPI) ListObjects(ctx context.Context, clusterID ClusterID, cac
 	}
 	objects := make([]ClusterCachedDataObject, 0, len(rows))
 	for _, r := range rows {
-		objects = append(objects, ClusterCachedDataObject{
-			UID: r.UID, APIVersion: r.APIVersion, Kind: r.Kind, Namespace: r.Namespace, Name: r.Name,
-			CreationTimestamp: millisToTime(r.CreatedAt),
-		})
+		objects = append(objects, objectOf(r))
 	}
 	return objects, true, nil
 }
@@ -372,10 +389,7 @@ func (a cachedDataAPI) WatchObjectCollectionByNamespaces(ctx context.Context, cl
 			return c, err
 		},
 		frame: func(_ context.Context, _ *kubestore.Store, t CollectionWatchFrameType, r kubestore.ObjectRow) ClusterCachedDataObjectCollectionWatchFrame {
-			obj := ClusterCachedDataObject{
-				UID: r.UID, APIVersion: r.APIVersion, Kind: r.Kind, Namespace: r.Namespace, Name: r.Name,
-				CreationTimestamp: millisToTime(r.CreatedAt),
-			}
+			obj := objectOf(r)
 			return ClusterCachedDataObjectCollectionWatchFrame{
 				Type: t, Object: &obj, CacheID: cacheID, APIVersion: apiVersion, Resource: resource,
 			}
@@ -474,17 +488,27 @@ func toCachedDataEvent(r kubestore.EventRow) ClusterCachedDataEvent {
 // Modified only: a Deleted frame is the uid the client removes by, and the client never
 // looks at the item it was handed.
 //
+// **The status is the body's, read with it**: the row is the diff's, and a write between the
+// two reads would otherwise draw one pod's status and another's containers.
+//
 // **A body that will not load is a null field, never a failed watch.** It is missing when
 // the row was deleted between the diff read and this fetch — where the next resync's Deleted
 // frame is the real answer — or unreadable when one row is malformed, and neither is worth
 // ending a collection's stream for.
 func hydrateObject(ctx context.Context, s *kubestore.Store, t CollectionWatchFrameType, r kubestore.ObjectRow) ClusterCachedDataObject {
-	var body []byte
-	if t != CollectionWatchFrameDeleted {
-		if b, ok, err := s.ObjectBody(ctx, r.UID); ok && err == nil {
-			body = b.RawJSON
-		}
+	obj := objectOf(r)
+	if t == CollectionWatchFrameDeleted {
+		return obj
 	}
+	if b, ok, err := s.ObjectBody(ctx, r.UID); ok && err == nil {
+		obj.RawJSON = rawjson.RawJSON(b.RawJSON)
+		obj.Status = objectStatusOf(b.StatusReason, b.StatusVerdict)
+	}
+	return obj
+}
+
+// objectOf projects one object row, with no body.
+func objectOf(r kubestore.ObjectRow) ClusterCachedDataObject {
 	return ClusterCachedDataObject{
 		UID:               r.UID,
 		APIVersion:        r.APIVersion,
@@ -492,8 +516,13 @@ func hydrateObject(ctx context.Context, s *kubestore.Store, t CollectionWatchFra
 		Namespace:         r.Namespace,
 		Name:              r.Name,
 		CreationTimestamp: millisToTime(r.CreatedAt),
-		RawJSON:           rawjson.RawJSON(body),
+		Status:            objectStatusOf(r.StatusReason, r.StatusVerdict),
 	}
+}
+
+// objectStatusOf projects a stored status; both are empty for an object with none.
+func objectStatusOf(reason, verdict string) ClusterCachedDataObjectStatus {
+	return ClusterCachedDataObjectStatus{Reason: reason, Verdict: ClusterCachedDataObjectStatusVerdict(verdict)}
 }
 
 // millisToTime turns a stored unix-millis stamp into a time; zero stays zero, which the

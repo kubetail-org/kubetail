@@ -69,6 +69,11 @@ within a timeline only. → [ADR](../../../../docs/adr/2026-09-02-event-timeline
   (`sharedstatewatch.go`): the first starts the loop, the last stops it. A join asks for a read,
   so a first reading is one begun after the join. Each subscriber diffs against its own last
   frames. A failed read ends the run for all; the next subscriber starts a fresh one. → [ADR](../../../../docs/adr/2026-09-02-cache-health-fold.md).
+- **The overview state watch keeps one such loop per cache and namespace** (`cacheddataoverview.go`),
+  its source bound to the store as a cached-data watch is: it reads on a change, spaced, and on a
+  cadence; a clear ends it cleanly (`errStateWatchSourceClosed`), and a join after one starts a new
+  loop. A loop's key has no cluster, so
+  the pair is checked before a join. → [ADR](../../../../docs/adr/2026-11-30-serve-the-dashboard-overview-from-one-sidecar-read.md).
 - **Under `Connecting`, KubeQuery trusts a kind by its cookie**: `CachedData().ListedKinds` reads
   the catalog kinds with one, against the fold's `UnansweredKindRefs`, which is not on the wire. Discovery's `StoreFailed` and `IdentityMismatch`
   are the cache's verdict ahead of the per-kind fold. `Trusted()` and `ReadActiveCache` are

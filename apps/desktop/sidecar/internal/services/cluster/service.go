@@ -325,6 +325,12 @@ type CachedData interface {
 	// collection watch keyed by event UID. Woken separately from WatchKindCollection, so an event
 	// burst never drives the kind-catalog re-read.
 	WatchEventCollection(ctx context.Context, clusterID ClusterID, cacheID ClusterCacheID) (*Stream[ClusterCachedDataEventCollectionWatchFrame], error)
+	// WatchOverviewStateByNamespace streams one cache's overview in namespace, "" for every
+	// namespace, as a state watch: on a change, and on a cadence that moves the warnings' hour
+	// forward. Subscribers to one cache and namespace share one read. A pair naming no live
+	// cache gets one value with Exists false and nothing after it; a clear ends the stream
+	// cleanly.
+	WatchOverviewStateByNamespace(ctx context.Context, clusterID ClusterID, cacheID ClusterCacheID, namespace string) (*Stream[ClusterCachedDataOverview], error)
 	// Query runs one statement over the cache's views on a read-only connection of its
 	// own, with args bound to its placeholders, and answers at most maxRows rows and
 	// maxBytes of cells. ok is false for a
@@ -449,6 +455,14 @@ type service struct {
 	stateWatchCadence time.Duration
 	// health is the one read loop every WatchHealthKeyedState subscriber shares.
 	health *sharedStateWatch[[]ClusterCacheHealth]
+
+	// overviews is the one loop per cache and namespace the overview's subscribers share.
+	overviewMu sync.Mutex
+	overviews  map[overviewKey]*sharedStateWatch[ClusterCachedDataOverview]
+	// overviewCadence and overviewMinInterval pace the overview (cacheddataoverview.go).
+	// Parameters, so a test picks its own timescale.
+	overviewCadence     time.Duration
+	overviewMinInterval time.Duration
 }
 
 // beehiveRuntime gives beehive the lifecycle.StartCloser shape. Start already matches; the
@@ -575,7 +589,10 @@ func New(db *appdb.DB, paths Paths, kubeconfigSvc kubeconfigService, pokeSvc *po
 	parts = append(parts, lifecycle.Part{Name: "cluster mirror", StartCloser: newClusterMirror(d, mirrorResyncInterval, mirrorRewatchDelay, mirrorPassRetry)})
 	parts = append(parts, restartSyncsOnResume(kubesyncSvc, pokeSvc))
 
-	s := &service{deps: d, now: time.Now, parts: parts, stateWatchCadence: defaultStateWatchCadence}
+	s := &service{
+		deps: d, now: time.Now, parts: parts, stateWatchCadence: defaultStateWatchCadence,
+		overviewCadence: defaultOverviewCadence, overviewMinInterval: defaultOverviewMinInterval,
+	}
 	s.health = newSharedStateWatch(cachesAPI{s}.readAllCacheHealth)
 	return s, nil
 }
@@ -758,7 +775,9 @@ func (s *service) connectableContext(ctx context.Context, id ClusterID) (string,
 
 // cacheBelongsTo reports whether cacheID names a live cache owned by clusterID — the
 // gate every per-cache read shares. An absent or mismatched pair is not an error: a
-// caller holds ids from watch frames, so a record collected in between is a race.
+// caller holds ids from watch frames, so a record collected in between is a race. A cache
+// marked for deletion is not live: its record stays until its files are gone, and its store
+// is retired before them.
 func (s *service) cacheBelongsTo(ctx context.Context, clusterID ClusterID, cacheID ClusterCacheID) (bool, error) {
 	obj, err := s.cacheClient.Get(ctx, beehive.ObjectID(cacheID))
 	if errors.Is(err, beehive.ErrNotFound) {
@@ -767,5 +786,5 @@ func (s *service) cacheBelongsTo(ctx context.Context, clusterID ClusterID, cache
 	if err != nil {
 		return false, fmt.Errorf("get cluster cache %d: %w", cacheID, err)
 	}
-	return obj.Spec.ClusterID == clusterID, nil
+	return obj.Spec.ClusterID == clusterID && obj.DeletionRequestedAt == nil, nil
 }

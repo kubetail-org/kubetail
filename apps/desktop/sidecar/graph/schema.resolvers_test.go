@@ -1362,6 +1362,10 @@ func TestResolverErrorsReachTheCaller(t *testing.T) {
 			_, err := r.Subscription().ClusterCachedDataObjectCollectionWatch(ctx, id, objID, "apps/v1", "deployments")
 			return err
 		},
+		"Subscription.clusterCachedDataOverviewStateWatch": func() error {
+			_, err := r.Subscription().ClusterCachedDataOverviewStateWatch(ctx, id, objID, "")
+			return err
+		},
 	}
 	for name, call := range calls {
 		t.Run(name, func(t *testing.T) {
@@ -5185,4 +5189,129 @@ func TestAFailedMonitoringReadEndsTheSubscription(t *testing.T) {
 	require.NoError(t, stop(context.Background()))
 	raw := string(postGQL(t, srv.URL, `{"query":"subscription { incidentCollectionWatch { type } }"}`))
 	assert.Contains(t, raw, `"code":"KUBETAIL_SERVICE_UNAVAILABLE"`)
+}
+
+// nextFrameData waits for the stream's first data frame and decodes it into out.
+func nextFrameData(t *testing.T, events <-chan sseEvent, out any) {
+	t.Helper()
+	deadline := time.After(testutil.Timeout)
+	for {
+		select {
+		case ev, ok := <-events:
+			if !ok {
+				t.Fatal("stream closed before a frame arrived")
+			}
+			if ev.event != "next" {
+				continue
+			}
+			if err := json.Unmarshal([]byte(ev.data), out); err != nil {
+				t.Fatalf("decode frame %s: %v", ev.data, err)
+			}
+			return
+		case <-deadline:
+			t.Fatal("timed out waiting for a frame")
+		}
+	}
+}
+
+// The overview reaches the wire whole: its pair, its counts, a problem pod's status as the
+// tone enum, and a static Pod's uid only where there is one.
+func TestClusterCachedDataOverviewStateWatchServesTheOverview(t *testing.T) {
+	fix := clusterFixtures()
+	svc := newFakeClusterService(fix)
+	static := "static-uid"
+	svc.overview = cluster.ClusterCachedDataOverview{
+		Exists: true, AsOf: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC),
+		Pods: cluster.ClusterCachedDataOverviewPods{Total: 2, Failing: 1, Pending: 1},
+		ProblemPods: []cluster.ClusterCachedDataOverviewPod{
+			{UID: "p1", Name: "etcd", Namespace: "kube-system", StaticPodUID: &static,
+				Status: cluster.ClusterCachedDataObjectStatus{Reason: "CrashLoopBackOff", Verdict: cluster.ClusterCachedDataObjectStatusVerdictFailing}},
+			{UID: "p2", Name: "web", Namespace: "shop", OwnerKind: "Deployment", OwnerName: "web",
+				Status: cluster.ClusterCachedDataObjectStatus{Reason: "Running", Verdict: cluster.ClusterCachedDataObjectStatusVerdictPending}},
+		},
+		Namespaces: []cluster.ClusterCachedDataOverviewNamespace{}, Warnings: []cluster.ClusterCachedDataOverviewWarning{},
+	}
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{
+		ClusterSvc: svc, Auth: newFakeAuth(oauth.Identity{}),
+	}))
+	t.Cleanup(srv.Close)
+
+	resp := openSSESubscription(t, srv.URL, "",
+		`subscription { clusterCachedDataOverviewStateWatch(id: "1", cacheID: "7", namespace: "shop") {
+			exists cacheID namespace asOf pods { total failing pending }
+			problemPods { name ownerKind status { verdict reason } statusChangedAt staticPodUID }
+		} }`)
+	defer resp.Body.Close()
+
+	var frame struct {
+		Data struct {
+			Overview struct {
+				Exists      bool   `json:"exists"`
+				CacheID     string `json:"cacheID"`
+				Namespace   string `json:"namespace"`
+				AsOf        string `json:"asOf"`
+				ProblemPods []struct {
+					Name   string `json:"name"`
+					Status struct {
+						Verdict string `json:"verdict"`
+						Reason  string `json:"reason"`
+					} `json:"status"`
+					StatusChangedAt *string `json:"statusChangedAt"`
+					StaticPodUID    *string `json:"staticPodUID"`
+				} `json:"problemPods"`
+			} `json:"clusterCachedDataOverviewStateWatch"`
+		} `json:"data"`
+	}
+	nextFrameData(t, sseEvents(t, resp), &frame)
+	v := frame.Data.Overview
+	assert.True(t, v.Exists)
+	assert.Equal(t, "7", v.CacheID)
+	assert.Equal(t, "shop", v.Namespace)
+	assert.Equal(t, "2026-11-30T12:00:00Z", v.AsOf)
+	require.Len(t, v.ProblemPods, 2)
+	assert.Equal(t, "Failing", v.ProblemPods[0].Status.Verdict)
+	assert.Equal(t, "Pending", v.ProblemPods[1].Status.Verdict)
+	assert.Nil(t, v.ProblemPods[0].StatusChangedAt, "a pod with no time")
+	assert.Equal(t, &static, v.ProblemPods[0].StaticPodUID)
+	assert.Nil(t, v.ProblemPods[1].StaticPodUID)
+}
+
+// A pod's row carries its status; every other kind's is null.
+func TestClusterCachedDataObjectStatusIsNullForAnObjectWithNone(t *testing.T) {
+	fix := clusterFixtures()
+	svc := newFakeClusterService(fix)
+	id := fix[0].id
+	svc.dataObjects = map[cluster.ClusterID][]cluster.ClusterCachedDataObject{
+		id: {
+			{UID: "p", Kind: "Pod", Name: "web",
+				Status: cluster.ClusterCachedDataObjectStatus{Reason: "Running", Verdict: cluster.ClusterCachedDataObjectStatusVerdictOk}},
+		},
+	}
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{
+		ClusterSvc: svc, Auth: newFakeAuth(oauth.Identity{}),
+	}))
+	t.Cleanup(srv.Close)
+
+	query := func(t *testing.T) map[string]any {
+		resp := openSSESubscription(t, srv.URL, "", `subscription { clusterCachedDataObjectCollectionWatch(id: "`+string(id)+
+			`", cacheID: "1", apiVersion: "v1", resource: "pods") { object { status { verdict reason } } } }`)
+		defer resp.Body.Close()
+		var frame struct {
+			Data struct {
+				Watch struct {
+					Object struct {
+						Status map[string]any `json:"status"`
+					} `json:"object"`
+				} `json:"clusterCachedDataObjectCollectionWatch"`
+			} `json:"data"`
+		}
+		nextFrameData(t, sseEvents(t, resp), &frame)
+		return frame.Data.Watch.Object.Status
+	}
+	assert.Equal(t, map[string]any{"verdict": "Ok", "reason": "Running"}, query(t))
+
+	svc.mu.Lock()
+	svc.dataObjects[id] = []cluster.ClusterCachedDataObject{{UID: "d", Kind: "Deployment", Name: "web"}}
+	svc.mu.Unlock()
+	assert.Nil(t, query(t))
 }

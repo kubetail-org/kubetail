@@ -246,7 +246,7 @@ type fakeKubestore struct {
 
 	opened []int64
 	// noFile models a cache whose file is not there — a teardown that already ran.
-	noFile        bool
+	noFile        atomic.Bool
 	clearedCaches []int64
 	removed       []int64
 	err           error
@@ -287,7 +287,7 @@ func (f *fakeKubestore) OpenExisting(cacheID int64) (*kubestore.Store, bool, err
 	if f.err != nil {
 		return nil, false, f.err
 	}
-	if f.noFile {
+	if f.noFile.Load() {
 		return nil, false, nil
 	}
 	store, err := f.mgr.OpenOrCreate(cacheID)
