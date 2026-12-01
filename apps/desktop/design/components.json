@@ -278,11 +278,11 @@
       "code": [
         {
           "path": "src/components/dashboard/objects-table/columns/pods.tsx",
-          "blob": "56dd9270a9e70b62309fc1535b9a0a33ec9173e9"
+          "blob": "145c3d0d18e52b0b7eaaeeb103ec6b23a69ae04f"
         },
         {
           "path": "src/components/dashboard/objects-table/table.tsx",
-          "blob": "9a0f2f02e068847b65929440f255cab4ae334bcc"
+          "blob": "20b603a7e1de8186cf9440e59b96a9f7022aa106"
         }
       ]
     },
@@ -296,7 +296,7 @@
       "code": [
         {
           "path": "src/components/dashboard/objects-table/table.tsx",
-          "blob": "9a0f2f02e068847b65929440f255cab4ae334bcc"
+          "blob": "20b603a7e1de8186cf9440e59b96a9f7022aa106"
         },
         {
           "path": "src/components/dashboard/events-table/table.tsx",
@@ -427,7 +427,7 @@
         {
           "path": "src/components/dashboard/objects-table/cards/pods.tsx",
           "symbol": "PodDetailsCard",
-          "blob": "6020e3bd55d2f11b052131a706890af5002a4761"
+          "blob": "2321eb825903a2070717209809aab1db6863e8f9"
         }
       ]
     },
@@ -442,7 +442,7 @@
         {
           "path": "src/components/dashboard/objects-table/cards/pods.tsx",
           "symbol": "ContainersCard",
-          "blob": "6020e3bd55d2f11b052131a706890af5002a4761"
+          "blob": "2321eb825903a2070717209809aab1db6863e8f9"
         },
         {
           "path": "src/components/dashboard/objects-table/cards/small-table.tsx",
@@ -461,7 +461,7 @@
         {
           "path": "src/components/dashboard/objects-table/cards/pods.tsx",
           "symbol": "ResourcesCard",
-          "blob": "6020e3bd55d2f11b052131a706890af5002a4761"
+          "blob": "2321eb825903a2070717209809aab1db6863e8f9"
         },
         {
           "path": "src/components/dashboard/objects-table/cards/small-table.tsx",
@@ -615,7 +615,7 @@
         {
           "path": "src/components/dashboard/objects-table/columns/cluster.tsx",
           "symbol": "clusterKinds",
-          "blob": "fd8b673c7b681ba072bf3f61181d30eb7ca5630f"
+          "blob": "5fab4e86ff3c48dd3e6187f7bb686ae94bb7f389"
         }
       ]
     },
@@ -630,11 +630,11 @@
         {
           "path": "src/components/dashboard/objects-table/columns/cluster.tsx",
           "symbol": "clusterKinds",
-          "blob": "fd8b673c7b681ba072bf3f61181d30eb7ca5630f"
+          "blob": "5fab4e86ff3c48dd3e6187f7bb686ae94bb7f389"
         },
         {
           "path": "src/components/dashboard/objects-table/table.tsx",
-          "blob": "9a0f2f02e068847b65929440f255cab4ae334bcc"
+          "blob": "20b603a7e1de8186cf9440e59b96a9f7022aa106"
         }
       ]
     },
@@ -688,7 +688,7 @@
       "code": [
         {
           "path": "src/components/dashboard/overview/tiles.tsx",
-          "blob": "712892adada335871fabdca949db157a3d31df3a"
+          "blob": "44df9426db16844432e63ab858795da0c3b31c04"
         }
       ]
     },
@@ -702,11 +702,11 @@
       "code": [
         {
           "path": "src/components/dashboard/overview/needs-attention.tsx",
-          "blob": "73ba0a24b30f9eac4e6f727f964a1292cdc5f183"
+          "blob": "cd95d46cb0f104691fd7267db49c6735cf86d116"
         },
         {
           "path": "src/components/dashboard/overview/card.tsx",
-          "blob": "21360165adaa0283ba713b2b0ea2cf57e2c22a67"
+          "blob": "9092b7a795060106bd879f98cbe942cd02153821"
         }
       ]
     },
@@ -720,11 +720,11 @@
       "code": [
         {
           "path": "src/components/dashboard/overview/namespaces.tsx",
-          "blob": "f3757e49f8824ee8c751658501f105444efa2780"
+          "blob": "2fff06c16bcaf13d58e777ff7a1bfe154677e6bb"
         },
         {
           "path": "src/components/dashboard/overview/card.tsx",
-          "blob": "21360165adaa0283ba713b2b0ea2cf57e2c22a67"
+          "blob": "9092b7a795060106bd879f98cbe942cd02153821"
         }
       ]
     },
@@ -738,11 +738,11 @@
       "code": [
         {
           "path": "src/components/dashboard/overview/recent-warnings.tsx",
-          "blob": "2f6b1e5afbba7b291fafb3ab0cc3e8fbcbda022c"
+          "blob": "c742f0311bd5bfb7d55e8227114327fae12428eb"
         },
         {
           "path": "src/components/dashboard/overview/card.tsx",
-          "blob": "21360165adaa0283ba713b2b0ea2cf57e2c22a67"
+          "blob": "9092b7a795060106bd879f98cbe942cd02153821"
         }
       ]
     },
@@ -897,13 +897,13 @@
       "figma": {
         "node": "2767:2576",
         "name": "Memory/Row",
-        "hash": "467f48a6f405ffea"
+        "hash": "917636dfc921f62f"
       },
       "code": [
         {
           "path": "src/components/cluster/memory-list.tsx",
           "symbol": "Row",
-          "blob": "b3d2093e993d00c3f99e72c9f20509e61672ec68"
+          "blob": "38ad08140db1b3e89997e616231170d4ade8805f"
         }
       ],
       "notes": [
@@ -919,12 +919,12 @@
       "figma": {
         "node": "2767:2637",
         "name": "Memory/Instructions",
-        "hash": "01ec40fd14e5900c"
+        "hash": "e73213022cd55291"
       },
       "code": [
         {
           "path": "src/components/cluster/custom-instructions.tsx",
-          "blob": "a9379b06d3b4a471aa8aefeacae9783335aaa1be"
+          "blob": "06c2e5f5a43c8dbf11004b242246d8dda3a2f32c"
         }
       ],
       "notes": [
@@ -971,7 +971,7 @@
       "code": [
         {
           "path": "src/components/chat/chat-transcript/transcript.tsx",
-          "blob": "fdb11f56235a988a8155db8ca01a98e85681c247"
+          "blob": "98af3b18fb8809f7020fdf343b9929681602d583"
         }
       ]
     },
@@ -986,7 +986,7 @@
         {
           "path": "src/components/chat/chat-transcript/transcript.tsx",
           "symbol": "ToolCalls",
-          "blob": "fdb11f56235a988a8155db8ca01a98e85681c247"
+          "blob": "98af3b18fb8809f7020fdf343b9929681602d583"
         },
         {
           "path": "src/components/chat/chat-transcript/kube-query.tsx",
@@ -1064,7 +1064,7 @@
         {
           "path": "src/components/chat/chat-transcript/transcript.tsx",
           "symbol": "Work",
-          "blob": "fdb11f56235a988a8155db8ca01a98e85681c247"
+          "blob": "98af3b18fb8809f7020fdf343b9929681602d583"
         }
       ]
     },
@@ -1079,7 +1079,7 @@
         {
           "path": "src/components/chat/chat-transcript/transcript.tsx",
           "symbol": "ApprovalRequest",
-          "blob": "fdb11f56235a988a8155db8ca01a98e85681c247"
+          "blob": "98af3b18fb8809f7020fdf343b9929681602d583"
         }
       ],
       "security": true
@@ -1109,7 +1109,7 @@
       "code": [
         {
           "path": "src/components/chat/chat-composer/composer.tsx",
-          "blob": "2520b84def580d21afcbc6673551436bde7bd24f"
+          "blob": "f0bdb99c44d3a691086ab9e328e70582dcf424c9"
         },
         {
           "path": "src/components/chat/chat-composer/context-popover.tsx",
@@ -1195,16 +1195,16 @@
       "figma": {
         "node": "3073:5543",
         "name": "SandboxPopover/Menu",
-        "hash": "13c7df46b759e8cc"
+        "hash": "953c39c214c18b9d"
       },
       "code": [
         {
           "path": "src/components/chat/chat-composer/sandbox-popover.tsx",
-          "blob": "caf3d78020d0659265c7dbe8d060ff8c01900156"
+          "blob": "868ab4a057a658f2dfe359c688ffb42de11fa663"
         }
       ],
       "notes": [
-        "A placeholder popup: the code's `bg-popover` `w-72` panel with a title and one muted line, as ContextPopover.",
+        "The code's `bg-popover` `w-80` panel: a title, a muted line and the chat's and the message's switches. `NewChat` has no chat switch; `OpenOutside` has no message toggle.",
         "Hangs 8px from the trigger, its left edge on the trigger's: below it on a new chat, above it on an open one."
       ]
     },
@@ -1335,16 +1335,16 @@
       "figma": {
         "node": "3048:2973",
         "name": "SettingsDialog",
-        "hash": "d8e886c2f5a07f6c"
+        "hash": "4e91a456c0b8ecc7"
       },
       "code": [
         {
           "path": "src/components/settings/settings-dialog/dialog.tsx",
-          "blob": "9d100ce1dd0bc4dd1e3032070412ef71df7040e8"
+          "blob": "60b16dd9ded18acecca0a2b654c631981318fe39"
         },
         {
           "path": "src/components/settings/settings-dialog/sandbox.tsx",
-          "blob": "6e0e404f9fdd2c71dedd689ba493ecc6c88c8f9c"
+          "blob": "39a0b00997a6fa8f5bd198640ccc93525781e458"
         },
         {
           "path": "src/components/settings/settings-dialog/clusters.tsx",
@@ -1352,15 +1352,15 @@
         },
         {
           "path": "src/components/settings/settings-dialog/permissions.tsx",
-          "blob": "273eb00b3f78aa599173efecb1491f7a1c94c8bd"
+          "blob": "3ae687f23c9da36227128202535a739900d29a2c"
         },
         {
           "path": "src/components/settings/settings-dialog/memory.tsx",
-          "blob": "a6097024b56e8f3ce673a5060dc465f120688663"
+          "blob": "a0405f0fab5b44d7b5f03283d6f5f6ffa074b6a2"
         },
         {
           "path": "src/components/settings/settings-dialog/monitoring.tsx",
-          "blob": "b3d3f86520c236b1190062e1aac4c4f1dee4d097"
+          "blob": "c512bf2750d8ab1bbab00886c1a7a63d913241cb"
         },
         {
           "path": "src/components/settings/settings-dialog/tools.tsx",
@@ -1372,15 +1372,35 @@
         },
         {
           "path": "src/components/settings/settings-dialog/connectors.tsx",
-          "blob": "dc9ab598de70c320ee1a4f58d013e699467c10c9"
+          "blob": "f6c0355110a8dd1b510cb5bec87788587afb0a80"
         },
         {
           "path": "src/components/settings/settings-dialog/providers.tsx",
-          "blob": "9e13953e4d3f1effb68beafd481aeb43ba7e4cd9"
+          "blob": "59d91618c97b9904ad4e4d924319c73eb1ea2594"
         },
         {
           "path": "src/components/settings/settings-dialog/environment.tsx",
-          "blob": "ac42e15391b9082a5e4ab859be9a1f5b612ae9e7"
+          "blob": "6fabc495bffe626b3c307bd87f99ba55f4f5e246"
+        },
+        {
+          "path": "src/components/settings/settings-dialog/sandbox-card.tsx",
+          "blob": "7335ff242049ea7b23871414ecda3a212361e95c"
+        },
+        {
+          "path": "src/components/settings/settings-dialog/sandbox-new-chats.tsx",
+          "blob": "b7ee7ef41e88f257fc77e8154a9ec64404c924fe"
+        },
+        {
+          "path": "src/components/settings/settings-dialog/sandbox-folders.tsx",
+          "blob": "5c1e60c7b83a92415aa130f115aaaaf2a95b01d0"
+        },
+        {
+          "path": "src/components/settings/settings-dialog/sandbox-environment.tsx",
+          "blob": "2221ce3c082773e579f3c5d161d4fe3f1abef13d"
+        },
+        {
+          "path": "src/components/settings/settings-dialog/scope-picker.tsx",
+          "blob": "4ad26a6ef6febadb2bc21597a90ce92d906e5d76"
         }
       ],
       "security": true,
@@ -1405,7 +1425,7 @@
       "code": [
         {
           "path": "src/layouts/app-layout.tsx",
-          "blob": "0227463de78822d7c89637d97e4b08e22634d571"
+          "blob": "3d52044f6cb27af46e18cdf509777087fce43b28"
         },
         {
           "path": "src/routes/__root.tsx",
@@ -1490,7 +1510,7 @@
         },
         {
           "path": "src/components/dashboard/overview/page.tsx",
-          "blob": "787c4935653d786e920230b50db18ac3dbfd90f1"
+          "blob": "ab3f3bba0cf98f5ad8c257c97b0b2a10c2c52b4c"
         }
       ]
     },
@@ -1538,7 +1558,7 @@
         },
         {
           "path": "src/components/dashboard/objects-table/table.tsx",
-          "blob": "9a0f2f02e068847b65929440f255cab4ae334bcc"
+          "blob": "20b603a7e1de8186cf9440e59b96a9f7022aa106"
         },
         {
           "path": "src/components/dashboard/list-pane.tsx",
@@ -1564,7 +1584,7 @@
         },
         {
           "path": "src/components/dashboard/objects-table/table.tsx",
-          "blob": "9a0f2f02e068847b65929440f255cab4ae334bcc"
+          "blob": "20b603a7e1de8186cf9440e59b96a9f7022aa106"
         },
         {
           "path": "src/components/dashboard/list-pane.tsx",
@@ -1734,7 +1754,7 @@
         },
         {
           "path": "src/components/shell/app-dialogs.tsx",
-          "blob": "827e89b95232d5edbe333a06c1fcfc4695a9e8fd"
+          "blob": "68dba6e8235cb95663891b8907482c8d7e129286"
         }
       ],
       "notes": [
