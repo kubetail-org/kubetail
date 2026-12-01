@@ -441,7 +441,7 @@ mod tests {
     }
 
     /// The body a provider key rides in: `query` forwards it unread.
-    const SECRET_BODY: &str = r#"{"query":"mutation { providerKeySave(providerID: \"groq\", key: \"gsk-host-0123456789abcdef\") }"}"#;
+    const SECRET_BODY: &str = r#"{"query":"mutation { modelProviderKeySave(providerID: \"groq\", key: \"gsk-host-0123456789abcdef\") }"}"#;
 
     /// No log line holds a query's body, whether the query is answered, fails
     /// to connect or gives the sidecar an error status.
@@ -451,7 +451,7 @@ mod tests {
 
         let path = Endpoint::pick(&std::env::temp_dir()).expect("pick");
         let arg = path.as_arg().to_owned();
-        spawn_oneshot_server(arg.clone(), r#"{"data":{"providerKeySave":true}}"#).await;
+        spawn_oneshot_server(arg.clone(), r#"{"data":{"modelProviderKeySave":true}}"#).await;
         QueryClient::new(ours(path))
             .query(SECRET_BODY.to_string())
             .await

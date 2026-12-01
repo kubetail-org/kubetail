@@ -279,9 +279,9 @@ func providerKeyErr(err error) error {
 		errors.Is(err, providercredentials.ErrNoKey), errors.Is(err, providercredentials.ErrRestoring):
 		return gqlerrors.Clone(gqlerrors.ErrValidationError)
 	case errors.Is(err, providercredentials.ErrNotSaved):
-		return gqlerrors.Clone(gqlerrors.ErrProviderKeyNotSaved)
+		return gqlerrors.Clone(gqlerrors.ErrModelProviderKeyNotSaved)
 	case errors.Is(err, providercredentials.ErrNotDeleted):
-		return gqlerrors.Clone(gqlerrors.ErrProviderKeyNotDeleted)
+		return gqlerrors.Clone(gqlerrors.ErrModelProviderKeyNotDeleted)
 	}
 	return err
 }
@@ -290,7 +290,7 @@ func providerKeyErr(err error) error {
 func modelsOf(providers []llm.Provider) []*model.Model {
 	var out []*model.Model
 	for _, p := range providers {
-		provider := &model.Provider{ID: p.ID, Label: p.Label, LlmDialect: &p.Dialect}
+		provider := &model.ModelProvider{ID: p.ID, Label: p.Label, LlmDialect: &p.Dialect}
 		for _, m := range p.Catalog {
 			out = append(out, &model.Model{
 				Provider: provider, ID: m.ID, Label: m.Label, Efforts: m.Efforts, DefaultEffort: m.DefaultEffort,

@@ -171,7 +171,7 @@ func TestASettleThatCannotLandLeavesTheRunUnfinished(t *testing.T) {
 		{name: "the call's close", trigger: `CREATE TRIGGER refuse BEFORE UPDATE ON llm_calls BEGIN SELECT RAISE(ABORT, 'refused'); END`},
 		{
 			name:    "the provider's call",
-			trigger: `CREATE TRIGGER refuse BEFORE INSERT ON tool_calls WHEN NEW.runs_on = 'provider' BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+			trigger: `CREATE TRIGGER refuse BEFORE INSERT ON tool_calls WHEN NEW.runs_on = 'model_provider' BEGIN SELECT RAISE(ABORT, 'refused'); END`,
 			reply:   searchReply,
 		},
 	} {
@@ -466,7 +466,7 @@ func TestASearchIsDrawnAsItsQueryAndItsSources(t *testing.T) {
 	calls, err := got.ToolCallList()
 	require.NoError(t, err)
 	require.Len(t, calls, 1)
-	assert.Equal(t, ToolCallRunsOnProvider, calls[0].RunsOn)
+	assert.Equal(t, ToolCallRunsOnModelProvider, calls[0].RunsOn)
 	assert.Equal(t, &tools.SearchAction{Query: "kubernetes 1.36"}, calls[0].Action.Search)
 	assert.Equal(t, []llm.Citation{source}, citationsOf(t, got))
 }
@@ -557,7 +557,7 @@ func TestAnInterruptedReplyKeepsItsQueries(t *testing.T) {
 		st, err := s.WatchMessageCollection(t.Context(), msg.ChatID)
 		require.NoError(t, err)
 		awaitFrame(t, st.Frames, func(f ChatMessageCollectionWatchFrame) bool {
-			return f.Message != nil && f.Message.ID == msg.ID && strings.Contains(string(f.Message.ToolCalls), `"runsOn":"Provider"`)
+			return f.Message != nil && f.Message.ID == msg.ID && strings.Contains(string(f.Message.ToolCalls), `"runsOn":"ModelProvider"`)
 		})
 
 		require.NoError(t, s.Cancel(t.Context(), msg.ChatID))
@@ -604,7 +604,7 @@ func TestASearchIsAProviderRow(t *testing.T) {
 	require.NoError(t, err)
 
 	live := awaitFrame(t, st.Frames, func(f ChatMessageCollectionWatchFrame) bool {
-		return f.Message != nil && f.Message.ID == msg.ID && strings.Contains(string(f.Message.ToolCalls), `"runsOn":"Provider"`)
+		return f.Message != nil && f.Message.ID == msg.ID && strings.Contains(string(f.Message.ToolCalls), `"runsOn":"ModelProvider"`)
 	})
 	close(gate)
 

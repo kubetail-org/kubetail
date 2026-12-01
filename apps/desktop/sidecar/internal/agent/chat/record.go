@@ -304,8 +304,8 @@ const (
 type ToolCallRunsOn string
 
 const (
-	ToolCallRunsOnSidecar  ToolCallRunsOn = "Sidecar"
-	ToolCallRunsOnProvider ToolCallRunsOn = "Provider"
+	ToolCallRunsOnSidecar       ToolCallRunsOn = "Sidecar"
+	ToolCallRunsOnModelProvider ToolCallRunsOn = "ModelProvider"
 )
 
 // ToolCallNetwork is why a sandboxed call reached the internet. A named type
@@ -567,7 +567,7 @@ func marshalToolCalls(rows []toolCallEntry, box tools.Box) rawjson.RawJSON {
 		status := toolCallStatus(r)
 		runsOn := ToolCallRunsOnSidecar
 		if r.ByProvider {
-			runsOn = ToolCallRunsOnProvider
+			runsOn = ToolCallRunsOnModelProvider
 		}
 		c := ToolCall{
 			ID: r.ID, ToolUseID: r.ToolUseID, Name: r.Name, Contract: r.Contract, Arguments: argumentsJSON(r.Arguments),

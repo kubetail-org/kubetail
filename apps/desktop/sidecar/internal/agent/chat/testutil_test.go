@@ -647,7 +647,7 @@ func toolCallRows(t *testing.T, db *appdb.DB, run RunID) []storedToolCall {
 		require.NoError(t, rows.Scan(&r.seq, &r.name, &useID, &args, &result, &errText, &status, &started, &finished, &r.llmCallSeq, &runsOn, &contract))
 		r.contract = contract.String
 		r.useID, r.args, r.result, r.errText, r.status = useID.String, args.String, result.String, errText.String, status.String
-		r.hasStarted, r.hasFinished, r.provider = started.Valid, finished.Valid, runsOn == runsOnProvider
+		r.hasStarted, r.hasFinished, r.provider = started.Valid, finished.Valid, runsOn == runsOnModelProvider
 		out = append(out, r)
 	}
 	require.NoError(t, rows.Err())

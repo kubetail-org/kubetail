@@ -589,7 +589,7 @@ export function grantOffered(call: Pick<ChatToolCall, 'action' | 'status' | 'bac
  * whose arguments did not parse still counts.
  */
 export function ranSearch(call: Pick<ChatToolCall, 'actionKind' | 'runsOn' | 'status'>): boolean {
-  return call.actionKind === 'Search' && (call.runsOn === 'Provider' || call.status === 'Succeeded');
+  return call.actionKind === 'Search' && (call.runsOn === 'ModelProvider' || call.status === 'Succeeded');
 }
 
 /**

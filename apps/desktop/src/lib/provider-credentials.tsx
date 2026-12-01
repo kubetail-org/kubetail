@@ -20,20 +20,20 @@ import { useCallback, useMemo } from 'react';
 import { type CombinedError, useClient } from 'urql';
 
 import { graphql } from '@/gql';
-import type { ProviderCredentialSource, ProviderCredentialsStateWatchSubscription } from '@/gql/graphql';
+import type { ModelProviderCredentialSource, ModelProviderCredentialsStateWatchSubscription } from '@/gql/graphql';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 
-export type { ProviderCredentialSource };
+export type { ModelProviderCredentialSource };
 
-export type ProviderCredentialState =
-  ProviderCredentialsStateWatchSubscription['providerCredentialsStateWatch'][number];
+export type ModelProviderCredentialState =
+  ModelProviderCredentialsStateWatchSubscription['modelProviderCredentialsStateWatch'][number];
 
 /** A save's outcome: the sidecar's refusal by its code, or any other failure. */
 export type SaveKeyResult = 'saved' | 'bad-key' | 'not-saved' | 'failed';
 
 export type ProviderCredentials = {
-  credentials: ProviderCredentialState[];
+  credentials: ModelProviderCredentialState[];
   // The watch's first frame has landed; nothing draws before it.
   snapshotComplete: boolean;
   saveKey: (providerID: string, key: string) => Promise<SaveKeyResult>;
@@ -43,9 +43,9 @@ export type ProviderCredentials = {
   setEnabled: (providerID: string, enabled: boolean) => Promise<boolean>;
 };
 
-const ProviderCredentialsStateWatchDocument = graphql(`
-  subscription ProviderCredentialsStateWatch {
-    providerCredentialsStateWatch {
+const ModelProviderCredentialsStateWatchDocument = graphql(`
+  subscription ModelProviderCredentialsStateWatch {
+    modelProviderCredentialsStateWatch {
       id
       label
       keyVariable
@@ -59,42 +59,45 @@ const ProviderCredentialsStateWatchDocument = graphql(`
   }
 `);
 
-const ProviderKeySaveDocument = graphql(`
-  mutation ProviderKeySave($providerID: String!, $key: String!) {
-    providerKeySave(providerID: $providerID, key: $key)
+const ModelProviderKeySaveDocument = graphql(`
+  mutation ModelProviderKeySave($providerID: String!, $key: String!) {
+    modelProviderKeySave(providerID: $providerID, key: $key)
   }
 `);
 
-const ProviderKeyDeleteDocument = graphql(`
-  mutation ProviderKeyDelete($providerID: String!) {
-    providerKeyDelete(providerID: $providerID)
+const ModelProviderKeyDeleteDocument = graphql(`
+  mutation ModelProviderKeyDelete($providerID: String!) {
+    modelProviderKeyDelete(providerID: $providerID)
   }
 `);
 
-const ProviderEnabledSetDocument = graphql(`
-  mutation ProviderEnabledSet($providerID: String!, $enabled: Boolean!) {
-    providerEnabledSet(providerID: $providerID, enabled: $enabled)
+const ModelProviderEnabledSetDocument = graphql(`
+  mutation ModelProviderEnabledSet($providerID: String!, $enabled: Boolean!) {
+    modelProviderEnabledSet(providerID: $providerID, enabled: $enabled)
   }
 `);
 
-const NO_CREDENTIALS: ProviderCredentialState[] = [];
+const NO_CREDENTIALS: ModelProviderCredentialState[] = [];
 
 export function useProviderCredentials(): ProviderCredentials {
-  const { data } = useFoldedSubscription<ProviderCredentialsStateWatchSubscription, ProviderCredentialState[]>(
-    { query: ProviderCredentialsStateWatchDocument },
-    stateWatchReducer((next) => next.providerCredentialsStateWatch),
+  const { data } = useFoldedSubscription<
+    ModelProviderCredentialsStateWatchSubscription,
+    ModelProviderCredentialState[]
+  >(
+    { query: ModelProviderCredentialsStateWatchDocument },
+    stateWatchReducer((next) => next.modelProviderCredentialsStateWatch),
     { unshared: true },
   );
   const client = useClient();
   // Not useMutation: its state would hold the operation, and with it the key.
   const saveKey = useCallback(
     async (providerID: string, key: string): Promise<SaveKeyResult> => {
-      const { error } = await client.mutation(ProviderKeySaveDocument, { providerID, key }).toPromise();
+      const { error } = await client.mutation(ModelProviderKeySaveDocument, { providerID, key }).toPromise();
       if (!error) return 'saved';
       switch (codeOf(error)) {
         case 'KUBETAIL_VALIDATION_ERROR':
           return 'bad-key';
-        case 'KUBETAIL_PROVIDER_KEY_NOT_SAVED':
+        case 'KUBETAIL_MODEL_PROVIDER_KEY_NOT_SAVED':
           return 'not-saved';
         default:
           return 'failed';
@@ -104,14 +107,14 @@ export function useProviderCredentials(): ProviderCredentials {
   );
   const deleteKey = useCallback(
     async (providerID: string) => {
-      const { error } = await client.mutation(ProviderKeyDeleteDocument, { providerID }).toPromise();
+      const { error } = await client.mutation(ModelProviderKeyDeleteDocument, { providerID }).toPromise();
       return !error;
     },
     [client],
   );
   const setEnabled = useCallback(
     async (providerID: string, enabled: boolean) => {
-      const { error } = await client.mutation(ProviderEnabledSetDocument, { providerID, enabled }).toPromise();
+      const { error } = await client.mutation(ModelProviderEnabledSetDocument, { providerID, enabled }).toPromise();
       return !error;
     },
     [client],

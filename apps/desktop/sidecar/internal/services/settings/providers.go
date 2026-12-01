@@ -20,13 +20,14 @@ import (
 	"slices"
 )
 
-// A model provider's switch is the key providers.<id>.enabled, on until the
-// user turns it off, or off until the user turns it on for one that starts
+// A model provider's switch is the key model_providers.<id>.enabled, on until
+// the user turns it off, or off until the user turns it on for one that starts
 // off. Off is the strictest: a value Kubetail cannot use lists none of the
 // provider's models and signs none of its requests.
-// services/providercredentials reads and writes it.
+// services/providercredentials reads and writes it. stmtSelectProviderSwitches
+// spells the prefix out as its bounds.
 
-const providerKeyPrefix = "providers."
+const providerKeyPrefix = "model_providers."
 
 func providerEntry(id string) Entry[bool] {
 	return Entry[bool]{Key: providerKeyPrefix + id + switchKeySuffix, Default: true, Strictest: new(false)}

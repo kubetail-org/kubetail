@@ -593,7 +593,7 @@ type SearchFields = Pick<ChatToolCall, 'actionKind' | 'runsOn' | 'status' | 'act
 function providerSearch(query: string): SearchFields {
   return {
     actionKind: 'Search',
-    runsOn: 'Provider',
+    runsOn: 'ModelProvider',
     status: null,
     action: {
       description: '',

@@ -38,12 +38,12 @@ var (
 	// ErrSavedUnread is a write that committed whose answer could not be read
 	// after: the change took, so the client treats it as taken.
 	ErrSavedUnread = NewError("KUBETAIL_SAVED_UNREAD", "Saved, but not read back")
-	// ErrProviderKeyNotSaved is a key the keyring refused; nothing changed.
-	ErrProviderKeyNotSaved = NewError("KUBETAIL_PROVIDER_KEY_NOT_SAVED", "The keyring refused the key")
-	// ErrProviderKeyNotDeleted is a saved key the keyring would not delete. It
+	// ErrModelProviderKeyNotSaved is a key the keyring refused; nothing changed.
+	ErrModelProviderKeyNotSaved = NewError("KUBETAIL_MODEL_PROVIDER_KEY_NOT_SAVED", "The keyring refused the key")
+	// ErrModelProviderKeyNotDeleted is a saved key the keyring would not delete. It
 	// is out of use, and returns after a restart.
-	ErrProviderKeyNotDeleted = NewError("KUBETAIL_PROVIDER_KEY_NOT_DELETED", "The keyring would not delete the key")
-	ErrInternalServerError   = NewError("INTERNAL_SERVER_ERROR", "Internal server error")
+	ErrModelProviderKeyNotDeleted = NewError("KUBETAIL_MODEL_PROVIDER_KEY_NOT_DELETED", "The keyring would not delete the key")
+	ErrInternalServerError        = NewError("INTERNAL_SERVER_ERROR", "Internal server error")
 )
 
 // Clone is what a resolver returns; never one of the values above. gqlgen stamps

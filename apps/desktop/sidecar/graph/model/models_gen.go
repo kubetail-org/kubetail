@@ -180,13 +180,23 @@ type MemorySaveInput struct {
 
 // A model the sidecar can answer with.
 type Model struct {
-	Provider *Provider `json:"provider"`
-	ID       string    `json:"id"`
-	Label    string    `json:"label"`
+	Provider *ModelProvider `json:"provider"`
+	ID       string         `json:"id"`
+	Label    string         `json:"label"`
 	// The effort levels this model accepts, in the provider's own words, least to most. Empty when it has no such knob.
 	Efforts []string `json:"efforts"`
 	// The level a picker starts on. Empty when `efforts` is.
 	DefaultEffort string `json:"defaultEffort"`
+}
+
+// A provider the sidecar can send a turn to.
+type ModelProvider struct {
+	// Stable for the life of the app: what `chatSend` and a stored message name.
+	ID string `json:"id"`
+	// What a picker shows as the group heading.
+	Label string `json:"label"`
+	// The provider's default dialect, which a model of its catalog may override. Null on a provider the sidecar no longer holds — a stored message's, labelled by its id — since nothing but the id is known of it.
+	LlmDialect *llm.Dialect `json:"llmDialect,omitempty"`
 }
 
 // One label and its value, of an integration's own: drawn as key–value text.
@@ -255,16 +265,6 @@ type PermissionTargetModes struct {
 	// The mode of an account with none of its own.
 	DefaultMode permissions.Mode         `json:"defaultMode"`
 	Accounts    []*PermissionAccountMode `json:"accounts"`
-}
-
-// A provider the sidecar can send a turn to.
-type Provider struct {
-	// Stable for the life of the app: what `chatSend` and a stored message name.
-	ID string `json:"id"`
-	// What a picker shows as the group heading.
-	Label string `json:"label"`
-	// The provider's default dialect, which a model of its catalog may override. Null on a provider the sidecar no longer holds — a stored message's, labelled by its id — since nothing but the id is known of it.
-	LlmDialect *llm.Dialect `json:"llmDialect,omitempty"`
 }
 
 type Query struct {

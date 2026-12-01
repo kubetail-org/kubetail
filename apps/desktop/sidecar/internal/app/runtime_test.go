@@ -354,7 +354,7 @@ func TestTheWireReachesTheOpenRouterConnector(t *testing.T) {
 	ts := serveApp(t, a)
 
 	assert.JSONEq(t, `{"data":{"openRouterConnectionStateWatch":{"phase":"SignedOut"}}}`, firstFrame(t, ts.URL, `subscription { openRouterConnectionStateWatch { phase } }`))
-	assert.Contains(t, firstFrame(t, ts.URL, `subscription { providerCredentialsStateWatch { id source } }`), `{"id":"openrouter","source":"EnvironmentKey"}`)
+	assert.Contains(t, firstFrame(t, ts.URL, `subscription { modelProviderCredentialsStateWatch { id source } }`), `{"id":"openrouter","source":"EnvironmentKey"}`)
 }
 
 // The wire reaches the app's AWS connector, once the keyring is read.

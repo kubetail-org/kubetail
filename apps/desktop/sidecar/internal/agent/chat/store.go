@@ -74,8 +74,8 @@ const (
 
 // Who ran a tool call, as tool_calls.runs_on stores it.
 const (
-	runsOnSidecar  = "sidecar"
-	runsOnProvider = "provider"
+	runsOnSidecar       = "sidecar"
+	runsOnModelProvider = "model_provider"
 )
 
 // RunStatus is where an agent run is in its lifecycle: queued, then running, then
@@ -337,7 +337,7 @@ type toolCallEntry struct {
 	ID        ToolCallID
 	LLMCallID LLMCallID
 	Seq       int
-	// ByProvider is a call the model's provider ran, stored runs_on 'provider';
+	// ByProvider is a call the model's provider ran, stored runs_on 'model_provider';
 	// every other call is the sidecar's.
 	ByProvider bool
 	// Name is the tool's name in the box. Contract is its tool's contract when
@@ -614,7 +614,7 @@ func closeLLMCall(ctx context.Context, st stmts, c llmCallEntry) error {
 func upsertToolCall(ctx context.Context, st stmts, c toolCallEntry) error {
 	runsOn := runsOnSidecar
 	if c.ByProvider {
-		runsOn = runsOnProvider
+		runsOn = runsOnModelProvider
 	}
 	_, err := st.Exec(ctx, stmtUpsertToolCall,
 		string(c.ID), string(c.LLMCallID), c.Seq, runsOn, c.Name, nullString(c.Contract), nullString(c.ToolUseID), nullString(c.Arguments), c.Cwd, c.Sandboxed, c.Env,
@@ -690,7 +690,7 @@ func toolCallsByRun(ctx context.Context, st stmts, reads callReads, arg string) 
 			return nil, fmt.Errorf("tool calls: %w", err)
 		}
 		c.Shown = shown.String
-		c.ByProvider, c.Contract, c.Status = runsOn == runsOnProvider, contract.String, status.String
+		c.ByProvider, c.Contract, c.Status = runsOn == runsOnModelProvider, contract.String, status.String
 		c.ToolUseID, c.Arguments, c.Result, c.Error = useID.String, args.String, result.String, errText.String
 		c.SpawnedRunID, c.Network = RunID(spawned.String), session.Network(network.String)
 		if approvalID.Valid {

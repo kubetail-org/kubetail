@@ -15,7 +15,7 @@
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ProviderCredentialState } from './provider-credentials';
+import type { ModelProviderCredentialState } from './provider-credentials';
 
 // The seams: the watch's frames, folded by the hook's own reducer, and the
 // client's mutation, answering the result each test stages.
@@ -40,7 +40,7 @@ vi.mock('urql', () => ({ useClient: () => client }));
 
 const { useProviderCredentials } = await import('./provider-credentials');
 
-function credential(c: Partial<ProviderCredentialState> = {}): ProviderCredentialState {
+function credential(c: Partial<ModelProviderCredentialState> = {}): ModelProviderCredentialState {
   return {
     id: 'groq',
     label: 'Groq',
@@ -73,8 +73,8 @@ describe('useProviderCredentials', () => {
     expect(result.current).toMatchObject({ credentials: [], snapshotComplete: false });
 
     watch.frames = [
-      { providerCredentialsStateWatch: [credential()] },
-      { providerCredentialsStateWatch: [credential({ source: 'SavedKey', hasSavedKey: true })] },
+      { modelProviderCredentialsStateWatch: [credential()] },
+      { modelProviderCredentialsStateWatch: [credential({ source: 'SavedKey', hasSavedKey: true })] },
     ];
     rerender();
     expect(result.current.snapshotComplete).toBe(true);
@@ -85,7 +85,7 @@ describe('useProviderCredentials', () => {
   it.each([
     [undefined, 'saved'],
     ['KUBETAIL_VALIDATION_ERROR', 'bad-key'],
-    ['KUBETAIL_PROVIDER_KEY_NOT_SAVED', 'not-saved'],
+    ['KUBETAIL_MODEL_PROVIDER_KEY_NOT_SAVED', 'not-saved'],
     ['INTERNAL_SERVER_ERROR', 'failed'],
     ['', 'failed'],
   ] as const)('maps a save answering %s to %s', async (code, outcome) => {
@@ -93,7 +93,7 @@ describe('useProviderCredentials', () => {
     answers(code);
     await expect(result.current.saveKey('groq', 'gsk-0123456789abcdef')).resolves.toBe(outcome);
     expect(client.mutation).toHaveBeenCalledWith(
-      { name: 'ProviderKeySave' },
+      { name: 'ModelProviderKeySave' },
       { providerID: 'groq', key: 'gsk-0123456789abcdef' },
     );
   });
@@ -102,9 +102,9 @@ describe('useProviderCredentials', () => {
     const { result } = renderHook(() => useProviderCredentials());
     answers();
     await expect(result.current.deleteKey('groq')).resolves.toBe(true);
-    answers('KUBETAIL_PROVIDER_KEY_NOT_DELETED');
+    answers('KUBETAIL_MODEL_PROVIDER_KEY_NOT_DELETED');
     await expect(result.current.deleteKey('groq')).resolves.toBe(false);
-    expect(client.mutation).toHaveBeenLastCalledWith({ name: 'ProviderKeyDelete' }, { providerID: 'groq' });
+    expect(client.mutation).toHaveBeenLastCalledWith({ name: 'ModelProviderKeyDelete' }, { providerID: 'groq' });
   });
 
   it('turns a provider on or off and says whether it took', async () => {
@@ -112,7 +112,7 @@ describe('useProviderCredentials', () => {
     answers();
     await expect(result.current.setEnabled('groq', false)).resolves.toBe(true);
     expect(client.mutation).toHaveBeenLastCalledWith(
-      { name: 'ProviderEnabledSet' },
+      { name: 'ModelProviderEnabledSet' },
       { providerID: 'groq', enabled: false },
     );
     answers('KUBETAIL_VALIDATION_ERROR');

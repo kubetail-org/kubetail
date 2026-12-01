@@ -397,6 +397,25 @@ export type MemorySaveInput = {
   name: string;
 };
 
+/** Which credential signs a provider's requests. The highest one present does: Connector, then SavedKey, then EnvironmentKey. */
+export type ModelProviderCredentialSource =
+  /** The provider's connector, while it is connected. */
+  | 'Connector'
+  /** The key variable, from the launch or the login shell. */
+  | 'EnvironmentKey'
+  | 'None'
+  /** The launch has not read the keyring yet, or the provider's connector has not. */
+  | 'Restoring'
+  /** A key saved from the Providers pane, in the OS keyring. */
+  | 'SavedKey';
+
+/** What is wrong with a provider's key. */
+export type ModelProviderKeyFailure =
+  /** The provider answered 401 to the key that signs. The key is kept and still used. Never reported while NotDeleted is. */
+  | 'KeyRejected'
+  /** The keyring would not delete the saved key. It is out of use now and returns after a restart; modelProviderKeyDelete retries. */
+  | 'NotDeleted';
+
 /** The system a target belongs to. The webview draws each value's name. */
 export type MonitorIntegration =
   | 'Kubernetes';
@@ -500,25 +519,6 @@ export type PermissionTarget =
   | 'GitHub'
   | 'Kubernetes';
 
-/** Which credential signs a provider's requests. The highest one present does: Connector, then SavedKey, then EnvironmentKey. */
-export type ProviderCredentialSource =
-  /** The provider's connector, while it is connected. */
-  | 'Connector'
-  /** The key variable, from the launch or the login shell. */
-  | 'EnvironmentKey'
-  | 'None'
-  /** The launch has not read the keyring yet, or the provider's connector has not. */
-  | 'Restoring'
-  /** A key saved from the Providers pane, in the OS keyring. */
-  | 'SavedKey';
-
-/** What is wrong with a provider's key. */
-export type ProviderKeyFailure =
-  /** The provider answered 401 to the key that signs. The key is kept and still used. Never reported while NotDeleted is. */
-  | 'KeyRejected'
-  /** The keyring would not delete the saved key. It is out of use now and returns after a restart; providerKeyDelete retries. */
-  | 'NotDeleted';
-
 /** Where a folder of the PATH setting came from. */
 export type SandboxPathOrigin =
   /** The login shell's PATH, spliced in for $PATH. Searched only when every sandboxed command reads it already and no group but an administrators' one can add programs to it. */
@@ -550,7 +550,7 @@ export type ToolCallNetwork =
 
 /** Who ran a tool call: the sidecar, on the user's machine, or the model's provider, on its own servers. */
 export type ToolCallRunsOn =
-  | 'Provider'
+  | 'ModelProvider'
   | 'Sidecar';
 
 /**
@@ -1176,33 +1176,33 @@ export type PermissionRuleRemoveMutationVariables = Exact<{
 
 export type PermissionRuleRemoveMutation = { permissionRuleRemove: { alwaysAsks: Array<string> } };
 
-export type ProviderCredentialsStateWatchSubscriptionVariables = Exact<{ [key: string]: never; }>;
+export type ModelProviderCredentialsStateWatchSubscriptionVariables = Exact<{ [key: string]: never; }>;
 
 
-export type ProviderCredentialsStateWatchSubscription = { providerCredentialsStateWatch: Array<{ id: string, label: string, keyVariable: string | null, host: string | null, source: ProviderCredentialSource, hasEnvironmentKey: boolean, hasSavedKey: boolean, failure: ProviderKeyFailure | null, enabled: boolean }> };
+export type ModelProviderCredentialsStateWatchSubscription = { modelProviderCredentialsStateWatch: Array<{ id: string, label: string, keyVariable: string | null, host: string | null, source: ModelProviderCredentialSource, hasEnvironmentKey: boolean, hasSavedKey: boolean, failure: ModelProviderKeyFailure | null, enabled: boolean }> };
 
-export type ProviderKeySaveMutationVariables = Exact<{
+export type ModelProviderKeySaveMutationVariables = Exact<{
   providerID: string;
   key: string;
 }>;
 
 
-export type ProviderKeySaveMutation = { providerKeySave: boolean };
+export type ModelProviderKeySaveMutation = { modelProviderKeySave: boolean };
 
-export type ProviderKeyDeleteMutationVariables = Exact<{
+export type ModelProviderKeyDeleteMutationVariables = Exact<{
   providerID: string;
 }>;
 
 
-export type ProviderKeyDeleteMutation = { providerKeyDelete: boolean };
+export type ModelProviderKeyDeleteMutation = { modelProviderKeyDelete: boolean };
 
-export type ProviderEnabledSetMutationVariables = Exact<{
+export type ModelProviderEnabledSetMutationVariables = Exact<{
   providerID: string;
   enabled: boolean;
 }>;
 
 
-export type ProviderEnabledSetMutation = { providerEnabledSet: boolean };
+export type ModelProviderEnabledSetMutation = { modelProviderEnabledSet: boolean };
 
 export type SandboxCloudAccessGetQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -1440,10 +1440,10 @@ export const PermissionModeClearDocument = {"kind":"Document","definitions":[{"k
 export const PermissionRuleAddDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"PermissionRuleAdd"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"input"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"PermissionRuleInput"}}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"permissionRuleAdd"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"input"},"value":{"kind":"Variable","name":{"kind":"Name","value":"input"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"alwaysAsks"}}]}}]}}]} as unknown as DocumentNode<PermissionRuleAddMutation, PermissionRuleAddMutationVariables>;
 export const PermissionRuleUpdateDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"PermissionRuleUpdate"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"id"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"String"}}}},{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"input"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"PermissionRuleInput"}}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"permissionRuleUpdate"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"id"},"value":{"kind":"Variable","name":{"kind":"Name","value":"id"}}},{"kind":"Argument","name":{"kind":"Name","value":"input"},"value":{"kind":"Variable","name":{"kind":"Name","value":"input"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"alwaysAsks"}}]}}]}}]} as unknown as DocumentNode<PermissionRuleUpdateMutation, PermissionRuleUpdateMutationVariables>;
 export const PermissionRuleRemoveDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"PermissionRuleRemove"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"id"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"String"}}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"permissionRuleRemove"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"id"},"value":{"kind":"Variable","name":{"kind":"Name","value":"id"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"alwaysAsks"}}]}}]}}]} as unknown as DocumentNode<PermissionRuleRemoveMutation, PermissionRuleRemoveMutationVariables>;
-export const ProviderCredentialsStateWatchDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"subscription","name":{"kind":"Name","value":"ProviderCredentialsStateWatch"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"providerCredentialsStateWatch"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"label"}},{"kind":"Field","name":{"kind":"Name","value":"keyVariable"}},{"kind":"Field","name":{"kind":"Name","value":"host"}},{"kind":"Field","name":{"kind":"Name","value":"source"}},{"kind":"Field","name":{"kind":"Name","value":"hasEnvironmentKey"}},{"kind":"Field","name":{"kind":"Name","value":"hasSavedKey"}},{"kind":"Field","name":{"kind":"Name","value":"failure"}},{"kind":"Field","name":{"kind":"Name","value":"enabled"}}]}}]}}]} as unknown as DocumentNode<ProviderCredentialsStateWatchSubscription, ProviderCredentialsStateWatchSubscriptionVariables>;
-export const ProviderKeySaveDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"ProviderKeySave"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"providerID"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"String"}}}},{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"key"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"String"}}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"providerKeySave"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"providerID"},"value":{"kind":"Variable","name":{"kind":"Name","value":"providerID"}}},{"kind":"Argument","name":{"kind":"Name","value":"key"},"value":{"kind":"Variable","name":{"kind":"Name","value":"key"}}}]}]}}]} as unknown as DocumentNode<ProviderKeySaveMutation, ProviderKeySaveMutationVariables>;
-export const ProviderKeyDeleteDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"ProviderKeyDelete"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"providerID"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"String"}}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"providerKeyDelete"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"providerID"},"value":{"kind":"Variable","name":{"kind":"Name","value":"providerID"}}}]}]}}]} as unknown as DocumentNode<ProviderKeyDeleteMutation, ProviderKeyDeleteMutationVariables>;
-export const ProviderEnabledSetDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"ProviderEnabledSet"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"providerID"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"String"}}}},{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"enabled"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"Boolean"}}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"providerEnabledSet"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"providerID"},"value":{"kind":"Variable","name":{"kind":"Name","value":"providerID"}}},{"kind":"Argument","name":{"kind":"Name","value":"enabled"},"value":{"kind":"Variable","name":{"kind":"Name","value":"enabled"}}}]}]}}]} as unknown as DocumentNode<ProviderEnabledSetMutation, ProviderEnabledSetMutationVariables>;
+export const ModelProviderCredentialsStateWatchDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"subscription","name":{"kind":"Name","value":"ModelProviderCredentialsStateWatch"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"modelProviderCredentialsStateWatch"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"label"}},{"kind":"Field","name":{"kind":"Name","value":"keyVariable"}},{"kind":"Field","name":{"kind":"Name","value":"host"}},{"kind":"Field","name":{"kind":"Name","value":"source"}},{"kind":"Field","name":{"kind":"Name","value":"hasEnvironmentKey"}},{"kind":"Field","name":{"kind":"Name","value":"hasSavedKey"}},{"kind":"Field","name":{"kind":"Name","value":"failure"}},{"kind":"Field","name":{"kind":"Name","value":"enabled"}}]}}]}}]} as unknown as DocumentNode<ModelProviderCredentialsStateWatchSubscription, ModelProviderCredentialsStateWatchSubscriptionVariables>;
+export const ModelProviderKeySaveDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"ModelProviderKeySave"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"providerID"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"String"}}}},{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"key"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"String"}}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"modelProviderKeySave"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"providerID"},"value":{"kind":"Variable","name":{"kind":"Name","value":"providerID"}}},{"kind":"Argument","name":{"kind":"Name","value":"key"},"value":{"kind":"Variable","name":{"kind":"Name","value":"key"}}}]}]}}]} as unknown as DocumentNode<ModelProviderKeySaveMutation, ModelProviderKeySaveMutationVariables>;
+export const ModelProviderKeyDeleteDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"ModelProviderKeyDelete"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"providerID"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"String"}}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"modelProviderKeyDelete"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"providerID"},"value":{"kind":"Variable","name":{"kind":"Name","value":"providerID"}}}]}]}}]} as unknown as DocumentNode<ModelProviderKeyDeleteMutation, ModelProviderKeyDeleteMutationVariables>;
+export const ModelProviderEnabledSetDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"ModelProviderEnabledSet"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"providerID"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"String"}}}},{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"enabled"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"Boolean"}}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"modelProviderEnabledSet"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"providerID"},"value":{"kind":"Variable","name":{"kind":"Name","value":"providerID"}}},{"kind":"Argument","name":{"kind":"Name","value":"enabled"},"value":{"kind":"Variable","name":{"kind":"Name","value":"enabled"}}}]}]}}]} as unknown as DocumentNode<ModelProviderEnabledSetMutation, ModelProviderEnabledSetMutationVariables>;
 export const SandboxCloudAccessGetDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"query","name":{"kind":"Name","value":"SandboxCloudAccessGet"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"sandboxCloudAccessGet"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"target"}},{"kind":"Field","name":{"kind":"Name","value":"on"}}]}}]}}]} as unknown as DocumentNode<SandboxCloudAccessGetQuery, SandboxCloudAccessGetQueryVariables>;
 export const SandboxConsoleStateWatchDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"subscription","name":{"kind":"Name","value":"SandboxConsoleStateWatch"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"sandboxConsoleStateWatch"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"run"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"number"}},{"kind":"Field","name":{"kind":"Name","value":"command"}},{"kind":"Field","name":{"kind":"Name","value":"clusterID"}},{"kind":"Field","name":{"kind":"Name","value":"network"}},{"kind":"Field","name":{"kind":"Name","value":"running"}},{"kind":"Field","name":{"kind":"Name","value":"output"}},{"kind":"Field","name":{"kind":"Name","value":"discarded"}},{"kind":"Field","name":{"kind":"Name","value":"exitCode"}},{"kind":"Field","name":{"kind":"Name","value":"notice"}},{"kind":"Field","name":{"kind":"Name","value":"durationMs"}}]}}]}}]}}]} as unknown as DocumentNode<SandboxConsoleStateWatchSubscription, SandboxConsoleStateWatchSubscriptionVariables>;
 export const SandboxConsoleRunDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"SandboxConsoleRun"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"command"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"String"}}}},{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"clusterID"}},"type":{"kind":"NamedType","name":{"kind":"Name","value":"ClusterID"}}},{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"network"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"Boolean"}}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"sandboxConsoleRun"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"command"},"value":{"kind":"Variable","name":{"kind":"Name","value":"command"}}},{"kind":"Argument","name":{"kind":"Name","value":"clusterID"},"value":{"kind":"Variable","name":{"kind":"Name","value":"clusterID"}}},{"kind":"Argument","name":{"kind":"Name","value":"network"},"value":{"kind":"Variable","name":{"kind":"Name","value":"network"}}}]}]}}]} as unknown as DocumentNode<SandboxConsoleRunMutation, SandboxConsoleRunMutationVariables>;

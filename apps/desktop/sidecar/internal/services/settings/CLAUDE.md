@@ -6,10 +6,10 @@ its reason, never dropped. → [ADR: settings are rows in
 app.db](../../../../docs/adr/2026-11-24-settings-are-rows-in-app-db.md), [security
 record](../../../../docs/security/2026-11-25-settings-in-app-db.md).
 
-**A single-value setting is a row of `settings`** (`scalar.go`): a dotted key, a scope
-(`cluster_id` NULL for every cluster) and a `value`. It belongs there when it is one value read
-and written whole, a value Kubetail cannot use can cost a permission but never grant one, and the
-code names it.
+**A single-value setting is a row of `settings`** (`scalar.go`): a dotted key (a multi-word
+segment in snake case), a scope (`cluster_id` NULL for every cluster) and a `value`. It belongs
+there when it is one value read and written whole, a value Kubetail cannot use can cost a
+permission but never grant one, and the code names it.
 
 - An `Entry[T]` is its key, default, strictest value, whether a cluster may have its own, and
   check; `T` is how it is stored (a bool as 0 or 1, an int64, a string, else JSON that refuses an
