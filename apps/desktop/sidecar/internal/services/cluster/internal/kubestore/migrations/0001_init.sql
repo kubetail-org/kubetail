@@ -27,8 +27,8 @@
 -- silently ignores it from inside a migration. It is on the writer pool's DSN
 -- (sqlitemigrate.OpenPool).
 
--- cluster_meta: a key/value bag for sync bookkeeping (a kind's last LIST
--- resourceVersion and when it ran), so new metadata needs no migration.
+-- cluster_meta: a key/value bag for opaque bookkeeping nothing compares (the kind
+-- sweep's fingerprint), so new metadata needs no migration.
 -- WITHOUT ROWID because the row is barely more than its key, which a rowid table
 -- would store a second time in an autoindex; nothing indexes it, so no index grows
 -- to pay the saving back.
@@ -37,9 +37,27 @@ CREATE TABLE cluster_meta (
     value TEXT NOT NULL
 ) STRICT, WITHOUT ROWID;
 
--- seq is the file's write counter, seeded here so nothing initializes it at open.
--- Every write transaction takes the next number and stamps what it writes with it.
-INSERT INTO cluster_meta (key, value) VALUES ('seq', '0');
+-- cluster_seq: the file's write counter, one row seeded here so nothing initializes
+-- it at open. Every write transaction takes the next number and stamps what it writes
+-- with it.
+CREATE TABLE cluster_seq (
+    id  INTEGER PRIMARY KEY CHECK (id = 1),
+    seq INTEGER NOT NULL
+) STRICT;
+
+INSERT INTO cluster_seq (id, seq) VALUES (1, 0);
+
+-- kind_cookies: each kind's watch resourceVersion, the position its sync resumes from.
+-- A row says the kind has listed: a relist's first page removes it and its commit
+-- writes it back. Kept apart from kind_catalog because the two live differently: a
+-- sweep rewrites the catalog, and clearing a kind takes its cookie and keeps its
+-- catalog row.
+CREATE TABLE kind_cookies (
+    api_version      TEXT NOT NULL,
+    resource         TEXT NOT NULL,
+    resource_version TEXT NOT NULL,
+    PRIMARY KEY (api_version, resource)
+) STRICT, WITHOUT ROWID;
 
 -- objects: one row per Kubernetes object, built-in or CRD — the one entry point for
 -- "any object".
@@ -485,8 +503,7 @@ CREATE INDEX deleted_objects_kind_seq     ON deleted_objects(api_version, kind, 
 -- retention sweep. An event logs under the fixed ('v1', 'Event') the count
 -- triggers use, since the events table has no api_version of its own.
 --
--- The janitor trims by age and records how far per kind, its trimmed_through, so
--- a cursor at or below it can no longer be trusted to have seen every delete above it.
+-- The janitor trims by age and records how far per kind in deletes_trimmed.
 --
 -- WITHOUT ROWID, keyed in the order a reader takes it: a cursor read is a range of the
 -- key with the uid in it, and the trim's GROUP BY scans in key order. A uid is logged at
@@ -499,6 +516,18 @@ CREATE TABLE deletes (
     deleted_uid  TEXT NOT NULL,
     at           INTEGER NOT NULL,
     PRIMARY KEY (api_version, kind, seq, deleted_uid)
+) STRICT, WITHOUT ROWID;
+
+-- deletes_trimmed: how far each kind's deletes have been trimmed, the highest position
+-- no longer in the log. A cursor at or below it can no longer be trusted to have seen
+-- every delete above it. Per kind because cursors are: a single position would have one
+-- busy kind's deletes push every quiet kind's cursor past it within minutes. A kind
+-- with no row has never been trimmed.
+CREATE TABLE deletes_trimmed (
+    api_version     TEXT NOT NULL,
+    kind            TEXT NOT NULL,
+    trimmed_through INTEGER NOT NULL,
+    PRIMARY KEY (api_version, kind)
 ) STRICT, WITHOUT ROWID;
 
 -- kind_catalog: the kinds this cache holds, built-ins and CRDs. Each kind's sync

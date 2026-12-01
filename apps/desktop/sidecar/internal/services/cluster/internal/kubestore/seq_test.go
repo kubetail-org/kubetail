@@ -66,8 +66,9 @@ func TestAMissingCounterIsAnError(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
-	st := openFileOf(t, newTestStore(t)).set.Stmts()
-	_, err := st.Exec(ctx, stmtDeleteMeta, seqKey)
+	s := newTestStore(t)
+	st := openFileOf(t, s).set.Stmts()
+	_, err := db(t, s).ExecContext(ctx, `DELETE FROM cluster_seq`)
 	require.NoError(t, err)
 
 	_, err = head(ctx, st)
@@ -81,7 +82,7 @@ func TestNextSeqReportsACounterItCannotTake(t *testing.T) {
 	t.Parallel()
 
 	s := newTestStore(t)
-	dropTable(t, s, "cluster_meta")
+	dropTable(t, s, "cluster_seq")
 
 	_, err := nextSeq(context.Background(), openFileOf(t, s).set.Stmts())
 
@@ -92,9 +93,20 @@ func TestHeadReportsACounterItCannotRead(t *testing.T) {
 	t.Parallel()
 
 	s := newTestStore(t)
-	dropTable(t, s, "cluster_meta")
+	dropTable(t, s, "cluster_seq")
 
 	_, err := head(context.Background(), openFileOf(t, s).set.Stmts())
+
+	assert.Error(t, err)
+}
+
+// The counter is one row: a second would leave nextSeq raising both and head reading
+// either.
+func TestTheCounterIsOneRow(t *testing.T) {
+	t.Parallel()
+
+	_, err := db(t, newTestStore(t)).ExecContext(context.Background(),
+		`INSERT INTO cluster_seq (id, seq) VALUES (2, 0)`)
 
 	assert.Error(t, err)
 }

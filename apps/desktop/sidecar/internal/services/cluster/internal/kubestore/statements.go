@@ -106,7 +106,8 @@ const (
 	stmtDeleteAllDeletedEvents
 	stmtPruneEvents
 	stmtUpsertMeta
-	stmtDeleteMeta
+	stmtUpsertCookie
+	stmtDeleteCookie
 	stmtRaiseTrimmedThrough
 	stmtNextSeq
 	stmtResolveKindRename
@@ -134,6 +135,9 @@ const (
 	stmtTrimDeletedOtherEventsByCount
 	stmtTrimDeletes
 	stmtSelectMeta
+	stmtSelectSeq
+	stmtSelectCookie
+	stmtSelectTrimmedThrough
 	stmtCountKind
 	stmtSelectKinds
 	stmtSelectListedKinds
@@ -479,26 +483,24 @@ var statements = []sqlstmt.Statement{
 	stmtUpsertMeta: sqlstmt.OnWriter(`
 		INSERT INTO cluster_meta (key, value) VALUES (?, ?)
 		ON CONFLICT(key) DO UPDATE SET value = excluded.value`),
-	stmtDeleteMeta: sqlstmt.OnWriter(`DELETE FROM cluster_meta WHERE key = ?`),
+	stmtUpsertCookie: sqlstmt.OnWriter(`
+		INSERT INTO kind_cookies (api_version, resource, resource_version) VALUES (?, ?, ?)
+		ON CONFLICT(api_version, resource) DO UPDATE SET resource_version = excluded.resource_version`),
+	stmtDeleteCookie: sqlstmt.OnWriter(`DELETE FROM kind_cookies WHERE api_version = ? AND resource = ?`),
 	// Each kind's trimmedThrough, read from the rows the delete beside it is about to take —
 	// same predicate, same transaction, so the two cannot disagree about which entries went.
-	// The key mirrors deletesTrimmedKey; trimmedThroughOf reads through it, so a drift
-	// fails every janitor trim test. Raise-only: `at` and `seq` rise together only
-	// within one file lifetime (the clock stamp restarts on reopen, the counter is on disk),
-	// so a later sweep can compute a LOWER position, and following it down would revalidate
-	// a cursor whose deletes are gone.
+	// Raise-only: `at` and `seq` rise together only within one file lifetime (the clock
+	// stamp restarts on reopen, the counter is on disk), so a later sweep can compute a
+	// LOWER position, and following it down would revalidate a cursor whose deletes are gone.
 	stmtRaiseTrimmedThrough: sqlstmt.OnWriter(`
-		INSERT INTO cluster_meta (key, value)
-		SELECT 'deletes/trimmed/' || api_version || '/' || kind, CAST(MAX(seq) AS TEXT)
+		INSERT INTO deletes_trimmed (api_version, kind, trimmed_through)
+		SELECT api_version, kind, MAX(seq)
 		FROM deletes WHERE at < ?
 		GROUP BY api_version, kind
-		ON CONFLICT(key) DO UPDATE SET
-			value = CASE WHEN CAST(excluded.value AS INTEGER) > CAST(cluster_meta.value AS INTEGER)
-			             THEN excluded.value ELSE cluster_meta.value END`),
-	// A write that returns a row, so it runs on the writer like any other. The key is
-	// spliced from seqKey rather than spelled again: a drift would match no row, and every
-	// write in the store would end in a bare sql.ErrNoRows.
-	stmtNextSeq: sqlstmt.OnWriter(`UPDATE cluster_meta SET value = value + 1 WHERE key = '` + seqKey + `' RETURNING value`),
+		ON CONFLICT(api_version, kind) DO UPDATE SET
+			trimmed_through = MAX(trimmed_through, excluded.trimmed_through)`),
+	// A write that returns a row, so it runs on the writer like any other.
+	stmtNextSeq: sqlstmt.OnWriter(`UPDATE cluster_seq SET seq = seq + 1 RETURNING seq`),
 
 	stmtResolveKindRename: sqlstmt.OnWriter(`DELETE FROM kind_catalog WHERE api_version = ? AND resource = ? AND kind <> ?`),
 	// schema_json is deliberately absent from the update: nothing here fills it, and
@@ -564,7 +566,12 @@ var statements = []sqlstmt.Statement{
 
 	stmtLiveBytes:  sqlstmt.OnReader(liveBytesSQL),
 	stmtSelectMeta: sqlstmt.OnReader(`SELECT value FROM cluster_meta WHERE key = ?`),
-	stmtCountKind:  sqlstmt.OnReader(`SELECT count FROM kind_counts WHERE api_version=? AND kind=?`),
+	stmtSelectSeq:  sqlstmt.OnReader(`SELECT seq FROM cluster_seq`),
+	stmtSelectCookie: sqlstmt.OnReader(`
+		SELECT resource_version FROM kind_cookies WHERE api_version = ? AND resource = ?`),
+	stmtSelectTrimmedThrough: sqlstmt.OnReader(`
+		SELECT trimmed_through FROM deletes_trimmed WHERE api_version = ? AND kind = ?`),
+	stmtCountKind: sqlstmt.OnReader(`SELECT count FROM kind_counts WHERE api_version=? AND kind=?`),
 	// The kind catalog with each kind's count. ?1 is a namespace: empty reads every
 	// count off kind_counts; otherwise a namespaced kind is counted in ?1 alone, its
 	// objects through objects_ns_kind and Events by the namespace of the object each is
@@ -583,11 +590,10 @@ var statements = []sqlstmt.Statement{
 		FROM kind_catalog kc
 		LEFT JOIN kind_counts knt ON knt.api_version = kc.api_version AND knt.kind = kc.kind
 		ORDER BY kc.api_version, kc.kind`),
-	// The key is cookieKey's, as the refs view builds it.
 	stmtSelectListedKinds: sqlstmt.OnReader(`
 		SELECT kc.api_version, kc.kind, kc.resource
 		FROM kind_catalog kc
-		JOIN cluster_meta m ON m.key = 'cookie/' || kc.api_version || '/' || kc.resource
+		JOIN kind_cookies c ON c.api_version = kc.api_version AND c.resource = kc.resource
 		ORDER BY kc.api_version, kc.kind`),
 	stmtSelectEvents: sqlstmt.OnReader(`
 		SELECT ` + eventColumns + `

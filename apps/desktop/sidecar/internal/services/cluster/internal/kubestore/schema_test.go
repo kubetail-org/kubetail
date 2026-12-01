@@ -31,7 +31,7 @@ import (
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed cache has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "2388306b525a1b14c45d5c79a97b78f1ecc518b6982af4ebf765f0b7fae3e2c2",
+	"0001_init.sql": "61483b0366e1b3ece0aaa354d974b7aed9fd81aed7dba24b3179c43d53ed5162",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {
@@ -85,8 +85,8 @@ func TestTheAllKeyTablesHaveNoRowid(t *testing.T) {
 
 	s := newTestStore(t)
 
-	for _, table := range []string{"cluster_meta", "owner_refs", "labels", "kind_counts", "refs",
-		"selectors", "selector_terms"} {
+	for _, table := range []string{"cluster_meta", "kind_cookies", "deletes_trimmed", "owner_refs",
+		"labels", "kind_counts", "refs", "selectors", "selector_terms"} {
 		assert.False(t, storesRowid(t, s, table), "%s should be WITHOUT ROWID", table)
 	}
 }

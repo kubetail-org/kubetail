@@ -1228,7 +1228,7 @@ func TestAnObjectWriteIsAllOrNothing(t *testing.T) {
 		{"owner_refs", "INSERT"},
 		{"labels", "DELETE"},
 		{"labels", "INSERT"},
-		{"cluster_meta", "INSERT"},
+		{"kind_cookies", "INSERT"},
 	}
 
 	for _, step := range steps {
@@ -1363,7 +1363,7 @@ func TestARelistPageIsAllOrNothing(t *testing.T) {
 		kind      Kind
 		item      *unstructured.Unstructured
 	}{
-		{"cluster_meta", "DELETE", podKind, pod("uid-2", "api-1", "1")},
+		{"kind_cookies", "DELETE", podKind, pod("uid-2", "api-1", "1")},
 		{"objects", "INSERT", podKind, pod("uid-2", "api-1", "1")},
 		{"events", "INSERT", eventsKind, event("ev-2", "2026-08-01T00:00:00Z")},
 	}
@@ -1406,7 +1406,7 @@ func TestAnEmptyFirstPageClearsTheCookieAndLaterOnesDoNothing(t *testing.T) {
 
 	// The second empty page returns before opening a transaction at all — which is what
 	// this fault would otherwise abort.
-	failWrites(t, s, "cluster_meta", "DELETE")
+	failWrites(t, s, "kind_cookies", "DELETE")
 	assert.NoError(t, r.WritePage(ctx, nil))
 }
 
@@ -1427,7 +1427,7 @@ func TestARelistCommitIsAllOrNothing(t *testing.T) {
 		{"conditions", "DELETE", podKind, templatePod("v1", "uid-1"), "objects"},
 		{"events", "DELETE", eventsKind, event("ev-1", "2026-08-01T00:00:00Z"), "events"},
 		{"deleted_events", "INSERT", eventsKind, event("ev-1", "2026-08-01T00:00:00Z"), "events"},
-		{"cluster_meta", "INSERT", podKind, pod("uid-1", "api-0", "1"), "objects"},
+		{"kind_cookies", "INSERT", podKind, pod("uid-1", "api-0", "1"), "objects"},
 	}
 
 	for _, step := range steps {
@@ -1464,7 +1464,7 @@ func TestClearKindIsAllOrNothing(t *testing.T) {
 	}{
 		{"labels", "DELETE", podKind, pod("uid-1", "api-0", "1")},
 		{"kind_counts", "DELETE", podKind, pod("uid-1", "api-0", "1")},
-		{"cluster_meta", "DELETE", podKind, pod("uid-1", "api-0", "1")},
+		{"kind_cookies", "DELETE", podKind, pod("uid-1", "api-0", "1")},
 		{"events", "DELETE", eventsKind, event("ev-1", "2026-08-01T00:00:00Z")},
 	}
 
@@ -1589,7 +1589,7 @@ func TestApplyChangeReportsWhatItCouldNotDo(t *testing.T) {
 	t.Parallel()
 
 	breaks := map[string]func(*testing.T, *Store){
-		"the position it could not take": func(t *testing.T, s *Store) { dropTable(t, s, "cluster_meta") },
+		"the position it could not take": func(t *testing.T, s *Store) { dropTable(t, s, "cluster_seq") },
 		"the commit that failed":         func(t *testing.T, s *Store) { failCommit(t, s, "INSERT", "objects") },
 	}
 	for name, brk := range breaks {
@@ -1614,7 +1614,7 @@ func TestClearKindReportsWhatItCouldNotDo(t *testing.T) {
 		kind   Kind
 		break_ func(*testing.T, *Store)
 	}{
-		"the position it could not take": {podKind, func(t *testing.T, s *Store) { dropTable(t, s, "cluster_meta") }},
+		"the position it could not take": {podKind, func(t *testing.T, s *Store) { dropTable(t, s, "cluster_seq") }},
 		"the events it could not log":    {eventsKind, func(t *testing.T, s *Store) { dropTable(t, s, "deletes") }},
 		"the deleted events it could not delete": {eventsKind, func(t *testing.T, s *Store) {
 			swapTable(t, s, "deleted_events", `SELECT 'ev-1' AS uid`)
@@ -1643,7 +1643,7 @@ func TestWritePageReportsWhatItCouldNotDo(t *testing.T) {
 	t.Parallel()
 
 	breaks := map[string]func(*testing.T, *Store){
-		"the cookie it could not clear": func(t *testing.T, s *Store) { dropTable(t, s, "cluster_meta") },
+		"the cookie it could not clear": func(t *testing.T, s *Store) { dropTable(t, s, "kind_cookies") },
 		"the commit that failed":        func(t *testing.T, s *Store) { failCommit(t, s, "INSERT", "objects") },
 	}
 	for name, brk := range breaks {
@@ -1666,7 +1666,7 @@ func TestWritePageReportsWhatItCouldNotDo(t *testing.T) {
 		s := newTestStore(t)
 		session := beginReplace(t, s, podKind)
 		require.NoError(t, session.WritePage(ctx, []*unstructured.Unstructured{pod("uid-1", "api-0", "42")}))
-		dropTable(t, s, "cluster_meta")
+		dropTable(t, s, "cluster_seq")
 
 		err := session.WritePage(ctx, []*unstructured.Unstructured{pod("uid-2", "api-1", "42")})
 
@@ -1684,7 +1684,7 @@ func TestCommitRelistReportsWhatItCouldNotDo(t *testing.T) {
 		kind   Kind
 		break_ func(*testing.T, *Store)
 	}{
-		"the position it could not take": {podKind, func(t *testing.T, s *Store) { dropTable(t, s, "cluster_meta") }},
+		"the position it could not take": {podKind, func(t *testing.T, s *Store) { dropTable(t, s, "cluster_seq") }},
 		"the pruned events it could not log": {eventsKind, func(t *testing.T, s *Store) {
 			dropTable(t, s, "deletes")
 		}},
@@ -1695,7 +1695,7 @@ func TestCommitRelistReportsWhatItCouldNotDo(t *testing.T) {
 				NULL AS reason, NULL AS message, NULL AS first_seen, NULL AS last_seen, 1 AS count,
 				NULL AS reporting_controller, NULL AS reporting_instance, 0 AS updated_at, 0 AS write_seq`)
 		}},
-		"the commit that failed": {podKind, func(t *testing.T, s *Store) { failCommit(t, s, "UPDATE", "cluster_meta") }},
+		"the commit that failed": {podKind, func(t *testing.T, s *Store) { failCommit(t, s, "UPDATE", "cluster_seq") }},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
