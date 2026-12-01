@@ -197,6 +197,15 @@ func (r Rule) Matches(act Action) bool {
 		MatchPath(r.Resource, act.Resource)
 }
 
+// MayApply is whether r can match some action of target on account: its
+// target is target or "*", and its scope's first segment matches account. It
+// reads nothing else of r, so a rule that may apply can still match none of
+// the account's actions.
+func (r Rule) MayApply(target Target, account string) bool {
+	accountPattern, _, _ := strings.Cut(r.Scope, "/")
+	return (r.Target == "*" || r.Target == string(target)) && Match(accountPattern, account)
+}
+
 // Same is whether r and o are one rule but for their ids.
 func (r Rule) Same(o Rule) bool {
 	r.ID, o.ID = "", ""

@@ -2962,6 +2962,69 @@ func TestAPermissionChangeThatTookSaysSoWhenTheAnswerFails(t *testing.T) {
 	assert.Len(t, rules, 1, "the rule took")
 }
 
+// The list holds, in order, the always rules that can apply to the cluster's
+// actions: its own, every cluster's and every target's, never another
+// cluster's or a cloud platform's.
+func TestPermissionRuleListHoldsTheRulesThatCanApplyToTheCluster(t *testing.T) {
+	srv := newPermissionServer(t)
+	for _, input := range []string{
+		`{effect: Deny, accessLevel: Write, target: Kubernetes, scope: "1/team-a"}`,
+		`{effect: Allow, accessLevel: Write, target: Kubernetes, scope: "2/web"}`,
+		`{effect: Deny, accessLevel: DataRead}`,
+		`{effect: Deny, accessLevel: Write, target: AWS, scope: "123456789012"}`,
+		`{effect: Ask, accessLevel: Write, target: Kubernetes, scope: "*/kube-system"}`,
+	} {
+		mutate(t, srv, `mutation { permissionRuleAdd(input: `+input+`) { rules { id } } }`)
+	}
+
+	data := mutate(t, srv, `{ permissionRuleList(clusterID: "1") { line } }`)
+
+	assert.Equal(t, []any{
+		map[string]any{"line": "Deny writes in prod / team-a"},
+		map[string]any{"line": "Deny data reads everywhere"},
+		map[string]any{"line": "Ask for writes in any cluster / kube-system"},
+	}, data["permissionRuleList"])
+}
+
+// A cluster no rule can apply to lists none.
+func TestPermissionRuleListIsEmptyForAClusterNoRuleCanApplyTo(t *testing.T) {
+	srv := newPermissionServer(t)
+	mutate(t, srv, `mutation { permissionRuleAdd(input: {effect: Allow, accessLevel: Write, target: Kubernetes, scope: "2/web"}) { rules { id } } }`)
+
+	data := mutate(t, srv, `{ permissionRuleList(clusterID: "1") { id } }`)
+
+	assert.Equal(t, []any{}, data["permissionRuleList"])
+}
+
+// A cluster that is missing or awaiting deletion has no rules to list, and a
+// cluster or rules read that fails fails the query.
+func TestPermissionRuleListRefusesAClusterItCannotList(t *testing.T) {
+	db := appdbtest.Open(t)
+	cfg, err := settings.Open(db)
+	require.NoError(t, err)
+	svc := newFakeClusterService(clusterFixtures())
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{ClusterSvc: svc, Settings: settings.NewService(cfg, nil, nil, nil, "")}))
+	t.Cleanup(srv.Close)
+	now := time.Now()
+	svc.clusters["2"].DeletionRequestedAt = &now
+
+	for _, id := range []string{"9", "2"} {
+		_, code := refusalOf(t, srv, `{ permissionRuleList(clusterID: "`+id+`") { id } }`)
+		assert.Equal(t, "KUBETAIL_RECORD_NOT_FOUND", code, id)
+	}
+
+	svc.getErr = errors.New("store closed")
+	message, code := refusalOf(t, srv, `{ permissionRuleList(clusterID: "1") { id } }`)
+	assert.NotEqual(t, "KUBETAIL_RECORD_NOT_FOUND", code)
+	assert.Contains(t, message, "store closed")
+
+	svc.getErr = nil
+	_, err = db.Write.Exec(`DROP TABLE permission_rules`)
+	require.NoError(t, err)
+	message, _ = refusalOf(t, srv, `{ permissionRuleList(clusterID: "1") { id } }`)
+	assert.Contains(t, message, "permission_rules", "the rule list")
+}
+
 // A read of the modes or the rules that fails fails the query: Settings never
 // draws a default it did not read.
 func TestPermissionSettingsFailsWithTheirRead(t *testing.T) {

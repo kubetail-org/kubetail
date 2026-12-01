@@ -30,6 +30,7 @@ import type { PermissionMode, PermissionModeSource, PermissionTarget } from '@/g
 import { CLOUD_PLATFORM_NAMES } from '@/lib/chats';
 import { displayName, useClusters } from '@/lib/clusters';
 import type { Cluster } from '@/lib/clusters';
+import { useLastSettled } from '@/lib/graphql/use-last-settled';
 import { usePermissionSettings } from '@/lib/permission-settings';
 import type { AccountMode, PermissionSettings as Permissions, TargetModes } from '@/lib/permission-settings';
 import { useSandbox } from '@/lib/sandbox';
@@ -81,8 +82,13 @@ export function PermissionSettings() {
 }
 
 function PermissionPane() {
-  const permissions = usePermissionSettings();
   const { clusters } = useClusters();
+  // The filter offers the clusters the watch last settled on, so a reconnect,
+  // which holds none, neither empties it nor clears the pick.
+  const offered = useLastSettled(clusters, clusters !== null) ?? [];
+  // The cluster the rules are kept to, '' for every rule.
+  const [picked, setPicked] = useState('');
+  const permissions = usePermissionSettings(picked || null);
   const { platforms } = useSandboxCloudAccess();
   const { settings, error, readError, retry } = permissions;
   if (!settings) {
@@ -109,6 +115,8 @@ function PermissionPane() {
     const cluster = mode.clusterID ? byID.get(mode.clusterID) : undefined;
     return cluster ? [{ cluster, mode }] : [];
   });
+  // A cluster the filter no longer offers shows every rule.
+  if (picked && !offered.some((c) => c.id === picked)) setPicked('');
   // Two clusters can name one context, from two kubeconfig files.
   const contexts = [...new Set(rows.flatMap(({ cluster }) => cluster.spec.source.kubeconfig?.context ?? []))];
   const accounts: Partial<Record<PermissionTarget, AccountOption[]>> = {
@@ -116,6 +124,11 @@ function PermissionPane() {
   };
   for (const t of clouds) accounts[t.target] = t.accounts.map((a) => ({ value: a.account, label: a.name }));
   const targets = [...(kube ? ['Kubernetes' as const] : []), ...clouds.map((t) => t.target)];
+  // Nothing is said of rules not yet read: a cluster's before its list
+  // answers, every rule while they are read again.
+  let empty: string | null | undefined;
+  if (permissions.rules === undefined || (!picked && permissions.readingSettings)) empty = null;
+  else if (picked) empty = 'No rules can apply to this cluster.';
 
   return (
     <>
@@ -148,10 +161,11 @@ function PermissionPane() {
         />
       ))}
 
-      <ShowingFilter contexts={contexts} />
+      <ShowingFilter clusters={offered} value={picked} onChange={setPicked} error={permissions.ruleListError} />
 
       <PermissionRules
-        rules={settings.rules}
+        rules={permissions.rules ?? []}
+        empty={empty}
         targets={targets}
         accounts={accounts}
         contexts={contexts}
@@ -349,21 +363,42 @@ function ClusterModes({
   );
 }
 
-// Placeholder: awaits a sidecar query for what applies to one context;
-// filtering by pattern here would reimplement the engine. Held on All clusters.
-function ShowingFilter({ contexts }: { contexts: string[] }) {
+// The cluster the rules are kept to: those the sidecar says can apply to it.
+// Picked by id, since two clusters can share a context.
+function ShowingFilter({
+  clusters,
+  value,
+  onChange,
+  error,
+}: {
+  clusters: Cluster[];
+  value: string;
+  onChange: (clusterID: string) => void;
+  error: string | null;
+}) {
   const id = useId();
   return (
-    <div className="flex items-center gap-2 text-sm">
-      <label htmlFor={id} className="text-muted-foreground">
-        Showing
-      </label>
-      <Select
-        id={id}
-        className="w-52"
-        options={[{ value: '', label: 'All clusters' }, ...contexts.map((c) => ({ value: c, label: c }))]}
-        disabled
-      />
+    <div className="flex flex-col gap-1 text-sm">
+      <div className="flex items-center gap-2">
+        <label htmlFor={id} className="text-muted-foreground">
+          Showing
+        </label>
+        <Select
+          id={id}
+          className="w-52"
+          options={[
+            { value: '', label: 'All clusters' },
+            ...clusters.map((c) => ({ value: c.id, label: clusterLabel(c) })),
+          ]}
+          value={value}
+          onChange={onChange}
+        />
+      </div>
+      {error && (
+        <p role="alert" className="text-destructive">
+          Kubetail could not read the rules of this cluster: <VisibleText text={error} />
+        </p>
+      )}
     </div>
   );
 }

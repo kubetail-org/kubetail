@@ -98,6 +98,8 @@ type Props = {
   accounts: Partial<Record<PermissionTarget, AccountOption[]>>;
   /** The known contexts, for Test a request. */
   contexts: string[];
+  /** What the list says with no rule to draw; null says nothing. */
+  empty?: string | null;
   /** Resolves to whether the sidecar took the rule. */
   onAdd: (input: RuleInput) => Promise<boolean>;
   /** Resolves to whether the sidecar took the edit. */
@@ -105,7 +107,16 @@ type Props = {
   onRemove: (id: string) => void;
 };
 
-export function PermissionRules({ rules, targets, accounts, contexts, onAdd, onUpdate, onRemove }: Props) {
+export function PermissionRules({
+  rules,
+  targets,
+  accounts,
+  contexts,
+  empty = 'No rules yet.',
+  onAdd,
+  onUpdate,
+  onRemove,
+}: Props) {
   // The id of the rule whose form is open in its row's place, or NEW.
   const [editing, setEditing] = useState<string | null>(null);
   const close = () => setEditing(null);
@@ -137,7 +148,9 @@ export function PermissionRules({ rules, targets, accounts, contexts, onAdd, onU
             />
           </li>
         )}
-        {rules.length === 0 && editing !== NEW && <li className="px-4 py-3 text-muted-foreground">No rules yet.</li>}
+        {rules.length === 0 && editing !== NEW && empty !== null && (
+          <li className="px-4 py-3 text-muted-foreground">{empty}</li>
+        )}
         {rules.map((rule) =>
           rule.id === editing ? (
             <li key={rule.id}>
