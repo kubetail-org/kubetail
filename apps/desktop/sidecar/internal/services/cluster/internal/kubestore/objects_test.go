@@ -27,6 +27,7 @@ import (
 	"math"
 	"os"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -1483,6 +1484,79 @@ func BenchmarkPruneAPodPage(b *testing.B) {
 		pruned, err := session.Commit(ctx, "2")
 		require.NoError(b, err)
 		require.Equal(b, 500, pruned)
+	}
+}
+
+// The kind sizes the writer-hold benchmarks measure a clear and a relist prune at.
+var writerHoldSizes = []int{1_000, 10_000, 100_000}
+
+// fillPods writes n Pods into s as two relists, the first of each scheduled and the second of
+// each running, so every Pod holds a body, its side tables, a spec change and phase, condition
+// and container history, as a Pod a cache has watched start does. The uids are 36-character
+// UUIDs, as the cluster's are.
+func fillPods(b *testing.B, s *Store, n int) {
+	b.Helper()
+	ctx := context.Background()
+	page := make([]*unstructured.Unstructured, 0, 500)
+	for step := 1; step <= 2; step++ {
+		session, err := s.BeginReplace(podKind)
+		require.NoError(b, err)
+		for i := range n {
+			page = append(page, podLife(fmt.Sprintf("00000000-0000-4000-8000-%012x", i), step))
+			if len(page) == cap(page) || i == n-1 {
+				require.NoError(b, session.WritePage(ctx, page))
+				page = page[:0]
+			}
+		}
+		_, err = session.Commit(ctx, strconv.Itoa(step))
+		require.NoError(b, err)
+	}
+}
+
+// ClearKind of a Pod kind of each size, the whole of which is the one transaction that holds
+// the cache's writer. Run the large sizes with a small -benchtime count (3x): each op first
+// fills the kind again, untimed.
+func BenchmarkClearAKindOfPods(b *testing.B) {
+	for _, n := range writerHoldSizes {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			s := newTestStore(b)
+			ctx := context.Background()
+			for b.Loop() {
+				b.StopTimer()
+				fillPods(b, s, n)
+				b.StartTimer()
+
+				require.NoError(b, s.ClearKind(ctx, podKind))
+			}
+		})
+	}
+}
+
+// A relist that carries none of a Pod kind of each size, so its commit, the one transaction
+// that holds the cache's writer, prunes them all: what the first relist after a long time
+// closed pays. Run the large sizes with a small -benchtime count (3x): each op first fills the
+// kind again, untimed, and empties the deletes log the last prune wrote.
+func BenchmarkPruneAKindOfPods(b *testing.B) {
+	for _, n := range writerHoldSizes {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			s := newTestStore(b)
+			f, err := s.file()
+			require.NoError(b, err)
+			ctx := context.Background()
+			for b.Loop() {
+				b.StopTimer()
+				fillPods(b, s, n)
+				_, err = f.db.ExecContext(ctx, `DELETE FROM deletes`)
+				require.NoError(b, err)
+				session, err := s.BeginReplace(podKind)
+				require.NoError(b, err)
+				b.StartTimer()
+
+				pruned, err := session.Commit(ctx, "3")
+				require.NoError(b, err)
+				require.Equal(b, n, pruned)
+			}
+		})
 	}
 }
 
