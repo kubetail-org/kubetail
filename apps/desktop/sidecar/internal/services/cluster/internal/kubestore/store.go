@@ -136,7 +136,7 @@ type file struct {
 	// short; without the wait, a statement still unwinding holds a connection the pools'
 	// Close does not wait for, and Windows refuses to delete a file one holds open.
 	stopJanitor func()
-	// vacuumPages bounds what one sweep hands back: vacuumPagesPerSweep, or less in a test.
+	// vacuumPages bounds what one vacuum hands back: vacuumPagesPerSweep, or less in a test.
 	vacuumPages int64
 	// closeBudget is how long closePools waits for a connection still in use.
 	closeBudget time.Duration
@@ -146,7 +146,10 @@ type file struct {
 	// clockMu guards lastStamp, which forces the write stamps strictly upward.
 	clockMu   sync.Mutex
 	lastStamp int64
-	// sizeVerdict is the last sweep's answer on this file's size (sizeUnknown, sizeUnder or
+	// checkpointOwed is a vacuum's truncation a reader kept in the log, which no sweep
+	// bites past. The janitor's alone.
+	checkpointOwed bool
+	// sizeVerdict is the published answer on this file's size (sizeUnknown, sizeUnder or
 	// sizeOver), so the next sweep can tell a change from a repeat. Atomic because the
 	// janitor writes it on its own goroutine while Stats reads it under the manager's
 	// lock, which the janitor never holds.
@@ -561,6 +564,25 @@ func countKinds(ctx context.Context, db *sql.DB) (Counts, error) {
 		return Counts{}, fmt.Errorf("counts: %w", err)
 	}
 	return out, nil
+}
+
+// liveBytes reads the open file's live bytes on its reader.
+func (f *file) liveBytes(ctx context.Context) (int64, error) {
+	var bytes int64
+	if err := f.set.Stmts().QueryRow(ctx, stmtLiveBytes).Scan(&bytes); err != nil {
+		return 0, fmt.Errorf("live bytes: %w", err)
+	}
+	return bytes, nil
+}
+
+// liveBytes reads liveBytesSQL off a database with no prepared set, the manager's read-only
+// path, as countKinds does.
+func liveBytes(ctx context.Context, db *sql.DB) (int64, error) {
+	var bytes int64
+	if err := db.QueryRowContext(ctx, liveBytesSQL).Scan(&bytes); err != nil {
+		return 0, fmt.Errorf("live bytes: %w", err)
+	}
+	return bytes, nil
 }
 
 // ClearKind deletes one kind's rows, everything hanging off them, and its cookie, in one

@@ -912,15 +912,47 @@ func TestStatsReportsAFileItCannotRead(t *testing.T) {
 
 // A cache removed between the stat and the read is gone, not broken. SQLite reports a
 // missing file as an ordinary error, so the file itself is what tells the two apart.
-func TestCountsFromDiskAnswersAVanishedFileAsEmpty(t *testing.T) {
+func TestContentsFromDiskAnswersAVanishedFileAsEmpty(t *testing.T) {
 	t.Parallel()
 
 	m := NewManager(t.TempDir(), Retention{})
 
-	counts, err := m.countsFromDiskLocked(context.Background(), filepath.Join(t.TempDir(), "gone.db"), 1)
+	counts, live, err := m.contentsFromDiskLocked(context.Background(), filepath.Join(t.TempDir(), "gone.db"), 1)
 
 	require.NoError(t, err)
 	assert.Zero(t, counts.ObjectCount)
+	assert.Zero(t, live)
+}
+
+// A read through the open file answers for the entry, failure included: half a measurement
+// is not one.
+func TestStatsReportsAnOpenFileItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	m := NewManager(t.TempDir(), Retention{})
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	store, err := m.OpenOrCreate(1)
+	require.NoError(t, err)
+	t.Cleanup(store.Release)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err = m.Stats(ctx, 1)
+
+	assert.ErrorContains(t, err, "counts")
+}
+
+// A file that cannot be read has no live bytes to report, and zero would read as an empty
+// cache under any limit.
+func TestLiveBytesReportsAFileItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	unreadable := openReadOnly(filepath.Join(t.TempDir(), "gone.db"))
+	t.Cleanup(func() { require.NoError(t, unreadable.Close()) })
+
+	_, err := liveBytes(context.Background(), unreadable.DB)
+
+	assert.ErrorContains(t, err, "live bytes")
 }
 
 // Remove retires the entry and deletes the file whatever happens, but a close that fails
@@ -1149,9 +1181,8 @@ func TestStatDiskUsageReportsAMissingFile(t *testing.T) {
 	assert.True(t, os.IsNotExist(err), "got %v", err)
 }
 
-// The state watch reports the janitor's verdict rather than recomputing one. A sweep checkpoints
-// a WAL-heavy file before deciding and a bare measurement does not, so two verdicts would
-// disagree mid-checkpoint — and the pause hangs off this one.
+// The state watch reports the janitor's verdict rather than recomputing one: the pause hangs
+// off this one.
 func TestStatsReportsTheJanitorsVerdict(t *testing.T) {
 	t.Parallel()
 
@@ -1168,6 +1199,36 @@ func TestStatsReportsTheJanitorsVerdict(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, got.OverSizeLimit)
 	assert.Equal(t, int64(gib), got.SizeLimitBytes, "the ceiling a client renders against")
+}
+
+// A stopped cache is held while its live bytes are over the limit, measured on a file its
+// stop closed. The measure is the janitor's, and the close does not move it: free pages and
+// a log are not in it.
+func TestStatsReportsTheSameLiveBytesOnceTheFileIsClosed(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	m := NewManager(t.TempDir(), Retention{})
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	store, err := m.OpenOrCreate(1)
+	require.NoError(t, err)
+	fillDeletes(t, store, 3000)
+	_, err = db(t, store).ExecContext(ctx, `DELETE FROM deletes WHERE seq < 2000`)
+	require.NoError(t, err)
+	require.NotZero(t, freelist(t, store))
+	judged, err := liveBytes(ctx, openFileOf(t, store).db.DB)
+	require.NoError(t, err)
+
+	open, err := m.Stats(ctx, 1)
+	require.NoError(t, err)
+	store.Release()
+	require.False(t, cacheIsOpen(m, 1))
+	closed, err := m.Stats(ctx, 1)
+	require.NoError(t, err)
+
+	assert.Equal(t, judged, open.LiveBytes)
+	assert.Equal(t, judged, closed.LiveBytes)
+	assert.Greater(t, closed.Bytes(), closed.LiveBytes, "the file still holds its free pages")
 }
 
 // A cache nobody has open has no janitor and so no verdict. It is the right answer — a

@@ -3,6 +3,7 @@ title: Bound the cache by total size, not by per-table event retention
 date: 2026-09-03
 scope: sidecar
 status: Accepted
+amended_by: [Judge the cache size limit on the pages in use](2026-12-01-judge-the-cache-size-limit-on-the-pages-in-use.md)
 ---
 
 # Bound the cache by total size, not by per-table event retention

@@ -47,54 +47,351 @@ func freelist(t *testing.T, s *Store) int64 {
 // leaves a freelist worth measuring.
 func fillDeletes(t *testing.T, s *Store, rows int) {
 	t.Helper()
+	fillDeletesAt(t, s, 0, rows, time.Now().Add(-48*time.Hour))
+}
+
+// fillDeletesAt writes rows delete entries logged at at, numbered from first.
+func fillDeletesAt(t *testing.T, s *Store, first, rows int, at time.Time) {
+	t.Helper()
 	tx, err := db(t, s).BeginTx(context.Background(), nil)
 	require.NoError(t, err)
-	at := time.Now().Add(-48 * time.Hour).UnixMilli()
-	for i := range rows {
+	for i := first; i < first+rows; i++ {
 		_, err := tx.ExecContext(context.Background(),
 			`INSERT INTO deletes(seq, api_version, kind, deleted_uid, at) VALUES (?, 'v1', 'Pod', ?, ?)`,
-			i, strings.Repeat("x", 200)+strconv.Itoa(i), at)
+			i, strings.Repeat("x", 200)+strconv.Itoa(i), at.UnixMilli())
 		require.NoError(t, err)
 	}
 	require.NoError(t, tx.Commit())
 }
 
-// auto_vacuum=INCREMENTAL on its own reclaims nothing: freed pages join the freelist and the
-// file sits at its high-water mark until something runs the vacuum. Nothing else does, so the
-// size state watch would report the worst the cache has ever been rather than what it holds.
-func TestSweepHandsFreePagesBack(t *testing.T) {
-	t.Parallel()
+// sweepWhileWoken sweeps f until a sweep leaves no wake owed: what the janitor does when
+// nothing writes to the cache, short of its tick.
+func sweepWhileWoken(t *testing.T, f *file, ret Retention) {
+	t.Helper()
+	sweep(context.Background(), f, ret)
+	for range 1000 {
+		select {
+		case <-f.janitorWakeups:
+			sweep(context.Background(), f, ret)
+		default:
+			return
+		}
+	}
+	t.Fatal("the sweeps never stopped waking the janitor")
+}
 
+// freedDeletes fills the deletes log with rows and trims it, leaving their pages free.
+func freedDeletes(t *testing.T, rows int) (*Store, *file) {
+	t.Helper()
 	store := newTestStore(t)
-	fillDeletes(t, store, 5000)
+	fillDeletes(t, store, rows)
 	require.Zero(t, freelist(t, store), "a file that has freed nothing yet")
 	f := openFileOf(t, store)
 	trimDeletesLog(context.Background(), f, Retention{DeletesTTL: time.Hour})
+	return store, f
+}
+
+// pageCount is how many pages the file holds, free ones included.
+func pageCount(t *testing.T, s *Store) int64 {
+	t.Helper()
+	var pages int64
+	require.NoError(t, db(t, s).QueryRowContext(context.Background(), `PRAGMA page_count`).Scan(&pages))
+	return pages
+}
+
+// A churning cache frees pages its next inserts reuse, and handing them back costs the writer
+// for nothing. A freelist under the floor is left alone.
+func TestSweepLeavesAFreelistUnderTheFloor(t *testing.T) {
+	t.Parallel()
+
+	store, f := freedDeletes(t, 1000)
+	before := freelist(t, store)
+	require.NotZero(t, before)
+	require.LessOrEqual(t, before, int64(freePagesFloor), "a freelist under the floor")
 
 	sweep(context.Background(), f, Retention{})
 
-	assert.Zero(t, freelist(t, store), "the pages the delete freed went back to the OS")
+	assert.Equal(t, before, freelist(t, store), "the sweep vacuumed nothing")
+	assert.Empty(t, f.janitorWakeups, "and owes no other sweep")
 }
 
-// A cache has one writer, so an unbounded vacuum blocks every kind's sync — and the freelist
-// is biggest exactly when that hurts most, right after a relist. A backlog drains over the
-// following sweeps instead.
-func TestSweepBoundsWhatOneVacuumHandsBack(t *testing.T) {
+// The floor grows with the file: a large file keeps up to 1/8 of its pages free, past the
+// absolute floor.
+func TestSweepLeavesAFreelistUnderAnEighthOfTheFile(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
-	fillDeletes(t, store, 5000)
+	fillDeletesAt(t, store, 0, 60000, time.Now())
+	fillDeletes(t, store, 6000)
 	f := openFileOf(t, store)
-	f.vacuumPages = 8 // so no assertion here encodes the production page count
 	trimDeletesLog(context.Background(), f, Retention{DeletesTTL: time.Hour})
-
-	sweep(context.Background(), f, Retention{})
 	before := freelist(t, store)
-	require.NotZero(t, before, "a bounded sweep leaves a backlog")
+	require.Greater(t, before, int64(freePagesFloor), "a freelist over the absolute floor")
+	require.LessOrEqual(t, before, pageCount(t, store)/freePagesFloorDivisor, "and under an eighth of the file")
 
 	sweep(context.Background(), f, Retention{})
 
-	assert.Equal(t, before-8, freelist(t, store), "the backlog drains at the same bound")
+	assert.Equal(t, before, freelist(t, store), "the sweep vacuumed nothing")
+	assert.Empty(t, f.janitorWakeups, "and owes no other sweep")
+}
+
+// auto_vacuum=INCREMENTAL on its own reclaims nothing: freed pages join the freelist and the
+// file sits at its high-water mark until something runs the vacuum. A freelist above the floor
+// drains to under it with nothing written to the cache, since an idle cache writes nothing
+// to wake the janitor, and the tick alone would take hours.
+func TestSweepHandsFreePagesBack(t *testing.T) {
+	t.Parallel()
+
+	store, f := freedDeletes(t, 20000)
+	require.Greater(t, freelist(t, store), int64(2*vacuumPagesPerSweep), "a backlog of several bites")
+	before, err := statDiskUsage(f.path)
+	require.NoError(t, err)
+
+	sweepWhileWoken(t, f, Retention{})
+
+	floor := max(freePagesFloor, pageCount(t, store)/freePagesFloorDivisor)
+	assert.LessOrEqual(t, freelist(t, store), floor, "the pages the delete freed went back to the OS")
+	// With no limit nothing else checkpoints, and the database shrinks only at a checkpoint.
+	after, err := statDiskUsage(f.path)
+	require.NoError(t, err)
+	assert.Less(t, after.db, before.db, "the database file shrank while open")
+	assert.Equal(t, pageCount(t, store)*pageSize(t, store), after.db, "to the pages it holds")
+}
+
+// pageSize is the file's page size in bytes.
+func pageSize(t *testing.T, s *Store) int64 {
+	t.Helper()
+	var size int64
+	require.NoError(t, db(t, s).QueryRowContext(context.Background(), `PRAGMA page_size`).Scan(&size))
+	return size
+}
+
+// A cache has one writer, so an unbounded vacuum blocks every kind's sync — and the freelist
+// is biggest exactly when that hurts most, right after a relist. A backlog drains a bite at a
+// time, and a full bite wakes the janitor for the next.
+func TestSweepBoundsWhatOneVacuumHandsBack(t *testing.T) {
+	t.Parallel()
+
+	store, f := freedDeletes(t, 20000)
+	f.vacuumPages = 8 // so no assertion here encodes the production page count
+	before := freelist(t, store)
+
+	sweep(context.Background(), f, Retention{})
+
+	assert.Equal(t, before-8, freelist(t, store), "one bite")
+	testutil.Recv(t, f.janitorWakeups, "the wake for the next bite")
+}
+
+// Free pages hold nothing the cache keeps, so they do not count toward its limit: a file
+// larger than the limit is under it while its pages in use fit, and keeps the free pages
+// under its floor.
+func TestTheSizeLimitDoesNotCountFreePages(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store, f := freedDeletes(t, 3000)
+	free := freelist(t, store)
+	require.NotZero(t, free)
+	require.LessOrEqual(t, free, int64(freePagesFloor), "a freelist the floor keeps")
+	live, err := liveBytes(ctx, f.db.DB)
+	require.NoError(t, err)
+	require.Equal(t, (pageCount(t, store)-free)*pageSize(t, store), live)
+
+	sweep(ctx, f, Retention{SizeLimit: live})
+
+	assert.Equal(t, sizeUnder, f.sizeVerdict.Load())
+	assert.Equal(t, free, freelist(t, store), "the size check hands back no page")
+
+	sweep(ctx, f, Retention{SizeLimit: live - 1})
+
+	assert.Equal(t, sizeOver, f.sizeVerdict.Load(), "the pages in use are over")
+}
+
+// A page in the log is counted once, whether it is new or rewrites one the database holds,
+// so a log no checkpoint has moved neither hides data nor counts it twice.
+func TestTheSizeLimitCountsAPageInTheLogOnce(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store := newTestStore(t)
+	f := openFileOf(t, store)
+	// Nothing moves the log on its own, so the writes below stay in it.
+	_, err := f.db.ExecContext(ctx, `PRAGMA wal_autocheckpoint = 0`)
+	require.NoError(t, err)
+	fillDeletes(t, store, 3000)
+	_, err = f.db.ExecContext(ctx, `UPDATE deletes SET at = at + 1`)
+	require.NoError(t, err)
+	usage, err := statDiskUsage(f.path)
+	require.NoError(t, err)
+	require.Greater(t, usage.wal, usage.db, "the writes are in the log, not the database")
+	live, err := liveBytes(ctx, f.db.DB)
+	require.NoError(t, err)
+	require.Greater(t, live, usage.db, "the log's new pages are in use")
+	require.Less(t, live, usage.wal, "its rewritten pages are counted once")
+
+	checkSizeLimit(ctx, f, live)
+	assert.Equal(t, sizeUnder, f.sizeVerdict.Load())
+
+	require.True(t, checkpoint(ctx, f))
+	checkSizeLimit(ctx, f, live)
+	assert.Equal(t, sizeUnder, f.sizeVerdict.Load(), "a checkpoint moves no verdict")
+
+	checkSizeLimit(ctx, f, live-1)
+	assert.Equal(t, sizeOver, f.sizeVerdict.Load())
+}
+
+// A reader on the log holds back the checkpoint and the vacuum, and neither the verdict:
+// a cache over its limit is stopped while the reader holds, and one that fits is not
+// judged on the pages the vacuum could not hand back.
+func TestAReaderOnTheLogDoesNotHoldTheVerdict(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store, f := freedDeletes(t, 20000)
+	require.Greater(t, freelist(t, store), int64(freePagesFloor), "a freelist the sweep bites")
+	live, err := liveBytes(ctx, f.db.DB)
+	require.NoError(t, err)
+	pinLog(t, f)
+
+	sweep(ctx, f, Retention{SizeLimit: live})
+
+	require.True(t, f.checkpointOwed, "the reader held the bite's checkpoint")
+	assert.Equal(t, sizeUnder, f.sizeVerdict.Load())
+
+	sweep(ctx, f, Retention{SizeLimit: 1})
+
+	assert.Equal(t, sizeOver, f.sizeVerdict.Load(), "over while the reader holds")
+}
+
+// pinLog opens a read transaction on f's reader that holds its snapshot of the log until
+// the returned func ends it.
+func pinLog(t *testing.T, f *file) func() {
+	t.Helper()
+	tx, err := f.readDB.BeginTx(context.Background(), nil)
+	require.NoError(t, err)
+	var n int
+	require.NoError(t, tx.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM deletes`).Scan(&n))
+	done := false
+	end := func() {
+		if !done {
+			done = true
+			require.NoError(t, tx.Rollback())
+		}
+	}
+	t.Cleanup(end)
+	return end
+}
+
+// A reader holding a snapshot keeps the checkpoint from moving the log past it, so each bite
+// would only grow the log. No sweep bites while it holds, on a wake or a tick, and none
+// waits on it: the writer is the cache's only one.
+func TestADrainWaitsOutAReaderThatPinsTheLog(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store, f := freedDeletes(t, 20000)
+	f.vacuumPages = 8
+	require.True(t, checkpoint(ctx, f))
+	unpin := pinLog(t, f)
+	before := freelist(t, store)
+
+	start := time.Now()
+	sweep(ctx, f, Retention{SizeLimit: gib})
+	sweep(ctx, f, Retention{SizeLimit: gib}) // a commit's wake
+
+	assert.Less(t, time.Since(start), 5*time.Second, "no checkpoint waited out the busy timeout")
+	assert.Equal(t, before-8, freelist(t, store), "one bite, and none on the wake")
+	assert.Empty(t, f.janitorWakeups, "no wake while the log is pinned")
+	var timeout int
+	require.NoError(t, f.db.QueryRowContext(ctx, `PRAGMA busy_timeout`).Scan(&timeout))
+	assert.Equal(t, 5000, timeout, "the writer keeps its busy timeout")
+
+	unpin()
+	sweep(ctx, f, Retention{SizeLimit: gib})
+
+	assert.Equal(t, before-16, freelist(t, store), "the drain goes on once the reader is gone")
+}
+
+// SQLite's own checkpoints reuse a log and never shrink it, so a log that grew under a
+// reader would keep its size until the close. A sweep truncates one that outweighs its
+// database, with no vacuum due, once the reader is gone.
+func TestASweepTruncatesALogThatOutweighsItsDatabase(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store := newTestStore(t)
+	f := openFileOf(t, store)
+	fillDeletes(t, store, 3000)
+	require.True(t, checkpoint(ctx, f))
+	unpin := pinLog(t, f)
+	for range 3 {
+		_, err := f.db.ExecContext(ctx, `UPDATE deletes SET at = at + 1`)
+		require.NoError(t, err)
+	}
+	usage, err := statDiskUsage(f.path)
+	require.NoError(t, err)
+	require.Greater(t, usage.wal, usage.db, "a log the reader let outgrow its database")
+	require.Zero(t, freelist(t, store), "no vacuum due")
+
+	sweep(ctx, f, Retention{})
+	require.True(t, f.checkpointOwed, "the reader holds the log")
+
+	unpin()
+	sweep(ctx, f, Retention{})
+
+	usage, err = statDiskUsage(f.path)
+	require.NoError(t, err)
+	assert.Zero(t, usage.wal)
+	assert.False(t, f.checkpointOwed)
+}
+
+// The bite that ends a drain can be the one a reader held in the log. The sweeps after it
+// owe no vacuum, and still owe its checkpoint: without it the database keeps its old size.
+func TestASweepRetriesTheCheckpointAReaderHeldBack(t *testing.T) {
+	t.Parallel()
+
+	store, f := freedDeletes(t, 6000)
+	// The database holds every page, so a truncation left in the log is one it still has.
+	require.True(t, checkpoint(context.Background(), f))
+	free := freelist(t, store)
+	require.Greater(t, free, int64(freePagesFloor), "a freelist over the floor")
+	require.LessOrEqual(t, free, int64(vacuumPagesPerSweep), "that one bite drains")
+	unpin := pinLog(t, f)
+	sweep(context.Background(), f, Retention{})
+	require.True(t, f.checkpointOwed, "the reader held the bite's checkpoint")
+
+	unpin()
+	sweep(context.Background(), f, Retention{})
+
+	usage, err := statDiskUsage(f.path)
+	require.NoError(t, err)
+	assert.Equal(t, pageCount(t, store)*pageSize(t, store), usage.db, "the database shrank to its pages")
+}
+
+// cancelAtFirstStatement is a context the close cancels as the first statement asks it
+// whether to wait: database/sql consults Done before it takes a connection.
+type cancelAtFirstStatement struct {
+	context.Context
+	cancel context.CancelFunc
+}
+
+func (c cancelAtFirstStatement) Done() <-chan struct{} {
+	c.cancel()
+	return c.Context.Done()
+}
+
+// The close cancels the sweep, often mid-statement, and a closing file is not judged.
+func TestASizeCheckTheCloseInterruptsPublishesNothing(t *testing.T) {
+	t.Parallel()
+
+	_, f := freedDeletes(t, 3000)
+	f.log = slog.New(slog.DiscardHandler)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	checkSizeLimit(cancelAtFirstStatement{ctx, cancel}, f, 1)
+
+	assert.Equal(t, sizeUnknown, f.sizeVerdict.Load())
 }
 
 // Nothing else runs a sweep, so a file that opens with a retention gets its own janitor —
@@ -187,13 +484,17 @@ func TestASweepSurvivesAVacuumItCannotRun(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(store.Release)
 	// Rows written and deleted, so the freelist the vacuum walks is not empty.
-	fillDeletes(t, store, 2000)
+	// Enough to put the freelist above the floor.
+	fillDeletes(t, store, 20000)
 	_, err = db(t, store).ExecContext(ctx, `DELETE FROM deletes`)
 	require.NoError(t, err)
 
 	// A read-only pool over the same file: the freelist still reads, and the vacuum that
 	// would hand its pages back cannot write.
 	f := openFileOf(t, store)
+	// No log left for the sweep to checkpoint first, so it reaches the vacuum.
+	require.True(t, checkpoint(ctx, f))
+	logs := captureWarnings(f)
 	readOnly := openReadOnly(filepath.Join(dir, "1.db"))
 	t.Cleanup(func() { require.NoError(t, readOnly.Close()) })
 	// The handle being displaced is the only reference left to it, and Windows will not
@@ -203,6 +504,8 @@ func TestASweepSurvivesAVacuumItCannotRun(t *testing.T) {
 	f.db = readOnly
 
 	assert.NotPanics(t, func() { sweep(ctx, f, Retention{}) })
+	assert.Contains(t, logs.String(), "incremental_vacuum failed")
+	assert.Empty(t, f.janitorWakeups, "a failed vacuum waits for the tick")
 }
 
 // addDeleteEntry logs one delete at a given age, standing in for the entry a delete left.
@@ -349,6 +652,41 @@ func TestASweepOnAClosingFileLogsNothing(t *testing.T) {
 	assert.Equal(t, sizeUnknown, f.sizeVerdict.Load(), "a sweep on a closing file forms no verdict")
 }
 
+// A floor it cannot measure is no floor crossed: the sweep vacuums nothing and owes no wake.
+func TestAFloorItCannotMeasureIsNotCrossed(t *testing.T) {
+	t.Parallel()
+
+	f := openFileOf(t, newTestStore(t))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	above, err := aboveFloor(ctx, f, freePagesFloor+1)
+
+	require.Error(t, err)
+	assert.False(t, above)
+}
+
+// A checkpoint that cannot run is no checkpoint done, so the truncation it owed stays owed.
+func TestACheckpointThatCannotRunIsNotDone(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	m := NewManager(dir, Retention{})
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	store, err := m.OpenOrCreate(1)
+	require.NoError(t, err)
+	t.Cleanup(store.Release)
+	fillDeletes(t, store, 100)
+	f := openFileOf(t, store)
+	readOnly := openReadOnly(filepath.Join(dir, "1.db"))
+	t.Cleanup(func() { require.NoError(t, readOnly.Close()) })
+	displaced := f.db
+	t.Cleanup(func() { require.NoError(t, displaced.Close()) })
+	f.db = readOnly
+
+	assert.False(t, checkpoint(context.Background(), f))
+}
+
 // The vacuum and the checkpoint are as quiet on a closing file.
 func TestAStepTheCloseInterruptsLogsNothing(t *testing.T) {
 	t.Parallel()
@@ -358,15 +696,13 @@ func TestAStepTheCloseInterruptsLogsNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	vacuum(ctx, f, 1)
+	_ = vacuum(ctx, f, 1)
 	checkpoint(ctx, f)
 
 	assert.Empty(t, logs.String())
 }
 
-// The ceiling is the whole footprint, so a sweep's verdict is the sum of the three files
-// against SizeLimit — measured after the vacuum, or the freelist would trip a limit
-// nothing is filling.
+// A sweep's verdict is the cache's pages in use against SizeLimit.
 func TestSweepMarksAFileOverItsLimit(t *testing.T) {
 	t.Parallel()
 
@@ -401,44 +737,6 @@ func TestSweepFormsNoVerdictWithoutALimit(t *testing.T) {
 	sweep(context.Background(), f, Retention{})
 
 	assert.Equal(t, sizeUnknown, f.sizeVerdict.Load())
-}
-
-// A file gone from under a sweep is a clear or a teardown, and a verdict of "under" for it
-// would publish a release nothing released.
-func TestSweepLeavesTheVerdictOfAFileItCannotMeasure(t *testing.T) {
-	t.Parallel()
-
-	store := newTestStore(t)
-	f := openFileOf(t, store)
-	f.sizeVerdict.Store(sizeOver)
-	f.path = filepath.Join(t.TempDir(), "gone.db")
-
-	sweep(context.Background(), f, Retention{SizeLimit: gib})
-
-	assert.Equal(t, sizeOver, f.sizeVerdict.Load())
-}
-
-// A sync's writes sit in the WAL until a checkpoint moves them, so a file can cross its
-// ceiling on a log that is about to be reclaimed. Pausing a cache whose contents fit is the
-// wrong answer, so the sweep checkpoints first and judges the size that remains.
-func TestSweepCheckpointsBeforeJudgingAWALHeavyFile(t *testing.T) {
-	t.Parallel()
-
-	ctx := context.Background()
-	store := newTestStore(t)
-	f := openFileOf(t, store)
-	// Nothing reclaims the log on its own, so the writes below stay in it.
-	_, err := f.db.ExecContext(ctx, `PRAGMA wal_autocheckpoint = 0`)
-	require.NoError(t, err)
-	fillDeletes(t, store, 5000)
-	usage, err := statDiskUsage(f.path)
-	require.NoError(t, err)
-	require.Greater(t, usage.wal, usage.db, "the writes are in the log, not the file")
-
-	// A limit the pair crosses and the checkpointed file does not.
-	sweep(ctx, f, Retention{SizeLimit: usage.db + usage.wal - 1})
-
-	assert.Equal(t, sizeUnder, f.sizeVerdict.Load())
 }
 
 // The verdict is published as an edge: a reader is woken when the answer changes and left

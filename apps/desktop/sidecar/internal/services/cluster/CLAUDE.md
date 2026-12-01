@@ -160,8 +160,8 @@ One SQLite file per cache behind a refcounted `Manager`. → [ADR](../../../../d
 - **A spec change is recorded before the object row is written**, since the diff reads the row the
   write replaces, and its values are masked there by `safe`'s rules: never store an unmasked
   diff. → [ADR](../../../../docs/adr/2026-11-30-record-each-spec-change-as-a-diff.md).
-- One janitor per file. → [ADR](../../../../docs/adr/2026-09-02-kubestore-janitor.md).
-- `Retention.SizeLimit` caps the three files summed. → [ADR](../../../../docs/adr/2026-09-03-bound-the-cache-by-total-size.md).
+- One janitor per file; it vacuums a freelist above a floor, a bite at a time. → [ADR](../../../../docs/adr/2026-11-30-vacuum-a-cache-file-above-a-floor-and-drain-it-in-bites.md).
+- `Retention.SizeLimit` caps pages in use, not files. → [ADR](../../../../docs/adr/2026-12-01-judge-the-cache-size-limit-on-the-pages-in-use.md).
 - **A redacted value is stored as a fingerprint** of the install's key (`fingerprint.go`), or `[redacted]` with no
   key; only `sanitize` writes one. `body_hash` covers the fingerprints, so a new key is a change. The key
   is a file under `<data>` (`fingerprintkey.go`), read in `New`; never put it beside the caches. → [ADR](../../../../docs/adr/2026-11-30-store-a-keyed-fingerprint-of-each-redacted-value.md).

@@ -449,17 +449,15 @@ func (m *Manager) Stats(ctx context.Context, cacheID int64) (Stats, error) {
 		out.OverSizeLimit = e.file.sizeVerdict.Load() == sizeOver
 	}
 
-	counts, err := m.countsLocked(ctx, path, cacheID)
+	out.Counts, out.LiveBytes, err = m.contentsLocked(ctx, path, cacheID)
 	if err != nil {
 		return Stats{}, err
 	}
-	out.Counts = counts
 	return out, nil
 }
 
 // diskUsage is the size of the three files a cache is: the database and its -wal/-shm
-// sidecars. The one measurement of a cache's size — Stats reports it and the janitor judges
-// it, so the state watch and the size limit can never disagree.
+// sidecars. It is what the cache costs on disk; the size limit is judged on liveBytes.
 type diskUsage struct{ db, wal, shm int64 }
 
 func (u diskUsage) total() int64 { return u.db + u.wal + u.shm }
@@ -497,30 +495,41 @@ func sidecarSize(path string) (int64, error) {
 	return fi.Size(), nil
 }
 
-// counts reads the per-kind tallies without taking a claim: through the open file when
-// one is, and otherwise through a read-only open.
+// contentsLocked reads the per-kind tallies and the live bytes without taking a claim:
+// through the open file when one is, and otherwise through a read-only open.
 //
 // A read through the open file answers for the entry, failure included: the lock keeps
 // a Clear from closing the file under it. With no entry, the file on disk is read, a
 // stale file's included, since a read-only open creates nothing.
-func (m *Manager) countsLocked(ctx context.Context, path string, cacheID int64) (Counts, error) {
+func (m *Manager) contentsLocked(ctx context.Context, path string, cacheID int64) (Counts, int64, error) {
 	// The entry's file directly, not through a Store: a Store resolves its file under
 	// this same lock, which this call already holds.
 	if e, held := m.entries[cacheID]; held && e.file != nil {
-		return countKinds(ctx, e.file.db.DB)
+		counts, err := countKinds(ctx, e.file.db.DB)
+		if err != nil {
+			return Counts{}, 0, err
+		}
+		live, err := e.file.liveBytes(ctx)
+		if err != nil { // coverage:ignore the counts read before it reached the same file
+			return Counts{}, 0, err
+		}
+		return counts, live, nil
 	}
-	return m.countsFromDiskLocked(ctx, path, cacheID)
+	return m.contentsFromDiskLocked(ctx, path, cacheID)
 }
 
-// countsFromDisk opens the file read-only and reads it, **under the manager's lock**.
+// contentsFromDiskLocked opens the file read-only and reads it, **under the manager's lock**.
 // Clear holds that lock across close → unlink → create → migrate, and for the middle of
 // it the file exists with no schema: a read slipping in there fails on a missing table
 // and, through the state watch above it, ends a subscription the user is watching while
-// clearing. The lock costs one point read on an indexed table, and only for a cache
-// nothing has open.
-func (m *Manager) countsFromDiskLocked(ctx context.Context, path string, cacheID int64) (Counts, error) {
+// clearing. The lock costs two point reads, and only for a cache nothing has open.
+func (m *Manager) contentsFromDiskLocked(ctx context.Context, path string, cacheID int64) (Counts, int64, error) {
 	db := openReadOnly(path)
 	counts, err := countKinds(ctx, db.DB)
+	var live int64
+	if err == nil {
+		live, err = liveBytes(ctx, db.DB)
+	}
 	if err != nil {
 		counts = Counts{}
 		if _, statErr := os.Stat(path); os.IsNotExist(statErr) {
@@ -536,7 +545,7 @@ func (m *Manager) countsFromDiskLocked(ctx context.Context, path string, cacheID
 	if closeErr := sqlitepool.CloseAll(m.closeBudget, db); closeErr != nil { // coverage:ignore only a connection a cancelled read lets go of late is held, and no test can hold it past the budget
 		slog.Warn("kubestore: count read close failed", "cacheID", cacheID, "err", closeErr)
 	}
-	return counts, err
+	return counts, live, err
 }
 
 // openReadOnly opens an existing cache file for reading. mode=ro is what makes this
@@ -650,11 +659,12 @@ type Stats struct {
 	DBBytes  int64
 	WALBytes int64
 	SHMBytes int64
+	// LiveBytes is the size of the pages the cache has in use, which SizeLimitBytes caps.
+	// Free pages and the log are disk the cache holds and are not in it.
+	LiveBytes int64
 	// OverSizeLimit is the janitor's last verdict on this file, never a comparison made
-	// here: a sweep checkpoints a WAL-heavy file before deciding and this measurement does
-	// not, so recomputing would disagree with the pause that hangs off the verdict. False
-	// when the cache does not exist, when nobody has it open (a closed cache cannot grow),
-	// and when the manager runs no janitor because its Interval is zero.
+	// here. False when the cache does not exist, when nobody has it open (a closed cache
+	// cannot grow), and when the manager runs no janitor because its Interval is zero.
 	OverSizeLimit bool
 	// SizeLimitBytes is the limit itself, 0 when unbounded, so a client can render how
 	// close a cache is without hardcoding this package's default.

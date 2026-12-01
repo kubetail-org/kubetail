@@ -2528,7 +2528,7 @@ func TestMeasureCacheCarriesTheSizeCeiling(t *testing.T) {
 
 	deps := newTestDeps(t)
 	deps.kubestoreMgr = &fakeKubestore{stats: kubestore.Stats{
-		Exists: true, DBBytes: 100, OverSizeLimit: true, SizeLimitBytes: 512,
+		Exists: true, DBBytes: 900, LiveBytes: 600, OverSizeLimit: true, SizeLimitBytes: 512,
 	}}
 	svc := &service{deps: deps}
 
@@ -2537,13 +2537,14 @@ func TestMeasureCacheCarriesTheSizeCeiling(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, got.OverSizeLimit)
 	assert.Equal(t, int64(512), got.SizeLimitBytes)
+	assert.Equal(t, int64(600), got.LiveBytes, "the bytes the ceiling caps, apart from the footprint")
 }
 
 // --- the size ceiling ---
 
 // overLimit is a cache whose file has passed its ceiling, as the janitor reports it.
 func overLimit() kubestore.Stats {
-	return kubestore.Stats{Exists: true, DBBytes: 3 * gib, SizeLimitBytes: 2 * gib, OverSizeLimit: true}
+	return kubestore.Stats{Exists: true, DBBytes: 3 * gib, LiveBytes: 3 * gib, SizeLimitBytes: 2 * gib, OverSizeLimit: true}
 }
 
 // gib is the unit the ceiling is set in, so a fixture reads as a size.
@@ -2594,7 +2595,7 @@ func TestCachePassKeepsACacheStoppedOnceItsFileIsClosed(t *testing.T) {
 	client := reconcileCache(t, d, cache)
 
 	_, armed := syncFake(d).armedDiscovery(int64(cache.ID))
-	assert.False(t, armed, "a stopped cache stays stopped while its bytes are over")
+	assert.False(t, armed, "a stopped cache stays stopped while its live bytes are over")
 	assert.Empty(t, client.deleted, "nothing releases a cache still over its limit")
 }
 
@@ -2624,8 +2625,10 @@ func TestCachePassRestartsACacheBackUnderItsLimit(t *testing.T) {
 
 	tests := map[string]kubestore.Stats{
 		"cleared":   {},
-		"under":     {Exists: true, DBBytes: gib, SizeLimitBytes: 2 * gib},
-		"unbounded": {Exists: true, DBBytes: 9 * gib},
+		"under":     {Exists: true, DBBytes: gib, LiveBytes: gib, SizeLimitBytes: 2 * gib},
+		"unbounded": {Exists: true, DBBytes: 9 * gib, LiveBytes: 9 * gib},
+		// Free pages hold a file over the limit, and no stopped cache with it.
+		"free pages": {Exists: true, DBBytes: 3 * gib, LiveBytes: gib, SizeLimitBytes: 2 * gib},
 	}
 
 	for name, stats := range tests {
