@@ -137,6 +137,7 @@ const (
 	stmtSelectListedKinds
 	stmtSelectEvents
 	stmtSelectObjectBody
+	stmtSelectObjectBodyWithStatus
 	stmtSelectObjects
 	// What moved past a cursor: one range per table plus the log, and the kind the
 	// caller's plural names.
@@ -146,6 +147,18 @@ const (
 	stmtSelectEventsSince
 	stmtSelectEventDeletesSince
 	stmtLiveBytes
+	// The dashboard overview, every namespace then one (overview.go).
+	stmtOverviewNodes
+	stmtOverviewPodCounts
+	stmtOverviewPodCountsIn
+	stmtOverviewProblemPods
+	stmtOverviewProblemPodsIn
+	stmtOverviewNamespaces
+	stmtOverviewNamespacesIn
+	stmtOverviewWarningCount
+	stmtOverviewWarningCountIn
+	stmtOverviewWarnings
+	stmtOverviewWarningsIn
 	numStmts int = iota
 )
 
@@ -165,8 +178,9 @@ var statements = []sqlstmt.Statement{
 			uid, api_version, kind, namespace, name,
 			resource_version, generation, created_at, updated_at, raw_json,
 			phase, ready_count, total_count, restart_count, node_name, write_seq, changed_at,
-			writer_version, body_hash, owner_uid, spec_hash
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			writer_version, body_hash, owner_uid, spec_hash,
+			status_reason, status_verdict, status_changed_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(uid) DO UPDATE SET
 			api_version=excluded.api_version,
 			kind=excluded.kind,
@@ -181,11 +195,16 @@ var statements = []sqlstmt.Statement{
 			-- under one. Identity is rewritten by this same SET list, so a uid that moved
 			-- kind would sit below its new kind's readers — objects_identity_change logs the
 			-- departure to the old kind at the position this CASE hands the row.
+			--
+			-- A status an older build did not derive is a change a reader can see: the
+			-- position moves, so a watch past the row is sent it.
 			write_seq=CASE WHEN excluded.body_hash = objects.body_hash
 			                AND excluded.api_version = objects.api_version
 			                AND excluded.kind = objects.kind
+			                AND excluded.status_reason IS objects.status_reason
+			                AND excluded.status_verdict IS objects.status_verdict
 			               THEN objects.write_seq ELSE excluded.write_seq END,
-			-- The same condition as write_seq's, so the two agree on what a change is.
+			-- The object's own change alone: a status derived anew is not one.
 			changed_at=CASE WHEN excluded.body_hash = objects.body_hash
 			                 AND excluded.api_version = objects.api_version
 			                 AND excluded.kind = objects.kind
@@ -205,7 +224,13 @@ var statements = []sqlstmt.Statement{
 			writer_version=excluded.writer_version,
 			body_hash=excluded.body_hash,
 			owner_uid=excluded.owner_uid,
-			spec_hash=excluded.spec_hash`),
+			spec_hash=excluded.spec_hash,
+			status_reason=excluded.status_reason,
+			status_verdict=excluded.status_verdict,
+			-- A body with no time of its own falls back on the creation time kept above, as
+			-- statusChangedAt falls back on the body's.
+			status_changed_at=COALESCE(excluded.status_changed_at,
+			  CASE WHEN excluded.status_reason IS NOT NULL AND created_at > 0 THEN created_at END)`),
 
 	// The body is compared, not the resourceVersion: a CRD's conversion or defaults can
 	// change what the server returns while the version stays.
@@ -339,9 +364,11 @@ var statements = []sqlstmt.Statement{
 	// WHERE true is required on both: without it SQLite parses ON CONFLICT as a join
 	// constraint on the SELECT and the statement is a syntax error at DO.
 	stmtUpsertOwnerRefs: sqlstmt.OnWriter(`
-		INSERT INTO owner_refs (child_uid, owner_uid, is_controller)
-		SELECT ?1, value ->> 0, value ->> 1 FROM json_each(?2) WHERE true
-		ON CONFLICT(child_uid, owner_uid) DO UPDATE SET is_controller=excluded.is_controller`),
+		INSERT INTO owner_refs (child_uid, owner_uid, is_controller, owner_kind)
+		SELECT ?1, value ->> 0, value ->> 1, value ->> 2 FROM json_each(?2) WHERE true
+		ON CONFLICT(child_uid, owner_uid) DO UPDATE SET
+			is_controller=excluded.is_controller,
+			owner_kind=excluded.owner_kind`),
 	stmtUpsertLabels: sqlstmt.OnWriter(`
 		INSERT INTO labels (object_uid, key, value)
 		SELECT ?1, key, value FROM json_each(?2) WHERE true
@@ -565,6 +592,8 @@ var statements = []sqlstmt.Statement{
 		FROM events
 		ORDER BY last_seen DESC, uid DESC`),
 	stmtSelectObjectBody: sqlstmt.OnReader(`SELECT raw_json FROM objects WHERE uid = ?`),
+	stmtSelectObjectBodyWithStatus: sqlstmt.OnReader(`
+		SELECT raw_json, COALESCE(status_reason, ''), COALESCE(status_verdict, '') FROM objects WHERE uid = ?`),
 	// The caller binds the Kind its plural resolved to (resolveKind); the empty Kind of an
 	// unresolved plural matches nothing.
 	stmtSelectObjects: sqlstmt.OnReader(`
@@ -593,7 +622,80 @@ var statements = []sqlstmt.Statement{
 		SELECT deleted_uid FROM deletes
 		WHERE api_version = '` + eventsLogAPIVersion + `' AND kind = '` + eventsLogKind + `'
 		  AND seq > ? ORDER BY seq, deleted_uid`),
+
+	// Every node has a ready_count, so objects_kind_ready counts them all without a row read.
+	stmtOverviewNodes: sqlstmt.OnReader(`
+		SELECT COUNT(*), COALESCE(SUM(ready_count), 0) FROM objects
+		WHERE api_version = 'v1' AND kind = 'Node' AND ready_count IS NOT NULL` + catalogued("v1", "Node")),
+	stmtOverviewPodCounts:   sqlstmt.OnReader(overviewPodCounts + ` GROUP BY status_verdict`),
+	stmtOverviewPodCountsIn: sqlstmt.OnReader(overviewPodCounts + ` AND namespace = ?1 GROUP BY status_verdict`),
+	// ?2 is the row limit.
+	stmtOverviewProblemPods:   sqlstmt.OnReader(overviewProblemPods + overviewProblemPodsOrder),
+	stmtOverviewProblemPodsIn: sqlstmt.OnReader(overviewProblemPods + ` AND namespace = ?1` + overviewProblemPodsOrder),
+	stmtOverviewNamespaces:    sqlstmt.OnReader(overviewNamespaces),
+	stmtOverviewNamespacesIn:  sqlstmt.OnReader(overviewNamespaces + ` AND n.name = ?1`),
+	// ?1 is the start of the hour, and ?2 the namespace. An event dated after now counts, to
+	// allow for clock skew; one with no last_seen never compares greater.
+	stmtOverviewWarningCount:   sqlstmt.OnReader(`SELECT COUNT(*) FROM events` + overviewWarningsWhere),
+	stmtOverviewWarningCountIn: sqlstmt.OnReader(`SELECT COUNT(*) FROM events` + overviewWarningsWhere + ` AND involved_ns = ?2`),
+	// ?3 is the row limit.
+	stmtOverviewWarnings:   sqlstmt.OnReader(overviewWarnings + overviewWarningsOrder),
+	stmtOverviewWarningsIn: sqlstmt.OnReader(overviewWarnings + ` AND involved_ns = ?2` + overviewWarningsOrder),
 }
+
+// catalogued limits an overview statement to a kind the catalog lists. A kind's own page reads
+// through the catalog (resolveKind), so the overview counts no object that page cannot show.
+func catalogued(apiVersion, kind string) string {
+	return ` AND EXISTS (SELECT 1 FROM kind_catalog WHERE api_version = '` + apiVersion + `' AND kind = '` + kind + `')`
+}
+
+// The overview's pod counts leave out a finished pod and one with no status yet. Pods with a
+// status are what objects_kind_verdict holds, and it carries the namespace and the phase. Each
+// verdict is named, so a namespace is searched for behind it and not filtered after.
+var overviewPodCounts = `
+		SELECT status_verdict, COUNT(*) FROM objects
+		WHERE api_version = 'v1' AND kind = 'Pod' AND status_verdict IS NOT NULL
+		  AND status_verdict IN ('` + verdictOK + `', '` + verdictPending + `', '` + verdictFailing + `')
+		  AND phase IS NOT 'Succeeded'` + catalogued("v1", "Pod")
+
+// The problem pods: failing before pending, then the longest-standing, an undated pod last,
+// then by namespace and name, so the rows kept are the same on every read.
+var overviewProblemPods = `
+		SELECT uid, name, namespace, status_reason, status_verdict, COALESCE(status_changed_at, 0) FROM objects
+		WHERE api_version = 'v1' AND kind = 'Pod' AND status_verdict IS NOT NULL
+		  AND status_verdict IN ('` + verdictFailing + `', '` + verdictPending + `') AND phase IS NOT 'Succeeded'` + catalogued("v1", "Pod")
+
+const overviewProblemPodsOrder = `
+		ORDER BY status_verdict = '` + verdictPending + `', status_changed_at IS NULL, status_changed_at, namespace, name
+		LIMIT ?2`
+
+// overviewNamespaces is each Namespace the cache holds, with every pod in it, finished ones
+// included, and its workloads: its Deployments, StatefulSets, DaemonSets and CronJobs, and the
+// Jobs no CronJob owns. A Job's owner is read off owner_refs, so a CronJob the cache does not
+// hold still counts.
+var overviewNamespaces = `
+		SELECT n.name,
+		       (SELECT COUNT(*) FROM objects p WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.namespace = n.name` + catalogued("v1", "Pod") + `),
+		       (SELECT COUNT(*) FROM objects w WHERE w.api_version = 'apps/v1' AND w.kind = 'Deployment' AND w.namespace = n.name` + catalogued("apps/v1", "Deployment") + `)
+		     + (SELECT COUNT(*) FROM objects w WHERE w.api_version = 'apps/v1' AND w.kind = 'StatefulSet' AND w.namespace = n.name` + catalogued("apps/v1", "StatefulSet") + `)
+		     + (SELECT COUNT(*) FROM objects w WHERE w.api_version = 'apps/v1' AND w.kind = 'DaemonSet' AND w.namespace = n.name` + catalogued("apps/v1", "DaemonSet") + `)
+		     + (SELECT COUNT(*) FROM objects w WHERE w.api_version = 'batch/v1' AND w.kind = 'CronJob' AND w.namespace = n.name` + catalogued("batch/v1", "CronJob") + `)
+		     + (SELECT COUNT(*) FROM objects j WHERE j.api_version = 'batch/v1' AND j.kind = 'Job' AND j.namespace = n.name
+		          AND NOT EXISTS (SELECT 1 FROM owner_refs r WHERE r.child_uid = j.uid AND r.owner_kind = 'CronJob')` + catalogued("batch/v1", "Job") + `)
+		FROM objects n
+		WHERE n.api_version = 'v1' AND n.kind = 'Namespace' AND n.namespace = ''` + catalogued("v1", "Namespace")
+
+// The newest warnings, in the events snapshot's order.
+const (
+	overviewWarningsWhere = ` WHERE last_seen > ?1 AND type = 'Warning'`
+	overviewWarnings      = `
+		SELECT uid, COALESCE(reason, ''), COALESCE(involved_kind, ''), COALESCE(involved_ns, ''),
+		       COALESCE(involved_name, ''), last_seen
+		FROM events` + overviewWarningsWhere
+	overviewWarningsOrder = `
+		ORDER BY last_seen DESC, uid DESC
+		LIMIT ?3`
+)
 
 // uidsOfKind is every uid of the kind ?1, ?2 the cache holds a history or links for: its live
 // objects' and its deleted ones'.
@@ -706,8 +808,9 @@ func historyRowLimit(table string, key ...string) sqlstmt.Statement {
 
 // The column lists the identity reads share, in the order scanObjects and scanEvents scan.
 const (
-	objectColumns = `uid, api_version, kind, namespace, name, resource_version, created_at, write_seq`
-	eventColumns  = `uid,
+	objectColumns = `uid, api_version, kind, namespace, name, resource_version, created_at, write_seq,
+		COALESCE(status_reason, ''), COALESCE(status_verdict, '')`
+	eventColumns = `uid,
 	       COALESCE(type, ''), COALESCE(reason, ''), COALESCE(message, ''),
 	       COALESCE(count, 0), COALESCE(first_seen, 0), COALESCE(last_seen, 0),
 	       COALESCE(involved_uid, ''), COALESCE(involved_kind, ''), COALESCE(involved_ns, ''), COALESCE(involved_name, ''),

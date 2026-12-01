@@ -22,8 +22,7 @@ import { VisibleText } from '@/components/primitives/visible-text';
 import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
 import { controllerOf } from '@/lib/object-detail';
 import { podContainers, podLastTermination, podReady, podResources, podRestarts } from '@/lib/pod-detail';
-import type { ContainerResources, PodContainer } from '@/lib/pod-detail';
-import type { PodBody } from '@/lib/pod-status';
+import type { ContainerResources, PodBody, PodContainer } from '@/lib/pod-detail';
 import { visibleTitle } from '@/lib/visible-text';
 
 import { SmallTable } from './small-table';

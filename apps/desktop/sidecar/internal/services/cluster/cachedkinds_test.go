@@ -339,7 +339,7 @@ func TestClearKindRowsSkipsACacheWithNoFile(t *testing.T) {
 	t.Parallel()
 
 	stores := newFakeKubestore(t)
-	stores.noFile = true
+	stores.noFile.Store(true)
 
 	require.NoError(t, clearKindRows(context.Background(), stores, 1, deploymentsSpec))
 }
@@ -497,7 +497,7 @@ func TestKindPassSkipsTheClearWhenTheCacheIsGone(t *testing.T) {
 	require.NoError(t, d.kindClient.Delete(ctx, kind.ID))
 	obj, err := d.kindClient.Get(ctx, kind.ID)
 	require.NoError(t, err)
-	kubestoreFake(d).noFile = true
+	kubestoreFake(d).noFile.Store(true)
 
 	reconcileKind(t, d, obj)
 }

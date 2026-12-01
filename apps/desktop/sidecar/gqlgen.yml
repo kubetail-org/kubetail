@@ -207,9 +207,45 @@ models:
   # nothing.
   ClusterCachedDataObject:
     model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster.ClusterCachedDataObject
+    fields:
+      status:
+        resolver: true
 
   ClusterCachedDataObjectCollectionWatchFrame:
     model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster.ClusterCachedDataObjectCollectionWatchFrame
+
+  # The record holds a pod's status as a value, empty for none; the field resolver serves an
+  # empty one as null.
+  ClusterCachedDataObjectStatus:
+    model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster.ClusterCachedDataObjectStatus
+
+  ClusterCachedDataObjectStatusVerdict:
+    model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster.ClusterCachedDataObjectStatusVerdict
+    enum_values:
+      Ok:
+        value: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster.ClusterCachedDataObjectStatusVerdictOk
+      Pending:
+        value: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster.ClusterCachedDataObjectStatusVerdictPending
+      Failing:
+        value: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster.ClusterCachedDataObjectStatusVerdictFailing
+
+  ClusterCachedDataOverview:
+    model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster.ClusterCachedDataOverview
+
+  ClusterCachedDataOverviewNodes:
+    model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster.ClusterCachedDataOverviewNodes
+
+  ClusterCachedDataOverviewPods:
+    model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster.ClusterCachedDataOverviewPods
+
+  ClusterCachedDataOverviewPod:
+    model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster.ClusterCachedDataOverviewPod
+
+  ClusterCachedDataOverviewNamespace:
+    model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster.ClusterCachedDataOverviewNamespace
+
+  ClusterCachedDataOverviewWarning:
+    model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster.ClusterCachedDataOverviewWarning
 
   # --- Models ---
   # The dialect a provider speaks, named for the API. Every member binds to its

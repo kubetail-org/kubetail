@@ -128,7 +128,13 @@ vi.mock('@/lib/cluster-cached-data-events', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/cluster-cached-data-events')>()),
   useClusterCachedDataEvents: useClusterCachedDataEventsMock,
 }));
-vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: () => ({ cluster: undefined }) }));
+// Whether the cluster has an active cache, which the Overview reads.
+const { activeCache } = vi.hoisted(() => ({ activeCache: { active: true } }));
+vi.mock('@/lib/active-cluster', () => ({
+  useActiveCluster: () => ({ cluster: undefined, active: activeCache.active }),
+}));
+// The Overview's one read, before its first value.
+vi.mock('@/lib/cluster-cached-data-overview', () => ({ useClusterCachedDataOverviewStateWatch: () => undefined }));
 // The window's namespaces provider sits in the layout, above the route.
 vi.mock('@/lib/cluster-namespaces', () => ({
   useClusterNamespaces: () => ({ namespaces: [], active: true, phase: 'live' }),
@@ -186,6 +192,7 @@ const event = (uid: string, involvedNamespace: string) => ({ uid, involvedNamesp
 
 beforeEach(() => {
   kubeContext.noneSelected = false;
+  activeCache.active = true;
   focusObject.mockClear();
   useClusterCachedDataObjectsMock.mockReturnValue({ objects: [], active: true, phase: 'live' });
   useClusterCachedDataEventsMock.mockReturnValue({ events: [], active: true, phase: 'live' });
@@ -298,8 +305,7 @@ describe('dashboard route', () => {
       cacheID: undefined,
       phase: 'connecting',
     });
-    useClusterCachedDataObjectsMock.mockReturnValue({ objects: [], active: false, phase: 'connecting' });
-    useClusterCachedDataEventsMock.mockReturnValue({ events: [], active: false, phase: 'connecting' });
+    activeCache.active = false;
     await renderWithRouter(
       testRoot.addChildren([appRoute.addChildren([dashboardRoute])]),
       '/dashboard?resource=overview',

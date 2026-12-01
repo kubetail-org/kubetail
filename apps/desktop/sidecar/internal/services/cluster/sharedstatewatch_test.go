@@ -264,3 +264,53 @@ func TestSharedStateWatchCloseIsIdempotent(t *testing.T) {
 	first.Close()
 	assert.NoError(t, readCtx.Err(), "the loop stopped while a subscriber still held it")
 }
+
+// endingSource reads through a scripted read and waits until the test ends it, which ends its
+// run as a clear ends a store binding.
+type endingSource struct {
+	*scriptedStateWatch
+	end chan struct{}
+}
+
+func (s endingSource) wait(ctx context.Context, wake <-chan struct{}) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-wake:
+		return nil
+	case <-s.end:
+		return errStateWatchSourceClosed
+	}
+}
+
+func (s endingSource) close() {}
+
+// A source that ends ends the run for every subscriber with errStateWatchSourceClosed, which
+// is a clean ending, and the next subscriber opens a fresh source.
+func TestSharedStateWatchEndsItsRunWhenItsSourceEnds(t *testing.T) {
+	t.Parallel()
+
+	s := newScriptedStateWatch()
+	opened := make(chan endingSource, 2)
+	g := newSourcedStateWatch(func(time.Duration) stateWatchSource[int] {
+		src := endingSource{scriptedStateWatch: s, end: make(chan struct{})}
+		opened <- src
+		return src
+	})
+
+	first := g.subscribe(noTick)
+	t.Cleanup(first.Close)
+	src := testutil.Recv(t, opened, "the run to open its source")
+	s.answer(t, 1)
+	assert.Equal(t, 1, mustReading(t, first))
+
+	close(src.end)
+	_, err := nextReading(t, first)
+	assert.ErrorIs(t, err, errStateWatchSourceClosed)
+
+	fresh := g.subscribe(noTick)
+	t.Cleanup(fresh.Close)
+	testutil.Recv(t, opened, "a fresh run to open its own source")
+	s.answer(t, 2)
+	assert.Equal(t, 2, mustReading(t, fresh))
+}

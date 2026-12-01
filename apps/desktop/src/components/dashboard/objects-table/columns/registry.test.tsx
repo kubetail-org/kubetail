@@ -19,7 +19,7 @@ import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects'
 
 import type { ObjectColumn } from './common';
 import { columnsForKind, statusForKind, toneForKind } from './registry';
-import { cellText, objectWith } from './testutil';
+import { cellText, objectWith, objectWithStatus } from './testutil';
 
 const widgetGVR = { apiVersion: 'example.com/v1', resource: 'widgets' };
 
@@ -28,8 +28,8 @@ describe('columnsForKind', () => {
     expect(columnsForKind(widgetGVR, [])).toEqual([]);
   });
 
-  // A hand-written accessor exists because it says what a jsonPath cannot — podStatus reads
-  // container state to correct a crash-looping pod that reports phase Running.
+  // A hand-written accessor exists because it says what a jsonPath cannot — a pod's status reads
+  // its containers' states to correct a crash-looping pod that reports phase Running.
   it('prefers the hand-written registry over descriptors', () => {
     const columns = columnsForKind({ apiVersion: 'v1', resource: 'pods' }, [
       { name: 'Phase', type: 'string', jsonPath: '.status.phase', priority: 0 },
@@ -160,19 +160,16 @@ describe('statusForKind', () => {
 
   // The detail's pill and the table's tabs read the same column.
   it.each([
-    ['a ready pod', { status: { phase: 'Running', conditions: [{ type: 'Ready', status: 'True' }] } }],
-    [
-      'a crash-looping pod',
-      { status: { phase: 'Running', containerStatuses: [{ state: { waiting: { reason: 'CrashLoopBackOff' } } }] } },
-    ],
-    ['a pending pod', { status: { phase: 'Pending' } }],
-  ])('agrees with the tone for %s', (_, rawJSON) => {
-    const o = objectWith(rawJSON);
+    ['a ready pod', { verdict: 'Ok', reason: 'Running' }],
+    ['a crash-looping pod', { verdict: 'Failing', reason: 'CrashLoopBackOff' }],
+    ['a pending pod', { verdict: 'Pending', reason: 'Pending' }],
+  ] as const)('agrees with the tone for %s', (_, status) => {
+    const o = objectWithStatus(status);
     expect(statusForKind(pods)!(o)?.tone).toBe(toneForKind(pods)!(o));
   });
 
   it('names the label the table’s pill draws', () => {
-    expect(statusForKind(pods)!(objectWith({ status: { phase: 'Pending' } }))).toEqual({
+    expect(statusForKind(pods)!(objectWithStatus({ verdict: 'Pending', reason: 'Pending' }))).toEqual({
       label: 'Pending',
       tone: 'pending',
     });

@@ -24,11 +24,13 @@ const COLUMNS: CardColumn<string>[] = [
   { key: 'size', header: 'Size', cell: (r) => r.length },
 ];
 
-function card(rows: string[] | undefined, always = false) {
+// `total` is how many there are, of which `rows` are the first few.
+function card(rows: string[] | undefined, always = false, total = rows?.length ?? 0) {
   return (
     <OverviewCard
       title="Things"
-      count={rows?.length}
+      count={total}
+      total={total}
       grid="grid-cols-[minmax(0,1fr)_40px]"
       columns={COLUMNS}
       rows={rows}
@@ -49,17 +51,19 @@ describe('OverviewCard', () => {
     expect(bodyRows('Things').map((r) => r.textContent)).toEqual(['a1', 'bb2']);
   });
 
-  it('shows three rows at most, and its link only when it cuts some', async () => {
+  it('shows no link when its rows are all there are', async () => {
     await renderOnDashboard(card(['a', 'b', 'c']));
     expect(bodyRows('Things')).toHaveLength(3);
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
-  it('links to its page, keeping the search, when there are more rows than it shows', async () => {
+  // The rows are the first few: the total says there are more.
+  it('links to its page, keeping the search, when the total is more than its rows', async () => {
     const { router } = await renderOnDashboard(
-      card(['a', 'b', 'c', 'd']),
+      card(['a', 'b', 'c'], false, 5),
       '/dashboard?kubeContext=prod&namespace=shop',
     );
+    expect(screen.getByRole('region', { name: 'Things' })).toHaveTextContent(/^Things5/);
     expect(bodyRows('Things')).toHaveLength(3);
     act(() => screen.getByRole('link', { name: 'Show all' }).click());
     await waitFor(() =>

@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -334,6 +335,10 @@ func (b brokenStores) ListenForCacheOpenChanges(cacheID int64) kubestore.CacheOp
 	return b.m.ListenForCacheOpenChanges(cacheID)
 }
 
+func (b brokenStores) Removed(cacheID int64) bool { return b.m.Removed(cacheID) }
+
+func (b brokenStores) Clears(cacheID int64) uint64 { return b.m.Clears(cacheID) }
+
 // A store that will not open is a broken source, and the watch has to say so. Reading it as
 // "no file yet" would leave the stream parked on ListenForCacheOpenChanges — which only fires when a file is
 // CREATED, so a cache whose file is already there would wait for a signal that never comes.
@@ -426,6 +431,88 @@ func TestCacheWatchBookmarksBeforeTheStoreExists(t *testing.T) {
 	fr := recvFrame(t, s)
 	assert.Equal(t, CollectionWatchFrameAdded, fr.Type)
 	assert.Equal(t, row{UID: "a", Data: "1"}, *fr.Row)
+}
+
+// A clear while a watch waits for its first file ends the watch: the client reconnects
+// into a fresh snapshot rather than reading the replacement file under the old Bookmark.
+func TestCacheWatchWaitingForAFileEndsCleanlyWhenTheCacheIsCleared(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	f := newWatchFixture(t)
+	s := f.start(ctx, time.Millisecond, time.Millisecond)
+	require.Equal(t, CollectionWatchFrameBookmark, recvFrame(t, s).Type)
+
+	require.NoError(t, f.m.Clear(1))
+
+	testutil.WaitClosed(t, s.Frames, "the stream to end")
+	assert.NoError(t, s.Err())
+}
+
+// The clear and the replacement file may both land before the watch binds again, and one
+// signal then carries both: the file is there, but the watch still ends without its rows.
+func TestCacheWatchWaitingForAFileEndsWhenTheCacheIsClearedAndReopened(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	f := newWatchFixture(t)
+	f.set(row{UID: "a", Data: "1"})
+	s := f.start(ctx, time.Millisecond, time.Millisecond)
+	require.Equal(t, CollectionWatchFrameBookmark, recvFrame(t, s).Type)
+
+	require.NoError(t, f.m.Clear(1))
+	f.open()
+
+	testutil.RecvClosed(t, s.Frames, "the cleared watch")
+	assert.NoError(t, s.Err())
+}
+
+// clearOnListenStores clears the cache as a reader starts listening for its file, after the
+// watch counted and bound but before it waits, and answers err from every bind after that.
+type clearOnListenStores struct {
+	*kubestore.Manager
+	err     error
+	cleared atomic.Bool
+}
+
+func (c *clearOnListenStores) OpenExisting(cacheID int64) (*kubestore.Store, bool, error) {
+	if c.cleared.Load() {
+		return nil, false, c.err
+	}
+	return c.Manager.OpenExisting(cacheID)
+}
+
+func (c *clearOnListenStores) ListenForCacheOpenChanges(cacheID int64) kubestore.CacheOpenChangeNotifications {
+	if err := c.Clear(cacheID); err != nil {
+		panic(err)
+	}
+	c.cleared.Store(true)
+	return c.Manager.ListenForCacheOpenChanges(cacheID)
+}
+
+// A clear before the watch listens still ends it cleanly, even when the file after it will
+// not open: the clear's is the ending, and the reconnect reports the file.
+func TestCacheWatchEndsCleanlyWhenTheCacheIsClearedBeforeItListens(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	f := newWatchFixture(t)
+	s := runCachedDataWatch(ctx, cachedDataWatchSpec[row, frame]{
+		stores:   &clearOnListenStores{Manager: f.m, err: errors.New("file is not a database")},
+		cacheID:  1,
+		debounce: time.Millisecond,
+		retry:    time.Millisecond,
+		key:      func(r row) string { return r.UID },
+		read:     f.read,
+		frame: func(_ context.Context, _ *kubestore.Store, t CollectionWatchFrameType, r row) frame {
+			return frame{Type: t, Row: &r}
+		},
+		bookmark: frame{Type: CollectionWatchFrameBookmark},
+	})
+
+	assert.Equal(t, CollectionWatchFrameBookmark, recvFrame(t, s).Type)
+	testutil.WaitClosed(t, s.Frames, "the stream to end")
+	assert.NoError(t, s.Err())
 }
 
 // A consumer that has gone ends the loop wherever it is: every send is checked, so a
@@ -845,6 +932,10 @@ func (g goneStores) ListenForCacheOpenChanges(cacheID int64) kubestore.CacheOpen
 	return g.m.ListenForCacheOpenChanges(cacheID)
 }
 
+func (g goneStores) Removed(cacheID int64) bool { return g.m.Removed(cacheID) }
+
+func (g goneStores) Clears(cacheID int64) uint64 { return g.m.Clears(cacheID) }
+
 // A cache that went between the claim and the subscription ends the watch CLEANLY: it is a
 // clear or a teardown, and a non-nil Err reaches the client as an error toast per open
 // watch for a button the user pressed.
@@ -895,6 +986,10 @@ func (l *lateBreakStores) OpenExisting(int64) (*kubestore.Store, bool, error) {
 func (l *lateBreakStores) ListenForCacheOpenChanges(cacheID int64) kubestore.CacheOpenChangeNotifications {
 	return l.m.ListenForCacheOpenChanges(cacheID)
 }
+
+func (l *lateBreakStores) Removed(cacheID int64) bool { return l.m.Removed(cacheID) }
+
+func (l *lateBreakStores) Clears(cacheID int64) uint64 { return l.m.Clears(cacheID) }
 
 // A watch waiting for a file that then will not open reports it. Parking on ListenForCacheOpenChanges would
 // leave the client on an empty table with no reason for it, since that signal fires when a

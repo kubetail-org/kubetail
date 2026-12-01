@@ -107,6 +107,8 @@ type kubestoreManager interface {
 	OpenExisting(cacheID int64) (*kubestore.Store, bool, error)
 	ListenForChanges(cacheID int64, keys ...string) (kubestore.ChangeNotifications, bool)
 	ListenForCacheOpenChanges(cacheID int64) kubestore.CacheOpenChangeNotifications
+	Removed(cacheID int64) bool
+	Clears(cacheID int64) uint64
 	Clear(cacheID int64) error
 	Remove(cacheID int64) error
 	Stats(ctx context.Context, cacheID int64) (kubestore.Stats, error)

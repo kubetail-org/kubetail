@@ -15,31 +15,26 @@
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import type { ClusterCachedDataEvent } from '@/lib/cluster-cached-data-events';
 import { TONE } from '@/lib/cluster-health';
+import type { Warning } from '@/lib/overview';
 
 import { RecentWarnings } from './recent-warnings';
 import { bodyRows, renderOnDashboard } from './testutil';
 
-function warning(uid: string, extra: Partial<ClusterCachedDataEvent> = {}): ClusterCachedDataEvent {
+function warning(uid: string, extra: Partial<Warning> = {}): Warning {
   return {
     uid,
-    type: 'Warning',
     reason: 'BackOff',
-    message: '',
-    count: 1,
-    firstSeen: null,
     lastSeen: new Date(Date.now() - 6 * 60 * 1000).toISOString(),
-    involvedUID: '',
     involvedKind: 'Pod',
     involvedNamespace: 'shop',
     involvedName: uid,
-    name: '',
-    reportingController: '',
-    reportingInstance: '',
     ...extra,
   };
 }
+
+// `rows` as all there are.
+const all = (rows: Warning[]) => ({ count: rows.length, rows });
 
 const rows = () => bodyRows('Recent warnings');
 
@@ -47,7 +42,7 @@ describe('RecentWarnings', () => {
   it('draws each warning’s reason, object and last seen', async () => {
     await renderOnDashboard(
       <RecentWarnings
-        warnings={[warning('web-1'), warning('node-1', { involvedKind: 'Node', involvedNamespace: '' })]}
+        warnings={all([warning('web-1'), warning('node-1', { involvedKind: 'Node', involvedNamespace: '' })])}
       />,
     );
     expect(screen.getByRole('region', { name: 'Recent warnings' })).toHaveTextContent(/^Recent warningsLast hour · 2/);
@@ -57,19 +52,26 @@ describe('RecentWarnings', () => {
     expect(screen.getByText('node-1').closest('[title]')).toHaveAttribute('title', 'Node node-1');
   });
 
+  // The rows are the newest few: the count is the hour's.
+  it('counts every warning of the hour beside its newest', async () => {
+    await renderOnDashboard(<RecentWarnings warnings={{ count: 5, rows: ['a', 'b', 'c'].map((n) => warning(n)) }} />);
+    expect(screen.getByRole('region', { name: 'Recent warnings' })).toHaveTextContent(/^Recent warningsLast hour · 5/);
+    expect(rows()).toHaveLength(3);
+  });
+
   it('always links to the Events page', async () => {
-    await renderOnDashboard(<RecentWarnings warnings={[]} />);
+    await renderOnDashboard(<RecentWarnings warnings={all([])} />);
     expect(screen.getByRole('link', { name: 'Open Events' })).toHaveAttribute('href', '/dashboard?resource=events');
     expect(rows().map((r) => r.textContent)).toEqual(['No warnings in the last hour']);
   });
 
   it('claims no quiet hour while the cache is still syncing', async () => {
-    await renderOnDashboard(<RecentWarnings warnings={[]} syncing />);
+    await renderOnDashboard(<RecentWarnings warnings={all([])} syncing />);
     expect(rows().map((r) => r.textContent)).toEqual(['No warnings found yet']);
   });
 
   it('draws a dash for a warning never seen', async () => {
-    await renderOnDashboard(<RecentWarnings warnings={[warning('web-1', { lastSeen: null })]} />);
+    await renderOnDashboard(<RecentWarnings warnings={all([warning('web-1', { lastSeen: null })])} />);
     expect(rows()[0]).toHaveTextContent('BackOffweb-1—');
   });
 

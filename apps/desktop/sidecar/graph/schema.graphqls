@@ -891,6 +891,106 @@ type ClusterCachedDataObject {
   creationTimestamp: Time
   "Full native body as JSON, verbatim from the cache (managedFields and the kubectl last-applied annotation stripped). Read only for the rows that become frames, so a watch pays for what it sends rather than for the collection; null on a `Deleted` frame's object, and when the stored body would not load."
   rawJSON: JSON
+  "A pod's status as its table draws it, read off the row with no body. Null for every other kind, and for a pod with no status yet."
+  status: ClusterCachedDataObjectStatus
+}
+
+"An object's status as its kind's table draws it."
+type ClusterCachedDataObjectStatus {
+  "What the status amounts to."
+  verdict: ClusterCachedDataObjectStatusVerdict!
+  "The status as `kubectl get` prints it, e.g. \"CrashLoopBackOff\" or \"Init:1/3\". Free text."
+  reason: String!
+}
+
+"What a status amounts to, whatever the object's kind."
+enum ClusterCachedDataObjectStatusVerdict {
+  "Healthy, or finished."
+  Ok
+  "On its way somewhere: starting, not yet ready, being deleted."
+  Pending
+  "Broken."
+  Failing
+}
+
+"""
+One cache's overview: the Dashboard Overview's counts and its first few rows, for one
+namespace or every one. Each list holds at most a few rows, so the value's size is fixed
+whatever the cluster holds; each count is the total, never the length of a list.
+"""
+type ClusterCachedDataOverview {
+  "False when the pair names no live cache. The counts are then zero and the lists empty; `cacheID` and `namespace` are still the ones asked for."
+  exists: Boolean!
+  "The cache this value was read for."
+  cacheID: ObjectID!
+  "The namespace this value was read for; empty for every namespace."
+  namespace: String!
+  "The sidecar's clock when the value was read."
+  asOf: Time!
+  "Every node, whatever the namespace."
+  nodes: ClusterCachedDataOverviewNodes!
+  "The pods in scope with a status, finished ones left out."
+  pods: ClusterCachedDataOverviewPods!
+  "The first few problem pods: failing before pending, then the longest-standing, then by namespace and name."
+  problemPods: [ClusterCachedDataOverviewPod!]!
+  "How many namespaces are in scope: the Namespace objects the cache holds."
+  namespaceCount: Int!
+  "How many workloads those namespaces hold: Deployments, StatefulSets, DaemonSets, CronJobs, and the Jobs no CronJob owns."
+  workloadCount: Int!
+  "The first few namespaces: the most pods first, then by name."
+  namespaces: [ClusterCachedDataOverviewNamespace!]!
+  "How many Warning events in scope were last seen within the hour before `asOf`."
+  warningCount: Int!
+  "The newest few of them."
+  warnings: [ClusterCachedDataOverviewWarning!]!
+}
+
+"Every node, and how many are Ready."
+type ClusterCachedDataOverviewNodes {
+  total: Int!
+  ready: Int!
+}
+
+"The pods in scope with a status, finished ones left out. A problem pod is failing or pending."
+type ClusterCachedDataOverviewPods {
+  total: Int!
+  running: Int!
+  failing: Int!
+  pending: Int!
+}
+
+"One problem pod."
+type ClusterCachedDataOverviewPod {
+  uid: String!
+  name: String!
+  namespace: String!
+  "The kind of the workload that owns the pod: a Deployment for a pod of its ReplicaSet. Empty when it has none."
+  ownerKind: String!
+  "The name of that workload. Empty when it has none."
+  ownerName: String!
+  status: ClusterCachedDataObjectStatus!
+  "When the pod's Ready condition last changed, else when it started, else when it was created. The status itself can be newer. Null when the pod carries no time."
+  statusChangedAt: Time
+  "The static Pod a mirror Pod stands for, which its kubelet events name. Null for any other pod."
+  staticPodUID: String
+}
+
+"One namespace, with its workloads and every pod in it, finished ones included."
+type ClusterCachedDataOverviewNamespace {
+  name: String!
+  workloads: Int!
+  pods: Int!
+}
+
+"One Warning event."
+type ClusterCachedDataOverviewWarning {
+  uid: String!
+  reason: String!
+  involvedKind: String!
+  involvedNamespace: String!
+  involvedName: String!
+  "Null when the event carried none."
+  lastSeen: Time
 }
 
 "One frame on the `clusterCachedDataKindCollectionWatch` stream: a change and the kind it affected, or the `Bookmark` closing the snapshot. Either way it carries its cache provenance."
@@ -2961,6 +3061,14 @@ type Subscription {
     apiVersion: String!
     resource: String!
   ): ClusterCachedDataObjectCollectionWatchFrame!
+
+  "A state watch of one cache's overview: the Dashboard Overview's counts and first few rows, sent first at once, then on a change to the cache and every 30 seconds, which moves the warnings' hour forward. A pair naming no live cache gets one value with `exists` false and nothing after it. A clear ends the stream."
+  clusterCachedDataOverviewStateWatch(
+    id: ClusterID!
+    cacheID: ObjectID!
+    "Reads this namespace alone. Empty reads every namespace."
+    namespace: String! = ""
+  ): ClusterCachedDataOverview!
 
   # --- Chat ---
   "A collection watch of the chat list, keyed by `chat.id` — what the sidebar renders."

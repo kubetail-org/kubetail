@@ -15,7 +15,44 @@
 // What a pod's columns and its detail read off its body beyond its status: readiness,
 // restarts, its last termination, and each container's state and resources.
 import type { StatusTone } from '@/lib/cluster-health';
-import type { ContainerSpec, ContainerStatus, PodBody } from '@/lib/pod-status';
+
+type ContainerState = {
+  waiting?: { reason?: string };
+  terminated?: { reason?: string; exitCode?: number; finishedAt?: string };
+  running?: unknown;
+};
+
+export type ContainerStatus = {
+  name?: string;
+  ready?: boolean;
+  restartCount?: number;
+  state?: ContainerState;
+  lastState?: ContainerState;
+};
+
+type Resources = { requests?: { cpu?: string; memory?: string }; limits?: { cpu?: string; memory?: string } };
+
+export type ContainerSpec = { name?: string; image?: string; resources?: Resources };
+
+// A pod body's shape, as its columns, cards and detail read it. Its status is the sidecar's
+// reading, served on the object.
+export type PodBody = {
+  spec?: {
+    nodeName?: string;
+    serviceAccountName?: string;
+    priorityClassName?: string;
+    containers?: ContainerSpec[];
+    initContainers?: ContainerSpec[];
+  };
+  status?: {
+    podIP?: string;
+    hostIP?: string;
+    qosClass?: string;
+    startTime?: string;
+    containerStatuses?: ContainerStatus[];
+    initContainerStatuses?: ContainerStatus[];
+  };
+};
 
 // Denominator is the spec count (kubectl's), so a pod whose statuses haven't all landed
 // still reads against the expected total.

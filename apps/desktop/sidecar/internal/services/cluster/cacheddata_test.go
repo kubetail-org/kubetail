@@ -465,6 +465,24 @@ func TestHydrateObjectServesNoBodyForARowThatIsGone(t *testing.T) {
 	assert.Empty(t, obj.RawJSON)
 }
 
+// A pod written between the diff's read and the body's is drawn as the body has it.
+func TestHydrateObjectServesTheStatusStoredWithTheBody(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	f := newDataFixture(t)
+	require.NoError(t, f.store.ApplyChange(ctx, overviewPodKind, watch.Added, overviewPod("a", "shop")))
+
+	// The row as the diff read it, before the pod was ready.
+	obj := hydrateObject(ctx, f.store, CollectionWatchFrameModified, kubestore.ObjectRow{
+		UID: "a", APIVersion: "v1", Kind: "Pod", Namespace: "shop", Name: "a",
+		StatusReason: "Pending", StatusVerdict: "pending",
+	})
+
+	assert.Contains(t, string(obj.RawJSON), `"phase":"Running"`)
+	assert.Equal(t, ClusterCachedDataObjectStatus{Reason: "Running", Verdict: ClusterCachedDataObjectStatusVerdictOk}, obj.Status)
+}
+
 // The events watch is its own bus, so an event storm does not drive the object watches.
 func TestWatchEventCollectionStreamsTheNewestWindow(t *testing.T) {
 	t.Parallel()
@@ -541,7 +559,7 @@ func TestListKindsAnswersACacheWithNoFileAsEmpty(t *testing.T) {
 	t.Parallel()
 
 	f := newDataFixture(t)
-	kubestoreFake(f.d).noFile = true
+	kubestoreFake(f.d).noFile.Store(true)
 
 	kinds, err := f.data().ListKinds(context.Background(), f.clusterID, f.cacheID, "")
 
@@ -768,7 +786,7 @@ func TestListObjectsAnswersACacheWhoseFileIsGoneAsMissing(t *testing.T) {
 	t.Parallel()
 
 	f := newDataFixture(t)
-	kubestoreFake(f.d).noFile = true
+	kubestoreFake(f.d).noFile.Store(true)
 
 	got, ok, err := f.data().ListObjects(context.Background(), f.clusterID, f.cacheID, "v1", "pods")
 
@@ -915,7 +933,7 @@ func TestQueryOfACacheWithNoFileIsNotOK(t *testing.T) {
 	t.Parallel()
 
 	f := newDataFixture(t)
-	kubestoreFake(f.d).noFile = true
+	kubestoreFake(f.d).noFile.Store(true)
 
 	_, ok, err := f.data().Query(context.Background(), f.clusterID, f.cacheID, `SELECT 1`, 10, 1<<20)
 
@@ -986,4 +1004,30 @@ func TestReadActiveReadsTheServicesCluster(t *testing.T) {
 
 	assert.ErrorIs(t, f.data().ReadActive(context.Background(), f.clusterID, "", 10, 1<<20, read), ErrSyncing)
 	assert.ErrorIs(t, f.data().ReadActive(context.Background(), "404", "", 10, 1<<20, read), ErrNoCache)
+}
+
+// A pod's record carries its status off the row, on a frame and from a list alike, so a table
+// draws it with no body of its own.
+func TestACachedPodCarriesItsStatus(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	f := newDataFixture(t)
+	require.NoError(t, f.store.SyncKinds(ctx, []kubestore.KindRow{
+		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
+	}, true, 7))
+	require.NoError(t, f.store.ApplyChange(ctx, overviewPodKind, watch.Added, overviewPod("uid-1", "shop")))
+
+	listed, ok, err := f.data().ListObjects(ctx, f.clusterID, f.cacheID, "v1", "pods")
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Len(t, listed, 1)
+	want := ClusterCachedDataObjectStatus{Reason: "Running", Verdict: ClusterCachedDataObjectStatusVerdictOk}
+	assert.Equal(t, want, listed[0].Status)
+
+	stream, err := f.data().WatchObjectCollection(ctx, f.clusterID, f.cacheID, "v1", "pods")
+	require.NoError(t, err)
+	fr := testutil.Recv(t, stream.Frames, "the pod")
+	require.NotNil(t, fr.Object)
+	assert.Equal(t, want, fr.Object.Status)
 }

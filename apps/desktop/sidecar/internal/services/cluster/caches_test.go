@@ -1229,7 +1229,7 @@ func TestCachePassReadsNoCatalogWhenThereIsNoFile(t *testing.T) {
 	d, status := newClusterStatusDeps(t)
 	cluster := storedCluster(t, d, status, true, "uid-1")
 	cache := createCache(t, d.cacheClient, cluster, "uid-1")
-	kubestoreFake(d).noFile = true
+	kubestoreFake(d).noFile.Store(true)
 
 	reconcileCache(t, d, cache)
 
@@ -2013,7 +2013,7 @@ func TestTheClusterLookupAnswersACollectedClusterAsNone(t *testing.T) {
 	d, _ := newRunningRegisteredDeps(t, beehive.WithGCInterval(time.Millisecond))
 	// The cluster is collected only after its cache, and the cache's deletion pass waits
 	// behind its live one. With no file, that pass builds no store.
-	kubestoreFake(d).noFile = true
+	kubestoreFake(d).noFile.Store(true)
 	cluster := createCluster(t, d, "prod")
 	cache := createCache(t, d.cacheClient, cluster, "uid-1")
 	cacheObj, err := d.cacheClient.Get(ctx, cache.ID, beehive.LoadOwner())
@@ -2289,12 +2289,12 @@ func TestTheKindCountsAnswerAMissingFileAndReportABrokenOne(t *testing.T) {
 	a := cachesAPI{serviceOver(t, d)}
 	store := kubestoreFake(d)
 
-	store.noFile = true
+	store.noFile.Store(true)
 	counts, err := a.readObjectCountsByKind(ctx, ClusterCacheID(cache.ID))
 	require.NoError(t, err)
 	assert.Empty(t, counts)
 
-	store.noFile = false
+	store.noFile.Store(false)
 	store.afterOpen = func(cacheID int64) { require.NoError(t, store.mgr.Remove(cacheID)) }
 	_, err = a.readObjectCountsByKind(ctx, ClusterCacheID(cache.ID))
 	assert.ErrorContains(t, err, "kinds")
@@ -2872,7 +2872,7 @@ func TestWatchSyncStateStopsAtASendTheConsumerLeft(t *testing.T) {
 	svc := serviceOver(t, d)
 	svc.stateWatchCadence = time.Millisecond
 	store := kubestoreFake(d)
-	store.noFile = true
+	store.noFile.Store(true)
 	reads := 0
 	store.onOpen = func(int64) {
 		reads++

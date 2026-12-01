@@ -14,7 +14,7 @@
 
 // The namespaces in scope, the busiest first, with their workloads and pods.
 import { VisibleText } from '@/components/primitives/visible-text';
-import type { NamespaceRow } from '@/lib/overview';
+import type { NamespaceRow, Overview } from '@/lib/overview';
 import { visibleTitle } from '@/lib/visible-text';
 
 import { OverviewCard } from './card';
@@ -34,15 +34,16 @@ const COLUMNS: CardColumn<NamespaceRow>[] = [
   { key: 'pods', header: 'Pods', cell: (r) => <span className="tabular-nums">{r.pods}</span> },
 ];
 
-export function Namespaces({ rows }: { rows?: readonly NamespaceRow[] }) {
-  const n = rows?.length ?? 0;
+export function Namespaces({ namespaces }: { namespaces?: Overview['namespaces'] }) {
+  const n = namespaces?.count ?? 0;
   return (
     <OverviewCard
       title="Namespaces"
       count={n}
       grid="grid-cols-[minmax(0,1fr)_64px_40px]"
       columns={COLUMNS}
-      rows={rows}
+      rows={namespaces?.rows}
+      total={n}
       rowKey={(r) => r.name}
       empty="No namespaces"
       link={{ label: `Show all ${n}`, resource: 'namespaces' }}

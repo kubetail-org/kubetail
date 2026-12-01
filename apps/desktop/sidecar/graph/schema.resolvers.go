@@ -165,6 +165,15 @@ func (r *clusterCacheResolver) Events(ctx context.Context, obj *cluster.ClusterC
 	return ptrSlice(evs), nil
 }
 
+// Status is the resolver for the status field — a pod's status off its row, null for an
+// object with none.
+func (r *clusterCachedDataObjectResolver) Status(ctx context.Context, obj *cluster.ClusterCachedDataObject) (*cluster.ClusterCachedDataObjectStatus, error) {
+	if obj.Status.Reason == "" {
+		return nil, nil
+	}
+	return &obj.Status, nil
+}
+
 // Events is the resolver for the events field — this kind's sync-transition
 // history. A separate beehive read, so it runs only when selected.
 func (r *clusterCachedKindResolver) Events(ctx context.Context, obj *cluster.ClusterCachedKind, category *string, limit *int) ([]*cluster.Event, error) {
@@ -1190,6 +1199,16 @@ func (r *subscriptionResolver) ClusterCachedDataObjectCollectionWatch(ctx contex
 	return subscriptionStream(ctx, stream.Frames, stream.Err), nil
 }
 
+// ClusterCachedDataOverviewStateWatch is the resolver for the clusterCachedDataOverviewStateWatch field —
+// one cache's overview as a state watch, backing the Dashboard Overview.
+func (r *subscriptionResolver) ClusterCachedDataOverviewStateWatch(ctx context.Context, id apimeta.ClusterID, cacheID apimeta.ObjectID, namespace string) (<-chan *cluster.ClusterCachedDataOverview, error) {
+	stream, err := r.ClusterSvc.CachedData().WatchOverviewStateByNamespace(ctx, id, cacheID, namespace)
+	if err != nil {
+		return nil, err
+	}
+	return subscriptionStream(ctx, stream.Frames, stream.Err), nil
+}
+
 // ChatCollectionWatch is the resolver for the chatCollectionWatch field.
 func (r *subscriptionResolver) ChatCollectionWatch(ctx context.Context) (<-chan *chat.ChatCollectionWatchFrame, error) {
 	st, err := r.ChatSvc.WatchCollection(ctx)
@@ -1530,6 +1549,11 @@ func (r *Resolver) Cluster() ClusterResolver { return &clusterResolver{r} }
 // ClusterCache returns ClusterCacheResolver implementation.
 func (r *Resolver) ClusterCache() ClusterCacheResolver { return &clusterCacheResolver{r} }
 
+// ClusterCachedDataObject returns ClusterCachedDataObjectResolver implementation.
+func (r *Resolver) ClusterCachedDataObject() ClusterCachedDataObjectResolver {
+	return &clusterCachedDataObjectResolver{r}
+}
+
 // ClusterCachedKind returns ClusterCachedKindResolver implementation.
 func (r *Resolver) ClusterCachedKind() ClusterCachedKindResolver {
 	return &clusterCachedKindResolver{r}
@@ -1609,6 +1633,7 @@ type (
 	chatMessageResolver             struct{ *Resolver }
 	clusterResolver                 struct{ *Resolver }
 	clusterCacheResolver            struct{ *Resolver }
+	clusterCachedDataObjectResolver struct{ *Resolver }
 	clusterCachedKindResolver       struct{ *Resolver }
 	clusterCachedKindSpecResolver   struct{ *Resolver }
 	clusterPrincipalResolver        struct{ *Resolver }

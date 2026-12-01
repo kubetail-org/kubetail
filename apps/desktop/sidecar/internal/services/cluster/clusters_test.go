@@ -1070,7 +1070,10 @@ func TestToClusterCarriesTheDeletionMark(t *testing.T) {
 // tests drive the store directly.
 func serviceOver(t *testing.T, d deps) *service {
 	t.Helper()
-	s := &service{deps: d, now: func() time.Time { return t0.Add(time.Hour) }, stateWatchCadence: defaultStateWatchCadence}
+	s := &service{
+		deps: d, now: func() time.Time { return t0.Add(time.Hour) }, stateWatchCadence: defaultStateWatchCadence,
+		overviewCadence: defaultOverviewCadence, overviewMinInterval: defaultOverviewMinInterval,
+	}
 	s.health = newSharedStateWatch(cachesAPI{s}.readAllCacheHealth)
 	return s
 }

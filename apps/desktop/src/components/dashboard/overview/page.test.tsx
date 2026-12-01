@@ -40,25 +40,23 @@ const propsOf = (testId: string) => JSON.parse(screen.getByTestId(testId).textCo
 
 describe('OverviewPage', () => {
   it('hands each section its part of the overview', () => {
-    const counts = { running: 1, failing: 1, pending: 0, total: 2 };
+    const pods = { running: 1, failing: 1, pending: 2, total: 4 };
+    const namespaces = { count: 5, workloads: 9, rows: [{ name: 'shop', workloads: 1, pods: 2 }] };
+    const warnings = { count: 0, rows: [] };
     overview.current = {
       active: true,
       syncing: false,
       nodes: { ready: 1, total: 1 },
-      pods: { counts, problems: [] },
-      namespaces: [{ name: 'shop', workloads: 1, pods: 2 }],
-      warnings: [],
+      pods,
+      problems: { count: 3, rows: [] },
+      namespaces,
+      warnings,
     };
     render(<OverviewPage />);
-    expect(propsOf('tiles')).toEqual({
-      nodes: { ready: 1, total: 1 },
-      pods: counts,
-      namespaces: [{ name: 'shop', workloads: 1, pods: 2 }],
-      warnings: [],
-    });
-    expect(propsOf('needs-attention')).toEqual({ problems: [], syncing: false });
-    expect(propsOf('namespaces')).toEqual({ rows: [{ name: 'shop', workloads: 1, pods: 2 }] });
-    expect(propsOf('recent-warnings')).toEqual({ warnings: [], syncing: false });
+    expect(propsOf('tiles')).toEqual({ nodes: { ready: 1, total: 1 }, pods, namespaces, warnings });
+    expect(propsOf('needs-attention')).toEqual({ problems: { count: 3, rows: [] }, syncing: false });
+    expect(propsOf('namespaces')).toEqual({ namespaces });
+    expect(propsOf('recent-warnings')).toEqual({ warnings, syncing: false });
     expect(screen.queryByText(/still syncing/i)).not.toBeInTheDocument();
   });
 
@@ -73,11 +71,12 @@ describe('OverviewPage', () => {
     overview.current = {
       active: true,
       syncing: true,
-      pods: { counts: { running: 0, failing: 0, pending: 0, total: 0 }, problems: [] },
+      pods: { running: 0, failing: 0, pending: 0, total: 0 },
+      problems: { count: 0, rows: [] },
     };
     render(<OverviewPage />);
     expect(screen.getByText('Still syncing — counts may be incomplete.')).toBeInTheDocument();
-    expect(propsOf('needs-attention')).toEqual({ problems: [], syncing: true });
+    expect(propsOf('needs-attention')).toEqual({ problems: { count: 0, rows: [] }, syncing: true });
     expect(propsOf('recent-warnings')).toEqual({ syncing: true });
   });
 

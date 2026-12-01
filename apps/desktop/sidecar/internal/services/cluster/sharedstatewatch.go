@@ -16,33 +16,81 @@ package cluster
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
 	"github.com/amorey/gochan/watch"
 )
 
-// sharedStateWatch reads a value once per cadence on behalf of every subscriber of a state
-// watch whose reading is the same for all of them. The first subscriber starts the loop and the
-// last to leave stops it. A join asks for a read, so a subscriber's first reading is one
-// begun after it joined, and joiners share that read. Readings fan out as a latest value,
-// so a slow subscriber skips to the newest. A reading is shared by every subscriber, so
-// none may modify it.
+// sharedStateWatch reads a value on behalf of every subscriber of a state watch whose reading
+// is the same for all of them: once per cadence, and whenever its source says to. The first
+// subscriber starts the loop and the last to leave stops it. A join asks for a read, so a
+// subscriber's first reading is one begun after it joined, and joiners share that read.
+// Readings fan out as a latest value, so a slow subscriber skips to the newest. A reading is
+// shared by every subscriber, so none may modify it.
 type sharedStateWatch[T any] struct {
-	read func(context.Context) (T, error)
+	// open makes the source a run reads, paced by cadence.
+	open func(cadence time.Duration) stateWatchSource[T]
 
 	mu  sync.Mutex
 	run *stateWatchRun[T]
 }
 
-// newSharedStateWatch makes a sharedStateWatch that reads through read while anyone subscribes.
-func newSharedStateWatch[T any](read func(context.Context) (T, error)) *sharedStateWatch[T] {
-	return &sharedStateWatch[T]{read: read}
+// stateWatchSource is what one run of the loop reads, and what tells it when to read again.
+type stateWatchSource[T any] interface {
+	read(ctx context.Context) (T, error)
+	// wait returns when the next read is due, at the latest when wake fires: a join asks for
+	// a read. errStateWatchSourceClosed ends the run cleanly; ctx's error ends it.
+	wait(ctx context.Context, wake <-chan struct{}) error
+	// close releases what the source holds, once its run has ended.
+	close()
 }
 
+// errStateWatchSourceClosed is a source's word that what it reads has gone, as a clear takes
+// a store: the run ends, and each subscriber ends its stream with no error.
+var errStateWatchSourceClosed = errors.New("state watch source closed")
+
+// newSharedStateWatch makes a sharedStateWatch that reads through read once per cadence while
+// anyone subscribes.
+func newSharedStateWatch[T any](read func(context.Context) (T, error)) *sharedStateWatch[T] {
+	return newSourcedStateWatch(func(cadence time.Duration) stateWatchSource[T] {
+		return cadenceSource[T]{readFn: read, cadence: cadence}
+	})
+}
+
+// newSourcedStateWatch makes a sharedStateWatch whose every run reads a source of its own,
+// made by open.
+func newSourcedStateWatch[T any](open func(cadence time.Duration) stateWatchSource[T]) *sharedStateWatch[T] {
+	return &sharedStateWatch[T]{open: open}
+}
+
+// cadenceSource reads once per cadence, counted from the reading, so a read a join asked
+// for is not followed at once by the cadence's.
+type cadenceSource[T any] struct {
+	readFn  func(context.Context) (T, error)
+	cadence time.Duration
+}
+
+func (c cadenceSource[T]) read(ctx context.Context) (T, error) { return c.readFn(ctx) }
+
+func (c cadenceSource[T]) wait(ctx context.Context, wake <-chan struct{}) error {
+	timer := time.NewTimer(c.cadence)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+	case <-wake:
+	}
+	return nil
+}
+
+func (cadenceSource[T]) close() {}
+
 // stateWatchRun is one life of the loop, from its first subscriber to its last. A read that
-// fails ends the run: every subscriber gets the error, and the next subscriber starts a
-// fresh run.
+// fails, or a source that closes, ends the run: every subscriber gets the error, and the next
+// subscriber starts a fresh run.
 type stateWatchRun[T any] struct {
 	hub  *watch.Hub[stateWatchReading[T]]
 	wake chan struct{}
@@ -80,7 +128,7 @@ func (g *sharedStateWatch[T]) subscribe(cadence time.Duration) *stateWatchSeat[T
 	if g.run == nil {
 		ctx, stop := context.WithCancel(context.Background())
 		g.run = &stateWatchRun[T]{hub: watch.New(stateWatchReading[T]{}), wake: make(chan struct{}, 1), stop: stop}
-		go g.loop(ctx, g.run, cadence)
+		go g.loop(ctx, g.run, g.open(cadence))
 	} else {
 		// Ask for a read begun after this join; one pending wake serves every joiner.
 		select {
@@ -92,34 +140,35 @@ func (g *sharedStateWatch[T]) subscribe(cadence time.Duration) *stateWatchSeat[T
 	return &stateWatchSeat[T]{shared: g, run: g.run, rx: g.run.hub.Receiver(), joinedAt: g.run.begun}
 }
 
-func (g *sharedStateWatch[T]) loop(ctx context.Context, run *stateWatchRun[T], cadence time.Duration) {
+func (g *sharedStateWatch[T]) loop(ctx context.Context, run *stateWatchRun[T], source stateWatchSource[T]) {
 	// A failed read ends the loop with subscribers still seated, so the loop releases its
 	// own context rather than waiting on the last of them to.
 	defer run.stop()
-	ticker := time.NewTicker(cadence)
-	defer ticker.Stop()
+	defer source.close()
 
 	for {
 		reading := stateWatchReading[T]{seq: g.begin(run)}
-		reading.value, reading.err = g.read(ctx)
+		reading.value, reading.err = source.read(ctx)
 		if reading.err != nil {
-			g.retire(run)
-			_ = run.hub.Sender().Send(reading)
-			run.hub.Sender().Close()
+			g.end(run, reading)
 			return
 		}
 		_ = run.hub.Sender().Send(reading)
-		// The cadence counts from the reading, so a read a join asked for is not followed
-		// at once by the tick's.
-		ticker.Reset(cadence)
 
-		select {
-		case <-ctx.Done():
+		if err := source.wait(ctx, run.wake); err != nil {
+			if ctx.Err() == nil {
+				g.end(run, stateWatchReading[T]{seq: reading.seq, err: err})
+			}
 			return
-		case <-ticker.C:
-		case <-run.wake:
 		}
 	}
+}
+
+// end gives every subscriber the run's last word and closes it to new ones.
+func (g *sharedStateWatch[T]) end(run *stateWatchRun[T], last stateWatchReading[T]) {
+	g.retire(run)
+	_ = run.hub.Sender().Send(last)
+	run.hub.Sender().Close()
 }
 
 // begin numbers the read about to start and takes any wake asked before it, since this
@@ -133,6 +182,13 @@ func (g *sharedStateWatch[T]) begin(run *stateWatchRun[T]) uint64 {
 	default:
 	}
 	return run.begun
+}
+
+// idle says no run is going: no one holds the loop, or its last run ended.
+func (g *sharedStateWatch[T]) idle() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.run == nil
 }
 
 // retire makes run no longer the one a new subscriber joins.
