@@ -19,7 +19,7 @@ import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects'
 
 import type { ObjectColumn } from './common';
 import { columnsForKind, toneForKind } from './registry';
-import { cellText, objectWith, pillTone } from './testutil';
+import { cellText, objectWith } from './testutil';
 
 const sortOf = (c: ObjectColumn, o: ClusterCachedDataObject) => c.sortValue?.(o);
 
@@ -32,7 +32,6 @@ function kind(apiVersion: string, resource: string) {
     visible: columns.filter((c) => !c.hiddenByDefault).map((c) => c.header),
     hidden: columns.filter((c) => c.hiddenByDefault).map((c) => c.header),
     cell: (header: string, raw: unknown) => cellText(col(header), objectWith(raw)),
-    tone: (raw: unknown) => toneForKind({ apiVersion, resource })?.(objectWith(raw)),
   };
 }
 
@@ -97,62 +96,18 @@ describe('deployment columns', () => {
     ]);
     expect(d.cell('Selector', {})).toBe('—');
   });
-
-  it('reads a rollout as failed, paused, scaled to zero, available or progressing', () => {
-    const at = (spec: object, status: object = {}, metadata: object = {}) => ({ metadata, spec, status });
-    const rolled = { replicas: 2, updatedReplicas: 2, availableReplicas: 2 };
-    const cases: [unknown, string, string][] = [
-      [at({ replicas: 2 }, { conditions: [{ type: 'Progressing', status: 'False' }] }), 'Failed', 'failing'],
-      [at({ replicas: 2 }, { conditions: [{ type: 'ReplicaFailure', status: 'True' }] }), 'Failed', 'failing'],
-      [at({ replicas: 2, paused: true }), 'Paused', 'pending'],
-      [at({ replicas: 0 }), 'Scaled to zero', 'ok'],
-      [at({ replicas: 2 }, rolled), 'Available', 'ok'],
-      [at({ replicas: 2 }, { ...rolled, observedGeneration: 3 }, { generation: 3 }), 'Available', 'ok'],
-      [at({ replicas: 2 }, { ...rolled, availableReplicas: 1 }), 'Progressing', 'pending'],
-      // The controller has yet to see the spec these counts would satisfy.
-      [at({ replicas: 2 }, { ...rolled, observedGeneration: 3 }, { generation: 4 }), 'Progressing', 'pending'],
-      // Nor the spec that replaced a failed rollout, whose conditions the status still holds.
-      [
-        at(
-          { replicas: 2 },
-          { observedGeneration: 3, conditions: [{ type: 'Progressing', status: 'False' }] },
-          { generation: 4 },
-        ),
-        'Progressing',
-        'pending',
-      ],
-      // A new pod not yet ready beside the old one it replaces, which is still available.
-      [at({ replicas: 1 }, { replicas: 2, updatedReplicas: 1, availableReplicas: 1 }), 'Progressing', 'pending'],
-      // Every new pod is up, and an old one has yet to go.
-      [at({ replicas: 2 }, { ...rolled, replicas: 3, availableReplicas: 3 }), 'Progressing', 'pending'],
-      [at({ replicas: 2 }), 'Progressing', 'pending'],
-      [at({}), 'Scaled to zero', 'ok'],
-      [at({ replicas: 2 }, { updatedReplicas: 2, availableReplicas: 2 }), 'Available', 'ok'],
-      [at({ replicas: 2 }, { updatedReplicas: 2 }), 'Progressing', 'pending'],
-      [{ spec: { replicas: 2 } }, 'Progressing', 'pending'],
-    ];
-    for (const [raw, label, tone] of cases) {
-      expect(d.cell('Status', raw)).toBe(label);
-      expect(pillTone(d.col('Status'), objectWith(raw))).toBe(tone);
-      expect(d.tone(raw)).toBe(tone);
-    }
-  });
 });
 
 describe('statefulset columns', () => {
   const s = kind('apps/v1', 'statefulsets');
 
-  it('reads ready of desired, and its status by it', () => {
+  it('reads ready of desired', () => {
     expect(s.visible).toEqual(['Status', 'Ready']);
     expect(s.hidden).toEqual(['Containers', 'Images', 'Service', 'Up-to-date']);
     expect(s.cell('Ready', { spec: { replicas: 3 }, status: { readyReplicas: 2 } })).toBe('2/3');
-    expect(s.cell('Status', { spec: { replicas: 3 }, status: { readyReplicas: 3 } })).toBe('Ready');
-    expect(s.tone({ spec: { replicas: 3 }, status: { readyReplicas: 2 } })).toBe('pending');
-    expect(s.cell('Status', { spec: { replicas: 0 } })).toBe('Scaled to zero');
     expect(s.cell('Service', { spec: { serviceName: 'db' } })).toBe('db');
     expect(s.cell('Up-to-date', {})).toBe('0');
     expect(s.cell('Ready', {})).toBe('0/0');
-    expect(s.cell('Status', {})).toBe('Scaled to zero');
   });
 });
 
@@ -171,18 +126,8 @@ describe('daemonset columns', () => {
         numberAvailable: 2,
       },
     };
-    expect(ds.visible.map((h) => ds.cell(h, raw))).toEqual([
-      'Not ready',
-      '3',
-      '3',
-      '2',
-      '1',
-      '2',
-      'kubernetes.io/os=linux',
-    ]);
+    expect(ds.visible.map((h) => ds.cell(h, raw))).toEqual(['—', '3', '3', '2', '1', '2', 'kubernetes.io/os=linux']);
     expect(ds.visible.slice(1, 6).map((h) => ds.cell(h, {}))).toEqual(['0', '0', '0', '0', '0']);
-    expect(ds.cell('Status', {})).toBe('No nodes');
-    expect(ds.tone({})).toBe('ok');
     expect(ds.cell('Node selector', {})).toBe('—');
   });
 });
@@ -194,18 +139,8 @@ describe('replicaset and replicationcontroller columns', () => {
   it('counts desired, current and ready', () => {
     expect(rs.visible).toEqual(['Status', 'Desired', 'Current', 'Ready']);
     const raw = { spec: { replicas: 2 }, status: { replicas: 2, readyReplicas: 2 } };
-    expect(rs.visible.map((h) => rs.cell(h, raw))).toEqual(['Ready', '2', '2', '2']);
+    expect(rs.visible.map((h) => rs.cell(h, raw))).toEqual(['—', '2', '2', '2']);
     expect(rs.visible.slice(1).map((h) => rs.cell(h, {}))).toEqual(['0', '0', '0']);
-  });
-
-  it('reads a replica failure as failed', () => {
-    const raw = { spec: { replicas: 2 }, status: { conditions: [{ type: 'ReplicaFailure', status: 'True' }] } };
-    expect(rs.cell('Status', raw)).toBe('Failed');
-    expect(rc.tone(raw)).toBe('failing');
-  });
-
-  it('reads one with no desired count as scaled to zero', () => {
-    expect(rs.tone({})).toBe('ok');
   });
 
   it('reads a replicaset’s selector, and a controller’s plain map', () => {
@@ -222,23 +157,6 @@ describe('job columns', () => {
   it('shows status, completions and duration', () => {
     expect(j.visible).toEqual(['Status', 'Completions', 'Duration']);
     expect(j.hidden).toEqual(['Active', 'Failed', 'Containers', 'Images', 'Selector']);
-  });
-
-  it('reads its status in kubectl’s order', () => {
-    const cond = (...types: string[]) => ({ status: { conditions: types.map((type) => ({ type, status: 'True' })) } });
-    const cases: [unknown, string, string][] = [
-      [cond('Complete', 'Failed'), 'Complete', 'ok'],
-      [cond('Failed'), 'Failed', 'failing'],
-      [{ ...cond('FailureTarget'), metadata: { deletionTimestamp: '2026-01-01T00:00:00Z' } }, 'Terminating', 'pending'],
-      [cond('FailureTarget'), 'FailureTarget', 'failing'],
-      [cond('SuccessCriteriaMet'), 'SuccessCriteriaMet', 'ok'],
-      [cond('Suspended'), 'Suspended', 'pending'],
-      [{}, 'Running', 'pending'],
-    ];
-    for (const [raw, label, tone] of cases) {
-      expect(j.cell('Status', raw)).toBe(label);
-      expect(j.tone(raw)).toBe(tone);
-    }
   });
 
   it('counts completions of a fixed count, a work queue and a single pod', () => {
@@ -323,7 +241,7 @@ describe('cronjob columns', () => {
   const c = kind('batch/v1', 'cronjobs');
 
   it('reads its schedule, suspension, active jobs and last schedule', () => {
-    expect(c.visible).toEqual(['Schedule', 'Suspend', 'Active', 'Last schedule']);
+    expect(c.visible).toEqual(['Status', 'Schedule', 'Suspend', 'Active', 'Last schedule']);
     expect(c.hidden).toEqual(['Time zone', 'Last success', 'Containers', 'Images', 'Selector']);
     const raw = {
       spec: {
@@ -345,7 +263,7 @@ describe('cronjob columns', () => {
     expect(['Suspend', 'Active', 'Last schedule'].map((h) => c.cell(h, {}))).toEqual(['False', '0', '—']);
     const success = new Date(Date.now() - 5 * 60_000).toISOString();
     expect(c.cell('Last success', { status: { lastSuccessfulTime: success } })).toBe('5m');
-    expect(toneForKind({ apiVersion: 'batch/v1', resource: 'cronjobs' })).toBeUndefined();
+    expect(toneForKind({ apiVersion: 'batch/v1', resource: 'cronjobs' })).toBeDefined();
   });
 });
 

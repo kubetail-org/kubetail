@@ -48,8 +48,12 @@ const OVERVIEW: ClusterCachedDataOverview = {
       namespace: 'kube-system',
       ownerKind: '',
       ownerName: '',
-      status: { verdict: 'Failing', reason: 'CrashLoopBackOff' },
-      statusChangedAt: '2026-11-30T10:00:00Z',
+      status: {
+        verdict: 'Failing',
+        reason: 'CrashLoopBackOff',
+        firstSeenAt: '2026-11-30T11:00:00Z',
+        clusterAt: '2026-11-30T10:00:00Z',
+      },
       staticPodUID: 'static-1',
     },
     {
@@ -58,8 +62,12 @@ const OVERVIEW: ClusterCachedDataOverview = {
       namespace: 'shop',
       ownerKind: 'Deployment',
       ownerName: 'web',
-      status: { verdict: 'Pending', reason: 'Running' },
-      statusChangedAt: null,
+      status: {
+        verdict: 'Pending',
+        reason: 'NotReady',
+        firstSeenAt: '2026-11-30T11:30:00Z',
+        clusterAt: '2026-11-30T12:00:00Z',
+      },
       staticPodUID: null,
     },
   ],
@@ -112,7 +120,9 @@ describe('useOverview', () => {
             ownerKind: '',
             ownerName: '',
             status: { label: 'CrashLoopBackOff', tone: 'failing' },
+            // The cluster's time is the earlier.
             sinceMs: Date.parse('2026-11-30T10:00:00Z'),
+            sinceSeen: false,
             staticPodUID: 'static-1',
           },
           {
@@ -121,8 +131,10 @@ describe('useOverview', () => {
             namespace: 'shop',
             ownerKind: 'Deployment',
             ownerName: 'web',
-            status: { label: 'Running', tone: 'pending' },
-            sinceMs: Number.NaN,
+            status: { label: 'NotReady', tone: 'pending' },
+            // The cache saw the verdict before the time the cluster put on it.
+            sinceMs: Date.parse('2026-11-30T11:30:00Z'),
+            sinceSeen: true,
             staticPodUID: undefined,
           },
         ],

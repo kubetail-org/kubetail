@@ -15,7 +15,7 @@
 // Dynamic resource allocation's kinds (resource.k8s.io/v1): the devices drivers publish, the
 // classes that select them, and the claims pods make on them.
 import { countColumn, kind, listColumn, statusColumn, textColumn } from './common';
-import type { KindColumn, Status } from './common';
+import type { KindColumn } from './common';
 
 // A request asks for exactly one kind of device, or names alternatives that each do.
 type DeviceRequest = {
@@ -32,7 +32,6 @@ function deviceClasses(spec: ClaimSpec | undefined): string[] | undefined {
 }
 
 type ResourceClaimBody = {
-  metadata?: { deletionTimestamp?: string };
   spec?: ClaimSpec;
   status?: {
     allocation?: { devices?: { results?: { device?: string }[] } };
@@ -40,19 +39,8 @@ type ResourceClaimBody = {
   };
 };
 
-// kubectl's State: what holds of allocated, reserved and deleted, else pending.
-function claimState(b: ResourceClaimBody): Status {
-  const states = [
-    ...(b.status?.allocation ? ['allocated'] : []),
-    ...(b.status?.reservedFor?.length ? ['reserved'] : []),
-    ...(b.metadata?.deletionTimestamp ? ['deleted'] : []),
-  ];
-  if (states.length === 0) return { label: 'pending', tone: 'pending' };
-  return { label: states.join(','), tone: b.status?.allocation && !b.metadata?.deletionTimestamp ? 'ok' : 'pending' };
-}
-
 const resourceClaimColumns: KindColumn<ResourceClaimBody>[] = [
-  statusColumn('State', 160, claimState),
+  statusColumn('State', 160),
   listColumn('Device classes', 176, (b) => deviceClasses(b.spec), { hidden: true }),
   listColumn('Devices', 224, (b) => b.status?.allocation?.devices?.results?.map((r) => r.device), {
     hidden: true,

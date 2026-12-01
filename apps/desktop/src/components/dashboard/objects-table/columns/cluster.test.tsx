@@ -17,22 +17,15 @@ import { describe, expect, it } from 'vitest';
 import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
 
 import type { ObjectColumn } from './common';
-import { columnsForKind, toneForKind } from './registry';
-import { cellText, objectWith, pillTone } from './testutil';
+import { columnsForKind } from './registry';
+import { cellText, objectWith } from './testutil';
 
 const texts = (columns: ObjectColumn[], o: ClusterCachedDataObject) => columns.map((c) => cellText(c, o));
 const visible = (columns: ObjectColumn[]) => columns.filter((c) => !c.hiddenByDefault).map((c) => c.header);
 const hidden = (columns: ObjectColumn[]) => columns.filter((c) => c.hiddenByDefault).map((c) => c.header);
 
 describe('node columns', () => {
-  const gvr = { apiVersion: 'v1', resource: 'nodes' };
-  const columns = columnsForKind(gvr);
-  const tone = toneForKind(gvr)!;
-  const node = (ready: string | undefined, unschedulable = false) =>
-    objectWith({
-      spec: { unschedulable },
-      status: { conditions: ready ? [{ type: 'Ready', status: ready }] : [] },
-    });
+  const columns = columnsForKind({ apiVersion: 'v1', resource: 'nodes' });
 
   it('shows kubectl’s columns and hides its wide ones', () => {
     expect(visible(columns)).toEqual(['Status', 'Roles', 'Version']);
@@ -47,18 +40,6 @@ describe('node columns', () => {
       'Pod limit',
       'Taints',
     ]);
-  });
-
-  it('reads the status off the Ready condition and a cordon', () => {
-    const cases = [node('True'), node('True', true), node('False'), node(undefined)];
-    expect(cases.map((o) => cellText(columns[0], o))).toEqual([
-      'Ready',
-      'Ready,SchedulingDisabled',
-      'NotReady',
-      'Unknown',
-    ]);
-    expect(cases.map(tone)).toEqual(['ok', 'pending', 'failing', 'failing']);
-    expect(pillTone(columns[0], node('False', true))).toBe('failing');
   });
 
   it('reads roles from both role labels', () => {
@@ -111,23 +92,6 @@ describe('node columns', () => {
   });
 });
 
-describe('namespace columns', () => {
-  const gvr = { apiVersion: 'v1', resource: 'namespaces' };
-  const [status] = columnsForKind(gvr);
-  const tone = toneForKind(gvr)!;
-
-  it('reads Active as healthy and anything else as pending', () => {
-    const active = objectWith({ status: { phase: 'Active' } });
-    const terminating = objectWith({ status: { phase: 'Terminating' } });
-    expect([cellText(status, active), cellText(status, terminating), cellText(status, objectWith({}))]).toEqual([
-      'Active',
-      'Terminating',
-      '—',
-    ]);
-    expect([tone(active), tone(terminating), tone(objectWith({}))]).toEqual(['ok', 'pending', 'pending']);
-  });
-});
-
 describe('priority class columns', () => {
   const columns = columnsForKind({ apiVersion: 'scheduling.k8s.io/v1', resource: 'priorityclasses' });
 
@@ -163,17 +127,12 @@ describe('lease columns', () => {
 });
 
 describe('component status columns', () => {
-  const gvr = { apiVersion: 'v1', resource: 'componentstatuses' };
-  const columns = columnsForKind(gvr);
-  const tone = toneForKind(gvr)!;
-  const healthy = (status: string) =>
-    objectWith({ conditions: [{ type: 'Healthy', status, message: 'ok', error: 'boom' }] });
+  const columns = columnsForKind({ apiVersion: 'v1', resource: 'componentstatuses' });
 
-  it('reads the Healthy condition', () => {
-    expect(texts(columns, healthy('True'))).toEqual(['Healthy', 'ok', 'boom']);
-    expect(cellText(columns[0], healthy('False'))).toBe('Unhealthy');
+  it('reads the Healthy condition’s message and error', () => {
+    const o = objectWith({ conditions: [{ type: 'Healthy', status: 'True', message: 'ok', error: 'boom' }] });
+    expect(texts(columns, o)).toEqual(['—', 'ok', 'boom']);
     expect(texts(columns, objectWith({}))).toEqual(['—', '—', '—']);
-    expect([tone(healthy('True')), tone(healthy('False')), tone(objectWith({}))]).toEqual(['ok', 'failing', 'pending']);
   });
 });
 

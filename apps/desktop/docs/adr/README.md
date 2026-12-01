@@ -236,3 +236,4 @@ What differs here:
 | 2026-11-30 | [Serve the Dashboard Overview from one sidecar read, over a stored pod status](2026-11-30-serve-the-dashboard-overview-from-one-sidecar-read.md) | cross-cutting | Accepted |
 | 2026-12-01 | [Judge the cache size limit on the pages in use](2026-12-01-judge-the-cache-size-limit-on-the-pages-in-use.md) | sidecar | Accepted |
 | 2026-12-01 | [Clear a kind and prune a relist a batch per transaction](2026-12-01-clear-a-kind-and-prune-a-relist-a-batch-per-transaction.md) | sidecar | Accepted |
+| 2026-12-01 | [Judge each object's status in the sidecar, with one set of verdicts for every kind](2026-12-01-judge-each-objects-status-in-the-sidecar.md) | cross-cutting | Accepted |

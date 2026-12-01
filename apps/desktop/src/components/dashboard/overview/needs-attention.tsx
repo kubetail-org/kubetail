@@ -72,7 +72,14 @@ function columns(onAction: (action: ObjectAction, pod: ProblemPod) => void): Car
       key: 'since',
       header: 'Since',
       className: WIDE_ONLY,
-      cell: ({ sinceMs }) => (Number.isNaN(sinceMs) ? '—' : <Elapsed since={sinceMs} />),
+      cell: ({ sinceMs, sinceSeen }) =>
+        Number.isNaN(sinceMs) ? (
+          '—'
+        ) : (
+          <span title={sinceSeen ? 'First seen by Kubetail; it may have begun earlier' : undefined}>
+            <Elapsed since={sinceMs} />
+          </span>
+        ),
     },
     {
       key: 'actions',

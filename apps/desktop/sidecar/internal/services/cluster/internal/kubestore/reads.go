@@ -225,18 +225,25 @@ type ObjectRow struct {
 	// it because a body can change under one ResourceVersion, as a CRD's conversion can
 	// make it; it is the store's alone and never sent.
 	WriteSeq int64
-	// StatusReason and StatusVerdict are a pod's status and what it amounts to, as the dashboard
-	// draws them, empty for every other kind and for a pod with no status yet.
-	StatusReason  string
-	StatusVerdict string
+	// StatusReason and StatusVerdict are the object's status and what it amounts to, as the
+	// dashboard draws them, empty for a kind with none and an object with none yet.
+	// StatusFirstSeenAt is the cache's clock at the first write that showed the verdict, and
+	// StatusClusterAt the cluster's own time on the fact the reading came from; both unix
+	// milliseconds, 0 for none.
+	StatusReason      string
+	StatusVerdict     string
+	StatusFirstSeenAt int64
+	StatusClusterAt   int64
 }
 
 // ObjectBody is an object's body with the status stored beside it. Both are one row's, so
 // they describe one write.
 type ObjectBody struct {
-	RawJSON       []byte
-	StatusReason  string
-	StatusVerdict string
+	RawJSON           []byte
+	StatusReason      string
+	StatusVerdict     string
+	StatusFirstSeenAt int64
+	StatusClusterAt   int64
 }
 
 // ObjectBody is one object's stored body, decompressed, and its status. Separate from the row
@@ -255,7 +262,8 @@ func (s *Store) ObjectBody(ctx context.Context, uid string) (ObjectBody, bool, e
 		stored []byte
 		body   ObjectBody
 	)
-	err = f.set.Stmts().QueryRow(ctx, stmtSelectObjectBodyWithStatus, uid).Scan(&stored, &body.StatusReason, &body.StatusVerdict)
+	err = f.set.Stmts().QueryRow(ctx, stmtSelectObjectBodyWithStatus, uid).Scan(&stored, &body.StatusReason, &body.StatusVerdict,
+		&body.StatusFirstSeenAt, &body.StatusClusterAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ObjectBody{}, false, nil
 	}
@@ -320,7 +328,7 @@ func scanObjects(ctx context.Context, st stmts, id stmtID, args ...any) ([]Objec
 	for rows.Next() {
 		var r ObjectRow
 		if err := rows.Scan(&r.UID, &r.APIVersion, &r.Kind, &r.Namespace, &r.Name, // coverage:ignore each column is a STRICT NOT NULL one of the type it scans into
-			&r.ResourceVersion, &r.CreatedAt, &r.WriteSeq, &r.StatusReason, &r.StatusVerdict); err != nil {
+			&r.ResourceVersion, &r.CreatedAt, &r.WriteSeq, &r.StatusReason, &r.StatusVerdict, &r.StatusFirstSeenAt, &r.StatusClusterAt); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

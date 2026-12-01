@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -480,7 +481,9 @@ func TestHydrateObjectServesTheStatusStoredWithTheBody(t *testing.T) {
 	})
 
 	assert.Contains(t, string(obj.RawJSON), `"phase":"Running"`)
-	assert.Equal(t, ClusterCachedDataObjectStatus{Reason: "Running", Verdict: ClusterCachedDataObjectStatusVerdictOk}, obj.Status)
+	assert.Equal(t, "Running", obj.Status.Reason)
+	assert.Equal(t, ClusterCachedDataObjectStatusVerdictOk, obj.Status.Verdict)
+	assert.False(t, obj.Status.FirstSeenAt.IsZero(), "the stored row's, not the diff's")
 }
 
 // The events watch is its own bus, so an event storm does not drive the object watches.
@@ -1016,18 +1019,31 @@ func TestACachedPodCarriesItsStatus(t *testing.T) {
 	require.NoError(t, f.store.SyncKinds(ctx, []kubestore.KindRow{
 		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
 	}, true, 7))
-	require.NoError(t, f.store.ApplyChange(ctx, overviewPodKind, watch.Added, overviewPod("uid-1", "shop")))
+	ready := time.Date(2026, 11, 30, 1, 0, 0, 0, time.UTC)
+	pod := overviewPod("uid-1", "shop")
+	require.NoError(t, unstructured.SetNestedSlice(pod.Object, []any{map[string]any{
+		"type": "Ready", "status": "True", "lastTransitionTime": ready.Format(time.RFC3339)}}, "status", "conditions"))
+	require.NoError(t, f.store.ApplyChange(ctx, overviewPodKind, watch.Added, pod))
 
 	listed, ok, err := f.data().ListObjects(ctx, f.clusterID, f.cacheID, "v1", "pods")
 	require.NoError(t, err)
 	require.True(t, ok)
 	require.Len(t, listed, 1)
-	want := ClusterCachedDataObjectStatus{Reason: "Running", Verdict: ClusterCachedDataObjectStatusVerdictOk}
-	assert.Equal(t, want, listed[0].Status)
+	status := listed[0].Status
+	assert.Equal(t, "Running", status.Reason)
+	assert.Equal(t, ClusterCachedDataObjectStatusVerdictOk, status.Verdict)
+	assert.False(t, status.FirstSeenAt.IsZero(), "the cache's first sight")
+	assert.Equal(t, time.UnixMilli(ready.UnixMilli()), status.ClusterAt)
 
 	stream, err := f.data().WatchObjectCollection(ctx, f.clusterID, f.cacheID, "v1", "pods")
 	require.NoError(t, err)
 	fr := testutil.Recv(t, stream.Frames, "the pod")
 	require.NotNil(t, fr.Object)
-	assert.Equal(t, want, fr.Object.Status)
+	assert.Equal(t, status, fr.Object.Status)
+}
+
+func TestAPausedStatusIsServedAsPaused(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, ClusterCachedDataObjectStatusVerdictPaused, objectStatusOf("Suspended", "paused", 0, 0).Verdict)
 }

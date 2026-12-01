@@ -23,6 +23,7 @@ import { Age, ageSortValue } from '@/components/dashboard/age';
 import { StatusPill } from '@/components/dashboard/status-pill';
 import type { VirtualColumn } from '@/components/dashboard/virtual-table';
 import { VisibleText } from '@/components/primitives/visible-text';
+import { objectStatus } from '@/lib/cluster-cached-data-objects';
 import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
 import type { StatusTone } from '@/lib/cluster-health';
 import { gvrKey } from '@/lib/gvr';
@@ -263,20 +264,16 @@ export function ageColumn<T>(
   };
 }
 
-// A status pill. `read` names the status and its tone, or nothing for a dash; the table's
-// tabs count an object with no status among the pending.
-export function statusColumn<T>(
-  header: string,
-  width: number,
-  read: (b: T, o: ClusterCachedDataObject) => Status | undefined,
-): KindColumn<T> {
+// A status pill drawing the status the sidecar read for the object, never its body; the tabs
+// count an object with none among the pending.
+export function statusColumn<T>(header: string, width: number): KindColumn<T> {
   return {
     ...base(header, width),
-    sortValue: (b, o) => read(b, o)?.label,
-    status: read,
-    tone: (b, o) => read(b, o)?.tone ?? 'pending',
-    cell: (b, o) => {
-      const s = read(b, o);
+    sortValue: (_b, o) => objectStatus(o)?.label,
+    status: (_b, o) => objectStatus(o),
+    tone: (_b, o) => objectStatus(o)?.tone ?? 'pending',
+    cell: (_b, o) => {
+      const s = objectStatus(o);
       return s ? <StatusPill label={s.label} tone={s.tone} /> : DASH;
     },
   };

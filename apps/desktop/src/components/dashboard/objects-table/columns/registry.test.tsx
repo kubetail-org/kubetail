@@ -175,6 +175,32 @@ describe('statusForKind', () => {
     });
   });
 
+  // Every kind's status is the sidecar's, never read off the body.
+  it.each([
+    ['v1', 'pods'],
+    ['v1', 'nodes'],
+    ['v1', 'namespaces'],
+    ['v1', 'componentstatuses'],
+    ['v1', 'persistentvolumes'],
+    ['v1', 'persistentvolumeclaims'],
+    ['v1', 'replicationcontrollers'],
+    ['apps/v1', 'deployments'],
+    ['apps/v1', 'statefulsets'],
+    ['apps/v1', 'daemonsets'],
+    ['apps/v1', 'replicasets'],
+    ['batch/v1', 'jobs'],
+    ['batch/v1', 'cronjobs'],
+    ['storage.k8s.io/v1', 'volumeattachments'],
+    ['certificates.k8s.io/v1', 'certificatesigningrequests'],
+    ['apiextensions.k8s.io/v1', 'customresourcedefinitions'],
+    ['apiregistration.k8s.io/v1', 'apiservices'],
+    ['networking.k8s.io/v1', 'servicecidrs'],
+    ['resource.k8s.io/v1', 'resourceclaims'],
+  ])('reads %s %s’s status off the object', (apiVersion, resource) => {
+    const o = objectWithStatus({ verdict: 'Paused', reason: 'Suspended' }, { status: { phase: 'Failed' } });
+    expect(statusForKind({ apiVersion, resource })!(o)).toEqual({ label: 'Suspended', tone: 'paused' });
+  });
+
   it('reads no status where the pill draws a dash, and the tabs count it pending', () => {
     const o = objectWith({});
     expect(statusForKind(pods)!(o)).toBeUndefined();

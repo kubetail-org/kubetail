@@ -112,6 +112,22 @@ func nestedSlice(obj map[string]any, fields ...string) []any {
 	return s
 }
 
+// nestedMap reads a map without a copy, and whether it is there.
+func nestedMap(obj map[string]any, fields ...string) (map[string]any, bool) {
+	v, found, err := unstructured.NestedFieldNoCopy(obj, fields...)
+	if !found || err != nil {
+		return nil, false
+	}
+	m, ok := v.(map[string]any)
+	return m, ok
+}
+
+// stringField is a map's string field, "" when it is absent or not a string.
+func stringField(m map[string]any, key string) string {
+	s, _ := m[key].(string)
+	return s
+}
+
 // containerScan is what one list of container statuses contributes to a pod's counts.
 type containerScan struct {
 	ready    int64

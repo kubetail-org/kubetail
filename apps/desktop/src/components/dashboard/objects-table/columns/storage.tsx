@@ -13,10 +13,8 @@
 // limitations under the License.
 
 // Storage kinds' columns: kubectl's, with a phase pill where the kind has one.
-import type { StatusTone } from '@/lib/cluster-health';
-
 import { countColumn, kind, labelsText, listColumn, quantityColumn, statusColumn, textColumn } from './common';
-import type { KindColumn, Status } from './common';
+import type { KindColumn } from './common';
 
 // kubectl's abbreviations; a mode it lacks is drawn as written.
 const ACCESS_MODE: Record<string, string> = {
@@ -30,18 +28,7 @@ function accessModes(modes: readonly string[] | undefined): string[] | undefined
   return modes?.map((m) => (Object.hasOwn(ACCESS_MODE, m) ? ACCESS_MODE[m] : m));
 }
 
-type Phased = { metadata?: { deletionTimestamp?: string }; status?: { phase?: string } };
-
-// A phase and its tone, or nothing when the object has none yet. Deletion wins, as in
-// kubectl: a claim held by its protection finalizer keeps the phase `Bound`.
-function phaseStatus(b: Phased, tones: Record<string, StatusTone>): Status | undefined {
-  if (b.metadata?.deletionTimestamp) return { label: 'Terminating', tone: 'pending' };
-  const phase = b.status?.phase;
-  if (!phase) return undefined;
-  return { label: phase, tone: Object.hasOwn(tones, phase) ? tones[phase] : 'pending' };
-}
-
-type PVBody = Phased & {
+type PVBody = {
   spec?: {
     capacity?: { storage?: string };
     accessModes?: string[];
@@ -50,20 +37,11 @@ type PVBody = Phased & {
     storageClassName?: string;
     volumeMode?: string;
   };
-  status?: { phase?: string; reason?: string };
+  status?: { reason?: string };
 };
 
-const pvStatus = (b: PVBody) =>
-  phaseStatus(b, {
-    Bound: 'ok',
-    Available: 'ok',
-    Released: 'pending',
-    Pending: 'pending',
-    Failed: 'failing',
-  });
-
 const pvColumns: KindColumn<PVBody>[] = [
-  statusColumn('Status', 112, pvStatus),
+  statusColumn('Status', 112),
   quantityColumn('Capacity', 88, (b) => b.spec?.capacity?.storage),
   listColumn('Access modes', 112, (b) => accessModes(b.spec?.accessModes)),
   textColumn('Reclaim policy', 120, (b) => b.spec?.persistentVolumeReclaimPolicy),
@@ -76,20 +54,18 @@ const pvColumns: KindColumn<PVBody>[] = [
   textColumn('Volume mode', 112, (b) => b.spec?.volumeMode, { hidden: true }),
 ];
 
-type PVCBody = Phased & {
+type PVCBody = {
   spec?: {
     volumeName?: string;
     storageClassName?: string;
     volumeMode?: string;
     resources?: { requests?: { storage?: string } };
   };
-  status?: { phase?: string; capacity?: { storage?: string }; accessModes?: string[] };
+  status?: { capacity?: { storage?: string }; accessModes?: string[] };
 };
 
-const pvcStatus = (b: PVCBody) => phaseStatus(b, { Bound: 'ok', Pending: 'pending', Lost: 'failing' });
-
 const pvcColumns: KindColumn<PVCBody>[] = [
-  statusColumn('Status', 112, pvcStatus),
+  statusColumn('Status', 112),
   textColumn('Volume', 192, (b) => b.spec?.volumeName, { mono: true }),
   // What the claim holds; kubectl prints it blank until bound.
   quantityColumn('Capacity', 88, (b) => b.status?.capacity?.storage),
@@ -127,18 +103,11 @@ const storageClassColumns: KindColumn<StorageClassBody>[] = [
 
 type VolumeAttachmentBody = {
   spec?: { attacher?: string; nodeName?: string; source?: { persistentVolumeName?: string } };
-  status?: { attached?: boolean; attachError?: { message?: string }; detachError?: { message?: string } };
+  status?: { attachError?: { message?: string }; detachError?: { message?: string } };
 };
 
-// An error on either side is the attacher giving up for now; it retries.
-function attachmentStatus(b: VolumeAttachmentBody): Status {
-  if (b.status?.attachError) return { label: 'Attach failed', tone: 'failing' };
-  if (b.status?.detachError) return { label: 'Detach failed', tone: 'failing' };
-  return b.status?.attached ? { label: 'Attached', tone: 'ok' } : { label: 'Attaching', tone: 'pending' };
-}
-
 const volumeAttachmentColumns: KindColumn<VolumeAttachmentBody>[] = [
-  statusColumn('Status', 128, attachmentStatus),
+  statusColumn('Status', 128),
   textColumn('Attacher', 200, (b) => b.spec?.attacher, { mono: true }),
   textColumn('PV', 192, (b) => b.spec?.source?.persistentVolumeName, { mono: true }),
   textColumn('Node', 128, (b) => b.spec?.nodeName, { mono: true }),

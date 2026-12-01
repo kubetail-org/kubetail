@@ -17,93 +17,69 @@ package kubestore
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	utiljson "k8s.io/apimachinery/pkg/util/json"
 	"k8s.io/apimachinery/pkg/watch"
 )
-
-// podBody decodes a body written as JSON, as client-go decodes one: its numbers are int64.
-func podBody(t testing.TB, body string) *unstructured.Unstructured {
-	t.Helper()
-	var obj map[string]any
-	require.NoError(t, utiljson.Unmarshal([]byte(body), &obj))
-	return &unstructured.Unstructured{Object: obj}
-}
 
 func TestAPodsStatusIsReadAsKubectlPrintsIt(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name  string
-		body  string
-		label string
-		tone  string
-	}{
-		{"running and ready", `{"status":{"phase":"Running","conditions":[{"type":"Ready","status":"True"}]}}`, "Running", verdictOK},
-		{"running but not ready", `{"status":{"phase":"Running","conditions":[{"type":"Ready","status":"False"}]}}`, "Running", verdictPending},
-		{"failed whatever its reason", `{"status":{"phase":"Failed","reason":"DeadlineExceeded"}}`, "DeadlineExceeded", verdictFailing},
-		{"evicted", `{"status":{"phase":"Failed","reason":"Evicted"}}`, "Evicted", verdictFailing},
-		{"succeeded", `{"status":{"phase":"Succeeded"}}`, "Succeeded", verdictOK},
-		{"pending", `{"status":{"phase":"Pending"}}`, "Pending", verdictPending},
+	assertStatuses(t, "v1", "Pod", []statusCase{
+		{"running and ready", `{"status":{"phase":"Running","conditions":[{"type":"Ready","status":"True"}]}}`, "Running", verdictOK, ""},
+		{"running but not ready", `{"status":{"phase":"Running","conditions":[{"type":"Ready","status":"False"}]}}`, "NotReady", verdictPending, ""},
+		{"failed whatever its reason", `{"status":{"phase":"Failed","reason":"DeadlineExceeded"}}`, "DeadlineExceeded", verdictFailing, ""},
+		{"evicted", `{"status":{"phase":"Failed","reason":"Evicted"}}`, "Evicted", verdictFailing, ""},
+		{"succeeded", `{"status":{"phase":"Succeeded"}}`, "Succeeded", verdictOK, ""},
+		{"pending", `{"status":{"phase":"Pending"}}`, "Pending", verdictPending, ""},
 		{"crash looping", `{"status":{"phase":"Running","containerStatuses":[
-			{"name":"web","state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}`, "CrashLoopBackOff", verdictFailing},
+			{"name":"web","state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}`, "CrashLoopBackOff", verdictFailing, ""},
 		{"pulling an image that is not there", `{"status":{"phase":"Pending","containerStatuses":[
-			{"name":"web","state":{"waiting":{"reason":"ImagePullBackOff"}}}]}}`, "ImagePullBackOff", verdictFailing},
+			{"name":"web","state":{"waiting":{"reason":"ImagePullBackOff"}}}]}}`, "ImagePullBackOff", verdictFailing, ""},
 		{"creating a container", `{"status":{"phase":"Pending","containerStatuses":[
-			{"name":"web","state":{"waiting":{"reason":"ContainerCreating"}}}]}}`, "ContainerCreating", verdictPending},
+			{"name":"web","state":{"waiting":{"reason":"ContainerCreating"}}}]}}`, "ContainerCreating", verdictPending, ""},
 		{"a container exited with a code", `{"status":{"phase":"Running","containerStatuses":[
-			{"name":"web","state":{"terminated":{"exitCode":2}}}]}}`, "ExitCode:2", verdictFailing},
+			{"name":"web","state":{"terminated":{"exitCode":2}}}]}}`, "ExitCode:2", verdictFailing, ""},
 		{"a container killed by a signal", `{"status":{"phase":"Running","containerStatuses":[
-			{"name":"web","state":{"terminated":{"exitCode":137,"signal":9}}}]}}`, "Signal:9", verdictFailing},
+			{"name":"web","state":{"terminated":{"exitCode":137,"signal":9}}}]}}`, "Signal:9", verdictFailing, ""},
 		{"the last container wins", `{"status":{"phase":"Running","containerStatuses":[
 			{"name":"a","state":{"waiting":{"reason":"ContainerCreating"}}},
-			{"name":"b","state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}`, "ContainerCreating", verdictPending},
+			{"name":"b","state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}`, "ContainerCreating", verdictPending, ""},
 		{"initializing", `{"spec":{"initContainers":[{"name":"a"},{"name":"b"}]},"status":{"phase":"Pending",
 			"initContainerStatuses":[{"name":"a","state":{"terminated":{"exitCode":0}}},
-			{"name":"b","state":{"running":{}}}]}}`, "Init:1/2", verdictPending},
+			{"name":"b","state":{"running":{}}}]}}`, "Init:1/2", verdictPending, ""},
 		{"an init container failing", `{"spec":{"initContainers":[{"name":"a"}]},"status":{"phase":"Pending",
-			"initContainerStatuses":[{"name":"a","state":{"terminated":{"exitCode":1,"reason":"Error"}}}]}}`, "Init:Error", verdictFailing},
+			"initContainerStatuses":[{"name":"a","state":{"terminated":{"exitCode":1,"reason":"Error"}}}]}}`, "Init:Error", verdictFailing, ""},
 		{"an init container killed by a signal", `{"spec":{"initContainers":[{"name":"a"}]},"status":{"phase":"Pending",
-			"initContainerStatuses":[{"name":"a","state":{"terminated":{"exitCode":137,"signal":9}}}]}}`, "Init:Signal:9", verdictFailing},
+			"initContainerStatuses":[{"name":"a","state":{"terminated":{"exitCode":137,"signal":9}}}]}}`, "Init:Signal:9", verdictFailing, ""},
 		{"an init container waiting", `{"spec":{"initContainers":[{"name":"a"}]},"status":{"phase":"Pending",
-			"initContainerStatuses":[{"name":"a","state":{"waiting":{"reason":"ErrImagePull"}}}]}}`, "Init:ErrImagePull", verdictFailing},
+			"initContainerStatuses":[{"name":"a","state":{"waiting":{"reason":"ErrImagePull"}}}]}}`, "Init:ErrImagePull", verdictFailing, ""},
 		{"a started native sidecar does not hold the pod", `{"spec":{"initContainers":[{"name":"proxy","restartPolicy":"Always"}]},
 			"status":{"phase":"Running","conditions":[{"type":"Ready","status":"True"},{"type":"Initialized","status":"True"}],
 			"initContainerStatuses":[{"name":"proxy","started":true,"state":{"running":{}}}],
-			"containerStatuses":[{"name":"web","ready":true,"state":{"running":{}}}]}}`, "Running", verdictOK},
+			"containerStatuses":[{"name":"web","ready":true,"state":{"running":{}}}]}}`, "Running", verdictOK, ""},
 		{"a stale Completed under a recovered container", `{"status":{"phase":"Running",
 			"conditions":[{"type":"Ready","status":"True"}],"containerStatuses":[
 			{"name":"a","ready":true,"state":{"running":{}}},
-			{"name":"b","state":{"terminated":{"exitCode":0,"reason":"Completed"}}}]}}`, "Running", verdictOK},
+			{"name":"b","state":{"terminated":{"exitCode":0,"reason":"Completed"}}}]}}`, "Running", verdictOK, ""},
 		{"a stale Completed that is not ready", `{"status":{"phase":"Running","containerStatuses":[
 			{"name":"a","ready":true,"state":{"running":{}}},
-			{"name":"b","state":{"terminated":{"exitCode":0,"reason":"Completed"}}}]}}`, "NotReady", verdictPending},
-		{"terminating", `{"metadata":{"deletionTimestamp":"2026-11-30T00:00:00Z"},"status":{"phase":"Running"}}`, "Terminating", verdictPending},
-		{"a finished pod being deleted keeps its phase", `{"metadata":{"deletionTimestamp":"2026-11-30T00:00:00Z"},"status":{"phase":"Succeeded"}}`, "Succeeded", verdictOK},
-		{"on a lost node", `{"metadata":{"deletionTimestamp":"2026-11-30T00:00:00Z"},"status":{"phase":"Running","reason":"NodeLost"}}`, "Unknown", verdictPending},
+			{"name":"b","state":{"terminated":{"exitCode":0,"reason":"Completed"}}}]}}`, "NotReady", verdictPending, ""},
+		{"terminating", `{"metadata":{"deletionTimestamp":"` + deleting + `"},"status":{"phase":"Running"}}`, "Terminating", verdictPending, deleting},
+		{"a finished pod being deleted keeps its phase", `{"metadata":{"deletionTimestamp":"` + deleting + `"},"status":{"phase":"Succeeded"}}`, "Succeeded", verdictOK, ""},
+		{"on a lost node", `{"metadata":{"deletionTimestamp":"` + deleting + `"},"status":{"phase":"Running","reason":"NodeLost"}}`, "Unknown", verdictPending, deleting},
 		{"init containers counted off their statuses when the spec lists none", `{"status":{"phase":"Pending",
-			"initContainerStatuses":[{"name":"setup","state":{}}]}}`, "Init:0/1", verdictPending},
+			"initContainerStatuses":[{"name":"setup","state":{}}]}}`, "Init:0/1", verdictPending, ""},
 		{"an init container ended with no code", `{"spec":{"initContainers":[{"name":"a"}]},"status":{"phase":"Pending",
-			"initContainerStatuses":[{"name":"a","state":{"terminated":{}}}]}}`, "Init:ExitCode:0", verdictFailing},
+			"initContainerStatuses":[{"name":"a","state":{"terminated":{}}}]}}`, "Init:ExitCode:0", verdictFailing, ""},
 		{"a container ended with no code", `{"status":{"phase":"Running","containerStatuses":[
-			{"name":"web","state":{"terminated":{}}}]}}`, "ExitCode:0", verdictFailing},
+			{"name":"web","state":{"terminated":{}}}]}}`, "ExitCode:0", verdictFailing, ""},
 		{"a container out of memory", `{"status":{"phase":"Running","containerStatuses":[
-			{"name":"web","state":{"terminated":{"reason":"OOMKilled","exitCode":137}}}]}}`, "OOMKilled", verdictFailing},
-		{"no phase", `{}`, "", ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			u := podBody(t, tt.body)
-			label, tone := readPodStatus(u.Object, conditionsOf(u))
-			assert.Equal(t, tt.label, label)
-			assert.Equal(t, tt.tone, tone)
-		})
-	}
+			{"name":"web","state":{"terminated":{"reason":"OOMKilled","exitCode":137}}}]}}`, "OOMKilled", verdictFailing, ""},
+		{"no phase", `{}`, "", "", ""},
+	})
 }
 
 func TestAPodsToneIsItsStatusTone(t *testing.T) {
@@ -120,52 +96,51 @@ func TestAPodsToneIsItsStatusTone(t *testing.T) {
 	}
 }
 
-func TestAPodsStatusChangedAtIsItsReadyConditionsThenItsStartThenItsCreation(t *testing.T) {
+// A pod's time is the one on the fact its reading came from: a container's termination, its
+// deletion, else its Ready condition. Its start and its creation date no reading.
+func TestAPodsClusterAtIsTheTimeOnItsReading(t *testing.T) {
 	t.Parallel()
 
-	ms := func(s string) int64 {
-		at, err := time.Parse(time.RFC3339, s)
-		require.NoError(t, err)
-		return at.UnixMilli()
-	}
+	const finished = "2026-11-30T05:00:00Z"
+	ready := `"conditions":[` + conditionAt("Ready", "False") + `]`
 	tests := []struct {
 		name string
 		body string
-		want int64
+		want string
 	}{
-		{"the Ready condition's transition", `{"metadata":{"creationTimestamp":"2026-11-30T01:00:00Z"},
-			"status":{"startTime":"2026-11-30T02:00:00Z","conditions":[{"type":"Ready","status":"False","lastTransitionTime":"2026-11-30T03:00:00Z"}]}}`,
-			ms("2026-11-30T03:00:00Z")},
-		{"the start", `{"metadata":{"creationTimestamp":"2026-11-30T01:00:00Z"},"status":{"startTime":"2026-11-30T02:00:00Z"}}`,
-			ms("2026-11-30T02:00:00Z")},
-		{"the creation", `{"metadata":{"creationTimestamp":"2026-11-30T01:00:00Z"}}`, ms("2026-11-30T01:00:00Z")},
-		{"no time at all", `{}`, 0},
+		{"a container's termination", `{"status":{"phase":"Running",` + ready + `,"containerStatuses":[
+			{"name":"web","state":{"terminated":{"exitCode":2,"finishedAt":"` + finished + `"}}}]}}`, finished},
+		{"an init container's termination", `{"spec":{"initContainers":[{"name":"a"}]},"status":{"phase":"Pending",` + ready + `,
+			"initContainerStatuses":[{"name":"a","state":{"terminated":{"exitCode":1,"reason":"Error","finishedAt":"` + finished + `"}}}]}}`,
+			finished},
+		// The timestamp is the deletion's deadline: the request came a grace period before it.
+		{"its deletion", `{"metadata":{"deletionTimestamp":"` + deleting + `","deletionGracePeriodSeconds":3600},
+			"status":{"phase":"Running",` + ready + `}}`, transitioned},
+		{"a not-ready pod's Ready condition", `{"status":{"phase":"Running",` + ready + `,"containerStatuses":[
+			{"name":"web","state":{"running":{"startedAt":"` + created + `"}}}]}}`, transitioned},
+		// A retry keeps the time the pod stopped being ready.
+		{"a retry of a pod not ready since before it", `{"status":{"phase":"Running",` + ready + `,"containerStatuses":[
+			{"name":"web","state":{"running":{"startedAt":"` + finished + `"}}}]}}`, transitioned},
+		// The pod may have been unready long before the crash: a waiting state carries no time.
+		{"a waiting container", `{"status":{"phase":"Running",` + ready + `,"containerStatuses":[
+			{"name":"web","state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}`, ""},
+		{"a recovered container's stale termination is not its reading", `{"status":{"phase":"Running",
+			"conditions":[` + conditionAt("Ready", "True") + `],"containerStatuses":[
+			{"name":"a","ready":true,"state":{"running":{}}},
+			{"name":"b","state":{"terminated":{"exitCode":0,"reason":"Completed","finishedAt":"` + finished + `"}}}]}}`, transitioned},
+		{"no Ready condition", `{"metadata":{"creationTimestamp":"` + created + `"},"status":{"phase":"Pending","startTime":"` + created + `"}}`, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			u := podBody(t, tt.body)
-			assert.Equal(t, tt.want, statusChangedAt(u, conditionsOf(u)))
+			u := jsonBody(t, tt.body)
+			want := int64(0)
+			if tt.want != "" {
+				want = ms(t, tt.want)
+			}
+			assert.Equal(t, want, podStatus(u.Object, conditionsOf(u)).ClusterAt)
 		})
 	}
-}
-
-func TestAStoredPodCarriesItsStatusAndNoOtherKindDoes(t *testing.T) {
-	t.Parallel()
-
-	ctx := context.Background()
-	s := newTestStore(t)
-	crashing := podBody(t, `{"apiVersion":"v1","kind":"Pod","metadata":{"uid":"p","name":"web","namespace":"shop","resourceVersion":"1"},
-		"status":{"phase":"Running","startTime":"2026-11-30T02:00:00Z","containerStatuses":[{"name":"web","state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}`)
-	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, crashing))
-	require.NoError(t, s.ApplyChange(ctx, deploymentKind, watch.Added, podBody(t,
-		`{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"uid":"d","name":"web","namespace":"shop","resourceVersion":"1"},"status":{}}`)))
-
-	rows := rowsOf(t, s, `SELECT uid, status_reason, status_verdict, status_changed_at FROM objects ORDER BY uid`)
-	assert.Equal(t, [][]any{
-		{"d", nil, nil, nil},
-		{"p", "CrashLoopBackOff", verdictFailing, time.Date(2026, 11, 30, 2, 0, 0, 0, time.UTC).UnixMilli()},
-	}, rows)
 }
 
 // A relist gives a pod an older build stored its status. Its body has not moved, so only the
@@ -175,7 +150,7 @@ func TestARelistThatGivesAnOlderBuildsPodItsStatusMovesItsPosition(t *testing.T)
 
 	s := newTestStore(t)
 	body := func() *unstructured.Unstructured {
-		return podBody(t, `{"apiVersion":"v1","kind":"Pod","metadata":{"uid":"p","name":"web","namespace":"shop","resourceVersion":"1"},
+		return jsonBody(t, `{"apiVersion":"v1","kind":"Pod","metadata":{"uid":"p","name":"web","namespace":"shop","resourceVersion":"1"},
 			"status":{"phase":"Running","containerStatuses":[{"name":"web","state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}`)
 	}
 	applyAll(t, s, podKind, body())
@@ -195,41 +170,10 @@ func TestAPodWithNoStatusYetStoresNone(t *testing.T) {
 	t.Parallel()
 
 	s := newTestStore(t)
-	require.NoError(t, s.ApplyChange(context.Background(), podKind, watch.Added, podBody(t,
+	require.NoError(t, s.ApplyChange(context.Background(), podKind, watch.Added, jsonBody(t,
 		`{"apiVersion":"v1","kind":"Pod","metadata":{"uid":"p","name":"web","namespace":"shop","resourceVersion":"1",
 			"creationTimestamp":"2026-11-30T01:00:00Z"}}`)))
 
-	assert.Equal(t, [][]any{{nil, nil, nil}}, rowsOf(t, s, `SELECT status_reason, status_verdict, status_changed_at FROM objects`))
-}
-
-func TestAPodUpdatedWithNoTimeKeepsItsCreationAsItsStatusChangedAt(t *testing.T) {
-	t.Parallel()
-
-	ctx := context.Background()
-	s := newTestStore(t)
-	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, podBody(t,
-		`{"apiVersion":"v1","kind":"Pod","metadata":{"uid":"p","name":"web","namespace":"shop","resourceVersion":"1",
-			"creationTimestamp":"2026-11-30T01:00:00Z"},"status":{"phase":"Pending"}}`)))
-	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, podBody(t,
-		`{"apiVersion":"v1","kind":"Pod","metadata":{"uid":"p","name":"web","namespace":"shop","resourceVersion":"2"},
-			"status":{"phase":"Pending","reason":"Unschedulable"}}`)))
-
-	assert.Equal(t, [][]any{{"Unschedulable", time.Date(2026, 11, 30, 1, 0, 0, 0, time.UTC).UnixMilli()}},
-		rowsOf(t, s, `SELECT status_reason, status_changed_at FROM objects`))
-
-	// A pod whose status goes away keeps no time, whatever its creation.
-	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, podBody(t,
-		`{"apiVersion":"v1","kind":"Pod","metadata":{"uid":"p","name":"web","namespace":"shop","resourceVersion":"3"}}`)))
-
-	assert.Equal(t, [][]any{{nil, nil}}, rowsOf(t, s, `SELECT status_reason, status_changed_at FROM objects`))
-}
-
-func TestAnOwnerRefCarriesTheOwnersKind(t *testing.T) {
-	t.Parallel()
-
-	s := newTestStore(t)
-	require.NoError(t, s.ApplyChange(context.Background(), podKind, watch.Added,
-		podWith("uid-1", []any{owner("o-1", true)}, nil)))
-
-	assert.Equal(t, [][]any{{"o-1", "ReplicaSet"}}, rowsOf(t, s, `SELECT owner_uid, owner_kind FROM owner_refs`))
+	assert.Equal(t, [][]any{{nil, nil, nil, nil}},
+		rowsOf(t, s, `SELECT status_reason, status_verdict, status_first_seen_at, status_cluster_at FROM objects`))
 }

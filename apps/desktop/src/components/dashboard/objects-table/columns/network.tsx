@@ -14,7 +14,6 @@
 
 // Network kinds' columns, as kubectl's printers draw them.
 import {
-  conditionStatus,
   countColumn,
   kind,
   labelsText,
@@ -24,7 +23,7 @@ import {
   statusColumn,
   textColumn,
 } from './common';
-import type { LabelSelector, Status } from './common';
+import type { LabelSelector } from './common';
 
 type LoadBalancerStatus = { ingress?: { ip?: string; hostname?: string }[] };
 
@@ -128,20 +127,7 @@ type IPAddressBody = {
   spec?: { parentRef?: { group?: string; resource?: string; namespace?: string; name?: string } };
 };
 
-type ServiceCIDRBody = {
-  metadata?: { deletionTimestamp?: string };
-  spec?: { cidrs?: string[] };
-  status?: { conditions?: { type?: string; status?: string }[] };
-};
-
-// The Ready condition, which the allocator sets once it serves the range.
-function serviceCIDRStatus(b: ServiceCIDRBody): Status {
-  if (b.metadata?.deletionTimestamp) return { label: 'Terminating', tone: 'pending' };
-  const ready = conditionStatus(b.status?.conditions, 'Ready');
-  if (ready === 'True') return { label: 'Ready', tone: 'ok' };
-  if (ready === 'False') return { label: 'Not ready', tone: 'failing' };
-  return { label: 'Pending', tone: 'pending' };
-}
+type ServiceCIDRBody = { spec?: { cidrs?: string[] } };
 
 export const networkKinds = [
   kind<ServiceBody>('v1', 'services', [
@@ -215,7 +201,7 @@ export const networkKinds = [
     ),
   ]),
   kind<ServiceCIDRBody>('networking.k8s.io/v1', 'servicecidrs', [
-    statusColumn('Status', 112, serviceCIDRStatus),
+    statusColumn('Status', 112),
     listColumn('CIDRs', 224, (b) => b.spec?.cidrs, { mono: true }),
   ]),
 ];

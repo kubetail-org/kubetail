@@ -370,27 +370,30 @@ describe('ObjectsTable', () => {
     const ready = { verdict: 'Ok', reason: 'Running' };
     const crashing = { verdict: 'Failing', reason: 'CrashLoopBackOff' };
     const starting = { verdict: 'Pending', reason: 'Pending' };
-    const pods = [pod('a', ready), pod('b', crashing), pod('c', ready), pod('d', starting)];
+    const cordoned = { verdict: 'Paused', reason: 'Ready,SchedulingDisabled' };
+    const pods = [pod('a', ready), pod('b', crashing), pod('c', ready), pod('d', starting), pod('e', cordoned)];
     const tab = (name: RegExp) => screen.getByRole('tab', { name });
 
     it('counts each status in its colour', () => {
       render(<ObjectsTable {...PODS} {...live(...pods)} />);
       expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
-        'All4',
+        'All5',
         'Healthy2',
         'Failing1',
         'Pending1',
+        'Paused1',
       ]);
-      expect(within(tab(/^All/)).getByText('4')).toHaveClass('text-muted-foreground');
+      expect(within(tab(/^All/)).getByText('5')).toHaveClass('text-muted-foreground');
       expect(within(tab(/^Healthy/)).getByText('2')).toHaveClass('text-emerald-600');
       expect(within(tab(/^Failing/)).getByText('1')).toHaveClass('text-red-600');
       expect(within(tab(/^Pending/)).getByText('1')).toHaveClass('text-amber-600');
+      expect(within(tab(/^Paused/)).getByText('1')).toHaveClass('text-muted-foreground');
     });
 
     it('shows a tab’s pods alone, and counts them in the footer', async () => {
       render(<ObjectsTable {...PODS} {...live(...pods)} />);
       fireEvent.click(tab(/^Healthy/));
-      await waitFor(() => expect(screen.getByText('Showing 2 of 4 pods')).toBeInTheDocument());
+      await waitFor(() => expect(screen.getByText('Showing 2 of 5 pods')).toBeInTheDocument());
       expect(screen.queryByText('b')).not.toBeInTheDocument();
     });
 
