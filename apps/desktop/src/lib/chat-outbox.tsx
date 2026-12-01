@@ -66,6 +66,37 @@ const ChatSendMutation = graphql(`
   }
 `);
 
+const ChatResendMutation = graphql(`
+  mutation ChatResend(
+    $chatID: ChatID!
+    $fromID: MessageID!
+    $sandboxDisabled: Boolean!
+    $networkEnabled: Boolean!
+    $providerID: String!
+    $modelID: String!
+    $effort: String!
+    $requestID: String!
+    $content: String!
+  ) {
+    chatResend(
+      chatID: $chatID
+      fromID: $fromID
+      sandboxDisabled: $sandboxDisabled
+      networkEnabled: $networkEnabled
+      providerID: $providerID
+      modelID: $modelID
+      effort: $effort
+      requestID: $requestID
+      content: $content
+    ) {
+      id
+      chatID
+      seq
+      status
+    }
+  }
+`);
+
 /** A chat's two switches as the sender sees them, which the sidecar checks a send against. */
 export type Switches = { sandboxDisabled: boolean; networkEnabled: boolean };
 
@@ -82,8 +113,8 @@ export type Send =
   | { status: 'sending'; requestID: string; content: string }
   /**
    * No answer came. It may have committed, so Retry resends the same id, cluster,
-   * pick, switches, turn's toggle and snapshot — and under the same ownership, since a
-   * held Ask again is still not the draft's send.
+   * pick, switches, turn's toggle, snapshot and question it asks again from — and
+   * under the same ownership, since a held Ask again is still not the draft's send.
    */
   | {
       status: 'held';
@@ -95,9 +126,13 @@ export type Send =
       thisTurn: ThisTurn;
       snapshot: LogsViewSnapshotInput | null;
       own: boolean;
+      fromID: string | null;
     }
-  /** Accepted; over once the messages watch delivers the row with this `seq`. */
-  | { status: 'awaiting'; seq: number };
+  /**
+   * Accepted; over once the messages watch delivers the answer with this id. Its
+   * seq would not do: a resend's answer takes a place the deleted rows held.
+   */
+  | { status: 'awaiting'; id: string };
 
 const IDLE: Send = { status: 'idle' };
 
@@ -143,6 +178,16 @@ export function ChatOutboxProvider({ children }: { children: ReactNode }) {
 export type Created = { chatID: string; clusterID: string };
 
 /**
+ * How a send ended for its caller: accepted, with the chat it created if it made
+ * one; refused, or never sent, with nothing committed; or held behind Retry.
+ */
+export type Outcome = { status: 'accepted'; created: Created | null } | { status: 'refused' } | { status: 'held' };
+
+const REFUSED: Outcome = { status: 'refused' };
+
+const createdOf = (outcome: Outcome) => (outcome.status === 'accepted' ? outcome.created : null);
+
+/**
  * One chat's outbox. `submit` and `retry` resolve to the chat the send created, or
  * null; everything else they decide lands in the entry, which outlives the caller.
  * `clusterID` is what a send is filed under and `seed` what an entry not yet picked
@@ -154,6 +199,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
   if (!ctx) throw new Error('useChatOutbox must be used within a ChatOutboxProvider');
   const { entries, setEntries } = ctx;
   const [, chatSend] = useMutation(ChatSendMutation);
+  const [, chatResend] = useMutation(ChatResendMutation);
 
   const key = outboxKey(mode, chatID);
   const entry = entries[key] ?? EMPTY;
@@ -161,9 +207,10 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
   const patch = (next: Partial<Entry>) =>
     setEntries((current) => ({ ...current, [key]: { ...(current[key] ?? EMPTY), ...next } }));
 
-  // `own` is whether the draft is what is being sent: askAgain sends a question off
-  // a failed row instead, and clearing the draft or its toggle then would take what
-  // the user set up for a follow-up.
+  // `own` is whether the draft is what is being sent: askAgain and resend send a
+  // question off a row instead, and clearing the draft or its toggle then would
+  // take what the user set up for a follow-up. `fromID` is the question a resend
+  // asks the chat again from, which only an open chat has.
   const run = async (
     requestID: string,
     content: string,
@@ -173,66 +220,76 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     thisTurn: ThisTurn,
     snapshot: LogsViewSnapshotInput | null,
     own = true,
-  ): Promise<Created | null> => {
-    patch({ send: { status: 'sending', requestID, content }, refusal: null });
-    const result = await chatSend({
-      chatID,
-      mode: chatModeOf(mode),
+    fromID: string | null = null,
+  ): Promise<Outcome> => {
+    // This render's entry is from before the press: a retry is the held send's.
+    const retrying = entry.send.status === 'held' && entry.send.requestID === requestID;
+    const held: Send = {
+      status: 'held',
+      requestID,
+      content,
       clusterID: cluster,
+      pick,
+      switches,
+      thisTurn,
+      snapshot,
+      own,
+      fromID,
+    };
+    patch({ send: { status: 'sending', requestID, content }, refusal: null });
+    const turn = {
       sandboxDisabled: switches.sandboxDisabled,
       networkEnabled: switches.networkEnabled,
-      networkThisTurn: thisTurn === 'network',
-      sandboxDisabledThisTurn: thisTurn === 'outside',
       providerID: pick.model.providerID,
       modelID: pick.model.id,
       effort: pick.effort,
       requestID,
       content,
-      snapshot,
-    });
+    };
+    const { error, message } =
+      chatID && fromID
+        ? await chatResend({ chatID, fromID, ...turn }).then((r) => ({ error: r.error, message: r.data?.chatResend }))
+        : await chatSend({
+            chatID,
+            mode: chatModeOf(mode),
+            clusterID: cluster,
+            networkThisTurn: thisTurn === 'network',
+            sandboxDisabledThisTurn: thisTurn === 'outside',
+            snapshot,
+            ...turn,
+          }).then((r) => ({ error: r.error, message: r.data?.chatSend }));
 
-    if (result.error?.networkError) {
-      // Committed-but-lost looks exactly like never-arrived. Keeping the id lets
-      // Retry ask again under it, and the sidecar answers a repeat by its key.
-      patch({
-        send: {
-          status: 'held',
-          requestID,
-          content,
-          clusterID: cluster,
-          pick,
-          switches,
-          thisTurn,
-          snapshot,
-          own,
-        },
-      });
-      return null;
+    const code = error?.graphQLErrors[0]?.extensions?.code;
+    // Committed-but-lost looks exactly like never-arrived. Keeping the id lets
+    // Retry ask again under it, and the sidecar answers a repeat by its key. A
+    // retry refused as a conflict can be racing its own first attempt, which may
+    // yet commit: it stays held, and the next Retry finds that attempt's answer.
+    if (error?.networkError || (retrying && code === 'KUBETAIL_CONFLICT')) {
+      patch({ send: held });
+      return { status: 'held' };
     }
-    const message = result.data?.chatSend;
     if (!message) {
       // Refused, so nothing committed: the draft stays and the next submit mints a
       // fresh id. A full chat and a changed switch are the refusals the composer draws.
-      const code = result.error?.graphQLErrors[0]?.extensions?.code;
       let refusal: Refusal | null = null;
       if (code === 'KUBETAIL_CHAT_CONTEXT_FULL') refusal = { kind: 'context-full', model: pick.model };
       else if (code === 'KUBETAIL_CHAT_SANDBOX_CHANGED') refusal = { kind: 'sandbox-changed' };
       else if (code === 'KUBETAIL_CHAT_NETWORK_CHANGED') refusal = { kind: 'network-changed' };
       patch({ send: IDLE, refusal });
-      return null;
+      return REFUSED;
     }
     if (chatID) {
       // Send stays closed until the row reaches the watch; before that the last
       // message on screen is still the one from before this send.
-      patch({ ...(own ? { draft: '', thisTurn: null } : {}), send: { status: 'awaiting', seq: message.seq } });
-      return null;
+      patch({ ...(own ? { draft: '', thisTurn: null } : {}), send: { status: 'awaiting', id: message.id } });
+      return { status: 'accepted', created: null };
     }
     // A created chat's row arrives with the snapshot its route opens, and the
     // unstarted entry watches no messages that could settle an `awaiting`.
     patch({ ...(own ? { draft: '', thisTurn: null } : {}), send: IDLE });
     // The cluster rides back with the id: a retry goes under the cluster it was held
     // with, which by then need not be the one the window is on.
-    return { chatID: message.chatID, clusterID: cluster };
+    return { status: 'accepted', created: { chatID: message.chatID, clusterID: cluster } };
   };
 
   // A held send's toggle is the one Retry resends, so it is the one shown. The
@@ -266,7 +323,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
      */
     submit: (switches: Switches, snapshot: LogsViewSnapshotInput | null = null) =>
       clusterID && pick
-        ? run(crypto.randomUUID(), entry.draft, clusterID, pick, switches, entry.thisTurn, snapshot)
+        ? run(crypto.randomUUID(), entry.draft, clusterID, pick, switches, entry.thisTurn, snapshot).then(createdOf)
         : Promise.resolve(null),
     retry: () =>
       entry.send.status === 'held'
@@ -279,7 +336,8 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
             entry.send.thisTurn,
             entry.send.snapshot,
             entry.send.own,
-          )
+            entry.send.fromID,
+          ).then(createdOf)
         : Promise.resolve(null),
     /**
      * Asks a failed answer's question again: a fresh send under a new id, carrying
@@ -291,16 +349,32 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
      */
     askAgain: (content: string, ran: ModelPick, switches: Switches) =>
       clusterID && entry.send.status === 'idle'
-        ? run(crypto.randomUUID(), content, clusterID, ran, switches, null, null, false)
+        ? run(crypto.randomUUID(), content, clusterID, ran, switches, null, null, false).then(createdOf)
         : Promise.resolve(null),
     /**
-     * Closes an accepted send once the row it is awaiting has reached the watch:
-     * whoever watches the messages is the only one who can see that. Until then the
-     * last message on screen is the one from before the send, and the entry's one
-     * send is what everything else waits on.
+     * Asks the chat again from its question `fromID`: the sidecar deletes it and
+     * everything after it, and files `content` in its place. Like Ask again, it is
+     * a fresh send under a new id that carries the pick it names, rides the entry's
+     * one send, and sends neither the toggle nor a snapshot. It resolves to the
+     * outcome, so a refused edit can stay with whoever holds it: the outbox keeps
+     * no copy.
      */
-    settle: (seq: number) => {
-      if (entry.send.status === 'awaiting' && seq >= entry.send.seq) patch({ send: IDLE });
+    resend: (fromID: string, content: string, ran: ModelPick, switches: Switches) =>
+      clusterID && entry.send.status === 'idle'
+        ? run(crypto.randomUUID(), content, clusterID, ran, switches, null, null, false, fromID)
+        : Promise.resolve(REFUSED),
+    /**
+     * Closes an accepted send once the answer it is awaiting is among the watch's
+     * `messages`: whoever watches the messages is the only one who can see that.
+     * Until then the last message on screen is the one from before the send, and
+     * the entry's one send is what everything else waits on. `readAfter` names an
+     * answer whose commit `messages`, a complete snapshot, was read after: absent
+     * from them, another window has deleted it, and the send is over too.
+     */
+    settle: (messages: readonly { id: string }[], readAfter: string | null = null) => {
+      const { send } = entry;
+      if (send.status !== 'awaiting') return;
+      if (send.id === readAfter || messages.some((m) => m.id === send.id)) patch({ send: IDLE });
     },
     discard: () => patch({ send: IDLE }),
     /** Hands this chat's draft to another, joined onto whatever is waiting there, and drops the entry. */

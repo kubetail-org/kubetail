@@ -69,7 +69,9 @@ vi.mock('@/lib/sandbox-default', () => ({
   },
   useSandboxDefaultChanging: () => sandboxDefault.changing,
 }));
-vi.mock('urql', () => ({ useMutation: () => [{}, vi.fn()] }));
+// The outbox's mutation, so a send can be accepted before a pane opens.
+const { sendMock } = vi.hoisted(() => ({ sendMock: vi.fn() }));
+vi.mock('urql', () => ({ useMutation: () => [{}, sendMock] }));
 vi.mock('@/gql', () => ({ graphql: () => ({}) }));
 
 // Both have suites of their own; here they report what they were handed. The
@@ -86,7 +88,13 @@ vi.mock('@/components/chat/chat-composer', async () => {
       onSwitchSandbox?: (disabled: boolean) => void;
     }) => {
       const { chatID, mode, clusterID, onShowWaiting, onSwitchSandbox } = props;
-      const { draft, setDraft } = useChatOutbox(mode, chatID, clusterID);
+      const { draft, setDraft, askAgain } = useChatOutbox(mode, chatID, clusterID);
+      const ask = () =>
+        askAgain(
+          'hi',
+          { model: { providerID: 'fake', id: 'fake' }, effort: 'high' },
+          { sandboxDisabled: false, networkEnabled: false },
+        );
       return (
         <>
           <div data-testid="composer">
@@ -98,6 +106,9 @@ vi.mock('@/components/chat/chat-composer', async () => {
               </button>
             )}
           </div>
+          <button type="button" onClick={() => void ask()}>
+            ask
+          </button>
           {onSwitchSandbox && (
             <button type="button" onClick={() => onSwitchSandbox(true)}>
               leave the sandbox
@@ -155,6 +166,7 @@ type Watches = {
   listPhase?: string;
   messages?: ReturnType<typeof message>[];
   messagesPhase?: string;
+  generation?: number;
 };
 
 function setWatches({
@@ -162,9 +174,10 @@ function setWatches({
   listPhase = 'live',
   messages = [message()],
   messagesPhase = 'live',
+  generation = 1,
 }: Watches) {
   useChatsMock.mockReturnValue({ chats, phase: listPhase });
-  useChatMessagesMock.mockReturnValue({ messages, phase: messagesPhase });
+  useChatMessagesMock.mockReturnValue({ messages, phase: messagesPhase, generation });
 }
 
 // One provider across rerenders, as the layout's is, so a draft can be followed
@@ -226,7 +239,7 @@ describe('NewChatPane', () => {
     expect(useChatsMock).not.toHaveBeenCalled();
     expect(useChatMessagesMock).not.toHaveBeenCalled();
     expect(screen.getByText('Ask about your cluster.')).toBeInTheDocument();
-    expect(props('composer')).toMatchObject({ chatID: null, mode: 'chat', clusterID: '1', last: null });
+    expect(props('composer')).toMatchObject({ chatID: null, mode: 'chat', clusterID: '1', messages: [] });
   });
 
   it('draws no title bar, since there is no chat yet', () => {
@@ -354,11 +367,12 @@ describe('ChatPane', () => {
     expect(props('transcript').sandboxAvailable).toBeUndefined();
   });
 
-  it('draws the open chat and hands the composer its last message', () => {
-    renderPanes().open('c1', { messages: [message(), message({ id: 'm2', seq: 2, status: 'Streaming' })] });
+  it('draws the open chat and hands the composer its messages', () => {
+    const messages = [message(), message({ id: 'm2', seq: 2, status: 'Streaming' })];
+    renderPanes().open('c1', { messages });
 
     expect(useChatMessagesMock).toHaveBeenCalledWith('c1');
-    expect(props('composer')).toMatchObject({ chatID: 'c1', last: { seq: 2, status: 'Streaming' } });
+    expect(props('composer')).toMatchObject({ chatID: 'c1', messages });
   });
 
   it('points the composer to a request waiting in an earlier message, and scrolls to it', async () => {
@@ -391,6 +405,34 @@ describe('ChatPane', () => {
     });
 
     expect(screen.queryByRole('button', { name: 'show' })).toBeNull();
+  });
+
+  // A send accepted before the pane opened its watch committed before the watch's
+  // snapshot, which the composer settles on once it is in.
+  it('hands the composer the answer awaited before its watch opened', async () => {
+    sendMock.mockResolvedValue({ data: { chatSend: { id: 'm9', chatID: 'c1', seq: 3, status: 'Streaming' } } });
+    const panes = renderPanes();
+    panes.open('c1');
+    await userEvent.click(screen.getByRole('button', { name: 'ask' }));
+    expect(props('composer')).toMatchObject({ awaitedBeforeWatch: null });
+
+    panes.open('c2', { chats: [chat('c2')] });
+    panes.open('c1');
+    expect(props('composer')).toMatchObject({ awaitedBeforeWatch: 'm9' });
+  });
+
+  // A reconnect reads the snapshot afresh, after the commit of a send accepted
+  // before it.
+  it('hands the composer the answer awaited when its watch reconnected', async () => {
+    sendMock.mockResolvedValue({ data: { chatSend: { id: 'm9', chatID: 'c1', seq: 3, status: 'Streaming' } } });
+    const panes = renderPanes();
+    panes.open('c1');
+    await userEvent.click(screen.getByRole('button', { name: 'ask' }));
+    panes.open('c1');
+    expect(props('composer')).toMatchObject({ awaitedBeforeWatch: null });
+
+    panes.open('c1', { generation: 2 });
+    expect(props('composer')).toMatchObject({ awaitedBeforeWatch: 'm9' });
   });
 
   it('keeps each chat’s draft to itself', async () => {

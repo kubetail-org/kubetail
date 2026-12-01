@@ -382,10 +382,11 @@ func TestANoticeIsATaskNotification(t *testing.T) {
 		Prompt([]Block{exitedNotice(0)}))
 
 	for n, want := range map[TaskNotice]string{
-		{Status: TaskExited, Command: "make serve"}:                       `Background command "make serve" exited; its code could not be read.`,
-		{Status: TaskStopped, StoppedBy: TaskStoppedByUser, Command: "x"}: `Background command "x" was stopped by the user.`,
-		{Status: TaskStopped, StoppedBy: TaskStoppedByApp, Command: "x"}:  `Background command "x" was stopped when Kubetail quit.`,
-		{Status: TaskLost, Command: "x"}:                                  `Background command "x" was running when Kubetail stopped unexpectedly. It may still be running.`,
+		{Status: TaskExited, Command: "make serve"}:                        `Background command "make serve" exited; its code could not be read.`,
+		{Status: TaskStopped, StoppedBy: TaskStoppedByUser, Command: "x"}:  `Background command "x" was stopped by the user.`,
+		{Status: TaskStopped, StoppedBy: TaskStoppedByApp, Command: "x"}:   `Background command "x" was stopped when Kubetail quit.`,
+		{Status: TaskStopped, StoppedBy: TaskStoppedByModel, Command: "x"}: `Background command "x" was stopped.`,
+		{Status: TaskLost, Command: "x"}:                                   `Background command "x" was running when Kubetail stopped unexpectedly. It may still be running.`,
 	} {
 		assert.Contains(t, Prompt([]Block{TaskNotificationBlock(n)}), "<summary>"+want+"</summary>")
 	}

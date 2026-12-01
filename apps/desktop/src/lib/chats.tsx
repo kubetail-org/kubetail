@@ -480,9 +480,17 @@ export function useChats(): { chats: Chat[]; phase: SubscriptionPhase } {
   return { chats, phase: subscriptionPhase(!!data?.snapshotComplete, connected) };
 }
 
-/** One chat's messages in `seq` order. A streaming answer arrives as `Modified` frames carrying the whole text so far. */
-export function useChatMessages(chatID: string): { messages: ChatMessage[]; phase: SubscriptionPhase } {
-  const { data, connected } = useFoldedSubscription(
+/**
+ * One chat's messages in `seq` order. A streaming answer arrives as `Modified` frames
+ * carrying the whole text so far. `generation` is the connection's, which a reconnect
+ * moves on: each generation's snapshot is read afresh.
+ */
+export function useChatMessages(chatID: string): {
+  messages: ChatMessage[];
+  phase: SubscriptionPhase;
+  generation: number;
+} {
+  const { data, connected, generation } = useFoldedSubscription(
     { query: ChatMessageCollectionWatchDocument, variables: { chatID } },
     reduceChatMessages,
     { unshared: true },
@@ -492,7 +500,7 @@ export function useChatMessages(chatID: string): { messages: ChatMessage[]; phas
   // `seq` is the order; `createdAt` is not, since two windows can send into one chat.
   const messages = useMemo(() => [...(items?.values() ?? [])].toSorted((a, b) => a.seq - b.seq), [items]);
 
-  return { messages, phase: subscriptionPhase(!!data?.snapshotComplete, connected) };
+  return { messages, phase: subscriptionPhase(!!data?.snapshotComplete, connected), generation };
 }
 
 type TextBlock = { type: 'text'; text: string };

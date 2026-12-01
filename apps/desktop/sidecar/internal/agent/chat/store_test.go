@@ -87,10 +87,10 @@ func TestEveryRowHelperNamesItsFailure(t *testing.T) {
 		"finish task":               func() error { return finishTask(ctx, st, "t", taskEnd{Status: taskExited, At: now}) },
 		"mark lost tasks":           func() error { _, err := markLostTasks(ctx, st, now); return err },
 		"waiting notices":           func() error { _, err := waitingNotices(ctx, st, id, testReaders); return err },
-		"mark notified":             func() error { return markNotified(ctx, st, id, now) },
+		"mark notified":             func() error { return markNotified(ctx, st, id, "r", now) },
 		"last answer run":           func() error { _, _, _, err := lastAnswerRun(ctx, st, id); return err },
-		"newest run":                func() error { _, _, err := newestRun(ctx, st, id); return err },
-		"last context use":          func() error { _, err := lastContextUse(ctx, st, id, "fake"); return err },
+		"newest run":                func() error { _, _, err := newestRun(ctx, st, id, wholeChat); return err },
+		"last context use":          func() error { _, err := lastContextUse(ctx, st, id, wholeChat, "fake"); return err },
 	}
 	for want, call := range calls {
 		assert.ErrorContains(t, call(), want)

@@ -55,13 +55,18 @@ const usageLimitText = "usage limit reached"
 var (
 	// ErrBadRequest is a request key or a deleted chat's id that is not a UUID,
 	// an empty message, a mode that is neither constant, a model the llm service
-	// does not hold or an effort it does not list, or a title that is empty or
-	// too long.
+	// does not hold or an effort it does not list, a title that is empty or
+	// too long, or a resend from an answer.
 	ErrBadRequest = errors.New("chat: bad request")
 	// ErrTurnInFlight is a send into a chat whose turn is still running.
 	ErrTurnInFlight = errors.New("chat: a turn is already in flight")
 	// ErrChatGone is a send or rename naming a chat that does not exist.
 	ErrChatGone = errors.New("chat: chat not found")
+	// ErrMessageGone is a resend from a message the chat does not hold.
+	ErrMessageGone = errors.New("chat: message not found")
+	// ErrTurnRewound is a retry of a send whose question a resend has since
+	// deleted: its turn is not asked again.
+	ErrTurnRewound = errors.New("chat: the turn was deleted by a resend")
 	// ErrClusterGone is a send into a cluster that does not exist or is marked for
 	// deletion.
 	ErrClusterGone = errors.New("chat: cluster not found")
@@ -174,6 +179,12 @@ type Service interface {
 	// returns the first attempt's message and starts nothing. snap is what the
 	// user's open log view showed, nil with none; a replay ignores it.
 	Send(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, switches SendSwitches, providerID, modelID, effort, requestID, content string, snap *Snapshot) (ChatMessage, error)
+	// Resend asks the chat again from its question from: it deletes that question
+	// and every message after it, with their runs, once the tasks those runs
+	// started have stopped, and files content in their place as Send does.
+	// Refused while a turn is in flight. A repeat of requestID returns the first
+	// attempt's message and deletes nothing.
+	Resend(ctx context.Context, chatID ChatID, from MessageID, switches SendSwitches, providerID, modelID, effort, requestID, content string) (ChatMessage, error)
 	// Cancel stops the in-flight turn, keeping the partial answer. A no-op when
 	// nothing is running.
 	Cancel(ctx context.Context, chatID ChatID) error
@@ -278,6 +289,10 @@ type service struct {
 	// being deleted takes no new turn: the delete joins the one it found, and a turn
 	// reserved after that would outlive the rows it writes to.
 	deleting map[ChatID]int
+	// rewinding is each chat a resend is rewinding, with that resend's hold, under
+	// turnsMu too. It takes no turn but the resend's own and starts no task, so
+	// nothing joins the tail the resend deletes once it has stopped what ran there.
+	rewinding map[ChatID]*rewindHold
 	// pending is the waiter of each command put to the user, under turnsMu too.
 	pending map[ApprovalID]*waiter
 	// ruleWrite writes the rule a Chat or Always answer adds: writeRule, or a
@@ -367,6 +382,7 @@ func newService(db *appdb.DB, chatsDir, monitorDir string, llmSvc *llm.Service, 
 		cloudTargets:       cloudTargets,
 		turns:              map[ChatID]*turn{},
 		deleting:           map[ChatID]int{},
+		rewinding:          map[ChatID]*rewindHold{},
 		pending:            map[ApprovalID]*waiter{},
 		tasks:              map[ChatID]map[TaskID]*task{},
 		monitors:           map[apimeta.ClusterID]*monitor{},
@@ -492,6 +508,13 @@ func (s *service) Send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		return ChatMessage{}, err
 	}
 	defer s.wg.Done()
+	return s.send(ctx, chatID, mode, clusterID, switches, providerID, modelID, effort, requestID, content, snap, nil)
+}
+
+// send is Send's body, whose caller has entered the service's WaitGroup. A
+// non-nil rewind is a resend's hold on the chat: the transaction deletes the
+// chat's messages from its seq on before it writes the turn.
+func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, switches SendSwitches, providerID, modelID, effort, requestID, content string, snap *Snapshot, rewind *rewindHold) (ChatMessage, error) {
 	if appdb.ValidateUUID(requestID) != nil {
 		return ChatMessage{}, ErrBadRequest
 	}
@@ -579,6 +602,13 @@ func (s *service) Send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		if err != nil {
 			return err
 		}
+		// Before every read of the chat's record, so the view, the room and the
+		// context block are the kept rows'.
+		if rewind != nil {
+			if err := deleteTail(ctx, st, *chatID, rewind.seq); err != nil {
+				return err
+			}
+		}
 		var (
 			toolUseID string
 			view      tools.LogsViewAction
@@ -613,7 +643,7 @@ func (s *service) Send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		}
 		// Before anything is written.
 		if chatID != nil {
-			if err := roomFor(ctx, st, *chatID, target, s.boxFor(target, off)); err != nil {
+			if err := roomFor(ctx, st, *chatID, wholeChat, target, s.boxFor(target, off)); err != nil {
 				return err
 			}
 		}
@@ -623,7 +653,7 @@ func (s *service) Send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		}
 		// Reserved before the rows go in: two sends on one chat would otherwise both
 		// pass the in-flight check and both take the next seq.
-		if t, err = s.reserveTurn(id, newRunID(), target); err != nil {
+		if t, err = s.reserveTurn(id, newRunID(), target, rewind); err != nil {
 			return err
 		}
 		// Pinned here, beside the context block that tells the model.
@@ -640,7 +670,7 @@ func (s *service) Send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		if err != nil {
 			return err
 		}
-		if question, err = s.takeNotices(ctx, st, id, question, at); err != nil {
+		if question, err = s.takeNotices(ctx, st, id, t.runID, question, at); err != nil {
 			return err
 		}
 		assistant, err = s.writeTurnRows(ctx, st, t, requestID, effort, question, at)
@@ -654,6 +684,14 @@ func (s *service) Send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 	}
 	if seen {
 		return assistant, nil // a retry racing the first attempt: its turn is the one running
+	}
+	// The tail went with the commit, so no task of a deleted run can write its
+	// row, and the new turn's tasks need the guard lifted to start. The stamps say
+	// which files the chat's turns read, and the deleted turns may have read
+	// them: they go before the new turn can stamp one.
+	if rewind != nil {
+		s.releaseRewind(*chatID, rewind)
+		s.dropStamps(*chatID)
 	}
 
 	s.startTurn(t, assistant)
@@ -699,11 +737,19 @@ func questionBlocks(ctx context.Context, st stmts, id ChatID, contextText, text 
 
 // seenBefore is whether a question already carries the request key, with the
 // answer that attempt returned — overlaid, so a retry landing mid-answer carries
-// the text so far. The key went with the chat if the chat is gone, so a retry
-// then is a fresh send.
+// the text so far. A key whose question a resend deleted is ErrTurnRewound, so
+// the retry does not run a turn whose history is gone. The key went with the
+// chat if the chat is gone, so a retry then is a fresh send.
 func (s *service) seenBefore(ctx context.Context, st stmts, requestID string) (ChatMessage, bool, error) {
 	msg, seen, err := answerByRequestKey(ctx, st, requestID, s.tools)
-	if err != nil || !seen {
+	if err != nil {
+		return ChatMessage{}, false, err
+	}
+	if !seen {
+		rewound, err := isRewound(ctx, st, requestID)
+		if err == nil && rewound {
+			err = ErrTurnRewound
+		}
 		return ChatMessage{}, false, err
 	}
 	msgs := []ChatMessage{msg}
@@ -948,7 +994,7 @@ func (s *service) Delete(ctx context.Context, chatID ChatID) error {
 	defer s.releaseDelete(chatID)
 	// Then its tasks, joined, so every file is closed before the directory goes and
 	// no watcher writes after the rows do. The guard refuses a start from here on.
-	for _, done := range s.stopChatTasks(chatID) {
+	for _, done := range s.stopChatTasks(chatID, nil) {
 		<-done
 	}
 	deleted, err := s.deleteWrite(ctx, chatID)

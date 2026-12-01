@@ -129,6 +129,9 @@ var chatRefusals = []struct {
 	{chat.ErrChatSandboxChanged, gqlerrors.ErrChatSandboxChanged},
 	{chat.ErrGrantGone, gqlerrors.ErrRecordNotFound},
 	{chat.ErrChatNetworkChanged, gqlerrors.ErrChatNetworkChanged},
+	{chat.ErrMessageGone, gqlerrors.ErrRecordNotFound},
+	// The turn the retry names is gone from the chat, as a deleted message is.
+	{chat.ErrTurnRewound, gqlerrors.ErrRecordNotFound},
 }
 
 // clusterRefusals maps the cluster service's named errors onto wire codes: an id

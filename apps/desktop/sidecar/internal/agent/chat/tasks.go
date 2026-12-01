@@ -67,7 +67,10 @@ type task struct {
 	proc                 tools.Task
 	stoppedBy            string
 	stopPending, stopNow bool
-	reaped               bool
+	// stoppedByRun is the run whose TaskStop stopped it first, when the model's
+	// did, which a resend that deletes that run must tell again.
+	stoppedByRun RunID
+	reaped       bool
 }
 
 // chatTasks is one chat's tasks as a run's tools start and stop them. A task's
@@ -108,6 +111,9 @@ func (c chatTasks) Stop(id string) bool {
 	}
 	if c.run != nil && !c.run.isTurns() && tk.runID != c.run.runID {
 		return false
+	}
+	if tk.stoppedBy == "" && c.run != nil {
+		tk.stoppedByRun = c.run.runID
 	}
 	s.stopLocked(tk, stoppedByModel, false)
 	return true
@@ -211,6 +217,9 @@ func (s *service) registerTask(tk *task) error {
 	if s.deleting[tk.chatID] > 0 {
 		return ErrChatGone
 	}
+	if s.rewinding[tk.chatID] != nil {
+		return errRewinding
+	}
 	if len(s.tasks[tk.chatID]) >= maxTasksPerChat {
 		return tools.ErrChatTaskLimit
 	}
@@ -284,7 +293,7 @@ func (s *service) watchTask(tk *task, f *os.File) {
 	exit := tk.proc.Wait()
 	s.turnsMu.Lock()
 	tk.reaped = true
-	by := tk.stoppedBy
+	by, byRun := tk.stoppedBy, tk.stoppedByRun
 	s.turnsMu.Unlock()
 
 	var end taskEnd
@@ -293,6 +302,9 @@ func (s *service) watchTask(tk *task, f *os.File) {
 		end = tk.end(by, at)
 	} else {
 		end = endCommand(exit, by, at, f)
+	}
+	if end.Notified {
+		end.NotifiedRun = byRun
 	}
 
 	if err := s.finishWrite(context.WithoutCancel(s.ctx), tk.id, end); err != nil {
@@ -399,13 +411,17 @@ func (s *service) stopTaskOf(id ToolCallID, by string) bool {
 	return false
 }
 
-// stopChatTasks stops every task of the chat at once and returns what to wait
-// on: each closes once its row is written.
-func (s *service) stopChatTasks(chatID ChatID) []chan struct{} {
+// stopChatTasks stops at once every task of the chat that match accepts, all of
+// them when match is nil, and returns what to wait on: each closes once its row
+// is written.
+func (s *service) stopChatTasks(chatID ChatID, match func(*task) bool) []chan struct{} {
 	s.turnsMu.Lock()
 	defer s.turnsMu.Unlock()
 	var done []chan struct{}
 	for _, tk := range s.tasks[chatID] {
+		if match != nil && !match(tk) {
+			continue
+		}
 		s.stopLocked(tk, stoppedByUser, true)
 		done = append(done, tk.done)
 	}

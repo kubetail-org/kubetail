@@ -193,13 +193,13 @@ func noticeLine(s string) string {
 }
 
 // takeNotices puts the chat's waiting notices on the question and marks them
-// told, inside the send's transaction.
-func (s *service) takeNotices(ctx context.Context, st stmts, chatID ChatID, question []llm.Block, at time.Time) ([]llm.Block, error) {
+// told by the turn runID, inside the send's transaction.
+func (s *service) takeNotices(ctx context.Context, st stmts, chatID ChatID, runID RunID, question []llm.Block, at time.Time) ([]llm.Block, error) {
 	waiting, err := waitingNotices(ctx, st, chatID, s.tools)
 	if err != nil || len(waiting) == 0 {
 		return question, err
 	}
-	if err := markNotified(ctx, st, chatID, at); err != nil {
+	if err := markNotified(ctx, st, chatID, runID, at); err != nil {
 		return nil, err
 	}
 	return withNotices(question, waiting), nil
@@ -323,14 +323,14 @@ func (s *service) tryNoticeTurn(ctx context.Context, chatID ChatID) error {
 		if err != nil {
 			return err
 		}
-		if err := roomFor(ctx, st, chatID, target, s.boxFor(target, off)); err != nil {
+		if err := roomFor(ctx, st, chatID, wholeChat, target, s.boxFor(target, off)); err != nil {
 			return err
 		}
-		if t, err = s.reserveTurn(chatID, newRunID(), target); err != nil {
+		if t, err = s.reserveTurn(chatID, newRunID(), target, nil); err != nil {
 			return err
 		}
 		t.outsideSandbox, t.disabledTools = c.SandboxDisabled, off
-		if err := markNotified(ctx, st, chatID, at); err != nil {
+		if err := markNotified(ctx, st, chatID, t.runID, at); err != nil {
 			return err
 		}
 		if err := touchChat(ctx, st, chatID, at); err != nil {

@@ -454,6 +454,18 @@ func (r *mutationResolver) ChatSend(ctx context.Context, chatID *apimeta.ChatID,
 	return &msg, nil
 }
 
+// ChatResend is the resolver for the chatResend field.
+func (r *mutationResolver) ChatResend(ctx context.Context, chatID apimeta.ChatID, fromID chat.MessageID, sandboxDisabled bool, networkEnabled bool, providerID string, modelID string, effort string, requestID string, content string) (*chat.ChatMessage, error) {
+	msg, err := r.ChatSvc.Resend(ctx, chatID, fromID, chat.SendSwitches{
+		SandboxDisabled: sandboxDisabled,
+		NetworkEnabled:  networkEnabled,
+	}, providerID, modelID, effort, requestID, content)
+	if err != nil {
+		return nil, chatErr(err)
+	}
+	return &msg, nil
+}
+
 // ChatCancel is the resolver for the chatCancel field.
 func (r *mutationResolver) ChatCancel(ctx context.Context, chatID apimeta.ChatID) (bool, error) {
 	if err := r.ChatSvc.Cancel(ctx, chatID); err != nil {

@@ -23,11 +23,10 @@ import { SMALL_ICON_STROKE } from '@/lib/control-style';
 // Shown while the turn, the `group/turn` around it, is hovered or holds focus.
 const ON_HOVER = 'opacity-0 group-focus-within/turn:opacity-100 group-hover/turn:opacity-100';
 
-// Reload and Edit lead nowhere yet: the sidecar can neither answer a turn again
-// nor change one.
-function Unwired({ icon: Icon, label }: { icon: LucideIcon; label: string }) {
+// Reload or Edit, disabled with nothing to call.
+function TurnAction({ icon: Icon, label, onClick }: { icon: LucideIcon; label: string; onClick?: () => void }) {
   return (
-    <Button type="button" variant="ghost" size="icon-xs" aria-label={label} disabled>
+    <Button type="button" variant="ghost" size="icon-xs" aria-label={label} disabled={!onClick} onClick={onClick}>
       <Icon aria-hidden="true" strokeWidth={SMALL_ICON_STROKE} />
     </Button>
   );
@@ -51,6 +50,8 @@ export function TurnActions({
   createdAt,
   last = false,
   working = false,
+  onReload,
+  onEdit,
 }: {
   /** The user's question, rather than an answer. */
   mine: boolean;
@@ -59,6 +60,10 @@ export function TurnActions({
   last?: boolean;
   /** The answer's turn has not finished. */
   working?: boolean;
+  /** Asks the chat again from this turn's question. Absent while it cannot. */
+  onReload?: () => void;
+  /** Edits the question, then asks again from it. Absent while it cannot. */
+  onEdit?: () => void;
 }) {
   if (mine) {
     return (
@@ -66,8 +71,8 @@ export function TurnActions({
         <div className={`flex items-center gap-2 ${ON_HOVER}`}>
           <TimeAgo at={createdAt} />
           <div className="flex gap-0.5">
-            <Unwired icon={RefreshCw} label="Reload" />
-            <Unwired icon={Pencil} label="Edit" />
+            <TurnAction icon={RefreshCw} label="Reload" onClick={onReload} />
+            <TurnAction icon={Pencil} label="Edit" onClick={onEdit} />
             <CopyButton text={text} label="Copy message" disabled={text === ''} />
           </div>
         </div>
@@ -80,7 +85,7 @@ export function TurnActions({
       <div className={`flex items-center gap-2 ${last ? '' : ON_HOVER}`}>
         <div className="flex gap-0.5">
           <CopyButton text={text} label="Copy answer" disabled={text === ''} />
-          <Unwired icon={RefreshCw} label="Reload" />
+          <TurnAction icon={RefreshCw} label="Reload" onClick={onReload} />
         </div>
         <TimeAgo at={createdAt} className={last ? ON_HOVER : ''} />
       </div>

@@ -1616,6 +1616,43 @@ func TestChatSendAcceptsAModelOnAnotherDialect(t *testing.T) {
 	assert.Equal(t, map[string]any{"chatID": "c", "provider": map[string]any{"id": "fake"}}, data["chatSend"])
 }
 
+// chatResend asks the chat again from its question: the old turn goes, and the
+// answer it returns is the new turn's, in the question's place.
+func TestChatResendReplacesTheTail(t *testing.T) {
+	srv, db, _ := newChatServerOver(t)
+	for _, stmt := range []string{
+		`INSERT INTO chats (id, cluster_id, mode, created_at, updated_at) VALUES ('c', '1', 'chat', 0, 0)`,
+		`INSERT INTO messages (id, chat_id, seq, role, content, created_at) VALUES ('u', 'c', 0, 'user', '[{"type":"text","text":"hi"}]', 0)`,
+		`INSERT INTO agent_runs (id, agent_type, app_version, trigger, chat_id, trigger_message_id, provider, model, dialect, status, created_at)
+		 VALUES ('r', 'chat', 'test', 'chat', 'c', 'u', 'fake', 'fake', 'fake', 'succeeded', 0)`,
+		`INSERT INTO messages (id, chat_id, seq, role, content, run_id, created_at) VALUES ('a', 'c', 1, 'assistant', '[{"type":"text","text":"Hello."}]', 'r', 0)`,
+	} {
+		_, err := db.Write.Exec(stmt)
+		require.NoError(t, err)
+	}
+
+	data := mutate(t, srv, `mutation { chatResend(chatID: "c", fromID: "u", sandboxDisabled: false, networkEnabled: false, providerID: "fake", modelID: "fake", effort: "high",
+		requestID: "`+appdb.NewID()+`", content: "hello?") { chatID seq status } }`)
+
+	assert.Equal(t, map[string]any{"chatID": "c", "seq": float64(1), "status": "Streaming"}, data["chatResend"])
+	var gone int
+	require.NoError(t, db.Read.QueryRow(`SELECT COUNT(*) FROM messages WHERE id IN ('u', 'a')`).Scan(&gone))
+	assert.Zero(t, gone)
+}
+
+// chatResend hands the service the question and the switches it was sent.
+func TestChatResendPassesItsArguments(t *testing.T) {
+	resends := make(chan resent, 1)
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{ChatSvc: resendingChat{resends: resends}}))
+	defer srv.Close()
+
+	mutate(t, srv, `mutation { chatResend(chatID: "c", fromID: "u", sandboxDisabled: true, networkEnabled: false, providerID: "fake", modelID: "fake", effort: "high",
+		requestID: "`+appdb.NewID()+`", content: "hello?") { id } }`)
+
+	assert.Equal(t, resent{chatID: "c", from: "u", switches: chat.SendSwitches{SandboxDisabled: true}, content: "hello?"},
+		testutil.Recv(t, resends, "the resend"))
+}
+
 // chatSend hands the service the snapshot it was sent, field by field, and nil
 // for a send with none.
 func TestChatSendHandsItsSnapshotToTheService(t *testing.T) {
@@ -1914,6 +1951,8 @@ func TestChatRefusalsCarryTheirCode(t *testing.T) {
 		{chat.ErrChatSandboxChanged, "KUBETAIL_CHAT_SANDBOX_CHANGED"},
 		{chat.ErrGrantGone, "KUBETAIL_RECORD_NOT_FOUND"},
 		{chat.ErrChatNetworkChanged, "KUBETAIL_CHAT_NETWORK_CHANGED"},
+		{chat.ErrMessageGone, "KUBETAIL_RECORD_NOT_FOUND"},
+		{chat.ErrTurnRewound, "KUBETAIL_RECORD_NOT_FOUND"},
 	} {
 		t.Run(tc.err.Error(), func(t *testing.T) {
 			srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{ChatSvc: refusingChat{err: tc.err}}))
@@ -1941,6 +1980,7 @@ func TestChatMutationRefusalsCarryTheirCode(t *testing.T) {
 		`chatCancel(chatID: \"` + appdb.NewID() + `\")`,
 		`approvalDecide(id: \"` + appdb.NewID() + `\", decision: Once)`,
 		`backgroundTaskStop(id: \"` + appdb.NewID() + `\")`,
+		`chatResend(chatID: \"c\", fromID: \"u\", sandboxDisabled: false, networkEnabled: false, providerID: \"fake\", modelID: \"fake\", effort: \"high\", requestID: \"` + appdb.NewID() + `\", content: \"hi\") { id }`,
 	} {
 		raw := postGQL(t, srv.URL, `{"query":"mutation { `+mutation+` }"}`)
 

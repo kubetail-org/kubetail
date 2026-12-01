@@ -954,6 +954,282 @@ describe('ChatTranscript', () => {
     });
   });
 
+  describe('Reload and Edit', () => {
+    const turns = [
+      msg({ id: 'q1', seq: 1, role: 'User', content: [{ type: 'text', text: 'what is a pod?' }] }),
+      msg({ id: 'a1', seq: 2, content: [{ type: 'text', text: 'a group of containers' }], effort: 'low' }),
+      msg({ id: 'q2', seq: 3, role: 'User', content: [{ type: 'text', text: 'and a node?' }] }),
+      msg({ id: 'a2', seq: 4, content: [{ type: 'text', text: 'a machine' }] }),
+    ];
+    const reloads = () => screen.getAllByRole('button', { name: 'Reload' });
+    const edits = () => screen.getAllByRole('button', { name: 'Edit' });
+    const confirm = (name: string) =>
+      act(async () => {
+        fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name }));
+      });
+
+    beforeEach(() => {
+      sendMock.mockResolvedValue({ data: { chatResend: { id: 'a9', chatID: 'c1', seq: 3, status: 'Streaming' } } });
+    });
+
+    // An answer's Reload asks its question again, on what the answer ran on, once
+    // the user has read what goes.
+    it("asks an answer's question again from that question", async () => {
+      draw(turns, { sandboxAvailable: true, sandboxDisabled: true, networkEnabled: false });
+      fireEvent.click(reloads()[3]);
+      expect(screen.getByRole('dialog')).toHaveAccessibleName('Ask again?');
+      expect(sendMock).not.toHaveBeenCalled();
+
+      await confirm('Ask again');
+
+      expect(sendMock).toHaveBeenCalledWith({
+        chatID: 'c1',
+        fromID: 'q2',
+        sandboxDisabled: true,
+        networkEnabled: false,
+        providerID: 'fake',
+        modelID: 'fake',
+        effort: 'high',
+        requestID: expect.any(String),
+        content: 'and a node?',
+      });
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it("asks a question again on its answer's model", async () => {
+      draw(turns);
+      fireEvent.click(reloads()[0]);
+      await confirm('Ask again');
+      expect(sendMock).toHaveBeenCalledWith(
+        expect.objectContaining({ fromID: 'q1', content: 'what is a pod?', effort: 'low' }),
+      );
+    });
+
+    it('asks the question as edited', async () => {
+      draw(turns);
+      fireEvent.click(edits()[0]);
+      fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), {
+        target: { value: 'what is a deployment?' },
+      });
+      await confirm('Send');
+      expect(sendMock).toHaveBeenCalledWith(
+        expect.objectContaining({ fromID: 'q1', content: 'what is a deployment?' }),
+      );
+    });
+
+    // A frame of the watch is not a new dialog: the edit stays.
+    it('keeps an edit through a frame of the watch', () => {
+      const view = draw(turns);
+      fireEvent.click(edits()[0]);
+      fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'half typed' } });
+      view.rerender(
+        wrap(
+          <ChatTranscript
+            messages={[...turns]}
+            phase="live"
+            mode="chat"
+            chatID="c1"
+            clusterID="1"
+            sandboxDisabled={false}
+            networkEnabled={false}
+          />,
+        ),
+      );
+      expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('half typed');
+    });
+
+    it('closes on Cancel, sending nothing', () => {
+      draw(turns);
+      fireEvent.click(edits()[1]);
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(sendMock).not.toHaveBeenCalled();
+    });
+
+    // One turn per chat, and the entry's one send: neither runs while either is busy.
+    it('waits while the answer streams, a send is unsettled or a switch is unsure', async () => {
+      const { unmount } = draw([...turns.slice(0, 3), msg({ id: 'a2', seq: 4, status: 'Streaming', content: [] })]);
+      for (const button of [...reloads(), ...edits()]) expect(button).toBeDisabled();
+      unmount();
+
+      for (const props of [{ switching: true }, { sandboxDisabled: undefined }, { networkEnabled: undefined }]) {
+        const view = draw(turns, { sandboxAvailable: true, ...props });
+        for (const button of reloads()) expect(button).toBeDisabled();
+        view.unmount();
+      }
+
+      draw(turns);
+      fireEvent.click(reloads()[3]);
+      await confirm('Ask again');
+      for (const button of [...reloads(), ...edits()]) expect(button).toBeDisabled();
+    });
+
+    // A question of notices alone has nothing to ask, and a question with no
+    // answer names no model to ask it on.
+    it('is not offered from a question of notices alone or one with no answer', () => {
+      draw([
+        msg({
+          id: 'q1',
+          seq: 1,
+          role: 'User',
+          content: [
+            {
+              type: 'task_notification',
+              task: {
+                id: 't1',
+                tool_use_id: 'call-1',
+                output_file: '/r/t1.output',
+                status: 'exited',
+                exit_code: 0,
+                command: 'make serve',
+              },
+            },
+          ],
+        }),
+        msg({ id: 'a1', seq: 2, content: [{ type: 'text', text: 'it exited' }] }),
+        msg({ id: 'q2', seq: 3, role: 'User', content: [{ type: 'text', text: 'and now?' }] }),
+        msg({ id: 'a2', seq: 4, status: 'Failed', content: [], provider: null }),
+      ]);
+      for (const button of [...reloads(), ...edits()]) expect(button).toBeDisabled();
+    });
+
+    // A turn another window started while the dialog was open holds the chat: the
+    // dialog stays, edit and all, and sends once the turn is done.
+    it('waits out a turn that started behind the dialog, keeping the edit', async () => {
+      const transcript = (last: (typeof turns)[number]) =>
+        wrap(
+          <ChatTranscript
+            messages={[...turns.slice(0, 3), last]}
+            phase="live"
+            mode="chat"
+            chatID="c1"
+            clusterID="1"
+            sandboxDisabled={false}
+            networkEnabled={false}
+          />,
+        );
+      const view = draw(turns);
+      fireEvent.click(edits()[1]);
+      fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'and a pod?' } });
+
+      view.rerender(transcript(msg({ id: 'a2', seq: 4, status: 'Streaming', content: [] })));
+      expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Send' })).toBeDisabled();
+      await confirm('Send');
+      expect(sendMock).not.toHaveBeenCalled();
+
+      view.rerender(transcript(turns[3]));
+      expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('and a pod?');
+      await confirm('Send');
+      expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ fromID: 'q2', content: 'and a pod?' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    // A question is asked again on what its answer ran on: a model the catalog no
+    // longer offers, or an effort it no longer lists, would be refused.
+    it('is not offered on a pick the catalog no longer runs', () => {
+      catalog.current = { fetching: false, data: { models: [{ ...fake, efforts: ['high'] }] } };
+      draw(turns);
+      expect(reloads()[0]).toBeDisabled();
+      expect(reloads()[2]).toBeEnabled();
+
+      catalog.current = { fetching: false, data: { models: [opus] } };
+      draw(turns);
+      for (const button of reloads().slice(4)) expect(button).toBeDisabled();
+    });
+
+    // The model can leave the catalog while the dialog is open: the edit stays.
+    it('keeps the edit when its model leaves the catalog behind the dialog', async () => {
+      const view = draw(turns);
+      fireEvent.click(edits()[1]);
+      fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'and a pod?' } });
+
+      catalog.current = { fetching: false, data: { models: [opus] } };
+      view.rerender(
+        wrap(
+          <ChatTranscript
+            messages={[...turns]}
+            phase="live"
+            mode="chat"
+            chatID="c1"
+            clusterID="1"
+            sandboxDisabled={false}
+            networkEnabled={false}
+          />,
+        ),
+      );
+
+      expect(screen.getByText('The model this was answered on is unavailable.')).toBeInTheDocument();
+      expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('and a pod?');
+      await confirm('Send');
+      expect(sendMock).not.toHaveBeenCalled();
+    });
+
+    // A refusal changed nothing: the edit stays, to send again.
+    it('keeps the edit when the resend is refused', async () => {
+      sendMock.mockResolvedValue({ error: { graphQLErrors: [{ extensions: { code: 'KUBETAIL_CONFLICT' } }] } });
+      draw(turns);
+      fireEvent.click(edits()[1]);
+      fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'and a pod?' } });
+
+      await confirm('Send');
+
+      expect(
+        screen.getByText('It was not sent: the chat changed meanwhile. Check it and send again.'),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('and a pod?');
+    });
+
+    // A reconnect replays the snapshot from nothing: until its Bookmark, a missing
+    // question is one it has yet to reach.
+    it('keeps the edit through a snapshot replay, and sends nothing until it lands', async () => {
+      const transcript = (messages: ChatMessage[], phase: 'connecting' | 'live') =>
+        wrap(
+          <ChatTranscript
+            messages={messages}
+            phase={phase}
+            mode="chat"
+            chatID="c1"
+            clusterID="1"
+            sandboxDisabled={false}
+            networkEnabled={false}
+          />,
+        );
+      const view = draw(turns);
+      fireEvent.click(edits()[1]);
+      fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'and a pod?' } });
+
+      view.rerender(transcript([], 'connecting'));
+      expect(screen.getByText('Waiting for the chat to load.')).toBeInTheDocument();
+      await confirm('Send');
+      expect(sendMock).not.toHaveBeenCalled();
+
+      view.rerender(transcript([...turns], 'live'));
+      expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('and a pod?');
+      await confirm('Send');
+      expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ fromID: 'q2', content: 'and a pod?' }));
+    });
+
+    // Another window can delete the question while the dialog is open.
+    it('closes when its question leaves the transcript', () => {
+      const view = draw(turns);
+      fireEvent.click(reloads()[3]);
+      view.rerender(
+        wrap(
+          <ChatTranscript
+            messages={turns.slice(0, 2)}
+            phase="live"
+            mode="chat"
+            chatID="c1"
+            clusterID="1"
+            sandboxDisabled={false}
+            networkEnabled={false}
+          />,
+        ),
+      );
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+  });
+
   describe('Ask again', () => {
     const failed = [
       msg({ id: 'm1', seq: 1, role: 'User', content: [{ type: 'text', text: 'what is a pod?' }] }),
@@ -1033,6 +1309,12 @@ describe('ChatTranscript', () => {
 
     it('is not offered on an answer that did not fail', () => {
       draw([msg()]);
+      expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
+    });
+
+    it('is not offered on a model the catalog no longer offers', () => {
+      catalog.current = { fetching: false, data: { models: [opus] } };
+      draw(failed);
       expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
     });
   });

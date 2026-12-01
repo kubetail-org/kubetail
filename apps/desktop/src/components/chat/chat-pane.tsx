@@ -17,6 +17,7 @@
 // above it is what scrolls. Neither navigates — the two homes answer "a chat was
 // created" and "this chat is gone" differently, so they say so and the home decides.
 import type { ReactNode, Ref } from 'react';
+import { useState } from 'react';
 
 import { ChatComposer } from '@/components/chat/chat-composer';
 import { ChatHeader } from '@/components/chat/chat-header';
@@ -66,7 +67,7 @@ export function NewChatPane({ mode, empty, centered = false, onCreated, inputRef
       mode={mode}
       clusterID={clusterID}
       phase={phase}
-      last={null}
+      messages={[]}
       onCreated={onCreated}
       sandboxAvailable={sandbox.available}
       sandboxDisabled={sandboxDefault?.sandboxDisabled}
@@ -145,8 +146,15 @@ function OpenChat({ chatID, mode, onGone }: ChatPaneProps) {
   // The list is opened here rather than above so a pane with nothing open costs no
   // second cold list beside the sidebar's.
   const { chats, phase: listPhase } = useChats();
-  const { messages, phase: messagesPhase } = useChatMessages(chatID);
-  const { moveDraft } = useChatOutbox(mode, chatID);
+  const { messages, phase: messagesPhase, generation } = useChatMessages(chatID);
+  const { moveDraft, send } = useChatOutbox(mode, chatID);
+  // An answer accepted before the watch's connection opened committed before its
+  // snapshot was read, so a snapshot without it means another window deleted it.
+  // Read again on each connection: a reconnect reads the snapshot afresh.
+  const awaitedNow = send.status === 'awaiting' ? send.id : null;
+  const [watched, setWatched] = useState({ generation, awaited: awaitedNow });
+  if (watched.generation !== generation) setWatched({ generation, awaited: awaitedNow });
+  const awaitedBeforeWatch = watched.awaited;
   const { clusterID, phase: clusterPhase } = useActiveCluster();
   const sandbox = useSandbox();
   // The clusters watch is one more thing the pane waits on: the window's cluster is
@@ -210,7 +218,8 @@ function OpenChat({ chatID, mode, onGone }: ChatPaneProps) {
           mode={mode}
           clusterID={chat?.clusterID}
           phase={phase}
-          last={messages.at(-1) ?? null}
+          messages={messages}
+          awaitedBeforeWatch={awaitedBeforeWatch}
           lastAnswer={messages.findLast((m) => m.role === 'Assistant') ?? null}
           sandboxAvailable={sandbox.available}
           sandboxDisabled={chat?.sandboxDisabled}

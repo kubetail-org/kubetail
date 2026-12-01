@@ -74,6 +74,16 @@ const accepted = () => ({ data: { chatSend: { id: 'm2', chatID: 'c1', seq: 2, st
 const refused = (code: string) => ({ error: { graphQLErrors: [{ extensions: { code } }] } });
 const dropped = () => ({ error: { networkError: new Error('sidecar unreachable'), graphQLErrors: [] } });
 
+// The chat's transcript: one answer, holding the calls whose views the tests focus.
+const answer = (id: string, status: string, calls: string[] = []) => ({
+  id,
+  status,
+  toolCalls: calls.map((callId) => ({ id: callId })),
+});
+const TRANSCRIPT = [answer('m1', 'Complete', ['call-1', 'call-9'])] as NonNullable<Props['messages']>;
+// The transcript once the accepted answer, m2, has landed with status.
+const landed = (status = 'Complete') => [...TRANSCRIPT, answer('m2', status)] as Props['messages'];
+
 const onCreated = vi.fn();
 const composerRendered = vi.fn();
 
@@ -93,13 +103,14 @@ const selectedLine = (i: number): LogLine => ({
 // What a test does to the window's focused view and right sidebar, as the
 // transcript card's Expand and the viewer would.
 function ViewControls() {
-  const { set, viewport } = useLogsView();
+  const { view, set, viewport } = useLogsView();
   const { close } = useRightSidebar();
   const focus = (chatId: string) => set({ clusterId: '1', chatId, callId: 'call-1', action: {} as LogsViewAction });
   const selected = useSyncExternalStore(viewport.subscribe, () => viewport.get().selection.length);
   return (
     <>
       <span data-testid="viewer-selection">{selected}</span>
+      <span data-testid="focused-call">{view?.callId}</span>
       <button type="button" onClick={() => focus('c1')}>
         Focus c1
       </button>
@@ -161,7 +172,7 @@ function Harness({ replaced = false, ...props }: Props & { replaced?: boolean })
                 mode="chat"
                 clusterID="1"
                 phase="live"
-                last={null}
+                messages={TRANSCRIPT}
                 onCreated={onCreated}
                 sandboxDisabled={false}
                 networkEnabled={false}
@@ -472,12 +483,12 @@ describe('ChatComposer', () => {
     type('another');
     expect(button('Send')).toBeDisabled();
 
-    view.rerender({ last: { seq: 2, status: 'Complete' } });
+    view.rerender({ messages: landed() });
     expect(button('Send')).toBeEnabled();
   });
 
   it('offers Cancel in Send’s place while the last message is streaming', async () => {
-    renderComposer({ last: { seq: 2, status: 'Streaming' } });
+    renderComposer({ messages: landed('Streaming') });
     expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
 
     await click('Cancel');
@@ -485,7 +496,7 @@ describe('ChatComposer', () => {
   });
 
   it('treats an answer waiting on a command like a streaming one', async () => {
-    renderComposer({ last: { seq: 2, status: 'WaitingApproval' } });
+    renderComposer({ messages: landed('WaitingApproval') });
     expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
     type('and another thing');
     await act(async () => {
@@ -498,7 +509,7 @@ describe('ChatComposer', () => {
 
   // One turn per chat: Enter has to refuse for the same reason the button is a Cancel.
   it('sends nothing on Enter while the answer is still streaming', async () => {
-    renderComposer({ last: { seq: 2, status: 'Streaming' } });
+    renderComposer({ messages: landed('Streaming') });
     type('and another thing');
     await act(async () => {
       fireEvent.keyDown(box(), { key: 'Enter' });
@@ -834,8 +845,27 @@ describe('ChatComposer', () => {
     await click('Send');
     expect(button('Send')).toBeDisabled();
 
-    view.rerender({ last: { seq: 2, status: 'Complete' } });
+    // A row past the answer's place is not the answer: after a resend it can be
+    // one the resend deleted, still on screen.
+    view.rerender({ messages: [...TRANSCRIPT, answer('m9', 'Complete')] as Props['messages'] });
+    expect(screen.getByTestId('send-status')).toHaveTextContent('awaiting');
 
+    view.rerender({ messages: landed() });
+
+    expect(screen.getByTestId('send-status')).toHaveTextContent('idle');
+  });
+
+  // A composer that opened while its send was awaiting reads a snapshot taken after
+  // the commit: once it is complete, an answer it lacks was deleted elsewhere.
+  it('settles an answer deleted before its watch opened, once the snapshot is in', async () => {
+    const view = renderComposer();
+    type('hello');
+    await click('Send');
+
+    view.rerender({ phase: 'connecting', awaitedBeforeWatch: 'm2' });
+    expect(screen.getByTestId('send-status')).toHaveTextContent('awaiting');
+
+    view.rerender({ phase: 'live', awaitedBeforeWatch: 'm2' });
     expect(screen.getByTestId('send-status')).toHaveTextContent('idle');
   });
 
@@ -1068,6 +1098,26 @@ describe('the view', () => {
     });
   });
 
+  // The focused view of a call a resend deleted goes, here as in the sidebar.
+  it('clears a focused view whose call the chat no longer holds', async () => {
+    const view = renderComposer();
+    fireEvent.click(button('Focus c1'));
+    view.rerender({ messages: [answer('m1', 'Complete', ['call-9'])] as Props['messages'] });
+
+    expect(screen.queryByText(/With the view/)).toBeNull();
+    expect(screen.getByTestId('focused-call')).toBeEmptyDOMElement();
+    expect((await sent()).snapshot).toBeNull();
+  });
+
+  // Before the transcript has answered, a view's call is not missing, only unread.
+  it('keeps a focused view while the transcript connects', () => {
+    const view = renderComposer();
+    fireEvent.click(button('Focus c1'));
+    view.rerender({ phase: 'connecting', messages: [] });
+
+    expect(screen.getByTestId('focused-call')).toHaveTextContent('call-1');
+  });
+
   it('takes the selected lines out of the send on ×, and leaves them selected', async () => {
     renderComposer();
     fireEvent.click(button('Focus c1'));
@@ -1111,7 +1161,7 @@ describe('the view', () => {
     fireEvent.click(button('Select three'));
     type('what is this?');
     await click('Send');
-    view.rerender({ last: { seq: 2, status: 'Complete' } });
+    view.rerender({ messages: landed() });
     type('why would that be nil?');
     await click('Send');
 
@@ -1211,6 +1261,17 @@ describe('the view in a window', () => {
       selectedCount: 2,
       selected: [{ message: 'line 0' }, { message: 'line 1' }],
     });
+  });
+
+  // A resend can delete the call a window shows. The window says so itself, and
+  // its view no longer rides: the sidecar would refuse a send naming it.
+  it('leaves out a window whose call the chat no longer holds', async () => {
+    windowWith(2);
+    const view = renderComposer();
+    view.rerender({ messages: [answer('m1', 'Complete', ['call-1'])] as Props['messages'] });
+
+    expect(screen.queryByText(/With the view/)).toBeNull();
+    expect((await sent()).snapshot).toBeNull();
   });
 
   it("prefers the sidebar's view of this chat", async () => {

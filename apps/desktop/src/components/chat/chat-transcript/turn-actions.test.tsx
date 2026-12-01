@@ -39,10 +39,28 @@ describe('TurnActions', () => {
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith('why?');
   });
 
-  it('leaves Reload and Edit disabled', () => {
+  // Neither can run while anything else is in flight, which is the caller's to say.
+  it('disables Reload and Edit with nothing to call', () => {
     render(<TurnActions mine text="why?" createdAt={HALF_HOUR_AGO()} />);
     expect(screen.getByRole('button', { name: 'Reload' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled();
+  });
+
+  it("calls a question's Reload and Edit", () => {
+    const onReload = vi.fn();
+    const onEdit = vi.fn();
+    render(<TurnActions mine text="why?" createdAt={HALF_HOUR_AGO()} onReload={onReload} onEdit={onEdit} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    expect(onReload).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(onEdit).toHaveBeenCalledTimes(1);
+  });
+
+  it("calls an answer's Reload", () => {
+    const onReload = vi.fn();
+    render(<TurnActions mine={false} text="because" createdAt={HALF_HOUR_AGO()} onReload={onReload} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    expect(onReload).toHaveBeenCalledTimes(1);
   });
 
   it("draws an answer's Copy and Reload, then its time, shown on hover", () => {

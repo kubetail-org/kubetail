@@ -49,6 +49,14 @@ const (
 	stmtSelectMessages
 	stmtSelectAnswerByRequestKey
 	stmtSelectNewestContext
+	stmtSelectQuestion
+	stmtSelectTailRuns
+	stmtRequeueTailNotices
+	stmtInsertRewoundRequests
+	stmtSelectRewoundRequest
+	stmtDeleteTailAnswers
+	stmtDeleteTailRuns
+	stmtDeleteTail
 
 	stmtInsertLLMCall
 	stmtCloseLLMCall
@@ -150,6 +158,14 @@ const messageReadColumns = `m.id, m.chat_id, m.seq, m.role, m.content, m.run_id,
 
 const messageReadFrom = ` FROM messages m LEFT JOIN agent_runs r ON r.id = m.run_id`
 
+// tailRunIDs is every run under the chat ?1's messages from seq ?2 on: each
+// turn's, then its subagents'. Depth is one, since a subagent is offered no Agent.
+const tailRunIDs = `SELECT r.id FROM agent_runs r JOIN messages m ON m.id = r.trigger_message_id
+	WHERE m.chat_id = ?1 AND m.seq >= ?2
+	UNION ALL
+	SELECT c.id FROM agent_runs c JOIN agent_runs r ON c.parent_run_id = r.id JOIN messages m ON m.id = r.trigger_message_id
+	WHERE m.chat_id = ?1 AND m.seq >= ?2`
+
 // statements is the table: each id's text and the pool it is prepared on. A read
 // that runs inside a write transaction is OnBoth — on the reader alone it would
 // miss the transaction's own writes. statements_test.go refuses a write filed as a
@@ -211,6 +227,25 @@ var statements = []sqlstmt.Statement{
 	stmtSelectNewestContext: sqlstmt.OnBoth(`SELECT json_extract(content, '$[0].text') FROM messages
 	WHERE chat_id = ? AND role = 'user' AND json_extract(content, '$[0].type') = 'context'
 	ORDER BY seq DESC LIMIT 1`),
+	// A resend's: the question it asks again from, the runs it deletes, then the
+	// tail itself.
+	stmtSelectQuestion: sqlstmt.OnReader(`SELECT seq, role FROM messages WHERE id = ? AND chat_id = ?`),
+	stmtSelectTailRuns: sqlstmt.OnReader(tailRunIDs),
+	// A notice a tail run told reached the model only in rows the tail takes. A
+	// tail task's row goes with its run; a kept one's notice waits again.
+	stmtRequeueTailNotices: sqlstmt.OnWriter(`UPDATE background_tasks SET notified_at = NULL, notified_run_id = NULL
+	WHERE chat_id = ?1 AND notified_run_id IN (` + tailRunIDs + `)`),
+	stmtInsertRewoundRequests: sqlstmt.OnWriter(`INSERT INTO rewound_requests (request_key, chat_id)
+	SELECT request_key, chat_id FROM messages WHERE chat_id = ? AND seq >= ? AND request_key IS NOT NULL`),
+	// OnBoth, since a send's lookup runs inside its transaction too.
+	stmtSelectRewoundRequest: sqlstmt.OnBoth(`SELECT 1 FROM rewound_requests WHERE request_key = ?`),
+	// A tail goes in three statements, in the order the references run: the
+	// answers, which name their runs; the runs, which name their questions and
+	// take their calls, tasks and subagents with them; then the questions.
+	stmtDeleteTailAnswers: sqlstmt.OnWriter(`DELETE FROM messages WHERE chat_id = ? AND seq >= ? AND run_id IS NOT NULL`),
+	stmtDeleteTailRuns: sqlstmt.OnWriter(`DELETE FROM agent_runs
+	WHERE trigger_message_id IN (SELECT id FROM messages WHERE chat_id = ? AND seq >= ?)`),
+	stmtDeleteTail: sqlstmt.OnWriter(`DELETE FROM messages WHERE chat_id = ? AND seq >= ?`),
 
 	stmtInsertLLMCall: sqlstmt.OnWriter(`INSERT INTO llm_calls (` + llmCallColumns + `) VALUES (?, ?, ?, ?, ?, ?, ?)`),
 	stmtCloseLLMCall: sqlstmt.OnWriter(`UPDATE llm_calls SET model = ?, stop_reason = ?, error = ?, server_uses = ?,
@@ -265,8 +300,12 @@ var statements = []sqlstmt.Statement{
 	stmtInsertTask: sqlstmt.OnWriter(`INSERT INTO background_tasks (id, chat_id, tool_call_id, output_path, status, started_at)
 	VALUES (?, ?, ?, ?, 'running', ?)`),
 	stmtDeleteTask: sqlstmt.OnWriter(`DELETE FROM background_tasks WHERE id = ?`),
-	stmtFinishTask: sqlstmt.OnWriter(`UPDATE background_tasks SET status = ?, stopped_by = ?, exit_code = ?, finished_at = ?, notified_at = ?, result = ?
-	WHERE id = ?`),
+	// A notice the model's TaskStop told is told only while that run is there: a
+	// resend that deleted it, while the task was still ending, took the result.
+	stmtFinishTask: sqlstmt.OnWriter(`UPDATE background_tasks SET status = ?1, stopped_by = ?2, exit_code = ?3, finished_at = ?4,
+	notified_at = CASE WHEN ?6 IS NULL OR EXISTS (SELECT 1 FROM agent_runs WHERE id = ?6) THEN ?5 END,
+	notified_run_id = (SELECT id FROM agent_runs WHERE id = ?6), result = ?7
+	WHERE id = ?8`),
 	// A task still running at startup belongs to a process that is gone. RETURNING the
 	// chat, so the watchers of each chat can be told.
 	stmtMarkLostTasks: sqlstmt.OnWriter(`UPDATE background_tasks SET status = 'lost', finished_at = ?
@@ -290,7 +329,7 @@ var statements = []sqlstmt.Statement{
 	LEFT JOIN agent_runs r ON r.id = t.spawned_run_id
 	WHERE b.chat_id = ? AND b.status <> 'running' AND b.notified_at IS NULL
 	ORDER BY b.finished_at, b.id`),
-	stmtMarkNotified: sqlstmt.OnWriter(`UPDATE background_tasks SET notified_at = ?
+	stmtMarkNotified: sqlstmt.OnWriter(`UPDATE background_tasks SET notified_at = ?, notified_run_id = ?
 	WHERE chat_id = ? AND status <> 'running' AND notified_at IS NULL`),
 	// What the chat's last answer ran on, which a turn the sidecar starts runs on too.
 	stmtSelectLastAnswerRun: sqlstmt.OnBoth(`SELECT r.provider, r.model, r.effort
@@ -302,7 +341,7 @@ var statements = []sqlstmt.Statement{
 	stmtSelectNewestRun: sqlstmt.OnBoth(`SELECT r.status, COALESCE(r.error, ''), r.provider, r.model,
 	EXISTS (SELECT 1 FROM llm_calls c WHERE c.run_id = r.id AND c.seq = 0 AND c.error IS NOT NULL)
 	FROM agent_runs r JOIN messages m ON m.run_id = r.id
-	WHERE m.chat_id = ? ORDER BY m.seq DESC LIMIT 1`),
+	WHERE m.chat_id = ? AND m.seq < ? ORDER BY m.seq DESC LIMIT 1`),
 	// The newest reported call among the chat's succeeded turns on a provider that
 	// ran no server tool: inside one request the provider samples again after each
 	// server call, and whether its usage counts the chat once or once per sampling
@@ -310,7 +349,7 @@ var statements = []sqlstmt.Statement{
 	// subagent's has no message.
 	stmtSelectLastContextUse: sqlstmt.OnBoth(`SELECT c.input_tokens, c.cache_read_tokens, c.cache_write_tokens, c.output_tokens
 	FROM llm_calls c JOIN agent_runs r ON r.id = c.run_id JOIN messages m ON m.run_id = r.id
-	WHERE m.chat_id = ? AND r.provider = ? AND r.status = 'succeeded' AND c.input_tokens IS NOT NULL
+	WHERE m.chat_id = ? AND m.seq < ? AND r.provider = ? AND r.status = 'succeeded' AND c.input_tokens IS NOT NULL
 	AND NOT EXISTS (SELECT 1 FROM json_each(c.server_uses) WHERE value > 0)
 	ORDER BY m.seq DESC, c.seq DESC LIMIT 1`),
 

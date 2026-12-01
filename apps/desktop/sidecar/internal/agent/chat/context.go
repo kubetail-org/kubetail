@@ -16,6 +16,7 @@ package chat
 
 import (
 	"context"
+	"math"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster/clustercard"
@@ -69,15 +70,19 @@ func contextCeiling(m llm.Model, allowance int) int64 {
 	return int64(m.ContextWindow - m.MaxOutputTokens - allowance)
 }
 
+// wholeChat is a seq past every message's.
+const wholeChat = math.MaxInt64
+
 // roomFor refuses a send the target could not read: a chat whose newest turn this
 // model refused to read on its first request, or one past the model's ceiling by
 // what its own provider last counted on the chat, since an older turn's request
 // on that provider is a prefix of this one's and another provider's count does
 // not carry. A turn that overflowed on a later request was pushed over by its own
 // tool results, which the next request drops. box is what the turn would be
-// offered.
-func roomFor(ctx context.Context, st stmts, chatID ChatID, target llm.Target, box tools.Box) error {
-	run, ok, err := newestRun(ctx, st, chatID)
+// offered. Only the messages before seq before count: wholeChat, or where a
+// resend's tail begins.
+func roomFor(ctx context.Context, st stmts, chatID ChatID, before int64, target llm.Target, box tools.Box) error {
+	run, ok, err := newestRun(ctx, st, chatID, before)
 	if err != nil {
 		return err
 	}
@@ -90,7 +95,7 @@ func roomFor(ctx context.Context, st stmts, chatID ChatID, target llm.Target, bo
 	if ceiling <= 0 {
 		return nil
 	}
-	used, err := lastContextUse(ctx, st, chatID, target.Provider.ID)
+	used, err := lastContextUse(ctx, st, chatID, before, target.Provider.ID)
 	if err != nil {
 		return err
 	}

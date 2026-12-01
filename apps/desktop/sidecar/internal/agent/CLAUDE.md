@@ -145,7 +145,7 @@ row, or for a create from the default it resolves (`ErrChatSandboxChanged`,
 `ErrChatNetworkChanged`), then the turn is reserved and the question, run and answer inserted, in
 that order. **A send is idempotent on its `requestID`** (`seenBefore`,
 one joined statement, run first and again in the transaction). On a hit the key is the whole
-identity; a retry after the chat is deleted is a fresh send.
+identity; a retry after the chat's delete is a fresh send, after a resend's `ErrTurnRewound`.
 
 **The turn is the recorder** (`turn.go`). `LLMCallStarted` claims the run and opens the call row in
 one transaction, so a cancel that landed first asks no model. `run` recovers a panic in the stream
@@ -188,8 +188,11 @@ paths alike, since SQLite's `json_object` and Go escape differently. The tool-ca
   Reversed, a watcher copies a stale `streaming` overlay over the settled row.
 - **`Delete` cancels and joins the chat's turn** before its rows go, marking the chat `deleting` so
   `reserveTurn` refuses a send meanwhile. Its write runs on the service's context, not the caller's.
+- **`Resend` (`resend.go`) holds the chat `rewinding`** (its own): no turn, no task. It
+  refuses what `Send` would, stops and joins the tail's tasks, then, on the service's context,
+  deletes the tail (requeuing by `notified_run_id`) and files the turn.
 - **Work that outlives its caller joins the service's `WaitGroup` through `enter()`**, never a bare
-  `wg.Add`, which races stop's `Wait`. Once stopping, `Send` and `Delete` answer `ErrStopping`. A
+  `wg.Add`, which races stop's `Wait`. Once stopping, `Send`, `Resend` and `Delete` answer `ErrStopping`. A
   failed `Start` joins the watches that arrived before it.
 - **On startup every unfinished run becomes `failed` and every open model call `stranded`**
   (`failStrandedRuns`, `closeStrandedLLMCalls`). Nothing resumes.
