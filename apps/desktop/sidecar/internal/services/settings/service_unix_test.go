@@ -114,7 +114,9 @@ func TestARefreshRetakesTheZones(t *testing.T) {
 
 	_, err := s.SetShellPath(t.Context(), []string{dir})
 	require.NoError(t, err)
-	assert.Equal(t, []string{z.closed}, s.ClosedFolders(t.Context()))
+	closed, err := s.ClosedFolders(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []string{z.closed}, closed)
 	_, err = rx.TryRecv()
 	require.NoError(t, err)
 
@@ -123,7 +125,9 @@ func TestARefreshRetakesTheZones(t *testing.T) {
 	changed, err := s.SetShellPath(t.Context(), []string{dir})
 	require.NoError(t, err)
 	assert.False(t, changed)
-	assert.Equal(t, []string{z.closed, later}, s.ClosedFolders(t.Context()))
+	closed, err = s.ClosedFolders(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []string{z.closed, later}, closed)
 	_, err = rx.TryRecv()
 	assert.NoError(t, err, "an unchanged PATH still pings")
 }

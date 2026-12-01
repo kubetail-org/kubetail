@@ -291,10 +291,12 @@ func (p Policy) paths() []string {
 // compared as files. It reads the disk.
 func (f FilePolicy) Outside(paths ...string) FilePolicy {
 	dirs := realpath.ResolveDirs(paths)
-	keep := func(rules []string) []string {
-		return slices.DeleteFunc(slices.Clone(rules), dirs.Holds)
-	}
-	return FilePolicy{Read: keep(f.Read), Write: keep(f.Write), Deny: f.Deny}
+	return FilePolicy{Read: rulesOutside(dirs, f.Read), Write: rulesOutside(dirs, f.Write), Deny: f.Deny}
+}
+
+// rulesOutside is rules less each on or inside one of dirs.
+func rulesOutside(dirs realpath.Dirs, rules []string) []string {
+	return slices.DeleteFunc(slices.Clone(rules), dirs.Holds)
 }
 
 // relay is n's one relay, or the zero Relay, which relays nothing.

@@ -707,15 +707,49 @@ func (r *Resolver) sandboxFolders(ctx context.Context, chatID apimeta.ChatID) (*
 	if err != nil {
 		return nil, err
 	}
-	out := &model.SandboxFolders{
-		Always: sandboxFoldersOf(always), Chat: sandboxFoldersOf(chat),
-		Never: []string{}, Closed: []string{}, Wide: []string{},
+	out := &model.SandboxFolders{Always: sandboxFoldersOf(always), Chat: sandboxFoldersOf(chat)}
+	if !r.SandboxState.Available {
+		out.Never, out.Closed, out.Wide = []string{}, []string{}, []string{}
+		return out, nil
 	}
-	if r.SandboxState.Available {
-		out.Never = append(out.Never, r.Settings.NeverReadable(ctx)...)
-		out.Closed = append(out.Closed, r.Settings.ClosedFolders(ctx)...)
-		out.Wide = append(out.Wide, r.Settings.WideFolders(ctx)...)
+	// The lists come from the zones' snapshot, and each fails only when it
+	// cannot be taken in time, as on a mount stalled since launch. They then go
+	// out null, unknown, and the grants still go out: removing one reads no
+	// zones.
+	never, err := r.Settings.NeverReadable(ctx)
+	if err != nil {
+		return out, nil
 	}
+	closed, err := r.Settings.ClosedFolders(ctx)
+	if err != nil { // coverage:ignore the snapshot NeverReadable just took is kept
+		return out, nil
+	}
+	wide, err := r.Settings.WideFolders(ctx)
+	if err != nil { // coverage:ignore the snapshot NeverReadable just took is kept
+		return out, nil
+	}
+	out.Never = append([]string{}, never...)
+	out.Closed = append([]string{}, closed...)
+	out.Wide = append([]string{}, wide...)
+	return out, nil
+}
+
+// sandboxReads is what every run reads, as Settings draws it, read from the
+// disk afresh; empty lists on a machine with no sandbox.
+func (r *Resolver) sandboxReads(ctx context.Context) (*model.SandboxReads, error) {
+	out := &model.SandboxReads{System: []string{}, Toolchains: []*model.SandboxToolchain{}, Shell: []string{}}
+	if !r.SandboxState.Available {
+		return out, nil
+	}
+	reads, err := r.Settings.SystemReads(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out.System = append(out.System, reads.System...)
+	for _, t := range reads.Toolchains {
+		out.Toolchains = append(out.Toolchains, &model.SandboxToolchain{Name: t.Name, Folders: t.Folders, Read: append([]string{}, t.Read...)})
+	}
+	out.Shell = append(out.Shell, reads.Shell...)
 	return out, nil
 }
 

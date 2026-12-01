@@ -13,8 +13,10 @@
 // limitations under the License.
 
 // The folders sandboxed commands may read, and read and write: the always
-// grants, a chat's own, and what no grant opens. The one reader of the
-// sandboxFoldersStateWatch state watch and the folderGrant and folderRevoke mutations.
+// grants, a chat's own, and what no grant opens. What every command reads is
+// sandbox-reads'.
+// The one reader of the sandboxFoldersStateWatch state watch and the
+// folderGrant and folderRevoke mutations.
 // The watch sends the whole list again on each change from any window, so
 // nothing is asked again.
 import { useCallback, useState } from 'react';
@@ -84,6 +86,7 @@ export type SandboxFolders = {
   /** Undefined until the sidecar has answered. */
   always: SandboxFolder[] | undefined;
   chat: SandboxFolder[] | undefined;
+  /** Undefined too when the sidecar could not read the sandbox's folders in time, as `closed` and `wide` are. */
   never: string[] | undefined;
   /** The folders a grant refuses whole, though a folder inside one can be granted. */
   closed: string[] | undefined;
@@ -149,9 +152,9 @@ export function useSandboxFolders(chatID?: string): SandboxFolders {
   return {
     always: folders?.always,
     chat: folders?.chat,
-    never: folders?.never,
-    closed: folders?.closed,
-    wide: folders?.wide,
+    never: folders?.never ?? undefined,
+    closed: folders?.closed ?? undefined,
+    wide: folders?.wide ?? undefined,
     granting,
     revoking,
     grantError,
