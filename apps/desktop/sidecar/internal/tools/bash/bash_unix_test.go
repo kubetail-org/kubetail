@@ -19,6 +19,7 @@ package bash
 import (
 	"bufio"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -364,12 +365,21 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// seedCoverDir writes the test binary's coverage meta-data file to dir, by
-// starting it once to exit there. A child that finds no meta-data file writes
-// one through a temp file named by the clock, which on macOS ticks in
-// microseconds: two children exiting together pick the same name, and the
-// second's rename fails and prints an error into the run's output.
+// seedCoverDir writes the test binary's coverage meta-data file to dir, so
+// that no child writes one. A child that does writes it through a temp file
+// named by the clock, which on macOS ticks in microseconds: two children
+// exiting together pick the same name, and the second's rename fails and
+// prints an error into the run's output.
 func seedCoverDir(dir string) error {
+	if err := exitInCoverDir(dir); err != nil {
+		return err
+	}
+	return trimCoverMeta(dir)
+}
+
+// exitInCoverDir starts the test binary to exit at once with dir as its
+// GOCOVERDIR, which writes its meta-data file there.
+func exitInCoverDir(dir string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -380,6 +390,74 @@ func seedCoverDir(dir string) error {
 		return fmt.Errorf("seeding %s: %v: %s", dir, err, out)
 	}
 	return nil
+}
+
+// trimCoverMeta cuts dir's meta-data file to its header and its packages'
+// blobs. Go's runtime keeps a file of exactly that size and writes its own
+// over any other (internal/coverage/cfile's openMetaFile), and a whole file
+// also holds an offset table and a string table. Nothing reads the cut file:
+// childCoverDir is never merged.
+func trimCoverMeta(dir string) error {
+	path, err := coverMetaPath(dir)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	// internal/coverage's MetaFileHeader, up to the string table's length.
+	var h struct {
+		Magic        [4]byte
+		Version      uint32
+		TotalLength  uint64
+		Entries      uint64
+		MetaFileHash [16]byte
+		StrTabOffset uint32
+		StrTabLength uint32
+	}
+	if err := binary.Read(f, binary.LittleEndian, &h); err != nil {
+		return fmt.Errorf("reading %s: %w", path, err)
+	}
+	// The offset table holds an offset and a length for each package.
+	offsetTable := 16 * h.Entries
+	return f.Truncate(int64(h.TotalLength - offsetTable - uint64(h.StrTabLength)))
+}
+
+// coverMetaPath returns the one meta-data file in dir.
+func coverMetaPath(dir string) (string, error) {
+	paths, err := filepath.Glob(filepath.Join(dir, "covmeta.*"))
+	if err != nil {
+		return "", err
+	}
+	if len(paths) != 1 {
+		return "", fmt.Errorf("%d meta-data files in %s, not one", len(paths), dir)
+	}
+	return paths[0], nil
+}
+
+// A child under coverage keeps the seeded meta-data file: one that wrote its
+// own could race another child to write it.
+func TestAChildKeepsTheSeededCoverMeta(t *testing.T) {
+	t.Parallel()
+	if testing.CoverMode() == "" {
+		t.Skip("not a coverage build")
+	}
+
+	dir := t.TempDir()
+	require.NoError(t, seedCoverDir(dir))
+	path, err := coverMetaPath(dir)
+	require.NoError(t, err)
+	seeded, err := os.Stat(path)
+	require.NoError(t, err)
+
+	require.NoError(t, exitInCoverDir(dir))
+
+	after, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.True(t, os.SameFile(seeded, after), "the child replaced the seeded meta-data file")
 }
 
 // holdThePipe is the helper: it leaves bash's group, so the kill after bash
