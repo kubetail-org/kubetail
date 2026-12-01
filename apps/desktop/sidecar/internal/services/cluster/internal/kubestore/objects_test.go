@@ -29,6 +29,7 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1513,29 +1514,50 @@ func fillPods(b *testing.B, s *Store, n int) {
 	}
 }
 
-// ClearKind of a Pod kind of each size, the whole of which is the one transaction that holds
+// longestBatch reports the longest any transaction of a clear or a prune on f held the cache's
+// one writer, from taking it to the commit.
+type longestBatch struct {
+	longest time.Duration
+}
+
+// start times the transactions on f from now.
+func (l *longestBatch) start(f *file) {
+	f.afterBatch = func(held time.Duration) { l.longest = max(l.longest, held) }
+}
+
+func (l *longestBatch) report(b *testing.B) {
+	b.ReportMetric(float64(l.longest.Microseconds())/1000, "ms-longest-tx")
+}
+
+// ClearKind of a Pod kind of each size, reporting its longest transaction, the longest it holds
 // the cache's writer. Run the large sizes with a small -benchtime count (3x): each op first
 // fills the kind again, untimed.
 func BenchmarkClearAKindOfPods(b *testing.B) {
 	for _, n := range writerHoldSizes {
 		b.Run(strconv.Itoa(n), func(b *testing.B) {
 			s := newTestStore(b)
+			f, err := s.file()
+			require.NoError(b, err)
 			ctx := context.Background()
+			var longest longestBatch
 			for b.Loop() {
 				b.StopTimer()
+				f.afterBatch = nil
 				fillPods(b, s, n)
+				longest.start(f)
 				b.StartTimer()
 
 				require.NoError(b, s.ClearKind(ctx, podKind))
 			}
+			longest.report(b)
 		})
 	}
 }
 
-// A relist that carries none of a Pod kind of each size, so its commit, the one transaction
-// that holds the cache's writer, prunes them all: what the first relist after a long time
-// closed pays. Run the large sizes with a small -benchtime count (3x): each op first fills the
-// kind again, untimed, and empties the deletes log the last prune wrote.
+// A relist that carries none of a Pod kind of each size, so its commit prunes them all: what the
+// first relist after a long time closed pays. It reports the commit's longest transaction, the
+// longest it holds the cache's writer. Run the large sizes with a small -benchtime count (3x):
+// each op first fills the kind again, untimed, and empties the deletes log the last prune wrote.
 func BenchmarkPruneAKindOfPods(b *testing.B) {
 	for _, n := range writerHoldSizes {
 		b.Run(strconv.Itoa(n), func(b *testing.B) {
@@ -1543,19 +1565,74 @@ func BenchmarkPruneAKindOfPods(b *testing.B) {
 			f, err := s.file()
 			require.NoError(b, err)
 			ctx := context.Background()
+			var longest longestBatch
 			for b.Loop() {
 				b.StopTimer()
+				f.afterBatch = nil
 				fillPods(b, s, n)
 				_, err = f.db.ExecContext(ctx, `DELETE FROM deletes`)
 				require.NoError(b, err)
 				session, err := s.BeginReplace(podKind)
 				require.NoError(b, err)
+				longest.start(f)
 				b.StartTimer()
 
 				pruned, err := session.Commit(ctx, "3")
 				require.NoError(b, err)
 				require.Equal(b, n, pruned)
 			}
+			longest.report(b)
+		})
+	}
+}
+
+// A relist that carries every other Pod of a kind of each size, so its commit prunes half, each
+// pruned Pod between two it keeps. It reports the commit's longest transaction.
+func BenchmarkPruneHalfAKindOfPods(b *testing.B) {
+	benchmarkRelistKeeping(b, 2)
+}
+
+// A relist that carries every Pod of a kind of each size, so its commit prunes none but still
+// examines each. It reports the commit's longest transaction.
+func BenchmarkPruneNoneOfAKindOfPods(b *testing.B) {
+	benchmarkRelistKeeping(b, 1)
+}
+
+// benchmarkRelistKeeping commits a relist that carries every keep-th Pod of a kind of each size,
+// and reports its longest transaction. Run the large sizes with a small -benchtime count (3x):
+// each op first fills the kind again and writes the relist's pages, untimed.
+func benchmarkRelistKeeping(b *testing.B, keep int) {
+	for _, n := range writerHoldSizes {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			s := newTestStore(b)
+			f, err := s.file()
+			require.NoError(b, err)
+			ctx := context.Background()
+			var longest longestBatch
+			for b.Loop() {
+				b.StopTimer()
+				f.afterBatch = nil
+				fillPods(b, s, n)
+				_, err = f.db.ExecContext(ctx, `DELETE FROM deletes`)
+				require.NoError(b, err)
+				session, err := s.BeginReplace(podKind)
+				require.NoError(b, err)
+				page := make([]*unstructured.Unstructured, 0, 500)
+				for i := 0; i < n; i += keep {
+					page = append(page, podLife(fmt.Sprintf("00000000-0000-4000-8000-%012x", i), 2))
+					if len(page) == cap(page) || i+keep >= n {
+						require.NoError(b, session.WritePage(ctx, page))
+						page = page[:0]
+					}
+				}
+				longest.start(f)
+				b.StartTimer()
+
+				pruned, err := session.Commit(ctx, "3")
+				require.NoError(b, err)
+				require.Equal(b, n-n/keep, pruned)
+			}
+			longest.report(b)
 		})
 	}
 }

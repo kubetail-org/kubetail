@@ -17,9 +17,11 @@ package kubestore
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
@@ -465,6 +467,15 @@ var cascadeTables = []struct {
 	{stmtDeleteConditionsOfObject, stmtDeleteConditionsOfObjects},
 }
 
+// cascadeByUIDs is each cascade table's delete of a bound uid list.
+func cascadeByUIDs() []stmtID {
+	ids := make([]stmtID, len(cascadeTables))
+	for i, c := range cascadeTables {
+		ids[i] = c.byUIDs
+	}
+	return ids
+}
+
 // linkTables are the tables of an object's links, each by the statement that deletes a bound
 // uid list's rows. A deleted object keeps them as they stood, so what it named, what selected
 // it and what owned it stay readable: they go with its deleted_objects row, as its history
@@ -515,38 +526,85 @@ func deleteObjectRow(ctx context.Context, st stmts, uid, resourceVersion string,
 	return err
 }
 
-// sweepObjects is the relist prune: it deletes one kind's objects left behind by the
-// mark, plus what each is now, leaving their deleted_objects rows, and returns how many objects
-// went.
+// objectKey is an object's place in the order a relist's prune pages through a kind's objects.
+// The rowid breaks a tie: nothing renumbers one, since the janitor's vacuum is incremental.
+type objectKey struct {
+	namespace, name string
+	rowid           int64
+}
+
+// sweepObjects is one batch of the relist prune: it examines the next batch of one kind's
+// objects past after and deletes those left behind by the mark, plus what each is now, leaving
+// their deleted_objects rows. It returns how many objects went, the last object it examined,
+// which the next batch resumes past, and whether this batch was the kind's last. A batch is
+// bounded by the objects it examines, not by those it takes, so a relist that keeps most of a
+// kind holds the writer a page at a time too.
 //
 // The prune's predicate is evaluated once, by the statement that records the deleted objects:
-// the deletes log and the objects delete read the rows it wrote, and the side tables take the
-// uids the delete returned. Safe in that order because nothing references objects — the side
-// tables are uid-keyed with no foreign key — and the caller's transaction rolls the whole
-// sweep back on any failure.
-func sweepObjects(ctx context.Context, st stmts, k Kind, mark int64, stamp writeStamp) (int, error) {
-	if _, err := st.Exec(ctx, stmtRecordSweptObjects,
-		stamp.seq, stamp.wall, nil, k.APIVersion, k.Kind, mark); err != nil {
-		return 0, err
+// the deletes log and the objects delete read the rows it wrote at the transaction's seq, and
+// the side tables take the uids the delete returned. Safe in that order because nothing
+// references objects — the side tables are uid-keyed with no foreign key — and the caller's
+// transaction rolls the whole batch back on any failure.
+func sweepObjects(ctx context.Context, st stmts, k Kind, mark int64, after objectKey, stamp writeStamp, batch int) (n int, end objectKey, last bool, err error) {
+	var examined int
+	err = st.QueryRow(ctx, stmtSelectSweepPage, k.APIVersion, k.Kind, after.namespace, after.name, after.rowid, batch).
+		Scan(&end.namespace, &end.name, &end.rowid, &examined)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, after, true, nil
+	}
+	if err != nil {
+		return 0, objectKey{}, false, err
+	}
+	if _, err := st.Exec(ctx, stmtRecordSweptObjects, stamp.seq, stamp.wall, nil, k.APIVersion, k.Kind, mark,
+		after.namespace, after.name, after.rowid, end.namespace, end.name, end.rowid); err != nil {
+		return 0, objectKey{}, false, err
 	}
 	if err := logDeletes(ctx, st, stmtLogSweepObjects, stamp, k.APIVersion, k.Kind); err != nil {
-		return 0, err
+		return 0, objectKey{}, false, err
 	}
 	uids, err := returnedUIDs(ctx, st, stmtSweepObjects, stamp.seq, k.APIVersion, k.Kind)
 	if err != nil {
+		return 0, objectKey{}, false, err
+	}
+	if err := deleteByUIDs(ctx, st, cascadeByUIDs(), uids); err != nil {
+		return 0, objectKey{}, false, err
+	}
+	return len(uids), end, examined < batch, nil
+}
+
+// clearObjects deletes up to batch of one kind's objects, live and deleted, with what each is
+// now and what each kept, and returns how many it took. It logs each live object's delete and
+// records none, since clearing is not a deletion in the cluster.
+//
+// It deletes by uid alone, which takes only this kind's rows because a uid is never in objects
+// and deleted_objects at once: a write of a deleted uid revives it (reviveObject).
+//
+// owner_refs go by child_uid only, as linkTables has it: a retained child's edge into a
+// cleared owner is still what that child says, and a missing owner reads the same as one
+// whose kind is not mirrored at all.
+func clearObjects(ctx context.Context, st stmts, k Kind, stamp writeStamp, batch int) (int, error) {
+	uids, err := returnedUIDs(ctx, st, stmtSelectUIDsOfKind, k.APIVersion, k.Kind, batch)
+	if err != nil {
+		return 0, fmt.Errorf("select rows: %w", err)
+	}
+	uidsJSON, err := rowsJSON(uids)
+	if err != nil { // coverage:ignore a list of strings always marshals
 		return 0, err
 	}
-	byUIDs := make([]stmtID, len(cascadeTables))
-	for i, c := range cascadeTables {
-		byUIDs[i] = c.byUIDs
+	if err := logDeletes(ctx, st, stmtLogDeleteObjects, stamp, uidsJSON); err != nil {
+		return 0, fmt.Errorf("log rows: %w", err)
 	}
-	if err := deleteByUIDs(ctx, st, byUIDs, uids); err != nil {
-		return 0, err
+	// The histories and links before the objects and deleted objects that name their uids.
+	ids := slices.Concat(cascadeByUIDs(), historyByUIDs(), linkTables,
+		[]stmtID{stmtDeleteObjects, stmtDeleteDeletedObjects})
+	if err := deleteByUIDs(ctx, st, ids, uids); err != nil {
+		return 0, fmt.Errorf("delete rows: %w", err)
 	}
 	return len(uids), nil
 }
 
-// returnedUIDs runs a DELETE ... RETURNING uid and returns the uids it took.
+// returnedUIDs runs a statement that answers uids, a SELECT or a DELETE ... RETURNING uid, and
+// returns them.
 //
 // Drained to the end, and Err checked: the delete runs whether or not its rows are read, so
 // a short read yields a short uid list and orphans every row the caller deletes by it —

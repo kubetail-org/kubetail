@@ -19,6 +19,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -1452,20 +1454,25 @@ func TestARelistCommitIsAllOrNothing(t *testing.T) {
 	}
 }
 
-// Clearing a kind takes its rows, its tally and its cookie together — a partial clear
-// would leave a tally over rows that are gone, or a cookie resuming a kind with none.
-func TestClearKindIsAllOrNothing(t *testing.T) {
+// A clear that fails leaves the kind's count exact over the rows it left: a batch takes its
+// rows and their count together, and the count's row goes only with the last. Once its first
+// transaction has committed it leaves no cookie, so the next start relists the kind. Core
+// events are cleared in that first transaction alone.
+func TestAFailedClearLeavesAnExactCount(t *testing.T) {
 	t.Parallel()
 
 	steps := []struct {
 		table, op string
 		kind      Kind
 		item      *unstructured.Unstructured
+		// cookie says the failed clear leaves the cookie.
+		cookie bool
 	}{
-		{"labels", "DELETE", podKind, pod("uid-1", "api-0", "1")},
-		{"kind_counts", "DELETE", podKind, pod("uid-1", "api-0", "1")},
-		{"kind_cookies", "DELETE", podKind, pod("uid-1", "api-0", "1")},
-		{"events", "DELETE", eventsKind, event("ev-1", "2026-08-01T00:00:00Z")},
+		{"kind_cookies", "DELETE", podKind, pod("uid-1", "api-0", "1"), true},
+		{"deletes", "INSERT", podKind, pod("uid-1", "api-0", "1"), false},
+		{"labels", "DELETE", podKind, pod("uid-1", "api-0", "1"), false},
+		{"kind_counts", "DELETE", podKind, pod("uid-1", "api-0", "1"), false},
+		{"events", "DELETE", eventsKind, event("ev-1", "2026-08-01T00:00:00Z"), true},
 	}
 
 	for _, step := range steps {
@@ -1480,10 +1487,10 @@ func TestClearKindIsAllOrNothing(t *testing.T) {
 
 			n, err := s.CountKind(ctx, step.kind)
 			require.NoError(t, err)
-			assert.Equal(t, 1, n)
-			rv, _, err := s.Cookie(ctx, step.kind.APIVersion, step.kind.Resource)
+			assert.Equal(t, 1, n, "the failed batch keeps its row and its count")
+			_, ok, err := s.Cookie(ctx, step.kind.APIVersion, step.kind.Resource)
 			require.NoError(t, err)
-			assert.Equal(t, "1", rv)
+			assert.Equal(t, step.cookie, ok)
 		})
 	}
 }
@@ -1709,4 +1716,462 @@ func TestCommitRelistReportsWhatItCouldNotDo(t *testing.T) {
 			assert.Error(t, err)
 		})
 	}
+}
+
+// livedPods writes n Pods as a cache that watched them start holds them: a relist of each
+// scheduled, then one of each running, so every Pod has its side tables, a spec change and
+// history. Then the watch deletes the last, which keeps its history and links beside its
+// deleted_objects row.
+func livedPods(t *testing.T, s *Store, n int) []*unstructured.Unstructured {
+	t.Helper()
+	ctx := context.Background()
+	var running []*unstructured.Unstructured
+	for step := 1; step <= 2; step++ {
+		page := make([]*unstructured.Unstructured, n)
+		for i := range n {
+			page[i] = podLife(fmt.Sprintf("uid-%d", i), step)
+		}
+		session := beginReplace(t, s, podKind)
+		require.NoError(t, session.WritePage(ctx, page))
+		_, err := session.Commit(ctx, fmt.Sprint(step))
+		require.NoError(t, err)
+		running = page
+	}
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Deleted, running[n-1]))
+	return running[:n-1]
+}
+
+// deleteSeqs is the positions the deletes log holds, each once, in order.
+func deleteSeqs(t *testing.T, s *Store) []int64 {
+	t.Helper()
+	var seqs []int64
+	for _, e := range loggedDeletes(t, s) {
+		if len(seqs) == 0 || seqs[len(seqs)-1] != e.Seq {
+			seqs = append(seqs, e.Seq)
+		}
+	}
+	return seqs
+}
+
+// A clear takes a batch of the kind's objects, live and deleted, per transaction, each at a
+// position of its own, so it holds the cache's one writer a batch at a time.
+func TestAClearTakesAKindABatchAtATime(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	livedPods(t, s, 5)
+	logged := len(loggedDeletes(t, s))
+	f := openFileOf(t, s)
+	f.clearBatch = 2
+	var batches int
+	f.afterBatch = func(time.Duration) { batches++ }
+
+	require.NoError(t, s.ClearKind(ctx, podKind))
+
+	// The cookie's transaction, then 2, 2 and the last, short, batch of the 5 objects.
+	assert.Equal(t, 4, batches)
+	assert.Len(t, deleteSeqs(t, s)[1:], 2, "each batch that took a live object logs at its own position")
+	assert.Len(t, loggedDeletes(t, s), logged+4, "each live object's delete is logged")
+	for _, table := range []string{"objects", "deleted_objects", "phase_history", "condition_history",
+		"container_status_history", "spec_changes", "containers", "conditions", "labels", "owner_refs"} {
+		assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM `+table), table)
+	}
+}
+
+// assertConsistentKind checks what a reader between two batches of a clear or a prune relies
+// on: the kind's count is its rows', what an object is now names a live object, and every
+// history and link row names one in objects or deleted_objects.
+func assertConsistentKind(t *testing.T, s *Store) {
+	t.Helper()
+	n, err := s.CountKind(context.Background(), podKind)
+	require.NoError(t, err)
+	assert.Equal(t, countRows(t, s, `SELECT COUNT(*) FROM objects WHERE api_version = 'v1' AND kind = 'Pod'`), n,
+		"the count is the rows'")
+	for table, column := range map[string]string{"containers": "pod_uid", "conditions": "object_uid"} {
+		assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM `+table+` WHERE `+column+` NOT IN (SELECT uid FROM objects)`),
+			"%s of an object that is gone", table)
+	}
+	kept := map[string]string{
+		"phase_history": "object_uid", "condition_history": "object_uid", "container_status_history": "pod_uid",
+		"spec_changes": "object_uid", "labels": "object_uid", "refs": "object_uid", "selectors": "object_uid",
+		"selector_terms": "object_uid", "owner_refs": "child_uid",
+	}
+	for table, column := range kept {
+		assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM `+table+` WHERE `+column+` NOT IN (
+			SELECT uid FROM objects UNION ALL SELECT uid FROM deleted_objects)`),
+			"%s of an object the cache no longer holds", table)
+	}
+}
+
+// relistPods relists the Pod kind as items and returns how many objects the prune took.
+func relistPods(t *testing.T, s *Store, rv string, items ...*unstructured.Unstructured) (int, error) {
+	t.Helper()
+	ctx := context.Background()
+	session := beginReplace(t, s, podKind)
+	require.NoError(t, session.WritePage(ctx, items))
+	return session.Commit(ctx, rv)
+}
+
+// podUIDs is the uids of the Pods the cache holds live, in order.
+func podUIDs(t *testing.T, s *Store) []string {
+	t.Helper()
+	var out []string
+	for _, row := range rowsOf(t, s, `SELECT uid FROM objects WHERE kind = 'Pod' ORDER BY uid`) {
+		out = append(out, row[0].(string))
+	}
+	return out
+}
+
+// A clear that cannot read its batch fails, rather than taking an empty batch for an empty kind.
+func TestAClearThatCannotReadItsBatchFails(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, pod("uid-1", "api-0", "1")))
+	dropTable(t, s, "deleted_objects")
+
+	assert.ErrorContains(t, s.ClearKind(ctx, podKind), "select rows")
+}
+
+// A reader between two batches of a clear reads a consistent kind, though a partly cleared one.
+func TestAReaderBetweenTwoBatchesOfAClearReadsAConsistentKind(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	livedPods(t, s, 5)
+	f := openFileOf(t, s)
+	f.clearBatch = 2
+	var batches int
+	f.afterBatch = func(time.Duration) {
+		batches++
+		assertConsistentKind(t, s)
+	}
+
+	require.NoError(t, s.ClearKind(ctx, podKind))
+
+	assert.Equal(t, 4, batches)
+}
+
+// A clear that fails part way leaves a kind with no cookie, which the next start relists: the
+// relist ends with the cluster's objects, the kind's count theirs.
+func TestAClearThatFailsPartWayIsFinishedByTheNextRelist(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s := newTestStore(t)
+	running := livedPods(t, s, 5)
+	f := openFileOf(t, s)
+	f.clearBatch = 2
+	var batches int
+	f.afterBatch = func(time.Duration) {
+		// The cookie's transaction, then one batch.
+		if batches++; batches == 2 {
+			cancel()
+		}
+	}
+
+	require.ErrorIs(t, s.ClearKind(ctx, podKind), context.Canceled)
+	f.afterBatch = nil
+	_, ok, err := s.Cookie(context.Background(), "v1", "pods")
+	require.NoError(t, err)
+	require.False(t, ok, "a partly cleared kind does not read as listed")
+	require.NotEmpty(t, podUIDs(t, s), "the clear stopped part way")
+
+	_, err = relistPods(t, s, "3", running[3], podLife("uid-9", 2))
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"uid-3", "uid-9"}, podUIDs(t, s))
+	n, err := s.CountKind(context.Background(), podKind)
+	require.NoError(t, err)
+	assert.Equal(t, 2, n)
+	assertConsistentKind(t, s)
+}
+
+// A relist's prune takes the objects below its mark a page of the kind per transaction, each at a
+// position of its own, recording each in deleted_objects and logging its delete there. The
+// last writes the cookie.
+func TestARelistPrunesABatchAtATime(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	livedPods(t, s, 6)
+	f := openFileOf(t, s)
+	f.pruneBatch = 2
+	var cookies []bool
+	f.afterBatch = func(time.Duration) {
+		_, ok, err := s.Cookie(ctx, "v1", "pods")
+		require.NoError(t, err)
+		cookies = append(cookies, ok)
+	}
+
+	pruned, err := relistPods(t, s, "3")
+
+	require.NoError(t, err)
+	assert.Equal(t, 5, pruned)
+	assert.Equal(t, []bool{false, false, true}, cookies, "pages of 2, 2 and the last, short, one")
+	assert.Empty(t, podUIDs(t, s))
+	var recorded []int64
+	for _, row := range rowsOf(t, s, `SELECT DISTINCT seq FROM deleted_objects WHERE relisted = 1 ORDER BY seq`) {
+		recorded = append(recorded, row[0].(int64))
+	}
+	assert.Len(t, recorded, 3)
+	assert.Equal(t, recorded, deleteSeqs(t, s)[1:], "each batch logs its deletes at its own position")
+}
+
+// A reader between two batches of a prune reads a consistent kind, though a partly pruned one.
+func TestAReaderBetweenTwoBatchesOfAPruneReadsAConsistentKind(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	running := livedPods(t, s, 6)
+	f := openFileOf(t, s)
+	f.pruneBatch = 2
+	var batches int
+	f.afterBatch = func(time.Duration) {
+		batches++
+		assertConsistentKind(t, s)
+	}
+
+	_, err := relistPods(t, s, "3", running[0])
+
+	require.NoError(t, err)
+	// 2, 2, then an empty batch, the last, which writes the cookie.
+	assert.Equal(t, 3, batches)
+}
+
+// A prune that fails part way leaves no cookie, since the relist's first page deleted it, and
+// the next relist prunes the rest.
+func TestAPruneThatFailsPartWayIsFinishedByTheNextRelist(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	running := livedPods(t, s, 6)
+	f := openFileOf(t, s)
+	f.pruneBatch = 2
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.afterBatch = func(time.Duration) { cancel() }
+	session := beginReplace(t, s, podKind)
+	require.NoError(t, session.WritePage(ctx, running[:1]))
+
+	_, err := session.Commit(ctx, "3")
+
+	require.ErrorIs(t, err, context.Canceled)
+	f.afterBatch = nil
+	_, ok, err := s.Cookie(context.Background(), "v1", "pods")
+	require.NoError(t, err)
+	require.False(t, ok)
+	// The first batch examined uid-0, which the relist kept, and uid-1.
+	require.Equal(t, []string{"uid-0", "uid-2", "uid-3", "uid-4"}, podUIDs(t, s))
+
+	pruned, err := relistPods(t, s, "4", running[0])
+
+	require.NoError(t, err)
+	assert.Equal(t, 3, pruned)
+	assert.Equal(t, []string{"uid-0"}, podUIDs(t, s))
+	assertConsistentKind(t, s)
+}
+
+// heldPods is what a cached-data watch holds of the Pod kind, read past its cursor as the
+// watch reads: deletes first, then writes.
+type heldPods struct {
+	uids   map[string]bool
+	cursor int64
+}
+
+func (h *heldPods) read(t *testing.T, s *Store) {
+	t.Helper()
+	changes, err := s.ObjectChanges(context.Background(), "v1", "pods", h.cursor)
+	require.NoError(t, err)
+	for _, uid := range changes.Deleted {
+		delete(h.uids, uid)
+	}
+	for _, row := range changes.Written {
+		h.uids[row.UID] = true
+	}
+	h.cursor = changes.At.Seq
+}
+
+func (h *heldPods) sorted() []string {
+	return slices.Sorted(maps.Keys(h.uids))
+}
+
+// A cached-data watch whose cursor sits between two batches of a clear, or of a prune, ends
+// holding the cluster's objects once the relist after it has committed.
+func TestAWatchWhoseCursorSitsBetweenTwoBatchesEndsWithTheClustersObjects(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]func(t *testing.T, s *Store, running []*unstructured.Unstructured){
+		"a clear": func(t *testing.T, s *Store, running []*unstructured.Unstructured) {
+			require.NoError(t, s.ClearKind(context.Background(), podKind))
+		},
+		"a prune": func(t *testing.T, s *Store, running []*unstructured.Unstructured) {
+			_, err := relistPods(t, s, "3", running[0], running[1])
+			require.NoError(t, err)
+		},
+	}
+	for name, run := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			s := newTestStore(t)
+			require.NoError(t, s.SyncKinds(context.Background(), []KindRow{podRow}, true, 7))
+			running := livedPods(t, s, 6)
+			watch := &heldPods{uids: map[string]bool{}}
+			watch.read(t, s)
+			f := openFileOf(t, s)
+			f.clearBatch, f.pruneBatch = 2, 2
+			var batches int
+			f.afterBatch = func(time.Duration) {
+				if batches++; batches == 2 {
+					watch.read(t, s)
+				}
+			}
+
+			run(t, s, running)
+			f.afterBatch = nil
+			_, err := relistPods(t, s, "4", running[1], podLife("uid-9", 2))
+			require.NoError(t, err)
+			watch.read(t, s)
+
+			assert.Equal(t, []string{"uid-1", "uid-9"}, watch.sorted())
+			assert.Equal(t, podUIDs(t, s), watch.sorted())
+		})
+	}
+}
+
+// A prune's page resumes past the last object the page before examined, the rowid breaking a
+// tie: a stale object that shares its namespace and name with that one is the next page's.
+func TestAPruneBatchResumesPastAnObjectOfTheSameName(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	for _, uid := range []string{"uid-1", "uid-2", "uid-3"} {
+		require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, pod(uid, "api-0", "1")))
+	}
+	openFileOf(t, s).pruneBatch = 1
+
+	pruned, err := relistPods(t, s, "2", pod("uid-4", "api-0", "2"))
+
+	require.NoError(t, err)
+	assert.Equal(t, 3, pruned)
+	assert.Equal(t, []string{"uid-4"}, podUIDs(t, s))
+}
+
+// A clear stops between two batches once its file is closing, so the close waits out one batch
+// rather than the whole clear.
+func TestAClearStopsBetweenBatchesOnceItsFileIsClosing(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	livedPods(t, s, 5)
+	f := openFileOf(t, s)
+	f.clearBatch = 2
+	f.afterBatch = func(time.Duration) { f.cancelQueries() }
+
+	err := s.ClearKind(ctx, podKind)
+
+	assert.ErrorIs(t, err, ErrClosed)
+	assert.NotEmpty(t, podUIDs(t, s), "the clear stopped after its cookie's transaction")
+}
+
+// A relist with no page leaves the cookie standing until its prune, whose first batch deletes it:
+// a prune that fails after that batch must not leave the cookie beside a partly pruned kind.
+func TestAPruneWithNoPageThatFailsPartWayLeavesNoCookie(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	livedPods(t, s, 6)
+	f := openFileOf(t, s)
+	f.pruneBatch = 2
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.afterBatch = func(time.Duration) { cancel() }
+	session := beginReplace(t, s, podKind)
+
+	_, err := session.Commit(ctx, "3")
+
+	require.ErrorIs(t, err, context.Canceled)
+	_, ok, err := s.Cookie(context.Background(), "v1", "pods")
+	require.NoError(t, err)
+	assert.False(t, ok)
+	assert.Len(t, podUIDs(t, s), 3, "the first batch of the 5 went")
+}
+
+// A Commit that fails, then runs again on its session, prunes every object the failed one left:
+// the batch that failed rolled back, and the retry starts from the kind's first object.
+func TestACommitRetriedAfterAFailedBatchPrunesEveryObject(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	running := livedPods(t, s, 6)
+	f := openFileOf(t, s)
+	f.pruneBatch = 2
+	session := beginReplace(t, s, podKind)
+	require.NoError(t, session.WritePage(ctx, running[:1]))
+	// The cookie is written by the last batch alone.
+	failWrites(t, s, "kind_cookies", "INSERT")
+
+	_, err := session.Commit(ctx, "3")
+	require.Error(t, err)
+	_, err = db(t, s).ExecContext(ctx, `DROP TRIGGER fail_kind_cookies_INSERT`)
+	require.NoError(t, err)
+
+	_, err = session.Commit(ctx, "3")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"uid-0"}, podUIDs(t, s))
+	rv, ok, err := s.Cookie(ctx, "v1", "pods")
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, "3", rv)
+}
+
+// A prune that cannot read its page fails, rather than taking the failure for the end of the
+// kind and writing the new cookie over the objects it never examined.
+func TestAPruneThatCannotReadItsPageFails(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	session := beginReplace(t, s, podKind)
+	require.NoError(t, session.WritePage(ctx, []*unstructured.Unstructured{pod("uid-1", "api-0", "1")}))
+	dropTable(t, s, "objects")
+
+	_, err := session.Commit(ctx, "2")
+
+	require.Error(t, err)
+	_, ok, err := s.Cookie(ctx, "v1", "pods")
+	require.NoError(t, err)
+	assert.False(t, ok, "the cookie did not advance")
+}
+
+// A relist with no page deletes the old cookie in its prune's first transaction, so a failure
+// there rolls the whole batch back: the old cookie and the objects it describes both stay.
+func TestAPruneWithNoPageThatCannotClearTheCookieKeepsTheKind(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, pod("uid-1", "api-0", "1")))
+	require.NoError(t, s.SetCookie(ctx, "v1", "pods", "1"))
+	session := beginReplace(t, s, podKind)
+	failWrites(t, s, "kind_cookies", "DELETE")
+
+	_, err := session.Commit(ctx, "2")
+
+	require.ErrorContains(t, err, "clear cookie")
+	rv, ok, err := s.Cookie(ctx, "v1", "pods")
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, "1", rv)
+	assert.Equal(t, []string{"uid-1"}, podUIDs(t, s))
 }

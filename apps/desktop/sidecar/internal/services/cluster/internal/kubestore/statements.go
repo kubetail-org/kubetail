@@ -44,6 +44,7 @@ const (
 	// predicate and run before it.
 	stmtRecordDeletedObject
 	stmtRecordSweptObjects
+	stmtSelectSweepPage
 	stmtConfirmDeletedObject
 	// The deletes log, one id per delete path: each copies the doomed rows off the
 	// delete's own predicate, and runs before it. Each reads one uid-keyed table for one
@@ -53,7 +54,7 @@ const (
 	stmtLogDeleteEvent
 	stmtLogSweepObjects
 	stmtLogPruneEvents
-	stmtLogClearObjectsOfKind
+	stmtLogDeleteObjects
 	stmtLogDeleteAllEvents
 	// The per-object cascade: one point delete per side table.
 	stmtDeleteLabelsOfObject
@@ -83,20 +84,11 @@ const (
 	stmtDeleteConditionsOfObject
 	stmtDeleteConditionsOfObjects
 	stmtInsertConditions
-	// One kind's rows, for a kind that has stopped being synced.
-	stmtClearOwnerRefsOfKind
-	stmtClearLabelsOfKind
-	stmtClearContainersOfKind
-	stmtClearRefsOfKind
-	stmtClearSelectorsOfKind
-	stmtClearSelectorTermsOfKind
-	stmtClearPhaseHistoryOfKind
-	stmtClearConditionsOfKind
-	stmtClearConditionHistoryOfKind
-	stmtClearContainerStatusHistoryOfKind
-	stmtClearSpecChangesOfKind
-	stmtClearObjectsOfKind
-	stmtClearDeletedObjectsOfKind
+	// A batch of one kind's objects, live and deleted, for a kind that has stopped being
+	// synced: their uids, then the rows of that uid list.
+	stmtSelectUIDsOfKind
+	stmtDeleteObjects
+	stmtDeleteDeletedObjects
 	stmtDeleteKindCount
 	stmtUpsertEvent
 	stmtRecordDeletedEvent
@@ -327,8 +319,24 @@ var statements = []sqlstmt.Statement{
 		WHERE uid = ?3 AND relisted = 1`),
 	// The prune's predicate, evaluated here alone: the prune's log and delete read the rows
 	// this writes. ?3 NULL, since a prune has no resourceVersion, ?4 api_version, ?5 kind, ?6
-	// the relist's mark.
-	stmtRecordSweptObjects: recordDeleted(1, `api_version = ?4 AND kind = ?5 AND updated_at < ?6`),
+	// the relist's mark. It examines one page of the kind, past ?7 to ?9 through ?10 to ?12 in
+	// objects_kind_ns_name's order, the rowid breaking a tie, so a transaction's seq names its
+	// own batch alone.
+	stmtRecordSweptObjects: recordDeleted(1, `api_version = ?4 AND kind = ?5 AND updated_at < ?6
+		AND (namespace, name) >= (?7, ?8) AND (namespace, name, rowid) > (?7, ?8, ?9)
+		AND (namespace, name) <= (?10, ?11) AND (namespace, name, rowid) <= (?10, ?11, ?12)`),
+	// The last of the next ?6 objects of the kind ?1, ?2 past ?3 to ?5, in the order
+	// stmtRecordSweptObjects pages in, and how many there are: a page of the prune, read off the
+	// index alone. On the writer, though a read: it bounds the batch the same transaction
+	// records.
+	stmtSelectSweepPage: sqlstmt.OnWriter(`
+		WITH page AS MATERIALIZED (
+		  SELECT namespace, name, rowid AS id FROM objects
+		  WHERE api_version = ?1 AND kind = ?2
+		    AND (namespace, name) >= (?3, ?4) AND (namespace, name, rowid) > (?3, ?4, ?5)
+		  ORDER BY namespace, name, rowid LIMIT ?6)
+		SELECT namespace, name, id, (SELECT COUNT(*) FROM page) FROM page
+		ORDER BY namespace DESC, name DESC, id DESC LIMIT 1`),
 
 	stmtLogDeleteObject: sqlstmt.OnWriter(`
 		INSERT INTO deletes (seq, api_version, kind, deleted_uid, at)
@@ -343,9 +351,9 @@ var statements = []sqlstmt.Statement{
 	stmtLogPruneEvents: sqlstmt.OnWriter(`
 		INSERT INTO deletes (seq, api_version, kind, deleted_uid, at)
 		SELECT ?, 'v1', 'Event', uid, ? FROM events WHERE updated_at < ?`),
-	stmtLogClearObjectsOfKind: sqlstmt.OnWriter(`
+	stmtLogDeleteObjects: sqlstmt.OnWriter(`
 		INSERT INTO deletes (seq, api_version, kind, deleted_uid, at)
-		SELECT ?, api_version, kind, uid, ? FROM objects WHERE api_version = ? AND kind = ?`),
+		SELECT ?, api_version, kind, uid, ? FROM objects WHERE uid IN (SELECT value FROM json_each(?))`),
 	stmtLogDeleteAllEvents: sqlstmt.OnWriter(`
 		INSERT INTO deletes (seq, api_version, kind, deleted_uid, at)
 		SELECT ?, 'v1', 'Event', uid, ? FROM events`),
@@ -427,20 +435,16 @@ var statements = []sqlstmt.Statement{
 		WITH c(v) AS MATERIALIZED (SELECT value FROM json_each(?2))
 		SELECT ?1, v ->> 'type', v ->> 'status', v ->> 'reason', v ->> 'transitioned_at' FROM c`),
 
-	stmtClearOwnerRefsOfKind:              sqlstmt.OnWriter(`DELETE FROM owner_refs WHERE child_uid IN ` + uidsOfKind),
-	stmtClearLabelsOfKind:                 sqlstmt.OnWriter(`DELETE FROM labels WHERE object_uid IN ` + uidsOfKind),
-	stmtClearContainersOfKind:             sqlstmt.OnWriter(`DELETE FROM containers WHERE pod_uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
-	stmtClearRefsOfKind:                   sqlstmt.OnWriter(`DELETE FROM refs WHERE object_uid IN ` + uidsOfKind),
-	stmtClearSelectorsOfKind:              sqlstmt.OnWriter(`DELETE FROM selectors WHERE object_uid IN ` + uidsOfKind),
-	stmtClearSelectorTermsOfKind:          sqlstmt.OnWriter(`DELETE FROM selector_terms WHERE object_uid IN ` + uidsOfKind),
-	stmtClearPhaseHistoryOfKind:           sqlstmt.OnWriter(`DELETE FROM phase_history WHERE object_uid IN ` + uidsOfKind),
-	stmtClearConditionsOfKind:             sqlstmt.OnWriter(`DELETE FROM conditions WHERE object_uid IN (SELECT uid FROM objects WHERE api_version = ? AND kind = ?)`),
-	stmtClearConditionHistoryOfKind:       sqlstmt.OnWriter(`DELETE FROM condition_history WHERE object_uid IN ` + uidsOfKind),
-	stmtClearContainerStatusHistoryOfKind: sqlstmt.OnWriter(`DELETE FROM container_status_history WHERE pod_uid IN ` + uidsOfKind),
-	stmtClearSpecChangesOfKind:            sqlstmt.OnWriter(`DELETE FROM spec_changes WHERE object_uid IN ` + uidsOfKind),
-	stmtClearObjectsOfKind:                sqlstmt.OnWriter(`DELETE FROM objects WHERE api_version = ? AND kind = ?`),
-	stmtClearDeletedObjectsOfKind:         sqlstmt.OnWriter(`DELETE FROM deleted_objects WHERE api_version = ? AND kind = ?`),
-	stmtDeleteKindCount:                   sqlstmt.OnWriter(`DELETE FROM kind_counts WHERE api_version = ? AND kind = ?`),
+	// Up to ?3 uids of the kind ?1, ?2 the cache holds a history or links for: its live
+	// objects' and its deleted ones'. On the writer, though a read: it picks the batch the
+	// same transaction deletes.
+	stmtSelectUIDsOfKind: sqlstmt.OnWriter(`
+		SELECT uid FROM objects WHERE api_version = ?1 AND kind = ?2
+		UNION ALL SELECT uid FROM deleted_objects WHERE api_version = ?1 AND kind = ?2
+		LIMIT ?3`),
+	stmtDeleteObjects:        sqlstmt.OnWriter(`DELETE FROM objects WHERE uid IN (SELECT value FROM json_each(?))`),
+	stmtDeleteDeletedObjects: sqlstmt.OnWriter(`DELETE FROM deleted_objects WHERE uid IN (SELECT value FROM json_each(?))`),
+	stmtDeleteKindCount:      sqlstmt.OnWriter(`DELETE FROM kind_counts WHERE api_version = ? AND kind = ?`),
 
 	stmtUpsertEvent: sqlstmt.OnWriter(`
 		INSERT INTO events (
@@ -704,12 +708,6 @@ const (
 		ORDER BY last_seen DESC, uid DESC
 		LIMIT ?3`
 )
-
-// uidsOfKind is every uid of the kind ?1, ?2 the cache holds a history or links for: its live
-// objects' and its deleted ones'.
-const uidsOfKind = `(
-	SELECT uid FROM objects WHERE api_version = ?1 AND kind = ?2
-	UNION ALL SELECT uid FROM deleted_objects WHERE api_version = ?1 AND kind = ?2)`
 
 // recordDeleted copies each object where selects into deleted_objects, ?1 its seq, ?2 its at
 // and ?3 its resourceVersion, before the path that deletes it runs. A top-level object keeps

@@ -150,6 +150,7 @@ One SQLite file per cache behind a refcounted `Manager`. → [ADR](../../../../d
   or creates its path until a `Clear`, `Remove` or open has waited its pools out: SQLite's close
   of a file's last connection deletes the WAL by path, which would be a fresh file's.
 - `ForgetCache` before `Manager.Remove`; `ForgetKind` before `Store.ClearKind`.
+- **A clear and a relist's prune commit a batch at a time**: a reader may see a kind part done. → [ADR](../../../../docs/adr/2026-12-01-clear-a-kind-and-prune-a-relist-a-batch-per-transaction.md).
 - Every delete logs to `deletes` first; readers apply deletes before writes. → [ADR](../../../../docs/adr/2026-08-30-write-positions-and-the-deletes-log.md).
 - Every statement is in `statements.go`, no `OnBoth`. → [ADR](../../../../docs/adr/2026-09-02-kubestore-sql-discipline.md).
 - **Every SQLite file is owner-only** (umask 0o077, `sqlitepool.OpenWriter` chmods). → [ADR](../../../../docs/adr/2026-09-02-windows-cache-files-rely-on-the-profile-acl.md).
@@ -158,8 +159,7 @@ One SQLite file per cache behind a refcounted `Manager`. → [ADR](../../../../d
 - **Every delete writes `deleted_objects` before the cascade**, and the object a history or link
   row names is in `objects` or `deleted_objects`. A deleted object keeps its history and its links
   (`historyTables`, `linkTables`) until that row goes; `cascadeTables` clears only what it is now.
-  A new side table joins one of the three lists and `ClearKind`, for the kind's live and deleted
-  objects. → [ADR](../../../../docs/adr/2026-11-30-keep-a-deleted-object-and-its-history-in-a-table-of-its-own.md).
+  A new side table joins one of the three lists. → [ADR](../../../../docs/adr/2026-11-30-keep-a-deleted-object-and-its-history-in-a-table-of-its-own.md).
 - **An event delete writes `deleted_events` before it removes the row**; both tables are keyed by
   `uid`, and a uid written again leaves `deleted_events`. → [ADR](../../../../docs/adr/2026-11-30-key-a-deleted-event-by-its-uid-and-search-events-with-like.md).
 - **A spec change is recorded before the object row is written**, since the diff reads the row the

@@ -235,3 +235,4 @@ What differs here:
 | 2026-11-30 | [Vacuum a cache file above a floor, and drain it in bites the janitor wakes itself for](2026-11-30-vacuum-a-cache-file-above-a-floor-and-drain-it-in-bites.md) | sidecar | Accepted |
 | 2026-11-30 | [Serve the Dashboard Overview from one sidecar read, over a stored pod status](2026-11-30-serve-the-dashboard-overview-from-one-sidecar-read.md) | cross-cutting | Accepted |
 | 2026-12-01 | [Judge the cache size limit on the pages in use](2026-12-01-judge-the-cache-size-limit-on-the-pages-in-use.md) | sidecar | Accepted |
+| 2026-12-01 | [Clear a kind and prune a relist a batch per transaction](2026-12-01-clear-a-kind-and-prune-a-relist-a-batch-per-transaction.md) | sidecar | Accepted |

@@ -20,6 +20,7 @@ import (
 	"go/token"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -40,6 +41,8 @@ func TestEveryStatementDeclaresWhatItDoes(t *testing.T) {
 	// Reads the writer runs inside its own transaction, each with its reason.
 	onWriter := map[stmtID]string{
 		stmtStoredBodyOfChangedSpec: "it must see the row the same transaction is about to replace",
+		stmtSelectUIDsOfKind:        "it picks the batch of rows the same transaction deletes",
+		stmtSelectSweepPage:         "it bounds the batch the same transaction records",
 	}
 
 	require.Len(t, statements, numStmts)
@@ -130,23 +133,33 @@ func TestTheSweepEvaluatesItsPredicateOnce(t *testing.T) {
 	}
 }
 
-// A clear finds the kind's deleted objects by deleted_objects_kind_seq. A scan would read every
-// leaf page of the table, which holds the deleted objects' kept bodies, once per statement.
-func TestAClearSearchesDeletedObjectsByKind(t *testing.T) {
+// A prune's page is read off objects_kind_ns_name alone, from where the page before it stopped,
+// and its batch searches that page alone: a relist that keeps every object examines a page per
+// transaction, not the whole kind in one.
+func TestAPruneBatchExaminesOnePageOfTheKindsIndex(t *testing.T) {
 	t.Parallel()
 
-	ids := []stmtID{stmtClearDeletedObjectsOfKind}
-	for id, st := range statements {
-		if strings.Contains(st.Text, uidsOfKind) {
-			ids = append(ids, stmtID(id))
-		}
-	}
-	require.Len(t, ids, 10)
+	s := newTestStore(t)
+	page := planDetails(t, db(t, s), statements[stmtSelectSweepPage].Text, "v1", "Pod", "prod", "api-0", int64(1), 800)
+	// The page's own steps, under MATERIALIZE page, come before the first read of it. A sort
+	// there would order the whole rest of the kind before the batch's first object.
+	inner := page[:slices.Index(page, "SCAN page")]
+	assert.Contains(t, inner, `SEARCH objects USING COVERING INDEX objects_kind_ns_name (api_version=? AND kind=? AND (namespace,name)>(?,?))`)
+	assert.NotContains(t, inner, "USE TEMP B-TREE FOR ORDER BY")
+	record := queryPlan(t, s, statements[stmtRecordSweptObjects].Text,
+		int64(1), int64(2), nil, "v1", "Pod", int64(3), "prod", "api-0", int64(1), "prod", "api-9", int64(9))
+	assert.Regexp(t, `SEARCH objects USING INDEX objects_kind_ns_name \(api_version=\? AND kind=\? AND \(namespace,name\)>\(\?,\?\) AND \(namespace,name\)<\(\?,\?\)\)`, record)
+}
+
+// A clear finds a batch of the kind's objects by an index on each table. A scan of
+// deleted_objects would read every leaf page of the table, which holds the deleted objects'
+// kept bodies, once per batch.
+func TestAClearFindsItsBatchByIndexes(t *testing.T) {
+	t.Parallel()
 
 	s := newTestStore(t)
-	for _, id := range ids {
-		plan := queryPlan(t, s, statements[id].Text, "v1", "Pod")
-		assert.Regexp(t, `SEARCH deleted_objects USING INDEX deleted_objects_kind_seq \(api_version=\? AND kind=\?\)`, plan, id)
-		assert.NotRegexp(t, `SCAN deleted_objects\b`, plan, id)
-	}
+	plan := queryPlan(t, s, statements[stmtSelectUIDsOfKind].Text, "v1", "Pod", 300)
+	assert.Regexp(t, `SEARCH objects USING (COVERING )?INDEX objects_kind_\w+ \(api_version=\? AND kind=\?\)`, plan)
+	assert.Regexp(t, `SEARCH deleted_objects USING (COVERING )?INDEX deleted_objects_kind_seq \(api_version=\? AND kind=\?\)`, plan)
+	assert.NotRegexp(t, `SCAN (deleted_)?objects\b`, plan)
 }
