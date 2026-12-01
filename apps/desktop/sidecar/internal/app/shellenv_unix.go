@@ -21,10 +21,11 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/loginshell"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/envvars"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools/bash"
 )
 
 // shellEnvReader is the import's read of the login shell's environment,
-// through shellStart. nil with no sandbox, where the shell would run
+// through loginshell.Confined. nil with no sandbox, where the shell would run
 // unconfined. Its error names no value (shellEnvErr).
 func shellEnvReader(sb sandboxer, kubetailDirs []string, tmpDir string) func(context.Context) (map[string]string, error) {
 	return shellEnvReaderUsing(sb, kubetailDirs, tmpDir, loginshell.Environ)
@@ -39,7 +40,7 @@ func shellEnvReaderUsing(sb sandboxer, kubetailDirs []string, tmpDir string, env
 	return func(ctx context.Context) (map[string]string, error) {
 		ctx, cancel := context.WithTimeout(ctx, loginshell.DefaultTimeout)
 		defer cancel()
-		start, err := shellStart(ctx, sb, kubetailDirs, tmpDir)
+		start, err := loginshell.Confined(ctx, sb, kubetailDirs, bash.TempDir(tmpDir))
 		if err != nil {
 			return nil, err
 		}

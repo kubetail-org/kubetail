@@ -28,8 +28,8 @@ sandboxed command can print it, and the model can read it unless `safe.Redact` k
   (`RunLoginShell`), so no test runs its developer's shell. A home it cannot resolve to an
   absolute path, or a denied-always list it cannot build before the deadline, starts no shell:
   either would leave the home's own denials out, and the launch's read and Refresh PATH's
-  refuse alike (`shellStart`: `TestShellStartNeedsAHome`,
-  `TestShellStartGivesUpOnAStalledDenyList`, `TestTheShellImportNeedsAStart`,
+  refuse alike (`loginshell.Confined`: `TestConfinedNeedsAHome`,
+  `TestConfinedGivesUpOnAStalledDenyList`, `TestTheShellImportNeedsAStart`,
   `TestTheLaunchNeedsAStart`, `TestRefreshPathNeedsAStart`). With no sandbox it does not run: on
   Linux and macOS without one, and on Windows, the query and the mutation are refused in the
   user's words (`TestTheShellImportNeedsASandbox`, `TestAnImportIsRefusedWithoutAShell`). Nushell

@@ -705,10 +705,10 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-92
 
-- **Where:** `sidecar/internal/run/loginshell/environ.go`, `sidecar/internal/app/shellenv_unix.go`, `sidecar/internal/app/shellstart_unix.go`, `sidecar/internal/services/envvars/service.go`, `src/lib/env-vars.tsx`, `src/lib/graphql/uncached-query.ts`
+- **Where:** `sidecar/internal/run/loginshell/environ.go`, `sidecar/internal/app/shellenv_unix.go`, `sidecar/internal/run/loginshell/sandboxed.go`, `sidecar/internal/services/envvars/service.go`, `src/lib/env-vars.tsx`, `src/lib/graphql/uncached-query.ts`
 - **Records:** [variables imported from the login shell](../security/2026-12-01-variables-imported-from-the-login-shell.md)
 - `TestTheShellImportReadsInTheSandbox`, `TestTheShellImportNeedsASandbox` — the read runs in the sandbox, and not without one.
-- `TestTheShellImportNeedsAStart`, `TestShellStartNeedsAHome`, `TestShellStartGivesUpOnAStalledDenyList` — nor without the home's own denials, nor past its deadline while the deny list's read is stalled.
+- `TestTheShellImportNeedsAStart`, `TestConfinedNeedsAHome`, `TestConfinedGivesUpOnAStalledDenyList` — nor without the home's own denials, nor past its deadline while the deny list's read is stalled.
 - `TestAStalledShellLookupHoldsItsSlot` — a stalled lookup of the shell keeps its slot until it returns, and no lookup starts past the bound.
 - `TestAnImportedNameTheScopeHoldsKeepsItsValue` — a held name keeps its value.
 - `TestNoVariableListCarriesAValue`, `TestAShellCandidateIsANameAlone` — no list of variables carries a value; `TestEnvVarMutationsAnswerTheirScopesList` and `TestEnvVarImportAnswersEveryClustersList` read one at a time through `envVarValueGet` and `envVarShellValueGet`.

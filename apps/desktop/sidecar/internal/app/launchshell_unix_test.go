@@ -104,7 +104,7 @@ func TestTheLaunchResolutionRunsInTheSandbox(t *testing.T) {
 	require.Zero(t, p.Network)
 }
 
-// A Start shellStart refuses starts no shell at launch, and is its fault.
+// A Start loginshell.Confined refuses starts no shell at launch, and is its fault.
 func TestTheLaunchNeedsAStart(t *testing.T) {
 	// It sets HOME, process state, so it stays serial.
 	t.Setenv("HOME", "")

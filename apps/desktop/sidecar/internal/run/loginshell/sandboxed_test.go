@@ -116,6 +116,86 @@ func (f *fakeCommander) Command(ctx context.Context, r sandbox.Run) (*exec.Cmd, 
 	return cmd, nil
 }
 
+// neverCommander is a fakeCommander whose Never list is never.
+type neverCommander struct {
+	fakeCommander
+	never []string
+}
+
+func (n *neverCommander) Never(string) []string { return n.never }
+
+// stallingCommander's Never is a stalled mount: it closes started, then
+// blocks until release closes.
+type stallingCommander struct {
+	fakeCommander
+	started, release chan struct{}
+}
+
+func (s *stallingCommander) Never(string) []string {
+	close(s.started)
+	<-s.release
+	return nil
+}
+
+// The Start shuts the denied-always list and Kubetail's directories.
+func TestConfinedShutsTheNeverList(t *testing.T) {
+	t.Parallel()
+
+	sb := &neverCommander{fakeCommander: fakeCommander{err: errors.New("refused")}, never: []string{"/never"}}
+	kubetailDirs := []string{t.TempDir()}
+	start, err := Confined(t.Context(), sb, kubetailDirs, tempDirIn(t.TempDir()))
+	require.NoError(t, err)
+
+	_, _, err = start(t.Context(), "/bin/sh", nil, nil)
+	require.Error(t, err)
+	require.Len(t, sb.runs, 1)
+	assert.Equal(t, []string{"/never"}, sb.runs[0].Policy.Always.Deny)
+	assert.Equal(t, kubetailDirs, sb.runs[0].Policy.Always.Kubetail)
+}
+
+// A denied-always list that does not come before the deadline is no Start.
+func TestConfinedGivesUpOnAStalledDenyList(t *testing.T) {
+	t.Parallel()
+
+	sb := &stallingCommander{started: make(chan struct{}), release: make(chan struct{})}
+	t.Cleanup(func() { close(sb.release) })
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	type answer struct {
+		start Start
+		err   error
+	}
+	answered := make(chan answer, 1)
+	go func() {
+		start, err := Confined(ctx, sb, nil, tempDirIn(t.TempDir()))
+		answered <- answer{start, err}
+	}()
+	// The deadline passes while Never is stalled, which it stays until cleanup.
+	testutil.Wait(t, sb.started, "the deny list's read")
+	cancel()
+	a := testutil.Recv(t, answered, "Confined's answer while Never is stalled")
+	require.Nil(t, a.start)
+	require.ErrorIs(t, a.err, errShellTimeout)
+}
+
+// A home that does not resolve is no Start: the denied-always list would lack
+// the home's own denials.
+func TestConfinedNeedsAHome(t *testing.T) {
+	for _, home := range []string{"", "relative"} {
+		t.Run(home, func(t *testing.T) {
+			// It sets HOME, process state, so it stays serial.
+			t.Setenv("HOME", home)
+			sb := &neverCommander{}
+
+			start, err := Confined(t.Context(), sb, nil, tempDirIn(t.TempDir()))
+			require.Nil(t, start)
+			require.ErrorIs(t, err, errNoHome)
+			assert.Empty(t, sb.runs)
+		})
+	}
+}
+
 // launchMarker launches a shell through start that leaves a file behind when
 // it runs, and answers the fault and whether the file is there.
 func launchMarker(t *testing.T, ctx context.Context, start Start) (*Fault, bool) {
