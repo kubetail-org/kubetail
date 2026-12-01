@@ -13,12 +13,14 @@
 // limitations under the License.
 
 // Package sqlitemigratetest is what a store's tests use to pin its shipped formats: it
-// makes a database look written by a newer build and checksums a migration set.
+// makes a database look written by a newer build, checksums a migration set and lists
+// the tables that are not STRICT.
 // Test-only, imported by no production code.
 package sqlitemigratetest
 
 import (
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"io/fs"
 	"path"
@@ -60,4 +62,23 @@ func Checksums(t testing.TB, fsys fs.FS, dir string) map[string]string {
 		sums[path.Base(name)] = hex.EncodeToString(sum[:])
 	}
 	return sums
+}
+
+// TablesNotStrict answers the name of each table in db's main schema that is not STRICT,
+// SQLite's own tables aside.
+func TablesNotStrict(t testing.TB, db *sql.DB) []string {
+	t.Helper()
+	rows, err := db.Query(`SELECT name FROM pragma_table_list
+		WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite_%' AND strict = 0
+		ORDER BY name`)
+	require.NoError(t, err)
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var name string
+		require.NoError(t, rows.Scan(&name))
+		names = append(names, name)
+	}
+	require.NoError(t, rows.Err())
+	return names
 }

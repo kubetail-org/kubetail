@@ -521,6 +521,14 @@ func TestAShippedMigrationIsNeverEdited(t *testing.T) {
 	assert.Equal(t, shippedMigrations, sqlitemigratetest.Checksums(t, migrationsFS, "migrations"))
 }
 
+func TestEveryTableIsStrict(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "app.db"), 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+
+	assert.Empty(t, sqlitemigratetest.TablesNotStrict(t, db.Write.DB))
+}
+
 // oauth_connections holds one row per provider, and a row's name is NULL until a
 // sign-in writes it.
 func TestTheOAuthConnectionsHoldOneRowPerProvider(t *testing.T) {
