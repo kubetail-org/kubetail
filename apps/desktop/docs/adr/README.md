@@ -136,7 +136,7 @@ What differs here:
 | 2026-10-17 | [Reclaim a gone sidecar's run directories by its lock, not its pid](2026-10-17-a-run-directory-is-reclaimed-by-its-sidecars-lock.md) | sidecar | Accepted |
 | 2026-10-17 | [Give a sandboxed run a kubeconfig whose server is fixed and whose proxy holds the token](2026-10-17-a-sandboxed-kubeconfig-names-a-fixed-server.md) | sidecar | Accepted |
 | 2026-10-17 | [Refuse a send the chat cannot fit, from the provider's own count](2026-10-17-a-send-the-chat-cannot-fit-is-refused-from-the-providers-count.md) | sidecar | Accepted |
-| 2026-10-17 | [Ollama is local, and OLLAMA_HOST says where](2026-10-17-ollama-is-local-and-ollama-host-says-where.md) | sidecar | Accepted |
+| 2026-10-17 | [Ollama is local, and OLLAMA_HOST says where](2026-10-17-ollama-is-local-and-ollama-host-says-where.md) | sidecar | Superseded by [keep-ollama-off-until-the-user-turns-it-on](2026-12-01-keep-ollama-off-until-the-user-turns-it-on.md) |
 | 2026-10-17 | [The cluster proxy reads a request as the API server will](2026-10-17-the-cluster-proxy-reads-a-request-as-the-api-server-does.md) | sidecar | Accepted |
 | 2026-10-17 | [Read the login shell's answer by markers, from a session of its own](2026-10-17-the-login-shell-is-read-by-markers-in-a-session-of-its-own.md) | sidecar | Accepted |
 | 2026-10-17 | [Mark the prompt cache for an hour, and only where a provider needs marks](2026-10-17-the-messages-wire-caches-the-prompt-for-an-hour.md) | sidecar | Accepted |
@@ -238,3 +238,4 @@ What differs here:
 | 2026-12-01 | [Clear a kind and prune a relist a batch per transaction](2026-12-01-clear-a-kind-and-prune-a-relist-a-batch-per-transaction.md) | sidecar | Accepted |
 | 2026-12-01 | [Judge each object's status in the sidecar, with one set of verdicts for every kind](2026-12-01-judge-each-objects-status-in-the-sidecar.md) | cross-cutting | Accepted |
 | 2026-12-01 | [Show each object's status in KubeQuery's objects view](2026-12-01-show-each-objects-status-in-kubequerys-objects-view.md) | sidecar | Accepted |
+| 2026-12-01 | [Keep Ollama off until the user turns it on, and dial it where OLLAMA_HOST says](2026-12-01-keep-ollama-off-until-the-user-turns-it-on.md) | sidecar | Accepted |

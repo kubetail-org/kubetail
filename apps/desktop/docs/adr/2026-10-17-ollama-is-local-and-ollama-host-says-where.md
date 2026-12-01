@@ -2,7 +2,7 @@
 title: Ollama is local, and OLLAMA_HOST says where
 date: 2026-10-17
 scope: sidecar
-status: Accepted
+status: Superseded by [keep-ollama-off-until-the-user-turns-it-on](2026-12-01-keep-ollama-off-until-the-user-turns-it-on.md)
 ---
 
 # Ollama is local, and OLLAMA_HOST says where
