@@ -122,8 +122,8 @@ func TestSweepLeavesAFreelistUnderAnEighthOfTheFile(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
-	fillDeletesAt(t, store, 0, 60000, time.Now())
 	fillDeletes(t, store, 6000)
+	fillDeletesAt(t, store, 6000, 60000, time.Now())
 	f := openFileOf(t, store)
 	trimDeletesLog(context.Background(), f, Retention{DeletesTTL: time.Hour})
 	before := freelist(t, store)
@@ -752,12 +752,12 @@ func TestSweepCutsTheLogBackAfterALargeTransaction(t *testing.T) {
 	// Two transactions past the limit, so the log the second leaves is smaller than the
 	// file. Each commit's auto-checkpoint moves the whole log into the database, and nothing
 	// writes after the second.
-	for range 2 {
+	for seq := range 2 {
 		_, err := f.db.ExecContext(ctx, `
-			WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < ?)
+			WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < ?2)
 			INSERT INTO deletes(seq, api_version, kind, deleted_uid, at)
-			SELECT i, 'v1', 'Pod', hex(zeroblob(1000)) || i, 0 FROM n`,
-			2*sqlitepool.JournalSizeLimit/2000)
+			SELECT ?1, 'v1', 'Pod', hex(zeroblob(1000)) || i, 0 FROM n`,
+			seq, 2*sqlitepool.JournalSizeLimit/2000)
 		require.NoError(t, err)
 	}
 	usage, err := statDiskUsage(f.path)

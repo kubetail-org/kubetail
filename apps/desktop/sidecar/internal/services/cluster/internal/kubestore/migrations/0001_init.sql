@@ -487,14 +487,19 @@ CREATE INDEX deleted_objects_kind_seq     ON deleted_objects(api_version, kind, 
 --
 -- The janitor trims by age and records how far per kind, its trimmed_through, so
 -- a cursor at or below it can no longer be trusted to have seen every delete above it.
+--
+-- WITHOUT ROWID, keyed in the order a reader takes it: a cursor read is a range of the
+-- key with the uid in it, and the trim's GROUP BY scans in key order. A uid is logged at
+-- most once per kind and position, since each write transaction logs one kind off one
+-- uid-keyed table.
 CREATE TABLE deletes (
     seq          INTEGER NOT NULL,
     api_version  TEXT NOT NULL,
     kind         TEXT NOT NULL,
     deleted_uid  TEXT NOT NULL,
-    at           INTEGER NOT NULL
-) STRICT;
-CREATE INDEX deletes_kind_seq ON deletes(api_version, kind, seq);
+    at           INTEGER NOT NULL,
+    PRIMARY KEY (api_version, kind, seq, deleted_uid)
+) STRICT, WITHOUT ROWID;
 
 -- kind_catalog: the kinds this cache holds, built-ins and CRDs. Each kind's sync
 -- registers its row when its worker starts and removes it when the kind stops

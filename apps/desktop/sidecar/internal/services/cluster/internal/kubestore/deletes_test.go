@@ -225,6 +225,27 @@ func TestAnObjectThatChangesKindLogsADeleteUnderTheKindItLeft(t *testing.T) {
 	assert.Equal(t, entries[0].Seq, writeSeq(t, s, "uid-1"), "the row's new position is the departure's")
 }
 
+// One transaction logs one kind off one uid-keyed table, so a uid is logged at most once at
+// a position: a page that carries a uid twice moves it out of its old kind once, and the
+// second write is a write within the new kind.
+func TestAPageCarryingAUIDTwiceLogsItsDepartureOnce(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	renamed := Kind{APIVersion: "v1beta1", Kind: "Pod", Resource: "pods"}
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, pod("uid-1", "api-0", "42")))
+
+	r := beginReplace(t, s, renamed)
+	require.NoError(t, r.WritePage(ctx, []*unstructured.Unstructured{
+		pod("uid-1", "api-0", "42"), pod("uid-1", "api-0", "43"),
+	}))
+
+	entries := loggedDeletes(t, s)
+	require.Len(t, entries, 1)
+	assert.Equal(t, deleteEntry{Seq: entries[0].Seq, APIVersion: "v1", Kind: "Pod", UID: "uid-1"}, entries[0])
+}
+
 // A trimmedThrough that will not parse is not a fresh file. It is there because entries
 // went, so answering 0 would tell a reader every cursor it holds is still valid — the missed
 // delete the whole log exists to prevent. An error sends it down its own recovery path.
