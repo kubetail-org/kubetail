@@ -19,7 +19,6 @@
 import { Collapsible } from '@base-ui/react/collapsible';
 import { Button } from '@kubetail/ui/elements/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@kubetail/ui/elements/select';
-import { Switch } from '@kubetail/ui/elements/switch';
 import { ChevronRight } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 
@@ -28,6 +27,7 @@ import { FolderGrantForm } from '@/components/settings/folder-grant-form';
 import { isMacOS } from '@/lib/platform';
 import { type SandboxFolder, useSandboxFolders } from '@/lib/sandbox-folders';
 import type { SandboxPath } from '@/lib/sandbox-path';
+import { useSandboxReads } from '@/lib/sandbox-reads';
 
 import { FolderRow } from './folder-row';
 import { Group, InfoPopover } from './group';
@@ -44,22 +44,18 @@ function guardedByMacOS(path: string, home: string | undefined): boolean {
   );
 }
 
-// Placeholder: awaits a query of the toolchain, shell and system read paths the policy opens.
-const TOOL_FOLDERS = [
-  { path: '~/.local/bin', on: true },
-  { path: '~/.krew', on: true },
-  { path: '~/.asdf', on: true },
-  { path: '~/google-cloud-sdk', on: false },
-];
-const SHELL_FOLDERS = ['/opt/homebrew', '/opt/homebrew/Cellar/zsh/5.9'];
-const SYSTEM_FOLDERS = ['/bin', '/sbin', '/usr/bin', '/usr/sbin', '/usr/lib', '/usr/share', '/etc', '/dev'];
-
 export function SandboxFolderGroups({ path }: { path: SandboxPath }) {
   const { always, never, closed, wide, revoking, revokeError, grant, revoke } = useSandboxFolders();
+  // A watch apart, so a stalled mount that fails it leaves the grants drawn.
+  const reads = useSandboxReads();
   const [adding, setAdding] = useState(false);
   const home = wide?.[0];
   // The folders a command reads through the PATH; the PATH card edits it.
-  const searched = path.folders?.filter((folder) => folder.searched) ?? [];
+  const searched = path.folders?.filter((folder) => folder.searched);
+  // One row per folder a toolchain location looks in, read or not.
+  const toolFolders = reads?.tools.flatMap(({ name, folders, read }) =>
+    folders.map((dir) => ({ name, dir, isRead: read.includes(dir) })),
+  );
 
   return (
     <Group
@@ -81,7 +77,7 @@ export function SandboxFolderGroups({ path }: { path: SandboxPath }) {
         />
       )}
       <div className="divide-y overflow-hidden rounded-lg border">
-        <FolderGroup label="Custom" count={always?.length ?? 0} footer={revokeError}>
+        <FolderGroup label="Custom" count={always?.length} footer={revokeError}>
           {always?.map((folder) => (
             <GrantedFolder
               key={folder.id}
@@ -93,26 +89,32 @@ export function SandboxFolderGroups({ path }: { path: SandboxPath }) {
             />
           ))}
         </FolderGroup>
-        <FolderGroup label="PATH" count={searched.length} readOnly>
-          {searched.map((folder) => (
+        <FolderGroup label="PATH" count={searched?.length} readOnly>
+          {searched?.map((folder) => (
             // No two searched folders share the folder they lead to.
             <FolderRow key={folder.target ?? folder.path} dir={folder.target ?? folder.path}>
               {folder.shared && <p className="text-muted-foreground">shared with its group</p>}
             </FolderRow>
           ))}
         </FolderGroup>
-        <FolderGroup label="Tools" count={TOOL_FOLDERS.length} readOnly placeholder>
-          {TOOL_FOLDERS.map(({ path: dir, on }) => (
-            <FolderRow key={dir} dir={dir} muted={!on} control={<Switch aria-label={dir} checked={on} disabled />} />
+        <FolderGroup label="Tools" count={toolFolders?.length} readOnly>
+          {toolFolders?.map(({ name, dir, isRead }) => (
+            // No two locations look in the same folder.
+            <FolderRow key={dir} dir={dir} muted={!isRead}>
+              <p className="text-muted-foreground" data-testid="tool">
+                <VisibleText text={name} />
+                {` · ${isRead ? 'read' : 'not found or closed'}`}
+              </p>
+            </FolderRow>
           ))}
         </FolderGroup>
-        <FolderGroup label="Shell" count={SHELL_FOLDERS.length} readOnly placeholder>
-          {SHELL_FOLDERS.map((dir) => (
+        <FolderGroup label="Shell" count={reads?.shell.length} readOnly>
+          {reads?.shell.map((dir) => (
             <FolderRow key={dir} dir={dir} />
           ))}
         </FolderGroup>
-        <FolderGroup label="System" count={SYSTEM_FOLDERS.length} readOnly placeholder defaultOpen={false}>
-          {SYSTEM_FOLDERS.map((dir) => (
+        <FolderGroup label="System" count={reads?.system.length} readOnly defaultOpen={false}>
+          {reads?.system.map((dir) => (
             <FolderRow key={dir} dir={dir} />
           ))}
         </FolderGroup>
@@ -153,15 +155,14 @@ function FolderGroup({
   label,
   count,
   readOnly = false,
-  placeholder = false,
   defaultOpen = true,
   footer,
   children,
 }: {
   label: string;
-  count: number;
+  /** Undefined until the sidecar has answered, and while the watch reconnects. */
+  count: number | undefined;
   readOnly?: boolean;
-  placeholder?: boolean;
   defaultOpen?: boolean;
   footer?: string | null;
   children: ReactNode;
@@ -171,9 +172,8 @@ function FolderGroup({
       <div className="flex items-center gap-2 bg-muted px-4 py-1.5 text-xs text-muted-foreground">
         <Collapsible.Trigger className="group flex flex-1 items-center gap-1.5 outline-none focus-visible:underline">
           <ChevronRight className="size-3.5 transition-transform group-data-panel-open:rotate-90" aria-hidden />
-          {`${label} · ${count}`}
+          {count === undefined ? label : `${label} · ${count}`}
         </Collapsible.Trigger>
-        {placeholder && <span>Coming soon</span>}
         {readOnly && <span>Read only</span>}
       </div>
       <Collapsible.Panel>

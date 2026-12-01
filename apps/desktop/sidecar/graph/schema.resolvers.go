@@ -1375,8 +1375,8 @@ func (r *subscriptionResolver) SandboxExecutablesStateWatch(ctx context.Context)
 // folders, read once, then again on each save of the PATH or read of the
 // shell, each write of the always grants and each change to the chat's grants.
 // No change notification sends anything on subscribe, so the first frame is read
-// before any. With no chat, nothing notifies of the grants. A read that fails ends the watch
-// with its reason, so the client reconnects and reads again.
+// before any. With no chat, nothing notifies of the grants. A read that fails
+// ends the watch with its reason, so the client reconnects and reads again.
 func (r *subscriptionResolver) SandboxFoldersStateWatch(ctx context.Context, chatID *apimeta.ChatID) (<-chan *model.SandboxFolders, error) {
 	chat := valueOf(chatID)
 	// Subscribed before the first read, so a write between the two is not
@@ -1412,6 +1412,45 @@ func (r *subscriptionResolver) SandboxFoldersStateWatch(ctx context.Context, cha
 					return
 				}
 			case _, ok := <-grantsC:
+				if !ok { // coverage:ignore only the database closing under a subscriber
+					return
+				}
+			}
+		}
+	}()
+	return out, nil
+}
+
+// SandboxReadsStateWatch is the resolver for the sandboxReadsStateWatch field:
+// what every run reads, read once, then again on each save of the PATH or read
+// of the shell, which retakes the zones. It is a watch apart from the folders
+// so a stalled mount, which fails it, never hides the grants. A read that
+// fails ends the watch with its reason, so the client reconnects and reads
+// again.
+func (r *subscriptionResolver) SandboxReadsStateWatch(ctx context.Context) (<-chan *model.SandboxReads, error) {
+	// Subscribed before the first read, so a write between the two is not
+	// missed.
+	path := r.Settings.ListenForSandboxPathChanges()
+	out := make(chan *model.SandboxReads)
+	go func() {
+		defer close(out)
+		defer path.Close()
+		pathC := path.Chan()
+		for {
+			reads, err := r.sandboxReads(ctx)
+			if err != nil {
+				recordSubscriptionFailure(ctx, fmt.Errorf("read what every sandboxed run reads: %w", err))
+				return
+			}
+			select {
+			case out <- reads:
+			case <-ctx.Done(): // coverage:ignore only the subscriber leaving while a value is in flight
+				return
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case _, ok := <-pathC:
 				if !ok { // coverage:ignore only the database closing under a subscriber
 					return
 				}

@@ -31,14 +31,15 @@ import (
 
 // Zones is what a PATH folder and a folder grant are judged by: Never, the
 // paths no rule opens; Open, what every run reads, whose Read paths are the
-// open folders and whose Deny paths close what lies under them again; Home,
-// which with its app-data folders no PATH folder may be or hold; NoWrite,
-// what something outside the sandbox runs, which no grant may write; and
-// Links, the links Kubetail followed to its folders, whose parents no grant may
-// write.
+// open folders and whose Deny paths close what lies under them again; Reads,
+// Open's Read paths in the groups Settings draws; Home, which with its
+// app-data folders no PATH folder may be or hold; NoWrite, what something
+// outside the sandbox runs, which no grant may write; and Links, the links
+// Kubetail followed to its folders, whose parents no grant may write.
 type Zones struct {
 	Never   []string
 	Open    sandbox.FilePolicy
+	Reads   sandbox.Reads
 	Home    string
 	NoWrite []string
 	Links   []realpath.Link
@@ -62,6 +63,9 @@ type Service struct {
 	// snapMu guards snap, the zones as the folder checks read them.
 	snapMu sync.Mutex
 	snap   *snapshot
+	// scanMu guards scan, the read of the zones in flight, nil when none is.
+	scanMu sync.Mutex
+	scan   *zonesScan
 	// checkFolder is the package's checkFolder, or a test's stand-in.
 	checkFolder func(path string, write bool, z zones, pathNoWrite []string, stored bool) error
 	// writing holds one write of the shell's PATH at a time.
@@ -111,7 +115,7 @@ func (s *Service) SetShellPath(ctx context.Context, dirs []string) (changed bool
 	case <-ctx.Done():
 		return false, ctx.Err()
 	}
-	snap, ok := readWithin(ctx, s.diskTimeout, func() *snapshot { return takeSnapshot(s.zones()) })
+	snap, ok := s.scanZones(ctx)
 	if !ok {
 		return false, ctx.Err()
 	}

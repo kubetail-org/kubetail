@@ -16,6 +16,7 @@ package settings
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -193,6 +194,50 @@ func readWithin[T any](ctx context.Context, bound time.Duration, read func() T) 
 	}
 }
 
+// zonesScan is one read of the zones, shared by every caller that asks while
+// it runs. snap is set before done closes.
+type zonesScan struct {
+	started time.Time
+	done    chan struct{}
+	snap    *snapshot
+}
+
+// scanZones reads the zones and takes a snapshot of them, joining the read in
+// flight when there is one, or false when ctx or diskTimeout ends first. A
+// stat on a dead network mount blocks in a syscall no context reaches, so
+// every caller that times out and asks again joins the one stuck read rather
+// than strand another goroutine beside it, and one that finds it past the
+// bound already fails at once. A read that starts after one ends reads the
+// disk afresh.
+func (s *Service) scanZones(ctx context.Context) (*snapshot, bool) {
+	s.scanMu.Lock()
+	scan := s.scan
+	if scan != nil && time.Since(scan.started) > s.diskTimeout {
+		s.scanMu.Unlock()
+		return nil, false
+	}
+	if scan == nil {
+		scan = &zonesScan{started: time.Now(), done: make(chan struct{})}
+		s.scan = scan
+		go func() {
+			scan.snap = takeSnapshot(s.zones())
+			s.scanMu.Lock()
+			s.scan = nil
+			s.scanMu.Unlock()
+			close(scan.done)
+		}()
+	}
+	s.scanMu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, s.diskTimeout)
+	defer cancel()
+	select {
+	case <-scan.done:
+		return scan.snap, true
+	case <-ctx.Done():
+		return nil, false
+	}
+}
+
 // currentSnapshot is the snapshot, taken on its first use when no read of the
 // shell has taken one: zones reads the disk, so it is bounded. Nil when ctx
 // or the bound ends first, or on a machine with no sandbox.
@@ -203,9 +248,23 @@ func (s *Service) currentSnapshot(ctx context.Context) *snapshot {
 	s.snapMu.Lock()
 	defer s.snapMu.Unlock()
 	if s.snap == nil {
-		s.snap, _ = readWithin(ctx, s.diskTimeout, func() *snapshot { return takeSnapshot(s.zones()) })
+		s.snap, _ = s.scanZones(ctx)
 	}
 	return s.snap
+}
+
+// errZonesTimeout is a read of the zones for Settings that ran past the bound.
+var errZonesTimeout = errors.New("settings: the sandbox's folders were not read in time")
+
+// drawnSnapshot is the snapshot Settings draws: nil on a machine with no
+// sandbox, and errZonesTimeout when taking it runs past the bound, so no one
+// draws an unread list as an empty one.
+func (s *Service) drawnSnapshot(ctx context.Context) (*snapshot, error) {
+	snap := s.currentSnapshot(ctx)
+	if snap == nil && s.zones != nil {
+		return nil, errZonesTimeout
+	}
+	return snap, nil
 }
 
 var (
@@ -269,36 +328,50 @@ func (s *Service) Hidden() (never, closed []string) {
 
 // NeverReadable is the denied-always list with Kubetail's directories, as
 // Settings draws it; nil on a machine with no sandbox.
-func (s *Service) NeverReadable(ctx context.Context) []string {
-	snap := s.currentSnapshot(ctx)
+func (s *Service) NeverReadable(ctx context.Context) ([]string, error) {
+	snap, err := s.drawnSnapshot(ctx)
 	if snap == nil {
-		return nil
+		return nil, err
 	}
-	return snap.zones.Never
+	return snap.zones.Never, nil
 }
 
 // ClosedFolders is the closed folders, as Settings draws them: none can be
 // granted, a folder inside one can. Nil on a machine with no sandbox.
-func (s *Service) ClosedFolders(ctx context.Context) []string {
-	snap := s.currentSnapshot(ctx)
+func (s *Service) ClosedFolders(ctx context.Context) ([]string, error) {
+	snap, err := s.drawnSnapshot(ctx)
 	if snap == nil {
-		return nil
+		return nil, err
 	}
-	return snap.zones.Open.Deny
+	return snap.zones.Open.Deny, nil
+}
+
+// SystemReads is what every run reads, in the groups Settings draws. Each run
+// reads its zones afresh, so this does too rather than read the snapshot: a
+// toolchain installed since shows as read. The zero Reads on a machine with
+// no sandbox; errZonesTimeout when the zones run past the bound.
+func (s *Service) SystemReads(ctx context.Context) (sandbox.Reads, error) {
+	if s.zones == nil {
+		return sandbox.Reads{}, nil
+	}
+	snap, ok := s.scanZones(ctx)
+	if !ok {
+		return sandbox.Reads{}, errZonesTimeout
+	}
+	return snap.zones.Reads, nil
 }
 
 // WideFolders is the folders a read grant of which reads more than a project:
 // the home and each folder over it, canonical, and the platform's own
-// (wideDirs). Nil on a machine with no sandbox, and when the zones' snapshot
-// runs past the bound.
-func (s *Service) WideFolders(ctx context.Context) []string {
-	snap := s.currentSnapshot(ctx)
+// (wideDirs). Nil on a machine with no sandbox or no home.
+func (s *Service) WideFolders(ctx context.Context) ([]string, error) {
+	snap, err := s.drawnSnapshot(ctx)
 	if snap == nil || snap.home == "" {
-		return nil
+		return nil, err
 	}
 	var wide []string
 	for dir := snap.home; dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
 		wide = append(wide, dir)
 	}
-	return append(wide, wideDirs...)
+	return append(wide, wideDirs...), nil
 }

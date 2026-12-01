@@ -15,10 +15,13 @@
 package sandbox
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
 )
@@ -104,4 +107,28 @@ func TestTheToolchainIsUnderTheHome(t *testing.T) {
 			assert.Regexp(t, `/bin$`, sharedLists.Toolchain[i].Read[0])
 		}
 	}
+}
+
+// A folder inside Kubetail's directories is not shown as read, since a run
+// cannot read it; its location keeps the folder it looks in.
+func TestReadsOutsideDropsTheFoldersInsideKubetailsDirectories(t *testing.T) {
+	t.Parallel()
+
+	root := realpath.Resolved(t.TempDir())
+	data, other := filepath.Join(root, "data"), filepath.Join(root, "other")
+	inside := filepath.Join(data, "tools")
+	for _, dir := range []string{inside, other} {
+		require.NoError(t, os.MkdirAll(dir, 0o755))
+	}
+	reads := Reads{
+		System: []string{other, data},
+		Tools:  []ToolReads{{Name: "asdf", Folders: []string{inside}, Read: []string{inside}}},
+		Shell:  []string{inside, other},
+	}
+
+	assert.Equal(t, Reads{
+		System: []string{other},
+		Tools:  []ToolReads{{Name: "asdf", Folders: []string{inside}, Read: []string{}}},
+		Shell:  []string{other},
+	}, reads.Outside(data))
 }

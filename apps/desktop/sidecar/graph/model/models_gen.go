@@ -370,12 +370,12 @@ type SandboxFolders struct {
 	Always []*SandboxFolder `json:"always"`
 	// The chat's own grants, for their refused reasons; empty when no chat was named.
 	Chat []*SandboxFolder `json:"chat"`
-	// The denied-always list for this machine, with ~ expanded, read-only.
-	Never []string `json:"never"`
-	// The closed folders for this machine, with ~ expanded: each is refused whole, and a folder inside one can be granted.
-	Closed []string `json:"closed"`
-	// The folders a read grant of which draws the wide warning, resolved: the home, each folder over it, and /Volumes on macOS.
-	Wide []string `json:"wide"`
+	// The denied-always list for this machine, with ~ expanded, read-only. Null when the sandbox's folders could not be read in time, as `closed` and `wide` are.
+	Never []string `json:"never,omitempty"`
+	// The closed folders for this machine, with ~ expanded: each is refused whole, and a folder inside one can be granted. Null when unknown, as `never` is.
+	Closed []string `json:"closed,omitempty"`
+	// The folders a read grant of which draws the wide warning, resolved: the home, each folder over it, and /Volumes on macOS. Null when unknown, as `never` is.
+	Wide []string `json:"wide,omitempty"`
 }
 
 // The PATH of every sandboxed command, as the user wrote it, and its folders.
@@ -402,6 +402,26 @@ type SandboxPathFolder struct {
 	Addable bool `json:"addable"`
 	// Whether a group other than an administrators' one can add programs to target.
 	Shared bool `json:"shared"`
+}
+
+// What every sandboxed run reads, in the groups Settings draws, as the run's policy has it: each folder there, less what a Deny on the same folder shuts and Kubetail's directories.
+type SandboxReads struct {
+	// The system folders every sandboxed run reads, with the sidecar's own binary. Draw each through VisibleText.
+	System []string `json:"system"`
+	// Each toolchain location the sandbox looks in, found or not; every sandboxed run reads the folders in its `read`.
+	Tools []*SandboxTool `json:"tools"`
+	// The folders every sandboxed run reads for the user's shell, besides `system` and `tools`. Draw each through VisibleText.
+	Shell []string `json:"shell"`
+}
+
+// A toolchain location the sandbox looks in, like asdf's.
+type SandboxTool struct {
+	// The location's name, like "asdf". Draw it through VisibleText.
+	Name string `json:"name"`
+	// Every folder it looks in, with ~ expanded. Draw each through VisibleText.
+	Folders []string `json:"folders"`
+	// The folders of `folders` every sandboxed run reads: each that exists, but for one the sandbox keeps closed.
+	Read []string `json:"read"`
 }
 
 type Subscription struct {

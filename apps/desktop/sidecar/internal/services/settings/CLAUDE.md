@@ -79,7 +79,10 @@ the function and `TestCheckFolderRefusesEachRule`).
   `/Users/me`.
 - **The service holds the zones as a snapshot** taken by each `SetShellPath`, or on first use;
   checks re-resolve its paths but never re-run the zones function. They read `PathNoWrite` for the
-  `PATH`; a read that fails is an error, never a `FolderRefusal`.
+  `PATH`; a read that fails is an error, never a `FolderRefusal`. `SystemReads`, the groups
+  Settings draws as what every run reads, runs the zones function afresh, as a run does. Every read of the zones goes through `scanZones`,
+  which joins the one in flight, so a stuck mount strands one goroutine however often callers retry;
+  a caller that finds it past the bound fails at once.
 - Every disk read goes through `readWithin`, bounded by `DiskTimeout`. With no sandbox every folder
   is refused. → [ADR: a folder grant is
   checked](../../../../docs/adr/2026-10-04-a-folder-grant-is-a-rule.md), [security

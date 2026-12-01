@@ -474,10 +474,11 @@ func TestTheSandboxIsProbedOnce(t *testing.T) {
 }
 
 // refusingSandbox records each Run it is handed and refuses it; its Never
-// list is never, and it reads nothing.
+// list is never, and it reads system.
 type refusingSandbox struct {
-	never []string
-	runs  []sandbox.Run
+	never  []string
+	system sandbox.System
+	runs   []sandbox.Run
 }
 
 func (s *refusingSandbox) Command(_ context.Context, r sandbox.Run) (*exec.Cmd, error) {
@@ -487,7 +488,33 @@ func (s *refusingSandbox) Command(_ context.Context, r sandbox.Run) (*exec.Cmd, 
 
 func (s *refusingSandbox) Never(string) []string { return s.never }
 
-func (s *refusingSandbox) System(string, string) sandbox.System { return sandbox.System{} }
+func (s *refusingSandbox) System(string, string) sandbox.System { return s.system }
+
+// Settings draws what every run reads in the groups the sandbox's System
+// built them in, never a list of its own, less what is inside Kubetail's
+// directories, which no run reads.
+func TestSettingsReadTheSandboxsGroups(t *testing.T) {
+	// t.Setenv sets the process's environment, so this test stays serial.
+	t.Setenv("SHELL", "")
+	withBash := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(withBash, "bash"), []byte("#!/bin/sh\n"), 0o755))
+	t.Setenv("PATH", withBash)
+	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, 0, nil, nil, nil, nil, bash.Cloud{})
+	require.True(t, found)
+	store, err := settings.Open(appdbtest.Open(t))
+	require.NoError(t, err)
+	kubetail := t.TempDir()
+	inside := filepath.Join(kubetail, "nvm")
+	require.NoError(t, os.Mkdir(inside, 0o755))
+	reads := sandbox.Reads{System: []string{"/usr"}, Tools: []sandbox.ToolReads{{Name: "nvm", Folders: []string{inside}, Read: []string{inside}}}, Shell: []string{"/opt/zsh"}}
+	sb := &refusingSandbox{system: sandbox.System{Files: sandbox.FilePolicy{Read: []string{"/usr", inside, "/opt/zsh"}}, Reads: reads}}
+
+	svc := newSettingsService(store, sb, shell, sandbox.State{Available: true}, bash.Paths{DeniedDirs: []string{kubetail}}, "")
+
+	got, err := svc.SystemReads(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, sandbox.Reads{System: []string{"/usr"}, Tools: []sandbox.ToolReads{{Name: "nvm", Folders: []string{inside}, Read: []string{}}}, Shell: []string{"/opt/zsh"}}, got)
+}
 
 // Refresh PATH runs the login shell in the sandbox, under the launch's
 // policy: the denied-always list, as it stands at each refresh, and Kubetail's

@@ -14,6 +14,13 @@
 
 package sandbox
 
+import (
+	"os"
+	"slices"
+
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
+)
+
 // Lists is what the sandbox reads and hides on a platform, before a run adds
 // its own paths. A path starting with ~/ is under the user's home; with no
 // home, Toolchain, Closed and the ~/ paths of Never add nothing.
@@ -36,8 +43,68 @@ type Location struct {
 // System is what every sandboxed run starts from.
 type System struct {
 	Files FilePolicy // what every run reads, and the folders it may not
+	Reads Reads      // Files.Read, by where each folder comes from
 	Env   []string   // each found location's Env, as NAME=value with ~ expanded
 	Asdf  bool       // whether the asdf location was found
+}
+
+// Reads is what every run reads, in groups that Settings draws: System's
+// Files.Read, in order, less what a run's policy drops of them (enforced).
+type Reads struct {
+	System []string    // the System folders and this executable
+	Tools  []ToolReads // each Toolchain location, found or not
+	Shell  []string    // the shell's folders that no other group reads
+}
+
+// ToolReads is one Toolchain location: every folder it looks in, with ~
+// expanded, and those every run reads, none when it was not found.
+type ToolReads struct {
+	Name    string
+	Folders []string
+	Read    []string
+}
+
+// all is every folder r reads, in order.
+func (r Reads) all() []string {
+	read := slices.Clone(r.System)
+	for _, t := range r.Tools {
+		read = append(read, t.Read...)
+	}
+	return append(read, r.Shell...)
+}
+
+// Outside is r less every folder on or inside one of paths, compared as files,
+// as FilePolicy.Outside drops them from a run's reads. Each location keeps its
+// Folders, so Settings still draws it. It reads the disk.
+func (r Reads) Outside(paths ...string) Reads {
+	dirs := realpath.ResolveDirs(paths)
+	tools := make([]ToolReads, len(r.Tools))
+	for i, t := range r.Tools {
+		tools[i] = ToolReads{Name: t.Name, Folders: t.Folders, Read: rulesOutside(dirs, t.Read)}
+	}
+	return Reads{System: rulesOutside(dirs, r.System), Tools: tools, Shell: rulesOutside(dirs, r.Shell)}
+}
+
+// enforced is r less each folder a run's policy does not read though Files
+// names it: one that is not there, which compiling drops, and one on the very
+// folder of a Deny, which wins the tie. A Read inside a Deny stays: the deeper
+// rule wins. Files keeps them all, since Settings' grant checks judge a grant
+// by the folders a run is told, and one can appear before the next run. It
+// reads the disk.
+func (r Reads) enforced(deny []string) Reads {
+	keep := func(paths []string) []string {
+		return slices.DeleteFunc(slices.Clone(paths), func(p string) bool {
+			if _, err := os.Stat(p); err != nil {
+				return true
+			}
+			return slices.ContainsFunc(deny, func(d string) bool { return realpath.Same(p, d) })
+		})
+	}
+	tools := make([]ToolReads, len(r.Tools))
+	for i, t := range r.Tools {
+		tools[i] = ToolReads{Name: t.Name, Folders: t.Folders, Read: keep(t.Read)}
+	}
+	return Reads{System: keep(r.System), Tools: tools, Shell: keep(r.Shell)}
 }
 
 // sharedLists is what every platform's sandbox reads and hides. A credential

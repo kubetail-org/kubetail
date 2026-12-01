@@ -55,6 +55,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 | SBX-45 | No read-write grant reaches what Kubetail knows runs outside the sandbox, nor the home. That is a folder of the `PATH` setting, typed or from the login shell, whatever the setting says of the shell's, a system or toolchain Read path, and the shells' startup files and folders, launchd's and systemd's. | **Enforced** | `NoWrite` is curated, so a file a startup file sources from elsewhere, a repository's `.git/config` hook or its `.envrc` is open to a read-write grant. |
 | SBX-46 | A folder check whose read of the `PATH` fails is an error, never a refusal on the grant. | **Enforced** | — |
 | SBX-47 | A sandboxed command's tools write under its chat's tool home, never another chat's. Only the kubectl cache is shared by a cluster's chats. | **Enforced** | The kubectl discovery cache is shared, so one chat can plant a document a later chat's `kubectl` reads. |
+| SBX-48 | Settings' *Folders* draws what every sandboxed run reads, in its *System*, *Tools* and *Shell* groups: the run's Read rules less what its policy drops (Kubetail's directories, the denied-always list, a missing folder, a Read a same-folder Deny shuts). They are a watch of their own, which a read past the disk bound fails, never drawing none. A stalled mount never hides or blocks removing a grant. Each path and location name is drawn through `VisibleText`. | **Enforced** | — |
 
 ## Evidence
 
@@ -348,3 +349,14 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 - **Where:** `sidecar/internal/tools/bash/toolhome.go`, `sidecar/internal/tools/workspace.go`
 - **Records:** [the sandbox's own environment](../security/2026-10-02-the-sandboxs-own-environment.md)
 - `TestARunWritesOnlyItsOwnToolHome`, `TestALinkInTheToolHomeIsRefused`, `TestTheToolHomeIsPerChat` — a run writes only its own chat's tool home, and a link in the tool home is refused.
+
+### SBX-48
+
+- **Where:** `sidecar/internal/run/sandbox/lists_unix.go`, `sidecar/internal/services/settings/folders.go`, `src/components/settings/settings-dialog/sandbox-folders.tsx`
+- `TestTheReadGroupsAddUpToWhatEveryRunReads`, `TestSystemGroupsItsReads` — the groups are the policy's Read rules, by where each comes from, and a folder no run may read is in none, nor a System folder the machine lacks.
+- `TestAToolchainLinkToAClosedFolderIsNotRead`, `TestARemovedShellPrefixIsNotRead`, `TestAToolchainLinkToRootIsNotRead` — a Read on the very folder of a Deny is in no group, and one inside a Closed folder is; nor is a shell folder that is gone, or a path the denied-always list holds.
+- `TestAStoredGrantOutlivesAZonesTimeout`, `keeps the grants when the lists are unknown` — a mount stalled since launch leaves the stored grants drawn and removable.
+- `TestSettingsReadTheSandboxsGroups`, `TestSystemReadsAreReadAfresh`, `TestSandboxReadsStateWatchFollowsThePath` — Settings serves the groups the sandbox builds, read afresh as a run reads them, and a read past the bound fails.
+- `TestADrawnListPastTheBoundFails`, `TestAStuckReadOfTheZonesIsShared`, `TestTheGrantsNeverReadWhatEveryRunReads`, `keeps the grants while what every command reads is unknown` — a stalled mount fails only what draws from it, strands one read, and never hides the grants.
+- `TestReadsOutsideDropsTheFoldersInsideKubetailsDirectories`, `TestSettingsReadTheSandboxsGroups` — a folder inside Kubetail's directories is in no group.
+- `lists each toolchain location's folders, saying which every command reads`, `lists the shell and system folders every command reads, System collapsed` — each path and location name is drawn through `VisibleText`.

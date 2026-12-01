@@ -1268,7 +1268,7 @@ export type SandboxFoldersStateWatchSubscriptionVariables = Exact<{
 }>;
 
 
-export type SandboxFoldersStateWatchSubscription = { sandboxFoldersStateWatch: { never: Array<string>, closed: Array<string>, wide: Array<string>, always: Array<{ id: string, path: string, write: boolean, refusal: string | null }>, chat: Array<{ id: string, path: string, write: boolean, refusal: string | null }> } };
+export type SandboxFoldersStateWatchSubscription = { sandboxFoldersStateWatch: { never: Array<string> | null, closed: Array<string> | null, wide: Array<string> | null, always: Array<{ id: string, path: string, write: boolean, refusal: string | null }>, chat: Array<{ id: string, path: string, write: boolean, refusal: string | null }> } };
 
 export type FolderGrantMutationVariables = Exact<{
   chatID?: string | null | undefined;
@@ -1278,7 +1278,7 @@ export type FolderGrantMutationVariables = Exact<{
 }>;
 
 
-export type FolderGrantMutation = { folderGrant: { wide: Array<string> } };
+export type FolderGrantMutation = { folderGrant: { wide: Array<string> | null } };
 
 export type FolderRevokeMutationVariables = Exact<{
   chatID?: string | null | undefined;
@@ -1287,7 +1287,7 @@ export type FolderRevokeMutationVariables = Exact<{
 }>;
 
 
-export type FolderRevokeMutation = { folderRevoke: { wide: Array<string> } };
+export type FolderRevokeMutation = { folderRevoke: { wide: Array<string> | null } };
 
 export type SandboxPathGetQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -1305,6 +1305,11 @@ export type SandboxPathRefreshMutationVariables = Exact<{ [key: string]: never; 
 
 
 export type SandboxPathRefreshMutation = { sandboxPathRefresh: { value: string } };
+
+export type SandboxReadsStateWatchSubscriptionVariables = Exact<{ [key: string]: never; }>;
+
+
+export type SandboxReadsStateWatchSubscription = { sandboxReadsStateWatch: { system: Array<string>, shell: Array<string>, tools: Array<{ name: string, folders: Array<string>, read: Array<string> }> } };
 
 export type ChatSandboxDisabledSetMutationVariables = Exact<{
   id: string;
@@ -1440,6 +1445,7 @@ export const FolderRevokeDocument = {"kind":"Document","definitions":[{"kind":"O
 export const SandboxPathGetDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"query","name":{"kind":"Name","value":"SandboxPathGet"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"sandboxPathGet"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"value"}},{"kind":"Field","name":{"kind":"Name","value":"refusal"}},{"kind":"Field","name":{"kind":"Name","value":"folders"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"path"}},{"kind":"Field","name":{"kind":"Name","value":"origin"}},{"kind":"Field","name":{"kind":"Name","value":"target"}},{"kind":"Field","name":{"kind":"Name","value":"searched"}},{"kind":"Field","name":{"kind":"Name","value":"reason"}},{"kind":"Field","name":{"kind":"Name","value":"addable"}},{"kind":"Field","name":{"kind":"Name","value":"shared"}}]}}]}},{"kind":"Field","name":{"kind":"Name","value":"sandboxPathFaultGet"}}]}}]} as unknown as DocumentNode<SandboxPathGetQuery, SandboxPathGetQueryVariables>;
 export const SandboxPathSetDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"SandboxPathSet"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"value"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"String"}}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"sandboxPathSet"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"value"},"value":{"kind":"Variable","name":{"kind":"Name","value":"value"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"value"}}]}}]}}]} as unknown as DocumentNode<SandboxPathSetMutation, SandboxPathSetMutationVariables>;
 export const SandboxPathRefreshDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"SandboxPathRefresh"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"sandboxPathRefresh"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"value"}}]}}]}}]} as unknown as DocumentNode<SandboxPathRefreshMutation, SandboxPathRefreshMutationVariables>;
+export const SandboxReadsStateWatchDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"subscription","name":{"kind":"Name","value":"SandboxReadsStateWatch"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"sandboxReadsStateWatch"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"system"}},{"kind":"Field","name":{"kind":"Name","value":"tools"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"name"}},{"kind":"Field","name":{"kind":"Name","value":"folders"}},{"kind":"Field","name":{"kind":"Name","value":"read"}}]}},{"kind":"Field","name":{"kind":"Name","value":"shell"}}]}}]}}]} as unknown as DocumentNode<SandboxReadsStateWatchSubscription, SandboxReadsStateWatchSubscriptionVariables>;
 export const ChatSandboxDisabledSetDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"ChatSandboxDisabledSet"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"id"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"ChatID"}}}},{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"sandboxDisabled"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"Boolean"}}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"chatSandboxDisabledSet"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"id"},"value":{"kind":"Variable","name":{"kind":"Name","value":"id"}}},{"kind":"Argument","name":{"kind":"Name","value":"sandboxDisabled"},"value":{"kind":"Variable","name":{"kind":"Name","value":"sandboxDisabled"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"sandboxDisabled"}}]}}]}}]} as unknown as DocumentNode<ChatSandboxDisabledSetMutation, ChatSandboxDisabledSetMutationVariables>;
 export const SandboxStateGetDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"query","name":{"kind":"Name","value":"SandboxStateGet"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"sandboxStateGet"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"available"}},{"kind":"Field","name":{"kind":"Name","value":"reason"}},{"kind":"Field","name":{"kind":"Name","value":"networkAvailable"}},{"kind":"Field","name":{"kind":"Name","value":"networkReason"}}]}}]}}]} as unknown as DocumentNode<SandboxStateGetQuery, SandboxStateGetQueryVariables>;
 export const ToolSettingsStateWatchDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"subscription","name":{"kind":"Name","value":"ToolSettingsStateWatch"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"toolSettingsStateWatch"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"name"}},{"kind":"Field","name":{"kind":"Name","value":"label"}},{"kind":"Field","name":{"kind":"Name","value":"group"}},{"kind":"Field","name":{"kind":"Name","value":"description"}},{"kind":"Field","name":{"kind":"Name","value":"enabled"}},{"kind":"Field","name":{"kind":"Name","value":"alwaysOn"}}]}}]}}]} as unknown as DocumentNode<ToolSettingsStateWatchSubscription, ToolSettingsStateWatchSubscriptionVariables>;

@@ -1118,11 +1118,23 @@ type ComplexityRoot struct {
 		Target   func(childComplexity int) int
 	}
 
+	SandboxReads struct {
+		Shell  func(childComplexity int) int
+		System func(childComplexity int) int
+		Tools  func(childComplexity int) int
+	}
+
 	SandboxState struct {
 		Available        func(childComplexity int) int
 		NetworkAvailable func(childComplexity int) int
 		NetworkReason    func(childComplexity int) int
 		Reason           func(childComplexity int) int
+	}
+
+	SandboxTool struct {
+		Folders func(childComplexity int) int
+		Name    func(childComplexity int) int
+		Read    func(childComplexity int) int
 	}
 
 	Schedule struct {
@@ -1170,6 +1182,7 @@ type ComplexityRoot struct {
 		SandboxDefaultStateWatch               func(childComplexity int, clusterID *apimeta.ClusterID) int
 		SandboxExecutablesStateWatch           func(childComplexity int) int
 		SandboxFoldersStateWatch               func(childComplexity int, chatID *apimeta.ChatID) int
+		SandboxReadsStateWatch                 func(childComplexity int) int
 		ToolSettingsStateWatch                 func(childComplexity int) int
 	}
 
@@ -1453,6 +1466,7 @@ type SubscriptionResolver interface {
 	LogsTail(ctx context.Context, id apimeta.ClusterID, request model.LogsTailInput) (<-chan *model.LogsTailFrame, error)
 	SandboxExecutablesStateWatch(ctx context.Context) (<-chan *model.SandboxExecutablesReport, error)
 	SandboxFoldersStateWatch(ctx context.Context, chatID *apimeta.ChatID) (<-chan *model.SandboxFolders, error)
+	SandboxReadsStateWatch(ctx context.Context) (<-chan *model.SandboxReads, error)
 	SandboxDefaultStateWatch(ctx context.Context, clusterID *apimeta.ClusterID) (<-chan *model.SandboxDefault, error)
 	SandboxConsoleStateWatch(ctx context.Context) (<-chan *model.SandboxConsole, error)
 	AuthStateWatch(ctx context.Context) (<-chan *connectors.State, error)
@@ -5910,6 +5924,25 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.SandboxPathFolder.Target(childComplexity), true
 
+	case "SandboxReads.shell":
+		if e.ComplexityRoot.SandboxReads.Shell == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SandboxReads.Shell(childComplexity), true
+	case "SandboxReads.system":
+		if e.ComplexityRoot.SandboxReads.System == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SandboxReads.System(childComplexity), true
+	case "SandboxReads.tools":
+		if e.ComplexityRoot.SandboxReads.Tools == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SandboxReads.Tools(childComplexity), true
+
 	case "SandboxState.available":
 		if e.ComplexityRoot.SandboxState.Available == nil {
 			break
@@ -5934,6 +5967,25 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.SandboxState.Reason(childComplexity), true
+
+	case "SandboxTool.folders":
+		if e.ComplexityRoot.SandboxTool.Folders == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SandboxTool.Folders(childComplexity), true
+	case "SandboxTool.name":
+		if e.ComplexityRoot.SandboxTool.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SandboxTool.Name(childComplexity), true
+	case "SandboxTool.read":
+		if e.ComplexityRoot.SandboxTool.Read == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SandboxTool.Read(childComplexity), true
 
 	case "Schedule.failures":
 		if e.ComplexityRoot.Schedule.Failures == nil {
@@ -6250,6 +6302,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Subscription.SandboxFoldersStateWatch(childComplexity, args["chatID"].(*apimeta.ChatID)), true
+	case "Subscription.sandboxReadsStateWatch":
+		if e.ComplexityRoot.Subscription.SandboxReadsStateWatch == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Subscription.SandboxReadsStateWatch(childComplexity), true
 	case "Subscription.toolSettingsStateWatch":
 		if e.ComplexityRoot.Subscription.ToolSettingsStateWatch == nil {
 			break
@@ -8515,6 +8573,18 @@ func (ec *executionContext) childFields_SandboxPathFolder(ctx context.Context, f
 	return nil, fmt.Errorf("no field named %q was found under type SandboxPathFolder", field.Name)
 }
 
+func (ec *executionContext) childFields_SandboxReads(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "system":
+		return ec.fieldContext_SandboxReads_system(ctx, field)
+	case "tools":
+		return ec.fieldContext_SandboxReads_tools(ctx, field)
+	case "shell":
+		return ec.fieldContext_SandboxReads_shell(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type SandboxReads", field.Name)
+}
+
 func (ec *executionContext) childFields_SandboxState(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "available":
@@ -8527,6 +8597,18 @@ func (ec *executionContext) childFields_SandboxState(ctx context.Context, field 
 		return ec.fieldContext_SandboxState_networkReason(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type SandboxState", field.Name)
+}
+
+func (ec *executionContext) childFields_SandboxTool(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "name":
+		return ec.fieldContext_SandboxTool_name(ctx, field)
+	case "folders":
+		return ec.fieldContext_SandboxTool_folders(ctx, field)
+	case "read":
+		return ec.fieldContext_SandboxTool_read(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type SandboxTool", field.Name)
 }
 
 func (ec *executionContext) childFields_Schedule(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -27718,10 +27800,10 @@ func (ec *executionContext) _SandboxFolders_never(ctx context.Context, field gra
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
-			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
+			return ec.marshalOString2ᚕstringᚄ(ctx, selections, v)
 		},
 		true,
-		true,
+		false,
 	)
 }
 func (ec *executionContext) fieldContext_SandboxFolders_never(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
@@ -27741,10 +27823,10 @@ func (ec *executionContext) _SandboxFolders_closed(ctx context.Context, field gr
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
-			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
+			return ec.marshalOString2ᚕstringᚄ(ctx, selections, v)
 		},
 		true,
-		true,
+		false,
 	)
 }
 func (ec *executionContext) fieldContext_SandboxFolders_closed(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
@@ -27764,10 +27846,10 @@ func (ec *executionContext) _SandboxFolders_wide(ctx context.Context, field grap
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
-			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
+			return ec.marshalOString2ᚕstringᚄ(ctx, selections, v)
 		},
 		true,
-		true,
+		false,
 	)
 }
 func (ec *executionContext) fieldContext_SandboxFolders_wide(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
@@ -28013,6 +28095,84 @@ func (ec *executionContext) fieldContext_SandboxPathFolder_shared(_ context.Cont
 	return graphql.NewScalarFieldContext("SandboxPathFolder", field, false, false, "Boolean")
 }
 
+func (ec *executionContext) _SandboxReads_system(ctx context.Context, field graphql.CollectedField, obj *model.SandboxReads) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SandboxReads_system(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.System, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SandboxReads_system(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SandboxReads", field, false, false, "String")
+}
+
+func (ec *executionContext) _SandboxReads_tools(ctx context.Context, field graphql.CollectedField, obj *model.SandboxReads) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SandboxReads_tools(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Tools, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.SandboxTool) graphql.Marshaler {
+			return ec.marshalNSandboxTool2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐSandboxToolᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SandboxReads_tools(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SandboxReads",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_SandboxTool(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SandboxReads_shell(ctx context.Context, field graphql.CollectedField, obj *model.SandboxReads) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SandboxReads_shell(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Shell, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SandboxReads_shell(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SandboxReads", field, false, false, "String")
+}
+
 func (ec *executionContext) _SandboxState_available(ctx context.Context, field graphql.CollectedField, obj *sandbox.State) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -28103,6 +28263,75 @@ func (ec *executionContext) _SandboxState_networkReason(ctx context.Context, fie
 }
 func (ec *executionContext) fieldContext_SandboxState_networkReason(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("SandboxState", field, false, false, "String")
+}
+
+func (ec *executionContext) _SandboxTool_name(ctx context.Context, field graphql.CollectedField, obj *model.SandboxTool) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SandboxTool_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SandboxTool_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SandboxTool", field, false, false, "String")
+}
+
+func (ec *executionContext) _SandboxTool_folders(ctx context.Context, field graphql.CollectedField, obj *model.SandboxTool) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SandboxTool_folders(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Folders, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SandboxTool_folders(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SandboxTool", field, false, false, "String")
+}
+
+func (ec *executionContext) _SandboxTool_read(ctx context.Context, field graphql.CollectedField, obj *model.SandboxTool) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SandboxTool_read(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Read, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SandboxTool_read(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SandboxTool", field, false, false, "String")
 }
 
 func (ec *executionContext) _Schedule_nextRequeueAt(ctx context.Context, field graphql.CollectedField, obj *cluster.Schedule) (ret graphql.Marshaler) {
@@ -29153,6 +29382,38 @@ func (ec *executionContext) fieldContext_Subscription_sandboxFoldersStateWatch(c
 	if fc.Args, err = ec.field_Subscription_sandboxFoldersStateWatch_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Subscription_sandboxReadsStateWatch(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
+	return graphql.ResolveFieldStream(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Subscription_sandboxReadsStateWatch(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Subscription().SandboxReadsStateWatch(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.SandboxReads) graphql.Marshaler {
+			return ec.marshalNSandboxReads2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐSandboxReads(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Subscription_sandboxReadsStateWatch(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Subscription",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_SandboxReads(ctx, field)
+		},
 	}
 	return fc, nil
 }
@@ -39434,17 +39695,17 @@ func (ec *executionContext) _SandboxFolders(ctx context.Context, sel ast.Selecti
 			}
 		case "never":
 			out.Values[i] = ec._SandboxFolders_never(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
+			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		case "closed":
 			out.Values[i] = ec._SandboxFolders_closed(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
+			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		case "wide":
 			out.Values[i] = ec._SandboxFolders_wide(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
+			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		default:
@@ -39570,6 +39831,49 @@ func (ec *executionContext) _SandboxPathFolder(ctx context.Context, sel ast.Sele
 	return out
 }
 
+var sandboxReadsImplementors = []string{"SandboxReads"}
+
+func (ec *executionContext) _SandboxReads(ctx context.Context, sel ast.SelectionSet, obj *model.SandboxReads) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, sandboxReadsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("SandboxReads")
+		case "system":
+			out.Values[i] = ec._SandboxReads_system(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "tools":
+			out.Values[i] = ec._SandboxReads_tools(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "shell":
+			out.Values[i] = ec._SandboxReads_shell(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
 var sandboxStateImplementors = []string{"SandboxState"}
 
 func (ec *executionContext) _SandboxState(ctx context.Context, sel ast.SelectionSet, obj *sandbox.State) graphql.Marshaler {
@@ -39598,6 +39902,49 @@ func (ec *executionContext) _SandboxState(ctx context.Context, sel ast.Selection
 			}
 		case "networkReason":
 			out.Values[i] = ec._SandboxState_networkReason(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var sandboxToolImplementors = []string{"SandboxTool"}
+
+func (ec *executionContext) _SandboxTool(ctx context.Context, sel ast.SelectionSet, obj *model.SandboxTool) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, sandboxToolImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("SandboxTool")
+		case "name":
+			out.Values[i] = ec._SandboxTool_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "folders":
+			out.Values[i] = ec._SandboxTool_folders(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "read":
+			out.Values[i] = ec._SandboxTool_read(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -39755,6 +40102,8 @@ func (ec *executionContext) _Subscription(ctx context.Context, sel ast.Selection
 		return ec._Subscription_sandboxExecutablesStateWatch(ctx, fields[0])
 	case "sandboxFoldersStateWatch":
 		return ec._Subscription_sandboxFoldersStateWatch(ctx, fields[0])
+	case "sandboxReadsStateWatch":
+		return ec._Subscription_sandboxReadsStateWatch(ctx, fields[0])
 	case "sandboxDefaultStateWatch":
 		return ec._Subscription_sandboxDefaultStateWatch(ctx, fields[0])
 	case "sandboxConsoleStateWatch":
@@ -42897,12 +43246,44 @@ func (ec *executionContext) marshalNSandboxPathOrigin2githubᚗcomᚋkubetailᚑ
 	return v
 }
 
+func (ec *executionContext) marshalNSandboxReads2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐSandboxReads(ctx context.Context, sel ast.SelectionSet, v *model.SandboxReads) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "SandboxReads!")
+		return graphql.Null
+	}
+	return ec._SandboxReads(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNSandboxState2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋrunᚋsandboxᚐState(ctx context.Context, sel ast.SelectionSet, v *sandbox.State) graphql.Marshaler {
 	if v == nil {
 		graphql.AddInvalidNullError(ctx, "SandboxState!")
 		return graphql.Null
 	}
 	return ec._SandboxState(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNSandboxTool2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐSandboxToolᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.SandboxTool) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNSandboxTool2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐSandboxTool(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNSandboxTool2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐSandboxTool(ctx context.Context, sel ast.SelectionSet, v *model.SandboxTool) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "SandboxTool!")
+		return graphql.Null
+	}
+	return ec._SandboxTool(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNSchedule2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋclusterᚐSchedule(ctx context.Context, sel ast.SelectionSet, v *cluster.Schedule) graphql.Marshaler {

@@ -62,6 +62,17 @@ describe('useSandboxFolders', () => {
     expect(result.current.chat).toBeUndefined();
   });
 
+  // The sidecar sends the lists null when it could not read the sandbox's
+  // folders in time, and the grants still: the lists are unknown, not empty.
+  it('keeps the grants when the lists are unknown', () => {
+    watch.frames = [{ sandboxFoldersStateWatch: { ...folders, never: null, closed: null, wide: null } }];
+    const { result } = renderHook(() => useSandboxFolders());
+    expect(result.current.always).toEqual([code]);
+    expect(result.current.never).toBeUndefined();
+    expect(result.current.closed).toBeUndefined();
+    expect(result.current.wide).toBeUndefined();
+  });
+
   it('follows the watch: the grants, the never-readable and closed lists and the wide folders', () => {
     const { result, rerender } = renderHook(() => useSandboxFolders('c1'));
     expect(useFoldedSubscriptionMock).toHaveBeenCalledWith(

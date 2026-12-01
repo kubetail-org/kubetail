@@ -53,7 +53,9 @@ func TestWideHoldsTheVolumesOnMacOS(t *testing.T) {
 	f := newGrantFixture(t)
 	store := newStore(t)
 	s := NewService(store, func() Zones { return f.zones }, nil, nil, "")
-	assert.Contains(t, s.WideFolders(t.Context()), "/Volumes")
+	wide, err := s.WideFolders(t.Context())
+	require.NoError(t, err)
+	assert.Contains(t, wide, "/Volumes")
 }
 
 // A grant is taken in the disk's spelling, so the home is listed in it too,
@@ -67,5 +69,7 @@ func TestWideSpellsTheHomeAsTheDiskDoes(t *testing.T) {
 	store := newStore(t)
 	s := NewService(store, func() Zones { return Zones{Home: upper} }, nil, nil, "")
 
-	assert.Equal(t, f.home, s.WideFolders(t.Context())[0])
+	wide, err := s.WideFolders(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, f.home, wide[0])
 }
