@@ -1077,6 +1077,25 @@ func (r *queryResolver) PermissionSettingsGet(ctx context.Context) (*model.Permi
 	return r.permissionSettings(ctx)
 }
 
+// PermissionRuleList is the resolver for the permissionRuleList field.
+func (r *queryResolver) PermissionRuleList(ctx context.Context, clusterID apimeta.ClusterID) ([]*permissions.Rule, error) {
+	c, err := r.ClusterSvc.Clusters().Get(ctx, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	if c == nil || c.DeletionRequestedAt != nil {
+		return nil, gqlerrors.Clone(gqlerrors.ErrRecordNotFound)
+	}
+	rules, err := r.Settings.Rules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rules = slices.DeleteFunc(rules, func(rule permissions.Rule) bool {
+		return !rule.MayApply(permissions.Kubernetes, string(clusterID))
+	})
+	return rulePointers(rules), nil
+}
+
 // ChatPermissionRulesGet is the resolver for the chatPermissionRulesGet field.
 func (r *queryResolver) ChatPermissionRulesGet(ctx context.Context, chatID apimeta.ChatID) ([]*permissions.Rule, error) {
 	rules, err := r.ChatSvc.ChatRules(ctx, chatID)

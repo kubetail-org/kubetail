@@ -1017,6 +1017,7 @@ type ComplexityRoot struct {
 		EnvVarsGet             func(childComplexity int, clusterID *apimeta.ClusterID) int
 		LogsFetch              func(childComplexity int, id apimeta.ClusterID, request model.LogsFetchInput) int
 		MonitorSignalList      func(childComplexity int) int
+		PermissionRuleList     func(childComplexity int, clusterID apimeta.ClusterID) int
 		PermissionSettingsGet  func(childComplexity int) int
 		SandboxCloudAccessGet  func(childComplexity int) int
 		SandboxPathFaultGet    func(childComplexity int) int
@@ -1442,6 +1443,7 @@ type QueryResolver interface {
 	CustomInstructionsGet(ctx context.Context, clusterID *apimeta.ClusterID) (string, error)
 	MonitorSignalList(ctx context.Context) ([]*monitor.MonitorSignal, error)
 	PermissionSettingsGet(ctx context.Context) (*model.PermissionSettings, error)
+	PermissionRuleList(ctx context.Context, clusterID apimeta.ClusterID) ([]*permissions.Rule, error)
 	ChatPermissionRulesGet(ctx context.Context, chatID apimeta.ChatID) ([]*permissions.Rule, error)
 	LogsFetch(ctx context.Context, id apimeta.ClusterID, request model.LogsFetchInput) (*model.LogsFetchResult, error)
 }
@@ -5559,6 +5561,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.MonitorSignalList(childComplexity), true
+	case "Query.permissionRuleList":
+		if e.ComplexityRoot.Query.PermissionRuleList == nil {
+			break
+		}
+
+		args, err := ec.field_Query_permissionRuleList_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.PermissionRuleList(childComplexity, args["clusterID"].(apimeta.ClusterID)), true
 	case "Query.permissionSettingsGet":
 		if e.ComplexityRoot.Query.PermissionSettingsGet == nil {
 			break
@@ -10197,6 +10210,20 @@ func (ec *executionContext) field_Query_logsFetch_args(ctx context.Context, rawA
 		return nil, err
 	}
 	args["request"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_permissionRuleList_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "clusterID",
+		func(ctx context.Context, v any) (apimeta.ClusterID, error) {
+			return ec.unmarshalNClusterID2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋlibᚋapimetaᚐClusterID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["clusterID"] = arg0
 	return args, nil
 }
 
@@ -26725,6 +26752,50 @@ func (ec *executionContext) fieldContext_Query_permissionSettingsGet(_ context.C
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_permissionRuleList(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_permissionRuleList(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().PermissionRuleList(ctx, fc.Args["clusterID"].(apimeta.ClusterID))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*permissions.Rule) graphql.Marshaler {
+			return ec.marshalNPermissionRule2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋrunᚋpermissionsᚐRuleᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_permissionRuleList(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_PermissionRule(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_permissionRuleList_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_chatPermissionRulesGet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -39319,6 +39390,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				true, true,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_permissionSettingsGet(ctx, field)
+				})
+		case "permissionRuleList":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_permissionRuleList(ctx, field)
 				})
 		case "chatPermissionRulesGet":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,

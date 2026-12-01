@@ -13,9 +13,9 @@
 // limitations under the License.
 
 // The permission modes and rules: the one reader of the `permissionSettingsGet`
-// query and the five mutations over modes and always rules, for the Settings
-// section.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+// and `permissionRuleList` queries and the six mutations over modes and always
+// rules, for the Settings section.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery } from 'urql';
 import type { CombinedError } from 'urql';
 
@@ -58,6 +58,26 @@ const PermissionSettingsGetDocument = graphql(`
       }
       alwaysAsks
       accessControl
+    }
+  }
+`);
+
+// The rules drawn while a cluster is picked, whole, so what is drawn is what
+// the one answer holds. Which rules can apply is the sidecar's engine's
+// answer; never match a rule's pattern here.
+const PermissionRuleListDocument = graphql(`
+  query PermissionRuleList($clusterID: ClusterID!) {
+    permissionRuleList(clusterID: $clusterID) {
+      id
+      effect
+      accessLevel
+      principal
+      target
+      scope
+      service
+      operation
+      resource
+      line
     }
   }
 `);
@@ -110,6 +130,11 @@ const RuleRemoveMutation = graphql(`
   }
 `);
 
+// Fired when a permission mutation's answer lands. Every mounted hook hears
+// it, a pane opened while the mutation was out included, and reads again what
+// it shows.
+const permissionsChanged = new EventTarget();
+
 export type PermissionSettingsValue = PermissionSettingsGetQuery['permissionSettingsGet'];
 
 export type TargetModes = PermissionSettingsValue['targets'][number];
@@ -135,8 +160,17 @@ export type RuleInput = {
 export type PermissionSettings = {
   /** Undefined until the sidecar has answered. */
   settings: PermissionSettingsValue | undefined;
+  /**
+   * The rules to draw: every rule, or those the sidecar says can apply to the
+   * cluster. Undefined until the cluster's list has been read.
+   */
+  rules: Rule[] | undefined;
+  /** Why the rules of the cluster could not be read, while they cannot. */
+  ruleListError: string | null;
   /** Why the settings could not be read, while they cannot. */
   readError: string | null;
+  /** Whether the settings are being read, again or for the first time. */
+  readingSettings: boolean;
   /** Asks the sidecar for the settings again. */
   retry: () => void;
   /** The last mutation's refusal, until the next mutation. */
@@ -152,19 +186,40 @@ export type PermissionSettings = {
   removeRule: (id: string) => void;
 };
 
-export function usePermissionSettings(): PermissionSettings {
+/** clusterID, when set, keeps the rules to those that can apply to the cluster. */
+export function usePermissionSettings(clusterID: string | null): PermissionSettings {
   // Asked again on every opening and whenever the window regains focus: another
   // window can change the settings, and the clusters watch can learn a cluster,
   // and neither reaches this window's cache.
-  const [{ data, error: queryError }, reexecute] = useQuery({
+  const [{ data, error: queryError, fetching: readingSettings }, reexecute] = useQuery({
     query: PermissionSettingsGetDocument,
     requestPolicy: 'cache-and-network',
   });
-  const refresh = useCallback(() => reexecute({ requestPolicy: 'network-only' }), [reexecute]);
+  const [{ data: listData, error: listError, operation: listOperation }, reexecuteList] = useQuery({
+    query: PermissionRuleListDocument,
+    variables: { clusterID: clusterID ?? '' },
+    pause: clusterID === null,
+    requestPolicy: 'cache-and-network',
+  });
+  const refresh = useCallback(() => {
+    reexecute({ requestPolicy: 'network-only' });
+    if (clusterID !== null) reexecuteList({ requestPolicy: 'network-only' });
+  }, [reexecute, clusterID, reexecuteList]);
   useEffect(() => {
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
   }, [refresh]);
+  useEffect(() => {
+    permissionsChanged.addEventListener('change', refresh);
+    return () => permissionsChanged.removeEventListener('change', refresh);
+  }, [refresh]);
+  // Every rule, drawn again, can be older than the cluster's list just shown.
+  const shownCluster = useRef(clusterID);
+  useEffect(() => {
+    if (shownCluster.current === clusterID) return;
+    shownCluster.current = clusterID;
+    if (clusterID === null) reexecute({ requestPolicy: 'network-only' });
+  }, [clusterID, reexecute]);
   const [error, setError] = useState<string | null>(null);
   const [, setDefaultMode] = useMutation(DefaultModeSetMutation);
   const [, setMode] = useMutation(ModeSetMutation);
@@ -175,19 +230,30 @@ export function usePermissionSettings(): PermissionSettings {
 
   const settings = data?.permissionSettingsGet;
   const readError = refusalOf(queryError);
+  // urql keeps the last answer while the next cluster's is asked, so an answer
+  // counts only for the cluster it names.
+  const answered = clusterID !== null && listOperation?.variables.clusterID === clusterID;
+  const ruleListError = answered ? refusalOf(listError) : null;
+  let rules: Rule[] | undefined = settings?.rules;
+  if (clusterID !== null) rules = answered && !listError ? listData?.permissionRuleList : undefined;
   return useMemo(() => {
-    // Every mutation answers the settings it left, so urql's cache asks the
-    // query again; a refusal is drawn until the next mutation. A change that
+    // Every answer re-asks what each mounted hook shows, since a change can take though its
+    // answer could not be read, and urql's cache knows no list it has not
+    // answered yet. A refusal is drawn until the next mutation; a change that
     // took though its answer could not be read is taken, and says so.
     const run = async (mutation: Promise<{ error?: CombinedError }>) => {
       const answer = await mutation;
+      permissionsChanged.dispatchEvent(new Event('change'));
       const refusal = refusalOf(answer.error);
       setError(refusal);
       return refusal === null || savedUnread(answer.error);
     };
     return {
       settings,
+      rules,
+      ruleListError,
       readError,
+      readingSettings,
       retry: refresh,
       error,
       setDefaultMode: (target, mode) => run(setDefaultMode({ target, mode })),
@@ -197,5 +263,19 @@ export function usePermissionSettings(): PermissionSettings {
       updateRule: (id, input) => run(updateRule({ id, input })),
       removeRule: (id) => run(removeRule({ id })),
     };
-  }, [settings, readError, refresh, error, setDefaultMode, setMode, clearMode, addRule, updateRule, removeRule]);
+  }, [
+    settings,
+    rules,
+    ruleListError,
+    readError,
+    readingSettings,
+    refresh,
+    error,
+    setDefaultMode,
+    setMode,
+    clearMode,
+    addRule,
+    updateRule,
+    removeRule,
+  ]);
 }

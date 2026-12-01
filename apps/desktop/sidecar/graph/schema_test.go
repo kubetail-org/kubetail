@@ -57,7 +57,7 @@ func TestEveryQueryFieldHasACaller(t *testing.T) {
 		}
 	}
 	slices.Sort(got)
-	want := []string{"chatPermissionRulesGet", "customInstructionsGet", "envVarsGet", "logsFetch", "monitorSignalList", "permissionSettingsGet", "sandboxCloudAccessGet", "sandboxPathFaultGet", "sandboxPathGet", "sandboxStateGet"}
+	want := []string{"chatPermissionRulesGet", "customInstructionsGet", "envVarsGet", "logsFetch", "monitorSignalList", "permissionRuleList", "permissionSettingsGet", "sandboxCloudAccessGet", "sandboxPathFaultGet", "sandboxPathGet", "sandboxStateGet"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("Query fields = %v, want %v", got, want)
 	}

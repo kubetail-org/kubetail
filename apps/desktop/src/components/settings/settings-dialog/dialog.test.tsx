@@ -40,10 +40,11 @@ vi.mock('./monitoring', () => ({ MonitoringSettings: () => <p>The monitoring</p>
 // The Permissions pane draws over these hooks; its own test covers the rest.
 const { sandboxAvailable } = vi.hoisted(() => ({ sandboxAvailable: { current: true } }));
 vi.mock('@/lib/sandbox', () => ({ useSandbox: () => ({ available: sandboxAvailable.current }) }));
-vi.mock('@/lib/clusters', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/clusters')>()),
-  useClusters: () => ({ clusters: [], connected: true }),
-}));
+// One list, as the provider holds one: the pane keeps what the watch settled on by identity.
+vi.mock('@/lib/clusters', async (importOriginal) => {
+  const value = { clusters: [], connected: true };
+  return { ...(await importOriginal<typeof import('@/lib/clusters')>()), useClusters: () => value };
+});
 vi.mock('@/lib/permission-settings', () => ({
   usePermissionSettings: () => ({
     settings: {
@@ -52,6 +53,8 @@ vi.mock('@/lib/permission-settings', () => ({
       alwaysAsks: [],
       accessControl: [],
     },
+    rules: [],
+    ruleListError: null,
     error: null,
   }),
 }));

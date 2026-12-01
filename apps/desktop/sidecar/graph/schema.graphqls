@@ -2822,6 +2822,9 @@ type Query {
   "A Get of the permission modes and rules, as Settings shows them."
   permissionSettingsGet: PermissionSettings!
 
+  "A List of the always rules that can apply to the cluster's actions, in order: each whose target is Kubernetes or every one and whose scope's first segment matches the cluster's id. Principal, access level, service, operation and resource are not read, so a rule listed may match none of its actions. A cluster that is missing or awaiting deletion is `KUBETAIL_RECORD_NOT_FOUND`."
+  permissionRuleList(clusterID: ClusterID!): [PermissionRule!]!
+
   "A Get of the chat's own rules, each as Settings spells a rule. Empty for a chat with none."
   chatPermissionRulesGet(chatID: ChatID!): [PermissionRule!]!
 

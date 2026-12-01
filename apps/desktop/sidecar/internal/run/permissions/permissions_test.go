@@ -17,6 +17,7 @@ package permissions
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -770,4 +771,95 @@ func TestGrantLinesAreTheTwoRulesInWords(t *testing.T) {
 	assert.Equal(t, CommandRule(act).Line(act.AccountName), command)
 	assert.Equal(t, GrantRule(act).Line(act.AccountName), chat)
 	assert.NotEqual(t, command, chat)
+}
+
+// A rule may apply to an account's actions when its target is the account's
+// or "*" and its scope's first segment matches the account.
+func TestARuleMayApplyToAnAccountItsScopeNames(t *testing.T) {
+	t.Parallel()
+	scoped := func(target, scope string) Rule {
+		r := rule(Deny, Write)
+		r.Target, r.Scope = target, scope
+		return r
+	}
+	for _, c := range []struct {
+		rule    Rule
+		target  Target
+		account string
+		want    bool
+	}{
+		{scoped("*", "*"), Kubernetes, "c1", true},
+		{scoped("kubernetes", "**"), Kubernetes, "c1", true},
+		{scoped("kubernetes", "c1/team-a"), Kubernetes, "c1", true},
+		{scoped("kubernetes", "c1/**"), Kubernetes, "c1", true},
+		{scoped("kubernetes", "c2/team-a"), Kubernetes, "c1", false},
+		{scoped("kubernetes", "c?"), Kubernetes, "c1", true},
+		{scoped("kubernetes", "*/team-a"), Kubernetes, "c1", true},
+		{scoped("kubernetes", `a\*b`), Kubernetes, "a*b", true},
+		{scoped("kubernetes", `a\*b`), Kubernetes, "axb", false},
+		{scoped("aws", "c1"), Kubernetes, "c1", false},
+		{scoped("aws", "*"), Kubernetes, "c1", false},
+		{scoped("aws", "123/eu-west-1"), AWS, "123", true},
+		{Refused, Kubernetes, "c1", true},
+		{RefusedData, GitHub, "kubetail-org", true},
+	} {
+		assert.Equal(t, c.want, c.rule.MayApply(c.target, c.account), "%s %s on %s %s", c.rule.Target, c.rule.Scope, c.target, c.account)
+	}
+}
+
+// MayApply agrees with Matches: on each account and target, the action a rule
+// is written for matches it exactly when the rule may apply there.
+func TestARuleMayApplyExactlyWhereItMatchesAnAction(t *testing.T) {
+	t.Parallel()
+	// instance is a value pattern matches: escapes dropped, a wildcard an x.
+	instance := func(pattern string) string {
+		var b strings.Builder
+		escaped := false
+		for _, r := range pattern {
+			switch {
+			case escaped:
+				b.WriteRune(r)
+				escaped = false
+			case r == '\\':
+				escaped = true
+			case r == '*' || r == '?':
+				b.WriteByte('x')
+			default:
+				b.WriteRune(r)
+			}
+		}
+		return b.String()
+	}
+	// on is the action r is written for, in account.
+	on := func(r Rule, target Target, account string) Action {
+		_, below, _ := strings.Cut(strings.TrimSuffix(r.Scope, "**"), "/")
+		scope := strings.TrimSuffix(account+"/"+instance(below), "/")
+		principal := Chat
+		if r.Principal != "*" {
+			principal = Principal(r.Principal)
+		}
+		return Action{
+			Principal: principal, Target: target, Scope: scope, AccessLevel: r.AccessLevel,
+			Service: instance(r.Service), Operation: instance(r.Operation), Resource: instance(r.Resource),
+		}
+	}
+	scoped := func(e Effect, target, scope string) Rule {
+		r := rule(e, Write)
+		r.Target, r.Scope, r.Service, r.Operation, r.Resource = target, scope, "apps", "patch", "deployments/*"
+		return r
+	}
+	rules := []Rule{
+		Refused, RefusedData, rule(Allow, Write),
+		scoped(Allow, "kubernetes", "c1/team-a"), scoped(Deny, "kubernetes", "c?/**"), scoped(Ask, "kubernetes", "**"),
+		scoped(Deny, "*", "c1"), scoped(Allow, "kubernetes", "dev-*/team-?"), scoped(Deny, "kubernetes", `a\*b`),
+		scoped(Allow, "aws", "123/eu-west-1"), scoped(Ask, "github", "*"),
+	}
+	for _, r := range rules {
+		for _, target := range Targets {
+			for _, account := range []string{"c1", "c2", "dev-eks", "a*b", "axb", "123"} {
+				assert.Equal(t, r.MayApply(target, account), r.Matches(on(r, target, account)),
+					"%s %s on %s %s", r.Target, r.Scope, target, account)
+			}
+		}
+	}
 }
