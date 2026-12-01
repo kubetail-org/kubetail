@@ -134,6 +134,9 @@ CREATE INDEX objects_kind_phase     ON objects(api_version, kind, phase) WHERE p
 CREATE INDEX objects_ns_kind        ON objects(namespace, api_version, kind);
 -- "What moved in this kind past position X" as a range scan, not a scan of the kind.
 CREATE INDEX objects_kind_seq       ON objects(api_version, kind, write_seq);
+-- The dashboard overview's pod counts, off the index alone, and its problem pods.
+CREATE INDEX objects_kind_verdict      ON objects(api_version, kind, status_verdict, namespace, status_changed_at, phase)
+    WHERE status_verdict IS NOT NULL;
 
 -- owner_refs: the ownership graph (Deployment → ReplicaSet → Pod, Job → Pod,
 -- CRD → CRD), extracted from metadata.ownerReferences so a JOIN replaces JSON
@@ -305,6 +308,10 @@ CREATE INDEX events_seq             ON events(write_seq);
 -- The namespace scope counts the events about a namespace's objects off this index
 -- alone. events_kind_ns_name holds involved_ns too, but behind involved_kind.
 CREATE INDEX events_involved_ns     ON events(involved_ns);
+-- The dashboard overview's warnings, in every namespace and in one: the count within the
+-- hour off the index alone, and the newest few in the snapshot's order.
+CREATE INDEX events_warning         ON events(last_seen DESC, uid DESC) WHERE type = 'Warning';
+CREATE INDEX events_warning_ns      ON events(involved_ns, last_seen DESC, uid DESC) WHERE type = 'Warning';
 
 -- deleted_events: one row per event a watch delete or a relist's prune took from events, for
 -- whatever reason. seq is the delete's write position; at is when the cache saw the event go.
