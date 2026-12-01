@@ -30,6 +30,25 @@ func TestEveryProviderStartsOn(t *testing.T) {
 	assert.Empty(t, off)
 }
 
+// A provider named to start off is off until a row turns it on: with no row,
+// and with a NULL, which is the default.
+func TestAProviderCanStartOff(t *testing.T) {
+	t.Parallel()
+	db := appdbtest.Open(t)
+	s := openStore(t, db)
+	ctx := t.Context()
+	exec(t, db, `INSERT INTO settings (key, value, created_at, updated_at) VALUES ('providers.lmstudio.enabled', NULL, 0, 0)`)
+
+	off, err := s.OffProviders(ctx, "ollama", "lmstudio")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"lmstudio", "ollama"}, off)
+
+	require.NoError(t, s.SetProviderEnabled(ctx, "ollama", true))
+	off, err = s.OffProviders(ctx, "ollama", "lmstudio")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"lmstudio"}, off)
+}
+
 // A write turns one provider off or back on; turning it on keeps its row.
 func TestSetProviderEnabledWritesOneProvider(t *testing.T) {
 	t.Parallel()

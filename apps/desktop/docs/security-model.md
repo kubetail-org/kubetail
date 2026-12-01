@@ -147,8 +147,9 @@ three are the ones a model's command crosses, and the app's own update.
 
 5. **Sidecar → model providers.** A chat turn sends that chat's whole transcript — everything the
    user typed, every answer — to the provider the send named, over HTTPS under that provider's credential: a key read from the
-   environment or saved in the keyring, or a connector's sign-in (boundary 7). The keyless row,
-   the user's own Ollama daemon, is pending rebuild. Nothing else goes: no kubeconfig, no identity. A
+   environment or saved in the keyring, or a connector's sign-in (boundary 7). The row that takes
+   no credential, the user's own Ollama daemon, is sent nothing until the user turns it on; then
+   a send on it goes, unsigned, to wherever `OLLAMA_HOST` points, loopback by default. Nothing else goes: no kubeconfig, no identity. A
    transcript can hold anything the user pasted into it, cluster text included, and the model
    reads all of it as instruction. The model's `KubeQuery` tool sends what one query over the
    chat's cluster's local cache reads, object bodies and events included, redacted and bounded
@@ -230,14 +231,14 @@ must reproduce. A row's **Residual** is what its protection leaves open.
 | [The socket and the processes](security-model/ipc.md) | 6 | 0 | 0 | 0 | 0 | 0 |
 | [Logs](security-model/logs.md) | 33 | 0 | 0 | 2 | 0 | 0 |
 | [Memory](security-model/memory.md) | 10 | 0 | 2 | 3 | 0 | 0 |
-| [Model providers and what leaves the machine](security-model/model-providers.md) | 20 | 0 | 0 | 18 | 0 | 17 |
+| [Model providers and what leaves the machine](security-model/model-providers.md) | 22 | 0 | 0 | 19 | 0 | 14 |
 | [Monitoring](security-model/monitoring.md) | 14 | 1 | 1 | 4 | 0 | 0 |
 | [The sandbox: files and the fence](security-model/sandbox-files.md) | 42 | 0 | 0 | 6 | 0 | 0 |
 | [The sandbox: network and the run's door](security-model/sandbox-network.md) | 16 | 0 | 0 | 5 | 0 | 0 |
 | [The sandbox: environment, PATH and processes](security-model/sandbox-process.md) | 28 | 0 | 0 | 14 | 0 | 0 |
 | [Supply chain, release and updates](security-model/supply-chain.md) | 14 | 4 | 9 | 8 | 3 | 0 |
 | [The webview and the windows](security-model/webview.md) | 16 | 0 | 0 | 2 | 0 | 0 |
-| **All** | 449 | 19 | 13 | 146 | 6 | 17 |
+| **All** | 451 | 19 | 13 | 147 | 6 | 14 |
 <!-- index:stop -->
 
 `make lint-desktop` checks every row against the code: each cited test and file exists,

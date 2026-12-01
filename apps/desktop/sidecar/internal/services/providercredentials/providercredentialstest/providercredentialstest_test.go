@@ -32,6 +32,19 @@ func TestSettingsKeepEachSwitch(t *testing.T) {
 	assert.Equal(t, []string{"a"}, off)
 }
 
+// A provider that starts off is off until it is turned on.
+func TestSettingsStartAProviderOff(t *testing.T) {
+	t.Parallel()
+	s := NewSettings()
+	off, err := s.OffProviders(t.Context(), "a")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a"}, off)
+	require.NoError(t, s.SetProviderEnabled(t.Context(), "a", true))
+	off, err = s.OffProviders(t.Context(), "a")
+	require.NoError(t, err)
+	assert.Empty(t, off)
+}
+
 func TestFailFailsEveryCall(t *testing.T) {
 	t.Parallel()
 	errFail := errors.New("fail")

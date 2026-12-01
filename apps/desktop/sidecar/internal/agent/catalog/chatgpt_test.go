@@ -37,8 +37,8 @@ func (s planSigner) Sign(r *http.Request) error {
 func (planSigner) Refused(*http.Request) {}
 func (s planSigner) Bind() llm.Signer    { return s }
 
-// The ChatGPT row is listed after the keyed providers and before the fake,
-// signed by the service, with no models until its catalog is read.
+// The ChatGPT row is listed after the keyed providers and before Ollama and
+// the fake, signed by the service, with no models until its catalog is read.
 func TestTheChatGPTRowIsListed(t *testing.T) {
 	f := llm.NewFake(0)
 	creds := newCredentials(t, credentials{connected: []string{ChatGPTID}})
@@ -46,8 +46,8 @@ func TestTheChatGPTRowIsListed(t *testing.T) {
 	providers := New(Config{Credentials: creds, Fake: f}).Providers()
 
 	n := len(providers)
-	assert.Equal(t, []string{"opencode-go", "chatgpt", "fake"}, providerIDs(providers[n-3:]))
-	p := providers[n-2]
+	assert.Equal(t, []string{"opencode-go", "chatgpt", "ollama", "fake"}, providerIDs(providers[n-4:]))
+	p := providers[n-3]
 	assert.Equal(t, "ChatGPT plan", p.Label)
 	assert.Equal(t, llm.DialectResponses, p.Dialect)
 	assert.Equal(t, "https://api.openai.com/v1", p.BaseURL)

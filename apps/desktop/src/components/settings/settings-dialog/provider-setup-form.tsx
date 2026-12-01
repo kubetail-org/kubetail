@@ -51,7 +51,7 @@ const SOURCES: Record<CredentialSource, { label: string; note?: string; soon?: t
   'chatgpt-connector': { label: 'ChatGPT connector', note: 'Sign in with your ChatGPT account.' },
   'openrouter-connector': { label: 'OpenRouter connector', note: 'Sign in with your OpenRouter account.' },
   'api-key': { label: 'Saved key', note: "A key Kubetail keeps in your system's password store." },
-  host: { label: 'Host', note: 'The address of the server that runs the models.', soon: true },
+  host: { label: 'Host', note: 'The address of the server that runs the models.' },
 };
 
 /** Whether a source is a connector's sign-in. */
@@ -110,7 +110,8 @@ export function ProviderSetupForm({
       ) : (
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" size="sm" onClick={onClose}>
-            Cancel
+            {/* The host is the sidecar's to read, so the form has nothing to save. */}
+            {source === 'host' ? 'Close' : 'Cancel'}
           </Button>
           {ON_CONNECTORS_TAB.has(source) ? (
             <Button
@@ -125,9 +126,11 @@ export function ProviderSetupForm({
             </Button>
           ) : (
             // Placeholder: awaits a mutation choosing the provider's credential source.
-            <Button type="button" size="sm" disabled>
-              Save
-            </Button>
+            source !== 'host' && (
+              <Button type="button" size="sm" disabled>
+                Save
+              </Button>
+            )
           )}
         </div>
       )}
@@ -196,6 +199,13 @@ function SourceNote({ source, credential }: { source: CredentialSource; credenti
     );
   }
   if (source === 'api-key' && credential?.hasSavedKey) return 'A key is saved. Saving another replaces it.';
+  if (source === 'host' && credential && credential.host !== null) {
+    return (
+      <>
+        Kubetail sends your chats to <VisibleText text={credential.host} />.
+      </>
+    );
+  }
   return SOURCES[source].note;
 }
 

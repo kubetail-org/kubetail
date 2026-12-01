@@ -78,7 +78,9 @@ var (
 // State is one provider as every window draws it. It holds no key.
 type State struct {
 	ID, Label, KeyVar string
-	Source            Source
+	// Host is where a provider that takes no credential runs, "" for every other.
+	Host   string
+	Source Source
 	// Which keys are held, whichever signs.
 	HasEnvironmentKey bool
 	HasSavedKey       bool
@@ -104,6 +106,9 @@ type Provider struct {
 	ID, Label string
 	// KeyVar is "" for a provider that takes no key.
 	KeyVar string
+	// Host is where a provider that takes no credential runs: it starts off,
+	// and while it is on nothing signs it. "" for every other.
+	Host string
 	// Routes is every base URL the provider's models are sent to, each with the
 	// header its key goes in.
 	Routes []Route
@@ -210,7 +215,13 @@ type provider struct {
 // and makes no keyring call.
 func New(cfg Config) (*Service, error) {
 	s := &Service{keyring: cfg.Keyring, settings: cfg.Settings, byID: map[string]*provider{}, restored: make(chan struct{})}
-	off, err := s.settings.OffProviders(context.Background())
+	var startOff []string
+	for _, in := range cfg.Providers {
+		if in.Host != "" {
+			startOff = append(startOff, in.ID)
+		}
+	}
+	off, err := s.settings.OffProviders(context.Background(), startOff...)
 	if err != nil {
 		return nil, fmt.Errorf("providercredentials: read the switches: %w", err)
 	}
@@ -223,6 +234,9 @@ func New(cfg Config) (*Service, error) {
 			return nil, fmt.Errorf("providercredentials: %s is listed twice", p.ID)
 		}
 		p.connector = cfg.Connectors[p.ID]
+		if p.Host != "" && (p.KeyVar != "" || p.connector != nil) {
+			return nil, fmt.Errorf("providercredentials: %s has a host, so it takes no credential", p.ID)
+		}
 		p.disabled = slices.Contains(off, p.ID)
 		if p.KeyVar != "" {
 			p.env = cfg.EnvKeys[p.ID]
@@ -403,7 +417,7 @@ func (s *Service) publishLocked(p *provider) {
 func (p *provider) stateLocked() State {
 	src := source(p.restoringLocked(), p.connectorGen, p.saved != "", p.env != "")
 	return State{
-		ID: p.ID, Label: p.Label, KeyVar: p.KeyVar,
+		ID: p.ID, Label: p.Label, KeyVar: p.KeyVar, Host: p.Host,
 		Source:            src,
 		HasEnvironmentKey: p.env != "",
 		HasSavedKey:       p.saved != "",
@@ -416,6 +430,10 @@ func (p *provider) credentialLocked() uint64 {
 	switch {
 	case p.disabled:
 		return 0
+	case p.Host != "":
+		// It needs no credential. Each disable moves disabledGen, so each
+		// turn-on is a new value, and its catalog is read again.
+		return p.disabledGen + 1
 	case p.KeyVar == "":
 		return p.connectorGen
 	case !p.stateLocked().HasCredential():

@@ -17,11 +17,13 @@ package settings
 import (
 	"context"
 	"fmt"
+	"slices"
 )
 
 // A model provider's switch is the key providers.<id>.enabled, on until the
-// user turns it off. Off is the strictest: a value Kubetail cannot use lists
-// none of the provider's models and signs none of its requests.
+// user turns it off, or off until the user turns it on for one that starts
+// off. Off is the strictest: a value Kubetail cannot use lists none of the
+// provider's models and signs none of its requests.
 // services/providercredentials reads and writes it.
 
 const providerKeyPrefix = "providers."
@@ -31,13 +33,18 @@ func providerEntry(id string) Entry[bool] {
 }
 
 // OffProviders is the ids of the providers turned off for every cluster,
-// sorted.
-func (s *Store) OffProviders(ctx context.Context) ([]string, error) {
+// sorted. Each of startOff is off until a row turns it on.
+func (s *Store) OffProviders(ctx context.Context, startOff ...string) ([]string, error) {
 	rows, err := s.stmts.Stmts().Query(ctx, stmtSelectProviderSwitches)
 	if err != nil {
 		return nil, fmt.Errorf("select provider switches: %w", err)
 	}
-	return offNames(rows, providerKeyPrefix, providerEntry)
+	entry := func(id string) Entry[bool] {
+		e := providerEntry(id)
+		e.Default = !slices.Contains(startOff, id)
+		return e
+	}
+	return offNames(rows, providerKeyPrefix, entry, startOff)
 }
 
 // SetProviderEnabled turns the provider id on or off for every cluster.

@@ -48,8 +48,9 @@ written and whose code is not.
 
 ## Providers and the catalog
 
-- **Every catalog is written** but `chatgpt`'s, which is the account's, and `google`'s (Vertex AI),
-  present when a project was found; their connectors alone sign them. Each provider file says
+- **Every catalog is written** but `chatgpt`'s, which is the account's, and `ollama`'s, the
+  daemon's pulled models; `google`'s (Vertex AI) is present when a project was found. Connectors
+  alone sign `chatgpt` and `google`; nothing signs Ollama. Each provider file says
   whether its ids were checked; no test reaches a vendor.
 - **A provider's `Dialect` and `BaseURL` are defaults; a model may override them** (`Model.Dialect`,
   `Model.BaseURL`). `Provider.ForModel(m)` applies the overrides, and **every `Target` holds the
@@ -183,5 +184,3 @@ None of this is in the code. Each design is fixed by its ADR or record; build to
 - **Cloud platforms** (Bedrock via Mantle, Vertex, Foundry): a signer per entry, never a dialect;
   every value from the platform's own conventions, no `KUBETAIL_` variables. → [security
   record](../../../docs/security/2026-09-13-cloud-platforms.md).
-- **Ollama**: the one keyless entry, always last, dialed where `OLLAMA_HOST` says. A cloud-backed
-  model is never listed. → [ADR: Ollama is local](../../../docs/adr/2026-10-17-ollama-is-local-and-ollama-host-says-where.md).

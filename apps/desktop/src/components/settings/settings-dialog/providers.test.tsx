@@ -40,8 +40,9 @@ function serve(models: Model[], state: Partial<Catalog> = {}) {
   catalog.current = { models, snapshotComplete: true, ...state };
 }
 
-// Every provider, as the sidecar lists them, each with no credential. The last
-// two take no key: only their connectors sign them.
+// Every provider, as the sidecar lists them, each with no credential. Of the
+// last three, two take no key, since only their connectors sign them, and
+// Ollama takes no credential: it has a host, and starts off.
 const CREDENTIALS: [string, string, string | null][] = [
   ['anthropic', 'Anthropic', 'ANTHROPIC_API_KEY'],
   ['openai', 'OpenAI', 'OPENAI_API_KEY'],
@@ -56,7 +57,10 @@ const CREDENTIALS: [string, string, string | null][] = [
   ['opencode-go', 'OpenCode Go', 'OPENCODE_GO_API_KEY'],
   ['chatgpt', 'ChatGPT plan', null],
   ['google', 'Vertex AI', null],
+  ['ollama', 'Ollama', null],
 ];
+
+const OLLAMA_HOST = 'http://127.0.0.1:11434';
 
 // Serves the state watch: every provider with no credential, but for changes, by id,
 // and less the ids in omit.
@@ -71,11 +75,12 @@ function credentials(
       id,
       label,
       keyVariable,
+      host: id === 'ollama' ? OLLAMA_HOST : null,
       source: 'None',
       hasEnvironmentKey: false,
       hasSavedKey: false,
       failure: null,
-      enabled: true,
+      enabled: id !== 'ollama',
       ...changes[id],
     })),
     saveKey: vi.fn(() => Promise.resolve('saved' as const)),
@@ -115,7 +120,7 @@ const MISSING: Record<string, string> = {
   'ChatGPT plan': 'Not connected',
   'Vertex AI': 'Not connected',
   'Microsoft Foundry': 'Needs credentials',
-  Ollama: 'No host set',
+  Ollama: `Disabled. Uses ${OLLAMA_HOST} once enabled.`,
 };
 
 // The providers only a connector sets up.
@@ -140,9 +145,13 @@ describe('ProvidersSettings', () => {
     expect(names()).toEqual(ALL);
     for (const name of ALL) {
       expect(row(name)).toHaveTextContent(MISSING[name] ?? 'No API key found');
+    }
+    for (const name of ALL.filter((n) => n !== 'Ollama')) {
       const action = CONNECTOR_ONLY.includes(name) ? 'Connect' : 'Set up';
       expect(within(row(name)).getByRole('button', { name: action })).toBeInTheDocument();
     }
+    // Ollama starts off, so its menu's Enable stands in for Set up.
+    expect(within(row('Ollama')).queryByRole('button', { name: 'Set up' })).toBeNull();
   });
 
   it('draws a label from the state watch through VisibleText', () => {
@@ -278,10 +287,10 @@ describe('ProvidersSettings', () => {
   });
 
   it('offers no Disable for a provider the state watch does not report', async () => {
-    serve([model('ollama', 'Ollama', 'llama')]);
+    serve([model('bedrock', 'Amazon Bedrock', 'claude')]);
     render(<ProvidersSettings />);
 
-    await openMenu('Ollama');
+    await openMenu('Amazon Bedrock');
     expect(await screen.findByRole('menuitem', { name: 'Disable…' })).toHaveAttribute('aria-disabled', 'true');
   });
 
@@ -376,11 +385,37 @@ describe('ProvidersSettings', () => {
   });
 
   it('marks a placeholder set up while the catalog serves it', () => {
-    serve([model('ollama', 'Ollama', 'llama')]);
+    serve([model('bedrock', 'Amazon Bedrock', 'claude')]);
     render(<ProvidersSettings />);
 
-    expect(row('Ollama')).toHaveTextContent('Configured');
+    expect(row('Amazon Bedrock')).toHaveTextContent('Configured');
+    expect(row('Amazon Bedrock').querySelector('[data-slot="status"]')).toHaveAttribute('data-set-up', 'true');
+  });
+
+  it('enables Ollama from its menu', async () => {
+    const user = userEvent.setup();
+    render(<ProvidersSettings />);
+
+    await openMenu('Ollama');
+    await user.click(await screen.findByRole('menuitem', { name: 'Enable' }));
+    expect(keys.current.setEnabled).toHaveBeenCalledExactlyOnceWith('ollama', true);
+  });
+
+  it('draws an enabled Ollama set up at its host, and its form names the host', async () => {
+    const user = userEvent.setup();
+    credentials({ ollama: { enabled: true } });
+    render(<ProvidersSettings />);
+
+    expect(row('Ollama')).toHaveTextContent(`Using ${OLLAMA_HOST}`);
     expect(row('Ollama').querySelector('[data-slot="status"]')).toHaveAttribute('data-set-up', 'true');
+
+    await openMenu('Ollama');
+    await user.click(await screen.findByRole('menuitem', { name: 'Configure…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Configure Ollama' });
+    expect(within(dialog).getByRole('radio', { name: 'Host' })).toHaveAccessibleDescription(
+      `Kubetail sends your chats to ${OLLAMA_HOST}.`,
+    );
+    expect(within(dialog).queryByRole('button', { name: 'Save' })).toBeNull();
   });
 
   it('draws a keyed provider the catalog serves once', () => {
@@ -474,6 +509,7 @@ describe('ProvidersSettings', () => {
       id: 'chatgpt',
       label: 'ChatGPT plan',
       keyVariable: null,
+      host: null,
       source: 'None',
       hasEnvironmentKey: false,
       hasSavedKey: false,

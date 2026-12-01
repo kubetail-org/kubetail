@@ -1002,6 +1002,14 @@ func (r *providerCredentialStateResolver) KeyVariable(ctx context.Context, obj *
 	return &obj.KeyVar, nil
 }
 
+// Host is the resolver for the host field.
+func (r *providerCredentialStateResolver) Host(ctx context.Context, obj *providercredentials.State) (*string, error) {
+	if obj.Host == "" {
+		return nil, nil
+	}
+	return &obj.Host, nil
+}
+
 // Failure is the resolver for the failure field.
 func (r *providerCredentialStateResolver) Failure(ctx context.Context, obj *providercredentials.State) (*providercredentials.Failure, error) {
 	if obj.Failure == "" {

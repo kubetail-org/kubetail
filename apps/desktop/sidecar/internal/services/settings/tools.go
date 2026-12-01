@@ -54,12 +54,13 @@ func ToolSettingValues(name string, enabled bool, at int64) []any {
 // OffTools is the names of the tools SelectToolSettings' rows turn off,
 // sorted. It closes rows.
 func OffTools(rows *sql.Rows) ([]string, error) {
-	return offNames(rows, toolKeyPrefix, toolEntry)
+	return offNames(rows, toolKeyPrefix, toolEntry, nil)
 }
 
 // offNames is the names of the switches rows turn off, each keyed prefix,
-// its name, then switchKeySuffix, sorted. It closes rows.
-func offNames(rows *sql.Rows, prefix string, entry func(name string) Entry[bool]) ([]string, error) {
+// its name, then switchKeySuffix, and each of startOff no row names, sorted.
+// It closes rows.
+func offNames(rows *sql.Rows, prefix string, entry func(name string) Entry[bool], startOff []string) ([]string, error) {
 	stored, err := scanSettings[string](rows)
 	if err != nil { // coverage:ignore scanSettings fails only past a row that read
 		return nil, err
@@ -68,6 +69,11 @@ func offNames(rows *sql.Rows, prefix string, entry func(name string) Entry[bool]
 	for key := range stored {
 		name, ok := strings.CutSuffix(strings.TrimPrefix(key, prefix), switchKeySuffix)
 		if ok && !entry(name).valueIn(stored) {
+			off = append(off, name)
+		}
+	}
+	for _, name := range startOff {
+		if _, set := stored[prefix+name+switchKeySuffix]; !set {
 			off = append(off, name)
 		}
 	}

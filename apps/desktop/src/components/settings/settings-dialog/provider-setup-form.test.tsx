@@ -32,6 +32,7 @@ function credential(c: Partial<ProviderCredentialState> = {}): ProviderCredentia
     id: 'openai',
     label: 'OpenAI',
     keyVariable: 'OPENAI_API_KEY',
+    host: null,
     source: 'None',
     hasEnvironmentKey: false,
     hasSavedKey: false,
@@ -69,15 +70,37 @@ describe('ProviderSetupForm', () => {
     );
   });
 
-  it.each([
-    ['azure-connector', 'Azure connector', 'Sign in with your Azure account.'],
-    ['host', 'Host', 'The address of the server that runs the models.'],
-  ] as const)('describes %s, and draws no fields for it', (source, name, description) => {
-    render(<ProviderSetupForm sources={[source]} onClose={vi.fn()} />);
+  it('describes a source that awaits its design, and draws no fields for it', () => {
+    render(<ProviderSetupForm sources={['azure-connector']} onClose={vi.fn()} />);
 
-    expect(screen.getByRole('radio', { name })).toHaveAccessibleDescription(description);
+    expect(screen.getByRole('radio', { name: 'Azure connector' })).toHaveAccessibleDescription(
+      'Sign in with your Azure account.',
+    );
     expect(screen.getByText('Coming soon')).toBeInTheDocument();
     expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  // The host is the sidecar's, read from OLLAMA_HOST, so the form shows it and
+  // has nothing to save.
+  it('names the host a provider sends chats to, with nothing to save', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(
+      <ProviderSetupForm
+        sources={['host']}
+        credential={credential({ id: 'ollama', label: 'Ollama', keyVariable: null, host: 'http://gpu.lan:11434' })}
+        onClose={onClose}
+      />,
+    );
+
+    expect(screen.getByRole('radio', { name: 'Host' })).toHaveAccessibleDescription(
+      'Kubetail sends your chats to http://gpu.lan:11434.',
+    );
+    expect(screen.queryByText('Coming soon')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it.each([

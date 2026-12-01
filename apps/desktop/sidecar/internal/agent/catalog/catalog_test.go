@@ -66,12 +66,16 @@ func TestNewListsEveryRowAndAddsTheFake(t *testing.T) {
 	})
 	providers := New(Config{Credentials: creds, VertexBaseURL: vertexBase, Fake: f}).Providers()
 
-	want := []string{"anthropic", "openai", "gemini", "groq", "mistral", "deepseek", "xai", "openrouter", "together", "fireworks", "opencode-go", "chatgpt", "google", "fake"}
+	want := []string{"anthropic", "openai", "gemini", "groq", "mistral", "deepseek", "xai", "openrouter", "together", "fireworks", "opencode-go", "chatgpt", "google", "ollama", "fake"}
 	assert.Equal(t, want, providerIDs(providers), "picker order, the fake last")
-	for _, p := range providers[:len(providers)-1] {
+	for _, p := range providers[:len(providers)-2] {
 		assert.Empty(t, p.Key, p.ID)
 		assert.Equal(t, creds.Signer(p.ID), p.Signer, p.ID)
 	}
+	ollama := providers[len(providers)-2]
+	assert.Nil(t, ollama.Signer, "Ollama takes no credential, so nothing signs it")
+	assert.Empty(t, ollama.Key)
+	assert.Empty(t, ollama.Catalog, "Ollama lists no model until it is turned on")
 	assert.Empty(t, providers[11].Catalog, "a provider only a connector signs lists no model while signed out")
 	assert.Empty(t, providers[12].Catalog, "a provider only a connector signs lists no model while signed out")
 	assert.Equal(t, newAnthropicProvider().Catalog, providers[0].Catalog)
@@ -86,15 +90,15 @@ func TestNewListsEveryRowAndAddsTheFake(t *testing.T) {
 	assert.Equal(t, 1, f.Asked(), "the fake given is the one a send runs on")
 }
 
-// New lists only the rows the service signs: one it does not hold is left
-// out, never listed unsigned.
+// New lists only the rows the service holds: one it does not hold is left
+// out, never listed unsigned. Every row but a hosted one is signed.
 func TestNewLeavesOutARowTheServiceDoesNotHold(t *testing.T) {
 	creds := newCredentials(t, credentials{})
 	providers := New(Config{Credentials: creds, VertexBaseURL: vertexBase}).Providers()
 
 	assert.NotContains(t, providerIDs(providers), GoogleID)
 	for _, p := range providers {
-		assert.NotNil(t, p.Signer, p.ID)
+		assert.Equal(t, p.ID != OllamaID, p.Signer != nil, p.ID)
 	}
 }
 

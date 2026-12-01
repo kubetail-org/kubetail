@@ -394,3 +394,68 @@ func TestAProviderWithNoKeyRestoresWithItsConnector(t *testing.T) {
 	testutil.Wait(t, s.Restored(), "the restore")
 	assert.Equal(t, SourceConnector, state(t, s, planID).Source)
 }
+
+// A provider the user runs, which takes no credential.
+const (
+	localID   = "local"
+	localHost = "http://127.0.0.1:11434"
+)
+
+var localProvider = Provider{ID: localID, Label: "Local", Host: localHost}
+
+// A provider with a host starts off and takes no key: off, its catalog is
+// never read.
+func TestAProviderWithAHostStartsOff(t *testing.T) {
+	t.Parallel()
+	s := newService(t, Config{Keyring: sealedKeyring{t}, Providers: []Provider{localProvider}})
+	assert.Equal(t, State{ID: localID, Label: "Local", Host: localHost, Source: SourceNone}, state(t, s, localID))
+	values, cancel := s.WatchCredentialGenerationState(localID)
+	defer cancel()
+	awaitValue(t, values, 0)
+	assert.ErrorIs(t, s.Save(localID, savedKey), ErrNoKey)
+}
+
+// Turned on, it needs no credential; each turn-on is a new value, so its
+// catalog is read again.
+func TestAProviderWithAHostIsReadEachTimeItIsTurnedOn(t *testing.T) {
+	t.Parallel()
+	s := newService(t, Config{Keyring: sealedKeyring{t}, Providers: []Provider{localProvider}})
+	values, cancel := s.WatchCredentialGenerationState(localID)
+	defer cancel()
+	awaitValue(t, values, 0)
+
+	require.NoError(t, s.SetEnabled(t.Context(), localID, true))
+	awaitValue(t, values, 1, 0)
+	assert.True(t, state(t, s, localID).Enabled)
+	require.NoError(t, s.SetEnabled(t.Context(), localID, false))
+	awaitValue(t, values, 0, 1)
+	require.NoError(t, s.SetEnabled(t.Context(), localID, true))
+	awaitValue(t, values, 2, 0)
+}
+
+// The switch the user left on is restored.
+func TestAProviderWithAHostRestoresItsSwitch(t *testing.T) {
+	t.Parallel()
+	settings := providercredentialstest.NewSettings()
+	require.NoError(t, settings.SetProviderEnabled(t.Context(), localID, true))
+	s := newService(t, Config{Keyring: sealedKeyring{t}, Providers: []Provider{localProvider}, Settings: settings})
+	assert.True(t, state(t, s, localID).Enabled)
+	values, cancel := s.WatchCredentialGenerationState(localID)
+	defer cancel()
+	awaitValue(t, values, 1)
+}
+
+// A provider with a host has no key and no connector.
+func TestNewRefusesAProviderWithAHostAndACredential(t *testing.T) {
+	t.Parallel()
+	keyed := localProvider
+	keyed.KeyVar = "LOCAL_API_KEY"
+	for name, cfg := range map[string]Config{
+		"a host and a key":       {Providers: []Provider{keyed}},
+		"a host and a connector": {Providers: []Provider{localProvider}, Connectors: map[string]Connector{localID: newFakeConnector()}},
+	} {
+		cfg.Settings = providercredentialstest.NewSettings()
+		_, err := New(cfg)
+		assert.Error(t, err, name)
+	}
+}

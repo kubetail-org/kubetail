@@ -18,34 +18,47 @@ package providercredentialstest
 
 import (
 	"context"
-	"maps"
 	"slices"
 	"sync"
 )
 
 // Settings keeps each provider's switch in memory.
 type Settings struct {
-	mu  sync.Mutex
-	off map[string]bool
+	mu sync.Mutex
+	// set is each switch written, by provider id.
+	set map[string]bool
 	err error
 }
 
-// NewSettings is every provider on but those in off.
+// NewSettings is every provider at its default but those in off, which are
+// off.
 func NewSettings(off ...string) *Settings {
-	s := &Settings{off: map[string]bool{}}
+	s := &Settings{set: map[string]bool{}}
 	for _, id := range off {
-		s.off[id] = true
+		s.set[id] = false
 	}
 	return s
 }
 
-func (s *Settings) OffProviders(context.Context) ([]string, error) {
+func (s *Settings) OffProviders(_ context.Context, startOff ...string) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.err != nil {
 		return nil, s.err
 	}
-	return slices.Sorted(maps.Keys(s.off)), nil
+	var off []string
+	for id, enabled := range s.set {
+		if !enabled {
+			off = append(off, id)
+		}
+	}
+	for _, id := range startOff {
+		if _, set := s.set[id]; !set {
+			off = append(off, id)
+		}
+	}
+	slices.Sort(off)
+	return off, nil
 }
 
 func (s *Settings) SetProviderEnabled(_ context.Context, id string, enabled bool) error {
@@ -54,11 +67,7 @@ func (s *Settings) SetProviderEnabled(_ context.Context, id string, enabled bool
 	if s.err != nil {
 		return s.err
 	}
-	if enabled {
-		delete(s.off, id)
-	} else {
-		s.off[id] = true
-	}
+	s.set[id] = enabled
 	return nil
 }
 

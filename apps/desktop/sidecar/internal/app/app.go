@@ -110,7 +110,7 @@ type Config struct {
 	// is missing here. A saved key or a connector signs over it.
 	LLMKeys map[string]string
 	// LLMBaseURLs moves a listed provider's base URL, by provider id. Only a
-	// debug build sets it.
+	// debug build sets it; build adds Ollama's from OLLAMA_HOST.
 	LLMBaseURLs map[string]string
 	// ConnectorAuthURLs moves where a connector signs in, by its provider id:
 	// an OAuth issuer, OpenRouter's or GitHub's auth origin, or AWS's sign-in.

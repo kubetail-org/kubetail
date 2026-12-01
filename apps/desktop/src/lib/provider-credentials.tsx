@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Where each keyed provider's credential comes from, the two mutations that
+// Where each provider's credential comes from, the two mutations that
 // save and remove a key, and the provider's switch. A key passes through here
 // once, in a mutation's variables, and is never kept: no operation result is
 // held in React state.
@@ -49,6 +49,7 @@ const ProviderCredentialsStateWatchDocument = graphql(`
       id
       label
       keyVariable
+      host
       source
       hasEnvironmentKey
       hasSavedKey
