@@ -176,6 +176,15 @@ CREATE TABLE messages (
 ) STRICT;
 CREATE INDEX messages_run_idx ON messages (run_id);
 
+-- rewound_requests: the request_key of each question a rewind deleted, so a
+-- retry of it is told its turn is gone instead of asking it again. The keys go
+-- with their chat, after which a retry is a fresh send.
+CREATE TABLE rewound_requests (
+  request_key TEXT PRIMARY KEY,
+  chat_id     TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE
+) STRICT, WITHOUT ROWID;
+CREATE INDEX rewound_requests_chat_idx ON rewound_requests (chat_id);
+
 -- llm_calls: one row per request to a model provider, under the run that made it.
 -- The source of truth for token usage. The row is inserted before the provider is
 -- contacted and written whole again when the call ends, so a call in flight has a
@@ -405,6 +414,9 @@ CREATE UNIQUE INDEX custom_instructions_scope ON custom_instructions (ifnull(clu
 -- question, and an exit, or an agent's or a watch's end under a user's send, also
 -- starts a turn of its own. A stop the model made is written notified, since its
 -- TaskStop result told it, except a watch's, whose lines the notice carries.
+-- notified_run_id is the run whose request told the model: the turn of the
+-- question the notice rode, or the run whose TaskStop stopped the task. It is no
+-- foreign key, since a question's notices are marked before its run is inserted.
 CREATE TABLE background_tasks (
   id              TEXT    PRIMARY KEY,
   chat_id TEXT    NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
@@ -416,6 +428,7 @@ CREATE TABLE background_tasks (
   started_at      INTEGER NOT NULL,
   finished_at     INTEGER,
   notified_at     INTEGER,
+  notified_run_id TEXT,
   result          TEXT
 ) STRICT, WITHOUT ROWID;
 

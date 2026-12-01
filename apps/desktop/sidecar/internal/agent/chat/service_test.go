@@ -1341,7 +1341,7 @@ func TestACancelBeforeTheClaimRunsNothing(t *testing.T) {
 	// The turn is reserved and cancelled by hand, ahead of its goroutine.
 	c := seedChat(t, s.db, aChat("1", time.UnixMilli(1_000).UTC()))
 	turn := seedTurn(t, s.db, c.ID, time.UnixMilli(1_000).UTC())
-	tr, err := s.reserveTurn(c.ID, turn.Run, fakeTarget(s))
+	tr, err := s.reserveTurn(c.ID, turn.Run, fakeTarget(s), nil)
 	require.NoError(t, err)
 	tr.cancel()
 	msgs, err := listMessages(t.Context(), s.store.Stmts(), c.ID, testReaders)
@@ -1396,7 +1396,7 @@ func TestARefusedClaimAsksNoModel(t *testing.T) {
 	c := seedChat(t, s.db, aChat("1", time.UnixMilli(1_000).UTC()))
 	turn := seedTurn(t, s.db, c.ID, time.UnixMilli(1_000).UTC())
 	setRunStatus(t, s.db, turn.Run, RunRunning)
-	tr, err := s.reserveTurn(c.ID, turn.Run, fakeTarget(s))
+	tr, err := s.reserveTurn(c.ID, turn.Run, fakeTarget(s), nil)
 	require.NoError(t, err)
 	msgs, err := listMessages(t.Context(), s.store.Stmts(), c.ID, testReaders)
 	require.NoError(t, err)

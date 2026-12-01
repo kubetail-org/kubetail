@@ -51,7 +51,7 @@ func TestATurnReservedAsTheServiceStopsIsAbandoned(t *testing.T) {
 	now := time.UnixMilli(1_000).UTC()
 	c := seedChat(t, s.db, aChat("1", now))
 	turn := seedTurn(t, s.db, c.ID, now)
-	tr, err := s.reserveTurn(c.ID, turn.Run, fakeTarget(s))
+	tr, err := s.reserveTurn(c.ID, turn.Run, fakeTarget(s), nil)
 	require.NoError(t, err)
 	msgs, err := listMessages(t.Context(), s.store.Stmts(), c.ID, testReaders)
 	require.NoError(t, err)
@@ -123,7 +123,7 @@ func TestLLMCallStartedClaimsNothingOnACancelledContext(t *testing.T) {
 	now := time.UnixMilli(1_000).UTC()
 	c := seedChat(t, s.db, aChat("1", now))
 	turn := seedTurn(t, s.db, c.ID, now)
-	tr, err := s.reserveTurn(c.ID, turn.Run, fakeTarget(s))
+	tr, err := s.reserveTurn(c.ID, turn.Run, fakeTarget(s), nil)
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -144,7 +144,7 @@ func TestACancelThatInterruptsAReadSettlesCancelled(t *testing.T) {
 	now := time.UnixMilli(1_000).UTC()
 	c := seedChat(t, s.db, aChat("1", now))
 	seeded := seedTurn(t, s.db, c.ID, now)
-	tr, err := s.reserveTurn(c.ID, seeded.Run, fakeTarget(s))
+	tr, err := s.reserveTurn(c.ID, seeded.Run, fakeTarget(s), nil)
 	require.NoError(t, err)
 	tr.cancel()
 
@@ -1381,7 +1381,7 @@ func TestACheckpointThatFailsIsSkipped(t *testing.T) {
 	seeded := seedTurn(t, s.db, c.ID, time.UnixMilli(1_000).UTC())
 	msgs, err := listMessages(t.Context(), s.store.Stmts(), c.ID, testReaders)
 	require.NoError(t, err)
-	tr, err := s.reserveTurn(c.ID, seeded.Run, fakeTarget(s))
+	tr, err := s.reserveTurn(c.ID, seeded.Run, fakeTarget(s), nil)
 	require.NoError(t, err)
 	defer s.abandonTurn(tr)
 	tr.msg = msgs[1]
@@ -1402,7 +1402,7 @@ func TestAReservedTurnIsSafeToCancelBeforeItRuns(t *testing.T) {
 
 	s := newTestService(t)
 	id := ChatID(appdb.NewID())
-	tr, err := s.reserveTurn(id, newRunID(), fakeTarget(s))
+	tr, err := s.reserveTurn(id, newRunID(), fakeTarget(s), nil)
 	require.NoError(t, err)
 
 	require.NoError(t, s.Cancel(t.Context(), id))
@@ -1419,7 +1419,7 @@ func TestAReservedTurnIsNotAnOverlay(t *testing.T) {
 	s := newTestService(t)
 	msg := send(t, s, nil, "1", "what is a pod?")
 	settled := awaitSettled(t, s, msg.ChatID, msg.ID)
-	tr, err := s.reserveTurn(msg.ChatID, newRunID(), fakeTarget(s))
+	tr, err := s.reserveTurn(msg.ChatID, newRunID(), fakeTarget(s), nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { s.abandonTurn(tr) })
 
@@ -1438,7 +1438,7 @@ func TestASendThatFailsAfterReservingUnblocksADelete(t *testing.T) {
 
 	s := newTestService(t)
 	id := ChatID(appdb.NewID())
-	tr, err := s.reserveTurn(id, newRunID(), fakeTarget(s))
+	tr, err := s.reserveTurn(id, newRunID(), fakeTarget(s), nil)
 	require.NoError(t, err)
 
 	found := s.guardDelete(id)

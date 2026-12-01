@@ -174,6 +174,7 @@ func requireTables(t *testing.T, db *sql.DB) {
 		"oauth_connections wr=1 strict=1",
 		"permission_modes wr=0 strict=1",
 		"permission_rules wr=0 strict=1",
+		"rewound_requests wr=1 strict=1",
 		"settings wr=0 strict=1",
 		"shell_path wr=0 strict=1",
 		"tool_calls wr=0 strict=1",
@@ -214,6 +215,7 @@ func requireTables(t *testing.T, db *sql.DB) {
 		"CREATE INDEX messages_run_idx ON messages (run_id)",
 		"CREATE INDEX monitor_triage_starts_target ON monitor_triage_starts (target_id, started_at)",
 		"CREATE INDEX permission_rules_chat_idx ON permission_rules (chat_id, created_at, id)",
+		"CREATE INDEX rewound_requests_chat_idx ON rewound_requests (chat_id)",
 		"CREATE UNIQUE INDEX settings_scope_key ON settings (ifnull(cluster_id, ''), key)",
 		"CREATE UNIQUE INDEX tool_calls_llm_call_idx ON tool_calls (llm_call_id, seq)",
 		"CREATE INDEX tool_calls_spawned_idx ON tool_calls (spawned_run_id)",
@@ -263,6 +265,7 @@ func TestTheCallTablesCascadeOffTheRun(t *testing.T) {
 		`INSERT INTO tool_calls (id, llm_call_id, seq, tool_name, status, spawned_run_id, created_at) VALUES ('t', 'l', 0, 'spawn', 'running', 'child', 0)`,
 		`INSERT INTO approvals (id, tool_call_id, created_at) VALUES ('a', 't', 0)`,
 		`INSERT INTO background_tasks (id, chat_id, tool_call_id, output_path, status, started_at) VALUES ('b', 'c', 't', '/o', 'running', 0)`,
+		`INSERT INTO rewound_requests (request_key, chat_id) VALUES ('rewound', 'c')`,
 	} {
 		_, err := db.Write.Exec(q)
 		require.NoError(t, err, q)
@@ -277,7 +280,7 @@ func TestTheCallTablesCascadeOffTheRun(t *testing.T) {
 
 	_, err = db.Write.Exec(`DELETE FROM chats WHERE id = 'c'`)
 	require.NoError(t, err)
-	for _, table := range []string{"messages", "agent_runs", "llm_calls", "tool_calls", "approvals", "background_tasks"} {
+	for _, table := range []string{"messages", "agent_runs", "llm_calls", "tool_calls", "approvals", "background_tasks", "rewound_requests"} {
 		var n int
 		require.NoError(t, db.Read.QueryRow(`SELECT COUNT(*) FROM `+table).Scan(&n))
 		require.Zero(t, n, table)
@@ -514,7 +517,7 @@ func TestOpenRefusesANewerFile(t *testing.T) {
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed app.db has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "8dd3b2b5fe8b160080b7a3257785d6d702c1c17a2fb706dabfd4440df80be509",
+	"0001_init.sql": "23c2137c3db32cfdfe8037571d7b784e8b49b042ca43901444d0c1dbc2f0442e",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {

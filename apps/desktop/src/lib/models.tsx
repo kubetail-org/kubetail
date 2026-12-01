@@ -104,6 +104,16 @@ export function modelOf(models: Model[], ref: ModelRef | null): Model | null {
   return models.find((m) => m.provider.id === ref.providerID && m.id === ref.id) ?? null;
 }
 
+/**
+ * Whether the catalog runs a pick: it offers the model, and the model lists the
+ * effort, or takes none when it lists no levels, as the sidecar checks a send.
+ */
+export function catalogRuns(models: Model[], pick: ModelPick): boolean {
+  const model = modelOf(models, pick.model);
+  if (!model) return false;
+  return model.efforts.length === 0 ? pick.effort === '' : model.efforts.includes(pick.effort);
+}
+
 /** The catalog's providers, in the order their first model comes. */
 export function providersOf(models: Model[]): Model['provider'][] {
   const seen = new Map<string, Model['provider']>();

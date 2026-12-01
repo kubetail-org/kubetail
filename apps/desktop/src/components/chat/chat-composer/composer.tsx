@@ -18,7 +18,7 @@
 // its caller, which is whether the window should follow a chat it created.
 import { Button } from '@kubetail/ui/elements/button';
 import { ArrowUp, Square, X } from 'lucide-react';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Ref } from 'react';
 import { useMutation } from 'urql';
 
@@ -30,7 +30,7 @@ import type { AppMode } from '@/lib/app-mode';
 import type { Created } from '@/lib/chat-outbox';
 import { useChatOutbox } from '@/lib/chat-outbox';
 import { inFlight } from '@/lib/chats';
-import type { ChatMessage } from '@/lib/chats';
+import type { ChatMessage, ChatToolCall } from '@/lib/chats';
 import { displayName, useClusters } from '@/lib/clusters';
 import { CHATGPT_ID, useOpenChatGPTUsage } from '@/lib/connectors';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
@@ -52,6 +52,9 @@ const ChatCancelMutation = graphql(`
   }
 `);
 
+/** What the composer reads of a message. */
+type ComposerMessage = Pick<ChatMessage, 'id' | 'status'> & { toolCalls: readonly Pick<ChatToolCall, 'id'>[] };
+
 type ChatComposerProps = {
   /** Null for a chat that has not started: the first send creates it. */
   chatID: string | null;
@@ -67,8 +70,17 @@ type ChatComposerProps = {
    * chat, the clusters watch for one that has not started.
    */
   phase: SubscriptionPhase;
-  /** The transcript's last message, which says whether a turn is running. */
-  last: Pick<ChatMessage, 'seq' | 'status'> | null;
+  /**
+   * The chat's transcript, none for a chat that has not started. Its last message
+   * says whether a turn is running, its ids settle a send, and its calls are the
+   * ones a view must name to ride one.
+   */
+  messages: readonly ComposerMessage[];
+  /**
+   * The answer the chat's send was awaiting when the messages watch opened, which
+   * the watch's snapshot holds unless another window deleted it since.
+   */
+  awaitedBeforeWatch?: string | null;
   /**
    * The chat's last answer, which is what its composer starts on. Null for a chat
    * with none, and for one whose transcript has not arrived.
@@ -130,7 +142,8 @@ export function ChatComposer({
   mode,
   clusterID,
   phase,
-  last,
+  messages,
+  awaitedBeforeWatch = null,
   lastAnswer,
   onShowWaiting,
   onCreated,
@@ -191,15 +204,23 @@ export function ChatComposer({
   // array while the push names the same one, so reading it by identity keeps a
   // following tail from drawing the composer again, and a new selection is never
   // `removed`.
-  const { view, viewport: sidebarViewport } = useLogsView();
+  const { view, viewport: sidebarViewport, clear: clearView } = useLogsView();
   const { open: sidebarOpen } = useRightSidebar();
   const { shownWindowOf } = useLogWindows();
+  // A view rides only while its call is in the transcript: a resend can delete it,
+  // and the sidecar refuses a send naming a call the chat does not hold.
+  const callIDs = useMemo(() => new Set(messages.flatMap((m) => m.toolCalls.map((call) => call.id))), [messages]);
+  const ownView = chatID !== null && view?.chatId === chatID;
+  const viewGone = ownView && phase === 'live' && !callIDs.has(view.callId);
+  useEffect(() => {
+    if (viewGone) clearView();
+  }, [viewGone, clearView]);
   let shownView: ShownView | null = null;
   if (mode === 'chat' && chatID !== null) {
     const inWindow = shownWindowOf(chatID);
-    if (sidebarOpen && view?.chatId === chatID) {
+    if (sidebarOpen && ownView && callIDs.has(view.callId)) {
       shownView = { callId: view.callId, viewport: sidebarViewport, where: 'sidebar' };
-    } else if (inWindow) {
+    } else if (inWindow && callIDs.has(inWindow.window.callId)) {
       shownView = { callId: inWindow.window.callId, viewport: inWindow.viewport, where: 'window' };
     }
   }
@@ -225,16 +246,17 @@ export function ChatComposer({
     scope.current = clusterID;
   }, [clusterID]);
 
-  // An accepted send is closed by the row it is awaiting arriving, which only a
+  // An accepted send is closed by the answer it is awaiting arriving, which only a
   // composer watching the messages can see. Until then the last message on screen is
   // the one from before the send — and the entry stays busy, which is what the
-  // transcript's Ask again and the next submit read.
+  // transcript's Ask again, Reload and Edit and the next submit read.
   useEffect(() => {
-    if (last) settle(last.seq);
+    settle(messages, phase === 'live' ? awaitedBeforeWatch : null);
   });
 
   // A turn waiting on a command is as busy as one streaming: one turn per chat.
-  const streaming = last !== null && inFlight(last.status);
+  const last = messages.at(-1);
+  const streaming = last !== undefined && inFlight(last.status);
   const settled = send.status === 'idle';
   // What a send says the user saw. A chat that has not started has no row: it
   // starts with the default `sandboxDisabled` names, and no network.

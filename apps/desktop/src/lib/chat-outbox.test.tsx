@@ -29,6 +29,7 @@ const { ChatOutboxProvider, outboxKey, useChatOutbox } = await import('./chat-ou
 const accepted = () => ({ data: { chatSend: { id: 'm2', chatID: 'c1', seq: 2, status: 'Streaming' } } });
 const refused = (code: string) => ({ error: { graphQLErrors: [{ extensions: { code } }] } });
 const dropped = () => ({ error: { networkError: new Error('unreachable'), graphQLErrors: [] } });
+const resent = () => ({ data: { chatResend: { id: 'm3', chatID: 'c1', seq: 1, status: 'Streaming' } } });
 
 const wrapper = ({ children }: { children: ReactNode }) => <ChatOutboxProvider>{children}</ChatOutboxProvider>;
 
@@ -257,7 +258,7 @@ describe('a send', () => {
     await submit(result);
 
     expect(result.current.draft).toBe('');
-    expect(result.current.send).toEqual({ status: 'awaiting', seq: 2 });
+    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm2' });
   });
 
   // The route the created chat opens delivers the row with its snapshot, and the
@@ -380,10 +381,30 @@ describe('a send', () => {
     });
 
     expect(sendMock.mock.calls[1][0]).toEqual(sendMock.mock.calls[0][0]);
-    expect(result.current.send).toEqual({ status: 'awaiting', seq: 2 });
+    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm2' });
   });
 
   it('mints a fresh id for the submit after a refused retry', async () => {
+    sendMock.mockResolvedValue(dropped());
+    const { result } = renderOutbox();
+    act(() => result.current.setDraft('hello'));
+    await submit(result);
+
+    sendMock.mockResolvedValue(refused('KUBETAIL_VALIDATION_ERROR'));
+    await act(async () => {
+      await result.current.retry();
+    });
+    expect(result.current.send).toEqual({ status: 'idle' });
+
+    sendMock.mockResolvedValue(accepted());
+    await submit(result);
+    expect(sendMock.mock.calls[2][0].requestID).not.toBe(sendMock.mock.calls[0][0].requestID);
+  });
+
+  // A retry can race its own first attempt, still running in the sidecar: the
+  // conflict says nothing about whether that attempt commits, so the send stays
+  // held, and the next Retry, under the same id, finds its answer.
+  it('keeps a retry refused as a conflict held', async () => {
     sendMock.mockResolvedValue(dropped());
     const { result } = renderOutbox();
     act(() => result.current.setDraft('hello'));
@@ -393,11 +414,23 @@ describe('a send', () => {
     await act(async () => {
       await result.current.retry();
     });
-    expect(result.current.send).toEqual({ status: 'idle' });
+    expect(result.current.send).toMatchObject({ status: 'held', content: 'hello' });
 
     sendMock.mockResolvedValue(accepted());
+    await act(async () => {
+      await result.current.retry();
+    });
+    expect(sendMock.mock.calls[2][0].requestID).toBe(sendMock.mock.calls[0][0].requestID);
+    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm2' });
+  });
+
+  // A first attempt refused as a conflict committed nothing under its id.
+  it('settles a first attempt refused as a conflict', async () => {
+    sendMock.mockResolvedValue(refused('KUBETAIL_CONFLICT'));
+    const { result } = renderOutbox();
+    act(() => result.current.setDraft('hello'));
     await submit(result);
-    expect(sendMock.mock.calls[2][0].requestID).not.toBe(sendMock.mock.calls[0][0].requestID);
+    expect(result.current.send).toEqual({ status: 'idle' });
   });
 
   it('retries nothing when nothing is held', async () => {
@@ -458,7 +491,7 @@ describe('a send', () => {
 
     rerender(['chat', 'c1', '1', seeded]);
     expect(result.current.draft).toBe('');
-    expect(result.current.send).toEqual({ status: 'awaiting', seq: 2 });
+    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm2' });
   });
 
   // The composer is disabled without a cluster, so this is the guard behind it
@@ -614,13 +647,13 @@ describe('a send', () => {
     const { result } = renderOutbox();
     act(() => result.current.setDraft('hello'));
     await submit(result);
-    expect(result.current.send).toEqual({ status: 'awaiting', seq: 2 });
+    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm2' });
 
     // An earlier row is not the row this send is waiting for.
-    act(() => result.current.settle(1));
-    expect(result.current.send).toEqual({ status: 'awaiting', seq: 2 });
+    act(() => result.current.settle([{ id: 'm1' }]));
+    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm2' });
 
-    act(() => result.current.settle(2));
+    act(() => result.current.settle([{ id: 'm1' }, { id: 'm2' }]));
     expect(result.current.send).toEqual({ status: 'idle' });
 
     await act(async () => {
@@ -629,13 +662,28 @@ describe('a send', () => {
     expect(sendMock).toHaveBeenCalledTimes(2);
   });
 
+  // The sender's window can leave the chat before the answer reaches it, and another
+  // window can delete the answer meanwhile: a snapshot read after the commit, and
+  // without the answer, settles the send. One that might predate it does not.
+  it('settles an answer a snapshot read after its commit no longer holds', async () => {
+    const { result } = renderOutbox();
+    act(() => result.current.setDraft('hello'));
+    await submit(result);
+
+    act(() => result.current.settle([{ id: 'm1' }], 'm9'));
+    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm2' });
+
+    act(() => result.current.settle([{ id: 'm1' }], 'm2'));
+    expect(result.current.send).toEqual({ status: 'idle' });
+  });
+
   it('settles nothing that is not awaiting', async () => {
     sendMock.mockResolvedValue(dropped());
     const { result } = renderOutbox();
     act(() => result.current.setDraft('hello'));
     await submit(result);
 
-    act(() => result.current.settle(99));
+    act(() => result.current.settle([{ id: 'm2' }]));
     expect(result.current.send).toMatchObject({ status: 'held' });
   });
 
@@ -753,6 +801,94 @@ describe('a send', () => {
     });
 
     expect(result.current.draft).toBe('a follow-up I have not sent');
+  });
+
+  // Reload and Edit ask the chat again from a question: a fresh send under a new
+  // id, carrying the pick it names, that rides the entry's one send and leaves the
+  // draft alone.
+  it('resends from a question under a new id, with the pick it names', async () => {
+    sendMock.mockResolvedValue(resent());
+    const { result } = renderOutbox();
+    act(() => result.current.setDraft('a follow-up I have not sent'));
+    act(() => result.current.setNetworkThisTurn(true));
+
+    await act(async () => {
+      await result.current.resend('q1', 'what is a node?', seeded, OFF);
+    });
+
+    expect(sendMock).toHaveBeenCalledWith({
+      chatID: 'c1',
+      fromID: 'q1',
+      sandboxDisabled: false,
+      networkEnabled: false,
+      providerID: seeded.model.providerID,
+      modelID: seeded.model.id,
+      effort: seeded.effort,
+      requestID: expect.any(String),
+      content: 'what is a node?',
+    });
+    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm3' });
+    expect(result.current.draft).toBe('a follow-up I have not sent');
+    expect(result.current.networkThisTurn).toBe(true);
+  });
+
+  // The rows a resend deleted can still be on screen, and their seqs run past the
+  // new answer's, so only the answer's own id settles it.
+  it('settles a resend on its answer, not on a deleted row past its place', async () => {
+    sendMock.mockResolvedValue(resent());
+    const { result } = renderOutbox();
+    await act(async () => {
+      await result.current.resend('q1', 'what is a node?', seeded, OFF);
+    });
+
+    act(() => result.current.settle([{ id: 'm1' }, { id: 'm2' }]));
+    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm3' });
+
+    act(() => result.current.settle([{ id: 'q3' }, { id: 'm3' }]));
+    expect(result.current.send).toEqual({ status: 'idle' });
+  });
+
+  it('retries a held resend as the same resend', async () => {
+    sendMock.mockResolvedValue(dropped());
+    const { result } = renderOutbox();
+    await act(async () => {
+      await result.current.resend('q1', 'what is a node?', seeded, OFF);
+    });
+    expect(result.current.send).toMatchObject({ status: 'held', content: 'what is a node?', fromID: 'q1' });
+
+    sendMock.mockResolvedValue(resent());
+    await act(async () => {
+      await result.current.retry();
+    });
+
+    expect(sendMock.mock.calls[1][0]).toEqual(sendMock.mock.calls[0][0]);
+    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm3' });
+  });
+
+  // The outbox keeps no copy of a resend's text, so its caller, holding the edit,
+  // is told how it went.
+  it('remembers why a resend was refused, sends nothing while busy, and says how each went', async () => {
+    sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_CONTEXT_FULL'));
+    const { result } = renderOutbox();
+    const outcomes: unknown[] = [];
+    const resend = () =>
+      act(async () => {
+        outcomes.push(await result.current.resend('q1', 'what is a node?', seeded, OFF));
+      });
+    await resend();
+    expect(result.current.refusal).toEqual({ kind: 'context-full', model: seeded.model });
+    expect(result.current.send).toEqual({ status: 'idle' });
+
+    sendMock.mockResolvedValue(dropped());
+    await resend();
+    await resend();
+    expect(sendMock).toHaveBeenCalledTimes(2);
+    expect(outcomes).toEqual([{ status: 'refused' }, { status: 'held' }, { status: 'refused' }]);
+
+    act(() => result.current.discard());
+    sendMock.mockResolvedValue(resent());
+    await resend();
+    expect(outcomes.at(-1)).toEqual({ status: 'accepted', created: null });
   });
 
   it('refuses to work outside its provider', () => {

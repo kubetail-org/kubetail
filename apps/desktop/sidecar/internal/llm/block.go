@@ -107,11 +107,13 @@ const (
 	TaskWatch   TaskKind = "watch"
 )
 
-// Who stopped a task, when a notice is written for its stop: the model's own
-// stop tells it in the call's result instead.
+// Who stopped a task, when a notice is written for its stop. The model's own
+// stop tells it in the call's result instead, and has a notice only once a resend
+// deleted that result.
 const (
-	TaskStoppedByUser = "user"
-	TaskStoppedByApp  = "app"
+	TaskStoppedByUser  = "user"
+	TaskStoppedByApp   = "app"
+	TaskStoppedByModel = "model"
 	// TaskStoppedByUnanswered is an agent whose approval request waited out its
 	// bound, UnansweredLimit.
 	TaskStoppedByUnanswered = "unanswered"
@@ -232,6 +234,8 @@ func (n *TaskNotice) summary() string {
 		return head + "exited; its code could not be read."
 	case n.Status == TaskStopped && n.StoppedBy == TaskStoppedByApp:
 		return head + "was stopped when Kubetail quit."
+	case n.Status == TaskStopped && n.StoppedBy == TaskStoppedByModel:
+		return head + "was stopped."
 	case n.Status == TaskStopped:
 		return head + "was stopped by the user."
 	}

@@ -163,6 +163,30 @@ func (c refusingChat) Send(context.Context, *chat.ChatID, chat.Mode, apimeta.Clu
 
 func (c refusingChat) Cancel(context.Context, chat.ChatID) error { return c.err }
 
+func (c refusingChat) Resend(context.Context, chat.ChatID, chat.MessageID, chat.SendSwitches, string, string, string, string, string) (chat.ChatMessage, error) {
+	return chat.ChatMessage{}, c.err
+}
+
+// resent is what one resend named, of what resendingChat records.
+type resent struct {
+	chatID   chat.ChatID
+	from     chat.MessageID
+	switches chat.SendSwitches
+	content  string
+}
+
+// resendingChat hands each resend to resends and answers an empty message. Any
+// other call panics.
+type resendingChat struct {
+	chat.Service
+	resends chan resent
+}
+
+func (c resendingChat) Resend(_ context.Context, chatID chat.ChatID, from chat.MessageID, switches chat.SendSwitches, _, _, _, _, content string) (chat.ChatMessage, error) {
+	c.resends <- resent{chatID: chatID, from: from, switches: switches, content: content}
+	return chat.ChatMessage{}, nil
+}
+
 // recordingChat hands each send's snapshot to snaps and answers an empty message.
 // Like refusingChat, any other call panics.
 type recordingChat struct {

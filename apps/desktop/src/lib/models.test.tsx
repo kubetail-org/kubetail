@@ -36,7 +36,7 @@ vi.mock('@/lib/graphql/use-folded-subscription', () => ({
 }));
 vi.mock('@/gql', () => ({ graphql: () => ({}) }));
 
-const { ModelsProvider, modelOf, providersOf, seedPick, useModels } = await import('./models');
+const { ModelsProvider, catalogRuns, modelOf, providersOf, seedPick, useModels } = await import('./models');
 
 const wrapper = ({ children }: { children: ReactNode }) => <ModelsProvider>{children}</ModelsProvider>;
 
@@ -178,6 +178,24 @@ describe('modelOf', () => {
   it('is null for a model the catalog no longer offers', () => {
     expect(modelOf([opus], { providerID: 'fake', id: 'fake' })).toBeNull();
     expect(modelOf([opus], null)).toBeNull();
+  });
+});
+
+// The sidecar refuses a send on a model it does not hold, or on an effort the
+// model does not list; a model with no levels takes the empty effort alone.
+describe('catalogRuns', () => {
+  const ref = { providerID: 'anthropic', id: 'claude-opus-5' };
+
+  it('runs a model the catalog offers, on an effort it lists', () => {
+    expect(catalogRuns([opus], { model: ref, effort: 'low' })).toBe(true);
+    expect(catalogRuns([opus], { model: ref, effort: 'max' })).toBe(false);
+    expect(catalogRuns([fake], { model: ref, effort: 'low' })).toBe(false);
+  });
+
+  it('runs a model with no levels on the empty effort alone', () => {
+    const plain = { providerID: 'fake', id: 'fake' };
+    expect(catalogRuns([fake], { model: plain, effort: '' })).toBe(true);
+    expect(catalogRuns([fake], { model: plain, effort: 'high' })).toBe(false);
   });
 });
 

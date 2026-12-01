@@ -125,16 +125,16 @@ type runJournal struct {
 func (j *runJournal) isTurns() bool { return j.agentCallID == "" }
 
 // reserveTurn places a new turn in the chat's slot, refusing a chat that already holds
-// one. The check and the reservation are one critical section, so two sends cannot
-// both pass. The turn's context exists from here, so a cancel before it runs is
-// safe.
-func (s *service) reserveTurn(chatID ChatID, runID RunID, target llm.Target) (*turn, error) {
+// one, or one being rewound unless rewind is that resend's hold. The
+// check and the reservation are one critical section, so two sends cannot both
+// pass. The turn's context exists from here, so a cancel before it runs is safe.
+func (s *service) reserveTurn(chatID ChatID, runID RunID, target llm.Target, rewind *rewindHold) (*turn, error) {
 	s.turnsMu.Lock()
 	defer s.turnsMu.Unlock()
 	if s.deleting[chatID] > 0 {
 		return nil, ErrChatGone
 	}
-	if _, held := s.turns[chatID]; held {
+	if held, by := s.turns[chatID], s.rewinding[chatID]; held != nil || (by != nil && by != rewind) {
 		return nil, ErrTurnInFlight
 	}
 	t := &turn{done: make(chan struct{}), retrying: make(chan struct{}), gone: make(chan struct{})}

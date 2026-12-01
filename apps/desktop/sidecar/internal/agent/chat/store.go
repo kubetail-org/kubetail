@@ -806,6 +806,9 @@ type taskEnd struct {
 	ExitCode  sql.NullInt64
 	At        time.Time
 	Notified  bool
+	// NotifiedRun is the run whose TaskStop told the model, on a notified row;
+	// empty when no run stopped it.
+	NotifiedRun RunID
 	// Result is a watch's tools.WatchResult as JSON; NULL for every other task.
 	Result sql.NullString
 	// Run ends an agent's run beside the task's row, and Rows writes the run's
@@ -829,11 +832,14 @@ func deleteTask(ctx context.Context, st stmts, id TaskID) error {
 }
 
 func finishTask(ctx context.Context, st stmts, id TaskID, end taskEnd) error {
-	var notified sql.NullInt64
+	var (
+		notified    sql.NullInt64
+		notifiedRun sql.NullString
+	)
 	if end.Notified {
-		notified = nullMillis(end.At)
+		notified, notifiedRun = nullMillis(end.At), nullString(string(end.NotifiedRun))
 	}
-	_, err := st.Exec(ctx, stmtFinishTask, end.Status, nullString(end.StoppedBy), end.ExitCode, millis(end.At), notified, end.Result, string(id))
+	_, err := st.Exec(ctx, stmtFinishTask, end.Status, nullString(end.StoppedBy), end.ExitCode, millis(end.At), notified, notifiedRun, end.Result, string(id))
 	if err != nil {
 		return fmt.Errorf("finish task: %w", err)
 	}
@@ -905,9 +911,10 @@ func waitingNotices(ctx context.Context, st stmts, chatID ChatID, box tools.Box)
 	return out, nil
 }
 
-// markNotified marks every waiting notice of the chat as told.
-func markNotified(ctx context.Context, st stmts, chatID ChatID, at time.Time) error {
-	if _, err := st.Exec(ctx, stmtMarkNotified, millis(at), string(chatID)); err != nil {
+// markNotified marks every waiting notice of the chat as told, by runID's
+// request.
+func markNotified(ctx context.Context, st stmts, chatID ChatID, runID RunID, at time.Time) error {
+	if _, err := st.Exec(ctx, stmtMarkNotified, millis(at), string(runID), string(chatID)); err != nil {
 		return fmt.Errorf("mark notified: %w", err)
 	}
 	return nil
@@ -934,10 +941,11 @@ type runSummary struct {
 	firstCallErred bool
 }
 
-// newestRun is the chat's newest turn by message seq, and false when it has none.
-func newestRun(ctx context.Context, st stmts, chatID ChatID) (runSummary, bool, error) {
+// newestRun is the chat's newest turn among its messages before seq before, and
+// false when it has none.
+func newestRun(ctx context.Context, st stmts, chatID ChatID, before int64) (runSummary, bool, error) {
 	var r runSummary
-	err := st.QueryRow(ctx, stmtSelectNewestRun, string(chatID)).
+	err := st.QueryRow(ctx, stmtSelectNewestRun, string(chatID), before).
 		Scan(&r.status, &r.errText, &r.providerID, &r.modelID, &r.firstCallErred)
 	if errors.Is(err, sql.ErrNoRows) {
 		return runSummary{}, false, nil
@@ -948,12 +956,12 @@ func newestRun(ctx context.Context, st stmts, chatID ChatID) (runSummary, bool, 
 	return r, true, nil
 }
 
-// lastContextUse is what a model of providerID last read and wrote on the chat:
-// the newest reported call of the chat's succeeded turns on that provider that
-// ran no server tool. Zero when there is none.
-func lastContextUse(ctx context.Context, st stmts, chatID ChatID, providerID string) (int64, error) {
+// lastContextUse is what a model of providerID last read and wrote on the chat's
+// messages before seq before: the newest reported call of their succeeded turns
+// on that provider that ran no server tool. Zero when there is none.
+func lastContextUse(ctx context.Context, st stmts, chatID ChatID, before int64, providerID string) (int64, error) {
 	var c llmCallEntry
-	err := st.QueryRow(ctx, stmtSelectLastContextUse, string(chatID), providerID).
+	err := st.QueryRow(ctx, stmtSelectLastContextUse, string(chatID), before, providerID).
 		Scan(&c.UncachedTokens, &c.CacheReadTokens, &c.CacheWriteTokens, &c.OutputTokens)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil

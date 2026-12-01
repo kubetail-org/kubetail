@@ -62,11 +62,13 @@ import { SMALL_ICON_STROKE } from '@/lib/control-style';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { useHeldStill } from '@/lib/held-still';
 import { humanDuration } from '@/lib/human-duration';
-import { modelOf, useModels } from '@/lib/models';
+import { catalogRuns, modelOf, useModels } from '@/lib/models';
+import type { ModelPick } from '@/lib/models';
 import { cutText, descriptionLine } from '@/lib/visible-text';
 
 import { DiffBlock } from './diff-block';
 import { KubeQuery } from './kube-query';
+import { RewindDialog } from './rewind-dialog';
 import { TurnActions } from './turn-actions';
 
 // How close to the end still counts as reading the end. Fixed, not a fraction of the
@@ -1458,6 +1460,8 @@ function Message({
   labelOf,
   last,
   onAskAgain,
+  rewindFrom,
+  onRewind,
   approveArmMs,
   sandboxAvailable,
 }: {
@@ -1477,6 +1481,10 @@ function Message({
   last: boolean;
   /** Present on a failed last answer alone; disabled while anything else is in flight. */
   onAskAgain?: () => void;
+  /** The question Reload and Edit ask the chat again from: this one, or this answer's. */
+  rewindFrom?: string;
+  /** Opens Reload's or Edit's dialog. Absent while anything else is in flight. */
+  onRewind?: (fromID: string, edit: boolean) => void;
 }) {
   const text = textOf(message.content);
   const sources = sourcesOf(message.citations);
@@ -1573,7 +1581,15 @@ function Message({
           <PlanFailure limit={message.failure === 'UsageLimit'} />
         )}
       </div>
-      <TurnActions mine={mine} text={text} createdAt={message.createdAt} last={last} working={working} />
+      <TurnActions
+        mine={mine}
+        text={text}
+        createdAt={message.createdAt}
+        last={last}
+        working={working}
+        onReload={rewindFrom && onRewind ? () => onRewind(rewindFrom, false) : undefined}
+        onEdit={mine && rewindFrom && onRewind ? () => onRewind(rewindFrom, true) : undefined}
+      />
       {onAskAgain && (
         <Button type="button" variant="outline" size="xs" onClick={onAskAgain}>
           Ask again
@@ -1615,6 +1631,39 @@ function questionBefore(messages: ChatMessage[], index: number): string | null {
   return text;
 }
 
+// What an answer ran on, which asking its question again runs on; null when it
+// names no provider.
+function pickOf(answer: ChatMessage): ModelPick | null {
+  return answer.provider
+    ? { model: { providerID: answer.provider.id, id: answer.model }, effort: answer.effort }
+    : null;
+}
+
+/** A question Reload and Edit can ask the chat again from: its text, and what its answer ran on. */
+type Question = { text: string; pick: ModelPick };
+
+// Each question that can be asked again, by id, and the question each message's
+// Reload and Edit ask again from. A question is asked again on what its answer
+// ran on, so one with no answer yet cannot be; nor can one of notices alone,
+// which has nothing to ask.
+function rewindsOf(messages: ChatMessage[]): { questions: Map<string, Question>; fromIDs: Map<string, string> } {
+  const questions = new Map<string, Question>();
+  const fromIDs = new Map<string, string>();
+  let asked: { id: string; text: string } | null = null;
+  for (const message of messages) {
+    if (message.role === 'User') {
+      const text = textOf(message.content);
+      asked = text === '' ? null : { id: message.id, text };
+      if (asked) fromIDs.set(message.id, asked.id);
+    } else if (asked) {
+      fromIDs.set(message.id, asked.id);
+      const pick = pickOf(message);
+      if (pick && !questions.has(asked.id)) questions.set(asked.id, { text: asked.text, pick });
+    }
+  }
+  return { questions, fromIDs };
+}
+
 export function ChatTranscript({
   messages,
   phase,
@@ -1629,7 +1678,18 @@ export function ChatTranscript({
   footer,
 }: ChatTranscriptProps) {
   const { models } = useModels();
-  const { send, askAgain } = useChatOutbox(mode, chatID, clusterID);
+  const { send, askAgain, resend } = useChatOutbox(mode, chatID, clusterID);
+  // The question Reload or Edit is asking about, while its dialog is open. Its
+  // text is taken once, so a snapshot that has yet to deliver it again leaves the
+  // edit alone. `refused` is a send the sidecar turned down: nothing changed, and
+  // the dialog keeps the edit to send again.
+  const [rewinding, setRewinding] = useState<{ fromID: string; edit: boolean; question: string | null } | null>(null);
+  const [refused, setRefused] = useState(false);
+  // One function for every row, so a streaming answer's frame redraws its row alone.
+  const openRewind = useCallback((fromID: string, edit: boolean) => {
+    setRewinding({ fromID, edit, question: null });
+    setRefused(false);
+  }, []);
   const scroller = useRef<HTMLDivElement>(null);
   // Whether the reader is at the end, sampled as they scroll. Starts true so opening
   // a chat lands at the bottom.
@@ -1675,20 +1735,46 @@ export function ChatTranscript({
   const last = drawn.at(-1);
   const failed = last?.role === 'Assistant' && last.status === 'Failed' && last.provider !== null;
   const question = failed ? questionBefore(messages, messages.indexOf(last)) : null;
+  // What Ask again, Reload and Edit each wait for: the entry's one send, and the
+  // switches a send names.
+  const canAsk = send.status === 'idle' && !switching && sandboxDisabled !== undefined && networkEnabled !== undefined;
+  // A question is asked again on what its answer ran on, which the catalog may no
+  // longer offer: a provider disconnected, a model withdrawn.
+  const runs = (pick: ModelPick) => catalogRuns(models, pick);
   const onAskAgain =
-    failed &&
-    question !== null &&
-    send.status === 'idle' &&
-    !switching &&
-    sandboxDisabled !== undefined &&
-    networkEnabled !== undefined
-      ? () =>
-          askAgain(
-            question,
-            { model: { providerID: last.provider!.id, id: last.model }, effort: last.effort },
-            { sandboxDisabled, networkEnabled },
-          )
+    failed && question !== null && canAsk && runs(pickOf(last)!)
+      ? () => askAgain(question, pickOf(last)!, { sandboxDisabled, networkEnabled })
       : undefined;
+
+  // Reload and Edit also wait for no turn running: one turn per chat. The dialog
+  // closes when its question leaves the transcript, which another window can
+  // delete; only a delivered snapshot can say so, since before it a question
+  // missing is one the snapshot has yet to reach.
+  const { questions, fromIDs } = useMemo(() => rewindsOf(messages), [messages]);
+  const canRewind = canAsk && !(last && inFlight(last.status));
+  const asking = rewinding ? questions.get(rewinding.fromID) : undefined;
+  if (rewinding && phase === 'live' && !asking) setRewinding(null);
+  else if (rewinding && rewinding.question === null && asking) setRewinding({ ...rewinding, question: asking.text });
+  // The same object while the dialog is open: a new one starts its edit over.
+  const rewind = useMemo(
+    () => (rewinding && rewinding.question !== null ? { ...rewinding, question: rewinding.question } : null),
+    [rewinding],
+  );
+  // The dialog waits out what keeps it from sending, a press included, and keeps
+  // the edit: a snapshot loading, a model that left the catalog, a turn another
+  // window started.
+  let unavailable: string | null = null;
+  if (phase !== 'live') unavailable = 'Waiting for the chat to load.';
+  else if (asking && !runs(asking.pick)) unavailable = 'The model this was answered on is unavailable.';
+  else if (!canRewind) unavailable = 'This chat is busy. You can send once it is done.';
+  const confirmRewind = async (content: string) => {
+    if (!rewind || !asking || !canRewind || unavailable !== null) return;
+    setRefused(false);
+    const outcome = await resend(rewind.fromID, content, asking.pick, { sandboxDisabled, networkEnabled });
+    // A held send is the outbox's now, behind Retry.
+    if (outcome.status === 'refused') setRefused(true);
+    else setRewinding(null);
+  };
 
   let body;
   if (phase === 'connecting') {
@@ -1701,22 +1787,28 @@ export function ChatTranscript({
   } else if (drawn.length === 0) {
     body = <p className="text-sm text-muted-foreground">No messages yet.</p>;
   } else {
-    body = rows.map(({ message, label }) => (
-      <MessageRow
-        key={message.id}
-        message={message}
-        chatID={chatID}
-        clusterID={clusterID}
-        mode={mode}
-        ends={ends}
-        label={label}
-        labelOf={labelOf}
-        last={message.id === last?.id}
-        onAskAgain={message.id === last?.id ? onAskAgain : undefined}
-        approveArmMs={approveArmMs}
-        sandboxAvailable={sandboxAvailable}
-      />
-    ));
+    body = rows.map(({ message, label }) => {
+      const fromID = fromIDs.get(message.id);
+      const asked = fromID ? questions.get(fromID) : undefined;
+      return (
+        <MessageRow
+          key={message.id}
+          message={message}
+          chatID={chatID}
+          clusterID={clusterID}
+          mode={mode}
+          ends={ends}
+          label={label}
+          labelOf={labelOf}
+          last={message.id === last?.id}
+          onAskAgain={message.id === last?.id ? onAskAgain : undefined}
+          rewindFrom={asked && runs(asked.pick) ? fromID : undefined}
+          onRewind={canRewind ? openRewind : undefined}
+          approveArmMs={approveArmMs}
+          sandboxAvailable={sandboxAvailable}
+        />
+      );
+    });
   }
 
   // The scroller is the whole pane, so its bar sits at the pane's edge.
@@ -1732,6 +1824,13 @@ export function ChatTranscript({
         <div className="mx-auto flex w-full max-w-163.5 grow flex-col gap-3 p-4">{body}</div>
         {footer && <div className={`sticky bottom-0 ${FOOTER[mode]}`}>{footer}</div>}
       </div>
+      <RewindDialog
+        rewind={rewind}
+        unavailable={unavailable}
+        refused={refused}
+        onConfirm={(content) => void confirmRewind(content)}
+        onClose={() => setRewinding(null)}
+      />
     </div>
   );
 }
