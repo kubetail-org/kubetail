@@ -18,6 +18,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -64,6 +65,35 @@ func TestOpenWriterCreatesAnIncrementalFile(t *testing.T) {
 	var mode int
 	require.NoError(t, db.QueryRow(`PRAGMA auto_vacuum`).Scan(&mode))
 	require.Equal(t, incremental, mode)
+}
+
+// SQLite never shortens a -wal file on its own, so one large transaction would leave the
+// log at that size on disk for as long as the file stays open.
+func TestOpenWriterCutsTheLogBackAfterALargeTransaction(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	db, err := OpenWriter(path)
+	require.NoError(t, err)
+	t.Cleanup(func() { db.Close() })
+	_, err = db.Exec(`CREATE TABLE t (v BLOB)`)
+	require.NoError(t, err)
+
+	// One transaction past the limit; its commit's auto-checkpoint moves the whole log.
+	_, err = db.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < ?)
+		INSERT INTO t SELECT zeroblob(4000) FROM n`, 2*JournalSizeLimit/4000)
+	require.NoError(t, err)
+	require.Greater(t, walSize(t, path), int64(JournalSizeLimit), "the transaction grew the log")
+
+	_, err = db.Exec(`INSERT INTO t VALUES (x'00')`)
+	require.NoError(t, err)
+
+	require.LessOrEqual(t, walSize(t, path), int64(JournalSizeLimit))
+}
+
+func walSize(t *testing.T, path string) int64 {
+	t.Helper()
+	fi, err := os.Stat(path + "-wal")
+	require.NoError(t, err)
+	return fi.Size()
 }
 
 // sql.Open is lazy, so a file that cannot be created fails at the open, not at the first

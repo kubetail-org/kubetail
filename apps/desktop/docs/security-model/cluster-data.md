@@ -16,7 +16,7 @@ The sidecar mirrors each cluster into a SQLite cache on disk, and this page cove
 | DATA-6 | Cache contents are left unencrypted, protected by file mode/ACL. Disk encryption is an operator responsibility. | **By decision** | — |
 | DATA-7 | `app.db` holds chat text in the clear, protected by the same file mode. Sign-out does not clear it. | **By decision** | A user can paste anything from a cluster into a chat, and nothing deletes old chats. |
 | DATA-8 | `app.db` holds the name of every kube-context the importer has seen, in the `clusters` table. A context that left the file keeps its row. | **By decision** | — |
-| DATA-9 | A cache has a size ceiling on the pages it has in use: the janitor judges each sweep and publishes the edge. | **Built** | Soft by one sweep interval. The write-ahead log is not counted, so it can grow past the ceiling while a reader holds it. |
+| DATA-9 | A cache has a size ceiling on the pages it has in use: the janitor judges each sweep and publishes the edge. Once no reader pins its write-ahead log, a sweep that finds the log past 16 MiB or larger than the database truncates it, and a write that reuses the log after a checkpoint that moved all of it cuts it to 16 MiB. | **Built** | Soft by one sweep interval. The write-ahead log is not counted, and 16 MiB is not a bound on it: while a reader on an older snapshot pins the log, later commits can grow it past 16 MiB, and a large write can grow it past 16 MiB again right after a cut. A sweep leaves a log of 16 MiB or less that is no larger than the database. |
 | DATA-10 | The cache pass stops the sync of a cache over its size ceiling and says why. | **Built** | Soft by one sweep interval, and a stopped cache stays stopped until the user clears it. |
 | DATA-11 | A history sweep removes a Kubernetes event the cache saw deleted (`deleted_events`) once 30 days have passed since the cache saw it go, or once it falls outside the newest 50,000 `Warning` events or 100,000 others. A live event stays as long as the cluster keeps it. | **Built** | An event's message, which nothing redacts, stays queryable for weeks rather than about an hour. The cache can see a delete long after the cluster made it, after a gap, and between sweeps, hourly while the cache is open, a row can pass its limits; a cache never opened again keeps its deleted events (DATA-12). A removed row's bytes stay in the file until SQLite reuses or vacuums its pages. |
 | DATA-12 | A retention policy, so a cache stops outliving the user's interest in its cluster. | **Not built** | — |
@@ -83,6 +83,8 @@ The sidecar mirrors each cluster into a SQLite cache on disk, and this page cove
 - **Records:** [judge the cache size limit on the pages in use](../adr/2026-12-01-judge-the-cache-size-limit-on-the-pages-in-use.md)
 - `TestSweepMarksAFileOverItsLimit`, `TestSweepPublishesOnlyWhenTheVerdictChanges`, `TestStatsReportsTheJanitorsVerdict` — the janitor judges each sweep and publishes the edge.
 - `TestAReaderOnTheLogDoesNotHoldTheVerdict`, `TestTheSizeLimitCountsAPageInTheLogOnce`, `TestTheSizeLimitDoesNotCountFreePages` — the verdict is the pages in use, whatever the log and the freelist hold.
+- `TestOpenWriterCutsTheLogBackAfterALargeTransaction` — after a large transaction whose checkpoint moved the whole log, one small write cuts the log to `sqlitepool.JournalSizeLimit`.
+- `TestSweepCutsTheLogBackAfterALargeTransaction` — after a large transaction, with no reader open, a sweep with no write before it cuts the log to `sqlitepool.JournalSizeLimit` or less.
 
 ### DATA-10
 
