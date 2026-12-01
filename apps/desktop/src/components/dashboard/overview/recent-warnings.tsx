@@ -15,20 +15,20 @@
 // The last hour's warnings, newest first, and the way to the Events page.
 import { Elapsed } from '@/components/primitives/elapsed';
 import { VisibleText } from '@/components/primitives/visible-text';
-import type { ClusterCachedDataEvent } from '@/lib/cluster-cached-data-events';
 import { TONE } from '@/lib/cluster-health';
+import type { Overview, Warning } from '@/lib/overview';
 import { visibleTitle } from '@/lib/visible-text';
 
 import { OverviewCard } from './card';
 import type { CardColumn } from './card';
 
 // "Pod shop/web"; a cluster-scoped object has no namespace to name.
-function involvedRef(e: ClusterCachedDataEvent): string {
+function involvedRef(e: Warning): string {
   const path = e.involvedNamespace ? `${e.involvedNamespace}/${e.involvedName}` : e.involvedName;
   return `${e.involvedKind} ${path}`;
 }
 
-const COLUMNS: CardColumn<ClusterCachedDataEvent>[] = [
+const COLUMNS: CardColumn<Warning>[] = [
   {
     key: 'reason',
     header: 'Reason',
@@ -54,16 +54,17 @@ const COLUMNS: CardColumn<ClusterCachedDataEvent>[] = [
   },
 ];
 
-type RecentWarningsProps = { warnings?: readonly ClusterCachedDataEvent[]; syncing?: boolean };
+type RecentWarningsProps = { warnings?: Overview['warnings']; syncing?: boolean };
 
 export function RecentWarnings({ warnings, syncing = false }: RecentWarningsProps) {
   return (
     <OverviewCard
       title="Recent warnings"
-      count={`Last hour · ${warnings?.length ?? 0}`}
+      count={`Last hour · ${warnings?.count ?? 0}`}
       grid="grid-cols-[96px_minmax(0,1fr)_60px]"
       columns={COLUMNS}
-      rows={warnings}
+      rows={warnings?.rows}
+      total={warnings?.count ?? 0}
       rowKey={(e) => e.uid}
       empty={syncing ? 'No warnings found yet' : 'No warnings in the last hour'}
       link={{ label: 'Open Events', resource: 'events', always: true }}

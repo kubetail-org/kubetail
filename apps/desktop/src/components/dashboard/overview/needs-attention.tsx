@@ -19,12 +19,11 @@ import { ActionsMenu } from '@/components/dashboard/actions-menu';
 import { StatusPill } from '@/components/dashboard/status-pill';
 import { Elapsed } from '@/components/primitives/elapsed';
 import { VisibleText } from '@/components/primitives/visible-text';
-import { staticPodUIDOf } from '@/lib/cluster-cached-data-events';
 import { PODS_GVR } from '@/lib/gvr';
 import type { ObjectAction } from '@/lib/object-actions';
 import { useObjectView } from '@/lib/object-view';
 import { podOwnerLine } from '@/lib/overview';
-import type { ProblemPod } from '@/lib/overview';
+import type { Overview, ProblemPod } from '@/lib/overview';
 import { visibleTitle } from '@/lib/visible-text';
 
 import { OverviewCard } from './card';
@@ -40,16 +39,16 @@ function columns(onAction: (action: ObjectAction, pod: ProblemPod) => void): Car
     {
       key: 'object',
       header: 'Object',
-      cell: ({ object }) => {
-        const owner = podOwnerLine(object);
+      cell: (pod) => {
+        const owner = podOwnerLine(pod);
         return (
           <div className="flex flex-col gap-0.5">
-            <div className="truncate font-mono text-primary" title={visibleTitle(object.name)}>
-              <VisibleText text={object.name} />
+            <div className="truncate font-mono text-primary" title={visibleTitle(pod.name)}>
+              <VisibleText text={pod.name} />
             </div>
             <div className="truncate text-muted-foreground" title={visibleTitle(owner)}>
               <span className={WIDE_HIDDEN}>
-                <VisibleText text={object.namespace} />
+                <VisibleText text={pod.namespace} />
                 {' · '}
               </span>
               <VisibleText text={owner} />
@@ -62,9 +61,9 @@ function columns(onAction: (action: ObjectAction, pod: ProblemPod) => void): Car
       key: 'namespace',
       header: 'Namespace',
       className: WIDE_ONLY,
-      cell: ({ object }) => (
-        <span title={visibleTitle(object.namespace)}>
-          <VisibleText text={object.namespace} />
+      cell: ({ namespace }) => (
+        <span title={visibleTitle(namespace)}>
+          <VisibleText text={namespace} />
         </span>
       ),
     },
@@ -78,29 +77,27 @@ function columns(onAction: (action: ObjectAction, pod: ProblemPod) => void): Car
     {
       key: 'actions',
       header: '',
-      cell: (pod) => <ActionsMenu gvr={PODS_GVR} name={pod.object.name} onAction={(action) => onAction(action, pod)} />,
+      cell: (pod) => <ActionsMenu gvr={PODS_GVR} name={pod.name} onAction={(action) => onAction(action, pod)} />,
     },
   ];
 }
 
-type NeedsAttentionProps = { problems?: readonly ProblemPod[]; syncing?: boolean };
+type NeedsAttentionProps = { problems?: Overview['problems']; syncing?: boolean };
 
 export function NeedsAttention({ problems, syncing = false }: NeedsAttentionProps) {
+  const total = problems?.count ?? 0;
   const { set: focusObject } = useObjectView();
-  const onAction = (action: ObjectAction, { object: { uid, namespace, name, rawJSON } }: ProblemPod) =>
-    focusObject(
-      { ...PODS_GVR, kind: 'Pod', uid, namespace, name, staticPodUID: staticPodUIDOf(PODS_GVR, rawJSON) },
-      action,
-    );
-  const n = problems?.length ?? 0;
+  const onAction = (action: ObjectAction, { uid, namespace, name, staticPodUID }: ProblemPod) =>
+    focusObject({ ...PODS_GVR, kind: 'Pod', uid, namespace, name, staticPodUID }, action);
   return (
     <OverviewCard
       title="Needs attention"
-      count={n}
+      count={total}
       grid="grid-cols-[minmax(0,1fr)_120px_28px] @xl:grid-cols-[minmax(0,1fr)_130px_170px_56px_28px]"
       columns={columns(onAction)}
-      rows={problems}
-      rowKey={(p) => p.object.uid}
+      rows={problems?.rows}
+      total={total}
+      rowKey={(p) => p.uid}
       empty={syncing ? 'No problem pods found yet' : 'Nothing needs attention'}
       link={{ label: 'Open Pods', resource: 'pods' }}
     />

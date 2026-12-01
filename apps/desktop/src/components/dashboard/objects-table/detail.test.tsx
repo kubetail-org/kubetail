@@ -65,6 +65,7 @@ const POD: ClusterCachedDataObject = {
   namespace: 'default',
   name: 'worker-r7tnv',
   creationTimestamp: '2026-11-22T09:14:00Z',
+  status: null,
   rawJSON: {
     metadata: {
       labels: { 'pod-template-hash': '6b7c9d8f5' },

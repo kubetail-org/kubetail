@@ -29,6 +29,14 @@ export function objectWith(rawJSON: unknown): ClusterCachedDataObject {
   } as ClusterCachedDataObject;
 }
 
+// An object carrying the status the sidecar read for it, as a pod's does.
+export function objectWithStatus(
+  status: ClusterCachedDataObject['status'],
+  rawJSON: unknown = {},
+): ClusterCachedDataObject {
+  return { ...objectWith(rawJSON), status };
+}
+
 // Render a cell to text, since a column's cell may be an element (a date renders a time-ago).
 export function cellText(column: ObjectColumn, o: ClusterCachedDataObject): string {
   const { container } = render(<>{column.cell(o)}</>);

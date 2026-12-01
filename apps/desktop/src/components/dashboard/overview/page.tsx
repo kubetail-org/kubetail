@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // Dashboard → Overview: the tiles, then *Needs attention*, then the namespaces beside the
-// recent warnings. Every number is `useOverview`'s; a section waits for its own watches.
+// recent warnings. Every number is `useOverview`'s; the sections wait for its first value.
 import { useOverview } from '@/lib/overview';
 
 import { Namespaces } from './namespaces';
@@ -22,7 +22,7 @@ import { RecentWarnings } from './recent-warnings';
 import { Tiles } from './tiles';
 
 export function OverviewPage() {
-  const { active, syncing, nodes, pods, namespaces, warnings } = useOverview();
+  const { active, syncing, nodes, pods, problems, namespaces, warnings } = useOverview();
   if (!active) {
     return (
       <p className="text-sm text-muted-foreground">
@@ -37,10 +37,10 @@ export function OverviewPage() {
     <div className="@container flex-1 overflow-y-auto">
       <div className="flex flex-col gap-3">
         {syncing && <p className="text-xs/4.5 text-muted-foreground">Still syncing — counts may be incomplete.</p>}
-        <Tiles nodes={nodes} pods={pods?.counts} namespaces={namespaces} warnings={warnings} />
-        <NeedsAttention problems={pods?.problems} syncing={syncing} />
+        <Tiles nodes={nodes} pods={pods} namespaces={namespaces} warnings={warnings} />
+        <NeedsAttention problems={problems} syncing={syncing} />
         <div className="grid grid-cols-1 gap-3 @3xl:grid-cols-2">
-          <Namespaces rows={namespaces} />
+          <Namespaces namespaces={namespaces} />
           <RecentWarnings warnings={warnings} syncing={syncing} />
         </div>
       </div>

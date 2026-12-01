@@ -16,9 +16,8 @@
 import { cn } from '@kubetail/ui/lib/utils';
 import type { ReactNode } from 'react';
 
-import type { ClusterCachedDataEvent } from '@/lib/cluster-cached-data-events';
 import { TONE } from '@/lib/cluster-health';
-import type { NamespaceRow, NodeCounts, PodCounts } from '@/lib/overview';
+import type { NodeCounts, Overview, PodCounts } from '@/lib/overview';
 
 import { Loading } from './loading';
 
@@ -59,16 +58,16 @@ function podsLine({ failing, pending, total }: PodCounts): ReactNode {
   );
 }
 
-function workloadsLine(namespaces: readonly NamespaceRow[]): ReactNode {
-  const n = namespaces.reduce((sum, row) => sum + row.workloads, 0);
+function workloadsLine(n: number): ReactNode {
   return <span className={MUTED}>{n === 1 ? '1 workload' : `${n} workloads`}</span>;
 }
 
 type TilesProps = {
   nodes?: NodeCounts;
   pods?: PodCounts;
-  namespaces?: readonly NamespaceRow[];
-  warnings?: readonly ClusterCachedDataEvent[];
+  // The totals, never the rows the cards are given.
+  namespaces?: Pick<NonNullable<Overview['namespaces']>, 'count' | 'workloads'>;
+  warnings?: Pick<NonNullable<Overview['warnings']>, 'count'>;
 };
 
 export function Tiles({ nodes, pods, namespaces, warnings }: TilesProps) {
@@ -76,10 +75,10 @@ export function Tiles({ nodes, pods, namespaces, warnings }: TilesProps) {
     <div className="grid grid-cols-1 gap-3 @sm:grid-cols-2 @3xl:grid-cols-4">
       <Tile label="Nodes ready" value={nodes && `${nodes.ready} / ${nodes.total}`} sub={nodes && nodesLine(nodes)} />
       <Tile label="Pods running" value={pods && `${pods.running} / ${pods.total}`} sub={pods && podsLine(pods)} />
-      <Tile label="Namespaces" value={namespaces?.length} sub={namespaces && workloadsLine(namespaces)} />
+      <Tile label="Namespaces" value={namespaces?.count} sub={namespaces && workloadsLine(namespaces.workloads)} />
       <Tile
         label="Warnings"
-        value={warnings && <span className={cn(warnings.length > 0 && TONE.error.text)}>{warnings.length}</span>}
+        value={warnings && <span className={cn(warnings.count > 0 && TONE.error.text)}>{warnings.count}</span>}
         sub={<span className={MUTED}>in the last hour</span>}
       />
     </div>

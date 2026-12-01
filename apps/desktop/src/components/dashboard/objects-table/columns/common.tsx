@@ -40,14 +40,15 @@ export type ObjectColumn = VirtualColumn<ClusterCachedDataObject> & {
   tone?: (o: ClusterCachedDataObject) => StatusTone;
 };
 
-// A column that reads the object's body, so a kind names its body's shape once. Only the
-// table's own actions column is pinned.
+// A column that reads the object's body, so a kind names its body's shape once; a reader that
+// wants what the sidecar sends beside the body takes the object too. Only the table's own
+// actions column is pinned.
 export type KindColumn<T> = Omit<ObjectColumn, 'cell' | 'sortValue' | 'status' | 'tone' | 'pinned'> & {
   pinned?: false;
-  cell: (b: T) => ReactNode;
-  sortValue?: (b: T) => SortValue;
-  status?: (b: T) => Status | undefined;
-  tone?: (b: T) => StatusTone;
+  cell: (b: T, o: ClusterCachedDataObject) => ReactNode;
+  sortValue?: (b: T, o: ClusterCachedDataObject) => SortValue;
+  status?: (b: T, o: ClusterCachedDataObject) => Status | undefined;
+  tone?: (b: T, o: ClusterCachedDataObject) => StatusTone;
 };
 
 // One kind's columns under its `gvrKey`, each reading `rawJSON` as the kind's body.
@@ -58,10 +59,10 @@ export function kind<T>(apiVersion: string, resource: string, columns: KindColum
     gvrKey({ apiVersion, resource }),
     columns.map(({ cell, sortValue, status, tone, ...column }) => ({
       ...column,
-      cell: (o) => cell(body(o)),
-      sortValue: sortValue && ((o) => sortValue(body(o))),
-      status: status && ((o) => status(body(o))),
-      tone: tone && ((o) => tone(body(o))),
+      cell: (o) => cell(body(o), o),
+      sortValue: sortValue && ((o) => sortValue(body(o), o)),
+      status: status && ((o) => status(body(o), o)),
+      tone: tone && ((o) => tone(body(o), o)),
     })),
   ];
 }
@@ -264,14 +265,18 @@ export function ageColumn<T>(
 
 // A status pill. `read` names the status and its tone, or nothing for a dash; the table's
 // tabs count an object with no status among the pending.
-export function statusColumn<T>(header: string, width: number, read: (b: T) => Status | undefined): KindColumn<T> {
+export function statusColumn<T>(
+  header: string,
+  width: number,
+  read: (b: T, o: ClusterCachedDataObject) => Status | undefined,
+): KindColumn<T> {
   return {
     ...base(header, width),
-    sortValue: (b) => read(b)?.label,
+    sortValue: (b, o) => read(b, o)?.label,
     status: read,
-    tone: (b) => read(b)?.tone ?? 'pending',
-    cell: (b) => {
-      const s = read(b);
+    tone: (b, o) => read(b, o)?.tone ?? 'pending',
+    cell: (b, o) => {
+      const s = read(b, o);
       return s ? <StatusPill label={s.label} tone={s.tone} /> : DASH;
     },
   };

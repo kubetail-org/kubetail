@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // The frame each of the Overview's tables sits in: a titled header, a row of column headers,
-// at most `ROW_LIMIT` rows, and a link to the page with the rest.
+// the first few rows, and a link to the page with the rest.
 import { cn } from '@kubetail/ui/lib/utils';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
@@ -21,8 +21,6 @@ import type { ReactNode } from 'react';
 import type { DashboardResource } from '@/lib/dashboard-resources';
 
 import { Loading } from './loading';
-
-const ROW_LIMIT = 3;
 
 // `className` goes on the column's header and cells, such as a container variant hiding it
 // in a narrow card.
@@ -36,15 +34,26 @@ type OverviewCardProps<T> = {
   // is a container, so a `@<size>:` variant reflows the columns by the card's own width.
   grid: string;
   columns: CardColumn<T>[];
-  // Undefined while loading.
+  // The first few rows, undefined while loading; `total` is how many there are.
   rows: readonly T[] | undefined;
+  total: number;
   rowKey: (row: T) => string;
   empty: string;
-  // The footer's link, shown when rows are cut, or `always`.
+  // The footer's link, shown when there are more than the rows, or `always`.
   link: { label: string; resource: DashboardResource; always?: boolean };
 };
 
-export function OverviewCard<T>({ title, count, grid, columns, rows, rowKey, empty, link }: OverviewCardProps<T>) {
+export function OverviewCard<T>({
+  title,
+  count,
+  grid,
+  columns,
+  rows,
+  total,
+  rowKey,
+  empty,
+  link,
+}: OverviewCardProps<T>) {
   const row = cn('grid items-center gap-3 border-t border-border px-3 py-2.5', grid);
   return (
     <section
@@ -78,7 +87,7 @@ export function OverviewCard<T>({ title, count, grid, columns, rows, rowKey, emp
               </div>
             </div>
           ) : (
-            rows.slice(0, ROW_LIMIT).map((r) => (
+            rows.map((r) => (
               <div key={rowKey(r)} role="row" className={row}>
                 {columns.map((c) => (
                   <div key={c.key} role="cell" className={cn('min-w-0 truncate', c.className)}>
@@ -90,7 +99,7 @@ export function OverviewCard<T>({ title, count, grid, columns, rows, rowKey, emp
           )}
         </div>
       )}
-      {rows !== undefined && (link.always || rows.length > ROW_LIMIT) && (
+      {rows !== undefined && (link.always || total > rows.length) && (
         <Link
           to="/dashboard"
           search={(prev) => ({ ...prev, resource: link.resource })}

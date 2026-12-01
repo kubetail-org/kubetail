@@ -12,19 +12,19 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A pod's columns: kubectl's, its status read as kubectl's `printPod` reads it, and more of
-// its fields hidden until picked.
+// A pod's columns: kubectl's, its status as the sidecar reads it (kubectl's `printPod`), and
+// more of its fields hidden until picked.
+import { objectStatus } from '@/lib/cluster-cached-data-objects';
 import { ownerOf } from '@/lib/object-owner';
 import { podReady, podRestarts } from '@/lib/pod-detail';
-import { podStatus } from '@/lib/pod-status';
-import type { PodBody } from '@/lib/pod-status';
+import type { PodBody } from '@/lib/pod-detail';
 
 import { ageColumn, countColumn, DASH, kind, listColumn, readyColumn, statusColumn, textColumn } from './common';
 
 // The mockup's order: Status, Ready, Restarts, Node.
 export const podKinds = [
   kind<PodBody>('v1', 'pods', [
-    statusColumn('Status', 136, podStatus),
+    statusColumn('Status', 136, (_b, o) => objectStatus(o)),
     readyColumn('Ready', podReady),
     {
       ...countColumn('Restarts', 80, podRestarts),

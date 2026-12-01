@@ -22,8 +22,12 @@
 import { useMemo } from 'react';
 
 import { graphql } from '@/gql';
-import type { ClusterCachedDataObjectCollectionWatchSubscription } from '@/gql/graphql';
+import type {
+  ClusterCachedDataObjectCollectionWatchSubscription,
+  ClusterCachedDataObjectStatusVerdict,
+} from '@/gql/graphql';
 import { useActiveCluster } from '@/lib/active-cluster';
+import type { StatusTone } from '@/lib/cluster-health';
 import { useCacheCollectionWatch, joinProvenance } from '@/lib/graphql/use-cache-collection-watch';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { gvrKey } from '@/lib/gvr';
@@ -49,6 +53,10 @@ const ClusterCachedDataObjectCollectionWatchDocument = graphql(`
         name
         creationTimestamp
         rawJSON
+        status {
+          verdict
+          reason
+        }
       }
     }
   }
@@ -58,6 +66,26 @@ const ClusterCachedDataObjectCollectionWatchDocument = graphql(`
 export type ClusterCachedDataObject = NonNullable<
   ClusterCachedDataObjectCollectionWatchSubscription['clusterCachedDataObjectCollectionWatch']['object']
 >;
+
+// An object's status as a pill draws it.
+export type ObjectStatus = { label: string; tone: StatusTone };
+
+const TONES: Record<ClusterCachedDataObjectStatusVerdict, StatusTone> = {
+  Ok: 'ok',
+  Pending: 'pending',
+  Failing: 'failing',
+};
+
+// The tone a pill draws a verdict in.
+export function statusTone(verdict: ClusterCachedDataObjectStatusVerdict): StatusTone {
+  return TONES[verdict];
+}
+
+// The status the sidecar reads for an object, a pod's as kubectl's printPod reads it; undefined
+// for every other kind and for a pod with no status yet.
+export function objectStatus(o: ClusterCachedDataObject): ObjectStatus | undefined {
+  return o.status ? { label: o.status.reason, tone: statusTone(o.status.verdict) } : undefined;
+}
 
 // Plain code-unit order. Namespaces and names are DNS labels (lowercase ASCII, digits,
 // `-`, `.`), for which this is the collated order too, and it is the order kubectl

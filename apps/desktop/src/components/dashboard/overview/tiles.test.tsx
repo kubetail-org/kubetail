@@ -15,7 +15,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import type { ClusterCachedDataEvent } from '@/lib/cluster-cached-data-events';
 import { TONE } from '@/lib/cluster-health';
 
 import { Tiles } from './tiles';
@@ -26,7 +25,6 @@ function tile(label: string): HTMLElement {
 }
 
 const pods = (failing: number, pending: number) => ({ running: 3, failing, pending, total: 3 + failing + pending });
-const warnings = (n: number) => Array.from({ length: n }, (_, i) => ({ uid: `w${i}` }) as ClusterCachedDataEvent);
 
 describe('Tiles', () => {
   it('draws a spinner in place of every figure while loading', () => {
@@ -67,21 +65,21 @@ describe('Tiles', () => {
     expect(screen.getByText('No pods')).toHaveClass('text-muted-foreground');
   });
 
+  // The totals, never the rows the Namespaces card is given.
   it('counts the namespaces and their workloads', () => {
-    const row = (name: string, workloads: number) => ({ name, workloads, pods: 0 });
-    const { rerender } = render(<Tiles namespaces={[row('a', 2), row('b', 3)]} />);
-    expect(tile('Namespaces')).toHaveTextContent('Namespaces25 workloads');
+    const { rerender } = render(<Tiles namespaces={{ count: 5, workloads: 9 }} />);
+    expect(tile('Namespaces')).toHaveTextContent('Namespaces59 workloads');
 
-    rerender(<Tiles namespaces={[row('a', 1)]} />);
+    rerender(<Tiles namespaces={{ count: 1, workloads: 1 }} />);
     expect(tile('Namespaces')).toHaveTextContent('Namespaces11 workload');
   });
 
   it('draws the warnings red only when there are some', () => {
-    const { rerender } = render(<Tiles warnings={warnings(2)} />);
+    const { rerender } = render(<Tiles warnings={{ count: 2 }} />);
     expect(tile('Warnings')).toHaveTextContent('Warnings2in the last hour');
     expect(screen.getByText('2')).toHaveClass(TONE.error.text);
 
-    rerender(<Tiles warnings={[]} />);
+    rerender(<Tiles warnings={{ count: 0 }} />);
     expect(screen.getByText('0')).not.toHaveClass(TONE.error.text);
   });
 });

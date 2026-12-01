@@ -111,8 +111,8 @@ function descriptorColumn(d: PrinterColumn, key: string): ObjectColumn {
 // A hand-written entry wins, else the kind's own descriptors, else [] (universal columns only).
 //
 // **The hand-written entry wins on purpose** — an accessor is hand-written precisely because it
-// says something a jsonPath cannot, the way podStatus reads container state to correct a
-// crash-looping pod that reports `phase: Running`.
+// says something a jsonPath cannot, the way a pod's status reads its containers' states to
+// correct a crash-looping pod that reports `phase: Running`.
 export function columnsForKind(gvr: GVR, printerColumns: readonly PrinterColumn[] = []): ObjectColumn[] {
   const written = KINDS.get(gvrKey(gvr));
   if (written) return written;

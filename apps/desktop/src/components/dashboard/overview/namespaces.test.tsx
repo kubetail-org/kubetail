@@ -20,23 +20,26 @@ import { bodyRows, renderOnDashboard } from './testutil';
 
 const rows = () => bodyRows('Namespaces');
 const row = (name: string) => ({ name, workloads: 2, pods: 5 });
+// The first few namespaces of `count`.
+const namespaces = (count: number, names: string[]) => ({ count, workloads: 0, rows: names.map(row) });
 
 describe('Namespaces', () => {
   it('draws each namespace with its workloads and pods', async () => {
-    await renderOnDashboard(<Namespaces rows={[row('shop'), row('ops')]} />);
+    await renderOnDashboard(<Namespaces namespaces={namespaces(2, ['shop', 'ops'])} />);
     expect(screen.getByRole('region', { name: 'Namespaces' })).toHaveTextContent(/^Namespaces2/);
     expect(rows().map((r) => r.textContent)).toEqual(['shop25', 'ops25']);
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
-  it('links to the Namespaces page when it has more than it shows', async () => {
-    await renderOnDashboard(<Namespaces rows={['a', 'b', 'c', 'd', 'e'].map(row)} />);
+  it('counts every namespace, and links to the Namespaces page when it shows only some', async () => {
+    await renderOnDashboard(<Namespaces namespaces={namespaces(5, ['a', 'b', 'c'])} />);
+    expect(screen.getByRole('region', { name: 'Namespaces' })).toHaveTextContent(/^Namespaces5/);
     expect(rows()).toHaveLength(3);
     expect(screen.getByRole('link', { name: 'Show all 5' })).toHaveAttribute('href', '/dashboard?resource=namespaces');
   });
 
   it('says when the scope holds none', async () => {
-    await renderOnDashboard(<Namespaces rows={[]} />);
+    await renderOnDashboard(<Namespaces namespaces={namespaces(0, [])} />);
     expect(rows().map((r) => r.textContent)).toEqual(['No namespaces']);
   });
 
