@@ -252,9 +252,14 @@ func TestNoSnapshotRefusesEveryFolder(t *testing.T) {
 	never, closed := s.Hidden()
 	assert.Empty(t, never)
 	assert.Empty(t, closed)
-	assert.Empty(t, s.NeverReadable(t.Context()))
-	assert.Empty(t, s.ClosedFolders(t.Context()))
-	assert.Empty(t, s.WideFolders(t.Context()))
+	for _, read := range []func(context.Context) ([]string, error){s.NeverReadable, s.ClosedFolders, s.WideFolders} {
+		list, err := read(t.Context())
+		require.NoError(t, err)
+		assert.Empty(t, list)
+	}
+	reads, err := s.SystemReads(t.Context())
+	require.NoError(t, err)
+	assert.Zero(t, reads)
 }
 
 func TestTheZonesAreASnapshot(t *testing.T) {
@@ -324,14 +329,100 @@ func TestTheSnapshotIsTakenOnFirstUse(t *testing.T) {
 	assert.Equal(t, "home", ruleOf(t, s.CheckFolder(t.Context(), f.home, true)))
 	assert.NoError(t, s.CheckFolder(t.Context(), f.home, false))
 	assert.Equal(t, int32(1), calls.Load())
-	assert.Equal(t, []string{f.in(".ssh"), f.in("Library/Keychains")}, s.NeverReadable(t.Context()))
+	never, err := s.NeverReadable(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []string{f.in(".ssh"), f.in("Library/Keychains")}, never)
+}
+
+// Settings draws what every run reads in the zones' groups, read afresh as a
+// run reads them, never from the snapshot; a read past the bound fails, so no
+// one reads it as a sandbox that reads nothing.
+func TestSystemReadsAreReadAfresh(t *testing.T) {
+	store := newStore(t)
+	asdf := sandbox.ToolchainReads{Name: "asdf", Folders: []string{"/home/me/.asdf"}, Read: []string{}}
+	installed := sandbox.ToolchainReads{Name: "asdf", Folders: asdf.Folders, Read: asdf.Folders}
+	var calls atomic.Int32
+	s := NewService(store, func() Zones {
+		tool := asdf
+		if calls.Add(1) > 1 {
+			tool = installed
+		}
+		return Zones{Reads: sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{tool}, Shell: []string{"/opt/zsh"}}}
+	}, nil, nil, "")
+
+	first, err := s.SystemReads(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []sandbox.ToolchainReads{asdf}, first.Toolchains)
+	second, err := s.SystemReads(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{installed}, Shell: []string{"/opt/zsh"}}, second)
+
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	stalled := NewService(store, func() Zones {
+		<-release
+		return Zones{}
+	}, nil, nil, "")
+	stalled.diskTimeout = time.Millisecond
+	_, err = stalled.SystemReads(t.Context())
+	assert.ErrorIs(t, err, errZonesTimeout)
+}
+
+// A list Settings draws from the zones fails when they run past the bound, so
+// no one reads an unread list as an empty one.
+func TestADrawnListPastTheBoundFails(t *testing.T) {
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	s := NewService(newStore(t), func() Zones {
+		<-release
+		return Zones{}
+	}, nil, nil, "")
+	s.diskTimeout = time.Millisecond
+	for _, read := range []func(context.Context) ([]string, error){s.NeverReadable, s.ClosedFolders, s.WideFolders} {
+		_, err := read(t.Context())
+		assert.ErrorIs(t, err, errZonesTimeout)
+	}
+}
+
+// Every caller that asks while a read of the zones is stuck joins it, so a dead
+// mount strands one goroutine however often its callers time out and ask
+// again; once it returns, the next read reads the disk afresh.
+func TestAStuckReadOfTheZonesIsShared(t *testing.T) {
+	release := make(chan struct{})
+	var calls atomic.Int32
+	s := NewService(newStore(t), func() Zones {
+		if calls.Add(1) == 1 {
+			<-release
+		}
+		return Zones{Reads: sandbox.Reads{System: []string{"/usr"}}}
+	}, nil, nil, "")
+	s.diskTimeout = time.Millisecond
+	for range 3 {
+		_, err := s.SystemReads(t.Context())
+		require.ErrorIs(t, err, errZonesTimeout)
+		_, err = s.ClosedFolders(t.Context())
+		require.ErrorIs(t, err, errZonesTimeout)
+	}
+	assert.Equal(t, int32(1), calls.Load())
+
+	close(release)
+	s.diskTimeout = DiskTimeout
+	require.Eventually(t, func() bool {
+		reads, err := s.SystemReads(t.Context())
+		return err == nil && slices.Equal(reads.System, []string{"/usr"})
+	}, DiskTimeout, time.Millisecond)
+	_, err := s.SystemReads(t.Context())
+	require.NoError(t, err)
+	assert.GreaterOrEqual(t, calls.Load(), int32(2))
 }
 
 func TestAClosedFolderOpensOnlyAFolderInsideIt(t *testing.T) {
 	f := newGrantFixture(t)
 	store := newStore(t)
 	s := NewService(store, func() Zones { return f.zones }, nil, nil, "")
-	assert.Equal(t, []string{f.in("Documents")}, s.ClosedFolders(t.Context()))
+	closed, err := s.ClosedFolders(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []string{f.in("Documents")}, closed)
 	assert.Equal(t, "closed", ruleOf(t, s.CheckFolder(t.Context(), f.in("Documents"), false)))
 	assert.NoError(t, s.CheckFolder(t.Context(), f.in("Documents/project"), false))
 }
@@ -340,7 +431,8 @@ func TestWideIsTheHomeAndEachFolderOverIt(t *testing.T) {
 	f := newGrantFixture(t)
 	store := newStore(t)
 	s := NewService(store, func() Zones { return f.zones }, nil, nil, "")
-	wide := s.WideFolders(t.Context())
+	wide, err := s.WideFolders(t.Context())
+	require.NoError(t, err)
 	assert.Equal(t, f.home, wide[0])
 	assert.Contains(t, wide, filepath.Dir(f.home))
 	assert.NotContains(t, wide, "/", "the root is refused, never warned of")

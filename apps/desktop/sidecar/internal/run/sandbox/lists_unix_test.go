@@ -188,6 +188,7 @@ func TestSystemReadsTheZones(t *testing.T) {
 	// It changes the package's lists, so this test stays serial.
 	base := realpath.Resolved(t.TempDir())
 	home := filepath.Join(base, "home")
+	mkdirs(t, base, "usr")
 	d := mkdirs(t, home, "bins", ".asdf", "shells", "late")
 	self := filepath.Join(mkdirs(t, base, "app")[0], "kubetail-sidecar")
 	require.NoError(t, os.WriteFile(self, nil, 0o700))
@@ -206,19 +207,95 @@ func TestSystemReadsTheZones(t *testing.T) {
 
 	got := s.System(home, filepath.Join(d[2], "zsh"))
 
-	assert.Equal(t, System{
-		Files: FilePolicy{
-			Read: []string{filepath.Join(base, "usr"), d[0], d[1], d[3], d[2], self},
-			Deny: []string{filepath.Join(base, "usr", "var"), filepath.Join(home, "Documents")},
-		},
-		Env:  []string{"ASDF_DATA_DIR=" + d[1], "ASDF_HOME_TEST=" + d[1]},
-		Asdf: true,
-	}, got)
+	assert.Equal(t, FilePolicy{
+		Read: []string{filepath.Join(base, "usr"), self, d[0], d[1], d[3], d[2]},
+		Deny: []string{filepath.Join(base, "usr", "var"), filepath.Join(home, "Documents")},
+	}, got.Files)
+	assert.Equal(t, []string{"ASDF_DATA_DIR=" + d[1], "ASDF_HOME_TEST=" + d[1]}, got.Env)
+	assert.True(t, got.Asdf)
 
 	withLists(t, Lists{Toolchain: []Location{{Name: "asdf", Read: []string{"~/none"}, Env: map[string]string{"ASDF_DIR": "~/none"}}}})
 	got = s.System(home, "/bin/sh")
 	assert.Empty(t, got.Env)
 	assert.False(t, got.Asdf)
+}
+
+// System's Reads are its Read rules by where each comes from: the System
+// folders and this executable, each Toolchain location with every folder it
+// looks in and those it reads, and the shell's folders not read already. A
+// folder no run may read is in no group, nor a System folder this machine
+// does not have.
+func TestSystemGroupsItsReads(t *testing.T) {
+	// withLists changes the package's lists, so this test stays serial.
+	base := realpath.Resolved(t.TempDir())
+	home := filepath.Join(base, "home")
+	mkdirs(t, base, "usr")
+	d := mkdirs(t, home, "bins", ".docker/bin", "shells")
+	withLists(t, Lists{
+		System: []string{filepath.Join(base, "usr"), filepath.Join(base, "nix", "store")},
+		Toolchain: []Location{
+			{Name: "bins", Read: []string{"~/bins", "~/missing"}},
+			{Name: "docker", Read: []string{"~/.docker/bin"}},
+			{Name: "gone", Read: []string{"~/gone"}},
+		},
+		Never: []string{"~/.docker"},
+	})
+	s := &Sandbox{self: "/usr/bin/true"}
+
+	got := s.System(home, filepath.Join(d[2], "zsh")).Reads
+
+	assert.Equal(t, Reads{
+		System: []string{filepath.Join(base, "usr"), realpath.Resolved(s.self)},
+		Toolchains: []ToolchainReads{
+			{Name: "bins", Folders: []string{d[0], filepath.Join(home, "missing")}, Read: []string{d[0]}},
+			{Name: "docker", Folders: []string{d[1]}, Read: []string{}},
+			{Name: "gone", Folders: []string{filepath.Join(home, "gone")}, Read: []string{}},
+		},
+		Shell: []string{d[2]},
+	}, got)
+}
+
+// Settings draws the groups as what a sandboxed run reads, so together they
+// are System's Read rules less those a run's policy drops, on this machine's
+// own lists and home.
+func TestTheReadGroupsAddUpToWhatEveryRunReads(t *testing.T) {
+	t.Parallel()
+
+	home, err := os.UserHomeDir()
+	require.NoError(t, err)
+	s := &Sandbox{self: "/usr/bin/true"}
+	for _, h := range []string{home, ""} {
+		sys := s.System(h, "/bin/sh")
+		union := slices.Concat(sys.Reads.System, sys.Reads.Shell)
+		for _, tool := range sys.Reads.Toolchains {
+			union = append(union, tool.Read...)
+		}
+		assert.ElementsMatch(t, Reads{System: sys.Files.Read}.enforced(sys.Files.Deny).System, union, "home %q", h)
+	}
+}
+
+// A toolchain folder that links to a Closed folder is not read, since the Deny
+// on that folder wins the tie; one inside a Closed folder is, since the deeper
+// rule wins.
+func TestAToolchainLinkToAClosedFolderIsNotRead(t *testing.T) {
+	// withLists changes the package's lists, so this test stays serial.
+	base := realpath.Resolved(t.TempDir())
+	home := filepath.Join(base, "home")
+	d := mkdirs(t, home, "Documents/tools")
+	require.NoError(t, os.Symlink(filepath.Join(home, "Documents"), filepath.Join(home, ".nvm")))
+	withLists(t, Lists{
+		Toolchain: []Location{{Name: "nvm", Read: []string{"~/.nvm"}}, {Name: "tools", Read: []string{"~/Documents/tools"}}},
+		Closed:    []string{"~/Documents"},
+	})
+	s := &Sandbox{self: "/usr/bin/true"}
+
+	got := s.System(home, "/bin/sh")
+
+	assert.Equal(t, []ToolchainReads{
+		{Name: "nvm", Folders: []string{filepath.Join(home, ".nvm")}, Read: []string{}},
+		{Name: "tools", Folders: d, Read: d},
+	}, got.Reads.Toolchains)
+	assert.Contains(t, got.Files.Read, filepath.Join(home, ".nvm"), "a run is told it, and the Deny wins")
 }
 
 // A toolchain folder that is, or links to, the home, a folder above it, or a
@@ -316,6 +393,27 @@ func TestAShellInABroadFolderReadsOnlyItself(t *testing.T) {
 	}
 }
 
+// A shell's folders that are not there are no group's, as a run's policy
+// drops them, though a run is still told them: a versioned shell removed
+// while the sidecar runs leaves its prefix listed.
+func TestARemovedShellPrefixIsNotRead(t *testing.T) {
+	// otherHomesIn changes the package's lists, so this test stays serial.
+	base := realpath.Resolved(t.TempDir())
+	home := mkdirs(t, base, "home")[0]
+	otherHomesIn(t, t.TempDir())
+	withLists(t, Lists{})
+	s := &Sandbox{self: "/usr/bin/true"}
+	prefix := filepath.Join(base, "opt", "zsh-5.9")
+	shell := filepath.Join(prefix, "bin", "zsh")
+
+	got := s.System(home, shell)
+	assert.Contains(t, got.Files.Read, prefix)
+	assert.Empty(t, got.Reads.Shell)
+
+	mkdirs(t, base, "opt/zsh-5.9")
+	assert.Equal(t, []string{prefix}, s.System(home, shell).Reads.Shell)
+}
+
 // A shell that is a link reads where each link on its way leads, so the
 // program it names runs, and nothing wider than shellFolder would read.
 func TestAShellLinkReadsWhereItLeads(t *testing.T) {
@@ -332,7 +430,7 @@ func TestAShellLinkReadsWhereItLeads(t *testing.T) {
 
 	read := s.System(home, filepath.Join(d[0], "bash")).Files.Read
 
-	assert.Equal(t, []string{d[0], d[1], d[2], realpath.Resolved(s.self)}, read)
+	assert.Equal(t, []string{realpath.Resolved(s.self), d[0], d[1], d[2]}, read)
 }
 
 // A Toolchain folder inside a Never path makes no rule, so a policy of

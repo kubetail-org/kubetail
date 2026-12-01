@@ -2398,12 +2398,32 @@ type SandboxFolders {
   always: [SandboxFolder!]!
   "The chat's own grants, for their refused reasons; empty when no chat was named."
   chat: [SandboxFolder!]!
-  "The denied-always list for this machine, with ~ expanded, read-only."
-  never: [String!]!
-  "The closed folders for this machine, with ~ expanded: each is refused whole, and a folder inside one can be granted."
-  closed: [String!]!
-  "The folders a read grant of which draws the wide warning, resolved: the home, each folder over it, and /Volumes on macOS."
-  wide: [String!]!
+  "The denied-always list for this machine, with ~ expanded, read-only. Null when the sandbox's folders could not be read in time, as `closed` and `wide` are."
+  never: [String!]
+  "The closed folders for this machine, with ~ expanded: each is refused whole, and a folder inside one can be granted. Null when unknown, as `never` is."
+  closed: [String!]
+  "The folders a read grant of which draws the wide warning, resolved: the home, each folder over it, and /Volumes on macOS. Null when unknown, as `never` is."
+  wide: [String!]
+}
+
+"What every sandboxed run reads, in the groups Settings draws, as the run's policy has it: each folder there, less what a Deny on the same folder shuts and Kubetail's directories."
+type SandboxReads {
+  "The system folders every sandboxed run reads, with the sidecar's own binary. Draw each through VisibleText."
+  system: [String!]!
+  "Each toolchain location the sandbox looks in, found or not; every sandboxed run reads the folders in its `read`."
+  toolchains: [SandboxToolchain!]!
+  "The folders every sandboxed run reads for the user's shell, besides `system` and `toolchains`. Draw each through VisibleText."
+  shell: [String!]!
+}
+
+"A toolchain location the sandbox looks in, like asdf's."
+type SandboxToolchain {
+  "The location's name, like \"asdf\". Draw it through VisibleText."
+  name: String!
+  "Every folder it looks in, with ~ expanded. Draw each through VisibleText."
+  folders: [String!]!
+  "The folders of `folders` every sandboxed run reads: each that exists, but for one the sandbox keeps closed."
+  read: [String!]!
 }
 
 "One executable the sandbox probe checks, as the last probe found it."
@@ -3125,6 +3145,8 @@ type Subscription {
   sandboxExecutablesStateWatch: SandboxExecutablesReport!
   "A state watch of the folders granted, always and for `chatID`, each with why it fails its check now, a fresh value on each write of the settings or the always grants and, with a chat, on each write or revoke of the chat's grants. A folder changing on disk sends nothing. Empty lists on a machine with no sandbox."
   sandboxFoldersStateWatch(chatID: ChatID): SandboxFolders!
+  "A state watch of what every sandboxed run reads: read from the disk on subscribe, then again on each save of the PATH or read of the shell. Empty lists on a machine with no sandbox. A read past the disk bound ends the watch with its reason."
+  sandboxReadsStateWatch: SandboxReads!
   "A state watch of the sandbox switch a new chat starts with, for `clusterID` or, with none, for every cluster: the value on subscribe, then a fresh value on each write of a default in any scope. A read that fails ends the watch with its reason."
   sandboxDefaultStateWatch(clusterID: ClusterID): SandboxDefault!
   "A state watch of the Sandbox console's last command: a fresh value as it starts, about every quarter second while it writes, and as it ends."

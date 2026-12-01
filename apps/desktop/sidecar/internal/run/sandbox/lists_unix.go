@@ -94,24 +94,31 @@ func otherHomes(home string) []string {
 }
 
 // System is what every sandboxed run on this machine starts from, from one
-// look at home. It reads the System folders, each Toolchain folder that
-// exists and is not broad (broadDirs), shell's folders (shellReads) and this
-// executable at its resolved path, and denies Homebrew's var and the Closed folders. It holds no Read on or inside
-// a Never path or another user's home, and none over a fixed mount. A
-// location's Env is set when its first folder exists.
+// look at home. It reads the System folders, this executable at its resolved
+// path, each Toolchain folder that exists and is not broad (broadDirs) and
+// shell's folders (shellReads), and denies Homebrew's var and the Closed
+// folders. It holds no Read on or inside a path Never lists, and none over a
+// fixed mount. Its Reads are what a run's policy enforces of them (enforced).
+// A location's Env is set when its first folder exists.
 func (s *Sandbox) System(home, shell string) System {
 	var sys System
-	read := systemFolders()
+	never := realpath.ResolveDirs(s.Never(home))
+	// readable is paths less each no Read rule may name.
+	readable := func(paths []string) []string {
+		return rulesOutside(never, slices.DeleteFunc(slices.Clone(paths), overFixedMount))
+	}
+	sys.Reads.System = readable(append(systemFolders(), realpath.Resolved(s.self)))
 	broad := broadDirs(home)
 	if home != "" {
-		readable := func(p string) bool {
+		present := func(p string) bool {
 			_, err := os.Stat(p)
 			return err == nil && !isBroad(p, broad)
 		}
 		for _, l := range slices.Concat(sharedLists.Toolchain, platformLists.Toolchain) {
 			folders := inHome(home, l.Read)
-			read = append(read, slices.DeleteFunc(slices.Clone(folders), func(p string) bool { return !readable(p) })...)
-			if !readable(folders[0]) {
+			found := slices.DeleteFunc(slices.Clone(folders), func(p string) bool { return !present(p) })
+			sys.Reads.Toolchains = append(sys.Reads.Toolchains, ToolchainReads{Name: l.Name, Folders: folders, Read: readable(found)})
+			if !present(folders[0]) {
 				continue
 			}
 			for _, name := range slices.Sorted(maps.Keys(l.Env)) {
@@ -120,14 +127,17 @@ func (s *Sandbox) System(home, shell string) System {
 			sys.Asdf = sys.Asdf || l.Env["ASDF_DATA_DIR"] != ""
 		}
 	}
+	others := sys.Reads.all()
+	var shellOnly []string
 	for _, p := range shellReads(home, shell, broad) {
-		if !slices.Contains(read, p) {
-			read = append(read, p)
+		if !slices.Contains(others, p) && !slices.Contains(shellOnly, p) {
+			shellOnly = append(shellOnly, p)
 		}
 	}
-	read = slices.DeleteFunc(append(read, realpath.Resolved(s.self)), overFixedMount)
+	sys.Reads.Shell = readable(shellOnly)
 	deny := slices.Concat(brewVar, inHome(home, slices.Concat(sharedLists.Closed, platformLists.Closed)))
-	sys.Files = FilePolicy{Read: read, Deny: deny}.Outside(slices.Concat(neverPaths(home), otherHomes(home))...)
+	sys.Files = FilePolicy{Read: sys.Reads.all(), Deny: deny}
+	sys.Reads = sys.Reads.enforced(deny)
 	return sys
 }
 

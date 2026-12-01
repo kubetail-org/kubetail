@@ -18,9 +18,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { SandboxFolder, SandboxFolders } from '@/lib/sandbox-folders';
 import type { SandboxPath, SandboxPathFolder } from '@/lib/sandbox-path';
+import type { SandboxReads } from '@/lib/sandbox-reads';
 
-const { folders, mac } = vi.hoisted(() => ({ folders: { current: {} as SandboxFolders }, mac: { current: false } }));
+const { folders, reads, mac } = vi.hoisted(() => ({
+  folders: { current: {} as SandboxFolders },
+  reads: { current: undefined as SandboxReads | undefined },
+  mac: { current: false },
+}));
 vi.mock('@/lib/sandbox-folders', () => ({ useSandboxFolders: () => folders.current }));
+vi.mock('@/lib/sandbox-reads', () => ({ useSandboxReads: () => reads.current }));
 vi.mock('@/lib/platform', () => ({ isMacOS: () => mac.current }));
 
 const { SandboxFolderGroups } = await import('./sandbox-folders');
@@ -61,6 +67,10 @@ function withFolders(over: Partial<SandboxFolders> = {}) {
   };
 }
 
+function withReads(over: Partial<SandboxReads> = {}) {
+  reads.current = { system: [], toolchains: [], shell: [], ...over };
+}
+
 function pathOf(over: Partial<SandboxPath> = {}): SandboxPath {
   return {
     value: '$PATH',
@@ -82,6 +92,7 @@ const group = (name: RegExp) => screen.getByRole('button', { name }).closest('se
 beforeEach(() => {
   mac.current = false;
   withFolders();
+  withReads();
 });
 
 describe('SandboxFolderGroups', () => {
@@ -197,18 +208,45 @@ describe('SandboxFolderGroups', () => {
     expect(within(group(/^PATH · /)).queryByRole('switch')).toBeNull();
   });
 
-  // Placeholder groups: their switches change nothing.
-  it('draws the toolchain, shell and system groups as disabled placeholders, System collapsed', async () => {
+  it("lists each toolchain location's folders, saying which every command reads", () => {
+    withReads({
+      toolchains: [
+        { name: 'user binaries', folders: ['/Users/ren/.local/bin', '/Users/ren/bin '], read: ['/Users/ren/bin '] },
+        // A name comes from the sidecar, so an invisible character in it is spelled.
+        { name: 'asdf\u{200B}', folders: ['/Users/ren/.asdf'], read: [] },
+      ],
+    });
     render(<SandboxFolderGroups path={pathOf()} />);
-    for (const name of [/^Tools · /, /^Shell · /, /^System · /]) {
-      expect(within(group(name)).getByText('Coming soon')).toBeInTheDocument();
-    }
-    within(group(/^Tools · /))
-      .getAllByRole('switch')
-      .forEach((s) => expect(s).toHaveAttribute('aria-disabled', 'true'));
-    expect(within(group(/^System · /)).queryAllByRole('listitem')).toHaveLength(0);
+
+    const rows = within(group(/^Tools · 3$/)).getAllByRole('listitem');
+    expect(rows.map((row) => within(row).getByTestId('folder').textContent)).toEqual([
+      '/Users/ren/.local/bin',
+      '/Users/ren/bin\\u{20}',
+      '/Users/ren/.asdf',
+    ]);
+    expect(rows.map((row) => within(row).getByTestId('toolchain').textContent)).toEqual([
+      'user binaries · not found or closed',
+      'user binaries · read',
+      'asdf\\u{200B} · not found or closed',
+    ]);
+    expect(within(group(/^Tools · /)).queryByRole('switch')).toBeNull();
+  });
+
+  it('lists the shell and system folders every command reads, System collapsed', async () => {
+    withReads({ shell: ['/opt/homebrew/Cellar/zsh/5.9 '], system: ['/usr', '/Applications/Kubetail.app'] });
+    render(<SandboxFolderGroups path={pathOf()} />);
+
+    const shell = within(group(/^Shell · 1$/)).getAllByRole('listitem');
+    expect(shell.map((row) => within(row).getByTestId('folder').textContent)).toEqual([
+      '/opt/homebrew/Cellar/zsh/5.9\\u{20}',
+    ]);
+    expect(within(group(/^System · 2$/)).queryAllByRole('listitem')).toHaveLength(0);
     await userEvent.click(screen.getByRole('button', { name: /^System · / }));
-    expect(within(group(/^System · /)).getAllByRole('listitem').length).toBeGreaterThan(0);
+    const system = within(group(/^System · /)).getAllByRole('listitem');
+    expect(system.map((row) => within(row).getByTestId('folder').textContent)).toEqual([
+      '/usr',
+      '/Applications/Kubetail.app',
+    ]);
   });
 
   it('collapses a group from its header', async () => {
@@ -218,11 +256,32 @@ describe('SandboxFolderGroups', () => {
     expect(within(group(/^Custom · /)).queryAllByRole('listitem')).toHaveLength(0);
   });
 
-  it('draws empty groups before the sidecar answers', async () => {
-    withFolders({ always: undefined, never: undefined, closed: undefined });
+  // What every command reads is a watch apart, which a stalled mount fails:
+  // the grants stay drawn, and removable, while it is unknown.
+  it('keeps the grants while what every command reads is unknown', () => {
+    withFolders({ always: [folder('/Users/ren/k9s')] });
+    reads.current = undefined;
+    render(<SandboxFolderGroups path={pathOf()} />);
+    const custom = within(group(/^Custom · 1$/)).getAllByRole('listitem');
+    expect(within(custom[0]).getByRole('button', { name: 'Remove' })).toBeEnabled();
+    for (const name of ['Tools', 'Shell', 'System']) {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument();
+    }
+  });
+
+  // Undefined is unknown, before the first frame and while the watch
+  // reconnects: a count of 0 would say the sandbox reads nothing.
+  it('draws no counts before the sidecar answers', async () => {
+    withFolders({
+      always: undefined,
+      never: undefined,
+      closed: undefined,
+    });
+    reads.current = undefined;
     render(<SandboxFolderGroups path={pathOf({ folders: undefined })} />);
-    expect(screen.getByRole('button', { name: 'Custom · 0' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'PATH · 0' })).toBeInTheDocument();
+    for (const name of ['Custom', 'PATH', 'Tools', 'Shell', 'System']) {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument();
+    }
     await userEvent.click(screen.getByRole('button', { name: 'Closed folders' }));
     const never = await screen.findByRole('list', { name: 'Never, not even a folder inside' });
     expect(within(never).queryAllByRole('listitem')).toHaveLength(0);
