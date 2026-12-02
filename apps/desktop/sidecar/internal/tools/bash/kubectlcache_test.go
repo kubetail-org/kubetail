@@ -15,6 +15,7 @@
 package bash
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -36,11 +37,11 @@ func TestEachServerIdentityHasItsOwnCache(t *testing.T) {
 
 	dir := t.TempDir()
 
-	a, err := makeKubectlCache(dir, "7", "uid-a")
+	a, err := makeKubectlCache(t.Context(), dir, "7", "uid-a")
 	require.NoError(t, err)
-	b, err := makeKubectlCache(dir, "7", "uid-b")
+	b, err := makeKubectlCache(t.Context(), dir, "7", "uid-b")
 	require.NoError(t, err)
-	none, err := makeKubectlCache(dir, "7", "")
+	none, err := makeKubectlCache(t.Context(), dir, "7", "")
 	require.NoError(t, err)
 
 	assert.Equal(t, filepath.Join(dir, "7", serverKey("uid-a")), a)
@@ -57,11 +58,11 @@ func TestAClearedKubectlCacheIsMadeAgain(t *testing.T) {
 	t.Parallel()
 
 	dir := filepath.Join(t.TempDir(), "kubectl")
-	_, err := makeKubectlCache(dir, "7", "uid")
+	_, err := makeKubectlCache(t.Context(), dir, "7", "uid")
 	require.NoError(t, err)
 
 	require.NoError(t, os.RemoveAll(dir))
-	path, err := makeKubectlCache(dir, "7", "uid")
+	path, err := makeKubectlCache(t.Context(), dir, "7", "uid")
 
 	require.NoError(t, err)
 	assert.DirExists(t, path)
@@ -74,9 +75,23 @@ func TestABadClusterIDHasNoKubectlCache(t *testing.T) {
 
 	dir := t.TempDir()
 	for _, id := range []apimeta.ClusterID{"", ".", "..", "a/b"} {
-		_, err := makeKubectlCache(dir, id, "uid")
+		_, err := makeKubectlCache(t.Context(), dir, id, "uid")
 		assert.Error(t, err, "%q", id)
 	}
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	assert.Empty(t, entries)
+}
+
+// A caller whose context has ended gets its error, and nothing is made.
+func TestAnEndedCallerMakesNoKubectlCache(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := makeKubectlCache(ctx, dir, "7", "uid")
+	assert.ErrorIs(t, err, context.Canceled)
 	entries, err := os.ReadDir(dir)
 	require.NoError(t, err)
 	assert.Empty(t, entries)
@@ -91,13 +106,13 @@ func TestAKubectlCacheThatCannotBeMadeIsAnError(t *testing.T) {
 	cluster := filepath.Join(dir, "7")
 
 	require.NoError(t, os.WriteFile(cluster, nil, 0o600))
-	_, err := makeKubectlCache(dir, "7", "uid")
+	_, err := makeKubectlCache(t.Context(), dir, "7", "uid")
 	assert.Error(t, err, "a file for the cluster")
 
 	require.NoError(t, os.Remove(cluster))
 	require.NoError(t, os.Mkdir(cluster, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(cluster, serverKey("uid")), nil, 0o600))
-	_, err = makeKubectlCache(dir, "7", "uid")
+	_, err = makeKubectlCache(t.Context(), dir, "7", "uid")
 	assert.Error(t, err, "a file for the server")
 }
 
@@ -122,7 +137,7 @@ func TestTheSweepRemovesTheCacheOfAGoneCluster(t *testing.T) {
 	marked.DeletionRequestedAt = &at
 	svc := fakeService{clusters: map[apimeta.ClusterID]*cluster.Cluster{"7": kubeCluster("prod", "uid"), "8": marked}}
 	for _, id := range []apimeta.ClusterID{"7", "8", "9"} {
-		_, err := makeKubectlCache(dir, id, "uid")
+		_, err := makeKubectlCache(t.Context(), dir, id, "uid")
 		require.NoError(t, err)
 	}
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "stray"), nil, 0o600))
@@ -137,7 +152,7 @@ func TestTheSweepRemovesTheCacheOfAGoneCluster(t *testing.T) {
 func TestTheSweepRemovesNothingItCannotCheck(t *testing.T) {
 	// CaptureLogs swaps the process's default logger, so this test stays serial.
 	dir := t.TempDir()
-	_, err := makeKubectlCache(dir, "7", "uid")
+	_, err := makeKubectlCache(t.Context(), dir, "7", "uid")
 	require.NoError(t, err)
 	logs := testutil.CaptureLogs(t)
 
@@ -168,7 +183,7 @@ func TestNewSweepsTheKubectlCache(t *testing.T) {
 	// t.Setenv sets the process's environment, so this test stays serial.
 	t.Setenv("SHELL", "")
 	dir := t.TempDir()
-	_, err := makeKubectlCache(dir, "9", "uid")
+	_, err := makeKubectlCache(t.Context(), dir, "9", "uid")
 	require.NoError(t, err)
 
 	if _, ok := New(Paths{ShellDir: t.TempDir(), RunsDir: t.TempDir(), TmpDir: t.TempDir(), KubectlDir: dir}, 0, nil, fakeService{}, nil, nil, Cloud{}); !ok {

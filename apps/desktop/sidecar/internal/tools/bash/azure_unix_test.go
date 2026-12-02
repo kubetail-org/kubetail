@@ -263,6 +263,19 @@ func TestAnAzureMountThatCannotWriteFails(t *testing.T) {
 	assert.Error(t, err)
 }
 
+// A mount whose caller's context has ended fails with its error and writes
+// nothing.
+func TestAnEndedCallerMountsNoAzureConfig(t *testing.T) {
+	t.Parallel()
+
+	run := azureRun(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := NewAzure(fakeLogin{account: azureAccount("Pay-As-You-Go"), ok: true}, nil).Mount(ctx, run)
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.NoDirExists(t, filepath.Join(run.TmpDir, "azure"))
+}
+
 // A run's az always has a default subscription: the user's, else the first,
 // when discovery left the user's out.
 func TestARunsAzHasADefaultSubscription(t *testing.T) {

@@ -239,7 +239,9 @@ turn](../../../docs/security/2026-09-22-bash-offered-to-every-turn.md).
 - **Whatever can hang on a network mount is built on a goroutine abandoned when the context ends.**
   A run's folders, the login shell's TMPDIR and the console's and probe's scratch directories among
   them, are made by `makeOwned`, whose call removes a folder made after its caller gave up, and
-  removed by `removeOwned`, which waits `removeWait`.
+  removed by `removeOwned`, which waits `removeWait`. The chat's workspace, the kubectl cache and
+  `az`'s config are made under `sandbox.Bounded` with the call's context. A call left stalled is not
+  cleaned up: what it makes after its owner is gone, the next start's sweep removes.
 - The cluster's kubectl cache is keyed by `serverKey(uid)`; the kubeconfig names a fixed server →
   [ADR](../../../docs/adr/2026-10-17-a-sandboxed-kubeconfig-names-a-fixed-server.md).
 - Folder grants are rechecked at the run (`grantRules`), and a read of them that fails fails the
