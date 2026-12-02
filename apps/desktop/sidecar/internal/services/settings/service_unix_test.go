@@ -189,6 +189,20 @@ func TestAShellPathWriteIsBounded(t *testing.T) {
 	_, err := s.SetShellPath(t.Context(), []string{dir})
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.Nil(t, shellDirs(t, s), "nothing written")
+
+	// A read stuck past the bound fails the next write at once, before its own
+	// context ends, and says so. The write above can give up before it starts
+	// the read, so this starts it if not. The read is aged and the bound
+	// raised, so the write's own deadline cannot be what fails it.
+	_, err = s.scanZones(t.Context())
+	require.ErrorIs(t, err, errZonesTimeout)
+	s.scanMu.Lock()
+	s.scan.started = time.Now().Add(-2 * testutil.Timeout)
+	s.scanMu.Unlock()
+	s.diskTimeout = testutil.Timeout
+	_, err = s.SetShellPath(t.Context(), []string{dir})
+	assert.ErrorIs(t, err, errZonesTimeout)
+	assert.Nil(t, shellDirs(t, s), "nothing written")
 }
 
 // A tracked tool whose first open folder moves is logged once, after the

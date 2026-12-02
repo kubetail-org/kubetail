@@ -123,7 +123,8 @@ func (s *Service) SetShellPath(ctx context.Context, dirs []string) (changed bool
 		return false, ctx.Err()
 	}
 	snap, err := s.scanZones(ctx)
-	if errors.Is(err, errZonesTimeout) {
+	// A read already stuck past the bound fails at once, before ctx ends.
+	if errors.Is(err, errZonesTimeout) && ctx.Err() != nil {
 		return false, ctx.Err()
 	}
 	if err != nil {
