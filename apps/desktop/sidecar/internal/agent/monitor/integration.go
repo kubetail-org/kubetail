@@ -40,6 +40,10 @@ type Integration interface {
 	ListenForTargetChanges(ctx context.Context) <-chan struct{}
 	// Read takes one reading of a target. An error is a reading that judges nothing.
 	Read(ctx context.Context, t Target) (Reading, error)
+	// ListShownTargetKeys lists the keys of the targets the app shows, which the
+	// bell counts: a target listed and not shown is on its way out. Its changes
+	// ride ListenForTargetChanges.
+	ListShownTargetKeys(ctx context.Context) ([]string, error)
 }
 
 // Target is one thing an integration reads.

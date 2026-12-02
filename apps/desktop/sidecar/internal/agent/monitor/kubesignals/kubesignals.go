@@ -94,6 +94,22 @@ func (k *integration) ListTargets(ctx context.Context) ([]monitor.Target, error)
 	return targets, nil
 }
 
+// ListShownTargetKeys lists the clusters the app shows: each row that does not
+// await deletion.
+func (k *integration) ListShownTargetKeys(ctx context.Context) ([]string, error) {
+	clusters, err := k.svc.Clusters().List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	keys := []string{}
+	for _, c := range clusters {
+		if c.DeletionRequestedAt == nil {
+			keys = append(keys, TargetKey(c.ID))
+		}
+	}
+	return keys, nil
+}
+
 // clusterName is the name the user set, else its context's, else its id.
 func clusterName(c *cluster.Cluster) string {
 	switch {

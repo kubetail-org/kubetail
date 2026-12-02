@@ -28,6 +28,7 @@ The monitor reads each cluster's local cache with no model, records what it find
 | MON-18 | A label within its bounds is shown as the cluster wrote it. | **By decision** | A cluster can name a workload so its notification reads as another's. |
 | MON-19 | The OS keeps the notifications it showed in its history. | **By decision** | They outlive the incident's 30-day retention. |
 | MON-20 | An automatic triage that answers `DISMISS` raises no notification. | **By decision** | A model misled by a cluster's text can silence a real incident's notification; the incident stays listed with its report. |
+| MON-21 | A triage the user asked for that answers `DISMISS` takes its incident out of the bell. | **By decision** | A model misled by a cluster's text can take a real incident out of the bell, on a triage the user asked for; the incident stays listed with its report. |
 
 ## Evidence
 
@@ -160,4 +161,9 @@ The monitor reads each cluster's local cache with no model, records what it find
 ### MON-20
 
 - **Records:** [automatic triage](../security/2026-11-28-automatic-triage.md)
-- Note: anything but `DISMISS` alerts, and so does a triage that could not run (MON-7).
+- Note: anything but `DISMISS` alerts, and so does a triage that could not run (MON-7). An incident an automatic triage dismissed before it alerted also lights no bell (MON-21).
+
+### MON-21
+
+- **Records:** [ADR: take an incident out of the bell when the user's triage answers dismiss](../adr/2026-12-02-a-manual-dismiss-takes-an-incident-out-of-the-bell.md)
+- `TestOnlyACountedIncidentIsNew` — a manual dismiss leaves the incident out; an automatic one does not.

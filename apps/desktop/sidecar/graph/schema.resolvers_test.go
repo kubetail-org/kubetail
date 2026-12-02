@@ -5116,6 +5116,7 @@ type otherIntegration struct{}
 
 func (otherIntegration) ListTargets(context.Context) ([]monitor.Target, error)  { return nil, nil }
 func (otherIntegration) ListenForTargetChanges(context.Context) <-chan struct{} { return nil }
+func (otherIntegration) ListShownTargetKeys(context.Context) ([]string, error)  { return nil, nil }
 func (otherIntegration) Read(context.Context, monitor.Target) (monitor.Reading, error) {
 	return monitor.Reading{}, errors.New("unread")
 }

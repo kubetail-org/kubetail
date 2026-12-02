@@ -40,6 +40,8 @@ type fakeIntegration struct {
 	listErr  error
 	listGate chan struct{} // when set, a listing waits on it
 	read     func(ctx context.Context, t Target) (Reading, error)
+	hidden   map[string]bool // keys listed and not shown
+	shownErr error
 
 	changed chan struct{} // the notices, coalesced to one
 	lists   chan struct{} // a send per listing
@@ -74,6 +76,19 @@ func (f *fakeIntegration) ListTargets(ctx context.Context) ([]Target, error) {
 }
 
 func (f *fakeIntegration) ListenForTargetChanges(context.Context) <-chan struct{} { return f.changed }
+
+// ListShownTargetKeys is the keys of the targets listed but those hidden.
+func (f *fakeIntegration) ListShownTargetKeys(context.Context) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	keys := []string{}
+	for _, t := range f.targets {
+		if !f.hidden[t.Key] {
+			keys = append(keys, t.Key)
+		}
+	}
+	return keys, f.shownErr
+}
 
 func (f *fakeIntegration) Read(ctx context.Context, t Target) (Reading, error) {
 	f.reads <- t

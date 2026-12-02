@@ -96,6 +96,7 @@ const (
 	stmtSelectTriageModel
 	stmtUpsertTriageModel
 	stmtCancelAutomaticTriages
+	stmtSelectBellSection
 	numStmts int = iota
 )
 
@@ -174,9 +175,7 @@ var statements = []sqlstmt.Statement{
 	stmtSelectServedTargets: sqlstmt.OnReader(`SELECT ` + servedTargetColumns + ` FROM monitor_targets
 	WHERE integration IN (SELECT value FROM json_each(?))`),
 	stmtSelectServedIncidents: sqlstmt.OnReader(servedIncidentsQuery),
-	// Ranks a severity as severitiesByRank indexes it.
-	stmtSelectOpenIncidentsState: sqlstmt.OnReader(`SELECT count(*),
-	  coalesce(max(CASE i.severity WHEN 'info' THEN 1 WHEN 'warning' THEN 2 WHEN 'critical' THEN 3 ELSE 0 END), 0)
+	stmtSelectOpenIncidentsState: sqlstmt.OnReader(`SELECT count(*), coalesce(max(` + severityRank + `), 0)
 	FROM incidents i
 	JOIN monitor_targets t ON t.id = i.target_id
 	JOIN incident_occurrences o ON o.incident_id = i.id AND o.number = i.occurrence_count
@@ -265,6 +264,19 @@ var statements = []sqlstmt.Statement{
 	  WHERE triage_state = 'queued' AND triage_trigger = 'automatic' AND triage_run_id IS NULL) AS n
 	WHERE incidents.id = n.id`),
 
+	// The bell's counting rule: an incident counts once it has alerted, until a
+	// manual triage dismisses it, on a target its integration shows. Each is new
+	// as the bell's table says, past ?1; ?2 is the shown targets, as a JSON array
+	// of [integration, key] pairs, listed once so the incidents are read by target.
+	stmtSelectBellSection: sqlstmt.OnReader(`SELECT coalesce(max(CASE
+	    WHEN o.end_reason IS NULL AND (i.bell_alerted_seq > ?1 OR i.bell_opened_seq > ?1) THEN ` + severityRank + `
+	    WHEN i.bell_resolved_seq > ?1 OR i.bell_triage_done_seq > ?1 THEN 1
+	    ELSE 0 END), 0)
+	FROM incidents i
+	JOIN incident_occurrences o ON o.incident_id = i.id AND o.number = i.occurrence_count
+	WHERE i.alerted_at IS NOT NULL AND NOT i.dismissed
+	  AND i.target_id IN (SELECT t.id FROM json_each(?2) s
+	    JOIN monitor_targets t ON t.integration = s.value ->> 0 AND t.key = s.value ->> 1)`),
 }
 
 // lastAlertSeq is the last alert_seq given; nextAlertSeq is the one the next
@@ -272,6 +284,8 @@ var statements = []sqlstmt.Statement{
 const (
 	lastAlertSeq = `(SELECT coalesce(max(last), 0) FROM monitor_alert_seq)`
 	nextAlertSeq = `(` + lastAlertSeq + ` + 1)`
+	// severityRank is i.severity's index in severitiesByRank.
+	severityRank = `CASE i.severity WHEN 'info' THEN 1 WHEN 'warning' THEN 2 WHEN 'critical' THEN 3 ELSE 0 END`
 )
 
 // servedIncidentsQuery is each served incident with its newest occurrence, which
@@ -862,8 +876,8 @@ func (s *store) servedIncidents(ctx context.Context) ([]Incident, error) {
 	return out, nil
 }
 
-// severitiesByRank is each severity at the rank stmtSelectOpenIncidentsState
-// gives it, quietest first; 0 is none.
+// severitiesByRank is each severity at its severityRank, quietest first; 0 is
+// none.
 var severitiesByRank = []Severity{"", SeverityInfo, SeverityWarning, SeverityCritical}
 
 // openIncidentsState is the state of the open incidents servedIncidents holds,
@@ -876,6 +890,18 @@ func (s *store) openIncidentsState(ctx context.Context) (OpenIncidentsState, err
 	}
 	st.HighestSeverity = severitiesByRank[rank]
 	return st, nil
+}
+
+// bellSection is what is new past mark among the incidents of the shown
+// targets, a JSON array of [integration, key] pairs.
+func (s *store) bellSection(ctx context.Context, mark bell.Position, shownJSON string) (bell.Section, error) {
+	var sec bell.Section
+	var rank int
+	if err := s.set.Stmts().QueryRow(ctx, stmtSelectBellSection, int64(mark), shownJSON).Scan(&rank); err != nil {
+		return bell.Section{}, fmt.Errorf("read bell section: %w", err)
+	}
+	sec.NewSeverity = bell.Severity(severitiesByRank[rank])
+	return sec, nil
 }
 
 // servedIncident is incident id as servedIncidents holds it: ErrNoIncident for

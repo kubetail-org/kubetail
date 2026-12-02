@@ -97,6 +97,25 @@ func TestEveryClusterIsListed(t *testing.T) {
 	assert.ErrorIs(t, err, f.getErr)
 }
 
+// The shown targets are the clusters whose row exists and does not await
+// deletion; a deleted cluster's row is gone, so it is not listed at all.
+func TestTheShownTargetsAreTheClustersNotMarked(t *testing.T) {
+	marked := time.Now()
+	f := &fakeService{clusters: []*cluster.Cluster{{ID: "c1"}, {ID: "c2", DeletionRequestedAt: &marked}}}
+
+	got, err := (&integration{svc: f}).ListShownTargetKeys(t.Context())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"c1"}, got)
+	f.clusters = f.clusters[1:]
+	got, err = (&integration{svc: f}).ListShownTargetKeys(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, got, "the deleted row is gone and the marked one is not shown")
+	f.getErr = errors.New("unreadable")
+	_, err = (&integration{svc: f}).ListShownTargetKeys(t.Context())
+	assert.ErrorIs(t, err, f.getErr)
+}
+
 // A change to the clusters rows is a notice, until ctx ends; another key's is not.
 func TestAChangeToTheClustersIsANotice(t *testing.T) {
 	db := appdbtest.Open(t)

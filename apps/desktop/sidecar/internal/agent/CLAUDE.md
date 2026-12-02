@@ -357,9 +357,10 @@ detect](../../../docs/adr/2026-11-28-detect-failures-without-a-model-and-triage-
   outcome write only while the incident holds the request, the admit only under its queued
   generation and the automatic cap. A write that changes the setting fails the automatic triages not yet started.
   A first line of `DISMISS` dismisses; anything else is attention.
-- **Each change to an incident takes the next `bell_seq` position** in the transaction that makes
-  it visible, an alert after the open or triage that raised it and a fold's changes in key order; a
-  bulk statement gives one to each row it alerts.
+- **The monitor is the bell's `incidents` source**: `stmtSelectBellSection` holds the counting
+  rule, over the targets each integration shows (`ListShownTargetKeys`). Each change takes the next
+  `bell_seq` position in the transaction that makes it visible, an alert after the open or triage
+  that raised it and a fold's changes in key order; a bulk statement gives one to each row it alerts.
 - **The reads serve the registered integrations' targets alone**, and what is under them. Each
   record is comparable (a zero value for null, JSON as stored, which the resolver decodes), so a
   watch diffs with `==`. A subscription joins `wg` through `enter`; `Close` ends it too.

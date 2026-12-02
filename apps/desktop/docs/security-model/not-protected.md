@@ -249,6 +249,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [MON-18](monitoring.md#mon-18), By decision. A label within its bounds is shown as the cluster wrote it. Residual: A cluster can name a workload so its notification reads as another's.
 - [MON-19](monitoring.md#mon-19), By decision. The OS keeps the notifications it showed in its history. Residual: They outlive the incident's 30-day retention.
 - [MON-20](monitoring.md#mon-20), By decision. An automatic triage that answers `DISMISS` raises no notification. Residual: A model misled by a cluster's text can silence a real incident's notification; the incident stays listed with its report.
+- [MON-21](monitoring.md#mon-21), By decision. A triage the user asked for that answers `DISMISS` takes its incident out of the bell. Residual: A model misled by a cluster's text can take a real incident out of the bell, on a triage the user asked for; the incident stays listed with its report.
 
 ## The sandbox: files and the fence
 

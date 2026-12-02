@@ -41,6 +41,7 @@ type noTargets struct{}
 
 func (noTargets) ListTargets(context.Context) ([]monitor.Target, error)  { return nil, nil }
 func (noTargets) ListenForTargetChanges(context.Context) <-chan struct{} { return nil }
+func (noTargets) ListShownTargetKeys(context.Context) ([]string, error)  { return nil, nil }
 func (noTargets) Read(context.Context, monitor.Target) (monitor.Reading, error) {
 	return monitor.Reading{}, nil
 }
