@@ -25,7 +25,7 @@ unwrap_used = "deny"
 jiff = { version = "1.0", default-features = false, features = ["std"] }
 thiserror = "2.0"
 tempfile = "3.27"
-notify = "8.2"
+notify = "9.0"
 
 prost = "0.14"
 prost-types = "0.14"
