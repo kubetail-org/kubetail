@@ -127,6 +127,9 @@ describe('the draft', () => {
 
     rerender(['chat', 'c1', '1', seeded]);
     act(() => result.current.moveDraft(null));
+    // An entry with nothing typed, such as one whose model was picked, moves nothing either.
+    act(() => result.current.setPick(seeded));
+    act(() => result.current.moveDraft(null));
 
     rerender(['chat', null, '1', seeded]);
     expect(result.current.draft).toBe('what is a pod');
@@ -813,7 +816,7 @@ describe('a send', () => {
     act(() => result.current.setNetworkThisTurn(true));
 
     await act(async () => {
-      await result.current.resend('q1', 'what is a node?', seeded, OFF);
+      await result.current.resend('q1', 'what is a node?', seeded, OFF, true);
     });
 
     expect(sendMock).toHaveBeenCalledWith({
@@ -838,7 +841,7 @@ describe('a send', () => {
     sendMock.mockResolvedValue(resent());
     const { result } = renderOutbox();
     await act(async () => {
-      await result.current.resend('q1', 'what is a node?', seeded, OFF);
+      await result.current.resend('q1', 'what is a node?', seeded, OFF, true);
     });
 
     act(() => result.current.settle([{ id: 'm1' }, { id: 'm2' }]));
@@ -852,9 +855,9 @@ describe('a send', () => {
     sendMock.mockResolvedValue(dropped());
     const { result } = renderOutbox();
     await act(async () => {
-      await result.current.resend('q1', 'what is a node?', seeded, OFF);
+      await result.current.resend('q1', 'what is a node?', seeded, OFF, true);
     });
-    expect(result.current.send).toMatchObject({ status: 'held', content: 'what is a node?', fromID: 'q1' });
+    expect(result.current.send).toMatchObject({ status: 'held', content: 'what is a node?', fromID: 'q1', edit: true });
 
     sendMock.mockResolvedValue(resent());
     await act(async () => {
@@ -865,15 +868,84 @@ describe('a send', () => {
     expect(result.current.send).toEqual({ status: 'awaiting', id: 'm3' });
   });
 
-  // The outbox keeps no copy of a resend's text, so its caller, holding the edit,
-  // is told how it went.
+  // A held resend's dialog closed when it was held, so a refused Retry hands its
+  // edit to the draft, where the user will look.
+  it('joins the edit of a held resend whose Retry is refused onto the draft', async () => {
+    const { result } = renderOutbox();
+    const refuseHeld = async () => {
+      sendMock.mockResolvedValue(dropped());
+      await act(async () => {
+        await result.current.resend('q1', 'what is a node?', seeded, OFF, true);
+      });
+      sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_SANDBOX_CHANGED'));
+      await act(async () => {
+        await result.current.retry();
+      });
+    };
+
+    await refuseHeld();
+    expect(result.current.send).toEqual({ status: 'idle' });
+    expect(result.current.refusal).toEqual({ kind: 'sandbox-changed' });
+    expect(result.current.draft).toBe('what is a node?');
+
+    act(() => result.current.setDraft('a follow-up'));
+    await refuseHeld();
+    expect(result.current.draft).toBe('a follow-up\n\nwhat is a node?');
+  });
+
+  // A Reload sends the question as it was: the user typed nothing to keep.
+  it('leaves the draft alone when a held Reload is refused', async () => {
+    sendMock.mockResolvedValue(dropped());
+    const { result } = renderOutbox();
+    await act(async () => {
+      await result.current.resend('q1', 'what is a node?', seeded, OFF, false);
+    });
+    expect(result.current.send).toMatchObject({ status: 'held', edit: false });
+
+    sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_SANDBOX_CHANGED'));
+    await act(async () => {
+      await result.current.retry();
+    });
+    expect(result.current.send).toEqual({ status: 'idle' });
+    expect(result.current.draft).toBe('');
+  });
+
+  // A first resend's dialog still holds its edit.
+  it('leaves the draft alone when a resend is refused at once', async () => {
+    sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_SANDBOX_CHANGED'));
+    const { result } = renderOutbox();
+    await act(async () => {
+      await result.current.resend('q1', 'what is a node?', seeded, OFF, true);
+    });
+    expect(result.current.draft).toBe('');
+  });
+
+  // The pane hands a deleted chat's draft on; a held Edit's text is as much the
+  // user's, while a Reload holds nothing they typed.
+  it.each([
+    ['an Edit', true, 'a follow-up\n\nwhat is a node?'],
+    ['a Reload', false, 'a follow-up'],
+  ])('moves what %s held with the draft', async (_, edit, moved) => {
+    const { result, rerender } = renderOutbox();
+    act(() => result.current.setDraft('a follow-up'));
+    sendMock.mockResolvedValue(dropped());
+    await act(async () => {
+      await result.current.resend('q1', 'what is a node?', seeded, OFF, edit);
+    });
+
+    act(() => result.current.moveDraft(null));
+    rerender(['chat', null, '1', seeded]);
+    expect(result.current.draft).toBe(moved);
+  });
+
+  // A resend's caller holds the edit, so it is told how the resend went.
   it('remembers why a resend was refused, sends nothing while busy, and says how each went', async () => {
     sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_CONTEXT_FULL'));
     const { result } = renderOutbox();
     const outcomes: unknown[] = [];
     const resend = () =>
       act(async () => {
-        outcomes.push(await result.current.resend('q1', 'what is a node?', seeded, OFF));
+        outcomes.push(await result.current.resend('q1', 'what is a node?', seeded, OFF, true));
       });
     await resend();
     expect(result.current.refusal).toEqual({ kind: 'context-full', model: seeded.model });
