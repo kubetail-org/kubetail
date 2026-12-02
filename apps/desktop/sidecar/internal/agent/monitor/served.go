@@ -98,30 +98,6 @@ type IncidentOccurrence struct {
 	DetailJSON string    // incident_occurrences.detail
 }
 
-// Alert is an incident that raised its alert, as the alert feed serves it, with
-// what a notification names. The target's integration and key are its own: the
-// core reads neither.
-type Alert struct {
-	IncidentID   IncidentID
-	TargetID     MonitorTargetID
-	Integration  string
-	TargetKey    string
-	TargetLabel  string
-	SubjectLabel string
-	SignalLabel  string
-	Severity     Severity
-	AlertedAt    time.Time // by the wall clock
-	Seq          int64     // its notification's delivery's seq: the order the alerts committed
-}
-
-// OpenIncidentsState is the open incidents but baseline ones, as the bell counts
-// them, as the open incidents watch serves it. HighestSeverity is "" when Count
-// is 0.
-type OpenIncidentsState struct {
-	Count           int
-	HighestSeverity Severity
-}
-
 // MonitorTargetCollectionWatchFrame is one frame on the targets watch. Target is
 // nil on the Bookmark.
 type MonitorTargetCollectionWatchFrame struct {
@@ -152,22 +128,6 @@ type IncidentOccurrenceEventFeedFrame struct {
 	Type       IncidentOccurrenceEventFeedFrameType
 	IncidentID IncidentID
 	Occurrence *IncidentOccurrence
-}
-
-// AlertEventFeedFrameType classifies a frame on the alert feed.
-type AlertEventFeedFrameType string
-
-const (
-	// AlertEventFeedFrameAlert carries an alert, sent once.
-	AlertEventFeedFrameAlert AlertEventFeedFrameType = "Alert"
-	// AlertEventFeedFrameBookmark closes the snapshot, once, carrying none.
-	AlertEventFeedFrameBookmark AlertEventFeedFrameType = "Bookmark"
-)
-
-// AlertEventFeedFrame is one frame on the alert feed. Alert is nil on the Bookmark.
-type AlertEventFeedFrame struct {
-	Type  AlertEventFeedFrameType
-	Alert *Alert
 }
 
 // ListSignals is every registered signal, in registration order.

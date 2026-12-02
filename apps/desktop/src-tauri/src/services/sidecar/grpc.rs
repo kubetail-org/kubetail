@@ -13,8 +13,8 @@
 // limitations under the License.
 
 //! gRPC client for the sidecar's host-internal control channel (auth-state
-//! watch + login/logout, resync poke, the alert feed, the open incidents'
-//! state). Shares the one socket with GraphQL via h2c — tonic dials
+//! watch + login/logout, resync poke, the OS notification feed, the unread
+//! notifications' state). Shares the one socket with GraphQL via h2c — tonic dials
 //! [`ipc::Stream`] with HTTP/2 prior knowledge (no TLS/ALPN; the socket is
 //! user-restricted) through a `tower::service_fn` connector that reuses
 //! [`ipc::connect`]'s retry. One cached [`Channel`], re-dialed on loss.
@@ -39,9 +39,9 @@ pub mod poke {
     tonic::include_proto!("poke");
 }
 
-// Generated bindings for proto/monitor.proto.
-pub mod monitor {
-    tonic::include_proto!("monitor");
+// Generated bindings for proto/notification.proto.
+pub mod notification {
+    tonic::include_proto!("notification");
 }
 
 use auth::auth_service_client::AuthServiceClient;
@@ -53,21 +53,25 @@ use auth::{AuthStateWatchRequest, LogoutRequest, StartLoginRequest};
 use poke::poke_service_client::PokeServiceClient;
 use poke::PokeRequest;
 
-use monitor::monitor_service_client::MonitorServiceClient;
-pub use monitor::{alert_event_feed_frame, Alert, AlertEventFeedFrame, OpenIncidentsState};
-use monitor::{SubscribeAlertEventFeedRequest, WatchOpenIncidentsStateRequest};
+use notification::notification_service_client::NotificationServiceClient;
+pub use notification::{
+    os_notification_event_feed_frame, OsNotificationDelivery, OsNotificationEventFeedFrame,
+    UnreadNotificationsState,
+};
+use notification::{SubscribeOsNotificationEventFeedRequest, WatchUnreadNotificationsStateRequest};
 
 /// Server-streamed `AuthStateWatch`: each item a full snapshot, or a transport
 /// error ending the stream.
 pub type AuthStateStream = tonic::Streaming<AuthState>;
 
-/// Server-streamed `SubscribeAlertEventFeed`: the retained alerts, a Bookmark,
-/// then each alert as it is raised, or a transport error ending the stream.
-pub type AlertEventFeed = tonic::Streaming<AlertEventFeedFrame>;
+/// Server-streamed `SubscribeOSNotificationEventFeed`: the newest 100, a
+/// Bookmark, then each new one and each read, or a transport error ending the
+/// stream.
+pub type OsNotificationEventFeed = tonic::Streaming<OsNotificationEventFeedFrame>;
 
-/// Server-streamed `WatchOpenIncidentsState`: the state at once, then on each
-/// change, or a transport error ending the stream.
-pub type OpenIncidentsStateStream = tonic::Streaming<OpenIncidentsState>;
+/// Server-streamed `WatchUnreadNotificationsState`: the state at once, then on
+/// each change, or a transport error ending the stream.
+pub type UnreadNotificationsStateStream = tonic::Streaming<UnreadNotificationsState>;
 
 /// Lazily-dialed, cached gRPC channel; re-dials if lost (sidecar restart).
 /// Reach the RPCs through [`SidecarService`](super::SidecarService).
@@ -153,12 +157,12 @@ impl GrpcClient {
         }
     }
 
-    /// Opens the alert feed (the retained alerts, a Bookmark, then each new
-    /// one); an error resets the cached channel.
-    pub async fn subscribe_alert_event_feed(&self) -> Result<AlertEventFeed> {
-        let mut client = MonitorServiceClient::new(self.channel().await?);
+    /// Opens the OS notification feed (the newest 100, a Bookmark, then each
+    /// new one and each read); an error resets the cached channel.
+    pub async fn subscribe_os_notification_event_feed(&self) -> Result<OsNotificationEventFeed> {
+        let mut client = NotificationServiceClient::new(self.channel().await?);
         match client
-            .subscribe_alert_event_feed(SubscribeAlertEventFeedRequest {})
+            .subscribe_os_notification_event_feed(SubscribeOsNotificationEventFeedRequest {})
             .await
         {
             Ok(resp) => Ok(resp.into_inner()),
@@ -169,12 +173,12 @@ impl GrpcClient {
         }
     }
 
-    /// Opens the open incidents' state watch (the state at once, then on each
-    /// change); an error resets the cached channel.
-    pub async fn watch_open_incidents_state(&self) -> Result<OpenIncidentsStateStream> {
-        let mut client = MonitorServiceClient::new(self.channel().await?);
+    /// Opens the unread notifications' state watch (the state at once, then on
+    /// each change); an error resets the cached channel.
+    pub async fn watch_unread_notifications_state(&self) -> Result<UnreadNotificationsStateStream> {
+        let mut client = NotificationServiceClient::new(self.channel().await?);
         match client
-            .watch_open_incidents_state(WatchOpenIncidentsStateRequest {})
+            .watch_unread_notifications_state(WatchUnreadNotificationsStateRequest {})
             .await
         {
             Ok(resp) => Ok(resp.into_inner()),
@@ -262,8 +266,16 @@ mod tests {
             sidecar.logout().await.unwrap_err(),
             sidecar.poke().await.unwrap_err(),
             sidecar.watch_auth_state().await.err().unwrap(),
-            sidecar.subscribe_alert_event_feed().await.err().unwrap(),
-            sidecar.watch_open_incidents_state().await.err().unwrap(),
+            sidecar
+                .subscribe_os_notification_event_feed()
+                .await
+                .err()
+                .unwrap(),
+            sidecar
+                .watch_unread_notifications_state()
+                .await
+                .err()
+                .unwrap(),
         ];
 
         for err in errors {

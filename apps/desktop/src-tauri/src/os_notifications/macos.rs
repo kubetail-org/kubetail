@@ -13,9 +13,10 @@
 // limitations under the License.
 
 //! The macOS notification center: the permission's prompt and reading, each
-//! notification, and its press. Wiring alone: the center serves only a signed
-//! app in its bundle, which no test runs as, so coverage ignores this file.
-//! What an answer and a press mean is decided in `alerts/`.
+//! notification, its press and its withdrawal. Wiring alone: the center serves
+//! only a signed app in its bundle, which no test runs as, so coverage ignores
+//! this file. What an answer and a press mean is decided in
+//! `os_notifications/`.
 //!
 //! The center raises an exception when a bare binary asks it anything, as
 //! `tauri dev` runs the host, so outside a bundle nothing here calls it and
@@ -28,7 +29,7 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{define_class, msg_send, ClassType};
-use objc2_foundation::{NSBundle, NSError, NSString};
+use objc2_foundation::{NSArray, NSBundle, NSError, NSString};
 use objc2_user_notifications::{
     UNAuthorizationOptions, UNMutableNotificationContent, UNNotification,
     UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse,
@@ -36,7 +37,7 @@ use objc2_user_notifications::{
 };
 use tauri::{AppHandle, Manager};
 
-use super::{pressed, Notice, OsNotificationPermission, TITLE};
+use super::{notification_of, pressed, Notice, OsNotificationPermission, TITLE};
 use crate::state::AppState;
 
 /// Process-wide handle so the center's callbacks can reach Tauri. Set only in
@@ -72,9 +73,12 @@ define_class!(
             response: &UNNotificationResponse,
             completion_handler: &block2::DynBlock<dyn Fn()>,
         ) {
-            let id = response.notification().request().identifier().to_string();
+            let identifier = response.notification().request().identifier().to_string();
             if let Some(app) = APP_HANDLE.get() {
-                drop(pressed(app, &id));
+                drop(pressed(
+                    app,
+                    notification_of(&identifier).map(str::to_string),
+                ));
             }
             completion_handler.call(());
         }
@@ -145,7 +149,8 @@ fn request() {
         );
 }
 
-/// Adds `notice` to the center, keyed by its id, which its press hands back.
+/// Adds `notice` to the center under its identifier, which its press hands
+/// back.
 pub fn show(notice: &Notice) {
     if APP_HANDLE.get().is_none() {
         return;
@@ -154,7 +159,7 @@ pub fn show(notice: &Notice) {
     content.setTitle(&NSString::from_str(TITLE));
     content.setBody(&NSString::from_str(&notice.body));
     let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
-        &NSString::from_str(&notice.id),
+        &NSString::from_str(&notice.identifier()),
         &content,
         None,
     );
@@ -165,4 +170,19 @@ pub fn show(notice: &Notice) {
     });
     UNUserNotificationCenter::currentNotificationCenter()
         .addNotificationRequest_withCompletionHandler(&request, Some(&done));
+}
+
+/// Removes the delivered notification shown under `identifier`, in this run or
+/// another. The center answers nothing, so a removal that finds none is silent.
+/// A request still pending is removed too: [`show`] adds it asynchronously, so
+/// a read right after the show could otherwise find nothing delivered yet.
+pub fn withdraw(identifier: &str) {
+    if APP_HANDLE.get().is_none() {
+        tracing::debug!("a read OS notification stays outside a bundle");
+        return;
+    }
+    let ids = NSArray::from_retained_slice(&[NSString::from_str(identifier)]);
+    let center = UNUserNotificationCenter::currentNotificationCenter();
+    center.removePendingNotificationRequestsWithIdentifiers(&ids);
+    center.removeDeliveredNotificationsWithIdentifiers(&ids);
 }

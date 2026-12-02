@@ -13,15 +13,22 @@
 // limitations under the License.
 
 // The full inbox: every retained notification, or the unread alone. The filter is
-// the view's own state and starts on All; opening the view marks nothing.
+// the view's own state and starts on All; opening the view marks nothing. An OS
+// notification's press lands here with its details open, or none.
 import { Button } from '@kubetail/ui/elements/button';
 import { createRoute } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { VisibleText } from '@/components/primitives/visible-text';
 import { NotificationList } from '@/components/shell/notifications';
 import { useDialog } from '@/lib/dialog';
-import { summaryLine, useNotificationMarkAllRead, useNotifications, useUnreadNotifications } from '@/lib/notifications';
+import {
+  summaryLine,
+  useNotificationMarkAllRead,
+  useNotifications,
+  usePressedNotificationDetails,
+  useUnreadNotifications,
+} from '@/lib/notifications';
 import { Route as appRoute } from '@/routes/_app';
 
 export const Route = createRoute({
@@ -39,6 +46,8 @@ function Notifications() {
   const unread = useUnreadNotifications();
   const { sending, error, markAllRead } = useNotificationMarkAllRead();
   const [filter, setFilter] = useState<Filter>('All');
+  const { details, releaseDetails } = usePressedNotificationDetails();
+  useEffect(() => releaseDetails, [releaseDetails]);
 
   return (
     <section aria-label="Notifications" className="flex min-h-0 flex-1 flex-col gap-3 p-4">
@@ -69,6 +78,7 @@ function Notifications() {
       )}
       <div className="flex-1 overflow-auto">
         <NotificationList
+          pressedDetails={details}
           notifications={notifications}
           unreadOnly={filter === 'Unread'}
           empty={filter === 'Unread' ? 'No unread notifications' : 'No notifications'}

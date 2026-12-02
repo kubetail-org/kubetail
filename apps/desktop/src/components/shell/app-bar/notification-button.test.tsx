@@ -17,7 +17,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Incident } from '@/lib/incidents';
-import type { Notification, UnreadNotifications } from '@/lib/notifications';
+import type { Notification, PressOutcome, UnreadNotifications } from '@/lib/notifications';
 import { incidentRecord, notificationRecord } from '@/test-utils';
 
 const { state, openDialog, navigate, markRead, markAllRead } = vi.hoisted(() => ({
@@ -26,6 +26,7 @@ const { state, openDialog, navigate, markRead, markAllRead } = vi.hoisted(() => 
     unread: null as UnreadNotifications | null,
     incidents: null as Incident[] | null,
     allError: null as string | null,
+    press: null as PressOutcome | null,
   },
   openDialog: vi.fn(),
   navigate: vi.fn(),
@@ -38,6 +39,7 @@ vi.mock('@/lib/notifications', async (importOriginal) => ({
   useUnreadNotifications: () => state.unread,
   useNotificationMarkRead: () => ({ marking: new Set(), errors: new Map(), markRead }),
   useNotificationMarkAllRead: () => ({ sending: false, error: state.allError, markAllRead }),
+  useOSNotificationPress: () => state.press,
 }));
 vi.mock('@/lib/incidents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/incidents')>()),
@@ -173,6 +175,15 @@ describe('NotificationButton', () => {
     expect(navigate).toHaveBeenCalledWith({ to: '/notifications' });
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Notifications' })).not.toBeInTheDocument());
     expect(markRead).not.toHaveBeenCalled();
+  });
+
+  it('closes on an OS notification’s press, which lands elsewhere', async () => {
+    const { rerender } = render(<NotificationButton />);
+    await userEvent.click(bell());
+    await screen.findByRole('dialog', { name: 'Notifications' });
+    state.press = { kind: 'inbox' };
+    rerender(<NotificationButton />);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Notifications' })).not.toBeInTheDocument());
   });
 
   it('marks all as read on a press', async () => {

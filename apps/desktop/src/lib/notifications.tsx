@@ -17,8 +17,12 @@
 // read, and the notification settings. See docs/read-contracts/README.md,
 // *Collection watch* and *State watch*. Nothing here marks a notification read
 // unasked: a send follows the user's press, or a place drawn that the
-// notification leads to.
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef } from 'react';
+// notification leads to. The provider also takes each press of an OS notification
+// the host holds for this window, and follows it as a row's press does.
+import { useNavigate } from '@tanstack/react-router';
+import { invoke } from '@tauri-apps/api/core';
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation } from 'urql';
 
 import { graphql } from '@/gql';
@@ -30,12 +34,16 @@ import type {
   NotificationSeverity,
 } from '@/gql/graphql';
 import { TONE } from '@/lib/cluster-health';
+import { useDialogHost } from '@/lib/dialog';
+import { reportHostError } from '@/lib/error-bus';
 import { collectionWatchReducer } from '@/lib/graphql/collection-watch';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 import { useKeyedSend } from '@/lib/graphql/use-keyed-send';
 import { useLastSettled } from '@/lib/graphql/use-last-settled';
 import { type Send, useSend } from '@/lib/graphql/use-send';
+import { useIncidents } from '@/lib/incidents';
+import type { Incident } from '@/lib/incidents';
 
 const NotificationCollectionWatchDocument = graphql(`
   subscription NotificationCollectionWatch {
@@ -208,6 +216,143 @@ const NotificationsContext = createContext<NotificationsContextValue | null>(nul
 type SendsContextValue = { markRead: NotificationMarkRead; markAllRead: NotificationMarkAllRead };
 const SendsContext = createContext<SendsContextValue | null>(null);
 
+/** Where following a notification goes. */
+export type FollowTarget = { kind: 'incident'; incidentID: string } | { kind: 'details'; notificationID: string };
+
+/**
+ * Where a notification leads: the Incidents dialog on an incident the settled lists
+ * hold, else its details. Null while the incidents it names load: a press waits for
+ * them, and never opens the details of an incident still loading.
+ */
+export function followTarget(notification: Notification, incidents: Incident[] | null): FollowTarget | null {
+  const details = { kind: 'details', notificationID: notification.id } as const;
+  const incidentID = incidentIDOf(notification);
+  if (incidentID === null) return details;
+  if (incidents === null) return null;
+  return incidents.some((i) => i.id === incidentID) ? { kind: 'incident', incidentID } : details;
+}
+
+// The event that tells this window an OS notification's press waits for it. It carries
+// nothing: the press is taken with `os_notification_press_take`.
+const PRESS_WAITING_EVENT = 'os-notification-press-waiting';
+
+// An OS notification's press, as the host holds it for this window: the notification it
+// names, or none for a summary or one the host cannot name.
+type Press = { notificationID: string | null };
+
+/** Where an OS notification's press went, a new object for each press. */
+export type PressOutcome = FollowTarget | { kind: 'inbox' };
+
+/** The details a press opened in the inbox. */
+export type PressedDetails = Extract<PressOutcome, { kind: 'details' }>;
+
+// Where a press goes, or null while the lists it needs load. A notification the
+// settled map lacks opens the inbox: an OS notification can outlive its row.
+function decidePress(
+  press: Press,
+  notifications: Notification[] | null,
+  incidents: Incident[] | null,
+): PressOutcome | null {
+  if (press.notificationID === null) return { kind: 'inbox' };
+  if (!notifications) return null;
+  const notification = notifications.find((n) => n.id === press.notificationID);
+  if (!notification) return { kind: 'inbox' };
+  return followTarget(notification, incidents);
+}
+
+// Hands `onPress` each press the host holds for this window: one made before this page
+// could listen, taken as it mounts, and each it is told of after.
+function useOSNotificationPresses(onPress: (press: Press) => void) {
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    const take = () =>
+      invoke<Press | null>('os_notification_press_take')
+        .then((press) => {
+          if (active && press) onPress(press);
+        })
+        .catch(reportHostError);
+    // The first take waits for the listener, so a press made between the two is
+    // told. Async, so a webview with no host rejects rather than throws.
+    (async () => getCurrentWebviewWindow().listen(PRESS_WAITING_EVENT, () => void take()))()
+      .then((fn) => {
+        if (!active) return fn();
+        unlisten = fn;
+        return take();
+      })
+      .catch(reportHostError);
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [onPress]);
+}
+
+type PressContextValue = {
+  // The last press's outcome, once decided.
+  outcome: PressOutcome | null;
+  // The details the inbox opens, a new object for each press, until the inbox unmounts.
+  details: PressedDetails | null;
+  releaseDetails: () => void;
+};
+const PressContext = createContext<PressContextValue | null>(null);
+
+// Takes each OS notification press and follows it once the lists it needs land: the
+// Incidents dialog, whose detail marks the notification read, or the inbox, holding
+// its details open or none.
+function usePressState(notifications: Notification[] | null): PressContextValue {
+  const [press, setPress] = useState<Press | null>(null);
+  const [decided, setDecided] = useState<{ press: Press; outcome: PressOutcome; released: boolean } | null>(null);
+  useOSNotificationPresses(setPress);
+  const incidents = useIncidents();
+
+  // Decided in the render the lists it needs land in.
+  if (press && decided?.press !== press) {
+    const outcome = decidePress(press, notifications, incidents);
+    if (outcome) setDecided({ press, outcome, released: false });
+  }
+
+  const navigate = useNavigate();
+  const dialogHost = useDialogHost();
+  const outcome = decided?.outcome ?? null;
+  const followed = useRef<PressOutcome | null>(null);
+  useEffect(() => {
+    if (!outcome || followed.current === outcome) return;
+    followed.current = outcome;
+    if (outcome.kind === 'incident') {
+      dialogHost?.openDialog('incidents', outcome.incidentID);
+      return;
+    }
+    // A dialog left open would cover the inbox.
+    dialogHost?.closeDialog();
+    void navigate({ to: '/notifications' });
+  }, [outcome, dialogHost, navigate]);
+
+  const details = outcome?.kind === 'details' && !decided?.released ? outcome : null;
+  const releaseDetails = useCallback(() => setDecided((d) => d && { ...d, released: true }), []);
+  return useMemo(() => ({ outcome, details, releaseDetails }), [outcome, details, releaseDetails]);
+}
+
+function usePressContext(): PressContextValue {
+  const ctx = useContext(PressContext);
+  if (!ctx) throw new Error('notification hooks must be used inside <NotificationsProvider>');
+  return ctx;
+}
+
+/** Where the last OS notification press went; a new value for each press. */
+export function useOSNotificationPress(): PressOutcome | null {
+  return usePressContext().outcome;
+}
+
+/**
+ * The details a press asked the inbox to open, and the call that lets them go once the
+ * inbox unmounts, so a later visit opens none.
+ */
+export function usePressedNotificationDetails(): Pick<PressContextValue, 'details' | 'releaseDetails'> {
+  const { details, releaseDetails } = usePressContext();
+  return { details, releaseDetails };
+}
+
 export function NotificationsProvider({ children }: { children: React.ReactNode }) {
   const { data } = useFoldedSubscription({ query: NotificationCollectionWatchDocument }, reduceNotifications);
   const settled = data?.snapshotComplete ?? false;
@@ -230,9 +375,12 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
   const markRead = useMarkReadState();
   const markAllRead = useMarkAllReadState();
   const sends = useMemo(() => ({ markRead, markAllRead }), [markRead, markAllRead]);
+  const press = usePressState(value.notifications);
   return (
     <NotificationsContext.Provider value={value}>
-      <SendsContext.Provider value={sends}>{children}</SendsContext.Provider>
+      <SendsContext.Provider value={sends}>
+        <PressContext.Provider value={press}>{children}</PressContext.Provider>
+      </SendsContext.Provider>
     </NotificationsContext.Provider>
   );
 }

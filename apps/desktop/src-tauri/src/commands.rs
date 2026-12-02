@@ -17,10 +17,10 @@ use std::time::Instant;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State, Webview, WebviewWindow};
 
-use crate::alerts::OsNotificationPermission;
 use crate::error::Result;
 use crate::host_file::{self, HostFile, HostFilePatch};
 use crate::log_windows::{self, Call, Frame, Subscribed, View};
+use crate::os_notifications::OsNotificationPermission;
 use crate::services::sidecar::GraphqlResponse;
 use crate::state::AppState;
 use crate::webview_log::{self, WebviewRecord};
@@ -123,8 +123,8 @@ pub async fn graphql_unsubscribe(state: State<'_, AppState>, id: u64) -> Result<
     Ok(())
 }
 
-/// Sends whether the OS shows the alerts' notifications on `channel`, at once
-/// and on each change. See `alerts`.
+/// Sends whether the OS shows Kubetail's notifications on `channel`, at once
+/// and on each change. See `os_notifications`.
 #[tauri::command]
 pub fn os_notification_permission_state_watch<R: Runtime>(
     state: State<'_, AppState>,
@@ -137,8 +137,8 @@ pub fn os_notification_permission_state_watch<R: Runtime>(
 }
 
 /// Takes the OS notification's press waiting for the calling window's page, if
-/// one is: the incident to open the Incidents dialog on, or none. See
-/// `WindowManager::open_incident`.
+/// one is: the notification to follow, or none for the inbox. See
+/// `WindowManager::open_notification`.
 #[tauri::command]
 pub fn os_notification_press_take<R: Runtime>(
     state: State<'_, AppState>,
@@ -481,7 +481,7 @@ mod tests {
         let state = app.state::<AppState>();
         state
             .window_manager
-            .open_incident(app.handle(), Some("0193"))
+            .open_notification(app.handle(), Some("0193"))
             .unwrap();
 
         assert_eq!(
@@ -490,7 +490,7 @@ mod tests {
         );
         assert_eq!(
             invoke(&main, "os_notification_press_take", json!({})),
-            Ok(json!({ "incidentID": "0193" }))
+            Ok(json!({ "notificationID": "0193" }))
         );
         assert_eq!(
             invoke(&main, "os_notification_press_take", json!({})),

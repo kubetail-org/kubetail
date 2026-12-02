@@ -11,7 +11,6 @@ The Incidents dialog and `MonitorTargetStatus`. Also owns `src/lib/incidents.tsx
 - **The detail's feed is unshared and tagged with its incident**: a frame for another, a late `Bookmark` included, is dropped (`useIncidentOccurrenceEventFeed`). Occurrences are ordered by `number`, never by time.
 - **A `baseline` incident was there when monitoring started**: the list marks it.
 - **The detail, once drawn, marks its incident's notifications read** (`useMarkIncidentNotificationsRead`).
-- **An OS notification's press opens the dialog on its incident**, or none for a summary: `IncidentsProvider` takes the host's waiting press (`os_notification_press_take`) once it listens for `os-notification-press-waiting`, and on each. An id held lists lack waits for live ones.
 - **The triage is offered only while the target `canTriage` and its `currentUID` is the incident's `targetUID`**, read from the target; a triage that ended stays drawn. Its report goes through `VisibleText`, never Markdown. Its *Always triage* box writes the setting only with the press (`always`), and gives way to a line while `useMonitoringTriageModel()` names the pick.
 - *Resolved* is said only for `lastEndReason` `Resolved`: nobody saw a `Stopped` or `Stale` incident recover.
 

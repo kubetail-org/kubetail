@@ -27,7 +27,7 @@ use objc2_quartz_core::{CALayer, CATransaction};
 use super::Dot;
 
 /// The dot layer's name, by which a redraw finds the layer it added before.
-const LAYER_NAME: &str = "kubetail-incident-dot";
+const LAYER_NAME: &str = "kubetail-unread-dot";
 
 /// The dot's diameter, and its inset from the button's top-right corner, in
 /// points.
@@ -80,6 +80,7 @@ fn place(button: &NSStatusBarButton, dot_layer: &CALayer, dot: Option<Dot>) {
     let color = match dot {
         Dot::Critical => NSColor::systemRedColor(),
         Dot::Warning => NSColor::systemOrangeColor(),
+        Dot::Info => NSColor::systemBlueColor(),
     };
     dot_layer.setBackgroundColor(Some(&color.CGColor()));
     dot_layer.setHidden(false);

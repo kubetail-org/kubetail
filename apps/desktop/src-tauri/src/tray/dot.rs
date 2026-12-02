@@ -12,52 +12,81 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The dot the tray icon shows while an incident is open. Windows and Linux
-//! draw it into a colour icon (`icon.rs`); macOS as a layer over its template
-//! icon (`macos.rs`).
+//! The dot the tray icon shows while a notification is unread, and the line
+//! that counts them. Windows and Linux draw the dot into a colour icon
+//! (`icon.rs`); macOS as a layer over its template icon (`macos.rs`).
 
-use crate::services::sidecar::OpenIncidentsState;
+use crate::services::sidecar::UnreadNotificationsState;
 
-/// The severity `OpenIncidentsState.highest_severity` names for a critical
-/// incident.
-const CRITICAL: &str = "critical";
-
-/// The dot on the tray icon: red for a critical open incident, amber for any
-/// other.
+/// The dot on the tray icon, in the colour of the loudest unread severity:
+/// red, amber or blue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dot {
+    Info,
     Warning,
     Critical,
 }
 
-/// The dot for `open`: none while no incident is open.
-pub fn dot_for(open: &OpenIncidentsState) -> Option<Dot> {
-    if open.count <= 0 {
-        None
-    } else if open.highest_severity == CRITICAL {
+/// The dot for `unread`: the highest severity counted above zero, or none.
+pub fn dot_for(unread: &UnreadNotificationsState) -> Option<Dot> {
+    if unread.critical > 0 {
         Some(Dot::Critical)
-    } else {
+    } else if unread.warning > 0 {
         Some(Dot::Warning)
+    } else if unread.info > 0 {
+        Some(Dot::Info)
+    } else {
+        None
     }
+}
+
+/// The line that counts `unread`, as the webview's `summaryLine` words it:
+/// `4 unread · 1 critical · 3 info`, or `No unread notifications`.
+pub fn summary_line(unread: &UnreadNotificationsState) -> String {
+    if unread.total <= 0 {
+        return "No unread notifications".to_string();
+    }
+    let mut parts = vec![format!("{} unread", unread.total)];
+    for (count, severity) in [
+        (unread.critical, "critical"),
+        (unread.warning, "warning"),
+        (unread.info, "info"),
+    ] {
+        if count > 0 {
+            parts.push(format!("{count} {severity}"));
+        }
+    }
+    parts.join(" · ")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn open(count: i32, highest_severity: &str) -> OpenIncidentsState {
-        OpenIncidentsState {
-            count,
-            highest_severity: highest_severity.into(),
+    fn unread(critical: i32, warning: i32, info: i32) -> UnreadNotificationsState {
+        UnreadNotificationsState {
+            total: critical + warning + info,
+            critical,
+            warning,
+            info,
         }
     }
 
     #[test]
-    fn the_dot_is_red_for_a_critical_incident_and_amber_for_any_other() {
-        assert_eq!(dot_for(&open(0, "")), None);
-        assert_eq!(dot_for(&open(1, "critical")), Some(Dot::Critical));
-        assert_eq!(dot_for(&open(2, "warning")), Some(Dot::Warning));
-        assert_eq!(dot_for(&open(1, "info")), Some(Dot::Warning));
-        assert_eq!(dot_for(&open(1, "")), Some(Dot::Warning));
+    fn the_dot_takes_the_highest_severity_counted() {
+        assert_eq!(dot_for(&unread(0, 0, 0)), None);
+        assert_eq!(dot_for(&unread(1, 0, 3)), Some(Dot::Critical));
+        assert_eq!(dot_for(&unread(0, 2, 1)), Some(Dot::Warning));
+        assert_eq!(dot_for(&unread(0, 0, 1)), Some(Dot::Info));
+    }
+
+    #[test]
+    fn the_line_counts_the_unread_by_severity_as_the_webview_does() {
+        assert_eq!(
+            summary_line(&unread(1, 0, 3)),
+            "4 unread · 1 critical · 3 info"
+        );
+        assert_eq!(summary_line(&unread(0, 2, 0)), "2 unread · 2 warning");
+        assert_eq!(summary_line(&unread(0, 0, 0)), "No unread notifications");
     }
 }

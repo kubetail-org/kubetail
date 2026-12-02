@@ -106,7 +106,7 @@ func newMonitor(db *appdb.DB, notes *notifications.Service, clock func() time.Ti
 			if s.Label == "" || len(s.Label) > MaxLabelBytes || !utf8.ValidString(s.Label) {
 				return nil, fmt.Errorf("monitor: signal %q's label is not 1 to %d bytes of UTF-8", s.Name, MaxLabelBytes)
 			}
-			if !slices.Contains(severitiesByRank[1:], s.Severity) {
+			if !slices.Contains(severities, s.Severity) {
 				return nil, fmt.Errorf("monitor: signal %q's severity %q is unknown", s.Name, s.Severity)
 			}
 			if reg.names[s.Name] {

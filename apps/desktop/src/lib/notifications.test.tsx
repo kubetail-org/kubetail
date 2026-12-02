@@ -12,13 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { type ReactNode, useReducer } from 'react';
 import { CombinedError } from 'urql';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { Incident } from '@/lib/incidents';
 import type { Notification } from '@/lib/notifications';
-import { incidentDestination, notificationRecord } from '@/test-utils';
+import { incidentDestination, incidentRecord, mockTauriCore, notificationRecord } from '@/test-utils';
 
 // Stand in for useFoldedSubscription: keep each operation's reducer and accumulator, and
 // fold frames through the reducer directly, redrawing its consumer.
@@ -28,10 +29,32 @@ type Fold = {
   options: unknown;
   redraw: () => void;
 };
-const { folds, useFoldedSubscriptionMock, sends } = vi.hoisted(() => ({
-  folds: new Map<string, Fold>(),
-  useFoldedSubscriptionMock: vi.fn(),
-  sends: new Map<string, ReturnType<typeof vi.fn>>(),
+const { folds, useFoldedSubscriptionMock, sends, listenMock, openDialog, closeDialog, navigate, state } = vi.hoisted(
+  () => ({
+    folds: new Map<string, Fold>(),
+    useFoldedSubscriptionMock: vi.fn(),
+    sends: new Map<string, ReturnType<typeof vi.fn>>(),
+    listenMock: vi.fn(),
+    openDialog: vi.fn(),
+    closeDialog: vi.fn(),
+    navigate: vi.fn(),
+    state: { incidents: null as Incident[] | null },
+  }),
+);
+const { invokeMock, factory } = mockTauriCore();
+vi.mock('@tauri-apps/api/core', () => factory());
+vi.mock('@tauri-apps/api/webviewWindow', () => ({ getCurrentWebviewWindow: () => ({ listen: listenMock }) }));
+vi.mock('@tanstack/react-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tanstack/react-router')>()),
+  useNavigate: () => navigate,
+}));
+vi.mock('@/lib/dialog', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/dialog')>()),
+  useDialogHost: () => ({ openDialog, closeDialog }),
+}));
+vi.mock('@/lib/incidents', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/incidents')>()),
+  useIncidents: () => state.incidents,
 }));
 vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/graphql/use-folded-subscription')>()),
@@ -54,6 +77,8 @@ const {
   useNotificationMarkRead,
   useNotifications,
   useNotificationSettings,
+  useOSNotificationPress,
+  usePressedNotificationDetails,
   useUnreadNotifications,
 } = await import('./notifications');
 
@@ -64,6 +89,9 @@ const refused = new CombinedError({
 beforeEach(() => {
   folds.clear();
   vi.clearAllMocks();
+  state.incidents = null;
+  invokeMock.mockResolvedValue(null);
+  listenMock.mockResolvedValue(() => {});
   for (const name of [
     'NotificationMarkRead',
     'NotificationMarkAllRead',
@@ -130,6 +158,7 @@ describe('useNotifications', () => {
   it('is shared through the provider alone', () => {
     expect(() => renderHook(() => useNotifications())).toThrow(/NotificationsProvider/);
     expect(() => renderHook(() => useNotificationMarkRead())).toThrow(/NotificationsProvider/);
+    expect(() => renderHook(() => useOSNotificationPress())).toThrow(/NotificationsProvider/);
   });
 });
 
@@ -258,5 +287,105 @@ describe('useNotificationSettings', () => {
     expect(sends.get('NotificationOSEnabledSet')).toHaveBeenCalledTimes(1);
     expect(result.current.retentionDays.error).toBeTruthy();
     expect(result.current.osEnabled.error).toBeNull();
+  });
+});
+
+describe('an OS notification press', () => {
+  // The host's answers to os_notification_press_take, in turn; null once none waits.
+  const pressesWaiting = (...presses: ({ notificationID: string | null } | null)[]) =>
+    invokeMock.mockImplementation((cmd: string) =>
+      Promise.resolve(cmd === 'os_notification_press_take' ? (presses.shift() ?? null) : undefined),
+    );
+  const press = () =>
+    renderHook(() => ({ outcome: useOSNotificationPress(), ...usePressedNotificationDetails() }), { wrapper });
+  const taken = () => waitFor(() => expect(invokeMock).toHaveBeenCalledWith('os_notification_press_take'));
+  const incidentsLand = (incidents: Incident[], rerender: () => void) => {
+    state.incidents = incidents;
+    rerender();
+  };
+
+  it('waits on a cold start for the notifications and the incidents, then opens the Incidents dialog once', async () => {
+    pressesWaiting({ notificationID: 'n1' });
+    const { result, rerender } = press();
+    await taken();
+    expect(listenMock).toHaveBeenCalledWith('os-notification-press-waiting', expect.any(Function));
+    pushNotifications(added({ id: 'n1', destination: incidentDestination('i1') }), bookmark);
+    expect(result.current.outcome).toBeNull();
+
+    incidentsLand([incidentRecord({ id: 'i1' })], rerender);
+    expect(result.current.outcome).toEqual({ kind: 'incident', incidentID: 'i1' });
+    await waitFor(() => expect(openDialog).toHaveBeenCalledWith('incidents', 'i1'));
+    rerender();
+    expect(openDialog).toHaveBeenCalledTimes(1);
+    expect(navigate).not.toHaveBeenCalled();
+    expect(closeDialog).not.toHaveBeenCalled();
+    expect(sends.get('NotificationMarkRead')).not.toHaveBeenCalled();
+  });
+
+  it('opens the inbox, closing any dialog over it, for a notification the settled map lacks', async () => {
+    pressesWaiting({ notificationID: 'gone' });
+    const { result } = press();
+    await taken();
+    pushNotifications(added({ id: 'n1' }), bookmark);
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/notifications' }));
+    expect(result.current.outcome).toEqual({ kind: 'inbox' });
+    expect(result.current.details).toBeNull();
+    expect(closeDialog).toHaveBeenCalled();
+  });
+
+  it('opens the inbox with the details of one whose incident the settled lists lack, and lets them go', async () => {
+    pressesWaiting({ notificationID: 'n1' });
+    const { result, rerender } = press();
+    await taken();
+    pushNotifications(added({ id: 'n1', destination: incidentDestination('i-gone') }), bookmark);
+    incidentsLand([], rerender);
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/notifications' }));
+    expect(result.current.details).toEqual({ kind: 'details', notificationID: 'n1' });
+    expect(openDialog).not.toHaveBeenCalled();
+
+    act(() => result.current.releaseDetails());
+    expect(result.current.details).toBeNull();
+  });
+
+  it('opens the details of one with no destination without waiting for the incidents', async () => {
+    pressesWaiting({ notificationID: 'n1' });
+    const { result } = press();
+    await taken();
+    pushNotifications(added({ id: 'n1', destination: null }), bookmark);
+    expect(result.current.details).toEqual({ kind: 'details', notificationID: 'n1' });
+  });
+
+  it('opens the inbox at once on a press with no id, then takes each press it is told of', async () => {
+    const unlisten = vi.fn();
+    listenMock.mockResolvedValue(unlisten);
+    pressesWaiting({ notificationID: null }, { notificationID: null });
+    const { result, unmount } = press();
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+    const first = result.current.outcome;
+    expect(first).toEqual({ kind: 'inbox' });
+
+    const waiting = listenMock.mock.calls[0][1] as () => void;
+    act(() => waiting());
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(2));
+    expect(result.current.outcome).not.toBe(first);
+
+    unmount();
+    expect(unlisten).toHaveBeenCalled();
+  });
+
+  it('drops a listen that lands after the provider unmounts, and takes nothing', async () => {
+    const unlisten = vi.fn();
+    let land!: (fn: () => void) => void;
+    listenMock.mockReturnValue(
+      new Promise((resolve) => {
+        land = resolve;
+      }),
+    );
+    const { unmount } = press();
+    await waitFor(() => expect(listenMock).toHaveBeenCalled());
+    unmount();
+    land(unlisten);
+    await waitFor(() => expect(unlisten).toHaveBeenCalled());
+    expect(invokeMock).not.toHaveBeenCalledWith('os_notification_press_take');
   });
 });

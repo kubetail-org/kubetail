@@ -77,14 +77,14 @@ fn main() {
             &[
                 "../proto/auth.proto",
                 "../proto/poke.proto",
-                "../proto/monitor.proto",
+                "../proto/notification.proto",
             ],
             &["../proto"],
         )
         .expect("compile proto");
     println!("cargo:rerun-if-changed=../proto/auth.proto");
     println!("cargo:rerun-if-changed=../proto/poke.proto");
-    println!("cargo:rerun-if-changed=../proto/monitor.proto");
+    println!("cargo:rerun-if-changed=../proto/notification.proto");
 
     let mut attributes = tauri_build::Attributes::new()
         .app_manifest(tauri_build::AppManifest::new().commands(COMMANDS));
