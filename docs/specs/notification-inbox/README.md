@@ -383,7 +383,7 @@ notification, and its press still opens its incident.
 
 | Step | Builds | Status |
 | --- | --- | --- |
-| [5](5-host.md) | The host over the new feed, the tray, the press; `MonitorService` goes | Planned |
+| [5](5-host.md) | The host over the new feed, the tray, the press; `MonitorService` goes | In progress |
 
 Between steps 4 and 5 the bell shows unread notifications while the tray still shows open
 incidents.

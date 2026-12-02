@@ -1,8 +1,22 @@
 # Step 5: the host, and the press
 
-Status: Planned
+Status: In progress
 
-Needs: step 4.
+Needs: step 4 (#1934). It left these names, which this step's webview side builds on:
+
+- `NotificationsProvider`, `useNotifications()`, `useNotificationMarkRead()` and `incidentIDOf`
+  are in `src/lib/notifications.tsx`. `IncidentsProvider` still takes
+  `os_notification_press_take`, as an incident's id, in `src/lib/incidents.tsx`.
+- **A row's press follows its notification in `NotificationList`**
+  (`components/shell/notifications/list.tsx`). It waits for `useIncidents()`, then opens the
+  Incidents dialog on an incident the lists hold. Otherwise it opens the details in place, which
+  mark the notification read once drawn. The OS press has no list to open details in, so the
+  rule moves to a hook in `src/lib/notifications.tsx` that both call, and the press's details
+  draw in the inbox.
+- The Incidents dialog's detail marks its incident's notifications read
+  (`useMarkIncidentNotificationsRead`), so a press that opens the dialog needs no send of its
+  own.
+- The inbox is `/notifications` (`routes/notifications.tsx`), under `_app`.
 
 ## Goal
 
