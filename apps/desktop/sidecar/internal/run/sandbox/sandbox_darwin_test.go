@@ -557,16 +557,26 @@ func TestACommandWhoseProfileHangsIsRefusedWhenItsContextEnds(t *testing.T) {
 }
 
 // The port a run's kubeconfig dials is a free loopback one, which the
-// forwarder can take.
+// forwarder can take. Between Port releasing it and the Listen here, any
+// process on the host can take it as an ephemeral port, as it can in a run, so
+// a port in use is asked for again: a port Port kept would be in use each time.
 func TestThePortIsAFreeLoopbackOne(t *testing.T) {
 	t.Parallel()
 
-	port, err := (&Sandbox{}).Port()
-	require.NoError(t, err)
+	var err error
+	for range 3 {
+		port, perr := (&Sandbox{}).Port()
+		require.NoError(t, perr)
 
-	ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+		var ln net.Listener
+		ln, err = net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+		if err == nil {
+			_ = ln.Close()
+			return
+		}
+		require.ErrorIs(t, err, syscall.EADDRINUSE)
+	}
 	require.NoError(t, err)
-	_ = ln.Close()
 }
 
 // The test binary answers these when a run starts it as a process that tries
