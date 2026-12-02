@@ -318,7 +318,9 @@ func TestAQuietWatchWhoseReopenIsExpiredRelistsInPlace(t *testing.T) {
 			if onOpen {
 				stream.refuse(expired)
 			} else {
-				stream.opened.Await(t, "the quiet watch to be reopened").Error(&expired.ErrStatus)
+				// Queued on the reopen's watcher before it is handed over: sent after, it can
+				// land once the next window has already closed that watcher.
+				stream.startWith(watch.Event{Type: watch.Error, Object: &expired.ErrStatus})
 			}
 
 			// Still live: the run that was watching is the one listing, not a restart after a
@@ -328,6 +330,8 @@ func TestAQuietWatchWhoseReopenIsExpiredRelistsInPlace(t *testing.T) {
 			})
 			assert.True(t, resyncing.Live, "the relist runs inside the stream's run")
 			stream.refuse(nil)
+			// The run waits on the held list, so every open still queued came before the relist.
+			stream.opened.Drain()
 			held.release()
 			cluster.listed.Await(t, "the collection to be listed again")
 			stream.opened.Await(t, "the relist to open its own watch")
