@@ -1,6 +1,6 @@
 # src/components/shell — the app's frame
 
-The app bar, both sidebars, the window frame and its controls, the startup gate and `layouts/app-layout.tsx`. Also owns `src/lib/`'s `window-drag.ts`, `focus-trap.ts`, `persisted-width.ts` and `right-sidebar.tsx`. **`context-omnibox/` is described in the cluster guide** ([`../cluster/CLAUDE.md`](../cluster/CLAUDE.md)): open it before changing the omnibox.
+The app bar, both sidebars, the window frame and its controls, the startup gate and `layouts/app-layout.tsx`. Also owns `src/lib/`'s `window-drag.ts`, `focus-trap.ts`, `persisted-width.ts`, `right-sidebar.tsx` and `notifications.tsx`, and the inbox route, `routes/notifications.tsx`. **`context-omnibox/` is described in the cluster guide** ([`../cluster/CLAUDE.md`](../cluster/CLAUDE.md)): open it before changing the omnibox.
 
 ## Startup
 
@@ -18,7 +18,9 @@ The app bar, both sidebars, the window frame and its controls, the startup gate 
 
 ## The bell
 
-**The bell** (`app-bar/notification-button.tsx`) lists every target's open incidents, newest first, and counts them on the button. Pressing one opens the Incidents dialog on it, in this window; *View all* opens it on none. With none open it says so, above the line of each target that is off or cannot be read. Its reads are `IncidentsProvider`'s ([`../monitoring/CLAUDE.md`](../monitoring/CLAUDE.md)).
+**`NotificationsProvider`** (in `AppLayout`, inside `IncidentsProvider`) holds the one `notificationCollectionWatch` and the mark-read sends. Its hooks are null until the `Bookmark` and hold the last map through a reconnect.
+
+**The bell** (`app-bar/notification-button.tsx`) dots the loudest unread severity, labelled by `summaryLine`, and opens a popup: the list, and a foot with the open incidents' count and *Open inbox* (`/notifications`). **Opening either marks nothing.** A press on a row (`notifications/`) waits for `useIncidents()`: an incident the lists hold opens the Incidents dialog, whose detail marks it read; any other row opens its details, which mark it read once drawn. **Every view a notification leads to marks it read once drawn**, as the incident detail does.
 
 ## Window frame
 

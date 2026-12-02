@@ -17,13 +17,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Cluster } from '@/lib/clusters';
-import type {
-  MonitoringTriageModel,
-  MonitorSignal,
-  MonitorTarget,
-  MonitorTargetEnabledSet,
-  OSNotificationPermission,
-} from '@/lib/incidents';
+import type { MonitoringTriageModel, MonitorSignal, MonitorTarget, MonitorTargetEnabledSet } from '@/lib/incidents';
 import { clusterRecord, monitorTargetRecord } from '@/test-utils';
 
 const { state, set, turnOff } = vi.hoisted(() => ({
@@ -32,7 +26,6 @@ const { state, set, turnOff } = vi.hoisted(() => ({
     signals: Map<string, MonitorSignal>;
     switch: Omit<MonitorTargetEnabledSet, 'set'>;
     clusters: Cluster[] | null;
-    permission: OSNotificationPermission | undefined;
     setting: MonitoringTriageModel | null | undefined;
     offError: string | null;
   },
@@ -44,7 +37,6 @@ vi.mock('@/lib/incidents', async (importOriginal) => ({
   useMonitorTargets: () => state.targets,
   useMonitorSignals: () => state.signals,
   useMonitorTargetEnabledSet: () => ({ ...state.switch, set }),
-  useOSNotificationPermission: () => state.permission,
   useMonitoringTriageModel: () => state.setting,
   useMonitoringTriageModelOff: () => ({ sending: false, error: state.offError, turnOff }),
 }));
@@ -88,7 +80,6 @@ beforeEach(() => {
   ]);
   state.switch = { changing: new Set(), errors: new Map() };
   state.clusters = [];
-  state.permission = 'Granted';
   state.setting = null;
   state.offError = null;
 });
@@ -138,19 +129,6 @@ describe('MonitoringSettings', () => {
     state.targets = null;
     const { container } = render(<MonitoringSettings />);
     expect(container).toBeEmptyDOMElement();
-  });
-
-  it('says while notifications are denied how to turn them on, and nothing otherwise', () => {
-    state.permission = 'Denied';
-    const { rerender } = render(<MonitoringSettings />);
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Notifications are off for Kubetail, so a new incident raises none. Turn them on in System Settings › Notifications › Kubetail.',
-    );
-    for (const permission of ['Granted', 'NotDetermined', undefined] as const) {
-      state.permission = permission;
-      rerender(<MonitoringSettings />);
-      expect(screen.queryByRole('status')).not.toBeInTheDocument();
-    }
   });
 
   it('says what is watched, by each signal label in order, and when', () => {

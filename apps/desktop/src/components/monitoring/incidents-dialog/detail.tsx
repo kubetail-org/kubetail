@@ -14,9 +14,11 @@
 
 // One incident: the facts its row shows, its subject's attributes, its triage, and
 // its occurrences from the feed, which is subscribed while the detail is mounted.
+// Drawn, it marks read each notification that leads to it.
 import { humanDuration } from '@/lib/human-duration';
 import { END_REASON_TEXT, MAX_OCCURRENCES, useIncidentOccurrenceEventFeed } from '@/lib/incidents';
 import type { Incident, IncidentOccurrence, MonitorTarget } from '@/lib/incidents';
+import { useMarkIncidentNotificationsRead } from '@/lib/notifications';
 
 import { Attributes } from './attributes';
 import { IncidentSummary } from './list';
@@ -24,6 +26,7 @@ import { IncidentTriageSection } from './triage';
 
 export function IncidentDetail({ incident, target }: { incident: Incident; target: MonitorTarget }) {
   const { occurrences, snapshotComplete } = useIncidentOccurrenceEventFeed(incident.id);
+  useMarkIncidentNotificationsRead(incident.id);
   return (
     <section aria-label="Incident" className="flex flex-col gap-4 text-sm">
       <div className="flex flex-col gap-0.5">

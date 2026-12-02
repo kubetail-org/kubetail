@@ -94,9 +94,15 @@ vi.mock('@/lib/cluster-namespaces', () => ({
     return <div data-testid="namespace-list">{children}</div>;
   },
 }));
-// The incidents' provider subscribes too; mark its place, and stand in for the bell.
+// The incidents' and notifications' providers subscribe too; mark their places, and
+// stand in for the bell.
 vi.mock('@/lib/incidents', () => ({
   IncidentsProvider: ({ children }: { children: React.ReactNode }) => <div data-testid="incidents">{children}</div>,
+}));
+vi.mock('@/lib/notifications', () => ({
+  NotificationsProvider: ({ children }: { children: React.ReactNode }) => (
+    <div data-testid="notifications">{children}</div>
+  ),
 }));
 vi.mock('@/components/shell/app-bar/notification-button', () => ({
   NotificationButton: () => <button type="button" aria-label="Notifications" />,
@@ -237,6 +243,13 @@ describe('AppLayout', () => {
     const incidents = screen.getByTestId('incidents');
     expect(incidents.contains(screen.getByRole('button', { name: 'Notifications' }))).toBe(true);
     expect(incidents.contains(screen.getByTestId('page-content'))).toBe(true);
+  });
+
+  it('holds the notifications above the bell and the page', async () => {
+    await renderWithRouter(buildTree(), '/chat');
+    const notifications = screen.getByTestId('notifications');
+    expect(notifications.contains(screen.getByRole('button', { name: 'Notifications' }))).toBe(true);
+    expect(notifications.contains(screen.getByTestId('page-content'))).toBe(true);
   });
 
   it('holds the namespace list above the page, and runs it on the dashboard alone', async () => {
