@@ -68,7 +68,7 @@ const {
   useMonitoringTriageModelOff,
   useMonitorTargetEnabledSet,
   useMonitorTargets,
-  useNotificationPermission,
+  useOSNotificationPermission,
 } = await import('./incidents');
 const { DialogProvider, useDialog } = await import('@/lib/dialog');
 
@@ -644,12 +644,12 @@ describe('useMonitorTargetEnabledSet', () => {
   });
 });
 
-describe('useNotificationPermission', () => {
+describe('useOSNotificationPermission', () => {
   it('is undefined until the host’s first frame, then each frame it sends while mounted', () => {
-    const { result, unmount } = renderHook(() => useNotificationPermission());
+    const { result, unmount } = renderHook(() => useOSNotificationPermission());
     expect(result.current).toBeUndefined();
     const channel = channels.at(-1)!;
-    expect(invokeMock).toHaveBeenCalledWith('notification_permission_state_watch', { channel });
+    expect(invokeMock).toHaveBeenCalledWith('os_notification_permission_state_watch', { channel });
 
     act(() => channel.onmessage!('Denied'));
     expect(result.current).toBe('Denied');
@@ -658,16 +658,16 @@ describe('useNotificationPermission', () => {
   });
 });
 
-describe('a notification press', () => {
+describe('an OS notification press', () => {
   const inProviders = ({ children }: { children: ReactNode }) => (
     <DialogProvider>
       <IncidentsProvider>{children}</IncidentsProvider>
     </DialogProvider>
   );
-  // The host's answers to notification_press_take, in turn; null once none waits.
+  // The host's answers to os_notification_press_take, in turn; null once none waits.
   const pressesWaiting = (...presses: ({ incidentID: string | null } | null)[]) =>
     invokeMock.mockImplementation((cmd: string) =>
-      Promise.resolve(cmd === 'notification_press_take' ? (presses.shift() ?? null) : undefined),
+      Promise.resolve(cmd === 'os_notification_press_take' ? (presses.shift() ?? null) : undefined),
     );
 
   it('opens the dialog on a press that waited for the page, taken once it listens', async () => {
@@ -675,7 +675,7 @@ describe('a notification press', () => {
     const { result } = renderHook(() => useDialog(), { wrapper: inProviders });
     await waitFor(() => expect(result.current.activeDialog).toBe('incidents'));
     expect(result.current.incidentID).toBe('i1');
-    expect(listenMock).toHaveBeenCalledWith('notification-press-waiting', expect.any(Function));
+    expect(listenMock).toHaveBeenCalledWith('os-notification-press-waiting', expect.any(Function));
   });
 
   it('opens the dialog with nothing selected on a summary’s press, the one that waited for a window it built', async () => {
@@ -690,7 +690,7 @@ describe('a notification press', () => {
     listenMock.mockResolvedValue(unlisten);
     pressesWaiting(null, { incidentID: 'i2' });
     const { result, unmount } = renderHook(() => useDialog(), { wrapper: inProviders });
-    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('notification_press_take'));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('os_notification_press_take'));
     expect(result.current.activeDialog).toBeNull();
 
     const waiting = listenMock.mock.calls[0][1] as () => void;
@@ -715,6 +715,6 @@ describe('a notification press', () => {
     unmount();
     land(unlisten);
     await waitFor(() => expect(unlisten).toHaveBeenCalled());
-    expect(invokeMock).not.toHaveBeenCalledWith('notification_press_take');
+    expect(invokeMock).not.toHaveBeenCalledWith('os_notification_press_take');
   });
 });

@@ -21,7 +21,7 @@ The monitor reads each cluster's local cache with no model, records what it find
 | MON-11 | Each reading is bounded before it is stored: a label, the attributes and the detail over their bounds make the signal `invalid`. | **Enforced** | — |
 | MON-12 | No page can send an OS notification. | **Enforced** | — |
 | MON-13 | A notification's body is fixed text around the labels, each stripped of control and format characters, bounded, and escaped on Linux. | **Enforced** | — |
-| MON-14 | A notification's press reaches only the page of the window it surfaced, as an incident's id. | **Enforced** | — |
+| MON-14 | An OS notification's press reaches only the page of the window it surfaced, as an incident's id. | **Enforced** | — |
 | MON-15 | No model output reaches an OS notification. | **Held by review** | — |
 | MON-16 | macOS asks for notification permission once, and shows and reports a press through its notification center. | **Built** | Checked by hand in a signed build: the center serves no unsigned app. |
 | MON-17 | Every cluster's target is monitored by default. | **By decision** | — |
@@ -116,7 +116,7 @@ The monitor reads each cluster's local cache with no model, records what it find
 
 - **Where:** `src-tauri/src/window_manager.rs`, `src-tauri/capabilities`
 - **Records:** [monitoring alerts](../security/2026-11-27-monitoring-alerts.md)
-- `no_window_may_send_a_notification`, `default_capability_grants_what_the_app_window_calls` — no capability grants a `notification:` permission.
+- `no_window_may_send_an_os_notification`, `default_capability_grants_what_the_app_window_calls` — no capability grants a `notification:` permission.
 
 ### MON-13
 
@@ -129,7 +129,7 @@ The monitor reads each cluster's local cache with no model, records what it find
 
 - **Where:** `src-tauri/src/commands.rs`
 - **Records:** [monitoring alerts](../security/2026-11-27-monitoring-alerts.md)
-- `notification_press_take_takes_the_callers_press` — the press is read off the caller's `Webview`.
+- `os_notification_press_take_takes_the_callers_press` — the press is read off the caller's `Webview`.
 
 ### MON-15
 

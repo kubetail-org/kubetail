@@ -25,7 +25,7 @@ This page covers what keeps hostile code and markup out of the webview, and what
 | WEB-15 | The host forwards only operations the app ships. | **By decision**, not built | CSP reduces injection risk but does not restrict the authority of permitted bundled code. |
 | WEB-16 | No window may send an OS notification. The host shows each monitoring alert as fixed text around the subject's, target's and signal's labels, each stripped of what draws as nothing and bounded. | **Enforced** | A label within its bounds shows as the cluster wrote it; macOS's center is checked by hand in a signed build. |
 | WEB-17 | A Linux notification's body reaches the notification server with `&`, `<` and `>` escaped, so a label draws no link and no bold text on a server that reads markup. | **Enforced** | — |
-| WEB-18 | A notification's press hands a page an incident's id and nothing else, and only the page of the window it surfaced takes it: `notification_press_take` reads the caller's label off its `Webview`. | **Enforced** | — |
+| WEB-18 | An OS notification's press hands a page an incident's id and nothing else, and only the page of the window it surfaced takes it: `os_notification_press_take` reads the caller's label off its `Webview`. | **Enforced** | — |
 
 ## Evidence
 
@@ -114,7 +114,7 @@ This page covers what keeps hostile code and markup out of the webview, and what
 ### WEB-16
 
 - **Where:** `src-tauri/src/alerts/mod.rs`, `src-tauri/capabilities/default.json`, `src-tauri/capabilities/logs.json`
-- `no_window_may_send_a_notification` — neither capability grants a notification permission.
+- `no_window_may_send_an_os_notification` — neither capability grants a notification permission.
 - `alert_body_strips_control_characters_and_bounds_each_part` — a newline, an escape or 10,000 bytes yields one bounded line.
 - **Records:** [monitoring alerts](../security/2026-11-27-monitoring-alerts.md)
 
@@ -127,6 +127,6 @@ This page covers what keeps hostile code and markup out of the webview, and what
 ### WEB-18
 
 - **Where:** `src-tauri/src/window_manager.rs`, `src-tauri/src/commands.rs`
-- `notification_press_take_takes_the_callers_press` — another window's page takes nothing, and a take clears the press.
+- `os_notification_press_take_takes_the_callers_press` — another window's page takes nothing, and a take clears the press.
 - `a_press_waits_in_the_app_window_last_focused` — the press waits for the window it surfaced, a log window's focus aside.
 - **Records:** [monitoring alerts](../security/2026-11-27-monitoring-alerts.md)
