@@ -75,14 +75,14 @@ func (e env) get(name string) string {
 	return rootsEnv[name]
 }
 
-// layoutOver is the layout a sidecar of the dev or release profile places on
-// e's roots.
+// layoutOver is the layout a sidecar of the dev or release profile, with no
+// dev ID, places on e's roots.
 func layoutOver(e env, dev bool) layout.Layout {
 	roots, err := layout.RootsFromEnv(layout.Current(), e.get)
 	if err != nil {
 		panic(err)
 	}
-	return layout.Of(layout.Current(), dev, roots)
+	return layout.Of(layout.Current(), layout.Profile(dev, ""), roots)
 }
 
 // noEnv is an environment with nothing in it.
@@ -189,8 +189,27 @@ func TestConfigFromArgsTakesTheProfilesKeychainService(t *testing.T) {
 		{[]string{"--dev=true"}, "Kubetail-dev"},
 		{[]string{"--dev=false"}, ""},
 		{[]string{"--dev=true", "--keychain-service", "Other"}, "Other"},
+		{[]string{"--dev=true", "--dev-id", "abc1234"}, "Kubetail-dev-abc1234"},
 	} {
 		assert.Equal(t, c.want, mustConfigFromArgs(t, c.args, noEnv).App.KeychainService, c.args)
+	}
+}
+
+// A worktree's dev ID names its folders' leaf; anything else, or one without
+// --dev, is refused before a folder is named.
+func TestConfigFromArgsTakesTheDevIDsLeaf(t *testing.T) {
+	cfg := mustConfigFromArgs(t, []string{"--dev=true", "--dev-id", "abc1234"}, noEnv)
+	roots, err := layout.RootsFromEnv(layout.Current(), noEnv.get)
+	require.NoError(t, err)
+	assert.Equal(t, layout.Of(layout.Current(), "dev-abc1234", roots), cfg.Folders.Layout)
+
+	for _, args := range [][]string{
+		{"--dev=false", "--dev-id", "abc1234"},
+		{"--dev=true", "--dev-id", "../evil"},
+		{"--dev=true", "--dev-id", "ABC1234"},
+	} {
+		_, err := configFromArgs(args, noEnv.get)
+		assert.Error(t, err, args)
 	}
 }
 

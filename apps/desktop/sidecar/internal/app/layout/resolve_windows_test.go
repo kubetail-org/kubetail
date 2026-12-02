@@ -33,7 +33,7 @@ func TestResolveFollowsAJunctionedLayoutFolder(t *testing.T) {
 	require.NoError(t, os.Mkdir(local, 0o700))
 	out, err := exec.Command("cmd", "/c", "mklink", "/J", filepath.Join(local, "Kubetail"), target).CombinedOutput()
 	require.NoError(t, err, string(out))
-	l := Of(Windows, false, Roots{Config: local, LocalData: local, Cache: local, Home: root})
+	l := Of(Windows, "", Roots{Config: local, LocalData: local, Cache: local, Home: root})
 
 	got, _, err := Resolve(l)
 

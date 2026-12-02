@@ -46,16 +46,37 @@ impl Platform {
     };
 }
 
-/// The leaf each of Kubetail's directories takes under its platform root. A
-/// dev build uses a `-dev` sibling so a dev run never collides with an
-/// installed release. Linux names folders in lowercase; macOS and Windows show
-/// the product name.
-const fn app_dir_name(platform: Platform, dev: bool) -> &'static str {
-    match (platform, dev) {
-        (Platform::Linux, true) => "kubetail-dev",
-        (Platform::Linux, false) => "kubetail",
-        (Platform::MacOs | Platform::Windows, true) => "Kubetail-dev",
-        (Platform::MacOs | Platform::Windows, false) => "Kubetail",
+/// This build's profile: empty for a release; for a debug build `dev`, or
+/// `dev-<id>` for a worktree's (`build.rs`), so dev runs of different worktrees
+/// and an installed release each keep their own folders.
+pub(crate) const PROFILE: &str = if cfg!(debug_assertions) {
+    env!("KUBETAIL_DEV_PROFILE")
+} else {
+    ""
+};
+
+// A worktree's build without debug assertions would take the release's
+// folders and keyring entries under the worktree's own single-instance lock.
+// The check reads the cfg that PROFILE and the keyring service read, so it
+// holds whatever turned the assertions off.
+#[cfg(not(debug_assertions))]
+const _: () = assert!(
+    env!("KUBETAIL_DEV_ID").is_empty(),
+    "KUBETAIL_DEV_ID needs a build with debug assertions"
+);
+
+/// The leaf each of Kubetail's directories takes under its platform root: the
+/// product name, and `-<profile>` for a dev build. Linux names folders in
+/// lowercase; macOS and Windows show the product name.
+fn app_dir_name(platform: Platform, profile: &str) -> String {
+    let name = match platform {
+        Platform::Linux => "kubetail",
+        Platform::MacOs | Platform::Windows => "Kubetail",
+    };
+    if profile.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{name}-{profile}")
     }
 }
 
@@ -97,20 +118,20 @@ pub(crate) struct Layout {
 ///   Linux. The config roams, in `%APPDATA%`, as a subfolder of the app
 ///   folder on that root: were that root the local data root, the config
 ///   would still be a sibling of the other kinds.
-fn layout_for(platform: Platform, dev: bool, roots: &Roots) -> Layout {
-    let leaf = app_dir_name(platform, dev);
-    let app = roots.local_data.join(leaf);
+fn layout_for(platform: Platform, profile: &str, roots: &Roots) -> Layout {
+    let leaf = app_dir_name(platform, profile);
+    let app = roots.local_data.join(&leaf);
     match platform {
         Platform::Linux => {
-            let state = roots.state.join(leaf);
+            let state = roots.state.join(&leaf);
             Layout {
                 app: None,
                 app_on_config_root: None,
                 data: app,
-                config: roots.config.as_ref().map(|dir| dir.join(leaf)),
+                config: roots.config.as_ref().map(|dir| dir.join(&leaf)),
                 logs: state.join("logs"),
                 state,
-                cache: roots.cache.join(leaf),
+                cache: roots.cache.join(&leaf),
                 runtime: None,
             }
         }
@@ -120,8 +141,8 @@ fn layout_for(platform: Platform, dev: bool, roots: &Roots) -> Layout {
             // only whether there is a config directory.
             config: roots.config.as_ref().map(|_| app.join("config")),
             state: app.join("state"),
-            cache: roots.cache.join(leaf),
-            logs: roots.home.join("Library/Logs").join(leaf),
+            cache: roots.cache.join(&leaf),
+            logs: roots.home.join("Library/Logs").join(&leaf),
             runtime: None,
             app_on_config_root: None,
             app: Some(app),
@@ -131,8 +152,8 @@ fn layout_for(platform: Platform, dev: bool, roots: &Roots) -> Layout {
             config: roots
                 .config
                 .as_ref()
-                .map(|dir| dir.join(leaf).join("config")),
-            app_on_config_root: roots.config.as_ref().map(|dir| dir.join(leaf)),
+                .map(|dir| dir.join(&leaf).join("config")),
+            app_on_config_root: roots.config.as_ref().map(|dir| dir.join(&leaf)),
             state: app.join("state"),
             cache: app.join("cache"),
             logs: app.join("state").join("logs"),
@@ -144,7 +165,7 @@ fn layout_for(platform: Platform, dev: bool, roots: &Roots) -> Layout {
 
 /// `platform`'s layout for this build's profile.
 fn layout(platform: Platform, roots: &Roots) -> Layout {
-    layout_for(platform, cfg!(debug_assertions), roots)
+    layout_for(platform, PROFILE, roots)
 }
 
 /// This platform's layout.
@@ -717,7 +738,11 @@ fn runtime_dir_path(xdg: Option<&Path>, uid: u32) -> Result<PathBuf> {
 }
 
 /// Leaf for [`runtime_dir`]. A `-dev` sibling like [`app_dir_name`]'s, so a dev
-/// run and an installed release never share a socket directory.
+/// run and an installed release never share a socket directory. Every dev
+/// profile shares it: the sockets and run folders in it are named for their
+/// pid, and under macOS's `$TMPDIR` a leaf holding the dev ID would leave no
+/// room for a sandboxed run's socket (`checkSocketPath` in the sidecar's
+/// `tools/bash`).
 #[cfg(unix)]
 const RUNTIME_DIR_NAME: &str = if cfg!(debug_assertions) {
     "kubetail-dev"
@@ -1643,7 +1668,7 @@ mod tests {
     struct LayoutCase {
         name: String,
         platform: Platform,
-        dev: bool,
+        profile: String,
         roots: Roots,
         layout: Layout,
     }
@@ -1656,7 +1681,7 @@ mod tests {
         .unwrap();
         for case in &cases {
             assert_eq!(
-                layout_for(case.platform, case.dev, &case.roots),
+                layout_for(case.platform, &case.profile, &case.roots),
                 case.layout,
                 "{}",
                 case.name
@@ -1667,21 +1692,32 @@ mod tests {
         }
     }
 
+    /// The leaf is the product name as the platform spells it, and the profile
+    /// after a hyphen for a dev build.
+    #[test]
+    fn the_leaf_is_the_product_name_and_the_profile() {
+        assert_eq!(app_dir_name(Platform::Linux, ""), "kubetail");
+        assert_eq!(app_dir_name(Platform::Linux, "dev"), "kubetail-dev");
+        assert_eq!(app_dir_name(Platform::MacOs, ""), "Kubetail");
+        assert_eq!(
+            app_dir_name(Platform::Windows, "dev-abc1234"),
+            "Kubetail-dev-abc1234"
+        );
+    }
+
     #[test]
     fn linux_gives_each_kind_a_leaf_on_its_own_root() {
         let roots = platform_roots(Platform::Linux);
-        let leaf = app_dir_name(Platform::Linux, cfg!(debug_assertions));
+        let leaf = app_dir_name(Platform::Linux, PROFILE);
 
         let layout = layout(Platform::Linux, &roots);
 
-        assert_eq!(leaf.trim_end_matches("-dev"), "kubetail");
-        assert_eq!(leaf.ends_with("-dev"), cfg!(debug_assertions));
         assert_eq!(layout.app, None);
-        assert_eq!(layout.data, roots.local_data.join(leaf));
-        assert_eq!(layout.config, Some(roots.config.unwrap().join(leaf)));
-        assert_eq!(layout.state, roots.state.join(leaf));
-        assert_eq!(layout.cache, roots.cache.join(leaf));
-        assert_eq!(layout.logs, roots.state.join(leaf).join("logs"));
+        assert_eq!(layout.data, roots.local_data.join(&leaf));
+        assert_eq!(layout.config, Some(roots.config.unwrap().join(&leaf)));
+        assert_eq!(layout.state, roots.state.join(&leaf));
+        assert_eq!(layout.cache, roots.cache.join(&leaf));
+        assert_eq!(layout.logs, roots.state.join(&leaf).join("logs"));
         assert_eq!(layout.runtime, None);
     }
 
@@ -1691,18 +1727,16 @@ mod tests {
     #[test]
     fn macos_keeps_data_config_and_state_in_one_app_folder() {
         let roots = platform_roots(Platform::MacOs);
-        let leaf = app_dir_name(Platform::MacOs, cfg!(debug_assertions));
-        let app = roots.local_data.join(leaf);
+        let leaf = app_dir_name(Platform::MacOs, PROFILE);
+        let app = roots.local_data.join(&leaf);
 
         let layout = layout(Platform::MacOs, &roots);
 
-        assert_eq!(leaf.trim_end_matches("-dev"), "Kubetail");
-        assert_eq!(leaf.ends_with("-dev"), cfg!(debug_assertions));
         assert_eq!(layout.data, app.join("data"));
         assert_eq!(layout.config, Some(app.join("config")));
         assert_eq!(layout.state, app.join("state"));
-        assert_eq!(layout.cache, roots.cache.join(leaf));
-        assert_eq!(layout.logs, roots.home.join("Library/Logs").join(leaf));
+        assert_eq!(layout.cache, roots.cache.join(&leaf));
+        assert_eq!(layout.logs, roots.home.join("Library/Logs").join(&leaf));
         assert_eq!(layout.runtime, None);
         assert_eq!(layout.app, Some(app));
     }
@@ -1714,7 +1748,7 @@ mod tests {
         let mut roots = platform_roots(Platform::MacOs);
         let app = roots
             .local_data
-            .join(app_dir_name(Platform::MacOs, cfg!(debug_assertions)));
+            .join(app_dir_name(Platform::MacOs, PROFILE));
 
         roots.config = Some(PathBuf::from("/Users/x/elsewhere"));
         assert_eq!(
@@ -1788,19 +1822,17 @@ mod tests {
     #[test]
     fn windows_keeps_every_local_kind_side_by_side_in_one_app_folder() {
         let roots = platform_roots(Platform::Windows);
-        let leaf = app_dir_name(Platform::Windows, cfg!(debug_assertions));
-        let app = roots.local_data.join(leaf);
+        let leaf = app_dir_name(Platform::Windows, PROFILE);
+        let app = roots.local_data.join(&leaf);
 
         let layout = layout(Platform::Windows, &roots);
 
-        assert_eq!(leaf.trim_end_matches("-dev"), "Kubetail");
-        assert_eq!(leaf.ends_with("-dev"), cfg!(debug_assertions));
         assert_eq!(layout.data, app.join("data"));
         assert_eq!(layout.cache, app.join("cache"));
         assert_eq!(layout.state, app.join("state"));
         assert_eq!(layout.logs, app.join("state").join("logs"));
         assert_eq!(layout.runtime, Some(app.join("run")));
-        let app_on_config_root = roots.config.unwrap().join(leaf);
+        let app_on_config_root = roots.config.unwrap().join(&leaf);
         assert_eq!(layout.config, Some(app_on_config_root.join("config")));
         assert_eq!(layout.app_on_config_root, Some(app_on_config_root));
         assert_eq!(layout.app, Some(app));
@@ -1820,7 +1852,7 @@ mod tests {
         let roots = windows_shared_roots();
         let app = roots
             .local_data
-            .join(app_dir_name(Platform::Windows, cfg!(debug_assertions)));
+            .join(app_dir_name(Platform::Windows, PROFILE));
 
         let layout = layout(Platform::Windows, &roots);
 

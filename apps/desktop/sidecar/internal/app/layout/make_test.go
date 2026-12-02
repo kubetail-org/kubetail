@@ -28,7 +28,7 @@ import (
 func macOSUnder(t *testing.T) Layout {
 	root := t.TempDir()
 	support := filepath.Join(root, "support")
-	return Of(MacOS, true, Roots{Config: support, LocalData: support, Cache: filepath.Join(root, "caches"), Home: root})
+	return Of(MacOS, "dev", Roots{Config: support, LocalData: support, Cache: filepath.Join(root, "caches"), Home: root})
 }
 
 func TestMakeOwnerOnlyMakesTheFolderAndItsParents(t *testing.T) {

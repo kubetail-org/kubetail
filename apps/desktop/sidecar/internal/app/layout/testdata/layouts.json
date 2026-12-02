@@ -2,7 +2,7 @@
   {
     "name": "linux dev",
     "platform": "linux",
-    "dev": true,
+    "profile": "dev",
     "roots": {
       "config": "/home/x/.config",
       "local_data": "/home/x/.local/share",
@@ -19,9 +19,28 @@
     }
   },
   {
+    "name": "linux worktree dev",
+    "platform": "linux",
+    "profile": "dev-abc1234",
+    "roots": {
+      "config": "/home/x/.config",
+      "local_data": "/home/x/.local/share",
+      "cache": "/home/x/.cache",
+      "home": "/home/x",
+      "state": "/home/x/.local/state"
+    },
+    "layout": {
+      "data": "/home/x/.local/share/kubetail-dev-abc1234",
+      "config": "/home/x/.config/kubetail-dev-abc1234",
+      "state": "/home/x/.local/state/kubetail-dev-abc1234",
+      "cache": "/home/x/.cache/kubetail-dev-abc1234",
+      "logs": "/home/x/.local/state/kubetail-dev-abc1234/logs"
+    }
+  },
+  {
     "name": "linux release",
     "platform": "linux",
-    "dev": false,
+    "profile": "",
     "roots": {
       "config": "/home/x/.config",
       "local_data": "/home/x/.local/share",
@@ -40,7 +59,7 @@
   {
     "name": "macos dev",
     "platform": "macos",
-    "dev": true,
+    "profile": "dev",
     "roots": {
       "config": "/Users/x/Library/Application Support",
       "local_data": "/Users/x/Library/Application Support",
@@ -58,9 +77,29 @@
     }
   },
   {
+    "name": "macos worktree dev",
+    "platform": "macos",
+    "profile": "dev-abc1234",
+    "roots": {
+      "config": "/Users/x/Library/Application Support",
+      "local_data": "/Users/x/Library/Application Support",
+      "cache": "/Users/x/Library/Caches",
+      "home": "/Users/x",
+      "state": "/Users/x/.local/state"
+    },
+    "layout": {
+      "app": "/Users/x/Library/Application Support/Kubetail-dev-abc1234",
+      "data": "/Users/x/Library/Application Support/Kubetail-dev-abc1234/data",
+      "config": "/Users/x/Library/Application Support/Kubetail-dev-abc1234/config",
+      "state": "/Users/x/Library/Application Support/Kubetail-dev-abc1234/state",
+      "cache": "/Users/x/Library/Caches/Kubetail-dev-abc1234",
+      "logs": "/Users/x/Library/Logs/Kubetail-dev-abc1234"
+    }
+  },
+  {
     "name": "macos release",
     "platform": "macos",
-    "dev": false,
+    "profile": "",
     "roots": {
       "config": "/Users/x/Library/Application Support",
       "local_data": "/Users/x/Library/Application Support",
@@ -80,7 +119,7 @@
   {
     "name": "macos dev, no config root",
     "platform": "macos",
-    "dev": true,
+    "profile": "dev",
     "roots": {
       "config": null,
       "local_data": "/Users/x/Library/Application Support",
@@ -99,7 +138,7 @@
   {
     "name": "windows dev",
     "platform": "windows",
-    "dev": true,
+    "profile": "dev",
     "roots": {
       "config": "C:/Users/x/AppData/Roaming",
       "local_data": "C:/Users/x/AppData/Local",
@@ -119,9 +158,31 @@
     }
   },
   {
+    "name": "windows worktree dev",
+    "platform": "windows",
+    "profile": "dev-abc1234",
+    "roots": {
+      "config": "C:/Users/x/AppData/Roaming",
+      "local_data": "C:/Users/x/AppData/Local",
+      "cache": "C:/Users/x/AppData/Local",
+      "home": "C:/Users/x",
+      "state": "C:/Users/x/.local/state"
+    },
+    "layout": {
+      "app": "C:/Users/x/AppData/Local/Kubetail-dev-abc1234",
+      "app_on_config_root": "C:/Users/x/AppData/Roaming/Kubetail-dev-abc1234",
+      "data": "C:/Users/x/AppData/Local/Kubetail-dev-abc1234/data",
+      "config": "C:/Users/x/AppData/Roaming/Kubetail-dev-abc1234/config",
+      "state": "C:/Users/x/AppData/Local/Kubetail-dev-abc1234/state",
+      "cache": "C:/Users/x/AppData/Local/Kubetail-dev-abc1234/cache",
+      "logs": "C:/Users/x/AppData/Local/Kubetail-dev-abc1234/state/logs",
+      "runtime": "C:/Users/x/AppData/Local/Kubetail-dev-abc1234/run"
+    }
+  },
+  {
     "name": "windows release",
     "platform": "windows",
-    "dev": false,
+    "profile": "",
     "roots": {
       "config": "C:/Users/x/AppData/Roaming",
       "local_data": "C:/Users/x/AppData/Local",
@@ -143,7 +204,7 @@
   {
     "name": "windows dev, roaming root is the local one",
     "platform": "windows",
-    "dev": true,
+    "profile": "dev",
     "roots": {
       "config": "C:/Users/x/AppData/Local",
       "local_data": "C:/Users/x/AppData/Local",
@@ -165,7 +226,7 @@
   {
     "name": "windows dev, no roaming root",
     "platform": "windows",
-    "dev": true,
+    "profile": "dev",
     "roots": {
       "config": null,
       "local_data": "C:/Users/x/AppData/Local",

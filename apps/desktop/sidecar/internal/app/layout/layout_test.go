@@ -32,7 +32,7 @@ import (
 type fixture struct {
 	Name     string   `json:"name"`
 	Platform Platform `json:"platform"`
-	Dev      bool     `json:"dev"`
+	Profile  string   `json:"profile"`
 	Roots    Roots    `json:"roots"`
 	Layout   Layout   `json:"layout"`
 }
@@ -64,7 +64,7 @@ func TestEachPlatformsLayoutIsTheFixtures(t *testing.T) {
 	for _, c := range cases {
 		platforms[c.Platform] = true
 		t.Run(c.Name, func(t *testing.T) {
-			assert.Equal(t, c.Layout, slashed(Of(c.Platform, c.Dev, c.Roots)))
+			assert.Equal(t, c.Layout, slashed(Of(c.Platform, c.Profile, c.Roots)))
 		})
 	}
 	assert.Equal(t, map[Platform]bool{Linux: true, MacOS: true, Windows: true}, platforms)
@@ -99,7 +99,7 @@ func TestDirsIsEveryFolderTheLayoutNames(t *testing.T) {
 				want = append(want, dir)
 			}
 		}
-		l := slashed(Of(c.Platform, c.Dev, c.Roots))
+		l := slashed(Of(c.Platform, c.Profile, c.Roots))
 		assert.ElementsMatch(t, want, l.Dirs(), c.Name)
 		assert.Equal(t, []string{l.Data, l.Cache}, l.Dirs()[:2], "%s: the sidecar's own come first", c.Name)
 	}
@@ -110,11 +110,11 @@ func TestDirsDropsAnExactDuplicate(t *testing.T) {
 	assert.Equal(t, []string{"/d", "/c", "/s"}, l.Dirs())
 }
 
-// The leaf is the only thing the dev build changes.
+// The leaf is the only thing a dev profile changes.
 func TestADevBuildTakesTheDevLeaf(t *testing.T) {
 	for _, c := range readFixture(t) {
-		for _, dir := range slashed(Of(c.Platform, c.Dev, c.Roots)).Dirs() {
-			assert.Equal(t, c.Dev, strings.Contains(dir, "-dev"), "%s: %s", c.Name, dir)
+		for _, dir := range slashed(Of(c.Platform, c.Profile, c.Roots)).Dirs() {
+			assert.Equal(t, c.Profile != "", strings.Contains(dir, "-"+c.Profile), "%s: %s", c.Name, dir)
 		}
 	}
 }

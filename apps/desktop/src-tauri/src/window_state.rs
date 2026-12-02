@@ -26,7 +26,6 @@ use crate::paths::Folders;
 /// Stamped into the file on every write; a file with another stamp is ignored.
 const SCHEMA_VERSION: u32 = 2;
 
-/// Also deleted by `make clean-desktop-window` (`sidecar/scripts/clean-dev-data.go`).
 const FILE_NAME: &str = "window-state.json";
 
 /// Where window frames are kept across launches: in the state

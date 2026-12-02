@@ -14,97 +14,93 @@
 
 //go:build ignore
 
-// Deletes the dev app's data, cache, config and state directories, so the
-// next `pnpm tauri dev` starts from an empty database and default settings,
-// and resyncs its caches.
-// With -window-state it deletes only the saved window frame, so the next dev
-// launch opens at the default size. Run from the sidecar module:
+// Deletes a dev profile's data, cache, config and state directories, so the
+// next `pnpm tauri:dev` starts from an empty database and default settings,
+// and resyncs its caches. `make clean-desktop-data` runs it from the sidecar
+// module:
 //
-//	go -C sidecar run ./scripts/clean-dev-data.go                 # `make clean-desktop-data`
-//	go -C sidecar run ./scripts/clean-dev-data.go -window-state   # `make clean-desktop-window`
+//	go -C sidecar run ./scripts/clean-dev-data.go
+//
+// By default it deletes this worktree's profile (internal/devprofile). -all
+// deletes every dev profile, the plain `dev` one of a build made without the
+// wrapper included.
 //
 // The folders are the sidecar's own layout for a dev build, read from the same
 // roots (internal/app/layout) by scripts/internal/cleanup, so this deletes
-// what the app uses. The leaf always ends in `-dev`, so an installed release's
-// folders are never touched. It is Go rather than shell so it runs on Windows
-// too. `make uninstall-desktop` is the release's counterpart.
+// what the app uses. A dev profile's leaf always holds `-dev`, so an installed
+// release's folders are never touched. It is Go rather than shell so it runs
+// on Windows too. `make uninstall-desktop` is the release's counterpart. It
+// leaves the profiles' keyring entries alone.
 //
-// It is for a dev app that has quit. It refuses while a sidecar holds the data
-// directory's lock, listens in the host's runtime directory or listens on the
-// default socket in the temp dir, and while the lock is not a file. Its
-// limits: it misses a standalone sidecar given its own -socket and data
-// directory; it does not guard against a sidecar starting while it runs; on
-// Linux, -window-state needs an absolute HOME even when XDG_STATE_HOME is set;
-// and it deletes each root's own folder, so a root configured inside another
-// Kubetail folder through a link is not followed.
+// It does not check for a running dev app: quit them first. A running app
+// keeps the files it has open and may write some back as it quits; on
+// Windows its open files cannot be deleted, so the run fails partway.
 package main
 
 import (
 	"errors"
 	"flag"
 	"fmt"
-	"io/fs"
 	"os"
-	"path/filepath"
 
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/app/layout"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/scripts/internal/cleanup"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/scripts/internal/devprofile"
 )
 
-// windowStateFile is src-tauri/src/window_state.rs's FILE_NAME.
-const windowStateFile = "window-state.json"
-
 func main() {
-	windowState := flag.Bool("window-state", false, "delete only the saved window frame")
+	all := flag.Bool("all", false, "clean every dev profile, not only this worktree's")
 	flag.Parse()
-	run := clean
-	if *windowState {
-		run = cleanWindowState
-	}
-	if err := run(); err != nil {
+	if err := run(*all); err != nil {
 		fmt.Fprintln(os.Stderr, "clean-dev-data:", err)
 		os.Exit(1)
 	}
 }
 
-// dev is the dev build, whose leaf always ends in `-dev`.
-var dev = cleanup.Build{Dev: true}
-
-// stateOnly is the environment with every root but the state's unset, so
-// they fall back under the home and a bad one does not stop a cleanup that
-// reads the state alone.
-func stateOnly(name string) string {
-	switch name {
-	case "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME":
-		return ""
-	}
-	return os.Getenv(name)
-}
-
-func clean() error {
-	l, err := dev.Layout(os.Getenv)
+func run(all bool) error {
+	profiles, err := selected(all)
 	if err != nil {
 		return err
 	}
-	if err := dev.RefuseWhileRunning(l); err != nil {
+	if len(profiles) == 0 {
+		fmt.Println("no dev profile to clean")
+		return nil
+	}
+	var failed []error
+	for _, profile := range profiles {
+		if err := clean(cleanup.Build{Profile: profile}); err != nil {
+			failed = append(failed, fmt.Errorf("%s: %w", profile, err))
+		}
+	}
+	return errors.Join(failed...)
+}
+
+// selected is the profiles to clean: this worktree's, or every dev profile.
+func selected(all bool) ([]string, error) {
+	if !all {
+		root, err := devprofile.Root()
+		if err != nil {
+			return nil, err
+		}
+		return []string{layout.Profile(true, devprofile.ID(root))}, nil
+	}
+	plain, err := cleanup.PlainDev.Layout(os.Getenv)
+	if err != nil {
+		return nil, err
+	}
+	return cleanup.DevProfiles(plain)
+}
+
+// clean deletes every top folder of b's layout.
+func clean(b cleanup.Build) error {
+	l, err := b.Layout(os.Getenv)
+	if err != nil {
 		return err
 	}
 	for _, dir := range cleanup.TopDirs(l) {
-		if err := cleanup.Remove(dir); err != nil {
+		if err := cleanup.RemoveFolder(dir); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-// cleanWindowState deletes the dev app's saved window frame.
-func cleanWindowState() error {
-	l, err := dev.Layout(stateOnly)
-	if err != nil {
-		return err
-	}
-	err = os.Remove(filepath.Join(l.State, windowStateFile))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	return err
 }

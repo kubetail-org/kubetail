@@ -38,7 +38,31 @@ const COMMANDS: &[&str] = &[
     "notification_press_take",
 ];
 
+/// The worktree's dev ID, which `sidecar/scripts/run-tauri-dev.go` passes in
+/// `KUBETAIL_DEV_ID`, and the dev profile it names, `dev-<id>`. A build made
+/// without it, such as a bare `cargo test`, has no ID and takes plain `dev`.
+fn dev_profile() -> (String, String) {
+    println!("cargo:rerun-if-env-changed=KUBETAIL_DEV_ID");
+    let id = std::env::var("KUBETAIL_DEV_ID").unwrap_or_default();
+    // It names folders, so nothing but the ID the wrapper makes gets in.
+    assert!(
+        id.is_empty()
+            || (id.len() == 7 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))),
+        "KUBETAIL_DEV_ID {id:?} is not 7 lowercase hex digits"
+    );
+    let profile = if id.is_empty() {
+        "dev".to_owned()
+    } else {
+        format!("dev-{id}")
+    };
+    (id, profile)
+}
+
 fn main() {
+    let (dev_id, dev_profile) = dev_profile();
+    println!("cargo:rustc-env=KUBETAIL_DEV_ID={dev_id}");
+    println!("cargo:rustc-env=KUBETAIL_DEV_PROFILE={dev_profile}");
+
     // Vendored protoc: keeps `cargo build` hermetic (no system install).
     std::env::set_var(
         "PROTOC",

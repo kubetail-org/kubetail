@@ -30,7 +30,7 @@ import (
 // to the layout's top folders.
 func TestTheMacOSUninstallPathsAddTheWebKitFolders(t *testing.T) {
 	r := testRoots()
-	l := layout.Of(layout.MacOS, false, r)
+	l := layout.Of(layout.MacOS, "", r)
 	lib := filepath.Join(r.Home, "Library")
 
 	assert.Equal(t, []string{
@@ -48,9 +48,9 @@ func TestTheMacOSUninstallPathsAddTheWebKitFolders(t *testing.T) {
 func TestTheUninstallPathsEndWithTheRuntimeDirs(t *testing.T) {
 	r := testRoots()
 	runtime := filepath.FromSlash("/run/user/501/kubetail")
-	paths := UninstallPaths(layout.Linux, layout.Of(layout.Linux, false, r), r.Home, []string{runtime})
+	paths := UninstallPaths(layout.Linux, layout.Of(layout.Linux, "", r), r.Home, []string{runtime})
 
-	assert.Equal(t, append(TopDirs(layout.Of(layout.Linux, false, r)), runtime), paths)
+	assert.Equal(t, append(TopDirs(layout.Of(layout.Linux, "", r)), runtime), paths)
 }
 
 // A dev build's folders are clean-desktop-data's: the release's paths never
@@ -58,7 +58,7 @@ func TestTheUninstallPathsEndWithTheRuntimeDirs(t *testing.T) {
 func TestTheUninstallPathsNameNoDevFolder(t *testing.T) {
 	r := testRoots()
 	for _, platform := range []layout.Platform{layout.Linux, layout.MacOS, layout.Windows} {
-		for _, path := range UninstallPaths(platform, layout.Of(platform, false, r), r.Home, nil) {
+		for _, path := range UninstallPaths(platform, layout.Of(platform, "", r), r.Home, nil) {
 			assert.NotContains(t, strings.ToLower(path), "-dev", "%s: %s", platform, path)
 		}
 	}

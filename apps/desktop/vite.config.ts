@@ -22,6 +22,10 @@ import { coverageConfigDefaults, defineConfig as defineVitestConfig } from 'vite
 
 // https://vite.dev/config/
 const host = process.env.TAURI_DEV_HOST;
+// `pnpm tauri:dev` sets the port (sidecar/scripts/run-tauri-dev.go); a bare
+// `pnpm tauri dev` takes tauri.conf.json's devUrl port. HMR shares it, the
+// one port the dev CSP names.
+const port = Number(process.env.KUBETAIL_DEV_PORT ?? 1420);
 
 const viteConfig = (coverage: boolean) =>
   defineConfig({
@@ -49,16 +53,10 @@ const viteConfig = (coverage: boolean) =>
     clearScreen: false,
     // 2. tauri expects a fixed port, fail if that port is not available
     server: {
-      port: 1420,
+      port,
       strictPort: true,
       host: host || '0.0.0.0',
-      hmr: host
-        ? {
-            protocol: 'ws',
-            host,
-            port: 1421,
-          }
-        : undefined,
+      hmr: host ? { protocol: 'ws', host } : undefined,
       watch: {
         // 3. tell Vite to ignore watching `src-tauri`
         ignored: ['**/src-tauri/**'],

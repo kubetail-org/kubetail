@@ -51,6 +51,19 @@ func TestEveryPathIsUnderItsKind(t *testing.T) {
 	assert.Equal(t, []string{data, cache, runtime}, p.Bash.DeniedDirs, "a sandboxed run reads none of the three")
 }
 
+// A worktree's shell folder is its own in the runtime folder every dev
+// profile shares, and a sibling of the plain one, never inside it.
+func TestAWorktreesShellFolderIsItsOwn(t *testing.T) {
+	t.Parallel()
+
+	runtime := filepath.FromSlash("/r")
+	plain := pathsOf(Config{Folders: Folders{Runtime: runtime}})
+	worktree := pathsOf(Config{Folders: Folders{Runtime: runtime}, DevID: "abc1234"})
+
+	assert.Equal(t, filepath.Join(runtime, "shell-abc1234"), worktree.Bash.ShellDir)
+	assert.Equal(t, filepath.Join(runtime, "shell"), plain.Bash.ShellDir)
+}
+
 func TestTheLogDirectoryIsKubetails(t *testing.T) {
 	t.Parallel()
 
