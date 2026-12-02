@@ -40,9 +40,16 @@ func IsGRPCRequest(r *http.Request) bool {
 	return r.ProtoMajor == 2 && strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc")
 }
 
-// NewServer registers the three services on a fresh *grpc.Server; a nil authSvc, pokeSvc
-// or monitor degrades safely. Ending streamsCtx ends every streaming handler, so grpc
-// flushes OK trailers — the analogue of an SSE terminal frame.
+// Services is what the gRPC services serve; a nil one degrades safely.
+type Services struct {
+	Auth    AuthConnector
+	Poke    *poke.Service
+	Monitor MonitorReads
+}
+
+// NewServer registers the three services on a fresh *grpc.Server. Ending streamsCtx ends
+// every streaming handler, so grpc flushes OK trailers — the analogue of an SSE terminal
+// frame.
 //
 // Stop waits for every method handler: a handler runs on its own goroutine, so
 // ServeHTTP returns before it does once the client resets the stream.
@@ -50,13 +57,13 @@ func IsGRPCRequest(r *http.Request) bool {
 // net/http owns the connection, so grpc-go's keepalive options would not apply. An open
 // AuthStateWatch keeps its connection out of the HTTP server's IdleTimeout, which counts
 // only a connection with no stream open.
-func NewServer(streamsCtx context.Context, authSvc AuthConnector, pokeSvc *poke.Service, monitor MonitorReads) *grpc.Server {
+func NewServer(streamsCtx context.Context, svcs Services) *grpc.Server {
 	srv := grpc.NewServer(grpc.WaitForHandlers(true))
 	authpb.RegisterAuthServiceServer(srv, &authServer{
-		auth:       authSvc,
+		auth:       svcs.Auth,
 		streamsCtx: streamsCtx,
 	})
-	pokepb.RegisterPokeServiceServer(srv, &pokeServer{pokeSvc: pokeSvc})
-	monitorpb.RegisterMonitorServiceServer(srv, &monitorServer{monitor: monitor, streamsCtx: streamsCtx})
+	pokepb.RegisterPokeServiceServer(srv, &pokeServer{pokeSvc: svcs.Poke})
+	monitorpb.RegisterMonitorServiceServer(srv, &monitorServer{monitor: svcs.Monitor, streamsCtx: streamsCtx})
 	return srv
 }

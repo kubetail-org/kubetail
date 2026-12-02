@@ -48,7 +48,7 @@ func (s *monitorServer) SubscribeAlertEventFeed(_ *monitorpb.SubscribeAlertEvent
 	if s.monitor == nil {
 		return nil // clean OK
 	}
-	return relay(out.Context(), s.streamsCtx, s.monitor.SubscribeAlertEventFeed, toAlertFrame, out.Send)
+	return relay(out.Context(), s.streamsCtx, monitorStream(s.monitor.SubscribeAlertEventFeed), toAlertFrame, out.Send)
 }
 
 // WatchOpenIncidentsState relays the open incidents' state until the client
@@ -58,31 +58,42 @@ func (s *monitorServer) WatchOpenIncidentsState(_ *monitorpb.WatchOpenIncidentsS
 	if s.monitor == nil {
 		return nil // clean OK
 	}
-	return relay(out.Context(), s.streamsCtx, s.monitor.WatchOpenIncidentsState, toOpenIncidentsState, out.Send)
+	return relay(out.Context(), s.streamsCtx, monitorStream(s.monitor.WatchOpenIncidentsState), toOpenIncidentsState, out.Send)
 }
 
-// relay opens a monitor stream and sends each of its frames, projected, until
-// the client's ctx or streamsCtx ends. A stream refused is Unavailable; one that
+// openStream opens a service's stream: its frames, and why they stopped, read
+// once the frames have closed.
+type openStream[T any] func(context.Context) (<-chan T, func() error, error)
+
+// monitorStream is open as an openStream.
+func monitorStream[T any](open func(context.Context) (*monitor.Stream[T], error)) openStream[T] {
+	return func(ctx context.Context) (<-chan T, func() error, error) {
+		st, err := open(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		return st.Frames, st.Err, nil
+	}
+}
+
+// relay opens a stream and sends each of its frames, projected, until the
+// client's ctx or streamsCtx ends. A stream refused is Unavailable; one that
 // fails ends Internal.
-func relay[T, P any](
-	ctx, streamsCtx context.Context,
-	open func(context.Context) (*monitor.Stream[T], error),
-	project func(T) P, send func(P) error,
-) error {
+func relay[T, P any](ctx, streamsCtx context.Context, open openStream[T], project func(T) P, send func(P) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(streamsCtx, cancel)()
 
-	st, err := open(ctx)
+	frames, streamErr, err := open(ctx)
 	if err != nil {
 		return status.Error(codes.Unavailable, err.Error())
 	}
-	for f := range st.Frames {
+	for f := range frames {
 		if err := send(project(f)); err != nil { // coverage:ignore a send fails once the client is gone, whose cancel ends the stream first
 			return err
 		}
 	}
-	if err := st.Err(); err != nil {
+	if err := streamErr(); err != nil {
 		return status.Error(codes.Internal, err.Error())
 	}
 	return nil

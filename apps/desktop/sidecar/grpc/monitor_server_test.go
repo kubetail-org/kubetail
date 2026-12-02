@@ -82,7 +82,7 @@ func subscribeAlerts(t *testing.T, ctx context.Context, srv *grpc.Server) monito
 // Bookmark.
 func TestTheAlertFeedCarriesEachAlertAndItsCluster(t *testing.T) {
 	m, _ := alertMonitor(t)
-	srv := grpcserver.NewServer(context.Background(), nil, nil, m)
+	srv := grpcserver.NewServer(context.Background(), grpcserver.Services{Monitor: m})
 	t.Cleanup(srv.Stop)
 	feed := subscribeAlerts(t, t.Context(), srv)
 
@@ -117,7 +117,7 @@ func TestTheAlertFeedCarriesEachAlertAndItsCluster(t *testing.T) {
 func TestTheAlertFeedEndsAsItsMonitorDoes(t *testing.T) {
 	streams, endStreams := context.WithCancel(context.Background())
 	m, db := alertMonitor(t)
-	srv := grpcserver.NewServer(streams, nil, nil, m)
+	srv := grpcserver.NewServer(streams, grpcserver.Services{Monitor: m})
 	t.Cleanup(srv.Stop)
 	feed := subscribeAlerts(t, t.Context(), srv)
 	for range 3 {
@@ -128,12 +128,12 @@ func TestTheAlertFeedEndsAsItsMonitorDoes(t *testing.T) {
 	_, err := feed.Recv()
 	assert.ErrorIs(t, err, io.EOF, "shutdown ends the feed cleanly")
 
-	none := grpcserver.NewServer(context.Background(), nil, nil, nil)
+	none := grpcserver.NewServer(context.Background(), grpcserver.Services{})
 	t.Cleanup(none.Stop)
 	_, err = subscribeAlerts(t, t.Context(), none).Recv()
 	assert.ErrorIs(t, err, io.EOF)
 
-	failing := grpcserver.NewServer(context.Background(), nil, nil, m)
+	failing := grpcserver.NewServer(context.Background(), grpcserver.Services{Monitor: m})
 	t.Cleanup(failing.Stop)
 	_, err = db.Write.Exec(`ALTER TABLE monitor_targets RENAME TO gone_targets`)
 	require.NoError(t, err)
@@ -155,7 +155,7 @@ func TestTheOpenIncidentsWatchSendsTheStateAndEndsAsItsMonitorDoes(t *testing.T)
 	require.NoError(t, err)
 	_, err = db.Write.Exec(`UPDATE incidents SET baseline = 1 WHERE id = 'i2'`)
 	require.NoError(t, err)
-	srv := grpcserver.NewServer(streams, nil, nil, m)
+	srv := grpcserver.NewServer(streams, grpcserver.Services{Monitor: m})
 	t.Cleanup(srv.Stop)
 	watch := func(srv *grpc.Server) monitorpb.MonitorService_WatchOpenIncidentsStateClient {
 		t.Helper()
@@ -175,12 +175,12 @@ func TestTheOpenIncidentsWatchSendsTheStateAndEndsAsItsMonitorDoes(t *testing.T)
 	_, err = w.Recv()
 	assert.ErrorIs(t, err, io.EOF, "shutdown ends the watch cleanly")
 
-	none := grpcserver.NewServer(context.Background(), nil, nil, nil)
+	none := grpcserver.NewServer(context.Background(), grpcserver.Services{})
 	t.Cleanup(none.Stop)
 	_, err = watch(none).Recv()
 	assert.ErrorIs(t, err, io.EOF)
 
-	stopping := grpcserver.NewServer(context.Background(), nil, nil, m)
+	stopping := grpcserver.NewServer(context.Background(), grpcserver.Services{Monitor: m})
 	t.Cleanup(stopping.Stop)
 	require.NoError(t, m.Close())
 	_, err = watch(stopping).Recv()

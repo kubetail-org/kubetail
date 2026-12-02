@@ -170,7 +170,11 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	// Outlives every request: it ends the long-lived streams, at shutdown.
 	streamsCtx, cancelStreams := context.WithCancel(context.Background())
 	graphqlServer := graph.NewServer(streamsCtx, rt.resolver())
-	grpcServer := grpcserver.NewServer(streamsCtx, rt.KubetailCloud, rt.Poke, rt.Monitor)
+	grpcServer := grpcserver.NewServer(streamsCtx, grpcserver.Services{
+		Auth:    rt.KubetailCloud,
+		Poke:    rt.Poke,
+		Monitor: rt.Monitor,
+	})
 
 	mux := http.NewServeMux()
 	mux.Handle("/graphql", graphqlServer)
