@@ -122,7 +122,7 @@ function CodeBlock({ node, children, ...p }: ComponentProps<'pre'> & ExtraProps)
       <CopyButton
         text={fenceSource(node!)}
         label="Copy code"
-        className="absolute top-[3px] right-[3px] opacity-0 group-focus-within/code:opacity-100 group-hover/code:opacity-100"
+        className="absolute top-0.5 right-0.5 opacity-0 group-focus-within/code:opacity-100 group-hover/code:opacity-100"
       />
     </div>
   );
