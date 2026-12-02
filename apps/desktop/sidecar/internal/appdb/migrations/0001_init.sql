@@ -692,3 +692,17 @@ CREATE TABLE monitor_triage_starts (
 ) STRICT;
 
 CREATE INDEX monitor_triage_starts_target ON monitor_triage_starts (target_id, started_at);
+
+-- bell_seq: the last position given to a change the bell announces, whatever
+-- its source, so a row's delete never frees one. No row before the first.
+CREATE TABLE bell_seq (
+  id   INTEGER PRIMARY KEY CHECK (id = 1),
+  last INTEGER NOT NULL
+) STRICT;
+
+-- bell_seen: bell_seq's last when the bell was last opened. No row before the
+-- first open.
+CREATE TABLE bell_seen (
+  id       INTEGER PRIMARY KEY CHECK (id = 1),
+  position INTEGER NOT NULL
+) STRICT;

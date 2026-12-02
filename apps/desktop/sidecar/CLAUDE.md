@@ -221,6 +221,11 @@ file list. `Close()` ends every subscription in the process, so only the app cal
   under any new push layer.** Use `resolvePaths` and keep every path in one namespace (no
   `filepath.EvalSymlinks`, which matches nothing on macOS).
 
+**Bell (`services/bell`): what is new since the bell was last opened**, over its `Source`s. Every
+source numbers its changes from the one counter, `bell_seq` (`seq.go`), in the transaction that
+makes each visible; the mark in `bell_seen` is its last when the bell was opened. The mark
+`MarkSeen` returns is the one it replaced: the caller's away mark.
+
 **Resync (`services/poke`)**: a wall-clock gap detector plus a broadcast hub. `Poke(src)` never
 blocks. A poke is a fan-out, never a cascade through spec counters or conditions. →
 [ADR](../docs/adr/2026-08-09-poke-resync-fanout.md).

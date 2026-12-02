@@ -161,6 +161,8 @@ const (
 	// KeySettings: a settings row a watch serves was written: the monitoring
 	// triage model.
 	KeySettings = "settings"
+	// KeyBell: the bell_seen row moved: the bell was opened.
+	KeyBell = "bell"
 )
 
 // MessagesKey: the chat's message rows changed. Re-read and diff.

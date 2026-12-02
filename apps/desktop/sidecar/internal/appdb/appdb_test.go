@@ -158,6 +158,8 @@ func requireTables(t *testing.T, db *sql.DB) {
 		"agent_runs wr=0 strict=1",
 		"approvals wr=1 strict=1",
 		"background_tasks wr=1 strict=1",
+		"bell_seen wr=0 strict=1",
+		"bell_seq wr=0 strict=1",
 		"chats wr=1 strict=1",
 		"clusters wr=1 strict=1",
 		"custom_instructions wr=0 strict=1",
@@ -515,7 +517,7 @@ func TestOpenRefusesANewerFile(t *testing.T) {
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed app.db has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "064a4b39ca607af80d269bc2987ebc7b00744c071b29af171f7732a1d8ce3133",
+	"0001_init.sql": "c64da5f8114cfa52e9d11577133bb03fc1431646bbcd72ebc4bd2c50a71f1e3a",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {
