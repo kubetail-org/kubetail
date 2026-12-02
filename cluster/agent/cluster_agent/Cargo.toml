@@ -24,7 +24,7 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["env-filter", "fmt", "registry", "std", "json"] }
 
 notify = { workspace = true}
-notify-debouncer-full = "0.7.0"
+notify-debouncer-full = "0.8.0"
 
 jiff = { workspace = true }
 thiserror = { workspace = true }

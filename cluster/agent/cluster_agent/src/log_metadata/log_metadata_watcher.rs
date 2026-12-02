@@ -18,7 +18,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use notify::{Event, EventKind, RecursiveMode, Watcher};
-use notify_debouncer_full::{DebounceEventResult, Debouncer, RecommendedCache, new_debouncer_opt};
+use notify_debouncer_full::{
+    Config, DebounceEventResult, Debouncer, RecommendedCache, new_debouncer_opt,
+};
 use thiserror::Error;
 use tokio::fs::read_dir;
 use tokio::runtime::Handle;
@@ -125,9 +127,13 @@ impl LogMetadataWatcher {
         let namespaces = self.namespaces.clone();
         let node_name = self.node_name.clone();
 
+        let mut debouncer_config = Config::default().with_timeout(self.debounce);
+        if let Some(watcher_config) = watcher_config {
+            debouncer_config = debouncer_config.with_notify_config(watcher_config);
+        }
+
         let mut debouncer = new_debouncer_opt(
-            self.debounce,
-            None,
+            debouncer_config,
             move |result: DebounceEventResult| {
                 runtime_handle.block_on(async {
                     let _ = internal_tx
@@ -136,7 +142,6 @@ impl LogMetadataWatcher {
                 });
             },
             RecommendedCache::new(),
-            watcher_config.unwrap_or_default(),
         )?;
 
         let paths_to_add = find_log_files(&self.directory, &self.namespaces).await?;
