@@ -4,7 +4,7 @@ Environment variables that change how a dev run behaves. Each one is off unless 
 
 ## Webview
 
-Read by Vite, which bakes them into the bundle at build time. Set them in the shell that runs `pnpm tauri dev`, or in `.env.local` (git-ignored).
+Read by Vite, which bakes them into the bundle at build time. Set them in the shell that runs `pnpm tauri:dev`, or in `.env.local` (git-ignored).
 
 | Variable | Values | Effect |
 | --- | --- | --- |
@@ -17,6 +17,8 @@ Read by Vite, which bakes them into the bundle at build time. Set them in the sh
 | --- | --- | --- |
 | `KUBETAIL_LOG_LEVEL` | host, sidecar | Log level, in every build. The host takes an `EnvFilter` directive (`src-tauri/src/logging.rs`); the sidecar takes `debug`, `info`, `warn` or `error`. |
 | `NO_COLOR` | host | Turns off colour in terminal logs, which a debug build otherwise always uses. |
+| `KUBETAIL_DEV_ID` | host's `build.rs` | The worktree's dev ID, seven lowercase hex digits, which a debug build bakes into its profile, `dev-<id>`. `pnpm tauri:dev` sets it; unset is the plain `dev` profile. |
+| `KUBETAIL_DEV_PORT` | Vite | The dev server's port, which HMR shares. `pnpm tauri:dev` sets the worktree's own; unset is 1420. |
 
 ## Tools
 
@@ -62,10 +64,10 @@ A matching request never leaves the connection, so everything above it runs for 
 A rule the sidecar cannot read stops its start, quoting the rule.
 
 ```sh
-KUBETAIL_FAULTS='list,watch secrets=403' pnpm tauri dev  # a kind refused for its permissions
-KUBETAIL_FAULTS='get api=refused' pnpm tauri dev         # an unreachable server
-KUBETAIL_FAULTS='watch pods=quiet' pnpm tauri dev        # a reopen that hangs
-KUBETAIL_FAULTS='watch pods=stalled' pnpm tauri dev      # a stale watch
+KUBETAIL_FAULTS='list,watch secrets=403' pnpm tauri:dev  # a kind refused for its permissions
+KUBETAIL_FAULTS='get api=refused' pnpm tauri:dev         # an unreachable server
+KUBETAIL_FAULTS='watch pods=quiet' pnpm tauri:dev        # a reopen that hangs
+KUBETAIL_FAULTS='watch pods=stalled' pnpm tauri:dev      # a stale watch
 ```
 
 ## Build and test

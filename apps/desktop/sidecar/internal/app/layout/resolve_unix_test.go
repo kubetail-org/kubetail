@@ -35,7 +35,7 @@ func TestResolveFollowsALinkedLayoutFolder(t *testing.T) {
 	cache := filepath.Join(root, "cache")
 	require.NoError(t, os.Mkdir(cache, 0o700))
 	require.NoError(t, os.Symlink(target, filepath.Join(cache, "kubetail")))
-	l := Of(Linux, false, Roots{Config: root, LocalData: root, Cache: cache, State: root, Home: root})
+	l := Of(Linux, "", Roots{Config: root, LocalData: root, Cache: cache, State: root, Home: root})
 
 	got, links, err := Resolve(l)
 

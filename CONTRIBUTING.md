@@ -81,7 +81,7 @@ Every check is a `make <verb>-<area>` target, run from the repo root. Before you
 - **`lint-repo`** runs `lint-repo-sh`, `lint-repo-md`, `lint-repo-yaml`, `lint-repo-toolchains` and `lint-repo-digests`, which you can also run alone.
 - **A change can reach another area.** The *Checks* section of the root [README](README.md#checks) lists those cases, and each component's README lists what to run while you work.
 - **The targets need `make` and a POSIX shell.** On Windows, use Git Bash or WSL.
-- **After editing a GraphQL schema or a `.proto` file**, `make generate` regenerates both sides; `make generate-desktop` does the desktop's alone. The desktop's [README](apps/desktop/README.md) has its toolchain and how to run it (`pnpm tauri dev`).
+- **After editing a GraphQL schema or a `.proto` file**, `make generate` regenerates both sides; `make generate-desktop` does the desktop's alone. The desktop's [README](apps/desktop/README.md) has its toolchain and how to run it (`pnpm tauri:dev`).
 
 ## Commit Guidelines
 

@@ -12,6 +12,7 @@
     "test": "vitest",
     "preview": "vite preview",
     "tauri": "tauri",
+    "tauri:dev": "go -C sidecar run ./scripts/run-tauri-dev.go",
     "codegen": "graphql-codegen",
     "codegen:watch": "graphql-codegen --watch"
   },

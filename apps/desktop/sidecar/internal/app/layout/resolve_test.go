@@ -35,7 +35,7 @@ func canonical(t *testing.T, dir string) string {
 
 func TestResolveKeepsALayoutWithNoLink(t *testing.T) {
 	root := canonical(t, t.TempDir())
-	l := Of(Linux, false, Roots{Config: root, LocalData: root, Cache: filepath.Join(root, "cache"), State: root, Home: root})
+	l := Of(Linux, "", Roots{Config: root, LocalData: root, Cache: filepath.Join(root, "cache"), State: root, Home: root})
 
 	got, links, err := Resolve(l)
 

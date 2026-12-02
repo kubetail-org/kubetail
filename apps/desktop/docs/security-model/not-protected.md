@@ -171,6 +171,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [FOLD-21](folders.md#fold-21), By decision on Windows. On Windows these directories and files, the bash tool's shell directory included, rely on the inherited profile ACL.
 - [FOLD-23](folders.md#fold-23), residual. The file holds cluster names and server hostnames, so the directory is the gate.
 - [FOLD-26](folders.md#fold-26), residual. On Windows the file relies on the inherited profile ACL, as the cache files do.
+- [FOLD-29](folders.md#fold-29), By decision. A build's fence holds its own profile's folders alone: a dev build's, the installed release's, and each worktree's dev profile's are separate profiles. Residual: A sandboxed command of a dev build can read another dev profile's folders and the installed release's, and one of the release can read the dev profiles'.
 
 ## The socket and the processes
 

@@ -8,7 +8,7 @@ Kubetail's folders are the fence a sandboxed command must not read, and a symlin
 
 | ID | Protection | Status | Residual |
 | --- | --- | --- | --- |
-| FOLD-1 | A subfolder of Kubetail's directories (`chats`, `monitor`, `kube`, `logs`, `kubectl`, `tmp`, `shell`, `runs`) must be a folder. Each is made at start through an `os.Root` on its resolved parent, and a symlink or a Windows junction there fails the start, before any service runs. | **Enforced** | — |
+| FOLD-1 | A subfolder of Kubetail's directories (`chats`, `monitor`, `kube`, `logs`, `kubectl`, `tmp`, `shell` or a worktree's `shell-<id>`, `runs`) must be a folder. Each is made at start through an `os.Root` on its resolved parent, and a symlink or a Windows junction there fails the start, before any service runs. | **Enforced** | — |
 | FOLD-2 | The host refuses a linked `<state>/webview`. | **Enforced** | — |
 | FOLD-3 | The sidecar follows each layout folder's links once, at start, and the fence holds the resolved paths. | **Enforced** | — |
 | FOLD-4 | A link to nothing or a cycle of links at a layout folder fails the start. | **Enforced** | — |
@@ -36,6 +36,7 @@ Kubetail's folders are the fence a sandboxed command must not read, and a symlin
 | FOLD-26 | The sidecar's log file is created 0600 under a 0700 directory. | **Enforced** on Unix | On Windows the file relies on the inherited profile ACL, as the cache files do. |
 | FOLD-27 | The sidecar makes its log directory owner-only, and the state or app folder above it, before it opens the file. | **Enforced** on Unix | — |
 | FOLD-28 | The sidecar logs to stderr when its log directory is missing or open to others. | **Enforced** on Unix | — |
+| FOLD-29 | A build's fence holds its own profile's folders alone: a dev build's, the installed release's, and each worktree's dev profile's are separate profiles. | **By decision** | A sandboxed command of a dev build can read another dev profile's folders and the installed release's, and one of the release can read the dev profiles'. |
 
 ## Evidence
 
@@ -221,3 +222,8 @@ Kubetail's folders are the fence a sandboxed command must not read, and a symlin
 - **Where:** `sidecar/internal/lib/logging/open.go`
 - `TestOpenRefusesAMissingDirectory` — a missing directory.
 - `TestOpenRefusesADirectoryOthersCanReach` — a directory open to others.
+
+### FOLD-29
+
+- **Records:** [decided](../adr/2026-12-02-each-worktree-runs-its-dev-build-under-its-own-profile.md)
+- Note: a build's fence is its own layout's folders, fixed at start. Another profile's folders, including one made after the sidecar starts, are ordinary folders to it.

@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -37,10 +38,11 @@ import (
 // lockFile is the data directory's lock (internal/app/paths.go's LockFile).
 const lockFile = "sidecar.lock"
 
-// Build is a dev build or a release, whose folders, runtime directory and
+// Build is a release or a dev profile, whose folders, runtime directory and
 // keyring service differ.
 type Build struct {
-	Dev bool
+	// Profile is layout.Profile's: empty for the release.
+	Profile string
 }
 
 // Layout is where b keeps each kind on this platform, read from getenv's
@@ -50,15 +52,47 @@ func (b Build) Layout(getenv func(string) string) (layout.Layout, error) {
 	if err != nil {
 		return layout.Layout{}, err
 	}
-	return layout.Of(layout.Current(), b.Dev, roots), nil
+	return layout.Of(layout.Current(), b.Profile, roots), nil
 }
 
-// runtimeLeaf is paths.rs's RUNTIME_DIR_NAME.
+// runtimeLeaf is paths.rs's RUNTIME_DIR_NAME, which every dev profile shares.
 func (b Build) runtimeLeaf() string {
-	if b.Dev {
+	if b.Profile != "" {
 		return "kubetail-dev"
 	}
 	return "kubetail"
+}
+
+// PlainDev is the dev profile of a build with no dev ID.
+var PlainDev = Build{Profile: layout.Profile(true, "")}
+
+// DevProfiles is every dev profile with a folder beside one of plain's top
+// folders, plain being PlainDev's layout: `dev`, and each worktree's
+// `dev-<id>`. A folder whose suffix is no dev ID, and an entry that is no
+// folder, are not Kubetail's, and are left alone.
+func DevProfiles(plain layout.Layout) ([]string, error) {
+	found := map[string]bool{}
+	for _, dir := range TopDirs(plain) {
+		root, leaf := filepath.Split(dir)
+		entries, err := os.ReadDir(root)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			if !isFolder(filepath.Join(root, e.Name())) {
+				continue
+			}
+			if e.Name() == leaf {
+				found[PlainDev.Profile] = true
+			} else if id, ok := strings.CutPrefix(e.Name(), leaf+"-"); ok && layout.IsDevID(id) {
+				found[layout.Profile(true, id)] = true
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(found)), nil
 }
 
 // TopDirs is each folder Kubetail makes on a platform root: the data, cache,
@@ -192,6 +226,23 @@ func refuseWhileHeld(app string) error {
 		return fmt.Errorf("%s is in use; quit Kubetail first: %w", app, err)
 	}
 	return os.Rename(aside, app)
+}
+
+// isFolder reports whether path is a folder, or a link to one: Kubetail makes
+// only folders at a root, and a user may link one elsewhere.
+func isFolder(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+// RemoveFolder deletes path, a profile's top folder, as Remove does, and
+// leaves anything there that is no folder, which Kubetail did not make.
+func RemoveFolder(path string) error {
+	if _, err := os.Lstat(path); err == nil && !isFolder(path) {
+		fmt.Printf("%s: not a folder; left alone\n", path)
+		return nil
+	}
+	return Remove(path)
 }
 
 // Remove deletes path, a folder or a file, saying so.

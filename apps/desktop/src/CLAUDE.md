@@ -119,6 +119,6 @@ Vitest + `@testing-library/react` (jsdom), co-located (`*.test.ts[x]`). Mock the
 - **Write as though the compiler weren't there** — it bails per-function, silently. So `react/exhaustive-deps` is an **error**, and manual `useMemo`/`useCallback` are ordinary tools.
 - In the Linux sandbox a package resolves only the dependencies it declares, so an error seen only there is most likely an undeclared dependency.
 - **An `*.svg?react` import is a React component** drawing the SVG inline (`vite-plugin-svgr`); a plain `*.svg` import is a URL.
-- `pnpm build` = `tsc -b && vite build`. Dev: `pnpm dev` (webview) or `pnpm tauri dev` (full app).
+- `pnpm build` = `tsc -b && vite build`. Dev: `pnpm dev` (webview) or `pnpm tauri:dev` (full app, under the worktree's dev profile).
 
 [urql]: https://commerce.nearform.com/open-source/urql/

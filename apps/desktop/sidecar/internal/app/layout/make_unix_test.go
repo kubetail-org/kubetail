@@ -67,7 +67,7 @@ func TestMakeOwnerOnlyTightensAnOpenAppFolderAbove(t *testing.T) {
 // Linux keeps the logs in the state folder, which is tightened likewise.
 func TestMakeOwnerOnlyTightensAnOpenStateFolderAboveTheLogs(t *testing.T) {
 	root := t.TempDir()
-	l := Of(Linux, true, Roots{LocalData: root, Cache: root, Home: root, State: filepath.Join(root, "state")})
+	l := Of(Linux, "dev", Roots{LocalData: root, Cache: root, Home: root, State: filepath.Join(root, "state")})
 	require.NoError(t, os.MkdirAll(l.State, 0o700))
 	require.NoError(t, os.Chmod(l.State, 0o777))
 

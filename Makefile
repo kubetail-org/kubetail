@@ -456,12 +456,14 @@ record-desktop-design: ## Record the desktop design entries in IDS as in sync: t
 	cd tools && go run ./designsync record $(IDS)
 
 # Apart from clean, so clearing build outputs never deletes a developer's chats.
-# It refuses while a dev sidecar runs.
-clean-desktop-data: ## Delete the desktop dev app's data, cache, config and state directories (database, chats, settings, mirror, logs)
-	go -C $(DESKTOP_DIR)/sidecar run ./scripts/clean-dev-data.go
+# It does not check for a running dev app: quit them first.
+CLEAN_DEV_DATA = go -C $(DESKTOP_DIR)/sidecar run ./scripts/clean-dev-data.go $(if $(filter 1,$(ALL)),-all)
 
-clean-desktop-window: ## Delete the desktop dev app's saved window frame
-	go -C $(DESKTOP_DIR)/sidecar run ./scripts/clean-dev-data.go -window-state
+clean-desktop-data: ## Delete this worktree's desktop dev profile's data, cache, config and state directories (ALL=1: every dev profile); quit the dev apps first
+	$(CLEAN_DEV_DATA)
+
+clean-desktop-window: ## Delete this worktree's desktop dev profile's saved window frame (ALL=1 as for clean-desktop-data)
+	$(CLEAN_DEV_DATA) -window-state
 
 # For testing a first run, an install or an upgrade of a release build. It
 # lists what it deletes and asks first; YES=1 skips the question.

@@ -45,19 +45,68 @@ func TestTopDirsAreEachRootsOwnFolder(t *testing.T) {
 	j := filepath.Join
 	cases := []struct {
 		platform layout.Platform
-		dev      bool
+		profile  string
 		want     []string
 	}{
-		{layout.Linux, false, []string{j(r.LocalData, "kubetail"), j(r.Cache, "kubetail"), j(r.Config, "kubetail"), j(r.State, "kubetail")}},
-		{layout.Linux, true, []string{j(r.LocalData, "kubetail-dev"), j(r.Cache, "kubetail-dev"), j(r.Config, "kubetail-dev"), j(r.State, "kubetail-dev")}},
-		{layout.MacOS, false, []string{j(r.Cache, "Kubetail"), j(r.Home, "Library", "Logs", "Kubetail"), j(r.LocalData, "Kubetail")}},
-		{layout.Windows, false, []string{j(r.LocalData, "Kubetail"), j(r.Config, "Kubetail")}},
+		{layout.Linux, "", []string{j(r.LocalData, "kubetail"), j(r.Cache, "kubetail"), j(r.Config, "kubetail"), j(r.State, "kubetail")}},
+		{layout.Linux, "dev", []string{j(r.LocalData, "kubetail-dev"), j(r.Cache, "kubetail-dev"), j(r.Config, "kubetail-dev"), j(r.State, "kubetail-dev")}},
+		{layout.MacOS, "", []string{j(r.Cache, "Kubetail"), j(r.Home, "Library", "Logs", "Kubetail"), j(r.LocalData, "Kubetail")}},
+		{layout.Windows, "", []string{j(r.LocalData, "Kubetail"), j(r.Config, "Kubetail")}},
 	}
 	for _, c := range cases {
 		t.Run(string(c.platform), func(t *testing.T) {
-			assert.Equal(t, c.want, TopDirs(layout.Of(c.platform, c.dev, r)))
+			assert.Equal(t, c.want, TopDirs(layout.Of(c.platform, c.profile, r)))
 		})
 	}
+}
+
+// Every dev profile on the roots is found, whichever kind of folder it has
+// left, and nothing that only looks like one.
+func TestDevProfilesFindsEachDevProfilesFolders(t *testing.T) {
+	top := t.TempDir()
+	r := layout.Roots{
+		Config:    filepath.Join(top, "config"),
+		LocalData: filepath.Join(top, "data"),
+		Cache:     filepath.Join(top, "cache"),
+		Home:      filepath.Join(top, "home"),
+		State:     filepath.Join(top, "state"),
+	}
+	plain := layout.Of(layout.Current(), "dev", r)
+	tops := TopDirs(plain)
+	mkdir := func(dir string) { require.NoError(t, os.MkdirAll(dir, 0o700)) }
+
+	none, err := DevProfiles(plain)
+	require.NoError(t, err)
+	assert.Empty(t, none, "no root exists yet")
+
+	mkdir(tops[0])
+	mkdir(tops[0] + "-abc1234")
+	mkdir(tops[len(tops)-1] + "-1234567")
+	mkdir(tops[0] + "-notanid")
+	mkdir(filepath.Join(filepath.Dir(tops[0]), "unrelated"))
+	require.NoError(t, os.WriteFile(tops[0]+"-fedcba9", nil, 0o600))
+	release := layout.Of(layout.Current(), "", r)
+	mkdir(TopDirs(release)[0])
+
+	got, err := DevProfiles(plain)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"dev", "dev-1234567", "dev-abc1234"}, got)
+}
+
+// A profile's top folder is deleted; a file that only has its name is not
+// Kubetail's, and is left.
+func TestRemoveFolderLeavesWhatIsNoFolder(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "kubetail-dev-abc1234")
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "chats"), 0o700))
+	require.NoError(t, RemoveFolder(dir))
+	assert.NoDirExists(t, dir)
+
+	file := filepath.Join(t.TempDir(), "kubetail-dev-abc1234")
+	require.NoError(t, os.WriteFile(file, []byte("keep"), 0o600))
+	require.NoError(t, RemoveFolder(file))
+	assert.FileExists(t, file)
+
+	require.NoError(t, RemoveFolder(filepath.Join(t.TempDir(), "missing")))
 }
 
 func TestUnderIsStrictlyBelowByName(t *testing.T) {

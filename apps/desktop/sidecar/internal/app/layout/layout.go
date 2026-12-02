@@ -97,16 +97,17 @@ func (l Layout) Dirs() []string {
 	return dirs
 }
 
-// appDirName is the leaf each folder takes under its root. A dev build takes
-// a `-dev` sibling, so a dev run never shares an installed release's folders.
-// Linux names folders in lowercase; macOS and Windows show the product name.
-func appDirName(platform Platform, dev bool) string {
+// appDirName is the leaf each folder takes under its root: the product name,
+// and `-<profile>` for a dev build, so a dev run never shares an installed
+// release's folders. Linux names folders in lowercase; macOS and Windows show
+// the product name.
+func appDirName(platform Platform, profile string) string {
 	name := "Kubetail"
 	if platform == Linux {
 		name = "kubetail"
 	}
-	if dev {
-		name += "-dev"
+	if profile != "" {
+		name += "-" + profile
 	}
 	return name
 }
@@ -119,8 +120,10 @@ func appDirName(platform Platform, dev bool) string {
 //   - Windows keeps every local kind in one app folder under the local data
 //     root, the logs in the state, and the config in an app folder on the
 //     config root.
-func Of(platform Platform, dev bool, roots Roots) Layout {
-	leaf := appDirName(platform, dev)
+//
+// profile is the build's (Profile): empty for a release.
+func Of(platform Platform, profile string, roots Roots) Layout {
+	leaf := appDirName(platform, profile)
 	app := filepath.Join(roots.LocalData, leaf)
 	switch platform {
 	case Linux:

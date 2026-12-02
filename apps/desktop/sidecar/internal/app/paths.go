@@ -42,7 +42,7 @@ import (
 //	  tmp/<pid>-*/, tmp/<pid>.lock         bash: a sandboxed run's TMPDIR, the sidecar's lock
 //	<runtime>/                             what lives for a session
 //	  kubetail-sidecar-<host pid>-<n>.sock   the host; one a killed sidecar left is swept at start
-//	  shell/                               bash: the snapshot, and Windows' scripts
+//	  shell/, shell-<dev id>/              bash: the snapshot, and Windows' scripts
 //	  runs/<pid>-*/, runs/<pid>.lock       bash: a run's kubeconfig and socket, the lock
 //
 // Each subfolder above that a service keeps its files in is made at start,
@@ -55,6 +55,17 @@ type paths struct {
 	LogsDir    string
 	Cluster    cluster.Paths
 	Bash       bash.Paths
+}
+
+// shellDirName is the shell folder's name in the runtime folder, which every
+// dev profile shares on Unix: each worktree's is its own, since a sidecar
+// empties its shell folder at start. It is a sibling of the plain `shell`,
+// not inside it, which a plain dev sidecar empties.
+func shellDirName(devID string) string {
+	if devID == "" {
+		return "shell"
+	}
+	return "shell-" + devID
 }
 
 func pathsOf(cfg Config) paths {
@@ -79,7 +90,7 @@ func pathsOf(cfg Config) paths {
 			FingerprintKeyFile: filepath.Join(data, "fingerprint-key.json"),
 		},
 		Bash: bash.Paths{
-			ShellDir:   filepath.Join(runtime, "shell"),
+			ShellDir:   filepath.Join(runtime, shellDirName(cfg.DevID)),
 			RunsDir:    filepath.Join(runtime, "runs"),
 			TmpDir:     filepath.Join(cache, "tmp"),
 			KubectlDir: filepath.Join(cache, "kubectl"),

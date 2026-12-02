@@ -121,6 +121,9 @@ type Config struct {
 	// Faults is KUBETAIL_FAULTS, the request failures every cluster connection
 	// injects (docs/development-switches.md). Only a debug build sets it.
 	Faults string
+	// DevID is a worktree's dev ID, from --dev-id; empty for any other build.
+	// It names the worktree's own shell folder in the shared runtime folder.
+	DevID string
 	// fake is a test's own fake, added as AddFake adds one, so the test can
 	// stage its replies.
 	fake *llm.Fake

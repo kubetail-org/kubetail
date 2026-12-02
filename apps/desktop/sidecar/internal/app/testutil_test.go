@@ -35,7 +35,7 @@ func scratch(t *testing.T) string {
 // namedOn is platform's layout over roots under root, root its profile, and
 // a runtime folder of its own.
 func namedOn(platform layout.Platform, root string, roots layout.Roots) Named {
-	l := layout.Of(platform, false, roots)
+	l := layout.Of(platform, "", roots)
 	runtime := l.Runtime
 	if runtime == "" {
 		runtime = filepath.Join(root, "run")

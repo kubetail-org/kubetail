@@ -15,6 +15,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -55,10 +56,6 @@ type config struct {
 // logFileName is the sidecar's log, beside the host's main.log.
 const logFileName = "sidecar.log"
 
-// devKeychainService is the keyring service a dev profile defaults to, the
-// host's KEYCHAIN_SERVICE in a debug build.
-const devKeychainService = "Kubetail-dev"
-
 // configFromArgs parses the sidecar's command line. Endpoints are arguments,
 // never environment: the sidecar inherits the host's environment, and anything
 // that can set a variable there could otherwise redirect sign-in. Only a build
@@ -93,28 +90,37 @@ func configFromArgs(args []string, getenv func(string) string) (config, error) {
 	fs.StringVar(&cfg.App.GoogleClientSecret, "google-client-secret", "", "Google OAuth client secret")
 	// The host passes its install's name, so a dev run and an installed
 	// release never share one keychain entry.
-	fs.StringVar(&cfg.App.KeychainService, "keychain-service", "", "keyring service name; empty is the Kubetail default, or Kubetail-dev with --dev")
+	fs.StringVar(&cfg.App.KeychainService, "keychain-service", "", "keyring service name; empty is the Kubetail default, or the dev profile's (Kubetail-dev[-<dev-id>]) with --dev")
 	fs.BoolVar(&cfg.LogStderr, "log-stderr", false, "also write every record to stderr")
 	// The host passes its own build's profile, so its folders and the
 	// sidecar's take one leaf whatever either was built with.
 	dev := fs.Bool("dev", debugBuild, "use a dev build's folders (the `-dev` leaf); defaults to how this binary was built")
+	// A worktree's dev build runs beside every other worktree's: its folders
+	// and keyring service take its dev ID too.
+	devID := fs.String("dev-id", "", "with --dev, the worktree's dev ID, which the folders' leaf takes (`-dev-<id>`)")
 
 	if err := fs.Parse(args); err != nil {
 		return config{}, err
 	}
 	cfg.App.HostPID = cfg.HostPID
+	if err := checkDevID(*dev, *devID); err != nil {
+		fmt.Fprintln(fs.Output(), err)
+		return config{}, err
+	}
+	profile := layout.Profile(*dev, *devID)
+	cfg.App.DevID = *devID
 	roots, err := layout.RootsFromEnv(layout.Current(), getenv)
 	if err != nil {
 		fmt.Fprintln(fs.Output(), err)
 		return config{}, err
 	}
 	cfg.Folders.Platform = layout.Current()
-	cfg.Folders.Layout = layout.Of(cfg.Folders.Platform, *dev, roots)
+	cfg.Folders.Layout = layout.Of(cfg.Folders.Platform, profile, roots)
 	cfg.Folders.Profile = roots.Home
 	// A dev profile's sign-ins stay apart from an installed release's, as
 	// its folders do; the host passes this name itself.
 	if *dev && cfg.App.KeychainService == "" {
-		cfg.App.KeychainService = devKeychainService
+		cfg.App.KeychainService = layout.KeyringService(profile)
 	}
 	cfg.Folders.Data, cfg.Folders.Cache = cfg.Folders.Layout.Data, cfg.Folders.Layout.Cache
 	readProviders(&cfg, getenv)
@@ -138,6 +144,21 @@ func resolveFolders(cfg *config) error {
 	cfg.App.Folders = folders
 	cfg.LogFile = filepath.Join(folders.Layout.Logs, logFileName)
 	return nil
+}
+
+// checkDevID refuses a dev ID that is not one, since it names folders, and
+// one without --dev, which would be ignored.
+func checkDevID(dev bool, devID string) error {
+	switch {
+	case devID == "":
+		return nil
+	case !dev:
+		return errors.New("--dev-id needs --dev")
+	case !layout.IsDevID(devID):
+		return fmt.Errorf("--dev-id %q is not %d lowercase hex digits", devID, layout.DevIDLen)
+	default:
+		return nil
+	}
 }
 
 // refuseDotDot refuses a directory the sidecar writes in that holds `..` on

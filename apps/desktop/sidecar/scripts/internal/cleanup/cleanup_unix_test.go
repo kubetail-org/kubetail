@@ -24,6 +24,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/app/layout"
 )
 
 // shortDir is a fresh directory whose socket paths fit sun_path, which
@@ -53,6 +55,29 @@ func TestALeftoverSocketIsNotRunning(t *testing.T) {
 	require.NoError(t, ln.Close())
 
 	assert.NoError(t, refuseWhileListening([]string{dir}))
+}
+
+// A linked profile folder is found, and unlinked rather than followed.
+func TestALinkedProfileFolderIsFoundAndUnlinked(t *testing.T) {
+	top := t.TempDir()
+	target := filepath.Join(top, "elsewhere")
+	require.NoError(t, os.MkdirAll(filepath.Join(target, "chats"), 0o700))
+	r := layout.Roots{
+		Config: filepath.Join(top, "config"), LocalData: filepath.Join(top, "data"),
+		Cache: filepath.Join(top, "cache"), Home: filepath.Join(top, "home"), State: filepath.Join(top, "state"),
+	}
+	plain := layout.Of(layout.Current(), "dev", r)
+	link := TopDirs(plain)[0] + "-abc1234"
+	require.NoError(t, os.MkdirAll(filepath.Dir(link), 0o700))
+	require.NoError(t, os.Symlink(target, link))
+
+	got, err := DevProfiles(plain)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"dev-abc1234"}, got)
+
+	require.NoError(t, RemoveFolder(link))
+	assert.NoFileExists(t, link)
+	assert.DirExists(t, filepath.Join(target, "chats"), "the link's target is kept")
 }
 
 func TestOwnedDirsKeepsOnlyThisUsersDirectories(t *testing.T) {

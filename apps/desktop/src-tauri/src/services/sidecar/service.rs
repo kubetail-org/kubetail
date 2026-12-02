@@ -410,11 +410,20 @@ const OAUTH_CLIENT_ID: &str = "kubetail-desktop";
 /// The OS-keychain service the sidecar stores sign-in under: the product name,
 /// as the entry is user-visible in Keychain Access and Credential Manager.
 /// Renaming it orphans every stored sign-in, so it is its own constant even
-/// though it matches the data directory's leaf today.
+/// though it matches the data directory's leaf today. Each dev profile has its
+/// own, so two worktrees' sidecars never rotate one refresh token.
 const KEYCHAIN_SERVICE: &str = if cfg!(debug_assertions) {
-    "Kubetail-dev"
+    concat!("Kubetail-", env!("KUBETAIL_DEV_PROFILE"))
 } else {
     "Kubetail"
+};
+
+/// A worktree's dev ID (`build.rs`), empty for a release or a debug build made
+/// without one, which the sidecar takes as none.
+const DEV_ID: &str = if cfg!(debug_assertions) {
+    env!("KUBETAIL_DEV_ID")
+} else {
+    ""
 };
 
 /// CLI flags for the sidecar; a free function so the contract is unit-testable
@@ -424,8 +433,8 @@ const KEYCHAIN_SERVICE: &str = if cfg!(debug_assertions) {
 /// its sole client — the webview reaches it through us — so this closes the
 /// endpoint to every other process running as the user.
 ///
-/// `--dev` is this build's profile, so the sidecar's folders take the host's
-/// leaf whatever the sidecar was built with.
+/// `--dev` and `--dev-id` are this build's profile, so the sidecar's folders
+/// take the host's leaf whatever the sidecar was built with.
 ///
 /// `runtime` is the one folder the host places for the sidecar; it places the
 /// rest itself, its log file included. Paths go as the OS spells them: a lossy
@@ -444,6 +453,7 @@ fn cmd_args(socket: &Endpoint, runtime: &Path) -> Vec<OsString> {
     .collect();
     // A Go bool flag takes its value after `=` alone.
     args.push(format!("--dev={}", cfg!(debug_assertions)).into());
+    args.push(format!("--dev-id={DEV_ID}").into());
 
     // A developer's terminal wants both processes' records; a release build's
     // pipes stay quiet so nothing is stored twice.
@@ -632,6 +642,7 @@ mod tests {
             "--keychain-service".to_owned(),
             KEYCHAIN_SERVICE.to_owned(),
             format!("--dev={}", cfg!(debug_assertions)),
+            format!("--dev-id={DEV_ID}"),
         ];
         // Debug builds put the sidecar's records on the terminal beside the
         // host's; a release build's stderr stays quiet.

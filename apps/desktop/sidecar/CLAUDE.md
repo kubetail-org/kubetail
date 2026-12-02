@@ -5,7 +5,7 @@ Kubernetes logic. **No TCP**: it listens on a Unix socket (named pipe on Windows
 `READY unix:<path>` and exits on `SIGINT`/`SIGTERM` or **stdin EOF**. **It places Kubetail's
 folders itself** (`internal/app/layout`, from its environment's roots), as the host places its own
 from the same roots; `layout/testdata/layouts.json` pins both. The host passes only `--runtime-dir`
-(required, absolute, no `..` on Unix) and `--dev`, its profile. Run tests point the roots at
+(required, absolute, no `..` on Unix) and `--dev` and `--dev-id`, its profile. Run tests point the roots at
 `t.TempDir()` (`scratchRoots`). → [ADR](../docs/adr/2026-11-23-the-sidecar-places-kubetails-folders-itself.md).
 
 **`<data>/app.db` belongs to `internal/appdb`, and the app owns it.** `build`

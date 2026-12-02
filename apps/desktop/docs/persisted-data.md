@@ -72,25 +72,26 @@ Adding the mechanism is in [`TODO.md`](TODO.md), *Sidecar (Go)*.
 | `<cache>` | the sidecar's `layout.Of`, made by `app.ResolveFolders` | the cluster and log caches |
 | `<config>` | `paths.rs` `Folders::make` | `host.json` |
 | `<state>` | `paths.rs` `Folders::make` | the window state, the handled alert, and on Linux and Windows the logs, in `logs/` |
-| OS keyring | service `<service>`: `Kubetail` (`Kubetail-dev` in debug; `KEYCHAIN_SERVICE` in `src-tauri/src/services/sidecar/service.rs`, and a sidecar run with `--dev` and no `--keychain-service`) | the Kubetail account's, the ChatGPT plan's and the Google account's refresh tokens, the OpenRouter connector's key, the AWS connector's session, the saved provider API keys |
+| OS keyring | service `<service>`: `Kubetail` (`Kubetail-<profile>` in debug, `Kubetail-dev` or `Kubetail-dev-<id>`; `KEYCHAIN_SERVICE` in `src-tauri/src/services/sidecar/service.rs`, and a sidecar run with `--dev` and no `--keychain-service`) | the Kubetail account's, the ChatGPT plan's and the Google account's refresh tokens, the OpenRouter connector's key, the AWS connector's session, the saved provider API keys |
 | Webview storage | the webview's profile: `<state>/webview` on Linux and Windows (`paths.rs` `webview_dir`), WKWebView's own under the bundle id on macOS | `localStorage` under `kubetail:*`, split by origin |
 
 Each resolves through `paths.rs` `layout` and the sidecar's `layout.Of`, which `sidecar/internal/app/layout/testdata/layouts.json` holds to one answer, and which give every kind its own folder on every platform:
 none is another's, and none sits inside another's. On Linux that holds for the default XDG roots. An override can undo it: two roots set to one
 directory give their kinds one `kubetail` folder, and a root set inside another's `kubetail` folder
 puts its kind inside the other's. Each platform's folders are listed below. The
-leaf is `kubetail` (`kubetail-dev` in debug) on Linux and `Kubetail` (`Kubetail-dev`) elsewhere. The
+leaf is `kubetail` (`kubetail-<profile>` in debug) on Linux and `Kubetail` (`Kubetail-<profile>`) elsewhere,
+the dev profile being `dev`, or `dev-<id>` for a worktree's `pnpm tauri:dev`. The
 caches live under `<cache>` because the OS may reclaim that root; they are still durable, since they
-hold history the cluster no longer has. `make clean-desktop-data` clears the dev build's `<data>`, `<cache>`,
+hold history the cluster no longer has. `make clean-desktop-data` clears a dev profile's `<data>`, `<cache>`,
 `<config>` and `<state>`, with `<state>` its webview profile on Linux and Windows, on macOS and
-Windows the app folder that holds them, on Windows the `%APPDATA%\Kubetail-dev` folder that holds
+Windows the app folder that holds them, on Windows the `%APPDATA%\Kubetail-<profile>` folder that holds
 the config, and on macOS the logs.
 
 A dev build and a release never read each other's keyring entries or webview storage. The keyring
 entries sit under different services. `localStorage` is per origin: a dev build loads
-`http://localhost:1420` (`devUrl` in `tauri.conf.json`), a release `tauri://localhost`
+`http://localhost:<port>` (`devUrl` in `tauri.conf.json`, moved by `pnpm tauri:dev`), a release `tauri://localhost`
 (`http://tauri.localhost` on Windows). On macOS the profile folder is shared, but its storage is
-not. `make clean-desktop-data` leaves the macOS profile and the `Kubetail-dev` keyring entries alone.
+not. `make clean-desktop-data` leaves the macOS profile and the dev keyring entries alone.
 
 `make uninstall-desktop` removes an installed release and every path below for a release, the
 Unix `<runtime>` and the macOS profile included, and every keyring entry under `Kubetail`. It
