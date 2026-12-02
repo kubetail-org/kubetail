@@ -1,8 +1,25 @@
 # Step 3: the reads
 
-Status: Planned
+Status: In progress
 
-Needs: step 2.
+Needs: step 2 (#1932). It left these names, which this step builds on:
+
+- In `services/notifications`, the types are `NotificationID` and `Severity`, and the errors are
+  `ErrNotFound` and `ErrInvalid`.
+- The writes are `MarkRead(ctx, id) error` and `MarkAllRead(ctx) (int, error)`. Each notifies
+  `appdb.KeyNotifications` after a commit that changed a row.
+- `runtime.go` builds the service as `rt.Notifications`, before the monitor. Other packages'
+  tests build it with `notificationstest.New(t, db)`.
+- The settings are read inside a transaction with `settings.SelectNotificationSettings` and
+  `NotificationSettingsOf`. They are written with `settings.UpsertNotificationSetting`, whose
+  values come from `NotificationOSEnabledValues` and `NotificationRetentionDaysValues`. The latter
+  refuses days outside 1 to 365.
+- `labels` is stored as a JSON object of strings.
+- The indexes `notifications_created (created_at, id)` and `notifications_unread` serve the
+  collection and the counts. A delivery's `seq` comes from `AUTOINCREMENT` and is never given
+  again.
+- The monitor's alert feed reads the same deliveries, and listens on `KeyNotifications` as well as
+  `KeyIncidents`.
 
 ## Goal
 
@@ -17,8 +34,8 @@ from its section of the
 
 ## What it builds
 
-**The service's reads** (`sidecar/internal/services/notifications`). Each listens for
-`KeyNotifications` before its first read, and returns a `*Stream`:
+**The service's reads** (`sidecar/internal/services/notifications`). Each listens before its
+first read, on `KeyNotifications` or, for the settings, `KeySettings`, and returns a `*Stream`:
 
 | Method | Contract |
 | --- | --- |
@@ -26,6 +43,12 @@ from its section of the
 | `WatchUnreadState` | State watch |
 | `SubscribeOSNotificationEventFeed` | Event feed |
 | `WatchSettingsState` | State watch |
+
+**The service's setting writes**, `SetOSEnabled` and `SetRetentionDays`, each write their own key
+in a transaction that reads the result back, and notify `KeySettings` after the commit, the key
+`WatchSettingsState` listens on. `MarkRead` answers the notification it marked, so the mutation
+can return it. `Notification` is one type for the insert and the reads: the insert ignores `ID`,
+`CreatedAt` and `ReadAt`.
 
 **The feed's pump is the service's own.** It keeps the highest `seq` it has sent. On each notice it
 reads every delivery past that, in order, and sends each; then it re-reads the newest 100 and
