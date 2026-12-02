@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/amorey/gobus"
 	"github.com/stretchr/testify/assert"
@@ -612,6 +613,51 @@ func TestNotifyReachesASubscriberAndConflates(t *testing.T) {
 	// collapsed.
 	_, err = rx.TryRecv()
 	require.Error(t, err)
+}
+
+// The merged notices follow their keys and every other channel, coalesced: a
+// notice sent while one is unread is dropped. They stop once ctx ends.
+func TestListenForNoticesMergesAndCoalesces(t *testing.T) {
+	h, _ := openTestDB(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	other := make(chan struct{})
+	notices, wait := h.ListenForNotices(ctx, []string{"a"}, other)
+
+	h.Notify("a")
+	testutil.Recv(t, notices, "the key's notice")
+	// Each send is taken only once the one before it is passed on: by the third,
+	// the second has found the first unread.
+	for range 3 {
+		other <- struct{}{}
+	}
+	testutil.Recv(t, notices, "the coalesced notice")
+
+	cancel()
+	wait()
+	select {
+	case <-notices: // the third send's notice, which may have followed the read
+	default:
+	}
+	h.Notify("a")
+	// Bounded: a stopped merge must stay silent.
+	testutil.NoRecv(t, notices, 50*time.Millisecond, "a notice after ctx ended")
+}
+
+// A closed input stops on its own, and the others still notify.
+func TestListenForNoticesDropsAClosedInput(t *testing.T) {
+	h, _ := openTestDB(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	closed, open := make(chan struct{}), make(chan struct{})
+	notices, wait := h.ListenForNotices(ctx, []string{"a"}, closed, open)
+
+	close(closed)
+	// Bounded: a closed input must not read as a notice.
+	testutil.NoRecv(t, notices, 50*time.Millisecond, "a notice from the closed input")
+	open <- struct{}{}
+	testutil.Recv(t, notices, "the open input's notice")
+
+	cancel()
+	wait()
 }
 
 // Closing the DB ends every subscription, so a receiver parked on RecvContext

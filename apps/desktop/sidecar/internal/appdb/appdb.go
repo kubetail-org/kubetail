@@ -30,6 +30,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/amorey/gobus/conflate"
@@ -183,4 +184,45 @@ func (db *DB) ListenForChanges(keys ...string) *conflate.Receiver[string, struct
 		panic("appdb: ListenForChanges with no keys")
 	}
 	return db.hub.Receiver(db.hub.WithKeyFilter(func(k string) bool { return slices.Contains(keys, k) }))
+}
+
+// ListenForNotices merges pings on any of keys and every notice from others into
+// one channel, holding at most one unread, until ctx ends; an input that closes
+// is dropped. Listen before the
+// first read, as ListenForChanges. wait returns once the merge has stopped.
+func (db *DB) ListenForNotices(ctx context.Context, keys []string, others ...<-chan struct{}) (notices <-chan struct{}, wait func()) {
+	out := make(chan struct{}, 1)
+	signal := func() {
+		select {
+		case out <- struct{}{}:
+		default: // a notice still unread already says to read again
+		}
+	}
+	var wg sync.WaitGroup
+	rx := db.ListenForChanges(keys...)
+	wg.Go(func() {
+		defer rx.Close()
+		for {
+			if _, err := rx.RecvContext(ctx); err != nil {
+				return
+			}
+			signal()
+		}
+	})
+	for _, ch := range others {
+		wg.Go(func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case _, ok := <-ch:
+					if !ok {
+						return
+					}
+					signal()
+				}
+			}
+		})
+	}
+	return out, wg.Wait
 }
