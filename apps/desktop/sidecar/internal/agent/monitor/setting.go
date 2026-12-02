@@ -133,6 +133,9 @@ func (s *store) writeTriageModel(ctx context.Context, st stmts, model *TriageMod
 	if _, err := st.Exec(ctx, stmtAdvanceAlertSeq); err != nil { // coverage:ignore a write inside a write transaction fails only on a closed pool, which outlives the monitor
 		return false, fmt.Errorf("write alert seq: %w", err)
 	}
+	if _, err := st.Exec(ctx, stmtRaiseBellSeq); err != nil { // coverage:ignore a write inside a write transaction fails only on a closed pool, which outlives the monitor
+		return false, fmt.Errorf("write bell seq: %w", err)
+	}
 	return n > 0, nil
 }
 

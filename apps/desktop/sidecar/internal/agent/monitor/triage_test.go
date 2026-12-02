@@ -508,14 +508,17 @@ func TestAWorkerThatOutlivedItsRequestWritesNothing(t *testing.T) {
 	assert.Equal(t, TriageCodeMonitoringOff, refusal)
 	require.NoError(t, tx.Rollback())
 
+	head := lastBellSeq(t, db)
 	require.NoError(t, m.store.finishTriage(t.Context(), req, triageOutcome{state: TriageStateDone, verdict: TriageVerdictDismiss}))
 	var state, requestID string
 	require.NoError(t, db.Read.QueryRow(`SELECT triage_state, triage_request_id FROM incidents WHERE id = 'i1'`).Scan(&state, &requestID))
 	assert.Equal(t, []string{"queued", "r2"}, []string{state, requestID})
+	assert.Equal(t, head, lastBellSeq(t, db), "it takes no bell position")
 }
 
 // A start marks a triage still queued failed, interrupted, with its run linked;
-// an automatic one alerts its incident then, a manual one does not.
+// an automatic one alerts its incident then, each under a bell position of its
+// own, a manual one does not, and one that had alerted keeps its number.
 func TestAStrandedTriageIsFailedAtStart(t *testing.T) {
 	db := appdbtest.Open(t)
 	_, err := db.Write.Exec(`INSERT INTO clusters (id, source, created_at, updated_at) VALUES ('c1', 'kubeconfig', 0, 0)`)
@@ -530,7 +533,10 @@ func TestAStrandedTriageIsFailedAtStart(t *testing.T) {
 	queueAs(t, db, "i1", "r1", triggerAutomatic, "run1")
 	queueAs(t, db, "i2", "r2", triggerManual, nil)
 	queueAs(t, db, "i3", "r3", triggerAutomatic, nil)
-	setLastAlertSeq(t, db, 5)
+	insertAlert(t, db, "t1", "i4", 0)
+	queueAs(t, db, "i4", "r4", triggerAutomatic, nil)
+	alertSeqs.setLast(t, db, 5)
+	bellSeqs.setLast(t, db, 7)
 
 	before := time.Now().UnixMilli()
 	m := startTriageMonitorOn(t, db, newFakeTriager(db))
@@ -543,11 +549,15 @@ func TestAStrandedTriageIsFailedAtStart(t *testing.T) {
 	assert.Equal(t, "run1", runLinked(t, db, "i1").String)
 	assert.GreaterOrEqual(t, alertedAt(t, db, "i1"), before, "the automatic one alerts at the start")
 	assert.Equal(t, int64(-1), alertedAt(t, db, "i2"))
-	assertNumberedPast(t, db, 5, "i1", "i3")
+	alertSeqs.assertPast(t, db, 5, "i1", "i3")
+	bellSeqs.assertPast(t, db, 7, "i1", "i3")
+	assert.Equal(t, int64(-1), bellSeqs.of(t, db, "i2"))
+	assert.Equal(t, int64(1), bellSeqs.of(t, db, "i4"))
 }
 
 // One setting change that cancels several automatic triages alerts each under a
-// number of its own, past the last given.
+// number and a bell position of its own, past the last given; one that had alerted
+// keeps its numbers.
 func TestACancelThatAlertsSeveralNumbersEachAlert(t *testing.T) {
 	tr := &fakeTriager{}
 	m, db := startTriageMonitor(t, tr)
@@ -557,45 +567,58 @@ func TestACancelThatAlertsSeveralNumbersEachAlert(t *testing.T) {
 	require.NoError(t, m.SetTriageModel(t.Context(), &testModel))
 	queueAs(t, db, "i2", "r2", triggerAutomatic, nil)
 	queueAs(t, db, "i3", "r3", triggerAutomatic, nil)
-	setLastAlertSeq(t, db, 5)
+	insertAlert(t, db, "t1", "i4", 0)
+	queueAs(t, db, "i4", "r4", triggerAutomatic, nil)
+	alertSeqs.setLast(t, db, 5)
+	bellSeqs.setLast(t, db, 7)
 
 	require.NoError(t, m.SetTriageModel(t.Context(), nil))
 
-	assertNumberedPast(t, db, 5, "i2", "i3")
+	alertSeqs.assertPast(t, db, 5, "i2", "i3")
+	bellSeqs.assertPast(t, db, 7, "i2", "i3")
+	assert.Equal(t, int64(1), bellSeqs.of(t, db, "i4"))
 }
 
-// assertNumberedPast checks that each of ids alerted under a number of its own
-// past last, and that the counter holds the highest.
-func assertNumberedPast(t *testing.T, db *appdb.DB, last int64, ids ...IncidentID) {
+// sequence is an incident column numbered past a counter's last.
+type sequence struct{ column, counter string }
+
+var (
+	alertSeqs = sequence{"alert_seq", "monitor_alert_seq"}
+	bellSeqs  = sequence{"bell_alerted_seq", "bell_seq"}
+)
+
+// of is incident id's number, -1 while it has none.
+func (q sequence) of(t *testing.T, db *appdb.DB, id IncidentID) int64 {
+	t.Helper()
+	var n sql.NullInt64
+	require.NoError(t, db.Read.QueryRow(`SELECT `+q.column+` FROM incidents WHERE id = ?`, string(id)).Scan(&n))
+	if !n.Valid {
+		return -1
+	}
+	return n.Int64
+}
+
+// setLast records n as the last number given.
+func (q sequence) setLast(t *testing.T, db *appdb.DB, n int) {
+	t.Helper()
+	_, err := db.Write.Exec(`INSERT INTO `+q.counter+` (id, last) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET last = excluded.last`, n)
+	require.NoError(t, err)
+}
+
+// assertPast checks that each of ids was numbered on its own past last, and
+// that the counter holds the highest.
+func (q sequence) assertPast(t *testing.T, db *appdb.DB, last int64, ids ...IncidentID) {
 	t.Helper()
 	seen := map[int64]bool{}
 	highest := last
 	for _, id := range ids {
-		seq := alertSeq(t, db, id)
-		assert.Greater(t, seq, last, id)
-		assert.False(t, seen[seq], "%s shares its number", id)
-		seen[seq] = true
-		highest = max(highest, seq)
+		n := q.of(t, db, id)
+		assert.Greater(t, n, last, id)
+		assert.False(t, seen[n], "%s shares its number", id)
+		seen[n] = true
+		highest = max(highest, n)
 	}
-	assert.Equal(t, int(highest), count(t, db, `SELECT last FROM monitor_alert_seq`))
-}
-
-// setLastAlertSeq records n as the last alert_seq given.
-func setLastAlertSeq(t *testing.T, db *appdb.DB, n int) {
-	t.Helper()
-	_, err := db.Write.Exec(`INSERT INTO monitor_alert_seq (id, last) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET last = excluded.last`, n)
-	require.NoError(t, err)
-}
-
-// alertSeq is incident id's alert_seq, -1 while it has none.
-func alertSeq(t *testing.T, db *appdb.DB, id IncidentID) int64 {
-	t.Helper()
-	var seq sql.NullInt64
-	require.NoError(t, db.Read.QueryRow(`SELECT alert_seq FROM incidents WHERE id = ?`, string(id)).Scan(&seq))
-	if !seq.Valid {
-		return -1
-	}
-	return seq.Int64
+	assert.Equal(t, int(highest), count(t, db, `SELECT last FROM `+q.counter))
 }
 
 // queueAutomatic queues an automatic triage of incident id on model, as a fold
@@ -910,7 +933,7 @@ func TestAnIncidentDismissedAtFirstAlertsAtItsThird(t *testing.T) {
 	for _, id := range []string{"attention", "failed", "alerted"} {
 		insertIncident(t, db, "t1", id, "fake.crash", 3)
 	}
-	_, err := db.Write.Exec(`UPDATE incidents SET alerted_at = 1, alert_seq = 1 WHERE id = 'alerted'`)
+	_, err := db.Write.Exec(`UPDATE incidents SET alerted_at = 1, alert_seq = 1, bell_alerted_seq = 1 WHERE id = 'alerted'`)
 	require.NoError(t, err)
 	clock := &testClock{at: t0}
 	tr := newFakeTriager(db)

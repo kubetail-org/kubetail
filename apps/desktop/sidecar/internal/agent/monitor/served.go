@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/bell"
 )
 
 // The ids the reads serve, each a UUID string.
@@ -84,7 +85,17 @@ type Incident struct {
 	LastSeenAt      time.Time // zero while open
 	LastEndReason   EndReason // "" while open
 	Baseline        bool      // no occurrence of it has been ordinary yet
+	AlertedAt       time.Time // zero until it alerts
+	BellPositions   IncidentBellPositions
+	Dismissed       bool // a manual triage's dismiss stands
 	Triage          IncidentTriage
+}
+
+// IncidentBellPositions is where each change the bell announces of an incident
+// sits in bell_seq's order, each 0 while unset: its alert, its newest
+// occurrence's open, that occurrence's resolution, and its newest triage's done.
+type IncidentBellPositions struct {
+	Alerted, Opened, Resolved, TriageDone bell.Position
 }
 
 // IncidentOccurrence is an occurrence as the occurrence feed serves it.

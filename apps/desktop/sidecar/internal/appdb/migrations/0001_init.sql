@@ -613,6 +613,14 @@ CREATE TABLE monitor_targets (
 -- clock, and alert_seq its place in the order the alerts committed, which the
 -- alert feed reads.
 --
+-- The bell columns hold where each change the bell announces sits in the order
+-- bell_seq gives: bell_alerted_seq when the incident alerted, bell_opened_seq
+-- when its newest occurrence opened, bell_resolved_seq when that occurrence
+-- ended resolved (cleared when one opens), and bell_triage_done_seq when its
+-- newest triage finished done (cleared when one is queued). dismissed is 1 while
+-- a manual triage's dismiss stands: only a manual triage that ends done writes
+-- it.
+--
 -- The triage columns hold the incident's newest triage, which the user asks for.
 -- triage_state is none, queued while its request waits or its run lasts, then
 -- done or failed. triage_request_id names the request queued, set while queued
@@ -622,27 +630,33 @@ CREATE TABLE monitor_targets (
 -- the monitor's fixed codes, on a failed one. triage_trigger is who asked for it:
 -- the user's press, manual, or the triage setting, automatic.
 CREATE TABLE incidents (
-  id                 TEXT    PRIMARY KEY,
-  target_id          TEXT    NOT NULL REFERENCES monitor_targets(id) ON DELETE CASCADE,
-  target_uid         TEXT    NOT NULL,
-  subject_key        TEXT    NOT NULL,
-  subject_label      TEXT    NOT NULL,
-  subject_attributes TEXT    NOT NULL DEFAULT '{}' CHECK (json_valid(subject_attributes)),
-  signal             TEXT    NOT NULL,
-  signal_label       TEXT    NOT NULL,
-  severity           TEXT    NOT NULL CHECK (severity IN ('critical', 'warning', 'info')),
-  first_seen_at      INTEGER NOT NULL,
-  last_seen_at       INTEGER NOT NULL,
-  occurrence_count   INTEGER NOT NULL CHECK (occurrence_count >= 1),
-  baseline           INTEGER NOT NULL DEFAULT 0 CHECK (baseline IN (0, 1)),
-  alerted_at         INTEGER,
-  alert_seq          INTEGER,
-  triage_state       TEXT    NOT NULL DEFAULT 'none' CHECK (triage_state IN ('none', 'queued', 'done', 'failed')),
-  triage_request_id  TEXT,
-  triage_run_id      TEXT    REFERENCES agent_runs(id) ON DELETE SET NULL,
-  triage_verdict     TEXT    CHECK (triage_verdict IN ('attention', 'dismiss')),
-  triage_error       TEXT,
-  triage_trigger     TEXT    CHECK (triage_trigger IN ('manual', 'automatic')),
+  id                   TEXT    PRIMARY KEY,
+  target_id            TEXT    NOT NULL REFERENCES monitor_targets(id) ON DELETE CASCADE,
+  target_uid           TEXT    NOT NULL,
+  subject_key          TEXT    NOT NULL,
+  subject_label        TEXT    NOT NULL,
+  subject_attributes   TEXT    NOT NULL DEFAULT '{}' CHECK (json_valid(subject_attributes)),
+  signal               TEXT    NOT NULL,
+  signal_label         TEXT    NOT NULL,
+  severity             TEXT    NOT NULL CHECK (severity IN ('critical', 'warning', 'info')),
+  first_seen_at        INTEGER NOT NULL,
+  last_seen_at         INTEGER NOT NULL,
+  occurrence_count     INTEGER NOT NULL CHECK (occurrence_count >= 1),
+  baseline             INTEGER NOT NULL DEFAULT 0 CHECK (baseline IN (0, 1)),
+  alerted_at           INTEGER,
+  alert_seq            INTEGER,
+  triage_state         TEXT    NOT NULL DEFAULT 'none' CHECK (triage_state IN ('none', 'queued', 'done', 'failed')),
+  triage_request_id    TEXT,
+  triage_run_id        TEXT    REFERENCES agent_runs(id) ON DELETE SET NULL,
+  triage_verdict       TEXT    CHECK (triage_verdict IN ('attention', 'dismiss')),
+  triage_error         TEXT,
+  triage_trigger       TEXT    CHECK (triage_trigger IN ('manual', 'automatic')),
+  bell_alerted_seq     INTEGER,
+  bell_opened_seq      INTEGER,
+  bell_resolved_seq    INTEGER,
+  bell_triage_done_seq INTEGER,
+  dismissed            INTEGER NOT NULL DEFAULT 0 CHECK (dismissed IN (0, 1)),
+  CHECK ((alerted_at IS NULL) = (bell_alerted_seq IS NULL)),
   CHECK ((alerted_at IS NULL) = (alert_seq IS NULL)),
   CHECK ((triage_state = 'none') = (triage_trigger IS NULL)),
   CHECK ((triage_state = 'queued') = (triage_request_id IS NOT NULL)),

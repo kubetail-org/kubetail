@@ -176,7 +176,7 @@ func TestAnOccurrenceResolvesAfterResolveAfterAtItsLastSighting(t *testing.T) {
 	ch := f.at(8*time.Minute, nothing())
 
 	require.Len(t, ch.ends, 1)
-	assert.Equal(t, end{f.all.starts[0].occurrenceID, f.all.starts[0].incidentID, t0.Add(3 * time.Minute), EndResolved}, ch.ends[0])
+	assert.Equal(t, end{f.all.starts[0].key, f.all.starts[0].occurrenceID, f.all.starts[0].incidentID, t0.Add(3 * time.Minute), EndResolved}, ch.ends[0])
 	assert.Empty(t, f.state.pairs)
 	assert.True(t, ch.notifiesIncidents())
 }
@@ -349,6 +349,27 @@ func TestAnOccurrenceJoinsItsIncidentWithin24Hours(t *testing.T) {
 	assert.Equal(t, 1, f.all.starts[2].number)
 }
 
+// A fold's starts and ends are in sortedKeys' order, whatever order the
+// signals were registered in.
+func TestAFoldsChangesAreInKeyOrder(t *testing.T) {
+	blink := Signal{Name: "fake.blink", Label: "Blink", Severity: SeverityInfo}
+	f := newFolder(t)
+	f.reg = &registration{
+		Registration: Registration{Name: "fake", Cadence: cadence, Signals: []Signal{flip, blink}},
+		names:        map[string]bool{flip.Name: true, blink.Name: true},
+	}
+	both := seeing(flip.Name, "web")
+	both.Observations = append(both.Observations, seeing(blink.Name, "web").Observations...)
+
+	opened := f.at(0, both)
+	resolved := f.at(cadence, nothing())
+
+	require.Len(t, opened.starts, 2)
+	assert.Equal(t, []string{blink.Name, flip.Name}, []string{opened.starts[0].key.signal, opened.starts[1].key.signal})
+	require.Len(t, resolved.ends, 2)
+	assert.Equal(t, []string{blink.Name, flip.Name}, []string{resolved.ends[0].key.signal, resolved.ends[1].key.signal})
+}
+
 // A reading that observes one pair twice keeps the first; another subject is
 // another pair.
 func TestAReadingThatObservesAPairTwiceKeepsTheFirst(t *testing.T) {
@@ -359,7 +380,8 @@ func TestAReadingThatObservesAPairTwiceKeepsTheFirst(t *testing.T) {
 	ch := f.at(0, r)
 
 	require.Len(t, ch.starts, 2)
-	assert.Equal(t, map[string]string{"pod": "web-0"}, ch.starts[0].detail)
+	assert.Equal(t, "web", ch.starts[1].key.subject)
+	assert.Equal(t, map[string]string{"pod": "web-0"}, ch.starts[1].detail)
 }
 
 // The fold writes the unknown signals only when they change, and notes the

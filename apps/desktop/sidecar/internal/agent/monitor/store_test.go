@@ -26,6 +26,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb/appdbtest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/bell"
 )
 
 func openTestStore(t *testing.T) *store {
@@ -393,6 +394,13 @@ func TestEachWriteOfAFoldThatFailsFailsItsCommit(t *testing.T) {
 			fold:   func(c *committer) error { _, err := c.at(6*time.Minute, seeing(flip.Name, "web")); return err },
 			want:   "write alert seq",
 		},
+		"an open's bell position": {when: `BEFORE INSERT ON bell_seq`, want: "take bell seq"},
+		"a resolution's bell position": {
+			before: func(c *committer) { c.mustAt(0, seeing(flip.Name, "web")) },
+			when:   `BEFORE UPDATE ON bell_seq`,
+			fold:   func(c *committer) error { _, err := c.at(30*time.Second, nothing()); return err },
+			want:   "take bell seq",
+		},
 		"the trim": {
 			before: func(c *committer) {
 				for i := range keepOccurrences {
@@ -716,4 +724,185 @@ func TestTheOpenIncidentsStateCountsTheOpenIncidentsButBaselineOnes(t *testing.T
 	assert.Equal(t, OpenIncidentsState{2, SeverityWarning}, state())
 	set(`UPDATE incident_occurrences SET ended_at = started_at, end_reason = 'resolved' WHERE incident_id = 'warning'`)
 	assert.Equal(t, OpenIncidentsState{1, SeverityInfo}, state())
+}
+
+// incidentBellPositions is incident id's bell positions, each 0 while unset, as
+// served.
+func incidentBellPositions(t *testing.T, db *appdb.DB, id string) IncidentBellPositions {
+	t.Helper()
+	var n IncidentBellPositions
+	require.NoError(t, db.Read.QueryRow(`SELECT coalesce(bell_alerted_seq, 0), coalesce(bell_opened_seq, 0),
+		coalesce(bell_resolved_seq, 0), coalesce(bell_triage_done_seq, 0) FROM incidents WHERE id = ?`, id).
+		Scan(&n.Alerted, &n.Opened, &n.Resolved, &n.TriageDone))
+	return n
+}
+
+// lastBellSeq is bell_seq's last, 0 before the first.
+func lastBellSeq(t *testing.T, db *appdb.DB) int64 {
+	t.Helper()
+	return int64(count(t, db, `SELECT `+bell.LastSeqSQL))
+}
+
+// An occurrence that opens takes the next bell position, then the alert it
+// raises takes one of its own; a baseline one takes one for its open alone.
+func TestAnOpenAndAnAlertTakeTheNextBellPositions(t *testing.T) {
+	st := openTestStore(t)
+	id := targetOf(t, st, "t")
+	starts := []start{
+		{occurrenceID: "o1", incidentID: "i1", number: 1, startedAt: t0, seenAt: t0,
+			open: &newIncident{uid: "u1", subject: Subject{Key: "web"}, signal: crash}},
+		{occurrenceID: "o2", incidentID: "i2", number: 1, startedAt: t0, seenAt: t0, baseline: true,
+			open: &newIncident{uid: "u1", subject: Subject{Key: "db"}, signal: crash}},
+	}
+
+	_, err := st.commit(t.Context(), id, 0, changes{starts: starts}, t0, false)
+	require.NoError(t, err)
+
+	assert.Equal(t, IncidentBellPositions{Alerted: 2, Opened: 1}, incidentBellPositions(t, st.db, "i1"))
+	assert.Equal(t, IncidentBellPositions{Opened: 3}, incidentBellPositions(t, st.db, "i2"))
+	assert.Equal(t, int64(3), lastBellSeq(t, st.db))
+}
+
+// An occurrence that ends resolved takes the next bell position; one that ends
+// stopped or stale takes none. The next occurrence's open replaces the open's
+// position and clears the resolution's.
+func TestAResolvedEndTakesTheNextBellPosition(t *testing.T) {
+	st := openTestStore(t)
+	id := targetOf(t, st, "t")
+	commit := func(ch changes) {
+		t.Helper()
+		_, err := st.commit(t.Context(), id, 0, ch, t0, false)
+		require.NoError(t, err)
+	}
+	opening := func(n int, incident, subject string) start {
+		return start{occurrenceID: incident + "-o" + strconv.Itoa(n), incidentID: incident, number: n, startedAt: t0, seenAt: t0,
+			open: &newIncident{uid: "u1", subject: Subject{Key: subject}, signal: crash}}
+	}
+	commit(changes{starts: []start{opening(1, "i1", "web"), opening(1, "i2", "db"), opening(1, "i3", "api")}})
+
+	commit(changes{ends: []end{
+		{occurrenceID: "i1-o1", incidentID: "i1", at: t0, reason: EndResolved},
+		{occurrenceID: "i2-o1", incidentID: "i2", at: t0, reason: EndStopped},
+		{occurrenceID: "i3-o1", incidentID: "i3", at: t0, reason: EndStale},
+	}})
+
+	assert.Equal(t, IncidentBellPositions{Alerted: 2, Opened: 1, Resolved: 7}, incidentBellPositions(t, st.db, "i1"))
+	assert.Equal(t, IncidentBellPositions{Alerted: 4, Opened: 3}, incidentBellPositions(t, st.db, "i2"))
+	assert.Equal(t, IncidentBellPositions{Alerted: 6, Opened: 5}, incidentBellPositions(t, st.db, "i3"))
+
+	commit(changes{starts: []start{{occurrenceID: "i1-o2", incidentID: "i1", number: 2, startedAt: t0, seenAt: t0}}})
+
+	assert.Equal(t, IncidentBellPositions{Alerted: 2, Opened: 8}, incidentBellPositions(t, st.db, "i1"))
+	assert.Equal(t, int64(8), lastBellSeq(t, st.db))
+}
+
+// A commit takes its bell positions in key order across its ends and starts.
+func TestACommitTakesItsBellPositionsInKeyOrder(t *testing.T) {
+	st := openTestStore(t)
+	id := targetOf(t, st, "t")
+	opening := func(incident, subject string) start {
+		return start{key: pairKey{crash.Name, subject}, occurrenceID: incident + "-o", incidentID: incident, number: 1,
+			startedAt: t0, seenAt: t0, baseline: true, open: &newIncident{uid: "u1", subject: Subject{Key: subject}, signal: crash}}
+	}
+	resolving := func(incident, subject string) end {
+		return end{key: pairKey{crash.Name, subject}, occurrenceID: incident + "-o", incidentID: incident, at: t0, reason: EndResolved}
+	}
+	_, err := st.commit(t.Context(), id, 0, changes{starts: []start{opening("i1", "a"), opening("i3", "c")}}, t0, false)
+	require.NoError(t, err)
+
+	_, err = st.commit(t.Context(), id, 0, changes{
+		starts: []start{opening("i2", "b")},
+		ends:   []end{resolving("i1", "a"), resolving("i3", "c")},
+	}, t0, false)
+	require.NoError(t, err)
+
+	assert.Equal(t, IncidentBellPositions{Opened: 1, Resolved: 3}, incidentBellPositions(t, st.db, "i1"))
+	assert.Equal(t, IncidentBellPositions{Opened: 4}, incidentBellPositions(t, st.db, "i2"))
+	assert.Equal(t, IncidentBellPositions{Opened: 2, Resolved: 5}, incidentBellPositions(t, st.db, "i3"))
+}
+
+// dismissed and attention are the outcomes of a triage that ends done.
+var (
+	dismissed = triageOutcome{state: TriageStateDone, verdict: TriageVerdictDismiss}
+	attention = triageOutcome{state: TriageStateDone, verdict: TriageVerdictAttention}
+)
+
+// A triage that ends done takes the next bell position, then the alert an
+// automatic one raises takes one of its own; a failed one takes one for its
+// alert alone, and none once its incident has alerted. A manual done triage's
+// verdict is the incident's dismissal, which an automatic one leaves. Queueing
+// the next triage clears the last one's position.
+func TestATriageThatEndsDoneTakesTheNextBellPosition(t *testing.T) {
+	st := openTestStore(t)
+	id := targetOf(t, st, "t")
+	_, err := st.db.Write.Exec(`UPDATE monitor_targets SET current_uid = 'u1' WHERE id = ?`, id)
+	require.NoError(t, err)
+	for _, i := range []string{"i1", "i2", "i3"} {
+		insertIncident(t, st.db, id, i, "fake.crash", 1)
+	}
+	finish := func(incident, request string, trigger triageTrigger, o triageOutcome) {
+		t.Helper()
+		_, err := st.db.Write.Exec(`UPDATE incidents SET triage_state = 'queued', triage_request_id = ?, triage_trigger = ?,
+			triage_verdict = NULL, triage_error = NULL WHERE id = ?`, request, string(trigger), incident)
+		require.NoError(t, err)
+		req := triageRequest{id: request, trigger: trigger, incidentID: IncidentID(incident)}
+		require.NoError(t, st.finishTriage(t.Context(), req, o))
+	}
+	isDismissed := func(incident string) bool {
+		return count(t, st.db, `SELECT dismissed FROM incidents WHERE id = ?`, incident) == 1
+	}
+
+	finish("i1", "r1", triggerManual, dismissed)
+	finish("i2", "r2", triggerAutomatic, dismissed)
+	finish("i3", "r3", triggerAutomatic, failedOutcome(TriageCodeRunFailed))
+	assert.Equal(t, IncidentBellPositions{TriageDone: 1}, incidentBellPositions(t, st.db, "i1"))
+	assert.True(t, isDismissed("i1"))
+	assert.Equal(t, IncidentBellPositions{TriageDone: 2}, incidentBellPositions(t, st.db, "i2"))
+	assert.False(t, isDismissed("i2"), "an automatic dismiss leaves it")
+	assert.Equal(t, IncidentBellPositions{Alerted: 3}, incidentBellPositions(t, st.db, "i3"))
+	finish("i3", "r3b", triggerAutomatic, failedOutcome(TriageCodeRunFailed))
+	assert.Equal(t, IncidentBellPositions{Alerted: 3}, incidentBellPositions(t, st.db, "i3"))
+	assert.Equal(t, int64(3), lastBellSeq(t, st.db), "a failed triage of an alerted incident takes no bell position")
+
+	finish("i2", "r4", triggerAutomatic, attention)
+	assert.Equal(t, IncidentBellPositions{Alerted: 5, TriageDone: 4}, incidentBellPositions(t, st.db, "i2"))
+
+	finish("i1", "r5", triggerAutomatic, attention)
+	assert.True(t, isDismissed("i1"), "an automatic triage never brings a dismissed incident back")
+	finish("i1", "r6", triggerManual, attention)
+	assert.False(t, isDismissed("i1"))
+	assert.Equal(t, IncidentBellPositions{Alerted: 7, TriageDone: 8}, incidentBellPositions(t, st.db, "i1"))
+
+	_, err = st.queueTriage(t.Context(), "i1", "r7", func(string) bool { return true }, nil)
+	require.NoError(t, err)
+	assert.Equal(t, IncidentBellPositions{Alerted: 7}, incidentBellPositions(t, st.db, "i1"))
+	assert.Equal(t, int64(8), lastBellSeq(t, st.db))
+}
+
+// The served incident carries when it alerted, its four bell positions, zero
+// while unset, and whether a manual triage's dismiss stands.
+func TestAServedIncidentCarriesItsAlertBellPositionsAndDismissal(t *testing.T) {
+	st := openTestStore(t)
+	id := targetOf(t, st, "t")
+	_, err := st.commit(t.Context(), id, 0, changes{starts: []start{{occurrenceID: "o1", incidentID: "i1", number: 1, startedAt: t0, seenAt: t0,
+		open: &newIncident{uid: "u1", subject: Subject{Key: "web"}, signal: crash}}}}, t0, false)
+	require.NoError(t, err)
+	_, err = st.commit(t.Context(), id, 0, changes{ends: []end{{occurrenceID: "o1", incidentID: "i1", at: t0, reason: EndResolved}}}, t0, false)
+	require.NoError(t, err)
+	_, err = st.db.Write.Exec(`UPDATE incidents SET dismissed = 1, bell_triage_done_seq = 1 << 40 WHERE id = 'i1'`)
+	require.NoError(t, err)
+
+	i, err := st.servedIncident(t.Context(), "i1")
+	require.NoError(t, err)
+
+	assert.Equal(t, t0, i.AlertedAt)
+	assert.Equal(t, IncidentBellPositions{Alerted: 2, Opened: 1, Resolved: 3, TriageDone: 1 << 40}, i.BellPositions)
+	assert.True(t, i.Dismissed)
+
+	insertIncident(t, st.db, id, "i2", "fake.crash", 1)
+	i, err = st.servedIncident(t.Context(), "i2")
+	require.NoError(t, err)
+	assert.Zero(t, i.AlertedAt)
+	assert.Zero(t, i.BellPositions)
+	assert.False(t, i.Dismissed)
 }

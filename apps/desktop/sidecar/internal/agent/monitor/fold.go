@@ -44,6 +44,10 @@ const (
 // pairKey is a signal and a subject: the unit the fold tracks.
 type pairKey struct{ signal, subject string }
 
+func (a pairKey) compare(b pairKey) int {
+	return cmp.Or(cmp.Compare(a.signal, b.signal), cmp.Compare(a.subject, b.subject))
+}
+
 // incidentKey is what an incident matches on within its target.
 type incidentKey struct{ uid, signal, subject string }
 
@@ -97,8 +101,10 @@ type changes struct {
 	unknown   map[string]ReadErrorCode // the unknown signals to write, nil when unchanged
 	baselines map[string]time.Time     // the baselines to write, nil when unchanged
 	firstRead bool                     // the fold sets last_read_at for the first time
-	starts    []start
-	ends      []end
+	// starts and ends are each in sortedKeys' order, in which they take their
+	// bell positions.
+	starts []start
+	ends   []end
 	// seen is the open incidents the reading saw, whose last_seen_at moves to seenAt.
 	seen   []string
 	seenAt time.Time
@@ -106,6 +112,7 @@ type changes struct {
 
 // start is an occurrence to insert, opening its incident when open is set.
 type start struct {
+	key          pairKey
 	occurrenceID string
 	incidentID   string
 	number       int
@@ -125,6 +132,7 @@ type newIncident struct {
 
 // end is an occurrence to end.
 type end struct {
+	key          pairKey
 	occurrenceID string
 	incidentID   string
 	at           time.Time
@@ -247,6 +255,8 @@ func fold(prev targetState, reg *registration, r Reading, now time.Time, newID f
 	if !next.read {
 		next.read, ch.firstRead = true, true
 	}
+	slices.SortFunc(ch.starts, func(a, b start) int { return a.key.compare(b.key) })
+	slices.SortFunc(ch.ends, func(a, b end) int { return a.key.compare(b.key) })
 	return next, ch
 }
 
@@ -263,7 +273,7 @@ func inBaseline(opened, now time.Time, window time.Duration) bool {
 // reopenWithin of that sighting, or opening a new one.
 func (s *targetState) startOf(p *pair, sig Signal, o Observation, now time.Time, newID func() string) start {
 	key := incidentKey{s.uid, sig.Name, o.Subject.Key}
-	st := start{occurrenceID: newID(), startedAt: p.firstSeen, seenAt: now, detail: o.Detail, baseline: p.baseline}
+	st := start{key: pairKey{sig.Name, o.Subject.Key}, occurrenceID: newID(), startedAt: p.firstSeen, seenAt: now, detail: o.Detail, baseline: p.baseline}
 	if ref, ok := s.incidents[key]; ok && !ref.endedAt.IsZero() && p.firstSeen.Sub(ref.endedAt) <= reopenWithin {
 		st.incidentID, st.number = ref.id, ref.count+1
 	} else {
@@ -291,16 +301,14 @@ func (s *targetState) drop(ch *changes, k pairKey, reason EndReason) {
 	ref := s.incidents[p.open.incident]
 	ref.id, ref.endedAt = p.open.incidentID, at
 	s.incidents[p.open.incident] = ref
-	ch.ends = append(ch.ends, end{occurrenceID: p.open.id, incidentID: p.open.incidentID, at: at, reason: reason})
+	ch.ends = append(ch.ends, end{key: k, occurrenceID: p.open.id, incidentID: p.open.incidentID, at: at, reason: reason})
 }
 
 // sortedKeys is every pair, in a fixed order so a fold writes the same changes
 // in the same order every time.
 func (s *targetState) sortedKeys() []pairKey {
 	keys := slices.Collect(maps.Keys(s.pairs))
-	slices.SortFunc(keys, func(a, b pairKey) int {
-		return cmp.Or(cmp.Compare(a.signal, b.signal), cmp.Compare(a.subject, b.subject))
-	})
+	slices.SortFunc(keys, pairKey.compare)
 	return keys
 }
 

@@ -59,9 +59,9 @@ func alertMonitor(t *testing.T) (*monitor.Monitor, *appdb.DB) {
 		`INSERT INTO monitor_targets (id, integration, key, label, created_at, updated_at) VALUES
 		  ('t1', 'kubernetes', 'c1', 'dev', 0, 0), ('t2', 'fake', 'k', 'Fake', 0, 0)`,
 		`INSERT INTO incidents (id, target_id, target_uid, subject_key, subject_label, signal, signal_label, severity,
-		  first_seen_at, last_seen_at, occurrence_count, alerted_at, alert_seq) VALUES
-		  ('i1', 't1', 'u', 'web', 'Deployment default/web', 'kubernetes.crash_loop', 'Crash loop', 'warning', 0, 0, 1, 2000, 2),
-		  ('i2', 't2', 'u', 'x', 'Thing x', 'fake.down', 'Down', 'critical', 0, 0, 1, 1000, 1)`,
+		  first_seen_at, last_seen_at, occurrence_count, alerted_at, alert_seq, bell_alerted_seq) VALUES
+		  ('i1', 't1', 'u', 'web', 'Deployment default/web', 'kubernetes.crash_loop', 'Crash loop', 'warning', 0, 0, 1, 2000, 2, 2),
+		  ('i2', 't2', 'u', 'x', 'Thing x', 'fake.down', 'Down', 'critical', 0, 0, 1, 1000, 1, 1)`,
 	} {
 		_, err := db.Write.Exec(q)
 		require.NoError(t, err)

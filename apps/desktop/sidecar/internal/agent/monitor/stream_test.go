@@ -63,8 +63,8 @@ func alertBookmark(f AlertEventFeedFrame) bool { return f.Type == AlertEventFeed
 func insertAlert(t *testing.T, db *appdb.DB, targetID, id string, minutes int) {
 	t.Helper()
 	insertIncident(t, db, targetID, id, "fake.crash", 1)
-	_, err := db.Write.Exec(`UPDATE incidents SET alerted_at = ?, alert_seq = ? WHERE id = ?`,
-		t0.Add(time.Duration(minutes)*time.Minute).UnixMilli(), minutes+1, id)
+	_, err := db.Write.Exec(`UPDATE incidents SET alerted_at = ?, alert_seq = ?, bell_alerted_seq = ? WHERE id = ?`,
+		t0.Add(time.Duration(minutes)*time.Minute).UnixMilli(), minutes+1, minutes+1, id)
 	require.NoError(t, err)
 }
 
@@ -267,7 +267,7 @@ func TestTheIncidentWatchSendsEveryIncidentThenABookmark(t *testing.T) {
 		SubjectLabel: "Deployment web", AttributesJSON: `{"name":"web"}`,
 		Signal: flip.Name, SignalLabel: "Flip", Severity: SeverityInfo,
 		FirstSeenAt: t0, OccurrenceCount: 1, LastStartedAt: t0,
-		LastSeenAt: t0, LastEndReason: EndResolved, Baseline: true, Triage: IncidentTriage{State: TriageStateNone},
+		LastSeenAt: t0, LastEndReason: EndResolved, Baseline: true, BellPositions: IncidentBellPositions{Opened: 1, Resolved: 2}, Triage: IncidentTriage{State: TriageStateNone},
 	}, resolved, "found at the target's first reading")
 	gone := got["fake.gone"]
 	assert.Equal(t, "Gone signal", gone.SignalLabel)
@@ -642,7 +642,7 @@ func TestTheAlertFeedSendsTheRetainedAlertsInCommitOrderThenABookmark(t *testing
 	assert.Empty(t, untilBookmark(t, feedAlerts(t, m), alertBookmark), "the Bookmark alone")
 
 	other := insertOther(t, m.store.db)
-	_, err := m.store.db.Write.Exec(`UPDATE incidents SET alerted_at = ?, alert_seq = 1000 WHERE id = ?`, t0.Add(time.Hour).UnixMilli(), string(other))
+	_, err := m.store.db.Write.Exec(`UPDATE incidents SET alerted_at = ?, alert_seq = 1000, bell_alerted_seq = 1000 WHERE id = ?`, t0.Add(time.Hour).UnixMilli(), string(other))
 	require.NoError(t, err)
 	id := targetOf(t, m.store, "t")
 	insertIncident(t, m.store.db, id, "quiet", crash.Name, 1)
