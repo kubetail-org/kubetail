@@ -163,6 +163,11 @@ describe('Markdown', () => {
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith('');
   });
 
+  it("sets a fence's copy button 2px from its top right corner", () => {
+    render(<Markdown text={'```yaml\nkind: Pod\n```'} />);
+    expect(screen.getByRole('button', { name: 'Copy code' })).toHaveClass('top-0.5', 'right-0.5');
+  });
+
   it('does not offer to copy inline code', () => {
     render(<Markdown text="Run `kubectl get pods`." />);
     expect(screen.queryByRole('button', { name: 'Copy code' })).toBeNull();

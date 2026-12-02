@@ -842,7 +842,7 @@
       "figma": {
         "node": "31:985",
         "name": "ClusterStatus",
-        "hash": "299b0540325fd104"
+        "hash": "4f4b994cd3579e78"
       },
       "code": [
         {
@@ -1003,18 +1003,18 @@
       "figma": {
         "node": "2106:10949",
         "name": "Chat/UserTurn",
-        "hash": "e2c1e31725b4e266"
+        "hash": "82d1a2b234bb5798"
       },
       "code": [
         {
           "path": "src/components/chat/chat-transcript/transcript.tsx",
           "symbol": "Message",
-          "blob": "fdb11f56235a988a8155db8ca01a98e85681c247"
+          "blob": "98af3b18fb8809f7020fdf343b9929681602d583"
         },
         {
           "path": "src/components/chat/chat-transcript/turn-actions.tsx",
           "symbol": "TurnActions",
-          "blob": "abf82c036b5b0896201c21aee47ad5afa9b435c2"
+          "blob": "1ba46c1e009819c16d0a9fa0362d5d373ac6e5c9"
         }
       ]
     },
@@ -1023,18 +1023,18 @@
       "figma": {
         "node": "2106:10963",
         "name": "Chat/AgentTurn",
-        "hash": "ca974ceff88bee5f"
+        "hash": "30693c5025b4c093"
       },
       "code": [
         {
           "path": "src/components/chat/chat-transcript/transcript.tsx",
           "symbol": "Message",
-          "blob": "fdb11f56235a988a8155db8ca01a98e85681c247"
+          "blob": "98af3b18fb8809f7020fdf343b9929681602d583"
         },
         {
           "path": "src/components/chat/chat-transcript/turn-actions.tsx",
           "symbol": "TurnActions",
-          "blob": "abf82c036b5b0896201c21aee47ad5afa9b435c2"
+          "blob": "1ba46c1e009819c16d0a9fa0362d5d373ac6e5c9"
         }
       ]
     },
@@ -1043,13 +1043,13 @@
       "figma": {
         "node": "2106:10986",
         "name": "Chat/CodeFence",
-        "hash": "3cd7b89390a6d07e"
+        "hash": "56dfb5ee4bd350a0"
       },
       "code": [
         {
           "path": "src/components/primitives/markdown/markdown.tsx",
           "symbol": "CodeBlock",
-          "blob": "e047db987ce20df758e9e8803ca4ad4057760ffa"
+          "blob": "6bc0bdb0e3968ac35715bbc55d4a4e380a7f2f77"
         }
       ]
     },
@@ -1230,7 +1230,7 @@
       "figma": {
         "node": "22:226",
         "name": "LogsWindowBar",
-        "hash": "3685ac979b241bb1"
+        "hash": "93a30e1673093e49"
       },
       "code": [
         {
@@ -1258,7 +1258,7 @@
       "figma": {
         "node": "18:527",
         "name": "LogViewer/Toolbar",
-        "hash": "76aa9fd42f0244c2"
+        "hash": "7e01307877cac458"
       },
       "code": [
         {
@@ -1438,12 +1438,12 @@
       "figma": {
         "node": "42:10238",
         "name": "Popups on Shell",
-        "hash": "755a58764a58ba31"
+        "hash": "3dc2d510fe93f1d7"
       },
       "code": [
         {
           "path": "src/layouts/app-layout.tsx",
-          "blob": "0227463de78822d7c89637d97e4b08e22634d571"
+          "blob": "3d52044f6cb27af46e18cdf509777087fce43b28"
         }
       ],
       "notes": [
@@ -1455,7 +1455,7 @@
       "figma": {
         "node": "42:10239",
         "name": "ClusterStatus",
-        "hash": "da44dcbdeafb0425"
+        "hash": "fdf0528c3f33d474"
       },
       "code": [
         {
@@ -1597,12 +1597,12 @@
       "figma": {
         "node": "42:10243",
         "name": "Chat / New",
-        "hash": "df68e9ac31a344eb"
+        "hash": "ea454a8bade4ef53"
       },
       "code": [
         {
           "path": "src/layouts/app-layout.tsx",
-          "blob": "0227463de78822d7c89637d97e4b08e22634d571"
+          "blob": "3d52044f6cb27af46e18cdf509777087fce43b28"
         },
         {
           "path": "src/routes/chat.tsx",
@@ -1610,7 +1610,7 @@
         },
         {
           "path": "src/components/chat/chat-pane.tsx",
-          "blob": "9e9c06441faf37bbd2dea48cb2aa198e5c600772"
+          "blob": "57a18702a3092ab5e69b7f1a6b4442f119590dfb"
         }
       ]
     },
@@ -1619,12 +1619,12 @@
       "figma": {
         "node": "42:10244",
         "name": "Chat / Open",
-        "hash": "e61a4d7cecf076cd"
+        "hash": "d7b826d4728e8989"
       },
       "code": [
         {
           "path": "src/layouts/app-layout.tsx",
-          "blob": "0227463de78822d7c89637d97e4b08e22634d571"
+          "blob": "3d52044f6cb27af46e18cdf509777087fce43b28"
         },
         {
           "path": "src/routes/chat-id.tsx",
@@ -1632,7 +1632,7 @@
         },
         {
           "path": "src/components/chat/chat-pane.tsx",
-          "blob": "9e9c06441faf37bbd2dea48cb2aa198e5c600772"
+          "blob": "57a18702a3092ab5e69b7f1a6b4442f119590dfb"
         }
       ]
     },
@@ -1641,7 +1641,7 @@
       "figma": {
         "node": "2031:6729",
         "name": "Chat / Model picker open",
-        "hash": "5ec629b68c02a119"
+        "hash": "ea5323e7e16584dd"
       },
       "code": [
         {
@@ -1655,12 +1655,12 @@
       "figma": {
         "node": "2050:7406",
         "name": "Chat / Sandbox open",
-        "hash": "862eb33b6d4d0e62"
+        "hash": "bf42b474e03c6724"
       },
       "code": [
         {
           "path": "src/components/chat/chat-composer/sandbox-popover.tsx",
-          "blob": "caf3d78020d0659265c7dbe8d060ff8c01900156"
+          "blob": "868ab4a057a658f2dfe359c688ffb42de11fa663"
         }
       ]
     },
@@ -1669,7 +1669,7 @@
       "figma": {
         "node": "2087:8438",
         "name": "Chat / Context open",
-        "hash": "4ecf23a47658dadf"
+        "hash": "4d6cbe43e107b909"
       },
       "code": [
         {
@@ -1701,12 +1701,12 @@
       "figma": {
         "node": "2178:6011",
         "name": "Chat / Working",
-        "hash": "fb3041e6f17e11ab"
+        "hash": "16f96b9c3020c381"
       },
       "code": [
         {
           "path": "src/layouts/app-layout.tsx",
-          "blob": "0227463de78822d7c89637d97e4b08e22634d571"
+          "blob": "3d52044f6cb27af46e18cdf509777087fce43b28"
         },
         {
           "path": "src/routes/chat-id.tsx",
@@ -1714,7 +1714,7 @@
         },
         {
           "path": "src/components/chat/chat-pane.tsx",
-          "blob": "9e9c06441faf37bbd2dea48cb2aa198e5c600772"
+          "blob": "57a18702a3092ab5e69b7f1a6b4442f119590dfb"
         }
       ]
     },
@@ -1723,12 +1723,12 @@
       "figma": {
         "node": "2178:5891",
         "name": "Chat / Waiting",
-        "hash": "a27a85e411619376"
+        "hash": "51191a4a2f1902a6"
       },
       "code": [
         {
           "path": "src/layouts/app-layout.tsx",
-          "blob": "0227463de78822d7c89637d97e4b08e22634d571"
+          "blob": "3d52044f6cb27af46e18cdf509777087fce43b28"
         },
         {
           "path": "src/routes/chat-id.tsx",
@@ -1736,7 +1736,7 @@
         },
         {
           "path": "src/components/chat/chat-pane.tsx",
-          "blob": "9e9c06441faf37bbd2dea48cb2aa198e5c600772"
+          "blob": "57a18702a3092ab5e69b7f1a6b4442f119590dfb"
         }
       ]
     },
