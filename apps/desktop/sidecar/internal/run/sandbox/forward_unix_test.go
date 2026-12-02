@@ -225,13 +225,15 @@ func TestInitWaitsForTheChildOnTerm(t *testing.T) {
 
 // The forwarder's signals are caught, never ignored: an ignored signal stays
 // ignored across exec, and a shell cannot trap a signal ignored when it
-// started.
+// started. The forwarder catches them with or without a socket, so it is
+// given none: a port from freePort can be taken by a parallel test before the
+// forwarder listens on it.
 func TestTheChildCanTrapTheSignals(t *testing.T) {
 	t.Parallel()
 
 	for _, sig := range []string{"TERM", "INT", "HUP"} {
 		script := `trap 'echo trapped; exit 3' ` + sig + `; kill -` + sig + ` $$; exit 9`
-		code, stdout, stderr := runInit(t, initCmd(forwarding("unused", freePort(t), "/bin/sh", "-c", script)...))
+		code, stdout, stderr := runInit(t, initCmd("--", "/bin/sh", "-c", script))
 		assert.Equal(t, 3, code, sig+": "+stderr)
 		assert.Equal(t, "trapped\n", stdout, sig)
 	}
