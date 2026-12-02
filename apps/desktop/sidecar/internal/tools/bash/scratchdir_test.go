@@ -15,12 +15,17 @@
 package bash
 
 import (
+	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 )
 
 // A scratch directory's Root makes the folder when asked, and says why it could
@@ -38,4 +43,51 @@ func TestAScratchDirectorysRootMakesTheFolder(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, root.Close())
 	assert.DirExists(t, dir.Path())
+}
+
+// A scratch directory os.MkdirTemp refuses is an error, and nothing is made.
+func TestAScratchDirectoryThatCannotBeMadeIsAnError(t *testing.T) {
+	t.Parallel()
+
+	tmpDir := t.TempDir()
+	_, err := newScratchDir(t.Context(), tmpDir, "a/b", nil)
+	require.Error(t, err)
+	assert.Empty(t, scratchDirsIn(t, tmpDir))
+}
+
+// scratchDirsIn names the scratch directories under tmpDir: every entry but
+// the sidecar's lock.
+func scratchDirsIn(t *testing.T, tmpDir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(tmpDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	require.NoError(t, err)
+	var dirs []string
+	for _, e := range entries {
+		if e.IsDir() {
+			dirs = append(dirs, e.Name())
+		}
+	}
+	return dirs
+}
+
+// A deadline error becomes the setup's cause only once the setup's own bound
+// has passed; any other error, or a dependency's deadline while the setup is
+// live, is kept.
+func TestSetupErrNamesTheSetupOnlyOnceItEnded(t *testing.T) {
+	t.Parallel()
+
+	cause := errors.New("the setup ran out")
+	live, cancel := context.WithTimeoutCause(t.Context(), testutil.Timeout, cause)
+	defer cancel()
+	ended, cancelEnded := context.WithTimeoutCause(t.Context(), 0, cause)
+	defer cancelEnded()
+	<-ended.Done()
+	other := errors.New("refused")
+
+	assert.ErrorIs(t, setupErr(live, context.DeadlineExceeded), context.DeadlineExceeded)
+	assert.ErrorIs(t, setupErr(ended, context.DeadlineExceeded), cause)
+	assert.ErrorIs(t, setupErr(ended, other), other)
 }

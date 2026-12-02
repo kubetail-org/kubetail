@@ -15,9 +15,9 @@
 package bash
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -55,8 +55,13 @@ type runDir struct {
 // directory that is not this user's alone (checkPrivate). It holds the
 // sidecar's lock in both before it makes anything in them (holdRunLock), so
 // a sweep never takes the run of a sidecar still running.
-// Its TMPDIR starts with what sandbox.SeedTmpDir copies.
-func newRunDir(runsDir, tmpDir string, pid int) (*runDir, error) {
+// Its TMPDIR starts with what sandbox.SeedTmpDir copies. The folders are made
+// under makeOwned, so a stalled cache holds the run no longer than ctx.
+func newRunDir(ctx context.Context, runsDir, tmpDir string, pid int) (*runDir, error) {
+	return makeOwned(ctx, func() (*runDir, error) { return makeRunDir(ctx, runsDir, tmpDir, pid) }, (*runDir).remove, runDirNotRemoved)
+}
+
+func makeRunDir(ctx context.Context, runsDir, tmpDir string, pid int) (*runDir, error) {
 	runsDir = filepath.Clean(runsDir)
 	if err := checkSocketPath(runsDir); err != nil {
 		return nil, err
@@ -70,7 +75,7 @@ func newRunDir(runsDir, tmpDir string, pid int) (*runDir, error) {
 		return nil, err
 	}
 	for _, dir := range []string{runsDir, tmpDir} {
-		if err := holdRunLock(dir, pid); err != nil {
+		if err := holdRunLock(ctx, dir, pid); err != nil {
 			return nil, err
 		}
 	}
@@ -108,12 +113,12 @@ func (d *runDir) caFile() string { return filepath.Join(d.path, "ca.pem") }
 // resolver is the run's resolv.conf, for a run with the internet.
 func (d *runDir) resolver() string { return filepath.Join(d.path, "resolv.conf") }
 
-// removeLogged is remove at the end of a run, whose failure is the next
-// start's sweep's.
+const runDirNotRemoved = "could not remove a run's directories; the next start sweeps them"
+
+// removeLogged is remove at the end of a run, waiting for it at most
+// removeWait; a failure is the next start's sweep's.
 func (d *runDir) removeLogged() {
-	if err := d.remove(); err != nil {
-		slog.Warn("could not remove a run's directories; the next start sweeps them", "err", err)
-	}
+	removeOwned(removeWait, d.remove, runDirNotRemoved)
 }
 
 // remove removes the run's directory and its TMPDIR.

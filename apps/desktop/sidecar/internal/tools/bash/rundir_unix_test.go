@@ -17,6 +17,7 @@
 package bash
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -43,7 +44,7 @@ func TestARunsDirectoryIsInTheRunsDirectory(t *testing.T) {
 	defer syscall.Umask(old)
 	runs := filepath.Join(shortTemp(t), "runs")
 
-	d, err := newRunDir(runs, t.TempDir(), 1234)
+	d, err := newRunDir(t.Context(), runs, t.TempDir(), 1234)
 	require.NoError(t, err)
 
 	assert.Equal(t, runs, filepath.Dir(d.path))
@@ -64,7 +65,7 @@ func TestARunsTMPDIRIsInTheCacheDirectory(t *testing.T) {
 	defer syscall.Umask(old)
 	tmpDir := filepath.Join(t.TempDir(), "tmp")
 
-	d, err := newRunDir(runsIn(t), tmpDir, 1234)
+	d, err := newRunDir(t.Context(), runsIn(t), tmpDir, 1234)
 	require.NoError(t, err)
 
 	assert.Equal(t, tmpDir, filepath.Dir(d.tmp))
@@ -85,7 +86,7 @@ func TestARunsTMPDIRNeedsItsDirectory(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "file")
 	require.NoError(t, os.WriteFile(file, nil, 0o600))
 
-	_, err := newRunDir(runs, filepath.Join(file, "tmp"), 1)
+	_, err := newRunDir(t.Context(), runs, filepath.Join(file, "tmp"), 1)
 
 	require.Error(t, err)
 	entries, err := os.ReadDir(runs)
@@ -111,13 +112,13 @@ func TestAnUnwritableRunsOrTmpDirMakesNoRun(t *testing.T) {
 			dirs := []string{runsIn(t), t.TempDir()}
 			if c.held {
 				for _, dir := range dirs {
-					require.NoError(t, holdRunLock(dir, 1))
+					require.NoError(t, holdRunLock(t.Context(), dir, 1))
 				}
 			}
 			require.NoError(t, os.Chmod(dirs[locked], 0o500))
 			t.Cleanup(func() { _ = os.Chmod(dirs[locked], 0o700) })
 
-			_, err := newRunDir(dirs[0], dirs[1], 1)
+			_, err := newRunDir(t.Context(), dirs[0], dirs[1], 1)
 
 			require.Error(t, err)
 			for _, dir := range dirs {
@@ -143,7 +144,7 @@ func TestARunsDirectoryNotThisUsersAloneMakesNoRun(t *testing.T) {
 	require.NoError(t, os.Symlink(shortTemp(t), link))
 
 	for _, parent := range []string{open, link} {
-		_, err := newRunDir(filepath.Join(parent, "runs"), t.TempDir(), 1)
+		_, err := newRunDir(t.Context(), filepath.Join(parent, "runs"), t.TempDir(), 1)
 		assert.ErrorContains(t, err, "is not a directory of this user's alone", parent)
 	}
 }
@@ -189,9 +190,9 @@ func TestTheTmpDirIsTheRunsOwn(t *testing.T) {
 	t.Parallel()
 
 	runs, tmpDir := runsIn(t), t.TempDir()
-	a, err := newRunDir(runs, tmpDir, 1)
+	a, err := newRunDir(t.Context(), runs, tmpDir, 1)
 	require.NoError(t, err)
-	b, err := newRunDir(runs, tmpDir, 1)
+	b, err := newRunDir(t.Context(), runs, tmpDir, 1)
 	require.NoError(t, err)
 
 	assert.NotEqual(t, a.tmp, b.tmp)
@@ -210,7 +211,7 @@ func TestAnUnwritableTmpDirIsRemoved(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root removes a read-only directory's entries")
 	}
-	d, err := newRunDir(runsIn(t), t.TempDir(), 1)
+	d, err := newRunDir(t.Context(), runsIn(t), t.TempDir(), 1)
 	require.NoError(t, err)
 	locked := filepath.Join(d.tmp, "locked")
 	require.NoError(t, os.Mkdir(locked, 0o700))
@@ -241,7 +242,7 @@ func TestAGoneSidecarsRunsAreSwept(t *testing.T) {
 	}
 	require.NoError(t, os.WriteFile(filepath.Join(runs, lockName(111)), nil, 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(runs, lockName(444)), nil, 0o600))
-	require.NoError(t, holdRunLock(runs, 222))
+	require.NoError(t, holdRunLock(t.Context(), runs, 222))
 	unreadable := filepath.Join(runs, "777-1")
 	require.NoError(t, os.Mkdir(unreadable, 0o700))
 	require.NoError(t, os.Mkdir(filepath.Join(runs, lockName(777)), 0o700))
@@ -290,7 +291,7 @@ func TestALockASweepRemovesIsTakenAgain(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, syscall.Flock(int(sweep.Fd()), syscall.LOCK_EX))
 	taken := make(chan error, 1)
-	go func() { taken <- holdRunLock(runs, 666) }()
+	go func() { taken <- holdRunLock(t.Context(), runs, 666) }()
 
 	require.NoError(t, os.Remove(path))
 	require.NoError(t, sweep.Close())
@@ -303,14 +304,40 @@ func TestALockASweepRemovesIsTakenAgain(t *testing.T) {
 	assert.False(t, free, "the file at the path is the one held")
 }
 
+// A caller waiting while another holds heldLocks, as one whose flock stalls
+// does, returns when its context ends, so it gives its bounded slot back.
+func TestALockWaiterGivesUpWithItsContext(t *testing.T) {
+	// Holding heldLocks.turn stalls every run's directory in the process, so
+	// this test stays serial.
+	heldLocks.turn <- struct{}{}
+	defer func() { <-heldLocks.turn }()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	waiting := make(chan error, 1)
+	go func() { waiting <- holdRunLock(ctx, shortTemp(t), 778) }()
+	cancel()
+	assert.ErrorIs(t, testutil.Recv(t, waiting, "the waiter's answer"), context.Canceled)
+}
+
+// A caller that has gone by the time the turn is free starts no lock: it
+// answers its context's error, never the error of a flock it began.
+func TestAGoneCallerTakesNoLock(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	missing := filepath.Join(t.TempDir(), "missing")
+	assert.ErrorIs(t, holdRunLock(ctx, missing, 779), context.Canceled)
+}
+
 // A sidecar takes its lock once, so its next run finds the lock held rather
 // than waiting on itself.
 func TestTheLockIsTakenOnce(t *testing.T) {
 	t.Parallel()
 
 	runs := shortTemp(t)
-	require.NoError(t, holdRunLock(runs, 555))
-	require.NoError(t, holdRunLock(runs, 555))
+	require.NoError(t, holdRunLock(t.Context(), runs, 555))
+	require.NoError(t, holdRunLock(t.Context(), runs, 555))
 
 	sweepRunDirs(runs)
 
@@ -327,21 +354,21 @@ func TestALoginShellTmpDirThatCannotBeMadeIsAnError(t *testing.T) {
 	}
 	file := filepath.Join(t.TempDir(), "file")
 	require.NoError(t, os.WriteFile(file, nil, 0o600))
-	_, _, err := TempDir(filepath.Join(file, "tmp"))()
+	_, _, err := TempDir(filepath.Join(file, "tmp"))(t.Context())
 	assert.ErrorIs(t, err, syscall.ENOTDIR, "a folder under a file")
 
 	taken := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(taken, lockName(os.Getpid())), 0o700))
-	_, _, err = TempDir(taken)()
+	_, _, err = TempDir(taken)(t.Context())
 	assert.ErrorIs(t, err, syscall.EISDIR, "a folder where the lock goes")
 
 	shut := t.TempDir()
-	_, cleanup, err := TempDir(shut)()
+	_, cleanup, err := TempDir(shut)(t.Context())
 	require.NoError(t, err)
 	cleanup()
 	require.NoError(t, os.Chmod(shut, 0o500))
 	t.Cleanup(func() { _ = os.Chmod(shut, 0o700) })
-	_, _, err = TempDir(shut)()
+	_, _, err = TempDir(shut)(t.Context())
 	assert.ErrorIs(t, err, os.ErrPermission, "a folder it cannot write, its lock already held")
 }
 
@@ -353,7 +380,7 @@ func TestALoginShellTmpDirThatCannotBeRemovedIsLogged(t *testing.T) {
 		t.Skip("root writes any folder")
 	}
 	tmp := t.TempDir()
-	dir, cleanup, err := TempDir(tmp)()
+	dir, cleanup, err := TempDir(tmp)(t.Context())
 	require.NoError(t, err)
 	require.NoError(t, os.Chmod(tmp, 0o500))
 	t.Cleanup(func() { _ = os.Chmod(tmp, 0o700) })
@@ -414,7 +441,7 @@ func TestATooLongRunsDirCouldNotStart(t *testing.T) {
 		require.NoError(t, os.Mkdir(runs, 0o700))
 	}
 
-	_, err := newRunDir(runs, t.TempDir(), 1)
+	_, err := newRunDir(t.Context(), runs, t.TempDir(), 1)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), runs)
@@ -430,7 +457,7 @@ func TestARunsDirectoryNeedsItsRunsDirectory(t *testing.T) {
 
 	file := filepath.Join(shortTemp(t), "file")
 	require.NoError(t, os.WriteFile(file, nil, 0o600))
-	_, err := newRunDir(filepath.Join(file, "runs"), t.TempDir(), 1)
+	_, err := newRunDir(t.Context(), filepath.Join(file, "runs"), t.TempDir(), 1)
 	assert.Error(t, err)
 }
 
@@ -440,7 +467,7 @@ func TestARunsDirectoryUnderAGoneRunsIsLeft(t *testing.T) {
 	t.Parallel()
 
 	runs := filepath.Join(shortTemp(t), "runs")
-	d, err := newRunDir(runs, t.TempDir(), 1)
+	d, err := newRunDir(t.Context(), runs, t.TempDir(), 1)
 	require.NoError(t, err)
 	require.NoError(t, os.RemoveAll(runs))
 
@@ -481,7 +508,7 @@ func TestTheLoginShellsTempDirIsARuns(t *testing.T) {
 
 	tmp := filepath.Join(t.TempDir(), "tmp")
 
-	dir, cleanup, err := TempDir(tmp)()
+	dir, cleanup, err := TempDir(tmp)(t.Context())
 
 	require.NoError(t, err)
 	assert.Equal(t, tmp, filepath.Dir(dir))

@@ -76,8 +76,11 @@ func bounded[T any](ctx context.Context, f func() (T, error)) (T, error) {
 	}
 }
 
-// Bounded is bounded, for a caller outside the package that reads what a
-// stalled mount can hang: a direct Never or System.
+// Bounded is bounded, for a caller outside the package that touches what a
+// stalled mount can hang: a direct Never or System, the login shell's lookup,
+// a run's scratch folders. Every caller shares one pool: each call left behind
+// holds a thread wherever it comes from, so a pool filled by one kind makes the
+// others wait for a slot until their own deadlines.
 func Bounded[T any](ctx context.Context, f func() (T, error)) (T, error) {
 	return bounded(ctx, f)
 }

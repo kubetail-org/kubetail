@@ -1109,7 +1109,10 @@ func testChatDir(t *testing.T) chatDir {
 	require.NoError(t, os.MkdirAll(chats, 0o700))
 	dir, err := os.MkdirTemp(chats, "c")
 	require.NoError(t, err)
-	return chatDir(filepath.Join(dir, "c1"))
+	// The chat's directory exists before a run, as a call's workspace makes it.
+	c1 := filepath.Join(dir, "c1")
+	require.NoError(t, os.Mkdir(c1, 0o700))
+	return chatDir(c1)
 }
 
 // testRuntime is a runtime holding testChatDir alone.

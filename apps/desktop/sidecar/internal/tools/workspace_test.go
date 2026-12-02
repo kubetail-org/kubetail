@@ -42,6 +42,22 @@ func TestToolHomePathIsBesideTheWorkspace(t *testing.T) {
 	assert.NoDirExists(t, string(dir))
 }
 
+// Opening with create makes the tool home in the chat's directory, but never
+// the chat's directory itself: one its owner removed stays removed.
+func TestOpenToolHomeNeverMakesTheChatsDirectory(t *testing.T) {
+	dir := testChatDir(filepath.Join(t.TempDir(), "c1"))
+
+	_, err := OpenToolHome(dir, true)
+	require.ErrorIs(t, err, fs.ErrNotExist)
+	assert.NoDirExists(t, string(dir))
+
+	require.NoError(t, os.Mkdir(string(dir), 0o700))
+	root, err := OpenToolHome(dir, true)
+	require.NoError(t, err)
+	require.NoError(t, root.Close())
+	assert.DirExists(t, ToolHomePath(dir))
+}
+
 // Opening with create makes the workspace, and the chat's directory above it.
 func TestOpenWorkspaceMakesIt(t *testing.T) {
 	results := testChatDir(filepath.Join(t.TempDir(), "c1"))

@@ -38,7 +38,7 @@ import (
 
 // tempDirIn makes each run's TMPDIR under root, removed by its cleanup.
 func tempDirIn(root string) TempDir {
-	return func() (string, func(), error) {
+	return func(context.Context) (string, func(), error) {
 		dir, err := os.MkdirTemp(root, "1-*")
 		return dir, func() { _ = os.RemoveAll(dir) }, err
 	}

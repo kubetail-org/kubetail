@@ -17,7 +17,6 @@ package bash
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -409,36 +408,16 @@ type probeResult struct {
 // probeRun runs argv once in the sandbox as a Workspace run with no cluster
 // and no network, in a throwaway chat directory removed after it.
 func (t *Tool) probeRun(ctx context.Context, argv []string) probeResult {
-	dir, err := newScratchDir(t.tmpDir, "probe")
-	if err != nil {
-		return probeResult{err: "could not start: " + err.Error()}
-	}
-	defer func() {
-		if err := removeUnder(string(dir)); err != nil {
-			slog.Warn("could not remove a probe's directory; the next start sweeps it", "err", err)
-		}
-	}()
-	if err := makeWorkspace(dir); err != nil { // coverage:ignore the probe's directory was just made, empty and the process's own
-		return probeResult{err: "could not start: " + err.Error()}
-	}
 	// No cluster, no chat and no network: the folders granted always are all
 	// the session holds.
-	rt := tools.Runtime{Session: session.Session{Folders: t.alwaysFolders}, Dir: dir}
-	workspace := tools.WorkspacePath(dir)
-	// The run's build reads the disk as runProbe's PATH build does, and
-	// abandons the read only when its context ends, so it gets the same bound.
-	setup, cancel := context.WithTimeoutCause(ctx, t.probe.buildTimeout, errDiskTimeout)
-	sandboxed, err := t.sandboxedRunFor(setup, t.sandboxer, rt, workspace, false, session.NoNetwork)
-	// Read before the cancel, which sets a cause of its own; a failure of the
-	// build's own keeps its error.
-	if errors.Is(err, context.DeadlineExceeded) {
-		err = context.Cause(setup)
-	}
-	cancel()
+	rt := tools.Runtime{Session: session.Session{Folders: t.alwaysFolders}}
+	// The setup reads the disk as runProbe's PATH build does, so it gets the
+	// same bound.
+	sandboxed, workspace, end, err := t.scratchRun(ctx, "probe", t.probe.buildTimeout, errDiskTimeout, rt, session.NoNetwork)
 	if err != nil {
 		return probeResult{err: "could not start: " + err.Error()}
 	}
-	defer sandboxed.end()
+	defer end()
 	res := run(ctx, spec{
 		sandboxedRun: sandboxed, shell: argv[0], args: argv[1:], dir: workspace,
 		capture: probeCapture, timeout: probeTimeout, killGrace: killGrace, pipeGrace: pipeGrace,
