@@ -32,7 +32,7 @@ LDFLAGS := -ldflags="-s -w -X 'github.com/kubetail-org/kubetail/cli/cmd.version=
 	build-desktop-bwrap build-desktop-pasta \
 	build-desktop-embedded-sources generate-desktop-prompts generate-desktop-icons \
 	test-desktop-livecache test-desktop-liveswitch status-desktop-design record-desktop-design \
-	clean-desktop-data clean-desktop-window uninstall-desktop \
+	clean-desktop-data uninstall-desktop \
 	lint-e2e test-e2e \
 	lint-repo lint-repo-sh lint-repo-md lint-repo-yaml lint-repo-toolchains lint-repo-digests test-repo \
 	lint-tools vet-tools test-tools
@@ -456,14 +456,8 @@ record-desktop-design: ## Record the desktop design entries in IDS as in sync: t
 	cd tools && go run ./designsync record $(IDS)
 
 # Apart from clean, so clearing build outputs never deletes a developer's chats.
-# It does not check for a running dev app: quit them first.
-CLEAN_DEV_DATA = go -C $(DESKTOP_DIR)/sidecar run ./scripts/clean-dev-data.go $(if $(filter 1,$(ALL)),-all)
-
 clean-desktop-data: ## Delete this worktree's desktop dev profile's data, cache, config and state directories (ALL=1: every dev profile); quit the dev apps first
-	$(CLEAN_DEV_DATA)
-
-clean-desktop-window: ## Delete this worktree's desktop dev profile's saved window frame (ALL=1 as for clean-desktop-data)
-	$(CLEAN_DEV_DATA) -window-state
+	go -C $(DESKTOP_DIR)/sidecar run ./scripts/clean-dev-data.go $(if $(filter 1,$(ALL)),-all)
 
 # For testing a first run, an install or an upgrade of a release build. It
 # lists what it deletes and asks first; YES=1 skips the question.
