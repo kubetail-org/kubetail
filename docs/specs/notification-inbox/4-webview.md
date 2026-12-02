@@ -1,8 +1,23 @@
 # Step 4: the webview
 
-Status: Planned
+Status: In progress
 
-Needs: step 3.
+Needs: step 3 (#1933). It left this surface, which this step's documents read:
+
+- `notificationCollectionWatch` sends `NotificationCollectionWatchFrame { type, notification }`
+  in no promised order, so the webview sorts it. Each `Notification` has `id`, `category`,
+  `eventType`, `severity`, `title`, `body`, `destination`, `occurredAt`, `createdAt` and
+  `readAt`.
+- `destination` is the union `NotificationDestination`. Its one member is
+  `NotificationIncidentDestination { incidentID }`, and a null is a notification with its details
+  alone.
+- `notificationSettingsStateWatch` sends `NotificationSettings { osEnabled, retentionDays }`.
+- `notificationMarkRead(id)` returns the `Notification`, and is refused
+  `KUBETAIL_RECORD_NOT_FOUND` for an unknown id. `notificationMarkAllRead` returns the count.
+- `notificationOSEnabledSet(enabled)` and `notificationRetentionDaysSet(days)` each return the
+  settings. Days outside 1 to 365 are refused `KUBETAIL_VALIDATION_ERROR`, and a lowered
+  retention deletes what it now excludes at once.
+- `make generate-desktop` writes `src/gql/` from the documents this step adds.
 
 ## Goal
 
