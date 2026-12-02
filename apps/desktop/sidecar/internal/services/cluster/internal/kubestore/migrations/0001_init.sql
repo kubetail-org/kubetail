@@ -104,6 +104,15 @@ CREATE TABLE kind_cookies (
 -- fact carries none. Times are milliseconds. KubeQuery's objects view shows them. NULL for a kind
 -- with no reader, and for an object with no status yet.
 --
+-- status_held_until is when a crash loop's hold on a Pod ends (crashloop.go), by the cache's
+-- clock: the pod reads failing whatever its reason until a write shows no loop or the janitor
+-- ends the hold at this time. NULL for no hold, and for a hold with no deadline.
+--
+-- status_loop_first_seen_at is the first sight of the crash loop a Pod is in, or last left, and
+-- status_loop_left_at the cache's clock when it left it, NULL while it is in it. A loop seen
+-- again within ten minutes of leaving takes its first sight back. Both NULL for a pod that has
+-- shown no loop.
+--
 -- owner_uid is the object's controller owner, from its own metadata.ownerReferences, NULL for
 -- none, and deleted_objects keeps it when the object goes.
 --
@@ -120,31 +129,34 @@ CREATE TABLE kind_cookies (
 -- and raw_json sitting in overflow pages the identity read never touches is what
 -- keeps the objects watch's per-ping read cheap.
 CREATE TABLE objects (
-    uid              TEXT PRIMARY KEY,
-    api_version      TEXT NOT NULL,
-    kind             TEXT NOT NULL,
-    namespace        TEXT NOT NULL DEFAULT '',
-    name             TEXT NOT NULL,
-    resource_version TEXT NOT NULL,
-    generation       INTEGER NOT NULL DEFAULT 0,
-    created_at       INTEGER NOT NULL,
-    updated_at       INTEGER NOT NULL,
-    write_seq        INTEGER NOT NULL,
-    changed_at       INTEGER NOT NULL,
-    writer_version   INTEGER NOT NULL DEFAULT 0,
-    body_hash        BLOB,
-    phase            TEXT,
-    ready_count      INTEGER,
-    total_count      INTEGER,
-    restart_count    INTEGER,
-    node_name        TEXT,
-    owner_uid        TEXT,
-    spec_hash        BLOB,
-    status_reason     TEXT,
-    status_verdict      TEXT,
-    status_first_seen_at INTEGER,
-    status_cluster_at INTEGER,
-    raw_json         BLOB NOT NULL
+    uid                       TEXT PRIMARY KEY,
+    api_version               TEXT NOT NULL,
+    kind                      TEXT NOT NULL,
+    namespace                 TEXT NOT NULL DEFAULT '',
+    name                      TEXT NOT NULL,
+    resource_version          TEXT NOT NULL,
+    generation                INTEGER NOT NULL DEFAULT 0,
+    created_at                INTEGER NOT NULL,
+    updated_at                INTEGER NOT NULL,
+    write_seq                 INTEGER NOT NULL,
+    changed_at                INTEGER NOT NULL,
+    writer_version            INTEGER NOT NULL DEFAULT 0,
+    body_hash                 BLOB,
+    phase                     TEXT,
+    ready_count               INTEGER,
+    total_count               INTEGER,
+    restart_count             INTEGER,
+    node_name                 TEXT,
+    owner_uid                 TEXT,
+    spec_hash                 BLOB,
+    status_reason             TEXT,
+    status_verdict            TEXT,
+    status_first_seen_at      INTEGER,
+    status_cluster_at         INTEGER,
+    status_held_until         INTEGER,
+    status_loop_first_seen_at INTEGER,
+    status_loop_left_at       INTEGER,
+    raw_json                  BLOB NOT NULL
 ) STRICT;
 CREATE INDEX objects_kind_ns_name   ON objects(api_version, kind, namespace, name);
 CREATE INDEX objects_kind_node_name ON objects(api_version, kind, node_name);
@@ -157,6 +169,8 @@ CREATE INDEX objects_kind_seq       ON objects(api_version, kind, write_seq);
 -- The dashboard overview's pod counts, off the index alone, and its problem pods.
 CREATE INDEX objects_kind_verdict      ON objects(api_version, kind, status_verdict, namespace, status_first_seen_at, phase)
     WHERE status_verdict IS NOT NULL;
+-- The janitor's read of the holds it ends, and of the next one to end.
+CREATE INDEX objects_held_until        ON objects(status_held_until) WHERE status_held_until IS NOT NULL;
 
 -- owner_refs: the ownership graph (Deployment → ReplicaSet → Pod, Job → Pod,
 -- CRD → CRD), extracted from metadata.ownerReferences so a JOIN replaces JSON

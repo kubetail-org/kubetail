@@ -31,7 +31,7 @@ import (
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed cache has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "eb403d6b1a6fe7aecf75093b186b5ff058c5ad04eb36aeab4e3d5b66c3acd6ad",
+	"0001_init.sql": "df7a8fb41218f41df52592a4b324f3c5662d08794cd4160cf757481df70bb82a",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {
@@ -235,6 +235,20 @@ func TestTheNamespacedKindCountsAreServedByIndexes(t *testing.T) {
 	assert.Contains(t, plan, "objects_ns_kind")
 	assert.NotContains(t, plan, "SCAN e")
 	assert.NotContains(t, plan, "SCAN o")
+}
+
+// The janitor asks for the next hold after nearly every commit, so each of its reads is a
+// range of the holds' index, never the table.
+func TestTheCrashLoopHoldReadsAreServedByTheirIndex(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+
+	assert.Contains(t, queryPlan(t, s, statements[stmtSelectEarliestCrashLoopHold].Text),
+		"USING COVERING INDEX objects_held_until")
+	ended := queryPlan(t, s, statements[stmtSelectEndedCrashLoopHolds].Text, 0, 1)
+	assert.Contains(t, ended, "USING INDEX objects_held_until")
+	assert.NotContains(t, ended, "TEMP B-TREE", "the index's order is the batch's")
 }
 
 // A watch resumes from its cursor on every write ping, so each read of the deletes log is a

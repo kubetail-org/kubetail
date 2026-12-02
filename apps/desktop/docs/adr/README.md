@@ -242,3 +242,4 @@ What differs here:
 | 2026-12-01 | [Name a model provider ModelProvider where it is saved or on the wire](2026-12-01-name-a-model-provider-modelprovider-where-it-is-saved-or-on-the-wire.md) | cross-cutting | Accepted |
 | 2026-12-01 | [Drop the server UID from memories](2026-12-01-drop-the-server-uid-from-memories.md) | sidecar | Accepted |
 | 2026-12-02 | [Each worktree runs its dev build under its own profile](2026-12-02-each-worktree-runs-its-dev-build-under-its-own-profile.md) | cross-cutting | Accepted |
+| 2026-12-02 | [Hold a crash-looping pod failing through its retries](2026-12-02-hold-a-crash-looping-pod-failing-through-its-retries.md) | sidecar | Accepted |

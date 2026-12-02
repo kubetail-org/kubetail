@@ -141,6 +141,9 @@ type file struct {
 	// clearBatch and pruneBatch are how many objects one transaction of a kind's clear and of a
 	// relist's prune takes: clearBatchSize and pruneBatchSize, or less in a test.
 	clearBatch, pruneBatch int
+	// holdBatch is how many ended crash loop holds one transaction releases: holdBatchSize, or
+	// less in a test.
+	holdBatch int
 	// afterBatch is a seam for a test: it runs after each transaction of a clear or a prune
 	// commits, with how long the transaction held the writer, from taking it to the commit.
 	// Nil in production.
@@ -150,6 +153,9 @@ type file struct {
 	// now is the wall clock in millis; a seam so a test can freeze it. Reads go through
 	// stamp, never here.
 	now func() int64
+	// after is time.After; a seam so a test can fire the janitor's timer for the next crash
+	// loop hold.
+	after func(time.Duration) <-chan time.Time
 	// clockMu guards lastStamp, which forces the write stamps strictly upward.
 	clockMu   sync.Mutex
 	lastStamp int64
@@ -317,8 +323,10 @@ func newFile(
 		vacuumPages:     vacuumPagesPerSweep,
 		clearBatch:      clearBatchSize,
 		pruneBatch:      pruneBatchSize,
+		holdBatch:       holdBatchSize,
 		closeBudget:     closeBudget,
 		now:             func() int64 { return time.Now().UnixMilli() },
+		after:           time.After,
 	}
 }
 

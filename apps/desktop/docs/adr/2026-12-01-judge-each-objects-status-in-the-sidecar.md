@@ -3,6 +3,7 @@ title: Judge each object's status in the sidecar, with one set of verdicts for e
 date: 2026-12-01
 scope: cross-cutting
 status: Accepted
+amended_by: [Hold a crash-looping pod failing through its retries](2026-12-02-hold-a-crash-looping-pod-failing-through-its-retries.md)
 ---
 
 # Judge each object's status in the sidecar, with one set of verdicts for every kind

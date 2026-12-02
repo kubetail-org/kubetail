@@ -38,6 +38,12 @@ const (
 	// A spec change: the stored body to diff against, read on the writer, and the row.
 	stmtStoredBodyOfChangedSpec
 	stmtRecordSpecChange
+	// A crash-looping pod's hold (crashloop.go): when the next one ends, and the janitor's
+	// release of the holds that ended.
+	stmtSelectEarliestCrashLoopHold
+	stmtSelectEndedCrashLoopHolds
+	stmtSelectEndedCrashLoopHoldOf
+	stmtReleaseCrashLoopHold
 	stmtDeleteObject
 	stmtSweepObjects
 	// What a deleted object leaves, one id per delete path, each off the path's own
@@ -177,10 +183,13 @@ var statements = []sqlstmt.Statement{
 			resource_version, generation, created_at, updated_at, raw_json,
 			phase, ready_count, total_count, restart_count, node_name, write_seq, changed_at,
 			writer_version, body_hash, owner_uid, spec_hash,
-			status_reason, status_verdict, status_first_seen_at, status_cluster_at
-		-- An object with a verdict, ?23, is first seen at this write's clock, ?17.
+			status_reason, status_verdict, status_first_seen_at, status_cluster_at, status_held_until,
+			status_loop_first_seen_at
+		-- An object with a verdict, ?23, is first seen at this write's clock, ?17, and so is a
+		-- crash loop the write shows, ?26 (crashloop.go).
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-		          CASE WHEN ?23 IS NOT NULL THEN ?17 END, ?)
+		          CASE WHEN ?23 IS NOT NULL THEN ?17 END, ?, ?,
+		          CASE WHEN ?26 THEN ?17 END)
 		ON CONFLICT(uid) DO UPDATE SET
 			api_version=excluded.api_version,
 			kind=excluded.kind,
@@ -231,10 +240,31 @@ var statements = []sqlstmt.Statement{
 			-- The first sight follows the verdict, never the reason: a failing pod's reason can
 			-- flip between Error and CrashLoopBackOff every few minutes. It is the cache's
 			-- clock alone; the cluster's own time on the reading is status_cluster_at.
-			status_first_seen_at=CASE WHEN excluded.status_verdict IS objects.status_verdict
-			  THEN COALESCE(objects.status_first_seen_at, excluded.status_first_seen_at)
+			--
+			-- A crash loop the write shows, ?26, is the one remembered while the pod is in it
+			-- or less than ?27 since it left it, and takes that loop's first sight back.
+			-- Otherwise it starts a loop at the first sight the verdict gives, which
+			-- status_loop_first_seen_at repeats. A write that shows none leaves the loop.
+			status_first_seen_at=CASE
+			  WHEN ?26 AND objects.status_loop_first_seen_at IS NOT NULL
+			       AND (objects.status_loop_left_at IS NULL OR ?17 - objects.status_loop_left_at < ?27)
+			    THEN objects.status_loop_first_seen_at
+			  WHEN excluded.status_verdict IS objects.status_verdict
+			    THEN COALESCE(objects.status_first_seen_at, excluded.status_first_seen_at)
 			  ELSE excluded.status_first_seen_at END,
-			status_cluster_at=excluded.status_cluster_at`),
+			status_loop_first_seen_at=CASE
+			  WHEN NOT ?26 OR (objects.status_loop_first_seen_at IS NOT NULL
+			       AND (objects.status_loop_left_at IS NULL OR ?17 - objects.status_loop_left_at < ?27))
+			    THEN objects.status_loop_first_seen_at
+			  WHEN excluded.status_verdict IS objects.status_verdict
+			    THEN COALESCE(objects.status_first_seen_at, excluded.status_first_seen_at)
+			  ELSE excluded.status_first_seen_at END,
+			status_loop_left_at=CASE
+			  WHEN ?26 THEN NULL
+			  WHEN objects.status_loop_first_seen_at IS NOT NULL THEN COALESCE(objects.status_loop_left_at, ?17)
+			  END,
+			status_cluster_at=excluded.status_cluster_at,
+			status_held_until=excluded.status_held_until`),
 
 	// The body is compared, not the resourceVersion: a CRD's conversion or defaults can
 	// change what the server returns while the version stays.
@@ -312,6 +342,31 @@ var statements = []sqlstmt.Statement{
 	stmtRecordSpecChange: sqlstmt.OnWriter(`
 		INSERT INTO spec_changes (object_uid, seq, at, relisted, changes, truncated, resource_version)
 		VALUES (?, ?, ?, ?, ?, ?, ?)`),
+
+	// When the next hold ends, NULL for none. The predicate is the partial index's, which
+	// SQLite uses only when the statement repeats it.
+	stmtSelectEarliestCrashLoopHold: sqlstmt.OnReader(`
+		SELECT min(status_held_until) FROM objects WHERE status_held_until IS NOT NULL`),
+	// The ?2 holds that ended first by ?1, each with its pod's reason and body. On the writer,
+	// though a read: it picks the pods the same transaction releases.
+	stmtSelectEndedCrashLoopHolds: sqlstmt.OnWriter(`
+		SELECT uid, COALESCE(status_reason, ''), raw_json FROM objects
+		WHERE status_held_until <= ?1 ORDER BY status_held_until LIMIT ?2`),
+	// Pod ?1's hold if it ended by ?2, for the write about to replace the row.
+	stmtSelectEndedCrashLoopHoldOf: sqlstmt.OnWriter(`
+		SELECT COALESCE(status_reason, ''), raw_json FROM objects WHERE uid = ?1 AND status_held_until <= ?2`),
+	// ?2 the verdict and ?5 the cluster's time the pod's body gives with no hold. ?3 is the
+	// first sight a new verdict takes, ?4 the write position a new verdict or time takes. The
+	// pod left its loop when the hold ended, however late the release.
+	stmtReleaseCrashLoopHold: sqlstmt.OnWriter(`
+		UPDATE objects SET
+		  status_held_until = NULL,
+		  status_loop_left_at = min(?3, status_held_until),
+		  status_verdict = ?2,
+		  status_first_seen_at = CASE WHEN status_verdict IS ?2 THEN status_first_seen_at ELSE ?3 END,
+		  write_seq = CASE WHEN status_verdict IS ?2 AND status_cluster_at IS ?5 THEN write_seq ELSE ?4 END,
+		  status_cluster_at = ?5
+		WHERE uid = ?1`),
 
 	stmtDeleteObject: sqlstmt.OnWriter(`DELETE FROM objects WHERE uid=?`),
 

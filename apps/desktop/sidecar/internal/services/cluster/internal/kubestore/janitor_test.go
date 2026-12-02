@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -958,6 +959,128 @@ func addPhaseRow(t *testing.T, s *Store, uid string, seq, at int64, phase string
 		`INSERT INTO phase_history (object_uid, seq, at, phase) VALUES (?, ?, ?, ?)`,
 		uid, seq, at, phase)
 	require.NoError(t, err)
+}
+
+// A recovered pod with no probe writes nothing more, so the janitor's timer is what ends its
+// hold: nothing else wakes it here, and its tick is an hour off.
+func TestTheJanitorsTimerReleasesAPodThatWritesNothingMore(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	f := openFileOf(t, s)
+	var now atomic.Int64
+	now.Store(time.Now().UnixMilli())
+	f.now = now.Load
+	// Buffered, so a janitor that no longer reads it fails the receive below, not this send.
+	armed, fire := make(chan time.Duration, 1), make(chan time.Time, 1)
+	f.after = func(d time.Duration) <-chan time.Time {
+		armed <- d
+		return fire
+	}
+	// A retry a minute short of its span, its last run a minute before it.
+	kubeTime := func(ms int64) string { return time.UnixMilli(ms).UTC().Format(time.RFC3339Nano) }
+	started := now.Load() - (backOffResetAfter - time.Minute).Milliseconds()
+	retry := running(true, 2)
+	retry["state"] = map[string]any{"running": map[string]any{"startedAt": kubeTime(started)}}
+	retry["lastState"] = map[string]any{"terminated": map[string]any{
+		"reason": "Error", "exitCode": int64(1), "startedAt": kubeTime(started - 60_000), "finishedAt": kubeTime(started - 30_000),
+	}}
+	applyAll(t, s, podKind, readyPod(podWithStatuses("p", "1", ctr{name: "app", status: retry})))
+	// The write's wake is taken here, so only the timer can wake the janitor below.
+	select {
+	case <-f.janitorWakeups:
+	default:
+	}
+
+	sub, err := s.ListenForChanges(podsKey)
+	require.NoError(t, err)
+	defer sub.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runJanitor(ctx, f, Retention{Interval: time.Hour})
+	}()
+	defer func() { cancel(); <-done }()
+
+	select {
+	case d := <-armed:
+		assert.Equal(t, time.Minute, d)
+	case <-time.After(testutil.Timeout):
+		require.FailNow(t, "the janitor armed no timer")
+	}
+	require.Equal(t, [][]any{{verdictFailing}}, rowsOf(t, s, `SELECT status_verdict FROM objects`))
+
+	now.Add(time.Minute.Milliseconds())
+	fire <- time.Time{}
+
+	assert.Equal(t, podsKey, recvKey(t, sub))
+	assert.Equal(t, [][]any{{verdictOK}}, rowsOf(t, s, `SELECT status_verdict FROM objects`))
+}
+
+// The timer counts from when it is armed, so a deadline that passes while the janitor reads
+// the holds fires at once.
+func TestTheJanitorsTimerCountsFromWhenItIsArmed(t *testing.T) {
+	t.Parallel()
+
+	c := heldLoop(t)
+	f := openFileOf(t, c.s)
+	// The first read of the clock is before the deadline, every later one past it.
+	reads := 0
+	f.now = func() int64 {
+		reads++
+		if reads == 1 {
+			return at(10.5)
+		}
+		return at(12)
+	}
+	var armed []time.Duration
+	f.after = func(d time.Duration) <-chan time.Time {
+		armed = append(armed, d)
+		return nil
+	}
+
+	holdTimer(context.Background(), f)
+
+	require.Len(t, armed, 1)
+	assert.LessOrEqual(t, armed[0], time.Duration(0))
+}
+
+// A cache reopened with a hold ended releases it before the trims, which can take long on a
+// history long unswept.
+func TestTheJanitorReleasesEndedHoldsBeforeItTrims(t *testing.T) {
+	t.Parallel()
+
+	c := heldLoop(t)
+	f := openFileOf(t, c.s)
+	for seq, name := range []string{"app", "app", "app", "app"} {
+		addContainerRow(t, c.s, "uid-1", name, int64(seq+1))
+	}
+	c.now = at(12)
+	historyAtRelease := make(chan int64, 1)
+	f.afterBatch = func(time.Duration) {
+		var n int64
+		_ = db(t, c.s).QueryRow(`SELECT COUNT(*) FROM container_status_history WHERE pod_uid = 'uid-1'`).Scan(&n)
+		select {
+		case historyAtRelease <- n:
+		default: // the first batch's count is the one the test reads
+		}
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runJanitor(ctx, f, Retention{HistoryMaxRows: 2, Interval: time.Hour})
+	}()
+	defer func() { cancel(); <-done }()
+
+	select {
+	case n := <-historyAtRelease:
+		assert.Equal(t, int64(4), n, "the trims waited for the release")
+	case <-time.After(testutil.Timeout):
+		require.FailNow(t, "the janitor released nothing")
+	}
 }
 
 // addConditionRow appends one row to the history of uid's condition conditionType at seq.

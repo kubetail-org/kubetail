@@ -75,6 +75,8 @@ type objectRow struct {
 	// objectStatus is the status as the dashboard draws it (objectstatus.go), empty for a
 	// kind with none.
 	objectStatus objectStatus
+	// crashLoop is what a Pod body shows of a crash loop (crashloop.go).
+	crashLoop crashLoopReading
 }
 
 type ownerRef struct {
@@ -144,6 +146,9 @@ func projectObject(u *unstructured.Unstructured, fingerprinter *Fingerprinter) (
 	// The status is text a reader sees, so it is read off the sanitized copy, as the side
 	// tables are: a redaction that reaches a field a reader uses changes that kind's status.
 	row.objectStatus = readObjectStatus(sanitized, row.Conditions)
+	if row.Pod {
+		row.crashLoop = readCrashLoop(sanitized.Object)
+	}
 	if row.conditionsJSON, err = rowsJSON(row.Conditions); err != nil { // coverage:ignore plain values always marshal
 		return objectRow{}, fmt.Errorf("%w: %w", errUnprojectable, err)
 	}
@@ -307,6 +312,21 @@ func isEmptyValue(v any) bool {
 	return false
 }
 
+// touchUnchangedObject moves the stamp of an object whose body the cache holds, and says
+// whether it did. A relist rewrites every object, and most come back unchanged.
+func touchUnchangedObject(ctx context.Context, st stmts, k Kind, row objectRow, stamp writeStamp) (bool, error) {
+	touched, err := st.Exec(ctx, stmtTouchUnchangedObject,
+		row.UID, stamp.at, row.bodyHash, k.APIVersion, k.Kind, writerVersion)
+	if err != nil {
+		return false, err
+	}
+	n, err := touched.RowsAffected()
+	if err != nil { // coverage:ignore SQLite always counts the rows an UPDATE changed
+		return false, err
+	}
+	return n == 1, nil
+}
+
 // insertObjectRow upserts one object and rewrites its edges — the chokepoint both the
 // watch-delta and relist-page paths route through.
 //
@@ -314,19 +334,20 @@ func isEmptyValue(v any) bool {
 // ownerReference must lose the row too. Both tables are uid-keyed, so it is a point
 // lookup.
 func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp writeStamp) error {
-	// A relist rewrites every object, and most come back as the body the cache holds: only
-	// the stamp the prune reads moves.
-	touched, err := st.Exec(ctx, stmtTouchUnchangedObject,
-		row.UID, stamp.at, row.bodyHash, k.APIVersion, k.Kind, writerVersion)
-	if err != nil {
-		return err
+	var hold loopHold
+	if row.Pod {
+		if err := releaseEndedHold(ctx, st, row.UID, stamp); err != nil {
+			return err
+		}
+		hold = row.crashLoop.holdAt(stamp.wall)
 	}
-	n, err := touched.RowsAffected()
-	if err != nil { // coverage:ignore SQLite always counts the rows an UPDATE changed
-		return err
-	}
-	if n == 1 {
-		return nil
+	// A pod its body holds takes the whole write, unchanged body or not: a release, by this
+	// write or the janitor, may have ended a hold the body still warrants.
+	if !hold.Looping {
+		touched, err := touchUnchangedObject(ctx, st, k, row, stamp)
+		if err != nil || touched {
+			return err
+		}
 	}
 
 	if err := reviveObject(ctx, st, row.UID); err != nil {
@@ -341,6 +362,7 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 	if err := recordHistory(ctx, st, row, stamp); err != nil {
 		return err
 	}
+	row.objectStatus = holdStatus(row.objectStatus, hold)
 	rawJSON, err := compressRaw(row.RawJSON)
 	if err != nil { // coverage:ignore zlib into a bytes.Buffer cannot fail
 		return err
@@ -352,6 +374,7 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 		row.status.Restart, nullIfEmpty(row.status.NodeName), stamp.seq, stamp.wall,
 		writerVersion, row.bodyHash, nullIfEmpty(row.OwnerUID), row.specHash,
 		nullIfEmpty(row.objectStatus.Reason), nullIfEmpty(row.objectStatus.Verdict), nullableInt64(row.objectStatus.ClusterAt),
+		nullableInt64(hold.Until), hold.Looping, backOffResetAfter.Milliseconds(),
 	)
 	if err != nil {
 		return err
