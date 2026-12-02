@@ -233,11 +233,17 @@ func TestAQuietWatchIsReopenedFromItsCookieAndStaysWatching(t *testing.T) {
 	syncKind(t, svc, 1, podKind)
 	stream.opened.Await(t, "the watch to open")
 	cluster.listed.Drain()
-	watching := awaitKindState(t, svc, 1, podKind, "the watch to read Watching", func(state KindState) bool {
-		return state.Reason == ReasonWatching
-	})
 
 	// Nothing ever arrives: a collection with nothing to say, and no bookmarks to say it with.
+	// An open slower than the window reads Resuming, and on a loaded machine one may be, so
+	// the reopen is held until it says so. A stream that had read Stale would say nothing.
+	// Deferred as well as released below: a held open holds the fake cluster's lock.
+	release := stream.hold()
+	defer release()
+	awaitKindState(t, svc, 1, podKind, "the reopen to say it is resuming, not stale", func(state KindState) bool {
+		return state.Reason == ReasonResuming
+	})
+	release()
 	stream.opened.Await(t, "the quiet watch to be reopened")
 	_, relisted := cluster.listed.TryAwait()
 	assert.False(t, relisted, "the reopen resumes from the cookie rather than listing again")
@@ -246,7 +252,6 @@ func TestAQuietWatchIsReopenedFromItsCookieAndStaysWatching(t *testing.T) {
 	state := awaitKindState(t, svc, 1, podKind, "the reopen to prove the stream live", func(state KindState) bool {
 		return state.Reason == ReasonWatching && !state.LastLiveAt.IsZero()
 	})
-	assert.Equal(t, watching.SinceAt, state.SinceAt, "a stream with no bookmark never read Stale")
 	assert.Zero(t, state.Restarts, "and the reopen is not the stream going down")
 }
 
