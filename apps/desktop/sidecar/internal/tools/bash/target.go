@@ -63,7 +63,7 @@ func (t *Tool) target(ctx context.Context, id apimeta.ClusterID, serverUID strin
 	if rec.Status.Server.UID != nil {
 		uid = *rec.Status.Server.UID
 	}
-	cacheDir, err := makeKubectlCache(t.kubectlDir, id, uid)
+	cacheDir, err := makeKubectlCache(ctx, t.kubectlDir, id, uid)
 	if err != nil {
 		return target{}, err
 	}

@@ -1330,6 +1330,18 @@ func TestNoPromptNamesTheFlag(t *testing.T) {
 	}
 }
 
+// A caller whose context has ended gets its error, and no workspace is made.
+func TestAnEndedCallerMakesNoWorkspace(t *testing.T) {
+	t.Parallel()
+
+	rt := testRuntime(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err := makeWorkspaceBounded(ctx, rt.Dir)
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.NoDirExists(t, tools.WorkspacePath(rt.Dir))
+}
+
 // Both variants say what the workspace is for.
 func TestThePromptNamesTheWorkspace(t *testing.T) {
 	t.Parallel()

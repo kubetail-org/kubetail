@@ -36,7 +36,7 @@ func (t *Tool) runTask(ctx context.Context, rt tools.Runtime, in input, a tools.
 	if err != nil {
 		return `{"error":"bad-input"}`, true
 	}
-	if err := makeWorkspace(rt.Dir); err != nil {
+	if err := makeWorkspaceBounded(ctx, rt.Dir); err != nil {
 		return "could not start: " + safe.String(err.Error()), true
 	}
 	if err := t.checkDir(ctx, cwd); err != nil {

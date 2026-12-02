@@ -658,6 +658,17 @@ func makeWorkspace(dir tools.ChatDir) error {
 	return root.Close()
 }
 
+// makeWorkspaceBounded is makeWorkspace under sandbox.Bounded: the data
+// directory can be a mount that stalls. A caller whose ctx ends returns ctx's
+// error. A call left stalled is not cleaned up: one that ends after the chat's
+// removal brings its directory back, which the next start's sweep removes.
+// makeScratchDir calls makeWorkspace itself: it
+// already holds makeOwned's slot, and would wait for a second.
+func makeWorkspaceBounded(ctx context.Context, dir tools.ChatDir) error {
+	_, err := sandbox.Bounded(ctx, func() (struct{}, error) { return struct{}{}, makeWorkspace(dir) })
+	return err
+}
+
 // UserEnv is the user's variables for a command of a chat on cluster, on its
 // side of the sandbox, NAME=value (envvars.Service.For).
 type UserEnv func(ctx context.Context, cluster apimeta.ClusterID, sandboxed bool) ([]string, error)
@@ -747,7 +758,7 @@ func (t *Tool) runCall(ctx context.Context, in input, rt tools.Runtime, a tools.
 	if err != nil {
 		return badInput, true
 	}
-	if err := makeWorkspace(dir); err != nil {
+	if err := makeWorkspaceBounded(ctx, dir); err != nil {
 		return resultText(result{Error: err.Error()}, in.Timeout, nil, unconfined), true
 	}
 	// Checked here, not at the approval, since the user can take minutes to

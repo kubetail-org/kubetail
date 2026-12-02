@@ -32,6 +32,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/rootdir"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
 )
 
@@ -41,8 +42,12 @@ const unknownServer = "unknown"
 // makeKubectlCache makes <cluster id>/<server> under dir and answers its path.
 // Each level is made through a root on the one above it, so a link a command
 // swaps in at any level is refused. dir is opened on each call: the OS or the
-// user may clear the cache directory while Kubetail runs.
-func makeKubectlCache(dir string, id apimeta.ClusterID, uid string) (string, error) {
+// user may clear the cache directory while Kubetail runs. The cache can be a
+// mount that stalls, so it is made under sandbox.Bounded: a caller whose ctx
+// ends returns ctx's error. The cache is kept across runs, so a call left
+// stalled is not cleaned up: what it makes for a cluster deleted meanwhile, the
+// next start's sweep removes.
+func makeKubectlCache(ctx context.Context, dir string, id apimeta.ClusterID, uid string) (string, error) {
 	// The id names a directory, so one that is not a plain name would reach
 	// another than the cluster's.
 	name := string(id)
@@ -50,21 +55,23 @@ func makeKubectlCache(dir string, id apimeta.ClusterID, uid string) (string, err
 		return "", fmt.Errorf("the kubectl cache of cluster %q: not a plain name", id)
 	}
 	key := serverKey(uid)
-	root, err := rootdir.MakeRoot(dir)
-	if err != nil {
-		return "", fmt.Errorf("open the kubectl cache: %w", err)
-	}
-	defer root.Close()
-	cluster, err := rootdir.Open(root, name, true)
-	if err != nil {
-		return "", err
-	}
-	defer cluster.Close()
-	server, err := rootdir.Open(cluster, key, true)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, name, key), server.Close()
+	return sandbox.Bounded(ctx, func() (string, error) {
+		root, err := rootdir.MakeRoot(dir)
+		if err != nil {
+			return "", fmt.Errorf("open the kubectl cache: %w", err)
+		}
+		defer root.Close()
+		cluster, err := rootdir.Open(root, name, true)
+		if err != nil {
+			return "", err
+		}
+		defer cluster.Close()
+		server, err := rootdir.Open(cluster, key, true)
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(dir, name, key), server.Close()
+	})
 }
 
 // serverKey is the name of a server identity's cache: the first 16 bytes of

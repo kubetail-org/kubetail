@@ -35,7 +35,7 @@ func TestAKubectlCacheThatCannotBeOpenedFailsTheCall(t *testing.T) {
 	assert.NoError(t, os.Chmod(dir, 0o000))
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 
-	_, err := makeKubectlCache(dir, "7", "uid")
+	_, err := makeKubectlCache(t.Context(), dir, "7", "uid")
 
 	assert.ErrorContains(t, err, "open the kubectl cache")
 }

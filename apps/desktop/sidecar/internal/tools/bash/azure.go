@@ -29,6 +29,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/azureproxy"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/runproxy"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 )
 
 // AzureLogin is the user's Azure login as a run reads it: services/azureauth.
@@ -77,7 +78,10 @@ func (p *azurePlatform) Mount(ctx context.Context, run CloudRun) (CloudMount, er
 	if ok {
 		cfg.Account = &acct
 		dir := filepath.Join(run.TmpDir, "azure")
-		if err := writeAzureConfig(dir, acct, run.Port); err != nil {
+		// TMPDIR sits under the cache, which can be a mount that stalls. The
+		// run's end removes what a write left stalled has written, or the next
+		// start's sweep does if the write outlasts that removal.
+		if _, err := sandbox.Bounded(ctx, func() (struct{}, error) { return struct{}{}, writeAzureConfig(dir, acct, run.Port) }); err != nil {
 			g.End()
 			return CloudMount{}, err
 		}
