@@ -17,8 +17,8 @@ Steps 1 and 2 are a whole feature over incidents alone. Step 3 adds the chats th
 ## Decisions
 
 - **The bell lists; the sidecar decides the dot.** Each section of the bell reads the watch its data already rides (`incidentCollectionWatch`, `chatCollectionWatch`). Nothing copies an item into a table of the bell's own. The dot's severity comes from one new read, the bell state watch, which the bell and the tray both draw.
-- **The dot means new since the bell was last opened.** Opening the bell in any window marks it seen: the sidecar stores, for each source, the position of its newest change, and the watch tells every window and the tray. The mutation that marks it returns the mark it replaced, which that popup holds as its *away mark*. Seen means opened, not drawn: a change made after the mark stays new until the next open, even if the open popup lists it.
-- **An item is new by the position of the change that made it visible**, compared with the mark. A source numbers its changes in the order it makes them visible, by a counter of its own, never by a time: the monitor opens an occurrence `OpenAfter` past its first sighting and ends it `ResolveAfter` past its last.
+- **The dot means new since the bell was last opened.** Opening the bell in any window marks it seen: the sidecar stores the position of the newest change, and the watch tells every window and the tray. The mutation that marks it returns the mark it replaced, which that popup holds as its *away mark*. Seen means opened, not drawn: a change made after the mark stays new until the next open, even if the open popup lists it.
+- **An item is new by the position of the change that made it visible**, compared with the mark. Every source numbers its changes from one counter, `bell_seq`, in the transaction that makes each visible, never by a time: the monitor opens an occurrence `OpenAfter` past its first sighting and ends it `ResolveAfter` past its last.
 
   | Item | New while | Severity |
   | --- | --- | --- |
@@ -35,7 +35,7 @@ Steps 1 and 2 are a whole feature over incidents alone. Step 3 adds the chats th
 - **There is no number** on the bell or the tray icon. The counts are the sections' headings.
 - **Colour is never the only signal.** The bell's accessible name and the tray's tooltip say the severity in fixed words: `new critical`, `new warning`, `new information`.
 - **No text from a cluster or a model reaches the tray.** The tooltip and the menu lines are fixed words and numbers.
-- **One package owns the state in the sidecar**, `internal/services/bell`. It imports none of its sources: `agent/monitor` and `agent/chat` each implement its one small interface, as a later kind of item can from any layer above `services/`.
+- **One package owns the state in the sidecar**, `internal/services/bell`, with the counter and the mark. It imports none of its sources: `agent/monitor` and `agent/chat` each implement its one small interface, as a later kind of item can from any layer above `services/`.
 
 ## Cut
 
@@ -58,6 +58,6 @@ The PR from `wip/desktop-bell` into `main`, beyond what each step lists:
 - Comments on #1701 with what this work settled: a dot, not a number, coloured by severity, meaning new since the bell was last opened.
 - Writes the desktop ADRs:
   - the bell summarizes what needs attention, and each section reads its source;
-  - the dot means new since the bell was last opened, and the sidecar decides it;
+  - the dot means new since the bell was last opened, and the sidecar decides it, by one counter every source numbers its changes from;
   - an incident is counted once it has alerted, until a triage the user asked for dismisses it, which accepts that the model's answer can take it out.
 - Adds one `apps/desktop/docs/TODO.md` entry per item under *Cut* worth keeping.

@@ -11,7 +11,7 @@ Waiting on you (1)
   deploy-fix · prod-eu                         →
 ```
 
-**The chat service is the second source**, registered as `chats`. `chat.Service.GetBellSection` answers `info` while any chat has a pending approval, and none otherwise. It ignores the mark: a request blocks an agent until it is answered. Its `Head` is 0, so its mark stays 0 and `BellMark` gains no field for it. Its notice rides `appdb.KeyChats`, which a chat's `awaitingApproval` already moves.
+**The chat service is the second source**, registered as `chats`. `chat.Service.GetBellSection` answers `info` while any chat has a pending approval, and none otherwise. It ignores the mark and takes no positions: a request blocks an agent until it is answered. Its notice rides `appdb.KeyChats`, which a chat's `awaitingApproval` already moves.
 
 The bell state watch keeps its contract and its value. Only what lights it grows.
 

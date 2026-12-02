@@ -33,7 +33,7 @@ Incidents (2 open)
 - *Since you were away*: the counted incidents that are not open and either ended `Resolved` past the away mark or whose triage finished `Done` past it, newest change first, the newest three. A `Stopped` or `Stale` ending is never news on its own: such an incident is listed only for its triage, marked *Triage finished* alone. A `Resolved` one is marked *Resolved*, *Triage finished* or both. Its line counts them all.
 - The two lists are capped apart, so older open incidents never push a new resolution out of view.
 - An open incident whose triage finished `Done` past the away mark is marked *Triage finished*. A `Failed` triage is never marked.
-- "Past the away mark" compares a position in `Incident.news` with the mark's `incidents`, as `BigInt`s, by `isNewSince(incident, mark)` and its kin in `src/lib/incidents.tsx`, never a time.
+- "Past the away mark" compares a position in `Incident.bellPositions` with the away mark, as `BigInt`s, by `isNewSince(incident, mark)` and its kin in `src/lib/incidents.tsx`, never a time.
 - *View all* opens the Incidents dialog on none; a row opens it on its incident.
 
 **The counting rule is one function**, `isCounted(incident)` in `src/lib/incidents.tsx`: `alertedAt` is set and `dismissed` is false. It replaces the bell's `!baseline` filter and its *Dismissed by triage* line.
@@ -58,7 +58,7 @@ The design library has no screen for the popup: it is built from the popover and
 
 - The bell draws the dot of each severity, none without one, and never a number.
 - Opening the bell sends `bellSeenMark` once, and closing it sends nothing. A frame that clears the severity clears the dot with the popup closed.
-- With the monitor's head at 41, an open marks 41. A resolution numbered 42 while the popup is open is listed live and relights the dot; after the close the dot stays, and the next open returns 41 as its away mark and lists the resolution under *Since you were away*.
+- With `bell_seq` at 41, an open marks 41. A resolution numbered 42 while the popup is open is listed live and relights the dot; after the close the dot stays, and the next open returns 41 as its away mark and lists the resolution under *Since you were away*.
 - A popup opened before the first frame lists under *Since you were away* only what ended past the mark its mutation returned.
 - Two windows opened one after the other, before either sees the watch's next frame: the second lists nothing the first listed under *Since you were away*.
 - A refused `bellSeenMark` leaves the open incidents listed, no *Since you were away* and the dot on: the next open lists the resolution that happened while the user was away.
