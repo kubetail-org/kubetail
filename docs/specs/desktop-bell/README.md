@@ -6,7 +6,6 @@ Answers #1896. The work is built on `wip/desktop-bell` and lands on `main` in on
 
 | Step | Spec | Needs | Status | PR |
 | --- | --- | --- | --- | --- |
-| 1 | [Bell state](1-bell-state.md) | — | Planned | — |
 | 2a | [Tray dot](2a-tray-dot.md) | 1 | Planned | — |
 | 2b | [Bell popup](2b-bell-popup.md) | 1 | Planned | — |
 | 3 | [Waiting on you](3-waiting-on-you.md) | 2b | Planned | — |

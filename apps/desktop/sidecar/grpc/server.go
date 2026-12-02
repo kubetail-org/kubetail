@@ -13,8 +13,9 @@
 // limitations under the License.
 
 // Package grpcserver builds the sidecar's gRPC surface: AuthService (the tray's account
-// section), PokeService (the host's wake/network-return nudge) and MonitorService (the
-// alerts the host notifies and the open incidents its tray icon shows). It rides the same
+// section), PokeService (the host's wake/network-return nudge), MonitorService (the
+// alerts the host notifies and the open incidents its tray icon shows) and BellService
+// (what is new since the bell was last opened). It rides the same
 // socket as GraphQL via h2c multiplexing keyed on IsGRPCRequest, and is consumed only by
 // the native host, never the webview.
 // See docs/adr/2026-10-26-single-socket-h2c-from-the-standard-library.md.
@@ -28,6 +29,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/grpc/authpb"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/grpc/bellpb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/grpc/monitorpb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/grpc/pokepb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/poke"
@@ -45,9 +47,10 @@ type Services struct {
 	Auth    AuthConnector
 	Poke    *poke.Service
 	Monitor MonitorReads
+	Bell    BellReads
 }
 
-// NewServer registers the three services on a fresh *grpc.Server. Ending streamsCtx ends
+// NewServer registers the four services on a fresh *grpc.Server. Ending streamsCtx ends
 // every streaming handler, so grpc flushes OK trailers — the analogue of an SSE terminal
 // frame.
 //
@@ -65,5 +68,6 @@ func NewServer(streamsCtx context.Context, svcs Services) *grpc.Server {
 	})
 	pokepb.RegisterPokeServiceServer(srv, &pokeServer{pokeSvc: svcs.Poke})
 	monitorpb.RegisterMonitorServiceServer(srv, &monitorServer{monitor: svcs.Monitor, streamsCtx: streamsCtx})
+	bellpb.RegisterBellServiceServer(srv, &bellServer{bell: svcs.Bell, streamsCtx: streamsCtx})
 	return srv
 }

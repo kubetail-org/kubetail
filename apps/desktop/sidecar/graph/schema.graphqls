@@ -2672,8 +2672,30 @@ type Incident {
   lastEndReason: IncidentOccurrenceEndReason
   "True until the incident has had an ordinary occurrence: what it found was there when monitoring started, and it raised no alert."
   baseline: Boolean!
+  "When the incident raised its alert, by the sidecar's clock. Null until it alerts: a baseline incident never does, and one whose automatic triage dismissed it has not."
+  alertedAt: Time
+  "Where each change the bell announces of the incident sits, to compare with the bell's away mark."
+  bellPositions: IncidentBellPositions!
+  "True while a triage the user asked for answered dismiss: the bell leaves the incident out until the user's next triage answers otherwise."
+  dismissed: Boolean!
   "The incident's newest triage."
   triage: IncidentTriage!
+}
+
+"""
+Where each change the bell announces of an incident sits in the bell's order,
+each null while unset. A change is new to a window while its position is past
+the window's away mark, what `bellSeenMark` returned.
+"""
+type IncidentBellPositions {
+  "The incident's alert."
+  alerted: BellPosition
+  "The open of its newest occurrence."
+  opened: BellPosition
+  "That occurrence's end, when it ended `Resolved`."
+  resolved: BellPosition
+  "Its newest triage's end, when it ended `Done`."
+  triageDone: BellPosition
 }
 
 "Where an incident's newest triage is."
@@ -2792,6 +2814,29 @@ type IncidentOccurrenceEventFeedFrame {
   incidentID: IncidentID!
   "Null on `Bookmark`."
   occurrence: IncidentOccurrence
+}
+
+# --- Bell ---
+# What needs the user's attention: the bell's dot. Each section of the bell reads
+# the watch its items ride; the bell state is the dot alone.
+
+"""
+A position in a source's ordered changes: a 64-bit integer, as a decimal
+string on the wire. Compare two as integers, never as strings.
+"""
+scalar BellPosition
+
+"How loud what is new is: the dot's colour."
+enum BellSeverity {
+  Critical
+  Warning
+  Info
+}
+
+"What is new since the bell was last opened."
+type BellState {
+  "The highest severity among the new items. Null when nothing is new."
+  newSeverity: BellSeverity
 }
 
 # --- Root operations ---
@@ -2957,6 +3002,10 @@ type Mutation {
   incidentTriage(id: IncidentID!, providerID: String!, modelID: String!, effort: String, always: Boolean): Incident!
   "Set the model each new incident is triaged with, or turn automatic triage off with null. A write that changes it fails each automatic triage queued but not yet started, as `SettingChanged`, and alerts its incident. Refused (KUBETAIL_VALIDATION_ERROR) for a model with an empty `providerID` or `modelID`. Returns the setting as `monitoringTriageModelStateWatch` then delivers it."
   monitoringTriageModelSet(model: MonitoringTriageModelInput): MonitoringTriageModel
+
+  # --- Bell ---
+  "Mark the bell seen now, in every window and the tray. Returns the mark this replaced, \"0\" before the first: the bell's away mark."
+  bellSeenMark: BellPosition!
 
   # --- Memory ---
   "Create a memory, or rewrite one by `id`; a rewrite can rename it and move it between one cluster and every cluster. Written by the user. Refused `KUBETAIL_MEMORY_NAME_TAKEN` for a name the target scope holds, `KUBETAIL_MEMORY_FULL` for a scope with no room for the memory, `KUBETAIL_MEMORY_SECRET` for a credential, `KUBETAIL_VALIDATION_ERROR` for a memory out of shape, and `KUBETAIL_RECORD_NOT_FOUND` for an unknown id or a missing cluster."
@@ -3151,6 +3200,10 @@ type Subscription {
 
   "A state watch of the automatic triage setting: the model each new incident is triaged with, null while it is off. Sent at once, then after each write."
   monitoringTriageModelStateWatch: MonitoringTriageModel
+
+  # --- Bell ---
+  "A state watch of what is new since the bell was last opened: sent at once, then on each change."
+  bellStateWatch: BellState!
 
   # --- Memory ---
   "A collection watch of what one cluster's chats see, keyed by `memory.id`: its own memories and every cluster's. A move between scopes arrives as `Added` or `Deleted` on each cluster it enters or leaves."

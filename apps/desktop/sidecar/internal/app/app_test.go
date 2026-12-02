@@ -38,6 +38,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb/appdbtest"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/bell"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials/providercredentialstest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
@@ -625,6 +626,22 @@ func TestTheMonitorIsBuiltAfterTheChatService(t *testing.T) {
 	assert.Less(t, partIndex(t, a, "chat service"), partIndex(t, a, "monitor"))
 	stop, err := a.Start(t.Context())
 	require.NoError(t, err)
+	require.NoError(t, stop(t.Context()))
+}
+
+// The bell is built after the monitor, its one source, so it stops first; it
+// starts and stops with the app, and its marks name the source "incidents".
+func TestTheBellIsBuiltAfterTheMonitor(t *testing.T) {
+	a, err := New(t.Context(), withDirs(t, Config{}))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, a.Close()) })
+
+	assert.Less(t, partIndex(t, a, "monitor"), partIndex(t, a, "bell"))
+	stop, err := a.Start(t.Context())
+	require.NoError(t, err)
+	mark, err := a.rt.Bell.MarkSeen(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, bell.Position(0), mark)
 	require.NoError(t, stop(t.Context()))
 }
 

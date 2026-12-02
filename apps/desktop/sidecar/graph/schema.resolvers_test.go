@@ -56,6 +56,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/bell"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster/clustercard"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/connectors"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/connectors/chatgpt"
@@ -1297,6 +1298,7 @@ func TestResolverErrorsReachTheCaller(t *testing.T) {
 		ClusterSvc: errClusterService{err: wantErr},
 		Auth:       errAuth{err: wantErr},
 		Monitor:    errMonitor{err: wantErr},
+		Bell:       errBell{err: wantErr},
 	}
 	ctx := context.Background()
 	cl := &cluster.Cluster{ID: "1"}
@@ -1327,6 +1329,8 @@ func TestResolverErrorsReachTheCaller(t *testing.T) {
 			return err
 		},
 		"Subscription.incidentCollectionWatch":     func() error { _, err := r.Subscription().IncidentCollectionWatch(ctx); return err },
+		"Mutation.bellSeenMark":                    func() error { _, err := r.Mutation().BellSeenMark(ctx); return err },
+		"Subscription.bellStateWatch":              func() error { _, err := r.Subscription().BellStateWatch(ctx); return err },
 		"Subscription.incidentOccurrenceEventFeed": func() error { _, err := r.Subscription().IncidentOccurrenceEventFeed(ctx, "i1"); return err },
 		"Mutation.clusterDefaultSet":               func() error { _, err := r.Mutation().ClusterDefaultSet(ctx, id, true); return err },
 		"Mutation.clusterConnectionRetry":          func() error { _, err := r.Mutation().ClusterConnectionRetry(ctx, id); return err },
@@ -5275,6 +5279,35 @@ func TestIncidentCollectionWatchServesEveryIncident(t *testing.T) {
 	}, frames[0]["incident"])
 }
 
+// An incident serves when it alerted, null until it does, where each change the
+// bell announces of it sits, null while unset, and whether the user's triage
+// dismissed it. A position past 2³¹ is a decimal string.
+func TestAnIncidentServesItsAlertBellPositionsAndDismissal(t *testing.T) {
+	srv, db, _ := newMonitorServer(t)
+	query := `subscription { incidentCollectionWatch { type incident { alertedAt bellPositions { alerted opened resolved triageDone } dismissed } } }`
+
+	resp, events := chatFrames(t, srv, query)
+	frames := framesUntilBookmark(t, events)
+	resp.Body.Close()
+	require.Len(t, frames, 1)
+	assert.Equal(t, map[string]any{
+		"alertedAt": nil, "dismissed": false,
+		"bellPositions": map[string]any{"alerted": nil, "opened": nil, "resolved": nil, "triageDone": nil},
+	}, frames[0]["incident"])
+
+	_, err := db.Write.Exec(`UPDATE incidents SET alerted_at = 4000, alert_seq = 1, bell_alerted_seq = 2147483653, bell_opened_seq = 3,
+		bell_resolved_seq = 4, bell_triage_done_seq = 5, dismissed = 1`)
+	require.NoError(t, err)
+	resp, events = chatFrames(t, srv, query)
+	defer resp.Body.Close()
+	frames = framesUntilBookmark(t, events)
+	require.Len(t, frames, 1)
+	assert.Equal(t, map[string]any{
+		"alertedAt": "1970-01-01T00:00:04Z", "dismissed": true,
+		"bellPositions": map[string]any{"alerted": "2147483653", "opened": "3", "resolved": "4", "triageDone": "5"},
+	}, frames[0]["incident"])
+}
+
 // idleTriager is a Triager the never-started monitor never calls.
 type idleTriager struct{}
 
@@ -5554,4 +5587,86 @@ func TestClusterCachedDataObjectStatusIsNullForAnObjectWithNone(t *testing.T) {
 	svc.dataObjects[id] = []cluster.ClusterCachedDataObject{{UID: "c", Kind: "ConfigMap", Name: "web"}}
 	svc.mu.Unlock()
 	assert.Nil(t, query(t))
+}
+
+// --- Bell ---
+
+// bellSource is a bell source with one item, set by the test, new past a mark
+// below its position.
+type bellSource struct {
+	mu       sync.Mutex
+	severity bell.Severity
+	position bell.Position
+	changed  chan struct{}
+}
+
+func (s *bellSource) GetBellSection(_ context.Context, mark bell.Position) (bell.Section, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if mark >= s.position {
+		return bell.Section{}, nil
+	}
+	return bell.Section{NewSeverity: s.severity}, nil
+}
+
+func (s *bellSource) ListenForBellSectionChanges(context.Context) <-chan struct{} { return s.changed }
+
+// set makes the item severity at position, which it records as bell_seq's last
+// in db, then announces it.
+func (s *bellSource) set(t *testing.T, db *appdb.DB, severity bell.Severity, position bell.Position) {
+	t.Helper()
+	_, err := db.Write.Exec(`INSERT INTO bell_seq (id, last) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET last = excluded.last`, position)
+	require.NoError(t, err)
+	s.mu.Lock()
+	s.severity, s.position = severity, position
+	s.mu.Unlock()
+	s.changed <- struct{}{}
+}
+
+// newBellServer is a GraphQL server over a real bell on db, never started,
+// whose one source, "incidents", is src.
+func newBellServer(t *testing.T, db *appdb.DB, src *bellSource) *httptest.Server {
+	t.Helper()
+	b, err := bell.New(db, map[string]bell.Source{monitor.BellSourceName: src})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, b.Close()) })
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{Bell: b}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// The watch sends the dot at once, null while nothing is new, and again on
+// each change; marking the bell seen returns the mark it replaced, as a decimal
+// string past 2³¹, and clears the dot.
+func TestTheBellStateWatchFollowsWhatIsNewAndTheSeenMark(t *testing.T) {
+	db := appdbtest.Open(t)
+	src := &bellSource{changed: make(chan struct{}, 1)}
+	srv := newBellServer(t, db, src)
+	resp, events := chatFrames(t, srv, `subscription { bellStateWatch { newSeverity } }`)
+	defer resp.Body.Close()
+	assert.Equal(t, map[string]any{"newSeverity": nil}, nextChatFrame(t, events))
+
+	const past = bell.Position(1<<31 + 5)
+	src.set(t, db, bell.SeverityCritical, past)
+	assert.Equal(t, map[string]any{"newSeverity": "Critical"}, nextChatFrame(t, events))
+
+	data := mutate(t, srv, `mutation { bellSeenMark }`)
+	assert.Equal(t, "0", data["bellSeenMark"])
+	assert.Equal(t, map[string]any{"newSeverity": nil}, nextChatFrame(t, events))
+	data = mutate(t, srv, `mutation { bellSeenMark }`)
+	assert.Equal(t, "2147483653", data["bellSeenMark"])
+}
+
+// A bell that is stopping refuses the watch and the mark as unavailable.
+func TestABellThatIsStoppingRefusesTheWatchAndTheMark(t *testing.T) {
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{Bell: errBell{err: bell.ErrStopping}}))
+	defer srv.Close()
+
+	for _, q := range []string{
+		`{"query":"subscription { bellStateWatch { newSeverity } }"}`,
+		`{"query":"mutation { bellSeenMark }"}`,
+	} {
+		raw := postGQL(t, srv.URL, q)
+		assert.Contains(t, string(raw), `"code":"KUBETAIL_SERVICE_UNAVAILABLE"`, q)
+	}
 }

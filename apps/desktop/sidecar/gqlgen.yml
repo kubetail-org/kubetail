@@ -368,6 +368,10 @@ models:
         resolver: true
       lastEndReason:
         resolver: true
+      alertedAt:
+        resolver: true
+      bellPositions:
+        resolver: true
   IncidentTriage:
     model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/monitor.IncidentTriage
     fields:
@@ -504,6 +508,25 @@ models:
         value: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/monitor.EndStopped
       Stale:
         value: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/monitor.EndStale
+
+  # --- Bell ---
+  # The bell's types bind into internal/services/bell.
+  BellPosition:
+    model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/bell.Position
+  BellSeverity:
+    model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/bell.Severity
+    enum_values:
+      Critical:
+        value: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/bell.SeverityCritical
+      Warning:
+        value: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/bell.SeverityWarning
+      Info:
+        value: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/bell.SeverityInfo
+  BellState:
+    model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/bell.State
+    fields:
+      newSeverity:
+        resolver: true
 
   ToolAction:
     model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools.Action

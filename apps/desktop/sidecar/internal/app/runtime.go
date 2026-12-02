@@ -41,6 +41,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/bell"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster/clustercard"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/connectors/aws"
@@ -106,6 +107,8 @@ type Runtime struct {
 	Chat         chat.Service
 	// Monitor reads each integration's targets and records their incidents.
 	Monitor *monitor.Monitor
+	// Bell is what is new since the bell was last opened, over its sources.
+	Bell *bell.Service
 
 	// parts is added to as each service is built, so start order is build order;
 	// stop and close run in reverse, which is what keeps poke's hub open until its
@@ -360,6 +363,12 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 	}
 	rt.add("monitor", rt.Monitor)
 
+	rt.Bell, err = bell.New(db, map[string]bell.Source{monitor.BellSourceName: rt.Monitor})
+	if err != nil { // coverage:ignore the statements prepare on the schema app.db was just migrated to
+		return fail(err)
+	}
+	rt.add("bell", rt.Bell)
+
 	// Edges back to a service built later, set once both exist. The part goes
 	// with the edge, so it closes before the service it reads.
 	if shell != nil {
@@ -429,6 +438,7 @@ func (rt *Runtime) resolver() *graph.Resolver {
 		Logs:                rt.Logs,
 		CloudTargets:        rt.CloudTargets,
 		Monitor:             rt.Monitor,
+		Bell:                rt.Bell,
 	}
 }
 

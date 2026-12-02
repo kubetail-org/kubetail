@@ -174,6 +174,7 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 		Auth:    rt.KubetailCloud,
 		Poke:    rt.Poke,
 		Monitor: rt.Monitor,
+		Bell:    rt.Bell,
 	})
 
 	mux := http.NewServeMux()

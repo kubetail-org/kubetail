@@ -29,6 +29,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/bell"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/connectors"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/envvars"
@@ -99,6 +100,15 @@ type Resolver struct {
 	OpenURL func(url string) error
 	// Monitor is the monitor's reads and switch: *monitor.Monitor, or a test's fake.
 	Monitor MonitorService
+	// Bell is what is new since the bell was last opened: *bell.Service, or a
+	// test's fake.
+	Bell BellService
+}
+
+// BellService is the bell as the bell fields reach it.
+type BellService interface {
+	MarkSeen(ctx context.Context) (bell.Position, error)
+	WatchState(ctx context.Context) (*bell.Stream[bell.State], error)
 }
 
 // MonitorService is the monitor as the monitoring fields reach it.

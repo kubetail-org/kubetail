@@ -33,6 +33,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/graph"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/monitor"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/oauth"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/bell"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
 )
 
@@ -1140,3 +1141,10 @@ func (e errMonitor) WatchIncidentCollection(context.Context) (*monitor.Stream[mo
 func (e errMonitor) SubscribeIncidentOccurrenceEventFeed(context.Context, monitor.IncidentID) (*monitor.Stream[monitor.IncidentOccurrenceEventFeedFrame], error) {
 	return nil, e.err
 }
+
+// errBell fails every bell call with err.
+type errBell struct{ err error }
+
+func (e errBell) MarkSeen(context.Context) (bell.Position, error) { return 0, e.err }
+
+func (e errBell) WatchState(context.Context) (*bell.Stream[bell.State], error) { return nil, e.err }

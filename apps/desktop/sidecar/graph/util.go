@@ -37,6 +37,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/kubeproxy"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/bell"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/connectors"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/envvars"
@@ -205,6 +206,14 @@ func monitorErr(err error) error {
 		if errors.Is(err, r.err) {
 			return gqlerrors.Clone(r.wire)
 		}
+	}
+	return err
+}
+
+// bellErr is what every bell field returns an error through.
+func bellErr(err error) error {
+	if errors.Is(err, bell.ErrStopping) {
+		return gqlerrors.Clone(gqlerrors.ErrServiceUnavailable)
 	}
 	return err
 }

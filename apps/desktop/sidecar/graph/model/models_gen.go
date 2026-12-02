@@ -14,6 +14,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/bell"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/logs"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/memory"
@@ -45,6 +46,20 @@ type ClusterPermissions struct {
 type EnvVarShellCandidate struct {
 	// The variable's name. User text: draw it through VisibleText.
 	Name string `json:"name"`
+}
+
+// Where each change the bell announces of an incident sits in the bell's order,
+// each null while unset. A change is new to a window while its position is past
+// the window's away mark, what `bellSeenMark` returned.
+type IncidentBellPositions struct {
+	// The incident's alert.
+	Alerted *bell.Position `json:"alerted,omitempty"`
+	// The open of its newest occurrence.
+	Opened *bell.Position `json:"opened,omitempty"`
+	// That occurrence's end, when it ended `Resolved`.
+	Resolved *bell.Position `json:"resolved,omitempty"`
+	// Its newest triage's end, when it ended `Done`.
+	TriageDone *bell.Position `json:"triageDone,omitempty"`
 }
 
 // The page's place in the window, each a page cursor to pass back as `cursor`, null where there is

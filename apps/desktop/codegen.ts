@@ -34,7 +34,8 @@ const config: CodegenConfig = {
         // opaque row id — the webview treats both as opaque strings, and
         // ChatID/MessageID/ToolCallID/ApprovalID/MemoryID and the monitoring ids
         // (MonitorTargetID/IncidentID/IncidentOccurrenceID) are opaque UUID strings
-        // the same way. JSON is an arbitrary decoded value (a cached object's native body,
+        // the same way. BellPosition is an int64 as a decimal string, compared as an
+        // integer, never as a string. JSON is an arbitrary decoded value (a cached object's native body,
         // or a message's content blocks) — typed `unknown`, cast at the point of
         // use (ObjectsTable's per-kind column registry).
         scalars: {
@@ -49,6 +50,7 @@ const config: CodegenConfig = {
           MonitorTargetID: 'string',
           IncidentID: 'string',
           IncidentOccurrenceID: 'string',
+          BellPosition: 'string',
           JSON: 'unknown',
         },
       },

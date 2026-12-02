@@ -22,6 +22,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/bell"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/connectors"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/connectors/chatgpt"
@@ -67,6 +68,11 @@ func (r *authStateResolver) Identity(ctx context.Context, obj *connectors.State)
 		return nil, nil
 	}
 	return &oauth.Identity{UserID: obj.Subject, Email: obj.Email, Name: obj.Name}, nil
+}
+
+// NewSeverity is the resolver for the newSeverity field.
+func (r *bellStateResolver) NewSeverity(ctx context.Context, obj *bell.State) (*bell.Severity, error) {
+	return nonZero(obj.NewSeverity), nil
 }
 
 // Email is the resolver for the email field.
@@ -277,6 +283,22 @@ func (r *incidentResolver) LastSeenAt(ctx context.Context, obj *monitor.Incident
 // LastEndReason is the resolver for the lastEndReason field.
 func (r *incidentResolver) LastEndReason(ctx context.Context, obj *monitor.Incident) (*monitor.EndReason, error) {
 	return nonZero(obj.LastEndReason), nil
+}
+
+// AlertedAt is the resolver for the alertedAt field.
+func (r *incidentResolver) AlertedAt(ctx context.Context, obj *monitor.Incident) (*time.Time, error) {
+	return nonZero(obj.AlertedAt), nil
+}
+
+// BellPositions is the resolver for the bellPositions field.
+func (r *incidentResolver) BellPositions(ctx context.Context, obj *monitor.Incident) (*model.IncidentBellPositions, error) {
+	n := obj.BellPositions
+	return &model.IncidentBellPositions{
+		Alerted:    nonZero(n.Alerted),
+		Opened:     nonZero(n.Opened),
+		Resolved:   nonZero(n.Resolved),
+		TriageDone: nonZero(n.TriageDone),
+	}, nil
 }
 
 // EndedAt is the resolver for the endedAt field.
@@ -715,6 +737,15 @@ func (r *mutationResolver) MonitoringTriageModelSet(ctx context.Context, model *
 		return nil, monitorErr(err)
 	}
 	return triageModel, nil
+}
+
+// BellSeenMark is the resolver for the bellSeenMark field.
+func (r *mutationResolver) BellSeenMark(ctx context.Context) (bell.Position, error) {
+	mark, err := r.Bell.MarkSeen(ctx)
+	if err != nil {
+		return 0, bellErr(err)
+	}
+	return mark, nil
 }
 
 // MemorySave is the resolver for the memorySave field: an update with an id, a
@@ -1357,6 +1388,15 @@ func (r *subscriptionResolver) MonitoringTriageModelStateWatch(ctx context.Conte
 	return mapSubscription(ctx, st.Frames, func() { recordSubscriptionFailure(ctx, st.Err()) }, func(m *monitor.TriageModel) *monitor.TriageModel { return m }), nil
 }
 
+// BellStateWatch is the resolver for the bellStateWatch field.
+func (r *subscriptionResolver) BellStateWatch(ctx context.Context) (<-chan *bell.State, error) {
+	st, err := r.Bell.WatchState(ctx)
+	if err != nil {
+		return nil, bellErr(err)
+	}
+	return subscriptionStream(ctx, st.Frames, st.Err), nil
+}
+
 // MemoryCollectionWatch is the resolver for the memoryCollectionWatch field.
 func (r *subscriptionResolver) MemoryCollectionWatch(ctx context.Context, clusterID apimeta.ClusterID) (<-chan *memory.MemoryCollectionWatchFrame, error) {
 	st, err := r.MemorySvc.WatchCollectionByCluster(ctx, clusterID)
@@ -1666,6 +1706,9 @@ func (r *Resolver) AWSConnection() AWSConnectionResolver { return &aWSConnection
 // AuthState returns AuthStateResolver implementation.
 func (r *Resolver) AuthState() AuthStateResolver { return &authStateResolver{r} }
 
+// BellState returns BellStateResolver implementation.
+func (r *Resolver) BellState() BellStateResolver { return &bellStateResolver{r} }
+
 // ChatGPTConnection returns ChatGPTConnectionResolver implementation.
 func (r *Resolver) ChatGPTConnection() ChatGPTConnectionResolver {
 	return &chatGPTConnectionResolver{r}
@@ -1760,6 +1803,7 @@ func (r *Resolver) ToolCall() ToolCallResolver { return &toolCallResolver{r} }
 type (
 	aWSConnectionResolver                struct{ *Resolver }
 	authStateResolver                    struct{ *Resolver }
+	bellStateResolver                    struct{ *Resolver }
 	chatGPTConnectionResolver            struct{ *Resolver }
 	chatMessageResolver                  struct{ *Resolver }
 	clusterResolver                      struct{ *Resolver }

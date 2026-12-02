@@ -25,6 +25,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/bell"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/connectors"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/envvars"
@@ -51,6 +52,7 @@ type Config = graphql.Config[ResolverRoot, DirectiveRoot, ComplexityRoot]
 type ResolverRoot interface {
 	AWSConnection() AWSConnectionResolver
 	AuthState() AuthStateResolver
+	BellState() BellStateResolver
 	ChatGPTConnection() ChatGPTConnectionResolver
 	ChatMessage() ChatMessageResolver
 	Cluster() ClusterResolver
@@ -101,6 +103,10 @@ type ComplexityRoot struct {
 		Report       func(childComplexity int) int
 		Status       func(childComplexity int) int
 		ViewAround   func(childComplexity int) int
+	}
+
+	BellState struct {
+		NewSeverity func(childComplexity int) int
 	}
 
 	Chat struct {
@@ -587,7 +593,10 @@ type ComplexityRoot struct {
 	}
 
 	Incident struct {
+		AlertedAt         func(childComplexity int) int
 		Baseline          func(childComplexity int) int
+		BellPositions     func(childComplexity int) int
+		Dismissed         func(childComplexity int) int
 		FirstSeenAt       func(childComplexity int) int
 		ID                func(childComplexity int) int
 		LastEndReason     func(childComplexity int) int
@@ -603,6 +612,13 @@ type ComplexityRoot struct {
 		TargetID          func(childComplexity int) int
 		TargetUID         func(childComplexity int) int
 		Triage            func(childComplexity int) int
+	}
+
+	IncidentBellPositions struct {
+		Alerted    func(childComplexity int) int
+		Opened     func(childComplexity int) int
+		Resolved   func(childComplexity int) int
+		TriageDone func(childComplexity int) int
 	}
 
 	IncidentCollectionWatchFrame struct {
@@ -879,6 +895,7 @@ type ComplexityRoot struct {
 		AuthLoginStart                  func(childComplexity int) int
 		AuthLogout                      func(childComplexity int) int
 		BackgroundTaskStop              func(childComplexity int, id chat.ToolCallID) int
+		BellSeenMark                    func(childComplexity int) int
 		ChatCancel                      func(childComplexity int, chatID apimeta.ChatID) int
 		ChatDelete                      func(childComplexity int, id apimeta.ChatID) int
 		ChatGPTConnect                  func(childComplexity int, fresh bool) int
@@ -1161,6 +1178,7 @@ type ComplexityRoot struct {
 	Subscription struct {
 		AWSConnectionStateWatch                func(childComplexity int) int
 		AuthStateWatch                         func(childComplexity int) int
+		BellStateWatch                         func(childComplexity int) int
 		ChatCollectionWatch                    func(childComplexity int) int
 		ChatGPTConnectionStateWatch            func(childComplexity int) int
 		ChatMessageCollectionWatch             func(childComplexity int, chatID apimeta.ChatID) int
@@ -1272,6 +1290,9 @@ type AuthStateResolver interface {
 	Authenticated(ctx context.Context, obj *connectors.State) (bool, error)
 	Identity(ctx context.Context, obj *connectors.State) (*oauth.Identity, error)
 }
+type BellStateResolver interface {
+	NewSeverity(ctx context.Context, obj *bell.State) (*bell.Severity, error)
+}
 type ChatGPTConnectionResolver interface {
 	Email(ctx context.Context, obj *connectors.State) (*string, error)
 	Failure(ctx context.Context, obj *connectors.State) (*connectors.Failure, error)
@@ -1326,6 +1347,9 @@ type IncidentResolver interface {
 
 	LastSeenAt(ctx context.Context, obj *monitor.Incident) (*time.Time, error)
 	LastEndReason(ctx context.Context, obj *monitor.Incident) (*monitor.EndReason, error)
+
+	AlertedAt(ctx context.Context, obj *monitor.Incident) (*time.Time, error)
+	BellPositions(ctx context.Context, obj *monitor.Incident) (*model.IncidentBellPositions, error)
 }
 type IncidentOccurrenceResolver interface {
 	EndedAt(ctx context.Context, obj *monitor.IncidentOccurrence) (*time.Time, error)
@@ -1396,6 +1420,7 @@ type MutationResolver interface {
 	MonitorTargetEnabledSet(ctx context.Context, id monitor.MonitorTargetID, enabled bool) (*monitor.MonitorTarget, error)
 	IncidentTriage(ctx context.Context, id monitor.IncidentID, providerID string, modelID string, effort *string, always *bool) (*monitor.Incident, error)
 	MonitoringTriageModelSet(ctx context.Context, model *model.MonitoringTriageModelInput) (*monitor.TriageModel, error)
+	BellSeenMark(ctx context.Context) (bell.Position, error)
 	MemorySave(ctx context.Context, input model.MemorySaveInput) (*memory.Memory, error)
 	MemoryDelete(ctx context.Context, id memory.MemoryID) (bool, error)
 	MemoryClear(ctx context.Context, clusterID *apimeta.ClusterID) (bool, error)
@@ -1480,6 +1505,7 @@ type SubscriptionResolver interface {
 	IncidentCollectionWatch(ctx context.Context) (<-chan *monitor.IncidentCollectionWatchFrame, error)
 	IncidentOccurrenceEventFeed(ctx context.Context, incidentID monitor.IncidentID) (<-chan *monitor.IncidentOccurrenceEventFeedFrame, error)
 	MonitoringTriageModelStateWatch(ctx context.Context) (<-chan *monitor.TriageModel, error)
+	BellStateWatch(ctx context.Context) (<-chan *bell.State, error)
 	MemoryCollectionWatch(ctx context.Context, clusterID apimeta.ClusterID) (<-chan *memory.MemoryCollectionWatchFrame, error)
 	LogsTail(ctx context.Context, id apimeta.ClusterID, request model.LogsTailInput) (<-chan *model.LogsTailFrame, error)
 	SandboxExecutablesStateWatch(ctx context.Context) (<-chan *model.SandboxExecutablesReport, error)
@@ -1593,6 +1619,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.BackgroundTask.ViewAround(childComplexity), true
+
+	case "BellState.newSeverity":
+		if e.ComplexityRoot.BellState.NewSeverity == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BellState.NewSeverity(childComplexity), true
 
 	case "Chat.awaitingApproval":
 		if e.ComplexityRoot.Chat.AwaitingApproval == nil {
@@ -3480,12 +3513,30 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Identity.UserID(childComplexity), true
 
+	case "Incident.alertedAt":
+		if e.ComplexityRoot.Incident.AlertedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Incident.AlertedAt(childComplexity), true
 	case "Incident.baseline":
 		if e.ComplexityRoot.Incident.Baseline == nil {
 			break
 		}
 
 		return e.ComplexityRoot.Incident.Baseline(childComplexity), true
+	case "Incident.bellPositions":
+		if e.ComplexityRoot.Incident.BellPositions == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Incident.BellPositions(childComplexity), true
+	case "Incident.dismissed":
+		if e.ComplexityRoot.Incident.Dismissed == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Incident.Dismissed(childComplexity), true
 	case "Incident.firstSeenAt":
 		if e.ComplexityRoot.Incident.FirstSeenAt == nil {
 			break
@@ -3576,6 +3627,31 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Incident.Triage(childComplexity), true
+
+	case "IncidentBellPositions.alerted":
+		if e.ComplexityRoot.IncidentBellPositions.Alerted == nil {
+			break
+		}
+
+		return e.ComplexityRoot.IncidentBellPositions.Alerted(childComplexity), true
+	case "IncidentBellPositions.opened":
+		if e.ComplexityRoot.IncidentBellPositions.Opened == nil {
+			break
+		}
+
+		return e.ComplexityRoot.IncidentBellPositions.Opened(childComplexity), true
+	case "IncidentBellPositions.resolved":
+		if e.ComplexityRoot.IncidentBellPositions.Resolved == nil {
+			break
+		}
+
+		return e.ComplexityRoot.IncidentBellPositions.Resolved(childComplexity), true
+	case "IncidentBellPositions.triageDone":
+		if e.ComplexityRoot.IncidentBellPositions.TriageDone == nil {
+			break
+		}
+
+		return e.ComplexityRoot.IncidentBellPositions.TriageDone(childComplexity), true
 
 	case "IncidentCollectionWatchFrame.incident":
 		if e.ComplexityRoot.IncidentCollectionWatchFrame.Incident == nil {
@@ -4647,6 +4723,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.BackgroundTaskStop(childComplexity, args["id"].(chat.ToolCallID)), true
+	case "Mutation.bellSeenMark":
+		if e.ComplexityRoot.Mutation.BellSeenMark == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Mutation.BellSeenMark(childComplexity), true
 	case "Mutation.chatCancel":
 		if e.ComplexityRoot.Mutation.ChatCancel == nil {
 			break
@@ -6117,6 +6199,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Subscription.AuthStateWatch(childComplexity), true
+	case "Subscription.bellStateWatch":
+		if e.ComplexityRoot.Subscription.BellStateWatch == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Subscription.BellStateWatch(childComplexity), true
 	case "Subscription.chatCollectionWatch":
 		if e.ComplexityRoot.Subscription.ChatCollectionWatch == nil {
 			break
@@ -6843,6 +6931,14 @@ func (ec *executionContext) childFields_BackgroundTask(ctx context.Context, fiel
 		return ec.fieldContext_BackgroundTask_viewAround(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type BackgroundTask", field.Name)
+}
+
+func (ec *executionContext) childFields_BellState(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "newSeverity":
+		return ec.fieldContext_BellState_newSeverity(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type BellState", field.Name)
 }
 
 func (ec *executionContext) childFields_Chat(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -7799,10 +7895,30 @@ func (ec *executionContext) childFields_Incident(ctx context.Context, field grap
 		return ec.fieldContext_Incident_lastEndReason(ctx, field)
 	case "baseline":
 		return ec.fieldContext_Incident_baseline(ctx, field)
+	case "alertedAt":
+		return ec.fieldContext_Incident_alertedAt(ctx, field)
+	case "bellPositions":
+		return ec.fieldContext_Incident_bellPositions(ctx, field)
+	case "dismissed":
+		return ec.fieldContext_Incident_dismissed(ctx, field)
 	case "triage":
 		return ec.fieldContext_Incident_triage(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type Incident", field.Name)
+}
+
+func (ec *executionContext) childFields_IncidentBellPositions(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "alerted":
+		return ec.fieldContext_IncidentBellPositions_alerted(ctx, field)
+	case "opened":
+		return ec.fieldContext_IncidentBellPositions_opened(ctx, field)
+	case "resolved":
+		return ec.fieldContext_IncidentBellPositions_resolved(ctx, field)
+	case "triageDone":
+		return ec.fieldContext_IncidentBellPositions_triageDone(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type IncidentBellPositions", field.Name)
 }
 
 func (ec *executionContext) childFields_IncidentCollectionWatchFrame(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -11060,6 +11176,29 @@ func (ec *executionContext) fieldContext_BackgroundTask_viewAround(_ context.Con
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _BellState_newSeverity(ctx context.Context, field graphql.CollectedField, obj *bell.State) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BellState_newSeverity(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.BellState().NewSeverity(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *bell.Severity) graphql.Marshaler {
+			return ec.marshalOBellSeverity2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋbellᚐSeverity(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_BellState_newSeverity(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BellState", field, true, true, "BellSeverity")
 }
 
 func (ec *executionContext) _Chat_id(ctx context.Context, field graphql.CollectedField, obj *chat.Chat) (ret graphql.Marshaler) {
@@ -18835,6 +18974,84 @@ func (ec *executionContext) fieldContext_Incident_baseline(_ context.Context, fi
 	return graphql.NewScalarFieldContext("Incident", field, false, false, "Boolean")
 }
 
+func (ec *executionContext) _Incident_alertedAt(ctx context.Context, field graphql.CollectedField, obj *monitor.Incident) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Incident_alertedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Incident().AlertedAt(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
+			return ec.marshalOTime2ᚖtimeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Incident_alertedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Incident", field, true, true, "Time")
+}
+
+func (ec *executionContext) _Incident_bellPositions(ctx context.Context, field graphql.CollectedField, obj *monitor.Incident) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Incident_bellPositions(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Incident().BellPositions(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.IncidentBellPositions) graphql.Marshaler {
+			return ec.marshalNIncidentBellPositions2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐIncidentBellPositions(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Incident_bellPositions(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Incident",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_IncidentBellPositions(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Incident_dismissed(ctx context.Context, field graphql.CollectedField, obj *monitor.Incident) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Incident_dismissed(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Dismissed, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Incident_dismissed(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Incident", field, false, false, "Boolean")
+}
+
 func (ec *executionContext) _Incident_triage(ctx context.Context, field graphql.CollectedField, obj *monitor.Incident) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -18865,6 +19082,98 @@ func (ec *executionContext) fieldContext_Incident_triage(_ context.Context, fiel
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _IncidentBellPositions_alerted(ctx context.Context, field graphql.CollectedField, obj *model.IncidentBellPositions) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_IncidentBellPositions_alerted(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Alerted, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *bell.Position) graphql.Marshaler {
+			return ec.marshalOBellPosition2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋbellᚐPosition(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_IncidentBellPositions_alerted(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("IncidentBellPositions", field, false, false, "BellPosition")
+}
+
+func (ec *executionContext) _IncidentBellPositions_opened(ctx context.Context, field graphql.CollectedField, obj *model.IncidentBellPositions) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_IncidentBellPositions_opened(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Opened, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *bell.Position) graphql.Marshaler {
+			return ec.marshalOBellPosition2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋbellᚐPosition(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_IncidentBellPositions_opened(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("IncidentBellPositions", field, false, false, "BellPosition")
+}
+
+func (ec *executionContext) _IncidentBellPositions_resolved(ctx context.Context, field graphql.CollectedField, obj *model.IncidentBellPositions) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_IncidentBellPositions_resolved(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Resolved, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *bell.Position) graphql.Marshaler {
+			return ec.marshalOBellPosition2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋbellᚐPosition(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_IncidentBellPositions_resolved(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("IncidentBellPositions", field, false, false, "BellPosition")
+}
+
+func (ec *executionContext) _IncidentBellPositions_triageDone(ctx context.Context, field graphql.CollectedField, obj *model.IncidentBellPositions) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_IncidentBellPositions_triageDone(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TriageDone, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *bell.Position) graphql.Marshaler {
+			return ec.marshalOBellPosition2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋbellᚐPosition(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_IncidentBellPositions_triageDone(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("IncidentBellPositions", field, false, false, "BellPosition")
 }
 
 func (ec *executionContext) _IncidentCollectionWatchFrame_type(ctx context.Context, field graphql.CollectedField, obj *monitor.IncidentCollectionWatchFrame) (ret graphql.Marshaler) {
@@ -24461,6 +24770,29 @@ func (ec *executionContext) fieldContext_Mutation_monitoringTriageModelSet(ctx c
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_bellSeenMark(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_bellSeenMark(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Mutation().BellSeenMark(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bell.Position) graphql.Marshaler {
+			return ec.marshalNBellPosition2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋbellᚐPosition(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_bellSeenMark(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Mutation", field, true, true, "BellPosition")
+}
+
 func (ec *executionContext) _Mutation_memorySave(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -29764,6 +30096,38 @@ func (ec *executionContext) fieldContext_Subscription_monitoringTriageModelState
 	return fc, nil
 }
 
+func (ec *executionContext) _Subscription_bellStateWatch(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
+	return graphql.ResolveFieldStream(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Subscription_bellStateWatch(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Subscription().BellStateWatch(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *bell.State) graphql.Marshaler {
+			return ec.marshalNBellState2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋbellᚐState(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Subscription_bellStateWatch(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Subscription",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_BellState(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Subscription_memoryCollectionWatch(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
 	return graphql.ResolveFieldStream(
 		ctx,
@@ -33528,6 +33892,40 @@ func (ec *executionContext) _BackgroundTask(ctx context.Context, sel ast.Selecti
 	return out
 }
 
+var bellStateImplementors = []string{"BellState"}
+
+func (ec *executionContext) _BellState(ctx context.Context, sel ast.SelectionSet, obj *bell.State) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, bellStateImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("BellState")
+		case "newSeverity":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._BellState_newSeverity(ctx, field, obj)
+				})
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
 var chatImplementors = []string{"Chat"}
 
 func (ec *executionContext) _Chat(ctx context.Context, sel ast.SelectionSet, obj *chat.Chat) graphql.Marshaler {
@@ -36849,10 +37247,75 @@ func (ec *executionContext) _Incident(ctx context.Context, sel ast.SelectionSet,
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "alertedAt":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Incident_alertedAt(ctx, field, obj)
+				})
+		case "bellPositions":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Incident_bellPositions(ctx, field, obj)
+				})
+		case "dismissed":
+			out.Values[i] = ec._Incident_dismissed(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
 		case "triage":
 			out.Values[i] = ec._Incident_triage(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var incidentBellPositionsImplementors = []string{"IncidentBellPositions"}
+
+func (ec *executionContext) _IncidentBellPositions(ctx context.Context, sel ast.SelectionSet, obj *model.IncidentBellPositions) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, incidentBellPositionsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("IncidentBellPositions")
+		case "alerted":
+			out.Values[i] = ec._IncidentBellPositions_alerted(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "opened":
+			out.Values[i] = ec._IncidentBellPositions_opened(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "resolved":
+			out.Values[i] = ec._IncidentBellPositions_resolved(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "triageDone":
+			out.Values[i] = ec._IncidentBellPositions_triageDone(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
 			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
@@ -38925,6 +39388,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
+		case "bellSeenMark":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_bellSeenMark(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "memorySave":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_memorySave(ctx, field)
@@ -40713,6 +41183,8 @@ func (ec *executionContext) _Subscription(ctx context.Context, sel ast.Selection
 		return ec._Subscription_incidentOccurrenceEventFeed(ctx, fields[0])
 	case "monitoringTriageModelStateWatch":
 		return ec._Subscription_monitoringTriageModelStateWatch(ctx, fields[0])
+	case "bellStateWatch":
+		return ec._Subscription_bellStateWatch(ctx, fields[0])
 	case "memoryCollectionWatch":
 		return ec._Subscription_memoryCollectionWatch(ctx, fields[0])
 	case "logsTail":
@@ -41631,6 +42103,24 @@ var (
 	}
 )
 
+func (ec *executionContext) unmarshalNBellPosition2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋbellᚐPosition(ctx context.Context, v any) (bell.Position, error) {
+	var res bell.Position
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNBellPosition2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋbellᚐPosition(ctx context.Context, sel ast.SelectionSet, v bell.Position) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) marshalNBellState2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋbellᚐState(ctx context.Context, sel ast.SelectionSet, v *bell.State) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "BellState!")
+		return graphql.Null
+	}
+	return ec._BellState(ctx, sel, v)
+}
+
 func (ec *executionContext) unmarshalNBoolean2bool(ctx context.Context, v any) (bool, error) {
 	res, err := graphql.UnmarshalBoolean(v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -42475,6 +42965,14 @@ func (ec *executionContext) marshalNIncident2ᚖgithubᚗcomᚋkubetailᚑorgᚋ
 		return graphql.Null
 	}
 	return ec._Incident(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNIncidentBellPositions2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐIncidentBellPositions(ctx context.Context, sel ast.SelectionSet, v *model.IncidentBellPositions) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "IncidentBellPositions!")
+		return graphql.Null
+	}
+	return ec._IncidentBellPositions(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNIncidentCollectionWatchFrame2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋagentᚋmonitorᚐIncidentCollectionWatchFrame(ctx context.Context, sel ast.SelectionSet, v *monitor.IncidentCollectionWatchFrame) graphql.Marshaler {
@@ -44357,6 +44855,54 @@ func (ec *executionContext) marshalOBackgroundTask2ᚖgithubᚗcomᚋkubetailᚑ
 	}
 	return ec._BackgroundTask(ctx, sel, v)
 }
+
+func (ec *executionContext) unmarshalOBellPosition2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋbellᚐPosition(ctx context.Context, v any) (*bell.Position, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(bell.Position)
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOBellPosition2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋbellᚐPosition(ctx context.Context, sel ast.SelectionSet, v *bell.Position) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
+}
+
+func (ec *executionContext) unmarshalOBellSeverity2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋbellᚐSeverity(ctx context.Context, v any) (*bell.Severity, error) {
+	if v == nil {
+		return nil, nil
+	}
+	tmp, err := graphql.UnmarshalString(v)
+	res := unmarshalOBellSeverity2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋbellᚐSeverity[tmp]
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOBellSeverity2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋbellᚐSeverity(ctx context.Context, sel ast.SelectionSet, v *bell.Severity) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	_ = sel
+	_ = ctx
+	res := graphql.MarshalString(marshalOBellSeverity2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋbellᚐSeverity[*v])
+	return res
+}
+
+var (
+	unmarshalOBellSeverity2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋbellᚐSeverity = map[string]bell.Severity{
+		"Critical": bell.SeverityCritical,
+		"Warning":  bell.SeverityWarning,
+		"Info":     bell.SeverityInfo,
+	}
+	marshalOBellSeverity2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋbellᚐSeverity = map[bell.Severity]string{
+		bell.SeverityCritical: "Critical",
+		bell.SeverityWarning:  "Warning",
+		bell.SeverityInfo:     "Info",
+	}
+)
 
 func (ec *executionContext) unmarshalOBoolean2bool(ctx context.Context, v any) (bool, error) {
 	res, err := graphql.UnmarshalBoolean(v)
