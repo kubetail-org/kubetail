@@ -569,14 +569,21 @@ func TestASubagentsRunKeepsItsWholeReport(t *testing.T) {
 	assert.Equal(t, report, readFile(t, taskRows(t, s.db)[0].path))
 }
 
+// heldTool is a testTool bounded by the tests' failsafe rather than the turn's
+// defaultToolTimeout, so a held call ends on its release or a cancel, never on
+// a slow runner's clock.
+type heldTool struct{ testTool }
+
+func (heldTool) CallTimeout(json.RawMessage) time.Duration { return testutil.Timeout }
+
 // holdTool is holdToolNamed named hold.
-func holdTool(started, release chan struct{}) testTool {
+func holdTool(started, release chan struct{}) heldTool {
 	return holdToolNamed("hold", started, release)
 }
 
 // holdToolNamed signals started when it runs, then waits for release.
-func holdToolNamed(name string, started, release chan struct{}) testTool {
-	return testTool{name: name, run: func(ctx context.Context, _ json.RawMessage) (string, bool) {
+func holdToolNamed(name string, started, release chan struct{}) heldTool {
+	return heldTool{testTool{name: name, run: func(ctx context.Context, _ json.RawMessage) (string, bool) {
 		close(started)
 		select {
 		case <-release:
@@ -584,7 +591,7 @@ func holdToolNamed(name string, started, release chan struct{}) testTool {
 		case <-ctx.Done():
 			return "cancelled", true
 		}
-	}}
+	}}}
 }
 
 // awaitTasks waits until every task chatID holds a slot for has written its row.
