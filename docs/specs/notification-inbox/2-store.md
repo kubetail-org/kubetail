@@ -1,8 +1,9 @@
 # Step 2: the store, and the monitor's insert
 
-Status: Planned
+Status: In progress
 
-Needs: step 1.
+Needs: step 1 (#1931). Every host and webview name for the OS's notifications now says
+`os_notification`, so `notification` alone is free for this step's rows.
 
 ## Goal
 

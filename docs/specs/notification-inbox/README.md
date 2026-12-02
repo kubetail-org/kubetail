@@ -383,7 +383,7 @@ notification, and its press still opens its incident.
 
 | Step | Builds | Status |
 | --- | --- | --- |
-| [2](2-store.md) | The tables, `services/notifications`, and the monitor's insert | Planned |
+| [2](2-store.md) | The tables, `services/notifications`, and the monitor's insert | In progress |
 | [3](3-reads.md) | The four reads and the mutations, beside `MonitorService` | Planned |
 | [4](4-webview.md) | The provider, the popup, the inbox view and the *Notifications* tab | Planned |
 | [5](5-host.md) | The host over the new feed, the tray, the press; `MonitorService` goes | Planned |
