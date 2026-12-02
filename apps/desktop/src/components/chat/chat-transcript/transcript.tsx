@@ -1770,7 +1770,7 @@ export function ChatTranscript({
   const confirmRewind = async (content: string) => {
     if (!rewind || !asking || !canRewind || unavailable !== null) return;
     setRefused(false);
-    const outcome = await resend(rewind.fromID, content, asking.pick, { sandboxDisabled, networkEnabled });
+    const outcome = await resend(rewind.fromID, content, asking.pick, { sandboxDisabled, networkEnabled }, rewind.edit);
     // A held send is the outbox's now, behind Retry.
     if (outcome.status === 'refused') setRefused(true);
     else setRewinding(null);

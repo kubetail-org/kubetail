@@ -69,7 +69,7 @@ vi.mock('@/lib/logs-client', () => ({
   }),
 }));
 
-const { ChatOutboxProvider } = await import('@/lib/chat-outbox');
+const { ChatOutboxProvider, useChatOutbox } = await import('@/lib/chat-outbox');
 const { LogsViewProvider, useLogsView } = await import('@/lib/logs-view');
 const { RightSidebarProvider } = await import('@/lib/right-sidebar');
 const { LogWindowsContext } = await import('@/lib/log-windows');
@@ -1177,6 +1177,71 @@ describe('ChatTranscript', () => {
         screen.getByText('It was not sent: the chat changed meanwhile. Check it and send again.'),
       ).toBeInTheDocument();
       expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('and a pod?');
+    });
+
+    // The composer's part of a held send: its Retry, and the draft it would send.
+    function Composer() {
+      const { retry, draft } = useChatOutbox('chat', 'c1', '1');
+      return (
+        <>
+          <button type="button" onClick={() => void retry()}>
+            Retry
+          </button>
+          <output data-testid="draft">{draft}</output>
+        </>
+      );
+    }
+    const withComposer = (messages: ChatMessage[]) =>
+      wrap(
+        <ChatTranscript
+          messages={messages}
+          phase="live"
+          mode="chat"
+          chatID="c1"
+          clusterID="1"
+          sandboxDisabled={false}
+          networkEnabled={false}
+          footer={<Composer />}
+        />,
+      );
+    // A dropped response holds the edit behind Retry and closes the dialog, so
+    // nothing else has the text when that Retry is refused.
+    const hold = async () => {
+      sendMock.mockResolvedValueOnce({ error: { networkError: new Error('sidecar unreachable'), graphQLErrors: [] } });
+      fireEvent.click(edits()[1]);
+      fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'and a pod?' } });
+      await confirm('Send');
+      expect(screen.queryByRole('dialog')).toBeNull();
+    };
+    const refuseRetry = async () => {
+      sendMock.mockResolvedValueOnce({
+        error: { graphQLErrors: [{ extensions: { code: 'KUBETAIL_CHAT_SANDBOX_CHANGED' } }] },
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      });
+    };
+
+    it('hands the edit to the draft when its held Retry is refused', async () => {
+      render(withComposer(turns));
+      await hold();
+      await refuseRetry();
+
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.getByTestId('draft')).toHaveTextContent('and a pod?');
+    });
+
+    // A Reload carries no text the user typed, so its refused Retry leaves the draft alone.
+    it('leaves the draft alone when a held Reload is refused', async () => {
+      render(withComposer(turns));
+      sendMock.mockResolvedValueOnce({ error: { networkError: new Error('sidecar unreachable'), graphQLErrors: [] } });
+      fireEvent.click(reloads()[1]);
+      await confirm('Ask again');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      await refuseRetry();
+
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.getByTestId('draft')).toHaveTextContent('');
     });
 
     // A reconnect replays the snapshot from nothing: until its Bookmark, a missing

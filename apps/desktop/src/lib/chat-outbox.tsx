@@ -115,6 +115,7 @@ export type Send =
    * No answer came. It may have committed, so Retry resends the same id, cluster,
    * pick, switches, turn's toggle, snapshot and question it asks again from — and
    * under the same ownership, since a held Ask again is still not the draft's send.
+   * `edit` is whether a resend is an Edit, whose text the user typed, or a Reload.
    */
   | {
       status: 'held';
@@ -127,6 +128,7 @@ export type Send =
       snapshot: LogsViewSnapshotInput | null;
       own: boolean;
       fromID: string | null;
+      edit: boolean;
     }
   /**
    * Accepted; over once the messages watch delivers the answer with this id. Its
@@ -157,6 +159,18 @@ type Entry = { draft: string; send: Send; pick: ModelPick | null; refusal: Refus
 const EMPTY: Entry = { draft: '', send: IDLE, pick: null, refusal: null, thisTurn: null };
 
 type Entries = Record<string, Entry>;
+
+const joined = (draft: string, text: string) => (draft && text ? `${draft}\n\n${text}` : draft || text);
+
+/** Joins `text` onto the draft waiting under `key`. */
+function joinDraft(entries: Entries, key: string, text: string): Entries {
+  if (!text) return entries;
+  return { ...entries, [key]: { ...(entries[key] ?? EMPTY), draft: joined(entries[key]?.draft ?? '', text) } };
+}
+
+/** What an entry has typed: its draft, then a held Edit's text, which no dialog holds any longer. */
+const typedOf = (entry: Entry) =>
+  joined(entry.draft, entry.send.status === 'held' && entry.send.edit ? entry.send.content : '');
 
 type ChatOutboxContextValue = {
   entries: Entries;
@@ -210,7 +224,8 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
   // `own` is whether the draft is what is being sent: askAgain and resend send a
   // question off a row instead, and clearing the draft or its toggle then would
   // take what the user set up for a follow-up. `fromID` is the question a resend
-  // asks the chat again from, which only an open chat has.
+  // asks the chat again from, which only an open chat has, and `edit` whether
+  // the user typed its text.
   const run = async (
     requestID: string,
     content: string,
@@ -221,6 +236,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     snapshot: LogsViewSnapshotInput | null,
     own = true,
     fromID: string | null = null,
+    edit = false,
   ): Promise<Outcome> => {
     // This render's entry is from before the press: a retry is the held send's.
     const retrying = entry.send.status === 'held' && entry.send.requestID === requestID;
@@ -235,6 +251,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       snapshot,
       own,
       fromID,
+      edit,
     };
     patch({ send: { status: 'sending', requestID, content }, refusal: null });
     const turn = {
@@ -275,7 +292,10 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       if (code === 'KUBETAIL_CHAT_CONTEXT_FULL') refusal = { kind: 'context-full', model: pick.model };
       else if (code === 'KUBETAIL_CHAT_SANDBOX_CHANGED') refusal = { kind: 'sandbox-changed' };
       else if (code === 'KUBETAIL_CHAT_NETWORK_CHANGED') refusal = { kind: 'network-changed' };
+      // A first resend's dialog still holds the edit. A held one's closed, so its
+      // text joins the draft, where the user will look.
       patch({ send: IDLE, refusal });
+      if (edit && retrying) setEntries((current) => joinDraft(current, key, content));
       return REFUSED;
     }
     if (chatID) {
@@ -337,6 +357,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
             entry.send.snapshot,
             entry.send.own,
             entry.send.fromID,
+            entry.send.edit,
           ).then(createdOf)
         : Promise.resolve(null),
     /**
@@ -353,15 +374,16 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
         : Promise.resolve(null),
     /**
      * Asks the chat again from its question `fromID`: the sidecar deletes it and
-     * everything after it, and files `content` in its place. Like Ask again, it is
+     * everything after it, and files `content` in its place; `edit` says the user
+     * typed it, and Reload sends the question as it was. Like Ask again, it is
      * a fresh send under a new id that carries the pick it names, rides the entry's
      * one send, and sends neither the toggle nor a snapshot. It resolves to the
-     * outcome, so a refused edit can stay with whoever holds it: the outbox keeps
-     * no copy.
+     * outcome, so a refused edit stays with whoever holds it. A held Edit's Retry
+     * has no such caller: its refusal joins the edit onto the draft.
      */
-    resend: (fromID: string, content: string, ran: ModelPick, switches: Switches) =>
+    resend: (fromID: string, content: string, ran: ModelPick, switches: Switches, edit: boolean) =>
       clusterID && entry.send.status === 'idle'
-        ? run(crypto.randomUUID(), content, clusterID, ran, switches, null, null, false, fromID)
+        ? run(crypto.randomUUID(), content, clusterID, ran, switches, null, null, false, fromID, edit)
         : Promise.resolve(REFUSED),
     /**
      * Closes an accepted send once the answer it is awaiting is among the watch's
@@ -377,7 +399,10 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       if (send.id === readAfter || messages.some((m) => m.id === send.id)) patch({ send: IDLE });
     },
     discard: () => patch({ send: IDLE }),
-    /** Hands this chat's draft to another, joined onto whatever is waiting there, and drops the entry. */
+    /**
+     * Hands this chat's draft, and a held Edit's text, to another, joined onto
+     * whatever is waiting there, and drops the entry.
+     */
     moveDraft: (toChatID: string | null) =>
       setEntries((current) => {
         const from = current[key];
@@ -385,11 +410,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
         // Copied and deleted: the React compiler skips a hook that destructures a computed key.
         const rest = { ...current };
         delete rest[key];
-        if (!from.draft) return rest;
-        const to = outboxKey(mode, toChatID);
-        const waiting = rest[to]?.draft ?? '';
-        const draft = waiting ? `${waiting}\n\n${from.draft}` : from.draft;
-        return { ...rest, [to]: { ...(rest[to] ?? EMPTY), draft } };
+        return joinDraft(rest, outboxKey(mode, toChatID), typedOf(from));
       }),
   };
 }
