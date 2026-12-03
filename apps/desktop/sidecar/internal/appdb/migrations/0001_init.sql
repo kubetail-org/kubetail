@@ -692,3 +692,46 @@ CREATE TABLE monitor_triage_starts (
 ) STRICT;
 
 CREATE INDEX monitor_triage_starts_target ON monitor_triage_starts (target_id, started_at);
+
+-- notifications: what the app has to tell the user, a row per event, from any
+-- producer. category and event_type name the producer and its event, and
+-- event_key is the producer's stable key for the event, so an event inserts
+-- once. services/notifications checks the category, the event type and a
+-- destination's type, so a new producer needs no migration. title and body are
+-- text for the inbox; labels is a JSON object of bounded strings, what the
+-- host's OS text is built from. source_type and source_id name the object behind it, and destination is
+-- where a press goes, NULL for the details alone. occurred_at is when the event
+-- happened and created_at when the row was stored, in ms. read_at is NULL until
+-- the user reads it, then set once and never cleared: the one column a row
+-- changes.
+CREATE TABLE notifications (
+  id          TEXT    PRIMARY KEY,
+  category    TEXT    NOT NULL,
+  event_type  TEXT    NOT NULL,
+  event_key   TEXT    NOT NULL,
+  severity    TEXT    NOT NULL CHECK (severity IN ('critical', 'warning', 'info')),
+  title       TEXT    NOT NULL,
+  body        TEXT    NOT NULL,
+  source_type TEXT,
+  source_id   TEXT,
+  labels      TEXT    NOT NULL DEFAULT '{}' CHECK (json_valid(labels) AND json_type(labels) = 'object'),
+  destination TEXT    CHECK (json_valid(destination)),
+  occurred_at INTEGER NOT NULL,
+  created_at  INTEGER NOT NULL,
+  read_at     INTEGER,
+  CHECK ((source_type IS NULL) = (source_id IS NULL))
+) STRICT;
+
+CREATE UNIQUE INDEX notifications_event_key ON notifications (event_key);
+-- The inbox's order, and the cap's.
+CREATE INDEX notifications_created ON notifications (created_at, id);
+CREATE INDEX notifications_unread ON notifications (created_at, id) WHERE read_at IS NULL;
+CREATE INDEX notifications_source ON notifications (source_type, source_id);
+
+-- os_notification_deliveries: the notifications this installation is to show
+-- through the OS, shown or not, a row each. seq follows commit order and is
+-- never given again, so the host's stored position stays true past a delete.
+CREATE TABLE os_notification_deliveries (
+  seq             INTEGER PRIMARY KEY AUTOINCREMENT,
+  notification_id TEXT    NOT NULL UNIQUE REFERENCES notifications(id) ON DELETE CASCADE
+) STRICT;
