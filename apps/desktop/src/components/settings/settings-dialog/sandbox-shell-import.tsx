@@ -40,6 +40,10 @@ export function SandboxShellImport({ open, onOpenChange, onImported }: Props) {
       title="Import from shell"
       description="Variables your login shell exports, for every cluster's sandboxed commands. Any command can print a variable, so the model can read it: import a credential only if you mean commands to use it. Kubetail leaves out what a sandboxed command may not have, and what you have set for every cluster."
     >
+      <p className="text-xs text-muted-foreground">
+        Shell startup reads only the places under Folders, Login shell. If your startup files load scripts from another
+        folder, add it read-only for Always, then import again.
+      </p>
       {/* Mounted while open, so each opening reads the shell again. */}
       {open && <Candidates onClose={() => onOpenChange(false)} onImported={onImported} />}
     </Dialog>
