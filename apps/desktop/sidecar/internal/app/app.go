@@ -295,7 +295,7 @@ func newSettingsService(store *settings.Store, sb sandboxer, shell *bash.Tool, s
 		sys := sb.System(home, shell.Shell())
 		moved := sandbox.RelocationOf(os.Getenv)
 		return settings.Zones{
-			Never: slices.Concat(sb.Never(home), kubetail.DeniedDirs), Open: sys.Files, Reads: sys.Reads.Outside(kubetail.DeniedDirs...), Home: home, NoWrite: sandbox.NoWrite(home, moved),
+			Never: slices.Concat(sb.Never(home), kubetail.DeniedDirs), Open: sys.Files, Reads: sys.Reads.Outside(kubetail.DeniedDirs...), Home: home, HomesParent: sandbox.HomesParent(), NoWrite: sandbox.NoWrite(home, moved),
 			Links:        kubetail.Links,
 			Startup:      sb.Startup(home, login.shell, moved),
 			StartupLinks: sb.StartupLinkFolders(home, login.shell, moved),

@@ -37,12 +37,14 @@ import (
 // outside the sandbox runs, which no grant may write; and Links, the links
 // Kubetail followed to its folders, whose parents no grant may write.
 type Zones struct {
-	Never   []string
-	Open    sandbox.FilePolicy
-	Reads   sandbox.Reads
-	Home    string
-	NoWrite []string
-	Links   []realpath.Link
+	Never []string
+	Open  sandbox.FilePolicy
+	Reads sandbox.Reads
+	Home  string
+	// HomesParent is the folder the users' homes sit in.
+	HomesParent string
+	NoWrite     []string
+	Links       []realpath.Link
 	// Startup is what the login shell reads as it starts beside Reads, and
 	// StartupLinks the folders its startup links lead into.
 	Startup      []string

@@ -63,6 +63,9 @@ func (s *Sandbox) Startup(string, string, Relocation) []string { return nil }
 // StartupLinkFolders answers nothing, since no login shell runs sandboxed.
 func (s *Sandbox) StartupLinkFolders(string, string, Relocation) []string { return nil }
 
+// HomesParent answers "", since no folder grant applies.
+func HomesParent() string { return "" }
+
 // HoldsOtherHomes answers false, since no login shell runs sandboxed.
 func (s *Sandbox) HoldsOtherHomes(string) bool { return false }
 

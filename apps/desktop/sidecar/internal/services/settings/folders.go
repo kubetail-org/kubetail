@@ -86,6 +86,8 @@ func checkFolder(path string, write bool, z zones, pathNoWrite []string, stored 
 		// A case-insensitive filesystem opens either spelling, and the
 		// sandbox's profile matches the one the volume stores.
 		return FolderRefusal{Rule: "spelling", Reason: path + " is spelled " + spelled + " on disk; grant " + spelled + " instead.", Target: spelled}
+	case z.holdsOtherHomes(path):
+		return refuse("homes", "This folder holds other users' homes; grant a folder inside one of them.")
 	case realpath.UnderAny(path, z.never):
 		return refuse("never", "This folder is never readable in the sandbox.")
 	case slices.ContainsFunc(z.deny, func(d string) bool { return realpath.Same(d, path) }):

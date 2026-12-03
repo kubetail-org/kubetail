@@ -35,7 +35,7 @@ func (t *Tool) grantRules(folders []session.Folder, open sandbox.FilePolicy, nev
 	if len(folders) == 0 {
 		return sandbox.FilePolicy{}
 	}
-	zones := settings.Zones{Never: slices.Concat(never, t.denied), Open: open, Home: t.home, NoWrite: sandbox.NoWrite(t.home, sandbox.RelocationOf(os.Getenv)), Links: t.links}
+	zones := settings.Zones{Never: slices.Concat(never, t.denied), Open: open, Home: t.home, HomesParent: sandbox.HomesParent(), NoWrite: sandbox.NoWrite(t.home, sandbox.RelocationOf(os.Getenv)), Links: t.links}
 	var passed []string
 	writable := map[string]bool{}
 	for _, f := range folders {

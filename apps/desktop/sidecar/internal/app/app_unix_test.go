@@ -528,6 +528,9 @@ func TestSettingsReadTheSandboxsGroups(t *testing.T) {
 	got, err := svc.SystemReads(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{{Name: "nvm", Folders: []string{inside}, Read: []string{}}}, Shell: []string{"/opt/zsh"}}, got.Reads)
+	var refusal settings.FolderRefusal
+	require.ErrorAs(t, svc.CheckFolder(t.Context(), sandbox.HomesParent(), false), &refusal)
+	assert.Equal(t, "homes", refusal.Rule, "the folder the homes sit in is never granted")
 }
 
 // Settings draws what the launch's login shell reads as it starts, and the

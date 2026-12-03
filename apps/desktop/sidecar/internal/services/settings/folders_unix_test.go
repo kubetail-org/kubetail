@@ -576,3 +576,26 @@ func TestStartupReadsSuggestWhatNoGrantHolds(t *testing.T) {
 	_, err = NewService(unread, func() Zones { return Zones{} }, nil, nil, "").SystemReads(t.Context())
 	assert.Error(t, err, "grants that cannot be read are an error, not no grants")
 }
+
+// No grant, new or stored, read-only or not, may hold another user's home
+// by holding the folder the homes sit in or a folder between it and the
+// user's home; a folder inside another user's home, or the user's own, may.
+func TestAGrantThatHoldsTheHomesParentIsRefused(t *testing.T) {
+	t.Parallel()
+	base := testutil.GrantableDir(t)
+	parent := filepath.Join(base, "homes")
+	home := filepath.Join(parent, "company", "alice")
+	specs := filepath.Join(parent, "company", "bo", "specs")
+	for _, d := range []string{filepath.Join(home, "code"), specs} {
+		require.NoError(t, os.MkdirAll(d, 0o755))
+	}
+	z := Zones{Home: home, HomesParent: parent}
+
+	for _, p := range []string{parent, filepath.Join(parent, "company"), base} {
+		assert.Equal(t, "homes", ruleOf(t, CheckFolder(p, false, z, nil)), p)
+		assert.Equal(t, "homes", ruleOf(t, CheckStoredFolder(p, false, z, nil)), p)
+	}
+	assert.NoError(t, CheckFolder(specs, false, z, nil))
+	assert.NoError(t, CheckFolder(home, false, z, nil))
+	assert.NoError(t, CheckFolder(filepath.Join(home, "code"), true, z, nil))
+}
