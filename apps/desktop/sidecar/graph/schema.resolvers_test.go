@@ -67,6 +67,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/logs/logstore"
 	logsrefusal "github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/logs/refusal"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/memory"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications/notificationstest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
@@ -5574,4 +5575,126 @@ func TestClusterCachedDataObjectStatusIsNullForAnObjectWithNone(t *testing.T) {
 	svc.dataObjects[id] = []cluster.ClusterCachedDataObject{{UID: "c", Kind: "ConfigMap", Name: "web"}}
 	svc.mu.Unlock()
 	assert.Nil(t, query(t))
+}
+
+// --- Notifications ---
+
+// newNotificationServer is a GraphQL server over a fresh app.db's notification
+// service, holding two notifications, the second one critical.
+func newNotificationServer(t *testing.T) (*httptest.Server, *appdb.DB, *notifications.Service) {
+	t.Helper()
+	db := appdbtest.Open(t)
+	svc := notificationstest.New(t, db)
+	for _, n := range []struct{ id, severity string }{{"i1", "warning"}, {"i2", "critical"}} {
+		_, err := db.Write.Exec(`INSERT INTO notifications (id, event_key, category, event_type, severity, title, body, source_type, source_id, labels, destination, occurred_at, created_at)
+			VALUES (?, ?, 'monitoring', 'incident_alerted', ?, 'Crash loop', 'web on dev', 'incident', ?, '{}', ?, 1000, 2000)`,
+			"n-"+n.id, "monitor:incident:"+n.id, n.severity, n.id, `{"type":"incident","incidentID":"`+n.id+`"}`)
+		require.NoError(t, err)
+	}
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{Notifications: svc}))
+	t.Cleanup(srv.Close)
+	return srv, db, svc
+}
+
+// notificationWatches is each notification subscription, at its smallest.
+var notificationWatches = []string{
+	`subscription { notificationCollectionWatch { type } }`,
+	`subscription { notificationSettingsStateWatch { osEnabled } }`,
+}
+
+const notificationFields = `id category eventType severity title body occurredAt createdAt readAt
+  destination { __typename ... on NotificationIncidentDestination { incidentID } }`
+
+// The collection watch sends each notification, oldest first, then the
+// Bookmark; markRead returns the notification as the watch then delivers it,
+// and a second call changes nothing.
+func TestNotificationMarkReadReturnsWhatTheWatchSends(t *testing.T) {
+	srv, _, _ := newNotificationServer(t)
+	resp, events := chatFrames(t, srv, `subscription { notificationCollectionWatch { type notification { `+notificationFields+` } } }`)
+	defer resp.Body.Close()
+	snapshot := framesUntilBookmark(t, events)
+	require.Len(t, snapshot, 2)
+	first := snapshot[0]["notification"].(map[string]any)
+	assert.Equal(t, map[string]any{
+		"id": "n-i1", "category": "Monitoring", "eventType": "IncidentAlerted", "severity": "Warning",
+		"title": "Crash loop", "body": "web on dev", "occurredAt": first["occurredAt"], "createdAt": first["createdAt"], "readAt": nil,
+		"destination": map[string]any{"__typename": "NotificationIncidentDestination", "incidentID": "i1"},
+	}, first)
+	assert.Equal(t, "Critical", snapshot[1]["notification"].(map[string]any)["severity"])
+
+	data := mutate(t, srv, `mutation { notificationMarkRead(id: "n-i1") { `+notificationFields+` } }`)
+	read := data["notificationMarkRead"].(map[string]any)
+	assert.NotNil(t, read["readAt"])
+	frame := nextChatFrame(t, events)
+	assert.Equal(t, "Modified", frame["type"])
+	assert.Equal(t, read, frame["notification"])
+
+	again := mutate(t, srv, `mutation { notificationMarkRead(id: "n-i1") { readAt } }`)
+	assert.Equal(t, read["readAt"], again["notificationMarkRead"].(map[string]any)["readAt"])
+
+	_, errs := mutation(t, srv.URL, `mutation { notificationMarkRead(id: "nope") { id } }`)
+	code, _ := refusal(t, errs)
+	assert.Equal(t, "KUBETAIL_RECORD_NOT_FOUND", code)
+}
+
+// markAllRead answers how many it marked.
+func TestNotificationMarkAllReadAnswersHowManyItMarked(t *testing.T) {
+	srv, _, _ := newNotificationServer(t)
+	mutate(t, srv, `mutation { notificationMarkRead(id: "n-i1") { id } }`)
+
+	data := mutate(t, srv, `mutation { notificationMarkAllRead }`)
+	assert.Equal(t, float64(1), data["notificationMarkAllRead"])
+}
+
+// Each settings mutation returns what the watch then sends; one written after
+// the other leaves both, whatever either caller last read; days outside the
+// range are refused.
+func TestEachNotificationSettingWriteReturnsWhatTheWatchSends(t *testing.T) {
+	srv, _, _ := newNotificationServer(t)
+	resp, events := chatFrames(t, srv, `subscription { notificationSettingsStateWatch { osEnabled retentionDays } }`)
+	defer resp.Body.Close()
+	assert.Equal(t, map[string]any{"osEnabled": true, "retentionDays": float64(30)}, nextChatFrame(t, events))
+
+	data := mutate(t, srv, `mutation { notificationOSEnabledSet(enabled: false) { osEnabled retentionDays } }`)
+	assert.Equal(t, data["notificationOSEnabledSet"], nextChatFrame(t, events))
+	data = mutate(t, srv, `mutation { notificationRetentionDaysSet(days: 7) { osEnabled retentionDays } }`)
+	want := map[string]any{"osEnabled": false, "retentionDays": float64(7)}
+	assert.Equal(t, want, data["notificationRetentionDaysSet"])
+	assert.Equal(t, want, nextChatFrame(t, events))
+
+	_, errs := mutation(t, srv.URL, `mutation { notificationRetentionDaysSet(days: 0) { retentionDays } }`)
+	code, _ := refusal(t, errs)
+	assert.Equal(t, "KUBETAIL_VALIDATION_ERROR", code)
+}
+
+// A watch whose source fails ends with one errors-only frame marked
+// subscriptionFailed.
+func TestANotificationWatchWhoseSourceFailsEndsSubscriptionFailed(t *testing.T) {
+	srv, db, _ := newNotificationServer(t)
+	_, err := db.Write.Exec(`ALTER TABLE notifications RENAME TO gone`)
+	require.NoError(t, err)
+	_, err = db.Write.Exec(`ALTER TABLE settings RENAME TO gone_settings`)
+	require.NoError(t, err)
+
+	for _, query := range notificationWatches {
+		resp := openSSESubscription(t, srv.URL, "", query)
+		events := sseEvents(t, resp)
+		assert.Contains(t, testutil.Recv(t, events, "the failure frame").data, `"subscriptionFailed":true`, query)
+		testutil.WaitClosed(t, events, "the watch to end")
+		resp.Body.Close()
+	}
+}
+
+// A watch opened once the service is stopping is refused unavailable.
+func TestANotificationWatchOfAStoppingServiceIsRefused(t *testing.T) {
+	srv, _, svc := newNotificationServer(t)
+	stop, err := svc.Start(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, stop(t.Context()))
+
+	for _, query := range notificationWatches {
+		resp := openSSESubscription(t, srv.URL, "", query)
+		assert.Contains(t, testutil.Recv(t, sseEvents(t, resp), "the refusal").data, "KUBETAIL_SERVICE_UNAVAILABLE", query)
+		resp.Body.Close()
+	}
 }

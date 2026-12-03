@@ -30,7 +30,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
 )
 
-var t0 = time.UnixMilli(1_700_000_000_000)
+var t0 = time.UnixMilli(1_700_000_000_000).UTC()
 
 // clock is a test's time, which it moves by hand.
 type clock struct{ now time.Time }
@@ -71,6 +71,21 @@ func insert(t *testing.T, s *Service, ns ...Notification) {
 	for _, n := range ns {
 		require.NoError(t, inTx(t, s, func(tx *sql.Tx) error { return s.On(tx).Insert(t.Context(), n) }))
 	}
+}
+
+// insertBurst inserts n notifications in one transaction, and notifies once.
+func insertBurst(t *testing.T, s *Service, n int) {
+	t.Helper()
+	require.NoError(t, inTx(t, s, func(tx *sql.Tx) error {
+		in := s.On(tx)
+		for range n {
+			if err := in.Insert(t.Context(), alerted(appdb.NewID())); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	s.db.Notify(appdb.KeyNotifications)
 }
 
 // inTx runs fn in a write transaction, committed when it returns nil.
@@ -116,6 +131,23 @@ func markRead(t *testing.T, s *Service, id string, at time.Time) {
 	t.Helper()
 	_, err := s.db.Write.Exec(`UPDATE notifications SET read_at = ? WHERE event_key = ?`, at.UnixMilli(), alerted(id).EventKey)
 	require.NoError(t, err)
+}
+
+// A notification's times are UTC, as the GraphQL Time scalar promises, on a
+// machine in any zone.
+func TestANotificationsTimesAreUTC(t *testing.T) {
+	t.Parallel()
+	s, _ := newTestService(t, maxNotifications)
+	id := appdb.NewID()
+	insert(t, s, alerted(id))
+
+	n, err := s.MarkRead(t.Context(), idOf(t, s, id))
+
+	require.NoError(t, err)
+	require.NotNil(t, n.ReadAt)
+	for _, at := range []time.Time{n.OccurredAt, n.CreatedAt, *n.ReadAt} {
+		assert.Equal(t, time.UTC, at.Location())
+	}
 }
 
 // An insert writes the notification as given, unread, and its delivery.
@@ -362,8 +394,8 @@ func TestTheTableNeverHoldsMoreThanTheCap(t *testing.T) {
 	}
 }
 
-// A mark read sets read_at once and notifies; a second leaves it as it was, and
-// an id no notification has is ErrNotFound.
+// A mark read sets read_at once, notifies, and answers the notification; a
+// second leaves it as it was, and an id no notification has is ErrNotFound.
 func TestMarkReadSetsReadAtOnce(t *testing.T) {
 	t.Parallel()
 	s, c := newTestService(t, maxNotifications)
@@ -372,15 +404,20 @@ func TestMarkReadSetsReadAtOnce(t *testing.T) {
 	rx := s.db.ListenForChanges(appdb.KeyNotifications)
 	defer rx.Close()
 
-	require.NoError(t, s.MarkRead(t.Context(), idOf(t, s, id)))
+	got, err := s.MarkRead(t.Context(), idOf(t, s, id))
+	require.NoError(t, err)
 	testutil.Recv(t, rx.Chan(), "the mark read's notice")
+	require.NotNil(t, got.ReadAt)
+	assert.Equal(t, t0, *got.ReadAt)
 	c.now = c.now.Add(time.Hour)
-	require.NoError(t, s.MarkRead(t.Context(), idOf(t, s, id)))
-	var readAt int64
-	require.NoError(t, s.db.Read.QueryRow(`SELECT read_at FROM notifications`).Scan(&readAt))
-	assert.Equal(t, t0.UnixMilli(), readAt)
+	again, err := s.MarkRead(t.Context(), idOf(t, s, id))
+	require.NoError(t, err)
+	assert.Equal(t, got, again, "the second leaves it as it was")
+	// A negative assertion: the second changed nothing, so it may send no notice.
+	testutil.NoRecv(t, rx.Chan(), 50*time.Millisecond, "a notice for no change")
 
-	assert.ErrorIs(t, s.MarkRead(t.Context(), NotificationID(appdb.NewID())), ErrNotFound)
+	_, err = s.MarkRead(t.Context(), NotificationID(appdb.NewID()))
+	assert.ErrorIs(t, err, ErrNotFound)
 }
 
 // Mark all read marks the unread rows it finds and answers how many; a

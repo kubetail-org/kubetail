@@ -32,6 +32,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/logs"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/logs/refusal"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 	"github.com/vektah/gqlparser/v2/gqlerror"
@@ -307,6 +308,12 @@ func TestProviderKeyErrPassesAnUnknownErrorThrough(t *testing.T) {
 	assert.Same(t, err, providerKeyErr(err))
 }
 
+// A notification error that is no refusal reaches the wire as it is.
+func TestNotificationErrPassesAnUnknownErrorThrough(t *testing.T) {
+	err := errors.New("boom")
+	assert.Same(t, err, notificationErr(err))
+}
+
 // A row Kubetail cannot apply reads as two rules under its id; the wire lists it
 // once.
 func TestRulePointersListEachIDOnce(t *testing.T) {
@@ -343,4 +350,17 @@ func TestMonitorJSONThatDoesNotDecodeFailsItsField(t *testing.T) {
 	assert.ErrorContains(t, err, "read attributes")
 	_, err = monitorUnknownSignals(`[`)
 	assert.ErrorContains(t, err, "read unknown signals")
+}
+
+// A stored destination is the union's member its type names, none is null,
+// and a type the union lacks is an error.
+func TestANotificationDestinationIsTheMemberItsTypeNames(t *testing.T) {
+	got, err := notificationDestinationOf(&notifications.Destination{Type: notifications.DestinationIncident, IncidentID: "i1"})
+	require.NoError(t, err)
+	assert.Equal(t, &model.NotificationIncidentDestination{IncidentID: "i1"}, got)
+	got, err = notificationDestinationOf(nil)
+	require.NoError(t, err)
+	assert.Nil(t, got)
+	_, err = notificationDestinationOf(&notifications.Destination{Type: "elsewhere"})
+	assert.Error(t, err)
 }

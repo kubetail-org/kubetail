@@ -2802,6 +2802,74 @@ type IncidentOccurrenceEventFeedFrame {
   occurrence: IncidentOccurrence
 }
 
+# --- Notifications ---
+# What the app has to tell the user, from any producer: the inbox, and its
+# settings. The host reads the OS's share over gRPC.
+
+"The identity of a notification (a UUID string on the wire). Use values returned by the server verbatim."
+scalar NotificationID
+
+"How loud a notification is."
+enum NotificationSeverity {
+  Critical
+  Warning
+  Info
+}
+
+"The producer a notification comes from."
+enum NotificationCategory {
+  Monitoring
+}
+
+"What happened, within its category."
+enum NotificationEventType {
+  "An incident raised its alert."
+  IncidentAlerted
+}
+
+"Where a press on an incident's notification goes: the incident."
+type NotificationIncidentDestination {
+  incidentID: IncidentID!
+}
+
+"Where a press on a notification goes: a place, never an action."
+union NotificationDestination = NotificationIncidentDestination
+
+"""
+One thing the app told the user. Its title and body are text a producer wrote
+from what it read, to show as text. A stored notification changes only by `readAt`.
+"""
+type Notification {
+  id: NotificationID!
+  category: NotificationCategory!
+  eventType: NotificationEventType!
+  severity: NotificationSeverity!
+  title: String!
+  body: String!
+  "Null when the notification has its details alone."
+  destination: NotificationDestination
+  "When the event happened, by the producer's account."
+  occurredAt: Time!
+  "When the notification was stored."
+  createdAt: Time!
+  "Null while it is unread."
+  readAt: Time
+}
+
+type NotificationCollectionWatchFrame {
+  type: CollectionWatchFrameType!
+  "The affected notification. On `Deleted`, its last-known state; remove by `id`. Null on `Bookmark`."
+  notification: Notification
+}
+
+"The notification settings. Each has a mutation of its own, which writes it alone."
+type NotificationSettings {
+  "Whether a new notification is also shown through the OS. On by default."
+  osEnabled: Boolean!
+  "How many days a read notification is kept: 1 to 365, 30 by default."
+  retentionDays: Int!
+}
+
 # --- Root operations ---
 # Every root field, grouped by the noun it belongs to.
 
@@ -2965,6 +3033,16 @@ type Mutation {
   incidentTriage(id: IncidentID!, providerID: String!, modelID: String!, effort: String, always: Boolean): Incident!
   "Set the model each new incident is triaged with, or turn automatic triage off with null. A write that changes it fails each automatic triage queued but not yet started, as `SettingChanged`, and alerts its incident. Refused (KUBETAIL_VALIDATION_ERROR) for a model with an empty `providerID` or `modelID`. Returns the setting as `monitoringTriageModelStateWatch` then delivers it."
   monitoringTriageModelSet(model: MonitoringTriageModelInput): MonitoringTriageModel
+
+  # --- Notifications ---
+  "Mark a notification read. A second call changes nothing. Refused (KUBETAIL_RECORD_NOT_FOUND) for an unknown id. Returns the notification as `notificationCollectionWatch` then delivers it."
+  notificationMarkRead(id: NotificationID!): Notification!
+  "Mark every notification unread when it runs read; one stored after stays unread. Returns how many it marked."
+  notificationMarkAllRead: Int!
+  "Turn showing new notifications through the OS on or off. Writes the switch alone. Returns the settings as `notificationSettingsStateWatch` then delivers them."
+  notificationOSEnabledSet(enabled: Boolean!): NotificationSettings!
+  "Set how many days a read notification is kept. Writes the days alone. Refused (KUBETAIL_VALIDATION_ERROR) for days outside 1 to 365. Returns the settings as `notificationSettingsStateWatch` then delivers them."
+  notificationRetentionDaysSet(days: Int!): NotificationSettings!
 
   # --- Memory ---
   "Create a memory, or rewrite one by `id`; a rewrite can rename it and move it between one cluster and every cluster. Written by the user. Refused `KUBETAIL_MEMORY_NAME_TAKEN` for a name the target scope holds, `KUBETAIL_MEMORY_FULL` for a scope with no room for the memory, `KUBETAIL_MEMORY_SECRET` for a credential, `KUBETAIL_VALIDATION_ERROR` for a memory out of shape, and `KUBETAIL_RECORD_NOT_FOUND` for an unknown id or a missing cluster."
@@ -3160,6 +3238,13 @@ type Subscription {
 
   "A state watch of the automatic triage setting: the model each new incident is triaged with, null while it is off. Sent at once, then after each write."
   monitoringTriageModelStateWatch: MonitoringTriageModel
+
+  # --- Notifications ---
+  "A collection watch of the notifications, keyed by `notification.id`. A read arrives as a `Modified`, and retention's delete as a `Deleted`. It never filters: count and filter the unread from what it holds."
+  notificationCollectionWatch: NotificationCollectionWatchFrame!
+
+  "A state watch of the notification settings. Sent at once, then after each write."
+  notificationSettingsStateWatch: NotificationSettings!
 
   # --- Memory ---
   "A collection watch of what one cluster's chats see, keyed by `memory.id`: its own memories and every cluster's. A move between scopes arrives as `Added` or `Deleted` on each cluster it enters or leaves."
