@@ -105,7 +105,8 @@ type Runtime struct {
 	Memory       memory.Service
 	Tools        tools.Box
 	Chat         chat.Service
-	// Notifications is what the app has to tell the user.
+	// Notifications is what the app has to tell the user, which the monitor
+	// inserts as each incident alerts.
 	Notifications *notifications.Service
 	// Monitor reads each integration's targets and records their incidents.
 	Monitor *monitor.Monitor
@@ -367,7 +368,7 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 	// and triaged by a monitor run of the chat service.
 	kube := kubesignals.Register(db, rt.Cluster)
 	kube.Triager = kubetriage.New(rt.Chat, rt.LLM)
-	rt.Monitor, err = monitor.New(db, kube)
+	rt.Monitor, err = monitor.New(db, rt.Notifications, kube)
 	if err != nil { // coverage:ignore the statements prepare on the schema app.db was just migrated to, and the registration is fixed
 		return fail(err)
 	}

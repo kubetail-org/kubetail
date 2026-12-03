@@ -111,7 +111,7 @@ type Alert struct {
 	SignalLabel  string
 	Severity     Severity
 	AlertedAt    time.Time // by the wall clock
-	Seq          int64     // its place in the order the alerts committed, from 1
+	Seq          int64     // its notification's delivery's seq: the order the alerts committed
 }
 
 // OpenIncidentsState is the open incidents but baseline ones, as the bell counts

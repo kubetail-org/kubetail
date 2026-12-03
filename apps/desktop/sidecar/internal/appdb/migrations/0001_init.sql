@@ -610,8 +610,7 @@ CREATE TABLE monitor_targets (
 -- counts every occurrence the incident has had, trimmed ones included. baseline
 -- is 1 until the incident's first occurrence that is not baseline, and never
 -- set again; alerted_at is when that occurrence raised its alert, by the wall
--- clock, and alert_seq its place in the order the alerts committed, which the
--- alert feed reads.
+-- clock, set once: the alert's notification is inserted as it is set.
 --
 -- The triage columns hold the incident's newest triage, which the user asks for.
 -- triage_state is none, queued while its request waits or its run lasts, then
@@ -636,14 +635,12 @@ CREATE TABLE incidents (
   occurrence_count   INTEGER NOT NULL CHECK (occurrence_count >= 1),
   baseline           INTEGER NOT NULL DEFAULT 0 CHECK (baseline IN (0, 1)),
   alerted_at         INTEGER,
-  alert_seq          INTEGER,
   triage_state       TEXT    NOT NULL DEFAULT 'none' CHECK (triage_state IN ('none', 'queued', 'done', 'failed')),
   triage_request_id  TEXT,
   triage_run_id      TEXT    REFERENCES agent_runs(id) ON DELETE SET NULL,
   triage_verdict     TEXT    CHECK (triage_verdict IN ('attention', 'dismiss')),
   triage_error       TEXT,
   triage_trigger     TEXT    CHECK (triage_trigger IN ('manual', 'automatic')),
-  CHECK ((alerted_at IS NULL) = (alert_seq IS NULL)),
   CHECK ((triage_state = 'none') = (triage_trigger IS NULL)),
   CHECK ((triage_state = 'queued') = (triage_request_id IS NOT NULL)),
   CHECK ((triage_state = 'done') = (triage_verdict IS NOT NULL)),
@@ -652,16 +649,8 @@ CREATE TABLE incidents (
 
 CREATE INDEX incidents_subject ON incidents (target_id, target_uid, signal, subject_key);
 CREATE INDEX incidents_last_seen ON incidents (last_seen_at);
-CREATE UNIQUE INDEX incidents_alerted ON incidents (alert_seq) WHERE alert_seq IS NOT NULL;
 -- A run's delete sets its triage's link to NULL through this index.
 CREATE INDEX incidents_triage_run ON incidents (triage_run_id) WHERE triage_run_id IS NOT NULL;
-
--- monitor_alert_seq: the last alert_seq given, so an alerted incident's delete
--- never frees its number. No row before the first alert.
-CREATE TABLE monitor_alert_seq (
-  id   INTEGER PRIMARY KEY CHECK (id = 1),
-  last INTEGER NOT NULL
-) STRICT;
 
 -- incident_occurrences: one stretch an incident's signal held. number is its
 -- order, never reused; started_at is the wall clock's and orders nothing. An

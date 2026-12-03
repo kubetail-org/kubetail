@@ -20,11 +20,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/sqlstmt"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
 )
 
@@ -63,7 +65,8 @@ const (
 	stmtSetBaselines
 	stmtInsertIncident
 	stmtJoinIncident
-	stmtAdvanceAlertSeq
+	stmtAlertIncident
+	stmtSelectAlertNotification
 	stmtInsertOccurrence
 	stmtTrimOccurrences
 	stmtEndOccurrence
@@ -120,20 +123,18 @@ var statements = []sqlstmt.Statement{
 	stmtSetTargetUID:      sqlstmt.OnWriter(`UPDATE monitor_targets SET current_uid = ? WHERE id = ?`),
 	stmtSetUnknownSignals: sqlstmt.OnWriter(`UPDATE monitor_targets SET unknown_signals = ? WHERE id = ?`),
 	stmtSetBaselines:      sqlstmt.OnWriter(`UPDATE monitor_targets SET baselines = ? WHERE id = ?`),
-	// An alert takes a number past monitor_alert_seq's last, which
-	// stmtAdvanceAlertSeq then raises to the highest given. app.db has one writer connection, so the
-	// numbers follow the order the transactions commit, whatever their clocks say.
 	stmtInsertIncident: sqlstmt.OnWriter(`INSERT INTO incidents (id, target_id, target_uid, subject_key, subject_label,
-	  subject_attributes, signal, signal_label, severity, first_seen_at, last_seen_at, occurrence_count, baseline, alerted_at, alert_seq)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, CASE WHEN ? IS NOT NULL THEN ` + nextAlertSeq + ` END)`),
-	// An ordinary occurrence clears baseline for good and raises the incident's one
-	// alert, if it has none; a baseline one passes NULL and changes neither.
-	stmtJoinIncident: sqlstmt.OnWriter(`UPDATE incidents SET occurrence_count = ?, last_seen_at = ?, baseline = baseline AND ?,
-	  alert_seq = CASE WHEN alerted_at IS NULL AND ? IS NOT NULL THEN ` + nextAlertSeq + ` ELSE alert_seq END,
-	  alerted_at = coalesce(alerted_at, ?) WHERE id = ?`),
-	stmtAdvanceAlertSeq: sqlstmt.OnWriter(`INSERT INTO monitor_alert_seq (id, last)
-	SELECT 1, max(alert_seq) FROM incidents WHERE alert_seq IS NOT NULL HAVING count(*) > 0
-	ON CONFLICT (id) DO UPDATE SET last = max(last, excluded.last)`),
+	  subject_attributes, signal, signal_label, severity, first_seen_at, last_seen_at, occurrence_count, baseline)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`),
+	// An ordinary occurrence clears baseline for good; a baseline one leaves it.
+	stmtJoinIncident: sqlstmt.OnWriter(`UPDATE incidents SET occurrence_count = ?, last_seen_at = ?, baseline = baseline AND ?
+	WHERE id = ?`),
+	// The one write of alerted_at: it raises an incident's alert once, and a row
+	// changed is an alert raised, which then has its notification.
+	stmtAlertIncident: sqlstmt.OnWriter(`UPDATE incidents SET alerted_at = ? WHERE id = ? AND alerted_at IS NULL`),
+	// What an alerted incident's notification is made of.
+	stmtSelectAlertNotification: sqlstmt.OnWriter(`SELECT i.subject_label, i.signal_label, i.severity, t.label
+	FROM incidents i JOIN monitor_targets t ON t.id = i.target_id WHERE i.id = ?`),
 	stmtInsertOccurrence: sqlstmt.OnWriter(`INSERT INTO incident_occurrences (id, incident_id, number, started_at, detail, baseline)
 	VALUES (?, ?, ?, ?, ?, ?)`),
 	stmtTrimOccurrences: sqlstmt.OnWriter(`DELETE FROM incident_occurrences WHERE incident_id = ? AND number <= ?`),
@@ -171,15 +172,18 @@ var statements = []sqlstmt.Statement{
 	JOIN monitor_targets t ON t.id = i.target_id
 	WHERE o.incident_id = ? AND t.integration IN (SELECT value FROM json_each(?))
 	ORDER BY o.number DESC`),
-	// The newest keepAlerts by commit order, oldest first.
+	// The newest keepAlerts by commit order, oldest first: an incident's alert is
+	// its notification's delivery, numbered by its seq.
 	stmtSelectServedAlerts: sqlstmt.OnReader(`SELECT * FROM (
-	  SELECT i.id, i.target_id, t.integration, t.key, t.label, i.subject_label, i.signal_label, i.severity, i.alerted_at, i.alert_seq
-	  FROM incidents i
+	  SELECT i.id, i.target_id, t.integration, t.key, t.label, i.subject_label, i.signal_label, i.severity, i.alerted_at, d.seq
+	  FROM os_notification_deliveries d
+	  JOIN notifications n ON n.id = d.notification_id
+	  JOIN incidents i ON n.source_type = '` + notifications.SourceIncident + `' AND i.id = n.source_id
 	  JOIN monitor_targets t ON t.id = i.target_id
-	  WHERE i.alert_seq IS NOT NULL AND t.integration IN (SELECT value FROM json_each(?))
-	  ORDER BY i.alert_seq DESC
+	  WHERE t.integration IN (SELECT value FROM json_each(?))
+	  ORDER BY d.seq DESC
 	  LIMIT ` + strconv.Itoa(keepAlerts) + `
-	) ORDER BY alert_seq`),
+	) ORDER BY seq`),
 	// On the writer, so the mutation answers what its own commit wrote.
 	stmtSelectServedIncident: sqlstmt.OnWriter(servedIncidentsQuery + ` AND i.id = ?`),
 
@@ -207,20 +211,13 @@ var statements = []sqlstmt.Statement{
 	stmtTrimTriageStarts:  sqlstmt.OnWriter(`DELETE FROM monitor_triage_starts WHERE target_id = ? AND started_at <= ?`),
 	stmtCountTriageStarts: sqlstmt.OnWriter(`SELECT count(*) FROM monitor_triage_starts WHERE target_id = ?`),
 	stmtInsertTriageStart: sqlstmt.OnWriter(`INSERT INTO monitor_triage_starts (target_id, started_at) VALUES (?, ?)`),
-	// An outcome that alerts passes its time and one that does not NULL, which
-	// leaves alerted_at as it is.
-	stmtFinishTriage: sqlstmt.OnWriter(`UPDATE incidents SET triage_state = ?, triage_request_id = NULL, triage_verdict = ?, triage_error = ?,
-	  alert_seq = CASE WHEN alerted_at IS NULL AND ? IS NOT NULL THEN ` + nextAlertSeq + ` ELSE alert_seq END,
-	  alerted_at = coalesce(alerted_at, ?)
+	stmtFinishTriage: sqlstmt.OnWriter(`UPDATE incidents SET triage_state = ?, triage_request_id = NULL, triage_verdict = ?, triage_error = ?
 	WHERE id = ? AND triage_request_id = ?`),
-	// A stranded automatic triage alerts, as triageOutcome.alerts has any failed
-	// automatic one do, each taking its own number past the counter.
+	// Each row answers whether its triage was automatic: a stranded automatic
+	// triage alerts, as triageOutcome.alerts has any failed automatic one do.
 	stmtFailStrandedTriages: sqlstmt.OnWriter(`UPDATE incidents SET triage_state = 'failed', triage_request_id = NULL,
-	  triage_error = '` + string(TriageCodeInterrupted) + `',
-	  alert_seq = CASE WHEN triage_trigger = 'automatic' AND alerted_at IS NULL THEN n.seq ELSE alert_seq END,
-	  alerted_at = CASE WHEN triage_trigger = 'automatic' THEN coalesce(alerted_at, ?) ELSE alerted_at END
-	FROM (SELECT id, ` + lastAlertSeq + ` + row_number() OVER (ORDER BY id) AS seq FROM incidents WHERE triage_state = 'queued') AS n
-	WHERE incidents.id = n.id`),
+	  triage_error = '` + string(TriageCodeInterrupted) + `'
+	WHERE triage_state = 'queued' RETURNING id, triage_trigger = 'automatic'`),
 	// What the alert rule reads of the incident an occurrence joins: whether it is
 	// still baseline, and who asked for its queued triage, '' for none.
 	stmtSelectIncidentAtStart: sqlstmt.OnWriter(`SELECT baseline, CASE WHEN triage_state = 'queued' THEN triage_trigger ELSE '' END
@@ -230,21 +227,13 @@ var statements = []sqlstmt.Statement{
 	stmtSelectTriageModel: sqlstmt.OnBoth(settings.SelectMonitoringTriageModel),
 	stmtUpsertTriageModel: sqlstmt.OnWriter(settings.UpsertMonitoringTriageModel),
 	// A run not yet inserted has no link: queueing clears the last one's. Each
-	// fails, and a failed automatic triage alerts (triageOutcome.alerts).
+	// fails, and a failed automatic triage alerts (triageOutcome.alerts). Its
+	// rows are shaped as stmtFailStrandedTriages', for failTriages.
 	stmtCancelAutomaticTriages: sqlstmt.OnWriter(`UPDATE incidents SET triage_state = 'failed', triage_request_id = NULL,
-	  triage_error = '` + string(TriageCodeSettingChanged) + `',
-	  alert_seq = coalesce(alert_seq, n.seq), alerted_at = coalesce(alerted_at, ?)
-	FROM (SELECT id, ` + lastAlertSeq + ` + row_number() OVER (ORDER BY id) AS seq FROM incidents
-	  WHERE triage_state = 'queued' AND triage_trigger = 'automatic' AND triage_run_id IS NULL) AS n
-	WHERE incidents.id = n.id`),
+	  triage_error = '` + string(TriageCodeSettingChanged) + `'
+	WHERE triage_state = 'queued' AND triage_trigger = 'automatic' AND triage_run_id IS NULL
+	RETURNING id, triage_trigger = 'automatic'`),
 }
-
-// lastAlertSeq is the last alert_seq given; nextAlertSeq is the one the next
-// alert takes. A statement that alerts several rows numbers them past the last.
-const (
-	lastAlertSeq = `(SELECT coalesce(max(last), 0) FROM monitor_alert_seq)`
-	nextAlertSeq = `(` + lastAlertSeq + ` + 1)`
-)
 
 // servedIncidentsQuery is each served incident with its newest occurrence, which
 // says whether it is open: the one numbered its occurrence_count. Its triage's run
@@ -266,9 +255,10 @@ type stmts = sqlstmt.Stmts[stmtID]
 
 // store is the monitor's tables in app.db.
 type store struct {
-	db    *appdb.DB
-	set   *sqlstmt.Set[stmtID]
-	clock func() time.Time
+	db            *appdb.DB
+	notifications *notifications.Service
+	set           *sqlstmt.Set[stmtID]
+	clock         func() time.Time
 	// integrations is the names of the integrations the build registers, as a
 	// JSON array: the served reads hold their targets alone.
 	integrations string
@@ -281,13 +271,13 @@ type targetRow struct {
 	generation                  int64
 }
 
-func openStore(db *appdb.DB, clock func() time.Time, integrations []string) (*store, error) {
+func openStore(db *appdb.DB, notes *notifications.Service, clock func() time.Time, integrations []string) (*store, error) {
 	set, err := sqlstmt.Prepare[stmtID](context.Background(), db.Write.DB, db.Read.DB, statements)
 	if err != nil {
 		return nil, fmt.Errorf("prepare monitor statements: %w", err)
 	}
 	names, _ := json.Marshal(integrations) // a slice of strings always marshals
-	return &store{db: db, set: set, clock: clock, integrations: string(names)}, nil
+	return &store{db: db, notifications: notes, set: set, clock: clock, integrations: string(names)}, nil
 }
 
 func (s *store) close() error { return s.set.Close() }
@@ -312,6 +302,7 @@ func (s *store) reconcile(ctx context.Context, integration string, listed []Targ
 				continue
 			}
 			listedKeys[t.Key] = true
+			t.Label = CutLabel(t.Label)
 			row, ok := held[t.Key]
 			delete(held, t.Key)
 			switch {
@@ -507,6 +498,7 @@ func encodeBaselines(baselines map[string]time.Time) string {
 // notifies after the commit, each key whose served rows moved.
 func (s *store) commit(ctx context.Context, targetID string, generation int64, ch changes, now time.Time, canTriage bool) ([]triageRequest, error) {
 	var queued []triageRequest
+	var alerted bool
 	err := s.set.InTx(ctx, func(st stmts) error {
 		res, err := st.Exec(ctx, stmtClaimFold, now.UnixMilli(), targetID, generation)
 		if err != nil {
@@ -521,7 +513,7 @@ func (s *store) commit(ctx context.Context, targetID string, generation int64, c
 				return err
 			}
 		}
-		queued, err = s.writeChanges(ctx, st, targetID, ch, model)
+		queued, alerted, err = s.writeChanges(ctx, st, targetID, ch, model)
 		return err
 	})
 	if err != nil {
@@ -533,44 +525,50 @@ func (s *store) commit(ctx context.Context, targetID string, generation int64, c
 	if ch.notifiesIncidents() {
 		s.db.Notify(appdb.KeyIncidents)
 	}
+	if alerted {
+		s.db.Notify(appdb.KeyNotifications)
+	}
 	return queued, nil
 }
 
 // writeChanges writes ch inside a fold's transaction: the UID, unknown signals
 // and baselines, then the ends, the starts and the sightings. model is the
 // triage setting, nil with automatic triage off; it answers the triages the
-// starts queued.
-func (s *store) writeChanges(ctx context.Context, st stmts, targetID string, ch changes, model *TriageModel) ([]triageRequest, error) {
+// starts queued, and whether a start alerted its incident.
+func (s *store) writeChanges(ctx context.Context, st stmts, targetID string, ch changes, model *TriageModel) ([]triageRequest, bool, error) {
 	if ch.uid != "" {
 		if _, err := st.Exec(ctx, stmtSetTargetUID, ch.uid, targetID); err != nil {
-			return nil, fmt.Errorf("write target uid: %w", err)
+			return nil, false, fmt.Errorf("write target uid: %w", err)
 		}
 	}
 	if ch.unknown != nil {
 		b, _ := json.Marshal(ch.unknown) // a map of strings always marshals
 		if _, err := st.Exec(ctx, stmtSetUnknownSignals, string(b), targetID); err != nil {
-			return nil, fmt.Errorf("write unknown signals: %w", err)
+			return nil, false, fmt.Errorf("write unknown signals: %w", err)
 		}
 	}
 	if ch.baselines != nil {
 		if _, err := st.Exec(ctx, stmtSetBaselines, encodeBaselines(ch.baselines), targetID); err != nil {
-			return nil, fmt.Errorf("write baselines: %w", err)
+			return nil, false, fmt.Errorf("write baselines: %w", err)
 		}
 	}
 	for _, e := range ch.ends {
 		if _, err := st.Exec(ctx, stmtEndOccurrence, e.at.UnixMilli(), string(e.reason), e.occurrenceID); err != nil {
-			return nil, fmt.Errorf("end occurrence: %w", err)
+			return nil, false, fmt.Errorf("end occurrence: %w", err)
 		}
 		if _, err := st.Exec(ctx, stmtSetIncidentSeen, e.at.UnixMilli(), e.incidentID); err != nil {
-			return nil, fmt.Errorf("end occurrence: %w", err)
+			return nil, false, fmt.Errorf("end occurrence: %w", err)
 		}
 	}
 	var queued []triageRequest
+	var alerted bool
+	ins := s.notifications.On(st.Tx())
 	for _, occ := range ch.starts {
-		req, err := s.writeStart(ctx, st, targetID, occ, model)
+		req, alerts, err := s.writeStart(ctx, st, ins, targetID, occ, model)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
+		alerted = alerted || alerts
 		if req != nil {
 			queued = append(queued, *req)
 		}
@@ -578,63 +576,64 @@ func (s *store) writeChanges(ctx context.Context, st stmts, targetID string, ch 
 	if len(ch.seen) > 0 {
 		ids, _ := json.Marshal(ch.seen) // a slice of strings always marshals
 		if _, err := st.Exec(ctx, stmtSetIncidentsSeen, ch.seenAt.UnixMilli(), string(ids)); err != nil {
-			return nil, fmt.Errorf("write last seen: %w", err)
+			return nil, false, fmt.Errorf("write last seen: %w", err)
 		}
 	}
-	return queued, nil
+	return queued, alerted, nil
 }
 
 // writeStart inserts one occurrence, opening its incident or joining it, and
 // trims the incident to its newest keepOccurrences. ruleAtStart decides whether
 // it raises the incident's alert, at most once an incident, or queues an
-// automatic triage on model, which it answers.
-func (s *store) writeStart(ctx context.Context, st stmts, targetID string, occ start, model *TriageModel) (*triageRequest, error) {
+// automatic triage on model, which it answers. It answers too whether it
+// alerted the incident, which then has its notification, inserted through ins.
+func (s *store) writeStart(ctx context.Context, st stmts, ins *notifications.Inserter, targetID string, occ start, model *TriageModel) (*triageRequest, bool, error) {
 	incident := incidentAtStart{opens: occ.open != nil}
 	if !occ.baseline && occ.open == nil {
 		var baseline bool
 		var queued string
 		if err := st.QueryRow(ctx, stmtSelectIncidentAtStart, occ.incidentID).Scan(&baseline, &queued); err != nil { // coverage:ignore the incident was read into the fold's memory, and a read inside the write transaction fails only on a closed pool
-			return nil, fmt.Errorf("read incident: %w", err)
+			return nil, false, fmt.Errorf("read incident: %w", err)
 		}
 		incident.baseline, incident.queued = baseline, triageTrigger(queued)
 	}
 	rule := ruleAtStart(model != nil, occ.baseline, occ.number, incident)
-	alertedAt := sql.NullInt64{Int64: occ.seenAt.UnixMilli(), Valid: rule.alerts}
 	var err error
 	if inc := occ.open; inc != nil {
 		attributes, _ := json.Marshal(nonNil(inc.subject.Attributes)) // a map of strings always marshals
 		_, err = st.Exec(ctx, stmtInsertIncident, occ.incidentID, targetID, inc.uid, inc.subject.Key, inc.subject.Label,
 			string(attributes), inc.signal.Name, inc.signal.Label, string(inc.signal.Severity), occ.startedAt.UnixMilli(), occ.seenAt.UnixMilli(),
-			occ.baseline, alertedAt, alertedAt)
+			occ.baseline)
 	} else {
-		_, err = st.Exec(ctx, stmtJoinIncident, occ.number, occ.seenAt.UnixMilli(), occ.baseline, alertedAt, alertedAt, occ.incidentID)
+		_, err = st.Exec(ctx, stmtJoinIncident, occ.number, occ.seenAt.UnixMilli(), occ.baseline, occ.incidentID)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("write incident: %w", err)
+		return nil, false, fmt.Errorf("write incident: %w", err)
 	}
-	if alertedAt.Valid {
-		if _, err := st.Exec(ctx, stmtAdvanceAlertSeq); err != nil {
-			return nil, fmt.Errorf("write alert seq: %w", err)
+	alerted := false
+	if rule.alerts {
+		if alerted, err = s.alertIncident(ctx, st, ins, occ.incidentID, occ.seenAt); err != nil {
+			return nil, false, err
 		}
 	}
 	detail, _ := json.Marshal(nonNil(occ.detail)) // a map of strings always marshals
 	if _, err := st.Exec(ctx, stmtInsertOccurrence, occ.occurrenceID, occ.incidentID, occ.number, occ.startedAt.UnixMilli(), string(detail), occ.baseline); err != nil {
-		return nil, fmt.Errorf("write occurrence: %w", err)
+		return nil, false, fmt.Errorf("write occurrence: %w", err)
 	}
 	if occ.number > keepOccurrences {
 		if _, err := st.Exec(ctx, stmtTrimOccurrences, occ.incidentID, occ.number-keepOccurrences); err != nil {
-			return nil, fmt.Errorf("trim occurrences: %w", err)
+			return nil, false, fmt.Errorf("trim occurrences: %w", err)
 		}
 	}
 	if !rule.queues {
-		return nil, nil
+		return nil, alerted, nil
 	}
 	// After the occurrence's insert, so the brief carries its detail.
 	req, err := s.queueAutomaticTriage(ctx, st, IncidentID(occ.incidentID), *model, occ.number == recurringOccurrence)
 	if err != nil { // coverage:ignore the row was just written in this transaction, and the write sets values the CHECKs allow
-		return nil, err
+		return nil, false, err
 	}
-	return &req, nil
+	return &req, alerted, nil
 }
 
 // queueAutomaticTriage queues an automatic triage of incident id on model inside
@@ -846,7 +845,7 @@ func scanServedIncident(r scanner) (Incident, error) {
 // commit.
 func (s *store) queueTriage(ctx context.Context, id IncidentID, requestID string, canTriage func(integration string) bool, setting *TriageModel) (triageRequest, error) {
 	var req triageRequest
-	var cancelled bool
+	var cancelled, alerted bool
 	err := s.set.InTx(ctx, func(st stmts) error {
 		t, err := s.selectTriage(ctx, st, id)
 		switch {
@@ -860,7 +859,7 @@ func (s *store) queueTriage(ctx context.Context, id IncidentID, requestID string
 			return ErrTargetMoved
 		}
 		if setting != nil {
-			if cancelled, err = s.writeTriageModel(ctx, st, setting); err != nil {
+			if cancelled, alerted, err = s.writeTriageModel(ctx, st, setting); err != nil {
 				return err
 			}
 		}
@@ -871,7 +870,7 @@ func (s *store) queueTriage(ctx context.Context, id IncidentID, requestID string
 		return triageRequest{}, err
 	}
 	if setting != nil {
-		s.notifyTriageModel(cancelled)
+		s.notifyTriageModel(cancelled, alerted)
 	}
 	s.db.Notify(appdb.KeyIncidents)
 	return req, nil
@@ -966,29 +965,32 @@ func (s *store) admitTriage(ctx context.Context, tx *sql.Tx, req triageRequest, 
 }
 
 // finishTriage writes how req ended while the incident still holds it, raising
-// the incident's alert when the outcome alerts, and notifies KeyIncidents after
-// a commit that wrote it.
+// the incident's alert when the outcome alerts. After the commit it notifies
+// KeyIncidents if it wrote, and KeyNotifications if it alerted.
 func (s *store) finishTriage(ctx context.Context, req triageRequest, o triageOutcome) error {
-	alertedAt := sql.NullInt64{Int64: s.clock().UnixMilli(), Valid: o.alerts(req.trigger)}
-	var wrote bool
+	var wrote, alerted bool
 	err := s.set.InTx(ctx, func(st stmts) error {
 		res, err := st.Exec(ctx, stmtFinishTriage, string(o.state), nullable(string(o.verdict)), nullable(string(o.code)),
-			alertedAt, alertedAt, string(req.incidentID), req.id)
+			string(req.incidentID), req.id)
 		if err != nil { // coverage:ignore a write on the writer fails only on a closed pool, which outlives the monitor
 			return fmt.Errorf("finish triage: %w", err)
 		}
 		n, _ := res.RowsAffected()
 		wrote = n > 0
-		if _, err := st.Exec(ctx, stmtAdvanceAlertSeq); err != nil { // coverage:ignore a write on the writer fails only on a closed pool, which outlives the monitor
-			return fmt.Errorf("write alert seq: %w", err)
+		if !wrote || !o.alerts(req.trigger) {
+			return nil
 		}
-		return nil
+		alerted, err = s.alertIncident(ctx, st, s.notifications.On(st.Tx()), string(req.incidentID), s.clock())
+		return err
 	})
-	if err != nil { // coverage:ignore a write on the writer fails only on a closed pool, which outlives the monitor
+	if err != nil {
 		return err
 	}
 	if wrote {
 		s.db.Notify(appdb.KeyIncidents)
+	}
+	if alerted {
+		s.db.Notify(appdb.KeyNotifications)
 	}
 	return nil
 }
@@ -996,15 +998,48 @@ func (s *store) finishTriage(ctx context.Context, req triageRequest, o triageOut
 // failStrandedTriages fails every triage still queued, which no worker of this
 // process holds: the app stopped before it ended. An automatic one alerts.
 func (s *store) failStrandedTriages(ctx context.Context) error {
-	return s.set.InTx(ctx, func(st stmts) error {
-		if _, err := st.Exec(ctx, stmtFailStrandedTriages, s.clock().UnixMilli()); err != nil { // coverage:ignore the statement runs on the schema app.db was just migrated to
+	var alerted bool
+	err := s.set.InTx(ctx, func(st stmts) error {
+		automatic, err := failTriages(ctx, st, stmtFailStrandedTriages)
+		if err != nil { // coverage:ignore the statement runs on the schema app.db was just migrated to
 			return fmt.Errorf("fail stranded triages: %w", err)
 		}
-		if _, err := st.Exec(ctx, stmtAdvanceAlertSeq); err != nil { // coverage:ignore the statement runs on the schema app.db was just migrated to
-			return fmt.Errorf("write alert seq: %w", err)
-		}
-		return nil
+		alerted, err = s.alertIncidents(ctx, st, automatic, s.clock())
+		return err
 	})
+	if err != nil {
+		return err
+	}
+	if alerted {
+		s.db.Notify(appdb.KeyNotifications)
+	}
+	return nil
+}
+
+// failTriages runs statement id, which fails triages and returns each one's
+// incident and whether it was automatic, and answers the automatic ones'
+// incidents, those to alert, in id order: the order their alerts are delivered,
+// which RETURNING leaves unspecified. The rows are read whole before the caller
+// writes again in st.
+func failTriages(ctx context.Context, st stmts, id stmtID) ([]string, error) {
+	rows, err := st.Query(ctx, id)
+	if err != nil { // coverage:ignore a write inside a write transaction fails only on a closed pool, which outlives the monitor
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var incidentID string
+		var automatic bool
+		if err := rows.Scan(&incidentID, &automatic); err != nil { // coverage:ignore the columns are an incident's id, TEXT NOT NULL, and a comparison
+			return nil, err
+		}
+		if automatic {
+			out = append(out, incidentID)
+		}
+	}
+	slices.Sort(out)
+	return out, rows.Err()
 }
 
 // nullable is s, NULL for "".

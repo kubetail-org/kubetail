@@ -88,24 +88,25 @@ func (s *store) triageModel(ctx context.Context, st stmts) (*TriageModel, error)
 // setTriageModel writes model as the triage setting in its own transaction, and
 // notifies after the commit.
 func (s *store) setTriageModel(ctx context.Context, model *TriageModel) error {
-	var cancelled bool
+	var cancelled, alerted bool
 	err := s.set.InTx(ctx, func(st stmts) error {
 		var err error
-		cancelled, err = s.writeTriageModel(ctx, st, model)
+		cancelled, alerted, err = s.writeTriageModel(ctx, st, model)
 		return err
 	})
 	if err != nil {
 		return err
 	}
-	s.notifyTriageModel(cancelled)
+	s.notifyTriageModel(cancelled, alerted)
 	return nil
 }
 
 // writeTriageModel writes model as the triage setting inside st, nil to unset.
 // A write that changes it fails every queued automatic triage whose run has not
 // started, as setting_changed, alerting its incident: a triage runs only under
-// the setting it was queued under. It answers whether it failed any.
-func (s *store) writeTriageModel(ctx context.Context, st stmts, model *TriageModel) (bool, error) {
+// the setting it was queued under. It answers whether it failed any, and
+// whether that alerted: an incident alerts once.
+func (s *store) writeTriageModel(ctx context.Context, st stmts, model *TriageModel) (cancelled, alerted bool, err error) {
 	var stored *settings.MonitoringTriageModel
 	if model != nil {
 		stored = &settings.MonitoringTriageModel{ProviderID: model.ProviderID, ModelID: model.ModelID, Effort: model.Effort}
@@ -113,27 +114,27 @@ func (s *store) writeTriageModel(ctx context.Context, st stmts, model *TriageMod
 	at := s.clock().UnixMilli()
 	args, err := settings.MonitoringTriageModelValues(stored, at)
 	if err != nil {
-		return false, ErrInvalidTriageModel
+		return false, false, ErrInvalidTriageModel
 	}
 	current, err := s.triageModel(ctx, st)
 	if err != nil { // coverage:ignore a read inside a write transaction fails only on a closed pool, which outlives the monitor
-		return false, err
+		return false, false, err
 	}
 	if _, err := st.Exec(ctx, stmtUpsertTriageModel, args...); err != nil { // coverage:ignore a write inside a write transaction fails only on a closed pool, which outlives the monitor
-		return false, fmt.Errorf("write triage model: %w", err)
+		return false, false, fmt.Errorf("write triage model: %w", err)
 	}
 	if sameTriageModel(current, model) {
-		return false, nil
+		return false, false, nil
 	}
-	res, err := st.Exec(ctx, stmtCancelAutomaticTriages, at)
+	failed, err := failTriages(ctx, st, stmtCancelAutomaticTriages)
 	if err != nil { // coverage:ignore a write inside a write transaction fails only on a closed pool, which outlives the monitor
-		return false, fmt.Errorf("cancel automatic triages: %w", err)
+		return false, false, fmt.Errorf("cancel automatic triages: %w", err)
 	}
-	n, _ := res.RowsAffected()
-	if _, err := st.Exec(ctx, stmtAdvanceAlertSeq); err != nil { // coverage:ignore a write inside a write transaction fails only on a closed pool, which outlives the monitor
-		return false, fmt.Errorf("write alert seq: %w", err)
+	alerted, err = s.alertIncidents(ctx, st, failed, fromMillis(at))
+	if err != nil {
+		return false, false, err
 	}
-	return n > 0, nil
+	return len(failed) > 0, alerted, nil
 }
 
 // sameTriageModel is whether a and b name one model, or are both unset.
@@ -145,10 +146,13 @@ func sameTriageModel(a, b *TriageModel) bool {
 }
 
 // notifyTriageModel notifies a committed write of the triage setting, and the
-// incidents when it cancelled a triage.
-func (s *store) notifyTriageModel(cancelled bool) {
+// incidents when it cancelled a triage, and the notifications when that alerted.
+func (s *store) notifyTriageModel(cancelled, alerted bool) {
 	s.db.Notify(appdb.KeySettings)
 	if cancelled {
 		s.db.Notify(appdb.KeyIncidents)
+	}
+	if alerted {
+		s.db.Notify(appdb.KeyNotifications)
 	}
 }

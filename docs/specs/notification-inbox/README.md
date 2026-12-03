@@ -63,9 +63,9 @@ the agent's task notification keep their qualified names.
 | Column | Meaning |
 | --- | --- |
 | `id` | UUIDv7, from `appdb.NewID` |
-| `event_key` | The producer's stable key for the event; unique |
 | `category` | `monitoring` in this spec |
 | `event_type` | The producer's name for the event: `incident_alerted` |
+| `event_key` | The producer's stable key for the event; unique |
 | `severity` | `critical`, `warning` or `info`, held by a `CHECK` as `incidents.severity` is |
 | `title`, `body` | Text for the inbox |
 | `source_type`, `source_id` | The object behind it; both set or both NULL |
@@ -74,7 +74,7 @@ the agent's task notification keep their qualified names.
 | `occurred_at`, `created_at` | When the event happened, and when it was stored, in ms |
 | `read_at` | NULL until read; set once and never cleared |
 
-`notification_deliveries` holds what this installation is to show through the OS, shown or not:
+`os_notification_deliveries` holds what this installation is to show through the OS, shown or not:
 a row per queued notification, with `seq`, an `AUTOINCREMENT` key, so a number follows commit
 order and is never given again, as `logstore`'s ids are, and `notification_id`, unique, deleted
 with its notification. The table is written once per notification and never synced, so neither
@@ -85,13 +85,13 @@ what makes an incident alert once.
 Indexes: `event_key` unique, `(created_at, id)`, a partial index on unread rows, and
 `(source_type, source_id)`.
 
-**A producer inserts in its own transaction.** `notifications.Insert(ctx, tx, notification)` writes
+**A producer inserts in its own transaction.** `notifications.On(tx).Insert(ctx, notification)` writes
 the row in the transaction that decides the event, and the producer notifies the change bus after
 the commit. An insert whose `event_key` exists writes nothing. The service sits in `services`, so
 the monitor in `agent` can import it.
 
 **The sidecar decides whether a notification is queued for the OS**, at insert, from the
-`notifications.os.enabled` setting, by adding its `notification_deliveries` row in the same
+`notifications.os.enabled` setting, by adding its `os_notification_deliveries` row in the same
 transaction. The host decides only what it alone knows: focus and the OS
 permission.
 
@@ -184,7 +184,7 @@ summary line and the tooltip from the latest frame alone.
 
 **The OS notification event feed**:
 
-- Its snapshot is the newest 100 rows of `notification_deliveries`, newest first, then one
+- Its snapshot is the newest 100 rows of `os_notification_deliveries`, newest first, then one
   `Bookmark`; then each as it commits. The host orders by `seq`, never by arrival.
 - **The 100 bounds the snapshot alone.** A connected subscriber is sent every delivery still
   stored when it next reads: on each notice the service reads every row past the highest `seq`
@@ -271,7 +271,7 @@ many it marked.
 Cloud sync is not built here. These rules keep it possible, and each holds from step 2:
 
 - **`notifications` holds only what every installation would agree on, and
-  `notification_deliveries` only what is this installation's.** Whether a notification was queued,
+  `os_notification_deliveries` only what is this installation's.** Whether a notification was queued,
   shown or withdrawn here never goes on the `notifications` row.
 - **A row is readable without its source.** `title`, `body` and `labels` are a snapshot, and a
   `destination` or `source_id` an installation cannot resolve opens the details. An incident's
@@ -361,7 +361,7 @@ shipped it.
 
 | Goes | Replaced by | Step |
 | --- | --- | --- |
-| `incidents.alert_seq` and `monitor_alert_seq`, and the monitor's code that numbers and serves alerts | `notification_deliveries` | 2 |
+| `incidents.alert_seq` and `monitor_alert_seq`, and the monitor's code that numbers and serves alerts | `os_notification_deliveries` | 2 |
 | `MonitorService` in `proto/monitor.proto`, `sidecar/grpc/monitor_server.go` and `grpc/monitorpb` | `NotificationService`, `proto/notification.proto` | 5 |
 | The monitor's `SubscribeAlertEventFeed` and `WatchOpenIncidentsState` | The notification service's feed and unread state | 5 |
 | The host's `alerts/` module and its `Alert` text (`alert_body`) | `os_notifications/` and its templates | 5 |
@@ -372,7 +372,7 @@ shipped it.
 | The permission line in Settings' Monitoring tab, and the permission hook in `monitoring/` | The *Notifications* tab, and `useOSNotificationPermission` in `src/lib/os-notification-permission.ts` | 4 |
 | `notification_press_take`, `notification-press-waiting`, `notification_permission_state_watch`, `NotificationPermission` | The same under `os_notification` (`os_notification_press_take`…) | 1 |
 
-Step 2 leaves the alert feed serving from `notification_deliveries`, so the host shows alerts
+Step 2 leaves the alert feed serving from `os_notification_deliveries`, so the host shows alerts
 unchanged until step 5.
 
 ## Steps
@@ -383,7 +383,6 @@ notification, and its press still opens its incident.
 
 | Step | Builds | Status |
 | --- | --- | --- |
-| [2](2-store.md) | The tables, `services/notifications`, and the monitor's insert | In progress |
 | [3](3-reads.md) | The four reads and the mutations, beside `MonitorService` | Planned |
 | [4](4-webview.md) | The provider, the popup, the inbox view and the *Notifications* tab | Planned |
 | [5](5-host.md) | The host over the new feed, the tray, the press; `MonitorService` goes | Planned |
