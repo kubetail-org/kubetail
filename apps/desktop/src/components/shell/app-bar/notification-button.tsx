@@ -12,136 +12,106 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The bell at the app bar's right end, beside Settings: every target's open incidents
-// but a baseline one, counted on the button, each opening the Incidents dialog on it
-// in this window. Labels a target returned are drawn through VisibleText.
+// The bell at the app bar's right end, beside Settings: a dot in the loudest unread
+// severity, and the popup of every retained notification. Its label and tooltip are
+// the unread summary, so color is never the only signal. Opening or closing the
+// popup marks nothing.
 import { Button } from '@kubetail/ui/elements/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@kubetail/ui/elements/popover';
+import { cn } from '@kubetail/ui/lib/utils';
+import { useNavigate } from '@tanstack/react-router';
 import { Bell } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 
-import { IncidentHeadline } from '@/components/monitoring/incident-headline';
-import { MonitorTargetStatus } from '@/components/monitoring/target-status';
 import { VisibleText } from '@/components/primitives/visible-text';
-import { LIST_ROW_CLASS } from '@/lib/control-style';
+import { NotificationList } from '@/components/shell/notifications';
 import { useDialog } from '@/lib/dialog';
-import { targetStatus, useIncidents, useMonitorTargets } from '@/lib/incidents';
-import type { Incident, MonitorTarget } from '@/lib/incidents';
+import { useIncidents } from '@/lib/incidents';
+import {
+  loudestUnread,
+  NOTIFICATION_SEVERITY_DOT,
+  summaryLine,
+  useNotificationMarkAllRead,
+  useNotifications,
+  useUnreadNotifications,
+} from '@/lib/notifications';
 
 import { AppBarButton } from './button';
 
 export function NotificationButton() {
   const { openDialog } = useDialog();
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
-  const targets = useMonitorTargets();
+  const notifications = useNotifications();
+  const unread = useUnreadNotifications();
   const incidents = useIncidents();
+  const { sending, error, markAllRead } = useNotificationMarkAllRead();
 
-  const targetLabels = useMemo(() => new Map(targets?.map((t) => [t.id, t.label])), [targets]);
-  // Newest start first, whatever the severity. A baseline incident was there when
-  // monitoring started, and raised no alert: it is the list's alone.
-  const openIncidents = useMemo(
-    () =>
-      incidents
-        ?.filter((i) => i.open && !i.baseline)
-        .toSorted((a, b) => Date.parse(b.lastStartedAt) - Date.parse(a.lastStartedAt)) ?? null,
-    [incidents],
-  );
-  // The targets that would find nothing: off, or cannot be read.
-  const unwatchedTargets = (targets ?? []).filter((t) => {
-    const kind = targetStatus(t)?.kind;
-    return kind === 'off' || kind === 'failed';
-  });
+  // Nothing is known before the Bookmark: no dot, and no summary.
+  const summary = unread ? summaryLine(unread) : 'Notifications';
+  const loudest = unread && loudestUnread(unread);
+  const openCount = incidents?.filter((i) => i.open).length;
 
-  const showInDialog = (incidentID?: string) => {
+  // On an incident, or on none from the foot.
+  const openIncidents = (incidentID?: string) => {
     setOpen(false);
     openDialog('incidents', incidentID);
   };
 
-  const count = openIncidents?.length ?? 0;
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={<AppBarButton className="relative" />}
-        aria-label={
-          count > 0 ? `Notifications, ${count} open ${count === 1 ? 'incident' : 'incidents'}` : 'Notifications'
-        }
-      >
+      <PopoverTrigger render={<AppBarButton className="relative" title={summary} />} aria-label={summary}>
         <Bell aria-hidden />
-        {count > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-destructive px-1 text-[10px]/4 font-medium text-white">
-            {count}
-          </span>
+        {loudest && (
+          <span
+            aria-hidden
+            className={cn('absolute top-1 right-1 size-2 rounded-full', NOTIFICATION_SEVERITY_DOT[loudest])}
+          />
         )}
       </PopoverTrigger>
       <PopoverContent
         align="end"
         sideOffset={8}
-        aria-label="Open incidents"
-        className="flex max-h-(--available-height) w-80 flex-col gap-2"
+        aria-label="Notifications"
+        className="flex max-h-(--available-height) w-96 flex-col gap-2"
       >
-        <p className="text-sm font-medium">Open incidents</p>
-        {/* Scrolls on its own, so View all stays in a short window. */}
-        <div className="-mx-2 flex max-h-80 min-h-0 flex-col gap-2 overflow-y-auto px-2">
-          <OpenIncidents
-            incidents={openIncidents}
-            unwatchedTargets={unwatchedTargets}
-            targetLabels={targetLabels}
-            onShow={showInDialog}
-            onLeave={() => setOpen(false)}
-          />
+        <div className="flex items-center gap-2">
+          <p className="flex-1 text-sm font-medium">{unread ? summary : 'Loading…'}</p>
+          <Button variant="ghost" size="sm" disabled={!unread?.total || sending} onClick={() => void markAllRead()}>
+            Mark all as read
+          </Button>
         </div>
-        <Button variant="ghost" size="sm" className="self-end" onClick={() => showInDialog()}>
-          View all
-        </Button>
+        {error && (
+          <p role="alert" className="text-xs text-destructive">
+            <VisibleText text={error} />
+          </p>
+        )}
+        {/* Scrolls on its own, so the foot stays in a short window. */}
+        <div className="-mx-2 flex max-h-96 min-h-0 flex-col overflow-y-auto px-2">
+          <NotificationList notifications={notifications} empty="No notifications" onOpenIncident={openIncidents} />
+        </div>
+        <div className="flex justify-between border-t pt-2">
+          <Button variant="ghost" size="sm" onClick={() => openIncidents()}>
+            {openIncidentsLabel(openCount)}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setOpen(false);
+              void navigate({ to: '/notifications' });
+            }}
+          >
+            Open inbox
+          </Button>
+        </div>
       </PopoverContent>
     </Popover>
   );
 }
 
-// The bell's list: the open incidents, or with none the lines of the targets that
-// would find nothing. `incidents` is null until the snapshots land.
-function OpenIncidents({
-  incidents,
-  unwatchedTargets,
-  targetLabels,
-  onShow,
-  onLeave,
-}: {
-  incidents: Incident[] | null;
-  unwatchedTargets: MonitorTarget[];
-  targetLabels: ReadonlyMap<string, string>;
-  onShow: (incidentID: string) => void;
-  onLeave: () => void;
-}) {
-  /* v8 ignore start -- the provider holds only the incidents of the targets it lists */
-  const targetLabelOf = (targetID: string) => targetLabels.get(targetID) ?? '';
-  /* v8 ignore stop */
-  if (!incidents) return <p className="text-sm text-muted-foreground">Loading…</p>;
-  if (incidents.length === 0) {
-    return (
-      <>
-        <p className="text-sm text-muted-foreground">No open incidents.</p>
-        {unwatchedTargets.map((t) => (
-          <MonitorTargetStatus key={t.id} target={t} onOpenSettings={onLeave} />
-        ))}
-      </>
-    );
-  }
-  return (
-    <ul className="-mx-2 flex flex-col gap-0.5">
-      {incidents.map((incident) => (
-        <li key={incident.id}>
-          <button type="button" onClick={() => onShow(incident.id)} className={LIST_ROW_CLASS}>
-            <IncidentHeadline incident={incident} />
-            <span className="truncate text-xs text-muted-foreground">
-              <VisibleText text={targetLabelOf(incident.targetID)} />
-            </span>
-            {incident.triage.state === 'Done' && incident.triage.verdict === 'Dismiss' && (
-              <span className="text-xs text-muted-foreground">Dismissed by triage</span>
-            )}
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
+function openIncidentsLabel(count: number | undefined): string {
+  if (count === undefined) return 'Incidents';
+  if (count === 0) return 'No open incidents';
+  return count === 1 ? '1 open incident' : `${count} open incidents`;
 }

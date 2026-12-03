@@ -22,7 +22,7 @@ import { incidentRecord, monitorTargetRecord, occurrenceRecord } from '@/test-ut
 
 // The provider's hooks are its own test's; here they answer from `state`, and the
 // feed records which incident it was asked for.
-const { state, feedFor } = vi.hoisted(() => ({
+const { state, feedFor, markIncidentRead } = vi.hoisted(() => ({
   state: {
     targets: null as MonitorTarget[] | null,
     incidents: null as Incident[] | null,
@@ -32,6 +32,7 @@ const { state, feedFor } = vi.hoisted(() => ({
     clusterIDs: ['id-prod', 'id-dev'] as string[] | null,
   },
   feedFor: vi.fn(),
+  markIncidentRead: vi.fn(),
 }));
 
 // The hooks read `state` through a store, so a change re-renders its readers as the
@@ -77,6 +78,7 @@ vi.mock('@/lib/clusters', () => ({
     return { clusters: state.clusterIDs?.map((id) => ({ id })) ?? null };
   },
 }));
+vi.mock('@/lib/notifications', () => ({ useMarkIncidentNotificationsRead: markIncidentRead }));
 // The triage section is its own test's.
 vi.mock('./triage', () => ({ IncidentTriageSection: () => null }));
 
@@ -148,6 +150,12 @@ describe('IncidentsDialog', () => {
     expect(filter()).toHaveTextContent('dev');
     expect(rows()[0]).toHaveAttribute('aria-pressed', 'true');
     expect(feedFor).toHaveBeenLastCalledWith('i-dev');
+  });
+
+  it('marks the notifications of the incident it draws read, and of no other', async () => {
+    await openIncidentsDialog('i-dev');
+    expect(markIncidentRead).toHaveBeenCalledWith('i-dev');
+    expect(markIncidentRead).not.toHaveBeenCalledWith('i-prod');
   });
 
   it("opens on its window's filter, with nothing selected, when no incident has the id it was opened on", async () => {

@@ -27,7 +27,7 @@ import type {
 } from '@/lib/incidents';
 import { clusterRecord, incidentRecord, mockTauriCore, monitorTargetRecord, occurrenceRecord } from '@/test-utils';
 
-const { invokeMock, channels, factory } = mockTauriCore();
+const { invokeMock, factory } = mockTauriCore();
 vi.mock('@tauri-apps/api/core', () => factory());
 
 // Stand in for useFoldedSubscription: keep each operation's reducer and accumulator, and
@@ -68,7 +68,6 @@ const {
   useMonitoringTriageModelOff,
   useMonitorTargetEnabledSet,
   useMonitorTargets,
-  useOSNotificationPermission,
 } = await import('./incidents');
 const { DialogProvider, useDialog } = await import('@/lib/dialog');
 
@@ -641,20 +640,6 @@ describe('useMonitorTargetEnabledSet', () => {
     const { set } = result.current;
     rerender();
     expect(result.current.set).toBe(set);
-  });
-});
-
-describe('useOSNotificationPermission', () => {
-  it('is undefined until the host’s first frame, then each frame it sends while mounted', () => {
-    const { result, unmount } = renderHook(() => useOSNotificationPermission());
-    expect(result.current).toBeUndefined();
-    const channel = channels.at(-1)!;
-    expect(invokeMock).toHaveBeenCalledWith('os_notification_permission_state_watch', { channel });
-
-    act(() => channel.onmessage!('Denied'));
-    expect(result.current).toBe('Denied');
-    unmount();
-    channel.onmessage!('Granted');
   });
 });
 
