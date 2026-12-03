@@ -557,3 +557,41 @@ func TestAStartupFolderLinkToABroadFolderIsNotRead(t *testing.T) {
 
 	assert.Equal(t, inHome(home, []string{"~/.bashrc.d"}), s.Startup(home, "/bin/zsh"))
 }
+
+// A startup file that is a link stays a startup read, which compiles where it
+// leads, the target alone; one leading into the denied-always list is none.
+// StartupLinkFolders is the folder each target sits in, but for a target
+// another startup read or System holds, and for a linked startup folder,
+// which is read whole already.
+func TestALinkedStartupFileLeadsToItsFolder(t *testing.T) {
+	// withLists changes the package's lists, so this test stays serial.
+	base := testutil.GrantableDir(t)
+	home := filepath.Join(base, "home")
+	d := mkdirs(t, base, "dotfiles", "usr", "home/.kube", "home/.config/zsh", "dotfiles/fish/conf.d", "home/.config/fish")
+	withLists(t, Lists{
+		System: []string{d[1]},
+		Startup: []Startup{{
+			Files:   []string{"~/.zshrc", "~/.zprofile", "~/.zshenv", "~/.config/zsh/.zshenv", "~/.bashrc", "~/.profile"},
+			Folders: []string{"~/.config/fish/conf.d"},
+		}},
+		Never: []string{"~/.kube"},
+	})
+	links := map[string]string{
+		".zshrc":    filepath.Join(d[0], "zshrc"),
+		".zprofile": filepath.Join(d[0], "zprofile"),
+		".zshenv":   filepath.Join(home, ".config", "zsh", ".zshenv"),
+		".bashrc":   filepath.Join(d[2], "bashrc"),
+		".profile":  filepath.Join(d[1], "profile"),
+	}
+	for name, target := range links {
+		require.NoError(t, os.WriteFile(target, nil, 0o600))
+		require.NoError(t, os.Symlink(target, filepath.Join(home, name)))
+	}
+	require.NoError(t, os.Symlink(d[4], filepath.Join(home, ".config", "fish", "conf.d")))
+	s := &Sandbox{self: "/usr/bin/true"}
+	in := func(names ...string) []string { return inHome(home, names) }
+
+	assert.Equal(t, in("~/.zshrc", "~/.zprofile", "~/.zshenv", "~/.config/zsh/.zshenv", "~/.profile", "~/.config/fish/conf.d"), s.Startup(home, "/bin/zsh"))
+	assert.Equal(t, []string{d[0]}, s.StartupLinkFolders(home, "/bin/zsh"))
+	assert.Empty(t, s.StartupLinkFolders("", "/bin/zsh"))
+}

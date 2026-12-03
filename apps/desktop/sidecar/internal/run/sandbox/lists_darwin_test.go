@@ -78,3 +78,19 @@ func TestAStartupLinkToDevInAnotherCaseIsNotRead(t *testing.T) {
 
 	assert.Empty(t, s.Startup(home, "/bin/zsh"))
 }
+
+// A startup file linked into a folder another startup link reads, spelled in
+// another case, suggests no folder: the volume opens both spellings as one.
+func TestAStartupLinkIntoAFolderReadInAnotherCaseSuggestsNothing(t *testing.T) {
+	// withLists changes the package's lists, so this test stays serial.
+	home := filepath.Join(testutil.GrantableDir(t), "home")
+	d := mkdirs(t, home, "Dotfiles/zsh")
+	require.NoError(t, os.WriteFile(filepath.Join(d[0], "rc"), nil, 0o600))
+	require.NoError(t, os.Symlink(filepath.Join(home, "DOTFILES", "zsh", "rc"), filepath.Join(home, ".zshrc")))
+	require.NoError(t, os.Symlink(d[0], filepath.Join(home, ".zsh")))
+	withLists(t, Lists{Startup: []Startup{{Files: []string{"~/.zshrc"}, Folders: []string{"~/.zsh"}}}})
+	s := &Sandbox{self: "/usr/bin/true"}
+
+	assert.Len(t, s.Startup(home, "/bin/zsh"), 2)
+	assert.Empty(t, s.StartupLinkFolders(home, "/bin/zsh"))
+}
