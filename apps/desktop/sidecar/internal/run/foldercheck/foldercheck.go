@@ -48,27 +48,32 @@ type Folder struct {
 // paths no rule opens; Open, what every run reads, whose Read paths are the
 // open folders and whose Deny paths close what lies under them again; Reads,
 // Open's Read paths in the groups Settings draws; Home, which with its
-// app-data folders no PATH folder may be or hold; NoWrite, what something
-// outside the sandbox runs, which no grant may write; and Links, the links
-// Kubetail followed to its folders, whose parents no grant may write.
+// app-data folders no PATH folder may be or hold; HomesParent, the folder the
+// users' homes sit in, "" for none, which no grant may be or hold; NoWrite,
+// what something outside the sandbox runs, which no grant may write; and
+// Links, the links Kubetail followed to its folders, whose parents no grant
+// may write.
 type Boundaries struct {
-	Never   []string
-	Open    sandbox.FilePolicy
-	Reads   sandbox.Reads
-	Home    string
-	NoWrite []string
-	Links   []realpath.Link
+	Never       []string
+	Open        sandbox.FilePolicy
+	Reads       sandbox.Reads
+	Home        string
+	HomesParent string
+	NoWrite     []string
+	Links       []realpath.Link
 	// Startup is what the login shell reads as it starts beside Reads, and
 	// StartupLinks the folders its startup links lead into.
 	Startup      []string
 	StartupLinks []string
 }
 
-// NewBoundaries is the boundaries of a run in home: never with Kubetail's directories
-// (kubetail), open, home's NoWrite with every shell's startup paths, where
-// relocation moves them too, and the links Kubetail followed.
+// NewBoundaries is the boundaries of a run in home: never with Kubetail's
+// directories (kubetail), open, the folder the users' homes sit in, home's
+// NoWrite with every shell's startup paths, where relocation moves them too,
+// and the links Kubetail followed.
 func NewBoundaries(never, kubetail []string, open sandbox.FilePolicy, home string, relocation shellstartup.Relocation, links []realpath.Link) Boundaries {
-	return Boundaries{Never: slices.Concat(never, kubetail), Open: open, Home: home, NoWrite: slices.Concat(sandbox.NoWrite(home), shellstartup.Paths(home, relocation)), Links: links}
+	noWrite := slices.Concat(sandbox.NoWrite(home), shellstartup.Paths(home, relocation))
+	return Boundaries{Never: slices.Concat(never, kubetail), Open: open, Home: home, HomesParent: sandbox.HomesParent(), NoWrite: noWrite, Links: links}
 }
 
 // Rule names the check that refused a folder.
@@ -83,6 +88,7 @@ const (
 	RuleMoved      Rule = "moved"
 	RuleLink       Rule = "link"
 	RuleSpelling   Rule = "spelling"
+	RuleHomes      Rule = "homes"
 	RuleNever      Rule = "never"
 	RuleClosed     Rule = "closed"
 	RuleHome       Rule = "home"
@@ -196,6 +202,8 @@ func checkRules(path string, access Access, z Boundaries, pathNoWrite []string) 
 // checkRead refuses a folder no grant may read.
 func checkRead(path string, z Boundaries) error {
 	switch {
+	case holdsOtherHomes(path, z):
+		return refuse(RuleHomes, "This folder holds other users' homes; grant a folder inside one of them.")
 	case realpath.UnderAny(path, z.Never):
 		return refuse(RuleNever, "This folder is never readable in the sandbox.")
 	case slices.ContainsFunc(z.Open.Deny, func(d string) bool { return realpath.Same(d, path) }):
@@ -203,6 +211,19 @@ func checkRead(path string, z Boundaries) error {
 		return refuse(RuleClosed, "Grant a folder inside it.")
 	}
 	return nil
+}
+
+// holdsOtherHomes reports whether path is the folder the users' homes sit
+// in, holds it, or sits between it and the user's home: a grant of it would
+// read every home below it.
+func holdsOtherHomes(path string, z Boundaries) bool {
+	if z.HomesParent == "" {
+		return false
+	}
+	if realpath.Under(z.HomesParent, path) {
+		return true
+	}
+	return z.Home != "" && realpath.Under(path, z.HomesParent) && realpath.Under(z.Home, path) && !realpath.Same(z.Home, path)
 }
 
 // checkWrite refuses a folder no grant may write.

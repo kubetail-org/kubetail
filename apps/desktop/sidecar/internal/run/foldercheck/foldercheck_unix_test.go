@@ -284,3 +284,26 @@ func TestNoWriteHoldsEveryStartupPath(t *testing.T) {
 		assert.Contains(t, noWrite, filepath.Join(home, p))
 	}
 }
+
+// No grant, new or stored, read-only or not, may hold another user's home
+// by holding the folder the homes sit in or a folder between it and the
+// user's home; a folder inside another user's home, or the user's own, may.
+func TestAGrantThatHoldsTheHomesParentIsRefused(t *testing.T) {
+	t.Parallel()
+	base := testutil.GrantableDir(t)
+	parent := filepath.Join(base, "homes")
+	home := filepath.Join(parent, "company", "alice")
+	specs := filepath.Join(parent, "company", "bo", "specs")
+	for _, d := range []string{filepath.Join(home, "code"), specs} {
+		require.NoError(t, os.MkdirAll(d, 0o755))
+	}
+	z := Boundaries{Home: home, HomesParent: parent}
+
+	for _, p := range []string{parent, filepath.Join(parent, "company"), base} {
+		assert.Equal(t, "homes", ruleOf(t, Check(p, Read, z, nil)), p)
+		assert.Equal(t, "homes", ruleOf(t, CheckStored(p, Read, z, nil)), p)
+	}
+	assert.NoError(t, Check(specs, Read, z, nil))
+	assert.NoError(t, Check(home, Read, z, nil))
+	assert.NoError(t, Check(filepath.Join(home, "code"), Write, z, nil))
+}

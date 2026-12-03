@@ -62,6 +62,9 @@ func broadDirs(string) []string      { return nil }
 func (s *Sandbox) HomeReads(string, []string, []string) ([]string, []string) { return nil, nil }
 func (s *Sandbox) LinkFolders(string, string, []string, []string) []string   { return nil }
 
+// HomesParent answers "", since no folder grant applies.
+func HomesParent() string { return "" }
+
 // HoldsOtherHomes answers false, since no login shell runs sandboxed.
 func (s *Sandbox) HoldsOtherHomes(string) bool { return false }
 

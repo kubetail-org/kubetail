@@ -52,6 +52,9 @@ func NoWrite(home string) []string {
 	return inHome(home, slices.Concat(sharedLists.NoWrite, platformLists.NoWrite))
 }
 
+// HomesParent is the folder the users' homes sit in.
+func HomesParent() string { return homesParent }
+
 // HoldsOtherHomes reports whether home is the folder the users' homes sit
 // in, or holds it, so that reading home whole would read every account's.
 func (s *Sandbox) HoldsOtherHomes(home string) bool {

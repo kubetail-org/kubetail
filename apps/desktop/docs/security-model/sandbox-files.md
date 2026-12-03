@@ -56,6 +56,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 | SBX-46 | A folder check whose read of the `PATH` fails is an error, never a refusal on the grant. | **Enforced** | — |
 | SBX-47 | A sandboxed command's tools write under its chat's tool home, never another chat's. Only the kubectl cache is shared by a cluster's chats. | **Enforced** | The kubectl discovery cache is shared, so one chat can plant a document a later chat's `kubectl` reads. |
 | SBX-48 | Settings' *Folders* draws what every sandboxed run reads, in its *System*, *Tools* and *Shell* groups: the run's Read rules less what its policy drops (Kubetail's directories, the denied-always list, a missing folder, a Read a same-folder Deny shuts). They are a watch of their own, which a read past the disk bound fails, never drawing none. A stalled mount never hides or blocks removing a grant. Each path and location name is drawn through `VisibleText`. | **Enforced** | — |
+| SBX-49 | No grant, new or stored, read-only or not, is the folder the users' homes sit in, a folder above it, or a folder between it and the user's home, so no grant reads another user's home whole. A folder inside one may be granted. | **Enforced** | — |
 
 ## Evidence
 
@@ -367,3 +368,10 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 - `TestADrawnListPastTheBoundFails`, `TestAStuckReadOfTheBoundariesIsShared`, `TestTheGrantsNeverReadWhatEveryRunReads`, `keeps the grants while what every command reads is unknown` — a stalled mount fails only what draws from it, strands one read, and never hides the grants.
 - `TestReadsOutsideDropsTheFoldersInsideKubetailsDirectories`, `TestSettingsReadTheSandboxsGroups` — a folder inside Kubetail's directories is in no group.
 - `lists each toolchain location's folders, saying which every command reads`, `lists the shell and system folders every command reads, System collapsed` — each path and location name is drawn through `VisibleText`.
+
+### SBX-49
+
+- **Where:** `sidecar/internal/run/foldercheck/foldercheck.go`, `sidecar/internal/tools/bash/grants.go`
+- **Records:** [path grants](../security/2026-10-04-path-grants.md)
+- `TestAGrantThatHoldsTheHomesParentIsRefused` — the homes' folder, one above it and one between it and the home are refused, new or stored; a folder inside another home and the home are not.
+- `TestSettingsReadTheSandboxsGroups` — the app's boundaries name the machine's homes' folder.

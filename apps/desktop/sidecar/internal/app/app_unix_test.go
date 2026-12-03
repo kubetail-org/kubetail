@@ -53,6 +53,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/azureproxy"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/githubproxy"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/rundir"
@@ -546,6 +547,9 @@ func TestSettingsReadTheSandboxsGroups(t *testing.T) {
 	got, err := svc.SystemReads(t.Context(), nil)
 	require.NoError(t, err)
 	assert.Equal(t, sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{{Name: "nvm", Folders: []string{inside}, Read: []string{}}}, Shell: []string{"/opt/zsh"}}, got.Reads)
+	var refusal foldercheck.Refusal
+	require.ErrorAs(t, svc.CheckFolder(t.Context(), sandbox.HomesParent(), foldercheck.Read), &refusal)
+	assert.Equal(t, foldercheck.RuleHomes, refusal.Rule, "the folder the homes sit in is never granted")
 }
 
 // Settings draws what the startup read's login shell reads as it starts, and
