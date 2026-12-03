@@ -40,6 +40,8 @@ permissions](../../../../docs/adr/2026-11-25-permissions-are-access-levels-a-bou
   check a cluster as `SetMode` does and answer a rule already held. `RuleColumns`, `ScanRules`,
   `RuleValues` and `FolderGrant*` are the encoding `agent/chat` shares.
 - `GrantFolder` upserts on the folder, keeping its id; its caller checks the folder.
+- **`StartupFolders` is what the login shell may read beyond its startup files**: each always
+  read-only grant that no write grant, always or a chat's, overlaps either way round, as files.
 
 **The `PATH` is one string, the `sandbox.path` setting** (`path.go`), written as in a shell's
 startup file, `$PATH` by default. `parsePath` splits it before expanding: each element is exactly
