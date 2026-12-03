@@ -307,7 +307,8 @@ pub fn run() {
         builder = builder.plugin(crate::updater::platform::plugin());
     }
 
-    // The alerts' notifications; no capability grants it, so no page sends one.
+    // The alerts' OS notifications; no capability grants it, so no page sends
+    // one.
     #[cfg(not(target_os = "macos"))]
     {
         builder = builder.plugin(tauri_plugin_notification::init());

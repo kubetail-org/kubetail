@@ -406,12 +406,12 @@ struct LogGroups {
     last: HashMap<String, Frame>,
 }
 
-/// The event that tells an app window's page a notification's press waits
-/// for it, to take with `notification_press_take`. It carries nothing.
-pub const PRESS_WAITING_EVENT: &str = "notification-press-waiting";
+/// The event that tells an app window's page an OS notification's press waits
+/// for it, to take with `os_notification_press_take`. It carries nothing.
+pub const PRESS_WAITING_EVENT: &str = "os-notification-press-waiting";
 
-/// A notification's press, waiting for its window's page: the incident to open
-/// the Incidents dialog on, or none for a summary.
+/// An OS notification's press, waiting for its window's page: the incident to
+/// open the Incidents dialog on, or none for a summary.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Press {
     #[serde(rename = "incidentID")]
@@ -485,7 +485,7 @@ pub struct WindowManager {
     /// a closed window drops normally and is simply not found next lookup.
     last_built: Mutex<Option<String>>,
 
-    /// The app window last focused, which a notification's press surfaces.
+    /// The app window last focused, which an OS notification's press surfaces.
     last_focused: Mutex<Option<String>>,
 
     /// Each app window's newest press its page has not taken, by label. Held
@@ -573,9 +573,9 @@ impl WindowManager {
         self.open(app, label, &APP_WINDOW, placed)
     }
 
-    /// A notification's press: surfaces the app window last focused, else the
-    /// main window, else any, else opens one, and leaves the press for its page
-    /// to take ([`Self::take_press`]), telling an open page in
+    /// An OS notification's press: surfaces the app window last focused, else
+    /// the main window, else any, else opens one, and leaves the press for its
+    /// page to take ([`Self::take_press`]), telling an open page in
     /// [`PRESS_WAITING_EVENT`]. `None` opens the Incidents dialog with nothing
     /// selected.
     pub fn open_incident<R: Runtime>(
@@ -1959,8 +1959,8 @@ mod tests {
                 "allow-log-window-open",
                 "allow-log-window-focus",
                 "allow-log-window-close-all",
-                "allow-notification-permission-state-watch",
-                "allow-notification-press-take",
+                "allow-os-notification-permission-state-watch",
+                "allow-os-notification-press-take",
             ],
             "the app window holds what it calls and nothing else — add a permission here only with the consumer that needs it"
         );
@@ -1970,10 +1970,10 @@ mod tests {
         );
     }
 
-    /// The notification plugin is the host's alone: a page that could send a
-    /// notification could show the OS any text as Kubetail.
+    /// The notification plugin is the host's alone: a page that could send an OS
+    /// notification could show any text as Kubetail.
     #[test]
-    fn no_window_may_send_a_notification() {
+    fn no_window_may_send_an_os_notification() {
         for (name, file) in [
             ("default", include_str!("../capabilities/default.json")),
             ("logs", include_str!("../capabilities/logs.json")),

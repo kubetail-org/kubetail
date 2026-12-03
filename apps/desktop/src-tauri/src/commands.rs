@@ -17,7 +17,7 @@ use std::time::Instant;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State, Webview, WebviewWindow};
 
-use crate::alerts::NotificationPermission;
+use crate::alerts::OsNotificationPermission;
 use crate::error::Result;
 use crate::host_file::{self, HostFile, HostFilePatch};
 use crate::log_windows::{self, Call, Frame, Subscribed, View};
@@ -126,21 +126,21 @@ pub async fn graphql_unsubscribe(state: State<'_, AppState>, id: u64) -> Result<
 /// Sends whether the OS shows the alerts' notifications on `channel`, at once
 /// and on each change. See `alerts`.
 #[tauri::command]
-pub fn notification_permission_state_watch<R: Runtime>(
+pub fn os_notification_permission_state_watch<R: Runtime>(
     state: State<'_, AppState>,
     webview: Webview<R>,
-    channel: Channel<NotificationPermission>,
+    channel: Channel<OsNotificationPermission>,
 ) {
     state
-        .notification_permission
+        .os_notification_permission
         .subscribe(webview.label(), channel);
 }
 
-/// Takes the notification press waiting for the calling window's page, if one
-/// is: the incident to open the Incidents dialog on, or none. See
+/// Takes the OS notification's press waiting for the calling window's page, if
+/// one is: the incident to open the Incidents dialog on, or none. See
 /// `WindowManager::open_incident`.
 #[tauri::command]
-pub fn notification_press_take<R: Runtime>(
+pub fn os_notification_press_take<R: Runtime>(
     state: State<'_, AppState>,
     webview: Webview<R>,
 ) -> Option<Press> {
@@ -459,21 +459,21 @@ mod tests {
     /// The permission watch sends its value at once to the calling webview's
     /// channel.
     #[test]
-    fn notification_permission_state_watch_subscribes_the_caller() {
+    fn os_notification_permission_state_watch_subscribes_the_caller() {
         let scratch = Scratch::new();
         let app = mock_app(scratch.path(), SidecarService::without_process(None));
         let main = window(&app, "main");
 
         let args = json!({ "channel": "__CHANNEL__:1" });
         assert_eq!(
-            invoke(&main, "notification_permission_state_watch", args),
+            invoke(&main, "os_notification_permission_state_watch", args),
             Ok(json!(null))
         );
     }
 
     /// A page takes the press waiting for its own window, and once.
     #[test]
-    fn notification_press_take_takes_the_callers_press() {
+    fn os_notification_press_take_takes_the_callers_press() {
         let scratch = Scratch::new();
         let app = mock_app(scratch.path(), SidecarService::without_process(None));
         let main = window(&app, "main");
@@ -485,15 +485,15 @@ mod tests {
             .unwrap();
 
         assert_eq!(
-            invoke(&other, "notification_press_take", json!({})),
+            invoke(&other, "os_notification_press_take", json!({})),
             Ok(json!(null))
         );
         assert_eq!(
-            invoke(&main, "notification_press_take", json!({})),
+            invoke(&main, "os_notification_press_take", json!({})),
             Ok(json!({ "incidentID": "0193" }))
         );
         assert_eq!(
-            invoke(&main, "notification_press_take", json!({})),
+            invoke(&main, "os_notification_press_take", json!({})),
             Ok(json!(null))
         );
     }
