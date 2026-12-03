@@ -16,9 +16,9 @@ For the remaining lookups, warn only when the policy hid the target and the curr
 
 ## Tasks
 
-1. **Planned.** Build a fixture that runs the login shell under a restricted read policy. Record its PATH and the directories the prototype would report to Settings.
-2. **Planned.** Exercise the same fixture on stock Linux and macOS using the mechanisms below.
-3. **Planned.** Compare the results against the acceptance cases and record the limitations for review.
+1. **Done** (#1943). Build a fixture that runs the login shell under a restricted read policy. Record its PATH and the directories the prototype would report to Settings. The classifier is `loginshell.SkippedFolders`; the Linux fixture is `loginshell/observe_linux_test.go`.
+2. **In progress** (#1943). Exercise the same fixture on stock Linux and macOS using the mechanisms below. Linux is done: seccomp user notification passes every acceptance case. macOS is not yet run.
+3. **In progress** (#1943). Compare the results against the acceptance cases and record the limitations for review. Linux is compared; macOS waits on task 2.
 
 There is no denied-lookup observer in the current command interface. On macOS, evaluate whether Seatbelt violation reports are available to an ordinary desktop process and can be attributed to this shell and its children in time. On Linux, a file omitted by bubblewrap can return ENOENT without a denial event. Evaluate whether seccomp user notification for open and stat lookups can coexist with the existing filter and supply the missing information. These are candidates to measure.
 

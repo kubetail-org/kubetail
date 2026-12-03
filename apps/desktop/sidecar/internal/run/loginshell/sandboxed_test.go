@@ -262,10 +262,19 @@ func TestAShellWithNoHomeStartsAtTheRoot(t *testing.T) {
 	assert.Equal(t, "/", sb.runs[0].Dir)
 }
 
+// testHelpers are the commands, by first argument, that run this binary as a
+// helper inside a sandboxed run instead of the suite.
+var testHelpers = map[string]func(args []string) int{}
+
 func TestMain(m *testing.M) {
 	// A sandboxed run's forwarder and shell launcher are this binary.
 	if code, ok := sandbox.Main(os.Args); ok {
 		testutil.ExitHelper(code)
+	}
+	if len(os.Args) > 1 {
+		if helper, ok := testHelpers[os.Args[1]]; ok {
+			testutil.ExitHelper(helper(os.Args[2:]))
+		}
 	}
 	os.Exit(m.Run())
 }
