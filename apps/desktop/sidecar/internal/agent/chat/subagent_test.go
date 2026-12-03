@@ -622,7 +622,7 @@ func TestAnInFlightAnswerServesItsAgentsCalls(t *testing.T) {
 	testutil.Wait(t, parentStarted, "the parent's call to run")
 	testutil.Wait(t, subStarted, "the subagent's call to run")
 
-	live, err := s.readMessages(t.Context(), msg.ChatID)
+	live, _, err := s.readMessages(t.Context(), msg.ChatID)
 	require.NoError(t, err)
 	answer := live[len(live)-1]
 	assert.Equal(t, StatusStreaming, answer.Status)
@@ -882,7 +882,7 @@ func TestASubagentsCallsAreReadUnderItsAgentCall(t *testing.T) {
 	msg := send(t, s, nil, "k", "how many pods?")
 	awaitTurnReleased(t, s, msg.ChatID)
 	awaitTasks(t, s, msg.ChatID)
-	stored, err := s.readMessages(t.Context(), msg.ChatID)
+	stored, _, err := s.readMessages(t.Context(), msg.ChatID)
 	require.NoError(t, err)
 
 	calls, err := stored[1].ToolCallList()
@@ -1336,7 +1336,7 @@ func TestAnAgentFromANoticeTurnStartsNoTurn(t *testing.T) {
 	awaitAgentOf(t, s, noticeTurn.ChatID, noticeTurn.RunID)
 
 	assert.Nil(t, s.turnOf(noticeTurn.ChatID))
-	msgs, err := s.transcript(t.Context(), noticeTurn.ChatID)
+	msgs, _, err := s.transcript(t.Context(), noticeTurn.ChatID)
 	require.NoError(t, err)
 	assert.Len(t, msgs, 4, "the question, its answer, the notice and its answer")
 	rows := taskRows(t, s.db)
@@ -1522,7 +1522,7 @@ func TestAStrandedAgentIsLost(t *testing.T) {
 // agentCallOf is the answer's Agent call as the transcript read serves it.
 func agentCallOf(t *testing.T, s *service, answer ChatMessage) ToolCall {
 	t.Helper()
-	msgs, err := s.readMessages(t.Context(), answer.ChatID)
+	msgs, _, err := s.readMessages(t.Context(), answer.ChatID)
 	require.NoError(t, err)
 	for _, m := range msgs {
 		if m.ID == answer.ID {

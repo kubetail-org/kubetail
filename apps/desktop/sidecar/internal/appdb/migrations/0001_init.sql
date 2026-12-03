@@ -72,7 +72,9 @@ CREATE UNIQUE INDEX clusters_one_default ON clusters (is_default) WHERE is_defau
 -- something sets one; the service reads it as ''. sandbox_disabled is the user's switch:
 -- 1 runs the chat's commands outside the sandbox, each asking first. network_enabled is
 -- the other: 1 gives the chat's sandboxed commands the internet. updated_at moves when a
--- message is posted or a run settles, never on a reconcile or a switch.
+-- message is posted or a run settles, never on a reconcile or a switch. revision
+-- orders a read of the transcript against a commit: each transaction that inserts
+-- or deletes a message row of the chat adds one to it, once.
 CREATE TABLE chats (
   id               TEXT    PRIMARY KEY,
   cluster_id       TEXT    NOT NULL REFERENCES clusters(id) ON DELETE CASCADE,
@@ -80,6 +82,7 @@ CREATE TABLE chats (
   title            TEXT,
   sandbox_disabled INTEGER NOT NULL DEFAULT 0 CHECK (sandbox_disabled IN (0, 1)),
   network_enabled  INTEGER NOT NULL DEFAULT 0 CHECK (network_enabled IN (0, 1)),
+  revision         INTEGER NOT NULL DEFAULT 0,
   created_at       INTEGER NOT NULL,
   updated_at       INTEGER NOT NULL
 ) STRICT, WITHOUT ROWID;
@@ -163,6 +166,8 @@ CREATE INDEX agent_runs_waiting_idx ON agent_runs (chat_id) WHERE status = 'wait
 --
 -- A post inserts the user message, its queued run and the assistant row with content
 -- '[]' in one transaction, so a replayed key never finds half of them.
+-- commit_revision is the chat's revision that transaction committed, set at insert
+-- and never written again.
 CREATE TABLE messages (
   id              TEXT    PRIMARY KEY,
   chat_id TEXT    NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
@@ -171,6 +176,7 @@ CREATE TABLE messages (
   content         TEXT    NOT NULL,
   request_key     TEXT    UNIQUE,
   run_id          TEXT    REFERENCES agent_runs(id),
+  commit_revision INTEGER NOT NULL DEFAULT 0,
   created_at      INTEGER NOT NULL,
   UNIQUE (chat_id, seq)
 ) STRICT;

@@ -421,11 +421,21 @@ func nextSeq(ctx context.Context, st stmts, id ChatID) (int64, error) {
 	return seq, nil
 }
 
+// bumpRevision adds one to the chat's revision and answers the new one. A
+// transaction that inserts or deletes the chat's message rows calls it once.
+func bumpRevision(ctx context.Context, st stmts, id ChatID) (int64, error) {
+	var rev int64
+	if err := st.QueryRow(ctx, stmtBumpRevision, string(id)).Scan(&rev); err != nil {
+		return 0, fmt.Errorf("bump revision: %w", err)
+	}
+	return rev, nil
+}
+
 // insertMessage writes a message's own row: the request key on a question, the run
 // on an answer.
 func insertMessage(ctx context.Context, st stmts, m ChatMessage, requestKey string) error {
 	_, err := st.Exec(ctx, stmtInsertMessage,
-		string(m.ID), string(m.ChatID), m.Seq, string(m.Role), string(m.Content), nullString(requestKey), nullString(string(m.RunID)), millis(m.CreatedAt))
+		string(m.ID), string(m.ChatID), m.Seq, string(m.Role), string(m.Content), nullString(requestKey), nullString(string(m.RunID)), m.CommitRevision, millis(m.CreatedAt))
 	if err != nil {
 		return fmt.Errorf("insert message: %w", err)
 	}
@@ -1026,6 +1036,20 @@ func failStrandedRuns(ctx context.Context, st stmts, reason string, at time.Time
 	return out, nil
 }
 
+// chatRevision is the chat's revision: 0 for a chat that is gone, whose messages
+// went with it.
+func chatRevision(ctx context.Context, st stmts, id ChatID) (int64, error) {
+	var rev int64
+	err := st.QueryRow(ctx, stmtSelectChatRevision, string(id)).Scan(&rev)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("chat revision: %w", err)
+	}
+	return rev, nil
+}
+
 // listMessages is a chat's transcript in seq order, each answer with its tool
 // calls. Two statements: a caller on the pools runs it in one read transaction so
 // the two cannot tear.
@@ -1065,7 +1089,7 @@ func scanMessage(s scanner) (ChatMessage, error) {
 		createdAt                              int64
 		finishedAt                             sql.NullInt64
 	)
-	err := s.Scan(&m.ID, &m.ChatID, &m.Seq, &m.Role, &m.Content, &runID,
+	err := s.Scan(&m.ID, &m.ChatID, &m.Seq, &m.Role, &m.Content, &runID, &m.CommitRevision,
 		&status, &runErr, &provider, &model, &effort, &finishedAt, &createdAt, &finishReason, &dialect, &m.AwaitingApproval)
 	if err != nil {
 		return ChatMessage{}, err

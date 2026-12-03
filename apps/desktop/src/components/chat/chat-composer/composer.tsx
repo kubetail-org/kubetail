@@ -77,10 +77,10 @@ type ChatComposerProps = {
    */
   messages: readonly ComposerMessage[];
   /**
-   * The answer the chat's send was awaiting when the messages watch opened, which
-   * the watch's snapshot holds unless another window deleted it since.
+   * The revision of the complete read `messages` hold, which settles a send committed
+   * at or before it. Null while the watch holds none.
    */
-  awaitedBeforeWatch?: string | null;
+  revision?: number | null;
   /**
    * The chat's last answer, which is what its composer starts on. Null for a chat
    * with none, and for one whose transcript has not arrived.
@@ -143,7 +143,7 @@ export function ChatComposer({
   clusterID,
   phase,
   messages,
-  awaitedBeforeWatch = null,
+  revision = null,
   lastAnswer,
   onShowWaiting,
   onCreated,
@@ -246,12 +246,14 @@ export function ChatComposer({
     scope.current = clusterID;
   }, [clusterID]);
 
-  // An accepted send is closed by the answer it is awaiting arriving, which only a
-  // composer watching the messages can see. Until then the last message on screen is
-  // the one from before the send — and the entry stays busy, which is what the
-  // transcript's Ask again, Reload and Edit and the next submit read.
+  // An accepted send is closed by the answer it is awaiting arriving, or by a read at
+  // or past its commit, which only a composer watching the messages can see. Until then
+  // the last message on screen is the one from before the send — and the entry stays
+  // busy, which is what the transcript's Ask again, Reload and Edit and the next
+  // submit read. Tried on every render, so a response that lands after the read
+  // settles on the revision already held.
   useEffect(() => {
-    settle(messages, phase === 'live' ? awaitedBeforeWatch : null);
+    settle(messages, revision);
   });
 
   // A turn waiting on a command is as busy as one streaming: one turn per chat.

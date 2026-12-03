@@ -189,6 +189,14 @@ func runStatusOf(t *testing.T, db *appdb.DB, id RunID) RunStatus {
 	return status
 }
 
+// revisionOf is the chat's stored revision.
+func revisionOf(t *testing.T, db *appdb.DB, id ChatID) int64 {
+	t.Helper()
+	var rev int64
+	require.NoError(t, db.Read.QueryRow(`SELECT revision FROM chats WHERE id = ?`, string(id)).Scan(&rev))
+	return rev
+}
+
 // tableCount is how many rows a table holds.
 func tableCount(t *testing.T, db *appdb.DB, table string) int {
 	t.Helper()

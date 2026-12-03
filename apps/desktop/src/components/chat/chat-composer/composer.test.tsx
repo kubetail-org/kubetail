@@ -70,7 +70,9 @@ const { RightSidebarProvider, useRightSidebar } = await import('@/lib/right-side
 const { LogWindowsContext } = await import('@/lib/log-windows');
 const { ChatComposer } = await import('./composer');
 
-const accepted = () => ({ data: { chatSend: { id: 'm2', chatID: 'c1', seq: 2, status: 'Streaming' } } });
+const accepted = () => ({
+  data: { chatSend: { id: 'm2', chatID: 'c1', seq: 2, commitRevision: 2, status: 'Streaming' } },
+});
 const refused = (code: string) => ({ error: { graphQLErrors: [{ extensions: { code } }] } });
 const dropped = () => ({ error: { networkError: new Error('sidecar unreachable'), graphQLErrors: [] } });
 
@@ -855,17 +857,62 @@ describe('ChatComposer', () => {
     expect(screen.getByTestId('send-status')).toHaveTextContent('idle');
   });
 
-  // A composer that opened while its send was awaiting reads a snapshot taken after
-  // the commit: once it is complete, an answer it lacks was deleted elsewhere.
-  it('settles an answer deleted before its watch opened, once the snapshot is in', async () => {
-    const view = renderComposer();
+  // Another window rewound past the answer before this one saw it: a read at the
+  // answer's commit revision that lacks it settles the send. One below it does not.
+  it("settles at a revision at or past the answer's commit, though the answer never came", async () => {
+    const view = renderComposer({ revision: 1 });
     type('hello');
     await click('Send');
 
-    view.rerender({ phase: 'connecting', awaitedBeforeWatch: 'm2' });
+    view.rerender({ revision: 1 });
     expect(screen.getByTestId('send-status')).toHaveTextContent('awaiting');
 
-    view.rerender({ phase: 'live', awaitedBeforeWatch: 'm2' });
+    view.rerender({ revision: 2 });
+    expect(screen.getByTestId('send-status')).toHaveTextContent('idle');
+  });
+
+  // A reconnect folds onto nothing, so it holds no revision until its snapshot's
+  // Bookmark, which is read after every accepted commit.
+  it("settles at a reconnect's Bookmark whose snapshot lacks the answer, and not before", async () => {
+    const view = renderComposer({ revision: 1 });
+    type('hello');
+    await click('Send');
+
+    view.rerender({ phase: 'connecting', messages: [], revision: null });
+    expect(screen.getByTestId('send-status')).toHaveTextContent('awaiting');
+
+    view.rerender({ phase: 'live', revision: 2 });
+    expect(screen.getByTestId('send-status')).toHaveTextContent('idle');
+  });
+
+  // A fold that dropped a change holds no revision, so only the answer settles it.
+  it('stays awaiting on no revision', async () => {
+    const view = renderComposer({ revision: 1 });
+    type('hello');
+    await click('Send');
+
+    view.rerender({ revision: null });
+    expect(screen.getByTestId('send-status')).toHaveTextContent('awaiting');
+  });
+
+  // The rewind's frames and Bookmark folded while the send was still on its way:
+  // the response settles on the revision already held, with no further frame.
+  it('settles a response that arrives after the read that passed it', async () => {
+    let resolve!: (value: unknown) => void;
+    sendMock.mockReturnValue(
+      new Promise((r) => {
+        resolve = r;
+      }),
+    );
+    renderComposer({ revision: 3 });
+    type('hello');
+    await click('Send');
+    expect(screen.getByTestId('send-status')).toHaveTextContent('sending');
+
+    await act(async () => {
+      resolve(accepted());
+    });
+
     expect(screen.getByTestId('send-status')).toHaveTextContent('idle');
   });
 

@@ -112,7 +112,7 @@ func TestAFullChatStartsNoNoticeTurn(t *testing.T) {
 	testutil.Wait(t, done, "the row")
 
 	assert.Nil(t, s.turnOf(first.ChatID), "no turn started")
-	msgs, err := s.transcript(t.Context(), first.ChatID)
+	msgs, _, err := s.transcript(t.Context(), first.ChatID)
 	require.NoError(t, err)
 	assert.Len(t, msgs, 2, "nothing filed")
 	assert.Equal(t, 1, tableCount(t, s.db, "agent_runs"))
@@ -251,7 +251,7 @@ func TestANoticeTurnListsAGrantMadeAsItStarts(t *testing.T) {
 // answersOf is the chat's answers so far, which a notice turn's is not.
 func answersOf(t *testing.T, s *service, chatID ChatID) []MessageID {
 	t.Helper()
-	msgs, err := s.transcript(t.Context(), chatID)
+	msgs, _, err := s.transcript(t.Context(), chatID)
 	require.NoError(t, err)
 	var ids []MessageID
 	for _, m := range msgs {

@@ -663,6 +663,21 @@ func TestAMessageCollectionWatchReportsAFailedReRead(t *testing.T) {
 	assert.ErrorContains(t, w.Err(), "list messages")
 }
 
+// A revision the watch cannot read fails it before any frame, rather than reading
+// as a gone chat's Bookmark at 0.
+func TestAMessageWatchThatCannotReadTheRevisionFails(t *testing.T) {
+	t.Parallel()
+
+	s := startServiceOn(t, swapped(map[stmtID]string{stmtSelectChatRevision: `SELECT 1, 2`}))
+	c := seedChat(t, s.db, aChat("1", time.UnixMilli(1_000).UTC()))
+
+	w, err := s.WatchMessageCollection(t.Context(), c.ID)
+	require.NoError(t, err)
+
+	testutil.RecvClosed(t, w.Frames, "the failed watch")
+	assert.ErrorContains(t, w.Err(), "chat revision")
+}
+
 // A snapshot the watch cannot read fails it rather than sending an empty list.
 func TestAWatchThatCannotReadItsSnapshotFails(t *testing.T) {
 	t.Parallel()
@@ -1590,6 +1605,7 @@ func TestASendWhoseStoreFailsWritesNothingAndLeavesTheChatFree(t *testing.T) {
 		{name: "the view's call", id: stmtSelectViewCall, swap: `SELECT 1, 2`, snap: &Snapshot{CallID: "call"}},
 		{name: "the newest context", id: stmtSelectNewestContext, swap: `SELECT 1, 2`},
 		{name: "the next seq", id: stmtNextSeq, swap: `SELECT 1, 2`},
+		{name: "the revision bump", id: stmtBumpRevision, swap: `SELECT 1, 2`},
 		{name: "the chat's touch", trigger: `CREATE TRIGGER refuse BEFORE UPDATE ON chats BEGIN SELECT RAISE(ABORT, 'refused'); END`},
 		{name: "the run insert", trigger: `CREATE TRIGGER refuse BEFORE INSERT ON agent_runs BEGIN SELECT RAISE(ABORT, 'refused'); END`},
 		{name: "the answer insert", trigger: `CREATE TRIGGER refuse BEFORE INSERT ON messages WHEN NEW.role = 'assistant' BEGIN SELECT RAISE(ABORT, 'refused'); END`},
@@ -1613,6 +1629,7 @@ func TestASendWhoseStoreFailsWritesNothingAndLeavesTheChatFree(t *testing.T) {
 			assert.Nil(t, s.turnOf(c.ID))
 			assert.Zero(t, tableCount(t, s.db, "messages"))
 			assert.Zero(t, tableCount(t, s.db, "agent_runs"))
+			assert.Zero(t, revisionOf(t, s.db, c.ID))
 		})
 	}
 }
@@ -2211,6 +2228,47 @@ func TestAReplayIsAnsweredAheadOfTheClusterCheck(t *testing.T) {
 	assert.Equal(t, first.ID, again.ID)
 }
 
+// A send adds one to its chat's revision, and its question and answer carry the
+// revision they were committed at.
+func TestASendAddsOneToTheChatsRevision(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	first := send(t, s, nil, "1", "hi")
+	awaitSettled(t, s, first.ChatID, first.ID)
+	assert.Equal(t, int64(1), first.CommitRevision)
+	assert.Equal(t, int64(1), revisionOf(t, s.db, first.ChatID))
+
+	second := send(t, s, &first.ChatID, "2", "and?")
+	awaitSettled(t, s, first.ChatID, second.ID)
+
+	assert.Equal(t, int64(2), second.CommitRevision)
+	assert.Equal(t, int64(2), revisionOf(t, s.db, first.ChatID))
+	msgs := transcriptOf(t, s, first.ChatID)
+	require.Len(t, msgs, 4)
+	for i, want := range []int64{1, 1, 2, 2} {
+		assert.Equal(t, want, msgs[i].CommitRevision, "message %d", i)
+	}
+}
+
+// A replay answers its answer's own commit revision, though a later send has
+// moved the chat's, and moves nothing.
+func TestAReplayAnswersItsOwnCommitRevision(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	first := send(t, s, nil, "1", "hi")
+	awaitSettled(t, s, first.ChatID, first.ID)
+	second := send(t, s, &first.ChatID, "2", "and?")
+	awaitSettled(t, s, first.ChatID, second.ID)
+
+	again := send(t, s, &first.ChatID, "1", "hi")
+
+	assert.Equal(t, first.ID, again.ID)
+	assert.Equal(t, int64(1), again.CommitRevision)
+	assert.Equal(t, int64(2), revisionOf(t, s.db, first.ChatID))
+}
+
 // Two sends released together start one turn, and seq never collides. A guard,
 // not a proof: two goroutines that happen to serialize pass it with the bug
 // present.
@@ -2251,7 +2309,7 @@ func TestTwoSendsOnOneChatStartOneTurn(t *testing.T) {
 	require.Len(t, accepted, 1)
 	close(gate)
 	awaitSettled(t, s, first.ChatID, accepted[0].ID)
-	msgs, err := s.readMessages(t.Context(), first.ChatID)
+	msgs, _, err := s.readMessages(t.Context(), first.ChatID)
 	require.NoError(t, err)
 	for i, m := range msgs {
 		assert.Equal(t, int64(i), m.Seq, "seq is contiguous")
@@ -2334,7 +2392,7 @@ func TestAFailedDeleteOfASettledChatWritesNothing(t *testing.T) {
 
 	assert.Zero(t, settles)
 	assert.Nil(t, s.turnOf(msg.ChatID))
-	msgs, err := s.readMessages(t.Context(), msg.ChatID)
+	msgs, _, err := s.readMessages(t.Context(), msg.ChatID)
 	require.NoError(t, err)
 	require.Len(t, msgs, 2)
 	assert.Equal(t, before.Content, msgs[1].Content)
@@ -2359,7 +2417,7 @@ func TestAReadDuringADeleteOfAnIdleChatSeesTheStoredRows(t *testing.T) {
 	go func() { deleted <- s.Delete(context.Background(), msg.ChatID) }()
 	testutil.Wait(t, blocked, "the delete's own write")
 
-	msgs, err := s.readMessages(t.Context(), msg.ChatID)
+	msgs, _, err := s.readMessages(t.Context(), msg.ChatID)
 
 	require.NoError(t, err)
 	require.Len(t, msgs, 2)

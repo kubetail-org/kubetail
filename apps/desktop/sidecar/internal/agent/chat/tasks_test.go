@@ -519,7 +519,7 @@ func TestTheLiveTurnShowsItsTask(t *testing.T) {
 // questionOf is the stored content of the question the answer msg follows.
 func questionOf(t *testing.T, s *service, msg ChatMessage) []llm.Block {
 	t.Helper()
-	msgs, err := s.transcript(t.Context(), msg.ChatID)
+	msgs, _, err := s.transcript(t.Context(), msg.ChatID)
 	require.NoError(t, err)
 	for i, m := range msgs {
 		if m.ID == msg.ID {
@@ -615,7 +615,7 @@ func TestAnExitStartsATurn(t *testing.T) {
 	assert.Equal(t, llm.TaskExited, q[0].Task.Status)
 	trigger, triggerMessage, provider, model, effort := runOf(t, s.db, answer.RunID)
 	assert.Equal(t, "chat", trigger)
-	msgs, err := s.transcript(t.Context(), first.ChatID)
+	msgs, _, err := s.transcript(t.Context(), first.ChatID)
 	require.NoError(t, err)
 	assert.Equal(t, string(msgs[len(msgs)-2].ID), triggerMessage)
 	assert.Equal(t, []string{"fake", "fake", "high"}, []string{provider, model, effort}, "the last answer's")
@@ -722,7 +722,7 @@ func TestAKickTheSendRefusesStartsNothing(t *testing.T) {
 			ft.exit(0)
 			testutil.Wait(t, done, "the row")
 			assert.Nil(t, s.turnOf(first.ChatID))
-			msgs, err := s.transcript(t.Context(), first.ChatID)
+			msgs, _, err := s.transcript(t.Context(), first.ChatID)
 			require.NoError(t, err)
 			assert.Len(t, msgs, 2, "no message was filed")
 			assert.False(t, taskRows(t, s.db)[0].notified)
@@ -909,7 +909,7 @@ func TestShutdownStopsEveryTask(t *testing.T) {
 		assert.Equal(t, sql.NullString{String: "app", Valid: true}, r.stoppedBy)
 		assert.False(t, r.notified, "it rides the next question")
 	}
-	msgs, err := s.transcript(context.Background(), a.ChatID)
+	msgs, _, err := s.transcript(context.Background(), a.ChatID)
 	require.NoError(t, err)
 	assert.Len(t, msgs, 2, "no turn")
 }
@@ -1122,10 +1122,10 @@ func TestANoticeTurnWaitsForTheSlot(t *testing.T) {
 	ft.exit(0)
 	testutil.Wait(t, done, "the row")
 
-	before, err := s.transcript(t.Context(), chatID)
+	before, _, err := s.transcript(t.Context(), chatID)
 	require.NoError(t, err)
 	assert.ErrorIs(t, s.startNoticeTurn(chatID), ErrTurnInFlight)
-	after, err := s.transcript(t.Context(), chatID)
+	after, _, err := s.transcript(t.Context(), chatID)
 	require.NoError(t, err)
 	assert.Len(t, after, len(before), "nothing filed")
 	assert.False(t, taskRows(t, s.db)[0].notified)
@@ -1174,7 +1174,7 @@ func TestANoticeTurnThatCannotWriteStartsNothing(t *testing.T) {
 			// The notice turn the row's kick starts runs on, reserving the
 			// slot until its refused write releases it.
 			require.Eventually(t, func() bool { return s.turnOf(first.ChatID) == nil }, testutil.Timeout, time.Millisecond, "the slot is free")
-			msgs, err := s.transcript(t.Context(), first.ChatID)
+			msgs, _, err := s.transcript(t.Context(), first.ChatID)
 			require.NoError(t, err)
 			assert.Len(t, msgs, 2, "nothing filed")
 			assert.False(t, taskRows(t, s.db)[0].notified)
@@ -1198,7 +1198,7 @@ func TestASendThatCannotTakeItsNoticesIsRefused(t *testing.T) {
 
 	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", nil)
 	require.ErrorContains(t, err, "mark notified")
-	msgs, err := s.transcript(t.Context(), first.ChatID)
+	msgs, _, err := s.transcript(t.Context(), first.ChatID)
 	require.NoError(t, err)
 	assert.Len(t, msgs, 2)
 	assert.False(t, taskRows(t, s.db)[0].notified)

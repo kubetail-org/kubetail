@@ -85,6 +85,8 @@ export type UseFoldedSubscriptionResponse<Result> = {
   connected: boolean;
   /** The connection the data folded under; it moves on every reconnect, a restarted sidecar's included. */
   generation: number;
+  /** Closes the stream and opens one of this instance's own, whose replay folds onto nothing. */
+  reopen: () => void;
 };
 
 export type SubscriptionOptions = {
@@ -120,12 +122,16 @@ export function useFoldedSubscription<Data, Result, Variables extends AnyVariabl
 ): UseFoldedSubscriptionResponse<Result> {
   const client = useClient();
 
-  // Fixed for this instance's lifetime, so its key still moves with the variables.
-  const [instance] = useState(() => {
+  // Fixed until a reopen, so its key still moves with the variables.
+  const [instance, setInstance] = useState(() => {
     if (!unshared) return 0;
     nextInstance += 1;
     return nextInstance;
   });
+  const reopen = useCallback(() => {
+    nextInstance += 1;
+    setInstance(nextInstance);
+  }, []);
 
   // Same op key ⇒ same request object, so a caller passing a fresh `variables` literal
   // each render (chat) does not resubscribe.
@@ -209,7 +215,7 @@ export function useFoldedSubscription<Data, Result, Variables extends AnyVariabl
   // never will be) back to "no data yet".
   const data = published && published.generation === status.generation ? published.result : undefined;
 
-  return { data, connected: status.connected, generation: status.generation };
+  return { data, connected: status.connected, generation: status.generation, reopen };
 }
 
 // A subscription's rendering state. `connecting` covers everything before the first

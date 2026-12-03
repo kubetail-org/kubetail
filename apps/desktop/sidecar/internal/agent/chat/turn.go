@@ -292,7 +292,7 @@ func (s *service) boxFor(target llm.Target, disabled []string) tools.Box {
 // a result for every call it asked. An answer names the provider and effort its
 // run recorded: who may replay its payloads, and whether it thought.
 func (s *service) history(t *turn) ([]llm.Message, error) {
-	msgs, err := s.transcript(t.ctx, t.chatID)
+	msgs, _, err := s.transcript(t.ctx, t.chatID)
 	if err != nil {
 		return nil, err
 	}
@@ -779,37 +779,43 @@ func withStoredCalls(live, stored rawjson.RawJSON) rawjson.RawJSON {
 	return rawjson.RawJSON(b)
 }
 
-// readMessages is a chat's transcript as it is now: the stored rows as a reader
-// is shown them. The watch and the query read through here; history reads
-// listMessages directly and keeps the payloads for the replay.
-func (s *service) readMessages(ctx context.Context, chatID ChatID) ([]ChatMessage, error) {
-	msgs, err := s.transcript(ctx, chatID)
+// readMessages is a chat's transcript as it is now, with the chat's revision: the
+// stored rows as a reader is shown them. The watch reads through here; history
+// reads listMessages directly and keeps the payloads for the replay.
+func (s *service) readMessages(ctx context.Context, chatID ChatID) ([]ChatMessage, int64, error) {
+	msgs, rev, err := s.transcript(ctx, chatID)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	s.forReader(msgs)
-	return msgs, nil
+	return msgs, rev, nil
 }
 
-// transcript is listMessages on the pools, in one read transaction so the messages
-// and their tool calls cannot tear. A transaction that could not run is named as
-// the read it was for; listMessages names its own failures.
-func (s *service) transcript(ctx context.Context, chatID ChatID) ([]ChatMessage, error) {
+// transcript is listMessages and the chat's revision on the pools, in one read
+// transaction so the messages and their tool calls cannot tear, and every row
+// committed at or before the revision is among them. A gone chat is no messages at
+// revision 0. A transaction that could not run is named as the read it was for;
+// listMessages names its own failures.
+func (s *service) transcript(ctx context.Context, chatID ChatID) ([]ChatMessage, int64, error) {
 	var (
 		msgs    []ChatMessage
+		rev     int64
 		readErr error
 	)
 	err := s.store.InReadTx(ctx, func(st stmts) error {
+		if rev, readErr = chatRevision(ctx, st, chatID); readErr != nil {
+			return readErr
+		}
 		msgs, readErr = listMessages(ctx, st, chatID, s.tools)
 		return readErr
 	})
 	if readErr != nil {
-		return nil, readErr
+		return nil, 0, readErr
 	}
 	if err != nil {
-		return nil, fmt.Errorf("list messages: %w", err)
+		return nil, 0, fmt.Errorf("list messages: %w", err)
 	}
-	return msgs, nil
+	return msgs, rev, nil
 }
 
 // forReader makes stored rows what a reader is shown: without their payloads,

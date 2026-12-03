@@ -241,4 +241,5 @@ What differs here:
 | 2026-12-01 | [Keep Ollama off until the user turns it on, and dial it where OLLAMA_HOST says](2026-12-01-keep-ollama-off-until-the-user-turns-it-on.md) | sidecar | Accepted |
 | 2026-12-01 | [Name a model provider ModelProvider where it is saved or on the wire](2026-12-01-name-a-model-provider-modelprovider-where-it-is-saved-or-on-the-wire.md) | cross-cutting | Accepted |
 | 2026-12-01 | [Drop the server UID from memories](2026-12-01-drop-the-server-uid-from-memories.md) | sidecar | Accepted |
+| 2026-12-01 | [A chat's revision orders a read against a commit, and rides the Bookmark](2026-12-01-a-chats-revision-orders-a-read-against-a-commit-and-rides-the-bookmark.md) | cross-cutting | Accepted |
 | 2026-12-02 | [Each worktree runs its dev build under its own profile](2026-12-02-each-worktree-runs-its-dev-build-under-its-own-profile.md) | cross-cutting | Accepted |

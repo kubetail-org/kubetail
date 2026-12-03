@@ -50,6 +50,10 @@ let acc: unknown;
 let lastReducer: ((prev: unknown, frames: unknown[]) => unknown) | undefined;
 let lastArgs: { query?: DocumentNode; variables?: { chatID?: string } } | undefined;
 let lastOptions: { unshared?: boolean } | undefined;
+// A reopen starts a new stream, whose replay folds onto nothing.
+const reopen = vi.fn(() => {
+  acc = undefined;
+});
 
 function push(wrapper: string, ...frames: unknown[]) {
   acc = lastReducer!(
@@ -63,7 +67,7 @@ function render<T>(hook: () => T, connected = true) {
     lastArgs = args;
     lastReducer = reduce;
     lastOptions = options;
-    return { data: acc, connected };
+    return { data: acc, connected, reopen };
   });
   return renderHook(hook);
 }
@@ -223,7 +227,7 @@ describe('useChatMessages', () => {
     error: '',
     ...over,
   });
-  const pushMessages = (...frames: { type: string; message: unknown }[]) =>
+  const pushMessages = (...frames: { type: string; message: unknown; revision?: number }[]) =>
     push('chatMessageCollectionWatch', ...frames);
   const renderMessages = () => render(() => useChatMessages('chat-1'));
 
@@ -324,10 +328,64 @@ describe('useChatMessages', () => {
     expect(result.current.messages[0].toolCalls).toEqual([call]);
   });
 
-  it('drops a message on Deleted and a change carrying none at all', () => {
+  it("selects the Bookmark's revision and each message's commit revision", () => {
+    renderMessages();
+    const query = print(lastArgs!.query!);
+    expect(query).toMatch(/chatMessageCollectionWatch\(chatID: \$chatID\) \{\s+type\s+revision\s+message \{/);
+    expect(query).toMatch(/message \{\s+id\s+chatID\s+seq\s+commitRevision\s/);
+  });
+
+  it("returns the last Bookmark's revision, null before one", () => {
+    const { result, rerender } = renderMessages();
+    expect(result.current.revision).toBeNull();
+    pushMessages({ type: 'Added', message: msg('m1', 1) }, { type: 'Bookmark', message: null, revision: 3 });
+    rerender();
+    expect(result.current.revision).toBe(3);
+    pushMessages({ type: 'Bookmark', message: null, revision: 4 });
+    rerender();
+    expect(result.current.revision).toBe(4);
+  });
+
+  // The change it dropped may be the answer a send awaits: only a replay can say.
+  it('opens its stream again when a change is dropped, and holds no revision', () => {
+    const { result, rerender } = renderMessages();
+    pushMessages({ type: 'Added', message: msg('m1', 1) }, { type: 'Bookmark', message: null, revision: 1 });
+    rerender();
+    pushMessages({ type: 'Added', message: null }, { type: 'Bookmark', message: null, revision: 2 });
+    rerender();
+    expect(result.current.revision).toBeNull();
+    expect(reopen).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens no third stream when the replay drops a change too', () => {
+    const { rerender } = renderMessages();
+    pushMessages({ type: 'Added', message: null }, { type: 'Bookmark', message: null, revision: 1 });
+    rerender();
+    expect(reopen).toHaveBeenCalledTimes(1);
+
+    pushMessages({ type: 'Added', message: null }, { type: 'Bookmark', message: null, revision: 1 });
+    rerender();
+    rerender();
+    expect(reopen).toHaveBeenCalledTimes(1);
+  });
+
+  it('reopens again once a replay folds whole to its Bookmark', () => {
+    const { result, rerender } = renderMessages();
+    pushMessages({ type: 'Added', message: null }, { type: 'Bookmark', message: null, revision: 1 });
+    rerender();
+    pushMessages({ type: 'Added', message: msg('m1', 1) }, { type: 'Bookmark', message: null, revision: 1 });
+    rerender();
+    expect(result.current.revision).toBe(1);
+
+    pushMessages({ type: 'Modified', message: null });
+    rerender();
+    expect(reopen).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops a message on Deleted', () => {
     const { result, rerender } = renderMessages();
     pushMessages({ type: 'Added', message: msg('m1', 1) }, { type: 'Bookmark', message: null });
-    pushMessages({ type: 'Modified', message: null }, { type: 'Deleted', message: msg('m1', 1) });
+    pushMessages({ type: 'Deleted', message: msg('m1', 1) });
     rerender();
     expect(result.current.messages).toEqual([]);
     expect(result.current.phase).toBe('live');

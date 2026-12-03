@@ -26,10 +26,14 @@ vi.mock('@/gql', () => ({ graphql: () => ({}) }));
 
 const { ChatOutboxProvider, outboxKey, useChatOutbox } = await import('./chat-outbox');
 
-const accepted = () => ({ data: { chatSend: { id: 'm2', chatID: 'c1', seq: 2, status: 'Streaming' } } });
+const accepted = () => ({
+  data: { chatSend: { id: 'm2', chatID: 'c1', seq: 2, commitRevision: 2, status: 'Streaming' } },
+});
 const refused = (code: string) => ({ error: { graphQLErrors: [{ extensions: { code } }] } });
 const dropped = () => ({ error: { networkError: new Error('unreachable'), graphQLErrors: [] } });
-const resent = () => ({ data: { chatResend: { id: 'm3', chatID: 'c1', seq: 1, status: 'Streaming' } } });
+const resent = () => ({
+  data: { chatResend: { id: 'm3', chatID: 'c1', seq: 1, commitRevision: 3, status: 'Streaming' } },
+});
 
 const wrapper = ({ children }: { children: ReactNode }) => <ChatOutboxProvider>{children}</ChatOutboxProvider>;
 
@@ -261,7 +265,7 @@ describe('a send', () => {
     await submit(result);
 
     expect(result.current.draft).toBe('');
-    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm2' });
+    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm2', commitRevision: 2 });
   });
 
   // The route the created chat opens delivers the row with its snapshot, and the
@@ -384,7 +388,7 @@ describe('a send', () => {
     });
 
     expect(sendMock.mock.calls[1][0]).toEqual(sendMock.mock.calls[0][0]);
-    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm2' });
+    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm2', commitRevision: 2 });
   });
 
   it('mints a fresh id for the submit after a refused retry', async () => {
@@ -424,7 +428,7 @@ describe('a send', () => {
       await result.current.retry();
     });
     expect(sendMock.mock.calls[2][0].requestID).toBe(sendMock.mock.calls[0][0].requestID);
-    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm2' });
+    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm2', commitRevision: 2 });
   });
 
   // A first attempt refused as a conflict committed nothing under its id.
@@ -494,7 +498,7 @@ describe('a send', () => {
 
     rerender(['chat', 'c1', '1', seeded]);
     expect(result.current.draft).toBe('');
-    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm2' });
+    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm2', commitRevision: 2 });
   });
 
   // The composer is disabled without a cluster, so this is the guard behind it
@@ -650,13 +654,13 @@ describe('a send', () => {
     const { result } = renderOutbox();
     act(() => result.current.setDraft('hello'));
     await submit(result);
-    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm2' });
+    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm2', commitRevision: 2 });
 
     // An earlier row is not the row this send is waiting for.
-    act(() => result.current.settle([{ id: 'm1' }]));
-    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm2' });
+    act(() => result.current.settle([{ id: 'm1' }], null));
+    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm2', commitRevision: 2 });
 
-    act(() => result.current.settle([{ id: 'm1' }, { id: 'm2' }]));
+    act(() => result.current.settle([{ id: 'm1' }, { id: 'm2' }], null));
     expect(result.current.send).toEqual({ status: 'idle' });
 
     await act(async () => {
@@ -665,18 +669,29 @@ describe('a send', () => {
     expect(sendMock).toHaveBeenCalledTimes(2);
   });
 
-  // The sender's window can leave the chat before the answer reaches it, and another
-  // window can delete the answer meanwhile: a snapshot read after the commit, and
-  // without the answer, settles the send. One that might predate it does not.
-  it('settles an answer a snapshot read after its commit no longer holds', async () => {
+  // Another window can delete the answer before this one sees it: a read at or past
+  // the answer's commit that lacks it settles the send. One before it, or a fold with
+  // no revision, does not.
+  it("settles at the answer's commit revision, and at none below it", async () => {
     const { result } = renderOutbox();
     act(() => result.current.setDraft('hello'));
     await submit(result);
 
-    act(() => result.current.settle([{ id: 'm1' }], 'm9'));
-    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm2' });
+    act(() => result.current.settle([{ id: 'm1' }], null));
+    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm2', commitRevision: 2 });
+    act(() => result.current.settle([{ id: 'm1' }], 1));
+    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm2', commitRevision: 2 });
 
-    act(() => result.current.settle([{ id: 'm1' }], 'm2'));
+    act(() => result.current.settle([{ id: 'm1' }], 2));
+    expect(result.current.send).toEqual({ status: 'idle' });
+  });
+
+  it("settles at a revision past the answer's commit", async () => {
+    const { result } = renderOutbox();
+    act(() => result.current.setDraft('hello'));
+    await submit(result);
+
+    act(() => result.current.settle([], 5));
     expect(result.current.send).toEqual({ status: 'idle' });
   });
 
@@ -686,7 +701,7 @@ describe('a send', () => {
     act(() => result.current.setDraft('hello'));
     await submit(result);
 
-    act(() => result.current.settle([{ id: 'm2' }]));
+    act(() => result.current.settle([{ id: 'm2' }], null));
     expect(result.current.send).toMatchObject({ status: 'held' });
   });
 
@@ -830,7 +845,7 @@ describe('a send', () => {
       requestID: expect.any(String),
       content: 'what is a node?',
     });
-    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm3' });
+    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm3', commitRevision: 3 });
     expect(result.current.draft).toBe('a follow-up I have not sent');
     expect(result.current.networkThisTurn).toBe(true);
   });
@@ -844,10 +859,10 @@ describe('a send', () => {
       await result.current.resend('q1', 'what is a node?', seeded, OFF, true);
     });
 
-    act(() => result.current.settle([{ id: 'm1' }, { id: 'm2' }]));
-    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm3' });
+    act(() => result.current.settle([{ id: 'm1' }, { id: 'm2' }], null));
+    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm3', commitRevision: 3 });
 
-    act(() => result.current.settle([{ id: 'q3' }, { id: 'm3' }]));
+    act(() => result.current.settle([{ id: 'q3' }, { id: 'm3' }], null));
     expect(result.current.send).toEqual({ status: 'idle' });
   });
 
@@ -865,7 +880,7 @@ describe('a send', () => {
     });
 
     expect(sendMock.mock.calls[1][0]).toEqual(sendMock.mock.calls[0][0]);
-    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm3' });
+    expect(result.current.send).toEqual({ status: 'awaiting', id: 'm3', commitRevision: 3 });
   });
 
   // A held resend's dialog closed when it was held, so a refused Retry hands its

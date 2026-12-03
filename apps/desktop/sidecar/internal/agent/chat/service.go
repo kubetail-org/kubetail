@@ -816,8 +816,13 @@ func (s *service) writeTurnRows(ctx context.Context, st stmts, t *turn, requestI
 	if err != nil {
 		return ChatMessage{}, err
 	}
+	// A resend's delete rides this transaction, so this one bump covers it too.
+	rev, err := bumpRevision(ctx, st, t.chatID)
+	if err != nil {
+		return ChatMessage{}, err
+	}
 	user := ChatMessage{
-		ID: newMessageID(), ChatID: t.chatID, Seq: seq, Role: RoleUser,
+		ID: newMessageID(), ChatID: t.chatID, Seq: seq, CommitRevision: rev, Role: RoleUser,
 		Content: marshalBlocks(question), Status: StatusComplete, CreatedAt: at, ToolCalls: emptyToolCalls,
 		Citations: emptyCitations,
 	}
@@ -833,7 +838,7 @@ func (s *service) writeTurnRows(ctx context.Context, st stmts, t *turn, requestI
 		return ChatMessage{}, err
 	}
 	assistant := ChatMessage{
-		ID: newMessageID(), ChatID: t.chatID, Seq: seq + 1, Role: RoleAssistant,
+		ID: newMessageID(), ChatID: t.chatID, Seq: seq + 1, CommitRevision: rev, Role: RoleAssistant,
 		Content: emptyContent, RunID: t.runID, Status: StatusStreaming, CreatedAt: at,
 		ProviderID: providerID, ModelID: modelID, Effort: effort, ToolCalls: emptyToolCalls,
 		Citations: emptyCitations, dialect: t.target.Provider.Dialect,
@@ -1064,25 +1069,15 @@ func (s *service) WatchMessageCollection(ctx context.Context, chatID ChatID) (*S
 		rx := s.db.ListenForChanges(messagesKey(chatID))
 		defer rx.Close()
 
-		f := newMessageFold()
-		msgs, err := s.readMessages(ctx, chatID)
-		if err != nil {
+		// RecvContext, not Chan: see WatchCollection.
+		changed := func(ctx context.Context) error {
+			_, err := rx.RecvContext(ctx)
 			return err
 		}
-		if !f.Snapshot(ctx, out, msgs) {
-			return nil
+		read := func(ctx context.Context) (transcriptRead, error) {
+			msgs, rev, err := s.readMessages(ctx, chatID)
+			return transcriptRead{messages: msgs, revision: rev}, err
 		}
-		for {
-			if _, err := rx.RecvContext(ctx); err != nil {
-				return nil
-			}
-			msgs, err := s.readMessages(ctx, chatID)
-			if err != nil {
-				return err
-			}
-			if !f.Diff(ctx, out, msgs) {
-				return nil
-			}
-		}
+		return pumpMessages(ctx, out, changed, read)
 	}), nil
 }

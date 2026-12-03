@@ -195,7 +195,7 @@ func TestABackgroundApprovalSaysSo(t *testing.T) {
 	got, _ := awaitRequest(t, s, msg)
 
 	assert.True(t, toolCallsOf(t, got)[0].Action.Command.Background, "the live list")
-	stored, err := s.transcript(t.Context(), msg.ChatID)
+	stored, _, err := s.transcript(t.Context(), msg.ChatID)
 	require.NoError(t, err)
 	assert.True(t, toolCallsOf(t, stored[1])[0].Action.Command.Background, "the stored read")
 }
@@ -666,7 +666,7 @@ func TestTheToolCallRowHoldsTheCwd(t *testing.T) {
 	approve(t, s, id, true)
 	awaitSettled(t, s, msg.ChatID, msg.ID)
 	awaitTurnReleased(t, s, msg.ChatID)
-	msgs, err := s.readMessages(t.Context(), msg.ChatID)
+	msgs, _, err := s.readMessages(t.Context(), msg.ChatID)
 	require.NoError(t, err)
 	assert.Equal(t, workdir, toolCallsOf(t, msgs[1])[0].Action.Command.Cwd)
 	require.NoError(t, s.db.Read.QueryRow(`SELECT cwd FROM tool_calls`).Scan(&cwd))
@@ -711,7 +711,7 @@ func TestTheToolCallRowHoldsTheVariablesItWasShownWith(t *testing.T) {
 	assert.Equal(t, env, testutil.Recv(t, tool.ranEnv, "the run"))
 	awaitSettled(t, s, msg.ChatID, msg.ID)
 	awaitTurnReleased(t, s, msg.ChatID)
-	msgs, err := s.readMessages(t.Context(), msg.ChatID)
+	msgs, _, err := s.readMessages(t.Context(), msg.ChatID)
 	require.NoError(t, err)
 	assert.Equal(t, env, toolCallsOf(t, msgs[1])[0].Action.Command.Env, "the settle's rewrite keeps it")
 
@@ -794,7 +794,7 @@ func TestAStoredReadKeepsAnUnrunCommand(t *testing.T) {
 	awaitSettled(t, s, msg.ChatID, msg.ID)
 	awaitTurnReleased(t, s, msg.ChatID)
 
-	msgs, err := s.readMessages(t.Context(), msg.ChatID)
+	msgs, _, err := s.readMessages(t.Context(), msg.ChatID)
 	require.NoError(t, err)
 	calls := toolCallsOf(t, msgs[1])
 	require.Len(t, calls, 1)
@@ -825,7 +825,7 @@ func TestStartupFailsAStrandedWait(t *testing.T) {
 	ok, err := s.Approve(t.Context(), id, DecisionOnce)
 	require.NoError(t, err)
 	assert.False(t, ok)
-	msgs, err := s.readMessages(t.Context(), c.ID)
+	msgs, _, err := s.readMessages(t.Context(), c.ID)
 	require.NoError(t, err)
 	assert.Equal(t, ToolCallNotRun, toolCallsOf(t, msgs[1])[0].Status)
 }
@@ -843,7 +843,7 @@ func TestACommandSurvivesACrashBeforeItsCheckpoint(t *testing.T) {
 
 	s := startService(t, dir)
 
-	msgs, err := s.readMessages(t.Context(), c.ID)
+	msgs, _, err := s.readMessages(t.Context(), c.ID)
 	require.NoError(t, err)
 	assert.Equal(t, emptyContent, msgs[1].Content)
 	calls := toolCallsOf(t, msgs[1])
@@ -887,7 +887,7 @@ func TestAnUngatedBashCallShowsItsCommand(t *testing.T) {
 	require.NoError(t, s.Cancel(t.Context(), msg.ChatID))
 	awaitSettled(t, s, msg.ChatID, msg.ID)
 	awaitTurnReleased(t, s, msg.ChatID)
-	msgs, err := s.readMessages(t.Context(), msg.ChatID)
+	msgs, _, err := s.readMessages(t.Context(), msg.ChatID)
 	require.NoError(t, err)
 	queued := toolCallsOf(t, msgs[1])[1]
 	assert.Nil(t, queued.Approval)
@@ -940,7 +940,7 @@ func TestASubagentWaitingMarksItsSettledAnswer(t *testing.T) {
 		VALUES (?, ?, 'general-purpose', 'test', 'agent', ?, 'fake', 'fake', 'fake', 'p', 'waiting_approval', 0)`, sub, string(turn.Run), string(c.ID))
 	require.NoError(t, err)
 
-	msgs, err := s.readMessages(t.Context(), c.ID)
+	msgs, _, err := s.readMessages(t.Context(), c.ID)
 	require.NoError(t, err)
 	require.Len(t, msgs, 2)
 	assert.False(t, msgs[0].AwaitingApproval, "a question has no run")
@@ -948,7 +948,7 @@ func TestASubagentWaitingMarksItsSettledAnswer(t *testing.T) {
 	assert.Equal(t, StatusComplete, msgs[1].Status, "the answer's status stays its own run's")
 
 	setRunStatus(t, s.db, RunID(sub), RunRunning)
-	msgs, err = s.readMessages(t.Context(), c.ID)
+	msgs, _, err = s.readMessages(t.Context(), c.ID)
 	require.NoError(t, err)
 	assert.False(t, msgs[1].AwaitingApproval)
 }

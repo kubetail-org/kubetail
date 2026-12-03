@@ -1243,6 +1243,8 @@ type ChatMessage {
   chatID: ChatID!
   "Position in the chat. Order by this, never by `createdAt`."
   seq: Int!
+  "The chat's revision when this message was committed; a turn's question and answer share it. A `Bookmark` at or past it on `chatMessageCollectionWatch` follows a read that held it, unless a later write deleted it."
+  commitRevision: Int!
   role: ChatMessageRole!
   """
   The content blocks as they went over the wire. Partial while `Streaming`. A reader may find
@@ -1766,6 +1768,12 @@ type ChatMessageCollectionWatchFrame {
   type: CollectionWatchFrameType!
   "The affected message. On `Deleted`, its last-known state; remove by `id`. Null on `Bookmark`."
   message: ChatMessage
+  """
+  Set on a `Bookmark` alone: the chat's revision at the read whose frames it follows. The first
+  `Bookmark` ends the snapshot. A later one follows a read whose revision moved, even when the read
+  changed nothing, and adds no loading boundary. It never goes down.
+  """
+  revision: Int
 }
 
 # --- Logs ---
@@ -3134,7 +3142,8 @@ type Subscription {
   """
   A collection watch of one chat's messages, keyed by `message.id`. A streaming answer
   arrives as repeated `Modified` frames carrying the whole text so far, so any one frame is
-  disposable. Nothing orders this against chatCollectionWatch: on a delete, the chat's
+  disposable. A `Bookmark` follows every frame of a read whose revision moved, and carries
+  that revision. Nothing orders this against chatCollectionWatch: on a delete, the chat's
   `Deleted` and its messages' come from two pumps and land in either order.
   """
   chatMessageCollectionWatch(chatID: ChatID!): ChatMessageCollectionWatchFrame!

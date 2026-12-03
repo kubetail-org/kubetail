@@ -395,7 +395,7 @@ func TestAShownCallIsServedWithWhatItsRunResolved(t *testing.T) {
 	msg := send(t, s, nil, "1", "show me")
 
 	got := awaitSettled(t, s, msg.ChatID, msg.ID)
-	stored, err := s.transcript(t.Context(), msg.ChatID)
+	stored, _, err := s.transcript(t.Context(), msg.ChatID)
 	require.NoError(t, err)
 
 	want := &tools.Action{Description: "opened", Command: &tools.CommandAction{Text: `{"ok":true}`}}
@@ -499,7 +499,7 @@ func TestCitationsAreReadByTheRunsDialect(t *testing.T) {
 	assert.Equal(t, []llm.Citation{source}, citationsOf(t, got))
 	assert.NotContains(t, string(got.Content), "payload")
 	assert.Equal(t, emptyCitations, msg.Citations, "the answer a send returns cites nothing yet")
-	msgs, err := s.readMessages(t.Context(), msg.ChatID)
+	msgs, _, err := s.readMessages(t.Context(), msg.ChatID)
 	require.NoError(t, err)
 	assert.Equal(t, emptyCitations, msgs[0].Citations, "the question cites nothing")
 }
@@ -949,7 +949,7 @@ func TestTheTurnsOwnRunSetsTheLiveFinishReason(t *testing.T) {
 	testutil.Wait(t, entered, "the echo call to run")
 	awaitTasks(t, s, msg.ChatID)
 
-	msgs, err := s.readMessages(t.Context(), msg.ChatID)
+	msgs, _, err := s.readMessages(t.Context(), msg.ChatID)
 	require.NoError(t, err)
 	assert.Equal(t, llm.StopToolUse, msgs[1].FinishReason, "the subagent's end_turn is its own run's")
 	close(release)
@@ -977,7 +977,7 @@ func TestASettleThatFailsUntilStopLeavesTheRunForTheNextStart(t *testing.T) {
 	answers <- errRefused
 	answers <- errRefused
 
-	msgs, err := s.readMessages(t.Context(), msg.ChatID)
+	msgs, _, err := s.readMessages(t.Context(), msg.ChatID)
 	require.NoError(t, err)
 	assert.Equal(t, StatusStreaming, msgs[1].Status)
 	assert.Equal(t, marshalBlocks([]llm.Block{llm.ThinkingBlock(fakeFirstWord)}), msgs[1].Content)
@@ -1031,7 +1031,7 @@ func TestACancelledTurnsOverlayCarriesItsFinishReason(t *testing.T) {
 
 	require.NoError(t, s.Cancel(t.Context(), msg.ChatID))
 	answers <- errRefused
-	msgs, err := s.readMessages(t.Context(), msg.ChatID)
+	msgs, _, err := s.readMessages(t.Context(), msg.ChatID)
 	require.NoError(t, err)
 	assert.Equal(t, StatusStreaming, msgs[1].Status)
 	assert.Equal(t, llm.StopToolUse, msgs[1].FinishReason)
@@ -1073,7 +1073,7 @@ func TestAReadDuringASettleRetrySeesTheSettledContent(t *testing.T) {
 	msg := send(t, s, nil, "1", "hi")
 
 	answers <- errRefused
-	msgs, err := s.readMessages(t.Context(), msg.ChatID)
+	msgs, _, err := s.readMessages(t.Context(), msg.ChatID)
 	require.NoError(t, err)
 	assert.Equal(t, StatusStreaming, msgs[1].Status)
 	assert.Equal(t, marshalBlocks(llm.AnswerBlocks(fakeThought, fakeSentence)), msgs[1].Content)
@@ -1363,7 +1363,7 @@ func TestAStrandedAnswerKeepsItsLastCheckpoint(t *testing.T) {
 	require.NoError(t, s.Close())
 	next := startService(t, dir)
 
-	msgs, err := next.readMessages(t.Context(), msg.ChatID)
+	msgs, _, err := next.readMessages(t.Context(), msg.ChatID)
 	require.NoError(t, err)
 	assert.Equal(t, StatusFailed, msgs[1].Status)
 	assert.Equal(t, marshalBlocks([]llm.Block{llm.ThinkingBlock(fakeFirstWord)}), msgs[1].Content)
@@ -1423,7 +1423,7 @@ func TestAReservedTurnIsNotAnOverlay(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { s.abandonTurn(tr) })
 
-	msgs, err := s.readMessages(t.Context(), msg.ChatID)
+	msgs, _, err := s.readMessages(t.Context(), msg.ChatID)
 
 	require.NoError(t, err)
 	require.Len(t, msgs, 2)
@@ -1516,7 +1516,7 @@ func TestAMessageReadsCitationsByItsRunsDialect(t *testing.T) {
 	answer(onFake, "fake", llm.DialectFake,
 		`{"citations":[{"type":"web_search_result_location","url":"https://kubernetes.io/blog","title":"Blog","citedText":"1.37"}]}`)
 
-	msgs, err := s.readMessages(t.Context(), c.ID)
+	msgs, _, err := s.readMessages(t.Context(), c.ID)
 
 	require.NoError(t, err)
 	require.Len(t, msgs, 4)

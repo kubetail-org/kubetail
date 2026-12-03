@@ -61,6 +61,7 @@ const ChatSendMutation = graphql(`
       id
       chatID
       seq
+      commitRevision
       status
     }
   }
@@ -92,6 +93,7 @@ const ChatResendMutation = graphql(`
       id
       chatID
       seq
+      commitRevision
       status
     }
   }
@@ -131,10 +133,12 @@ export type Send =
       edit: boolean;
     }
   /**
-   * Accepted; over once the messages watch delivers the answer with this id. Its
-   * seq would not do: a resend's answer takes a place the deleted rows held.
+   * Accepted, its answer committed at `commitRevision`; over once the messages watch
+   * holds the answer with this id, or a complete read at or past that revision: one
+   * that lacks the answer was read after another window deleted it. Its seq would not
+   * do: a resend's answer takes a place the deleted rows held.
    */
-  | { status: 'awaiting'; id: string };
+  | { status: 'awaiting'; id: string; commitRevision: number };
 
 const IDLE: Send = { status: 'idle' };
 
@@ -301,7 +305,10 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     if (chatID) {
       // Send stays closed until the row reaches the watch; before that the last
       // message on screen is still the one from before this send.
-      patch({ ...(own ? { draft: '', thisTurn: null } : {}), send: { status: 'awaiting', id: message.id } });
+      patch({
+        ...(own ? { draft: '', thisTurn: null } : {}),
+        send: { status: 'awaiting', id: message.id, commitRevision: message.commitRevision },
+      });
       return { status: 'accepted', created: null };
     }
     // A created chat's row arrives with the snapshot its route opens, and the
@@ -386,17 +393,19 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
         ? run(crypto.randomUUID(), content, clusterID, ran, switches, null, null, false, fromID, edit)
         : Promise.resolve(REFUSED),
     /**
-     * Closes an accepted send once the answer it is awaiting is among the watch's
-     * `messages`: whoever watches the messages is the only one who can see that.
-     * Until then the last message on screen is the one from before the send, and
-     * the entry's one send is what everything else waits on. `readAfter` names an
-     * answer whose commit `messages`, a complete snapshot, was read after: absent
-     * from them, another window has deleted it, and the send is over too.
+     * Closes an accepted send once the watch's `messages` hold the answer it is
+     * awaiting, or once `revision`, that of the complete read they hold, is at or
+     * past the answer's commit: absent from them, another window has deleted it.
+     * Whoever watches the messages is the only one who can see either. Until then the
+     * last message on screen is the one from before the send, and the entry's one
+     * send is what everything else waits on.
      */
-    settle: (messages: readonly { id: string }[], readAfter: string | null = null) => {
+    settle: (messages: readonly { id: string }[], revision: number | null) => {
       const { send } = entry;
       if (send.status !== 'awaiting') return;
-      if (send.id === readAfter || messages.some((m) => m.id === send.id)) patch({ send: IDLE });
+      const answered = messages.some((m) => m.id === send.id);
+      const readPastCommit = revision !== null && revision >= send.commitRevision;
+      if (answered || readPastCommit) patch({ send: IDLE });
     },
     discard: () => patch({ send: IDLE }),
     /**

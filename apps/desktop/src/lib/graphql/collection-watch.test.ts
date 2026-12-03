@@ -17,11 +17,16 @@ import { describe, expect, it } from 'vitest';
 import { collectionWatchReducer } from './collection-watch';
 
 type Item = { id: string; v: number };
-type Frame = { type: string; item: Item | null };
+type Frame = { type: string; item: Item | null; revision?: number | null };
 
-const reduce = collectionWatchReducer((frame: Frame) => ({ type: frame.type, item: frame.item }));
+const reduce = collectionWatchReducer((frame: Frame) => ({
+  type: frame.type,
+  item: frame.item,
+  revision: frame.revision,
+}));
 const added = (id: string, v = 0): Frame => ({ type: 'Added', item: { id, v } });
 const BOOKMARK: Frame = { type: 'Bookmark', item: null };
+const bookmarkAt = (revision: number): Frame => ({ type: 'Bookmark', item: null, revision });
 
 describe('collectionWatchReducer', () => {
   it('holds a partial snapshot until the Bookmark', () => {
@@ -31,7 +36,12 @@ describe('collectionWatchReducer', () => {
   });
 
   it('completes the snapshot on the Bookmark, even an empty one', () => {
-    expect(reduce(undefined, [BOOKMARK])).toEqual({ items: new Map(), snapshotComplete: true });
+    expect(reduce(undefined, [BOOKMARK])).toEqual({
+      items: new Map(),
+      snapshotComplete: true,
+      revision: null,
+      dropped: false,
+    });
   });
 
   it('upserts on Added and Modified and removes on Deleted', () => {
@@ -48,7 +58,31 @@ describe('collectionWatchReducer', () => {
   // ordinary changes: it is dropped, never read as the Bookmark.
   it('drops a change that carries no item', () => {
     const state = reduce(undefined, [{ type: 'Modified', item: null }]);
-    expect(state).toEqual({ items: new Map(), snapshotComplete: false });
+    expect(state).toEqual({ items: new Map(), snapshotComplete: false, revision: null, dropped: true });
+  });
+
+  it('keeps the last Bookmark’s revision, and none until one carries it', () => {
+    const snapshot = reduce(undefined, [added('a'), BOOKMARK]);
+    expect(snapshot.revision).toBeNull();
+    const first = reduce(undefined, [added('a'), bookmarkAt(3)]);
+    expect(first.revision).toBe(3);
+    expect(reduce(first, [bookmarkAt(5)]).revision).toBe(5);
+  });
+
+  // A later Bookmark is no loading boundary: it moves the revision alone.
+  it('leaves the items and the snapshot as they were on a second Bookmark', () => {
+    const first = reduce(undefined, [added('a'), bookmarkAt(1)]);
+    const next = reduce(first, [bookmarkAt(2)]);
+    expect(next.items).toEqual(first.items);
+    expect(next.snapshotComplete).toBe(true);
+  });
+
+  // The change it dropped may be the item a revision would vouch for.
+  it('holds no revision from a dropped change on, whatever Bookmark follows', () => {
+    const first = reduce(undefined, [added('a'), bookmarkAt(1)]);
+    const dropped = reduce(first, [{ type: 'Added', item: null }]);
+    expect(dropped).toMatchObject({ dropped: true, revision: null });
+    expect(reduce(dropped, [bookmarkAt(2)])).toMatchObject({ dropped: true, revision: null });
   });
 
   it('leaves the previous state untouched', () => {
