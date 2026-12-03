@@ -107,6 +107,31 @@ func existing(paths []string, kind func(os.FileInfo) bool) []string {
 	})
 }
 
+// StartupLinkFolders is the folder each Startup file that is a link leads
+// into, once each, but for a target another Startup path or System reads
+// already: what a read grant would add beside the one file the link opens. A
+// linked Startup folder is read whole already, so it adds none.
+func (s *Sandbox) StartupLinkFolders(home, shell string) []string {
+	files, folders := s.startup(home, shell)
+	var targets []string
+	for _, p := range slices.Concat(files, folders) {
+		targets = append(targets, realpath.Resolved(p))
+	}
+	system := realpath.ResolveDirs(s.System(home, shell).Files.Read)
+	var out []string
+	for i, target := range targets[:len(files)] {
+		if target == filepath.Clean(files[i]) || system.Holds(target) {
+			continue
+		}
+		others := slices.Delete(slices.Clone(targets), i, i+1)
+		dir := filepath.Dir(target)
+		if !realpath.UnderAny(target, others) && !slices.ContainsFunc(out, func(o string) bool { return realpath.Same(o, dir) }) {
+			out = append(out, dir)
+		}
+	}
+	return out
+}
+
 // neverPaths is the Never lists with ~/ under home.
 func neverPaths(home string) []string {
 	return inHome(home, slices.Concat(sharedLists.Never, platformLists.Never))
