@@ -27,10 +27,12 @@ import (
 )
 
 // scriptedPump runs pumpMessages over the reads a test hands it, one per change,
-// and answers its frames and its end.
+// and answers its frames and its end. The reads are buffered so a test that hands
+// over the next read while the pump blocks on an unexpected frame fails on that
+// frame, not on the package timeout.
 func scriptedPump(t *testing.T) (reads chan<- transcriptRead, frames <-chan ChatMessageCollectionWatchFrame, done <-chan error) {
 	t.Helper()
-	in := make(chan transcriptRead)
+	in := make(chan transcriptRead, 4)
 	out := make(chan ChatMessageCollectionWatchFrame)
 	end := make(chan error, 1)
 	ctx, cancel := context.WithCancel(t.Context())

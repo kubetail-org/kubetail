@@ -1590,6 +1590,7 @@ func TestASendWhoseStoreFailsWritesNothingAndLeavesTheChatFree(t *testing.T) {
 		{name: "the view's call", id: stmtSelectViewCall, swap: `SELECT 1, 2`, snap: &Snapshot{CallID: "call"}},
 		{name: "the newest context", id: stmtSelectNewestContext, swap: `SELECT 1, 2`},
 		{name: "the next seq", id: stmtNextSeq, swap: `SELECT 1, 2`},
+		{name: "the revision bump", id: stmtBumpRevision, swap: `SELECT 1, 2`},
 		{name: "the chat's touch", trigger: `CREATE TRIGGER refuse BEFORE UPDATE ON chats BEGIN SELECT RAISE(ABORT, 'refused'); END`},
 		{name: "the run insert", trigger: `CREATE TRIGGER refuse BEFORE INSERT ON agent_runs BEGIN SELECT RAISE(ABORT, 'refused'); END`},
 		{name: "the answer insert", trigger: `CREATE TRIGGER refuse BEFORE INSERT ON messages WHEN NEW.role = 'assistant' BEGIN SELECT RAISE(ABORT, 'refused'); END`},
