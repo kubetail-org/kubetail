@@ -27,6 +27,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/rundir"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellstartup"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/connectors/github"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/envvars"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/foldergrants"
@@ -69,7 +70,8 @@ func (b *builder) readUserEnv(ctx context.Context) error {
 	if findShell == nil {
 		findShell = accountShell
 	}
-	b.userEnv = newSource(b.sandboxer, b.paths.Bash.DeniedDirs, b.paths.Runs.TmpDir, findShell)
+	startupFolders := func(ctx context.Context) ([]string, error) { return foldergrants.StartupFolders(ctx, b.rt.DB) }
+	b.userEnv = newSource(b.sandboxer, b.paths.Bash.DeniedDirs, startupFolders, b.paths.Runs.TmpDir, findShell)
 	b.startup = startupValues{path: b.cfg.userEnvPath}
 	if b.cfg.RunLoginShell {
 		b.startup = readStartupValues(ctx, b.userEnv)
@@ -158,9 +160,12 @@ func (b *builder) addRunParts(context.Context) error {
 // sandbox: *sandbox.Sandbox, or a test's fake.
 type sandboxer interface {
 	Command(ctx context.Context, r sandbox.Run) (*exec.Cmd, error)
-	System(home, shell string) sandbox.System
+	shellstartup.Sandbox
 	Never(home string) []string
 }
+
+// startupFoldersFunc reads the folders the user granted the login shell.
+type startupFoldersFunc = func(context.Context) ([]string, error)
 
 // newSettingsService is the user's settings and the login shell's PATH kept
 // with them. A PATH folder and a folder grant are judged by what a sandboxed run

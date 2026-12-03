@@ -25,7 +25,9 @@ type shellLookup any
 // accountShell is nothing, as shellLookup is.
 var accountShell shellLookup
 
-func newUserEnvSource(sandboxer, []string, string, shellLookup) userEnvSource { return nil }
+func newUserEnvSource(sandboxer, []string, startupFoldersFunc, string, shellLookup) userEnvSource {
+	return nil
+}
 
 // readStartupValues reads nothing: Windows has no sandbox to resolve a PATH
 // for, and a Windows launch inherits the environment the user's session

@@ -40,8 +40,10 @@ const (
 	// A start that failed: the TMPDIR, or the sandbox's policy.
 	ReasonNoScratch      = "no scratch"
 	ReasonSandboxRefused = "sandbox refused"
-	// A start that was never built, for want of the home's denials.
-	ReasonNoHome = "no home folder"
+	// A start that was never built, for want of the home's denials or of
+	// the user's folder grants.
+	ReasonNoHome       = "no home folder"
+	ReasonGrantsUnread = "folder grants not read"
 )
 
 // Fault is a failed run, carrying exactly what the caller may log.
@@ -159,6 +161,8 @@ func startFault(ctx context.Context, err error) *Fault {
 		return fault(ReasonTimeout)
 	case errors.Is(err, errNoScratch):
 		return fault(ReasonNoScratch)
+	case errors.Is(err, errReadsTimeout):
+		return fault(ReasonTimeout)
 	}
 	return fault(ReasonSandboxRefused)
 }

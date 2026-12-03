@@ -26,16 +26,23 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellexec"
 )
 
 // unconfined runs each shell with no sandbox.
-var unconfined = shellexec.New(nil, nil, "")
+var unconfined = shellexec.New(nil, nil, nil, "")
 
-// testReader is New over AccountShell with testDeadline for its timeout.
+// testReader is New over AccountShell, with no folder grants, with
+// testDeadline for its timeout.
 func testReader(sb shellexec.Sandboxer, kubetailDirs []string, tmpDir string) *Reader {
-	r := New(sb, kubetailDirs, tmpDir, AccountShell)
+	return testReaderWith(sb, kubetailDirs, nil, tmpDir)
+}
+
+// testReaderWith is testReader reading the folders startupFolders reads.
+func testReaderWith(sb shellexec.Sandboxer, kubetailDirs []string, startupFolders shellexec.StartupFolders, tmpDir string) *Reader {
+	r := New(sb, kubetailDirs, startupFolders, tmpDir, AccountShell)
 	r.timeout = testDeadline
 	return r
 }
@@ -72,6 +79,12 @@ type neverCommander struct {
 
 func (n *neverCommander) Never(string) []string { return n.never }
 
+func (*neverCommander) System(string, string) sandbox.System { return sandbox.System{} }
+
+func (*neverCommander) HomeReads(string, []string, []string) ([]string, []string) { return nil, nil }
+
+func (*neverCommander) LinkFolders(string, string, []string, []string) []string { return nil }
+
 // requireAccountPolicy requires run to shut never and kubetailDirs and to
 // write one folder under tmpDir, with no network.
 func requireAccountPolicy(t *testing.T, run sandbox.Run, never, kubetailDirs []string, tmpDir string) {
@@ -85,14 +98,17 @@ func requireAccountPolicy(t *testing.T, run sandbox.Run, never, kubetailDirs []s
 }
 
 // Resolve runs in the sandbox, its answer leaving it, so the denied-always
-// list, as it stands at each run, and Kubetail's directories are shut to it; a
-// refused policy runs no shell. Serial: it swaps the account lookup.
+// list, as it stands at each run, and Kubetail's directories are shut to it
+// and it reads the startup folders, not the machine; a refused policy runs no
+// shell. Serial: it swaps the account lookup.
 func TestResolveRunsInTheSandbox(t *testing.T) {
 	useAccountShell(t, "/bin/sh")
 	sb := &neverCommander{err: errors.New("refused"), never: []string{"/never"}}
 	kubetailDirs := []string{t.TempDir(), t.TempDir(), t.TempDir()}
 	tmpDir := filepath.Join(kubetailDirs[1], "tmp")
-	r := testReader(sb, kubetailDirs, tmpDir)
+	scripts := testutil.GrantableDir(t)
+	startupFolders := func(context.Context) ([]string, error) { return []string{scripts}, nil }
+	r := testReaderWith(sb, kubetailDirs, startupFolders, tmpDir)
 	require.True(t, r.Confined())
 
 	_, f := r.Resolve(t.Context(), nil)
@@ -104,6 +120,8 @@ func TestResolveRunsInTheSandbox(t *testing.T) {
 	require.Len(t, sb.runs, 2)
 	requireAccountPolicy(t, sb.runs[0], []string{"/never"}, kubetailDirs, tmpDir)
 	requireAccountPolicy(t, sb.runs[1], []string{"/never", "/home/new"}, kubetailDirs, tmpDir)
+	assert.Contains(t, sb.runs[0].Policy.Files.Read, scripts)
+	assert.NotContains(t, sb.runs[0].Policy.Files.Read, "/")
 }
 
 // Environ runs in the sandbox under Resolve's policy. Serial: it swaps the

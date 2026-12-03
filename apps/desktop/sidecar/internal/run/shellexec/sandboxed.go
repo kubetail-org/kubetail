@@ -20,13 +20,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellstartup"
 )
 
 // commander builds a sandboxed command: *sandbox.Sandbox, or a test's fake.
@@ -35,21 +39,42 @@ type commander interface {
 }
 
 // Sandboxer is the sandbox a Runner runs its shells in: *sandbox.Sandbox, or
-// a test's fake. Never lists the denied-always paths for a home.
+// a test's fake. For a home, Never lists the denied-always paths, System what
+// every run reads and HomeReads which startup paths a policy may read.
 type Sandboxer interface {
 	commander
+	shellstartup.Sandbox
 	Never(home string) []string
 }
 
-// errNoScratch is a TMPDIR that could not be made.
-var errNoScratch = errors.New("no scratch folder")
+// StartupFolders reads the folders the user granted the login shell to read
+// as it starts. nil is none.
+type StartupFolders func(ctx context.Context) ([]string, error)
+
+// reads is what one run of shell reads and is denied, built as it starts.
+type reads func(ctx context.Context, shell string) (sandbox.FilePolicy, error)
+
+// everything is the reads of the whole machine.
+func everything(context.Context, string) (sandbox.FilePolicy, error) {
+	return sandbox.FilePolicy{Read: []string{"/"}}, nil
+}
+
+var (
+	// errNoScratch is a TMPDIR that could not be made.
+	errNoScratch = errors.New("no scratch folder")
+	// errReadsTimeout is a shell's reads not built before its deadline.
+	errReadsTimeout = errors.New("reads not built in time")
+)
 
 // confinedStart is the start of a login shell whose answer leaves the
-// sandbox: the shell run in sb with the denied-always list, read at each call,
-// and Kubetail's directories shut to it, its TMPDIR made under tmpDir. A home
-// it cannot resolve, or a denied-always list it cannot build before ctx ends,
-// is a Fault: either would leave the home's own denials out.
-func confinedStart(ctx context.Context, sb Sandboxer, kubetailDirs []string, tmpDir string) (startFunc, *Fault) {
+// sandbox: the shell run in sb reading what every run reads, its own startup
+// files and the folders startupFolders reads that pass the stored grant's
+// check, with the denied-always list and Kubetail's directories shut to it,
+// its TMPDIR made under tmpDir. A home it cannot resolve, a denied-always list
+// it cannot build before ctx ends, or grants it cannot read is a Fault: the
+// first two would leave the home's own denials out, and the last would start
+// a shell the user's grants do not describe.
+func confinedStart(ctx context.Context, sb Sandboxer, kubetailDirs []string, startupFolders StartupFolders, tmpDir string) (startFunc, *Fault) {
 	home, f := userHome()
 	if f != nil {
 		return nil, f
@@ -58,7 +83,38 @@ func confinedStart(ctx context.Context, sb Sandboxer, kubetailDirs []string, tmp
 	if err != nil {
 		return nil, fault(ReasonTimeout)
 	}
-	return startIn(sb, deny, kubetailDirs, tmpDir), nil
+	var granted []string
+	if startupFolders != nil {
+		if granted, err = startupFolders(ctx); err != nil {
+			return nil, fault(ReasonGrantsUnread)
+		}
+	}
+	moved := shellstartup.RelocationOf(os.Getenv)
+	reads := func(ctx context.Context, shell string) (sandbox.FilePolicy, error) {
+		files, err := sandbox.Bounded(ctx, func() (sandbox.FilePolicy, error) {
+			system := sb.System(home, shell).Files
+			z := foldercheck.NewBoundaries(deny, kubetailDirs, system, home, nil)
+			read := slices.Concat(system.Read, shellstartup.Reads(sb, home, shell, moved), stored(granted, z))
+			return sandbox.FilePolicy{Read: read, Deny: system.Deny}, nil
+		})
+		if err != nil {
+			return sandbox.FilePolicy{}, errReadsTimeout
+		}
+		return files, nil
+	}
+	return startIn(sb, reads, deny, kubetailDirs, tmpDir), nil
+}
+
+// stored is granted less each folder the stored grant's check refuses under
+// z, one that has moved or become a link among them, as a run leaves it out.
+func stored(granted []string, z foldercheck.Boundaries) []string {
+	return slices.DeleteFunc(slices.Clone(granted), func(path string) bool {
+		err := foldercheck.CheckStored(path, foldercheck.Read, z, nil)
+		if err != nil {
+			slog.Info("folder grant left out of the login shell", "folder", path, "reason", err.Error())
+		}
+		return err != nil
+	})
 }
 
 // userHome is the user's home, or a Fault when it resolves to no absolute
@@ -71,24 +127,26 @@ func userHome() (string, *Fault) {
 	return home, nil
 }
 
-// startIn is the start that runs the login shell through sb: it reads
-// everything but deny and Kubetail's directories, writes nothing but the run's
-// TMPDIR, made under tmpDir, and reaches no network. deny is the run's
-// denied-always list.
-func startIn(sb commander, deny, kubetailDirs []string, tmpDir string) startFunc {
+// startIn is the start that runs the login shell through sb: it reads what
+// reads answers for the shell and this executable, but never deny or
+// Kubetail's directories, writes nothing but the run's TMPDIR, made under
+// tmpDir, and reaches no network. deny is the run's denied-always list.
+func startIn(sb commander, reads reads, deny, kubetailDirs []string, tmpDir string) startFunc {
 	return func(ctx context.Context, name string, args, env []string) (*exec.Cmd, func(), error) {
+		files, err := reads(ctx, name)
+		if err != nil {
+			return nil, nil, err
+		}
 		scratch, cleanup, err := newTempDir(ctx, tmpDir)
 		if err != nil {
 			return nil, nil, fmt.Errorf("%w: %w", errNoScratch, err)
 		}
-		home, err := os.UserHomeDir()
-		if err != nil {
-			home = "/"
-		}
+		// The shell starts in its TMPDIR: its sandbox holds its home only
+		// when a startup file is there.
 		cmd, err := sb.Command(ctx, sandbox.Run{
-			Shell: name, Args: args, Dir: home, Env: sandboxedEnv(env, scratch),
+			Shell: name, Args: args, Dir: scratch, Env: sandboxedEnv(env, scratch),
 			Policy: sandbox.Policy{
-				Files:  sandbox.FilePolicy{Read: readable()},
+				Files:  sandbox.FilePolicy{Read: append(files.Read, self()...), Deny: files.Deny},
 				Always: sandbox.AlwaysPolicy{Deny: deny, Kubetail: kubetailDirs, Write: []string{scratch}},
 			},
 		})
@@ -100,13 +158,13 @@ func startIn(sb commander, deny, kubetailDirs []string, tmpDir string) startFunc
 	}
 }
 
-// readable is what the login shell reads: everything, and this executable at
-// its resolved path, since the sandbox runs it as the run's forwarder and a run's
-// private /tmp would hide one there.
-func readable() []string {
-	read := []string{"/"}
-	if self, err := os.Executable(); err == nil {
-		read = append(read, realpath.Resolved(self))
+// self is this executable at its resolved path, which the login shell reads
+// since the sandbox runs it as the run's forwarder and a run's private /tmp
+// would hide one there.
+func self() []string {
+	var read []string
+	if path, err := os.Executable(); err == nil {
+		read = append(read, realpath.Resolved(path))
 	}
 	return read
 }

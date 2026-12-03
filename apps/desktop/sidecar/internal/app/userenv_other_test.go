@@ -70,9 +70,9 @@ func TestNewWithNoSandboxRunsNoLoginShell(t *testing.T) {
 			lookups.Add(1)
 			return "/bin/sh", nil
 		},
-		newUserEnvSource: func(sb sandboxer, kubetailDirs []string, tmpDir string, findShell shellLookup) userEnvSource {
+		newUserEnvSource: func(sb sandboxer, kubetailDirs []string, startupFolders startupFoldersFunc, tmpDir string, findShell shellLookup) userEnvSource {
 			handed, built = sb, true
-			return newUserEnvSource(sb, kubetailDirs, tmpDir, findShell)
+			return newUserEnvSource(sb, kubetailDirs, startupFolders, tmpDir, findShell)
 		},
 	})
 

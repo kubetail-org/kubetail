@@ -448,9 +448,9 @@ func TestTheLoginShellsRunsShutKubetailsDirectories(t *testing.T) {
 	cfg := withDirs(t, Config{RunLoginShell: true, findShell: func(context.Context) (string, *userenv.Fault) { return "/bin/sh", nil }})
 	var probed sandboxer
 	recorder := &refusingSandbox{}
-	cfg.newUserEnvSource = func(sb sandboxer, kubetailDirs []string, tmpDir string, findShell shellLookup) userEnvSource {
+	cfg.newUserEnvSource = func(sb sandboxer, kubetailDirs []string, startupFolders startupFoldersFunc, tmpDir string, findShell shellLookup) userEnvSource {
 		probed = sb
-		return newUserEnvSource(recorder, kubetailDirs, tmpDir, findShell)
+		return newUserEnvSource(recorder, kubetailDirs, startupFolders, tmpDir, findShell)
 	}
 
 	a, err := New(t.Context(), cfg)
@@ -505,6 +505,10 @@ func (s *refusingSandbox) Command(_ context.Context, r sandbox.Run) (*exec.Cmd, 
 func (s *refusingSandbox) Never(string) []string { return s.never }
 
 func (s *refusingSandbox) System(string, string) sandbox.System { return s.system }
+
+func (s *refusingSandbox) HomeReads(string, []string, []string) ([]string, []string) { return nil, nil }
+
+func (s *refusingSandbox) LinkFolders(string, string, []string, []string) []string { return nil }
 
 // Settings draws what every run reads in the groups the sandbox's System
 // built them in, never a list of its own, less what is inside Kubetail's

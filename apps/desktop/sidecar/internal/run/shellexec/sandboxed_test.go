@@ -91,10 +91,24 @@ func resolvedDir(t *testing.T, dir string) string {
 // answers err, or, with cancel set, calls it, waits for ctx to end and answers
 // its error: a deadline that passes while the sandbox builds the run.
 type fakeCommander struct {
-	err    error
-	cancel context.CancelFunc
-	runs   []sandbox.Run
+	err     error
+	cancel  context.CancelFunc
+	runs    []sandbox.Run
+	system  sandbox.System
+	startup []string
+	shells  []string // the shell each System was asked for
 }
+
+func (f *fakeCommander) System(_, shell string) sandbox.System {
+	f.shells = append(f.shells, shell)
+	return f.system
+}
+
+func (f *fakeCommander) HomeReads(string, []string, []string) ([]string, []string) {
+	return f.startup, nil
+}
+
+func (f *fakeCommander) LinkFolders(string, string, []string, []string) []string { return nil }
 
 func (f *fakeCommander) Command(ctx context.Context, r sandbox.Run) (*exec.Cmd, error) {
 	f.runs = append(f.runs, r)
@@ -138,7 +152,7 @@ func TestConfinedShutsTheNeverList(t *testing.T) {
 
 	sb := &neverCommander{err: errors.New("refused"), never: []string{"/never"}}
 	kubetailDirs := []string{t.TempDir()}
-	start, f := confinedStart(t.Context(), sb, kubetailDirs, t.TempDir())
+	start, f := confinedStart(t.Context(), sb, kubetailDirs, nil, t.TempDir())
 	require.Nil(t, f)
 
 	_, _, err := start(t.Context(), "/bin/sh", nil, nil)
@@ -146,6 +160,72 @@ func TestConfinedShutsTheNeverList(t *testing.T) {
 	require.Len(t, sb.runs, 1)
 	assert.Equal(t, []string{"/never"}, sb.runs[0].Policy.Always.Deny)
 	assert.Equal(t, kubetailDirs, sb.runs[0].Policy.Always.Kubetail)
+}
+
+// The start reads the System folders, the shell's startup files and the
+// grants, each built for the shell it runs, and this executable; it denies
+// what System denies.
+func TestConfinedReadsTheSystemStartupAndGrants(t *testing.T) {
+	t.Parallel()
+
+	sb := &neverCommander{fakeCommander: fakeCommander{
+		err:     errors.New("refused"),
+		system:  sandbox.System{Files: sandbox.FilePolicy{Read: []string{"/usr"}, Deny: []string{"/usr/var"}}},
+		startup: []string{"/home/ana/.zshrc"},
+	}}
+	scripts := testutil.GrantableDir(t)
+	startupFolders := func(context.Context) ([]string, error) { return []string{scripts}, nil }
+	start, f := confinedStart(t.Context(), sb, nil, startupFolders, t.TempDir())
+	require.Nil(t, f)
+
+	_, _, err := start(t.Context(), "/bin/zsh", nil, nil)
+	require.Error(t, err)
+	require.Len(t, sb.runs, 1)
+	files := sb.runs[0].Policy.Files
+	assert.Equal(t, []string{"/usr", "/home/ana/.zshrc", scripts}, files.Read[:3])
+	assert.Equal(t, []string{"/usr/var"}, files.Deny)
+	assert.Equal(t, []string{"/bin/zsh"}, sb.shells)
+}
+
+// A grant the stored grant's check refuses is left out, as a run leaves it
+// out: one that became a link would read wherever the link leads, and one
+// under a denied-always path names what no rule opens.
+func TestConfinedLeavesOutAGrantTheStoredCheckRefuses(t *testing.T) {
+	t.Parallel()
+
+	base := testutil.GrantableDir(t)
+	kept, target, never := filepath.Join(base, "kept"), filepath.Join(base, "target"), filepath.Join(base, "never")
+	for _, d := range []string{kept, target, filepath.Join(never, "keys")} {
+		require.NoError(t, os.MkdirAll(d, 0o755))
+	}
+	link := filepath.Join(base, "link")
+	require.NoError(t, os.Symlink(target, link))
+	sb := &neverCommander{fakeCommander: fakeCommander{err: errors.New("refused")}, never: []string{never}}
+	startupFolders := func(context.Context) ([]string, error) {
+		return []string{kept, link, filepath.Join(never, "keys"), filepath.Join(base, "gone")}, nil
+	}
+	start, f := confinedStart(t.Context(), sb, nil, startupFolders, t.TempDir())
+	require.Nil(t, f)
+
+	_, _, err := start(t.Context(), "/bin/zsh", nil, nil)
+	require.Error(t, err)
+	require.Len(t, sb.runs, 1)
+	read := sb.runs[0].Policy.Files.Read
+	assert.Contains(t, read, kept)
+	assert.NotContains(t, read, link)
+	assert.NotContains(t, read, filepath.Join(never, "keys"))
+	assert.NotContains(t, read, filepath.Join(base, "gone"))
+}
+
+// Grants that cannot be read are no start, as a run's are.
+func TestConfinedNeedsItsGrants(t *testing.T) {
+	t.Parallel()
+
+	sb := &neverCommander{}
+	startupFolders := func(context.Context) ([]string, error) { return nil, errors.New("locked") }
+	start, f := confinedStart(t.Context(), sb, nil, startupFolders, t.TempDir())
+	require.Nil(t, start)
+	require.Equal(t, fault(ReasonGrantsUnread), f)
 }
 
 // A denied-always list that does not come before the deadline is no start.
@@ -163,7 +243,7 @@ func TestConfinedGivesUpOnAStalledDenyList(t *testing.T) {
 	}
 	answered := make(chan answer, 1)
 	go func() {
-		start, f := confinedStart(ctx, sb, nil, t.TempDir())
+		start, f := confinedStart(ctx, sb, nil, nil, t.TempDir())
 		answered <- answer{start, f}
 	}()
 	// The deadline passes while Never is stalled, which it stays until cleanup.
@@ -183,7 +263,7 @@ func TestConfinedNeedsAHome(t *testing.T) {
 			t.Setenv("HOME", home)
 			sb := &neverCommander{}
 
-			start, f := confinedStart(t.Context(), sb, nil, t.TempDir())
+			start, f := confinedStart(t.Context(), sb, nil, nil, t.TempDir())
 			require.Nil(t, start)
 			require.Equal(t, fault(ReasonNoHome), f)
 			assert.Empty(t, sb.runs)
@@ -206,7 +286,7 @@ func launchMarker(t *testing.T, ctx context.Context, start startFunc) (*Fault, b
 
 // A policy the sandbox refuses fails the run: the shell never starts.
 func TestAPolicyTheSandboxRefusesIsAFault(t *testing.T) {
-	start := startIn(&fakeCommander{err: errors.New("refused")}, nil, nil, t.TempDir())
+	start := startIn(&fakeCommander{err: errors.New("refused")}, everything, nil, nil, t.TempDir())
 
 	f, ran := launchMarker(t, t.Context(), start)
 
@@ -221,7 +301,7 @@ func TestAScratchThatCannotBeMadeIsAFault(t *testing.T) {
 	sb := &fakeCommander{}
 	file := filepath.Join(t.TempDir(), "file")
 	require.NoError(t, os.WriteFile(file, nil, 0o600))
-	start := startIn(sb, nil, nil, filepath.Join(file, "tmp"))
+	start := startIn(sb, everything, nil, nil, filepath.Join(file, "tmp"))
 
 	f, ran := launchMarker(t, t.Context(), start)
 
@@ -236,7 +316,7 @@ func TestAScratchThatCannotBeMadeIsAFault(t *testing.T) {
 func TestAStartCutShortIsATimeout(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	sb := &fakeCommander{cancel: cancel}
-	start := startIn(sb, nil, nil, t.TempDir())
+	start := startIn(sb, everything, nil, nil, t.TempDir())
 
 	f, ran := launchMarker(t, ctx, start)
 
@@ -246,18 +326,32 @@ func TestAStartCutShortIsATimeout(t *testing.T) {
 	assert.Len(t, sb.runs, 1, "the context ended in the sandbox, past the TMPDIR")
 }
 
-// With no home to start in, the shell starts at the root. Serial: it unsets
-// this process's HOME.
-func TestAShellWithNoHomeStartsAtTheRoot(t *testing.T) {
-	t.Setenv("HOME", "")
+// Reads not built before the deadline start no shell.
+func TestReadsNotBuiltAreATimeout(t *testing.T) {
 	sb := &fakeCommander{}
-	start := startIn(sb, nil, nil, t.TempDir())
+	reads := func(context.Context, string) (sandbox.FilePolicy, error) {
+		return sandbox.FilePolicy{}, errReadsTimeout
+	}
+
+	f, ran := launchMarker(t, t.Context(), startIn(sb, reads, nil, nil, t.TempDir()))
+
+	require.Equal(t, fault(ReasonTimeout), f)
+	assert.False(t, ran)
+	assert.Empty(t, sb.runs)
+}
+
+// The shell starts in its TMPDIR, the one folder its sandbox always holds.
+func TestTheShellStartsInItsTempDir(t *testing.T) {
+	t.Parallel()
+
+	sb := &fakeCommander{}
+	start := startIn(sb, everything, nil, nil, t.TempDir())
 
 	_, cleanup, err := start(t.Context(), "/bin/sh", nil, nil)
 	require.NoError(t, err)
 	cleanup()
 	require.Len(t, sb.runs, 1)
-	assert.Equal(t, "/", sb.runs[0].Dir)
+	assert.Equal(t, []string{sb.runs[0].Dir}, sb.runs[0].Policy.Always.Write)
 }
 
 func TestMain(m *testing.M) {
@@ -320,9 +414,19 @@ func (f fixture) profile(t *testing.T, script string) {
 	f.write(t, "home/.profile", script)
 }
 
-// start is startIn over sb with deny and the fixture's directories.
+// start is startIn over sb reading everything but deny, with the fixture's
+// directories.
 func (f fixture) start(sb commander, deny []string) startFunc {
-	return startIn(sb, deny, f.kubetail, f.tmpDir)
+	return startIn(sb, everything, deny, f.kubetail, f.tmpDir)
+}
+
+// confined is confinedStart over sb with grants and the fixture's
+// directories.
+func (f fixture) confined(t *testing.T, sb Sandboxer, grants ...string) startFunc {
+	t.Helper()
+	start, flt := confinedStart(t.Context(), sb, f.kubetail, func(context.Context) ([]string, error) { return grants, nil }, f.tmpDir)
+	require.Nil(t, flt)
+	return start
 }
 
 // resolvedPath is the PATH /bin/sh ends with as a login shell through start,
@@ -379,17 +483,42 @@ func TestTheLoginShellCannotReadKubetailsDirectories(t *testing.T) {
 	}
 }
 
-// The resolution's shell reads nothing on the denied-always list, and does
-// read the rest of the home.
+// The resolution's shell reads nothing on the denied-always list, even
+// through a grant of the home, which opens the rest of it.
 func TestTheResolutionCannotReadTheNeverList(t *testing.T) {
 	sb := confining(t)
 	f := newFixture(t)
 	f.profile(t, appendContents(f.write(t, "home/.ssh/id_ed25519", "key"))+appendContents(f.write(t, "home/notes", "notes")))
 
-	path := resolvedPath(t, f.start(sb, sb.Never(f.home)))
+	path := resolvedPath(t, f.confined(t, sb, f.home))
 
 	assert.Contains(t, path, "/read-notes")
 	assert.NotContains(t, path, "/read-key")
+}
+
+// The resolution's shell reads its startup file and a granted folder, and
+// nothing else of the home or beside it.
+func TestTheResolutionReadsOnlyItsStartupAndGrants(t *testing.T) {
+	sb := confining(t)
+	f := newFixture(t)
+	granted := filepath.Dir(f.write(t, "scripts/env.sh", "granted"))
+	f.profile(t, appendContents(filepath.Join(granted, "env.sh"))+appendContents(f.write(t, "home/notes", "notes"))+appendContents(f.write(t, "beside", "beside")))
+
+	path := resolvedPath(t, f.confined(t, sb, granted))
+
+	assert.Contains(t, path, "/read-granted")
+	assert.NotContains(t, path, "/read-notes")
+	assert.NotContains(t, path, "/read-beside")
+	assert.NotContains(t, resolvedPath(t, f.confined(t, sb)), "/read-granted")
+}
+
+// A home with no startup file the shell reads is not in its sandbox, so the
+// shell starts in its own TMPDIR and still resolves its PATH.
+func TestAHomeWithNoStartupFileStillResolves(t *testing.T) {
+	sb := confining(t)
+	f := newFixture(t)
+
+	assert.NotEmpty(t, resolvedPath(t, f.confined(t, sb)))
 }
 
 // The snapshot's shell reads the whole home, the denied-always list included.

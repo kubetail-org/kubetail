@@ -20,16 +20,18 @@ import "context"
 
 // A Runner runs a shell once, in the machine's sandbox, for what it prints.
 type Runner struct {
-	sb           Sandboxer
-	kubetailDirs []string
-	tmpDir       string
+	sb             Sandboxer
+	kubetailDirs   []string
+	startupFolders StartupFolders
+	tmpDir         string
 }
 
 // New is the Runner whose shells run in sb with Kubetail's directories shut to
-// them, each run's TMPDIR made under tmpDir. A nil sb is a machine with no
-// sandbox.
-func New(sb Sandboxer, kubetailDirs []string, tmpDir string) *Runner {
-	return &Runner{sb: sb, kubetailDirs: kubetailDirs, tmpDir: tmpDir}
+// them, each run's TMPDIR made under tmpDir. A run whose output leaves the
+// sandbox reads the folders startupFolders reads at its start. A nil sb is a
+// machine with no sandbox.
+func New(sb Sandboxer, kubetailDirs []string, startupFolders StartupFolders, tmpDir string) *Runner {
+	return &Runner{sb: sb, kubetailDirs: kubetailDirs, startupFolders: startupFolders, tmpDir: tmpDir}
 }
 
 // Confined reports whether r's shells run in a sandbox.
@@ -71,10 +73,10 @@ func (r *Runner) Run(ctx context.Context, c Command) ([]byte, *Fault) {
 	switch {
 	case !r.Confined():
 	case c.ReadsNever:
-		start = startIn(r.sb, nil, r.kubetailDirs, r.tmpDir)
+		start = startIn(r.sb, everything, nil, r.kubetailDirs, r.tmpDir)
 	default:
 		var f *Fault
-		if start, f = confinedStart(ctx, r.sb, r.kubetailDirs, r.tmpDir); f != nil {
+		if start, f = confinedStart(ctx, r.sb, r.kubetailDirs, r.startupFolders, r.tmpDir); f != nil {
 			return nil, f
 		}
 	}

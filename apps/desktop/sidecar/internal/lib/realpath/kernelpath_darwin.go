@@ -36,6 +36,17 @@ type fullPath struct {
 // Seatbelt checks a file on. It is one lookup, and like a stat it needs no
 // access to the file itself, so it opens no folder macOS guards.
 func KernelPath(path string) (string, error) {
+	return kernelPath(path, 0)
+}
+
+// LinkPath is KernelPath for a link itself: the links on its way followed,
+// but not the link path names, each component as the volume stores it.
+func LinkPath(path string) (string, error) {
+	return kernelPath(path, unix.FSOPT_NOFOLLOW)
+}
+
+// kernelPath is getattrlist's ATTR_CMN_FULLPATH for path, under options.
+func kernelPath(path string, options uintptr) (string, error) {
 	name, err := unix.BytePtrFromString(path)
 	if err != nil {
 		return "", &os.PathError{Op: "getattrlist", Path: path, Err: err}
@@ -45,7 +56,7 @@ func KernelPath(path string) (string, error) {
 	//lint:ignore SA1019 x/sys has no libSystem wrapper for getattrlist, and the sidecar builds without cgo.
 	_, _, errno := unix.Syscall6(unix.SYS_GETATTRLIST,
 		uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&attrs)),
-		uintptr(unsafe.Pointer(&answer)), unsafe.Sizeof(answer), 0, 0)
+		uintptr(unsafe.Pointer(&answer)), unsafe.Sizeof(answer), options, 0)
 	if errno != 0 {
 		return "", &os.PathError{Op: "getattrlist", Path: path, Err: errno}
 	}

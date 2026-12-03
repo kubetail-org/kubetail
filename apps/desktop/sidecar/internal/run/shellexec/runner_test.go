@@ -47,7 +47,7 @@ func TestRunShutsTheNeverList(t *testing.T) {
 	sb := &neverCommander{err: errors.New("refused"), never: []string{"/never"}}
 	kubetailDirs := []string{t.TempDir(), t.TempDir(), t.TempDir()}
 	tmpDir := filepath.Join(kubetailDirs[1], "tmp")
-	r := New(sb, kubetailDirs, tmpDir)
+	r := New(sb, kubetailDirs, nil, tmpDir)
 	require.True(t, r.Confined())
 
 	_, f := r.Run(t.Context(), Command{Shell: "/bin/sh", Limit: maxOutputBytes})
@@ -67,7 +67,7 @@ func TestRunNeedsAHome(t *testing.T) {
 	t.Setenv("HOME", "")
 	sb := &neverCommander{}
 
-	_, f := New(sb, nil, t.TempDir()).Run(t.Context(), Command{Shell: "/bin/sh", Limit: maxOutputBytes})
+	_, f := New(sb, nil, nil, t.TempDir()).Run(t.Context(), Command{Shell: "/bin/sh", Limit: maxOutputBytes})
 
 	require.Equal(t, fault(ReasonNoHome), f)
 	assert.Empty(t, sb.runs)
@@ -77,12 +77,12 @@ func TestRunNeedsAHome(t *testing.T) {
 // with no sandbox.
 func TestCheckHomeAnswersRunsFault(t *testing.T) {
 	// It sets HOME, process state, so it stays serial.
-	confined := New(&neverCommander{}, nil, t.TempDir())
+	confined := New(&neverCommander{}, nil, nil, t.TempDir())
 	require.Nil(t, confined.CheckHome())
 
 	t.Setenv("HOME", "")
 	require.Equal(t, fault(ReasonNoHome), confined.CheckHome())
-	require.Nil(t, New(nil, nil, "").CheckHome())
+	require.Nil(t, New(nil, nil, nil, "").CheckHome())
 }
 
 // With no sandbox Run runs the shell unconfined, with what it is given.
@@ -90,7 +90,7 @@ func TestWithNoSandboxRunIsUnconfined(t *testing.T) {
 	shell := writeScript(t, "shell", "#!/bin/sh\nprintf '%s|' \"$@\" \"$GIVEN\"\nprintf END\n")
 	ctx, cancel := context.WithTimeout(t.Context(), testDeadline)
 	defer cancel()
-	r := New(nil, nil, "")
+	r := New(nil, nil, nil, "")
 	require.False(t, r.Confined())
 
 	out, f := r.Run(ctx, Command{Shell: shell, Args: []string{"-l"}, Env: []string{"GIVEN=yes"}, Limit: maxOutputBytes, Done: func(buf []byte, _ int) bool {
@@ -111,7 +111,7 @@ func TestARunThatReadsTheNeverListKeepsKubetailsDirectoriesShut(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), testDeadline)
 	defer cancel()
 
-	out, f := New(sb, kubetailDirs, tmpDir).Run(ctx, Command{
+	out, f := New(sb, kubetailDirs, nil, tmpDir).Run(ctx, Command{
 		Shell: shell, Args: InteractiveLogin("dump"), Env: []string{"GIVEN=yes"}, ReadsNever: true, Limit: maxOutputBytes,
 		Done: func(buf []byte, _ int) bool { return bytes.HasSuffix(buf, []byte("END")) },
 	})

@@ -707,6 +707,10 @@ func (f *fakeSandboxer) System(string, string) sandbox.System {
 
 func (f *fakeSandboxer) Never(string) []string { return f.never }
 
+func (f *fakeSandboxer) HomeReads(string, []string, []string) ([]string, []string) { return nil, nil }
+
+func (f *fakeSandboxer) LinkFolders(string, string, []string, []string) []string { return nil }
+
 func (f *fakeSandboxer) Confines() bool { return f.confines }
 
 func (f *fakeSandboxer) CountedProcesses(bool) (int, error) { return f.counted, f.countErr }

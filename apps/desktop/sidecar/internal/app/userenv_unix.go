@@ -44,10 +44,11 @@ type shellLookup = userenv.ShellLookup
 var accountShell shellLookup = userenv.AccountShell
 
 // newUserEnvSource is the one source the app builds: it runs the shell
-// findShell answers in sb, with Kubetail's directories shut and each run's
-// TMPDIR under tmpDir. A nil sb is no sandbox.
-func newUserEnvSource(sb sandboxer, kubetailDirs []string, tmpDir string, findShell shellLookup) userEnvSource {
-	return userenv.New(sb, kubetailDirs, tmpDir, findShell)
+// findShell answers in sb, with Kubetail's directories shut, reading the
+// folders startupFolders reads, and each run's TMPDIR under tmpDir. A nil sb
+// is no sandbox.
+func newUserEnvSource(sb sandboxer, kubetailDirs []string, startupFolders startupFoldersFunc, tmpDir string, findShell shellLookup) userEnvSource {
+	return userenv.New(sb, kubetailDirs, startupFolders, tmpDir, findShell)
 }
 
 // readStartupValues reads the user's environment once as the app starts, from

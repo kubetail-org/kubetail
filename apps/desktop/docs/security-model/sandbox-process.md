@@ -47,7 +47,7 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 | PROC-37 | The login shell's run stays bounded: it has a fixed environment and a timeout. Its environment is the fixed list and nothing else of the process's. | **Enforced** | — |
 | PROC-38 | The sidecar reads from the shell `PATH`, on macOS a compile-time allowlist of variables, and the provider keys, which it never sets. The command is built from the allowlist and constants alone. Only listed names are taken, and only the kind's rules rewrite a value, with a `~` left verbatim rather than expanded. | **Enforced** | — |
 | PROC-39 | A failure installs nothing, leaving the environment and the stored list as they were. | **Enforced** | — |
-| PROC-40 | The login shell runs in the sandbox, as does Refresh PATH's. It reads nothing in Kubetail's directories or on the denied-always list, writes only a scratch folder of its own, and reaches no network. With no home it can resolve, or a denied-always list it cannot build in time, neither runs. | **Enforced** | — |
+| PROC-40 | The login shell runs in the sandbox, as does Refresh PATH's. It reads what every run reads, its shell's startup files and each always read-only folder grant that no write grant overlaps and that passes the stored grant's check, and nothing in Kubetail's directories or on the denied-always list. It writes only a scratch folder of its own and reaches no network. With no home it can resolve, a denied-always list it cannot build in time, or folder grants it cannot read, neither runs. | **Enforced** | — |
 | PROC-41 | A start the sandbox refuses runs no shell. On Linux with no sandbox the resolution is not run. | **Enforced** | — |
 | PROC-42 | A startup line that writes the home fails without ending the shell, which runs interactive. bash and zsh read on. | **Enforced** | A POSIX `sh` such as `dash` abandons the rest of that startup file, by decision, since the shell writes only its scratch. |
 
@@ -317,10 +317,13 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 - **Where:** `sidecar/internal/run/shellexec`, `sidecar/internal/app/userenv`, `sidecar/internal/app/userenv_unix.go`, `sidecar/internal/run/shellexec/sandboxed.go`, `sidecar/internal/app/userenv_darwin.go`
 - **Records:** [ADR](../adr/2026-09-07-shell-environment-allowlist.md), [`PATH` from the login shell](../security/2026-10-02-path-from-the-login-shell.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md), [variables imported from the login shell](../security/2026-12-01-variables-imported-from-the-login-shell.md), [TODO](../TODO.md#security)
 - `TestTheLoginShellCannotReadKubetailsDirectories`, `TestTheResolutionCannotReadTheNeverList` — it reads nothing in Kubetail's directories or on the denied-always list.
+- `TestTheResolutionReadsOnlyItsStartupAndGrants`, `TestConfinedReadsTheSystemStartupAndGrants`, `TestForShellIsTheShellsOwnThenEveryShells`, `TestStartupFoldersAreTheReadGrantsNoWriteGrantOverlaps` — it reads what every run reads, its startup files and the eligible grants, and nothing else.
+- `TestConfinedLeavesOutAGrantTheStoredCheckRefuses` — a grant that became a link, is gone or lies under a denied-always path is left out.
 - `TestTheLoginShellWritesItsScratch`, `TestTheLoginShellCannotWriteTheHome` — it writes only a scratch folder of its own.
 - `TestTheLoginShellHasNoNetwork` — it reaches no network.
 - `TestResolveRunsInTheSandbox`, `TestRunShutsTheNeverList`, `TestTheLoginShellsRunsShutKubetailsDirectories` — the launch's run and Refresh PATH's both run in the sandbox, with Kubetail's directories shut.
 - `TestConfinedNeedsAHome`, `TestConfinedGivesUpOnAStalledDenyList`, `TestTheAccountsShellNeedsAHome` — neither runs without the home's own denials.
+- `TestConfinedNeedsItsGrants`, `TestReadsNotBuiltAreATimeout` — neither runs without the folder grants or a policy built in time.
 
 ### PROC-41
 

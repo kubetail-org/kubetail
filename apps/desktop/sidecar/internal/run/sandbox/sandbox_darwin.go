@@ -284,8 +284,9 @@ const relayRules = `(allow network-bind network-inbound (local tcp4 "localhost:%
 // read-only mount does.
 func (s *Sandbox) profile(r Run, compiled []rule) (text string, params []string) {
 	var rules strings.Builder
-	var reached []string
+	var reached, links []string
 	for i, ru := range compiled {
+		links = append(links, linksOf(ru)...)
 		name := "RULE_" + strconv.Itoa(i)
 		params = append(params, "-D", name+"="+ru.at)
 		switch ru.kind {
@@ -314,7 +315,7 @@ func (s *Sandbox) profile(r Run, compiled []rule) (text string, params []string)
 		network += fmt.Sprintf(relayRules, relay.Port)
 	}
 	var up strings.Builder
-	for i, p := range ancestors(reached) {
+	for i, p := range append(ancestors(slices.Concat(reached, links)), links...) {
 		name := "UP_" + strconv.Itoa(i)
 		params = append(params, "-D", name+"="+p)
 		fmt.Fprintf(&up, "(allow file-read-metadata (literal (param \"%s\")))\n", name)
@@ -325,6 +326,29 @@ func (s *Sandbox) profile(r Run, compiled []rule) (text string, params []string)
 		markerNetwork, network,
 	).Replace(profileText)
 	return text, params
+}
+
+// linksOf is where the kernel finds each link a Read or Write rule's path
+// follows on its way to its target (realpath.Followed), each as the volume
+// spells it. A lookup that follows a link needs the link's own metadata,
+// which the rule's resolved path does not reach.
+func linksOf(ru rule) []string {
+	if ru.kind == ruleDeny || ru.own {
+		return nil
+	}
+	_, met, err := realpath.Followed(ru.path)
+	if err != nil { // coverage:ignore the rule's path was just resolved
+		return nil
+	}
+	var links []string
+	for _, l := range met {
+		link, err := realpath.LinkPath(l.Name)
+		if err != nil { // coverage:ignore the link was just followed
+			continue
+		}
+		links = append(links, link)
+	}
+	return links
 }
 
 // ancestors is every directory above one of paths, sorted.

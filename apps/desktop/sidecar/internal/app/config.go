@@ -109,7 +109,7 @@ type Config struct {
 	userEnvPath []string
 	// newUserEnvSource is a test's stand-in for what builds New's source, so
 	// RunLoginShell runs no real shell.
-	newUserEnvSource func(sb sandboxer, kubetailDirs []string, tmpDir string, findShell shellLookup) userEnvSource
+	newUserEnvSource func(sb sandboxer, kubetailDirs []string, startupFolders startupFoldersFunc, tmpDir string, findShell shellLookup) userEnvSource
 	// probeSandbox is a test's stand-in for sandbox.Probe; nil for it.
 	probeSandbox func(ctx context.Context) (*sandbox.Sandbox, sandbox.State, error)
 	// findShell is a test's stand-in for the lookup of the account's shell;

@@ -97,7 +97,7 @@ func (t *Tool) launchDump(ctx context.Context) (out []byte, reason string, code 
 	if t.sandboxer == nil {
 		slog.Warn("shell snapshot taken unconfined: this machine has no sandbox")
 	}
-	out, f := shellexec.New(t.sandboxer, t.denied, t.tmpDir).Run(ctx, shellexec.Command{
+	out, f := shellexec.New(t.sandboxer, t.denied, nil, t.tmpDir).Run(ctx, shellexec.Command{
 		Shell: t.shell, Args: shellexec.InteractiveLogin(dumpCommand(t.kind)),
 		// DISABLE_AUTO_UPDATE, so oh-my-zsh does not stop to ask.
 		Env:        append(os.Environ(), "DISABLE_AUTO_UPDATE=true"),

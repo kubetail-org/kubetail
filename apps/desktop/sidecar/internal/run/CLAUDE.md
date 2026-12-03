@@ -15,9 +15,12 @@ account record's (`accountShell`), never `$SHELL`. The environment is scrubbed a
 **`shellexec`, whose `Runner` owns each run's sandbox policy**; `tools/bash` takes its snapshot
 through it too. Each asks for an answer, never a command.
 **`shellexec/sandboxed.go`** builds the policy (`startIn`), and a failed start is a `Fault`, so the
-shell never runs unconfined where a sandbox exists. A run shuts the denied-always list
-(`confinedStart`): no home, or a list not built in time, starts none. Only the snapshot's opens it
-(`ReadsNever`). → [ADR: the login
+shell never runs unconfined where a sandbox exists. A run whose answer leaves the sandbox
+(`confinedStart`) reads `System`, `shellstartup.Reads` and the grants
+`foldergrants.StartupFolders` names, read at each run, never `/`, and shuts the denied-always list:
+no home, a list not built in time or grants not read starts none. `ZDOTDIR` and `XDG_CONFIG_HOME`
+pass only as `shellstartup.RelocationOf` keeps them, so the shell looks where the sandbox opened. Only
+the snapshot's opens the list (`ReadsNever`). → [ADR: the login
 shell runs in the sandbox](../../../docs/adr/2026-10-04-the-login-shell-runs-in-the-sandbox.md),
 [security record](../../../docs/security/2026-10-04-the-login-shell-in-the-sandbox.md).
 **`Environ`** is the one read of the whole environment, for *Import from shell* alone: `env -0`

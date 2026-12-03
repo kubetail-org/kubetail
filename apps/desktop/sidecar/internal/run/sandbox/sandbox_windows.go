@@ -57,6 +57,11 @@ func overFixedMount(string) bool     { return false }
 func worldWritable(os.FileInfo) bool { return false }
 func broadDirs(string) []string      { return nil }
 
+// HomeReads and LinkFolders answer nothing, since no login shell runs
+// sandboxed.
+func (s *Sandbox) HomeReads(string, []string, []string) ([]string, []string) { return nil, nil }
+func (s *Sandbox) LinkFolders(string, string, []string, []string) []string   { return nil }
+
 // NoWrite answers nothing, since no command runs sandboxed.
 func NoWrite(string) []string { return nil }
 
