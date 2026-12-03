@@ -4,4 +4,4 @@ This sequence covers [issue #1928](https://github.com/kubetail-org/kubetail/issu
 
 | Step | Spec | Review timing |
 | --- | --- | --- |
-| 2 | Default-deny folder access | Revise this draft after the prototype reports back, then submit it in a separate PR. |
+| 2 | [Default-deny folder access](2-default-deny-folder-access.md) | Review it in its own PR. Step 1’s results are [on the issue](https://github.com/kubetail-org/kubetail/issues/1928#issuecomment-7375110965). |
