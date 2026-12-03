@@ -193,8 +193,11 @@ commit; a stored `event_key` writes nothing. `Insert` refuses a category, event 
 type the service lacks, and a value over a bound, never cutting one: a producer bounds its own text
 first. It queues the delivery from `notifications.os.enabled`, and holds the cap
 (`maxNotifications`), read rows first. The sweep deletes what was read
-`notifications.retention_days` ago; nothing else deletes a row. A toast or a sound that answers the
-user's own action is feedback, which the webview draws alone: it is never a notification.
+`notifications.retention_days` ago; nothing else deletes a row. Its reads are `WatchCollection`,
+`WatchUnreadState`, `WatchSettingsState` and `SubscribeOSNotificationEventFeed`. **The feed reads
+every delivery past the newest it sent**, so a burst past its window loses nothing still stored. A
+toast or a sound that answers the user's own action is feedback, which the webview draws alone: it
+is never a notification.
 
 **Connectors (`services/connectors`): an account on a service that Kubetail signs in to, and whose
 requests it may then sign**, one package each. Each has `New`, `State`, `WatchState`, `Connect`,
