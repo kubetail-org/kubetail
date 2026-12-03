@@ -49,18 +49,24 @@ const (
 	SeverityInfo     Severity = "info"
 )
 
+// Category is the producer a notification comes from.
+type Category string
+
+// EventType is what happened, within its category.
+type EventType string
+
 // The producers' names the service accepts: a category, each of its event
 // types, and the types of a destination and a source. A new producer adds its
 // own here and needs no migration.
 const (
-	CategoryMonitoring   = "monitoring"
-	EventIncidentAlerted = "incident_alerted"
-	DestinationIncident  = "incident"
-	SourceIncident       = "incident"
+	CategoryMonitoring   Category  = "monitoring"
+	EventIncidentAlerted EventType = "incident_alerted"
+	DestinationIncident            = "incident"
+	SourceIncident                 = "incident"
 )
 
 // eventTypes is each category's event types.
-var eventTypes = map[string][]string{
+var eventTypes = map[Category][]EventType{
 	CategoryMonitoring: {EventIncidentAlerted},
 }
 
@@ -83,6 +89,8 @@ var (
 	ErrInvalid = errors.New("notifications: invalid notification")
 	// ErrNotFound is an id no notification has.
 	ErrNotFound = errors.New("notifications: not found")
+	// ErrStopping refuses a read once the service is stopping.
+	ErrStopping = errors.New("notifications: stopping")
 )
 
 // Destination is where a press on a notification goes: a place, never an
@@ -92,11 +100,14 @@ type Destination struct {
 	IncidentID string `json:"incidentID,omitempty"`
 }
 
-// Notification is what a producer inserts. SourceType and SourceID are both
-// set or both empty; Destination is nil for the details alone.
+// Notification is what a producer inserts, and what the reads serve. SourceType
+// and SourceID are both set or both empty; Destination is nil for the details
+// alone. The service sets ID, CreatedAt and ReadAt, which Insert ignores; a
+// stored row changes only by its ReadAt.
 type Notification struct {
-	Category    string
-	EventType   string
+	ID          NotificationID
+	Category    Category
+	EventType   EventType
 	EventKey    string
 	Severity    Severity
 	Title       string
@@ -106,6 +117,8 @@ type Notification struct {
 	Labels      map[string]string
 	Destination *Destination
 	OccurredAt  time.Time
+	CreatedAt   time.Time
+	ReadAt      *time.Time
 }
 
 // check is why the service refuses n, nil when it accepts it.
@@ -155,19 +168,33 @@ type stmtID int
 
 const (
 	stmtSelectSettings stmtID = iota
+	stmtUpsertSetting
 	stmtInsert
 	stmtInsertDelivery
 	stmtTrimToCap
 	stmtLastRowID
 	stmtMarkRead
-	stmtExists
 	stmtMarkAllRead
 	stmtDeleteExpired
+	stmtSelectNotification
+	stmtSelectNotifications
+	stmtSelectUnreadCounts
+	stmtSelectDeliveriesAfter
+	stmtSelectNewestDeliveries
 	numStmts int = iota
 )
 
+// notificationColumns is what scanNotification reads, in its order.
+const notificationColumns = `id, category, event_type, event_key, severity, title, body,
+  coalesce(source_type, ''), coalesce(source_id, ''), labels, destination, occurred_at, created_at, read_at`
+
+// osNotificationColumns is what osNotifications scans, in its order, of a
+// delivery d joined to its notification n.
+const osNotificationColumns = `d.seq, n.id, n.category, n.event_type, n.severity, n.labels, n.read_at IS NOT NULL, n.created_at`
+
 var statements = []sqlstmt.Statement{
-	stmtSelectSettings: sqlstmt.OnWriter(settings.SelectNotificationSettings),
+	stmtSelectSettings: sqlstmt.OnBoth(settings.SelectNotificationSettings),
+	stmtUpsertSetting:  sqlstmt.OnWriter(settings.UpsertNotificationSetting),
 	stmtInsert: sqlstmt.OnWriter(`INSERT INTO notifications (id, category, event_type, event_key, severity, title, body,
 	  source_type, source_id, labels, destination, occurred_at, created_at)
 	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -182,11 +209,17 @@ var statements = []sqlstmt.Statement{
 	  SELECT rowid FROM notifications
 	  ORDER BY rowid > ?1, iif(rowid > ?1, rowid, NULL), read_at IS NULL, created_at, id
 	  LIMIT max((SELECT count(*) FROM notifications) - ?2, 0))`),
-	stmtLastRowID:     sqlstmt.OnWriter(`SELECT coalesce(max(rowid), 0) FROM notifications`),
-	stmtMarkRead:      sqlstmt.OnWriter(`UPDATE notifications SET read_at = ? WHERE id = ? AND read_at IS NULL`),
-	stmtExists:        sqlstmt.OnWriter(`SELECT EXISTS (SELECT 1 FROM notifications WHERE id = ?)`),
-	stmtMarkAllRead:   sqlstmt.OnWriter(`UPDATE notifications SET read_at = ? WHERE read_at IS NULL`),
-	stmtDeleteExpired: sqlstmt.OnWriter(`DELETE FROM notifications WHERE read_at < ?`),
+	stmtLastRowID:           sqlstmt.OnWriter(`SELECT coalesce(max(rowid), 0) FROM notifications`),
+	stmtMarkRead:            sqlstmt.OnWriter(`UPDATE notifications SET read_at = ? WHERE id = ? AND read_at IS NULL`),
+	stmtMarkAllRead:         sqlstmt.OnWriter(`UPDATE notifications SET read_at = ? WHERE read_at IS NULL`),
+	stmtDeleteExpired:       sqlstmt.OnWriter(`DELETE FROM notifications WHERE read_at < ?`),
+	stmtSelectNotification:  sqlstmt.OnWriter(`SELECT ` + notificationColumns + ` FROM notifications WHERE id = ?`),
+	stmtSelectNotifications: sqlstmt.OnReader(`SELECT ` + notificationColumns + ` FROM notifications ORDER BY created_at, id`),
+	stmtSelectUnreadCounts:  sqlstmt.OnReader(`SELECT severity, count(*) FROM notifications WHERE read_at IS NULL GROUP BY severity`),
+	stmtSelectDeliveriesAfter: sqlstmt.OnReader(`SELECT ` + osNotificationColumns + `
+	FROM os_notification_deliveries d JOIN notifications n ON n.id = d.notification_id WHERE d.seq > ? ORDER BY d.seq`),
+	stmtSelectNewestDeliveries: sqlstmt.OnReader(`SELECT ` + osNotificationColumns + `
+	FROM os_notification_deliveries d JOIN notifications n ON n.id = d.notification_id ORDER BY d.seq DESC LIMIT ?`),
 }
 
 type stmts = sqlstmt.Stmts[stmtID]
@@ -200,6 +233,14 @@ type Service struct {
 	sweepEvery time.Duration
 	// limit is the cap: maxNotifications, or less in a test.
 	limit int
+
+	// ctx ends at the stop, ending every stream; wg joins them and the sweep.
+	ctx      context.Context
+	cancel   context.CancelFunc
+	wg       sync.WaitGroup
+	mu       sync.Mutex
+	stopped  chan struct{}
+	stopOnce sync.Once
 }
 
 // New is the service over db, sweeping every sweepEvery once started.
@@ -215,19 +256,46 @@ func newService(db *appdb.DB, clock func() time.Time, sweepEvery time.Duration, 
 	if err != nil { // coverage:ignore the statements prepare on the schema app.db was just migrated to
 		return nil, fmt.Errorf("notifications: %w", err)
 	}
-	return &Service{db: db, set: set, clock: clock, sweepEvery: sweepEvery, limit: limit}, nil
+	s := &Service{db: db, set: set, clock: clock, sweepEvery: sweepEvery, limit: limit, stopped: make(chan struct{})}
+	s.ctx, s.cancel = context.WithCancel(context.Background())
+	return s, nil
 }
 
-// Start runs the retention sweep: once at once, then every sweepEvery, until
-// the stop func runs.
+// Start runs the retention sweep: once at once, then every sweepEvery. The
+// func it returns ends the sweep and every stream, and joins them.
 func (s *Service) Start(context.Context) (func(context.Context) error, error) {
-	ctx, cancel := context.WithCancel(context.Background())
-	var wg sync.WaitGroup
-	wg.Go(func() { s.sweepLoop(ctx) })
-	return func(ctx context.Context) error {
-		cancel()
-		return drain.WithContext(ctx, wg.Wait)
-	}, nil
+	if err := s.enter(); err != nil { // coverage:ignore the runtime starts a service once, before any stop
+		return nil, err
+	}
+	go func() {
+		defer s.wg.Done()
+		s.sweepLoop(s.ctx)
+	}()
+	return s.stop, nil
+}
+
+func (s *Service) stop(ctx context.Context) error {
+	s.stopOnce.Do(func() {
+		s.cancel()
+		s.mu.Lock()
+		close(s.stopped)
+		s.mu.Unlock()
+	})
+	return drain.WithContext(ctx, s.wg.Wait)
+}
+
+// enter joins the group stop waits on, ErrStopping once the service is
+// stopping. The caller owes the matching wg.Done.
+func (s *Service) enter() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	select {
+	case <-s.stopped:
+		return ErrStopping
+	default:
+		s.wg.Add(1)
+		return nil
+	}
 }
 
 // Close releases the statements.
@@ -295,7 +363,7 @@ func (in *Inserter) Insert(ctx context.Context, n Notification) error {
 		destination = sql.NullString{String: string(data), Valid: true}
 	}
 	id := appdb.NewID()
-	res, err := st.Exec(ctx, stmtInsert, id, n.Category, n.EventType, n.EventKey, string(n.Severity), n.Title, n.Body,
+	res, err := st.Exec(ctx, stmtInsert, id, string(n.Category), string(n.EventType), n.EventKey, string(n.Severity), n.Title, n.Body,
 		nullable(n.SourceType), nullable(n.SourceID), string(labels), destination, n.OccurredAt.UnixMilli(), s.clock().UnixMilli())
 	if err != nil {
 		return fmt.Errorf("insert notification: %w", err)
@@ -314,36 +382,32 @@ func (in *Inserter) Insert(ctx context.Context, n Notification) error {
 	return nil
 }
 
-// MarkRead sets id's read_at, if it has none, and notifies the change;
-// ErrNotFound for an id no notification has.
-func (s *Service) MarkRead(ctx context.Context, id NotificationID) error {
+// MarkRead sets id's read_at, if it has none, notifies the change, and answers
+// the notification as the collection watch then sends it; ErrNotFound for an
+// id no notification has.
+func (s *Service) MarkRead(ctx context.Context, id NotificationID) (Notification, error) {
 	var marked bool
+	var n Notification
 	err := s.set.InTx(ctx, func(st stmts) error {
 		res, err := st.Exec(ctx, stmtMarkRead, s.clock().UnixMilli(), string(id))
 		if err != nil { // coverage:ignore a write on the writer fails only on a closed pool, which outlives the service
 			return fmt.Errorf("mark read: %w", err)
 		}
-		n, _ := res.RowsAffected()
-		marked = n > 0
-		if marked {
-			return nil
-		}
-		var exists bool
-		if err := st.QueryRow(ctx, stmtExists, string(id)).Scan(&exists); err != nil { // coverage:ignore a read on the writer fails only on a closed pool, which outlives the service
-			return fmt.Errorf("mark read: %w", err)
-		}
-		if !exists {
+		changed, _ := res.RowsAffected()
+		marked = changed > 0
+		n, err = scanNotification(st.QueryRow(ctx, stmtSelectNotification, string(id)))
+		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
-		return nil
+		return err
 	})
 	if err != nil {
-		return err
+		return Notification{}, err
 	}
 	if marked {
 		s.db.Notify(appdb.KeyNotifications)
 	}
-	return nil
+	return n, nil
 }
 
 // MarkAllRead sets read_at on every notification unread when it runs, notifies
@@ -369,16 +433,22 @@ func (s *Service) sweep(ctx context.Context) (bool, error) {
 		if err != nil { // coverage:ignore a read on the writer fails only on a closed pool, which outlives the service
 			return err
 		}
-		before := s.clock().Add(-time.Duration(values.RetentionDays) * 24 * time.Hour)
-		res, err := st.Exec(ctx, stmtDeleteExpired, before.UnixMilli())
-		if err != nil { // coverage:ignore a write on the writer fails only on a closed pool, which outlives the service
-			return fmt.Errorf("sweep notifications: %w", err)
-		}
-		n, _ := res.RowsAffected()
-		deleted = n > 0
-		return nil
+		deleted, err = s.deleteExpired(ctx, st, values.RetentionDays)
+		return err
 	})
 	return deleted, err
+}
+
+// deleteExpired deletes, in st's transaction, every notification read more
+// than days ago, and answers whether it deleted one.
+func (s *Service) deleteExpired(ctx context.Context, st stmts, days int64) (bool, error) {
+	before := s.clock().Add(-time.Duration(days) * 24 * time.Hour)
+	res, err := st.Exec(ctx, stmtDeleteExpired, before.UnixMilli())
+	if err != nil { // coverage:ignore a write on the writer fails only on a closed pool, which outlives the service
+		return false, fmt.Errorf("sweep notifications: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
 }
 
 // readSettings is the notification settings, read in st's transaction.
@@ -399,4 +469,33 @@ func nonNil(m map[string]string) map[string]string {
 		return map[string]string{}
 	}
 	return m
+}
+
+// scanner is a row to scan: *sql.Row or *sql.Rows.
+type scanner interface{ Scan(dest ...any) error }
+
+// scanNotification reads one row of notificationColumns.
+func scanNotification(row scanner) (Notification, error) {
+	var n Notification
+	var labels string
+	var destination sql.NullString
+	var occurredAt, createdAt int64
+	var readAt sql.NullInt64
+	if err := row.Scan(&n.ID, &n.Category, &n.EventType, &n.EventKey, &n.Severity, &n.Title, &n.Body,
+		&n.SourceType, &n.SourceID, &labels, &destination, &occurredAt, &createdAt, &readAt); err != nil {
+		return Notification{}, err
+	}
+	// The CHECKs hold labels to an object and destination to JSON, so each
+	// decodes.
+	_ = json.Unmarshal([]byte(labels), &n.Labels)
+	if destination.Valid {
+		n.Destination = new(Destination)
+		_ = json.Unmarshal([]byte(destination.String), n.Destination)
+	}
+	// UTC, as the GraphQL Time scalar promises: time.UnixMilli answers local time.
+	n.OccurredAt, n.CreatedAt = time.UnixMilli(occurredAt).UTC(), time.UnixMilli(createdAt).UTC()
+	if readAt.Valid {
+		n.ReadAt = new(time.UnixMilli(readAt.Int64).UTC())
+	}
+	return n, nil
 }

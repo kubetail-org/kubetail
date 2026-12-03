@@ -846,6 +846,41 @@ models:
       thinking:
         resolver: true
 
+  # --- Notifications ---
+  # The notification types bind 1:1 into internal/services/notifications. The
+  # stored destination is JSON tagged by its type, so it is a resolver that
+  # answers the union's member.
+  NotificationID:
+    model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications.NotificationID
+  Notification:
+    model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications.Notification
+    fields:
+      destination:
+        resolver: true
+  NotificationCollectionWatchFrame:
+    model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications.NotificationCollectionWatchFrame
+  NotificationSettings:
+    model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications.Settings
+  NotificationSeverity:
+    model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications.Severity
+    enum_values:
+      Critical:
+        value: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications.SeverityCritical
+      Warning:
+        value: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications.SeverityWarning
+      Info:
+        value: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications.SeverityInfo
+  NotificationCategory:
+    model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications.Category
+    enum_values:
+      Monitoring:
+        value: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications.CategoryMonitoring
+  NotificationEventType:
+    model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications.EventType
+    enum_values:
+      IncidentAlerted:
+        value: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications.EventIncidentAlerted
+
   # --- Sandbox ---
   EnvVar:
     model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/envvars.Var

@@ -44,6 +44,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/logs/iso8601"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/logs/refusal"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/memory"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
@@ -202,6 +203,28 @@ var monitorRefusals = []struct {
 // monitorErr is what every monitoring field returns an error through.
 func monitorErr(err error) error {
 	for _, r := range monitorRefusals {
+		if errors.Is(err, r.err) {
+			return gqlerrors.Clone(r.wire)
+		}
+	}
+	return err
+}
+
+// notificationRefusals maps the notification service's named errors onto wire
+// codes: an unknown id, a setting out of its range, and a subscription asked
+// for as the service stops.
+var notificationRefusals = []struct {
+	err  error
+	wire *gqlerror.Error
+}{
+	{notifications.ErrNotFound, gqlerrors.ErrRecordNotFound},
+	{notifications.ErrInvalid, gqlerrors.ErrValidationError},
+	{notifications.ErrStopping, gqlerrors.ErrServiceUnavailable},
+}
+
+// notificationErr is what every notification field returns an error through.
+func notificationErr(err error) error {
+	for _, r := range notificationRefusals {
 		if errors.Is(err, r.err) {
 			return gqlerrors.Clone(r.wire)
 		}
@@ -909,4 +932,17 @@ func rulePointers(rules []permissions.Rule) []*permissions.Rule {
 		out = append(out, &rules[i])
 	}
 	return out
+}
+
+// notificationDestinationOf is a stored destination as the union's member,
+// nil for none; an error for a type the union lacks, which nulls the field.
+func notificationDestinationOf(d *notifications.Destination) (model.NotificationDestination, error) {
+	switch {
+	case d == nil:
+		return nil, nil
+	case d.Type == notifications.DestinationIncident:
+		return &model.NotificationIncidentDestination{IncidentID: monitor.IncidentID(d.IncidentID)}, nil
+	default:
+		return nil, fmt.Errorf("no destination of type %q in the schema", d.Type)
+	}
 }

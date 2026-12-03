@@ -21,6 +21,11 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 )
 
+// Where a press on a notification goes: a place, never an action.
+type NotificationDestination interface {
+	IsNotificationDestination()
+}
+
 // A cloud platform's consent switch: whether sandboxed commands may reach it as the user.
 type CloudAccess struct {
 	Target permissions.Target `json:"target"`
@@ -231,6 +236,13 @@ type NonResourceRule struct {
 	Verbs           []string `json:"verbs"`
 	NonResourceUrls []string `json:"nonResourceUrls"`
 }
+
+// Where a press on an incident's notification goes: the incident.
+type NotificationIncidentDestination struct {
+	IncidentID monitor.IncidentID `json:"incidentID"`
+}
+
+func (NotificationIncidentDestination) IsNotificationDestination() {}
 
 // One account and the mode its target's actions run under. `account` is what a rule's scope names first: a cluster's id, a cloud account; treat it as opaque. `clusterID` is set on Kubernetes, to join onto `clusterCollectionWatch`.
 type PermissionAccountMode struct {
