@@ -243,3 +243,5 @@ What differs here:
 | 2026-12-01 | [Drop the server UID from memories](2026-12-01-drop-the-server-uid-from-memories.md) | sidecar | Accepted |
 | 2026-12-01 | [A chat's revision orders a read against a commit, and rides the Bookmark](2026-12-01-a-chats-revision-orders-a-read-against-a-commit-and-rides-the-bookmark.md) | cross-cutting | Accepted |
 | 2026-12-02 | [Each worktree runs its dev build under its own profile](2026-12-02-each-worktree-runs-its-dev-build-under-its-own-profile.md) | cross-cutting | Accepted |
+| 2026-12-03 | [The login shell reads its startup files and read grants alone](2026-12-03-the-login-shell-reads-its-startup-files-and-read-grants-alone.md) | sidecar | Accepted |
+| 2026-12-03 | [Close other users' homes by their folder, not by listing them](2026-12-03-close-other-users-homes-by-their-folder-not-by-listing-them.md) | sidecar | Accepted |

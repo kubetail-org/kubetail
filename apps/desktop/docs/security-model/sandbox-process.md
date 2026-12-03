@@ -315,7 +315,7 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 ### PROC-40
 
 - **Where:** `sidecar/internal/run/loginshell`, `sidecar/internal/app/launchshell_unix.go`, `sidecar/internal/run/loginshell/sandboxed.go`, `sidecar/internal/app/launchshell_darwin.go`
-- **Records:** [ADR](../adr/2026-09-07-shell-environment-allowlist.md), [`PATH` from the login shell](../security/2026-10-02-path-from-the-login-shell.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md), [variables imported from the login shell](../security/2026-12-01-variables-imported-from-the-login-shell.md), [TODO](../TODO.md#security)
+- **Records:** [ADR](../adr/2026-09-07-shell-environment-allowlist.md), [`PATH` from the login shell](../security/2026-10-02-path-from-the-login-shell.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md), [variables imported from the login shell](../security/2026-12-01-variables-imported-from-the-login-shell.md), [TODO](../TODO.md#security), [default-deny folder access](../security/2026-12-03-default-deny-folder-access.md)
 - `TestTheLoginShellCannotReadKubetailsDirectories`, `TestTheResolutionCannotReadTheNeverList` — it reads nothing in Kubetail's directories or on the denied-always list.
 - `TestTheResolutionReadsOnlyItsStartupAndGrants`, `TestConfinedReadsTheSystemStartupAndGrants`, `TestStartupReadsTheShellsOwnFiles`, `TestStartupFoldersAreTheReadGrantsNoWriteGrantOverlaps` — it reads what every run reads, its startup files and the eligible grants, and nothing else.
 - `TestTheLoginShellWritesItsScratch`, `TestTheLoginShellCannotWriteTheHome` — it writes only a scratch folder of its own.
@@ -323,6 +323,7 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 - `TestTheLaunchResolutionRunsInTheSandbox`, `TestTheRefreshRunsInTheSandbox` — the launch's run and Refresh PATH's both run in the sandbox.
 - `TestConfinedNeedsAHome`, `TestConfinedGivesUpOnAStalledDenyList`, `TestTheLaunchNeedsAStart`, `TestRefreshPathNeedsAStart` — neither runs without the home's own denials.
 - `TestConfinedNeedsItsGrants`, `TestReadsNotBuiltAreATimeout` — neither runs without the folder grants or a policy built in time.
+- `TestALinkedStartupFileLoadsWithoutItsFolder`, `TestALoginBashReadsItsFirstLoginFile`, `TestAHomeWithNoStartupFileStillResolves` — a startup link opens its target alone, a link into the denied-always list nothing; bash's login files are each read in its order; a home with no startup file still resolves.
 
 ### PROC-41
 

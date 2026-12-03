@@ -12,12 +12,12 @@ opener resolves `open` against it too; its `Keys` are never set on the process. 
 account record's (`accountShell`), never `$SHELL`. The environment is scrubbed and `PATH` starts at
 `DefaultPath`. **`sandboxed.go`** holds its whole sandbox policy: `In` builds it, and a failed start is a
 `Fault`, so it never runs unconfined where a sandbox exists. **`Confined`** is the Start of every
-read whose answer leaves the sandbox. It reads `System`, the shell's `Startup` and the grants
-`settings.StartupFolders` names, read at each run, never `/`; no home, a denied-always list not
-built in time or grants not read starts no shell. `ZDOTDIR` and `XDG_CONFIG_HOME` pass only as
-`sandbox.RelocationOf` keeps them, so the shell looks where the sandbox opened. → [ADR: the login
-shell runs in the sandbox](../../../docs/adr/2026-10-04-the-login-shell-runs-in-the-sandbox.md),
-[security record](../../../docs/security/2026-10-04-the-login-shell-in-the-sandbox.md).
+read whose answer leaves the sandbox. It reads `System`, the shell's `Startup` and
+`settings.StartupFolders`, never `/`; no home, a denied-always list not built in time or grants
+unread starts no shell. `ZDOTDIR` and `XDG_CONFIG_HOME` pass only as `sandbox.RelocationOf`
+keeps them. → [ADR](../../../docs/adr/2026-10-04-the-login-shell-runs-in-the-sandbox.md),
+[ADR: its reads](../../../docs/adr/2026-12-03-the-login-shell-reads-its-startup-files-and-read-grants-alone.md),
+[record](../../../docs/security/2026-12-03-default-deny-folder-access.md).
 **`Environ`** is the one read of the whole environment, for *Import from shell* alone: `env -0`
 between markers, never logged, never set on the process, and in the sandbox only →
 [record](../../../docs/security/2026-12-01-variables-imported-from-the-login-shell.md).
@@ -81,8 +81,9 @@ environment](../../../docs/security/2026-10-02-the-sandboxs-own-environment.md).
 **The zones are Kubetail's lists** (`lists*.go`); `NoWrite` is the home, which a read grant may name
 and a read-write one may not. **Adding a location is a security change**: every run reads it. The
 zones open no `PATH` entry. **`Startup` is the login shell's alone**, never `System`'s, and each of
-its paths is `NoWrite`. **Neither reads another user's home**: a location whose resolved path reaches one is
-dropped (`reachesOtherHomes`); `Never` lists no home, and no grant holds the homes' folder. `Sandbox.System` never reads a broad folder (`/`, the home, an app-data
+its paths is `NoWrite`. **Neither reads another user's home** (`reachesOtherHomes`), and no grant holds the
+homes' folder →
+[ADR](../../../docs/adr/2026-12-03-close-other-users-homes-by-their-folder-not-by-listing-them.md). `Sandbox.System` never reads a broad folder (`/`, the home, an app-data
 folder) through a link or the shell's location. **`System.Reads` is its Read rules in the groups
 Settings draws**, built in the same pass, never from a second list, less what compiling drops
 (`enforced`); `Files` keeps those, since the grant checks cache it. Whoever drops Kubetail's

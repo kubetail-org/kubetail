@@ -74,7 +74,8 @@ searched again, compared as files. `Addable` marks a shell folder left out only 
 or shared, that no typed folder covers, whose target could be typed.
 
 **A folder grant is checked against the zones** (`CheckFolder`, a `FolderRefusal`; the rules are in
-the function and `TestCheckFolderRefusesEachRule`).
+the function and `TestCheckFolderRefusesEachRule`). A `Zones` with no `HomesParent` refuses no homes' folder:
+every caller sets it to `sandbox.HomesParent()`.
 
 - **A grant is its canonical path** (`realpath.Canonical`), **and is compared with the zones and
   `PATH` as files** (`realpath.Under`, `realpath.Same`), never by text: macOS opens `/Users/ME` as
