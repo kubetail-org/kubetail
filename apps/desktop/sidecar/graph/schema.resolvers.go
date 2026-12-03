@@ -29,6 +29,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/connectors/openrouter"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/envvars"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/memory"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/toolsettings"
@@ -717,6 +718,42 @@ func (r *mutationResolver) MonitoringTriageModelSet(ctx context.Context, model *
 	return triageModel, nil
 }
 
+// NotificationMarkRead is the resolver for the notificationMarkRead field.
+func (r *mutationResolver) NotificationMarkRead(ctx context.Context, id notifications.NotificationID) (*notifications.Notification, error) {
+	n, err := r.Notifications.MarkRead(ctx, id)
+	if err != nil {
+		return nil, notificationErr(err)
+	}
+	return &n, nil
+}
+
+// NotificationMarkAllRead is the resolver for the notificationMarkAllRead field.
+func (r *mutationResolver) NotificationMarkAllRead(ctx context.Context) (int, error) {
+	n, err := r.Notifications.MarkAllRead(ctx)
+	if err != nil { // coverage:ignore a write fails only on a closed pool, which outlives the service
+		return 0, notificationErr(err)
+	}
+	return n, nil
+}
+
+// NotificationOSEnabledSet is the resolver for the notificationOSEnabledSet field.
+func (r *mutationResolver) NotificationOSEnabledSet(ctx context.Context, enabled bool) (*settings.NotificationSettings, error) {
+	s, err := r.Notifications.SetOSEnabled(ctx, enabled)
+	if err != nil { // coverage:ignore a write fails only on a closed pool, which outlives the service
+		return nil, notificationErr(err)
+	}
+	return &s, nil
+}
+
+// NotificationRetentionDaysSet is the resolver for the notificationRetentionDaysSet field.
+func (r *mutationResolver) NotificationRetentionDaysSet(ctx context.Context, days int) (*settings.NotificationSettings, error) {
+	s, err := r.Notifications.SetRetentionDays(ctx, days)
+	if err != nil {
+		return nil, notificationErr(err)
+	}
+	return &s, nil
+}
+
 // MemorySave is the resolver for the memorySave field: an update with an id, a
 // create without one.
 func (r *mutationResolver) MemorySave(ctx context.Context, input model.MemorySaveInput) (*memory.Memory, error) {
@@ -1001,6 +1038,12 @@ func (r *mutationResolver) GoogleDisconnect(ctx context.Context) (bool, error) {
 		return false, connectorErr(err)
 	}
 	return true, nil
+}
+
+// Destination is the resolver for the destination field: the union's member
+// the stored destination's type names, null for none.
+func (r *notificationResolver) Destination(ctx context.Context, obj *notifications.Notification) (model.NotificationDestination, error) {
+	return notificationDestinationOf(obj.Destination)
 }
 
 // Failure is the resolver for the failure field.
@@ -1355,6 +1398,24 @@ func (r *subscriptionResolver) MonitoringTriageModelStateWatch(ctx context.Conte
 		return nil, monitorErr(err)
 	}
 	return mapSubscription(ctx, st.Frames, func() { recordSubscriptionFailure(ctx, st.Err()) }, func(m *monitor.TriageModel) *monitor.TriageModel { return m }), nil
+}
+
+// NotificationCollectionWatch is the resolver for the notificationCollectionWatch field.
+func (r *subscriptionResolver) NotificationCollectionWatch(ctx context.Context) (<-chan *notifications.NotificationCollectionWatchFrame, error) {
+	st, err := r.Notifications.WatchCollection(ctx)
+	if err != nil {
+		return nil, notificationErr(err)
+	}
+	return subscriptionStream(ctx, st.Frames, st.Err), nil
+}
+
+// NotificationSettingsStateWatch is the resolver for the notificationSettingsStateWatch field.
+func (r *subscriptionResolver) NotificationSettingsStateWatch(ctx context.Context) (<-chan *settings.NotificationSettings, error) {
+	st, err := r.Notifications.WatchSettingsState(ctx)
+	if err != nil {
+		return nil, notificationErr(err)
+	}
+	return subscriptionStream(ctx, st.Frames, st.Err), nil
 }
 
 // MemoryCollectionWatch is the resolver for the memoryCollectionWatch field.
@@ -1737,6 +1798,9 @@ func (r *Resolver) MonitoringTriageModel() MonitoringTriageModelResolver {
 // Mutation returns MutationResolver implementation.
 func (r *Resolver) Mutation() MutationResolver { return &mutationResolver{r} }
 
+// Notification returns NotificationResolver implementation.
+func (r *Resolver) Notification() NotificationResolver { return &notificationResolver{r} }
+
 // OpenRouterConnection returns OpenRouterConnectionResolver implementation.
 func (r *Resolver) OpenRouterConnection() OpenRouterConnectionResolver {
 	return &openRouterConnectionResolver{r}
@@ -1779,6 +1843,7 @@ type (
 	monitorTargetResolver                struct{ *Resolver }
 	monitoringTriageModelResolver        struct{ *Resolver }
 	mutationResolver                     struct{ *Resolver }
+	notificationResolver                 struct{ *Resolver }
 	openRouterConnectionResolver         struct{ *Resolver }
 	permissionActionResolver             struct{ *Resolver }
 	permissionRuleResolver               struct{ *Resolver }
