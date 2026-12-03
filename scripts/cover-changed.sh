@@ -77,6 +77,7 @@ ignored=(
   'apps/desktop/sidecar/grpc/authpb/**'
   'apps/desktop/sidecar/grpc/pokepb/**'
   'apps/desktop/sidecar/grpc/monitorpb/**'
+  'apps/desktop/sidecar/grpc/notificationpb/**'
   'apps/desktop/sidecar/scripts/**'
   'apps/desktop/src/gql/**'
   'apps/desktop/src/routeTree.ts'
