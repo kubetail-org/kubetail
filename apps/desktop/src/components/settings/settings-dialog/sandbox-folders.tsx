@@ -157,9 +157,10 @@ function ClosedFolders({ never, closed }: { never: string[] | null | undefined; 
     <InfoPopover label="Closed folders">
       <p>These stay closed even when you grant a folder above them, like your home.</p>
       <PathList label="Never, not even a folder inside" paths={never ?? []}>
-        Also other users&apos; homes and Kubetail&apos;s own data.
+        Also Kubetail&apos;s own data.
       </PathList>
       <PathList label="Only a folder inside can be granted" paths={closed ?? []} />
+      <p>No folder that holds other users&apos; homes can be granted; a folder inside one can.</p>
     </InfoPopover>
   );
 }
