@@ -62,7 +62,9 @@ func newFolderServer(t *testing.T) (*httptest.Server, string) {
 				},
 				Shell: []string{"/opt/zsh"},
 			},
-			Home: home,
+			Home:         home,
+			Startup:      []string{filepath.Join(home, ".zshrc")},
+			StartupLinks: []string{filepath.Join(home, "code")},
 		}
 	}, nil, nil, "")
 	srv, _, _ := newChatServerOn(t, sandbox.State{Available: true}, security)
@@ -103,7 +105,7 @@ const grantsFields = `{ always ` + folderFields + ` chat ` + folderFields + ` }`
 
 const boundariesFields = `{ never closed wide }`
 
-const readsFields = `{ system toolchains { name folders read } shell }`
+const readsFields = `{ system toolchains { name folders read } shell startup startupSuggestions }`
 
 // A grant answers the grant it wrote, which passes its check; one of a folder
 // granted already keeps its id and changes its access; a revoke answers true.
@@ -135,8 +137,9 @@ func TestFolderGrantAndRevoke(t *testing.T) {
 	assert.Equal(t, "KUBETAIL_RECORD_NOT_FOUND", res.Errors[0].Extensions["code"])
 }
 
-// The reads watch serves what every run reads in the boundaries' groups, and reads
-// them again on each save of the PATH.
+// The reads watch serves what every run reads in the boundaries' groups and
+// what the login shell reads as it starts, and reads them again on each save
+// of the PATH and each write of the always grants, which a suggestion follows.
 func TestSandboxReadsStateWatchFollowsThePath(t *testing.T) {
 	srv, home := newFolderServer(t)
 	resp := openSSESubscription(t, srv.URL, "", `subscription { sandboxReadsStateWatch `+readsFields+` }`)
@@ -159,12 +162,17 @@ func TestSandboxReadsStateWatchFollowsThePath(t *testing.T) {
 			map[string]any{"name": "nvm", "folders": []any{filepath.Join(home, ".nvm")}, "read": []any{filepath.Join(home, ".nvm")}},
 			map[string]any{"name": "pyenv", "folders": []any{filepath.Join(home, ".pyenv")}, "read": []any{}},
 		},
-		"shell": []any{"/opt/zsh"},
+		"shell":              []any{"/opt/zsh"},
+		"startup":            []any{filepath.Join(home, ".zshrc")},
+		"startupSuggestions": []any{filepath.Join(home, "code")},
 	}, readsFrame())
 
 	res := post(t, srv, `mutation { sandboxPathSet(value: "$PATH:~/code") { value } }`)
 	require.Empty(t, res.Errors)
 	assert.Equal(t, []any{"/usr"}, readsFrame()["system"])
+
+	mutate(t, srv, `mutation { folderGrant(path: "`+filepath.Join(home, "code")+`", access: Read) { id } }`)
+	assert.Equal(t, []any{}, readsFrame()["startupSuggestions"], "a granted folder is suggested no more")
 }
 
 // The grants never wait on the disk scan of what every run reads, so a stalled
@@ -455,7 +463,7 @@ func TestFolderGrantsAndBoundariesWithNoSandbox(t *testing.T) {
 	boundaries := firstFrame(t, srv.URL, `subscription { folderBoundariesStateWatch `+boundariesFields+` }`)["folderBoundariesStateWatch"]
 	assert.Equal(t, map[string]any{"never": []any{}, "closed": []any{}, "wide": []any{}}, boundaries)
 	reads := firstFrame(t, srv.URL, `subscription { sandboxReadsStateWatch `+readsFields+` }`)["sandboxReadsStateWatch"]
-	assert.Equal(t, map[string]any{"system": []any{}, "toolchains": []any{}, "shell": []any{}}, reads)
+	assert.Equal(t, map[string]any{"system": []any{}, "toolchains": []any{}, "shell": []any{}, "startup": []any{}, "startupSuggestions": []any{}}, reads)
 
 	res := post(t, srv, `mutation { folderGrant(path: "/home/me/code", access: Read) { id } }`)
 	require.Len(t, res.Errors, 1)

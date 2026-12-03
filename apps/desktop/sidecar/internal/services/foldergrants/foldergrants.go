@@ -224,6 +224,11 @@ func StartupFolders(ctx context.Context, db *appdb.DB) ([]string, error) {
 	return folders, nil
 }
 
+// StartupFolders is StartupFolders over the service's DB.
+func (s *Service) StartupFolders(ctx context.Context) ([]string, error) {
+	return StartupFolders(ctx, s.db)
+}
+
 // StoredIn is Stored read inside tx, a write transaction another service
 // over app.db began, so it sees what tx sees: a caller compares it with what
 // it read before tx began.

@@ -2449,6 +2449,10 @@ type SandboxReads {
   toolchains: [SandboxToolchain!]!
   "The folders every sandboxed run reads for the user's shell, besides `system` and `toolchains`. Draw each through VisibleText."
   shell: [String!]!
+  "The files and folders the login shell reads as it starts, besides what every sandboxed run reads and the always read-only grants no write grant overlaps. Draw each through VisibleText."
+  startup: [String!]!
+  "Each folder a startup file's link leads into that no grant the login shell reads holds; the shell reads only the linked file there. Draw each through VisibleText."
+  startupSuggestions: [String!]!
 }
 
 "A toolchain location the sandbox looks in, like asdf's."
@@ -3296,7 +3300,7 @@ type Subscription {
   folderGrantsStateWatch(chatID: ChatID): FolderGrants!
   "A state watch of what no folder grant opens and of the wide folders: the value on subscribe, then a fresh value on each save of the PATH or read of the shell, and on nothing else. Empty lists on a machine with no sandbox."
   folderBoundariesStateWatch: FolderBoundaries!
-  "A state watch of what every sandboxed run reads: read from the disk on subscribe, then again on each save of the PATH or read of the shell. Empty lists on a machine with no sandbox. A read past the disk bound ends the watch with its reason."
+  "A state watch of what every sandboxed run reads, and what the login shell reads as it starts: read from the disk on subscribe, then again on each save of the PATH, read of the shell or write of the always grants. Empty lists on a machine with no sandbox. A read past the disk bound ends the watch with its reason."
   sandboxReadsStateWatch: SandboxReads!
   "A state watch of the sandbox switch a new chat starts with, for `clusterID` or, with none, for every cluster: the value on subscribe, then a fresh value on each write of a default in any scope. A read that fails ends the watch with its reason."
   sandboxDefaultStateWatch(clusterID: ClusterID): SandboxDefault!

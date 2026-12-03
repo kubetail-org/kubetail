@@ -436,6 +436,10 @@ type SandboxReads struct {
 	Toolchains []*SandboxToolchain `json:"toolchains"`
 	// The folders every sandboxed run reads for the user's shell, besides `system` and `toolchains`. Draw each through VisibleText.
 	Shell []string `json:"shell"`
+	// The files and folders the login shell reads as it starts, besides what every sandboxed run reads and the always read-only grants no write grant overlaps. Draw each through VisibleText.
+	Startup []string `json:"startup"`
+	// Each folder a startup file's link leads into that no grant the login shell reads holds; the shell reads only the linked file there. Draw each through VisibleText.
+	StartupSuggestions []string `json:"startupSuggestions"`
 }
 
 // A toolchain location the sandbox looks in, like asdf's.

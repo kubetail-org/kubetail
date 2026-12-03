@@ -93,7 +93,7 @@ func TestNoSnapshotRefusesEveryFolder(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, list)
 	}
-	reads, err := s.SystemReads(t.Context())
+	reads, err := s.SystemReads(t.Context(), nil)
 	require.NoError(t, err)
 	assert.Zero(t, reads)
 }
@@ -231,12 +231,12 @@ func TestSystemReadsAreReadAfresh(t *testing.T) {
 		return foldercheck.Boundaries{Reads: sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{tool}, Shell: []string{"/opt/zsh"}}}
 	}, nil, nil, "")
 
-	first, err := s.SystemReads(t.Context())
+	first, err := s.SystemReads(t.Context(), nil)
 	require.NoError(t, err)
 	assert.Equal(t, []sandbox.ToolchainReads{asdf}, first.Toolchains)
-	second, err := s.SystemReads(t.Context())
+	second, err := s.SystemReads(t.Context(), nil)
 	require.NoError(t, err)
-	assert.Equal(t, sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{installed}, Shell: []string{"/opt/zsh"}}, second)
+	assert.Equal(t, sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{installed}, Shell: []string{"/opt/zsh"}}, second.Reads)
 
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
@@ -245,7 +245,7 @@ func TestSystemReadsAreReadAfresh(t *testing.T) {
 		return foldercheck.Boundaries{}
 	}, nil, nil, "")
 	stalled.diskTimeout = time.Millisecond
-	_, err = stalled.SystemReads(t.Context())
+	_, err = stalled.SystemReads(t.Context(), nil)
 	assert.ErrorIs(t, err, errBoundariesTimeout)
 }
 
@@ -281,7 +281,7 @@ func TestAStuckReadOfTheBoundariesIsShared(t *testing.T) {
 	}, nil, nil, "")
 	s.diskTimeout = time.Millisecond
 	for range 3 {
-		_, err := s.SystemReads(t.Context())
+		_, err := s.SystemReads(t.Context(), nil)
 		require.ErrorIs(t, err, errBoundariesTimeout)
 		_, err = s.ClosedFolders(t.Context())
 		require.ErrorIs(t, err, errBoundariesTimeout)
@@ -297,10 +297,10 @@ func TestAStuckReadOfTheBoundariesIsShared(t *testing.T) {
 	close(release)
 	s.diskTimeout = DiskTimeout
 	require.Eventually(t, func() bool {
-		reads, err := s.SystemReads(t.Context())
+		reads, err := s.SystemReads(t.Context(), nil)
 		return err == nil && slices.Equal(reads.System, []string{"/usr"})
 	}, DiskTimeout, time.Millisecond)
-	_, err := s.SystemReads(t.Context())
+	_, err := s.SystemReads(t.Context(), nil)
 	require.NoError(t, err)
 	assert.GreaterOrEqual(t, calls.Load(), int32(2))
 }
@@ -411,9 +411,9 @@ func TestAFolderCheckReadThatFailsIsAnError(t *testing.T) {
 	assert.False(t, errors.As(err, new(foldercheck.Refusal)), "not a refusal")
 }
 
-// Settings draws what the login shell reads as it starts, read afresh, and
-// suggests each folder a startup link leads into that no grant the shell
-// reads holds already. None on a machine with no sandbox.
+// Settings draws what the login shell reads as it starts, in the same read as
+// what every run reads, and suggests each folder a startup link leads into
+// that no grant the shell reads holds. None on a machine with no sandbox.
 func TestStartupReadsSuggestWhatNoGrantHolds(t *testing.T) {
 	t.Parallel()
 	store := newStore(t)
@@ -424,12 +424,12 @@ func TestStartupReadsSuggestWhatNoGrantHolds(t *testing.T) {
 		return foldercheck.Boundaries{Startup: []string{"/home/me/.zshrc"}, StartupLinks: []string{dotfiles, filepath.Join(scripts, "zsh")}}
 	}, nil, nil, "")
 
-	got, err := s.StartupReads(t.Context(), granted)
+	got, err := s.SystemReads(t.Context(), granted)
 
 	require.NoError(t, err)
-	assert.Equal(t, StartupReads{Files: []string{"/home/me/.zshrc"}, Suggestions: []string{dotfiles}}, got)
+	assert.Equal(t, StartupReads{Files: []string{"/home/me/.zshrc"}, Suggestions: []string{dotfiles}}, got.Startup)
 
-	none, err := NewService(store, nil, nil, nil, "").StartupReads(t.Context(), granted)
+	none, err := NewService(store, nil, nil, nil, "").SystemReads(t.Context(), granted)
 	require.NoError(t, err)
 	assert.Zero(t, none)
 
@@ -440,6 +440,6 @@ func TestStartupReadsSuggestWhatNoGrantHolds(t *testing.T) {
 		return foldercheck.Boundaries{}
 	}, nil, nil, "")
 	stalled.diskTimeout = time.Millisecond
-	_, err = stalled.StartupReads(t.Context(), granted)
+	_, err = stalled.SystemReads(t.Context(), granted)
 	assert.ErrorIs(t, err, errBoundariesTimeout)
 }

@@ -222,19 +222,11 @@ func (s *Service) ClosedFolders(ctx context.Context) ([]string, error) {
 	return snap.boundaries.Open.Deny, nil
 }
 
-// SystemReads is what every run reads, in the groups Settings draws. Each run
-// reads its boundaries afresh, so this does too rather than read the snapshot: a
-// toolchain installed since shows as read. The zero Reads on a machine with
-// no sandbox; errBoundariesTimeout when the boundaries run past the bound.
-func (s *Service) SystemReads(ctx context.Context) (sandbox.Reads, error) {
-	if s.boundaries == nil {
-		return sandbox.Reads{}, nil
-	}
-	snap, ok := s.scanBoundaries(ctx)
-	if !ok {
-		return sandbox.Reads{}, errBoundariesTimeout
-	}
-	return snap.boundaries.Reads, nil
+// DrawnReads is what Settings draws of the boundaries: what every run reads,
+// in its groups, and the login shell's startup reads.
+type DrawnReads struct {
+	sandbox.Reads
+	Startup StartupReads
 }
 
 // StartupReads is what the login shell reads as it starts, beside what every
@@ -246,17 +238,19 @@ type StartupReads struct {
 	Suggestions []string
 }
 
-// StartupReads is the login shell's startup reads, read afresh as
-// SystemReads is. granted is the folders the user granted the shell
-// (foldergrants.StartupFolders). The zero StartupReads on a machine with no
-// sandbox; errBoundariesTimeout when the boundaries run past the bound.
-func (s *Service) StartupReads(ctx context.Context, granted []string) (StartupReads, error) {
+// SystemReads is what Settings draws of the boundaries, from one read. Each
+// run reads its boundaries afresh, so this does too rather than read the
+// snapshot: a toolchain installed since shows as read. granted is the folders
+// the user granted the login shell (foldergrants.StartupFolders). The zero
+// DrawnReads on a machine with no sandbox; errBoundariesTimeout when the
+// boundaries run past the bound.
+func (s *Service) SystemReads(ctx context.Context, granted []string) (DrawnReads, error) {
 	if s.boundaries == nil {
-		return StartupReads{}, nil
+		return DrawnReads{}, nil
 	}
 	snap, ok := s.scanBoundaries(ctx)
 	if !ok {
-		return StartupReads{}, errBoundariesTimeout
+		return DrawnReads{}, errBoundariesTimeout
 	}
 	held := realpath.ResolveDirs(granted)
 	var suggestions []string
@@ -265,7 +259,7 @@ func (s *Service) StartupReads(ctx context.Context, granted []string) (StartupRe
 			suggestions = append(suggestions, dir)
 		}
 	}
-	return StartupReads{Files: snap.boundaries.Startup, Suggestions: suggestions}, nil
+	return DrawnReads{Reads: snap.boundaries.Reads, Startup: StartupReads{Files: snap.boundaries.Startup, Suggestions: suggestions}}, nil
 }
 
 // WideFolders is the folders a read grant of which reads more than a project:
