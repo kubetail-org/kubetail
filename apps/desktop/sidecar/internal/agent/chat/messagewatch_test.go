@@ -145,14 +145,18 @@ func TestAChunkSendsNoBookmark(t *testing.T) {
 
 	p := scriptedPump(t)
 	p.feed(transcriptRead{messages: []ChatMessage{msg("a", "")}, revision: 1})
-	p.recv("the answer")
-	p.recv("the snapshot's bookmark")
+	assertChange(t, p.recv("the answer"), CollectionWatchFrameAdded, "a")
+	assertBookmarkAt(t, p.recv("the snapshot's bookmark"), 1)
 
 	p.feed(transcriptRead{messages: []ChatMessage{msg("a", "Twelve")}, revision: 1})
-	assertChange(t, p.recv("the chunk"), CollectionWatchFrameModified, "a")
+	chunk := p.recv("the chunk")
+	assertChange(t, chunk, CollectionWatchFrameModified, "a")
+	assert.Equal(t, msg("a", "Twelve").Content, chunk.Message.Content)
 	p.feed(transcriptRead{messages: []ChatMessage{msg("a", "Twelve pods")}, revision: 1})
 
-	assertChange(t, p.recv("the next chunk"), CollectionWatchFrameModified, "a")
+	next := p.recv("the next chunk")
+	assertChange(t, next, CollectionWatchFrameModified, "a")
+	assert.Equal(t, msg("a", "Twelve pods").Content, next.Message.Content)
 	p.awaitNextRead()
 }
 
