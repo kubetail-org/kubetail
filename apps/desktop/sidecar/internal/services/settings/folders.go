@@ -346,19 +346,47 @@ func (s *Service) ClosedFolders(ctx context.Context) ([]string, error) {
 	return snap.zones.Open.Deny, nil
 }
 
-// SystemReads is what every run reads, in the groups Settings draws. Each run
+// DrawnReads is what Settings draws of the zones: what every run reads, in
+// its groups, and the login shell's startup reads.
+type DrawnReads struct {
+	sandbox.Reads
+	Startup StartupReads
+}
+
+// StartupReads is what the login shell reads as it starts, beside what every
+// run reads, and the folders Settings suggests granting it.
+type StartupReads struct {
+	Files []string
+	// Suggestions is each folder a startup link leads into that no grant
+	// the shell reads holds.
+	Suggestions []string
+}
+
+// SystemReads is what Settings draws of the zones, from one read. Each run
 // reads its zones afresh, so this does too rather than read the snapshot: a
-// toolchain installed since shows as read. The zero Reads on a machine with
-// no sandbox; errZonesTimeout when the zones run past the bound.
-func (s *Service) SystemReads(ctx context.Context) (sandbox.Reads, error) {
+// toolchain installed since shows as read. The zero DrawnReads on a machine
+// with no sandbox; errZonesTimeout when the zones run past the bound, and the
+// grants' error when they cannot be read.
+func (s *Service) SystemReads(ctx context.Context) (DrawnReads, error) {
 	if s.zones == nil {
-		return sandbox.Reads{}, nil
+		return DrawnReads{}, nil
 	}
 	snap, ok := s.scanZones(ctx)
 	if !ok {
-		return sandbox.Reads{}, errZonesTimeout
+		return DrawnReads{}, errZonesTimeout
 	}
-	return snap.zones.Reads, nil
+	granted, err := s.StartupFolders(ctx)
+	if err != nil {
+		return DrawnReads{}, err
+	}
+	held := realpath.ResolveDirs(granted)
+	var suggestions []string
+	for _, dir := range snap.zones.StartupLinks {
+		if !held.Holds(dir) {
+			suggestions = append(suggestions, dir)
+		}
+	}
+	return DrawnReads{Reads: snap.zones.Reads, Startup: StartupReads{Files: snap.zones.Startup, Suggestions: suggestions}}, nil
 }
 
 // WideFolders is the folders a read grant of which reads more than a project:

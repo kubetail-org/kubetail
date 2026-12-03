@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 )
 
 // listPaths is every path the lists name, each once per list it is on.
@@ -35,9 +36,14 @@ func listPaths() [][]string {
 	for _, l := range slices.Concat(sharedLists.Toolchain, platformLists.Toolchain) {
 		toolchain = append(toolchain, l.Read...)
 	}
+	var startup []string
+	for _, l := range slices.Concat(sharedLists.Startup, platformLists.Startup) {
+		startup = slices.Concat(startup, l.files(nil), l.folders(nil))
+	}
 	return [][]string{
 		slices.Concat(sharedLists.System, platformLists.System),
 		toolchain,
+		startup,
 		slices.Concat(sharedLists.Never, platformLists.Never),
 		slices.Concat(sharedLists.Closed, platformLists.Closed),
 		slices.Concat(sharedLists.NoWrite, platformLists.NoWrite),
@@ -456,7 +462,7 @@ func TestSystemLeavesOutTheNeverPaths(t *testing.T) {
 func TestNoWriteIsUnderTheHome(t *testing.T) {
 	t.Parallel()
 
-	got := NoWrite("/home/me")
+	got := NoWrite("/home/me", nil)
 	for _, p := range []string{
 		"/home/me/.zshrc", "/home/me/.bashrc", "/home/me/.profile", "/home/me/.zshenv", "/home/me/.oh-my-zsh",
 		"/home/me/.config/fish", "/home/me/.config/direnv",
@@ -466,5 +472,184 @@ func TestNoWriteIsUnderTheHome(t *testing.T) {
 	for _, p := range got {
 		assert.True(t, strings.HasPrefix(p, "/home/me/"), p)
 	}
-	assert.Empty(t, NoWrite(""), "with no home there is nothing under it")
+	assert.Empty(t, NoWrite("", nil), "with no home there is nothing under it")
+}
+
+// No folder grant may write what a login shell runs as it starts: every
+// startup path, and each shell's config folder whole.
+func TestNoWriteHoldsEveryStartupPath(t *testing.T) {
+	t.Parallel()
+
+	home := "/home/ana"
+	noWrite := NoWrite(home, nil)
+
+	for _, l := range slices.Concat(sharedLists.Startup, platformLists.Startup) {
+		for _, p := range inHome(home, slices.Concat(l.files(nil), l.folders(nil))) {
+			assert.Contains(t, noWrite, p)
+		}
+	}
+	for _, dir := range []string{".config/zsh", ".config/fish", ".config/nushell"} {
+		assert.Contains(t, noWrite, filepath.Join(home, dir))
+	}
+}
+
+// Startup is what the shell, by its name, reads as it starts, then what every
+// shell does: each that exists, in the lists' order, and none the
+// denied-always list holds or with no home.
+func TestStartupReadsTheShellsOwnFiles(t *testing.T) {
+	// withLists changes the package's lists, so this test stays serial.
+	home := filepath.Join(testutil.GrantableDir(t), "home")
+	withLists(t, Lists{
+		Startup: []Startup{
+			{Shells: []string{"bash"}, Files: []string{"~/.bash_profile", "~/.bash_login"}},
+			{Shells: []string{"sh", "bash"}, Files: []string{"~/.profile"}},
+			{Shells: []string{"zsh"}, Files: []string{"~/.zshrc"}},
+			{Files: []string{"~/.cargo/env", "~/.kube/init.sh"}},
+		},
+		Never: []string{"~/.kube"},
+	})
+	for _, name := range []string{".bash_profile", ".profile", ".zshrc", ".cargo/env", ".kube/init.sh"} {
+		path := filepath.Join(home, filepath.FromSlash(name))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		require.NoError(t, os.WriteFile(path, nil, 0o600))
+	}
+	s := &Sandbox{self: "/usr/bin/true"}
+	in := func(names ...string) []string { return inHome(home, names) }
+
+	assert.Equal(t, in("~/.bash_profile", "~/.profile", "~/.cargo/env"), s.Startup(home, "/bin/bash", nil))
+	assert.Equal(t, in("~/.zshrc", "~/.cargo/env"), s.Startup(home, "/usr/bin/zsh", nil))
+	assert.Equal(t, in("~/.cargo/env"), s.Startup(home, "/usr/bin/fish", nil))
+	assert.Empty(t, s.Startup("", "/bin/bash", nil))
+}
+
+// A startup path is read only as what its list names it, where it leads: a
+// folder, or a link to one, in a file's place is not read, so it never opens
+// a folder whole, and a file in a folder's place is not read either.
+func TestAStartupPathIsReadOnlyAsItsKind(t *testing.T) {
+	// withLists changes the package's lists, so this test stays serial.
+	home := filepath.Join(testutil.GrantableDir(t), "home")
+	d := mkdirs(t, home, ".zshrc", ".oh-my-zsh", "dotfiles/zsh")
+	withLists(t, Lists{Startup: []Startup{{
+		Files:   []string{"~/.zshrc", "~/.zprofile", "~/.zshenv"},
+		Folders: []string{"~/.zsh", "~/.oh-my-zsh", "~/.zfunc"},
+	}}})
+	require.NoError(t, os.Symlink(d[2], filepath.Join(home, ".zprofile")))
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".zshenv"), nil, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".zsh"), nil, 0o600))
+	require.NoError(t, os.Symlink(d[2], filepath.Join(home, ".zfunc")))
+	s := &Sandbox{self: "/usr/bin/true"}
+
+	assert.Equal(t, inHome(home, []string{"~/.zshenv", "~/.oh-my-zsh", "~/.zfunc"}), s.Startup(home, "/bin/zsh", nil))
+}
+
+// A startup folder that leads to a broad folder, the home or an app-data
+// folder, is not read, so a link cannot open the home whole.
+func TestAStartupFolderLinkToABroadFolderIsNotRead(t *testing.T) {
+	// withLists changes the package's lists, so this test stays serial.
+	home := filepath.Join(testutil.GrantableDir(t), "home")
+	d := mkdirs(t, home, ".config/fish", ".local/share", "dotfiles/conf.d")
+	withLists(t, Lists{Startup: []Startup{{Folders: []string{"~/.config/fish/conf.d", "~/.zsh", "~/.oh-my-zsh", "~/.bashrc.d"}}}})
+	links := map[string]string{".config/fish/conf.d": home, ".zsh": filepath.Dir(d[0]), ".oh-my-zsh": d[1], ".bashrc.d": d[2]}
+	for name, target := range links {
+		require.NoError(t, os.Symlink(target, filepath.Join(home, name)))
+	}
+	s := &Sandbox{self: "/usr/bin/true"}
+
+	assert.Equal(t, inHome(home, []string{"~/.bashrc.d"}), s.Startup(home, "/bin/zsh", nil))
+}
+
+// A startup file that is a link stays a startup read, which compiles where it
+// leads, the target alone; one leading into the denied-always list is none.
+// StartupLinkFolders is the folder each target sits in, but for a target
+// another startup read or System holds, and for a linked startup folder,
+// which is read whole already.
+func TestALinkedStartupFileLeadsToItsFolder(t *testing.T) {
+	// withLists changes the package's lists, so this test stays serial.
+	base := testutil.GrantableDir(t)
+	home := filepath.Join(base, "home")
+	d := mkdirs(t, base, "dotfiles", "usr", "home/.kube", "home/.config/zsh", "dotfiles/fish/conf.d", "home/.config/fish")
+	withLists(t, Lists{
+		System: []string{d[1]},
+		Startup: []Startup{{
+			Files:   []string{"~/.zshrc", "~/.zprofile", "~/.zshenv", "~/.config/zsh/.zshenv", "~/.bashrc", "~/.profile"},
+			Folders: []string{"~/.config/fish/conf.d"},
+		}},
+		Never: []string{"~/.kube"},
+	})
+	links := map[string]string{
+		".zshrc":    filepath.Join(d[0], "zshrc"),
+		".zprofile": filepath.Join(d[0], "zprofile"),
+		".zshenv":   filepath.Join(home, ".config", "zsh", ".zshenv"),
+		".bashrc":   filepath.Join(d[2], "bashrc"),
+		".profile":  filepath.Join(d[1], "profile"),
+	}
+	for name, target := range links {
+		require.NoError(t, os.WriteFile(target, nil, 0o600))
+		require.NoError(t, os.Symlink(target, filepath.Join(home, name)))
+	}
+	require.NoError(t, os.Symlink(d[4], filepath.Join(home, ".config", "fish", "conf.d")))
+	s := &Sandbox{self: "/usr/bin/true"}
+	in := func(names ...string) []string { return inHome(home, names) }
+
+	assert.Equal(t, in("~/.zshrc", "~/.zprofile", "~/.zshenv", "~/.config/zsh/.zshenv", "~/.profile", "~/.config/fish/conf.d"), s.Startup(home, "/bin/zsh", nil))
+	assert.Equal(t, []string{d[0]}, s.StartupLinkFolders(home, "/bin/zsh", nil))
+	assert.Empty(t, s.StartupLinkFolders("", "/bin/zsh", nil))
+}
+
+// A relocation moves a shell's startup files with it: inside the home, the
+// shell reads the named entries there and not the default's; outside it,
+// none. Either way, no write grant may reach them.
+func TestStartupFollowsARelocationInsideTheHome(t *testing.T) {
+	// withLists changes the package's lists, so this test stays serial.
+	base := testutil.GrantableDir(t)
+	home := filepath.Join(base, "home")
+	withLists(t, Lists{Startup: []Startup{
+		{Shells: []string{"zsh"}, Var: "ZDOTDIR", Default: "~", Files: []string{".zshrc"}},
+		{Shells: []string{"fish"}, Var: "XDG_CONFIG_HOME", Default: "~/.config", Files: []string{"fish/config.fish"}},
+	}})
+	var files []string
+	for _, name := range []string{"home/.zshrc", "home/zdot/.zshrc", "home/cfg/fish/config.fish", "home/.config/fish/config.fish", "outside/.zshrc"} {
+		path := filepath.Join(base, filepath.FromSlash(name))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		require.NoError(t, os.WriteFile(path, nil, 0o600))
+		files = append(files, path)
+	}
+	outside := filepath.Join(base, "outside")
+	s := &Sandbox{self: "/usr/bin/true"}
+
+	assert.Equal(t, files[:1], s.Startup(home, "/bin/zsh", nil))
+	assert.Equal(t, files[1:2], s.Startup(home, "/bin/zsh", Relocation{"ZDOTDIR": filepath.Join(home, "zdot")}))
+	assert.Empty(t, s.Startup(home, "/bin/zsh", Relocation{"ZDOTDIR": outside}))
+	assert.Equal(t, files[2:3], s.Startup(home, "/bin/fish", Relocation{"XDG_CONFIG_HOME": filepath.Join(home, "cfg")}))
+	assert.Equal(t, files[3:4], s.Startup(home, "/bin/fish", Relocation{"ZDOTDIR": filepath.Join(home, "zdot")}))
+
+	noWrite := NoWrite(home, Relocation{"ZDOTDIR": outside})
+	assert.Contains(t, noWrite, files[0])
+	assert.Contains(t, noWrite, files[4])
+}
+
+// A relocation keeps a variable that moves startup files only when its value
+// is an absolute, clean path.
+func TestRelocationOfKeepsAnAbsoluteFolder(t *testing.T) {
+	t.Parallel()
+
+	env := map[string]string{"ZDOTDIR": "/home/ana/zsh", "XDG_CONFIG_HOME": "cfg", "HOME": "/home/ana"}
+	assert.Equal(t, Relocation{"ZDOTDIR": "/home/ana/zsh"}, RelocationOf(func(k string) string { return env[k] }))
+
+	env = map[string]string{"ZDOTDIR": "/home/ana/../bo", "XDG_CONFIG_HOME": "/home/ana/cfg"}
+	assert.Equal(t, Relocation{"XDG_CONFIG_HOME": "/home/ana/cfg"}, RelocationOf(func(k string) string { return env[k] }))
+}
+
+// A home that is the folder the users' homes sit in, or holds it, holds
+// other users' homes; one inside it does not.
+func TestAHomeAboveTheHomesParentHoldsOtherHomes(t *testing.T) {
+	// otherHomesIn changes the package's lists, so this test stays serial.
+	parent := realpath.Resolved(t.TempDir())
+	ana := mkdirs(t, parent, "ana")[0]
+	otherHomesIn(t, parent)
+	var s *Sandbox
+
+	assert.True(t, s.HoldsOtherHomes(parent))
+	assert.True(t, s.HoldsOtherHomes(filepath.Dir(parent)))
+	assert.False(t, s.HoldsOtherHomes(ana))
 }

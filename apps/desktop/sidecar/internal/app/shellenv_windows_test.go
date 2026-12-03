@@ -24,5 +24,5 @@ import (
 func TestShellEnvReaderIsNil(t *testing.T) {
 	t.Parallel()
 
-	assert.Nil(t, shellEnvReader(nil, nil, `C:\Temp`))
+	assert.Nil(t, shellEnvReader(nil, nil, nil, `C:\Temp`))
 }

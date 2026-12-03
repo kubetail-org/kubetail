@@ -44,7 +44,7 @@ Settings draws the startup reads as a group of their own, beside the system, too
 
 **Suggested folders.** Before launch, Kubetail knows where each startup file links. When a target lies outside the startup reads, Settings suggests the target’s folder, such as `~/dotfiles`, with Add folder. A suggestion is checked as a read-only Always grant before it is shown. It is never granted without the user’s click, and it is shown only to the local user. A suggestion already granted is not shown. Nothing logs a path, a file’s contents, an environment value or shell output.
 
-The startup reads and the suggestions are two new fields of an existing read: state family, value kind, state watch. In the sidecar they are the `Startup` and `StartupSuggestions` groups of `System.Reads`, built in the same pass as the other groups. In GraphQL they are `SandboxReads.startup` and `SandboxReads.startupSuggestions` on `sandboxReadsStateWatch`, and in the webview `useSandboxReads`. A grant or revocation changes both, so the watch sends again on `appdb.KeyPermissions` as well as on the PATH.
+The startup reads and the suggestions are two new fields of an existing read: state family, value kind, state watch. In the sidecar they are `Sandbox.Startup` and its suggestions, beside `System`: `System.Reads` adds up to what every run reads, and only the login shell reads its startup files. In GraphQL they are `SandboxReads.startup` and `SandboxReads.startupSuggestions` on `sandboxReadsStateWatch`, and in the webview `useSandboxReads`. A grant or revocation changes both, so the watch sends again on `appdb.KeyPermissions` as well as on the PATH.
 
 ### Profile snapshot
 

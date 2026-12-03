@@ -1498,20 +1498,22 @@ func (r *subscriptionResolver) SandboxFoldersStateWatch(ctx context.Context, cha
 }
 
 // SandboxReadsStateWatch is the resolver for the sandboxReadsStateWatch field:
-// what every run reads, read once, then again on each save of the PATH or read
-// of the shell, which retakes the zones. It is a watch apart from the folders
+// what every run reads and the login shell's startup reads, read once, then
+// again on each save of the PATH or read of the shell, which retakes the
+// zones, and each write of the always grants, which the suggestions follow. It is a watch apart from the folders
 // so a stalled mount, which fails it, never hides the grants. A read that
 // fails ends the watch with its reason, so the client reconnects and reads
 // again.
 func (r *subscriptionResolver) SandboxReadsStateWatch(ctx context.Context) (<-chan *model.SandboxReads, error) {
 	// Subscribed before the first read, so a write between the two is not
 	// missed.
-	path := r.Settings.ListenForSandboxPathChanges()
+	path, always := r.Settings.ListenForSandboxPathChanges(), r.Settings.ListenForPermissionChanges()
 	out := make(chan *model.SandboxReads)
 	go func() {
 		defer close(out)
 		defer path.Close()
-		pathC := path.Chan()
+		defer always.Close()
+		pathC, alwaysC := path.Chan(), always.Chan()
 		for {
 			reads, err := r.sandboxReads(ctx)
 			if err != nil {
@@ -1527,6 +1529,10 @@ func (r *subscriptionResolver) SandboxReadsStateWatch(ctx context.Context) (<-ch
 			case <-ctx.Done():
 				return
 			case _, ok := <-pathC:
+				if !ok { // coverage:ignore only the database closing under a subscriber
+					return
+				}
+			case _, ok := <-alwaysC:
 				if !ok { // coverage:ignore only the database closing under a subscriber
 					return
 				}

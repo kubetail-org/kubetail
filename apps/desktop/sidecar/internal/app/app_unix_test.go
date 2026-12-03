@@ -86,7 +86,7 @@ func TestBashIsOfferedWithTheSandbox(t *testing.T) {
 	withBash := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(withBash, "bash"), []byte("#!/bin/sh\n"), 0o755))
 	t.Setenv("PATH", withBash)
-	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, 0, sb, nil, nil, nil, bash.Cloud{})
+	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, 0, sb, nil, nil, nil, nil, bash.Cloud{})
 	require.True(t, found)
 
 	var schema struct {
@@ -106,7 +106,7 @@ func TestBashIsOfferedWhenItIsFound(t *testing.T) {
 	withBash := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(withBash, "bash"), []byte("#!/bin/sh\n"), 0o755))
 	t.Setenv("PATH", withBash)
-	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, 0, nil, nil, nil, nil, bash.Cloud{})
+	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, 0, nil, nil, nil, nil, nil, bash.Cloud{})
 	require.True(t, found)
 	box, err := chatTools(toolDeps{shell: shell, fenced: []string{t.TempDir()}, umask: 0o022})
 	require.NoError(t, err)
@@ -125,7 +125,7 @@ func TestEveryGatedToolCanBeShown(t *testing.T) {
 	withBash := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(withBash, "bash"), []byte("#!/bin/sh\n"), 0o755))
 	t.Setenv("PATH", withBash)
-	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, 0, nil, nil, nil, nil, bash.Cloud{})
+	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, 0, nil, nil, nil, nil, nil, bash.Cloud{})
 	require.True(t, found)
 
 	box, err := chatTools(toolDeps{shell: shell, fenced: []string{t.TempDir()}, umask: 0o022})
@@ -474,11 +474,15 @@ func TestTheSandboxIsProbedOnce(t *testing.T) {
 }
 
 // refusingSandbox records each Run it is handed and refuses it; its Never
-// list is never, and it reads system.
+// list is never, it reads system, and a login shell reads startup, whose
+// links lead into links.
 type refusingSandbox struct {
-	never  []string
-	system sandbox.System
-	runs   []sandbox.Run
+	never   []string
+	system  sandbox.System
+	startup []string
+	links   []string
+	runs    []sandbox.Run
+	shells  []string // the shell each Startup and StartupLinkFolders was asked for
 }
 
 func (s *refusingSandbox) Command(_ context.Context, r sandbox.Run) (*exec.Cmd, error) {
@@ -490,6 +494,16 @@ func (s *refusingSandbox) Never(string) []string { return s.never }
 
 func (s *refusingSandbox) System(string, string) sandbox.System { return s.system }
 
+func (s *refusingSandbox) Startup(_, shell string, _ sandbox.Relocation) []string {
+	s.shells = append(s.shells, shell)
+	return s.startup
+}
+
+func (s *refusingSandbox) StartupLinkFolders(_, shell string, _ sandbox.Relocation) []string {
+	s.shells = append(s.shells, shell)
+	return s.links
+}
+
 // Settings draws what every run reads in the groups the sandbox's System
 // built them in, never a list of its own, less what is inside Kubetail's
 // directories, which no run reads.
@@ -499,7 +513,7 @@ func TestSettingsReadTheSandboxsGroups(t *testing.T) {
 	withBash := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(withBash, "bash"), []byte("#!/bin/sh\n"), 0o755))
 	t.Setenv("PATH", withBash)
-	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, 0, nil, nil, nil, nil, bash.Cloud{})
+	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, 0, nil, nil, nil, nil, nil, bash.Cloud{})
 	require.True(t, found)
 	store, err := settings.Open(appdbtest.Open(t))
 	require.NoError(t, err)
@@ -509,11 +523,33 @@ func TestSettingsReadTheSandboxsGroups(t *testing.T) {
 	reads := sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{{Name: "nvm", Folders: []string{inside}, Read: []string{inside}}}, Shell: []string{"/opt/zsh"}}
 	sb := &refusingSandbox{system: sandbox.System{Files: sandbox.FilePolicy{Read: []string{"/usr", inside, "/opt/zsh"}}, Reads: reads}}
 
-	svc := newSettingsService(store, sb, shell, sandbox.State{Available: true}, bash.Paths{DeniedDirs: []string{kubetail}}, "")
+	svc := newSettingsService(store, sb, shell, sandbox.State{Available: true}, bash.Paths{DeniedDirs: []string{kubetail}}, launch{})
 
 	got, err := svc.SystemReads(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{{Name: "nvm", Folders: []string{inside}, Read: []string{}}}, Shell: []string{"/opt/zsh"}}, got)
+	assert.Equal(t, sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{{Name: "nvm", Folders: []string{inside}, Read: []string{}}}, Shell: []string{"/opt/zsh"}}, got.Reads)
+}
+
+// Settings draws what the launch's login shell reads as it starts, and the
+// folders its startup links lead into, for the shell the launch ran.
+func TestSettingsReadTheLoginShellsStartup(t *testing.T) {
+	// t.Setenv sets the process's environment, so this test stays serial.
+	t.Setenv("SHELL", "")
+	withBash := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(withBash, "bash"), []byte("#!/bin/sh\n"), 0o755))
+	t.Setenv("PATH", withBash)
+	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, 0, nil, nil, nil, nil, nil, bash.Cloud{})
+	require.True(t, found)
+	store, err := settings.Open(appdbtest.Open(t))
+	require.NoError(t, err)
+	sb := &refusingSandbox{startup: []string{"/home/me/.zshrc"}, links: []string{"/home/me/dotfiles"}}
+
+	svc := newSettingsService(store, sb, shell, sandbox.State{Available: true}, bash.Paths{}, launch{shell: "/bin/zsh"})
+
+	got, err := svc.SystemReads(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, settings.StartupReads{Files: sb.startup, Suggestions: sb.links}, got.Startup)
+	assert.Equal(t, []string{"/bin/zsh", "/bin/zsh"}, sb.shells)
 }
 
 // Refresh PATH runs the login shell in the sandbox, under the launch's
@@ -526,7 +562,7 @@ func TestTheRefreshRunsInTheSandbox(t *testing.T) {
 	require.NoError(t, err)
 	sb := &refusingSandbox{never: []string{"/never"}}
 	kubetailDirs := []string{t.TempDir(), t.TempDir(), t.TempDir()}
-	svc := newSettingsService(store, sb, nil, sandbox.State{Available: true}, bash.Paths{DeniedDirs: kubetailDirs, TmpDir: filepath.Join(kubetailDirs[1], "tmp")}, "")
+	svc := newSettingsService(store, sb, nil, sandbox.State{Available: true}, bash.Paths{DeniedDirs: kubetailDirs, TmpDir: filepath.Join(kubetailDirs[1], "tmp")}, launch{})
 
 	err = svc.RefreshPath(t.Context())
 	require.ErrorContains(t, err, "sandbox refused")

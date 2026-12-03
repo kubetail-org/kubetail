@@ -23,6 +23,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 )
 
@@ -313,6 +314,48 @@ func (s *Store) RemoveRule(ctx context.Context, id string) error {
 // grant is checked where it is read. A read that fails is an error.
 func (s *Store) FolderGrants(ctx context.Context) ([]FolderGrant, error) {
 	return selectFolderGrants(ctx, s.stmts.Stmts())
+}
+
+// StartupFolders is each always read-only grant the login shell may read as
+// it starts, in the order written: one that overlaps no write grant, always
+// or any chat's, either way round and compared as files, since a run that
+// can write there could rewrite what the shell runs. A read that fails is an
+// error.
+func (s *Store) StartupFolders(ctx context.Context) ([]string, error) {
+	type grant struct {
+		always bool
+		path   string
+		access string
+	}
+	rows, err := s.stmts.Stmts().Query(ctx, stmtSelectEveryFolderGrant)
+	if err != nil {
+		return nil, fmt.Errorf("select folder grants: %w", err)
+	}
+	grants, err := scanAll(rows, func() (grant, error) {
+		var g grant
+		return g, rows.Scan(&g.always, &g.path, &g.access)
+	})
+	if err != nil { // coverage:ignore a row of a STRICT table always scans
+		return nil, err
+	}
+	var written []string
+	for _, g := range grants {
+		if g.access == FolderAccess(true) {
+			written = append(written, g.path)
+		}
+	}
+	writable := realpath.ResolveDirs(written)
+	var folders []string
+	for _, g := range grants {
+		if !g.always || g.access == FolderAccess(true) || writable.Holds(g.path) {
+			continue
+		}
+		if slices.ContainsFunc(written, realpath.ResolveDirs([]string{g.path}).Holds) {
+			continue
+		}
+		folders = append(folders, g.path)
+	}
+	return folders, nil
 }
 
 // GrantFolder writes an always grant of path, which its caller has checked. A

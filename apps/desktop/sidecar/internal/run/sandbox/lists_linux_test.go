@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 )
 
 // System reads the system's folders, /etc whole, with its secret files on
@@ -45,7 +46,7 @@ func TestLinuxListsReadTheSystemAndHideItsSecrets(t *testing.T) {
 func TestLinuxNoWriteHoldsTheUserServices(t *testing.T) {
 	t.Parallel()
 
-	got := NoWrite("/home/me")
+	got := NoWrite("/home/me", nil)
 	for _, p := range []string{
 		"/home/me/.config/systemd", "/home/me/.local/share/systemd/user", "/home/me/.config/environment.d", "/home/me/.config/autostart",
 	} {
@@ -70,4 +71,23 @@ func TestAToolchainLinkToRootIsNotRead(t *testing.T) {
 
 	assert.NotContains(t, got.Files.Read, filepath.Join(home, ".nvm"))
 	assert.Equal(t, []ToolchainReads{{Name: "nvm", Folders: []string{filepath.Join(home, ".nvm")}, Read: []string{}}}, got.Reads.Toolchains)
+}
+
+// A startup path that leads into /tmp, which every run has its own of, is
+// not read, as no grant may name it.
+func TestAStartupLinkOntoAFixedMountIsNotRead(t *testing.T) {
+	// withLists changes the package's lists, so this test stays serial.
+	home := filepath.Join(testutil.GrantableDir(t), "home")
+	// /tmp itself, not t.TempDir, which TMPDIR may move off it.
+	fixed, err := os.MkdirTemp("/tmp", "kubetail-fixed-")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(fixed) })
+	require.NoError(t, os.MkdirAll(filepath.Join(home, ".config", "fish"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(fixed, "zshrc"), nil, 0o600))
+	require.NoError(t, os.Symlink(fixed, filepath.Join(home, ".config", "fish", "conf.d")))
+	require.NoError(t, os.Symlink(filepath.Join(fixed, "zshrc"), filepath.Join(home, ".zshrc")))
+	withLists(t, Lists{Startup: []Startup{{Files: []string{"~/.zshrc"}, Folders: []string{"~/.config/fish/conf.d"}}}})
+	s := &Sandbox{self: "/usr/bin/true"}
+
+	assert.Empty(t, s.Startup(home, "/bin/zsh", nil))
 }

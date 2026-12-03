@@ -36,23 +36,24 @@ var resolveShell = loginshell.Resolve
 // set where the platform needs it, its PATH is what the sandbox's is resolved
 // from, and the provider keys are read from it, since a GUI launch inherits
 // none a startup file exports. Its output leaves the sandbox, so it runs
-// through loginshell.Confined, and a Start refused is the launch's fault. sb is nil for
+// through loginshell.Confined with the startup folders grants reads, and a
+// Start refused is the launch's fault. sb is nil for
 // no sandbox, where the shell runs unconfined, or not at all where nothing
 // reads its answer (skipResolution). The deny list and the shell share the
 // shell's timeout.
-func launchShell(ctx context.Context, sb sandboxer, kubetailDirs []string, tmpDir string) launch {
+func launchShell(ctx context.Context, sb sandboxer, kubetailDirs []string, grants loginshell.Grants, tmpDir string) launch {
 	if skipResolution(sb) {
 		return launch{}
 	}
 	ctx, cancel := context.WithTimeout(ctx, loginshell.DefaultTimeout)
 	defer cancel()
 
-	start := loginshell.In(nil, nil, nil, nil)
+	start := loginshell.In(nil, nil, nil, nil, nil)
 	if sb == nil {
 		slog.Warn("login shell runs unconfined: this machine has no sandbox")
 	} else {
 		var err error
-		start, err = loginshell.Confined(ctx, sb, kubetailDirs, bash.TempDir(tmpDir))
+		start, err = loginshell.Confined(ctx, sb, kubetailDirs, grants, bash.TempDir(tmpDir))
 		if err != nil {
 			slog.Warn("login shell not read", "reason", err.Error())
 			return launch{fault: err.Error()}
@@ -84,5 +85,5 @@ func runShell(ctx context.Context, start loginshell.Start, keyVars []string, res
 	}
 	slog.Info("login shell read", "elapsed", time.Since(started))
 	setShellEnv(res.Env)
-	return launch{path: res.Path, keys: res.Keys}
+	return launch{path: res.Path, keys: res.Keys, shell: res.Shell}
 }
