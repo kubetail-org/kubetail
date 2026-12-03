@@ -946,12 +946,11 @@ func (t *Tool) sandboxedRunFor(ctx context.Context, boxer sandboxer, rt tools.Ru
 		}
 		net.Relays = []sandbox.Relay{{Port: port, Socket: socket, Listener: r.listener}}
 	}
-	// System stats folders under the home, Never lists the other homes,
-	// toolVersions reads a file under the home and runPath stats each folder,
-	// any of which can hang on a network mount, so the run is built on a
-	// goroutine abandoned if ctx ends first. So are the reads of the folders
-	// granted, which checks each on disk, and of the PATH; one that fails
-	// fails the run.
+	// System and Never stat folders under the home, toolVersions reads a
+	// file under the home and runPath stats each folder, any of which can
+	// hang on a network mount, so the run is built on a goroutine abandoned
+	// if ctx ends first. So are the reads of the folders granted, which
+	// checks each on disk, and of the PATH; one that fails fails the run.
 	type build struct {
 		run sandbox.Run
 		err error

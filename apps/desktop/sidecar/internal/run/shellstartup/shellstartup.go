@@ -81,4 +81,5 @@ type Sandbox interface {
 	HomeReads(home string, files, folders []string) (readFiles, readFolders []string)
 	LinkFolders(home, shell string, files, folders []string) []string
 	System(home, shell string) sandbox.System
+	HoldsOtherHomes(home string) bool
 }

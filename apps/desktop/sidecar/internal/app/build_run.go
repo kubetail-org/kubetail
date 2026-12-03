@@ -176,10 +176,9 @@ type startupFoldersFunc = func(context.Context) ([]string, error)
 // of the bash tool's shell reads, by the paths no rule opens, Kubetail's
 // directories (kubetail.DeniedDirs) among them, and by the links Kubetail
 // followed to them, with each shell's startup files where relocation moves
-// them. Refresh PATH resolves with resolvePath, which runs the login
-// shell as the launch does. Each reads the denied-always list afresh, as a run
-// does: it lists the other users' homes, which can appear while the sidecar
-// runs. The startup reads are those of the shell the startup read ran, and
+// them. Refresh PATH resolves with resolvePath, which runs the login shell as
+// the launch does. Each reads the boundaries afresh, as a run does.
+// The startup reads are those of the shell the startup read ran, and
 // the PATH fault its fault. On a machine with no sandbox it stores no PATH,
 // keeps no fault and refuses every folder.
 func newSettingsService(store *settings.Store, sb sandboxer, bashTool *bash.Tool, state sandbox.State, kubetail bash.Paths, relocation shellstartup.Relocation, resolvePath func(context.Context) ([]string, error), startup startupValues) *settings.Service {

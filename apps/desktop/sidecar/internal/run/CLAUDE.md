@@ -13,14 +13,14 @@ opener resolves `open` against it too; its `Keys` are never set on the process. 
 account record's (`accountShell`), never `$SHELL`. The environment is scrubbed and `PATH` starts at
 `DefaultPath`. **`app/userenv` reads the user's environment** (`Resolve`, `Environ`) through
 **`shellexec`, whose `Runner` owns each run's sandbox policy**; `tools/bash` takes its snapshot
-through it too. Each asks for an answer, never a command.
+through it. Each asks for an answer, never a command.
 **`shellexec/sandboxed.go`** builds the policy (`startIn`), and a failed start is a `Fault`, so the
-shell never runs unconfined where a sandbox exists. A run whose answer leaves the sandbox
-(`confinedStart`) reads `System`, the shell's startup paths (`shellstartup`) and the grants
+shell never runs unconfined where a sandbox exists. A run whose answer leaves it
+(`confinedStart`) reads `System`, `shellstartup.Reads` and the grants
 `foldergrants.StartupFolders` names, read at each run, never `/`, and shuts the denied-always list:
 no home, a list not built in time or grants not read starts none. `ZDOTDIR` and `XDG_CONFIG_HOME`
 pass only as `shellstartup.RelocationOf` keeps them, so the shell looks where the sandbox opened. Only
-the snapshot's opens the list (`ReadsNever`). → [ADR: the login
+the snapshot's opens it (`ReadsNever`). → [ADR: the login
 shell runs in the sandbox](../../../docs/adr/2026-10-04-the-login-shell-runs-in-the-sandbox.md),
 [security record](../../../docs/security/2026-10-04-the-login-shell-in-the-sandbox.md).
 **`Environ`** is the one read of the whole environment, for *Import from shell* alone: `env -0`
@@ -101,7 +101,9 @@ environment](../../../docs/security/2026-10-02-the-sandboxs-own-environment.md).
 
 **The boundaries are Kubetail's lists** (`lists*.go`); `NoWrite` is the home, which a read grant may name
 and a read-write one may not. **Adding a location is a security change**: every run reads it. The
-boundaries open no `PATH` entry. **`shellstartup`'s paths are the login shell's alone**, each `NoWrite`.
+boundaries open no `PATH` entry. **Startup paths are the login shell's alone**, each `NoWrite`.
+**No location reads another user's home**: one whose resolved path reaches it is dropped;
+`Never` lists no home, and no grant holds the homes' folder.
 `Sandbox.System` never reads a broad folder (`/`, the home, an app-data folder) through a link or
 the shell's location. **`System.Reads` is its Read rules in the groups
 Settings draws**, built in the same pass, never from a second list, less what compiling drops

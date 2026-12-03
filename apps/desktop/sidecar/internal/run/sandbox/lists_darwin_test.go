@@ -50,8 +50,8 @@ func TestDarwinNoWriteHoldsLaunchAgents(t *testing.T) {
 	assert.Contains(t, NoWrite("/Users/me"), "/Users/me/Library/LaunchAgents")
 }
 
-// A HOME in another case than the disk's is still the user's own home: it is
-// not denied as another user's, so the probe's policy passes its check.
+// A HOME in another case than the disk's is still the user's own home: its
+// locations are read, and the probe's policy passes its check.
 func TestAHomeInAnotherCaseIsNotAnotherUsersHome(t *testing.T) {
 	// otherHomesIn changes the package's lists, so this test stays serial.
 	parent := canonicalOf(t, t.TempDir())[0]
@@ -61,8 +61,9 @@ func TestAHomeInAnotherCaseIsNotAnotherUsersHome(t *testing.T) {
 	otherHomesIn(t, parent)
 	s := &Sandbox{self: "/usr/bin/true"}
 
-	assert.Equal(t, []string{d[1]}, otherHomes(home))
-	assert.NotContains(t, s.Never(home), d[0])
+	mkdirs(t, d[0], ".nvm")
+	withLists(t, Lists{Toolchain: []Location{{Name: "nvm", Read: []string{"~/.nvm"}}}})
+	assert.Contains(t, s.System(home, "/bin/sh").Files.Read, filepath.Join(home, ".nvm"))
 	require.NoError(t, s.probePolicy("/bin/sh", canonicalOf(t, t.TempDir())[0], home).Check())
 }
 
@@ -94,4 +95,22 @@ func TestALinkIntoAFolderReadInAnotherCaseLeadsIntoNone(t *testing.T) {
 
 	assert.Len(t, homeReads(s, home, files, folders), 2)
 	assert.Empty(t, s.LinkFolders(home, "/bin/zsh", files, folders))
+}
+
+// A path through a link in another home is refused however it spells the
+// homes' folder: the volume opens /users as /Users.
+func TestALinkInAnotherHomeSpelledInAnotherCaseIsNotRead(t *testing.T) {
+	// otherHomesIn changes the package's lists, so this test stays serial.
+	base := testutil.GrantableDir(t)
+	d := mkdirs(t, base, "Homes/ana", "Homes/bo", "team/bin")
+	otherHomesIn(t, filepath.Dir(d[0]))
+	require.NoError(t, os.Symlink(filepath.Dir(d[2]), filepath.Join(d[1], "tools")))
+	tools := filepath.Join(base, "homes", "bo", "tools")
+	withLists(t, Lists{System: []string{tools, filepath.Join(tools, "bin")}})
+	s := &Sandbox{self: "/usr/bin/true"}
+
+	read := s.System(d[0], "/bin/sh").Files.Read
+
+	assert.NotContains(t, read, tools)
+	assert.NotContains(t, read, filepath.Join(tools, "bin"))
 }

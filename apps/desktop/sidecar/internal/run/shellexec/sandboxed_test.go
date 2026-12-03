@@ -226,7 +226,8 @@ func TestConfinedReadsTheSystemStartupAndGrants(t *testing.T) {
 
 // A grant the stored grant's check refuses is left out, as a run leaves it
 // out: one that became a link would read wherever the link leads, and one
-// under a denied-always path names what no rule opens.
+// under a denied-always path names what no rule opens. The folder the users'
+// homes sit in would read every home.
 func TestConfinedLeavesOutAGrantTheStoredCheckRefuses(t *testing.T) {
 	t.Parallel()
 
@@ -239,7 +240,7 @@ func TestConfinedLeavesOutAGrantTheStoredCheckRefuses(t *testing.T) {
 	require.NoError(t, os.Symlink(target, link))
 	sb := &neverCommander{fakeCommander: fakeCommander{err: errors.New("refused")}, never: []string{never}}
 	startupFolders := func(context.Context) ([]string, error) {
-		return []string{kept, link, filepath.Join(never, "keys"), filepath.Join(base, "gone")}, nil
+		return []string{kept, link, filepath.Join(never, "keys"), filepath.Join(base, "gone"), sandbox.HomesParent()}, nil
 	}
 	start, f := confinedStart(t.Context(), sb, nil, startupFolders, nil, t.TempDir())
 	require.Nil(t, f)
@@ -252,6 +253,7 @@ func TestConfinedLeavesOutAGrantTheStoredCheckRefuses(t *testing.T) {
 	assert.NotContains(t, read, link)
 	assert.NotContains(t, read, filepath.Join(never, "keys"))
 	assert.NotContains(t, read, filepath.Join(base, "gone"))
+	assert.NotContains(t, read, sandbox.HomesParent())
 }
 
 // Grants that cannot be read are no start, as a run's are.

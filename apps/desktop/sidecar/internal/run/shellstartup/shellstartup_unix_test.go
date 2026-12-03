@@ -27,7 +27,10 @@ import (
 )
 
 // fakeSandbox reads every path it is asked about, and leads no link anywhere.
-type fakeSandbox struct{ asked [][]string }
+type fakeSandbox struct {
+	asked      [][]string
+	holdsHomes bool
+}
 
 func (f *fakeSandbox) HomeReads(_ string, files, folders []string) ([]string, []string) {
 	f.asked = append(f.asked, files, folders)
@@ -40,6 +43,8 @@ func (f *fakeSandbox) LinkFolders(_, _ string, files, folders []string) []string
 }
 
 func (f *fakeSandbox) System(string, string) sandbox.System { return sandbox.System{} }
+
+func (f *fakeSandbox) HoldsOtherHomes(string) bool { return f.holdsHomes }
 
 // forShell is the shell's own lists, by its base name, then every shell's,
 // in the lists' order.
@@ -135,4 +140,18 @@ func TestRelocationOfKeepsAnAbsoluteFolder(t *testing.T) {
 
 	env = map[string]string{"ZDOTDIR": "/home/ana/../bo", "XDG_CONFIG_HOME": "/home/ana/cfg"}
 	assert.Equal(t, Relocation{"XDG_CONFIG_HOME": "/home/ana/cfg"}, RelocationOf(func(k string) string { return env[k] }))
+}
+
+// A home that is the homes' folder follows no relocation, since one under it
+// may be another account's: the shell's files are read where they are by
+// default, never in that account.
+func TestAHomeThatIsTheHomesFolderFollowsNoRelocation(t *testing.T) {
+	t.Parallel()
+
+	moved := Relocation{"ZDOTDIR": "/home/bo/zdot"}
+	sb := &fakeSandbox{holdsHomes: true}
+
+	assert.Contains(t, Reads(sb, "/home", "/bin/zsh", moved), "~/.zshrc")
+	assert.NotContains(t, Reads(sb, "/home", "/bin/zsh", moved), "/home/bo/zdot/.zshrc")
+	assert.Contains(t, Reads(&fakeSandbox{}, "/home", "/bin/zsh", moved), "/home/bo/zdot/.zshrc")
 }

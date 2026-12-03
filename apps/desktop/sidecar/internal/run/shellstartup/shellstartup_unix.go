@@ -76,10 +76,11 @@ func Paths(home string, r Relocation) []string {
 // Reads is what the login shell at shell reads as it starts, beside System:
 // the paths for its base name, then every shell's, under home or where r
 // moves them, files before folders, each that sb.HomeReads lets a policy
-// read. A relocation outside home opens nothing there. A run's policy other
-// than the login shell's never holds them.
+// read. A relocation outside home opens nothing there, and a home that holds
+// the homes' folder follows none, since a relocation under it may be another
+// account's. A run's policy other than the login shell's never holds them.
 func Reads(sb Sandbox, home, shell string, r Relocation) []string {
-	files, folders := forShell(lists(), home, shell, r)
+	files, folders := forShell(lists(), home, shell, followed(sb, home, r))
 	files, folders = sb.HomeReads(home, files, folders)
 	return slices.Concat(files, folders)
 }
@@ -88,8 +89,16 @@ func Reads(sb Sandbox, home, shell string, r Relocation) []string {
 // link leads into, as sb.LinkFolders finds it: what Settings suggests a read
 // grant for.
 func LinkFolders(sb Sandbox, home, shell string, r Relocation) []string {
-	files, folders := forShell(lists(), home, shell, r)
+	files, folders := forShell(lists(), home, shell, followed(sb, home, r))
 	return sb.LinkFolders(home, shell, files, folders)
+}
+
+// followed is r, or none for a home that holds the homes' folder.
+func followed(sb Sandbox, home string, r Relocation) Relocation {
+	if sb.HoldsOtherHomes(home) {
+		return nil
+	}
+	return r
 }
 
 // forShell is the files and folders of each of ls for shell's base name, then
