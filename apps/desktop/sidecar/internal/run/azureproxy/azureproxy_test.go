@@ -567,15 +567,22 @@ func TestARefusalAndAFullGrantAre403(t *testing.T) {
 	release()
 
 	// One change waits on the user and eight wait for it; the tenth finds
-	// Decide's queue full, and is the only one answered.
+	// Decide's queue full, and is the only one answered. The first is asked
+	// before the rest are sent, since it holds a place in the queue until it
+	// takes the lock.
 	queued := make(chan *httptest.ResponseRecorder, 10)
-	for range 10 {
-		go func() { queued <- serve(h.handler, h.request(http.MethodPut, compute+"?api-version=1", "{}")) }()
+	change := func() { queued <- serve(h.handler, h.request(http.MethodPut, compute+"?api-version=1", "{}")) }
+	go change()
+	testutil.Recv(t, h.asker.asked, "the change waiting on the user")
+	for range 9 {
+		go change()
 	}
 	w = testutil.Recv(t, queued, "the change past the queue")
 	assert.Equal(t, http.StatusForbidden, w.Code)
 	assert.Contains(t, refusal(t, w), "waiting on the user")
-	for range 9 {
+	h.asker.answers <- false
+	testutil.Recv(t, queued, "the change waiting on the user, denied")
+	for range 8 {
 		testutil.Recv(t, h.asker.asked, "a queued change")
 		h.asker.answers <- false
 		testutil.Recv(t, queued, "a denied change")
