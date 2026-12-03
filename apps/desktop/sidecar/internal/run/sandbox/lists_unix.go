@@ -46,10 +46,65 @@ func notAbove(home string, paths []string) []string {
 	return slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return realpath.Under(home, p) })
 }
 
-// NoWrite is the NoWrite lists with ~/ under home: what something outside
-// the sandbox runs, which no folder grant may write.
+// NoWrite is the NoWrite lists and every Startup path, with ~/ under home:
+// what something outside the sandbox runs, which no folder grant may write.
 func NoWrite(home string) []string {
-	return inHome(home, slices.Concat(sharedLists.NoWrite, platformLists.NoWrite))
+	paths := slices.Concat(sharedLists.NoWrite, platformLists.NoWrite)
+	for _, l := range startupLists() {
+		paths = slices.Concat(paths, l.Files, l.Folders)
+	}
+	return inHome(home, paths)
+}
+
+// startupLists is the Startup lists of every platform and of this one.
+func startupLists() []Startup {
+	return slices.Concat(sharedLists.Startup, platformLists.Startup)
+}
+
+// Startup is what the login shell at shell reads as it starts, beside
+// System: the Startup paths for its base name, then every shell's, under
+// home, files before folders, each that is what its list names it, on no
+// fixed mount, and that no Read rule may name, and no folder that is broad
+// (broadDirs). A run's policy other than the login shell's never holds them.
+func (s *Sandbox) Startup(home, shell string) []string {
+	return slices.Concat(s.startup(home, shell))
+}
+
+// startup is Startup's files and folders apart: each a regular file or a
+// folder where it leads, so a file's place never opens a folder whole, and a
+// folder's place never opens the home or an app-data folder.
+func (s *Sandbox) startup(home, shell string) (files, folders []string) {
+	if home == "" {
+		return nil, nil
+	}
+	name := filepath.Base(shell)
+	for _, l := range startupLists() {
+		if len(l.Shells) == 0 || slices.Contains(l.Shells, name) {
+			files = append(files, l.Files...)
+			folders = append(folders, l.Folders...)
+		}
+	}
+	never := realpath.ResolveDirs(s.Never(home))
+	isFile := func(info os.FileInfo) bool { return info.Mode().IsRegular() }
+	isFolder := func(info os.FileInfo) bool { return info.IsDir() }
+	broad := broadDirs(home)
+	folders = slices.DeleteFunc(existing(inHome(home, folders), isFolder), func(p string) bool { return isBroad(p, broad) })
+	return rulesOutside(never, existing(inHome(home, files), isFile)), rulesOutside(never, folders)
+}
+
+// existing is each of paths that exists and, where it leads, is kind and on
+// no mount every run has its own of (FixedMount), which no grant may name.
+// Where it leads is the kernel's spelling, since a volume that folds case
+// opens /DEV as /dev.
+func existing(paths []string, kind func(os.FileInfo) bool) []string {
+	return slices.DeleteFunc(paths, func(p string) bool {
+		info, err := os.Stat(p)
+		if err != nil || !kind(info) {
+			return true
+		}
+		target, err := realpath.KernelPath(p)
+		return err != nil || FixedMount(target)
+	})
 }
 
 // neverPaths is the Never lists with ~/ under home.
