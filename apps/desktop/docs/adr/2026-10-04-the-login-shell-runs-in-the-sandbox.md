@@ -3,6 +3,8 @@ title: Run the login shell in the sandbox
 date: 2026-10-04
 scope: sidecar
 status: Accepted
+amended_by:
+  - [The login shell reads its startup files and read grants alone](2026-12-03-the-login-shell-reads-its-startup-files-and-read-grants-alone.md)
 ---
 
 # Run the login shell in the sandbox

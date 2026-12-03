@@ -40,6 +40,8 @@ permissions](../../../../docs/adr/2026-11-25-permissions-are-access-levels-a-bou
   check a cluster as `SetMode` does and answer a rule already held. `RuleColumns`, `ScanRules`,
   `RuleValues` and `FolderGrant*` are the encoding `agent/chat` shares.
 - `GrantFolder` upserts on the folder, keeping its id; its caller checks the folder.
+- **`StartupFolders` is what the login shell may read beyond its startup files**: each always
+  read-only grant that no write grant, always or a chat's, overlaps either way round, as files.
 
 **The `PATH` is one string, the `sandbox.path` setting** (`path.go`), written as in a shell's
 startup file, `$PATH` by default. `parsePath` splits it before expanding: each element is exactly
@@ -72,7 +74,8 @@ searched again, compared as files. `Addable` marks a shell folder left out only 
 or shared, that no typed folder covers, whose target could be typed.
 
 **A folder grant is checked against the zones** (`CheckFolder`, a `FolderRefusal`; the rules are in
-the function and `TestCheckFolderRefusesEachRule`).
+the function and `TestCheckFolderRefusesEachRule`). A `Zones` with no `HomesParent` refuses no homes' folder:
+every caller sets it to `sandbox.HomesParent()`.
 
 - **A grant is its canonical path** (`realpath.Canonical`), **and is compared with the zones and
   `PATH` as files** (`realpath.Under`, `realpath.Same`), never by text: macOS opens `/Users/ME` as
@@ -80,7 +83,8 @@ the function and `TestCheckFolderRefusesEachRule`).
 - **The service holds the zones as a snapshot** taken by each `SetShellPath`, or on first use;
   checks re-resolve its paths but never re-run the zones function. They read `PathNoWrite` for the
   `PATH`; a read that fails is an error, never a `FolderRefusal`. `SystemReads`, the groups
-  Settings draws as what every run reads, runs the zones function afresh, as a run does. Every read of the zones goes through `scanZones`,
+  Settings draws as what every run reads, runs the zones function afresh, as a run does, and in the
+  same read the launch's login shell's startup files and the link folders no startup grant holds. Every read of the zones goes through `scanZones`,
   which joins the one in flight, so a stuck mount strands one goroutine however often callers retry;
   a caller that finds it past the bound fails at once.
 - Every disk read goes through `readWithin`, bounded by `DiskTimeout`. With no sandbox every folder

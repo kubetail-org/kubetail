@@ -69,6 +69,13 @@ describe('SandboxShellImport', () => {
     expect(within(dialog).getByRole('button', { name: 'Import' })).toBeDisabled();
   });
 
+  it('says the shell reads only its startup places, and how to add a folder', () => {
+    const dialog = renderOpen();
+    expect(
+      within(dialog).getByText(/Shell startup reads only the places under Folders, Login shell/),
+    ).toBeInTheDocument();
+  });
+
   it('reads the shell only while it is open', () => {
     render(<SandboxShellImport open={false} onOpenChange={vi.fn()} onImported={vi.fn()} />);
     expect(shell.mounts).toBe(0);

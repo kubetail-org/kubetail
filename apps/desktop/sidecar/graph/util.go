@@ -749,10 +749,11 @@ func (r *Resolver) sandboxFolders(ctx context.Context, chatID apimeta.ChatID) (*
 	return out, nil
 }
 
-// sandboxReads is what every run reads, as Settings draws it, read from the
-// disk afresh; empty lists on a machine with no sandbox.
+// sandboxReads is what every run reads and what the login shell reads as it
+// starts, as Settings draws them, read from the disk afresh; empty lists on a
+// machine with no sandbox.
 func (r *Resolver) sandboxReads(ctx context.Context) (*model.SandboxReads, error) {
-	out := &model.SandboxReads{System: []string{}, Toolchains: []*model.SandboxToolchain{}, Shell: []string{}}
+	out := &model.SandboxReads{System: []string{}, Toolchains: []*model.SandboxToolchain{}, Shell: []string{}, Startup: []string{}, StartupSuggestions: []string{}}
 	if !r.SandboxState.Available {
 		return out, nil
 	}
@@ -765,6 +766,8 @@ func (r *Resolver) sandboxReads(ctx context.Context) (*model.SandboxReads, error
 		out.Toolchains = append(out.Toolchains, &model.SandboxToolchain{Name: t.Name, Folders: t.Folders, Read: append([]string{}, t.Read...)})
 	}
 	out.Shell = append(out.Shell, reads.Shell...)
+	out.Startup = append(out.Startup, reads.Startup.Files...)
+	out.StartupSuggestions = append(out.StartupSuggestions, reads.Startup.Suggestions...)
 	return out, nil
 }
 

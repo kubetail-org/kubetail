@@ -179,6 +179,44 @@ func TestTheProfileNamesWhatARunReads(t *testing.T) {
 	ruleNamed(t, text, params, readRule, r.Policy.Always.Read[0])
 }
 
+// A rule whose path is a link reads its target, and each link on the way as
+// metadata, as the volume spells it, which a lookup that follows it needs,
+// a linked folder in a target's path among them: a startup file linked
+// through a chain into the home's dotfiles loads.
+func TestAReadThroughALinkReadsTheLink(t *testing.T) {
+	// profileRun changes the package's lists, so this test stays serial.
+	s := &Sandbox{self: "/bin/sh"}
+	r, base := profileRun(t, s)
+	dotfiles := filepath.Join(base, "home", "dotfiles")
+	target := filepath.Join(dotfiles, "v2", "profile")
+	require.NoError(t, os.MkdirAll(filepath.Dir(target), 0o700))
+	require.NoError(t, os.WriteFile(target, nil, 0o600))
+	// .profile leads to current-profile, a relative link through current, a
+	// linked folder the volume stores as Current, to the target.
+	folder := filepath.Join(dotfiles, "Current")
+	require.NoError(t, os.Symlink("v2", folder))
+	current := filepath.Join(dotfiles, "current-profile")
+	require.NoError(t, os.Symlink("current/profile", current))
+	link := filepath.Join(base, "home", ".profile")
+	require.NoError(t, os.Symlink(current, link))
+	r.Policy.Files.Read = append(r.Policy.Files.Read, link)
+
+	text, args := s.profile(r, compiledRules(t, r.Policy))
+	params := paramsOf(t, args)
+
+	ruleNamed(t, text, params, readRule, target)
+	for _, l := range []string{link, current, folder} {
+		var named []string
+		for name, value := range params {
+			if value == l && strings.HasPrefix(name, "UP_") {
+				named = append(named, name)
+			}
+		}
+		require.Len(t, named, 1, l)
+		assert.Contains(t, text, fmt.Sprintf(`(allow file-read-metadata (literal (param "%s")))`, named[0]))
+	}
+}
+
 // Seatbelt checks a file's real path, so every path is resolved, but for the
 // socket, which is named both as given and as resolved.
 func TestAProfilePathIsResolved(t *testing.T) {

@@ -29,7 +29,7 @@ func TestRefreshPathNeedsAStart(t *testing.T) {
 	t.Setenv("HOME", "")
 	sb := &refusingSandbox{}
 
-	path, err := shellPathResolver(sb, nil, t.TempDir())(t.Context())
+	path, err := shellPathResolver(sb, nil, nil, t.TempDir())(t.Context())
 	require.Nil(t, path)
 	require.EqualError(t, err, "no home folder")
 	assert.Empty(t, sb.runs)

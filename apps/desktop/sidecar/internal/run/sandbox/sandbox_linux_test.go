@@ -1596,3 +1596,26 @@ func TestAClosedSandboxTriesNoRun(t *testing.T) {
 	_, err := s.try(t.Context(), time.Minute)
 	assert.ErrorIs(t, err, errClosed)
 }
+
+// A homes' folder the user can pass through but not list costs a run
+// nothing, since no run lists it, and a sibling's home stays closed even
+// where the system would let the user read it, as one made after Kubetail
+// started does.
+func TestAnUnlistableHomesFolderStartsARunThatReadsNoSibling(t *testing.T) {
+	// otherHomesIn changes the package's lists, so this test stays serial.
+	s := confining(t)
+	parent := realpath.Resolved(t.TempDir())
+	d := mkdirs(t, parent, "ana", "bo")
+	secret := filepath.Join(d[1], "secret")
+	require.NoError(t, os.WriteFile(secret, []byte("leaked\n"), 0o644))
+	require.NoError(t, os.Chmod(parent, 0o311))
+	t.Cleanup(func() { _ = os.Chmod(parent, 0o700) })
+	otherHomesIn(t, parent)
+	r := shRun(t, "cat '"+secret+"' 2>/dev/null; echo started")
+	r.home = d[0]
+
+	code, out := run(t, s, r)
+
+	assert.Equal(t, 0, code, out)
+	assert.Equal(t, "started\n", out)
+}

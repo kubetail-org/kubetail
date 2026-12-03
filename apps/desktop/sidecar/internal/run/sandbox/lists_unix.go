@@ -27,13 +27,13 @@ import (
 )
 
 // Never is the paths no run on this machine can read, whatever its policy
-// grants: the Never lists with ~/ under home, /root, the other users' homes
-// and, on Linux, the rootless container sockets. The homes and the sockets
-// are read at call time, and listing a folder can hang on a network mount, so
-// the caller bounds it. A path on or above home, compared canonical, is left
-// out, so a home of /root does not deny itself.
+// grants: the Never lists with ~/ under home, /root and, on Linux, the
+// rootless container sockets. A path on or above home, compared canonical,
+// is left out, so a home of /root does not deny itself. Other users' homes
+// are not listed: no location System or Startup finds reaches one
+// (reachesOtherHomes), and no grant holds the homes' folder.
 func (s *Sandbox) Never(home string) []string {
-	paths := slices.Concat(neverPaths(home), []string{"/root"}, otherHomes(home), runtimeNever())
+	paths := slices.Concat(neverPaths(home), []string{"/root"}, runtimeNever())
 	if home == "" {
 		return paths
 	}
@@ -46,10 +46,117 @@ func notAbove(home string, paths []string) []string {
 	return slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return realpath.Under(home, p) })
 }
 
-// NoWrite is the NoWrite lists with ~/ under home: what something outside
-// the sandbox runs, which no folder grant may write.
-func NoWrite(home string) []string {
-	return inHome(home, slices.Concat(sharedLists.NoWrite, platformLists.NoWrite))
+// NoWrite is the NoWrite lists and every Startup path, where each shell
+// reads it by default and where r moves it, with ~/ under home: what
+// something outside the sandbox runs, which no folder grant may write.
+func NoWrite(home string, r Relocation) []string {
+	paths := slices.Concat(sharedLists.NoWrite, platformLists.NoWrite)
+	for _, l := range startupLists() {
+		paths = slices.Concat(paths, l.files(nil), l.folders(nil))
+		if r[l.Var] != "" {
+			paths = slices.Concat(paths, l.files(r), l.folders(r))
+		}
+	}
+	return inHome(home, paths)
+}
+
+// HomesParent is the folder the users' homes sit in.
+func HomesParent() string { return homesParent }
+
+// HoldsOtherHomes reports whether home is the folder the users' homes sit
+// in, or holds it, so that reading home whole would read every account's.
+func (s *Sandbox) HoldsOtherHomes(home string) bool {
+	return realpath.Under(homesParent, home)
+}
+
+// startupLists is the Startup lists of every platform and of this one.
+func startupLists() []Startup {
+	return slices.Concat(sharedLists.Startup, platformLists.Startup)
+}
+
+// Startup is what the login shell at shell reads as it starts, beside
+// System: the Startup paths for its base name, then every shell's, under
+// home or where r moves them, files before folders, each that is what its
+// list names it, on no fixed mount, that no Read rule may name and that
+// reaches no other user's home, and no folder that is broad (broadDirs). A
+// relocation outside home opens nothing there, and a home that holds the
+// homes' folder follows none, since a relocation under it may be another
+// account's. A run's policy other than the login shell's never holds them.
+func (s *Sandbox) Startup(home, shell string, r Relocation) []string {
+	return slices.Concat(s.startup(home, shell, r))
+}
+
+// startup is Startup's files and folders apart: each a regular file or a
+// folder where it leads, so a file's place never opens a folder whole, and a
+// folder's place never opens the home or an app-data folder.
+func (s *Sandbox) startup(home, shell string, r Relocation) (files, folders []string) {
+	if home == "" {
+		return nil, nil
+	}
+	if s.HoldsOtherHomes(home) {
+		r = nil
+	}
+	name := filepath.Base(shell)
+	for _, l := range startupLists() {
+		if len(l.Shells) > 0 && !slices.Contains(l.Shells, name) {
+			continue
+		}
+		if root := r[l.Var]; root != "" && !realpath.Under(root, home) {
+			continue
+		}
+		files = append(files, l.files(r)...)
+		folders = append(folders, l.folders(r)...)
+	}
+	never := realpath.ResolveDirs(s.Never(home))
+	isFile := func(info os.FileInfo) bool { return info.Mode().IsRegular() }
+	isFolder := func(info os.FileInfo) bool { return info.IsDir() }
+	keep := func(paths []string, kind func(os.FileInfo) bool) []string {
+		found := slices.DeleteFunc(existing(inHome(home, paths), kind), func(p string) bool { return reachesOtherHomes(home, p) })
+		return rulesOutside(never, found)
+	}
+	broad := broadDirs(home)
+	folders = slices.DeleteFunc(keep(folders, isFolder), func(p string) bool { return isBroad(p, broad) })
+	return keep(files, isFile), folders
+}
+
+// existing is each of paths that exists and, where it leads, is kind and on
+// no mount every run has its own of (FixedMount), which no grant may name.
+// Where it leads is the kernel's spelling, since a volume that folds case
+// opens /DEV as /dev.
+func existing(paths []string, kind func(os.FileInfo) bool) []string {
+	return slices.DeleteFunc(paths, func(p string) bool {
+		info, err := os.Stat(p)
+		if err != nil || !kind(info) {
+			return true
+		}
+		target, err := realpath.KernelPath(p)
+		return err != nil || FixedMount(target)
+	})
+}
+
+// StartupLinkFolders is the folder each Startup file that is a link leads
+// into, once each, but for a target another Startup path or System reads
+// already: what a read grant would add beside the one file the link opens. A
+// linked Startup folder is read whole already, so it adds none.
+func (s *Sandbox) StartupLinkFolders(home, shell string, r Relocation) []string {
+	files, folders := s.startup(home, shell, r)
+	var targets []string
+	for _, p := range slices.Concat(files, folders) {
+		targets = append(targets, realpath.Resolved(p))
+	}
+	system := realpath.ResolveDirs(s.System(home, shell).Files.Read)
+	var out []string
+	for i, target := range targets[:len(files)] {
+		if target == filepath.Clean(files[i]) || system.Holds(target) {
+			continue
+		}
+		others := slices.Delete(slices.Clone(targets), i, i+1)
+		dir := filepath.Dir(target)
+		if !realpath.UnderAny(target, others) && !slices.ContainsFunc(out, func(o string) bool { return realpath.Same(o, dir) }) {
+			out = append(out, dir)
+		}
+	}
+	return out
 }
 
 // neverPaths is the Never lists with ~/ under home.
@@ -73,41 +180,72 @@ func inHome(home string, paths []string) []string {
 	return out
 }
 
-// otherHomes is each entry of homesParent but notHomes and any on or above
-// home (notAbove), so a home nested in an entry keeps that entry. A parent
-// that cannot be listed adds nothing.
-func otherHomes(home string) []string {
-	entries, err := os.ReadDir(homesParent)
-	if err != nil { // coverage:ignore homesParent, /home or /Users, exists on every system Kubetail supports
-		return nil
+// reachesOtherHomes reports whether p, a location Kubetail found rather than
+// one the user granted, reaches past the user's home at its resolved path: it
+// holds the homes' folder, or lies under it outside home and homesTools
+// (toolPrefixHolds). A path that passes through a link in the homes' folder
+// outside home reaches past it wherever it leads (linkedInOtherHomes). A
+// home that holds the homes'
+// folder qualifies p only when no link on p's way below home leads elsewhere,
+// so sharing that folder qualifies nothing.
+func reachesOtherHomes(home, p string) bool {
+	target := realpath.Resolved(p)
+	switch {
+	case realpath.Under(homesParent, target):
+		return true
+	case linkedInOtherHomes(home, p):
+		return true
+	case !realpath.Under(target, homesParent) || slices.ContainsFunc(homesTools, func(t string) bool { return toolPrefixHolds(t, target) }):
+		return false
+	case home == "" || !realpath.Under(target, home):
+		return true
+	case !realpath.Under(homesParent, home):
+		return false
 	}
-	var homes []string
-	for _, e := range entries {
-		if !slices.Contains(notHomes, e.Name()) {
-			homes = append(homes, filepath.Join(homesParent, e.Name()))
-		}
+	rel, err := filepath.Rel(home, p)
+	return err != nil || !filepath.IsLocal(rel) || target != filepath.Join(realpath.Resolved(home), rel)
+}
+
+// linkedInOtherHomes reports whether a link on p's way (realpath.Followed)
+// sits in the homes' folder outside home, compared as files, since whoever
+// owns that part of the folder points the link. A path Followed cannot walk,
+// such as a link to nothing, qualifies too.
+func linkedInOtherHomes(home, p string) bool {
+	_, links, err := realpath.Followed(p)
+	if err != nil {
+		return true
 	}
-	if home == "" {
-		return homes
-	}
-	return notAbove(home, homes)
+	return slices.ContainsFunc(links, func(l realpath.Link) bool {
+		return realpath.Under(l.Parent, homesParent) && (home == "" || !realpath.Under(l.Parent, home))
+	})
+}
+
+// toolPrefixHolds reports whether prefix, a homesTools entry, holds target,
+// a resolved path. A prefix that is a link, or lies through one, holds
+// nothing, since it could lead into a home.
+func toolPrefixHolds(prefix, target string) bool {
+	return realpath.Resolved(prefix) == prefix && realpath.Under(target, prefix)
 }
 
 // System is what every sandboxed run on this machine starts from, from one
 // look at home. It reads the System folders, this executable at its resolved
 // path, each Toolchain folder that exists and is not broad (broadDirs) and
 // shell's folders (shellReads), and denies Homebrew's var and the Closed
-// folders. It holds no Read on or inside a path Never lists, and none over a
-// fixed mount. Its Reads are what a run's policy enforces of them (enforced).
+// folders. It holds no Read on or inside a path Never lists, none that
+// reaches another user's home (reachesOtherHomes) and none over a fixed
+// mount. Its Reads are what a run's policy enforces of them (enforced).
 // A location's Env is set when its first folder exists.
 func (s *Sandbox) System(home, shell string) System {
 	var sys System
 	never := realpath.ResolveDirs(s.Never(home))
 	// readable is paths less each no Read rule may name.
 	readable := func(paths []string) []string {
-		return rulesOutside(never, slices.DeleteFunc(slices.Clone(paths), overFixedMount))
+		return rulesOutside(never, slices.DeleteFunc(slices.Clone(paths), func(p string) bool {
+			return overFixedMount(p) || reachesOtherHomes(home, p)
+		}))
 	}
-	sys.Reads.System = readable(append(systemFolders(), realpath.Resolved(s.self)))
+	// This executable is read wherever it is installed: no run starts without it.
+	sys.Reads.System = append(readable(systemFolders()), rulesOutside(never, []string{realpath.Resolved(s.self)})...)
 	broad := broadDirs(home)
 	if home != "" {
 		present := func(p string) bool {

@@ -45,7 +45,7 @@ function guardedByMacOS(path: string, home: string | undefined): boolean {
 }
 
 export function SandboxFolderGroups({ path }: { path: SandboxPath }) {
-  const { always, never, closed, wide, revoking, revokeError, grant, revoke } = useSandboxFolders();
+  const { always, never, closed, wide, granting, revoking, revokeError, grant, revoke } = useSandboxFolders();
   // A watch apart, so a stalled mount that fails it leaves the grants drawn.
   const reads = useSandboxReads();
   const [adding, setAdding] = useState(false);
@@ -56,6 +56,7 @@ export function SandboxFolderGroups({ path }: { path: SandboxPath }) {
   const toolchainFolders = reads?.toolchains.flatMap(({ name, folders, read }) =>
     folders.map((dir) => ({ name, dir, isRead: read.includes(dir) })),
   );
+  const loginCount = reads && reads.startup.length + reads.startupSuggestions.length;
 
   return (
     <Group
@@ -113,6 +114,30 @@ export function SandboxFolderGroups({ path }: { path: SandboxPath }) {
             <FolderRow key={dir} dir={dir} />
           ))}
         </FolderGroup>
+        <FolderGroup
+          label="Login shell"
+          count={loginCount}
+          readOnly
+          note="Shell startup reads only these places, and the read-only folders under Custom that no read-and-write folder overlaps. If your startup files load scripts from another folder, add it read-only for Always, then refresh PATH."
+        >
+          {reads?.startup.map((dir) => (
+            <FolderRow key={dir} dir={dir} />
+          ))}
+          {reads?.startupSuggestions.map((dir) => (
+            <FolderRow
+              key={dir}
+              dir={dir}
+              muted
+              control={
+                <Button size="sm" variant="outline" disabled={granting} onClick={() => grant(dir, false, 'Always')}>
+                  Add
+                </Button>
+              }
+            >
+              <p className="text-muted-foreground">a startup file links here; only that file is read</p>
+            </FolderRow>
+          ))}
+        </FolderGroup>
         <FolderGroup label="System" count={reads?.system.length} readOnly defaultOpen={false}>
           {reads?.system.map((dir) => (
             <FolderRow key={dir} dir={dir} />
@@ -128,9 +153,10 @@ function ClosedFolders({ never, closed }: { never: string[] | undefined; closed:
     <InfoPopover label="Closed folders">
       <p>These stay closed even when you grant a folder above them, like your home.</p>
       <PathList label="Never, not even a folder inside" paths={never ?? []}>
-        Also other users&apos; homes and Kubetail&apos;s own data.
+        Also Kubetail&apos;s own data.
       </PathList>
       <PathList label="Only a folder inside can be granted" paths={closed ?? []} />
+      <p>No folder that holds other users&apos; homes can be granted; a folder inside one can.</p>
     </InfoPopover>
   );
 }
@@ -156,6 +182,7 @@ function FolderGroup({
   count,
   readOnly = false,
   defaultOpen = true,
+  note,
   footer,
   children,
 }: {
@@ -164,6 +191,8 @@ function FolderGroup({
   count: number | undefined;
   readOnly?: boolean;
   defaultOpen?: boolean;
+  /** What the group's folders are for, above them. */
+  note?: string;
   footer?: string | null;
   children: ReactNode;
 }) {
@@ -177,6 +206,7 @@ function FolderGroup({
         {readOnly && <span>Read only</span>}
       </div>
       <Collapsible.Panel>
+        {note && <p className="border-t px-4 py-2 text-xs text-muted-foreground">{note}</p>}
         <ul className="divide-y border-t">{children}</ul>
         {footer && <p className="border-t px-4 py-2 text-xs text-destructive">{footer}</p>}
       </Collapsible.Panel>
