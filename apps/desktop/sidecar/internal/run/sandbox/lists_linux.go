@@ -33,6 +33,9 @@ var platformLists = Lists{
 		"~/.local/share/keyrings", "~/.config/google-chrome", "~/.config/chromium", "~/.mozilla",
 	},
 	// The user's services, their environment, and the desktop's autostart.
+	Startup: []Startup{{Shells: []string{"nu"}, Files: []string{
+		"~/.config/nushell/env.nu", "~/.config/nushell/config.nu", "~/.config/nushell/login.nu",
+	}, Folders: []string{"~/.config/nushell/autoload", "~/.config/nushell/vendor/autoload"}}},
 	NoWrite: []string{"~/.config/systemd", "~/.local/share/systemd/user", "~/.config/environment.d", "~/.config/autostart"},
 }
 

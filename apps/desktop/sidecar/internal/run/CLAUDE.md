@@ -78,7 +78,8 @@ environment](../../../docs/security/2026-10-02-the-sandboxs-own-environment.md).
 
 **The zones are Kubetail's lists** (`lists*.go`); `NoWrite` is the home, which a read grant may name
 and a read-write one may not. **Adding a location is a security change**: every run reads it. The
-zones open no `PATH` entry. `Sandbox.System` never reads a broad folder (`/`, the home, an app-data
+zones open no `PATH` entry. **`Startup` is the login shell's alone**, never `System`'s, and each of
+its paths is `NoWrite`. `Sandbox.System` never reads a broad folder (`/`, the home, an app-data
 folder) through a link or the shell's location. **`System.Reads` is its Read rules in the groups
 Settings draws**, built in the same pass, never from a second list, less what compiling drops
 (`enforced`); `Files` keeps those, since the grant checks cache it. Whoever drops Kubetail's

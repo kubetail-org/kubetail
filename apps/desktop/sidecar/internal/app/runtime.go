@@ -152,18 +152,6 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 	if sb != nil {
 		boxer = sb
 	}
-	// Before anything that reads the environment: on macOS the login shell's
-	// sets it process-wide, credential plugins resolve against it, and net/http
-	// and WebFetch read the proxy variables from it. The keys it answers reach
-	// the catalog alone.
-	login := launch{path: cfg.launchPath}
-	if cfg.RunLoginShell {
-		login = launchShell(ctx, boxer, p.Bash.DeniedDirs, p.Bash.TmpDir)
-		cfg.LLMKeys = withShellKeys(cfg.LLMKeys, login.keys)
-	}
-	cfg.googleProject, cfg.vertexBaseURL = findGoogleProject(cfg.Getenv)
-	cfg.LLMBaseURLs = withOllamaHost(cfg.LLMBaseURLs, cfg.Getenv)
-
 	// The app owns app.db and hands it to every service that writes or watches it.
 	// It closes after every service over it.
 	db, err := appdb.Open(p.AppDBFile, appdb.DefaultSweepInterval)
@@ -188,6 +176,19 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 		return fail(err)
 	}
 	rt.add("settings", lifecycle.CloseFunc(settingsStore.Close))
+
+	// Before anything that reads the environment, which app.db and the
+	// settings do not: on macOS the login shell's sets it process-wide,
+	// credential plugins resolve against it, and net/http and WebFetch read
+	// the proxy variables from it. The keys it answers reach the catalog
+	// alone.
+	login := launch{path: cfg.launchPath}
+	if cfg.RunLoginShell {
+		login = launchShell(ctx, boxer, p.Bash.DeniedDirs, p.Bash.TmpDir)
+		cfg.LLMKeys = withShellKeys(cfg.LLMKeys, login.keys)
+	}
+	cfg.googleProject, cfg.vertexBaseURL = findGoogleProject(cfg.Getenv)
+	cfg.LLMBaseURLs = withOllamaHost(cfg.LLMBaseURLs, cfg.Getenv)
 
 	// Shared cross-subsystem poke bus (wall-clock gap detector + host pokes via
 	// gRPC PokeService); see docs/adr/2026-08-09-poke-resync-fanout.md.
