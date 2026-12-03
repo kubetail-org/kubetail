@@ -52,6 +52,12 @@ func NoWrite(home string) []string {
 	return inHome(home, slices.Concat(sharedLists.NoWrite, platformLists.NoWrite))
 }
 
+// HoldsOtherHomes reports whether home is the folder the users' homes sit
+// in, or holds it, so that reading home whole would read every account's.
+func (s *Sandbox) HoldsOtherHomes(home string) bool {
+	return realpath.Under(homesParent, home)
+}
+
 // HomeReads is each of files and folders, with ~/ under home, that a run's
 // policy may read: each a regular file or a folder where it leads, so a
 // file's place never opens a folder whole and a folder's place never opens

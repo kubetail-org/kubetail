@@ -97,6 +97,8 @@ type fakeCommander struct {
 	system  sandbox.System
 	startup []string
 	shells  []string // the shell each System was asked for
+
+	holdsHomes bool
 }
 
 func (f *fakeCommander) System(_, shell string) sandbox.System {
@@ -109,6 +111,10 @@ func (f *fakeCommander) HomeReads(string, []string, []string) ([]string, []strin
 }
 
 func (f *fakeCommander) LinkFolders(string, string, []string, []string) []string { return nil }
+
+func (f *fakeCommander) HoldsOtherHomes(string) bool { return f.holdsHomes }
+
+func (f *fakeCommander) Never(string) []string { return nil }
 
 func (f *fakeCommander) Command(ctx context.Context, r sandbox.Run) (*exec.Cmd, error) {
 	f.runs = append(f.runs, r)
@@ -144,6 +150,37 @@ func (s *stallingCommander) Never(string) []string {
 	close(s.started)
 	<-s.release
 	return nil
+}
+
+// stallingSystem is a fakeCommander whose System blocks until release.
+type stallingSystem struct {
+	fakeCommander
+	started, release chan struct{}
+}
+
+func (s *stallingSystem) System(string, string) sandbox.System {
+	close(s.started)
+	<-s.release
+	return sandbox.System{}
+}
+
+// Reads not built before the deadline are a timeout.
+func TestStartupReadsPastTheDeadlineAreATimeout(t *testing.T) {
+	t.Parallel()
+
+	sb := &stallingSystem{started: make(chan struct{}), release: make(chan struct{})}
+	t.Cleanup(func() { close(sb.release) })
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	answered := make(chan error, 1)
+	go func() {
+		_, err := startupReads(sb, "/home/ana", nil, nil, nil)(ctx, "/bin/sh")
+		answered <- err
+	}()
+	// The deadline passes while System is stalled, which it stays until cleanup.
+	testutil.Wait(t, sb.started, "System's read")
+	cancel()
+	require.ErrorIs(t, testutil.Recv(t, answered, "the reads' answer while System is stalled"), errReadsTimeout)
 }
 
 // The start shuts the denied-always list and Kubetail's directories.
@@ -414,10 +451,24 @@ func (f fixture) profile(t *testing.T, script string) {
 	f.write(t, "home/.profile", script)
 }
 
+// everything is the reads of the whole machine.
+func everything(context.Context, string) (sandbox.FilePolicy, error) {
+	return sandbox.FilePolicy{Read: []string{"/"}}, nil
+}
+
 // start is startIn over sb reading everything but deny, with the fixture's
 // directories.
 func (f fixture) start(sb commander, deny []string) startFunc {
 	return startIn(sb, everything, deny, f.kubetail, f.tmpDir)
+}
+
+// snapshot is snapshotStart over sb with grants and the fixture's
+// directories.
+func (f fixture) snapshot(t *testing.T, sb Sandboxer, grants ...string) startFunc {
+	t.Helper()
+	start, flt := snapshotStart(t.Context(), sb, f.kubetail, func(context.Context) ([]string, error) { return grants, nil }, f.tmpDir)
+	require.Nil(t, flt)
+	return start
 }
 
 // confined is confinedStart over sb with grants and the fixture's
@@ -521,16 +572,64 @@ func TestAHomeWithNoStartupFileStillResolves(t *testing.T) {
 	assert.NotEmpty(t, resolvedPath(t, f.confined(t, sb)))
 }
 
-// The snapshot's shell reads the whole home, the denied-always list included.
+// The snapshot's shell reads the whole home, the denied-always list included,
+// and a granted folder, but nothing else beside them.
 func TestTheSnapshotsShellReadsTheHome(t *testing.T) {
 	sb := confining(t)
 	f := newFixture(t)
 	key := f.write(t, "home/.ssh/id_ed25519", "key")
+	granted := f.write(t, "scripts/env.sh", "granted")
+	beside := f.write(t, "beside", "beside")
 	f.profile(t, "")
 
-	out := launchOutput(t, f.start(sb, nil), []string{"HOME=" + f.home}, "cat '"+key+"'")
+	out := launchOutput(t, f.snapshot(t, sb, filepath.Dir(granted)), []string{"HOME=" + f.home},
+		"cat '"+key+"' '"+granted+"' '"+beside+"' 2>/dev/null")
 
-	assert.Equal(t, "key", out)
+	assert.Equal(t, "keygranted", out)
+}
+
+// The snapshot reads what the launch reads and the home, and denies nothing
+// more; a home that holds other users' homes it leaves to its startup files.
+func TestTheSnapshotReadsTheHomeUnlessItHoldsOtherHomes(t *testing.T) {
+	home, scripts := t.TempDir(), testutil.GrantableDir(t)
+	// It sets HOME, process state, so it stays serial.
+	t.Setenv("HOME", home)
+	for _, holds := range []bool{false, true} {
+		sb := &fakeCommander{
+			err:        errors.New("refused"),
+			system:     sandbox.System{Files: sandbox.FilePolicy{Read: []string{"/usr"}, Deny: []string{"/usr/var"}}},
+			startup:    []string{filepath.Join(home, ".zshrc")},
+			holdsHomes: holds,
+		}
+		startupFolders := func(context.Context) ([]string, error) { return []string{scripts}, nil }
+		start, f := snapshotStart(t.Context(), sb, nil, startupFolders, t.TempDir())
+		require.Nil(t, f)
+
+		_, _, err := start(t.Context(), "/bin/zsh", nil, nil)
+		require.Error(t, err)
+		p := sb.runs[0].Policy
+		assert.Empty(t, p.Always.Deny)
+		assert.Equal(t, []string{"/usr/var"}, p.Files.Deny)
+		read := []string{"/usr", filepath.Join(home, ".zshrc"), scripts}
+		if !holds {
+			read = append(read, home)
+		}
+		assert.Equal(t, read, p.Files.Read[:len(read)], "holds other homes: %v", holds)
+		assert.NotContains(t, p.Files.Read, "/")
+	}
+
+	_, f := snapshotStart(t.Context(), &fakeCommander{}, nil, func(context.Context) ([]string, error) { return nil, errors.New("locked") }, t.TempDir())
+	require.Equal(t, fault(ReasonGrantsUnread), f)
+
+	// With no home it reads what every run reads and the startup files alone.
+	t.Setenv("HOME", "")
+	sb := &fakeCommander{err: errors.New("refused"), startup: []string{"/etc/zshrc"}}
+	start, f := snapshotStart(t.Context(), sb, nil, nil, t.TempDir())
+	require.Nil(t, f)
+	_, _, err := start(t.Context(), "/bin/zsh", nil, nil)
+	require.Error(t, err)
+	assert.Equal(t, "/etc/zshrc", sb.runs[0].Policy.Files.Read[0])
+	assert.NotContains(t, sb.runs[0].Policy.Files.Read, home)
 }
 
 // What the sandbox refuses to pass is dropped from the shell's environment,

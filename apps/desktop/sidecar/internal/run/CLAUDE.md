@@ -16,7 +16,7 @@ account record's (`accountShell`), never `$SHELL`. The environment is scrubbed a
 through it too. Each asks for an answer, never a command.
 **`shellexec/sandboxed.go`** builds the policy (`startIn`), and a failed start is a `Fault`, so the
 shell never runs unconfined where a sandbox exists. A run whose answer leaves the sandbox
-(`confinedStart`) reads `System`, `shellstartup.Reads` and the grants
+(`confinedStart`) reads `System`, the shell's startup paths (`shellstartup`) and the grants
 `foldergrants.StartupFolders` names, read at each run, never `/`, and shuts the denied-always list:
 no home, a list not built in time or grants not read starts none. `ZDOTDIR` and `XDG_CONFIG_HOME`
 pass only as `shellstartup.RelocationOf` keeps them, so the shell looks where the sandbox opened. Only

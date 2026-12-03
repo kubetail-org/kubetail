@@ -124,6 +124,7 @@ type sandboxer interface {
 	NeedsResolver() bool
 	shellstartup.Sandbox
 	Never(home string) []string
+	HoldsOtherHomes(home string) bool
 	Confines() bool
 	Port() (port int, listener *os.File, err error)
 	CountedProcesses(internet bool) (int, error)
@@ -165,6 +166,9 @@ type Tool struct {
 	// pathList is the user's PATH setting expanded, read once at a sandboxed
 	// run's start; nil for none.
 	pathList func(context.Context) (settings.RunPath, error)
+	// startupFolders is the folders granted the login shell, which the
+	// snapshot reads as it starts; nil for none.
+	startupFolders func(context.Context) ([]string, error)
 	// userEnv is the user's variables; nil for none. A sandboxed run reads
 	// them at its start, a command outside the sandbox at its approval.
 	userEnv UserEnv
@@ -246,18 +250,20 @@ type Paths struct {
 // not told it. boxer is the machine's sandbox, nil for none, and clusterSvc the cluster
 // service, which a sandboxed run reads the chat's cluster through. pathList is the
 // user's PATH setting expanded, which a sandboxed run reads at its start, since
-// a save or a read of the shell changes it while the tool lives; nil for none. userEnv is the user's variables; nil for none.
-func New(paths Paths, runs rundir.Paths, hostPID int, boxer *sandbox.Sandbox, clusterSvc cluster.Service, pathList func(context.Context) (settings.RunPath, error), userEnv UserEnv, cloud Cloud) (t *Tool, ok bool) {
+// a save or a read of the shell changes it while the tool lives; nil for none.
+// startupFolders is the folders granted the login shell, which the snapshot
+// reads; nil for none. userEnv is the user's variables; nil for none.
+func New(paths Paths, runs rundir.Paths, hostPID int, boxer *sandbox.Sandbox, clusterSvc cluster.Service, pathList func(context.Context) (settings.RunPath, error), startupFolders func(context.Context) ([]string, error), userEnv UserEnv, cloud Cloud) (t *Tool, ok bool) {
 	shell, kind, found := findShell()
 	if !found {
 		return nil, false
 	}
-	return newTool(shell, kind, paths, runs, hostPID, boxer, clusterSvc, pathList, userEnv, cloud)
+	return newTool(shell, kind, paths, runs, hostPID, boxer, clusterSvc, pathList, startupFolders, userEnv, cloud)
 }
 
 // newTool is New over a shell already found, so a test can name one without
 // setting $SHELL on the process.
-func newTool(shell, kind string, paths Paths, runs rundir.Paths, hostPID int, boxer *sandbox.Sandbox, clusterSvc cluster.Service, pathList func(context.Context) (settings.RunPath, error), userEnv UserEnv, cloud Cloud) (t *Tool, ok bool) {
+func newTool(shell, kind string, paths Paths, runs rundir.Paths, hostPID int, boxer *sandbox.Sandbox, clusterSvc cluster.Service, pathList func(context.Context) (settings.RunPath, error), startupFolders func(context.Context) ([]string, error), userEnv UserEnv, cloud Cloud) (t *Tool, ok bool) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, false
@@ -272,20 +278,21 @@ func newTool(shell, kind string, paths Paths, runs rundir.Paths, hostPID int, bo
 	}
 	t = &Tool{
 		shell: shell, kind: kind, home: home, scripts: scripts, platform: runtime.GOOS,
-		env:         kubetailEnv(hostPID),
-		clusterSvc:  clusterSvc,
-		cloud:       cloud,
-		runsDir:     runs.RunsDir,
-		tmpDir:      runs.TmpDir,
-		kubectlDir:  paths.KubectlDir,
-		denied:      paths.DeniedDirs,
-		links:       paths.Links,
-		pathList:    pathList,
-		userEnv:     userEnv,
-		snapTimeout: snapshotTimeout,
-		snapLimit:   snapshotLimit,
-		probe:       newExecutableProbe(),
-		console:     newConsole(),
+		env:            kubetailEnv(hostPID),
+		clusterSvc:     clusterSvc,
+		cloud:          cloud,
+		runsDir:        runs.RunsDir,
+		tmpDir:         runs.TmpDir,
+		kubectlDir:     paths.KubectlDir,
+		denied:         paths.DeniedDirs,
+		links:          paths.Links,
+		pathList:       pathList,
+		startupFolders: startupFolders,
+		userEnv:        userEnv,
+		snapTimeout:    snapshotTimeout,
+		snapLimit:      snapshotLimit,
+		probe:          newExecutableProbe(),
+		console:        newConsole(),
 	}
 	// A nil pointer in an interface is not a nil interface.
 	if boxer != nil {

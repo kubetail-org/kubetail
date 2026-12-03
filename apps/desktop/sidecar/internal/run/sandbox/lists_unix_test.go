@@ -560,3 +560,17 @@ func TestALinkedHomeReadLeadsToItsFolder(t *testing.T) {
 	assert.Equal(t, []string{d[0]}, s.LinkFolders(home, "/bin/zsh", files, folders))
 	assert.Empty(t, s.LinkFolders("", "/bin/zsh", files, folders))
 }
+
+// A home that is the folder the users' homes sit in, or holds it, holds
+// other users' homes; one inside it does not.
+func TestAHomeAboveTheHomesParentHoldsOtherHomes(t *testing.T) {
+	// otherHomesIn changes the package's lists, so this test stays serial.
+	parent := realpath.Resolved(t.TempDir())
+	ana := mkdirs(t, parent, "ana")[0]
+	otherHomesIn(t, parent)
+	var s *Sandbox
+
+	assert.True(t, s.HoldsOtherHomes(parent))
+	assert.True(t, s.HoldsOtherHomes(filepath.Dir(parent)))
+	assert.False(t, s.HoldsOtherHomes(ana))
+}

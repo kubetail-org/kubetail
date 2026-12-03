@@ -62,6 +62,9 @@ func broadDirs(string) []string      { return nil }
 func (s *Sandbox) HomeReads(string, []string, []string) ([]string, []string) { return nil, nil }
 func (s *Sandbox) LinkFolders(string, string, []string, []string) []string   { return nil }
 
+// HoldsOtherHomes answers false, since no login shell runs sandboxed.
+func (s *Sandbox) HoldsOtherHomes(string) bool { return false }
+
 // NoWrite answers nothing, since no command runs sandboxed.
 func NoWrite(string) []string { return nil }
 

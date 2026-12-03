@@ -70,8 +70,8 @@ func (b *builder) readUserEnv(ctx context.Context) error {
 	if findShell == nil {
 		findShell = accountShell
 	}
-	startupFolders := func(ctx context.Context) ([]string, error) { return foldergrants.StartupFolders(ctx, b.rt.DB) }
-	b.userEnv = newSource(b.sandboxer, b.paths.Bash.DeniedDirs, startupFolders, b.paths.Runs.TmpDir, findShell)
+	b.startupFolders = func(ctx context.Context) ([]string, error) { return foldergrants.StartupFolders(ctx, b.rt.DB) }
+	b.userEnv = newSource(b.sandboxer, b.paths.Bash.DeniedDirs, b.startupFolders, b.paths.Runs.TmpDir, findShell)
 	b.startup = startupValues{path: b.cfg.userEnvPath}
 	if b.cfg.RunLoginShell {
 		b.startup = readStartupValues(ctx, b.userEnv)
@@ -107,7 +107,7 @@ func (b *builder) buildRun(context.Context) error {
 	// rt.Settings is set below, before any run reads it.
 	pathList := func(ctx context.Context) (settings.RunPath, error) { return rt.Settings.RunPath(ctx) }
 	platforms := cloudPlatformsFor(b.probed, cfg.cloudPlatforms, rt.Kubeconfig, rt.GitHub)
-	bashTool, found := bash.New(p.Bash, p.Runs, cfg.HostPID, b.sandbox, rt.Cluster, pathList, rt.EnvVars.For, bash.Cloud{Platforms: platforms, Switches: b.settingsStore.CloudPlatformSwitches})
+	bashTool, found := bash.New(p.Bash, p.Runs, cfg.HostPID, b.sandbox, rt.Cluster, pathList, b.startupFolders, rt.EnvVars.For, bash.Cloud{Platforms: platforms, Switches: b.settingsStore.CloudPlatformSwitches})
 	if found && cfg.callDeadline != nil {
 		bashTool.SetCallDeadline(cfg.callDeadline)
 	}
@@ -162,6 +162,7 @@ type sandboxer interface {
 	Command(ctx context.Context, r sandbox.Run) (*exec.Cmd, error)
 	shellstartup.Sandbox
 	Never(home string) []string
+	HoldsOtherHomes(home string) bool
 }
 
 // startupFoldersFunc reads the folders the user granted the login shell.

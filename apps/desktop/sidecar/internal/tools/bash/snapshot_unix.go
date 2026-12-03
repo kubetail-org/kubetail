@@ -89,15 +89,15 @@ pkill() {
 
 // launchDump runs the dump in the login shell, in the process's environment,
 // since a command outside the sandbox sources what it finds. On a machine with
-// a sandbox the shell runs in it, reading the whole home but Kubetail's
-// directories, since only commands that read the home themselves source what
-// it builds, and writing a TMPDIR of its own under the tool's tmp directory.
-// reason is "" when the dump arrived whole.
+// a sandbox the shell runs in it, reading what the launch's shell reads and
+// the home but Kubetail's directories, since only commands that read the home
+// themselves source what it builds, and writing a TMPDIR of its own under the
+// tool's tmp directory. reason is "" when the dump arrived whole.
 func (t *Tool) launchDump(ctx context.Context) (out []byte, reason string, code int) {
 	if t.sandboxer == nil {
 		slog.Warn("shell snapshot taken unconfined: this machine has no sandbox")
 	}
-	out, f := shellexec.New(t.sandboxer, t.denied, nil, t.tmpDir).Run(ctx, shellexec.Command{
+	out, f := shellexec.New(t.sandboxer, t.denied, t.startupFolders, t.tmpDir).Run(ctx, shellexec.Command{
 		Shell: t.shell, Args: shellexec.InteractiveLogin(dumpCommand(t.kind)),
 		// DISABLE_AUTO_UPDATE, so oh-my-zsh does not stop to ask.
 		Env:        append(os.Environ(), "DISABLE_AUTO_UPDATE=true"),

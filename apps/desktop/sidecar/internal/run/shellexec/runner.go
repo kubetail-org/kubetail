@@ -53,7 +53,8 @@ type Command struct {
 	Shell string
 	Args  []string
 	Env   []string
-	// ReadsNever opens the denied-always list to the shell. What a shell reads
+	// ReadsNever opens the denied-always list and the whole home to the
+	// shell, but a home that holds other users' homes. What a shell reads
 	// follows where its output goes: a run whose output leaves the sandbox
 	// keeps the list shut, and only one whose output reaches nothing but
 	// commands that read the home themselves opens it.
@@ -73,7 +74,10 @@ func (r *Runner) Run(ctx context.Context, c Command) ([]byte, *Fault) {
 	switch {
 	case !r.Confined():
 	case c.ReadsNever:
-		start = startIn(r.sb, everything, nil, r.kubetailDirs, r.tmpDir)
+		var f *Fault
+		if start, f = snapshotStart(ctx, r.sb, r.kubetailDirs, r.startupFolders, r.tmpDir); f != nil {
+			return nil, f
+		}
 	default:
 		var f *Fault
 		if start, f = confinedStart(ctx, r.sb, r.kubetailDirs, r.startupFolders, r.tmpDir); f != nil {

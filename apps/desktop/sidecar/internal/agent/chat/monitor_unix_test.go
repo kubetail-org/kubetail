@@ -166,7 +166,7 @@ func startSandboxRig(t *testing.T) sandboxRig {
 	tool, ok := bash.New(bash.Paths{
 		ShellDir: filepath.Join(runtime, "shell"), KubectlDir: filepath.Join(cache, "kubectl"),
 		DeniedDirs: []string{data, cache, runtime},
-	}, rundir.Paths{RunsDir: filepath.Join(runtime, "runs"), TmpDir: filepath.Join(cache, "tmp")}, 0, sb, clusterService{api: api}, defaultPath, nil, bash.Cloud{})
+	}, rundir.Paths{RunsDir: filepath.Join(runtime, "runs"), TmpDir: filepath.Join(cache, "tmp")}, 0, sb, clusterService{api: api}, defaultPath, nil, nil, bash.Cloud{})
 	if !ok {
 		t.Skip("no bash found on this machine")
 	}

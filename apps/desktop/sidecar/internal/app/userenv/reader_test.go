@@ -85,6 +85,8 @@ func (*neverCommander) HomeReads(string, []string, []string) ([]string, []string
 
 func (*neverCommander) LinkFolders(string, string, []string, []string) []string { return nil }
 
+func (*neverCommander) HoldsOtherHomes(string) bool { return false }
+
 // requireAccountPolicy requires run to shut never and kubetailDirs and to
 // write one folder under tmpDir, with no network.
 func requireAccountPolicy(t *testing.T, run sandbox.Run, never, kubetailDirs []string, tmpDir string) {

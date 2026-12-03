@@ -40,11 +40,13 @@ type commander interface {
 
 // Sandboxer is the sandbox a Runner runs its shells in: *sandbox.Sandbox, or
 // a test's fake. For a home, Never lists the denied-always paths, System what
-// every run reads and HomeReads which startup paths a policy may read.
+// every run reads and HomeReads which startup paths a policy may read;
+// HoldsOtherHomes says whether reading it whole would read other users' homes.
 type Sandboxer interface {
 	commander
 	shellstartup.Sandbox
 	Never(home string) []string
+	HoldsOtherHomes(home string) bool
 }
 
 // StartupFolders reads the folders the user granted the login shell to read
@@ -53,11 +55,6 @@ type StartupFolders func(ctx context.Context) ([]string, error)
 
 // reads is what one run of shell reads and is denied, built as it starts.
 type reads func(ctx context.Context, shell string) (sandbox.FilePolicy, error)
-
-// everything is the reads of the whole machine.
-func everything(context.Context, string) (sandbox.FilePolicy, error) {
-	return sandbox.FilePolicy{Read: []string{"/"}}, nil
-}
 
 var (
 	// errNoScratch is a TMPDIR that could not be made.
@@ -83,18 +80,57 @@ func confinedStart(ctx context.Context, sb Sandboxer, kubetailDirs []string, sta
 	if err != nil {
 		return nil, fault(ReasonTimeout)
 	}
-	var granted []string
-	if startupFolders != nil {
-		if granted, err = startupFolders(ctx); err != nil {
-			return nil, fault(ReasonGrantsUnread)
-		}
+	granted, f := readGrants(ctx, startupFolders)
+	if f != nil {
+		return nil, f
 	}
+	return startIn(sb, startupReads(sb, home, granted, deny, kubetailDirs), deny, kubetailDirs, tmpDir), nil
+}
+
+// snapshotStart is the start of the snapshot's login shell, whose answer
+// reaches only commands outside the sandbox, which read the home themselves.
+// It reads what confinedStart's shell reads and the whole home, the
+// denied-always list included. A home that holds other users' homes is not
+// read whole: there it reads what confinedStart's shell reads alone, as it
+// does with no home it can resolve. Grants it cannot read are a Fault.
+func snapshotStart(ctx context.Context, sb Sandboxer, kubetailDirs []string, startupFolders StartupFolders, tmpDir string) (startFunc, *Fault) {
+	granted, f := readGrants(ctx, startupFolders)
+	if f != nil {
+		return nil, f
+	}
+	home, f := userHome()
+	switch {
+	case f != nil:
+		return startIn(sb, startupReads(sb, "", granted, nil, kubetailDirs), nil, kubetailDirs, tmpDir), nil
+	case sb.HoldsOtherHomes(home):
+		return startIn(sb, startupReads(sb, home, granted, nil, kubetailDirs), nil, kubetailDirs, tmpDir), nil
+	}
+	return startIn(sb, startupReads(sb, home, granted, nil, kubetailDirs, home), nil, kubetailDirs, tmpDir), nil
+}
+
+// readGrants is what startupFolders reads, a Fault when it cannot.
+func readGrants(ctx context.Context, startupFolders StartupFolders) ([]string, *Fault) {
+	if startupFolders == nil {
+		return nil, nil
+	}
+	granted, err := startupFolders(ctx)
+	if err != nil {
+		return nil, fault(ReasonGrantsUnread)
+	}
+	return granted, nil
+}
+
+// startupReads is the reads of a login shell in home: what every run reads,
+// the shell's startup files, each of granted the stored grant's check passes
+// under never and Kubetail's directories, then extra. Building them past
+// ctx's end is a timeout.
+func startupReads(sb Sandboxer, home string, granted, never, kubetailDirs []string, extra ...string) reads {
 	moved := shellstartup.RelocationOf(os.Getenv)
-	reads := func(ctx context.Context, shell string) (sandbox.FilePolicy, error) {
+	return func(ctx context.Context, shell string) (sandbox.FilePolicy, error) {
 		files, err := sandbox.Bounded(ctx, func() (sandbox.FilePolicy, error) {
 			system := sb.System(home, shell).Files
-			z := foldercheck.NewBoundaries(deny, kubetailDirs, system, home, nil)
-			read := slices.Concat(system.Read, shellstartup.Reads(sb, home, shell, moved), stored(granted, z))
+			z := foldercheck.NewBoundaries(never, kubetailDirs, system, home, nil)
+			read := slices.Concat(system.Read, shellstartup.Reads(sb, home, shell, moved), stored(granted, z), extra)
 			return sandbox.FilePolicy{Read: read, Deny: system.Deny}, nil
 		})
 		if err != nil {
@@ -102,7 +138,6 @@ func confinedStart(ctx context.Context, sb Sandboxer, kubetailDirs []string, sta
 		}
 		return files, nil
 	}
-	return startIn(sb, reads, deny, kubetailDirs, tmpDir), nil
 }
 
 // stored is granted less each folder the stored grant's check refuses under

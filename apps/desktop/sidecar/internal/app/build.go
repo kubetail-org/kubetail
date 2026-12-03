@@ -35,8 +35,9 @@ type builder struct {
 	sandboxer sandboxer
 	probed    sandbox.State
 
-	userEnv userEnvSource
-	startup startupValues
+	userEnv        userEnvSource
+	startup        startupValues
+	startupFolders startupFoldersFunc
 
 	settingsStore *settings.Store
 	keyring       oskeyring.Keyring
