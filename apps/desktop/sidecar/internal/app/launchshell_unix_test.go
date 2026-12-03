@@ -84,7 +84,8 @@ func TestAKeyFromTheShellIsRedactedAndNeverInherited(t *testing.T) {
 }
 
 // The launch resolution runs in the sandbox, its output leaving it, so the
-// denied-always list is shut to it; a refused policy runs no shell.
+// denied-always list is shut to it and it reads the startup folders, not
+// the machine; a refused policy runs no shell.
 func TestTheLaunchResolutionRunsInTheSandbox(t *testing.T) {
 	t.Parallel()
 
@@ -92,11 +93,15 @@ func TestTheLaunchResolutionRunsInTheSandbox(t *testing.T) {
 	kubetailDirs := []string{t.TempDir(), t.TempDir(), t.TempDir()}
 	tmpDir := filepath.Join(kubetailDirs[1], "tmp")
 
-	got := launchShell(t.Context(), sb, kubetailDirs, tmpDir)
+	grants := func(context.Context) ([]string, error) { return []string{"/srv/scripts"}, nil }
+
+	got := launchShell(t.Context(), sb, kubetailDirs, grants, tmpDir)
 
 	require.Equal(t, launch{fault: "sandbox refused"}, got)
 	require.Len(t, sb.runs, 1)
 	p := sb.runs[0].Policy
+	require.Contains(t, p.Files.Read, "/srv/scripts")
+	require.NotContains(t, p.Files.Read, "/")
 	require.Equal(t, []string{"/never"}, p.Always.Deny)
 	require.Equal(t, kubetailDirs, p.Always.Kubetail)
 	require.Len(t, p.Always.Write, 1)
@@ -110,7 +115,7 @@ func TestTheLaunchNeedsAStart(t *testing.T) {
 	t.Setenv("HOME", "")
 	sb := &refusingSandbox{}
 
-	got := launchShell(t.Context(), sb, nil, t.TempDir())
+	got := launchShell(t.Context(), sb, nil, nil, t.TempDir())
 
 	require.Equal(t, launch{fault: "no home folder"}, got)
 	require.Empty(t, sb.runs)

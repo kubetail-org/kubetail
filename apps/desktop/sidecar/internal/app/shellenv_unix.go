@@ -27,20 +27,20 @@ import (
 // shellEnvReader is the import's read of the login shell's environment,
 // through loginshell.Confined. nil with no sandbox, where the shell would run
 // unconfined. Its error names no value (shellEnvErr).
-func shellEnvReader(sb sandboxer, kubetailDirs []string, tmpDir string) func(context.Context) (map[string]string, error) {
-	return shellEnvReaderUsing(sb, kubetailDirs, tmpDir, loginshell.Environ)
+func shellEnvReader(sb sandboxer, kubetailDirs []string, grants loginshell.Grants, tmpDir string) func(context.Context) (map[string]string, error) {
+	return shellEnvReaderUsing(sb, kubetailDirs, grants, tmpDir, loginshell.Environ)
 }
 
 // shellEnvReaderUsing is shellEnvReader reading through environ, which a test
 // gives so as not to run the account's own shell.
-func shellEnvReaderUsing(sb sandboxer, kubetailDirs []string, tmpDir string, environ func(context.Context, loginshell.Start) (map[string]string, *loginshell.Fault)) func(context.Context) (map[string]string, error) {
+func shellEnvReaderUsing(sb sandboxer, kubetailDirs []string, grants loginshell.Grants, tmpDir string, environ func(context.Context, loginshell.Start) (map[string]string, *loginshell.Fault)) func(context.Context) (map[string]string, error) {
 	if sb == nil {
 		return nil
 	}
 	return func(ctx context.Context) (map[string]string, error) {
 		ctx, cancel := context.WithTimeout(ctx, loginshell.DefaultTimeout)
 		defer cancel()
-		start, err := loginshell.Confined(ctx, sb, kubetailDirs, bash.TempDir(tmpDir))
+		start, err := loginshell.Confined(ctx, sb, kubetailDirs, grants, bash.TempDir(tmpDir))
 		if err != nil {
 			return nil, err
 		}

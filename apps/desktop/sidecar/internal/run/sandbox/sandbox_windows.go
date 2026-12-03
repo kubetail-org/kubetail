@@ -57,6 +57,9 @@ func overFixedMount(string) bool     { return false }
 func worldWritable(os.FileInfo) bool { return false }
 func broadDirs(string) []string      { return nil }
 
+// Startup answers nothing, since no login shell runs sandboxed.
+func (s *Sandbox) Startup(string, string, Relocation) []string { return nil }
+
 // NoWrite answers nothing, since no command runs sandboxed.
 func NoWrite(string, Relocation) []string { return nil }
 

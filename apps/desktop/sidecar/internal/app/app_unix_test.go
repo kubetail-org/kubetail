@@ -490,6 +490,8 @@ func (s *refusingSandbox) Never(string) []string { return s.never }
 
 func (s *refusingSandbox) System(string, string) sandbox.System { return s.system }
 
+func (s *refusingSandbox) Startup(string, string, sandbox.Relocation) []string { return nil }
+
 // Settings draws what every run reads in the groups the sandbox's System
 // built them in, never a list of its own, less what is inside Kubetail's
 // directories, which no run reads.

@@ -12,8 +12,10 @@ opener resolves `open` against it too; its `Keys` are never set on the process. 
 account record's (`accountShell`), never `$SHELL`. The environment is scrubbed and `PATH` starts at
 `DefaultPath`. **`sandboxed.go`** holds its whole sandbox policy: `In` builds it, and a failed start is a
 `Fault`, so it never runs unconfined where a sandbox exists. **`Confined`** is the Start of every
-read whose answer leaves the sandbox: no home, or a denied-always list not built in time, starts
-no shell. → [ADR: the login
+read whose answer leaves the sandbox. It reads `System`, the shell's `Startup` and the grants
+`settings.StartupFolders` names, read at each run, never `/`; no home, a denied-always list not
+built in time or grants not read starts no shell. `ZDOTDIR` and `XDG_CONFIG_HOME` pass only as
+`sandbox.RelocationOf` keeps them, so the shell looks where the sandbox opened. → [ADR: the login
 shell runs in the sandbox](../../../docs/adr/2026-10-04-the-login-shell-runs-in-the-sandbox.md),
 [security record](../../../docs/security/2026-10-04-the-login-shell-in-the-sandbox.md).
 **`Environ`** is the one read of the whole environment, for *Import from shell* alone: `env -0`

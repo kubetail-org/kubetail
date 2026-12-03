@@ -184,7 +184,7 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 	// alone.
 	login := launch{path: cfg.launchPath}
 	if cfg.RunLoginShell {
-		login = launchShell(ctx, boxer, p.Bash.DeniedDirs, p.Bash.TmpDir)
+		login = launchShell(ctx, boxer, p.Bash.DeniedDirs, settingsStore.StartupFolders, p.Bash.TmpDir)
 		cfg.LLMKeys = withShellKeys(cfg.LLMKeys, login.keys)
 	}
 	cfg.googleProject, cfg.vertexBaseURL = findGoogleProject(cfg.Getenv)
@@ -302,7 +302,7 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 	// Only main runs the login shell, so no test reads its developer's.
 	var readShell func(context.Context) (map[string]string, error)
 	if cfg.RunLoginShell {
-		readShell = shellEnvReader(boxer, p.Bash.DeniedDirs, p.Bash.TmpDir)
+		readShell = shellEnvReader(boxer, p.Bash.DeniedDirs, settingsStore.StartupFolders, p.Bash.TmpDir)
 	}
 	rt.EnvVars, err = envvars.New(db, time.Now, envvars.WithShell(readShell))
 	if err != nil {

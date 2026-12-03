@@ -99,7 +99,7 @@ func (t *Tool) launchDump(ctx context.Context) (out []byte, reason string, code 
 	} else {
 		slog.Warn("shell snapshot taken unconfined: this machine has no sandbox")
 	}
-	start := loginshell.In(sb, nil, t.denied, TempDir(t.tmpDir))
+	start := loginshell.In(sb, loginshell.Everything, nil, t.denied, TempDir(t.tmpDir))
 	out, f := loginshell.Launch(ctx, start, t.shell, loginshell.InteractiveLogin(dumpCommand(t.kind)), loginshell.ProcessEnv(), t.snapLimit, snapshotDone)
 	if f != nil {
 		return nil, f.Reason, f.ExitCode
