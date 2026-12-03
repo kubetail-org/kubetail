@@ -34,7 +34,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 | SBX-24 | Rules compare and compile in the disk's spelling. On a case-insensitive volume a link that spells a denied path or a Kubetail root in another case is still denied under a Read granted in the disk's spelling. | **Enforced** on macOS | — |
 | SBX-25 | A folder that is the home or an app-data folder in another case is as broad as it. | **Enforced** on macOS | — |
 | SBX-26 | A policy naming a path the kernel cannot name is refused. | **Enforced** | — |
-| SBX-27 | The one run Kubetail starts without the denied-always list is the snapshot's login shell. Its output reaches only commands outside the sandbox, which read the home themselves. It still reads nothing of Kubetail's and writes only its scratch. | **By decision** | — |
+| SBX-27 | The one run Kubetail starts without the denied-always list is the snapshot's login shell. Its output reaches only commands outside the sandbox, which read the home themselves. It reads what the launch's login shell reads and the home, never `/`, and a home that holds other users' homes only through its startup files. It reads nothing of Kubetail's and writes only its scratch. | **By decision** | — |
 | SBX-28 | macOS holds a Deny whether or not its path exists. | **Enforced** on macOS | — |
 | SBX-29 | A rule's path is named when the run's rules compile, and a later change can leave the rule on a name the disk has stopped using until the next run: a rename by a process outside the sandbox, a link on the path as written repointed, or a rename by another run holding a Write rule over a folder on the path. | **By decision** | — |
 | SBX-30 | Two paths are compared by the files they name, through a link, a `..` after one, a second name of one file or, on macOS, another case. Settings and the file tools so compare a grant with the zones however each is spelled. | **By decision** | Not compared as files: a path past its deepest folder that exists, and within one policy a file with two hard links or a folder mounted twice. |
@@ -220,9 +220,10 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 
 ### SBX-27
 
-- **Where:** `sidecar/internal/run/sandbox/policy.go`
+- **Where:** `sidecar/internal/run/sandbox/policy.go`, `sidecar/internal/run/loginshell/sandboxed.go`
 - **Records:** [ADR](../adr/2026-10-04-the-login-shell-runs-in-the-sandbox.md)
-- `TestTheLoginShellsPolicyAnswersAlike`, `TestTheSnapshotsShellReadsTheHome` — the snapshot's login shell reads the home, reads nothing of Kubetail's and writes only its scratch.
+- `TestTheLoginShellsPolicyAnswersAlike`, `TestTheSnapshotsShellReadsTheHome` — the snapshot's login shell reads the home and its grants, reads nothing of Kubetail's or beside them, and writes only its scratch.
+- `TestTheSnapshotReadsTheHomeUnlessItHoldsOtherHomes`, `TestAHomeAboveTheHomesParentHoldsOtherHomes`, `TestTheSnapshotIsTakenInTheSandbox` — it never reads `/`, nor a home that holds other users' homes.
 
 ### SBX-28
 

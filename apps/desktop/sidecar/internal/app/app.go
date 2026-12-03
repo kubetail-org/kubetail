@@ -271,6 +271,7 @@ type sandboxer interface {
 	Command(ctx context.Context, r sandbox.Run) (*exec.Cmd, error)
 	System(home, shell string) sandbox.System
 	Never(home string) []string
+	Startup(home, shell string, r sandbox.Relocation) []string
 }
 
 // newSettingsService is the user's settings and the login shell's PATH kept
@@ -278,7 +279,8 @@ type sandboxer interface {
 // of the bash tool's shell reads, by the paths no rule opens, Kubetail's
 // directories (kubetail.DeniedDirs) among them, and by the links Kubetail
 // followed to them. Refresh PATH runs the login shell in sb as the launch
-// does, its TMPDIR under kubetail.TmpDir. Each reads the denied-always list
+// does, reading the store's startup folders afresh, its TMPDIR under
+// kubetail.TmpDir. Each reads the denied-always list
 // afresh, as a run does: it lists the other users' homes, which can appear
 // while the sidecar runs. On a machine with no sandbox it stores no PATH, keeps
 // no fault and refuses every folder.
@@ -290,11 +292,11 @@ func newSettingsService(store *settings.Store, sb sandboxer, shell *bash.Tool, s
 	zones := func() settings.Zones {
 		sys := sb.System(home, shell.Shell())
 		return settings.Zones{
-			Never: slices.Concat(sb.Never(home), kubetail.DeniedDirs), Open: sys.Files, Reads: sys.Reads.Outside(kubetail.DeniedDirs...), Home: home, NoWrite: sandbox.NoWrite(home),
+			Never: slices.Concat(sb.Never(home), kubetail.DeniedDirs), Open: sys.Files, Reads: sys.Reads.Outside(kubetail.DeniedDirs...), Home: home, NoWrite: sandbox.NoWrite(home, sandbox.RelocationOf(os.Getenv)),
 			Links: kubetail.Links,
 		}
 	}
-	return settings.NewService(store, zones, shellPathResolver(sb, kubetail.DeniedDirs, kubetail.TmpDir), filepath.SplitList(bash.DefaultPath), fault)
+	return settings.NewService(store, zones, shellPathResolver(sb, kubetail.DeniedDirs, store.StartupFolders, kubetail.TmpDir), filepath.SplitList(bash.DefaultPath), fault)
 }
 
 // setShellPath stores the PATH the launch read from the login shell, and

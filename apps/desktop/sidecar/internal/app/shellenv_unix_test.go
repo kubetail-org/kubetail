@@ -50,7 +50,7 @@ func TestTheShellImportReadsInTheSandbox(t *testing.T) {
 
 	sb := &refusingSandbox{never: []string{"/never"}}
 	kubetailDirs := []string{t.TempDir(), t.TempDir()}
-	read := shellEnvReaderUsing(sb, kubetailDirs, filepath.Join(kubetailDirs[1], "tmp"), starting(nil))
+	read := shellEnvReaderUsing(sb, kubetailDirs, nil, filepath.Join(kubetailDirs[1], "tmp"), starting(nil))
 	require.NotNil(t, read)
 
 	env, err := read(t.Context())
@@ -74,7 +74,7 @@ func TestTheShellImportNeedsAStart(t *testing.T) {
 	t.Setenv("HOME", "")
 	sb := &refusingSandbox{}
 
-	env, err := shellEnvReaderUsing(sb, nil, t.TempDir(), starting(nil))(t.Context())
+	env, err := shellEnvReaderUsing(sb, nil, nil, t.TempDir(), starting(nil))(t.Context())
 	require.Nil(t, env)
 	require.EqualError(t, err, "no home folder")
 	assert.Empty(t, sb.runs)
@@ -84,7 +84,7 @@ func TestTheShellImportNeedsAStart(t *testing.T) {
 func TestTheShellImportAnswersWhatTheShellExports(t *testing.T) {
 	t.Parallel()
 
-	read := shellEnvReaderUsing(&answeringSandbox{}, nil, t.TempDir(), starting(map[string]string{"EDITOR": "vi"}))
+	read := shellEnvReaderUsing(&answeringSandbox{}, nil, nil, t.TempDir(), starting(map[string]string{"EDITOR": "vi"}))
 	env, err := read(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"EDITOR": "vi"}, env)
@@ -103,5 +103,5 @@ func TestShellEnvErrNamesAnUnsupportedShell(t *testing.T) {
 func TestTheShellImportNeedsASandbox(t *testing.T) {
 	t.Parallel()
 
-	assert.Nil(t, shellEnvReader(nil, nil, t.TempDir()))
+	assert.Nil(t, shellEnvReader(nil, nil, nil, t.TempDir()))
 }

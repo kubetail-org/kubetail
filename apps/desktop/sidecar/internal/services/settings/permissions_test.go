@@ -15,6 +15,8 @@
 package settings
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -702,4 +704,36 @@ func TestAModeWhoseClusterCannotBeReadIsAnError(t *testing.T) {
 	err := s.SetMode(t.Context(), k8s, "dev", permissions.ModeAuto)
 	assert.Error(t, err)
 	assert.NotErrorIs(t, err, ErrClusterGone)
+}
+
+// The login shell reads each always read-only grant that overlaps no write
+// grant, always or any chat's, either way round and compared as files: a run
+// that can write beside it could rewrite what the shell runs.
+func TestStartupFoldersAreTheReadGrantsNoWriteGrantOverlaps(t *testing.T) {
+	t.Parallel()
+	s, db := storeWithClusters(t)
+	ctx := t.Context()
+	base := t.TempDir()
+	dir := func(name string) string {
+		p := filepath.Join(base, name)
+		require.NoError(t, os.MkdirAll(p, 0o700))
+		return p
+	}
+	scripts, shared, lib, notes := dir("scripts"), dir("shared"), dir("code/lib"), dir("notes")
+	for _, read := range []string{scripts, shared, lib, notes} {
+		require.NoError(t, s.GrantFolder(ctx, read, false))
+	}
+	require.NoError(t, s.GrantFolder(ctx, dir("code"), true))
+	exec(t, db, `INSERT INTO chats (id, cluster_id, mode, created_at, updated_at) VALUES ('h1', 'dev', 'chat', 0, 0)`)
+	exec(t, db, `INSERT INTO folder_grants VALUES ('w1', 'h1', ?, 'write', 1), ('w2', 'h1', ?, 'write', 2), ('r1', 'h1', ?, 'read', 3)`,
+		dir("shared/sub"), dir("other"), dir("chat-read"))
+
+	got, err := s.StartupFolders(ctx)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{scripts, notes}, got)
+
+	exec(t, db, `DROP TABLE folder_grants`)
+	_, err = s.StartupFolders(ctx)
+	assert.Error(t, err, "a read that fails is an error, not an empty list")
 }

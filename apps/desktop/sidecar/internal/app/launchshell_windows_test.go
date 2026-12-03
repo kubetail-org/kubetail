@@ -20,7 +20,7 @@ import "testing"
 func TestLaunchShellRunsNothingOnWindows(t *testing.T) {
 	t.Parallel()
 
-	if got := launchShell(t.Context(), nil, nil, ""); got.path != nil || got.fault != "" || got.keys != nil {
+	if got := launchShell(t.Context(), nil, nil, nil, ""); got.path != nil || got.fault != "" || got.keys != nil {
 		t.Errorf("launchShell = %+v; want nothing", got)
 	}
 }

@@ -30,6 +30,7 @@ const (
 	stmtUpsertMode
 	stmtDeleteMode
 	stmtSelectFolderGrants
+	stmtSelectEveryFolderGrant
 	stmtUpsertFolderGrant
 	stmtDeleteFolderGrant
 	stmtSelectExecutables
@@ -70,6 +71,8 @@ var statements = []sqlstmt.Statement{
 	stmtDeleteMode: sqlstmt.OnWriter(`DELETE FROM permission_modes WHERE target = ? AND account = ?`),
 
 	stmtSelectFolderGrants: sqlstmt.OnReader(`SELECT ` + FolderGrantColumns + ` FROM folder_grants WHERE chat_id IS NULL ORDER BY created_at, id`),
+	// The always ones and every chat's, the always ones in the order written.
+	stmtSelectEveryFolderGrant: sqlstmt.OnReader(`SELECT chat_id IS NULL, folder, access FROM folder_grants ORDER BY created_at, id`),
 	// A folder granted again keeps its row's id and created_at, and changes its access.
 	stmtUpsertFolderGrant: sqlstmt.OnWriter(`INSERT INTO folder_grants (id, chat_id, folder, access, created_at) VALUES (?, NULL, ?, ?, ?)
 	ON CONFLICT (ifnull(chat_id, ''), folder) DO UPDATE SET access = excluded.access`),

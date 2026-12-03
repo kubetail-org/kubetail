@@ -47,5 +47,5 @@ func TestLinuxSkipsTheResolutionWithNoSandbox(t *testing.T) {
 		return loginshell.Result{}, nil
 	}
 
-	require.Equal(t, launch{}, launchShell(t.Context(), nil, []string{t.TempDir()}, t.TempDir()))
+	require.Equal(t, launch{}, launchShell(t.Context(), nil, []string{t.TempDir()}, nil, t.TempDir()))
 }

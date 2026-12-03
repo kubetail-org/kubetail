@@ -100,6 +100,7 @@
 (allow file-read-metadata (literal "$FIXTURE/private/run/kubetail/runs"))
 (allow file-read-metadata (literal "$FIXTURE/sys"))
 (allow file-read-metadata (literal "$FIXTURE/sys/usr"))
+(allow file-read-metadata (literal "$FIXTURE/sys/bin"))
 
 ;; Mach services. Each is here because a listed program needs it
 ;; (TestTheListedProgramsRun); refusedServices is what never is.
