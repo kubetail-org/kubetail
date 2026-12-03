@@ -58,6 +58,10 @@ type Boundaries struct {
 	Home    string
 	NoWrite []string
 	Links   []realpath.Link
+	// Startup is what the login shell reads as it starts beside Reads, and
+	// StartupLinks the folders its startup links lead into.
+	Startup      []string
+	StartupLinks []string
 }
 
 // NewBoundaries is the boundaries of a run in home: never with Kubetail's directories

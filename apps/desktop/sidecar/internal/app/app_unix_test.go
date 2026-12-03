@@ -491,11 +491,15 @@ func TestTheSandboxIsProbedOnce(t *testing.T) {
 }
 
 // refusingSandbox records each Run it is handed and refuses it; its Never
-// list is never, and it reads system.
+// list is never, it reads system, and a login shell reads startup, whose
+// links lead into links.
 type refusingSandbox struct {
-	never  []string
-	system sandbox.System
-	runs   []sandbox.Run
+	never   []string
+	system  sandbox.System
+	startup []string
+	links   []string
+	runs    []sandbox.Run
+	shells  []string // the shell each LinkFolders was asked for
 }
 
 func (s *refusingSandbox) Command(_ context.Context, r sandbox.Run) (*exec.Cmd, error) {
@@ -507,9 +511,14 @@ func (s *refusingSandbox) Never(string) []string { return s.never }
 
 func (s *refusingSandbox) System(string, string) sandbox.System { return s.system }
 
-func (s *refusingSandbox) HomeReads(string, []string, []string) ([]string, []string) { return nil, nil }
+func (s *refusingSandbox) HomeReads(string, []string, []string) ([]string, []string) {
+	return s.startup, nil
+}
 
-func (s *refusingSandbox) LinkFolders(string, string, []string, []string) []string { return nil }
+func (s *refusingSandbox) LinkFolders(_, shell string, _, _ []string) []string {
+	s.shells = append(s.shells, shell)
+	return s.links
+}
 
 func (s *refusingSandbox) HoldsOtherHomes(string) bool { return false }
 
@@ -532,11 +541,33 @@ func TestSettingsReadTheSandboxsGroups(t *testing.T) {
 	reads := sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{{Name: "nvm", Folders: []string{inside}, Read: []string{inside}}}, Shell: []string{"/opt/zsh"}}
 	sb := &refusingSandbox{system: sandbox.System{Files: sandbox.FilePolicy{Read: []string{"/usr", inside, "/opt/zsh"}}, Reads: reads}}
 
-	svc := newSettingsService(store, sb, shell, sandbox.State{Available: true}, bash.Paths{DeniedDirs: []string{kubetail}}, nil, nil, "")
+	svc := newSettingsService(store, sb, shell, sandbox.State{Available: true}, bash.Paths{DeniedDirs: []string{kubetail}}, nil, nil, startupValues{})
 
 	got, err := svc.SystemReads(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{{Name: "nvm", Folders: []string{inside}, Read: []string{}}}, Shell: []string{"/opt/zsh"}}, got)
+}
+
+// Settings draws what the startup read's login shell reads as it starts, and
+// the folders its startup links lead into, for the shell that read ran.
+func TestSettingsReadTheLoginShellsStartup(t *testing.T) {
+	// t.Setenv sets the process's environment, so this test stays serial.
+	t.Setenv("SHELL", "")
+	withBash := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(withBash, "bash"), []byte("#!/bin/sh\n"), 0o755))
+	t.Setenv("PATH", withBash)
+	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, nil, bash.Cloud{})
+	require.True(t, found)
+	store, err := settings.Open(appdbtest.Open(t))
+	require.NoError(t, err)
+	sb := &refusingSandbox{startup: []string{"/home/me/.zshrc"}, links: []string{"/home/me/dotfiles"}}
+
+	svc := newSettingsService(store, sb, shell, sandbox.State{Available: true}, bash.Paths{}, nil, nil, startupValues{shell: "/bin/zsh"})
+
+	got, err := svc.StartupReads(t.Context(), nil)
+	require.NoError(t, err)
+	assert.Equal(t, settings.StartupReads{Files: sb.startup, Suggestions: sb.links}, got)
+	assert.Equal(t, []string{"/bin/zsh"}, sb.shells)
 }
 
 // A context that ends during startup stops New before the login shell runs,

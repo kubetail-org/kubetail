@@ -219,6 +219,8 @@ type Result struct {
 	// as the shell gave it. They are secrets, and nothing sets them on the
 	// process.
 	Keys map[string]string
+	// Shell is the login shell that answered.
+	Shell string
 }
 
 // resolveThrough runs the login shell find answers once, through shells, and
@@ -247,6 +249,7 @@ func resolveThrough(ctx context.Context, shells *shellexec.Runner, find ShellLoo
 		// The shell answered, but with a PATH that finds nothing.
 		return Result{}, fault(shellexec.ReasonBadOutput)
 	}
+	res.Shell = shell
 	return res, nil
 }
 

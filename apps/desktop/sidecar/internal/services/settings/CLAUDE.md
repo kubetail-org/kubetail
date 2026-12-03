@@ -78,7 +78,8 @@ NoWrite folders.
   checks re-resolve its paths but never re-run the boundaries function. A check reads the snapshot once
   and expands the `PATH`'s NoWrite folders over its home; a read that fails is an error, never a
   `foldercheck.Refusal`. `SystemReads`, the groups
-  Settings draws as what every run reads, runs the boundaries function afresh, as a run does. Every read of the boundaries goes through `scanBoundaries`,
+  Settings draws as what every run reads, runs the boundaries function afresh, as a run does, as does
+  `StartupReads`, the launch's login shell's startup files and the link folders no startup grant holds. Every read of the boundaries goes through `scanBoundaries`,
   which joins the one in flight, so a stuck mount strands one goroutine however often callers retry;
   a caller that finds it past the bound fails at once.
 - Every disk read goes through `readWithin`, bounded by `DiskTimeout`. With no sandbox every folder

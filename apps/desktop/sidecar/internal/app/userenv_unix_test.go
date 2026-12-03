@@ -42,10 +42,10 @@ import (
 func TestResolveIsRunOnceAtLaunch(t *testing.T) {
 	t.Parallel()
 
-	source := stubUserEnvSource(userenv.Result{Path: []string{"/opt/bin", "/usr/bin"}}, nil)
+	source := stubUserEnvSource(userenv.Result{Path: []string{"/opt/bin", "/usr/bin"}, Shell: "/bin/zsh"}, nil)
 	got := readStartupValues(t.Context(), source)
 	require.Equal(t, 1, source.runs)
-	require.Equal(t, startupValues{path: []string{"/opt/bin", "/usr/bin"}}, got)
+	require.Equal(t, startupValues{path: []string{"/opt/bin", "/usr/bin"}, shell: "/bin/zsh"}, got)
 
 	got = readStartupValues(t.Context(), stubUserEnvSource(userenv.Result{}, &userenv.Fault{Reason: "timeout", ExitCode: -1}))
 	require.Equal(t, startupValues{fault: "timeout"}, got)
@@ -141,7 +141,7 @@ func TestSettingsRefreshPathReturnsTheShellsFault(t *testing.T) {
 	store, err := settings.Open(appdbtest.Open(t))
 	require.NoError(t, err)
 	source := stubUserEnvSource(userenv.Result{}, &userenv.Fault{Reason: "no home folder"})
-	svc := newSettingsService(store, &refusingSandbox{}, nil, sandbox.State{Available: true}, bash.Paths{}, nil, newPathResolver(source), "")
+	svc := newSettingsService(store, &refusingSandbox{}, nil, sandbox.State{Available: true}, bash.Paths{}, nil, newPathResolver(source), startupValues{})
 
 	require.ErrorContains(t, svc.RefreshPath(t.Context()), "no home folder")
 	assert.Equal(t, 1, source.runs)

@@ -85,7 +85,7 @@ func readStartupValues(ctx context.Context, source userEnvSource) startupValues 
 	}
 	slog.Info("login shell read", "elapsed", time.Since(started))
 	setShellEnv(res.Env)
-	return startupValues{path: res.Path, keys: res.Keys}
+	return startupValues{path: res.Path, keys: res.Keys, shell: res.Shell}
 }
 
 // newPathResolver is Refresh PATH's resolver: the user's PATH read again, from

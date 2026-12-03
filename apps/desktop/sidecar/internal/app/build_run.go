@@ -117,7 +117,7 @@ func (b *builder) buildRun(context.Context) error {
 	rt.Bash = bashTool
 	rt.SandboxState = sandboxStateOf(found, b.probed)
 	rt.CloudTargets = cloudTargets(platforms)
-	rt.Settings = newSettingsService(b.settingsStore, b.sandboxer, bashTool, rt.SandboxState, p.Bash, b.relocation, newPathResolver(b.userEnv), b.startup.fault)
+	rt.Settings = newSettingsService(b.settingsStore, b.sandboxer, bashTool, rt.SandboxState, p.Bash, b.relocation, newPathResolver(b.userEnv), b.startup)
 
 	rt.FolderGrants, err = foldergrants.New(rt.DB, rt.Settings, rt.SandboxState.Available)
 	if err != nil { // coverage:ignore the statements prepare on the schema app.db was just migrated to
@@ -179,9 +179,10 @@ type startupFoldersFunc = func(context.Context) ([]string, error)
 // them. Refresh PATH resolves with resolvePath, which runs the login
 // shell as the launch does. Each reads the denied-always list afresh, as a run
 // does: it lists the other users' homes, which can appear while the sidecar
-// runs. On a machine with no sandbox it stores no PATH, keeps no fault and
-// refuses every folder.
-func newSettingsService(store *settings.Store, sb sandboxer, bashTool *bash.Tool, state sandbox.State, kubetail bash.Paths, relocation shellstartup.Relocation, resolvePath func(context.Context) ([]string, error), fault string) *settings.Service {
+// runs. The startup reads are those of the shell the startup read ran, and
+// the PATH fault its fault. On a machine with no sandbox it stores no PATH,
+// keeps no fault and refuses every folder.
+func newSettingsService(store *settings.Store, sb sandboxer, bashTool *bash.Tool, state sandbox.State, kubetail bash.Paths, relocation shellstartup.Relocation, resolvePath func(context.Context) ([]string, error), startup startupValues) *settings.Service {
 	if !state.Available {
 		return settings.NewService(store, nil, nil, nil, "")
 	}
@@ -190,9 +191,11 @@ func newSettingsService(store *settings.Store, sb sandboxer, bashTool *bash.Tool
 		sys := sb.System(home, bashTool.Shell())
 		z := foldercheck.NewBoundaries(sb.Never(home), kubetail.DeniedDirs, sys.Files, home, relocation, kubetail.Links)
 		z.Reads = sys.Reads.Outside(kubetail.DeniedDirs...)
+		z.Startup = shellstartup.Reads(sb, home, startup.shell, relocation)
+		z.StartupLinks = shellstartup.LinkFolders(sb, home, startup.shell, relocation)
 		return z
 	}
-	return settings.NewService(store, boundaries, resolvePath, filepath.SplitList(bash.DefaultPath), fault)
+	return settings.NewService(store, boundaries, resolvePath, filepath.SplitList(bash.DefaultPath), startup.fault)
 }
 
 // setShellPath stores the PATH the launch read from the login shell, and

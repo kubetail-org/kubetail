@@ -410,3 +410,36 @@ func TestAFolderCheckReadThatFailsIsAnError(t *testing.T) {
 	require.Error(t, err)
 	assert.False(t, errors.As(err, new(foldercheck.Refusal)), "not a refusal")
 }
+
+// Settings draws what the login shell reads as it starts, read afresh, and
+// suggests each folder a startup link leads into that no grant the shell
+// reads holds already. None on a machine with no sandbox.
+func TestStartupReadsSuggestWhatNoGrantHolds(t *testing.T) {
+	t.Parallel()
+	store := newStore(t)
+	base := t.TempDir()
+	dotfiles, scripts := filepath.Join(base, "dotfiles"), filepath.Join(base, "scripts")
+	granted := []string{scripts}
+	s := NewService(store, func() foldercheck.Boundaries {
+		return foldercheck.Boundaries{Startup: []string{"/home/me/.zshrc"}, StartupLinks: []string{dotfiles, filepath.Join(scripts, "zsh")}}
+	}, nil, nil, "")
+
+	got, err := s.StartupReads(t.Context(), granted)
+
+	require.NoError(t, err)
+	assert.Equal(t, StartupReads{Files: []string{"/home/me/.zshrc"}, Suggestions: []string{dotfiles}}, got)
+
+	none, err := NewService(store, nil, nil, nil, "").StartupReads(t.Context(), granted)
+	require.NoError(t, err)
+	assert.Zero(t, none)
+
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	stalled := NewService(store, func() foldercheck.Boundaries {
+		<-release
+		return foldercheck.Boundaries{}
+	}, nil, nil, "")
+	stalled.diskTimeout = time.Millisecond
+	_, err = stalled.StartupReads(t.Context(), granted)
+	assert.ErrorIs(t, err, errBoundariesTimeout)
+}

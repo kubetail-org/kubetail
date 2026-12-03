@@ -472,10 +472,12 @@ func TestResolveRunsTheAccountShell(t *testing.T) {
 	require.Contains(t, got.Path, dir)
 }
 
-// Path is PATH as the shell exported it, split, with nothing resolved or dropped.
+// Path is PATH as the shell exported it, split, with nothing resolved or
+// dropped, and Shell is the shell that answered.
 func TestResolveAnswersThePathAsExported(t *testing.T) {
 	dir, _ := fixturePlugin(t)
-	useAccountShell(t, fakeShell(t, dir, "PATH=\"$PATH:bin::~/x\"\n", ""))
+	shell := fakeShell(t, dir, "PATH=\"$PATH:bin::~/x\"\n", "")
+	useAccountShell(t, shell)
 
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
@@ -484,6 +486,7 @@ func TestResolveAnswersThePathAsExported(t *testing.T) {
 	require.Nil(t, f)
 	want := append(append([]string{dir}, filepath.SplitList(shellexec.DefaultPath)...), "bin", "", "~/x")
 	require.Equal(t, want, got.Path)
+	require.Equal(t, shell, got.Shell)
 }
 
 // The resolution's shell sees a fixed list and nothing else of the process's,
