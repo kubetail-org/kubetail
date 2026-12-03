@@ -40,11 +40,11 @@ var platformLists = Lists{
 // its services' databases and logs.
 var brewVar = []string{"/opt/homebrew/var", "/usr/local/var"}
 
-// homesParent is the folder the users' homes sit in, and notHomes its entries
-// that are no user's.
+// homesParent is the folder the users' homes sit in, and homesTools the tool
+// prefixes inside it that are no user's. /Users/Shared is read only by grant.
 var (
 	homesParent = "/Users"
-	notHomes    = []string{"Shared"}
+	homesTools  []string
 )
 
 // runtimeNever is nothing on macOS, whose container sockets are under the home.

@@ -254,6 +254,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 ## The sandbox: files and the fence
 
 - [SBX-1](sandbox-files.md#sbx-1), By decision. A command the sandbox confines runs without asking, in the foreground or the background, on macOS and Linux.
+- [SBX-3](sandbox-files.md#sbx-3), residual. Other users' homes are not listed, so a grant of a folder holding one that is not the homes' folder reads what the system lets the user read there.
 - [SBX-15](sandbox-files.md#sbx-15), residual. On Linux a Deny is a mount, and a mount needs a path. A denied-always path that does not exist when a run starts is not covered, and a file something outside the run makes there while it runs is readable to it. The run itself cannot make the path.
 - [SBX-16](sandbox-files.md#sbx-16), residual. On Linux a Deny needs a path that exists. Kubetail's config directory is made at launch: removed mid-session, a settings save during a run makes it again uncovered.
 - [SBX-19](sandbox-files.md#sbx-19), residual. The host reads each root once, at launch: a link in a root's path that is retargeted while the app runs leaves the host's open log files in the folder it led to before.

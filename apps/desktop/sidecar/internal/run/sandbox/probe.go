@@ -29,7 +29,7 @@ func (s *Sandbox) probePolicy(shell, dir, home string) Policy {
 }
 
 // probePolicyWithin is probePolicy, or ctx's error if ctx ends first: the
-// policy reads folders under the home and lists the other homes.
+// policy reads folders under the home.
 func (s *Sandbox) probePolicyWithin(ctx context.Context, shell, dir, home string) (Policy, error) {
 	build := s.buildProbePolicy
 	if build == nil {

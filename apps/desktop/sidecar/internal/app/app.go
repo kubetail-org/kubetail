@@ -281,9 +281,8 @@ type sandboxer interface {
 // directories (kubetail.DeniedDirs) among them, and by the links Kubetail
 // followed to them. Refresh PATH runs the login shell in sb as the launch
 // does, reading the store's startup folders afresh, its TMPDIR under
-// kubetail.TmpDir. Each reads the denied-always list
-// afresh, as a run does: it lists the other users' homes, which can appear
-// while the sidecar runs. What the login shell reads as it starts is the
+// kubetail.TmpDir. Each reads the zones afresh, as a run
+// does. What the login shell reads as it starts is the
 // launch's shell's. On a machine with no sandbox it stores no PATH, keeps no
 // fault and refuses every folder.
 func newSettingsService(store *settings.Store, sb sandboxer, shell *bash.Tool, state sandbox.State, kubetail bash.Paths, login launch) *settings.Service {

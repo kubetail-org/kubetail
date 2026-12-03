@@ -79,16 +79,16 @@ func otherHomesIn(t *testing.T, parent string) {
 	homesParent = parent
 }
 
-// keepLists restores the lists, homesParent and brewVar when the test ends,
+// keepLists restores the lists, homesParent, homesTools and brewVar when the test ends,
 // so the test may change them. A probe's policy build can outlive the test
 // that started it, still reading them, so each swap first waits it out.
 func keepLists(t *testing.T) {
 	t.Helper()
 	boundedCalls.Wait()
-	shared, platform, parent, brew := sharedLists, platformLists, homesParent, brewVar
+	shared, platform, parent, tools, brew := sharedLists, platformLists, homesParent, homesTools, brewVar
 	t.Cleanup(func() {
 		boundedCalls.Wait()
-		sharedLists, platformLists, homesParent, brewVar = shared, platform, parent, brew
+		sharedLists, platformLists, homesParent, homesTools, brewVar = shared, platform, parent, tools, brew
 	})
 }
 
@@ -110,28 +110,131 @@ func TestNeverWithNoHomeIsTheAbsolutePaths(t *testing.T) {
 	assert.Contains(t, s.Never("/home/ana"), "/etc/kubetail-secret")
 }
 
-// Every other folder where the users' homes sit is Never, read at call time,
-// but for the user's own and the one that is no user's. System reads none.
-func TestTheOtherHomesAreNever(t *testing.T) {
+// No run reads another user's home: a location Kubetail finds, at its
+// resolved path, is read under the homes' folder only inside the user's own
+// home or a named tool prefix there, and never when it holds the homes'
+// folder. Never lists no home, so nothing lists the homes' folder.
+func TestSystemReadsNoOtherHome(t *testing.T) {
 	// otherHomesIn changes the package's lists, so this test stays serial.
 	parent := realpath.Resolved(t.TempDir())
-	d := mkdirs(t, parent, "a", "b", notHomes[0], "ana")
+	d := mkdirs(t, parent, "ana/.nvm", "ana/.cargo", "bo/.cargo", "brew/.brew/bin", "bo/opt/zsh/bin")
+	home := filepath.Join(parent, "ana")
+	require.NoError(t, os.Remove(d[1]))
+	require.NoError(t, os.Symlink(d[2], d[1]))
 	otherHomesIn(t, parent)
+	homesTools = []string{filepath.Dir(d[3])}
+	withLists(t, Lists{
+		System:    []string{filepath.Dir(d[3]), parent},
+		Toolchain: []Location{{Name: "nvm", Read: []string{"~/.nvm"}}, {Name: "cargo", Read: []string{"~/.cargo"}}},
+	})
 	s := &Sandbox{self: "/usr/bin/true"}
 
-	never := s.Never(d[3])
+	read := s.System(home, filepath.Join(d[4], "zsh")).Files.Read
 
-	assert.Contains(t, never, d[0])
-	assert.Contains(t, never, d[1])
-	assert.NotContains(t, never, d[2])
-	assert.NotContains(t, never, d[3])
-	read := s.System(d[3], "/bin/sh").Files.Read
-	assert.NotContains(t, read, d[0])
-	assert.NotContains(t, read, d[1])
+	assert.Contains(t, read, d[0])
+	assert.Contains(t, read, filepath.Dir(d[3]), "a named tool prefix under the homes' folder")
+	assert.NotContains(t, read, d[1], "a link into another home")
+	assert.NotContains(t, read, parent)
+	assert.NotContains(t, read, filepath.Dir(d[4]), "a shell in another home")
+	assert.NotContains(t, s.Never(home), filepath.Join(parent, "bo"))
 }
 
-// A home nested in a folder of the homes parent keeps its own reads: that
-// folder holds it, so it is not another user's home.
+// A startup file that links into another home is not read; one in the home is.
+func TestStartupReadsNoOtherHome(t *testing.T) {
+	// otherHomesIn changes the package's lists, so this test stays serial.
+	parent := testutil.GrantableDir(t)
+	d := mkdirs(t, parent, "ana", "bo")
+	otherHomesIn(t, parent)
+	withLists(t, Lists{Startup: []Startup{{Files: []string{"~/.profile", "~/.zshrc"}}}})
+	require.NoError(t, os.WriteFile(filepath.Join(d[0], ".profile"), nil, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(d[1], ".zshrc"), nil, 0o600))
+	require.NoError(t, os.Symlink(filepath.Join(d[1], ".zshrc"), filepath.Join(d[0], ".zshrc")))
+	var s *Sandbox
+
+	assert.Equal(t, []string{filepath.Join(d[0], ".profile")}, s.Startup(d[0], "/bin/zsh", nil))
+}
+
+// A home that is the homes' folder reads its named entries there, never one
+// that reaches another home through a link, from inside the home or out.
+func TestAHomeThatIsTheHomesFolderReadsOnlyItsOwnEntries(t *testing.T) {
+	// otherHomesIn changes the package's lists, so this test stays serial.
+	base := realpath.Resolved(t.TempDir())
+	d := mkdirs(t, base, "homes/.nvm", "homes/bo/.cargo", "homes/bo/opt")
+	parent := filepath.Dir(d[0])
+	require.NoError(t, os.Symlink(d[1], filepath.Join(parent, ".cargo")))
+	require.NoError(t, os.Symlink(d[2], filepath.Join(base, "opt")))
+	otherHomesIn(t, parent)
+	withLists(t, Lists{
+		System:    []string{filepath.Join(base, "opt")},
+		Toolchain: []Location{{Name: "nvm", Read: []string{"~/.nvm"}}, {Name: "cargo", Read: []string{"~/.cargo"}}},
+	})
+	s := &Sandbox{self: "/usr/bin/true"}
+
+	read := s.System(parent, "/bin/sh").Files.Read
+
+	assert.Contains(t, read, d[0])
+	assert.NotContains(t, read, filepath.Join(parent, ".cargo"))
+	assert.NotContains(t, read, d[1])
+	assert.NotContains(t, read, filepath.Join(base, "opt"), "a link from outside the home into another")
+}
+
+// A tool prefix that is a link reads nothing through it, whether it leads
+// into another home or out of the homes' folder.
+func TestALinkedToolPrefixReadsNothingThroughIt(t *testing.T) {
+	// otherHomesIn changes the package's lists, so this test stays serial.
+	parent := realpath.Resolved(t.TempDir())
+	outside := mkdirs(t, realpath.Resolved(t.TempDir()), "team/bin")[0]
+	d := mkdirs(t, parent, "ana", "bo/bin", "linuxbrew")
+	brew := filepath.Join(d[2], ".linuxbrew")
+	team := filepath.Join(d[2], ".team")
+	require.NoError(t, os.Symlink(filepath.Dir(d[1]), brew))
+	require.NoError(t, os.Symlink(filepath.Dir(outside), team))
+	otherHomesIn(t, parent)
+	homesTools = []string{brew, team}
+	withLists(t, Lists{System: []string{brew, filepath.Join(brew, "bin"), team, filepath.Join(team, "bin")}})
+	s := &Sandbox{self: "/usr/bin/true"}
+
+	read := s.System(d[0], "/bin/sh").Files.Read
+
+	for _, p := range []string{brew, filepath.Join(brew, "bin"), team, filepath.Join(team, "bin")} {
+		assert.NotContains(t, read, p)
+	}
+}
+
+// A System folder that is a link to nothing is not read: no walk shows
+// where it would lead.
+func TestASystemLinkToNothingIsNotRead(t *testing.T) {
+	// otherHomesIn changes the package's lists, so this test stays serial.
+	parent := realpath.Resolved(t.TempDir())
+	d := mkdirs(t, parent, "ana")
+	gone := filepath.Join(realpath.Resolved(t.TempDir()), "gone")
+	require.NoError(t, os.Symlink(filepath.Join(parent, "nothing"), gone))
+	otherHomesIn(t, parent)
+	withLists(t, Lists{System: []string{gone}})
+	s := &Sandbox{self: "/usr/bin/true"}
+
+	assert.NotContains(t, s.System(d[0], "/bin/sh").Files.Read, gone)
+}
+
+// A home that is the homes' folder follows no relocation, since one under it
+// may be another account's: the shell's files are read where they are by
+// default, never in that account.
+func TestAHomeThatIsTheHomesFolderFollowsNoRelocation(t *testing.T) {
+	// otherHomesIn changes the package's lists, so this test stays serial.
+	parent := testutil.GrantableDir(t)
+	d := mkdirs(t, parent, ".config/fish", "bo/.config/fish")
+	otherHomesIn(t, parent)
+	withLists(t, Lists{Startup: []Startup{{Shells: []string{"fish"}, Var: "XDG_CONFIG_HOME", Default: "~/.config", Files: []string{"fish/config.fish"}}}})
+	for _, dir := range d {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "config.fish"), nil, 0o600))
+	}
+	var s *Sandbox
+
+	moved := Relocation{"XDG_CONFIG_HOME": filepath.Join(parent, "bo", ".config")}
+	assert.Equal(t, []string{filepath.Join(d[0], "config.fish")}, s.Startup(parent, "/usr/bin/fish", moved))
+}
+
+// A home nested in a folder of the homes parent keeps its own reads.
 func TestANestedHomeIsNotAnotherUsersHome(t *testing.T) {
 	// otherHomesIn changes the package's lists, so this test stays serial.
 	parent := realpath.Resolved(t.TempDir())
@@ -145,8 +248,6 @@ func TestANestedHomeIsNotAnotherUsersHome(t *testing.T) {
 
 	assert.Contains(t, read, d[0])
 	assert.Contains(t, read, filepath.Join(home, "bin"))
-	assert.Equal(t, []string{d[1]}, otherHomes(home))
-	assert.NotContains(t, s.Never(home), filepath.Join(parent, "company"))
 }
 
 // A Never path on or above the home is dropped, so a home of /root or one
@@ -357,7 +458,8 @@ func TestWithNoHomeSystemHoldsNoHomeRule(t *testing.T) {
 
 // A shell installed under a prefix outside the home reads the prefix, so it
 // reaches its own share. Under the home, or where the prefix holds the home
-// or is /, its folder is read alone. One in another user's home adds nothing.
+// or is /, its folder is read alone. One in the homes' folder outside the
+// home, another user's home included, adds nothing.
 func TestTheShellsPrefixIsReadButNeverTheHome(t *testing.T) {
 	// otherHomesIn changes the package's lists, so this test stays serial.
 	base := realpath.Resolved(t.TempDir())
@@ -375,7 +477,8 @@ func TestTheShellsPrefixIsReadButNeverTheHome(t *testing.T) {
 	for _, bin := range []string{".local/bin", "opt/zsh/bin", "bin"} {
 		assert.Equal(t, []string{filepath.Join(home, bin)}, read(filepath.Join(home, bin, "zsh")), bin)
 	}
-	assert.Equal(t, []string{filepath.Join(homes, "bin")}, read(filepath.Join(homes, "bin", "zsh")))
+	assert.Equal(t, []string{filepath.Join(base, "bin")}, read(filepath.Join(base, "bin", "zsh")))
+	assert.Empty(t, read(filepath.Join(homes, "bin", "zsh")))
 	assert.Equal(t, []string{"/bin"}, read("/bin/zsh"))
 	assert.Equal(t, []string{"/bin"}, read("/bin/bash"))
 	assert.Empty(t, read(filepath.Join(other, "zsh")))
@@ -568,6 +671,8 @@ func TestALinkedStartupFileLeadsToItsFolder(t *testing.T) {
 	base := testutil.GrantableDir(t)
 	home := filepath.Join(base, "home")
 	d := mkdirs(t, base, "dotfiles", "usr", "home/.kube", "home/.config/zsh", "dotfiles/fish/conf.d", "home/.config/fish")
+	// The fixture sits in the real home; the machine's homes' folder holds it.
+	otherHomesIn(t, t.TempDir())
 	withLists(t, Lists{
 		System: []string{d[1]},
 		Startup: []Startup{{
