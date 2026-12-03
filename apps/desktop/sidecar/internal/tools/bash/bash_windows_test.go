@@ -455,10 +455,13 @@ func TestRunKillsWhatACommandLeftBehind(t *testing.T) {
 
 	tl := tool(t)
 	h := newHolder(t)
-	r := run(t.Context(), tl.spec(h.command("&"), 1024))
+	s := tl.spec(h.command("&"), 1024)
+	// The greeting is read before the job is terminated: a reset from the
+	// killed sleep discards what the test has not read yet.
+	s.hooks = hooks{beforeReap: func(context.Context) { h.awaitStarted(t) }}
+	r := run(t.Context(), s)
 	assert.Zero(t, r.ExitCode)
 	assert.Equal(t, stopNone, r.Stop)
-	h.awaitStarted(t)
 	h.awaitGone(t)
 }
 
