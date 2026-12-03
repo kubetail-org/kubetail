@@ -23,13 +23,24 @@ import (
 
 // Lists is what the sandbox reads and hides on a platform, before a run adds
 // its own paths. A path starting with ~/ is under the user's home; with no
-// home, Toolchain, Closed and the ~/ paths of Never add nothing.
+// home, Toolchain, Startup, Closed and the ~/ paths of Never add nothing.
 type Lists struct {
 	System    []string   // the system's folders, like /usr: readable by default
 	Toolchain []Location // readable under the home by default, when present
+	Startup   []Startup  // readable by the login shell alone, when present
 	Never     []string   // denied always
 	Closed    []string   // denied, but a grant inside one opens what it names
 	NoWrite   []string   // run by something outside the sandbox: a Read rule may name one, a Write rule may not
+}
+
+// Startup is files and folders a login shell reads as it starts. The host
+// runs them too, so each is also NoWrite. A path is read only as what its
+// list names it: a file must be a regular file, so a folder in a file's
+// place is never read whole.
+type Startup struct {
+	Shells  []string // the shells' base names; none is every shell
+	Files   []string
+	Folders []string
 }
 
 // Location is a folder the user's tools live in. Env is set only when the
@@ -162,12 +173,27 @@ var sharedLists = Lists{
 		"~/.rd/docker.sock", "~/.orbstack/run", "~/.colima", "~/.lima",
 	},
 	Closed: []string{"~/Documents", "~/Desktop", "~/Downloads"},
-	// The shells' startup folders and files, which the login shell runs and
-	// whose snapshot shapes every command outside the sandbox.
-	NoWrite: []string{
-		"~/.oh-my-zsh", "~/.zsh", "~/.config/zsh", "~/.config/fish", "~/.config/nushell", "~/.bashrc.d", "~/.config/direnv",
-		"~/.zshenv", "~/.zprofile", "~/.zshrc", "~/.zlogin", "~/.bash_profile", "~/.bash_login", "~/.profile", "~/.bashrc",
+	// Each shell's startup files, then what any profile commonly loads.
+	// Bash reads the first of its three login files that exists, and sh
+	// and its kin read ~/.profile alone.
+	Startup: []Startup{
+		{Shells: []string{"bash"}, Files: []string{"~/.bash_profile", "~/.bash_login"}},
+		{Shells: []string{"bash", "sh", "dash", "ksh", "mksh"}, Files: []string{"~/.profile"}},
+		{Shells: []string{"bash"}, Files: []string{"~/.bashrc"}, Folders: []string{"~/.bashrc.d"}},
+		// A home .zshenv may set ZDOTDIR to ~/.config/zsh itself.
+		{Shells: []string{"zsh"}, Files: []string{
+			"~/.zshenv", "~/.zprofile", "~/.zshrc", "~/.zlogin", "~/.zlogout",
+			"~/.config/zsh/.zshenv", "~/.config/zsh/.zprofile", "~/.config/zsh/.zshrc", "~/.config/zsh/.zlogin", "~/.config/zsh/.zlogout",
+		}, Folders: []string{"~/.zsh", "~/.oh-my-zsh"}},
+		{Shells: []string{"fish"}, Files: []string{
+			"~/.config/fish/config.fish", "~/.config/fish/fish_variables", "~/.config/fish/fish_plugins",
+		}, Folders: []string{"~/.config/fish/conf.d", "~/.config/fish/functions", "~/.config/fish/completions"}},
+		{Files: []string{"~/.cargo/env"}, Folders: []string{"~/.config/direnv", "~/.sdkman/bin", "~/.sdkman/src", "~/.sdkman/ext"}},
 	},
+	// The shells' config folders, whole, beside every Startup path: what the
+	// login shell runs, and whose snapshot shapes every command outside the
+	// sandbox.
+	NoWrite: []string{"~/.config/zsh", "~/.config/fish", "~/.config/nushell"},
 }
 
 // appDataDirs are the folders under the home that hold every app's data. A
