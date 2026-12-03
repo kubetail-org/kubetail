@@ -30,6 +30,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb/appdbtest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications/notificationstest"
 )
 
 // The registration is one the monitor takes: every signal carries the prefix,
@@ -39,7 +40,7 @@ func TestTheRegistrationIsOneTheMonitorTakes(t *testing.T) {
 	reg := Register(db, &fakeService{})
 	assert.Equal(t, Name, reg.Name)
 	assert.Equal(t, 30*time.Second, reg.Cadence)
-	m, err := monitor.New(db, reg)
+	m, err := monitor.New(db, notificationstest.New(t, db), reg)
 	require.NoError(t, err)
 	require.NoError(t, m.Close())
 	for _, s := range reg.Signals {
@@ -91,7 +92,7 @@ func TestEveryClusterIsListed(t *testing.T) {
 	got, err := (&integration{svc: f}).ListTargets(t.Context())
 
 	require.NoError(t, err)
-	assert.Equal(t, []monitor.Target{{Key: "c1", Label: "prod"}, {Key: "c2", Label: "kind-dev"}, {Key: "c3", Label: "c3"}, {Key: "c4", Label: strings.Repeat("x", maxLabelBytes)}}, got)
+	assert.Equal(t, []monitor.Target{{Key: "c1", Label: "prod"}, {Key: "c2", Label: "kind-dev"}, {Key: "c3", Label: "c3"}, {Key: "c4", Label: strings.Repeat("x", monitor.MaxLabelBytes)}}, got)
 	f.getErr = errors.New("unreadable")
 	_, err = (&integration{svc: f}).ListTargets(t.Context())
 	assert.ErrorIs(t, err, f.getErr)
@@ -167,8 +168,8 @@ func TestTheCutsFitTheirBounds(t *testing.T) {
 	cut := cutDetail(strings.Repeat("é", 2000))
 	assert.LessOrEqual(t, jsonLen(cut), maxDetailJSON)
 	assert.True(t, strings.HasPrefix(strings.Repeat("é", 2000), cut))
-	assert.Equal(t, strings.Repeat("é", maxLabelBytes/2), cutLabel(strings.Repeat("é", 1000)))
-	assert.Equal(t, strings.Repeat("a", 255), cutLabel(strings.Repeat("a", 255)+"é"))
+	assert.Equal(t, strings.Repeat("é", monitor.MaxLabelBytes/2), monitor.CutLabel(strings.Repeat("é", 1000)))
+	assert.Equal(t, strings.Repeat("a", 255), monitor.CutLabel(strings.Repeat("a", 255)+"é"))
 }
 
 // BenchmarkAReadingOf5000Pods reads a cache of 5,000 Pods under 50 Deployments,

@@ -79,8 +79,8 @@ func (m *Monitor) SubscribeIncidentOccurrenceEventFeed(ctx context.Context, id I
 }
 
 // SubscribeAlertEventFeed streams the retained alerts, the newest keepAlerts, in
-// the order they committed, one Bookmark, then each alert as it is raised, once.
-// Only an incidents commit raises one, so it re-reads on that key alone.
+// the order their deliveries committed, one Bookmark, then each alert as it is
+// raised, once. An alert is an incident's notification queued for the OS.
 func (m *Monitor) SubscribeAlertEventFeed(ctx context.Context) (*Stream[AlertEventFeedFrame], error) {
 	// An alert at or below the newest one read committed before it, so it is not
 	// new however it reaches the read: one returns into the newest keepAlerts
@@ -103,7 +103,7 @@ func (m *Monitor) SubscribeAlertEventFeed(ctx context.Context) (*Stream[AlertEve
 	}
 	bookmark := AlertEventFeedFrame{Type: AlertEventFeedFrameBookmark}
 	return stream(ctx, m, func(ctx context.Context, out chan<- AlertEventFeedFrame) error {
-		return pumpEventFeed(ctx, m, out, read, servedAlertID, frame, bookmark, false, appdb.KeyIncidents)
+		return pumpEventFeed(ctx, m, out, read, servedAlertID, frame, bookmark, false, appdb.KeyIncidents, appdb.KeyNotifications)
 	})
 }
 

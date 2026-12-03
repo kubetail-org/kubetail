@@ -24,8 +24,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb/appdbtest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
 )
 
 func watchTargets(t *testing.T, m *Monitor) <-chan MonitorTargetCollectionWatchFrame {
@@ -59,12 +61,23 @@ func feedAlerts(t *testing.T, m *Monitor) <-chan AlertEventFeedFrame {
 func alertBookmark(f AlertEventFeedFrame) bool { return f.Type == AlertEventFeedFrameBookmark }
 
 // insertAlert stores an open incident on targetID that raised its alert minutes
-// after t0, the alert numbered minutes+1 in commit order.
+// after t0, its notification's delivery numbered minutes+1 in commit order.
 func insertAlert(t *testing.T, db *appdb.DB, targetID, id string, minutes int) {
 	t.Helper()
 	insertIncident(t, db, targetID, id, "fake.crash", 1)
-	_, err := db.Write.Exec(`UPDATE incidents SET alerted_at = ?, alert_seq = ? WHERE id = ?`,
-		t0.Add(time.Duration(minutes)*time.Minute).UnixMilli(), minutes+1, id)
+	markAlerted(t, db, id, t0.Add(time.Duration(minutes)*time.Minute), int64(minutes+1))
+}
+
+// markAlerted marks incident id alerted at, and stores its notification's
+// delivery numbered seq.
+func markAlerted(t *testing.T, db *appdb.DB, id string, at time.Time, seq int64) {
+	t.Helper()
+	_, err := db.Write.Exec(`UPDATE incidents SET alerted_at = ? WHERE id = ?`, at.UnixMilli(), id)
+	require.NoError(t, err)
+	_, err = db.Write.Exec(`INSERT INTO notifications (id, event_key, category, event_type, severity, title, body, source_type, source_id, occurred_at, created_at)
+		VALUES (?, ?, 'monitoring', 'incident_alerted', 'critical', 'Gone signal', '', 'incident', ?, 0, 0)`, "n-"+id, "monitor:incident:"+id, id)
+	require.NoError(t, err)
+	_, err = db.Write.Exec(`INSERT INTO os_notification_deliveries (seq, notification_id) VALUES (?, ?)`, seq, "n-"+id)
 	require.NoError(t, err)
 }
 
@@ -642,8 +655,7 @@ func TestTheAlertFeedSendsTheRetainedAlertsInCommitOrderThenABookmark(t *testing
 	assert.Empty(t, untilBookmark(t, feedAlerts(t, m), alertBookmark), "the Bookmark alone")
 
 	other := insertOther(t, m.store.db)
-	_, err := m.store.db.Write.Exec(`UPDATE incidents SET alerted_at = ?, alert_seq = 1000 WHERE id = ?`, t0.Add(time.Hour).UnixMilli(), string(other))
-	require.NoError(t, err)
+	markAlerted(t, m.store.db, string(other), t0.Add(time.Hour), 1000)
 	id := targetOf(t, m.store, "t")
 	insertIncident(t, m.store.db, id, "quiet", crash.Name, 1)
 	for n := 0; n <= keepAlerts; n++ {
@@ -773,4 +785,49 @@ func TestTheAlertFeedSendsNoOldAlertAsNew(t *testing.T) {
 
 	f := testutil.Recv(t, alerts, "the next alert")
 	assert.Equal(t, IncidentID("newer"), f.Alert.IncidentID, "a0 is not sent")
+}
+
+// With the OS switch off, an incident that alerts adds its notification and no
+// delivery, and the alert feed sends nothing for it.
+func TestWithTheOSSwitchOffTheAlertFeedSendsNothing(t *testing.T) {
+	m := newTestMonitor(t)
+	_, err := m.store.db.Write.Exec(settings.UpsertNotificationSetting, settings.NotificationOSEnabledValues(false, 0)...)
+	require.NoError(t, err)
+	alerts := feedAlerts(t, m)
+	require.Empty(t, untilBookmark(t, alerts, alertBookmark))
+
+	incident := alertWeb(t, newCommitter(t, m.store, targetOf(t, m.store, "dev")), seeing(crash.Name, "web"))
+
+	stored := notificationsOf(t, m.store.db)
+	require.Contains(t, stored, incident, "the notification is stored")
+	assert.False(t, stored[incident].Delivered)
+	// A negative assertion: the feed stays silent past a cadence of the fold.
+	testutil.NoRecv(t, alerts, 50*time.Millisecond, "an alert with no delivery")
+}
+
+// The alert feed sends the alerts it sent before, in the same order, across a
+// restart.
+func TestTheAlertFeedSendsTheSameAlertsAcrossARestart(t *testing.T) {
+	dir := t.TempDir()
+	reg := Registration{Name: "fake", Cadence: cadence, Signals: []Signal{crash, flip}, Integration: newFake()}
+	feed := func() []IncidentID {
+		t.Helper()
+		db := appdbtest.OpenIn(t, dir)
+		m, err := newTestMonitorOn(t, db, func() time.Time { return t0 }, reg)
+		require.NoError(t, err)
+		defer func() { require.NoError(t, m.Close()) }()
+		if count(t, db, `SELECT count(*) FROM incidents`) == 0 {
+			c := newCommitter(t, m.store, targetOf(t, m.store, "dev"))
+			require.Len(t, alertAll(t, c, seeing(crash.Name, "web", "api")), 2)
+		}
+		var ids []IncidentID
+		for _, f := range untilBookmark(t, feedAlerts(t, m), alertBookmark) {
+			ids = append(ids, f.Alert.IncidentID)
+		}
+		return ids
+	}
+
+	first := feed()
+	require.Len(t, first, 2)
+	assert.Equal(t, first, feed())
 }

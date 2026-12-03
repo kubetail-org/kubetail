@@ -31,7 +31,7 @@ func newTestMonitor(t *testing.T, regs ...Registration) *Monitor {
 	if regs == nil {
 		regs = []Registration{{Name: "fake", Cadence: cadence, Signals: []Signal{crash, flip}, Integration: newFake()}}
 	}
-	m, err := newMonitor(appdbtest.Open(t), func() time.Time { return t0 }, time.Hour, regs...)
+	m, err := newTestMonitorOn(t, appdbtest.Open(t), func() time.Time { return t0 }, regs...)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, m.Close()) })
 	return m
@@ -52,7 +52,7 @@ func TestListSignalsAnswersEveryRegisteredSignal(t *testing.T) {
 		{Name: other.Name, Integration: "other", Label: "Down", Severity: SeverityCritical},
 	}, m.ListSignals())
 
-	none, err := newMonitor(appdbtest.Open(t), wallClock, time.Hour)
+	none, err := newTestMonitorOn(t, appdbtest.Open(t), wallClock)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, none.Close()) })
 	assert.Equal(t, []MonitorSignal{}, none.ListSignals())

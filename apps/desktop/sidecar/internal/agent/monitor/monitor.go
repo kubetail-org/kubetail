@@ -23,16 +23,19 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/amorey/gobus"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/drain"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/workqueue"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications"
 )
 
 // reconcileEvery is the backstop under each integration's change notices, and
@@ -69,18 +72,20 @@ type registration struct {
 	names map[string]bool
 }
 
-// New is the monitor over db and one registration per integration. It refuses a
-// signal whose name lacks its integration's prefix and a second registration of
-// one name.
-func New(db *appdb.DB, regs ...Registration) (*Monitor, error) {
-	return newMonitor(db, wallClock, reconcileEvery, regs...)
+// New is the monitor over db and one registration per integration, inserting a
+// notification through notes for each incident that alerts. It refuses a signal
+// whose name lacks its integration's prefix, whose label is empty, over
+// MaxLabelBytes or not UTF-8, or whose severity it lacks, as its alerts'
+// notifications would be refused, and a second registration of one name.
+func New(db *appdb.DB, notes *notifications.Service, regs ...Registration) (*Monitor, error) {
+	return newMonitor(db, notes, wallClock, reconcileEvery, regs...)
 }
 
 // wallClock is the time with no monotonic reading, which does not advance while
 // the machine sleeps, at the millisecond app.db stores.
 func wallClock() time.Time { return time.Now().Round(0).Truncate(time.Millisecond) }
 
-func newMonitor(db *appdb.DB, clock func() time.Time, backstop time.Duration, regs ...Registration) (*Monitor, error) {
+func newMonitor(db *appdb.DB, notes *notifications.Service, clock func() time.Time, backstop time.Duration, regs ...Registration) (*Monitor, error) {
 	m := &Monitor{
 		byName: map[string]*registration{}, clock: clock, backstop: backstop,
 		triages: workqueue.New[string](), waiting: map[string][]triageRequest{},
@@ -98,6 +103,12 @@ func newMonitor(db *appdb.DB, clock func() time.Time, backstop time.Duration, re
 			if !strings.HasPrefix(s.Name, r.Name+".") {
 				return nil, fmt.Errorf("monitor: signal %q lacks its integration's prefix %q", s.Name, r.Name+".")
 			}
+			if s.Label == "" || len(s.Label) > MaxLabelBytes || !utf8.ValidString(s.Label) {
+				return nil, fmt.Errorf("monitor: signal %q's label is not 1 to %d bytes of UTF-8", s.Name, MaxLabelBytes)
+			}
+			if !slices.Contains(severitiesByRank[1:], s.Severity) {
+				return nil, fmt.Errorf("monitor: signal %q's severity %q is unknown", s.Name, s.Severity)
+			}
 			if reg.names[s.Name] {
 				return nil, fmt.Errorf("monitor: signal %q is registered twice", s.Name)
 			}
@@ -107,7 +118,7 @@ func newMonitor(db *appdb.DB, clock func() time.Time, backstop time.Duration, re
 		m.byName[r.Name] = reg
 		names = append(names, r.Name)
 	}
-	st, err := openStore(db, clock, names)
+	st, err := openStore(db, notes, clock, names)
 	if err != nil {
 		return nil, err
 	}

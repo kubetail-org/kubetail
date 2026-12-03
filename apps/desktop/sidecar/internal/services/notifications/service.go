@@ -1,0 +1,402 @@
+// Copyright 2024 The Kubetail Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package notifications keeps what the app has to tell the user: a row per
+// event, from any producer, and the rows this installation is to show through
+// the OS. A producer inserts in the transaction that decides its event and
+// notifies appdb.KeyNotifications after the commit; the service holds the cap,
+// marks rows read and sweeps the read ones past the retention.
+package notifications
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/drain"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/sqlstmt"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
+)
+
+// NotificationID identifies one notification: a UUIDv7 minted by appdb.
+type NotificationID string
+
+// Severity is how loud a notification is.
+type Severity string
+
+const (
+	SeverityCritical Severity = "critical"
+	SeverityWarning  Severity = "warning"
+	SeverityInfo     Severity = "info"
+)
+
+// The producers' names the service accepts: a category, each of its event
+// types, and the types of a destination and a source. A new producer adds its
+// own here and needs no migration.
+const (
+	CategoryMonitoring   = "monitoring"
+	EventIncidentAlerted = "incident_alerted"
+	DestinationIncident  = "incident"
+	SourceIncident       = "incident"
+)
+
+// eventTypes is each category's event types.
+var eventTypes = map[string][]string{
+	CategoryMonitoring: {EventIncidentAlerted},
+}
+
+// The bounds, in bytes. None is tighter than a producer's own: the monitor
+// bounds each of its labels at 256.
+const (
+	maxEventKeyBytes = 256
+	maxTitleBytes    = 256
+	maxBodyBytes     = 1024
+	maxLabelBytes    = 256
+	maxLabels        = 8
+)
+
+// maxNotifications is the most notifications the table holds.
+const maxNotifications = 1000
+
+var (
+	// ErrInvalid is a notification the service refuses: a name it lacks, a
+	// value over a bound, text that is not UTF-8, or one out of shape. It is wrapped with the reason.
+	ErrInvalid = errors.New("notifications: invalid notification")
+	// ErrNotFound is an id no notification has.
+	ErrNotFound = errors.New("notifications: not found")
+)
+
+// Destination is where a press on a notification goes: a place, never an
+// action. Type names it, and its own fields say where.
+type Destination struct {
+	Type       string `json:"type"`
+	IncidentID string `json:"incidentID,omitempty"`
+}
+
+// Notification is what a producer inserts. SourceType and SourceID are both
+// set or both empty; Destination is nil for the details alone.
+type Notification struct {
+	Category    string
+	EventType   string
+	EventKey    string
+	Severity    Severity
+	Title       string
+	Body        string
+	SourceType  string
+	SourceID    string
+	Labels      map[string]string
+	Destination *Destination
+	OccurredAt  time.Time
+}
+
+// check is why the service refuses n, nil when it accepts it.
+func (n Notification) check() error {
+	switch {
+	case n.EventKey == "" || len(n.EventKey) > maxEventKeyBytes:
+		return fmt.Errorf("%w: an event key is 1 to %d bytes", ErrInvalid, maxEventKeyBytes)
+	case !slices.Contains(eventTypes[n.Category], n.EventType):
+		return fmt.Errorf("%w: no event type %q in category %q", ErrInvalid, n.EventType, n.Category)
+	case n.Severity != SeverityCritical && n.Severity != SeverityWarning && n.Severity != SeverityInfo:
+		return fmt.Errorf("%w: no severity %q", ErrInvalid, n.Severity)
+	case n.Title == "" || len(n.Title) > maxTitleBytes:
+		return fmt.Errorf("%w: a title is 1 to %d bytes", ErrInvalid, maxTitleBytes)
+	case len(n.Body) > maxBodyBytes:
+		return fmt.Errorf("%w: a body is at most %d bytes", ErrInvalid, maxBodyBytes)
+	case !utf8.ValidString(n.Title) || !utf8.ValidString(n.Body):
+		return fmt.Errorf("%w: a title and a body are UTF-8", ErrInvalid)
+	case len(n.Labels) > maxLabels:
+		return fmt.Errorf("%w: at most %d labels", ErrInvalid, maxLabels)
+	case (n.SourceType == "") != (n.SourceID == ""):
+		return fmt.Errorf("%w: a source has a type and an id", ErrInvalid)
+	}
+	// A label's bound holds as stored only for UTF-8: JSON writes each invalid
+	// byte as three.
+	for name, value := range n.Labels {
+		if name == "" || len(name) > maxLabelBytes || len(value) > maxLabelBytes {
+			return fmt.Errorf("%w: a label has a name, and each is at most %d bytes", ErrInvalid, maxLabelBytes)
+		}
+		if !utf8.ValidString(name) || !utf8.ValidString(value) {
+			return fmt.Errorf("%w: a label is UTF-8", ErrInvalid)
+		}
+	}
+	if d := n.Destination; d != nil {
+		switch d.Type {
+		case DestinationIncident:
+			if d.IncidentID == "" {
+				return fmt.Errorf("%w: an incident destination names its incident", ErrInvalid)
+			}
+		default:
+			return fmt.Errorf("%w: no destination type %q", ErrInvalid, d.Type)
+		}
+	}
+	return nil
+}
+
+type stmtID int
+
+const (
+	stmtSelectSettings stmtID = iota
+	stmtInsert
+	stmtInsertDelivery
+	stmtTrimToCap
+	stmtLastRowID
+	stmtMarkRead
+	stmtExists
+	stmtMarkAllRead
+	stmtDeleteExpired
+	numStmts int = iota
+)
+
+var statements = []sqlstmt.Statement{
+	stmtSelectSettings: sqlstmt.OnWriter(settings.SelectNotificationSettings),
+	stmtInsert: sqlstmt.OnWriter(`INSERT INTO notifications (id, category, event_type, event_key, severity, title, body,
+	  source_type, source_id, labels, destination, occurred_at, created_at)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	ON CONFLICT (event_key) DO NOTHING`),
+	stmtInsertDelivery: sqlstmt.OnWriter(`INSERT INTO os_notification_deliveries (notification_id) VALUES (?)`),
+	// The rows stored before the producer's transaction go first (rowid ?1 or
+	// less): read ones, then unread ones, each oldest first as the inbox orders
+	// them. Its own rows go only past those, first inserted first. A clock set
+	// back would make a new row the oldest, and its producer raises it once. The
+	// cascade takes each one's delivery.
+	stmtTrimToCap: sqlstmt.OnWriter(`DELETE FROM notifications WHERE rowid IN (
+	  SELECT rowid FROM notifications
+	  ORDER BY rowid > ?1, iif(rowid > ?1, rowid, NULL), read_at IS NULL, created_at, id
+	  LIMIT max((SELECT count(*) FROM notifications) - ?2, 0))`),
+	stmtLastRowID:     sqlstmt.OnWriter(`SELECT coalesce(max(rowid), 0) FROM notifications`),
+	stmtMarkRead:      sqlstmt.OnWriter(`UPDATE notifications SET read_at = ? WHERE id = ? AND read_at IS NULL`),
+	stmtExists:        sqlstmt.OnWriter(`SELECT EXISTS (SELECT 1 FROM notifications WHERE id = ?)`),
+	stmtMarkAllRead:   sqlstmt.OnWriter(`UPDATE notifications SET read_at = ? WHERE read_at IS NULL`),
+	stmtDeleteExpired: sqlstmt.OnWriter(`DELETE FROM notifications WHERE read_at < ?`),
+}
+
+type stmts = sqlstmt.Stmts[stmtID]
+
+// Service owns the notifications and os_notification_deliveries tables.
+type Service struct {
+	db    *appdb.DB
+	set   *sqlstmt.Set[stmtID]
+	clock func() time.Time
+	// sweepEvery is the retention sweep's cadence.
+	sweepEvery time.Duration
+	// limit is the cap: maxNotifications, or less in a test.
+	limit int
+}
+
+// New is the service over db, sweeping every sweepEvery once started.
+func New(db *appdb.DB, sweepEvery time.Duration) (*Service, error) {
+	return newService(db, time.Now, sweepEvery, maxNotifications)
+}
+
+func newService(db *appdb.DB, clock func() time.Time, sweepEvery time.Duration, limit int) (*Service, error) {
+	if len(statements) != numStmts { // coverage:ignore the table is fixed at build time
+		return nil, fmt.Errorf("notifications: %d statements for %d ids", len(statements), numStmts)
+	}
+	set, err := sqlstmt.Prepare[stmtID](context.Background(), db.Write.DB, db.Read.DB, statements)
+	if err != nil { // coverage:ignore the statements prepare on the schema app.db was just migrated to
+		return nil, fmt.Errorf("notifications: %w", err)
+	}
+	return &Service{db: db, set: set, clock: clock, sweepEvery: sweepEvery, limit: limit}, nil
+}
+
+// Start runs the retention sweep: once at once, then every sweepEvery, until
+// the stop func runs.
+func (s *Service) Start(context.Context) (func(context.Context) error, error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	wg.Go(func() { s.sweepLoop(ctx) })
+	return func(ctx context.Context) error {
+		cancel()
+		return drain.WithContext(ctx, wg.Wait)
+	}, nil
+}
+
+// Close releases the statements.
+func (s *Service) Close() error { return s.set.Close() }
+
+func (s *Service) sweepLoop(ctx context.Context) {
+	t := time.NewTicker(s.sweepEvery)
+	defer t.Stop()
+	for {
+		deleted, err := s.sweep(ctx)
+		switch {
+		case err != nil && ctx.Err() == nil: // coverage:ignore a sweep fails only on a closed pool, which outlives the service
+			slog.Warn("notifications: the retention sweep failed", "err", err)
+		case deleted:
+			s.db.Notify(appdb.KeyNotifications)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// Inserter inserts into one producer transaction. Its statements are bound to
+// the transaction once, and the settings read once: the transaction holds the
+// sole writer, so they cannot change under it.
+type Inserter struct {
+	s        *Service
+	st       stmts
+	settings *settings.NotificationSettings
+	// lastRowID is the highest rowid before the first insert. Each row this
+	// transaction inserts is above it: SQLite gives a new row the highest rowid
+	// plus one, and the cap deletes the newest row last. Only a rowid at the
+	// 64-bit maximum, which no count of inserts reaches, would break this.
+	lastRowID int64
+}
+
+// On is an Inserter on tx, a producer's write transaction. It reads nothing
+// until its first Insert.
+func (s *Service) On(tx *sql.Tx) *Inserter { return &Inserter{s: s, st: s.set.On(tx)} }
+
+// Insert writes n in the producer's transaction, and with the OS switch on its
+// delivery, then deletes down to the cap. An event key already stored writes
+// nothing. It notifies nothing: the producer does, after its commit.
+func (in *Inserter) Insert(ctx context.Context, n Notification) error {
+	if err := n.check(); err != nil {
+		return err
+	}
+	s, st := in.s, in.st
+	if in.settings == nil {
+		values, err := s.readSettings(ctx, st)
+		if err != nil { // coverage:ignore a read inside the producer's write transaction fails only on a closed pool, which outlives the service
+			return err
+		}
+		if err := st.QueryRow(ctx, stmtLastRowID).Scan(&in.lastRowID); err != nil { // coverage:ignore a read inside the producer's write transaction fails only on a closed pool, which outlives the service
+			return fmt.Errorf("read last rowid: %w", err)
+		}
+		in.settings = &values
+	}
+	labels, _ := json.Marshal(nonNil(n.Labels)) // a map of strings always marshals
+	var destination sql.NullString
+	if n.Destination != nil {
+		data, _ := json.Marshal(n.Destination) // a struct of strings always marshals
+		destination = sql.NullString{String: string(data), Valid: true}
+	}
+	id := appdb.NewID()
+	res, err := st.Exec(ctx, stmtInsert, id, n.Category, n.EventType, n.EventKey, string(n.Severity), n.Title, n.Body,
+		nullable(n.SourceType), nullable(n.SourceID), string(labels), destination, n.OccurredAt.UnixMilli(), s.clock().UnixMilli())
+	if err != nil {
+		return fmt.Errorf("insert notification: %w", err)
+	}
+	if inserted, _ := res.RowsAffected(); inserted == 0 {
+		return nil
+	}
+	if in.settings.OSEnabled {
+		if _, err := st.Exec(ctx, stmtInsertDelivery, id); err != nil { // coverage:ignore the row was just inserted in this transaction
+			return fmt.Errorf("insert delivery: %w", err)
+		}
+	}
+	if _, err := st.Exec(ctx, stmtTrimToCap, in.lastRowID, s.limit); err != nil { // coverage:ignore a write in the producer's open transaction fails only on a closed pool
+		return fmt.Errorf("trim notifications: %w", err)
+	}
+	return nil
+}
+
+// MarkRead sets id's read_at, if it has none, and notifies the change;
+// ErrNotFound for an id no notification has.
+func (s *Service) MarkRead(ctx context.Context, id NotificationID) error {
+	var marked bool
+	err := s.set.InTx(ctx, func(st stmts) error {
+		res, err := st.Exec(ctx, stmtMarkRead, s.clock().UnixMilli(), string(id))
+		if err != nil { // coverage:ignore a write on the writer fails only on a closed pool, which outlives the service
+			return fmt.Errorf("mark read: %w", err)
+		}
+		n, _ := res.RowsAffected()
+		marked = n > 0
+		if marked {
+			return nil
+		}
+		var exists bool
+		if err := st.QueryRow(ctx, stmtExists, string(id)).Scan(&exists); err != nil { // coverage:ignore a read on the writer fails only on a closed pool, which outlives the service
+			return fmt.Errorf("mark read: %w", err)
+		}
+		if !exists {
+			return ErrNotFound
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if marked {
+		s.db.Notify(appdb.KeyNotifications)
+	}
+	return nil
+}
+
+// MarkAllRead sets read_at on every notification unread when it runs, notifies
+// the change, and answers how many it marked.
+func (s *Service) MarkAllRead(ctx context.Context) (int, error) {
+	res, err := s.set.Stmts().Exec(ctx, stmtMarkAllRead, s.clock().UnixMilli())
+	if err != nil { // coverage:ignore a write on the writer fails only on a closed pool, which outlives the service
+		return 0, fmt.Errorf("mark all read: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	if n > 0 {
+		s.db.Notify(appdb.KeyNotifications)
+	}
+	return int(n), nil
+}
+
+// sweep deletes every notification read more than the retention's days ago,
+// and answers whether it deleted one. An unread one is kept.
+func (s *Service) sweep(ctx context.Context) (bool, error) {
+	var deleted bool
+	err := s.set.InTx(ctx, func(st stmts) error {
+		values, err := s.readSettings(ctx, st)
+		if err != nil { // coverage:ignore a read on the writer fails only on a closed pool, which outlives the service
+			return err
+		}
+		before := s.clock().Add(-time.Duration(values.RetentionDays) * 24 * time.Hour)
+		res, err := st.Exec(ctx, stmtDeleteExpired, before.UnixMilli())
+		if err != nil { // coverage:ignore a write on the writer fails only on a closed pool, which outlives the service
+			return fmt.Errorf("sweep notifications: %w", err)
+		}
+		n, _ := res.RowsAffected()
+		deleted = n > 0
+		return nil
+	})
+	return deleted, err
+}
+
+// readSettings is the notification settings, read in st's transaction.
+func (s *Service) readSettings(ctx context.Context, st stmts) (settings.NotificationSettings, error) {
+	rows, err := st.Query(ctx, stmtSelectSettings)
+	if err != nil { // coverage:ignore a read on the writer fails only on a closed pool, which outlives the service
+		return settings.NotificationSettings{}, fmt.Errorf("read notification settings: %w", err)
+	}
+	return settings.NotificationSettingsOf(rows)
+}
+
+// nullable is s, NULL for "".
+func nullable(s string) sql.NullString { return sql.NullString{String: s, Valid: s != ""} }
+
+// nonNil is m, an empty map for nil, so it marshals as {}.
+func nonNil(m map[string]string) map[string]string {
+	if m == nil {
+		return map[string]string{}
+	}
+	return m
+}

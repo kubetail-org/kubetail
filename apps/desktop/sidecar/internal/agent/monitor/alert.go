@@ -14,12 +14,20 @@
 
 package monitor
 
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications"
+)
+
 // The alert rule. With automatic triage off, an incident alerts at its first
 // ordinary occurrence, unless an automatic triage queued before the switch
 // still answers for it. On, an automatic triage decides: its incident alerts when
 // the triage answers attention or fails, and an occurrence that queues none, for
 // a manual triage already queued, alerts at once. An incident alerts at most
-// once, since alerted_at is written by coalesce.
+// once: alertIncident sets alerted_at only while it is NULL.
 
 // triageTrigger is who asked for a triage, as incidents.triage_trigger holds it.
 type triageTrigger string
@@ -72,4 +80,59 @@ func ruleAtStart(automatic, baseline bool, number int, incident incidentAtStart)
 // incident's alert: an automatic one that answered attention or failed.
 func (o triageOutcome) alerts(trigger triageTrigger) bool {
 	return trigger == triggerAutomatic && (o.state == TriageStateFailed || o.verdict == TriageVerdictAttention)
+}
+
+// alertIncident raises incident id's alert at at inside st, and inserts its
+// notification through ins, unless it alerted before. It answers whether it
+// alerted.
+func (s *store) alertIncident(ctx context.Context, st stmts, ins *notifications.Inserter, id string, at time.Time) (bool, error) {
+	res, err := st.Exec(ctx, stmtAlertIncident, at.UnixMilli(), id)
+	if err != nil { // coverage:ignore a write inside a write transaction fails only on a closed pool, which outlives the monitor
+		return false, fmt.Errorf("alert incident: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return false, nil
+	}
+	return true, insertAlertNotification(ctx, st, ins, id, at)
+}
+
+// alertIncidents is alertIncident of each of ids, answering whether any alerted.
+func (s *store) alertIncidents(ctx context.Context, st stmts, ids []string, at time.Time) (bool, error) {
+	alerted := false
+	ins := s.notifications.On(st.Tx())
+	for _, id := range ids {
+		a, err := s.alertIncident(ctx, st, ins, id, at)
+		if err != nil {
+			return false, err
+		}
+		alerted = alerted || a
+	}
+	return alerted, nil
+}
+
+// insertAlertNotification inserts through ins the notification of incident id,
+// alerted at at inside st. Every label is UTF-8 within MaxLabelBytes, so the
+// service accepts it.
+func insertAlertNotification(ctx context.Context, st stmts, ins *notifications.Inserter, id string, at time.Time) error {
+	var subject, signal, severity, target string
+	if err := st.QueryRow(ctx, stmtSelectAlertNotification, id).Scan(&subject, &signal, &severity, &target); err != nil { // coverage:ignore the incident was alerted in this transaction
+		return fmt.Errorf("read alerted incident: %w", err)
+	}
+	n := notifications.Notification{
+		Category:    notifications.CategoryMonitoring,
+		EventType:   notifications.EventIncidentAlerted,
+		EventKey:    "monitor:incident:" + id,
+		Severity:    notifications.Severity(severity),
+		Title:       signal,
+		Body:        subject + " on " + target,
+		SourceType:  notifications.SourceIncident,
+		SourceID:    id,
+		Labels:      map[string]string{"subject": subject, "target": target, "signal": signal},
+		Destination: &notifications.Destination{Type: notifications.DestinationIncident, IncidentID: id},
+		OccurredAt:  at,
+	}
+	if err := ins.Insert(ctx, n); err != nil {
+		return fmt.Errorf("insert notification: %w", err)
+	}
+	return nil
 }

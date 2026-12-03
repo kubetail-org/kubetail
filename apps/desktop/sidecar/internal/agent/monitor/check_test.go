@@ -21,11 +21,13 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// An observation over a bound is dropped and its signal reads invalid, its
-// other observations with it; the reading's other signals fold as they came.
-func TestAnObservationOverABoundMakesItsSignalInvalid(t *testing.T) {
+// An observation over a bound, or whose label is not UTF-8, is dropped and its
+// signal reads invalid, its other observations with it; the reading's other
+// signals fold as they came.
+func TestAnObservationOutOfShapeMakesItsSignalInvalid(t *testing.T) {
 	for name, over := range map[string]func(*Observation){
-		"label": func(o *Observation) { o.Subject.Label = strings.Repeat("x", maxLabelBytes+1) },
+		"label":           func(o *Observation) { o.Subject.Label = strings.Repeat("x", MaxLabelBytes+1) },
+		"label not UTF-8": func(o *Observation) { o.Subject.Label = "\xff" },
 		"attributes": func(o *Observation) {
 			o.Subject.Attributes = map[string]string{"a": strings.Repeat("x", maxAttributesBytes)}
 		},
@@ -76,4 +78,23 @@ func TestAReadingWithNoUIDJudgesNothing(t *testing.T) {
 
 	assert.Empty(t, got.Observations)
 	assert.Equal(t, map[string]ReadErrorCode{crash.Name: CodeNotReady, flip.Name: CodeDisabled}, got.Unknown)
+}
+
+// CutLabel drops the bytes that are not UTF-8 and cuts at a rune boundary to
+// the bound, keeping a label within it as it is.
+func TestCutLabelKeepsUTF8WithinTheBound(t *testing.T) {
+	long := strings.Repeat("x", MaxLabelBytes)
+	for name, tc := range map[string]struct{ in, want string }{
+		"within the bound":           {"web", "web"},
+		"at the bound":               {long, long},
+		"over the bound":             {long + "y", long},
+		"a rune the bound splits":    {strings.Repeat("x", MaxLabelBytes-1) + "é", strings.Repeat("x", MaxLabelBytes-1)},
+		"bytes not UTF-8":            {"a\xffb\xfe", "ab"},
+		"bad bytes past the bound":   {long + strings.Repeat("\xff", 1<<10), long},
+		"a replacement char written": {"a�b", "a�b"},
+		"bad bytes then the bound":   {strings.Repeat("\xff", 300) + long + "y", long},
+		"bad bytes past the read":    {strings.Repeat("\xff", maxLabelReadBytes) + "web", ""},
+	} {
+		assert.Equal(t, tc.want, CutLabel(tc.in), name)
+	}
 }
