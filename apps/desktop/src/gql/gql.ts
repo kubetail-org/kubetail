@@ -98,6 +98,12 @@ type Documents = {
     "\n  mutation MemoryClear($clusterID: ClusterID) {\n    memoryClear(clusterID: $clusterID)\n  }\n": typeof types.MemoryClearDocument,
     "\n  subscription ModelsStateWatch {\n    modelsStateWatch {\n      provider {\n        id\n        label\n      }\n      id\n      label\n      efforts\n      defaultEffort\n    }\n  }\n": typeof types.ModelsStateWatchDocument,
     "\n  mutation ChatNetworkEnabledSet($id: ChatID!, $enabled: Boolean!) {\n    chatNetworkEnabledSet(id: $id, enabled: $enabled) {\n      id\n      networkEnabled\n    }\n  }\n": typeof types.ChatNetworkEnabledSetDocument,
+    "\n  subscription NotificationCollectionWatch {\n    notificationCollectionWatch {\n      type\n      notification {\n        id\n        category\n        eventType\n        severity\n        title\n        body\n        destination {\n          __typename\n          ... on NotificationIncidentDestination {\n            incidentID\n          }\n        }\n        occurredAt\n        createdAt\n        readAt\n      }\n    }\n  }\n": typeof types.NotificationCollectionWatchDocument,
+    "\n  mutation NotificationMarkRead($id: NotificationID!) {\n    notificationMarkRead(id: $id) {\n      id\n      readAt\n    }\n  }\n": typeof types.NotificationMarkReadDocument,
+    "\n  mutation NotificationMarkAllRead {\n    notificationMarkAllRead\n  }\n": typeof types.NotificationMarkAllReadDocument,
+    "\n  subscription NotificationSettingsStateWatch {\n    notificationSettingsStateWatch {\n      osEnabled\n      retentionDays\n    }\n  }\n": typeof types.NotificationSettingsStateWatchDocument,
+    "\n  mutation NotificationOSEnabledSet($enabled: Boolean!) {\n    notificationOSEnabledSet(enabled: $enabled) {\n      osEnabled\n    }\n  }\n": typeof types.NotificationOsEnabledSetDocument,
+    "\n  mutation NotificationRetentionDaysSet($days: Int!) {\n    notificationRetentionDaysSet(days: $days) {\n      retentionDays\n    }\n  }\n": typeof types.NotificationRetentionDaysSetDocument,
     "\n  query PermissionSettingsGet {\n    permissionSettingsGet {\n      targets {\n        target\n        defaultMode\n        accounts {\n          account\n          name\n          clusterID\n          mode\n          source\n        }\n      }\n      rules {\n        id\n        effect\n        accessLevel\n        principal\n        target\n        scope\n        service\n        operation\n        resource\n        line\n      }\n      alwaysAsks\n      accessControl\n    }\n  }\n": typeof types.PermissionSettingsGetDocument,
     "\n  query PermissionRuleList($clusterID: ClusterID!) {\n    permissionRuleList(clusterID: $clusterID) {\n      id\n      effect\n      accessLevel\n      principal\n      target\n      scope\n      service\n      operation\n      resource\n      line\n    }\n  }\n": typeof types.PermissionRuleListDocument,
     "\n  mutation PermissionDefaultModeSet($target: PermissionTarget!, $mode: PermissionMode!) {\n    permissionDefaultModeSet(target: $target, mode: $mode) {\n      alwaysAsks\n    }\n  }\n": typeof types.PermissionDefaultModeSetDocument,
@@ -218,6 +224,12 @@ const documents: Documents = {
     "\n  mutation MemoryClear($clusterID: ClusterID) {\n    memoryClear(clusterID: $clusterID)\n  }\n": types.MemoryClearDocument,
     "\n  subscription ModelsStateWatch {\n    modelsStateWatch {\n      provider {\n        id\n        label\n      }\n      id\n      label\n      efforts\n      defaultEffort\n    }\n  }\n": types.ModelsStateWatchDocument,
     "\n  mutation ChatNetworkEnabledSet($id: ChatID!, $enabled: Boolean!) {\n    chatNetworkEnabledSet(id: $id, enabled: $enabled) {\n      id\n      networkEnabled\n    }\n  }\n": types.ChatNetworkEnabledSetDocument,
+    "\n  subscription NotificationCollectionWatch {\n    notificationCollectionWatch {\n      type\n      notification {\n        id\n        category\n        eventType\n        severity\n        title\n        body\n        destination {\n          __typename\n          ... on NotificationIncidentDestination {\n            incidentID\n          }\n        }\n        occurredAt\n        createdAt\n        readAt\n      }\n    }\n  }\n": types.NotificationCollectionWatchDocument,
+    "\n  mutation NotificationMarkRead($id: NotificationID!) {\n    notificationMarkRead(id: $id) {\n      id\n      readAt\n    }\n  }\n": types.NotificationMarkReadDocument,
+    "\n  mutation NotificationMarkAllRead {\n    notificationMarkAllRead\n  }\n": types.NotificationMarkAllReadDocument,
+    "\n  subscription NotificationSettingsStateWatch {\n    notificationSettingsStateWatch {\n      osEnabled\n      retentionDays\n    }\n  }\n": types.NotificationSettingsStateWatchDocument,
+    "\n  mutation NotificationOSEnabledSet($enabled: Boolean!) {\n    notificationOSEnabledSet(enabled: $enabled) {\n      osEnabled\n    }\n  }\n": types.NotificationOsEnabledSetDocument,
+    "\n  mutation NotificationRetentionDaysSet($days: Int!) {\n    notificationRetentionDaysSet(days: $days) {\n      retentionDays\n    }\n  }\n": types.NotificationRetentionDaysSetDocument,
     "\n  query PermissionSettingsGet {\n    permissionSettingsGet {\n      targets {\n        target\n        defaultMode\n        accounts {\n          account\n          name\n          clusterID\n          mode\n          source\n        }\n      }\n      rules {\n        id\n        effect\n        accessLevel\n        principal\n        target\n        scope\n        service\n        operation\n        resource\n        line\n      }\n      alwaysAsks\n      accessControl\n    }\n  }\n": types.PermissionSettingsGetDocument,
     "\n  query PermissionRuleList($clusterID: ClusterID!) {\n    permissionRuleList(clusterID: $clusterID) {\n      id\n      effect\n      accessLevel\n      principal\n      target\n      scope\n      service\n      operation\n      resource\n      line\n    }\n  }\n": types.PermissionRuleListDocument,
     "\n  mutation PermissionDefaultModeSet($target: PermissionTarget!, $mode: PermissionMode!) {\n    permissionDefaultModeSet(target: $target, mode: $mode) {\n      alwaysAsks\n    }\n  }\n": types.PermissionDefaultModeSetDocument,
@@ -604,6 +616,30 @@ export function graphql(source: "\n  subscription ModelsStateWatch {\n    models
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation ChatNetworkEnabledSet($id: ChatID!, $enabled: Boolean!) {\n    chatNetworkEnabledSet(id: $id, enabled: $enabled) {\n      id\n      networkEnabled\n    }\n  }\n"): (typeof documents)["\n  mutation ChatNetworkEnabledSet($id: ChatID!, $enabled: Boolean!) {\n    chatNetworkEnabledSet(id: $id, enabled: $enabled) {\n      id\n      networkEnabled\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  subscription NotificationCollectionWatch {\n    notificationCollectionWatch {\n      type\n      notification {\n        id\n        category\n        eventType\n        severity\n        title\n        body\n        destination {\n          __typename\n          ... on NotificationIncidentDestination {\n            incidentID\n          }\n        }\n        occurredAt\n        createdAt\n        readAt\n      }\n    }\n  }\n"): (typeof documents)["\n  subscription NotificationCollectionWatch {\n    notificationCollectionWatch {\n      type\n      notification {\n        id\n        category\n        eventType\n        severity\n        title\n        body\n        destination {\n          __typename\n          ... on NotificationIncidentDestination {\n            incidentID\n          }\n        }\n        occurredAt\n        createdAt\n        readAt\n      }\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation NotificationMarkRead($id: NotificationID!) {\n    notificationMarkRead(id: $id) {\n      id\n      readAt\n    }\n  }\n"): (typeof documents)["\n  mutation NotificationMarkRead($id: NotificationID!) {\n    notificationMarkRead(id: $id) {\n      id\n      readAt\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation NotificationMarkAllRead {\n    notificationMarkAllRead\n  }\n"): (typeof documents)["\n  mutation NotificationMarkAllRead {\n    notificationMarkAllRead\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  subscription NotificationSettingsStateWatch {\n    notificationSettingsStateWatch {\n      osEnabled\n      retentionDays\n    }\n  }\n"): (typeof documents)["\n  subscription NotificationSettingsStateWatch {\n    notificationSettingsStateWatch {\n      osEnabled\n      retentionDays\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation NotificationOSEnabledSet($enabled: Boolean!) {\n    notificationOSEnabledSet(enabled: $enabled) {\n      osEnabled\n    }\n  }\n"): (typeof documents)["\n  mutation NotificationOSEnabledSet($enabled: Boolean!) {\n    notificationOSEnabledSet(enabled: $enabled) {\n      osEnabled\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation NotificationRetentionDaysSet($days: Int!) {\n    notificationRetentionDaysSet(days: $days) {\n      retentionDays\n    }\n  }\n"): (typeof documents)["\n  mutation NotificationRetentionDaysSet($days: Int!) {\n    notificationRetentionDaysSet(days: $days) {\n      retentionDays\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

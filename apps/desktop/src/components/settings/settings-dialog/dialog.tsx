@@ -19,6 +19,7 @@
 import { Tabs } from '@base-ui/react/tabs';
 import { Button } from '@kubetail/ui/elements/button';
 import {
+  Bell,
   Brain,
   Container,
   Plug,
@@ -44,6 +45,7 @@ import { EnvironmentSettings } from './environment';
 import { GeneralSettings } from './general';
 import { MemorySettings } from './memory';
 import { MonitoringSettings } from './monitoring';
+import { NotificationsSettings } from './notifications';
 import { PermissionSettings } from './permissions';
 import { ProvidersSettings } from './providers';
 import { SandboxSettings } from './sandbox';
@@ -61,6 +63,7 @@ const TABS: { label: string; icon: LucideIcon; content: ComponentType }[] = [
   { label: 'Sandbox', icon: Container, content: SandboxSettings },
   { label: 'Permissions', icon: ShieldCheck, content: PermissionSettings },
   { label: 'Monitoring', icon: ScanEye, content: MonitoringSettings },
+  { label: 'Notifications', icon: Bell, content: NotificationsSettings },
 ];
 
 export function SettingsDialog({ open, onOpenChange }: AppDialogProps) {
