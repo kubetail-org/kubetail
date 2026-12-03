@@ -23,23 +23,10 @@ import (
 // is cut to fit the monitor's bounds as JSON stores it, so a long name or one of
 // control characters is stored cut rather than dropping its observation.
 const (
-	maxLabelBytes = 256 // the monitor's bound on a label
 	// maxAttributeJSON keeps the four attributes inside the monitor's 4 KiB.
 	maxAttributeJSON = 900
 	maxDetailJSON    = 1 << 10
 )
-
-// cutLabel is s cut to maxLabelBytes, at a rune boundary.
-func cutLabel(s string) string {
-	if len(s) <= maxLabelBytes {
-		return s
-	}
-	s = s[:maxLabelBytes]
-	for len(s) > 0 && !utf8.ValidString(s) {
-		s = s[:len(s)-1]
-	}
-	return s
-}
 
 func cutAttribute(s string) string { return fitJSON(s, maxAttributeJSON) }
 

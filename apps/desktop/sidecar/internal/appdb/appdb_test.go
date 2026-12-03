@@ -168,10 +168,11 @@ func requireTables(t *testing.T, db *sql.DB) {
 		"llm_calls wr=0 strict=1",
 		"memories wr=0 strict=1",
 		"messages wr=0 strict=1",
-		"monitor_alert_seq wr=0 strict=1",
 		"monitor_targets wr=0 strict=1",
 		"monitor_triage_starts wr=0 strict=1",
+		"notifications wr=0 strict=1",
 		"oauth_connections wr=1 strict=1",
+		"os_notification_deliveries wr=0 strict=1",
 		"permission_modes wr=0 strict=1",
 		"permission_rules wr=0 strict=1",
 		"rewound_requests wr=1 strict=1",
@@ -206,7 +207,6 @@ func requireTables(t *testing.T, db *sql.DB) {
 		"CREATE INDEX folder_grants_chat_idx ON folder_grants (chat_id, created_at, id)",
 		"CREATE UNIQUE INDEX folder_grants_folder ON folder_grants (ifnull(chat_id, ''), folder)",
 		"CREATE UNIQUE INDEX incident_occurrences_one_open ON incident_occurrences (incident_id) WHERE ended_at IS NULL",
-		"CREATE UNIQUE INDEX incidents_alerted ON incidents (alert_seq) WHERE alert_seq IS NOT NULL",
 		"CREATE INDEX incidents_last_seen ON incidents (last_seen_at)",
 		"CREATE INDEX incidents_subject ON incidents (target_id, target_uid, signal, subject_key)",
 		"CREATE INDEX incidents_triage_run ON incidents (triage_run_id) WHERE triage_run_id IS NOT NULL",
@@ -214,6 +214,10 @@ func requireTables(t *testing.T, db *sql.DB) {
 		"CREATE UNIQUE INDEX memories_name ON memories (ifnull(cluster_id, ''), name)",
 		"CREATE INDEX messages_run_idx ON messages (run_id)",
 		"CREATE INDEX monitor_triage_starts_target ON monitor_triage_starts (target_id, started_at)",
+		"CREATE INDEX notifications_created ON notifications (created_at, id)",
+		"CREATE UNIQUE INDEX notifications_event_key ON notifications (event_key)",
+		"CREATE INDEX notifications_source ON notifications (source_type, source_id)",
+		"CREATE INDEX notifications_unread ON notifications (created_at, id) WHERE read_at IS NULL",
 		"CREATE INDEX permission_rules_chat_idx ON permission_rules (chat_id, created_at, id)",
 		"CREATE INDEX rewound_requests_chat_idx ON rewound_requests (chat_id)",
 		"CREATE UNIQUE INDEX settings_scope_key ON settings (ifnull(cluster_id, ''), key)",
@@ -480,6 +484,51 @@ func TestTheMonitorTablesHoldWhatTheirChecksAllow(t *testing.T) {
 	assert.Zero(t, left, "a target's delete takes its incidents, their occurrences and its triage starts")
 }
 
+func TestTheNotificationTablesHoldWhatTheirChecksAllow(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "app.db"), 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	exec := func(q string, args ...any) error { _, err := db.Write.Exec(q, args...); return err }
+
+	const notification = `INSERT INTO notifications (id, event_key, category, event_type, severity, title, body,
+		source_type, source_id, labels, destination, occurred_at, created_at)
+		VALUES (?, ?, 'monitoring', 'incident_alerted', ?, 'Crash loop', 'web on dev', ?, ?, ?, ?, 0, 0)`
+	require.NoError(t, exec(notification, "n1", "k1", "warning", "incident", "i1", `{"subject":"web"}`, `{"type":"incident","incidentID":"i1"}`))
+	require.NoError(t, exec(notification, "n2", "k2", "info", nil, nil, "{}", nil), "a notification may have no source and no destination")
+	assert.ErrorContains(t, exec(notification, "n3", "k1", "info", nil, nil, "{}", nil), "UNIQUE", "one row per event")
+	assert.ErrorContains(t, exec(notification, "n4", "k4", "loud", nil, nil, "{}", nil), "CHECK")
+	assert.ErrorContains(t, exec(notification, "n5", "k5", "info", "incident", nil, "{}", nil), "CHECK", "a source has its id")
+	assert.ErrorContains(t, exec(notification, "n6", "k6", "info", nil, "i1", "{}", nil), "CHECK", "and an id its type")
+	assert.ErrorContains(t, exec(notification, "n7", "k7", "info", nil, nil, "nope", nil), "CHECK")
+	assert.ErrorContains(t, exec(notification, "n8", "k8", "info", nil, nil, "[]", nil), "CHECK", "labels are an object")
+	assert.ErrorContains(t, exec(notification, "n9", "k9", "info", nil, nil, "{}", "nope"), "CHECK")
+	var readAt *int64
+	require.NoError(t, db.Read.QueryRow(`SELECT read_at FROM notifications WHERE id = 'n1'`).Scan(&readAt))
+	assert.Nil(t, readAt, "a notification starts unread")
+
+	const delivery = `INSERT INTO os_notification_deliveries (notification_id) VALUES (?)`
+	require.NoError(t, exec(delivery, "n1"))
+	assert.ErrorContains(t, exec(delivery, "n1"), "UNIQUE", "one delivery per notification")
+	assert.ErrorContains(t, exec(delivery, "nope"), "FOREIGN KEY")
+	require.NoError(t, exec(delivery, "n2"))
+	require.NoError(t, exec(`DELETE FROM notifications WHERE id = 'n2'`))
+	var deliveries int
+	require.NoError(t, db.Read.QueryRow(`SELECT count(*) FROM os_notification_deliveries`).Scan(&deliveries))
+	assert.Equal(t, 1, deliveries, "a delivery goes with its notification")
+	require.NoError(t, exec(notification, "n2", "k2", "info", nil, nil, "{}", nil))
+	require.NoError(t, exec(delivery, "n2"))
+	var seqs []int64
+	rows, err := db.Read.Query(`SELECT seq FROM os_notification_deliveries ORDER BY seq`)
+	require.NoError(t, err)
+	for rows.Next() {
+		var seq int64
+		require.NoError(t, rows.Scan(&seq))
+		seqs = append(seqs, seq)
+	}
+	require.NoError(t, rows.Err())
+	assert.Equal(t, []int64{1, 3}, seqs, "a deleted delivery's seq is never given again")
+}
+
 // A data dir that cannot hold app.db fails the open — both when the parent path
 // cannot be created and when the file itself cannot be an SQLite database.
 func TestOpenFailsOnAnUnusablePath(t *testing.T) {
@@ -514,7 +563,7 @@ func TestOpenRefusesANewerFile(t *testing.T) {
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed app.db has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "990285c179ec40ae83f81d9e483b94436c9262c76c998414aa70fc2ba78b7cc8",
+	"0001_init.sql": "65224daffbc9de4509ceb5f914a67c05dee427edd96ebe9ee91e9c0e4d0f1da2",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {

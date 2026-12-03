@@ -157,6 +157,9 @@ const (
 	// KeyIncidents: an incident or occurrence was opened, ended, or deleted. A fold
 	// that only advances an incident's last_seen_at notifies nothing.
 	KeyIncidents = "incidents"
+	// KeyNotifications: a notification was inserted, read or deleted, by its
+	// producer, a mark read, the cap or the retention sweep.
+	KeyNotifications = "notifications"
 	// KeySettings: a settings row a watch serves was written: the monitoring
 	// triage model.
 	KeySettings = "settings"

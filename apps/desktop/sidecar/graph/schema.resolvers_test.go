@@ -67,6 +67,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/logs/logstore"
 	logsrefusal "github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/logs/refusal"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/memory"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications/notificationstest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/toolsettings"
@@ -5161,7 +5162,7 @@ func newMonitorServerOver(t *testing.T, triager monitor.Triager, regs ...monitor
 	db := appdbtest.Open(t)
 	kube := kubesignals.Register(db, newFakeClusterService(nil))
 	kube.Triager = triager
-	mon, err := monitor.New(db, append([]monitor.Registration{kube}, regs...)...)
+	mon, err := monitor.New(db, notificationstest.New(t, db), append([]monitor.Registration{kube}, regs...)...)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, mon.Close()) })
 	for _, q := range []string{

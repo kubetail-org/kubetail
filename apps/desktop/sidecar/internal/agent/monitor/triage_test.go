@@ -19,6 +19,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -145,7 +147,7 @@ func startTriageMonitorAt(t *testing.T, db *appdb.DB, triager Triager, clock fun
 	t.Helper()
 	fake := newFake(Target{Key: "k1", Label: "Target k1"}, Target{Key: "k2", Label: "Target k2"})
 	fake.read = func(context.Context, Target) (Reading, error) { return Reading{}, errors.New("unread") }
-	m, err := newMonitor(db, clock, time.Hour, Registration{
+	m, err := newTestMonitorOn(t, db, clock, Registration{
 		Name: "fake", Cadence: time.Hour, Signals: []Signal{crash, flip}, Integration: fake, Triager: triager,
 	})
 	require.NoError(t, err)
@@ -307,7 +309,7 @@ func TestASecondTriageOfATargetWaitsForTheFirst(t *testing.T) {
 // A triage asked for once the monitor stops is refused, with nothing queued.
 func TestATriageAfterTheStopIsRefused(t *testing.T) {
 	db := appdbtest.Open(t)
-	m, err := newMonitor(db, wallClock, time.Hour, Registration{Name: "fake", Cadence: time.Hour, Integration: newFake(), Triager: newFakeTriager(db)})
+	m, err := newTestMonitorOn(t, db, wallClock, Registration{Name: "fake", Cadence: time.Hour, Integration: newFake(), Triager: newFakeTriager(db)})
 	require.NoError(t, err)
 	require.NoError(t, m.Close())
 
@@ -530,7 +532,6 @@ func TestAStrandedTriageIsFailedAtStart(t *testing.T) {
 	queueAs(t, db, "i1", "r1", triggerAutomatic, "run1")
 	queueAs(t, db, "i2", "r2", triggerManual, nil)
 	queueAs(t, db, "i3", "r3", triggerAutomatic, nil)
-	setLastAlertSeq(t, db, 5)
 
 	before := time.Now().UnixMilli()
 	m := startTriageMonitorOn(t, db, newFakeTriager(db))
@@ -543,59 +544,7 @@ func TestAStrandedTriageIsFailedAtStart(t *testing.T) {
 	assert.Equal(t, "run1", runLinked(t, db, "i1").String)
 	assert.GreaterOrEqual(t, alertedAt(t, db, "i1"), before, "the automatic one alerts at the start")
 	assert.Equal(t, int64(-1), alertedAt(t, db, "i2"))
-	assertNumberedPast(t, db, 5, "i1", "i3")
-}
-
-// One setting change that cancels several automatic triages alerts each under a
-// number of its own, past the last given.
-func TestACancelThatAlertsSeveralNumbersEachAlert(t *testing.T) {
-	tr := &fakeTriager{}
-	m, db := startTriageMonitor(t, tr)
-	*tr = *newFakeTriager(db)
-	insertIncident(t, db, "t1", "i2", "fake.flip", 1)
-	insertIncident(t, db, "t1", "i3", "fake.flip", 2)
-	require.NoError(t, m.SetTriageModel(t.Context(), &testModel))
-	queueAs(t, db, "i2", "r2", triggerAutomatic, nil)
-	queueAs(t, db, "i3", "r3", triggerAutomatic, nil)
-	setLastAlertSeq(t, db, 5)
-
-	require.NoError(t, m.SetTriageModel(t.Context(), nil))
-
-	assertNumberedPast(t, db, 5, "i2", "i3")
-}
-
-// assertNumberedPast checks that each of ids alerted under a number of its own
-// past last, and that the counter holds the highest.
-func assertNumberedPast(t *testing.T, db *appdb.DB, last int64, ids ...IncidentID) {
-	t.Helper()
-	seen := map[int64]bool{}
-	highest := last
-	for _, id := range ids {
-		seq := alertSeq(t, db, id)
-		assert.Greater(t, seq, last, id)
-		assert.False(t, seen[seq], "%s shares its number", id)
-		seen[seq] = true
-		highest = max(highest, seq)
-	}
-	assert.Equal(t, int(highest), count(t, db, `SELECT last FROM monitor_alert_seq`))
-}
-
-// setLastAlertSeq records n as the last alert_seq given.
-func setLastAlertSeq(t *testing.T, db *appdb.DB, n int) {
-	t.Helper()
-	_, err := db.Write.Exec(`INSERT INTO monitor_alert_seq (id, last) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET last = excluded.last`, n)
-	require.NoError(t, err)
-}
-
-// alertSeq is incident id's alert_seq, -1 while it has none.
-func alertSeq(t *testing.T, db *appdb.DB, id IncidentID) int64 {
-	t.Helper()
-	var seq sql.NullInt64
-	require.NoError(t, db.Read.QueryRow(`SELECT alert_seq FROM incidents WHERE id = ?`, string(id)).Scan(&seq))
-	if !seq.Valid {
-		return -1
-	}
-	return seq.Int64
+	assert.ElementsMatch(t, []string{"i1", "i3"}, slices.Collect(maps.Keys(notificationsOf(t, db))), "each automatic one has its notification")
 }
 
 // queueAutomatic queues an automatic triage of incident id on model, as a fold
@@ -656,7 +605,7 @@ func startAutomaticMonitor(t *testing.T, db *appdb.DB, triager Triager, model *T
 		}
 		return seeing(flip.Name, "web"), nil
 	}
-	m, err := newMonitor(db, wallClock, time.Hour, Registration{
+	m, err := newTestMonitorOn(t, db, wallClock, Registration{
 		Name: "fake", Cadence: loopCadence, Signals: []Signal{crash, flip}, Integration: fake, Triager: triager,
 	})
 	require.NoError(t, err)
@@ -910,7 +859,7 @@ func TestAnIncidentDismissedAtFirstAlertsAtItsThird(t *testing.T) {
 	for _, id := range []string{"attention", "failed", "alerted"} {
 		insertIncident(t, db, "t1", id, "fake.crash", 3)
 	}
-	_, err := db.Write.Exec(`UPDATE incidents SET alerted_at = 1, alert_seq = 1 WHERE id = 'alerted'`)
+	_, err := db.Write.Exec(`UPDATE incidents SET alerted_at = 1 WHERE id = 'alerted'`)
 	require.NoError(t, err)
 	clock := &testClock{at: t0}
 	tr := newFakeTriager(db)
@@ -948,7 +897,7 @@ func TestAnAutomaticTriageCutOffByTheStopAlertsAtTheNextStart(t *testing.T) {
 	insertIncident(t, db, "t1", "i1", "fake.crash", 1)
 	tr := newFakeTriager(db)
 	tr.gate = make(chan struct{})
-	m, err := newMonitor(db, wallClock, time.Hour, Registration{
+	m, err := newTestMonitorOn(t, db, wallClock, Registration{
 		Name: "fake", Cadence: time.Hour, Signals: []Signal{crash}, Integration: newFake(Target{Key: "k1", Label: "Target k1"}), Triager: tr,
 	})
 	require.NoError(t, err)
@@ -974,7 +923,7 @@ func TestAnAutomaticTriageFailedByTheStopIsLeftQueued(t *testing.T) {
 	insertTriageTarget(t, db, "t1", "k1")
 	insertIncident(t, db, "t1", "i1", "fake.crash", 1)
 	tr := cutTriager{started: make(chan struct{})}
-	m, err := newMonitor(db, wallClock, time.Hour, Registration{
+	m, err := newTestMonitorOn(t, db, wallClock, Registration{
 		Name: "fake", Cadence: time.Hour, Signals: []Signal{crash}, Integration: newFake(Target{Key: "k1", Label: "Target k1"}), Triager: tr,
 	})
 	require.NoError(t, err)

@@ -338,8 +338,9 @@ detect](../../../docs/adr/2026-11-28-detect-failures-without-a-model-and-triage-
 - **An integration lists durable targets.** The reconcile listens before it lists, and a failed
   listing deletes none; a target whose integration the build lacks is left alone.
 - **`check` bounds every reading before the fold**: over a bound or a code the core lacks is
-  `invalid`, an unregistered name is dropped. A signal is judged only while every read it depends
-  on answered in full.
+  `invalid`, an unregistered name is dropped. A target's label is cut where stored, and `New`
+  refuses a signal's over the bound. A signal is judged only
+  while every read it depends on answered in full.
 - **`fold` is pure and measures wall time**: only an interval between two judged folds, at most
   two cadences apart, earns time. A new UID, then stale, then the reading; an occurrence ends
   `resolved`, `stopped` or `stale`. Memory changes only after the commit.
@@ -350,10 +351,11 @@ detect](../../../docs/adr/2026-11-28-detect-failures-without-a-model-and-triage-
 - **A baseline per signal**: its window opens at its first judged reading (`baselines`) for its
   resolve-after, by the wall clock; a pair first seen in it starts `baseline`, which never alerts.
   A restart takes none; the switch off and a new UID drop it.
-- **An incident alerts once** (`alerted_at`, by `coalesce`), as `alert.go`'s rule says: at its
+- **An incident alerts once** (`alerted_at`), as `alert.go`'s rule says: at its
   first ordinary start, or, with the triage setting on, when its automatic triage fails or is not
-  `DISMISS`. `SubscribeAlertEventFeed` serves it; `WatchOpenIncidentsState` counts the open
-  incidents but a baseline one, as the bell does, for the tray.
+  `DISMISS`. **`alerted_at` is written by `alertIncident` alone, which inserts the incident's
+  notification in its transaction.** `SubscribeAlertEventFeed` serves their deliveries by `seq`;
+  `WatchOpenIncidentsState` counts the open incidents but a baseline one, for the tray.
 - **A triage is the user's press** (`Monitor.Triage`) **or the setting's** (`setting.go`): its
   first ordinary occurrence and its third queue one in the fold's transaction. Queued per target,
   run through its `Triager` (`monitor/kubetriage`, the one importer of `chat`). The admit and the

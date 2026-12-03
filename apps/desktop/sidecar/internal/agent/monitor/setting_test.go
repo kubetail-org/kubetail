@@ -93,6 +93,30 @@ func TestASettingWriteCancelsTheQueuedAutomaticTriages(t *testing.T) {
 	}
 }
 
+// A write that cancels the queued triage of an incident that alerted before
+// notifies the incidents, and not the notifications: it inserted none.
+func TestCancellingAnAlertedIncidentsTriageNotifiesNoNotification(t *testing.T) {
+	m := newTestMonitor(t)
+	db := m.store.db
+	insertTriageTarget(t, db, "t1", "k1")
+	insertIncident(t, db, "t1", "alerted", "fake.crash", 3)
+	_, err := db.Write.Exec(`UPDATE incidents SET alerted_at = 1 WHERE id = 'alerted'`)
+	require.NoError(t, err)
+	require.NoError(t, m.SetTriageModel(t.Context(), &testModel))
+	queueAs(t, db, "alerted", "r1", triggerAutomatic, nil)
+	incidents := db.ListenForChanges(appdb.KeyIncidents)
+	defer incidents.Close()
+	notifications := db.ListenForChanges(appdb.KeyNotifications)
+	defer notifications.Close()
+
+	require.NoError(t, m.SetTriageModel(t.Context(), nil))
+
+	assert.Equal(t, TriageStateFailed, triageOf(t, m, "alerted").State)
+	testutil.Recv(t, incidents.Chan(), "the cancel's notice")
+	// Bounded: the notices are sent before the write returns.
+	testutil.NoRecv(t, notifications.Chan(), 50*time.Millisecond, "a notice for no notification")
+}
+
 // A model with no provider or no model id is refused, and writes nothing.
 func TestATriageModelWithNoIDsIsRefused(t *testing.T) {
 	m := newTestMonitor(t)
@@ -104,7 +128,7 @@ func TestATriageModelWithNoIDsIsRefused(t *testing.T) {
 
 // The monitor's calls refuse once it stops.
 func TestTheSettingIsRefusedOnceTheMonitorStops(t *testing.T) {
-	m, err := newMonitor(appdbtest.Open(t), wallClock, time.Hour)
+	m, err := newTestMonitorOn(t, appdbtest.Open(t), wallClock)
 	require.NoError(t, err)
 	require.NoError(t, m.Close())
 	assert.ErrorIs(t, m.SetTriageModel(t.Context(), nil), ErrStopping)

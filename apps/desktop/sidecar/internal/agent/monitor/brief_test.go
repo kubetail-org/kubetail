@@ -90,7 +90,7 @@ func TestATriageBriefFencesTheDetail(t *testing.T) {
 func TestATriageBriefAtTheBoundsFitsTheLimit(t *testing.T) {
 	escaped := strings.Repeat("\x01", maxBriefValueLen*2)
 	s := testSubject()
-	s.label = strings.Repeat("\x01", maxLabelBytes)
+	s.label = strings.Repeat("\x01", MaxLabelBytes)
 	s.attributes, s.detail = map[string]string{}, map[string]string{}
 	for i := range 2 {
 		s.attributes["a"+strconv.Itoa(i)] = escaped // 4 KiB in all
