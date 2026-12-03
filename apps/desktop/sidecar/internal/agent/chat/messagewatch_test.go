@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -26,38 +27,70 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 )
 
-// scriptedPump runs pumpMessages over the reads a test hands it, one per change,
-// and answers its frames and its end. The reads are buffered so a test that hands
-// over the next read while the pump blocks on an unexpected frame fails on that
-// frame, not on the package timeout.
-func scriptedPump(t *testing.T) (reads chan<- transcriptRead, frames <-chan ChatMessageCollectionWatchFrame, done <-chan error) {
+// pumpScript runs pumpMessages over the reads a test feeds it, one per change.
+type pumpScript struct {
+	t      *testing.T
+	asked  chan struct{}
+	in     chan transcriptRead
+	frames chan ChatMessageCollectionWatchFrame
+}
+
+func scriptedPump(t *testing.T) *pumpScript {
 	t.Helper()
-	in := make(chan transcriptRead, 4)
-	out := make(chan ChatMessageCollectionWatchFrame)
-	end := make(chan error, 1)
+	p := &pumpScript{
+		t:      t,
+		asked:  make(chan struct{}),
+		in:     make(chan transcriptRead),
+		frames: make(chan ChatMessageCollectionWatchFrame),
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	changed := func(context.Context) error { return nil }
 	read := func(ctx context.Context) (transcriptRead, error) {
 		select {
-		case r := <-in:
+		case p.asked <- struct{}{}:
+		case <-ctx.Done():
+			return transcriptRead{}, ctx.Err()
+		}
+		select {
+		case r := <-p.in:
 			return r, nil
 		case <-ctx.Done():
 			return transcriptRead{}, ctx.Err()
 		}
 	}
-	go func() { end <- pumpMessages(ctx, out, changed, read) }()
-	return in, out, end
+	go func() { _ = pumpMessages(ctx, p.frames, changed, read) }()
+	return p
+}
+
+// feed hands the pump its next read, once it asks for one.
+func (p *pumpScript) feed(r transcriptRead) {
+	p.t.Helper()
+	p.awaitNextRead()
+	p.in <- r
+}
+
+// awaitNextRead waits for the pump to ask for its next read, and fails on any
+// frame it sends first: one more than the last read owed.
+func (p *pumpScript) awaitNextRead() {
+	p.t.Helper()
+	select {
+	case <-p.asked:
+	case f := <-p.frames:
+		p.t.Fatalf("frame before the next read: %+v", f)
+	case <-time.After(testutil.Timeout):
+		p.t.Fatal("timed out waiting for the pump to ask for a read")
+	}
+}
+
+func (p *pumpScript) recv(what string) ChatMessageCollectionWatchFrame {
+	p.t.Helper()
+	return testutil.Recv(p.t, p.frames, what)
 }
 
 // msg is a message with an id and a text, all a fold compares.
 func msg(id, text string) ChatMessage {
 	return ChatMessage{ID: MessageID(id), Content: rawjson.RawJSON(`[{"type":"text","text":"` + text + `"}]`)}
-}
-
-func recvFrame(t *testing.T, frames <-chan ChatMessageCollectionWatchFrame, what string) ChatMessageCollectionWatchFrame {
-	t.Helper()
-	return testutil.Recv(t, frames, what)
 }
 
 func assertBookmarkAt(t *testing.T, f ChatMessageCollectionWatchFrame, rev int64) {
@@ -80,27 +113,29 @@ func assertChange(t *testing.T, f ChatMessageCollectionWatchFrame, typ Collectio
 func TestTheSnapshotsBookmarkCarriesTheReadsRevision(t *testing.T) {
 	t.Parallel()
 
-	reads, frames, _ := scriptedPump(t)
-	reads <- transcriptRead{messages: []ChatMessage{msg("q", "hi"), msg("a", "")}, revision: 3}
+	p := scriptedPump(t)
+	p.feed(transcriptRead{messages: []ChatMessage{msg("q", "hi"), msg("a", "")}, revision: 3})
 
-	assertChange(t, recvFrame(t, frames, "the question"), CollectionWatchFrameAdded, "q")
-	assertChange(t, recvFrame(t, frames, "the answer"), CollectionWatchFrameAdded, "a")
-	assertBookmarkAt(t, recvFrame(t, frames, "the bookmark"), 3)
+	assertChange(t, p.recv("the question"), CollectionWatchFrameAdded, "q")
+	assertChange(t, p.recv("the answer"), CollectionWatchFrameAdded, "a")
+	assertBookmarkAt(t, p.recv("the bookmark"), 3)
+	p.awaitNextRead()
 }
 
 // A read at a newer revision with nothing else changed sends its Bookmark alone.
 func TestANewerRevisionAloneSendsABookmark(t *testing.T) {
 	t.Parallel()
 
-	reads, frames, _ := scriptedPump(t)
+	p := scriptedPump(t)
 	same := []ChatMessage{msg("q", "hi")}
-	reads <- transcriptRead{messages: same, revision: 1}
-	recvFrame(t, frames, "the question")
-	assertBookmarkAt(t, recvFrame(t, frames, "the snapshot's bookmark"), 1)
+	p.feed(transcriptRead{messages: same, revision: 1})
+	p.recv("the question")
+	assertBookmarkAt(t, p.recv("the snapshot's bookmark"), 1)
 
-	reads <- transcriptRead{messages: []ChatMessage{msg("q", "hi")}, revision: 2}
+	p.feed(transcriptRead{messages: []ChatMessage{msg("q", "hi")}, revision: 2})
 
-	assertBookmarkAt(t, recvFrame(t, frames, "the later bookmark"), 2)
+	assertBookmarkAt(t, p.recv("the later bookmark"), 2)
+	p.awaitNextRead()
 }
 
 // A streamed chunk is a re-read at the same revision: its Modified, and no
@@ -108,16 +143,17 @@ func TestANewerRevisionAloneSendsABookmark(t *testing.T) {
 func TestAChunkSendsNoBookmark(t *testing.T) {
 	t.Parallel()
 
-	reads, frames, _ := scriptedPump(t)
-	reads <- transcriptRead{messages: []ChatMessage{msg("a", "")}, revision: 1}
-	recvFrame(t, frames, "the answer")
-	recvFrame(t, frames, "the snapshot's bookmark")
+	p := scriptedPump(t)
+	p.feed(transcriptRead{messages: []ChatMessage{msg("a", "")}, revision: 1})
+	p.recv("the answer")
+	p.recv("the snapshot's bookmark")
 
-	reads <- transcriptRead{messages: []ChatMessage{msg("a", "Twelve")}, revision: 1}
-	assertChange(t, recvFrame(t, frames, "the chunk"), CollectionWatchFrameModified, "a")
-	reads <- transcriptRead{messages: []ChatMessage{msg("a", "Twelve pods")}, revision: 1}
+	p.feed(transcriptRead{messages: []ChatMessage{msg("a", "Twelve")}, revision: 1})
+	assertChange(t, p.recv("the chunk"), CollectionWatchFrameModified, "a")
+	p.feed(transcriptRead{messages: []ChatMessage{msg("a", "Twelve pods")}, revision: 1})
 
-	assertChange(t, recvFrame(t, frames, "the next chunk"), CollectionWatchFrameModified, "a")
+	assertChange(t, p.recv("the next chunk"), CollectionWatchFrameModified, "a")
+	p.awaitNextRead()
 }
 
 // A send and a resend past its answer land between two reads: the watch sends the
@@ -126,18 +162,18 @@ func TestAChunkSendsNoBookmark(t *testing.T) {
 func TestARewindBetweenTwoReadsEndsOnTheNewerBookmark(t *testing.T) {
 	t.Parallel()
 
-	reads, frames, _ := scriptedPump(t)
-	reads <- transcriptRead{messages: []ChatMessage{msg("q1", "hi"), msg("a1", "hello")}, revision: 1}
-	recvFrame(t, frames, "q1")
-	recvFrame(t, frames, "a1")
-	recvFrame(t, frames, "the snapshot's bookmark")
+	p := scriptedPump(t)
+	p.feed(transcriptRead{messages: []ChatMessage{msg("q1", "hi"), msg("a1", "hello")}, revision: 1})
+	p.recv("q1")
+	p.recv("a1")
+	p.recv("the snapshot's bookmark")
 
 	// q2 and a2 committed at 2, then a resend from q1 deleted them and filed q3, a3 at 3.
-	reads <- transcriptRead{messages: []ChatMessage{msg("q3", "hey"), msg("a3", "")}, revision: 3}
+	p.feed(transcriptRead{messages: []ChatMessage{msg("q3", "hey"), msg("a3", "")}, revision: 3})
 
 	got := map[string]CollectionWatchFrameType{}
 	for range 4 {
-		f := recvFrame(t, frames, "the rewind's frames")
+		f := p.recv("the rewind's frames")
 		require.NotEqual(t, CollectionWatchFrameBookmark, f.Type, "the Bookmark follows every frame of the read")
 		got[string(f.Message.ID)] = f.Type
 	}
@@ -145,7 +181,8 @@ func TestARewindBetweenTwoReadsEndsOnTheNewerBookmark(t *testing.T) {
 		"q3": CollectionWatchFrameAdded, "a3": CollectionWatchFrameAdded,
 		"q1": CollectionWatchFrameDeleted, "a1": CollectionWatchFrameDeleted,
 	}, got)
-	assertBookmarkAt(t, recvFrame(t, frames, "the bookmark"), 3)
+	assertBookmarkAt(t, p.recv("the bookmark"), 3)
+	p.awaitNextRead()
 }
 
 // A deleted chat reads as no messages at revision 0: its messages go, and no
@@ -153,26 +190,28 @@ func TestARewindBetweenTwoReadsEndsOnTheNewerBookmark(t *testing.T) {
 func TestADeletedChatSendsNoLowerRevision(t *testing.T) {
 	t.Parallel()
 
-	reads, frames, _ := scriptedPump(t)
-	reads <- transcriptRead{messages: []ChatMessage{msg("q", "hi")}, revision: 2}
-	recvFrame(t, frames, "the question")
-	recvFrame(t, frames, "the snapshot's bookmark")
+	p := scriptedPump(t)
+	p.feed(transcriptRead{messages: []ChatMessage{msg("q", "hi")}, revision: 2})
+	p.recv("the question")
+	p.recv("the snapshot's bookmark")
 
-	reads <- transcriptRead{revision: 0}
-	assertChange(t, recvFrame(t, frames, "the delete"), CollectionWatchFrameDeleted, "q")
-	reads <- transcriptRead{messages: []ChatMessage{msg("x", "")}, revision: 0}
+	p.feed(transcriptRead{revision: 0})
+	assertChange(t, p.recv("the delete"), CollectionWatchFrameDeleted, "q")
+	p.feed(transcriptRead{messages: []ChatMessage{msg("x", "")}, revision: 0})
 
-	assertChange(t, recvFrame(t, frames, "the next read's"), CollectionWatchFrameAdded, "x")
+	assertChange(t, p.recv("the next read's"), CollectionWatchFrameAdded, "x")
+	p.awaitNextRead()
 }
 
 // A chat that is gone before the snapshot opens with a Bookmark at 0.
 func TestASnapshotOfAGoneChatIsABookmarkAtZero(t *testing.T) {
 	t.Parallel()
 
-	reads, frames, _ := scriptedPump(t)
-	reads <- transcriptRead{}
+	p := scriptedPump(t)
+	p.feed(transcriptRead{})
 
-	assertBookmarkAt(t, recvFrame(t, frames, "the bookmark"), 0)
+	assertBookmarkAt(t, p.recv("the bookmark"), 0)
+	p.awaitNextRead()
 }
 
 // A read that fails ends the watch with its error.

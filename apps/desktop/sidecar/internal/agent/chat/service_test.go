@@ -663,6 +663,21 @@ func TestAMessageCollectionWatchReportsAFailedReRead(t *testing.T) {
 	assert.ErrorContains(t, w.Err(), "list messages")
 }
 
+// A revision the watch cannot read fails it before any frame, rather than reading
+// as a gone chat's Bookmark at 0.
+func TestAMessageWatchThatCannotReadTheRevisionFails(t *testing.T) {
+	t.Parallel()
+
+	s := startServiceOn(t, swapped(map[stmtID]string{stmtSelectChatRevision: `SELECT 1, 2`}))
+	c := seedChat(t, s.db, aChat("1", time.UnixMilli(1_000).UTC()))
+
+	w, err := s.WatchMessageCollection(t.Context(), c.ID)
+	require.NoError(t, err)
+
+	testutil.RecvClosed(t, w.Frames, "the failed watch")
+	assert.ErrorContains(t, w.Err(), "chat revision")
+}
+
 // A snapshot the watch cannot read fails it rather than sending an empty list.
 func TestAWatchThatCannotReadItsSnapshotFails(t *testing.T) {
 	t.Parallel()
@@ -1614,6 +1629,7 @@ func TestASendWhoseStoreFailsWritesNothingAndLeavesTheChatFree(t *testing.T) {
 			assert.Nil(t, s.turnOf(c.ID))
 			assert.Zero(t, tableCount(t, s.db, "messages"))
 			assert.Zero(t, tableCount(t, s.db, "agent_runs"))
+			assert.Zero(t, revisionOf(t, s.db, c.ID))
 		})
 	}
 }
