@@ -302,6 +302,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [PROC-33](sandbox-process.md#proc-33), By decision. On macOS a process a sandboxed command spawns out of its group through `posix_spawn` outlives the run, and the sidecar, confined, with the forwarder's port in reach. The lifeline's kill reaches the forwarder's group alone.
 - [PROC-34](sandbox-process.md#proc-34), By decision. Installing the `.deb` on Ubuntu 24.04 lets any local program run `/usr/lib/kubetail-desktop/bwrap` and get a user namespace whose processes hold no capability.
 - [PROC-35](sandbox-process.md#proc-35), By decision. Installing the `.deb` on Ubuntu 24.04 lets any local program run `/usr/lib/kubetail-desktop/pasta` and get a user and network namespace in which pasta holds capabilities and can start only a bwrap.
+- [PROC-40](sandbox-process.md#proc-40), residual. A command still running with write access it started with can change a folder Refresh PATH's shell then reads ([#2215](https://github.com/kubetail-org/kubetail/issues/2215)).
 - [PROC-42](sandbox-process.md#proc-42), residual. A POSIX `sh` such as `dash` abandons the rest of that startup file, by decision, since the shell writes only its scratch.
 
 ## Supply chain, release and updates

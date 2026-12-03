@@ -80,11 +80,12 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 ### SBX-3
 
 - **Where:** `sidecar/internal/run/sandbox`
-- **Records:** [Bash runs in a sandbox](../security/2026-09-28-bash-runs-in-a-sandbox.md), [the CA roots on openSUSE](../security/2026-12-04-the-ca-roots-on-opensuse.md)
+- **Records:** [Bash runs in a sandbox](../security/2026-09-28-bash-runs-in-a-sandbox.md), [the CA roots on openSUSE](../security/2026-12-04-the-ca-roots-on-opensuse.md), [default-deny folder access](../security/2026-12-03-default-deny-folder-access.md)
 - `TestLinuxListsReadTheSystemAndHideItsSecrets` — on Linux the system's folders hold `/etc` and openSUSE's CA store, and `/etc`'s secret files are denied always.
 - `TestSystemReadsTheBoundaries`, `TestAToolchainLinkToABroadFolderIsNotRead`, `TestAShellInABroadFolderReadsOnlyItself`, `TestTheShellsPrefixIsReadButNeverTheHome` — the boundaries are the lists.
 - `TestEtcSecretsStayHidden`, `TestANeverPathAboveTheHomeIsDropped`, `TestANestedHomeIsNotAnotherUsersHome` — the boundaries are the lists.
 - `TestSystemReadsNoOtherHome`, `TestAHomeReadReachesNoOtherHome`, `TestAHomeThatIsTheHomesFolderReadsOnlyItsOwnEntries`, `TestTheShellsPrefixIsReadButNeverTheHome` — no location reads another user's home, directly or through a link; a named tool prefix under the homes' folder is read.
+- `TestAnUnlistableHomesFolderStartsARunThatReadsNoSibling` — a homes' folder the user cannot list starts a run, which reads none of a sibling's world-readable files.
 
 ### SBX-4
 
@@ -224,7 +225,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 ### SBX-27
 
 - **Where:** `sidecar/internal/run/sandbox/policy.go`, `sidecar/internal/run/shellexec/sandboxed.go`
-- **Records:** [ADR](../adr/2026-10-04-the-login-shell-runs-in-the-sandbox.md)
+- **Records:** [ADR](../adr/2026-10-04-the-login-shell-runs-in-the-sandbox.md), [default-deny folder access](../security/2026-12-03-default-deny-folder-access.md)
 - `TestTheLoginShellsPolicyAnswersAlike`, `TestTheSnapshotsShellReadsTheHome` — the snapshot's login shell reads the home and its grants, reads nothing of Kubetail's or beside them, and writes only its scratch.
 - `TestTheSnapshotReadsTheHomeUnlessItHoldsOtherHomes`, `TestAHomeAboveTheHomesParentHoldsOtherHomes`, `TestTheSnapshotIsTakenInTheSandbox` — it never reads `/`, nor a home that holds other users' homes.
 
@@ -373,6 +374,6 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 ### SBX-49
 
 - **Where:** `sidecar/internal/run/foldercheck/foldercheck.go`, `sidecar/internal/tools/bash/grants.go`
-- **Records:** [path grants](../security/2026-10-04-path-grants.md)
+- **Records:** [path grants](../security/2026-10-04-path-grants.md), [default-deny folder access](../security/2026-12-03-default-deny-folder-access.md)
 - `TestAGrantThatHoldsTheHomesParentIsRefused` — the homes' folder, one above it and one between it and the home are refused, new or stored; a folder inside another home and the home are not.
 - `TestSettingsReadTheSandboxsGroups` — the app's boundaries name the machine's homes' folder.
