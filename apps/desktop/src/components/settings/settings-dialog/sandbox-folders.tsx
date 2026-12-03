@@ -118,7 +118,7 @@ export function SandboxFolderGroups({ path }: { path: SandboxPath }) {
           label="Login shell"
           count={loginCount}
           readOnly
-          note="Your login shell reads these, and the read-only folders under Custom that no read-and-write folder overlaps. It reads nothing else as it starts: a startup line that reads another folder gets nothing until you add that folder, read only."
+          note="Shell startup reads only these places, and the read-only folders under Custom that no read-and-write folder overlaps. If your startup files load scripts from another folder, add it read-only for Always, then refresh PATH."
         >
           {reads?.startup.map((dir) => (
             <FolderRow key={dir} dir={dir} />

@@ -263,7 +263,7 @@ describe('SandboxFolderGroups', () => {
     ]);
     expect(within(rows[0]).queryByRole('button')).toBeNull();
     expect(within(rows[1]).getByText(/a startup file links here/)).toBeTruthy();
-    expect(within(login).getByText(/reads nothing else as it starts/)).toBeTruthy();
+    expect(within(login).getByText(/Shell startup reads only these places/)).toBeTruthy();
 
     await userEvent.click(within(rows[1]).getByRole('button', { name: 'Add' }));
     expect(folders.current.grant).toHaveBeenCalledWith('/Users/ren/dotfiles ', false, 'Always');
