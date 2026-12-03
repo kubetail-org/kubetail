@@ -30,6 +30,8 @@ const SandboxReadsStateWatchDocument = graphql(`
         read
       }
       shell
+      startup
+      startupSuggestions
     }
   }
 `);

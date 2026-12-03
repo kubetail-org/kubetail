@@ -24,12 +24,12 @@ import (
 )
 
 // shellPathResolver is Refresh PATH's resolver: the login shell run again,
-// through loginshell.Confined.
-func shellPathResolver(sb sandboxer, kubetailDirs []string, tmpDir string) func(context.Context) ([]string, error) {
+// through loginshell.Confined, reading the folders grants reads at the run.
+func shellPathResolver(sb sandboxer, kubetailDirs []string, grants loginshell.Grants, tmpDir string) func(context.Context) ([]string, error) {
 	return func(ctx context.Context) ([]string, error) {
 		ctx, cancel := context.WithTimeout(ctx, loginshell.DefaultTimeout)
 		defer cancel()
-		start, err := loginshell.Confined(ctx, sb, kubetailDirs, bash.TempDir(tmpDir))
+		start, err := loginshell.Confined(ctx, sb, kubetailDirs, grants, bash.TempDir(tmpDir))
 		if err != nil {
 			return nil, err
 		}

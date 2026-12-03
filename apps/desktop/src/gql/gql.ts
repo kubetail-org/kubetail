@@ -127,7 +127,7 @@ type Documents = {
     "\n  query SandboxPathGet {\n    sandboxPathGet {\n      value\n      refusal\n      folders {\n        path\n        origin\n        target\n        searched\n        reason\n        addable\n        shared\n      }\n    }\n    sandboxPathFaultGet\n  }\n": typeof types.SandboxPathGetDocument,
     "\n  mutation SandboxPathSet($value: String!) {\n    sandboxPathSet(value: $value) {\n      value\n    }\n  }\n": typeof types.SandboxPathSetDocument,
     "\n  mutation SandboxPathRefresh {\n    sandboxPathRefresh {\n      value\n    }\n  }\n": typeof types.SandboxPathRefreshDocument,
-    "\n  subscription SandboxReadsStateWatch {\n    sandboxReadsStateWatch {\n      system\n      toolchains {\n        name\n        folders\n        read\n      }\n      shell\n    }\n  }\n": typeof types.SandboxReadsStateWatchDocument,
+    "\n  subscription SandboxReadsStateWatch {\n    sandboxReadsStateWatch {\n      system\n      toolchains {\n        name\n        folders\n        read\n      }\n      shell\n      startup\n      startupSuggestions\n    }\n  }\n": typeof types.SandboxReadsStateWatchDocument,
     "\n  mutation ChatSandboxDisabledSet($id: ChatID!, $sandboxDisabled: Boolean!) {\n    chatSandboxDisabledSet(id: $id, sandboxDisabled: $sandboxDisabled) {\n      id\n      sandboxDisabled\n    }\n  }\n": typeof types.ChatSandboxDisabledSetDocument,
     "\n  query SandboxStateGet {\n    sandboxStateGet {\n      available\n      reason\n      networkAvailable\n      networkReason\n    }\n  }\n": typeof types.SandboxStateGetDocument,
     "\n  subscription ToolSettingsStateWatch {\n    toolSettingsStateWatch {\n      name\n      label\n      group\n      description\n      enabled\n      alwaysOn\n    }\n  }\n": typeof types.ToolSettingsStateWatchDocument,
@@ -247,7 +247,7 @@ const documents: Documents = {
     "\n  query SandboxPathGet {\n    sandboxPathGet {\n      value\n      refusal\n      folders {\n        path\n        origin\n        target\n        searched\n        reason\n        addable\n        shared\n      }\n    }\n    sandboxPathFaultGet\n  }\n": types.SandboxPathGetDocument,
     "\n  mutation SandboxPathSet($value: String!) {\n    sandboxPathSet(value: $value) {\n      value\n    }\n  }\n": types.SandboxPathSetDocument,
     "\n  mutation SandboxPathRefresh {\n    sandboxPathRefresh {\n      value\n    }\n  }\n": types.SandboxPathRefreshDocument,
-    "\n  subscription SandboxReadsStateWatch {\n    sandboxReadsStateWatch {\n      system\n      toolchains {\n        name\n        folders\n        read\n      }\n      shell\n    }\n  }\n": types.SandboxReadsStateWatchDocument,
+    "\n  subscription SandboxReadsStateWatch {\n    sandboxReadsStateWatch {\n      system\n      toolchains {\n        name\n        folders\n        read\n      }\n      shell\n      startup\n      startupSuggestions\n    }\n  }\n": types.SandboxReadsStateWatchDocument,
     "\n  mutation ChatSandboxDisabledSet($id: ChatID!, $sandboxDisabled: Boolean!) {\n    chatSandboxDisabledSet(id: $id, sandboxDisabled: $sandboxDisabled) {\n      id\n      sandboxDisabled\n    }\n  }\n": types.ChatSandboxDisabledSetDocument,
     "\n  query SandboxStateGet {\n    sandboxStateGet {\n      available\n      reason\n      networkAvailable\n      networkReason\n    }\n  }\n": types.SandboxStateGetDocument,
     "\n  subscription ToolSettingsStateWatch {\n    toolSettingsStateWatch {\n      name\n      label\n      group\n      description\n      enabled\n      alwaysOn\n    }\n  }\n": types.ToolSettingsStateWatchDocument,
@@ -723,7 +723,7 @@ export function graphql(source: "\n  mutation SandboxPathRefresh {\n    sandboxP
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  subscription SandboxReadsStateWatch {\n    sandboxReadsStateWatch {\n      system\n      toolchains {\n        name\n        folders\n        read\n      }\n      shell\n    }\n  }\n"): (typeof documents)["\n  subscription SandboxReadsStateWatch {\n    sandboxReadsStateWatch {\n      system\n      toolchains {\n        name\n        folders\n        read\n      }\n      shell\n    }\n  }\n"];
+export function graphql(source: "\n  subscription SandboxReadsStateWatch {\n    sandboxReadsStateWatch {\n      system\n      toolchains {\n        name\n        folders\n        read\n      }\n      shell\n      startup\n      startupSuggestions\n    }\n  }\n"): (typeof documents)["\n  subscription SandboxReadsStateWatch {\n    sandboxReadsStateWatch {\n      system\n      toolchains {\n        name\n        folders\n        read\n      }\n      shell\n      startup\n      startupSuggestions\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

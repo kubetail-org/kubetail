@@ -617,10 +617,12 @@ func TestResolveRunsTheAccountShell(t *testing.T) {
 	require.Contains(t, got.Path, dir)
 }
 
-// Path is PATH as the shell exported it, split, with nothing resolved or dropped.
+// Path is PATH as the shell exported it, split, with nothing resolved or
+// dropped, and Shell is the shell that answered.
 func TestResolveAnswersThePathAsExported(t *testing.T) {
 	dir, _ := fixturePlugin(t)
-	useAccountShell(t, fakeShell(t, dir, "PATH=\"$PATH:bin::~/x\"\n", ""))
+	shell := fakeShell(t, dir, "PATH=\"$PATH:bin::~/x\"\n", "")
+	useAccountShell(t, shell)
 
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
@@ -629,10 +631,12 @@ func TestResolveAnswersThePathAsExported(t *testing.T) {
 	require.Nil(t, f)
 	want := append(append([]string{dir}, filepath.SplitList(DefaultPath)...), "bin", "", "~/x")
 	require.Equal(t, want, got.Path)
+	require.Equal(t, shell, got.Shell)
 }
 
 // The resolution's shell sees a fixed list and nothing else of the process's,
-// so a dev run from a terminal and a Finder launch resolve the same PATH.
+// so a dev run from a terminal and a Finder launch resolve the same PATH. A
+// variable that moves the startup files passes only as an absolute path.
 func TestTheShellsEnvironmentIsScrubbed(t *testing.T) {
 	dir, _ := fixturePlugin(t)
 	seen := filepath.Join(t.TempDir(), "env")
@@ -641,10 +645,12 @@ func TestTheShellsEnvironmentIsScrubbed(t *testing.T) {
 	kept := map[string]string{
 		"HOME": t.TempDir(), "USER": "ren", "LOGNAME": "ren", "TMPDIR": t.TempDir(), "LANG": "en_US.UTF-8", "TZ": "UTC",
 		"SSH_AUTH_SOCK": "/tmp/agent.sock", "SSH_AGENT_PID": "42", "GPG_AGENT_INFO": "/tmp/gpg:1:1", "XDG_RUNTIME_DIR": t.TempDir(),
+		"ZDOTDIR": t.TempDir(),
 	}
 	for name, value := range kept {
 		t.Setenv(name, value)
 	}
+	t.Setenv("XDG_CONFIG_HOME", "relative")
 	t.Setenv("PATH", dir+":/usr/bin:/bin")
 	t.Setenv("KUBETAIL_TEST_LEAK", "leaked")
 	t.Setenv("LC_ALL", "C")

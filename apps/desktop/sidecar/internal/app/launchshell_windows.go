@@ -18,4 +18,6 @@ import "context"
 
 // launchShell runs nothing: Windows has no sandbox to resolve a PATH for, and
 // a Windows launch inherits the environment the user's session builds.
-func launchShell(context.Context, sandboxer, []string, string) launch { return launch{} }
+func launchShell(context.Context, sandboxer, []string, func(context.Context) ([]string, error), string) launch {
+	return launch{}
+}

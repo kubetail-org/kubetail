@@ -41,7 +41,7 @@ func TestDarwinRunsTheShellUnconfinedWithNoSandbox(t *testing.T) {
 	logs := testutil.CaptureLogs(t)
 	runs := stubLaunch(t, loginshell.Result{Path: []string{"/usr/bin"}}, nil)
 
-	got := launchShell(t.Context(), nil, []string{t.TempDir()}, t.TempDir())
+	got := launchShell(t.Context(), nil, []string{t.TempDir()}, nil, t.TempDir())
 
 	require.Equal(t, 1, *runs)
 	require.Equal(t, []string{"/usr/bin"}, got.path)

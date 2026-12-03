@@ -57,8 +57,20 @@ func overFixedMount(string) bool     { return false }
 func worldWritable(os.FileInfo) bool { return false }
 func broadDirs(string) []string      { return nil }
 
+// Startup answers nothing, since no login shell runs sandboxed.
+func (s *Sandbox) Startup(string, string, Relocation) []string { return nil }
+
+// StartupLinkFolders answers nothing, since no login shell runs sandboxed.
+func (s *Sandbox) StartupLinkFolders(string, string, Relocation) []string { return nil }
+
+// HomesParent answers "", since no folder grant applies.
+func HomesParent() string { return "" }
+
+// HoldsOtherHomes answers false, since no login shell runs sandboxed.
+func (s *Sandbox) HoldsOtherHomes(string) bool { return false }
+
 // NoWrite answers nothing, since no command runs sandboxed.
-func NoWrite(string) []string { return nil }
+func NoWrite(string, Relocation) []string { return nil }
 
 // FixedMount answers false, since no command runs sandboxed.
 func FixedMount(string) bool { return false }

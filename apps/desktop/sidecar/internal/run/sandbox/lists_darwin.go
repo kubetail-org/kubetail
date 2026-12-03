@@ -29,6 +29,10 @@ var platformLists = Lists{
 		"~/Library/Keychains", "~/Library/Cookies", "~/Library/Application Support/Google/Chrome",
 		"~/Library/Application Support/Firefox", "~/Library/Safari",
 	},
+	// Nushell reads XDG_CONFIG_HOME when it is set.
+	Startup: []Startup{{Shells: []string{"nu"}, Var: "XDG_CONFIG_HOME", Default: "~/Library/Application Support", Files: []string{
+		"nushell/env.nu", "nushell/config.nu", "nushell/login.nu",
+	}, Folders: []string{"nushell/autoload", "nushell/vendor/autoload"}}},
 	NoWrite: []string{"~/Library/LaunchAgents"},
 }
 
@@ -36,11 +40,11 @@ var platformLists = Lists{
 // its services' databases and logs.
 var brewVar = []string{"/opt/homebrew/var", "/usr/local/var"}
 
-// homesParent is the folder the users' homes sit in, and notHomes its entries
-// that are no user's.
+// homesParent is the folder the users' homes sit in, and homesTools the tool
+// prefixes inside it that are no user's. /Users/Shared is read only by grant.
 var (
 	homesParent = "/Users"
-	notHomes    = []string{"Shared"}
+	homesTools  []string
 )
 
 // runtimeNever is nothing on macOS, whose container sockets are under the home.

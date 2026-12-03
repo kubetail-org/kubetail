@@ -17,6 +17,6 @@ package app
 import "context"
 
 // shellEnvReader is nil: Windows runs no login shell.
-func shellEnvReader(sandboxer, []string, string) func(context.Context) (map[string]string, error) {
+func shellEnvReader(sandboxer, []string, func(context.Context) ([]string, error), string) func(context.Context) (map[string]string, error) {
 	return nil
 }
