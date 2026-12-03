@@ -43,3 +43,8 @@ var statements = []sqlstmt.Statement{
 }
 
 type stmts = sqlstmt.Stmts[stmtID]
+
+// selectEveryGrant is the always grants and every chat's, the always ones in
+// the order written. It is outside the table since StartupFolders reads
+// before any Service has prepared one.
+const selectEveryGrant = `SELECT chat_id IS NULL, folder, access FROM folder_grants ORDER BY created_at, id`
