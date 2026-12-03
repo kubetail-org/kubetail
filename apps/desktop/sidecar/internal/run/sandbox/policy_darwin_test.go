@@ -16,6 +16,7 @@ package sandbox
 
 import (
 	"bufio"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -27,6 +28,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 )
 
@@ -159,4 +161,41 @@ func TestAPathEntryLinkedInAnotherCaseIsBroad(t *testing.T) {
 	got, _, reason := SearchFolder(link, nil, nil)
 	assert.Empty(t, reason)
 	assert.Equal(t, folder, got, "the folder as the disk spells it")
+}
+
+// dataVolume is where macOS's data volume is mounted. A firmlink joins each
+// of its top folders to the root, so /System/Volumes/Data/Users/bo is
+// /Users/bo, and the System Read of /System holds that spelling.
+const dataVolume = "/System/Volumes/Data"
+
+// What the policy hides stays hidden through the data volume's spelling: a
+// file outside every rule, and one in a denied-always folder inside a Read.
+// The same files read by their own path are the control.
+func TestTheDataVolumeSpellingReadsNothingThePolicyHides(t *testing.T) {
+	t.Parallel()
+
+	s := confining(t)
+	base := realpath.Resolved(t.TempDir())
+	home := mkdirs(t, base, "home")[0]
+	read, denied := filepath.Join(base, "read"), filepath.Join(base, "read", "denied")
+	names := []string{"outside/f", "read/denied/f", "read/f"}
+	var script strings.Builder
+	for _, name := range names {
+		path := filepath.Join(base, filepath.FromSlash(name))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		require.NoError(t, os.WriteFile(path, []byte(name), 0o600))
+		for _, spelling := range []string{path, dataVolume + path} {
+			script.WriteString("printf '%s\\n' \"$(cat '" + spelling + "' 2>/dev/null)\"; ")
+		}
+	}
+	script.WriteString("true")
+	system := s.System(home, "/bin/sh").Files
+	files := FilePolicy{Read: append(system.Read, read), Deny: system.Deny}
+	always := AlwaysPolicy{Deny: append(s.Never(home), denied)}
+	r := Run{Shell: "/bin/sh", Args: []string{"-c", script.String()}, Dir: "/", Env: []string{"PATH=/usr/bin:/bin"}, Policy: Policy{Files: files, Always: always}}
+
+	out, err := command(t, s, t.Context(), r).Output()
+	require.NoError(t, err, string(out))
+
+	assert.Equal(t, "\n\n\n\nread/f\nread/f\n", string(out))
 }
