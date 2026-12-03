@@ -772,3 +772,53 @@ func TestReadsNotBuiltAreATimeout(t *testing.T) {
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.Empty(t, sb.runs)
 }
+
+// A startup file that links into a folder of the home loads, and what it
+// sources beside its target loads only once that folder is granted. A link into a path no run
+// reads loads nothing.
+func TestALinkedStartupFileLoadsWithoutItsFolder(t *testing.T) {
+	sb := confining(t)
+	f := newFixture(t)
+	helper := f.write(t, "home/dotfiles/helper.sh", "PATH=\"$PATH:/helper\"\n")
+	linked := f.write(t, "home/dotfiles/profile", "PATH=\"$PATH:/linked\"\n. '"+helper+"' 2>/dev/null\n")
+	require.NoError(t, os.Symlink(linked, filepath.Join(f.home, ".profile")))
+
+	path := resolvedPath(t, f.confined(t, sb))
+	assert.Contains(t, path, "/linked")
+	assert.NotContains(t, path, "/helper")
+	assert.Contains(t, resolvedPath(t, f.confined(t, sb, filepath.Dir(helper))), "/helper")
+
+	hidden := f.write(t, "home/.ssh/profile", "PATH=\"$PATH:/hidden\"\n")
+	require.NoError(t, os.Remove(filepath.Join(f.home, ".profile")))
+	require.NoError(t, os.Symlink(hidden, filepath.Join(f.home, ".profile")))
+	assert.NotContains(t, resolvedPath(t, f.confined(t, sb, filepath.Dir(helper))), "/hidden")
+}
+
+// A login bash reads the first of its three login files that exists, and
+// the sandbox opens each: removing one falls back to the next.
+func TestALoginBashReadsItsFirstLoginFile(t *testing.T) {
+	sb := confining(t)
+	f := newFixture(t)
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash on this machine")
+	}
+	findShell = func(context.Context) (string, *Fault) { return bash, nil }
+	files := []string{".bash_profile", ".bash_login", ".profile"}
+	for _, name := range files {
+		f.write(t, "home/"+name, "PATH=\"$PATH:/"+strings.TrimPrefix(name, ".")+"\"\n")
+	}
+
+	for i, name := range files {
+		path := resolvedPath(t, f.confined(t, sb))
+		for j, other := range files {
+			marker := "/" + strings.TrimPrefix(other, ".")
+			if j == i {
+				assert.Contains(t, path, marker, "with %s first", name)
+			} else {
+				assert.NotContains(t, path, marker, "with %s first", name)
+			}
+		}
+		require.NoError(t, os.Remove(filepath.Join(f.home, name)))
+	}
+}
