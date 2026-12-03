@@ -47,7 +47,7 @@ func TestDarwinListsReadTheSystemAndHideItsSecrets(t *testing.T) {
 func TestDarwinNoWriteHoldsLaunchAgents(t *testing.T) {
 	t.Parallel()
 
-	assert.Contains(t, NoWrite("/Users/me"), "/Users/me/Library/LaunchAgents")
+	assert.Contains(t, NoWrite("/Users/me", nil), "/Users/me/Library/LaunchAgents")
 }
 
 // A HOME in another case than the disk's is still the user's own home: it is
@@ -76,7 +76,7 @@ func TestAStartupLinkToDevInAnotherCaseIsNotRead(t *testing.T) {
 	withLists(t, Lists{Startup: []Startup{{Folders: []string{"~/.config/fish/conf.d"}}}})
 	s := &Sandbox{self: "/usr/bin/true"}
 
-	assert.Empty(t, s.Startup(home, "/bin/zsh"))
+	assert.Empty(t, s.Startup(home, "/bin/zsh", nil))
 }
 
 // A startup file linked into a folder another startup link reads, spelled in
@@ -91,6 +91,6 @@ func TestAStartupLinkIntoAFolderReadInAnotherCaseSuggestsNothing(t *testing.T) {
 	withLists(t, Lists{Startup: []Startup{{Files: []string{"~/.zshrc"}, Folders: []string{"~/.zsh"}}}})
 	s := &Sandbox{self: "/usr/bin/true"}
 
-	assert.Len(t, s.Startup(home, "/bin/zsh"), 2)
-	assert.Empty(t, s.StartupLinkFolders(home, "/bin/zsh"))
+	assert.Len(t, s.Startup(home, "/bin/zsh", nil), 2)
+	assert.Empty(t, s.StartupLinkFolders(home, "/bin/zsh", nil))
 }

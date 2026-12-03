@@ -46,7 +46,7 @@ func TestLinuxListsReadTheSystemAndHideItsSecrets(t *testing.T) {
 func TestLinuxNoWriteHoldsTheUserServices(t *testing.T) {
 	t.Parallel()
 
-	got := NoWrite("/home/me")
+	got := NoWrite("/home/me", nil)
 	for _, p := range []string{
 		"/home/me/.config/systemd", "/home/me/.local/share/systemd/user", "/home/me/.config/environment.d", "/home/me/.config/autostart",
 	} {
@@ -89,5 +89,5 @@ func TestAStartupLinkOntoAFixedMountIsNotRead(t *testing.T) {
 	withLists(t, Lists{Startup: []Startup{{Files: []string{"~/.zshrc"}, Folders: []string{"~/.config/fish/conf.d"}}}})
 	s := &Sandbox{self: "/usr/bin/true"}
 
-	assert.Empty(t, s.Startup(home, "/bin/zsh"))
+	assert.Empty(t, s.Startup(home, "/bin/zsh", nil))
 }

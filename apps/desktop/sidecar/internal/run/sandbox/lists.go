@@ -15,7 +15,9 @@
 package sandbox
 
 import (
+	"cmp"
 	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
@@ -36,11 +38,51 @@ type Lists struct {
 // Startup is files and folders a login shell reads as it starts. The host
 // runs them too, so each is also NoWrite. A path is read only as what its
 // list names it: a file must be a regular file, so a folder in a file's
-// place is never read whole.
+// place is never read whole. With Var, Files and Folders are names under the
+// folder Var holds, else under Default.
 type Startup struct {
 	Shells  []string // the shells' base names; none is every shell
+	Var     string   // a RelocatingVars name, or none
+	Default string
 	Files   []string
 	Folders []string
+}
+
+// files and folders are l's Files and Folders: under r's folder for l.Var,
+// else under l.Default.
+func (l Startup) files(r Relocation) []string   { return l.under(r, l.Files) }
+func (l Startup) folders(r Relocation) []string { return l.under(r, l.Folders) }
+
+func (l Startup) under(r Relocation, names []string) []string {
+	if l.Var == "" {
+		return names
+	}
+	root := cmp.Or(r[l.Var], l.Default)
+	out := make([]string, len(names))
+	for i, name := range names {
+		out[i] = root + "/" + name
+	}
+	return out
+}
+
+// RelocatingVars is the variables that move a shell's startup files: zsh's
+// ZDOTDIR, and the config root fish and Nushell read.
+var RelocatingVars = []string{"ZDOTDIR", "XDG_CONFIG_HOME"}
+
+// Relocation is each RelocatingVars variable the login environment sets, by
+// name, to an absolute, clean path.
+type Relocation map[string]string
+
+// RelocationOf is getenv's Relocation: a value that is not an absolute,
+// clean path is left out, so a shell would read its default.
+func RelocationOf(getenv func(string) string) Relocation {
+	r := Relocation{}
+	for _, name := range RelocatingVars {
+		if v := getenv(name); filepath.IsAbs(v) && filepath.Clean(v) == v {
+			r[name] = v
+		}
+	}
+	return r
 }
 
 // Location is a folder the user's tools live in. Env is set only when the
@@ -177,14 +219,15 @@ var sharedLists = Lists{
 		{Shells: []string{"bash"}, Files: []string{"~/.bash_profile", "~/.bash_login"}},
 		{Shells: []string{"bash", "sh", "dash", "ksh", "mksh"}, Files: []string{"~/.profile"}},
 		{Shells: []string{"bash"}, Files: []string{"~/.bashrc"}, Folders: []string{"~/.bashrc.d"}},
-		// A home .zshenv may set ZDOTDIR to ~/.config/zsh itself.
+		// ZDOTDIR moves zsh's files, and a home .zshenv may set it to
+		// ~/.config/zsh itself.
+		{Shells: []string{"zsh"}, Var: "ZDOTDIR", Default: "~", Files: []string{".zshenv", ".zprofile", ".zshrc", ".zlogin", ".zlogout"}},
 		{Shells: []string{"zsh"}, Files: []string{
-			"~/.zshenv", "~/.zprofile", "~/.zshrc", "~/.zlogin", "~/.zlogout",
 			"~/.config/zsh/.zshenv", "~/.config/zsh/.zprofile", "~/.config/zsh/.zshrc", "~/.config/zsh/.zlogin", "~/.config/zsh/.zlogout",
 		}, Folders: []string{"~/.zsh", "~/.oh-my-zsh"}},
-		{Shells: []string{"fish"}, Files: []string{
-			"~/.config/fish/config.fish", "~/.config/fish/fish_variables", "~/.config/fish/fish_plugins",
-		}, Folders: []string{"~/.config/fish/conf.d", "~/.config/fish/functions", "~/.config/fish/completions"}},
+		{Shells: []string{"fish"}, Var: "XDG_CONFIG_HOME", Default: "~/.config", Files: []string{
+			"fish/config.fish", "fish/fish_variables", "fish/fish_plugins",
+		}, Folders: []string{"fish/conf.d", "fish/functions", "fish/completions"}},
 		{Files: []string{"~/.cargo/env"}, Folders: []string{"~/.config/direnv", "~/.sdkman/bin", "~/.sdkman/src", "~/.sdkman/ext"}},
 	},
 	// The shells' config folders, whole, beside every Startup path: what the

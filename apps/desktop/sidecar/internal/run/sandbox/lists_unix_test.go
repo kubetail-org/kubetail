@@ -38,7 +38,7 @@ func listPaths() [][]string {
 	}
 	var startup []string
 	for _, l := range slices.Concat(sharedLists.Startup, platformLists.Startup) {
-		startup = slices.Concat(startup, l.Files, l.Folders)
+		startup = slices.Concat(startup, l.files(nil), l.folders(nil))
 	}
 	return [][]string{
 		slices.Concat(sharedLists.System, platformLists.System),
@@ -462,7 +462,7 @@ func TestSystemLeavesOutTheNeverPaths(t *testing.T) {
 func TestNoWriteIsUnderTheHome(t *testing.T) {
 	t.Parallel()
 
-	got := NoWrite("/home/me")
+	got := NoWrite("/home/me", nil)
 	for _, p := range []string{
 		"/home/me/.zshrc", "/home/me/.bashrc", "/home/me/.profile", "/home/me/.zshenv", "/home/me/.oh-my-zsh",
 		"/home/me/.config/fish", "/home/me/.config/direnv",
@@ -472,7 +472,7 @@ func TestNoWriteIsUnderTheHome(t *testing.T) {
 	for _, p := range got {
 		assert.True(t, strings.HasPrefix(p, "/home/me/"), p)
 	}
-	assert.Empty(t, NoWrite(""), "with no home there is nothing under it")
+	assert.Empty(t, NoWrite("", nil), "with no home there is nothing under it")
 }
 
 // No folder grant may write what a login shell runs as it starts: every
@@ -481,10 +481,10 @@ func TestNoWriteHoldsEveryStartupPath(t *testing.T) {
 	t.Parallel()
 
 	home := "/home/ana"
-	noWrite := NoWrite(home)
+	noWrite := NoWrite(home, nil)
 
 	for _, l := range slices.Concat(sharedLists.Startup, platformLists.Startup) {
-		for _, p := range inHome(home, slices.Concat(l.Files, l.Folders)) {
+		for _, p := range inHome(home, slices.Concat(l.files(nil), l.folders(nil))) {
 			assert.Contains(t, noWrite, p)
 		}
 	}
@@ -516,10 +516,10 @@ func TestStartupReadsTheShellsOwnFiles(t *testing.T) {
 	s := &Sandbox{self: "/usr/bin/true"}
 	in := func(names ...string) []string { return inHome(home, names) }
 
-	assert.Equal(t, in("~/.bash_profile", "~/.profile", "~/.cargo/env"), s.Startup(home, "/bin/bash"))
-	assert.Equal(t, in("~/.zshrc", "~/.cargo/env"), s.Startup(home, "/usr/bin/zsh"))
-	assert.Equal(t, in("~/.cargo/env"), s.Startup(home, "/usr/bin/fish"))
-	assert.Empty(t, s.Startup("", "/bin/bash"))
+	assert.Equal(t, in("~/.bash_profile", "~/.profile", "~/.cargo/env"), s.Startup(home, "/bin/bash", nil))
+	assert.Equal(t, in("~/.zshrc", "~/.cargo/env"), s.Startup(home, "/usr/bin/zsh", nil))
+	assert.Equal(t, in("~/.cargo/env"), s.Startup(home, "/usr/bin/fish", nil))
+	assert.Empty(t, s.Startup("", "/bin/bash", nil))
 }
 
 // A startup path is read only as what its list names it, where it leads: a
@@ -539,7 +539,7 @@ func TestAStartupPathIsReadOnlyAsItsKind(t *testing.T) {
 	require.NoError(t, os.Symlink(d[2], filepath.Join(home, ".zfunc")))
 	s := &Sandbox{self: "/usr/bin/true"}
 
-	assert.Equal(t, inHome(home, []string{"~/.zshenv", "~/.oh-my-zsh", "~/.zfunc"}), s.Startup(home, "/bin/zsh"))
+	assert.Equal(t, inHome(home, []string{"~/.zshenv", "~/.oh-my-zsh", "~/.zfunc"}), s.Startup(home, "/bin/zsh", nil))
 }
 
 // A startup folder that leads to a broad folder, the home or an app-data
@@ -555,7 +555,7 @@ func TestAStartupFolderLinkToABroadFolderIsNotRead(t *testing.T) {
 	}
 	s := &Sandbox{self: "/usr/bin/true"}
 
-	assert.Equal(t, inHome(home, []string{"~/.bashrc.d"}), s.Startup(home, "/bin/zsh"))
+	assert.Equal(t, inHome(home, []string{"~/.bashrc.d"}), s.Startup(home, "/bin/zsh", nil))
 }
 
 // A startup file that is a link stays a startup read, which compiles where it
@@ -591,7 +591,51 @@ func TestALinkedStartupFileLeadsToItsFolder(t *testing.T) {
 	s := &Sandbox{self: "/usr/bin/true"}
 	in := func(names ...string) []string { return inHome(home, names) }
 
-	assert.Equal(t, in("~/.zshrc", "~/.zprofile", "~/.zshenv", "~/.config/zsh/.zshenv", "~/.profile", "~/.config/fish/conf.d"), s.Startup(home, "/bin/zsh"))
-	assert.Equal(t, []string{d[0]}, s.StartupLinkFolders(home, "/bin/zsh"))
-	assert.Empty(t, s.StartupLinkFolders("", "/bin/zsh"))
+	assert.Equal(t, in("~/.zshrc", "~/.zprofile", "~/.zshenv", "~/.config/zsh/.zshenv", "~/.profile", "~/.config/fish/conf.d"), s.Startup(home, "/bin/zsh", nil))
+	assert.Equal(t, []string{d[0]}, s.StartupLinkFolders(home, "/bin/zsh", nil))
+	assert.Empty(t, s.StartupLinkFolders("", "/bin/zsh", nil))
+}
+
+// A relocation moves a shell's startup files with it: inside the home, the
+// shell reads the named entries there and not the default's; outside it,
+// none. Either way, no write grant may reach them.
+func TestStartupFollowsARelocationInsideTheHome(t *testing.T) {
+	// withLists changes the package's lists, so this test stays serial.
+	base := testutil.GrantableDir(t)
+	home := filepath.Join(base, "home")
+	withLists(t, Lists{Startup: []Startup{
+		{Shells: []string{"zsh"}, Var: "ZDOTDIR", Default: "~", Files: []string{".zshrc"}},
+		{Shells: []string{"fish"}, Var: "XDG_CONFIG_HOME", Default: "~/.config", Files: []string{"fish/config.fish"}},
+	}})
+	var files []string
+	for _, name := range []string{"home/.zshrc", "home/zdot/.zshrc", "home/cfg/fish/config.fish", "home/.config/fish/config.fish", "outside/.zshrc"} {
+		path := filepath.Join(base, filepath.FromSlash(name))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		require.NoError(t, os.WriteFile(path, nil, 0o600))
+		files = append(files, path)
+	}
+	outside := filepath.Join(base, "outside")
+	s := &Sandbox{self: "/usr/bin/true"}
+
+	assert.Equal(t, files[:1], s.Startup(home, "/bin/zsh", nil))
+	assert.Equal(t, files[1:2], s.Startup(home, "/bin/zsh", Relocation{"ZDOTDIR": filepath.Join(home, "zdot")}))
+	assert.Empty(t, s.Startup(home, "/bin/zsh", Relocation{"ZDOTDIR": outside}))
+	assert.Equal(t, files[2:3], s.Startup(home, "/bin/fish", Relocation{"XDG_CONFIG_HOME": filepath.Join(home, "cfg")}))
+	assert.Equal(t, files[3:4], s.Startup(home, "/bin/fish", Relocation{"ZDOTDIR": filepath.Join(home, "zdot")}))
+
+	noWrite := NoWrite(home, Relocation{"ZDOTDIR": outside})
+	assert.Contains(t, noWrite, files[0])
+	assert.Contains(t, noWrite, files[4])
+}
+
+// A relocation keeps a variable that moves startup files only when its value
+// is an absolute, clean path.
+func TestRelocationOfKeepsAnAbsoluteFolder(t *testing.T) {
+	t.Parallel()
+
+	env := map[string]string{"ZDOTDIR": "/home/ana/zsh", "XDG_CONFIG_HOME": "cfg", "HOME": "/home/ana"}
+	assert.Equal(t, Relocation{"ZDOTDIR": "/home/ana/zsh"}, RelocationOf(func(k string) string { return env[k] }))
+
+	env = map[string]string{"ZDOTDIR": "/home/ana/../bo", "XDG_CONFIG_HOME": "/home/ana/cfg"}
+	assert.Equal(t, Relocation{"XDG_CONFIG_HOME": "/home/ana/cfg"}, RelocationOf(func(k string) string { return env[k] }))
 }

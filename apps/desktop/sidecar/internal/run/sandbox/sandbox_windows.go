@@ -58,7 +58,7 @@ func worldWritable(os.FileInfo) bool { return false }
 func broadDirs(string) []string      { return nil }
 
 // NoWrite answers nothing, since no command runs sandboxed.
-func NoWrite(string) []string { return nil }
+func NoWrite(string, Relocation) []string { return nil }
 
 // FixedMount answers false, since no command runs sandboxed.
 func FixedMount(string) bool { return false }
