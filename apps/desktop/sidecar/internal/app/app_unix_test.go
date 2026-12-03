@@ -527,7 +527,7 @@ func TestSettingsReadTheSandboxsGroups(t *testing.T) {
 
 	got, err := svc.SystemReads(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{{Name: "nvm", Folders: []string{inside}, Read: []string{}}}, Shell: []string{"/opt/zsh"}}, got)
+	assert.Equal(t, sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{{Name: "nvm", Folders: []string{inside}, Read: []string{}}}, Shell: []string{"/opt/zsh"}}, got.Reads)
 }
 
 // Settings draws what the launch's login shell reads as it starts, and the
@@ -546,9 +546,9 @@ func TestSettingsReadTheLoginShellsStartup(t *testing.T) {
 
 	svc := newSettingsService(store, sb, shell, sandbox.State{Available: true}, bash.Paths{}, launch{shell: "/bin/zsh"})
 
-	got, err := svc.StartupReads(t.Context())
+	got, err := svc.SystemReads(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, settings.StartupReads{Files: sb.startup, Suggestions: sb.links}, got)
+	assert.Equal(t, settings.StartupReads{Files: sb.startup, Suggestions: sb.links}, got.Startup)
 	assert.Equal(t, []string{"/bin/zsh", "/bin/zsh"}, sb.shells)
 }
 

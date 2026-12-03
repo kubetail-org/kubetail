@@ -1132,9 +1132,11 @@ type ComplexityRoot struct {
 	}
 
 	SandboxReads struct {
-		Shell      func(childComplexity int) int
-		System     func(childComplexity int) int
-		Toolchains func(childComplexity int) int
+		Shell              func(childComplexity int) int
+		Startup            func(childComplexity int) int
+		StartupSuggestions func(childComplexity int) int
+		System             func(childComplexity int) int
+		Toolchains         func(childComplexity int) int
 	}
 
 	SandboxState struct {
@@ -6036,6 +6038,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.SandboxReads.Shell(childComplexity), true
+	case "SandboxReads.startup":
+		if e.ComplexityRoot.SandboxReads.Startup == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SandboxReads.Startup(childComplexity), true
+	case "SandboxReads.startupSuggestions":
+		if e.ComplexityRoot.SandboxReads.StartupSuggestions == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SandboxReads.StartupSuggestions(childComplexity), true
 	case "SandboxReads.system":
 		if e.ComplexityRoot.SandboxReads.System == nil {
 			break
@@ -8701,6 +8715,10 @@ func (ec *executionContext) childFields_SandboxReads(ctx context.Context, field 
 		return ec.fieldContext_SandboxReads_toolchains(ctx, field)
 	case "shell":
 		return ec.fieldContext_SandboxReads_shell(ctx, field)
+	case "startup":
+		return ec.fieldContext_SandboxReads_startup(ctx, field)
+	case "startupSuggestions":
+		return ec.fieldContext_SandboxReads_startupSuggestions(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type SandboxReads", field.Name)
 }
@@ -28779,6 +28797,52 @@ func (ec *executionContext) fieldContext_SandboxReads_shell(_ context.Context, f
 	return graphql.NewScalarFieldContext("SandboxReads", field, false, false, "String")
 }
 
+func (ec *executionContext) _SandboxReads_startup(ctx context.Context, field graphql.CollectedField, obj *model.SandboxReads) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SandboxReads_startup(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Startup, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SandboxReads_startup(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SandboxReads", field, false, false, "String")
+}
+
+func (ec *executionContext) _SandboxReads_startupSuggestions(ctx context.Context, field graphql.CollectedField, obj *model.SandboxReads) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SandboxReads_startupSuggestions(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.StartupSuggestions, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SandboxReads_startupSuggestions(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SandboxReads", field, false, false, "String")
+}
+
 func (ec *executionContext) _SandboxState_available(ctx context.Context, field graphql.CollectedField, obj *sandbox.State) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -40547,6 +40611,16 @@ func (ec *executionContext) _SandboxReads(ctx context.Context, sel ast.Selection
 			}
 		case "shell":
 			out.Values[i] = ec._SandboxReads_shell(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "startup":
+			out.Values[i] = ec._SandboxReads_startup(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "startupSuggestions":
+			out.Values[i] = ec._SandboxReads_startupSuggestions(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
