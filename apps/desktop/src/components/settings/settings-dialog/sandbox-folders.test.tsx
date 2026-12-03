@@ -68,7 +68,7 @@ function withFolders(over: Partial<SandboxFolders> = {}) {
 }
 
 function withReads(over: Partial<SandboxReads> = {}) {
-  reads.current = { system: [], toolchains: [], shell: [], ...over };
+  reads.current = { system: [], toolchains: [], shell: [], startup: [], startupSuggestions: [], ...over };
 }
 
 function pathOf(over: Partial<SandboxPath> = {}): SandboxPath {
@@ -247,6 +247,24 @@ describe('SandboxFolderGroups', () => {
       '/usr',
       '/Applications/Kubetail.app',
     ]);
+  });
+
+  it('lists what the login shell reads as it starts, and adds a suggested folder read only, always', async () => {
+    withReads({ startup: ['/Users/ren/.zshrc'], startupSuggestions: ['/Users/ren/dotfiles '] });
+    render(<SandboxFolderGroups path={pathOf()} />);
+
+    const login = group(/^Login shell · 2$/);
+    const rows = within(login).getAllByRole('listitem');
+    expect(rows.map((row) => within(row).getByTestId('folder').textContent)).toEqual([
+      '/Users/ren/.zshrc',
+      '/Users/ren/dotfiles\\u{20}',
+    ]);
+    expect(within(rows[0]).queryByRole('button')).toBeNull();
+    expect(within(rows[1]).getByText(/a startup file links here/)).toBeTruthy();
+    expect(within(login).getByText(/reads nothing else as it starts/)).toBeTruthy();
+
+    await userEvent.click(within(rows[1]).getByRole('button', { name: 'Add' }));
+    expect(folders.current.grant).toHaveBeenCalledWith('/Users/ren/dotfiles ', false, 'Always');
   });
 
   it('collapses a group from its header', async () => {
