@@ -36,7 +36,7 @@ use objc2_user_notifications::{
 };
 use tauri::{AppHandle, Manager};
 
-use super::{pressed, Notice, NotificationPermission, TITLE};
+use super::{pressed, Notice, OsNotificationPermission, TITLE};
 use crate::state::AppState;
 
 /// Process-wide handle so the center's callbacks can reach Tauri. Set only in
@@ -91,8 +91,8 @@ fn in_bundle() -> bool {
 pub fn install(app: &AppHandle) {
     if !in_bundle() {
         app.state::<AppState>()
-            .notification_permission
-            .set(NotificationPermission::NotDetermined);
+            .os_notification_permission
+            .set(OsNotificationPermission::NotDetermined);
         return;
     }
     if APP_HANDLE.set(app.clone()).is_err() {
@@ -121,11 +121,13 @@ fn read(ask: bool) {
     let block = RcBlock::new(move |settings: NonNull<UNNotificationSettings>| {
         // SAFETY: the center hands the handler a live settings object.
         let status = unsafe { settings.as_ref() }.authorizationStatus();
-        let answer = NotificationPermission::from_authorization_status(status.0);
+        let answer = OsNotificationPermission::from_authorization_status(status.0);
         if let Some(app) = APP_HANDLE.get() {
-            app.state::<AppState>().notification_permission.set(answer);
+            app.state::<AppState>()
+                .os_notification_permission
+                .set(answer);
         }
-        if ask && answer == NotificationPermission::NotDetermined {
+        if ask && answer == OsNotificationPermission::NotDetermined {
             request();
         }
     });

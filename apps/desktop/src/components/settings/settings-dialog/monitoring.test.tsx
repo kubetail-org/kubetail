@@ -22,7 +22,7 @@ import type {
   MonitorSignal,
   MonitorTarget,
   MonitorTargetEnabledSet,
-  NotificationPermission,
+  OSNotificationPermission,
 } from '@/lib/incidents';
 import { clusterRecord, monitorTargetRecord } from '@/test-utils';
 
@@ -32,7 +32,7 @@ const { state, set, turnOff } = vi.hoisted(() => ({
     signals: Map<string, MonitorSignal>;
     switch: Omit<MonitorTargetEnabledSet, 'set'>;
     clusters: Cluster[] | null;
-    permission: NotificationPermission | undefined;
+    permission: OSNotificationPermission | undefined;
     setting: MonitoringTriageModel | null | undefined;
     offError: string | null;
   },
@@ -44,7 +44,7 @@ vi.mock('@/lib/incidents', async (importOriginal) => ({
   useMonitorTargets: () => state.targets,
   useMonitorSignals: () => state.signals,
   useMonitorTargetEnabledSet: () => ({ ...state.switch, set }),
-  useNotificationPermission: () => state.permission,
+  useOSNotificationPermission: () => state.permission,
   useMonitoringTriageModel: () => state.setting,
   useMonitoringTriageModelOff: () => ({ sending: false, error: state.offError, turnOff }),
 }));

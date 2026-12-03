@@ -17,8 +17,8 @@
 // maps, the occurrence feed of one incident, the switch on a target, and the
 // automatic triage setting. See docs/read-contracts/README.md, *Collection watch*,
 // *List* and *Event feed*. The host shows each alert as an OS notification: this
-// module reads whether the OS allows one, and opens the dialog on the incident a
-// notification's press names.
+// module reads whether the OS allows one, and opens the dialog on the incident an
+// OS notification's press names.
 //
 // The webview knows an integration in one place, `INTEGRATION_LABEL`: a new value of
 // `MonitorIntegration` fails the build here and nowhere else.
@@ -296,24 +296,24 @@ type SendsContextValue = {
 };
 const SendsContext = createContext<SendsContextValue | null>(null);
 
-// The event that tells this window a notification's press waits for it. It carries
-// nothing: the press is taken with `notification_press_take`.
-const PRESS_WAITING_EVENT = 'notification-press-waiting';
+// The event that tells this window an OS notification's press waits for it. It carries
+// nothing: the press is taken with `os_notification_press_take`.
+const PRESS_WAITING_EVENT = 'os-notification-press-waiting';
 
-// A notification's press, as the host holds it for this window: the incident to open
+// An OS notification's press, as the host holds it for this window: the incident to open
 // the Incidents dialog on, or none for a summary.
 type Press = { incidentID: string | null };
 
 // Opens the Incidents dialog on each press the host holds for this window: one made
 // before this page could listen, taken as it mounts, and each it is told of after.
-function useNotificationPresses() {
+function useOSNotificationPresses() {
   const openDialog = useDialogHost()?.openDialog;
   useEffect(() => {
     if (!openDialog) return undefined;
     let active = true;
     let unlisten: (() => void) | undefined;
     const take = () =>
-      invoke<Press | null>('notification_press_take')
+      invoke<Press | null>('os_notification_press_take')
         .then((press) => {
           if (active && press) openDialog('incidents', press.incidentID ?? undefined);
         })
@@ -335,7 +335,7 @@ function useNotificationPresses() {
 }
 
 export function IncidentsProvider({ children }: { children: React.ReactNode }) {
-  useNotificationPresses();
+  useOSNotificationPresses();
   const { data: targetWatch } = useFoldedSubscription({ query: MonitorTargetCollectionWatchDocument }, reduceTargets);
   const { data: incidentWatch } = useFoldedSubscription({ query: IncidentCollectionWatchDocument }, reduceIncidents);
   // Fixed for the life of the sidecar, so it is asked once.
@@ -599,17 +599,17 @@ function useTriageModelOffState(): MonitoringTriageModelOff {
 }
 
 /** Whether the OS shows Kubetail's notifications, as the host last read it. */
-export type NotificationPermission = 'Granted' | 'Denied' | 'NotDetermined';
+export type OSNotificationPermission = 'Granted' | 'Denied' | 'NotDetermined';
 
 /** The host's answer, kept current; undefined until its first frame. */
-export function useNotificationPermission(): NotificationPermission | undefined {
-  const [permission, setPermission] = useState<NotificationPermission>();
+export function useOSNotificationPermission(): OSNotificationPermission | undefined {
+  const [permission, setPermission] = useState<OSNotificationPermission>();
   useEffect(() => {
     let active = true;
-    const channel = new Channel<NotificationPermission>((value) => {
+    const channel = new Channel<OSNotificationPermission>((value) => {
       if (active) setPermission(value);
     });
-    invoke('notification_permission_state_watch', { channel }).catch(reportHostError);
+    invoke('os_notification_permission_state_watch', { channel }).catch(reportHostError);
     return () => {
       active = false;
     };

@@ -383,7 +383,6 @@ notification, and its press still opens its incident.
 
 | Step | Builds | Status |
 | --- | --- | --- |
-| [1](1-rename.md) | The host's and the webview's names for the OS's notifications take `os_notification` | Planned |
 | [2](2-store.md) | The tables, `services/notifications`, and the monitor's insert | Planned |
 | [3](3-reads.md) | The four reads and the mutations, beside `MonitorService` | Planned |
 | [4](4-webview.md) | The provider, the popup, the inbox view and the *Notifications* tab | Planned |

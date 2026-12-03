@@ -39,7 +39,7 @@ use tauri::{AppHandle, Manager, Runtime};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-pub use permission::{NotificationPermission, PermissionWatch};
+pub use permission::{OsNotificationPermission, OsNotificationPermissionWatch};
 
 use crate::services::sidecar::alert_event_feed_frame::Type as FrameType;
 use crate::services::sidecar::{Alert, AlertEventFeedFrame};
@@ -653,7 +653,7 @@ mod tests {
     /// action, or a notification it did not show, presses none.
     #[cfg(not(target_os = "macos"))]
     #[test]
-    fn a_tap_on_a_plugin_notification_presses_its_notice() {
+    fn a_tap_on_a_plugin_os_notification_presses_its_notice() {
         let notices = PluginNotices::default();
         let id = notices.add("incident/i1");
         let performed = |action: &str, notification: serde_json::Value| {
