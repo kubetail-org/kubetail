@@ -56,10 +56,11 @@ func (b *builder) findSandbox(ctx context.Context) error {
 // readUserEnv reads the user's environment from their login shell, then
 // sweeps the run folders a gone sidecar left.
 func (b *builder) readUserEnv(ctx context.Context) error {
-	// Before anything that reads the environment: on macOS the login shell's
-	// sets it process-wide, credential plugins resolve against it, and net/http
-	// and WebFetch read the proxy variables from it. The keys it answers reach
-	// the catalog alone.
+	// Before anything that reads the environment, which app.db and the
+	// settings do not: on macOS the login shell's sets it process-wide,
+	// credential plugins resolve against it, and net/http and WebFetch read
+	// the proxy variables from it. The keys it answers reach the catalog
+	// alone.
 	newSource := b.cfg.newUserEnvSource
 	if newSource == nil {
 		newSource = newUserEnvSource
