@@ -313,7 +313,7 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 	// rt.Settings is set below, before any run reads it.
 	pathList := func(ctx context.Context) (settings.RunPath, error) { return rt.Settings.RunPath(ctx) }
 	platforms := cloudPlatformsFor(probed, cfg.cloudPlatforms, rt.Kubeconfig, rt.GitHub)
-	shell, found := bash.New(p.Bash, cfg.HostPID, sb, rt.Cluster, pathList, rt.EnvVars.For, bash.Cloud{Platforms: platforms, Switches: settingsStore.CloudPlatformSwitches})
+	shell, found := bash.New(p.Bash, cfg.HostPID, sb, rt.Cluster, pathList, settingsStore.StartupFolders, rt.EnvVars.For, bash.Cloud{Platforms: platforms, Switches: settingsStore.CloudPlatformSwitches})
 	if found && cfg.callDeadline != nil {
 		shell.SetCallDeadline(cfg.callDeadline)
 	}

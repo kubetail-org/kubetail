@@ -61,7 +61,7 @@ func profileTool(t *testing.T, kind, rc string) *Tool {
 	case "zsh":
 		require.NoError(t, os.WriteFile(filepath.Join(home, ".zshrc"), []byte(rc), 0o600))
 	}
-	tl, ok := New(Paths{ShellDir: t.TempDir(), TmpDir: t.TempDir()}, 0, nil, nil, nil, nil, Cloud{})
+	tl, ok := New(Paths{ShellDir: t.TempDir(), TmpDir: t.TempDir()}, 0, nil, nil, nil, nil, nil, Cloud{})
 	require.True(t, ok)
 	require.Equal(t, kind, tl.kind)
 	tl.home = t.TempDir()
@@ -118,7 +118,10 @@ func TestTheSnapshotIsTakenInTheSandbox(t *testing.T) {
 	p := runs[0].Policy
 	assert.Empty(t, p.Always.Deny)
 	assert.Equal(t, tl.denied, p.Always.Kubetail)
-	assert.Equal(t, "/", p.Files.Read[0])
+	home, err := os.UserHomeDir()
+	require.NoError(t, err)
+	assert.Contains(t, p.Files.Read, home, "the home its shell reads")
+	assert.NotContains(t, p.Files.Read, "/")
 	require.Len(t, p.Always.Write, 1)
 	assert.Equal(t, tl.tmpDir, filepath.Dir(p.Always.Write[0]))
 	assert.Zero(t, p.Network)
@@ -548,7 +551,7 @@ func TestTheSnapshotIsInItsShellDirectory(t *testing.T) {
 	// t.Setenv sets the process's environment, so this test stays serial.
 	t.Setenv("SHELL", "")
 	shell := filepath.Join(t.TempDir(), "shell")
-	tl, ok := New(Paths{ShellDir: shell}, 0, nil, nil, nil, nil, Cloud{})
+	tl, ok := New(Paths{ShellDir: shell}, 0, nil, nil, nil, nil, nil, Cloud{})
 	if !ok {
 		t.Skip("no bash found on this machine")
 	}
@@ -718,4 +721,21 @@ func TestTheSnapshotKeepsTheProcessEnvironment(t *testing.T) {
 			assert.Equal(t, "kept", string(seen))
 		})
 	}
+}
+
+// Grants the snapshot cannot read start no shell, and the dump says why.
+func TestASnapshotWhoseGrantsAreUnreadStartsNoShell(t *testing.T) {
+	t.Parallel()
+
+	sb := &fakeSandboxer{}
+	tl := &Tool{sandboxer: sb, shell: "/bin/sh", tmpDir: t.TempDir(), startupFolders: func(context.Context) ([]string, error) {
+		return nil, errors.New("locked")
+	}}
+
+	out, reason, code := tl.launchDump(t.Context())
+
+	assert.Nil(t, out)
+	assert.Equal(t, "folder grants not read", reason)
+	assert.Equal(t, -1, code)
+	assert.Empty(t, sb.seen())
 }

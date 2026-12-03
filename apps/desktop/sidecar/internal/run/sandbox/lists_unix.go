@@ -60,6 +60,12 @@ func NoWrite(home string, r Relocation) []string {
 	return inHome(home, paths)
 }
 
+// HoldsOtherHomes reports whether home is the folder the users' homes sit
+// in, or holds it, so that reading home whole would read every account's.
+func (s *Sandbox) HoldsOtherHomes(home string) bool {
+	return realpath.Under(homesParent, home)
+}
+
 // startupLists is the Startup lists of every platform and of this one.
 func startupLists() []Startup {
 	return slices.Concat(sharedLists.Startup, platformLists.Startup)

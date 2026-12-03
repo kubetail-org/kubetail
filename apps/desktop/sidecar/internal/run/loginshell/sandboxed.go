@@ -45,6 +45,13 @@ type Sandboxer interface {
 	Startup(home, shell string, r sandbox.Relocation) []string
 }
 
+// SnapshotSandboxer is a Sandboxer that also says whether a home holds other
+// users' homes: *sandbox.Sandbox, or a test's fake.
+type SnapshotSandboxer interface {
+	Sandboxer
+	HoldsOtherHomes(home string) bool
+}
+
 // Grants reads the folders the user granted the login shell to read as it
 // starts. nil is none.
 type Grants func(ctx context.Context) ([]string, error)
@@ -89,21 +96,62 @@ func Confined(ctx context.Context, sb Sandboxer, kubetailDirs []string, grants G
 	if err != nil {
 		return nil, errShellTimeout
 	}
-	var granted []string
-	if grants != nil {
-		if granted, err = grants(ctx); err != nil {
-			return nil, errGrantsUnread
-		}
+	granted, err := readGrants(ctx, grants)
+	if err != nil {
+		return nil, err
 	}
+	return In(sb, startupReads(sb, home, granted), deny, kubetailDirs, tmp), nil
+}
+
+// Snapshot is the Start of the snapshot's login shell, whose answer reaches
+// only commands outside the sandbox, which read the home themselves: it reads
+// what Confined's does and the home whole, the denied-always list included,
+// but for a home that holds other users' homes, where it reads only the
+// startup files. Grants it cannot read answer no Start.
+func Snapshot(ctx context.Context, sb SnapshotSandboxer, kubetailDirs []string, grants Grants, tmp TempDir) (Start, error) {
+	granted, err := readGrants(ctx, grants)
+	if err != nil {
+		return nil, err
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		return In(sb, startupReads(sb, "", granted), nil, kubetailDirs, tmp), nil
+	}
+	read := granted
+	if !sb.HoldsOtherHomes(home) {
+		read = append(slices.Clone(granted), home)
+	}
+	return In(sb, startupReads(sb, home, read), nil, kubetailDirs, tmp), nil
+}
+
+// readGrants is what grants reads, errGrantsUnread when it cannot.
+func readGrants(ctx context.Context, grants Grants) ([]string, error) {
+	if grants == nil {
+		return nil, nil
+	}
+	granted, err := grants(ctx)
+	if err != nil {
+		return nil, errGrantsUnread
+	}
+	return granted, nil
+}
+
+// startupReads is the Reads of a login shell in home: what every run reads,
+// the shell's startup files, then extra. Building them past ctx's end is a
+// timeout.
+func startupReads(sb Sandboxer, home string, extra []string) Reads {
 	moved := sandbox.RelocationOf(os.Getenv)
-	reads := func(ctx context.Context, shell string) (sandbox.FilePolicy, error) {
-		return sandbox.Bounded(ctx, func() (sandbox.FilePolicy, error) {
+	return func(ctx context.Context, shell string) (sandbox.FilePolicy, error) {
+		files, err := sandbox.Bounded(ctx, func() (sandbox.FilePolicy, error) {
 			system := sb.System(home, shell).Files
-			read := slices.Concat(system.Read, sb.Startup(home, shell, moved), granted)
+			read := slices.Concat(system.Read, sb.Startup(home, shell, moved), extra)
 			return sandbox.FilePolicy{Read: read, Deny: system.Deny}, nil
 		})
+		if err != nil {
+			return sandbox.FilePolicy{}, errShellTimeout
+		}
+		return files, nil
 	}
-	return In(sb, reads, deny, kubetailDirs, tmp), nil
 }
 
 // In is the Start that runs the login shell through sb: it reads what reads
@@ -121,7 +169,7 @@ func In(sb Commander, reads Reads, deny, kubetailDirs []string, tmp TempDir) Sta
 	return func(ctx context.Context, name string, args, env []string) (*exec.Cmd, func(), error) {
 		files, err := reads(ctx, name)
 		if err != nil {
-			return nil, nil, errShellTimeout
+			return nil, nil, err
 		}
 		scratch, cleanup, err := tmp(ctx)
 		if err != nil {

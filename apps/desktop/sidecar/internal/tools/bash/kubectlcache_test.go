@@ -186,7 +186,7 @@ func TestNewSweepsTheKubectlCache(t *testing.T) {
 	_, err := makeKubectlCache(t.Context(), dir, "9", "uid")
 	require.NoError(t, err)
 
-	if _, ok := New(Paths{ShellDir: t.TempDir(), RunsDir: t.TempDir(), TmpDir: t.TempDir(), KubectlDir: dir}, 0, nil, fakeService{}, nil, nil, Cloud{}); !ok {
+	if _, ok := New(Paths{ShellDir: t.TempDir(), RunsDir: t.TempDir(), TmpDir: t.TempDir(), KubectlDir: dir}, 0, nil, fakeService{}, nil, nil, nil, Cloud{}); !ok {
 		t.Skip("no bash found on this machine")
 	}
 

@@ -639,3 +639,17 @@ func TestRelocationOfKeepsAnAbsoluteFolder(t *testing.T) {
 	env = map[string]string{"ZDOTDIR": "/home/ana/../bo", "XDG_CONFIG_HOME": "/home/ana/cfg"}
 	assert.Equal(t, Relocation{"XDG_CONFIG_HOME": "/home/ana/cfg"}, RelocationOf(func(k string) string { return env[k] }))
 }
+
+// A home that is the folder the users' homes sit in, or holds it, holds
+// other users' homes; one inside it does not.
+func TestAHomeAboveTheHomesParentHoldsOtherHomes(t *testing.T) {
+	// otherHomesIn changes the package's lists, so this test stays serial.
+	parent := realpath.Resolved(t.TempDir())
+	ana := mkdirs(t, parent, "ana")[0]
+	otherHomesIn(t, parent)
+	var s *Sandbox
+
+	assert.True(t, s.HoldsOtherHomes(parent))
+	assert.True(t, s.HoldsOtherHomes(filepath.Dir(parent)))
+	assert.False(t, s.HoldsOtherHomes(ana))
+}

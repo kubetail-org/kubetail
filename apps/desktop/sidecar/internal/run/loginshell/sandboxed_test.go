@@ -103,6 +103,8 @@ type fakeCommander struct {
 	system  sandbox.System
 	startup []string
 	shells  []string // the shell each System and Startup was asked for
+
+	holdsHomes bool
 }
 
 func (f *fakeCommander) System(_, shell string) sandbox.System {
@@ -114,6 +116,10 @@ func (f *fakeCommander) Startup(_, shell string, _ sandbox.Relocation) []string 
 	f.shells = append(f.shells, shell)
 	return f.startup
 }
+
+func (f *fakeCommander) HoldsOtherHomes(string) bool { return f.holdsHomes }
+
+func (f *fakeCommander) Never(string) []string { return nil }
 
 func (f *fakeCommander) Command(ctx context.Context, r sandbox.Run) (*exec.Cmd, error) {
 	f.runs = append(f.runs, r)
@@ -148,6 +154,37 @@ func (s *stallingCommander) Never(string) []string {
 	close(s.started)
 	<-s.release
 	return nil
+}
+
+// stallingSystem is a fakeCommander whose System blocks until release.
+type stallingSystem struct {
+	fakeCommander
+	started, release chan struct{}
+}
+
+func (s *stallingSystem) System(string, string) sandbox.System {
+	close(s.started)
+	<-s.release
+	return sandbox.System{}
+}
+
+// Reads not built before the deadline are a timeout.
+func TestStartupReadsPastTheDeadlineAreATimeout(t *testing.T) {
+	t.Parallel()
+
+	sb := &stallingSystem{started: make(chan struct{}), release: make(chan struct{})}
+	t.Cleanup(func() { close(sb.release) })
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	answered := make(chan error, 1)
+	go func() {
+		_, err := startupReads(sb, "/home/ana", nil)(ctx, "/bin/sh")
+		answered <- err
+	}()
+	// The deadline passes while System is stalled, which it stays until cleanup.
+	testutil.Wait(t, sb.started, "System's read")
+	cancel()
+	require.ErrorIs(t, testutil.Recv(t, answered, "the reads' answer while System is stalled"), errShellTimeout)
 }
 
 // The Start shuts the denied-always list and Kubetail's directories.
@@ -378,6 +415,14 @@ func (f fixture) start(sb Commander, deny []string) Start {
 	return In(sb, Everything, deny, f.kubetail, tempDirIn(f.tmpDir))
 }
 
+// snapshot is Snapshot over sb with grants and the fixture's directories.
+func (f fixture) snapshot(t *testing.T, sb SnapshotSandboxer, grants ...string) Start {
+	t.Helper()
+	start, err := Snapshot(t.Context(), sb, f.kubetail, func(context.Context) ([]string, error) { return grants, nil }, tempDirIn(f.tmpDir))
+	require.NoError(t, err)
+	return start
+}
+
 // confined is Confined over sb with grants and the fixture's directories.
 func (f fixture) confined(t *testing.T, sb Sandboxer, grants ...string) Start {
 	t.Helper()
@@ -476,16 +521,64 @@ func TestAHomeWithNoStartupFileStillResolves(t *testing.T) {
 	assert.NotEmpty(t, resolvedPath(t, f.confined(t, sb)))
 }
 
-// The snapshot's shell reads the whole home, the denied-always list included.
+// The snapshot's shell reads the whole home, the denied-always list included,
+// and a granted folder, but nothing else beside them.
 func TestTheSnapshotsShellReadsTheHome(t *testing.T) {
 	sb := confining(t)
 	f := newFixture(t)
 	key := f.write(t, "home/.ssh/id_ed25519", "key")
+	granted := f.write(t, "scripts/env.sh", "granted")
+	beside := f.write(t, "beside", "beside")
 	f.profile(t, "")
 
-	out := launchOutput(t, f.start(sb, nil), []string{"HOME=" + f.home}, "cat '"+key+"'")
+	out := launchOutput(t, f.snapshot(t, sb, filepath.Dir(granted)), []string{"HOME=" + f.home},
+		"cat '"+key+"' '"+granted+"' '"+beside+"' 2>/dev/null")
 
-	assert.Equal(t, "key", out)
+	assert.Equal(t, "keygranted", out)
+}
+
+// The snapshot reads what the launch reads and the home, and denies nothing
+// more; a home that holds other users' homes it leaves to its startup files.
+func TestTheSnapshotReadsTheHomeUnlessItHoldsOtherHomes(t *testing.T) {
+	home := t.TempDir()
+	// It sets HOME, process state, so it stays serial.
+	t.Setenv("HOME", home)
+	for _, holds := range []bool{false, true} {
+		sb := &fakeCommander{
+			err:        errors.New("refused"),
+			system:     sandbox.System{Files: sandbox.FilePolicy{Read: []string{"/usr"}, Deny: []string{"/usr/var"}}},
+			startup:    []string{filepath.Join(home, ".zshrc")},
+			holdsHomes: holds,
+		}
+		grants := func(context.Context) ([]string, error) { return []string{"/srv/scripts"}, nil }
+		start, err := Snapshot(t.Context(), sb, nil, grants, tempDirIn(t.TempDir()))
+		require.NoError(t, err)
+
+		_, _, err = start(t.Context(), "/bin/zsh", nil, nil)
+		require.Error(t, err)
+		p := sb.runs[0].Policy
+		assert.Empty(t, p.Always.Deny)
+		assert.Equal(t, []string{"/usr/var"}, p.Files.Deny)
+		read := []string{"/usr", filepath.Join(home, ".zshrc"), "/srv/scripts"}
+		if !holds {
+			read = append(read, home)
+		}
+		assert.Equal(t, read, p.Files.Read[:len(read)], "holds other homes: %v", holds)
+		assert.NotContains(t, p.Files.Read, "/")
+	}
+
+	_, err := Snapshot(t.Context(), &fakeCommander{}, nil, func(context.Context) ([]string, error) { return nil, errors.New("locked") }, tempDirIn(t.TempDir()))
+	require.ErrorIs(t, err, errGrantsUnread)
+
+	// With no home it reads what every run reads and the startup files alone.
+	t.Setenv("HOME", "")
+	sb := &fakeCommander{err: errors.New("refused"), startup: []string{"/etc/zshrc"}}
+	start, err := Snapshot(t.Context(), sb, nil, nil, tempDirIn(t.TempDir()))
+	require.NoError(t, err)
+	_, _, err = start(t.Context(), "/bin/zsh", nil, nil)
+	require.Error(t, err)
+	assert.Equal(t, "/etc/zshrc", sb.runs[0].Policy.Files.Read[0])
+	assert.NotContains(t, sb.runs[0].Policy.Files.Read, home)
 }
 
 // What the sandbox refuses to pass is dropped from the shell's environment,
@@ -667,7 +760,7 @@ func TestTheSandboxedShellDropsAWSCredentials(t *testing.T) {
 	assert.Equal(t, []string{"PATH=/usr/bin", "TMPDIR=/tmp/scratch"}, env)
 }
 
-// Reads that cannot be built before the deadline start no shell.
+// Reads that cannot be built start no shell, and say why.
 func TestReadsNotBuiltAreATimeout(t *testing.T) {
 	t.Parallel()
 
@@ -676,6 +769,6 @@ func TestReadsNotBuiltAreATimeout(t *testing.T) {
 		return sandbox.FilePolicy{}, context.DeadlineExceeded
 	}
 	_, _, err := In(sb, reads, nil, nil, tempDirIn(t.TempDir()))(t.Context(), "/bin/sh", nil, nil)
-	require.ErrorIs(t, err, errShellTimeout)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.Empty(t, sb.runs)
 }
