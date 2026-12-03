@@ -4,5 +4,4 @@ This sequence covers [issue #1928](https://github.com/kubetail-org/kubetail/issu
 
 | Step | Spec | Review timing |
 | --- | --- | --- |
-| 1 | [Identify skipped shell startup files](1-shell-startup-prototype.md) | Review the prototype plan first. It covers both Linux and macOS. |
 | 2 | Default-deny folder access | Revise this draft after the prototype reports back, then submit it in a separate PR. |
