@@ -240,6 +240,8 @@ type Result struct {
 	// as the shell gave it. They are secrets, and nothing sets them on the
 	// process.
 	Keys map[string]string
+	// Shell is the login shell that answered.
+	Shell string
 }
 
 // Resolve runs the account's login shell once, through start, and reads its
@@ -265,6 +267,7 @@ func Resolve(ctx context.Context, start Start, keys []string) (Result, *Fault) {
 		// The shell answered, but with a PATH that finds nothing.
 		return Result{}, fault(reasonBadOutput)
 	}
+	res.Shell = shell
 	return res, nil
 }
 

@@ -43,6 +43,10 @@ type Zones struct {
 	Home    string
 	NoWrite []string
 	Links   []realpath.Link
+	// Startup is what the login shell reads as it starts beside Reads, and
+	// StartupLinks the folders its startup links lead into.
+	Startup      []string
+	StartupLinks []string
 }
 
 // Service is the store, and the login shell's PATH and the zones the PATH

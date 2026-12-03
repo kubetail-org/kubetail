@@ -38,10 +38,10 @@ func TestResolveIsRunOnceAtLaunch(t *testing.T) {
 	runs := 0
 	got := runShell(t.Context(), nil, nil, func(context.Context, loginshell.Start, []string) (loginshell.Result, *loginshell.Fault) {
 		runs++
-		return loginshell.Result{Path: []string{"/opt/bin", "/usr/bin"}}, nil
+		return loginshell.Result{Path: []string{"/opt/bin", "/usr/bin"}, Shell: "/bin/zsh"}, nil
 	})
 	require.Equal(t, 1, runs)
-	require.Equal(t, launch{path: []string{"/opt/bin", "/usr/bin"}}, got)
+	require.Equal(t, launch{path: []string{"/opt/bin", "/usr/bin"}, shell: "/bin/zsh"}, got)
 
 	got = runShell(t.Context(), nil, nil, func(context.Context, loginshell.Start, []string) (loginshell.Result, *loginshell.Fault) {
 		return loginshell.Result{}, &loginshell.Fault{Reason: "timeout", ExitCode: -1}

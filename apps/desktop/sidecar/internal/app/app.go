@@ -272,6 +272,7 @@ type sandboxer interface {
 	System(home, shell string) sandbox.System
 	Never(home string) []string
 	Startup(home, shell string, r sandbox.Relocation) []string
+	StartupLinkFolders(home, shell string, r sandbox.Relocation) []string
 }
 
 // newSettingsService is the user's settings and the login shell's PATH kept
@@ -282,21 +283,25 @@ type sandboxer interface {
 // does, reading the store's startup folders afresh, its TMPDIR under
 // kubetail.TmpDir. Each reads the denied-always list
 // afresh, as a run does: it lists the other users' homes, which can appear
-// while the sidecar runs. On a machine with no sandbox it stores no PATH, keeps
-// no fault and refuses every folder.
-func newSettingsService(store *settings.Store, sb sandboxer, shell *bash.Tool, state sandbox.State, kubetail bash.Paths, fault string) *settings.Service {
+// while the sidecar runs. What the login shell reads as it starts is the
+// launch's shell's. On a machine with no sandbox it stores no PATH, keeps no
+// fault and refuses every folder.
+func newSettingsService(store *settings.Store, sb sandboxer, shell *bash.Tool, state sandbox.State, kubetail bash.Paths, login launch) *settings.Service {
 	if !state.Available {
 		return settings.NewService(store, nil, nil, nil, "")
 	}
 	home, _ := os.UserHomeDir()
 	zones := func() settings.Zones {
 		sys := sb.System(home, shell.Shell())
+		moved := sandbox.RelocationOf(os.Getenv)
 		return settings.Zones{
-			Never: slices.Concat(sb.Never(home), kubetail.DeniedDirs), Open: sys.Files, Reads: sys.Reads.Outside(kubetail.DeniedDirs...), Home: home, NoWrite: sandbox.NoWrite(home, sandbox.RelocationOf(os.Getenv)),
-			Links: kubetail.Links,
+			Never: slices.Concat(sb.Never(home), kubetail.DeniedDirs), Open: sys.Files, Reads: sys.Reads.Outside(kubetail.DeniedDirs...), Home: home, NoWrite: sandbox.NoWrite(home, moved),
+			Links:        kubetail.Links,
+			Startup:      sb.Startup(home, login.shell, moved),
+			StartupLinks: sb.StartupLinkFolders(home, login.shell, moved),
 		}
 	}
-	return settings.NewService(store, zones, shellPathResolver(sb, kubetail.DeniedDirs, store.StartupFolders, kubetail.TmpDir), filepath.SplitList(bash.DefaultPath), fault)
+	return settings.NewService(store, zones, shellPathResolver(sb, kubetail.DeniedDirs, store.StartupFolders, kubetail.TmpDir), filepath.SplitList(bash.DefaultPath), login.fault)
 }
 
 // setShellPath stores the PATH the launch read from the login shell, and

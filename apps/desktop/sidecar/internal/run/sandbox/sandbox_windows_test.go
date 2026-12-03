@@ -35,6 +35,7 @@ func TestWindowsHasNoSandbox(t *testing.T) {
 	assert.Nil(t, none.Never(`C:\Users\x`))
 	assert.Equal(t, System{}, none.System(`C:\Users\x`, "bash.exe"))
 	assert.Nil(t, none.Startup(`C:\Users\x`, "bash.exe", nil))
+	assert.Nil(t, none.StartupLinkFolders(`C:\Users\x`, "bash.exe", nil))
 	assert.False(t, none.HoldsOtherHomes(`C:\Users`))
 	_, err = none.Port()
 	assert.ErrorIs(t, err, errNone)

@@ -320,7 +320,7 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 	rt.Shell = shell
 	rt.SandboxState = sandboxStateOf(found, probed)
 	rt.CloudTargets = cloudTargets(platforms)
-	rt.Settings = newSettingsService(settingsStore, boxer, shell, rt.SandboxState, p.Bash, login.fault)
+	rt.Settings = newSettingsService(settingsStore, boxer, shell, rt.SandboxState, p.Bash, login)
 
 	rt.Memory, err = memory.New(db)
 	if err != nil {

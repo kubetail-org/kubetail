@@ -60,6 +60,9 @@ func broadDirs(string) []string      { return nil }
 // Startup answers nothing, since no login shell runs sandboxed.
 func (s *Sandbox) Startup(string, string, Relocation) []string { return nil }
 
+// StartupLinkFolders answers nothing, since no login shell runs sandboxed.
+func (s *Sandbox) StartupLinkFolders(string, string, Relocation) []string { return nil }
+
 // HoldsOtherHomes answers false, since no login shell runs sandboxed.
 func (s *Sandbox) HoldsOtherHomes(string) bool { return false }
 

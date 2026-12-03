@@ -361,6 +361,40 @@ func (s *Service) SystemReads(ctx context.Context) (sandbox.Reads, error) {
 	return snap.zones.Reads, nil
 }
 
+// StartupReads is what the login shell reads as it starts, beside what every
+// run reads, and the folders Settings suggests granting it.
+type StartupReads struct {
+	Files []string
+	// Suggestions is each folder a startup link leads into that no grant
+	// the shell reads holds.
+	Suggestions []string
+}
+
+// StartupReads is the login shell's startup reads, read afresh as
+// SystemReads is. The zero StartupReads on a machine with no sandbox;
+// errZonesTimeout when the zones run past the bound.
+func (s *Service) StartupReads(ctx context.Context) (StartupReads, error) {
+	if s.zones == nil {
+		return StartupReads{}, nil
+	}
+	snap, ok := s.scanZones(ctx)
+	if !ok {
+		return StartupReads{}, errZonesTimeout
+	}
+	granted, err := s.StartupFolders(ctx)
+	if err != nil {
+		return StartupReads{}, err
+	}
+	held := realpath.ResolveDirs(granted)
+	var suggestions []string
+	for _, dir := range snap.zones.StartupLinks {
+		if !held.Holds(dir) {
+			suggestions = append(suggestions, dir)
+		}
+	}
+	return StartupReads{Files: snap.zones.Startup, Suggestions: suggestions}, nil
+}
+
 // WideFolders is the folders a read grant of which reads more than a project:
 // the home and each folder over it, canonical, and the platform's own
 // (wideDirs). Nil on a machine with no sandbox or no home.

@@ -537,3 +537,41 @@ func TestAFolderCheckReadThatFailsIsAnError(t *testing.T) {
 	require.Error(t, err)
 	assert.False(t, errors.As(err, new(FolderRefusal)), "not a refusal")
 }
+
+// Settings draws what the login shell reads as it starts, read afresh, and
+// suggests each folder a startup link leads into that no grant the shell
+// reads holds already. None on a machine with no sandbox.
+func TestStartupReadsSuggestWhatNoGrantHolds(t *testing.T) {
+	t.Parallel()
+	store := newStore(t)
+	base := t.TempDir()
+	dotfiles, scripts := filepath.Join(base, "dotfiles"), filepath.Join(base, "scripts")
+	require.NoError(t, store.GrantFolder(t.Context(), scripts, false))
+	s := NewService(store, func() Zones {
+		return Zones{Startup: []string{"/home/me/.zshrc"}, StartupLinks: []string{dotfiles, filepath.Join(scripts, "zsh")}}
+	}, nil, nil, "")
+
+	got, err := s.StartupReads(t.Context())
+
+	require.NoError(t, err)
+	assert.Equal(t, StartupReads{Files: []string{"/home/me/.zshrc"}, Suggestions: []string{dotfiles}}, got)
+
+	none, err := NewService(store, nil, nil, nil, "").StartupReads(t.Context())
+	require.NoError(t, err)
+	assert.Zero(t, none)
+
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	stalled := NewService(store, func() Zones {
+		<-release
+		return Zones{}
+	}, nil, nil, "")
+	stalled.diskTimeout = time.Millisecond
+	_, err = stalled.StartupReads(t.Context())
+	assert.ErrorIs(t, err, errZonesTimeout)
+
+	unread, db := storeWithClusters(t)
+	exec(t, db, `DROP TABLE folder_grants`)
+	_, err = NewService(unread, func() Zones { return Zones{} }, nil, nil, "").StartupReads(t.Context())
+	assert.Error(t, err, "grants that cannot be read are an error, not no grants")
+}
