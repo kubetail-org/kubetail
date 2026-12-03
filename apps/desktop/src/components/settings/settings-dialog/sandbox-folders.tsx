@@ -49,7 +49,7 @@ function guardedByMacOS(path: string, home: string | undefined): boolean {
 export function SandboxFolderGroups({ path }: { path: SandboxPath }) {
   const always = useFolderGrantsStateWatch()?.always;
   const boundaries = useFolderBoundariesStateWatch();
-  const { revoking, revokeError, grant, revoke } = useFolderGrantMutations();
+  const { granting, revoking, revokeError, grant, revoke } = useFolderGrantMutations();
   // A watch apart, so a stalled mount that fails it leaves the grants drawn.
   const reads = useSandboxReads();
   const [adding, setAdding] = useState(false);
@@ -60,6 +60,7 @@ export function SandboxFolderGroups({ path }: { path: SandboxPath }) {
   const toolchainFolders = reads?.toolchains.flatMap(({ name, folders, read }) =>
     folders.map((dir) => ({ name, dir, isRead: read.includes(dir) })),
   );
+  const loginCount = reads && reads.startup.length + reads.startupSuggestions.length;
 
   return (
     <Group
@@ -117,6 +118,30 @@ export function SandboxFolderGroups({ path }: { path: SandboxPath }) {
             <FolderRow key={dir} dir={dir} />
           ))}
         </FolderGroup>
+        <FolderGroup
+          label="Login shell"
+          count={loginCount}
+          readOnly
+          note="Your login shell reads these, and the read-only folders under Custom that no read-and-write folder overlaps. It reads nothing else as it starts: a startup line that reads another folder gets nothing until you add that folder, read only."
+        >
+          {reads?.startup.map((dir) => (
+            <FolderRow key={dir} dir={dir} />
+          ))}
+          {reads?.startupSuggestions.map((dir) => (
+            <FolderRow
+              key={dir}
+              dir={dir}
+              muted
+              control={
+                <Button size="sm" variant="outline" disabled={granting} onClick={() => grant(dir, 'Read', false)}>
+                  Add
+                </Button>
+              }
+            >
+              <p className="text-muted-foreground">a startup file links here; only that file is read</p>
+            </FolderRow>
+          ))}
+        </FolderGroup>
         <FolderGroup label="System" count={reads?.system.length} readOnly defaultOpen={false}>
           {reads?.system.map((dir) => (
             <FolderRow key={dir} dir={dir} />
@@ -160,6 +185,7 @@ function FolderGroup({
   count,
   readOnly = false,
   defaultOpen = true,
+  note,
   footer,
   children,
 }: {
@@ -168,6 +194,8 @@ function FolderGroup({
   count: number | undefined;
   readOnly?: boolean;
   defaultOpen?: boolean;
+  /** What the group's folders are for, above them. */
+  note?: string;
   footer?: string | null;
   children: ReactNode;
 }) {
@@ -181,6 +209,7 @@ function FolderGroup({
         {readOnly && <span>Read only</span>}
       </div>
       <Collapsible.Panel>
+        {note && <p className="border-t px-4 py-2 text-xs text-muted-foreground">{note}</p>}
         <ul className="divide-y border-t">{children}</ul>
         {footer && <p className="border-t px-4 py-2 text-xs text-destructive">{footer}</p>}
       </Collapsible.Panel>
