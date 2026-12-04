@@ -48,24 +48,32 @@ else
 fi
 bash "$(dirname "$0")/render-alpine-apkbuild.sh" "$source_file" >"$work/testing/kubetail/APKBUILD"
 
+# abuild signs each package and the repository index it writes, and apk checks
+# each package's signature as the index is written, so the setup makes a
+# throwaway key and trusts its public half. abuild-keygen -a records the key's
+# name in $ABUILD_USERDIR/abuild.conf, which the build reads; SUDO= installs
+# the public key as root, with no doas. The key is readable by all, for the
+# build's user. The package is installed with --allow-untrusted.
+packager="Kubetail CI <ci@kubetail.invalid>"
 # shellcheck disable=SC2016 # expanded in the container
-container="$(docker create -v "$work/testing/kubetail:/aport:ro" alpine:latest sh -c '
+container="$(docker create -v "$work/testing/kubetail:/aport:ro" \
+  -e ABUILD_USERDIR=/abuild -e PACKAGER="$packager" alpine:latest sh -c '
   apk add alpine-sdk &&
+  SUDO= abuild-keygen -a -i -n &&
+  chmod a+r /abuild/*.rsa &&
   . /aport/APKBUILD &&
   apk add $makedepends')"
 trap 'docker rm -f "$container" >/dev/null; docker rmi -f "$image" >/dev/null 2>&1; rm -rf "$work"' EXIT
 docker start -a "$container"
 docker commit "$container" "$image" >/dev/null
 
-# abuild signs the repository index it writes, so it needs a key; a throwaway
-# one does, since the package is installed with --allow-untrusted.
 docker run --rm --network none --user "$(id -u):$(id -g)" \
   -v "$work:/build" \
   -e HOME=/build/home -e TMPDIR=/build/tmp -e USER=build \
-  -e PACKAGER="Kubetail CI <ci@kubetail.invalid>" \
+  -e ABUILD_USERDIR=/abuild -e PACKAGER="$packager" \
   -e SRCDEST=/build/distfiles -e REPODEST=/build/packages -e GOPROXY=off \
   -w /build/testing/kubetail \
-  "$image" sh -c 'abuild-keygen -a -n && abuild'
+  "$image" abuild
 
 mkdir -p "$out_dir"
 cp "$work"/packages/testing/*/kubetail-*.apk "$out_dir/"
