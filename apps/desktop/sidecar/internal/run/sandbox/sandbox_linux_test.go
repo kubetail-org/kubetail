@@ -844,12 +844,13 @@ func TestAPublicNameDoesNotResolve(t *testing.T) {
 	t.Parallel()
 
 	s := confining(t)
-	start := time.Now()
 
-	code, out := run(t, s, shRun(t, "getent hosts example.com"))
+	// timeout bounds the lookup alone, not the start of the sandbox, and ends
+	// it before glibc's 5s wait on a resolver that does not answer: getent
+	// exits 2 for a name it cannot resolve, timeout 124 for one still waiting.
+	code, out := run(t, s, shRun(t, "timeout 3 getent hosts example.com"))
 
-	assert.NotEqual(t, 0, code, out)
-	assert.Less(t, time.Since(start), time.Second)
+	assert.Equal(t, 2, code, out)
 }
 
 // The shell is refused a Unix or vsock socket while the forwarder, outside
