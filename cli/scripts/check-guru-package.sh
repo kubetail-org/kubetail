@@ -27,7 +27,7 @@ pv="${BASH_REMATCH[2]}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 git clone --quiet --depth 1 --branch dev --single-branch https://github.com/gentoo/guru.git "$work/guru"
-bash "$(dirname "$0")/render-guru-ebuild.sh" >"$work/kubetail.ebuild"
+bash "$(dirname "$0")/render-guru-ebuild.sh" "$archive" >"$work/kubetail.ebuild"
 
 # Mounted read-only and copied in, so nothing root writes is left on this
 # machine.

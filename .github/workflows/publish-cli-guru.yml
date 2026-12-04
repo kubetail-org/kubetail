@@ -87,18 +87,20 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/ci-config/guru
-            cli/go.mod
             cli/scripts
           sparse-checkout-cone-mode: false
           fetch-depth: 1
           path: kubetail
 
+      # The template and script are the triggering ref's; the Go floor is the
+      # release's, read from its archive.
       - name: Create ebuild file
         env:
+          ARCHIVE: downloads/${{ steps.config.outputs.archive_name }}
           DST_DIR: guru/dev-util/kubetail
           VERSION: ${{ steps.config.outputs.version }}
         run: |
-          bash kubetail/cli/scripts/render-guru-ebuild.sh > "$DST_DIR/kubetail-$VERSION.ebuild"
+          bash kubetail/cli/scripts/render-guru-ebuild.sh "$ARCHIVE" > "$DST_DIR/kubetail-$VERSION.ebuild"
 
       - name: Update Manifest
         working-directory: guru/dev-util/kubetail
