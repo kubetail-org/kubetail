@@ -1,0 +1,87 @@
+name: check-builds-cli
+
+# Builds the CLI's vendored source archive as release-cli.yml does, from main's
+# files: the archive every channel that builds from source downloads. It
+# uploads the archive for the channel jobs; none builds a channel's package
+# yet.
+
+# check-builds.yml calls this daily, holds the concurrency group and skips a
+# fork's scheduled run; a dispatch runs it alone.
+on:
+  workflow_call: {}
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-slim
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      # A SemVer prerelease of 0.0.0 that names the commit. The `g` keeps an
+      # all-digit SHA prefix a valid identifier.
+      - id: version
+        env:
+          SHA: ${{ github.sha }}
+        run: echo "version=0.0.0-g${SHA:0:12}" >> "$GITHUB_OUTPUT"
+
+  # On the release's runner.
+  vendored:
+    name: Vendored
+    needs: [plan]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-environment
+        with:
+          setup-node: "true"
+          setup-go: "true"
+
+      - name: Build vendored source
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: make build-cli-vendored-source
+
+      - name: Upload vendored source
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vendored-source
+          path: bin/cli-source/*
+
+  summary:
+    name: Report · Failures
+    needs:
+      - vendored
+    # A scheduled run is on main. failure() is true only when a job failed, so
+    # a run that skipped whole files nothing.
+    if: failure() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Fix the CLI's packages failing on main"
+          number=$(gh issue list --state open --label ci/cd \
+            --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "Failed again: $RUN_URL"
+          else
+            gh issue create --title "$title" --label ci/cd --label cli --label packaging --body "## Summary
+
+          check-builds-cli.yml failed on main: $RUN_URL
+
+          ## Done when
+
+          - check-builds-cli.yml passes on main."
+          fi
