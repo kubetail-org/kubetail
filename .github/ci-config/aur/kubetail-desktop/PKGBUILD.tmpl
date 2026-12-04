@@ -1,0 +1,71 @@
+# Maintainer: Andres Morey <andres@kubetail.com>
+
+pkgname=kubetail-desktop
+pkgver=${VERSION}
+pkgrel=1
+pkgdesc="Desktop app for Kubetail, a real-time logging dashboard for Kubernetes"
+arch=('x86_64' 'aarch64')
+url="https://github.com/kubetail-org/kubetail"
+license=('Apache-2.0' 'LGPL-2.0-or-later' 'GPL-2.0-or-later' 'BSD-3-Clause')
+# A library linked by kubetail-desktop, bwrap or pasta, and the tray's
+# libayatana-appindicator, which the app loads at run time.
+depends=(
+  'cairo'
+  'dbus'
+  'gcc-libs'
+  'gdk-pixbuf2'
+  'glib2'
+  'glibc'
+  'gtk3'
+  'libayatana-appindicator'
+  'libcap'
+  'libsoup3'
+  'webkit2gtk-4.1'
+)
+makedepends=('cargo' 'go' 'meson' 'ninja')
+
+# The release's vendored source: every Go module and crate the build needs,
+# and the webview prebuilt from apps/desktop/src/, so the build needs no Node.
+source=("https://github.com/kubetail-org/kubetail/releases/download/desktop%2Fv${pkgver}/kubetail-desktop-${pkgver}-vendored.tar.gz")
+sha256sums=('${SHA256}')
+
+build() {
+  cd "kubetail-desktop-${pkgver}/apps/desktop"
+
+  export GOTOOLCHAIN=local RUSTUP_TOOLCHAIN=stable
+  go run scripts/build-sidecar.go
+  bash scripts/build-bwrap.sh
+  bash scripts/build-pasta.sh
+  cd src-tauri
+  cargo build --release --frozen --features tauri/custom-protocol
+}
+
+# The files and paths of the release's .deb, without its AppArmor profiles:
+# Arch runs no AppArmor by default and does not restrict unprivileged user
+# namespaces.
+package() {
+  cd "kubetail-desktop-${pkgver}/apps/desktop"
+
+  install -Dm755 src-tauri/target/release/kubetail-desktop -t "${pkgdir}/usr/bin"
+  install -Dm755 "src-tauri/binaries/kubetail-sidecar-${CARCH}-unknown-linux-gnu" "${pkgdir}/usr/bin/kubetail-sidecar"
+  install -Dm755 src-tauri/linux/bwrap src-tauri/linux/pasta -t "${pkgdir}/usr/lib/kubetail-desktop"
+
+  install -Dm644 /dev/stdin "${pkgdir}/usr/share/applications/kubetail-desktop.desktop" <<EOF
+[Desktop Entry]
+Categories=
+Comment=Kubetail desktop app
+Exec=kubetail-desktop
+StartupWMClass=kubetail-desktop
+Icon=kubetail-desktop
+Name=Kubetail
+Terminal=false
+Type=Application
+EOF
+  local icons="${pkgdir}/usr/share/icons/hicolor"
+  install -Dm644 src-tauri/icons/32x32.png "${icons}/32x32/apps/kubetail-desktop.png"
+  install -Dm644 src-tauri/icons/128x128.png "${icons}/128x128/apps/kubetail-desktop.png"
+  install -Dm644 src-tauri/icons/128x128@2x.png "${icons}/256x256@2/apps/kubetail-desktop.png"
+
+  install -Dm644 licenses/THIRD_PARTY_NOTICES.md licenses/bubblewrap-LICENSE licenses/passt-LICENSE-* \
+    -t "${pkgdir}/usr/share/doc/kubetail-desktop"
+}

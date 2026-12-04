@@ -3,6 +3,7 @@ title: Desktop pre-releases are rc.N, mapped to a version per package format
 date: 2026-11-06
 scope: repo
 status: Accepted
+amended_by: [Arch gets the app on the AUR, from the .deb and from source](2026-12-04-arch-gets-the-app-on-the-aur-from-the-deb-and-from-source.md)
 ---
 
 # Desktop pre-releases are rc.N, mapped to a version per package format
