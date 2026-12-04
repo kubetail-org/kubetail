@@ -1,10 +1,11 @@
 name: publish-cli-guru
 
 # Opens a draft pull request on gentoo/guru's dev branch that adds a CLI
-# final's dev-util/kubetail ebuild, which builds from the release's vendored
-# source. A pre-release sends no `released`, so only finals are published.
-# check-channels-cli.yml checks the published channel daily;
-# check-builds-cli.yml builds no GURU package from main's files yet.
+# final's dev-util/kubetail ebuild, the one render-guru-ebuild.sh prints,
+# which builds from the release's vendored source. A pre-release sends no
+# `released`, so only finals are published. check-builds-cli.yml builds and
+# installs the ebuild from main's files daily; check-channels-cli.yml checks
+# the published channel daily.
 
 permissions:
   contents: read
@@ -80,21 +81,27 @@ jobs:
           git clone --depth 1 --branch dev --single-branch https://github.com/gentoo/guru.git
           git -C guru remote add fork "https://x-access-token:${GURU_TOKEN}@github.com/amorey/guru.git"
 
+      # The release's own files, so the ebuild asks for the Go its go.mod
+      # names.
       - name: Checkout kubetail repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: .github/ci-config/guru
+          ref: cli/v${{ steps.config.outputs.version }}
+          sparse-checkout: |
+            .github/ci-config/guru
+            cli/go.mod
+            cli/scripts
           sparse-checkout-cone-mode: false
+          fetch-depth: 1
           path: kubetail
 
       - name: Create ebuild file
         env:
-          SRC_DIR: kubetail/.github/ci-config/guru
           DST_DIR: guru/dev-util/kubetail
           VERSION: ${{ steps.config.outputs.version }}
         run: |
-          cp "$SRC_DIR/kubetail.ebuild" "$DST_DIR/kubetail-$VERSION.ebuild"
+          bash kubetail/cli/scripts/render-guru-ebuild.sh > "$DST_DIR/kubetail-$VERSION.ebuild"
 
       - name: Update Manifest
         working-directory: guru/dev-util/kubetail
