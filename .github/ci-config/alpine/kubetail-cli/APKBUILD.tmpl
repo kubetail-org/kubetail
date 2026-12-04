@@ -7,7 +7,7 @@ pkgdesc="Real-time logging dashboard for Kubernetes"
 url="https://github.com/kubetail-org/kubetail"
 arch="all"
 license="Apache-2.0"
-makedepends="go"
+makedepends="go>=${GO_VERSION}"
 source="https://github.com/kubetail-org/kubetail/releases/download/cli%2Fv$pkgver/kubetail-$pkgver-vendored.tar.gz"
 
 build() {

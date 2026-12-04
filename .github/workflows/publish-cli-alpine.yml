@@ -3,8 +3,9 @@ name: publish-cli-alpine
 # Opens a merge request on alpine/aports that upgrades testing/kubetail to a
 # CLI final, whose APKBUILD builds from the release's vendored source. A
 # pre-release sends no `released`, so only finals are published.
-# check-channels-cli.yml checks the published channel daily;
-# check-builds-cli.yml builds no Alpine package from main's files yet.
+# cli/scripts/render-alpine-apkbuild.sh renders the APKBUILD.
+# check-builds-cli.yml builds and installs the same package from main's files
+# daily, and check-channels-cli.yml checks the published channel daily.
 
 permissions:
   contents: read
@@ -80,13 +81,6 @@ jobs:
           fileName: ${{ env.ARCHIVE_NAME }}
           out-file-path: "downloads"
 
-      - name: Extract metadata
-        id: meta
-        working-directory: ./downloads
-        run: |
-          SHA512=$(sha512sum "$ARCHIVE_NAME" | awk '{print $1}')
-          echo "sha512=$SHA512" >> "$GITHUB_OUTPUT"
-
       - name: Load Alpine SSH key
         uses: webfactory/ssh-agent@e83874834305fe9a4a2997156cb26c5de65a8555 # v0.10.0
         with:
@@ -105,19 +99,16 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: .github/ci-config/alpine
+          sparse-checkout: |
+            .github/ci-config/alpine
+            cli/scripts
           sparse-checkout-cone-mode: false
           path: kubetail
 
       - name: Generate APKBUILD
-        env:
-          SRC_DIR: kubetail/.github/ci-config/alpine
-          DST_DIR: aports/testing/kubetail
-          SHA512: ${{ steps.meta.outputs.sha512 }}
         run: |
-          envsubst '${VERSION} ${SHA512}' \
-            < "$SRC_DIR/APKBUILD" \
-            > "$DST_DIR/APKBUILD"
+          bash kubetail/cli/scripts/render-alpine-apkbuild.sh "downloads/$ARCHIVE_NAME" \
+            > aports/testing/kubetail/APKBUILD
 
       - name: Start gpg-agent
         run: |
