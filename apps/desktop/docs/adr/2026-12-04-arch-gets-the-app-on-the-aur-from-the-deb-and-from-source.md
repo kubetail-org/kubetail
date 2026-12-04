@@ -87,8 +87,13 @@ the two packages' file lists differ, and the script fails when a `.SRCINFO` temp
 - A library the app newly links needs its Arch package in both `depends=`; the `aur` job of
   `packages-desktop.yml` fails until it is there.
 - `kubetail-desktop` takes as long to build as the app's release build, on the user's machine.
-- `archlinux:latest` is a rolling image and the `aur` job gates `release-desktop.yml`: a break that is
-  not ours blocks a release until it is fixed or the leg is removed.
+- `packages-desktop.yml` runs the sandbox's chains in an Arch Lima VM with `kubetail-desktop`, whose
+  bwrap and pasta `makepkg` compiles with Arch's toolchain and flags. Arch confines them with no
+  security module, so `check-linux-sandbox.sh` checks there that unprivileged user namespaces are
+  allowed. `-bin`'s programs are the `.deb`'s, which the other legs run.
+- `archlinux:latest` and Lima's `archlinux` template are rolling images, and the jobs that use them
+  gate `release-desktop.yml`: a break that is not ours blocks a release until it is fixed or the leg
+  is removed.
 - The image is amd64 alone, so neither `aarch64` package is built or installed in CI.
 - Arch users get no rc.
 

@@ -4,8 +4,9 @@ name: packages-desktop
 # installs them on Ubuntu 24.04 and on each distro of the matrix, and runs the
 # sandbox on Ubuntu 24.04 and in VMs of Fedora, openSUSE Leap and Debian 13:
 # what main would ship. It also builds the AUR packages, one from the .deb and
-# one from the vendored source, and installs them on Arch, and builds the app
-# from its vendored source with no network, as the build farms do.
+# one from the vendored source, installs them on Arch and runs the sandbox of
+# the source one in an Arch VM, and builds the app from its vendored source
+# with no network, as the build farms do.
 # release-desktop.yml's Plan refuses a tag on a commit this workflow has not
 # passed on.
 
@@ -329,6 +330,12 @@ jobs:
           }
           diff -u <(files aur/kubetail-desktop-bin-*.pkg.tar.zst) <(files aur/kubetail-desktop-[0-9]*.pkg.tar.zst)
 
+      - name: Upload the packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: aur-packages-linux-amd64
+          path: aur/*.pkg.tar.zst
+
       # Each in a fresh container, without the build's packages.
       - name: Install and check the packages
         run: |
@@ -336,6 +343,52 @@ jobs:
             docker run --rm -v "$PWD:/work" -w /work archlinux:latest \
               bash apps/desktop/scripts/check-linux-package.sh "$package"
           done
+
+  # As sandbox-vm, with the AUR source package, whose bwrap and pasta makepkg
+  # compiles with Arch's toolchain and flags. A job of its own, so the other
+  # VMs wait on build alone. -bin is left out: its bwrap and pasta are the
+  # .deb's, which the other VMs run, and the two packages conflict.
+  sandbox-archlinux:
+    name: Sandbox (archlinux)
+    needs: [aur]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: aur-packages-linux-amd64
+          path: packages
+
+      - id: lima
+        uses: lima-vm/lima-actions/setup@55627e31b78637bf254a8b2a14da8ea7d12564e5 # v1.1.0
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/lima
+          key: sandbox-vm-lima-${{ steps.lima.outputs.version }}-archlinux
+
+      - name: Start the VM
+        run: limactl start --plain --name=default --cpus=2 --memory=4 template:archlinux
+
+      # The version's leading digit leaves out kubetail-desktop-bin.
+      - name: Copy the package and scripts in
+        run: |
+          scp packages/kubetail-desktop-[0-9]*.pkg.tar.zst \
+            apps/desktop/scripts/check-linux-package.sh \
+            apps/desktop/scripts/check-linux-sandbox.sh \
+            apps/desktop/scripts/check-sandbox-chain.sh \
+            lima-default:
+
+      # Arch ships no security module.
+      - name: Install the package and run the sandbox's chains
+        run: |
+          package="$(basename packages/kubetail-desktop-[0-9]*.pkg.tar.zst)"
+          ssh lima-default bash check-linux-sandbox.sh none "$package"
 
   # A farm builds from the archive with no network, so a dependency it lacks
   # fails here, not in a farm after a release. As release-desktop.yml checks,
@@ -391,6 +444,7 @@ jobs:
       - build
       - sandbox
       - sandbox-vm
+      - sandbox-archlinux
       - install
       - aur
       - vendored
