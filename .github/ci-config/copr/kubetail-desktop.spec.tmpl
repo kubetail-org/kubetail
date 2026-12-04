@@ -1,0 +1,101 @@
+# Rendered by apps/desktop/scripts/render-copr-spec.sh.
+
+# The release's SemVer version, which names the vendored source archive.
+%global semver ${VERSION}
+
+Name:           kubetail-desktop
+Version:        ${RPM_VERSION}
+Release:        ${RPM_RELEASE}%{?dist}
+Summary:        Desktop app for Kubetail, a real-time logging dashboard for Kubernetes
+
+# The Go sidecar carries no build ID, which debuginfo extraction requires.
+%global debug_package %{nil}
+
+License:        Apache-2.0 AND LGPL-2.0-or-later AND GPL-2.0-or-later AND BSD-3-Clause
+URL:            https://github.com/kubetail-org/kubetail
+# Every Go module and crate the build needs, and the webview prebuilt from
+# apps/desktop/src/, so the build needs no network and no Node.
+Source0:        https://github.com/kubetail-org/kubetail/releases/download/desktop%%2Fv%{semver}/kubetail-desktop-%{semver}-vendored.tar.gz
+
+ExclusiveArch:  x86_64 aarch64
+
+# The versions the archive's VENDORED.md names.
+BuildRequires:  golang >= ${GO_VERSION}
+BuildRequires:  rust >= ${RUST_VERSION}
+BuildRequires:  cargo >= ${RUST_VERSION}
+BuildRequires:  gcc
+BuildRequires:  make
+BuildRequires:  meson
+BuildRequires:  ninja-build
+BuildRequires:  pkgconf-pkg-config
+BuildRequires:  webkit2gtk4.1-devel
+BuildRequires:  gtk3-devel
+BuildRequires:  libayatana-appindicator-gtk3-devel
+BuildRequires:  librsvg2-devel
+BuildRequires:  libcap-devel
+
+# rpmbuild requires each linked library by soname. The tray's library is
+# loaded at run time, so it is named here, as the release's .rpm names it.
+Requires:       libayatana-appindicator3.so.1()(64bit)
+
+%description
+Kubetail Desktop is a desktop app for Kubetail, a real-time logging dashboard
+for Kubernetes. It runs its own sandbox, bubblewrap and pasta, which it
+installs under /usr/lib/kubetail-desktop.
+
+%prep
+%setup -q -n kubetail-desktop-%{semver}
+
+# VENDORED.md's commands.
+%build
+cd apps/desktop
+export GOTOOLCHAIN=local
+go run scripts/build-sidecar.go
+bash scripts/build-bwrap.sh
+bash scripts/build-pasta.sh
+cd src-tauri
+cargo build --release --frozen --features tauri/custom-protocol
+
+# The files and paths of the release's .rpm.
+%install
+cd apps/desktop
+install -Dm755 src-tauri/target/release/kubetail-desktop -t %{buildroot}%{_bindir}
+install -Dm755 src-tauri/binaries/kubetail-sidecar-* %{buildroot}%{_bindir}/kubetail-sidecar
+install -Dm755 src-tauri/linux/bwrap src-tauri/linux/pasta -t %{buildroot}%{_prefix}/lib/kubetail-desktop
+
+install -Dm644 /dev/stdin %{buildroot}%{_datadir}/applications/kubetail-desktop.desktop <<EOF
+[Desktop Entry]
+Categories=
+Comment=Kubetail desktop app
+Exec=kubetail-desktop
+StartupWMClass=kubetail-desktop
+Icon=kubetail-desktop
+Name=Kubetail
+Terminal=false
+Type=Application
+EOF
+icons=%{buildroot}%{_datadir}/icons/hicolor
+install -Dm644 src-tauri/icons/32x32.png "$icons/32x32/apps/kubetail-desktop.png"
+install -Dm644 src-tauri/icons/128x128.png "$icons/128x128/apps/kubetail-desktop.png"
+install -Dm644 src-tauri/icons/128x128@2x.png "$icons/256x256@2/apps/kubetail-desktop.png"
+
+install -Dm644 licenses/THIRD_PARTY_NOTICES.md licenses/bubblewrap-LICENSE licenses/passt-LICENSE-* \
+  -t %{buildroot}%{_datadir}/licenses/kubetail-desktop
+
+%files
+%{_bindir}/kubetail-desktop
+%{_bindir}/kubetail-sidecar
+%{_prefix}/lib/kubetail-desktop/bwrap
+%{_prefix}/lib/kubetail-desktop/pasta
+%{_datadir}/applications/kubetail-desktop.desktop
+%{_datadir}/icons/hicolor/32x32/apps/kubetail-desktop.png
+%{_datadir}/icons/hicolor/128x128/apps/kubetail-desktop.png
+%{_datadir}/icons/hicolor/256x256@2/apps/kubetail-desktop.png
+%license %{_datadir}/licenses/kubetail-desktop/THIRD_PARTY_NOTICES.md
+%license %{_datadir}/licenses/kubetail-desktop/bubblewrap-LICENSE
+%license %{_datadir}/licenses/kubetail-desktop/passt-LICENSE-BSD-3-Clause
+%license %{_datadir}/licenses/kubetail-desktop/passt-LICENSE-GPL-2.0-or-later
+
+%changelog
+* ${TIMESTAMP} kubetail-bot <bot@kubetail.com> - ${RPM_VERSION}-${RPM_RELEASE}
+- Release ${VERSION}
