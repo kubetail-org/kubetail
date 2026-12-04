@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Prints kubetail-desktop's MacPorts Portfile for a final and its vendored
+# Prints kubetail-desktop's MacPorts Portfile for a version and its vendored
 # source archive, rendered from
 # .github/ci-config/macports-desktop/Portfile.tmpl. publish-desktop-macports.yml
-# publishes it.
+# publishes it, and check-macports-port.sh builds it.
 #
 # The checksums are the archive's, and so are the Go and Rust it requires: the
-# versions the archive pins and its VENDORED.md names. A MacPorts version
-# carries no SemVer prerelease, so only a final renders.
+# versions the archive pins and its VENDORED.md names. The version is a final,
+# which MacPorts publishes, or check-builds-desktop.yml's 0.0.0-g<sha>, which
+# names a commit and no release: an rc never renders.
 #
 # Usage: scripts/render-macports-portfile.sh <version> <archive>
 #   (needs openssl with RIPEMD-160, as macOS's LibreSSL has)
@@ -14,8 +15,8 @@ set -euo pipefail
 
 version="${1:?usage: render-macports-portfile.sh <version> <archive>}"
 archive="${2:?usage: render-macports-portfile.sh <version> <archive>}"
-if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  echo "not a desktop final: $version" >&2
+if [[ ! "$version" =~ ^([0-9]+\.[0-9]+\.[0-9]+|0\.0\.0-g[0-9a-f]{12})$ ]]; then
+  echo "not a desktop final or 0.0.0-g<sha>: $version" >&2
   exit 1
 fi
 if [ "$(basename "$archive")" != "kubetail-desktop-$version-vendored.tar.gz" ]; then

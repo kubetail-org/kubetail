@@ -9,7 +9,8 @@ name: check-builds-desktop
 # source and installs it on Fedora, builds the OBS package on openSUSE Leap and
 # Tumbleweed and installs it, builds the PPA's package as Launchpad does and
 # installs it on Ubuntu 24.04, and builds the app from its vendored source with no network, as
-# the build farms do.
+# the build farms do. On macOS it builds and installs the MacPorts port from
+# that source, on arm64, on x86_64 and +universal.
 
 # check-builds.yml calls this daily, holds the concurrency group and skips a
 # fork's scheduled run; a dispatch runs it alone.
@@ -595,6 +596,41 @@ jobs:
           ARCHIVE: vendored-source/vendored-source-linux-${{ matrix.arch }}/kubetail-desktop-${{ needs.plan.outputs.version }}-vendored.tar.gz
         run: bash apps/desktop/scripts/check-vendored-source.sh "$ARCHIVE"
 
+  # The Portfile publish-desktop-macports.yml publishes, built from the Linux
+  # build's archive, which is the same on every runner.
+  macports:
+    name: Install · MacPorts (${{ matrix.arch }})
+    needs: [plan, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-26
+          - arch: x86_64
+            runner: macos-26-intel
+          - arch: universal
+            runner: macos-26
+            variants: +universal
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download vendored source
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vendored-source-linux-amd64
+          path: vendored-source
+
+      - name: Build, install and check the port
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          VARIANTS: ${{ matrix.variants }}
+        run: bash apps/desktop/scripts/check-macports-port.sh "$VERSION" "vendored-source/kubetail-desktop-$VERSION-vendored.tar.gz" "$VARIANTS"
+
   summary:
     name: Report · Failures
     needs:
@@ -608,6 +644,7 @@ jobs:
       - obs
       - launchpad
       - vendored
+      - macports
     # A scheduled run is on main. failure() is true only when a job failed, so
     # a run that skipped whole files nothing.
     if: failure() && github.ref == 'refs/heads/main'

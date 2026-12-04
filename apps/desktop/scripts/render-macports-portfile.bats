@@ -67,11 +67,21 @@ has() {
   has 'checksums[[:space:]]+\$\{distname\}\$\{extract\.suffix\} \\'
 }
 
-@test "a prerelease fails, since a MacPorts version carries none" {
-  for version in 1.2.3-rc.1 0.0.0-g0123456789ab 1.2 v1.2.3 $'1.2.3\nmain'; do
+@test "the daily check's 0.0.0-g<sha> renders its version" {
+  version=0.0.0-g0123456789ab
+  archive=kubetail-desktop-$version-vendored.tar.gz
+  archive "$version"
+  render "$version" "$archive"
+  [ "$status" -eq 0 ]
+  has "go\.setup[[:space:]]+github\.com/kubetail-org/kubetail $version desktop/v"
+}
+
+@test "an rc or any other version fails" {
+  for version in 1.2.3-rc.1 0.0.0-g0123 0.0.0-g0123456789AB 1.2.3-g0123456789ab \
+    1.2 v1.2.3 $'1.2.3\nmain'; do
     render "$version" "$archive"
     [ "$status" -eq 1 ]
-    [[ "$output" == "not a desktop final: $version" ]]
+    [[ "$output" == "not a desktop final or 0.0.0-g<sha>: $version" ]]
   done
 }
 
