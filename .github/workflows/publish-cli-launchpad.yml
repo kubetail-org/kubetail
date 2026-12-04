@@ -3,8 +3,8 @@ name: publish-cli-launchpad
 # Uploads a CLI final to ppa:kubetail/kubetail as the kubetail-cli source
 # package, one upload per Ubuntu series, which Launchpad builds from the
 # release's vendored source. A pre-release sends no `released`, so only finals
-# are published. check-channels-cli.yml checks the published channel daily;
-# check-builds-cli.yml builds no Launchpad package from main's files yet.
+# are published. check-channels-cli.yml checks the published channel daily,
+# and check-builds-cli.yml builds the package from main's files daily.
 
 permissions:
   contents: read
@@ -67,7 +67,9 @@ jobs:
       - name: Checkout this repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: .github/ci-config/launchpad
+          sparse-checkout: |
+            .github/ci-config/launchpad/kubetail-cli
+            cli/scripts/build-launchpad-source.sh
           sparse-checkout-cone-mode: false
           path: kubetail
           persist-credentials: false
@@ -85,41 +87,7 @@ jobs:
           repository: kubetail-org/kubetail
           tag: ${{ format('cli/v{0}', steps.config.outputs.version) }}
           fileName: "kubetail-${{ steps.config.outputs.version }}-vendored.tar.gz"
-          out-file-path: "work"
-
-      - name: Prepare orig bundle
-        working-directory: work
-        env:
-          VERSION: ${{ steps.config.outputs.version }}
-        run: |
-          tar -xzf "kubetail-${VERSION}-vendored.tar.gz"
-          rm -rf "kubetail-${VERSION}-vendored.tar.gz"
-          mv kubetail-${VERSION} "kubetail-cli-${VERSION}"
-          tar -cJf "kubetail-cli_${VERSION}.orig.tar.xz" "kubetail-cli-${VERSION}"
-
-      - name: Create debian directory
-        env:
-          VERSION: ${{ steps.config.outputs.version }}
-          SRC_DIR: kubetail/.github/ci-config/launchpad
-          DST_DIR: work/kubetail-cli-${{ steps.config.outputs.version }}/debian
-        run: |
-          mkdir -p "${DST_DIR}/source"
-
-          export TIMESTAMP="$(date -Ru)"
-
-          # copyright
-          cp "${SRC_DIR}/copyright" "${DST_DIR}/copyright"
-
-          # rules
-          envsubst '${VERSION}' \
-            < "${SRC_DIR}/rules.tmpl" \
-            > "${DST_DIR}/rules"
-
-          # source/format
-          cp "${SRC_DIR}/source/format" "${DST_DIR}/source/format"
-
-          # source/options
-          cp "${SRC_DIR}/source/options" "${DST_DIR}/source/options"
+          out-file-path: "downloads"
 
       - name: Configure gpg
         uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd # v7.0.0
@@ -128,46 +96,28 @@ jobs:
           passphrase: ${{ secrets.KUBETAIL_BOT_GPG_PASSWORD }}
           fingerprint: ${{ vars.KUBETAIL_BOT_GPG_SIGNING_KEY_FINGERPRINT }}
 
+      # -sa for every series: each is a self-contained upload, and Launchpad
+      # keeps one copy of the orig tarball they share.
       - name: Build and push packages
-        working-directory: work/kubetail-cli-${{ steps.config.outputs.version }}
         env:
           VERSION: ${{ steps.config.outputs.version }}
-          SRC_DIR: ../../kubetail/.github/ci-config/launchpad
-          DEBFULLNAME: ${{ vars.KUBETAIL_BOT_NAME}}
-          DEBEMAIL: ${{ vars.KUBETAIL_BOT_EMAIL }}
           SERIES_LIST: ${{ steps.config.outputs.series }}
           DEBIAN_REVISION: ${{ steps.config.outputs.debian_revision }}
+          DEBFULLNAME: ${{ vars.KUBETAIL_BOT_NAME }}
+          DEBEMAIL: ${{ vars.KUBETAIL_BOT_EMAIL }}
           GPG_FINGERPRINT: ${{ vars.KUBETAIL_BOT_GPG_SIGNING_KEY_FINGERPRINT }}
           DRY_RUN: ${{ steps.config.outputs.dry_run }}
         run: |
           for SERIES in $SERIES_LIST; do
-            export PKG_VERSION="${VERSION}-${DEBIAN_REVISION}~${SERIES}1"
-
-            # Restrict architectures for noble and jammy
-            case "${SERIES}" in
-              noble|jammy) export ARCHITECTURES="amd64 arm64 armhf" ;;
-              *)           export ARCHITECTURES="any" ;;
-            esac
-
-            envsubst '${ARCHITECTURES}' \
-              < "${SRC_DIR}/control.tmpl" \
-              > debian/control
-
-            # Fresh single-entry changelog per series (each is an independent
-            # -sa upload). rm makes --create idempotent across iterations.
-            rm -f debian/changelog
-
-            # -sa for every series: each series is a self-contained source
-            # upload sharing one orig tarball; re-sends are de-duplicated.
-            dch --create --package kubetail-cli -D "${SERIES}" -v "${PKG_VERSION}" "Initial release for ${SERIES}."
-            debuild -sa -S -d -k"$GPG_FINGERPRINT"
+            rm -rf work
+            tree="$(bash kubetail/cli/scripts/build-launchpad-source.sh \
+              "downloads/kubetail-$VERSION-vendored.tar.gz" "$SERIES" work)"
+            (cd "$tree" && debuild -sa -S -d -k"$GPG_FINGERPRINT")
 
             if [ "$DRY_RUN" = "false" ]; then
-              dput ppa:kubetail/kubetail "../kubetail-cli_${PKG_VERSION}_source.changes"
+              dput ppa:kubetail/kubetail work/*_source.changes
             else
-              cat debian/control
-              cat debian/changelog
-              cat "../kubetail-cli_${PKG_VERSION}_source.changes"
+              cat "$tree/debian/control" "$tree/debian/changelog" work/*_source.changes
             fi
           done
 
