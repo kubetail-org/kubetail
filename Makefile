@@ -538,7 +538,7 @@ lint-repo-digests: ## Check every image a Dockerfile pulls is pinned by digest
 
 test-repo: ## Run the bats files of the changed scripts (FULL=1: all of them)
 ifeq ($(FULL),1)
-	bats scripts/ scripts/lib/
+	bats scripts/ scripts/lib/ apps/desktop/scripts/
 else
 	bash scripts/test-changed.sh repo
 endif

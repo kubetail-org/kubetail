@@ -325,6 +325,16 @@ scripts() {
   [ "$output" = $'scripts/check-go-fix.bats\nscripts/cover-changed.bats\nscripts/lib/changed.bats' ]
 }
 
+@test "bats_scope names the bats file of a changed desktop script" {
+  scripts install.sh install.bats
+  mkdir -p "$repo/apps/desktop/scripts"
+  touch "$repo/apps/desktop/scripts/"{render-copr-spec.sh,render-copr-spec.bats,build-pasta.sh}
+  commit_to_main
+  changed bats_scope apps/desktop/scripts/render-copr-spec.sh apps/desktop/scripts/build-pasta.sh
+  [ "$status" -eq 0 ]
+  [ "$output" = "apps/desktop/scripts/render-copr-spec.bats" ]
+}
+
 @test "bats_scope names nothing for a changed script without a bats file" {
   scripts check-go-fix.sh='. "$root/scripts/lib/go-builds.sh"' lib/go-builds.sh
   changed bats_scope scripts/lib/go-builds.sh scripts/check-go-fix.sh

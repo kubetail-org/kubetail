@@ -114,7 +114,7 @@ case "$area" in
     else
       echo "Skipped bats: no changed script has a bats file."
     fi
-    skipped=$(printf '%s\n' scripts/*.bats scripts/lib/*.bats | existing | grep -vxF -e "$files" || true)
+    skipped=$(printf '%s\n' scripts/*.bats scripts/lib/*.bats apps/desktop/scripts/*.bats | existing | grep -vxF -e "$files" || true)
     if [ -n "$skipped" ]; then
       echo "Skipped the bats files no change reaches: ${skipped//$'\n'/ }"
     fi

@@ -156,12 +156,12 @@ desktop_host_reached() {
 }
 
 # bats_scope: the bats files that cover the changed scripts: <path>.bats for
-# each changed scripts/[lib/]<name>.sh or .bats and, for a changed helper, for
-# each script that sources it (`. scripts/lib/<name>.sh`,
-# `. "$root/scripts/lib/<name>.sh"`).
+# each changed scripts/[lib/]<name>.sh, apps/desktop/scripts/<name>.sh or .bats
+# and, for a changed helper, for each script that sources it
+# (`. scripts/lib/<name>.sh`, `. "$root/scripts/lib/<name>.sh"`).
 bats_scope() {
   local f path
-  for f in $(grep -E '^scripts/(lib/)?[^/]+\.(sh|bats)$' <<<"$changed" || true); do
+  for f in $(grep -E '^(scripts/(lib/)?|apps/desktop/scripts/)[^/]+\.(sh|bats)$' <<<"$changed" || true); do
     path=${f%.*}
     echo "$path.bats"
     grep -lE "^[[:space:]]*\. \"?(\\\$root/)?$path\.sh\"?$" scripts/*.sh scripts/lib/*.sh | sed 's/\.sh$/.bats/' || true

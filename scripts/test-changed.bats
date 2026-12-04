@@ -226,6 +226,16 @@ test_changed() {
   [[ "$output" == *$'\n'"Skipped the bats files no change reaches: scripts/install.bats" ]]
 }
 
+@test "repo runs the bats file of a changed desktop script" {
+  mkdir -p "$repo/apps/desktop/scripts"
+  touch "$repo/apps/desktop/scripts/"{render-copr-spec.sh,render-copr-spec.bats,render-obs-package.sh,render-obs-package.bats}
+  commit_to_main
+  test_changed repo apps/desktop/scripts/render-copr-spec.sh
+  [ "$status" -eq 0 ]
+  [[ "$output" == "→ bats apps/desktop/scripts/render-copr-spec.bats"$'\n'* ]]
+  [[ "$output" == *$'\n'"Skipped the bats files no change reaches: apps/desktop/scripts/render-obs-package.bats" ]]
+}
+
 @test "repo says when no changed script has a bats file" {
   touch "$repo/scripts/check-go-fix.sh"
   commit_to_main

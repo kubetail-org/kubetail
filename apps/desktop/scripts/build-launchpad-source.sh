@@ -27,8 +27,10 @@ fi
 version="${BASH_REMATCH[1]}"
 # dpkg sorts `~` before anything, so a SemVer pre-release sorts before its
 # final. The PPA takes finals alone, which hold no `-`, so this maps only the
-# versions CI builds.
-upstream="${version//-/\~}"
+# versions CI builds. The `~` sits in a variable, since bash 3.2 keeps the
+# backslash of a `\~` replacement.
+tilde='~'
+upstream="${version//-/$tilde}"
 
 template_dir="$(dirname "$0")/../../../.github/ci-config/launchpad-desktop"
 tree="$out_dir/kubetail-desktop-$version"

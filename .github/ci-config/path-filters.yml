@@ -146,6 +146,11 @@ shell:
   - Makefile
   - '**/*.sh'
   - '**/*.bats'
+  # The templates apps/desktop/scripts/'s bats files render.
+  - .github/ci-config/copr/kubetail-desktop.spec.tmpl
+  - .github/ci-config/launchpad-desktop/**
+  - .github/ci-config/macports-desktop/**
+  - .github/ci-config/obs/kubetail-desktop/**
 yaml:
   - .github/**
   - .yamllint.yml
