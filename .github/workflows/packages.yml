@@ -3,9 +3,6 @@ name: packages
 # Builds and installs what main would ship, on each push to main. Each
 # component's jobs are in a workflow of their own, packages-<component>.yml,
 # which this one calls and which a dispatch also runs alone.
-#
-# release-desktop.yml's Plan reads the jobs named "desktop / …" of this
-# workflow's run on the tagged commit: keep the desktop job's name.
 
 permissions:
   contents: read
@@ -17,9 +14,7 @@ on:
   workflow_dispatch: {}
 
 # Pushes to main share a group that never cancels a running run: a newer push
-# replaces only the run still waiting. A commit whose run is replaced gets one
-# from release-desktop.yml's Plan when it is tagged. Every other run has a
-# group of its own.
+# replaces only the run still waiting. Every other run has a group of its own.
 concurrency:
   group: packages-${{ github.event_name == 'push' && 'main' || github.run_id }}
   cancel-in-progress: false
