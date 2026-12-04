@@ -2,11 +2,13 @@ name: publish-desktop-macports
 
 # Opens a pull request on macports/macports-ports that adds or updates
 # aqua/kubetail-desktop for a desktop final, built from the release's vendored
-# source by the Portfile render-macports-portfile.sh prints. Before it opens
-# the pull request it lints the port, installs it and runs the app's and the
-# sidecar's --version. A MacPorts version carries no prerelease, and a
-# pre-release sends no `released`, so only finals are published.
-# check-builds-desktop.yml builds no MacPorts port from main's files yet.
+# source by the Portfile render-macports-portfile.sh prints from the
+# triggering ref's template and script, so a dispatch from main can re-publish
+# a release with fixed packaging. Before it opens the pull request it lints
+# the port, installs it and runs the app's and the sidecar's --version. A
+# MacPorts version carries no prerelease, and a pre-release sends no
+# `released`, so only finals are published. check-builds-desktop.yml builds no
+# MacPorts port from main's files yet.
 
 permissions:
   contents: read
@@ -91,13 +93,10 @@ jobs:
           mv macports-ports /private/tmp
           echo "dir=/private/tmp/macports-ports" >> "$GITHUB_OUTPUT"
 
-      # The release's own files, so the Portfile requires the Go and Rust its
-      # archive was checked with.
       - name: Checkout kubetail repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: desktop/v${{ steps.config.outputs.version }}
           sparse-checkout: |
             .github/ci-config/macports-desktop
             apps/desktop/scripts
@@ -106,6 +105,16 @@ jobs:
           sparse-checkout-cone-mode: false
           fetch-depth: 1
           path: kubetail
+
+      # The release's Go and Rust pins, which its archive was checked with, so
+      # a dispatch from main still requires the toolchains the release did.
+      - name: Checkout the release's toolchain pins
+        working-directory: kubetail
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+        run: |
+          git fetch --depth 1 --no-tags origin "refs/tags/desktop/v$VERSION"
+          git checkout FETCH_HEAD -- apps/desktop/sidecar/go.mod apps/desktop/src-tauri/rust-toolchain.toml
 
       - name: Download vendored source bundle
         uses: robinraju/release-downloader@28fc21f50d76778e7023361aa1f863e717d3d56f # v1.13
