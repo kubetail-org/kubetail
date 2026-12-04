@@ -2,9 +2,9 @@ name: check-builds-cli
 
 # Builds the CLI's vendored source archive as release-cli.yml does, from main's
 # files: the archive every channel that builds from source downloads. From it,
-# it builds and installs the OBS package on openSUSE Leap and Tumbleweed and
-# the PPA's package as Launchpad builds it, and emerges the GURU ebuild in
-# gentoo/stage3.
+# it builds and installs the COPR package on Fedora, the OBS package on
+# openSUSE Leap and Tumbleweed and the PPA's package as Launchpad builds it,
+# and emerges the GURU ebuild in gentoo/stage3.
 
 # check-builds.yml calls this daily, holds the concurrency group and skips a
 # fork's scheduled run; a dispatch runs it alone.
@@ -54,6 +54,52 @@ jobs:
         with:
           name: vendored-source
           path: bin/cli-source/*
+
+  # The COPR package, built from the vendored source with no network in
+  # Fedora, as COPR builds it.
+  copr:
+    name: Install · COPR (fedora:latest, ${{ matrix.arch }})
+    needs: [plan, vendored]
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - amd64
+          - arm64
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download vendored source
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vendored-source
+          path: vendored-source
+
+      - name: Build the COPR package
+        run: bash cli/scripts/build-copr-package.sh vendored-source/*.tar.gz copr
+
+      # In a fresh container, without the build's packages.
+      - name: Install and check the package
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work -e VERSION fedora:latest bash -euo pipefail -c '
+            dnf install -y ./copr/*.rpm
+            expected="kubetail version $VERSION"
+            actual="$(kubetail --version)"
+            echo "$actual"
+            if [ "$actual" != "$expected" ]; then
+              echo "::error::expected \"$expected\" but got \"$actual\""
+              exit 1
+            fi'
 
   # The OBS package, built from the vendored source with no network on each
   # openSUSE OBS builds it for.
@@ -191,6 +237,7 @@ jobs:
     name: Report · Failures
     needs:
       - vendored
+      - copr
       - obs
       - guru
       - launchpad
