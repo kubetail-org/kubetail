@@ -41,7 +41,10 @@ docker run --rm \
     emerge --oneshot --quiet dev-util/pkgcheck
 
     cp -R /in/guru /var/db/repos/guru
+    # Once /etc/portage/repos.conf exists, pkgcheck reads only it, so it
+    # needs the gentoo repo that stage3 defines in portage'\''s defaults.
     mkdir -p /etc/portage/repos.conf
+    cp /usr/share/portage/config/repos.conf /etc/portage/repos.conf/gentoo.conf
     printf "[guru]\nlocation = /var/db/repos/guru\n" >/etc/portage/repos.conf/guru.conf
     pkg=/var/db/repos/guru/dev-util/kubetail
     rm -f "$pkg"/*.ebuild "$pkg/Manifest"
