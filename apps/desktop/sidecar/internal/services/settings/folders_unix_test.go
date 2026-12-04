@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -313,6 +314,51 @@ func TestAFolderIsRefusedWhenTheSnapshotRunsPastTheBound(t *testing.T) {
 
 	err := s.CheckFolder(t.Context(), "/srv/code", false)
 	assert.Equal(t, "timeout", ruleOf(t, err))
+}
+
+// onFirstDone is a context that runs hook the first time a read asks for its
+// Done channel, so a test can land a write between two reads of one call.
+type onFirstDone struct {
+	context.Context
+	once sync.Once
+	hook func()
+}
+
+func (c *onFirstDone) Done() <-chan struct{} {
+	c.once.Do(c.hook)
+	return c.Context.Done()
+}
+
+// A write grant is judged against one snapshot of the zones: the PATH is
+// expanded over the home of the snapshot the check reads, even when a
+// SetShellPath takes a new one during the check.
+func TestAFolderCheckReadsOneSnapshot(t *testing.T) {
+	f := newGrantFixture(t)
+	other := filepath.Join(f.base, "other")
+	for _, d := range []string{f.in("tools/bin"), filepath.Join(other, "tools/bin")} {
+		require.NoError(t, os.MkdirAll(d, 0o755))
+	}
+	store := newStore(t)
+	var calls atomic.Int32
+	s := NewService(store, func() Zones {
+		z := f.zones
+		if calls.Add(1) > 1 {
+			z.Home = other
+		}
+		return z
+	}, nil, nil, "")
+	_, err := s.SetShellPath(t.Context(), []string{f.system})
+	require.NoError(t, err)
+	require.NoError(t, s.SetPath(t.Context(), "~/tools/bin:$PATH"))
+	require.Equal(t, "tool", ruleOf(t, s.CheckFolder(t.Context(), f.in("tools"), true)))
+
+	ctx := &onFirstDone{Context: t.Context(), hook: func() {
+		_, err := s.SetShellPath(t.Context(), []string{f.system})
+		assert.NoError(t, err)
+	}}
+	assert.Equal(t, "tool", ruleOf(t, s.CheckFolder(ctx, f.in("tools"), true)),
+		"the typed folder expands over the home of the zones the check reads")
+	assert.Equal(t, int32(2), calls.Load(), "the SetShellPath ran during the check")
 }
 
 func TestTheSnapshotIsTakenOnFirstUse(t *testing.T) {
