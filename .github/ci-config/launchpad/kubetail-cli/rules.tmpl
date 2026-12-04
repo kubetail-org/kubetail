@@ -7,6 +7,10 @@ export GOWORK := off
 %:
 	dh $@
 
+# debhelper's default runs the root Makefile's clean, which deletes the
+# prebuilt UI in dashboard/website/ that the binary embeds.
+override_dh_auto_clean:
+
 override_dh_auto_build:
 	mkdir -p bin
 	cd cli && /usr/lib/go-1.27/bin/go build -mod=vendor -buildmode=pie -ldflags="-s -w -X github.com/kubetail-org/kubetail/cli/cmd.version=${VERSION}" -o ../bin/kubetail main.go
