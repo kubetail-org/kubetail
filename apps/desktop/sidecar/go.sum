@@ -18,8 +18,8 @@ github.com/Microsoft/go-winio v0.6.4 h1:kJF2pamtYCWXf0xAT8sAkwKC0pMl2HYBrRPHAqyU
 github.com/Microsoft/go-winio v0.6.4/go.mod h1:1xl5JXG4ze/m74GH6Dc4Mwxfc3VL5siRVQjIAlHH07U=
 github.com/agnivade/levenshtein v1.2.2 h1:fI8RgiztYX1Nn5pBHHqQ9EMCCklhrmXqPRIedFmx5M4=
 github.com/agnivade/levenshtein v1.2.2/go.mod h1:QVVI16kDrtSuwcpd0p1+xMC6Z/VfhtCyDIjcwga4/DU=
-github.com/amorey/beehive v0.34.0 h1:fLRjFSgLpPMi0nYgJmlofAYcL+gcqpJbss7KPujSp10=
-github.com/amorey/beehive v0.34.0/go.mod h1:GmH8iIo3z2/mVFtVHUrwLsNe3HWj2vyoxOpB1HO6xRg=
+github.com/amorey/beehive v0.34.1 h1:bxgbQaLi8c0Mrdkf/YfoW/ego8HoCkKncbiGeR/kXTM=
+github.com/amorey/beehive v0.34.1/go.mod h1:GmH8iIo3z2/mVFtVHUrwLsNe3HWj2vyoxOpB1HO6xRg=
 github.com/amorey/gobus v0.7.0 h1:Gna8nGgdspQvg6DOXnT7DZd27jZ+P6kyrSMySIgHQC0=
 github.com/amorey/gobus v0.7.0/go.mod h1:fwUvrpmOKEiCjEKkGGmkOL9mLIyqDKIil2xpvc9NdWA=
 github.com/amorey/gochan v0.4.0 h1:L0L9Z4w3hSng928m0rrgJ8yYsIPhD+6XdAZzwF5Ncrg=
