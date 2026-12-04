@@ -326,6 +326,7 @@ scripts() {
 }
 
 @test "bats_scope names the bats file of a changed desktop script" {
+  scripts install.sh install.bats
   mkdir -p "$repo/apps/desktop/scripts"
   touch "$repo/apps/desktop/scripts/"{render-copr-spec.sh,render-copr-spec.bats,build-pasta.sh}
   commit_to_main
