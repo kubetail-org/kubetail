@@ -1,10 +1,11 @@
 name: packages-desktop
 
 # Builds Kubetail Desktop's .deb and .rpm as release-desktop.yml does, then
-# installs them on Ubuntu 24.04 and on each distro of the matrix: what main
-# would ship. It also builds the app from its vendored source with no network,
-# as the build farms do. release-desktop.yml's Plan refuses a tag on a commit this
-# workflow has not passed on.
+# installs them on Ubuntu 24.04 and on each distro of the matrix, and runs the
+# sandbox on Ubuntu 24.04 and in VMs of Fedora, openSUSE Leap and Debian 13:
+# what main would ship. It also builds the app from its vendored source with no
+# network, as the build farms do. release-desktop.yml's Plan refuses a tag on a
+# commit this workflow has not passed on.
 
 on:
   push:
@@ -163,6 +164,73 @@ jobs:
       - name: Run the sandbox's chains
         run: apps/desktop/scripts/check-sandbox-chain.sh
 
+  # The sandbox on the distros GitHub hosts no VM of, each in a Lima VM under
+  # KVM. A container cannot test it: Docker's seccomp profile blocks user
+  # namespaces, and the container shares the runner's kernel and security
+  # module. amd64 alone: lima-actions/setup installs only x86_64.
+  sandbox-vm:
+    name: Sandbox (${{ matrix.distro }})
+    needs: [build]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: fedora
+            format: rpm
+            module: selinux
+          - distro: opensuse-leap
+            format: rpm
+            module: selinux
+          - distro: debian-13
+            format: deb
+            module: apparmor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-linux-amd64
+          path: packages
+
+      # The latest Lima, whose templates boot each distro's current image.
+      - id: lima
+        uses: lima-vm/lima-actions/setup@55627e31b78637bf254a8b2a14da8ea7d12564e5 # v1.1.0
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/lima
+          key: sandbox-vm-lima-${{ steps.lima.outputs.version }}-${{ matrix.distro }}
+
+      - name: Start the VM
+        env:
+          DISTRO: ${{ matrix.distro }}
+        run: limactl start --plain --name=default --cpus=2 --memory=4 "template:$DISTRO"
+
+      # Into the VM user's home: --plain mounts nothing.
+      - name: Copy the package and scripts in
+        env:
+          FORMAT: ${{ matrix.format }}
+        run: |
+          scp packages/*."$FORMAT" \
+            apps/desktop/scripts/check-linux-package.sh \
+            apps/desktop/scripts/check-linux-sandbox.sh \
+            apps/desktop/scripts/check-sandbox-chain.sh \
+            lima-default:
+
+      # As the VM's own user: root is not confined.
+      - name: Install the package and run the sandbox's chains
+        env:
+          FORMAT: ${{ matrix.format }}
+          MODULE: ${{ matrix.module }}
+        run: |
+          package="$(basename packages/*."$FORMAT")"
+          ssh lima-default bash check-linux-sandbox.sh "$MODULE" "$package"
+
   install:
     name: Install (${{ matrix.distro }}, ${{ matrix.arch }})
     needs: [build]
@@ -268,6 +336,7 @@ jobs:
     needs:
       - build
       - sandbox
+      - sandbox-vm
       - install
       - vendored
     if: failure() && github.ref == 'refs/heads/main'

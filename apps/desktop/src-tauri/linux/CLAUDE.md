@@ -16,7 +16,7 @@ The `.deb` carries one profile per program. `postinst.sh` loads them, `kubetail-
 - **`kubetail-desktop-bwrap`** is AppArmor's `bwrap-userns-restrict`, renamed `kubetail_desktop_bwrap`/`kubetail_desktop_unpriv_bwrap` and attached to `/usr/lib/kubetail-desktop/bwrap`.
 - **`kubetail-desktop-pasta`** is passt's own `usr.bin.pasta` with its abstractions written out, renamed `kubetail_desktop_pasta`. It starts Kubetail's bwrap under `kubetail_desktop_bwrap` (`Px`, so **the bwrap profile must be loaded first**) or the system's (`PUx`).
 - **`postinst.sh` loads a profile only where `apparmor_parser`, a running AppArmor and abi 4.0 (`/etc/apparmor.d/abi/4.0`) are present.** A profile the parser cannot read fails `apparmor.service` on every boot.
-- **`scripts/check-sandbox-chain.sh` checks the profiles on a stock Ubuntu 24.04**, with `kernel.apparmor_restrict_unprivileged_userns` at 1: it runs the bundled bwrap and pasta through `sandbox-init`/`sandbox-shell`/`sandbox-pasta` and reaches `https://1.1.1.1/`. The release runs it after installing the `.deb` (`check-bundle-linux`, gating the release), `packages-desktop.yml` on every push to `main`, and a pull request touching the Go paths as `sandbox-apparmor` in `ci.yml`.
+- **`scripts/check-sandbox-chain.sh` runs the sidecar's sandbox as an ordinary user** on Ubuntu 24.04, with `kernel.apparmor_restrict_unprivileged_userns` at 1: in the release (`check-bundle-linux`), in `packages-desktop.yml` and, on a Go change, in `ci.yml`. `packages-desktop.yml` also runs it in amd64 Lima VMs of Fedora and openSUSE Leap, under SELinux, and Debian 13, under AppArmor, through `scripts/check-linux-sandbox.sh`, which fails unless that module enforces.
 
 ## Sources and licenses
 

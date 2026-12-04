@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Runs what the sidecar's probe runs through Kubetail's own bwrap and pasta, as
 # installed by the .deb: a run with no network, then one with the internet
-# that reaches an address outside. Run it as an ordinary user on a stock
-# Ubuntu 24.04, where root is not restricted and AppArmor's profiles are what
-# let either run.
+# that reaches an address outside. Run it as an ordinary user, since root is
+# not restricted: on a stock Ubuntu 24.04, AppArmor's profiles are what let
+# either run.
 #
 # Usage: scripts/check-sandbox-chain.sh
 set -euo pipefail
@@ -12,13 +12,15 @@ sidecar=/usr/bin/kubetail-sidecar
 bwrap=/usr/lib/kubetail-desktop/bwrap
 pasta=/usr/lib/kubetail-desktop/pasta
 
-# What every run binds, after its own namespaces.
+# What every run binds, after its own namespaces. /var/lib/ca-certificates is
+# openSUSE's CA store, as in the sandbox's System list.
 mounts=(
   --unshare-pid --unshare-ipc --unshare-uts --unshare-cgroup-try
   --die-with-parent --new-session --as-pid-1
   --proc /proc --dev /dev --tmpfs /tmp
   --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/sbin /sbin
-  --symlink usr/lib /lib --symlink usr/lib64 /lib64 --ro-bind /etc /etc --remount-ro /
+  --symlink usr/lib /lib --symlink usr/lib64 /lib64 --ro-bind /etc /etc
+  --ro-bind-try /var/lib/ca-certificates /var/lib/ca-certificates --remount-ro /
 )
 
 # /bin/true is a program, so the shell execs once more under the child profile.
