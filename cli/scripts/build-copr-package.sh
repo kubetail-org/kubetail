@@ -13,18 +13,14 @@ set -euo pipefail
 archive="$(realpath "${1:?usage: build-copr-package.sh <archive> <out dir>}")"
 out_dir="${2:?usage: build-copr-package.sh <archive> <out dir>}"
 name="$(basename "$archive")"
-if [[ ! "$name" =~ ^kubetail-([0-9].*)-vendored\.tar\.gz$ ]]; then
-  echo "not a kubetail vendored source archive: $name" >&2
-  exit 1
-fi
-version="${BASH_REMATCH[1]}"
 
 image="kubetail-cli-copr-build"
 # rpmbuild's tree, in a directory of this machine, as this user, rather than in
 # the container's own layer, which a Docker VM may keep small.
 work="$(mktemp -d)"
 mkdir "$work"/{SPECS,SOURCES,home,tmp}
-bash "$(dirname "$0")/render-copr-spec.sh" "$version" >"$work/SPECS/kubetail.spec"
+# It also checks the archive's name.
+bash "$(dirname "$0")/render-copr-spec.sh" "$archive" >"$work/SPECS/kubetail.spec"
 # The spec's Source0, by the name rpmbuild looks for.
 cp "$archive" "$work/SOURCES/$name"
 
