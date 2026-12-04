@@ -248,3 +248,4 @@ What differs here:
 | 2026-12-04 | [The Linux packages do not support RHEL 9](2026-12-04-the-linux-packages-do-not-support-rhel-9.md) | repo | Accepted |
 | 2026-12-04 | [Publish a vendored source archive for the build farms](2026-12-04-publish-a-vendored-source-archive-for-the-build-farms.md) | repo | Accepted |
 | 2026-12-04 | [Arch gets the app on the AUR, from the .deb and from source](2026-12-04-arch-gets-the-app-on-the-aur-from-the-deb-and-from-source.md) | repo | Accepted |
+| 2026-12-04 | [Fedora gets the app on COPR, built from the vendored source](2026-12-04-fedora-gets-the-app-on-copr-built-from-the-vendored-source.md) | repo | Accepted |

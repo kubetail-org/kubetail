@@ -3,7 +3,9 @@ title: Linux ships only the .deb and the .rpm
 date: 2026-11-07
 scope: repo
 status: Accepted
-amended_by: [Arch gets the app on the AUR, from the .deb and from source](2026-12-04-arch-gets-the-app-on-the-aur-from-the-deb-and-from-source.md)
+amended_by:
+  - [Arch gets the app on the AUR, from the .deb and from source](2026-12-04-arch-gets-the-app-on-the-aur-from-the-deb-and-from-source.md)
+  - [Fedora gets the app on COPR, built from the vendored source](2026-12-04-fedora-gets-the-app-on-copr-built-from-the-vendored-source.md)
 ---
 
 # Linux ships only the .deb and the .rpm

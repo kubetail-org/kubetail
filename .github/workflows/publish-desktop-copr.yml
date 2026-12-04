@@ -1,0 +1,129 @@
+name: publish-desktop-copr
+
+# Publishes a desktop final to the kubetail COPR project as kubetail-desktop,
+# built from the release's vendored source by the spec render-copr-spec.sh
+# prints. A pre-release sends no `released`, and the project's one repository
+# would carry an rc to every user, so only finals are published.
+# packages-desktop.yml builds and installs the spec's package from each
+# commit's files.
+
+permissions:
+  contents: read
+
+on:
+  release:
+    types:
+      - released
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish"
+        required: true
+        type: string
+      dry_run:
+        description: "Dry run"
+        required: false
+        type: boolean
+        default: true
+
+jobs:
+  publish:
+    name: Publish · COPR
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && (github.event_name == 'workflow_dispatch'
+        || startsWith(github.event.release.tag_name, 'desktop/v'))
+    environment: production
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Config
+        id: config
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]; then
+            version="$INPUT_VERSION"
+            dry_run="$INPUT_DRY_RUN"
+          else
+            version="${RELEASE_TAG#desktop/v}"
+            dry_run="false"
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Not a desktop final: $version" >&2
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "dry_run=$dry_run"
+          } >> "$GITHUB_OUTPUT"
+
+      # The release's own files, so the spec requires the Go and Rust its
+      # archive was checked with.
+      - name: Checkout kubetail repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: desktop/v${{ steps.config.outputs.version }}
+          sparse-checkout: |
+            .github/ci-config/copr
+            apps/desktop/scripts
+            apps/desktop/sidecar/go.mod
+            apps/desktop/src-tauri/rust-toolchain.toml
+          sparse-checkout-cone-mode: false
+          fetch-depth: 1
+          path: kubetail
+
+      - name: Install dependencies
+        run: |
+          pip3 install --user copr-cli
+
+      - name: Configure copr-cli
+        env:
+          COPR_LOGIN: ${{ vars.COPR_LOGIN }}
+          COPR_TOKEN: ${{ secrets.COPR_TOKEN }}
+        run: |
+          mkdir -p ~/.config
+          cat > ~/.config/copr <<EOF
+          [copr-cli]
+          login = $COPR_LOGIN
+          username = kubetail
+          token = $COPR_TOKEN
+          copr_url = https://copr.fedorainfracloud.org
+          EOF
+
+      - name: Render the spec
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+        run: |
+          bash kubetail/apps/desktop/scripts/render-copr-spec.sh "$VERSION" > kubetail-desktop.spec
+
+      # The project also builds the CLI for EPEL, Mageia and RHEL, which the
+      # app does not support: it builds for the project's Fedora releases
+      # alone, without rawhide.
+      - name: Publish to copr
+        env:
+          DRY_RUN: ${{ steps.config.outputs.dry_run }}
+        run: |
+          mapfile -t chroots < <(python3 -c '
+          from copr.v3 import Client
+          client = Client.create_from_config_file()
+          print("\n".join(client.project_proxy.get("kubetail", "kubetail").chroot_repos))
+          ' | grep -E '^fedora-[0-9]+-(x86_64|aarch64)$' | sort)
+          if [ "${#chroots[@]}" -eq 0 ]; then
+            echo "The kubetail project has no Fedora release chroot" >&2
+            exit 1
+          fi
+          printf '%s\n' "${chroots[@]}"
+
+          if [ "$DRY_RUN" = "false" ]; then
+            copr-cli build --nowait "${chroots[@]/#/--chroot=}" kubetail ./kubetail-desktop.spec
+          else
+            cat kubetail-desktop.spec
+          fi
+
+      - name: Cleanup
+        if: always()
+        run: |
+          rm -f ~/.config/copr
