@@ -18,10 +18,10 @@ use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
 use tracing_appender::non_blocking::WorkerGuard;
 
-use crate::alerts::OsNotificationPermissionWatch;
-#[cfg(not(target_os = "macos"))]
-use crate::alerts::PluginNotices;
 use crate::log_windows::LogWindows;
+use crate::os_notifications::OsNotificationPermissionWatch;
+#[cfg(not(target_os = "macos"))]
+use crate::os_notifications::PluginNotices;
 use crate::quit::Quit;
 use crate::services::sidecar::SidecarService;
 use crate::tray::TraySnapshots;
@@ -51,10 +51,11 @@ pub struct AppState {
     pub webview_log: Mutex<Limiter>,
     /// The log windows and the app windows that opened them.
     pub log_windows: LogWindows,
-    /// Whether the OS shows the alerts' notifications, as each Monitoring tab
+    /// Whether the OS shows Kubetail's notifications, as each Monitoring tab
     /// reads it.
     pub os_notification_permission: OsNotificationPermissionWatch,
-    /// The notices `tauri-plugin-notification` showed, which its presses name.
+    /// The notifications `tauri-plugin-notification` showed, which its presses
+    /// name.
     #[cfg(not(target_os = "macos"))]
     pub plugin_notices: PluginNotices,
 }

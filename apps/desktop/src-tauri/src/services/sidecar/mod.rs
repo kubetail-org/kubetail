@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+mod backoff;
 mod graphql;
 mod grpc;
 mod ipc;
@@ -21,8 +22,12 @@ mod service;
 #[cfg(test)]
 pub mod testutil;
 
+pub use backoff::Backoff;
 pub use graphql::GraphqlResponse;
 #[cfg(test)]
 pub use grpc::Identity;
-pub use grpc::{alert_event_feed_frame, Alert, AlertEventFeedFrame, AuthState, OpenIncidentsState};
+pub use grpc::{
+    os_notification_event_feed_frame, AuthState, OsNotificationDelivery,
+    OsNotificationEventFeedFrame, UnreadNotificationsState,
+};
 pub use service::SidecarService;

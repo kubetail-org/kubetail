@@ -33,6 +33,7 @@ import {
   summaryLine,
   useNotificationMarkAllRead,
   useNotifications,
+  useOSNotificationPress,
   useUnreadNotifications,
 } from '@/lib/notifications';
 
@@ -42,6 +43,13 @@ export function NotificationButton() {
   const { openDialog } = useDialog();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  // An OS notification's press closes the popup: it lands in the dialog or the inbox.
+  const press = useOSNotificationPress();
+  const [seenPress, setSeenPress] = useState(press);
+  if (press !== seenPress) {
+    setSeenPress(press);
+    setOpen(false);
+  }
   const notifications = useNotifications();
   const unread = useUnreadNotifications();
   const incidents = useIncidents();

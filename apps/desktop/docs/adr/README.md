@@ -224,7 +224,7 @@ What differs here:
 | 2026-11-28 | [Keep what every incident has in columns, and the rest in the subject's attributes](2026-11-28-incidents-hold-what-every-incident-has-and-the-subjects-attributes-the-rest.md) | sidecar | Accepted |
 | 2026-11-28 | [Give a target one UID at a time, and an incident the UID it opened under](2026-11-28-a-target-holds-one-uid-and-an-incident-belongs-to-the-uid-it-opened-under.md) | sidecar | Accepted |
 | 2026-11-28 | [End an occurrence as resolved, stopped or stale](2026-11-28-an-occurrence-ends-as-resolved-stopped-or-stale.md) | sidecar | Accepted |
-| 2026-11-28 | [Raise an alert from the host, with fixed text](2026-11-28-the-host-raises-an-alert-with-fixed-text.md) | cross-cutting | Accepted |
+| 2026-11-28 | [Raise an alert from the host, with fixed text](2026-11-28-the-host-raises-an-alert-with-fixed-text.md) | cross-cutting | Superseded by [raise-an-os-notification-from-the-host-with-text-fixed-per-event-type](2026-12-02-raise-an-os-notification-from-the-host-with-text-fixed-per-event-type.md) |
 | 2026-11-28 | [Gate detection with the target's switch, and unattended runs with the triage setting](2026-11-28-the-target-switch-gates-detection-and-the-triage-setting-gates-unattended-runs.md) | cross-cutting | Accepted |
 | 2026-11-30 | [Record phase, condition and container history in place of a status summary](2026-11-30-record-phase-condition-and-container-history-in-place-of-a-status-summary.md) | sidecar | Accepted |
 | 2026-11-30 | [Keep a deleted object and its history in a table of its own](2026-11-30-keep-a-deleted-object-and-its-history-in-a-table-of-its-own.md) | sidecar | Accepted |
@@ -243,3 +243,5 @@ What differs here:
 | 2026-12-01 | [Drop the server UID from memories](2026-12-01-drop-the-server-uid-from-memories.md) | sidecar | Accepted |
 | 2026-12-01 | [A chat's revision orders a read against a commit, and rides the Bookmark](2026-12-01-a-chats-revision-orders-a-read-against-a-commit-and-rides-the-bookmark.md) | cross-cutting | Accepted |
 | 2026-12-02 | [Each worktree runs its dev build under its own profile](2026-12-02-each-worktree-runs-its-dev-build-under-its-own-profile.md) | cross-cutting | Accepted |
+| 2026-12-02 | [The bell and the tray show unread notifications](2026-12-02-the-bell-and-the-tray-show-unread-notifications.md) | cross-cutting | Accepted |
+| 2026-12-02 | [Raise an OS notification from the host, with text fixed per event type](2026-12-02-raise-an-os-notification-from-the-host-with-text-fixed-per-event-type.md) | cross-cutting | Accepted |

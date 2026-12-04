@@ -26,7 +26,9 @@ use crate::error::{AppError, Result};
 use crate::paths::Folders;
 
 use super::graphql::{FrameSink, GraphqlResponse, QueryClient, SubscriptionClient};
-use super::grpc::{AlertEventFeed, AuthStateStream, GrpcClient, OpenIncidentsStateStream};
+use super::grpc::{
+    AuthStateStream, GrpcClient, OsNotificationEventFeed, UnreadNotificationsStateStream,
+};
 use super::ipc::{Endpoint, Target};
 use super::logs::forward_sidecar_line;
 
@@ -271,16 +273,20 @@ impl SidecarService {
         self.grpc_client.watch_auth_state().await
     }
 
-    /// Opens the alert feed, which [`crate::alerts`] notifies. Error /
-    /// end-of-stream means the connection dropped — the listener re-opens it.
-    pub async fn subscribe_alert_event_feed(&self) -> Result<AlertEventFeed> {
-        self.grpc_client.subscribe_alert_event_feed().await
+    /// Opens the OS notification feed, which [`crate::os_notifications`]
+    /// shows. Error / end-of-stream means the connection dropped — the listener
+    /// re-opens it.
+    pub async fn subscribe_os_notification_event_feed(&self) -> Result<OsNotificationEventFeed> {
+        self.grpc_client
+            .subscribe_os_notification_event_feed()
+            .await
     }
 
-    /// Opens the open incidents' state watch, which the tray icon shows. Error /
-    /// end-of-stream means the connection dropped — the watch re-opens it.
-    pub async fn watch_open_incidents_state(&self) -> Result<OpenIncidentsStateStream> {
-        self.grpc_client.watch_open_incidents_state().await
+    /// Opens the unread notifications' state watch, which the tray shows.
+    /// Error / end-of-stream means the connection dropped — the watch re-opens
+    /// it.
+    pub async fn watch_unread_notifications_state(&self) -> Result<UnreadNotificationsStateStream> {
+        self.grpc_client.watch_unread_notifications_state().await
     }
 
     /// Best-effort resync nudge, driven by [`crate::wake`]; failures are the

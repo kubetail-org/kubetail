@@ -17,7 +17,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Incident } from '@/lib/incidents';
-import type { Notification } from '@/lib/notifications';
+import type { Notification, PressedDetails } from '@/lib/notifications';
 import { incidentDestination, incidentRecord, notificationRecord } from '@/test-utils';
 
 const { state, markRead } = vi.hoisted(() => ({
@@ -36,6 +36,9 @@ vi.mock('@/lib/notifications', async (importOriginal) => ({
 const { NotificationList, PAGE_SIZE } = await import('./list');
 
 const onOpenIncident = vi.fn();
+const scrollIntoView = vi.fn();
+// jsdom lays nothing out, so it has no scrollIntoView.
+Element.prototype.scrollIntoView = scrollIntoView;
 
 const kept = notificationRecord({ id: 'kept', title: 'Crash loop', destination: incidentDestination('i1') });
 const gone = notificationRecord({
@@ -201,6 +204,60 @@ describe('NotificationList', () => {
     expect(row('title-stale')).toHaveTextContent('Ended');
     expect(row('title-stale')).not.toHaveTextContent('Resolved');
     expect(row('title-missing')).not.toHaveTextContent(/Open|Resolved|Ended/);
+  });
+
+  it('opens the details each press asks for, mounted or not, and marks that notification read', () => {
+    const pressed = (pressedDetails: PressedDetails | null) => (
+      <NotificationList
+        notifications={[kept, plain]}
+        empty=""
+        onOpenIncident={onOpenIncident}
+        pressedDetails={pressedDetails}
+      />
+    );
+    const details = (title: string) =>
+      within(row(title).closest('li')!).queryByRole('region', { name: 'Notification details' });
+    const { rerender } = render(pressed({ kind: 'details', notificationID: 'kept' }));
+    expect(details('Crash loop')).toBeInTheDocument();
+    expect(markRead).toHaveBeenCalledWith('kept');
+
+    rerender(pressed({ kind: 'details', notificationID: 'plain' }));
+    expect(details('Details alone')).toBeInTheDocument();
+    expect(details('Crash loop')).not.toBeInTheDocument();
+    expect(markRead).toHaveBeenCalledWith('plain');
+
+    // Released, the press closes nothing it opened.
+    rerender(pressed(null));
+    expect(details('Details alone')).toBeInTheDocument();
+  });
+
+  it('scrolls the row each press opens into view, the same row pressed again included', () => {
+    const rows = many(PAGE_SIZE + 1);
+    const pressed = (pressedDetails: PressedDetails) => (
+      <NotificationList notifications={rows} empty="" onOpenIncident={onOpenIncident} pressedDetails={pressedDetails} />
+    );
+    const { rerender } = render(pressed({ kind: 'details', notificationID: `n${PAGE_SIZE}` }));
+    const pressedRow = row(`Alert ${PAGE_SIZE}`).closest('li');
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView.mock.contexts[0]).toBe(pressedRow);
+
+    rerender(pressed({ kind: 'details', notificationID: `n${PAGE_SIZE}` }));
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    expect(scrollIntoView.mock.contexts[1]).toBe(pressedRow);
+  });
+
+  it('draws the row a press opens past the page', () => {
+    render(
+      <NotificationList
+        notifications={many(PAGE_SIZE + 1)}
+        empty=""
+        onOpenIncident={onOpenIncident}
+        pressedDetails={{ kind: 'details', notificationID: `n${PAGE_SIZE}` }}
+      />,
+    );
+    expect(screen.getAllByRole('listitem')).toHaveLength(PAGE_SIZE + 1);
+    expect(screen.getByRole('region', { name: 'Notification details' })).toBeInTheDocument();
+    expect(markRead).toHaveBeenCalledWith(`n${PAGE_SIZE}`);
   });
 
   it('marks a row read from its Mark as read', async () => {

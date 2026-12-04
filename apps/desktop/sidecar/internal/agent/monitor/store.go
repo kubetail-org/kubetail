@@ -21,7 +21,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
@@ -36,8 +35,6 @@ const (
 	// keepIncidents is how long an incident that is not open is kept past its
 	// last sighting.
 	keepIncidents = 30 * 24 * time.Hour
-	// keepAlerts is how many of the newest alerts the alert feed retains.
-	keepAlerts = 100
 )
 
 // ErrNoTarget is a target id that names no target, or one whose integration the
@@ -78,9 +75,7 @@ const (
 	stmtDeleteOldIncidents
 	stmtSelectServedTargets
 	stmtSelectServedIncidents
-	stmtSelectOpenIncidentsState
 	stmtSelectServedOccurrences
-	stmtSelectServedAlerts
 	stmtSelectServedIncident
 	stmtSelectTriageSubject
 	stmtQueueTriage
@@ -159,31 +154,12 @@ var statements = []sqlstmt.Statement{
 	stmtSelectServedTargets: sqlstmt.OnReader(`SELECT ` + servedTargetColumns + ` FROM monitor_targets
 	WHERE integration IN (SELECT value FROM json_each(?))`),
 	stmtSelectServedIncidents: sqlstmt.OnReader(servedIncidentsQuery),
-	// Ranks a severity as severitiesByRank indexes it.
-	stmtSelectOpenIncidentsState: sqlstmt.OnReader(`SELECT count(*),
-	  coalesce(max(CASE i.severity WHEN 'info' THEN 1 WHEN 'warning' THEN 2 WHEN 'critical' THEN 3 ELSE 0 END), 0)
-	FROM incidents i
-	JOIN monitor_targets t ON t.id = i.target_id
-	JOIN incident_occurrences o ON o.incident_id = i.id AND o.number = i.occurrence_count
-	WHERE t.integration IN (SELECT value FROM json_each(?)) AND o.end_reason IS NULL AND NOT i.baseline`),
 	stmtSelectServedOccurrences: sqlstmt.OnReader(`SELECT o.id, o.number, o.started_at, o.ended_at, o.end_reason, o.detail
 	FROM incident_occurrences o
 	JOIN incidents i ON i.id = o.incident_id
 	JOIN monitor_targets t ON t.id = i.target_id
 	WHERE o.incident_id = ? AND t.integration IN (SELECT value FROM json_each(?))
 	ORDER BY o.number DESC`),
-	// The newest keepAlerts by commit order, oldest first: an incident's alert is
-	// its notification's delivery, numbered by its seq.
-	stmtSelectServedAlerts: sqlstmt.OnReader(`SELECT * FROM (
-	  SELECT i.id, i.target_id, t.integration, t.key, t.label, i.subject_label, i.signal_label, i.severity, i.alerted_at, d.seq
-	  FROM os_notification_deliveries d
-	  JOIN notifications n ON n.id = d.notification_id
-	  JOIN incidents i ON n.source_type = '` + notifications.SourceIncident + `' AND i.id = n.source_id
-	  JOIN monitor_targets t ON t.id = i.target_id
-	  WHERE t.integration IN (SELECT value FROM json_each(?))
-	  ORDER BY d.seq DESC
-	  LIMIT ` + strconv.Itoa(keepAlerts) + `
-	) ORDER BY seq`),
 	// On the writer, so the mutation answers what its own commit wrote.
 	stmtSelectServedIncident: sqlstmt.OnWriter(servedIncidentsQuery + ` AND i.id = ?`),
 
@@ -784,22 +760,6 @@ func (s *store) servedIncidents(ctx context.Context) ([]Incident, error) {
 	return out, nil
 }
 
-// severitiesByRank is each severity at the rank stmtSelectOpenIncidentsState
-// gives it, quietest first; 0 is none.
-var severitiesByRank = []Severity{"", SeverityInfo, SeverityWarning, SeverityCritical}
-
-// openIncidentsState is the state of the open incidents servedIncidents holds,
-// baseline ones left out.
-func (s *store) openIncidentsState(ctx context.Context) (OpenIncidentsState, error) {
-	var st OpenIncidentsState
-	var rank int
-	if err := s.set.Stmts().QueryRow(ctx, stmtSelectOpenIncidentsState, s.integrations).Scan(&st.Count, &rank); err != nil {
-		return OpenIncidentsState{}, fmt.Errorf("read open incidents: %w", err)
-	}
-	st.HighestSeverity = severitiesByRank[rank]
-	return st, nil
-}
-
 // servedIncident is incident id as servedIncidents holds it: ErrNoIncident for
 // one it does not.
 func (s *store) servedIncident(ctx context.Context, id IncidentID) (Incident, error) {
@@ -1070,31 +1030,6 @@ func (s *store) servedOccurrences(ctx context.Context, incidentID IncidentID) ([
 	}
 	if err := rows.Err(); err != nil { // coverage:ignore a read that began fails only on a closed pool, which outlives the monitor
 		return nil, fmt.Errorf("read occurrences: %w", err)
-	}
-	return out, nil
-}
-
-// servedAlerts is the newest keepAlerts alerts of a target servedTargets holds,
-// in the order they committed.
-func (s *store) servedAlerts(ctx context.Context) ([]Alert, error) {
-	rows, err := s.set.Stmts().Query(ctx, stmtSelectServedAlerts, s.integrations)
-	if err != nil {
-		return nil, fmt.Errorf("read alerts: %w", err)
-	}
-	defer rows.Close()
-	var out []Alert
-	for rows.Next() {
-		var a Alert
-		var alertedAt int64
-		if err := rows.Scan(&a.IncidentID, &a.TargetID, &a.Integration, &a.TargetKey, &a.TargetLabel, &a.SubjectLabel,
-			&a.SignalLabel, &a.Severity, &alertedAt, &a.Seq); err != nil { // coverage:ignore the statement's columns are these types, CHECKed by the schema
-			return nil, fmt.Errorf("read alerts: %w", err)
-		}
-		a.AlertedAt = fromMillis(alertedAt)
-		out = append(out, a)
-	}
-	if err := rows.Err(); err != nil { // coverage:ignore a read that began fails only on a closed pool, which outlives the monitor
-		return nil, fmt.Errorf("read alerts: %w", err)
 	}
 	return out, nil
 }

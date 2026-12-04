@@ -66,7 +66,7 @@ func notificationClient(t *testing.T, srv *grpc.Server) (notificationpb.Notifica
 func TestTheOSNotificationFeedSendsEachNotificationAndItsLabels(t *testing.T) {
 	streams, endStreams := context.WithCancel(context.Background())
 	svc, db := notificationService(t)
-	srv := grpcserver.NewServer(streams, nil, nil, nil, svc)
+	srv := grpcserver.NewServer(streams, nil, nil, svc)
 	t.Cleanup(srv.Stop)
 	client, ctx := notificationClient(t, srv)
 	feed, err := client.SubscribeOSNotificationEventFeed(ctx, &notificationpb.SubscribeOSNotificationEventFeedRequest{})
@@ -104,7 +104,7 @@ func TestTheOSNotificationFeedSendsEachNotificationAndItsLabels(t *testing.T) {
 // A subscriber gets the unread state at once and again on each change.
 func TestTheUnreadNotificationsWatchSendsTheStateOnEachChange(t *testing.T) {
 	svc, db := notificationService(t)
-	srv := grpcserver.NewServer(context.Background(), nil, nil, nil, svc)
+	srv := grpcserver.NewServer(context.Background(), nil, nil, svc)
 	t.Cleanup(srv.Stop)
 	client, ctx := notificationClient(t, srv)
 	w, err := client.WatchUnreadNotificationsState(ctx, &notificationpb.WatchUnreadNotificationsStateRequest{})
@@ -144,9 +144,9 @@ func TestEachNotificationStreamEndsAsItsServiceDoes(t *testing.T) {
 		},
 	}
 
-	none := grpcserver.NewServer(context.Background(), nil, nil, nil, nil)
+	none := grpcserver.NewServer(context.Background(), nil, nil, nil)
 	t.Cleanup(none.Stop)
-	failing := grpcserver.NewServer(context.Background(), nil, nil, nil, svc)
+	failing := grpcserver.NewServer(context.Background(), nil, nil, svc)
 	t.Cleanup(failing.Stop)
 	for name, recv := range firstRecv {
 		assert.ErrorIs(t, recv(none), io.EOF, name)

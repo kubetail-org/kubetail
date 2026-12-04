@@ -683,38 +683,3 @@ func TestABaselineCatchesAFailureItsFirstReadingMissed(t *testing.T) {
 	assert.True(t, baseline)
 	assert.Equal(t, int64(-1), alertedAt)
 }
-
-// The open incidents' state counts the open incidents but baseline ones, of the
-// registered integrations' targets alone, and names the loudest severity among
-// them; with none it is the zero state.
-func TestTheOpenIncidentsStateCountsTheOpenIncidentsButBaselineOnes(t *testing.T) {
-	m := newTestMonitor(t)
-	st := m.store
-	state := func() OpenIncidentsState {
-		t.Helper()
-		got, err := st.openIncidentsState(t.Context())
-		require.NoError(t, err)
-		return got
-	}
-	set := func(q string, args ...any) {
-		t.Helper()
-		_, err := st.db.Write.Exec(q, args...)
-		require.NoError(t, err)
-	}
-	assert.Equal(t, OpenIncidentsState{}, state(), "none")
-
-	insertOther(t, st.db)
-	id := targetOf(t, st, "t")
-	for _, inc := range []string{"info", "warning", "critical", "baseline", "closed"} {
-		insertIncident(t, st.db, id, inc, crash.Name, 1)
-	}
-	set(`UPDATE incidents SET severity = id WHERE id IN ('info', 'warning')`)
-	set(`UPDATE incidents SET baseline = 1 WHERE id = 'baseline'`)
-	set(`UPDATE incident_occurrences SET ended_at = started_at, end_reason = 'resolved' WHERE incident_id = 'closed'`)
-	assert.Equal(t, OpenIncidentsState{3, SeverityCritical}, state(), "baseline, closed and another integration's left out")
-
-	set(`UPDATE incident_occurrences SET ended_at = started_at, end_reason = 'resolved' WHERE incident_id = 'critical'`)
-	assert.Equal(t, OpenIncidentsState{2, SeverityWarning}, state())
-	set(`UPDATE incident_occurrences SET ended_at = started_at, end_reason = 'resolved' WHERE incident_id = 'warning'`)
-	assert.Equal(t, OpenIncidentsState{1, SeverityInfo}, state())
-}
