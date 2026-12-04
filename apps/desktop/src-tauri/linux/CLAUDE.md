@@ -1,6 +1,6 @@
 # src-tauri/linux — what the Linux packages carry
 
-Kubetail's own bwrap and pasta, the AppArmor profiles that confine them, the `.deb`'s maintainer scripts, and the source archive the release ships for them. Also owns `scripts/build-bwrap.sh`, `scripts/build-pasta.sh`, `scripts/build-embedded-sources.sh`, `scripts/build-linux-packages.sh`, `scripts/check-linux-package.sh`, `scripts/check-sandbox-chain.sh` and `licenses/`. The sandbox that runs these programs is in [`sidecar/CLAUDE.md`](../../sidecar/CLAUDE.md).
+Kubetail's own bwrap and pasta, the AppArmor profiles that confine them, the `.deb`'s maintainer scripts, and the source archive the release ships. Also owns `licenses/` and the `scripts/` that build or check what the packages carry. The sandbox that runs these programs is in [`sidecar/CLAUDE.md`](../../sidecar/CLAUDE.md).
 
 ## The programs
 
@@ -20,8 +20,7 @@ The `.deb` carries one profile per program. `postinst.sh` loads them, `kubetail-
 
 ## Sources and licenses
 
-bubblewrap is LGPL-2.0-or-later and passt GPL-2.0-or-later, so the release carries their source.
-
-- **The release's one source asset is `kubetail-desktop-<version>-embedded-sources.tar.gz`**, built by `make build-desktop-embedded-sources` from the tarballs the two builds leave here, with the scripts that built them and a README naming each program's version, upstream and license. The archive is reproducible: each Linux bundle job builds it, and the release job fails unless both architectures' archives are byte-equal.
+- **The release's one source asset is `kubetail-desktop-<version>-vendored.tar.gz`**, which build farms build from offline: `make build-desktop-vendored-source` bundles `apps/desktop/`, the prebuilt webview, the vendored modules and crates, and the bubblewrap and passt tarballs left here. It is the source their (L)GPL requires. → [ADR](../../docs/adr/2026-12-04-publish-a-vendored-source-archive-for-the-build-farms.md)
+- **It is reproducible**: the release fails unless both architectures' archives are byte-equal. `packages-desktop.yml` checks that, then builds the app from it offline. A file the build reads outside `apps/desktop/` is added to `build-vendored-source.sh`.
 - **Licenses and notices live in `licenses/`**, committed: each project's license text and `THIRD_PARTY_NOTICES.md`, which names every bundled program's version, copyright lines and source. `tauri.linux.conf.json` installs them in each package.
 - **Bumping a pin means updating `licenses/`** (`licenses/README.md`): `make build-desktop-bwrap` and `make build-desktop-pasta` fail when the notices do not name the pinned version or a license differs from the pinned tarball's.

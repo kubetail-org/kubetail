@@ -2,7 +2,8 @@ name: packages-desktop
 
 # Builds Kubetail Desktop's .deb and .rpm as release-desktop.yml does, then
 # installs them on Ubuntu 24.04 and on each distro of the matrix: what main
-# would ship. release-desktop.yml's Plan refuses a tag on a commit this
+# would ship. It also builds the app from its vendored source with no network,
+# as the build farms do. release-desktop.yml's Plan refuses a tag on a commit this
 # workflow has not passed on.
 
 on:
@@ -80,6 +81,11 @@ jobs:
             patchelf file desktop-file-utils xdg-utils \
             build-essential meson ninja-build libcap-dev
 
+      # From src-tauri/, so rustup applies rust-toolchain.toml's pin.
+      - name: Install cargo-vendor-filterer
+        working-directory: apps/desktop/src-tauri
+        run: cargo install --locked cargo-vendor-filterer --version 0.5.18
+
       - name: Build sidecar
         env:
           SIDECAR_VERSION: ${{ needs.plan.outputs.version }}
@@ -98,11 +104,23 @@ jobs:
           RPM_RELEASE: ${{ needs.plan.outputs.rpm_release }}
         run: make build-desktop-linux-packages
 
+      # After the packages, whose build leaves the webview in apps/desktop/dist.
+      - name: Build vendored source
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: make build-desktop-vendored-source
+
       - name: Upload packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages-linux-${{ matrix.arch }}
           path: bin/desktop-packages/*
+
+      - name: Upload vendored source
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vendored-source-linux-${{ matrix.arch }}
+          path: bin/desktop-source/*
 
   # A VM, not a container: kernel.apparmor_restrict_unprivileged_userns belongs
   # to the host's kernel. As release-desktop.yml's check-bundle-linux.
@@ -197,12 +215,61 @@ jobs:
           docker run --rm -v "$PWD:/work" -w /work "$DISTRO" \
             bash apps/desktop/scripts/check-linux-package.sh packages/*."$FORMAT"
 
+  # A farm builds from the archive with no network, so a dependency it lacks
+  # fails here, not in a farm after a release. As release-desktop.yml checks,
+  # both architectures' archives must be byte-equal.
+  vendored:
+    name: Vendored (${{ matrix.arch }})
+    needs: [plan, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - amd64
+          - arm64
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The container builds with these toolchains, mounted.
+      - uses: ./.github/actions/setup-environment
+        with:
+          setup-go: "true"
+          setup-rust: "true"
+          rust-workspace: apps/desktop/src-tauri
+
+      - name: Download vendored source
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: vendored-source-linux-*
+          path: vendored-source
+
+      - name: Compare the architectures' archives
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          name="kubetail-desktop-$VERSION-vendored.tar.gz"
+          cmp "vendored-source/vendored-source-linux-amd64/$name" "vendored-source/vendored-source-linux-arm64/$name"
+
+      - name: Build with no network
+        env:
+          ARCHIVE: vendored-source/vendored-source-linux-${{ matrix.arch }}/kubetail-desktop-${{ needs.plan.outputs.version }}-vendored.tar.gz
+        run: bash apps/desktop/scripts/check-vendored-source.sh "$ARCHIVE"
+
   summary:
     name: Report · Failures
     needs:
       - build
       - sandbox
       - install
+      - vendored
     if: failure() && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:

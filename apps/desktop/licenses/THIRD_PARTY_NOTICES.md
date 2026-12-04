@@ -3,9 +3,10 @@
 Kubetail's Linux packages carry the third-party programs below, unmodified. Kubetail's own license
 does not cover them; each is under its own license, whose text sits beside this file.
 
-Each Kubetail desktop release on GitHub attaches `kubetail-desktop-<version>-embedded-sources.tar.gz`,
-the complete source its bundled `bwrap` and `pasta` were built from: each upstream tarball
-unpacked unchanged, with the scripts that built it. It is under the release's `desktop/v<version>` tag at
+Each Kubetail desktop release on GitHub attaches `kubetail-desktop-<version>-vendored.tar.gz`, which
+holds the complete source its bundled `bwrap` and `pasta` were built from: each upstream tarball
+unchanged, in `apps/desktop/src-tauri/linux/`, with the scripts that built it, in
+`apps/desktop/scripts/`. It is under the release's `desktop/v<version>` tag at
 <https://github.com/kubetail-org/kubetail/releases>, and `SHA256SUMS` covers it.
 
 ## Bubblewrap
@@ -13,7 +14,7 @@ unpacked unchanged, with the scripts that built it. It is under the release's `d
 - **Bundled as:** `bwrap` (`/usr/lib/kubetail-desktop/bwrap`), in the `.deb` and the `.rpm`
 - **Version:** 0.13.1
 - **Upstream:** <https://github.com/containers/bubblewrap>
-- **Source:** `bubblewrap/` in the release's embedded-sources archive, unpacked from
+- **Source:** `bubblewrap-0.13.1.tar.xz` in the release's vendored source archive, from
   <https://github.com/containers/bubblewrap/releases/download/v0.13.1/bubblewrap-0.13.1.tar.xz>
   (SHA-256 `0e85c8702248b8dd64144f594147553650cdd0e4c951690345faace79c217c4d`)
 - **License:** LGPL-2.0-or-later; text in [`bubblewrap-LICENSE`](bubblewrap-LICENSE)
@@ -30,7 +31,7 @@ Based on realpath.c Copyright (C) 1993 Rick Sladkey <jrs@world.std.com>
   AppArmor profile for `pasta`, adapted as `kubetail-desktop-pasta`, in the `.deb`
 - **Version:** 2026_10_02.cba3570
 - **Upstream:** <https://passt.top/>
-- **Source:** `passt/` in the release's embedded-sources archive, unpacked from
+- **Source:** `passt-2026_10_02.cba3570.tar.xz` in the release's vendored source archive, from
   <https://passt.top/passt/snapshot/passt-2026_10_02.cba3570.tar.xz>
   (SHA-256 `aa75616cc43925f0bd6c05bcfbbaecd77397c03d7bd23591b34ef535be5dfcdc`)
 - **License:** GPL-2.0-or-later, with parts under BSD-3-Clause; texts in
