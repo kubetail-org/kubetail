@@ -157,7 +157,6 @@ jobs:
           - fedora:latest
           - opensuse/leap:latest
           - opensuse/tumbleweed
-          - rockylinux:9
         arch:
           - amd64
           - arm64
@@ -175,8 +174,6 @@ jobs:
           - distro: opensuse/leap:latest
             format: rpm
           - distro: opensuse/tumbleweed
-            format: rpm
-          - distro: rockylinux:9
             format: rpm
     runs-on: ${{ matrix.runner }}
     steps:
