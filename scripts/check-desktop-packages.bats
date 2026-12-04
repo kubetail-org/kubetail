@@ -27,7 +27,7 @@ case "$1" in
   */runs/*/jobs*) id="${1#*/runs/}" file="$STATE/jobs-${id%%/*}.json" empty='{"jobs": []}' ;;
 esac
 [ -f "$file" ] || { echo "$empty" >"$file"; }
-jq -r "$3" "$file"
+jq -br "$3" "$file"
 EOF
   cat >"$bin/sleep" <<'EOF'
 #!/usr/bin/env bash

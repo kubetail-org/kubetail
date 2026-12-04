@@ -36,8 +36,9 @@ verdicts() {
 	gh api "$api/workflows/packages.yml/runs?head_sha=$sha&per_page=100" \
 		--jq '.workflow_runs[] | [.id, .status] | @tsv' |
 		while IFS="$(printf '\t')" read -r id status; do
+			# -b: a Windows jq ends lines with CRLF without it.
 			gh api --paginate "$api/runs/$id/jobs?per_page=100" --jq '.jobs[]' |
-				jq -rs --arg status "$status" "$desktop_jobs"
+				jq -brs --arg status "$status" "$desktop_jobs"
 		done
 	gh api "$api/workflows/packages-desktop.yml/runs?head_sha=$sha&event=workflow_dispatch&per_page=100" \
 		--jq '.workflow_runs[]
