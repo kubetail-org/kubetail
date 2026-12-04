@@ -6,8 +6,9 @@ name: packages-desktop
 # what main would ship. It also builds the AUR packages, one from the .deb and
 # one from the vendored source, installs them on Arch and runs the sandbox of
 # the source one in an Arch VM, builds the COPR package from the vendored
-# source and installs it on Fedora, and builds the app from its vendored
-# source with no network, as the build farms do.
+# source and installs it on Fedora, builds the OBS package on openSUSE Leap and
+# installs it, and builds the app from its vendored source with no network, as
+# the build farms do.
 # release-desktop.yml's Plan refuses a tag on a commit this workflow has not
 # passed on.
 
@@ -440,6 +441,61 @@ jobs:
           docker run --rm -v "$PWD:/work" -w /work fedora:latest \
             bash apps/desktop/scripts/check-linux-package.sh copr/*.rpm
 
+  # The OBS package, built from the vendored source with no network on
+  # openSUSE Leap, as OBS builds it. It installs the .rpm's files, so their
+  # lists must be equal.
+  obs:
+    name: Install · OBS (opensuse/leap:latest, ${{ matrix.arch }})
+    needs: [build]
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - amd64
+          - arm64
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      IMAGE: opensuse/leap:latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-linux-${{ matrix.arch }}
+          path: packages
+
+      - name: Download vendored source
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vendored-source-linux-${{ matrix.arch }}
+          path: vendored-source
+
+      - name: Build the OBS package
+        run: bash apps/desktop/scripts/build-obs-package.sh "$IMAGE" vendored-source/*.tar.gz obs
+
+      # Files alone: the OBS package also owns its directories.
+      - name: Compare the packages' files
+        run: |
+          files() {
+            docker run --rm -v "$PWD:/work:ro" -w /work "$IMAGE" \
+              rpm -qp --qf '[%{FILEMODES:perms} %{FILENAMES}\n]' "$1" | grep -v '^d' | cut -d ' ' -f 2 | sort
+          }
+          diff -u <(files packages/*.rpm) <(files obs/*.rpm)
+
+      # In a fresh container, without the build's packages.
+      - name: Install and check the package
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work "$IMAGE" \
+            bash apps/desktop/scripts/check-linux-package.sh obs/*.rpm
+
   # A farm builds from the archive with no network, so a dependency it lacks
   # fails here, not in a farm after a release. As release-desktop.yml checks,
   # both architectures' archives must be byte-equal.
@@ -498,6 +554,7 @@ jobs:
       - install
       - aur
       - copr
+      - obs
       - vendored
     if: failure() && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04

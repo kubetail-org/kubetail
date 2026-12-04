@@ -1,0 +1,146 @@
+name: publish-desktop-obs
+
+# Publishes a desktop final to the Open Build Service as
+# home:kubetail/kubetail-desktop, which builds from the release's vendored
+# source for openSUSE. A pre-release sends no `released`, and an rc's RPM
+# version would replace the final for every user, so only finals are
+# published. packages-desktop.yml builds and installs the package from each
+# commit's files.
+
+permissions:
+  contents: read
+
+on:
+  release:
+    types:
+      - released
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish"
+        required: true
+        type: string
+      dry_run:
+        description: "Dry run"
+        required: false
+        type: boolean
+        default: true
+
+jobs:
+  publish:
+    name: Publish · OBS
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && (github.event_name == 'workflow_dispatch'
+        || startsWith(github.event.release.tag_name, 'desktop/v'))
+    environment: production
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PROJECT: home:kubetail
+      PACKAGE: kubetail-desktop
+    steps:
+      - name: Config
+        id: config
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]; then
+            version="$INPUT_VERSION"
+            dry_run="$INPUT_DRY_RUN"
+          else
+            version="${RELEASE_TAG#desktop/v}"
+            dry_run="false"
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Not a desktop final: $version" >&2
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "dry_run=$dry_run"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y osc
+
+      # At the release's tag, so the spec's BuildRequires name the Go and Rust
+      # the release pinned.
+      - name: Checkout kubetail repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: desktop/v${{ steps.config.outputs.version }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/ci-config/obs/kubetail-desktop
+            apps/desktop/scripts/render-obs-package.sh
+            apps/desktop/sidecar/go.mod
+            apps/desktop/src-tauri/rust-toolchain.toml
+          sparse-checkout-cone-mode: false
+          fetch-depth: 1
+          path: kubetail
+
+      - name: Download SHA256SUMS
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+        run: |
+          gh release download "desktop/v$VERSION" --pattern SHA256SUMS --dir downloads
+
+      - name: Configure osc and checkout project
+        env:
+          OBS_USERNAME: ${{ vars.OBS_USERNAME }}
+          OBS_PASSWORD: ${{ secrets.OBS_PASSWORD }}
+        run: |
+          cat > ~/.oscrc <<EOF
+          [general]
+          apiurl = https://api.opensuse.org
+
+          [https://api.opensuse.org]
+          user = ${OBS_USERNAME}
+          pass = ${OBS_PASSWORD}
+          EOF
+
+          osc checkout "$PROJECT/$PACKAGE"
+
+      - name: Execute templates
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+        run: |
+          SHA256=$(tr -d '\r' < downloads/SHA256SUMS |
+            awk -v name="kubetail-desktop-$VERSION-vendored.tar.gz" '$2 == name {print $1}')
+          if [ -z "$SHA256" ]; then
+            echo "SHA256SUMS lacks the vendored source" >&2
+            exit 1
+          fi
+          bash kubetail/apps/desktop/scripts/render-obs-package.sh "$VERSION" "$SHA256" "$PROJECT/$PACKAGE"
+
+      - name: Publish to OBS
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+          DRY_RUN: ${{ steps.config.outputs.dry_run }}
+        run: |
+          cd "$PROJECT/$PACKAGE"
+          osc addremove
+
+          osc status
+          osc diff
+
+          if [ "$DRY_RUN" = "false" ]; then
+            osc ci -m "Update _service and spec for ${VERSION}"
+          else
+            echo "========= _service ========="
+            cat _service
+
+            echo "========= kubetail-desktop.spec ========="
+            cat kubetail-desktop.spec
+          fi
+
+      - name: Cleanup
+        if: always()
+        run: |
+          rm -f ~/.oscrc

@@ -1,0 +1,13 @@
+<services>
+  <service name="download_url">
+    <param name="host">github.com</param>
+    <param name="protocol">https</param>
+    <param name="path">/kubetail-org/kubetail/releases/download/desktop%2Fv${VERSION}/kubetail-desktop-${VERSION}-vendored.tar.gz</param>
+    <param name="filename">kubetail-desktop-${VERSION}-vendored.tar.gz</param>
+  </service>
+  <service name="verify_file">
+    <param name="file">_service:download_url:kubetail-desktop-${VERSION}-vendored.tar.gz</param>
+    <param name="verifier">sha256</param>
+    <param name="checksum">${SHA256}</param>
+  </service>
+</services>

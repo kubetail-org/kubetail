@@ -1,0 +1,93 @@
+Name:           kubetail-desktop
+Version:        ${RPM_VERSION}
+Release:        ${RPM_RELEASE}%{?dist}
+Summary:        Desktop app for Kubetail, a real-time logging dashboard for Kubernetes
+License:        Apache-2.0 AND LGPL-2.0-or-later AND GPL-2.0-or-later AND BSD-3-Clause
+URL:            https://github.com/kubetail-org/kubetail
+# The release's vendored source: every Go module and crate the build needs,
+# and the webview prebuilt from apps/desktop/src/, so the build needs no Node.
+Source0:        kubetail-desktop-${VERSION}-vendored.tar.gz
+ExclusiveArch:  x86_64 aarch64
+
+# The sidecar is linked with -s -w, which leaves debugedit nothing to extract.
+%global debug_package %{nil}
+
+BuildRequires:  cargo >= ${RUST_VERSION}
+BuildRequires:  rust >= ${RUST_VERSION}
+BuildRequires:  golang(API) >= ${GO_VERSION}
+BuildRequires:  gcc
+BuildRequires:  make
+BuildRequires:  meson
+BuildRequires:  ninja
+BuildRequires:  pkgconfig
+BuildRequires:  xz
+BuildRequires:  hicolor-icon-theme
+BuildRequires:  pkgconfig(ayatana-appindicator3-0.1)
+BuildRequires:  pkgconfig(gtk+-3.0)
+BuildRequires:  pkgconfig(libcap)
+BuildRequires:  pkgconfig(librsvg-2.0)
+BuildRequires:  pkgconfig(webkit2gtk-4.1)
+Requires:       hicolor-icon-theme
+# The tray loads it at run time, so rpm finds no link to require.
+Requires:       libayatana-appindicator3.so.1()(64bit)
+
+%description
+Kubetail Desktop is the desktop app for Kubetail, a real-time logging
+dashboard for Kubernetes. It views logs from all the containers in a
+workload merged into a single, chronological timeline.
+
+%prep
+%setup -q -n kubetail-desktop-${VERSION}
+
+%build
+cd apps/desktop
+export GOTOOLCHAIN=local GOPROXY=off
+go run scripts/build-sidecar.go
+bash scripts/build-bwrap.sh
+bash scripts/build-pasta.sh
+cd src-tauri
+cargo build --release --frozen --features tauri/custom-protocol
+
+# The files and paths of the release's .rpm.
+%install
+cd apps/desktop
+install -Dm755 src-tauri/target/release/kubetail-desktop -t %{buildroot}%{_bindir}
+install -Dm755 src-tauri/binaries/kubetail-sidecar-* %{buildroot}%{_bindir}/kubetail-sidecar
+install -Dm755 src-tauri/linux/bwrap src-tauri/linux/pasta -t %{buildroot}%{_prefix}/lib/kubetail-desktop
+
+install -Dm644 /dev/stdin %{buildroot}%{_datadir}/applications/kubetail-desktop.desktop <<'ENTRY'
+[Desktop Entry]
+Categories=
+Comment=Kubetail desktop app
+Exec=kubetail-desktop
+StartupWMClass=kubetail-desktop
+Icon=kubetail-desktop
+Name=Kubetail
+Terminal=false
+Type=Application
+ENTRY
+icons=%{buildroot}%{_datadir}/icons/hicolor
+install -Dm644 src-tauri/icons/32x32.png "$icons/32x32/apps/kubetail-desktop.png"
+install -Dm644 src-tauri/icons/128x128.png "$icons/128x128/apps/kubetail-desktop.png"
+install -Dm644 src-tauri/icons/128x128@2x.png "$icons/256x256@2/apps/kubetail-desktop.png"
+
+%files
+%license apps/desktop/licenses/THIRD_PARTY_NOTICES.md
+%license apps/desktop/licenses/bubblewrap-LICENSE
+%license apps/desktop/licenses/passt-LICENSE-BSD-3-Clause
+%license apps/desktop/licenses/passt-LICENSE-GPL-2.0-or-later
+%{_bindir}/kubetail-desktop
+%{_bindir}/kubetail-sidecar
+%dir %{_prefix}/lib/kubetail-desktop
+%{_prefix}/lib/kubetail-desktop/bwrap
+%{_prefix}/lib/kubetail-desktop/pasta
+%{_datadir}/applications/kubetail-desktop.desktop
+%{_datadir}/icons/hicolor/32x32/apps/kubetail-desktop.png
+%{_datadir}/icons/hicolor/128x128/apps/kubetail-desktop.png
+%dir %{_datadir}/icons/hicolor/256x256@2
+%dir %{_datadir}/icons/hicolor/256x256@2/apps
+%{_datadir}/icons/hicolor/256x256@2/apps/kubetail-desktop.png
+
+%changelog
+* ${TIMESTAMP} kubetail-bot <bot@kubetail.com> - ${RPM_VERSION}-${RPM_RELEASE}
+- Release ${VERSION}
