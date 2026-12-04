@@ -7,7 +7,8 @@ name: packages-desktop
 # one from the vendored source, installs them on Arch and runs the sandbox of
 # the source one in an Arch VM, builds the COPR package from the vendored
 # source and installs it on Fedora, builds the OBS package on openSUSE Leap and
-# installs it, and builds the app from its vendored source with no network, as
+# installs it, builds the PPA's package as Launchpad does and installs it on
+# Ubuntu 24.04, and builds the app from its vendored source with no network, as
 # the build farms do.
 # release-desktop.yml's Plan refuses a tag on a commit this workflow has not
 # passed on, and dispatches it on the tag when no run on the commit exists.
@@ -494,6 +495,59 @@ jobs:
           docker run --rm -v "$PWD:/work" -w /work "$IMAGE" \
             bash apps/desktop/scripts/check-linux-package.sh obs/*.rpm
 
+  # The PPA's package, built as Launchpad builds it, on noble alone: resolute
+  # builds with the same Rust and a newer system.
+  launchpad:
+    name: Install · Launchpad (ubuntu:24.04, ${{ matrix.arch }})
+    needs: [build]
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - amd64
+          - arm64
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-linux-${{ matrix.arch }}
+          path: packages
+
+      - name: Download vendored source
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vendored-source-linux-${{ matrix.arch }}
+          path: vendored-source
+
+      - name: Build the Launchpad package
+        run: bash apps/desktop/scripts/build-launchpad-package.sh vendored-source/*.tar.gz launchpad
+
+      # Files and modes. debhelper adds the copyright file and the Debian
+      # changelog, and Tauri's entries have no leading `./`.
+      - name: Compare the packages' files
+        run: |
+          files() {
+            dpkg-deb -c "$1" | awk '$1 !~ /^d/ { sub(/^\.\//, "", $6); print $1, $6 }' |
+              grep -Ev ' usr/share/doc/kubetail-desktop/(copyright|changelog\.Debian\.gz)$' | sort
+          }
+          diff -u <(files packages/*.deb) <(files launchpad/*.deb)
+
+      # In a fresh container, without the build's packages.
+      - name: Install and check the package
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work ubuntu:24.04 \
+            bash apps/desktop/scripts/check-linux-package.sh launchpad/*.deb
+
   # A farm builds from the archive with no network, so a dependency it lacks
   # fails here, not in a farm after a release. As release-desktop.yml checks,
   # both architectures' archives must be byte-equal.
@@ -553,6 +607,7 @@ jobs:
       - aur
       - copr
       - obs
+      - launchpad
       - vendored
     if: failure() && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04

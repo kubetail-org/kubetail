@@ -3,7 +3,7 @@
 # Explain an increase in the commit body.
 # A flat map of path to bytes: the script reads it with awk, so keep keys unquoted.
 CLAUDE.md: 31744
-.github/CLAUDE.md: 9728
+.github/CLAUDE.md: 10240
 apps/desktop/CLAUDE.md: 9472
 apps/desktop/design/CLAUDE.md: 21504
 apps/desktop/sidecar/CLAUDE.md: 27136
@@ -22,7 +22,7 @@ apps/desktop/sidecar/internal/services/providercredentials/CLAUDE.md: 3840
 apps/desktop/sidecar/internal/services/settings/CLAUDE.md: 8192
 apps/desktop/sidecar/internal/tools/CLAUDE.md: 25600
 apps/desktop/src-tauri/CLAUDE.md: 25088
-apps/desktop/src-tauri/linux/CLAUDE.md: 6144
+apps/desktop/src-tauri/linux/CLAUDE.md: 6656
 apps/desktop/src-tauri/src/updater/CLAUDE.md: 3584
 apps/desktop/src/CLAUDE.md: 25088
 apps/desktop/src/components/chat/CLAUDE.md: 19456

@@ -7,6 +7,7 @@ amended_by:
   - [Arch gets the app on the AUR, from the .deb and from source](2026-12-04-arch-gets-the-app-on-the-aur-from-the-deb-and-from-source.md)
   - [Fedora gets the app on COPR, built from the vendored source](2026-12-04-fedora-gets-the-app-on-copr-built-from-the-vendored-source.md)
   - [openSUSE gets the app on OBS, built from the vendored source](2026-12-04-opensuse-gets-the-app-on-obs-built-from-the-vendored-source.md)
+  - [Ubuntu gets the app from the Kubetail PPA, built from source](2026-12-04-ubuntu-gets-the-app-from-the-kubetail-ppa-built-from-source.md)
 ---
 
 # Desktop pre-releases are rc.N, mapped to a version per package format

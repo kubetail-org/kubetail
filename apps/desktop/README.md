@@ -13,6 +13,19 @@ Kubetail Desktop is a command center for monitoring, troubleshooting and auditin
 
 Its releases are tagged `desktop/v<semver>`; the [CHANGELOG](../../CHANGELOG.md#desktop) links them.
 
+## Install
+
+Each [release](https://github.com/kubetail-org/kubetail/releases) attaches the app for macOS, Windows and Linux. On Linux, a package manager also installs it and keeps it up to date:
+
+```sh
+# Ubuntu 24.04 or newer (apt)
+sudo add-apt-repository ppa:kubetail/kubetail
+sudo apt update && sudo apt install kubetail-desktop
+
+# Arch Linux (AUR)
+yay -S kubetail-desktop-bin   # or kubetail-desktop, built from source
+```
+
 ## Requirements
 
 - [Rust](https://rustup.rs/), through rustup: `src-tauri/rust-toolchain.toml` pins the version
