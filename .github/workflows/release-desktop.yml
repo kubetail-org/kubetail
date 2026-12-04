@@ -27,7 +27,11 @@ jobs:
   config:
     name: Plan
     if: github.repository == 'kubetail-org/kubetail'
-    runs-on: ubuntu-slim
+    # Not ubuntu-slim: the gate below runs gh.
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
     outputs:
       version: ${{ steps.config.outputs.version }}
       signing_policy: ${{ steps.config.outputs.signing_policy }}
@@ -66,6 +70,20 @@ jobs:
             echo "dry_run=${dry_run}"
             echo "$package_versions"
           } >> "$GITHUB_OUTPUT"
+
+      # A tag whose Linux packages never built and installed fails here, before
+      # any signing or notarization. Rerun this job once that run passes.
+      - name: Assert packages-desktop.yml passed on the tagged commit
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha="$(git rev-parse HEAD)"
+          passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/packages-desktop.yml/runs?head_sha=$sha&status=success" --jq .total_count)"
+          if [ "$passed" = 0 ]; then
+            echo "packages-desktop.yml has not passed on $sha" >&2
+            exit 1
+          fi
 
   build-sidecar:
     name: Build · Sidecar (${{ matrix.os }}, ${{ matrix.arch }})
@@ -189,10 +207,6 @@ jobs:
       - name: Restore sidecar exec bit
         run: chmod +x apps/desktop/src-tauri/binaries/*
 
-      - name: Install dependencies
-        working-directory: ./apps/desktop
-        run: pnpm install --frozen-lockfile
-
       # On this runner, so bwrap and pasta link the same glibc as the app.
       - name: Build bwrap
         run: make build-desktop-bwrap
@@ -205,41 +219,19 @@ jobs:
       - name: Bundle embedded sources
         run: make build-desktop-embedded-sources
 
-      # Sidecar is prebuilt and downloaded above; override
-      # beforeBuildCommand to build the frontend but not the sidecar.
-      - name: Build bundle
-        working-directory: ./apps/desktop
+      # make installs apps/desktop's dependencies first.
+      - name: Build packages
         env:
           VERSION: ${{ needs.config.outputs.version }}
-        run: pnpm tauri build --bundles deb -c "{\"version\":\"$VERSION\",\"build\":{\"beforeBuildCommand\":\"pnpm build\"}}"
-
-      # An RPM version cannot hold an rc's `-`, and Tauri takes only a SemVer
-      # version, so the RPM bundles the binary built above under the config
-      # job's RPM version and release.
-      - name: Bundle RPM
-        working-directory: ./apps/desktop
-        env:
           RPM_VERSION: ${{ needs.config.outputs.rpm_version }}
           RPM_RELEASE: ${{ needs.config.outputs.rpm_release }}
-        run: pnpm tauri bundle --bundles rpm -c "{\"version\":\"$RPM_VERSION\",\"bundle\":{\"linux\":{\"rpm\":{\"release\":\"$RPM_RELEASE\"}}}}"
-
-      # Tauri names the files after productName; the release names them
-      # kubetail-desktop-<version>-<os>-<arch>.<ext>. A target that is not a
-      # directory makes cp fail unless the glob matches exactly one file.
-      - name: Collect bundle
-        env:
-          VERSION: ${{ needs.config.outputs.version }}
-          ARCH: ${{ matrix.arch }}
-        run: |
-          mkdir -p assets
-          cp apps/desktop/src-tauri/target/release/bundle/deb/*.deb "assets/kubetail-desktop-$VERSION-linux-$ARCH.deb"
-          cp apps/desktop/src-tauri/target/release/bundle/rpm/*.rpm "assets/kubetail-desktop-$VERSION-linux-$ARCH.rpm"
+        run: make build-desktop-linux-packages
 
       - name: Upload bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: assets-bundle-linux-${{ matrix.arch }}
-          path: assets/*
+          path: bin/desktop-packages/*
 
       # Not prefixed "assets-bundle-": the release job compares each
       # architecture's archive before attaching one.
