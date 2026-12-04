@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The notification list the bell's popup and the inbox both draw.
+// The notification list the bell's popup and the inbox both draw, and the inbox.
+export { NotificationsDialog } from './dialog';
 export { NotificationList } from './list';
 export type { NotificationListProps } from './list';

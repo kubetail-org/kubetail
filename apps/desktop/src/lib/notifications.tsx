@@ -19,7 +19,6 @@
 // unasked: a send follows the user's press, or a place drawn that the
 // notification leads to. The provider also takes each press of an OS notification
 // the host holds for this window, and follows it as a row's press does.
-import { useNavigate } from '@tanstack/react-router';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -312,21 +311,15 @@ function usePressState(notifications: Notification[] | null): PressContextValue 
     if (outcome) setDecided({ press, outcome, released: false });
   }
 
-  const navigate = useNavigate();
   const dialogHost = useDialogHost();
   const outcome = decided?.outcome ?? null;
   const followed = useRef<PressOutcome | null>(null);
   useEffect(() => {
     if (!outcome || followed.current === outcome) return;
     followed.current = outcome;
-    if (outcome.kind === 'incident') {
-      dialogHost?.openDialog('incidents', outcome.incidentID);
-      return;
-    }
-    // A dialog left open would cover the inbox.
-    dialogHost?.closeDialog();
-    void navigate({ to: '/notifications' });
-  }, [outcome, dialogHost, navigate]);
+    if (outcome.kind === 'incident') dialogHost?.openDialog('incidents', outcome.incidentID);
+    else dialogHost?.openDialog('notifications');
+  }, [outcome, dialogHost]);
 
   const details = outcome?.kind === 'details' && !decided?.released ? outcome : null;
   const releaseDetails = useCallback(() => setDecided((d) => d && { ...d, released: true }), []);

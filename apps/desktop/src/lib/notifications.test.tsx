@@ -29,28 +29,20 @@ type Fold = {
   options: unknown;
   redraw: () => void;
 };
-const { folds, useFoldedSubscriptionMock, sends, listenMock, openDialog, closeDialog, navigate, state } = vi.hoisted(
-  () => ({
-    folds: new Map<string, Fold>(),
-    useFoldedSubscriptionMock: vi.fn(),
-    sends: new Map<string, ReturnType<typeof vi.fn>>(),
-    listenMock: vi.fn(),
-    openDialog: vi.fn(),
-    closeDialog: vi.fn(),
-    navigate: vi.fn(),
-    state: { incidents: null as Incident[] | null },
-  }),
-);
+const { folds, useFoldedSubscriptionMock, sends, listenMock, openDialog, state } = vi.hoisted(() => ({
+  folds: new Map<string, Fold>(),
+  useFoldedSubscriptionMock: vi.fn(),
+  sends: new Map<string, ReturnType<typeof vi.fn>>(),
+  listenMock: vi.fn(),
+  openDialog: vi.fn(),
+  state: { incidents: null as Incident[] | null },
+}));
 const { invokeMock, factory } = mockTauriCore();
 vi.mock('@tauri-apps/api/core', () => factory());
 vi.mock('@tauri-apps/api/webviewWindow', () => ({ getCurrentWebviewWindow: () => ({ listen: listenMock }) }));
-vi.mock('@tanstack/react-router', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@tanstack/react-router')>()),
-  useNavigate: () => navigate,
-}));
 vi.mock('@/lib/dialog', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/dialog')>()),
-  useDialogHost: () => ({ openDialog, closeDialog }),
+  useDialogHost: () => ({ openDialog }),
 }));
 vi.mock('@/lib/incidents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/incidents')>()),
@@ -317,20 +309,17 @@ describe('an OS notification press', () => {
     await waitFor(() => expect(openDialog).toHaveBeenCalledWith('incidents', 'i1'));
     rerender();
     expect(openDialog).toHaveBeenCalledTimes(1);
-    expect(navigate).not.toHaveBeenCalled();
-    expect(closeDialog).not.toHaveBeenCalled();
     expect(sends.get('NotificationMarkRead')).not.toHaveBeenCalled();
   });
 
-  it('opens the inbox, closing any dialog over it, for a notification the settled map lacks', async () => {
+  it('opens the inbox for a notification the settled map lacks', async () => {
     pressesWaiting({ notificationID: 'gone' });
     const { result } = press();
     await taken();
     pushNotifications(added({ id: 'n1' }), bookmark);
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/notifications' }));
+    await waitFor(() => expect(openDialog).toHaveBeenCalledWith('notifications'));
     expect(result.current.outcome).toEqual({ kind: 'inbox' });
     expect(result.current.details).toBeNull();
-    expect(closeDialog).toHaveBeenCalled();
   });
 
   it('opens the inbox with the details of one whose incident the settled lists lack, and lets them go', async () => {
@@ -339,9 +328,9 @@ describe('an OS notification press', () => {
     await taken();
     pushNotifications(added({ id: 'n1', destination: incidentDestination('i-gone') }), bookmark);
     incidentsLand([], rerender);
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/notifications' }));
+    await waitFor(() => expect(openDialog).toHaveBeenCalledWith('notifications'));
     expect(result.current.details).toEqual({ kind: 'details', notificationID: 'n1' });
-    expect(openDialog).not.toHaveBeenCalled();
+    expect(openDialog).toHaveBeenCalledTimes(1);
 
     act(() => result.current.releaseDetails());
     expect(result.current.details).toBeNull();
@@ -360,13 +349,13 @@ describe('an OS notification press', () => {
     listenMock.mockResolvedValue(unlisten);
     pressesWaiting({ notificationID: null }, { notificationID: null });
     const { result, unmount } = press();
-    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(openDialog).toHaveBeenCalledTimes(1));
     const first = result.current.outcome;
     expect(first).toEqual({ kind: 'inbox' });
 
     const waiting = listenMock.mock.calls[0][1] as () => void;
     act(() => waiting());
-    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(openDialog).toHaveBeenNthCalledWith(2, 'notifications'));
     expect(result.current.outcome).not.toBe(first);
 
     unmount();

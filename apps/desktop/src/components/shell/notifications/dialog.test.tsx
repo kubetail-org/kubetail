@@ -12,23 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Notification, UnreadNotifications } from '@/lib/notifications';
-import { notificationRecord, renderWithRouter } from '@/test-utils';
-
-// Stands in for the layout route, so the inbox mounts without the provider stack
-// `__root` builds.
-vi.mock('@/routes/_app', async () => {
-  const { createRootRoute, createRoute, Outlet } = await import('@tanstack/react-router');
-  const testRoot = createRootRoute();
-  return {
-    testRoot,
-    Route: createRoute({ getParentRoute: () => testRoot, id: 'app', component: () => <Outlet /> }),
-  };
-});
+import { notificationRecord } from '@/test-utils';
 
 // The list has its own suite; here it only has to say what it was given.
 const { state, listProps, openDialog, markAllRead, releaseDetails } = vi.hoisted(() => ({
@@ -43,7 +32,7 @@ const { state, listProps, openDialog, markAllRead, releaseDetails } = vi.hoisted
   markAllRead: vi.fn(),
   releaseDetails: vi.fn(),
 }));
-vi.mock('@/components/shell/notifications', () => ({
+vi.mock('./list', () => ({
   NotificationList: (props: { notifications: Notification[] | null; empty: string }) => {
     listProps.current = props;
     return <p data-testid="list">{props.notifications?.map((n) => n.id).join(',') ?? 'loading'}</p>;
@@ -61,14 +50,11 @@ vi.mock('@/lib/dialog', async (importOriginal) => ({
   useDialog: () => ({ openDialog }),
 }));
 
-const { testRoot, Route: appRoute } = (await import('@/routes/_app')) as unknown as {
-  testRoot: import('@tanstack/react-router').AnyRoute;
-  Route: import('@tanstack/react-router').AnyRoute;
-};
-const { Route: notificationsRoute } = await import('./notifications');
+const { NotificationsDialog } = await import('./dialog');
 
-const render = () =>
-  renderWithRouter(testRoot.addChildren([appRoute.addChildren([notificationsRoute])]), '/notifications');
+const onOpenChange = vi.fn();
+const renderDialog = () => render(<NotificationsDialog open onOpenChange={onOpenChange} />);
+const dialog = () => screen.getByRole('dialog', { name: 'Notifications' });
 const filter = (name: string) => within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name });
 
 beforeEach(() => {
@@ -82,9 +68,10 @@ beforeEach(() => {
   state.details = null;
 });
 
-describe('notifications route', () => {
-  it('starts on All, with the summary, and marks nothing as it opens', async () => {
-    await render();
+describe('NotificationsDialog', () => {
+  it('starts on All, with the summary, and marks nothing as it opens', () => {
+    renderDialog();
+    expect(dialog()).toBeInTheDocument();
     expect(filter('All')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('list')).toHaveTextContent('unread,read');
     expect(screen.getByText('1 unread · 1 critical')).toBeInTheDocument();
@@ -93,7 +80,7 @@ describe('notifications route', () => {
   });
 
   it('has the list keep the unread alone under Unread, and say when none is left', async () => {
-    await render();
+    renderDialog();
     await userEvent.click(filter('Unread'));
     expect(filter('Unread')).toHaveAttribute('aria-pressed', 'true');
     expect(listProps.current).toMatchObject({ unreadOnly: true, empty: 'No unread notifications' });
@@ -102,42 +89,47 @@ describe('notifications route', () => {
   it('passes on loading before the notifications land, under either filter', async () => {
     state.notifications = null;
     state.unread = null;
-    await render();
+    renderDialog();
     await userEvent.click(filter('Unread'));
     expect(screen.getByTestId('list')).toHaveTextContent('loading');
   });
 
-  it('opens the details a press asked for, and lets them go as it unmounts', async () => {
+  it('opens the details a press asked for, and lets them go as it unmounts', () => {
     state.details = { kind: 'details', notificationID: 'unread' };
-    const { unmount } = await render();
+    const { unmount } = renderDialog();
     expect(listProps.current).toMatchObject({ pressedDetails: state.details });
     expect(releaseDetails).not.toHaveBeenCalled();
     unmount();
     expect(releaseDetails).toHaveBeenCalledTimes(1);
   });
 
-  it('opens the Incidents dialog on an incident the list follows', async () => {
-    await render();
+  it('opens the Incidents dialog on an incident the list follows', () => {
+    renderDialog();
     (listProps.current!.onOpenIncident as (id: string) => void)('i1');
     expect(openDialog).toHaveBeenCalledWith('incidents', 'i1');
   });
 
   it('marks all as read, holds it with nothing unread, and draws a refusal', async () => {
     state.allError = 'refused';
-    const { unmount } = await render();
+    const { unmount } = renderDialog();
     await userEvent.click(screen.getByRole('button', { name: 'Mark all as read' }));
     expect(markAllRead).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('alert')).toHaveTextContent('refused');
     unmount();
 
     state.unread = { total: 0, critical: 0, warning: 0, info: 0 };
-    await render();
+    renderDialog();
     expect(screen.getByRole('button', { name: 'Mark all as read' })).toBeDisabled();
   });
 
-  it('bounds its scroll inside the layout', async () => {
-    await render();
-    expect(screen.getByRole('region', { name: 'Notifications' })).toHaveClass('min-h-0', 'flex-1', 'flex-col');
-    expect(screen.getByTestId('list').parentElement).toHaveClass('flex-1', 'overflow-auto');
+  it('asks to close from its close button', async () => {
+    renderDialog();
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Close' }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('scrolls the list inside the dialog', () => {
+    renderDialog();
+    expect(screen.getByTestId('list').parentElement).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto');
   });
 });
