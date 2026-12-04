@@ -1,0 +1,50 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: kubetail-desktop
+Upstream-Contact: Andres Morey <andres@kubetail.com>
+Source: https://github.com/kubetail-org/kubetail
+Comment:
+ The source is the release's kubetail-desktop-<version>-vendored.tar.gz.
+ apps/desktop/sidecar/vendor/ and apps/desktop/src-tauri/vendor/ hold the
+ sidecar's Go modules and the host's crates, each under the license it
+ carries. apps/desktop/licenses/THIRD_PARTY_NOTICES.md, installed in
+ /usr/share/doc/kubetail-desktop/, names the programs bundled beside the app.
+
+Files: *
+Copyright: 2024-2026 The Kubetail Authors
+License: Apache-2.0
+
+Files: apps/desktop/src-tauri/linux/bubblewrap-*.tar.xz
+Copyright: 2016 Alexander Larsson
+           2017-2019 Giuseppe Scrivano <giuseppe@scrivano.org>
+License: LGPL-2+
+
+Files: apps/desktop/src-tauri/linux/passt-*.tar.xz
+Copyright: 2020-2026 Red Hat GmbH
+License: GPL-2+ and BSD-3-clause
+
+Files: apps/desktop/src-tauri/linux/kubetail-desktop-bwrap
+Copyright: AppArmor's authors
+License: GPL-2
+
+Files: apps/desktop/src-tauri/linux/kubetail-desktop-pasta
+Copyright: 2022 Red Hat GmbH
+License: GPL-2+
+
+License: Apache-2.0
+ On Debian systems, the complete text of the Apache License Version 2.0
+ can be found in "/usr/share/common-licenses/Apache-2.0".
+
+License: LGPL-2+
+ On Debian systems, the complete text of the GNU Library General Public
+ License version 2 can be found in "/usr/share/common-licenses/LGPL-2".
+
+License: GPL-2+
+ On Debian systems, the complete text of the GNU General Public License
+ version 2 can be found in "/usr/share/common-licenses/GPL-2".
+
+License: GPL-2
+ On Debian systems, the complete text of the GNU General Public License
+ version 2 can be found in "/usr/share/common-licenses/GPL-2".
+
+License: BSD-3-clause
+ The text is in /usr/share/doc/kubetail-desktop/passt-LICENSE-BSD-3-Clause.

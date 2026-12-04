@@ -1,0 +1,31 @@
+Source: kubetail-desktop
+Section: utils
+Priority: optional
+Maintainer: Andres Morey <andres@kubetail.com>
+Build-Depends:
+  debhelper-compat (= 13),
+  golang-1.26-go (>= ${GO_VERSION}),
+  rustc-1.97,
+  cargo-1.97,
+  pkgconf,
+  meson,
+  ninja-build,
+  xz-utils,
+  libcap-dev,
+  libwebkit2gtk-4.1-dev,
+  libgtk-3-dev,
+  libayatana-appindicator3-dev,
+  librsvg2-dev
+Standards-Version: 4.6.2
+Homepage: https://github.com/kubetail-org/kubetail
+Rules-Requires-Root: no
+
+Package: kubetail-desktop
+Architecture: amd64 arm64
+# The tray loads libayatana-appindicator at run time, so shlibs cannot see it.
+Depends: ${shlibs:Depends}, ${misc:Depends}, libayatana-appindicator3-1
+Description: Monitor and troubleshoot Kubernetes clusters with AI agents
+ Kubetail Desktop is a command center for monitoring, troubleshooting
+ and auditing Kubernetes clusters. AI agents read logs and debug issues
+ in a sandbox that redacts secrets and withholds credentials from the
+ models.
