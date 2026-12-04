@@ -429,8 +429,10 @@ jobs:
       # The spec installs the release .rpm's files, so their lists must be equal.
       - name: Compare the packages' files
         run: |
-          docker run --rm -v "$PWD:/work" -w /work fedora:latest \
-            bash -c 'diff -u <(rpm -qlp packages/*.rpm) <(rpm -qlp copr/*.rpm)'
+          files() {
+            docker run --rm -v "$PWD:/work:ro" -w /work fedora:latest rpm -qlp "$1"
+          }
+          diff -u <(files packages/*.rpm) <(files copr/*.rpm)
 
       # In a fresh container, without the build's packages.
       - name: Install and check the package
