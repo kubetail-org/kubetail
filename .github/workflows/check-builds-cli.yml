@@ -6,7 +6,10 @@ name: check-builds-cli
 # openSUSE Leap and Tumbleweed and the PPA's package as Launchpad builds it,
 # emerges the GURU ebuild in gentoo/stage3, and builds and installs the AUR's
 # kubetail-cli on Arch and Alpine's package on alpine:latest, and lints, tests
-# and installs the MacPorts port on macOS.
+# and installs the MacPorts port on macOS. From the archive it also builds the
+# release's binaries, unsigned, and from those renders and checks the
+# manifests of the channels that repackage them: krew, Snap, WinGet and
+# Chocolatey.
 
 # check-builds.yml calls this daily, holds the concurrency group and skips a
 # fork's scheduled run; a dispatch runs it alone.
@@ -336,6 +339,290 @@ jobs:
           VERSION: ${{ needs.plan.outputs.version }}
         run: bash cli/scripts/check-macports-port.sh "$VERSION" "vendored-source/kubetail-$VERSION-vendored.tar.gz"
 
+  # The release's binaries and archives as release-cli.yml's build,
+  # package-tarball and sign-windows jobs name and pack them, unsigned, with a
+  # SHA256SUMS of their own. Cross-compiled on one runner: CGO is off.
+  binaries:
+    name: Build · Binaries
+    needs: [plan, vendored]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/setup-environment
+          sparse-checkout-cone-mode: false
+
+      - uses: ./.github/actions/setup-environment
+        with:
+          setup-go: "true"
+
+      - name: Download vendored source
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vendored-source
+          path: vendored-source
+
+      - name: Build and pack the binaries
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          tar -C "$RUNNER_TEMP" -xzf "vendored-source/kubetail-$VERSION-vendored.tar.gz"
+          src="$RUNNER_TEMP/kubetail-$VERSION"
+          assets="$PWD/assets"
+          mkdir -p "$assets"
+          for os in darwin linux windows; do
+            for arch in amd64 arm64; do
+              name="kubetail-$os-$arch"
+              (cd "$src/cli" && GOWORK=off CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
+                go build -mod=vendor -o "$assets/$name" \
+                -ldflags="-s -w -X 'github.com/kubetail-org/kubetail/cli/cmd.version=$VERSION'" .)
+              exe=kubetail
+              if [ "$os" = windows ]; then exe=kubetail.exe; fi
+              pack="$(mktemp -d)"
+              install -m 755 "$assets/$name" "$pack/$exe"
+              cp "$src/LICENSE" "$pack/"
+              tar -C "$pack" -czf "$assets/$name.tar.gz" "$exe" LICENSE
+              if [ "$os" = windows ]; then
+                (cd "$pack" && zip -q "$assets/$name.zip" "$exe")
+              fi
+            done
+          done
+          (cd "$assets" && sha256sum -- * > SHA256SUMS)
+          cat "$assets/SHA256SUMS"
+
+      - name: Upload binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: binaries
+          path: assets/*
+
+  # Installs the plugin from the local manifest and tarball, which krew checks
+  # against the manifest's SHA-256.
+  krew:
+    name: Install · Krew (ubuntu-24.04, amd64)
+    needs: [plan, binaries]
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            cli/scripts
+            .github/ci-config/krew
+          sparse-checkout-cone-mode: false
+
+      - name: Download binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: binaries
+          path: assets
+
+      - name: Render the manifest
+        run: bash cli/scripts/render-krew-manifest.sh "$VERSION" assets/SHA256SUMS krew
+
+      # The runner image ships kubectl.
+      - name: Install krew
+        run: |
+          curl -fsSLO https://github.com/kubernetes-sigs/krew/releases/latest/download/krew-linux_amd64.tar.gz
+          tar -xzf krew-linux_amd64.tar.gz
+          ./krew-linux_amd64 install krew
+          echo "$HOME/.krew/bin" >> "$GITHUB_PATH"
+
+      - name: Install the plugin
+        run: kubectl krew install --manifest=krew/krew.yaml --archive=assets/kubetail-linux-amd64.tar.gz
+
+      - name: Check the version
+        run: kubectl kubetail --version | grep -F -- "$VERSION"
+
+  # Packs the snap on the host (--destructive-mode), whose release must be the
+  # snap's base, core22, so its build can download the tarball from a file://
+  # URL. Then installs it.
+  snap:
+    name: Install · Snap (ubuntu-22.04, amd64)
+    needs: [plan, binaries]
+    runs-on: ubuntu-22.04
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            cli/scripts
+            .github/ci-config/snapcraft
+          sparse-checkout-cone-mode: false
+
+      - name: Download binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: binaries
+          path: assets
+
+      - name: Render snapcraft.yaml
+        run: |
+          RELEASE_URL="file://$PWD/assets" \
+            bash cli/scripts/render-snapcraft-manifest.sh "$VERSION" snapcraft
+
+      - name: Install snapcraft
+        run: sudo snap install snapcraft --classic
+
+      - name: Pack the snap
+        working-directory: snapcraft
+        run: sudo snapcraft pack --destructive-mode
+
+      - name: Install the snap
+        run: sudo snap install --dangerous snapcraft/kubetail_*.snap
+
+      - name: Check the version
+        run: /snap/bin/kubetail --version | grep -F -- "$VERSION"
+
+  # Renders the WinGet and Chocolatey manifests on Linux, as their publish
+  # workflows do, for the Windows jobs. winget-published is the form
+  # publish-cli-winget.yml proposes; the local forms download the binaries
+  # from the server each Windows job runs on 127.0.0.1:8000.
+  windows-manifests:
+    name: Render · Windows manifests
+    needs: [plan, binaries]
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            cli/scripts
+            .github/ci-config/winget
+            .github/ci-config/chocolatey
+          sparse-checkout-cone-mode: false
+
+      - name: Download binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: binaries
+          path: assets
+
+      - name: Render the manifests
+        run: |
+          bash cli/scripts/render-winget-manifest.sh "$VERSION" assets/SHA256SUMS manifests/winget-published
+          export RELEASE_URL=http://127.0.0.1:8000
+          bash cli/scripts/render-winget-manifest.sh "$VERSION" assets/SHA256SUMS manifests/winget
+          bash cli/scripts/render-chocolatey-manifest.sh "$VERSION" assets/SHA256SUMS manifests/chocolatey
+
+      - name: Upload manifests
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-manifests
+          path: manifests
+
+  # Validates the published form, then installs from the local one, which
+  # needs an http URL: WinGet takes no file:// one.
+  winget:
+    name: Install · WinGet (windows-2025, amd64)
+    needs: [plan, binaries, windows-manifests]
+    runs-on: windows-2025
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - name: Download binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: binaries
+          path: assets
+
+      - name: Download manifests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-manifests
+          path: manifests
+
+      - name: Validate the manifests
+        shell: pwsh
+        run: |
+          winget validate --manifest manifests/winget-published
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # Until the job ends, so the install steps can download from it.
+      - &serve_step
+        name: Serve the binaries
+        shell: pwsh
+        run: |
+          Start-Process python -ArgumentList '-m', 'http.server', '8000', '--bind', '127.0.0.1', '--directory', "$PWD\assets"
+          $deadline = (Get-Date).AddSeconds(60)
+          while ($true) {
+            try {
+              Invoke-WebRequest http://127.0.0.1:8000/SHA256SUMS -UseBasicParsing | Out-Null
+              break
+            } catch {
+              if ((Get-Date) -gt $deadline) { throw "the server did not start: $_" }
+              Start-Sleep -Milliseconds 200
+            }
+          }
+
+      # Installing from a local manifest is off until an admin enables it.
+      - name: Install from the manifests
+        shell: pwsh
+        run: |
+          winget settings --enable LocalManifestFiles
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          winget install --manifest manifests/winget --accept-source-agreements --accept-package-agreements --disable-interactivity
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # The session's PATH predates the alias WinGet links for a portable
+      # package.
+      - name: Check the version
+        shell: pwsh
+        run: |
+          $out = & "$env:LOCALAPPDATA\Microsoft\WinGet\Links\kubetail.exe" --version
+          Write-Output $out
+          if (-not ($out -match [regex]::Escape($env:VERSION))) { throw "want version $env:VERSION" }
+
+  # Packs the package and installs it from the local source. Its install
+  # script downloads the binary from the server and checks its SHA-256.
+  chocolatey:
+    name: Install · Chocolatey (windows-2025, amd64)
+    needs: [plan, binaries, windows-manifests]
+    runs-on: windows-2025
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - name: Download binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: binaries
+          path: assets
+
+      - name: Download manifests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-manifests
+          path: manifests
+
+      - name: Pack the package
+        shell: pwsh
+        run: |
+          choco pack manifests/chocolatey/kubetail.nuspec --output-directory packages
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - *serve_step
+
+      - name: Install the package
+        shell: pwsh
+        run: |
+          choco install kubetail --source "$PWD\packages" --version $env:VERSION --prerelease --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Check the version
+        shell: pwsh
+        run: |
+          $out = & "$env:ChocolateyInstall\bin\kubetail.exe" --version
+          Write-Output $out
+          if (-not ($out -match [regex]::Escape($env:VERSION))) { throw "want version $env:VERSION" }
+
   summary:
     name: Report · Failures
     needs:
@@ -347,6 +634,12 @@ jobs:
       - aur
       - alpine
       - macports
+      - binaries
+      - krew
+      - snap
+      - windows-manifests
+      - winget
+      - chocolatey
     # A scheduled run is on main. failure() is true only when a job failed, so
     # a run that skipped whole files nothing.
     if: failure() && github.ref == 'refs/heads/main'
