@@ -3,6 +3,7 @@ title: Linux ships only the .deb and the .rpm
 date: 2026-11-07
 scope: repo
 status: Accepted
+amended_by: [Arch gets the app on the AUR, from the .deb and from source](2026-12-04-arch-gets-the-app-on-the-aur-from-the-deb-and-from-source.md)
 ---
 
 # Linux ships only the .deb and the .rpm

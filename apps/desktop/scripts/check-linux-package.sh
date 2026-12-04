@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Installs a Kubetail Desktop .deb or .rpm with the distro's own package
-# manager, so its dependencies resolve as a user's would, then fails when any
-# installed program links a library the system lacks. packages-desktop.yml runs
-# it as root in each distro's container, and check-linux-sandbox.sh in each VM.
+# Installs a Kubetail Desktop .deb, .rpm or .pkg.tar.zst with the distro's
+# own package manager, so its dependencies resolve as a user's would, then
+# fails when any installed program links a library the system lacks.
+# packages-desktop.yml runs it as root in each distro's container, and
+# check-linux-sandbox.sh in each VM.
 #
-# Usage: scripts/check-linux-package.sh <package>   (a .deb or a .rpm)
+# Usage: scripts/check-linux-package.sh <package>   (a .deb, a .rpm or a .pkg.tar.zst)
 set -euo pipefail
 
 package="${1:?usage: check-linux-package.sh <package>}"
@@ -26,8 +27,13 @@ elif command -v zypper >/dev/null; then
   # The package is built here, not signed by a repository.
   zypper --non-interactive install --allow-unsigned-rpm "$package"
   command -v ldd >/dev/null || zypper --non-interactive install /usr/bin/ldd
+elif command -v pacman >/dev/null; then
+  # Arch supports no partial upgrade: the dependencies resolve against a
+  # synced, upgraded system.
+  pacman -Syu --noconfirm
+  pacman -U --noconfirm "$package"
 else
-  echo "no apt-get, dnf or zypper here" >&2
+  echo "no apt-get, dnf, zypper or pacman here" >&2
   exit 1
 fi
 

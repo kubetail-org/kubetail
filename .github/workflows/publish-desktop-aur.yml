@@ -1,0 +1,150 @@
+name: publish-desktop-aur
+
+# Publishes a desktop final to the AUR as kubetail-desktop-bin, which
+# repackages the release's .deb, and kubetail-desktop, which builds from its
+# vendored source. A pre-release sends no `released`, and pacman's pkgver
+# cannot hold its `-`, so only finals are published. packages-desktop.yml
+# builds and installs both packages from each commit's files.
+
+permissions:
+  contents: read
+
+on:
+  release:
+    types:
+      - released
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish"
+        required: true
+        type: string
+      dry_run:
+        description: "Dry run"
+        required: false
+        type: boolean
+        default: true
+
+jobs:
+  publish:
+    name: Publish · AUR
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && (github.event_name == 'workflow_dispatch'
+        || startsWith(github.event.release.tag_name, 'desktop/v'))
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - kubetail-desktop-bin
+          - kubetail-desktop
+    environment: production
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PACKAGE: ${{ matrix.package }}
+    steps:
+      - name: Config
+        id: config
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]; then
+            version="$INPUT_VERSION"
+            dry_run="$INPUT_DRY_RUN"
+          else
+            version="${RELEASE_TAG#desktop/v}"
+            dry_run="false"
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Not a desktop final: $version" >&2
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "dry_run=$dry_run"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Download SHA256SUMS
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+        run: |
+          gh release download "desktop/v$VERSION" --pattern SHA256SUMS --dir downloads
+
+      - name: Checkout kubetail repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/ci-config/aur/${{ matrix.package }}
+          sparse-checkout-cone-mode: false
+          fetch-depth: 1
+          path: kubetail
+
+      - name: Load AUR SSH key
+        uses: webfactory/ssh-agent@e83874834305fe9a4a2997156cb26c5de65a8555 # v0.10.0
+        with:
+          ssh-private-key: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+
+      # The first push registers the package; until then the clone is an
+      # empty repository.
+      - name: Checkout AUR repo
+        env:
+          KNOWN_HOSTS: ${{ vars.AUR_SSH_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+          git clone "ssh://aur@aur.archlinux.org/$PACKAGE.git"
+
+      - name: Execute templates
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+        run: |
+          sha256() {
+            tr -d '\r' < downloads/SHA256SUMS | awk -v name="$1" '$2 == name {print $1}'
+          }
+          SHA256=$(sha256 "kubetail-desktop-$VERSION-vendored.tar.gz")
+          AMD64_SHA256=$(sha256 "kubetail-desktop-$VERSION-linux-amd64.deb")
+          ARM64_SHA256=$(sha256 "kubetail-desktop-$VERSION-linux-arm64.deb")
+          if [ -z "$SHA256" ] || [ -z "$AMD64_SHA256" ] || [ -z "$ARM64_SHA256" ]; then
+            echo "SHA256SUMS lacks a .deb or the vendored source" >&2
+            exit 1
+          fi
+          export SHA256 AMD64_SHA256 ARM64_SHA256
+
+          src_dir="kubetail/.github/ci-config/aur/$PACKAGE"
+          vars='${VERSION} ${SHA256} ${AMD64_SHA256} ${ARM64_SHA256}'
+          envsubst "$vars" < "$src_dir/PKGBUILD.tmpl" > "$PACKAGE/PKGBUILD"
+          envsubst "$vars" < "$src_dir/SRCINFO.tmpl" > "$PACKAGE/.SRCINFO"
+
+      - name: Debug
+        if: ${{ steps.config.outputs.dry_run == 'true' }}
+        working-directory: ./${{ matrix.package }}
+        run: |
+          echo "========= PKGBUILD ========="
+          cat PKGBUILD
+
+          echo "========= .SRCINFO ========="
+          cat .SRCINFO
+
+      # The AUR takes pushes to master alone.
+      - name: Push changes to AUR repo
+        if: ${{ steps.config.outputs.dry_run == 'false' }}
+        working-directory: ./${{ matrix.package }}
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+        run: |
+          git config user.name "Andres Morey"
+          git config user.email "andres@kubetail.com"
+
+          git add PKGBUILD .SRCINFO
+          if git diff --staged --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+
+          git commit -m "release: $VERSION"
+          git push origin HEAD:master
