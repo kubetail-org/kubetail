@@ -58,27 +58,22 @@ jobs:
           sparse-checkout: |
             .github/ci-config/obs/kubetail-cli
             cli/scripts/render-obs-package.sh
-            cli/go.mod
           sparse-checkout-cone-mode: false
           path: kubetail
           persist-credentials: false
 
-      - name: Download SHA256SUMS
-        uses: robinraju/release-downloader@28fc21f50d76778e7023361aa1f863e717d3d56f # v1.13
-        with:
-          repository: kubetail-org/kubetail
-          tag: ${{ format('cli/v{0}', steps.config.outputs.version) }}
-          fileName: "SHA256SUMS"
-          out-file-path: "downloads"
-
-      - name: Extract shasum
-        id: meta
-        working-directory: ./downloads
+      # The script reads the version, the SHA-256 and the Go floor from the
+      # release's archive, so a dispatch from main renders an older release
+      # with that release's Go.
+      - name: Download the vendored source
         env:
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.config.outputs.version }}
         run: |
-          SHA256=$( tr -d '\r' < './SHA256SUMS' | awk -v f="kubetail-${VERSION}-vendored.tar.gz" '$2 == f {print $1}' )
-          echo "sha256=$SHA256" >> $GITHUB_OUTPUT
+          gh release download "cli/v$VERSION" -R kubetail-org/kubetail --dir downloads \
+            --pattern SHA256SUMS --pattern "kubetail-$VERSION-vendored.tar.gz"
+          cd downloads
+          tr -d '\r' < SHA256SUMS | grep -Fx "$(sha256sum "kubetail-$VERSION-vendored.tar.gz")"
 
       - name: Configure osc and checkout project
         env:
@@ -99,9 +94,9 @@ jobs:
       - name: Execute templates
         env:
           VERSION: ${{ steps.config.outputs.version }}
-          SHA256: ${{ steps.meta.outputs.sha256 }}
         run: |
-          bash kubetail/cli/scripts/render-obs-package.sh "$VERSION" "$SHA256" "home:kubetail/kubetail-cli"
+          bash kubetail/cli/scripts/render-obs-package.sh \
+            "downloads/kubetail-$VERSION-vendored.tar.gz" "home:kubetail/kubetail-cli"
 
       - name: Publish to OBS
         working-directory: "home:kubetail/kubetail-cli"
