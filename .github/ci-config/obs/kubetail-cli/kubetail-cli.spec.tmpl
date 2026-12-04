@@ -1,15 +1,15 @@
 Name:           kubetail-cli
-Version:        ${VERSION}
-Release:        1%{?dist}
+Version:        ${RPM_VERSION}
+Release:        ${RPM_RELEASE}%{?dist}
 Summary:        Real-time logging tool for Kubernetes
 
 %global debug_package %{nil}
 
 License:        Apache-2.0
 URL:            https://github.com/kubetail-org/kubetail
-Source0:        kubetail-%{version}-vendored.tar.gz
+Source0:        kubetail-${VERSION}-vendored.tar.gz
 
-BuildRequires:  golang >= 1.26
+BuildRequires:  golang(API) >= ${GO_VERSION}
 BuildRequires:  glibc
 
 %description
@@ -20,14 +20,14 @@ Kubetail, you can view logs from all the containers in a workload
 timeline, delivered to a browser or terminal.
 
 %prep
-%setup -q -n kubetail-%{version}
+%setup -q -n kubetail-${VERSION}
 
 %build
 cd cli && \
   GOWORK=off \
   go build \
     -mod=vendor \
-    -ldflags="-s -w -X github.com/kubetail-org/kubetail/cli/cmd.version=%{version}" \
+    -ldflags="-s -w -X github.com/kubetail-org/kubetail/cli/cmd.version=${VERSION}" \
     -o ../bin/kubetail \
     main.go
 
@@ -40,5 +40,5 @@ install -D -m 0755 bin/kubetail %{buildroot}/usr/bin/kubetail
 /usr/bin/kubetail
 
 %changelog
-* ${TIMESTAMP} kubetail-bot <bot@kubetail.com> - ${VERSION}-1
+* ${TIMESTAMP} kubetail-bot <bot@kubetail.com> - ${RPM_VERSION}-${RPM_RELEASE}
 - Initial package
