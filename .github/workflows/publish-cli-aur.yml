@@ -3,8 +3,8 @@ name: publish-cli-aur
 # Publishes a CLI final to the AUR as kubetail-bin, which repackages the
 # release's Linux binaries, and kubetail-cli, which builds from its vendored
 # source. A pre-release sends no `released`, so only finals are published.
-# check-channels.yml checks the published channel daily; check-builds-cli.yml
-# builds neither package from main's files yet.
+# check-channels-cli.yml checks the published channel daily;
+# check-builds-cli.yml builds neither package from main's files yet.
 
 permissions:
   contents: read

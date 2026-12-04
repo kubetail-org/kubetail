@@ -515,9 +515,10 @@ lint-repo-md: ## Check local paths and anchors in every Markdown file, and every
 # actionlint type-checks the workflows and composite actions and shellchecks
 # their `run:` blocks; zizmor audits them against .github/ci-config/zizmor.yml.
 # zizmor's online audits run only when GH_TOKEN is set, as in CI. tools/go.mod
-# pins actionlint. tools/cicallers checks that ci.yml, coverage.yml and
-# stress.yml call every area workflow beside them, and tools/cisteps that each
-# of their steps runs make or a script, or says why not.
+# pins actionlint. tools/cicallers checks that ci.yml, coverage.yml,
+# check-builds.yml, check-channels.yml and stress.yml call every area workflow
+# beside them, and tools/cisteps that each of their steps runs make or a
+# script, or says why not.
 lint-repo-yaml: ## Lint every YAML file, then the workflows with actionlint, zizmor, cicallers and cisteps
 	uv tool run yamllint@1.38.0 --strict .
 	sc=$$(command -v shellcheck) || { echo "shellcheck not found" >&2; exit 1; }; \

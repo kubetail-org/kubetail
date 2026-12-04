@@ -34,11 +34,11 @@ rules:
     ignore:
       - auto-assign-issue.yml
 
-  # check-channels.yml installs our released packages on each distro's current
-  # image; a digest would freeze the distro it tests against.
+  # check-channels-cli.yml installs our released packages on each distro's
+  # current image; a digest would freeze the distro it tests against.
   unpinned-images:
     ignore:
-      - check-channels.yml
+      - check-channels-cli.yml
 
   # The Windows runners ship no package manager with bats, so npm installs it,
   # pinned to a version.

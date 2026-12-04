@@ -2,7 +2,7 @@ name: publish-cli-winget
 
 # Opens a pull request on microsoft/winget-pkgs with a CLI final's manifests,
 # which install the release's Windows zips. A pre-release sends no `released`,
-# so only finals are published. check-channels.yml checks the published
+# so only finals are published. check-channels-cli.yml checks the published
 # channel daily; check-builds-cli.yml builds no WinGet manifest from main's
 # files yet.
 
