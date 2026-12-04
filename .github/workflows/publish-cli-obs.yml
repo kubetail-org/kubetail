@@ -3,8 +3,8 @@ name: publish-cli-obs
 # Publishes a CLI final to the Open Build Service as
 # home:kubetail/kubetail-cli, which builds from the release's vendored source.
 # A pre-release sends no `released`, so only finals are published.
-# check-channels-cli.yml checks the published channel daily;
-# check-builds-cli.yml builds no OBS package from main's files yet.
+# check-builds-cli.yml builds and installs the package from main's files daily,
+# and check-channels-cli.yml checks the published channel daily.
 
 permissions:
   contents: read
@@ -55,7 +55,10 @@ jobs:
       - name: Checkout this repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: .github/ci-config/obs/kubetail-cli
+          sparse-checkout: |
+            .github/ci-config/obs/kubetail-cli
+            cli/scripts/render-obs-package.sh
+            cli/go.mod
           sparse-checkout-cone-mode: false
           path: kubetail
           persist-credentials: false
@@ -97,20 +100,8 @@ jobs:
         env:
           VERSION: ${{ steps.config.outputs.version }}
           SHA256: ${{ steps.meta.outputs.sha256 }}
-          SRC_DIR: kubetail/.github/ci-config/obs/kubetail-cli
-          DST_DIR: "home:kubetail/kubetail-cli"
         run: |
-          export TIMESTAMP=$(LANG=C date '+%a %b %e %Y')
-
-          # .spec
-          envsubst '${VERSION} ${TIMESTAMP}' \
-            < "${SRC_DIR}/kubetail-cli.spec.tmpl" \
-            > "${DST_DIR}/kubetail-cli.spec"
-
-          # _service
-          envsubst '${VERSION} ${SHA256}' \
-            < "${SRC_DIR}/_service.tmpl" \
-            > "${DST_DIR}/_service"
+          bash kubetail/cli/scripts/render-obs-package.sh "$VERSION" "$SHA256" "home:kubetail/kubetail-cli"
 
       - name: Publish to OBS
         working-directory: "home:kubetail/kubetail-cli"
