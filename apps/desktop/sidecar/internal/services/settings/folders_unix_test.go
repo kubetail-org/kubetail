@@ -389,9 +389,11 @@ func TestADrawnListPastTheBoundFails(t *testing.T) {
 // again; once it returns, the next read reads the disk afresh.
 func TestAStuckReadOfTheZonesIsShared(t *testing.T) {
 	release := make(chan struct{})
+	stuck := make(chan struct{})
 	var calls atomic.Int32
 	s := NewService(newStore(t), func() Zones {
 		if calls.Add(1) == 1 {
+			close(stuck)
 			<-release
 		}
 		return Zones{Reads: sandbox.Reads{System: []string{"/usr"}}}
@@ -402,6 +404,12 @@ func TestAStuckReadOfTheZonesIsShared(t *testing.T) {
 		require.ErrorIs(t, err, errZonesTimeout)
 		_, err = s.ClosedFolders(t.Context())
 		require.ErrorIs(t, err, errZonesTimeout)
+	}
+	// The loop can end before the stuck read's goroutine first runs.
+	select {
+	case <-stuck:
+	case <-time.After(DiskTimeout):
+		t.Fatal("the zones were never read")
 	}
 	assert.Equal(t, int32(1), calls.Load())
 
