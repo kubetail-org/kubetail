@@ -1,8 +1,8 @@
-name: check-packages
+name: check-builds
 
 # Builds and installs what main would ship, on each push to main. Each
 # component's jobs are in a workflow of their own,
-# check-packages-<component>.yml, which this one calls and which a dispatch also
+# check-builds-<component>.yml, which this one calls and which a dispatch also
 # runs alone.
 
 permissions:
@@ -17,14 +17,14 @@ on:
 # Pushes to main share a group that never cancels a running run: a newer push
 # replaces only the run still waiting. Every other run has a group of its own.
 concurrency:
-  group: check-packages-${{ github.event_name == 'push' && 'main' || github.run_id }}
+  group: check-builds-${{ github.event_name == 'push' && 'main' || github.run_id }}
   cancel-in-progress: false
 
 jobs:
   # Its Report · Failures files an issue (issues: write).
   desktop:
     name: desktop
-    uses: ./.github/workflows/check-packages-desktop.yml
+    uses: ./.github/workflows/check-builds-desktop.yml
     permissions:
       contents: read
       issues: write

@@ -1,4 +1,4 @@
-name: check-packages-desktop
+name: check-builds-desktop
 
 # Builds Kubetail Desktop's .deb and .rpm as release-desktop.yml does, then
 # installs them on Ubuntu 24.04 and on each distro of the matrix, and runs the
@@ -11,7 +11,7 @@ name: check-packages-desktop
 # installs it on Ubuntu 24.04, and builds the app from its vendored source with no network, as
 # the build farms do.
 
-# check-packages.yml calls this on each push to main and holds the concurrency
+# check-builds.yml calls this on each push to main and holds the concurrency
 # group; a dispatch runs it alone.
 on:
   workflow_call: {}
@@ -631,9 +631,9 @@ jobs:
           else
             gh issue create --title "$title" --label ci/cd --label desktop --label packaging --body "## Summary
 
-          check-packages-desktop.yml failed on main: $RUN_URL
+          check-builds-desktop.yml failed on main: $RUN_URL
 
           ## Done when
 
-          - check-packages-desktop.yml passes on main."
+          - check-builds-desktop.yml passes on main."
           fi

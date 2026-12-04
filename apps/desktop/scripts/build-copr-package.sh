@@ -4,7 +4,7 @@
 # render-copr-spec.sh prints, in a Fedora container started with
 # --network none. The container installs the spec's BuildRequires from dnf
 # before its network goes, so the build uses Fedora's Go and Rust, and a
-# dependency the archive lacks fails it. check-packages-desktop.yml runs it on
+# dependency the archive lacks fails it. check-builds-desktop.yml runs it on
 # each push to main.
 #
 # Usage: scripts/build-copr-package.sh <archive> <out dir>   (needs docker)

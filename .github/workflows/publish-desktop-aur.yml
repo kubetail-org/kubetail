@@ -3,7 +3,7 @@ name: publish-desktop-aur
 # Publishes a desktop final to the AUR as kubetail-desktop-bin, which
 # repackages the release's .deb, and kubetail-desktop, which builds from its
 # vendored source. A pre-release sends no `released`, and pacman's pkgver
-# cannot hold its `-`, so only finals are published. check-packages-desktop.yml
+# cannot hold its `-`, so only finals are published. check-builds-desktop.yml
 # builds and installs both packages from each commit's files.
 
 permissions:

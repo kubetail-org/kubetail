@@ -4,7 +4,7 @@
 # unpacks the archive and builds the sidecar, bwrap, pasta and the host as
 # VENDORED.md says. A dependency the archive lacks fails the build, and so does
 # a sidecar or host that does not report the version the archive is named for.
-# check-packages-desktop.yml runs it on each push to main.
+# check-builds-desktop.yml runs it on each push to main.
 #
 # The container takes the system libraries from apt, before its network goes,
 # and Go and Rust from this machine: the toolchains this repo pins, mounted

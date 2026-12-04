@@ -2,7 +2,7 @@
 # Installs a Kubetail Desktop .deb, .rpm or .pkg.tar.zst with the distro's
 # own package manager, so its dependencies resolve as a user's would, then
 # fails when any installed program links a library the system lacks.
-# check-packages-desktop.yml runs it as root in each distro's container, and
+# check-builds-desktop.yml runs it as root in each distro's container, and
 # check-linux-sandbox.sh in each VM.
 #
 # Usage: scripts/check-linux-package.sh <package>   (a .deb, a .rpm or a .pkg.tar.zst)

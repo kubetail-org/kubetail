@@ -5,7 +5,7 @@ name: publish-desktop-launchpad
 # the release's vendored source with no network. A pre-release sends no
 # `released`, and the PPA takes finals alone. jammy and questing are left out:
 # their archives carry no Rust new enough for the host.
-# check-packages-desktop.yml builds the package from each commit's files.
+# check-builds-desktop.yml builds the package from each commit's files.
 
 permissions:
   contents: read
