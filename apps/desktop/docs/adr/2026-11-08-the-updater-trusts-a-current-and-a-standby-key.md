@@ -3,6 +3,8 @@ title: The updater trusts a current and a standby key
 date: 2026-11-08
 scope: cross-cutting
 status: Accepted
+amended_by:
+  - [macOS gets the app on MacPorts, built from the vendored source](2026-12-04-macos-gets-the-app-on-macports-built-from-the-vendored-source.md)
 ---
 
 # The updater trusts a current and a standby key

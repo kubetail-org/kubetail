@@ -1,0 +1,284 @@
+name: publish-desktop-macports
+
+# Opens a pull request on macports/macports-ports that adds or updates
+# aqua/kubetail-desktop for a desktop final, built from the release's vendored
+# source by the Portfile render-macports-portfile.sh prints. Before it opens
+# the pull request it lints the port, installs it and runs the app's and the
+# sidecar's --version. A MacPorts version carries no prerelease, and a
+# pre-release sends no `released`, so only finals are published.
+# check-builds-desktop.yml builds no MacPorts port from main's files yet.
+
+permissions:
+  contents: read
+
+on:
+  release:
+    types:
+      - released
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish"
+        required: true
+        type: string
+      port_checks:
+        description: "Run port checks"
+        required: true
+        type: boolean
+        default: true
+      dry_run:
+        description: "Dry run"
+        required: false
+        type: boolean
+        default: true
+
+jobs:
+  publish:
+    name: Publish · MacPorts
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && (github.event_name == 'workflow_dispatch'
+        || startsWith(github.event.release.tag_name, 'desktop/v'))
+    environment: production
+    runs-on: macos-26
+    # The port builds the host with LTO, for one architecture.
+    timeout-minutes: 90
+    env:
+      UPSTREAM_REPO: macports/macports-ports
+      FORK_REPO: kubetail-org/macports-ports
+      PORT_DIR: aqua/kubetail-desktop
+    steps:
+      - name: Config
+        id: config
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PORT_CHECKS: ${{ inputs.port_checks }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]; then
+            version="$INPUT_VERSION"
+            port_checks="$INPUT_PORT_CHECKS"
+            dry_run="$INPUT_DRY_RUN"
+          else
+            version="${RELEASE_TAG#desktop/v}"
+            port_checks="true"
+            dry_run="false"
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Not a desktop final: $version" >&2
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "port_checks=$port_checks"
+            echo "dry_run=$dry_run"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Checkout macports-ports upstream repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: "${{ env.UPSTREAM_REPO }}"
+          sparse-checkout: ${{ env.PORT_DIR }}
+          sparse-checkout-cone-mode: false
+          path: macports-ports
+          persist-credentials: false
+
+      # MacPorts' build user cannot read the runner's workspace.
+      - name: Move macports-ports to /private/tmp
+        id: temp
+        run: |
+          mv macports-ports /private/tmp
+          echo "dir=/private/tmp/macports-ports" >> "$GITHUB_OUTPUT"
+
+      # The release's own files, so the Portfile requires the Go and Rust its
+      # archive was checked with.
+      - name: Checkout kubetail repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: desktop/v${{ steps.config.outputs.version }}
+          sparse-checkout: |
+            .github/ci-config/macports-desktop
+            apps/desktop/scripts
+            apps/desktop/sidecar/go.mod
+            apps/desktop/src-tauri/rust-toolchain.toml
+          sparse-checkout-cone-mode: false
+          fetch-depth: 1
+          path: kubetail
+
+      - name: Download vendored source bundle
+        uses: robinraju/release-downloader@28fc21f50d76778e7023361aa1f863e717d3d56f # v1.13
+        with:
+          repository: kubetail-org/kubetail
+          tag: ${{ format('desktop/v{0}', steps.config.outputs.version) }}
+          fileName: kubetail-desktop-${{ steps.config.outputs.version }}-vendored.tar.gz
+          out-file-path: "downloads"
+
+      - name: Render the Portfile
+        id: render
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+          DST_DIR: ${{ steps.temp.outputs.dir }}/${{ env.PORT_DIR }}
+          DRY_RUN: ${{ steps.config.outputs.dry_run }}
+        run: |
+          if [ -f "${DST_DIR}/Portfile" ]; then
+            echo "new_port=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new_port=true" >> "$GITHUB_OUTPUT"
+          fi
+          mkdir -p "$DST_DIR"
+          bash kubetail/apps/desktop/scripts/render-macports-portfile.sh "$VERSION" \
+            "downloads/kubetail-desktop-${VERSION}-vendored.tar.gz" > "${DST_DIR}/Portfile"
+
+          if [ "$DRY_RUN" == "true" ]; then
+            cat "${DST_DIR}/Portfile"
+          fi
+
+      - name: Install macports
+        if: ${{ steps.config.outputs.port_checks == 'true' }}
+        run: |
+          curl -fL -o MacPorts.pkg https://github.com/macports/macports-base/releases/download/v2.11.6/MacPorts-2.11.6-26-Tahoe.pkg
+          printf 'Agree\n' | sudo installer -pkg MacPorts.pkg -target /
+          echo "PATH=/opt/local/bin:/opt/local/sbin:$PATH" >> "$GITHUB_ENV"
+
+      - name: "Port Check: Lint"
+        if: ${{ steps.config.outputs.port_checks == 'true' }}
+        working-directory: ${{ steps.temp.outputs.dir }}/${{ env.PORT_DIR }}
+        run: |
+          lint_output="$(port lint 2>&1)"
+          lint_status=$?
+          printf '%s\n' "$lint_output"
+          if [ "$lint_status" -ne 0 ]; then
+            exit "$lint_status"
+          fi
+          if ! printf '%s\n' "$lint_output" | grep -Fq "0 errors and 0 warnings found"; then
+            echo "::error::port lint did not report \"0 errors and 0 warnings found\"."
+            exit 1
+          fi
+
+      - name: "Port Check: Install"
+        if: ${{ steps.config.outputs.port_checks == 'true' }}
+        working-directory: ${{ steps.temp.outputs.dir }}/${{ env.PORT_DIR }}
+        run: |
+          sudo port -N -v install
+
+      - name: "Port Check: Test binaries"
+        if: ${{ steps.config.outputs.port_checks == 'true' }}
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+        run: |
+          macos=/Applications/MacPorts/Kubetail.app/Contents/MacOS
+          for bin in "$macos/kubetail-desktop" "$macos/kubetail-sidecar"; do
+            actual="$("$bin" --version)"
+            echo "$bin: $actual"
+            if [ "$actual" != "$VERSION" ]; then
+              echo "::error::expected \"$VERSION\" from $bin but got \"$actual\""
+              exit 1
+            fi
+          done
+          codesign --verify --deep --strict --verbose=2 /Applications/MacPorts/Kubetail.app
+
+      - name: Execute PR body template
+        id: pr_body
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+          NEW_PORT: ${{ steps.render.outputs.new_port }}
+          SRC_DIR: kubetail/.github/ci-config/macports-desktop
+        run: |
+          FILE="$(mktemp)"
+
+          if [ "$NEW_PORT" == "true" ]; then
+            export SUMMARY="This PR adds \`kubetail-desktop\` ${VERSION}, the desktop app for Kubetail."
+          else
+            export SUMMARY="This PR upgrades \`kubetail-desktop\` to ${VERSION}"
+          fi
+          export TESTED_ON_STRING="$(sh -c 'echo "macOS $(sw_vers -productVersion) $(sw_vers -buildVersion) $(uname -m)"; xcode=$(xcodebuild -version 2>/dev/null); if [ $? == 0 ]; then echo "$(echo "$xcode" | awk '\''NR==1{x=$0}END{print x" "$NF}'\'')"; else echo "Command Line Tools $(pkgutil --pkg-info=com.apple.pkg.CLTools_Executables | awk '\''/version:/ {print $2}'\'')"; fi')"
+
+          envsubst '${SUMMARY} ${TESTED_ON_STRING}' \
+            < "${SRC_DIR}/pr-body.tmpl" \
+            > "$FILE"
+
+          echo "file=$FILE" >> "$GITHUB_OUTPUT"
+
+      - name: Load kubetail-bot ssh key
+        uses: webfactory/ssh-agent@e83874834305fe9a4a2997156cb26c5de65a8555 # v0.10.0
+        with:
+          ssh-private-key: ${{ secrets.KUBETAIL_BOT_SSH_PRIVATE_KEY }}
+
+      - name: Configure gpg
+        uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd # v7.0.0
+        with:
+          gpg_private_key: ${{ secrets.KUBETAIL_BOT_GPG_SIGNING_KEY }}
+          passphrase: ${{ secrets.KUBETAIL_BOT_GPG_PASSWORD }}
+          fingerprint: ${{ vars.KUBETAIL_BOT_GPG_SIGNING_KEY_FINGERPRINT }}
+
+      - name: Configure git
+        working-directory: ${{ steps.temp.outputs.dir }}
+        env:
+          BOT_NAME: ${{ vars.KUBETAIL_BOT_NAME }}
+          BOT_EMAIL: ${{ vars.KUBETAIL_BOT_EMAIL }}
+          GPG_FINGERPRINT: ${{ vars.KUBETAIL_BOT_GPG_SIGNING_KEY_FINGERPRINT }}
+        run: |
+          git config --local gpg.program gpg
+          git config --local commit.gpgsign true
+
+          git config --local user.name "$BOT_NAME"
+          git config --local user.email "$BOT_EMAIL"
+          git config --local user.signingkey "$GPG_FINGERPRINT"
+
+      - name: Commit changes and raise PR
+        working-directory: ${{ steps.temp.outputs.dir }}
+        env:
+          GH_TOKEN: ${{ secrets.AMOREY_PAT }}
+          VERSION: ${{ steps.config.outputs.version }}
+          NEW_PORT: ${{ steps.render.outputs.new_port }}
+          DRY_RUN: ${{ steps.config.outputs.dry_run }}
+          PR_BODY_FILE: ${{ steps.pr_body.outputs.file }}
+        run: |
+          BRANCH_NAME="release-kubetail-desktop-${VERSION}"
+
+          FORK_REPO_OWNER=${FORK_REPO%%/*}
+
+          if [ "$NEW_PORT" == "true" ]; then
+            TITLE="kubetail-desktop: new port"
+          else
+            TITLE="kubetail-desktop: update to ${VERSION}"
+          fi
+
+          git remote add fork "git@github.com:${FORK_REPO}.git"
+
+          if git ls-remote --exit-code --heads fork "${BRANCH_NAME}" >/dev/null 2>&1; then
+            echo "remote branch ${BRANCH_NAME} already exists"
+            exit 1
+          fi
+
+          git switch -C "${BRANCH_NAME}"
+
+          git add "./${PORT_DIR}/Portfile"
+
+          if git diff --staged --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+
+          git commit -s -m "$TITLE"
+
+          if [ "$DRY_RUN" == "true" ]; then
+            cat "${PORT_DIR}/Portfile"
+            cat "$PR_BODY_FILE"
+            exit 0
+          fi
+
+          git push --set-upstream fork "${BRANCH_NAME}"
+
+          gh pr create \
+            --repo "$UPSTREAM_REPO" \
+            --head "${FORK_REPO_OWNER}:${BRANCH_NAME}" \
+            --base master \
+            --title "$TITLE" \
+            --body-file "$PR_BODY_FILE"
+
+      - name: Cleanup GPG
+        if: always()
+        run: rm -rf ~/.gnupg

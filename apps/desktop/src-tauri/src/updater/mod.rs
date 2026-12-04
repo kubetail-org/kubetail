@@ -22,8 +22,10 @@
 //! installs it, stops the sidecar as a quit does and restarts, so the old
 //! sidecar stops before the new one starts. The webview is granted nothing from
 //! the updater plugin. Linux applies no update: its package manager owns the
-//! install. → ADR
-//! `docs/adr/2026-11-08-the-updater-trusts-a-current-and-a-standby-key.md`.
+//! install. Nor does a build without the `updater` feature, as MacPorts' is.
+//! → ADR
+//! `docs/adr/2026-11-08-the-updater-trusts-a-current-and-a-standby-key.md`,
+//! `docs/adr/2026-12-04-macos-gets-the-app-on-macports-built-from-the-vendored-source.md`.
 //!
 //! This file is the part every platform compiles and tests; `platform.rs`
 //! holds the plugin.
