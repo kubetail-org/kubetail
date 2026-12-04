@@ -1337,9 +1337,14 @@ func TestAnAppliedValueIsNotHandedBack(t *testing.T) {
 func TestTheZeroValueLandsAndReadsAsKnown(t *testing.T) {
 	e := New()
 	t.Cleanup(func() { assert.NoError(t, e.Close()) })
-	seen := testutil.NewProbe[bool](4)
+	// The first two runs' Known, in order. Not a Probe: the job runs every millisecond, and a
+	// Probe keeps the newest, so a slow test would read a later run's true as the first run's.
+	seen := make(chan bool, 2)
 	RegisterJob(e, "conn", jobFunc(func(_ context.Context, pass *JobPass[string]) Result {
-		seen.Fire(pass.Known())
+		select {
+		case seen <- pass.Known():
+		default:
+		}
 		if !pass.Known() {
 			pass.Commit("")
 		}
@@ -1350,8 +1355,8 @@ func TestTheZeroValueLandsAndReadsAsKnown(t *testing.T) {
 
 	e.Add("prod")
 
-	assert.False(t, seen.Await(t, "the first run"), "nothing has landed yet")
-	assert.True(t, seen.Await(t, "the run after it"), "the zero value it committed")
+	assert.False(t, testutil.Recv(t, seen, "the first run"), "nothing has landed yet")
+	assert.True(t, testutil.Recv(t, seen, "the run after it"), "the zero value it committed")
 	require.Eventually(t, func() bool {
 		snap, ok := e.Read("prod")
 		return ok && GetJobObservation[string](snap, "conn").Known()
