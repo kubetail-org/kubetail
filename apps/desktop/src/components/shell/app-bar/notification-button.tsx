@@ -19,7 +19,6 @@
 import { Button } from '@kubetail/ui/elements/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@kubetail/ui/elements/popover';
 import { cn } from '@kubetail/ui/lib/utils';
-import { useNavigate } from '@tanstack/react-router';
 import { Bell } from 'lucide-react';
 import { useState } from 'react';
 
@@ -41,7 +40,6 @@ import { AppBarButton } from './button';
 
 export function NotificationButton() {
   const { openDialog } = useDialog();
-  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   // An OS notification's press closes the popup: it lands in the dialog or the inbox.
   const press = useOSNotificationPress();
@@ -107,7 +105,7 @@ export function NotificationButton() {
             size="sm"
             onClick={() => {
               setOpen(false);
-              void navigate({ to: '/notifications' });
+              openDialog('notifications');
             }}
           >
             Open inbox

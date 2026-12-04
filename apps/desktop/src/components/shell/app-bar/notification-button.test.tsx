@@ -20,7 +20,7 @@ import type { Incident } from '@/lib/incidents';
 import type { Notification, PressOutcome, UnreadNotifications } from '@/lib/notifications';
 import { incidentRecord, notificationRecord } from '@/test-utils';
 
-const { state, openDialog, navigate, markRead, markAllRead } = vi.hoisted(() => ({
+const { state, openDialog, markRead, markAllRead } = vi.hoisted(() => ({
   state: {
     notifications: null as Notification[] | null,
     unread: null as UnreadNotifications | null,
@@ -29,7 +29,6 @@ const { state, openDialog, navigate, markRead, markAllRead } = vi.hoisted(() => 
     press: null as PressOutcome | null,
   },
   openDialog: vi.fn(),
-  navigate: vi.fn(),
   markRead: vi.fn(),
   markAllRead: vi.fn(),
 }));
@@ -48,10 +47,6 @@ vi.mock('@/lib/incidents', async (importOriginal) => ({
 vi.mock('@/lib/dialog', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/dialog')>()),
   useDialog: () => ({ openDialog }),
-}));
-vi.mock('@tanstack/react-router', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@tanstack/react-router')>()),
-  useNavigate: () => navigate,
 }));
 
 const { NotificationButton } = await import('./notification-button');
@@ -172,7 +167,7 @@ describe('NotificationButton', () => {
   it('opens the inbox and closes', async () => {
     const popup = await openPopup();
     await userEvent.click(within(popup).getByRole('button', { name: 'Open inbox' }));
-    expect(navigate).toHaveBeenCalledWith({ to: '/notifications' });
+    expect(openDialog).toHaveBeenCalledWith('notifications');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Notifications' })).not.toBeInTheDocument());
     expect(markRead).not.toHaveBeenCalled();
   });

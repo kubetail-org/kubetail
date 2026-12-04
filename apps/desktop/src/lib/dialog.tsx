@@ -23,13 +23,14 @@ import type { ReactNode } from 'react';
 import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 
 // Add a dialog by extending this union and rendering it in the `AppDialogs` host.
-export type DialogId = 'clusters' | 'incidents' | 'settings';
+export type DialogId = 'clusters' | 'incidents' | 'notifications' | 'settings';
 
 // The Clusters dialog row, and which of its panes, to open on.
 export type ClusterDetail = { clusterId: string; pane: 'connection' | 'sync' };
 
-// What each dialog can be opened on: a Clusters row, an incident's id, a Settings tab's label.
-type DialogDetail = { clusters: ClusterDetail; incidents: string; settings: string };
+// What each dialog can be opened on: a Clusters row, an incident's id, a Settings tab's
+// label. The inbox opens on nothing: a press's details come from `NotificationsProvider`.
+type DialogDetail = { clusters: ClusterDetail; incidents: string; notifications: never; settings: string };
 
 type OpenDialog = <Id extends DialogId>(id: Id, detail?: DialogDetail[Id]) => void;
 
