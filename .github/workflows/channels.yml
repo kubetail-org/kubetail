@@ -1,4 +1,8 @@
-name: package-healthcheck
+name: channels
+
+# Whether each published channel of the CLI (AUR, krew, Homebrew, COPR,
+# Launchpad, …) still installs and runs: what already shipped, not what main
+# would ship.
 
 on:
   schedule:
@@ -9,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: package-healthcheck
+  group: channels
   cancel-in-progress: true
 
 jobs:
@@ -965,7 +969,7 @@ jobs:
           readarray -t managers < <(printf '%s\n' "${!managers_seen[@]}" | sort)
 
           {
-            echo "## Package Health Check Summary"
+            echo "## Channels Summary"
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"
 

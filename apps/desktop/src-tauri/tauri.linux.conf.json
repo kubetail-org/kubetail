@@ -23,7 +23,7 @@
       },
       "rpm": {
         "depends": [
-          "libcap"
+          "libcap.so.2()(64bit)"
         ],
         "desktopTemplate": "linux/kubetail-desktop.desktop",
         "files": {

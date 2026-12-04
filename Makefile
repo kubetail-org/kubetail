@@ -29,7 +29,7 @@ LDFLAGS := -ldflags="-s -w -X 'github.com/kubetail-org/kubetail/cli/cmd.version=
 	vet-desktop-sidecar vet-desktop-host vet-desktop-webview staticcheck-desktop-sidecar \
 	test-desktop-sidecar test-desktop-host test-desktop-webview test-desktop-host-release test-desktop-sandbox \
 	build-desktop-sidecar build-desktop-sidecar-for-host build-desktop-sidecar-dev build-desktop-webview \
-	build-desktop-bwrap build-desktop-pasta \
+	build-desktop-bwrap build-desktop-pasta build-desktop-linux-packages \
 	build-desktop-embedded-sources generate-desktop-prompts generate-desktop-icons \
 	test-desktop-livecache test-desktop-liveswitch status-desktop-design record-desktop-design \
 	clean-desktop-data uninstall-desktop \
@@ -219,7 +219,8 @@ cover-cluster-agent: ## List the changed lines in cluster/agent/ no test covers 
 # those targets run install only without PNPM_INSTALLED.
 WEB_PNPM_TARGETS := build-web lint-web vet-web test-web cover-web generate check-generated
 DESKTOP_PNPM_TARGETS := build-desktop-webview lint-desktop-webview vet-desktop-webview \
-	test-desktop-webview cover-desktop generate generate-desktop check-generated
+	test-desktop-webview cover-desktop generate generate-desktop check-generated \
+	build-desktop-linux-packages
 
 $(WEB_PNPM_TARGETS): install-web
 $(DESKTOP_PNPM_TARGETS): install-desktop
@@ -283,6 +284,11 @@ build-desktop-bwrap: ## Build the pinned bwrap the desktop's Linux packages carr
 
 build-desktop-pasta: ## Build the pinned pasta the desktop's Linux packages carry into src-tauri/linux/ (Linux only)
 	cd $(DESKTOP_DIR) && bash scripts/build-pasta.sh
+
+# Bundles the sidecar, bwrap and pasta already built, so build-desktop-sidecar,
+# build-desktop-bwrap and build-desktop-pasta run first, on the same machine.
+build-desktop-linux-packages: ## Bundle the desktop's .deb and .rpm into bin/desktop-packages/, under VERSION, RPM_VERSION and RPM_RELEASE (Linux only)
+	cd $(DESKTOP_DIR) && bash scripts/build-linux-packages.sh $(CURDIR)/bin/desktop-packages
 
 build-desktop-embedded-sources: ## Bundle bwrap's and pasta's source into the desktop's src-tauri/linux/embedded-sources.tar.gz
 	cd $(DESKTOP_DIR) && bash scripts/build-embedded-sources.sh
