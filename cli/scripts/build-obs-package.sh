@@ -16,13 +16,6 @@ image="${1:?$usage}"
 archive="$(realpath "${2:?$usage}")"
 out_dir="${3:?$usage}"
 
-name="$(basename "$archive")"
-if [[ ! "$name" =~ ^kubetail-(.+)-vendored\.tar\.gz$ ]]; then
-  echo "not a kubetail vendored source archive: $name" >&2
-  exit 1
-fi
-version="${BASH_REMATCH[1]}"
-
 # The build runs in a directory of this machine, as this user, rather than in
 # the container's own layer, which a Docker VM may keep small.
 work="$(mktemp -d)"
@@ -33,7 +26,7 @@ trap 'docker rm -f "$builder" >/dev/null 2>&1; docker rmi -f "$builder" >/dev/nu
 
 mkdir -p "$work/rpmbuild/SOURCES" "$work/rpmbuild/SPECS" "$work/home"
 cp "$archive" "$work/rpmbuild/SOURCES/"
-bash "$(dirname "$0")/render-obs-package.sh" "$version" "$(sha256sum "$archive" | cut -d ' ' -f 1)" "$work/rpmbuild/SPECS"
+bash "$(dirname "$0")/render-obs-package.sh" "$archive" "$work/rpmbuild/SPECS"
 
 docker run --name "$builder" -v "$work/rpmbuild/SPECS:/specs:ro" "$image" bash -euo pipefail -c '
   zypper --non-interactive install rpm-build
