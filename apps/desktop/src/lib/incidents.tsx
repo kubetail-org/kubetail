@@ -16,14 +16,11 @@
 // name, held once for the window so the bell and the Incidents dialog read the same
 // maps, the occurrence feed of one incident, the switch on a target, and the
 // automatic triage setting. See docs/read-contracts/README.md, *Collection watch*,
-// *List* and *Event feed*. The host shows each alert as an OS notification: this
-// module opens the dialog on the incident an OS notification's press names.
+// *List* and *Event feed*.
 //
 // The webview knows an integration in one place, `INTEGRATION_LABEL`: a new value of
 // `MonitorIntegration` fails the build here and nowhere else.
-import { invoke } from '@tauri-apps/api/core';
-import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
-import { createContext, useCallback, useContext, useEffect, useMemo } from 'react';
+import { createContext, useCallback, useContext, useMemo } from 'react';
 import { useMutation, useQuery } from 'urql';
 
 import { graphql } from '@/gql';
@@ -41,8 +38,6 @@ import type {
 } from '@/gql/graphql';
 import type { Tone } from '@/lib/cluster-health';
 import { useClusters } from '@/lib/clusters';
-import { useDialogHost } from '@/lib/dialog';
-import { reportHostError } from '@/lib/error-bus';
 import { collectionWatchReducer } from '@/lib/graphql/collection-watch';
 import { eventFeedReducer } from '@/lib/graphql/event-feed';
 import type { EventFeedHistory } from '@/lib/graphql/event-feed';
@@ -296,46 +291,7 @@ type SendsContextValue = {
 };
 const SendsContext = createContext<SendsContextValue | null>(null);
 
-// The event that tells this window an OS notification's press waits for it. It carries
-// nothing: the press is taken with `os_notification_press_take`.
-const PRESS_WAITING_EVENT = 'os-notification-press-waiting';
-
-// An OS notification's press, as the host holds it for this window: the incident to open
-// the Incidents dialog on, or none for a summary.
-type Press = { incidentID: string | null };
-
-// Opens the Incidents dialog on each press the host holds for this window: one made
-// before this page could listen, taken as it mounts, and each it is told of after.
-function useOSNotificationPresses() {
-  const openDialog = useDialogHost()?.openDialog;
-  useEffect(() => {
-    if (!openDialog) return undefined;
-    let active = true;
-    let unlisten: (() => void) | undefined;
-    const take = () =>
-      invoke<Press | null>('os_notification_press_take')
-        .then((press) => {
-          if (active && press) openDialog('incidents', press.incidentID ?? undefined);
-        })
-        .catch(reportHostError);
-    // The first take waits for the listener, so a press made between the two is
-    // told. Async, so a webview with no host rejects rather than throws.
-    (async () => getCurrentWebviewWindow().listen(PRESS_WAITING_EVENT, () => void take()))()
-      .then((fn) => {
-        if (!active) return fn();
-        unlisten = fn;
-        return take();
-      })
-      .catch(reportHostError);
-    return () => {
-      active = false;
-      unlisten?.();
-    };
-  }, [openDialog]);
-}
-
 export function IncidentsProvider({ children }: { children: React.ReactNode }) {
-  useOSNotificationPresses();
   const { data: targetWatch } = useFoldedSubscription({ query: MonitorTargetCollectionWatchDocument }, reduceTargets);
   const { data: incidentWatch } = useFoldedSubscription({ query: IncidentCollectionWatchDocument }, reduceIncidents);
   // Fixed for the life of the sidecar, so it is asked once.

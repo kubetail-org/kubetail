@@ -17,6 +17,9 @@ package grpcserver
 import (
 	"context"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/grpc/notificationpb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications"
 )
@@ -56,6 +59,10 @@ func (s *notificationServer) SubscribeOSNotificationEventFeed(_ *notificationpb.
 	return relay(out.Context(), s.streamsCtx, notificationStream(s.notifications.SubscribeOSNotificationEventFeed), toOSNotificationFrame, out.Send)
 }
 
+// openStream opens a service's stream as relay takes it: its frames, and the
+// error read once they close.
+type openStream[T any] func(context.Context) (<-chan T, func() error, error)
+
 // notificationStream is a notification read as an openStream.
 func notificationStream[T any](open func(context.Context) (*notifications.Stream[T], error)) openStream[T] {
 	return func(ctx context.Context) (<-chan T, func() error, error) {
@@ -65,6 +72,29 @@ func notificationStream[T any](open func(context.Context) (*notifications.Stream
 		}
 		return st.Frames, st.Err, nil
 	}
+}
+
+// relay opens a stream and sends each of its frames, projected, until the
+// client's ctx or streamsCtx ends. A stream refused is Unavailable; one that
+// fails ends Internal.
+func relay[T, P any](ctx, streamsCtx context.Context, open openStream[T], project func(T) P, send func(P) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(streamsCtx, cancel)()
+
+	frames, streamErr, err := open(ctx)
+	if err != nil {
+		return status.Error(codes.Unavailable, err.Error())
+	}
+	for f := range frames {
+		if err := send(project(f)); err != nil { // coverage:ignore a send fails once the client is gone, whose cancel ends the stream first
+			return err
+		}
+	}
+	if err := streamErr(); err != nil {
+		return status.Error(codes.Internal, err.Error())
+	}
+	return nil
 }
 
 // toUnreadNotificationsState projects the state to the wire.

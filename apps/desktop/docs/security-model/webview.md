@@ -23,9 +23,9 @@ This page covers what keeps hostile code and markup out of the webview, and what
 | WEB-13 | `tauri.conf.json` declares no windows. Chrome decisions stay in `build_window`. | **Enforced** | — |
 | WEB-14 | No GraphQL field is served ahead of a consumer. | **By decision** | A mutation with no caller is what review is for. |
 | WEB-15 | The host forwards only operations the app ships. | **By decision**, not built | CSP reduces injection risk but does not restrict the authority of permitted bundled code. |
-| WEB-16 | No window may send an OS notification. The host shows each monitoring alert as fixed text around the subject's, target's and signal's labels, each stripped of what draws as nothing and bounded. | **Enforced** | A label within its bounds shows as the cluster wrote it; macOS's center is checked by hand in a signed build. |
+| WEB-16 | No window may send an OS notification. The host shows each OS notification as text fixed per event type around its labels, each stripped of what draws as nothing and bounded. | **Enforced** | A label within its bounds shows as the cluster wrote it; macOS's center is checked by hand in a signed build. |
 | WEB-17 | A Linux notification's body reaches the notification server with `&`, `<` and `>` escaped, so a label draws no link and no bold text on a server that reads markup. | **Enforced** | — |
-| WEB-18 | An OS notification's press hands a page an incident's id and nothing else, and only the page of the window it surfaced takes it: `os_notification_press_take` reads the caller's label off its `Webview`. | **Enforced** | — |
+| WEB-18 | An OS notification's press hands a page a notification's id and nothing else, and only the page of the window it surfaced takes it: `os_notification_press_take` reads the caller's label off its `Webview`. | **Enforced** | — |
 
 ## Evidence
 
@@ -113,14 +113,14 @@ This page covers what keeps hostile code and markup out of the webview, and what
 
 ### WEB-16
 
-- **Where:** `src-tauri/src/alerts/mod.rs`, `src-tauri/capabilities/default.json`, `src-tauri/capabilities/logs.json`
+- **Where:** `src-tauri/src/os_notifications/mod.rs`, `src-tauri/capabilities/default.json`, `src-tauri/capabilities/logs.json`
 - `no_window_may_send_an_os_notification` — neither capability grants a notification permission.
-- `alert_body_strips_control_characters_and_bounds_each_part` — a newline, an escape or 10,000 bytes yields one bounded line.
+- `a_body_strips_control_characters_and_bounds_each_label` — a newline, an escape or 10,000 bytes yields one bounded line.
 - **Records:** [monitoring alerts](../security/2026-11-27-monitoring-alerts.md)
 
 ### WEB-17
 
-- **Where:** `src-tauri/src/alerts/mod.rs`
+- **Where:** `src-tauri/src/os_notifications/mod.rs`
 - `a_linux_body_escapes_markup_in_labels` — a label's link and bold tags reach the server as text.
 - **Records:** [monitoring alerts](../security/2026-11-27-monitoring-alerts.md)
 

@@ -31,15 +31,17 @@ vi.mock('@/routes/_app', async () => {
 });
 
 // The list has its own suite; here it only has to say what it was given.
-const { state, listProps, openDialog, markAllRead } = vi.hoisted(() => ({
+const { state, listProps, openDialog, markAllRead, releaseDetails } = vi.hoisted(() => ({
   state: {
     notifications: null as Notification[] | null,
     unread: null as UnreadNotifications | null,
     allError: null as string | null,
+    details: null as { kind: 'details'; notificationID: string } | null,
   },
   listProps: { current: null as Record<string, unknown> | null },
   openDialog: vi.fn(),
   markAllRead: vi.fn(),
+  releaseDetails: vi.fn(),
 }));
 vi.mock('@/components/shell/notifications', () => ({
   NotificationList: (props: { notifications: Notification[] | null; empty: string }) => {
@@ -52,6 +54,7 @@ vi.mock('@/lib/notifications', async (importOriginal) => ({
   useNotifications: () => state.notifications,
   useUnreadNotifications: () => state.unread,
   useNotificationMarkAllRead: () => ({ sending: false, error: state.allError, markAllRead }),
+  usePressedNotificationDetails: () => ({ details: state.details, releaseDetails }),
 }));
 vi.mock('@/lib/dialog', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/dialog')>()),
@@ -76,6 +79,7 @@ beforeEach(() => {
   ];
   state.unread = { total: 1, critical: 1, warning: 0, info: 0 };
   state.allError = null;
+  state.details = null;
 });
 
 describe('notifications route', () => {
@@ -101,6 +105,15 @@ describe('notifications route', () => {
     await render();
     await userEvent.click(filter('Unread'));
     expect(screen.getByTestId('list')).toHaveTextContent('loading');
+  });
+
+  it('opens the details a press asked for, and lets them go as it unmounts', async () => {
+    state.details = { kind: 'details', notificationID: 'unread' };
+    const { unmount } = await render();
+    expect(listProps.current).toMatchObject({ pressedDetails: state.details });
+    expect(releaseDetails).not.toHaveBeenCalled();
+    unmount();
+    expect(releaseDetails).toHaveBeenCalledTimes(1);
   });
 
   it('opens the Incidents dialog on an incident the list follows', async () => {

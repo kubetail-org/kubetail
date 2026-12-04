@@ -24,7 +24,6 @@
 // `unwrap()` is idiomatic in tests.
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
-mod alerts;
 mod app;
 mod app_menu;
 mod cloud;
@@ -35,6 +34,7 @@ mod host_file;
 mod log_rotate;
 mod log_windows;
 mod logging;
+mod os_notifications;
 mod os_theme;
 mod paths;
 mod quit;
@@ -246,7 +246,7 @@ fn window_focused<R: Runtime>(app: &AppHandle<R>, label: &str) {
     // macOS signals no change to the answer, which the user can make only in
     // System Settings, so coming back to a window is when it may have moved.
     #[cfg(target_os = "macos")]
-    alerts::macos::reread();
+    os_notifications::macos::reread();
 }
 
 /// A second launch forwarded here: surface the main window. One that arrives

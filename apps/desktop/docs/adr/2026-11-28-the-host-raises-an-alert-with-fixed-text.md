@@ -2,7 +2,7 @@
 title: Raise an alert from the host, with fixed text
 date: 2026-11-28
 scope: cross-cutting
-status: Accepted
+status: Superseded by [raise-an-os-notification-from-the-host-with-text-fixed-per-event-type](2026-12-02-raise-an-os-notification-from-the-host-with-text-fixed-per-event-type.md)
 ---
 
 # Raise an alert from the host, with fixed text
