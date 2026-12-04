@@ -4,11 +4,11 @@ $toolsDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
 $osArch = (Get-CimInstance Win32_Processor).Architecture
 
 if ($osArch -eq 12) {
-    $url      = 'https://github.com/kubetail-org/kubetail/releases/download/cli%2Fv${VERSION}/kubetail-windows-arm64'
+    $url      = '${RELEASE_URL}/kubetail-windows-arm64'
     $checksum = '${ARM64_SHA256}'
 }
 else {
-    $url      = 'https://github.com/kubetail-org/kubetail/releases/download/cli%2Fv${VERSION}/kubetail-windows-amd64'
+    $url      = '${RELEASE_URL}/kubetail-windows-amd64'
     $checksum = '${AMD64_SHA256}'
 }
 
