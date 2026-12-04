@@ -278,6 +278,17 @@ fn spawn_signal_handler(app: &AppHandle) {
 /// [`spawn_signal_handler`]) exits and tears down the sidecar.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    // A packager's check reads the version on a machine with no display, so
+    // this runs before anything opens one.
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--version")
+    {
+        println!("{}", context.package_info().version);
+        return;
+    }
+
     // Lives here (not `main`) so it also covers the mobile entry point.
     let ansi = logging::use_ansi(
         std::env::var_os("NO_COLOR"),
@@ -415,7 +426,7 @@ pub fn run() {
 
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while running tauri application");
 
     // Run with an event handler so we can intercept shutdown

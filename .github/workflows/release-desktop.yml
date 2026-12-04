@@ -139,7 +139,7 @@ jobs:
         working-directory: ./apps/desktop
         env:
           KUBETAIL_HOST_TRIPLE: ${{ matrix.triple }}
-          SIDECAR_VERSION: ${{ needs.config.outputs.version }}
+          KUBETAIL_SIDECAR_VERSION: ${{ needs.config.outputs.version }}
         run: go run scripts/build-sidecar.go
 
       # A `debug`-tagged sidecar lets the environment redirect sign-in, and the

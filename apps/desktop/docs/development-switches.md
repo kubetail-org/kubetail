@@ -75,6 +75,6 @@ KUBETAIL_FAULTS='watch pods=stalled' pnpm tauri:dev      # a stale watch
 | Variable | Effect |
 | --- | --- |
 | `KUBETAIL_HOST_TRIPLE` | Names the Rust host triple for `scripts/build-sidecar.go`, so a build can run without Rust installed. CI sets it. |
-| `SIDECAR_VERSION` | Stamped into the sidecar by `scripts/build-sidecar.go` (`internal/lib/version`). |
+| `KUBETAIL_SIDECAR_VERSION` | Stamped into the sidecar by `scripts/build-sidecar.go` (`internal/lib/version`). Unset, it stamps the `VERSION` file beside `scripts/`, which only the vendored source archive carries. |
 | `KUBETAIL_REQUIRE_SANDBOX` | `1` fails a Go test that needs a sandbox the machine lacks, instead of skipping it. CI sets it. |
 | `KUBETAIL_TEST_AZ` | The `az` the app's Azure tests run in the sandbox, 2.73 or later; without it they skip. CI sets it on one Linux leg. |

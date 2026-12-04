@@ -2,7 +2,8 @@
 # Builds Kubetail Desktop from its vendored source with no network, as a build
 # farm does: in an Ubuntu 22.04 container started with --network none, it
 # unpacks the archive and builds the sidecar, bwrap, pasta and the host as
-# VENDORED.md says. A dependency the archive lacks fails the build.
+# VENDORED.md says. A dependency the archive lacks fails the build, and so does
+# a sidecar or host that does not report the version the archive is named for.
 # packages-desktop.yml runs it on each push to main.
 #
 # The container takes the system libraries from apt, before its network goes,
@@ -15,6 +16,8 @@
 set -euo pipefail
 
 archive="$(realpath "${1:?usage: check-vendored-source.sh <archive>}")"
+version="$(basename "$archive" -vendored.tar.gz)"
+version="${version#kubetail-desktop-}"
 cd "$(dirname "$0")/.."
 goroot="$(go env GOROOT)"
 rust_sysroot="$(cd src-tauri && rustc --print sysroot)"
@@ -48,6 +51,12 @@ docker run --rm --network none --user "$(id -u):$(id -g)" \
     bash scripts/build-pasta.sh
     cd src-tauri
     cargo build --release --frozen --features tauri/custom-protocol
-    test -x target/release/kubetail-desktop
-    echo "✓ built kubetail-desktop with no network"
-  '
+    # The expected version is an argument, not a variable of the environment
+    # the builds ran in, so they can have read it from the archive alone.
+    for bin in binaries/kubetail-sidecar-* target/release/kubetail-desktop; do
+      reported="$("$bin" --version)"
+      [ "$reported" = "$1" ] ||
+        { echo "$bin reports version $reported, not $1" >&2; exit 1; }
+    done
+    echo "✓ built kubetail-desktop $1 with no network"
+  ' check-vendored-source "$version"

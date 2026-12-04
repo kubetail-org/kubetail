@@ -33,6 +33,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/version"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 )
 
@@ -225,6 +226,19 @@ func TestMainExitsZeroOnHelp(t *testing.T) {
 	require.NoError(t, err, "%s", out)
 	assert.Contains(t, string(out), "-runtime-dir")
 	assert.NotContains(t, string(out), "FATAL")
+}
+
+// --version prints the stamped version alone and exits 0, with no folder to
+// place: a packager's check compares the output whole.
+func TestMainPrintsItsVersion(t *testing.T) {
+	exe, err := os.Executable()
+	require.NoError(t, err)
+	cmd := exec.Command(exe, "--version")
+	cmd.Env = append(os.Environ(), childEnv+"=main", "HOME="+t.TempDir())
+	out, err := cmd.CombinedOutput()
+
+	require.NoError(t, err, "%s", out)
+	assert.Equal(t, version.Version+"\n", string(out))
 }
 
 // A sidecar with no host still logs to a file: it makes the layout's log

@@ -89,7 +89,7 @@ jobs:
 
       - name: Build sidecar
         env:
-          SIDECAR_VERSION: ${{ needs.plan.outputs.version }}
+          KUBETAIL_SIDECAR_VERSION: ${{ needs.plan.outputs.version }}
         run: make build-desktop-sidecar
 
       - name: Build bwrap

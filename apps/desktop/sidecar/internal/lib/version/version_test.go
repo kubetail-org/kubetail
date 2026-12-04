@@ -25,7 +25,7 @@ import (
 )
 
 // An ordinary build carries no stamp: the build script sets Version through the
-// linker only when SIDECAR_VERSION is given.
+// linker only when KUBETAIL_SIDECAR_VERSION or a VERSION file names a version.
 func TestVersionDefaultsToDev(t *testing.T) {
 	if Version != "dev" {
 		t.Errorf("Version = %q, want dev", Version)

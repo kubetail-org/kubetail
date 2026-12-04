@@ -38,6 +38,9 @@ Each desktop release attaches `kubetail-desktop-<version>-vendored.tar.gz`, buil
   dropped;
 - bubblewrap's and passt's pinned upstream tarballs, in `src-tauri/linux/`, which
   `build-bwrap.sh` and `build-pasta.sh` build from without fetching;
+- the release's version, in its copies of `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and
+  `src-tauri/Cargo.lock`, and in a `VERSION` file `scripts/build-sidecar.go` reads, so the four
+  commands build a host and a sidecar that report it with no flag;
 - `VENDORED.md`, the toolchains and libraries the build needs and its four commands.
 
 **It carries macOS's crates as well as Linux's**, so MacPorts, which builds the CLI from the CLI's
@@ -52,7 +55,7 @@ The archive is reproducible. Each Linux bundle job of `release-desktop.yml` buil
 release job fails unless both architectures' archives are byte-equal. `packages-desktop.yml` builds
 it on each push to `main`, compares the two, and runs `scripts/check-vendored-source.sh`: in an
 Ubuntu 22.04 container started with `--network none`, it builds the sidecar, bwrap, pasta and the
-host from the archive.
+host from the archive, and fails unless each prints the archive's version for `--version`.
 
 **The farms build with the toolchains this repo pins, or newer.** The check mounts the pinned Go and
 Rust and runs them without rustup, as a distro's are. `Cargo.toml` declares no `rust-version`, and

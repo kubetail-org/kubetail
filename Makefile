@@ -292,8 +292,9 @@ build-desktop-linux-packages: ## Bundle the desktop's .deb and .rpm into bin/des
 
 # Bundles the webview, bwrap's and pasta's tarballs already built, so
 # build-desktop-webview, build-desktop-bwrap and build-desktop-pasta run first.
+# Cargo builds only a SemVer version, so the default `dev` becomes 0.0.0-dev.
 build-desktop-vendored-source: ## Build the desktop's source with its dependencies vendored into bin/desktop-source/, under VERSION (needs cargo-vendor-filterer)
-	cd $(DESKTOP_DIR) && VERSION=$(VERSION) bash scripts/build-vendored-source.sh $(CURDIR)/bin/desktop-source
+	cd $(DESKTOP_DIR) && VERSION=$(patsubst dev,0.0.0-dev,$(VERSION)) bash scripts/build-vendored-source.sh $(CURDIR)/bin/desktop-source
 
 # scripts/generate.sh. src-tauri/build.rs emits the Rust gRPC bindings on every
 # build, so build-desktop surfaces their errors.

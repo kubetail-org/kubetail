@@ -25,7 +25,8 @@ import (
 
 // Version is the release version, set with
 // -X github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/version.Version=<v>
-// by scripts/build-sidecar.go when SIDECAR_VERSION is given. dev otherwise.
+// by scripts/build-sidecar.go when KUBETAIL_SIDECAR_VERSION, or the VERSION
+// file the vendored source archive carries, names one. dev otherwise.
 var Version = "dev"
 
 // Product names the desktop app in a User-Agent.
