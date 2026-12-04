@@ -3,8 +3,10 @@ name: publish-cli-aur
 # Publishes a CLI final to the AUR as kubetail-bin, which repackages the
 # release's Linux binaries, and kubetail-cli, which builds from its vendored
 # source. A pre-release sends no `released`, so only finals are published.
-# check-channels-cli.yml checks the published channel daily;
-# check-builds-cli.yml builds neither package from main's files yet.
+# Both packages are rendered by cli/scripts/render-aur-package.sh.
+# check-builds-cli.yml builds and installs kubetail-cli from main's files daily;
+# kubetail-bin, which needs the release's binaries, only check-channels-cli.yml
+# checks, after it is published.
 
 permissions:
   contents: read
@@ -57,21 +59,13 @@ jobs:
           fileName: "SHA256SUMS"
           out-file-path: "downloads"
 
-      - name: Extract shasums
-        id: meta
-        working-directory: ./downloads
-        run: |
-          AMD64_SHA256=$( tr -d '\r' < './SHA256SUMS' | awk '$2 == "kubetail-linux-amd64" {print $1}' )
-          ARM64_SHA256=$( tr -d '\r' < './SHA256SUMS' | awk '$2 == "kubetail-linux-arm64" {print $1}' )
-
-          echo "amd64_sha256=$AMD64_SHA256" >> $GITHUB_OUTPUT
-          echo "arm64_sha256=$ARM64_SHA256" >> $GITHUB_OUTPUT
-
       - name: Checkout kubetail repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: .github/ci-config/aur/kubetail-bin
+          sparse-checkout: |
+            .github/ci-config/aur/kubetail-bin
+            cli/scripts/render-aur-package.sh
           sparse-checkout-cone-mode: false
           path: kubetail
 
@@ -92,20 +86,7 @@ jobs:
       - name: Execute templates
         env:
           VERSION: ${{ steps.config.outputs.version }}
-          AMD64_SHA256: ${{ steps.meta.outputs.amd64_sha256 }}
-          ARM64_SHA256: ${{ steps.meta.outputs.arm64_sha256 }}
-          SRC_DIR: kubetail/.github/ci-config/aur/kubetail-bin
-          DST_DIR: kubetail-bin
-        run: |
-          # PKGBUILD
-          envsubst '${VERSION} ${AMD64_SHA256} ${ARM64_SHA256}' \
-            < "${SRC_DIR}/PKGBUILD.tmpl" \
-            > "${DST_DIR}/PKGBUILD"
-
-          # .SRCINFO
-          envsubst '${VERSION} ${AMD64_SHA256} ${ARM64_SHA256}' \
-            < "${SRC_DIR}/SRCINFO.tmpl" \
-            > "${DST_DIR}/.SRCINFO"
+        run: bash kubetail/cli/scripts/render-aur-package.sh kubetail-bin "$VERSION" downloads/SHA256SUMS kubetail-bin
 
       - name: Debug
         if: ${{ steps.config.outputs.dry_run == 'true' }}
@@ -171,20 +152,13 @@ jobs:
           fileName: "SHA256SUMS"
           out-file-path: "downloads"
 
-      - name: Extract shasum
-        id: meta
-        working-directory: ./downloads
-        env:
-          VERSION: ${{ steps.config.outputs.version }}
-        run: |
-          SHA256=$( tr -d '\r' < './SHA256SUMS' | awk -v name="kubetail-${VERSION}-vendored.tar.gz" '$2 == name {print $1}' )
-          echo "sha256=$SHA256" >> $GITHUB_OUTPUT
-
       - name: Checkout kubetail-cli repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: .github/ci-config/aur/kubetail-cli
+          sparse-checkout: |
+            .github/ci-config/aur/kubetail-cli
+            cli/scripts/render-aur-package.sh
           sparse-checkout-cone-mode: false
           fetch-depth: 1
           path: kubetail
@@ -206,19 +180,7 @@ jobs:
       - name: Execute templates
         env:
           VERSION: ${{ steps.config.outputs.version }}
-          SHA256: ${{ steps.meta.outputs.sha256 }}
-          SRC_DIR: kubetail/.github/ci-config/aur/kubetail-cli
-          DST_DIR: kubetail-cli
-        run: |
-          # PKGBUILD
-          envsubst '${VERSION} ${SHA256}' \
-            < "${SRC_DIR}/PKGBUILD.tmpl" \
-            > "${DST_DIR}/PKGBUILD"
-
-          # .SRCINFO
-          envsubst '${VERSION} ${SHA256}' \
-            < "${SRC_DIR}/SRCINFO.tmpl" \
-            > "${DST_DIR}/.SRCINFO"
+        run: bash kubetail/cli/scripts/render-aur-package.sh kubetail-cli "$VERSION" downloads/SHA256SUMS kubetail-cli
 
       - name: Debug
         if: ${{ steps.config.outputs.dry_run == 'true' }}
