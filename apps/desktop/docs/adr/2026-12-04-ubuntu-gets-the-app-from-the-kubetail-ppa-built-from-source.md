@@ -3,6 +3,7 @@ title: Ubuntu gets the app from the Kubetail PPA, built from source
 date: 2026-12-04
 scope: repo
 status: Accepted
+amended_by: [The Launchpad builds take Go 1.27 from longsleep's PPA](2026-12-04-the-launchpad-builds-take-go-1-27-from-longsleeps-ppa.md)
 amends:
   - [Linux ships only the .deb and the .rpm](2026-11-07-linux-ships-only-the-deb-and-the-rpm.md)
   - [Desktop pre-releases are rc.N, mapped to a version per package format](2026-11-06-desktop-pre-releases-are-rc-n-mapped-per-package-format.md)

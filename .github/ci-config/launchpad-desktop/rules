@@ -4,7 +4,7 @@
 # .deb's paths. check-builds-desktop.yml fails when the two packages' files
 # differ.
 
-export PATH := /usr/lib/go-1.26/bin:/usr/lib/rust-1.97/bin:$(PATH)
+export PATH := /usr/lib/go-1.27/bin:/usr/lib/rust-1.97/bin:$(PATH)
 export GOTOOLCHAIN := local
 export GOPROXY := off
 # A Launchpad builder's HOME is not writable; Go's and Cargo's caches live in it.
