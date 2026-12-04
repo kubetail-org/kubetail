@@ -3,6 +3,7 @@ title: The Launchpad builds take Go 1.27 from longsleep's PPA
 date: 2026-12-04
 scope: repo
 status: Accepted
+amended_by: [Move the repo to Go 1.27](../../../../docs/adr/2026-12-04-move-the-repo-to-go-1-27.md)
 amends:
   - [Ubuntu gets the app from the Kubetail PPA, built from source](2026-12-04-ubuntu-gets-the-app-from-the-kubetail-ppa-built-from-source.md)
 ---

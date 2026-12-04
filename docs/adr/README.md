@@ -117,4 +117,5 @@ The root `CLAUDE.md` asks code comments and docs to describe only the current co
 | 2026-12-04 | [Call the package workflows from packages.yml with a concurrency group](2026-12-04-call-the-package-workflows-from-packages-yml-with-a-concurrency-group.md) | repo | Superseded by [run-the-build-checks-daily](2026-12-04-run-the-build-checks-daily.md) |
 | 2026-12-04 | [Let the releaser judge the desktop's Linux packages before tagging](2026-12-04-let-the-releaser-judge-the-desktops-linux-packages-before-tagging.md) | repo | Accepted |
 | 2026-12-04 | [Run the build checks daily](2026-12-04-run-the-build-checks-daily.md) | repo | Accepted |
+| 2026-12-04 | [Move the repo to Go 1.27](2026-12-04-move-the-repo-to-go-1-27.md) | repo | Accepted |
 | 2026-11-09 | [Share informers and gate each caller with an access review](2026-11-09-share-informers-and-gate-each-caller-with-an-access-review.md) | shared | Accepted |
