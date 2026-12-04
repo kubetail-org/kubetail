@@ -5,10 +5,10 @@ name: publish-desktop-macports
 # source by the Portfile render-macports-portfile.sh prints from the
 # triggering ref's template and script and the archive's Go and Rust floors,
 # so a dispatch from main can re-publish a release with fixed packaging.
-# Before it opens the pull request it lints the port, installs it and runs the
-# app's and the sidecar's --version. A MacPorts version carries no prerelease,
-# and a pre-release sends no `released`, so only finals are published.
-# check-builds-desktop.yml builds no MacPorts port from main's files yet.
+# Before it opens the pull request, check-macports-port.sh lints and installs
+# that Portfile and checks the app's binaries. Config refuses any version but
+# a final, and a pre-release sends no `released`, so only finals are published.
+# check-builds-desktop.yml runs the same checks on main's files daily.
 
 permissions:
   contents: read
@@ -132,49 +132,13 @@ jobs:
             cat "${DST_DIR}/Portfile"
           fi
 
-      - name: Install macports
-        if: ${{ steps.config.outputs.port_checks == 'true' }}
-        run: |
-          curl -fL -o MacPorts.pkg https://github.com/macports/macports-base/releases/download/v2.11.6/MacPorts-2.11.6-26-Tahoe.pkg
-          printf 'Agree\n' | sudo installer -pkg MacPorts.pkg -target /
-          echo "PATH=/opt/local/bin:/opt/local/sbin:$PATH" >> "$GITHUB_ENV"
-
-      - name: "Port Check: Lint"
-        if: ${{ steps.config.outputs.port_checks == 'true' }}
-        working-directory: ${{ steps.temp.outputs.dir }}/${{ env.PORT_DIR }}
-        run: |
-          lint_output="$(port lint 2>&1)"
-          lint_status=$?
-          printf '%s\n' "$lint_output"
-          if [ "$lint_status" -ne 0 ]; then
-            exit "$lint_status"
-          fi
-          if ! printf '%s\n' "$lint_output" | grep -Fq "0 errors and 0 warnings found"; then
-            echo "::error::port lint did not report \"0 errors and 0 warnings found\"."
-            exit 1
-          fi
-
-      - name: "Port Check: Install"
-        if: ${{ steps.config.outputs.port_checks == 'true' }}
-        working-directory: ${{ steps.temp.outputs.dir }}/${{ env.PORT_DIR }}
-        run: |
-          sudo port -N -v install
-
-      - name: "Port Check: Test binaries"
+      - name: Port checks
         if: ${{ steps.config.outputs.port_checks == 'true' }}
         env:
           VERSION: ${{ steps.config.outputs.version }}
         run: |
-          macos=/Applications/MacPorts/Kubetail.app/Contents/MacOS
-          for bin in "$macos/kubetail-desktop" "$macos/kubetail-sidecar"; do
-            actual="$("$bin" --version)"
-            echo "$bin: $actual"
-            if [ "$actual" != "$VERSION" ]; then
-              echo "::error::expected \"$VERSION\" from $bin but got \"$actual\""
-              exit 1
-            fi
-          done
-          codesign --verify --deep --strict --verbose=2 /Applications/MacPorts/Kubetail.app
+          bash kubetail/apps/desktop/scripts/check-macports-port.sh "$VERSION" \
+            "downloads/kubetail-desktop-${VERSION}-vendored.tar.gz"
 
       - name: Execute PR body template
         id: pr_body
