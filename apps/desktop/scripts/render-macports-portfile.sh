@@ -4,8 +4,8 @@
 # .github/ci-config/macports-desktop/Portfile.tmpl. publish-desktop-macports.yml
 # publishes it.
 #
-# The checksums are the archive's. The Go and Rust it requires are the ones the
-# repo pins, the versions the archive's VENDORED.md names. A MacPorts version
+# The checksums are the archive's, and so are the Go and Rust it requires: the
+# versions the archive pins and its VENDORED.md names. A MacPorts version
 # carries no SemVer prerelease, so only a final renders.
 #
 # Usage: scripts/render-macports-portfile.sh <version> <archive>
@@ -24,10 +24,11 @@ if [ "$(basename "$archive")" != "kubetail-desktop-$version-vendored.tar.gz" ]; 
 fi
 
 desktop_dir="$(cd "$(dirname "$0")/.." && pwd)"
-go_version="$(awk '$1 == "go" {print $2}' "$desktop_dir/sidecar/go.mod")"
-rust_version="$(sed -n 's/^channel = "\(.*\)"$/\1/p' "$desktop_dir/src-tauri/rust-toolchain.toml")"
+tree="kubetail-desktop-$version/apps/desktop"
+go_version="$(tar -xzOf "$archive" "$tree/sidecar/go.mod" | awk '$1 == "go" {print $2}')"
+rust_version="$(tar -xzOf "$archive" "$tree/src-tauri/rust-toolchain.toml" | sed -n 's/^channel = "\(.*\)"$/\1/p')"
 if [ -z "$go_version" ] || [ -z "$rust_version" ]; then
-  echo "no go line in sidecar/go.mod or channel in src-tauri/rust-toolchain.toml" >&2
+  echo "no go line in the archive's sidecar/go.mod or channel in its src-tauri/rust-toolchain.toml" >&2
   exit 1
 fi
 

@@ -2,11 +2,12 @@ name: publish-desktop-obs
 
 # Publishes a desktop final to the Open Build Service as
 # home:kubetail/kubetail-desktop, which builds from the release's vendored
-# source for openSUSE. Its templates and script are the triggering ref's, so a
-# dispatch from main can re-publish a release with fixed packaging. A
-# pre-release sends no `released`, and an rc's RPM version would replace the
-# final for every user, so only finals are published. check-builds-desktop.yml
-# builds and installs the package from main's files daily.
+# source for openSUSE. Its templates and script are the triggering ref's and
+# its Go and Rust floors the archive's, so a dispatch from main can re-publish
+# a release with fixed packaging. A pre-release sends no `released`, and an
+# rc's RPM version would replace the final for every user, so only finals are
+# published. check-builds-desktop.yml builds and installs the package from
+# main's files daily.
 
 permissions:
   contents: read
@@ -77,27 +78,21 @@ jobs:
           sparse-checkout: |
             .github/ci-config/obs/kubetail-desktop
             apps/desktop/scripts/render-obs-package.sh
-            apps/desktop/sidecar/go.mod
-            apps/desktop/src-tauri/rust-toolchain.toml
           sparse-checkout-cone-mode: false
           fetch-depth: 1
           path: kubetail
 
-      # The release's Go and Rust pins, which its archive was checked with, so
-      # a dispatch from main still requires the toolchains the release did.
-      - name: Checkout the release's toolchain pins
-        working-directory: kubetail
+      # The release's own archive, checked against its SHA256SUMS: the
+      # _service checks its SHA-256, and the spec requires the Go and Rust its
+      # go.mod and rust-toolchain.toml pin.
+      - name: Download vendored source
         env:
           VERSION: ${{ steps.config.outputs.version }}
         run: |
-          git fetch --depth 1 --no-tags origin "refs/tags/desktop/v$VERSION"
-          git checkout FETCH_HEAD -- apps/desktop/sidecar/go.mod apps/desktop/src-tauri/rust-toolchain.toml
-
-      - name: Download SHA256SUMS
-        env:
-          VERSION: ${{ steps.config.outputs.version }}
-        run: |
-          gh release download "desktop/v$VERSION" --pattern SHA256SUMS --dir downloads
+          gh release download "desktop/v$VERSION" --dir downloads \
+            --pattern SHA256SUMS --pattern "kubetail-desktop-$VERSION-vendored.tar.gz"
+          cd downloads
+          tr -d '\r' < SHA256SUMS | grep " kubetail-desktop-$VERSION-vendored.tar.gz$" | sha256sum -c -
 
       - name: Configure osc and checkout project
         env:
@@ -119,13 +114,8 @@ jobs:
         env:
           VERSION: ${{ steps.config.outputs.version }}
         run: |
-          SHA256=$(tr -d '\r' < downloads/SHA256SUMS |
-            awk -v name="kubetail-desktop-$VERSION-vendored.tar.gz" '$2 == name {print $1}')
-          if [ -z "$SHA256" ]; then
-            echo "SHA256SUMS lacks the vendored source" >&2
-            exit 1
-          fi
-          bash kubetail/apps/desktop/scripts/render-obs-package.sh "$VERSION" "$SHA256" "$PROJECT/$PACKAGE"
+          bash kubetail/apps/desktop/scripts/render-obs-package.sh "$VERSION" \
+            "downloads/kubetail-desktop-$VERSION-vendored.tar.gz" "$PROJECT/$PACKAGE"
 
       - name: Publish to OBS
         env:

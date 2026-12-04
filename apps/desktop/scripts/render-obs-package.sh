@@ -1,22 +1,23 @@
 #!/usr/bin/env bash
 # Renders the OBS package kubetail-desktop, from .github/ci-config/obs/
 # kubetail-desktop/, into <out dir>: its _service, which downloads the
-# release's vendored source and checks <sha256>, and kubetail-desktop.spec.
-# publish-desktop-obs.yml commits both, and build-obs-package.sh builds the
-# spec. The spec's BuildRequires take Go and Rust at least as new as the
-# major.minor the repo pins.
+# release's vendored source and checks <archive>'s SHA-256, and
+# kubetail-desktop.spec. publish-desktop-obs.yml commits both, and
+# build-obs-package.sh builds the spec. The spec's BuildRequires take Go and
+# Rust at least as new as the major.minor the archive pins.
 #
 # A prerelease <x>.<y>.<z>-<pre> becomes RPM Version <x>.<y>.<z> and Release
 # 0.<pre>, which sorts before the final's Release 1, as check-release-version.sh
 # maps an rc. OBS takes finals alone; CI builds the commit's 0.0.0-g<sha>.
 #
-# Usage: scripts/render-obs-package.sh <version> <sha256> <out dir>
-#   (needs envsubst)
+# Usage: scripts/render-obs-package.sh <version> <archive> <out dir>
+#   <archive> is kubetail-desktop-<version>-vendored.tar.gz. (needs envsubst
+#   and sha256sum)
 set -euo pipefail
 
-usage="usage: render-obs-package.sh <version> <sha256> <out dir>"
+usage="usage: render-obs-package.sh <version> <archive> <out dir>"
 version="${1:?$usage}"
-sha256="${2:?$usage}"
+archive="${2:?$usage}"
 out_dir="${3:?$usage}"
 
 if [[ ! "$version" =~ ^([0-9]+\.[0-9]+\.[0-9]+)(-([0-9A-Za-z.-]+))?$ ]]; then
@@ -25,10 +26,11 @@ if [[ ! "$version" =~ ^([0-9]+\.[0-9]+\.[0-9]+)(-([0-9A-Za-z.-]+))?$ ]]; then
 fi
 rpm_version="${BASH_REMATCH[1]}"
 prerelease="${BASH_REMATCH[3]}"
-if [[ ! "$sha256" =~ ^[0-9a-f]{64}$ ]]; then
-  echo "not a SHA-256: $sha256" >&2
+if [ "$(basename "$archive")" != "kubetail-desktop-$version-vendored.tar.gz" ]; then
+  echo "not the vendored source archive of $version: $archive" >&2
   exit 1
 fi
+sha256="$(sha256sum "$archive" | cut -d ' ' -f 1)"
 
 rpm_release=1
 if [ -n "$prerelease" ]; then
@@ -40,10 +42,11 @@ desktop="$(cd "$(dirname "$0")/.." && pwd)"
 template_dir="$desktop/../../.github/ci-config/obs/kubetail-desktop"
 # major.minor: a distro's Go provides golang(API) = <x>.<y>, which RPM sorts
 # before <x>.<y>.<z>.
-go_version="$(sed -n 's/^go \([0-9]*\.[0-9]*\).*/\1/p' "$desktop/sidecar/go.mod")"
-rust_version="$(sed -n 's/^channel = "\([0-9]*\.[0-9]*\).*"/\1/p' "$desktop/src-tauri/rust-toolchain.toml")"
+tree="kubetail-desktop-$version/apps/desktop"
+go_version="$(tar -xzOf "$archive" "$tree/sidecar/go.mod" | sed -n 's/^go \([0-9]*\.[0-9]*\).*/\1/p')"
+rust_version="$(tar -xzOf "$archive" "$tree/src-tauri/rust-toolchain.toml" | sed -n 's/^channel = "\([0-9]*\.[0-9]*\).*"/\1/p')"
 if [ -z "$go_version" ] || [ -z "$rust_version" ]; then
-  echo "found no Go version in sidecar/go.mod or Rust channel in src-tauri/rust-toolchain.toml" >&2
+  echo "found no Go version in the archive's sidecar/go.mod or Rust channel in its src-tauri/rust-toolchain.toml" >&2
   exit 1
 fi
 

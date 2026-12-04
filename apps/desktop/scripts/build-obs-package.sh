@@ -33,7 +33,7 @@ trap 'docker rm -f "$builder" >/dev/null 2>&1; docker rmi -f "$builder" >/dev/nu
 
 mkdir -p "$work/rpmbuild/SOURCES" "$work/rpmbuild/SPECS" "$work/home"
 cp "$archive" "$work/rpmbuild/SOURCES/"
-bash "$(dirname "$0")/render-obs-package.sh" "$version" "$(sha256sum "$archive" | cut -d ' ' -f 1)" "$work/rpmbuild/SPECS"
+bash "$(dirname "$0")/render-obs-package.sh" "$version" "$archive" "$work/rpmbuild/SPECS"
 
 # Leap carries no Rust as new as the pin, so its OBS repository builds with
 # devel:languages:rust on its path, and so does this.
