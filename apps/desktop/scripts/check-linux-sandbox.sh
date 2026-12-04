@@ -15,9 +15,9 @@ here="$(dirname "$0")"
 # A check under a module that does not enforce proves nothing.
 case "$module" in
   selinux)
-    mode="$(getenforce 2>/dev/null || echo "missing")"
-    if [ "$mode" != Enforcing ]; then
-      echo "SELinux is $mode, not Enforcing" >&2
+    # From the kernel: openSUSE's cloud image has no getenforce.
+    if [ "$(cat /sys/fs/selinux/enforce 2>/dev/null)" != 1 ]; then
+      echo "SELinux is not enforcing" >&2
       exit 1
     fi
     ;;
