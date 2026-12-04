@@ -11,7 +11,10 @@
 #   src-tauri/vendor/, with a src-tauri/.cargo/config.toml that builds from
 #   them. Every other platform's crate is an empty stub;
 # - bwrap's and pasta's pinned upstream tarballs, in src-tauri/linux/, which
-#   build-bwrap.sh and build-pasta.sh then build from without fetching.
+#   build-bwrap.sh and build-pasta.sh then build from without fetching;
+# - $VERSION, in tauri.conf.json, Cargo.toml, Cargo.lock and a VERSION file
+#   build-sidecar.go reads, so the farm's plain commands stamp the release's
+#   version as `tauri build -c` and KUBETAIL_SIDECAR_VERSION do.
 #
 # It reads the webview and the tarballs already built, so build-desktop-webview
 # (or build-desktop-linux-packages), build-desktop-bwrap and build-desktop-pasta
@@ -20,11 +23,21 @@
 # from the same source. VENDORED.md in the archive says how to build it.
 #
 # Usage: VERSION=… scripts/build-vendored-source.sh <out dir>
+#   VERSION is SemVer, since Cargo builds from no other.
 #   (needs git, Go, cargo-vendor-filterer, GNU tar and gzip)
 set -euo pipefail
 
 out_dir="${1:?usage: build-vendored-source.sh <out dir>}"
 : "${VERSION:?VERSION is required}"
+number='(0|[1-9][0-9]*)'
+# A prerelease identifier: a number, or letters, digits and hyphens with at
+# least one that is no digit.
+identifier="($number|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+metadata='[0-9A-Za-z-]+'
+if [[ ! "$VERSION" =~ ^$number\.$number\.$number(-$identifier(\.$identifier)*)?(\+$metadata(\.$metadata)*)?$ ]]; then
+  echo "VERSION \"$VERSION\" is not SemVer: want <x>.<y>.<z>[-<prerelease>][+<build>]" >&2
+  exit 1
+fi
 
 DESKTOP="$(cd "$(dirname "$0")/.." && pwd)"
 REPO="$(git -C "$DESKTOP" rev-parse --show-toplevel)"
@@ -43,10 +56,28 @@ if ! cargo vendor-filterer --help >/dev/null 2>&1; then
   exit 1
 fi
 
+# stamp <file> <anchor> <target> <line>: replaces the first line matching the
+# awk regex <target>, at or after the first matching <anchor>, with <line>.
+# Fails when none matches, so a moved version key fails the build.
+stamp() {
+  awk -v anchor="$2" -v target="$3" -v line="$4" '
+    !done && $0 ~ anchor { armed = 1 }
+    armed && !done && $0 ~ target { $0 = line; done = 1 }
+    { print }
+    END { exit !done }' "$1" > "$1.new" ||
+    { echo "found no version to stamp in $1" >&2; exit 1; }
+  mv "$1.new" "$1"
+}
+
 mkdir -p "$TREE"
 git -C "$REPO" ls-files -z -- LICENSE apps/desktop |
   tar -C "$REPO" --null -T - -cf - | tar -C "$TREE" -xf -
 cp -R "$DESKTOP/dist" "$DEST/dist"
+
+printf '%s\n' "$VERSION" > "$DEST/VERSION"
+stamp "$DEST/src-tauri/tauri.conf.json" '^[{]$' '^  "version": ' "  \"version\": \"$VERSION\","
+stamp "$DEST/src-tauri/Cargo.toml" '^[[]package[]]$' '^version = ' "version = \"$VERSION\""
+stamp "$DEST/src-tauri/Cargo.lock" '^name = "kubetail-desktop"$' '^version = ' "version = \"$VERSION\""
 
 for prefix in bubblewrap passt; do
   matches=("$DESKTOP/src-tauri/linux/$prefix"-*.tar.xz)
@@ -110,9 +141,11 @@ bash scripts/build-pasta.sh                         # src-tauri/linux/pasta
 cd src-tauri && cargo build --release --frozen --features tauri/custom-protocol
 \`\`\`
 
-\`tauri/custom-protocol\` embeds the webview; without it the app loads a dev server's. The app is
-\`src-tauri/target/release/kubetail-desktop\`. \`src-tauri/tauri.linux.conf.json\` lists where the
-Linux packages install it, the sidecar, bwrap, pasta, the AppArmor profiles and the licenses.
+\`tauri/custom-protocol\` embeds the webview; without it the app loads a dev server's. Each build
+stamps $VERSION with no flag: the sidecar's reads \`VERSION\`, the host's \`src-tauri/tauri.conf.json\`.
+The app is \`src-tauri/target/release/kubetail-desktop\`. \`src-tauri/tauri.linux.conf.json\` lists
+where the Linux packages install it, the sidecar, bwrap, pasta, the AppArmor profiles and the
+licenses.
 
 On macOS the sidecar and the host build by the same commands, with Xcode's command line tools in
 place of the Linux libraries; bwrap and pasta are Linux's alone. Kubetail does not check this build.

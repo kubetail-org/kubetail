@@ -62,6 +62,11 @@ func main() {
 	if code, ok := sandbox.Main(os.Args); ok {
 		os.Exit(code)
 	}
+	// A packager's check compares the output whole, so nothing else prints.
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		fmt.Println(version.Version)
+		os.Exit(0)
+	}
 	// Before a child or a goroutine of ours: the provider keys leave the strings
 	// the kernel keeps from the launch, which another process of this user can
 	// read. A bad pipe stops the start; nothing logs yet, so stderr says why.

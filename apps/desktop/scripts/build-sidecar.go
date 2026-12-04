@@ -25,13 +25,17 @@
 // Windows, where there is no POSIX shell and `bash` is WSL's.
 //
 // KUBETAIL_HOST_TRIPLE names the Rust host triple, so CI can skip installing
-// Rust; SIDECAR_VERSION, when set, is stamped into internal/lib/version.
+// Rust. The version stamped into internal/lib/version is
+// KUBETAIL_SIDECAR_VERSION, or else the VERSION file beside scripts/, which
+// only the vendored source archive carries.
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -75,9 +79,13 @@ func build(tags string) error {
 	}
 	out := filepath.Join(outDir, basename+"-"+triple+ext)
 
+	version, err := sidecarVersion()
+	if err != nil {
+		return err
+	}
 	ldflags := "-s -w"
-	if v := os.Getenv("SIDECAR_VERSION"); v != "" {
-		ldflags += " -X github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/version.Version=" + v
+	if version != "" {
+		ldflags += " -X github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/version.Version=" + version
 	}
 
 	// go build writes to built, which stays between runs, so it skips the
@@ -100,6 +108,28 @@ func build(tags string) error {
 	}
 	fmt.Println("✓", out)
 	return nil
+}
+
+// sidecarVersion is KUBETAIL_SIDECAR_VERSION, or else the VERSION file, so a
+// build farm's plain `go run` stamps the release it builds. A checkout has no
+// VERSION file, so without KUBETAIL_SIDECAR_VERSION it is empty and the
+// sidecar reports dev.
+func sidecarVersion() (string, error) {
+	if v := os.Getenv("KUBETAIL_SIDECAR_VERSION"); v != "" {
+		return v, nil
+	}
+	b, err := os.ReadFile("VERSION")
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	v := strings.TrimSpace(string(b))
+	if v == "" || strings.ContainsAny(v, " \t\r\n") {
+		return "", fmt.Errorf("VERSION holds no single version: %q", v)
+	}
+	return v, nil
 }
 
 // publish replaces out with a copy of built, in one rename. A copy, not a
