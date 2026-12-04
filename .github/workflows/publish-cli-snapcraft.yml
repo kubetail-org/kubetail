@@ -3,8 +3,9 @@ name: publish-cli-snapcraft
 # Builds a CLI final's snap from the release's Linux tarballs and releases it
 # to the Snap Store, on the stable channel unless a dispatch names another. A
 # pre-release sends no `released`, so only finals are published.
+# cli/scripts/render-snapcraft-manifest.sh renders its snapcraft.yaml.
 # check-channels-cli.yml checks the published channel daily;
-# check-builds-cli.yml builds no snap from main's files yet.
+# check-builds-cli.yml builds and installs main's snap daily.
 
 permissions:
   contents: read
@@ -70,25 +71,23 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: .github/ci-config/snapcraft.yaml.tmpl
+          sparse-checkout: |
+            cli/scripts
+            .github/ci-config/snapcraft
           sparse-checkout-cone-mode: false
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Execute snapcraft templates
+      - name: Render snapcraft.yaml
         env:
-          TMPL_VERSION: ${{ steps.config.outputs.version }}
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          envsubst '${TMPL_VERSION}' \
-            < ".github/ci-config/snapcraft.yaml.tmpl" \
-            > "snapcraft.yaml"
+          VERSION: ${{ steps.config.outputs.version }}
+        run: bash cli/scripts/render-snapcraft-manifest.sh "$VERSION" snapcraft
 
       - name: Build
         id: build
         uses: snapcore/action-build@3bdaa03e1ba6bf59a65f84a751d943d549a54e79 # v1.3.0
+        with:
+          path: snapcraft
 
       - name: Publish
         uses: snapcore/action-publish@214b86e5ca036ead1668c79afb81e550e6c54d40 # v1.2.0
