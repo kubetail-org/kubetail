@@ -1,4 +1,4 @@
-name: channels
+name: check-channels
 
 # Whether each published channel of the CLI (AUR, krew, Homebrew, COPR,
 # Launchpad, …) still installs and runs: what already shipped, not what main
@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: channels
+  group: check-channels
   cancel-in-progress: true
 
 jobs:

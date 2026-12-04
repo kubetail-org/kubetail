@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds Kubetail Desktop's .deb and .rpm for this machine's architecture into
 # <out dir>, named kubetail-desktop-<version>-linux-<arch>.<ext>.
-# release-desktop.yml and packages-desktop.yml run it through
+# release-desktop.yml and check-packages-desktop.yml run it through
 # `make build-desktop-linux-packages`.
 #
 # It bundles what is already built: the sidecar in src-tauri/binaries/ and

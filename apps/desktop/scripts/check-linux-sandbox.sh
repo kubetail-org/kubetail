@@ -2,8 +2,8 @@
 # Installs a Kubetail Desktop .deb, .rpm or .pkg.tar.zst on a distro's VM,
 # checks that the security module the distro ships enforces, or, on a distro
 # with none, that unprivileged user namespaces are allowed, then runs the
-# sandbox's chains as the VM's own user. packages-desktop.yml runs it over SSH
-# in each Lima VM, with the scripts and the package in the user's home.
+# sandbox's chains as the VM's own user. check-packages-desktop.yml runs it over
+# SSH in each Lima VM, with the scripts and the package in the user's home.
 #
 # Usage: scripts/check-linux-sandbox.sh <selinux|apparmor|none> <package>
 set -euo pipefail
