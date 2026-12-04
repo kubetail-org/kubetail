@@ -84,7 +84,7 @@ func (fd readingData) ReadOwn(_ context.Context, _ ClusterID, _ ClusterCacheID, 
 // watching is a service whose active cache is live.
 func watchingService() *readingService {
 	return &readingService{
-		active: ActiveCluster{Cache: &ClusterCache{RecordMeta: RecordMeta{ID: 41}}},
+		active: ActiveCluster{Cache: &ClusterCache{ID: 41}},
 		health: ClusterCacheHealth{Reason: "Watching"},
 	}
 }

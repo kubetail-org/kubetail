@@ -132,7 +132,7 @@ func healthy() *fakeService {
 				Name:   new("prod"),
 				Source: cluster.ClusterSpecSource{Kubeconfig: &cluster.ClusterSpecSourceKubeconfig{Context: "prod-admin"}},
 			}},
-			Cache: &cluster.ClusterCache{RecordMeta: cluster.RecordMeta{ID: 11}},
+			Cache: &cluster.ClusterCache{ID: 11},
 		},
 		health: cluster.ClusterCacheHealth{Reason: "Watching", TotalKinds: 2},
 	}
@@ -257,8 +257,8 @@ func TestLastKnownCarriesSince(t *testing.T) {
 	live := time.Date(2026, 9, 27, 10, 0, 0, 0, time.UTC)
 	f.health = cluster.ClusterCacheHealth{Reason: "Disconnected", TotalKinds: 2, LastLiveAt: &live,
 		UnhealthyKindRefs: []cluster.UnhealthyKindRef{
-			{KindRef: cluster.KindRef{APIVersion: "v1", Resource: "namespaces"}},
-			{KindRef: cluster.KindRef{APIVersion: "v1", Resource: "nodes"}},
+			{APIVersion: "v1", Resource: "namespaces"},
+			{APIVersion: "v1", Resource: "nodes"},
 		}}
 
 	got, err := dataQuery(f, `SELECT 1`)

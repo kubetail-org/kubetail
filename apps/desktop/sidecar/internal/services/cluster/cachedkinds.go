@@ -325,7 +325,7 @@ var kindWatch = collectionWatch[ClusterCachedKindSpec, ClusterCachedKindStatus, 
 		return ClusterCachedKindCollectionWatchFrame{Type: t, Kind: kind}, nil
 	},
 	departed: func(change beehive.ObjectChange[ClusterCachedKindSpec, ClusterCachedKindStatus]) ClusterCachedKindCollectionWatchFrame {
-		kind := &ClusterCachedKind{RecordMeta: RecordMeta{ID: ObjectID(change.ID)}}
+		kind := &ClusterCachedKind{ID: ObjectID(change.ID)}
 		if obj := change.Object; obj != nil {
 			kind.RecordMeta = toRecordMeta(obj)
 			kind.Spec = obj.Spec

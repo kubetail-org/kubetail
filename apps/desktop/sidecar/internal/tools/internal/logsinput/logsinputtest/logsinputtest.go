@@ -124,7 +124,7 @@ func MirrorOf(t *testing.T, objects ...map[string]any) *Service {
 // Over is a watching cluster whose statements run over store.
 func Over(store *clustertest.Store) *Service {
 	return &Service{
-		Active:      cluster.ActiveCluster{Cluster: &cluster.Cluster{}, Cache: &cluster.ClusterCache{RecordMeta: cluster.RecordMeta{ID: 11}}},
+		Active:      cluster.ActiveCluster{Cluster: &cluster.Cluster{}, Cache: &cluster.ClusterCache{ID: 11}},
 		CacheHealth: cluster.ClusterCacheHealth{Reason: "Watching"},
 		Store:       store,
 	}

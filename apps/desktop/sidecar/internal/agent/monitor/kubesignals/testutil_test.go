@@ -77,7 +77,7 @@ func (f fakeClusters) ReadActive(ctx context.Context, id cluster.ClusterID, read
 	}
 	c, _ := f.Get(ctx, id)
 	return read(ctx, cluster.ActiveCluster{Cluster: c, Cache: &cluster.ClusterCache{
-		RecordMeta: cluster.RecordMeta{ID: 11}, Spec: cluster.ClusterCacheSpec{ServerUID: "server-1", ClusterID: id},
+		ID: 11, Spec: cluster.ClusterCacheSpec{ServerUID: "server-1", ClusterID: id},
 	}})
 }
 

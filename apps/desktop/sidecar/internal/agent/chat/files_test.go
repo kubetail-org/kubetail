@@ -39,7 +39,7 @@ func (stampTool) Run(_ context.Context, rt tools.Runtime, _ json.RawMessage) (st
 func TestAChatsStampsGoWithIt(t *testing.T) {
 	t.Parallel()
 
-	s := startServiceWithTool(t, stampTool{testTool: testTool{name: "stamp"}})
+	s := startServiceWithTool(t, stampTool{name: "stamp"})
 	fakeOf(s).SetToolCalls(llm.StagedCall("stamp", `{}`))
 	a := send(t, s, nil, "1", "hi")
 	awaitSettled(t, s, a.ChatID, a.ID)

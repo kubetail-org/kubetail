@@ -68,10 +68,8 @@ func TestSnapshotCheckRefusesWhatTheWebviewNeverBuilds(t *testing.T) {
 // tailWebapp is a pinned tail of the payments webapp's errors.
 func tailWebapp() tools.LogsViewAction {
 	return tools.LogsViewAction{
-		LogsScopeInput: tools.LogsScopeInput{
-			Sources: []tools.LogsViewSource{{Namespace: "payments", Kind: tools.LogsSourceDeployment, Name: "webapp"}},
-			Grep:    "error",
-		},
+		Sources:  []tools.LogsViewSource{{Namespace: "payments", Kind: tools.LogsSourceDeployment, Name: "webapp"}},
+		Grep:     "error",
 		Anchor:   tools.LogsViewAnchor{Kind: tools.LogsAnchorTail},
 		PinToEnd: true,
 	}
@@ -120,14 +118,12 @@ func TestTheViewSectionSpellsOnlyWhatIsSet(t *testing.T) {
 
 	at := time.Date(2026, 10, 16, 0, 0, 0, 0, time.UTC)
 	action := tools.LogsViewAction{
-		LogsScopeInput: tools.LogsScopeInput{
-			Sources: []tools.LogsViewSource{
-				{Namespace: "a", Kind: tools.LogsSourcePod, Name: "p", Containers: []string{"app"}, Previous: true},
-				{Namespace: "a", Kind: tools.LogsSourceJob, Name: "j", AllContainers: true},
-			},
-			Filters: []tools.LogsViewFilter{{Field: tools.LogsFilterZone, Values: []string{"us-east-1a"}}},
+		Sources: []tools.LogsViewSource{
+			{Namespace: "a", Kind: tools.LogsSourcePod, Name: "p", Containers: []string{"app"}, Previous: true},
+			{Namespace: "a", Kind: tools.LogsSourceJob, Name: "j", AllContainers: true},
 		},
-		Anchor: tools.LogsViewAnchor{Kind: tools.LogsAnchorAt, At: &at},
+		Filters: []tools.LogsViewFilter{{Field: tools.LogsFilterZone, Values: []string{"us-east-1a"}}},
+		Anchor:  tools.LogsViewAnchor{Kind: tools.LogsAnchorAt, At: &at},
 	}
 	line := aLine(1, "m")
 	line.Previous = true

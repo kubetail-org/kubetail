@@ -141,7 +141,7 @@ func serve(t *testing.T, h http.Handler) *httptest.Server {
 
 // restConfigFor is a config that trusts srv's certificate and nothing else.
 func restConfigFor(srv *httptest.Server) *rest.Config {
-	return &rest.Config{Host: srv.URL, TLSClientConfig: rest.TLSClientConfig{CAData: caPEM(srv)}}
+	return &rest.Config{Host: srv.URL, CAData: caPEM(srv)}
 }
 
 // restConfigForHost is a config aimed at a bare address, trusting nothing.

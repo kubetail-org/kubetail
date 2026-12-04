@@ -930,7 +930,7 @@ func gatedTurn(tool gatedTool) (*llm.Fake, Turn) {
 // Approval and Run are both handed the turn's runtime, the same value for every
 // call of the turn.
 func TestEveryCallIsHandedTheTurnsRuntime(t *testing.T) {
-	tool := &runtimeTool{echoTool: echoTool{name: "bash"}}
+	tool := &runtimeTool{name: "bash"}
 	f, turn := echoTurn(tool)
 	turn.Runtime = tools.Runtime{Dir: chatDir("/results/c1")}
 	f.SetToolCalls(llm.StagedCall("bash", `{}`), llm.StagedCall("bash", `{}`))
@@ -1017,7 +1017,7 @@ func TestTheRunTakesTheGatesApproval(t *testing.T) {
 		{Cwd: "/work", Sandboxed: true, Network: session.NetworkApproved},
 		{Skip: true, Folder: &session.Folder{Path: "/home/me/code", Write: true}},
 	} {
-		tool := &approvedTool{gatedTool: gatedTool{approval: func(json.RawMessage) (tools.Approval, error) { return approval, nil }}}
+		tool := &approvedTool{approval: func(json.RawMessage) (tools.Approval, error) { return approval, nil }}
 		tool.name = "bash"
 		f, turn := echoTurn(tool)
 		f.SetToolCalls(llm.StagedCall("bash", `{"command":"curl"}`))
@@ -1235,10 +1235,10 @@ func TestABoundedToolRunsUnderItsOwnDeadline(t *testing.T) {
 			}
 			return 2 * time.Hour
 		},
-		echoTool: echoTool{name: "slow", run: func(ctx context.Context, input json.RawMessage) (string, bool) {
+		name: "slow", run: func(ctx context.Context, input json.RawMessage) (string, bool) {
 			deadlines[string(input)], _ = ctx.Deadline()
 			return "ok", false
-		}},
+		},
 	})
 	turn.DefaultToolTimeout = time.Millisecond
 	f.SetToolCalls(llm.StagedCall("slow", `{"long":true}`), llm.StagedCall("slow", `{"long":false}`))

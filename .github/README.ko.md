@@ -217,7 +217,7 @@ Kubetail API를 설치한 사용자는 노드 수준 로그(예: systemd)와 클
 
 #### 의존성
 
-* [Go](https://go.dev/) 1.26
+* [Go](https://go.dev/) 1.27
 * [Node.js](https://nodejs.org/) 26 및 [pnpm](https://pnpm.io/)
 * [Tilt](https://tilt.dev/)
 * [Tilt와 호환되는 클러스터](https://docs.tilt.dev/choosing_clusters.html) (예: [minikube](https://minikube.sigs.k8s.io/docs/), [kind](https://kind.sigs.k8s.io/docs/user/quick-start/), [docker-desktop](https://docs.tilt.dev/choosing_clusters.html#docker-for-desktop))

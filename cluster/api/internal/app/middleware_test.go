@@ -32,7 +32,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/kubetail-org/kubetail/libs/go-common/k8shelpers"
@@ -346,10 +345,8 @@ func TestLoadAggregationAuthConfig(t *testing.T) {
 	proxyCA := newTestCA(t, "proxy-ca")
 
 	cs := fake.NewClientset(&corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "extension-apiserver-authentication",
-			Namespace: "kube-system",
-		},
+		Name:      "extension-apiserver-authentication",
+		Namespace: "kube-system",
 		Data: map[string]string{
 			"requestheader-client-ca-file":       proxyCA.pem(t),
 			"requestheader-allowed-names":        `["front-proxy-client"]`,
@@ -384,7 +381,7 @@ func TestLoadAggregationAuthConfigBadJSON(t *testing.T) {
 	proxyCA := newTestCA(t, "proxy-ca")
 
 	cs := fake.NewClientset(&corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Name: "extension-apiserver-authentication", Namespace: "kube-system"},
+		Name: "extension-apiserver-authentication", Namespace: "kube-system",
 		Data: map[string]string{
 			"requestheader-client-ca-file":       proxyCA.pem(t),
 			"requestheader-allowed-names":        `not json`,

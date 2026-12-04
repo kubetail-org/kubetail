@@ -356,8 +356,8 @@ func fetchRequestOf(in model.LogsFetchInput) (logs.FetchRequest, error) {
 		return logs.FetchRequest{}, err
 	}
 	return logs.FetchRequest{
-		Scope:           valueOf(in.Scope),
-		Window:          logs.Window{Since: in.Since, Until: in.Until, Before: before, After: after},
+		Scope: valueOf(in.Scope),
+		Since: in.Since, Until: in.Until, Before: before, After: after,
 		Seen:            in.Seen,
 		PageFrom:        valueOf(in.PageFrom),
 		Cursor:          in.Cursor,

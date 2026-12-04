@@ -35,8 +35,8 @@ var reasons = map[int]metav1.StatusReason{
 // client prints it as its own error.
 func writeStatus(w http.ResponseWriter, code int, message string) {
 	body, _ := json.Marshal(metav1.Status{
-		TypeMeta: metav1.TypeMeta{Kind: "Status", APIVersion: "v1"},
-		Status:   metav1.StatusFailure, Message: message, Reason: reasons[code], Code: int32(code),
+		Kind: "Status", APIVersion: "v1",
+		Status: metav1.StatusFailure, Message: message, Reason: reasons[code], Code: int32(code),
 	})
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)

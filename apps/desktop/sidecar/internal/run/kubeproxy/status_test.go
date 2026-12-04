@@ -36,8 +36,8 @@ func TestAStatusIsAKubernetesStatus(t *testing.T) {
 	var st metav1.Status
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &st))
 	assert.Equal(t, metav1.Status{
-		TypeMeta: metav1.TypeMeta{Kind: "Status", APIVersion: "v1"},
-		Status:   metav1.StatusFailure, Message: "kubetail: no", Reason: metav1.StatusReasonForbidden, Code: 403,
+		Kind: "Status", APIVersion: "v1",
+		Status: metav1.StatusFailure, Message: "kubetail: no", Reason: metav1.StatusReasonForbidden, Code: 403,
 	}, st)
 }
 

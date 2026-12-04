@@ -374,7 +374,7 @@ func TestReconcileNamesTheProbesClassOfFailure(t *testing.T) {
 	t.Parallel()
 
 	refused := kubeconn.Observation[string]{
-		Attempts: kubeconn.Attempts{LastAttempt: finished(kubeconn.ReasonTLSInvalid, "x509: unknown authority")},
+		LastAttempt: finished(kubeconn.ReasonTLSInvalid, "x509: unknown authority"),
 	}
 	c := identityControllerOver(t, knowing(kubeconn.State{Connection: refused}))
 	obj := createCluster(t, c.deps, "prod")
@@ -392,7 +392,7 @@ func TestReconcileCallsAnUnclassifiedFailureProbeFailed(t *testing.T) {
 	t.Parallel()
 
 	unclassified := kubeconn.Observation[string]{
-		Attempts: kubeconn.Attempts{LastAttempt: finished(kubeconn.ReasonUnknown, "boom")},
+		LastAttempt: finished(kubeconn.ReasonUnknown, "boom"),
 	}
 	c := identityControllerOver(t, knowing(kubeconn.State{Connection: unclassified}))
 	obj := createCluster(t, c.deps, "prod")
@@ -895,7 +895,7 @@ func TestReconcileDefersUntilTheKubeconfigIsRead(t *testing.T) {
 	t.Parallel()
 
 	// Unstarted, which is the only way to hold a service that has not read yet.
-	c := &clusterController{deps: deps{kubeconfigSvc: kubeconfig.New(t.TempDir()+"/config", nil)}}
+	c := &clusterController{kubeconfigSvc: kubeconfig.New(t.TempDir()+"/config", nil)}
 
 	client := &stubControllerClient{}
 	res := c.Reconcile(context.Background(), client, kubeconfigObj("prod", nil))
@@ -1491,7 +1491,7 @@ func watchSchedule(t *testing.T, d deps, id ClusterID) (<-chan Schedule, context
 
 // scheduledAt is a probe with a run queued for at and none in flight.
 func scheduledAt(at time.Time) kubeconn.Observation[string] {
-	return kubeconn.Observation[string]{Attempts: kubeconn.Attempts{NextAttempt: kubeconn.Attempt{ScheduledAt: at}}}
+	return kubeconn.Observation[string]{NextAttempt: kubeconn.Attempt{ScheduledAt: at}}
 }
 
 // The countdown is the connection's own. The other four run on their own clocks, and a

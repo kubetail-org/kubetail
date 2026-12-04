@@ -141,7 +141,7 @@ func (s *stallingCommander) Never(string) []string {
 func TestConfinedShutsTheNeverList(t *testing.T) {
 	t.Parallel()
 
-	sb := &neverCommander{fakeCommander: fakeCommander{err: errors.New("refused")}, never: []string{"/never"}}
+	sb := &neverCommander{err: errors.New("refused"), never: []string{"/never"}}
 	kubetailDirs := []string{t.TempDir()}
 	start, err := Confined(t.Context(), sb, kubetailDirs, tempDirIn(t.TempDir()))
 	require.NoError(t, err)

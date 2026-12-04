@@ -68,7 +68,7 @@ func containerID(uid, name string, instance int) string {
 // lineAt is the line cursor of key's line at d past 10:00, from the first instance
 // of a fixture pod, the ordinal-th of its moment.
 func lineAt(key logline.StreamKey, d time.Duration, ordinal int) logline.Cursor {
-	return logline.Cursor{ContainerName: logline.ContainerName{Namespace: key.Namespace, Pod: key.Pod, Container: key.Container}, RunPlace: logline.RunPlace{ContainerID: containerID("uid-"+key.Pod, key.Container, 0), Timestamp: at(d), Ordinal: ordinal}}
+	return logline.Cursor{Namespace: key.Namespace, Pod: key.Pod, Container: key.Container, ContainerID: containerID("uid-"+key.Pod, key.Container, 0), Timestamp: at(d), Ordinal: ordinal}
 }
 
 // drain is every record r sends until it closes.

@@ -1,6 +1,6 @@
 module github.com/kubetail-org/kubetail/dashboard
 
-go 1.26.11
+go 1.27.4
 
 replace github.com/kubetail-org/kubetail/libs/go-common => ../libs/go-common
 

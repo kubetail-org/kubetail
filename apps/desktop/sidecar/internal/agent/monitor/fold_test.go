@@ -36,8 +36,8 @@ var (
 // testRegistration is the fake integration's registration, as New builds it.
 func testRegistration() *registration {
 	return &registration{
-		Registration: Registration{Name: "fake", Cadence: cadence, Signals: []Signal{crash, flip}},
-		names:        map[string]bool{crash.Name: true, flip.Name: true},
+		Name: "fake", Cadence: cadence, Signals: []Signal{crash, flip},
+		names: map[string]bool{crash.Name: true, flip.Name: true},
 	}
 }
 

@@ -135,7 +135,7 @@ func (st stream) log() kubelet.Log {
 // run is st's container and runtime id, at no moment: what orders its lines
 // against another stream's at one moment.
 func (st stream) run() logline.Cursor {
-	return logline.Cursor{ContainerName: logline.ContainerName{Namespace: st.key.Namespace, Pod: st.key.Pod, Container: st.key.Container}, RunPlace: logline.RunPlace{ContainerID: st.gen.instance}}
+	return logline.Cursor{Namespace: st.key.Namespace, Pod: st.key.Pod, Container: st.key.Container, ContainerID: st.gen.instance}
 }
 
 // resolve reads view over one reading of cluster id's active cache, and for a

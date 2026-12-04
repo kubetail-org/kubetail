@@ -49,7 +49,7 @@ func record(offset time.Duration, ordinal int, msg string) logline.Record {
 // with limit and maxBytes.
 func webappIn(limit, maxBytes int) input {
 	return input{
-		Input: logsinput.Input{Grep: "panic"},
+		Grep:  "panic",
 		since: clock, limit: limit, maxBytes: maxBytes, until: clock.Add(time.Hour),
 	}
 }

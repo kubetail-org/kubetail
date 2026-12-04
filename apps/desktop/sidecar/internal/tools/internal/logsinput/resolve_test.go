@@ -39,8 +39,8 @@ func TestARefusalKeepsItsCode(t *testing.T) {
 		{logs.ErrTooMany, &Refused{Code: refusal.CodeTooMany, Source: -1}},
 		{refusal.Refusal{Code: refusal.CodeTooMany, Reason: "the cache answered more than Kubetail reads"}, &Refused{Code: refusal.CodeTooMany, Source: -1}},
 		{refusal.Refusal{Code: refusal.CodeBadScope, Reason: "bad kind"}, &Refused{Code: refusal.CodeBadScope, Source: -1}},
-		{refusal.Unmirrored{Refusal: refusal.Refusal{Code: refusal.CodeNotMirrored, Reason: "no jobs"}, Source: 2}, &Refused{Code: refusal.CodeNotMirrored, Source: 2}},
-		{refusal.NoNodes{Refusal: refusal.Refusal{Code: refusal.CodeNoNodes, Reason: "no nodes"}}, &Refused{Code: refusal.CodeNoNodes, Source: -1}},
+		{refusal.Unmirrored{Code: refusal.CodeNotMirrored, Reason: "no jobs", Source: 2}, &Refused{Code: refusal.CodeNotMirrored, Source: 2}},
+		{refusal.NoNodes{Code: refusal.CodeNoNodes, Reason: "no nodes"}, &Refused{Code: refusal.CodeNoNodes, Source: -1}},
 	} {
 		assert.Equal(t, tc.want, refusedBy(tc.err), tc.err.Error())
 	}

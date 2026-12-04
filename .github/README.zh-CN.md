@@ -217,7 +217,7 @@ kubetail config init
 
 #### 依赖
 
-* [Go](https://go.dev/) 1.26
+* [Go](https://go.dev/) 1.27
 * [Node.js](https://nodejs.org/) 26 和 [pnpm](https://pnpm.io/)
 * [Tilt](https://tilt.dev/)
 * [兼容 Tilt 的集群](https://docs.tilt.dev/choosing_clusters.html)（例如 [minikube](https://minikube.sigs.k8s.io/docs/)、[kind](https://kind.sigs.k8s.io/docs/user/quick-start/)、[docker-desktop](https://docs.tilt.dev/choosing_clusters.html#docker-for-desktop)）

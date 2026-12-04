@@ -18,6 +18,7 @@ package gomodules
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,9 +50,7 @@ func Load(dir string) (Modules, error) {
 		if err != nil {
 			return nil, err
 		}
-		for path, dir := range m {
-			mods[path] = dir
-		}
+		maps.Copy(mods, m)
 	}
 	return mods, nil
 }

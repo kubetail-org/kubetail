@@ -216,7 +216,7 @@ func tailStartCursor(q TailRequest, now time.Time) (pageCursor, error) {
 	if q.Since != nil {
 		since = *q.Since
 	}
-	return firstPage(FetchRequest{Scope: q.Scope, Window: Window{Since: &since}, PageFrom: PageFromFirst, Seen: q.Seen}, now)
+	return firstPage(FetchRequest{Scope: q.Scope, Since: &since, PageFrom: PageFromFirst, Seen: q.Seen}, now)
 }
 
 // cursorStart is the start cursor a tail from the page cursor s reads from, seen
@@ -1695,7 +1695,7 @@ func gather(ch <-chan kubelet.Item, ret logstore.Retention, first logstore.Line)
 
 // lineOf is rec as the file stores it.
 func lineOf(rec logline.Record) logstore.Line {
-	return logstore.Line{Pos: logstore.Pos{TS: rec.Timestamp.UnixNano(), Ord: rec.Ordinal}, Message: rec.Message}
+	return logstore.Line{TS: rec.Timestamp.UnixNano(), Ord: rec.Ordinal, Message: rec.Message}
 }
 
 // close closes tail with its last lines, when it was opened, and answers the read's

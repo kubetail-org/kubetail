@@ -48,11 +48,9 @@ func TestSuspendedProbeKeepsItsAnswer(t *testing.T) {
 	t.Parallel()
 
 	o := Observation[string]{
-		Value:      "abc-123",
-		LastSeenAt: runAt,
-		Attempts: Attempts{
-			LastAttempt: Attempt{ScheduledAt: runAt, FinishedAt: runAt, Verdict: VerdictSuspended, Reason: ReasonDependencyFailed},
-		},
+		Value:       "abc-123",
+		LastSeenAt:  runAt,
+		LastAttempt: Attempt{ScheduledAt: runAt, FinishedAt: runAt, Verdict: VerdictSuspended, Reason: ReasonDependencyFailed},
 	}
 
 	assert.True(t, o.Known(), "the UID it read is still the UID it read")

@@ -54,32 +54,32 @@ func TestValidPersistedKeyPairs(t *testing.T) {
 	}{
 		{
 			name:  "valid 32-byte keys",
-			pairs: []persistedKeyPair{{KeyPair: config.KeyPair{SigningKey: sk, EncryptionKey: ek32}}},
+			pairs: []persistedKeyPair{{SigningKey: sk, EncryptionKey: ek32}},
 			want:  true,
 		},
 		{
 			name:  "valid 16-byte encryption key",
-			pairs: []persistedKeyPair{{KeyPair: config.KeyPair{SigningKey: sk, EncryptionKey: ek16}}},
+			pairs: []persistedKeyPair{{SigningKey: sk, EncryptionKey: ek16}},
 			want:  true,
 		},
 		{
 			name:  "empty encryption key",
-			pairs: []persistedKeyPair{{KeyPair: config.KeyPair{SigningKey: sk, EncryptionKey: ""}}},
+			pairs: []persistedKeyPair{{SigningKey: sk, EncryptionKey: ""}},
 			want:  true,
 		},
 		{
 			name:  "non-hex signing key",
-			pairs: []persistedKeyPair{{KeyPair: config.KeyPair{SigningKey: "not-hex!", EncryptionKey: ek32}}},
+			pairs: []persistedKeyPair{{SigningKey: "not-hex!", EncryptionKey: ek32}},
 			want:  false,
 		},
 		{
 			name:  "non-hex encryption key",
-			pairs: []persistedKeyPair{{KeyPair: config.KeyPair{SigningKey: sk, EncryptionKey: "not-hex!"}}},
+			pairs: []persistedKeyPair{{SigningKey: sk, EncryptionKey: "not-hex!"}},
 			want:  false,
 		},
 		{
 			name:  "bad encryption key length",
-			pairs: []persistedKeyPair{{KeyPair: config.KeyPair{SigningKey: sk, EncryptionKey: hex.EncodeToString(make([]byte, 10))}}},
+			pairs: []persistedKeyPair{{SigningKey: sk, EncryptionKey: hex.EncodeToString(make([]byte, 10))}},
 			want:  false,
 		},
 	}
@@ -138,10 +138,9 @@ func TestLoadOrCreateKeyPairs(t *testing.T) {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "keys.json")
 
-		bad := []persistedKeyPair{{KeyPair: config.KeyPair{
+		bad := []persistedKeyPair{{
 			SigningKey:    hex.EncodeToString(make([]byte, 32)),
-			EncryptionKey: hex.EncodeToString(make([]byte, 10)),
-		}, CreatedAt: time.Now().UTC()}}
+			EncryptionKey: hex.EncodeToString(make([]byte, 10)), CreatedAt: time.Now().UTC()}}
 		data, _ := json.Marshal(bad)
 		require.NoError(t, os.WriteFile(path, data, 0600))
 

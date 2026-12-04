@@ -759,7 +759,7 @@ func firstPage(q FetchRequest, now time.Time) (pageCursor, error) {
 		return pageCursor{}, err
 	}
 	c := pageCursor{
-		Scope: q.Scope, resolvedWindow: resolvedWindow{Window: q.Window, ResolvedAt: now.UTC().Round(0)},
+		Scope: q.Scope, Window: q.Window, ResolvedAt: now.UTC().Round(0),
 		newer: newer, seen: seen,
 	}
 	if q.Since != nil && q.Before.Lines == 0 {
@@ -1305,13 +1305,9 @@ func decodePageCursor(s string) (pageCursor, error) {
 	}
 	c := pageCursor{
 		Scope: j.Scope, newer: j.Newer, before: j.Before, after: j.After,
-		resolvedWindow: resolvedWindow{
-			Window: Window{
-				Since: inUTC(j.Window.Since), Until: inUTC(j.Window.Until),
-				Before: Padding(j.Window.Before), After: Padding(j.Window.After),
-			},
-			ResolvedAt: j.Window.ResolvedAt.UTC(),
-		},
+		Since: inUTC(j.Window.Since), Until: inUTC(j.Window.Until),
+		Before: Padding(j.Window.Before), After: Padding(j.Window.After),
+		ResolvedAt: j.Window.ResolvedAt.UTC(),
 	}
 	if c.Start, err = fromOptionalJSON(j.Window.Start); err != nil {
 		return pageCursor{}, err
@@ -1528,7 +1524,7 @@ func (ps pageStream) exhausted() bool { return ps.st == nil }
 // run is ps's container and runtime id, at no moment: what orders its lines
 // against another stream's at one moment.
 func (ps pageStream) run() logline.Cursor {
-	return logline.Cursor{ContainerName: logline.ContainerName{Namespace: ps.row.Namespace, Pod: ps.row.Pod, Container: ps.row.Container}, RunPlace: logline.RunPlace{ContainerID: ps.row.ContainerID}}
+	return logline.Cursor{Namespace: ps.row.Namespace, Pod: ps.row.Pod, Container: ps.row.Container, ContainerID: ps.row.ContainerID}
 }
 
 // pageStreams files t's streams in file, each as its instance's row, and answers
@@ -2617,7 +2613,7 @@ func (w walker) walk(key logstore.Pos) (walked, error) {
 	reached := streamReach{run: w.ps.run()}
 	if short && !spent && !w.fill.stop.IsZero() && (stop.IsZero() || beyond(w.q.mode, w.fill.stop, stop)) {
 		stop = w.fill.stop
-		reached.stop = logline.Cursor{ContainerName: reached.run.ContainerName, RunPlace: logline.RunPlace{Timestamp: stop.Timestamp}}
+		reached.stop = logline.Cursor{ContainerName: reached.run.ContainerName, Timestamp: stop.Timestamp}
 	}
 	transient := kubelet.FailureKind(w.fill.err) == kubelet.FailTransient && !errors.Is(w.fill.err, errRestarted)
 	left := gap && transient && !w.q.full(len(recs), past)
