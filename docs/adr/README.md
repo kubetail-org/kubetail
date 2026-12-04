@@ -113,7 +113,8 @@ The root `CLAUDE.md` asks code comments and docs to describe only the current co
 | 2026-11-28 | [Scope the bare vet, test and cover targets, and run the full check with FULL=1](2026-11-28-scope-the-bare-vet-test-and-cover-targets-and-run-the-full-check-with-full-1.md) | repo | Accepted |
 | 2026-11-29 | [Run every CI check through make or a script](2026-11-29-run-every-ci-check-through-make-or-a-script.md) | repo | Accepted |
 | 2026-11-29 | [Run only the changed scripts' bats files on Windows and macOS on a PR](2026-11-29-run-only-the-changed-scripts-bats-files-on-windows-and-macos-on-a-pr.md) | repo | Accepted |
-| 2026-12-04 | [Build and install the desktop's Linux packages on every push to main](2026-12-04-build-and-install-the-desktops-linux-packages-on-every-push-to-main.md) | repo | Superseded by [call-the-package-workflows-from-packages-yml-with-a-concurrency-group](2026-12-04-call-the-package-workflows-from-packages-yml-with-a-concurrency-group.md) |
-| 2026-12-04 | [Call the package workflows from packages.yml with a concurrency group](2026-12-04-call-the-package-workflows-from-packages-yml-with-a-concurrency-group.md) | repo | Accepted |
+| 2026-12-04 | [Build and install the desktop's Linux packages on every push to main](2026-12-04-build-and-install-the-desktops-linux-packages-on-every-push-to-main.md) | repo | Superseded by [run-the-build-checks-daily](2026-12-04-run-the-build-checks-daily.md) |
+| 2026-12-04 | [Call the package workflows from packages.yml with a concurrency group](2026-12-04-call-the-package-workflows-from-packages-yml-with-a-concurrency-group.md) | repo | Superseded by [run-the-build-checks-daily](2026-12-04-run-the-build-checks-daily.md) |
 | 2026-12-04 | [Let the releaser judge the desktop's Linux packages before tagging](2026-12-04-let-the-releaser-judge-the-desktops-linux-packages-before-tagging.md) | repo | Accepted |
+| 2026-12-04 | [Run the build checks daily](2026-12-04-run-the-build-checks-daily.md) | repo | Accepted |
 | 2026-11-09 | [Share informers and gate each caller with an access review](2026-11-09-share-informers-and-gate-each-caller-with-an-access-review.md) | shared | Accepted |

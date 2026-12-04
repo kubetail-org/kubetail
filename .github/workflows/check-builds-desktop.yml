@@ -11,8 +11,8 @@ name: check-builds-desktop
 # installs it on Ubuntu 24.04, and builds the app from its vendored source with no network, as
 # the build farms do.
 
-# check-builds.yml calls this on each push to main and holds the concurrency
-# group; a dispatch runs it alone.
+# check-builds.yml calls this daily, holds the concurrency group and skips a
+# fork's scheduled run; a dispatch runs it alone.
 on:
   workflow_call: {}
   workflow_dispatch: {}
@@ -21,12 +21,8 @@ permissions:
   contents: read
 
 jobs:
-  # A fork's push skips whole: every other job needs this one.
   plan:
     name: Plan
-    if: >-
-      github.repository == 'kubetail-org/kubetail'
-      || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-slim
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -612,6 +608,8 @@ jobs:
       - obs
       - launchpad
       - vendored
+    # A scheduled run is on main. failure() is true only when a job failed, so
+    # a run that skipped whole files nothing.
     if: failure() && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:

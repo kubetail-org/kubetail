@@ -5,7 +5,7 @@ name: publish-desktop-obs
 # source for openSUSE. A pre-release sends no `released`, and an rc's RPM
 # version would replace the final for every user, so only finals are
 # published. check-builds-desktop.yml builds and installs the package from
-# each commit's files.
+# main's files daily.
 
 permissions:
   contents: read

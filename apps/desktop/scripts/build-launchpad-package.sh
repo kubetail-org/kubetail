@@ -4,7 +4,7 @@
 # the PPA builds for, dpkg-buildpackage on the tree build-launchpad-source.sh
 # prepares, in a container started with --network none. The container installs
 # the Build-Depends before its network goes, so a dependency the archive lacks
-# fails the build. check-builds-desktop.yml runs it on each push to main.
+# fails the build. check-builds-desktop.yml runs it daily on main.
 #
 # Usage: scripts/build-launchpad-package.sh <archive> <out dir>   (needs docker)
 #   <archive> is kubetail-desktop-<version>-vendored.tar.gz.

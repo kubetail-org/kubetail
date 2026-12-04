@@ -4,7 +4,7 @@ name: publish-desktop-aur
 # repackages the release's .deb, and kubetail-desktop, which builds from its
 # vendored source. A pre-release sends no `released`, and pacman's pkgver
 # cannot hold its `-`, so only finals are published. check-builds-desktop.yml
-# builds and installs both packages from each commit's files.
+# builds and installs both packages from main's files daily.
 
 permissions:
   contents: read
