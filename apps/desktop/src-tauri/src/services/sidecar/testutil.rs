@@ -33,10 +33,12 @@ use super::grpc::auth::{
     AuthState, AuthStateWatchRequest, LogoutRequest, LogoutResponse, StartLoginRequest,
     StartLoginResponse,
 };
-use super::grpc::monitor::monitor_service_server::{MonitorService, MonitorServiceServer};
-use super::grpc::monitor::{
-    AlertEventFeedFrame, OpenIncidentsState, SubscribeAlertEventFeedRequest,
-    WatchOpenIncidentsStateRequest,
+use super::grpc::notification::notification_service_server::{
+    NotificationService, NotificationServiceServer,
+};
+use super::grpc::notification::{
+    OsNotificationEventFeedFrame, SubscribeOsNotificationEventFeedRequest,
+    UnreadNotificationsState, WatchUnreadNotificationsStateRequest,
 };
 use super::grpc::poke::poke_service_server::{PokeService, PokeServiceServer};
 use super::grpc::poke::{PokeRequest, PokeResponse};
@@ -52,16 +54,17 @@ pub async fn read_head(stream: &mut Stream) {
 }
 
 /// What the fake answers. With `refuse` set every call fails with it;
-/// otherwise each watch sends `watch`, each alert feed `alerts`, and each open
-/// incidents watch `open_incidents`, then ends.
+/// otherwise each watch sends `watch`, each OS notification feed
+/// `os_notifications`, and each unread state watch `unread`, then ends.
 #[derive(Clone, Default)]
 pub struct FakeGrpc {
     pub refuse: Option<tonic::Code>,
     pub watch: Vec<Result<AuthState, Status>>,
-    pub alerts: Vec<Result<AlertEventFeedFrame, Status>>,
-    /// Holds each alert feed open after `alerts`, as a live sidecar does.
-    pub hold_alerts: bool,
-    pub open_incidents: Vec<Result<OpenIncidentsState, Status>>,
+    pub os_notifications: Vec<Result<OsNotificationEventFeedFrame, Status>>,
+    /// Holds each OS notification feed open after `os_notifications`, as a
+    /// live sidecar does.
+    pub hold_os_notifications: bool,
+    pub unread: Vec<Result<UnreadNotificationsState, Status>>,
     /// Calls answered, of every kind.
     pub calls: Arc<watch::Sender<usize>>,
 }
@@ -77,7 +80,7 @@ impl FakeGrpc {
         let server = Server::builder()
             .add_service(AuthServiceServer::new(self.clone()))
             .add_service(PokeServiceServer::new(self.clone()))
-            .add_service(MonitorServiceServer::new(self))
+            .add_service(NotificationServiceServer::new(self))
             .serve_with_incoming(incoming);
         // On Tauri's own runtime, so a test's paused clock does not reach it.
         let task = tauri::async_runtime::spawn(server);
@@ -138,17 +141,18 @@ impl PokeService for FakeGrpc {
 }
 
 #[tonic::async_trait]
-impl MonitorService for FakeGrpc {
-    type SubscribeAlertEventFeedStream =
-        Pin<Box<dyn futures_util::Stream<Item = Result<AlertEventFeedFrame, Status>> + Send>>;
+impl NotificationService for FakeGrpc {
+    type SubscribeOSNotificationEventFeedStream = Pin<
+        Box<dyn futures_util::Stream<Item = Result<OsNotificationEventFeedFrame, Status>> + Send>,
+    >;
 
-    async fn subscribe_alert_event_feed(
+    async fn subscribe_os_notification_event_feed(
         &self,
-        _: Request<SubscribeAlertEventFeedRequest>,
-    ) -> Result<Response<Self::SubscribeAlertEventFeedStream>, Status> {
+        _: Request<SubscribeOsNotificationEventFeedRequest>,
+    ) -> Result<Response<Self::SubscribeOSNotificationEventFeedStream>, Status> {
         use futures_util::StreamExt;
-        let frames = futures_util::stream::iter(self.alerts.clone());
-        let frames: Self::SubscribeAlertEventFeedStream = if self.hold_alerts {
+        let frames = futures_util::stream::iter(self.os_notifications.clone());
+        let frames: Self::SubscribeOSNotificationEventFeedStream = if self.hold_os_notifications {
             Box::pin(frames.chain(futures_util::stream::pending()))
         } else {
             Box::pin(frames)
@@ -156,14 +160,14 @@ impl MonitorService for FakeGrpc {
         self.answer(frames)
     }
 
-    type WatchOpenIncidentsStateStream =
-        futures_util::stream::Iter<std::vec::IntoIter<Result<OpenIncidentsState, Status>>>;
+    type WatchUnreadNotificationsStateStream =
+        futures_util::stream::Iter<std::vec::IntoIter<Result<UnreadNotificationsState, Status>>>;
 
-    async fn watch_open_incidents_state(
+    async fn watch_unread_notifications_state(
         &self,
-        _: Request<WatchOpenIncidentsStateRequest>,
-    ) -> Result<Response<Self::WatchOpenIncidentsStateStream>, Status> {
-        self.answer(futures_util::stream::iter(self.open_incidents.clone()))
+        _: Request<WatchUnreadNotificationsStateRequest>,
+    ) -> Result<Response<Self::WatchUnreadNotificationsStateStream>, Status> {
+        self.answer(futures_util::stream::iter(self.unread.clone()))
     }
 }
 

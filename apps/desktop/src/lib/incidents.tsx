@@ -16,16 +16,12 @@
 // name, held once for the window so the bell and the Incidents dialog read the same
 // maps, the occurrence feed of one incident, the switch on a target, and the
 // automatic triage setting. See docs/read-contracts/README.md, *Collection watch*,
-// *List* and *Event feed*. The host shows each alert as an OS notification: this
-// module reads whether the OS allows one, and opens the dialog on the incident a
-// notification's press names.
+// *List* and *Event feed*.
 //
 // The webview knows an integration in one place, `INTEGRATION_LABEL`: a new value of
 // `MonitorIntegration` fails the build here and nowhere else.
-import { Channel, invoke } from '@tauri-apps/api/core';
-import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { type CombinedError, useMutation, useQuery } from 'urql';
+import { createContext, useCallback, useContext, useMemo } from 'react';
+import { useMutation, useQuery } from 'urql';
 
 import { graphql } from '@/gql';
 import type {
@@ -42,14 +38,13 @@ import type {
 } from '@/gql/graphql';
 import type { Tone } from '@/lib/cluster-health';
 import { useClusters } from '@/lib/clusters';
-import { useDialogHost } from '@/lib/dialog';
-import { reportHostError } from '@/lib/error-bus';
 import { collectionWatchReducer } from '@/lib/graphql/collection-watch';
 import { eventFeedReducer } from '@/lib/graphql/event-feed';
 import type { EventFeedHistory } from '@/lib/graphql/event-feed';
-import { refusalOf } from '@/lib/graphql/refusal';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
+import { useKeyedSend } from '@/lib/graphql/use-keyed-send';
+import { useSend } from '@/lib/graphql/use-send';
 import type { ModelPick } from '@/lib/models';
 
 const MonitorTargetCollectionWatchDocument = graphql(`
@@ -296,46 +291,7 @@ type SendsContextValue = {
 };
 const SendsContext = createContext<SendsContextValue | null>(null);
 
-// The event that tells this window a notification's press waits for it. It carries
-// nothing: the press is taken with `notification_press_take`.
-const PRESS_WAITING_EVENT = 'notification-press-waiting';
-
-// A notification's press, as the host holds it for this window: the incident to open
-// the Incidents dialog on, or none for a summary.
-type Press = { incidentID: string | null };
-
-// Opens the Incidents dialog on each press the host holds for this window: one made
-// before this page could listen, taken as it mounts, and each it is told of after.
-function useNotificationPresses() {
-  const openDialog = useDialogHost()?.openDialog;
-  useEffect(() => {
-    if (!openDialog) return undefined;
-    let active = true;
-    let unlisten: (() => void) | undefined;
-    const take = () =>
-      invoke<Press | null>('notification_press_take')
-        .then((press) => {
-          if (active && press) openDialog('incidents', press.incidentID ?? undefined);
-        })
-        .catch(reportHostError);
-    // The first take waits for the listener, so a press made between the two is
-    // told. Async, so a webview with no host rejects rather than throws.
-    (async () => getCurrentWebviewWindow().listen(PRESS_WAITING_EVENT, () => void take()))()
-      .then((fn) => {
-        if (!active) return fn();
-        unlisten = fn;
-        return take();
-      })
-      .catch(reportHostError);
-    return () => {
-      active = false;
-      unlisten?.();
-    };
-  }, [openDialog]);
-}
-
 export function IncidentsProvider({ children }: { children: React.ReactNode }) {
-  useNotificationPresses();
   const { data: targetWatch } = useFoldedSubscription({ query: MonitorTargetCollectionWatchDocument }, reduceTargets);
   const { data: incidentWatch } = useFoldedSubscription({ query: IncidentCollectionWatchDocument }, reduceIncidents);
   // Fixed for the life of the sidecar, so it is asked once.
@@ -453,45 +409,6 @@ export function useIncidentOccurrenceEventFeed(incidentID: string | undefined): 
   return { occurrences: history?.events ?? NO_OCCURRENCES, snapshotComplete: history?.snapshotComplete ?? false };
 }
 
-// A mutation sent per key, one in flight per key, and each key's last refusal
-// until its next send.
-type KeyedSend<A extends unknown[]> = {
-  pending: ReadonlySet<string>;
-  errors: ReadonlyMap<string, string>;
-  run: (key: string, ...args: A) => Promise<void>;
-};
-
-function useKeyedSend<A extends unknown[]>(
-  send: (key: string, ...args: A) => Promise<{ error?: CombinedError }>,
-): KeyedSend<A> {
-  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
-  const [errors, setErrors] = useState<ReadonlyMap<string, string>>(new Map());
-  // Read synchronously: two presses inside one render both see the same `pending`.
-  const inFlight = useRef(new Set<string>());
-
-  const run = useCallback(
-    async (key: string, ...args: A) => {
-      if (inFlight.current.has(key)) return;
-      inFlight.current.add(key);
-      setPending(new Set(inFlight.current));
-      setErrors((prev) => {
-        if (!prev.has(key)) return prev;
-        const next = new Map(prev);
-        next.delete(key);
-        return next;
-      });
-      const { error } = await send(key, ...args);
-      inFlight.current.delete(key);
-      setPending(new Set(inFlight.current));
-      const refusal = refusalOf(error);
-      if (refusal) setErrors((prev) => new Map(prev).set(key, refusal));
-    },
-    [send],
-  );
-
-  return { pending, errors, run };
-}
-
 export type MonitorTargetEnabledSet = {
   /** The targets whose switch is in flight, by id. */
   changing: ReadonlySet<string>;
@@ -588,33 +505,9 @@ export function useMonitoringTriageModelOff(): MonitoringTriageModelOff {
 }
 
 function useTriageModelOffState(): MonitoringTriageModelOff {
-  const [{ fetching }, send] = useMutation(MonitoringTriageModelSetDocument);
-  const [error, setError] = useState<string | null>(null);
-  const turnOff = useCallback(async () => {
-    setError(null);
-    const { error: refused } = await send({ model: null });
-    if (refused) setError(refusalOf(refused));
-  }, [send]);
-  return useMemo(() => ({ sending: fetching, error, turnOff }), [fetching, error, turnOff]);
-}
-
-/** Whether the OS shows Kubetail's notifications, as the host last read it. */
-export type NotificationPermission = 'Granted' | 'Denied' | 'NotDetermined';
-
-/** The host's answer, kept current; undefined until its first frame. */
-export function useNotificationPermission(): NotificationPermission | undefined {
-  const [permission, setPermission] = useState<NotificationPermission>();
-  useEffect(() => {
-    let active = true;
-    const channel = new Channel<NotificationPermission>((value) => {
-      if (active) setPermission(value);
-    });
-    invoke('notification_permission_state_watch', { channel }).catch(reportHostError);
-    return () => {
-      active = false;
-    };
-  }, []);
-  return permission;
+  const [, send] = useMutation(MonitoringTriageModelSetDocument);
+  const { sending, error, run } = useSend<void>(useCallback(() => send({ model: null }), [send]));
+  return useMemo(() => ({ sending, error, turnOff: run }), [sending, error, run]);
 }
 
 // What a target's line above its incidents says, the first that holds.
@@ -646,7 +539,16 @@ export function targetStatus(target: MonitorTarget): TargetStatus | null {
 export function incidentState(incident: Incident): { label: string; at: string } {
   if (incident.open || !incident.lastSeenAt) return { label: 'Seen since', at: incident.lastStartedAt };
   return {
-    label: incident.lastEndReason === 'Resolved' ? 'Resolved, last seen' : 'Last seen',
+    label: resolved(incident) ? 'Resolved, last seen' : 'Last seen',
     at: incident.lastSeenAt,
   };
+}
+
+// Whether a reading saw an ended incident recover.
+const resolved = (incident: Incident) => incident.lastEndReason === 'Resolved';
+
+/** An incident's state in a word, as a notification's row says it; *Resolved* by the same rule. */
+export function incidentStateWord(incident: Incident): string {
+  if (incident.open) return 'Open';
+  return resolved(incident) ? 'Resolved' : 'Ended';
 }

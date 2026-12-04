@@ -21,6 +21,7 @@ import type { Cluster } from '@/lib/clusters';
 import { setSubscriptionFlushScheduler } from '@/lib/graphql/use-folded-subscription';
 import type { Incident, IncidentOccurrence, MonitorTarget } from '@/lib/incidents';
 import type { LogWindow } from '@/lib/log-windows';
+import type { Notification } from '@/lib/notifications';
 
 export type FakeChannel = { onmessage?: (raw: string) => void };
 
@@ -224,6 +225,28 @@ export function incidentRecord(over: Partial<Incident> = {}): Incident {
     lastEndReason: null,
     baseline: false,
     triage: { state: 'None', verdict: null, error: null, report: null, providerID: null, modelID: null, effort: null },
+    ...over,
+  };
+}
+
+// Where a notification that leads to an incident leads.
+export function incidentDestination(incidentID: string): NonNullable<Notification['destination']> {
+  return { __typename: 'NotificationIncidentDestination', incidentID };
+}
+
+// An unread critical notification leading to incident `i1`.
+export function notificationRecord(over: Partial<Notification> = {}): Notification {
+  return {
+    id: 'n1',
+    category: 'Monitoring',
+    eventType: 'IncidentAlerted',
+    severity: 'Critical',
+    title: 'Crash loop',
+    body: 'Deployment default/web on prod',
+    destination: incidentDestination('i1'),
+    occurredAt: '2026-11-01T00:00:00Z',
+    createdAt: '2026-11-01T00:00:00Z',
+    readAt: null,
     ...over,
   };
 }

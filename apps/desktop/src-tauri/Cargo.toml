@@ -152,10 +152,14 @@ objc2-foundation = { version = "0.3", features = [
   # color-scheme preference before the first window exists (see os_theme.rs).
   "NSUserDefaults",
   # Tells a bundled app from a bare binary, which the notification center
-  # refuses (alerts/macos.rs).
+  # refuses (os_notifications/macos.rs).
   "NSBundle",
+  # The identifiers of the delivered notifications to withdraw
+  # (os_notifications/macos.rs).
+  "NSArray",
 ] }
-# The alerts' notifications, their permission and their press (alerts/macos.rs):
+# The OS notifications, their permission, press and withdrawal
+# (os_notifications/macos.rs):
 # macOS keeps both the answer and the press in the notification center, which
 # tauri-plugin-notification's macOS side does not read. The versions Tauri
 # already pulls in.
@@ -211,7 +215,7 @@ objc2-core-foundation = { version = "0.3", default-features = false, features = 
 system-configuration = "0.8"
 core-foundation = "0.10"
 
-# The alerts' notifications on Windows and Linux (`alerts/`). It is granted to
+# The OS notifications on Windows and Linux (`os_notifications/`). It is granted to
 # no window: the host alone sends one.
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 tauri-plugin-notification = "2"

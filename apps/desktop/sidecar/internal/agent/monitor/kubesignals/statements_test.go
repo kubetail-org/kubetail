@@ -250,7 +250,7 @@ func TestALongOrControlNameIsCutToFit(t *testing.T) {
 
 			require.Len(t, r.Observations, 1)
 			o := r.Observations[0]
-			assert.LessOrEqual(t, len(o.Subject.Label), maxLabelBytes)
+			assert.LessOrEqual(t, len(o.Subject.Label), monitor.MaxLabelBytes)
 			assert.LessOrEqual(t, jsonLen(o.Subject.Attributes["name"]), maxAttributeJSON)
 			assert.LessOrEqual(t, jsonLen(o.Detail["pod"]), maxDetailJSON)
 		})

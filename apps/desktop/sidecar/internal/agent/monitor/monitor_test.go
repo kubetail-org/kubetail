@@ -28,6 +28,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb/appdbtest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications/notificationstest"
 )
 
 // loopCadence is the fake integration's cadence in the loop's tests.
@@ -97,10 +98,17 @@ func (f *fakeIntegration) set(fn func(f *fakeIntegration)) {
 	fn(f)
 }
 
+// newTestMonitorOn is newMonitor over db and its own notification service,
+// with an hour's backstop.
+func newTestMonitorOn(t *testing.T, db *appdb.DB, clock func() time.Time, regs ...Registration) (*Monitor, error) {
+	t.Helper()
+	return newMonitor(db, notificationstest.New(t, db), clock, time.Hour, regs...)
+}
+
 // startMonitor runs a monitor over db and fake until the test ends.
 func startMonitor(t *testing.T, db *appdb.DB, backstop time.Duration, fake *fakeIntegration) *Monitor {
 	t.Helper()
-	m, err := newMonitor(db, wallClock, backstop, Registration{Name: "fake", Cadence: loopCadence, Signals: []Signal{crash, flip}, Integration: fake})
+	m, err := newMonitor(db, notificationstest.New(t, db), wallClock, backstop, Registration{Name: "fake", Cadence: loopCadence, Signals: []Signal{crash, flip}, Integration: fake})
 	require.NoError(t, err)
 	stop, err := m.Start(t.Context())
 	require.NoError(t, err)
@@ -115,7 +123,7 @@ func startMonitor(t *testing.T, db *appdb.DB, backstop time.Duration, fake *fake
 // next reading seeds afresh under the new generation.
 func TestAReadingTheSwitchMovedUnderKeepsNoMemory(t *testing.T) {
 	db := appdbtest.Open(t)
-	m, err := newMonitor(db, wallClock, time.Hour, Registration{Name: "fake", Cadence: loopCadence, Signals: []Signal{crash, flip}, Integration: newFake()})
+	m, err := newTestMonitorOn(t, db, wallClock, Registration{Name: "fake", Cadence: loopCadence, Signals: []Signal{crash, flip}, Integration: newFake()})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, m.Close()) })
 	id := targetOf(t, m.store, "t")
@@ -128,8 +136,9 @@ func TestAReadingTheSwitchMovedUnderKeepsNoMemory(t *testing.T) {
 	assert.Zero(t, count(t, db, `SELECT count(*) FROM incidents`))
 }
 
-// New refuses a signal without its integration's prefix, two registrations of
-// one name, and one with no cadence or no integration.
+// New refuses a signal without its integration's prefix or with a label its
+// notifications would be refused for, two registrations of one name, and one
+// with no cadence or no integration.
 func TestNewRefusesABadRegistration(t *testing.T) {
 	db := appdbtest.Open(t)
 	fake := newFake()
@@ -142,11 +151,19 @@ func TestNewRefusesABadRegistration(t *testing.T) {
 		"a signal registered twice": {{Name: "fake", Cadence: time.Second, Integration: fake, Signals: []Signal{flip, flip}}},
 		"no cadence":                {{Name: "fake", Integration: fake}},
 		"no integration":            {{Name: "fake", Cadence: time.Second}},
+		"a signal label over the bound": {{Name: "fake", Cadence: time.Second, Integration: fake,
+			Signals: []Signal{{Name: "fake.long", Label: strings.Repeat("l", MaxLabelBytes+1), Severity: SeverityInfo}}}},
+		"a signal label not UTF-8": {{Name: "fake", Cadence: time.Second, Integration: fake,
+			Signals: []Signal{{Name: "fake.bad", Label: "\xff", Severity: SeverityInfo}}}},
+		"a signal without a label": {{Name: "fake", Cadence: time.Second, Integration: fake,
+			Signals: []Signal{{Name: "fake.empty", Severity: SeverityInfo}}}},
+		"a signal of an unknown severity": {{Name: "fake", Cadence: time.Second, Integration: fake,
+			Signals: []Signal{{Name: "fake.odd", Label: "Odd", Severity: "fatal"}}}},
 	} {
-		_, err := New(db, regs...)
+		_, err := New(db, notificationstest.New(t, db), regs...)
 		assert.Error(t, err, name)
 	}
-	m, err := New(db, Registration{Name: "fake", Cadence: time.Second, Integration: fake, Signals: []Signal{crash, flip}})
+	m, err := New(db, notificationstest.New(t, db), Registration{Name: "fake", Cadence: time.Second, Integration: fake, Signals: []Signal{crash, flip}})
 	require.NoError(t, err)
 	require.NoError(t, m.Close())
 }
@@ -271,7 +288,7 @@ func TestAFailedReadingIsUnknownWithItsCode(t *testing.T) {
 func TestATargetsNoticeStartsNoReading(t *testing.T) {
 	db := appdbtest.Open(t)
 	fake := newFake(Target{Key: "k1", Label: "k1"})
-	m, err := newMonitor(db, wallClock, time.Hour, Registration{Name: "fake", Cadence: time.Hour, Signals: []Signal{flip}, Integration: fake})
+	m, err := newTestMonitorOn(t, db, wallClock, Registration{Name: "fake", Cadence: time.Hour, Signals: []Signal{flip}, Integration: fake})
 	require.NoError(t, err)
 	stop, err := m.Start(t.Context())
 	require.NoError(t, err)
@@ -349,7 +366,7 @@ func TestAFailedReadOfTheTargetsIsTriedAgain(t *testing.T) {
 	_, err := db.Write.Exec(`INSERT INTO monitor_targets (id, integration, key, label, created_at, updated_at) VALUES ('t1', 'fake', 'k1', 'k1', 0, 0)`)
 	require.NoError(t, err)
 	fake := newFake(Target{Key: "k1", Label: "k1"})
-	m, err := newMonitor(db, wallClock, time.Hour, Registration{Name: "fake", Cadence: loopCadence, Signals: []Signal{flip}, Integration: fake})
+	m, err := newTestMonitorOn(t, db, wallClock, Registration{Name: "fake", Cadence: loopCadence, Signals: []Signal{flip}, Integration: fake})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, m.Close()) })
 	// After the statements prepare, so the first read of the targets fails.
@@ -388,7 +405,7 @@ func TestTheLoopLogsWhatFailsAndGoesOn(t *testing.T) {
 				VALUES ('old', 't1', 'u1', 'web', 'web', 'fake.flip', 'Flip', 'info', 0, 0, 1)`)
 			require.NoError(t, err)
 			fake := newFake(Target{Key: "k1", Label: "k1"})
-			m, err := newMonitor(db, wallClock, loopCadence, Registration{Name: "fake", Cadence: loopCadence, Signals: []Signal{flip}, Integration: fake})
+			m, err := newMonitor(db, notificationstest.New(t, db), wallClock, loopCadence, Registration{Name: "fake", Cadence: loopCadence, Signals: []Signal{flip}, Integration: fake})
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, m.Close()) })
 			_, err = db.Write.Exec(c.breaks)
@@ -411,7 +428,7 @@ func TestAStopDuringAReadingFoldsNothing(t *testing.T) {
 		<-ctx.Done()
 		return Reading{}, ctx.Err()
 	}
-	m, err := newMonitor(db, wallClock, time.Hour, Registration{Name: "fake", Cadence: time.Hour, Signals: []Signal{flip}, Integration: fake})
+	m, err := newTestMonitorOn(t, db, wallClock, Registration{Name: "fake", Cadence: time.Hour, Signals: []Signal{flip}, Integration: fake})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, m.Close()) })
 	stop, err := m.Start(t.Context())

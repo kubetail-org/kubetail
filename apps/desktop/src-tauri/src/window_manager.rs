@@ -406,16 +406,16 @@ struct LogGroups {
     last: HashMap<String, Frame>,
 }
 
-/// The event that tells an app window's page a notification's press waits
-/// for it, to take with `notification_press_take`. It carries nothing.
-pub const PRESS_WAITING_EVENT: &str = "notification-press-waiting";
+/// The event that tells an app window's page an OS notification's press waits
+/// for it, to take with `os_notification_press_take`. It carries nothing.
+pub const PRESS_WAITING_EVENT: &str = "os-notification-press-waiting";
 
-/// A notification's press, waiting for its window's page: the incident to open
-/// the Incidents dialog on, or none for a summary.
+/// An OS notification's press, waiting for its window's page: the
+/// notification to follow, or none, which opens the inbox.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Press {
-    #[serde(rename = "incidentID")]
-    pub incident_id: Option<String>,
+    #[serde(rename = "notificationID")]
+    pub notification_id: Option<String>,
 }
 
 /// Unminimizes, shows and focuses `window`.
@@ -485,7 +485,7 @@ pub struct WindowManager {
     /// a closed window drops normally and is simply not found next lookup.
     last_built: Mutex<Option<String>>,
 
-    /// The app window last focused, which a notification's press surfaces.
+    /// The app window last focused, which an OS notification's press surfaces.
     last_focused: Mutex<Option<String>>,
 
     /// Each app window's newest press its page has not taken, by label. Held
@@ -573,15 +573,14 @@ impl WindowManager {
         self.open(app, label, &APP_WINDOW, placed)
     }
 
-    /// A notification's press: surfaces the app window last focused, else the
-    /// main window, else any, else opens one, and leaves the press for its page
-    /// to take ([`Self::take_press`]), telling an open page in
-    /// [`PRESS_WAITING_EVENT`]. `None` opens the Incidents dialog with nothing
-    /// selected.
-    pub fn open_incident<R: Runtime>(
+    /// An OS notification's press: surfaces the app window last focused, else
+    /// the main window, else any, else opens one, and leaves the press for its
+    /// page to take ([`Self::take_press`]), telling an open page in
+    /// [`PRESS_WAITING_EVENT`]. `None` opens the inbox.
+    pub fn open_notification<R: Runtime>(
         &self,
         app: &AppHandle<R>,
-        incident_id: Option<&str>,
+        notification_id: Option<&str>,
     ) -> Result<()> {
         let last_focused = self
             .last_focused
@@ -598,29 +597,52 @@ impl WindowManager {
                     .into_values()
                     .find(|w| is_app_label(w.label()))
             });
-        let press = Press {
-            incident_id: incident_id.map(str::to_string),
+        let label = match window {
+            Some(window) => window.label().to_string(),
+            None => self.next_label(),
         };
-        match window {
-            Some(window) => {
-                if self.surface_window(app, window.label())? {
-                    self.presses().insert(window.label().to_string(), press);
-                    window.emit_to(window.label(), PRESS_WAITING_EVENT, ())?;
+        let press = Press {
+            notification_id: notification_id.map(str::to_string),
+        };
+        self.leave_press(app, &label, press)
+    }
+
+    /// The tray's *Open notifications…*: surfaces the main window, building it
+    /// if it is closed, and leaves its page a press with no notification,
+    /// which opens the inbox.
+    pub fn open_inbox<R: Runtime>(&self, app: &AppHandle<R>) -> Result<()> {
+        let press = Press {
+            notification_id: None,
+        };
+        self.leave_press(app, MAIN_LABEL, press)
+    }
+
+    /// Surfaces the app window `label`, building it if it is closed, and
+    /// leaves `press` for its page, telling a page already open in
+    /// [`PRESS_WAITING_EVENT`]. The press is dropped if no window is shown or
+    /// a quit has begun.
+    fn leave_press<R: Runtime>(&self, app: &AppHandle<R>, label: &str, press: Press) -> Result<()> {
+        let open = app.get_webview_window(label).is_some();
+        // Waiting before a build, so the page finds it however soon it asks.
+        self.presses().insert(label.to_string(), press);
+        let shown = if label == MAIN_LABEL {
+            self.show_main_window(app)
+        } else if open {
+            self.surface_window(app, label).map(drop)
+        } else {
+            self.new_window_labelled(app, label).map(drop)
+        };
+        match app.get_webview_window(label) {
+            Some(window) if shown.is_ok() && !self.shutdown.is_cancelled() => {
+                if open {
+                    window.emit_to(label, PRESS_WAITING_EVENT, ())?;
                 }
-                Ok(())
             }
-            None => {
-                // Waiting before the build, so the page finds it however soon it
-                // asks.
-                let label = self.next_label();
-                self.presses().insert(label.clone(), press);
-                let built = self.new_window_labelled(app, &label);
-                if !matches!(built, Ok(Some(_))) {
-                    self.presses().remove(&label);
-                }
-                built.map(drop)
+            _ => {
+                self.presses().remove(label);
             }
         }
+        shown
     }
 
     /// Takes the press waiting for `label`'s page, if one is.
@@ -771,6 +793,13 @@ impl WindowManager {
         format!("{prefix}{id}")
     }
 
+    /// The window that has focus, if any of the app's does.
+    pub fn focused_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
+        app.webview_windows()
+            .into_values()
+            .find(|window| window.is_focused().unwrap_or(false))
+    }
+
     /// The cascade anchor: the window `label` names, else the focused window,
     /// else the last one built (the tray/Dock menus can be clicked while
     /// another app holds focus). `None` when that window is gone, or no windows
@@ -783,12 +812,7 @@ impl WindowManager {
         if let Some(label) = label {
             return app.get_webview_window(label);
         }
-        let focused = app
-            .webview_windows()
-            .into_values()
-            .find(|window| window.is_focused().unwrap_or(false));
-
-        focused.or_else(|| {
+        Self::focused_window(app).or_else(|| {
             let last_built = self.last_built.lock().unwrap_or_else(|p| p.into_inner());
             last_built
                 .as_deref()
@@ -1367,16 +1391,18 @@ mod tests {
             tx.send(event.payload().to_string()).unwrap();
         });
 
-        wm.open_incident(app.handle(), Some("0193")).unwrap();
+        wm.open_notification(app.handle(), Some("0193")).unwrap();
         rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
-        wm.open_incident(app.handle(), None).unwrap();
+        wm.open_notification(app.handle(), None).unwrap();
         rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
 
         assert_eq!(app.webview_windows().len(), 3, "nothing opened");
         assert_eq!(wm.take_press("main"), None);
         assert_eq!(
             wm.take_press("window-7"),
-            Some(Press { incident_id: None }),
+            Some(Press {
+                notification_id: None
+            }),
             "the newer press"
         );
         assert_eq!(wm.take_press("window-7"), None, "taking clears it");
@@ -1390,16 +1416,16 @@ mod tests {
         let app = mock_app(scratch.path(), SidecarService::without_process(None));
         window(&app, "window-3");
         let wm = manager();
-        wm.open_incident(app.handle(), Some("0193")).unwrap();
+        wm.open_notification(app.handle(), Some("0193")).unwrap();
         assert_eq!(
             wm.take_press("window-3"),
             Some(Press {
-                incident_id: Some("0193".to_string())
+                notification_id: Some("0193".to_string())
             })
         );
 
         window(&app, "main");
-        wm.open_incident(app.handle(), Some("0194")).unwrap();
+        wm.open_notification(app.handle(), Some("0194")).unwrap();
         assert!(wm.take_press("main").is_some());
         assert_eq!(app.webview_windows().len(), 2, "nothing opened");
     }
@@ -1414,7 +1440,7 @@ mod tests {
         window(&app, "logs-1");
         let wm = manager();
 
-        wm.open_incident(app.handle(), None).unwrap();
+        wm.open_notification(app.handle(), None).unwrap();
 
         let built: Vec<String> = app
             .webview_windows()
@@ -1422,7 +1448,7 @@ mod tests {
             .filter(|label| is_app_label(label))
             .collect();
         assert_eq!(built.len(), 1, "{built:?}");
-        wm.open_incident(app.handle(), Some("0193")).unwrap();
+        wm.open_notification(app.handle(), Some("0193")).unwrap();
         wm.window_destroyed(&built[0]);
         assert_eq!(wm.take_press(&built[0]), None, "gone with its window");
     }
@@ -1436,7 +1462,7 @@ mod tests {
         let wm = WindowManager::new(shutdown.clone(), OneMonitor(None), None);
         shutdown.cancel();
 
-        wm.open_incident(app.handle(), Some("0193")).unwrap();
+        wm.open_notification(app.handle(), Some("0193")).unwrap();
 
         assert!(app.webview_windows().is_empty());
         assert!(wm.presses().is_empty());
@@ -1452,7 +1478,7 @@ mod tests {
         let wm = WindowManager::new(shutdown.clone(), OneMonitor(None), None);
         shutdown.cancel();
 
-        wm.open_incident(app.handle(), Some("0193")).unwrap();
+        wm.open_notification(app.handle(), Some("0193")).unwrap();
 
         assert_eq!(app.webview_windows().len(), 1);
         assert_eq!(wm.take_press("main"), None);
@@ -1959,8 +1985,8 @@ mod tests {
                 "allow-log-window-open",
                 "allow-log-window-focus",
                 "allow-log-window-close-all",
-                "allow-notification-permission-state-watch",
-                "allow-notification-press-take",
+                "allow-os-notification-permission-state-watch",
+                "allow-os-notification-press-take",
             ],
             "the app window holds what it calls and nothing else — add a permission here only with the consumer that needs it"
         );
@@ -1970,10 +1996,10 @@ mod tests {
         );
     }
 
-    /// The notification plugin is the host's alone: a page that could send a
-    /// notification could show the OS any text as Kubetail.
+    /// The notification plugin is the host's alone: a page that could send an OS
+    /// notification could show any text as Kubetail.
     #[test]
-    fn no_window_may_send_a_notification() {
+    fn no_window_may_send_an_os_notification() {
         for (name, file) in [
             ("default", include_str!("../capabilities/default.json")),
             ("logs", include_str!("../capabilities/logs.json")),

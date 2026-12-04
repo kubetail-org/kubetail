@@ -89,7 +89,7 @@ func (k *integration) ListTargets(ctx context.Context) ([]monitor.Target, error)
 	}
 	targets := make([]monitor.Target, 0, len(clusters))
 	for _, c := range clusters {
-		targets = append(targets, monitor.Target{Key: TargetKey(c.ID), Label: cutLabel(clusterName(c))})
+		targets = append(targets, monitor.Target{Key: TargetKey(c.ID), Label: monitor.CutLabel(clusterName(c))})
 	}
 	return targets, nil
 }

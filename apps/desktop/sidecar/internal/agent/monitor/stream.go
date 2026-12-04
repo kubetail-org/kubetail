@@ -17,7 +17,6 @@ package monitor
 import (
 	"context"
 	"errors"
-	"slices"
 	"sync/atomic"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
@@ -74,63 +73,7 @@ func (m *Monitor) SubscribeIncidentOccurrenceEventFeed(ctx context.Context, id I
 	}
 	bookmark := IncidentOccurrenceEventFeedFrame{Type: IncidentOccurrenceEventFeedFrameBookmark, IncidentID: id}
 	return stream(ctx, m, func(ctx context.Context, out chan<- IncidentOccurrenceEventFeedFrame) error {
-		return pumpEventFeed(ctx, m, out, read, servedOccurrenceID, frame, bookmark, true, appdb.KeyIncidents)
-	})
-}
-
-// SubscribeAlertEventFeed streams the retained alerts, the newest keepAlerts, in
-// the order they committed, one Bookmark, then each alert as it is raised, once.
-// Only an incidents commit raises one, so it re-reads on that key alone.
-func (m *Monitor) SubscribeAlertEventFeed(ctx context.Context) (*Stream[AlertEventFeedFrame], error) {
-	// An alert at or below the newest one read committed before it, so it is not
-	// new however it reaches the read: one returns into the newest keepAlerts
-	// when a newer incident is deleted. The pump reads on one goroutine.
-	var newest int64
-	read := func(ctx context.Context) ([]Alert, error) {
-		alerts, err := m.store.servedAlerts(ctx)
-		if err != nil {
-			return nil, err
-		}
-		since := newest
-		alerts = slices.DeleteFunc(alerts, func(a Alert) bool { return a.Seq <= since })
-		if len(alerts) > 0 {
-			newest = alerts[len(alerts)-1].Seq
-		}
-		return alerts, nil
-	}
-	frame := func(a Alert) AlertEventFeedFrame {
-		return AlertEventFeedFrame{Type: AlertEventFeedFrameAlert, Alert: &a}
-	}
-	bookmark := AlertEventFeedFrame{Type: AlertEventFeedFrameBookmark}
-	return stream(ctx, m, func(ctx context.Context, out chan<- AlertEventFeedFrame) error {
-		return pumpEventFeed(ctx, m, out, read, servedAlertID, frame, bookmark, false, appdb.KeyIncidents)
-	})
-}
-
-// WatchOpenIncidentsState streams the open incidents' state at once, then again
-// each time it changes. It re-reads on the targets key too, whose delete
-// cascades to their incidents.
-func (m *Monitor) WatchOpenIncidentsState(ctx context.Context) (*Stream[OpenIncidentsState], error) {
-	return stream(ctx, m, func(ctx context.Context, out chan<- OpenIncidentsState) error {
-		rx := m.store.db.ListenForChanges(appdb.KeyIncidents, appdb.KeyMonitorTargets)
-		defer rx.Close()
-
-		var sent *OpenIncidentsState
-		for {
-			s, err := m.store.openIncidentsState(ctx)
-			if err != nil {
-				return err
-			}
-			if sent == nil || s != *sent {
-				if !deltafold.Send(ctx, out, s) { // coverage:ignore a consumer gone mid-send races the wait on the next notice, and no seam orders them
-					return nil
-				}
-				sent = &s
-			}
-			if _, err := rx.RecvContext(ctx); err != nil {
-				return nil
-			}
-		}
+		return pumpEventFeed(ctx, m, out, read, servedOccurrenceID, frame, bookmark, appdb.KeyIncidents)
 	})
 }
 
@@ -146,8 +89,6 @@ func targetFrame(typ apimeta.CollectionWatchFrameType, t MonitorTarget) MonitorT
 func servedIncidentID(i Incident) IncidentID { return i.ID }
 
 func servedOccurrenceID(o IncidentOccurrence) IncidentOccurrenceID { return o.ID }
-
-func servedAlertID(a Alert) IncidentID { return a.IncidentID }
 
 func incidentFrame(typ apimeta.CollectionWatchFrameType, i Incident) IncidentCollectionWatchFrame {
 	if typ == apimeta.CollectionWatchFrameBookmark {
@@ -227,12 +168,11 @@ func pumpCollection[K comparable, T comparable, F any](
 }
 
 // pumpEventFeed is an event feed over read: listen on keys, then read, each
-// record and one Bookmark, then on each notice each record not sent yet, and,
-// when resendChanged, each one that changed since it was sent. One that leaves
-// the read is dropped unannounced.
+// record and one Bookmark, then on each notice each record not sent yet or
+// changed since it was sent. One that leaves the read is dropped unannounced.
 func pumpEventFeed[K comparable, T comparable, F any](
 	ctx context.Context, m *Monitor, out chan<- F, read func(context.Context) ([]T, error),
-	key func(T) K, frame func(T) F, bookmark F, resendChanged bool, keys ...string,
+	key func(T) K, frame func(T) F, bookmark F, keys ...string,
 ) error {
 	rx := m.store.db.ListenForChanges(keys...)
 	defer rx.Close()
@@ -243,7 +183,7 @@ func pumpEventFeed[K comparable, T comparable, F any](
 		for _, r := range records {
 			k := key(r)
 			kept[k] = r
-			if prev, ok := sent[k]; ok && (prev == r || !resendChanged) {
+			if prev, ok := sent[k]; ok && prev == r {
 				continue
 			}
 			if !deltafold.Send(ctx, out, frame(r)) {

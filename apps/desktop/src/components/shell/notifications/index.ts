@@ -12,12 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package monitorpb holds the generated gRPC bindings for the MonitorService
-// defined in apps/desktop/proto/.
-//
-// The bindings are produced by protoc; regenerate them with `make generate`
-// after editing apps/desktop/proto/monitor.proto. The generated *.pb.go files
-// are committed. Never hand-edit them.
-package monitorpb
-
-//go:generate protoc --proto_path=../../../proto --go_out=. --go_opt=paths=source_relative --go-grpc_out=. --go-grpc_opt=paths=source_relative ../../../proto/monitor.proto
+// The notification list the bell's popup and the inbox both draw, and the inbox.
+export { NotificationsDialog } from './dialog';
+export { NotificationList } from './list';
+export type { NotificationListProps } from './list';

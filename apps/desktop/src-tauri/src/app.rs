@@ -92,10 +92,14 @@ fn build_tray(app: &AppHandle) -> crate::error::Result<()> {
     use tray::account_menu::ACCOUNT_SETTINGS_ID;
     use tray::{TrayAction, QUIT_ID, TRAY_ID};
 
-    // Signed out; the account watch rebuilds it on its first frame.
+    // Signed out; the account watch rebuilds it on its first frame. The unread
+    // watch relabels its summary item in place.
+    app.manage(tray::SummaryItem::<tauri::Wry>::default());
     let menu = tray::current_tray_menu(app)?;
 
-    let builder = TrayIconBuilder::with_id(TrayIconId::new(TRAY_ID)).menu(&menu);
+    let builder = TrayIconBuilder::with_id(TrayIconId::new(TRAY_ID))
+        .menu(&menu)
+        .tooltip(tray::current_summary_line(app));
 
     // A template image: macOS recolours it to suit a light or dark menu bar.
     #[cfg(target_os = "macos")]
@@ -130,6 +134,7 @@ fn build_tray(app: &AppHandle) -> crate::error::Result<()> {
             }
         })
         .build(app)?;
+    tray::install_summary_item(app, &menu);
 
     Ok(())
 }
@@ -146,16 +151,35 @@ fn rebuild_tray_menu(app: &AppHandle) {
             return;
         };
         match tray::current_tray_menu(&menu_app) {
-            Ok(menu) => {
-                if let Err(err) = tray.set_menu(Some(menu)) {
-                    tracing::error!(%err, "failed to set tray menu");
-                }
-            }
+            Ok(menu) => match tray.set_menu(Some(menu.clone())) {
+                Ok(()) => tray::install_summary_item(&menu_app, &menu),
+                Err(err) => tracing::error!(%err, "failed to set tray menu"),
+            },
             Err(err) => tracing::error!(%err, "failed to build tray menu"),
         }
     });
     if let Err(err) = queued {
         tracing::error!(%err, "failed to schedule tray menu rebuild");
+    }
+}
+// coverage:ignore-stop
+
+// coverage:ignore-start needs a real window system's tray
+/// Sets the tray's summary line in its menu and its tooltip, on the main
+/// thread, where muda changes a menu.
+fn relabel_tray(app: &AppHandle, line: &str) {
+    let menu_app = app.clone();
+    let line = line.to_string();
+    let queued = app.run_on_main_thread(move || {
+        tray::relabel_summary_item(&menu_app, &line);
+        if let Some(tray) = menu_app.tray_by_id(tray::TRAY_ID) {
+            if let Err(err) = tray.set_tooltip(Some(&line)) {
+                tracing::error!(%err, "failed to set the tray's tooltip");
+            }
+        }
+    });
+    if let Err(err) = queued {
+        tracing::error!(%err, "failed to schedule the tray's summary line");
     }
 }
 // coverage:ignore-stop
@@ -263,8 +287,8 @@ pub fn run() {
         logging::process_subscriber(std::io::stderr, ansi, logging::env_filter());
     subscriber.init();
 
-    // With no handled alert stored, alerts raised before this are in the
-    // bell, not notified.
+    // With no handled OS notification stored, those created before this are
+    // in the inbox, not shown.
     let launched_at_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| {
@@ -307,7 +331,7 @@ pub fn run() {
         builder = builder.plugin(crate::updater::platform::plugin());
     }
 
-    // The alerts' notifications; no capability grants it, so no page sends one.
+    // The OS notifications; no capability grants it, so no page sends one.
     #[cfg(not(target_os = "macos"))]
     {
         builder = builder.plugin(tauri_plugin_notification::init());
@@ -351,26 +375,29 @@ pub fn run() {
             let watch = tray::watch_auth_state(app.handle().clone(), rebuild_tray_menu);
             tauri::async_runtime::spawn(watch);
 
-            // Show a dot on the tray icon while an incident is open, with a
-            // window open or none.
-            let watch = tray::watch_open_incidents(app.handle().clone(), redraw_tray_icon);
+            // Show the unread notifications on the tray, as a dot on its icon
+            // and a line in its menu and tooltip, with a window open or none.
+            let watch = tray::watch_unread_notifications(
+                app.handle().clone(),
+                redraw_tray_icon,
+                relabel_tray,
+            );
             tauri::async_runtime::spawn(watch);
 
-            // Notify the monitor's alerts, with a window open or none. macOS
+            // Show the OS notifications, with a window open or none. macOS
             // first reads the permission, asking for it at the first launch;
             // the plugin needs its press handler before it shows anything.
             #[cfg(target_os = "macos")]
-            crate::alerts::macos::install(app.handle());
+            crate::os_notifications::macos::install(app.handle());
             #[cfg(not(target_os = "macos"))]
-            crate::alerts::listen_for_presses(app.handle());
-            let handle = app.handle().clone();
-            let alerts = crate::alerts::watch(
+            crate::os_notifications::listen_for_presses(app.handle());
+            let os_notifications = crate::os_notifications::watch(
                 app.handle().clone(),
                 launched_at_ms,
-                crate::alerts::handled::path(&folders),
-                move |notice| crate::alerts::show(&handle, notice),
+                crate::os_notifications::handled::path(&folders),
+                crate::os_notifications::OsSurface(app.handle().clone()),
             );
-            tauri::async_runtime::spawn(alerts);
+            tauri::async_runtime::spawn(os_notifications);
 
             #[cfg(any(target_os = "macos", windows))]
             crate::updater::platform::spawn_update_checker(app.handle(), rebuild_tray_menu);

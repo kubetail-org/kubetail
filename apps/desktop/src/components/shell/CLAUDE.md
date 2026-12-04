@@ -1,6 +1,6 @@
 # src/components/shell — the app's frame
 
-The app bar, both sidebars, the window frame and its controls, the startup gate and `layouts/app-layout.tsx`. Also owns `src/lib/`'s `window-drag.ts`, `focus-trap.ts`, `persisted-width.ts` and `right-sidebar.tsx`. **`context-omnibox/` is described in the cluster guide** ([`../cluster/CLAUDE.md`](../cluster/CLAUDE.md)): open it before changing the omnibox.
+The app bar, both sidebars, the window frame and its controls, the startup gate and `layouts/app-layout.tsx`. Also owns `src/lib/`'s `window-drag.ts`, `focus-trap.ts`, `persisted-width.ts`, `right-sidebar.tsx` and `notifications.tsx`. **`context-omnibox/` is described in the cluster guide** ([`../cluster/CLAUDE.md`](../cluster/CLAUDE.md)): open it before changing the omnibox.
 
 ## Startup
 
@@ -18,7 +18,9 @@ The app bar, both sidebars, the window frame and its controls, the startup gate 
 
 ## The bell
 
-**The bell** (`app-bar/notification-button.tsx`) lists every target's open incidents, newest first, and counts them on the button. Pressing one opens the Incidents dialog on it, in this window; *View all* opens it on none. With none open it says so, above the line of each target that is off or cannot be read. Its reads are `IncidentsProvider`'s ([`../monitoring/CLAUDE.md`](../monitoring/CLAUDE.md)).
+**`NotificationsProvider`** (in `AppLayout`, inside `IncidentsProvider`) holds the one `notificationCollectionWatch`, the mark-read sends and the OS notification's press. Its hooks are null until the `Bookmark` and hold the last map through a reconnect.
+
+**The bell** (`app-bar/notification-button.tsx`) dots the loudest unread severity, labelled by `summaryLine`, and opens a popup: the list, the open incidents' count and *Open inbox*, the Notifications dialog (`notifications/dialog.tsx`). **Opening either marks nothing.** A press waits for the lists, then follows `followTarget`: the Incidents dialog or the details (in place for a row, in the inbox for an OS press). An OS press with no id, or naming a notification gone, opens the inbox alone. **Every view a notification leads to marks it read once drawn.**
 
 ## Window frame
 

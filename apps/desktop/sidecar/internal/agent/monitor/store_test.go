@@ -26,11 +26,13 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb/appdbtest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications/notificationstest"
 )
 
 func openTestStore(t *testing.T) *store {
 	t.Helper()
-	st, err := openStore(appdbtest.Open(t), func() time.Time { return t0 }, []string{"fake"})
+	db := appdbtest.Open(t)
+	st, err := openStore(db, notificationstest.New(t, db), func() time.Time { return t0 }, []string{"fake"})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, st.close()) })
 	return st
@@ -387,11 +389,11 @@ func TestEachWriteOfAFoldThatFailsFailsItsCommit(t *testing.T) {
 			want:   "write last seen",
 		},
 		"an incident": {when: `BEFORE INSERT ON incidents`, want: "write incident"},
-		"an alert's number": {
+		"an alert's notification": {
 			before: func(c *committer) { c.mustAt(0, nothing()) },
-			when:   `BEFORE INSERT ON monitor_alert_seq`,
+			when:   `BEFORE INSERT ON notifications`,
 			fold:   func(c *committer) error { _, err := c.at(6*time.Minute, seeing(flip.Name, "web")); return err },
-			want:   "write alert seq",
+			want:   "insert notification",
 		},
 		"the trim": {
 			before: func(c *committer) {
@@ -524,7 +526,7 @@ func TestOpenStoreRefusesASchemaItCannotPrepareOn(t *testing.T) {
 	_, err := db.Write.Exec(`ALTER TABLE monitor_targets RENAME COLUMN generation TO renamed`)
 	require.NoError(t, err)
 
-	_, err = New(db)
+	_, err = New(db, notificationstest.New(t, db))
 
 	assert.ErrorContains(t, err, "prepare monitor statements")
 }
@@ -632,8 +634,7 @@ func TestAnIncidentAlertsAtItsFirstOrdinaryOccurrence(t *testing.T) {
 	baseline, alertedAt = incidentAlert(t, st.db, "i1")
 	assert.False(t, baseline)
 	assert.Equal(t, t0.Add(20*time.Minute).UnixMilli(), alertedAt)
-	assert.Equal(t, 1, count(t, st.db, `SELECT alert_seq FROM incidents WHERE id = 'i1'`), "numbered once, at its alert")
-	assert.Equal(t, 1, count(t, st.db, `SELECT last FROM monitor_alert_seq`))
+	assert.Equal(t, 1, count(t, st.db, `SELECT count(*) FROM os_notification_deliveries`), "one notification, at its alert")
 	assert.Equal(t, 2, count(t, st.db, `SELECT count(*) FROM incident_occurrences WHERE baseline = 1`))
 }
 
@@ -681,39 +682,4 @@ func TestABaselineCatchesAFailureItsFirstReadingMissed(t *testing.T) {
 	baseline, alertedAt := incidentAlert(t, st.db, started[0].incidentID)
 	assert.True(t, baseline)
 	assert.Equal(t, int64(-1), alertedAt)
-}
-
-// The open incidents' state counts the open incidents but baseline ones, of the
-// registered integrations' targets alone, and names the loudest severity among
-// them; with none it is the zero state.
-func TestTheOpenIncidentsStateCountsTheOpenIncidentsButBaselineOnes(t *testing.T) {
-	m := newTestMonitor(t)
-	st := m.store
-	state := func() OpenIncidentsState {
-		t.Helper()
-		got, err := st.openIncidentsState(t.Context())
-		require.NoError(t, err)
-		return got
-	}
-	set := func(q string, args ...any) {
-		t.Helper()
-		_, err := st.db.Write.Exec(q, args...)
-		require.NoError(t, err)
-	}
-	assert.Equal(t, OpenIncidentsState{}, state(), "none")
-
-	insertOther(t, st.db)
-	id := targetOf(t, st, "t")
-	for _, inc := range []string{"info", "warning", "critical", "baseline", "closed"} {
-		insertIncident(t, st.db, id, inc, crash.Name, 1)
-	}
-	set(`UPDATE incidents SET severity = id WHERE id IN ('info', 'warning')`)
-	set(`UPDATE incidents SET baseline = 1 WHERE id = 'baseline'`)
-	set(`UPDATE incident_occurrences SET ended_at = started_at, end_reason = 'resolved' WHERE incident_id = 'closed'`)
-	assert.Equal(t, OpenIncidentsState{3, SeverityCritical}, state(), "baseline, closed and another integration's left out")
-
-	set(`UPDATE incident_occurrences SET ended_at = started_at, end_reason = 'resolved' WHERE incident_id = 'critical'`)
-	assert.Equal(t, OpenIncidentsState{2, SeverityWarning}, state())
-	set(`UPDATE incident_occurrences SET ended_at = started_at, end_reason = 'resolved' WHERE incident_id = 'warning'`)
-	assert.Equal(t, OpenIncidentsState{1, SeverityInfo}, state())
 }

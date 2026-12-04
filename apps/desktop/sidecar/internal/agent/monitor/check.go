@@ -17,12 +17,21 @@ package monitor
 import (
 	"encoding/json"
 	"log/slog"
+	"strings"
+	"unicode/utf8"
 )
+
+// MaxLabelBytes bounds every label the monitor stores, which a notification
+// carries.
+const MaxLabelBytes = 256
+
+// maxLabelReadBytes is the most of a label CutLabel reads, so a label of bytes
+// that are not UTF-8 costs no more than four times the bound.
+const maxLabelReadBytes = 4 * MaxLabelBytes
 
 // The bounds a reading's text keeps. The check is the one place they are
 // enforced: no table tests a length, so a value let through cannot fail a commit.
 const (
-	maxLabelBytes      = 256
 	maxAttributesBytes = 4 << 10 // as JSON
 	maxDetailBytes     = 16 << 10
 )
@@ -58,7 +67,7 @@ func check(reg *registration, r Reading) Reading {
 			slog.Warn("monitor: a reading observes a signal its integration did not register", "integration", reg.Name, "signal", o.Signal)
 			continue
 		}
-		if !withinBounds(o) {
+		if !wellFormed(o) {
 			if _, ok := unknown[o.Signal]; !ok {
 				unknown[o.Signal] = CodeInvalid
 			}
@@ -76,9 +85,11 @@ func check(reg *registration, r Reading) Reading {
 	return out
 }
 
-// withinBounds is whether o's label, attributes and detail each fit their bound.
-func withinBounds(o Observation) bool {
-	return len(o.Subject.Label) <= maxLabelBytes &&
+// wellFormed is whether o's label is UTF-8, and its label, attributes and
+// detail each fit their bound. A label not UTF-8 would have its notification
+// refused, and the fold with it.
+func wellFormed(o Observation) bool {
+	return len(o.Subject.Label) <= MaxLabelBytes && utf8.ValidString(o.Subject.Label) &&
 		jsonLen(o.Subject.Attributes) <= maxAttributesBytes &&
 		jsonLen(o.Detail) <= maxDetailBytes
 }
@@ -96,4 +107,26 @@ func unknownAll(reg *registration, code ReadErrorCode) Reading {
 		unknown[s.Name] = code
 	}
 	return Reading{Unknown: unknown}
+}
+
+// CutLabel is s without its bytes that are not UTF-8, cut at a rune boundary to
+// MaxLabelBytes. It reads no more than maxLabelReadBytes of s, and stops once
+// the cut is reached.
+func CutLabel(s string) string {
+	if len(s) <= MaxLabelBytes && utf8.ValidString(s) {
+		return s
+	}
+	s = s[:min(len(s), maxLabelReadBytes)]
+	var b strings.Builder
+	for len(s) > 0 && b.Len() < MaxLabelBytes {
+		r, size := utf8.DecodeRuneInString(s)
+		if r != utf8.RuneError || size > 1 {
+			if b.Len()+size > MaxLabelBytes {
+				break
+			}
+			b.WriteString(s[:size])
+		}
+		s = s[size:]
+	}
+	return b.String()
 }

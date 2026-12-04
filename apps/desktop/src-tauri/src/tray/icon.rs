@@ -27,6 +27,7 @@ const DOT_GAP: f32 = 0.08;
 /// The dot's colour.
 fn rgb(dot: Dot) -> [u8; 3] {
     match dot {
+        Dot::Info => [0x3b, 0x82, 0xf6],
         Dot::Warning => [0xf5, 0x9e, 0x0b],
         Dot::Critical => [0xdc, 0x26, 0x26],
     }
@@ -102,5 +103,14 @@ mod tests {
 
         assert_eq!(pixel(&dotted, 8, 2), [0xf5, 0x9e, 0x0b, 255]);
         assert_eq!(pixel(&dotted, 0, 9), [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn an_info_dot_is_blue() {
+        let icon = Image::new_owned(vec![0; 10 * 10 * 4], 10, 10);
+
+        let dotted = with_dot(&icon, Dot::Info);
+
+        assert_eq!(pixel(&dotted, 8, 2), [0x3b, 0x82, 0xf6, 255]);
     }
 }

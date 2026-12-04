@@ -616,8 +616,7 @@ CREATE TABLE monitor_targets (
 -- counts every occurrence the incident has had, trimmed ones included. baseline
 -- is 1 until the incident's first occurrence that is not baseline, and never
 -- set again; alerted_at is when that occurrence raised its alert, by the wall
--- clock, and alert_seq its place in the order the alerts committed, which the
--- alert feed reads.
+-- clock, set once: the alert's notification is inserted as it is set.
 --
 -- The triage columns hold the incident's newest triage, which the user asks for.
 -- triage_state is none, queued while its request waits or its run lasts, then
@@ -642,14 +641,12 @@ CREATE TABLE incidents (
   occurrence_count   INTEGER NOT NULL CHECK (occurrence_count >= 1),
   baseline           INTEGER NOT NULL DEFAULT 0 CHECK (baseline IN (0, 1)),
   alerted_at         INTEGER,
-  alert_seq          INTEGER,
   triage_state       TEXT    NOT NULL DEFAULT 'none' CHECK (triage_state IN ('none', 'queued', 'done', 'failed')),
   triage_request_id  TEXT,
   triage_run_id      TEXT    REFERENCES agent_runs(id) ON DELETE SET NULL,
   triage_verdict     TEXT    CHECK (triage_verdict IN ('attention', 'dismiss')),
   triage_error       TEXT,
   triage_trigger     TEXT    CHECK (triage_trigger IN ('manual', 'automatic')),
-  CHECK ((alerted_at IS NULL) = (alert_seq IS NULL)),
   CHECK ((triage_state = 'none') = (triage_trigger IS NULL)),
   CHECK ((triage_state = 'queued') = (triage_request_id IS NOT NULL)),
   CHECK ((triage_state = 'done') = (triage_verdict IS NOT NULL)),
@@ -658,16 +655,8 @@ CREATE TABLE incidents (
 
 CREATE INDEX incidents_subject ON incidents (target_id, target_uid, signal, subject_key);
 CREATE INDEX incidents_last_seen ON incidents (last_seen_at);
-CREATE UNIQUE INDEX incidents_alerted ON incidents (alert_seq) WHERE alert_seq IS NOT NULL;
 -- A run's delete sets its triage's link to NULL through this index.
 CREATE INDEX incidents_triage_run ON incidents (triage_run_id) WHERE triage_run_id IS NOT NULL;
-
--- monitor_alert_seq: the last alert_seq given, so an alerted incident's delete
--- never frees its number. No row before the first alert.
-CREATE TABLE monitor_alert_seq (
-  id   INTEGER PRIMARY KEY CHECK (id = 1),
-  last INTEGER NOT NULL
-) STRICT;
 
 -- incident_occurrences: one stretch an incident's signal held. number is its
 -- order, never reused; started_at is the wall clock's and orders nothing. An
@@ -698,3 +687,46 @@ CREATE TABLE monitor_triage_starts (
 ) STRICT;
 
 CREATE INDEX monitor_triage_starts_target ON monitor_triage_starts (target_id, started_at);
+
+-- notifications: what the app has to tell the user, a row per event, from any
+-- producer. category and event_type name the producer and its event, and
+-- event_key is the producer's stable key for the event, so an event inserts
+-- once. services/notifications checks the category, the event type and a
+-- destination's type, so a new producer needs no migration. title and body are
+-- text for the inbox; labels is a JSON object of bounded strings, what the
+-- host's OS text is built from. source_type and source_id name the object behind it, and destination is
+-- where a press goes, NULL for the details alone. occurred_at is when the event
+-- happened and created_at when the row was stored, in ms. read_at is NULL until
+-- the user reads it, then set once and never cleared: the one column a row
+-- changes.
+CREATE TABLE notifications (
+  id          TEXT    PRIMARY KEY,
+  category    TEXT    NOT NULL,
+  event_type  TEXT    NOT NULL,
+  event_key   TEXT    NOT NULL,
+  severity    TEXT    NOT NULL CHECK (severity IN ('critical', 'warning', 'info')),
+  title       TEXT    NOT NULL,
+  body        TEXT    NOT NULL,
+  source_type TEXT,
+  source_id   TEXT,
+  labels      TEXT    NOT NULL DEFAULT '{}' CHECK (json_valid(labels) AND json_type(labels) = 'object'),
+  destination TEXT    CHECK (json_valid(destination)),
+  occurred_at INTEGER NOT NULL,
+  created_at  INTEGER NOT NULL,
+  read_at     INTEGER,
+  CHECK ((source_type IS NULL) = (source_id IS NULL))
+) STRICT;
+
+CREATE UNIQUE INDEX notifications_event_key ON notifications (event_key);
+-- The inbox's order, and the cap's.
+CREATE INDEX notifications_created ON notifications (created_at, id);
+CREATE INDEX notifications_unread ON notifications (created_at, id) WHERE read_at IS NULL;
+CREATE INDEX notifications_source ON notifications (source_type, source_id);
+
+-- os_notification_deliveries: the notifications this installation is to show
+-- through the OS, shown or not, a row each. seq follows commit order and is
+-- never given again, so the host's stored position stays true past a delete.
+CREATE TABLE os_notification_deliveries (
+  seq             INTEGER PRIMARY KEY AUTOINCREMENT,
+  notification_id TEXT    NOT NULL UNIQUE REFERENCES notifications(id) ON DELETE CASCADE
+) STRICT;

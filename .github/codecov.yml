@@ -97,7 +97,7 @@ ignore:
   - apps/desktop/sidecar/graph/model/models_gen.go
   - apps/desktop/sidecar/grpc/authpb/**
   - apps/desktop/sidecar/grpc/pokepb/**
-  - apps/desktop/sidecar/grpc/monitorpb/**
+  - apps/desktop/sidecar/grpc/notificationpb/**
   - apps/desktop/src/gql/**
   - apps/desktop/src/routeTree.ts
   # Test helpers.
@@ -122,8 +122,8 @@ ignore:
   - apps/desktop/src-tauri/src/dock_menu/macos.rs
   # The macOS notification center's glue: it serves only a signed app in its
   # bundle, which no test runs as. What an answer and a press mean is tested in
-  # alerts/.
-  - apps/desktop/src-tauri/src/alerts/macos.rs
+  # os_notifications/.
+  - apps/desktop/src-tauri/src/os_notifications/macos.rs
   # The macOS tray dot's layer, on a real status bar's button, which no test
   # has. Which dot to show is tested in tray/dot.rs.
   - apps/desktop/src-tauri/src/tray/macos.rs

@@ -66,6 +66,9 @@ const (
 	SeverityInfo     Severity = "info"
 )
 
+// severities is every Severity.
+var severities = []Severity{SeverityCritical, SeverityWarning, SeverityInfo}
+
 // Reading is what one reading of a target found: plain data, which the fold reads
 // and calls nothing on.
 type Reading struct {

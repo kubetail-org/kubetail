@@ -54,6 +54,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/logs"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/logs/logstore"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/memory"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/poke"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
@@ -104,6 +105,9 @@ type Runtime struct {
 	Memory       memory.Service
 	Tools        tools.Box
 	Chat         chat.Service
+	// Notifications is what the app has to tell the user, which the monitor
+	// inserts as each incident alerts.
+	Notifications *notifications.Service
 	// Monitor reads each integration's targets and records their incidents.
 	Monitor *monitor.Monitor
 
@@ -113,6 +117,10 @@ type Runtime struct {
 	// closed.
 	parts []lifecycle.Part
 }
+
+// notificationsSweepEvery is how often read notifications past their retention
+// are deleted. Retention counts in days, so an hour late deletes nothing early.
+const notificationsSweepEvery = time.Hour
 
 // build makes every service, in order. A constructor failing closes every part
 // built before it, newest first.
@@ -350,11 +358,17 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 	}
 	rt.add("chat service", rt.Chat)
 
+	rt.Notifications, err = notifications.New(db, notificationsSweepEvery)
+	if err != nil { // coverage:ignore the statements prepare on the schema app.db was just migrated to
+		return fail(err)
+	}
+	rt.add("notifications", rt.Notifications)
+
 	// Kubernetes is the one integration: a target per cluster, read from its cache,
 	// and triaged by a monitor run of the chat service.
 	kube := kubesignals.Register(db, rt.Cluster)
 	kube.Triager = kubetriage.New(rt.Chat, rt.LLM)
-	rt.Monitor, err = monitor.New(db, kube)
+	rt.Monitor, err = monitor.New(db, rt.Notifications, kube)
 	if err != nil { // coverage:ignore the statements prepare on the schema app.db was just migrated to, and the registration is fixed
 		return fail(err)
 	}
@@ -429,6 +443,7 @@ func (rt *Runtime) resolver() *graph.Resolver {
 		Logs:                rt.Logs,
 		CloudTargets:        rt.CloudTargets,
 		Monitor:             rt.Monitor,
+		Notifications:       rt.Notifications,
 	}
 }
 

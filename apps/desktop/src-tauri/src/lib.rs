@@ -24,7 +24,6 @@
 // `unwrap()` is idiomatic in tests.
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
-mod alerts;
 mod app;
 mod app_menu;
 mod cloud;
@@ -35,6 +34,7 @@ mod host_file;
 mod log_rotate;
 mod log_windows;
 mod logging;
+mod os_notifications;
 mod os_theme;
 mod paths;
 mod quit;
@@ -226,7 +226,7 @@ fn window_destroyed<R: Runtime>(app: &AppHandle<R>, label: &str) {
     log_windows::destroyed(app, label);
     if let Some(state) = app.try_state::<AppState>() {
         state.window_manager.window_destroyed(label);
-        state.notification_permission.unsubscribe(label);
+        state.os_notification_permission.unsubscribe(label);
     }
 }
 
@@ -246,7 +246,7 @@ fn window_focused<R: Runtime>(app: &AppHandle<R>, label: &str) {
     // macOS signals no change to the answer, which the user can make only in
     // System Settings, so coming back to a window is when it may have moved.
     #[cfg(target_os = "macos")]
-    alerts::macos::reread();
+    os_notifications::macos::reread();
 }
 
 /// A second launch forwarded here: surface the main window. One that arrives
@@ -281,8 +281,8 @@ fn invoke_handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 's
         commands::log_window_viewport,
         commands::log_window_title,
         commands::log_window_show_chat,
-        commands::notification_permission_state_watch,
-        commands::notification_press_take,
+        commands::os_notification_permission_state_watch,
+        commands::os_notification_press_take,
     ]
 }
 

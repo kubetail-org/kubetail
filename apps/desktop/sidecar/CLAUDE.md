@@ -186,6 +186,19 @@ value Kubetail cannot use is off. A row for a tool the box lacks, or turning off
 [ADR](../docs/adr/2026-11-21-tool-settings-are-rows-in-app-db.md),
 [security record](../docs/security/2026-11-20-the-user-turns-tools-off.md).
 
+**Notifications (`services/notifications`): a row per event a producer reports**, and a delivery per
+row queued for the OS. **A producer calls `Insert` in the transaction that decides its event**, on
+one `On(tx)` for all of that transaction's inserts, and notifies `KeyNotifications` after its
+commit; a stored `event_key` writes nothing. `Insert` refuses a category, event type or destination
+type the service lacks, and a value over a bound, never cutting one: a producer bounds its own text
+first. It queues the delivery from `notifications.os.enabled`, and holds the cap
+(`maxNotifications`), read rows first. The sweep deletes what was read
+`notifications.retention_days` ago; nothing else deletes a row. Its reads are `WatchCollection`,
+`WatchUnreadState`, `WatchSettingsState` and `SubscribeOSNotificationEventFeed`. **The feed reads
+every delivery past the newest it sent**, so a burst past its window loses nothing still stored. A
+toast or a sound that answers the user's own action is feedback, which the webview draws alone: it
+is never a notification.
+
 **Connectors (`services/connectors`): an account on a service that Kubetail signs in to, and whose
 requests it may then sign**, one package each. Each has `New`, `State`, `WatchState`, `Connect`,
 `Disconnect` and `Close`; a model provider's connector is also its `providercredentials.Connector`.

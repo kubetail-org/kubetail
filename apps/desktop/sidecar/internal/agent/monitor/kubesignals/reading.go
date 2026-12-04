@@ -204,7 +204,7 @@ func subjectOf(apiVersion, kind, namespace, name string) monitor.Subject {
 	}
 	return monitor.Subject{
 		Key:   strings.Join([]string{group, kind, namespace, name}, "/"),
-		Label: cutLabel(label),
+		Label: monitor.CutLabel(label),
 		Attributes: map[string]string{
 			"apiGroup": cutAttribute(group), "kind": cutAttribute(kind),
 			"namespace": cutAttribute(namespace), "name": cutAttribute(name),

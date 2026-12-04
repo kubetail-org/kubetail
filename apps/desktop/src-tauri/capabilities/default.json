@@ -27,7 +27,7 @@
     "allow-log-window-open",
     "allow-log-window-focus",
     "allow-log-window-close-all",
-    "allow-notification-permission-state-watch",
-    "allow-notification-press-take"
+    "allow-os-notification-permission-state-watch",
+    "allow-os-notification-press-take"
   ]
 }

@@ -12,11 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! `<state>/alerts.json`: the highest `alert_seq` the host has handled, so a
-//! launch shows the alerts committed while the app was closed or quitting. An
-//! alert is handled once it is handed to the OS, shown or not: one the OS
-//! drops is still in the bell. Disposable: a missing, corrupt, negative or
-//! unknown-version file reads as nothing stored, and the next write replaces it.
+//! `<state>/os-notifications.json`: the highest delivery `seq` the host has
+//! handled, so a launch shows the notifications committed while the app was
+//! closed or quitting. A notification is handled once its group is shown, or
+//! held back for a focused window: one the OS drops is still in the inbox.
+//! Disposable: a missing, corrupt, negative or unknown-version file reads as
+//! nothing stored, and the next write replaces it.
 
 use std::path::{Path, PathBuf};
 
@@ -27,27 +28,26 @@ use crate::paths::Folders;
 /// Stamped into the file on every write; a file with another stamp is ignored.
 const SCHEMA_VERSION: u32 = 1;
 
-const FILE_NAME: &str = "alerts.json";
+const FILE_NAME: &str = "os-notifications.json";
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct AlertsFile {
+struct CursorFile {
     schema_version: u32,
-    handled_alert_seq: i64,
+    handled_seq: i64,
 }
 
-/// Where the handled `alert_seq` is kept: in the state directory, beside the
+/// Where the handled `seq` is kept: in the state directory, beside the
 /// window state, since it counts this machine's `app.db`.
 pub fn path(folders: &Folders) -> PathBuf {
     folders.state.join(FILE_NAME)
 }
 
-/// The handled `alert_seq` stored at `path`, if a file this build reads is there.
+/// The handled `seq` stored at `path`, if a file this build reads is there.
 pub fn read(path: &Path) -> Option<i64> {
     let contents = std::fs::read_to_string(path).ok()?;
-    let file: AlertsFile = serde_json::from_str(&contents).ok()?;
-    (file.schema_version == SCHEMA_VERSION && file.handled_alert_seq >= 0)
-        .then_some(file.handled_alert_seq)
+    let file: CursorFile = serde_json::from_str(&contents).ok()?;
+    (file.schema_version == SCHEMA_VERSION && file.handled_seq >= 0).then_some(file.handled_seq)
 }
 
 /// Stores `seq`, replacing the file atomically (temp + rename) and making its
@@ -55,12 +55,12 @@ pub fn read(path: &Path) -> Option<i64> {
 pub fn write(path: &Path, seq: i64) -> std::io::Result<()> {
     let parent = path
         .parent()
-        .ok_or_else(|| std::io::Error::other("alerts path has no parent directory"))?;
+        .ok_or_else(|| std::io::Error::other("os notifications path has no parent directory"))?;
     std::fs::create_dir_all(parent)?;
 
-    let file = AlertsFile {
+    let file = CursorFile {
         schema_version: SCHEMA_VERSION,
-        handled_alert_seq: seq,
+        handled_seq: seq,
     };
     let contents = serde_json::to_string_pretty(&file).map_err(std::io::Error::other)?;
 
@@ -79,14 +79,14 @@ mod tests {
         let scratch = Scratch::new();
         let folders = folders(scratch.path());
 
-        assert_eq!(path(&folders), folders.state.join("alerts.json"));
+        assert_eq!(path(&folders), folders.state.join("os-notifications.json"));
     }
 
     #[test]
     fn a_stored_seq_round_trips() {
         let scratch = Scratch::new();
         // The parent does not exist yet: the first write makes it.
-        let path = scratch.path().join("state").join("alerts.json");
+        let path = scratch.path().join("state").join("os-notifications.json");
 
         write(&path, 42).unwrap();
         assert_eq!(read(&path), Some(42));
@@ -99,30 +99,30 @@ mod tests {
     #[test]
     fn the_file_is_stamped_with_its_schema_version() {
         let scratch = Scratch::new();
-        let path = scratch.path().join("alerts.json");
+        let path = scratch.path().join("os-notifications.json");
         write(&path, 7).unwrap();
 
         let json: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(
             json,
-            serde_json::json!({ "schemaVersion": 1, "handledAlertSeq": 7 })
+            serde_json::json!({ "schemaVersion": 1, "handledSeq": 7 })
         );
     }
 
     #[test]
     fn a_missing_corrupt_negative_or_unknown_file_reads_as_nothing_stored() {
         let scratch = Scratch::new();
-        let path = scratch.path().join("alerts.json");
+        let path = scratch.path().join("os-notifications.json");
         assert_eq!(read(&path), None, "missing");
 
         std::fs::write(&path, "{not json").unwrap();
         assert_eq!(read(&path), None, "corrupt");
 
-        std::fs::write(&path, r#"{"schemaVersion": 2, "handledAlertSeq": 7}"#).unwrap();
+        std::fs::write(&path, r#"{"schemaVersion": 2, "handledSeq": 7}"#).unwrap();
         assert_eq!(read(&path), None, "a newer build's");
 
-        std::fs::write(&path, r#"{"schemaVersion": 1, "handledAlertSeq": -1}"#).unwrap();
+        std::fs::write(&path, r#"{"schemaVersion": 1, "handledSeq": -1}"#).unwrap();
         assert_eq!(read(&path), None, "negative");
     }
 
