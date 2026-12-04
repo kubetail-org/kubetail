@@ -1,0 +1,40 @@
+name: check-builds
+
+# Builds and installs what main would ship, daily. Each component's jobs are in
+# a workflow of their own, check-builds-<component>.yml, which this one calls
+# and which a dispatch also runs alone.
+
+permissions:
+  contents: read
+
+on:
+  schedule:
+    - cron: "37 1 * * *" # daily, UTC
+  workflow_dispatch: {}
+
+# A run that starts while another runs waits for it rather than cancelling it.
+concurrency:
+  group: check-builds
+  cancel-in-progress: false
+
+jobs:
+  # GitHub starts schedule runs in forks too. Outside kubetail-org/kubetail
+  # this job runs only for a dispatch, and every other job needs it, so a
+  # fork's scheduled run skips whole.
+  plan:
+    name: Plan
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-slim
+    steps:
+      - run: "true"
+
+  # Its Report · Failures files an issue (issues: write).
+  desktop:
+    name: desktop
+    needs: plan
+    uses: ./.github/workflows/check-builds-desktop.yml
+    permissions:
+      contents: read
+      issues: write

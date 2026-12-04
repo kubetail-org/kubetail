@@ -3,6 +3,7 @@ title: Let the releaser judge the desktop's Linux packages before tagging
 date: 2026-12-04
 scope: repo
 status: Accepted
+amended_by: 2026-12-04-run-the-build-checks-daily.md
 ---
 
 # Let the releaser judge the desktop's Linux packages before tagging

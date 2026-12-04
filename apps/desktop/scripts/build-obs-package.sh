@@ -4,8 +4,7 @@
 # render-obs-package.sh, installs the spec's BuildRequires in an <image>
 # container, then runs rpmbuild -bb in that image with --network none. A
 # BuildRequires openSUSE lacks, or a dependency the archive lacks, fails here,
-# not on OBS after a release. check-packages-desktop.yml runs it on each push to
-# main.
+# not on OBS after a release. check-builds-desktop.yml runs it daily on main.
 #
 # Usage: scripts/build-obs-package.sh <image> <archive> <out dir>
 #   <image> is an openSUSE image, such as opensuse/leap:latest; <archive> is

@@ -1,7 +1,7 @@
 #!/usr/bin/make -f
 # Builds Kubetail Desktop from its vendored source with no network, by
 # VENDORED.md's commands, and installs the files of the release's .deb at the
-# .deb's paths. check-packages-desktop.yml fails when the two packages' files
+# .deb's paths. check-builds-desktop.yml fails when the two packages' files
 # differ.
 
 export PATH := /usr/lib/go-1.26/bin:/usr/lib/rust-1.97/bin:$(PATH)

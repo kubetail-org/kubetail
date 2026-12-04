@@ -2,7 +2,7 @@
 title: Build and install the desktop's Linux packages on every push to main
 date: 2026-12-04
 scope: repo
-status: Superseded by [call-the-package-workflows-from-packages-yml-with-a-concurrency-group](2026-12-04-call-the-package-workflows-from-packages-yml-with-a-concurrency-group.md)
+status: Superseded by [run-the-build-checks-daily](2026-12-04-run-the-build-checks-daily.md)
 amended_by: [The Linux packages do not support RHEL 9](../../apps/desktop/docs/adr/2026-12-04-the-linux-packages-do-not-support-rhel-9.md)
 ---
 

@@ -7,7 +7,7 @@
 # rendered .SRCINFO is not the one makepkg prints for the rendered PKGBUILD,
 # since publish-desktop-aur.yml pushes both.
 #
-# check-packages-desktop.yml runs it in an Arch container with base-devel
+# check-builds-desktop.yml runs it in an Arch container with base-devel
 # installed, as an ordinary user, since makepkg refuses root. kubetail-desktop
 # installs its dependencies, so the user needs passwordless sudo.
 #

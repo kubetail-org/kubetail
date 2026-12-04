@@ -32,11 +32,11 @@ Tag and push a new semver release for the `desktop` component.
 
 4. **Check the manifests** — the tagged tree should name the version it releases. `version` in `apps/desktop/src-tauri/tauri.conf.json` and `apps/desktop/package.json`, `[package] version` in `apps/desktop/src-tauri/Cargo.toml`, and the `kubetail-desktop` entry of `apps/desktop/src-tauri/Cargo.lock` hold `{X.Y.Z}` without its prerelease. The build stamps the tag's version itself, so a stale manifest fails nothing, but if one differs, stop and ask the user to land a commit that sets them first.
 
-5. **Show the Linux packages' status** — `check-packages.yml` builds and installs the desktop's Linux packages on pushes to `main`, and a newer push can replace a waiting run, so HEAD's commit may have none. List the latest runs on `main`:
+5. **Show the Linux packages' status** — `check-builds.yml` builds and installs the desktop's Linux packages nightly on `main`, so its latest run is usually from the night before and HEAD's commit may have none. List the latest runs on `main`, scheduled and dispatched:
 
    ```sh
-   gh run list --repo kubetail-org/kubetail --workflow check-packages.yml --branch main --event push --limit 5 \
-     --json databaseId,headSha,status,conclusion,url
+   gh run list --repo kubetail-org/kubetail --workflow check-builds.yml --branch main --limit 5 \
+     --json databaseId,headSha,event,status,conclusion,createdAt,url
    ```
 
    For the latest run, and for HEAD's commit's run if it has one and it is another, show the desktop jobs:
@@ -46,7 +46,7 @@ Tag and push a new semver release for the `desktop` component.
      --jq '.jobs[] | select(.name | startswith("desktop / ")) | [.name, .status, .conclusion] | @tsv'
    ```
 
-   Report each run's commit, whether it is HEAD's, and any desktop job that failed, was cancelled or is still running. If HEAD's commit has no run, say so: the user can dispatch one with `gh workflow run check-packages-desktop.yml --repo kubetail-org/kubetail --ref main` and wait for it. Then ask whether to continue. This step informs; the user decides.
+   Report each run's commit, whether it is HEAD's, and any desktop job that failed, was cancelled or is still running. If HEAD's commit has no run, say so: the user can dispatch the desktop's checks alone with `gh workflow run check-builds-desktop.yml --repo kubetail-org/kubetail --ref main` and wait for it; find that run with `gh run list --repo kubetail-org/kubetail --workflow check-builds-desktop.yml --branch main --limit 1`, and read its jobs without the `desktop / ` prefix. Then ask whether to continue. This step informs; the user decides.
 
 6. **Confirm with user before tagging** — present a summary:
 

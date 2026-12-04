@@ -11,7 +11,7 @@ A Kubernetes desktop app in three parts: the React webview (`src/`), the Tauri/R
 
 The desktop's make targets are `<verb>-desktop` and `<verb>-desktop-<what>` in the root `Makefile`; `make help` lists them. A switch that changes a dev run gets a row in [`docs/development-switches.md`](docs/development-switches.md). `pnpm tauri:dev` gives each worktree its own dev profile (→ [ADR](docs/adr/2026-12-02-each-worktree-runs-its-dev-build-under-its-own-profile.md)); `make clean-desktop-data` deletes one without checking that it has quit; `make uninstall-desktop` removes an installed release and all it keeps, and refuses while one runs.
 
-CI checks the desktop in `ci-desktop.yml` and `coverage-desktop.yml`, on the `desktop` set of `.github/ci-config/runners.json`, and releases it with `release-desktop.yml`, after `check-packages-desktop.yml` has built and installed its Linux packages.
+CI checks the desktop in `ci-desktop.yml` and `coverage-desktop.yml`, on the `desktop` set of `.github/ci-config/runners.json`, and releases it with `release-desktop.yml`. `check-builds-desktop.yml` builds and installs its Linux packages daily.
 
 The desktop's ADRs are their own sequence, in [`docs/adr/`](docs/adr/README.md).
 
