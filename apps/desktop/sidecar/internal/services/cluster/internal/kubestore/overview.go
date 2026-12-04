@@ -72,9 +72,12 @@ type OverviewPod struct {
 	OwnerName     string
 	StatusReason  string
 	StatusVerdict string
-	// StatusFirstSeenAt and StatusClusterAt are ObjectRow's, unix milliseconds, 0 for none.
+	// StatusFirstSeenAt and StatusClusterAt are ObjectRow's, unix milliseconds, 0 for none, and
+	// StatusLabel and StatusDetail ObjectRow's too.
 	StatusFirstSeenAt int64
 	StatusClusterAt   int64
+	StatusLabel       string
+	StatusDetail      string
 	// StaticPodUID is the static Pod a mirror Pod stands for, empty for any other pod.
 	StaticPodUID string
 }
@@ -199,7 +202,8 @@ func readOverviewProblemPods(ctx context.Context, st stmts, namespace string, o 
 	defer rows.Close()
 	for rows.Next() {
 		var p OverviewPod
-		if err := rows.Scan(&p.UID, &p.Name, &p.Namespace, &p.StatusReason, &p.StatusVerdict, &p.StatusFirstSeenAt, &p.StatusClusterAt); err != nil { // coverage:ignore each column is the type it scans into
+		if err := rows.Scan(&p.UID, &p.Name, &p.Namespace, &p.StatusReason, &p.StatusVerdict, &p.StatusFirstSeenAt, &p.StatusClusterAt, // coverage:ignore each column is the type it scans into
+			&p.StatusLabel, &p.StatusDetail); err != nil {
 			return err
 		}
 		o.ProblemPods = append(o.ProblemPods, p)

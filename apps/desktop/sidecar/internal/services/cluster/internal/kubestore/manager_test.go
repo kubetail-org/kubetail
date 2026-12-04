@@ -1140,7 +1140,7 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 			phase TEXT, ready_count INT, total_count INT, restart_count INT, node_name TEXT,
 			write_seq INT, changed_at INT, writer_version INT, body_hash BLOB, owner_uid TEXT,
 			spec_hash BLOB, status_reason TEXT, status_verdict TEXT, status_first_seen_at INT, status_cluster_at INT,
-			raw_json BLOB);
+			status_label TEXT, status_detail TEXT, raw_json BLOB);
 		CREATE TABLE owner_refs(child_uid TEXT, owner_uid TEXT, is_controller INT, owner_kind TEXT,
 			PRIMARY KEY(child_uid, owner_uid));
 		CREATE TABLE labels(object_uid TEXT, key TEXT, value TEXT, PRIMARY KEY(object_uid, key));
@@ -1149,6 +1149,9 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 			reason TEXT, exit_code INT, last_reason TEXT, last_exit_code INT,
 			last_container_id TEXT, cpu_request REAL,
 			cpu_limit REAL, memory_request REAL, memory_limit REAL);
+		CREATE TABLE pod_recovery_episodes(pod_uid TEXT, name TEXT, crashes INT, seeded INT, ended INT,
+			failing_since INT, instance TEXT, running_since INT, ready_since INT, released INT, deadline INT,
+			PRIMARY KEY(pod_uid, name));
 		CREATE TABLE refs(object_uid TEXT, path TEXT, to_group TEXT, to_kind TEXT, to_namespace TEXT,
 			to_name TEXT, key TEXT, optional INT, PRIMARY KEY(object_uid, path));
 		CREATE TABLE selectors(object_uid TEXT PRIMARY KEY, namespace TEXT);

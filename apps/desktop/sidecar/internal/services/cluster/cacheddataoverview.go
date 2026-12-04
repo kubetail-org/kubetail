@@ -99,6 +99,10 @@ type ClusterCachedDataObjectStatus struct {
 	// ClusterAt is the cluster's own time on the fact the reading came from, zero when that
 	// fact carries none.
 	ClusterAt time.Time
+	// Label is what the dashboard draws in Reason's place, and Detail a sentence explaining it:
+	// a pod recovering from a container's crashes. Both are empty when Reason is what it draws.
+	Label  string
+	Detail string
 }
 
 // ClusterCachedDataObjectStatusVerdict is what a status amounts to. The values are the
@@ -343,7 +347,7 @@ func toCachedDataOverview(cacheID ClusterCacheID, namespace string, asOf time.Ti
 	for _, p := range o.ProblemPods {
 		pod := ClusterCachedDataOverviewPod{
 			UID: p.UID, Name: p.Name, Namespace: p.Namespace, OwnerKind: p.OwnerKind, OwnerName: p.OwnerName,
-			Status: objectStatusOf(p.StatusReason, p.StatusVerdict, p.StatusFirstSeenAt, p.StatusClusterAt),
+			Status: objectStatusOf(p.StatusReason, p.StatusVerdict, p.StatusFirstSeenAt, p.StatusClusterAt, p.StatusLabel, p.StatusDetail),
 		}
 		if p.StaticPodUID != "" {
 			pod.StaticPodUID = &p.StaticPodUID

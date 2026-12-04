@@ -1045,5 +1045,5 @@ func TestACachedPodCarriesItsStatus(t *testing.T) {
 func TestAPausedStatusIsServedAsPaused(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, ClusterCachedDataObjectStatusVerdictPaused, objectStatusOf("Suspended", "paused", 0, 0).Verdict)
+	assert.Equal(t, ClusterCachedDataObjectStatusVerdictPaused, objectStatusOf("Suspended", "paused", 0, 0, "", "").Verdict)
 }

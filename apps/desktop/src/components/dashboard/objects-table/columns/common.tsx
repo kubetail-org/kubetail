@@ -30,7 +30,7 @@ import { gvrKey } from '@/lib/gvr';
 import { humanDuration } from '@/lib/human-duration';
 import type { SortValue } from '@/lib/sort-rows';
 
-export type Status = { label: string; tone: StatusTone };
+export type Status = { label: string; tone: StatusTone; detail?: string };
 
 // Every kind column is sized: the table's layout is fixed, and an unsized column would
 // split the slack with Name.
@@ -274,7 +274,7 @@ export function statusColumn<T>(header: string, width: number): KindColumn<T> {
     tone: (_b, o) => objectStatus(o)?.tone ?? 'pending',
     cell: (_b, o) => {
       const s = objectStatus(o);
-      return s ? <StatusPill label={s.label} tone={s.tone} /> : DASH;
+      return s ? <StatusPill label={s.label} tone={s.tone} detail={s.detail} /> : DASH;
     },
   };
 }

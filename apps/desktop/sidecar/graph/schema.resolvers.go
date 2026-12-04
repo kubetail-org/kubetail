@@ -174,6 +174,16 @@ func (r *clusterCachedDataObjectResolver) Status(ctx context.Context, obj *clust
 	return &obj.Status, nil
 }
 
+// Label is the resolver for the label field.
+func (r *clusterCachedDataObjectStatusResolver) Label(ctx context.Context, obj *cluster.ClusterCachedDataObjectStatus) (*string, error) {
+	return optionalString(obj.Label), nil
+}
+
+// Detail is the resolver for the detail field.
+func (r *clusterCachedDataObjectStatusResolver) Detail(ctx context.Context, obj *cluster.ClusterCachedDataObjectStatus) (*string, error) {
+	return optionalString(obj.Detail), nil
+}
+
 // Events is the resolver for the events field — this kind's sync-transition
 // history. A separate beehive read, so it runs only when selected.
 func (r *clusterCachedKindResolver) Events(ctx context.Context, obj *cluster.ClusterCachedKind, category *string, limit *int) ([]*cluster.Event, error) {
@@ -1685,6 +1695,11 @@ func (r *Resolver) ClusterCachedDataObject() ClusterCachedDataObjectResolver {
 	return &clusterCachedDataObjectResolver{r}
 }
 
+// ClusterCachedDataObjectStatus returns ClusterCachedDataObjectStatusResolver implementation.
+func (r *Resolver) ClusterCachedDataObjectStatus() ClusterCachedDataObjectStatusResolver {
+	return &clusterCachedDataObjectStatusResolver{r}
+}
+
 // ClusterCachedKind returns ClusterCachedKindResolver implementation.
 func (r *Resolver) ClusterCachedKind() ClusterCachedKindResolver {
 	return &clusterCachedKindResolver{r}
@@ -1758,31 +1773,32 @@ func (r *Resolver) Subscription() SubscriptionResolver { return &subscriptionRes
 func (r *Resolver) ToolCall() ToolCallResolver { return &toolCallResolver{r} }
 
 type (
-	aWSConnectionResolver                struct{ *Resolver }
-	authStateResolver                    struct{ *Resolver }
-	chatGPTConnectionResolver            struct{ *Resolver }
-	chatMessageResolver                  struct{ *Resolver }
-	clusterResolver                      struct{ *Resolver }
-	clusterCacheResolver                 struct{ *Resolver }
-	clusterCachedDataObjectResolver      struct{ *Resolver }
-	clusterCachedKindResolver            struct{ *Resolver }
-	clusterCachedKindSpecResolver        struct{ *Resolver }
-	clusterPrincipalResolver             struct{ *Resolver }
-	envVarResolver                       struct{ *Resolver }
-	gitHubConnectionResolver             struct{ *Resolver }
-	googleConnectionResolver             struct{ *Resolver }
-	incidentResolver                     struct{ *Resolver }
-	incidentOccurrenceResolver           struct{ *Resolver }
-	incidentTriageResolver               struct{ *Resolver }
-	modelProviderCredentialStateResolver struct{ *Resolver }
-	monitorSignalResolver                struct{ *Resolver }
-	monitorTargetResolver                struct{ *Resolver }
-	monitoringTriageModelResolver        struct{ *Resolver }
-	mutationResolver                     struct{ *Resolver }
-	openRouterConnectionResolver         struct{ *Resolver }
-	permissionActionResolver             struct{ *Resolver }
-	permissionRuleResolver               struct{ *Resolver }
-	queryResolver                        struct{ *Resolver }
-	subscriptionResolver                 struct{ *Resolver }
-	toolCallResolver                     struct{ *Resolver }
+	aWSConnectionResolver                 struct{ *Resolver }
+	authStateResolver                     struct{ *Resolver }
+	chatGPTConnectionResolver             struct{ *Resolver }
+	chatMessageResolver                   struct{ *Resolver }
+	clusterResolver                       struct{ *Resolver }
+	clusterCacheResolver                  struct{ *Resolver }
+	clusterCachedDataObjectResolver       struct{ *Resolver }
+	clusterCachedDataObjectStatusResolver struct{ *Resolver }
+	clusterCachedKindResolver             struct{ *Resolver }
+	clusterCachedKindSpecResolver         struct{ *Resolver }
+	clusterPrincipalResolver              struct{ *Resolver }
+	envVarResolver                        struct{ *Resolver }
+	gitHubConnectionResolver              struct{ *Resolver }
+	googleConnectionResolver              struct{ *Resolver }
+	incidentResolver                      struct{ *Resolver }
+	incidentOccurrenceResolver            struct{ *Resolver }
+	incidentTriageResolver                struct{ *Resolver }
+	modelProviderCredentialStateResolver  struct{ *Resolver }
+	monitorSignalResolver                 struct{ *Resolver }
+	monitorTargetResolver                 struct{ *Resolver }
+	monitoringTriageModelResolver         struct{ *Resolver }
+	mutationResolver                      struct{ *Resolver }
+	openRouterConnectionResolver          struct{ *Resolver }
+	permissionActionResolver              struct{ *Resolver }
+	permissionRuleResolver                struct{ *Resolver }
+	queryResolver                         struct{ *Resolver }
+	subscriptionResolver                  struct{ *Resolver }
+	toolCallResolver                      struct{ *Resolver }
 )

@@ -166,6 +166,12 @@ type file struct {
 	// released as soon. Capacity one, sent without blocking: a burst of writes owes one
 	// sweep, not one each.
 	janitorWakeups chan struct{}
+	// recoveryWakeups asks the deadline loop to look again, capacity one like janitorWakeups;
+	// stopRecoveries retires the loop and waits for it (recoverydeadlines.go).
+	recoveryWakeups chan struct{}
+	// recoveryBatch is how many due pods one deadline transaction rereads.
+	recoveryBatch  int
+	stopRecoveries func()
 	// sizeLimitSender publishes a changed size verdict on the manager's sizeLimitHub, so a
 	// reader watches every cache through one subscription rather than binding to files as
 	// they open.
@@ -249,6 +255,9 @@ func (f *file) writeStamp(ctx context.Context, st stmts) (writeStamp, error) {
 func (f *file) notify(key string) {
 	_ = f.hub.Sender().Send(key, struct{}{})
 	f.wakeJanitor()
+	if key == busKey(corePodKind) {
+		f.wakeRecoveries()
+	}
 }
 
 // close closes the pools and ends every subscriber, which is how a clear or a
@@ -261,6 +270,9 @@ func (f *file) close() error {
 	f.inUse.Wait()
 	if f.stopJanitor != nil {
 		f.stopJanitor()
+	}
+	if f.stopRecoveries != nil {
+		f.stopRecoveries()
 	}
 	f.hub.Close()
 	return errors.Join(f.set.Close(), f.own.close(), f.closePools())
@@ -313,6 +325,8 @@ func newFile(
 		set:             set,
 		hub:             conflate.New[string, struct{}](),
 		janitorWakeups:  make(chan struct{}, 1),
+		recoveryWakeups: make(chan struct{}, 1),
+		recoveryBatch:   recoveryBatchSize,
 		sizeLimitSender: sizeLimitSender,
 		vacuumPages:     vacuumPagesPerSweep,
 		clearBatch:      clearBatchSize,

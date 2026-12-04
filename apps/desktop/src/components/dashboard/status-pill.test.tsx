@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import { StatusPill } from './status-pill';
@@ -50,5 +51,33 @@ describe('StatusPill', () => {
     expect(dot('pending')).toHaveClass('bg-amber-500');
     expect(dot('failing')).toHaveClass('bg-red-500');
     expect(dot('paused')).toHaveClass('bg-muted-foreground/50');
+  });
+
+  // A recovering pod's label says what its retry is doing; the detail names the container. The
+  // tooltip repeats the label, which the pill may cut.
+  it.each([
+    ['hover', (pill: HTMLElement) => userEvent.hover(pill)],
+    ['keyboard focus', () => userEvent.tab()],
+  ])('gives its detail on %s', async (_, reach) => {
+    render(
+      <StatusPill
+        label="Recovering · Waiting"
+        tone="pending"
+        detail="api exited with code 1. Kubernetes will retry."
+      />,
+    );
+    const pill = screen.getByText('Recovering · Waiting');
+    await reach(pill);
+    await waitFor(() =>
+      expect(document.querySelector('[data-slot=tooltip-content]')).toHaveTextContent(
+        'Recovering · Waitingapi exited with code 1. Kubernetes will retry.',
+      ),
+    );
+  });
+
+  it('is not a tab stop without a detail', async () => {
+    render(<StatusPill label="Running" tone="ok" />);
+    await userEvent.tab();
+    expect(document.body).toHaveFocus();
   });
 });

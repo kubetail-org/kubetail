@@ -229,11 +229,14 @@ type ObjectRow struct {
 	// dashboard draws them, empty for a kind with none and an object with none yet.
 	// StatusFirstSeenAt is the cache's clock at the first write that showed the verdict, and
 	// StatusClusterAt the cluster's own time on the fact the reading came from; both unix
-	// milliseconds, 0 for none.
+	// milliseconds, 0 for none. StatusLabel and StatusDetail are what the dashboard draws in
+	// the reason's place and a sentence explaining it, empty when the reason is what it draws.
 	StatusReason      string
 	StatusVerdict     string
 	StatusFirstSeenAt int64
 	StatusClusterAt   int64
+	StatusLabel       string
+	StatusDetail      string
 }
 
 // ObjectBody is an object's body with the status stored beside it. Both are one row's, so
@@ -244,6 +247,8 @@ type ObjectBody struct {
 	StatusVerdict     string
 	StatusFirstSeenAt int64
 	StatusClusterAt   int64
+	StatusLabel       string
+	StatusDetail      string
 }
 
 // ObjectBody is one object's stored body, decompressed, and its status. Separate from the row
@@ -263,7 +268,7 @@ func (s *Store) ObjectBody(ctx context.Context, uid string) (ObjectBody, bool, e
 		body   ObjectBody
 	)
 	err = f.set.Stmts().QueryRow(ctx, stmtSelectObjectBodyWithStatus, uid).Scan(&stored, &body.StatusReason, &body.StatusVerdict,
-		&body.StatusFirstSeenAt, &body.StatusClusterAt)
+		&body.StatusFirstSeenAt, &body.StatusClusterAt, &body.StatusLabel, &body.StatusDetail)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ObjectBody{}, false, nil
 	}
@@ -328,7 +333,8 @@ func scanObjects(ctx context.Context, st stmts, id stmtID, args ...any) ([]Objec
 	for rows.Next() {
 		var r ObjectRow
 		if err := rows.Scan(&r.UID, &r.APIVersion, &r.Kind, &r.Namespace, &r.Name, // coverage:ignore each column is a STRICT NOT NULL one of the type it scans into
-			&r.ResourceVersion, &r.CreatedAt, &r.WriteSeq, &r.StatusReason, &r.StatusVerdict, &r.StatusFirstSeenAt, &r.StatusClusterAt); err != nil {
+			&r.ResourceVersion, &r.CreatedAt, &r.WriteSeq, &r.StatusReason, &r.StatusVerdict, &r.StatusFirstSeenAt, &r.StatusClusterAt,
+			&r.StatusLabel, &r.StatusDetail); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
