@@ -95,6 +95,17 @@ func TestTheBundleKeepsTheSystemsRoots(t *testing.T) {
 	assert.Equal(t, c.PEM, got)
 }
 
+// WriteBundle tries each system's bundle: openSUSE's is the last, as its
+// /etc/ssl/certs holds no Debian bundle.
+func TestTheSystemBundlesNameEachSystems(t *testing.T) {
+	assert.Equal(t, []string{
+		"/etc/ssl/cert.pem",
+		"/etc/ssl/certs/ca-certificates.crt",
+		"/etc/pki/tls/certs/ca-bundle.crt",
+		"/etc/ssl/ca-bundle.pem",
+	}, SystemBundles)
+}
+
 // A system bundle that cannot be read is passed over for the next.
 func TestAnUnreadableBundleIsPassedOver(t *testing.T) {
 	c, err := NewCertificate(time.Now())

@@ -31,11 +31,12 @@ import (
 )
 
 // SystemBundles are the system's root bundles, in the order WriteBundle
-// tries them: macOS's, then Debian's, then Red Hat's.
+// tries them: macOS's, then Debian's, then Red Hat's, then openSUSE's.
 var SystemBundles = []string{
 	"/etc/ssl/cert.pem",
 	"/etc/ssl/certs/ca-certificates.crt",
 	"/etc/pki/tls/certs/ca-bundle.crt",
+	"/etc/ssl/ca-bundle.pem",
 }
 
 // Certificate is one run's TLS identity: a self-signed certificate whose one

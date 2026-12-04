@@ -97,7 +97,7 @@ filter and the per-run check both call it.
 beside the executable, never off `PATH` → [ADR: Kubetail ships its own
 bwrap](../../../docs/adr/2026-09-28-kubetail-ships-its-own-bwrap.md). Each probe runs in its own
 process group, killed whole at the bound. `Command` refuses a rule that would replace a fixed mount
-(`/tmp`, `/dev`, `/proc`). Mount order matters; see `mounter`. `/run` and `/var` are never mounted.
+(`/tmp`, `/dev`, `/proc`). Mount order matters; see `mounter`. `/run` and `/var` are never mounted whole, only the System folders in them.
 **A run with `Internet` starts under `pasta`** as the user holding no capability; the probe reads no
 route, so Kubetail started offline still offers network → [ADR: Kubetail ships its own
 pasta](../../../docs/adr/2026-10-04-kubetail-ships-its-own-pasta.md).
