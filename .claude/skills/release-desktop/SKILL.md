@@ -32,7 +32,23 @@ Tag and push a new semver release for the `desktop` component.
 
 4. **Check the manifests** — the tagged tree should name the version it releases. `version` in `apps/desktop/src-tauri/tauri.conf.json` and `apps/desktop/package.json`, `[package] version` in `apps/desktop/src-tauri/Cargo.toml`, and the `kubetail-desktop` entry of `apps/desktop/src-tauri/Cargo.lock` hold `{X.Y.Z}` without its prerelease. The build stamps the tag's version itself, so a stale manifest fails nothing, but if one differs, stop and ask the user to land a commit that sets them first.
 
-5. **Confirm with user before tagging** — present a summary:
+5. **Show the Linux packages' status** — `packages.yml` builds and installs the desktop's Linux packages on pushes to `main`, and a newer push can replace a waiting run, so HEAD's commit may have none. List the latest runs on `main`:
+
+   ```sh
+   gh run list --repo kubetail-org/kubetail --workflow packages.yml --branch main --event push --limit 5 \
+     --json databaseId,headSha,status,conclusion,url
+   ```
+
+   For the latest run, and for HEAD's commit's run if it has one and it is another, show the desktop jobs:
+
+   ```sh
+   gh run view {run id} --repo kubetail-org/kubetail --json jobs \
+     --jq '.jobs[] | select(.name | startswith("desktop / ")) | [.name, .status, .conclusion] | @tsv'
+   ```
+
+   Report each run's commit, whether it is HEAD's, and any desktop job that failed, was cancelled or is still running. If HEAD's commit has no run, say so: the user can dispatch one with `gh workflow run packages-desktop.yml --repo kubetail-org/kubetail --ref main` and wait for it. Then ask whether to continue. This step informs; the user decides.
+
+6. **Confirm with user before tagging** — present a summary:
 
    ```
    Component | Current tag      | New tag          | Reason
@@ -42,7 +58,7 @@ Tag and push a new semver release for the `desktop` component.
 
    Wait for explicit user confirmation before proceeding.
 
-6. **Tag and push**:
+7. **Tag and push**:
 
    ```sh
    git tag -s desktop/v{X.Y.Z} -m "release: desktop/v{X.Y.Z}"
@@ -51,9 +67,9 @@ Tag and push a new semver release for the `desktop` component.
 
    Confirm the push succeeded.
 
-7. **Write the notes** — `release-desktop.yml` builds, signs and notarizes every platform, then opens a draft release for the tag, a prerelease when the version has a `-`. Once it has, tell the user to run `/release-notes desktop desktop/v{X.Y.Z}`, which writes the notes to the draft.
+8. **Write the notes** — `release-desktop.yml` builds, signs and notarizes every platform, then opens a draft release for the tag, a prerelease when the version has a `-`. Once it has, tell the user to run `/release-notes desktop desktop/v{X.Y.Z}`, which writes the notes to the draft.
 
-8. **Publish** — the user publishes the draft on GitHub, and **leaves *Set as the latest release* unticked**. The repo's latest release is the CLI's: the README's download link and the CLI's packages read it. Publishing a final sends it to every installed app on macOS and Windows: `publish-desktop-updates.yml` copies its manifests to `updates.kubetail.com`. Confirm that run succeeded. A pre-release reaches no installed app.
+9. **Publish** — the user publishes the draft on GitHub, and **leaves *Set as the latest release* unticked**. The repo's latest release is the CLI's: the README's download link and the CLI's packages read it. Publishing a final sends it to every installed app on macOS and Windows: `publish-desktop-updates.yml` copies its manifests to `updates.kubetail.com`. Confirm that run succeeded. A pre-release reaches no installed app.
 
 ## Rules
 

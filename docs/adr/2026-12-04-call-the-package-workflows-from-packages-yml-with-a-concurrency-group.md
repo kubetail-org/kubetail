@@ -3,6 +3,7 @@ title: Call the package workflows from packages.yml with a concurrency group
 date: 2026-12-04
 scope: repo
 status: Accepted
+amended_by: 2026-12-04-let-the-releaser-judge-the-desktops-linux-packages-before-tagging.md
 ---
 
 # Call the package workflows from packages.yml with a concurrency group
