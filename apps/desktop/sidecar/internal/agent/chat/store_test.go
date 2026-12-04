@@ -1357,24 +1357,19 @@ func TestClusterWritesReadOldRowsTheSame(t *testing.T) {
 
 	for stored, want := range map[string]SandboxAction{
 		`{"action":{"principal":"","target":"kubernetes","accessLevel":"destructive","scope":"","accountName":"prod","service":"","operation":"delete","resource":"pods","name":"x","summary":"Delete pod web/x","dryRun":false,"confined":false,"once":false},"grantable":false,"commandRule":"","chatRule":"","write":{"method":"DELETE","path":"/api/v1/namespaces/web/pods/x","subresource":"","contentType":"","body":"","dryRun":false},"diff":"","diffCut":false,"diffError":""}`: {
-			Write: &ClusterWrite{ClusterWrite: tools.ClusterWrite{Method: "DELETE", Path: "/api/v1/namespaces/web/pods/x"}},
-			Action: &PermissionAction{Action: permissions.Action{
-				Target: permissions.Kubernetes, AccessLevel: permissions.Destructive, AccountName: "prod", Operation: "delete", Resource: "pods", Name: "x", Summary: "Delete pod web/x",
-			}},
+			Write: &ClusterWrite{Method: "DELETE", Path: "/api/v1/namespaces/web/pods/x"},
+			Action: &PermissionAction{
+				Target: permissions.Kubernetes, AccessLevel: permissions.Destructive, AccountName: "prod", Operation: "delete", Resource: "pods", Name: "x", Summary: "Delete pod web/x"},
 		},
 		`{"action":{"principal":"","target":"kubernetes","accessLevel":"write","scope":"","accountName":"prod","service":"apps","operation":"patch","resource":"deployments/scale","name":"api","summary":"Scale deployment web/api","dryRun":false,"confined":false,"once":false},"grantable":true,"commandRule":"patch deployments/scale in web","chatRule":"patch deployments/scale in web","write":{"method":"PATCH","path":"/apis/apps/v1/namespaces/web/deployments/api/scale","subresource":"scale","contentType":"application/merge-patch+json","body":"{\"spec\":{\"replicas\":3}}","dryRun":false},"diff":"-replicas: 1\n+replicas: 3\n","diffCut":false,"diffError":""}`: {
 			Write: &ClusterWrite{
-				ClusterWrite: tools.ClusterWrite{
-					Method: "PATCH", Path: "/apis/apps/v1/namespaces/web/deployments/api/scale", Subresource: "scale",
-					ContentType: "application/merge-patch+json", Body: `{"spec":{"replicas":3}}`,
-				},
+				Method: "PATCH", Path: "/apis/apps/v1/namespaces/web/deployments/api/scale", Subresource: "scale",
+				ContentType: "application/merge-patch+json", Body: `{"spec":{"replicas":3}}`,
 				Diff: "-replicas: 1\n+replicas: 3\n",
 			},
 			Action: &PermissionAction{
-				Action: permissions.Action{
-					Target: permissions.Kubernetes, AccessLevel: permissions.Write, AccountName: "prod", Service: "apps", Operation: "patch",
-					Resource: "deployments/scale", Name: "api", Summary: "Scale deployment web/api",
-				},
+				Target: permissions.Kubernetes, AccessLevel: permissions.Write, AccountName: "prod", Service: "apps", Operation: "patch",
+				Resource: "deployments/scale", Name: "api", Summary: "Scale deployment web/api",
 				Grantable: true, CommandRule: "patch deployments/scale in web", ChatRule: "patch deployments/scale in web",
 			},
 		},

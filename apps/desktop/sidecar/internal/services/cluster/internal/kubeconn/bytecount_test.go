@@ -202,7 +202,7 @@ func TestBytesOnAConnectionNobodyBuiltAreZero(t *testing.T) {
 // reach the connection, or a retired one is never collected.
 func TestARetiredConnectionIsCollected(t *testing.T) {
 	t.Parallel()
-	conn, err := NewConnection(&rest.Config{Host: "https://127.0.0.1:1", TLSClientConfig: rest.TLSClientConfig{Insecure: true}})
+	conn, err := NewConnection(&rest.Config{Host: "https://127.0.0.1:1", Insecure: true})
 	require.NoError(t, err)
 	collected := make(chan struct{})
 	runtime.AddCleanup(conn, func(ch chan struct{}) { close(ch) }, collected)

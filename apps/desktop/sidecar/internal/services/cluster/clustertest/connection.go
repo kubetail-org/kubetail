@@ -29,7 +29,7 @@ import (
 // httptest TLS server needs.
 func Connection(t testing.TB, host string) *cluster.Connection {
 	t.Helper()
-	conn, err := kubeconn.NewConnection(&rest.Config{Host: host, TLSClientConfig: rest.TLSClientConfig{Insecure: true}})
+	conn, err := kubeconn.NewConnection(&rest.Config{Host: host, Insecure: true})
 	require.NoError(t, err)
 	return conn
 }

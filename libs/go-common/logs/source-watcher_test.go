@@ -63,17 +63,13 @@ func TestNewSourceWatcherWithAllowedNamespaces(t *testing.T) {
 func TestMultipleContainers(t *testing.T) {
 	// Mock data
 	mockNode := &corev1.Node{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: "node1",
-		},
+		Name: "node1",
 	}
 
 	mockPod := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "pod1",
-			Namespace: "default",
-			UID:       "pod1-uid",
-		},
+		Name:      "pod1",
+		Namespace: "default",
+		UID:       "pod1-uid",
 		Spec: corev1.PodSpec{
 			NodeName: "node1",
 		},
@@ -165,17 +161,13 @@ func TestMultipleContainers(t *testing.T) {
 func TestHandleWorkloadAdd(t *testing.T) {
 	// Mock data
 	mockNode := &corev1.Node{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: "node1",
-		},
+		Name: "node1",
 	}
 
 	mockPod := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "pod1",
-			Namespace: "default",
-			UID:       "pod1-uid",
-		},
+		Name:      "pod1",
+		Namespace: "default",
+		UID:       "pod1-uid",
 		Spec: corev1.PodSpec{
 			NodeName: "node1",
 		},
@@ -190,11 +182,9 @@ func TestHandleWorkloadAdd(t *testing.T) {
 	}
 
 	mockPodWithoutContainer := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "pod1",
-			Namespace: "default",
-			UID:       "pod1-uid",
-		},
+		Name:      "pod1",
+		Namespace: "default",
+		UID:       "pod1-uid",
 	}
 
 	mockSource := LogSource{
@@ -274,17 +264,13 @@ func TestHandleWorkloadAdd(t *testing.T) {
 func TestHandleWorkloadDelete(t *testing.T) {
 	// Mock data
 	mockNode := &corev1.Node{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: "node1",
-		},
+		Name: "node1",
 	}
 
 	mockPod := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "pod1",
-			Namespace: "default",
-			UID:       "pod1-uid",
-		},
+		Name:      "pod1",
+		Namespace: "default",
+		UID:       "pod1-uid",
 		Spec: corev1.PodSpec{
 			NodeName: "node1",
 		},
@@ -299,11 +285,9 @@ func TestHandleWorkloadDelete(t *testing.T) {
 	}
 
 	mockDeployment := &appsv1.Deployment{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "deploy1",
-			Namespace: "default",
-			UID:       "deploy1-uid",
-		},
+		Name:      "deploy1",
+		Namespace: "default",
+		UID:       "deploy1-uid",
 	}
 
 	mockSource := LogSource{
@@ -551,13 +535,11 @@ func TestWorkloadIndexAdd(t *testing.T) {
 
 	t.Run("Add Pod", func(t *testing.T) {
 		pod := &corev1.Pod{
-			ObjectMeta: metav1.ObjectMeta{
-				UID:       "pod1-uid",
-				Name:      "pod1",
-				Namespace: "ns1",
-				OwnerReferences: []metav1.OwnerReference{
-					{UID: "owner1-uid"},
-				},
+			UID:       "pod1-uid",
+			Name:      "pod1",
+			Namespace: "ns1",
+			OwnerReferences: []metav1.OwnerReference{
+				{UID: "owner1-uid"},
 			},
 		}
 
@@ -591,24 +573,20 @@ func TestWorkloadIndexRemove(t *testing.T) {
 
 	t.Run("Remove pod", func(t *testing.T) {
 		pod1 := &corev1.Pod{
-			ObjectMeta: metav1.ObjectMeta{
-				UID:       "pod1-uid",
-				Name:      "pod1",
-				Namespace: "ns1",
-				OwnerReferences: []metav1.OwnerReference{
-					{UID: "owner1-uid"},
-				},
+			UID:       "pod1-uid",
+			Name:      "pod1",
+			Namespace: "ns1",
+			OwnerReferences: []metav1.OwnerReference{
+				{UID: "owner1-uid"},
 			},
 		}
 
 		pod2 := &corev1.Pod{
-			ObjectMeta: metav1.ObjectMeta{
-				UID:       "pod2-uid",
-				Name:      "pod2",
-				Namespace: "ns1",
-				OwnerReferences: []metav1.OwnerReference{
-					{UID: "owner1-uid"},
-				},
+			UID:       "pod2-uid",
+			Name:      "pod2",
+			Namespace: "ns1",
+			OwnerReferences: []metav1.OwnerReference{
+				{UID: "owner1-uid"},
 			},
 		}
 
@@ -655,13 +633,11 @@ func TestWorkloadIndexUpdate(t *testing.T) {
 	t.Run("Update pod", func(t *testing.T) {
 		// Add data
 		oldPod := &corev1.Pod{
-			ObjectMeta: metav1.ObjectMeta{
-				UID:       "pod1-uid",
-				Name:      "pod1",
-				Namespace: "ns1",
-				OwnerReferences: []metav1.OwnerReference{
-					{UID: "owner1-uid"},
-				},
+			UID:       "pod1-uid",
+			Name:      "pod1",
+			Namespace: "ns1",
+			OwnerReferences: []metav1.OwnerReference{
+				{UID: "owner1-uid"},
 			},
 		}
 
@@ -670,14 +646,12 @@ func TestWorkloadIndexUpdate(t *testing.T) {
 
 		// Update data
 		newPod := &corev1.Pod{
-			ObjectMeta: metav1.ObjectMeta{
-				UID:               "pod1-uid",
-				Name:              "pod1",
-				Namespace:         "ns1",
-				DeletionTimestamp: &metav1.Time{Time: time.Now()},
-				OwnerReferences: []metav1.OwnerReference{
-					{UID: "owner1-uid"},
-				},
+			UID:               "pod1-uid",
+			Name:              "pod1",
+			Namespace:         "ns1",
+			DeletionTimestamp: &metav1.Time{Time: time.Now()},
+			OwnerReferences: []metav1.OwnerReference{
+				{UID: "owner1-uid"},
 			},
 		}
 
@@ -702,20 +676,16 @@ func TestWorkloadIndexGetWorkloads(t *testing.T) {
 
 	// Add data
 	err := wi.Add(&corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{
-			UID:       "pod1-uid",
-			Name:      "pod1",
-			Namespace: "ns1",
-		},
+		UID:       "pod1-uid",
+		Name:      "pod1",
+		Namespace: "ns1",
 	})
 	require.NoError(t, err)
 
 	err = wi.Add(&corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{
-			UID:       "pod2-uid",
-			Name:      "pod2",
-			Namespace: "ns1",
-		},
+		UID:       "pod2-uid",
+		Name:      "pod2",
+		Namespace: "ns1",
 	})
 	require.NoError(t, err)
 
@@ -769,38 +739,32 @@ func TestWorkloadIndexGetPodsOwnedByWorkload(t *testing.T) {
 
 	// Add pods
 	err := wi.Add(&corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{
-			UID:       "pod1-uid",
-			Name:      "pod1",
-			Namespace: "ns1",
-			OwnerReferences: []metav1.OwnerReference{
-				{UID: "rs1-uid"},
-			},
+		UID:       "pod1-uid",
+		Name:      "pod1",
+		Namespace: "ns1",
+		OwnerReferences: []metav1.OwnerReference{
+			{UID: "rs1-uid"},
 		},
 	})
 	require.NoError(t, err)
 
 	err = wi.Add(&corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{
-			UID:       "pod2-uid",
-			Name:      "pod2",
-			Namespace: "ns1",
-			OwnerReferences: []metav1.OwnerReference{
-				{UID: "rs1-uid"},
-			},
+		UID:       "pod2-uid",
+		Name:      "pod2",
+		Namespace: "ns1",
+		OwnerReferences: []metav1.OwnerReference{
+			{UID: "rs1-uid"},
 		},
 	})
 	require.NoError(t, err)
 
 	// Add replicaset
 	err = wi.Add(&appsv1.ReplicaSet{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "rs1",
-			UID:       "rs1-uid",
-			Namespace: "ns1",
-			OwnerReferences: []metav1.OwnerReference{
-				{UID: "deploy1-uid"},
-			},
+		Name:      "rs1",
+		UID:       "rs1-uid",
+		Namespace: "ns1",
+		OwnerReferences: []metav1.OwnerReference{
+			{UID: "deploy1-uid"},
 		},
 	})
 	require.NoError(t, err)
@@ -868,23 +832,17 @@ func TestWorkloadIndexGenerateDataKey(t *testing.T) {
 func TestUpdateSourcesWithNodeFilter(t *testing.T) {
 	// Mock data
 	mockNode1 := &corev1.Node{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: "node1",
-		},
+		Name: "node1",
 	}
 
 	mockNode2 := &corev1.Node{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: "node2",
-		},
+		Name: "node2",
 	}
 
 	mockPod1 := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "pod1",
-			Namespace: "default",
-			UID:       "pod1-uid",
-		},
+		Name:      "pod1",
+		Namespace: "default",
+		UID:       "pod1-uid",
 		Spec: corev1.PodSpec{
 			NodeName: "node1",
 		},
@@ -899,11 +857,9 @@ func TestUpdateSourcesWithNodeFilter(t *testing.T) {
 	}
 
 	mockPod2 := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "pod2",
-			Namespace: "default",
-			UID:       "pod2-uid",
-		},
+		Name:      "pod2",
+		Namespace: "default",
+		UID:       "pod2-uid",
 		Spec: corev1.PodSpec{
 			NodeName: "node2",
 		},

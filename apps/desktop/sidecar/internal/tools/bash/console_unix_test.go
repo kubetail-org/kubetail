@@ -72,7 +72,7 @@ func TestAConsoleCommandRunsInTheSandbox(t *testing.T) {
 
 	end, frames := consoleEnd(t, tl, ConsoleRequest{Command: "echo out; echo err >&2; exit 3"})
 
-	assert.Equal(t, ConsoleRun{ConsoleRequest: ConsoleRequest{Command: "echo out; echo err >&2; exit 3"}, Number: 1, Running: true}, frames[0])
+	assert.Equal(t, ConsoleRun{Command: "echo out; echo err >&2; exit 3", Number: 1, Running: true}, frames[0])
 	assert.Equal(t, "out\nerr\n", end.Output)
 	require.NotNil(t, end.ExitCode)
 	assert.Equal(t, 3, *end.ExitCode)

@@ -165,10 +165,8 @@ func TestATailStartsFromAPageCursor(t *testing.T) {
 	entry := lineAt(web1Key(), 4*time.Second, 0)
 	page := pageCursor{
 		Scope: webScope, newer: true,
-		resolvedWindow: resolvedWindow{
-			Window:     Window{Since: moment(time.Second), Until: moment(time.Minute), After: Padding{Lines: 5}},
-			ResolvedAt: now, Start: logline.MomentAt(at(time.Second)),
-		},
+		Since: moment(time.Second), Until: moment(time.Minute), After: Padding{Lines: 5},
+		ResolvedAt: now, Start: logline.MomentAt(at(time.Second)),
 		seen:  map[logline.ContainerName]logline.RunPlace{entry.ContainerName: entry.RunPlace},
 		after: 2,
 	}
@@ -209,7 +207,7 @@ func web1Key() logline.StreamKey {
 // A tail's start that does not go together is refused before it opens.
 func TestATailsStartIsChecked(t *testing.T) {
 	t.Parallel()
-	page := pageCursor{Scope: webScope, newer: true, resolvedWindow: resolvedWindow{ResolvedAt: at(time.Hour)}}
+	page := pageCursor{Scope: webScope, newer: true, ResolvedAt: at(time.Hour)}
 	next := encodePageCursor(page)
 	page.newer = false
 	prev := encodePageCursor(page)
@@ -381,7 +379,7 @@ func TestATailFromAPagesFollow(t *testing.T) {
 	s := newLogServer()
 	s.Add("prod/web-1/app", logstest.Stamped(time.Second, "a1"))
 	svc, _ := serviceOver(t, webMirror(t), s)
-	page := fetch(t, svc, FetchRequest{Scope: webScope, Window: Window{Since: moment(0)}, PageFrom: PageFromFirst})
+	page := fetch(t, svc, FetchRequest{Scope: webScope, Since: moment(0), PageFrom: PageFromFirst})
 	require.Equal(t, []string{"a1"}, messages(page.Records))
 	s.Add("prod/web-1/app", logstest.Stamped(2*time.Second, "a2"))
 	s.Add("prod/web-2/app", logstest.Stamped(500*time.Millisecond, "b0"))
@@ -401,7 +399,7 @@ func TestATailIgnoresItsCursorsEnd(t *testing.T) {
 		return func(*Service) *string {
 			return encoded(pageCursor{
 				Scope: web1Scope, newer: true, after: after,
-				resolvedWindow: resolvedWindow{Window: w, ResolvedAt: at(time.Hour), Start: logline.MomentAt(at(0))},
+				Window: w, ResolvedAt: at(time.Hour), Start: logline.MomentAt(at(0)),
 			})
 		}
 	}
@@ -436,7 +434,7 @@ func TestATailEchoesItsRequest(t *testing.T) {
 	s := newLogServer()
 	s.Add("prod/web-1/app", logstest.Stamped(0, "0"), logstest.Stamped(time.Second, "1"))
 	svc, _ := serviceOver(t, webMirror(t), s)
-	page := fetch(t, svc, FetchRequest{Scope: web1Scope, Window: Window{Since: moment(0)}, PageFrom: PageFromFirst, PageSize: 1})
+	page := fetch(t, svc, FetchRequest{Scope: web1Scope, Since: moment(0), PageFrom: PageFromFirst, PageSize: 1})
 	require.NotNil(t, page.Page.Next)
 	svc.now = func() time.Time { return at(2 * time.Hour) }
 
@@ -2276,7 +2274,7 @@ func TestATailKeepsAHoleItCrossesForItsNextLine(t *testing.T) {
 	var served []string
 	for i := range tailBatch + 100 {
 		d := 5*time.Second + time.Duration(i)*time.Millisecond
-		quiet = append(quiet, logstore.Line{Pos: logstore.Pos{TS: at(d).UnixNano()}, Message: "y"})
+		quiet = append(quiet, logstore.Line{TS: at(d).UnixNano(), Message: "y"})
 		served = append(served, logstest.Stamped(d, "y"))
 	}
 	s.Add("prod/web-1/app", served...)
@@ -2407,7 +2405,7 @@ func TestATailReadsTheInstancesOnlyTheFileHolds(t *testing.T) {
 	svc, _ := serviceOver(t, f, s)
 	ranBefore(t, svc, f, s, [][]logstore.Fill{whole(fileLines(0, time.Second, 2*time.Second, 3*time.Second))},
 		logstest.Stamped(10*time.Second, "10"), logstest.Stamped(11*time.Second, "11"))
-	page := fetch(t, svc, FetchRequest{Scope: podView("web-1"), Window: Window{Since: moment(0)}, PageFrom: PageFromFirst, PageSize: 2})
+	page := fetch(t, svc, FetchRequest{Scope: podView("web-1"), Since: moment(0), PageFrom: PageFromFirst, PageSize: 2})
 	require.Equal(t, []string{"0", "1"}, messages(page.Records))
 	poll := goOn(t, svc, page.Page.Next, 10)
 
@@ -2436,7 +2434,7 @@ func TestATailReadsEveryEarlierInstanceFromItsStart(t *testing.T) {
 		}
 	}
 	untilOne := func(svc *Service) TailRequest {
-		page := fetch(t, svc, FetchRequest{Scope: podView("web-1"), Window: Window{Since: moment(0), Until: moment(time.Second)}, PageFrom: PageFromFirst, PageSize: 1})
+		page := fetch(t, svc, FetchRequest{Scope: podView("web-1"), Since: moment(0), Until: moment(time.Second), PageFrom: PageFromFirst, PageSize: 1})
 		return TailRequest{Cursor: page.Page.Next}
 	}
 	threeLines := [][]logstore.Fill{whole(fileLines(0, time.Second, 2*time.Second))}
@@ -2541,7 +2539,7 @@ func TestATailFromACursorWaitsForAStartingContainer(t *testing.T) {
 	s := newLogServer()
 	f := newMirror(t, waiting(pod("boot", "uid-boot", "node-a", nil, container{name: "app"})))
 	svc, _ := serviceOver(t, f, s)
-	page := fetch(t, svc, FetchRequest{Scope: podView("boot"), Window: Window{Since: moment(0)}, PageFrom: PageFromFirst})
+	page := fetch(t, svc, FetchRequest{Scope: podView("boot"), Since: moment(0), PageFrom: PageFromFirst})
 
 	stream := startTail(t, t.Context(), svc, TailRequest{Cursor: page.Page.Follow})
 	closeSnapshot(t, f, f.pods)

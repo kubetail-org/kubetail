@@ -493,7 +493,7 @@ func (e serverTool) Run(_ context.Context, rt tools.Runtime, _ json.RawMessage) 
 func TestAReadRefusedForItsServerEndsTheRun(t *testing.T) {
 	t.Parallel()
 
-	moved := serverTool{testTool: testTool{name: "moved"}, asked: make(chan string, 1)}
+	moved := serverTool{name: "moved", asked: make(chan string, 1)}
 	s := startMonitorService(t, "card-7", moved)
 	fakeOf(s).SetToolCalls(llm.StagedCall("moved", `{}`))
 

@@ -35,7 +35,7 @@ func TestALineCursorRoundTrips(t *testing.T) {
 	t.Parallel()
 	line := lineAt(StreamKey{Namespace: "prod", Pod: "web-1", Container: "app"}, 1500*time.Millisecond, 3)
 	moment := MomentAt(at(1500 * time.Millisecond))
-	own := Cursor{ContainerName: line.ContainerName, RunPlace: RunPlace{Timestamp: line.Timestamp}}
+	own := Cursor{ContainerName: line.ContainerName, Timestamp: line.Timestamp}
 	for _, c := range []Cursor{line, moment, own} {
 		back, err := Decode(Encode(c))
 		require.NoError(t, err)

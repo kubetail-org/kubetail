@@ -1303,10 +1303,10 @@ func TestResolverErrorsReachTheCaller(t *testing.T) {
 	ctx := context.Background()
 	cl := &cluster.Cluster{ID: "1"}
 	cache := &cluster.ClusterCache{
-		RecordMeta: cluster.RecordMeta{ID: 101},
-		ClusterID:  "1",
+		ID:        101,
+		ClusterID: "1",
 	}
-	kind := &cluster.ClusterCachedKind{RecordMeta: cluster.RecordMeta{ID: 301}}
+	kind := &cluster.ClusterCachedKind{ID: 301}
 	id := cluster.ClusterID("1")
 	objID := cluster.ObjectID(1)
 
@@ -1547,10 +1547,8 @@ func newChatServerOn(t *testing.T, state sandbox.State, svc *settings.Service) (
 type openedView struct{ *logsview.Tool }
 
 var viewOpened = tools.LogsViewAction{
-	LogsScopeInput: tools.LogsScopeInput{
-		Sources: []tools.LogsViewSource{{Namespace: "prod", Kind: tools.LogsSourceDeployment, Name: "webapp", Containers: []string{}}},
-		Filters: []tools.LogsViewFilter{},
-	},
+	Sources:    []tools.LogsViewSource{{Namespace: "prod", Kind: tools.LogsSourceDeployment, Name: "webapp", Containers: []string{}}},
+	Filters:    []tools.LogsViewFilter{},
 	Anchor:     tools.LogsViewAnchor{Kind: tools.LogsAnchorTail},
 	PinToEnd:   true,
 	ResolvedAt: time.Date(2026, 10, 8, 14, 4, 0, 0, time.UTC),
@@ -3133,7 +3131,7 @@ func TestARulesLineFailsWithItsClustersRead(t *testing.T) {
 // An action's principal is null for a stored action that names none.
 func TestAnActionsPrincipalIsNullWhenItNamesNone(t *testing.T) {
 	actions := (&graph.Resolver{}).PermissionAction()
-	got, err := actions.Principal(t.Context(), &chat.PermissionAction{Action: permissions.Action{Principal: permissions.Subagent}})
+	got, err := actions.Principal(t.Context(), &chat.PermissionAction{Principal: permissions.Subagent})
 	require.NoError(t, err)
 	require.NotNil(t, got)
 	assert.Equal(t, permissions.Subagent, *got)
@@ -3574,7 +3572,7 @@ func TestLogsFetchAnswersAFirstPage(t *testing.T) {
 
 	require.Empty(t, errs)
 	assert.Equal(t, logs.FetchRequest{
-		Scope: scope, Window: logs.Window{Since: &stamp, Before: logs.Padding{Lines: 10}, After: logs.Padding{Span: 5 * time.Minute}},
+		Scope: scope, Since: &stamp, Before: logs.Padding{Lines: 10}, After: logs.Padding{Span: 5 * time.Minute},
 		PageFrom: logs.PageFromFirst,
 	}, fake.fetched)
 	page := data["logsFetch"].(map[string]any)
@@ -5108,7 +5106,7 @@ func TestSandboxConsoleStateWatchSendsTheLastCommand(t *testing.T) {
 	assert.Equal(t, map[string]any{"run": nil}, consoleFrame(t, events))
 
 	tx := console.hub.Sender()
-	tx.Send(&bash.ConsoleRun{ConsoleRequest: bash.ConsoleRequest{Command: "ls ~"}, Number: 1, Running: true, Output: "a"}) //nolint:errcheck // Send never blocks
+	tx.Send(&bash.ConsoleRun{Command: "ls ~", Number: 1, Running: true, Output: "a"}) //nolint:errcheck // Send never blocks
 	assert.Equal(t, map[string]any{"run": map[string]any{
 		"number": float64(1), "command": "ls ~", "clusterID": nil, "network": false, "running": true,
 		"output": "a", "discarded": float64(0), "exitCode": nil, "notice": nil, "durationMs": float64(0),
@@ -5116,8 +5114,8 @@ func TestSandboxConsoleStateWatchSendsTheLastCommand(t *testing.T) {
 
 	code := 130
 	tx.Send(&bash.ConsoleRun{ //nolint:errcheck // Send never blocks
-		ConsoleRequest: bash.ConsoleRequest{Command: "kubectl get ns", ClusterID: "7", Network: true},
-		Number:         2, Output: "b", Discarded: 9, ExitCode: &code, Notice: "Command cancelled (exit code 130)",
+		Command: "kubectl get ns", ClusterID: "7", Network: true,
+		Number: 2, Output: "b", Discarded: 9, ExitCode: &code, Notice: "Command cancelled (exit code 130)",
 		Duration: 1500 * time.Millisecond,
 	})
 	assert.Equal(t, map[string]any{"run": map[string]any{

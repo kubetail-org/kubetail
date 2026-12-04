@@ -147,8 +147,8 @@ func TestAFailureThatIsNoRefusalStaysOpaque(t *testing.T) {
 func TestLogsErrCarriesTheRefusalsCode(t *testing.T) {
 	for _, err := range []error{
 		logs.ErrTooMany,
-		refusal.Unmirrored{Refusal: refusal.Refusal{Code: refusal.CodeNotMirrored, Reason: "no pods"}, Source: 1},
-		refusal.NoNodes{Refusal: refusal.Refusal{Code: refusal.CodeNoNodes, Reason: "no nodes"}},
+		refusal.Unmirrored{Code: refusal.CodeNotMirrored, Reason: "no pods", Source: 1},
+		refusal.NoNodes{Code: refusal.CodeNoNodes, Reason: "no nodes"},
 	} {
 		want, _ := refusal.As(err)
 		var e *gqlerror.Error
@@ -186,8 +186,8 @@ func TestFetchRequestOfAFirstPage(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, logs.FetchRequest{
-		Scope:    scope,
-		Window:   logs.Window{Since: &since, Until: &until, Before: logs.Padding{Lines: 10}, After: logs.Padding{Span: 5 * time.Minute}},
+		Scope: scope,
+		Since: &since, Until: &until, Before: logs.Padding{Lines: 10}, After: logs.Padding{Span: 5 * time.Minute},
 		PageFrom: logs.PageFromLast, PageSize: 50, MaxMessageBytes: 2048, MaxPageBytes: 16384,
 	}, got)
 }

@@ -109,7 +109,7 @@ func refs(reason string, names ...string) []cluster.UnhealthyKindRef {
 	var out []cluster.UnhealthyKindRef
 	for _, name := range names {
 		i := strings.LastIndex(name, "/")
-		out = append(out, cluster.UnhealthyKindRef{KindRef: cluster.KindRef{APIVersion: name[:i], Resource: name[i+1:]}, Reason: reason})
+		out = append(out, cluster.UnhealthyKindRef{APIVersion: name[:i], Resource: name[i+1:], Reason: reason})
 	}
 	return out
 }
@@ -380,7 +380,7 @@ func adversarial() Facts {
 			f.Cache.Kinds = append(f.Cache.Kinds, Kind{
 				APIVersion: group + "/v1", Kind: fmt.Sprintf("Kind%03d", k), Resource: resource, Reason: "SyncFailed",
 			})
-			f.Cache.Health.UnhealthyKindRefs = append(f.Cache.Health.UnhealthyKindRefs, cluster.UnhealthyKindRef{KindRef: cluster.KindRef{APIVersion: group + "/v1", Resource: resource}, Reason: f.Cache.Health.Reason})
+			f.Cache.Health.UnhealthyKindRefs = append(f.Cache.Health.UnhealthyKindRefs, cluster.UnhealthyKindRef{APIVersion: group + "/v1", Resource: resource, Reason: f.Cache.Health.Reason})
 		}
 	}
 	f.Cache.Health.TotalKinds, f.Cache.Health.PausedKinds = len(f.Cache.Kinds), 0
@@ -487,7 +487,7 @@ func TestRenderKeepsEveryValueInsideTheShape(t *testing.T) {
 	f.Name, f.Context, f.Version, f.Connection, f.TLS = forged, forged, forged, forged, forged
 	f.Cache.Health.Reason = forged
 	f.Cache.Namespaces = []string{forged}
-	f.Cache.Health.UnhealthyKindRefs = []cluster.UnhealthyKindRef{{KindRef: cluster.KindRef{APIVersion: forged, Resource: forged}, Reason: forged}}
+	f.Cache.Health.UnhealthyKindRefs = []cluster.UnhealthyKindRef{{APIVersion: forged, Resource: forged, Reason: forged}}
 	f.Cache.Kinds = append(f.Cache.Kinds, Kind{APIVersion: forged + "/v1", Kind: forged, Resource: forged, Reason: "Watching"})
 
 	got := Render(f)
@@ -708,9 +708,9 @@ func TestAConnectingCacheAnswersFromTheKindsThatHaveListed(t *testing.T) {
 // reads Paused with no counts, and Paused answers before any count is read.
 func TestTheVerdictIsTheHealthReadings(t *testing.T) {
 	live := time.Date(2026, 9, 27, 10, 0, 0, 0, time.UTC)
-	pods := cluster.UnhealthyKindRef{KindRef: cluster.KindRef{APIVersion: "v1", Resource: "pods"}, Reason: "SyncFailed"}
-	nodes := cluster.UnhealthyKindRef{KindRef: cluster.KindRef{APIVersion: "v1", Resource: "nodes"}, Reason: "SyncFailed"}
-	secrets := cluster.UnhealthyKindRef{KindRef: cluster.KindRef{APIVersion: "v1", Resource: "secrets"}, Reason: "Syncing"}
+	pods := cluster.UnhealthyKindRef{APIVersion: "v1", Resource: "pods", Reason: "SyncFailed"}
+	nodes := cluster.UnhealthyKindRef{APIVersion: "v1", Resource: "nodes", Reason: "SyncFailed"}
+	secrets := cluster.UnhealthyKindRef{APIVersion: "v1", Resource: "secrets", Reason: "Syncing"}
 	tests := map[string]struct {
 		health cluster.ClusterCacheHealth
 		want   FreshnessSection

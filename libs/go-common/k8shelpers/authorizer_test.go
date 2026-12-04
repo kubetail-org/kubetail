@@ -26,7 +26,6 @@ import (
 	"github.com/stretchr/testify/mock"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/kubernetes"
@@ -68,7 +67,7 @@ func TestDesktopAuthorizer_IsAllowedInformer_Success(t *testing.T) {
 
 		// Fabricate a positive response so the helper returns true
 		return true, &authorizationv1.SelfSubjectAccessReview{
-			ObjectMeta: metav1.ObjectMeta{Name: "ssar-response"},
+			Name: "ssar-response",
 			Status: authorizationv1.SubjectAccessReviewStatus{
 				Allowed: true,
 			},
@@ -106,7 +105,7 @@ func TestDesktopAuthorizer_IsAllowedInformer_ListPermissionDenied(t *testing.T) 
 		// Reject list request
 		if obj.Spec.ResourceAttributes.Verb == "list" {
 			resp = &authorizationv1.SelfSubjectAccessReview{
-				ObjectMeta: metav1.ObjectMeta{Name: "ssar-response"},
+				Name: "ssar-response",
 				Spec: authorizationv1.SelfSubjectAccessReviewSpec{
 					ResourceAttributes: &authorizationv1.ResourceAttributes{
 						Namespace: setNamespace,
@@ -121,7 +120,7 @@ func TestDesktopAuthorizer_IsAllowedInformer_ListPermissionDenied(t *testing.T) 
 			}
 		} else {
 			resp = &authorizationv1.SelfSubjectAccessReview{
-				ObjectMeta: metav1.ObjectMeta{Name: "ssar-response"},
+				Name: "ssar-response",
 				Status: authorizationv1.SubjectAccessReviewStatus{
 					Allowed: true,
 				},
@@ -156,7 +155,7 @@ func TestDesktopAuthorizer_IsAllowedInformer_WatchPermissionDenied(t *testing.T)
 		// Reject watch request
 		if obj.Spec.ResourceAttributes.Verb == "watch" {
 			resp = &authorizationv1.SelfSubjectAccessReview{
-				ObjectMeta: metav1.ObjectMeta{Name: "ssar-response"},
+				Name: "ssar-response",
 				Spec: authorizationv1.SelfSubjectAccessReviewSpec{
 					ResourceAttributes: &authorizationv1.ResourceAttributes{
 						Namespace: setNamespace,
@@ -171,7 +170,7 @@ func TestDesktopAuthorizer_IsAllowedInformer_WatchPermissionDenied(t *testing.T)
 			}
 		} else {
 			resp = &authorizationv1.SelfSubjectAccessReview{
-				ObjectMeta: metav1.ObjectMeta{Name: "ssar-response"},
+				Name: "ssar-response",
 				Status: authorizationv1.SubjectAccessReviewStatus{
 					Allowed: true,
 				},
@@ -207,7 +206,7 @@ func TestDesktopAuthorizer_IsAllowedInformer_Error(t *testing.T) {
 		}
 
 		resp := &authorizationv1.SelfSubjectAccessReview{
-			ObjectMeta: metav1.ObjectMeta{Name: "ssar-response"},
+			Name: "ssar-response",
 			Status: authorizationv1.SubjectAccessReviewStatus{
 				Allowed: true,
 			},
@@ -247,7 +246,7 @@ func TestDesktopAuthorizer_IsAllowedInformer_CacheExpiry(t *testing.T) {
 
 		// Fabricate a positive response so the helper returns true
 		return true, &authorizationv1.SelfSubjectAccessReview{
-			ObjectMeta: metav1.ObjectMeta{Name: "ssar-response"},
+			Name: "ssar-response",
 			Status: authorizationv1.SubjectAccessReviewStatus{
 				Allowed: true,
 			},
@@ -379,7 +378,7 @@ func TestInClusterAuthorizer_IsAllowedInformer_ListPermissionDenied(t *testing.T
 		// Reject list request
 		if obj.Spec.ResourceAttributes.Verb == "list" {
 			resp = &authorizationv1.SelfSubjectAccessReview{
-				ObjectMeta: metav1.ObjectMeta{Name: "ssar-response"},
+				Name: "ssar-response",
 				Spec: authorizationv1.SelfSubjectAccessReviewSpec{
 					ResourceAttributes: &authorizationv1.ResourceAttributes{
 						Namespace: setNamespace,
@@ -394,7 +393,7 @@ func TestInClusterAuthorizer_IsAllowedInformer_ListPermissionDenied(t *testing.T
 			}
 		} else {
 			resp = &authorizationv1.SelfSubjectAccessReview{
-				ObjectMeta: metav1.ObjectMeta{Name: "ssar-response"},
+				Name: "ssar-response",
 				Status: authorizationv1.SubjectAccessReviewStatus{
 					Allowed: true,
 				},
@@ -443,7 +442,7 @@ func TestInClusterAuthorizer_IsAllowedInformer_WatchPermissionDenied(t *testing.
 		// Reject watch request
 		if obj.Spec.ResourceAttributes.Verb == "watch" {
 			resp = &authorizationv1.SelfSubjectAccessReview{
-				ObjectMeta: metav1.ObjectMeta{Name: "ssar-response"},
+				Name: "ssar-response",
 				Spec: authorizationv1.SelfSubjectAccessReviewSpec{
 					ResourceAttributes: &authorizationv1.ResourceAttributes{
 						Namespace: setNamespace,
@@ -458,7 +457,7 @@ func TestInClusterAuthorizer_IsAllowedInformer_WatchPermissionDenied(t *testing.
 			}
 		} else {
 			resp = &authorizationv1.SelfSubjectAccessReview{
-				ObjectMeta: metav1.ObjectMeta{Name: "ssar-response"},
+				Name: "ssar-response",
 				Status: authorizationv1.SubjectAccessReviewStatus{
 					Allowed: true,
 				},
@@ -508,7 +507,7 @@ func TestInClusterAuthorizer_IsAllowedInformer_Error(t *testing.T) {
 		}
 
 		resp := &authorizationv1.SelfSubjectAccessReview{
-			ObjectMeta: metav1.ObjectMeta{Name: "ssar-response"},
+			Name: "ssar-response",
 			Status: authorizationv1.SubjectAccessReviewStatus{
 				Allowed: true,
 			},
@@ -562,7 +561,7 @@ func TestInClusterAuthorizer_IsAllowedInformer_CacheExpiry(t *testing.T) {
 
 		// Fabricate a positive response so the helper returns true
 		return true, &authorizationv1.SelfSubjectAccessReview{
-			ObjectMeta: metav1.ObjectMeta{Name: "ssar-response"},
+			Name: "ssar-response",
 			Status: authorizationv1.SubjectAccessReviewStatus{
 				Allowed: true,
 			},
@@ -752,7 +751,7 @@ func TestInClusterAuthorizer_IsAllowedInformer_Success(t *testing.T) {
 
 		// Fabricate a positive response so the helper returns true
 		return true, &authorizationv1.SelfSubjectAccessReview{
-			ObjectMeta: metav1.ObjectMeta{Name: "ssar-response"},
+			Name: "ssar-response",
 			Status: authorizationv1.SubjectAccessReviewStatus{
 				Allowed: true,
 			},

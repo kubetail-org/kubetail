@@ -164,16 +164,16 @@ func newFakeClusterService(fixtures []clusterFixture) *fakeClusterService {
 		// Give each fixture one cache whose ServerUID matches the cluster's
 		// identity (the client's active-cache rule).
 		f.caches = append(f.caches, cluster.ClusterCache{
-			RecordMeta: cluster.RecordMeta{ID: fixtureCacheID(id), Conditions: fx.cacheConds},
-			ClusterID:  id,
-			Spec:       cluster.ClusterCacheSpec{ServerUID: "uid-" + string(id), ClusterID: id},
+			ID: fixtureCacheID(id), Conditions: fx.cacheConds,
+			ClusterID: id,
+			Spec:      cluster.ClusterCacheSpec{ServerUID: "uid-" + string(id), ClusterID: id},
 		})
 		// Each cache gets one per-kind sync record, so the cache-scoped watch has
 		// something to scope. Deliberately one per cache so a leak across caches is
 		// visible as an extra frame.
 		f.cachedKinds = append(f.cachedKinds, cluster.ClusterCachedKind{
-			RecordMeta: cluster.RecordMeta{ID: fixtureKindID(id), Conditions: fx.syncConds},
-			Owner:      cluster.ObjectRef{ID: fixtureCacheID(id), Kind: "ClusterCache"},
+			ID: fixtureKindID(id), Conditions: fx.syncConds,
+			Owner: cluster.ObjectRef{ID: fixtureCacheID(id), Kind: "ClusterCache"},
 			Spec: cluster.ClusterCachedKindSpec{
 				APIVersion: "apps/v1", Kind: "Deployment",
 				Resource: "deployments", Namespaced: true,
@@ -366,11 +366,9 @@ func (f fakeCaches) WatchHealthKeyedState(ctx context.Context) (*cluster.Stream[
 			if c.Type == string(cluster.ConditionSynced) && c.Reason != "Watching" {
 				h.Status, h.Reason = c.Status, c.Reason
 				h.UnhealthyKindRefs = append(h.UnhealthyKindRefs, cluster.UnhealthyKindRef{
-					KindRef: cluster.KindRef{
-						APIVersion: f.s.cachedKinds[i].Spec.APIVersion,
-						Resource:   f.s.cachedKinds[i].Spec.Resource,
-					},
-					Reason: c.Reason,
+					APIVersion: f.s.cachedKinds[i].Spec.APIVersion,
+					Resource:   f.s.cachedKinds[i].Spec.Resource,
+					Reason:     c.Reason,
 				})
 				h.UnhealthyKinds++
 			}

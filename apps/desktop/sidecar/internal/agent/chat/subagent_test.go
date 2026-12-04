@@ -1613,7 +1613,7 @@ func TestAnEndThatCannotLandLeavesTheTaskRunning(t *testing.T) {
 func TestASubagentsRuntimeIsItsChatsCluster(t *testing.T) {
 	t.Parallel()
 
-	s := startServiceWithAgent(t, runtimeTool{testTool: testTool{name: "where"}})
+	s := startServiceWithAgent(t, runtimeTool{name: "where"})
 	fakeOf(s).SetToolCalls(agentCall("Look."))
 	subagentFake(s, "Look.").SetToolCalls(llm.StagedCall("where", `{}`))
 
@@ -1634,7 +1634,7 @@ func TestASubagentsRuntimeIsItsChatsCluster(t *testing.T) {
 func TestASubagentsRuntimeCarriesItsParentsSwitch(t *testing.T) {
 	t.Parallel()
 
-	s := startServiceWithAgent(t, runtimeTool{testTool: testTool{name: "where"}})
+	s := startServiceWithAgent(t, runtimeTool{name: "where"})
 	s.sandboxState = sandbox.State{Available: true}
 	first := sendAndSettle(t, s, nil, "2", "first", "hi")
 	_, err := s.SetSandboxDisabled(t.Context(), first.ChatID, true)
@@ -1656,7 +1656,7 @@ func TestASubagentsRuntimeCarriesItsParentsSwitch(t *testing.T) {
 func TestASubagentOfAnOverriddenTurnRunsOutside(t *testing.T) {
 	t.Parallel()
 
-	s := startServiceWithAgent(t, runtimeTool{testTool: testTool{name: "where"}})
+	s := startServiceWithAgent(t, runtimeTool{name: "where"})
 	s.sandboxState = sandbox.State{Available: true}
 	fakeOf(s).SetToolCalls(agentCall("Look."))
 	subagentFake(s, "Look.").SetToolCalls(llm.StagedCall("where", `{}`))

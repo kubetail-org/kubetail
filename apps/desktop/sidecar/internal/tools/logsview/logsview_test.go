@@ -103,10 +103,8 @@ func TestASourceInTheMirrorOpens(t *testing.T) {
 
 	assert.Equal(t, "Viewing deployments/webapp in prod at the newest line. Defaulted container app out of app, istio-proxy, setup.", text)
 	assert.Equal(t, tools.LogsViewAction{
-		LogsScopeInput: tools.LogsScopeInput{
-			Sources: []tools.LogsViewSource{{Namespace: "prod", Kind: tools.LogsSourceDeployment, Name: "webapp", Containers: []string{}}},
-			Filters: []tools.LogsViewFilter{},
-		},
+		Sources:    []tools.LogsViewSource{{Namespace: "prod", Kind: tools.LogsSourceDeployment, Name: "webapp", Containers: []string{}}},
+		Filters:    []tools.LogsViewFilter{},
 		Anchor:     tools.LogsViewAnchor{Kind: tools.LogsAnchorTail},
 		ResolvedAt: clock,
 	}, view)
@@ -442,8 +440,8 @@ func TestShownOldRowsDecodeTheSame(t *testing.T) {
 		`{"description":"Tail api","command":null,"read":null,"write":null,"edit":null,"search":null,"fetch":null,"memory":null,"delegate":null,"kubeQuery":null,"logsView":{"sources":[{"namespace":"web","kind":"deployment","name":"api","containers":null,"allContainers":false,"previous":false}],"filters":null,"grep":"error","anchor":{"kind":"tail","at":null},"pinToEnd":true,"resolvedAt":"2026-10-20T09:30:00Z"},"logsRead":null,"logsWatch":null}`: {
 			Description: "Tail api",
 			LogsView: &tools.LogsViewAction{
-				LogsScopeInput: tools.LogsScopeInput{Sources: []logs.ScopeSource{{Namespace: "web", Kind: logs.SourceDeployment, Name: "api"}}, Grep: "error"},
-				Anchor:         tools.LogsViewAnchor{Kind: tools.LogsAnchorTail}, PinToEnd: true, ResolvedAt: at,
+				Sources: []logs.ScopeSource{{Namespace: "web", Kind: logs.SourceDeployment, Name: "api"}}, Grep: "error",
+				Anchor: tools.LogsViewAnchor{Kind: tools.LogsAnchorTail}, PinToEnd: true, ResolvedAt: at,
 			},
 		},
 	} {

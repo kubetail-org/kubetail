@@ -53,7 +53,7 @@ type JobPass[T any] struct {
 // NewJobPass builds a pass for a job body's own tests, standing in for the supervisor. prev is
 // what the job last committed, or nil for one that has committed nothing yet.
 func NewJobPass[T any](subject string, prev *T, snap Snapshot) *JobPass[T] {
-	p := &JobPass[T]{passCore: passCore[T]{subject: subject, snap: snap}}
+	p := &JobPass[T]{subject: subject, snap: snap}
 	if prev != nil {
 		p.prev, p.known = *prev, true
 	}
@@ -111,7 +111,7 @@ type WorkerPass[T any] struct {
 // is wired to a supervisor, so Commit buffers and Ready records itself; Updated and IsReady read
 // them back.
 func NewWorkerPass[T any](subject string, prev *T, snap Snapshot) *WorkerPass[T] {
-	p := &WorkerPass[T]{passCore: passCore[T]{subject: subject, snap: snap}}
+	p := &WorkerPass[T]{subject: subject, snap: snap}
 	if prev != nil {
 		p.prev, p.known = *prev, true
 	}

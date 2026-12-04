@@ -94,17 +94,15 @@ func NewServer(cfg *config.Config, cm k8shelpers.ConnectionManager, hm clusterap
 		CheckOrigin: func(r *http.Request) bool {
 			return httphelpers.IsAllowedOrigin(r, cfg.AllowedOrigins)
 		},
-		Websocket: transport.Websocket{
-			InitFunc: func(ctx context.Context, initPayload transport.InitPayload) (context.Context, *transport.InitPayload, error) {
-				expected, _ := ctx.Value(SessionCSRFTokenCtxKey).(string)
-				got := initPayload.GetString("csrfToken")
-				if expected == "" || subtle.ConstantTimeCompare([]byte(got), []byte(expected)) != 1 {
-					return ctx, nil, errors.New("invalid CSRF token")
-				}
-				return ctx, nil, nil
-			},
-			KeepAlivePingInterval: 10 * time.Second,
+		InitFunc: func(ctx context.Context, initPayload transport.InitPayload) (context.Context, *transport.InitPayload, error) {
+			expected, _ := ctx.Value(SessionCSRFTokenCtxKey).(string)
+			got := initPayload.GetString("csrfToken")
+			if expected == "" || subtle.ConstantTimeCompare([]byte(got), []byte(expected)) != 1 {
+				return ctx, nil, errors.New("invalid CSRF token")
+			}
+			return ctx, nil, nil
 		},
+		KeepAlivePingInterval: 10 * time.Second,
 	})
 
 	h.AddTransport(transport.POST{})

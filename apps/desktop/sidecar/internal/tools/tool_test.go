@@ -66,11 +66,9 @@ func TestARefusalsErrorIsItsResult(t *testing.T) {
 func TestLogsViewActionEmbedsTheInput(t *testing.T) {
 	at := time.Date(2026, 10, 8, 14, 0, 0, 0, time.UTC)
 	action := LogsViewAction{
-		LogsScopeInput: LogsScopeInput{
-			Sources: []LogsViewSource{{Namespace: "prod", Kind: LogsSourceDeployment, Name: "web", Containers: []string{"app"}}},
-			Filters: []LogsViewFilter{{Field: LogsFilterZone, Values: []string{"a"}}},
-			Grep:    "err",
-		},
+		Sources:    []LogsViewSource{{Namespace: "prod", Kind: LogsSourceDeployment, Name: "web", Containers: []string{"app"}}},
+		Filters:    []LogsViewFilter{{Field: LogsFilterZone, Values: []string{"a"}}},
+		Grep:       "err",
 		Anchor:     LogsViewAnchor{Kind: LogsAnchorAt, At: &at},
 		PinToEnd:   true,
 		ResolvedAt: at.Add(time.Minute),
@@ -93,15 +91,15 @@ func TestLogsReadActionKeepsTheWindow(t *testing.T) {
 	since := time.Date(2026, 10, 8, 14, 0, 0, 0, time.UTC)
 	first := logs.PageFromFirst
 	action := LogsReadAction{
-		LogsScopeInput: LogsScopeInput{Sources: []LogsViewSource{}, Filters: []LogsViewFilter{}},
-		Since:          &since,
-		Before:         LogsPadding{Lines: 10},
-		After:          LogsPadding{Span: "PT5M"},
-		PageFrom:       &first,
-		ResolvedAt:     since.Add(time.Minute),
-		Lines:          []LogsReadLine{{Timestamp: since, Message: "a…", TruncatedBytes: 7}},
-		NewerMore:      true,
-		Notices:        []LogsNotice{{Code: "padding-short", Message: "fewer lines"}},
+		Sources: []LogsViewSource{}, Filters: []LogsViewFilter{},
+		Since:      &since,
+		Before:     LogsPadding{Lines: 10},
+		After:      LogsPadding{Span: "PT5M"},
+		PageFrom:   &first,
+		ResolvedAt: since.Add(time.Minute),
+		Lines:      []LogsReadLine{{Timestamp: since, Message: "a…", TruncatedBytes: 7}},
+		NewerMore:  true,
+		Notices:    []LogsNotice{{Code: "padding-short", Message: "fewer lines"}},
 	}
 
 	raw, err := json.Marshal(action)

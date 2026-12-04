@@ -341,7 +341,7 @@ func TestAWatchGoesOnFromARead(t *testing.T) {
 	l.Add("webapp-a", "app", logstest.Stamped(0, "m0"), logstest.Stamped(time.Second, "m1"))
 	since := time.Date(2026, 10, 8, 10, 0, 0, 0, time.UTC)
 	scope := tools.LogsScopeInput{Sources: []tools.LogsViewSource{{Namespace: "prod", Kind: tools.LogsSourcePod, Name: "webapp-a", Containers: []string{}}}}
-	page, err := l.Logs.Fetch(t.Context(), "7", logs.FetchRequest{Scope: scope, Window: logs.Window{Since: &since}, PageFrom: logs.PageFromLast})
+	page, err := l.Logs.Fetch(t.Context(), "7", logs.FetchRequest{Scope: scope, Since: &since, PageFrom: logs.PageFromLast})
 	require.NoError(t, err)
 	require.Len(t, page.Records, 2)
 	require.NotNil(t, page.Page.Follow)
@@ -364,8 +364,8 @@ func TestShownOldRowsDecodeTheSame(t *testing.T) {
 		`{"description":"Watch api","command":null,"read":null,"write":null,"edit":null,"search":null,"fetch":null,"memory":null,"delegate":null,"kubeQuery":null,"logsView":null,"logsRead":null,"logsWatch":{"sources":[{"namespace":"web","kind":"deployment","name":"api","containers":null,"allContainers":false,"previous":false}],"filters":null,"grep":"OOM","since":"2026-10-20T09:30:00Z","limit":10,"maxBytes":4096,"maxMessageBytes":512,"resolvedAt":"2026-10-20T09:30:00Z","until":"2026-10-20T10:00:00Z"}}`: {
 			Description: "Watch api",
 			LogsWatch: &tools.LogsWatchAction{
-				LogsScopeInput: tools.LogsScopeInput{Sources: []logs.ScopeSource{{Namespace: "web", Kind: logs.SourceDeployment, Name: "api"}}, Grep: "OOM"},
-				Since:          new(at), Limit: 10, MaxBytes: 4096, MaxMessageBytes: 512, ResolvedAt: at, Until: at.Add(30 * time.Minute),
+				Sources: []logs.ScopeSource{{Namespace: "web", Kind: logs.SourceDeployment, Name: "api"}}, Grep: "OOM",
+				Since: new(at), Limit: 10, MaxBytes: 4096, MaxMessageBytes: 512, ResolvedAt: at, Until: at.Add(30 * time.Minute),
 			},
 		},
 	} {

@@ -143,7 +143,7 @@ func TestFetchReadsForwardAfterACursor(t *testing.T) {
 	view := webScope
 	view.Grep = "^error"
 
-	page, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: view, Window: Window{Since: moment(0 + time.Nanosecond)}, PageFrom: PageFromFirst, PageSize: 1})
+	page, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: view, Since: moment(0 + time.Nanosecond), PageFrom: PageFromFirst, PageSize: 1})
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"error b"}, messages(page.Records))
@@ -289,9 +289,9 @@ func TestPagesJoinWithoutLossOrRepeat(t *testing.T) {
 			}
 
 			m := want[rng.Intn(len(want))].Timestamp
-			joins(expected(Window{Since: &m}), walk(t, svc, FetchRequest{Scope: view, Window: Window{Since: &m}, PageFrom: PageFromFirst, PageSize: limit}), "since")
+			joins(expected(Window{Since: &m}), walk(t, svc, FetchRequest{Scope: view, Since: &m, PageFrom: PageFromFirst, PageSize: limit}), "since")
 			upTo := m.Add(-time.Nanosecond)
-			joins(expected(Window{Until: &upTo}), walk(t, svc, FetchRequest{Scope: view, Window: Window{Until: &upTo}, PageFrom: PageFromLast, PageSize: limit}), "until")
+			joins(expected(Window{Until: &upTo}), walk(t, svc, FetchRequest{Scope: view, Until: &upTo, PageFrom: PageFromLast, PageSize: limit}), "until")
 
 			// A window padded each side, by span or, with no loud second to leave lines
 			// out of a count, by lines, holds its range and its padding, read either way.
@@ -608,11 +608,11 @@ func TestAPageReadsFromItsNearBound(t *testing.T) {
 	s.Add("prod/web-1/app", logstest.LineEvery(6)...)
 	svc, _ := serviceOver(t, webMirror(t), s)
 
-	page := fetch(t, svc, FetchRequest{Scope: webScope, Window: Window{Since: moment(2 * time.Second)}, PageFrom: PageFromFirst, PageSize: 10})
+	page := fetch(t, svc, FetchRequest{Scope: webScope, Since: moment(2 * time.Second), PageFrom: PageFromFirst, PageSize: 10})
 	assert.Equal(t, []string{"2", "3", "4", "5"}, messages(page.Records))
 	assert.Equal(t, [3]bool{false, false, true}, edgesOf(page.Page))
 
-	page = fetch(t, svc, FetchRequest{Scope: webScope, Window: Window{Until: moment(3 * time.Second)}, PageFrom: PageFromLast, PageSize: 10})
+	page = fetch(t, svc, FetchRequest{Scope: webScope, Until: moment(3 * time.Second), PageFrom: PageFromLast, PageSize: 10})
 	assert.Equal(t, []string{"0", "1", "2", "3"}, messages(page.Records))
 	assert.Equal(t, [3]bool{false, false, false}, edgesOf(page.Page))
 }
@@ -652,7 +652,7 @@ func TestAFillStopsAtTheFarBound(t *testing.T) {
 	view := webScope
 	view.Grep = "^none"
 
-	page, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: view, Window: Window{Since: moment(100 * time.Second), Until: moment(110 * time.Second)}, PageFrom: PageFromFirst, PageSize: 10})
+	page, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: view, Since: moment(100 * time.Second), Until: moment(110 * time.Second), PageFrom: PageFromFirst, PageSize: 10})
 	require.NoError(t, err)
 	assert.Empty(t, page.Records)
 	assert.Nil(t, page.Page.Next)
@@ -660,7 +660,7 @@ func TestAFillStopsAtTheFarBound(t *testing.T) {
 		assert.LessOrEqual(t, c.To.TS, at(110*time.Second).UnixNano())
 	}
 
-	page, err = svc.Fetch(t.Context(), "7", FetchRequest{Scope: view, Window: Window{Since: moment(2000 * time.Second), Until: moment(2010 * time.Second)}, PageFrom: PageFromLast, PageSize: 10})
+	page, err = svc.Fetch(t.Context(), "7", FetchRequest{Scope: view, Since: moment(2000 * time.Second), Until: moment(2010 * time.Second), PageFrom: PageFromLast, PageSize: 10})
 	require.NoError(t, err)
 	assert.Empty(t, page.Records)
 	assert.Nil(t, page.Page.Prev)
@@ -678,11 +678,11 @@ func TestAPageInsideARangeTheFileHoldsReadsNothing(t *testing.T) {
 	s.Add("prod/web-1/app", logstest.LineEvery(3000)...)
 	svc, _ := serviceOver(t, webMirror(t), s)
 
-	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, Window: Window{Since: moment(100 * time.Second), Until: moment(110 * time.Second)}, PageFrom: PageFromFirst, PageSize: 50})
+	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, Since: moment(100 * time.Second), Until: moment(110 * time.Second), PageFrom: PageFromFirst, PageSize: 50})
 	require.NoError(t, err)
 	before := len(s.Requests())
 
-	page, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, Window: Window{Since: moment(102 * time.Second), Until: moment(105 * time.Second)}, PageFrom: PageFromFirst, PageSize: 50})
+	page, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, Since: moment(102 * time.Second), Until: moment(105 * time.Second), PageFrom: PageFromFirst, PageSize: 50})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"102", "103", "104", "105"}, messages(page.Records))
 	assert.Len(t, s.Requests(), before)
@@ -1410,7 +1410,7 @@ func TestATooLoudSecondCutsAHeadPage(t *testing.T) {
 	t.Parallel()
 	svc, s := loudAround(t)
 
-	page, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, Window: Window{Since: moment(3*time.Second + time.Nanosecond)}, PageFrom: PageFromFirst, PageSize: 500})
+	page, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, Since: moment(3*time.Second + time.Nanosecond), PageFrom: PageFromFirst, PageSize: 500})
 
 	require.NoError(t, err)
 	got := messages(page.Records)
@@ -1453,7 +1453,7 @@ func TestAnEmptyWindowsCutIsItsStart(t *testing.T) {
 	svc, _ := serviceOver(t, webMirror(t), s)
 	svc.caps.Gets = 3
 
-	page, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, Window: Window{Until: moment(2 * time.Minute)}, PageFrom: PageFromLast, PageSize: 10})
+	page, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, Until: moment(2 * time.Minute), PageFrom: PageFromLast, PageSize: 10})
 
 	require.NoError(t, err)
 	assert.Empty(t, page.Records)
@@ -1783,10 +1783,10 @@ func TestABoundIncludesItsMoment(t *testing.T) {
 	svc, _ := serviceOver(t, webMirror(t), s)
 
 	for _, from := range []PageFrom{PageFromFirst, PageFromLast} {
-		page := fetch(t, svc, FetchRequest{Scope: webScope, Window: Window{Since: moment(time.Second), Until: moment(time.Second)}, PageFrom: from})
+		page := fetch(t, svc, FetchRequest{Scope: webScope, Since: moment(time.Second), Until: moment(time.Second), PageFrom: from})
 		assert.Equal(t, []string{"b", "b'"}, messages(page.Records), from)
 	}
-	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, Window: Window{Since: moment(2 * time.Second), Until: moment(time.Second)}, PageFrom: PageFromFirst})
+	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, Since: moment(2 * time.Second), Until: moment(time.Second), PageFrom: PageFromFirst})
 	assert.Equal(t, refusal.CodeInvalidRange, codeOf(err))
 }
 
@@ -1901,7 +1901,7 @@ func TestAContinuationResolvesItsScopeAgain(t *testing.T) {
 	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: encoded(bad)})
 	assert.Equal(t, refusal.CodeBadScope, codeOf(err))
 
-	page := fetch(t, svc, FetchRequest{Scope: webScope, Window: Window{Since: moment(2 * time.Second)}, PageFrom: PageFromFirst})
+	page := fetch(t, svc, FetchRequest{Scope: webScope, Since: moment(2 * time.Second), PageFrom: PageFromFirst})
 	assert.Equal(t, []string{"2", "3", "4"}, messages(page.Records))
 	c, err := decodePageCursor(*page.Page.Follow)
 	require.NoError(t, err)
@@ -2066,7 +2066,7 @@ func TestAShortBeforeSetsTheStart(t *testing.T) {
 	t.Parallel()
 	svc := countedService(t)
 
-	page := fetch(t, svc, FetchRequest{Scope: webScope, Window: Window{Since: moment(2 * time.Second), Until: moment(3 * time.Second), Before: Padding{Lines: 5}}, PageFrom: PageFromFirst, PageSize: 2})
+	page := fetch(t, svc, FetchRequest{Scope: webScope, Since: moment(2 * time.Second), Until: moment(3 * time.Second), Before: Padding{Lines: 5}, PageFrom: PageFromFirst, PageSize: 2})
 
 	assert.Equal(t, []string{"0", "1"}, messages(page.Records))
 	c := cursorIn(t, page.Page.Next)
@@ -2102,7 +2102,7 @@ func TestAPaddingReadStoppedAtALoudSecond(t *testing.T) {
 	t.Parallel()
 	svc, _ := loudAround(t)
 
-	page := fetch(t, svc, FetchRequest{Scope: webScope, Window: Window{Since: moment(9 * time.Second), Before: Padding{Lines: 100}}, PageFrom: PageFromFirst})
+	page := fetch(t, svc, FetchRequest{Scope: webScope, Since: moment(9 * time.Second), Before: Padding{Lines: 100}, PageFrom: PageFromFirst})
 
 	assert.Equal(t, []string{"web-2 5", "web-1 6", "web-2 6", "web-1 7", "web-2 7", "web-1 8", "web-2 8", "web-1 9", "web-2 9"}, messages(page.Records))
 	assert.Contains(t, page.Notices, Notice{refusal.CodeStreamSkipped, "web-1/app: " + kubelet.LoudAt(at(5*time.Second)).Error()})
@@ -2120,7 +2120,7 @@ func TestAnAfterReadStoppedAtALoudSecond(t *testing.T) {
 	t.Parallel()
 	svc, _ := loudAround(t)
 
-	page := fetch(t, svc, FetchRequest{Scope: webScope, Window: Window{Since: moment(2 * time.Second), Until: moment(3 * time.Second), After: Padding{Lines: 100}}, PageFrom: PageFromLast})
+	page := fetch(t, svc, FetchRequest{Scope: webScope, Since: moment(2 * time.Second), Until: moment(3 * time.Second), After: Padding{Lines: 100}, PageFrom: PageFromLast})
 
 	assert.Equal(t, []string{"web-1 2", "web-2 2", "web-1 3"}, messages(page.Records[:3]))
 	assert.Equal(t, "web-2 5", page.Records[len(page.Records)-1].Message)
@@ -2143,7 +2143,7 @@ func TestAPaddingReadWithASkippedStream(t *testing.T) {
 	s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: 404, Message: `pods "web-1" not found`})
 	svc, _ := serviceOver(t, webMirror(t), s)
 
-	page := fetch(t, svc, FetchRequest{Scope: webScope, Window: Window{Since: moment(4 * time.Second), Until: moment(5 * time.Second), Before: Padding{Lines: 10}}, PageFrom: PageFromFirst})
+	page := fetch(t, svc, FetchRequest{Scope: webScope, Since: moment(4 * time.Second), Until: moment(5 * time.Second), Before: Padding{Lines: 10}, PageFrom: PageFromFirst})
 
 	assert.Equal(t, messages(linesOf(logstest.LineEvery(6))), messages(page.Records))
 	assert.ElementsMatch(t, []refusal.Code{refusal.CodePaddingShort, refusal.CodeStreamSkipped}, codesOf(page.Notices))
@@ -2160,7 +2160,7 @@ func TestAPaddingReadCutByATransientFailureGoesOn(t *testing.T) {
 	s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: 503, Message: "unavailable"})
 	svc, _ := serviceOver(t, webMirror(t), s)
 
-	page := fetch(t, svc, FetchRequest{Scope: webScope, Window: Window{Since: moment(4 * time.Second), Until: moment(5 * time.Second), Before: Padding{Lines: 10}}, PageFrom: PageFromFirst})
+	page := fetch(t, svc, FetchRequest{Scope: webScope, Since: moment(4 * time.Second), Until: moment(5 * time.Second), Before: Padding{Lines: 10}, PageFrom: PageFromFirst})
 
 	assert.Equal(t, messages(linesOf(logstest.LineEvery(6))), messages(page.Records))
 	assert.Equal(t, []refusal.Code{refusal.CodeStreamSkipped}, codesOf(page.Notices), "the log's edge is not reached")
@@ -2191,23 +2191,23 @@ func TestPaddingPastAnOpenBound(t *testing.T) {
 	s.Add("prod/web-1/app", logstest.LineEvery(3)...)
 	svc, _ := serviceOver(t, webMirror(t), s)
 
-	page := fetch(t, svc, FetchRequest{Scope: webScope, Window: Window{Until: moment(time.Second), Before: Padding{Lines: 5}}, PageFrom: PageFromFirst})
+	page := fetch(t, svc, FetchRequest{Scope: webScope, Until: moment(time.Second), Before: Padding{Lines: 5}, PageFrom: PageFromFirst})
 	assert.Equal(t, []string{"0", "1"}, messages(page.Records))
 	assert.Equal(t, []refusal.Code{refusal.CodeEmptyPadding}, codesOf(page.Notices))
-	page = fetch(t, svc, FetchRequest{Scope: webScope, Window: Window{Until: moment(time.Second), Before: Padding{Lines: 5}}, PageFrom: PageFromFirst, PageSize: 1})
+	page = fetch(t, svc, FetchRequest{Scope: webScope, Until: moment(time.Second), Before: Padding{Lines: 5}, PageFrom: PageFromFirst, PageSize: 1})
 	assert.Equal(t, []refusal.Code{refusal.CodeEmptyPadding}, codesOf(page.Notices))
 	page = goOn(t, svc, page.Page.Next, 1)
 	assert.Equal(t, []string{"1"}, messages(page.Records))
 	assert.Empty(t, page.Notices, "a continuation does not repeat it")
 
-	page = fetch(t, svc, FetchRequest{Scope: webScope, Window: Window{After: Padding{Span: time.Minute}}, PageFrom: PageFromLast})
+	page = fetch(t, svc, FetchRequest{Scope: webScope, After: Padding{Span: time.Minute}, PageFrom: PageFromLast})
 	assert.Equal(t, []string{"0", "1", "2"}, messages(page.Records))
 	assert.Equal(t, []refusal.Code{refusal.CodeEmptyPadding}, codesOf(page.Notices))
 	assert.Nil(t, page.Request.Until, "the echoed until stays open")
 	assert.NotNil(t, page.Page.Follow, "the window ends a minute past now")
 
 	s.Add("prod/web-1/app", logstest.Stamped(time.Hour, "late"))
-	page = fetch(t, svc, FetchRequest{Scope: webScope, Window: Window{After: Padding{Lines: 2}}, PageFrom: PageFromFirst})
+	page = fetch(t, svc, FetchRequest{Scope: webScope, After: Padding{Lines: 2}, PageFrom: PageFromFirst})
 	assert.Equal(t, []string{"0", "1", "2", "late"}, messages(page.Records))
 	assert.Empty(t, page.Notices)
 	assert.Equal(t, 1, cursorIn(t, page.Page.Follow).after, "a count short of its lines leaves the window live")
@@ -2247,7 +2247,7 @@ func TestASkippedStreamIsANotice(t *testing.T) {
 	assert.Equal(t, []Notice{{refusal.CodeStreamSkipped, `web-1/app: pods "web-1" not found`}}, page.Notices)
 
 	s.SetRefusal("prod/web-2/app", &logstest.Denial{Code: 404, Message: `pods "web-2" not found`})
-	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, Window: Window{Since: moment(time.Minute)}, PageFrom: PageFromFirst})
+	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, Since: moment(time.Minute), PageFrom: PageFromFirst})
 	assert.Equal(t, refusal.CodeReadFailed, codeOf(err))
 }
 
@@ -2281,7 +2281,7 @@ func TestAFirstPageFromLastReadsBeforeEachEntry(t *testing.T) {
 	s.Add("prod/web-2/app", logstest.Stamped(time.Second, "b1"), logstest.Stamped(3*time.Second, "b3"), logstest.Stamped(5*time.Second, "b5"))
 	svc, _ := serviceOver(t, webMirror(t), s)
 
-	page := fetch(t, svc, FetchRequest{Scope: webScope, Window: Window{Until: moment(5 * time.Second)}, PageFrom: PageFromLast, PageSize: 10, Seen: seenAt("web-1", "app", 3*time.Second)})
+	page := fetch(t, svc, FetchRequest{Scope: webScope, Until: moment(5 * time.Second), PageFrom: PageFromLast, PageSize: 10, Seen: seenAt("web-1", "app", 3*time.Second)})
 
 	assert.Equal(t, []string{"a1", "b1", "b3", "b5"}, messages(page.Records))
 }
@@ -2295,10 +2295,10 @@ func TestTwoEntriesForOneStreamKeepTheFartherOne(t *testing.T) {
 	svc, _ := serviceOver(t, webMirror(t), s)
 	both := []string{line("web-1", "app", 5*time.Second, "").Cursor(), line("web-1", "app", 3*time.Second, "").Cursor()}
 
-	older := fetch(t, svc, FetchRequest{Scope: web1Scope, Window: Window{Until: moment(5 * time.Second)}, PageFrom: PageFromLast, Seen: both})
+	older := fetch(t, svc, FetchRequest{Scope: web1Scope, Until: moment(5 * time.Second), PageFrom: PageFromLast, Seen: both})
 	assert.Equal(t, []string{"a1"}, messages(older.Records))
 
-	newer := fetch(t, svc, FetchRequest{Scope: web1Scope, Window: Window{Since: moment(0)}, PageFrom: PageFromFirst, Seen: both})
+	newer := fetch(t, svc, FetchRequest{Scope: web1Scope, Since: moment(0), PageFrom: PageFromFirst, Seen: both})
 	assert.Empty(t, messages(newer.Records))
 }
 
@@ -2312,7 +2312,7 @@ func TestAnOlderCursorCarriesItsEntries(t *testing.T) {
 	s.Add("prod/web-2/app", logstest.Stamped(5*time.Second, "b5"), logstest.Stamped(6*time.Second, "b6"), logstest.Stamped(7*time.Second, "b7"))
 	svc, _ := serviceOver(t, webMirror(t), s)
 
-	page := fetch(t, svc, FetchRequest{Scope: webScope, Window: Window{Until: moment(7 * time.Second)}, PageFrom: PageFromLast, PageSize: 1, Seen: seenAt("web-1", "app", 3*time.Second)})
+	page := fetch(t, svc, FetchRequest{Scope: webScope, Until: moment(7 * time.Second), PageFrom: PageFromLast, PageSize: 1, Seen: seenAt("web-1", "app", 3*time.Second)})
 	got := messages(page.Records)
 	for page.Page.Prev != nil {
 		c, err := decodePageCursor(*page.Page.Prev)
@@ -2338,7 +2338,7 @@ func TestAWorkloadReadsBackAGonePodsLines(t *testing.T) {
 
 	f.store.Delete(t, web1())
 	seen := append(seenAt("web-1", "app", 3*time.Second), seenAt("web-2", "app", 4*time.Second)...)
-	page = fetch(t, svc, FetchRequest{Scope: webScope, Window: Window{Until: moment(3 * time.Second)}, PageFrom: PageFromLast, PageSize: 1, Seen: seen})
+	page = fetch(t, svc, FetchRequest{Scope: webScope, Until: moment(3 * time.Second), PageFrom: PageFromLast, PageSize: 1, Seen: seen})
 	got := messages(page.Records)
 	for page.Page.Prev != nil {
 		page = fetch(t, svc, FetchRequest{Cursor: page.Page.Prev, PageSize: 1})
@@ -2364,7 +2364,7 @@ func TestALivePodIsNeverReadAsGone(t *testing.T) {
 
 	assert.Empty(t, fetch(t, svc, FetchRequest{Scope: previous, PageFrom: PageFromFirst}).Records)
 	seen := seenAt("web-1", "app", time.Second)
-	assert.Empty(t, fetch(t, svc, FetchRequest{Scope: previous, Window: Window{Until: moment(5 * time.Second)}, PageFrom: PageFromLast, Seen: seen}).Records, "an entry names a live pod")
+	assert.Empty(t, fetch(t, svc, FetchRequest{Scope: previous, Until: moment(5 * time.Second), PageFrom: PageFromLast, Seen: seen}).Records, "an entry names a live pod")
 
 	f.store.Apply(t, webPod("web-1", "node-a", container{name: "app", restarted: true}))
 	s.Add("prod/web-1/app/previous", logstest.Stamped(time.Second, "a1"))
@@ -2390,7 +2390,7 @@ func TestAnEntryAddsNoStream(t *testing.T) {
 	require.Equal(t, []string{"x2"}, messages(fetch(t, svc, FetchRequest{Scope: apiScope, PageFrom: PageFromFirst}).Records))
 	f.store.Delete(t, api1)
 
-	page := fetch(t, svc, FetchRequest{Scope: webScope, Window: Window{Until: moment(5 * time.Second)}, PageFrom: PageFromLast, Seen: seenAt("api-1", "app", 2*time.Second)})
+	page := fetch(t, svc, FetchRequest{Scope: webScope, Until: moment(5 * time.Second), PageFrom: PageFromLast, Seen: seenAt("api-1", "app", 2*time.Second)})
 
 	assert.Equal(t, []string{"a1"}, messages(page.Records))
 }
@@ -2517,7 +2517,7 @@ func TestAGonePodKeepsItsFiledPlaceUnderARunningPodOfItsName(t *testing.T) {
 	old := pod("db-0", "uid-db-0", "node-a", owner, container{name: "app"}, container{name: "sidecar"})
 	svc, f := serviceOver(t, newMirror(t, append(webNodes(), statefulSet, old)...), s)
 	dbScope := ScopeSource{Namespace: "prod", Kind: SourceStatefulSet, Name: "db"}
-	require.Equal(t, []string{"d1"}, messages(fetch(t, svc, FetchRequest{Scope: Scope{Sources: []ScopeSource{dbScope}}, PageFrom: PageFromFirst}).Records))
+	require.Equal(t, []string{"d1"}, messages(fetch(t, svc, FetchRequest{Sources: []ScopeSource{dbScope}, PageFrom: PageFromFirst}).Records))
 
 	f.store.Delete(t, old)
 	replaced := pod("db-0", "uid-db-0-b", "node-b", owner, container{name: "app"}, container{name: "sidecar"})
@@ -2655,11 +2655,11 @@ func TestAGonePodIsReadOnlyWhereItHasALineToGive(t *testing.T) {
 		want []string
 	}{
 		"a landing":                 {FetchRequest{PageFrom: PageFromLast}, both},
-		"older, from before a pod":  {FetchRequest{Window: Window{Until: moment(20 * time.Second)}, PageFrom: PageFromLast}, []string{"g-early"}},
-		"older, a pod past the far": {FetchRequest{Window: Window{Since: moment(20 * time.Second), Until: moment(40 * time.Second)}, PageFrom: PageFromLast}, []string{"g-late"}},
-		"older, padding owed":       {FetchRequest{Window: Window{Since: moment(20 * time.Second), Until: moment(40 * time.Second), Before: Padding{Span: 15 * time.Second}}, PageFrom: PageFromLast}, both},
-		"newer, from past a pod":    {FetchRequest{Window: Window{Since: moment(20 * time.Second)}, PageFrom: PageFromFirst}, []string{"g-late"}},
-		"newer, a pod past the far": {FetchRequest{Window: Window{Until: moment(20 * time.Second)}, PageFrom: PageFromFirst}, []string{"g-early"}},
+		"older, from before a pod":  {FetchRequest{Until: moment(20 * time.Second), PageFrom: PageFromLast}, []string{"g-early"}},
+		"older, a pod past the far": {FetchRequest{Since: moment(20 * time.Second), Until: moment(40 * time.Second), PageFrom: PageFromLast}, []string{"g-late"}},
+		"older, padding owed":       {FetchRequest{Since: moment(20 * time.Second), Until: moment(40 * time.Second), Before: Padding{Span: 15 * time.Second}, PageFrom: PageFromLast}, both},
+		"newer, from past a pod":    {FetchRequest{Since: moment(20 * time.Second), PageFrom: PageFromFirst}, []string{"g-late"}},
+		"newer, a pod past the far": {FetchRequest{Until: moment(20 * time.Second), PageFrom: PageFromFirst}, []string{"g-early"}},
 		"padded both ways":          {aroundAt(webScope, 20*time.Second, 2), both},
 	} {
 		c.req.Scope = webScope
@@ -2674,7 +2674,7 @@ func TestAnEntryPartsLinesAtOneNanosecond(t *testing.T) {
 	s := newLogServer()
 	s.Add("prod/web-1/app", logstest.Stamped(2*time.Second, "a2"), logstest.Stamped(3*time.Second, "x"), logstest.Stamped(3*time.Second, "y"))
 	svc, _ := serviceOver(t, webMirror(t), s)
-	req := FetchRequest{Scope: webScope, Window: Window{Until: moment(3 * time.Second)}, PageFrom: PageFromLast, PageSize: 10, Seen: []string{nth("web-1", "app", 3*time.Second, 1, "").Cursor()}}
+	req := FetchRequest{Scope: webScope, Until: moment(3 * time.Second), PageFrom: PageFromLast, PageSize: 10, Seen: []string{nth("web-1", "app", 3*time.Second, 1, "").Cursor()}}
 
 	page := fetch(t, svc, req)
 	assert.Equal(t, []string{"a2", "x"}, messages(page.Records))
@@ -2694,7 +2694,7 @@ func TestSeenBesideANextMergesIntoItsEntries(t *testing.T) {
 	s.Add("prod/web-1/app", logstest.Stamped(time.Second, "a1"), logstest.Stamped(3*time.Second, "a3"), logstest.Stamped(5*time.Second, "a5"))
 	s.Add("prod/web-2/app", logstest.Stamped(time.Second, "b1"), logstest.Stamped(3*time.Second, "b3"), logstest.Stamped(5*time.Second, "b5"))
 	svc, _ := serviceOver(t, webMirror(t), s)
-	page := fetch(t, svc, FetchRequest{Scope: webScope, Window: Window{Since: moment(0)}, PageFrom: PageFromFirst, PageSize: 2})
+	page := fetch(t, svc, FetchRequest{Scope: webScope, Since: moment(0), PageFrom: PageFromFirst, PageSize: 2})
 	require.Equal(t, []string{"a1", "b1"}, messages(page.Records))
 
 	page = fetch(t, svc, FetchRequest{Cursor: page.Page.Next, PageSize: 10, Seen: []string{
@@ -2851,7 +2851,7 @@ func TestACountedAfterReadsNoFurtherThanItsCount(t *testing.T) {
 	ret.WriteBatch = 1
 	svc, f := serviceIn(t, webMirror(t), s, t.TempDir(), ret)
 
-	page := fetch(t, svc, FetchRequest{Scope: webScope, Window: Window{Until: moment(10 * time.Second), After: Padding{Lines: 2}}, PageFrom: PageFromFirst, PageSize: 500})
+	page := fetch(t, svc, FetchRequest{Scope: webScope, Until: moment(10 * time.Second), After: Padding{Lines: 2}, PageFrom: PageFromFirst, PageSize: 500})
 
 	assert.Equal(t, messages(linesOf(logstest.LineEvery(13))), messages(page.Records))
 	assert.Equal(t, [3]bool{false, false, false}, edgesOf(page.Page))
@@ -2874,7 +2874,7 @@ func TestACountedAfterFillsByPolls(t *testing.T) {
 		}
 	}
 
-	page := fetch(t, svc, FetchRequest{Scope: webScope, Window: Window{Until: moment(10 * time.Second), After: Padding{Lines: 100}}, PageFrom: PageFromFirst, PageSize: 500})
+	page := fetch(t, svc, FetchRequest{Scope: webScope, Until: moment(10 * time.Second), After: Padding{Lines: 100}, PageFrom: PageFromFirst, PageSize: 500})
 	require.Len(t, page.Records, 31)
 	assert.Equal(t, 20, cursorIn(t, page.Page.Follow).after)
 
@@ -2944,16 +2944,14 @@ func webCursor() pageCursor {
 	web1 := lineAt(logline.StreamKey{Namespace: "prod", Pod: "web-1", Container: "app"}, 12*time.Second, 1)
 	return pageCursor{
 		Scope: webScope,
-		resolvedWindow: resolvedWindow{
-			Window:     Window{Since: moment(10 * time.Second), Until: moment(20 * time.Second), Before: Padding{Lines: 3}, After: Padding{Lines: 3}},
-			ResolvedAt: at(time.Hour),
-			Start:      lineAt(logline.StreamKey{Namespace: "prod", Pod: "web-2", Container: "app"}, 8*time.Second, 0),
-		},
-		newer:  true,
-		seen:   map[logline.ContainerName]logline.RunPlace{web1.ContainerName: web1.RunPlace},
-		at:     lineAt(logline.StreamKey{Namespace: "prod", Pod: "web-2", Container: "app"}, 11*time.Second, 0),
-		before: 2,
-		after:  1,
+		Since: moment(10 * time.Second), Until: moment(20 * time.Second), Before: Padding{Lines: 3}, After: Padding{Lines: 3},
+		ResolvedAt: at(time.Hour),
+		Start:      lineAt(logline.StreamKey{Namespace: "prod", Pod: "web-2", Container: "app"}, 8*time.Second, 0),
+		newer:      true,
+		seen:       map[logline.ContainerName]logline.RunPlace{web1.ContainerName: web1.RunPlace},
+		at:         lineAt(logline.StreamKey{Namespace: "prod", Pod: "web-2", Container: "app"}, 11*time.Second, 0),
+		before:     2,
+		after:      1,
 	}
 }
 
@@ -3133,7 +3131,7 @@ func TestACountedFirstEdgeReadsItsPadding(t *testing.T) {
 	assert.Equal(t, 4, lines)
 	assert.Equal(t, pos(20*time.Second, math.MaxInt), l.keyFor(psOf("web-1", "app")), "after every line at until")
 
-	open, err := firstPage(FetchRequest{Window: Window{After: Padding{Lines: 4}}, PageFrom: PageFromLast}, at(time.Hour))
+	open, err := firstPage(FetchRequest{After: Padding{Lines: 4}, PageFrom: PageFromLast}, at(time.Hour))
 	require.NoError(t, err)
 	l, _ = open.lookup()
 	require.NotNil(t, l)
@@ -3182,14 +3180,14 @@ func TestAStreamsKeyIsItsEntryAtOrTheEdge(t *testing.T) {
 	c.seen[web1.run().ContainerName] = logline.RunPlace{Timestamp: at(12 * time.Second)}
 	assert.Equal(t, pos(12*time.Second, math.MaxInt), c.keyFor(web1), "past a container's moment")
 
-	older := pageCursor{resolvedWindow: resolvedWindow{Window: Window{Until: moment(20 * time.Second)}, ResolvedAt: at(time.Hour)}}
+	older := pageCursor{Until: moment(20 * time.Second), ResolvedAt: at(time.Hour)}
 	assert.Equal(t, pos(20*time.Second, math.MaxInt), older.keyFor(web1), "an older cursor from the end")
 	older.at = logline.MomentAt(at(15 * time.Second))
 	assert.Equal(t, pos(15*time.Second, -1), older.keyFor(web1), "before at")
 	older.at = logline.MomentAt(at(25 * time.Second))
 	assert.Equal(t, pos(20*time.Second, math.MaxInt), older.keyFor(web1), "at past the end is clipped to it")
 
-	counted := pageCursor{resolvedWindow: resolvedWindow{Window: Window{Since: moment(10 * time.Second), Before: Padding{Lines: 3}}, ResolvedAt: at(time.Hour)}, newer: true}
+	counted := pageCursor{Since: moment(10 * time.Second), Before: Padding{Lines: 3}, ResolvedAt: at(time.Hour), newer: true}
 	assert.Equal(t, pos(10*time.Second, -1), counted.keyFor(web1), "a counted start not yet found reads from Since")
 	counted.at = logline.MomentAt(at(5 * time.Second))
 	assert.Equal(t, pos(5*time.Second, math.MaxInt), counted.keyFor(web1), "past at while the edge is a count")
@@ -3259,7 +3257,7 @@ func name(pod, container string) logline.ContainerName {
 
 // openCursor is a cursor over an open window, newer or older.
 func openCursor(newer bool) pageCursor {
-	return pageCursor{Scope: webScope, resolvedWindow: resolvedWindow{ResolvedAt: at(time.Hour)}, newer: newer}
+	return pageCursor{Scope: webScope, ResolvedAt: at(time.Hour), newer: newer}
 }
 
 // Going newer, each stream's entry is the last row it passed, kept or rejected by
@@ -3272,7 +3270,7 @@ func TestTheEdgeAheadNewerIsEachStreamsReach(t *testing.T) {
 	c.seen = map[logline.ContainerName]logline.RunPlace{name("web-3", "app"): entry("web-3", "app", 0), name("gone", "app"): entry("gone", "app", 0)}
 	loud := reachOf("web-3", "app", 0, 0)
 	loud.first, loud.last = logline.Cursor{}, logline.Cursor{}
-	loud.stop = logline.Cursor{ContainerName: loud.run.ContainerName, RunPlace: logline.RunPlace{Timestamp: at(3 * time.Second)}}
+	loud.stop = logline.Cursor{ContainerName: loud.run.ContainerName, Timestamp: at(3 * time.Second)}
 	m := merge{
 		records: []logline.Record{line("web-1", "app", time.Second, "a"), line("web-2", "app", 2*time.Second, "b"), line("web-1", "app", 3*time.Second, "c")},
 		cut:     lineAt(logline.StreamKey{Namespace: "prod", Pod: "web-1", Container: "app"}, 3*time.Second, 0),
@@ -3357,7 +3355,7 @@ func TestTwoRunsOfOneNameLeaveTheLaterEntry(t *testing.T) {
 // keeps the incoming counts.
 func TestTheCountsMoveByThePaddingDelivered(t *testing.T) {
 	t.Parallel()
-	w := resolvedWindow{Window: Window{Since: moment(10 * time.Second), Until: moment(20 * time.Second), Before: Padding{Lines: 3}, After: Padding{Lines: 3}}, ResolvedAt: at(time.Hour)}
+	w := resolvedWindow{Since: moment(10 * time.Second), Until: moment(20 * time.Second), Before: Padding{Lines: 3}, After: Padding{Lines: 3}, ResolvedAt: at(time.Hour)}
 	recs := []logline.Record{line("web-1", "app", 8*time.Second, ""), line("web-1", "app", 9*time.Second, ""), line("web-1", "app", 15*time.Second, ""), line("web-1", "app", 21*time.Second, "")}
 	m := merge{records: recs, reaches: []streamReach{reachOf("web-1", "app", 8*time.Second, 21*time.Second)}}
 
@@ -3426,7 +3424,7 @@ func TestAWindowsEdges(t *testing.T) {
 	}
 
 	// A continuation reads its window's end from the clock the first page pinned.
-	w := resolvedWindow{Window: Window{After: Padding{Span: time.Minute}}, ResolvedAt: resolved}
+	w := resolvedWindow{After: Padding{Span: time.Minute}, ResolvedAt: resolved}
 	later := resolvedWindow{Window: w.Window, ResolvedAt: resolved.Add(time.Hour)}
 	assert.Equal(t, to(time.Hour+time.Minute), w.end())
 	assert.Equal(t, to(2*time.Hour+time.Minute), later.end())
@@ -3436,13 +3434,13 @@ func TestAWindowsEdges(t *testing.T) {
 // After set ends just before the first page's clock.
 func TestARangesBoundsSortPadding(t *testing.T) {
 	t.Parallel()
-	w := resolvedWindow{Window: Window{Since: moment(10 * time.Second), Until: moment(20 * time.Second), After: Padding{Lines: 1}}}
+	w := resolvedWindow{Since: moment(10 * time.Second), Until: moment(20 * time.Second), After: Padding{Lines: 1}}
 	assert.Equal(t, sideBefore, w.side(line("web-1", "app", 9*time.Second, "")))
 	assert.Equal(t, sideRange, w.side(line("web-1", "app", 10*time.Second, "")))
 	assert.Equal(t, sideRange, w.side(line("web-1", "app", 20*time.Second, "")))
 	assert.Equal(t, sideAfter, w.side(line("web-1", "app", 21*time.Second, "")))
 
-	open := resolvedWindow{Window: Window{After: Padding{Lines: 1}}, ResolvedAt: at(time.Hour)}
+	open := resolvedWindow{After: Padding{Lines: 1}, ResolvedAt: at(time.Hour)}
 	assert.Equal(t, sideRange, open.side(line("web-1", "app", time.Hour-1, "")))
 	assert.Equal(t, sideAfter, open.side(line("web-1", "app", time.Hour, "")))
 	unbounded := resolvedWindow{Window: Window{}, ResolvedAt: at(time.Hour)}
@@ -3500,7 +3498,7 @@ func earlier(t *testing.T, svc *Service, f *fakeService, n int) {
 	t.Helper()
 	row := rowOf("web-1", "app")
 	row.ContainerID, row.StartedAt = containerID("uid-web-1", "app", n), at(time.Duration(n)*time.Minute).UnixNano()
-	line := logstore.Line{Pos: logstore.Pos{TS: at(time.Duration(n) * time.Minute).UnixNano()}, Message: "a" + strconv.Itoa(n)}
+	line := logstore.Line{TS: at(time.Duration(n) * time.Minute).UnixNano(), Message: "a" + strconv.Itoa(n)}
 	seed(t, svc, f, row, logstore.Fill{Lines: []logstore.Line{line}, AtBeginning: true, AtEnd: true})
 }
 
@@ -4197,7 +4195,7 @@ func TestAFillCountsOnlyTheLinesItsChunksHold(t *testing.T) {
 	}
 	svc, f := serviceOver(t, webMirror(t), s)
 	lineAt := func(d time.Duration, msg string) logstore.Line {
-		return logstore.Line{Pos: logstore.Pos{TS: at(d).UnixNano()}, Message: msg}
+		return logstore.Line{TS: at(d).UnixNano(), Message: msg}
 	}
 	first := lineAt(0, "x0")
 	seed(t, svc, f, rowOf("web-1", "app"),
@@ -4263,7 +4261,7 @@ func TestAFirstPagesReadsJoinWhateverItsForwardReadFound(t *testing.T) {
 		s.Add("prod/web-1/app", logstest.LineEvery(5)...)
 		s.Add("prod/web-1/app", logstest.Stamped(9*time.Second, "9"), logstest.Stamped(9500*time.Millisecond, "9.5"), logstest.Stamped(10*time.Second, "10"))
 		svc, f := serviceOver(t, webMirror(t), s)
-		seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: []logstore.Line{said(9, "9"), {Pos: logstore.Pos{TS: at(9500 * time.Millisecond).UnixNano()}, Message: "9.5"}, said(10, "10")}})
+		seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: []logstore.Line{said(9, "9"), {TS: at(9500 * time.Millisecond).UnixNano(), Message: "9.5"}, said(10, "10")}})
 
 		page, err := svc.Fetch(t.Context(), "7", aroundAt(web1Scope, 6*time.Second, 2))
 
@@ -4806,7 +4804,7 @@ func quarterly() (*logstest.Server, []string) {
 func pointChunk() logstore.Fill {
 	lines := []logstore.Line{{Pos: sec(10), Message: "40"}}
 	for i := 1; i < 10; i++ {
-		lines = append(lines, logstore.Line{Pos: logstore.Pos{TS: at(10*time.Second + time.Duration(i)*100*time.Millisecond).UnixNano()}, Message: "40." + strconv.Itoa(i)})
+		lines = append(lines, logstore.Line{TS: at(10*time.Second + time.Duration(i)*100*time.Millisecond).UnixNano(), Message: "40." + strconv.Itoa(i)})
 	}
 	return logstore.Fill{Lines: lines}
 }
@@ -5080,7 +5078,7 @@ func TestPagesReadBackThroughABurst(t *testing.T) {
 	}
 	s.Add("prod/web-1/app", logstest.Stamped(start+2*time.Second, "point"))
 	svc, f := serviceOver(t, webMirror(t), s)
-	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: []logstore.Line{{Pos: logstore.Pos{TS: at(start + 2*time.Second).UnixNano()}, Message: "point"}}})
+	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: []logstore.Line{{TS: at(start + 2*time.Second).UnixNano(), Message: "point"}}})
 
 	q := prevFrom(web1Scope, "web-1", "app", start+2*time.Second, MaxPageSize)
 	var got []string

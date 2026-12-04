@@ -372,11 +372,11 @@ func hang(req *http.Request) (*http.Response, error) {
 // with the reason client-go reads it by. No Retry-After, so client-go never retries it on its own.
 func statusResponse(req *http.Request, code int) *http.Response {
 	body, _ := json.Marshal(metav1.Status{
-		TypeMeta: metav1.TypeMeta{Kind: "Status", APIVersion: "v1"},
-		Status:   metav1.StatusFailure,
-		Message:  "injected by KUBETAIL_FAULTS",
-		Reason:   statusReasons[code],
-		Code:     int32(code),
+		Kind: "Status", APIVersion: "v1",
+		Status:  metav1.StatusFailure,
+		Message: "injected by KUBETAIL_FAULTS",
+		Reason:  statusReasons[code],
+		Code:    int32(code),
 	})
 	return jsonResponse(req, code, io.NopCloser(bytes.NewReader(body)), int64(len(body)))
 }

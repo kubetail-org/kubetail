@@ -330,7 +330,7 @@ func shRun(t *testing.T, script string, env ...string) testRun {
 	t.Helper()
 	ws := realpath.Resolved(t.TempDir())
 	return testRun{
-		Run:  Run{Shell: "/bin/sh", Args: []string{"-c", script}, Dir: ws, Env: append([]string{"PATH=/usr/bin:/bin"}, env...)},
+		Shell: "/bin/sh", Args: []string{"-c", script}, Dir: ws, Env: append([]string{"PATH=/usr/bin:/bin"}, env...),
 		home: realpath.Resolved(t.TempDir()), ws: ws, files: FilePolicy{Write: []string{ws}},
 	}
 }

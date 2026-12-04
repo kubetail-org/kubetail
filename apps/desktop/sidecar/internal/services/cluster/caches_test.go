@@ -105,7 +105,7 @@ func TestClusterCacheHealthTrusted(t *testing.T) {
 		assert.Equal(t, trusted, ClusterCacheHealth{Reason: reason}.Trusted(), reason)
 	}
 	lastKnown := ClusterCacheHealth{Reason: "Disconnected", TotalKinds: 1, UnhealthyKinds: 1,
-		UnhealthyKindRefs: []UnhealthyKindRef{{KindRef: KindRef{APIVersion: "v1", Resource: "pods"}}}}
+		UnhealthyKindRefs: []UnhealthyKindRef{{APIVersion: "v1", Resource: "pods"}}}
 	assert.True(t, lastKnown.Trusted())
 
 	for reason, refused := range map[string]bool{
@@ -678,7 +678,7 @@ func TestCachesWatchStatsStateEmitsTheCurrentMeasurement(t *testing.T) {
 	store := kubestoreFake(d)
 	store.stats = kubestore.Stats{
 		Exists: true, DBBytes: 4096, WALBytes: 512, SHMBytes: 32,
-		Counts: kubestore.Counts{ObjectCount: 12, KindCount: 3},
+		ObjectCount: 12, KindCount: 3,
 	}
 
 	stream, err := serviceOver(t, d).Caches().WatchStatsState(context.Background(), clusterIDOf(cluster), ClusterCacheID(cache.ID))
@@ -1426,7 +1426,7 @@ func TestCachesWatchHealthKeyedStateFoldsEveryKindsVerdict(t *testing.T) {
 	assert.Equal(t, 2, got.TotalKinds)
 	assert.Equal(t, 1, got.UnhealthyKinds)
 	assert.Equal(t, []UnhealthyKindRef{
-		{KindRef: KindRef{APIVersion: "apps/v1", Resource: "deployments"}, Reason: kubesync.ReasonSyncFailed, Failure: "Forbidden"},
+		{APIVersion: "apps/v1", Resource: "deployments", Reason: kubesync.ReasonSyncFailed, Failure: "Forbidden"},
 	}, got.UnhealthyKindRefs, "each offender carries its own class of failure")
 	assert.Equal(t, []KindRef{kindRefOf(podsSpec)}, got.WatchingKindRefs)
 	assert.Empty(t, got.PausedKindRefs)
@@ -1449,8 +1449,8 @@ func TestCachesWatchHealthKeyedStateGivesEachOffenderItsOwnReason(t *testing.T) 
 			got := testutil.Recv(t, stream.Frames, "the cache's folded verdict")
 			assert.Equal(t, verdict, got.Reason)
 			assert.Equal(t, []UnhealthyKindRef{
-				{KindRef: KindRef{APIVersion: "apps/v1", Resource: "deployments"}, Reason: verdict},
-				{KindRef: KindRef{APIVersion: "v1", Resource: "pods"}, Reason: kubesync.ReasonSyncing},
+				{APIVersion: "apps/v1", Resource: "deployments", Reason: verdict},
+				{APIVersion: "v1", Resource: "pods", Reason: kubesync.ReasonSyncing},
 			}, got.UnhealthyKindRefs)
 		})
 	}

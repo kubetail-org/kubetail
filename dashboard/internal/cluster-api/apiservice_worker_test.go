@@ -22,7 +22,6 @@ import (
 	"github.com/kubetail-org/megaphone"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/cache"
 	apiregistrationv1 "k8s.io/kube-aggregator/pkg/apis/apiregistration/v1"
@@ -39,8 +38,8 @@ func newWorker() *apiServiceHealthMonitorWorker {
 
 func newAPIService(name, uid string, conditions ...apiregistrationv1.APIServiceCondition) *apiregistrationv1.APIService {
 	return &apiregistrationv1.APIService{
-		ObjectMeta: metav1.ObjectMeta{Name: name, UID: types.UID(uid)},
-		Status:     apiregistrationv1.APIServiceStatus{Conditions: conditions},
+		Name: name, UID: types.UID(uid),
+		Status: apiregistrationv1.APIServiceStatus{Conditions: conditions},
 	}
 }
 

@@ -318,7 +318,7 @@ var cacheWatch = collectionWatch[ClusterCacheSpec, ClusterCacheStatus, ClusterCa
 		return ClusterCacheCollectionWatchFrame{Type: t, Cache: toClusterCache(obj)}, nil
 	},
 	departed: func(change beehive.ObjectChange[ClusterCacheSpec, ClusterCacheStatus]) ClusterCacheCollectionWatchFrame {
-		cache := &ClusterCache{RecordMeta: RecordMeta{ID: ObjectID(change.ID)}}
+		cache := &ClusterCache{ID: ObjectID(change.ID)}
 		if obj := change.Object; obj != nil {
 			cache = toClusterCache(obj)
 		}

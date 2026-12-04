@@ -92,21 +92,19 @@ func NewServer(cm k8shelpers.ConnectionManager, grpcDispatcher *grpcdispatcher.D
 		CheckOrigin: func(r *http.Request) bool {
 			return r.Header.Get("Origin") == ""
 		},
-		Websocket: transport.Websocket{
-			InitFunc: func(ctx context.Context, initPayload transport.InitPayload) (context.Context, *transport.InitPayload, error) {
-				expectedPtr, _ := ctx.Value(forwardedCSRFTokenCtxKey).(*string)
-				if expectedPtr == nil {
-					return ctx, nil, nil
-				}
-				expected := strings.TrimSpace(*expectedPtr)
-				got := strings.TrimSpace(initPayload.GetString("csrfToken"))
-				if expected == "" || got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(expected)) != 1 {
-					return ctx, nil, errors.New("invalid CSRF token")
-				}
+		InitFunc: func(ctx context.Context, initPayload transport.InitPayload) (context.Context, *transport.InitPayload, error) {
+			expectedPtr, _ := ctx.Value(forwardedCSRFTokenCtxKey).(*string)
+			if expectedPtr == nil {
 				return ctx, nil, nil
-			},
-			KeepAlivePingInterval: 10 * time.Second,
+			}
+			expected := strings.TrimSpace(*expectedPtr)
+			got := strings.TrimSpace(initPayload.GetString("csrfToken"))
+			if expected == "" || got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(expected)) != 1 {
+				return ctx, nil, errors.New("invalid CSRF token")
+			}
+			return ctx, nil, nil
 		},
+		KeepAlivePingInterval: 10 * time.Second,
 	})
 
 	h.AddTransport(transport.POST{})

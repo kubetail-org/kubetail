@@ -50,8 +50,8 @@ func TestNewConnectionResolvesTheBaseURLWithoutAssumingTLS(t *testing.T) {
 	assert.Equal(t, "http://localhost:8080", plain.BaseURL.String())
 
 	secured, err := NewConnection(&rest.Config{
-		Host:            "example.com",
-		TLSClientConfig: rest.TLSClientConfig{Insecure: true},
+		Host:     "example.com",
+		Insecure: true,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "https://example.com", secured.BaseURL.String())
@@ -246,8 +246,8 @@ func TestClassifyReadsARealHostnameMismatchAsTLSInvalid(t *testing.T) {
 	// httptest's certificate covers 127.0.0.1 and example.com, so "localhost" reaches the same
 	// server with a name the certificate does not carry.
 	conn, err := NewConnection(&rest.Config{
-		Host:            strings.Replace(srv.URL, "127.0.0.1", "localhost", 1),
-		TLSClientConfig: rest.TLSClientConfig{CAData: caPEM(srv)},
+		Host:   strings.Replace(srv.URL, "127.0.0.1", "localhost", 1),
+		CAData: caPEM(srv),
 	})
 	require.NoError(t, err)
 
@@ -323,8 +323,8 @@ func TestNewConnectionRefusesCredentialsItCannotLoad(t *testing.T) {
 	t.Parallel()
 
 	_, err := NewConnection(&rest.Config{
-		Host:            "https://one.example",
-		TLSClientConfig: rest.TLSClientConfig{CAFile: "/nonexistent/ca.crt"},
+		Host:   "https://one.example",
+		CAFile: "/nonexistent/ca.crt",
 	})
 
 	assert.ErrorContains(t, err, "build http client")

@@ -165,7 +165,7 @@ func (fc fakeCaches) Get(_ context.Context, id cluster.ClusterCacheID) (*cluster
 	case unreadableCache:
 		return nil, errors.New("db closed")
 	}
-	return &cluster.ClusterCache{RecordMeta: cluster.RecordMeta{ID: id}, Spec: cluster.ClusterCacheSpec{ClusterID: "7"}}, nil
+	return &cluster.ClusterCache{ID: id, Spec: cluster.ClusterCacheSpec{ClusterID: "7"}}, nil
 }
 
 func (fc fakeCaches) Health(context.Context, cluster.ClusterID, cluster.ClusterCacheID) (cluster.ClusterCacheHealth, bool, error) {
@@ -368,7 +368,7 @@ func recordAt(serverUID string) *cluster.Cluster {
 func newMirror(t testing.TB, objects ...map[string]any) *fakeService {
 	t.Helper()
 	f := &fakeService{
-		active: cluster.ActiveCluster{Cluster: recordAt("uid-1"), Cache: &cluster.ClusterCache{RecordMeta: cluster.RecordMeta{ID: 11}, Spec: cluster.ClusterCacheSpec{ServerUID: "uid-1"}}},
+		active: cluster.ActiveCluster{Cluster: recordAt("uid-1"), Cache: &cluster.ClusterCache{ID: 11, Spec: cluster.ClusterCacheSpec{ServerUID: "uid-1"}}},
 		health: cluster.ClusterCacheHealth{Reason: "Watching"},
 		store:  clustertest.NewStore(t),
 		pods:   make(chan cluster.ClusterCachedDataObjectCollectionWatchFrame),
@@ -659,7 +659,7 @@ func to(d time.Duration) logline.Bound {
 // lineAt is the line cursor of key's line at d past 10:00, from the first instance
 // of a fixture pod, the ordinal-th of its moment.
 func lineAt(key logline.StreamKey, d time.Duration, ordinal int) logline.Cursor {
-	return logline.Cursor{ContainerName: logline.ContainerName{Namespace: key.Namespace, Pod: key.Pod, Container: key.Container}, RunPlace: logline.RunPlace{ContainerID: containerID("uid-"+key.Pod, key.Container, 0), Timestamp: at(d), Ordinal: ordinal}}
+	return logline.Cursor{Namespace: key.Namespace, Pod: key.Pod, Container: key.Container, ContainerID: containerID("uid-"+key.Pod, key.Container, 0), Timestamp: at(d), Ordinal: ordinal}
 }
 
 // line cursor is the cursor of pod/container's line at d past 10:00, in prod, the
@@ -887,7 +887,7 @@ func until(d time.Duration) Window { return Window{Until: moment(d - time.Nanose
 // first at d past 10:00 hands out, in an open window: a read back from that line,
 // exclusive, size lines a page.
 func prevFrom(scope Scope, pod, container string, d time.Duration, size int) FetchRequest {
-	c := pageCursor{Scope: scope, resolvedWindow: resolvedWindow{ResolvedAt: at(time.Hour)}, at: lineAt(logline.StreamKey{Namespace: "prod", Pod: pod, Container: container}, d, 0)}
+	c := pageCursor{Scope: scope, ResolvedAt: at(time.Hour), at: lineAt(logline.StreamKey{Namespace: "prod", Pod: pod, Container: container}, d, 0)}
 	return FetchRequest{Cursor: encoded(c), PageSize: size}
 }
 
@@ -900,7 +900,7 @@ func seenAt(pod, container string, d time.Duration) []string {
 // aroundAt is the first page of scope's window from d, read with n lines of
 // context before it: a read on from d and a read back from it, in one page.
 func aroundAt(scope Scope, d time.Duration, n int) FetchRequest {
-	return FetchRequest{Scope: scope, Window: Window{Since: moment(d), Before: Padding{Lines: n}}, PageFrom: PageFromFirst, PageSize: 2 * n}
+	return FetchRequest{Scope: scope, Since: moment(d), Before: Padding{Lines: n}, PageFrom: PageFromFirst, PageSize: 2 * n}
 }
 
 // linesOf is lines as the records a page answers, their messages alone.
@@ -954,7 +954,7 @@ func seedStamped(t *testing.T, svc *Service, f *fakeService, row logstore.Stream
 func fileLines(ds ...time.Duration) []logstore.Line {
 	out := make([]logstore.Line, len(ds))
 	for i, d := range ds {
-		out[i] = logstore.Line{Pos: logstore.Pos{TS: at(d).UnixNano()}, Message: strconv.Itoa(int(d / time.Second))}
+		out[i] = logstore.Line{TS: at(d).UnixNano(), Message: strconv.Itoa(int(d / time.Second))}
 	}
 	return out
 }

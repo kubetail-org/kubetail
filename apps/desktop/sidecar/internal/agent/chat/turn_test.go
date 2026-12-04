@@ -219,7 +219,7 @@ func TestASettleThatCannotRewriteAnApprovalLeavesTheRunUnfinished(t *testing.T) 
 			return s, msg
 		},
 		"a cluster write": func(t *testing.T, hold chan struct{}) (*service, ChatMessage) {
-			s := startServiceWithTool(t, recorderTool{testTool: testTool{name: "Recorder"}, hold: hold})
+			s := startServiceWithTool(t, recorderTool{name: "Recorder", hold: hold})
 			fakeOf(s).SetToolCalls(llm.StagedCall("Recorder", `{}`))
 			msg := send(t, s, nil, "1", "hi")
 			awaitWrite(t, s, msg, ApprovalRefused)
@@ -1544,7 +1544,7 @@ func (r runtimeTool) Run(ctx context.Context, rt tools.Runtime, _ json.RawMessag
 func TestATurnsRuntimeIsItsChatsCluster(t *testing.T) {
 	t.Parallel()
 
-	s := startServiceWithTool(t, runtimeTool{testTool: testTool{name: "where"}})
+	s := startServiceWithTool(t, runtimeTool{name: "where"})
 	fakeOf(s).SetToolCalls(llm.StagedCall("where", `{}`))
 
 	msg := sendAndSettle(t, s, nil, "2", "first", "hi")
@@ -1568,7 +1568,7 @@ func TestATurnsRuntimeCarriesItsChatsSwitch(t *testing.T) {
 		_, err := s.SetSandboxDisabled(ctx, rt.ChatID, false)
 		assert.NoError(t, err)
 	}
-	s = startServiceWithTool(t, runtimeTool{testTool: testTool{name: "where"}, before: flip})
+	s = startServiceWithTool(t, runtimeTool{name: "where", before: flip})
 	s.sandboxState = sandbox.State{Available: true}
 	msg := sendAndSettle(t, s, nil, "1", "first", "hi")
 	_, err := s.SetSandboxDisabled(t.Context(), msg.ChatID, true)
@@ -1591,7 +1591,7 @@ func TestATurnsRuntimeCarriesItsChatsSwitch(t *testing.T) {
 func TestAMessagesOverrideRunsThatTurnAloneOutside(t *testing.T) {
 	t.Parallel()
 
-	s := startServiceWithTool(t, runtimeTool{testTool: testTool{name: "where"}})
+	s := startServiceWithTool(t, runtimeTool{name: "where"})
 	s.sandboxState = sandbox.State{Available: true}
 	first := sendAndSettle(t, s, nil, "1", "first", "hi")
 

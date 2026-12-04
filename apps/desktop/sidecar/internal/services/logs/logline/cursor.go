@@ -53,7 +53,7 @@ type Cursor struct {
 }
 
 // MomentAt is the line cursor of the moment t.
-func MomentAt(t time.Time) Cursor { return Cursor{RunPlace: RunPlace{Timestamp: t}} }
+func MomentAt(t time.Time) Cursor { return Cursor{Timestamp: t} }
 
 // isZero is whether c names nothing.
 func (c Cursor) IsZero() bool { return c.Timestamp.IsZero() }

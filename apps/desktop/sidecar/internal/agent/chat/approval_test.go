@@ -752,10 +752,10 @@ func TestASandboxedCallIsRecordedAsSandboxed(t *testing.T) {
 			sandboxed bool
 		}
 		tool := approvingTool{
-			testTool: testTool{name: "sbx", run: func(context.Context, json.RawMessage) (string, bool) {
+			name: "sbx", run: func(context.Context, json.RawMessage) (string, bool) {
 				whileRunning.cwd, whileRunning.sandboxed = cwdAndSandboxed(t, s)
 				return "ran", false
-			}},
+			},
 			approval: tools.Approval{Cwd: "/work", Sandboxed: true, Skip: skip},
 		}
 		s = startServiceWithTool(t, tool)
@@ -1269,7 +1269,7 @@ func TestTheSettleRewritesTheWrites(t *testing.T) {
 func TestASubagentsWriteIsBoundedByItsLimit(t *testing.T) {
 	t.Parallel()
 
-	s := startServiceWithAgent(t, writerTool{testTool: testTool{name: "Writer"}})
+	s := startServiceWithAgent(t, writerTool{name: "Writer"})
 	s.unansweredLimit = time.Millisecond
 	fakeOf(s).SetToolCalls(agentCall("Delete the pod."))
 	subagentFake(s, "Delete the pod.").SetToolCalls(llm.StagedCall("Writer", `{}`))
@@ -1381,7 +1381,7 @@ func TestARecordedWriteNeedsNoWait(t *testing.T) {
 	t.Parallel()
 
 	hold := make(chan struct{})
-	s := startServiceWithTool(t, recorderTool{testTool: testTool{name: "Recorder"}, hold: hold})
+	s := startServiceWithTool(t, recorderTool{name: "Recorder", hold: hold})
 	fakeOf(s).SetToolCalls(llm.StagedCall("Recorder", `{}`))
 
 	msg := send(t, s, nil, "1", "hi")
@@ -1515,7 +1515,7 @@ func TestAnActionIsRecordedWithItsRequest(t *testing.T) {
 	assert.Equal(t, []tools.ActionRequest{deleteX}, requests)
 
 	hold := make(chan struct{})
-	s = startServiceWithTool(t, recorderTool{testTool: testTool{name: "Recorder"}, hold: hold})
+	s = startServiceWithTool(t, recorderTool{name: "Recorder", hold: hold})
 	fakeOf(s).SetToolCalls(llm.StagedCall("Recorder", `{}`))
 	msg = send(t, s, nil, "1", "hi")
 	awaitWrite(t, s, msg, ApprovalRefused)
@@ -2037,10 +2037,10 @@ func TestTheRecordSaysTheNetworkOnceTheCallRuns(t *testing.T) {
 		var s *service
 		var whileRunning sql.NullString
 		tool := approvingTool{
-			testTool: testTool{name: "sbx", run: func(context.Context, json.RawMessage) (string, bool) {
+			name: "sbx", run: func(context.Context, json.RawMessage) (string, bool) {
 				whileRunning = networkOf(t, s)
 				return "ran", false
-			}},
+			},
 			approval: c.approval,
 		}
 		s = startServiceWithTool(t, tool)
@@ -2063,7 +2063,7 @@ func TestTheRecordSaysTheNetworkOnceTheCallRuns(t *testing.T) {
 	}
 
 	s := startServiceWithTool(t, approvingTool{
-		testTool: testTool{name: "sbx"},
+		name:     "sbx",
 		approval: tools.Approval{Cwd: "/work", Sandboxed: true, Network: session.NetworkApproved},
 	})
 	fakeOf(s).SetToolCalls(llm.StagedCall("sbx", `{}`))

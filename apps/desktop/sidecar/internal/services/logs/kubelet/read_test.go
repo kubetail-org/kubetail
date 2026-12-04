@@ -40,7 +40,7 @@ var web = Log{Key: logline.StreamKey{Namespace: "prod", Pod: "web", Container: "
 
 // runOf is l's container and runtime id, at no moment.
 func runOf(l Log) logline.Cursor {
-	return logline.Cursor{ContainerName: logline.ContainerName{Namespace: l.Key.Namespace, Pod: l.Key.Pod, Container: l.Key.Container}, RunPlace: logline.RunPlace{ContainerID: l.Instance}}
+	return logline.Cursor{Namespace: l.Key.Namespace, Pod: l.Key.Pod, Container: l.Key.Container, ContainerID: l.Instance}
 }
 
 // A forward read since a moment asks for its second and keeps that moment's line.

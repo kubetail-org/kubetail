@@ -106,54 +106,50 @@ func TestMergeResultsSuccess(t *testing.T) {
 			"no items",
 			[]corev1.PodList{
 				{
-					ListMeta: metav1.ListMeta{ResourceVersion: "1", RemainingItemCount: ptr.To[int64](0)},
-					Items:    []corev1.Pod{},
+					ResourceVersion: "1", RemainingItemCount: ptr.To[int64](0),
+					Items: []corev1.Pod{},
 				},
 				{
-					ListMeta: metav1.ListMeta{ResourceVersion: "2", RemainingItemCount: ptr.To[int64](0)},
-					Items:    []corev1.Pod{},
+					ResourceVersion: "2", RemainingItemCount: ptr.To[int64](0),
+					Items: []corev1.Pod{},
 				},
 			},
 			metav1.ListOptions{Limit: 10},
 			corev1.PodList{
-				ListMeta: metav1.ListMeta{
-					ResourceVersion:    "eyJuczAiOiIxIiwibnMxIjoiMiJ9",
-					RemainingItemCount: ptr.To[int64](0),
-					Continue:           "",
-				},
-				Items: []corev1.Pod{},
+				ResourceVersion:    "eyJuczAiOiIxIiwibnMxIjoiMiJ9",
+				RemainingItemCount: ptr.To[int64](0),
+				Continue:           "",
+				Items:              []corev1.Pod{},
 			},
 		},
 		{
 			"num items less than limit",
 			[]corev1.PodList{
 				{
-					ListMeta: metav1.ListMeta{ResourceVersion: "1", RemainingItemCount: ptr.To[int64](0)},
+					ResourceVersion: "1", RemainingItemCount: ptr.To[int64](0),
 					Items: []corev1.Pod{
-						{ObjectMeta: metav1.ObjectMeta{Name: "item-1-1"}},
-						{ObjectMeta: metav1.ObjectMeta{Name: "item-1-2"}},
+						{Name: "item-1-1"},
+						{Name: "item-1-2"},
 					},
 				},
 				{
-					ListMeta: metav1.ListMeta{ResourceVersion: "2", RemainingItemCount: ptr.To[int64](0)},
+					ResourceVersion: "2", RemainingItemCount: ptr.To[int64](0),
 					Items: []corev1.Pod{
-						{ObjectMeta: metav1.ObjectMeta{Name: "item-2-1"}},
-						{ObjectMeta: metav1.ObjectMeta{Name: "item-2-2"}},
+						{Name: "item-2-1"},
+						{Name: "item-2-2"},
 					},
 				},
 			},
 			metav1.ListOptions{Limit: 10},
 			corev1.PodList{
-				ListMeta: metav1.ListMeta{
-					ResourceVersion:    "eyJuczAiOiIxIiwibnMxIjoiMiJ9",
-					RemainingItemCount: ptr.To[int64](0),
-					Continue:           "",
-				},
+				ResourceVersion:    "eyJuczAiOiIxIiwibnMxIjoiMiJ9",
+				RemainingItemCount: ptr.To[int64](0),
+				Continue:           "",
 				Items: []corev1.Pod{
-					{ObjectMeta: metav1.ObjectMeta{Name: "item-1-1"}},
-					{ObjectMeta: metav1.ObjectMeta{Name: "item-1-2"}},
-					{ObjectMeta: metav1.ObjectMeta{Name: "item-2-1"}},
-					{ObjectMeta: metav1.ObjectMeta{Name: "item-2-2"}},
+					{Name: "item-1-1"},
+					{Name: "item-1-2"},
+					{Name: "item-2-1"},
+					{Name: "item-2-2"},
 				},
 			},
 		},
@@ -161,31 +157,29 @@ func TestMergeResultsSuccess(t *testing.T) {
 			"num items more than limit",
 			[]corev1.PodList{
 				{
-					ListMeta: metav1.ListMeta{ResourceVersion: "1", RemainingItemCount: ptr.To[int64](0)},
+					ResourceVersion: "1", RemainingItemCount: ptr.To[int64](0),
 					Items: []corev1.Pod{
-						{ObjectMeta: metav1.ObjectMeta{Name: "item-1-1"}},
-						{ObjectMeta: metav1.ObjectMeta{Name: "item-1-2"}},
+						{Name: "item-1-1"},
+						{Name: "item-1-2"},
 					},
 				},
 				{
-					ListMeta: metav1.ListMeta{ResourceVersion: "2", RemainingItemCount: ptr.To[int64](0)},
+					ResourceVersion: "2", RemainingItemCount: ptr.To[int64](0),
 					Items: []corev1.Pod{
-						{ObjectMeta: metav1.ObjectMeta{Name: "item-2-1"}},
-						{ObjectMeta: metav1.ObjectMeta{Name: "item-2-2"}},
+						{Name: "item-2-1"},
+						{Name: "item-2-2"},
 					},
 				},
 			},
 			metav1.ListOptions{Limit: 3},
 			corev1.PodList{
-				ListMeta: metav1.ListMeta{
-					ResourceVersion:    "eyJuczAiOiIxIiwibnMxIjoiMiJ9",
-					RemainingItemCount: ptr.To[int64](1),
-					Continue:           "eyJydiI6eyJuczAiOiIxIiwibnMxIjoiMiJ9LCJzdGFydCI6Iml0ZW0tMi0xIn0=",
-				},
+				ResourceVersion:    "eyJuczAiOiIxIiwibnMxIjoiMiJ9",
+				RemainingItemCount: ptr.To[int64](1),
+				Continue:           "eyJydiI6eyJuczAiOiIxIiwibnMxIjoiMiJ9LCJzdGFydCI6Iml0ZW0tMi0xIn0=",
 				Items: []corev1.Pod{
-					{ObjectMeta: metav1.ObjectMeta{Name: "item-1-1"}},
-					{ObjectMeta: metav1.ObjectMeta{Name: "item-1-2"}},
-					{ObjectMeta: metav1.ObjectMeta{Name: "item-2-1"}},
+					{Name: "item-1-1"},
+					{Name: "item-1-2"},
+					{Name: "item-2-1"},
 				},
 			},
 		},
@@ -193,31 +187,29 @@ func TestMergeResultsSuccess(t *testing.T) {
 			"items with mixed sorting",
 			[]corev1.PodList{
 				{
-					ListMeta: metav1.ListMeta{ResourceVersion: "1", RemainingItemCount: ptr.To[int64](0)},
+					ResourceVersion: "1", RemainingItemCount: ptr.To[int64](0),
 					Items: []corev1.Pod{
-						{ObjectMeta: metav1.ObjectMeta{Name: "item-A"}},
-						{ObjectMeta: metav1.ObjectMeta{Name: "item-C"}},
+						{Name: "item-A"},
+						{Name: "item-C"},
 					},
 				},
 				{
-					ListMeta: metav1.ListMeta{ResourceVersion: "2", RemainingItemCount: ptr.To[int64](0)},
+					ResourceVersion: "2", RemainingItemCount: ptr.To[int64](0),
 					Items: []corev1.Pod{
-						{ObjectMeta: metav1.ObjectMeta{Name: "item-B"}},
-						{ObjectMeta: metav1.ObjectMeta{Name: "item-D"}},
+						{Name: "item-B"},
+						{Name: "item-D"},
 					},
 				},
 			},
 			metav1.ListOptions{Limit: 3},
 			corev1.PodList{
-				ListMeta: metav1.ListMeta{
-					ResourceVersion:    "eyJuczAiOiIxIiwibnMxIjoiMiJ9",
-					RemainingItemCount: ptr.To[int64](1),
-					Continue:           "eyJydiI6eyJuczAiOiIxIiwibnMxIjoiMiJ9LCJzdGFydCI6Iml0ZW0tQyJ9",
-				},
+				ResourceVersion:    "eyJuczAiOiIxIiwibnMxIjoiMiJ9",
+				RemainingItemCount: ptr.To[int64](1),
+				Continue:           "eyJydiI6eyJuczAiOiIxIiwibnMxIjoiMiJ9LCJzdGFydCI6Iml0ZW0tQyJ9",
 				Items: []corev1.Pod{
-					{ObjectMeta: metav1.ObjectMeta{Name: "item-A"}},
-					{ObjectMeta: metav1.ObjectMeta{Name: "item-B"}},
-					{ObjectMeta: metav1.ObjectMeta{Name: "item-C"}},
+					{Name: "item-A"},
+					{Name: "item-B"},
+					{Name: "item-C"},
 				},
 			},
 		},
