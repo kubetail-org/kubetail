@@ -1,5 +1,11 @@
 name: publish-cli-winget
 
+# Opens a pull request on microsoft/winget-pkgs with a CLI final's manifests,
+# which install the release's Windows zips. A pre-release sends no `released`,
+# so only finals are published. check-channels.yml checks the published
+# channel daily; check-builds-cli.yml builds no WinGet manifest from main's
+# files yet.
+
 permissions:
   contents: read
 
@@ -19,14 +25,13 @@ on:
         type: boolean
         default: true
 
-# Every job runs on a dispatch, or when a cli/v release is published: the
-# other components' releases, desktop/v ones among them, publish nothing here.
 jobs:
   winget-release:
     name: Publish · WinGet
     if: >-
-      github.event_name == 'workflow_dispatch'
-      || startsWith(github.event.release.tag_name, 'cli/v')
+      github.repository == 'kubetail-org/kubetail'
+      && (github.event_name == 'workflow_dispatch'
+        || startsWith(github.event.release.tag_name, 'cli/v'))
     environment: production
     runs-on: ubuntu-24.04
     env:
@@ -36,8 +41,8 @@ jobs:
       - name: Configure
         id: config
         env:
-          INPUT_VERSION: ${{ github.event.inputs.version }}
-          INPUT_DRY_RUN: ${{ github.event.inputs.dry_run }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
         run: |
           if [ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]; then
             echo "version=$INPUT_VERSION" >> $GITHUB_OUTPUT

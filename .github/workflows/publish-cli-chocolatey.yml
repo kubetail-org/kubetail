@@ -1,5 +1,11 @@
 name: publish-cli-chocolatey
 
+# Pushes a CLI final to the Chocolatey community repository as kubetail, which
+# installs the release's Windows binaries. A pre-release sends no `released`,
+# so only finals are published. check-channels.yml checks the published
+# channel daily; check-builds-cli.yml builds no Chocolatey package from main's
+# files yet.
+
 permissions:
   contents: read
 
@@ -19,20 +25,19 @@ on:
         type: boolean
         default: true
 
-# Every job runs on a dispatch, or when a cli/v release is published: the
-# other components' releases, desktop/v ones among them, publish nothing here.
 jobs:
   generate-nuspec:
     name: Package · Chocolatey
     if: >-
-      github.event_name == 'workflow_dispatch'
-      || startsWith(github.event.release.tag_name, 'cli/v')
+      github.repository == 'kubetail-org/kubetail'
+      && (github.event_name == 'workflow_dispatch'
+        || startsWith(github.event.release.tag_name, 'cli/v'))
     runs-on: ubuntu-24.04
     steps:
       - name: Config
         id: config
         env:
-          INPUT_VERSION: ${{ github.event.inputs.version }}
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
           if [ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]; then
             echo "version=$INPUT_VERSION" >> $GITHUB_OUTPUT
@@ -94,8 +99,9 @@ jobs:
   push-to-chocolatey:
     name: Publish · Chocolatey
     if: >-
-      github.event_name == 'workflow_dispatch'
-      || startsWith(github.event.release.tag_name, 'cli/v')
+      github.repository == 'kubetail-org/kubetail'
+      && (github.event_name == 'workflow_dispatch'
+        || startsWith(github.event.release.tag_name, 'cli/v'))
     needs: generate-nuspec
     environment: production
     runs-on: windows-latest
@@ -104,7 +110,7 @@ jobs:
         id: config
         shell: bash
         env:
-          INPUT_DRY_RUN: ${{ github.event.inputs.dry_run }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
         run: |
           if [ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]; then
             echo "dry_run=$INPUT_DRY_RUN" >> $GITHUB_OUTPUT

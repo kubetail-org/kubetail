@@ -1,5 +1,11 @@
 name: publish-cli-macports
 
+# Opens a pull request on macports/macports-ports that updates devel/kubetail
+# to a CLI final, whose Portfile builds from the release's vendored source. A
+# pre-release sends no `released`, so only finals are published.
+# check-channels.yml checks the published channel daily; check-builds-cli.yml
+# builds no MacPorts port from main's files yet.
+
 permissions:
   contents: read
 
@@ -24,14 +30,13 @@ on:
         type: boolean
         default: true
 
-# Every job runs on a dispatch, or when a cli/v release is published: the
-# other components' releases, desktop/v ones among them, publish nothing here.
 jobs:
   publish:
     name: Publish · MacPorts
     if: >-
-      github.event_name == 'workflow_dispatch'
-      || startsWith(github.event.release.tag_name, 'cli/v')
+      github.repository == 'kubetail-org/kubetail'
+      && (github.event_name == 'workflow_dispatch'
+        || startsWith(github.event.release.tag_name, 'cli/v'))
     environment: production
     runs-on: macos-26
     timeout-minutes: 20
@@ -42,9 +47,9 @@ jobs:
       - name: Config
         id: config
         env:
-          INPUT_VERSION: ${{ github.event.inputs.version }}
-          INPUT_PORT_CHECKS: ${{ github.event.inputs.port_checks }}
-          INPUT_DRY_RUN: ${{ github.event.inputs.dry_run }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PORT_CHECKS: ${{ inputs.port_checks }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
         run: |
           if [ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]; then
             echo "version=$INPUT_VERSION" >> $GITHUB_OUTPUT
