@@ -1,6 +1,6 @@
 # src-tauri/src/updater — the in-app updater
 
-macOS and Windows update in the app; Linux does not. Also owns `scripts/sign-updater.sh` and `release-desktop.yml`'s `sign-updater` job. → [ADR: the updater trusts a current and a standby key](../../../docs/adr/2026-11-08-the-updater-trusts-a-current-and-a-standby-key.md).
+macOS and Windows update in the app; Linux does not, nor does a build without the default `updater` feature, which the MacPorts port leaves out ([ADR](../../../docs/adr/2026-12-04-macos-gets-the-app-on-macports-built-from-the-vendored-source.md)). Also owns `scripts/sign-updater.sh` and `release-desktop.yml`'s `sign-updater` job. → [ADR: the updater trusts a current and a standby key](../../../docs/adr/2026-11-08-the-updater-trusts-a-current-and-a-standby-key.md).
 
 `mod.rs` compiles and is tested on every platform. `platform.rs` wires `tauri-plugin-updater`, a macOS/Windows-only dependency, and is in `.github/codecov.yml`'s `ignore`.
 

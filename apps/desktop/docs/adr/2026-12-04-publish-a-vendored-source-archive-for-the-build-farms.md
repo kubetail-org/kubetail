@@ -3,6 +3,8 @@ title: Publish a vendored source archive for the build farms
 date: 2026-12-04
 scope: repo
 status: Accepted
+amended_by:
+  - [macOS gets the app on MacPorts, built from the vendored source](2026-12-04-macos-gets-the-app-on-macports-built-from-the-vendored-source.md)
 ---
 
 # Publish a vendored source archive for the build farms

@@ -15,9 +15,12 @@ Its releases are tagged `desktop/v<semver>`; the [CHANGELOG](../../CHANGELOG.md#
 
 ## Install
 
-Each [release](https://github.com/kubetail-org/kubetail/releases) attaches the app for macOS, Windows and Linux. On Linux, a package manager also installs it and keeps it up to date:
+Each [release](https://github.com/kubetail-org/kubetail/releases) attaches the app for macOS, Windows and Linux. A package manager also installs it and keeps it up to date:
 
 ```sh
+# macOS (MacPorts), built from source, updated by port rather than in the app
+sudo port install kubetail-desktop
+
 # Ubuntu 24.04 or newer (apt)
 sudo add-apt-repository ppa:kubetail/kubetail
 sudo apt update && sudo apt install kubetail-desktop

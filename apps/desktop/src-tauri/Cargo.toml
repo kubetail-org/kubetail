@@ -60,6 +60,11 @@ base64 = "0.23"
 # (We don't distribute via the Mac App Store, so this is a prod-hygiene rule,
 # not an App Store one.) Build with `pnpm tauri build --features debug-prod`.
 debug-prod = ["tauri/devtools"]
+# The in-app updater's checks, on macOS and Windows. A package manager that
+# builds the app and updates it itself, MacPorts, builds without it
+# (`--no-default-features`).
+updater = []
+default = ["updater"]
 
 [dependencies]
 # `macos-private-api` turns on `wry/transparent`, which clears `WKWebView`'s

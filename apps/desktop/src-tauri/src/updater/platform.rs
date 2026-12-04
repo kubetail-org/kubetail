@@ -50,9 +50,11 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R, Config> {
 
 /// Checks for an update until the app quits, and keeps the tray's offer to the
 /// latest answer. A debug build checks nothing: it is not an installed app.
+/// Nor does a build without the `updater` feature: a package manager that
+/// builds the app, MacPorts, owns the install and its updates.
 pub fn spawn_update_checker(app: &AppHandle, rebuild: fn(&AppHandle)) {
     app.manage(Pending::default());
-    if cfg!(debug_assertions) {
+    if cfg!(debug_assertions) || cfg!(not(feature = "updater")) {
         return;
     }
     let app = app.clone();
