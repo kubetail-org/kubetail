@@ -8,9 +8,10 @@
 set -euo pipefail
 
 package="${1:?usage: check-linux-package.sh <package>}"
-# apt-get, dnf and zypper read a path only when it holds a slash.
+# apt-get reads a file only from a path that starts with ./ or /; it takes
+# dir/file.deb for a package named dir at release /file.deb.
 case "$package" in
-  */*) ;;
+  /* | ./*) ;;
   *) package="./$package" ;;
 esac
 

@@ -3,6 +3,7 @@ title: Build and install the desktop's Linux packages on every push to main
 date: 2026-12-04
 scope: repo
 status: Accepted
+amended_by: [The Linux packages do not support RHEL 9](../../apps/desktop/docs/adr/2026-12-04-the-linux-packages-do-not-support-rhel-9.md)
 ---
 
 # Build and install the desktop's Linux packages on every push to main
