@@ -2,9 +2,10 @@ name: publish-cli-winget
 
 # Opens a pull request on microsoft/winget-pkgs with a CLI final's manifests,
 # which install the release's Windows zips. A pre-release sends no `released`,
-# so only finals are published. check-channels-cli.yml checks the published
-# channel daily; check-builds-cli.yml builds no WinGet manifest from main's
-# files yet.
+# so only finals are published. cli/scripts/render-winget-manifest.sh renders
+# the manifests. check-channels-cli.yml checks the published channel daily;
+# check-builds-cli.yml validates main's manifests and installs from them
+# daily.
 
 permissions:
   contents: read
@@ -64,7 +65,9 @@ jobs:
       - name: Checkout this repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: .github/ci-config/winget
+          sparse-checkout: |
+            cli/scripts
+            .github/ci-config/winget
           sparse-checkout-cone-mode: false
           path: kubetail
           persist-credentials: false
@@ -78,41 +81,13 @@ jobs:
           fileName: "SHA256SUMS"
           out-file-path: "downloads"
 
-      - name: Extract shasums
-        id: meta
-        working-directory: ./downloads
-        run: |
-          AMD64_SHA256=$( tr -d '\r' < './SHA256SUMS' | awk '$2 == "kubetail-windows-amd64.zip" {print $1}' )
-          ARM64_SHA256=$( tr -d '\r' < './SHA256SUMS' | awk '$2 == "kubetail-windows-arm64.zip" {print $1}' )
-
-          echo "amd64_sha256=$AMD64_SHA256" >> $GITHUB_OUTPUT
-          echo "arm64_sha256=$ARM64_SHA256" >> $GITHUB_OUTPUT
-
-      - name: Execute winget manifest templates
+      - name: Render manifests
         env:
           VERSION: ${{ steps.config.outputs.version }}
-          AMD64_SHA256: ${{ steps.meta.outputs.amd64_sha256 }}
-          ARM64_SHA256: ${{ steps.meta.outputs.arm64_sha256 }}
-          SRC_DIR: kubetail/.github/ci-config/winget
           DST_DIR: winget-pkgs/manifests/k/Kubetail/Kubetail/${{ steps.config.outputs.version }}
           DRY_RUN: ${{ steps.config.outputs.dry_run }}
         run: |
-          mkdir -p "${DST_DIR}"
-
-          # Kubetail.Kubetail.yaml
-          envsubst '${VERSION}' \
-            < "${SRC_DIR}/Kubetail.Kubetail.yaml.tmpl" \
-            > "${DST_DIR}/Kubetail.Kubetail.yaml"
-
-          # Kubetail.Kubetail.locale.en-US.yaml
-          envsubst '${VERSION}' \
-            < "${SRC_DIR}/Kubetail.Kubetail.locale.en-US.yaml.tmpl" \
-            > "${DST_DIR}/Kubetail.Kubetail.locale.en-US.yaml"
-
-          # Kubetail.Kubetail.installer.yaml
-          envsubst '${VERSION} ${AMD64_SHA256} ${ARM64_SHA256}' \
-            < "${SRC_DIR}/Kubetail.Kubetail.installer.yaml.tmpl" \
-            > "${DST_DIR}/Kubetail.Kubetail.installer.yaml"
+          bash kubetail/cli/scripts/render-winget-manifest.sh "$VERSION" downloads/SHA256SUMS "$DST_DIR"
 
           if [ "$DRY_RUN" == "true" ]; then
             ls -lah "${DST_DIR}"

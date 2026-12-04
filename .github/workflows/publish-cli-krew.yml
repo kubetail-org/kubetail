@@ -3,8 +3,9 @@ name: publish-cli-krew
 # Opens a pull request on krew-index, through krew-release-bot, with a CLI
 # final's plugin manifest, which installs the release's tarballs. A
 # pre-release sends no `released`, so only finals are published.
+# cli/scripts/render-krew-manifest.sh renders the manifest.
 # check-channels-cli.yml checks the published channel daily;
-# check-builds-cli.yml builds no krew manifest from main's files yet.
+# check-builds-cli.yml installs the plugin from main's manifest daily.
 
 permissions:
   contents: read
@@ -48,6 +49,15 @@ jobs:
             echo "dry_run=false" >> $GITHUB_OUTPUT
           fi
 
+      - name: Get scripts and template
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            cli/scripts
+            .github/ci-config/krew
+          sparse-checkout-cone-mode: false
+
       - name: Download SHA256SUMS
         uses: robinraju/release-downloader@28fc21f50d76778e7023361aa1f863e717d3d56f # v1.13
         with:
@@ -56,46 +66,10 @@ jobs:
           fileName: "SHA256SUMS"
           out-file-path: "downloads"
 
-      - name: Extract shasums
-        id: meta
-        working-directory: ./downloads
-        run: |
-          set -euo pipefail
-
-          DARWIN_AMD64_SHA256=$( tr -d '\r' < './SHA256SUMS' | awk '$2 == "kubetail-darwin-amd64.tar.gz" {print $1}' )
-          DARWIN_ARM64_SHA256=$( tr -d '\r' < './SHA256SUMS' | awk '$2 == "kubetail-darwin-arm64.tar.gz" {print $1}' )
-          LINUX_AMD64_SHA256=$( tr -d '\r' < './SHA256SUMS' | awk '$2 == "kubetail-linux-amd64.tar.gz" {print $1}' )
-          LINUX_ARM64_SHA256=$( tr -d '\r' < './SHA256SUMS' | awk '$2 == "kubetail-linux-arm64.tar.gz" {print $1}' )
-          WINDOWS_AMD64_SHA256=$( tr -d '\r' < './SHA256SUMS' | awk '$2 == "kubetail-windows-amd64.tar.gz" {print $1}' )
-          WINDOWS_ARM64_SHA256=$( tr -d '\r' < './SHA256SUMS' | awk '$2 == "kubetail-windows-arm64.tar.gz" {print $1}' )
-
-          echo "darwin_amd64_sha256=$DARWIN_AMD64_SHA256" >> $GITHUB_OUTPUT
-          echo "darwin_arm64_sha256=$DARWIN_ARM64_SHA256" >> $GITHUB_OUTPUT
-          echo "linux_amd64_sha256=$LINUX_AMD64_SHA256" >> $GITHUB_OUTPUT
-          echo "linux_arm64_sha256=$LINUX_ARM64_SHA256" >> $GITHUB_OUTPUT
-          echo "windows_amd64_sha256=$WINDOWS_AMD64_SHA256" >> $GITHUB_OUTPUT
-          echo "windows_arm64_sha256=$WINDOWS_ARM64_SHA256" >> $GITHUB_OUTPUT
-
-      - name: Get template
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/ci-config/krew.yaml.tmpl
-          sparse-checkout-cone-mode: false
-
-      - name: Execute template
+      - name: Render manifest
         env:
           VERSION: ${{ steps.config.outputs.version }}
-          DARWIN_AMD64_SHA256: ${{ steps.meta.outputs.darwin_amd64_sha256 }}
-          DARWIN_ARM64_SHA256: ${{ steps.meta.outputs.darwin_arm64_sha256 }}
-          LINUX_AMD64_SHA256: ${{ steps.meta.outputs.linux_amd64_sha256 }}
-          LINUX_ARM64_SHA256: ${{ steps.meta.outputs.linux_arm64_sha256 }}
-          WINDOWS_AMD64_SHA256: ${{ steps.meta.outputs.windows_amd64_sha256 }}
-          WINDOWS_ARM64_SHA256: ${{ steps.meta.outputs.windows_arm64_sha256 }}
-        run: |
-          envsubst '${VERSION} ${DARWIN_AMD64_SHA256} ${DARWIN_ARM64_SHA256} ${LINUX_AMD64_SHA256} ${LINUX_ARM64_SHA256} ${WINDOWS_AMD64_SHA256} ${WINDOWS_ARM64_SHA256}' \
-            < ".github/ci-config/krew.yaml.tmpl" \
-            > "krew.yaml"
+        run: bash cli/scripts/render-krew-manifest.sh "$VERSION" downloads/SHA256SUMS .
 
       - name: Debug
         if: ${{ steps.config.outputs.dry_run == 'true' }}

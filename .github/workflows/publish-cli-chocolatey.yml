@@ -2,9 +2,10 @@ name: publish-cli-chocolatey
 
 # Pushes a CLI final to the Chocolatey community repository as kubetail, which
 # installs the release's Windows binaries. A pre-release sends no `released`,
-# so only finals are published. check-channels-cli.yml checks the published
-# channel daily; check-builds-cli.yml builds no Chocolatey package from main's
-# files yet.
+# so only finals are published. cli/scripts/render-chocolatey-manifest.sh
+# renders the package's source. check-channels-cli.yml checks the published
+# channel daily; check-builds-cli.yml packs main's package and installs it
+# daily.
 
 permissions:
   contents: read
@@ -45,6 +46,15 @@ jobs:
             echo "version=${GITHUB_REF#refs/tags/cli/v}" >> $GITHUB_OUTPUT
           fi
 
+      - name: Checkout repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            cli/scripts
+            .github/ci-config/chocolatey
+          sparse-checkout-cone-mode: false
+
       - name: Download SHA256SUMS
         uses: robinraju/release-downloader@28fc21f50d76778e7023361aa1f863e717d3d56f # v1.13
         with:
@@ -53,42 +63,10 @@ jobs:
           fileName: "SHA256SUMS"
           out-file-path: "downloads"
 
-      - name: Extract tags and shasums
-        id: meta
-        working-directory: ./downloads
-        run: |
-          AMD64_SHA256=$( tr -d '\r' < './SHA256SUMS' | awk '$2 == "kubetail-windows-amd64" {print $1}' )
-          ARM64_SHA256=$( tr -d '\r' < './SHA256SUMS' | awk '$2 == "kubetail-windows-arm64" {print $1}' )
-
-          echo "amd64_sha256=$AMD64_SHA256" >> $GITHUB_OUTPUT
-          echo "arm64_sha256=$ARM64_SHA256" >> $GITHUB_OUTPUT
-
-      - name: Checkout repo
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Execute templates
+      - name: Render package source
         env:
           VERSION: ${{ steps.config.outputs.version }}
-          AMD64_SHA256: ${{ steps.meta.outputs.amd64_sha256 }}
-          ARM64_SHA256: ${{ steps.meta.outputs.arm64_sha256 }}
-          SRC_DIR: .github/ci-config/chocolatey
-          DST_DIR: nuspec
-        run: |
-          mkdir -p "${DST_DIR}/tools"
-
-          # kubetail.nuspec
-          envsubst '${VERSION}' \
-            < "${SRC_DIR}/kubetail.nuspec.tmpl" \
-            > "${DST_DIR}/kubetail.nuspec"
-
-          # chocolateyInstall.ps1
-          envsubst '${VERSION} ${AMD64_SHA256} ${ARM64_SHA256}' \
-            < "${SRC_DIR}/tools/chocolateyInstall.ps1.tmpl" \
-            > "${DST_DIR}/tools/chocolateyInstall.ps1"
-
-          cp "${SRC_DIR}/README.md" "${DST_DIR}/"
+        run: bash cli/scripts/render-chocolatey-manifest.sh "$VERSION" downloads/SHA256SUMS nuspec
 
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
