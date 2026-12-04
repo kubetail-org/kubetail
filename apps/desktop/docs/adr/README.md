@@ -246,3 +246,4 @@ What differs here:
 | 2026-12-02 | [The bell and the tray show unread notifications](2026-12-02-the-bell-and-the-tray-show-unread-notifications.md) | cross-cutting | Accepted |
 | 2026-12-02 | [Raise an OS notification from the host, with text fixed per event type](2026-12-02-raise-an-os-notification-from-the-host-with-text-fixed-per-event-type.md) | cross-cutting | Accepted |
 | 2026-12-04 | [The Linux packages do not support RHEL 9](2026-12-04-the-linux-packages-do-not-support-rhel-9.md) | repo | Accepted |
+| 2026-12-04 | [Publish a vendored source archive for the build farms](2026-12-04-publish-a-vendored-source-archive-for-the-build-farms.md) | repo | Accepted |

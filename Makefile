@@ -30,7 +30,7 @@ LDFLAGS := -ldflags="-s -w -X 'github.com/kubetail-org/kubetail/cli/cmd.version=
 	test-desktop-sidecar test-desktop-host test-desktop-webview test-desktop-host-release test-desktop-sandbox \
 	build-desktop-sidecar build-desktop-sidecar-for-host build-desktop-sidecar-dev build-desktop-webview \
 	build-desktop-bwrap build-desktop-pasta build-desktop-linux-packages \
-	build-desktop-embedded-sources generate-desktop-prompts generate-desktop-icons \
+	build-desktop-vendored-source generate-desktop-prompts generate-desktop-icons \
 	test-desktop-livecache test-desktop-liveswitch status-desktop-design record-desktop-design \
 	clean-desktop-data uninstall-desktop \
 	lint-e2e test-e2e \
@@ -290,8 +290,10 @@ build-desktop-pasta: ## Build the pinned pasta the desktop's Linux packages carr
 build-desktop-linux-packages: ## Bundle the desktop's .deb and .rpm into bin/desktop-packages/, under VERSION, RPM_VERSION and RPM_RELEASE (Linux only)
 	cd $(DESKTOP_DIR) && bash scripts/build-linux-packages.sh $(CURDIR)/bin/desktop-packages
 
-build-desktop-embedded-sources: ## Bundle bwrap's and pasta's source into the desktop's src-tauri/linux/embedded-sources.tar.gz
-	cd $(DESKTOP_DIR) && bash scripts/build-embedded-sources.sh
+# Bundles the webview, bwrap's and pasta's tarballs already built, so
+# build-desktop-webview, build-desktop-bwrap and build-desktop-pasta run first.
+build-desktop-vendored-source: ## Build the desktop's source with its dependencies vendored into bin/desktop-source/, under VERSION (needs cargo-vendor-filterer)
+	cd $(DESKTOP_DIR) && VERSION=$(VERSION) bash scripts/build-vendored-source.sh $(CURDIR)/bin/desktop-source
 
 # scripts/generate.sh. src-tauri/build.rs emits the Rust gRPC bindings on every
 # build, so build-desktop surfaces their errors.

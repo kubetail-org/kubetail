@@ -181,6 +181,7 @@ jobs:
 
       - uses: ./.github/actions/setup-environment
         with:
+          setup-go: "true"
           setup-rust: "true"
           rust-workspace: apps/desktop/src-tauri
           setup-node: "true"
@@ -194,6 +195,11 @@ jobs:
             libayatana-appindicator3-dev librsvg2-dev librsvg2-bin \
             patchelf file desktop-file-utils xdg-utils \
             build-essential meson ninja-build libcap-dev
+
+      # From src-tauri/, so rustup applies rust-toolchain.toml's pin.
+      - name: Install cargo-vendor-filterer
+        working-directory: apps/desktop/src-tauri
+        run: cargo install --locked cargo-vendor-filterer --version 0.5.18
 
       - name: Download sidecar artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -214,11 +220,6 @@ jobs:
       - name: Build pasta
         run: make build-desktop-pasta
 
-      # bubblewrap is LGPL and passt GPL: the release carries the source bwrap
-      # and pasta were built from.
-      - name: Bundle embedded sources
-        run: make build-desktop-embedded-sources
-
       # make installs apps/desktop's dependencies first.
       - name: Build packages
         env:
@@ -226,6 +227,14 @@ jobs:
           RPM_VERSION: ${{ needs.config.outputs.rpm_version }}
           RPM_RELEASE: ${{ needs.config.outputs.rpm_release }}
         run: make build-desktop-linux-packages
+
+      # After the packages, whose build leaves the webview in apps/desktop/dist.
+      # It carries the tarballs bwrap and pasta were built from: bubblewrap is
+      # LGPL and passt GPL, so the release carries their source.
+      - name: Build vendored source
+        env:
+          VERSION: ${{ needs.config.outputs.version }}
+        run: make build-desktop-vendored-source
 
       - name: Upload bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -235,11 +244,11 @@ jobs:
 
       # Not prefixed "assets-bundle-": the release job compares each
       # architecture's archive before attaching one.
-      - name: Upload embedded sources
+      - name: Upload vendored source
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: embedded-sources-linux-${{ matrix.arch }}
-          path: apps/desktop/src-tauri/linux/embedded-sources.tar.gz
+          name: vendored-source-linux-${{ matrix.arch }}
+          path: bin/desktop-source/*
 
   # Only a stock 24.04 proves the AppArmor profiles load and let Kubetail's own
   # bwrap and pasta run what the sandbox asks: the whole chain, as the probe
@@ -648,23 +657,22 @@ jobs:
           path: assets
           merge-multiple: true
 
-      - name: Download embedded sources
+      - name: Download vendored source
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: embedded-sources-linux-*
-          path: ${{ runner.temp }}/embedded-sources
+          pattern: vendored-source-linux-*
+          path: ${{ runner.temp }}/vendored-source
 
-      # The archive is reproducible, so equal bytes prove every architecture's
-      # bwrap and pasta were built from the same source.
-      - name: Attach embedded sources
-        working-directory: ${{ runner.temp }}/embedded-sources
+      # The archive is reproducible, so equal bytes prove every architecture
+      # was built from the same source.
+      - name: Attach vendored source
+        working-directory: ${{ runner.temp }}/vendored-source
         env:
           VERSION: ${{ needs.config.outputs.version }}
         run: |
-          cmp embedded-sources-linux-amd64/embedded-sources.tar.gz \
-            embedded-sources-linux-arm64/embedded-sources.tar.gz
-          cp embedded-sources-linux-amd64/embedded-sources.tar.gz \
-            "$GITHUB_WORKSPACE/assets/kubetail-desktop-$VERSION-embedded-sources.tar.gz"
+          name="kubetail-desktop-$VERSION-vendored.tar.gz"
+          cmp "vendored-source-linux-amd64/$name" "vendored-source-linux-arm64/$name"
+          cp "vendored-source-linux-amd64/$name" "$GITHUB_WORKSPACE/assets/$name"
 
       - name: Generate SBOM
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
@@ -727,7 +735,7 @@ jobs:
             "kubetail-desktop-$VERSION-windows-amd64.msi"
             "kubetail-desktop-$VERSION-windows-arm64.msi"
             "kubetail-desktop-$VERSION.cdx.json"
-            "kubetail-desktop-$VERSION-embedded-sources.tar.gz"
+            "kubetail-desktop-$VERSION-vendored.tar.gz"
             "${manifests[@]}"
             SHA256SUMS
             SHA256SUMS.asc

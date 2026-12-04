@@ -3,7 +3,9 @@ title: Release files are named kubetail-<product>-<version>-<os>-<arch>
 date: 2026-11-08
 scope: repo
 status: Accepted
-amended_by: 2026-11-25-import-kstack-without-its-history-and-reset-its-migrations.md
+amended_by:
+  - 2026-11-25-import-kstack-without-its-history-and-reset-its-migrations.md
+  - 2026-12-04-publish-a-vendored-source-archive-for-the-build-farms.md
 ---
 
 # Release files are named kubetail-\<product\>-\<version\>-\<os\>-\<arch\>

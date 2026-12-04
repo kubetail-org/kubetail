@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds the pasta Kubetail's Linux packages carry, from one pinned passt release,
 # into src-tauri/linux/: pasta itself and the tarball it was built from, which
-# `make build-desktop-embedded-sources` bundles as pasta's source. It fails when licenses/ is
-# stale for that release (licenses/README.md).
+# `make build-desktop-vendored-source` bundles as pasta's source. It fails when
+# licenses/ is stale for that release (licenses/README.md).
 #
 # pasta is passt's binary under another name, which is how it knows to run as
 # pasta. Its AVX2 build is left out: pasta runs without it, after one warning
@@ -28,8 +28,14 @@ TARBALL="passt-$VERSION.tar.xz"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-echo "→ fetching passt $VERSION"
-curl -fsSL --retry 3 --retry-all-errors -o "$WORK/$TARBALL" "https://passt.top/passt/snapshot/$TARBALL"
+# A tarball already here is used as is, checksum checked: the vendored source
+# carries it, so a build farm builds with no network.
+if [ -f "$OUT_DIR/$TARBALL" ]; then
+  cp "$OUT_DIR/$TARBALL" "$WORK/$TARBALL"
+else
+  echo "→ fetching passt $VERSION"
+  curl -fsSL --retry 3 --retry-all-errors -o "$WORK/$TARBALL" "https://passt.top/passt/snapshot/$TARBALL"
+fi
 echo "$SHA256  $WORK/$TARBALL" | sha256sum -c --quiet -
 
 tar -xJf "$WORK/$TARBALL" -C "$WORK"
