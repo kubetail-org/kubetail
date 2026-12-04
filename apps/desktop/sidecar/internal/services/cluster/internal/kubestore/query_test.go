@@ -124,6 +124,7 @@ func TestEveryViewReads(t *testing.T) {
 		"objects": {"uid", "api_version", "api_group", "version", "kind", "resource", "namespace", "name",
 			"created_at", "changed_at", "generation", "resource_version", "phase", "ready", "total",
 			"restarts", "node_name", "owner_uid", "status_reason", "status_verdict", "status_first_seen_at", "status_cluster_at",
+			"status_label", "status_detail",
 			"labels", "body"},
 		"labels":      {"object_uid", "key", "value"},
 		"annotations": {"object_uid", "key", "value"},

@@ -17,7 +17,7 @@
 import { useMemo } from 'react';
 
 import { useActiveCluster } from '@/lib/active-cluster';
-import { statusTone } from '@/lib/cluster-cached-data-objects';
+import { pillStatus } from '@/lib/cluster-cached-data-objects';
 import type { ObjectStatus } from '@/lib/cluster-cached-data-objects';
 import { useClusterCachedDataOverviewStateWatch } from '@/lib/cluster-cached-data-overview';
 import type { ClusterCachedDataOverview } from '@/lib/cluster-cached-data-overview';
@@ -95,7 +95,7 @@ function problemPod(p: ClusterCachedDataOverview['problemPods'][number]): Proble
     namespace: p.namespace,
     ownerKind: p.ownerKind,
     ownerName: p.ownerName,
-    status: { label: p.status.reason, tone: statusTone(p.status.verdict) },
+    status: pillStatus(p.status),
     ...since(p.status),
     staticPodUID: p.staticPodUID ?? undefined,
   };

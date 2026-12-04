@@ -42,10 +42,11 @@ var (
 	datasourceKind  = Kind{APIVersion: "grafana.integreatly.org/v1beta1", Kind: "GrafanaDatasource", Resource: "grafanadatasources"}
 )
 
-// newTestStore opens one cache's store for the test's life.
+// newTestStore opens one cache's store for the test's life. Its deadline loop is not started,
+// so a test may swap the file's clock; one that wants the loop starts it (startRecoveries).
 func newTestStore(t testing.TB, opts ...Option) *Store {
 	t.Helper()
-	m := NewManager(t.TempDir(), Retention{}, opts...)
+	m := NewManager(t.TempDir(), Retention{}, append([]Option{withoutRecoveryLoop()}, opts...)...)
 	t.Cleanup(func() { require.NoError(t, m.Close()) })
 	store, err := m.OpenOrCreate(1)
 	require.NoError(t, err)

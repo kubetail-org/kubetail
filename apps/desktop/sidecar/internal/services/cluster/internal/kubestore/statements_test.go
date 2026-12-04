@@ -43,6 +43,9 @@ func TestEveryStatementDeclaresWhatItDoes(t *testing.T) {
 		stmtStoredBodyOfChangedSpec: "it must see the row the same transaction is about to replace",
 		stmtSelectUIDsOfKind:        "it picks the batch of rows the same transaction deletes",
 		stmtSelectSweepPage:         "it bounds the batch the same transaction records",
+		stmtSelectRecoveryEpisodes:  "it reads the episodes the same transaction steps and rewrites",
+		stmtSelectDueRecoveryPods:   "it reads the pods the same transaction writes again",
+		stmtSelectContainerRestarts: "it must see the rows the same transaction is about to replace",
 	}
 
 	require.Len(t, statements, numStmts)

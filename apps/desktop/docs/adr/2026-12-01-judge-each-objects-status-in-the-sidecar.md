@@ -72,10 +72,84 @@ Both are served on `ClusterCachedDataObjectStatus`, as `firstSeenAt` and `cluste
 dashboard dates a problem by the cluster's time when it is the earlier, else by the first sight,
 and says when it is the first sight.
 
-A crash-looping pod reads `NotReady` (pending) while a retry runs, or `Running` (ok) with no
-readiness probe, so its verdict leaves `failing` on each retry and its first sight starts again
-with each crash. One body cannot tell such a retry from an ordinary start
-([#1855](https://github.com/kubetail-org/kubetail/issues/1855)).
+**A pod recovering from a container's crashes reads through its recovery episode**
+([#1855](https://github.com/kubetail-org/kubetail/issues/1855), `kubestore/podrecovery.go`).
+One body cannot tell a retry from an ordinary start: between crashes a crash-looping pod reads
+`NotReady` or `Running`, so its verdict would leave `failing` on each retry and its first sight
+would start again with each crash. So the cache keeps, per container whose restart policy
+retries it, a row of `pod_recovery_episodes`: the crashes it counted, how many of the
+container's instances had ended at the last write, the running instance and when the cache
+first saw it running and ready. The row stays until the pod goes, so the next crash is counted
+from it.
+
+**A body has no history, so the cache misses some of what happens between two of them. Where
+the evidence is short, a rule holds the pod pending or failing too long, never too briefly.**
+
+- Crashes are counted from the kubelet's `restartCount`, the number it gives each new instance.
+  An instance that is terminated or backing off has ended too, so a body proves `restartCount`
+  instances ended, plus one in those states. Each instance that ended since the last write is a
+  crash, seen or not: a crash missed in a gap is counted, and a body seen twice adds none.
+- A `restartCount` that falls below the one the cache holds, as it does when a node's runtime
+  loses its state, keeps the count and is counted from again; a body that shows a crash under
+  the lower number adds one.
+- The kubelet reports an instance its runtime lost as terminated with `ContainerStatusUnknown`
+  and exit code 137, and its count already includes it. The policy judges that exit as any
+  other, since a pod-level decision can skip the restart.
+- An episode opens on a crash the policy retries, on a back-off, or on a `restartCount` above
+  the one the cache holds for the container, which is how a first restart shows when no body
+  carried the crash. A matching `restartPolicyRules` entry, of either action, decides an exit
+  first. Otherwise, under the pod's `Always`, any exit is a crash; under `OnFailure` a nonzero
+  one; a container's own `restartPolicy` wins, and a restartable init container always retries.
+  A plain init container has none. An exit nothing retries opens no episode, and releases one
+  that is open: it keeps its count, since a restart of the whole pod, which a sibling's rule
+  can ask for, starts the container again.
+- A container the cache has not seen opens at one crash, whatever its `restartCount`. A list
+  that first sees one in back-off with three or more restarts and a last run under ten minutes
+  starts it at three.
+- A crash after a run of ten minutes starts the count again. Only the kubelet's `startedAt` and
+  `finishedAt` for an instance that ended decide it, so the count does not depend on when the
+  cache hears of a crash, and a crash with no times lowers nothing. A terminated state is the
+  newest instance to end, and its long run leaves one crash. A last termination can be carried
+  over from an older instance, so its long run counts only when its container id is the
+  instance the episode last saw running. Then every crash counted in that write is that one or
+  later, and those are the count.
+- Below three crashes the pod reads `pending` until the retry has been ready (running, with no
+  readiness probe) for a minute on the cache's clock. From three it reads `failing` until an
+  instance has run ten minutes on that clock, ready or not. The pod is then released: it reads
+  as usual, and the episode keeps its count until the next crash.
+- The pod's reason stays the ordinary reader's, so SQL still finds `CrashLoopBackOff`.
+  `status_label` (`Recovering · Waiting`, `Starting` or `Running`) and `status_detail`, a sentence
+  naming the container, are what the dashboard draws in its place. A container's failure other
+  than the crash or back-off its episode reads, such as `ImagePullBackOff`, wins the label. A recovering reading has no `status_cluster_at`.
+- Time alone releases a pod, so the store rereads each pod whose deadline has passed, a batch
+  per transaction. Such a reread keeps the row's `updated_at`, the time a relist prunes by. A
+  release changes the reading and never the count; a due pod whose stored body no longer reads
+  loses its episodes and the reading they gave it. The cache has no signal that it has caught
+  up with a watch that sends no bookmarks, so no rule waits for one, and a release made while
+  the cache is behind the cluster shows a stale reading until the next body.
+- An episode remembers when it became failing, and a pod that reads `failing` through it is
+  first seen no later than then. So a release that the next crash takes back does not make the
+  failure look new, whatever the pod read in between.
+- A list restarts each readiness window, since a gap proves nothing about readiness, so a pod
+  not yet released is never only touched.
+
+What the cache accepts, each in the direction of the rule above or corrected by the next crash:
+
+- A crash with no times after a real ten-minute run adds to the count, and the pod is dated
+  from the earlier failure.
+- A run of ten minutes lowers nothing unless a body shows it ending, as a terminated state or
+  as the last termination of the instance the cache last saw running. A container whose long
+  runs the cache never sees keeps adding to its count, and reads `failing` after each crash
+  until its retry has run ten minutes on the cache's clock.
+- An instance its runtime lost under `Never` reads by its ordinary reason even when the kubelet
+  restarts it. The restart, once a body shows it, opens an episode.
+- An instance that ended behind a waiting reason other than a back-off, such as `ErrImagePull`,
+  is counted when the next one starts. The pod reads `failing` by that reason meanwhile.
+- A stable minute released while the cache was behind stays released until the next crash, so
+  a pod whose readiness flapped in the gap reads as usual meanwhile.
+
+`ClusterCachedDataObjectStatus` serves them as nullable `label` and `detail`. The dashboard draws
+`label ?? reason`, and shows the detail on hover and keyboard focus.
 
 ## Alternatives considered
 
@@ -100,7 +174,7 @@ with each crash. One body cannot tell such a retry from an ordinary start
 ## Consequences
 
 Each kind's rule has one home and one test table, beside its reader. A change to a rule bumps
-`writerVersion` (4), which reaches a row only when its object is written again or its kind is
+`writerVersion` (5), which reaches a row only when its object is written again or its kind is
 listed: a kind that resumes from its cookie lists nothing, so an unchanged object keeps the
 status an older build stored, or none. A SQL migration cannot run the readers, but it can delete
 the affected kinds' cookies, and each then lists again at its next open. Until `desktop/v0.1.0`

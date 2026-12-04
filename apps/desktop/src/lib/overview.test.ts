@@ -50,6 +50,8 @@ const OVERVIEW: ClusterCachedDataOverview = {
       ownerName: '',
       status: {
         verdict: 'Failing',
+        label: null,
+        detail: null,
         reason: 'CrashLoopBackOff',
         firstSeenAt: '2026-11-30T11:00:00Z',
         clusterAt: '2026-11-30T10:00:00Z',
@@ -64,6 +66,8 @@ const OVERVIEW: ClusterCachedDataOverview = {
       ownerName: 'web',
       status: {
         verdict: 'Pending',
+        label: null,
+        detail: null,
         reason: 'NotReady',
         firstSeenAt: '2026-11-30T11:30:00Z',
         clusterAt: '2026-11-30T12:00:00Z',
@@ -142,6 +146,16 @@ describe('useOverview', () => {
       namespaces: { count: 5, workloads: 7, rows: [{ name: 'shop', workloads: 2, pods: 4 }] },
       warnings: { count: 4, rows: OVERVIEW.warnings },
     });
+  });
+
+  it("draws a recovering pod's label in its reason's place, with its detail", () => {
+    const [pod] = OVERVIEW.problemPods;
+    overviewMock.mockReturnValue({
+      ...OVERVIEW,
+      problemPods: [{ ...pod, status: { ...pod.status, label: 'Recovering · Running', detail: 'etcd restarted.' } }],
+    });
+    const [row] = renderHook(() => useOverview()).result.current.problems!.rows;
+    expect(row.status).toEqual({ label: 'Recovering · Running', tone: 'failing', detail: 'etcd restarted.' });
   });
 
   it.each([

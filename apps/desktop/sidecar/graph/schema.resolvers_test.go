@@ -5478,7 +5478,8 @@ func TestClusterCachedDataOverviewStateWatchServesTheOverview(t *testing.T) {
 		Pods: cluster.ClusterCachedDataOverviewPods{Total: 2, Failing: 1, Pending: 1},
 		ProblemPods: []cluster.ClusterCachedDataOverviewPod{
 			{UID: "p1", Name: "etcd", Namespace: "kube-system", StaticPodUID: &static,
-				Status: cluster.ClusterCachedDataObjectStatus{Reason: "CrashLoopBackOff", Verdict: cluster.ClusterCachedDataObjectStatusVerdictFailing}},
+				Status: cluster.ClusterCachedDataObjectStatus{Reason: "CrashLoopBackOff", Verdict: cluster.ClusterCachedDataObjectStatusVerdictFailing,
+					Label: "Recovering · Waiting", Detail: "etcd exited with code 1. Kubernetes will retry."}},
 			{UID: "p2", Name: "web", Namespace: "shop", OwnerKind: "Deployment", OwnerName: "web",
 				Status: cluster.ClusterCachedDataObjectStatus{Reason: "NotReady", Verdict: cluster.ClusterCachedDataObjectStatusVerdictPending,
 					FirstSeenAt: time.Date(2026, 11, 30, 11, 0, 0, 0, time.UTC), ClusterAt: time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)}},
@@ -5493,7 +5494,7 @@ func TestClusterCachedDataOverviewStateWatchServesTheOverview(t *testing.T) {
 	resp := openSSESubscription(t, srv.URL, "",
 		`subscription { clusterCachedDataOverviewStateWatch(id: "1", cacheID: "7", namespace: "shop") {
 			exists cacheID namespace asOf pods { total failing pending }
-			problemPods { name ownerKind status { verdict reason firstSeenAt clusterAt } staticPodUID }
+			problemPods { name ownerKind status { verdict reason label detail firstSeenAt clusterAt } staticPodUID }
 		} }`)
 	defer resp.Body.Close()
 
@@ -5509,6 +5510,8 @@ func TestClusterCachedDataOverviewStateWatchServesTheOverview(t *testing.T) {
 					Status struct {
 						Verdict     string  `json:"verdict"`
 						Reason      string  `json:"reason"`
+						Label       *string `json:"label"`
+						Detail      *string `json:"detail"`
 						FirstSeenAt *string `json:"firstSeenAt"`
 						ClusterAt   *string `json:"clusterAt"`
 					} `json:"status"`
@@ -5532,6 +5535,10 @@ func TestClusterCachedDataOverviewStateWatchServesTheOverview(t *testing.T) {
 	assert.Equal(t, new("2026-11-30T10:00:00Z"), v.ProblemPods[1].Status.ClusterAt)
 	assert.Equal(t, &static, v.ProblemPods[0].StaticPodUID)
 	assert.Nil(t, v.ProblemPods[1].StaticPodUID)
+	assert.Equal(t, new("Recovering · Waiting"), v.ProblemPods[0].Status.Label)
+	assert.Equal(t, new("etcd exited with code 1. Kubernetes will retry."), v.ProblemPods[0].Status.Detail)
+	assert.Nil(t, v.ProblemPods[1].Status.Label, "a pod drawn by its reason")
+	assert.Nil(t, v.ProblemPods[1].Status.Detail)
 }
 
 // An object's row carries its status; an object with none has a null one.

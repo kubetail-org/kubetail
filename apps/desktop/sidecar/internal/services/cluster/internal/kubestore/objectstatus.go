@@ -39,10 +39,19 @@ const (
 // milliseconds: a condition's lastTransitionTime, a deletionTimestamp, a container's finishedAt.
 // It is copied, never derived, and 0 when that fact carries none. It is a hint, not when the
 // verdict began.
+//
+// Label and Detail are what the dashboard draws in Reason's place, and a sentence explaining
+// it, when the cache knows more than the body says: a pod recovering from a container's crashes
+// (podrecovery.go). Both are empty otherwise.
 type objectStatus struct {
 	Reason    string
 	Verdict   string
 	ClusterAt int64
+	Label     string
+	Detail    string
+	// FirstSeenAt is when the cache first saw the verdict, where that is not the write that
+	// reads it: 0 for the write's own clock.
+	FirstSeenAt int64
 }
 
 // objectStatusReaders maps a built-in's api group and kind to its status reader. A kind with

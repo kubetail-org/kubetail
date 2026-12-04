@@ -98,11 +98,13 @@ CREATE TABLE kind_cookies (
 --
 -- status_verdict, status_reason, status_first_seen_at and status_cluster_at are a write-time
 -- reading of an object's status, which the dashboard draws (objectstatus.go): what the status
--- amounts to (ok, pending, failing or paused); the dashboard's label for it, free text in
--- kubectl's words where kubectl prints one; the cache's clock at the first write that showed
--- the verdict; and the cluster's own time on the fact the reading came from, NULL when that
--- fact carries none. Times are milliseconds. KubeQuery's objects view shows them. NULL for a kind
--- with no reader, and for an object with no status yet.
+-- amounts to (ok, pending, failing or paused); the status in kubectl's words where kubectl
+-- prints one; the cache's clock at the first write that showed the verdict; and the cluster's
+-- own time on the fact the reading came from, NULL when that fact carries none. Times are
+-- milliseconds. KubeQuery's objects view shows them. NULL for a kind with no reader, and for an
+-- object with no status yet. status_label and status_detail are what the dashboard draws in the
+-- reason's place and a sentence explaining it, for a pod recovering from a container's crashes
+-- (podrecovery.go), and NULL otherwise.
 --
 -- owner_uid is the object's controller owner, from its own metadata.ownerReferences, NULL for
 -- none, and deleted_objects keeps it when the object goes.
@@ -144,6 +146,8 @@ CREATE TABLE objects (
     status_verdict      TEXT,
     status_first_seen_at INTEGER,
     status_cluster_at INTEGER,
+    status_label     TEXT,
+    status_detail    TEXT,
     raw_json         BLOB NOT NULL
 ) STRICT;
 CREATE INDEX objects_kind_ns_name   ON objects(api_version, kind, namespace, name);
@@ -227,6 +231,32 @@ CREATE TABLE containers (
     memory_limit      REAL,
     PRIMARY KEY (pod_uid, init, position)
 ) STRICT;
+
+-- pod_recovery_episodes: one row per container of a core Pod that has crashed (podrecovery.go),
+-- what the Pod's status is read through. crashes is how many of its instances crashed since one
+-- last ran ten minutes, seeded 1 when a list inferred it mid-loop. ended is how many of its
+-- instances the last write proved had ended, which the next is counted from. failing_since is
+-- the cache's clock at the crash that made the row failing, NULL while it is not. instance is
+-- the running instance being timed, and running_since and ready_since are the cache's clock at
+-- its first sight running and ready. released is 1 once the Pod reads as usual: a pending
+-- retry held a stable minute, an instance ran ten, or an exit came that nothing retries.
+-- deadline is when the row is next released with no new body, the cache's clock, NULL for
+-- never. A row goes with its Pod.
+CREATE TABLE pod_recovery_episodes (
+    pod_uid       TEXT NOT NULL,
+    name          TEXT NOT NULL,
+    crashes       INTEGER NOT NULL,
+    seeded        INTEGER NOT NULL,
+    ended         INTEGER NOT NULL,
+    failing_since INTEGER,
+    instance      TEXT,
+    running_since INTEGER,
+    ready_since   INTEGER,
+    released      INTEGER NOT NULL,
+    deadline      INTEGER,
+    PRIMARY KEY (pod_uid, name)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX pod_recovery_episodes_deadline ON pod_recovery_episodes(deadline) WHERE deadline IS NOT NULL;
 
 -- refs: one row per by-name reference an object makes — a Pod's volumes and env, an
 -- Ingress's backends, a binding's role — written with the object as its labels are, read
