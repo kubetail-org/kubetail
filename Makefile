@@ -17,7 +17,7 @@ LDFLAGS := -ldflags="-s -w -X 'github.com/kubetail-org/kubetail/cli/cmd.version=
 .DEFAULT_GOAL := build
 
 # No target names a file it makes, and build/ is a directory.
-.PHONY: build build-cli build-web build-dashboard-ui clean help generate check-generated check-ci-full \
+.PHONY: build build-cli build-web build-dashboard-ui build-cli-vendored-source clean help generate check-generated check-ci-full \
 	lint-cli vet-cli staticcheck-cli test-cli cover-cli \
 	lint-libs vet-libs staticcheck-libs test-libs cover-libs \
 	lint-cluster-api vet-cluster-api staticcheck-cluster-api test-cluster-api cover-cluster-api \
@@ -53,6 +53,11 @@ build-dashboard-ui: build-web ## Build the dashboard UI and copy it to dashboard
 	rm -rf $(DASHBOARD_SERVER_DIR)/website
 	cp -r $(DASHBOARD_UI_DIR)/dist $(DASHBOARD_SERVER_DIR)/website
 	touch $(DASHBOARD_SERVER_DIR)/website/.gitkeep
+
+# cli/scripts/build-vendored-source.sh. Its VERSION is SemVer, so the default
+# `dev` becomes 0.0.0-dev.
+build-cli-vendored-source: build-web ## Build the CLI's source with the UI and its Go modules vendored into bin/cli-source/, under VERSION
+	VERSION=$(patsubst dev,0.0.0-dev,$(VERSION)) bash $(CLI_DIR)/scripts/build-vendored-source.sh $(CURDIR)/bin/cli-source
 
 # In the Linux sandbox each app's dist is a mount point and Cargo's target dir
 # lives outside the repo (scripts/setup-sandbox-dev.sh), so dist is emptied

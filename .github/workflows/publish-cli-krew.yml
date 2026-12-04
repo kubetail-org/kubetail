@@ -1,5 +1,11 @@
 name: publish-cli-krew
 
+# Opens a pull request on krew-index, through krew-release-bot, with a CLI
+# final's plugin manifest, which installs the release's tarballs. A
+# pre-release sends no `released`, so only finals are published.
+# check-channels.yml checks the published channel daily; check-builds-cli.yml
+# builds no krew manifest from main's files yet.
+
 permissions:
   contents: read
 
@@ -19,21 +25,20 @@ on:
         type: boolean
         default: true
 
-# Every job runs on a dispatch, or when a cli/v release is published: the
-# other components' releases, desktop/v ones among them, publish nothing here.
 jobs:
   update-krew-index-repo:
     name: Publish · Krew
     if: >-
-      github.event_name == 'workflow_dispatch'
-      || startsWith(github.event.release.tag_name, 'cli/v')
+      github.repository == 'kubetail-org/kubetail'
+      && (github.event_name == 'workflow_dispatch'
+        || startsWith(github.event.release.tag_name, 'cli/v'))
     runs-on: ubuntu-24.04
     steps:
       - name: Config
         id: config
         env:
-          INPUT_VERSION: ${{ github.event.inputs.version }}
-          INPUT_DRY_RUN: ${{ github.event.inputs.dry_run }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
         run: |
           if [ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]; then
             echo "version=$INPUT_VERSION" >> $GITHUB_OUTPUT

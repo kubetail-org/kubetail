@@ -30,7 +30,15 @@ jobs:
     steps:
       - run: "true"
 
-  # Its Report · Failures files an issue (issues: write).
+  # Each one's Report · Failures files an issue (issues: write).
+  cli:
+    name: cli
+    needs: plan
+    uses: ./.github/workflows/check-builds-cli.yml
+    permissions:
+      contents: read
+      issues: write
+
   desktop:
     name: desktop
     needs: plan

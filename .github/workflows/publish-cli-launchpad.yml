@@ -1,5 +1,11 @@
 name: publish-cli-launchpad
 
+# Uploads a CLI final to ppa:kubetail/kubetail as the kubetail-cli source
+# package, one upload per Ubuntu series, which Launchpad builds from the
+# release's vendored source. A pre-release sends no `released`, so only finals
+# are published. check-channels.yml checks the published channel daily;
+# check-builds-cli.yml builds no Launchpad package from main's files yet.
+
 permissions:
   contents: read
 
@@ -29,23 +35,22 @@ on:
         type: boolean
         default: true
 
-# Every job runs on a dispatch, or when a cli/v release is published: the
-# other components' releases, desktop/v ones among them, publish nothing here.
 jobs:
   publish:
     name: Publish · Launchpad
     if: >-
-      github.event_name == 'workflow_dispatch'
-      || startsWith(github.event.release.tag_name, 'cli/v')
+      github.repository == 'kubetail-org/kubetail'
+      && (github.event_name == 'workflow_dispatch'
+        || startsWith(github.event.release.tag_name, 'cli/v'))
     runs-on: ubuntu-24.04
     environment: production
     steps:
       - id: config
         env:
-          INPUT_VERSION: ${{ github.event.inputs.version }}
-          INPUT_DRY_RUN: ${{ github.event.inputs.dry_run }}
-          INPUT_SERIES: ${{ github.event.inputs.series }}
-          INPUT_DEBIAN_REVISION: ${{ github.event.inputs.debian_revision }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_SERIES: ${{ inputs.series }}
+          INPUT_DEBIAN_REVISION: ${{ inputs.debian_revision }}
         run: |
           if [ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]; then
             echo "version=$INPUT_VERSION" >> $GITHUB_OUTPUT
