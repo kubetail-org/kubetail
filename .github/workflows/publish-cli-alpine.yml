@@ -101,7 +101,6 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/ci-config/alpine
-            cli/go.mod
             cli/scripts
           sparse-checkout-cone-mode: false
           path: kubetail

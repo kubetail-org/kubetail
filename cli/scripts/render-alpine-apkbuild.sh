@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # Prints the APKBUILD of Alpine's testing/kubetail for a vendored source
 # archive, rendered from .github/ci-config/alpine/kubetail-cli/APKBUILD.tmpl:
-# its version from the archive's name, its sha512 from its bytes.
+# its version from the archive's name, its sha512 from its bytes, and the Go
+# it requires from the go line of the archive's cli/go.mod, so a release
+# re-published from a newer checkout still asks for its own Go.
 # publish-cli-alpine.yml publishes it, and build-alpine-package.sh builds from
 # it.
-#
-# The Go it requires is at least cli/go.mod's go line, which a Go that builds
-# the CLI cannot be older than.
 #
 # Usage: cli/scripts/render-alpine-apkbuild.sh <archive>
 #   <archive> is kubetail-<version>-vendored.tar.gz, <version> one apk accepts
@@ -21,10 +20,10 @@ if [[ ! "$name" =~ ^kubetail-([^-]+)-vendored\.tar\.gz$ ]]; then
 fi
 version="${BASH_REMATCH[1]}"
 
-cli_dir="$(cd "$(dirname "$0")/.." && pwd)"
-go_version="$(awk '$1 == "go" {print $2}' "$cli_dir/go.mod")"
+# The archive holds kubetail-<version>/, as its name says.
+go_version="$(tar -xzOf "$archive" "kubetail-$version/cli/go.mod" | awk '$1 == "go" {print $2}')"
 if [ -z "$go_version" ]; then
-  echo "no go line in $cli_dir/go.mod" >&2
+  echo "no go line in kubetail-$version/cli/go.mod of $name" >&2
   exit 1
 fi
 sha512="$(sha512sum "$archive" | awk '{print $1}')"
@@ -32,4 +31,4 @@ sha512="$(sha512sum "$archive" | awk '{print $1}')"
 # shellcheck disable=SC2016 # envsubst's list of variables to expand
 VERSION="$version" SHA512="$sha512" GO_VERSION="$go_version" \
   envsubst '${VERSION} ${SHA512} ${GO_VERSION}' \
-  <"$cli_dir/../.github/ci-config/alpine/kubetail-cli/APKBUILD.tmpl"
+  <"$(dirname "$0")/../../.github/ci-config/alpine/kubetail-cli/APKBUILD.tmpl"
