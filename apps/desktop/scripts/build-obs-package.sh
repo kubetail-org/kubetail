@@ -36,7 +36,15 @@ mkdir -p "$work/rpmbuild/SOURCES" "$work/rpmbuild/SPECS" "$work/home"
 cp "$archive" "$work/rpmbuild/SOURCES/"
 bash "$(dirname "$0")/render-obs-package.sh" "$version" "$(sha256sum "$archive" | cut -d ' ' -f 1)" "$work/rpmbuild/SPECS"
 
+# Leap carries no Rust as new as the pin, so its OBS repository builds with
+# devel:languages:rust on its path, and so does this.
 docker run --name "$builder" -v "$work/rpmbuild/SPECS:/specs:ro" "$image" bash -euo pipefail -c '
+  . /etc/os-release
+  if [ "$ID" = opensuse-leap ]; then
+    zypper --non-interactive addrepo \
+      "https://download.opensuse.org/repositories/devel:/languages:/rust/$VERSION_ID/" devel-languages-rust
+    zypper --non-interactive --gpg-auto-import-keys refresh devel-languages-rust
+  fi
   zypper --non-interactive install rpm-build
   mapfile -t requires < <(rpmspec -q --buildrequires /specs/kubetail-desktop.spec)
   zypper --non-interactive install "${requires[@]}"'
