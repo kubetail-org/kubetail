@@ -219,7 +219,7 @@ And these shared folders:
 
 #### Dependencies
 
-* [Go](https://go.dev/) 1.26
+* [Go](https://go.dev/) 1.27
 * [Node.js](https://nodejs.org/) 26 and [pnpm](https://pnpm.io/)
 * [Tilt](https://tilt.dev/)
 * [Tilt-compatible cluster](https://docs.tilt.dev/choosing_clusters.html) (e.g. [minikube](https://minikube.sigs.k8s.io/docs/), [kind](https://kind.sigs.k8s.io/docs/user/quick-start/), [docker-desktop](https://docs.tilt.dev/choosing_clusters.html#docker-for-desktop))

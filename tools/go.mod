@@ -1,6 +1,6 @@
 module github.com/kubetail-org/kubetail/tools
 
-go 1.26.11
+go 1.27.4
 
 tool (
 	github.com/rhysd/actionlint/cmd/actionlint

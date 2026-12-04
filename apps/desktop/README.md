@@ -32,7 +32,7 @@ yay -S kubetail-desktop-bin   # or kubetail-desktop, built from source
 ## Requirements
 
 - [Rust](https://rustup.rs/), through rustup: `src-tauri/rust-toolchain.toml` pins the version
-- [Go](https://go.dev/dl/) 1.26
+- [Go](https://go.dev/dl/) 1.27
 - [Node](https://nodejs.org/en/download) 26
 - [pnpm](https://pnpm.io/installation) 12.17.0
 - [protoc](https://github.com/protocolbuffers/protobuf/releases) 33.1, for `make generate-desktop`

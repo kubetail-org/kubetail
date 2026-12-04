@@ -1,6 +1,6 @@
 module github.com/kubetail-org/kubetail/libs/go-common
 
-go 1.26.11
+go 1.27.4
 
 replace github.com/fsnotify/fsnotify => github.com/fsnotify/fsnotify v1.8.0
 
