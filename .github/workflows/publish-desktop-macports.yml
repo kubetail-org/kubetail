@@ -2,10 +2,12 @@ name: publish-desktop-macports
 
 # Opens a pull request on macports/macports-ports that adds or updates
 # aqua/kubetail-desktop for a desktop final, built from the release's vendored
-# source by the Portfile render-macports-portfile.sh prints. Before it opens
-# the pull request it lints the port, installs it and runs the app's and the
-# sidecar's --version. A MacPorts version carries no prerelease, and a
-# pre-release sends no `released`, so only finals are published.
+# source by the Portfile render-macports-portfile.sh prints from the
+# triggering ref's template and script and the archive's Go and Rust floors,
+# so a dispatch from main can re-publish a release with fixed packaging.
+# Before it opens the pull request it lints the port, installs it and runs the
+# app's and the sidecar's --version. A MacPorts version carries no prerelease,
+# and a pre-release sends no `released`, so only finals are published.
 # check-builds-desktop.yml builds no MacPorts port from main's files yet.
 
 permissions:
@@ -91,18 +93,13 @@ jobs:
           mv macports-ports /private/tmp
           echo "dir=/private/tmp/macports-ports" >> "$GITHUB_OUTPUT"
 
-      # The release's own files, so the Portfile requires the Go and Rust its
-      # archive was checked with.
       - name: Checkout kubetail repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: desktop/v${{ steps.config.outputs.version }}
           sparse-checkout: |
             .github/ci-config/macports-desktop
             apps/desktop/scripts
-            apps/desktop/sidecar/go.mod
-            apps/desktop/src-tauri/rust-toolchain.toml
           sparse-checkout-cone-mode: false
           fetch-depth: 1
           path: kubetail

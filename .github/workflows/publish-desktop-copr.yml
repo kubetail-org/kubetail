@@ -2,8 +2,10 @@ name: publish-desktop-copr
 
 # Publishes a desktop final to the kubetail COPR project as kubetail-desktop,
 # built from the release's vendored source by the spec render-copr-spec.sh
-# prints. A pre-release sends no `released`, and the project's one repository
-# would carry an rc to every user, so only finals are published.
+# prints from the triggering ref's template and script and the archive's Go
+# and Rust floors, so a dispatch from main can re-publish a release with fixed
+# packaging. A pre-release sends no `released`, and the project's one
+# repository would carry an rc to every user, so only finals are published.
 # check-builds-desktop.yml builds and installs the spec's package from main's
 # files daily.
 
@@ -59,18 +61,13 @@ jobs:
             echo "dry_run=$dry_run"
           } >> "$GITHUB_OUTPUT"
 
-      # The release's own files, so the spec requires the Go and Rust its
-      # archive was checked with.
       - name: Checkout kubetail repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: desktop/v${{ steps.config.outputs.version }}
           sparse-checkout: |
             .github/ci-config/copr
             apps/desktop/scripts
-            apps/desktop/sidecar/go.mod
-            apps/desktop/src-tauri/rust-toolchain.toml
           sparse-checkout-cone-mode: false
           fetch-depth: 1
           path: kubetail
@@ -93,11 +90,23 @@ jobs:
           copr_url = https://copr.fedorainfracloud.org
           EOF
 
+      # The release's own archive, whose go.mod and rust-toolchain.toml give the
+      # Go and Rust the spec requires.
+      - name: Download vendored source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.config.outputs.version }}
+        run: |
+          gh release download "desktop/v$VERSION" --dir downloads \
+            --pattern "kubetail-desktop-$VERSION-vendored.tar.gz"
+
       - name: Render the spec
         env:
           VERSION: ${{ steps.config.outputs.version }}
         run: |
-          bash kubetail/apps/desktop/scripts/render-copr-spec.sh "$VERSION" > kubetail-desktop.spec
+          bash kubetail/apps/desktop/scripts/render-copr-spec.sh "$VERSION" \
+            "downloads/kubetail-desktop-$VERSION-vendored.tar.gz" > kubetail-desktop.spec
 
       # The project also builds the CLI for EPEL, Mageia and RHEL, which the
       # app does not support: it builds for the project's Fedora releases

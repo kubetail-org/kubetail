@@ -25,7 +25,7 @@ image="kubetail-desktop-copr-build"
 # the container's own layer, which a Docker VM may keep small.
 work="$(mktemp -d)"
 mkdir "$work"/{SPECS,SOURCES,home,tmp}
-bash "$(dirname "$0")/render-copr-spec.sh" "$version" >"$work/SPECS/kubetail-desktop.spec"
+bash "$(dirname "$0")/render-copr-spec.sh" "$version" "$archive" >"$work/SPECS/kubetail-desktop.spec"
 # The spec's Source0, by the name rpmbuild looks for.
 cp "$archive" "$work/SOURCES/$name"
 
