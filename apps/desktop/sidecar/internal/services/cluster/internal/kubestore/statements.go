@@ -72,6 +72,14 @@ const (
 	stmtDeleteContainersOfPod
 	stmtDeleteContainersOfPods
 	stmtInsertContainers
+	stmtSelectContainerStatusHistoryOfPod
+	stmtCountPodIncidents
+	stmtUpsertPodIncident
+	stmtDeletePodIncidentOfPod
+	stmtDeletePodIncidentsOfPods
+	stmtNextRecoveryDeadline
+	stmtSelectDueRecoveryPods
+	stmtForgetPodRecoveryReading
 	stmtDeleteRefsOfObject
 	stmtDeleteRefsOfObjects
 	stmtInsertRefs
@@ -177,10 +185,11 @@ var statements = []sqlstmt.Statement{
 			resource_version, generation, created_at, updated_at, raw_json,
 			phase, ready_count, total_count, restart_count, node_name, write_seq, changed_at,
 			writer_version, body_hash, owner_uid, spec_hash,
-			status_reason, status_verdict, status_first_seen_at, status_cluster_at
-		-- An object with a verdict, ?23, is first seen at this write's clock, ?17.
+			status_label, status_verdict, status_first_seen_at, status_cluster_at, status_detail
+		-- An object with a verdict, ?23, is first seen at this write's clock, ?17, unless the
+		-- reading carries an earlier sight of its own, ?26.
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-		          CASE WHEN ?23 IS NOT NULL THEN ?17 END, ?)
+		          CASE WHEN ?23 IS NOT NULL THEN COALESCE(?26, ?17) END, ?24, ?25)
 		ON CONFLICT(uid) DO UPDATE SET
 			api_version=excluded.api_version,
 			kind=excluded.kind,
@@ -201,9 +210,10 @@ var statements = []sqlstmt.Statement{
 			write_seq=CASE WHEN excluded.body_hash = objects.body_hash
 			                AND excluded.api_version = objects.api_version
 			                AND excluded.kind = objects.kind
-			                AND excluded.status_reason IS objects.status_reason
+			                AND excluded.status_label IS objects.status_label
 			                AND excluded.status_verdict IS objects.status_verdict
 			                AND excluded.status_cluster_at IS objects.status_cluster_at
+			                AND excluded.status_detail IS objects.status_detail
 			               THEN objects.write_seq ELSE excluded.write_seq END,
 			-- The object's own change alone: a status derived anew is not one.
 			changed_at=CASE WHEN excluded.body_hash = objects.body_hash
@@ -226,15 +236,18 @@ var statements = []sqlstmt.Statement{
 			body_hash=excluded.body_hash,
 			owner_uid=excluded.owner_uid,
 			spec_hash=excluded.spec_hash,
-			status_reason=excluded.status_reason,
+			status_label=excluded.status_label,
 			status_verdict=excluded.status_verdict,
-			-- The first sight follows the verdict, never the reason: a failing pod's reason can
+			-- The first sight follows the verdict, never the label: a failing pod's label can
 			-- flip between Error and CrashLoopBackOff every few minutes. It is the cache's
 			-- clock alone; the cluster's own time on the reading is status_cluster_at.
+			-- A reading that carries an earlier sight of its own, ?26, wins over a later one
+			-- kept under the same verdict.
 			status_first_seen_at=CASE WHEN excluded.status_verdict IS objects.status_verdict
-			  THEN COALESCE(objects.status_first_seen_at, excluded.status_first_seen_at)
+			  THEN COALESCE(min(objects.status_first_seen_at, ?26), objects.status_first_seen_at, excluded.status_first_seen_at)
 			  ELSE excluded.status_first_seen_at END,
-			status_cluster_at=excluded.status_cluster_at`),
+			status_cluster_at=excluded.status_cluster_at,
+			status_detail=excluded.status_detail`),
 
 	// The body is compared, not the resourceVersion: a CRD's conversion or defaults can
 	// change what the server returns while the version stays.
@@ -278,20 +291,22 @@ var statements = []sqlstmt.Statement{
 	// Kubernetes refuses a change to a Pod's containers.
 	stmtRecordContainerStatuses: sqlstmt.OnWriter(`
 		INSERT INTO container_status_history (
-		  pod_uid, name, seq, at, state, reason, exit_code, ready, restarts,
-		  last_reason, last_exit_code, last_started_at, last_finished_at, running_image, image_id,
-		  container_id, resource_version)
+		  pod_uid, name, seq, at, state, reason, exit_code, started_at, finished_at, ready, restarts,
+		  last_reason, last_exit_code, last_started_at, last_finished_at, last_container_id,
+		  running_image, image_id, container_id, resource_version)
 		WITH e(v) AS MATERIALIZED (SELECT value FROM json_each(?4)),
-		new(name, state, reason, exit_code, ready, restarts, last_reason, last_exit_code,
-		    last_started_at, last_finished_at, running_image, image_id, container_id) AS MATERIALIZED (
-		  SELECT v ->> 'name', v ->> 'state', v ->> 'reason', v ->> 'exit_code', v ->> 'ready',
-		         v ->> 'restarts', v ->> 'last_reason', v ->> 'last_exit_code', v ->> 'last_started_at',
-		         v ->> 'last_finished_at', v ->> 'running_image', v ->> 'image_id', v ->> 'container_id'
+		new(name, state, reason, exit_code, started_at, finished_at, ready, restarts, last_reason,
+		    last_exit_code, last_started_at, last_finished_at, last_container_id, running_image, image_id,
+		    container_id) AS MATERIALIZED (
+		  SELECT v ->> 'name', v ->> 'state', v ->> 'reason', v ->> 'exit_code', v ->> 'started_at',
+		         v ->> 'finished_at', v ->> 'ready', v ->> 'restarts', v ->> 'last_reason',
+		         v ->> 'last_exit_code', v ->> 'last_started_at', v ->> 'last_finished_at',
+		         v ->> 'last_container_id', v ->> 'running_image', v ->> 'image_id', v ->> 'container_id'
 		  FROM e
 		  WHERE v ->> 'name' <> '')
-		SELECT ?1, n.name, ?2, ?3, n.state, n.reason, n.exit_code, n.ready, n.restarts, n.last_reason,
-		       n.last_exit_code, n.last_started_at, n.last_finished_at, n.running_image, n.image_id,
-		       n.container_id, ?5
+		SELECT ?1, n.name, ?2, ?3, n.state, n.reason, n.exit_code, n.started_at, n.finished_at, n.ready,
+		       n.restarts, n.last_reason, n.last_exit_code, n.last_started_at, n.last_finished_at,
+		       n.last_container_id, n.running_image, n.image_id, n.container_id, ?5
 		FROM new n LEFT JOIN containers c ON c.pod_uid = ?1 AND c.name = n.name
 		WHERE c.name IS NULL OR c.state IS NOT n.state OR c.reason IS NOT n.reason
 		   OR c.ready IS NOT n.ready OR c.restarts IS NOT n.restarts
@@ -411,6 +426,31 @@ var statements = []sqlstmt.Statement{
 			v ->> 'last_exit_code', v ->> 'last_container_id', v ->> 'cpu_request', v ->> 'cpu_limit',
 			v ->> 'memory_request', v ->> 'memory_limit'
 		FROM c`),
+
+	stmtSelectContainerStatusHistoryOfPod: sqlstmt.OnWriter(`
+		SELECT name, at, state, reason, exit_code, started_at, finished_at, ready, restarts,
+		       last_exit_code, last_container_id, last_started_at, last_finished_at, container_id
+		FROM container_status_history WHERE pod_uid = ? ORDER BY name, seq`),
+	stmtCountPodIncidents: sqlstmt.OnWriter(`SELECT COUNT(*) FROM pod_incidents WHERE pod_uid = ?`),
+	// An incident already open keeps the write that opened it.
+	stmtUpsertPodIncident: sqlstmt.OnWriter(`
+		INSERT INTO pod_incidents (pod_uid, opened_at, recovers_at) VALUES (?1, ?2, ?3)
+		ON CONFLICT(pod_uid) DO UPDATE SET recovers_at = excluded.recovers_at`),
+	stmtDeletePodIncidentOfPod:   sqlstmt.OnWriter(`DELETE FROM pod_incidents WHERE pod_uid=?`),
+	stmtDeletePodIncidentsOfPods: sqlstmt.OnWriter(`DELETE FROM pod_incidents WHERE pod_uid IN (SELECT value FROM json_each(?))`),
+
+	stmtNextRecoveryDeadline: sqlstmt.OnReader(`SELECT COALESCE(min(recovers_at), 0) FROM pod_incidents WHERE recovers_at IS NOT NULL`),
+	// In recovers_at order, so a batch reads no more of its index than it takes.
+	stmtSelectDueRecoveryPods: sqlstmt.OnWriter(`
+		SELECT uid, updated_at, raw_json FROM objects
+		WHERE uid IN (SELECT pod_uid FROM pod_incidents WHERE recovers_at <= ?1 ORDER BY recovers_at LIMIT ?2)`),
+	// The pod's ordinary status cannot be read without its body, so the whole status goes, at a
+	// new position so a watch past the row is sent it. A NULL body_hash matches no body, so the
+	// pod's next write reads it afresh.
+	stmtForgetPodRecoveryReading: sqlstmt.OnWriter(`
+		UPDATE objects SET status_label = NULL, status_verdict = NULL, status_detail = NULL,
+			status_first_seen_at = NULL, status_cluster_at = NULL, body_hash = NULL, write_seq = ?2
+		WHERE uid = ?1`),
 
 	stmtDeleteRefsOfObject:  sqlstmt.OnWriter(`DELETE FROM refs WHERE object_uid=?`),
 	stmtDeleteRefsOfObjects: sqlstmt.OnWriter(`DELETE FROM refs WHERE object_uid IN (SELECT value FROM json_each(?))`),
@@ -611,8 +651,8 @@ var statements = []sqlstmt.Statement{
 		ORDER BY last_seen DESC, uid DESC`),
 	stmtSelectObjectBody: sqlstmt.OnReader(`SELECT raw_json FROM objects WHERE uid = ?`),
 	stmtSelectObjectBodyWithStatus: sqlstmt.OnReader(`
-		SELECT raw_json, COALESCE(status_reason, ''), COALESCE(status_verdict, ''), COALESCE(status_first_seen_at, 0),
-		       COALESCE(status_cluster_at, 0)
+		SELECT raw_json, COALESCE(status_label, ''), COALESCE(status_verdict, ''), COALESCE(status_first_seen_at, 0),
+		       COALESCE(status_cluster_at, 0), COALESCE(status_detail, '')
 		FROM objects WHERE uid = ?`),
 	// The caller binds the Kind its plural resolved to (resolveKind); the empty Kind of an
 	// unresolved plural matches nothing.
@@ -682,8 +722,8 @@ var overviewPodCounts = `
 // cluster's time and the first sight, as the dashboard dates them, then by namespace and name,
 // so the rows kept are the same on every read.
 var overviewProblemPods = `
-		SELECT uid, name, namespace, status_reason, status_verdict, COALESCE(status_first_seen_at, 0),
-		       COALESCE(status_cluster_at, 0) FROM objects
+		SELECT uid, name, namespace, status_label, status_verdict, COALESCE(status_first_seen_at, 0),
+		       COALESCE(status_cluster_at, 0), COALESCE(status_detail, '') FROM objects
 		WHERE api_version = 'v1' AND kind = 'Pod' AND status_verdict IS NOT NULL
 		  AND status_verdict IN ('` + verdictFailing + `', '` + verdictPending + `') AND phase IS NOT 'Succeeded'` + catalogued("v1", "Pod")
 
@@ -826,8 +866,8 @@ func historyRowLimit(table string, key ...string) sqlstmt.Statement {
 // The column lists the identity reads share, in the order scanObjects and scanEvents scan.
 const (
 	objectColumns = `uid, api_version, kind, namespace, name, resource_version, created_at, write_seq,
-		COALESCE(status_reason, ''), COALESCE(status_verdict, ''), COALESCE(status_first_seen_at, 0),
-		COALESCE(status_cluster_at, 0)`
+		COALESCE(status_label, ''), COALESCE(status_verdict, ''), COALESCE(status_first_seen_at, 0),
+		COALESCE(status_cluster_at, 0), COALESCE(status_detail, '')`
 	eventColumns = `uid,
 	       COALESCE(type, ''), COALESCE(reason, ''), COALESCE(message, ''),
 	       COALESCE(count, 0), COALESCE(first_seen, 0), COALESCE(last_seen, 0),

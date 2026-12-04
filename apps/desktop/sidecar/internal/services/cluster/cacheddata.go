@@ -502,7 +502,7 @@ func hydrateObject(ctx context.Context, s *kubestore.Store, t CollectionWatchFra
 	}
 	if b, ok, err := s.ObjectBody(ctx, r.UID); ok && err == nil {
 		obj.RawJSON = rawjson.RawJSON(b.RawJSON)
-		obj.Status = objectStatusOf(b.StatusReason, b.StatusVerdict, b.StatusFirstSeenAt, b.StatusClusterAt)
+		obj.Status = objectStatusOf(b.StatusLabel, b.StatusVerdict, b.StatusDetail, b.StatusFirstSeenAt, b.StatusClusterAt)
 	}
 	return obj
 }
@@ -516,16 +516,17 @@ func objectOf(r kubestore.ObjectRow) ClusterCachedDataObject {
 		Namespace:         r.Namespace,
 		Name:              r.Name,
 		CreationTimestamp: millisToTime(r.CreatedAt),
-		Status:            objectStatusOf(r.StatusReason, r.StatusVerdict, r.StatusFirstSeenAt, r.StatusClusterAt),
+		Status:            objectStatusOf(r.StatusLabel, r.StatusVerdict, r.StatusDetail, r.StatusFirstSeenAt, r.StatusClusterAt),
 	}
 }
 
-// objectStatusOf projects a stored status; reason and verdict are empty and the times 0 for an
-// object with none.
-func objectStatusOf(reason, verdict string, firstSeenAt, clusterAt int64) ClusterCachedDataObjectStatus {
+// objectStatusOf projects a stored status; label and verdict are empty and the times 0 for an
+// object with none, and detail empty for one with no sentence.
+func objectStatusOf(label, verdict, detail string, firstSeenAt, clusterAt int64) ClusterCachedDataObjectStatus {
 	return ClusterCachedDataObjectStatus{
-		Reason:      reason,
+		Label:       label,
 		Verdict:     ClusterCachedDataObjectStatusVerdict(verdict),
+		Detail:      detail,
 		FirstSeenAt: millisToTime(firstSeenAt),
 		ClusterAt:   millisToTime(clusterAt),
 	}

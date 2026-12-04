@@ -67,7 +67,11 @@ function columns(onAction: (action: ObjectAction, pod: ProblemPod) => void): Car
         </span>
       ),
     },
-    { key: 'problem', header: 'Problem', cell: ({ status }) => <StatusPill label={status.label} tone={status.tone} /> },
+    {
+      key: 'problem',
+      header: 'Problem',
+      cell: ({ status }) => <StatusPill label={status.label} tone={status.tone} detail={status.detail} />,
+    },
     {
       key: 'since',
       header: 'Since',

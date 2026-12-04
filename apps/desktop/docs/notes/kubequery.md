@@ -72,7 +72,8 @@ is `''` for the core group.
 objects         uid, api_version, api_group, version, kind, resource, namespace, name,
                 created_at, changed_at, generation, resource_version,
                 phase, ready, total, restarts, node_name, owner_uid,
-                status_reason, status_verdict, status_first_seen_at, status_cluster_at, labels, body
+                status_label, status_verdict, status_detail, status_first_seen_at,
+                status_cluster_at, labels, body
                 -- labels and body are JSON text; body is the whole object, as the cache keeps it;
                 -- the status_ columns are the dashboard's reading of the object's status
 deleted_objects uid, api_version, api_group, version, kind, namespace, name, owner_uid,

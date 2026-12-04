@@ -899,8 +899,10 @@ type ClusterCachedDataObject {
 type ClusterCachedDataObjectStatus {
   "What the status amounts to."
   verdict: ClusterCachedDataObjectStatusVerdict!
-  "The dashboard's label for the status, in kubectl's words where `kubectl get` prints one, e.g. \"CrashLoopBackOff\" or \"Init:1/3\". Free text."
-  reason: String!
+  "The status in kubectl's words where `kubectl get` prints one, e.g. \"CrashLoopBackOff\" or \"Init:1/3\", or the cache's own for a pod recovering from a container's crashes, e.g. \"Recovering · Waiting\". Free text."
+  label: String!
+  "A sentence explaining `label`, e.g. naming the container a recovering pod waits on. Null for none."
+  detail: String
   "When the cache first saw this verdict, by its own clock. The verdict has held at least this long; a status the object already had when first cached may have begun earlier."
   firstSeenAt: Time
   "A time the cluster recorded on the fact the reading came from: a condition's lastTransitionTime, a deletion's request, a container's finishedAt. A hint, not when the verdict began. Null when that fact carries no time."

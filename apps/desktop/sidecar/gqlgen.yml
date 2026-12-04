@@ -218,6 +218,10 @@ models:
   # empty one as null.
   ClusterCachedDataObjectStatus:
     model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster.ClusterCachedDataObjectStatus
+    # A value string on the record, which the collection watch compares with ==; empty is null.
+    fields:
+      detail:
+        resolver: true
 
   ClusterCachedDataObjectStatusVerdict:
     model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster.ClusterCachedDataObjectStatusVerdict

@@ -31,10 +31,13 @@ export function objectWith(rawJSON: unknown): ClusterCachedDataObject {
 
 // An object carrying the status the sidecar read for it, with no time; null for none.
 export function objectWithStatus(
-  status: Pick<NonNullable<ClusterCachedDataObject['status']>, 'verdict' | 'reason'> | null,
+  status: Pick<NonNullable<ClusterCachedDataObject['status']>, 'verdict' | 'label'> | null,
   rawJSON: unknown = {},
 ): ClusterCachedDataObject {
-  return { ...objectWith(rawJSON), status: status && { ...status, firstSeenAt: null, clusterAt: null } };
+  return {
+    ...objectWith(rawJSON),
+    status: status && { ...status, detail: null, firstSeenAt: null, clusterAt: null },
+  };
 }
 
 // Render a cell to text, since a column's cell may be an element (a date renders a time-ago).

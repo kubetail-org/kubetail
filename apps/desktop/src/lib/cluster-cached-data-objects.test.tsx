@@ -37,7 +37,7 @@ vi.mock('@/lib/clusters', async (importOriginal) => ({
 }));
 vi.mock('@/lib/active-kube-context', () => ({ useActiveKubeContext: useActiveKubeContextMock }));
 
-const { useClusterCachedDataObjects } = await import('./cluster-cached-data-objects');
+const { objectStatus, useClusterCachedDataObjects } = await import('./cluster-cached-data-objects');
 
 const PODS = { apiVersion: 'v1', resource: 'pods' };
 
@@ -277,5 +277,33 @@ describe('useClusterCachedDataObjects', () => {
     rerender();
     expect(result.current.phase).toBe('reconnecting');
     expect(result.current.objects).toHaveLength(1);
+  });
+});
+
+describe('objectStatus', () => {
+  const status = { verdict: 'Pending' as const, label: 'CrashLoopBackOff', firstSeenAt: null, clusterAt: null };
+
+  it('draws the label alone when there is no detail', () => {
+    expect(objectStatus({ ...obj('a'), rawJSON: null, status: { ...status, detail: null } })).toEqual({
+      label: 'CrashLoopBackOff',
+      tone: 'pending',
+    });
+  });
+
+  it("draws a recovering pod's label with its detail", () => {
+    const recovering = {
+      ...status,
+      label: 'Recovering · Waiting',
+      detail: 'api exited with code 1. Kubernetes will retry.',
+    };
+    expect(objectStatus({ ...obj('a'), rawJSON: null, status: recovering })).toEqual({
+      label: 'Recovering · Waiting',
+      tone: 'pending',
+      detail: 'api exited with code 1. Kubernetes will retry.',
+    });
+  });
+
+  it('draws nothing for an object with no status', () => {
+    expect(objectStatus({ ...obj('a'), rawJSON: null, status: null })).toBeUndefined();
   });
 });

@@ -20,18 +20,22 @@ import "k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 // status joined by name. The JSON names are the columns, since the rows bind as one JSON
 // argument; a nil is a field the body did not say.
 type containerRow struct {
-	Init            int     `json:"init"`
-	Position        int     `json:"position"`
-	Name            string  `json:"name"`
-	Sidecar         int     `json:"sidecar"`
-	Image           *string `json:"image"`
-	ImageID         *string `json:"image_id"`
-	ContainerID     *string `json:"container_id"`
-	Ready           *int    `json:"ready"`
-	Restarts        *int64  `json:"restarts"`
-	State           *string `json:"state"`
-	Reason          *string `json:"reason"`
-	ExitCode        *int64  `json:"exit_code"`
+	Init        int     `json:"init"`
+	Position    int     `json:"position"`
+	Name        string  `json:"name"`
+	Sidecar     int     `json:"sidecar"`
+	Image       *string `json:"image"`
+	ImageID     *string `json:"image_id"`
+	ContainerID *string `json:"container_id"`
+	Ready       *int    `json:"ready"`
+	Restarts    *int64  `json:"restarts"`
+	State       *string `json:"state"`
+	Reason      *string `json:"reason"`
+	ExitCode    *int64  `json:"exit_code"`
+	// StartedAt and FinishedAt are when a terminated state's instance ran, in millis, by the
+	// kubelet's clock. The history keeps them; the containers table does not.
+	StartedAt       *int64  `json:"started_at"`
+	FinishedAt      *int64  `json:"finished_at"`
 	LastReason      *string `json:"last_reason"`
 	LastExitCode    *int64  `json:"last_exit_code"`
 	LastContainerID *string `json:"last_container_id"`
@@ -127,6 +131,8 @@ func readStatus(row *containerRow, st map[string]any) {
 		row.Reason = nestedStringPtr(st, "state", "terminated", "reason")
 	}
 	row.ExitCode = nestedInt64Ptr(st, "state", "terminated", "exitCode")
+	row.StartedAt = nestedMillisPtr(st, "state", "terminated", "startedAt")
+	row.FinishedAt = nestedMillisPtr(st, "state", "terminated", "finishedAt")
 	row.ContainerID = stateContainerID(st, row.State)
 	row.LastReason = nestedStringPtr(st, "lastState", "terminated", "reason")
 	row.LastExitCode = nestedInt64Ptr(st, "lastState", "terminated", "exitCode")

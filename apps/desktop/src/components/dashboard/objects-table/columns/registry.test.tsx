@@ -160,16 +160,16 @@ describe('statusForKind', () => {
 
   // The detail's pill and the table's tabs read the same column.
   it.each([
-    ['a ready pod', { verdict: 'Ok', reason: 'Running' }],
-    ['a crash-looping pod', { verdict: 'Failing', reason: 'CrashLoopBackOff' }],
-    ['a pending pod', { verdict: 'Pending', reason: 'Pending' }],
+    ['a ready pod', { verdict: 'Ok', label: 'Running' }],
+    ['a crash-looping pod', { verdict: 'Failing', label: 'CrashLoopBackOff' }],
+    ['a pending pod', { verdict: 'Pending', label: 'Pending' }],
   ] as const)('agrees with the tone for %s', (_, status) => {
     const o = objectWithStatus(status);
     expect(statusForKind(pods)!(o)?.tone).toBe(toneForKind(pods)!(o));
   });
 
   it('names the label the table’s pill draws', () => {
-    expect(statusForKind(pods)!(objectWithStatus({ verdict: 'Pending', reason: 'Pending' }))).toEqual({
+    expect(statusForKind(pods)!(objectWithStatus({ verdict: 'Pending', label: 'Pending' }))).toEqual({
       label: 'Pending',
       tone: 'pending',
     });
@@ -197,7 +197,7 @@ describe('statusForKind', () => {
     ['networking.k8s.io/v1', 'servicecidrs'],
     ['resource.k8s.io/v1', 'resourceclaims'],
   ])('reads %s %s’s status off the object', (apiVersion, resource) => {
-    const o = objectWithStatus({ verdict: 'Paused', reason: 'Suspended' }, { status: { phase: 'Failed' } });
+    const o = objectWithStatus({ verdict: 'Paused', label: 'Suspended' }, { status: { phase: 'Failed' } });
     expect(statusForKind({ apiVersion, resource })!(o)).toEqual({ label: 'Suspended', tone: 'paused' });
   });
 

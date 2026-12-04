@@ -228,7 +228,7 @@ func TestAProblemPodCarriesItsStatusAndSince(t *testing.T) {
 
 	assert.Equal(t, []OverviewPod{{
 		UID: "shop/web", Name: "web", Namespace: "shop",
-		StatusReason: "Error", StatusVerdict: verdictFailing,
+		StatusLabel: "Error", StatusVerdict: verdictFailing,
 		StatusFirstSeenAt: 1000, StatusClusterAt: time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC).UnixMilli(),
 	}}, overviewOf(t, s, "").ProblemPods)
 }
@@ -294,7 +294,7 @@ func TestGetOverviewByNamespaceReportsAReadItCannotMake(t *testing.T) {
 		"a problem pod's body": {"pods", func(t *testing.T, s *Store) {
 			swapTable(t, s, "objects", `SELECT 'v1' AS api_version, 'Pod' AS kind, NULL AS ready_count,
 				'failing' AS status_verdict, 'Running' AS phase, 'shop' AS namespace, 'p' AS uid, 'p' AS name,
-				'CrashLoopBackOff' AS status_reason, 1 AS status_first_seen_at, NULL AS status_cluster_at`)
+				'CrashLoopBackOff' AS status_label, 1 AS status_first_seen_at, NULL AS status_cluster_at`)
 		}},
 		"the namespaces":    {"namespaces", func(t *testing.T, s *Store) { dropTable(t, s, "owner_refs") }},
 		"the warning count": {"warnings", func(t *testing.T, s *Store) { dropTable(t, s, "events") }},

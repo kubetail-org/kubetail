@@ -477,11 +477,11 @@ func TestHydrateObjectServesTheStatusStoredWithTheBody(t *testing.T) {
 	// The row as the diff read it, before the pod was ready.
 	obj := hydrateObject(ctx, f.store, CollectionWatchFrameModified, kubestore.ObjectRow{
 		UID: "a", APIVersion: "v1", Kind: "Pod", Namespace: "shop", Name: "a",
-		StatusReason: "Pending", StatusVerdict: "pending",
+		StatusLabel: "Pending", StatusVerdict: "pending",
 	})
 
 	assert.Contains(t, string(obj.RawJSON), `"phase":"Running"`)
-	assert.Equal(t, "Running", obj.Status.Reason)
+	assert.Equal(t, "Running", obj.Status.Label)
 	assert.Equal(t, ClusterCachedDataObjectStatusVerdictOk, obj.Status.Verdict)
 	assert.False(t, obj.Status.FirstSeenAt.IsZero(), "the stored row's, not the diff's")
 }
@@ -1030,7 +1030,7 @@ func TestACachedPodCarriesItsStatus(t *testing.T) {
 	require.True(t, ok)
 	require.Len(t, listed, 1)
 	status := listed[0].Status
-	assert.Equal(t, "Running", status.Reason)
+	assert.Equal(t, "Running", status.Label)
 	assert.Equal(t, ClusterCachedDataObjectStatusVerdictOk, status.Verdict)
 	assert.False(t, status.FirstSeenAt.IsZero(), "the cache's first sight")
 	assert.Equal(t, time.UnixMilli(ready.UnixMilli()), status.ClusterAt)
@@ -1045,5 +1045,5 @@ func TestACachedPodCarriesItsStatus(t *testing.T) {
 func TestAPausedStatusIsServedAsPaused(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, ClusterCachedDataObjectStatusVerdictPaused, objectStatusOf("Suspended", "paused", 0, 0).Verdict)
+	assert.Equal(t, ClusterCachedDataObjectStatusVerdictPaused, objectStatusOf("Suspended", "paused", "", 0, 0).Verdict)
 }

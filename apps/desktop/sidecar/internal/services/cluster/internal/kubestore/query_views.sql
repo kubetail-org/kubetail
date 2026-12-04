@@ -24,8 +24,9 @@ SELECT o.uid,
        o.restart_count AS restarts,
        o.node_name,
        o.owner_uid,
-       o.status_reason,
        o.status_verdict,
+       o.status_label,
+       o.status_detail,
        o.status_first_seen_at,
        o.status_cluster_at,
        (SELECT json_group_object(l.key, l.value) FROM main.labels l WHERE l.object_uid = o.uid) AS labels,
@@ -286,9 +287,9 @@ CREATE TEMP VIEW condition_history AS
 SELECT object_uid, type, seq, at, status, reason, removed, resource_version FROM main.condition_history;
 
 CREATE TEMP VIEW container_status_history AS
-SELECT pod_uid, name, seq, at, state, reason, exit_code, ready, restarts, last_reason,
-       last_exit_code, last_started_at, last_finished_at, running_image, image_id, container_id,
-       resource_version
+SELECT pod_uid, name, seq, at, state, reason, exit_code, started_at, finished_at, ready, restarts,
+       last_reason, last_exit_code, last_started_at, last_finished_at, last_container_id, running_image,
+       image_id, container_id, resource_version
 FROM main.container_status_history;
 
 -- Where each container's current crash loop began: its first CrashLoopBackOff row at or after
