@@ -2,7 +2,8 @@ name: check-builds-cli
 
 # Builds the CLI's vendored source archive as release-cli.yml does, from main's
 # files: the archive every channel that builds from source downloads. From it,
-# it builds the OBS package on openSUSE Leap and Tumbleweed and installs it.
+# it builds the OBS package on openSUSE Leap and Tumbleweed and installs it,
+# and emerges the GURU ebuild in gentoo/stage3.
 
 # check-builds.yml calls this daily, holds the concurrency group and skips a
 # fork's scheduled run; a dispatch runs it alone.
@@ -105,11 +106,44 @@ jobs:
               exit 1
             fi'
 
+  # The GURU ebuild, built and installed from the archive on each architecture
+  # its KEYWORDS name. Portage builds Go and pkgcheck from source, so it is slow.
+  guru:
+    name: Install · GURU (gentoo/stage3, ${{ matrix.arch }})
+    needs: [vendored]
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - amd64
+          - arm64
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download vendored source
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vendored-source
+          path: vendored-source
+
+      - name: Build and install the GURU package
+        run: bash cli/scripts/check-guru-package.sh vendored-source/*.tar.gz
+
   summary:
     name: Report · Failures
     needs:
       - vendored
       - obs
+      - guru
     # A scheduled run is on main. failure() is true only when a job failed, so
     # a run that skipped whole files nothing.
     if: failure() && github.ref == 'refs/heads/main'
