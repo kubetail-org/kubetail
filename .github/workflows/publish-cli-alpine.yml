@@ -4,8 +4,8 @@ name: publish-cli-alpine
 # CLI final, whose APKBUILD builds from the release's vendored source. A
 # pre-release sends no `released`, so only finals are published.
 # cli/scripts/render-alpine-apkbuild.sh renders the APKBUILD.
-# check-channels-cli.yml checks the published channel daily;
-# check-builds-cli.yml builds no Alpine package from main's files yet.
+# check-builds-cli.yml builds and installs the same package from main's files
+# daily, and check-channels-cli.yml checks the published channel daily.
 
 permissions:
   contents: read
