@@ -25,12 +25,12 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
 )
 
-// System reads the system's folders, /etc whole, with its secret files on
-// Never.
+// System reads the system's folders, /etc whole and openSUSE's CA store, with
+// /etc's secret files on Never.
 func TestLinuxListsReadTheSystemAndHideItsSecrets(t *testing.T) {
 	t.Parallel()
 
-	for _, p := range []string{"/usr", "/etc", "/opt", "/nix/store", "/home/linuxbrew/.linuxbrew", "/snap", "/nix/var/nix/profiles", "/run/current-system"} {
+	for _, p := range []string{"/usr", "/etc", "/opt", "/nix/store", "/home/linuxbrew/.linuxbrew", "/snap", "/nix/var/nix/profiles", "/run/current-system", "/var/lib/ca-certificates"} {
 		assert.Contains(t, platformLists.System, p)
 	}
 	for _, p := range []string{

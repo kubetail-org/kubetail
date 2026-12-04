@@ -22,10 +22,11 @@ import (
 
 // platformLists is what only Linux's sandbox reads and hides. /etc is read
 // whole, since the loader and libc read files no short list names, and its
-// secret files are on Never.
+// secret files are on Never. /var/lib/ca-certificates is openSUSE's CA store,
+// which /etc/ssl's links lead into.
 var platformLists = Lists{
 	System: []string{
-		"/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt",
+		"/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt", "/var/lib/ca-certificates",
 		"/nix/store", "/nix/var/nix/profiles", "/run/current-system", "/snap", "/home/linuxbrew/.linuxbrew",
 	},
 	Never: []string{

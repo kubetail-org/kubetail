@@ -354,7 +354,8 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 ### CLOUD-46
 
 - **Where:** `sidecar/internal/tools/bash/azure.go`, `sidecar/internal/run/runproxy/cert.go`
-- **Records:** [Azure through the proxy](../adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md), [record](../security/2026-11-17-azure-through-the-proxy.md)
+- **Records:** [Azure through the proxy](../adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md), [record](../security/2026-11-17-azure-through-the-proxy.md), [the CA roots on openSUSE](../security/2026-12-04-the-ca-roots-on-opensuse.md)
+- `TestTheBundleKeepsTheSystemsRoots`, `TestTheSystemBundlesNameEachSystems` — `ca.pem` carries the first system bundle found: macOS's, Debian's, Red Hat's or openSUSE's.
 - Note: the certificate names `127.0.0.1` alone, so it vouches for no public host.
 
 ### CLOUD-47
