@@ -3,8 +3,7 @@
 # kubetail-cli/, into <out dir>: its _service, which downloads the release's
 # vendored source and checks <sha256>, and kubetail-cli.spec.
 # publish-cli-obs.yml commits both, and build-obs-package.sh builds the spec.
-# The spec's BuildRequires take a Go at least as new as the major.minor of
-# cli/go.mod's go line.
+# The spec's BuildRequires take a Go at least as new as cli/go.mod's go line.
 #
 # A prerelease <x>.<y>.<z>-<pre> becomes RPM Version <x>.<y>.<z> and Release
 # 0.<pre>, which sorts before the final's Release 1. OBS takes finals alone;
@@ -38,9 +37,9 @@ fi
 
 cli="$(cd "$(dirname "$0")/.." && pwd)"
 template_dir="$cli/../.github/ci-config/obs/kubetail-cli"
-# major.minor: a distro's Go provides golang(API) = <x>.<y>, which RPM sorts
-# before <x>.<y>.<z>.
-go_version="$(sed -n 's/^go \([0-9]*\.[0-9]*\).*/\1/p' "$cli/go.mod")"
+# The full version: openSUSE's go<x>.<y> provides go = <x>.<y>.<z>, while its
+# golang(API) = <x>.<y> would let an older patch than the go line through.
+go_version="$(sed -n 's/^go \([0-9][0-9.]*\)$/\1/p' "$cli/go.mod")"
 if [ -z "$go_version" ]; then
   echo "found no Go version in cli/go.mod" >&2
   exit 1
