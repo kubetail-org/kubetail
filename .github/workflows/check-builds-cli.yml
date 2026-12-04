@@ -170,15 +170,22 @@ jobs:
       - name: Build the Launchpad package
         run: bash cli/scripts/build-launchpad-package.sh vendored-source/*.tar.gz launchpad
 
-      # In a fresh container, without the build's dependencies.
+      # In a fresh container, without the build's dependencies. serve needs a
+      # kubeconfig file, not a cluster, and answers / with 404 when the binary
+      # embeds no UI. curl retries until the server listens.
       - name: Install and check the package
         env:
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
           docker run --rm -v "$PWD:/work:ro" -w /work -e VERSION ubuntu:24.04 bash -euo pipefail -c '
+            export DEBIAN_FRONTEND=noninteractive
             apt-get update
-            DEBIAN_FRONTEND=noninteractive apt-get install -y ./launchpad/*.deb
-            kubetail --version | grep -F "$VERSION"'
+            apt-get install -y --no-install-recommends curl ./launchpad/*.deb
+            kubetail --version | grep -F "$VERSION"
+            printf "apiVersion: v1\nkind: Config\n" >/tmp/kubeconfig
+            kubetail serve --kubeconfig /tmp/kubeconfig --skip-open --port 7500 &
+            curl -fsSL --retry 30 --retry-connrefused --retry-delay 1 http://localhost:7500/ |
+              grep -qi "<!doctype html"'
 
   summary:
     name: Report · Failures
