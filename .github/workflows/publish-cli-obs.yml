@@ -50,7 +50,7 @@ jobs:
       - name: Checkout this repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: .github/ci-config/obs
+          sparse-checkout: .github/ci-config/obs/kubetail-cli
           sparse-checkout-cone-mode: false
           path: kubetail
           persist-credentials: false
@@ -92,7 +92,7 @@ jobs:
         env:
           VERSION: ${{ steps.config.outputs.version }}
           SHA256: ${{ steps.meta.outputs.sha256 }}
-          SRC_DIR: kubetail/.github/ci-config/obs
+          SRC_DIR: kubetail/.github/ci-config/obs/kubetail-cli
           DST_DIR: "home:kubetail/kubetail-cli"
         run: |
           export TIMESTAMP=$(LANG=C date '+%a %b %e %Y')
