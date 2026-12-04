@@ -1,15 +1,21 @@
+# Rendered by cli/scripts/render-copr-spec.sh.
+
+# The release's SemVer version, which names the vendored source archive.
+%global semver ${VERSION}
+
 Name:           kubetail
-Version:        ${VERSION}
-Release:        1%{?dist}
+Version:        ${RPM_VERSION}
+Release:        ${RPM_RELEASE}%{?dist}
 Summary:        Real-time logging tool for Kubernetes
 
 %global debug_package %{nil}
 
 License:        Apache-2.0
 URL:            https://github.com/kubetail-org/kubetail
-Source0:        https://github.com/kubetail-org/kubetail/releases/download/cli%%2Fv%{version}/kubetail-%{version}-vendored.tar.gz
+Source0:        https://github.com/kubetail-org/kubetail/releases/download/cli%%2Fv%{semver}/kubetail-%{semver}-vendored.tar.gz
 
-BuildRequires:  golang >= 1.26
+# The Go cli/go.mod's go line names.
+BuildRequires:  golang >= ${GO_VERSION}
 BuildRequires:  glibc
 
 %description
@@ -20,14 +26,14 @@ Kubetail, you can view logs from all the containers in a workload
 timeline, delivered to a browser or terminal.
 
 %prep
-%setup -q -n kubetail-%{version}
+%setup -q -n kubetail-%{semver}
 
 %build
 cd cli && \
   GOWORK=off \
   go build \
     -mod=vendor \
-    -ldflags="-s -w -X github.com/kubetail-org/kubetail/cli/cmd.version=%{version}" \
+    -ldflags="-s -w -X github.com/kubetail-org/kubetail/cli/cmd.version=%{semver}" \
     -o ../bin/kubetail \
     main.go
 
@@ -40,5 +46,5 @@ install -D -m 0755 bin/kubetail %{buildroot}/usr/bin/kubetail
 /usr/bin/kubetail
 
 %changelog
-* ${TIMESTAMP} kubetail-bot <bot@kubetail.com> - ${VERSION}-1
+* ${TIMESTAMP} kubetail-bot <bot@kubetail.com> - ${RPM_VERSION}-${RPM_RELEASE}
 - Initial package

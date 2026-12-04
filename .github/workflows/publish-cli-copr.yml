@@ -1,10 +1,10 @@
 name: publish-cli-copr
 
 # Builds a CLI final in the kubetail COPR project as kubetail, from the
-# release's vendored source by the spec ci-config/copr/kubetail.spec.tmpl
-# renders. A pre-release sends no `released`, so only finals are published.
-# check-channels-cli.yml checks the published channel daily;
-# check-builds-cli.yml builds no COPR package from main's files yet.
+# release's vendored source by the spec cli/scripts/render-copr-spec.sh
+# prints. A pre-release sends no `released`, so only finals are published.
+# check-builds-cli.yml builds and installs the spec's package from main's
+# files daily; check-channels-cli.yml checks the published channel daily.
 
 permissions:
   contents: read
@@ -56,7 +56,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: .github/ci-config/copr
+          sparse-checkout: |
+            .github/ci-config/copr/kubetail-cli
+            cli/go.mod
+            cli/scripts
           sparse-checkout-cone-mode: false
           path: kubetail
 
@@ -74,17 +77,11 @@ jobs:
           copr_url = https://copr.fedorainfracloud.org
           EOF
 
-      - name: Execute templates
+      - name: Render the spec
         env:
           VERSION: ${{ steps.config.outputs.version }}
-          SRC_DIR: kubetail/.github/ci-config/copr
         run: |
-          export TIMESTAMP=$(LANG=C date '+%a %b %e %Y')
-
-          # .spec
-          envsubst '${VERSION} ${TIMESTAMP}' \
-            < "${SRC_DIR}/kubetail.spec.tmpl" \
-            > "kubetail.spec"
+          bash kubetail/cli/scripts/render-copr-spec.sh "$VERSION" > kubetail.spec
 
       - name: Publish to copr
         env:
