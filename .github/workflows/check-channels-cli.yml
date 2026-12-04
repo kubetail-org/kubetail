@@ -891,6 +891,38 @@ jobs:
           path: ${{ runner.temp }}/results/*.txt
           retention-days: 1
 
+  # kubetail-nix's release.yml releases each CLI final within the hour, on a
+  # schedule GitHub pauses after 60 days without activity there. A flake that
+  # trails a final released more than two hours ago means that run is paused
+  # or failing.
+  nix-current:
+    name: Check · Nix is current
+    needs: plan
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Compare with the latest final
+        run: |
+          set -euo pipefail
+          read -r latest published < <(gh release list --repo kubetail-org/kubetail \
+            --exclude-drafts --exclude-pre-releases --limit 200 --json tagName,publishedAt \
+            --jq '.[] | select(.tagName | test("^cli/v[0-9]+\\.[0-9]+\\.[0-9]+$"))
+              | "\(.tagName | ltrimstr("cli/v")) \(.publishedAt)"' \
+            | sort -V | tail -n 1)
+          current=$(gh api repos/kubetail-org/kubetail-nix/contents/default.nix \
+            -H 'Accept: application/vnd.github.raw' | sed -n 's/^  version = "\(.*\)";$/\1/p')
+          echo "latest final: $latest, published $published; kubetail-nix: $current"
+          if [ "$current" == "$latest" ]; then
+            exit 0
+          fi
+          if (( $(date +%s) - $(date -d "$published" +%s) < 2 * 3600 )); then
+            echo "$latest is under two hours old; kubetail-nix has not run since"
+            exit 0
+          fi
+          echo "::error::kubetail-nix has $current, behind the latest final, $latest"
+          exit 1
+
   summary:
     name: Report · Failures
     needs:
