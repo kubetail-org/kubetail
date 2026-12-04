@@ -3,8 +3,8 @@ name: publish-cli-snapcraft
 # Builds a CLI final's snap from the release's Linux tarballs and releases it
 # to the Snap Store, on the stable channel unless a dispatch names another. A
 # pre-release sends no `released`, so only finals are published.
-# check-channels.yml checks the published channel daily; check-builds-cli.yml
-# builds no snap from main's files yet.
+# check-channels-cli.yml checks the published channel daily;
+# check-builds-cli.yml builds no snap from main's files yet.
 
 permissions:
   contents: read

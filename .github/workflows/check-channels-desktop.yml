@@ -1,0 +1,27 @@
+name: check-channels-desktop
+
+# Whether each published channel of Kubetail Desktop still installs and runs:
+# what already shipped, not what main would ship.
+
+# check-channels.yml calls this daily and holds the concurrency group; a
+# dispatch runs it alone.
+on:
+  workflow_call: {}
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  # GitHub starts check-channels.yml's scheduled runs in forks too, and a
+  # called workflow sees the caller's event. Outside kubetail-org/kubetail this
+  # job runs only for a dispatch, and every other job needs it, so a fork's
+  # scheduled run skips whole.
+  plan:
+    name: Plan
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-slim
+    steps:
+      - run: "true"

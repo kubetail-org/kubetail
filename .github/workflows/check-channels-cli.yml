@@ -1,26 +1,24 @@
-name: check-channels
+name: check-channels-cli
 
 # Whether each published channel of the CLI (AUR, krew, Homebrew, COPR,
 # Launchpad, …) still installs and runs: what already shipped, not what main
 # would ship.
 
+# check-channels.yml calls this daily and holds the concurrency group; a
+# dispatch runs it alone.
 on:
-  schedule:
-    - cron: "23 3 * * *" # daily, UTC
+  workflow_call: {}
   workflow_dispatch: {}
 
 permissions:
   contents: read
 
-concurrency:
-  group: check-channels
-  cancel-in-progress: true
-
 jobs:
-  # GitHub starts schedule runs in forks too. Outside kubetail-org/kubetail
-  # this job runs only for a dispatch, and every other job needs it, so a
-  # fork's scheduled run skips whole. Report · Failures runs past a skipped
-  # need (`always()`), so it checks that Plan succeeded.
+  # GitHub starts check-channels.yml's scheduled runs in forks too, and a
+  # called workflow sees the caller's event. Outside kubetail-org/kubetail this
+  # job runs only for a dispatch, and every other job needs it, so a fork's
+  # scheduled run skips whole. Report · Failures runs past a skipped need
+  # (`always()`), so it checks that Plan succeeded.
   plan:
     name: Plan
     if: >-
@@ -162,11 +160,13 @@ jobs:
           mkdir -p /tmp/results
           echo "${cli_ver}" > "/tmp/results/${TRIPLET}.txt"
 
+      # Artifact names are unique across a run, and under check-channels.yml
+      # every area uploads into one: each name carries its component.
       - &upload_step
         name: Upload result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: version-${{ env.TRIPLET }}
+          name: version-cli-${{ env.TRIPLET }}
           path: /tmp/results/*.txt
           retention-days: 1
 
@@ -215,7 +215,7 @@ jobs:
       - name: Upload result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: version-${{ env.TRIPLET }}
+          name: version-cli-${{ env.TRIPLET }}
           path: results/*.txt
           retention-days: 1
 
@@ -346,7 +346,7 @@ jobs:
       - name: Upload result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: version-${{ env.TRIPLET }}
+          name: version-cli-${{ env.TRIPLET }}
           path: results/*.txt
           retention-days: 1
 
@@ -828,7 +828,7 @@ jobs:
       - name: Upload result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: version-${{ env.TRIPLET }}
+          name: version-cli-${{ env.TRIPLET }}
           path: ${{ runner.temp }}/results/*.txt
           retention-days: 1
 
@@ -887,7 +887,7 @@ jobs:
       - name: Upload result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: version-${{ env.TRIPLET }}
+          name: version-cli-${{ env.TRIPLET }}
           path: ${{ runner.temp }}/results/*.txt
           retention-days: 1
 
@@ -913,7 +913,8 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: /tmp/artifacts
-          pattern: version-*
+          # Under check-channels.yml every area uploads into one run.
+          pattern: version-cli-*
           merge-multiple: true
 
       - name: Generate summary

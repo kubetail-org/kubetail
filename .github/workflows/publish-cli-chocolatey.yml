@@ -2,7 +2,7 @@ name: publish-cli-chocolatey
 
 # Pushes a CLI final to the Chocolatey community repository as kubetail, which
 # installs the release's Windows binaries. A pre-release sends no `released`,
-# so only finals are published. check-channels.yml checks the published
+# so only finals are published. check-channels-cli.yml checks the published
 # channel daily; check-builds-cli.yml builds no Chocolatey package from main's
 # files yet.
 

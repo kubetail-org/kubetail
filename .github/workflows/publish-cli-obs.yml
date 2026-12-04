@@ -3,8 +3,8 @@ name: publish-cli-obs
 # Publishes a CLI final to the Open Build Service as
 # home:kubetail/kubetail-cli, which builds from the release's vendored source.
 # A pre-release sends no `released`, so only finals are published.
-# check-channels.yml checks the published channel daily; check-builds-cli.yml
-# builds no OBS package from main's files yet.
+# check-channels-cli.yml checks the published channel daily;
+# check-builds-cli.yml builds no OBS package from main's files yet.
 
 permissions:
   contents: read

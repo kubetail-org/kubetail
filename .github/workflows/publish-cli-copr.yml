@@ -3,8 +3,8 @@ name: publish-cli-copr
 # Builds a CLI final in the kubetail COPR project as kubetail, from the
 # release's vendored source by the spec ci-config/copr/kubetail.spec.tmpl
 # renders. A pre-release sends no `released`, so only finals are published.
-# check-channels.yml checks the published channel daily; check-builds-cli.yml
-# builds no COPR package from main's files yet.
+# check-channels-cli.yml checks the published channel daily;
+# check-builds-cli.yml builds no COPR package from main's files yet.
 
 permissions:
   contents: read

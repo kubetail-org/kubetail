@@ -2,7 +2,7 @@ name: publish-cli-nix
 
 # Dispatches kubetail-org/kubetail-nix's release workflow for a CLI final,
 # which publishes the Nix package from there. A pre-release sends no
-# `released`, so only finals are published. check-channels.yml checks the
+# `released`, so only finals are published. check-channels-cli.yml checks the
 # published channel daily; check-builds-cli.yml builds no Nix package from
 # main's files yet.
 

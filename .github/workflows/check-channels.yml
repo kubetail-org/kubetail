@@ -1,0 +1,32 @@
+name: check-channels
+
+# Whether each published channel still installs and runs, daily: what already
+# shipped, not what main would ship. Each component's channels are in a
+# workflow of their own, check-channels-<component>.yml, which this one calls
+# and which a dispatch also runs alone. Each holds its own Plan, which skips a
+# fork's scheduled run.
+
+permissions:
+  contents: read
+
+on:
+  schedule:
+    - cron: "23 3 * * *" # daily, UTC
+  workflow_dispatch: {}
+
+concurrency:
+  group: check-channels
+  cancel-in-progress: true
+
+jobs:
+  cli:
+    name: cli
+    uses: ./.github/workflows/check-channels-cli.yml
+    permissions:
+      contents: read
+
+  desktop:
+    name: desktop
+    uses: ./.github/workflows/check-channels-desktop.yml
+    permissions:
+      contents: read

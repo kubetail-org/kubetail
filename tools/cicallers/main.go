@@ -12,10 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Command cicallers checks that ci.yml, coverage.yml, check-builds.yml and
-// stress.yml call every area workflow beside them (ci-*.yml, coverage-*.yml,
-// check-builds-*.yml, stress-*.yml). An area file runs on a pull request, on
-// a push to main or nightly only when its caller calls it.
+// Command cicallers checks that ci.yml, coverage.yml, check-builds.yml,
+// check-channels.yml and stress.yml call every area workflow beside them
+// (ci-*.yml, coverage-*.yml, check-builds-*.yml, check-channels-*.yml,
+// stress-*.yml). An area file runs on a pull request, on a push to main,
+// daily or nightly only when its caller calls it.
 // `make lint-repo-yaml` runs it.
 //
 //	go run ./cicallers ../.github/workflows
@@ -35,10 +36,11 @@ import (
 
 // callers maps each caller to the area workflows it calls.
 var callers = map[string]string{
-	"ci.yml":           "ci-*.yml",
-	"coverage.yml":     "coverage-*.yml",
-	"check-builds.yml": "check-builds-*.yml",
-	"stress.yml":       "stress-*.yml",
+	"ci.yml":             "ci-*.yml",
+	"coverage.yml":       "coverage-*.yml",
+	"check-builds.yml":   "check-builds-*.yml",
+	"check-channels.yml": "check-channels-*.yml",
+	"stress.yml":         "stress-*.yml",
 }
 
 func main() {

@@ -3,7 +3,7 @@ name: publish-cli-launchpad
 # Uploads a CLI final to ppa:kubetail/kubetail as the kubetail-cli source
 # package, one upload per Ubuntu series, which Launchpad builds from the
 # release's vendored source. A pre-release sends no `released`, so only finals
-# are published. check-channels.yml checks the published channel daily;
+# are published. check-channels-cli.yml checks the published channel daily;
 # check-builds-cli.yml builds no Launchpad package from main's files yet.
 
 permissions:

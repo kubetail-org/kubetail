@@ -3,8 +3,8 @@ name: publish-cli-krew
 # Opens a pull request on krew-index, through krew-release-bot, with a CLI
 # final's plugin manifest, which installs the release's tarballs. A
 # pre-release sends no `released`, so only finals are published.
-# check-channels.yml checks the published channel daily; check-builds-cli.yml
-# builds no krew manifest from main's files yet.
+# check-channels-cli.yml checks the published channel daily;
+# check-builds-cli.yml builds no krew manifest from main's files yet.
 
 permissions:
   contents: read
