@@ -81,13 +81,10 @@ jobs:
           git clone --depth 1 --branch dev --single-branch https://github.com/gentoo/guru.git
           git -C guru remote add fork "https://x-access-token:${GURU_TOKEN}@github.com/amorey/guru.git"
 
-      # The release's own files, so the ebuild asks for the Go its go.mod
-      # names.
       - name: Checkout kubetail repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: cli/v${{ steps.config.outputs.version }}
           sparse-checkout: |
             .github/ci-config/guru
             cli/go.mod
