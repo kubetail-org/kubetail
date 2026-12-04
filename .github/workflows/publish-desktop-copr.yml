@@ -4,7 +4,7 @@ name: publish-desktop-copr
 # built from the release's vendored source by the spec render-copr-spec.sh
 # prints. A pre-release sends no `released`, and the project's one repository
 # would carry an rc to every user, so only finals are published.
-# packages-desktop.yml builds and installs the spec's package from each
+# check-packages-desktop.yml builds and installs the spec's package from each
 # commit's files.
 
 permissions:

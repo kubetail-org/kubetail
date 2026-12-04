@@ -4,8 +4,8 @@ name: publish-desktop-obs
 # home:kubetail/kubetail-desktop, which builds from the release's vendored
 # source for openSUSE. A pre-release sends no `released`, and an rc's RPM
 # version would replace the final for every user, so only finals are
-# published. packages-desktop.yml builds and installs the package from each
-# commit's files.
+# published. check-packages-desktop.yml builds and installs the package from
+# each commit's files.
 
 permissions:
   contents: read
