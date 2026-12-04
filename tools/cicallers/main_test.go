@@ -63,6 +63,8 @@ func TestRun_NamesTheCaller(t *testing.T) {
 		"ci-a.yml":       "on: workflow_call\n",
 		"coverage.yml":   "jobs:\n  a: {uses: ./.github/workflows/coverage-a.yml}\n",
 		"coverage-a.yml": "on: workflow_call\n",
+		"packages.yml":   "jobs:\n  a: {uses: ./.github/workflows/packages-a.yml}\n",
+		"packages-a.yml": "on: workflow_call\n",
 		"stress.yml":     "jobs:\n  a: {uses: ./.github/workflows/stress-a.yml}\n",
 		"stress-a.yml":   "on: workflow_call\n",
 	}
@@ -75,7 +77,7 @@ func TestRun_NamesTheCaller(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "ci.yml: no job calls ci-a.yml") {
 		t.Fatalf("err = %v, want ci.yml to miss ci-a.yml", err)
 	}
-	if strings.Contains(err.Error(), "coverage.yml") || strings.Contains(err.Error(), "stress.yml") {
+	if strings.Contains(err.Error(), "coverage.yml") || strings.Contains(err.Error(), "packages.yml") || strings.Contains(err.Error(), "stress.yml") {
 		t.Errorf("blames another caller: %v", err)
 	}
 }

@@ -29,8 +29,9 @@ jobs:
     if: github.repository == 'kubetail-org/kubetail'
     # Not ubuntu-slim: the gate below runs gh.
     runs-on: ubuntu-24.04
+    # actions: write dispatches packages-desktop.yml.
     permissions:
-      actions: read
+      actions: write
       contents: read
     outputs:
       version: ${{ steps.config.outputs.version }}
@@ -71,19 +72,16 @@ jobs:
             echo "$package_versions"
           } >> "$GITHUB_OUTPUT"
 
-      # A tag whose Linux packages never built and installed fails here, before
-      # any signing or notarization. Rerun this job once that run passes.
-      - name: Assert packages-desktop.yml passed on the tagged commit
+      # A tag whose Linux packages failed to build or install fails here,
+      # before any signing or notarization. When no run on the commit holds a
+      # verdict, the script dispatches packages-desktop.yml on the tag and
+      # waits for it.
+      - name: Assert the Linux packages passed on the tagged commit
         if: github.event_name == 'push'
+        timeout-minutes: 90
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          sha="$(git rev-parse HEAD)"
-          passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/packages-desktop.yml/runs?head_sha=$sha&status=success" --jq .total_count)"
-          if [ "$passed" = 0 ]; then
-            echo "packages-desktop.yml has not passed on $sha" >&2
-            exit 1
-          fi
+        run: bash scripts/check-desktop-packages.sh "$(git rev-parse HEAD)" "$GITHUB_REF_NAME"
 
   build-sidecar:
     name: Build · Sidecar (${{ matrix.os }}, ${{ matrix.arch }})

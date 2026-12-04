@@ -10,19 +10,17 @@ name: packages-desktop
 # installs it, and builds the app from its vendored source with no network, as
 # the build farms do.
 # release-desktop.yml's Plan refuses a tag on a commit this workflow has not
-# passed on.
+# passed on, and dispatches it on the tag when no run on the commit exists.
 
+# packages.yml calls this on each push to main and holds the concurrency
+# group; a dispatch runs it alone.
 on:
-  push:
-    branches:
-      - main
+  workflow_call: {}
   workflow_dispatch: {}
 
 permissions:
   contents: read
 
-# No concurrency group: GitHub drops a pending run in a group for a newer one,
-# and a commit whose run is dropped could never pass the release's gate.
 jobs:
   # A fork's push skips whole: every other job needs this one.
   plan:
