@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Runs what the sidecar's probe runs through Kubetail's own bwrap and pasta, as
 # installed by the .deb: a run with no network, then one with the internet
-# that reaches an address outside. Run it as an ordinary user on a stock
-# Ubuntu 24.04, where root is not restricted and AppArmor's profiles are what
-# let either run.
+# that reaches an address outside. Run it as an ordinary user, since root is
+# not restricted: on a stock Ubuntu 24.04, AppArmor's profiles are what let
+# either run.
 #
 # Usage: scripts/check-sandbox-chain.sh
 set -euo pipefail

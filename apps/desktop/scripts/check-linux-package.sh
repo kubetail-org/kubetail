@@ -2,7 +2,7 @@
 # Installs a Kubetail Desktop .deb or .rpm with the distro's own package
 # manager, so its dependencies resolve as a user's would, then fails when any
 # installed program links a library the system lacks. packages-desktop.yml runs
-# it as root in each distro's container.
+# it as root in each distro's container, and check-linux-sandbox.sh in each VM.
 #
 # Usage: scripts/check-linux-package.sh <package>   (a .deb or a .rpm)
 set -euo pipefail
