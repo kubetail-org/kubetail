@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Installs a Kubetail Desktop .deb or .rpm on a distro's VM, checks that the
-# security module the distro ships enforces, then runs the sandbox's chains as
-# the VM's own user. packages-desktop.yml runs it over SSH in each Lima VM,
-# with the scripts and the package in the user's home.
+# Installs a Kubetail Desktop .deb, .rpm or .pkg.tar.zst on a distro's VM,
+# checks that the security module the distro ships enforces, or, on a distro
+# with none, that unprivileged user namespaces are allowed, then runs the
+# sandbox's chains as the VM's own user. packages-desktop.yml runs it over SSH
+# in each Lima VM, with the scripts and the package in the user's home.
 #
-# Usage: scripts/check-linux-sandbox.sh <selinux|apparmor> <package>
+# Usage: scripts/check-linux-sandbox.sh <selinux|apparmor|none> <package>
 set -euo pipefail
 
-usage="usage: check-linux-sandbox.sh <selinux|apparmor> <package>"
+usage="usage: check-linux-sandbox.sh <selinux|apparmor|none> <package>"
 module="${1:?$usage}"
 package="${2:?$usage}"
 here="$(dirname "$0")"
@@ -22,6 +23,14 @@ case "$module" in
     fi
     ;;
   apparmor) ;;
+  # Nothing confines the sandbox, so the run proves only that the kernel lets
+  # an ordinary user make the namespaces it needs.
+  none)
+    if ! unshare --user --map-root-user --net --mount true; then
+      echo "unprivileged user namespaces are restricted" >&2
+      exit 1
+    fi
+    ;;
   *)
     echo "$usage" >&2
     exit 2
