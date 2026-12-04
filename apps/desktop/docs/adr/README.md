@@ -251,3 +251,4 @@ What differs here:
 | 2026-12-04 | [Fedora gets the app on COPR, built from the vendored source](2026-12-04-fedora-gets-the-app-on-copr-built-from-the-vendored-source.md) | repo | Accepted |
 | 2026-12-04 | [openSUSE gets the app on OBS, built from the vendored source](2026-12-04-opensuse-gets-the-app-on-obs-built-from-the-vendored-source.md) | repo | Accepted |
 | 2026-12-04 | [Ubuntu gets the app from the Kubetail PPA, built from source](2026-12-04-ubuntu-gets-the-app-from-the-kubetail-ppa-built-from-source.md) | repo | Accepted |
+| 2026-12-04 | [The OBS package builds on Leap with Rust from devel:languages:rust](2026-12-04-the-obs-package-builds-on-leap-with-rust-from-devel-languages-rust.md) | repo | Accepted |

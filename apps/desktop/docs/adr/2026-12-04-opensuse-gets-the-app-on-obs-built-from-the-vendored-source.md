@@ -3,6 +3,7 @@ title: openSUSE gets the app on OBS, built from the vendored source
 date: 2026-12-04
 scope: repo
 status: Accepted
+amended_by: [The OBS package builds on Leap with Rust from devel:languages:rust](2026-12-04-the-obs-package-builds-on-leap-with-rust-from-devel-languages-rust.md)
 amends:
   - [Linux ships only the .deb and the .rpm](2026-11-07-linux-ships-only-the-deb-and-the-rpm.md)
   - [Desktop pre-releases are rc.N, mapped to a version per package format](2026-11-06-desktop-pre-releases-are-rc-n-mapped-per-package-format.md)

@@ -7,8 +7,8 @@ name: check-packages-desktop
 # one from the vendored source, installs them on Arch and runs the sandbox of
 # the source one in an Arch VM, builds the COPR package from the vendored
 # source and installs it on Fedora, builds the OBS package on openSUSE Leap and
-# installs it, builds the PPA's package as Launchpad does and installs it on
-# Ubuntu 24.04, and builds the app from its vendored source with no network, as
+# Tumbleweed and installs it, builds the PPA's package as Launchpad does and
+# installs it on Ubuntu 24.04, and builds the app from its vendored source with no network, as
 # the build farms do.
 
 # check-packages.yml calls this on each push to main and holds the concurrency
@@ -440,15 +440,18 @@ jobs:
           docker run --rm -v "$PWD:/work" -w /work fedora:latest \
             bash apps/desktop/scripts/check-linux-package.sh copr/*.rpm
 
-  # The OBS package, built from the vendored source with no network on
-  # openSUSE Leap, as OBS builds it. It installs the .rpm's files, so their
-  # lists must be equal.
+  # The OBS package, built from the vendored source with no network on each
+  # openSUSE OBS builds it for. It installs the .rpm's files, so their lists
+  # must be equal.
   obs:
-    name: Install · OBS (opensuse/leap:latest, ${{ matrix.arch }})
+    name: Install · OBS (${{ matrix.image }}, ${{ matrix.arch }})
     needs: [build]
     strategy:
       fail-fast: false
       matrix:
+        image:
+          - opensuse/leap:latest
+          - opensuse/tumbleweed
         arch:
           - amd64
           - arm64
@@ -459,7 +462,7 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     env:
-      IMAGE: opensuse/leap:latest
+      IMAGE: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
