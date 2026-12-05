@@ -122,7 +122,7 @@ type sandboxer interface {
 	System(home, shell string) sandbox.System
 	Never(home string) []string
 	Confines() bool
-	Port() (int, error)
+	Port() (port int, listener *os.File, err error)
 	CountedProcesses(internet bool) (int, error)
 }
 
@@ -792,20 +792,34 @@ func (t *Tool) runCall(ctx context.Context, in input, rt tools.Runtime, a tools.
 
 // sandboxedRun is what a sandboxed run carries beyond an unconfined one: the
 // sandboxer, for a run with a cluster its claim, for a run with a cluster or a
-// cloud platform its door, the run's own directory, and the Run the sandboxer
-// is handed, less what shellCmd fills in.
+// cloud platform its door and the listener its forwarder takes, if the
+// sandboxer bound one, the run's own directory, and the Run the sandboxer is
+// handed, less what shellCmd fills in.
 type sandboxedRun struct {
-	boxer sandboxer
-	claim claimed
-	proxy *runProxy
-	dir   *runDir
-	run   sandbox.Run
+	boxer    sandboxer
+	claim    claimed
+	proxy    *runProxy
+	listener *os.File
+	dir      *runDir
+	run      sandbox.Run
 }
 
-// end ends whatever of the run was made: the door, which ends every grant,
-// cancels what is in flight and closes the socket, then the claim, then the
-// run's directory.
+// closeListener closes this process's copy of the run's listener, once the
+// command has started or failed to: the forwarder holds its own, and a copy
+// kept here would keep the port open after the forwarder exits. A nil run,
+// which is no sandbox, has nothing to close.
+func (r *sandboxedRun) closeListener() {
+	if r != nil && r.listener != nil {
+		_ = r.listener.Close()
+		r.listener = nil
+	}
+}
+
+// end ends whatever of the run was made: the listener, if the command never
+// started, the door, which ends every grant, cancels what is in flight and
+// closes the socket, then the claim, then the run's directory.
 func (r *sandboxedRun) end() {
+	r.closeListener()
 	if r.proxy != nil {
 		r.proxy.end()
 	}
@@ -867,12 +881,13 @@ func (t *Tool) sandboxedRunFor(ctx context.Context, boxer sandboxer, rt tools.Ru
 	// port.
 	serves := kube != nil || len(platforms) > 0
 	if serves {
-		if port, err = boxer.Port(); err != nil {
+		if port, r.listener, err = boxer.Port(); err != nil {
 			return nil, err
 		}
 	}
 	if kube != nil {
 		if r.claim, err = t.claim(ctx, rt.ClusterID, kube.serverUID, rt.ServerMoved); err != nil {
+			r.end()
 			return nil, err
 		}
 	}
@@ -932,7 +947,7 @@ func (t *Tool) sandboxedRunFor(ctx context.Context, boxer sandboxer, rt tools.Ru
 			}
 			writes = append(writes, kube.cacheDir)
 		}
-		net.Relays = []sandbox.Relay{{Port: port, Socket: socket}}
+		net.Relays = []sandbox.Relay{{Port: port, Socket: socket, Listener: r.listener}}
 	}
 	// System stats folders under the home, Never lists the other homes,
 	// toolVersions reads a file under the home and runPath stats each folder,

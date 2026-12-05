@@ -633,8 +633,8 @@ func shortTemp(t *testing.T) string {
 }
 
 // fakeSandboxer runs a command as given and keeps each Run it was handed,
-// or answers cmdErr and runs nothing, after hold if set. Its port is 6443, or portErr, and the
-// processes it counts are counted, or countErr.
+// or answers cmdErr and runs nothing, after hold if set. Its port is 6443 and
+// listener, or portErr, and the processes it counts are counted, or countErr.
 type fakeSandboxer struct {
 	confines bool
 	// networkReason is why the machine cannot give a run the internet; "" gives it.
@@ -643,6 +643,7 @@ type fakeSandboxer struct {
 	needsResolver bool
 	cmdErr        error
 	portErr       error
+	listener      *os.File
 	counted       int
 	countErr      error
 	system        sandbox.System   // what System answers
@@ -706,11 +707,11 @@ func (f *fakeSandboxer) Confines() bool { return f.confines }
 
 func (f *fakeSandboxer) CountedProcesses(bool) (int, error) { return f.counted, f.countErr }
 
-func (f *fakeSandboxer) Port() (int, error) {
+func (f *fakeSandboxer) Port() (int, *os.File, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.portsSeen++
-	return 6443, f.portErr
+	return 6443, f.listener, f.portErr
 }
 
 // portsAsked is how many ports the fake was asked for.

@@ -56,10 +56,16 @@ func InitMain(args []string) int {
 	}
 	if a.socket != "" {
 		// Before the child starts, so a command never races it.
-		addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(a.port))
-		ln, err := net.Listen("tcp", addr)
-		if err != nil {
-			return fail(os.Stderr, InitCommand, "cannot listen on "+addr, err)
+		var ln net.Listener
+		if a.listener >= 0 {
+			if ln, err = inheritListener(a.listener); err != nil {
+				return fail(os.Stderr, InitCommand, "cannot take the listener", err)
+			}
+		} else {
+			addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(a.port))
+			if ln, err = net.Listen("tcp", addr); err != nil {
+				return fail(os.Stderr, InitCommand, "cannot listen on "+addr, err)
+			}
 		}
 		go accept(ln, a.socket, minAcceptWait)
 	}
@@ -90,6 +96,15 @@ func InitMain(args []string) int {
 		return fail(os.Stderr, InitCommand, "cannot start "+a.argv[0], err)
 	}
 	return waitFor(pid, first)
+}
+
+// inheritListener is the listener on fd. net.FileListener keeps a
+// close-on-exec duplicate, and fd itself is closed, so the child never
+// inherits it.
+func inheritListener(fd int) (net.Listener, error) {
+	f := os.NewFile(uintptr(fd), "listener")
+	defer f.Close()
+	return net.FileListener(f)
 }
 
 // takeStderr puts the run's stderr, which sandbox-pasta passed on stdin, back

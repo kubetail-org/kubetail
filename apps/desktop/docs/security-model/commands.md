@@ -61,7 +61,7 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 | CMD-51 | The user's variables for commands outside the sandbox are exactly those the request showed. They are read when the request is made, kept on the call's row, drawn in the request and handed to the run, never read again. One replaces the process's own of its name and none replaces Kubetail's. | **By decision** | — |
 | CMD-52 | No provider key is in a command's environment. | **By decision** | — |
 | CMD-53 | A sandboxed call's environment is built rather than inherited, so no credential variable rides in and `PATH` is the run's frozen list. | **By decision** | — |
-| CMD-54 | A sandboxed call's kubeconfig dials a free loopback port the forwarder takes before the command starts. A port taken in between fails the run. | **By decision** | — |
+| CMD-54 | A sandboxed call's kubeconfig dials a loopback port the forwarder listens on before the command starts. On macOS the sidecar binds the port and hands the forwarder its listener, so no other process can take it first. | **By decision** | — |
 | CMD-55 | Any local process can reach that port. The proxy answers it 401 without the run's token, sent as proxy credentials, and the kubeconfig's `Host`. | **By decision** | — |
 | CMD-56 | What passes the proxy is a read the policy allows. A path that is not canonical is refused. | **By decision** | — |
 | CMD-57 | A read of `secrets` through the proxy passes with its values, `last-applied-configuration`, and a helm release's values and manifest Secrets rewritten as it streams. It fails closed on anything the rewriter cannot read. | **By decision** | Still passing: a value copied out of a Secret (a ConfigMap, an env value), a release's chart defaults, rendered notes and other rendered objects, and a Secret typed `helm.sh/release.v1` by hand. |
@@ -465,8 +465,11 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 ### CMD-54
 
 - **Where:** `sidecar/internal/tools/bash`
-- **Records:** [the bash tool](../security/2026-09-18-bash-tool.md)
-- `TestInitExitsWhenThePortIsTaken` — a port taken in between fails the run.
+- **Records:** [the bash tool](../security/2026-09-18-bash-tool.md), [the sidecar binds a macOS run's port](../adr/2026-12-05-the-sidecar-binds-a-macos-runs-port-and-hands-its-forwarder-the-listener.md)
+- `TestThePortIsBoundForTheRun` — the port is bound before the run starts, so no other process can take it.
+- `TestInitRelaysTheListenerItInherits` — the forwarder accepts on the listener it inherits.
+- `TestARunClosesItsListenerOnceTheCommandStarts`, `TestABackgroundRunClosesItsListenerOnceTheCommandStarts` — the sidecar keeps no copy of the listener once the command starts, while it runs.
+- `TestARunThatDoesNotStartClosesItsListener`, `TestAClaimThatFailsCouldNotStart` — a run that never starts closes the listener.
 
 ### CMD-55
 

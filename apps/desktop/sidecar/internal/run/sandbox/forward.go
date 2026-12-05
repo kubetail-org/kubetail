@@ -32,12 +32,18 @@ import (
 const InitCommand = "sandbox-init"
 
 // ForwarderArgs is the forwarder's command line for relay r, after the
-// executable: InitCommand, the socket and port where r has a socket, and the
-// -- the child's command follows. The zero Relay relays nothing.
+// executable: InitCommand, where r has a socket the socket and either its
+// listener on listenerFD or its port, and the -- the child's command follows.
+// The zero Relay relays nothing.
 func ForwarderArgs(r Relay) []string {
 	args := []string{InitCommand}
 	if r.Socket != "" {
-		args = append(args, "--socket", r.Socket, "--port", strconv.Itoa(r.Port))
+		args = append(args, "--socket", r.Socket)
+		if r.Listener != nil {
+			args = append(args, listenerFlag, strconv.Itoa(listenerFD))
+		} else {
+			args = append(args, "--port", strconv.Itoa(r.Port))
+		}
 	}
 	return append(args, "--")
 }
@@ -51,6 +57,9 @@ const initFailed = 125
 type initArgs struct {
 	socket string // the run's proxy socket, empty for a run with no cluster
 	port   int    // the loopback port to listen on, beside socket
+	// listener is the descriptor of a listener the forwarder inherits and
+	// accepts on in place of port, -1 for none.
+	listener int
 	// stderrOnStdin is set under sandbox-pasta, which passes the run's stderr
 	// on stdin.
 	stderrOnStdin bool
@@ -65,6 +74,13 @@ const (
 	lifelineFD   = 3
 )
 
+// listenerFlag names the descriptor a relay's listener arrives on:
+// listenerFD, the second of exec.Cmd.ExtraFiles, after the lifeline's slot.
+const (
+	listenerFlag = "--listener"
+	listenerFD   = 4
+)
+
 // stderrOnStdinFlag is the flag that sets initArgs.stderrOnStdin.
 const stderrOnStdinFlag = "--stderr-on-stdin"
 
@@ -74,14 +90,15 @@ const stderrOnStdinFlag = "--stderr-on-stdin"
 const runStarted = "\x00sandbox-init: started\x00"
 
 // parseInitArgs reads [--stderr-on-stdin] [--lifeline <fd>] [--socket <path>
-// --port <n>] -- <argv…>, both of the last two flags or neither; flag stops at
-// the --, so argv is never read as flags.
+// (--port <n> | --listener <fd>)] -- <argv…>, a socket with one of the two or
+// neither; flag stops at the --, so argv is never read as flags.
 func parseInitArgs(args []string) (initArgs, error) {
 	var a initArgs
 	fs := flag.NewFlagSet(InitCommand, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&a.socket, "socket", "", "")
 	fs.IntVar(&a.port, "port", 0, "")
+	fs.IntVar(&a.listener, listenerFlag[2:], -1, "")
 	fs.BoolVar(&a.stderrOnStdin, stderrOnStdinFlag[2:], false, "")
 	lifelineVar(fs, &a.lifeline)
 	if err := fs.Parse(args); err != nil {
@@ -93,11 +110,15 @@ func parseInitArgs(args []string) (initArgs, error) {
 	a.argv = fs.Args()
 	set := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
-	forwards := set["socket"] || set["port"]
+	hasPort, hasListener := set["port"], set[listenerFlag[2:]]
 	switch {
-	case forwards && a.socket == "":
+	case a.socket == "" && (set["socket"] || hasPort || hasListener):
 		return initArgs{}, errors.New("no --socket")
-	case forwards && (a.port < 1 || a.port > 65535):
+	case hasPort && hasListener:
+		return initArgs{}, errors.New("both --port and --listener")
+	case hasListener && (a.listener < 3 || a.listener == a.lifeline):
+		return initArgs{}, errors.New("no --listener above the standard streams and apart from the lifeline")
+	case a.socket != "" && !hasListener && (a.port < 1 || a.port > 65535):
 		return initArgs{}, errors.New("no --port from 1 to 65535")
 	case len(a.argv) == 0:
 		return initArgs{}, errors.New("no command")

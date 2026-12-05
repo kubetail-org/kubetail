@@ -3,7 +3,9 @@ title: A sandboxed forwarder holds a loopback port on macOS
 date: 2026-09-28
 scope: sidecar
 status: Accepted
-amended_by: [Offer no sandbox on native Windows; WSL2 runs the Linux one](2026-09-28-native-windows-has-no-sandbox.md)
+amended_by:
+  - [Offer no sandbox on native Windows; WSL2 runs the Linux one](2026-09-28-native-windows-has-no-sandbox.md)
+  - [The sidecar binds a macOS run's port and hands its forwarder the listener](2026-12-05-the-sidecar-binds-a-macos-runs-port-and-hands-its-forwarder-the-listener.md)
 ---
 
 # A sandboxed forwarder holds a loopback port on macOS

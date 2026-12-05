@@ -75,6 +75,10 @@ type NetworkPolicy struct {
 type Relay struct {
 	Port   int
 	Socket string
+	// Listener is a listener already bound on Port, which the forwarder
+	// accepts on in place of binding Port itself: macOS alone, where Port is
+	// on the host's loopback (Sandbox.Port). The caller owns it.
+	Listener *os.File
 }
 
 // Limits bounds what a run's processes may use. Zero is the platform's

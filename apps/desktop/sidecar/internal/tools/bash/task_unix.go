@@ -56,7 +56,9 @@ func startTask(ctx context.Context, s spec, out io.Writer) (*task, error) {
 	}
 	// With no Cancel, ctx ending after Start leaves the task running.
 	cmd.Cancel = nil
-	if err := cmd.Start(); err != nil {
+	err = cmd.Start()
+	s.sandboxedRun.closeListener()
+	if err != nil {
 		_ = w.Close()
 		_ = r.Close()
 		return nil, err

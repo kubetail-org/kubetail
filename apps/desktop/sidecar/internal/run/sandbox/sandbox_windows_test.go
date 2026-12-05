@@ -34,7 +34,7 @@ func TestWindowsHasNoSandbox(t *testing.T) {
 	assert.False(t, none.NeedsResolver())
 	assert.Nil(t, none.Never(`C:\Users\x`))
 	assert.Equal(t, System{}, none.System(`C:\Users\x`, "bash.exe"))
-	_, err = none.Port()
+	_, _, err = none.Port()
 	assert.ErrorIs(t, err, errNone)
 	_, err = none.CountedProcesses(false)
 	assert.ErrorIs(t, err, errNone)
