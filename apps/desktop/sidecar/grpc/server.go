@@ -42,7 +42,8 @@ func IsGRPCRequest(r *http.Request) bool {
 
 // NewServer registers the three services on a fresh *grpc.Server; a nil authSvc, pokeSvc
 // or notifications degrades safely. Ending streamsCtx ends every streaming handler, so grpc
-// flushes OK trailers — the analogue of an SSE terminal frame.
+// flushes OK trailers — the analogue of an SSE terminal frame. Serve it through NewHandler,
+// which bounds a stream whose client stops reading.
 //
 // Stop waits for every method handler: a handler runs on its own goroutine, so
 // ServeHTTP returns before it does once the client resets the stream.
