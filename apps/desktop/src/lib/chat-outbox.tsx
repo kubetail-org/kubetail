@@ -172,6 +172,17 @@ function joinDraft(entries: Entries, key: string, text: string): Entries {
   return { ...entries, [key]: { ...(entries[key] ?? EMPTY), draft: joined(entries[key]?.draft ?? '', text) } };
 }
 
+/**
+ * The draft once an accepted send's text leaves it. The composer holds the draft
+ * read-only while a send is in flight, so only `moveDraft` changes it, by a join:
+ * the text sent, then the separator, then what was moved, which stays. A draft
+ * that is neither was changed some other way and is kept whole.
+ */
+function unsent(draft: string, content: string): string {
+  if (draft === content) return '';
+  return draft.startsWith(`${content}\n\n`) ? draft.slice(content.length + 2) : draft;
+}
+
 /** What an entry has typed: its draft, then a held Edit's text, which no dialog holds any longer. */
 const typedOf = (entry: Entry) =>
   joined(entry.draft, entry.send.status === 'held' && entry.send.edit ? entry.send.content : '');
@@ -224,6 +235,14 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
 
   const patch = (next: Partial<Entry>) =>
     setEntries((current) => ({ ...current, [key]: { ...(current[key] ?? EMPTY), ...next } }));
+
+  // Settles a send's outcome into its entry. A chat deleted elsewhere has had its
+  // entry dropped by `moveDraft`, and what it had in flight goes with it.
+  const land = (next: (current: Entry) => Partial<Entry>) =>
+    setEntries((current) => {
+      const settling = current[key];
+      return settling ? { ...current, [key]: { ...settling, ...next(settling) } } : current;
+    });
 
   // `own` is whether the draft is what is being sent: askAgain and resend send a
   // question off a row instead, and clearing the draft or its toggle then would
@@ -286,7 +305,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     // retry refused as a conflict can be racing its own first attempt, which may
     // yet commit: it stays held, and the next Retry finds that attempt's answer.
     if (error?.networkError || (retrying && code === 'KUBETAIL_CONFLICT')) {
-      patch({ send: held });
+      land(() => ({ send: held }));
       return { status: 'held' };
     }
     if (!message) {
@@ -298,22 +317,27 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       else if (code === 'KUBETAIL_CHAT_NETWORK_CHANGED') refusal = { kind: 'network-changed' };
       // A first resend's dialog still holds the edit. A held one's closed, so its
       // text joins the draft, where the user will look.
-      patch({ send: IDLE, refusal });
-      if (edit && retrying) setEntries((current) => joinDraft(current, key, content));
+      land((current) => ({
+        send: IDLE,
+        refusal,
+        ...(edit && retrying ? { draft: joined(current.draft, content) } : {}),
+      }));
       return REFUSED;
     }
+    // Only the text sent leaves the draft: one moved onto it meanwhile stays.
+    const sent = (current: Entry) => (own ? { draft: unsent(current.draft, content), thisTurn: null } : {});
     if (chatID) {
       // Send stays closed until the row reaches the watch; before that the last
       // message on screen is still the one from before this send.
-      patch({
-        ...(own ? { draft: '', thisTurn: null } : {}),
+      land((current) => ({
+        ...sent(current),
         send: { status: 'awaiting', id: message.id, commitRevision: message.commitRevision },
-      });
+      }));
       return { status: 'accepted', created: null };
     }
     // A created chat's row arrives with the snapshot its route opens, and the
     // unstarted entry watches no messages that could settle an `awaiting`.
-    patch({ ...(own ? { draft: '', thisTurn: null } : {}), send: IDLE });
+    land((current) => ({ ...sent(current), send: IDLE }));
     // The cluster rides back with the id: a retry goes under the cluster it was held
     // with, which by then need not be the one the window is on.
     return { status: 'accepted', created: { chatID: message.chatID, clusterID: cluster } };
@@ -410,7 +434,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     discard: () => patch({ send: IDLE }),
     /**
      * Hands this chat's draft, and a held Edit's text, to another, joined onto
-     * whatever is waiting there, and drops the entry.
+     * whatever is waiting there, and drops the entry with whatever it has in flight.
      */
     moveDraft: (toChatID: string | null) =>
       setEntries((current) => {

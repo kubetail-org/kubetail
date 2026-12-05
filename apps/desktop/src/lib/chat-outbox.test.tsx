@@ -953,6 +953,114 @@ describe('a send', () => {
     expect(result.current.draft).toBe(moved);
   });
 
+  // Another chat deleted in this window hands its draft on while the new chat's
+  // own send is held, and Retry sends the held text alone.
+  it("keeps text joined onto a held send's draft when its Retry is accepted", async () => {
+    sendMock.mockResolvedValueOnce(dropped());
+    const { result } = renderHook(
+      () => ({ chat: useChatOutbox('chat', 'c1', '1', seeded), newChat: useChatOutbox('chat', null, '1', seeded) }),
+      { wrapper },
+    );
+    act(() => result.current.newChat.setDraft('what is a pod'));
+    await act(async () => {
+      await result.current.newChat.submit(OFF);
+    });
+    act(() => result.current.chat.setDraft('\nand a node'));
+    act(() => result.current.chat.moveDraft(null));
+    expect(result.current.newChat.draft).toBe('what is a pod\n\n\nand a node');
+
+    await act(async () => {
+      await result.current.newChat.retry();
+    });
+    // The join's separator goes with the sent text; the moved draft's own newline stays.
+    expect(result.current.newChat.draft).toBe('\nand a node');
+  });
+
+  // Blank lines the moved draft begins with are the user's, not the join's.
+  it('keeps a draft moved onto a send in flight, blank lines and all', async () => {
+    let resolve!: (value: unknown) => void;
+    sendMock.mockReturnValue(
+      new Promise((r) => {
+        resolve = r;
+      }),
+    );
+    const { result } = renderHook(
+      () => ({ chat: useChatOutbox('chat', 'c1', '1', seeded), newChat: useChatOutbox('chat', null, '1', seeded) }),
+      { wrapper },
+    );
+    act(() => result.current.newChat.setDraft('hello'));
+    act(() => {
+      void result.current.newChat.submit(OFF);
+    });
+    act(() => result.current.chat.setDraft('\n\nnext'));
+    act(() => result.current.chat.moveDraft(null));
+    await act(async () => {
+      resolve(accepted());
+    });
+    expect(result.current.newChat.draft).toBe('\n\nnext');
+  });
+
+  // The composer cannot change a draft under a send; this is the guard behind it.
+  it.each([
+    ['typed past', 'hello there'],
+    ['changed', 'goodbye'],
+  ])('keeps a draft %s under its send whole', async (_, typed) => {
+    let resolve!: (value: unknown) => void;
+    sendMock.mockReturnValue(
+      new Promise((r) => {
+        resolve = r;
+      }),
+    );
+    const { result } = renderOutbox();
+    act(() => result.current.setDraft('hello'));
+    act(() => {
+      void result.current.submit(OFF);
+    });
+    act(() => result.current.setDraft(typed));
+    await act(async () => {
+      resolve(accepted());
+    });
+    expect(result.current.draft).toBe(typed);
+  });
+
+  // A chat deleted in another window takes what it had in flight with it: its
+  // draft moves on, and the send's outcome has no entry to land in.
+  it.each([
+    ['held', dropped()],
+    ['refused', refused('KUBETAIL_CHAT_SANDBOX_CHANGED')],
+    ['accepted', accepted()],
+  ])('drops a send %s after its chat was deleted', async (_, outcome) => {
+    let resolve!: (value: unknown) => void;
+    sendMock.mockReturnValue(
+      new Promise((r) => {
+        resolve = r;
+      }),
+    );
+    // The dashboard sends; chat mode's "Start a new one" moves the draft.
+    const { result } = renderHook(
+      () => ({
+        dashboard: useChatOutbox('dashboard', 'c1', '1', seeded),
+        chat: useChatOutbox('chat', 'c1', '1', seeded),
+        newChat: useChatOutbox('chat', null, '1', seeded),
+      }),
+      { wrapper },
+    );
+    act(() => result.current.dashboard.setDraft('hello'));
+    act(() => {
+      void result.current.dashboard.submit(OFF);
+    });
+
+    act(() => result.current.chat.moveDraft(null));
+    await act(async () => {
+      resolve(outcome);
+    });
+
+    expect(result.current.dashboard.send).toEqual({ status: 'idle' });
+    expect(result.current.dashboard.draft).toBe('');
+    expect(result.current.dashboard.refusal).toBeNull();
+    expect(result.current.newChat.draft).toBe('hello');
+  });
+
   // A resend's caller holds the edit, so it is told how the resend went.
   it('remembers why a resend was refused, sends nothing while busy, and says how each went', async () => {
     sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_CONTEXT_FULL'));
