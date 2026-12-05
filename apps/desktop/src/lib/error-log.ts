@@ -13,9 +13,9 @@
 // limitations under the License.
 
 // Forwards every error on the bus to the host's `webview_record_error` command,
-// so it lands in `main.log`. Started from `main.tsx` before React mounts: a
-// startup failure or an `ErrorBoundary` crash happens above anything a
-// component could reach. The host re-applies its own caps and rate limits;
+// so it lands in `main.log`. Started by `install-error-handlers.ts`, the first
+// import of `main.tsx`: a startup failure or an `ErrorBoundary` crash happens
+// above anything a component could reach. The host re-applies its own caps and rate limits;
 // these are the frontend's share of bounding what crosses IPC.
 
 import { invoke } from '@tauri-apps/api/core';
