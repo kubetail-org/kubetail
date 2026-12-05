@@ -53,12 +53,6 @@ describe('ConnectionStatus', () => {
     expect(banner()).toHaveTextContent('Error: sidecar unreachable');
   });
 
-  it('shows nothing for a load the CSP refused, which is for the log', () => {
-    render(<ConnectionStatus />);
-    report({ source: 'csp', message: 'CSP refused img-src: data:' });
-    expect(banner()).not.toBeInTheDocument();
-  });
-
   it('softens the wording for a dropped subscription, which reconnects on its own', () => {
     render(<ConnectionStatus />);
     report({ source: 'subscription', message: 'watch failed' });

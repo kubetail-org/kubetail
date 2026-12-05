@@ -27,8 +27,6 @@ export function ConnectionStatus() {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const unsubscribe = onError((err) => {
-      // A refused load is for the log: the user can do nothing about it.
-      if (err.source === 'csp') return;
       setLatest(err);
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => setLatest(null), DISMISS_AFTER_MS);

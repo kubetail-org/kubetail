@@ -19,3 +19,9 @@ interface ImportMetaEnv {
   readonly VITE_READY_GATE_HOLD?: string;
   readonly VITE_ROUTER_DEVTOOLS?: string;
 }
+
+// Tauri's IPC, as `src/lib/csp-violation-log.ts` calls it: the host injects that
+// script, so it cannot import `@tauri-apps/api`.
+interface Window {
+  __TAURI_INTERNALS__: { invoke(command: string, args: object): Promise<unknown> };
+}

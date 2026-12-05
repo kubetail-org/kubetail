@@ -131,39 +131,13 @@ function onRejection(event: Event) {
   reportError({ source: 'render', message: errorMessage(reason), cause: reason });
 }
 
-const MAX_KEYWORD_CHARS = 32;
-
-// What a violation blocked, without page content: a URL's origin, a scheme
-// alone where there is no origin (`data:`, `blob:`), or the engine's keyword
-// (`inline`, `eval`, `trusted-types-sink`).
-export function blockedSource(blockedURI: string): string {
-  try {
-    const url = new URL(blockedURI);
-    return url.origin === 'null' ? url.protocol : url.origin;
-  } catch {
-    return blockedURI.slice(0, MAX_KEYWORD_CHARS);
-  }
-}
-
-// The sample and the document's URL are left out: either can hold cluster text.
-function onViolation(event: SecurityPolicyViolationEvent) {
-  const blocked = blockedSource(event.blockedURI);
-  reportError({
-    source: 'csp',
-    message: `CSP refused ${event.effectiveDirective}: ${blocked}`,
-    context: { directive: event.effectiveDirective, blocked, disposition: event.disposition },
-  });
-}
-
-// Catches what never reaches React — a throw outside a render or an unhandled
-// rejection, reported as a `render` error — and every load the CSP refuses.
+// Catches what never reaches React: a throw outside a render or an unhandled
+// rejection, reported as a `render` error.
 export function installGlobalErrorHandlers(): () => void {
   window.addEventListener('error', onUncaught);
   window.addEventListener('unhandledrejection', onRejection);
-  document.addEventListener('securitypolicyviolation', onViolation);
   return () => {
     window.removeEventListener('error', onUncaught);
     window.removeEventListener('unhandledrejection', onRejection);
-    document.removeEventListener('securitypolicyviolation', onViolation);
   };
 }

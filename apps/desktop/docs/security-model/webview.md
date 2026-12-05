@@ -26,7 +26,7 @@ This page covers what keeps hostile code and markup out of the webview, and what
 | WEB-16 | No window may send an OS notification. The host shows each OS notification as text fixed per event type around its labels, each stripped of what draws as nothing and bounded. | **Enforced** | A label within its bounds shows as the cluster wrote it; macOS's center is checked by hand in a signed build. |
 | WEB-17 | A Linux notification's body reaches the notification server with `&`, `<` and `>` escaped, so a label draws no link and no bold text on a server that reads markup. | **Enforced** | — |
 | WEB-18 | An OS notification's press hands a page a notification's id and nothing else, and only the page of the window it surfaced takes it: `os_notification_press_take` reads the caller's label off its `Webview`. | **Enforced** | — |
-| WEB-19 | A load the CSP refuses is recorded in the webview log, at `error`, by its directive and the blocked source's origin or scheme. No page content goes with it. | **Enforced** | A page that runs script can remove the listener. |
+| WEB-19 | A load the CSP refuses is recorded in the webview log, at `error`, by its directive and the blocked source's origin or scheme. No page content goes with it. The host injects the listener before the page loads, so a load refused before the bundle starts is recorded too. | **Enforced** | A page that runs script can replace the IPC the record is sent through. |
 | WEB-20 | The production CSP admits no inline style: a `style` attribute in markup or set by `setAttribute` is refused. React's `style` props, the log viewer's colours among them, are applied through the CSSOM, which the CSP does not govern. | **Enforced** | — |
 | WEB-21 | The engine refuses a string at an HTML or script sink: the production CSP requires Trusted Types and admits no policy. | **Enforced** | — |
 | WEB-22 | An engine without Trusted Types runs the app without them. | **By decision** | There, an HTML sink is held by the lint rules alone (WEB-4). |
@@ -141,10 +141,11 @@ This page covers what keeps hostile code and markup out of the webview, and what
 
 ### WEB-19
 
-- **Where:** `src/lib/error-log.ts`, `src-tauri/src/webview_log.rs`
-- `src/lib/error-log.test.ts` — a violation reaches the bus as a `csp` record with no sample, no document URL and a URL cut to its origin.
+- **Where:** `src/lib/csp-violation-log.ts`, `src-tauri/src/webview_log.rs`, `src-tauri/src/window_manager.rs`
+- `src/lib/csp-violation-log.test.ts` — a violation is sent as a `csp` record with no sample, no document URL and a URL cut to its origin.
+- `build_window_injects_the_csp_violation_log` — every window is built with the script.
 - `a_csp_violation_is_written_at_error` — the host writes a `csp` record at `error`.
-- `src/components/shell/connection-status.test.tsx` — a violation shows no banner.
+- Note: verified in a release build on WebKitGTK 2.54: an image refused before the bundle loads is recorded.
 
 ### WEB-20
 

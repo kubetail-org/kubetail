@@ -93,6 +93,8 @@ desktop-host:
   - .github/actions/stub-sidecar/**
   - apps/desktop/proto/**
   - apps/desktop/sidecar/internal/app/layout/testdata/**
+  # The host injects it into every window.
+  - apps/desktop/src/lib/csp-violation-log.ts
   - apps/desktop/src-tauri/**
   - scripts/build-desktop-sidecar.sh
   - '!**/*.md'

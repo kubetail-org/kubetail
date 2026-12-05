@@ -45,7 +45,13 @@ pub const MAX_CONTEXT_BYTES: usize = 4 * 1024;
 /// it survives but the note that it was cut.
 pub const MAX_REPORTED_BYTES: usize = 24 * 1024;
 
-/// One error record as the webview sends it (`src/lib/error-log.ts`).
+/// Reports each load the CSP refuses as a `csp` record. `build_window` injects
+/// it into every window; Tauri runs it before the page loads, so a violation
+/// is recorded even when the bundle never starts.
+pub const CSP_VIOLATION_SCRIPT: &str = include_str!("../../src/lib/csp-violation-log.ts");
+
+/// One error record as the webview sends it (`src/lib/error-log.ts`,
+/// `src/lib/csp-violation-log.ts`).
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WebviewRecord {

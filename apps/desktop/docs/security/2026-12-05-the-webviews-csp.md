@@ -27,7 +27,7 @@ WKWebView and WebView2 themselves were not run.
 | `style-src-elem 'self'` shadowed the nonce Tauri adds to `style-src` for `index.html`'s inline style, so every release build refused the boot mark's style. | **Fixed.** `style-src-elem` removed. |
 | `style-src-attr 'unsafe-inline'`, the policy's one `unsafe-*`. React's `style` props go through the CSSOM and never needed it. The log viewer's colours did: Chromium applies the page's CSP to the inert `DOMParser` document. | **Fixed.** Removed. The log viewer takes style objects from fancy-ansi 0.3.0's `toRuns()` and applies them as React `style` props, through the CSSOM ([WEB-20](../security-model/webview.md#web-20)). |
 | No HTML sink was refused at runtime; WEB-4 rested on lint, which sees no dependency. Two sinks ran: micromark's entity decoder and the log viewer's parse. Both are gone: the decoder resolves to its table build, and the log viewer reads `toRuns()`. | **Fixed** where the engine has Trusted Types ([WEB-21](../security-model/webview.md#web-21)); **By decision** where it does not ([WEB-22](../security-model/webview.md#web-22)). |
-| A refused load left no record. | **Fixed.** Each violation is written to the webview log at `error` ([WEB-19](../security-model/webview.md#web-19)). |
+| A refused load left no record. | **Fixed.** Each violation is written to the webview log at `error`, by a script the host injects before the page loads ([WEB-19](../security-model/webview.md#web-19)). |
 | `freezePrototype` was off. | **Fixed** ([WEB-23](../security-model/webview.md#web-23)). |
 | The test checked part of the policy. | **Fixed.** `production_csp_is_exactly_the_reviewed_policy` compares the whole map. |
 
@@ -52,4 +52,4 @@ time. Its injected scripts use no HTML sink.
 - The startup screens ran under the policy; the rest of the UI ran in unit tests, not in an
   engine. A refused load in the field now reaches the log.
 - On an engine without Trusted Types, an HTML sink is held by lint alone.
-- A page that runs script can remove the violation listener.
+- A page that runs script can replace the IPC the violation record is sent through.

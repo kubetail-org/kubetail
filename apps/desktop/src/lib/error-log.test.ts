@@ -21,14 +21,8 @@ const { invokeMock, factory } = mockTauriCore();
 vi.mock('@tauri-apps/api/core', () => factory());
 
 const { onError, reportError } = await import('./error-bus');
-const {
-  MAX_IN_FLIGHT,
-  MAX_STACK_CHARS,
-  RESERVED_IN_FLIGHT,
-  blockedSource,
-  installGlobalErrorHandlers,
-  startErrorLogForwarder,
-} = await import('./error-log');
+const { MAX_IN_FLIGHT, MAX_STACK_CHARS, RESERVED_IN_FLIGHT, installGlobalErrorHandlers, startErrorLogForwarder } =
+  await import('./error-log');
 
 type Sent = {
   source: string;
@@ -210,53 +204,12 @@ describe('installGlobalErrorHandlers', () => {
     expect(seen).not.toHaveBeenCalled();
   });
 
-  it('reports a CSP violation by its directive and blocked source, and nothing of the page', () => {
-    const seen = vi.fn();
-    const off = onError(seen);
-    const uninstall = installGlobalErrorHandlers();
-
-    document.dispatchEvent(
-      Object.assign(new Event('securitypolicyviolation', { bubbles: true }), {
-        effectiveDirective: 'img-src',
-        blockedURI: 'https://attacker.example/beacon?pod=payments-7f9c',
-        disposition: 'enforce',
-        sample: 'payments-7f9c',
-        documentURI: 'tauri://localhost/?kubeContext=prod',
-      }),
-    );
-
-    uninstall();
-    off();
-    expect(seen).toHaveBeenCalledTimes(1);
-    const reported = seen.mock.calls[0][0];
-    expect(reported).toEqual({
-      source: 'csp',
-      message: 'CSP refused img-src: https://attacker.example',
-      context: { directive: 'img-src', blocked: 'https://attacker.example', disposition: 'enforce' },
-    });
-    expect(JSON.stringify(reported)).not.toMatch(/payments|prod/);
-  });
-
   it('stops reporting once uninstalled', () => {
     const seen = vi.fn();
     const off = onError(seen);
     installGlobalErrorHandlers()();
     window.dispatchEvent(Object.assign(new Event('unhandledrejection'), { reason: new Error('x') }));
-    document.dispatchEvent(Object.assign(new Event('securitypolicyviolation'), { blockedURI: 'inline' }));
     off();
     expect(seen).not.toHaveBeenCalled();
-  });
-});
-
-describe('blockedSource', () => {
-  it.each([
-    ['https://attacker.example/path?q=secret', 'https://attacker.example'],
-    ['data:image/png;base64,c2VjcmV0', 'data:'],
-    ['blob:tauri://localhost/2b7c', 'blob:'],
-    ['inline', 'inline'],
-    ['trusted-types-sink', 'trusted-types-sink'],
-    ['x'.repeat(100), 'x'.repeat(32)],
-  ])('reduces %s to %s', (blockedURI, expected) => {
-    expect(blockedSource(blockedURI)).toBe(expected);
   });
 });

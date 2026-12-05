@@ -44,7 +44,7 @@ Each larger subsystem has a guide beside its components. A nested guide loads on
 
 ## Errors reach the host's log
 
-`reportError` (`src/lib/error-bus.ts`) is the one producer; `src/lib/error-log.ts` is the sink. `startErrorLogForwarder` and `installGlobalErrorHandlers` (`error`/`unhandledrejection` as `render`, `securitypolicyviolation` as `csp`, which `ConnectionStatus` keeps off screen) are called in `main.tsx` **before `createRoot`**; a module that throws while loading is not covered. **`errorReportExchange` forwards every GraphQL operation error**, so a component never calls `reportError` for one.
+`reportError` (`src/lib/error-bus.ts`) is the one producer; `src/lib/error-log.ts` is the sink. `startErrorLogForwarder` and `installGlobalErrorHandlers` (`error`/`unhandledrejection` as `render`) are called in `main.tsx` **before `createRoot`**; a module that throws while loading is not covered. A load the CSP refuses is recorded by `src/lib/csp-violation-log.ts` instead: the host injects it before the page loads, so it stays a classic script that nothing imports. **`errorReportExchange` forwards every GraphQL operation error**, so a component never calls `reportError` for one.
 
 - An `AppError`'s `context` holds **explicitly chosen keys, never a serialized `cause`** — a `CombinedError` holds GraphQL payloads full of cluster text.
 - The forwarder reads each field under its own guard (a getter can throw), caps strings, swallows a rejected invoke, and **never calls `reportError` on failure** (that would loop).

@@ -340,6 +340,6 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [WEB-14](webview.md#web-14), By decision. No GraphQL field is served ahead of a consumer. Residual: A mutation with no caller is what review is for.
 - [WEB-15](webview.md#web-15), By decision, not built. The host forwards only operations the app ships. Residual: CSP reduces injection risk but does not restrict the authority of permitted bundled code.
 - [WEB-16](webview.md#web-16), residual. A label within its bounds shows as the cluster wrote it; macOS's center is checked by hand in a signed build.
-- [WEB-19](webview.md#web-19), residual. A page that runs script can remove the listener.
+- [WEB-19](webview.md#web-19), residual. A page that runs script can replace the IPC the record is sent through.
 - [WEB-22](webview.md#web-22), By decision. An engine without Trusted Types runs the app without them. Residual: There, an HTML sink is held by the lint rules alone (WEB-4).
 - [WEB-23](webview.md#web-23), residual. Other built-in prototypes are not frozen.

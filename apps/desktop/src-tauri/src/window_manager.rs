@@ -44,6 +44,7 @@ use tracing::warn;
 
 use crate::error::Result;
 use crate::host_file::{self, ColorSchemePreference, HostFile};
+use crate::webview_log;
 use crate::window_state::{self, Frame, SavedFrame, Size};
 
 /// Label of the primary window (created at startup by `lib.rs`'s `setup`).
@@ -1113,6 +1114,10 @@ impl WindowManager {
             builder = builder.transparent(true);
         }
 
+        // Before the page loads, so a load the CSP refuses is recorded even
+        // when the bundle never starts.
+        builder = builder.initialization_script(webview_log::CSP_VIOLATION_SCRIPT);
+
         // One `host.json` read feeds both pre-paint paths below. A file with
         // no location degrades to defaults, never a failed build.
         let host_file = host_file::location(app)
@@ -1221,22 +1226,27 @@ mod tests {
         }
     }
 
-    #[test]
-    fn build_window_installs_the_navigation_policy() {
-        // Both callbacks are the containment for a page that tries to leave, and
-        // nothing else in the process reinstates them — an edit to the builder
-        // that drops one is silent at runtime, and the mock runtime never
-        // navigates or opens a popup to call them. So read the source, the way
-        // `config_declares_no_windows` reads the config.
+    /// The source of `build_window`: an edit to the builder that drops a call is
+    /// silent at runtime, and the mock runtime never navigates, opens a popup or
+    /// runs a script. So tests read the source, the way
+    /// `config_declares_no_windows` reads the config.
+    fn build_window_source() -> &'static str {
         let source = include_str!("window_manager.rs");
         let (_, after) = source
             .split_once("fn build_window")
             .expect("window_manager defines build_window");
-        // Stop at the test module, whose own assertions quote the strings below.
-        let build_window = after
+        // Stop at the test module, whose own assertions quote the same strings.
+        after
             .split_once("#[cfg(test)]")
             .expect("window_manager has a test module")
-            .0;
+            .0
+    }
+
+    #[test]
+    fn build_window_installs_the_navigation_policy() {
+        // Both callbacks are the containment for a page that tries to leave, and
+        // nothing else in the process reinstates them.
+        let build_window = build_window_source();
 
         assert!(
             build_window.contains(".on_navigation(is_app_origin)"),
@@ -1246,6 +1256,12 @@ mod tests {
             build_window.contains("refuse_new_window"),
             "build_window must refuse `window.open`"
         );
+    }
+
+    #[test]
+    fn build_window_injects_the_csp_violation_log() {
+        assert!(build_window_source()
+            .contains(".initialization_script(webview_log::CSP_VIOLATION_SCRIPT)"));
     }
 
     #[test]
