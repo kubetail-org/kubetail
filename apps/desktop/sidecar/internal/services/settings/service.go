@@ -232,13 +232,7 @@ func (s *Service) PathFolders(ctx context.Context) (PathSetting, []CheckedFolder
 // the shell's PATH, which the user's terminal runs from whatever the setting
 // says, and the typed folders of a setting Kubetail can use.
 func (s *Service) PathNoWrite(ctx context.Context) ([]string, error) {
-	return s.pathNoWrite(ctx, s.currentSnapshot)
-}
-
-// pathNoWrite is PathNoWrite with the setting expanded over the snapshot
-// snapshotOf answers.
-func (s *Service) pathNoWrite(ctx context.Context, snapshotOf func(context.Context) *snapshot) ([]string, error) {
-	p, err := s.expandPathOver(ctx, snapshotOf)
+	p, err := s.expandPath(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -257,16 +251,23 @@ type expandedPath struct {
 	snap *snapshot
 }
 
-// expandPath reads the setting and the shell's last PATH, or the default
-// folders before a read of the shell ever answered, and expands a setting
-// Kubetail can use over the zones' current snapshot.
+// expandPath is unexpandedPath, with a setting Kubetail can use expanded over
+// the zones' current snapshot.
 func (s *Service) expandPath(ctx context.Context) (expandedPath, error) {
-	return s.expandPathOver(ctx, s.currentSnapshot)
+	p, err := s.unexpandedPath(ctx)
+	if err != nil || p.setting.Refusal != "" {
+		return p, err
+	}
+	snap := s.currentSnapshot(ctx)
+	if snap == nil {
+		return p, timeoutRefusal
+	}
+	return p.expandedOver(snap), nil
 }
 
-// expandPathOver is expandPath over the snapshot snapshotOf answers, which it
-// asks for only when the setting expands.
-func (s *Service) expandPathOver(ctx context.Context, snapshotOf func(context.Context) *snapshot) (expandedPath, error) {
+// unexpandedPath reads the setting and the shell's last PATH, or the default
+// folders before a read of the shell ever answered.
+func (s *Service) unexpandedPath(ctx context.Context) (expandedPath, error) {
 	setting, shell, found, err := s.readPath(ctx)
 	if err != nil {
 		return expandedPath{}, err
@@ -274,16 +275,19 @@ func (s *Service) expandPathOver(ctx context.Context, snapshotOf func(context.Co
 	if !found {
 		shell = s.defaults
 	}
-	p := expandedPath{setting: setting, shell: shell}
-	if setting.Refusal != "" {
-		return p, nil
+	return expandedPath{setting: setting, shell: shell}, nil
+}
+
+// expandedOver is p with its setting expanded over snap's home. A refused
+// setting stays unexpanded.
+func (p expandedPath) expandedOver(snap *snapshot) expandedPath {
+	if p.setting.Refusal != "" {
+		return p
 	}
-	if p.snap = snapshotOf(ctx); p.snap == nil {
-		return p, timeoutRefusal
-	}
+	p.snap = snap
 	// The setting passed its grammar, so it expands.
-	p.search, _ = ExpandPath(setting.Value, shell, p.snap.home)
-	return p, nil
+	p.search, _ = ExpandPath(p.setting.Value, p.shell, snap.home)
+	return p
 }
 
 // noWrite is every folder of the shell's PATH, then each typed folder.

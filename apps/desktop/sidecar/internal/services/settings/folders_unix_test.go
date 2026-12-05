@@ -568,6 +568,22 @@ func TestAWriteGrantOnAShellFolderIsRefusedWithoutPath(t *testing.T) {
 	assert.NoError(t, s.CheckFolder(t.Context(), shell, false))
 }
 
+// A setting the grammar refuses expands to no folder, and the shell's PATH
+// still refuses a write grant.
+func TestAWriteGrantOnAShellFolderIsRefusedUnderARefusedSetting(t *testing.T) {
+	f := newGrantFixture(t)
+	shell := f.in("tools/shell")
+	require.NoError(t, os.MkdirAll(shell, 0o755))
+	db := appdbtest.Open(t)
+	s := NewService(openStore(t, db), func() Zones { return f.zones }, nil, nil, "")
+	_, err := s.SetShellPath(t.Context(), []string{shell})
+	require.NoError(t, err)
+	exec(t, db, `INSERT INTO settings (key, value, created_at, updated_at) VALUES ('sandbox.path', 'bin:$PATH', 0, 0)`)
+
+	assert.Equal(t, "tool", ruleOf(t, s.CheckFolder(t.Context(), shell, true)))
+	assert.NoError(t, s.CheckFolder(t.Context(), f.in("code"), true))
+}
+
 func TestAWriteGrantOnATypedPathFolderIsRefused(t *testing.T) {
 	f := newGrantFixture(t)
 	store := newStore(t)

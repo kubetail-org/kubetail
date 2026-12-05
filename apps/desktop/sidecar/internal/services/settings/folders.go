@@ -300,10 +300,11 @@ func (s *Service) checkWithin(ctx context.Context, path string, write, stored bo
 	// it costs.
 	var noWrite []string
 	if write {
-		var err error
-		if noWrite, err = s.pathNoWrite(ctx, func(context.Context) *snapshot { return snap }); err != nil {
+		p, err := s.unexpandedPath(ctx)
+		if err != nil {
 			return err
 		}
+		noWrite = p.expandedOver(snap).noWrite()
 	}
 	err, ok := readWithin(ctx, s.diskTimeout, func() error {
 		return s.checkFolder(path, write, zonesOf(snap.zones), noWrite, stored)
