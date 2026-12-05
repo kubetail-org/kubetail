@@ -69,6 +69,11 @@
     "macOS": {
       "minimumSystemVersion": "15.0",
       "entitlements": "entitlements.plist"
+    },
+    "windows": {
+      "wix": {
+        "upgradeCode": "48697836-5fe4-57f7-b31a-290a377947ca"
+      }
     }
   }
 }
