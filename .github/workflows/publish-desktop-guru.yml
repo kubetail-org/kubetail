@@ -1,0 +1,237 @@
+name: publish-desktop-guru
+
+# Opens a draft pull request on gentoo/guru's dev branch for each of a desktop
+# final's ebuilds: dev-util/kubetail-desktop-bin, which repackages the
+# release's .deb, and dev-util/kubetail-desktop, which builds from its vendored
+# source. A pre-release sends no `released`, and GURU takes finals alone, so
+# only finals are published. check-builds-desktop.yml builds and installs both
+# ebuilds from main's files daily.
+
+permissions:
+  contents: read
+
+on:
+  release:
+    types:
+      - released
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish"
+        required: true
+        type: string
+      dry_run:
+        description: "Dry run"
+        required: false
+        type: boolean
+        default: true
+
+jobs:
+  publish:
+    name: Publish · GURU
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && (github.event_name == 'workflow_dispatch'
+        || startsWith(github.event.release.tag_name, 'desktop/v'))
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - kubetail-desktop-bin
+          - kubetail-desktop
+    environment: production
+    runs-on: ubuntu-24.04
+    env:
+      PACKAGE: ${{ matrix.package }}
+    steps:
+      - name: Config
+        id: config
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]; then
+            version="$INPUT_VERSION"
+            dry_run="$INPUT_DRY_RUN"
+          else
+            version="${RELEASE_TAG#desktop/v}"
+            dry_run="false"
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Not a desktop final: $version" >&2
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "dry_run=$dry_run"
+          } >> "$GITHUB_OUTPUT"
+
+      # Each file the package's SRC_URI names: both .debs, or the vendored
+      # source archive.
+      - name: Download the release's files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.config.outputs.version }}
+        run: |
+          pattern='*-vendored.tar.gz'
+          if [ "$PACKAGE" = kubetail-desktop-bin ]; then
+            pattern='*-linux-*.deb'
+          fi
+          gh release download "desktop/v$VERSION" --pattern "$pattern" --dir downloads
+
+      - name: Checkout GURU repo
+        env:
+          GURU_TOKEN: ${{ secrets.PUBLISH_GURU_GITHUB_TOKEN }}
+        run: |
+          git clone --depth 1 --branch dev --single-branch https://github.com/gentoo/guru.git
+          git -C guru remote add fork "https://x-access-token:${GURU_TOKEN}@github.com/amorey/guru.git"
+
+      - name: Checkout kubetail repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/ci-config/guru
+            apps/desktop/scripts/render-guru-ebuild.sh
+          sparse-checkout-cone-mode: false
+          fetch-depth: 1
+          path: kubetail
+
+      # The first publish adds the package, which the commit message says. The
+      # source ebuild's toolchain floors are the release's, read from its
+      # archive.
+      - name: Add the ebuild
+        id: ebuild
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+        run: |
+          dst_dir="guru/dev-util/$PACKAGE"
+          if [ -d "$dst_dir" ]; then
+            echo "action=add $VERSION" >> "$GITHUB_OUTPUT"
+          else
+            echo "action=new package, add $VERSION" >> "$GITHUB_OUTPUT"
+          fi
+          mkdir -p "$dst_dir"
+          src_dir="kubetail/.github/ci-config/guru/$PACKAGE"
+          if [ "$PACKAGE" = kubetail-desktop-bin ]; then
+            cp "$src_dir/$PACKAGE.ebuild" "$dst_dir/$PACKAGE-$VERSION.ebuild"
+          else
+            bash kubetail/apps/desktop/scripts/render-guru-ebuild.sh "downloads/kubetail-desktop-$VERSION-vendored.tar.gz" \
+              > "$dst_dir/$PACKAGE-$VERSION.ebuild"
+          fi
+          cp "$src_dir/metadata.xml" "$dst_dir/metadata.xml"
+
+      - name: Update Manifest
+        run: |
+          manifest="guru/dev-util/$PACKAGE/Manifest"
+          for file in downloads/*; do
+            prefix="DIST $(basename "$file")"
+            if ! grep -qF "$prefix " "$manifest" 2>/dev/null; then
+              echo "$prefix $(stat --format '%s' "$file") BLAKE2B $(b2sum "$file" | awk '{print $1}') SHA512 $(sha512sum "$file" | awk '{print $1}')" >> "$manifest"
+            fi
+          done
+
+      - name: Trim old ebuilds
+        working-directory: guru/dev-util/${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          mapfile -t ebuilds < <(ls -1 "$PACKAGE"-*.ebuild | sort -V)
+          total=${#ebuilds[@]}
+          if [ "$total" -le 3 ]; then
+            echo "Only $total ebuilds present; nothing to trim"
+            exit 0
+          fi
+          for ebuild in "${ebuilds[@]:0:$((total - 3))}"; do
+            version="${ebuild#"$PACKAGE"-}"
+            version="${version%.ebuild}"
+            echo "Removing $ebuild and its Manifest entries"
+            rm -f "$ebuild"
+            escaped="${version//./\\.}"
+            sed -i "/^DIST kubetail-desktop-${escaped}-[a-z0-9.-]* /d" Manifest
+          done
+
+      - name: Run pkgcheck
+        run: |
+          docker run --rm \
+            -v "$PWD/guru:/guru" \
+            -w "/guru/dev-util/$PACKAGE" \
+            gentoo/stage3 \
+            bash -c '
+              set -euo pipefail
+              emerge-webrsync >/dev/null 2>&1 || true
+              emerge -1q dev-util/pkgcheck
+              pkgcheck scan -v --exit warning
+            '
+
+      - name: Start gpg-agent
+        run: |
+          mkdir -p ~/.gnupg
+          chmod 700 ~/.gnupg
+          if ! grep -q "allow-preset-passphrase" ~/.gnupg/gpg-agent.conf 2>/dev/null; then
+            echo "allow-preset-passphrase" >> ~/.gnupg/gpg-agent.conf
+          fi
+          gpgconf --kill gpg-agent || true
+          gpgconf --launch gpg-agent
+
+      - name: Configure gpg
+        uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd # v7.0.0
+        with:
+          gpg_private_key: ${{ secrets.ANDRES_GPG_SIGNING_KEY }}
+          passphrase: ${{ secrets.ANDRES_GPG_PASSWORD }}
+          fingerprint: ${{ vars.ANDRES_GPG_SIGNING_KEY_FINGERPRINT }}
+
+      - name: Configure git
+        working-directory: guru
+        env:
+          SIGNING_KEY: ${{ vars.ANDRES_GPG_SIGNING_KEY_FINGERPRINT }}
+        run: |
+          git config gpg.program gpg
+          git config commit.gpgsign true
+
+          git config user.name "Andres Morey"
+          git config user.email "andres@kubetail.com"
+          git config user.signingkey "$SIGNING_KEY"
+
+      - name: Debug
+        if: ${{ steps.config.outputs.dry_run == 'true' }}
+        working-directory: guru/dev-util/${{ matrix.package }}
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+        run: |
+          ls -lah
+          cat "$PACKAGE-$VERSION.ebuild"
+          cat Manifest
+
+      - name: Push changes and open PR
+        working-directory: guru
+        if: ${{ steps.config.outputs.dry_run != 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.PUBLISH_GURU_GITHUB_TOKEN }}
+          VERSION: ${{ steps.config.outputs.version }}
+          ACTION: ${{ steps.ebuild.outputs.action }}
+        run: |
+          git add . --all
+          if git diff --staged --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+
+          branch="$PACKAGE-$VERSION"
+          title="dev-util/$PACKAGE: $ACTION"
+          git checkout -b "$branch"
+          git commit -s -S -m "$title"
+          git push --force fork "$branch"
+
+          gh pr create \
+            --repo gentoo/guru \
+            --base dev \
+            --head "amorey:$branch" \
+            --draft \
+            --title "$title" \
+            --body "Adds dev-util/$PACKAGE-$VERSION"
+
+      - name: Cleanup GPG
+        if: always()
+        run: rm -rf ~/.gnupg
