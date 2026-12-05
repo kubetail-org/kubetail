@@ -112,7 +112,9 @@ func run(parent context.Context, s spec) result {
 		return result{Error: startError(ctx, err, s.timeout)}
 	}
 	cmd.Cancel = func() error { return stopBash(parent, cmd, g, s.killGrace) }
-	if err := cmd.Start(); err != nil {
+	err = cmd.Start()
+	s.sandboxedRun.closeListener()
+	if err != nil {
 		_ = w.Close()
 		_ = r.Close()
 		return result{Error: startError(ctx, err, s.timeout)}

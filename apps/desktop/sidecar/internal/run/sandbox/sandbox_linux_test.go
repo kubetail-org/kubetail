@@ -355,10 +355,11 @@ func TestBwrapConfinesOnAFixedPort(t *testing.T) {
 
 	s := &Sandbox{self: "/k", bwrap: "/usr/bin/bwrap"}
 
-	port, err := s.Port()
+	port, listener, err := s.Port()
 
 	require.NoError(t, err)
 	assert.Equal(t, forwarderPort, port)
+	assert.Nil(t, listener)
 	assert.True(t, s.Confines())
 }
 

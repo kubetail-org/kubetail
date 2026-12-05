@@ -151,6 +151,7 @@ func (s *Sandbox) Command(ctx context.Context, r Run) (*exec.Cmd, error) {
 	if err := s.handLifeline(cmd); err != nil {
 		return nil, err
 	}
+	handListener(cmd, r.Policy.Network.relay().Listener)
 	cmd.Dir = r.Dir
 	cmd.Env = r.Env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -168,17 +169,34 @@ func (s *Sandbox) Confines() bool { return true }
 // of its own: never, here, since it resolves through mDNSResponder.
 func (s *Sandbox) NeedsResolver() bool { return false }
 
-// Port is a free loopback port for a run's forwarder. Seatbelt has no private
-// loopback, so it is the host's. The forwarder listens on it before the
-// command starts and exits when it cannot, so a process that takes it in
-// between fails the run rather than answering it.
-func (s *Sandbox) Port() (int, error) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+// Port is a loopback port for a run's forwarder and a listener bound on it,
+// which the run's Relay carries to the forwarder. Seatbelt has no private
+// loopback, so it is the host's: bound here and never released, it is never
+// free for another process to take before the forwarder accepts on it. The
+// caller closes listener once the run starts.
+func (s *Sandbox) Port() (port int, listener *os.File, err error) {
+	ln, err := net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	defer ln.Close()
-	return ln.Addr().(*net.TCPAddr).Port, nil
+	if listener, err = ln.File(); err != nil { // coverage:ignore a dup fails only when the process is out of descriptors, and the listen took the last
+		return 0, nil, err
+	}
+	return ln.Addr().(*net.TCPAddr).Port, listener, nil
+}
+
+// handListener hands l, if any, to cmd on listenerFD, after the lifeline's
+// slot, which stays empty when s has no lifeline: a nil entry is closed in
+// the child.
+func handListener(cmd *exec.Cmd, l *os.File) {
+	if l == nil {
+		return
+	}
+	if len(cmd.ExtraFiles) == 0 {
+		cmd.ExtraFiles = []*os.File{nil}
+	}
+	cmd.ExtraFiles = append(cmd.ExtraFiles, l)
 }
 
 // argv is the process that runs r: this executable as the run's forwarder,

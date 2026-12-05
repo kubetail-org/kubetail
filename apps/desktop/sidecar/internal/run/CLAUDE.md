@@ -103,8 +103,10 @@ route, so Kubetail started offline still offers network → [ADR: Kubetail ships
 pasta](../../../docs/adr/2026-10-04-kubetail-ships-its-own-pasta.md).
 
 **On macOS it is Seatbelt** (`sandbox_darwin.go`, `profile_darwin.sb`). A probe that times out keeps
-the sandbox. `Port` is a free loopback port →
-[ADR](../../../docs/adr/2026-09-28-a-sandboxed-forwarder-holds-a-loopback-port-on-macos.md).
+the sandbox. `Port` binds a loopback port and answers its listener, which the run hands the
+forwarder (`--listener`); the caller closes its copy once the command starts →
+[ADR](../../../docs/adr/2026-09-28-a-sandboxed-forwarder-holds-a-loopback-port-on-macos.md),
+[ADR](../../../docs/adr/2026-12-05-the-sidecar-binds-a-macos-runs-port-and-hands-its-forwarder-the-listener.md).
 **Every path is a `-D` parameter, never profile text** (a path can hold `"` or `)`), and resolved
 first. **`Command` starts the run in its own session (`Setsid`); a caller replacing `SysProcAttr`
 must keep it** → [ADR](../../../docs/adr/2026-10-13-a-macos-run-leads-its-own-session-so-no-run-reads-another-processs-launch-strings.md).

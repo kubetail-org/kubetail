@@ -1188,6 +1188,84 @@ func TestTheRunsKubeconfigNamesTheCardsContextAndPort(t *testing.T) {
 	assert.Equal(t, []sandbox.Relay{{Port: 6443, Socket: filepath.Join(own[len(own)-1], socketName)}}, runs[0].Policy.Network.Relays)
 }
 
+// listenerTool is a tool on cluster 7 whose sandboxer answers the read end of
+// a pipe as the run's listener, and the pipe's write end, which tells whether
+// the tool still holds the listener (listenerClosed) without closing it.
+func listenerTool(t *testing.T) (*Tool, *os.File, *os.File) {
+	t.Helper()
+	tl := clusterTool(t, map[apimeta.ClusterID]*cluster.Cluster{"7": kubeCluster("prod-admin", "uid")})
+	listener, w, err := os.Pipe()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = w.Close(); _ = listener.Close() })
+	tl.sandboxer.(*fakeSandboxer).listener = listener
+	return tl, listener, w
+}
+
+// listenerClosed is whether every copy of the pipe's read end is closed: the
+// fake hands it to no command, so the tool's is the only one.
+func listenerClosed(w *os.File) bool {
+	_, err := w.Write([]byte{0})
+	return errors.Is(err, syscall.EPIPE)
+}
+
+// A run hands the listener the sandbox bound to its forwarder, and closes its
+// own copy once the command starts, while the command still runs, so the port
+// does not outlive the forwarder.
+func TestARunClosesItsListenerOnceTheCommandStarts(t *testing.T) {
+	t.Parallel()
+
+	tl, listener, w := listenerTool(t)
+	fifo := filepath.Join(t.TempDir(), "release")
+	require.NoError(t, syscall.Mkfifo(fifo, 0o600))
+	// Opened both ways, so neither this open nor the release's write waits for
+	// the command, which may never have started.
+	release, err := os.OpenFile(fifo, os.O_RDWR, 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = release.Close() })
+	done := make(chan string, 1)
+	go func() {
+		text, _ := tl.Run(t.Context(), tools.Runtime{ClusterID: "7", Dir: testChatDir(t)}, command("read line < '"+fifo+"'; echo ran"))
+		done <- text
+	}()
+
+	require.Eventually(t, func() bool { return listenerClosed(w) }, testutil.Timeout, 10*time.Millisecond)
+	_, err = release.WriteString("\n")
+	require.NoError(t, err)
+	assert.Contains(t, testutil.Recv(t, done, "the run's answer"), "ran")
+
+	runs := tl.sandboxer.(*fakeSandboxer).seen()
+	require.Len(t, runs, 1)
+	assert.Same(t, listener, runs[0].Policy.Network.Relays[0].Listener)
+}
+
+// A background run closes its copy of the listener once the command starts,
+// though the task runs on after the call answers.
+func TestABackgroundRunClosesItsListenerOnceTheCommandStarts(t *testing.T) {
+	t.Parallel()
+
+	tl, _, w := listenerTool(t)
+	tasks := newFakeTasks(t)
+
+	text, isError := tl.Run(t.Context(), tools.Runtime{ClusterID: "7", Dir: testChatDir(t), Tasks: tasks}, background("sleep 60"))
+	require.False(t, isError, text)
+	require.Len(t, tasks.started, 1)
+	t.Cleanup(func() { tasks.started[0].Stop(true); tasks.started[0].Wait() })
+
+	assert.True(t, listenerClosed(w))
+}
+
+// A command that fails to start leaves no copy of the listener behind.
+func TestARunThatDoesNotStartClosesItsListener(t *testing.T) {
+	t.Parallel()
+
+	tl, listener, _ := listenerTool(t)
+	tl.sandboxer.(*fakeSandboxer).cmdErr = errors.New("no command")
+
+	_, _ = tl.Run(t.Context(), tools.Runtime{ClusterID: "7", Dir: testChatDir(t)}, command("true"))
+
+	assert.ErrorIs(t, listener.Close(), os.ErrClosed)
+}
+
 // Every chat on a cluster shares its kubectl cache, under the cluster's
 // directory; another cluster's, and a new server identity's, is another.
 func TestTwoChatsOnOneClusterShareTheCache(t *testing.T) {

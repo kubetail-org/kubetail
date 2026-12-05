@@ -56,36 +56,76 @@ func TestMain(m *testing.M) {
 	if port := os.Getenv("KUBETAIL_SANDBOX_TEST_DIAL"); port != "" {
 		testutil.ExitHelper(dialOnce(port))
 	}
+	if port := os.Getenv("KUBETAIL_SANDBOX_TEST_HELD"); port != "" {
+		testutil.ExitHelper(heldPort(port))
+	}
 	os.Exit(m.Run())
 }
 
 // dialOnce is a child that connects to the forwarder's port the moment it
-// starts, sends ping, ends its input, and prints what comes back.
+// starts, sends ping, ends its input, and prints what comes back. The port
+// takes the dial into its backlog whether or not the forwarder accepts, so the
+// exchange has a deadline.
 func dialOnce(port string) int {
-	c, err := net.Dial("tcp", "127.0.0.1:"+port)
+	c, err := net.DialTimeout("tcp", "127.0.0.1:"+port, testutil.Timeout)
 	if err != nil {
 		fmt.Println(err)
 		return 1
 	}
 	defer c.Close()
+	if err := c.SetDeadline(time.Now().Add(testutil.Timeout)); err != nil {
+		fmt.Println(err)
+		return 1
+	}
 	_, _ = io.WriteString(c, "ping")
 	_ = c.(*net.TCPConn).CloseWrite()
-	_, _ = io.Copy(os.Stdout, c)
+	if _, err := io.Copy(os.Stdout, c); err != nil {
+		fmt.Println(err)
+		return 1
+	}
 	return 0
 }
 
-// freePort is a loopback port nothing listens on.
-func freePort(t *testing.T) int {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	defer ln.Close()
-	return ln.Addr().(*net.TCPAddr).Port
+// heldPort is a child that prints held if any of its descriptors is a socket
+// bound to port, whatever its number, and none if not.
+func heldPort(port string) int {
+	want, err := strconv.Atoi(port)
+	if err != nil {
+		fmt.Println(err)
+		return 1
+	}
+	var limit unix.Rlimit
+	if err := unix.Getrlimit(unix.RLIMIT_NOFILE, &limit); err != nil {
+		fmt.Println(err)
+		return 1
+	}
+	for fd := range int(min(limit.Cur, 1<<16)) {
+		if sa, err := unix.Getsockname(fd); err == nil {
+			if in, ok := sa.(*unix.SockaddrInet4); ok && in.Port == want {
+				fmt.Print("held")
+				return 0
+			}
+		}
+	}
+	fmt.Print("none")
+	return 0
 }
 
-// forwarding is the arguments that forward port to socket and run argv.
-func forwarding(socket string, port int, argv ...string) []string {
-	return append([]string{"--socket", socket, "--port", strconv.Itoa(port), "--"}, argv...)
+// relayingCmd is the forwarder relaying a loopback listener, inherited on
+// descriptor 3, to socket and running argv, and the listener's port. The port
+// stays bound until the test ends, so no other process takes it; a test that
+// dials it closes its copy, cmd.ExtraFiles[0], once cmd starts.
+func relayingCmd(t *testing.T, socket string, argv ...string) (*exec.Cmd, int) {
+	t.Helper()
+	ln, err := net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	require.NoError(t, err)
+	defer ln.Close()
+	f, err := ln.File()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = f.Close() })
+	cmd := initCmd(append([]string{"--socket", socket, listenerFlag, "3", "--"}, argv...)...)
+	cmd.ExtraFiles = []*os.File{f}
+	return cmd, ln.Addr().(*net.TCPAddr).Port
 }
 
 // flakyListener fails its first Accept, as one does out of descriptors.
@@ -153,7 +193,8 @@ func TestInitExitsWithTheChildsStatus(t *testing.T) {
 	t.Parallel()
 
 	for script, want := range map[string]int{"exit 0": 0, "exit 7": 7, "kill -KILL $$": 137} {
-		code, _, _ := runInit(t, initCmd(forwarding("unused", freePort(t), "/bin/sh", "-c", script)...))
+		cmd, _ := relayingCmd(t, "unused", "/bin/sh", "-c", script)
+		code, _, _ := runInit(t, cmd)
 		assert.Equal(t, want, code, script)
 	}
 }
@@ -168,13 +209,12 @@ func TestInitWithNoSocketRunsTheChild(t *testing.T) {
 	assert.Equal(t, "ran\n", stdout)
 }
 
-// The port is open before the child starts, so a child that connects at once
-// is relayed.
-func TestInitListensBeforeTheChildStarts(t *testing.T) {
+// The forwarder accepts on the listener it inherits before the child starts,
+// so a child that connects at once is relayed.
+func TestInitRelaysTheListenerItInherits(t *testing.T) {
 	t.Parallel()
 
-	port := freePort(t)
-	cmd := initCmd(forwarding(echoSocket(t), port, os.Args[0])...)
+	cmd, port := relayingCmd(t, echoSocket(t), os.Args[0])
 	cmd.Env = append(os.Environ(), "KUBETAIL_SANDBOX_TEST_DIAL="+strconv.Itoa(port))
 
 	code, stdout, stderr := runInit(t, cmd)
@@ -183,8 +223,41 @@ func TestInitListensBeforeTheChildStarts(t *testing.T) {
 	assert.Equal(t, "ping|eof", stdout)
 }
 
+// The child inherits no descriptor of the forwarder's listener, on fd 3 or a
+// duplicate, so it cannot accept on the run's port itself.
+func TestTheChildDoesNotInheritTheListener(t *testing.T) {
+	t.Parallel()
+
+	cmd, port := relayingCmd(t, "unused", os.Args[0])
+	cmd.Env = append(os.Environ(), "KUBETAIL_SANDBOX_TEST_HELD="+strconv.Itoa(port))
+	code, stdout, stderr := runInit(t, cmd)
+
+	assert.Equal(t, 0, code, stderr)
+	assert.Equal(t, "none", stdout)
+}
+
+// A descriptor that holds no listener is the forwarder's failure: 125, and
+// a child that never starts.
+func TestInitExitsWhenTheListenerIsNone(t *testing.T) {
+	t.Parallel()
+
+	notListener, err := os.Open(os.DevNull)
+	require.NoError(t, err)
+	defer notListener.Close()
+	marker := filepath.Join(t.TempDir(), "started")
+	cmd := initCmd("--socket", "unused", listenerFlag, "3", "--", "/bin/sh", "-c", "touch "+marker)
+	cmd.ExtraFiles = []*os.File{notListener}
+
+	code, _, stderr := runInit(t, cmd)
+
+	assert.Equal(t, 125, code)
+	assert.True(t, strings.HasPrefix(stderr, "sandbox-init: cannot take the listener: "), stderr)
+	assert.NoFileExists(t, marker)
+}
+
 // A port another process holds is the forwarder's failure: 125, the listen
-// line, and a child that never starts.
+// line, and a child that never starts. The test holds the port for as long as
+// the forwarder runs, so the bind always fails.
 func TestInitExitsWhenThePortIsTaken(t *testing.T) {
 	t.Parallel()
 
@@ -194,7 +267,7 @@ func TestInitExitsWhenThePortIsTaken(t *testing.T) {
 	port := ln.Addr().(*net.TCPAddr).Port
 	marker := filepath.Join(t.TempDir(), "started")
 
-	code, _, stderr := runInit(t, initCmd(forwarding("unused", port, "/bin/sh", "-c", "touch "+marker)...))
+	code, _, stderr := runInit(t, initCmd("--socket", "unused", "--port", strconv.Itoa(port), "--", "/bin/sh", "-c", "touch "+marker))
 
 	assert.Equal(t, 125, code)
 	assert.True(t, strings.HasPrefix(stderr, "sandbox-init: cannot listen on 127.0.0.1:"+strconv.Itoa(port)+": "), stderr)
@@ -206,7 +279,7 @@ func TestInitExitsWhenThePortIsTaken(t *testing.T) {
 func TestInitWaitsForTheChildOnTerm(t *testing.T) {
 	t.Parallel()
 
-	cmd := initCmd(forwarding("unused", freePort(t), "/bin/sh", "-c", "echo up; exec sleep 60")...)
+	cmd, _ := relayingCmd(t, "unused", "/bin/sh", "-c", "echo up; exec sleep 60")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	out, err := cmd.StdoutPipe()
 	require.NoError(t, err)
@@ -226,8 +299,7 @@ func TestInitWaitsForTheChildOnTerm(t *testing.T) {
 // The forwarder's signals are caught, never ignored: an ignored signal stays
 // ignored across exec, and a shell cannot trap a signal ignored when it
 // started. The forwarder catches them with or without a socket, so it is
-// given none: a port from freePort can be taken by a parallel test before the
-// forwarder listens on it.
+// given none.
 func TestTheChildCanTrapTheSignals(t *testing.T) {
 	t.Parallel()
 
@@ -243,7 +315,8 @@ func TestTheChildCanTrapTheSignals(t *testing.T) {
 func TestInitExitsWhenTheChildCannotStart(t *testing.T) {
 	t.Parallel()
 
-	code, _, stderr := runInit(t, initCmd(forwarding("unused", freePort(t), "/nonexistent/shell")...))
+	cmd, _ := relayingCmd(t, "unused", "/nonexistent/shell")
+	code, _, stderr := runInit(t, cmd)
 
 	assert.Equal(t, 125, code)
 	assert.True(t, strings.HasPrefix(stderr, "sandbox-init: cannot start /nonexistent/shell: "), stderr)

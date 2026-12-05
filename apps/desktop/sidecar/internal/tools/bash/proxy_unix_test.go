@@ -428,7 +428,7 @@ func TestAClusterThatCannotBeClaimedStillRunsTheCommand(t *testing.T) {
 
 // A claim that fails for another reason could not start, and one refused
 // because the cluster is gone since the target read it fails as a gone cluster
-// does; nothing runs.
+// does; nothing runs, and the listener the sandbox bound is closed.
 func TestAClaimThatFailsCouldNotStart(t *testing.T) {
 	t.Parallel()
 
@@ -437,7 +437,7 @@ func TestAClaimThatFailsCouldNotStart(t *testing.T) {
 		"gone":    cluster.ErrNotFound,
 	} {
 		t.Run(name, func(t *testing.T) {
-			tl := proxyTool(t, nil)
+			tl, listener, _ := listenerTool(t)
 			tl.clusterSvc = fakeService{
 				clusters:   map[apimeta.ClusterID]*cluster.Cluster{"7": kubeCluster("prod", "uid-1")},
 				acquireErr: acquireErr,
@@ -454,6 +454,7 @@ func TestAClaimThatFailsCouldNotStart(t *testing.T) {
 			entries, err := os.ReadDir(tl.runsDir)
 			require.NoError(t, err)
 			assert.Empty(t, entries)
+			assert.ErrorIs(t, listener.Close(), os.ErrClosed)
 		})
 	}
 }

@@ -413,8 +413,9 @@ func (s *Sandbox) Confines() bool { return true }
 // the run's namespace cannot reach.
 func (s *Sandbox) NeedsResolver() bool { return true }
 
-// Port is where a run's forwarder listens, on the namespace's own loopback.
-func (s *Sandbox) Port() (int, error) { return forwarderPort, nil }
+// Port is where a run's forwarder listens, on the namespace's own loopback,
+// which no other process shares, so it binds the port itself: no listener.
+func (s *Sandbox) Port() (int, *os.File, error) { return forwarderPort, nil, nil }
 
 // overFixedMount reports whether a rule on p would replace a mount every run
 // has: its private /tmp, its /dev, or anything on or under /proc.

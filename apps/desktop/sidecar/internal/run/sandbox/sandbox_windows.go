@@ -46,7 +46,7 @@ func (s *Sandbox) Confines() bool { return false }
 func (s *Sandbox) NeedsResolver() bool { return false }
 
 // Port answers no port, since no command runs sandboxed.
-func (s *Sandbox) Port() (int, error) { return 0, errNone }
+func (s *Sandbox) Port() (int, *os.File, error) { return 0, nil, errNone }
 
 // Never answers nothing, since no command runs sandboxed.
 func (s *Sandbox) Never(string) []string { return nil }

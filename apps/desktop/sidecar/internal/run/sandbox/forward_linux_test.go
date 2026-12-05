@@ -34,16 +34,38 @@ import (
 func TestTheForwarderStaysUnderItsTasks(t *testing.T) {
 	t.Parallel()
 
-	port := freePort(t)
-	cmd := initCmd(forwarding(echoSocket(t), port, "cat")...)
+	cmd, port := relayingCmd(t, echoSocket(t), "cat")
 	in, err := cmd.StdinPipe()
 	require.NoError(t, err)
 	require.NoError(t, cmd.Start())
 	t.Cleanup(func() { _ = in.Close(); _ = cmd.Wait() })
+	// The forwarder holds the listener now. A copy left here would queue
+	// connections for a forwarder that died starting, and none would answer.
+	require.NoError(t, cmd.ExtraFiles[0].Close())
 
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
-	var first net.Conn
-	require.Eventually(t, func() bool { first, err = net.Dial("tcp", addr); return err == nil }, testutil.Timeout, 10*time.Millisecond)
+	deadline := time.Now().Add(testutil.Timeout)
+	echo := func() (net.Conn, error) {
+		c, err := net.DialTimeout("tcp", addr, time.Until(deadline))
+		if err != nil {
+			return nil, err
+		}
+		if err := c.SetDeadline(deadline); err != nil {
+			_ = c.Close()
+			return nil, err
+		}
+		if _, err := c.Write([]byte("x")); err != nil {
+			_ = c.Close()
+			return nil, err
+		}
+		if _, err := io.ReadFull(c, make([]byte, 1)); err != nil {
+			_ = c.Close()
+			return nil, err
+		}
+		return c, nil
+	}
+	first, err := echo()
+	require.NoError(t, err, "the forwarder relays")
 	_ = first.Close()
 
 	const relays = 256
@@ -51,15 +73,10 @@ func TestTheForwarderStaysUnderItsTasks(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range conns {
 		wg.Go(func() {
-			c, err := net.Dial("tcp", addr)
-			if !assert.NoError(t, err) {
-				return
+			c, err := echo()
+			if assert.NoError(t, err) {
+				conns[i] = c
 			}
-			conns[i] = c
-			_, err = c.Write([]byte("x"))
-			assert.NoError(t, err)
-			_, err = io.ReadFull(c, make([]byte, 1))
-			assert.NoError(t, err)
 		})
 	}
 	wg.Wait()

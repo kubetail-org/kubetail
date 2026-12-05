@@ -399,7 +399,7 @@ func TestAPortThatCannotBeTakenFails(t *testing.T) {
 	low := own
 	low.Cur = 3
 	require.NoError(t, unix.Setrlimit(unix.RLIMIT_NOFILE, &low))
-	_, err := (&Sandbox{}).Port()
+	_, _, err := (&Sandbox{}).Port()
 	require.NoError(t, unix.Setrlimit(unix.RLIMIT_NOFILE, &own))
 
 	assert.Error(t, err)
@@ -556,17 +556,40 @@ func TestACommandWhoseProfileHangsIsRefusedWhenItsContextEnds(t *testing.T) {
 	assert.ErrorIs(t, m.err, context.Canceled)
 }
 
-// The port a run's kubeconfig dials is a free loopback one, which the
-// forwarder can take.
-func TestThePortIsAFreeLoopbackOne(t *testing.T) {
+// The port a run's kubeconfig dials is a loopback one bound before the run
+// starts: no other process can take it, and a dial to it is accepted.
+func TestThePortIsBoundForTheRun(t *testing.T) {
 	t.Parallel()
 
-	port, err := (&Sandbox{}).Port()
+	port, listener, err := (&Sandbox{}).Port()
 	require.NoError(t, err)
+	defer listener.Close()
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
 
-	ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	_, err = net.Listen("tcp", addr)
+	assert.Error(t, err)
+	c, err := net.Dial("tcp", addr)
 	require.NoError(t, err)
-	_ = ln.Close()
+	_ = c.Close()
+}
+
+// A run with a listener hands it to the forwarder on listenerFD, after the
+// lifeline's slot, and names it in place of the port.
+func TestARunHandsTheForwarderItsListener(t *testing.T) {
+	t.Parallel()
+
+	listener, err := os.Open(os.DevNull)
+	require.NoError(t, err)
+	defer listener.Close()
+	s := &Sandbox{self: "/bin/kubetail-sidecar", launcher: "/usr/bin/sandbox-exec"}
+	r := Run{Shell: "/bin/sh", Dir: t.TempDir()}
+	r.Policy.Network.Relays = []Relay{{Port: 6443, Socket: "/run/p.sock", Listener: listener}}
+
+	cmd := command(t, s, t.Context(), r)
+
+	assert.Equal(t, []*os.File{nil, listener}, cmd.ExtraFiles)
+	assert.Contains(t, strings.Join(cmd.Args, " "), InitCommand+" --socket /run/p.sock "+listenerFlag+" "+strconv.Itoa(listenerFD)+" -- ")
+	assert.NotContains(t, cmd.Args, "--port")
 }
 
 // The test binary answers these when a run starts it as a process that tries
@@ -694,6 +717,7 @@ type machineRun struct {
 	base, home, data, cache, runtime, runDir string
 	ws, snapshot, tmp, kubectl, socket       string
 	port                                     int
+	listener                                 *os.File
 	internet                                 bool
 }
 
@@ -711,7 +735,7 @@ func (m *machineRun) on(s *Sandbox) Run {
 		},
 	}
 	if m.socket != "" {
-		r.Policy.Network.Relays = []Relay{{Port: m.port, Socket: m.socket}}
+		r.Policy.Network.Relays = []Relay{{Port: m.port, Socket: m.socket, Listener: m.listener}}
 	}
 	r.Policy.Network.Internet = m.internet
 	return r
@@ -740,12 +764,15 @@ func standIn(t *testing.T) *machineRun {
 }
 
 // withCluster gives the run a socket, serving HTTP that answers ok, and a
-// free port for its forwarder.
+// port and its listener for its forwarder, as Port gives them.
 func (m *machineRun) withCluster(t *testing.T) {
 	t.Helper()
 	m.socket = filepath.Join(m.runDir, "proxy.sock")
 	serveHTTP(t, "unix", m.socket, "ok")
-	m.port = freePort(t)
+	var err error
+	m.port, m.listener, err = (&Sandbox{}).Port()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = m.listener.Close() })
 	m.Env = append(m.Env, "PORT="+strconv.Itoa(m.port), "SOCKET="+m.socket)
 }
 
@@ -1448,26 +1475,6 @@ func TestAPathIsAParameter(t *testing.T) {
 	assert.Equal(t, "x\n", out)
 	out, ok = sh(t, s, m.on(s), `cat "$F"`, "F="+file)
 	assert.False(t, ok, out)
-}
-
-func TestATakenPortFailsTheRun(t *testing.T) {
-	t.Parallel()
-
-	s := confining(t)
-	m := standIn(t)
-	m.withCluster(t)
-	held, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(m.port)))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = held.Close() })
-
-	m.Args = []string{"-c", "echo started"}
-	out, err := command(t, s, t.Context(), m.on(s)).CombinedOutput()
-
-	var exit *exec.ExitError
-	require.ErrorAs(t, err, &exit)
-	assert.Equal(t, initFailed, exit.ExitCode())
-	assert.Contains(t, string(out), "sandbox-init: cannot listen on 127.0.0.1:"+strconv.Itoa(m.port))
-	assert.NotContains(t, string(out), "started")
 }
 
 // The profile refuses setsid and setpgid, so a process cannot take itself out
