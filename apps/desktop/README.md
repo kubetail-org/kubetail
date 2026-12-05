@@ -30,6 +30,9 @@ yay -S kubetail-desktop-bin   # or kubetail-desktop, built from source
 
 # Windows (WinGet), the release's MSI, which also updates in the app
 winget install Kubetail.KubetailDesktop
+
+# Windows (Chocolatey), which installs the release's MSI; the app updates itself
+choco install kubetail-desktop
 ```
 
 ## Requirements

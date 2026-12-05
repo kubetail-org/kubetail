@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>kubetail-desktop</id>
+    <version>${VERSION}</version>
+    <packageSourceUrl>https://github.com/kubetail-org/kubetail/tree/main/.github/ci-config/chocolatey-desktop</packageSourceUrl>
+    <owners>Andres Morey</owners>
+    <title>Kubetail Desktop</title>
+    <authors>Kubetail</authors>
+    <projectUrl>https://www.kubetail.com</projectUrl>
+    <iconUrl>https://assets.kubetail.com/choco/icon.cd5e01aa.png</iconUrl>
+    <copyright>(c) 2024-2026 The Kubetail Authors</copyright>
+    <licenseUrl>https://github.com/kubetail-org/kubetail/blob/main/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <projectSourceUrl>https://github.com/kubetail-org/kubetail/tree/main/apps/desktop</projectSourceUrl>
+    <docsUrl>https://www.kubetail.com/docs</docsUrl>
+    <bugTrackerUrl>https://github.com/kubetail-org/kubetail/issues</bugTrackerUrl>
+    <tags>kubernetes logs monitoring observability ai agents desktop</tags>
+    <summary>A desktop app for monitoring and troubleshooting Kubernetes clusters with the help of AI agents</summary>
+    <description><![CDATA[## Kubetail Desktop
+
+Kubetail Desktop is a command center for monitoring, troubleshooting and auditing your clusters. AI agents in several tabs manage clusters, read logs and debug issues in a sandbox that redacts secrets and withholds credentials from the models. It works with every popular AI provider, local models included, and you decide what the agents may do on your cluster.
+
+This package installs the release's signed MSI for your machine's architecture (x64 or ARM64).
+
+### Updates
+
+The app updates itself: when a new release is out, it offers the update in its tray menu. After an update in the app, `choco list` still shows the version this package installed, and `choco upgrade kubetail-desktop` leaves a newer app in place.
+]]></description>
+    <releaseNotes>https://github.com/kubetail-org/kubetail/releases/tag/desktop%2Fv${VERSION}</releaseNotes>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>

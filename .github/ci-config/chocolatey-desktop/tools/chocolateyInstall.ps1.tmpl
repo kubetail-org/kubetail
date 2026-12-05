@@ -1,0 +1,39 @@
+$ErrorActionPreference = 'Stop'
+
+$version = '${VERSION}'
+
+# The app updates itself, so the installed release can be newer than this
+# package: leave it rather than downgrade it. DisplayVersion is the MSI's
+# version, <x>.<y>.<z>, with a fourth part for a pre-release, which sorts
+# before its final, so only the first three are compared.
+$installed = Get-UninstallRegistryKey -SoftwareName 'Kubetail' | Select-Object -First 1
+if ($installed -and $installed.DisplayVersion) {
+    $installedVersion = [version](($installed.DisplayVersion -split '\.')[0..2] -join '.')
+    if ($installedVersion -gt [version]$version) {
+        Write-Host "Kubetail $($installed.DisplayVersion) is installed, newer than this package; leaving it in place."
+        return
+    }
+}
+
+# 12 is ARM64; anything else installs the x64 MSI.
+$osArch = (Get-CimInstance Win32_Processor).Architecture
+if ($osArch -eq 12) {
+    $url      = '${RELEASE_URL}/kubetail-desktop-${VERSION}-windows-arm64.msi'
+    $checksum = '${ARM64_SHA256}'
+}
+else {
+    $url      = '${RELEASE_URL}/kubetail-desktop-${VERSION}-windows-amd64.msi'
+    $checksum = '${AMD64_SHA256}'
+}
+
+$packageArgs = @{
+    PackageName    = $env:ChocolateyPackageName
+    FileType       = 'msi'
+    Url64bit       = $url
+    Checksum64     = $checksum
+    ChecksumType64 = 'sha256'
+    SilentArgs     = "/qn /norestart /l*v `"$($env:TEMP)\$($env:ChocolateyPackageName).$($env:ChocolateyPackageVersion).MsiInstall.log`""
+    ValidExitCodes = @(0, 3010, 1641)
+}
+
+Install-ChocolateyPackage @packageArgs

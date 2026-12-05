@@ -1,0 +1,159 @@
+name: publish-desktop-chocolatey
+
+# Pushes a desktop final to the Chocolatey community repository as
+# kubetail-desktop, which installs the release's signed MSI for the machine's
+# architecture. apps/desktop/scripts/render-chocolatey-package.sh renders the
+# package's source from the triggering ref's templates, so a dispatch from
+# main can re-publish a release with fixed packaging. Before the push, the
+# package is packed and installed on amd64 and arm64 by
+# check-chocolatey-package.sh, and the app must start.
+# Config refuses any version but a final, and a pre-release sends no
+# `released`, so only finals are published. Chocolatey moderates each
+# version, so one can take days to appear.
+
+permissions:
+  contents: read
+
+on:
+  release:
+    types:
+      - released
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish"
+        required: true
+        type: string
+      dry_run:
+        description: "Dry run"
+        required: false
+        type: boolean
+        default: true
+
+jobs:
+  render:
+    name: Package · Chocolatey
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && (github.event_name == 'workflow_dispatch'
+        || startsWith(github.event.release.tag_name, 'desktop/v'))
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.config.outputs.version }}
+      dry_run: ${{ steps.config.outputs.dry_run }}
+    steps:
+      - name: Config
+        id: config
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]; then
+            version="$INPUT_VERSION"
+            dry_run="$INPUT_DRY_RUN"
+          else
+            version="${RELEASE_TAG#desktop/v}"
+            dry_run="false"
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Not a desktop final: $version" >&2
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "dry_run=$dry_run"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Checkout repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            apps/desktop/scripts
+            .github/ci-config/chocolatey-desktop
+          sparse-checkout-cone-mode: false
+
+      - name: Download SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.config.outputs.version }}
+        run: gh release download "desktop/v$VERSION" --pattern SHA256SUMS --dir downloads
+
+      - name: Render package source
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+        run: bash apps/desktop/scripts/render-chocolatey-package.sh "$VERSION" downloads/SHA256SUMS package
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chocolatey-package
+          path: package
+
+  # Installs from the packed package, which downloads the release's MSI for
+  # the runner's architecture, so each branch of the install script runs.
+  install:
+    name: Install · Chocolatey (${{ matrix.runner }}, ${{ matrix.arch }})
+    needs: [render]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: windows-2025
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: apps/desktop/scripts
+          sparse-checkout-cone-mode: false
+
+      - name: Download artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: chocolatey-package
+          path: package
+
+      - name: Pack the package
+        shell: pwsh
+        run: |
+          choco pack .\package\kubetail-desktop.nuspec --output-directory .\nupkg
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Install, start and uninstall the app
+        shell: bash
+        run: bash apps/desktop/scripts/check-chocolatey-package.sh nupkg
+
+  push:
+    name: Publish · Chocolatey
+    needs: [render, install]
+    environment: production
+    runs-on: windows-2025
+    steps:
+      - name: Download artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: chocolatey-package
+          path: package
+
+      - name: Pack
+        shell: pwsh
+        run: |
+          choco pack .\package\kubetail-desktop.nuspec --output-directory .\
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Push to Chocolatey
+        if: ${{ needs.render.outputs.dry_run != 'true' }}
+        shell: pwsh
+        env:
+          CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
+          VERSION: ${{ needs.render.outputs.version }}
+        run: |
+          choco push ".\kubetail-desktop.$($env:VERSION).nupkg" --source https://push.chocolatey.org/ --api-key $env:CHOCOLATEY_API_KEY
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
