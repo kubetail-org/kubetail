@@ -193,7 +193,8 @@ paths alike, since SQLite's `json_object` and Go escape differently. The tool-ca
   `reserveTurn` refuses a send meanwhile. Its write runs on the service's context, not the caller's.
 - **`Resend` (`resend.go`) holds the chat `rewinding`** (its own): no turn, no task. It
   refuses what `Send` would, stops and joins the tail's tasks, then, on the service's context,
-  deletes the tail (requeuing by `notified_run_id`) and files the turn.
+  deletes the tail (requeuing by `notified_run_id`) and files the turn. A held chat takes no
+  switch change, and a resend is refused while one is being written (`switching`).
 - **Work that outlives its caller joins the service's `WaitGroup` through `enter()`**, never a bare
   `wg.Add`, which races stop's `Wait`. Once stopping, `Send`, `Resend` and `Delete` answer `ErrStopping`. A
   failed `Start` joins the watches that arrived before it.
