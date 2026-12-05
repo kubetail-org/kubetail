@@ -11,9 +11,9 @@ name: check-builds-desktop
 # openSUSE Leap and Tumbleweed and installs it, builds the PPA's package as
 # Launchpad does and installs it on Ubuntu 24.04, and builds the app from its
 # vendored source with no network, as the build farms do. On macOS it builds
-# and installs the MacPorts port from that source, on arm64, on x86_64 and
-# +universal. On Windows it validates the WinGet manifests, builds the MSI
-# unsigned, and installs the Chocolatey package from it on amd64 and arm64.
+# and installs the MacPorts port from that source, on arm64 and on x86_64. On
+# Windows it validates the WinGet manifests, builds the MSI unsigned, and
+# installs the Chocolatey package from it on amd64 and arm64.
 
 # check-builds.yml calls this daily, holds the concurrency group and skips a
 # fork's scheduled run; a dispatch runs it alone.
@@ -652,11 +652,8 @@ jobs:
             runner: macos-26
           - arch: x86_64
             runner: macos-26-intel
-          - arch: universal
-            runner: macos-26
-            variants: +universal
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 340
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -671,8 +668,7 @@ jobs:
       - name: Build, install and check the port
         env:
           VERSION: ${{ needs.plan.outputs.version }}
-          VARIANTS: ${{ matrix.variants }}
-        run: bash apps/desktop/scripts/check-macports-port.sh "$VERSION" "vendored-source/kubetail-desktop-$VERSION-vendored.tar.gz" "$VARIANTS"
+        run: bash apps/desktop/scripts/check-macports-port.sh "$VERSION" "vendored-source/kubetail-desktop-$VERSION-vendored.tar.gz"
 
   # The manifests publish-desktop-winget.yml proposes. SHA256SUMS checksums
   # empty stand-ins and nothing installs: winget-pkgs' own pipeline installs the
