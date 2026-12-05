@@ -109,6 +109,7 @@ desktop-webview:
   - apps/desktop/public/**
   - apps/desktop/sidecar/graph/schema.graphqls
   - apps/desktop/src/**
+  - apps/desktop/vite/**
   # index.test.ts checks src/assets/icons/ against the masters.
   - apps/desktop/src-icons/**
   - apps/desktop/tsconfig*.json
@@ -245,5 +246,6 @@ release-desktop:
   - apps/desktop/public/**
   - apps/desktop/sidecar/**
   - apps/desktop/src/**
+  - apps/desktop/vite/**
   - apps/desktop/src-icons/**
   - apps/desktop/src-tauri/**

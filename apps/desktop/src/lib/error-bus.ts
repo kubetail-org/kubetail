@@ -16,7 +16,7 @@
 // `ConnectionStatus`. Decoupled so a future reporter (e.g. Sentry) taps the same
 // bus without touching producers.
 
-export type AppErrorSource = 'graphql' | 'subscription' | 'network' | 'render' | 'auth';
+export type AppErrorSource = 'graphql' | 'subscription' | 'network' | 'render' | 'auth' | 'csp';
 
 export type AppError = {
   source: AppErrorSource;

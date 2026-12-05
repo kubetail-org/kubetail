@@ -931,6 +931,12 @@ A risk we decide to accept is recorded as a **By decision** row in
 [`security-model.md`](security-model.md), each linking the ADR that accepted it — so an accepted
 risk stays distinguishable from an unnoticed one, and is not repeated here.
 
+- **Check the CSP in a release build on macOS and Windows (medium; host owner).** The
+  [CSP review](security/2026-12-05-the-webviews-csp.md) ran a release build on WebKitGTK and the
+  bundle in Chromium, not WKWebView or WebView2. On each, open the main and a log window, the
+  chat with a markdown answer and the log viewer with coloured lines, and confirm the webview log
+  holds no `csp` record and Trusted Types are enforced (a WebKit before Safari 26 may not).
+
 - **Learn a static-key AWS login's account from STS (medium; sidecar owner).** With static
   keys the SDK gives no account id, so `awsproxy` decides every change as an unknown account's
   (each asks) and sends no `X-Amz-Expected-Bucket-Owner`; a bucket changing hands within the

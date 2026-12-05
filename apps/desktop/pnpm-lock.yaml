@@ -215,8 +215,8 @@ importers:
         specifier: ^2.0.0
         version: 2.0.0(@urql/core@6.0.1(graphql@17.1.0))
       fancy-ansi:
-        specifier: 0.2.3
-        version: 0.2.3(@types/react@19.3.2)(react@19.3.1)(tailwindcss@4.3.5)
+        specifier: 0.3.0
+        version: 0.3.0(@types/react@19.3.2)(react@19.3.1)(tailwindcss@4.3.5)
       graphql:
         specifier: ^17.1.0
         version: 17.1.0
@@ -2437,8 +2437,8 @@ packages:
   extend@3.0.2:
     resolution: {integrity: sha512-fjquC59cD7CyW6urNXK0FBufkZcoiGG80wTuPujX590cB5Ttln20E2UB4S/WARVqhXffZl2LNgS+gQdPIIim/g==}
 
-  fancy-ansi@0.2.3:
-    resolution: {integrity: sha512-eBrLTtvThjfK5xb8t9Rb/QW9H53skMCmtgj0rkTN+G+at8Rs63W175sG2nWh6yUWCNvNlUi8/Cwtnzc6F2ls2g==}
+  fancy-ansi@0.3.0:
+    resolution: {integrity: sha512-aYAp60uim0pKhkslP3zWD4AiHib8Y7JJXorvLon1jBDumpltNuk9iFOtwFjTo29LO7hRKZocxFwdHo0qRJsvMQ==}
     peerDependencies:
       '@types/react': '*'
       react: ^18 || ^19
@@ -5701,7 +5701,7 @@ snapshots:
 
   extend@3.0.2: {}
 
-  fancy-ansi@0.2.3(@types/react@19.3.2)(react@19.3.1)(tailwindcss@4.3.5):
+  fancy-ansi@0.3.0(@types/react@19.3.2)(react@19.3.1)(tailwindcss@4.3.5):
     dependencies:
       escape-html: 1.0.3
     optionalDependencies:

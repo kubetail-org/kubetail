@@ -69,6 +69,7 @@ pub enum Source {
     Network,
     Render,
     Auth,
+    Csp,
     Unknown,
 }
 
@@ -88,6 +89,7 @@ impl Source {
             "network" => Self::Network,
             "render" => Self::Render,
             "auth" => Self::Auth,
+            "csp" => Self::Csp,
             _ => Self::Unknown,
         }
     }
@@ -99,15 +101,17 @@ impl Source {
             Self::Network => "network",
             Self::Render => "render",
             Self::Auth => "auth",
+            Self::Csp => "csp",
             Self::Unknown => "unknown",
         }
     }
 
-    /// `render` and `auth` are faults; the rest are transient and retried.
+    /// `render`, `auth` and `csp` are faults; the rest are transient and
+    /// retried. A refused load in a release build is a bug or an injection.
     /// An unknown source is not a confirmed fault, so it reads as `warn`.
     pub fn severity(self) -> Severity {
         match self {
-            Self::Render | Self::Auth => Severity::Error,
+            Self::Render | Self::Auth | Self::Csp => Severity::Error,
             Self::Graphql | Self::Subscription | Self::Network | Self::Unknown => Severity::Warn,
         }
     }
@@ -602,6 +606,19 @@ mod tests {
     }
 
     #[test]
+    fn a_csp_violation_is_written_at_error() {
+        let out = captured(|| {
+            emit(
+                "main",
+                &normalize(record("csp", "CSP refused img-src: data:")),
+                0,
+            )
+        });
+        assert!(out.contains("ERROR"), "got: {out}");
+        assert!(out.contains("source=\"csp\""), "got: {out}");
+    }
+
+    #[test]
     fn an_unrecognized_source_becomes_unknown_at_warn() {
         let out = captured(|| emit("main", &normalize(record("telemetry", "x")), 0));
         assert!(out.contains("WARN"), "got: {out}");
@@ -990,7 +1007,14 @@ mod tests {
 
     #[test]
     fn every_source_round_trips_its_name() {
-        for name in ["graphql", "subscription", "network", "render", "auth"] {
+        for name in [
+            "graphql",
+            "subscription",
+            "network",
+            "render",
+            "auth",
+            "csp",
+        ] {
             assert_eq!(Source::parse(name).as_str(), name);
         }
         assert_eq!(Source::parse("other").as_str(), "unknown");

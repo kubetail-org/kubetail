@@ -1159,7 +1159,7 @@ mod tests {
     use crate::services::sidecar::SidecarService;
     use crate::testutil::{mock_app, monitor, window, OneMonitor, Scratch};
     use crate::window_state::{self, SavedFrame, Size};
-    use std::collections::HashSet;
+    use std::collections::{BTreeMap, HashSet};
     use std::sync::Arc;
     use std::thread;
     use tauri::test::MockRuntime;
@@ -1894,50 +1894,59 @@ mod tests {
     }
 
     #[test]
-    fn production_csp_admits_no_remote_code() {
+    fn production_csp_is_exactly_the_reviewed_policy() {
         // The CSP is the containment for a compromised page: the host forwards
         // whatever operation the webview sends, so script execution there carries
         // the whole cluster surface. See
-        // docs/adr/2026-09-03-no-graphql-operation-allowlist.md. It is pinned here
-        // because `build_window` creates every webview the policy governs.
+        // docs/adr/2026-09-03-no-graphql-operation-allowlist.md. The whole map is
+        // pinned, so any widening, or a directive dropped back to the fallback,
+        // fails here and is reviewed as a security change. Tauri adds a hash for
+        // index.html's inline script to `script-src`, and a nonce for its inline
+        // style to `style-src` alone, so no `style-src-elem` may shadow it.
         let config: serde_json::Value =
             serde_json::from_str(include_str!("../tauri.conf.json")).expect("valid config JSON");
-        let csp = &config["app"]["security"]["csp"];
+        let csp: BTreeMap<&str, &str> = config["app"]["security"]["csp"]
+            .as_object()
+            .expect("csp is a directive map")
+            .iter()
+            .map(|(directive, value)| {
+                let value = value
+                    .as_str()
+                    .unwrap_or_else(|| panic!("{directive} must be a string"));
+                (directive.as_str(), value)
+            })
+            .collect();
 
         assert_eq!(
-            csp["script-src"].as_str(),
-            Some("'self'"),
-            "script-src must admit the bundle alone — no remote origin, no 'unsafe-inline', no 'unsafe-eval'"
+            csp,
+            BTreeMap::from([
+                ("base-uri", "'none'"),
+                ("connect-src", "ipc: http://ipc.localhost"),
+                ("default-src", "'none'"),
+                ("font-src", "'self'"),
+                ("form-action", "'none'"),
+                ("frame-src", "'none'"),
+                ("img-src", "'self'"),
+                ("object-src", "'none'"),
+                ("require-trusted-types-for", "'script'"),
+                ("script-src", "'self'"),
+                ("style-src", "'self'"),
+                ("trusted-types", "'none'"),
+                ("worker-src", "'none'"),
+            ])
         );
-        assert_eq!(csp["default-src"].as_str(), Some("'self'"));
-        for directive in ["object-src", "base-uri", "frame-src", "form-action"] {
-            assert_eq!(
-                csp[directive].as_str(),
-                Some("'none'"),
-                "{directive} must admit nothing"
-            );
-        }
+    }
 
-        // Every directive, so a source added to one nobody thought to name above is
-        // still caught. Tauri's asset and IPC hosts are the only origins with a
-        // host part; everything else is a keyword or a scheme (`data:`, `ipc:`).
-        for (directive, value) in csp.as_object().expect("csp is a directive map") {
-            let value = value
-                .as_str()
-                .unwrap_or_else(|| panic!("{directive} must be a string"));
-            assert!(
-                !value.contains("unsafe-eval"),
-                "{directive} admits 'unsafe-eval'"
-            );
-            for source in value.split_whitespace() {
-                assert!(
-                    !source.contains("//")
-                        || source == "http://asset.localhost"
-                        || source == "http://ipc.localhost",
-                    "{directive} admits the remote origin {source}"
-                );
-            }
-        }
+    #[test]
+    fn every_webview_freezes_the_object_prototype() {
+        // Tauri's init script freezes `Object.prototype` before the page runs, so a
+        // polluted prototype cannot reach code that holds the cluster surface.
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).expect("valid config JSON");
+        assert_eq!(
+            config["app"]["security"]["freezePrototype"].as_bool(),
+            Some(true)
+        );
     }
 
     #[test]

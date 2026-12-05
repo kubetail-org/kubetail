@@ -25,7 +25,7 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 | LOG-13 | Grep matches a log line's text without its control sequences. | **Enforced** | — |
 | LOG-14 | The model reads no SGR. | **Enforced** | — |
 | LOG-15 | The viewer draws every cell as text, through `VisibleText`, and a hole's notice the same way. | **Enforced** | — |
-| LOG-16 | The viewer draws a message's colours through `AnsiText`, which reads fancy-ansi's escaped output back from an inert document and inserts no HTML. | **Enforced** | Colour can hide text from the eye. |
+| LOG-16 | The viewer draws a message's colours through `AnsiText`, which takes text and style objects from fancy-ansi's `toRuns` and builds or parses no HTML. | **Enforced** | Colour can hide text from the eye. |
 | LOG-17 | A selected log line reaches the model escaped, stripped, redacted and capped. | **Enforced** | Redaction is hygiene, never a boundary: the boundary is the user's selection. |
 | LOG-18 | A selected log line reaches the model only as this chat's view. | **Enforced** | — |
 | LOG-19 | A log line the model reads through `LogsRead` reaches it stripped, redacted, then cut by the service at the call's cap, 2 KiB by default. | **Enforced** | Redaction is hygiene, never a boundary: the lines are the ones `kubectl logs` would show. |

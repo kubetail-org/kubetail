@@ -20,6 +20,8 @@ import { defineConfig, mergeConfig } from 'vite';
 import svgr from 'vite-plugin-svgr';
 import { coverageConfigDefaults, defineConfig as defineVitestConfig } from 'vitest/config';
 
+import { resolveEntityDecoderToTableBuild } from './vite/resolve-entity-decoder.ts';
+
 // https://vite.dev/config/
 const host = process.env.TAURI_DEV_HOST;
 // `pnpm tauri:dev` sets the port (sidecar/scripts/run-tauri-dev.go); a bare
@@ -33,6 +35,7 @@ const viteConfig = (coverage: boolean) =>
       tsconfigPaths: true,
     },
     plugins: [
+      resolveEntityDecoderToTableBuild(),
       react(),
       !coverage &&
         babel({
@@ -46,6 +49,14 @@ const viteConfig = (coverage: boolean) =>
         },
       }),
     ],
+
+    // The production CSP admits no `data:` image and no fetch to the app's own
+    // origin: every asset ships as a file, and the module preload polyfill, which
+    // fetches, stays out. Every engine the app runs on supports modulepreload.
+    build: {
+      assetsInlineLimit: 0,
+      modulePreload: { polyfill: false },
+    },
 
     // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
     //
@@ -79,7 +90,7 @@ const vitestConfig = (coverage: boolean) =>
         provider: 'v8',
         // Paths from the repo root, as Codecov and tools/coverdiff read them.
         reporter: ['text', ['lcovonly', { projectRoot: '../..' }]],
-        include: ['src/**/*.{ts,tsx}', 'lint/**/*.js'],
+        include: ['src/**/*.{ts,tsx}', 'lint/**/*.js', 'vite/**/*.ts'],
         // Generated output, the router's wiring, the entry point, and the test
         // harness itself: a test would assert nothing the suite doesn't already.
         exclude: [

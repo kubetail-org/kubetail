@@ -74,7 +74,7 @@ go_dirs() {
 
 # vitest_scope <app>: the vitest arguments, from the app's directory, that run
 # the changed files' tests: `run`, the whole suite, when the toolchain changed,
-# else `related` with the changed files in src/ and lint/, else nothing.
+# else `related` with the changed files in src/, lint/ and vite/, else nothing.
 # `related` follows imports, but misses a test that reaches a file only through
 # a computed dynamic import.
 vitest_scope() {
@@ -83,7 +83,7 @@ vitest_scope() {
     return
   fi
   local ts
-  ts=$(grep -E "^$1/(src/.*\.tsx?|lint/.*\.[jt]s)$" <<<"$changed" | existing | sed "s|^$1/||" | paste -sd ' ' - || true)
+  ts=$(grep -E "^$1/(src/.*\.tsx?|lint/.*\.[jt]s|vite/.*\.ts)$" <<<"$changed" | existing | sed "s|^$1/||" | paste -sd ' ' - || true)
   [ -z "$ts" ] || echo "related --run --passWithNoTests $ts"
 }
 

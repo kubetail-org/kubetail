@@ -37,10 +37,10 @@ describe('ansiRuns', () => {
   it('keeps an extended colour set beside another attribute', () => {
     const bold = 'var(--ansi-bold-font-weight, 600)';
     expect(ansiRuns('\x1b[1;38;2;255;0;0mred')).toEqual([
-      { text: 'red', style: { fontWeight: bold, color: 'rgb(255, 0, 0)' } },
+      { text: 'red', style: { fontWeight: bold, color: 'rgb(255,0,0)' } },
     ]);
     expect(ansiRuns('\x1b[38;5;196;1mred')).toEqual([
-      { text: 'red', style: { fontWeight: bold, color: 'rgb(255, 0, 0)' } },
+      { text: 'red', style: { fontWeight: bold, color: 'rgb(255,0,0)' } },
     ]);
   });
 
@@ -91,6 +91,13 @@ describe('AnsiText', () => {
   it('spells out what cluster text could hide inside a colour', () => {
     const { container } = render(<AnsiText text={'\x1b[31mok‮evil'} />);
     expect(container.querySelector('span mark')).not.toBeNull();
+  });
+
+  it('reads no style from text that spells out markup', () => {
+    const runs = ansiRuns('\x1b[31m<span style="color: blue">x</span>');
+    expect(runs).toEqual([
+      { text: '<span style="color: blue">x</span>', style: { color: 'var(--ansi-red, #cc0000)' } },
+    ]);
   });
 
   it('draws no element from markup in the text', () => {

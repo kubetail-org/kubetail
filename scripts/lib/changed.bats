@@ -74,8 +74,8 @@ changed() {
 }
 
 @test "vitest_scope relates the changed files of the app it names" {
-  changed 'vitest_scope apps/desktop' apps/desktop/src/app.tsx apps/desktop/lint/rule.js apps/web/src/b.ts
-  [ "$output" = "related --run --passWithNoTests lint/rule.js src/app.tsx" ]
+  changed 'vitest_scope apps/desktop' apps/desktop/src/app.tsx apps/desktop/lint/rule.js apps/desktop/vite/plugin.ts apps/web/src/b.ts
+  [ "$output" = "related --run --passWithNoTests lint/rule.js src/app.tsx vite/plugin.ts" ]
 }
 
 @test "go_dirs lists a module's changed packages from its directory" {
