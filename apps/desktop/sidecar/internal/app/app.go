@@ -174,6 +174,7 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	streamsCtx, cancelStreams := context.WithCancel(context.Background())
 	graphqlServer := graph.NewServer(streamsCtx, rt.resolver())
 	grpcServer := grpcserver.NewServer(streamsCtx, rt.KubetailCloud, rt.Poke, rt.Notifications)
+	grpcHandler := grpcserver.NewHandler(streamsCtx, grpcServer)
 
 	mux := http.NewServeMux()
 	mux.Handle("/graphql", graphqlServer)
@@ -183,7 +184,7 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	// docs/adr/2026-10-26-single-socket-h2c-from-the-standard-library.md.
 	dispatch := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if grpcserver.IsGRPCRequest(r) {
-			grpcServer.ServeHTTP(w, r)
+			grpcHandler.ServeHTTP(w, r)
 			return
 		}
 		mux.ServeHTTP(w, r)
