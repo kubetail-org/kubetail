@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { CSPProvider } from '@base-ui/react/csp-provider';
 import { createRootRoute, Outlet } from '@tanstack/react-router';
 import { lazy, Suspense } from 'react';
 import { Provider as UrqlProvider } from 'urql';
@@ -60,9 +61,12 @@ export function NotFound() {
 // `WindowResizeHandles` must stay a sibling, not a child: `WindowFrame`'s
 // `contain: paint` would re-anchor and clip its fixed grips.
 // See docs/adr/2026-08-09-per-platform-window-chrome.md
+//
+// `CSPProvider` keeps Base UI from rendering a `<style>` element, which the
+// production CSP refuses; `index.css` holds the rule it would carry.
 function RootComponent() {
   return (
-    <>
+    <CSPProvider disableStyleElements>
       <WindowFrame>
         <ThemeProvider>
           <ErrorBoundary>
@@ -86,6 +90,6 @@ function RootComponent() {
         </ThemeProvider>
       </WindowFrame>
       <WindowResizeHandles />
-    </>
+    </CSPProvider>
   );
 }

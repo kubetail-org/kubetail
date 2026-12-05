@@ -258,3 +258,4 @@ What differs here:
 | 2026-12-04 | [Windows gets the app on WinGet, and the MSI keeps one upgrade code](2026-12-04-windows-gets-the-app-on-winget-and-the-msi-keeps-one-upgrade-code.md) | repo | Accepted |
 | 2026-12-04 | [Windows gets the app on Chocolatey, which installs the release's MSI](2026-12-04-windows-gets-the-app-on-chocolatey-which-installs-the-release-msi.md) | repo | Accepted |
 | 2026-12-05 | [The sidecar binds a macOS run's port and hands its forwarder the listener](2026-12-05-the-sidecar-binds-a-macos-runs-port-and-hands-its-forwarder-the-listener.md) | sidecar | Accepted |
+| 2026-12-05 | [Enforce Trusted Types where the engine has them](2026-12-05-enforce-trusted-types-where-the-engine-has-them.md) | cross-cutting | Accepted |

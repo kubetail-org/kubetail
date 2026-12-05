@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { ScrollArea } from '@base-ui/react/scroll-area';
 import { screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -24,8 +25,13 @@ vi.mock('@tauri-apps/api/core', () => factory());
 vi.mock('@/components/primitives/window-frame', () => ({
   WindowFrame: ({ children }: { children: ReactNode }) => <div data-testid="window-frame">{children}</div>,
 }));
+// A scroll area renders the same `<style>` element a select popup does.
 vi.mock('@/components/primitives/window-resize-handles', () => ({
-  WindowResizeHandles: () => <div data-testid="resize-handles" />,
+  WindowResizeHandles: () => (
+    <ScrollArea.Root data-testid="resize-handles">
+      <ScrollArea.Viewport data-testid="viewport" />
+    </ScrollArea.Root>
+  ),
 }));
 
 const { Route } = await import('./__root');
@@ -39,6 +45,14 @@ describe('the root route', () => {
     expect(within(screen.getByTestId('window-frame')).getByRole('status')).toHaveAttribute('aria-busy', 'true');
     // A sibling of the frame, whose `contain: paint` would clip the fixed grips.
     expect(screen.getByTestId('window-frame')).not.toContainElement(screen.getByTestId('resize-handles'));
+  });
+
+  it('renders no Base UI style element, which the CSP would refuse', async () => {
+    invokeMock.mockReturnValue(new Promise(() => {}));
+    await renderWithRouter(Route, '/');
+
+    expect(screen.getByTestId('viewport')).toHaveClass('base-ui-disable-scrollbar');
+    expect(document.querySelector('style')).toBeNull();
   });
 
   // Every other call stays in flight, so the providers mount and wait.

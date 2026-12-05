@@ -12,11 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+// First, so a module below that throws while loading is recorded.
+import '@/lib/install-error-handlers';
 import { RouterProvider, createRouter } from '@tanstack/react-router';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { installGlobalErrorHandlers, startErrorLogForwarder } from '@/lib/error-log';
 import { isLinux } from '@/lib/platform';
 import { routeTree } from '@/routeTree';
 import '@/index.css';
@@ -30,11 +31,6 @@ if (isLinux()) document.documentElement.classList.add('frameless');
 // The `.dark` class is applied pre-paint by the `index.html` inline script;
 // `ThemeProvider` re-applies on mount and owns changes thereafter.
 // See docs/adr/2026-08-09-first-paint-theming.md
-
-// Before React mounts: a startup failure or a boundary crash happens above
-// anything a component could catch, and the host's log is where it must land.
-startErrorLogForwarder();
-installGlobalErrorHandlers();
 
 const router = createRouter({ routeTree });
 

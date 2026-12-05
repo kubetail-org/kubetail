@@ -13,9 +13,8 @@
 // limitations under the License.
 
 // A log message with its colours. The sidecar keeps a line's SGR sequences and strips every
-// other control (`services/logs/clean.go`). fancy-ansi turns the sequences into escaped HTML
-// of flat styled spans; an inert document parses that, and its spans come back as runs, each
-// drawn through `VisibleText`. No HTML reaches the page.
+// other control (`services/logs/clean.go`). fancy-ansi reads the sequences into runs of text,
+// each with its style, and each run is drawn through `VisibleText`. No HTML is built or parsed.
 import { FancyAnsi } from 'fancy-ansi';
 import { type CSSProperties, useMemo } from 'react';
 
@@ -25,31 +24,24 @@ const fancyAnsi = new FancyAnsi();
 
 export type AnsiRun = { text: string; style?: CSSProperties };
 
-// A span's inline style as React's style object. Every value is fancy-ansi's own, from its
-// table or the sequence's digits, never from the text. `visibility` is dropped: SGR 8
-// (conceal) may not hide cluster text.
-function styleOf(span: HTMLElement): CSSProperties | undefined {
-  const entries = Array.from(span.style)
-    .filter((prop) => prop !== 'visibility')
-    .map((prop): [string, string] => [
-      prop.replaceAll(/-([a-z])/g, (_, c: string) => c.toUpperCase()),
-      span.style.getPropertyValue(prop),
-    ]);
+// A run's style as React's style object. Every value is fancy-ansi's own, from its table or
+// the sequence's digits, never from the text. `visibility` is dropped: SGR 8 (conceal) may
+// not hide cluster text.
+function styleOf(style: Record<string, string> | undefined): CSSProperties | undefined {
+  if (!style) return undefined;
+  const entries = Object.entries(style)
+    .filter(([prop]) => prop !== 'visibility')
+    .map(([prop, value]): [string, string] => [prop.replaceAll(/-([a-z])/g, (_, c: string) => c.toUpperCase()), value]);
   return entries.length ? Object.fromEntries(entries) : undefined;
 }
 
 /** A message as runs of text, each with the style its SGR sequences set. */
 export function ansiRuns(message: string): AnsiRun[] {
-  // Parsed bare, the document would drop the message's leading whitespace before its body.
-  const doc = new DOMParser().parseFromString(`<div>${fancyAnsi.toHtml(message)}</div>`, 'text/html');
-  return Array.from(doc.body.firstChild?.childNodes ?? [], (node) => ({
-    text: node.textContent ?? '',
-    style: node instanceof HTMLElement ? styleOf(node) : undefined,
-  }));
+  return fancyAnsi.toRuns(message).map((run) => ({ text: run.text, style: styleOf(run.style) }));
 }
 
 export function AnsiText({ text }: { text: string }) {
-  // A prepend re-renders every moved row; the parse is per message, not per render.
+  // A prepend re-renders every moved row; the read is per message, not per render.
   const runs = useMemo(() => (text.includes('\x1b') ? ansiRuns(text) : null), [text]);
   if (!runs) return <VisibleText text={text} />;
   return runs.map((run, i) => (

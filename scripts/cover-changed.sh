@@ -14,7 +14,7 @@
 #   web            apps/web/, the tests vitest relates to the changed files in
 #                  src/, or the whole suite when the toolchain changed
 #   desktop        apps/desktop/: the sidecar as the Go areas, untagged; the
-#                  webview as web, src/ and lint/; and the host's whole suite
+#                  webview as web, src/, lint/ and vite/; and the host's whole suite
 #                  when its inputs changed, with cargo-llvm-cov
 #
 # A Go area runs the changed packages' tests, and -coverpkg names them alone,

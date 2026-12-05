@@ -44,6 +44,7 @@ use tracing::warn;
 
 use crate::error::Result;
 use crate::host_file::{self, ColorSchemePreference, HostFile};
+use crate::webview_log;
 use crate::window_state::{self, Frame, SavedFrame, Size};
 
 /// Label of the primary window (created at startup by `lib.rs`'s `setup`).
@@ -1113,6 +1114,10 @@ impl WindowManager {
             builder = builder.transparent(true);
         }
 
+        // Before the page loads, so a load the CSP refuses is recorded even
+        // when the bundle never starts.
+        builder = builder.initialization_script(webview_log::CSP_VIOLATION_SCRIPT);
+
         // One `host.json` read feeds both pre-paint paths below. A file with
         // no location degrades to defaults, never a failed build.
         let host_file = host_file::location(app)
@@ -1159,7 +1164,7 @@ mod tests {
     use crate::services::sidecar::SidecarService;
     use crate::testutil::{mock_app, monitor, window, OneMonitor, Scratch};
     use crate::window_state::{self, SavedFrame, Size};
-    use std::collections::HashSet;
+    use std::collections::{BTreeMap, HashSet};
     use std::sync::Arc;
     use std::thread;
     use tauri::test::MockRuntime;
@@ -1221,22 +1226,27 @@ mod tests {
         }
     }
 
-    #[test]
-    fn build_window_installs_the_navigation_policy() {
-        // Both callbacks are the containment for a page that tries to leave, and
-        // nothing else in the process reinstates them — an edit to the builder
-        // that drops one is silent at runtime, and the mock runtime never
-        // navigates or opens a popup to call them. So read the source, the way
-        // `config_declares_no_windows` reads the config.
+    /// The source of `build_window`: an edit to the builder that drops a call is
+    /// silent at runtime, and the mock runtime never navigates, opens a popup or
+    /// runs a script. So tests read the source, the way
+    /// `config_declares_no_windows` reads the config.
+    fn build_window_source() -> &'static str {
         let source = include_str!("window_manager.rs");
         let (_, after) = source
             .split_once("fn build_window")
             .expect("window_manager defines build_window");
-        // Stop at the test module, whose own assertions quote the strings below.
-        let build_window = after
+        // Stop at the test module, whose own assertions quote the same strings.
+        after
             .split_once("#[cfg(test)]")
             .expect("window_manager has a test module")
-            .0;
+            .0
+    }
+
+    #[test]
+    fn build_window_installs_the_navigation_policy() {
+        // Both callbacks are the containment for a page that tries to leave, and
+        // nothing else in the process reinstates them.
+        let build_window = build_window_source();
 
         assert!(
             build_window.contains(".on_navigation(is_app_origin)"),
@@ -1246,6 +1256,12 @@ mod tests {
             build_window.contains("refuse_new_window"),
             "build_window must refuse `window.open`"
         );
+    }
+
+    #[test]
+    fn build_window_injects_the_csp_violation_log() {
+        assert!(build_window_source()
+            .contains(".initialization_script(webview_log::CSP_VIOLATION_SCRIPT)"));
     }
 
     #[test]
@@ -1894,50 +1910,59 @@ mod tests {
     }
 
     #[test]
-    fn production_csp_admits_no_remote_code() {
+    fn production_csp_is_exactly_the_reviewed_policy() {
         // The CSP is the containment for a compromised page: the host forwards
         // whatever operation the webview sends, so script execution there carries
         // the whole cluster surface. See
-        // docs/adr/2026-09-03-no-graphql-operation-allowlist.md. It is pinned here
-        // because `build_window` creates every webview the policy governs.
+        // docs/adr/2026-09-03-no-graphql-operation-allowlist.md. The whole map is
+        // pinned, so any widening, or a directive dropped back to the fallback,
+        // fails here and is reviewed as a security change. Tauri adds a hash for
+        // index.html's inline script to `script-src`, and a nonce for its inline
+        // style to `style-src` alone, so no `style-src-elem` may shadow it.
         let config: serde_json::Value =
             serde_json::from_str(include_str!("../tauri.conf.json")).expect("valid config JSON");
-        let csp = &config["app"]["security"]["csp"];
+        let csp: BTreeMap<&str, &str> = config["app"]["security"]["csp"]
+            .as_object()
+            .expect("csp is a directive map")
+            .iter()
+            .map(|(directive, value)| {
+                let value = value
+                    .as_str()
+                    .unwrap_or_else(|| panic!("{directive} must be a string"));
+                (directive.as_str(), value)
+            })
+            .collect();
 
         assert_eq!(
-            csp["script-src"].as_str(),
-            Some("'self'"),
-            "script-src must admit the bundle alone — no remote origin, no 'unsafe-inline', no 'unsafe-eval'"
+            csp,
+            BTreeMap::from([
+                ("base-uri", "'none'"),
+                ("connect-src", "ipc: http://ipc.localhost"),
+                ("default-src", "'none'"),
+                ("font-src", "'self'"),
+                ("form-action", "'none'"),
+                ("frame-src", "'none'"),
+                ("img-src", "'self'"),
+                ("object-src", "'none'"),
+                ("require-trusted-types-for", "'script'"),
+                ("script-src", "'self'"),
+                ("style-src", "'self'"),
+                ("trusted-types", "'none'"),
+                ("worker-src", "'none'"),
+            ])
         );
-        assert_eq!(csp["default-src"].as_str(), Some("'self'"));
-        for directive in ["object-src", "base-uri", "frame-src", "form-action"] {
-            assert_eq!(
-                csp[directive].as_str(),
-                Some("'none'"),
-                "{directive} must admit nothing"
-            );
-        }
+    }
 
-        // Every directive, so a source added to one nobody thought to name above is
-        // still caught. Tauri's asset and IPC hosts are the only origins with a
-        // host part; everything else is a keyword or a scheme (`data:`, `ipc:`).
-        for (directive, value) in csp.as_object().expect("csp is a directive map") {
-            let value = value
-                .as_str()
-                .unwrap_or_else(|| panic!("{directive} must be a string"));
-            assert!(
-                !value.contains("unsafe-eval"),
-                "{directive} admits 'unsafe-eval'"
-            );
-            for source in value.split_whitespace() {
-                assert!(
-                    !source.contains("//")
-                        || source == "http://asset.localhost"
-                        || source == "http://ipc.localhost",
-                    "{directive} admits the remote origin {source}"
-                );
-            }
-        }
+    #[test]
+    fn every_webview_freezes_the_object_prototype() {
+        // Tauri's init script freezes `Object.prototype` before the page runs, so a
+        // polluted prototype cannot reach code that holds the cluster surface.
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).expect("valid config JSON");
+        assert_eq!(
+            config["app"]["security"]["freezePrototype"].as_bool(),
+            Some(true)
+        );
     }
 
     #[test]

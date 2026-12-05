@@ -23,5 +23,5 @@
     "noFallthroughCasesInSwitch": true,
     "noImplicitReturns": true
   },
-  "include": ["vite.config.ts", "codegen.ts", "graphql.config.ts", "index.test.ts", "lint/*.js", "lint/*.ts"]
+  "include": ["vite.config.ts", "codegen.ts", "graphql.config.ts", "index.test.ts", "lint/*.js", "lint/*.ts", "vite/*.ts"]
 }

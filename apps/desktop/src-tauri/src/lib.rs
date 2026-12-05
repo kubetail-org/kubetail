@@ -510,7 +510,7 @@ mod tests {
         let state = app.state::<AppState>();
         *state.webview_log.lock().unwrap() = Limiter::new(LimiterConfig {
             burst: 1,
-            error_reserve: 0,
+            crash_reserve: 0,
             ..LimiterConfig::DEFAULT
         });
         let record = |message: &str| WebviewRecord {
