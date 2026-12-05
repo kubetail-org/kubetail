@@ -48,10 +48,10 @@ jobs:
             echo "msi_version=0.0.0"
           } >> "$GITHUB_OUTPUT"
 
-  # On the release's runners, so the glibc the packages need is the one a
-  # release needs.
+  # On the release's runners, ubuntu-22.04, so the glibc the packages need is
+  # the one a release needs.
   build:
-    name: Build (linux, ${{ matrix.arch }})
+    name: Build · Packages (${{ matrix.arch }})
     needs: [plan]
     strategy:
       fail-fast: false
@@ -131,7 +131,7 @@ jobs:
   # A VM, not a container: kernel.apparmor_restrict_unprivileged_userns belongs
   # to the host's kernel. As release-desktop.yml's check-bundle-linux.
   sandbox:
-    name: Sandbox (${{ matrix.arch }})
+    name: Test · Sandbox (${{ matrix.arch }})
     needs: [build]
     strategy:
       fail-fast: false
@@ -174,7 +174,7 @@ jobs:
   # namespaces, and the container shares the runner's kernel and security
   # module. amd64 alone: lima-actions/setup installs only x86_64.
   sandbox-vm:
-    name: Sandbox (${{ matrix.distro }})
+    name: Test · Sandbox VM (${{ matrix.distro }})
     needs: [build]
     strategy:
       fail-fast: false
@@ -237,7 +237,7 @@ jobs:
           ssh lima-default bash check-linux-sandbox.sh "$MODULE" "$package"
 
   install:
-    name: Install (${{ matrix.distro }}, ${{ matrix.arch }})
+    name: Install and Check · Packages (${{ matrix.distro }}, ${{ matrix.arch }})
     needs: [build]
     strategy:
       fail-fast: false
@@ -291,7 +291,7 @@ jobs:
   # Both AUR packages, on the archlinux image, which is amd64 alone: the
   # aarch64 builds go untested.
   aur:
-    name: Install · AUR (archlinux:latest, amd64)
+    name: Install and Check · AUR
     needs: [build]
     runs-on: ubuntu-24.04
     steps:
@@ -346,9 +346,10 @@ jobs:
               bash apps/desktop/scripts/check-linux-package.sh "$package"
           done
 
-  # Both GURU packages, installed on each architecture their KEYWORDS name.
+  # Both GURU packages, installed in gentoo/stage3 on each architecture their
+  # KEYWORDS name.
   guru:
-    name: Install · GURU (gentoo/stage3, ${{ matrix.arch }})
+    name: Install and Check · GURU (${{ matrix.arch }})
     needs: [build]
     strategy:
       fail-fast: false
@@ -388,7 +389,7 @@ jobs:
   # VMs wait on build alone. -bin is left out: its bwrap and pasta are the
   # .deb's, which the other VMs run, and the two packages conflict.
   sandbox-archlinux:
-    name: Sandbox (archlinux)
+    name: Test · Sandbox AUR
     needs: [aur]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -432,7 +433,7 @@ jobs:
   # The COPR package, built from the vendored source as COPR builds it, on
   # each of its chroots' architectures.
   copr:
-    name: Install · COPR (fedora:latest, ${{ matrix.arch }})
+    name: Install and Check · COPR (${{ matrix.arch }})
     needs: [build]
     strategy:
       fail-fast: false
@@ -484,7 +485,7 @@ jobs:
   # openSUSE OBS builds it for. It installs the .rpm's files, so their lists
   # must be equal.
   obs:
-    name: Install · OBS (${{ matrix.image }}, ${{ matrix.arch }})
+    name: Install and Check · OBS (${{ matrix.image }}, ${{ matrix.arch }})
     needs: [build]
     strategy:
       fail-fast: false
@@ -541,7 +542,7 @@ jobs:
   # The PPA's package, built as Launchpad builds it, on noble alone: resolute
   # builds with the same Rust and a newer system.
   launchpad:
-    name: Install · Launchpad (ubuntu:24.04, ${{ matrix.arch }})
+    name: Install and Check · Launchpad (${{ matrix.arch }})
     needs: [build]
     strategy:
       fail-fast: false
@@ -595,7 +596,7 @@ jobs:
   # fails here, not in a farm after a release. As release-desktop.yml checks,
   # both architectures' archives must be byte-equal.
   vendored:
-    name: Vendored (${{ matrix.arch }})
+    name: Build · From vendored source (${{ matrix.arch }})
     needs: [plan, build]
     strategy:
       fail-fast: false
@@ -642,7 +643,7 @@ jobs:
   # The Portfile publish-desktop-macports.yml publishes, built from the Linux
   # build's archive, which is the same on every runner.
   macports:
-    name: Install · MacPorts (${{ matrix.arch }})
+    name: Install and Check · MacPorts (${{ matrix.arch }})
     needs: [plan, build]
     strategy:
       fail-fast: false
@@ -672,9 +673,9 @@ jobs:
 
   # The manifests publish-desktop-winget.yml proposes. SHA256SUMS checksums
   # empty stand-ins and nothing installs: winget-pkgs' own pipeline installs the
-  # release's signed MSIs.
+  # release's signed MSIs. On windows-2025.
   winget:
-    name: Validate · WinGet (windows-2025)
+    name: Validate · WinGet
     needs: [plan]
     runs-on: windows-2025
     steps:
@@ -706,7 +707,7 @@ jobs:
   # As release-desktop.yml builds the MSI, unsigned, named as the release
   # names it.
   build-windows:
-    name: Build (windows, ${{ matrix.arch }})
+    name: Build · MSI (${{ matrix.arch }})
     needs: [plan]
     strategy:
       fail-fast: false
@@ -809,7 +810,7 @@ jobs:
 
   # Each architecture's runner, so each branch of the install script runs.
   chocolatey:
-    name: Install · Chocolatey (${{ matrix.runner }}, ${{ matrix.arch }})
+    name: Install and Check · Chocolatey (${{ matrix.runner }}, ${{ matrix.arch }})
     needs: [chocolatey-package]
     strategy:
       fail-fast: false

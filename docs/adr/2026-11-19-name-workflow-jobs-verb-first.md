@@ -3,6 +3,7 @@ title: Name workflow jobs verb first
 date: 2026-11-19
 scope: repo
 status: Accepted
+amended_by: 2026-12-05-spell-out-a-jobs-matrix-values-in-its-name.md
 ---
 
 # Name workflow jobs verb first

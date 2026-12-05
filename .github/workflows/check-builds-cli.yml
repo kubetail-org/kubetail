@@ -37,7 +37,7 @@ jobs:
 
   # On the release's runner.
   vendored:
-    name: Vendored
+    name: Build · Vendored source
     needs: [plan]
     runs-on: ubuntu-24.04
     steps:
@@ -62,9 +62,9 @@ jobs:
           path: bin/cli-source/*
 
   # The COPR package, built from the vendored source with no network in
-  # Fedora, as COPR builds it.
+  # fedora:latest, as COPR builds it.
   copr:
-    name: Install · COPR (fedora:latest, ${{ matrix.arch }})
+    name: Install and Check · COPR (${{ matrix.arch }})
     needs: [plan, vendored]
     strategy:
       fail-fast: false
@@ -110,7 +110,7 @@ jobs:
   # The OBS package, built from the vendored source with no network on each
   # openSUSE OBS builds it for.
   obs:
-    name: Install · OBS (${{ matrix.image }}, ${{ matrix.arch }})
+    name: Install and Check · OBS (${{ matrix.image }}, ${{ matrix.arch }})
     needs: [plan, vendored]
     strategy:
       fail-fast: false
@@ -160,9 +160,10 @@ jobs:
             fi'
 
   # The GURU ebuild, built and installed from the archive on each architecture
-  # its KEYWORDS name. Portage builds Go and pkgcheck from source, so it is slow.
+  # its KEYWORDS name, in gentoo/stage3. Portage builds Go and pkgcheck from
+  # source, so it is slow.
   guru:
-    name: Install · GURU (gentoo/stage3, ${{ matrix.arch }})
+    name: Install and Check · GURU (${{ matrix.arch }})
     needs: [vendored]
     strategy:
       fail-fast: false
@@ -191,10 +192,10 @@ jobs:
       - name: Build and install the GURU package
         run: bash cli/scripts/check-guru-package.sh vendored-source/*.tar.gz
 
-  # The PPA's package, built as Launchpad builds it, on noble alone: the other
-  # series build with the same Go.
+  # The PPA's package, built as Launchpad builds it, on noble (ubuntu:24.04)
+  # alone: the other series build with the same Go.
   launchpad:
-    name: Install · Launchpad (ubuntu:24.04, ${{ matrix.arch }})
+    name: Install and Check · Launchpad (${{ matrix.arch }})
     needs: [plan, vendored]
     strategy:
       fail-fast: false
@@ -243,7 +244,7 @@ jobs:
   # this workflow does not build. On the archlinux image, which is amd64
   # alone, so the aarch64 build goes untested.
   aur:
-    name: Install · AUR (archlinux:latest, amd64)
+    name: Install and Check · AUR
     needs: [plan, vendored]
     runs-on: ubuntu-24.04
     steps:
@@ -280,9 +281,9 @@ jobs:
             kubetail --version | grep -F "$VERSION"'
 
   # Alpine's package, built from the vendored source with no network, as
-  # Alpine's builders build it.
+  # Alpine's builders build it, and installed on alpine:latest.
   alpine:
-    name: Install · Alpine (alpine:latest, ${{ matrix.arch }})
+    name: Install and Check · Alpine (${{ matrix.arch }})
     needs: [vendored]
     strategy:
       fail-fast: false
@@ -320,7 +321,7 @@ jobs:
   # kubetail-nix's flake, with default.nix rendered from its own template for
   # main's archive.
   nix:
-    name: Install · Nix (${{ matrix.system }})
+    name: Install and Check · Nix (${{ matrix.system }})
     needs: [plan, vendored]
     strategy:
       fail-fast: false
@@ -360,7 +361,7 @@ jobs:
   # The Portfile publish-cli-macports.yml publishes, built from a local ports
   # tree on its runner.
   macports:
-    name: Install · MacPorts
+    name: Install and Check · MacPorts
     needs: [plan, vendored]
     runs-on: macos-26
     timeout-minutes: 30
@@ -440,9 +441,9 @@ jobs:
           path: assets/*
 
   # Installs the plugin from the local manifest and tarball, which krew checks
-  # against the manifest's SHA-256.
+  # against the manifest's SHA-256. On ubuntu-24.04, amd64.
   krew:
-    name: Install · Krew (ubuntu-24.04, amd64)
+    name: Install and Check · Krew
     needs: [plan, binaries]
     runs-on: ubuntu-24.04
     env:
@@ -480,10 +481,10 @@ jobs:
         run: kubectl kubetail --version | grep -F -- "$VERSION"
 
   # Packs the snap on the host (--destructive-mode), whose release must be the
-  # snap's base, core22, so its build can download the tarball from a file://
-  # URL. Then installs it.
+  # snap's base, core22 (ubuntu-22.04), so its build can download the tarball
+  # from a file:// URL. Then installs it, on amd64.
   snap:
-    name: Install · Snap (ubuntu-22.04, amd64)
+    name: Install and Check · Snap
     needs: [plan, binaries]
     runs-on: ubuntu-22.04
     env:
@@ -561,9 +562,9 @@ jobs:
           path: manifests
 
   # Validates the published form, then installs from the local one, which
-  # needs an http URL: WinGet takes no file:// one.
+  # needs an http URL: WinGet takes no file:// one. On windows-2025, amd64.
   winget:
-    name: Install · WinGet (windows-2025, amd64)
+    name: Install and Check · WinGet
     needs: [plan, binaries, windows-manifests]
     runs-on: windows-2025
     env:
@@ -623,9 +624,10 @@ jobs:
           if (-not ($out -match [regex]::Escape($env:VERSION))) { throw "want version $env:VERSION" }
 
   # Packs the package and installs it from the local source. Its install
-  # script downloads the binary from the server and checks its SHA-256.
+  # script downloads the binary from the server and checks its SHA-256. On
+  # windows-2025, amd64.
   chocolatey:
-    name: Install · Chocolatey (windows-2025, amd64)
+    name: Install and Check · Chocolatey
     needs: [plan, binaries, windows-manifests]
     runs-on: windows-2025
     env:
