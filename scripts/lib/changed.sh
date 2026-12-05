@@ -150,9 +150,10 @@ go_scope() {
 }
 
 # desktop_host_reached: the change reaches the desktop host's Rust. The layout
-# fixture sits in the sidecar's module, and the host's tests read it.
+# fixture sits in the sidecar's module, and the host's tests read it; the host
+# embeds the webview's CSP violation log.
 desktop_host_reached() {
-  has_code '^apps/desktop/(src-tauri|proto)/|^apps/desktop/sidecar/internal/app/layout/testdata/'
+  has_code '^apps/desktop/(src-tauri|proto)/|^apps/desktop/sidecar/internal/app/layout/testdata/|^apps/desktop/src/lib/csp-violation-log[.]ts$'
 }
 
 # bats_scope: the bats files that cover the changed scripts: <path>.bats for

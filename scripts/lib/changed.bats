@@ -78,6 +78,16 @@ changed() {
   [ "$output" = "related --run --passWithNoTests lint/rule.js src/app.tsx vite/plugin.ts" ]
 }
 
+@test "desktop_host_reached holds for the script the host embeds" {
+  changed desktop_host_reached apps/desktop/src/lib/csp-violation-log.ts
+  [ "$status" -eq 0 ]
+}
+
+@test "desktop_host_reached fails for the webview's other files" {
+  changed desktop_host_reached apps/desktop/src/lib/csp-violation-log.test.ts apps/desktop/src/app.tsx
+  [ "$status" -ne 0 ]
+}
+
 @test "go_dirs lists a module's changed packages from its directory" {
   changed 'go_dirs apps/desktop/sidecar' apps/desktop/sidecar/internal/a/a.go apps/desktop/sidecar/internal/a/a_test.go \
     apps/desktop/sidecar/main.go cli/cmd/logs.go apps/desktop/sidecar/go.mod
