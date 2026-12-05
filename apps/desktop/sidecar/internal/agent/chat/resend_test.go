@@ -283,11 +283,11 @@ func checkDuringResend(t *testing.T, s *service, chatID ChatID, question Message
 
 // A resend refused for what it names stops none of the tasks it would have
 // deleted: the refusals send would make come before any stop.
-// A switch change on a chat that a resend holds is refused, so the switches
-// the resend checked before it stopped the tail's tasks are the ones its
-// transaction finds. Otherwise the flip would make the transaction refuse the
-// resend after it had stopped work it did not replace.
-func TestASwitchFlippedDuringAResendIsRefused(t *testing.T) {
+// Setting the sandbox or network switch of a chat that a resend holds is
+// refused, so the switches the resend checked before it stopped the tail's
+// tasks are the ones its transaction finds. Otherwise the flip would make the
+// transaction refuse the resend after it had stopped work it did not replace.
+func TestSettingASwitchDuringAResendIsRefused(t *testing.T) {
 	t.Parallel()
 
 	tt := newTaskTool()
@@ -319,9 +319,9 @@ func TestASwitchFlippedDuringAResendIsRefused(t *testing.T) {
 	awaitSettled(t, s, chatID, got.ID)
 }
 
-// A resend is refused while a switch of the chat is being written, before it
-// stops any task, and is accepted once the write has returned.
-func TestAResendDuringASwitchChangeStopsNoTask(t *testing.T) {
+// A resend is refused while the chat's sandbox or network switch is being set,
+// before it stops any task, and is accepted once the write has returned.
+func TestAResendWhileASwitchIsSetStopsNoTask(t *testing.T) {
 	t.Parallel()
 
 	tt := newTaskTool()

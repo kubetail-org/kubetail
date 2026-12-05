@@ -293,9 +293,10 @@ type service struct {
 	// turnsMu too. It takes no turn but the resend's own and starts no task, so
 	// nothing joins the tail the resend deletes once it has stopped what ran there.
 	rewinding map[ChatID]*rewindHold
-	// switching counts the switch changes of each chat in progress, under turnsMu
-	// too. A chat a resend holds takes none, and a resend takes no chat while one
-	// is written, so the switches the resend checks stay put until it lands.
+	// switching counts each chat's SetSandboxDisabled and SetNetworkEnabled calls
+	// in progress, under turnsMu too. A chat a resend holds takes none, and a
+	// resend takes no chat while one writes, so the switches the resend checks
+	// stay put until it lands.
 	switching map[ChatID]int
 	// pending is the waiter of each command put to the user, under turnsMu too.
 	pending map[ApprovalID]*waiter

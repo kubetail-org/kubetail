@@ -149,8 +149,8 @@ func (s *service) checkRoom(ctx context.Context, chatID ChatID, seq int64, targe
 
 // guardRewind marks the chat as being rewound and answers the hold, refusing a
 // chat whose turn is in flight, that another resend is rewinding or whose
-// switch is being written, in one critical section: no reservation can slip in
-// between.
+// sandbox or network switch is being set, in one critical section: no
+// reservation can slip in between.
 func (s *service) guardRewind(chatID ChatID) (*rewindHold, error) {
 	s.turnsMu.Lock()
 	defer s.turnsMu.Unlock()
@@ -176,8 +176,8 @@ func (s *service) releaseRewind(chatID ChatID, hold *rewindHold) {
 	}
 }
 
-// guardSwitch marks a switch change of the chat as in progress, refusing a chat
-// a resend holds, in one critical section. The resend checked the switches
+// guardSwitch marks the chat's sandbox or network switch as being set, refusing
+// a chat a resend holds, in one critical section. The resend checked the switches
 // before it stopped its tail's tasks, and a flip before its transaction would
 // make it refuse after stopping work it did not replace. An ordinary turn does
 // not refuse it.
