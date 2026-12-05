@@ -546,6 +546,19 @@ mod tests {
         assert!(updater.get("dangerousAcceptInvalidHostnames").is_none());
     }
 
+    /// An update's MSI replaces the installed one only under the same upgrade
+    /// code, and WinGet finds an install the updater moved on by it. It is the
+    /// code Tauri derived from the product name before it was pinned.
+    #[test]
+    fn the_msi_keeps_its_upgrade_code() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        assert_eq!(
+            config["bundle"]["windows"]["wix"]["upgradeCode"],
+            "48697836-5fe4-57f7-b31a-290a377947ca"
+        );
+    }
+
     #[test]
     fn the_user_agent_names_the_desktop_app_as_the_sidecar_does() {
         let platform = format!(

@@ -151,6 +151,7 @@ shell:
   - .github/ci-config/launchpad-desktop/**
   - .github/ci-config/macports-desktop/**
   - .github/ci-config/obs/kubetail-desktop/**
+  - .github/ci-config/winget-desktop/**
 yaml:
   - .github/**
   - .yamllint.yml

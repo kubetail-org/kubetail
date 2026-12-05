@@ -10,7 +10,8 @@ name: check-builds-desktop
 # Tumbleweed and installs it, builds the PPA's package as Launchpad does and
 # installs it on Ubuntu 24.04, and builds the app from its vendored source with no network, as
 # the build farms do. On macOS it builds and installs the MacPorts port from
-# that source, on arm64, on x86_64 and +universal.
+# that source, on arm64, on x86_64 and +universal. On Windows it validates the
+# WinGet manifests.
 
 # check-builds.yml calls this daily, holds the concurrency group and skips a
 # fork's scheduled run; a dispatch runs it alone.
@@ -631,6 +632,39 @@ jobs:
           VARIANTS: ${{ matrix.variants }}
         run: bash apps/desktop/scripts/check-macports-port.sh "$VERSION" "vendored-source/kubetail-desktop-$VERSION-vendored.tar.gz" "$VARIANTS"
 
+  # The manifests publish-desktop-winget.yml proposes. No MSI is built here,
+  # since only a release signs one, so SHA256SUMS checksums empty stand-ins and
+  # nothing installs: winget-pkgs' own pipeline installs the release's MSIs.
+  winget:
+    name: Validate · WinGet (windows-2025)
+    needs: [plan]
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/ci-config/winget-desktop
+            apps/desktop/scripts
+            apps/desktop/src-tauri/tauri.conf.json
+          sparse-checkout-cone-mode: false
+
+      - name: Render the manifests
+        shell: bash
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          mkdir stand-ins
+          touch "stand-ins/kubetail-desktop-$VERSION-windows-amd64.msi" "stand-ins/kubetail-desktop-$VERSION-windows-arm64.msi"
+          (cd stand-ins && sha256sum -- *.msi) > SHA256SUMS
+          bash apps/desktop/scripts/render-winget-manifest.sh "$VERSION" SHA256SUMS manifests
+
+      - name: Validate the manifests
+        shell: pwsh
+        run: |
+          winget validate --manifest manifests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
   summary:
     name: Report · Failures
     needs:
@@ -645,6 +679,7 @@ jobs:
       - launchpad
       - vendored
       - macports
+      - winget
     # A scheduled run is on main. failure() is true only when a job failed, so
     # a run that skipped whole files nothing.
     if: failure() && github.ref == 'refs/heads/main'

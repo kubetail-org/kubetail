@@ -27,6 +27,9 @@ sudo apt update && sudo apt install kubetail-desktop
 
 # Arch Linux (AUR)
 yay -S kubetail-desktop-bin   # or kubetail-desktop, built from source
+
+# Windows (WinGet), the release's MSI, which also updates in the app
+winget install Kubetail.KubetailDesktop
 ```
 
 ## Requirements
