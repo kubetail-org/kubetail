@@ -121,6 +121,13 @@ impl Source {
             Self::Graphql | Self::Subscription | Self::Network | Self::Unknown => Severity::Warn,
         }
     }
+
+    /// Whether a record may draw the limiter's crash reserve. `csp` may not:
+    /// a page with images from many refused origins makes a distinct
+    /// signature per origin, and would spend the reserve a crash needs.
+    fn draws_crash_reserve(self) -> bool {
+        matches!(self, Self::Render | Self::Auth)
+    }
 }
 
 /// Source plus the first line of the message: the key repeats are suppressed by.
@@ -251,12 +258,12 @@ pub struct LimiterConfig {
     pub byte_burst: usize,
     /// Bytes regained per second.
     pub byte_refill_per_sec: f64,
-    /// Records of the burst only `error` severity may draw on.
-    pub error_reserve: u32,
-    /// Bytes of the burst only `error` severity may draw on — without it,
-    /// large warns drain the bytes and the record reserve holds slots a
+    /// Records of the burst only `render` and `auth` may draw on.
+    pub crash_reserve: u32,
+    /// Bytes of the burst only `render` and `auth` may draw on — without it,
+    /// large records drain the bytes and the record reserve holds slots a
     /// crash record cannot pay for.
-    pub error_byte_reserve: usize,
+    pub crash_byte_reserve: usize,
     /// How long a signature is suppressed after it is written.
     pub signature_window: Duration,
     /// Signatures remembered per webview; the least-recently-seen is evicted.
@@ -269,8 +276,8 @@ impl LimiterConfig {
         refill_per_sec: 1.0,
         byte_burst: 256 * 1024,
         byte_refill_per_sec: 8.0 * 1024.0,
-        error_reserve: 10,
-        error_byte_reserve: 64 * 1024,
+        crash_reserve: 10,
+        crash_byte_reserve: 64 * 1024,
         signature_window: Duration::from_secs(60),
         max_signatures: 64,
     };
@@ -385,13 +392,13 @@ impl Limiter {
             }
         }
 
-        // `warn` may not draw the reserves down; `error` may.
-        let (token_floor, byte_floor) = match record.source.severity() {
-            Severity::Error => (0.0, 0.0),
-            Severity::Warn => (
-                f64::from(config.error_reserve),
-                config.error_byte_reserve as f64,
-            ),
+        let (token_floor, byte_floor) = if record.source.draws_crash_reserve() {
+            (0.0, 0.0)
+        } else {
+            (
+                f64::from(config.crash_reserve),
+                config.crash_byte_reserve as f64,
+            )
         };
         let cost = record.bytes() as f64;
         if bucket.tokens - 1.0 < token_floor || bucket.bytes - cost < byte_floor {
@@ -646,8 +653,8 @@ mod tests {
             refill_per_sec: 1.0,
             byte_burst: 64 * 1024,
             byte_refill_per_sec: 64.0 * 1024.0,
-            error_reserve: 2,
-            error_byte_reserve: 0,
+            crash_reserve: 2,
+            crash_byte_reserve: 0,
             signature_window: Duration::from_secs(10),
             max_signatures: 3,
         }
@@ -690,7 +697,7 @@ mod tests {
     }
 
     #[test]
-    fn a_warn_storm_leaves_the_error_reserve() {
+    fn a_warn_storm_leaves_the_crash_reserve() {
         let mut limiter = Limiter::new(config());
         let t0 = Instant::now();
         for n in 0..20 {
@@ -715,7 +722,7 @@ mod tests {
         let mut limiter = Limiter::new(LimiterConfig {
             burst: 10,
             byte_burst: 5000,
-            error_byte_reserve: 2500,
+            crash_byte_reserve: 2500,
             ..config()
         });
         let t0 = Instant::now();
@@ -732,6 +739,29 @@ mod tests {
                 &normalize(record("render", &format!("crash {big}"))),
                 t0
             ),
+            Verdict::Accept { .. }
+        ));
+    }
+
+    /// A CSP report is written at `error` but is no crash: distinct blocked
+    /// origins make distinct signatures, and none may spend the reserve.
+    #[test]
+    fn a_csp_burst_leaves_the_crash_reserve() {
+        let mut limiter = Limiter::new(config());
+        let t0 = Instant::now();
+        for n in 0..20 {
+            let csp = normalize(record(
+                "csp",
+                &format!("CSP refused img-src: https://{n}.example"),
+            ));
+            limiter.admit("main", &csp, t0);
+        }
+        assert!(matches!(
+            limiter.admit("main", &error_record(0), t0),
+            Verdict::Accept { .. }
+        ));
+        assert!(matches!(
+            limiter.admit("main", &normalize(record("auth", "expired")), t0),
             Verdict::Accept { .. }
         ));
     }
@@ -809,7 +839,7 @@ mod tests {
     fn past_the_ceiling_the_least_recently_seen_signature_is_evicted() {
         let mut limiter = Limiter::new(LimiterConfig {
             burst: 100,
-            error_reserve: 0,
+            crash_reserve: 0,
             ..config()
         });
         let t0 = Instant::now();
@@ -921,7 +951,7 @@ mod tests {
     fn the_command_body_writes_a_summary_before_the_record_that_follows_drops() {
         let limiter = Mutex::new(Limiter::new(LimiterConfig {
             burst: 1,
-            error_reserve: 0,
+            crash_reserve: 0,
             ..config()
         }));
         let out = captured(|| {
@@ -947,7 +977,7 @@ mod tests {
     fn destroyed_reports_what_the_webview_withheld() {
         let limiter = Mutex::new(Limiter::new(LimiterConfig {
             burst: 1,
-            error_reserve: 0,
+            crash_reserve: 0,
             ..config()
         }));
         let out = captured(|| {
@@ -992,7 +1022,7 @@ mod tests {
     fn the_command_body_summarizes_what_was_swept_and_what_was_dropped() {
         let limiter = Mutex::new(Limiter::new(LimiterConfig {
             burst: 1,
-            error_reserve: 0,
+            crash_reserve: 0,
             ..config()
         }));
         let t0 = Instant::now();
