@@ -220,12 +220,8 @@ func TestASignInTimesOut(t *testing.T) {
 
 // An issuer that cannot be reached fails the attempt before any browser opens.
 func TestAnUnreachableIssuerIsUnavailable(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	addr := ln.Addr().String()
-	require.NoError(t, ln.Close())
 	browser := &parked{}
-	s := newService(t, Config{Provider: testProvider("http://" + addr), DB: appdbtest.Open(t), Keyring: newFakeKeyring()},
+	s := newService(t, Config{Provider: testProvider("http://" + testutil.RefusedAddr), DB: appdbtest.Open(t), Keyring: newFakeKeyring()},
 		withBrowser(browser.open))
 
 	require.NoError(t, s.Connect(t.Context(), false))

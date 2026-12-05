@@ -24,7 +24,6 @@ import (
 	"go/token"
 	"io"
 	"io/fs"
-	"net"
 	"net/http"
 	"net/url"
 	"path"
@@ -554,15 +553,10 @@ func TestEveryDialectRendersAFailureWithoutTheBody(t *testing.T) {
 	})
 }
 
-// A port nothing listens on got no response at all.
+// An address no dial reaches got no response at all.
 func TestEveryDialectRendersAFailureWithNoResponse(t *testing.T) {
 	eachWire(t, func(t *testing.T, w wire) {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		require.NoError(t, err)
-		addr := ln.Addr().String()
-		require.NoError(t, ln.Close())
-
-		_, err = w.stream(t.Context(), w.req(w.at("http://"+addr)), testutil.Timeout, wallClock, func(Chunk) {})
+		_, err := w.stream(t.Context(), w.req(w.at("http://"+testutil.RefusedAddr)), testutil.Timeout, wallClock, func(Chunk) {})
 
 		var llmErr *Error
 		require.ErrorAs(t, err, &llmErr)
@@ -1177,12 +1171,7 @@ func TestEveryDialectFollowsNoRedirect(t *testing.T) {
 // one is.
 func TestEveryDialectRendersASignedFailureWithNoResponse(t *testing.T) {
 	eachWire(t, func(t *testing.T, w wire) {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		require.NoError(t, err)
-		addr := ln.Addr().String()
-		require.NoError(t, ln.Close())
-
-		_, err = w.stream(t.Context(), w.req(signedBy(w.at("http://"+addr), &fakeSigner{token: "t"})), testutil.Timeout, wallClock, func(Chunk) {})
+		_, err := w.stream(t.Context(), w.req(signedBy(w.at("http://"+testutil.RefusedAddr), &fakeSigner{token: "t"})), testutil.Timeout, wallClock, func(Chunk) {})
 
 		var llmErr *Error
 		require.ErrorAs(t, err, &llmErr)

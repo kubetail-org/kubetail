@@ -178,13 +178,8 @@ func TestBytesCountRawBytesOnTheSocket(t *testing.T) {
 
 func TestBytesPassADialFailureThrough(t *testing.T) {
 	t.Parallel()
-	// A port that was listening a moment ago and is not now.
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	require.NoError(t, ln.Close())
-
 	var counts byteCounts
-	c, err := newCountingDialer(&counts)(context.Background(), "tcp", ln.Addr().String())
+	c, err := newCountingDialer(&counts)(context.Background(), "tcp", testutil.RefusedAddr)
 
 	assert.Nil(t, c)
 	assert.Error(t, err)
