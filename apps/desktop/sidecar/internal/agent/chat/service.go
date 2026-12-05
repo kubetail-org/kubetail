@@ -293,6 +293,10 @@ type service struct {
 	// turnsMu too. It takes no turn but the resend's own and starts no task, so
 	// nothing joins the tail the resend deletes once it has stopped what ran there.
 	rewinding map[ChatID]*rewindHold
+	// switching counts the switch changes of each chat in progress, under turnsMu
+	// too. A chat a resend holds takes none, and a resend takes no chat while one
+	// is written, so the switches the resend checks stay put until it lands.
+	switching map[ChatID]int
 	// pending is the waiter of each command put to the user, under turnsMu too.
 	pending map[ApprovalID]*waiter
 	// ruleWrite writes the rule a Chat or Always answer adds: writeRule, or a
@@ -383,6 +387,7 @@ func newService(db *appdb.DB, chatsDir, monitorDir string, llmSvc *llm.Service, 
 		turns:              map[ChatID]*turn{},
 		deleting:           map[ChatID]int{},
 		rewinding:          map[ChatID]*rewindHold{},
+		switching:          map[ChatID]int{},
 		pending:            map[ApprovalID]*waiter{},
 		tasks:              map[ChatID]map[TaskID]*task{},
 		monitors:           map[apimeta.ClusterID]*monitor{},
@@ -900,10 +905,15 @@ func (s *service) Rename(ctx context.Context, chatID ChatID, title string) (Chat
 }
 
 // SetSandboxDisabled writes the chat's switch and returns the record it committed.
+// A chat a resend holds is refused with ErrTurnInFlight.
 func (s *service) SetSandboxDisabled(ctx context.Context, chatID ChatID, disabled bool) (Chat, error) {
 	if !s.sandboxState.Available {
 		return Chat{}, ErrBadRequest
 	}
+	if err := s.guardSwitch(chatID); err != nil {
+		return Chat{}, err
+	}
+	defer s.releaseSwitch(chatID)
 	var switched Chat
 	err := s.store.InTx(ctx, func(st stmts) error {
 		c, ok, err := setSandboxDisabled(ctx, st, chatID, disabled)
@@ -926,11 +936,16 @@ func (s *service) SetSandboxDisabled(ctx context.Context, chatID ChatID, disable
 // SetNetworkEnabled writes the chat's network switch and returns the record it
 // committed. Where network is unavailable nothing turns it on, and neither does
 // a chat outside the sandbox, so the switch is on only where it applies and a
-// chat back in the sandbox starts without it; turning it off is always accepted.
+// chat back in the sandbox starts without it; turning it off is accepted unless
+// a resend holds the chat, which refuses either with ErrTurnInFlight.
 func (s *service) SetNetworkEnabled(ctx context.Context, chatID ChatID, enabled bool) (Chat, error) {
 	if enabled && !s.sandboxState.NetworkAvailable {
 		return Chat{}, ErrBadRequest
 	}
+	if err := s.guardSwitch(chatID); err != nil {
+		return Chat{}, err
+	}
+	defer s.releaseSwitch(chatID)
 	var switched Chat
 	err := s.store.InTx(ctx, func(st stmts) error {
 		if enabled {

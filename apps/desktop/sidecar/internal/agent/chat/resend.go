@@ -148,15 +148,16 @@ func (s *service) checkRoom(ctx context.Context, chatID ChatID, seq int64, targe
 }
 
 // guardRewind marks the chat as being rewound and answers the hold, refusing a
-// chat whose turn is in flight or that another resend is rewinding, in one
-// critical section: no reservation can slip in between.
+// chat whose turn is in flight, that another resend is rewinding or whose
+// switch is being written, in one critical section: no reservation can slip in
+// between.
 func (s *service) guardRewind(chatID ChatID) (*rewindHold, error) {
 	s.turnsMu.Lock()
 	defer s.turnsMu.Unlock()
 	if s.deleting[chatID] > 0 {
 		return nil, ErrChatGone
 	}
-	if s.turns[chatID] != nil || s.rewinding[chatID] != nil {
+	if s.turns[chatID] != nil || s.rewinding[chatID] != nil || s.switching[chatID] > 0 {
 		return nil, ErrTurnInFlight
 	}
 	hold := &rewindHold{}
@@ -172,6 +173,30 @@ func (s *service) releaseRewind(chatID ChatID, hold *rewindHold) {
 	defer s.turnsMu.Unlock()
 	if s.rewinding[chatID] == hold {
 		delete(s.rewinding, chatID)
+	}
+}
+
+// guardSwitch marks a switch change of the chat as in progress, refusing a chat
+// a resend holds, in one critical section. The resend checked the switches
+// before it stopped its tail's tasks, and a flip before its transaction would
+// make it refuse after stopping work it did not replace. An ordinary turn does
+// not refuse it.
+func (s *service) guardSwitch(chatID ChatID) error {
+	s.turnsMu.Lock()
+	defer s.turnsMu.Unlock()
+	if s.rewinding[chatID] != nil {
+		return ErrTurnInFlight
+	}
+	s.switching[chatID]++
+	return nil
+}
+
+// releaseSwitch lifts the mark once the switch's write has returned.
+func (s *service) releaseSwitch(chatID ChatID) {
+	s.turnsMu.Lock()
+	defer s.turnsMu.Unlock()
+	if s.switching[chatID]--; s.switching[chatID] == 0 {
+		delete(s.switching, chatID)
 	}
 }
 

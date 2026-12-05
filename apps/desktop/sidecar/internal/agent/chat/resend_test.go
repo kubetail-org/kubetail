@@ -26,6 +26,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 )
 
@@ -282,6 +283,66 @@ func checkDuringResend(t *testing.T, s *service, chatID ChatID, question Message
 
 // A resend refused for what it names stops none of the tasks it would have
 // deleted: the refusals send would make come before any stop.
+// A switch change on a chat that a resend holds is refused, so the switches
+// the resend checked before it stopped the tail's tasks are the ones its
+// transaction finds. Otherwise the flip would make the transaction refuse the
+// resend after it had stopped work it did not replace.
+func TestASwitchFlippedDuringAResendIsRefused(t *testing.T) {
+	t.Parallel()
+
+	tt := newTaskTool()
+	s := startServiceWithTool(t, tt)
+	s.sandboxState = sandbox.State{Available: true, NetworkAvailable: true}
+	first, ft := startTaskTurn(t, s, tt, nil, "1")
+	chatID := first.ChatID
+	question := transcriptOf(t, s, chatID)[0]
+	var during sync.Once
+	s.finishWrite = func(ctx context.Context, id TaskID, end taskEnd) error {
+		during.Do(func() {
+			_, err := s.SetNetworkEnabled(t.Context(), chatID, true)
+			assert.ErrorIs(t, err, ErrTurnInFlight, "a network switch during the resend")
+			_, err = s.SetSandboxDisabled(t.Context(), chatID, true)
+			assert.ErrorIs(t, err, ErrTurnInFlight, "a sandbox switch during the resend")
+		})
+		return s.finishRow(ctx, id, end)
+	}
+
+	got := resend(t, s, chatID, question.ID, "2", "never mind")
+
+	assert.Equal(t, []bool{true}, ft.stopsSeen())
+	c, ok, err := getChat(t.Context(), s.store.Stmts(), chatID)
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.False(t, c.SandboxDisabled, "the chat's row is unchanged")
+	assert.False(t, c.NetworkEnabled, "the chat's row is unchanged")
+	assert.Equal(t, "never mind", textOfQuestion(t, transcriptOf(t, s, chatID)[0]), "the resend saves its question")
+	awaitSettled(t, s, chatID, got.ID)
+}
+
+// A resend is refused while a switch of the chat is being written, before it
+// stops any task, and is accepted once the write has returned.
+func TestAResendDuringASwitchChangeStopsNoTask(t *testing.T) {
+	t.Parallel()
+
+	tt := newTaskTool()
+	s := startServiceWithTool(t, tt)
+	first, ft := startTaskTurn(t, s, tt, nil, "1")
+	chatID := first.ChatID
+	question := transcriptOf(t, s, chatID)[0]
+	require.NoError(t, s.guardSwitch(chatID))
+
+	_, err := s.Resend(t.Context(), chatID, question.ID, SendSwitches{}, "fake", "fake", "high", reqID("2"), "never mind")
+
+	assert.ErrorIs(t, err, ErrTurnInFlight)
+	assert.Empty(t, ft.stopsSeen(), "the task is still running")
+	assert.Equal(t, "running", taskRows(t, s.db)[0].status)
+
+	s.releaseSwitch(chatID)
+	got := resend(t, s, chatID, question.ID, "3", "never mind")
+	assert.Equal(t, []bool{true}, ft.stopsSeen())
+	awaitSettled(t, s, chatID, got.ID)
+}
+
 func TestARefusedResendStopsNoTask(t *testing.T) {
 	t.Parallel()
 
