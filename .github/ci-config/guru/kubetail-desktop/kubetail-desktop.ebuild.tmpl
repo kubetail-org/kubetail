@@ -1,0 +1,103 @@
+# Copyright 2026 Gentoo Authors
+# Distributed under the terms of the GNU General Public License v2
+
+EAPI=8
+
+# The Rust the archive's src-tauri/rust-toolchain.toml pins.
+RUST_MIN_VER="${RUST_VERSION}"
+
+inherit cargo go-env xdg
+
+DESCRIPTION="Desktop app for Kubetail, a real-time logging dashboard for Kubernetes"
+
+HOMEPAGE="https://github.com/kubetail-org/kubetail"
+
+# Every Go module and crate the build needs, and the webview prebuilt from
+# apps/desktop/src/, so the build needs no network and no Node.
+SRC_URI="https://github.com/kubetail-org/kubetail/releases/download/desktop%2Fv${PV}/${P}-vendored.tar.gz"
+
+S="${WORKDIR}/${P}/apps/desktop"
+
+# The archive's crates, in place of the registry cargo.eclass would unpack.
+ECARGO_VENDOR="${S}/src-tauri/vendor"
+
+LICENSE="Apache-2.0 BSD GPL-2+ LGPL-2+"
+# The crates' and Go modules' licenses
+LICENSE+="
+	Apache-2.0-with-LLVM-exceptions CDLA-Permissive-2.0 ISC MIT MPL-2.0
+	Unicode-3.0 ZLIB public-domain
+"
+
+SLOT="0"
+
+KEYWORDS="~amd64 ~arm64"
+
+# A library linked by kubetail-desktop, bwrap or pasta, and the tray's
+# libayatana-appindicator, which the app loads at run time.
+DEPEND="
+	dev-libs/glib:2
+	dev-libs/libayatana-appindicator
+	net-libs/libsoup:3.0
+	net-libs/webkit-gtk:4.1
+	sys-apps/dbus
+	sys-libs/libcap
+	x11-libs/cairo
+	x11-libs/gdk-pixbuf:2
+	x11-libs/gtk+:3
+"
+RDEPEND="
+	${DEPEND}
+	!dev-util/kubetail-desktop-bin
+"
+# The Go the archive's sidecar/go.mod names.
+BDEPEND="
+	>=dev-lang/go-${GO_VERSION}
+	dev-build/meson
+	virtual/pkgconfig
+"
+
+# The sidecar is static Go, linked without LDFLAGS and stripped by its build.
+QA_FLAGS_IGNORED="usr/bin/kubetail-sidecar"
+QA_PRESTRIPPED="usr/bin/kubetail-sidecar"
+
+# VENDORED.md's commands.
+src_compile() {
+	go-env_set_compile_environment
+	GOTOOLCHAIN=local go run scripts/build-sidecar.go || die
+	bash scripts/build-bwrap.sh || die
+	bash scripts/build-pasta.sh || die
+
+	pushd src-tauri >/dev/null || die
+	cargo_src_compile --frozen --features tauri/custom-protocol
+	popd >/dev/null || die
+}
+
+# The files and paths of the release's .deb, without its AppArmor profiles:
+# Gentoo restricts no unprivileged user namespaces.
+src_install() {
+	dobin "src-tauri/$(cargo_target_dir)/kubetail-desktop"
+	newbin src-tauri/binaries/kubetail-sidecar-* kubetail-sidecar
+
+	exeinto /usr/lib/kubetail-desktop
+	doexe src-tauri/linux/bwrap src-tauri/linux/pasta
+
+	cat >"${T}/kubetail-desktop.desktop" <<-EOF || die
+	[Desktop Entry]
+	Categories=
+	Comment=Kubetail desktop app
+	Exec=kubetail-desktop
+	StartupWMClass=kubetail-desktop
+	Icon=kubetail-desktop
+	Name=Kubetail
+	Terminal=false
+	Type=Application
+	EOF
+	domenu "${T}/kubetail-desktop.desktop"
+
+	newicon -s 32 src-tauri/icons/32x32.png kubetail-desktop.png
+	newicon -s 128 src-tauri/icons/128x128.png kubetail-desktop.png
+	insinto /usr/share/icons/hicolor/256x256@2/apps
+	newins src-tauri/icons/128x128@2x.png kubetail-desktop.png
+
+	dodoc licenses/THIRD_PARTY_NOTICES.md licenses/bubblewrap-LICENSE licenses/passt-LICENSE-*
+}
