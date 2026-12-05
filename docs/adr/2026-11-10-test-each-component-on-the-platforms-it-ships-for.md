@@ -23,7 +23,7 @@ The hand-written Go code has no `_windows.go`, `_darwin.go` or per-arch files. I
 
 ## Decision
 
-The matrix below is what CI checks. **PR** is every pull request that touches the component's paths. **main** is every push to `main`. **nightly** is `stress.yml`. **weekly** is `riscv64.yml`. **—** means the check does not exist for that platform. **none** is a gap accepted for the reason listed after the table.
+The matrix below is what CI checks. **PR** is every pull request that touches the component's paths. **main** is every push to `main`. **nightly** is `stress.yml`. **weekly** is `riscv64.yml`. **daily** is `check-builds.yml` and `check-channels.yml`. **—** means the check does not exist for that platform. **none** is a gap accepted for the reason listed after the table.
 
 **CLI binary**
 
@@ -43,14 +43,14 @@ The matrix below is what CI checks. **PR** is every pull request that touches th
 
 **Images**
 
-| Image | Build and start, amd64 | Build and start, arm64 | Run in a cluster |
-| --- | --- | --- | --- |
-| dashboard, cluster-api, cluster-agent: `final` | PR | main | amd64 on PR, arm64 on main |
-| dashboard, cluster-api, cluster-agent: `final-alpine` | PR if a Dockerfile changed, else main | main | — |
-| cli: `final` | PR | main | — |
-| cli: `final-alpine` | PR if a Dockerfile changed, else main | main | — |
+| Image | Build and start, amd64 | Build and start, arm64 | Published image | Run in a cluster |
+| --- | --- | --- | --- | --- |
+| dashboard, cluster-api, cluster-agent: `final` | PR | main | daily | amd64 on PR, arm64 on main |
+| dashboard, cluster-api, cluster-agent: `final-alpine` | PR if a Dockerfile changed, else main | main | daily | — |
+| cli: `final` | PR | main | daily | — |
+| cli: `final-alpine` | PR if a Dockerfile changed, else main | main | daily | — |
 
-`Docker · Build` starts each image it builds once, with `--version` for the cli and `--help` for the others, which exit after start-up. That checks the binary and, for the agent, the glibc libraries each final stage copies onto its base. The cli image is not a server, and a `final-alpine` image runs the same binary as its `final` image, so neither runs in a cluster. `riscv64.yml` also builds and starts the cluster-api image for riscv64 weekly, a platform no release ships. The Go servers' unit and race tests run as their linux rows above. `Rust · Build and Test` builds and tests the cluster agent on linux/amd64 and linux/arm64 on every PR. E2E runs on Kubernetes 1.21 and the latest on amd64, and on the latest on arm64.
+`Docker · Build` starts each image it builds once, with `--version` for the cli and `--help` for the others, which exit after start-up. That checks the binary and, for the agent, the glibc libraries each final stage copies onto its base. `check-builds.yml` builds both targets of each image on amd64 and arm64 from `main` with no cache, and starts each, as `release-docker.yml` builds them but without pushing. `check-channels.yml` checks each image's latest final release and its `-alpine` tag: Docker Hub and GHCR name one index holding amd64 and arm64, it pulls and starts on both arches, and its signature and attestation verify. The cli image is not a server, and a `final-alpine` image runs the same binary as its `final` image, so neither runs in a cluster. `riscv64.yml` also builds and starts the cluster-api image for riscv64 weekly, a platform no release ships. The Go servers' unit and race tests run as their linux rows above. `Rust · Build and Test` builds and tests the cluster agent on linux/amd64 and linux/arm64 on every PR. E2E runs on Kubernetes 1.21 and the latest on amd64, and on the latest on arm64.
 
 **UI**: `TypeScript · Test` and `TypeScript · Build` run on `ubuntu-24.04` on every PR. `Docker · Build` builds the UI again inside the cli and dashboard images, on amd64 on a PR and on arm64 on `main`.
 

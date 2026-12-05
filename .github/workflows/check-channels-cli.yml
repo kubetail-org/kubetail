@@ -1,8 +1,8 @@
 name: check-channels-cli
 
 # Whether each published channel of the CLI (AUR, krew, Homebrew, COPR,
-# Launchpad, …) still installs and runs: what already shipped, not what main
-# would ship.
+# Launchpad, the kubetail-cli image, …) still installs and runs: what already
+# shipped, not what main would ship.
 
 # check-channels.yml calls this daily and holds the concurrency group; a
 # dispatch runs it alone.
@@ -897,6 +897,48 @@ jobs:
           path: ${{ runner.temp }}/results/*.txt
           retention-days: 1
 
+  # The kubetail-cli image at its latest final, from Docker Hub and GHCR.
+  docker:
+    name: Install and Check · Docker (${{ matrix.arch }})
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - amd64
+          - arm64
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      TRIPLET: docker_linux_${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+          sparse-checkout-cone-mode: false
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Check the image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/results"
+          bash scripts/check-docker-image.sh cli > "$RUNNER_TEMP/results/$TRIPLET.txt"
+
+      - name: Upload result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: version-cli-${{ env.TRIPLET }}
+          path: ${{ runner.temp }}/results/*.txt
+          retention-days: 1
+
   # kubetail-nix's release.yml releases each CLI final within the hour, on a
   # schedule GitHub pauses after 60 days without activity there. A flake that
   # trails a final released more than two hours ago means that run is paused
@@ -933,6 +975,7 @@ jobs:
     name: Report · Failures
     needs:
       - plan
+      - docker
       - install-sh
       - linux
       - linux-apk

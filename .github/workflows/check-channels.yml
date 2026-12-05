@@ -25,6 +25,14 @@ jobs:
     permissions:
       contents: read
 
+  # Its Report · Failures files an issue (issues: write).
+  cluster:
+    name: cluster
+    uses: ./.github/workflows/check-channels-cluster.yml
+    permissions:
+      contents: read
+      issues: write
+
   desktop:
     name: desktop
     uses: ./.github/workflows/check-channels-desktop.yml

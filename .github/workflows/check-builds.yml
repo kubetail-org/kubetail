@@ -39,6 +39,14 @@ jobs:
       contents: read
       issues: write
 
+  cluster:
+    name: cluster
+    needs: plan
+    uses: ./.github/workflows/check-builds-cluster.yml
+    permissions:
+      contents: read
+      issues: write
+
   desktop:
     name: desktop
     needs: plan

@@ -10,7 +10,8 @@ name: check-builds-cli
 # macOS. From the archive it also builds the
 # release's binaries, unsigned, and from those renders and checks the
 # manifests of the channels that repackage them: krew, Snap, WinGet and
-# Chocolatey.
+# Chocolatey. Apart, it builds the kubetail-cli image on amd64 and arm64 as
+# release-docker.yml does, and starts it.
 
 # check-builds.yml calls this daily, holds the concurrency group and skips a
 # fork's scheduled run; a dispatch runs it alone.
@@ -666,6 +667,37 @@ jobs:
           Write-Output $out
           if (-not ($out -match [regex]::Escape($env:VERSION))) { throw "want version $env:VERSION" }
 
+  # The kubetail-cli image, as release-docker.yml builds it on each arch's
+  # runner, from main's files and with no cache.
+  docker:
+    name: Build · Docker (${{ matrix.arch }})
+    needs: [plan]
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - amd64
+          - arm64
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build and start the image
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: bash scripts/build-docker-image.sh cli
+
   summary:
     name: Report · Failures
     needs:
@@ -684,6 +716,7 @@ jobs:
       - windows-manifests
       - winget
       - chocolatey
+      - docker
     # A scheduled run is on main. failure() is true only when a job failed, so
     # a run that skipped whole files nothing.
     if: failure() && github.ref == 'refs/heads/main'
