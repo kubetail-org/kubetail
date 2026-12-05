@@ -284,6 +284,12 @@ html.frameless.frame-maximized [data-slot='dialog-overlay'] {
   scrollbar-width: none;
 }
 
+/* Base UI's rule for a select list scrolled by its arrows and a scroll area's viewport. Base UI
+   renders it as a <style> element, which the root route turns off: the CSP refuses one. */
+.base-ui-disable-scrollbar {
+  @apply no-scrollbar;
+}
+
 /* Muted text with a band of foreground in it, swept by `animate-shimmer`. Reduced motion
    leaves the band still, so the text stays readable. */
 @utility text-shimmer {

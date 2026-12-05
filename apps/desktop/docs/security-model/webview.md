@@ -27,7 +27,7 @@ This page covers what keeps hostile code and markup out of the webview, and what
 | WEB-17 | A Linux notification's body reaches the notification server with `&`, `<` and `>` escaped, so a label draws no link and no bold text on a server that reads markup. | **Enforced** | — |
 | WEB-18 | An OS notification's press hands a page a notification's id and nothing else, and only the page of the window it surfaced takes it: `os_notification_press_take` reads the caller's label off its `Webview`. | **Enforced** | — |
 | WEB-19 | A load the CSP refuses is recorded in the webview log, at `error`, by its directive and the blocked source's origin or scheme. No page content goes with it. The host injects the listener before the page loads, so a load refused before the bundle starts is recorded too. | **Enforced** | A page that runs script can replace the IPC the record is sent through. |
-| WEB-20 | The production CSP admits no inline style: a `style` attribute in markup or set by `setAttribute` is refused. React's `style` props, the log viewer's colours among them, are applied through the CSSOM, which the CSP does not govern. | **Enforced** | — |
+| WEB-20 | The production CSP admits no inline style: a `style` attribute in markup or set by `setAttribute` is refused, and so is a `<style>` element the page adds. React's `style` props, the log viewer's colours among them, are applied through the CSSOM, which the CSP does not govern. | **Enforced** | — |
 | WEB-21 | The engine refuses a string at an HTML or script sink: the production CSP requires Trusted Types and admits no policy. | **Enforced** | — |
 | WEB-22 | An engine without Trusted Types runs the app without them. | **By decision** | There, an HTML sink is held by the lint rules alone (WEB-4). |
 | WEB-23 | `Object.prototype` is frozen in every webview before the page runs, so prototype pollution cannot reach code holding the cluster surface. | **Enforced** | Other built-in prototypes are not frozen. |
@@ -149,9 +149,10 @@ This page covers what keeps hostile code and markup out of the webview, and what
 
 ### WEB-20
 
-- **Where:** `src-tauri/tauri.conf.json`, `src/components/logs/ansi-text.tsx`
+- **Where:** `src-tauri/tauri.conf.json`, `src/components/logs/ansi-text.tsx`, `src/routes/__root.tsx`
 - `production_csp_is_exactly_the_reviewed_policy` — the policy names no `style-src-attr` and no `'unsafe-inline'`.
 - `src/components/logs/ansi-text.test.tsx` — a colour is a style object from fancy-ansi's `toRuns`, and text that spells out markup sets no style.
+- `src/routes/__root.test.tsx` — Base UI renders no `<style>` element under the root route; `src/index.css` holds its scrollbar rule.
 
 ### WEB-21
 
