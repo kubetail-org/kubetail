@@ -294,14 +294,17 @@ func (s *Service) checkWithin(ctx context.Context, path string, write, stored bo
 	if snap == nil {
 		return timeoutRefusal
 	}
-	// Only a write grant is compared with the PATH. A read that fails is an
-	// error, not a refusal: whoever asked decides what it costs.
+	// Only a write grant is compared with the PATH, expanded over this
+	// snapshot's home: a SetShellPath during the check swaps the snapshot. A
+	// read that fails is an error, not a refusal: whoever asked decides what
+	// it costs.
 	var noWrite []string
 	if write {
-		var err error
-		if noWrite, err = s.PathNoWrite(ctx); err != nil {
+		p, err := s.unexpandedPath(ctx)
+		if err != nil {
 			return err
 		}
+		noWrite = p.expandedOver(snap).noWrite()
 	}
 	err, ok := readWithin(ctx, s.diskTimeout, func() error {
 		return s.checkFolder(path, write, zonesOf(snap.zones), noWrite, stored)

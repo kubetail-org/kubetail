@@ -339,6 +339,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 - `TestCheckFolderRefusesEachRule` — the folder check refuses each rule.
 - `TestAWriteGrantOnAShellFolderIsRefusedWithoutPath`, `TestAWriteGrantOnATypedPathFolderIsRefused` — a folder of the `PATH` setting, typed or from the login shell, whatever the setting says of the shell's.
 - `TestARunKeepsItsNoWriteAfterTheSettingChanges` — a run keeps its `NoWrite` after the setting changes.
+- `TestAFolderCheckReadsOneSnapshot` — a typed `PATH` folder expands over the home of the zones the check reads, also when a `SetShellPath` lands during the check.
 
 ### SBX-46
 
