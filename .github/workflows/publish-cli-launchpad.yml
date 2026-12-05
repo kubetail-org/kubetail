@@ -23,7 +23,7 @@ on:
         description: "Ubuntu series to publish"
         required: false
         type: string
-        default: "jammy noble questing resolute"
+        default: "jammy noble resolute stonking"
       debian_revision:
         description: "Debian revision number"
         required: false
@@ -60,7 +60,7 @@ jobs:
           else
             echo "version=${GITHUB_REF#refs/tags/cli/v}" >> $GITHUB_OUTPUT
             echo "dry_run=false" >> $GITHUB_OUTPUT
-            echo "series=jammy noble questing resolute" >> $GITHUB_OUTPUT
+            echo "series=jammy noble resolute stonking" >> $GITHUB_OUTPUT
             echo "debian_revision=1" >> $GITHUB_OUTPUT
           fi
 

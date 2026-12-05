@@ -230,8 +230,8 @@ jobs:
         series:
           - jammy
           - noble
-          - questing
           - resolute
+          - stonking
         arch:
           - amd64
           - arm64
@@ -246,10 +246,10 @@ jobs:
             image: ubuntu:22.04
           - series: noble
             image: ubuntu:24.04
-          - series: questing
-            image: ubuntu:25.10
           - series: resolute
             image: ubuntu:26.04
+          - series: stonking
+            image: ubuntu:26.10
     runs-on: ${{ matrix.runner }}
     container:
       image: ${{ matrix.image }}
@@ -292,8 +292,8 @@ jobs:
         series:
           - jammy
           - noble
-          - questing
           - resolute
+          - stonking
         arch:
           - armv7
           - ppc64le
@@ -304,10 +304,10 @@ jobs:
             distro: ubuntu22.04
           - series: noble
             distro: ubuntu24.04
-          - series: questing
-            distro: ubuntu_rolling
           - series: resolute
-            distro: ubuntu_devel
+            distro: ubuntu26.04
+          - series: stonking
+            distro: ubuntu_rolling
         exclude:
           - series: jammy
             arch: ppc64le

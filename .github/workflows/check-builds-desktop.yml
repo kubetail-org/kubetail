@@ -540,7 +540,7 @@ jobs:
             bash apps/desktop/scripts/check-linux-package.sh obs/*.rpm
 
   # The PPA's package, built as Launchpad builds it, on noble alone: resolute
-  # builds with the same Rust and a newer system.
+  # and stonking build with the same Rust and a newer system.
   launchpad:
     name: Install and Check · Launchpad (${{ matrix.arch }})
     needs: [build]
