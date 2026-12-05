@@ -1,13 +1,13 @@
 import os
-import subprocess
 import tempfile
-import time
 from pathlib import Path
 
 import pytest
 import requests
 import urllib3
 from dotenv import load_dotenv
+
+from _listeners import serve
 
 # e2e cluster-api uses a self-signed cert; suppress the noisy warning.
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
@@ -98,7 +98,6 @@ _E2E_KUBECONFIG = "/tmp/kubetail-e2e.kubeconfig"
 
 @pytest.fixture(scope="session")
 def serve_url(cli):
-    port = int(os.environ.get("SERVE_PORT", 9898))
     env = os.environ.copy()
     if Path(_E2E_KUBECONFIG).exists():
         env["KUBECONFIG"] = _E2E_KUBECONFIG
@@ -107,22 +106,8 @@ def serve_url(cli):
         tmp.write(_DUMMY_KUBECONFIG)
         tmp.flush()
         env["KUBECONFIG"] = tmp.name
-    proc = subprocess.Popen(
-        [cli, "serve", "--port", str(port), "--skip-open"],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        env=env,
-    )
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        try:
-            requests.get(f"http://localhost:{port}/healthz", timeout=1)
-            break
-        except requests.ConnectionError:
-            time.sleep(0.2)
-    yield f"http://localhost:{port}"
-    proc.terminate()
-    proc.wait()
+    with serve(cli, env) as base_url:
+        yield base_url
 
 
 def assert_healthz(url):

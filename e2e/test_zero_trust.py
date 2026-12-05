@@ -7,8 +7,6 @@ import json
 import socket
 import ssl
 import subprocess
-import time
-from contextlib import contextmanager
 from pathlib import Path
 
 import grpc
@@ -17,6 +15,7 @@ import requests
 import websockets
 import websockets.exceptions
 
+from _listeners import port_forward
 
 _KUBECONFIG = "/tmp/kubetail-e2e.kubeconfig"
 _NS = "kubetail-e2e"
@@ -308,49 +307,10 @@ def _cluster_agent_pod():
     return name
 
 
-@contextmanager
-def _port_forward(pod, remote_port):
-    # Bind :0 to grab a free port, then release it before kubectl claims it.
-    # Racy in theory; fine on a dev/CI host where nothing else is squatting.
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        local_port = s.getsockname()[1]
-    proc = subprocess.Popen(
-        [
-            "kubectl",
-            f"--kubeconfig={_KUBECONFIG}",
-            "-n",
-            _NS,
-            "port-forward",
-            f"pod/{pod}",
-            f"{local_port}:{remote_port}",
-        ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    try:
-        for _ in range(100):
-            try:
-                with socket.create_connection(("127.0.0.1", local_port), timeout=0.5):
-                    break
-            except OSError:
-                time.sleep(0.1)
-        else:
-            raise RuntimeError("port-forward never came up")
-        yield local_port
-    finally:
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait()
-
-
 @pytest.fixture(scope="module")
 def cluster_agent_local_port(cluster_api_url):
     del cluster_api_url  # only used to sequence with the kubetail-api cluster fixture
-    with _port_forward(_cluster_agent_pod(), 50051) as port:
+    with port_forward(_KUBECONFIG, _NS, f"pod/{_cluster_agent_pod()}", 50051) as port:
         yield port
 
 

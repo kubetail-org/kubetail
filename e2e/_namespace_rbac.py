@@ -4,7 +4,6 @@ Used by test_namespace_rbac.py and the `restricted_sa_tokens` fixture in
 conftest.py.
 """
 
-import socket
 import string
 import subprocess
 from pathlib import Path
@@ -68,12 +67,6 @@ def graphql_field(body, *path):
             return None
         node = node.get(key)
     return node
-
-
-def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 def session(base_url):
