@@ -146,11 +146,7 @@ func TestTwoProvidersOnOneDialect(t *testing.T) {
 		_, _, err := askChat(t, chatRequest(refused))
 		assert.EqualError(t, err, "deepseek: 429 rate_limit_error")
 
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		require.NoError(t, err)
-		addr := ln.Addr().String()
-		require.NoError(t, ln.Close())
-		gone := groqAt("http://" + addr)
+		gone := groqAt("http://" + testutil.RefusedAddr)
 		gone.ID = "mistral"
 		_, _, err = askChat(t, chatRequest(gone))
 		assert.EqualError(t, err, "mistral: connection failed")

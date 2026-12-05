@@ -21,7 +21,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +28,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/version"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 )
@@ -127,13 +127,11 @@ func TestWebFetchNamesWhyAPageWasNotReached(t *testing.T) {
 	text, _ = run(t, s.tool(untrusted), s.url("a.test", "/"))
 	assert.Equal(t, "WebFetch could not reach the page: tls", text)
 
-	closed, err := net.Listen("tcp", "127.0.0.1:0")
+	_, refused, err := net.SplitHostPort(testutil.RefusedAddr)
 	require.NoError(t, err)
-	port := netip.MustParseAddrPort(closed.Addr().String()).Port()
-	require.NoError(t, closed.Close())
 	d := s.dialing()
 	d.Public = func(netip.Addr) bool { return true }
-	text, _ = run(t, s.tool(d), "https://a.test:"+strconv.Itoa(int(port))+"/")
+	text, _ = run(t, s.tool(d), "https://"+net.JoinHostPort("a.test", refused)+"/")
 	assert.Equal(t, "WebFetch could not reach the page: connection", text)
 
 	s.dns.set("a.test", netip.MustParseAddr("10.0.0.1"))
