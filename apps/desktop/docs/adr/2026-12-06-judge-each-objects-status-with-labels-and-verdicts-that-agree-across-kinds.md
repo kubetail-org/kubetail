@@ -3,6 +3,8 @@ title: Judge each object's status in the sidecar, with labels and verdicts that 
 date: 2026-12-06
 scope: cross-cutting
 status: Accepted
+amended_by:
+  - [Keep an object's status in one label, with no detail column](2026-12-06-keep-an-objects-status-in-one-label.md)
 ---
 
 # Judge each object's status in the sidecar, with labels and verdicts that agree across kinds
