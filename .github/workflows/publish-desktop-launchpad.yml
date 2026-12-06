@@ -3,8 +3,8 @@ name: publish-desktop-launchpad
 # Uploads a desktop final to ppa:kubetail/kubetail as the kubetail-desktop
 # source package, one upload per Ubuntu series, which Launchpad builds from
 # the release's vendored source with no network. A pre-release sends no
-# `released`, and the PPA takes finals alone. jammy and questing are left out:
-# their archives carry no Rust new enough for the host.
+# `released`, and the PPA takes finals alone. jammy is left out: its archive
+# carries no Rust new enough for the host.
 # check-builds-desktop.yml builds the package from main's files daily.
 
 permissions:
@@ -24,7 +24,7 @@ on:
         description: "Ubuntu series to publish"
         required: false
         type: string
-        default: "noble resolute"
+        default: "noble resolute stonking"
       debian_revision:
         description: "Debian revision number"
         required: false
@@ -65,7 +65,7 @@ jobs:
             dry_run="$INPUT_DRY_RUN"
           else
             version="${RELEASE_TAG#desktop/v}"
-            series="noble resolute"
+            series="noble resolute stonking"
             debian_revision="1"
             dry_run="false"
           fi
