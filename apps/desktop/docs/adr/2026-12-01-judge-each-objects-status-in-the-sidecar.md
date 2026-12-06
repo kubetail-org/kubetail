@@ -2,7 +2,7 @@
 title: Judge each object's status in the sidecar, with one set of verdicts for every kind
 date: 2026-12-01
 scope: cross-cutting
-status: Accepted
+status: Superseded by [2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds](2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds.md)
 ---
 
 # Judge each object's status in the sidecar, with one set of verdicts for every kind

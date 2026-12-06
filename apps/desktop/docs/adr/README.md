@@ -236,7 +236,7 @@ What differs here:
 | 2026-11-30 | [Serve the Dashboard Overview from one sidecar read, over a stored pod status](2026-11-30-serve-the-dashboard-overview-from-one-sidecar-read.md) | cross-cutting | Accepted |
 | 2026-12-01 | [Judge the cache size limit on the pages in use](2026-12-01-judge-the-cache-size-limit-on-the-pages-in-use.md) | sidecar | Accepted |
 | 2026-12-01 | [Clear a kind and prune a relist a batch per transaction](2026-12-01-clear-a-kind-and-prune-a-relist-a-batch-per-transaction.md) | sidecar | Accepted |
-| 2026-12-01 | [Judge each object's status in the sidecar, with one set of verdicts for every kind](2026-12-01-judge-each-objects-status-in-the-sidecar.md) | cross-cutting | Accepted |
+| 2026-12-01 | [Judge each object's status in the sidecar, with one set of verdicts for every kind](2026-12-01-judge-each-objects-status-in-the-sidecar.md) | cross-cutting | Superseded by [2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds](2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds.md) |
 | 2026-12-01 | [Show each object's status in KubeQuery's objects view](2026-12-01-show-each-objects-status-in-kubequerys-objects-view.md) | sidecar | Accepted |
 | 2026-12-01 | [Keep Ollama off until the user turns it on, and dial it where OLLAMA_HOST says](2026-12-01-keep-ollama-off-until-the-user-turns-it-on.md) | sidecar | Accepted |
 | 2026-12-01 | [Name a model provider ModelProvider where it is saved or on the wire](2026-12-01-name-a-model-provider-modelprovider-where-it-is-saved-or-on-the-wire.md) | cross-cutting | Accepted |
@@ -261,3 +261,4 @@ What differs here:
 | 2026-12-05 | [Enforce Trusted Types where the engine has them](2026-12-05-enforce-trusted-types-where-the-engine-has-them.md) | cross-cutting | Accepted |
 | 2026-12-05 | [The PPA publishes for Ubuntu 26.10 and drops 25.10](2026-12-05-the-ppa-publishes-for-ubuntu-26-10-and-drops-25-10.md) | repo | Accepted |
 | 2026-12-06 | [The updater trusts ML-DSA-87 and ECDSA P-384 pairs, and a manifest signed at publication](2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md) | cross-cutting | Accepted |
+| 2026-12-06 | [Judge each object's status in the sidecar, with labels and verdicts that agree across kinds](2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds.md) | cross-cutting | Accepted |

@@ -113,13 +113,17 @@ func TestANamespacesStatusIsItsPhase(t *testing.T) {
 	})
 }
 
-func TestAVolumesStatusIsItsPhase(t *testing.T) {
+func TestAVolumesStatusIsItsPhaseAndARetainedReleasePausesIt(t *testing.T) {
 	t.Parallel()
 
 	assertStatuses(t, "v1", "PersistentVolume", []statusCase{
 		{"bound", `{"status":{"phase":"Bound","lastPhaseTransitionTime":"` + transitioned + `"}}`, "Bound", verdictOK, transitioned},
 		{"available", `{"status":{"phase":"Available"}}`, "Available", verdictOK, ""},
-		{"released", `{"status":{"phase":"Released"}}`, "Released", verdictPending, ""},
+		{"released to be deleted", `{"spec":{"persistentVolumeReclaimPolicy":"Delete"},"status":{"phase":"Released"}}`,
+			"Released", verdictPending, ""},
+		{"released and retained", `{"spec":{"persistentVolumeReclaimPolicy":"Retain"},
+			"status":{"phase":"Released","lastPhaseTransitionTime":"` + transitioned + `"}}`, "Released", verdictPaused, transitioned},
+		{"retained while bound", `{"spec":{"persistentVolumeReclaimPolicy":"Retain"},"status":{"phase":"Bound"}}`, "Bound", verdictOK, ""},
 		{"failed", `{"status":{"phase":"Failed"}}`, "Failed", verdictFailing, ""},
 		{"terminating while bound", `{"metadata":{"deletionTimestamp":"` + deleting + `"},"status":{"phase":"Bound"}}`,
 			"Terminating", verdictPending, deleting},
@@ -142,7 +146,7 @@ func TestAJobsStatusIsKubectlsAndASuspendPausesIt(t *testing.T) {
 	t.Parallel()
 
 	assertStatuses(t, "batch/v1", "Job", []statusCase{
-		{"running", `{"status":{"startTime":"` + transitioned + `"}}`, "Running", verdictPending, transitioned},
+		{"running", `{"status":{"startTime":"` + transitioned + `"}}`, "Running", verdictOK, transitioned},
 		{"complete", `{"status":{"conditions":[` + conditionAt("Complete", "True") + `]}}`, "Complete", verdictOK, transitioned},
 		{"complete wins over failed", `{"status":{"conditions":[` + conditionAt("Failed", "True") + `,` + conditionAt("Complete", "True") + `]}}`,
 			"Complete", verdictOK, transitioned},
@@ -152,14 +156,15 @@ func TestAJobsStatusIsKubectlsAndASuspendPausesIt(t *testing.T) {
 		{"terminating", `{"metadata":{"deletionTimestamp":"` + deleting + `"},"status":{"conditions":[` + conditionAt("Suspended", "True") + `]}}`,
 			"Terminating", verdictPending, deleting},
 		{"failing", `{"status":{"conditions":[` + conditionAt("FailureTarget", "True") + `]}}`, "FailureTarget", verdictFailing, transitioned},
-		{"succeeding", `{"status":{"conditions":[` + conditionAt("SuccessCriteriaMet", "True") + `]}}`, "SuccessCriteriaMet", verdictOK, transitioned},
+		// Its pods are still winding down.
+		{"succeeding", `{"status":{"conditions":[` + conditionAt("SuccessCriteriaMet", "True") + `]}}`, "SuccessCriteriaMet", verdictPending, transitioned},
 		{"suspended", `{"status":{"conditions":[` + conditionAt("Suspended", "True") + `]}}`, "Suspended", verdictPaused, transitioned},
 		// A finished job's time is its final condition's, not the one that came before it.
 		{"failed after failing", `{"status":{"conditions":[{"type":"FailureTarget","status":"True","lastTransitionTime":"` + created + `"},` + conditionAt("Failed", "True") + `]}}`,
 			"Failed", verdictFailing, transitioned},
 		{"complete after succeeding", `{"status":{"conditions":[{"type":"SuccessCriteriaMet","status":"True","lastTransitionTime":"` + created + `"},` + conditionAt("Complete", "True") + `]}}`,
 			"Complete", verdictOK, transitioned},
-		{"a condition that no longer holds", `{"status":{"conditions":[{"type":"Suspended","status":"False"}]}}`, "Running", verdictPending, ""},
+		{"a condition that no longer holds", `{"status":{"conditions":[{"type":"Suspended","status":"False"}]}}`, "Running", verdictOK, ""},
 	})
 }
 
@@ -196,8 +201,8 @@ func TestADeploymentsStatusIsItsRolloutsAndAPausePausesIt(t *testing.T) {
 			` + conditionAt("ReplicaFailure", "True") + `]}}`,
 			"Failed", verdictFailing, transitioned},
 		{"paused", `{"spec":{"replicas":2,"paused":true}}`, "Paused", verdictPaused, ""},
-		{"scaled to zero", `{"spec":{"replicas":0}}`, "Scaled to zero", verdictOK, ""},
-		{"no desired count", `{}`, "Scaled to zero", verdictOK, ""},
+		{"scaled to zero", `{"spec":{"replicas":0}}`, "Scaled to zero", verdictPaused, ""},
+		{"no desired count", `{}`, "Scaled to zero", verdictPaused, ""},
 		{"a new pod not yet ready beside the old one it replaces", `{"spec":{"replicas":1},
 			"status":{"replicas":2,"updatedReplicas":1,"availableReplicas":1}}`, "Progressing", verdictPending, ""},
 		{"updated but not yet available", `{"spec":{"replicas":2},"status":{"updatedReplicas":2}}`,
@@ -205,13 +210,13 @@ func TestADeploymentsStatusIsItsRolloutsAndAPausePausesIt(t *testing.T) {
 	})
 }
 
-func TestAReplicatedWorkloadsStatusIsItsReadyReplicas(t *testing.T) {
+func TestAReplicatedWorkloadsStatusIsItsReadyReplicasAndScalingToZeroPausesIt(t *testing.T) {
 	t.Parallel()
 
 	replicas := []statusCase{
 		{"ready", `{"spec":{"replicas":2},"status":{"readyReplicas":2}}`, "Ready", verdictOK, ""},
-		{"not ready", `{"spec":{"replicas":2},"status":{"readyReplicas":1}}`, "Not ready", verdictPending, ""},
-		{"scaled to zero", `{"spec":{"replicas":0}}`, "Scaled to zero", verdictOK, ""},
+		{"progressing", `{"spec":{"replicas":2},"status":{"readyReplicas":1}}`, "Progressing", verdictPending, ""},
+		{"scaled to zero", `{"spec":{"replicas":0}}`, "Scaled to zero", verdictPaused, ""},
 	}
 	assertStatuses(t, "apps/v1", "StatefulSet", replicas)
 	failing := append(slices.Clone(replicas), statusCase{"failing to create pods", `{"spec":{"replicas":2},
@@ -221,7 +226,8 @@ func TestAReplicatedWorkloadsStatusIsItsReadyReplicas(t *testing.T) {
 	assertStatuses(t, "v1", "ReplicationController", failing)
 	assertStatuses(t, "apps/v1", "DaemonSet", []statusCase{
 		{"ready", `{"status":{"desiredNumberScheduled":3,"numberReady":3}}`, "Ready", verdictOK, ""},
-		{"not ready", `{"status":{"desiredNumberScheduled":3,"numberReady":2}}`, "Not ready", verdictPending, ""},
+		{"progressing", `{"status":{"desiredNumberScheduled":3,"numberReady":2}}`, "Progressing", verdictPending, ""},
+		// No node wanting one is not a stop anyone asked for.
 		{"no nodes", `{"status":{"desiredNumberScheduled":0}}`, "No nodes", verdictOK, ""},
 	})
 }
@@ -260,10 +266,12 @@ func TestAnAPIServicesStatusIsItsAvailableCondition(t *testing.T) {
 
 	assertStatuses(t, "apiregistration.k8s.io/v1", "APIService", []statusCase{
 		{"available", `{"status":{"conditions":[` + conditionAt("Available", "True") + `]}}`,
-			"True", verdictOK, transitioned},
+			"Available", verdictOK, transitioned},
 		{"unavailable", `{"status":{"conditions":[{"type":"Available","status":"False","reason":"MissingEndpoints",
-			"lastTransitionTime":"` + transitioned + `"}]}}`, "False (MissingEndpoints)", verdictFailing, transitioned},
-		{"unknown", `{"status":{"conditions":[{"type":"Available","status":"Unknown"}]}}`, "Unknown", verdictPending, ""},
+			"lastTransitionTime":"` + transitioned + `"}]}}`, "Unavailable (MissingEndpoints)", verdictFailing, transitioned},
+		{"unavailable for no reason given", `{"status":{"conditions":[{"type":"Available","status":"False"}]}}`,
+			"Unavailable", verdictFailing, ""},
+		{"not yet judged", `{"status":{"conditions":[{"type":"Available","status":"Unknown"}]}}`, "Unavailable", verdictPending, ""},
 		{"no condition yet", `{"status":{}}`, "", "", ""},
 	})
 }
@@ -275,7 +283,7 @@ func TestAServiceCIDRsStatusIsItsReadyCondition(t *testing.T) {
 		{"ready", `{"status":{"conditions":[` + conditionAt("Ready", "True") + `]}}`,
 			"Ready", verdictOK, transitioned},
 		{"not ready", `{"status":{"conditions":[` + conditionAt("Ready", "False") + `]}}`,
-			"Not ready", verdictFailing, transitioned},
+			"NotReady", verdictFailing, transitioned},
 		{"pending", `{"status":{}}`, "Pending", verdictPending, ""},
 		{"unknown", `{"status":{"conditions":[` + conditionAt("Ready", "Unknown") + `]}}`, "Pending", verdictPending, transitioned},
 		{"terminating", `{"metadata":{"deletionTimestamp":"` + deleting + `"}}`, "Terminating", verdictPending, deleting},
@@ -299,13 +307,15 @@ func TestAResourceClaimsStatusIsKubectlsState(t *testing.T) {
 	t.Parallel()
 
 	assertStatuses(t, "resource.k8s.io/v1", "ResourceClaim", []statusCase{
-		{"pending", `{"status":{}}`, "pending", verdictPending, ""},
-		{"allocated", `{"status":{"allocation":{}}}`, "allocated", verdictOK, ""},
+		{"pending", `{"status":{}}`, "Pending", verdictPending, ""},
+		{"allocated", `{"status":{"allocation":{}}}`, "Allocated", verdictOK, ""},
 		{"allocated at a time", `{"status":{"allocation":{"allocationTimestamp":"` + transitioned + `"}}}`,
-			"allocated", verdictOK, transitioned},
-		{"allocated and reserved", `{"status":{"allocation":{},"reservedFor":[{"name":"web"}]}}`, "allocated,reserved", verdictOK, ""},
+			"Allocated", verdictOK, transitioned},
+		{"allocated and reserved", `{"status":{"allocation":{},"reservedFor":[{"name":"web"}]}}`, "Allocated,Reserved", verdictOK, ""},
 		{"deleted", `{"metadata":{"deletionTimestamp":"` + deleting + `"},"status":{"allocation":{}}}`,
-			"allocated,deleted", verdictPending, deleting},
+			"Allocated,Deleted", verdictPending, deleting},
+		{"deleted before allocation", `{"metadata":{"deletionTimestamp":"` + deleting + `"},"status":{}}`,
+			"Deleted", verdictPending, deleting},
 	})
 }
 

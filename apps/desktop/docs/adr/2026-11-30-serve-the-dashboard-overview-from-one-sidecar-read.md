@@ -6,6 +6,7 @@ status: Accepted
 amended_by:
   - 2026-12-01-judge-each-objects-status-in-the-sidecar.md
   - 2026-12-01-show-each-objects-status-in-kubequerys-objects-view.md
+  - 2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds.md
 ---
 
 # Serve the Dashboard Overview from one sidecar read, over a stored pod status

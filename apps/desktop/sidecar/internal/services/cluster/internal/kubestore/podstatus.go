@@ -26,27 +26,30 @@ import (
 // draws for a pod, and nothing else reads. Kubernetes defines no such status, so a query reads
 // the phase, conditions and containers instead.
 
-// failingReasons are the statuses that mean a pod is broken, rather than on its way somewhere.
-// An init container's carries an `Init:` prefix.
-var failingReasons = map[string]bool{
-	"CrashLoopBackOff":           true,
-	"Error":                      true,
-	"Failed":                     true,
-	"Evicted":                    true,
-	"OOMKilled":                  true,
-	"ImagePullBackOff":           true,
-	"ErrImagePull":               true,
-	"InvalidImageName":           true,
-	"CreateContainerError":       true,
-	"CreateContainerConfigError": true,
-	"RunContainerError":          true,
-	"ContainerStatusUnknown":     true,
+// okStatuses are the statuses of a pod that runs or has finished cleanly.
+var okStatuses = map[string]bool{"Running": true, "Completed": true, "Succeeded": true}
+
+// pendingReasons are the statuses of a pod on its way up: the phase before it runs, a scheduling
+// gate, the kubelet's waiting reasons for a container it is still starting, a pod not yet ready
+// and one being deleted. Every other status is a failure: a terminated container's reason
+// (Completed aside), the kubelet's reason for a container it cannot start or keeps restarting,
+// a pod-level reason, and a phase of Failed or Unknown. An init container's carries an `Init:`
+// prefix.
+var pendingReasons = map[string]bool{
+	"Pending":                 true,
+	"SchedulingGated":         true,
+	"ContainerCreating":       true,
+	"PodInitializing":         true,
+	"Unallocated":             true,
+	"RestartingAllContainers": true,
+	"NotReady":                true,
+	"Terminating":             true,
 }
 
 // podStatus reads a pod body's status, empty for a pod with no status yet. The verdict is the
 // label's, except that a running pod reads NotReady, and pending, until it is ready, and a pod
-// in phase Failed is failing whatever its label (DeadlineExceeded). Its time is the one on the
-// fact the label came from: the Ready condition's for a reading readiness decides.
+// in phase Failed is failing whatever its label. Its time is the one on the fact the label came
+// from: the Ready condition's for a reading readiness decides.
 func podStatus(pod map[string]any, conditions []conditionRow) objectStatus {
 	label, at := podReason(pod, conditions)
 	if label == "" {
@@ -67,28 +70,42 @@ func podStatus(pod map[string]any, conditions []conditionRow) objectStatus {
 	return objectStatus{Label: label, Verdict: verdict, ClusterAt: at}
 }
 
-// podStatusVerdict is the verdict on a status alone.
+// podStatusVerdict is the verdict on a status alone: ok, pending for a pod on its way up or an
+// init container's progress (`Init:1/2`), else failing.
 func podStatusVerdict(status string) string {
-	if status == "Running" || status == "Completed" || status == "Succeeded" {
+	if okStatuses[status] {
 		return verdictOK
 	}
-	reason := strings.TrimPrefix(status, "Init:")
-	if failingReasons[reason] || strings.HasPrefix(reason, "Signal:") || strings.HasPrefix(reason, "ExitCode:") {
-		return verdictFailing
+	reason, initializing := strings.CutPrefix(status, "Init:")
+	if pendingReasons[reason] || (initializing && isInitProgress(reason)) {
+		return verdictPending
 	}
-	return verdictPending
+	return verdictFailing
+}
+
+// isInitProgress says a status is an init container's place in the order, `1/2`.
+func isInitProgress(reason string) bool {
+	done, total, ok := strings.Cut(reason, "/")
+	_, doneErr := strconv.Atoi(done)
+	_, totalErr := strconv.Atoi(total)
+	return ok && doneErr == nil && totalErr == nil
 }
 
 // podReason mirrors kubectl's printPod, and gives the time on the fact its label came from: a
-// container's termination or the pod's deletion, 0 for any other. The bare status.phase misreads
-// a crash-looping pod (phase Running), an initializing one and a terminating one: the status that
-// matters lives in the containers' states.
+// container's termination, a scheduling gate or the pod's deletion, 0 for any other. The bare
+// status.phase misreads a crash-looping pod (phase Running), an initializing one and a
+// terminating one: the status that matters lives in the containers' states.
 func podReason(pod map[string]any, conditions []conditionRow) (label string, at int64) {
 	phase, _, _ := unstructured.NestedString(pod, "status", "phase")
 	reason, _, _ := unstructured.NestedString(pod, "status", "reason")
 	label = reason
 	if label == "" {
 		label = phase
+	}
+	// A scheduling gate holds the pod before it has containers; kubectl lets their states
+	// override it.
+	if scheduled, _ := findCondition(conditions, "PodScheduled"); scheduled.Reason != nil && *scheduled.Reason == "SchedulingGated" {
+		label, at = "SchedulingGated", millisOf(scheduled.TransitionedAt)
 	}
 
 	// Init containers first: the first one not cleanly finished decides the status.
