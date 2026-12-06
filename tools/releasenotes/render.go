@@ -101,12 +101,31 @@ func render(n notes, c collection) string {
 	} else {
 		fmt.Fprintf(&b, "\n**Full changelog**: [%s](%s/commits/%s)\n", c.Tag, base, c.Tag)
 	}
-	// Only release-cli.yml and release-desktop.yml attach downloads to a
-	// release; the images' releases have none.
-	if strings.HasPrefix(c.Tag, "cli/") || strings.HasPrefix(c.Tag, "desktop/") {
+	switch {
+	case !hasDownloads(c.Tag):
+	case c.Keys.MLDSA87 != "":
+		b.WriteString("\nEach download's SHA-256 is in `SHA256SUMS` and its SHA-512 in `SHA512SUMS`. " +
+			"Each list is signed with the release key pair, ML-DSA-87 in `<list>.sig` and ECDSA P-384 in `<list>.p384.sig`, " +
+			"and with GPG, in `<list>.asc`.\n")
+		fmt.Fprintf(&b, "\nThe release keys' fingerprints are `%s` (ML-DSA-87) and `%s` (ECDSA P-384)", c.Keys.MLDSA87, c.Keys.ECDSAP384)
+		if c.Keys.GPG != "" {
+			fmt.Fprintf(&b, ", and the GPG key's `%s`", c.Keys.GPG)
+		}
+		fmt.Fprintf(&b, ". Check them against %s before you trust them.\n", releaseKeysPage)
+	default:
 		b.WriteString("\nEach download's SHA-256 is in `SHA256SUMS`, signed in `SHA256SUMS.asc`.\n")
 	}
 	return b.String()
+}
+
+// releaseKeysPage lists every release key and its fingerprint, off GitHub.
+const releaseKeysPage = "https://www.kubetail.com/security/release-keys"
+
+// hasDownloads reports whether a tag's release has downloads to check. Only
+// release-cli.yml and release-desktop.yml attach them; the images' releases
+// have none.
+func hasDownloads(tag string) bool {
+	return strings.HasPrefix(tag, "cli/") || strings.HasPrefix(tag, "desktop/")
 }
 
 // maintainers are the GitHub logins the notes never call out by name. They

@@ -3,6 +3,7 @@ self-hosted-runner:
     - ubuntu-24.04-riscv
     # GitHub-hosted, and newer than actionlint's list.
     - xcode-27
+    - ubuntu-26.04
 # Keys are matched against the path actionlint is given, which is relative to
 # tools/ under `make lint-repo-yaml`.
 paths:

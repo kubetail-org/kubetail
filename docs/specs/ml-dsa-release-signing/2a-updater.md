@@ -1,4 +1,4 @@
-# Step 2a: the updater trusts ML-DSA-87 and Ed25519 key pairs and a manifest signed at publication
+# Step 2a: the updater trusts ML-DSA-87 and ECDSA P-384 key pairs and a manifest signed at publication
 
 Status: Planned
 
@@ -8,7 +8,8 @@ Needs: step 1.
 
 After this step, the desktop app installs an update only when a manifest signed by both keys of one
 of its two pairs for the `stable` channel names a final version newer than the installed one, and
-the size and SHA-512 of the bundle it downloads. Each pair is an ML-DSA-87 key and an Ed25519 key.
+the size and SHA-512 of the bundle it downloads. Each pair is an ML-DSA-87 key and an ECDSA P-384
+key, the signatures of CNSA 2.0 and CNSA 1.0, so a pair meets either suite.
 Only publication signs that manifest, so no prerelease, draft or dry run can become a stable
 update. TLS to `updates.kubetail.com` and to GitHub is not trusted. No long-lived minisign key is
 left.
@@ -45,7 +46,7 @@ pair's id. Both keys of the pair sign the same bytes. Each pair's envelope goes 
 {
   "manifest": "<base64 of the signed bytes>",
   "ml_dsa_87_signature": "<base64>",
-  "ed25519_signature": "<base64>"
+  "ecdsa_p384_signature": "<base64>"
 }
 ```
 
@@ -53,7 +54,7 @@ pair's id. Both keys of the pair sign the same bytes. Each pair's envelope goes 
 - `format`, `channel` and `key_id` are checked, so a manifest signed for one purpose, channel or pair
   cannot stand in for another.
 - **Both signatures must verify against the same pair.** An ML-DSA-87 signature from one pair and an
-  Ed25519 signature from the other are refused.
+  ECDSA P-384 signature from the other are refused.
 - The envelope's three fields are all the app reads before the signatures are checked.
 - The app reads at most 64 KiB of an envelope.
 
@@ -73,47 +74,49 @@ pair's id. Both keys of the pair sign the same bytes. Each pair's envelope goes 
 - **The minisign check is not part of the trust.** A quantum attacker could derive the throwaway
   private key from its public half. What binds the bytes is the SHA-512 in the signed manifest,
   checked before `install` is called. A comment at the call says so.
-- **The throwaway key is not the pair's Ed25519 key.** Tauri's minisign format and the plugin's
+- **The throwaway key is not the pair's ECDSA P-384 key.** Tauri's minisign format and the plugin's
   signing step would need the long-lived key in the release build, which holds no updater key.
 
 ## What it builds
 
 **Task 1, by a maintainer: the keys**, as the rewritten `apps/desktop/docs/updater-key.md` says
 (this is #1603): two pairs, the current pair's secrets set in `desktop-update-signing`, the standby
-pair offline, all four public halves in `updater-keys.json`. The current pair's secrets are set;
-the standby pair and the public halves are still to do.
+pair offline, all four public halves in `update-keys.json`. The current pair's ML-DSA-87 secret is
+set; its ECDSA P-384 secret, the standby pair and the public halves are still to do, and the
+`DESKTOP_UPDATE_ED25519_SIGNING_KEY` secret is deleted.
 
 ```sh
 openssl genpkey -algorithm ML-DSA-87 -out updater-<date>-ml-dsa-87.pem
-openssl genpkey -algorithm ED25519 -out updater-<date>-ed25519.pem
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 -pkeyopt ec_param_enc:named_curve \
+  -out updater-<date>-ecdsa-p384.pem
 gh secret set DESKTOP_UPDATE_MLDSA87_SIGNING_KEY --env desktop-update-signing < updater-<date>-ml-dsa-87.pem
-gh secret set DESKTOP_UPDATE_ED25519_SIGNING_KEY --env desktop-update-signing < updater-<date>-ed25519.pem
+gh secret set DESKTOP_UPDATE_ECDSA_P384_SIGNING_KEY --env desktop-update-signing < updater-<date>-ecdsa-p384.pem
 ```
 
-**`src-tauri/updater-keys.json`** replaces `updater-standby.json`:
+**`src-tauri/update-keys.json`** replaces `updater-standby.json`:
 
 ```json
 {
   "current": {
     "ml_dsa_87": "<base64 DER>",
-    "ed25519": "<base64 DER>",
+    "ecdsa_p384": "<base64 DER>",
     "endpoint": "https://updates.kubetail.com/desktop/stable/latest-<id>.json"
   },
-  "standby": { "ml_dsa_87": "…", "ed25519": "…", "endpoint": "…latest-<id>.json" }
+  "standby": { "ml_dsa_87": "…", "ecdsa_p384": "…", "endpoint": "…latest-<id>.json" }
 }
 ```
 
 `plugins.updater` in `tauri.conf.json` keeps `windows.installMode` and an empty `pubkey`, which the
 plugin's config requires; its `endpoints` and `requireSignedVersion` go. Until task 1, both pairs
 are placeholders, empty with all-zero ids, which the host's test accepts and
-`check-updater-keys.sh` refuses.
+`check-update-keys.sh` refuses.
 
 **The host** (`src-tauri/src/updater/`). Every file but `platform.rs` and `install.rs` builds and is
 tested on every platform.
 
 - **`manifest.rs`**: `verify(envelope, pair) -> Result<Manifest, Refused>` decodes the envelope,
-  checks the ML-DSA-87 signature with `aws_lc_rs::signature::ML_DSA_87` and the Ed25519 signature
-  with `aws_lc_rs::signature::ED25519`, each against its key of the pair, and refuses unless both
+  checks the ML-DSA-87 signature with `aws_lc_rs::signature::ML_DSA_87` and the ECDSA P-384
+  signature with `aws_lc_rs::signature::ECDSA_P384_SHA384_ASN1`, each against its key of the pair, and refuses unless both
   verify. Only then does it parse the signed bytes and check `format`, `channel` and `key_id`, and
   that the version has no prerelease part.
   `Manifest::update_for(target, installed)` returns the target's entry only when the version is
@@ -134,7 +137,7 @@ tested on every platform.
 
 **Dependencies**, in `src-tauri/Cargo.toml`:
 
-- `aws-lc-rs = "1.19"`, default features, for ML-DSA-87, Ed25519 and SHA-512. It builds AWS-LC from C: check
+- `aws-lc-rs = "1.19"`, default features, for ML-DSA-87, ECDSA P-384 and SHA-512. It builds AWS-LC from C: check
   the macOS universal and the Windows arm64 builds, and enable `prebuilt-nasm` if the Windows x86_64
   runner has no NASM.
 - `reqwest`, on every platform, at the version the plugin resolves; `base64` from dev to normal.
@@ -142,13 +145,12 @@ tested on every platform.
 **The scripts**, in the repo's `scripts/`, so `make test-repo` runs their bats files. They replace
 `apps/desktop/scripts/sign-updater.sh` and source `scripts/lib/ml-dsa.sh`.
 
-- **`scripts/lib/ed25519.sh`**, with its bats file: `ed25519_require_ed25519 <public key PEM>`,
-  which fails unless the SubjectPublicKeyInfo names Ed25519 (OID `1.3.101.112`), and
-  `ed25519_sign <key file> <file> <public key PEM>`, the same shape as `ml_dsa_sign`.
+- They source step 1's **`scripts/lib/ecdsa.sh`** too, for the pair's ECDSA P-384 key:
+  `ecdsa_require_p384` refuses a key on another curve, and `ecdsa_sign` signs with SHA-384.
 
-- **`check-updater-keys.sh <updater-keys.json>`** checks the public configuration alone, with no
-  private key: both pairs are set, each `ml_dsa_87` is ML-DSA-87 and each `ed25519` is Ed25519 by
-  its SubjectPublicKeyInfo, the four keys are distinct, and each endpoint is the stable prefix's
+- **`check-update-keys.sh <update-keys.json>`** checks the public configuration alone, with no
+  private key: both pairs are set, each `ml_dsa_87` is ML-DSA-87 and each `ecdsa_p384` is ECDSA P-384
+  by its SubjectPublicKeyInfo, the four keys are distinct, and each endpoint is the stable prefix's
   `latest-<id>.json` for its pair's id.
 - **`write-updater-manifest.sh <version> <dir>`** writes the unsigned manifest: the throwaway
   minisign key, the signatures, each bundle's size and SHA-512. It fetches `cargo-tauri` by
@@ -156,9 +158,9 @@ tested on every platform.
 - **`sign-updater-manifest.sh <manifest> <version> <out dir>`** signs it. It refuses a version with a
   prerelease part or other than `<version>`, and an unsigned manifest that is not exactly the shape
   above: that shape is the contract between every past release and today's signer. It runs
-  `check-updater-keys.sh`, then checks that the current pair's secrets are the committed `current`
+  `check-update-keys.sh`, then checks that the current pair's secrets are the committed `current`
   and that no pair it signs with shares a key with the standby. It signs with
-  `DESKTOP_UPDATE_MLDSA87_SIGNING_KEY` and `DESKTOP_UPDATE_ED25519_SIGNING_KEY` and, when both are
+  `DESKTOP_UPDATE_MLDSA87_SIGNING_KEY` and `DESKTOP_UPDATE_ECDSA_P384_SIGNING_KEY` and, when both are
   set, the two `_PREVIOUS` secrets. One previous secret without the other fails, and so does a
   previous pair that shares either key with the current pair or names the same envelope: two
   envelopes of one name would overwrite each other. All of this is checked before any envelope is
@@ -166,8 +168,8 @@ tested on every platform.
 
 **`release-desktop.yml`**: the `sign-updater` job becomes `write-updater-manifest`. It reads no
 secret and runs in no environment. `check-desktop-release-files.sh` (step 1) expects the unsigned
-manifest and no `latest-*.json`. **The `release` job runs `check-updater-keys.sh` on the tag's
-`updater-keys.json` before it creates the draft**, dry runs included, so no build that embeds
+manifest and no `latest-*.json`. **The `release` job runs `check-update-keys.sh` on the tag's
+`update-keys.json` before it creates the draft**, dry runs included, so no build that embeds
 placeholder or malformed keys becomes a release: such an app could never verify its next update.
 
 **Publication runs from `main`, never from the release's tag.** A `release` event runs a workflow as
@@ -184,19 +186,19 @@ historical code. Two workflows split it:
 1. **`check`**: today's config and published-final check, for a dispatch.
 2. **`sign`**, in `desktop-update-signing` on `ubuntu-26.04`, after `check`. **Its code and key
    policy are `main`'s**: it checks out `github.sha` (`persist-credentials: false`) for
-   `sign-updater-manifest.sh`, `scripts/lib/ml-dsa.sh`, `scripts/lib/ed25519.sh`,
-   `updater-keys.json` and `release-keys.json`. So republishing an older final after a rotation signs it with the keys in
+   `sign-updater-manifest.sh`, `scripts/lib/ml-dsa.sh`, `scripts/lib/ecdsa.sh`,
+   `update-keys.json` and `release-keys.json`. So republishing an older final after a rotation signs it with the keys in
    service, and no code from an old tag runs beside today's keys.
 
-   **The release gives only its unsigned manifest, and the release key vouches for it.** `sign`
-   downloads the manifest, `SHA512SUMS` and `SHA512SUMS.sig` from the release and, before it
-   reads a key, requires both:
+   **The release gives only its unsigned manifest, and the release key pair vouches for it.** `sign`
+   downloads the manifest, `SHA512SUMS`, `SHA512SUMS.sig` and `SHA512SUMS.p384.sig` from the release
+   and, before it reads a key, requires both:
 
    - `verify-release-checksums.sh desktop/v<version> <dir>
      kubetail-desktop-<version>-updater-manifest.json` (step 1) passes against `current` or, while
-     it is kept, `previous` of `main`'s `release-keys.json`, never `standby`. This is
-     the check that holds against a quantum attacker: the release key signed this exact file for
-     this exact tag.
+     it is kept, `previous` of `main`'s `release-keys.json`, both signatures by one pair. The
+     ML-DSA-87 signature is the check that holds against a quantum attacker: the release key signed
+     this exact file for this exact tag.
    - The manifest's attestation names `release-desktop.yml` at `refs/tags/desktop/v<version>`, as
      today. It records which run built the file, and is classical.
 
@@ -212,7 +214,7 @@ historical code. Two workflows split it:
    when the run was dispatched, even after a key was revoked. Before it reads a key, `sign` runs
    **`scripts/check-signing-policy-current.sh <sha>`**: it fetches `main` and fails when any
    signing-policy path differs between `<sha>` and `main`'s head: `release-keys.json`,
-   `src-tauri/updater-keys.json`, the signing and planning
+   `src-tauri/update-keys.json`, the signing and planning
    scripts, `scripts/lib/` and `publish-desktop-updates.yml`. `upload` runs it before it plans, so
    a retried upload cannot republish an artifact signed under the old policy. Either failure needs
    a fresh dispatch.
@@ -224,8 +226,8 @@ historical code. Two workflows split it:
    A rerun of all jobs signs again with the secrets set now.
 
    **A dry run** enters no environment. It signs with throwaway pairs, against a throwaway
-   `updater-keys.json`, release key and signed `SHA512SUMS` the step generates, and uploads that
-   `updater-keys.json` with the envelopes.
+   `update-keys.json`, release key and signed `SHA512SUMS` the step generates, and uploads that
+   `update-keys.json` with the envelopes.
 3. **`upload`**, in `updates`, with the envelopes from `sign` and its `envelopes` output:
    - Reads each version from the signed bytes (`.manifest | @base64d | fromjson | .version`), both
      where it checks the incoming version and where it compares with the live ones.
@@ -240,19 +242,19 @@ historical code. Two workflows split it:
      current.
      A delete only withholds an offer, so it needs no key and no `force`. The `updates` role gains
      `s3:DeleteObject` on the prefix, by hand.
-   - `scripts/plan-updater-upload.sh <updater-keys.json> <live dir> <envelope dir> <expected
+   - `scripts/plan-updater-upload.sh <update-keys.json> <live dir> <envelope dir> <expected
      names> <version> <force>` takes the live envelopes and the new ones, and prints the uploads
      and deletes; the step runs them. A real run lists the live envelopes from the bucket, as
-     today, and plans with `main`'s `updater-keys.json`, checked out from `github.sha`, never the
+     today, and plans with `main`'s `update-keys.json`, checked out from `github.sha`, never the
      artifact's.
    - **A dry run plans against fixtures** and touches neither the bucket nor the role: the
-     artifact's throwaway `updater-keys.json`, and a live directory the step writes with a lower
+     artifact's throwaway `update-keys.json`, and a live directory the step writes with a lower
      version under the throwaway current pair's name and a retired throwaway pair's envelope, so
      the plan shows an upload and a delete.
    - **The planner fails, printing no operation, before anything else**, keeping today's guard
      against an empty handoff: when the envelope directory holds other names than `<expected
      names>`, one missing or one extra, when those names lack the current pair's envelope
-     (`latest-<current id>.json`, by `updater-keys.json`), or when an envelope is not the version
+     (`latest-<current id>.json`, by `update-keys.json`), or when an envelope is not the version
      being published. Only then does it apply the rollback check. An incomplete artifact therefore
      never deletes a live manifest, the previous pair's included.
 
@@ -279,7 +281,7 @@ installs it. `updater-key.md` says so in the withdrawal procedure. For a release
 installed, the next release goes out soon, so apps move past its version and refuse it as not
 newer.
 
-**`apps/desktop/docs/updater-key.md`** is rewritten for the pairs, `updater-keys.json`, the
+**`apps/desktop/docs/updater-key.md`** is rewritten for the pairs, `update-keys.json`, the
 `desktop-update-signing` secrets, signing at publication and withdrawal. Its rotation steps stay,
 and retiring the previous pair now also removes its manifest at the next publication; after a
 compromise, the check compares each live envelope's signed bytes with the release's attested
@@ -295,7 +297,7 @@ unsigned manifest.
 
 Each is a test, named for what it holds. The host's fixtures are envelopes signed by
 `openssl pkeyutl` with the throwaway pairs in `src-tauri/src/updater/testdata/`, so the tests prove
-OpenSSL's ML-DSA-87 and Ed25519 signatures verify in `aws-lc-rs`.
+OpenSSL's ML-DSA-87 and ECDSA P-384 signatures verify in `aws-lc-rs`.
 
 On every platform (`make test-desktop-host`):
 
@@ -310,7 +312,7 @@ On every platform (`make test-desktop-host`):
 - `update_refuses_manifest_missing_either_signature`: each signature alone, valid, with the other
   absent, empty or cut by a byte, offers nothing.
 - `update_refuses_signatures_from_two_pairs`: the current pair's ML-DSA-87 signature with the
-  standby's Ed25519 signature, and the reverse.
+  standby's ECDSA P-384 signature, and the reverse.
 - `update_refuses_manifest_of_another_format`.
 - `update_reads_nothing_before_the_signature_verifies`: signed bytes that are not JSON fail on the
   signature, not the parse.
@@ -343,12 +345,13 @@ Bats, on the Linux leg of *Test · Shell*:
   `stable` and its pair's id.
 - It refuses an unset standby, a standby sharing a key with a pair it signs with, a current pair
   either of whose keys is not the committed one, and an endpoint that does not name its pair's id.
-- `sign_updater_manifest_refuses_a_key_in_the_wrong_slot`: an Ed25519 key as the ML-DSA-87 secret,
-  an ML-DSA-87 key as the Ed25519 secret, and an Ed448 key, each with its own public half pinned.
+- `sign_updater_manifest_refuses_a_key_in_the_wrong_slot`: an ECDSA P-384 key as the ML-DSA-87
+  secret, an ML-DSA-87 key as the ECDSA P-384 secret, and a P-256 key, each with its own public half
+  pinned.
 - `sign_updater_manifest_refuses_half_a_previous_pair`.
 - `sign_updater_manifest_refuses_another_shape`: a missing `size`, an extra field, a missing target.
 - `sign_updater_manifest_withdraws_across_a_rotation`: an unsigned manifest written while pair A was
-  current, signed with today's `updater-keys.json` (current B, standby C), yields
+  current, signed with today's `update-keys.json` (current B, standby C), yields
   `latest-<B>.json`, and `latest-<A>.json` too when A is kept as the previous pair, each verifying
   against its pair, and nothing for C.
 - `plan_updater_upload_deletes_a_retired_keys_manifest`: live A and B, envelopes for B alone,
@@ -363,7 +366,7 @@ Bats, on the Linux leg of *Test · Shell*:
   when `sign` named both, and one whose envelope names another version each fail with no
   operation printed.
 - `sign_updater_manifest_refuses_a_previous_pair_sharing_a_key_with_the_current`: the same
-  ML-DSA-87 key with another Ed25519 key, and the reverse, each fail before any envelope is
+  ML-DSA-87 key with another ECDSA P-384 key, and the reverse, each fail before any envelope is
   written.
 - **A retried upload after the previous pair is retired**: `sign` writes envelopes for current B
   and previous A, `upload` fails, A's secrets are deleted, and only `upload` is rerun. It fails on
@@ -373,13 +376,13 @@ Bats, on the Linux leg of *Test · Shell*:
 - `check_signing_policy_current_refuses_a_revoked_release_key`: a run's commit still holds a
   `previous` release key, and `main` has since removed it. The check fails, as `sign`
   and a retried `upload` run it. A later commit to `main` that touches no policy path passes.
-- `check_updater_keys_refuses_placeholders`, a missing standby, an Ed25519 key in an `ml_dsa_87`
-  slot, a key shared by both pairs and an endpoint naming another id; it accepts a well-formed
+- `check_update_keys_refuses_placeholders`, a missing standby, an ECDSA P-384 key in an
+  `ml_dsa_87` slot, a P-256 key in an `ecdsa_p384` slot, a key shared by both pairs and an endpoint naming another id; it accepts a well-formed
   file.
 - `sign_updater_manifest_refuses_a_manifest_the_release_key_did_not_sign_for_the_tag`: a manifest
   changed after signing, a `SHA512SUMS.sig` signed for another tag, and one signed by a key `main`
   no longer keeps each fail before a key is read; one signed by `previous` passes, and one signed by
-  `standby` fails.
+  a pair `main` never pinned fails.
 
 Workflows:
 
@@ -389,8 +392,8 @@ Workflows:
 - A dispatch of `publish-desktop-updates.yml` from a branch other than `main` fails before `sign`
   reads a key; a dry run from `main` passes without entering `desktop-update-signing` or
   `updates`, and its plan names an upload and a delete.
-- A dry run of `release-desktop.yml` from a commit whose `updater-keys.json` holds placeholders
-  fails at `check-updater-keys.sh`, before the draft.
+- A dry run of `release-desktop.yml` from a commit whose `update-keys.json` holds placeholders
+  fails at `check-update-keys.sh`, before the draft.
 - **From a release event**: publishing a draft `desktop/v*` final, with the keys provisioned, runs
   `desktop-released.yml`, which dispatches `publish-desktop-updates.yml` on `main` with that version
   and `dry_run=false`; its `sign` job checks out `main`'s commit, and the envelopes reach the
@@ -406,7 +409,7 @@ fork's `main` for the run and never proposed upstream:
   `write-updater-manifest.sh` over fixture bundles with a stub `cargo-tauri`, writes and signs
   both checksum lists with `write-release-checksums.sh`, attests its files and creates a draft release. The attestation names `release-desktop.yml` at the tag, which is what
   `sign` checks, so the publisher runs unchanged; no Apple or SignPath credential is needed.
-- `updater-keys.json` holds throwaway pairs, and `release-keys.json` throwaway release keys. The
+- `update-keys.json` holds throwaway pairs, and `release-keys.json` throwaway release keys. The
   fork's `desktop-update-signing` and `release-signing` environments hold their private
   halves, and its `updates` environment its own bucket and role.
 
@@ -417,8 +420,8 @@ from the fork's `main` with `dry_run=false` both times, since a dispatch default
 without `force` it is refused and the bucket is unchanged; with `force` the retired pair's manifest
 is gone from the bucket and the new current pair's holds `0.0.1`.
 
-Then rotate the fork's release key as a planned rotation, promoting its standby, publish `0.0.3`
-signed by the new key, and withdraw it by dispatching `0.0.2` with `force`: `sign` accepts
+Then rotate the fork's release key pair as a planned rotation, publish `0.0.3` signed by the new
+pair, and withdraw it by dispatching `0.0.2` with `force`: `sign` accepts
 `0.0.2`'s checksums through `previous`. Rerun that dispatch after removing `previous` from the
 fork's `main`: it fails at `check-signing-policy-current.sh`.
 
@@ -442,9 +445,9 @@ make lint-repo-sh test-repo lint-repo-yaml lint-repo-md
 
 ## When it lands
 
-- New desktop ADR `apps/desktop/docs/adr/<date>-the-updater-trusts-ml-dsa-87-and-ed25519-pairs-and-a-manifest-signed-at-publication.md`,
+- New desktop ADR `apps/desktop/docs/adr/<date>-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md`,
   superseding `2026-11-08-the-updater-trusts-a-current-and-a-standby-key.md`: the two-key scheme
-  carried over with pairs, ML-DSA-87 and Ed25519 both required and why, signing at publication
+  carried over with pairs, ML-DSA-87 and ECDSA P-384 both required and why, CNSA 2.0 and CNSA 1.0, signing at publication
   with `main`'s code and keys in an environment apart from the AWS role, dispatched on
   `main` by the release event, the release key vouching for the manifest at publication, the
   bucket holding only the keys in service, withdrawal across a
