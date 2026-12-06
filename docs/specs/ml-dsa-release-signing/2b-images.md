@@ -1,6 +1,8 @@
 # Step 2b: sign each image's name and digest with the release key
 
-Status: Deferred until the cluster images' signing changes
+Status: Deferred until cosign signs and verifies ML-DSA
+([sigstore-go#696](https://github.com/sigstore/sigstore-go/issues/696)). Images keep keyless
+cosign. `push-image-index.sh`, and the manifest job's use of the digest it pushed, are built.
 
 Needs: step 1.
 

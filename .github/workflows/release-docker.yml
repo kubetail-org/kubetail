@@ -226,11 +226,24 @@ jobs:
           - ""
           - "-alpine"
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.config.outputs.git_sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/install-oras
+            scripts/push-image-index.sh
+          sparse-checkout-cone-mode: false
+
       - name: Setup jq
         uses: dcarbone/install-jq-action@4fcb5062d7ce9bc4382d1a352d19ba3ba2c317c1 # v4.0.1
 
       - name: Install Cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Install oras
+        if: ${{ needs.config.outputs.dry_run == 'false' }}
+        uses: ./.github/actions/install-oras
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -250,21 +263,6 @@ jobs:
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Define manifest variables
-        id: vars
-        env:
-          BASE_IMAGE_TAG: ${{ needs.config.outputs.base_image_tag }}
-          VARIANT: ${{ matrix.variant }}
-        run: |
-          IMAGE_TAG="${BASE_IMAGE_TAG}${VARIANT}"
-          if [ "$VARIANT" == "-alpine" ]; then
-            LATEST_TAG="latest-alpine"
-          else
-            LATEST_TAG="latest"
-          fi
-          echo "image_tag=$IMAGE_TAG" >> $GITHUB_OUTPUT
-          echo "latest_tag=$LATEST_TAG" >> $GITHUB_OUTPUT
-
       - name: Download digests
         if: ${{ needs.config.outputs.dry_run == 'false' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -273,11 +271,15 @@ jobs:
           path: digests
           merge-multiple: true
 
+      # Each index's digest is the SHA-256 of the bytes this job pushes, never
+      # one read back from a tag. It is the only digest used for that
+      # repository from here on: by cosign, the attestation and latest.
+      # It is kept in index-digests/<repository>.
       - name: Create and push versioned manifests
         if: ${{ needs.config.outputs.dry_run == 'false' }}
         env:
           IMAGE_NAME: ${{ needs.config.outputs.image_name }}
-          IMAGE_TAG: ${{ steps.vars.outputs.image_tag }}
+          IMAGE_TAG: ${{ needs.config.outputs.base_image_tag }}${{ matrix.variant }}
           VARIANT: ${{ matrix.variant }}
         run: |
           AMD64_DIGEST=$(cat "digests/amd64${VARIANT}")
@@ -290,11 +292,15 @@ jobs:
           done
 
           # build-push-action pushes the same manifest to both registries, so
-          # each digest names the same image in each.
-          for REPO in "kubetail/$IMAGE_NAME" "ghcr.io/$GITHUB_REPOSITORY_OWNER/$IMAGE_NAME"; do
-            docker buildx imagetools create -t "$REPO:$IMAGE_TAG" \
+          # each digest names the same image in each. oras reads the first
+          # part of a name as its registry, so Docker Hub's is spelled out.
+          for REPO in "docker.io/kubetail/$IMAGE_NAME" "ghcr.io/$GITHUB_REPOSITORY_OWNER/$IMAGE_NAME"; do
+            docker buildx imagetools create --dry-run \
               "$REPO@$AMD64_DIGEST" \
-              "$REPO@$ARM64_DIGEST"
+              "$REPO@$ARM64_DIGEST" > "$RUNNER_TEMP/index.json"
+            mkdir -p "$(dirname "index-digests/$REPO")"
+            bash scripts/push-image-index.sh "$REPO:$IMAGE_TAG" "$RUNNER_TEMP/index.json" \
+              > "index-digests/$REPO"
           done
 
       - name: Delete extra arch manifests
@@ -303,7 +309,7 @@ jobs:
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
           IMAGE_NAME: ${{ needs.config.outputs.image_name }}
-          IMAGE_TAG: ${{ steps.vars.outputs.image_tag }}
+          IMAGE_TAG: ${{ needs.config.outputs.base_image_tag }}${{ matrix.variant }}
         run: |
           # The JWT stays in this step's shell: GITHUB_ENV would hand it to every later step.
           BODY=$(jq -n --arg username "$DOCKERHUB_USERNAME" --arg password "$DOCKERHUB_TOKEN" '{$username, $password}')
@@ -328,33 +334,31 @@ jobs:
             fi
           done
 
-      - name: Get image digest
+      - name: Read index digests
         id: digest
         if: ${{ needs.config.outputs.dry_run == 'false' }}
         env:
           IMAGE_NAME: ${{ needs.config.outputs.image_name }}
-          IMAGE_TAG: ${{ steps.vars.outputs.image_tag }}
         run: |
-          DIGEST=$(docker buildx imagetools inspect kubetail/$IMAGE_NAME:$IMAGE_TAG \
-            --format '{{json .Manifest.Digest}}' | tr -d '"')
-          echo "digest=$DIGEST" >> $GITHUB_OUTPUT
+          echo "dockerhub=$(cat "index-digests/docker.io/kubetail/$IMAGE_NAME")" >> $GITHUB_OUTPUT
+          echo "ghcr=$(cat "index-digests/ghcr.io/$GITHUB_REPOSITORY_OWNER/$IMAGE_NAME")" >> $GITHUB_OUTPUT
 
       - name: Sign Docker Hub image
         if: ${{ needs.config.outputs.dry_run == 'false' }}
         env:
           IMAGE_NAME: ${{ needs.config.outputs.image_name }}
-          DIGEST: ${{ steps.digest.outputs.digest }}
+          DIGEST: ${{ steps.digest.outputs.dockerhub }}
         run: |
           cosign sign \
             --yes \
             -r \
-            kubetail/$IMAGE_NAME@$DIGEST
+            docker.io/kubetail/$IMAGE_NAME@$DIGEST
 
       - name: Sign GHCR image
         if: ${{ needs.config.outputs.dry_run == 'false' }}
         env:
           IMAGE_NAME: ${{ needs.config.outputs.image_name }}
-          DIGEST: ${{ steps.digest.outputs.digest }}
+          DIGEST: ${{ steps.digest.outputs.ghcr }}
         run: |
           cosign sign \
             --yes \
@@ -366,7 +370,7 @@ jobs:
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: docker.io/kubetail/${{ needs.config.outputs.image_name }}
-          subject-digest: ${{ steps.digest.outputs.digest }}
+          subject-digest: ${{ steps.digest.outputs.dockerhub }}
           push-to-registry: true
 
       - name: Attest GHCR image
@@ -374,7 +378,7 @@ jobs:
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ghcr.io/${{ github.repository_owner }}/${{ needs.config.outputs.image_name }}
-          subject-digest: ${{ steps.digest.outputs.digest }}
+          subject-digest: ${{ steps.digest.outputs.ghcr }}
           push-to-registry: true
 
       # Last, so latest only ever names a signed, attested index. With a single source,
@@ -384,9 +388,8 @@ jobs:
         if: ${{ needs.config.outputs.dry_run == 'false' && needs.config.outputs.is_latest == 'true' }}
         env:
           IMAGE_NAME: ${{ needs.config.outputs.image_name }}
-          LATEST_TAG: ${{ steps.vars.outputs.latest_tag }}
-          DIGEST: ${{ steps.digest.outputs.digest }}
+          LATEST_TAG: latest${{ matrix.variant }}
         run: |
-          for REPO in "kubetail/$IMAGE_NAME" "ghcr.io/$GITHUB_REPOSITORY_OWNER/$IMAGE_NAME"; do
-            docker buildx imagetools create -t "$REPO:$LATEST_TAG" "$REPO@$DIGEST"
+          for REPO in "docker.io/kubetail/$IMAGE_NAME" "ghcr.io/$GITHUB_REPOSITORY_OWNER/$IMAGE_NAME"; do
+            docker buildx imagetools create -t "$REPO:$LATEST_TAG" "$REPO@$(cat "index-digests/$REPO")"
           done
