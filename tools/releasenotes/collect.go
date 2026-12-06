@@ -36,6 +36,9 @@ type collection struct {
 	Range           string        `json:"range"`
 	Changes         []change      `json:"changes"` // newest first
 	NewContributors []contributor `json:"new_contributors"`
+	// Keys are the fingerprints of the keys that signed a CLI or desktop
+	// release's checksums (releaseKeys).
+	Keys fingerprints `json:"keys"`
 }
 
 // A change is one commit of the range. A commit merged from a pull request
@@ -116,6 +119,11 @@ func (t tool) collect(ctx context.Context, component, tag string) (collection, e
 	}
 	if c.NewContributors, err = t.newContributors(ctx, prev, c.Changes); err != nil {
 		return collection{}, err
+	}
+	if hasDownloads(tag) {
+		if c.Keys, err = t.releaseKeys(ctx, tag); err != nil {
+			return collection{}, err
+		}
 	}
 	return c, nil
 }

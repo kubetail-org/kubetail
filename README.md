@@ -114,6 +114,8 @@ curl -sS https://www.kubetail.com/install.sh | bash
 
 [CHANGELOG.md](CHANGELOG.md) links to each component's release notes.
 
+To verify a download, check it against the release's signed checksums, as [SECURITY.md](SECURITY.md#checking-a-download-against-its-checksums) shows. The release keys and their fingerprints are listed at [www.kubetail.com/security/release-keys](https://www.kubetail.com/security/release-keys).
+
 ### Usage
 
 Here are some ways to use `kubetail`:

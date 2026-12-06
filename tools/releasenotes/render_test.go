@@ -79,6 +79,33 @@ func TestRenderNamesChecksumsForTheDesktop(t *testing.T) {
 	}
 }
 
+// A release whose tag holds release-keys.json names both lists, every kind of
+// signature and every key's fingerprint.
+func TestRenderNamesTheReleaseKeys(t *testing.T) {
+	c := collection{Repo: testRepo, Tag: "cli/v0.1.0", Range: "cli/v0.1.0", Keys: keysAtV010}
+	got := render(notes{Summary: []string{"First."}}, c)
+	want := "\nEach download's SHA-256 is in `SHA256SUMS` and its SHA-512 in `SHA512SUMS`. " +
+		"Each list is signed with the release key pair, ML-DSA-87 in `<list>.sig` and ECDSA P-384 in `<list>.p384.sig`, " +
+		"and with GPG, in `<list>.asc`.\n" +
+		"\nThe release keys' fingerprints are `" + fingerprintOfA + "` (ML-DSA-87) and `" + fingerprintOfC + "` (ECDSA P-384), " +
+		"and the GPG key's `" + keyA + "`. Check them against https://www.kubetail.com/security/release-keys before you trust them.\n"
+	if !strings.HasSuffix(got, want) {
+		t.Errorf("render does not name the release keys:\n%s", got)
+	}
+}
+
+// With no GPG key pinned at the tag, the notes name the release key pair alone.
+func TestRenderNamesTheReleaseKeyPairAlone(t *testing.T) {
+	c := collection{Repo: testRepo, Tag: "cli/v0.1.0", Range: "cli/v0.1.0",
+		Keys: fingerprints{MLDSA87: fingerprintOfA, ECDSAP384: fingerprintOfC}}
+	got := render(notes{Summary: []string{"First."}}, c)
+	want := "\nThe release keys' fingerprints are `" + fingerprintOfA + "` (ML-DSA-87) and `" + fingerprintOfC + "` (ECDSA P-384). " +
+		"Check them against https://www.kubetail.com/security/release-keys before you trust them.\n"
+	if !strings.HasSuffix(got, want) {
+		t.Errorf("render does not name the release key pair:\n%s", got)
+	}
+}
+
 // An image's release has no downloads to check.
 func TestRenderNamesNoChecksumsForAnImage(t *testing.T) {
 	c := collection{Repo: testRepo, Tag: "dashboard/v0.1.0", Range: "dashboard/v0.1.0"}

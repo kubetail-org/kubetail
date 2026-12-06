@@ -313,7 +313,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [SUPPLY-14](supply-chain.md#supply-14), By decision. Tauri's minor and major versions are bumped by hand.
 - [SUPPLY-15](supply-chain.md#supply-15), By decision. Coverage reports leave for Codecov as file paths and line hit counts, never source or a secret.
 - [SUPPLY-16](supply-chain.md#supply-16), By decision. No Codecov token is stored.
-- [SUPPLY-17](supply-chain.md#supply-17), Held by review. The GPG signing key and the token that creates the release are used by `gpg` and `gh` in our own steps, never handed to a third-party action, and no third-party action runs in the job before the key is used.
+- [SUPPLY-17](supply-chain.md#supply-17), Held by review. The release keys, the GPG signing key and the token that creates the release are used by `openssl`, `gpg` and `gh` in our own steps, never handed to a third-party action, and no third-party action runs in the job before the keys are used.
 - [SUPPLY-19](supply-chain.md#supply-19), Held by review. A release job restores no GitHub Actions cache, so nothing a `main` run of a `ci-*.yml`, a `coverage-*.yml` or `audit.yml` saves reaches a release build. Residual: zizmor's `cache-poisoning` audit does not see inside the composite action.
 - [SUPPLY-20](supply-chain.md#supply-20), Held by review. The SignPath token never shares a runner with installed dependencies.
 - [SUPPLY-21](supply-chain.md#supply-21), Held by review. The updater's signing key never shares a runner with installed dependencies. Residual: Who can use the key is who can run a job in the `production` environment.
@@ -332,6 +332,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [SUPPLY-37](supply-chain.md#supply-37), Built, not yet run on a tag. A tagged release signs its MSIs with SignPath's release certificate, and fails on an MSI whose Authenticode signature is not `Valid` before the updater key signs it. Residual: No `desktop/v*` tag has run it.
 - [SUPPLY-38](supply-chain.md#supply-38), Held by review. A release comes only from a tag push: a dispatch of `release-desktop.yml` is a dry run on SignPath's test certificate.
 - [SUPPLY-39](supply-chain.md#supply-39), Held by review. `updates.kubetail.com` serves only manifests `release-desktop.yml` attested at their final's tag, and a newer live manifest is replaced only by a dispatch with `force`. Residual: Who can write to the bucket is who can run a job in the `updates` environment, or an administrator of the AWS account.
+- [SUPPLY-40](supply-chain.md#supply-40), Held by review. Only the `release` jobs read the release keys and the release-time copy of the GPG key, from the `release-signing` environment, and a dry run reads neither. Residual: Who can use the keys is who can run a job in `release-signing`.
 
 ## The webview and the windows
 

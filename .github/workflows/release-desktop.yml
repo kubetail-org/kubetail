@@ -658,8 +658,12 @@ jobs:
       - check-bundle-windows
       - sign-updater
       - sbom
-    environment: production
-    runs-on: ubuntu-24.04
+    # The release key and the release-time copy of the GPG key. A dry run
+    # enters no environment and signs with throwaway keys. An empty name runs
+    # the job outside any environment.
+    environment: ${{ needs.config.outputs.dry_run == 'false' && 'release-signing' || '' }}
+    # Its OpenSSL is 3.5, the first to sign ML-DSA.
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
       # Build provenance, signed keylessly with the job's identity.
@@ -701,61 +705,42 @@ jobs:
           cmp "vendored-source-linux-amd64/$name" "vendored-source-linux-arm64/$name"
           cp "vendored-source-linux-amd64/$name" "$GITHUB_WORKSPACE/assets/$name"
 
-      - name: Generate SHA-256 checksums
-        working-directory: ./assets
-        run: |
-          sha256sum -- * > SHA256SUMS
+      - name: Write and sign the checksums
+        if: ${{ needs.config.outputs.dry_run == 'false' }}
+        env:
+          VERSION: ${{ needs.config.outputs.version }}
+          RELEASE_MLDSA87_SIGNING_KEY: ${{ secrets.RELEASE_MLDSA87_SIGNING_KEY }}
+          RELEASE_ECDSA_P384_SIGNING_KEY: ${{ secrets.RELEASE_ECDSA_P384_SIGNING_KEY }}
+        run: bash scripts/write-release-checksums.sh "desktop/v$VERSION" assets
 
-      - name: Import GPG key
+      - name: Write and sign the checksums with throwaway keys
+        if: ${{ needs.config.outputs.dry_run == 'true' }}
+        env:
+          VERSION: ${{ needs.config.outputs.version }}
+        run: bash scripts/write-release-checksums.sh --throwaway-keys "desktop/v$VERSION" assets
+
+      # Before any third-party action runs with the job's token: the script
+      # removes the key when it ends.
+      - name: Sign the checksums with GPG
+        if: ${{ needs.config.outputs.dry_run == 'false' }}
         env:
           GPG_SIGNING_KEY: ${{ secrets.KUBETAIL_BOT_GPG_SIGNING_KEY }}
-        run: printf '%s' "$GPG_SIGNING_KEY" | gpg --batch --import
-
-      # The passphrase goes in on stdin, never on the command line. The `!`
-      # makes gpg sign with exactly this key, not a subkey it would pick.
-      - name: Sign SHA256SUMS with GPG
-        working-directory: ./assets
-        env:
           GPG_PASSPHRASE: ${{ secrets.KUBETAIL_BOT_GPG_PASSWORD }}
           GPG_FINGERPRINT: ${{ vars.KUBETAIL_BOT_GPG_SIGNING_KEY_FINGERPRINT }}
-        run: |
-          printf '%s' "$GPG_PASSPHRASE" | gpg --batch --pinentry-mode loopback --passphrase-fd 0 \
-            --local-user "${GPG_FINGERPRINT}!" --armor --detach-sign SHA256SUMS
+        run: bash scripts/sign-release-gpg.sh assets/SHA256SUMS assets/SHA512SUMS
 
-      # Unload the key before any third-party action runs with the job's token.
-      - name: Cleanup GPG
-        if: always()
-        run: |
-          gpgconf --kill gpg-agent || true
-          rm -rf ~/.gnupg
+      - name: Sign the checksums with a throwaway GPG key
+        if: ${{ needs.config.outputs.dry_run == 'true' }}
+        run: bash scripts/sign-release-gpg.sh --throwaway-key assets/SHA256SUMS assets/SHA512SUMS
 
-      # Every file is named kubetail-desktop-<version>-<os>-<arch>.<ext>, but
-      # the updater's manifests, named as installed apps read them from
-      # updates.kubetail.com; a missing, extra or misnamed one fails the release,
-      # dry run included.
+      # A missing, extra or misnamed file fails the release, dry run included.
       - name: Check the release's files
-        working-directory: ./assets
         env:
           VERSION: ${{ needs.config.outputs.version }}
           MANIFESTS: ${{ needs.sign-updater.outputs.manifests }}
         run: |
           read -ra manifests <<<"$MANIFESTS"
-          expected=(
-            "kubetail-desktop-$VERSION-linux-amd64.deb"
-            "kubetail-desktop-$VERSION-linux-arm64.deb"
-            "kubetail-desktop-$VERSION-linux-amd64.rpm"
-            "kubetail-desktop-$VERSION-linux-arm64.rpm"
-            "kubetail-desktop-$VERSION-darwin-universal.dmg"
-            "kubetail-desktop-$VERSION-darwin-universal.app.tar.gz"
-            "kubetail-desktop-$VERSION-windows-amd64.msi"
-            "kubetail-desktop-$VERSION-windows-arm64.msi"
-            "kubetail-desktop-$VERSION.cdx.json"
-            "kubetail-desktop-$VERSION-vendored.tar.gz"
-            "${manifests[@]}"
-            SHA256SUMS
-            SHA256SUMS.asc
-          )
-          diff <(printf '%s\n' "${expected[@]}" | sort) <(find . -mindepth 1 -printf '%P\n' | sort)
+          bash scripts/check-desktop-release-files.sh "$VERSION" assets "${manifests[@]}"
 
       # SECURITY.md's gh attestation verify command names this workflow.
       - name: Attest build provenance
@@ -768,8 +753,8 @@ jobs:
         if: ${{ needs.config.outputs.dry_run == 'true' }}
         run: |
           ls -lah assets/*
-          cat assets/SHA256SUMS
-          cat assets/SHA256SUMS.asc
+          cat assets/SHA256SUMS assets/SHA512SUMS
+          cat assets/SHA256SUMS.asc assets/SHA512SUMS.asc
 
       # --latest=false: the repo's latest release is the CLI's.
       - name: Create release
