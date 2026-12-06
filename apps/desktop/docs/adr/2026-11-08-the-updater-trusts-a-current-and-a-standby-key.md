@@ -2,7 +2,7 @@
 title: The updater trusts a current and a standby key
 date: 2026-11-08
 scope: cross-cutting
-status: Accepted
+status: Superseded by [the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication](2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md)
 amended_by:
   - [macOS gets the app on MacPorts, built from the vendored source](2026-12-04-macos-gets-the-app-on-macports-built-from-the-vendored-source.md)
 ---

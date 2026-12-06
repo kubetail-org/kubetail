@@ -167,7 +167,7 @@ What differs here:
 | 2026-11-07 | [Linux ships only the .deb and the .rpm](2026-11-07-linux-ships-only-the-deb-and-the-rpm.md) | repo | Accepted |
 | 2026-11-08 | [Release files are named kubetail-\<product\>-\<version\>-\<os\>-\<arch\>](2026-11-08-release-files-are-named-kubetail-product-version-os-arch.md) | repo | Accepted |
 | 2026-11-08 | [A shipped schema changes only by a new migration](2026-11-08-a-shipped-schema-changes-only-by-a-new-migration.md) | cross-cutting | Accepted |
-| 2026-11-08 | [The updater trusts a current and a standby key](2026-11-08-the-updater-trusts-a-current-and-a-standby-key.md) | cross-cutting | Accepted |
+| 2026-11-08 | [The updater trusts a current and a standby key](2026-11-08-the-updater-trusts-a-current-and-a-standby-key.md) | cross-cutting | Superseded by [the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication](2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md) |
 | 2026-11-10 | [CI checks every platform split the code has on a pull request](2026-11-10-ci-tests-every-platform-split-the-code-has.md) | repo | Accepted |
 | 2026-11-10 | [Main builds and tests the desktop host's release profile on the release runners](2026-11-10-main-builds-and-tests-the-release-profile.md) | repo | Accepted |
 | 2026-11-12 | [A model may override its provider's default dialect](2026-11-12-a-model-may-override-its-providers-default-dialect.md) | sidecar | Accepted |
@@ -260,3 +260,4 @@ What differs here:
 | 2026-12-05 | [The sidecar binds a macOS run's port and hands its forwarder the listener](2026-12-05-the-sidecar-binds-a-macos-runs-port-and-hands-its-forwarder-the-listener.md) | sidecar | Accepted |
 | 2026-12-05 | [Enforce Trusted Types where the engine has them](2026-12-05-enforce-trusted-types-where-the-engine-has-them.md) | cross-cutting | Accepted |
 | 2026-12-05 | [The PPA publishes for Ubuntu 26.10 and drops 25.10](2026-12-05-the-ppa-publishes-for-ubuntu-26-10-and-drops-25-10.md) | repo | Accepted |
+| 2026-12-06 | [The updater trusts ML-DSA-87 and ECDSA P-384 pairs, and a manifest signed at publication](2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md) | cross-cutting | Accepted |

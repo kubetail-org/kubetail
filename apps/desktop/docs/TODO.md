@@ -1283,7 +1283,7 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
 - **H-4a — the app never says it is out of date (medium; release owner).** Linux has no updater (H-4b)
   and no platform has a notice, so someone who installs a Linux package stays on that version until
   they happen to visit the releases page — including past a security fix. Saying so needs no signing
-  key. Shape: the sidecar fetches `updates.kubetail.com`'s `latest-<key id>.json` (H-4b's manifest) on launch and
+  key. Shape: the sidecar fetches `updates.kubetail.com`'s `latest-<pair id>.json` (H-4b's envelope), verifies it as the host does, on launch and
   every 12 hours by the wall clock, jittered, compares versions, and publishes the answer on the GraphQL surface; the
   webview shows a quiet notice whose link opens the release page in the system browser. The check
   belongs in the sidecar because the webview has no network access. It sends the version and nothing
@@ -1294,17 +1294,19 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
   off-by-one here is a nag loop.
 
 - **H-4b — the in-app updater is unchecked (medium; release owner).** The updater is built on macOS
-  and Windows ([ADR](adr/2026-11-08-the-updater-trusts-a-current-and-a-standby-key.md),
-  [record](security/2026-11-08-in-app-updater.md)); Linux applies no update. Publishing a final copies its
-  manifests to `updates.kubetail.com` (`publish-desktop-updates.yml`). Two things remain. First,
-  generate the current and the standby keys (`pnpm tauri signer generate`): the current private
-  half and its password become the `production` environment's `TAURI_SIGNING_PRIVATE_KEY` and
-  `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, the standby's stays offline, apart from the current key's
-  offline copy, and each public half and id are committed with its manifest's `latest-<id>.json`
-  ([*Set up the keys*](updater-key.md#set-up-the-keys)). Then run the record's manual
-  check once: an older build updates to a signed newer one published to a test release, and
-  refuses one signed with a different key. Record the result there and update the security
-  model's row.
+  and Windows ([ADR](adr/2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md),
+  [record](security/2026-12-06-updater-keys-become-ml-dsa-87-and-ecdsa-p384-pairs.md)); Linux applies
+  no update. Publishing a final dispatches `publish-desktop-updates.yml` on `main`, which signs its
+  manifest and puts the envelopes on `updates.kubetail.com`. Three things remain. First, generate the
+  current and the standby pairs, each an ML-DSA-87 and an ECDSA P-384 key: the current pair's
+  private keys become `desktop-update-signing`'s `DESKTOP_UPDATE_MLDSA87_SIGNING_KEY` and
+  `DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY`, the standby's stay offline, apart from the current pair's
+  offline copy, and each pair's public keys and endpoint are committed in `update-keys.json`
+  ([*Set up the keys*](updater-key.md#set-up-the-keys)); delete `DESKTOP_UPDATE_ED25519_SIGNING_KEY`
+  and give the `updates` role `s3:DeleteObject` on the prefix. Then rehearse the chain from a release
+  event to the bucket on a fork, with throwaway keys, a rotation and a withdrawal. Last, run the [first record](security/2026-11-08-in-app-updater.md)'s
+  manual check once: an older build updates to a newer one, and refuses a bundle changed by one byte.
+  Record the result there and update the security model's rows.
 
 - **Nothing exercises the release workflows' input validation (release owner).** `release-desktop.yml`
   takes a dispatched version only if `scripts/check-release-version.sh` accepts it, and

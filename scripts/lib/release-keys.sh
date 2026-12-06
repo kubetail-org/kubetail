@@ -1,7 +1,8 @@
 # shellcheck shell=sh
 # Sourced, after ml-dsa.sh and ecdsa.sh, by the scripts that read
-# release-keys.json: check-release-keys.sh, sign-release.sh and
-# verify-release-checksums.sh. Each slot of the file holds one key per
+# release-keys.json or update-keys.json: check-release-keys.sh,
+# sign-release.sh, verify-release-checksums.sh, check-update-keys.sh and
+# sign-updater-manifest.sh. Each slot of either file holds one key per
 # algorithm, as base64 of its DER SubjectPublicKeyInfo.
 
 # The algorithms of a release key pair, each a field of a slot. The scripts

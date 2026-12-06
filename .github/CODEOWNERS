@@ -1,14 +1,20 @@
 # The release's trust files: the keys, the scripts that sign and check with
-# them, and the workflows that run those. A ruleset on main requires a code
-# owner's review for them, so one account cannot change what a release trusts.
+# them, and the workflows that run those. A change to one asks a code owner
+# for review; the main ruleset does not yet require it.
 /release-keys.json                          @amorey
 /apps/desktop/src-tauri/update-keys.json    @amorey
 /scripts/sign-*.sh                          @amorey
 /scripts/check-*-keys.sh                    @amorey
 /scripts/write-release-checksums.sh         @amorey
 /scripts/verify-release-checksums.sh        @amorey
+/scripts/write-updater-manifest.sh          @amorey
+/scripts/plan-updater-upload.sh             @amorey
+/scripts/check-signing-policy-current.sh    @amorey
+/scripts/check-desktop-release-published.sh @amorey
+/scripts/download-live-updater-envelopes.sh @amorey
 /scripts/lib/                               @amorey
 /.github/workflows/release-cli.yml          @amorey
 /.github/workflows/release-desktop.yml      @amorey
 /.github/workflows/publish-desktop-updates.yml @amorey
+/.github/workflows/desktop-released.yml     @amorey
 /.github/CODEOWNERS                         @amorey

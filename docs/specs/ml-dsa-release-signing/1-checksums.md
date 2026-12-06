@@ -66,7 +66,7 @@ for key in ml-dsa-87 ecdsa-p384; do
   openssl pkey -in release-<date>-$key.pem -pubout -outform DER | base64 -w0   # into release-keys.json
 done
 gh secret set RELEASE_MLDSA87_SIGNING_KEY --env release-signing < release-<date>-ml-dsa-87.pem
-gh secret set RELEASE_ECDSA_P384_SIGNING_KEY --env release-signing < release-<date>-ecdsa-p384.pem
+gh secret set RELEASE_ECDSAP384_SIGNING_KEY --env release-signing < release-<date>-ecdsa-p384.pem
 ```
 
 Then delete both unencrypted files.
@@ -84,7 +84,7 @@ updater's:
 ```
 
 - `current` signs every release. Its secrets are `RELEASE_MLDSA87_SIGNING_KEY` and
-  `RELEASE_ECDSA_P384_SIGNING_KEY`.
+  `RELEASE_ECDSAP384_SIGNING_KEY`.
 - `previous` is present only for a while after a planned rotation ([*Rotation*](#rotation)). Step
   2a's publisher accepts it; nothing signs with it.
 - There is no standby. A user checks the release keys against the keys page and DNS at download
@@ -138,7 +138,7 @@ and no key is in both slots.
 
 - Reads the keys from `KUBETAIL_RELEASE_KEYS`, by default `release-keys.json`, and runs
   `check-release-keys.sh` on it.
-- Reads the private keys from `RELEASE_MLDSA87_SIGNING_KEY` and `RELEASE_ECDSA_P384_SIGNING_KEY`
+- Reads the private keys from `RELEASE_MLDSA87_SIGNING_KEY` and `RELEASE_ECDSAP384_SIGNING_KEY`
   and writes them to `mktemp` files it removes on exit.
 - Fails when either private key's public half is not its algorithm's `current` key, compared as
   DER, so a release cut while a secret and the commit disagree ships nothing. A previous key is
@@ -283,7 +283,7 @@ change.
      published as updates, and a new release replaces them.
 2. **Publish the new fingerprints on the keys page and in DNS**, before the pull request merges, so
    the first release the new pair signs can be checked.
-3. **Set `RELEASE_MLDSA87_SIGNING_KEY` and `RELEASE_ECDSA_P384_SIGNING_KEY`** from the new pair just
+3. **Set `RELEASE_MLDSA87_SIGNING_KEY` and `RELEASE_ECDSAP384_SIGNING_KEY`** from the new pair just
    before merging. A release cut while they disagree fails in `sign-release.sh`.
 4. **Sign the rotation statement** with the new pair and, in a planned rotation, the old one, from
    their offline copies with `ml_dsa_sign` and `ecdsa_sign`, and with the bot's GPG key:

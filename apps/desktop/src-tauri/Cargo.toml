@@ -50,8 +50,6 @@ tauri = { version = "2", features = ["test"] }
 # Builds the monitors the mock runtime lacks (`testutil::monitor`): Tauri's own
 # `Monitor` has no public constructor.
 tauri-runtime = "2"
-# Reads the updater key's id off `tauri.conf.json`'s `pubkey` (`updater` tests).
-base64 = "0.23"
 
 [features]
 # Compiles the webview inspector (devtools) into an otherwise-release build so
@@ -132,10 +130,22 @@ tonic = "0.14"
 tonic-prost = "0.14"
 prost = "0.14"
 tower = { version = "0.5", features = ["util"] }
+# The updater's signature checks, ML-DSA-87 and ECDSA P-384, and the bundle's
+# SHA-512 (`updater/manifest.rs`, `updater/download.rs`).
+aws-lc-rs = "1.19"
+# The updater's manifest check and bundle download, on every platform so their
+# tests run everywhere. The version and TLS setup `tauri-plugin-updater`
+# resolves: rustls with ring, installed as the default provider.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream", "system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+# The update keys and signatures, base64 in `update-keys.json` and the envelope.
+base64 = "0.23"
+# The installed and offered versions (`updater/manifest.rs`), as Tauri reads them.
+semver = "1"
 
-# The in-app updater (`updater/platform.rs`). Linux applies no update, so it
-# is not built there. Held to a minor: `configure_client` hands over the
-# plugin's own reqwest builder, which a minor release may change.
+# The in-app updater's install (`updater/install.rs`, `updater/platform.rs`).
+# Linux applies no update, so it is not built there. Held to a minor: `reqwest`
+# and `rustls` above are the ones it resolves, which a minor release may change.
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 tauri-plugin-updater = "~2.14.1"
 

@@ -6,6 +6,7 @@ status: Accepted
 amended_by:
   - 2026-11-25-import-kstack-without-its-history-and-reset-its-migrations.md
   - 2026-12-04-publish-a-vendored-source-archive-for-the-build-farms.md
+  - 2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md
 ---
 
 # Release files are named kubetail-\<product\>-\<version\>-\<os\>-\<arch\>

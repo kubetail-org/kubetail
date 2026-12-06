@@ -54,14 +54,54 @@ release_test_keys() {
   done
   printf '%s\n' "$json" >"$1/release-keys.json"
   RELEASE_MLDSA87_SIGNING_KEY=$(cat "$1/current.pem")
-  RELEASE_ECDSA_P384_SIGNING_KEY=$(cat "$1/current.p384.pem")
-  export RELEASE_MLDSA87_SIGNING_KEY RELEASE_ECDSA_P384_SIGNING_KEY
+  RELEASE_ECDSAP384_SIGNING_KEY=$(cat "$1/current.p384.pem")
+  export RELEASE_MLDSA87_SIGNING_KEY RELEASE_ECDSAP384_SIGNING_KEY
 }
 
 # release_test_edit_keys <dir> <jq argument>... rewrites <dir>/release-keys.json
 # with a jq filter.
 release_test_edit_keys() {
   local keys="$1/release-keys.json"
+  shift
+  jq "$@" "$keys" >"$keys.tmp"
+  mv "$keys.tmp" "$keys"
+}
+
+# update_test_pair <dir> <name> writes a throwaway updater pair: <name>.pem and
+# <name>.pub.pem, ML-DSA-87, <name>.p384.pem and <name>.p384.pub.pem, ECDSA
+# P-384, and <name>.id, the pair's id.
+update_test_pair() {
+  ml_dsa_test_key "$1" "$2"
+  ecdsa_test_key "$1" "$2.p384"
+  openssl pkey -pubin -in "$1/$2.pub.pem" -outform DER | openssl dgst -sha512 -r | cut -c1-16 |
+    tr a-f A-F >"$1/$2.id"
+}
+
+# update_test_pair_json <dir> <name> prints a pair as update-keys.json holds
+# it, its endpoint named for its id.
+update_test_pair_json() {
+  jq -n --arg ml_dsa_87 "$(ml_dsa_test_der64 "$1/$2.pub.pem")" \
+    --arg ecdsa_p384 "$(ml_dsa_test_der64 "$1/$2.p384.pub.pem")" \
+    --arg endpoint "https://updates.kubetail.com/desktop/stable/latest-$(cat "$1/$2.id").json" \
+    '{$ml_dsa_87, $ecdsa_p384, $endpoint}'
+}
+
+# update_test_keys <dir> <current> <standby> writes <dir>/update-keys.json
+# naming two pairs update_test_pair made, and exports the current pair's
+# private halves as the signing secrets.
+update_test_keys() {
+  jq -n --argjson current "$(update_test_pair_json "$1" "$2")" \
+    --argjson standby "$(update_test_pair_json "$1" "$3")" \
+    '{$current, $standby}' >"$1/update-keys.json"
+  DESKTOP_UPDATE_MLDSA87_SIGNING_KEY=$(cat "$1/$2.pem")
+  DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY=$(cat "$1/$2.p384.pem")
+  export DESKTOP_UPDATE_MLDSA87_SIGNING_KEY DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY
+}
+
+# update_test_edit_keys <dir> <jq argument>... rewrites <dir>/update-keys.json
+# with a jq filter.
+update_test_edit_keys() {
+  local keys="$1/update-keys.json"
   shift
   jq "$@" "$keys" >"$keys.tmp"
   mv "$keys.tmp" "$keys"

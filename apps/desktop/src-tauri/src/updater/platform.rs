@@ -12,40 +12,42 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! `tauri-plugin-updater`'s wiring: the check, the offer and the install, on
-//! the real runtime against a real release. Wiring alone; what it decides is in
-//! `mod.rs` and `lib.rs`. Listed in `.github/codecov.yml`'s `ignore`.
+//! The updater's wiring: the check, the offer and the install, on the real
+//! runtime against a real release. Wiring alone; what it decides is in
+//! `mod.rs`, `check.rs`, `download.rs`, `install.rs` and `lib.rs`. Listed in
+//! `.github/codecov.yml`'s `ignore`.
 
 use std::sync::{Mutex, MutexGuard};
 
 use tauri::plugin::TauriPlugin;
 use tauri::{AppHandle, Manager, Runtime};
-use tauri_plugin_updater::{Config, Error, Update, Updater, UpdaterExt};
+use tauri_plugin_updater::{Config, UpdaterExt};
 
+use super::check::Available;
 use super::{Found, Offer};
 use crate::state::AppState;
 
 /// The update the tray offers.
 #[derive(Default)]
-struct Pending(Mutex<Offer<Update>>);
+struct Pending(Mutex<Offer<Available>>);
 
 impl Pending {
-    fn lock(&self) -> MutexGuard<'_, Offer<Update>> {
+    fn lock(&self) -> MutexGuard<'_, Offer<Available>> {
         self.0.lock().unwrap_or_else(|p| p.into_inner())
     }
 }
 
-impl Found for Update {
-    fn version(&self) -> &str {
-        &self.version
-    }
-}
-
-/// The plugin, configured by `plugins.updater` in `tauri.conf.json`: the
-/// current key and its manifest. It registers commands, but no capability
+/// The plugin, configured by `plugins.updater` in `tauri.conf.json`, which
+/// names no endpoint: the host checks the manifests itself, and the plugin
+/// installs a verified bundle. It registers commands, but no capability
 /// grants them.
 pub fn plugin<R: Runtime>() -> TauriPlugin<R, Config> {
     tauri_plugin_updater::Builder::new().build()
+}
+
+/// The HTTP client of the check and the download.
+fn client(app: &AppHandle) -> reqwest::Result<reqwest::Client> {
+    super::client_builder(&app.package_info().version).build()
 }
 
 /// Checks for an update until the app quits, and keeps the tray's offer to the
@@ -59,18 +61,22 @@ pub fn spawn_update_checker(app: &AppHandle, rebuild: fn(&AppHandle)) {
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let updaters = match updaters(&app) {
-            Ok(updaters) => updaters,
+        let client = match client(&app) {
+            Ok(client) => client,
             Err(err) => {
-                tracing::error!(%err, "failed to build the updater");
+                tracing::error!(%err, "failed to build the updater's client");
                 return;
             }
         };
+        let keys = super::manifest::keys();
+        let pairs = [keys.current, keys.standby];
+        let target = super::target();
+        let installed = app.package_info().version.clone();
         let shutdown = app.state::<AppState>().shutdown.clone();
         super::watch(
             shutdown,
             super::Schedule::wall_clock(),
-            || super::check_each(updaters.iter().map(check)),
+            || super::check::check_pairs(&client, &pairs, &target, &installed),
             |found| {
                 let pending = app.state::<Pending>();
                 let mut offer = pending.lock();
@@ -91,9 +97,10 @@ pub fn spawn_update_checker(app: &AppHandle, rebuild: fn(&AppHandle)) {
     });
 }
 
-/// The tray's update item: downloads the offered update, checks its signature,
-/// installs it, stops the sidecar and restarts. The offer is withdrawn while it
-/// runs and comes back if it fails before the sidecar is stopped.
+/// The tray's update item: downloads the offered bundle, checks its size and
+/// SHA-512 against the verified manifest, installs it, stops the sidecar and
+/// restarts. The offer is withdrawn while it runs and comes back if it fails
+/// before the sidecar is stopped.
 pub fn install(app: &AppHandle, rebuild: fn(&AppHandle)) {
     let Some(update) = app.state::<Pending>().lock().take() else {
         return;
@@ -103,10 +110,13 @@ pub fn install(app: &AppHandle, rebuild: fn(&AppHandle)) {
 
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        tracing::info!(version = %update.version, "downloading update");
-        // `download` refuses bytes whose signature or signed version is not
-        // the pinned key's.
-        let bytes = match update.download(|_, _| {}, || {}).await {
+        let version = update.version().to_owned();
+        tracing::info!(%version, "downloading update");
+        let downloaded = match client(&app) {
+            Ok(client) => super::download::download(&client, &update.entry).await,
+            Err(err) => Err(err.into()),
+        };
+        let bytes = match downloaded {
             Ok(bytes) => bytes,
             Err(err) => {
                 tracing::error!(%err, "update download failed");
@@ -117,14 +127,21 @@ pub fn install(app: &AppHandle, rebuild: fn(&AppHandle)) {
         if app.state::<AppState>().shutdown.is_cancelled() {
             return;
         }
+        let prepared = match super::install::prepare(builder(&app), &update) {
+            Ok(prepared) => prepared,
+            Err(err) => {
+                tracing::error!(%err, "update install failed");
+                offer_again(&app, update, rebuild);
+                return;
+            }
+        };
 
         // Blocking: on macOS `install` swaps the app bundle, and `stop_for_install`
         // waits for the sidecar. On Windows `install` stops the sidecar through
         // `builder`'s `on_before_exit`, then ends the process itself.
-        let installing = update.clone();
         let installing_app = app.clone();
         let installed = tauri::async_runtime::spawn_blocking(move || {
-            installing.install(bytes)?;
+            prepared.install(bytes)?;
             tauri_plugin_updater::Result::Ok(crate::stop_for_install(&installing_app))
         })
         .await;
@@ -132,11 +149,11 @@ pub fn install(app: &AppHandle, rebuild: fn(&AppHandle)) {
             // The restart's `ExitRequested` cannot be prevented, so the sidecar
             // is stopped before it is raised.
             Ok(Ok(true)) => {
-                tracing::info!(version = %update.version, "update installed; restarting");
+                tracing::info!(%version, "update installed; restarting");
                 app.request_restart();
             }
             Ok(Ok(false)) => {
-                tracing::info!(version = %update.version, "update installed; a quit is under way");
+                tracing::info!(%version, "update installed; a quit is under way");
             }
             Ok(Err(err)) => {
                 tracing::error!(%err, "update install failed");
@@ -152,32 +169,10 @@ pub fn install(app: &AppHandle, rebuild: fn(&AppHandle)) {
     });
 }
 
-fn offer_again(app: &AppHandle, update: Update, rebuild: fn(&AppHandle)) {
-    super::offer(app, Some(update.version.clone()));
+fn offer_again(app: &AppHandle, update: Available, rebuild: fn(&AppHandle)) {
+    super::offer(app, Some(update.version().to_owned()));
     app.state::<Pending>().lock().failed(update);
     rebuild(app);
-}
-
-/// One key's check. A key with no manifest on `updates.kubetail.com`, as the
-/// standby has until it is promoted, finds nothing.
-async fn check(updater: &Updater) -> tauri_plugin_updater::Result<Option<Update>> {
-    match updater.check().await {
-        Err(Error::ReleaseNotFound) => Ok(None),
-        checked => checked,
-    }
-}
-
-/// An updater for each key, the current one first. The update a check returns
-/// is verified against the key that found it.
-fn updaters(app: &AppHandle) -> tauri_plugin_updater::Result<[Updater; 2]> {
-    let standby = super::standby();
-    Ok([
-        builder(app).build()?,
-        builder(app)
-            .pubkey(standby.pubkey)
-            .endpoints(vec![standby.endpoint.parse()?])?
-            .build()?,
-    ])
 }
 
 /// The builder, with the stop the Windows installer runs before it starts
@@ -187,21 +182,9 @@ fn updaters(app: &AppHandle) -> tauri_plugin_updater::Result<[Updater; 2]> {
 /// the installer finds its executable locked.
 fn builder(app: &AppHandle) -> tauri_plugin_updater::UpdaterBuilder {
     let hook = app.clone();
-    // The plugin builds the check's and the download's clients alike, naming
-    // itself, and `configure_client` runs last on both.
-    let user_agent = super::user_agent(&app.package_info().version);
-    // `timeout` bounds the check alone: the plugin gives the `Update` it
-    // returns none, so the read timeout is what ends a stalled download.
-    app.updater_builder()
-        .timeout(super::CHECK_TIMEOUT)
-        .configure_client(move |client| {
-            client
-                .read_timeout(super::DOWNLOAD_STALL)
-                .user_agent(user_agent.clone())
-        })
-        .on_before_exit(move || {
-            crate::stop_for_install(&hook);
-            hook.cleanup_before_exit();
-            crate::exited(&hook);
-        })
+    app.updater_builder().on_before_exit(move || {
+        crate::stop_for_install(&hook);
+        hook.cleanup_before_exit();
+        crate::exited(&hook);
+    })
 }
