@@ -12,27 +12,33 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The in-app updater, on macOS and Windows. The app trusts two keys: the
-//! current one, `plugins.updater` in `tauri.conf.json`, and an offline standby,
-//! `updater-standby.json`. The host checks each key's manifest,
-//! `https://updates.kubetail.com/desktop/stable/latest-<key id>.json`, at launch
-//! and every 12 hours by the wall clock, and offers what it finds as a tray
-//! item, replacing the offer when a newer release appears; the user's click
-//! downloads it, checks its signature against the key whose manifest named it,
-//! installs it, stops the sidecar as a quit does and restarts, so the old
-//! sidecar stops before the new one starts. The webview is granted nothing from
-//! the updater plugin. Linux applies no update: its package manager owns the
-//! install. Nor does a build without the `updater` feature, as MacPorts' is.
+//! The in-app updater, on macOS and Windows. The app trusts two pairs of keys,
+//! each an ML-DSA-87 and an ECDSA P-384 key, in `update-keys.json`: the
+//! current pair and an offline standby. The host checks each pair's envelope,
+//! `https://updates.kubetail.com/desktop/stable/latest-<pair id>.json`, at
+//! launch and every 12 hours by the wall clock, verifies it against that pair's
+//! two keys, and offers what it finds as a tray item, replacing the offer when
+//! a newer release appears; the user's click downloads the bundle, checks its
+//! size and SHA-512 against the verified manifest, installs it, stops the
+//! sidecar as a quit does and restarts, so the old sidecar stops before the
+//! new one starts. The webview is granted nothing from the updater plugin.
+//! Linux applies no update: its package manager owns the install. Nor does a
+//! build without the `updater` feature, as MacPorts' is.
 //! → ADR
-//! `docs/adr/2026-11-08-the-updater-trusts-a-current-and-a-standby-key.md`,
+//! `docs/adr/2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md`,
 //! `docs/adr/2026-12-04-macos-gets-the-app-on-macports-built-from-the-vendored-source.md`.
 //!
-//! This file is the part every platform compiles and tests; `platform.rs`
-//! holds the plugin.
+//! This file, `manifest.rs`, `check.rs` and `download.rs` are the part every
+//! platform compiles and tests; `install.rs` and `platform.rs` hold the plugin.
 
 // Linux tests this file but runs no updater.
 #![cfg_attr(target_os = "linux", allow(dead_code))]
 
+pub mod check;
+pub mod download;
+#[cfg(any(target_os = "macos", windows))]
+mod install;
+pub mod manifest;
 #[cfg(any(target_os = "macos", windows))]
 pub mod platform;
 
@@ -40,7 +46,6 @@ use std::fmt::Display;
 use std::future::Future;
 use std::time::{Duration, SystemTime};
 
-use serde::Deserialize;
 use tauri::{AppHandle, Manager, Runtime};
 use tokio_util::sync::CancellationToken;
 
@@ -54,8 +59,8 @@ pub const CHECK_INTERVAL: Duration = Duration::from_secs(12 * 60 * 60);
 /// during the sleep.
 pub const CHECK_TICK: Duration = Duration::from_secs(60 * 60);
 
-/// How long one key's check may take. A check that runs out fails like any
-/// other, so the next key and the next check still run.
+/// How long one pair's check may take. A check that runs out fails like any
+/// other, so the next pair and the next check still run.
 pub const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How long a download may go without receiving a byte before it fails.
@@ -81,22 +86,34 @@ fn go_name(rust: &str) -> &str {
     }
 }
 
-/// A key the app trusts, and the manifest signed with it.
-#[derive(Deserialize)]
-pub struct Key {
-    pub pubkey: String,
-    pub endpoint: String,
+/// The HTTP client of the check and the download, before it is built: the
+/// sidecar's User-Agent, and `DOWNLOAD_STALL` as the read timeout, which ends
+/// a stalled download.
+pub fn client_builder(version: impl Display) -> reqwest::ClientBuilder {
+    // reqwest is built with no TLS provider of its own, as the plugin's is;
+    // this installs the same one the plugin does, unless one is installed.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    reqwest::Client::builder()
+        .user_agent(user_agent(version))
+        .read_timeout(DOWNLOAD_STALL)
 }
 
-/// The standby key: kept offline, it signs nothing until a rotation promotes
-/// it to `plugins.updater`, and then the apps already installed trust it.
-pub fn standby() -> Key {
-    // Parsed by `the_updater_pins_its_keys_manifests_and_signed_version`.
-    serde_json::from_str(include_str!("../../updater-standby.json")).expect("updater-standby.json")
+/// The manifest's key for this platform: the plugin's `{{target}}`,
+/// `<os>-<arch>` with `darwin` for macOS. A manifest names no Linux target.
+pub fn target() -> String {
+    target_of(std::env::consts::OS, std::env::consts::ARCH)
 }
 
-/// Runs each key's check in order and returns the first update found. A failed
-/// check does not hide a later key's update; when no key finds one, the first
+fn target_of(os: &str, arch: &str) -> String {
+    let os = match os {
+        "macos" => "darwin",
+        other => other,
+    };
+    format!("{os}-{arch}")
+}
+
+/// Runs each pair's check in order and returns the first update found. A failed
+/// check does not hide a later pair's update; when no pair finds one, the first
 /// failure is returned.
 pub async fn check_each<U, E, Fut>(checks: impl IntoIterator<Item = Fut>) -> Result<Option<U>, E>
 where
@@ -146,7 +163,7 @@ impl<N: Fn() -> SystemTime> Schedule<N> {
 }
 
 /// Runs `check` on `schedule` until `shutdown`, and hands each answer to
-/// `found`: the update, or `None` when no key has one. A failed check is
+/// `found`: the update, or `None` when no pair has one. A failed check is
 /// logged and never reaches `found`, so the offer stands: not knowing of an
 /// update is where the user already was.
 pub async fn watch<U, E, Fut>(
@@ -465,85 +482,92 @@ mod tests {
         assert_eq!(check_each(checks).await, Ok(None));
     }
 
-    /// A minisign key's id, as its comment prints it: bytes 2..10 of the key,
-    /// little-endian, under the base64 Tauri wraps the key file in. The same
-    /// derivation as `scripts/sign-updater.sh`'s `key_id`.
-    fn key_id(pubkey: &str) -> String {
-        use base64::prelude::*;
-
-        let file = BASE64_STANDARD.decode(pubkey).unwrap();
-        let key = std::str::from_utf8(&file).unwrap().lines().nth(1).unwrap();
-        let key = BASE64_STANDARD.decode(key).unwrap();
-        format!(
-            "{:016X}",
-            u64::from_le_bytes(key[2..10].try_into().unwrap())
-        )
-    }
-
-    #[test]
-    fn a_key_id_is_the_one_minisign_prints() {
-        // A throwaway key from `cargo tauri signer generate`; its comment reads
-        // "minisign public key: DEE18E44572B81F3".
-        let pubkey = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERFRTE4RTQ0NTcyQjgxRjMKUldUemdTdFhSSTdoM3RSTnBQWnN6QW43TGZ6MzNtcEkxZFlldEJ1KzJhR2x3VVpCTmc2bXRNTEcK";
-
-        assert_eq!(key_id(pubkey), "DEE18E44572B81F3");
-        assert_eq!(expected_id(pubkey), "DEE18E44572B81F3");
-        assert_eq!(expected_id(""), "0000000000000000");
-    }
-
-    /// The id a key's manifest is named after; a placeholder until the key
-    /// exists, which `scripts/sign-updater.sh` refuses to release.
-    fn expected_id(pubkey: &str) -> String {
-        if pubkey.is_empty() {
+    /// The id a pair's envelope is named after; a placeholder until the keys
+    /// exist, which `scripts/check-update-keys.sh` refuses to release.
+    fn expected_id(pair: &manifest::Pair) -> String {
+        if pair.ml_dsa_87.is_empty() {
             "0000000000000000".to_owned()
         } else {
-            key_id(pubkey)
+            pair.id()
         }
     }
 
-    /// The id a manifest URL names: `latest-<id>.json` in the desktop's stable
+    /// The id an envelope URL names: `latest-<id>.json` in the desktop's stable
     /// channel.
     fn endpoint_id(endpoint: &str) -> &str {
         endpoint
             .strip_prefix("https://updates.kubetail.com/desktop/stable/latest-")
             .and_then(|name| name.strip_suffix(".json"))
-            .expect("updates.kubetail.com's latest-<key id>.json")
+            .expect("updates.kubetail.com's latest-<pair id>.json")
     }
 
-    /// The app trusts what these files name: the current key and the standby,
-    /// each with the manifest named after its id, and only a signature made
-    /// for the manifest's version.
+    /// Fails unless each pair's endpoint names its id and the standby is a
+    /// second pair. Placeholder keys, until they exist, pass.
+    fn assert_pinned(keys: &manifest::Keys) {
+        for (name, pair) in [("current", &keys.current), ("standby", &keys.standby)] {
+            assert_eq!(
+                endpoint_id(&pair.endpoint),
+                expected_id(pair),
+                "the {name} endpoint names the {name} pair"
+            );
+            assert_eq!(
+                pair.ml_dsa_87.is_empty(),
+                pair.ecdsa_p384.is_empty(),
+                "the {name} pair is both keys or a placeholder"
+            );
+        }
+        let placeholders = keys.current.ml_dsa_87.is_empty() && keys.standby.ml_dsa_87.is_empty();
+        assert!(
+            placeholders
+                || (keys.current.ml_dsa_87 != keys.standby.ml_dsa_87
+                    && keys.current.ecdsa_p384 != keys.standby.ecdsa_p384),
+            "the standby is a second pair"
+        );
+    }
+
+    /// A fixture pair with the endpoint `update-keys.json` would give it.
+    fn pinned_fixture(name: &str) -> manifest::Pair {
+        let pair = manifest::tests::fixture_pair(name);
+        manifest::Pair {
+            endpoint: format!(
+                "https://updates.kubetail.com/desktop/stable/latest-{}.json",
+                pair.id()
+            ),
+            ..pair
+        }
+    }
+
+    /// The app trusts what `update-keys.json` names: the current pair and the
+    /// standby, each with the envelope named after its id. The plugin's own
+    /// check is unused: it has no endpoint, and its key is unset.
     #[test]
-    fn the_updater_pins_its_keys_manifests_and_signed_version() {
+    fn the_updater_pins_its_keys_and_manifests() {
+        assert_pinned(&manifest::keys());
+        assert_pinned(&manifest::Keys {
+            current: pinned_fixture("current"),
+            standby: pinned_fixture("standby"),
+        });
+
         let config: serde_json::Value =
             serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
         let updater = &config["plugins"]["updater"];
-
-        let endpoints = updater["endpoints"].as_array().unwrap();
-        assert_eq!(endpoints.len(), 1);
-        let current = Key {
-            pubkey: updater["pubkey"].as_str().unwrap().to_owned(),
-            endpoint: endpoints[0].as_str().unwrap().to_owned(),
-        };
-        let standby = standby();
-
-        for (name, key) in [("current", &current), ("standby", &standby)] {
-            assert_eq!(
-                endpoint_id(&key.endpoint),
-                expected_id(&key.pubkey),
-                "the {name} endpoint names the {name} key"
-            );
-        }
-        let placeholders = current.pubkey.is_empty() && standby.pubkey.is_empty();
-        assert!(
-            placeholders || expected_id(&current.pubkey) != expected_id(&standby.pubkey),
-            "the standby is a second key"
-        );
-
-        assert_eq!(updater["requireSignedVersion"], true);
+        assert_eq!(updater["pubkey"], "");
+        assert!(updater.get("endpoints").is_none());
         assert!(updater.get("dangerousInsecureTransportProtocol").is_none());
         assert!(updater.get("dangerousAcceptInvalidCerts").is_none());
         assert!(updater.get("dangerousAcceptInvalidHostnames").is_none());
+    }
+
+    #[test]
+    fn the_target_is_the_plugins() {
+        assert_eq!(target_of("macos", "aarch64"), "darwin-aarch64");
+        assert_eq!(target_of("macos", "x86_64"), "darwin-x86_64");
+        assert_eq!(target_of("windows", "x86_64"), "windows-x86_64");
+        assert_eq!(target_of("windows", "aarch64"), "windows-aarch64");
+        assert_eq!(
+            target(),
+            target_of(std::env::consts::OS, std::env::consts::ARCH)
+        );
     }
 
     /// An update's MSI replaces the installed one only under the same upgrade

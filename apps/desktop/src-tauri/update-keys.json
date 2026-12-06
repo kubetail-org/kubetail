@@ -1,0 +1,12 @@
+{
+  "current": {
+    "ml_dsa_87": "",
+    "ecdsa_p384": "",
+    "endpoint": "https://updates.kubetail.com/desktop/stable/latest-0000000000000000.json"
+  },
+  "standby": {
+    "ml_dsa_87": "",
+    "ecdsa_p384": "",
+    "endpoint": "https://updates.kubetail.com/desktop/stable/latest-0000000000000000.json"
+  }
+}
