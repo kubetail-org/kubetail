@@ -1,6 +1,6 @@
 # Step 2b: sign each image's name and digest with the release key
 
-Status: Planned
+Status: Deferred until the cluster images' signing changes
 
 Needs: step 1.
 
@@ -36,7 +36,7 @@ statement with it, byte for byte.
   refuses a digest that is not `sha256:<64 hex>` and a repository or tag with a newline.
 - **`scripts/verify-image-statement.sh <repository> <tag> <digest> <statement> <signature>`** builds
   the expected statement with `write-image-statement.sh`, refuses a statement that differs from it
-  in any byte, then verifies the signature against `kubetail-release.pub.pem`. It reads nothing
+  in any byte, then verifies the signature against `current` or `previous` of `release-keys.json`. It reads nothing
   from a registry: the docs show how to fetch the three inputs.
 - **`scripts/push-image-index.sh <repository>:<tag> <index file>`** pushes the index bytes with
   `oras manifest push` and prints their digest, the SHA-256 of the file. That digest names the bytes
@@ -59,7 +59,10 @@ statement with it, byte for byte.
   - After the cosign signatures and before `latest` moves, writes each repository's statement,
     signs it with `sign-release.sh`, and attaches the statement and its `.sig` to that repository's
     digest with `oras attach`, artifact type `application/vnd.kubetail.image-signature.v1`.
-  - Passes `KUBETAIL_RELEASE_SIGNING_KEY` and its password to the signing step alone.
+  - Signs in a job of its own in `release-signing`, since an environment applies to a whole job
+    and this one holds `production`'s Docker Hub token. `release-signing` then allows the
+    `dashboard/v*`, `cluster-api/v*` and `cluster-agent/v*` tags. How the jobs split around
+    `latest` is settled when this step is built.
   - A dry run pushes nothing today, so it signs nothing; it runs `write-image-statement.sh` and
     `sign-release.sh` with a throwaway key over a placeholder digest.
 
@@ -88,8 +91,9 @@ done
 [ "$verified" = yes ]
 ```
 
-The script takes the public key from `KUBETAIL_RELEASE_PUBKEY`, by default the committed
-`kubetail-release.pub.pem`; a user who checked its fingerprint may point it at their own copy.
+The script takes the keys from `KUBETAIL_RELEASE_KEYS`, by default the committed
+`release-keys.json`. A user without a clone checks the signature with `openssl pkeyutl` and the key
+from the keys page, as step 1 shows.
 
 ## What it leaves alone
 
@@ -117,7 +121,7 @@ Bats, on the Linux leg of *Test · Shell*, with a throwaway key:
 
 Elsewhere:
 
-- A dry run of `release-docker.yml` passes without access to `KUBETAIL_RELEASE_SIGNING_KEY*`.
+- A dry run of `release-docker.yml` passes without access to `release-signing`.
 - After the first real release: `oras manifest fetch` of each signed digest returns the index the
   run pushed, and among the referrers of the new type `oras discover` lists on it, at least one
   is accepted by `verify-image-statement.sh` for the repository, tag and digest. Two version tags
