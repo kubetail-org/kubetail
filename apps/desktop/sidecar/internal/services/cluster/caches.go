@@ -768,9 +768,9 @@ func (a cachesAPI) readObjectCountsByKind(ctx context.Context, cacheID ClusterCa
 	}
 	defer store.Release()
 
-	rows, err := store.Kinds(ctx)
+	rows, err := store.KindCatalog(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("read cluster cache %d kinds: %w", cacheID, err)
+		return nil, fmt.Errorf("read cluster cache %d kind catalog: %w", cacheID, err)
 	}
 	counts := make(map[KindRef]int, len(rows))
 	for _, row := range rows {
@@ -1284,7 +1284,7 @@ func (c *clusterCacheController) pruneKinds(
 // sweep prunes nothing; the kinds hash's absence is the "never swept" bit; and rows and
 // hash come out of one read transaction, so a stale hash can never pass its
 // check beside a clear's empty table.
-func (c *clusterCacheController) readKindCatalog(ctx context.Context, cacheID int64) (rows []kubestore.KindRow, everSwept bool, err error) {
+func (c *clusterCacheController) readKindCatalog(ctx context.Context, cacheID int64) (rows []kubestore.KindCatalogRow, everSwept bool, err error) {
 	store, ok, err := c.kubestoreMgr.OpenExisting(cacheID)
 	if err != nil {
 		return nil, false, fmt.Errorf("open cluster cache %d: %w", cacheID, err)
@@ -1294,7 +1294,7 @@ func (c *clusterCacheController) readKindCatalog(ctx context.Context, cacheID in
 	}
 	defer store.Release()
 
-	rows, _, everSwept, err = store.KindsWithHash(ctx)
+	rows, _, everSwept, err = store.KindCatalogWithHash(ctx)
 	if err != nil {
 		return nil, false, fmt.Errorf("read cluster cache %d kind catalog: %w", cacheID, err)
 	}

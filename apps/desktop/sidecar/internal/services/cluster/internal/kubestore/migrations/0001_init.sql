@@ -640,7 +640,7 @@ END;
 -- events.k8s.io/v1 events in one row shape, and both the Event sync's kind_catalog
 -- row and the webview's curated leaf join on core ('v1', 'Event'), so every cached
 -- event rolls into that one key. That catalog row is what makes the count
--- reachable — store.Kinds is a kind_catalog LEFT JOIN, so a count with no catalog
+-- reachable — Store.KindCatalog is a kind_catalog LEFT JOIN, so a count with no catalog
 -- entry beside it is invisible. There is no UPDATE trigger: an event's kind never
 -- changes, and a re-observed event upserts via ON CONFLICT(uid) DO UPDATE, which
 -- fires no trigger here and leaves the count alone.

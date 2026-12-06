@@ -692,19 +692,19 @@ func TestAClaimTakenBeforeAClearDoesNotFollowTheSwap(t *testing.T) {
 	writer, err := m.OpenOrCreate(1)
 	require.NoError(t, err)
 	defer writer.Release()
-	require.NoError(t, writer.SyncKinds(ctx, []KindRow{podRow}, true, 7))
+	require.NoError(t, writer.SyncKindCatalog(ctx, []KindCatalogRow{podRow}, true, 7))
 
 	bound, ok, err := m.OpenExisting(1)
 	require.NoError(t, err)
 	require.True(t, ok)
 	defer bound.Release()
-	kinds, err := bound.Kinds(ctx)
+	kinds, err := bound.KindCatalog(ctx)
 	require.NoError(t, err)
 	require.Len(t, kinds, 1)
 
 	require.NoError(t, m.Clear(1))
 
-	_, err = bound.Kinds(ctx)
+	_, err = bound.KindCatalog(ctx)
 	assert.ErrorIs(t, err, ErrClosed, "the bound store read the file the clear swapped in")
 }
 
@@ -719,14 +719,14 @@ func TestAFreshClaimAfterAClearReadsTheNewFile(t *testing.T) {
 	writer, err := m.OpenOrCreate(1)
 	require.NoError(t, err)
 	defer writer.Release()
-	require.NoError(t, writer.SyncKinds(ctx, []KindRow{podRow}, true, 7))
+	require.NoError(t, writer.SyncKindCatalog(ctx, []KindCatalogRow{podRow}, true, 7))
 	require.NoError(t, m.Clear(1))
 
 	bound, ok, err := m.OpenExisting(1)
 	require.NoError(t, err)
 	require.True(t, ok)
 	defer bound.Release()
-	kinds, err := bound.Kinds(ctx)
+	kinds, err := bound.KindCatalog(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, kinds, "the clear emptied the file")
 }
@@ -743,7 +743,7 @@ func TestOpenExistingReadsACacheNobodyHoldsOpen(t *testing.T) {
 
 	writer, err := m.OpenOrCreate(1)
 	require.NoError(t, err)
-	require.NoError(t, writer.SyncKinds(ctx, []KindRow{podRow}, true, 7))
+	require.NoError(t, writer.SyncKindCatalog(ctx, []KindCatalogRow{podRow}, true, 7))
 	writer.Release()
 	require.False(t, cacheIsOpen(m, 1), "the last release left the file open")
 
@@ -752,7 +752,7 @@ func TestOpenExistingReadsACacheNobodyHoldsOpen(t *testing.T) {
 	require.True(t, ok)
 	defer store.Release()
 
-	kinds, err := store.Kinds(ctx)
+	kinds, err := store.KindCatalog(ctx)
 	require.NoError(t, err)
 	assert.Len(t, kinds, 1)
 }

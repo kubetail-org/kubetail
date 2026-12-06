@@ -18,7 +18,7 @@
 // **Discovery is a probe whose collection cannot be watched.** /api and /apis are plain
 // GETs with no resourceVersion and no watch verb, so a sweep is a cold list with no watch
 // phase and re-lists on the supervisor's cadence where a kind's sync would go live.
-// SyncKinds reconciles its answer by hash and prune, as a relist does by mark and
+// SyncKindCatalog reconciles its answer by hash and prune, as a relist does by mark and
 // sweep. **The answer goes to disk and nowhere else** — the sweep starts no kind and stops
 // none, because what is synced is the records' to say; it publishes news and the kind
 // records' passes do the rest.
@@ -289,11 +289,11 @@ func fanOutInput(snap supervisor.Snapshot) ([]string, bool) {
 //
 // A group that will not answer degrades the sweep rather than failing it: its kinds
 // watch independently and report their own verdicts, so a broken aggregated API shows up
-// twice and correctly. What it does block is the prune, since SyncKinds takes one flag for
+// twice and correctly. What it does block is the prune, since SyncKindCatalog takes one flag for
 // the whole answer.
-func sweepResources(ctx context.Context, conn *kubeconn.Connection, gvs []string) ([]kubestore.KindRow, []string) {
+func sweepResources(ctx context.Context, conn *kubeconn.Connection, gvs []string) ([]kubestore.KindCatalogRow, []string) {
 	var (
-		rows   []kubestore.KindRow
+		rows   []kubestore.KindCatalogRow
 		failed []string
 	)
 	for _, gv := range gvs {
@@ -306,13 +306,13 @@ func sweepResources(ctx context.Context, conn *kubeconn.Connection, gvs []string
 			if !mirrorable(gv, r) {
 				continue
 			}
-			rows = append(rows, kubestore.KindRow{
+			rows = append(rows, kubestore.KindCatalogRow{
 				APIVersion: gv, Kind: r.Kind, Resource: r.Name, Scope: scopeOf(r.Namespaced),
 			})
 		}
 	}
 	// Sorted so a hash names the answer rather than the order the legs came back in.
-	slices.SortFunc(rows, func(a, b kubestore.KindRow) int {
+	slices.SortFunc(rows, func(a, b kubestore.KindCatalogRow) int {
 		return strings.Compare(a.APIVersion+"/"+a.Kind, b.APIVersion+"/"+b.Kind)
 	})
 	return rows, failed
@@ -357,7 +357,7 @@ type printerColumn struct {
 // **Best-effort, and outside the verdict**: listing CRDs is a cluster-scoped read RBAC
 // commonly denies, and failing a sweep over it would take discovery away from users it
 // otherwise serves. A refusal leaves every kind reading as built-in, with no columns.
-func markCRDs(ctx context.Context, conn *kubeconn.Connection, rows []kubestore.KindRow) {
+func markCRDs(ctx context.Context, conn *kubeconn.Connection, rows []kubestore.KindCatalogRow) {
 	list, err := conn.Dynamic.Resource(crdGVR).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return
@@ -423,26 +423,26 @@ func encodeColumns(version map[string]any) string {
 // catalogWriter is the store as the sweep uses it: the hash the table carries, and the
 // write that replaces it.
 type catalogWriter interface {
-	KindsWithHash(ctx context.Context) ([]kubestore.KindRow, uint64, bool, error)
-	SyncKinds(ctx context.Context, rows []kubestore.KindRow, prune bool, kindsHash uint64) error
+	KindCatalogWithHash(ctx context.Context) ([]kubestore.KindCatalogRow, uint64, bool, error)
+	SyncKindCatalog(ctx context.Context, rows []kubestore.KindCatalogRow, prune bool, kindsHash uint64) error
 }
 
 // commitCatalog writes the sweep's answer and reports whether it wrote.
 //
-// It **skips a write whose hash the table already carries**: SyncKinds is a delete
+// It **skips a write whose hash the table already carries**: SyncKindCatalog is a delete
 // plus an upsert per row — six hundred statements for a large catalog, in one transaction
 // against the single writer every kind's deltas queue behind. The stored hash is read
 // rather than remembered, so a restart and a cleared cache each write once instead of
 // skipping over a table that no longer holds the answer.
-func commitCatalog(ctx context.Context, store catalogWriter, rows []kubestore.KindRow, prune bool, kindsHash uint64) (bool, error) {
-	_, stored, ok, err := store.KindsWithHash(ctx)
+func commitCatalog(ctx context.Context, store catalogWriter, rows []kubestore.KindCatalogRow, prune bool, kindsHash uint64) (bool, error) {
+	_, stored, ok, err := store.KindCatalogWithHash(ctx)
 	if err != nil {
 		return false, err
 	}
 	if ok && stored == kindsHash {
 		return false, nil
 	}
-	if err := store.SyncKinds(ctx, rows, prune, kindsHash); err != nil {
+	if err := store.SyncKindCatalog(ctx, rows, prune, kindsHash); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -451,7 +451,7 @@ func commitCatalog(ctx context.Context, store catalogWriter, rows []kubestore.Ki
 // kindsHashOf names one answer: the rows, and whether it was complete enough to prune. The
 // prune flag is part of it because a partial answer and a complete one over identical rows
 // are different writes — the second must delete what the first left standing.
-func kindsHashOf(rows []kubestore.KindRow, prune bool) uint64 {
+func kindsHashOf(rows []kubestore.KindCatalogRow, prune bool) uint64 {
 	h := fnv.New64a()
 	fmt.Fprintf(h, "%t\x00", prune)
 	for _, r := range rows {

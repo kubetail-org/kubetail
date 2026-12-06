@@ -620,7 +620,7 @@ func TestListedKindsAreTheCatalogKindsWithACookie(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	store := newTestStore(t)
-	require.NoError(t, store.SyncKinds(ctx, []KindRow{
+	require.NoError(t, store.SyncKindCatalog(ctx, []KindCatalogRow{
 		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: ScopeNamespaced},
 		{APIVersion: "apps/v1", Kind: "Deployment", Resource: "deployments", Scope: ScopeNamespaced},
 	}, true, 7))
@@ -915,8 +915,8 @@ func TestAStoreWhoseFileIsGoneAnswersErrClosed(t *testing.T) {
 	assert.ErrorIs(t, err, ErrClosed)
 	_, err = store.ListenForChanges()
 	assert.ErrorIs(t, err, ErrClosed)
-	assert.ErrorIs(t, store.SyncKinds(ctx, nil, true, 1), ErrClosed)
-	_, err = store.Kinds(ctx)
+	assert.ErrorIs(t, store.SyncKindCatalog(ctx, nil, true, 1), ErrClosed)
+	_, err = store.KindCatalog(ctx)
 	assert.ErrorIs(t, err, ErrClosed)
 	_, _, err = store.EventsWithCursor(ctx)
 	assert.ErrorIs(t, err, ErrClosed)
@@ -994,13 +994,13 @@ func TestClearKindKeepsTheCatalogRow(t *testing.T) {
 
 	ctx := context.Background()
 	s := newTestStore(t)
-	require.NoError(t, s.SyncKinds(ctx, []KindRow{podRow}, true, 7))
+	require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{podRow}, true, 7))
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, pod("uid-1", "api-0", "42")))
 
 	require.NoError(t, s.ClearKind(ctx, podKind))
 
 	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM objects`))
-	assert.Equal(t, []KindRow{podRow}, catalogRows(t, s))
+	assert.Equal(t, []KindCatalogRow{podRow}, catalogRows(t, s))
 }
 
 // A subscription named for one kind must not wake on another's writes, or every object
@@ -1148,8 +1148,8 @@ func TestEveryOperationReportsAStorageFault(t *testing.T) {
 		"ClearKindEvents": func(ctx context.Context, s *Store) error {
 			return s.ClearKind(ctx, eventsKind)
 		},
-		"Kinds": func(ctx context.Context, s *Store) error {
-			_, err := s.Kinds(ctx)
+		"KindCatalog": func(ctx context.Context, s *Store) error {
+			_, err := s.KindCatalog(ctx)
 			return err
 		},
 		"Events": func(ctx context.Context, s *Store) error {
@@ -1164,8 +1164,8 @@ func TestEveryOperationReportsAStorageFault(t *testing.T) {
 			_, _, err := s.ObjectBody(ctx, "uid-1")
 			return err
 		},
-		"SyncKinds": func(ctx context.Context, s *Store) error {
-			return s.SyncKinds(ctx, []KindRow{{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: "Namespaced"}}, true, 1)
+		"SyncKindCatalog": func(ctx context.Context, s *Store) error {
+			return s.SyncKindCatalog(ctx, []KindCatalogRow{{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: "Namespaced"}}, true, 1)
 		},
 		"WritePage": func(ctx context.Context, s *Store) error {
 			r, err := s.BeginReplace(podKind)
@@ -1498,10 +1498,10 @@ func TestAFailedClearLeavesAnExactCount(t *testing.T) {
 // The catalog is written in one transaction with the hash that names the sweep:
 // rows a reader can see under a hash the sweep did not write would pass the
 // freshness check while carrying someone else's answer.
-func TestSyncKindsIsAllOrNothing(t *testing.T) {
+func TestSyncKindCatalogIsAllOrNothing(t *testing.T) {
 	t.Parallel()
 
-	rows := []KindRow{{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: "Namespaced"}}
+	rows := []KindCatalogRow{{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: "Namespaced"}}
 	steps := []struct{ table, op string }{
 		{"kind_catalog", "DELETE"},
 		{"kind_catalog", "INSERT"},
@@ -1513,14 +1513,14 @@ func TestSyncKindsIsAllOrNothing(t *testing.T) {
 			ctx := context.Background()
 			s := newTestStore(t)
 			// A row for the rename-resolving DELETE to fire on.
-			require.NoError(t, s.SyncKinds(ctx, []KindRow{
+			require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{
 				{APIVersion: "v1", Kind: "Stale", Resource: "pods", Scope: "Namespaced"},
 			}, true, 1))
 			failWrites(t, s, step.table, step.op)
 
-			require.Error(t, s.SyncKinds(ctx, rows, true, 2))
+			require.Error(t, s.SyncKindCatalog(ctx, rows, true, 2))
 
-			got, kindsHash, ok, err := s.KindsWithHash(ctx)
+			got, kindsHash, ok, err := s.KindCatalogWithHash(ctx)
 			require.NoError(t, err)
 			require.True(t, ok)
 			assert.Equal(t, uint64(1), kindsHash)
@@ -1532,18 +1532,18 @@ func TestSyncKindsIsAllOrNothing(t *testing.T) {
 
 // A sweep that carried nothing empties the catalog: the cluster serves no kinds this
 // cache can reach, which is different from a partial answer that prunes nothing.
-func TestSyncKindsWithNoRowsEmptiesTheCatalog(t *testing.T) {
+func TestSyncKindCatalogWithNoRowsEmptiesTheCatalog(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
 	s := newTestStore(t)
-	require.NoError(t, s.SyncKinds(ctx, []KindRow{
+	require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{
 		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: "Namespaced"},
 	}, true, 1))
 
-	require.NoError(t, s.SyncKinds(ctx, nil, true, 2))
+	require.NoError(t, s.SyncKindCatalog(ctx, nil, true, 2))
 
-	got, err := s.Kinds(ctx)
+	got, err := s.KindCatalog(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, got)
 }
@@ -2020,7 +2020,7 @@ func TestAWatchWhoseCursorSitsBetweenTwoBatchesEndsWithTheClustersObjects(t *tes
 			t.Parallel()
 
 			s := newTestStore(t)
-			require.NoError(t, s.SyncKinds(context.Background(), []KindRow{podRow}, true, 7))
+			require.NoError(t, s.SyncKindCatalog(context.Background(), []KindCatalogRow{podRow}, true, 7))
 			running := livedPods(t, s, 6)
 			watch := &heldPods{uids: map[string]bool{}}
 			watch.read(t, s)

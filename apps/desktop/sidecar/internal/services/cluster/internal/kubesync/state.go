@@ -166,7 +166,7 @@ type KindState struct {
 	//
 	// No row count: kind_counts is trigger-maintained, so one here would be a stale copy
 	// of a number the database keeps authoritatively, bought with a query per commit. A
-	// consumer reads Store.Kinds, which joins every kind's count in one go.
+	// consumer reads Store.KindCatalog, which joins every kind's count in one go.
 	LastUpdateAt time.Time
 	LastLiveAt   time.Time
 

@@ -73,7 +73,7 @@ func populated(t *testing.T) *Store {
 	t.Helper()
 	ctx := context.Background()
 	s := newTestStore(t)
-	require.NoError(t, s.SyncKinds(ctx, []KindRow{
+	require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{
 		podRow, deploymentRow,
 		{APIVersion: "apps/v1", Kind: "ReplicaSet", Resource: "replicasets", Scope: ScopeNamespaced},
 		{APIVersion: "v1", Kind: "Event", Resource: "events", Scope: ScopeNamespaced},
@@ -1272,15 +1272,15 @@ func TestTheRefsViewResolvesTargets(t *testing.T) {
 	bindingKind := Kind{APIVersion: rbacGroup + "/v1", Kind: "RoleBinding", Resource: "rolebindings"}
 	widgetV1 := Kind{APIVersion: "example.com/v1", Kind: "Widget", Resource: "widgets"}
 	hpaKind := Kind{APIVersion: "autoscaling/v2", Kind: "HorizontalPodAutoscaler", Resource: "horizontalpodautoscalers"}
-	var rows []KindRow
+	var rows []KindCatalogRow
 	for _, k := range []Kind{podKind, configMapKind, clusterRoleKind, bindingKind, widgetV1, hpaKind,
 		{APIVersion: "v1", Kind: "Secret", Resource: "secrets"},
 		// The same kind at a second version: the lookup must not double a row.
 		{APIVersion: "example.com/v2", Kind: "Widget", Resource: "widgets"},
 	} {
-		rows = append(rows, KindRow{APIVersion: k.APIVersion, Kind: k.Kind, Resource: k.Resource, Scope: ScopeNamespaced})
+		rows = append(rows, KindCatalogRow{APIVersion: k.APIVersion, Kind: k.Kind, Resource: k.Resource, Scope: ScopeNamespaced})
 	}
-	require.NoError(t, s.SyncKinds(ctx, rows, true, 1))
+	require.NoError(t, s.SyncKindCatalog(ctx, rows, true, 1))
 	for _, r := range rows {
 		require.NoError(t, s.SetCookie(ctx, r.APIVersion, r.Resource, "1"))
 	}
@@ -1323,7 +1323,7 @@ func TestTheRefsViewSaysWhenItCannotTell(t *testing.T) {
 
 	ctx := context.Background()
 	s := newTestStore(t)
-	require.NoError(t, s.SyncKinds(ctx, []KindRow{podRow,
+	require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{podRow,
 		{APIVersion: "v1", Kind: "Secret", Resource: "secrets", Scope: ScopeNamespaced}}, true, 1))
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, obj(map[string]any{"apiVersion": "v1", "kind": "Pod",
 		"metadata": map[string]any{"uid": "pod", "name": "pod", "namespace": "prod", "resourceVersion": "1"},
@@ -1364,11 +1364,11 @@ func syntheticCache(b *testing.B) *Store {
 	s := newTestStore(b)
 
 	kinds := []Kind{podKind, configMapKind, secretKind, serviceKind, deploymentKind}
-	var rows []KindRow
+	var rows []KindCatalogRow
 	for _, k := range kinds {
-		rows = append(rows, KindRow{APIVersion: k.APIVersion, Kind: k.Kind, Resource: k.Resource, Scope: ScopeNamespaced})
+		rows = append(rows, KindCatalogRow{APIVersion: k.APIVersion, Kind: k.Kind, Resource: k.Resource, Scope: ScopeNamespaced})
 	}
-	require.NoError(b, s.SyncKinds(ctx, rows, true, 1))
+	require.NoError(b, s.SyncKindCatalog(ctx, rows, true, 1))
 
 	const namespaces, podsPer, selectorsPer, targetsPer = 50, 200, 40, 20
 	bodies := map[Kind][]*unstructured.Unstructured{}
@@ -1639,7 +1639,7 @@ func suspectsCache(t *testing.T) *Store {
 	t.Helper()
 	ctx := context.Background()
 	s := newTestStore(t)
-	require.NoError(t, s.SyncKinds(ctx, []KindRow{
+	require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{
 		podRow, deploymentRow,
 		{APIVersion: "apps/v1", Kind: "ReplicaSet", Resource: "replicasets", Scope: ScopeNamespaced},
 		{APIVersion: "v1", Kind: "ConfigMap", Resource: "configmaps", Scope: ScopeNamespaced},

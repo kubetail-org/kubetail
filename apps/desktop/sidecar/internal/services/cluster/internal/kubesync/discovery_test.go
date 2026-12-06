@@ -46,7 +46,7 @@ func TestASweepWritesWhatTheClusterServesToTheCatalog(t *testing.T) {
 	svc.TrackDiscovery(1, testParams)
 	awaitDiscovered(t, svc, 1)
 
-	assert.Equal(t, []kubestore.KindRow{
+	assert.Equal(t, []kubestore.KindCatalogRow{
 		{APIVersion: "apps/v1", Kind: "Deployment", Resource: "deployments", Scope: kubestore.ScopeNamespaced},
 		{APIVersion: "v1", Kind: "Namespace", Resource: "namespaces", Scope: kubestore.ScopeCluster},
 		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
@@ -83,7 +83,7 @@ func TestASweepKeepsOnlyWhatAKindSyncCanMirror(t *testing.T) {
 	svc.TrackDiscovery(1, testParams)
 	awaitDiscovered(t, svc, 1)
 
-	assert.Equal(t, []kubestore.KindRow{
+	assert.Equal(t, []kubestore.KindCatalogRow{
 		{APIVersion: "apps/v1", Kind: "Deployment", Resource: "deployments", Scope: kubestore.ScopeNamespaced},
 		{APIVersion: "v1", Kind: "Event", Resource: "events", Scope: kubestore.ScopeNamespaced},
 		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
@@ -211,13 +211,13 @@ func TestASweepRefusesAConnectionAnsweringAsAnotherCluster(t *testing.T) {
 func TestKindsHashCoversPrinterColumns(t *testing.T) {
 	t.Parallel()
 
-	row := kubestore.KindRow{APIVersion: "example.com/v1", Kind: "Widget", Resource: "widgets", Scope: kubestore.ScopeNamespaced, IsCRD: true}
+	row := kubestore.KindCatalogRow{APIVersion: "example.com/v1", Kind: "Widget", Resource: "widgets", Scope: kubestore.ScopeNamespaced, IsCRD: true}
 	withColumns := row
 	withColumns.PrinterColumns = `[{"name":"Replicas","type":"integer","jsonPath":".spec.replicas","priority":0}]`
 
 	assert.NotEqual(t,
-		kindsHashOf([]kubestore.KindRow{row}, true),
-		kindsHashOf([]kubestore.KindRow{withColumns}, true))
+		kindsHashOf([]kubestore.KindCatalogRow{row}, true),
+		kindsHashOf([]kubestore.KindCatalogRow{withColumns}, true))
 }
 
 func TestIsCRDComesFromTheCRDList(t *testing.T) {
@@ -238,7 +238,7 @@ func TestIsCRDComesFromTheCRDList(t *testing.T) {
 	svc.TrackDiscovery(1, testParams)
 	awaitDiscovered(t, svc, 1)
 
-	assert.Equal(t, []kubestore.KindRow{
+	assert.Equal(t, []kubestore.KindCatalogRow{
 		{APIVersion: "example.com/v1", Kind: "Widget", Resource: "widgets", Scope: kubestore.ScopeNamespaced, IsCRD: true},
 		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
 	}, catalogOf(t, svc, 1))
@@ -319,7 +319,7 @@ func TestARefusedCRDListLeavesEveryKindBuiltIn(t *testing.T) {
 	svc.TrackDiscovery(1, testParams)
 	awaitDiscovered(t, svc, 1)
 
-	assert.Equal(t, []kubestore.KindRow{
+	assert.Equal(t, []kubestore.KindCatalogRow{
 		{APIVersion: "example.com/v1", Kind: "Widget", Resource: "widgets", Scope: kubestore.ScopeNamespaced},
 		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
 	}, catalogOf(t, svc, 1))
@@ -366,7 +366,7 @@ func TestACRDBringingANewGroupWithItIsDiscovered(t *testing.T) {
 	writeRow(t, svc, 1, testKind("apiextensions.k8s.io/v1", "CustomResourceDefinition", "customresourcedefinitions"))
 
 	require.Eventually(t, func() bool {
-		return slices.ContainsFunc(catalogOf(t, svc, 1), func(r kubestore.KindRow) bool {
+		return slices.ContainsFunc(catalogOf(t, svc, 1), func(r kubestore.KindCatalogRow) bool {
 			return r.Resource == "widgets" && r.IsCRD
 		})
 	}, testutil.Timeout, time.Millisecond, "the new group's kind to reach the catalog")
@@ -544,7 +544,7 @@ func TestACacheRemovedUnderASweepFailsItRatherThanWritingThrough(t *testing.T) {
 func TestACatalogWriteThatFailsIsNotReportedAsWritten(t *testing.T) {
 	t.Parallel()
 
-	rows := []kubestore.KindRow{{APIVersion: "v1", Kind: "Pod", Resource: "pods"}}
+	rows := []kubestore.KindCatalogRow{{APIVersion: "v1", Kind: "Pod", Resource: "pods"}}
 
 	wrote, err := commitCatalog(t.Context(), refusingCatalog{read: errors.New("read")}, rows, true, 1)
 	assert.False(t, wrote)
@@ -559,11 +559,11 @@ func TestACatalogWriteThatFailsIsNotReportedAsWritten(t *testing.T) {
 // under a sweep looks like from here.
 type refusingCatalog struct{ read, write error }
 
-func (c refusingCatalog) KindsWithHash(context.Context) ([]kubestore.KindRow, uint64, bool, error) {
+func (c refusingCatalog) KindCatalogWithHash(context.Context) ([]kubestore.KindCatalogRow, uint64, bool, error) {
 	return nil, 0, false, c.read
 }
 
-func (c refusingCatalog) SyncKinds(context.Context, []kubestore.KindRow, bool, uint64) error {
+func (c refusingCatalog) SyncKindCatalog(context.Context, []kubestore.KindCatalogRow, bool, uint64) error {
 	return c.write
 }
 

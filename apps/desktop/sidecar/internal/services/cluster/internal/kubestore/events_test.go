@@ -529,8 +529,8 @@ func TestTheLiveReadsSkipADeletedEvent(t *testing.T) {
 
 	ctx := context.Background()
 	s := newTestStore(t)
-	eventRow := KindRow{APIVersion: "v1", Kind: "Event", Resource: "events", Scope: ScopeNamespaced}
-	require.NoError(t, s.SyncKinds(ctx, []KindRow{eventRow}, true, 7))
+	eventRow := KindCatalogRow{APIVersion: "v1", Kind: "Event", Resource: "events", Scope: ScopeNamespaced}
+	require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{eventRow}, true, 7))
 	applyAll(t, s, eventsKind, warning("ev-1"), warning("ev-2"))
 
 	require.NoError(t, s.ApplyChange(ctx, eventsKind, watch.Deleted, warning("ev-2")))
@@ -542,10 +542,10 @@ func TestTheLiveReadsSkipADeletedEvent(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"ev-1"}, eventRowUIDs(changes.Written))
 	assert.Equal(t, []string{"ev-2"}, changes.Deleted)
-	kinds, err := s.KindsIn(ctx, "prod")
+	kinds, err := s.KindCatalogIn(ctx, "prod")
 	require.NoError(t, err)
 	eventRow.Count = 1
-	assert.Equal(t, []KindRow{eventRow}, kinds)
+	assert.Equal(t, []KindCatalogRow{eventRow}, kinds)
 	assert.Equal(t, 1, countRows(t, s, `SELECT count FROM kind_counts WHERE api_version = 'v1' AND kind = 'Event'`))
 }
 

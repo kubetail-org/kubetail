@@ -27,9 +27,9 @@ const (
 	ScopeCluster    = "Cluster"
 )
 
-// KindRow is one kind_catalog row, in the table's own vocabulary: the plural and the
+// KindCatalogRow is one kind_catalog row, in the table's own vocabulary: the plural and the
 // scope as the column spells it, not the caller's bool.
-type KindRow struct {
+type KindCatalogRow struct {
 	APIVersion string
 	Kind       string
 	Resource   string
@@ -42,11 +42,11 @@ type KindRow struct {
 	// the projection boundary, cluster.toCachedDataKind.
 	PrinterColumns string
 	// Count is how many objects of this kind the cache holds. Written by nothing — the
-	// sweep does not know it, and SyncKinds ignores it; Kinds fills it from kind_counts.
+	// sweep does not know it, and SyncKindCatalog ignores it; KindCatalog fills it from kind_counts.
 	Count int
 }
 
-// SyncKinds reconciles the whole catalog against one sweep's answer, in one transaction.
+// SyncKindCatalog reconciles the whole catalog against one sweep's answer, in one transaction.
 // prune deletes the rows the answer did not carry, and is the caller's call: a sweep that
 // did not reach every api group has not seen the kinds it is missing.
 //
@@ -58,7 +58,7 @@ type KindRow struct {
 // table this sweep wrote from one wiped under it. It names the sweep's answer, not the
 // table's contents: a partial answer upserts without pruning, so the table can hold rows
 // the hash does not cover. A file no sweep has written has no hash.
-func (s *Store) SyncKinds(ctx context.Context, rows []KindRow, prune bool, kindsHash uint64) error {
+func (s *Store) SyncKindCatalog(ctx context.Context, rows []KindCatalogRow, prune bool, kindsHash uint64) error {
 	f, done, err := s.use()
 	if err != nil {
 		return err
@@ -74,39 +74,39 @@ func (s *Store) SyncKinds(ctx context.Context, rows []KindRow, prune bool, kinds
 				r.APIVersion, r.Resource, r.Kind); err != nil {
 				return fmt.Errorf("resolve %s/%s: %w", r.APIVersion, r.Resource, err)
 			}
-			if _, err := st.Exec(ctx, stmtUpsertKind,
+			if _, err := st.Exec(ctx, stmtUpsertKindCatalog,
 				r.APIVersion, r.Kind, r.Resource, r.Scope, r.IsCRD, nullIfEmpty(r.PrinterColumns)); err != nil {
 				return fmt.Errorf("write %s/%s: %w", r.APIVersion, r.Kind, err)
 			}
 		}
 
 		if prune {
-			if err := pruneKinds(ctx, st, rows); err != nil {
+			if err := pruneKindCatalog(ctx, st, rows); err != nil {
 				return fmt.Errorf("prune: %w", err)
 			}
 		}
-		// The column is signed; the conversion keeps every bit, and KindsWithHash undoes it.
+		// The column is signed; the conversion keeps every bit, and KindCatalogWithHash undoes it.
 		if _, err := st.Exec(ctx, stmtUpsertKindsHash, int64(kindsHash)); err != nil {
 			return fmt.Errorf("kinds hash: %w", err)
 		}
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("sync kinds: %w", err)
+		return fmt.Errorf("sync kind catalog: %w", err)
 	}
 	// Unconditionally, without asking whether the rows moved: a kind appearing is what the
 	// nav is waiting for, and the reader answers a ping by re-reading and diffing, so a
 	// sweep that changed nothing costs one idempotent read rather than a wrong frame.
-	f.notify(KindsKey)
+	f.notify(KindCatalogKey)
 	return nil
 }
 
-// pruneKinds deletes every row the answer did not carry. The keep-set is built into the
+// pruneKindCatalog deletes every row the answer did not carry. The keep-set is built into the
 // statement rather than compared row by row: a catalog is order-of-hundreds, so one pass
 // over it costs less than reading it back.
-func pruneKinds(ctx context.Context, st stmts, rows []KindRow) error {
+func pruneKindCatalog(ctx context.Context, st stmts, rows []KindCatalogRow) error {
 	if len(rows) == 0 {
-		_, err := st.Exec(ctx, stmtDeleteAllKinds)
+		_, err := st.Exec(ctx, stmtDeleteAllKindCatalog)
 		return err
 	}
 	// Tuples, so the pair comes out of the element's positions — the same shape the
@@ -119,6 +119,6 @@ func pruneKinds(ctx context.Context, st stmts, rows []KindRow) error {
 	if err != nil { // coverage:ignore pairs of strings always marshal
 		return err
 	}
-	_, err = st.Exec(ctx, stmtPruneKinds, string(keepJSON))
+	_, err = st.Exec(ctx, stmtPruneKindCatalog, string(keepJSON))
 	return err
 }

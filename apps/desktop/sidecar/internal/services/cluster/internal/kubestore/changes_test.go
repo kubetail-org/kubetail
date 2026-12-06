@@ -41,7 +41,7 @@ func TestObjectChangesReturnsOnlyWhatMovedPastTheCursor(t *testing.T) {
 
 	ctx := context.Background()
 	s := newTestStore(t)
-	require.NoError(t, s.SyncKinds(ctx, []KindRow{podRow}, true, 7))
+	require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{podRow}, true, 7))
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, pod("uid-1", "api-0", "42")))
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, pod("uid-2", "api-1", "42")))
 	at := storeHead(t, s)
@@ -62,7 +62,7 @@ func TestObjectChangesAtTheHeadReturnsNothing(t *testing.T) {
 
 	ctx := context.Background()
 	s := newTestStore(t)
-	require.NoError(t, s.SyncKinds(ctx, []KindRow{podRow}, true, 7))
+	require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{podRow}, true, 7))
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, pod("uid-1", "api-0", "42")))
 
 	got, err := s.ObjectChanges(ctx, "v1", "pods", storeHead(t, s))
@@ -79,7 +79,7 @@ func TestObjectChangesCarriesBothHalvesOfARelist(t *testing.T) {
 
 	ctx := context.Background()
 	s := newTestStore(t)
-	require.NoError(t, s.SyncKinds(ctx, []KindRow{podRow}, true, 7))
+	require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{podRow}, true, 7))
 	first := beginReplace(t, s, podKind)
 	require.NoError(t, first.WritePage(ctx, []*unstructured.Unstructured{
 		pod("uid-1", "api-0", "42"), pod("uid-2", "api-1", "42"),
@@ -110,7 +110,7 @@ func TestObjectChangesCarriesTheKindsTrimmedThrough(t *testing.T) {
 
 	ctx := context.Background()
 	s := newTestStore(t)
-	require.NoError(t, s.SyncKinds(ctx, []KindRow{podRow}, true, 7))
+	require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{podRow}, true, 7))
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, pod("uid-1", "api-0", "42")))
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Deleted, pod("uid-1", "api-0", "42")))
 	// Everything in the log is older than an hour from now, so the trim takes it all.
@@ -178,7 +178,7 @@ func TestObjectChangesReportsAReadItCannotMake(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			s := newTestStore(t)
-			require.NoError(t, s.SyncKinds(ctx, []KindRow{podRow}, true, 7))
+			require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{podRow}, true, 7))
 			require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, pod("uid-1", "api-0", "42")))
 			brk(t, s)
 
@@ -219,7 +219,7 @@ func TestObjectChangesReportsALogEntryItCannotScan(t *testing.T) {
 
 	ctx := context.Background()
 	s := newTestStore(t)
-	require.NoError(t, s.SyncKinds(ctx, []KindRow{podRow}, true, 7))
+	require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{podRow}, true, 7))
 	// A NULL uid: the column the reader keys the removal by, carrying nothing to key on.
 	swapTable(t, s, "deletes",
 		`SELECT 1 AS seq, 'v1' AS api_version, 'Pod' AS kind, NULL AS deleted_uid, 0 AS at`)

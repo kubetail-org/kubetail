@@ -850,18 +850,18 @@ func syncFake(d deps) *fakeKubesync { return d.kubesyncSvc.(*fakeKubesync) }
 
 // writeCatalog is a sweep having landed: the kinds a cluster serves, on disk in the cache's
 // own file, which is where the mirror pass reads its desired set.
-func writeCatalog(t *testing.T, d deps, cacheID ClusterCacheID, rows ...kubestore.KindRow) {
+func writeCatalog(t *testing.T, d deps, cacheID ClusterCacheID, rows ...kubestore.KindCatalogRow) {
 	t.Helper()
 	store, ok, err := d.kubestoreMgr.OpenExisting(int64(cacheID))
 	require.NoError(t, err)
 	require.True(t, ok)
 	defer store.Release()
-	require.NoError(t, store.SyncKinds(context.Background(), rows, true, uint64(len(rows)+1)))
+	require.NoError(t, store.SyncKindCatalog(context.Background(), rows, true, uint64(len(rows)+1)))
 }
 
 // kindRow is one served kind as the sweep writes it.
-func kindRow(apiVersion, kind, resource string) kubestore.KindRow {
-	return kubestore.KindRow{APIVersion: apiVersion, Kind: kind, Resource: resource, Scope: "Namespaced"}
+func kindRow(apiVersion, kind, resource string) kubestore.KindCatalogRow {
+	return kubestore.KindCatalogRow{APIVersion: apiVersion, Kind: kind, Resource: resource, Scope: "Namespaced"}
 }
 
 // recordedKinds is the set of kind records under a cache, by name.
@@ -2187,7 +2187,7 @@ func TestCachesWatchStatsStateRemeasuresOnAWrite(t *testing.T) {
 	testutil.Recv(t, stream.Frames, "the first measurement")
 
 	store.setStats(kubestore.Stats{Exists: true, DBBytes: 8192})
-	require.NoError(t, writer.SyncKinds(ctx, nil, true, 7))
+	require.NoError(t, writer.SyncKindCatalog(ctx, nil, true, 7))
 
 	assert.Equal(t, int64(8192), testutil.Recv(t, stream.Frames, "the re-measurement").Bytes)
 }
@@ -2297,7 +2297,7 @@ func TestTheKindCountsAnswerAMissingFileAndReportABrokenOne(t *testing.T) {
 	store.noFile.Store(false)
 	store.afterOpen = func(cacheID int64) { require.NoError(t, store.mgr.Remove(cacheID)) }
 	_, err = a.readObjectCountsByKind(ctx, ClusterCacheID(cache.ID))
-	assert.ErrorContains(t, err, "kinds")
+	assert.ErrorContains(t, err, "kind catalog")
 }
 
 // A clear that fails is reported: the file is still there, and answering with the record

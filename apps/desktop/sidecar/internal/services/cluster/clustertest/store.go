@@ -147,8 +147,8 @@ func (s *Store) Mirror(t testing.TB, apiVersion, kind string) {
 
 func (s *Store) mirror(t testing.TB, apiVersion, kind, scope string) {
 	t.Helper()
-	row := kubestore.KindRow{APIVersion: apiVersion, Kind: kind, Resource: strings.ToLower(kind) + "s", Scope: scope}
-	require.NoError(t, s.s.SyncKinds(context.Background(), []kubestore.KindRow{row}, false, 0))
+	row := kubestore.KindCatalogRow{APIVersion: apiVersion, Kind: kind, Resource: strings.ToLower(kind) + "s", Scope: scope}
+	require.NoError(t, s.s.SyncKindCatalog(context.Background(), []kubestore.KindCatalogRow{row}, false, 0))
 }
 
 // Read runs read over one snapshot of the query views, as CachedData's ReadOwn does

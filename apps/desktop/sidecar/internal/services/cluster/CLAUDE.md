@@ -182,8 +182,8 @@ One SQLite file per cache behind a refcounted `Manager`. → [ADR](../../../../d
   written into the wrap, never bound. → [ADR](../../../../docs/adr/2026-10-25-the-sidecars-own-mirror-statements-compile-once-per-file.md).
 - **`status_first_seen_at` is the cache's clock, `status_cluster_at` the cluster's**: never
   combine them.
-- **A kind's count is `kind_counts`, trigger-maintained.** `KindsIn(namespace)` counts on every
-  read through an index range per kind (`TestTheNamespacedKindCountsAreServedByIndexes`).
+- **A kind's count is `kind_counts`, trigger-maintained.** `KindCatalogIn(namespace)` counts on
+  every read through an index range per kind (`TestTheNamespacedKindCountsAreServedByIndexes`).
 - The change signal is a coalesced ping, never a row delta. → [ADR](../../../../docs/adr/2026-08-26-store-change-ping-bus.md).
 - **A cached-data watch** subscribes, snapshots, sends `Bookmark`, then reads once per burst past a
   `Cursor`. No read loads a body. → [ADR](../../../../docs/adr/2026-08-26-cached-data-read-loop.md), [ADR](../../../../docs/adr/2026-08-29-object-read-split.md).

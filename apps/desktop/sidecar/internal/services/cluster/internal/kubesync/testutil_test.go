@@ -965,7 +965,7 @@ func awaitNewsQuiet(t *testing.T, svc *Service) {
 
 // catalogOf reads what the sweep wrote, through the door every reader uses. The manager is
 // reached off the service because a test owns both ends of this seam.
-func catalogOf(t *testing.T, svc *Service, cacheID int64) []kubestore.KindRow {
+func catalogOf(t *testing.T, svc *Service, cacheID int64) []kubestore.KindCatalogRow {
 	t.Helper()
 	store, ok, err := svc.storeMgr.(*kubestore.Manager).OpenExisting(cacheID)
 	require.NoError(t, err)
@@ -974,7 +974,7 @@ func catalogOf(t *testing.T, svc *Service, cacheID int64) []kubestore.KindRow {
 	}
 	defer store.Release()
 
-	rows, err := store.Kinds(t.Context())
+	rows, err := store.KindCatalog(t.Context())
 	require.NoError(t, err)
 	return rows
 }

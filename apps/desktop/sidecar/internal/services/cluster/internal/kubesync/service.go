@@ -385,9 +385,9 @@ func (s *Service) recordKindReason(cacheID int64, id kindID, snap supervisor.Sna
 // is why the store work stays with the caller.
 //
 // This is what a clear needs and cannot arrange from outside: Manager.Clear swaps the file under
-// whoever holds it open, and a relist page or a SyncKinds landing across that swap writes into a
-// file nothing holds. The session keeps its claims throughout, which is what the manager reopens
-// a fresh file for.
+// whoever holds it open, and a relist page or a SyncKindCatalog landing across that swap
+// writes into a file nothing holds. The session keeps its claims throughout, which is what
+// the manager reopens a fresh file for.
 //
 // **fn runs under armMu, so it must not call back into this Service.**
 func (s *Service) RunWithCacheSyncStopped(cacheID int64, fn func() error) error {

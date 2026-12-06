@@ -237,7 +237,7 @@ func (a cachedDataAPI) ListKinds(ctx context.Context, clusterID ClusterID, cache
 	}
 	defer store.Release()
 
-	rows, err := store.KindsIn(ctx, namespace)
+	rows, err := store.KindCatalogIn(ctx, namespace)
 	if err != nil {
 		return nil, fmt.Errorf("read cache %d kinds: %w", cacheID, err)
 	}
@@ -257,19 +257,19 @@ func (a cachedDataAPI) WatchKindCollection(ctx context.Context, clusterID Cluste
 	if !live {
 		return emptyStream(ctx, bookmark), nil
 	}
-	return runCachedDataWatch(ctx, cachedDataWatchSpec[kubestore.KindRow, ClusterCachedDataKindCollectionWatchFrame]{
+	return runCachedDataWatch(ctx, cachedDataWatchSpec[kubestore.KindCatalogRow, ClusterCachedDataKindCollectionWatchFrame]{
 		stores:  a.s.kubestoreMgr,
 		cacheID: int64(cacheID),
 		// Every key: a kind's count moves on an object write, and the hardcoded
 		// ('v1','Event') count on an event write, and the catalog itself on a sweep.
 		debounce: dataKindsDebounce,
 		retry:    dataRetryInterval,
-		key:      func(r kubestore.KindRow) string { return r.APIVersion + "/" + r.Resource },
-		read: func(ctx context.Context, s *kubestore.Store) ([]kubestore.KindRow, kubestore.Cursor, error) {
-			rows, err := s.KindsIn(ctx, namespace)
+		key:      func(r kubestore.KindCatalogRow) string { return r.APIVersion + "/" + r.Resource },
+		read: func(ctx context.Context, s *kubestore.Store) ([]kubestore.KindCatalogRow, kubestore.Cursor, error) {
+			rows, err := s.KindCatalogIn(ctx, namespace)
 			return rows, kubestore.Cursor{}, err
 		},
-		frame: func(_ context.Context, _ *kubestore.Store, t CollectionWatchFrameType, r kubestore.KindRow) ClusterCachedDataKindCollectionWatchFrame {
+		frame: func(_ context.Context, _ *kubestore.Store, t CollectionWatchFrameType, r kubestore.KindCatalogRow) ClusterCachedDataKindCollectionWatchFrame {
 			kind := toCachedDataKind(r)
 			return ClusterCachedDataKindCollectionWatchFrame{Type: t, Kind: &kind, CacheID: cacheID, Namespace: namespace}
 		},
@@ -444,7 +444,7 @@ func emptyStream[F any](ctx context.Context, bookmark F) *Stream[F] {
 // **A blob that will not parse yields no columns.** This returns a value and has no error path:
 // the sidecar is the only writer, so it cannot happen, and dropping the kind out of the nav over
 // it would be a worse answer than a table with universal columns.
-func toCachedDataKind(r kubestore.KindRow) ClusterCachedDataKind {
+func toCachedDataKind(r kubestore.KindCatalogRow) ClusterCachedDataKind {
 	var columns []PrinterColumn
 	if r.PrinterColumns != "" {
 		if err := json.Unmarshal([]byte(r.PrinterColumns), &columns); err != nil {

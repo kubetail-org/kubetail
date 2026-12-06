@@ -27,38 +27,38 @@ import (
 // memory and a file descriptor, and the readers are the watches — a handful per window.
 const readerPoolSize = 4
 
-// Kinds reads the discovered kind catalog, ordered for stable display.
+// KindCatalog reads the discovered kind catalog, ordered for stable display.
 //
 // The join is OUTER because the two tables answer different questions: kind_catalog is what
 // the cluster serves, kind_counts is what has been cached. An advertised kind with nothing
 // synced yet reads Count 0 rather than dropping out of the nav. Count comes off the
 // trigger-maintained counts, so this is O(kinds) and never a scan of objects.
-func (s *Store) Kinds(ctx context.Context) ([]KindRow, error) {
-	return s.KindsIn(ctx, "")
+func (s *Store) KindCatalog(ctx context.Context) ([]KindCatalogRow, error) {
+	return s.KindCatalogIn(ctx, "")
 }
 
-// KindsWithHash is Kinds beside the hash of the sweep that wrote the rows, and ok reports
-// whether a sweep recorded one at all. **Both come out of one read transaction**: a caller
-// compares the hash to decide whether the rows are the sweep's answer, and a pair read
-// from two snapshots can pass that check while carrying a wipe's empty table — which reads
-// as a cluster that serves nothing.
+// KindCatalogWithHash is KindCatalog beside the hash of the sweep that wrote the rows, and
+// ok reports whether a sweep recorded one at all. **Both come out of one read
+// transaction**: a caller compares the hash to decide whether the rows are the sweep's
+// answer, and a pair read from two snapshots can pass that check while carrying a wipe's
+// empty table — which reads as a cluster that serves nothing.
 //
 // An unrecorded hash is a table no sweep has written. It is not an error: it is what a
 // fresh file, and a wiped one, look like.
-func (s *Store) KindsWithHash(ctx context.Context) ([]KindRow, uint64, bool, error) {
+func (s *Store) KindCatalogWithHash(ctx context.Context) ([]KindCatalogRow, uint64, bool, error) {
 	f, done, err := s.use()
 	if err != nil {
 		return nil, 0, false, err
 	}
 	defer done()
 	var (
-		out       []KindRow
+		out       []KindCatalogRow
 		kindsHash int64
 		ok        bool
 	)
-	err = inReadTx(ctx, f, "read kinds", func(st stmts) error {
+	err = inReadTx(ctx, f, "read kind catalog", func(st stmts) error {
 		var err error
-		if out, err = scanKinds(ctx, st, ""); err != nil {
+		if out, err = scanKindCatalog(ctx, st, ""); err != nil {
 			return err
 		}
 		err = st.QueryRow(ctx, stmtSelectKindsHash).Scan(&kindsHash)
@@ -77,36 +77,36 @@ func (s *Store) KindsWithHash(ctx context.Context) ([]KindRow, uint64, bool, err
 	return out, uint64(kindsHash), ok, nil
 }
 
-// KindsIn is Kinds with each namespaced kind's Count taken in namespace alone, and ""
+// KindCatalogIn is KindCatalog with each namespaced kind's Count taken in namespace alone, and ""
 // for the whole cache. A cluster-scoped kind keeps its whole count. Each namespaced
 // count is an index range read per kind, so the read grows with the namespace's
-// objects and events, where Kinds is O(kinds).
-func (s *Store) KindsIn(ctx context.Context, namespace string) ([]KindRow, error) {
+// objects and events, where KindCatalog is O(kinds).
+func (s *Store) KindCatalogIn(ctx context.Context, namespace string) ([]KindCatalogRow, error) {
 	f, done, err := s.use()
 	if err != nil {
 		return nil, err
 	}
 	defer done()
-	var out []KindRow
-	err = inReadTx(ctx, f, "read kinds", func(st stmts) error {
+	var out []KindCatalogRow
+	err = inReadTx(ctx, f, "read kind catalog", func(st stmts) error {
 		var err error
-		out, err = scanKinds(ctx, st, namespace)
+		out, err = scanKindCatalog(ctx, st, namespace)
 		return err
 	})
 	return out, err
 }
 
-// scanKinds runs the catalog read, counted in namespace, and collects its rows.
-func scanKinds(ctx context.Context, st stmts, namespace string) ([]KindRow, error) {
-	rows, err := st.Query(ctx, stmtSelectKinds, namespace)
+// scanKindCatalog runs the catalog read, counted in namespace, and collects its rows.
+func scanKindCatalog(ctx context.Context, st stmts, namespace string) ([]KindCatalogRow, error) {
+	rows, err := st.Query(ctx, stmtSelectKindCatalog, namespace)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	var out []KindRow
+	var out []KindCatalogRow
 	for rows.Next() {
-		var r KindRow
+		var r KindCatalogRow
 		if err := rows.Scan(&r.APIVersion, &r.Kind, &r.Resource, &r.Scope, &r.IsCRD,
 			&r.PrinterColumns, &r.Count); err != nil {
 			return nil, err
@@ -146,7 +146,7 @@ type EventRow struct {
 // tied on a second would otherwise come out in any order. `events_last_seen` carries that tiebreak in the same
 // direction, or this sorts the whole table on every read.
 //
-// **The rows and the cursor come out of one transaction**, as in KindsWithHash: the
+// **The rows and the cursor come out of one transaction**, as in KindCatalogWithHash: the
 // caller resumes from that position, so a write landing between two reads would leave the
 // cursor claiming rows nobody was sent.
 func (s *Store) EventsWithCursor(ctx context.Context) ([]EventRow, Cursor, error) {
