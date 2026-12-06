@@ -7,8 +7,14 @@
 /scripts/check-*-keys.sh                    @amorey
 /scripts/write-release-checksums.sh         @amorey
 /scripts/verify-release-checksums.sh        @amorey
+/scripts/write-updater-manifest.sh          @amorey
+/scripts/plan-updater-upload.sh             @amorey
+/scripts/check-signing-policy-current.sh    @amorey
+/scripts/check-desktop-release-published.sh @amorey
+/scripts/download-live-updater-envelopes.sh @amorey
 /scripts/lib/                               @amorey
 /.github/workflows/release-cli.yml          @amorey
 /.github/workflows/release-desktop.yml      @amorey
 /.github/workflows/publish-desktop-updates.yml @amorey
+/.github/workflows/desktop-released.yml     @amorey
 /.github/CODEOWNERS                         @amorey
