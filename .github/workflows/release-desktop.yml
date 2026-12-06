@@ -611,6 +611,42 @@ jobs:
           name: assets-bundle-updater
           path: updater/*
 
+  # Its own job, so neither sbom-action nor the Syft it downloads shares a
+  # runner with the steps that read the release's signing keys.
+  sbom:
+    name: Build · SBOM
+    needs: [config]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/desktop/v${{ needs.config.outputs.version }}
+          persist-credentials: false
+
+      # sbom-action does not create the output file's directory.
+      - name: Create output directory
+        run: mkdir -p sbom
+
+      - name: Generate SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        env:
+          SYFT_SOURCE_NAME: kubetail-desktop
+          SYFT_SOURCE_VERSION: ${{ needs.config.outputs.version }}
+        with:
+          path: apps/desktop
+          format: cyclonedx-json
+          output-file: sbom/kubetail-desktop-${{ needs.config.outputs.version }}.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: assets-sbom
+          path: sbom
+
   release:
     name: Release · GitHub
     needs:
@@ -621,6 +657,7 @@ jobs:
       - sign-bundle-windows
       - check-bundle-windows
       - sign-updater
+      - sbom
     environment: production
     runs-on: ubuntu-24.04
     permissions:
@@ -641,6 +678,12 @@ jobs:
           path: assets
           merge-multiple: true
 
+      - name: Download SBOM
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: assets-sbom
+          path: assets
+
       - name: Download vendored source
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -657,18 +700,6 @@ jobs:
           name="kubetail-desktop-$VERSION-vendored.tar.gz"
           cmp "vendored-source-linux-amd64/$name" "vendored-source-linux-arm64/$name"
           cp "vendored-source-linux-amd64/$name" "$GITHUB_WORKSPACE/assets/$name"
-
-      - name: Generate SBOM
-        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-        env:
-          SYFT_SOURCE_NAME: kubetail-desktop
-          SYFT_SOURCE_VERSION: ${{ needs.config.outputs.version }}
-        with:
-          path: apps/desktop
-          format: cyclonedx-json
-          output-file: assets/kubetail-desktop-${{ needs.config.outputs.version }}.cdx.json
-          upload-artifact: false
-          upload-release-assets: false
 
       - name: Generate SHA-256 checksums
         working-directory: ./assets
