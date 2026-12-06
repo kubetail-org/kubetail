@@ -22,6 +22,15 @@ on:
         type: boolean
         default: true
 
+# One run at a time per release tag, so two runs never write a version's tags
+# in turn and leave the registries naming different indexes. A dry run writes
+# nothing, so it waits for no one. queue: max keeps every waiting run in line:
+# by default GitHub keeps one and cancels the others.
+concurrency:
+  group: release-docker-${{ inputs.git_tag || github.ref_name }}${{ inputs.dry_run && '-dry-run' || '' }}
+  cancel-in-progress: false
+  queue: max
+
 jobs:
   config:
     name: Plan
@@ -32,7 +41,6 @@ jobs:
       image_name: ${{ steps.config.outputs.image_name }}
       base_image_tag: ${{ steps.config.outputs.base_image_tag }}
       dry_run: ${{ steps.config.outputs.dry_run }}
-      is_latest: ${{ steps.tag_meta.outputs.is_latest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,41 +77,6 @@ jobs:
           echo "image_name=kubetail-$COMPONENT" >> $GITHUB_OUTPUT
           echo "base_image_tag=$BASE_IMAGE_TAG" >> $GITHUB_OUTPUT
           echo "dry_run=$DRY_RUN" >> $GITHUB_OUTPUT
-
-      - id: tag_meta
-        env:
-          COMPONENT: ${{ steps.config.outputs.component }}
-          CURRENT_VERSION: ${{ steps.config.outputs.base_image_tag }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # Check if *current* tag is stable
-          if [[ "$CURRENT_VERSION" == *-* ]]; then
-            echo "Current version ($CURRENT_VERSION) is a pre-release and will not be treated as latest."
-            echo "is_latest=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          # Fetch all tags and filter by component
-          TAGS=$(gh api \
-            --paginate \
-            "repos/${GITHUB_REPOSITORY}/tags?per_page=100" \
-            --jq ".[] | select(.name | startswith(\"$COMPONENT/v\")) | .name")
-
-          # Extract version part (after '<prefix>/v') and drop anything with '-'
-          STABLE_VERSIONS=$(printf '%s\n' "$TAGS" \
-            | sed -n "s|^${COMPONENT}/v||p" \
-            | grep -v -- '-' || true)
-
-          # Sort versions and take the highest (latest)
-          LATEST_VERSION=$(printf '%s\n' "$STABLE_VERSIONS" | sort -V | tail -n 1)
-
-          if [ "$CURRENT_VERSION" = "$LATEST_VERSION" ]; then
-            echo "Current version ($CURRENT_VERSION) is latest."
-            echo "is_latest=true"  >> "$GITHUB_OUTPUT"
-          else
-            echo "Current version ($CURRENT_VERSION) is not latest."
-            echo "is_latest=false"  >> "$GITHUB_OUTPUT"
-          fi
 
   build-and-publish:
     name: Build · Docker (${{ matrix.arch }}${{ matrix.variant }})
@@ -273,7 +246,7 @@ jobs:
 
       # Each index's digest is the SHA-256 of the bytes this job pushes, never
       # one read back from a tag. It is the only digest used for that
-      # repository from here on: by cosign, the attestation and latest.
+      # repository from here on: by cosign, the attestation and move-latest.
       # It is kept in index-digests/<repository>.
       - name: Create and push versioned manifests
         if: ${{ needs.config.outputs.dry_run == 'false' }}
@@ -381,15 +354,101 @@ jobs:
           subject-digest: ${{ steps.digest.outputs.ghcr }}
           push-to-registry: true
 
-      # Last, so latest only ever names a signed, attested index. With a single source,
-      # imagetools create copies the index unchanged, so the versioned
-      # signature covers latest too.
+      - name: Upload index digests
+        if: ${{ needs.config.outputs.dry_run == 'false' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: index-digests${{ matrix.variant }}
+          path: index-digests
+          if-no-files-found: error
+          # move-latest reads it, which can wait for a reviewer or a rerun.
+          retention-days: 30
+
+  move-latest:
+    name: Publish · Latest${{ matrix.variant == '-alpine' && ' (alpine)' || '' }}
+    # A prerelease is never the latest.
+    if: ${{ needs.config.outputs.dry_run == 'false' && !contains(needs.config.outputs.base_image_tag, '-') }}
+    # Last, so latest only ever names a signed, attested index.
+    needs: [config, create-and-publish-manifest]
+    environment: production
+    runs-on: ubuntu-24.04
+    # One run at a time moves a component's latest, and each checks which
+    # release is latest only once it holds the group, so a release that
+    # finishes after a newer one never moves latest back. queue: max keeps every waiting run in
+    # line: by default GitHub keeps one and cancels the others.
+    concurrency:
+      group: release-docker-latest-${{ needs.config.outputs.component }}${{ matrix.variant }}
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        variant:
+          - ""
+          - "-alpine"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.config.outputs.git_sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/print-latest-release.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download index digests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: index-digests${{ matrix.variant }}
+          path: index-digests
+
+      # With a single source, imagetools create copies the index unchanged, so
+      # the versioned signatures cover latest too.
       - name: Move latest
-        if: ${{ needs.config.outputs.dry_run == 'false' && needs.config.outputs.is_latest == 'true' }}
         env:
+          COMPONENT: ${{ needs.config.outputs.component }}
+          VERSION: ${{ needs.config.outputs.base_image_tag }}
           IMAGE_NAME: ${{ needs.config.outputs.image_name }}
+          IMAGE_TAG: ${{ needs.config.outputs.base_image_tag }}${{ matrix.variant }}
           LATEST_TAG: latest${{ matrix.variant }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          for REPO in "docker.io/kubetail/$IMAGE_NAME" "ghcr.io/$GITHUB_REPOSITORY_OWNER/$IMAGE_NAME"; do
+          # Apart from the pipe, so a failed lookup fails the step rather than
+          # leave latest where it is.
+          TAGS=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/tags?per_page=100" --jq '.[].name')
+          LATEST=$(printf '%s\n' "$TAGS" | bash scripts/print-latest-release.sh "$COMPONENT")
+          if [ "$LATEST" != "$VERSION" ]; then
+            echo "$COMPONENT's latest release is ${LATEST:-none}, not $VERSION: $LATEST_TAG stays"
+            exit 0
+          fi
+          REPOS=("docker.io/kubetail/$IMAGE_NAME" "ghcr.io/$GITHUB_REPOSITORY_OWNER/$IMAGE_NAME")
+          # A later run for the same tag can have pushed another index and
+          # moved latest to it. Rerunning this job must not move latest back,
+          # so both version tags must still name this run's digests.
+          for REPO in "${REPOS[@]}"; do
+            DIGEST=$(cat "index-digests/$REPO")
+            CURRENT=$(docker buildx imagetools inspect "$REPO:$IMAGE_TAG" --format '{{.Manifest.Digest}}')
+            if [ "$CURRENT" != "$DIGEST" ]; then
+              echo "$REPO:$IMAGE_TAG names $CURRENT, not this run's $DIGEST: a later run replaced it"
+              exit 1
+            fi
+          done
+          for REPO in "${REPOS[@]}"; do
             docker buildx imagetools create -t "$REPO:$LATEST_TAG" "$REPO@$(cat "index-digests/$REPO")"
           done
