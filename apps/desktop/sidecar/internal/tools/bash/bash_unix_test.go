@@ -1202,7 +1202,9 @@ func listenerTool(t *testing.T) (*Tool, *os.File, *os.File) {
 }
 
 // listenerClosed is whether every copy of the pipe's read end is closed: the
-// fake hands it to no command, so the tool's is the only one.
+// fake hands it to no command, so the tool's is the only lasting one. A
+// parallel test's fork holds a copy of every descriptor until its exec, so a
+// caller polls it.
 func listenerClosed(w *os.File) bool {
 	_, err := w.Write([]byte{0})
 	return errors.Is(err, syscall.EPIPE)
@@ -1251,7 +1253,7 @@ func TestABackgroundRunClosesItsListenerOnceTheCommandStarts(t *testing.T) {
 	require.Len(t, tasks.started, 1)
 	t.Cleanup(func() { tasks.started[0].Stop(true); tasks.started[0].Wait() })
 
-	assert.True(t, listenerClosed(w))
+	assert.Eventually(t, func() bool { return listenerClosed(w) }, testutil.Timeout, 10*time.Millisecond)
 }
 
 // A command that fails to start leaves no copy of the listener behind.
