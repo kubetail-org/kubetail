@@ -12,3 +12,7 @@ paths:
   '**/.github/workflows/ci-{cli,cluster}.yml':
     ignore:
       - 'property "result" is not defined in object type \{outputs: \{\}\}'
+  # concurrency's queue key, which actionlint does not know.
+  '**/.github/workflows/release-docker.yml':
+    ignore:
+      - 'unexpected key "queue" for "concurrency" section'
