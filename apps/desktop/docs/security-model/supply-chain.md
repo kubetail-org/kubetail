@@ -2,7 +2,7 @@
 
 [← Security model](../security-model.md)
 
-What our jobs run, what a build installs and what a release signs are each pinned, audited or kept apart. Every action is pinned to a commit, dependencies are audited and arrive after a cooldown, and a person merges every update. A release's secrets stay in our own steps and, where they can, off any runner that installs dependencies. These rows defend against someone who can move a tag, publish a hostile package version, poison a cache or steer the text an agent reads. Several are held by review alone, some risks are accepted by decision, and a release is not yet gated on the checks for its own commit. The in-app updater is built and waits on its end-to-end check.
+What our jobs run, what a build installs and what a release signs are each pinned, audited or kept apart. Every action is pinned to a commit, dependencies are audited and arrive after a cooldown, and a person merges every update. A release's secrets stay in our own steps and, where they can, off any runner that installs dependencies. These rows defend against someone who can move a tag, publish a hostile package version, poison a cache or steer the text an agent reads. Several are held by review alone, some risks are accepted by decision, and a release is not yet gated on the checks for its own commit. The in-app updater is built and waits on its end-to-end check and its keys.
 
 ## Protections
 
@@ -24,10 +24,10 @@ What our jobs run, what a build installs and what a release signs are each pinne
 | SUPPLY-14 | Tauri's minor and major versions are bumped by hand. | **By decision** | — |
 | SUPPLY-15 | Coverage reports leave for Codecov as file paths and line hit counts, never source or a secret. | **By decision** | — |
 | SUPPLY-16 | No Codecov token is stored. | **By decision** | — |
-| SUPPLY-17 | The GPG signing key and the token that creates the release are used by `gpg` and `gh` in our own steps, never handed to a third-party action, and no third-party action runs in the job before the key is used. | **Held by review** | — |
+| SUPPLY-17 | The release keys, the GPG signing key and the token that creates the release are used by `openssl`, `gpg` and `gh` in our own steps, never handed to a third-party action, and no third-party action runs in the job before the keys are used. | **Held by review** | — |
 | SUPPLY-19 | A release job restores no GitHub Actions cache, so nothing a `main` run of a `ci-*.yml`, a `coverage-*.yml` or `audit.yml` saves reaches a release build. | **Held by review** | zizmor's `cache-poisoning` audit does not see inside the composite action. |
 | SUPPLY-20 | The SignPath token never shares a runner with installed dependencies. | **Held by review** | — |
-| SUPPLY-21 | The updater's signing key never shares a runner with installed dependencies. | **Held by review** | Who can use the key is who can run a job in the `production` environment. |
+| SUPPLY-21 | The updater pairs' private keys never share a runner with installed dependencies or the AWS role, and sign only at publication, with `main`'s code. | **Held by review** | Who can use the keys is who can run a job in `desktop-update-signing`: `main` and, by decision, `staging`, which only admins can push. Restricting the environment to `main` closes it. |
 | SUPPLY-22 | The Apple signing certificate and App Store Connect key sit in the job that runs `pnpm install` and `pnpm tauri build`. | **By decision** | A dependency's install or build script can read them. |
 | SUPPLY-23 | A dispatched release version cannot reach a shell as source. | **Held by review** | Nothing exercises `scripts/check-release-version.sh`. |
 | SUPPLY-24 | The agent writing a release's notes builds no link: the check fails prose holding a link, HTML, a mention or `#N` outside a code span. | **Enforced** for the links | — |
@@ -38,14 +38,15 @@ What our jobs run, what a build installs and what a release signs are each pinne
 | SUPPLY-29 | The twenty-one advisories Tauri's Linux stack, `urlpattern`, the Tauri plugins' zbus 5 and `tauri-utils`' `serde_with` pin are left unresolved. | **By decision** | — |
 | SUPPLY-30 | picomatch's ReDoS advisory, unpatched upstream, is left unresolved in build and test tooling. | **By decision** | — |
 | SUPPLY-31 | The app tells the user a newer release exists. | **Not built** | Nothing checks, so a user can sit on a version with a known bug indefinitely. |
-| SUPPLY-32 | Signed in-app updates on macOS and Windows: the app installs only an artifact signed by one of the two keys it was built with, current or standby. | **Built**, not yet checked end to end | The source's status is "Built, not yet checked end to end". `publish-desktop-updates.yml` copies a final's manifests to `updates.kubetail.com`; the manual check waits on the real key. Linux applies no update. |
-| SUPPLY-33 | An in-app update's signature is bound to the version the manifest names. | **Built**, not yet checked end to end | As SUPPLY-32. |
-| SUPPLY-34 | Each updater key has its own manifest on `updates.kubetail.com`, and each endpoint is held to its key's id. | **Built**, not yet checked end to end | As SUPPLY-32. |
+| SUPPLY-32 | Signed in-app updates on macOS and Windows: the app installs only a bundle whose size and SHA-512 a manifest names that both keys of one of its two pairs signed, an ML-DSA-87 and an ECDSA P-384 key. | **Built**, not yet checked end to end | The source's status is "Built, not yet checked end to end". The manual check waits on the real keys. A signed manifest carries no expiry, so whoever answers for `updates.kubetail.com` can replay a withdrawn release's to an app older than it. Linux applies no update. |
+| SUPPLY-33 | An in-app update is a final on the stable channel, newer than the app, in a manifest of the updater's format. | **Built**, not yet checked end to end | As SUPPLY-32. |
+| SUPPLY-34 | Each updater pair has its own envelope on `updates.kubetail.com`, each endpoint is held to its pair's id, and a manifest signed for one pair cannot stand in for another's. | **Built**, not yet checked end to end | As SUPPLY-32. |
 | SUPPLY-35 | A release is gated on the checks for its own commit. | **Not built** | `release-desktop.yml` grants write permissions to every job, and audits run only per pull request. |
 | SUPPLY-36 | The macOS bundle grants only the hardened-runtime exceptions it needs. | **Not built** | Three exceptions ship whose necessity has never been tested against a signed build. |
-| SUPPLY-37 | A tagged release signs its MSIs with SignPath's release certificate, and fails on an MSI whose Authenticode signature is not `Valid` before the updater key signs it. | **Built**, not yet run on a tag | No `desktop/v*` tag has run it. |
+| SUPPLY-37 | A tagged release signs its MSIs with SignPath's release certificate, and fails on an MSI whose Authenticode signature is not `Valid` before the updater manifest names it. | **Built**, not yet run on a tag | No `desktop/v*` tag has run it. |
 | SUPPLY-38 | A release comes only from a tag push: a dispatch of `release-desktop.yml` is a dry run on SignPath's test certificate. | **Held by review** | — |
-| SUPPLY-39 | `updates.kubetail.com` serves only manifests `release-desktop.yml` attested at their final's tag, and a newer live manifest is replaced only by a dispatch with `force`. | **Held by review** | Who can write to the bucket is who can run a job in the `updates` environment, or an administrator of the AWS account. |
+| SUPPLY-39 | `updates.kubetail.com` holds exactly the envelopes publication signed for the pairs in service, over a manifest the release key pair vouched for at its final's tag, and the channel moves back only by a dispatch with `force`. | **Held by review** | Who can write to the bucket is who can run a job in the `updates` environment, or an administrator of the AWS account. |
+| SUPPLY-40 | Only the `release` jobs read the release keys and the release-time copy of the GPG key, from the `release-signing` environment, and a dry run reads neither. | **Held by review** | Who can use the keys is who can run a job in `release-signing`. |
 
 ## Evidence
 
@@ -160,9 +161,9 @@ What our jobs run, what a build installs and what a release signs are each pinne
 ### SUPPLY-17
 
 - **Where:** `.github/workflows/release-desktop.yml`
-- Note: the workflow's `release` job imports the key, signs `SHA256SUMS` and runs `gh release create` as plain steps.
-- Note: `anchore/sbom-action` runs in the `sbom` job, on a runner of its own, so neither it nor the Syft it downloads can change what `release` runs before it imports the key; `release` downloads the SBOM as data.
-- Note: the key is unloaded before `actions/attest`, GitHub's own action, reads the job's token to store the build provenance.
+- Note: the workflow's `release` job signs the checksums with `scripts/write-release-checksums.sh` and `scripts/sign-release-gpg.sh`, and runs `gh release create`, as plain steps.
+- Note: `anchore/sbom-action` runs in the `sbom` job, on a runner of its own, so neither it nor the Syft it downloads can change what `release` runs before it reads the keys; `release` downloads the SBOM as data.
+- Note: each script holds its key in a temporary file or GNUPGHOME it removes when it ends, before `actions/attest`, GitHub's own action, reads the job's token to store the build provenance.
 - Note: zizmor's `superfluous-actions` audit in `Lint · YAML` fails a third-party action that duplicates what the runner already does.
 
 ### SUPPLY-19
@@ -180,11 +181,12 @@ What our jobs run, what a build installs and what a release signs are each pinne
 
 ### SUPPLY-21
 
-- **Where:** `.github/workflows/release-desktop.yml`
-- Note: only `sign-updater` reads `TAURI_SIGNING_PRIVATE_KEY` and, when a retired key is kept, `TAURI_SIGNING_PRIVATE_KEY_PREVIOUS`.
-- Note: the standby key is offline and never a secret.
-- Note: `sign-updater` runs `scripts/sign-updater.sh`, which installs nothing but the `cargo-tauri` it fetches and checks by SHA-256.
-- Note: who can use the key is who can run a job in the `production` environment.
+- **Where:** `.github/workflows/publish-desktop-updates.yml`, `.github/workflows/desktop-released.yml`, `scripts/sign-updater-manifest.sh`, `scripts/check-signing-policy-current.sh`
+- Note: only `publish-desktop-updates.yml`'s `sign` job reads `DESKTOP_UPDATE_MLDSA87_SIGNING_KEY`, `DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY` and, when a retired pair is kept, their `_PREVIOUS` secrets, from `desktop-update-signing`. It installs nothing and holds no AWS role; `upload` holds the role and no key.
+- Note: the workflow runs only by dispatch from `main`; `desktop-released.yml` dispatches it when a final is published, and holds no secret.
+- Note: `scripts/check-signing-policy-current.sh` fails a rerun whose commit's keys or signing code `main` has since changed, and `upload` refuses envelopes `sign` did not write in the same attempt.
+- Note: the standby pair is offline and never a secret. `release-desktop.yml` holds no updater key: its manifest is unsigned.
+- Note: `desktop-update-signing` also admits any workflow on `staging`, which only admins can push: accepted, and closed by restricting the environment to `main`.
 
 ### SUPPLY-22
 
@@ -257,31 +259,44 @@ What our jobs run, what a build installs and what a release signs are each pinne
 
 ### SUPPLY-32
 
-- **Where:** `src-tauri/src/updater/`, `src-tauri/tauri.conf.json`, `scripts/sign-updater.sh`
-- **Records:** [the updater trusts a current and a standby key](../adr/2026-11-08-the-updater-trusts-a-current-and-a-standby-key.md), [record](../security/2026-11-08-in-app-updater.md), [the updater key](../updater-key.md), [TODO](../TODO.md#security)
-- `the_updater_pins_its_keys_manifests_and_signed_version` — the updater pins its keys.
+- **Where:** `src-tauri/src/updater/`, `src-tauri/update-keys.json`, `scripts/sign-updater-manifest.sh`
+- **Records:** [the updater trusts ML-DSA-87 and ECDSA P-384 pairs](../adr/2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md), [records](../security/2026-11-08-in-app-updater.md), [2026-12-06](../security/2026-12-06-updater-keys-become-ml-dsa-87-and-ecdsa-p384-pairs.md), [the updater keys](../updater-key.md), [TODO](../TODO.md#security)
+- `update_refuses_manifest_not_signed_by_a_pinned_key` — a third pair, a signature cut by a byte and changed signed bytes are refused.
+- `update_refuses_manifest_missing_either_signature` — each signature alone is refused.
+- `update_refuses_signatures_from_two_pairs` — both signatures must be one pair's.
+- `update_reads_nothing_before_the_signature_verifies` — the signed bytes are parsed only after both signatures verify.
+- `update_refuses_manifest_over_the_size_limit` — the app reads at most 64 KiB of an envelope.
+- `update_refuses_bundle_whose_hash_differs_from_signed_manifest` — the bundle's SHA-512 is the signed one.
+- `download_refuses_more_bytes_than_the_signed_size` — the download stops once the signed size is passed.
+- `download_refuses_fewer_bytes_than_the_signed_size` — a short bundle is refused.
+- `a_verified_manifest_builds_restores_and_verifies_an_update` — the plugin installs the verified bundle through its `Update`.
 - Note: the source gives this row the status **Built, not yet checked end to end**.
-- Note: the configuration is `plugins.updater` in `src-tauri/tauri.conf.json`.
-- Note: the plugin verifies before it writes.
-- Note: a rotation promotes the standby, so a lost or stolen current key strands no app.
-- Note: the release fails on a current key that is not the committed one or a standby that is unset.
+- Note: the plugin's minisign check, by a throwaway key the signed manifest names, is no part of the trust.
+- Note: a rotation promotes the standby, so a lost or stolen current pair strands no app.
+- Note: the release fails on placeholder or malformed `update-keys.json` (`scripts/check-update-keys.sh`); publication fails on a current pair that is not the committed one or a standby that is unset.
 - Note: Linux applies no update.
-- Note: publishing a final copies its manifests to `updates.kubetail.com` (`publish-desktop-updates.yml`); the manual check (an update installs, a different key is refused) waits on the real key.
+- Note: the manual check (an update installs, a changed bundle is refused) waits on the real keys.
 
 ### SUPPLY-33
 
-- **Where:** `src-tauri/src/updater/`, `src-tauri/tauri.conf.json`
-- **Records:** [the updater trusts a current and a standby key](../adr/2026-11-08-the-updater-trusts-a-current-and-a-standby-key.md), [record](../security/2026-11-08-in-app-updater.md), [TODO](../TODO.md#security)
-- `the_updater_pins_its_keys_manifests_and_signed_version` — the updater pins its signed version.
-- Note: `requireSignedVersion` binds each signature to its version.
+- **Where:** `src-tauri/src/updater/`
+- **Records:** [the updater trusts ML-DSA-87 and ECDSA P-384 pairs](../adr/2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md), [TODO](../TODO.md#security)
+- `update_refuses_version_not_newer_than_installed` — the installed version and an older one offer nothing.
+- `update_refuses_a_prerelease_or_another_channel` — a pre-release or another channel offers nothing.
+- `update_refuses_manifest_of_another_format` — bytes signed for another purpose are refused.
+- `prepare_refuses_a_release_not_newer_than_the_app` — the plugin's comparison holds too.
+- Note: publication signs only a final, the tag's version (`scripts/sign-updater-manifest.sh`).
 - Note: the source's status is **Built, not yet checked end to end**, as SUPPLY-32.
 
 ### SUPPLY-34
 
-- **Where:** `src-tauri/src/updater/`, `src-tauri/tauri.conf.json`
-- **Records:** [the updater trusts a current and a standby key](../adr/2026-11-08-the-updater-trusts-a-current-and-a-standby-key.md), [record](../security/2026-11-08-in-app-updater.md), [TODO](../TODO.md#security)
-- `the_updater_pins_its_keys_manifests_and_signed_version` — holds each endpoint to its key's id.
-- Note: each key has its own manifest on `updates.kubetail.com`.
+- **Where:** `src-tauri/src/updater/`, `src-tauri/update-keys.json`
+- **Records:** [the updater trusts ML-DSA-87 and ECDSA P-384 pairs](../adr/2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md), [TODO](../TODO.md#security)
+- `the_updater_pins_its_keys_and_manifests` — holds each endpoint to its pair's id.
+- `update_refuses_manifest_signed_for_another_key` — a manifest names the pair that signed it.
+- `a_key_id_is_the_sha512_prefix_of_its_der` — the id is the one the scripts compute.
+- `a_retired_keys_withdrawn_manifest_lets_the_next_key_offer` — a retired pair's deleted envelope lets the next pair offer.
+- Note: each pair has its own envelope on `updates.kubetail.com`.
 - Note: the source's status is **Built, not yet checked end to end**, as SUPPLY-32.
 
 ### SUPPLY-35
@@ -301,7 +316,7 @@ What our jobs run, what a build installs and what a release signs are each pinne
 
 - **Where:** `.github/workflows/release-desktop.yml`
 - **Records:** [TODO](../TODO.md#security)
-- Note: a tag push sets `signing_policy` to `release-signing`; `check-bundle-windows` runs `Get-AuthenticodeSignature` on both MSIs, and `sign-updater` and `release` wait for it.
+- Note: a tag push sets `signing_policy` to `release-signing`; `check-bundle-windows` runs `Get-AuthenticodeSignature` on both MSIs, and `write-updater-manifest` and `release` wait for it.
 
 ### SUPPLY-38
 
@@ -311,6 +326,15 @@ What our jobs run, what a build installs and what a release signs are each pinne
 
 ### SUPPLY-39
 
-- **Where:** `.github/workflows/publish-desktop-updates.yml`
-- Note: each manifest passes `gh attestation verify` against `release-desktop.yml` at `refs/tags/desktop/v<version>`, and its `version` must be the tag's.
+- **Where:** `.github/workflows/publish-desktop-updates.yml`, `scripts/plan-updater-upload.sh`, `scripts/download-live-updater-envelopes.sh`, `scripts/check-desktop-release-published.sh`, `scripts/verify-release-checksums.sh`
+- Note: `sign` requires the release key pair's signatures over `SHA512SUMS` for `desktop/v<version>` and the manifest's line in it, against `main`'s `release-keys.json`, and the manifest's attestation by `release-desktop.yml` at the tag.
+- Note: `upload` plans with `scripts/plan-updater-upload.sh`: it uploads each envelope, deletes every other live one, and refuses a rollback across every live envelope without `force`, or an incomplete handoff, before any operation (`scripts/plan-updater-upload.bats`).
+- Note: the plan reads every live envelope; a listing or a download that fails fails the job, so an empty set means an empty prefix. Only a key named `<prefix>/latest-<id>.json` is read, so one nested deeper cannot stand in for a live envelope (`scripts/download-live-updater-envelopes.bats`).
+- Note: the release must be a published final when the run plans, when `sign` starts after its approval, and before `upload` writes (`scripts/check-desktop-release-published.bats`).
 - Note: the AWS role, the bucket and the distribution are made by hand; the role trusts only the `updates` environment, which holds no secrets.
+
+### SUPPLY-40
+
+- **Where:** `.github/workflows/release-desktop.yml`, `.github/workflows/release-cli.yml`
+- Note: each `release` job names `release-signing` only when it is not a dry run; a dry run signs with keys `write-release-checksums.sh --throwaway-keys` and `sign-release-gpg.sh --throwaway-key` make.
+- Note: `scripts/sign-release.sh` signs only with the pair `release-keys.json` names `current`, so a previous key never signs, and `scripts/sign-release-gpg.sh` only with a signing key of the primary its `gpg` names.

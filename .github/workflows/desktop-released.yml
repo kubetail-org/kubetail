@@ -1,0 +1,35 @@
+name: desktop-released
+
+# Hands a published desktop final to publish-desktop-updates.yml, dispatched on
+# main. A release event runs a workflow as the tag's commit has it, so the
+# publication runs from main instead: its code and its key policy are main's,
+# never the tag's. A pre-release sends no `released`. This job holds no secret
+# and checks nothing; the version is passed as data.
+# → apps/desktop/src-tauri/src/updater/CLAUDE.md
+
+permissions:
+  contents: read
+
+on:
+  release:
+    types:
+      - released
+
+jobs:
+  dispatch:
+    name: Dispatch · Publication
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && startsWith(github.event.release.tag_name, 'desktop/v')
+    runs-on: ubuntu-slim
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch publish-desktop-updates on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh workflow run publish-desktop-updates.yml --ref main \
+            -f version="${RELEASE_TAG#desktop/v}" -f dry_run=false

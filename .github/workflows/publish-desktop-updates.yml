@@ -1,17 +1,17 @@
 name: publish-desktop-updates
 
-# Copies a desktop final's updater manifests to updates.kubetail.com, where
-# installed apps read them. A pre-release sends no `released`, so only a
-# final's are copied. The bucket, the distribution and the role are made by
-# hand. → apps/desktop/src-tauri/src/updater/CLAUDE.md
+# Signs a desktop final's updater manifest with the updater pairs and puts the
+# envelopes on updates.kubetail.com, where installed apps read them. It runs
+# only by dispatch from main: desktop-released.yml dispatches it when a final
+# is published, and a maintainer dispatches it to withdraw a release. The
+# signing job holds the keys and no AWS role; the upload job holds the role
+# and no key. The bucket, the distribution and the role are made by hand.
+# → apps/desktop/src-tauri/src/updater/CLAUDE.md
 
 permissions:
   contents: read
 
 on:
-  release:
-    types:
-      - released
   workflow_dispatch:
     inputs:
       version:
@@ -34,146 +34,259 @@ concurrency:
   group: publish-desktop-updates
   cancel-in-progress: false
 
+# GitHub's bash runs with pipefail, unlike the default shell.
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  publish:
-    name: Publish · Manifests
-    if: >-
-      github.repository == 'kubetail-org/kubetail'
-      && (github.event_name == 'workflow_dispatch'
-        || startsWith(github.event.release.tag_name, 'desktop/v'))
-    # The AWS role trusts this environment's jobs alone. It holds no secrets.
-    environment: updates
-    runs-on: ubuntu-24.04
+  check:
+    name: Plan
+    if: github.repository == 'kubetail-org/kubetail'
+    runs-on: ubuntu-slim
     permissions:
       contents: read
-      id-token: write
-      attestations: read
+    outputs:
+      version: ${{ steps.config.outputs.version }}
+      dry_run: ${{ steps.config.outputs.dry_run }}
+      force: ${{ steps.config.outputs.force }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      BUCKET: ${{ vars.UPDATES_BUCKET }}
-      PREFIX: desktop/stable
     steps:
       - name: Config
         id: config
         env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
           INPUT_FORCE: ${{ inputs.force }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]; then
-            version="$INPUT_VERSION"
-            dry_run="$INPUT_DRY_RUN"
-            force="$INPUT_FORCE"
-          else
-            version="${RELEASE_TAG#desktop/v}"
-            dry_run="false"
-            force="false"
-          fi
-          # The stable channel takes finals only, and the comparison below
-          # orders x.y.z alone.
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Not a desktop final: $version" >&2
+          # The code that signs and the keys it trusts are main's alone.
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "Dispatch from main, not $GITHUB_REF" >&2
             exit 1
           fi
-          case "$dry_run" in true|false) ;; *) exit 1 ;; esac
-          case "$force" in true|false) ;; *) exit 1 ;; esac
+          # The stable channel takes finals only.
+          if [[ ! "$INPUT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Not a desktop final: $INPUT_VERSION" >&2
+            exit 1
+          fi
+          case "$INPUT_DRY_RUN" in true|false) ;; *) exit 1 ;; esac
+          case "$INPUT_FORCE" in true|false) ;; *) exit 1 ;; esac
           {
-            echo "version=$version"
-            echo "dry_run=$dry_run"
-            echo "force=$force"
+            echo "version=$INPUT_VERSION"
+            echo "dry_run=$INPUT_DRY_RUN"
+            echo "force=$INPUT_FORCE"
           } >> "$GITHUB_OUTPUT"
 
-      # A dispatch can name any tag; only a published final is offered.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      # A dispatch can name any tag; only a published final is offered. sign
+      # and upload check again once their environments approve them.
       - name: Check the release
         env:
           VERSION: ${{ steps.config.outputs.version }}
+        run: bash scripts/check-desktop-release-published.sh "$VERSION"
+
+  # The updater pairs' secrets. It runs main's code and key policy, checked
+  # out at the dispatch's commit, and takes from the release only its unsigned
+  # manifest, which the release key pair must vouch for. A dry run enters no
+  # environment and signs with throwaway keys.
+  sign:
+    name: Sign · Manifests
+    needs: [check]
+    environment: ${{ needs.check.outputs.dry_run == 'false' && 'desktop-update-signing' || '' }}
+    # Its OpenSSL is 3.5, the first to sign ML-DSA.
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      attestations: read
+    outputs:
+      envelopes: ${{ steps.sign.outputs.envelopes }}
+      run_attempt: ${{ steps.sign.outputs.run_attempt }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      # A rerun keeps its run's commit: it must not sign under a policy main
+      # has since changed.
+      - name: Check the signing policy is main's
+        run: bash scripts/check-signing-policy-current.sh "$GITHUB_SHA"
+
+      - name: Download the manifest and the checksums
         run: |
-          state=$(gh release view "desktop/v$VERSION" --json isDraft,isPrerelease --jq '"\(.isDraft) \(.isPrerelease)"')
-          if [ "$state" != "false false" ]; then
-            echo "desktop/v$VERSION is a draft or a pre-release" >&2
+          gh release download "desktop/v$VERSION" --dir release \
+            --pattern "kubetail-desktop-$VERSION-updater-manifest.json" \
+            --pattern SHA512SUMS --pattern SHA512SUMS.sig --pattern SHA512SUMS.p384.sig
+
+      # Which run built the file. Classical; the release key pair's ML-DSA-87
+      # signature, checked by the signing script, is what holds.
+      - name: Verify the manifest's attestation
+        run: |
+          gh attestation verify "release/kubetail-desktop-$VERSION-updater-manifest.json" \
+            --repo "$GH_REPO" \
+            --source-ref "refs/tags/desktop/v$VERSION" \
+            --signer-workflow "$GH_REPO/.github/workflows/release-desktop.yml"
+
+      # The release may have changed while this job awaited approval.
+      - name: Check the release is still a published final
+        run: bash scripts/check-desktop-release-published.sh "$VERSION"
+
+      # The previous pair's secrets are set only while a retired pair is kept
+      # (apps/desktop/docs/updater-key.md). The standby is offline.
+      - name: Sign
+        id: sign
+        env:
+          DRY_RUN: ${{ needs.check.outputs.dry_run }}
+          DESKTOP_UPDATE_MLDSA87_SIGNING_KEY: ${{ secrets.DESKTOP_UPDATE_MLDSA87_SIGNING_KEY }}
+          DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY: ${{ secrets.DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY }}
+          DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_PREVIOUS: ${{ secrets.DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_PREVIOUS }}
+          DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_PREVIOUS: ${{ secrets.DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_PREVIOUS }}
+        run: |
+          throwaway=()
+          if [ "$DRY_RUN" = true ]; then
+            throwaway=(--throwaway-keys throwaway)
+          fi
+          envelopes=$(bash scripts/sign-updater-manifest.sh "${throwaway[@]}" \
+            "release/kubetail-desktop-$VERSION-updater-manifest.json" "$VERSION" envelopes)
+          {
+            echo "envelopes=$(paste -sd' ' <<<"$envelopes")"
+            echo "run_attempt=$GITHUB_RUN_ATTEMPT"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload the envelopes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: envelopes
+          path: envelopes/*
+
+      # A dry run's update-keys.json names the throwaway pairs it signed with.
+      - name: Upload the throwaway update keys
+        if: ${{ needs.check.outputs.dry_run == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: throwaway-update-keys
+          path: throwaway/update-keys.json
+
+  # The AWS role trusts the updates environment's jobs alone. It holds no
+  # secrets, and this job reads no key. A dry run plans against fixtures and
+  # touches neither the bucket nor the role.
+  upload:
+    name: Upload · Manifests
+    needs: [check, sign]
+    environment: ${{ needs.check.outputs.dry_run == 'false' && 'updates' || '' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      BUCKET: ${{ vars.UPDATES_BUCKET }}
+      PREFIX: desktop/stable
+      VERSION: ${{ needs.check.outputs.version }}
+      FORCE: ${{ needs.check.outputs.force }}
+      ENVELOPES: ${{ needs.sign.outputs.envelopes }}
+      # A dry run plans against the throwaway pairs sign used.
+      UPDATE_KEYS: ${{ needs.check.outputs.dry_run == 'true' && 'update-keys.json' || 'apps/desktop/src-tauri/update-keys.json' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Check the signing policy is main's
+        if: ${{ needs.check.outputs.dry_run == 'false' }}
+        run: bash scripts/check-signing-policy-current.sh "$GITHUB_SHA"
+
+      # Retiring the previous pair deletes its secrets and changes no file, so
+      # only a sign in this attempt shows which pairs are in service: a rerun
+      # of this job alone would replay the retired pair's envelope.
+      - name: Check sign ran in this attempt
+        if: ${{ needs.check.outputs.dry_run == 'false' }}
+        env:
+          SIGN_ATTEMPT: ${{ needs.sign.outputs.run_attempt }}
+        run: |
+          if [ "$SIGN_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]; then
+            echo "sign ran in attempt $SIGN_ATTEMPT, not $GITHUB_RUN_ATTEMPT; rerun all jobs" >&2
             exit 1
           fi
 
-      - name: Download the manifests
-        env:
-          VERSION: ${{ steps.config.outputs.version }}
-        run: |
-          gh release download "desktop/v$VERSION" --pattern 'latest-*.json' --dir manifests
-
-      # The attestation names the workflow and the tag that built each file,
-      # so a manifest attached to the release by hand fails here.
-      - name: Verify the manifests
-        working-directory: ./manifests
-        env:
-          VERSION: ${{ steps.config.outputs.version }}
-        run: |
-          shopt -s nullglob
-          manifests=(latest-*.json)
-          if [ ${#manifests[@]} -eq 0 ]; then
-            echo "desktop/v$VERSION has no manifest" >&2
-            exit 1
-          fi
-          for m in "${manifests[@]}"; do
-            if [[ ! "$m" =~ ^latest-[0-9A-F]{16}\.json$ ]]; then
-              echo "Not a manifest name: $m" >&2
-              exit 1
-            fi
-            gh attestation verify "$m" \
-              --repo "$GH_REPO" \
-              --source-ref "refs/tags/desktop/v$VERSION" \
-              --signer-workflow "$GH_REPO/.github/workflows/release-desktop.yml"
-            got=$(jq -r .version "$m")
-            if [ "$got" != "$VERSION" ]; then
-              echo "$m is version $got, not $VERSION" >&2
-              exit 1
-            fi
-          done
+      - name: Download the envelopes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: envelopes
+          path: envelopes
 
       - name: Configure AWS credentials
+        if: ${{ needs.check.outputs.dry_run == 'false' }}
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: ${{ vars.UPDATES_AWS_ROLE_ARN }}
           aws-region: us-east-1
 
-      # Listing tells a missing manifest (the first release on a key) from a
-      # read that failed: S3 answers 403 for both without s3:ListBucket.
-      - name: Compare with the live manifests
-        working-directory: ./manifests
-        env:
-          VERSION: ${{ steps.config.outputs.version }}
-          FORCE: ${{ steps.config.outputs.force }}
-        run: |
-          live=$(aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "$PREFIX/" \
-            --query 'Contents[].Key' --output text | tr '\t' '\n')
-          for m in latest-*.json; do
-            if ! grep -qxF -- "$PREFIX/$m" <<<"$live"; then
-              echo "$m: none live"
-              continue
-            fi
-            current=$(aws s3 cp "s3://$BUCKET/$PREFIX/$m" - | jq -r .version)
-            echo "$m: $current live"
-            newest=$(printf '%s\n' "$current" "$VERSION" | sort -V | tail -1)
-            if [ "$newest" != "$VERSION" ]; then
-              if [ "$FORCE" != "true" ]; then
-                echo "$m is $current live, newer than $VERSION; dispatch with force to replace it" >&2
-                exit 1
-              fi
-              echo "::warning::Replacing $m $current with $VERSION"
-            fi
-          done
+      - name: Download the live envelopes
+        if: ${{ needs.check.outputs.dry_run == 'false' }}
+        run: bash scripts/download-live-updater-envelopes.sh "$BUCKET" "$PREFIX" live
 
-      # Nothing is deleted: the standby's manifest is missing until it is
-      # promoted. Nothing is invalidated: the cache lifetime is enough.
-      - name: Upload the manifests
-        if: ${{ steps.config.outputs.dry_run == 'false' }}
-        working-directory: ./manifests
-        env:
-          VERSION: ${{ steps.config.outputs.version }}
+      - name: Download the throwaway update keys
+        if: ${{ needs.check.outputs.dry_run == 'true' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: throwaway-update-keys
+
+      # A lower version under the throwaway current pair's name, and a retired
+      # pair's envelope, so the plan shows an upload and a delete.
+      - name: Write the live fixtures
+        if: ${{ needs.check.outputs.dry_run == 'true' }}
         run: |
-          for m in latest-*.json; do
-            aws s3 cp "$m" "s3://$BUCKET/$PREFIX/$m" \
-              --cache-control "max-age=300" --content-type application/json --only-show-errors
-            echo "- \`$m\`: $VERSION" >> "$GITHUB_STEP_SUMMARY"
-          done
+          mkdir live
+          envelope() {
+            jq -n --arg m "$(jq -cn --arg v "$1" '{version: $v}' | base64 -w0)" \
+              '{manifest: $m, ml_dsa_87_signature: "", ecdsa_p384_signature: ""}'
+          }
+          current=$(jq -r .current.endpoint "$UPDATE_KEYS")
+          envelope 0.0.0 > "live/$(basename "$current")"
+          envelope 0.0.0 > live/latest-0000000000000000.json
+
+      - name: Plan
+        run: |
+          bash scripts/plan-updater-upload.sh "$UPDATE_KEYS" live envelopes "$ENVELOPES" "$VERSION" "$FORCE" > plan
+          cat plan
+
+      # The release may have changed while this job awaited approval.
+      - name: Check the release is still a published final
+        if: ${{ needs.check.outputs.dry_run == 'false' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash scripts/check-desktop-release-published.sh "$VERSION"
+
+      # Nothing is invalidated: the cache lifetime is enough.
+      - name: Upload and delete
+        if: ${{ needs.check.outputs.dry_run == 'false' }}
+        run: |
+          while read -r op name; do
+            case "$op" in
+            upload)
+              aws s3 cp "envelopes/$name" "s3://$BUCKET/$PREFIX/$name" \
+                --cache-control "max-age=300" --content-type application/json --only-show-errors
+              echo "- uploaded \`$name\`: $VERSION" >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            delete)
+              aws s3 rm "s3://$BUCKET/$PREFIX/$name" --only-show-errors
+              echo "- deleted \`$name\`" >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *)
+              echo "Not an operation: $op $name" >&2
+              exit 1
+              ;;
+            esac
+          done < plan

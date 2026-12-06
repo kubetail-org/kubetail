@@ -46,10 +46,6 @@
   "plugins": {
     "updater": {
       "pubkey": "",
-      "endpoints": [
-        "https://updates.kubetail.com/desktop/stable/latest-0000000000000000.json"
-      ],
-      "requireSignedVersion": true,
       "windows": {
         "installMode": "passive"
       }
