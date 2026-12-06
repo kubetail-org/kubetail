@@ -364,7 +364,7 @@ jobs:
           cp apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg "assets/kubetail-desktop-$VERSION-darwin-universal.dmg"
 
       # The updater's archive, in the plugin's layout: the signed .app as its
-      # one top-level entry. sign-updater signs it. COPYFILE_DISABLE and
+      # one top-level entry. write-updater-manifest hashes it. COPYFILE_DISABLE and
       # --no-mac-metadata keep AppleDouble files and xattrs out.
       - name: Archive the app for the updater
         env:
@@ -380,7 +380,7 @@ jobs:
           name: assets-bundle-macos
           path: assets/*
 
-      # Not prefixed "assets-bundle-": sign-updater attaches it with its signature.
+      # Not prefixed "assets-bundle-": write-updater-manifest attaches it with the manifest.
       - name: Upload the updater's archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -519,8 +519,9 @@ jobs:
           path: assets
           name: assets-bundle-windows-${{ matrix.arch }}
 
-  # On Windows, where Get-AuthenticodeSignature reads an MSI. sign-updater
-  # waits for it, so the updater key signs only an MSI SignPath signed.
+  # On Windows, where Get-AuthenticodeSignature reads an MSI.
+  # write-updater-manifest waits for it, so the manifest names only an MSI
+  # SignPath signed.
   check-bundle-windows:
     name: Check · Bundle (windows)
     needs: [config, sign-bundle-windows]
@@ -556,19 +557,17 @@ jobs:
           }
           if ($failed) { exit 1 }
 
-  # Apart from every build, so the updater key never shares a runner with
-  # node_modules or anything a dependency's install or build script left. It
-  # runs the repo's own script and the pinned cargo-tauri it fetches, nothing
-  # else. → apps/desktop/docs/adr/2026-11-08-the-updater-trusts-a-current-and-a-standby-key.md
-  sign-updater:
-    name: Sign · Updater artifacts
+  # The unsigned updater manifest: each bundle's size and SHA-512, and a
+  # throwaway minisign key's signatures, which the plugin's install demands. It
+  # holds no secret: the release key pair vouches for the manifest through
+  # SHA512SUMS, and publish-desktop-updates.yml signs it with the updater pairs.
+  # → apps/desktop/src-tauri/src/updater/CLAUDE.md
+  write-updater-manifest:
+    name: Build · Updater manifest
     needs: [config, build-bundle-macos, sign-bundle-windows, check-bundle-windows]
-    environment: production
     permissions:
       contents: read
     runs-on: ubuntu-24.04
-    outputs:
-      manifests: ${{ steps.sign.outputs.manifests }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -589,20 +588,11 @@ jobs:
           path: updater
           merge-multiple: true
 
-      # One manifest per key: the previous key's secrets are set only while a
-      # retired key is kept (apps/desktop/docs/updater-key.md). The standby key
-      # is offline.
-      - name: Sign and write the manifests
-        id: sign
+      - name: Write the manifest
         env:
           VERSION: ${{ needs.config.outputs.version }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          TAURI_SIGNING_PRIVATE_KEY_PREVIOUS: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PREVIOUS }}
-          TAURI_SIGNING_PRIVATE_KEY_PREVIOUS_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PREVIOUS_PASSWORD }}
         run: |
-          manifests=$(apps/desktop/scripts/sign-updater.sh "$VERSION" updater)
-          echo "manifests=$(paste -sd' ' <<<"$manifests")" >> "$GITHUB_OUTPUT"
+          bash scripts/write-updater-manifest.sh "$VERSION" updater
           rm updater/*.msi
 
       - name: Upload
@@ -656,7 +646,7 @@ jobs:
       - build-bundle-macos
       - sign-bundle-windows
       - check-bundle-windows
-      - sign-updater
+      - write-updater-manifest
       - sbom
     # The release key and the release-time copy of the GPG key. A dry run
     # enters no environment and signs with throwaway keys. An empty name runs
@@ -674,6 +664,11 @@ jobs:
         with:
           ref: refs/tags/desktop/v${{ needs.config.outputs.version }}
           persist-credentials: false
+
+      # An app built with placeholder or malformed keys could never verify its
+      # next update, so no such build becomes a release, dry run included.
+      - name: Check the update keys
+        run: bash scripts/check-update-keys.sh apps/desktop/src-tauri/update-keys.json
 
       - name: Download bundles
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -737,10 +732,7 @@ jobs:
       - name: Check the release's files
         env:
           VERSION: ${{ needs.config.outputs.version }}
-          MANIFESTS: ${{ needs.sign-updater.outputs.manifests }}
-        run: |
-          read -ra manifests <<<"$MANIFESTS"
-          bash scripts/check-desktop-release-files.sh "$VERSION" assets "${manifests[@]}"
+        run: bash scripts/check-desktop-release-files.sh "$VERSION" assets
 
       # SECURITY.md's gh attestation verify command names this workflow.
       - name: Attest build provenance

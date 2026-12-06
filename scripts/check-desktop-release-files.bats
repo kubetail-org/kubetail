@@ -10,14 +10,14 @@ setup() {
     kubetail-desktop-1.2.3-darwin-universal.dmg kubetail-desktop-1.2.3-darwin-universal.app.tar.gz \
     kubetail-desktop-1.2.3-windows-amd64.msi kubetail-desktop-1.2.3-windows-arm64.msi \
     kubetail-desktop-1.2.3.cdx.json kubetail-desktop-1.2.3-vendored.tar.gz \
-    latest-0123456789ABCDEF.json \
+    kubetail-desktop-1.2.3-updater-manifest.json \
     SHA256SUMS SHA256SUMS.sig SHA256SUMS.p384.sig SHA256SUMS.asc SHA512SUMS SHA512SUMS.sig SHA512SUMS.p384.sig SHA512SUMS.asc; do
     touch "$dir/$name"
   done
 }
 
 check() {
-  run bash "$script" 1.2.3 "$dir" latest-0123456789ABCDEF.json
+  run bash "$script" 1.2.3 "$dir"
 }
 
 @test "check_desktop_release_files_accepts_a_full_release" {
@@ -33,9 +33,16 @@ check() {
 }
 
 @test "a missing manifest fails" {
-  rm "$dir/latest-0123456789ABCDEF.json"
+  rm "$dir/kubetail-desktop-1.2.3-updater-manifest.json"
   check
   [ "$status" -eq 1 ]
+}
+
+@test "a signed envelope fails: only publication signs one" {
+  touch "$dir/latest-0123456789ABCDEF.json"
+  check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"> latest-0123456789ABCDEF.json"* ]]
 }
 
 @test "an extra file fails" {
