@@ -16,8 +16,7 @@ package kubestore
 
 import (
 	"context"
-	"database/sql"
-	"errors"
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -48,16 +47,12 @@ func catalogRows(t *testing.T, s *Store) []KindRow {
 	return out
 }
 
-// metaValue reads one cluster_meta key back, or "" for one that is not there.
-func metaValue(t *testing.T, s *Store, key string) string {
+// storedKindsHash reads kind_catalog_sync's one row back as the column holds it.
+func storedKindsHash(t *testing.T, s *Store) int64 {
 	t.Helper()
-	var v string
-	err := db(t, s).QueryRowContext(context.Background(),
-		`SELECT value FROM cluster_meta WHERE key = ?`, key).Scan(&v)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ""
-	}
-	require.NoError(t, err)
+	var v int64
+	require.NoError(t, db(t, s).QueryRowContext(context.Background(),
+		`SELECT kinds_hash FROM kind_catalog_sync`).Scan(&v))
 	return v
 }
 
@@ -73,20 +68,36 @@ func TestSyncKindsWritesTheAnswer(t *testing.T) {
 	assert.Equal(t, []KindRow{deploymentRow, podRow}, catalogRows(t, s))
 }
 
-// The fingerprint is what tells a table the sweep wrote from one wiped under it, so it
-// rides the rows' own transaction. Stored as its decimal string: the column is TEXT.
-func TestSyncKindsRecordsTheFingerprint(t *testing.T) {
+// The kinds hash is what tells a table the sweep wrote from one wiped under it, so it
+// rides the rows' own transaction.
+func TestSyncKindsRecordsTheKindsHash(t *testing.T) {
 	t.Parallel()
 
 	s := newTestStore(t)
 
 	require.NoError(t, s.SyncKinds(context.Background(), []KindRow{podRow}, true, 42))
 
-	assert.Equal(t, "42", metaValue(t, s, kindsFingerprintKey))
+	assert.Equal(t, int64(42), storedKindsHash(t, s))
+}
+
+// The column is a signed integer, so a hash above MaxInt64 is stored as its bits and must
+// read back as the same uint64.
+func TestSyncKindsKeepsAKindsHashAboveMaxInt64(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+
+	require.NoError(t, s.SyncKinds(ctx, []KindRow{podRow}, true, math.MaxUint64))
+
+	_, kindsHash, ok, err := s.KindsWithHash(ctx)
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, uint64(math.MaxUint64), kindsHash)
 }
 
 // The atomicity the fold's whole fork rests on: a write that fails moves neither the rows
-// nor the fingerprint, so the pair never claims a sweep wrote a table it did not.
+// nor the hash, so the pair never claims a sweep wrote a table it did not.
 func TestSyncKindsLeavesBothAloneWhenTheWriteFails(t *testing.T) {
 	t.Parallel()
 
@@ -99,7 +110,7 @@ func TestSyncKindsLeavesBothAloneWhenTheWriteFails(t *testing.T) {
 	require.Error(t, s.SyncKinds(failed, []KindRow{deploymentRow}, true, 99))
 
 	assert.Equal(t, []KindRow{podRow}, catalogRows(t, s))
-	assert.Equal(t, "42", metaValue(t, s, kindsFingerprintKey))
+	assert.Equal(t, int64(42), storedKindsHash(t, s))
 }
 
 // Pruning is the caller's call, because a partial answer has not seen every group: a kind
@@ -182,8 +193,8 @@ func TestSyncKindsLeavesTheSchemaAlone(t *testing.T) {
 	assert.JSONEq(t, `{"x":1}`, *got)
 }
 
-// The prune runs before the fingerprint, so a prune that fails takes the whole sweep's
-// answer with it — a catalog emptied under a fingerprint that says it was written would
+// The prune runs before the hash, so a prune that fails takes the whole sweep's
+// answer with it — a catalog emptied under a hash that says it was written would
 // read as a cluster serving nothing.
 func TestSyncKindsReportsAFailedPrune(t *testing.T) {
 	t.Parallel()

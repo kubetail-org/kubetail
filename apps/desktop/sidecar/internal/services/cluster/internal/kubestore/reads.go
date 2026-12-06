@@ -21,7 +21,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strconv"
 )
 
 // readerPoolSize caps concurrent read connections per cache. Each open connection costs
@@ -38,45 +37,44 @@ func (s *Store) Kinds(ctx context.Context) ([]KindRow, error) {
 	return s.KindsIn(ctx, "")
 }
 
-// KindsWithFingerprint is Kinds beside the fingerprint of the sweep that wrote the rows,
-// and ok reports whether a sweep recorded one at all. **Both come out of one read
-// transaction**: a caller compares the fingerprint to decide whether the rows are the
-// sweep's answer, and a pair read from two snapshots can pass that check while carrying a
-// wipe's empty table — which reads as a cluster that serves nothing.
+// KindsWithHash is Kinds beside the hash of the sweep that wrote the rows, and ok reports
+// whether a sweep recorded one at all. **Both come out of one read transaction**: a caller
+// compares the hash to decide whether the rows are the sweep's answer, and a pair read
+// from two snapshots can pass that check while carrying a wipe's empty table — which reads
+// as a cluster that serves nothing.
 //
-// An unrecorded fingerprint is a table no sweep has written, and so is one that will not
-// parse. Neither is an error: it is what a fresh file, and a wiped one, look like.
-func (s *Store) KindsWithFingerprint(ctx context.Context) ([]KindRow, uint64, bool, error) {
+// An unrecorded hash is a table no sweep has written. It is not an error: it is what a
+// fresh file, and a wiped one, look like.
+func (s *Store) KindsWithHash(ctx context.Context) ([]KindRow, uint64, bool, error) {
 	f, done, err := s.use()
 	if err != nil {
 		return nil, 0, false, err
 	}
 	defer done()
 	var (
-		out         []KindRow
-		fingerprint uint64
-		ok          bool
+		out       []KindRow
+		kindsHash int64
+		ok        bool
 	)
 	err = inReadTx(ctx, f, "read kinds", func(st stmts) error {
 		var err error
 		if out, err = scanKinds(ctx, st, ""); err != nil {
 			return err
 		}
-		v, recorded, err := getMeta(ctx, st, kindsFingerprintKey)
-		if err != nil {
-			return fmt.Errorf("fingerprint: %w", err)
-		}
-		if !recorded {
+		err = st.QueryRow(ctx, stmtSelectKindsHash).Scan(&kindsHash)
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
-		fingerprint, err = strconv.ParseUint(v, 10, 64)
-		ok = err == nil
+		if err != nil {
+			return fmt.Errorf("kinds hash: %w", err)
+		}
+		ok = true
 		return nil
 	})
 	if err != nil {
 		return nil, 0, false, err
 	}
-	return out, fingerprint, ok, nil
+	return out, uint64(kindsHash), ok, nil
 }
 
 // KindsIn is Kinds with each namespaced kind's Count taken in namespace alone, and ""
@@ -148,7 +146,7 @@ type EventRow struct {
 // tied on a second would otherwise come out in any order. `events_last_seen` carries that tiebreak in the same
 // direction, or this sorts the whole table on every read.
 //
-// **The rows and the cursor come out of one transaction**, as in KindsWithFingerprint: the
+// **The rows and the cursor come out of one transaction**, as in KindsWithHash: the
 // caller resumes from that position, so a write landing between two reads would leave the
 // cursor claiming rows nobody was sent.
 func (s *Store) EventsWithCursor(ctx context.Context) ([]EventRow, Cursor, error) {

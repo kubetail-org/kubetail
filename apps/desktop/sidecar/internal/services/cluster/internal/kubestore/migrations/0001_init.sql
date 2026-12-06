@@ -27,16 +27,6 @@
 -- silently ignores it from inside a migration. It is on the writer pool's DSN
 -- (sqlitemigrate.OpenPool).
 
--- cluster_meta: a key/value bag for opaque bookkeeping nothing compares (the kind
--- sweep's fingerprint), so new metadata needs no migration.
--- WITHOUT ROWID because the row is barely more than its key, which a rowid table
--- would store a second time in an autoindex; nothing indexes it, so no index grows
--- to pay the saving back.
-CREATE TABLE cluster_meta (
-    key   TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-) STRICT, WITHOUT ROWID;
-
 -- cluster_seq: the file's write counter, one row seeded here so nothing initializes
 -- it at open. Every write transaction takes the next number and stamps what it writes
 -- with it.
@@ -575,6 +565,16 @@ CREATE TABLE kind_catalog (
 CREATE UNIQUE INDEX kind_catalog_api_resource ON kind_catalog(api_version, resource);
 -- KubeQuery's refs view finds a target's versions by its kind.
 CREATE INDEX kind_catalog_kind ON kind_catalog(kind);
+
+-- kind_catalog_sync: one row, written by the sync that writes kind_catalog, in its
+-- transaction, and absent until the first one. kinds_hash is the hash of the discovery
+-- sweep's answer (the kinds it returned and whether it pruned), not of the table's
+-- contents: a partial sweep upserts without pruning. It is a uint64's bits stored as a
+-- signed integer, compared for equality only.
+CREATE TABLE kind_catalog_sync (
+    id         INTEGER PRIMARY KEY CHECK (id = 1),
+    kinds_hash INTEGER NOT NULL
+) STRICT;
 
 -- kind_counts: the object count per (api_version, kind), maintained by the
 -- triggers below. The dashboard nav shows one per kind, and a grouped COUNT of

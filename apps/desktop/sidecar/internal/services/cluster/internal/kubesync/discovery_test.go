@@ -135,7 +135,7 @@ func TestAnUnchangedCatalogIsWrittenOnceAndAnnouncedOnce(t *testing.T) {
 	t.Cleanup(news.Close)
 
 	// A sweep that changed nothing is not news: the reason did not move, and the write is
-	// skipped on the fingerprint the table already carries.
+	// skipped on the hash the table already carries.
 	svc.RestartAll()
 	cluster.awaitRead(t, "/apis")
 	testutil.NoRecv(t, news.Chan(), quietWindow, "an unchanged catalog wakes nobody")
@@ -206,9 +206,9 @@ func TestASweepRefusesAConnectionAnsweringAsAnotherCluster(t *testing.T) {
 	assert.Empty(t, catalogOf(t, svc, 1), "nothing syncs into a cache the connection does not vouch for")
 }
 
-// The fingerprint is what lets a sweep skip the write, so a CRD whose only edit is its printer
+// The kinds hash is what lets a sweep skip the write, so a CRD whose only edit is its printer
 // columns must not compare equal to the answer before it.
-func TestFingerprintCoversPrinterColumns(t *testing.T) {
+func TestKindsHashCoversPrinterColumns(t *testing.T) {
 	t.Parallel()
 
 	row := kubestore.KindRow{APIVersion: "example.com/v1", Kind: "Widget", Resource: "widgets", Scope: kubestore.ScopeNamespaced, IsCRD: true}
@@ -216,8 +216,8 @@ func TestFingerprintCoversPrinterColumns(t *testing.T) {
 	withColumns.PrinterColumns = `[{"name":"Replicas","type":"integer","jsonPath":".spec.replicas","priority":0}]`
 
 	assert.NotEqual(t,
-		fingerprintOf([]kubestore.KindRow{row}, true),
-		fingerprintOf([]kubestore.KindRow{withColumns}, true))
+		kindsHashOf([]kubestore.KindRow{row}, true),
+		kindsHashOf([]kubestore.KindRow{withColumns}, true))
 }
 
 func TestIsCRDComesFromTheCRDList(t *testing.T) {
@@ -548,7 +548,7 @@ func TestACatalogWriteThatFailsIsNotReportedAsWritten(t *testing.T) {
 
 	wrote, err := commitCatalog(t.Context(), refusingCatalog{read: errors.New("read")}, rows, true, 1)
 	assert.False(t, wrote)
-	assert.Error(t, err, "a fingerprint that cannot be read is not a write")
+	assert.Error(t, err, "a hash that cannot be read is not a write")
 
 	wrote, err = commitCatalog(t.Context(), refusingCatalog{write: errors.New("write")}, rows, true, 1)
 	assert.False(t, wrote)
@@ -559,7 +559,7 @@ func TestACatalogWriteThatFailsIsNotReportedAsWritten(t *testing.T) {
 // under a sweep looks like from here.
 type refusingCatalog struct{ read, write error }
 
-func (c refusingCatalog) KindsWithFingerprint(context.Context) ([]kubestore.KindRow, uint64, bool, error) {
+func (c refusingCatalog) KindsWithHash(context.Context) ([]kubestore.KindRow, uint64, bool, error) {
 	return nil, 0, false, c.read
 }
 

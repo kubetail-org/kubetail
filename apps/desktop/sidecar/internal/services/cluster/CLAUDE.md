@@ -135,7 +135,7 @@ Speaks cache ids, contexts, server UIDs and GVRs; never records.
 - Nothing syncs into a cache whose connection does not vouch for its `ServerUID`.
 - A verdict is a state watch; `false` from `Get*State` means not yet observed.
 - Snapshot `s.tracked` under `s.mu`, act outside it.
-- The sweep writes only on a changed fingerprint. → [ADR](../../../../docs/adr/2026-09-02-discovery-sweep-rules.md).
+- The sweep writes only on a changed kinds hash. → [ADR](../../../../docs/adr/2026-09-02-discovery-sweep-rules.md).
 - **The kind sync is one stream per run**: a quiet window reopens from the cookie, and an expired
   reopen relists in place. **Only a stream that has sent a bookmark reads `Stale`**, after
   `bookmarkStaleAfter` without a frame; a reopen that hangs reads `Resuming`. Keep

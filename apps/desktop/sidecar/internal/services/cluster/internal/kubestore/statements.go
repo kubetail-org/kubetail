@@ -97,7 +97,6 @@ const (
 	stmtDeleteAllEvents
 	stmtDeleteAllDeletedEvents
 	stmtPruneEvents
-	stmtUpsertMeta
 	stmtUpsertCookie
 	stmtDeleteCookie
 	stmtRaiseTrimmedThrough
@@ -106,6 +105,7 @@ const (
 	stmtUpsertKind
 	stmtDeleteAllKinds
 	stmtPruneKinds
+	stmtUpsertKindsHash
 	// The two limits on each history table: by age, then by row count.
 	stmtTrimPhaseHistoryByAge
 	stmtTrimPhaseHistoryByRows
@@ -126,12 +126,12 @@ const (
 	stmtTrimDeletedWarningEventsByCount
 	stmtTrimDeletedOtherEventsByCount
 	stmtTrimDeletes
-	stmtSelectMeta
 	stmtSelectSeq
 	stmtSelectCookie
 	stmtSelectTrimmedThrough
 	stmtCountKind
 	stmtSelectKinds
+	stmtSelectKindsHash
 	stmtSelectListedKinds
 	stmtSelectEvents
 	stmtSelectObjectBody
@@ -490,9 +490,6 @@ var statements = []sqlstmt.Statement{
 	stmtDeleteAllDeletedEvents: sqlstmt.OnWriter(`DELETE FROM deleted_events`),
 	stmtPruneEvents:            sqlstmt.OnWriter(`DELETE FROM events WHERE updated_at < ?`),
 
-	stmtUpsertMeta: sqlstmt.OnWriter(`
-		INSERT INTO cluster_meta (key, value) VALUES (?, ?)
-		ON CONFLICT(key) DO UPDATE SET value = excluded.value`),
 	stmtUpsertCookie: sqlstmt.OnWriter(`
 		INSERT INTO kind_cookies (api_version, resource, resource_version) VALUES (?, ?, ?)
 		ON CONFLICT(api_version, resource) DO UPDATE SET resource_version = excluded.resource_version`),
@@ -527,6 +524,9 @@ var statements = []sqlstmt.Statement{
 	stmtPruneKinds: sqlstmt.OnWriter(`
 		DELETE FROM kind_catalog
 		WHERE (api_version, kind) NOT IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))`),
+	stmtUpsertKindsHash: sqlstmt.OnWriter(`
+		INSERT INTO kind_catalog_sync (id, kinds_hash) VALUES (1, ?)
+		ON CONFLICT(id) DO UPDATE SET kinds_hash = excluded.kinds_hash`),
 
 	stmtTrimDeletes: sqlstmt.OnWriter(`DELETE FROM deletes WHERE at < ?`),
 
@@ -574,9 +574,8 @@ var statements = []sqlstmt.Statement{
 	stmtTrimDeletedWarningEventsByCount: deletedEventsCountLimit(`type = 'Warning'`),
 	stmtTrimDeletedOtherEventsByCount:   deletedEventsCountLimit(`type IS NOT 'Warning'`),
 
-	stmtLiveBytes:  sqlstmt.OnReader(liveBytesSQL),
-	stmtSelectMeta: sqlstmt.OnReader(`SELECT value FROM cluster_meta WHERE key = ?`),
-	stmtSelectSeq:  sqlstmt.OnReader(`SELECT seq FROM cluster_seq`),
+	stmtLiveBytes: sqlstmt.OnReader(liveBytesSQL),
+	stmtSelectSeq: sqlstmt.OnReader(`SELECT seq FROM cluster_seq`),
 	stmtSelectCookie: sqlstmt.OnReader(`
 		SELECT resource_version FROM kind_cookies WHERE api_version = ? AND resource = ?`),
 	stmtSelectTrimmedThrough: sqlstmt.OnReader(`
@@ -600,6 +599,7 @@ var statements = []sqlstmt.Statement{
 		FROM kind_catalog kc
 		LEFT JOIN kind_counts knt ON knt.api_version = kc.api_version AND knt.kind = kc.kind
 		ORDER BY kc.api_version, kc.kind`),
+	stmtSelectKindsHash: sqlstmt.OnReader(`SELECT kinds_hash FROM kind_catalog_sync`),
 	stmtSelectListedKinds: sqlstmt.OnReader(`
 		SELECT kc.api_version, kc.kind, kc.resource
 		FROM kind_catalog kc

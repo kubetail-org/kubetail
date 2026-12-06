@@ -847,7 +847,7 @@ func TestTheReaderPoolRefusesWrites(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = f.readDB.ExecContext(context.Background(),
-		`INSERT INTO cluster_meta (key, value) VALUES ('k', 'v')`)
+		`UPDATE cluster_seq SET seq = seq + 1`)
 
 	require.Error(t, err)
 }
@@ -1131,7 +1131,6 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 	seedRawDB(t, filepath.Join(dir, "1.db"), `
 		CREATE TABLE schema_migrations(version INTEGER NOT NULL);
 		INSERT INTO schema_migrations(version) VALUES (`+currentSchemaVersion(t)+`);
-		CREATE TABLE cluster_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 		CREATE TABLE cluster_seq(id INTEGER PRIMARY KEY, seq INT);
 		CREATE TABLE kind_cookies(api_version TEXT, resource TEXT, resource_version TEXT,
 			PRIMARY KEY(api_version, resource));
@@ -1182,6 +1181,7 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 			reporting_instance TEXT);
 		CREATE TABLE kind_catalog(api_version TEXT, kind TEXT, resource TEXT, scope TEXT,
 			is_crd INT, schema_json TEXT, printer_columns TEXT, PRIMARY KEY(api_version, kind));
+		CREATE TABLE kind_catalog_sync(id INTEGER PRIMARY KEY, kinds_hash INT);
 		CREATE TABLE kind_counts(api_version TEXT, kind TEXT, PRIMARY KEY(api_version, kind));`)
 	m := NewManager(dir, Retention{})
 

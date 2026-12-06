@@ -19,7 +19,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strconv"
 )
 
 // The two scopes a kind is served at, as the column spells them.
@@ -47,11 +46,6 @@ type KindRow struct {
 	Count int
 }
 
-// kindsFingerprintKey is the cluster_meta key the sweep's last answer is fingerprinted
-// under. An absent key is a wipe, which is the state a fresh file is in; no migration
-// backfills it.
-const kindsFingerprintKey = "kinds/fingerprint"
-
 // SyncKinds reconciles the whole catalog against one sweep's answer, in one transaction.
 // prune deletes the rows the answer did not carry, and is the caller's call: a sweep that
 // did not reach every api group has not seen the kinds it is missing.
@@ -60,11 +54,11 @@ const kindsFingerprintKey = "kinds/fingerprint"
 // teardown does not take one with it — the kind is still served, and dropping its row
 // would take it out of the nav until the next sweep.
 //
-// **fingerprint rides the rows' own transaction**, which is what lets a reader tell a
+// **kindsHash rides the rows' own transaction**, which is what lets a reader tell a
 // table this sweep wrote from one wiped under it. It names the sweep's answer, not the
 // table's contents: a partial answer upserts without pruning, so the table can hold rows
-// the fingerprint does not cover.
-func (s *Store) SyncKinds(ctx context.Context, rows []KindRow, prune bool, fingerprint uint64) error {
+// the hash does not cover. A file no sweep has written has no hash.
+func (s *Store) SyncKinds(ctx context.Context, rows []KindRow, prune bool, kindsHash uint64) error {
 	f, done, err := s.use()
 	if err != nil {
 		return err
@@ -91,8 +85,9 @@ func (s *Store) SyncKinds(ctx context.Context, rows []KindRow, prune bool, finge
 				return fmt.Errorf("prune: %w", err)
 			}
 		}
-		if err := setMeta(ctx, st, kindsFingerprintKey, strconv.FormatUint(fingerprint, 10)); err != nil {
-			return fmt.Errorf("fingerprint: %w", err)
+		// The column is signed; the conversion keeps every bit, and KindsWithHash undoes it.
+		if _, err := st.Exec(ctx, stmtUpsertKindsHash, int64(kindsHash)); err != nil {
+			return fmt.Errorf("kinds hash: %w", err)
 		}
 		return nil
 	})

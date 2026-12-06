@@ -130,52 +130,36 @@ func TestKindsInReportsATableItCannotRead(t *testing.T) {
 	assert.ErrorContains(t, err, "read kinds")
 }
 
-// The pair the fold forks on: the rows and the fingerprint of the sweep that wrote them,
+// The pair the fold forks on: the rows and the hash of the sweep that wrote them,
 // out of one read.
-func TestKindsWithFingerprintReadsThePairTheSweepWrote(t *testing.T) {
+func TestKindsWithHashReadsThePairTheSweepWrote(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
 	s := newTestStore(t)
 	require.NoError(t, s.SyncKinds(ctx, []KindRow{podRow}, true, 42))
 
-	rows, fingerprint, ok, err := s.KindsWithFingerprint(ctx)
+	rows, kindsHash, ok, err := s.KindsWithHash(ctx)
 
 	require.NoError(t, err)
 	assert.True(t, ok)
-	assert.Equal(t, uint64(42), fingerprint)
+	assert.Equal(t, uint64(42), kindsHash)
 	require.Len(t, rows, 1)
 	assert.Equal(t, "Pod", rows[0].Kind)
 }
 
 // A file no sweep has written is the state a wipe leaves behind, and the fold must read it
 // as one — never as a cluster that serves nothing.
-func TestKindsWithFingerprintReportsAnUnwrittenTable(t *testing.T) {
+func TestKindsWithHashReportsAnUnwrittenTable(t *testing.T) {
 	t.Parallel()
 
 	s := newTestStore(t)
 
-	rows, _, ok, err := s.KindsWithFingerprint(context.Background())
+	rows, _, ok, err := s.KindsWithHash(context.Background())
 
 	require.NoError(t, err)
 	assert.False(t, ok, "no sweep wrote this table")
 	assert.Empty(t, rows)
-}
-
-// A value that will not parse says as little about the sweep as an absent one, and reading
-// it as a fingerprint would compare a number nothing wrote.
-func TestKindsWithFingerprintReadsGarbageAsUnwritten(t *testing.T) {
-	t.Parallel()
-
-	ctx := context.Background()
-	s := newTestStore(t)
-	require.NoError(t, s.SyncKinds(ctx, []KindRow{podRow}, true, 42))
-	require.NoError(t, setMeta(ctx, openFileOf(t, s).set.Stmts(), kindsFingerprintKey, "not-a-number"))
-
-	_, _, ok, err := s.KindsWithFingerprint(ctx)
-
-	require.NoError(t, err)
-	assert.False(t, ok)
 }
 
 // last_seen has one-second resolution, and a relist re-inserts every row with fresh rowids,
@@ -325,18 +309,18 @@ func TestKindsReportsATableItCannotRead(t *testing.T) {
 	assert.ErrorContains(t, err, "read kinds")
 }
 
-// The rows and the fingerprint come out of one transaction, so a fingerprint that cannot
-// be read fails the pair rather than handing back rows under a missing one — which a
-// caller would take for a wiped table.
-func TestKindsWithFingerprintReportsAnUnreadableFingerprint(t *testing.T) {
+// The rows and the hash come out of one transaction, so a hash that cannot be read fails
+// the pair rather than handing back rows under a missing one — which a caller would take
+// for a wiped table.
+func TestKindsWithHashReportsAnUnreadableHash(t *testing.T) {
 	t.Parallel()
 
 	s := newTestStore(t)
-	dropTable(t, s, "cluster_meta")
+	dropTable(t, s, "kind_catalog_sync")
 
-	_, _, _, err := s.KindsWithFingerprint(context.Background())
+	_, _, _, err := s.KindsWithHash(context.Background())
 
-	assert.ErrorContains(t, err, "fingerprint")
+	assert.ErrorContains(t, err, "kinds hash")
 }
 
 // A row the reader cannot make sense of is a fault, not a kind to skip: a catalog read
@@ -467,7 +451,7 @@ func TestKindsReportsAReadThatFailsMidway(t *testing.T) {
 		NULL AS schema_json, NULL AS printer_columns
 		UNION ALL SELECT 'v1', json_extract('{', '$.a'), 'x', 'Namespaced', 0, NULL, NULL`)
 
-	_, _, _, err := s.KindsWithFingerprint(context.Background())
+	_, _, _, err := s.KindsWithHash(context.Background())
 
 	assert.Error(t, err)
 }
