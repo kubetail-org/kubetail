@@ -45,7 +45,7 @@ const ClusterCachedDataOverviewStateWatchDocument = graphql(`
         ownerName
         status {
           verdict
-          reason
+          label
           firstSeenAt
           clusterAt
         }

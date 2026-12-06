@@ -70,7 +70,7 @@ type OverviewPod struct {
 	// OwnerKind and OwnerName are the workload that owns the pod, empty for none.
 	OwnerKind     string
 	OwnerName     string
-	StatusReason  string
+	StatusLabel   string
 	StatusVerdict string
 	// StatusFirstSeenAt and StatusClusterAt are ObjectRow's, unix milliseconds, 0 for none.
 	StatusFirstSeenAt int64
@@ -199,7 +199,7 @@ func readOverviewProblemPods(ctx context.Context, st stmts, namespace string, o 
 	defer rows.Close()
 	for rows.Next() {
 		var p OverviewPod
-		if err := rows.Scan(&p.UID, &p.Name, &p.Namespace, &p.StatusReason, &p.StatusVerdict, &p.StatusFirstSeenAt, &p.StatusClusterAt); err != nil { // coverage:ignore each column is the type it scans into
+		if err := rows.Scan(&p.UID, &p.Name, &p.Namespace, &p.StatusLabel, &p.StatusVerdict, &p.StatusFirstSeenAt, &p.StatusClusterAt); err != nil { // coverage:ignore each column is the type it scans into
 			return err
 		}
 		o.ProblemPods = append(o.ProblemPods, p)

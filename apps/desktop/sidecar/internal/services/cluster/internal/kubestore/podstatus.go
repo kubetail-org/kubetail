@@ -44,27 +44,27 @@ var failingReasons = map[string]bool{
 }
 
 // podStatus reads a pod body's status, empty for a pod with no status yet. The verdict is the
-// reason's, except that a running pod reads NotReady, and pending, until it is ready, and a pod
-// in phase Failed is failing whatever its reason (DeadlineExceeded). Its time is the one on the
-// fact the reason came from: the Ready condition's for a reading readiness decides.
+// label's, except that a running pod reads NotReady, and pending, until it is ready, and a pod
+// in phase Failed is failing whatever its label (DeadlineExceeded). Its time is the one on the
+// fact the label came from: the Ready condition's for a reading readiness decides.
 func podStatus(pod map[string]any, conditions []conditionRow) objectStatus {
-	reason, at := podReason(pod, conditions)
-	if reason == "" {
+	label, at := podReason(pod, conditions)
+	if label == "" {
 		return objectStatus{}
 	}
-	verdict := podStatusVerdict(reason)
+	verdict := podStatusVerdict(label)
 	phase, _, _ := unstructured.NestedString(pod, "status", "phase")
 	switch {
 	case phase == "Failed":
 		verdict = verdictFailing
-	case reason == "Running" && !conditionIsTrue(conditions, "Ready"):
-		reason, verdict = "NotReady", verdictPending
+	case label == "Running" && !conditionIsTrue(conditions, "Ready"):
+		label, verdict = "NotReady", verdictPending
 	}
 	// Readiness decides only these readings; any other the Ready time may predate by hours.
-	if reason == "Running" || reason == "NotReady" {
+	if label == "Running" || label == "NotReady" {
 		_, at = conditionOf(conditions, "Ready")
 	}
-	return objectStatus{Reason: reason, Verdict: verdict, ClusterAt: at}
+	return objectStatus{Label: label, Verdict: verdict, ClusterAt: at}
 }
 
 // podStatusVerdict is the verdict on a status alone.

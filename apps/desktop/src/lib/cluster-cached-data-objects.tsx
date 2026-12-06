@@ -55,7 +55,7 @@ const ClusterCachedDataObjectCollectionWatchDocument = graphql(`
         rawJSON
         status {
           verdict
-          reason
+          label
           firstSeenAt
           clusterAt
         }
@@ -87,7 +87,7 @@ export function statusTone(verdict: ClusterCachedDataObjectStatusVerdict): Statu
 // The status the sidecar read for an object; undefined for a kind with none and for an object
 // with none yet.
 export function objectStatus(o: ClusterCachedDataObject): ObjectStatus | undefined {
-  return o.status ? { label: o.status.reason, tone: statusTone(o.status.verdict) } : undefined;
+  return o.status ? { label: o.status.label, tone: statusTone(o.status.verdict) } : undefined;
 }
 
 // Plain code-unit order. Namespaces and names are DNS labels (lowercase ASCII, digits,

@@ -86,7 +86,7 @@ CREATE TABLE kind_cookies (
 --   PVC         ready: 1 if Bound else 0, of 1
 --   Job         ready: 1 if Complete=True else 0, of 1
 --
--- status_verdict, status_reason, status_first_seen_at and status_cluster_at are a write-time
+-- status_verdict, status_label, status_first_seen_at and status_cluster_at are a write-time
 -- reading of an object's status, which the dashboard draws (objectstatus.go): what the status
 -- amounts to (ok, pending, failing or paused); the dashboard's label for it, free text in
 -- kubectl's words where kubectl prints one; the cache's clock at the first write that showed
@@ -130,7 +130,7 @@ CREATE TABLE objects (
     node_name        TEXT,
     owner_uid        TEXT,
     spec_hash        BLOB,
-    status_reason     TEXT,
+    status_label     TEXT,
     status_verdict      TEXT,
     status_first_seen_at INTEGER,
     status_cluster_at INTEGER,

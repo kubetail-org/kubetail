@@ -642,9 +642,9 @@ func TestAnOverviewCarriesTheStoresRows(t *testing.T) {
 	static := "static-uid"
 	v := toCachedDataOverview(7, "shop", seen, true, kubestore.Overview{
 		ProblemPods: []kubestore.OverviewPod{
-			{UID: "p", Name: "etcd", Namespace: "shop", OwnerKind: "Node", OwnerName: "n1", StatusReason: "CrashLoopBackOff",
+			{UID: "p", Name: "etcd", Namespace: "shop", OwnerKind: "Node", OwnerName: "n1", StatusLabel: "CrashLoopBackOff",
 				StatusVerdict: "failing", StatusFirstSeenAt: seen.UnixMilli(), StatusClusterAt: since.UnixMilli(), StaticPodUID: static},
-			{UID: "q", Name: "web", Namespace: "shop", StatusReason: "Pending", StatusVerdict: "pending"},
+			{UID: "q", Name: "web", Namespace: "shop", StatusLabel: "Pending", StatusVerdict: "pending"},
 		},
 		Namespaces: []kubestore.OverviewNamespace{{Name: "shop", Workloads: 2, Pods: 3}},
 		Warnings: []kubestore.OverviewWarning{
@@ -654,11 +654,11 @@ func TestAnOverviewCarriesTheStoresRows(t *testing.T) {
 
 	assert.Equal(t, []ClusterCachedDataOverviewPod{
 		{UID: "p", Name: "etcd", Namespace: "shop", OwnerKind: "Node", OwnerName: "n1",
-			Status: ClusterCachedDataObjectStatus{Reason: "CrashLoopBackOff", Verdict: ClusterCachedDataObjectStatusVerdictFailing,
+			Status: ClusterCachedDataObjectStatus{Label: "CrashLoopBackOff", Verdict: ClusterCachedDataObjectStatusVerdictFailing,
 				FirstSeenAt: time.UnixMilli(seen.UnixMilli()), ClusterAt: time.UnixMilli(since.UnixMilli())},
 			StaticPodUID: &static},
 		{UID: "q", Name: "web", Namespace: "shop",
-			Status: ClusterCachedDataObjectStatus{Reason: "Pending", Verdict: ClusterCachedDataObjectStatusVerdictPending}},
+			Status: ClusterCachedDataObjectStatus{Label: "Pending", Verdict: ClusterCachedDataObjectStatusVerdictPending}},
 	}, v.ProblemPods)
 	assert.Equal(t, []ClusterCachedDataOverviewNamespace{{Name: "shop", Workloads: 2, Pods: 3}}, v.Namespaces)
 	assert.Equal(t, []ClusterCachedDataOverviewWarning{

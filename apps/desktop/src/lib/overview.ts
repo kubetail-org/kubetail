@@ -95,7 +95,7 @@ function problemPod(p: ClusterCachedDataOverview['problemPods'][number]): Proble
     namespace: p.namespace,
     ownerKind: p.ownerKind,
     ownerName: p.ownerName,
-    status: { label: p.status.reason, tone: statusTone(p.status.verdict) },
+    status: { label: p.status.label, tone: statusTone(p.status.verdict) },
     ...since(p.status),
     staticPodUID: p.staticPodUID ?? undefined,
   };
