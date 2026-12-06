@@ -117,13 +117,13 @@ no_envelope() {
 }
 
 @test "a manifest signed by the previous release pair passes, and by a pair main dropped or never pinned fails" {
-  export RELEASE_MLDSA87_SIGNING_KEY RELEASE_ECDSA_P384_SIGNING_KEY
+  export RELEASE_MLDSA87_SIGNING_KEY RELEASE_ECDSAP384_SIGNING_KEY
   # Signed by `previous`: sign-release.sh signs with `current`, so swap the
   # slots for the release, then restore them.
   cp "$KUBETAIL_RELEASE_KEYS" "$dir/rk/keys.json"
   release_test_edit_keys "$dir/rk" '{current: .previous, previous: .current}'
   RELEASE_MLDSA87_SIGNING_KEY=$(cat "$dir/rk/previous.pem")
-  RELEASE_ECDSA_P384_SIGNING_KEY=$(cat "$dir/rk/previous.p384.pem")
+  RELEASE_ECDSAP384_SIGNING_KEY=$(cat "$dir/rk/previous.p384.pem")
   release 1.2.3
   cp "$dir/rk/keys.json" "$KUBETAIL_RELEASE_KEYS"
   sign
@@ -284,7 +284,7 @@ no_envelope() {
 @test "a dry run signs with throwaway keys and reads no production key" {
   release 1.2.3
   unset DESKTOP_UPDATE_MLDSA87_SIGNING_KEY DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY
-  unset RELEASE_MLDSA87_SIGNING_KEY RELEASE_ECDSA_P384_SIGNING_KEY
+  unset RELEASE_MLDSA87_SIGNING_KEY RELEASE_ECDSAP384_SIGNING_KEY
   export KUBETAIL_UPDATE_KEYS=$dir/missing.json KUBETAIL_RELEASE_KEYS=$dir/missing.json
   run bash "$script" --throwaway-keys "$dir/tk" "$manifest" 1.2.3 "$dir/out"
   [ "$status" -eq 0 ]

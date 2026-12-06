@@ -88,8 +88,8 @@ if [ -n "$throwaway" ]; then
     >"$tmp/throwaway/release-keys.json"
   export KUBETAIL_RELEASE_KEYS="$tmp/throwaway/release-keys.json"
   RELEASE_MLDSA87_SIGNING_KEY=$(cat "$tmp/throwaway/release.ml_dsa_87.key")
-  RELEASE_ECDSA_P384_SIGNING_KEY=$(cat "$tmp/throwaway/release.ecdsa_p384.key")
-  export RELEASE_MLDSA87_SIGNING_KEY RELEASE_ECDSA_P384_SIGNING_KEY
+  RELEASE_ECDSAP384_SIGNING_KEY=$(cat "$tmp/throwaway/release.ecdsa_p384.key")
+  export RELEASE_MLDSA87_SIGNING_KEY RELEASE_ECDSAP384_SIGNING_KEY
   sums="$(dirname "$manifest")/SHA512SUMS"
   release_checksums_statement "desktop/v$version" SHA512SUMS "$sums" >"$tmp/throwaway/statement"
   bash "$scripts/sign-release.sh" "$tmp/throwaway/statement"

@@ -28,7 +28,7 @@ sign() {
   RELEASE_MLDSA87_SIGNING_KEY=$(cat "$dir/other.pem") sign
   [ "$status" -eq 1 ]
   [ ! -e "$dir/file.sig" ]
-  RELEASE_ECDSA_P384_SIGNING_KEY=$(cat "$dir/other.p384.pem") sign
+  RELEASE_ECDSAP384_SIGNING_KEY=$(cat "$dir/other.p384.pem") sign
   [ "$status" -eq 1 ]
   [ ! -e "$dir/file.p384.sig" ]
 }
@@ -37,13 +37,13 @@ sign() {
   RELEASE_MLDSA87_SIGNING_KEY=$(cat "$dir/previous.pem") sign
   [ "$status" -eq 1 ]
   [ ! -e "$dir/file.sig" ]
-  RELEASE_ECDSA_P384_SIGNING_KEY=$(cat "$dir/previous.p384.pem") sign
+  RELEASE_ECDSAP384_SIGNING_KEY=$(cat "$dir/previous.p384.pem") sign
   [ "$status" -eq 1 ]
   [ ! -e "$dir/file.p384.sig" ]
 }
 
 @test "a missing key fails without prompting" {
-  for var in RELEASE_MLDSA87_SIGNING_KEY RELEASE_ECDSA_P384_SIGNING_KEY; do
+  for var in RELEASE_MLDSA87_SIGNING_KEY RELEASE_ECDSAP384_SIGNING_KEY; do
     env "$var=" bash "$script" "$dir/file" </dev/null 2>"$dir/err" && false
     grep -q "$var is not set" "$dir/err"
     [ ! -e "$dir/file.sig" ]
@@ -56,7 +56,7 @@ sign() {
   RELEASE_MLDSA87_SIGNING_KEY=$(cat "$dir/encrypted.pem") run bash "$script" "$dir/file" </dev/null
   [ "$status" -eq 1 ]
   [ ! -e "$dir/file.sig" ]
-  RELEASE_ECDSA_P384_SIGNING_KEY=$(cat "$dir/encrypted.p384.pem") run bash "$script" "$dir/file" </dev/null
+  RELEASE_ECDSAP384_SIGNING_KEY=$(cat "$dir/encrypted.p384.pem") run bash "$script" "$dir/file" </dev/null
   [ "$status" -eq 1 ]
   [ ! -e "$dir/file.p384.sig" ]
 }

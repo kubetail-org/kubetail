@@ -495,7 +495,7 @@ jobs:
         env:
           VERSION: ${{ needs.config.outputs.version }}
           RELEASE_MLDSA87_SIGNING_KEY: ${{ secrets.RELEASE_MLDSA87_SIGNING_KEY }}
-          RELEASE_ECDSA_P384_SIGNING_KEY: ${{ secrets.RELEASE_ECDSA_P384_SIGNING_KEY }}
+          RELEASE_ECDSAP384_SIGNING_KEY: ${{ secrets.RELEASE_ECDSAP384_SIGNING_KEY }}
         run: bash scripts/write-release-checksums.sh "cli/v$VERSION" assets
 
       - name: Write and sign the checksums with throwaway keys

@@ -65,7 +65,7 @@ The issue's `verify_signed_version` is the plugin's `requireSignedVersion`.
 
 | Key | Signs | Private half | Public half |
 | --- | --- | --- | --- |
-| Release key pair, current, ML-DSA-87 and ECDSA P-384 | `SHA256SUMS` and `SHA512SUMS` | `RELEASE_MLDSA87_SIGNING_KEY` and `RELEASE_ECDSA_P384_SIGNING_KEY`, `release-signing` environment; an offline copy | `release-keys.json` at the repo root, `current`; fingerprints on the keys page, in DNS and in `SECURITY.md` |
+| Release key pair, current, ML-DSA-87 and ECDSA P-384 | `SHA256SUMS` and `SHA512SUMS` | `RELEASE_MLDSA87_SIGNING_KEY` and `RELEASE_ECDSAP384_SIGNING_KEY`, `release-signing` environment; an offline copy | `release-keys.json` at the repo root, `current`; fingerprints on the keys page, in DNS and in `SECURITY.md` |
 | Release key pair, previous | Nothing; publication accepts finals it signed, while kept | Its offline copy | `release-keys.json`, `previous` |
 | Updater current pair, ML-DSA-87 and ECDSA P-384 | Stable update manifests, at publication | `DESKTOP_UPDATE_MLDSA87_SIGNING_KEY` and `DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY`, `desktop-update-signing` environment; an offline copy | `src-tauri/update-keys.json`, `current` |
 | Updater standby pair | Nothing until promoted | Offline only, apart from the current pair's copy | `src-tauri/update-keys.json`, `standby` |

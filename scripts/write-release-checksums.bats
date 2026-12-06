@@ -102,13 +102,13 @@ statement_verifies() {
 
 @test "a key that is not current writes no signature" {
   ecdsa_test_key "$dir" other
-  RELEASE_ECDSA_P384_SIGNING_KEY=$(cat "$dir/other.pem") write desktop/v1.2.3 "$assets"
+  RELEASE_ECDSAP384_SIGNING_KEY=$(cat "$dir/other.pem") write desktop/v1.2.3 "$assets"
   [ "$status" -eq 1 ]
   [ -z "$(find "$assets" -name 'SHA*')" ]
 }
 
 @test "throwaway keys sign without the release keys" {
-  KUBETAIL_RELEASE_KEYS='' RELEASE_MLDSA87_SIGNING_KEY='' RELEASE_ECDSA_P384_SIGNING_KEY='' \
+  KUBETAIL_RELEASE_KEYS='' RELEASE_MLDSA87_SIGNING_KEY='' RELEASE_ECDSAP384_SIGNING_KEY='' \
     write --throwaway-keys desktop/v1.2.3 "$assets"
   [ "$status" -eq 0 ]
   for list in SHA256SUMS SHA512SUMS; do

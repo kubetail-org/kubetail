@@ -32,7 +32,7 @@ The release key pair is apart from the desktop updater's keys: every installed a
 ## Consequences
 
 - A user checks a download with OpenSSL 3.5 or later and the commands in `SECURITY.md`. macOS's LibreSSL cannot.
-- A real release fails until `release-keys.json` holds real keys and `RELEASE_MLDSA87_SIGNING_KEY` and `RELEASE_ECDSA_P384_SIGNING_KEY` are `current`'s private halves.
+- A real release fails until `release-keys.json` holds real keys and `RELEASE_MLDSA87_SIGNING_KEY` and `RELEASE_ECDSAP384_SIGNING_KEY` are `current`'s private halves.
 - The ECDSA P-384 signatures fall to a quantum attacker, as the GPG ones do. They are there for verifiers held to CNSA 1.0; the ML-DSA-87 signature is the check that holds.
 - After a leak of a release key, users trust the new pair only from the keys page and DNS: no key published before the incident vouches for it.
 - One stolen account or token with access to `release-signing` can still sign until the environment requires a second person's review.

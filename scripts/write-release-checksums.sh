@@ -44,8 +44,8 @@ if [ "$throwaway" = true ]; then
     '{current: {$ml_dsa_87, $ecdsa_p384}}' >"$tmp/release-keys.json"
   export KUBETAIL_RELEASE_KEYS="$tmp/release-keys.json"
   RELEASE_MLDSA87_SIGNING_KEY=$(cat "$tmp/ml_dsa_87.pem")
-  RELEASE_ECDSA_P384_SIGNING_KEY=$(cat "$tmp/ecdsa_p384.pem")
-  export RELEASE_MLDSA87_SIGNING_KEY RELEASE_ECDSA_P384_SIGNING_KEY
+  RELEASE_ECDSAP384_SIGNING_KEY=$(cat "$tmp/ecdsa_p384.pem")
+  export RELEASE_MLDSA87_SIGNING_KEY RELEASE_ECDSAP384_SIGNING_KEY
 fi
 
 cd "$dir"

@@ -54,8 +54,8 @@ release_test_keys() {
   done
   printf '%s\n' "$json" >"$1/release-keys.json"
   RELEASE_MLDSA87_SIGNING_KEY=$(cat "$1/current.pem")
-  RELEASE_ECDSA_P384_SIGNING_KEY=$(cat "$1/current.p384.pem")
-  export RELEASE_MLDSA87_SIGNING_KEY RELEASE_ECDSA_P384_SIGNING_KEY
+  RELEASE_ECDSAP384_SIGNING_KEY=$(cat "$1/current.p384.pem")
+  export RELEASE_MLDSA87_SIGNING_KEY RELEASE_ECDSAP384_SIGNING_KEY
 }
 
 # release_test_edit_keys <dir> <jq argument>... rewrites <dir>/release-keys.json
