@@ -262,3 +262,4 @@ What differs here:
 | 2026-12-05 | [The PPA publishes for Ubuntu 26.10 and drops 25.10](2026-12-05-the-ppa-publishes-for-ubuntu-26-10-and-drops-25-10.md) | repo | Accepted |
 | 2026-12-06 | [The updater trusts ML-DSA-87 and ECDSA P-384 pairs, and a manifest signed at publication](2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md) | cross-cutting | Accepted |
 | 2026-12-06 | [Judge each object's status in the sidecar, with labels and verdicts that agree across kinds](2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds.md) | cross-cutting | Accepted |
+| 2026-12-06 | [Keep an object's status in one label, with no detail column](2026-12-06-keep-an-objects-status-in-one-label.md) | cross-cutting | Accepted |
