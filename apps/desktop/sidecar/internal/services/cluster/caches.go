@@ -1164,7 +1164,7 @@ func (c *clusterCacheController) mirrorKinds(ctx context.Context, obj *beehive.O
 	if err := c.upsertKinds(ctx, obj.ID, desired, stored); err != nil {
 		return err
 	}
-	// **An unswept table deletes nothing.** No fingerprint means no answer has ever been
+	// **An unswept table deletes nothing.** No kinds hash means no answer has ever been
 	// written there, which is not the same as a cluster that serves nothing — and only the
 	// second of those may prune.
 	if !everSwept {
@@ -1281,8 +1281,8 @@ func (c *clusterCacheController) pruneKinds(
 // readKindCatalog is the served set as the sweep last wrote it, plus whether one ever has.
 //
 // Three properties this rests on: OpenExisting never CREATES a file, so a pass before any
-// sweep prunes nothing; the fingerprint's absence is the "never swept" bit; and rows and
-// fingerprint come out of one read transaction, so a stale fingerprint can never pass its
+// sweep prunes nothing; the kinds hash's absence is the "never swept" bit; and rows and
+// hash come out of one read transaction, so a stale hash can never pass its
 // check beside a clear's empty table.
 func (c *clusterCacheController) readKindCatalog(ctx context.Context, cacheID int64) (rows []kubestore.KindRow, everSwept bool, err error) {
 	store, ok, err := c.kubestoreMgr.OpenExisting(cacheID)
@@ -1294,7 +1294,7 @@ func (c *clusterCacheController) readKindCatalog(ctx context.Context, cacheID in
 	}
 	defer store.Release()
 
-	rows, _, everSwept, err = store.KindsWithFingerprint(ctx)
+	rows, _, everSwept, err = store.KindsWithHash(ctx)
 	if err != nil {
 		return nil, false, fmt.Errorf("read cluster cache %d kind catalog: %w", cacheID, err)
 	}

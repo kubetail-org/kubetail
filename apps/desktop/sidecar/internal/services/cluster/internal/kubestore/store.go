@@ -906,26 +906,6 @@ func busKey(k Kind) string {
 	return ObjectsKey(k.APIVersion, k.Resource)
 }
 
-// setMeta writes one bookkeeping value, so a caller can put it in the transaction whose
-// rows it describes.
-func setMeta(ctx context.Context, st stmts, key, value string) error {
-	_, err := st.Exec(ctx, stmtUpsertMeta, key, value)
-	return err
-}
-
-// getMeta reads one bookkeeping value, and whether it is recorded at all.
-func getMeta(ctx context.Context, st stmts, key string) (string, bool, error) {
-	var v string
-	err := st.QueryRow(ctx, stmtSelectMeta, key).Scan(&v)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, err
-	}
-	return v, true, nil
-}
-
 // setCookie writes one kind's resume position, so a delta and a relist commit share the
 // statement.
 func setCookie(ctx context.Context, st stmts, apiVersion, resource, resourceVersion string) error {

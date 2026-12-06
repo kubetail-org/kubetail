@@ -18,7 +18,7 @@
 // **Discovery is a probe whose collection cannot be watched.** /api and /apis are plain
 // GETs with no resourceVersion and no watch verb, so a sweep is a cold list with no watch
 // phase and re-lists on the supervisor's cadence where a kind's sync would go live.
-// SyncKinds reconciles its answer by fingerprint and prune, as a relist does by mark and
+// SyncKinds reconciles its answer by hash and prune, as a relist does by mark and
 // sweep. **The answer goes to disk and nowhere else** — the sweep starts no kind and stops
 // none, because what is synced is the records' to say; it publishes news and the kind
 // records' passes do the rest.
@@ -235,8 +235,8 @@ func preferredGroupVersions(doc metav1.APIGroupList) []string {
 }
 
 // probeResources is the fan-out: one document per group-version, filtered to what a kind
-// sync can mirror, written to kind_catalog. Its value is the fingerprint it committed — the rows
-// belong on disk, and a fingerprint is all "the answer moved" requires.
+// sync can mirror, written to kind_catalog. Its value is the kinds hash it committed — the rows
+// belong on disk, and a hash is all "the answer moved" requires.
 func probeResources(ctx context.Context, sess *session, conn *kubeconn.Connection, pass *supervisor.JobPass[uint64]) supervisor.Result {
 	gvs, ok := fanOutInput(pass.Snapshot())
 	if !ok {
@@ -252,8 +252,8 @@ func probeResources(ctx context.Context, sess *session, conn *kubeconn.Connectio
 	markCRDs(ctx, conn, rows)
 
 	complete := len(failed) == 0
-	fingerprint := fingerprintOf(rows, complete)
-	wrote, err := commitCatalog(ctx, sess.store, rows, complete, fingerprint)
+	kindsHash := kindsHashOf(rows, complete)
+	wrote, err := commitCatalog(ctx, sess.store, rows, complete, kindsHash)
 	if err != nil {
 		return supervisor.Fail(ReasonDiscoveryFailed, err)
 	}
@@ -262,8 +262,8 @@ func probeResources(ctx context.Context, sess *session, conn *kubeconn.Connectio
 	}
 
 	sess.recordSweep(!complete, strings.Join(failed, "; "))
-	if !pass.Known() || fingerprint != pass.Prev() {
-		pass.Commit(fingerprint)
+	if !pass.Known() || kindsHash != pass.Prev() {
+		pass.Commit(kindsHash)
 	}
 	return supervisor.Succeeded()
 }
@@ -311,7 +311,7 @@ func sweepResources(ctx context.Context, conn *kubeconn.Connection, gvs []string
 			})
 		}
 	}
-	// Sorted so a fingerprint names the answer rather than the order the legs came back in.
+	// Sorted so a hash names the answer rather than the order the legs came back in.
 	slices.SortFunc(rows, func(a, b kubestore.KindRow) int {
 		return strings.Compare(a.APIVersion+"/"+a.Kind, b.APIVersion+"/"+b.Kind)
 	})
@@ -420,38 +420,38 @@ func encodeColumns(version map[string]any) string {
 	return string(encoded)
 }
 
-// catalogWriter is the store as the sweep uses it: the fingerprint the table carries, and
-// the write that replaces it.
+// catalogWriter is the store as the sweep uses it: the hash the table carries, and the
+// write that replaces it.
 type catalogWriter interface {
-	KindsWithFingerprint(ctx context.Context) ([]kubestore.KindRow, uint64, bool, error)
-	SyncKinds(ctx context.Context, rows []kubestore.KindRow, prune bool, fingerprint uint64) error
+	KindsWithHash(ctx context.Context) ([]kubestore.KindRow, uint64, bool, error)
+	SyncKinds(ctx context.Context, rows []kubestore.KindRow, prune bool, kindsHash uint64) error
 }
 
 // commitCatalog writes the sweep's answer and reports whether it wrote.
 //
-// It **skips a write whose fingerprint the table already carries**: SyncKinds is a delete
+// It **skips a write whose hash the table already carries**: SyncKinds is a delete
 // plus an upsert per row — six hundred statements for a large catalog, in one transaction
-// against the single writer every kind's deltas queue behind. The stored fingerprint is read
+// against the single writer every kind's deltas queue behind. The stored hash is read
 // rather than remembered, so a restart and a cleared cache each write once instead of
 // skipping over a table that no longer holds the answer.
-func commitCatalog(ctx context.Context, store catalogWriter, rows []kubestore.KindRow, prune bool, fingerprint uint64) (bool, error) {
-	_, stored, ok, err := store.KindsWithFingerprint(ctx)
+func commitCatalog(ctx context.Context, store catalogWriter, rows []kubestore.KindRow, prune bool, kindsHash uint64) (bool, error) {
+	_, stored, ok, err := store.KindsWithHash(ctx)
 	if err != nil {
 		return false, err
 	}
-	if ok && stored == fingerprint {
+	if ok && stored == kindsHash {
 		return false, nil
 	}
-	if err := store.SyncKinds(ctx, rows, prune, fingerprint); err != nil {
+	if err := store.SyncKinds(ctx, rows, prune, kindsHash); err != nil {
 		return false, err
 	}
 	return true, nil
 }
 
-// fingerprintOf names one answer: the rows, and whether it was complete enough to prune. The
+// kindsHashOf names one answer: the rows, and whether it was complete enough to prune. The
 // prune flag is part of it because a partial answer and a complete one over identical rows
 // are different writes — the second must delete what the first left standing.
-func fingerprintOf(rows []kubestore.KindRow, prune bool) uint64 {
+func kindsHashOf(rows []kubestore.KindRow, prune bool) uint64 {
 	h := fnv.New64a()
 	fmt.Fprintf(h, "%t\x00", prune)
 	for _, r := range rows {

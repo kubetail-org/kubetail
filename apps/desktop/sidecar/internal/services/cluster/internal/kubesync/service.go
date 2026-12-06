@@ -411,7 +411,7 @@ func (s *Service) RunWithCacheSyncStopped(cacheID int64, fn func() error) error 
 			s.kindSupervisor.Add(kindSubject(cacheID, k))
 		}
 		// The catalog went with the file, so the sweep writes it again now rather than at its
-		// next cadence tick. Nothing is skipped by the fingerprint: the table has none.
+		// next cadence tick. Nothing is skipped by the hash: the table has none.
 		s.discoverySupervisor.Add(sess.discoverySubject())
 	}()
 	return fn()

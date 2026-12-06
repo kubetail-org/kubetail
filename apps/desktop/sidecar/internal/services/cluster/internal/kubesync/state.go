@@ -103,11 +103,11 @@ type DiscoveryState struct {
 	Message string
 
 	// What each read commits is what the next one needs, and no more. Resources commits
-	// the FINGERPRINT it wrote to kind_catalog rather than the catalog itself: the rows
-	// belong on disk, and a fingerprint is all "the answer moved" requires.
+	// the HASH it wrote to kind_catalog rather than the catalog itself: the rows
+	// belong on disk, and a hash is all "the answer moved" requires.
 	APIVersions Observation[[]string] // GET /api — the core group's versions
 	APIGroups   Observation[[]string] // GET /apis — the group-versions served, the fan-out's input
-	Resources   Observation[uint64]   // the fan-out — the catalog fingerprint it committed
+	Resources   Observation[uint64]   // the fan-out — the kinds hash it committed
 }
 
 // KindState is one kind's standing answer — a live stream's, where DiscoveryState is a

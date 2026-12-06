@@ -1495,8 +1495,8 @@ func TestAFailedClearLeavesAnExactCount(t *testing.T) {
 	}
 }
 
-// The catalog is written in one transaction with the fingerprint that names the sweep:
-// rows a reader can see under a fingerprint the sweep did not write would pass the
+// The catalog is written in one transaction with the hash that names the sweep:
+// rows a reader can see under a hash the sweep did not write would pass the
 // freshness check while carrying someone else's answer.
 func TestSyncKindsIsAllOrNothing(t *testing.T) {
 	t.Parallel()
@@ -1505,7 +1505,7 @@ func TestSyncKindsIsAllOrNothing(t *testing.T) {
 	steps := []struct{ table, op string }{
 		{"kind_catalog", "DELETE"},
 		{"kind_catalog", "INSERT"},
-		{"cluster_meta", "INSERT"},
+		{"kind_catalog_sync", "INSERT"},
 	}
 
 	for _, step := range steps {
@@ -1520,10 +1520,10 @@ func TestSyncKindsIsAllOrNothing(t *testing.T) {
 
 			require.Error(t, s.SyncKinds(ctx, rows, true, 2))
 
-			got, fingerprint, ok, err := s.KindsWithFingerprint(ctx)
+			got, kindsHash, ok, err := s.KindsWithHash(ctx)
 			require.NoError(t, err)
 			require.True(t, ok)
-			assert.Equal(t, uint64(1), fingerprint)
+			assert.Equal(t, uint64(1), kindsHash)
 			require.Len(t, got, 1)
 			assert.Equal(t, "Stale", got[0].Kind)
 		})
