@@ -1,6 +1,6 @@
 # Step 2a: the updater trusts ML-DSA-87 and ECDSA P-384 key pairs and a manifest signed at publication
 
-Status: Planned
+Status: Built in #2080; task 1 and the rehearsal wait on a maintainer.
 
 Needs: step 1.
 
@@ -90,7 +90,7 @@ openssl genpkey -algorithm ML-DSA-87 -out updater-<date>-ml-dsa-87.pem
 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 -pkeyopt ec_param_enc:named_curve \
   -out updater-<date>-ecdsa-p384.pem
 gh secret set DESKTOP_UPDATE_MLDSA87_SIGNING_KEY --env desktop-update-signing < updater-<date>-ml-dsa-87.pem
-gh secret set DESKTOP_UPDATE_ECDSA_P384_SIGNING_KEY --env desktop-update-signing < updater-<date>-ecdsa-p384.pem
+gh secret set DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY --env desktop-update-signing < updater-<date>-ecdsa-p384.pem
 ```
 
 **`src-tauri/update-keys.json`** replaces `updater-standby.json`:
@@ -160,7 +160,7 @@ tested on every platform.
   above: that shape is the contract between every past release and today's signer. It runs
   `check-update-keys.sh`, then checks that the current pair's secrets are the committed `current`
   and that no pair it signs with shares a key with the standby. It signs with
-  `DESKTOP_UPDATE_MLDSA87_SIGNING_KEY` and `DESKTOP_UPDATE_ECDSA_P384_SIGNING_KEY` and, when both are
+  `DESKTOP_UPDATE_MLDSA87_SIGNING_KEY` and `DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY` and, when both are
   set, the two `_PREVIOUS` secrets. One previous secret without the other fails, and so does a
   previous pair that shares either key with the current pair or names the same envelope: two
   envelopes of one name would overwrite each other. All of this is checked before any envelope is

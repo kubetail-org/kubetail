@@ -1,28 +1,24 @@
 # src-tauri/src/updater — the in-app updater
 
-macOS and Windows update in the app; Linux does not, nor does a build without the default `updater` feature, which the MacPorts port leaves out ([ADR](../../../docs/adr/2026-12-04-macos-gets-the-app-on-macports-built-from-the-vendored-source.md)). Also owns `scripts/sign-updater.sh` and `release-desktop.yml`'s `sign-updater` job. → [ADR: the updater trusts a current and a standby key](../../../docs/adr/2026-11-08-the-updater-trusts-a-current-and-a-standby-key.md).
+macOS and Windows update in the app; Linux does not, nor does a build without the default `updater` feature, which the MacPorts port leaves out ([ADR](../../../docs/adr/2026-12-04-macos-gets-the-app-on-macports-built-from-the-vendored-source.md)). Also owns the `*-updater-*.sh`, `check-update-keys.sh`, `check-desktop-release-published.sh` and `check-signing-policy-current.sh` scripts and the workflows that run them. → [ADR: the updater trusts ML-DSA-87 and ECDSA P-384 pairs](../../../docs/adr/2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md).
 
-`mod.rs` compiles and is tested on every platform. `platform.rs` wires `tauri-plugin-updater`, a macOS/Windows-only dependency, and is in `.github/codecov.yml`'s `ignore`.
+`install.rs` and `platform.rs` use `tauri-plugin-updater`, macOS/Windows-only; `platform.rs`, wiring alone, is in `.github/codecov.yml`'s `ignore`. The rest builds and is tested everywhere.
 
 ## The check
 
-- **A release build checks each trusted key's manifest**, `https://updates.kubetail.com/desktop/stable/latest-<key id>.json`, at launch and every 12 hours by the wall clock, read on an hourly tick, since Tokio's timers stop while the machine sleeps. The current key's (`plugins.updater` in `tauri.conf.json`) goes first, then the standby's (`updater-standby.json`; absent until promoted, which counts as no update). The first update found wins (`check_each`).
-- **Each check's update is verified against that check's key alone** and, with `requireSignedVersion`, only a signature made for the manifest's version. `the_updater_pins_its_keys_manifests_and_signed_version` holds each endpoint to its key's id.
-- A check that takes over `CHECK_TIMEOUT` fails like any other.
-- **The check and the download send the sidecar's User-Agent**, `kubetail-desktop/<version> (<GOOS>/<GOARCH>)`.
+- **A release build checks each pair's envelope** (`update-keys.json`) at launch and every 12 hours by the wall clock, on an hourly tick, since Tokio's timers stop in sleep. Current pair first, then the standby, absent until promoted: a 404 or 403 is no update. The first update found wins (`check_each`).
+- **`manifest::verify` checks both signatures of one pair before reading the bytes**, then `format`, the `stable` channel, the pair's id and a final version. A refused manifest fails that pair's check like a network error.
+- A check over `CHECK_TIMEOUT` fails like any other. The check and the download send the sidecar's User-Agent (`client_builder`).
 
 ## The install
 
-- **An update found becomes the tray's first item and follows each later check** (`Offer::checked`): a newer release replaces it, no update withdraws it, a failed check leaves it. Its click downloads, verifies, installs and restarts. A failed download, or one that receives nothing for `DOWNLOAD_STALL` (the HTTP client's read timeout), puts the offer back.
-- **The install stops the sidecar before it requests the restart.** Tauri lets nothing prevent a restart's `ExitRequested`, so `install` runs `lib.rs::stop_for_install`, the quit's stop on its own thread, and only then `request_restart`. A quit already under way is left to finish, and the new version runs on the next launch.
-- **On Windows the plugin ends the process itself** after starting `msiexec`, with no `ExitRequested` or `RunEvent::Exit`. Its `on_before_exit` runs `stop_for_install`, then `cleanup_before_exit` and `exited`, whose kill ends a sidecar that outlived the grace period before `msiexec` starts.
+- **An update found becomes the tray's first item and follows each later check** (`Offer::checked`). A failed download, or one silent for `DOWNLOAD_STALL`, puts the offer back.
+- **The download stops at the signed size and must match the signed SHA-512**; only then does `install::prepare` make the plugin's `Update`. Its minisign check, by the release's throwaway key, is no part of the trust.
+- **The install stops the sidecar before it requests the restart** (`lib.rs::stop_for_install`), since nothing prevents a restart's `ExitRequested`. On Windows the plugin ends the process after starting `msiexec`, so `on_before_exit` runs the stop, `cleanup_before_exit` and `exited`.
 
-## The keys
+## The keys and publishing
 
-- **The updater key is read only by `release-desktop.yml`'s `sign-updater` job**, which installs nothing else. It signs the macOS `.app.tar.gz` and the MSIs SignPath signed, and attaches one `latest-<key id>.json` per key in the secrets: the current key, which must be the committed `pubkey` and the endpoint's id, and a retired one kept for older apps.
-- **The standby's private key is offline** and signs nothing until a rotation promotes it; the script refuses an unset standby or one it signs with ([`docs/updater-key.md`](../../../docs/updater-key.md)).
-
-## Publishing
-
-- **Publishing a final copies its manifests to `updates.kubetail.com`** (`publish-desktop-updates.yml`). It refuses a manifest `release-desktop.yml` did not attest at the tag, and replaces a newer live one only when dispatched with `force`.
-- **The bucket, the distribution and the AWS role are made by hand**; the role trusts only the `updates` environment, which holds no secrets.
+- **The release holds no updater key**: it writes an unsigned manifest, and refuses placeholder keys before the draft.
+- **Only `publish-desktop-updates.yml`'s `sign` job reads the pairs' secrets**, with `main`'s code, after the release key pair's signatures over `SHA512SUMS` verify. `desktop-released.yml` dispatches it on `main` when a final is published. The standby is offline ([`docs/updater-key.md`](../../../docs/updater-key.md)).
+- **`upload` leaves the bucket holding exactly the envelopes `sign` wrote in the same attempt**, and moves the channel back only with `force`.
+- `testdata/make-fixtures.sh` makes the fixtures.
