@@ -1,8 +1,10 @@
 #!/bin/sh
 # Deletes every Actions cache on a ref but the newest of each family, so a
 # ref holds one copy of each cache. A family is a key without the part a save
-# changes: the Go caches' `-run-<id>`, rust-cache's two trailing hashes, and
-# the pnpm store's and setup-uv's lockfile hash. A key in no family, such as a
+# changes: the Go caches' `-run-<id>` and Go version, rust-cache's two
+# trailing hashes, and the pnpm store's and setup-uv's lockfile hash. Leaving
+# the Go version out lets a Go bump's first run delete the old version's
+# caches, which no run restores again. A key in no family, such as a
 # BuildKit blob, is never deleted.
 #
 # Given names, it prunes only the caches whose key holds one of them between
@@ -24,7 +26,7 @@ names=$(jq -cn '$ARGS.positional' --args "$@")
 gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?ref=$ref&per_page=100" \
 	--jq '.actions_caches[]' | jq -rs --argjson names "$names" '
 	def family:
-		if test("-run-[0-9]+$") then sub("-run-[0-9]+$"; "-run-")
+		if test("-run-[0-9]+$") then sub("^go-[0-9.]+-"; "") | sub("-run-[0-9]+$"; "-run-")
 		elif startswith("v0-rust-") then sub("-[0-9a-f]+-[0-9a-f]+$"; "")
 		elif startswith("node-cache-") or startswith("setup-uv-") then sub("-[0-9a-f]+$"; "")
 		else . end;
