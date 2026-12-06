@@ -122,7 +122,8 @@ jobs:
           GOOS: ${{ matrix.goos }}
         run: make vet-libs FULL=1
 
-  # Restores Build and Test's linux/amd64 cache and saves none.
+  # Saves a Go cache of its own: staticcheck compiles every dependency for
+  # each platform it checks, linux/amd64 among them.
   libs-staticcheck:
     name: Staticcheck
     needs: plan
@@ -132,10 +133,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-environment
+      - id: setup
+        uses: ./.github/actions/setup-environment
         with:
           setup-go: "true"
-          go-cache-key: libs-test-linux-amd64
+          go-cache-key: ${{ github.job }}
           go-cache-mode: ${{ env.CACHE_MODE }}
       # Staticcheck keeps its analysis apart from GOCACHE, so it has a small
       # cache of its own.
@@ -157,6 +159,13 @@ jobs:
         with:
           path: ${{ runner.temp }}/staticcheck
           key: ${{ github.job }}-ubuntu-24.04-run-${{ github.run_id }}
+      # After the run passed, so a failed job leaves the last cache the newest.
+      - name: Save Go cache
+        if: env.CACHE_MODE != 'use'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.setup.outputs.go-cache-path }}
+          key: ${{ steps.setup.outputs.go-cache-key }}
 
   ##############################
   # Test jobs
