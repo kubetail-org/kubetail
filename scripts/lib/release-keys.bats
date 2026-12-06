@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 
 setup() {
-  load ml-dsa-testing
+  # shellcheck source=scripts/lib/ml-dsa-testing.bash
+  . "$(dirname "$BATS_TEST_FILENAME")/ml-dsa-testing.bash"
   ml_dsa_skip_unless_supported
   lib=$(dirname "$BATS_TEST_FILENAME")
   # shellcheck source=scripts/lib/ml-dsa.sh

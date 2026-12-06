@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 
 setup() {
-  load ml-dsa-testing
+  # shellcheck source=scripts/lib/ml-dsa-testing.bash
+  . "$(dirname "$BATS_TEST_FILENAME")/ml-dsa-testing.bash"
   # The release scripts that use this library need OpenSSL 3.5 for ML-DSA.
   ml_dsa_skip_unless_supported
   # shellcheck source=scripts/lib/ecdsa.sh
