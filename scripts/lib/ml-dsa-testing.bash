@@ -1,6 +1,6 @@
 # shellcheck shell=bash
-# Loaded by the bats files of the scripts that sign or verify with ML-DSA-87
-# (`load lib/ml-dsa-testing` from scripts/). Every key it makes is a throwaway.
+# Sourced by the bats files of the scripts that sign or verify with ML-DSA-87
+# from their setup. Every key it makes is a throwaway.
 
 # ml_dsa_skip_unless_supported skips the test where OpenSSL cannot make an
 # ML-DSA key, and fails it instead when REQUIRE_ML_DSA=1, as CI's Linux leg
