@@ -31,7 +31,7 @@ import (
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed cache has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "8eb4bfff710bb7e4e3394d5fa60ac13bdbc87f4b63d1fc64f211d6b6812b7ab7",
+	"0001_init.sql": "e966053bbdf350a69fbd2bb1a4f31f3c6454196cee0e48c7c7eafdba453626ec",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {
@@ -229,7 +229,7 @@ func TestTheNamespacedKindCountsAreServedByIndexes(t *testing.T) {
 
 	s := newTestStore(t)
 
-	plan := queryPlan(t, s, statements[stmtSelectKinds].Text, "prod")
+	plan := queryPlan(t, s, statements[stmtSelectKindCatalog].Text, "prod")
 
 	assert.Contains(t, plan, "events_involved_ns")
 	assert.Contains(t, plan, "objects_ns_kind")

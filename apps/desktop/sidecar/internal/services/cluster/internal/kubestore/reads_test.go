@@ -32,7 +32,7 @@ func TestAReadDoesNotQueueBehindAHeldWriteTransaction(t *testing.T) {
 
 	ctx := context.Background()
 	s := newTestStore(t)
-	require.NoError(t, s.SyncKinds(ctx, []KindRow{podRow}, true, 7))
+	require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{podRow}, true, 7))
 
 	f, err := s.file()
 	require.NoError(t, err)
@@ -42,7 +42,7 @@ func TestAReadDoesNotQueueBehindAHeldWriteTransaction(t *testing.T) {
 
 	// The reader pool is separate, so this answers rather than blocking until the
 	// transaction ends.
-	kinds, err := s.Kinds(ctx)
+	kinds, err := s.KindCatalog(ctx)
 	require.NoError(t, err)
 	assert.Len(t, kinds, 1)
 }
@@ -50,18 +50,18 @@ func TestAReadDoesNotQueueBehindAHeldWriteTransaction(t *testing.T) {
 // The catalog is what the cluster serves and the counts are what is cached, so the join is
 // outer: an advertised kind with nothing synced yet reads with Count 0 rather than vanishing
 // from the nav.
-func TestKindsJoinsCountsAndKeepsAnEmptyKind(t *testing.T) {
+func TestKindCatalogJoinsCountsAndKeepsAnEmptyKind(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
 	s := newTestStore(t)
-	require.NoError(t, s.SyncKinds(ctx, []KindRow{podRow, deploymentRow}, true, 7))
+	require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{podRow, deploymentRow}, true, 7))
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, pod("uid-1", "api-0", "42")))
 
-	got, err := s.Kinds(ctx)
+	got, err := s.KindCatalog(ctx)
 	require.NoError(t, err)
 
-	assert.Equal(t, []KindRow{
+	assert.Equal(t, []KindCatalogRow{
 		{APIVersion: "apps/v1", Kind: "Deployment", Resource: "deployments", Scope: ScopeNamespaced},
 		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: ScopeNamespaced, Count: 1},
 	}, got, "ordered by (api_version, kind) for stable display")
@@ -70,14 +70,14 @@ func TestKindsJoinsCountsAndKeepsAnEmptyKind(t *testing.T) {
 // Under a namespace a namespaced kind counts its objects there alone, and the Events kind
 // the events about objects there, so an event about a Node counts in none. A
 // cluster-scoped kind is in no namespace, so it keeps its whole count.
-func TestKindsInCountsTheNamespacedKindsInOneNamespace(t *testing.T) {
+func TestKindCatalogInCountsTheNamespacedKindsInOneNamespace(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
 	s := newTestStore(t)
-	nodeRow := KindRow{APIVersion: "v1", Kind: "Node", Resource: "nodes", Scope: ScopeCluster}
-	eventRow := KindRow{APIVersion: "v1", Kind: "Event", Resource: "events", Scope: ScopeNamespaced}
-	require.NoError(t, s.SyncKinds(ctx, []KindRow{podRow, deploymentRow, nodeRow, eventRow}, true, 7))
+	nodeRow := KindCatalogRow{APIVersion: "v1", Kind: "Node", Resource: "nodes", Scope: ScopeCluster}
+	eventRow := KindCatalogRow{APIVersion: "v1", Kind: "Event", Resource: "events", Scope: ScopeNamespaced}
+	require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{podRow, deploymentRow, nodeRow, eventRow}, true, 7))
 
 	staging := pod("uid-3", "api-2", "44")
 	staging.SetNamespace("staging")
@@ -99,10 +99,10 @@ func TestKindsInCountsTheNamespacedKindsInOneNamespace(t *testing.T) {
 	nodeEvent.Object["involvedObject"] = map[string]any{"uid": "node-1", "kind": "Node", "name": "node-1"}
 	require.NoError(t, s.ApplyChange(ctx, eventsKind, watch.Added, nodeEvent))
 
-	got, err := s.KindsIn(ctx, "prod")
+	got, err := s.KindCatalogIn(ctx, "prod")
 	require.NoError(t, err)
 
-	assert.Equal(t, []KindRow{
+	assert.Equal(t, []KindCatalogRow{
 		{APIVersion: "apps/v1", Kind: "Deployment", Resource: "deployments", Scope: ScopeNamespaced},
 		{APIVersion: "v1", Kind: "Event", Resource: "events", Scope: ScopeNamespaced, Count: 1},
 		{APIVersion: "v1", Kind: "Node", Resource: "nodes", Scope: ScopeCluster, Count: 1},
@@ -111,35 +111,35 @@ func TestKindsInCountsTheNamespacedKindsInOneNamespace(t *testing.T) {
 }
 
 // A cache gone under the read answers ErrClosed, never an empty catalog.
-func TestKindsInReportsAClosedStore(t *testing.T) {
+func TestKindCatalogInReportsAClosedStore(t *testing.T) {
 	t.Parallel()
 
-	_, err := closedStore(t).KindsIn(context.Background(), "prod")
+	_, err := closedStore(t).KindCatalogIn(context.Background(), "prod")
 
 	assert.ErrorIs(t, err, ErrClosed)
 }
 
-func TestKindsInReportsATableItCannotRead(t *testing.T) {
+func TestKindCatalogInReportsATableItCannotRead(t *testing.T) {
 	t.Parallel()
 
 	s := newTestStore(t)
 	dropTable(t, s, "kind_catalog")
 
-	_, err := s.KindsIn(context.Background(), "prod")
+	_, err := s.KindCatalogIn(context.Background(), "prod")
 
-	assert.ErrorContains(t, err, "read kinds")
+	assert.ErrorContains(t, err, "read kind catalog")
 }
 
 // The pair the fold forks on: the rows and the hash of the sweep that wrote them,
 // out of one read.
-func TestKindsWithHashReadsThePairTheSweepWrote(t *testing.T) {
+func TestKindCatalogWithHashReadsThePairTheSweepWrote(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
 	s := newTestStore(t)
-	require.NoError(t, s.SyncKinds(ctx, []KindRow{podRow}, true, 42))
+	require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{podRow}, true, 42))
 
-	rows, kindsHash, ok, err := s.KindsWithHash(ctx)
+	rows, kindsHash, ok, err := s.KindCatalogWithHash(ctx)
 
 	require.NoError(t, err)
 	assert.True(t, ok)
@@ -150,12 +150,12 @@ func TestKindsWithHashReadsThePairTheSweepWrote(t *testing.T) {
 
 // A file no sweep has written is the state a wipe leaves behind, and the fold must read it
 // as one — never as a cluster that serves nothing.
-func TestKindsWithHashReportsAnUnwrittenTable(t *testing.T) {
+func TestKindCatalogWithHashReportsAnUnwrittenTable(t *testing.T) {
 	t.Parallel()
 
 	s := newTestStore(t)
 
-	rows, _, ok, err := s.KindsWithHash(context.Background())
+	rows, _, ok, err := s.KindCatalogWithHash(context.Background())
 
 	require.NoError(t, err)
 	assert.False(t, ok, "no sweep wrote this table")
@@ -214,7 +214,7 @@ func TestObjectsResolveThePluralThroughTheCatalog(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, got, "no catalog row, so the plural names no Kind")
 
-	require.NoError(t, s.SyncKinds(ctx, []KindRow{podRow}, true, 7))
+	require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{podRow}, true, 7))
 
 	got, _, err = s.ObjectsWithCursor(ctx, "v1", "pods")
 	require.NoError(t, err)
@@ -239,7 +239,7 @@ func TestObjectBodyReturnsTheDecompressedBody(t *testing.T) {
 
 	ctx := context.Background()
 	s := newTestStore(t)
-	require.NoError(t, s.SyncKinds(ctx, []KindRow{podRow}, true, 7))
+	require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{podRow}, true, 7))
 	openFileOf(t, s).now = func() int64 { return 1000 }
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, notReadyPodSince(t, transitioned)))
 
@@ -275,7 +275,7 @@ func TestObjectsAreOrderedByNamespaceAndName(t *testing.T) {
 
 	ctx := context.Background()
 	s := newTestStore(t)
-	require.NoError(t, s.SyncKinds(ctx, []KindRow{podRow}, true, 7))
+	require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{podRow}, true, 7))
 	for _, name := range []string{"api-2", "api-0", "api-1"} {
 		require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, pod("uid-"+name, name, "42")))
 	}
@@ -298,34 +298,34 @@ func dropTable(t *testing.T, s *Store, table string) {
 
 // A read that cannot reach its table reports the fault. Answering empty would say the
 // cluster serves nothing, and the nav would empty over a storage problem.
-func TestKindsReportsATableItCannotRead(t *testing.T) {
+func TestKindCatalogReportsATableItCannotRead(t *testing.T) {
 	t.Parallel()
 
 	s := newTestStore(t)
 	dropTable(t, s, "kind_catalog")
 
-	_, err := s.Kinds(context.Background())
+	_, err := s.KindCatalog(context.Background())
 
-	assert.ErrorContains(t, err, "read kinds")
+	assert.ErrorContains(t, err, "read kind catalog")
 }
 
 // The rows and the hash come out of one transaction, so a hash that cannot be read fails
 // the pair rather than handing back rows under a missing one — which a caller would take
 // for a wiped table.
-func TestKindsWithHashReportsAnUnreadableHash(t *testing.T) {
+func TestKindCatalogWithHashReportsAnUnreadableHash(t *testing.T) {
 	t.Parallel()
 
 	s := newTestStore(t)
 	dropTable(t, s, "kind_catalog_sync")
 
-	_, _, _, err := s.KindsWithHash(context.Background())
+	_, _, _, err := s.KindCatalogWithHash(context.Background())
 
 	assert.ErrorContains(t, err, "kinds hash")
 }
 
 // A row the reader cannot make sense of is a fault, not a kind to skip: a catalog read
 // short by one kind is a nav missing an entry with nothing to say why.
-func TestKindsReportsARowItCannotScan(t *testing.T) {
+func TestKindCatalogReportsARowItCannotScan(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
@@ -335,9 +335,9 @@ func TestKindsReportsARowItCannotScan(t *testing.T) {
 		 VALUES ('v1', 'Pod', 'pods', 'Namespaced', 2)`)
 	require.NoError(t, err)
 
-	_, err = s.Kinds(ctx)
+	_, err = s.KindCatalog(ctx)
 
-	assert.ErrorContains(t, err, "read kinds")
+	assert.ErrorContains(t, err, "read kind catalog")
 }
 
 // A body that will not decompress is reported rather than served: handing a caller half a
@@ -368,7 +368,7 @@ func TestASnapshotIsReadAtACursor(t *testing.T) {
 
 	ctx := context.Background()
 	s := newTestStore(t)
-	require.NoError(t, s.SyncKinds(ctx, []KindRow{podRow}, true, 7))
+	require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{podRow}, true, 7))
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, pod("uid-1", "api-0", "42")))
 	require.NoError(t, s.ApplyChange(ctx, eventsKind, watch.Added, firing("ev-1", "10", 1)))
 
@@ -404,7 +404,7 @@ func TestObjectsWithCursorReportsAReadItCannotMake(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			s := newTestStore(t)
-			require.NoError(t, s.SyncKinds(ctx, []KindRow{podRow}, true, 7))
+			require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{podRow}, true, 7))
 			brk(t, s)
 
 			_, _, err := s.ObjectsWithCursor(ctx, "v1", "pods")
@@ -440,7 +440,7 @@ func TestEventsWithCursorReportsAReadItCannotMake(t *testing.T) {
 // A read that fails partway through its rows reports it. rows.Err is the only place that
 // failure surfaces — the loop simply stops, so a missing check would serve however many
 // rows arrived before the fault as if they were the whole catalog.
-func TestKindsReportsAReadThatFailsMidway(t *testing.T) {
+func TestKindCatalogWithHashReportsAReadThatFailsMidway(t *testing.T) {
 	t.Parallel()
 
 	s := newTestStore(t)
@@ -451,7 +451,7 @@ func TestKindsReportsAReadThatFailsMidway(t *testing.T) {
 		NULL AS schema_json, NULL AS printer_columns
 		UNION ALL SELECT 'v1', json_extract('{', '$.a'), 'x', 'Namespaced', 0, NULL, NULL`)
 
-	_, _, _, err := s.KindsWithHash(context.Background())
+	_, _, _, err := s.KindCatalogWithHash(context.Background())
 
 	assert.Error(t, err)
 }
@@ -463,7 +463,7 @@ func TestAnObjectRowChangesWithItsBodyUnderOneVersion(t *testing.T) {
 
 	ctx := context.Background()
 	s := newTestStore(t)
-	require.NoError(t, s.SyncKinds(ctx, []KindRow{podRow}, true, 7))
+	require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{podRow}, true, 7))
 	applyAll(t, s, podKind, podWith("uid-1", nil, map[string]any{"app": "api"}))
 	before, _, err := s.ObjectsWithCursor(ctx, podKind.APIVersion, podKind.Resource)
 	require.NoError(t, err)
@@ -484,7 +484,7 @@ func TestAnObjectRowCarriesAPodsStatus(t *testing.T) {
 
 	ctx := context.Background()
 	s := newTestStore(t)
-	require.NoError(t, s.SyncKinds(ctx, []KindRow{podRow}, true, 7))
+	require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{podRow}, true, 7))
 	openFileOf(t, s).now = func() int64 { return 1000 }
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, notReadyPodSince(t, transitioned)))
 

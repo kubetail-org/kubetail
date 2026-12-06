@@ -69,9 +69,9 @@ type ChangeNotifications = *conflate.Receiver[string, struct{}]
 // every object watch in the cache.
 const EventsKey = "events"
 
-// KindsKey is the catalog bus key — what the sweep's write pings. Its own, because what
+// KindCatalogKey is the catalog bus key — what the sweep's write pings. Its own, because what
 // moves it is a kind appearing or leaving rather than any row count.
-const KindsKey = "kinds"
+const KindCatalogKey = "kinds"
 
 // ObjectsKey is one kind's bus key, by the plural a reader opened its watch on.
 func ObjectsKey(apiVersion, resource string) string {
@@ -623,7 +623,7 @@ func (s *Store) ClearKind(ctx context.Context, k Kind) error {
 	defer done()
 	err = f.writeBatch(ctx, k, func(st stmts, stamp writeStamp) error {
 		// The catalog row stays: it says the CLUSTER serves this kind, which clearing the
-		// cache does not change. SyncKinds' prune is what takes one out.
+		// cache does not change. SyncKindCatalog's prune is what takes one out.
 		if err := deleteCookie(ctx, st, k.APIVersion, k.Resource); err != nil {
 			return fmt.Errorf("delete cookie: %w", err)
 		}

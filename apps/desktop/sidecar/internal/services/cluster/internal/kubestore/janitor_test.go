@@ -862,8 +862,8 @@ func TestEveryCommitWakesTheJanitor(t *testing.T) {
 			_, err = session.Commit(ctx, "1")
 			require.NoError(t, err)
 		},
-		"sync kinds": func(t *testing.T, ctx context.Context, store *Store) {
-			require.NoError(t, store.SyncKinds(ctx, []KindRow{{APIVersion: "v1", Kind: "Pod", Resource: "pods"}}, true, 1))
+		"sync kind catalog": func(t *testing.T, ctx context.Context, store *Store) {
+			require.NoError(t, store.SyncKindCatalog(ctx, []KindCatalogRow{{APIVersion: "v1", Kind: "Pod", Resource: "pods"}}, true, 1))
 		},
 		"clear kind": func(t *testing.T, ctx context.Context, store *Store) {
 			require.NoError(t, store.ClearKind(ctx, pods))

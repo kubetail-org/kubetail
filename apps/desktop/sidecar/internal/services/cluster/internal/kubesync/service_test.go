@@ -609,7 +609,7 @@ func TestRunWithCacheSyncStoppedRunsTheClearForACacheNobodyArmed(t *testing.T) {
 }
 
 // A cache-wide clear takes the sweep down too: kind_catalog is written through the same file, so
-// a SyncKinds landing across the swap is the same hazard as a relist page.
+// a SyncKindCatalog landing across the swap is the same hazard as a relist page.
 func TestRunWithCacheSyncStoppedJoinsEveryKindAndTheSweep(t *testing.T) {
 	t.Parallel()
 

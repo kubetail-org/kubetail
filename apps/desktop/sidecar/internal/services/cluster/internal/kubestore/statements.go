@@ -102,9 +102,9 @@ const (
 	stmtRaiseTrimmedThrough
 	stmtNextSeq
 	stmtResolveKindRename
-	stmtUpsertKind
-	stmtDeleteAllKinds
-	stmtPruneKinds
+	stmtUpsertKindCatalog
+	stmtDeleteAllKindCatalog
+	stmtPruneKindCatalog
 	stmtUpsertKindsHash
 	// The two limits on each history table: by age, then by row count.
 	stmtTrimPhaseHistoryByAge
@@ -130,7 +130,7 @@ const (
 	stmtSelectCookie
 	stmtSelectTrimmedThrough
 	stmtCountKind
-	stmtSelectKinds
+	stmtSelectKindCatalog
 	stmtSelectKindsHash
 	stmtSelectListedKinds
 	stmtSelectEvents
@@ -514,14 +514,14 @@ var statements = []sqlstmt.Statement{
 	// writing NULL on every sweep would make the column unusable to whoever does.
 	// printer_columns is the opposite case — the sweep is what fills it, so it rides the
 	// update, or a CRD that drops a column would keep being served with it.
-	stmtUpsertKind: sqlstmt.OnWriter(`
+	stmtUpsertKindCatalog: sqlstmt.OnWriter(`
 		INSERT INTO kind_catalog (api_version, kind, resource, scope, is_crd, printer_columns)
 		VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT(api_version, kind) DO UPDATE SET
 			resource = excluded.resource, scope = excluded.scope, is_crd = excluded.is_crd,
 			printer_columns = excluded.printer_columns`),
-	stmtDeleteAllKinds: sqlstmt.OnWriter(`DELETE FROM kind_catalog`),
-	stmtPruneKinds: sqlstmt.OnWriter(`
+	stmtDeleteAllKindCatalog: sqlstmt.OnWriter(`DELETE FROM kind_catalog`),
+	stmtPruneKindCatalog: sqlstmt.OnWriter(`
 		DELETE FROM kind_catalog
 		WHERE (api_version, kind) NOT IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))`),
 	stmtUpsertKindsHash: sqlstmt.OnWriter(`
@@ -586,7 +586,7 @@ var statements = []sqlstmt.Statement{
 	// objects through objects_ns_kind and Events by the namespace of the object each is
 	// about, through events_involved_ns. A cluster-scoped kind keeps its whole count.
 	// CASE stops at the first match, so an empty ?1 runs neither subquery.
-	stmtSelectKinds: sqlstmt.OnReader(`
+	stmtSelectKindCatalog: sqlstmt.OnReader(`
 		SELECT kc.api_version, kc.kind, kc.resource, kc.scope, kc.is_crd,
 		       COALESCE(kc.printer_columns, ''),
 		       CASE

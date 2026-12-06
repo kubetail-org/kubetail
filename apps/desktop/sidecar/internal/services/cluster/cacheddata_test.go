@@ -85,7 +85,7 @@ func TestCachedDataReadsACacheWhoseWorkersStopped(t *testing.T) {
 
 	ctx := t.Context()
 	f := newDataFixture(t)
-	require.NoError(t, f.store.SyncKinds(ctx, []kubestore.KindRow{
+	require.NoError(t, f.store.SyncKindCatalog(ctx, []kubestore.KindCatalogRow{
 		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
 	}, true, 7))
 	require.NoError(t, f.store.ApplyChange(ctx, kubestore.Kind{
@@ -180,7 +180,7 @@ func TestListKindsReadsTheCatalog(t *testing.T) {
 
 	ctx := context.Background()
 	f := newDataFixture(t)
-	require.NoError(t, f.store.SyncKinds(ctx, []kubestore.KindRow{
+	require.NoError(t, f.store.SyncKindCatalog(ctx, []kubestore.KindCatalogRow{
 		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
 	}, true, 7))
 
@@ -200,7 +200,7 @@ func TestWatchKindCollectionStreamsTheCatalogWithCounts(t *testing.T) {
 
 	ctx := t.Context()
 	f := newDataFixture(t)
-	require.NoError(t, f.store.SyncKinds(ctx, []kubestore.KindRow{
+	require.NoError(t, f.store.SyncKindCatalog(ctx, []kubestore.KindCatalogRow{
 		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
 	}, true, 7))
 
@@ -229,7 +229,7 @@ func TestWatchKindCollectionCountsInANamespace(t *testing.T) {
 
 	ctx := t.Context()
 	f := newDataFixture(t)
-	require.NoError(t, f.store.SyncKinds(ctx, []kubestore.KindRow{
+	require.NoError(t, f.store.SyncKindCatalog(ctx, []kubestore.KindCatalogRow{
 		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
 	}, true, 7))
 	podKind := kubestore.Kind{APIVersion: "v1", Kind: "Pod", Resource: "pods"}
@@ -262,7 +262,7 @@ func TestListKindsCountsInANamespace(t *testing.T) {
 
 	ctx := t.Context()
 	f := newDataFixture(t)
-	require.NoError(t, f.store.SyncKinds(ctx, []kubestore.KindRow{
+	require.NoError(t, f.store.SyncKindCatalog(ctx, []kubestore.KindCatalogRow{
 		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
 	}, true, 7))
 	require.NoError(t, f.store.ApplyChange(ctx, kubestore.Kind{
@@ -299,7 +299,7 @@ func TestWatchKindCollectionDecodesPrinterColumns(t *testing.T) {
 
 	ctx := t.Context()
 	f := newDataFixture(t)
-	require.NoError(t, f.store.SyncKinds(ctx, []kubestore.KindRow{{
+	require.NoError(t, f.store.SyncKindCatalog(ctx, []kubestore.KindCatalogRow{{
 		APIVersion: "example.com/v1", Kind: "Widget", Resource: "widgets",
 		Scope: kubestore.ScopeNamespaced, IsCRD: true,
 		PrinterColumns: `[{"name":"Replicas","type":"integer","jsonPath":".spec.replicas","priority":1}]`,
@@ -321,7 +321,7 @@ func TestWatchKindCollectionDecodesPrinterColumns(t *testing.T) {
 func TestAMalformedPrinterColumnBlobYieldsNoColumns(t *testing.T) {
 	t.Parallel()
 
-	got := toCachedDataKind(kubestore.KindRow{
+	got := toCachedDataKind(kubestore.KindCatalogRow{
 		APIVersion: "example.com/v1", Kind: "Widget", Resource: "widgets", PrinterColumns: "{not json",
 	})
 
@@ -337,11 +337,11 @@ func TestWatchKindCollectionReportsAColumnsOnlyChange(t *testing.T) {
 
 	ctx := t.Context()
 	f := newDataFixture(t)
-	row := kubestore.KindRow{
+	row := kubestore.KindCatalogRow{
 		APIVersion: "example.com/v1", Kind: "Widget", Resource: "widgets",
 		Scope: kubestore.ScopeNamespaced, IsCRD: true,
 	}
-	require.NoError(t, f.store.SyncKinds(ctx, []kubestore.KindRow{row}, true, 7))
+	require.NoError(t, f.store.SyncKindCatalog(ctx, []kubestore.KindCatalogRow{row}, true, 7))
 
 	stream, err := f.data().WatchKindCollection(ctx, f.clusterID, f.cacheID, "")
 	require.NoError(t, err)
@@ -350,7 +350,7 @@ func TestWatchKindCollectionReportsAColumnsOnlyChange(t *testing.T) {
 
 	edited := row
 	edited.PrinterColumns = `[{"name":"Phase","type":"string","jsonPath":".status.phase","priority":0}]`
-	require.NoError(t, f.store.SyncKinds(ctx, []kubestore.KindRow{edited}, true, 8))
+	require.NoError(t, f.store.SyncKindCatalog(ctx, []kubestore.KindCatalogRow{edited}, true, 8))
 
 	moved := testutil.Recv(t, stream.Frames, "the edited CRD")
 	assert.Equal(t, CollectionWatchFrameModified, moved.Type)
@@ -364,7 +364,7 @@ func TestWatchObjectCollectionCarriesItsKindAsProvenance(t *testing.T) {
 
 	ctx := t.Context()
 	f := newDataFixture(t)
-	require.NoError(t, f.store.SyncKinds(ctx, []kubestore.KindRow{
+	require.NoError(t, f.store.SyncKindCatalog(ctx, []kubestore.KindCatalogRow{
 		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
 	}, true, 7))
 	require.NoError(t, f.store.ApplyChange(ctx, kubestore.Kind{
@@ -392,7 +392,7 @@ func TestWatchObjectCollectionSendsADeletedFrameWithoutABody(t *testing.T) {
 	ctx := t.Context()
 	f := newDataFixture(t)
 	podKind := kubestore.Kind{APIVersion: "v1", Kind: "Pod", Resource: "pods"}
-	require.NoError(t, f.store.SyncKinds(ctx, []kubestore.KindRow{
+	require.NoError(t, f.store.SyncKindCatalog(ctx, []kubestore.KindCatalogRow{
 		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
 	}, true, 7))
 	require.NoError(t, f.store.ApplyChange(ctx, podKind, watch.Added, dataPod("uid-1", "api-0", "42")))
@@ -419,7 +419,7 @@ func TestWatchObjectCollectionByNamespacesSendsOnlyItsNamespaces(t *testing.T) {
 	ctx := t.Context()
 	f := newDataFixture(t)
 	podKind := kubestore.Kind{APIVersion: "v1", Kind: "Pod", Resource: "pods"}
-	require.NoError(t, f.store.SyncKinds(ctx, []kubestore.KindRow{
+	require.NoError(t, f.store.SyncKindCatalog(ctx, []kubestore.KindCatalogRow{
 		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
 	}, true, 7))
 	elsewhere := func(uid, name, rv string) *unstructured.Unstructured {
@@ -594,7 +594,7 @@ func TestWatchObjectCollectionKeepsRowsThatWereClearedAndRelisted(t *testing.T) 
 	ctx := t.Context()
 	f := newDataFixture(t)
 	podKind := kubestore.Kind{APIVersion: "v1", Kind: "Pod", Resource: "pods"}
-	require.NoError(t, f.store.SyncKinds(ctx, []kubestore.KindRow{
+	require.NoError(t, f.store.SyncKindCatalog(ctx, []kubestore.KindCatalogRow{
 		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
 	}, true, 7))
 	require.NoError(t, f.store.ApplyChange(ctx, podKind, watch.Added, dataPod("uid-1", "api-0", "42")))
@@ -630,7 +630,7 @@ func TestWatchObjectCollectionDropsRowsWhenTheKindBehindThePluralIsRenamed(t *te
 	ctx := t.Context()
 	f := newDataFixture(t)
 	was := kubestore.Kind{APIVersion: "v1", Kind: "Widget", Resource: "widgets"}
-	require.NoError(t, f.store.SyncKinds(ctx, []kubestore.KindRow{
+	require.NoError(t, f.store.SyncKindCatalog(ctx, []kubestore.KindCatalogRow{
 		{APIVersion: "v1", Kind: "Widget", Resource: "widgets", Scope: kubestore.ScopeNamespaced},
 	}, true, 7))
 	require.NoError(t, f.store.ApplyChange(ctx, was, watch.Added, dataPod("uid-1", "api-0", "42")))
@@ -642,7 +642,7 @@ func TestWatchObjectCollectionDropsRowsWhenTheKindBehindThePluralIsRenamed(t *te
 
 	// The sweep remaps the plural onto the new Kind, and the old kind's worker clears its
 	// rows on the way out.
-	require.NoError(t, f.store.SyncKinds(ctx, []kubestore.KindRow{
+	require.NoError(t, f.store.SyncKindCatalog(ctx, []kubestore.KindCatalogRow{
 		{APIVersion: "v1", Kind: "Gadget", Resource: "widgets", Scope: kubestore.ScopeNamespaced},
 	}, true, 8))
 	require.NoError(t, f.store.ClearKind(ctx, was))
@@ -710,7 +710,7 @@ func TestListObjectsReadsTheIdentityRowsWithoutBodies(t *testing.T) {
 
 	ctx := context.Background()
 	f := newDataFixture(t)
-	require.NoError(t, f.store.SyncKinds(ctx, []kubestore.KindRow{
+	require.NoError(t, f.store.SyncKindCatalog(ctx, []kubestore.KindCatalogRow{
 		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
 	}, true, 7))
 	require.NoError(t, f.store.ApplyChange(ctx, kubestore.Kind{APIVersion: "v1", Kind: "Pod", Resource: "pods"},
@@ -867,7 +867,7 @@ func TestListedKindsReadsTheKindsWithACookie(t *testing.T) {
 
 	ctx := context.Background()
 	f := newDataFixture(t)
-	require.NoError(t, f.store.SyncKinds(ctx, []kubestore.KindRow{
+	require.NoError(t, f.store.SyncKindCatalog(ctx, []kubestore.KindCatalogRow{
 		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
 		{APIVersion: "apps/v1", Kind: "Deployment", Resource: "deployments", Scope: kubestore.ScopeNamespaced},
 	}, true, 7))
@@ -1016,7 +1016,7 @@ func TestACachedPodCarriesItsStatus(t *testing.T) {
 
 	ctx := t.Context()
 	f := newDataFixture(t)
-	require.NoError(t, f.store.SyncKinds(ctx, []kubestore.KindRow{
+	require.NoError(t, f.store.SyncKindCatalog(ctx, []kubestore.KindCatalogRow{
 		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
 	}, true, 7))
 	ready := time.Date(2026, 11, 30, 1, 0, 0, 0, time.UTC)

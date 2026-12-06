@@ -40,7 +40,7 @@ var (
 var overviewNow = time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 
 // overviewKindRows are the kinds an overview reads, as a discovery sweep lists them.
-var overviewKindRows = []KindRow{
+var overviewKindRows = []KindCatalogRow{
 	podRow, deploymentRow,
 	{APIVersion: "v1", Kind: "Node", Resource: "nodes", Scope: ScopeCluster},
 	{APIVersion: "v1", Kind: "Namespace", Resource: "namespaces", Scope: ScopeCluster},
@@ -54,7 +54,7 @@ var overviewKindRows = []KindRow{
 func overviewStore(t testing.TB) *Store {
 	t.Helper()
 	s := newTestStore(t)
-	require.NoError(t, s.SyncKinds(context.Background(), overviewKindRows, true, 1))
+	require.NoError(t, s.SyncKindCatalog(context.Background(), overviewKindRows, true, 1))
 	return s
 }
 
@@ -452,8 +452,8 @@ func TestTheOverviewLeavesOutAKindTheCatalogDoesNotList(t *testing.T) {
 	require.Equal(t, 1, listed.Pods.Total)
 	require.Len(t, listed.ProblemPods, 1)
 
-	withoutPods := slices.DeleteFunc(slices.Clone(overviewKindRows), func(r KindRow) bool { return r == podRow })
-	require.NoError(t, s.SyncKinds(context.Background(), withoutPods, true, 2))
+	withoutPods := slices.DeleteFunc(slices.Clone(overviewKindRows), func(r KindCatalogRow) bool { return r == podRow })
+	require.NoError(t, s.SyncKindCatalog(context.Background(), withoutPods, true, 2))
 
 	for _, namespace := range []string{"", "shop"} {
 		o := overviewOf(t, s, namespace)

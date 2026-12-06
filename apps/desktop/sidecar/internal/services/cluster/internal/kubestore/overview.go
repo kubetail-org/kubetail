@@ -99,7 +99,7 @@ type OverviewWarning struct {
 // OverviewKeys are the bus keys of the writes an overview reads, so a write to any other kind
 // wakes no reader of one. The catalog is one: an overview counts only the kinds it lists.
 var OverviewKeys = []string{
-	KindsKey,
+	KindCatalogKey,
 	ObjectsKey("v1", "pods"),
 	ObjectsKey("v1", "nodes"),
 	ObjectsKey("v1", "namespaces"),

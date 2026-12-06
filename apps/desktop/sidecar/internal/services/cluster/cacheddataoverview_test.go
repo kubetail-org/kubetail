@@ -57,7 +57,7 @@ func overviewPod(uid, namespace string) *unstructured.Unstructured {
 // does: an overview counts only a listed kind.
 func syncOverviewKinds(t *testing.T, store *kubestore.Store) {
 	t.Helper()
-	require.NoError(t, store.SyncKinds(t.Context(), []kubestore.KindRow{
+	require.NoError(t, store.SyncKindCatalog(t.Context(), []kubestore.KindCatalogRow{
 		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
 		{APIVersion: "v1", Kind: "Node", Resource: "nodes", Scope: kubestore.ScopeCluster},
 		{APIVersion: "v1", Kind: "Namespace", Resource: "namespaces", Scope: kubestore.ScopeCluster},
@@ -173,7 +173,7 @@ func TestTheOverviewWatchReadsAgainWhenTheCatalogChanges(t *testing.T) {
 	stream := f.watchOverview(quietOverviewService(f), f.clusterID, "")
 	require.Equal(t, 1, recvOverview(t, stream).Pods.Total)
 
-	require.NoError(t, f.store.SyncKinds(t.Context(), nil, true, 2))
+	require.NoError(t, f.store.SyncKindCatalog(t.Context(), nil, true, 2))
 	assert.Zero(t, recvOverview(t, stream).Pods.Total)
 }
 
