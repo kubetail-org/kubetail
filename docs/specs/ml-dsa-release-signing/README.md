@@ -32,8 +32,8 @@ installed app needs to migrate.
 | [2a](2a-updater.md) | The updater's key pairs, the manifest signed at publication, and the host's verification | 1 |
 | [2b](2b-images.md) | Deferred: a signed statement for each image name and digest, attached to the image | 1 |
 
-2a and 2b touch different files and could be built at once. 2b waits until the cluster images'
-signing changes.
+2a and 2b touch different files and could be built at once. 2b waits until cosign signs and
+verifies ML-DSA.
 
 ## What differs from the issue
 
