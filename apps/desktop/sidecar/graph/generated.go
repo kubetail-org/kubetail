@@ -328,7 +328,7 @@ type ComplexityRoot struct {
 	ClusterCachedDataObjectStatus struct {
 		ClusterAt   func(childComplexity int) int
 		FirstSeenAt func(childComplexity int) int
-		Reason      func(childComplexity int) int
+		Label       func(childComplexity int) int
 		Verdict     func(childComplexity int) int
 	}
 
@@ -2596,12 +2596,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ClusterCachedDataObjectStatus.FirstSeenAt(childComplexity), true
-	case "ClusterCachedDataObjectStatus.reason":
-		if e.ComplexityRoot.ClusterCachedDataObjectStatus.Reason == nil {
+	case "ClusterCachedDataObjectStatus.label":
+		if e.ComplexityRoot.ClusterCachedDataObjectStatus.Label == nil {
 			break
 		}
 
-		return e.ComplexityRoot.ClusterCachedDataObjectStatus.Reason(childComplexity), true
+		return e.ComplexityRoot.ClusterCachedDataObjectStatus.Label(childComplexity), true
 	case "ClusterCachedDataObjectStatus.verdict":
 		if e.ComplexityRoot.ClusterCachedDataObjectStatus.Verdict == nil {
 			break
@@ -7472,8 +7472,8 @@ func (ec *executionContext) childFields_ClusterCachedDataObjectStatus(ctx contex
 	switch field.Name {
 	case "verdict":
 		return ec.fieldContext_ClusterCachedDataObjectStatus_verdict(ctx, field)
-	case "reason":
-		return ec.fieldContext_ClusterCachedDataObjectStatus_reason(ctx, field)
+	case "label":
+		return ec.fieldContext_ClusterCachedDataObjectStatus_label(ctx, field)
 	case "firstSeenAt":
 		return ec.fieldContext_ClusterCachedDataObjectStatus_firstSeenAt(ctx, field)
 	case "clusterAt":
@@ -15114,16 +15114,16 @@ func (ec *executionContext) fieldContext_ClusterCachedDataObjectStatus_verdict(_
 	return graphql.NewScalarFieldContext("ClusterCachedDataObjectStatus", field, false, false, "ClusterCachedDataObjectStatusVerdict")
 }
 
-func (ec *executionContext) _ClusterCachedDataObjectStatus_reason(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataObjectStatus) (ret graphql.Marshaler) {
+func (ec *executionContext) _ClusterCachedDataObjectStatus_label(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataObjectStatus) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_ClusterCachedDataObjectStatus_reason(ctx, field)
+			return ec.fieldContext_ClusterCachedDataObjectStatus_label(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.Reason, nil
+			return obj.Label, nil
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
@@ -15133,7 +15133,7 @@ func (ec *executionContext) _ClusterCachedDataObjectStatus_reason(ctx context.Co
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_ClusterCachedDataObjectStatus_reason(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_ClusterCachedDataObjectStatus_label(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ClusterCachedDataObjectStatus", field, false, false, "String")
 }
 
@@ -35890,8 +35890,8 @@ func (ec *executionContext) _ClusterCachedDataObjectStatus(ctx context.Context, 
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "reason":
-			out.Values[i] = ec._ClusterCachedDataObjectStatus_reason(ctx, field, obj)
+		case "label":
+			out.Values[i] = ec._ClusterCachedDataObjectStatus_label(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

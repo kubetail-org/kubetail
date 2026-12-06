@@ -351,7 +351,7 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 		nullIfEmpty(row.status.Phase), row.status.Ready, row.status.Total,
 		row.status.Restart, nullIfEmpty(row.status.NodeName), stamp.seq, stamp.wall,
 		writerVersion, row.bodyHash, nullIfEmpty(row.OwnerUID), row.specHash,
-		nullIfEmpty(row.objectStatus.Reason), nullIfEmpty(row.objectStatus.Verdict), nullableInt64(row.objectStatus.ClusterAt),
+		nullIfEmpty(row.objectStatus.Label), nullIfEmpty(row.objectStatus.Verdict), nullableInt64(row.objectStatus.ClusterAt),
 	)
 	if err != nil {
 		return err

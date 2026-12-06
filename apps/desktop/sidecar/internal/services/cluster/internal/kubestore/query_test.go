@@ -123,7 +123,7 @@ func TestEveryViewReads(t *testing.T) {
 	for view, columns := range map[string][]string{
 		"objects": {"uid", "api_version", "api_group", "version", "kind", "resource", "namespace", "name",
 			"created_at", "changed_at", "generation", "resource_version", "phase", "ready", "total",
-			"restarts", "node_name", "owner_uid", "status_reason", "status_verdict", "status_first_seen_at", "status_cluster_at",
+			"restarts", "node_name", "owner_uid", "status_label", "status_verdict", "status_first_seen_at", "status_cluster_at",
 			"labels", "body"},
 		"labels":      {"object_uid", "key", "value"},
 		"annotations": {"object_uid", "key", "value"},
@@ -170,7 +170,7 @@ func TestTheObjectsViewShowsEachObjectsStatus(t *testing.T) {
 	require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Added, jsonBody(t,
 		`{"apiVersion":"v1","kind":"ConfigMap","metadata":{"uid":"c","name":"web","namespace":"shop","resourceVersion":"1"}}`)))
 
-	res := query(t, s, `SELECT kind, status_reason, status_verdict, status_first_seen_at, status_cluster_at
+	res := query(t, s, `SELECT kind, status_label, status_verdict, status_first_seen_at, status_cluster_at
 		FROM objects ORDER BY kind`)
 	assert.Equal(t, [][]any{
 		{"ConfigMap", nil, nil, nil, nil},

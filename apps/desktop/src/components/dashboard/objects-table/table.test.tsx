@@ -149,7 +149,7 @@ describe('ObjectsTable', () => {
 
   it('renders Pod-specific columns (Status/Ready/Restarts/Node) computed from the body', () => {
     const pod = obj({
-      status: { verdict: 'Pending', reason: 'Running' },
+      status: { verdict: 'Pending', label: 'Running' },
       rawJSON: {
         spec: { nodeName: 'pool-a-2', containers: [{}, {}] },
         status: {
@@ -222,7 +222,7 @@ describe('ObjectsTable', () => {
   // crash-looping pod is phase=Running, so trusting the phase would report a broken pod running.
   it('draws the status the sidecar read over the coarse phase', () => {
     const pod = obj({
-      status: { verdict: 'Failing', reason: 'CrashLoopBackOff' },
+      status: { verdict: 'Failing', label: 'CrashLoopBackOff' },
       rawJSON: { spec: { containers: [{}] }, status: { phase: 'Running' } },
     });
     render(<ObjectsTable {...PODS} {...live(pod)} />);
@@ -367,10 +367,10 @@ describe('ObjectsTable', () => {
 
   describe('status tabs', () => {
     const pod = (uid: string, status: unknown) => obj({ uid, name: uid, status });
-    const ready = { verdict: 'Ok', reason: 'Running' };
-    const crashing = { verdict: 'Failing', reason: 'CrashLoopBackOff' };
-    const starting = { verdict: 'Pending', reason: 'Pending' };
-    const cordoned = { verdict: 'Paused', reason: 'Ready,SchedulingDisabled' };
+    const ready = { verdict: 'Ok', label: 'Running' };
+    const crashing = { verdict: 'Failing', label: 'CrashLoopBackOff' };
+    const starting = { verdict: 'Pending', label: 'Pending' };
+    const cordoned = { verdict: 'Paused', label: 'Ready,SchedulingDisabled' };
     const pods = [pod('a', ready), pod('b', crashing), pod('c', ready), pod('d', starting), pod('e', cordoned)];
     const tab = (name: RegExp) => screen.getByRole('tab', { name });
 

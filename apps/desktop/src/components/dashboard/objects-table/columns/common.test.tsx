@@ -132,11 +132,11 @@ describe('statusColumn', () => {
 
   // The body would read Up: the sidecar's reading is the one.
   it('draws the sidecar’s status in its tone and sorts by its word', () => {
-    const o = objectWithStatus({ verdict: 'Paused', reason: 'Suspended' }, { phase: 'Up' });
+    const o = objectWithStatus({ verdict: 'Paused', label: 'Suspended' }, { phase: 'Up' });
     expect(cellText(column, o)).toBe('Suspended');
     expect(pillTone(column, o)).toBe('paused');
     expect(column.sortValue?.(o)).toBe('Suspended');
-    expect(tone(objectWithStatus({ verdict: 'Failing', reason: 'Failed' }))).toBe('failing');
+    expect(tone(objectWithStatus({ verdict: 'Failing', label: 'Failed' }))).toBe('failing');
   });
 
   it('dashes no status, which the tabs count as pending', () => {

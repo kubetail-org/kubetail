@@ -50,7 +50,7 @@ const OVERVIEW: ClusterCachedDataOverview = {
       ownerName: '',
       status: {
         verdict: 'Failing',
-        reason: 'CrashLoopBackOff',
+        label: 'CrashLoopBackOff',
         firstSeenAt: '2026-11-30T11:00:00Z',
         clusterAt: '2026-11-30T10:00:00Z',
       },
@@ -64,7 +64,7 @@ const OVERVIEW: ClusterCachedDataOverview = {
       ownerName: 'web',
       status: {
         verdict: 'Pending',
-        reason: 'NotReady',
+        label: 'NotReady',
         firstSeenAt: '2026-11-30T11:30:00Z',
         clusterAt: '2026-11-30T12:00:00Z',
       },

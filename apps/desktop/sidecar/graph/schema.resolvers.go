@@ -169,7 +169,7 @@ func (r *clusterCacheResolver) Events(ctx context.Context, obj *cluster.ClusterC
 // Status is the resolver for the status field — a pod's status off its row, null for an
 // object with none.
 func (r *clusterCachedDataObjectResolver) Status(ctx context.Context, obj *cluster.ClusterCachedDataObject) (*cluster.ClusterCachedDataObjectStatus, error) {
-	if obj.Status.Reason == "" {
+	if obj.Status.Label == "" {
 		return nil, nil
 	}
 	return &obj.Status, nil

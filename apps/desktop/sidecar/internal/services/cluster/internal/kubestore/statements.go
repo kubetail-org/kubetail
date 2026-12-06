@@ -177,7 +177,7 @@ var statements = []sqlstmt.Statement{
 			resource_version, generation, created_at, updated_at, raw_json,
 			phase, ready_count, total_count, restart_count, node_name, write_seq, changed_at,
 			writer_version, body_hash, owner_uid, spec_hash,
-			status_reason, status_verdict, status_first_seen_at, status_cluster_at
+			status_label, status_verdict, status_first_seen_at, status_cluster_at
 		-- An object with a verdict, ?23, is first seen at this write's clock, ?17.
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
 		          CASE WHEN ?23 IS NOT NULL THEN ?17 END, ?)
@@ -201,7 +201,7 @@ var statements = []sqlstmt.Statement{
 			write_seq=CASE WHEN excluded.body_hash = objects.body_hash
 			                AND excluded.api_version = objects.api_version
 			                AND excluded.kind = objects.kind
-			                AND excluded.status_reason IS objects.status_reason
+			                AND excluded.status_label IS objects.status_label
 			                AND excluded.status_verdict IS objects.status_verdict
 			                AND excluded.status_cluster_at IS objects.status_cluster_at
 			               THEN objects.write_seq ELSE excluded.write_seq END,
@@ -226,9 +226,9 @@ var statements = []sqlstmt.Statement{
 			body_hash=excluded.body_hash,
 			owner_uid=excluded.owner_uid,
 			spec_hash=excluded.spec_hash,
-			status_reason=excluded.status_reason,
+			status_label=excluded.status_label,
 			status_verdict=excluded.status_verdict,
-			-- The first sight follows the verdict, never the reason: a failing pod's reason can
+			-- The first sight follows the verdict, never the label: a failing pod's label can
 			-- flip between Error and CrashLoopBackOff every few minutes. It is the cache's
 			-- clock alone; the cluster's own time on the reading is status_cluster_at.
 			status_first_seen_at=CASE WHEN excluded.status_verdict IS objects.status_verdict
@@ -611,7 +611,7 @@ var statements = []sqlstmt.Statement{
 		ORDER BY last_seen DESC, uid DESC`),
 	stmtSelectObjectBody: sqlstmt.OnReader(`SELECT raw_json FROM objects WHERE uid = ?`),
 	stmtSelectObjectBodyWithStatus: sqlstmt.OnReader(`
-		SELECT raw_json, COALESCE(status_reason, ''), COALESCE(status_verdict, ''), COALESCE(status_first_seen_at, 0),
+		SELECT raw_json, COALESCE(status_label, ''), COALESCE(status_verdict, ''), COALESCE(status_first_seen_at, 0),
 		       COALESCE(status_cluster_at, 0)
 		FROM objects WHERE uid = ?`),
 	// The caller binds the Kind its plural resolved to (resolveKind); the empty Kind of an
@@ -682,7 +682,7 @@ var overviewPodCounts = `
 // cluster's time and the first sight, as the dashboard dates them, then by namespace and name,
 // so the rows kept are the same on every read.
 var overviewProblemPods = `
-		SELECT uid, name, namespace, status_reason, status_verdict, COALESCE(status_first_seen_at, 0),
+		SELECT uid, name, namespace, status_label, status_verdict, COALESCE(status_first_seen_at, 0),
 		       COALESCE(status_cluster_at, 0) FROM objects
 		WHERE api_version = 'v1' AND kind = 'Pod' AND status_verdict IS NOT NULL
 		  AND status_verdict IN ('` + verdictFailing + `', '` + verdictPending + `') AND phase IS NOT 'Succeeded'` + catalogued("v1", "Pod")
@@ -826,7 +826,7 @@ func historyRowLimit(table string, key ...string) sqlstmt.Statement {
 // The column lists the identity reads share, in the order scanObjects and scanEvents scan.
 const (
 	objectColumns = `uid, api_version, kind, namespace, name, resource_version, created_at, write_seq,
-		COALESCE(status_reason, ''), COALESCE(status_verdict, ''), COALESCE(status_first_seen_at, 0),
+		COALESCE(status_label, ''), COALESCE(status_verdict, ''), COALESCE(status_first_seen_at, 0),
 		COALESCE(status_cluster_at, 0)`
 	eventColumns = `uid,
 	       COALESCE(type, ''), COALESCE(reason, ''), COALESCE(message, ''),
