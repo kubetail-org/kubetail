@@ -182,6 +182,9 @@ One SQLite file per cache behind a refcounted `Manager`. → [ADR](../../../../d
   written into the wrap, never bound. → [ADR](../../../../docs/adr/2026-10-25-the-sidecars-own-mirror-statements-compile-once-per-file.md).
 - **`status_first_seen_at` is the cache's clock, `status_cluster_at` the cluster's**: never
   combine them.
+- **A pod's recovery (`podrecovery.go`) is replayed from `container_status_history` on each
+  write**, and errs toward failing too long: only the kubelet's times for a crashed instance lower
+  its count. `pod_incidents` holds what the deadline loop needs; a deadline writes no history.
 - **A kind's count is `kind_counts`, trigger-maintained.** `KindsIn(namespace)` counts on every
   read through an index range per kind (`TestTheNamespacedKindCountsAreServedByIndexes`).
 - The change signal is a coalesced ping, never a row delta. → [ADR](../../../../docs/adr/2026-08-26-store-change-ping-bus.md).

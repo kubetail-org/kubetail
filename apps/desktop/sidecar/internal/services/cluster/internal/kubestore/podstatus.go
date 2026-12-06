@@ -64,7 +64,7 @@ func podStatus(pod map[string]any, conditions []conditionRow) objectStatus {
 	if reason == "Running" || reason == "NotReady" {
 		_, at = conditionOf(conditions, "Ready")
 	}
-	return objectStatus{Reason: reason, Verdict: verdict, ClusterAt: at}
+	return objectStatus{Label: reason, Verdict: verdict, ClusterAt: at}
 }
 
 // podStatusVerdict is the verdict on a status alone.

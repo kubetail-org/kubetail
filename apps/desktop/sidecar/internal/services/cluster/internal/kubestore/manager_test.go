@@ -1139,8 +1139,8 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 			name TEXT, resource_version TEXT, generation INT, created_at INT, updated_at INT,
 			phase TEXT, ready_count INT, total_count INT, restart_count INT, node_name TEXT,
 			write_seq INT, changed_at INT, writer_version INT, body_hash BLOB, owner_uid TEXT,
-			spec_hash BLOB, status_reason TEXT, status_verdict TEXT, status_first_seen_at INT, status_cluster_at INT,
-			raw_json BLOB);
+			spec_hash BLOB, status_label TEXT, status_verdict TEXT, status_detail TEXT,
+			status_first_seen_at INT, status_cluster_at INT, raw_json BLOB);
 		CREATE TABLE owner_refs(child_uid TEXT, owner_uid TEXT, is_controller INT, owner_kind TEXT,
 			PRIMARY KEY(child_uid, owner_uid));
 		CREATE TABLE labels(object_uid TEXT, key TEXT, value TEXT, PRIMARY KEY(object_uid, key));
@@ -1149,6 +1149,7 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 			reason TEXT, exit_code INT, last_reason TEXT, last_exit_code INT,
 			last_container_id TEXT, cpu_request REAL,
 			cpu_limit REAL, memory_request REAL, memory_limit REAL);
+		CREATE TABLE pod_incidents(pod_uid TEXT PRIMARY KEY, opened_at INT, recovers_at INT);
 		CREATE TABLE refs(object_uid TEXT, path TEXT, to_group TEXT, to_kind TEXT, to_namespace TEXT,
 			to_name TEXT, key TEXT, optional INT, PRIMARY KEY(object_uid, path));
 		CREATE TABLE selectors(object_uid TEXT PRIMARY KEY, namespace TEXT);
@@ -1159,9 +1160,9 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 		CREATE TABLE condition_history(object_uid TEXT, type TEXT, seq INT, at INT, status TEXT,
 			reason TEXT, removed INT, resource_version TEXT);
 		CREATE TABLE container_status_history(pod_uid TEXT, name TEXT, seq INT, at INT,
-			state TEXT, reason TEXT, exit_code INT, ready INT, restarts INT, last_reason TEXT,
-			last_exit_code INT, last_started_at INT, last_finished_at INT, running_image TEXT, image_id TEXT,
-			container_id TEXT, resource_version TEXT);
+			state TEXT, reason TEXT, exit_code INT, started_at INT, finished_at INT, ready INT, restarts INT,
+			last_reason TEXT, last_exit_code INT, last_started_at INT, last_finished_at INT,
+			last_container_id TEXT, running_image TEXT, image_id TEXT, container_id TEXT, resource_version TEXT);
 		CREATE TABLE phase_history(object_uid TEXT, seq INT, at INT, phase TEXT, resource_version TEXT);
 		CREATE TABLE spec_changes(object_uid TEXT, seq INT, at INT, relisted INT,
 			changes TEXT, truncated INT, resource_version TEXT);

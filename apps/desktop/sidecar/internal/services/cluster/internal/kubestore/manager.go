@@ -58,6 +58,8 @@ type Manager struct {
 	// closeBudget is how long a file's close waits for a connection still in use:
 	// sqlitepool.CloseBudget, or less in a test.
 	closeBudget time.Duration
+	// noRecoveryLoop leaves each file's deadline loop unstarted (withoutRecoveryLoop).
+	noRecoveryLoop bool
 
 	// mu guards entries, stale and removed, and is what serializes Clear against
 	// OpenOrCreate/Release: a swap must never race a Store resolving its file.
@@ -168,6 +170,12 @@ func withCloseFile(fn func(f *file) error) Option {
 // withCloseBudget shrinks how long a close waits for a connection still in use.
 func withCloseBudget(d time.Duration) Option {
 	return func(m *Manager) { m.closeBudget = d }
+}
+
+// withoutRecoveryLoop leaves each file's deadline loop unstarted, for a test that swaps the
+// file's clock: the loop would read it as the test writes it.
+func withoutRecoveryLoop() Option {
+	return func(m *Manager) { m.noRecoveryLoop = true }
 }
 
 // newManagerWithOptions is NewManager plus the seams.
@@ -637,6 +645,9 @@ func (m *Manager) openFile(cacheID int64) (*file, error) {
 		m.closeBudget)
 	f.fingerprinter = m.fingerprinter
 	f.startJanitor(m.retention)
+	if !m.noRecoveryLoop {
+		f.startRecoveries()
+	}
 	return f, nil
 }
 

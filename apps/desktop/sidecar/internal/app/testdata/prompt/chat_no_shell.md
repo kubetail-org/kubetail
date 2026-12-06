@@ -111,7 +111,7 @@ KubeQuery reads Kubetail's cache of this chat's cluster, kept current by watches
 ```
 objects: uid, api_version, api_group, version, kind, resource, namespace, name, created_at, changed_at,
   generation, resource_version, phase, ready, total, restarts, node_name, owner_uid,
-  status_reason, status_verdict, status_first_seen_at, status_cluster_at, labels (JSON), body (JSON)
+  status_verdict, status_label, status_detail, status_first_seen_at, status_cluster_at, labels (JSON), body (JSON)
 deleted_objects: uid, api_version, api_group, version, kind, namespace, name, owner_uid, node_name, created_at,
   seq, deleted_at, relisted, confirmed_at, resource_version, body (JSON)
 spec_changes: object_uid, seq, at, relisted, op, api_group, kind, namespace, name, resource_version, changes (JSON),
@@ -124,9 +124,9 @@ events: uid, involved_uid, involved_kind, involved_namespace, involved_name,
 phase_history: object_uid, seq, at, phase, resource_version
 conditions: object_uid, type, status, reason, transitioned_at
 condition_history: object_uid, type, seq, at, status, reason, removed, resource_version
-container_status_history: pod_uid, name, seq, at, state, reason, exit_code, ready, restarts,
-  last_reason, last_exit_code, last_started_at, last_finished_at, running_image, image_id, container_id,
-  resource_version
+container_status_history: pod_uid, name, seq, at, state, reason, exit_code, started_at, finished_at,
+  ready, restarts, last_reason, last_exit_code, last_started_at, last_finished_at, last_container_id,
+  running_image, image_id, container_id, resource_version
 crash_loop_onsets: pod_uid, name, seq, at, resource_version (where each container's current crash loop began)
 kinds: api_version, api_group, version, kind, resource, scope, is_crd, count
 containers: pod_uid, name, init, position, sidecar, image, running_image, image_id, container_id, ready, restarts,
@@ -140,7 +140,7 @@ related: object_uid, relation, related_uid (what an object depends on now: self,
 - `objects` holds every kind but Events. `api_group` and `to_group` are `''` for core. Read fields with `body ->> '$.spec.nodeName'`; quote a dotted key: `labels ->> '$."app.kubernetes.io/name"'`. Select fields, not whole bodies.
 - A credential's value is never shown. In its place is a fingerprint, `[redacted-<12 hex digits>]`, a keyed hash that cannot be reversed: equal fingerprints mean the values are very likely the same, across Secrets and clusters; different ones usually mean different values. `[redacted]` (no key) and empty values say nothing. A whole `body` masks values under credential-like keys, so read fingerprints as cells: `SELECT o.name, d.key, d.value FROM objects o, json_each(o.body, '$.data') d WHERE o.kind = 'Secret' AND o.api_group = ''`.
 - `phase` is `status.phase`, null for a kind without one. A crash-looping Pod can still be `Running` or `Pending`: read its containers' `state` and `reason`.
-- The `status_` columns are Kubetail's reading of `status`, as the dashboard shows it; null for a kind without one. `status_reason` is one label per object, in kubectl's words where kubectl prints one; `status_verdict` is `ok`, `pending`, `failing` or `paused`. `status_first_seen_at` is when the cache first saw the verdict: it has held at least that long. `status_cluster_at` is the cluster's own time on the fact behind the reading (a condition's transition, a deletion, a container's finish), null when that fact has none; it can predate the verdict.
+- The `status_` columns are Kubetail's reading of `status`, as the dashboard shows it; null for a kind without one. `status_verdict` is `ok`, `pending`, `failing` or `paused`; `status_label` is one label per object, in kubectl's words where kubectl prints one; `status_detail` is a sentence explaining the label, null for none. `status_first_seen_at` is when the cache first saw the verdict: it has held at least that long. `status_cluster_at` is the cluster's own time on the fact behind the reading (a condition's transition, a deletion, a container's finish), null when that fact has none; it can predate the verdict. A pod recovering from a container's crashes is labelled `Recovering · Waiting`, `Starting` or `Running`, its detail naming the container; it reads `pending` through its first two crashes and `failing` from the third until a container runs ten minutes. To find crash loops, read `containers`' `reason`, not the pod's label.
 - `ready`, `total` and `restarts` are Kubetail's counts, for the kinds that have them; a workload's count replicas. `owner_uid` is the controller owner.
 - `changed_at` is when the cache last saw the object change, or first listed it. Leases, Nodes and EndpointSlices change every few seconds.
 - Search events with `reason = 'BackOff'`, which matches the exact text and case, or `message LIKE '%PullBackOff%'`, which matches inside a word and ignores the case of ASCII letters only (`É` is not `é`). A search that finds nothing may have missed a spelling: try another before concluding no such event occurred.

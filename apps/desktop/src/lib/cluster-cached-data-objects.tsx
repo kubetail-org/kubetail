@@ -55,7 +55,8 @@ const ClusterCachedDataObjectCollectionWatchDocument = graphql(`
         rawJSON
         status {
           verdict
-          reason
+          label
+          detail
           firstSeenAt
           clusterAt
         }
@@ -69,9 +70,10 @@ export type ClusterCachedDataObject = NonNullable<
   ClusterCachedDataObjectCollectionWatchSubscription['clusterCachedDataObjectCollectionWatch']['object']
 >;
 
-// An object's status as a pill draws it.
-export type ObjectStatus = { label: string; tone: StatusTone };
+// An object's status as a pill draws it. detail explains the label, such as a recovering pod's.
+export type ObjectStatus = { label: string; tone: StatusTone; detail?: string };
 
+// The tone a pill draws each verdict in.
 const TONES: Record<ClusterCachedDataObjectStatusVerdict, StatusTone> = {
   Ok: 'ok',
   Pending: 'pending',
@@ -79,15 +81,21 @@ const TONES: Record<ClusterCachedDataObjectStatusVerdict, StatusTone> = {
   Paused: 'paused',
 };
 
-// The tone a pill draws a verdict in.
-export function statusTone(verdict: ClusterCachedDataObjectStatusVerdict): StatusTone {
-  return TONES[verdict];
-}
-
 // The status the sidecar read for an object; undefined for a kind with none and for an object
 // with none yet.
 export function objectStatus(o: ClusterCachedDataObject): ObjectStatus | undefined {
-  return o.status ? { label: o.status.reason, tone: statusTone(o.status.verdict) } : undefined;
+  return o.status ? pillStatus(o.status) : undefined;
+}
+
+// A stored status as a pill draws it.
+export function pillStatus(status: {
+  verdict: ClusterCachedDataObjectStatusVerdict;
+  label: string;
+  detail?: string | null;
+}): ObjectStatus {
+  const pill: ObjectStatus = { label: status.label, tone: TONES[status.verdict] };
+  if (status.detail) pill.detail = status.detail;
+  return pill;
 }
 
 // Plain code-unit order. Namespaces and names are DNS labels (lowercase ASCII, digits,

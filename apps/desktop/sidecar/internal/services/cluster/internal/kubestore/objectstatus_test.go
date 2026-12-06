@@ -74,7 +74,7 @@ func assertStatuses(t *testing.T, apiVersion, kind string, tests []statusCase) {
 			u := jsonBody(t, tt.body)
 			u.SetAPIVersion(apiVersion)
 			u.SetKind(kind)
-			want := objectStatus{Reason: tt.reason, Verdict: tt.verdict}
+			want := objectStatus{Label: tt.reason, Verdict: tt.verdict}
 			if tt.at != "" {
 				want.ClusterAt = ms(t, tt.at)
 			}
@@ -338,7 +338,7 @@ func TestAStoredObjectCarriesItsKindsStatus(t *testing.T) {
 	require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Added, jsonBody(t,
 		`{"apiVersion":"v1","kind":"ConfigMap","metadata":{"uid":"c","name":"web","namespace":"shop","resourceVersion":"1"}}`)))
 
-	rows := rowsOf(t, s, `SELECT uid, status_reason, status_verdict, status_first_seen_at, status_cluster_at FROM objects ORDER BY uid`)
+	rows := rowsOf(t, s, `SELECT uid, status_label, status_verdict, status_first_seen_at, status_cluster_at FROM objects ORDER BY uid`)
 	assert.Equal(t, [][]any{
 		{"c", nil, nil, nil, nil},
 		{"d", "Paused", verdictPaused, int64(1000), nil},
@@ -424,7 +424,7 @@ func TestARelistThatGivesAnOlderBuildsRowItsStatusIsFirstSeenThen(t *testing.T) 
 	f.now = func() int64 { return 1000 }
 	applyAll(t, s, nodeKind, nodeBody(t, "1", "True", transitioned, false))
 	_, err := db(t, s).ExecContext(context.Background(), `UPDATE objects SET writer_version = 0,
-		status_reason = NULL, status_verdict = NULL, status_first_seen_at = NULL, status_cluster_at = NULL`)
+		status_label = NULL, status_verdict = NULL, status_first_seen_at = NULL, status_cluster_at = NULL`)
 	require.NoError(t, err)
 
 	f.now = func() int64 { return 2000 }

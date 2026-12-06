@@ -27,11 +27,11 @@ describe('pod status', () => {
   const status = columnsForKind({ apiVersion: 'v1', resource: 'pods' })[0];
 
   it('draws the status the sidecar sends, in its tone', () => {
-    const pod = withStatus({ verdict: 'Failing', reason: 'CrashLoopBackOff' });
+    const pod = withStatus({ verdict: 'Failing', label: 'CrashLoopBackOff' });
     expect(cellText(status, pod)).toBe('CrashLoopBackOff');
     expect(pillTone(status, pod)).toBe('failing');
-    expect(pillTone(status, withStatus({ verdict: 'Ok', reason: 'Running' }))).toBe('ok');
-    expect(pillTone(status, withStatus({ verdict: 'Pending', reason: 'Running' }))).toBe('pending');
+    expect(pillTone(status, withStatus({ verdict: 'Ok', label: 'Running' }))).toBe('ok');
+    expect(pillTone(status, withStatus({ verdict: 'Pending', label: 'Running' }))).toBe('pending');
   });
 
   // A body that would read Running is not read: the sidecar's reading is the one.
@@ -110,7 +110,7 @@ describe('sort values', () => {
   it('sorts a pod by its status, its share of ready containers, restarts and node', () => {
     const [status, ready, restarts, node] = columnsForKind({ apiVersion: 'v1', resource: 'pods' });
     const pod = withStatus(
-      { verdict: 'Pending', reason: 'Running' },
+      { verdict: 'Pending', label: 'Running' },
       {
         spec: { nodeName: 'pool-a-1', containers: [{}, {}] },
         status: { phase: 'Running', containerStatuses: [{ ready: true, restartCount: 4 }, { ready: false }] },
@@ -126,9 +126,9 @@ describe('toneForKind', () => {
   const tone = toneForKind({ apiVersion: 'v1', resource: 'pods' })!;
 
   it('reads a pod’s tone off the status the sidecar sends', () => {
-    expect(tone(withStatus({ verdict: 'Ok', reason: 'Running' }))).toBe('ok');
-    expect(tone(withStatus({ verdict: 'Pending', reason: 'Running' }))).toBe('pending');
-    expect(tone(withStatus({ verdict: 'Failing', reason: 'Failed' }))).toBe('failing');
+    expect(tone(withStatus({ verdict: 'Ok', label: 'Running' }))).toBe('ok');
+    expect(tone(withStatus({ verdict: 'Pending', label: 'Running' }))).toBe('pending');
+    expect(tone(withStatus({ verdict: 'Failing', label: 'Failed' }))).toBe('failing');
   });
 
   // The Pending tab counts it, as it counts any object with no status.

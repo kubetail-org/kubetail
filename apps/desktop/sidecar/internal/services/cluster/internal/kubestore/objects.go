@@ -75,6 +75,10 @@ type objectRow struct {
 	// objectStatus is the status as the dashboard draws it (objectstatus.go), empty for a
 	// kind with none.
 	objectStatus objectStatus
+	// podBody and recovery are a core Pod's sanitized body and its restarted containers, which
+	// the write reads its status through, with their history (podrecovery.go).
+	podBody  map[string]any
+	recovery []recoveryContainer
 }
 
 type ownerRef struct {
@@ -144,6 +148,9 @@ func projectObject(u *unstructured.Unstructured, fingerprinter *Fingerprinter) (
 	// The status is text a reader sees, so it is read off the sanitized copy, as the side
 	// tables are: a redaction that reaches a field a reader uses changes that kind's status.
 	row.objectStatus = readObjectStatus(sanitized, row.Conditions)
+	if row.Pod {
+		row.podBody, row.recovery = sanitized.Object, recoveryContainersOf(sanitized.Object)
+	}
 	if row.conditionsJSON, err = rowsJSON(row.Conditions); err != nil { // coverage:ignore plain values always marshal
 		return objectRow{}, fmt.Errorf("%w: %w", errUnprojectable, err)
 	}
@@ -315,20 +322,29 @@ func isEmptyValue(v any) bool {
 // lookup.
 func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp writeStamp) error {
 	// A relist rewrites every object, and most come back as the body the cache holds: only
-	// the stamp the prune reads moves.
-	touched, err := st.Exec(ctx, stmtTouchUnchangedObject,
-		row.UID, stamp.at, row.bodyHash, k.APIVersion, k.Kind, writerVersion)
-	if err != nil {
-		return err
+	// the stamp the prune reads moves. A recovering pod is read again, since its status moves
+	// with time: a deadline rereads it so.
+	incident := false
+	if row.Pod {
+		var err error
+		if incident, err = hasPodIncident(ctx, st, row.UID); err != nil {
+			return err
+		}
 	}
-	n, err := touched.RowsAffected()
-	if err != nil { // coverage:ignore SQLite always counts the rows an UPDATE changed
-		return err
+	if !incident {
+		touched, err := st.Exec(ctx, stmtTouchUnchangedObject,
+			row.UID, stamp.at, row.bodyHash, k.APIVersion, k.Kind, writerVersion)
+		if err != nil {
+			return err
+		}
+		n, err := touched.RowsAffected()
+		if err != nil { // coverage:ignore SQLite always counts the rows an UPDATE changed
+			return err
+		}
+		if n == 1 {
+			return nil
+		}
 	}
-	if n == 1 {
-		return nil
-	}
-
 	if err := reviveObject(ctx, st, row.UID); err != nil {
 		return err
 	}
@@ -341,6 +357,13 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 	if err := recordHistory(ctx, st, row, stamp); err != nil {
 		return err
 	}
+	// After the history, which then holds this body.
+	if row.Pod {
+		var err error
+		if row.objectStatus, err = writePodRecovery(ctx, st, row, stamp, incident); err != nil {
+			return err
+		}
+	}
 	rawJSON, err := compressRaw(row.RawJSON)
 	if err != nil { // coverage:ignore zlib into a bytes.Buffer cannot fail
 		return err
@@ -351,7 +374,8 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 		nullIfEmpty(row.status.Phase), row.status.Ready, row.status.Total,
 		row.status.Restart, nullIfEmpty(row.status.NodeName), stamp.seq, stamp.wall,
 		writerVersion, row.bodyHash, nullIfEmpty(row.OwnerUID), row.specHash,
-		nullIfEmpty(row.objectStatus.Reason), nullIfEmpty(row.objectStatus.Verdict), nullableInt64(row.objectStatus.ClusterAt),
+		nullIfEmpty(row.objectStatus.Label), nullIfEmpty(row.objectStatus.Verdict), nullableInt64(row.objectStatus.ClusterAt),
+		nullIfEmpty(row.objectStatus.Detail), nullableInt64(row.objectStatus.FirstSeenAt),
 	)
 	if err != nil {
 		return err
@@ -458,6 +482,7 @@ var cascadeTables = []struct {
 	byUID, byUIDs stmtID
 }{
 	{stmtDeleteContainersOfPod, stmtDeleteContainersOfPods},
+	{stmtDeletePodIncidentOfPod, stmtDeletePodIncidentsOfPods},
 	{stmtDeleteConditionsOfObject, stmtDeleteConditionsOfObjects},
 }
 
@@ -652,7 +677,7 @@ func rowsJSON[T any](rows []T) (string, error) {
 // changes, so a relist rewrites each object whose rows an older build wrote, though its body
 // has not moved. A kind that resumes from its cookie lists nothing, so a bump in a release
 // ships with a migration that deletes the affected kinds' cookies.
-const writerVersion = 4
+const writerVersion = 5
 
 // runningImageWriterVersion is the first writerVersion that stores a container's running_image.
 const runningImageWriterVersion = 2

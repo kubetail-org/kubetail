@@ -123,7 +123,7 @@ func TestEveryViewReads(t *testing.T) {
 	for view, columns := range map[string][]string{
 		"objects": {"uid", "api_version", "api_group", "version", "kind", "resource", "namespace", "name",
 			"created_at", "changed_at", "generation", "resource_version", "phase", "ready", "total",
-			"restarts", "node_name", "owner_uid", "status_reason", "status_verdict", "status_first_seen_at", "status_cluster_at",
+			"restarts", "node_name", "owner_uid", "status_verdict", "status_label", "status_detail", "status_first_seen_at", "status_cluster_at",
 			"labels", "body"},
 		"labels":      {"object_uid", "key", "value"},
 		"annotations": {"object_uid", "key", "value"},
@@ -135,9 +135,9 @@ func TestEveryViewReads(t *testing.T) {
 		"phase_history":     {"object_uid", "seq", "at", "phase", "resource_version"},
 		"conditions":        {"object_uid", "type", "status", "reason", "transitioned_at"},
 		"condition_history": {"object_uid", "type", "seq", "at", "status", "reason", "removed", "resource_version"},
-		"container_status_history": {"pod_uid", "name", "seq", "at", "state", "reason", "exit_code", "ready",
-			"restarts", "last_reason", "last_exit_code", "last_started_at", "last_finished_at", "running_image", "image_id", "container_id",
-			"resource_version"},
+		"container_status_history": {"pod_uid", "name", "seq", "at", "state", "reason", "exit_code", "started_at",
+			"finished_at", "ready", "restarts", "last_reason", "last_exit_code", "last_started_at", "last_finished_at",
+			"last_container_id", "running_image", "image_id", "container_id", "resource_version"},
 		"kinds": {"api_version", "api_group", "version", "kind", "resource", "scope", "is_crd", "count"},
 		"containers": {"pod_uid", "name", "init", "position", "sidecar", "image", "running_image", "image_id", "container_id", "ready", "restarts",
 			"state", "reason", "exit_code", "last_reason", "last_exit_code", "last_container_id",
@@ -170,7 +170,7 @@ func TestTheObjectsViewShowsEachObjectsStatus(t *testing.T) {
 	require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Added, jsonBody(t,
 		`{"apiVersion":"v1","kind":"ConfigMap","metadata":{"uid":"c","name":"web","namespace":"shop","resourceVersion":"1"}}`)))
 
-	res := query(t, s, `SELECT kind, status_reason, status_verdict, status_first_seen_at, status_cluster_at
+	res := query(t, s, `SELECT kind, status_label, status_verdict, status_first_seen_at, status_cluster_at
 		FROM objects ORDER BY kind`)
 	assert.Equal(t, [][]any{
 		{"ConfigMap", nil, nil, nil, nil},

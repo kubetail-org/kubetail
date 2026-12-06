@@ -91,9 +91,12 @@ type ClusterCachedDataOverviewWarning struct {
 
 // ClusterCachedDataObjectStatus is an object's status as its kind's table draws it.
 type ClusterCachedDataObjectStatus struct {
-	// Reason is the status as `kubectl get` prints it, free text.
-	Reason  string
+	// Label is the status as `kubectl get` prints it, or the cache's own label for a pod
+	// recovering from a container's crashes. Free text.
+	Label   string
 	Verdict ClusterCachedDataObjectStatusVerdict
+	// Detail is a sentence explaining Label, empty for none.
+	Detail string
 	// FirstSeenAt is the cache's clock at the first write that showed the verdict.
 	FirstSeenAt time.Time
 	// ClusterAt is the cluster's own time on the fact the reading came from, zero when that
@@ -343,7 +346,7 @@ func toCachedDataOverview(cacheID ClusterCacheID, namespace string, asOf time.Ti
 	for _, p := range o.ProblemPods {
 		pod := ClusterCachedDataOverviewPod{
 			UID: p.UID, Name: p.Name, Namespace: p.Namespace, OwnerKind: p.OwnerKind, OwnerName: p.OwnerName,
-			Status: objectStatusOf(p.StatusReason, p.StatusVerdict, p.StatusFirstSeenAt, p.StatusClusterAt),
+			Status: objectStatusOf(p.StatusLabel, p.StatusVerdict, p.StatusDetail, p.StatusFirstSeenAt, p.StatusClusterAt),
 		}
 		if p.StaticPodUID != "" {
 			pod.StaticPodUID = &p.StaticPodUID

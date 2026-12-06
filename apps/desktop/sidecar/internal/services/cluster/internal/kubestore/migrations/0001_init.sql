@@ -96,13 +96,15 @@ CREATE TABLE kind_cookies (
 --   PVC         ready: 1 if Bound else 0, of 1
 --   Job         ready: 1 if Complete=True else 0, of 1
 --
--- status_verdict, status_reason, status_first_seen_at and status_cluster_at are a write-time
--- reading of an object's status, which the dashboard draws (objectstatus.go): what the status
--- amounts to (ok, pending, failing or paused); the dashboard's label for it, free text in
--- kubectl's words where kubectl prints one; the cache's clock at the first write that showed
--- the verdict; and the cluster's own time on the fact the reading came from, NULL when that
--- fact carries none. Times are milliseconds. KubeQuery's objects view shows them. NULL for a kind
--- with no reader, and for an object with no status yet.
+-- The status_ columns are a write-time reading of an object's status, which the dashboard
+-- draws (objectstatus.go). status_verdict is what it amounts to: ok, pending, failing or
+-- paused. status_label is the status in kubectl's words where kubectl prints one, or a label of
+-- the cache's own for a pod recovering from a container's crashes (podrecovery.go).
+-- status_detail is a sentence explaining the label, NULL for none. status_first_seen_at is the
+-- cache's clock at the first write that showed the verdict, and status_cluster_at the cluster's
+-- own time on the fact the reading came from, NULL when that fact carries none. Times are
+-- milliseconds. KubeQuery's objects view shows them. NULL for a kind with no reader, and for an
+-- object with no status yet.
 --
 -- owner_uid is the object's controller owner, from its own metadata.ownerReferences, NULL for
 -- none, and deleted_objects keeps it when the object goes.
@@ -120,31 +122,32 @@ CREATE TABLE kind_cookies (
 -- and raw_json sitting in overflow pages the identity read never touches is what
 -- keeps the objects watch's per-ping read cheap.
 CREATE TABLE objects (
-    uid              TEXT PRIMARY KEY,
-    api_version      TEXT NOT NULL,
-    kind             TEXT NOT NULL,
-    namespace        TEXT NOT NULL DEFAULT '',
-    name             TEXT NOT NULL,
-    resource_version TEXT NOT NULL,
-    generation       INTEGER NOT NULL DEFAULT 0,
-    created_at       INTEGER NOT NULL,
-    updated_at       INTEGER NOT NULL,
-    write_seq        INTEGER NOT NULL,
-    changed_at       INTEGER NOT NULL,
-    writer_version   INTEGER NOT NULL DEFAULT 0,
-    body_hash        BLOB,
-    phase            TEXT,
-    ready_count      INTEGER,
-    total_count      INTEGER,
-    restart_count    INTEGER,
-    node_name        TEXT,
-    owner_uid        TEXT,
-    spec_hash        BLOB,
-    status_reason     TEXT,
-    status_verdict      TEXT,
+    uid                  TEXT PRIMARY KEY,
+    api_version          TEXT NOT NULL,
+    kind                 TEXT NOT NULL,
+    namespace            TEXT NOT NULL DEFAULT '',
+    name                 TEXT NOT NULL,
+    resource_version     TEXT NOT NULL,
+    generation           INTEGER NOT NULL DEFAULT 0,
+    created_at           INTEGER NOT NULL,
+    updated_at           INTEGER NOT NULL,
+    write_seq            INTEGER NOT NULL,
+    changed_at           INTEGER NOT NULL,
+    writer_version       INTEGER NOT NULL DEFAULT 0,
+    body_hash            BLOB,
+    phase                TEXT,
+    ready_count          INTEGER,
+    total_count          INTEGER,
+    restart_count        INTEGER,
+    node_name            TEXT,
+    owner_uid            TEXT,
+    spec_hash            BLOB,
+    status_verdict       TEXT,
+    status_label         TEXT,
+    status_detail        TEXT,
     status_first_seen_at INTEGER,
-    status_cluster_at INTEGER,
-    raw_json         BLOB NOT NULL
+    status_cluster_at    INTEGER,
+    raw_json             BLOB NOT NULL
 ) STRICT;
 CREATE INDEX objects_kind_ns_name   ON objects(api_version, kind, namespace, name);
 CREATE INDEX objects_kind_node_name ON objects(api_version, kind, node_name);
@@ -227,6 +230,18 @@ CREATE TABLE containers (
     memory_limit      REAL,
     PRIMARY KEY (pod_uid, init, position)
 ) STRICT;
+
+-- pod_incidents: one row per core Pod that reads recovering from a container's crashes, which
+-- each write reads off its container_status_history (podrecovery.go). opened_at is the cache's
+-- clock at the write that first read it recovering. recovers_at is when time alone recovers it,
+-- the cache's clock, NULL while no retry is running. The row goes when the Pod recovers, and
+-- with the Pod.
+CREATE TABLE pod_incidents (
+    pod_uid     TEXT PRIMARY KEY,
+    opened_at   INTEGER NOT NULL,
+    recovers_at INTEGER
+) STRICT, WITHOUT ROWID;
+CREATE INDEX pod_incidents_recovers_at ON pod_incidents(recovers_at) WHERE recovers_at IS NOT NULL;
 
 -- refs: one row per by-name reference an object makes — a Pod's volumes and env, an
 -- Ingress's backends, a binding's role — written with the object as its labels are, read
@@ -414,26 +429,31 @@ CREATE INDEX condition_history_at              ON condition_history(at);
 -- running_image and image_id are the image and digest the instance runs, as the kubelet
 -- reports them, so a tag that moved to a new build shows; the spec's image can be ahead of
 -- them until the next instance starts. container_id is the instance the state describes,
--- as in containers. last_started_at and last_finished_at are when the last instance ran, in
--- millis by the kubelet's clock, from lastState.terminated.
+-- as in containers. started_at and finished_at are when a terminated state's instance ran, and
+-- last_started_at and last_finished_at when the last instance ran, from lastState.terminated,
+-- each in millis by the kubelet's clock; last_container_id is that last instance. A Pod's
+-- recovery is read off these rows (podrecovery.go).
 CREATE TABLE container_status_history (
-    pod_uid          TEXT NOT NULL,
-    name             TEXT NOT NULL,
-    seq              INTEGER NOT NULL,
-    at               INTEGER NOT NULL,
-    state            TEXT,
-    reason           TEXT,
-    exit_code        INTEGER,
-    ready            INTEGER,
-    restarts         INTEGER,
-    last_reason      TEXT,
-    last_exit_code   INTEGER,
-    last_started_at  INTEGER,
-    last_finished_at INTEGER,
-    running_image    TEXT,
-    image_id         TEXT,
-    container_id     TEXT,
-    resource_version TEXT
+    pod_uid           TEXT NOT NULL,
+    name              TEXT NOT NULL,
+    seq               INTEGER NOT NULL,
+    at                INTEGER NOT NULL,
+    state             TEXT,
+    reason            TEXT,
+    exit_code         INTEGER,
+    started_at        INTEGER,
+    finished_at       INTEGER,
+    ready             INTEGER,
+    restarts          INTEGER,
+    last_reason       TEXT,
+    last_exit_code    INTEGER,
+    last_started_at   INTEGER,
+    last_finished_at  INTEGER,
+    last_container_id TEXT,
+    running_image     TEXT,
+    image_id          TEXT,
+    container_id      TEXT,
+    resource_version  TEXT
 ) STRICT;
 CREATE INDEX container_status_history_pod_name_seq ON container_status_history(pod_uid, name, seq);
 CREATE INDEX container_status_history_at           ON container_status_history(at);

@@ -158,12 +158,12 @@ func TestARelistThatGivesAnOlderBuildsPodItsStatusMovesItsPosition(t *testing.T)
 	applyAll(t, s, podKind, body())
 	seq, changed := writeSeq(t, s, "p"), changedAt(t, s, "p")
 	_, err := db(t, s).ExecContext(context.Background(),
-		`UPDATE objects SET writer_version = 0, status_reason = NULL, status_verdict = NULL`)
+		`UPDATE objects SET writer_version = 0, status_label = NULL, status_verdict = NULL`)
 	require.NoError(t, err)
 
 	relist(t, s, podKind, body())
 
-	assert.Equal(t, [][]any{{"CrashLoopBackOff", verdictFailing}}, rowsOf(t, s, `SELECT status_reason, status_verdict FROM objects`))
+	assert.Equal(t, [][]any{{"CrashLoopBackOff", verdictFailing}}, rowsOf(t, s, `SELECT status_label, status_verdict FROM objects`))
 	assert.Greater(t, writeSeq(t, s, "p"), seq)
 	assert.Equal(t, changed, changedAt(t, s, "p"), "the pod itself has not changed")
 }
@@ -177,5 +177,5 @@ func TestAPodWithNoStatusYetStoresNone(t *testing.T) {
 			"creationTimestamp":"2026-11-30T01:00:00Z"}}`)))
 
 	assert.Equal(t, [][]any{{nil, nil, nil, nil}},
-		rowsOf(t, s, `SELECT status_reason, status_verdict, status_first_seen_at, status_cluster_at FROM objects`))
+		rowsOf(t, s, `SELECT status_label, status_verdict, status_first_seen_at, status_cluster_at FROM objects`))
 }
