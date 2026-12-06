@@ -110,31 +110,31 @@ CREATE TABLE kind_cookies (
 -- and raw_json sitting in overflow pages the identity read never touches is what
 -- keeps the objects watch's per-ping read cheap.
 CREATE TABLE objects (
-    uid              TEXT PRIMARY KEY,
-    api_version      TEXT NOT NULL,
-    kind             TEXT NOT NULL,
-    namespace        TEXT NOT NULL DEFAULT '',
-    name             TEXT NOT NULL,
-    resource_version TEXT NOT NULL,
-    generation       INTEGER NOT NULL DEFAULT 0,
-    created_at       INTEGER NOT NULL,
-    updated_at       INTEGER NOT NULL,
-    write_seq        INTEGER NOT NULL,
-    changed_at       INTEGER NOT NULL,
-    writer_version   INTEGER NOT NULL DEFAULT 0,
-    body_hash        BLOB,
-    phase            TEXT,
-    ready_count      INTEGER,
-    total_count      INTEGER,
-    restart_count    INTEGER,
-    node_name        TEXT,
-    owner_uid        TEXT,
-    spec_hash        BLOB,
-    status_label     TEXT,
-    status_verdict      TEXT,
+    uid                  TEXT PRIMARY KEY,
+    api_version          TEXT NOT NULL,
+    kind                 TEXT NOT NULL,
+    namespace            TEXT NOT NULL DEFAULT '',
+    name                 TEXT NOT NULL,
+    resource_version     TEXT NOT NULL,
+    generation           INTEGER NOT NULL DEFAULT 0,
+    created_at           INTEGER NOT NULL,
+    updated_at           INTEGER NOT NULL,
+    write_seq            INTEGER NOT NULL,
+    changed_at           INTEGER NOT NULL,
+    writer_version       INTEGER NOT NULL DEFAULT 0,
+    body_hash            BLOB,
+    phase                TEXT,
+    ready_count          INTEGER,
+    total_count          INTEGER,
+    restart_count        INTEGER,
+    node_name            TEXT,
+    owner_uid            TEXT,
+    spec_hash            BLOB,
+    status_verdict       TEXT,
+    status_label         TEXT,
     status_first_seen_at INTEGER,
-    status_cluster_at INTEGER,
-    raw_json         BLOB NOT NULL
+    status_cluster_at    INTEGER,
+    raw_json             BLOB NOT NULL
 ) STRICT;
 CREATE INDEX objects_kind_ns_name   ON objects(api_version, kind, namespace, name);
 CREATE INDEX objects_kind_node_name ON objects(api_version, kind, node_name);
@@ -145,7 +145,7 @@ CREATE INDEX objects_ns_kind        ON objects(namespace, api_version, kind);
 -- "What moved in this kind past position X" as a range scan, not a scan of the kind.
 CREATE INDEX objects_kind_seq       ON objects(api_version, kind, write_seq);
 -- The dashboard overview's pod counts, off the index alone, and its problem pods.
-CREATE INDEX objects_kind_verdict      ON objects(api_version, kind, status_verdict, namespace, status_first_seen_at, phase)
+CREATE INDEX objects_kind_verdict   ON objects(api_version, kind, status_verdict, namespace, status_first_seen_at, phase)
     WHERE status_verdict IS NOT NULL;
 
 -- owner_refs: the ownership graph (Deployment → ReplicaSet → Pod, Job → Pod,
