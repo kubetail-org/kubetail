@@ -23,7 +23,8 @@ import (
 
 // An object's status as its kind's table draws it, and the verdict on it, read once per write
 // into status_label, status_verdict and status_cluster_at. The rules are the ADR's
-// (docs/adr/2026-12-01-judge-each-objects-status-in-the-sidecar.md); a pod's are podstatus.go's.
+// (docs/adr/2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds.md); a pod's are
+// podstatus.go's.
 
 // What a status amounts to, as status_verdict stores it. The set is the same for every kind.
 const (
@@ -48,20 +49,18 @@ type objectStatus struct {
 // objectStatusReaders maps a built-in's api group and kind to its status reader. A kind with
 // no reader has no status.
 var objectStatusReaders = map[[2]string]func(obj map[string]any, conditions []conditionRow) objectStatus{
-	{"", "Pod"}:       podStatus,
-	{"", "Node"}:      nodeStatus,
-	{"", "Namespace"}: phaseStatus(map[string]string{"Active": verdictOK}),
-	{"", "PersistentVolume"}: phaseStatus(map[string]string{
-		"Bound": verdictOK, "Available": verdictOK, "Failed": verdictFailing,
-	}),
-	{"", "PersistentVolumeClaim"}:                        phaseStatus(map[string]string{"Bound": verdictOK, "Lost": verdictFailing}),
-	{"batch", "Job"}:                                     jobStatus,
-	{"batch", "CronJob"}:                                 cronJobStatus,
-	{"apps", "Deployment"}:                               deploymentStatus,
-	{"apps", "StatefulSet"}:                              statefulSetStatus,
-	{"apps", "DaemonSet"}:                                daemonSetStatus,
-	{"apps", "ReplicaSet"}:                               replicaSetStatus,
-	{"", "ReplicationController"}:                        replicaSetStatus,
+	{"", "Pod"}:                   podStatus,
+	{"", "Node"}:                  nodeStatus,
+	{"", "Namespace"}:             phaseStatus(map[string]string{"Active": verdictOK}),
+	{"", "PersistentVolume"}:      persistentVolumeStatus,
+	{"", "PersistentVolumeClaim"}: phaseStatus(map[string]string{"Bound": verdictOK, "Lost": verdictFailing}),
+	{"batch", "Job"}:              jobStatus,
+	{"batch", "CronJob"}:          cronJobStatus,
+	{"apps", "Deployment"}:        deploymentStatus,
+	{"apps", "StatefulSet"}:       statefulSetStatus,
+	{"apps", "DaemonSet"}:         daemonSetStatus,
+	{"apps", "ReplicaSet"}:        replicaSetStatus,
+	{"", "ReplicationController"}: replicaSetStatus,
 	{"certificates.k8s.io", "CertificateSigningRequest"}: csrStatus,
 	{"apiextensions.k8s.io", "CustomResourceDefinition"}: crdStatus,
 	{"apiregistration.k8s.io", "APIService"}:             apiServiceStatus,
@@ -102,7 +101,8 @@ func nodeStatus(obj map[string]any, conditions []conditionRow) objectStatus {
 }
 
 // jobStatus follows kubectl's order: a finished job's condition wins over its deletion, which
-// wins over the conditions a job holds on its way to finishing.
+// wins over the conditions a job holds on its way to finishing. A running job is ok, as a
+// running pod is; one that has met its success criteria is still winding down its pods.
 func jobStatus(obj map[string]any, conditions []conditionRow) objectStatus {
 	for _, c := range []struct{ conditionType, verdict string }{
 		{"Complete", verdictOK},
@@ -117,14 +117,14 @@ func jobStatus(obj map[string]any, conditions []conditionRow) objectStatus {
 	}
 	for _, c := range []struct{ conditionType, verdict string }{
 		{"FailureTarget", verdictFailing},
-		{"SuccessCriteriaMet", verdictOK},
+		{"SuccessCriteriaMet", verdictPending},
 		{"Suspended", verdictPaused},
 	} {
 		if status, at := conditionOf(conditions, c.conditionType); status == conditionTrue {
 			return objectStatus{Label: c.conditionType, Verdict: c.verdict, ClusterAt: at}
 		}
 	}
-	return objectStatus{Label: "Running", Verdict: verdictPending, ClusterAt: millisAt(obj, "status", "startTime")}
+	return objectStatus{Label: "Running", Verdict: verdictOK, ClusterAt: millisAt(obj, "status", "startTime")}
 }
 
 // cronJobStatus is Scheduled unless suspended: kubectl prints a CronJob no status. A CronJob
@@ -142,7 +142,9 @@ func cronJobStatus(obj map[string]any, _ []conditionRow) objectStatus {
 // deploymentStatus is `kubectl rollout status`'s reading. Until the controller has seen the
 // current spec, the status describes the one before, an earlier rollout's failure included.
 // Failed is what kubectl gives up on. Done is every desired replica updated, no old one left,
-// and every updated one available: availableReplicas alone also counts the old pods.
+// and every updated one available: availableReplicas alone also counts the old pods. A
+// deployment scaled to zero is stopped on purpose; a paused one still serves, but nothing rolls
+// it out until a person resumes it.
 func deploymentStatus(obj map[string]any, conditions []conditionRow) objectStatus {
 	if intAt(obj, "status", "observedGeneration") < intAt(obj, "metadata", "generation") {
 		return objectStatus{Label: "Progressing", Verdict: verdictPending}
@@ -158,7 +160,7 @@ func deploymentStatus(obj map[string]any, conditions []conditionRow) objectStatu
 	}
 	desired := intAt(obj, "spec", "replicas")
 	if desired == 0 {
-		return objectStatus{Label: "Scaled to zero", Verdict: verdictOK}
+		return scaledToZero
 	}
 	updated := intAt(obj, "status", "updatedReplicas")
 	if updated >= desired && intAt(obj, "status", "replicas") <= updated && intAt(obj, "status", "availableReplicas") >= updated {
@@ -169,27 +171,34 @@ func deploymentStatus(obj map[string]any, conditions []conditionRow) objectStatu
 	return objectStatus{Label: "Progressing", Verdict: verdictPending}
 }
 
+// scaledToZero is a workload whose desired count is zero: stopped on purpose.
+var scaledToZero = objectStatus{Label: "Scaled to zero", Verdict: verdictPaused}
+
 // replicaStatus reads a set of replicas converging on a desired count: ready once all are,
-// with zeroLabel when none are wanted.
-func replicaStatus(desired, ready int64, zeroLabel string) objectStatus {
+// progressing until then, and scaled to zero when none are wanted.
+func replicaStatus(desired, ready int64) objectStatus {
 	switch {
 	case desired == 0:
-		return objectStatus{Label: zeroLabel, Verdict: verdictOK}
+		return scaledToZero
 	case ready >= desired:
 		return objectStatus{Label: "Ready", Verdict: verdictOK}
 	}
-	return objectStatus{Label: "Not ready", Verdict: verdictPending}
+	return objectStatus{Label: "Progressing", Verdict: verdictPending}
 }
 
 // statefulSetStatus is the ready replicas against the desired count.
 func statefulSetStatus(obj map[string]any, _ []conditionRow) objectStatus {
-	return replicaStatus(intAt(obj, "spec", "replicas"), intAt(obj, "status", "readyReplicas"), "Scaled to zero")
+	return replicaStatus(intAt(obj, "spec", "replicas"), intAt(obj, "status", "readyReplicas"))
 }
 
 // daemonSetStatus counts nodes: a DaemonSet has no spec.replicas, and the controller decides
-// how many nodes want one.
+// how many nodes want one. No node wanting one is not a stop anyone asked for, so it is ok.
 func daemonSetStatus(obj map[string]any, _ []conditionRow) objectStatus {
-	return replicaStatus(intAt(obj, "status", "desiredNumberScheduled"), intAt(obj, "status", "numberReady"), "No nodes")
+	desired := intAt(obj, "status", "desiredNumberScheduled")
+	if desired == 0 {
+		return objectStatus{Label: "No nodes", Verdict: verdictOK}
+	}
+	return replicaStatus(desired, intAt(obj, "status", "numberReady"))
 }
 
 // replicaSetStatus is a ReplicaSet's or a ReplicationController's: ReplicaFailure is the
@@ -198,7 +207,7 @@ func replicaSetStatus(obj map[string]any, conditions []conditionRow) objectStatu
 	if failure, at := conditionOf(conditions, "ReplicaFailure"); failure == conditionTrue {
 		return objectStatus{Label: "Failed", Verdict: verdictFailing, ClusterAt: at}
 	}
-	return replicaStatus(intAt(obj, "spec", "replicas"), intAt(obj, "status", "readyReplicas"), "Scaled to zero")
+	return replicaStatus(intAt(obj, "spec", "replicas"), intAt(obj, "status", "readyReplicas"))
 }
 
 // csrStatus is kubectl's extractCSRStatus: Approved, Denied or Pending, then Failed and
@@ -240,8 +249,9 @@ func crdStatus(obj map[string]any, conditions []conditionRow) objectStatus {
 	return objectStatus{Label: "Pending", Verdict: verdictPending}
 }
 
-// apiServiceStatus is kubectl's Available: the condition's status, with its reason when it is
-// not True.
+// apiServiceStatus is the Available condition: Available when it is True, else Unavailable
+// with the condition's reason. Only a False condition is failing; an Unknown one is still
+// being judged.
 func apiServiceStatus(_ map[string]any, conditions []conditionRow) objectStatus {
 	available, _ := findCondition(conditions, "Available")
 	if available.Status == nil {
@@ -249,9 +259,9 @@ func apiServiceStatus(_ map[string]any, conditions []conditionRow) objectStatus 
 	}
 	status, at := *available.Status, millisOf(available.TransitionedAt)
 	if status == conditionTrue {
-		return objectStatus{Label: status, Verdict: verdictOK, ClusterAt: at}
+		return objectStatus{Label: "Available", Verdict: verdictOK, ClusterAt: at}
 	}
-	s := objectStatus{Label: status, Verdict: verdictPending, ClusterAt: at}
+	s := objectStatus{Label: "Unavailable", Verdict: verdictPending, ClusterAt: at}
 	if status == "False" {
 		s.Verdict = verdictFailing
 	}
@@ -270,7 +280,7 @@ func serviceCIDRStatus(obj map[string]any, conditions []conditionRow) objectStat
 	case conditionTrue:
 		return objectStatus{Label: "Ready", Verdict: verdictOK, ClusterAt: at}
 	case "False":
-		return objectStatus{Label: "Not ready", Verdict: verdictFailing, ClusterAt: at}
+		return objectStatus{Label: "NotReady", Verdict: verdictFailing, ClusterAt: at}
 	default:
 		// An Unknown condition carries its time; with none, at is 0.
 		return objectStatus{Label: "Pending", Verdict: verdictPending, ClusterAt: at}
@@ -294,22 +304,23 @@ func volumeAttachmentStatus(obj map[string]any, _ []conditionRow) objectStatus {
 	return objectStatus{Label: "Attaching", Verdict: verdictPending}
 }
 
-// resourceClaimStatus is kubectl's State: what holds of allocated, reserved and deleted, else
-// pending. Only an allocation that is not being deleted is done.
+// resourceClaimStatus is kubectl's State, capitalised as every other label is: what holds of
+// Allocated, Reserved and Deleted, else Pending. Only an allocation that is not being deleted
+// is done.
 func resourceClaimStatus(obj map[string]any, _ []conditionRow) objectStatus {
 	allocation, allocated := nestedMap(obj, "status", "allocation")
 	deleted := timeAt(obj, "metadata", "deletionTimestamp") != nil
 	var states []string
 	if allocated {
-		states = append(states, "allocated")
+		states = append(states, "Allocated")
 	}
 	if len(nestedSlice(obj, "status", "reservedFor")) > 0 {
-		states = append(states, "reserved")
+		states = append(states, "Reserved")
 	}
 	if deleted {
-		states = append(states, "deleted")
+		states = append(states, "Deleted")
 	}
-	label := "pending"
+	label := "Pending"
 	if len(states) > 0 {
 		label = strings.Join(states, ",")
 	}
@@ -339,6 +350,23 @@ func componentStatus(obj map[string]any, _ []conditionRow) objectStatus {
 		return objectStatus{Label: "Unhealthy", Verdict: verdictFailing}
 	}
 	return objectStatus{}
+}
+
+// volumePhaseStatus is a PersistentVolume's phase.
+var volumePhaseStatus = phaseStatus(map[string]string{
+	"Bound": verdictOK, "Available": verdictOK, "Failed": verdictFailing,
+})
+
+// persistentVolumeStatus is the volume's phase. A volume released under the Retain policy
+// waits for a person to reclaim it, so it is paused; under any other policy the controller
+// moves it on.
+func persistentVolumeStatus(obj map[string]any, conditions []conditionRow) objectStatus {
+	s := volumePhaseStatus(obj, conditions)
+	policy, _, _ := unstructured.NestedString(obj, "spec", "persistentVolumeReclaimPolicy")
+	if s.Label == "Released" && policy == "Retain" {
+		s.Verdict = verdictPaused
+	}
+	return s
 }
 
 // phaseStatus reads a status off status.phase, whose verdicts are named, any other phase

@@ -69,7 +69,33 @@ func TestAPodsStatusIsReadAsKubectlPrintsIt(t *testing.T) {
 			{"name":"b","state":{"terminated":{"exitCode":0,"reason":"Completed"}}}]}}`, "NotReady", verdictPending, ""},
 		{"terminating", `{"metadata":{"deletionTimestamp":"` + deleting + `"},"status":{"phase":"Running"}}`, "Terminating", verdictPending, deleting},
 		{"a finished pod being deleted keeps its phase", `{"metadata":{"deletionTimestamp":"` + deleting + `"},"status":{"phase":"Succeeded"}}`, "Succeeded", verdictOK, ""},
-		{"on a lost node", `{"metadata":{"deletionTimestamp":"` + deleting + `"},"status":{"phase":"Running","reason":"NodeLost"}}`, "Unknown", verdictPending, deleting},
+		// Its node is gone: the pod is not on its way anywhere.
+		{"on a lost node", `{"metadata":{"deletionTimestamp":"` + deleting + `"},"status":{"phase":"Running","reason":"NodeLost"}}`, "Unknown", verdictFailing, deleting},
+		{"on a lost node not yet being deleted", `{"status":{"phase":"Running","reason":"NodeLost"}}`, "NodeLost", verdictFailing, ""},
+		{"in phase Unknown", `{"status":{"phase":"Unknown"}}`, "Unknown", verdictFailing, ""},
+		{"a container that cannot run", `{"status":{"phase":"Running","containerStatuses":[
+			{"name":"web","state":{"terminated":{"reason":"ContainerCannotRun","exitCode":128}}}]}}`, "ContainerCannotRun", verdictFailing, ""},
+		{"a container that failed to start", `{"status":{"phase":"Running","containerStatuses":[
+			{"name":"web","state":{"terminated":{"reason":"StartError","exitCode":128}}}]}}`, "StartError", verdictFailing, ""},
+		{"an image that may not be pulled", `{"status":{"phase":"Pending","containerStatuses":[
+			{"name":"web","state":{"waiting":{"reason":"ErrImageNeverPull"}}}]}}`, "ErrImageNeverPull", verdictFailing, ""},
+		{"a failed hook", `{"status":{"phase":"Running","containerStatuses":[
+			{"name":"web","state":{"waiting":{"reason":"PostStartHookError"}}}]}}`, "PostStartHookError", verdictFailing, ""},
+		{"a container waiting for its main containers' init", `{"spec":{"initContainers":[{"name":"a"}]},"status":{"phase":"Pending",
+			"conditions":[{"type":"Initialized","status":"True"}],"initContainerStatuses":[{"name":"a","state":{"terminated":{"exitCode":0}}}],
+			"containerStatuses":[{"name":"web","state":{"waiting":{"reason":"PodInitializing"}}}]}}`, "PodInitializing", verdictPending, ""},
+		{"an init container failing to start", `{"spec":{"initContainers":[{"name":"a"}]},"status":{"phase":"Pending",
+			"initContainerStatuses":[{"name":"a","state":{"terminated":{"exitCode":128,"reason":"StartError"}}}]}}`, "Init:StartError", verdictFailing, ""},
+		{"an init container being created", `{"spec":{"initContainers":[{"name":"a"}]},"status":{"phase":"Pending",
+			"initContainerStatuses":[{"name":"a","state":{"waiting":{"reason":"ContainerCreating"}}}]}}`, "Init:ContainerCreating", verdictPending, ""},
+		{"held by a scheduling gate", `{"status":{"phase":"Pending","conditions":[{"type":"PodScheduled","status":"False",
+			"reason":"SchedulingGated","lastTransitionTime":"` + transitioned + `"}]}}`, "SchedulingGated", verdictPending, transitioned},
+		{"unschedulable", `{"status":{"phase":"Pending","conditions":[{"type":"PodScheduled","status":"False",
+			"reason":"Unschedulable"}]}}`, "Pending", verdictPending, ""},
+		// As in kubectl, a container's state overrides a gate.
+		{"a container's state over a scheduling gate", `{"status":{"phase":"Pending","conditions":[{"type":"PodScheduled",
+			"status":"False","reason":"SchedulingGated"}],"containerStatuses":[
+			{"name":"web","state":{"waiting":{"reason":"ContainerCreating"}}}]}}`, "ContainerCreating", verdictPending, ""},
 		{"init containers counted off their statuses when the spec lists none", `{"status":{"phase":"Pending",
 			"initContainerStatuses":[{"name":"setup","state":{}}]}}`, "Init:0/1", verdictPending, ""},
 		{"an init container ended with no code", `{"spec":{"initContainers":[{"name":"a"}]},"status":{"phase":"Pending",
@@ -82,16 +108,28 @@ func TestAPodsStatusIsReadAsKubectlPrintsIt(t *testing.T) {
 	})
 }
 
-func TestAPodsToneIsItsStatusTone(t *testing.T) {
+// A status is pending only when it names a pod on its way up; any other that is not ok fails,
+// so a reason no list names reads as a failure.
+func TestAPodsVerdictIsFailingUnlessItsStatusIsOnItsWayUp(t *testing.T) {
 	t.Parallel()
 
 	for _, label := range []string{"Running", "Completed", "Succeeded"} {
 		assert.Equal(t, verdictOK, podStatusVerdict(label), label)
 	}
-	for _, label := range []string{"CrashLoopBackOff", "ImagePullBackOff", "Init:Error", "Init:Signal:9", "ExitCode:2", "Evicted"} {
+	for _, label := range []string{
+		"CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "ErrImageNeverPull", "RegistryUnavailable",
+		"ImageInspectError", "InvalidImageName", "CreateContainerConfigError", "CreateContainerError",
+		"RunContainerError", "PreCreateHookError", "PreStartHookError", "PostStartHookError", "ContainerStatusUnknown",
+		"StartError", "ContainerCannotRun", "OOMKilled", "Error", "DeadlineExceeded", "Evicted", "NodeLost", "Unknown",
+		"Failed", "Init:Error", "Init:StartError", "Init:CrashLoopBackOff", "Init:Signal:9", "Init:ExitCode:1",
+		"Signal:9", "ExitCode:2", "Init:", "Init:1/", "Init:a/2", "SomeReasonNoListNames",
+	} {
 		assert.Equal(t, verdictFailing, podStatusVerdict(label), label)
 	}
-	for _, label := range []string{"Pending", "ContainerCreating", "Init:0/2", "Terminating", "NotReady", "Unknown"} {
+	for _, label := range []string{
+		"Pending", "SchedulingGated", "ContainerCreating", "PodInitializing", "Unallocated", "RestartingAllContainers",
+		"NotReady", "Terminating", "Init:0/2", "Init:ContainerCreating", "Init:PodInitializing",
+	} {
 		assert.Equal(t, verdictPending, podStatusVerdict(label), label)
 	}
 }

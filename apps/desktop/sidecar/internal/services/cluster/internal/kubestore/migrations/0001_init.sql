@@ -88,11 +88,11 @@ CREATE TABLE kind_cookies (
 --
 -- status_verdict, status_label, status_first_seen_at and status_cluster_at are a write-time
 -- reading of an object's status, which the dashboard draws (objectstatus.go): what the status
--- amounts to (ok, pending, failing or paused); the dashboard's label for it, free text in
--- kubectl's words where kubectl prints one; the cache's clock at the first write that showed
--- the verdict; and the cluster's own time on the fact the reading came from, NULL when that
--- fact carries none. Times are milliseconds. KubeQuery's objects view shows them. NULL for a kind
--- with no reader, and for an object with no status yet.
+-- amounts to (ok, pending, failing or paused); the dashboard's label for it, display text that
+-- often uses kubectl's word; the cache's clock at the first write that showed the verdict; and the
+-- cluster's own time on the fact the reading came from, NULL when that fact carries none. Times
+-- are milliseconds. KubeQuery's objects view shows them. NULL for a kind with no reader, and for
+-- an object with no status yet.
 --
 -- owner_uid is the object's controller owner, from its own metadata.ownerReferences, NULL for
 -- none, and deleted_objects keeps it when the object goes.

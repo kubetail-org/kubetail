@@ -91,7 +91,7 @@ type ClusterCachedDataOverviewWarning struct {
 
 // ClusterCachedDataObjectStatus is an object's status as its kind's table draws it.
 type ClusterCachedDataObjectStatus struct {
-	// Label is the status as `kubectl get` prints it, free text.
+	// Label is the dashboard's text for the status: display text, often kubectl's word.
 	Label   string
 	Verdict ClusterCachedDataObjectStatusVerdict
 	// FirstSeenAt is the cache's clock at the first write that showed the verdict.
