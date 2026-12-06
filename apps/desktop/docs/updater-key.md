@@ -63,7 +63,7 @@ The same steps whether the rotation is planned or the current key is lost or com
      the promoted one. Otherwise destroy it and its offline copy.
    - **Lost**: nothing to do. Apps two rotations behind trust no key still in service and must be
      reinstalled by hand: say so in the release notes, pointing to the release page and
-     `SHA256SUMS.asc`.
+     `SHA512SUMS.sig`.
    - **Compromised**: never sign with it again. First check the manifests on `updates.kubetail.com`
      against the releases' copies, and every desktop release's files for an unknown artifact:
      installing a forged update also takes serving its manifest, which means writing to

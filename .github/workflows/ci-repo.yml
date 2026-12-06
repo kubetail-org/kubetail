@@ -65,6 +65,7 @@ jobs:
       - id: plan
         uses: ./.github/actions/plan
         with:
+          runners: repo
           jobs: |
             shell: repo shell
             yaml: repo yaml
@@ -227,6 +228,10 @@ jobs:
           - os: windows
             arch: amd64
     runs-on: ${{ fromJSON(needs.plan.outputs.runners)[format('{0}-{1}', matrix.os, matrix.arch)] }}
+    # The repo set's Linux runner has OpenSSL 3.5, which makes ML-DSA keys, so
+    # an ML-DSA test fails there rather than skip. Elsewhere it may skip.
+    env:
+      REQUIRE_ML_DSA: ${{ matrix.os == 'linux' && '1' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

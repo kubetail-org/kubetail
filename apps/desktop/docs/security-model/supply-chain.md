@@ -24,7 +24,7 @@ What our jobs run, what a build installs and what a release signs are each pinne
 | SUPPLY-14 | Tauri's minor and major versions are bumped by hand. | **By decision** | — |
 | SUPPLY-15 | Coverage reports leave for Codecov as file paths and line hit counts, never source or a secret. | **By decision** | — |
 | SUPPLY-16 | No Codecov token is stored. | **By decision** | — |
-| SUPPLY-17 | The GPG signing key and the token that creates the release are used by `gpg` and `gh` in our own steps, never handed to a third-party action, and no third-party action runs in the job before the key is used. | **Held by review** | — |
+| SUPPLY-17 | The release keys, the GPG signing key and the token that creates the release are used by `openssl`, `gpg` and `gh` in our own steps, never handed to a third-party action, and no third-party action runs in the job before the keys are used. | **Held by review** | — |
 | SUPPLY-19 | A release job restores no GitHub Actions cache, so nothing a `main` run of a `ci-*.yml`, a `coverage-*.yml` or `audit.yml` saves reaches a release build. | **Held by review** | zizmor's `cache-poisoning` audit does not see inside the composite action. |
 | SUPPLY-20 | The SignPath token never shares a runner with installed dependencies. | **Held by review** | — |
 | SUPPLY-21 | The updater's signing key never shares a runner with installed dependencies. | **Held by review** | Who can use the key is who can run a job in the `production` environment. |
@@ -46,6 +46,7 @@ What our jobs run, what a build installs and what a release signs are each pinne
 | SUPPLY-37 | A tagged release signs its MSIs with SignPath's release certificate, and fails on an MSI whose Authenticode signature is not `Valid` before the updater key signs it. | **Built**, not yet run on a tag | No `desktop/v*` tag has run it. |
 | SUPPLY-38 | A release comes only from a tag push: a dispatch of `release-desktop.yml` is a dry run on SignPath's test certificate. | **Held by review** | — |
 | SUPPLY-39 | `updates.kubetail.com` serves only manifests `release-desktop.yml` attested at their final's tag, and a newer live manifest is replaced only by a dispatch with `force`. | **Held by review** | Who can write to the bucket is who can run a job in the `updates` environment, or an administrator of the AWS account. |
+| SUPPLY-40 | Only the `release` jobs read the release keys and the release-time copy of the GPG key, from the `release-signing` environment, and a dry run reads neither. | **Held by review** | Who can use the keys is who can run a job in `release-signing`. |
 
 ## Evidence
 
@@ -160,9 +161,9 @@ What our jobs run, what a build installs and what a release signs are each pinne
 ### SUPPLY-17
 
 - **Where:** `.github/workflows/release-desktop.yml`
-- Note: the workflow's `release` job imports the key, signs `SHA256SUMS` and runs `gh release create` as plain steps.
-- Note: `anchore/sbom-action` runs in the `sbom` job, on a runner of its own, so neither it nor the Syft it downloads can change what `release` runs before it imports the key; `release` downloads the SBOM as data.
-- Note: the key is unloaded before `actions/attest`, GitHub's own action, reads the job's token to store the build provenance.
+- Note: the workflow's `release` job signs the checksums with `scripts/write-release-checksums.sh` and `scripts/sign-release-gpg.sh`, and runs `gh release create`, as plain steps.
+- Note: `anchore/sbom-action` runs in the `sbom` job, on a runner of its own, so neither it nor the Syft it downloads can change what `release` runs before it reads the keys; `release` downloads the SBOM as data.
+- Note: each script holds its key in a temporary file or GNUPGHOME it removes when it ends, before `actions/attest`, GitHub's own action, reads the job's token to store the build provenance.
 - Note: zizmor's `superfluous-actions` audit in `Lint · YAML` fails a third-party action that duplicates what the runner already does.
 
 ### SUPPLY-19
@@ -314,3 +315,9 @@ What our jobs run, what a build installs and what a release signs are each pinne
 - **Where:** `.github/workflows/publish-desktop-updates.yml`
 - Note: each manifest passes `gh attestation verify` against `release-desktop.yml` at `refs/tags/desktop/v<version>`, and its `version` must be the tag's.
 - Note: the AWS role, the bucket and the distribution are made by hand; the role trusts only the `updates` environment, which holds no secrets.
+
+### SUPPLY-40
+
+- **Where:** `.github/workflows/release-desktop.yml`, `.github/workflows/release-cli.yml`
+- Note: each `release` job names `release-signing` only when it is not a dry run; a dry run signs with keys `write-release-checksums.sh --throwaway-keys` and `sign-release-gpg.sh --throwaway-key` make.
+- Note: `scripts/sign-release.sh` signs only with the pair `release-keys.json` names `current`, so a previous key never signs, and `scripts/sign-release-gpg.sh` only with a signing key of the primary its `gpg` names.

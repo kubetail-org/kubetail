@@ -17,5 +17,10 @@
     {"os": "macos-27", "arch": "arm64", "runner": "xcode-27", "pull_request": true},
     {"os": "windows", "arch": "amd64", "runner": "windows-2025-vs2026", "pull_request": true},
     {"os": "windows", "arch": "arm64", "runner": "windows-11-arm", "pull_request": false}
+  ],
+  "repo": [
+    {"os": "linux", "arch": "amd64", "runner": "ubuntu-26.04", "pull_request": true},
+    {"os": "macos", "arch": "arm64", "runner": "macos-26", "pull_request": false},
+    {"os": "windows", "arch": "amd64", "runner": "windows-2025", "pull_request": false}
   ]
 }
