@@ -378,7 +378,7 @@ var statements = []sqlstmt.Statement{
 	// The prune's predicate, evaluated here alone: the prune's log and delete read the rows
 	// this writes. ?3 NULL, since a prune has no resourceVersion, ?4 api_version, ?5 kind, ?6
 	// the relist's mark. It examines one page of the kind, past ?7 to ?9 through ?10 to ?12 in
-	// objects_kind_ns_name's order, the rowid breaking a tie, so a transaction's seq names its
+	// objects_kind_namespace_name's order, the rowid breaking a tie, so a transaction's seq names its
 	// own batch alone.
 	stmtRecordSweptObjects: recordDeleted(1, `api_version = ?4 AND kind = ?5 AND updated_at < ?6
 		AND (namespace, name) >= (?7, ?8) AND (namespace, name, rowid) > (?7, ?8, ?9)
@@ -637,7 +637,7 @@ var statements = []sqlstmt.Statement{
 	stmtCountKind: sqlstmt.OnReader(`SELECT object_count FROM kind_counts WHERE api_version=? AND kind=?`),
 	// The kind catalog with each kind's count. ?1 is a namespace: empty reads every
 	// count off kind_counts; otherwise a namespaced kind is counted in ?1 alone, its
-	// objects through objects_ns_kind and Events by the namespace of the object each is
+	// objects through objects_namespace_kind and Events by the namespace of the object each is
 	// about, through events_involved_namespace. A cluster-scoped kind keeps its whole count.
 	// CASE stops at the first match, so an empty ?1 runs neither subquery.
 	stmtSelectKindCatalog: sqlstmt.OnReader(`

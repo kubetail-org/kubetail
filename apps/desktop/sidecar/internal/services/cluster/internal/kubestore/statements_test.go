@@ -135,7 +135,7 @@ func TestTheSweepEvaluatesItsPredicateOnce(t *testing.T) {
 	}
 }
 
-// A prune's page is read off objects_kind_ns_name alone, from where the page before it stopped,
+// A prune's page is read off objects_kind_namespace_name alone, from where the page before it stopped,
 // and its batch searches that page alone: a relist that keeps every object examines a page per
 // transaction, not the whole kind in one.
 func TestAPruneBatchExaminesOnePageOfTheKindsIndex(t *testing.T) {
@@ -146,11 +146,11 @@ func TestAPruneBatchExaminesOnePageOfTheKindsIndex(t *testing.T) {
 	// The page's own steps, under MATERIALIZE page, come before the first read of it. A sort
 	// there would order the whole rest of the kind before the batch's first object.
 	inner := page[:slices.Index(page, "SCAN page")]
-	assert.Contains(t, inner, `SEARCH objects USING COVERING INDEX objects_kind_ns_name (api_version=? AND kind=? AND (namespace,name)>(?,?))`)
+	assert.Contains(t, inner, `SEARCH objects USING COVERING INDEX objects_kind_namespace_name (api_version=? AND kind=? AND (namespace,name)>(?,?))`)
 	assert.NotContains(t, inner, "USE TEMP B-TREE FOR ORDER BY")
 	record := queryPlan(t, s, statements[stmtRecordSweptObjects].Text,
 		int64(1), int64(2), nil, "v1", "Pod", int64(3), "prod", "api-0", int64(1), "prod", "api-9", int64(9))
-	assert.Regexp(t, `SEARCH objects USING INDEX objects_kind_ns_name \(api_version=\? AND kind=\? AND \(namespace,name\)>\(\?,\?\) AND \(namespace,name\)<\(\?,\?\)\)`, record)
+	assert.Regexp(t, `SEARCH objects USING INDEX objects_kind_namespace_name \(api_version=\? AND kind=\? AND \(namespace,name\)>\(\?,\?\) AND \(namespace,name\)<\(\?,\?\)\)`, record)
 }
 
 // A clear finds a batch of the kind's objects by an index on each table. A scan of

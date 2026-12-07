@@ -131,7 +131,7 @@ WHERE EXISTS (SELECT 1 FROM main.objects o WHERE o.uid = s.object_uid)
 -- has a completed list of the target's kind: a kind's cookie is on disk exactly then, cleared
 -- by a relist's first page and written by its commit. Scalar subqueries, so a row stays single
 -- when the catalog holds the target's kind at two versions. CROSS JOIN keeps the catalog the
--- outer loop, so objects_kind_ns_name answers with every column known; left to itself the
+-- outer loop, so objects_kind_namespace_name answers with every column known; left to itself the
 -- planner walks every object of the namespace instead.
 CREATE TEMP VIEW refs AS
 SELECT r.object_uid, r.path, r.to_group, r.to_kind, r.to_namespace, r.to_name, r.key, r.is_optional,

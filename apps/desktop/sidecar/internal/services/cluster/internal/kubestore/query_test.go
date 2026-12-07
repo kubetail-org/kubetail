@@ -406,8 +406,8 @@ func TestTheEventsViewSearchesAnIndexOnEachTable(t *testing.T) {
 			"SEARCH d USING INDEX deleted_events_involved (involved_uid=?)",
 		},
 		`SELECT * FROM events WHERE involved_kind = 'Pod' AND involved_namespace = 'prod' AND involved_name = 'api-0'`: {
-			"SEARCH e USING INDEX events_kind_ns_name (involved_kind=? AND involved_namespace=? AND involved_name=?)",
-			"SEARCH d USING INDEX deleted_events_kind_ns_name (involved_kind=? AND involved_namespace=? AND involved_name=?)",
+			"SEARCH e USING INDEX events_kind_namespace_name (involved_kind=? AND involved_namespace=? AND involved_name=?)",
+			"SEARCH d USING INDEX deleted_events_kind_namespace_name (involved_kind=? AND involved_namespace=? AND involved_name=?)",
 		},
 		`SELECT * FROM events WHERE last_seen_at > 1000`: {
 			"SEARCH e USING INDEX events_last_seen_at (last_seen_at>?)",
@@ -1458,8 +1458,8 @@ func BenchmarkRefs(b *testing.B) {
 	})
 }
 
-// A reference finds its target through the catalog and objects_kind_ns_name, every column
-// known. With no statistics the planner prefers objects_ns_kind, which walks every object of
+// A reference finds its target through the catalog and objects_kind_namespace_name, every column
+// known. With no statistics the planner prefers objects_namespace_kind, which walks every object of
 // the namespace for each reference: twenty times slower over the benchmark's cache.
 func TestTheRefsViewFindsATargetByItsIndex(t *testing.T) {
 	t.Parallel()
@@ -1479,7 +1479,7 @@ func TestTheRefsViewFindsATargetByItsIndex(t *testing.T) {
 	require.NoError(t, rows.Err())
 
 	assert.Contains(t, plan, "SEARCH k USING INDEX kind_catalog_kind (kind=?)")
-	assert.Contains(t, plan, "SEARCH o USING INDEX objects_kind_ns_name (api_version=? AND kind=? AND namespace=? AND name=?)")
+	assert.Contains(t, plan, "SEARCH o USING INDEX objects_kind_namespace_name (api_version=? AND kind=? AND namespace=? AND name=?)")
 }
 
 // crashLoopSeen is the note's example (docs/notes/kubequery.md), as the model would send it,
