@@ -3,7 +3,9 @@ title: A monitor signal reports an object only under an agreeing status verdict
 date: 2026-12-07
 scope: sidecar
 status: Accepted
-amended_by: [Open a monitor incident for a failing object no signal covers](2026-12-07-open-a-monitor-incident-for-a-failing-object-no-signal-covers.md)
+amended_by:
+  - [Open a monitor incident for a failing object no signal covers](2026-12-07-open-a-monitor-incident-for-a-failing-object-no-signal-covers.md)
+  - [A Pending Pod being deleted opens no pod_pending incident](2026-12-07-a-pending-pod-being-deleted-opens-no-pod-pending-incident.md)
 ---
 
 # A monitor signal reports an object only under an agreeing status verdict

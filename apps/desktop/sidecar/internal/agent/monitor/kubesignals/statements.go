@@ -21,7 +21,7 @@ package kubesignals
 //
 // A signal reports an object only under the status verdict the cache's status
 // reader gave it: failing for a crash loop, an image pull and a Node, pending or
-// failing for a Pending Pod and for a workload. The verdict gates; the
+// failing for a Pending Pod not being deleted and for a workload. The verdict gates; the
 // signal's own predicate names the failure. The failing signal reports the rest
 // of the failing objects of the kinds it covers, skipping every one whose owner
 // chain reaches what another signal of the same reading reports. A Pod running a
@@ -42,12 +42,14 @@ const (
 	heldReasons      = crashLoopReasons + `, ` + imagePullReasons
 )
 
-// pendingCandidates is the Pending Pods judged pending or failing none of whose
-// containers waits for a container signal.
+// pendingCandidates is the Pending Pods judged pending or failing, not being
+// deleted, none of whose containers waits for a container signal. A Pod being
+// deleted is ending: the status reader labels it Terminating and judges it
+// pending, which the verdict alone would let through.
 const pendingCandidates = `SELECT p.uid, p.name, p.node_name
   FROM main.objects p INDEXED BY objects_kind_phase
   WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.phase = 'Pending'
-    AND p.status_verdict IN ('pending', 'failing')
+    AND p.status_verdict IN ('pending', 'failing') AND p.status_label IS NOT 'Terminating'
     AND NOT EXISTS (SELECT 1 FROM main.containers c
       WHERE c.pod_uid = p.uid AND c.state = 'waiting' AND c.reason IN (` + heldReasons + `))`
 

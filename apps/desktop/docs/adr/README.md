@@ -268,3 +268,4 @@ What differs here:
 | 2026-12-07 | [An open incident marks its object's status and never changes it](2026-12-07-an-open-incident-marks-its-objects-status-and-never-changes-it.md) | frontend | Accepted |
 | 2026-12-07 | [Read a crash loop's retry as recovering until it proves itself](2026-12-07-read-a-crash-loops-retry-as-recovering.md) | sidecar | Accepted |
 | 2026-12-07 | [Read a status per container, and a pod's from its worst](2026-12-07-read-a-status-per-container-and-the-pods-from-its-worst.md) | cross-cutting | Accepted |
+| 2026-12-07 | [A Pending Pod being deleted opens no pod_pending incident](2026-12-07-a-pending-pod-being-deleted-opens-no-pod-pending-incident.md) | sidecar | Accepted |

@@ -394,8 +394,8 @@ var verdictsOf = map[string][]string{
 
 // Every object a signal reports holds one of its verdicts. Beside an object each
 // signal reports are objects its own predicate matches under another verdict: a
-// crash-looping and an image-pulling Pod being deleted, and a paused Deployment
-// short of replicas and one rolling. A Pending Pod whose init container failed is
+// crash-looping, an image-pulling and a Pending Pod being deleted, and a paused
+// Deployment short of replicas and one rolling. A Pending Pod whose init container failed is
 // judged failing, and still reports as pending. A Lost claim is failing.
 func TestASignalReportsAnObjectOnlyUnderItsVerdicts(t *testing.T) {
 	rolling := map[string]any{"apiVersion": "apps/v1", "kind": "StatefulSet", "metadata": meta("sts-db", "db", nil),
@@ -413,6 +413,7 @@ func TestASignalReportsAnObjectOnlyUnderItsVerdicts(t *testing.T) {
 		node("worker-1", "False", "KubeletNotReady", ""),
 		deleting(pod("uid-5", "crashes-deleted", nil, "Running", crashing("app"))),
 		deleting(pod("uid-6", "pulls-deleted", nil, "Pending", ctr{name: "app", image: "app:9", waiting: "ImagePullBackOff"})),
+		deleting(pod("uid-8", "creating-deleted", nil, "Pending", ctr{name: "app", image: "app:1", waiting: "ContainerCreating"})),
 		initFailed,
 		paused(webDeployment(3, 2)[0], "dep-paused", "paused"),
 		pausedRolling,
@@ -455,6 +456,44 @@ func TestACrashLoopingPodBeingDeletedHoldsNoCrashLoop(t *testing.T) {
 
 	assert.Empty(t, observed(r, SignalCrashLoop))
 	assert.Contains(t, observed(r, SignalReplicasUnavailable), webKey)
+}
+
+// A Pending Pod being deleted is ending, and holds no pod_pending.
+func TestAPendingPodBeingDeletedIsNotPending(t *testing.T) {
+	f := newFake(t, deleting(pod("uid-1", "solo", nil, "Pending", ctr{name: "app", image: "app:1", waiting: "ContainerCreating"})))
+	require.Equal(t, [][]any{{"Terminating", "pending"}}, f.store.Query(t, `SELECT status_label, status_verdict FROM objects`))
+
+	assert.Empty(t, readingOf(t, f).Observations)
+}
+
+// A container in CrashLoopBackOff or ImagePullBackOff is its Pod's status
+// whichever container comes before it, so its signal reports the Pod: behind a
+// Completed container, behind one that runs, and in a Pending Pod behind one
+// still being created, which pod_pending leaves to the container signal.
+func TestAContainerSignalReportsAPodWhateverContainerComesFirst(t *testing.T) {
+	setup := ctr{name: "setup", image: "setup:1", completed: true}
+	cases := []struct {
+		name, phase, label, signal, container string
+		containers                            []ctr
+	}{
+		{"behind-completed", "Running", "CrashLoopBackOff", SignalCrashLoop, "app", []ctr{setup, crashing("app")}},
+		{"behind-running", "Running", "CrashLoopBackOff", SignalCrashLoop, "app", []ctr{setup, running("web"), crashing("app")}},
+		{"behind-creating", "Pending", "ImagePullBackOff", SignalImagePull, "b",
+			[]ctr{{name: "a", image: "a:1", waiting: "ContainerCreating"}, {name: "b", image: "b:1", waiting: "ImagePullBackOff"}}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFake(t, pod("uid-1", "solo", nil, c.phase, c.containers...))
+			require.Equal(t, [][]any{{c.label, "failing"}}, f.store.Query(t, `SELECT status_label, status_verdict FROM objects`))
+
+			r := readingOf(t, f)
+
+			require.Len(t, r.Observations, 1)
+			assert.Equal(t, c.signal, r.Observations[0].Signal)
+			assert.Equal(t, "/Pod/default/solo", r.Observations[0].Subject.Key)
+			assert.Equal(t, c.container, r.Observations[0].Detail["container"])
+		})
+	}
 }
 
 // checkedVerdict is the stored verdict of the object o's signal checks: the Pod its
