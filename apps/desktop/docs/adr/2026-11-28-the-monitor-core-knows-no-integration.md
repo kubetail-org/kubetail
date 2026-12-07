@@ -3,6 +3,7 @@ title: Keep each integration behind one interface, under a core that knows none
 date: 2026-11-28
 scope: sidecar
 status: Accepted
+amended_by: [Alert at an incident's first occurrence, with no baseline](2026-12-07-alert-at-an-incidents-first-occurrence-with-no-baseline.md)
 ---
 
 # Keep each integration behind one interface, under a core that knows none

@@ -22,11 +22,10 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications"
 )
 
-// The alert rule. With automatic triage off, an incident alerts at its first
-// ordinary occurrence, unless an automatic triage queued before the switch
-// still answers for it. On, an automatic triage decides: its incident alerts when
-// the triage answers attention or fails, and an occurrence that queues none, for
-// a manual triage already queued, alerts at once. An incident alerts at most
+// The alert rule. With automatic triage off, an incident alerts at the
+// occurrence that opens it. On, an automatic triage decides: its incident alerts
+// when the triage answers attention or fails, and an occurrence that queues none,
+// for a manual triage already queued, alerts at once. An incident alerts at most
 // once: alertIncident sets alerted_at only while it is NULL.
 
 // triageTrigger is who asked for a triage, as incidents.triage_trigger holds it.
@@ -42,31 +41,25 @@ const recurringOccurrence = 3
 
 // incidentAtStart is what the rule reads of the incident an occurrence starts in.
 type incidentAtStart struct {
-	opens    bool          // the occurrence opens it
-	baseline bool          // every occurrence it has had was baseline
-	queued   triageTrigger // who asked for its queued triage; "" for none
+	opens  bool          // the occurrence opens it
+	queued triageTrigger // who asked for its queued triage; "" for none
 }
 
 // startRule is what an occurrence that starts does: raise its incident's alert,
 // or queue an automatic triage of it.
 type startRule struct{ alerts, queues bool }
 
-// ruleAtStart is the rule for occurrence seq, baseline or not, starting in
-// incident, with automatic triage on or off. A baseline occurrence does
-// neither. With it off, the incident's first ordinary occurrence alerts, unless
-// an automatic triage is queued: so a later one never alerts for an incident a
-// triage dismissed. With it on, the incident's first ordinary occurrence and its third
+// ruleAtStart is the rule for occurrence seq starting in incident, with
+// automatic triage on or off. With it off, the occurrence that opens the
+// incident alerts, so a later one never alerts for an incident a triage
+// dismissed. With it on, the occurrence that opens the incident and its third
 // queue a triage, unless one is queued: an automatic one answers for it, and a
 // manual one, whose report the user reads, lets the incident alert untriaged.
-func ruleAtStart(automatic, baseline bool, seq int, incident incidentAtStart) startRule {
-	firstOrdinary := incident.opens || incident.baseline
+func ruleAtStart(automatic bool, seq int, incident incidentAtStart) startRule {
 	switch {
-	case baseline:
-		return startRule{}
 	case !automatic:
-		// A started automatic triage still answers for its incident.
-		return startRule{alerts: firstOrdinary && incident.queued != triggerAutomatic}
-	case !firstOrdinary && seq != recurringOccurrence:
+		return startRule{alerts: incident.opens}
+	case !incident.opens && seq != recurringOccurrence:
 		return startRule{}
 	case incident.queued == triggerAutomatic:
 		return startRule{}

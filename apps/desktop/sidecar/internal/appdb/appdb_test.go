@@ -420,27 +420,23 @@ func TestTheMonitorTablesHoldWhatTheirChecksAllow(t *testing.T) {
 	require.NoError(t, exec(target, "t1", "c1"))
 	require.ErrorContains(t, exec(target, "t2", "c1"), "UNIQUE")
 	var enabled, generation int
-	var unknown, baselines string
+	var unknown string
 	var uid, readAt *string
-	require.NoError(t, db.Read.QueryRow(`SELECT is_enabled, generation, unknown_signals_json, baselines_json, current_uid, last_read_at FROM monitor_targets`).
-		Scan(&enabled, &generation, &unknown, &baselines, &uid, &readAt))
-	assert.Equal(t, []any{1, 0, "{}", "{}"}, []any{enabled, generation, unknown, baselines})
+	require.NoError(t, db.Read.QueryRow(`SELECT is_enabled, generation, unknown_signals_json, current_uid, last_read_at FROM monitor_targets`).
+		Scan(&enabled, &generation, &unknown, &uid, &readAt))
+	assert.Equal(t, []any{1, 0, "{}"}, []any{enabled, generation, unknown})
 	assert.Nil(t, uid)
 	assert.Nil(t, readAt)
 	assert.ErrorContains(t, exec(`UPDATE monitor_targets SET unknown_signals_json = 'nope'`), "CHECK")
 	assert.ErrorContains(t, exec(`UPDATE monitor_targets SET unknown_signals_json = '[]'`), "CHECK")
-	assert.ErrorContains(t, exec(`UPDATE monitor_targets SET baselines_json = 'nope'`), "CHECK")
 
 	const incident = `INSERT INTO incidents (id, target_id, target_uid, subject_key, subject_label, signal, signal_label, severity, first_seen_at, last_seen_at, occurrence_count)
 		VALUES (?, 't1', 'uid', 'apps/Deployment/default/web', 'Deployment default/web', 'kubernetes.crash_loop', 'Crash loop', ?, 0, 0, 1)`
 	require.NoError(t, exec(incident, "i1", "warning"))
 	assert.ErrorContains(t, exec(incident, "i2", "loud"), "CHECK")
-	var incidentBaseline int
 	var alertedAt *int64
-	require.NoError(t, db.Read.QueryRow(`SELECT is_baseline, alerted_at FROM incidents`).Scan(&incidentBaseline, &alertedAt))
-	assert.Zero(t, incidentBaseline)
+	require.NoError(t, db.Read.QueryRow(`SELECT alerted_at FROM incidents`).Scan(&alertedAt))
 	assert.Nil(t, alertedAt)
-	assert.ErrorContains(t, exec(`UPDATE incidents SET is_baseline = 2`), "CHECK")
 	var triageState string
 	require.NoError(t, db.Read.QueryRow(`SELECT triage_state FROM incidents`).Scan(&triageState))
 	assert.Equal(t, "none", triageState)
@@ -471,7 +467,6 @@ func TestTheMonitorTablesHoldWhatTheirChecksAllow(t *testing.T) {
 	assert.ErrorContains(t, exec(occurrence, "o5", 5, 30, nil), "CHECK", "an end has its reason")
 	assert.ErrorContains(t, exec(occurrence, "o6", 6, 5, "stopped"), "CHECK", "no end before the start")
 	assert.ErrorContains(t, exec(occurrence, "o7", 7, 30, "gone"), "CHECK")
-	assert.ErrorContains(t, exec(`UPDATE incident_occurrences SET is_baseline = 2`), "CHECK")
 
 	const start = `INSERT INTO monitor_triage_starts (target_id, started_at) VALUES (?, 0)`
 	require.NoError(t, exec(start, "t1"))
@@ -563,7 +558,7 @@ func TestOpenRefusesANewerFile(t *testing.T) {
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed app.db has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "8b9b6d50fb7e7dd569caa0979867fea3c13d3cba9a952b2cb6dfbea1a195e2da",
+	"0001_init.sql": "04e528b5ab095af1e2441636b30eec3ed2fbb8fbf2c338d323d31c39b93e5be7",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {

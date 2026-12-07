@@ -13,7 +13,6 @@ The monitor reads each cluster's local cache with no model, records what it find
 | MON-3 | A target's switch gates every run, checked inside the run's insert under the generation the triage was queued with. | **Enforced** | — |
 | MON-4 | An automatic triage runs only under the setting it was queued for; a write of the setting fails every one not yet started. | **Enforced** | — |
 | MON-5 | At most 6 automatic triages start per target per hour, counted across restarts. | **Enforced** | The cap is per target, so many targets can each spend 6 an hour. |
-| MON-6 | A baseline occurrence is never triaged unasked. | **Enforced** | — |
 | MON-7 | An automatic triage that fails, cannot start, is cancelled or is stranded alerts its incident. | **Enforced** | — |
 | MON-8 | A triage reads only the server its incident opened on, and ends `server_changed` on reaching another. | **Enforced** | A connection vouches for the server a probe last reached over it, as for a chat. |
 | MON-9 | Every cluster string in a triage's brief is a JSON string inside one fenced block, within the brief's cap. | **Enforced** | The fence keeps the structure alone: a model can still act on what a value says, inside the read-only session. |
@@ -22,6 +21,7 @@ The monitor reads each cluster's local cache with no model, records what it find
 | MON-17 | Every cluster's target is monitored by default. | **By decision** | — |
 | MON-18 | A label within its bounds is shown as the cluster wrote it. | **By decision** | A cluster can name a workload so its notification reads as another's. |
 | MON-20 | An automatic triage that answers `DISMISS` raises no notification. | **By decision** | A model misled by a cluster's text can silence a real incident's notification; the incident stays listed with its report. |
+| MON-21 | A failure present when monitoring starts alerts, and with automatic triage on is triaged, as a new one is. | **By decision** | A cluster's backlog can spend a target's 6 automatic triages of the hour (MON-5) before a new failure occurs; that failure then alerts untriaged (MON-7). |
 
 ## Evidence
 
@@ -57,15 +57,9 @@ The monitor reads each cluster's local cache with no model, records what it find
 ### MON-5
 
 - **Where:** `sidecar/internal/agent/monitor`
-- **Records:** [automatic triage](../security/2026-11-28-automatic-triage.md)
+- **Records:** [automatic triage](../security/2026-11-28-automatic-triage.md), [what monitoring finds at start alerts](../security/2026-12-07-what-monitoring-finds-at-start-alerts.md)
 - `TestTheSeventhAutomaticTriageOfAnHourTakesNoRun` — the seventh of an hour takes no run and no slot, and its incident alerts untriaged.
 - Note: `monitor_triage_starts` holds the count, so a restart does not reset it. The user's own press is not capped.
-
-### MON-6
-
-- **Where:** `sidecar/internal/agent/monitor`
-- **Records:** [automatic triage](../security/2026-11-28-automatic-triage.md)
-- `TestAnOccurrenceAlertsOrQueuesByTheRule`, `TestTheThirdOccurrenceQueuesATriageUnlessItIsBaseline` — a baseline occurrence queues no automatic triage.
 
 ### MON-7
 
@@ -73,7 +67,7 @@ The monitor reads each cluster's local cache with no model, records what it find
 - **Records:** [automatic triage](../security/2026-11-28-automatic-triage.md)
 - `TestATriagesOutcomeAlertsByTheRule`, `TestAnAutomaticTriageThatCannotStartAlerts`, `TestAStrandedTriageIsFailedAtStart` — the outcome alerts in the transaction that records it.
 - `TestAnAutomaticTriageCutOffByTheStopAlertsAtTheNextStart` — one the stop cuts off alerts at the next start's sweep.
-- `TestAnOccurrenceUnderAQueuedTriageQueuesNothing` — a first ordinary occurrence under the user's queued triage alerts at once.
+- `TestAnOccurrenceUnderAQueuedTriageQueuesNothing` — a third occurrence under the user's queued triage alerts at once.
 
 ### MON-8
 
@@ -122,3 +116,7 @@ The monitor reads each cluster's local cache with no model, records what it find
 
 - **Records:** [automatic triage](../security/2026-11-28-automatic-triage.md)
 - Note: anything but `DISMISS` alerts, and so does a triage that could not run (MON-7).
+
+### MON-21
+
+- **Records:** [what monitoring finds at start alerts](../security/2026-12-07-what-monitoring-finds-at-start-alerts.md), [ADR: alert at an incident's first occurrence, with no baseline](../adr/2026-12-07-alert-at-an-incidents-first-occurrence-with-no-baseline.md)

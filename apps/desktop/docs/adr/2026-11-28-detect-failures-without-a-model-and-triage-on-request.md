@@ -3,6 +3,7 @@ title: Detect failures without a model, and triage on request
 date: 2026-11-28
 scope: cross-cutting
 status: Accepted
+amended_by: [Alert at an incident's first occurrence, with no baseline](2026-12-07-alert-at-an-incidents-first-occurrence-with-no-baseline.md)
 ---
 
 # Detect failures without a model, and triage on request

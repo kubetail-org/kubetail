@@ -10,8 +10,6 @@
 #
 # The monitor keys an incident by the Deployment, not its pods, so re-creating
 # the pods continues the same incident. A fresh namespace is a fresh subject.
-# A subject first seen within 5 minutes of the monitor's first reading of the
-# cluster is baseline and never alerts.
 #
 # Node not ready needs a node to go down. On kind:
 #

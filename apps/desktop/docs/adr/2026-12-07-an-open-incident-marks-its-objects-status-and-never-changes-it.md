@@ -3,6 +3,7 @@ title: An open incident marks its object's status and never changes it
 date: 2026-12-07
 scope: frontend
 status: Accepted
+amended_by: [Alert at an incident's first occurrence, with no baseline](2026-12-07-alert-at-an-incidents-first-occurrence-with-no-baseline.md)
 ---
 
 # An open incident marks its object's status and never changes it

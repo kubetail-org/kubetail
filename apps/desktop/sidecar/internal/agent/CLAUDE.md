@@ -349,14 +349,13 @@ detect](../../../docs/adr/2026-11-28-detect-failures-without-a-model-and-triage-
   under the generation its reading began under, and the loop drops memory on a new one.
 - **The notice follows the commit** and names each key whose served rows moved; a fold that only
   advances `last_seen_at` sends none. A `KeyMonitorTargets` notice never starts a reading.
-- **A baseline per signal**: its window opens at its first judged reading (`baselines_json`) for its
-  resolve-after, by the wall clock; a pair first seen in it starts `is_baseline`, which never alerts.
-  A restart takes none; the switch off and a new UID drop it.
-- **An incident alerts once**, by `alert.go`'s rule: at its first ordinary start, or, with the
-  triage setting on, when its automatic triage fails or is not `DISMISS`. **Only `alertIncident`
-  writes `alerted_at`, and inserts the incident's notification in one transaction.**
+- **An incident alerts once**, by `alert.go`'s rule: at the occurrence that opens it, what
+  predates monitoring included, or, with the triage setting on, when its automatic triage fails or
+  is not `DISMISS`. **Only `alertIncident` writes `alerted_at`, and inserts the incident's
+  notification in one transaction.** →
+  [ADR](../../../docs/adr/2026-12-07-alert-at-an-incidents-first-occurrence-with-no-baseline.md)
 - **A triage is the user's press** (`Monitor.Triage`) **or the setting's** (`setting.go`): its
-  first ordinary occurrence and its third queue one in the fold's transaction. Queued per target,
+  first occurrence and its third queue one in the fold's transaction. Queued per target,
   run through its `Triager` (`monitor/kubetriage`, the one importer of `chat`). The admit and the
   outcome write only while the incident holds the request, the admit only under its queued
   generation and the automatic cap. A setting write fails the automatic triages not yet started.

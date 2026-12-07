@@ -29,10 +29,8 @@ import type { Incident } from '@/lib/incidents';
 export function IncidentMarker({ incidents }: { incidents: readonly Incident[] }) {
   const { openDialog } = useDialog();
   if (incidents.length === 0) return null;
-  // A baseline incident raised no alert, so it marks the object in grey and gives way to one
-  // that did.
-  const shown = incidents.find((i) => !i.baseline) ?? incidents[0];
-  const label = `${incidents.length === 1 ? 'Open incident' : 'Open incidents'}: ${incidents.map((i) => i.signalLabel).join(', ')}${shown.baseline ? ', found when monitoring started' : ''}`;
+  const shown = incidents[0];
+  const label = `${incidents.length === 1 ? 'Open incident' : 'Open incidents'}: ${incidents.map((i) => i.signalLabel).join(', ')}`;
   return (
     <Tooltip>
       <TooltipTrigger
@@ -42,18 +40,11 @@ export function IncidentMarker({ incidents }: { incidents: readonly Incident[] }
             variant="ghost"
             size="icon-xs"
             aria-label={label}
-            data-baseline={shown.baseline || undefined}
             onClick={() => openDialog('incidents', shown.id)}
           />
         }
       >
-        <TriangleAlert
-          aria-hidden
-          className={cn(
-            'size-3.5',
-            shown.baseline ? 'text-muted-foreground' : TONE[SEVERITY_TONE[shown.severity]].text,
-          )}
-        />
+        <TriangleAlert aria-hidden className={cn('size-3.5', TONE[SEVERITY_TONE[shown.severity]].text)} />
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>

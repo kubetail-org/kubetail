@@ -590,9 +590,7 @@ CREATE TABLE shell_path (
 -- and spends no model call. generation counts the switch's flips, the fold's guard
 -- against a reading from before one. unknown_signals_json holds each signal the last
 -- reading could not judge, with its code; last_read_at is NULL until the first
--- reading. label is the integration's, rewritten when it changes. baselines_json holds,
--- by signal name, the time in ms its baseline window opened: its first judged
--- reading since the target was switched on or reached a new UID.
+-- reading. label is the integration's, rewritten when it changes.
 CREATE TABLE monitor_targets (
   id                   TEXT    PRIMARY KEY,
   integration          TEXT    NOT NULL,
@@ -602,7 +600,6 @@ CREATE TABLE monitor_targets (
   generation           INTEGER NOT NULL DEFAULT 0,
   current_uid          TEXT,
   unknown_signals_json TEXT    NOT NULL DEFAULT '{}' CHECK (json_valid(unknown_signals_json) AND json_type(unknown_signals_json) = 'object'),
-  baselines_json       TEXT    NOT NULL DEFAULT '{}' CHECK (json_valid(baselines_json)),
   last_read_at         INTEGER,
   created_at           INTEGER NOT NULL,
   updated_at           INTEGER NOT NULL,
@@ -614,10 +611,9 @@ CREATE TABLE monitor_targets (
 -- and never parsed; subject_attributes_json is a JSON object of strings only the
 -- integration reads. signal_label and severity are copied when the incident
 -- opens. last_seen_at is the last time a reading saw its signal; occurrence_count
--- counts every occurrence the incident has had, trimmed ones included. is_baseline
--- is 1 until the incident's first occurrence that is not baseline, and never
--- set again; alerted_at is when that occurrence raised its alert, by the wall
--- clock, set once: the alert's notification is inserted as it is set.
+-- counts every occurrence the incident has had, trimmed ones included.
+-- alerted_at is when the incident raised its alert, by the wall clock, set once:
+-- the alert's notification is inserted as it is set.
 --
 -- The triage columns hold the incident's newest triage, which the user asks for.
 -- triage_state is none, queued while its request waits or its run lasts, then
@@ -640,7 +636,6 @@ CREATE TABLE incidents (
   first_seen_at           INTEGER NOT NULL,
   last_seen_at            INTEGER NOT NULL,
   occurrence_count        INTEGER NOT NULL CHECK (occurrence_count >= 1),
-  is_baseline             INTEGER NOT NULL DEFAULT 0 CHECK (is_baseline IN (0, 1)),
   alerted_at              INTEGER,
   triage_state            TEXT    NOT NULL DEFAULT 'none' CHECK (triage_state IN ('none', 'queued', 'done', 'failed')),
   triage_request_id       TEXT,
@@ -663,8 +658,7 @@ CREATE INDEX incidents_triage_run ON incidents (triage_run_id) WHERE triage_run_
 -- from 1 and never reused, so the newest is the one whose seq is the incident's
 -- occurrence_count; started_at is the wall clock's and orders nothing. An
 -- occurrence is open while ended_at is NULL; detail_json is what the reading that
--- started it saw, a JSON object of strings. is_baseline marks one whose pair was
--- first seen in its signal's baseline window: it raises no alert.
+-- started it saw, a JSON object of strings.
 CREATE TABLE incident_occurrences (
   id          TEXT    PRIMARY KEY,
   incident_id TEXT    NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
@@ -673,7 +667,6 @@ CREATE TABLE incident_occurrences (
   ended_at    INTEGER CHECK (ended_at >= started_at),
   end_reason  TEXT    CHECK (end_reason IN ('resolved', 'stopped', 'stale')),
   detail_json TEXT    NOT NULL DEFAULT '{}' CHECK (json_valid(detail_json)),
-  is_baseline INTEGER NOT NULL DEFAULT 0 CHECK (is_baseline IN (0, 1)),
   UNIQUE (incident_id, seq),
   CHECK ((ended_at IS NULL) = (end_reason IS NULL))
 ) STRICT, WITHOUT ROWID;

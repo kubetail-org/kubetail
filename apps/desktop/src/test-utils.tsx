@@ -223,7 +223,6 @@ export function incidentRecord(over: Partial<Incident> = {}): Incident {
     lastStartedAt: '2026-11-01T00:00:00Z',
     lastSeenAt: null,
     lastEndReason: null,
-    baseline: false,
     triage: { state: 'None', verdict: null, error: null, report: null, providerID: null, modelID: null, effort: null },
     ...over,
   };

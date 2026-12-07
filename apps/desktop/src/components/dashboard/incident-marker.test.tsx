@@ -38,7 +38,6 @@ describe('IncidentMarker', () => {
     const user = userEvent.setup();
     render(<IncidentMarker incidents={[incidentRecord({ id: 'i7' })]} />);
     expect(marker()).toHaveAccessibleName('Open incident: Crash loop');
-    expect(marker()).not.toHaveAttribute('data-baseline');
     expect(icon()).toHaveClass('text-red-600');
     await user.click(marker());
     expect(openDialog).toHaveBeenCalledWith('incidents', 'i7');
@@ -60,24 +59,17 @@ describe('IncidentMarker', () => {
     expect(await screen.findByText('Open incident: Crash loop', { selector: ':not(button)' })).toBeInTheDocument();
   });
 
-  it('draws a baseline incident in grey and says it was found when monitoring started', () => {
-    render(<IncidentMarker incidents={[incidentRecord({ baseline: true })]} />);
-    expect(marker()).toHaveAccessibleName('Open incident: Crash loop, found when monitoring started');
-    expect(marker()).toHaveAttribute('data-baseline', 'true');
-    expect(icon()).toHaveClass('text-muted-foreground');
-  });
-
-  it('names every open incident, and opens the first that alerted over a baseline one', async () => {
+  it('names every open incident, and draws and opens the first', async () => {
     const user = userEvent.setup();
     render(
       <IncidentMarker
         incidents={[
-          incidentRecord({ id: 'b', baseline: true }),
           incidentRecord({ id: 'a', signalLabel: 'Replicas unavailable', severity: 'Warning' }),
+          incidentRecord({ id: 'b' }),
         ]}
       />,
     );
-    expect(marker()).toHaveAccessibleName('Open incidents: Crash loop, Replicas unavailable');
+    expect(marker()).toHaveAccessibleName('Open incidents: Replicas unavailable, Crash loop');
     expect(icon()).toHaveClass('text-amber-600');
     await user.click(marker());
     expect(openDialog).toHaveBeenCalledWith('incidents', 'a');
