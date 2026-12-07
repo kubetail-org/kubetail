@@ -41,11 +41,6 @@ type Sandboxer interface {
 	Never(home string) []string
 }
 
-// TempDir makes one run's TMPDIR, the one folder the login shell writes, and
-// the cleanup that removes it once the shell has exited. It answers ctx's
-// error once ctx ends, even while the folder is still being made.
-type TempDir func(ctx context.Context) (dir string, cleanup func(), err error)
-
 // errNoScratch is a TMPDIR that could not be made.
 var errNoScratch = errors.New("no scratch folder")
 
@@ -58,10 +53,10 @@ var (
 
 // Confined is the Start of a login shell whose answer leaves the sandbox: the
 // shell run in sb with the denied-always list, read at each call, and
-// Kubetail's directories shut to it, its TMPDIR made by tmp. A home it cannot
+// Kubetail's directories shut to it, its TMPDIR made under tmpDir. A home it cannot
 // resolve, or a denied-always list it cannot build before ctx ends, answers no
 // Start: either would leave the home's own denials out.
-func Confined(ctx context.Context, sb Sandboxer, kubetailDirs []string, tmp TempDir) (Start, error) {
+func Confined(ctx context.Context, sb Sandboxer, kubetailDirs []string, tmpDir string) (Start, error) {
 	home, err := os.UserHomeDir()
 	if err != nil || !filepath.IsAbs(home) {
 		return nil, errNoHome
@@ -70,21 +65,21 @@ func Confined(ctx context.Context, sb Sandboxer, kubetailDirs []string, tmp Temp
 	if err != nil {
 		return nil, errShellTimeout
 	}
-	return In(sb, deny, kubetailDirs, tmp), nil
+	return In(sb, deny, kubetailDirs, tmpDir), nil
 }
 
 // In is the Start that runs the login shell through sb: it reads everything but
-// deny and Kubetail's directories, writes nothing but the TMPDIR tmp makes for the
-// run, and reaches no network. A nil sb is no sandbox, and the shell runs as a
+// deny and Kubetail's directories, writes nothing but the run's TMPDIR, made
+// under tmpDir, and reaches no network. A nil sb is no sandbox, and the shell runs as a
 // plain command. deny is the run's denied-always list: a read whose answer
 // leaves the sandbox passes the sandbox's Never list, through Confined; the
 // snapshot's reaches only commands that read the home anyway, so it passes none.
-func In(sb Commander, deny, kubetailDirs []string, tmp TempDir) Start {
+func In(sb Commander, deny, kubetailDirs []string, tmpDir string) Start {
 	if sb == nil {
 		return plainStart
 	}
 	return func(ctx context.Context, name string, args, env []string) (*exec.Cmd, func(), error) {
-		scratch, cleanup, err := tmp(ctx)
+		scratch, cleanup, err := newTempDir(ctx, tmpDir)
 		if err != nil {
 			return nil, nil, fmt.Errorf("%w: %w", errNoScratch, err)
 		}

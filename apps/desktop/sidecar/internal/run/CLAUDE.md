@@ -35,7 +35,7 @@ and surfaces as `sandboxPathFaultGet`.
 ## Run folders (`rundir`)
 
 **One lock and one sweep** cover `tools/bash`'s run folders and the login shell's TMPDIR
-(`bash.TempDir`): `heldLocks` is held here alone.
+(`loginshell`'s `newTempDir`): `heldLocks` is held here alone.
 
 ## The session (`session`)
 

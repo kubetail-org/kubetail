@@ -31,7 +31,7 @@ own files and the network in reach, every launch.
 - **A refused start fails closed.** The resolution and the snapshot fail as on any other
   `Fault` (`sandbox refused`, `no scratch`, or `timeout` for a start cut short), and the shell
   never runs unconfined on a machine whose sandbox answered the probe.
-- **The `TMPDIR` is a sandboxed run's** (`bash.TempDir`): a folder under `<cache>/tmp/` taken
+- **The `TMPDIR` is a sandboxed run's** (`loginshell`'s `newTempDir`): a folder under `<cache>/tmp/` taken
   under the sidecar's lock, so the sweep that removes a gone sidecar's runs removes it too and
   never takes a live one's.
 

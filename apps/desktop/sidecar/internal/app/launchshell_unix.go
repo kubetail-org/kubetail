@@ -26,7 +26,6 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/catalog"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/safe"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/loginshell"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools/bash"
 )
 
 // resolveFunc is loginshell.Resolve's signature.
@@ -56,12 +55,12 @@ func launchShellWith(ctx context.Context, sb sandboxer, kubetailDirs []string, t
 	ctx, cancel := context.WithTimeout(ctx, loginshell.DefaultTimeout)
 	defer cancel()
 
-	start := loginshell.In(nil, nil, nil, nil)
+	start := loginshell.In(nil, nil, nil, "")
 	if sb == nil {
 		slog.Warn("login shell runs unconfined: this machine has no sandbox")
 	} else {
 		var err error
-		start, err = loginshell.Confined(ctx, sb, kubetailDirs, bash.TempDir(tmpDir))
+		start, err = loginshell.Confined(ctx, sb, kubetailDirs, tmpDir)
 		if err != nil {
 			slog.Warn("login shell not read", "reason", err.Error())
 			return launch{fault: err.Error()}

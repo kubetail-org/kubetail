@@ -25,6 +25,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -36,19 +37,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// tempDirIn makes each run's TMPDIR under root, removed by its cleanup.
-func tempDirIn(root string) TempDir {
-	return func(context.Context) (string, func(), error) {
-		dir, err := os.MkdirTemp(root, "1-*")
-		return dir, func() { _ = os.RemoveAll(dir) }, err
-	}
-}
-
 // With no sandbox the shell is a plain command in the home, with the
 // environment as given and never nil, and Launch leaves the command's
 // environment and directory as start set them.
 func TestWithoutASandboxTheShellRunsAsBefore(t *testing.T) {
-	start := In(nil, nil, nil, nil)
+	start := In(nil, nil, nil, "")
 	home, err := os.UserHomeDir()
 	require.NoError(t, err)
 
@@ -95,16 +88,18 @@ func resolvedDir(t *testing.T, dir string) string {
 }
 
 // fakeCommander records each Run it is handed and builds it unconfined, or
-// answers err, or waits for ctx to end and answers its error.
+// answers err, or, with cancel set, calls it, waits for ctx to end and answers
+// its error: a deadline that passes while the sandbox builds the run.
 type fakeCommander struct {
-	err     error
-	waitCtx bool
-	runs    []sandbox.Run
+	err    error
+	cancel context.CancelFunc
+	runs   []sandbox.Run
 }
 
 func (f *fakeCommander) Command(ctx context.Context, r sandbox.Run) (*exec.Cmd, error) {
 	f.runs = append(f.runs, r)
-	if f.waitCtx {
+	if f.cancel != nil {
+		f.cancel()
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
@@ -143,7 +138,7 @@ func TestConfinedShutsTheNeverList(t *testing.T) {
 
 	sb := &neverCommander{err: errors.New("refused"), never: []string{"/never"}}
 	kubetailDirs := []string{t.TempDir()}
-	start, err := Confined(t.Context(), sb, kubetailDirs, tempDirIn(t.TempDir()))
+	start, err := Confined(t.Context(), sb, kubetailDirs, t.TempDir())
 	require.NoError(t, err)
 
 	_, _, err = start(t.Context(), "/bin/sh", nil, nil)
@@ -168,7 +163,7 @@ func TestConfinedGivesUpOnAStalledDenyList(t *testing.T) {
 	}
 	answered := make(chan answer, 1)
 	go func() {
-		start, err := Confined(ctx, sb, nil, tempDirIn(t.TempDir()))
+		start, err := Confined(ctx, sb, nil, t.TempDir())
 		answered <- answer{start, err}
 	}()
 	// The deadline passes while Never is stalled, which it stays until cleanup.
@@ -188,7 +183,7 @@ func TestConfinedNeedsAHome(t *testing.T) {
 			t.Setenv("HOME", home)
 			sb := &neverCommander{}
 
-			start, err := Confined(t.Context(), sb, nil, tempDirIn(t.TempDir()))
+			start, err := Confined(t.Context(), sb, nil, t.TempDir())
 			require.Nil(t, start)
 			require.ErrorIs(t, err, errNoHome)
 			assert.Empty(t, sb.runs)
@@ -211,7 +206,7 @@ func launchMarker(t *testing.T, ctx context.Context, start Start) (*Fault, bool)
 
 // A policy the sandbox refuses fails the run: the shell never starts.
 func TestAPolicyTheSandboxRefusesIsAFault(t *testing.T) {
-	start := In(&fakeCommander{err: errors.New("refused")}, nil, nil, tempDirIn(t.TempDir()))
+	start := In(&fakeCommander{err: errors.New("refused")}, nil, nil, t.TempDir())
 
 	f, ran := launchMarker(t, t.Context(), start)
 
@@ -224,7 +219,9 @@ func TestAPolicyTheSandboxRefusesIsAFault(t *testing.T) {
 // A TMPDIR that cannot be made fails the run before the sandbox is asked.
 func TestAScratchThatCannotBeMadeIsAFault(t *testing.T) {
 	sb := &fakeCommander{}
-	start := In(sb, nil, nil, tempDirIn(filepath.Join(t.TempDir(), "gone")))
+	file := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
+	start := In(sb, nil, nil, filepath.Join(file, "tmp"))
 
 	f, ran := launchMarker(t, t.Context(), start)
 
@@ -237,15 +234,16 @@ func TestAScratchThatCannotBeMadeIsAFault(t *testing.T) {
 // A sandbox that answers the context's error once it has ended is a shell
 // that ran out of time, not a refused policy.
 func TestAStartCutShortIsATimeout(t *testing.T) {
-	start := In(&fakeCommander{waitCtx: true}, nil, nil, tempDirIn(t.TempDir()))
 	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
+	sb := &fakeCommander{cancel: cancel}
+	start := In(sb, nil, nil, t.TempDir())
 
 	f, ran := launchMarker(t, ctx, start)
 
 	require.NotNil(t, f)
 	assert.Equal(t, reasonTimeout, f.Reason)
 	assert.False(t, ran)
+	assert.Len(t, sb.runs, 1, "the context ended in the sandbox, past the TMPDIR")
 }
 
 // With no home to start in, the shell starts at the root. Serial: it unsets
@@ -253,7 +251,7 @@ func TestAStartCutShortIsATimeout(t *testing.T) {
 func TestAShellWithNoHomeStartsAtTheRoot(t *testing.T) {
 	t.Setenv("HOME", "")
 	sb := &fakeCommander{}
-	start := In(sb, nil, nil, tempDirIn(t.TempDir()))
+	start := In(sb, nil, nil, t.TempDir())
 
 	_, cleanup, err := start(t.Context(), "/bin/sh", nil, nil)
 	require.NoError(t, err)
@@ -326,7 +324,7 @@ func (f fixture) profile(t *testing.T, script string) {
 
 // start is In over sb with deny and the fixture's directories.
 func (f fixture) start(sb Commander, deny []string) Start {
-	return In(sb, deny, f.kubetail, tempDirIn(f.tmpDir))
+	return In(sb, deny, f.kubetail, f.tmpDir)
 }
 
 // resolvedPath is the PATH the login shell resolves through start.
@@ -468,6 +466,8 @@ func TestTheLoginShellWritesItsScratch(t *testing.T) {
 	t.Run("TestTheLoginShellsScratchIsGone", func(t *testing.T) {
 		entries, err := os.ReadDir(f.tmpDir)
 		require.NoError(t, err)
+		// The sidecar's lock stays for the life of the process.
+		entries = slices.DeleteFunc(entries, func(e os.DirEntry) bool { return !e.IsDir() })
 		assert.Empty(t, entries)
 	})
 }

@@ -17,52 +17,10 @@
 package bash
 
 import (
-	"context"
 	"fmt"
 	"os"
-	"strconv"
 	"syscall"
-
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/loginshell"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/rundir"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 )
-
-// TempDir makes a login shell's TMPDIR as a sandboxed run's is made: a <pid>-*
-// folder under tmpDir, taken under the sidecar's lock so a sweep never removes
-// it mid-run, seeded, and removed by the cleanup it answers. Both are owned as
-// a run's folders are (rundir.MakeOwned, rundir.RemoveOwned).
-func TempDir(tmpDir string) loginshell.TempDir {
-	return func(ctx context.Context) (string, func(), error) {
-		dir, err := rundir.MakeOwned(ctx, func() (string, error) { return makeTempDir(ctx, tmpDir) }, rundir.RemoveUnder, tempDirNotRemoved)
-		if err != nil {
-			return "", nil, err
-		}
-		return dir, func() { removeTempDir(dir) }, nil
-	}
-}
-
-func makeTempDir(ctx context.Context, tmpDir string) (string, error) {
-	pid := os.Getpid()
-	if err := os.MkdirAll(tmpDir, 0o700); err != nil {
-		return "", err
-	}
-	if err := rundir.HoldLock(ctx, tmpDir, pid); err != nil {
-		return "", err
-	}
-	dir, err := os.MkdirTemp(tmpDir, strconv.Itoa(pid)+"-*")
-	if err != nil {
-		return "", err
-	}
-	sandbox.SeedTmpDir(dir)
-	return dir, nil
-}
-
-const tempDirNotRemoved = "could not remove the login shell's TMPDIR; the next start sweeps it"
-
-func removeTempDir(dir string) {
-	rundir.RemoveOwned(func() error { return rundir.RemoveUnder(dir) }, tempDirNotRemoved)
-}
 
 // checkPrivate refuses dir unless it is a directory, not a link, that this user
 // owns and no one else can write. Without XDG_RUNTIME_DIR the runtime directory
