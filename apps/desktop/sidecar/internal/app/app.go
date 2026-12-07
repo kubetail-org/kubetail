@@ -143,6 +143,9 @@ type Config struct {
 	// launchPath is a test's stand-in for the PATH the login shell answers,
 	// used while RunLoginShell is false.
 	launchPath []string
+	// launchShell is a test's stand-in for the launch's run of the login
+	// shell, used while RunLoginShell is true; nil for launchLoginShell.
+	launchShell func(ctx context.Context, sb sandboxer, kubetailDirs []string, tmpDir string) launch
 	// callDeadline is a test's stand-in for what starts a Bash call's
 	// deadline, so the test fires the timeout; nil for time.After.
 	callDeadline func(d time.Duration) <-chan time.Time

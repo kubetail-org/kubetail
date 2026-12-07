@@ -39,13 +39,12 @@ func TestSetShellEnvIsANoOpOffDarwin(t *testing.T) {
 // On Linux with no sandbox nothing reads the launch's PATH, so the login shell
 // is not run.
 func TestLinuxSkipsTheResolutionWithNoSandbox(t *testing.T) {
-	// It swaps the package's resolveShell, so this test stays serial.
-	resolve := resolveShell
-	t.Cleanup(func() { resolveShell = resolve })
-	resolveShell = func(context.Context, loginshell.Start, []string) (loginshell.Result, *loginshell.Fault) {
-		t.Fatal("the login shell ran")
+	t.Parallel()
+
+	resolve := func(context.Context, loginshell.Start, []string) (loginshell.Result, *loginshell.Fault) {
+		t.Error("the login shell ran")
 		return loginshell.Result{}, nil
 	}
 
-	require.Equal(t, launch{}, launchShell(t.Context(), nil, []string{t.TempDir()}, t.TempDir()))
+	require.Equal(t, launch{}, launchShell(t.Context(), nil, []string{t.TempDir()}, t.TempDir(), resolve))
 }

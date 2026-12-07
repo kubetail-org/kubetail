@@ -31,24 +31,20 @@ import (
 // resolveFunc is loginshell.Resolve's signature.
 type resolveFunc func(context.Context, loginshell.Start, []string) (loginshell.Result, *loginshell.Fault)
 
-// resolveShell is loginshell.Resolve, which a test replaces.
-var resolveShell resolveFunc = loginshell.Resolve
-
-// launchShell runs the account's login shell once, in sb: its environment is
-// set where the platform needs it, its PATH is what the sandbox's is resolved
-// from, and the provider keys are read from it, since a GUI launch inherits
-// none a startup file exports. Its output leaves the sandbox, so it runs
-// through loginshell.Confined, and a Start refused is the launch's fault. sb is nil for
-// no sandbox, where the shell runs unconfined, or not at all where nothing
-// reads its answer (skipResolution). The deny list and the shell share the
-// shell's timeout.
-func launchShell(ctx context.Context, sb sandboxer, kubetailDirs []string, tmpDir string) launch {
-	return launchShellWith(ctx, sb, kubetailDirs, tmpDir, resolveShell)
+// launchLoginShell is launchShell through the account's login shell.
+func launchLoginShell(ctx context.Context, sb sandboxer, kubetailDirs []string, tmpDir string) launch {
+	return launchShell(ctx, sb, kubetailDirs, tmpDir, loginshell.Resolve)
 }
 
-// launchShellWith is launchShell resolving through resolve, which a test
-// gives so as not to look up the account's shell.
-func launchShellWith(ctx context.Context, sb sandboxer, kubetailDirs []string, tmpDir string, resolve resolveFunc) launch {
+// launchShell runs the account's login shell once, through resolve, in sb:
+// its environment is set where the platform needs it, its PATH is what the
+// sandbox's is resolved from, and the provider keys are read from it, since a
+// GUI launch inherits none a startup file exports. Its output leaves the
+// sandbox, so it runs through loginshell.Confined, and a Start refused is the
+// launch's fault. sb is nil for no sandbox, where the shell runs unconfined,
+// or not at all where nothing reads its answer (skipResolution). The deny
+// list and the shell share the shell's timeout.
+func launchShell(ctx context.Context, sb sandboxer, kubetailDirs []string, tmpDir string, resolve resolveFunc) launch {
 	if skipResolution(sb) {
 		return launch{}
 	}

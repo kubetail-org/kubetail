@@ -166,6 +166,10 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 	// the catalog alone.
 	login := launch{path: cfg.launchPath}
 	if cfg.RunLoginShell {
+		launchShell := cfg.launchShell
+		if launchShell == nil { // coverage:ignore only main runs the real login shell, and no test spawns it
+			launchShell = launchLoginShell
+		}
 		login = launchShell(ctx, boxer, p.Bash.DeniedDirs, p.Bash.TmpDir)
 		cfg.LLMKeys = withShellKeys(cfg.LLMKeys, login.keys)
 	}

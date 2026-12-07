@@ -161,8 +161,8 @@ func TestAppTakesTheSnapshotOnlyWhenAsked(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, a.Close()) })
 	assert.False(t, slices.ContainsFunc(a.rt.parts, func(p lifecycle.Part) bool { return p.Name == "shell snapshot" }))
 
-	stubLaunch(t, loginshell.Result{}, &loginshell.Fault{Reason: "no shell", ExitCode: -1})
-	a, err = New(t.Context(), withDirs(t, Config{RunLoginShell: true}))
+	resolve, _ := stubResolve(loginshell.Result{}, &loginshell.Fault{Reason: "no shell", ExitCode: -1})
+	a, err = New(t.Context(), withDirs(t, Config{RunLoginShell: true, launchShell: launchThrough(resolve)}))
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, a.Close()) })
 	assert.Equal(t, len(a.rt.parts)-1, partIndex(t, a, "shell snapshot"))
@@ -395,8 +395,8 @@ func TestTheLaunchRunsTheShellOnce(t *testing.T) {
 	assert.False(t, slices.ContainsFunc(a.rt.parts, func(p lifecycle.Part) bool { return p.Name == "shell PATH" }))
 
 	data := t.TempDir()
-	runs := stubLaunch(t, loginshell.Result{Path: []string{"/usr/bin", "bin"}}, nil)
-	a, err = New(t.Context(), withDirs(t, Config{Folders: Folders{Data: data}, RunLoginShell: true}))
+	resolve, runs := stubResolve(loginshell.Result{Path: []string{"/usr/bin", "bin"}}, nil)
+	a, err = New(t.Context(), withDirs(t, Config{Folders: Folders{Data: data}, RunLoginShell: true, launchShell: launchThrough(resolve)}))
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, a.Close()) })
 	assert.Equal(t, partIndex(t, a, "shell snapshot")-1, partIndex(t, a, "shell PATH"))
@@ -423,8 +423,8 @@ func TestAnEmptyShellPathKeepsTheLastRow(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, db.Close())
 
-	stubLaunch(t, loginshell.Result{}, &loginshell.Fault{Reason: "bad output"})
-	a, err := New(t.Context(), withDirs(t, Config{Folders: Folders{Data: data}, RunLoginShell: true}))
+	resolve, _ := stubResolve(loginshell.Result{}, &loginshell.Fault{Reason: "bad output"})
+	a, err := New(t.Context(), withDirs(t, Config{Folders: Folders{Data: data}, RunLoginShell: true, launchShell: launchThrough(resolve)}))
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, a.Close()) })
 	startApp(t, a)
@@ -455,9 +455,9 @@ func countProbes(t *testing.T) (count *atomic.Int32, probed **sandbox.Sandbox) {
 func TestTheSandboxIsProbedOnce(t *testing.T) {
 	// countProbes swaps the package's probeSandbox, so this test stays serial.
 	probes, probed := countProbes(t)
-	launches := stubLaunch(t, loginshell.Result{Path: []string{"/usr/bin"}}, nil)
+	resolve, launches := stubResolve(loginshell.Result{Path: []string{"/usr/bin"}}, nil)
 
-	a, err := New(t.Context(), withDirs(t, Config{RunLoginShell: true}))
+	a, err := New(t.Context(), withDirs(t, Config{RunLoginShell: true, launchShell: launchThrough(resolve)}))
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, a.Close()) })
 
@@ -547,12 +547,13 @@ func TestSettingsShutKubetailsDirectoriesToTheRefresh(t *testing.T) {
 // A context that ends during startup stops New before the login shell runs,
 // so a probe a quit cut short never stands for no sandbox.
 func TestNewStopsWhenItsContextEnds(t *testing.T) {
-	// stubLaunch swaps the package's resolveShell, so this test stays serial.
-	launches := stubLaunch(t, loginshell.Result{Path: []string{"/usr/bin"}}, nil)
+	t.Parallel()
+
+	resolve, launches := stubResolve(loginshell.Result{Path: []string{"/usr/bin"}}, nil)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	a, err := New(ctx, withDirs(t, Config{RunLoginShell: true}))
+	a, err := New(ctx, withDirs(t, Config{RunLoginShell: true, launchShell: launchThrough(resolve)}))
 
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Nil(t, a)
@@ -562,13 +563,11 @@ func TestNewStopsWhenItsContextEnds(t *testing.T) {
 // New asks the login shell for every provider key and lists the providers it
 // sets; a key the launch environment set wins.
 func TestNewTakesTheProviderKeysTheShellSets(t *testing.T) {
-	// It swaps the package's resolveShell, so this test stays serial.
+	// The keys reach the process-wide redactor, so this test stays serial.
 	requireSandbox(t)
 	t.Cleanup(safe.ResetSecrets)
 	var asked []string
-	resolve := resolveShell
-	t.Cleanup(func() { resolveShell = resolve })
-	resolveShell = func(_ context.Context, _ loginshell.Start, keyVars []string) (loginshell.Result, *loginshell.Fault) {
+	resolve := func(_ context.Context, _ loginshell.Start, keyVars []string) (loginshell.Result, *loginshell.Fault) {
 		asked = keyVars
 		return loginshell.Result{Keys: map[string]string{
 			"ANTHROPIC_API_KEY": "sk-ant-shell-0123456789",
@@ -578,6 +577,7 @@ func TestNewTakesTheProviderKeysTheShellSets(t *testing.T) {
 
 	a, err := New(t.Context(), withDirs(t, Config{
 		RunLoginShell: true,
+		launchShell:   launchThrough(resolve),
 		LLMKeys:       map[string]string{"openai": "sk-openai-launch-0123456789"},
 	}))
 	require.NoError(t, err)
