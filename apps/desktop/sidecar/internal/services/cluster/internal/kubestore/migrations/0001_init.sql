@@ -275,11 +275,11 @@ CREATE INDEX selectors_ns ON selectors(namespace);
 
 CREATE TABLE selector_terms (
     object_uid  TEXT NOT NULL,
-    term        INTEGER NOT NULL,
+    position    INTEGER NOT NULL,
     key         TEXT NOT NULL,
     operator    TEXT NOT NULL,
     values_json TEXT NOT NULL,
-    PRIMARY KEY (object_uid, term)
+    PRIMARY KEY (object_uid, position)
 ) STRICT, WITHOUT ROWID;
 
 -- conditions: each object's current status.conditions, of any kind, written with the object

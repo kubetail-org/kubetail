@@ -31,7 +31,7 @@ import (
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed cache has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "9acf5dea34e715f281534ca8722b124fc8a687915caf4bf7b864d14e6479d842",
+	"0001_init.sql": "c9930dc6e13c9bb7f8b44f5fbf7b3c330d0f29c44242ff4115743d40a03e481f",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {

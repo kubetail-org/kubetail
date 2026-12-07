@@ -139,7 +139,7 @@ func selectorTerms(t *testing.T, s *Store, uid string) []string {
 	rows, err := db(t, s).QueryContext(context.Background(), `
 		SELECT s.namespace || ':' || t.key || ' ' || t.operator || ' ' || t.values_json
 		FROM selectors s JOIN selector_terms t ON t.object_uid = s.object_uid
-		WHERE s.object_uid = ? ORDER BY t.term`, uid)
+		WHERE s.object_uid = ? ORDER BY t.position`, uid)
 	require.NoError(t, err)
 	defer rows.Close()
 	terms := []string{}

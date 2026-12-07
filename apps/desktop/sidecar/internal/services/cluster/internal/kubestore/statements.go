@@ -481,9 +481,9 @@ var statements = []sqlstmt.Statement{
 	stmtDeleteSelectorTermsOfObject:  sqlstmt.OnWriter(`DELETE FROM selector_terms WHERE object_uid=?`),
 	stmtDeleteSelectorTermsOfObjects: sqlstmt.OnWriter(`DELETE FROM selector_terms WHERE object_uid IN (SELECT value FROM json_each(?))`),
 	stmtInsertSelector:               sqlstmt.OnWriter(`INSERT INTO selectors (object_uid, namespace) VALUES (?, ?)`),
-	// A term's number is its index in the bound array; values_json comes out as the array's JSON text.
+	// A term's position is its index in the bound array; values_json comes out as the array's JSON text.
 	stmtInsertSelectorTerms: sqlstmt.OnWriter(`
-		INSERT INTO selector_terms (object_uid, term, key, operator, values_json)
+		INSERT INTO selector_terms (object_uid, position, key, operator, values_json)
 		WITH t(i, v) AS MATERIALIZED (SELECT key, value FROM json_each(?2))
 		SELECT ?1, i, v ->> 'key', v ->> 'operator', v ->> 'values_json' FROM t`),
 
