@@ -18,6 +18,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -108,7 +109,9 @@ func (f fakeData) ReadOwn(ctx context.Context, _ cluster.ClusterID, _ cluster.Cl
 func watching() cluster.ClusterCacheHealth {
 	return cluster.ClusterCacheHealth{
 		Status: cluster.ConditionTrue, Reason: "Watching",
-		WatchingKindRefs: []cluster.KindRef{kindDaemonSet, kindDeployment, kindReplicaSet, kindStatefulSet, kindNode, kindPod},
+		WatchingKindRefs: []cluster.KindRef{
+			kindAPIService, kindDaemonSet, kindDeployment, kindReplicaSet, kindStatefulSet, kindJob, kindNode, kindPod, kindPV, kindPVC,
+		},
 	}
 }
 
@@ -127,10 +130,16 @@ func newFake(t testing.TB, objects ...map[string]any) *fakeService {
 	return &fakeService{clusters: []*cluster.Cluster{enabledCluster()}, health: watching(), store: store}
 }
 
-// readingOf is one reading of c1 through the integration.
+// readingOf is one reading of c1 through the integration, now.
 func readingOf(t *testing.T, f *fakeService) monitor.Reading {
 	t.Helper()
-	r, err := (&integration{db: appdbtest.Open(t), svc: f}).Read(t.Context(), monitor.Target{Key: "c1", Label: "prod"})
+	return readingAt(t, f, time.Now())
+}
+
+// readingAt is one reading of c1 through the integration, its clock reading now.
+func readingAt(t *testing.T, f *fakeService, now time.Time) monitor.Reading {
+	t.Helper()
+	r, err := (&integration{db: appdbtest.Open(t), svc: f, now: func() time.Time { return now }}).Read(t.Context(), monitor.Target{Key: "c1", Label: "prod"})
 	require.NoError(t, err)
 	return r
 }
@@ -232,5 +241,46 @@ func node(name, status, reason, message string) map[string]any {
 	return map[string]any{
 		"apiVersion": "v1", "kind": "Node", "metadata": map[string]any{"uid": "node-" + name, "name": name},
 		"status": map[string]any{"conditions": []any{cond}},
+	}
+}
+
+// failedPod is a Pod in phase Failed whose one container, run once, exited with
+// reason and exit code 1.
+func failedPod(uid, name string, owner map[string]any, reason string) map[string]any {
+	return map[string]any{
+		"apiVersion": "v1", "kind": "Pod", "metadata": meta(uid, name, owner),
+		"spec": map[string]any{"nodeName": "node-1", "restartPolicy": "Never", "containers": []any{map[string]any{"name": "task", "image": "task:1"}}},
+		"status": map[string]any{"phase": "Failed", "containerStatuses": []any{map[string]any{
+			"name": "task", "image": "task:1", "ready": false,
+			"state": map[string]any{"terminated": map[string]any{"reason": reason, "exitCode": int64(1)}},
+		}}},
+	}
+}
+
+// failedJob is a Job whose Failed condition holds.
+func failedJob(uid, name string, owner map[string]any) map[string]any {
+	return map[string]any{
+		"apiVersion": "batch/v1", "kind": "Job", "metadata": meta(uid, name, owner),
+		"status": map[string]any{"conditions": []any{map[string]any{"type": "Failed", "status": "True", "reason": "BackoffLimitExceeded"}}},
+	}
+}
+
+// lostClaim is a PersistentVolumeClaim in default whose volume is gone.
+func lostClaim(name string) map[string]any {
+	return map[string]any{
+		"apiVersion": "v1", "kind": "PersistentVolumeClaim", "metadata": meta("pvc-"+name, name, nil),
+		"status": map[string]any{"phase": "Lost"},
+	}
+}
+
+// failedReplicaSet is a ReplicaSet wanting replicas and holding ready of them,
+// whose ReplicaFailure condition holds.
+func failedReplicaSet(uid, name string, owner map[string]any, replicas, ready int64) map[string]any {
+	return map[string]any{
+		"apiVersion": "apps/v1", "kind": "ReplicaSet", "metadata": meta(uid, name, owner),
+		"spec": map[string]any{"replicas": replicas},
+		"status": map[string]any{"readyReplicas": ready, "conditions": []any{map[string]any{
+			"type": "ReplicaFailure", "status": "True", "reason": "FailedCreate", "message": "exceeded quota",
+		}}},
 	}
 }

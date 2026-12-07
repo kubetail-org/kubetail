@@ -17,8 +17,10 @@ package kubesignals
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -51,27 +53,35 @@ func withoutPods() cluster.ClusterCacheHealth {
 // A signal is judged only while every kind it requires watches. With the Pods
 // kind paused, stale or failing, the three pod signals and the two workload
 // signals read unknown with the kind's code, and node_not_ready is still judged.
+// The failing signal leaves out Pods that are paused, refused or listed by no
+// discovery, and is judged over its other kinds; Pods catching up leave it
+// unknown too.
 func TestASignalIsJudgedOnlyWhileItsKindsWatch(t *testing.T) {
 	for name, c := range map[string]struct {
-		pods   cluster.UnhealthyKindRef
-		paused bool
-		want   monitor.ReadErrorCode
+		pods       cluster.UnhealthyKindRef
+		paused     bool
+		unanswered bool
+		want       monitor.ReadErrorCode
+		failing    bool // whether the failing signal reads unknown too
 	}{
 		"paused":        {paused: true, want: monitor.CodeDisabled},
-		"stale":         {pods: cluster.UnhealthyKindRef{Reason: "Stale"}, want: monitor.CodeUnavailable},
-		"sync failed":   {pods: cluster.UnhealthyKindRef{Reason: "SyncFailed"}, want: monitor.CodeUnavailable},
+		"stale":         {pods: cluster.UnhealthyKindRef{Reason: "Stale"}, want: monitor.CodeUnavailable, failing: true},
+		"sync failed":   {pods: cluster.UnhealthyKindRef{Reason: "SyncFailed"}, want: monitor.CodeUnavailable, failing: true},
 		"forbidden":     {pods: cluster.UnhealthyKindRef{Reason: "SyncFailed", Failure: "Forbidden"}, want: monitor.CodePermissionDenied},
 		"unauthorized":  {pods: cluster.UnhealthyKindRef{Reason: "SyncFailed", Failure: "Unauthorized"}, want: monitor.CodeUnauthenticated},
-		"resyncing":     {pods: cluster.UnhealthyKindRef{Reason: "Resyncing"}, want: monitor.CodeNotReady},
-		"no connection": {pods: cluster.UnhealthyKindRef{Reason: "NoConnection"}, want: monitor.CodeUnavailable},
+		"resyncing":     {pods: cluster.UnhealthyKindRef{Reason: "Resyncing"}, want: monitor.CodeNotReady, failing: true},
+		"no connection": {pods: cluster.UnhealthyKindRef{Reason: "NoConnection"}, want: monitor.CodeUnavailable, failing: true},
+		"unanswered":    {unanswered: true, want: monitor.CodeNotReady, failing: true},
 		"in no list":    {want: monitor.CodeNotReady},
 	} {
 		t.Run(name, func(t *testing.T) {
-			f := newFake(t, node("worker-1", "False", "", ""), pod("uid-1", "solo", nil, "Running", crashing("app")))
+			f := newFake(t, node("worker-1", "False", "", ""), pod("uid-1", "solo", nil, "Running", crashing("app")), lostClaim("data-db-0"))
 			f.health = withoutPods()
 			switch {
 			case c.paused:
 				f.health.PausedKindRefs = []cluster.KindRef{kindPod}
+			case c.unanswered:
+				f.health.UnansweredKindRefs = []cluster.KindRef{kindPod}
 			case c.pods.Reason != "":
 				c.pods.KindRef = kindPod
 				f.health.UnhealthyKindRefs = []cluster.UnhealthyKindRef{c.pods}
@@ -79,7 +89,15 @@ func TestASignalIsJudgedOnlyWhileItsKindsWatch(t *testing.T) {
 
 			r := readingOf(t, f)
 
-			assert.Equal(t, unknownOf(c.want, append(podSignals, workloadSignals...)...), r.Unknown)
+			unknown := append(podSignals, workloadSignals...)
+			if c.failing {
+				unknown = append(unknown, SignalFailing)
+				assert.Empty(t, observed(r, SignalFailing))
+			} else {
+				assert.Equal(t, []string{"/PersistentVolumeClaim/default/data-db-0"}, slices.Collect(maps.Keys(observed(r, SignalFailing))),
+					"the failing signal is judged over its other kinds")
+			}
+			assert.Equal(t, unknownOf(c.want, unknown...), r.Unknown)
 			assert.Empty(t, observed(r, SignalCrashLoop))
 			assert.Contains(t, observed(r, SignalNodeNotReady), "/Node//worker-1", "the node signal is judged")
 		})
@@ -115,7 +133,7 @@ func TestAStatementThatFailsFailsTheReading(t *testing.T) {
 	f := newFake(t)
 	f.queryErr = errors.New("unreadable")
 
-	_, err := (&integration{svc: f}).Read(t.Context(), monitor.Target{Key: "c1"})
+	_, err := (&integration{svc: f, now: time.Now}).Read(t.Context(), monitor.Target{Key: "c1"})
 
 	require.ErrorIs(t, err, f.queryErr)
 	assert.ErrorContains(t, err, fmt.Sprintf("read %s", SignalCrashLoop))

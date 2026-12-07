@@ -42,6 +42,7 @@ const (
 	SignalNodeNotReady        = Name + ".node_not_ready"
 	SignalReplicasUnavailable = Name + ".replicas_unavailable"
 	SignalRolloutStalled      = Name + ".rollout_stalled"
+	SignalFailing             = Name + ".failing"
 )
 
 // resolveAfter is every signal's resolve-after window.
@@ -55,12 +56,17 @@ var Signals = []monitor.Signal{
 	{Name: SignalNodeNotReady, Label: "Node not ready", OpenAfter: 2 * time.Minute, ResolveAfter: resolveAfter, Severity: monitor.SeverityCritical},
 	{Name: SignalReplicasUnavailable, Label: "Replicas unavailable", OpenAfter: 5 * time.Minute, ResolveAfter: resolveAfter, Severity: monitor.SeverityWarning},
 	{Name: SignalRolloutStalled, Label: "Rollout stalled", OpenAfter: 15 * time.Minute, ResolveAfter: resolveAfter, Severity: monitor.SeverityWarning},
+	{Name: SignalFailing, Label: "Failing", OpenAfter: 2 * time.Minute, ResolveAfter: resolveAfter, Severity: monitor.SeverityWarning},
 }
+
+// finishedFor is how long the failing signal reports a finished failure, a
+// Failed Pod or Job, after the cache first saw it failing.
+const finishedFor = time.Hour
 
 // Register is the integration's registration, over the clusters in db and the
 // cluster service that reads their caches.
 func Register(db *appdb.DB, svc cluster.Service) monitor.Registration {
-	return monitor.Registration{Name: Name, Cadence: cadence, Signals: Signals, Integration: &integration{db: db, svc: svc}}
+	return monitor.Registration{Name: Name, Cadence: cadence, Signals: Signals, Integration: &integration{db: db, svc: svc, now: time.Now}}
 }
 
 // ClusterID is the cluster a target names: its key, for a Kubernetes target, and
@@ -78,6 +84,9 @@ func TargetKey(id apimeta.ClusterID) string { return string(id) }
 type integration struct {
 	db  *appdb.DB
 	svc cluster.Service
+	// now is the wall clock, the cache's: the failing signal measures a finished
+	// failure's hour on it.
+	now func() time.Time
 }
 
 // ListTargets lists every clusters row, reachable or not: a cluster disabled or
@@ -144,7 +153,7 @@ func (k *integration) Read(ctx context.Context, t monitor.Target) (monitor.Readi
 	var r monitor.Reading
 	err = k.svc.CachedData().ReadActive(ctx, id, "", maxRows, maxBytes, func(q cluster.CacheReading, active cluster.ActiveCluster) error {
 		var err error
-		r, err = read(q, active.Cache.Spec.ServerUID)
+		r, err = read(q, active.Cache.Spec.ServerUID, k.now())
 		return err
 	})
 	if errors.Is(err, cluster.ErrNoCache) || errors.Is(err, cluster.ErrSyncing) {

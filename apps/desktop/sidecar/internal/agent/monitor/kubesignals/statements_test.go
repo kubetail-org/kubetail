@@ -15,10 +15,12 @@
 package kubesignals
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -264,7 +266,11 @@ func TestALongOrControlNameIsCutToFit(t *testing.T) {
 func TestEachKindReadSearchesItsIndex(t *testing.T) {
 	f := newFake(t)
 	for _, st := range statements {
-		plan := strings.Join(f.store.Plan(t, strings.ReplaceAll(st.sql, "body(", "(")), "\n")
+		var args []any
+		if st.bind != nil {
+			args, _, _ = st.bind(watching(), time.Now())
+		}
+		plan := strings.Join(f.store.Plan(t, strings.ReplaceAll(st.sql, "body(", "("), args...), "\n")
 		for _, index := range indexesNamed(st.sql) {
 			assert.Regexp(t, `SEARCH \S+ USING (COVERING )?INDEX `+index+` \(api_version=\? AND kind=\?`, plan, st.signals[0])
 		}
@@ -323,13 +329,14 @@ var verdictsOf = map[string][]string{
 	SignalNodeNotReady:        {"failing"},
 	SignalReplicasUnavailable: {"failing", "pending"},
 	SignalRolloutStalled:      {"failing", "pending"},
+	SignalFailing:             {"failing"},
 }
 
 // Every object a signal reports holds one of its verdicts. Beside an object each
 // signal reports are objects its own predicate matches under another verdict: a
 // crash-looping and an image-pulling Pod being deleted, and a paused Deployment
 // short of replicas and one rolling. A Pending Pod whose init container failed is
-// judged failing, and still reports as pending.
+// judged failing, and still reports as pending. A Lost claim is failing.
 func TestASignalReportsAnObjectOnlyUnderItsVerdicts(t *testing.T) {
 	rolling := map[string]any{"apiVersion": "apps/v1", "kind": "StatefulSet", "metadata": meta("sts-db", "db", nil),
 		"spec":   map[string]any{"replicas": int64(3)},
@@ -349,6 +356,7 @@ func TestASignalReportsAnObjectOnlyUnderItsVerdicts(t *testing.T) {
 		initFailed,
 		paused(webDeployment(3, 2)[0], "dep-paused", "paused"),
 		pausedRolling,
+		lostClaim("data-db-0"),
 	)
 	f := newFake(t, objects...)
 
@@ -367,6 +375,7 @@ func TestASignalReportsAnObjectOnlyUnderItsVerdicts(t *testing.T) {
 		SignalNodeNotReady:        {"/Node//worker-1"},
 		SignalReplicasUnavailable: {webKey},
 		SignalRolloutStalled:      {"apps/StatefulSet/default/db"},
+		SignalFailing:             {"/PersistentVolumeClaim/default/data-db-0"},
 	}, reported)
 }
 
@@ -389,15 +398,19 @@ func TestACrashLoopingPodBeingDeletedHoldsNoCrashLoop(t *testing.T) {
 }
 
 // checkedVerdict is the stored verdict of the object o's signal checks: the Pod its
-// detail names for a Pod signal, else its subject.
+// detail names for a Pod signal, the object its detail names for the failing
+// signal, else its subject.
 func checkedVerdict(t *testing.T, f *fakeService, o monitor.Observation) string {
 	t.Helper()
-	kind, name := o.Subject.Attributes["kind"], o.Subject.Attributes["name"]
+	kind, namespace, name := o.Subject.Attributes["kind"], o.Subject.Attributes["namespace"], o.Subject.Attributes["name"]
 	if pod, ok := o.Detail["pod"]; ok {
 		kind, name = "Pod", pod
 	}
+	if o.Signal == SignalFailing {
+		kind, namespace, name = o.Detail["kind"], o.Detail["namespace"], o.Detail["name"]
+	}
 	rows := f.store.Query(t, `SELECT status_verdict FROM objects WHERE kind = ? AND namespace = ? AND name = ?`,
-		kind, o.Subject.Attributes["namespace"], name)
+		kind, namespace, name)
 	require.Len(t, rows, 1)
 	verdict, _ := rows[0][0].(string)
 	return verdict
@@ -419,4 +432,191 @@ func deleting(p map[string]any) map[string]any {
 	m["deletionTimestamp"] = "2026-12-07T10:00:30Z"
 	m["deletionGracePeriodSeconds"] = int64(30)
 	return p
+}
+
+// Each failure the failing signal covers is reported, on the object's top owner
+// or the object itself, the status label its reason, and each object reported
+// holds verdict failing.
+func TestTheFailingSignalReportsEachCoveredFailure(t *testing.T) {
+	evicted := failedPod("uid-evicted", "evicted", underWeb(), "")
+	evicted["status"] = map[string]any{"phase": "Failed", "reason": "Evicted"}
+	stalled := webDeployment(3, 3)[0]
+	stalled["metadata"] = meta("dep-stalled", "stalled", nil)
+	stalled["status"].(map[string]any)["conditions"] = []any{map[string]any{"type": "Progressing", "status": "False", "reason": "ProgressDeadlineExceeded"}}
+	for name, c := range map[string]struct {
+		objects []map[string]any
+		subject string
+		detail  map[string]string
+	}{
+		"a Pod that exited and is not restarted": {
+			[]map[string]any{failedPod("uid-1", "once", nil, "Error")},
+			"/Pod/default/once", map[string]string{"kind": "Pod", "namespace": "default", "name": "once", "reason": "Error", "objects": "1"},
+		},
+		"a Pod killed for its memory": {
+			[]map[string]any{failedPod("uid-1", "hungry", nil, "OOMKilled")},
+			"/Pod/default/hungry", map[string]string{"kind": "Pod", "namespace": "default", "name": "hungry", "reason": "OOMKilled", "objects": "1"},
+		},
+		"an evicted Pod, on its Deployment": {
+			append(webDeployment(3, 3), evicted),
+			webKey, map[string]string{"kind": "Pod", "namespace": "default", "name": "evicted", "reason": "Evicted", "objects": "1"},
+		},
+		"a Job that used up its retries": {
+			[]map[string]any{failedJob("job-1", "migrate", nil)},
+			"batch/Job/default/migrate", map[string]string{"kind": "Job", "namespace": "default", "name": "migrate", "reason": "Failed", "objects": "1"},
+		},
+		"a claim whose volume is gone": {
+			[]map[string]any{lostClaim("data-db-0")},
+			"/PersistentVolumeClaim/default/data-db-0", map[string]string{"kind": "PersistentVolumeClaim", "namespace": "default", "name": "data-db-0", "reason": "Lost", "objects": "1"},
+		},
+		"a ReplicaSet over its quota": {
+			[]map[string]any{failedReplicaSet("rs-1", "batch-5f", nil, 3, 0)},
+			"apps/ReplicaSet/default/batch-5f", map[string]string{"kind": "ReplicaSet", "namespace": "default", "name": "batch-5f", "reason": "Failed", "objects": "1"},
+		},
+		"a Deployment past its progress deadline with every replica ready": {
+			[]map[string]any{stalled},
+			"apps/Deployment/default/stalled", map[string]string{"kind": "Deployment", "namespace": "default", "name": "stalled", "reason": "Failed", "objects": "1"},
+		},
+		"a failed volume": {
+			[]map[string]any{{"apiVersion": "v1", "kind": "PersistentVolume", "metadata": map[string]any{"uid": "pv-1", "name": "pv-1"}, "status": map[string]any{"phase": "Failed"}}},
+			"/PersistentVolume//pv-1", map[string]string{"kind": "PersistentVolume", "name": "pv-1", "reason": "Failed", "objects": "1"},
+		},
+		"an APIService whose backend is down": {
+			[]map[string]any{{"apiVersion": "apiregistration.k8s.io/v1", "kind": "APIService", "metadata": map[string]any{"uid": "api-1", "name": "v1beta1.metrics.k8s.io"},
+				"status": map[string]any{"conditions": []any{map[string]any{"type": "Available", "status": "False", "reason": "MissingEndpoints"}}}}},
+			"apiregistration.k8s.io/APIService//v1beta1.metrics.k8s.io",
+			map[string]string{"kind": "APIService", "name": "v1beta1.metrics.k8s.io", "reason": "Unavailable (MissingEndpoints)", "objects": "1"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t, c.objects...)
+
+			r := readingOf(t, f)
+
+			got := observed(r, SignalFailing)
+			require.Equal(t, []string{c.subject}, slices.Collect(maps.Keys(got)))
+			assert.Equal(t, c.detail, got[c.subject].Detail)
+			assert.Equal(t, "failing", checkedVerdict(t, f, got[c.subject]))
+			assert.Len(t, r.Observations, 1, "no other signal reports it")
+		})
+	}
+}
+
+// The failing signal covers a named list of kinds: a failing object of a kind
+// left off it, or one not failing, is not reported.
+func TestTheFailingSignalCoversANamedListOfKinds(t *testing.T) {
+	csr := map[string]any{"apiVersion": "certificates.k8s.io/v1", "kind": "CertificateSigningRequest", "metadata": map[string]any{"uid": "csr-1", "name": "csr-1"},
+		"status": map[string]any{"conditions": []any{map[string]any{"type": "Denied", "status": "True"}}}}
+	component := map[string]any{"apiVersion": "v1", "kind": "ComponentStatus", "metadata": map[string]any{"uid": "cs-1", "name": "scheduler"},
+		"conditions": []any{map[string]any{"type": "Healthy", "status": "False"}}}
+	attachment := map[string]any{"apiVersion": "storage.k8s.io/v1", "kind": "VolumeAttachment", "metadata": map[string]any{"uid": "va-1", "name": "va-1"},
+		"status": map[string]any{"attachError": map[string]any{"message": "timed out"}}}
+	cidr := map[string]any{"apiVersion": "networking.k8s.io/v1", "kind": "ServiceCIDR", "metadata": map[string]any{"uid": "cidr-1", "name": "kubernetes"},
+		"status": map[string]any{"conditions": []any{map[string]any{"type": "Ready", "status": "False"}}}}
+	pending := map[string]any{"apiVersion": "v1", "kind": "PersistentVolumeClaim", "metadata": meta("pvc-1", "waiting", nil), "status": map[string]any{"phase": "Pending"}}
+	f := newFake(t, csr, component, attachment, cidr, pending, pod("uid-1", "runs", nil, "Running", running("app")))
+
+	rows := f.store.Query(t, `SELECT count(*) FROM objects WHERE status_verdict = 'failing'`)
+	require.Equal(t, int64(4), rows[0][0], "each left-out kind's fixture is failing")
+	assert.Empty(t, observed(readingOf(t, f), SignalFailing))
+}
+
+// No object is reported by two signals: the failing signal skips every object
+// whose owner chain reaches what another signal reports. Another signal reports
+// each failing object below, an owner of it, or its subject.
+func TestNoObjectIsReportedByTwoSignals(t *testing.T) {
+	quota := webDeployment(3, 1)
+	quota[1] = failedReplicaSet("rs-web", "web-7d9f", controller("apps/v1", "Deployment", "web", "dep-web"), 3, 1)
+	initFailed := withInits(pod("uid-init", "init-failed", nil, "Pending", ctr{name: "app", image: "app:1", waiting: "PodInitializing"}),
+		map[string]any{"name": "migrate", "state": map[string]any{"terminated": map[string]any{"reason": "Error", "exitCode": int64(1)}}})
+	db := map[string]any{"apiVersion": "apps/v1", "kind": "StatefulSet", "metadata": meta("sts-db", "db", nil),
+		"spec": map[string]any{"replicas": int64(2)}, "status": map[string]any{"observedGeneration": int64(1), "readyReplicas": int64(1)}}
+	objects := append(quota,
+		pod("uid-crash", "crashes", nil, "Running", crashing("app")),
+		pod("uid-pull", "pulls", nil, "Pending", ctr{name: "app", image: "app:9", waiting: "ErrImagePull"}),
+		initFailed,
+		// A crash-looping Pod and an evicted one of one StatefulSet: the subject is
+		// the crash loop's.
+		db,
+		pod("uid-db-0", "db-0", controller("apps/v1", "StatefulSet", "db", "sts-db"), "Running", crashing("db")),
+		failedPod("uid-db-1", "db-1", controller("apps/v1", "StatefulSet", "db", "sts-db"), "Error"),
+		// A static Pod that failed on a Node not ready.
+		node("worker-1", "False", "", ""),
+		failedPod("uid-static", "etcd-worker-1", controller("v1", "Node", "worker-1", "node-worker-1"), "Error"),
+	)
+	f := newFake(t, objects...)
+
+	r := readingOf(t, f)
+
+	assert.Empty(t, observed(r, SignalFailing))
+	failing := f.store.Query(t, `SELECT name FROM objects WHERE status_verdict = 'failing' ORDER BY name`)
+	assert.Len(t, failing, 8, "every fixture but the two workloads fails")
+	reported := map[string]string{}
+	for _, o := range r.Observations {
+		if s, ok := reported[o.Subject.Key]; ok {
+			t.Errorf("%s is reported by %s and %s", o.Subject.Key, s, o.Signal)
+		}
+		reported[o.Subject.Key] = o.Signal
+	}
+	assert.Equal(t, map[string]string{
+		"/Pod/default/crashes": SignalCrashLoop, "/Pod/default/pulls": SignalImagePull, "/Pod/default/init-failed": SignalPodPending,
+		webKey: SignalReplicasUnavailable, "apps/StatefulSet/default/db": SignalCrashLoop, "/Node//worker-1": SignalNodeNotReady,
+	}, reported)
+}
+
+// A finished failure, a Failed Pod or Job, is reported for an hour after the
+// cache first saw it failing; any other failure for as long as it fails.
+func TestAFinishedFailureIsReportedForAnHour(t *testing.T) {
+	f := newFake(t, failedPod("uid-1", "once", nil, "Error"), failedJob("job-1", "migrate", nil), lostClaim("data-db-0"))
+	rows := f.store.Query(t, `SELECT min(status_first_seen_at), max(status_first_seen_at) FROM objects WHERE status_verdict = 'failing'`)
+	first, last := time.UnixMilli(rows[0][0].(int64)), time.UnixMilli(rows[0][1].(int64))
+
+	within := observed(readingAt(t, f, first.Add(finishedFor)), SignalFailing)
+	after := observed(readingAt(t, f, last.Add(finishedFor+time.Millisecond)), SignalFailing)
+
+	assert.ElementsMatch(t, []string{"/Pod/default/once", "batch/Job/default/migrate", "/PersistentVolumeClaim/default/data-db-0"}, slices.Collect(maps.Keys(within)))
+	assert.Equal(t, []string{"/PersistentVolumeClaim/default/data-db-0"}, slices.Collect(maps.Keys(after)))
+}
+
+// A failed Job under CronJob nightly-backup is one observation on the CronJob,
+// its detail the Job's. Its six Error Pods are the Job's tries, and add none.
+func TestAFailedJobAndItsPodsAreOneSubject(t *testing.T) {
+	objects := []map[string]any{
+		{"apiVersion": "batch/v1", "kind": "CronJob", "metadata": meta("cron-1", "nightly-backup", nil), "spec": map[string]any{"schedule": "0 2 * * *"}},
+		failedJob("job-1", "nightly-backup-29001", controller("batch/v1", "CronJob", "nightly-backup", "cron-1")),
+	}
+	for i := range 6 {
+		objects = append(objects, failedPod(fmt.Sprintf("uid-%d", i), fmt.Sprintf("nightly-backup-29001-%d", i),
+			controller("batch/v1", "Job", "nightly-backup-29001", "job-1"), "Error"))
+	}
+
+	got := observed(readingOf(t, newFake(t, objects...)), SignalFailing)
+
+	require.Len(t, got, 1)
+	o := got["batch/CronJob/default/nightly-backup"]
+	assert.Equal(t, "CronJob default/nightly-backup", o.Subject.Label)
+	assert.Equal(t, map[string]string{"kind": "Job", "namespace": "default", "name": "nightly-backup-29001", "reason": "Failed", "objects": "1"}, o.Detail)
+}
+
+// A Job whose first Pod failed and whose retry succeeded is complete: its Failed
+// Pod is a try of the Job's, and holds no signal.
+func TestAFailedPodOfAJobThatRetriedIsQuiet(t *testing.T) {
+	job := map[string]any{"apiVersion": "batch/v1", "kind": "Job", "metadata": meta("job-1", "migrate", nil),
+		"status": map[string]any{"conditions": []any{map[string]any{"type": "Complete", "status": "True"}}}}
+	tried := failedPod("uid-1", "migrate-a", controller("batch/v1", "Job", "migrate", "job-1"), "Error")
+
+	got := observed(readingOf(t, newFake(t, job, tried)), SignalFailing)
+
+	assert.Empty(t, got)
+}
+
+// A status label of 10,000 bytes, the cluster's own text, is cut to fit.
+func TestALongFailingLabelIsCutToFit(t *testing.T) {
+	p := failedPod("uid-1", "once", nil, "")
+	p["status"] = map[string]any{"phase": "Failed", "reason": strings.Repeat("é", 10_000)}
+
+	got := observed(readingOf(t, newFake(t, p)), SignalFailing)
+
+	reason := got["/Pod/default/once"].Detail["reason"]
+	assert.LessOrEqual(t, jsonLen(reason), maxDetailJSON)
+	assert.True(t, strings.HasPrefix(strings.Repeat("é", 10_000), reason))
 }

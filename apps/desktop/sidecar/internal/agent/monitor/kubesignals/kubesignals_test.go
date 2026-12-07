@@ -56,10 +56,11 @@ func TestEveryEmittedSignalIsRegistered(t *testing.T) {
 		pod("uid-2", "pull", nil, "Pending", ctr{name: "app", image: "app:1", waiting: "ImagePullBackOff"}),
 		pod("uid-3", "pending", nil, "Pending"),
 		node("worker-1", "False", "", ""),
+		lostClaim("data-db-0"),
 	)
 	r := readingOf(t, newFake(t, objects...))
 	f := newFake(t)
-	f.health = cluster.ClusterCacheHealth{Reason: "Watching"}
+	f.health = cluster.ClusterCacheHealth{Reason: "Watching", UnansweredKindRefs: []cluster.KindRef{kindPod}}
 	unknown := readingOf(t, f)
 
 	registered := map[string]bool{}
@@ -74,7 +75,7 @@ func TestEveryEmittedSignalIsRegistered(t *testing.T) {
 	for name := range unknown.Unknown {
 		assert.True(t, registered[name], name)
 	}
-	assert.Len(t, seen, 5, "every signal but rollout_stalled holds")
+	assert.Len(t, seen, 6, "every signal but rollout_stalled holds")
 	assert.Len(t, unknown.Unknown, len(Signals))
 }
 
@@ -192,7 +193,7 @@ func BenchmarkAReadingOf5000Pods(b *testing.B) {
 		}
 	}
 	f := newFake(b, objects...)
-	k := &integration{svc: f}
+	k := &integration{svc: f, now: time.Now}
 	b.ResetTimer()
 	for b.Loop() {
 		r, err := k.Read(b.Context(), monitor.Target{Key: "c1"})

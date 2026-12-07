@@ -264,3 +264,4 @@ What differs here:
 | 2026-12-06 | [Judge each object's status in the sidecar, with labels and verdicts that agree across kinds](2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds.md) | cross-cutting | Accepted |
 | 2026-12-06 | [Keep an object's status in one label, with no detail column](2026-12-06-keep-an-objects-status-in-one-label.md) | cross-cutting | Accepted |
 | 2026-12-07 | [A monitor signal reports an object only under an agreeing status verdict](2026-12-07-a-monitor-signal-reports-an-object-only-under-an-agreeing-status-verdict.md) | sidecar | Accepted |
+| 2026-12-07 | [Open a monitor incident for a failing object no signal covers](2026-12-07-open-a-monitor-incident-for-a-failing-object-no-signal-covers.md) | sidecar | Accepted |

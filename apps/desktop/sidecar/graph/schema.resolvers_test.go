@@ -5209,7 +5209,7 @@ func targetsByID(t *testing.T, events <-chan sseEvent) map[string]map[string]any
 	return got
 }
 
-// monitorSignalList answers Kubernetes's six signals, each with its label and
+// monitorSignalList answers Kubernetes's seven signals, each with its label and
 // severity, then each other registration's.
 func TestMonitorSignalListAnswersEveryRegisteredSignal(t *testing.T) {
 	srv, _, _ := newMonitorServer(t)
@@ -5217,15 +5217,15 @@ func TestMonitorSignalListAnswersEveryRegisteredSignal(t *testing.T) {
 	data := mutate(t, srv, `query { monitorSignalList { name integration label severity } }`)
 
 	list := data["monitorSignalList"].([]any)
-	require.Len(t, list, 6)
+	require.Len(t, list, 7)
 	assert.Equal(t, map[string]any{"name": "kubernetes.crash_loop", "integration": "Kubernetes", "label": "Crash loop", "severity": "Warning"}, list[0])
 	assert.Equal(t, map[string]any{"name": "kubernetes.node_not_ready", "integration": "Kubernetes", "label": "Node not ready", "severity": "Critical"}, list[3])
 
 	srv, _, _ = newMonitorServer(t, otherRegistration)
 	data = mutate(t, srv, `query { monitorSignalList { name label } }`)
 	list = data["monitorSignalList"].([]any)
-	require.Len(t, list, 7)
-	assert.Equal(t, map[string]any{"name": "other.down", "label": "Down"}, list[6])
+	require.Len(t, list, 8)
+	assert.Equal(t, map[string]any{"name": "other.down", "label": "Down"}, list[7])
 }
 
 // A target is served with its cluster's id, resolved from its key, and its read
