@@ -419,7 +419,7 @@ func TestForgetDiscoveryCancelsAndJoinsASweepInFlight(t *testing.T) {
 	defer release()
 
 	svc.RestartAll()
-	cluster.awaitRead(t, "/api/v1")
+	cluster.awaitParked(t)
 
 	done := make(chan struct{})
 	go func() {
