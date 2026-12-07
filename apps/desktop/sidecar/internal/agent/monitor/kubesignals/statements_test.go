@@ -252,8 +252,10 @@ func TestAWorkloadWhosePodHoldsAPodSignalIsQuiet(t *testing.T) {
 
 // A Pod running a crash loop's retry its probe has yet to pass reads
 // `Recovering · Starting`, failing, with no container waiting in
-// CrashLoopBackOff. It is the crash loop's, whose windows carry its incident
-// across the retry: neither the failing signal nor its Deployment's
+// CrashLoopBackOff. An init container's retry keeps its Pod Pending, reading
+// `Init:Recovering · Starting`, then, proven, `Init:Recovering · Running`,
+// pending. Each is the crash loop's, whose windows carry its incident across the
+// retry: neither pod_pending, the failing signal nor its Deployment's
 // replicas_unavailable reports it.
 func TestARecoveringPodIsTheCrashLoops(t *testing.T) {
 	now := time.Now()
@@ -267,9 +269,27 @@ func TestARecoveringPodIsTheCrashLoops(t *testing.T) {
 			"finishedAt": now.Add(-time.Minute).UTC().Format(time.RFC3339)}}
 		return p
 	}
-	f := newFake(t, append(webDeployment(3, 2), retrying("uid-1", "web-a", underWeb()), retrying("uid-2", "solo", nil))...)
-	rows := f.store.Query(t, `SELECT status_label, status_verdict FROM objects WHERE kind = 'Pod' ORDER BY name`)
-	require.Equal(t, [][]any{{"Recovering · Starting", "failing"}, {"Recovering · Starting", "failing"}}, rows)
+	initRetrying := func(uid, name string, owner map[string]any, startedAgo time.Duration) map[string]any {
+		return withInits(pod(uid, name, owner, "Pending", ctr{name: "app", image: "app:1", waiting: "PodInitializing"}),
+			map[string]any{"name": "migrate", "image": "init:1", "restartCount": int64(7), "ready": false,
+				"state": map[string]any{"running": map[string]any{"startedAt": now.Add(-startedAgo).UTC().Format(time.RFC3339)}},
+				"lastState": map[string]any{"terminated": map[string]any{"reason": "Error", "exitCode": int64(1),
+					"finishedAt": now.Add(-startedAgo - time.Minute).UTC().Format(time.RFC3339)}}})
+	}
+	f := newFake(t, append(webDeployment(3, 0),
+		retrying("uid-1", "web-a", underWeb()), retrying("uid-2", "solo", nil),
+		initRetrying("uid-3", "web-b", underWeb(), 5*time.Second), initRetrying("uid-4", "web-c", underWeb(), 2*time.Minute),
+		initRetrying("uid-5", "solo-init-starting", nil, 5*time.Second), initRetrying("uid-6", "solo-init-running", nil, 2*time.Minute),
+	)...)
+	rows := f.store.Query(t, `SELECT name, status_label, status_verdict FROM objects WHERE kind = 'Pod' ORDER BY name`)
+	require.Equal(t, [][]any{
+		{"solo", "Recovering · Starting", "failing"},
+		{"solo-init-running", "Init:Recovering · Running", "pending"},
+		{"solo-init-starting", "Init:Recovering · Starting", "failing"},
+		{"web-a", "Recovering · Starting", "failing"},
+		{"web-b", "Init:Recovering · Starting", "failing"},
+		{"web-c", "Init:Recovering · Running", "pending"},
+	}, rows)
 
 	r := readingOf(t, f)
 

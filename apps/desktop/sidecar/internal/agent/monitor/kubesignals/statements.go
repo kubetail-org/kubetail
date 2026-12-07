@@ -21,12 +21,12 @@ package kubesignals
 //
 // A signal reports an object only under the status verdict the cache's status
 // reader gave it: failing for a crash loop, an image pull and a Node, pending or
-// failing for a Pending Pod not being deleted and for a workload. The verdict gates; the
-// signal's own predicate names the failure. The failing signal reports the rest
-// of the failing objects of the kinds it covers, skipping every one whose owner
-// chain reaches what another signal of the same reading reports. A Pod running a
-// crash loop's retry is the crash loop's, whose windows carry its incident
-// across the retry.
+// failing for a Pending Pod neither being deleted nor recovering and for a
+// workload. The verdict gates; the signal's own predicate names the failure. The
+// failing signal reports the rest of the failing objects of the kinds it covers,
+// skipping every one whose owner chain reaches what another signal of the same
+// reading reports. A Pod running a crash loop's retry is the crash loop's, whose
+// windows carry its incident across the retry.
 
 // The bounds of one statement's answer. An answer cut at either reports More, and
 // its signals read truncated.
@@ -42,14 +42,15 @@ const (
 	heldReasons      = crashLoopReasons + `, ` + imagePullReasons
 )
 
-// pendingCandidates is the Pending Pods judged pending or failing, not being
-// deleted, none of whose containers waits for a container signal. A Pod being
-// deleted is ending: the status reader labels it Terminating and judges it
-// pending, which the verdict alone would let through.
+// pendingCandidates is the Pending Pods judged pending or failing, neither being
+// deleted nor of recoveringPods, none of whose containers waits for a container
+// signal. A Pod being deleted is ending: the status reader labels it Terminating
+// and judges it pending, which the verdict alone would let through.
 const pendingCandidates = `SELECT p.uid, p.name, p.node_name
   FROM main.objects p INDEXED BY objects_kind_phase
   WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.phase = 'Pending'
     AND p.status_verdict IN ('pending', 'failing') AND p.status_label IS NOT 'Terminating'
+    AND p.uid NOT IN (` + recoveringPods + `)
     AND NOT EXISTS (SELECT 1 FROM main.containers c
       WHERE c.pod_uid = p.uid AND c.state = 'waiting' AND c.reason IN (` + heldReasons + `))`
 
@@ -106,12 +107,14 @@ const shortWorkloads = `o.api_version = 'apps/v1' AND o.kind IN ('Deployment', '
 // notReadyNodes is the Nodes node_not_ready reports, of objects o.
 const notReadyNodes = `o.api_version = 'v1' AND o.kind = 'Node' AND o.ready_count = 0 AND o.status_verdict = 'failing'`
 
-// recoveringPods is the failing Pods running a retry not yet proven, between
-// two of a crash loop's back-offs: the cache's status reader labels them
-// `Recovering · Starting`, an init container's behind `Init:`.
+// recoveringPods is the Pods running a crash loop's retry, between two of its
+// back-offs, which are the crash loop's: one reading `Recovering · Starting`,
+// and an init container's behind `Init:`, whose Pod stays Pending through
+// `Init:Recovering · Running` too. A regular container's `Recovering · Running`
+// is proven, so its Pod is ready.
 const recoveringPods = `SELECT p.uid FROM main.objects p INDEXED BY objects_kind_verdict
-  WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.status_verdict = 'failing'
-    AND p.status_label IN ('Recovering · Starting', 'Init:Recovering · Starting')`
+  WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.status_verdict IN ('failing', 'pending')
+    AND p.status_label IN ('Recovering · Starting', 'Init:Recovering · Starting', 'Init:Recovering · Running')`
 
 var (
 	// heldPods is the Pods a Pod signal reports, after candidatesCTE: a failing Pod
