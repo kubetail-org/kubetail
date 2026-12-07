@@ -488,8 +488,9 @@ func toCachedDataEvent(r kubestore.EventRow) ClusterCachedDataEvent {
 // Modified only: a Deleted frame is the uid the client removes by, and the client never
 // looks at the item it was handed.
 //
-// **The status is the body's, read with it**: the row is the diff's, and a write between the
-// two reads would otherwise draw one pod's status and another's containers.
+// **The status is the body's, read with it**, a pod's containers' statuses included: the row is
+// the diff's, and a write between the two reads would otherwise draw one pod's status and
+// another's containers.
 //
 // **A body that will not load is a null field, never a failed watch.** It is missing when
 // the row was deleted between the diff read and this fetch — where the next resync's Deleted
@@ -503,8 +504,22 @@ func hydrateObject(ctx context.Context, s *kubestore.Store, t CollectionWatchFra
 	if b, ok, err := s.ObjectBody(ctx, r.UID); ok && err == nil {
 		obj.RawJSON = rawjson.RawJSON(b.RawJSON)
 		obj.Status = objectStatusOf(b.StatusLabel, b.StatusVerdict, b.StatusFirstSeenAt, b.StatusClusterAt)
+		obj.Status.Containers = containerStatusesOf(b.Containers)
 	}
 	return obj
+}
+
+// containerStatusesOf projects a pod's stored container statuses, nil for any other kind's.
+func containerStatusesOf(stored []kubestore.ContainerStatus) []ClusterCachedDataObjectContainerStatus {
+	if stored == nil {
+		return nil
+	}
+	out := make([]ClusterCachedDataObjectContainerStatus, len(stored))
+	for i, c := range stored {
+		out[i] = ClusterCachedDataObjectContainerStatus{Name: c.Name, Init: c.Init, Label: c.Label,
+			Verdict: ClusterCachedDataObjectStatusVerdict(c.Verdict)}
+	}
+	return out
 }
 
 // objectOf projects one object row, with no body.

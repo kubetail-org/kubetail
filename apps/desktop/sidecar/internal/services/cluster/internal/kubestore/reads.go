@@ -19,6 +19,7 @@ package kubestore
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 )
@@ -234,14 +235,25 @@ type ObjectRow struct {
 	StatusClusterAt   int64
 }
 
-// ObjectBody is an object's body with the status stored beside it. Both are one row's, so
-// they describe one write.
+// ObjectBody is an object's body with the status stored beside it, and a Pod's containers'
+// statuses. All are one write's.
 type ObjectBody struct {
 	RawJSON           []byte
 	StatusLabel       string
 	StatusVerdict     string
 	StatusFirstSeenAt int64
 	StatusClusterAt   int64
+	// Containers are a Pod's containers that have a status, init containers first, each list in
+	// its order; nil for every other kind.
+	Containers []ContainerStatus
+}
+
+// ContainerStatus is one container's status, as its containers row stores it.
+type ContainerStatus struct {
+	Name    string `json:"name"`
+	Init    bool   `json:"init"`
+	Label   string `json:"label"`
+	Verdict string `json:"verdict"`
 }
 
 // ObjectBody is one object's stored body, decompressed, and its status. Separate from the row
@@ -257,11 +269,12 @@ func (s *Store) ObjectBody(ctx context.Context, uid string) (ObjectBody, bool, e
 	}
 	defer done()
 	var (
-		stored []byte
-		body   ObjectBody
+		stored     []byte
+		body       ObjectBody
+		containers sql.NullString
 	)
 	err = f.set.Stmts().QueryRow(ctx, stmtSelectObjectBodyWithStatus, uid).Scan(&stored, &body.StatusLabel, &body.StatusVerdict,
-		&body.StatusFirstSeenAt, &body.StatusClusterAt)
+		&body.StatusFirstSeenAt, &body.StatusClusterAt, &containers)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ObjectBody{}, false, nil
 	}
@@ -271,6 +284,11 @@ func (s *Store) ObjectBody(ctx context.Context, uid string) (ObjectBody, bool, e
 	body.RawJSON, err = decompressRaw(stored)
 	if err != nil {
 		return ObjectBody{}, false, fmt.Errorf("read object body %s: %w", uid, err)
+	}
+	if containers.Valid {
+		if err := json.Unmarshal([]byte(containers.String), &body.Containers); err != nil { // coverage:ignore SQLite's json_group_array always builds a list of these objects
+			return ObjectBody{}, false, fmt.Errorf("read object body %s: %w", uid, err)
+		}
 	}
 	return body, true, nil
 }

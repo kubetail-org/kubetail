@@ -5575,6 +5575,59 @@ func TestClusterCachedDataObjectStatusIsNullForAnObjectWithNone(t *testing.T) {
 	assert.Nil(t, query(t))
 }
 
+// A pod's status carries its containers' statuses on the wire; any other kind's carries null.
+func TestAPodsStatusCarriesItsContainers(t *testing.T) {
+	fix := clusterFixtures()
+	svc := newFakeClusterService(fix)
+	id := fix[0].id
+	failing := cluster.ClusterCachedDataObjectStatusVerdictFailing
+	svc.dataObjects = map[cluster.ClusterID][]cluster.ClusterCachedDataObject{
+		id: {
+			{UID: "p", Kind: "Pod", Name: "web-7d9f", Status: cluster.ClusterCachedDataObjectStatus{Label: "CrashLoopBackOff", Verdict: failing,
+				Containers: []cluster.ClusterCachedDataObjectContainerStatus{
+					{Name: "migrate", Init: true, Label: "Completed", Verdict: cluster.ClusterCachedDataObjectStatusVerdictOk},
+					{Name: "api", Label: "CrashLoopBackOff", Verdict: failing},
+				}}},
+			{UID: "d", Kind: "Deployment", Name: "web", Status: cluster.ClusterCachedDataObjectStatus{Label: "Available",
+				Verdict: cluster.ClusterCachedDataObjectStatusVerdictOk}},
+		},
+	}
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{
+		ClusterSvc: svc, Auth: newFakeAuth(oauth.Identity{}),
+	}))
+	t.Cleanup(srv.Close)
+
+	resp := openSSESubscription(t, srv.URL, "", `subscription { clusterCachedDataObjectCollectionWatch(id: "`+string(id)+
+		`", cacheID: "1", apiVersion: "v1", resource: "pods") { object { uid status { containers { name init label verdict } } } } }`)
+	defer resp.Body.Close()
+	events := sseEvents(t, resp)
+	got := map[string]any{}
+	for range 2 {
+		var frame struct {
+			Data struct {
+				Watch struct {
+					Object struct {
+						UID    string `json:"uid"`
+						Status struct {
+							Containers any `json:"containers"`
+						} `json:"status"`
+					} `json:"object"`
+				} `json:"clusterCachedDataObjectCollectionWatch"`
+			} `json:"data"`
+		}
+		nextFrameData(t, events, &frame)
+		got[frame.Data.Watch.Object.UID] = frame.Data.Watch.Object.Status.Containers
+	}
+
+	assert.Equal(t, map[string]any{
+		"p": []any{
+			map[string]any{"name": "migrate", "init": true, "label": "Completed", "verdict": "Ok"},
+			map[string]any{"name": "api", "init": false, "label": "CrashLoopBackOff", "verdict": "Failing"},
+		},
+		"d": nil,
+	}, got)
+}
+
 // --- Notifications ---
 
 // newNotificationServer is a GraphQL server over a fresh app.db's notification

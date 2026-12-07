@@ -664,9 +664,16 @@ var statements = []sqlstmt.Statement{
 		FROM events
 		ORDER BY last_seen DESC, uid DESC`),
 	stmtSelectObjectBody: sqlstmt.OnReader(`SELECT raw_json FROM objects WHERE uid = ?`),
+	// A Pod's containers that have a status come with it, as one JSON array, init containers
+	// first; NULL for every other kind.
 	stmtSelectObjectBodyWithStatus: sqlstmt.OnReader(`
 		SELECT raw_json, COALESCE(status_label, ''), COALESCE(status_verdict, ''), COALESCE(status_first_seen_at, 0),
-		       COALESCE(status_cluster_at, 0)
+		       COALESCE(status_cluster_at, 0),
+		       CASE WHEN api_version = 'v1' AND kind = 'Pod' THEN (
+		         SELECT json_group_array(json_object('name', c.name, 'init', json(iif(c.init, 'true', 'false')),
+		                  'label', c.status_label, 'verdict', c.status_verdict) ORDER BY c.init DESC, c.position)
+		         FROM containers c WHERE c.pod_uid = objects.uid AND c.status_label IS NOT NULL)
+		       END
 		FROM objects WHERE uid = ?`),
 	// The caller binds the Kind its plural resolved to (resolveKind); the empty Kind of an
 	// unresolved plural matches nothing.

@@ -486,6 +486,31 @@ func TestHydrateObjectServesTheStatusStoredWithTheBody(t *testing.T) {
 	assert.False(t, obj.Status.FirstSeenAt.IsZero(), "the stored row's, not the diff's")
 }
 
+// A pod's frame carries its containers' statuses, read with its body and its status; a kind
+// with no containers carries none.
+func TestHydrateObjectServesAPodsContainerStatuses(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	f := newDataFixture(t)
+	pod := overviewPod("a", "shop")
+	pod.Object["spec"] = map[string]any{"containers": []any{map[string]any{"name": "proxy"}, map[string]any{"name": "api"}}}
+	pod.Object["status"].(map[string]any)["containerStatuses"] = []any{
+		map[string]any{"name": "proxy", "state": map[string]any{"waiting": map[string]any{"reason": "ContainerCreating"}}},
+		map[string]any{"name": "api", "state": map[string]any{"waiting": map[string]any{"reason": "CrashLoopBackOff"}}},
+	}
+	require.NoError(t, f.store.ApplyChange(ctx, overviewPodKind, watch.Added, pod))
+
+	obj := hydrateObject(ctx, f.store, CollectionWatchFrameModified, kubestore.ObjectRow{UID: "a", APIVersion: "v1", Kind: "Pod"})
+
+	assert.Equal(t, "CrashLoopBackOff", obj.Status.Label)
+	assert.Equal(t, []ClusterCachedDataObjectContainerStatus{
+		{Name: "proxy", Label: "ContainerCreating", Verdict: ClusterCachedDataObjectStatusVerdictPending},
+		{Name: "api", Label: "CrashLoopBackOff", Verdict: ClusterCachedDataObjectStatusVerdictFailing},
+	}, obj.Status.Containers)
+	assert.Nil(t, containerStatusesOf(nil), "a kind with no containers")
+}
+
 // The events watch is its own bus, so an event storm does not drive the object watches.
 func TestWatchEventCollectionStreamsTheNewestWindow(t *testing.T) {
 	t.Parallel()
@@ -1039,7 +1064,9 @@ func TestACachedPodCarriesItsStatus(t *testing.T) {
 	require.NoError(t, err)
 	fr := testutil.Recv(t, stream.Frames, "the pod")
 	require.NotNil(t, fr.Object)
-	assert.Equal(t, status, fr.Object.Status)
+	assert.Nil(t, status.Containers, "a list reads no body, so no containers")
+	status.Containers = []ClusterCachedDataObjectContainerStatus{}
+	assert.Equal(t, status, fr.Object.Status, "a frame's pod carries its containers, none here")
 }
 
 func TestAPausedStatusIsServedAsPaused(t *testing.T) {
