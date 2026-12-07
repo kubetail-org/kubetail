@@ -607,10 +607,9 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   six platform files: `app` runs the launch resolution (`launchshell_*.go`) and builds Refresh
   PATH's resolver (`shellpath_*.go`), and `bash` takes the snapshot (`snapshot_unix.go`), all
   through `loginshell`. The launch and the refresh each build the same `loginshell.In` by hand,
-  the scratch folder comes from `bash.TempDir`, and `setShellEnv` sits in `app`. Look for a
-  shape where `loginshell` owns the runs and their policies and its callers ask for an answer:
-  one place that knows the resolution shuts the denied-always list and the snapshot does not,
-  and fewer platform files.
+  and `setShellEnv` sits in `app`. Look for a shape where `loginshell` owns the runs and their
+  policies and its callers ask for an answer: one place that knows the resolution shuts the
+  denied-always list and the snapshot does not, and fewer platform files.
 
 - **Explore moving the sandbox into a library of its own.** `internal/run/sandbox` imports nothing
   else of Kubetail's: it confines a command under bubblewrap or Seatbelt from a `Policy`, with the

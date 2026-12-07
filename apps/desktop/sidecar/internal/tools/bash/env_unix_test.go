@@ -33,7 +33,7 @@ import (
 func TestTheSandboxedEnvironmentIsFixed(t *testing.T) {
 	t.Parallel()
 
-	rd := &runDir{path: "/run/kubetail/runs/10-1", tmp: "/cache/tmp/10-2"}
+	sd := &sandboxDirs{path: "/run/kubetail/runs/10-1", tmp: "/cache/tmp/10-2"}
 	cluster := &target{context: "prod", cacheDir: "/cache/kubectl/7/abc"}
 	environ := append(slices.Clone(processEnv), "TZ=Europe/Paris", "LC_MESSAGES=C", "LC_NUMERIC=de_DE.UTF-8")
 	for _, r := range sandbox.NeverEnv() {
@@ -43,7 +43,7 @@ func TestTheSandboxedEnvironmentIsFixed(t *testing.T) {
 
 	user := []string{"HELM_NAMESPACE=apps", "EDITOR=vi"}
 
-	got := sandboxedRunEnv(environ, kubetailVars, "/opt/bin:/usr/bin", "/data/ws", "/data/ws/sub", rd, cluster, "/data/th", user, toolchain, nil)
+	got := sandboxedRunEnv(environ, kubetailVars, "/opt/bin:/usr/bin", "/data/ws", "/data/ws/sub", sd, cluster, "/data/th", user, toolchain, nil)
 
 	assert.Equal(t, []string{
 		"PATH=/opt/bin:/usr/bin",

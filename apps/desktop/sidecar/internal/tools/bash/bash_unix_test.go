@@ -998,15 +998,15 @@ func TestTheWorkspacePolicyIsSystemAndTheRunsOwn(t *testing.T) {
 	lines := strings.Fields(text)
 	require.Len(t, lines, 2)
 	tmp := lines[1]
-	rd := &runDir{path: lines[0], tmp: tmp}
+	sd := &sandboxDirs{path: lines[0], tmp: tmp}
 	ws := tools.WorkspacePath(rt.Dir)
-	assert.Equal(t, sandboxedRunEnv(os.Environ(), tl.env, emptyPath, ws, ws, rd, nil, tools.ToolHomePath(rt.Dir), user, fake.system.Env, nil), r.Env)
+	assert.Equal(t, sandboxedRunEnv(os.Environ(), tl.env, emptyPath, ws, ws, sd, nil, tools.ToolHomePath(rt.Dir), user, fake.system.Env, nil), r.Env)
 	assert.Equal(t, sandbox.Policy{
 		Files: sandbox.FilePolicy{Read: []string{"/usr"}, Deny: []string{"/usr/var"}},
 		Always: sandbox.AlwaysPolicy{
 			Deny:     fake.never,
 			Kubetail: []string{k.data, k.cache, k.runtime},
-			Read:     []string{rd.path},
+			Read:     []string{sd.path},
 			Write:    []string{ws, tools.ToolHomePath(rt.Dir), tmp},
 		},
 		Limits: r.Policy.Limits,

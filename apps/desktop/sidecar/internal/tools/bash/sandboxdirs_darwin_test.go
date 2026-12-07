@@ -33,7 +33,7 @@ func TestARunsTMPDIRStartsWithXcrunsCache(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(host, "xcrun_db"), []byte("cache"), 0o600))
 	t.Setenv("TMPDIR", host)
 
-	d, err := newRunDir(t.Context(), runs, tmpDir, 1234)
+	d, err := newSandboxDirs(t.Context(), runs, tmpDir, 1234)
 	require.NoError(t, err)
 
 	b, err := os.ReadFile(filepath.Join(d.tmp, "xcrun_db"))

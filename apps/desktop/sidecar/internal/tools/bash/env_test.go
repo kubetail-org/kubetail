@@ -48,7 +48,7 @@ var kubetailVars = []string{"KUBETAIL=1", "KUBETAIL_SIDECAR_PID=10", "KUBETAIL_D
 func TestWithNoClusterTheEnvironmentNamesNoKubeconfig(t *testing.T) {
 	t.Parallel()
 
-	got := sandboxedRunEnv(processEnv, kubetailVars, "/usr/bin", "/data/ws", "/data/ws", &runDir{path: "/tmp/r"}, nil, "/th", nil, nil, nil)
+	got := sandboxedRunEnv(processEnv, kubetailVars, "/usr/bin", "/data/ws", "/data/ws", &sandboxDirs{path: "/tmp/r"}, nil, "/th", nil, nil, nil)
 
 	for _, kv := range got {
 		assert.NotRegexp(t, `^KUBE(CONFIG|CACHEDIR)=`, kv)
@@ -59,8 +59,8 @@ func TestWithNoClusterTheEnvironmentNamesNoKubeconfig(t *testing.T) {
 func TestThePathIsTheRunsOwn(t *testing.T) {
 	t.Parallel()
 
-	rd := &runDir{path: "/run/r", tmp: "/cache/t"}
-	got := sandboxedRunEnv([]string{"PATH=/sidecar/bin", "LANG=C"}, nil, "/opt/bin:/usr/bin", "/ws", "/ws", rd, nil, "/th", nil, nil, nil)
+	sd := &sandboxDirs{path: "/run/r", tmp: "/cache/t"}
+	got := sandboxedRunEnv([]string{"PATH=/sidecar/bin", "LANG=C"}, nil, "/opt/bin:/usr/bin", "/ws", "/ws", sd, nil, "/th", nil, nil, nil)
 
 	assert.Equal(t, []string{"PATH=/opt/bin:/usr/bin", "HOME=/ws", "PWD=/ws", "TMPDIR=/cache/t", "ZDOTDIR=/run/r", "LANG=C", "TERM=dumb"}, got[:7])
 	assert.NotContains(t, strings.Join(got, "\n"), "/sidecar/bin")
@@ -81,9 +81,9 @@ func TestAnOutsideRunKeepsItsEnvironment(t *testing.T) {
 func TestTheLocale(t *testing.T) {
 	t.Parallel()
 
-	rd := &runDir{path: "/run/r", tmp: "/cache/t"}
-	assert.Contains(t, sandboxedRunEnv([]string{"LANG=de_DE.UTF-8"}, nil, "/usr/bin", "/ws", "/ws", rd, nil, "/th", nil, nil, nil), "LANG=de_DE.UTF-8")
-	assert.Contains(t, sandboxedRunEnv(nil, nil, "/usr/bin", "/ws", "/ws", rd, nil, "/th", nil, nil, nil), "LANG="+defaultLang(runtime.GOOS, fileExists))
+	sd := &sandboxDirs{path: "/run/r", tmp: "/cache/t"}
+	assert.Contains(t, sandboxedRunEnv([]string{"LANG=de_DE.UTF-8"}, nil, "/usr/bin", "/ws", "/ws", sd, nil, "/th", nil, nil, nil), "LANG=de_DE.UTF-8")
+	assert.Contains(t, sandboxedRunEnv(nil, nil, "/usr/bin", "/ws", "/ws", sd, nil, "/th", nil, nil, nil), "LANG="+defaultLang(runtime.GOOS, fileExists))
 
 	none := func(string) bool { return false }
 	assert.Equal(t, "en_US.UTF-8", defaultLang("darwin", none))
@@ -97,10 +97,10 @@ func TestTheLocale(t *testing.T) {
 func TestTheToolchainsVariablesRideTheEnvironment(t *testing.T) {
 	t.Parallel()
 
-	rd := &runDir{path: "/run/r", tmp: "/cache/t"}
+	sd := &sandboxDirs{path: "/run/r", tmp: "/cache/t"}
 	toolchain := []string{"NVM_DIR=/home/ana/.nvm", "ASDF_NODEJS_VERSION=20.1.0"}
 
-	got := sandboxedRunEnv([]string{"LANG=C"}, kubetailVars, "/usr/bin", "/ws", "/ws", rd, nil, "/th", nil, toolchain, nil)
+	got := sandboxedRunEnv([]string{"LANG=C"}, kubetailVars, "/usr/bin", "/ws", "/ws", sd, nil, "/th", nil, toolchain, nil)
 
 	home := toolHomeEnv("/th")
 	i := slices.Index(got, home[len(home)-1])
@@ -112,10 +112,10 @@ func TestTheToolchainsVariablesRideTheEnvironment(t *testing.T) {
 func TestTheCloudPlatformsVariablesRideTheEnvironment(t *testing.T) {
 	t.Parallel()
 
-	rd := &runDir{path: "/run/r", tmp: "/cache/t"}
+	sd := &sandboxDirs{path: "/run/r", tmp: "/cache/t"}
 	toolchain, cloud := []string{"NVM_DIR=/home/ana/.nvm"}, []string{"GH_HOST=github.localhost"}
 
-	got := sandboxedRunEnv(nil, kubetailVars, "/usr/bin", "/ws", "/ws", rd, nil, "/th", nil, toolchain, cloud)
+	got := sandboxedRunEnv(nil, kubetailVars, "/usr/bin", "/ws", "/ws", sd, nil, "/th", nil, toolchain, cloud)
 
 	i := slices.Index(got, "NVM_DIR=/home/ana/.nvm")
 	assert.Equal(t, cloud, got[i+1:i+2])

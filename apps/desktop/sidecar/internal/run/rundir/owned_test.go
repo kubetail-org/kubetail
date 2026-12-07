@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package bash
+package rundir
 
 import (
 	"context"
@@ -54,7 +54,7 @@ func TestAFolderMadeAfterTheCallerGaveUpIsRemoved(t *testing.T) {
 	removed := make(chan string, 1)
 	answered := make(chan error, 1)
 	go func() {
-		_, err := makeOwned(ctx, makeDirs, removeTo(removed), "not removed")
+		_, err := MakeOwned(ctx, makeDirs, removeTo(removed), "not removed")
 		answered <- err
 	}()
 	testutil.Wait(t, started, "the folder's making")
@@ -83,13 +83,13 @@ func TestAFolderMadeInTimeIsTheCallers(t *testing.T) {
 		return nil
 	}
 	dir := filepath.Join(t.TempDir(), "run")
-	got, err := makeOwned(t.Context(), func() (string, error) { return dir, os.Mkdir(dir, 0o700) }, noRemove, "not removed")
+	got, err := MakeOwned(t.Context(), func() (string, error) { return dir, os.Mkdir(dir, 0o700) }, noRemove, "not removed")
 	require.NoError(t, err)
 	assert.Equal(t, dir, got)
 	assert.DirExists(t, dir)
 
 	refused := errors.New("refused")
-	_, err = makeOwned(t.Context(), func() (string, error) { return "", refused }, noRemove, "not removed")
+	_, err = MakeOwned(t.Context(), func() (string, error) { return "", refused }, noRemove, "not removed")
 	assert.ErrorIs(t, err, refused)
 }
 
@@ -99,7 +99,7 @@ func TestAnEndedCallerMakesNothing(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err := makeOwned(ctx, func() (string, error) {
+	_, err := MakeOwned(ctx, func() (string, error) {
 		t.Error("made a folder for a caller that had gone")
 		return "", nil
 	}, func(string) error { return nil }, "not removed")
@@ -114,7 +114,7 @@ func TestAFolderMadeAfterTheContextEndedIsNeverTheCallers(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "run")
 	ctx, cancel := context.WithCancel(t.Context())
 	removed := make(chan string, 1)
-	_, err := makeOwned(ctx, func() (string, error) {
+	_, err := MakeOwned(ctx, func() (string, error) {
 		cancel()
 		return dir, os.Mkdir(dir, 0o700)
 	}, removeTo(removed), "not removed")
@@ -159,10 +159,12 @@ func TestAFailedRemovalIsLogged(t *testing.T) {
 	// CaptureLogs swaps the process's default logger, so this test stays serial.
 	logs := testutil.CaptureLogs(t)
 
-	removeOwned(testutil.Timeout, func() error { return errors.New("busy") }, "could not remove it")
+	RemoveOwned(func() error { return errors.New("busy") }, "could not remove it")
 	assert.Contains(t, logs.String(), "could not remove it")
 
-	removeOwned(0, func() error {
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	removeBounded(ended, func() error {
 		t.Error("removed with no time to take a slot")
 		return nil
 	}, "found no slot")

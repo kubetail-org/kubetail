@@ -20,7 +20,6 @@ import (
 	"context"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/loginshell"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools/bash"
 )
 
 // shellPathResolver is Refresh PATH's resolver: the login shell run again,
@@ -35,7 +34,7 @@ func shellPathResolverWith(sb sandboxer, kubetailDirs []string, tmpDir string, r
 	return func(ctx context.Context) ([]string, error) {
 		ctx, cancel := context.WithTimeout(ctx, loginshell.DefaultTimeout)
 		defer cancel()
-		start, err := loginshell.Confined(ctx, sb, kubetailDirs, bash.TempDir(tmpDir))
+		start, err := loginshell.Confined(ctx, sb, kubetailDirs, tmpDir)
 		if err != nil {
 			return nil, err
 		}

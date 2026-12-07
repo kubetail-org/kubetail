@@ -21,7 +21,6 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/loginshell"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/envvars"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools/bash"
 )
 
 // shellEnvReader is the import's read of the login shell's environment,
@@ -40,7 +39,7 @@ func shellEnvReaderWith(sb sandboxer, kubetailDirs []string, tmpDir string, envi
 	return func(ctx context.Context) (map[string]string, error) {
 		ctx, cancel := context.WithTimeout(ctx, loginshell.DefaultTimeout)
 		defer cancel()
-		start, err := loginshell.Confined(ctx, sb, kubetailDirs, bash.TempDir(tmpDir))
+		start, err := loginshell.Confined(ctx, sb, kubetailDirs, tmpDir)
 		if err != nil {
 			return nil, err
 		}

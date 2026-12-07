@@ -17,10 +17,12 @@ package bash
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"strconv"
 	"time"
 
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/rundir"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 )
@@ -32,11 +34,11 @@ type scratchDir string
 
 // newScratchDir makes a scratchDir and its workspace under tmpDir, named for
 // kind, a plain word such as "probe": it becomes part of an os.MkdirTemp
-// pattern. It is made under makeOwned, as a run's folders are, so a stalled
-// cache holds the caller no longer than ctx. onMade, when set, runs once the
-// directory exists.
+// pattern. It is made under rundir.MakeOwned, as a run's folders are, so a
+// stalled cache holds the caller no longer than ctx. onMade, when set, runs
+// once the directory exists.
 func newScratchDir(ctx context.Context, tmpDir, kind string, onMade func(path string)) (scratchDir, error) {
-	return makeOwned(ctx, func() (scratchDir, error) { return makeScratchDir(ctx, tmpDir, kind, onMade) }, scratchDir.remove, scratchDirNotRemoved)
+	return rundir.MakeOwned(ctx, func() (scratchDir, error) { return makeScratchDir(ctx, tmpDir, kind, onMade) }, scratchDir.remove, scratchDirNotRemoved)
 }
 
 func makeScratchDir(ctx context.Context, tmpDir, kind string, onMade func(path string)) (scratchDir, error) {
@@ -44,7 +46,7 @@ func makeScratchDir(ctx context.Context, tmpDir, kind string, onMade func(path s
 		return "", err
 	}
 	pid := os.Getpid()
-	if err := holdRunLock(ctx, tmpDir, pid); err != nil {
+	if err := rundir.HoldLock(ctx, tmpDir, pid); err != nil {
 		return "", err
 	}
 	path, err := os.MkdirTemp(tmpDir, strconv.Itoa(pid)+"-"+kind+"-*")
@@ -56,7 +58,9 @@ func makeScratchDir(ctx context.Context, tmpDir, kind string, onMade func(path s
 	}
 	d := scratchDir(path)
 	if err := makeWorkspace(d); err != nil { // coverage:ignore the directory was just made, empty and the process's own
-		logRemoval(d.remove(), scratchDirNotRemoved)
+		if rmErr := d.remove(); rmErr != nil {
+			slog.Warn(scratchDirNotRemoved, "err", rmErr)
+		}
 		return "", err
 	}
 	return d, nil
@@ -64,12 +68,12 @@ func makeScratchDir(ctx context.Context, tmpDir, kind string, onMade func(path s
 
 const scratchDirNotRemoved = "could not remove a scratch directory; the next start sweeps it"
 
-func (d scratchDir) remove() error { return removeUnder(string(d)) }
+func (d scratchDir) remove() error { return rundir.RemoveUnder(string(d)) }
 
-// removeLogged removes d, waiting for it at most removeWait; a failure is the
-// next start's sweep's.
+// removeLogged removes d under rundir.RemoveOwned; a failure is the next
+// start's sweep's.
 func (d scratchDir) removeLogged() {
-	removeOwned(removeWait, d.remove, scratchDirNotRemoved)
+	rundir.RemoveOwned(d.remove, scratchDirNotRemoved)
 }
 
 // scratchRun makes a scratch directory named for kind and builds rt's

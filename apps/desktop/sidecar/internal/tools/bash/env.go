@@ -67,7 +67,7 @@ func lastOfEachName(env []string, key func(entry string) string) []string {
 // TERM=dumb; then the variables that point each tool into toolHome; then
 // toolchain, each found location's variables and asdf's versions; then cloud,
 // each mounted cloud platform's variables (cloudEnv); then what Kubetail adds.
-func sandboxedRunEnv(environ, kubetail []string, path, workspace, dir string, rd *runDir, cluster *target, toolHome string, user, toolchain, cloud []string) []string {
+func sandboxedRunEnv(environ, kubetail []string, path, workspace, dir string, sd *sandboxDirs, cluster *target, toolHome string, user, toolchain, cloud []string) []string {
 	var lang, tz string
 	for _, kv := range environ {
 		name, value, _ := strings.Cut(kv, "=")
@@ -79,9 +79,9 @@ func sandboxedRunEnv(environ, kubetail []string, path, workspace, dir string, rd
 		}
 	}
 	env := []string{"PATH=" + path}
-	env = append(env, "HOME="+workspace, "PWD="+dir, "TMPDIR="+rd.tmp, "ZDOTDIR="+rd.path)
+	env = append(env, "HOME="+workspace, "PWD="+dir, "TMPDIR="+sd.tmp, "ZDOTDIR="+sd.path)
 	if cluster != nil {
-		env = append(env, "KUBECONFIG="+rd.kubeconfig(), "KUBECACHEDIR="+cluster.cacheDir)
+		env = append(env, "KUBECONFIG="+sd.kubeconfig(), "KUBECACHEDIR="+cluster.cacheDir)
 	}
 	if lang == "" {
 		lang = defaultLang(runtime.GOOS, fileExists)

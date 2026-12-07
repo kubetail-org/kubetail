@@ -90,8 +90,8 @@ pkill() {
 // since a command outside the sandbox sources what it finds. On a machine with
 // a sandbox the shell runs in it, reading the whole home but Kubetail's
 // directories, since only commands that read the home themselves source what
-// it builds, and writing a TMPDIR of its own under the tool's. reason is ""
-// when the dump arrived whole.
+// it builds, and writing a TMPDIR of its own under the tool's tmp directory.
+// reason is "" when the dump arrived whole.
 func (t *Tool) launchDump(ctx context.Context) (out []byte, reason string, code int) {
 	var sb loginshell.Commander
 	if t.sandboxer != nil {
@@ -99,7 +99,7 @@ func (t *Tool) launchDump(ctx context.Context) (out []byte, reason string, code 
 	} else {
 		slog.Warn("shell snapshot taken unconfined: this machine has no sandbox")
 	}
-	start := loginshell.In(sb, nil, t.denied, TempDir(t.tmpDir))
+	start := loginshell.In(sb, nil, t.denied, t.tmpDir)
 	out, f := loginshell.Launch(ctx, start, t.shell, loginshell.InteractiveLogin(dumpCommand(t.kind)), loginshell.ProcessEnv(), t.snapLimit, snapshotDone)
 	if f != nil {
 		return nil, f.Reason, f.ExitCode

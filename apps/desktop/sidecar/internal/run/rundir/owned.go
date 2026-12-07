@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package bash
+package rundir
 
 import (
 	"context"
@@ -27,13 +27,13 @@ import (
 // removal still running then keeps its slot until it ends.
 const removeWait = time.Second
 
-// makeOwned is makeDirs' answer, made under sandbox.Bounded: the folders sit
+// MakeOwned is makeDirs' answer, made under sandbox.Bounded: the folders sit
 // under the cache, which can be a mount that stalls. A caller whose ctx ends
 // returns ctx's error at once, while makeDirs keeps its slot until it returns.
 // What makeDirs makes once ctx has ended is never the caller's: remove takes it
 // in the same slot, and msg is logged if that fails. remove is a plain removal,
-// never removeOwned, which would wait for a slot of its own.
-func makeOwned[T any](ctx context.Context, makeDirs func() (T, error), remove func(T) error, msg string) (T, error) {
+// never RemoveOwned, which would wait for a slot of its own.
+func MakeOwned[T any](ctx context.Context, makeDirs func() (T, error), remove func(T) error, msg string) (T, error) {
 	var (
 		mu     sync.Mutex
 		gaveUp bool
@@ -66,10 +66,10 @@ func makeOwned[T any](ctx context.Context, makeDirs func() (T, error), remove fu
 	return zero, ctx.Err()
 }
 
-// removeOwned runs remove under sandbox.Bounded and waits for it at most
-// wait; removeBounded says what is logged.
-func removeOwned(wait time.Duration, remove func() error, msg string) {
-	ctx, cancel := context.WithTimeout(context.Background(), wait)
+// RemoveOwned runs remove under sandbox.Bounded and waits for it at most
+// removeWait; removeBounded says what is logged.
+func RemoveOwned(remove func() error, msg string) {
+	ctx, cancel := context.WithTimeout(context.Background(), removeWait)
 	defer cancel()
 	removeBounded(ctx, remove, msg)
 }

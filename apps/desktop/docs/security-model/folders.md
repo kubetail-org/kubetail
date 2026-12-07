@@ -134,7 +134,7 @@ Kubetail's folders are the fence a sandboxed command must not read, and a symlin
 
 ### FOLD-15
 
-- **Where:** `sidecar/internal/tools/bash/rundir_unix.go`
+- **Where:** `sidecar/internal/tools/bash/sandboxdirs_unix.go`
 - `TestACommandRefusesASnapshotAnotherCouldSwap`, `TestARunsDirectoryNotThisUsersAloneMakesNoRun` — no command starts while the directory is not this user's alone.
 - Note: every command sources the snapshot there, and a sandboxed run keeps its kubeconfig there.
 - Note: before each sandboxed run the sidecar refuses a runtime folder that is a link, that another user owns, or that group or others can write (`checkPrivate`).

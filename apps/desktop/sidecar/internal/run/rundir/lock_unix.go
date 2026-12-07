@@ -14,12 +14,11 @@
 
 //go:build !windows
 
-package bash
+package rundir
 
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -29,45 +28,7 @@ import (
 	"syscall"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/rootdir"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/loginshell"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 )
-
-// TempDir makes a login shell's TMPDIR as a sandboxed run's is made: a <pid>-*
-// folder under tmpDir, taken under the sidecar's lock so a sweep never removes
-// it mid-run, seeded, and removed by the cleanup it answers. Both are owned as
-// a run's folders are (makeOwned, removeOwned).
-func TempDir(tmpDir string) loginshell.TempDir {
-	return func(ctx context.Context) (string, func(), error) {
-		dir, err := makeOwned(ctx, func() (string, error) { return makeTempDir(ctx, tmpDir) }, removeUnder, tempDirNotRemoved)
-		if err != nil {
-			return "", nil, err
-		}
-		return dir, func() { removeTempDir(dir) }, nil
-	}
-}
-
-func makeTempDir(ctx context.Context, tmpDir string) (string, error) {
-	pid := os.Getpid()
-	if err := os.MkdirAll(tmpDir, 0o700); err != nil {
-		return "", err
-	}
-	if err := holdRunLock(ctx, tmpDir, pid); err != nil {
-		return "", err
-	}
-	dir, err := os.MkdirTemp(tmpDir, strconv.Itoa(pid)+"-*")
-	if err != nil {
-		return "", err
-	}
-	sandbox.SeedTmpDir(dir)
-	return dir, nil
-}
-
-const tempDirNotRemoved = "could not remove the login shell's TMPDIR; the next start sweeps it"
-
-func removeTempDir(dir string) {
-	removeOwned(removeWait, func() error { return removeUnder(dir) }, tempDirNotRemoved)
-}
 
 // A sidecar holds a lock, <pid>.lock in each directory it makes its runs'
 // directories in, for as long as it lives. A lock dies with its process, while
@@ -85,12 +46,12 @@ var heldLocks = struct {
 
 func lockName(pid int) string { return strconv.Itoa(pid) + ".lock" }
 
-// holdRunLock takes the lock of the sidecar pid names in dir, once, and keeps
-// it for the life of the process. It waits out a sweep holding the lock for a
+// HoldLock takes the lock of the sidecar pid names in dir, once, and keeps it
+// for the life of the process. It waits out a sweep holding the lock for a
 // moment, and takes it again when that sweep removed the file, since a lock on
 // a removed file guards nothing. A caller whose ctx ends while another holds
 // heldLocks returns ctx's error.
-func holdRunLock(ctx context.Context, dir string, pid int) error {
+func HoldLock(ctx context.Context, dir string, pid int) error {
 	path := filepath.Join(dir, lockName(pid))
 	select {
 	case heldLocks.turn <- struct{}{}:
@@ -127,12 +88,12 @@ func holdRunLock(ctx context.Context, dir string, pid int) error {
 	}
 }
 
-// sweepRunDirs removes the run directories under dir, the runs or the tmp
-// directory, of every sidecar that no longer holds its lock, and the locks it
-// can take: what a crash left. It matches a directory named <pid>-* and a file
+// Sweep removes the run directories under dir, the runs or the tmp directory,
+// of every sidecar that no longer holds its lock, and the locks it can take:
+// what a crash left. It matches a directory named <pid>-* and a file
 // named <pid>.lock and nothing else. A directory not made yet holds none. A
 // failure is logged, and the next start tries again.
-func sweepRunDirs(dir string) {
+func Sweep(dir string) {
 	root, err := os.OpenRoot(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return
@@ -221,21 +182,4 @@ func lockPID(name string) (int, bool) {
 func parsePID(digits string) (int, bool) {
 	pid, err := strconv.Atoi(digits)
 	return pid, err == nil && pid > 0
-}
-
-// checkPrivate refuses dir unless it is a directory, not a link, that this user
-// owns and no one else can write. Without XDG_RUNTIME_DIR the runtime directory
-// is /tmp/kubetail-<uid>, whose name another user can take once it is removed,
-// and whoever owns it could swap the snapshot every command sources or a run's
-// kubeconfig.
-func checkPrivate(dir string) error {
-	info, err := os.Lstat(dir)
-	if err != nil {
-		return err
-	}
-	st, ok := info.Sys().(*syscall.Stat_t)
-	if !info.IsDir() || !ok || int(st.Uid) != os.Getuid() || info.Mode().Perm()&0o022 != 0 {
-		return fmt.Errorf("%s is not a directory of this user's alone", dir)
-	}
-	return nil
 }

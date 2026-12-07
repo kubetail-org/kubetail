@@ -581,8 +581,8 @@ func tool(t *testing.T) *Tool {
 }
 
 // runsIn is a runs directory for one test, made in a short temp directory of
-// the test's own, since newRunDir refuses one whose parent is not this user's
-// alone.
+// the test's own, since newSandboxDirs refuses one whose parent is not this
+// user's alone.
 func runsIn(t *testing.T) string {
 	t.Helper()
 	runs := filepath.Join(shortTemp(t), "runs")
