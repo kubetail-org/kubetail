@@ -183,7 +183,7 @@ type specChangeRow struct {
 func specChanges(t *testing.T, s *Store, uid string) []specChangeRow {
 	t.Helper()
 	rows, err := db(t, s).QueryContext(context.Background(), `
-		SELECT seq, at, relisted, changes, truncated FROM spec_changes WHERE object_uid = ? ORDER BY seq`, uid)
+		SELECT seq, at, is_relisted, changes_json, is_truncated FROM spec_changes WHERE object_uid = ? ORDER BY seq`, uid)
 	require.NoError(t, err)
 	defer rows.Close()
 	var out []specChangeRow
@@ -525,33 +525,33 @@ func TestADiffsCredentialsReachNoQuery(t *testing.T) {
 		"an env var's value": {deploymentKind,
 			withEnv("1", map[string]any{"name": "DB_PASSWORD", "value": "alpha"}),
 			withEnv("2", map[string]any{"name": "DB_PASSWORD", "value": "bravo"}),
-			`changes ->> '$[0].new'`},
+			`changes_json ->> '$[0].new'`},
 		"an added env var": {deploymentKind,
 			withEnv("1"),
 			withEnv("2", map[string]any{"name": "DB_PASSWORD", "value": "bravo"}),
-			`changes ->> '$[0].new.value'`},
+			`changes_json ->> '$[0].new.value'`},
 		"a ConfigMap's password": {configMapKind, configMap("1", "alpha"), configMap("2", "bravo"),
-			`changes ->> '$[0].new'`},
+			`changes_json ->> '$[0].new'`},
 		"a named setting outside a list": {backupKind, setting("1", "alpha"), setting("2", "bravo"),
-			`changes ->> '$[0].new'`},
+			`changes_json ->> '$[0].new'`},
 		"an item of a list compared by index": {backupKind, params("1", "alpha"), params("2", "bravo"),
-			`changes ->> '$[0].new'`},
+			`changes_json ->> '$[0].new'`},
 		"an added container": {backupKind,
 			containers("1"),
 			containers("2", map[string]any{"name": "app", "env": []any{map[string]any{"name": "DB_PASSWORD", "value": "bravo"}}}),
-			`changes ->> '$[0].new.env[0].value'`},
+			`changes_json ->> '$[0].new.env[0].value'`},
 		"an item under a credential edited": {backupKind,
 			password("1", item("alpha", "1"), item("bravo", "1")),
 			password("2", item("alpha", "2"), item("bravo", "1")),
-			`changes ->> '$[0].new'`},
+			`changes_json ->> '$[0].new'`},
 		"a list under a credential reordered": {backupKind,
 			password("1", item("alpha", "1"), item("bravo", "1")),
 			password("2", item("bravo", "1"), item("alpha", "1")),
-			`changes ->> '$[0].new'`},
+			`changes_json ->> '$[0].new'`},
 		"a value long only before it is masked": {backupKind,
 			backup("1", map[string]any{}),
 			backup("2", map[string]any{"auth": map[string]any{"token": long, "user": "bob"}}),
-			`changes ->> '$[0].new.token'`},
+			`changes_json ->> '$[0].new.token'`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -559,7 +559,7 @@ func TestADiffsCredentialsReachNoQuery(t *testing.T) {
 			applyAll(t, s, c.k, obj(c.old), obj(c.new))
 
 			row := onlySpecChange(t, s, "d-1")
-			viewed := query(t, s, `SELECT changes FROM spec_changes`).Rows
+			viewed := query(t, s, `SELECT changes_json FROM spec_changes`).Rows
 			scalar := query(t, s, `SELECT `+c.scalar+` FROM spec_changes`).Rows
 			for _, text := range []string{row.Changes, fmt.Sprint(viewed), fmt.Sprint(scalar)} {
 				assert.NotContains(t, text, "alpha")

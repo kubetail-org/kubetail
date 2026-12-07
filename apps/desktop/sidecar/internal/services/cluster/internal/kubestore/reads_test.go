@@ -162,7 +162,7 @@ func TestKindCatalogWithHashReportsAnUnwrittenTable(t *testing.T) {
 	assert.Empty(t, rows)
 }
 
-// last_seen has one-second resolution, and a relist re-inserts every row with fresh rowids,
+// last_seen_at has one-second resolution, and a relist re-inserts every row with fresh rowids,
 // so rows tied on a second would reshuffle between two reads if the order were left to rowid.
 // The uid tiebreak is what makes the order total.
 func TestEventsBreaksLastSeenTiesByUID(t *testing.T) {
@@ -278,7 +278,7 @@ func TestObjectBodyCarriesAPodsContainerStatuses(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "CrashLoopBackOff", pod.StatusLabel)
 	assert.Equal(t, []ContainerStatus{
-		{Name: "migrate", Init: true, Label: "Completed", Verdict: verdictOK},
+		{Name: "migrate", IsInit: true, Label: "Completed", Verdict: verdictOK},
 		{Name: "proxy", Label: "ContainerCreating", Verdict: verdictPending},
 		{Name: "api", Label: "CrashLoopBackOff", Verdict: verdictFailing},
 	}, pod.Containers)
@@ -368,12 +368,11 @@ func TestKindCatalogReportsARowItCannotScan(t *testing.T) {
 
 	ctx := context.Background()
 	s := newTestStore(t)
-	_, err := db(t, s).ExecContext(ctx,
-		`INSERT INTO kind_catalog(api_version, kind, resource, scope, is_crd)
-		 VALUES ('v1', 'Pod', 'pods', 'Namespaced', 2)`)
-	require.NoError(t, err)
+	// A view, since the table's CHECK refuses a flag that is not 0 or 1.
+	swapTable(t, s, "kind_catalog", `SELECT 'v1' AS api_version, 'Pod' AS kind, 'pods' AS resource,
+		'Namespaced' AS scope, 2 AS is_crd, NULL AS schema_json, NULL AS printer_columns_json`)
 
-	_, err = s.KindCatalog(ctx)
+	_, err := s.KindCatalog(ctx)
 
 	assert.ErrorContains(t, err, "read kind catalog")
 }
@@ -459,8 +458,8 @@ func TestEventsWithCursorReportsAReadItCannotMake(t *testing.T) {
 		"the rows": func(t *testing.T, s *Store) { dropTable(t, s, "events") },
 		"a row it cannot scan": func(t *testing.T, s *Store) {
 			swapTable(t, s, "events", `SELECT NULL AS uid, 'Normal' AS type, 'Started' AS reason,
-				'' AS message, 1 AS count, 0 AS first_seen, 0 AS last_seen,
-				'Pod' AS involved_kind, 'prod' AS involved_ns, 'api-0' AS involved_name`)
+				'' AS message, 1 AS count, 0 AS first_seen_at, 0 AS last_seen_at,
+				'Pod' AS involved_kind, 'prod' AS involved_namespace, 'api-0' AS involved_name`)
 		},
 	}
 	for name, brk := range breaks {
@@ -486,7 +485,7 @@ func TestKindCatalogWithHashReportsAReadThatFailsMidway(t *testing.T) {
 	// itself cannot see.
 	swapTable(t, s, "kind_catalog", `SELECT 'v1' AS api_version, 'Pod' AS kind,
 		'pods' AS resource, 'Namespaced' AS scope, 0 AS is_crd,
-		NULL AS schema_json, NULL AS printer_columns
+		NULL AS schema_json, NULL AS printer_columns_json
 		UNION ALL SELECT 'v1', json_extract('{', '$.a'), 'x', 'Namespaced', 0, NULL, NULL`)
 
 	_, _, _, err := s.KindCatalogWithHash(context.Background())

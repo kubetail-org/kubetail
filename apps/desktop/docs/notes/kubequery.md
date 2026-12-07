@@ -71,15 +71,15 @@ is `''` for the core group.
 ```
 objects         uid, api_version, api_group, version, kind, resource, namespace, name,
                 created_at, changed_at, generation, resource_version,
-                phase, ready, total, restarts, node_name, owner_uid,
+                phase, ready_count, total_count, restart_count, node_name, owner_uid,
                 status_label, status_verdict, status_first_seen_at, status_cluster_at, labels, body
                 -- labels and body are JSON text; body is the whole object, as the cache keeps it;
                 -- the status_ columns are the dashboard's reading of the object's status
 deleted_objects uid, api_version, api_group, version, kind, namespace, name, owner_uid,
-                node_name, created_at, seq, deleted_at, relisted, confirmed_at, resource_version, body
+                node_name, created_at, seq, deleted_at, is_relisted, confirmed_at, resource_version, body
                 -- an object the cache saw deleted; body only for one with no controller owner
-spec_changes    object_uid, seq, at, relisted, op, api_group, kind, namespace, name,
-                resource_version, changes, truncated, last_body
+spec_changes    object_uid, seq, at, is_relisted, op, api_group, kind, namespace, name,
+                resource_version, changes_json, is_truncated, last_body
                 -- op 'update': one change to an object's spec, labels or annotations, changes its
                 -- diff; op 'delete': an object with no controller owner the cluster deleted, its
                 -- last body; op 'left-cache': one a relist found missing, which may still exist
@@ -87,36 +87,36 @@ related         object_uid, relation, related_uid
                 -- what an object depends on now: self, owner, ref, ref-by-name, selector, node, node-by-name
 labels          object_uid, key, value
 annotations     object_uid, key, value
-owners          object_uid, owner_uid, controller    -- direct ownerReferences
+owners          object_uid, owner_uid, is_controller -- direct ownerReferences
 ancestors       object_uid, ancestor_uid, depth      -- every owner above, to depth 8; 1 is direct
 events          uid, involved_uid, involved_kind, involved_namespace, involved_name,
-                type, reason, message, first_seen, last_seen, count, reporting_controller,
+                type, reason, message, first_seen_at, last_seen_at, count, reporting_controller,
                 reporting_instance, deleted_at, body
                 -- the events in the cache and those that left it, which have deleted_at and a null body
 phase_history   object_uid, seq, at, phase, resource_version
 conditions      object_uid, type, status, reason, transitioned_at
-condition_history object_uid, type, seq, at, status, reason, removed, resource_version
+condition_history object_uid, type, seq, at, status, reason, is_removed, resource_version
 container_status_history
-                pod_uid, name, seq, at, state, reason, exit_code, ready, restarts,
+                pod_uid, name, seq, at, state, reason, exit_code, is_ready, restart_count,
                 last_reason, last_exit_code, last_started_at, last_finished_at, running_image,
                 image_id, container_id, resource_version
                 -- a history row is one change the cache saw, ordered by seq; at is when the
                 -- cache saw it; the oldest row shows only what held then, not when it began;
                 -- resource_version is the write's, etcd's revision on most clusters
 crash_loop_onsets pod_uid, name, seq, at, resource_version -- where each container's current crash loop began
-kinds           api_version, api_group, version, kind, resource, scope, is_crd, count
-containers      pod_uid, name, init, position, sidecar, image, running_image, image_id, ready, restarts, state,
+kinds           api_version, api_group, version, kind, resource, scope, is_crd, object_count
+containers      pod_uid, name, is_init, position, is_sidecar, image, running_image, image_id, is_ready, restart_count, state,
                 reason, exit_code, last_reason, last_exit_code,
                 cpu_request, cpu_limit, memory_request, memory_limit   -- cores and bytes
 selects         selector_uid, pod_uid                -- the Pods each selector matches in its namespace
-refs            object_uid, path, to_group, to_kind, to_namespace, to_name, key, optional, to_uid, to_listed
-                -- to_uid null with to_listed 1: a missing target; to_listed 0: the cache cannot tell
+refs            object_uid, path, to_group, to_kind, to_namespace, to_name, key, is_optional, to_uid, is_to_kind_listed
+                -- to_uid null with is_to_kind_listed 1: a missing target; is_to_kind_listed 0: the cache cannot tell
 ```
 
 A deleted object leaves a `deleted_objects` row, and its history stays under its uid until the
 row goes: at the first history sweep past 30 days, or once the newest 13,000 have passed it. The
 history sweep runs when the cache opens and hourly while it is open. `deleted_at` is when the object
-left the cache. `relisted` 1 is an object a relist found missing, at some time since the kind was
+left the cache. `is_relisted` 1 is an object a relist found missing, at some time since the kind was
 last listed, or one whose body the cache could not read, so the cluster may still have it. A watch
 delete that follows sets it to 0 and keeps `deleted_at`, so the cluster's delete can come after it.
 `owner_uid`, in both views, is the object's controller read off its own row, so a Pod still names a
@@ -126,7 +126,7 @@ controller owner keeps its last `body`, and the oldest are dropped past a 64 MiB
 
 A `spec_changes` row is one write that changed an object's tracked part: its body without
 `status`, `apiVersion`, `kind` and every `metadata` key but `labels` and `annotations`.
-EndpointSlices are not tracked. `changes` holds an entry per field that changed, its `path`
+EndpointSlices are not tracked. `changes_json` holds an entry per field that changed, its `path`
 written as SQLite writes one (a quoted key takes JSON's escapes; a `\` or `]` in a `[name=…]`
 item has a `\` before it) and its `old` and `new` values: a map is compared key by key, a list
 whose items all have a unique `name` by name (`containers[name=app]`, with a reorder an entry of
@@ -135,7 +135,7 @@ entries and 16 KiB, and a credential's values are `[redacted]`, masked when the 
 the rules `safe.RedactJSON` reads a body by. A Secret written with a new
 `resourceVersion` and an unchanged tracked part gets one entry, `{"path": "$.data", "redacted": true}`. A row an older build
 wrote is rewritten with no entry: its body may be derived differently. `seq` orders one
-object's rows and no more: each kind has its own stream. `relisted` 1 is a change a relist found
+object's rows and no more: each kind has its own stream. `is_relisted` 1 is a change a relist found
 after a gap. Rows are kept 30 days and 100 per object, and a deleted object's until its
 `deleted_objects` row goes.
 
@@ -171,15 +171,15 @@ call parses a body.
 -- sidecars started before it, then its overhead. A Pod that sets its own asks that.
 -- Filter on the phase: a Pod in CrashLoopBackOff is still Running and holds its request.
 WITH c AS (
-  SELECT pod_uid, init, sidecar, coalesce(cpu_request, 0) AS cpu,
-         coalesce(sum(cpu_request) FILTER (WHERE sidecar = 1)
-                    OVER (PARTITION BY pod_uid, init ORDER BY position), 0) AS sidecars_before
+  SELECT pod_uid, is_init, is_sidecar, coalesce(cpu_request, 0) AS cpu,
+         coalesce(sum(cpu_request) FILTER (WHERE is_sidecar = 1)
+                    OVER (PARTITION BY pod_uid, is_init ORDER BY position), 0) AS sidecars_before
   FROM containers
 ),
 pod AS (
   SELECT pod_uid,
-         max(sum(cpu) FILTER (WHERE init = 0 OR sidecar = 1),
-             coalesce(max(cpu + sidecars_before) FILTER (WHERE init = 1 AND sidecar = 0), 0)) AS cpu
+         max(sum(cpu) FILTER (WHERE is_init = 0 OR is_sidecar = 1),
+             coalesce(max(cpu + sidecars_before) FILTER (WHERE is_init = 1 AND is_sidecar = 0), 0)) AS cpu
   FROM c
   GROUP BY pod_uid
 )
@@ -201,7 +201,7 @@ FROM objects s
 WHERE s.kind = 'Service' AND json_extract(s.body, '$.spec.selector') IS NOT NULL
   AND NOT EXISTS (
     SELECT 1 FROM selects x JOIN objects p ON p.uid = x.pod_uid
-    WHERE x.selector_uid = s.uid AND p.total > 0 AND p.ready = p.total);
+    WHERE x.selector_uid = s.uid AND p.total_count > 0 AND p.ready_count = p.total_count);
 
 -- What changed in the last 30 minutes, leaving out what changes every few seconds
 SELECT kind, namespace, name, datetime(changed_at / 1000, 'unixepoch') AS at
@@ -228,9 +228,9 @@ SELECT o.name FROM conditions c JOIN objects o ON o.uid = c.object_uid
 WHERE o.api_version = 'v1' AND o.kind = 'Node' AND c.type = 'DiskPressure' AND c.status = 'True';
 
 -- The Pods gone from the cache in the last hour, and each container's last state the cache saw.
--- relisted 1 is one a relist found missing, which the cluster may still have.
-SELECT d.namespace, d.name, d.deleted_at, d.relisted, h.name AS container, h.state, h.reason,
-       h.restarts, h.last_reason
+-- is_relisted 1 is one a relist found missing, which the cluster may still have.
+SELECT d.namespace, d.name, d.deleted_at, d.is_relisted, h.name AS container, h.state, h.reason,
+       h.restart_count, h.last_reason
 FROM deleted_objects d
 JOIN container_status_history h ON h.pod_uid = d.uid
 WHERE d.api_version = 'v1' AND d.kind = 'Pod' AND d.deleted_at > (unixepoch() - 3600) * 1000
@@ -240,23 +240,23 @@ ORDER BY d.deleted_at DESC, h.name;
 
 -- The same Pods' warnings, those the cluster has expired included. The IN reaches each events
 -- table's index; the join alone would read every event. The Pod's own row names it.
-SELECT d.namespace, d.name, e.last_seen, e.reason, e.message
+SELECT d.namespace, d.name, e.last_seen_at, e.reason, e.message
 FROM deleted_objects d
 JOIN events e ON e.involved_uid = d.uid
 WHERE e.type = 'Warning' AND e.involved_uid IN (
   SELECT uid FROM deleted_objects
   WHERE api_version = 'v1' AND kind = 'Pod' AND deleted_at > (unixepoch() - 3600) * 1000)
-ORDER BY d.deleted_at DESC, e.last_seen;
+ORDER BY d.deleted_at DESC, e.last_seen_at;
 
 -- Every change to one Deployment's spec, newest first
-SELECT datetime(c.at / 1000, 'unixepoch') AS at, c.relisted, e.value ->> 'path' AS path,
+SELECT datetime(c.at / 1000, 'unixepoch') AS at, c.is_relisted, e.value ->> 'path' AS path,
        e.value ->> 'old' AS old, e.value ->> 'new' AS new
-FROM spec_changes c, json_each(c.changes) e
+FROM spec_changes c, json_each(c.changes_json) e
 WHERE c.kind = 'Deployment' AND c.namespace = 'shop' AND c.name = 'api' AND c.op = 'update'
 ORDER BY c.seq DESC;
 
 -- Every change to a Node's Ready condition in the last day, in order
-SELECT o.name, datetime(h.at / 1000, 'unixepoch') AS at, h.status, h.reason, h.removed
+SELECT o.name, datetime(h.at / 1000, 'unixepoch') AS at, h.status, h.reason, h.is_removed
 FROM condition_history h JOIN objects o ON o.uid = h.object_uid
 WHERE o.api_version = 'v1' AND o.kind = 'Node' AND h.type = 'Ready'
   AND h.at > (unixepoch() - 86400) * 1000

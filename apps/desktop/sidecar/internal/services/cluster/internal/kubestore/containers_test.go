@@ -80,16 +80,16 @@ func TestContainersReadSpecAndStatus(t *testing.T) {
 	})
 
 	assert.Equal(t, []containerRow{
-		{Init: 1, Position: 0, Name: "migrate", Image: new("api:1"), ImageID: new("api@sha256:a"), ContainerID: new("containerd://m1"),
-			Ready: new(0), Restarts: new(int64(0)), State: new("terminated"), Reason: new("Completed"), ExitCode: new(int64(0)),
+		{IsInit: 1, Position: 0, Name: "migrate", Image: new("api:1"), ImageID: new("api@sha256:a"), ContainerID: new("containerd://m1"),
+			IsReady: new(0), RestartCount: new(int64(0)), State: new("terminated"), Reason: new("Completed"), ExitCode: new(int64(0)),
 			CPURequest: new(1.0), CPULimit: new(2.0), MemoryRequest: new(float64(1 << 30)), MemoryLimit: new(float64(2 << 30))},
-		{Init: 1, Position: 1, Name: "proxy", Sidecar: 1, Image: new("envoy:1"), ImageID: new("envoy@sha256:b"), ContainerID: new("containerd://p1"),
-			Ready: new(1), Restarts: new(int64(0)), State: new("running")},
-		{Init: 0, Position: 0, Name: "api", Image: new("api:1"), ImageID: new("api@sha256:a"),
-			Ready: new(0), Restarts: new(int64(4)), State: new("waiting"), Reason: new("CrashLoopBackOff"),
+		{IsInit: 1, Position: 1, Name: "proxy", IsSidecar: 1, Image: new("envoy:1"), ImageID: new("envoy@sha256:b"), ContainerID: new("containerd://p1"),
+			IsReady: new(1), RestartCount: new(int64(0)), State: new("running")},
+		{IsInit: 0, Position: 0, Name: "api", Image: new("api:1"), ImageID: new("api@sha256:a"),
+			IsReady: new(0), RestartCount: new(int64(4)), State: new("waiting"), Reason: new("CrashLoopBackOff"),
 			LastReason: new("OOMKilled"), LastExitCode: new(int64(137)), LastContainerID: new("containerd://a4"),
 			CPURequest: new(0.25), MemoryRequest: new(float64(512 << 20))},
-		{Init: 0, Position: 1, Name: "sidecar", Image: new("log:1")},
+		{IsInit: 0, Position: 1, Name: "sidecar", Image: new("log:1")},
 	}, containersOf(u))
 }
 
@@ -137,7 +137,7 @@ func TestContainersSkipWhatIsNotAnObject(t *testing.T) {
 		"containerStatuses": []any{"log", map[string]any{"ready": true}},
 	})
 
-	assert.Equal(t, []containerRow{{Init: 0, Position: 1, Name: "log", Image: new("log:1")}}, containersOf(u))
+	assert.Equal(t, []containerRow{{IsInit: 0, Position: 1, Name: "log", Image: new("log:1")}}, containersOf(u))
 }
 
 // Only a core Pod has containers: another kind, or a Pod of another group, has none.
@@ -157,7 +157,7 @@ func TestContainersOfANonPodIsNone(t *testing.T) {
 func containerNames(t *testing.T, s *Store, uid string) []string {
 	t.Helper()
 	rows, err := db(t, s).QueryContext(context.Background(),
-		`SELECT init || '/' || position || ':' || name FROM containers WHERE pod_uid = ? ORDER BY init DESC, position`, uid)
+		`SELECT is_init || '/' || position || ':' || name FROM containers WHERE pod_uid = ? ORDER BY is_init DESC, position`, uid)
 	require.NoError(t, err)
 	defer rows.Close()
 	names := []string{}
@@ -192,7 +192,7 @@ func TestContainersFollowTheirPod(t *testing.T) {
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, podWithContainers("pod", "1", "api", "log")))
 	assert.Equal(t, []string{"1/0:init", "0/0:api", "0/1:log"}, containerNames(t, s, "pod"))
 	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM containers WHERE pod_uid = 'pod' AND name = 'api'
-		AND image = 'api:1' AND cpu_request = 0.1 AND memory_limit = 1073741824 AND sidecar = 0`))
+		AND image = 'api:1' AND cpu_request = 0.1 AND memory_limit = 1073741824 AND is_sidecar = 0`))
 
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, podWithContainers("pod", "2", "api")))
 	assert.Equal(t, []string{"1/0:init", "0/0:api"}, containerNames(t, s, "pod"))

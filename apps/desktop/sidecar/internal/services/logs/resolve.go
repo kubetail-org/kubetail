@@ -452,22 +452,22 @@ func podsStatement(src ScopeSource, kind mirrorKind, filters []ScopeFilter) (str
 coalesce(p.body -> '$.metadata.labels', '{}'),
 c.name = `+defaultContainer+`,
 (SELECT s.value FROM json_each(p.body,
-	CASE c.init WHEN 1 THEN '$.status.initContainerStatuses' ELSE '$.status.containerStatuses' END) s
+	CASE c.is_init WHEN 1 THEN '$.status.initContainerStatuses' ELSE '$.status.containerStatuses' END) s
 WHERE s.value ->> '$.name' = c.name),
 `+podOwners, src, kind, filters)
 	hasLog := "c.container_id <> '' OR c.last_container_id <> ''"
 	if src.Previous {
 		hasLog = "c.last_container_id <> ''"
 	}
-	return sql + " WHERE " + hasLog + fmt.Sprintf(` ORDER BY p.name, c.init DESC, c.position LIMIT %d`, MaxStreams+1), args
+	return sql + " WHERE " + hasLog + fmt.Sprintf(` ORDER BY p.name, c.is_init DESC, c.position LIMIT %d`, MaxStreams+1), args
 }
 
 // podOwners is the controllers above the pod p as a JSON array of UIDs, nearest
 // first: the walk podsOf makes down, read up, to the same depth.
 const podOwners = `(SELECT json_group_array(uid) FROM (WITH RECURSIVE up(uid, depth) AS (
-SELECT r.owner_uid, 1 FROM owners r WHERE r.object_uid = p.uid AND r.controller = 1
+SELECT r.owner_uid, 1 FROM owners r WHERE r.object_uid = p.uid AND r.is_controller = 1
 UNION ALL
-SELECT r.owner_uid, up.depth + 1 FROM up JOIN owners r ON r.object_uid = up.uid WHERE r.controller = 1 AND up.depth < 8
+SELECT r.owner_uid, up.depth + 1 FROM up JOIN owners r ON r.object_uid = up.uid WHERE r.is_controller = 1 AND up.depth < 8
 ) SELECT uid FROM up ORDER BY depth))`
 
 // containersSelect is the SELECT of columns from the containers c that src reads
@@ -616,7 +616,7 @@ func podsOf(src ScopeSource, kind mirrorKind) (string, []any) {
 	return `p.namespace = ? AND p.uid IN (WITH RECURSIVE down(uid, depth) AS (
 SELECT o.uid, 0 FROM objects o WHERE o.api_version = ? AND o.kind = ? AND o.namespace = ? AND o.name = ?
 UNION ALL
-SELECT r.object_uid, down.depth + 1 FROM down JOIN owners r ON r.owner_uid = down.uid WHERE r.controller = 1 AND down.depth < 8
+SELECT r.object_uid, down.depth + 1 FROM down JOIN owners r ON r.owner_uid = down.uid WHERE r.is_controller = 1 AND down.depth < 8
 ) SELECT uid FROM down)`, []any{src.Namespace, kind.apiVersion, kind.kind, src.Namespace, src.Name}
 }
 
@@ -637,7 +637,7 @@ func containersOf(src ScopeSource) (string, []any) {
 // picks it: the one the annotation names when p has it, else p's first.
 const defaultContainer = `coalesce(
 (SELECT d.name FROM containers d WHERE d.pod_uid = p.uid AND d.name = p.body ->> '$.metadata.annotations."` + DefaultContainerAnnotation + `"'),
-(SELECT d.name FROM containers d WHERE d.pod_uid = p.uid AND d.init = 0 ORDER BY d.position LIMIT 1))`
+(SELECT d.name FROM containers d WHERE d.pod_uid = p.uid AND d.is_init = 0 ORDER BY d.position LIMIT 1))`
 
 // kindOf is src's kind in the mirror, refusing one outside the enum.
 func kindOf(src ScopeSource) (mirrorKind, error) {

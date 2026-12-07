@@ -75,16 +75,16 @@ CREATE TABLE kind_cookies (
 --
 -- phase is status.phase as the object has it, for every kind. The others, per kind:
 --
---   Pod         ready/total: ready vs total containers
+--   Pod         ready_count/total_count: ready vs total containers
 --               restart_count: sum across containers, init containers included
 --               node_name: spec.nodeName
---   Deployment  ready/total: readyReplicas / spec.replicas
+--   Deployment  ready_count/total_count: readyReplicas / spec.replicas
 --   StatefulSet same as Deployment
 --   ReplicaSet  same as Deployment
---   DaemonSet   ready/total: numberReady / desiredNumberScheduled
---   Node        ready: 1 if Ready=True else 0, of 1
---   PVC         ready: 1 if Bound else 0, of 1
---   Job         ready: 1 if Complete=True else 0, of 1
+--   DaemonSet   ready_count/total_count: numberReady / desiredNumberScheduled
+--   Node        ready_count: 1 if Ready=True else 0, of 1
+--   PVC         ready_count: 1 if Bound else 0, of 1
+--   Job         ready_count: 1 if Complete=True else 0, of 1
 --
 -- status_verdict, status_label, status_first_seen_at and status_cluster_at are a write-time
 -- reading of an object's status, which the dashboard draws (objectstatus.go): what the status
@@ -142,19 +142,19 @@ CREATE TABLE objects (
     status_expires_at    INTEGER,
     raw_json             BLOB NOT NULL
 ) STRICT;
-CREATE INDEX objects_kind_ns_name   ON objects(api_version, kind, namespace, name);
-CREATE INDEX objects_kind_node_name ON objects(api_version, kind, node_name);
-CREATE INDEX objects_kind_ready     ON objects(api_version, kind, ready_count, total_count) WHERE ready_count IS NOT NULL;
+CREATE INDEX objects_kind_namespace_name ON objects(api_version, kind, namespace, name);
+CREATE INDEX objects_kind_node_name      ON objects(api_version, kind, node_name);
+CREATE INDEX objects_kind_ready          ON objects(api_version, kind, ready_count, total_count) WHERE ready_count IS NOT NULL;
 -- Few kinds have a phase, so the index holds only the objects that do.
-CREATE INDEX objects_kind_phase     ON objects(api_version, kind, phase) WHERE phase IS NOT NULL;
-CREATE INDEX objects_ns_kind        ON objects(namespace, api_version, kind);
+CREATE INDEX objects_kind_phase          ON objects(api_version, kind, phase) WHERE phase IS NOT NULL;
+CREATE INDEX objects_namespace_kind      ON objects(namespace, api_version, kind);
 -- "What moved in this kind past position X" as a range scan, not a scan of the kind.
-CREATE INDEX objects_kind_seq       ON objects(api_version, kind, write_seq);
+CREATE INDEX objects_kind_seq            ON objects(api_version, kind, write_seq);
 -- The dashboard overview's pod counts, off the index alone, and its problem pods.
-CREATE INDEX objects_kind_verdict   ON objects(api_version, kind, status_verdict, namespace, status_first_seen_at, phase)
+CREATE INDEX objects_kind_verdict        ON objects(api_version, kind, status_verdict, namespace, status_first_seen_at, phase)
     WHERE status_verdict IS NOT NULL;
 -- The janitor's read of the statuses it rereads, and of the next one to expire.
-CREATE INDEX objects_status_expires ON objects(status_expires_at) WHERE status_expires_at IS NOT NULL;
+CREATE INDEX objects_status_expires      ON objects(status_expires_at) WHERE status_expires_at IS NOT NULL;
 
 -- owner_refs: the ownership graph (Deployment → ReplicaSet → Pod, Job → Pod,
 -- CRD → CRD), extracted from metadata.ownerReferences so a JOIN replaces JSON
@@ -171,7 +171,7 @@ CREATE INDEX objects_status_expires ON objects(status_expires_at) WHERE status_e
 CREATE TABLE owner_refs (
     child_uid     TEXT NOT NULL,
     owner_uid     TEXT NOT NULL,
-    is_controller INTEGER NOT NULL DEFAULT 0,
+    is_controller INTEGER NOT NULL DEFAULT 0 CHECK (is_controller IN (0, 1)),
     owner_kind    TEXT NOT NULL,
     PRIMARY KEY (child_uid, owner_uid)
 ) STRICT, WITHOUT ROWID;
@@ -211,16 +211,16 @@ CREATE INDEX labels_kv ON labels(key, value);
 -- suits, and a column added later only widens it.
 CREATE TABLE containers (
     pod_uid           TEXT NOT NULL,
-    init              INTEGER NOT NULL,
+    is_init           INTEGER NOT NULL CHECK (is_init IN (0, 1)),
     position          INTEGER NOT NULL,
     name              TEXT NOT NULL,
-    sidecar           INTEGER NOT NULL,
+    is_sidecar        INTEGER NOT NULL CHECK (is_sidecar IN (0, 1)),
     image             TEXT,
     running_image     TEXT,
     image_id          TEXT,
     container_id      TEXT,
-    ready             INTEGER,
-    restarts          INTEGER,
+    is_ready          INTEGER CHECK (is_ready IN (0, 1)),
+    restart_count     INTEGER,
     state             TEXT,
     reason            TEXT,
     exit_code         INTEGER,
@@ -235,7 +235,7 @@ CREATE TABLE containers (
     status_verdict    TEXT,
     status_expires_at INTEGER,
     retry_first_seen_at  INTEGER,
-    PRIMARY KEY (pod_uid, init, position)
+    PRIMARY KEY (pod_uid, is_init, position)
 ) STRICT;
 
 -- refs: one row per by-name reference an object makes — a Pod's volumes and env, an
@@ -253,7 +253,7 @@ CREATE TABLE refs (
     to_namespace TEXT NOT NULL,
     to_name      TEXT NOT NULL,
     key          TEXT,
-    optional     INTEGER NOT NULL,
+    is_optional  INTEGER NOT NULL CHECK (is_optional IN (0, 1)),
     PRIMARY KEY (object_uid, path)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX refs_to ON refs(to_group, to_kind, to_namespace, to_name);
@@ -261,25 +261,25 @@ CREATE INDEX refs_to ON refs(to_group, to_kind, to_namespace, to_name);
 -- selectors and selector_terms: the Pod selector an object carries — a Service's, a
 -- workload's, a PodDisruptionBudget's, a NetworkPolicy's — as apimachinery reads it, written
 -- with the object by selectors.go. A selector is its namespace and every requirement a Pod
--- must meet, one term each: op is In, NotIn, Exists or DoesNotExist, and vals a JSON array.
+-- must meet, one term each: operator is In, NotIn, Exists or DoesNotExist, and values_json a JSON array.
 -- A selector with no terms matches every Pod in its namespace; one that selects nothing has
 -- no row.
 --
--- WITHOUT ROWID, for the reason labels is. selectors_ns finds the selectors in one Pod's
+-- WITHOUT ROWID, for the reason labels is. selectors_namespace finds the selectors in one Pod's
 -- namespace.
 CREATE TABLE selectors (
     object_uid TEXT PRIMARY KEY,
     namespace  TEXT NOT NULL
 ) STRICT, WITHOUT ROWID;
-CREATE INDEX selectors_ns ON selectors(namespace);
+CREATE INDEX selectors_namespace ON selectors(namespace);
 
 CREATE TABLE selector_terms (
-    object_uid TEXT NOT NULL,
-    term       INTEGER NOT NULL,
-    key        TEXT NOT NULL,
-    op         TEXT NOT NULL,
-    vals       TEXT NOT NULL,
-    PRIMARY KEY (object_uid, term)
+    object_uid  TEXT NOT NULL,
+    position    INTEGER NOT NULL,
+    key         TEXT NOT NULL,
+    operator    TEXT NOT NULL,
+    values_json TEXT NOT NULL,
+    PRIMARY KEY (object_uid, position)
 ) STRICT, WITHOUT ROWID;
 
 -- conditions: each object's current status.conditions, of any kind, written with the object
@@ -299,8 +299,8 @@ CREATE TABLE conditions (
     PRIMARY KEY (object_uid, type)
 ) STRICT, WITHOUT ROWID;
 
--- events: apart from objects because an event has its own columns (first_seen,
--- last_seen, count) and its own access pattern — filtered by involved_uid and time
+-- events: apart from objects because an event has its own columns (first_seen_at,
+-- last_seen_at, count) and its own access pattern — filtered by involved_uid and time
 -- range, at high volume. Core v1 and events.k8s.io/v1 events land in this one row
 -- shape, so the row carries no api_version of its own.
 --
@@ -315,63 +315,63 @@ CREATE TABLE events (
     name                 TEXT,
     involved_uid         TEXT,
     involved_kind        TEXT,
-    involved_ns          TEXT,
+    involved_namespace   TEXT,
     involved_name        TEXT,
     type                 TEXT,
     reason               TEXT,
     message              TEXT,
-    first_seen           INTEGER,
-    last_seen            INTEGER,
+    first_seen_at        INTEGER,
+    last_seen_at         INTEGER,
     count                INTEGER,
     reporting_controller TEXT,
     reporting_instance   TEXT,
     raw_json             BLOB NOT NULL,
     updated_at           INTEGER NOT NULL
 ) STRICT;
-CREATE INDEX events_involved        ON events(involved_uid, last_seen DESC);
-CREATE INDEX events_kind_ns_name    ON events(involved_kind, involved_ns, involved_name, last_seen DESC);
+CREATE INDEX events_involved            ON events(involved_uid, last_seen_at DESC);
+CREATE INDEX events_kind_namespace_name ON events(involved_kind, involved_namespace, involved_name, last_seen_at DESC);
 -- The events snapshot's whole order, tiebreak included and in the same direction:
--- the read is unbounded by design, and an index that stops at last_seen leaves the
+-- the read is unbounded by design, and an index that stops at last_seen_at leaves the
 -- uid term to a temp b-tree — a full sort of the table on every snapshot.
-CREATE INDEX events_last_seen       ON events(last_seen DESC, uid DESC);
-CREATE INDEX events_seq             ON events(write_seq);
+CREATE INDEX events_last_seen_at        ON events(last_seen_at DESC, uid DESC);
+CREATE INDEX events_seq                 ON events(write_seq);
 -- The namespace scope counts the events about a namespace's objects off this index
--- alone. events_kind_ns_name holds involved_ns too, but behind involved_kind.
-CREATE INDEX events_involved_ns     ON events(involved_ns);
+-- alone. events_kind_namespace_name holds involved_namespace too, but behind involved_kind.
+CREATE INDEX events_involved_namespace  ON events(involved_namespace);
 -- The dashboard overview's warnings, in every namespace and in one: the count within the
 -- hour off the index alone, and the newest few in the snapshot's order.
-CREATE INDEX events_warning         ON events(last_seen DESC, uid DESC) WHERE type = 'Warning';
-CREATE INDEX events_warning_ns      ON events(involved_ns, last_seen DESC, uid DESC) WHERE type = 'Warning';
+CREATE INDEX events_warning             ON events(last_seen_at DESC, uid DESC) WHERE type = 'Warning';
+CREATE INDEX events_warning_namespace   ON events(involved_namespace, last_seen_at DESC, uid DESC) WHERE type = 'Warning';
 
 -- deleted_events: one row per event a watch delete or a relist's prune took from events, for
--- whatever reason. seq is the delete's write position; at is when the cache saw the event go.
+-- whatever reason. seq is the delete's write position; deleted_at is when the cache saw the event go.
 CREATE TABLE deleted_events (
     uid                  TEXT PRIMARY KEY,
     name                 TEXT,
     involved_uid         TEXT,
     involved_kind        TEXT,
-    involved_ns          TEXT,
+    involved_namespace   TEXT,
     involved_name        TEXT,
     type                 TEXT,
     reason               TEXT,
     message              TEXT,
-    first_seen           INTEGER,
-    last_seen            INTEGER,
+    first_seen_at        INTEGER,
+    last_seen_at         INTEGER,
     count                INTEGER,
     reporting_controller TEXT,
     reporting_instance   TEXT,
     seq                  INTEGER NOT NULL,
-    at                   INTEGER NOT NULL
+    deleted_at           INTEGER NOT NULL
 ) STRICT;
-CREATE INDEX deleted_events_involved     ON deleted_events(involved_uid, last_seen DESC);
-CREATE INDEX deleted_events_kind_ns_name ON deleted_events(involved_kind, involved_ns, involved_name, last_seen DESC);
-CREATE INDEX deleted_events_last_seen    ON deleted_events(last_seen DESC);
-CREATE INDEX deleted_events_at           ON deleted_events(at);
+CREATE INDEX deleted_events_involved            ON deleted_events(involved_uid, last_seen_at DESC);
+CREATE INDEX deleted_events_kind_namespace_name ON deleted_events(involved_kind, involved_namespace, involved_name, last_seen_at DESC);
+CREATE INDEX deleted_events_last_seen_at        ON deleted_events(last_seen_at DESC);
+CREATE INDEX deleted_events_deleted_at          ON deleted_events(deleted_at);
 -- Warning events and the rest, each in (seq, uid) order. The planner counts only an equality in
 -- an index's WHERE as covered, so the other index holds type itself, after uid so as not to
 -- break the order.
-CREATE INDEX deleted_events_warning_seq  ON deleted_events(seq, uid) WHERE type = 'Warning';
-CREATE INDEX deleted_events_other_seq    ON deleted_events(seq, uid, type) WHERE type IS NOT 'Warning';
+CREATE INDEX deleted_events_warning_seq         ON deleted_events(seq, uid) WHERE type = 'Warning';
+CREATE INDEX deleted_events_other_seq           ON deleted_events(seq, uid, type) WHERE type IS NOT 'Warning';
 
 -- A uid written again is live again: a relist prunes an event it could not read while the
 -- cluster still has it. The upsert's update path fires no insert trigger, so only a new event
@@ -404,7 +404,7 @@ CREATE TABLE phase_history (
 CREATE INDEX phase_history_object_seq ON phase_history(object_uid, seq);
 CREATE INDEX phase_history_at         ON phase_history(at);
 
--- removed marks a condition that went away, its status and reason NULL: a condition can be
+-- is_removed marks a condition that went away, its status and reason NULL: a condition can be
 -- present with neither.
 CREATE TABLE condition_history (
     object_uid       TEXT NOT NULL,
@@ -413,7 +413,7 @@ CREATE TABLE condition_history (
     at               INTEGER NOT NULL,
     status           TEXT,
     reason           TEXT,
-    removed          INTEGER NOT NULL,
+    is_removed       INTEGER NOT NULL CHECK (is_removed IN (0, 1)),
     resource_version TEXT
 ) STRICT;
 CREATE INDEX condition_history_object_type_seq ON condition_history(object_uid, type, seq);
@@ -434,8 +434,8 @@ CREATE TABLE container_status_history (
     state            TEXT,
     reason           TEXT,
     exit_code        INTEGER,
-    ready            INTEGER,
-    restarts         INTEGER,
+    is_ready         INTEGER CHECK (is_ready IN (0, 1)),
+    restart_count    INTEGER,
     last_reason      TEXT,
     last_exit_code   INTEGER,
     last_started_at  INTEGER,
@@ -450,10 +450,10 @@ CREATE INDEX container_status_history_at           ON container_status_history(a
 
 -- spec_changes: one row per write that changed an object's tracked part — its body without
 -- status, apiVersion, kind and every metadata key but labels and annotations (kubestore's
--- spec.go) — kept and trimmed as the histories are. changes is the diff, a JSON array of one
+-- spec.go) — kept and trimmed as the histories are. changes_json is the diff, a JSON array of one
 -- entry per field that changed, its values masked by safe's rules where they sat in the body;
--- truncated says entries past the row's limits were dropped. seq orders the rows of one
--- object, and across objects only the cache's writes: each kind has its own stream. relisted is
+-- is_truncated says entries past the row's limits were dropped. seq orders the rows of one
+-- object, and across objects only the cache's writes: each kind has its own stream. is_relisted is
 -- 1 for a change a relist found, which happened at some time since the kind's last list.
 -- resource_version is the write's, as in the histories. A create or a delete adds no row. No
 -- key: rows are only appended and trimmed.
@@ -461,21 +461,21 @@ CREATE TABLE spec_changes (
     object_uid       TEXT NOT NULL,
     seq              INTEGER NOT NULL,
     at               INTEGER NOT NULL,
-    relisted         INTEGER NOT NULL,
-    changes          TEXT NOT NULL,
-    truncated        INTEGER NOT NULL,
+    is_relisted      INTEGER NOT NULL CHECK (is_relisted IN (0, 1)),
+    changes_json     TEXT NOT NULL,
+    is_truncated     INTEGER NOT NULL CHECK (is_truncated IN (0, 1)),
     resource_version TEXT
 ) STRICT;
 CREATE INDEX spec_changes_object_seq ON spec_changes(object_uid, seq);
 CREATE INDEX spec_changes_at         ON spec_changes(at);
 
--- deleted_objects: one row per object deleted from objects, by a watch delete (relisted 0) or
--- a relist's prune (relisted 1, which found it missing at some time since the kind was last
+-- deleted_objects: one row per object deleted from objects, by a watch delete (is_relisted 0) or
+-- a relist's prune (is_relisted 1, which found it missing at some time since the kind was last
 -- listed). A cleared kind leaves none: clearing is not a deletion in the cluster. Events are
 -- not in objects, so they leave none either. seq is the delete's write position, from the
--- counter the histories share; at is when the cache saw the object go. confirmed_at is when a
+-- counter the histories share; deleted_at is when the cache saw the object go. confirmed_at is when a
 -- watch delete then confirmed a prune's row: the cluster deleted the object by then, and may
--- have before at. It is NULL for every other row. resource_version is the watch delete's, as
+-- have before deleted_at. It is NULL for every other row. resource_version is the watch delete's, as
 -- in the histories, and NULL for a prune that no watch delete confirmed. owner_uid and
 -- node_name are the object's columns as they stood.
 --
@@ -495,23 +495,23 @@ CREATE TABLE deleted_objects (
     node_name        TEXT,
     created_at       INTEGER NOT NULL,
     seq              INTEGER NOT NULL,
-    at               INTEGER NOT NULL,
-    relisted         INTEGER NOT NULL,
+    deleted_at       INTEGER NOT NULL,
+    is_relisted      INTEGER NOT NULL CHECK (is_relisted IN (0, 1)),
     confirmed_at     INTEGER,
     resource_version TEXT,
     raw_json         BLOB
 ) STRICT;
-CREATE INDEX deleted_objects_ns_kind_name ON deleted_objects(namespace, kind, name);
-CREATE INDEX deleted_objects_seq          ON deleted_objects(seq, uid);
-CREATE INDEX deleted_objects_at           ON deleted_objects(at);
-CREATE INDEX deleted_objects_kind_seq     ON deleted_objects(api_version, kind, seq);
+CREATE INDEX deleted_objects_namespace_kind_name ON deleted_objects(namespace, kind, name);
+CREATE INDEX deleted_objects_seq                 ON deleted_objects(seq, uid);
+CREATE INDEX deleted_objects_deleted_at          ON deleted_objects(deleted_at);
+CREATE INDEX deleted_objects_kind_seq            ON deleted_objects(api_version, kind, seq);
 
 -- deletes: one entry per row a reader can no longer reach — a deleted object or
 -- event, and an object whose identity moved out of the kind it was read under
 -- (objects_identity_change). A write's position rides the row itself as write_seq,
 -- but the row is gone by the time a reader learns of a delete, so its uid is kept
 -- here, as deleted_uid. Identity only: the reader holds the row's last-known state and keys the
--- removal by uid. seq is the counter write_seq is stamped from; at is for the
+-- removal by uid. seq is the counter write_seq is stamped from; deleted_at is for the
 -- retention sweep. An event logs under the fixed ('v1', 'Event') the count
 -- triggers use, since the events table has no api_version of its own.
 --
@@ -526,7 +526,7 @@ CREATE TABLE deletes (
     api_version  TEXT NOT NULL,
     kind         TEXT NOT NULL,
     deleted_uid  TEXT NOT NULL,
-    at           INTEGER NOT NULL,
+    deleted_at   INTEGER NOT NULL,
     PRIMARY KEY (api_version, kind, seq, deleted_uid)
 ) STRICT, WITHOUT ROWID;
 
@@ -557,19 +557,19 @@ CREATE TABLE deletes_trimmed (
 --
 -- resource is the plural lowercase URL form ("pods"); scope is "Namespaced" or
 -- "Cluster". schema_json is a CRD's OpenAPI v3 schema, NULL for a built-in.
--- printer_columns is a CRD's additionalPrinterColumns for this version, as the
+-- printer_columns_json is a CRD's additionalPrinterColumns for this version, as the
 -- JSON the webview renders from; NULL for a built-in and for a CRD declaring none.
 --
 -- A rowid table: schema_json holds a CRD's whole schema, the wide row WITHOUT ROWID
 -- is wrong for.
 CREATE TABLE kind_catalog (
-    api_version     TEXT NOT NULL,
-    kind            TEXT NOT NULL,
-    resource        TEXT NOT NULL,
-    scope           TEXT NOT NULL,
-    is_crd          INTEGER NOT NULL,
-    schema_json     TEXT,
-    printer_columns TEXT,
+    api_version          TEXT NOT NULL,
+    kind                 TEXT NOT NULL,
+    resource             TEXT NOT NULL,
+    scope                TEXT NOT NULL,
+    is_crd               INTEGER NOT NULL CHECK (is_crd IN (0, 1)),
+    schema_json          TEXT,
+    printer_columns_json TEXT,
     PRIMARY KEY (api_version, kind)
 ) STRICT;
 
@@ -611,9 +611,9 @@ CREATE TABLE kind_catalog_sync (
 -- WITHOUT ROWID: two key columns and a counter, one row per kind, and no secondary
 -- index to pay the saving back.
 CREATE TABLE kind_counts (
-    api_version TEXT NOT NULL,
-    kind        TEXT NOT NULL,
-    count       INTEGER NOT NULL DEFAULT 0,
+    api_version  TEXT NOT NULL,
+    kind         TEXT NOT NULL,
+    object_count INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (api_version, kind)
 ) STRICT, WITHOUT ROWID;
 
@@ -621,9 +621,9 @@ CREATE TABLE kind_counts (
 -- through INSERT ... ON CONFLICT(uid) DO UPDATE, which fires the UPDATE trigger
 -- and not this one, so only a genuinely new row counts.
 CREATE TRIGGER objects_kind_count_insert AFTER INSERT ON objects BEGIN
-    INSERT INTO kind_counts (api_version, kind, count)
+    INSERT INTO kind_counts (api_version, kind, object_count)
     VALUES (new.api_version, new.kind, 1)
-    ON CONFLICT(api_version, kind) DO UPDATE SET count = count + 1;
+    ON CONFLICT(api_version, kind) DO UPDATE SET object_count = object_count + 1;
 END;
 
 -- A deleted object (watch delete, relist prune, or orphaned-kind eviction) takes
@@ -631,7 +631,7 @@ END;
 -- still advertised but empty should read 0, and re-adding is cheaper than churning
 -- the row.
 CREATE TRIGGER objects_kind_count_delete AFTER DELETE ON objects BEGIN
-    UPDATE kind_counts SET count = count - 1
+    UPDATE kind_counts SET object_count = object_count - 1
     WHERE api_version = old.api_version AND kind = old.kind;
 END;
 
@@ -645,12 +645,12 @@ END;
 -- new.write_seq, which the upsert's CASE moves for exactly this case.
 CREATE TRIGGER objects_identity_change AFTER UPDATE ON objects
 WHEN old.api_version <> new.api_version OR old.kind <> new.kind BEGIN
-    UPDATE kind_counts SET count = count - 1
+    UPDATE kind_counts SET object_count = object_count - 1
     WHERE api_version = old.api_version AND kind = old.kind;
-    INSERT INTO kind_counts (api_version, kind, count)
+    INSERT INTO kind_counts (api_version, kind, object_count)
     VALUES (new.api_version, new.kind, 1)
-    ON CONFLICT(api_version, kind) DO UPDATE SET count = count + 1;
-    INSERT INTO deletes (seq, api_version, kind, deleted_uid, at)
+    ON CONFLICT(api_version, kind) DO UPDATE SET object_count = object_count + 1;
+    INSERT INTO deletes (seq, api_version, kind, deleted_uid, deleted_at)
     VALUES (new.write_seq, old.api_version, old.kind, old.uid, new.updated_at);
 END;
 
@@ -665,12 +665,12 @@ END;
 -- changes, and a re-observed event upserts via ON CONFLICT(uid) DO UPDATE, which
 -- fires no trigger here and leaves the count alone.
 CREATE TRIGGER events_kind_count_insert AFTER INSERT ON events BEGIN
-    INSERT INTO kind_counts (api_version, kind, count)
+    INSERT INTO kind_counts (api_version, kind, object_count)
     VALUES ('v1', 'Event', 1)
-    ON CONFLICT(api_version, kind) DO UPDATE SET count = count + 1;
+    ON CONFLICT(api_version, kind) DO UPDATE SET object_count = object_count + 1;
 END;
 
 CREATE TRIGGER events_kind_count_delete AFTER DELETE ON events BEGIN
-    UPDATE kind_counts SET count = count - 1
+    UPDATE kind_counts SET object_count = object_count - 1
     WHERE api_version = 'v1' AND kind = 'Event';
 END;

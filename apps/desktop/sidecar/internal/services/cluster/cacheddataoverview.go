@@ -367,8 +367,8 @@ func toCachedDataOverview(cacheID ClusterCacheID, namespace string, asOf time.Ti
 	}
 	for _, w := range o.Warnings {
 		v.Warnings = append(v.Warnings, ClusterCachedDataOverviewWarning{
-			UID: w.UID, Reason: w.Reason, InvolvedKind: w.InvolvedKind, InvolvedNamespace: w.InvolvedNS,
-			InvolvedName: w.InvolvedName, LastSeen: millisToTime(w.LastSeen),
+			UID: w.UID, Reason: w.Reason, InvolvedKind: w.InvolvedKind, InvolvedNamespace: w.InvolvedNamespace,
+			InvolvedName: w.InvolvedName, LastSeen: millisToTime(w.LastSeenAt),
 		})
 	}
 	return v

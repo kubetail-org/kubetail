@@ -272,7 +272,7 @@ func TestRefsReadOptional(t *testing.T) {
 		rows := refsOf(bodyOf("v1", "Pod", map[string]any{"spec": spec(set)}))
 		require.Len(t, rows, 8)
 		for _, r := range rows {
-			assert.Equal(t, set, r.Optional == 1, r.Path)
+			assert.Equal(t, set, r.IsOptional == 1, r.Path)
 		}
 	}
 
@@ -322,7 +322,7 @@ func TestRefsFollowTheirObject(t *testing.T) {
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, podMounting("pod", "1", "a", "b")))
 	assert.Equal(t, []string{"$.spec.volumes[0].configMap.name=a", "$.spec.volumes[1].configMap.name=b"}, refNames(t, s, "pod"))
 	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM refs WHERE object_uid = 'pod' AND to_name = 'a'
-		AND to_group = '' AND to_kind = 'ConfigMap' AND to_namespace = 'prod' AND key IS NULL AND optional = 1`))
+		AND to_group = '' AND to_kind = 'ConfigMap' AND to_namespace = 'prod' AND key IS NULL AND is_optional = 1`))
 
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, podMounting("pod", "2", "b")))
 	assert.Equal(t, []string{"$.spec.volumes[0].configMap.name=b"}, refNames(t, s, "pod"))

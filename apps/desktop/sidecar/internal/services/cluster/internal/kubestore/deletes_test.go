@@ -275,7 +275,7 @@ func TestTrimDeletesReportsWhatItCouldNotDo(t *testing.T) {
 		// A view reads for the positions and refuses the delete, so the trim fails with
 		// them already raised — the half the raise-only rule has to survive.
 		swapTable(t, s, "deletes",
-			`SELECT 1 AS seq, 'v1' AS api_version, 'Pod' AS kind, 'uid-1' AS deleted_uid, 0 AS at`)
+			`SELECT 1 AS seq, 'v1' AS api_version, 'Pod' AS kind, 'uid-1' AS deleted_uid, 0 AS deleted_at`)
 
 		err := trimDeletes(context.Background(), openFileOf(t, s), 1)
 

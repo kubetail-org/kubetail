@@ -31,7 +31,7 @@ import (
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed cache has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "20de2c72ba0efb0c54fbf74c7eb7f32941e36f5388429644a8d125990c418768",
+	"0001_init.sql": "e26c99c7c53ae064ebdd9ca74f2eac2751427d35ebbfc9d70a9a240af9953a07",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {
@@ -44,7 +44,29 @@ func TestEveryTableIsStrict(t *testing.T) {
 	assert.Empty(t, sqlitemigratetest.TablesNotStrict(t, db(t, newTestStore(t))))
 }
 
-// A namespace's events are found through events_involved_ns.
+// SQLite has no boolean type: a flag's CHECK is what holds it to 0 or 1.
+func TestEveryFlagIsZeroOrOne(t *testing.T) {
+	t.Parallel()
+
+	rows, err := db(t, newTestStore(t)).QueryContext(context.Background(), `
+		SELECT m.name || '.' || c.name
+		FROM sqlite_master m, pragma_table_info(m.name) c
+		WHERE m.type = 'table' AND (c.name LIKE 'is\_%' ESCAPE '\' OR c.name LIKE 'has\_%' ESCAPE '\')
+		  AND instr(m.sql, 'CHECK (' || c.name || ' IN (0, 1))') = 0`)
+	require.NoError(t, err)
+	defer rows.Close()
+
+	var unchecked []string
+	for rows.Next() {
+		var column string
+		require.NoError(t, rows.Scan(&column))
+		unchecked = append(unchecked, column)
+	}
+	require.NoError(t, rows.Err())
+	assert.Empty(t, unchecked)
+}
+
+// A namespace's events are found through events_involved_namespace.
 func TestTheEventsAreIndexedByInvolvedNamespace(t *testing.T) {
 	t.Parallel()
 
@@ -55,16 +77,16 @@ func TestTheEventsAreIndexedByInvolvedNamespace(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(s.Release)
 	_, err = db(t, s).ExecContext(ctx, `
-		INSERT INTO events (uid, resource_version, write_seq, involved_kind, involved_ns, raw_json, updated_at)
+		INSERT INTO events (uid, resource_version, write_seq, involved_kind, involved_namespace, raw_json, updated_at)
 		VALUES ('ev-pod', '1', 1, 'Pod', 'prod', x'', 0), ('ev-node', '2', 2, 'Node', NULL, x'', 0)`)
 	require.NoError(t, err)
 
-	const inProd = `SELECT uid FROM events WHERE involved_ns = 'prod'`
+	const inProd = `SELECT uid FROM events WHERE involved_namespace = 'prod'`
 	var uid string
 	require.NoError(t, db(t, s).QueryRowContext(ctx, inProd).Scan(&uid))
 	assert.Equal(t, "ev-pod", uid)
 	assert.Equal(t, 2, countRows(t, s, `SELECT count(*) FROM events`))
-	assert.Contains(t, queryPlan(t, s, inProd), "events_involved_ns")
+	assert.Contains(t, queryPlan(t, s, inProd), "events_involved_namespace")
 }
 
 // storesRowid reports whether the table keeps SQLite's implicit rowid. pragma_table_list's
@@ -169,7 +191,7 @@ func TestTheKindCounterMovesInBothDirections(t *testing.T) {
 	s := newTestStore(t)
 	counted := func() int {
 		return countRows(t, s,
-			`SELECT count FROM kind_counts WHERE api_version = ? AND kind = ?`,
+			`SELECT object_count FROM kind_counts WHERE api_version = ? AND kind = ?`,
 			podKind.APIVersion, podKind.Kind)
 	}
 
@@ -218,7 +240,7 @@ func TestTheEventsOrderIsServedByItsIndex(t *testing.T) {
 
 	plan := queryPlan(t, s, statements[stmtSelectEvents].Text)
 
-	assert.Contains(t, plan, "events_last_seen")
+	assert.Contains(t, plan, "events_last_seen_at")
 	assert.NotContains(t, plan, "TEMP B-TREE")
 }
 
@@ -231,8 +253,8 @@ func TestTheNamespacedKindCountsAreServedByIndexes(t *testing.T) {
 
 	plan := queryPlan(t, s, statements[stmtSelectKindCatalog].Text, "prod")
 
-	assert.Contains(t, plan, "events_involved_ns")
-	assert.Contains(t, plan, "objects_ns_kind")
+	assert.Contains(t, plan, "events_involved_namespace")
+	assert.Contains(t, plan, "objects_namespace_kind")
 	assert.NotContains(t, plan, "SCAN e")
 	assert.NotContains(t, plan, "SCAN o")
 }

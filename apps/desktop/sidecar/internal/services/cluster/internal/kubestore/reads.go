@@ -129,22 +129,22 @@ type EventRow struct {
 	Message string
 	// Count is the coalesced series count, >= 1.
 	Count int
-	// FirstSeen and LastSeen are unix-millis, 0 when the source carried none.
-	FirstSeen int64
-	LastSeen  int64
+	// FirstSeenAt and LastSeenAt are unix-millis, 0 when the source carried none.
+	FirstSeenAt int64
+	LastSeenAt  int64
 	// The object the event is about; any of the four may be empty.
-	InvolvedUID  string
-	InvolvedKind string
-	InvolvedNS   string
-	InvolvedName string
+	InvolvedUID       string
+	InvolvedKind      string
+	InvolvedNamespace string
+	InvolvedName      string
 	// What reported the event and on which host; either may be empty.
 	ReportingController string
 	ReportingInstance   string
 }
 
 // EventsWithCursor reads every cached event, newest first, beside the position it is current
-// at. The uid tiebreak makes that order total: last_seen has one-second resolution, so rows
-// tied on a second would otherwise come out in any order. `events_last_seen` carries that tiebreak in the same
+// at. The uid tiebreak makes that order total: last_seen_at has one-second resolution, so rows
+// tied on a second would otherwise come out in any order. `events_last_seen_at` carries that tiebreak in the same
 // direction, or this sorts the whole table on every read.
 //
 // **The rows and the cursor come out of one transaction**, as in KindCatalogWithHash: the
@@ -194,7 +194,7 @@ func scanEvents(ctx context.Context, st stmts, id stmtID, args ...any) ([]EventR
 		var r EventRow
 		if err := rows.Scan(
 			&r.UID, &r.Type, &r.Reason, &r.Message, &r.Count,
-			&r.FirstSeen, &r.LastSeen, &r.InvolvedUID, &r.InvolvedKind, &r.InvolvedNS, &r.InvolvedName,
+			&r.FirstSeenAt, &r.LastSeenAt, &r.InvolvedUID, &r.InvolvedKind, &r.InvolvedNamespace, &r.InvolvedName,
 			&r.Name, &r.ReportingController, &r.ReportingInstance,
 		); err != nil {
 			return nil, err
@@ -251,7 +251,7 @@ type ObjectBody struct {
 // ContainerStatus is one container's status, as its containers row stores it.
 type ContainerStatus struct {
 	Name    string `json:"name"`
-	Init    bool   `json:"init"`
+	IsInit  bool   `json:"is_init"`
 	Label   string `json:"label"`
 	Verdict string `json:"verdict"`
 }

@@ -304,7 +304,7 @@ func TestApplyChangeWritesTheObjectAndAdvancesTheCookie(t *testing.T) {
 
 	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM objects WHERE uid='uid-1'`))
 	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM labels WHERE object_uid='uid-1'`))
-	assert.Equal(t, 1, countRows(t, s, `SELECT count FROM kind_counts WHERE api_version='v1' AND kind='Pod'`))
+	assert.Equal(t, 1, countRows(t, s, `SELECT object_count FROM kind_counts WHERE api_version='v1' AND kind='Pod'`))
 
 	rv, ok, err := s.Cookie(ctx, "v1", "pods")
 	require.NoError(t, err)
@@ -362,7 +362,7 @@ func TestApplyChangeDeletedRemovesTheRowAndItsEdges(t *testing.T) {
 	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM deleted_objects WHERE uid='uid-1'`))
 	// The kind's tally rests at 0 rather than vanishing: an advertised but empty kind
 	// must read 0, and only a clear retires the row.
-	assert.Zero(t, countRows(t, s, `SELECT count FROM kind_counts WHERE api_version='v1' AND kind='Pod'`))
+	assert.Zero(t, countRows(t, s, `SELECT object_count FROM kind_counts WHERE api_version='v1' AND kind='Pod'`))
 }
 
 // The Event kind is written to its own table: routing it to objects would leave the
@@ -377,7 +377,7 @@ func TestApplyChangeRoutesCoreEventsToTheEventsTable(t *testing.T) {
 
 	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM events WHERE uid='ev-1'`))
 	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM objects`))
-	assert.Equal(t, 1, countRows(t, s, `SELECT count FROM kind_counts WHERE api_version='v1' AND kind='Event'`))
+	assert.Equal(t, 1, countRows(t, s, `SELECT object_count FROM kind_counts WHERE api_version='v1' AND kind='Event'`))
 }
 
 // A relist reconciles by mark and sweep: what the pass rewrote survives, what it did not
@@ -1698,8 +1698,8 @@ func TestCommitRelistReportsWhatItCouldNotDo(t *testing.T) {
 		"the events it could not prune": {eventsKind, func(t *testing.T, s *Store) {
 			// A view logs like a table and refuses the delete behind it.
 			swapTable(t, s, "events", `SELECT 1 AS id, 'ev-1' AS uid, NULL AS name, NULL AS involved_uid,
-				NULL AS involved_kind, NULL AS involved_ns, NULL AS involved_name, NULL AS type,
-				NULL AS reason, NULL AS message, NULL AS first_seen, NULL AS last_seen, 1 AS count,
+				NULL AS involved_kind, NULL AS involved_namespace, NULL AS involved_name, NULL AS type,
+				NULL AS reason, NULL AS message, NULL AS first_seen_at, NULL AS last_seen_at, 1 AS count,
 				NULL AS reporting_controller, NULL AS reporting_instance, 0 AS updated_at, 0 AS write_seq`)
 		}},
 		"the commit that failed": {podKind, func(t *testing.T, s *Store) { failCommit(t, s, "UPDATE", "cluster_seq") }},
@@ -1916,7 +1916,7 @@ func TestARelistPrunesABatchAtATime(t *testing.T) {
 	assert.Equal(t, []bool{false, false, true}, cookies, "pages of 2, 2 and the last, short, one")
 	assert.Empty(t, podUIDs(t, s))
 	var recorded []int64
-	for _, row := range rowsOf(t, s, `SELECT DISTINCT seq FROM deleted_objects WHERE relisted = 1 ORDER BY seq`) {
+	for _, row := range rowsOf(t, s, `SELECT DISTINCT seq FROM deleted_objects WHERE is_relisted = 1 ORDER BY seq`) {
 		recorded = append(recorded, row[0].(int64))
 	}
 	assert.Len(t, recorded, 3)

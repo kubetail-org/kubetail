@@ -472,11 +472,11 @@ func toCachedDataEvent(r kubestore.EventRow) ClusterCachedDataEvent {
 		Reason:              r.Reason,
 		Message:             r.Message,
 		Count:               r.Count,
-		FirstSeen:           millisToTime(r.FirstSeen),
-		LastSeen:            millisToTime(r.LastSeen),
+		FirstSeen:           millisToTime(r.FirstSeenAt),
+		LastSeen:            millisToTime(r.LastSeenAt),
 		InvolvedUID:         r.InvolvedUID,
 		InvolvedKind:        r.InvolvedKind,
-		InvolvedNamespace:   r.InvolvedNS,
+		InvolvedNamespace:   r.InvolvedNamespace,
 		InvolvedName:        r.InvolvedName,
 		ReportingController: r.ReportingController,
 		ReportingInstance:   r.ReportingInstance,
@@ -516,7 +516,7 @@ func containerStatusesOf(stored []kubestore.ContainerStatus) []ClusterCachedData
 	}
 	out := make([]ClusterCachedDataObjectContainerStatus, len(stored))
 	for i, c := range stored {
-		out[i] = ClusterCachedDataObjectContainerStatus{Name: c.Name, Init: c.Init, Label: c.Label,
+		out[i] = ClusterCachedDataObjectContainerStatus{Name: c.Name, Init: c.IsInit, Label: c.Label,
 			Verdict: ClusterCachedDataObjectStatusVerdict(c.Verdict)}
 	}
 	return out

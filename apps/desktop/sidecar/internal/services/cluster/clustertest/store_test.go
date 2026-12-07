@@ -78,5 +78,5 @@ func TestPlanNamesTheIndexAStatementSearches(t *testing.T) {
 
 	plan := s.Plan(t, `SELECT name FROM main.objects WHERE api_version = 'v1' AND kind = 'Pod'`)
 
-	assert.Contains(t, strings.Join(plan, "\n"), "INDEX objects_kind_ns_name (api_version=? AND kind=?)")
+	assert.Contains(t, strings.Join(plan, "\n"), "INDEX objects_kind_namespace_name (api_version=? AND kind=?)")
 }

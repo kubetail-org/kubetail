@@ -181,7 +181,7 @@ func (p podReading) reading() (string, int64) {
 func (p podReading) worstContainer() (objectStatus, bool) {
 	candidates := slices.Clone(p.regulars)
 	for _, c := range p.inits {
-		if c.sidecar && c.holdsPod {
+		if c.isSidecar && c.holdsPod {
 			candidates = append(candidates, c)
 		}
 	}

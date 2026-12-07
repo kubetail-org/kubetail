@@ -86,14 +86,14 @@ type OverviewNamespace struct {
 	Pods      int
 }
 
-// OverviewWarning is one Warning event. LastSeen is unix milliseconds.
+// OverviewWarning is one Warning event. LastSeenAt is unix milliseconds.
 type OverviewWarning struct {
-	UID          string
-	Reason       string
-	InvolvedKind string
-	InvolvedNS   string
-	InvolvedName string
-	LastSeen     int64
+	UID               string
+	Reason            string
+	InvolvedKind      string
+	InvolvedNamespace string
+	InvolvedName      string
+	LastSeenAt        int64
 }
 
 // OverviewKeys are the bus keys of the writes an overview reads, so a write to any other kind
@@ -296,7 +296,7 @@ func readOverviewWarnings(ctx context.Context, st stmts, namespace string, now t
 	defer rows.Close()
 	for rows.Next() {
 		var w OverviewWarning
-		if err := rows.Scan(&w.UID, &w.Reason, &w.InvolvedKind, &w.InvolvedNS, &w.InvolvedName, &w.LastSeen); err != nil { // coverage:ignore each column is the type it scans into
+		if err := rows.Scan(&w.UID, &w.Reason, &w.InvolvedKind, &w.InvolvedNamespace, &w.InvolvedName, &w.LastSeenAt); err != nil { // coverage:ignore each column is the type it scans into
 			return err
 		}
 		o.Warnings = append(o.Warnings, w)

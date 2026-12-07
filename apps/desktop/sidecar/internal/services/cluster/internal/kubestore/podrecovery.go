@@ -87,13 +87,13 @@ func retryOf(c map[string]any, probed, ready bool) (retry, bool) {
 // storedContainer is the status a container's row holds, which a write replacing it reads.
 type storedContainer struct {
 	statusLabel, statusVerdict string
-	// init and position are the row's key within its pod.
-	init, position int64
+	// isInit and position are the row's key within its pod.
+	isInit, position int64
 	// retryFirstSeenAt is the row's retry_first_seen_at, 0 for none.
 	retryFirstSeenAt int64
-	// restarts is the row's restarts, and containerID its container_id, "" for none.
-	restarts    int64
-	containerID string
+	// restartCount is the row's restart_count, and containerID its container_id, "" for none.
+	restartCount int64
+	containerID  string
 	// statusExpiresAt is the row's status_expires_at, 0 for none.
 	statusExpiresAt int64
 }
@@ -120,7 +120,7 @@ func (c podContainer) resolve(now int64, stored storedContainer, found bool) pod
 	if !c.retrying {
 		return c
 	}
-	sameRun := found && stored.restarts == c.restarts &&
+	sameRun := found && stored.restartCount == c.restartCount &&
 		(stored.containerID == "" || c.containerID == "" || stored.containerID == c.containerID)
 	c.retryFirstSeenAt = now
 	if sameRun && stored.retryFirstSeenAt > 0 {
@@ -210,7 +210,7 @@ func storedContainersOf(ctx context.Context, st stmts, uid string) (map[string]s
 	for rows.Next() {
 		var name string
 		var s storedContainer
-		if err := rows.Scan(&name, &s.init, &s.position, &s.statusLabel, &s.statusVerdict, &s.restarts, &s.containerID, &s.statusExpiresAt,
+		if err := rows.Scan(&name, &s.isInit, &s.position, &s.statusLabel, &s.statusVerdict, &s.restartCount, &s.containerID, &s.statusExpiresAt,
 			&s.retryFirstSeenAt); err != nil { // coverage:ignore name is NOT NULL and the rest are selected non-NULL
 			rows.Close()
 			return nil, err
@@ -227,7 +227,7 @@ func storedContainersOf(ctx context.Context, st stmts, uid string) (map[string]s
 // them, by name and by its row's key.
 type containerStatusRow struct {
 	Name             string  `json:"name"`
-	Init             int64   `json:"init"`
+	IsInit           int64   `json:"is_init"`
 	Position         int64   `json:"position"`
 	StatusLabel      *string `json:"status_label"`
 	StatusVerdict    *string `json:"status_verdict"`
@@ -324,16 +324,16 @@ func (e expiredStatus) status(now int64, stored map[string]storedContainer) (obj
 	if err != nil {
 		var rows []containerStatusRow
 		for name, s := range stored {
-			rows = append(rows, containerStatusRow{Name: name, Init: s.init, Position: s.position,
+			rows = append(rows, containerStatusRow{Name: name, IsInit: s.isInit, Position: s.position,
 				StatusLabel: nonEmpty(s.statusLabel), StatusVerdict: nonEmpty(s.statusVerdict), RetryFirstSeenAt: nonZero(s.retryFirstSeenAt)})
 		}
 		return e.stored, 0, rows
 	}
 	pod := readPod(u.Object, conditionsOf(&u)).resolve(now, stored)
 	var rows []containerStatusRow
-	add := func(list []podContainer, init int64) {
+	add := func(list []podContainer, isInit int64) {
 		for _, c := range list {
-			rows = append(rows, containerStatusRow{Name: c.name, Init: init, Position: int64(c.position),
+			rows = append(rows, containerStatusRow{Name: c.name, IsInit: isInit, Position: int64(c.position),
 				StatusLabel: nonEmpty(c.status.Label), StatusVerdict: nonEmpty(c.status.Verdict), StatusExpiresAt: nonZero(c.statusExpiresAt),
 				RetryFirstSeenAt: nonZero(c.retryFirstSeenAt)})
 		}

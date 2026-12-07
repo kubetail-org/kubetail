@@ -50,7 +50,7 @@ func object(q cluster.CacheReading, s Source) (found, error) {
 	args := []any{apiVersion, kind, s.Namespace, s.Name}
 	if template == "" {
 		res, err := q.Query(`SELECT o.uid, o.body ->> '$.metadata.annotations."`+logs.DefaultContainerAnnotation+`"', c.name
-FROM objects o LEFT JOIN containers c ON c.pod_uid = o.uid`+where+` ORDER BY c.init, c.position`, args...)
+FROM objects o LEFT JOIN containers c ON c.pod_uid = o.uid`+where+` ORDER BY c.is_init, c.position`, args...)
 		if err != nil || len(res.Rows) == 0 {
 			return found{}, err
 		}

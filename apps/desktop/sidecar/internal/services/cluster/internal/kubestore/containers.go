@@ -20,15 +20,15 @@ import "k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 // status joined by name. The JSON names are the columns, since the rows bind as one JSON
 // argument; a nil is a field the body did not say.
 type containerRow struct {
-	Init            int     `json:"init"`
+	IsInit          int     `json:"is_init"`
 	Position        int     `json:"position"`
 	Name            string  `json:"name"`
-	Sidecar         int     `json:"sidecar"`
+	IsSidecar       int     `json:"is_sidecar"`
 	Image           *string `json:"image"`
 	ImageID         *string `json:"image_id"`
 	ContainerID     *string `json:"container_id"`
-	Ready           *int    `json:"ready"`
-	Restarts        *int64  `json:"restarts"`
+	IsReady         *int    `json:"is_ready"`
+	RestartCount    *int64  `json:"restart_count"`
 	State           *string `json:"state"`
 	Reason          *string `json:"reason"`
 	ExitCode        *int64  `json:"exit_code"`
@@ -63,7 +63,7 @@ func containersOf(u *unstructured.Unstructured) []containerRow {
 	}
 	var rows []containerRow
 	for _, list := range []struct {
-		init          int
+		isInit        int
 		field, status string
 	}{{1, "initContainers", "initContainerStatuses"}, {0, "containers", "containerStatuses"}} {
 		statuses := statusesByName(nestedSlice(u.Object, "status", list.status))
@@ -72,12 +72,12 @@ func containersOf(u *unstructured.Unstructured) []containerRow {
 			if !ok {
 				continue
 			}
-			row := containerRow{Init: list.init, Position: i}
+			row := containerRow{IsInit: list.isInit, Position: i}
 			row.Name, _, _ = unstructured.NestedString(m, "name")
 			row.Image = nestedStringPtr(m, "image")
-			if list.init == 1 {
+			if list.isInit == 1 {
 				if policy, _, _ := unstructured.NestedString(m, "restartPolicy"); policy == "Always" {
-					row.Sidecar = 1
+					row.IsSidecar = 1
 				}
 			}
 			row.CPURequest = quantityAt(m, "resources", "requests", "cpu")
@@ -115,12 +115,12 @@ var containerStates = []string{"running", "waiting", "terminated"}
 // readStatus fills the row's status columns from the container's status.
 func readStatus(row *containerRow, st map[string]any) {
 	if ready, ok, err := unstructured.NestedBool(st, "ready"); ok && err == nil {
-		row.Ready = new(int)
+		row.IsReady = new(int)
 		if ready {
-			*row.Ready = 1
+			*row.IsReady = 1
 		}
 	}
-	row.Restarts = nestedInt64Ptr(st, "restartCount")
+	row.RestartCount = nestedInt64Ptr(st, "restartCount")
 	row.ImageID = nestedStringPtr(st, "imageID")
 	row.RunningImage = nestedStringPtr(st, "image")
 	for _, state := range containerStates {

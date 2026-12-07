@@ -188,18 +188,18 @@ func TestAWithheldResultCarriesNoRows(t *testing.T) {
 
 // The rows come last and one to a line, so a preview shows the verdict and the columns.
 func TestRowsAreOneToALine(t *testing.T) {
-	m := watching([]string{"namespace", "name", "restarts"},
+	m := watching([]string{"namespace", "name", "restart_count"},
 		[]any{"shop", "api-0", int64(3)}, []any{"shop", "api-1", nil})
 	m.query.More = true
 
-	text, isError := run(t, m, `{"sql":"SELECT namespace, name, restarts FROM objects;","limit":2}`)
+	text, isError := run(t, m, `{"sql":"SELECT namespace, name, restart_count FROM objects;","limit":2}`)
 
 	assert.False(t, isError)
-	assert.Equal(t, `{"cluster":"prod","freshness":{"status":"watching"},"columns":["namespace","name","restarts"],"more":true,"rows":[`+"\n"+
+	assert.Equal(t, `{"cluster":"prod","freshness":{"status":"watching"},"columns":["namespace","name","restart_count"],"more":true,"rows":[`+"\n"+
 		`["shop","api-0",3],`+"\n"+
 		`["shop","api-1",null]`+"\n"+
 		`]}`, text)
-	assert.Equal(t, []queried{{11, "SELECT namespace, name, restarts FROM objects", 2, tools.FileLimit, nil}}, m.queried)
+	assert.Equal(t, []queried{{11, "SELECT namespace, name, restart_count FROM objects", 2, tools.FileLimit, nil}}, m.queried)
 	assert.True(t, json.Valid([]byte(text)))
 }
 
@@ -286,8 +286,8 @@ func TestASpecChangesCredentialsReachNoAnswer(t *testing.T) {
 	}
 
 	for _, sql := range []string{
-		`SELECT kind, changes FROM spec_changes`,
-		`SELECT kind, changes ->> '$[0].new' FROM spec_changes`,
+		`SELECT kind, changes_json FROM spec_changes`,
+		`SELECT kind, changes_json ->> '$[0].new' FROM spec_changes`,
 	} {
 		var res cluster.ClusterCachedDataQueryResult
 		require.NoError(t, store.Read(t.Context(), func(q cluster.OwnQuery) error {
@@ -414,7 +414,7 @@ func TestTheSectionListsTheBuiltViews(t *testing.T) {
 	assert.NotContains(t, section, "label_selector")
 	// A null to_uid is a missing target only where the kind is listed, and refs is not every
 	// reference: both are what keeps the model from calling a used Secret unused.
-	for _, rule := range []string{"`to_listed` is 1", "It is not every reference", "`optional` 1"} {
+	for _, rule := range []string{"`is_to_kind_listed` is 1", "It is not every reference", "`is_optional` 1"} {
 		assert.Contains(t, section, rule)
 	}
 	// The events view holds the events that left the cache too, and the model must not read one as
@@ -422,12 +422,12 @@ func TestTheSectionListsTheBuiltViews(t *testing.T) {
 	assert.Contains(t, section, "reporting_controller, reporting_instance, deleted_at, body (JSON)")
 	assert.Contains(t, section, "`events` holds the events in the cache now and the ones that have left it")
 	// A relist removes an event the cluster may still have, and the latest events are cheap only
-	// ordered by a selected last_seen.
+	// ordered by a selected last_seen_at.
 	assert.Contains(t, section, "`deleted_at` says only when it left the cache")
-	assert.Contains(t, section, "or by `last_seen` when the query does not select it")
+	assert.Contains(t, section, "or by `last_seen_at` when the query does not select it")
 	// A body is inflated for every row a query reads before its LIMIT, and the limits are a
 	// sweep's, which an event can outlast between two. The example is kubestore's latestBodies.
-	assert.Contains(t, section, "WITH latest AS MATERIALIZED (SELECT uid, last_seen FROM events ORDER BY last_seen DESC LIMIT 5) SELECT uid, last_seen, body FROM events WHERE uid IN (SELECT uid FROM latest) ORDER BY last_seen DESC")
+	assert.Contains(t, section, "WITH latest AS MATERIALIZED (SELECT uid, last_seen_at FROM events ORDER BY last_seen_at DESC LIMIT 5) SELECT uid, last_seen_at, body FROM events WHERE uid IN (SELECT uid FROM latest) ORDER BY last_seen_at DESC")
 	assert.Contains(t, section, "Each hourly history sweep")
 	// The search is a LIKE, which matches inside a word and folds only ASCII case, and an
 	// empty search is no proof the event never happened.
