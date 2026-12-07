@@ -261,7 +261,7 @@ CREATE INDEX refs_to ON refs(to_group, to_kind, to_namespace, to_name);
 -- selectors and selector_terms: the Pod selector an object carries — a Service's, a
 -- workload's, a PodDisruptionBudget's, a NetworkPolicy's — as apimachinery reads it, written
 -- with the object by selectors.go. A selector is its namespace and every requirement a Pod
--- must meet, one term each: operator is In, NotIn, Exists or DoesNotExist, and value_list a JSON array.
+-- must meet, one term each: operator is In, NotIn, Exists or DoesNotExist, and values_json a JSON array.
 -- A selector with no terms matches every Pod in its namespace; one that selects nothing has
 -- no row.
 --
@@ -274,11 +274,11 @@ CREATE TABLE selectors (
 CREATE INDEX selectors_ns ON selectors(namespace);
 
 CREATE TABLE selector_terms (
-    object_uid TEXT NOT NULL,
-    term       INTEGER NOT NULL,
-    key        TEXT NOT NULL,
-    operator   TEXT NOT NULL,
-    value_list TEXT NOT NULL,
+    object_uid  TEXT NOT NULL,
+    term        INTEGER NOT NULL,
+    key         TEXT NOT NULL,
+    operator    TEXT NOT NULL,
+    values_json TEXT NOT NULL,
     PRIMARY KEY (object_uid, term)
 ) STRICT, WITHOUT ROWID;
 
@@ -450,7 +450,7 @@ CREATE INDEX container_status_history_at           ON container_status_history(a
 
 -- spec_changes: one row per write that changed an object's tracked part — its body without
 -- status, apiVersion, kind and every metadata key but labels and annotations (kubestore's
--- spec.go) — kept and trimmed as the histories are. changes is the diff, a JSON array of one
+-- spec.go) — kept and trimmed as the histories are. changes_json is the diff, a JSON array of one
 -- entry per field that changed, its values masked by safe's rules where they sat in the body;
 -- is_truncated says entries past the row's limits were dropped. seq orders the rows of one
 -- object, and across objects only the cache's writes: each kind has its own stream. is_relisted is
@@ -462,7 +462,7 @@ CREATE TABLE spec_changes (
     seq              INTEGER NOT NULL,
     at               INTEGER NOT NULL,
     is_relisted      INTEGER NOT NULL CHECK (is_relisted IN (0, 1)),
-    changes          TEXT NOT NULL,
+    changes_json     TEXT NOT NULL,
     is_truncated     INTEGER NOT NULL CHECK (is_truncated IN (0, 1)),
     resource_version TEXT
 ) STRICT;
@@ -557,19 +557,19 @@ CREATE TABLE deletes_trimmed (
 --
 -- resource is the plural lowercase URL form ("pods"); scope is "Namespaced" or
 -- "Cluster". schema_json is a CRD's OpenAPI v3 schema, NULL for a built-in.
--- printer_columns is a CRD's additionalPrinterColumns for this version, as the
+-- printer_columns_json is a CRD's additionalPrinterColumns for this version, as the
 -- JSON the webview renders from; NULL for a built-in and for a CRD declaring none.
 --
 -- A rowid table: schema_json holds a CRD's whole schema, the wide row WITHOUT ROWID
 -- is wrong for.
 CREATE TABLE kind_catalog (
-    api_version     TEXT NOT NULL,
-    kind            TEXT NOT NULL,
-    resource        TEXT NOT NULL,
-    scope           TEXT NOT NULL,
-    is_crd          INTEGER NOT NULL CHECK (is_crd IN (0, 1)),
-    schema_json     TEXT,
-    printer_columns TEXT,
+    api_version          TEXT NOT NULL,
+    kind                 TEXT NOT NULL,
+    resource             TEXT NOT NULL,
+    scope                TEXT NOT NULL,
+    is_crd               INTEGER NOT NULL CHECK (is_crd IN (0, 1)),
+    schema_json          TEXT,
+    printer_columns_json TEXT,
     PRIMARY KEY (api_version, kind)
 ) STRICT;
 

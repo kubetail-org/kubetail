@@ -147,7 +147,7 @@ func TestEveryViewReads(t *testing.T) {
 		"deleted_objects": {"uid", "api_version", "api_group", "version", "kind", "namespace", "name",
 			"owner_uid", "node_name", "created_at", "seq", "deleted_at", "is_relisted", "confirmed_at", "resource_version", "body"},
 		"spec_changes": {"object_uid", "seq", "at", "is_relisted", "op", "api_group", "kind", "namespace",
-			"name", "resource_version", "changes", "is_truncated", "last_body"},
+			"name", "resource_version", "changes_json", "is_truncated", "last_body"},
 		"crash_loop_onsets": {"pod_uid", "name", "seq", "at", "resource_version"},
 		"related":           {"object_uid", "relation", "related_uid"},
 	} {
@@ -1531,7 +1531,7 @@ func TestTheSpecChangesView(t *testing.T) {
 	applyAll(t, s, podKind, owned(podKind, "pod", "api-0", "rs"))
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Deleted, owned(podKind, "pod", "api-0", "rs")))
 
-	res := query(t, s, `SELECT object_uid, op, api_group, kind, namespace, name, changes IS NOT NULL, is_truncated,
+	res := query(t, s, `SELECT object_uid, op, api_group, kind, namespace, name, changes_json IS NOT NULL, is_truncated,
 		last_body ->> '$.data.level', seq = (SELECT seq FROM deleted_objects d WHERE d.uid = spec_changes.object_uid)
 		FROM spec_changes ORDER BY object_uid, op DESC`)
 	assert.Equal(t, [][]any{

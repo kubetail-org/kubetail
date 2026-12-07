@@ -35,9 +35,9 @@ type selectorRow struct {
 // selectorTerm is one row of the selector_terms table. The JSON names are the columns, since
 // the terms bind as one JSON argument.
 type selectorTerm struct {
-	Key       string   `json:"key"`
-	Operator  string   `json:"operator"`
-	ValueList []string `json:"value_list"`
+	Key      string   `json:"key"`
+	Operator string   `json:"operator"`
+	Values   []string `json:"values_json"`
 }
 
 // termOps spells each operator a selector can hold as the selects view reads it.
@@ -91,7 +91,7 @@ func selectorOf(u *unstructured.Unstructured) (selectorRow, bool) {
 			// A term the view cannot read would match what the cluster does not.
 			return selectorRow{}, false
 		}
-		row.Terms = append(row.Terms, selectorTerm{Key: r.Key(), Operator: op, ValueList: r.Values().List()})
+		row.Terms = append(row.Terms, selectorTerm{Key: r.Key(), Operator: op, Values: r.Values().List()})
 	}
 	return row, true
 }

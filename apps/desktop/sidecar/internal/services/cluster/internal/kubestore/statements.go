@@ -318,7 +318,7 @@ var statements = []sqlstmt.Statement{
 		WHERE uid = ?1 AND (spec_hash IS NOT ?2 OR ?3)
 		  AND (resource_version != ?4 OR ?4 = '')`),
 	stmtRecordSpecChange: sqlstmt.OnWriter(`
-		INSERT INTO spec_changes (object_uid, seq, at, is_relisted, changes, is_truncated, resource_version)
+		INSERT INTO spec_changes (object_uid, seq, at, is_relisted, changes_json, is_truncated, resource_version)
 		VALUES (?, ?, ?, ?, ?, ?, ?)`),
 
 	// Each of pod ?1's containers rows, by name. On the writer, though a read: the write about
@@ -481,11 +481,11 @@ var statements = []sqlstmt.Statement{
 	stmtDeleteSelectorTermsOfObject:  sqlstmt.OnWriter(`DELETE FROM selector_terms WHERE object_uid=?`),
 	stmtDeleteSelectorTermsOfObjects: sqlstmt.OnWriter(`DELETE FROM selector_terms WHERE object_uid IN (SELECT value FROM json_each(?))`),
 	stmtInsertSelector:               sqlstmt.OnWriter(`INSERT INTO selectors (object_uid, namespace) VALUES (?, ?)`),
-	// A term's number is its index in the bound array; value_list comes out as the array's JSON text.
+	// A term's number is its index in the bound array; values_json comes out as the array's JSON text.
 	stmtInsertSelectorTerms: sqlstmt.OnWriter(`
-		INSERT INTO selector_terms (object_uid, term, key, operator, value_list)
+		INSERT INTO selector_terms (object_uid, term, key, operator, values_json)
 		WITH t(i, v) AS MATERIALIZED (SELECT key, value FROM json_each(?2))
-		SELECT ?1, i, v ->> 'key', v ->> 'operator', v ->> 'value_list' FROM t`),
+		SELECT ?1, i, v ->> 'key', v ->> 'operator', v ->> 'values_json' FROM t`),
 
 	stmtDeleteConditionsOfObject:  sqlstmt.OnWriter(`DELETE FROM conditions WHERE object_uid=?`),
 	stmtDeleteConditionsOfObjects: sqlstmt.OnWriter(`DELETE FROM conditions WHERE object_uid IN (SELECT value FROM json_each(?))`),
@@ -566,14 +566,14 @@ var statements = []sqlstmt.Statement{
 	stmtResolveKindRename: sqlstmt.OnWriter(`DELETE FROM kind_catalog WHERE api_version = ? AND resource = ? AND kind <> ?`),
 	// schema_json is deliberately absent from the update: nothing here fills it, and
 	// writing NULL on every sweep would make the column unusable to whoever does.
-	// printer_columns is the opposite case — the sweep is what fills it, so it rides the
+	// printer_columns_json is the opposite case — the sweep is what fills it, so it rides the
 	// update, or a CRD that drops a column would keep being served with it.
 	stmtUpsertKindCatalog: sqlstmt.OnWriter(`
-		INSERT INTO kind_catalog (api_version, kind, resource, scope, is_crd, printer_columns)
+		INSERT INTO kind_catalog (api_version, kind, resource, scope, is_crd, printer_columns_json)
 		VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT(api_version, kind) DO UPDATE SET
 			resource = excluded.resource, scope = excluded.scope, is_crd = excluded.is_crd,
-			printer_columns = excluded.printer_columns`),
+			printer_columns_json = excluded.printer_columns_json`),
 	stmtDeleteAllKindCatalog: sqlstmt.OnWriter(`DELETE FROM kind_catalog`),
 	stmtPruneKindCatalog: sqlstmt.OnWriter(`
 		DELETE FROM kind_catalog
@@ -642,7 +642,7 @@ var statements = []sqlstmt.Statement{
 	// CASE stops at the first match, so an empty ?1 runs neither subquery.
 	stmtSelectKindCatalog: sqlstmt.OnReader(`
 		SELECT kc.api_version, kc.kind, kc.resource, kc.scope, kc.is_crd,
-		       COALESCE(kc.printer_columns, ''),
+		       COALESCE(kc.printer_columns_json, ''),
 		       CASE
 		           WHEN ?1 = '' OR kc.scope <> 'Namespaced' THEN COALESCE(knt.object_count, 0)
 		           WHEN kc.api_version = 'v1' AND kc.kind = 'Event'

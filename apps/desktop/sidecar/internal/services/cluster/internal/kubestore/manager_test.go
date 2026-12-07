@@ -1153,7 +1153,7 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 		CREATE TABLE refs(object_uid TEXT, path TEXT, to_group TEXT, to_kind TEXT, to_namespace TEXT,
 			to_name TEXT, key TEXT, is_optional INT, PRIMARY KEY(object_uid, path));
 		CREATE TABLE selectors(object_uid TEXT PRIMARY KEY, namespace TEXT);
-		CREATE TABLE selector_terms(object_uid TEXT, term INT, key TEXT, operator TEXT, value_list TEXT,
+		CREATE TABLE selector_terms(object_uid TEXT, term INT, key TEXT, operator TEXT, values_json TEXT,
 			PRIMARY KEY(object_uid, term));
 		CREATE TABLE conditions(object_uid TEXT, type TEXT, status TEXT, reason TEXT, transitioned_at INT,
 			PRIMARY KEY(object_uid, type));
@@ -1165,7 +1165,7 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 			container_id TEXT, resource_version TEXT);
 		CREATE TABLE phase_history(object_uid TEXT, seq INT, at INT, phase TEXT, resource_version TEXT);
 		CREATE TABLE spec_changes(object_uid TEXT, seq INT, at INT, is_relisted INT,
-			changes TEXT, is_truncated INT, resource_version TEXT);
+			changes_json TEXT, is_truncated INT, resource_version TEXT);
 		CREATE TABLE deletes(seq INT, api_version TEXT, kind TEXT, deleted_uid TEXT, deleted_at INT);
 		CREATE TABLE deletes_trimmed(api_version TEXT, kind TEXT, trimmed_through INT,
 			PRIMARY KEY(api_version, kind));
@@ -1182,7 +1182,7 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 			resource_version TEXT, write_seq INT, name TEXT, reporting_controller TEXT,
 			reporting_instance TEXT);
 		CREATE TABLE kind_catalog(api_version TEXT, kind TEXT, resource TEXT, scope TEXT,
-			is_crd INT, schema_json TEXT, printer_columns TEXT, PRIMARY KEY(api_version, kind));
+			is_crd INT, schema_json TEXT, printer_columns_json TEXT, PRIMARY KEY(api_version, kind));
 		CREATE TABLE kind_catalog_sync(id INTEGER PRIMARY KEY, kinds_hash INT);
 		CREATE TABLE kind_counts(api_version TEXT, kind TEXT, PRIMARY KEY(api_version, kind));`)
 	m := NewManager(dir, Retention{})

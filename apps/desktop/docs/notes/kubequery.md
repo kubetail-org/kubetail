@@ -79,7 +79,7 @@ deleted_objects uid, api_version, api_group, version, kind, namespace, name, own
                 node_name, created_at, seq, deleted_at, is_relisted, confirmed_at, resource_version, body
                 -- an object the cache saw deleted; body only for one with no controller owner
 spec_changes    object_uid, seq, at, is_relisted, op, api_group, kind, namespace, name,
-                resource_version, changes, is_truncated, last_body
+                resource_version, changes_json, is_truncated, last_body
                 -- op 'update': one change to an object's spec, labels or annotations, changes its
                 -- diff; op 'delete': an object with no controller owner the cluster deleted, its
                 -- last body; op 'left-cache': one a relist found missing, which may still exist
@@ -126,7 +126,7 @@ controller owner keeps its last `body`, and the oldest are dropped past a 64 MiB
 
 A `spec_changes` row is one write that changed an object's tracked part: its body without
 `status`, `apiVersion`, `kind` and every `metadata` key but `labels` and `annotations`.
-EndpointSlices are not tracked. `changes` holds an entry per field that changed, its `path`
+EndpointSlices are not tracked. `changes_json` holds an entry per field that changed, its `path`
 written as SQLite writes one (a quoted key takes JSON's escapes; a `\` or `]` in a `[name=…]`
 item has a `\` before it) and its `old` and `new` values: a map is compared key by key, a list
 whose items all have a unique `name` by name (`containers[name=app]`, with a reorder an entry of
@@ -251,7 +251,7 @@ ORDER BY d.deleted_at DESC, e.last_seen_at;
 -- Every change to one Deployment's spec, newest first
 SELECT datetime(c.at / 1000, 'unixepoch') AS at, c.is_relisted, e.value ->> 'path' AS path,
        e.value ->> 'old' AS old, e.value ->> 'new' AS new
-FROM spec_changes c, json_each(c.changes) e
+FROM spec_changes c, json_each(c.changes_json) e
 WHERE c.kind = 'Deployment' AND c.namespace = 'shop' AND c.name = 'api' AND c.op = 'update'
 ORDER BY c.seq DESC;
 

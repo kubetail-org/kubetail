@@ -286,8 +286,8 @@ func TestASpecChangesCredentialsReachNoAnswer(t *testing.T) {
 	}
 
 	for _, sql := range []string{
-		`SELECT kind, changes FROM spec_changes`,
-		`SELECT kind, changes ->> '$[0].new' FROM spec_changes`,
+		`SELECT kind, changes_json FROM spec_changes`,
+		`SELECT kind, changes_json ->> '$[0].new' FROM spec_changes`,
 	} {
 		var res cluster.ClusterCachedDataQueryResult
 		require.NoError(t, store.Read(t.Context(), func(q cluster.OwnQuery) error {

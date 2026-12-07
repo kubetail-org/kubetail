@@ -32,7 +32,7 @@ var (
 func catalogRows(t *testing.T, s *Store) []KindCatalogRow {
 	t.Helper()
 	rows, err := db(t, s).QueryContext(context.Background(),
-		`SELECT api_version, kind, resource, scope, is_crd, COALESCE(printer_columns, '')
+		`SELECT api_version, kind, resource, scope, is_crd, COALESCE(printer_columns_json, '')
 		 FROM kind_catalog ORDER BY api_version, resource`)
 	require.NoError(t, err)
 	defer rows.Close()

@@ -370,7 +370,7 @@ func TestKindCatalogReportsARowItCannotScan(t *testing.T) {
 	s := newTestStore(t)
 	// A view, since the table's CHECK refuses a flag that is not 0 or 1.
 	swapTable(t, s, "kind_catalog", `SELECT 'v1' AS api_version, 'Pod' AS kind, 'pods' AS resource,
-		'Namespaced' AS scope, 2 AS is_crd, NULL AS schema_json, NULL AS printer_columns`)
+		'Namespaced' AS scope, 2 AS is_crd, NULL AS schema_json, NULL AS printer_columns_json`)
 
 	_, err := s.KindCatalog(ctx)
 
@@ -485,7 +485,7 @@ func TestKindCatalogWithHashReportsAReadThatFailsMidway(t *testing.T) {
 	// itself cannot see.
 	swapTable(t, s, "kind_catalog", `SELECT 'v1' AS api_version, 'Pod' AS kind,
 		'pods' AS resource, 'Namespaced' AS scope, 0 AS is_crd,
-		NULL AS schema_json, NULL AS printer_columns
+		NULL AS schema_json, NULL AS printer_columns_json
 		UNION ALL SELECT 'v1', json_extract('{', '$.a'), 'x', 'Namespaced', 0, NULL, NULL`)
 
 	_, _, _, err := s.KindCatalogWithHash(context.Background())

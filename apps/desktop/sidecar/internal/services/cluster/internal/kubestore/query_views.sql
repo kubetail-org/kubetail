@@ -73,7 +73,7 @@ SELECT c.object_uid,
        coalesce(o.namespace, d.namespace) AS namespace,
        coalesce(o.name, d.name) AS name,
        c.resource_version,
-       c.changes,
+       c.changes_json,
        c.is_truncated,
        NULL AS last_body
 FROM main.spec_changes c
@@ -120,9 +120,9 @@ WHERE EXISTS (SELECT 1 FROM main.objects o WHERE o.uid = s.object_uid)
   WHERE t.object_uid = s.object_uid
     AND CASE t.operator
       WHEN 'In'           THEN NOT EXISTS (SELECT 1 FROM main.labels l WHERE l.object_uid = p.uid AND l.key = t.key
-                                             AND l.value IN (SELECT value FROM json_each(t.value_list)))
+                                             AND l.value IN (SELECT value FROM json_each(t.values_json)))
       WHEN 'NotIn'        THEN EXISTS (SELECT 1 FROM main.labels l WHERE l.object_uid = p.uid AND l.key = t.key
-                                         AND l.value IN (SELECT value FROM json_each(t.value_list)))
+                                         AND l.value IN (SELECT value FROM json_each(t.values_json)))
       WHEN 'Exists'       THEN NOT EXISTS (SELECT 1 FROM main.labels l WHERE l.object_uid = p.uid AND l.key = t.key)
       WHEN 'DoesNotExist' THEN EXISTS (SELECT 1 FROM main.labels l WHERE l.object_uid = p.uid AND l.key = t.key)
     END);
