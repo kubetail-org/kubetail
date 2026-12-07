@@ -284,6 +284,13 @@ type sandboxer interface {
 // while the sidecar runs. On a machine with no sandbox it stores no PATH, keeps
 // no fault and refuses every folder.
 func newSettingsService(store *settings.Store, sb sandboxer, shell *bash.Tool, state sandbox.State, kubetail bash.Paths, fault string) *settings.Service {
+	return newSettingsServiceWith(store, sb, shell, state, kubetail, fault, shellPathResolver)
+}
+
+// newSettingsServiceWith is newSettingsService building Refresh PATH's
+// resolver with pathResolver, which a test gives so as not to look up the
+// account's shell.
+func newSettingsServiceWith(store *settings.Store, sb sandboxer, shell *bash.Tool, state sandbox.State, kubetail bash.Paths, fault string, pathResolver func(sandboxer, []string, string) func(context.Context) ([]string, error)) *settings.Service {
 	if !state.Available {
 		return settings.NewService(store, nil, nil, nil, "")
 	}
@@ -295,7 +302,7 @@ func newSettingsService(store *settings.Store, sb sandboxer, shell *bash.Tool, s
 			Links: kubetail.Links,
 		}
 	}
-	return settings.NewService(store, zones, shellPathResolver(sb, kubetail.DeniedDirs, kubetail.TmpDir), filepath.SplitList(bash.DefaultPath), fault)
+	return settings.NewService(store, zones, pathResolver(sb, kubetail.DeniedDirs, kubetail.TmpDir), filepath.SplitList(bash.DefaultPath), fault)
 }
 
 // setShellPath stores the PATH the launch read from the login shell, and
