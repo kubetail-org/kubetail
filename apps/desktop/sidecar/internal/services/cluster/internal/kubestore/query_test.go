@@ -138,7 +138,7 @@ func TestEveryViewReads(t *testing.T) {
 		"container_status_history": {"pod_uid", "name", "seq", "at", "state", "reason", "exit_code", "is_ready",
 			"restart_count", "last_reason", "last_exit_code", "last_started_at", "last_finished_at", "running_image", "image_id", "container_id",
 			"resource_version"},
-		"kinds": {"api_version", "api_group", "version", "kind", "resource", "scope", "is_crd", "count"},
+		"kinds": {"api_version", "api_group", "version", "kind", "resource", "scope", "is_crd", "object_count"},
 		"containers": {"pod_uid", "name", "is_init", "position", "is_sidecar", "image", "running_image", "image_id", "container_id", "is_ready", "restart_count",
 			"state", "reason", "exit_code", "last_reason", "last_exit_code", "last_container_id",
 			"cpu_request", "cpu_limit", "memory_request", "memory_limit", "status_label", "status_verdict", "status_expires_at"},
@@ -199,7 +199,7 @@ func TestTheViewsReadTheTables(t *testing.T) {
 	found := query(t, s, `SELECT uid, involved_namespace FROM events WHERE message LIKE '%ImagePullBackOff%'`)
 	assert.Equal(t, [][]any{{"ev", "prod"}}, found.Rows)
 
-	kinds := query(t, s, `SELECT count FROM kinds WHERE kind = 'Pod'`)
+	kinds := query(t, s, `SELECT object_count FROM kinds WHERE kind = 'Pod'`)
 	assert.Equal(t, [][]any{{int64(1)}}, kinds.Rows)
 
 	gone := query(t, s, `SELECT api_group, version, kind, name, owner_uid, created_at, deleted_at > 0, is_relisted,

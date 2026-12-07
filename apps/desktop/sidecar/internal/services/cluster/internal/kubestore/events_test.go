@@ -546,7 +546,7 @@ func TestTheLiveReadsSkipADeletedEvent(t *testing.T) {
 	require.NoError(t, err)
 	eventRow.Count = 1
 	assert.Equal(t, []KindCatalogRow{eventRow}, kinds)
-	assert.Equal(t, 1, countRows(t, s, `SELECT count FROM kind_counts WHERE api_version = 'v1' AND kind = 'Event'`))
+	assert.Equal(t, 1, countRows(t, s, `SELECT object_count FROM kind_counts WHERE api_version = 'v1' AND kind = 'Event'`))
 }
 
 // A deleted event is kept by its own limits alone: its object's delete, revival and trim leave

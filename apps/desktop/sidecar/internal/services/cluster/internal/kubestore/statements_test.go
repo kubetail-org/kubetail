@@ -70,7 +70,7 @@ func TestNoSQLTextLivesOutsideTheTable(t *testing.T) {
 
 	// Statements that cannot be prepared here, each with its reason.
 	exempt := map[string]string{
-		"SELECT COALESCE(SUM(count), 0)": "the stats read also serves a CLOSED cache, " +
+		"SELECT COALESCE(SUM(object_count), 0)": "the stats read also serves a CLOSED cache, " +
 			"through a per-call read-only open that has no prepared set",
 		"WITH q AS MATERIALIZED": "KubeQuery's wrap holds a statement the model wrote, " +
 			"a new text on every call",

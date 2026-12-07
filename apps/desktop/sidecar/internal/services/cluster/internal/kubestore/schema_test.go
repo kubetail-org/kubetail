@@ -31,7 +31,7 @@ import (
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed cache has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "3b3671ec5fb41927402c48da1d3f5d183bb295788f7acccb8e8f6a74ec1fe81e",
+	"0001_init.sql": "83d243102f7819e28b15742021ab5caf1555efcb6e409acde9b63e746c61dc15",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {
@@ -169,7 +169,7 @@ func TestTheKindCounterMovesInBothDirections(t *testing.T) {
 	s := newTestStore(t)
 	counted := func() int {
 		return countRows(t, s,
-			`SELECT count FROM kind_counts WHERE api_version = ? AND kind = ?`,
+			`SELECT object_count FROM kind_counts WHERE api_version = ? AND kind = ?`,
 			podKind.APIVersion, podKind.Kind)
 	}
 

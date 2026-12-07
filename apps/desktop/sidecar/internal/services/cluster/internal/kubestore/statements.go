@@ -634,7 +634,7 @@ var statements = []sqlstmt.Statement{
 		SELECT resource_version FROM kind_cookies WHERE api_version = ? AND resource = ?`),
 	stmtSelectTrimmedThrough: sqlstmt.OnReader(`
 		SELECT trimmed_through FROM deletes_trimmed WHERE api_version = ? AND kind = ?`),
-	stmtCountKind: sqlstmt.OnReader(`SELECT count FROM kind_counts WHERE api_version=? AND kind=?`),
+	stmtCountKind: sqlstmt.OnReader(`SELECT object_count FROM kind_counts WHERE api_version=? AND kind=?`),
 	// The kind catalog with each kind's count. ?1 is a namespace: empty reads every
 	// count off kind_counts; otherwise a namespaced kind is counted in ?1 alone, its
 	// objects through objects_ns_kind and Events by the namespace of the object each is
@@ -644,7 +644,7 @@ var statements = []sqlstmt.Statement{
 		SELECT kc.api_version, kc.kind, kc.resource, kc.scope, kc.is_crd,
 		       COALESCE(kc.printer_columns, ''),
 		       CASE
-		           WHEN ?1 = '' OR kc.scope <> 'Namespaced' THEN COALESCE(knt.count, 0)
+		           WHEN ?1 = '' OR kc.scope <> 'Namespaced' THEN COALESCE(knt.object_count, 0)
 		           WHEN kc.api_version = 'v1' AND kc.kind = 'Event'
 		               THEN (SELECT COUNT(*) FROM events e WHERE e.involved_namespace = ?1)
 		           ELSE (SELECT COUNT(*) FROM objects o

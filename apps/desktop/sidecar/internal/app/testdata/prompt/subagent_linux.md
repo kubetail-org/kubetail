@@ -157,7 +157,7 @@ container_status_history: pod_uid, name, seq, at, state, reason, exit_code, is_r
   last_reason, last_exit_code, last_started_at, last_finished_at, running_image, image_id, container_id,
   resource_version
 crash_loop_onsets: pod_uid, name, seq, at, resource_version (where each container's current crash loop began)
-kinds: api_version, api_group, version, kind, resource, scope, is_crd, count
+kinds: api_version, api_group, version, kind, resource, scope, is_crd, object_count
 containers: pod_uid, name, is_init, position, is_sidecar, image, running_image, image_id, container_id, is_ready, restart_count,
   state, reason, exit_code, last_reason, last_exit_code, last_container_id, cpu_request, cpu_limit, memory_request, memory_limit
   (cores and bytes), status_label, status_verdict, status_expires_at

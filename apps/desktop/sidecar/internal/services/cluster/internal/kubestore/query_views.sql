@@ -315,6 +315,6 @@ SELECT k.api_version,
        k.resource,
        k.scope,
        k.is_crd,
-       coalesce(c.count, 0) AS count
+       coalesce(c.object_count, 0) AS object_count
 FROM main.kind_catalog k
 LEFT JOIN main.kind_counts c ON c.api_version = k.api_version AND c.kind = k.kind;

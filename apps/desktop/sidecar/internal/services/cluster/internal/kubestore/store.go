@@ -574,8 +574,8 @@ func (s *Store) Counts(ctx context.Context) (Counts, error) {
 func countKinds(ctx context.Context, db *sql.DB) (Counts, error) {
 	var out Counts
 	err := db.QueryRowContext(ctx,
-		`SELECT COALESCE(SUM(count), 0), COUNT(*) FROM kind_counts
-		 WHERE count > 0 AND NOT (api_version = ? AND kind = ?)`,
+		`SELECT COALESCE(SUM(object_count), 0), COUNT(*) FROM kind_counts
+		 WHERE object_count > 0 AND NOT (api_version = ? AND kind = ?)`,
 		coreEventsAPIVersion, coreEventsKind).Scan(&out.ObjectCount, &out.KindCount)
 	if err != nil {
 		return Counts{}, fmt.Errorf("counts: %w", err)

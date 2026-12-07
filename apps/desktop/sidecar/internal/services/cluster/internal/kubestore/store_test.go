@@ -304,7 +304,7 @@ func TestApplyChangeWritesTheObjectAndAdvancesTheCookie(t *testing.T) {
 
 	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM objects WHERE uid='uid-1'`))
 	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM labels WHERE object_uid='uid-1'`))
-	assert.Equal(t, 1, countRows(t, s, `SELECT count FROM kind_counts WHERE api_version='v1' AND kind='Pod'`))
+	assert.Equal(t, 1, countRows(t, s, `SELECT object_count FROM kind_counts WHERE api_version='v1' AND kind='Pod'`))
 
 	rv, ok, err := s.Cookie(ctx, "v1", "pods")
 	require.NoError(t, err)
@@ -362,7 +362,7 @@ func TestApplyChangeDeletedRemovesTheRowAndItsEdges(t *testing.T) {
 	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM deleted_objects WHERE uid='uid-1'`))
 	// The kind's tally rests at 0 rather than vanishing: an advertised but empty kind
 	// must read 0, and only a clear retires the row.
-	assert.Zero(t, countRows(t, s, `SELECT count FROM kind_counts WHERE api_version='v1' AND kind='Pod'`))
+	assert.Zero(t, countRows(t, s, `SELECT object_count FROM kind_counts WHERE api_version='v1' AND kind='Pod'`))
 }
 
 // The Event kind is written to its own table: routing it to objects would leave the
@@ -377,7 +377,7 @@ func TestApplyChangeRoutesCoreEventsToTheEventsTable(t *testing.T) {
 
 	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM events WHERE uid='ev-1'`))
 	assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM objects`))
-	assert.Equal(t, 1, countRows(t, s, `SELECT count FROM kind_counts WHERE api_version='v1' AND kind='Event'`))
+	assert.Equal(t, 1, countRows(t, s, `SELECT object_count FROM kind_counts WHERE api_version='v1' AND kind='Event'`))
 }
 
 // A relist reconciles by mark and sweep: what the pass rewrote survives, what it did not

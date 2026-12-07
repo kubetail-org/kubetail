@@ -611,9 +611,9 @@ CREATE TABLE kind_catalog_sync (
 -- WITHOUT ROWID: two key columns and a counter, one row per kind, and no secondary
 -- index to pay the saving back.
 CREATE TABLE kind_counts (
-    api_version TEXT NOT NULL,
-    kind        TEXT NOT NULL,
-    count       INTEGER NOT NULL DEFAULT 0,
+    api_version  TEXT NOT NULL,
+    kind         TEXT NOT NULL,
+    object_count INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (api_version, kind)
 ) STRICT, WITHOUT ROWID;
 
@@ -621,9 +621,9 @@ CREATE TABLE kind_counts (
 -- through INSERT ... ON CONFLICT(uid) DO UPDATE, which fires the UPDATE trigger
 -- and not this one, so only a genuinely new row counts.
 CREATE TRIGGER objects_kind_count_insert AFTER INSERT ON objects BEGIN
-    INSERT INTO kind_counts (api_version, kind, count)
+    INSERT INTO kind_counts (api_version, kind, object_count)
     VALUES (new.api_version, new.kind, 1)
-    ON CONFLICT(api_version, kind) DO UPDATE SET count = count + 1;
+    ON CONFLICT(api_version, kind) DO UPDATE SET object_count = object_count + 1;
 END;
 
 -- A deleted object (watch delete, relist prune, or orphaned-kind eviction) takes
@@ -631,7 +631,7 @@ END;
 -- still advertised but empty should read 0, and re-adding is cheaper than churning
 -- the row.
 CREATE TRIGGER objects_kind_count_delete AFTER DELETE ON objects BEGIN
-    UPDATE kind_counts SET count = count - 1
+    UPDATE kind_counts SET object_count = object_count - 1
     WHERE api_version = old.api_version AND kind = old.kind;
 END;
 
@@ -645,11 +645,11 @@ END;
 -- new.write_seq, which the upsert's CASE moves for exactly this case.
 CREATE TRIGGER objects_identity_change AFTER UPDATE ON objects
 WHEN old.api_version <> new.api_version OR old.kind <> new.kind BEGIN
-    UPDATE kind_counts SET count = count - 1
+    UPDATE kind_counts SET object_count = object_count - 1
     WHERE api_version = old.api_version AND kind = old.kind;
-    INSERT INTO kind_counts (api_version, kind, count)
+    INSERT INTO kind_counts (api_version, kind, object_count)
     VALUES (new.api_version, new.kind, 1)
-    ON CONFLICT(api_version, kind) DO UPDATE SET count = count + 1;
+    ON CONFLICT(api_version, kind) DO UPDATE SET object_count = object_count + 1;
     INSERT INTO deletes (seq, api_version, kind, deleted_uid, deleted_at)
     VALUES (new.write_seq, old.api_version, old.kind, old.uid, new.updated_at);
 END;
@@ -665,12 +665,12 @@ END;
 -- changes, and a re-observed event upserts via ON CONFLICT(uid) DO UPDATE, which
 -- fires no trigger here and leaves the count alone.
 CREATE TRIGGER events_kind_count_insert AFTER INSERT ON events BEGIN
-    INSERT INTO kind_counts (api_version, kind, count)
+    INSERT INTO kind_counts (api_version, kind, object_count)
     VALUES ('v1', 'Event', 1)
-    ON CONFLICT(api_version, kind) DO UPDATE SET count = count + 1;
+    ON CONFLICT(api_version, kind) DO UPDATE SET object_count = object_count + 1;
 END;
 
 CREATE TRIGGER events_kind_count_delete AFTER DELETE ON events BEGIN
-    UPDATE kind_counts SET count = count - 1
+    UPDATE kind_counts SET object_count = object_count - 1
     WHERE api_version = 'v1' AND kind = 'Event';
 END;
