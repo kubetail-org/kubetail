@@ -855,6 +855,12 @@ type ClusterCachedDataEvent {
   one URL shares.
   """
   involvedUID: String!
+  """
+  API group of the object the event is about, e.g. \"batch\": its reference's `apiVersion`
+  without the version, empty for the core group, and null when the reference names no
+  `apiVersion`. A kind's name is unique only within its group.
+  """
+  involvedAPIGroup: String
   "Kind of the object the event is about, e.g. \"Pod\" (empty if unset)."
   involvedKind: String!
   "Namespace of the involved object (empty for a cluster-scoped or name-only reference)."

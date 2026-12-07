@@ -132,8 +132,10 @@ type EventRow struct {
 	// FirstSeenAt and LastSeenAt are unix-millis, 0 when the source carried none.
 	FirstSeenAt int64
 	LastSeenAt  int64
-	// The object the event is about; any of the four may be empty.
+	// The object the event is about; any of these may be empty. InvolvedAPIGroup is empty for
+	// the core group and nil when the reference names no apiVersion.
 	InvolvedUID       string
+	InvolvedAPIGroup  *string
 	InvolvedKind      string
 	InvolvedNamespace string
 	InvolvedName      string
@@ -194,7 +196,7 @@ func scanEvents(ctx context.Context, st stmts, id stmtID, args ...any) ([]EventR
 		var r EventRow
 		if err := rows.Scan(
 			&r.UID, &r.Type, &r.Reason, &r.Message, &r.Count,
-			&r.FirstSeenAt, &r.LastSeenAt, &r.InvolvedUID, &r.InvolvedKind, &r.InvolvedNamespace, &r.InvolvedName,
+			&r.FirstSeenAt, &r.LastSeenAt, &r.InvolvedUID, &r.InvolvedAPIGroup, &r.InvolvedKind, &r.InvolvedNamespace, &r.InvolvedName,
 			&r.Name, &r.ReportingController, &r.ReportingInstance,
 		); err != nil {
 			return nil, err

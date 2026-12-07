@@ -32,6 +32,7 @@ function evt(over: Partial<ClusterCachedDataEvent> = {}): ClusterCachedDataEvent
     firstSeen: new Date(2026, 6, 20, 9, 4).toISOString(),
     lastSeen: new Date(2026, 6, 20, 9, 59, 48).toISOString(),
     involvedUID: '',
+    involvedAPIGroup: '',
     involvedKind: 'Pod',
     involvedNamespace: 'default',
     involvedName: 'my-pod',
@@ -40,6 +41,10 @@ function evt(over: Partial<ClusterCachedDataEvent> = {}): ClusterCachedDataEvent
     ...over,
   };
 }
+
+// The involved fields of an event on the Node worker-1, and of the kubelet's reference to it.
+const NODE = { involvedKind: 'Node', involvedNamespace: '', involvedName: 'worker-1' };
+const KUBELET_NODE = { ...NODE, involvedUID: 'worker-1', involvedAPIGroup: null };
 
 function show(event: ClusterCachedDataEvent, events: ClusterCachedDataEvent[] = [event], onOpen = vi.fn()) {
   render(<EventDetail event={event} events={events} settled onOpen={onOpen} onClose={vi.fn()} />);
@@ -175,13 +180,37 @@ describe('EventDetail', () => {
     expect(onOpen).toHaveBeenCalledWith('older');
   });
 
-  it('lists only events naming no uid where the open event names none', () => {
+  it('lists the events on each generation of the object where the open event names no uid', () => {
     const open = evt({ uid: 'open' });
     const unnamed = evt({ uid: 'unnamed', reason: 'Unnamed' });
     const earlier = evt({ uid: 'earlier', reason: 'Earlier', involvedUID: 'p1' });
     const later = evt({ uid: 'later', reason: 'Later', involvedUID: 'p2' });
     show(open, [open, unnamed, earlier, later]);
-    expect(otherReasons()).toEqual(['Unnamed']);
+    expect(otherReasons()).toEqual(['Unnamed', 'Earlier', 'Later']);
+  });
+
+  it('lists the scheduler’s and the taint eviction controller’s events on one Pod under each other', () => {
+    const scheduled = evt({ uid: 'scheduled', reason: 'Scheduled', involvedUID: 'p1' });
+    const eviction = evt({ uid: 'eviction', reason: 'TaintManagerEviction' });
+    show(scheduled, [scheduled, eviction]);
+    expect(otherReasons()).toEqual(['TaintManagerEviction']);
+    cleanup();
+    show(eviction, [scheduled, eviction]);
+    expect(otherReasons()).toEqual(['Scheduled']);
+  });
+
+  it('lists the kubelet’s and the node lifecycle controller’s events on one Node under each other', () => {
+    const starting = evt({
+      ...KUBELET_NODE,
+      uid: 'starting',
+      reason: 'Starting',
+    });
+    const registered = evt({ ...NODE, uid: 'registered', reason: 'RegisteredNode', involvedUID: '9f1c2e4a-node' });
+    show(starting, [starting, registered]);
+    expect(otherReasons()).toEqual(['RegisteredNode']);
+    cleanup();
+    show(registered, [starting, registered]);
+    expect(otherReasons()).toEqual(['Starting']);
   });
 
   it('lists by the involved uid where the open event names one', () => {
@@ -191,6 +220,45 @@ describe('EventDetail', () => {
     const unnamed = evt({ uid: 'unnamed', reason: 'Unnamed' });
     show(open, [open, same, earlier, unnamed]);
     expect(otherReasons()).toEqual(['Same', 'Unnamed']);
+  });
+
+  it('lists a core Node’s event naming no uid where the open event is the kubelet’s reference to it', () => {
+    const open = evt({ ...KUBELET_NODE, uid: 'open' });
+    const core = evt({ ...NODE, uid: 'core', reason: 'Core' });
+    const custom = evt({ ...NODE, uid: 'custom', reason: 'Custom', involvedAPIGroup: 'example.io' });
+    show(open, [open, core, custom]);
+    expect(otherReasons()).toEqual(['Core']);
+  });
+
+  it('lists the kubelet’s reference to a core Node where the open event names that Node’s group', () => {
+    const open = evt({ ...NODE, uid: 'open' });
+    const kubelet = evt({
+      ...KUBELET_NODE,
+      uid: 'kubelet',
+      reason: 'Kubelet',
+    });
+    const custom = evt({ ...NODE, uid: 'custom', reason: 'Custom', involvedAPIGroup: 'example.io' });
+    show(open, [open, kubelet, custom]);
+    expect(otherReasons()).toEqual(['Kubelet']);
+  });
+
+  it('lists a custom Node’s events, and no core Node’s, where the open event names its group', () => {
+    const open = evt({ ...NODE, uid: 'open', involvedUID: 'worker-1', involvedAPIGroup: 'example.io' });
+    const custom = evt({
+      ...NODE,
+      uid: 'custom',
+      reason: 'Custom',
+      involvedUID: 'worker-1',
+      involvedAPIGroup: 'example.io',
+    });
+    const kubelet = evt({
+      ...KUBELET_NODE,
+      uid: 'kubelet',
+      reason: 'Kubelet',
+    });
+    const core = evt({ ...NODE, uid: 'core', reason: 'Core' });
+    show(open, [open, custom, kubelet, core]);
+    expect(otherReasons()).toEqual(['Custom']);
   });
 
   it('lists none of another node’s static Pod of the same uid', () => {

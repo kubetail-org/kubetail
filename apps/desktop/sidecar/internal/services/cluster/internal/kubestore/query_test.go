@@ -347,6 +347,29 @@ func TestTheLatestEventsMergeTheTwoLastSeenIndexes(t *testing.T) {
 	assert.Contains(t, plan, "SCAN d USING INDEX deleted_events_last_seen_at")
 }
 
+// One object's latest events, by kind, namespace and name, merge the two tables'
+// kind_namespace_name indexes newest first and stop at the limit, sorting neither table.
+func TestAnObjectsLatestEventsMergeTheTwoKindNamespaceNameIndexes(t *testing.T) {
+	t.Parallel()
+
+	s := latestEvents(t)
+	latest := `SELECT uid, last_seen_at FROM events WHERE involved_kind = 'Pod' AND involved_namespace = 'prod' AND involved_name = 'api-0'
+		ORDER BY last_seen_at DESC LIMIT 3`
+
+	res := query(t, s, latest)
+
+	var uids []any
+	for _, row := range res.Rows {
+		uids = append(uids, row[0])
+	}
+	assert.Equal(t, []any{"ev-19", "ev-18", "ev-17"}, uids)
+	plan := planDetails(t, queryConnOf(t, s), latest)
+	assert.Contains(t, plan, "MERGE (UNION ALL)")
+	assert.Contains(t, plan, "SEARCH e USING INDEX events_kind_namespace_name (involved_kind=? AND involved_namespace=? AND involved_name=?)")
+	assert.Contains(t, plan, "SEARCH d USING INDEX deleted_events_kind_namespace_name (involved_kind=? AND involved_namespace=? AND involved_name=?)")
+	assert.NotContains(t, plan, "USE TEMP B-TREE FOR ORDER BY")
+}
+
 // latestBodies is the prompt's read of the latest events' bodies, as it prints it.
 const latestBodies = `WITH latest AS MATERIALIZED (SELECT uid, last_seen_at FROM events ORDER BY last_seen_at DESC LIMIT 5) SELECT uid, last_seen_at, body FROM events WHERE uid IN (SELECT uid FROM latest) ORDER BY last_seen_at DESC`
 

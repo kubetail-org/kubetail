@@ -34,6 +34,7 @@ type eventRow struct {
 	// ResourceVersion is the event's own, and the fact the stamp moves on.
 	ResourceVersion     string
 	InvolvedUID         string
+	InvolvedAPIGroup    *string
 	InvolvedKind        string
 	InvolvedNamespace   string
 	InvolvedName        string
@@ -78,6 +79,10 @@ func extractEvent(u *unstructured.Unstructured, fingerprinter *Fingerprinter) (e
 		group = "involvedObject"
 	}
 	row.InvolvedUID, _, _ = unstructured.NestedString(u.Object, group, "uid")
+	// A reference that names no apiVersion leaves the group unknown, not core.
+	if apiVersion, _, _ := unstructured.NestedString(u.Object, group, "apiVersion"); apiVersion != "" {
+		row.InvolvedAPIGroup = new(apiGroup(apiVersion))
+	}
 	row.InvolvedKind, _, _ = unstructured.NestedString(u.Object, group, "kind")
 	row.InvolvedNamespace, _, _ = unstructured.NestedString(u.Object, group, "namespace")
 	row.InvolvedName, _, _ = unstructured.NestedString(u.Object, group, "name")
@@ -180,6 +185,7 @@ func insertEventRow(ctx context.Context, st stmts, row eventRow, stamp writeStam
 		nullableInt64(row.FirstSeenAt), nullableInt64(row.LastSeenAt), row.Count, rawJSON, stamp.at,
 		row.ResourceVersion, stamp.seq,
 		nullIfEmpty(row.Name), nullIfEmpty(row.ReportingController), nullIfEmpty(row.ReportingInstance),
+		row.InvolvedAPIGroup,
 	)
 	return err
 }

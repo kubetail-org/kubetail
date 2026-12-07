@@ -511,8 +511,8 @@ var statements = []sqlstmt.Statement{
 		INSERT INTO events (
 			uid, involved_uid, involved_kind, involved_namespace, involved_name,
 			type, reason, message, first_seen_at, last_seen_at, count, raw_json, updated_at,
-			resource_version, write_seq, name, reporting_controller, reporting_instance
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			resource_version, write_seq, name, reporting_controller, reporting_instance, involved_api_group
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(uid) DO UPDATE SET
 			resource_version=excluded.resource_version,
 			-- As on objects: a re-observed event that has not moved keeps its stamp, so a
@@ -522,6 +522,7 @@ var statements = []sqlstmt.Statement{
 			                AND excluded.resource_version = events.resource_version
 			               THEN events.write_seq ELSE excluded.write_seq END,
 			involved_uid=excluded.involved_uid,
+			involved_api_group=excluded.involved_api_group,
 			involved_kind=excluded.involved_kind,
 			involved_namespace=excluded.involved_namespace,
 			involved_name=excluded.involved_name,
@@ -801,9 +802,9 @@ func recordDeleted(isRelisted int, where string) sqlstmt.Statement {
 func recordDeletedEvents(where string) sqlstmt.Statement {
 	return sqlstmt.OnWriter(`
 		INSERT INTO deleted_events (
-		  uid, name, involved_uid, involved_kind, involved_namespace, involved_name, type, reason, message,
+		  uid, name, involved_uid, involved_api_group, involved_kind, involved_namespace, involved_name, type, reason, message,
 		  first_seen_at, last_seen_at, count, reporting_controller, reporting_instance, seq, deleted_at)
-		SELECT uid, name, involved_uid, involved_kind, involved_namespace, involved_name, type, reason, message,
+		SELECT uid, name, involved_uid, involved_api_group, involved_kind, involved_namespace, involved_name, type, reason, message,
 		       first_seen_at, last_seen_at, count, reporting_controller, reporting_instance, ?1, ?2
 		FROM events WHERE ` + where)
 }
@@ -893,7 +894,8 @@ const (
 	eventColumns = `uid,
 	       COALESCE(type, ''), COALESCE(reason, ''), COALESCE(message, ''),
 	       COALESCE(count, 0), COALESCE(first_seen_at, 0), COALESCE(last_seen_at, 0),
-	       COALESCE(involved_uid, ''), COALESCE(involved_kind, ''), COALESCE(involved_namespace, ''), COALESCE(involved_name, ''),
+	       COALESCE(involved_uid, ''), involved_api_group, COALESCE(involved_kind, ''), COALESCE(involved_namespace, ''),
+	       COALESCE(involved_name, ''),
 	       COALESCE(name, ''), COALESCE(reporting_controller, ''), COALESCE(reporting_instance, '')`
 )
 

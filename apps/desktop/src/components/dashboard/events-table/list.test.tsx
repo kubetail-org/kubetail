@@ -31,6 +31,7 @@ function evt(uid: string): ClusterCachedDataEvent {
     firstSeen: '2026-07-20T09:00:00Z',
     lastSeen: '2026-07-20T09:59:48Z',
     involvedUID: '',
+    involvedAPIGroup: '',
     involvedKind: 'Pod',
     involvedNamespace: 'default',
     involvedName: 'my-pod',

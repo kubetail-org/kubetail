@@ -46,6 +46,7 @@ func TestExtractEventReadsTheCoreSpelling(t *testing.T) {
 	assert.Equal(t, "ev-1", row.UID)
 	assert.Equal(t, "api-0.1879c2a4f3e1b2d0", row.Name)
 	assert.Equal(t, "pod-1", row.InvolvedUID)
+	assert.Nil(t, row.InvolvedAPIGroup, "the reference names no apiVersion")
 	assert.Equal(t, "Pod", row.InvolvedKind)
 	assert.Equal(t, "prod", row.InvolvedNamespace)
 	assert.Equal(t, "api-0", row.InvolvedName)
@@ -371,6 +372,41 @@ func TestAnEventsNameAndSourceAreStoredAndRead(t *testing.T) {
 	}
 }
 
+// Each spelling's reference names its object's group in its apiVersion, and the row keeps it
+// through a delete. A reference that names no apiVersion leaves the group unknown, not core.
+func TestAnEventKeepsItsObjectsGroup(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	event := func(apiVersion, uid, field string, ref map[string]any) *unstructured.Unstructured {
+		return obj(map[string]any{
+			"apiVersion": apiVersion, "kind": "Event",
+			"metadata": map[string]any{"uid": uid, "resourceVersion": "1"},
+			field:      ref,
+		})
+	}
+	for _, u := range []*unstructured.Unstructured{
+		event("v1", "ev-batch", "involvedObject", map[string]any{"apiVersion": "batch/v1", "kind": "Job", "namespace": "prod", "name": "migrate"}),
+		event("events.k8s.io/v1", "ev-example", "regarding", map[string]any{"apiVersion": "example.io/v1", "kind": "Job", "namespace": "prod", "name": "migrate"}),
+		event("v1", "ev-pod", "involvedObject", map[string]any{"apiVersion": "v1", "kind": "Pod", "namespace": "prod", "name": "api-0"}),
+		event("v1", "ev-unknown", "involvedObject", map[string]any{"uid": "job-1", "kind": "Job", "namespace": "prod", "name": "migrate"}),
+	} {
+		require.NoError(t, s.ApplyChange(ctx, eventsKind, watch.Added, u))
+	}
+
+	rows, _, err := s.EventsWithCursor(ctx)
+	require.NoError(t, err)
+	groups := map[string]*string{}
+	for _, r := range rows {
+		groups[r.UID] = r.InvolvedAPIGroup
+	}
+	assert.Equal(t, map[string]*string{"ev-batch": new("batch"), "ev-example": new("example.io"), "ev-pod": new(""), "ev-unknown": nil}, groups)
+
+	require.NoError(t, s.ApplyChange(ctx, eventsKind, watch.Deleted, event("events.k8s.io/v1", "ev-example", "regarding", nil)))
+	assert.Equal(t, [][]any{{"example.io"}}, rowsOf(t, s, `SELECT involved_api_group FROM deleted_events WHERE uid = 'ev-example'`))
+}
+
 // warning is an event with every column the events table reads from a body.
 func warning(uid string) *unstructured.Unstructured {
 	return obj(map[string]any{
@@ -390,7 +426,7 @@ func warning(uid string) *unstructured.Unstructured {
 func eventColumnsOf(t *testing.T, s *Store, table, uid string) [][]any {
 	t.Helper()
 	return rowsOf(t, s, `
-		SELECT uid, name, involved_uid, involved_kind, involved_namespace, involved_name, type, reason,
+		SELECT uid, name, involved_uid, involved_api_group, involved_kind, involved_namespace, involved_name, type, reason,
 		       message, first_seen_at, last_seen_at, count, reporting_controller, reporting_instance
 		FROM `+table+` WHERE uid = ?`, uid)
 }

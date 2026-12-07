@@ -24,13 +24,7 @@ import { DetailRow } from '@/components/dashboard/detail-row';
 import { SeenRow } from '@/components/dashboard/seen-row';
 import { TonePill } from '@/components/dashboard/status-pill';
 import { VisibleText } from '@/components/primitives/visible-text';
-import {
-  countText,
-  involvedObjectOf,
-  isEventAbout,
-  lastSeenMs,
-  lastSeenSortValue,
-} from '@/lib/cluster-cached-data-events';
+import { countText, isSameObject, lastSeenMs, lastSeenSortValue } from '@/lib/cluster-cached-data-events';
 import type { ClusterCachedDataEvent } from '@/lib/cluster-cached-data-events';
 import { TONE } from '@/lib/cluster-health';
 import { useHeldRow } from '@/lib/graphql/use-held-row';
@@ -157,14 +151,15 @@ function OtherEvents({
   events: readonly ClusterCachedDataEvent[];
   onOpen: (uid: string) => void;
 }) {
-  const others = useMemo(() => {
-    const object = involvedObjectOf(event);
-    return sortRows(
-      events.filter((e) => e.uid !== event.uid && isEventAbout(e, object)),
-      lastSeenSortValue,
-      false,
-    );
-  }, [events, event]);
+  const others = useMemo(
+    () =>
+      sortRows(
+        events.filter((e) => e.uid !== event.uid && isSameObject(e, event)),
+        lastSeenSortValue,
+        false,
+      ),
+    [events, event],
+  );
   return (
     <DetailCard
       title={

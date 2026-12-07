@@ -31,7 +31,7 @@ import (
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed cache has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "dcc3a20681136012e8ccbd6c9d67649b689f41ebdbdf7858068427edfc9a984e",
+	"0001_init.sql": "a6071f63f16dc463ccc0fdfc6b09df1062433147bc084d5d25c5e6b5390621a3",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {
@@ -70,6 +70,18 @@ func TestTheEventsAreIndexedByInvolvedNamespace(t *testing.T) {
 	assert.Equal(t, "ev-pod", uid)
 	assert.Equal(t, 2, countRows(t, s, `SELECT count(*) FROM events`))
 	assert.Contains(t, queryPlan(t, s, inProd), "events_involved_namespace")
+}
+
+// A lookup of one object's events by group, kind, namespace and name searches the index on the last three.
+func TestTheEventsAreIndexedByInvolvedObject(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	for _, table := range []string{"events", "deleted_events"} {
+		plan := queryPlan(t, s, `SELECT uid FROM `+table+`
+			WHERE involved_api_group = 'batch' AND involved_kind = 'Job' AND involved_namespace = 'prod' AND involved_name = 'migrate'`)
+		assert.Contains(t, plan, table+"_kind_namespace_name (involved_kind=? AND involved_namespace=? AND involved_name=?)")
+	}
 }
 
 // storesRowid reports whether the table keeps SQLite's implicit rowid. pragma_table_list's

@@ -310,7 +310,10 @@ CREATE TABLE conditions (
 --
 -- Unlike an object's, an event's write_seq moves only when its resource_version
 -- does. involved_uid is nullable: an event can name its object before that object's
--- UID has been observed. type is Normal or Warning.
+-- UID has been observed. involved_api_group is the involved object's group, from the
+-- reference's apiVersion without its version: empty for the core group, as
+-- refs.to_api_group is, and NULL for a reference that names no apiVersion, whose group
+-- is unknown. type is Normal or Warning.
 -- raw_json is the zlib-compressed event, like an object's. A rowid table, as objects is.
 CREATE TABLE events (
     uid                  TEXT PRIMARY KEY,
@@ -318,6 +321,7 @@ CREATE TABLE events (
     write_seq            INTEGER NOT NULL,
     name                 TEXT,
     involved_uid         TEXT,
+    involved_api_group   TEXT,
     involved_kind        TEXT,
     involved_namespace   TEXT,
     involved_name        TEXT,
@@ -333,6 +337,8 @@ CREATE TABLE events (
     updated_at           INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX events_involved            ON events(involved_uid, last_seen_at DESC);
+-- One object's events, newest first. A lookup that names the group too checks it on the few rows
+-- of the kind, namespace and name, so the group earns no index of its own.
 CREATE INDEX events_kind_namespace_name ON events(involved_kind, involved_namespace, involved_name, last_seen_at DESC);
 -- The events snapshot's whole order, tiebreak included and in the same direction:
 -- the read is unbounded by design, and an index that stops at last_seen_at leaves the
@@ -353,6 +359,7 @@ CREATE TABLE deleted_events (
     uid                  TEXT PRIMARY KEY,
     name                 TEXT,
     involved_uid         TEXT,
+    involved_api_group   TEXT,
     involved_kind        TEXT,
     involved_namespace   TEXT,
     involved_name        TEXT,
