@@ -43,8 +43,8 @@ func TestEveryPathIsUnderItsKind(t *testing.T) {
 		filepath.Join(cache, "logs"):                p.LogsDir,
 		filepath.Join(cache, "kubectl"):             p.Bash.KubectlDir,
 		filepath.Join(runtime, "shell"):             p.Bash.ShellDir,
-		filepath.Join(runtime, "runs"):              p.Bash.RunsDir,
-		filepath.Join(cache, "tmp"):                 p.Bash.TmpDir,
+		filepath.Join(runtime, "runs"):              p.Runs.RunsDir,
+		filepath.Join(cache, "tmp"):                 p.Runs.TmpDir,
 	} {
 		assert.Equal(t, want, got)
 	}

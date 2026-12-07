@@ -24,6 +24,13 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/rootdir"
 )
 
+// Paths is the two folders a sidecar's runs make their own in: RunsDir holds
+// each sandboxed run's directory, and TmpDir each one's TMPDIR and the login
+// shell's.
+type Paths struct {
+	RunsDir, TmpDir string
+}
+
 // RemoveUnder removes path through a root on its parent, so a link the command
 // left in it is removed, never followed.
 func RemoveUnder(path string) error {

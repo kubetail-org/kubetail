@@ -33,6 +33,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/rundir"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 )
@@ -61,7 +62,7 @@ func profileTool(t *testing.T, kind, rc string) *Tool {
 	case "zsh":
 		require.NoError(t, os.WriteFile(filepath.Join(home, ".zshrc"), []byte(rc), 0o600))
 	}
-	tl, ok := New(Paths{ShellDir: t.TempDir(), TmpDir: t.TempDir()}, 0, nil, nil, nil, nil, Cloud{})
+	tl, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{TmpDir: t.TempDir()}, 0, nil, nil, nil, nil, Cloud{})
 	require.True(t, ok)
 	require.Equal(t, kind, tl.kind)
 	tl.home = t.TempDir()
@@ -548,7 +549,7 @@ func TestTheSnapshotIsInItsShellDirectory(t *testing.T) {
 	// t.Setenv sets the process's environment, so this test stays serial.
 	t.Setenv("SHELL", "")
 	shell := filepath.Join(t.TempDir(), "shell")
-	tl, ok := New(Paths{ShellDir: shell}, 0, nil, nil, nil, nil, Cloud{})
+	tl, ok := New(Paths{ShellDir: shell}, rundir.Paths{}, 0, nil, nil, nil, nil, Cloud{})
 	if !ok {
 		t.Skip("no bash found on this machine")
 	}

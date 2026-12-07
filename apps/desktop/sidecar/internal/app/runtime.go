@@ -39,6 +39,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/sqlitemigrate"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/rundir"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
@@ -170,9 +171,16 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 		if launchShell == nil { // coverage:ignore only main runs the real login shell, and no test spawns it
 			launchShell = launchLoginShell
 		}
-		login = launchShell(ctx, boxer, p.Bash.DeniedDirs, p.Bash.TmpDir)
+		login = launchShell(ctx, boxer, p.Bash.DeniedDirs, p.Runs.TmpDir)
 		cfg.LLMKeys = withShellKeys(cfg.LLMKeys, login.keys)
 	}
+	// Off the startup path: a crash can leave a TMPDIR holding a whole build.
+	// After the login shell: the sweep holds a gone sidecar's lock until it
+	// ends, and a reused pid would keep the shell waiting on it. This
+	// sidecar's own folders are never taken, since it holds its lock before it
+	// makes one.
+	go sweepRunFolders(p.Runs)
+
 	cfg.googleProject, cfg.vertexBaseURL = findGoogleProject(cfg.Getenv)
 	cfg.LLMBaseURLs = withOllamaHost(cfg.LLMBaseURLs, cfg.Getenv)
 
@@ -313,7 +321,7 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 	// Only main runs the login shell, so no test reads its developer's.
 	var readShell func(context.Context) (map[string]string, error)
 	if cfg.RunLoginShell {
-		readShell = shellEnvReader(boxer, p.Bash.DeniedDirs, p.Bash.TmpDir)
+		readShell = shellEnvReader(boxer, p.Bash.DeniedDirs, p.Runs.TmpDir)
 	}
 	rt.EnvVars, err = envvars.New(db, time.Now, envvars.WithShell(readShell))
 	if err != nil {
@@ -324,14 +332,14 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 	// rt.Settings is set below, before any run reads it.
 	pathList := func(ctx context.Context) (settings.RunPath, error) { return rt.Settings.RunPath(ctx) }
 	platforms := cloudPlatformsFor(probed, cfg.cloudPlatforms, rt.Kubeconfig, rt.GitHub)
-	shell, found := bash.New(p.Bash, cfg.HostPID, sb, rt.Cluster, pathList, rt.EnvVars.For, bash.Cloud{Platforms: platforms, Switches: settingsStore.CloudPlatformSwitches})
+	shell, found := bash.New(p.Bash, p.Runs, cfg.HostPID, sb, rt.Cluster, pathList, rt.EnvVars.For, bash.Cloud{Platforms: platforms, Switches: settingsStore.CloudPlatformSwitches})
 	if found && cfg.callDeadline != nil {
 		shell.SetCallDeadline(cfg.callDeadline)
 	}
 	rt.Shell = shell
 	rt.SandboxState = sandboxStateOf(found, probed)
 	rt.CloudTargets = cloudTargets(platforms)
-	rt.Settings = newSettingsService(settingsStore, boxer, shell, rt.SandboxState, p.Bash, login.fault)
+	rt.Settings = newSettingsService(settingsStore, boxer, shell, rt.SandboxState, p.Bash, p.Runs.TmpDir, login.fault)
 
 	rt.Memory, err = memory.New(db)
 	if err != nil {
@@ -404,6 +412,13 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 		rt.add("shell snapshot", lifecycle.StartFunc(shell.StartSnapshot))
 	}
 	return rt, nil
+}
+
+// sweepRunFolders removes the folders a sidecar that is gone left in runs: its
+// sandboxed runs' directories and TMPDIRs, and its login shell's TMPDIR.
+func sweepRunFolders(runs rundir.Paths) {
+	rundir.Sweep(runs.RunsDir)
+	rundir.Sweep(runs.TmpDir)
 }
 
 // add appends a part in build order.

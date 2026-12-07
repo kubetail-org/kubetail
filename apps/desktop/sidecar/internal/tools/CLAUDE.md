@@ -222,7 +222,7 @@ turn](../../../docs/security/2026-09-22-bash-offered-to-every-turn.md).
   outside the workspace; a socket path must fit (`checkSocketPath`). `TMPDIR` is
   `<cache>/tmp/<pid>-*`, on macOS seeded with xcrun's cache →
   [record](../../../docs/security/2026-09-30-a-run-starts-with-xcruns-cache.md). A gone sidecar's
-  entries are swept by its lock (`run/rundir`) → [ADR](../../../docs/adr/2026-10-17-a-run-directory-is-reclaimed-by-its-sidecars-lock.md).
+  entries are swept by its lock, by the app at start (`run/rundir`) → [ADR](../../../docs/adr/2026-10-17-a-run-directory-is-reclaimed-by-its-sidecars-lock.md).
 - **`PATH` is read once at start** (`readPath`): one `RunPath` gives its search and grant check,
   each folder checked by origin (`settings.RunCheck`); a failed read starts no run. With no folder it
   is `/nonexistent`, since an empty one searches `.`. →

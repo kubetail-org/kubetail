@@ -31,7 +31,7 @@ import (
 func makeSubfolders(p paths) error {
 	for _, dir := range []string{
 		p.ChatsDir, p.MonitorDir, p.Cluster.KubestoreDir, p.LogsDir,
-		p.Bash.KubectlDir, p.Bash.TmpDir, p.Bash.ShellDir, p.Bash.RunsDir,
+		p.Bash.KubectlDir, p.Bash.ShellDir, p.Runs.TmpDir, p.Runs.RunsDir,
 	} {
 		if err := makeSubfolder(dir); err != nil {
 			return err

@@ -36,6 +36,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/rundir"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
@@ -162,10 +163,9 @@ func startSandboxRig(t *testing.T) sandboxRig {
 	t.Cleanup(func() { _ = os.RemoveAll(runtime) })
 	api := newClusterAPI(t)
 	tool, ok := bash.New(bash.Paths{
-		ShellDir: filepath.Join(runtime, "shell"), RunsDir: filepath.Join(runtime, "runs"),
-		TmpDir: filepath.Join(cache, "tmp"), KubectlDir: filepath.Join(cache, "kubectl"),
+		ShellDir: filepath.Join(runtime, "shell"), KubectlDir: filepath.Join(cache, "kubectl"),
 		DeniedDirs: []string{data, cache, runtime},
-	}, 0, sb, clusterService{api: api}, defaultPath, nil, bash.Cloud{})
+	}, rundir.Paths{RunsDir: filepath.Join(runtime, "runs"), TmpDir: filepath.Join(cache, "tmp")}, 0, sb, clusterService{api: api}, defaultPath, nil, bash.Cloud{})
 	if !ok {
 		t.Skip("no bash found on this machine")
 	}

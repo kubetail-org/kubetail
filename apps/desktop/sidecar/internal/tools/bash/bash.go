@@ -223,13 +223,12 @@ func Described(platform, kind, version string, sandboxed bool) *Tool {
 }
 
 // Paths is where the tool keeps its files. ShellDir holds the snapshot, and on
-// Windows each command's script; RunsDir each sandboxed run's own directory,
-// TmpDir each one's TMPDIR, and KubectlDir each cluster's kubectl cache.
+// Windows each command's script, and KubectlDir each cluster's kubectl cache.
 // DeniedDirs are Kubetail's own directories, which a sandboxed run cannot read
 // but for what it is given of them.
 type Paths struct {
-	ShellDir, RunsDir, TmpDir, KubectlDir string
-	DeniedDirs                            []string
+	ShellDir, KubectlDir string
+	DeniedDirs           []string
 	// Links is each link Kubetail followed to its folders: no run writes the
 	// folder holding one.
 	Links []realpath.Link
@@ -239,49 +238,43 @@ type Paths struct {
 // bash on PATH; on Windows only Git for Windows', through Git's own install
 // record, never off PATH — and the user's home. ok false offers no tool. What a
 // crash left behind in paths.ShellDir is swept here. On a goroutine of its
-// own, New sweeps the run directories a sidecar that is gone left in
-// paths.RunsDir or paths.TmpDir, and the kubectl cache of every cluster
-// clusterSvc no longer holds. hostPID is the host's process, 0 when the sidecar was
+// own, New sweeps the kubectl cache of every cluster clusterSvc no longer
+// holds. runs is where each sandboxed run makes its directory and its TMPDIR,
+// which the app sweeps. hostPID is the host's process, 0 when the sidecar was
 // not told it. boxer is the machine's sandbox, nil for none, and clusterSvc the cluster
 // service, which a sandboxed run reads the chat's cluster through. pathList is the
 // user's PATH setting expanded, which a sandboxed run reads at its start, since
 // a save or a read of the shell changes it while the tool lives; nil for none. userEnv is the user's variables; nil for none.
-func New(paths Paths, hostPID int, boxer *sandbox.Sandbox, clusterSvc cluster.Service, pathList func(context.Context) (settings.RunPath, error), userEnv UserEnv, cloud Cloud) (t *Tool, ok bool) {
+func New(paths Paths, runs rundir.Paths, hostPID int, boxer *sandbox.Sandbox, clusterSvc cluster.Service, pathList func(context.Context) (settings.RunPath, error), userEnv UserEnv, cloud Cloud) (t *Tool, ok bool) {
 	shell, kind, found := findShell()
 	if !found {
 		return nil, false
 	}
-	return newTool(shell, kind, paths, hostPID, boxer, clusterSvc, pathList, userEnv, cloud)
+	return newTool(shell, kind, paths, runs, hostPID, boxer, clusterSvc, pathList, userEnv, cloud)
 }
 
 // newTool is New over a shell already found, so a test can name one without
 // setting $SHELL on the process.
-func newTool(shell, kind string, paths Paths, hostPID int, boxer *sandbox.Sandbox, clusterSvc cluster.Service, pathList func(context.Context) (settings.RunPath, error), userEnv UserEnv, cloud Cloud) (t *Tool, ok bool) {
+func newTool(shell, kind string, paths Paths, runs rundir.Paths, hostPID int, boxer *sandbox.Sandbox, clusterSvc cluster.Service, pathList func(context.Context) (settings.RunPath, error), userEnv UserEnv, cloud Cloud) (t *Tool, ok bool) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, false
 	}
 	scripts := paths.ShellDir
 	_ = os.RemoveAll(scripts)
-	// New runs before the sidecar is ready, and a crash can leave a TMPDIR
-	// holding a whole build. This sidecar's own runs are never taken: it holds
-	// its lock before it makes one.
-	go func() {
-		rundir.Sweep(paths.RunsDir)
-		rundir.Sweep(paths.TmpDir)
-		// A tool built with no cluster service, as in a test, has no clusters
-		// to sweep against.
-		if clusterSvc != nil {
-			sweepKubectlCache(context.Background(), paths.KubectlDir, clusterSvc)
-		}
-	}()
+	// New runs before the sidecar is ready, so the sweep runs beside it. A
+	// tool built with no cluster service, as in a test, has no clusters to
+	// sweep against.
+	if clusterSvc != nil {
+		go sweepKubectlCache(context.Background(), paths.KubectlDir, clusterSvc)
+	}
 	t = &Tool{
 		shell: shell, kind: kind, home: home, scripts: scripts, platform: runtime.GOOS,
 		env:         kubetailEnv(hostPID),
 		clusterSvc:  clusterSvc,
 		cloud:       cloud,
-		runsDir:     paths.RunsDir,
-		tmpDir:      paths.TmpDir,
+		runsDir:     runs.RunsDir,
+		tmpDir:      runs.TmpDir,
 		kubectlDir:  paths.KubectlDir,
 		denied:      paths.DeniedDirs,
 		links:       paths.Links,

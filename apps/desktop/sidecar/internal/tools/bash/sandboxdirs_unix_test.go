@@ -24,12 +24,10 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/rundir"
 )
 
@@ -225,28 +223,6 @@ func TestAnUnwritableTmpDirIsRemoved(t *testing.T) {
 
 	assert.NoDirExists(t, d.tmp)
 	assert.FileExists(t, keep)
-}
-
-// New sweeps the runs and tmp directories as it starts, on a goroutine of its
-// own.
-func TestNewSweepsADeadSidecarsRunDirectories(t *testing.T) {
-	// t.Setenv sets the process's environment, so this test stays serial.
-	runs, tmpDir := shortTemp(t), t.TempDir()
-	t.Setenv("SHELL", "")
-	name := "111-1"
-	for _, dir := range []string{runs, tmpDir} {
-		require.NoError(t, os.Mkdir(filepath.Join(dir, name), 0o700))
-	}
-
-	if _, ok := New(Paths{ShellDir: t.TempDir(), RunsDir: runs, TmpDir: tmpDir}, 0, nil, nil, nil, nil, Cloud{}); !ok {
-		t.Skip("no bash found on this machine")
-	}
-
-	require.Eventually(t, func() bool {
-		_, runErr := os.Stat(filepath.Join(runs, name))
-		_, tmpErr := os.Stat(filepath.Join(tmpDir, name))
-		return os.IsNotExist(runErr) && os.IsNotExist(tmpErr)
-	}, testutil.Timeout, time.Millisecond, "both of the dead sidecar's directories go")
 }
 
 // Under the longest runs directory allowed, the longest name a run's directory

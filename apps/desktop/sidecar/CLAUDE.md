@@ -21,7 +21,8 @@ never `appdb.Open`. **The change bus**: `Notify(key)` after commit, never in it;
 ## Directories
 
 **`app/paths.go` names every path under the three directories** (its doc comment is the tree).
-Each owner gets its own `Paths` (`cluster.Paths`, `bash.Paths`), naming no other. **Each subtree
+Each owner gets its own `Paths` (`cluster.Paths`, `bash.Paths`), naming no other; the run folders
+(`rundir.Paths`) are the app's, which sweeps them at start and hands them on. **Each subtree
 has one owner**, which makes it 0700, sweeps and removes it.
 
 **`app.ResolveFolders` follows links once, before the log opens**, checks the layout, then makes
