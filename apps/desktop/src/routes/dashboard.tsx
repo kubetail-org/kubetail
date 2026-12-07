@@ -39,6 +39,7 @@ import { useLastSettled } from '@/lib/graphql/use-last-settled';
 import { gvrKey } from '@/lib/gvr';
 import { useNamespaceScope } from '@/lib/namespace-scope';
 import type { ObjectAction } from '@/lib/object-actions';
+import { useObjectIncidents } from '@/lib/object-incidents';
 import { useObjectView } from '@/lib/object-view';
 import { Route as appRoute } from '@/routes/_app';
 
@@ -170,6 +171,7 @@ function KindPage({ kind, label, openUid, onOpen }: KindPageProps) {
   );
   // The press names the object by uid; the breadcrumb, outside the page, needs its name too.
   const onOpenUid = useCallback((uid: string | undefined) => onOpen(shown.find((o) => o.uid === uid)), [onOpen, shown]);
+  const incidentsOf = useObjectIncidents();
 
   return (
     <>
@@ -194,6 +196,7 @@ function KindPage({ kind, label, openUid, onOpen }: KindPageProps) {
         onAction={onAction}
         openUid={openUid}
         onOpen={onOpenUid}
+        incidentsOf={incidentsOf}
       />
     </>
   );

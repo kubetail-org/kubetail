@@ -29,6 +29,7 @@ All three cached-data hooks resolve the cluster/cache through `useActiveCluster(
 - **Every built-in kind is hand-written**, one file per nav group, joined by `gvrKey` in `registry.tsx`. Each draws kubectl's columns; its `-o wide` columns and more of the object's fields are `hiddenByDefault`.
 - **A kind's entry is `kind<Body>(apiVersion, resource, columns)`** (`common.tsx`). `Body` is the narrow shape the kind reads off `rawJSON`, named once. Each column is a builder over a reader of that body, or a `KindColumn` written out where none fits.
 - **A status column gives the kind its tone.** `statusColumn` draws the status the sidecar read for the object (`object.status`), never its body, and `toneForKind` reads the tone off that column, so the tabs and the pill cannot disagree. Each kind's rule is the sidecar's (`kubestore/objectstatus.go`). → [ADR](../../../docs/adr/2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds.md)
+- **An open incident marks the status beside it, never changes it** (`IncidentMarker`). → [ADR](../../../docs/adr/2026-12-07-an-open-incident-marks-its-objects-status-and-never-changes-it.md)
 - **A cell is redrawn only on a new frame**, so one that reads the clock ticks itself (`Age` through `react-timeago`, a running Job's Duration through `Elapsed`). A column whose sort value reads the clock says so (`sortsByClock`), and the table sorts by it again each second.
 - **An object with no status draws a dash and counts as pending.** A `paused` one, stopped on purpose, has a tab of its own and a grey dot.
 

@@ -20,14 +20,17 @@ import { ScrollText } from 'lucide-react';
 import { ActionsMenu } from '@/components/dashboard/actions-menu';
 import { Age, timestampMs } from '@/components/dashboard/age';
 import { DetailPane } from '@/components/dashboard/detail-pane';
+import { IncidentMarker } from '@/components/dashboard/incident-marker';
 import { StatusPill } from '@/components/dashboard/status-pill';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { useClusterCachedDataEvents } from '@/lib/cluster-cached-data-events';
 import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
 import { useHeldRow } from '@/lib/graphql/use-held-row';
 import type { GVR } from '@/lib/gvr';
+import type { Incident } from '@/lib/incidents';
 import { logsSourceKind } from '@/lib/object-actions';
 import type { ObjectAction } from '@/lib/object-actions';
+import type { ObjectIncidents } from '@/lib/object-incidents';
 import { ownerOf } from '@/lib/object-owner';
 import { visibleTitle } from '@/lib/visible-text';
 
@@ -50,6 +53,8 @@ type ObjectDetailProps = {
   settled: boolean;
   // The kind's status, for a kind with a status column.
   statusOf?: (o: ClusterCachedDataObject) => Status | undefined;
+  // Each object's open monitor incidents, marked beside its status.
+  incidentsOf?: ObjectIncidents;
   onAction: (action: ObjectAction, object: ClusterCachedDataObject) => void;
   onClose: () => void;
   className?: string;
@@ -70,6 +75,7 @@ function OpenObject({
   object,
   settled,
   statusOf,
+  incidentsOf,
   onAction,
   onClose,
   className,
@@ -79,7 +85,17 @@ function OpenObject({
   return (
     <DetailPane
       label={kind}
-      title={shown && <Title kind={kind} object={shown} status={statusOf?.(shown)} />}
+      title={
+        shown && (
+          <Title
+            kind={kind}
+            object={shown}
+            status={statusOf?.(shown)}
+            // A gone object's name may already be another's.
+            incidents={gone ? undefined : incidentsOf?.(shown)}
+          />
+        )
+      }
       // An object gone may come back under the same name as another, which a log view would follow.
       actions={shown && !gone && <Actions gvr={gvr} object={shown} onAction={onAction} />}
       closeLabel={shown ? `Close ${visibleTitle(shown.name)}` : 'Close'}
@@ -92,7 +108,17 @@ function OpenObject({
   );
 }
 
-function Title({ kind, object, status }: { kind: string; object: ClusterCachedDataObject; status?: Status }) {
+function Title({
+  kind,
+  object,
+  status,
+  incidents,
+}: {
+  kind: string;
+  object: ClusterCachedDataObject;
+  status?: Status;
+  incidents?: readonly Incident[];
+}) {
   const owner = ownerOf(object.rawJSON);
   const created = timestampMs(object.creationTimestamp);
   return (
@@ -102,6 +128,7 @@ function Title({ kind, object, status }: { kind: string; object: ClusterCachedDa
           <VisibleText text={object.name} />
         </h2>
         {status && <StatusPill label={status.label} tone={status.tone} />}
+        {incidents && <IncidentMarker incidents={incidents} />}
       </div>
       <p className="mt-0.5 truncate text-xs/4.5 text-muted-foreground">
         <VisibleText text={kind} />

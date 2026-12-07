@@ -17,6 +17,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
+import { incidentRecord } from '@/test-utils';
 
 // The cards have suites of their own; one stands in, naming the object it draws and the
 // events it is handed.
@@ -51,6 +52,9 @@ vi.mock('@/lib/cluster-cached-data-events', async (importOriginal) => {
     },
   };
 });
+
+// An incident marker opens its incident in the window's dialog.
+vi.mock('@/lib/dialog', () => ({ useDialog: () => ({ openDialog: vi.fn() }) }));
 
 const { ObjectDetail } = await import('./detail');
 
@@ -117,6 +121,23 @@ describe('ObjectDetail', () => {
     expect(heading()).toHaveClass('font-mono');
     expect(within(detail()).getByText('Running').closest('[data-tone]')).toHaveAttribute('data-tone', 'ok');
     expect(subtitle()).toHaveTextContent('Pod · deploy/worker · created 2h ago');
+  });
+
+  it('marks an open incident beside the status, and none on an object without one', () => {
+    const { rerender } = show({
+      statusOf: () => ({ label: 'Running', tone: 'ok' }),
+      incidentsOf: () => [incidentRecord()],
+    });
+    const marker = within(detail()).getByRole('button', { name: 'Open incident: Crash loop' });
+    expect(marker.previousElementSibling).toHaveAttribute('data-tone', 'ok');
+    rerender({ incidentsOf: () => [] });
+    expect(within(detail()).queryByRole('button', { name: /^Open incident/ })).not.toBeInTheDocument();
+  });
+
+  it('marks no incident on an object that is gone', () => {
+    const { rerender } = show({ incidentsOf: () => [incidentRecord()] });
+    rerender({ object: undefined, settled: true });
+    expect(within(detail()).queryByRole('button', { name: /^Open incident/ })).not.toBeInTheDocument();
   });
 
   it('leaves out a status it cannot read, an owner and a creation time it lacks', () => {

@@ -87,13 +87,16 @@ vi.mock('@/components/dashboard/objects-table/table', () => ({
   ObjectsTable: ({
     onAction,
     onOpen,
+    incidentsOf,
     ...props
   }: {
     onAction: (action: string, o: unknown) => void;
     onOpen: (uid: string | undefined) => void;
+    incidentsOf: unknown;
   }) => (
     <>
       <div data-testid="objects-table">{JSON.stringify(props)}</div>
+      {incidentsOf === objectIncidents && <div data-testid="object-incidents" />}
       <button type="button" onClick={() => onOpen('a')}>
         open object a
       </button>
@@ -112,6 +115,10 @@ vi.mock('@/components/dashboard/objects-table/table', () => ({
     </>
   ),
 }));
+
+// The join of incidents onto objects, which the page hands the table.
+const { objectIncidents } = vi.hoisted(() => ({ objectIncidents: () => [] }));
+vi.mock('@/lib/object-incidents', () => ({ useObjectIncidents: () => objectIncidents }));
 
 const { focusObject } = vi.hoisted(() => ({ focusObject: vi.fn() }));
 vi.mock('@/lib/object-view', () => ({ useObjectView: () => ({ set: focusObject }) }));
@@ -237,6 +244,7 @@ describe('dashboard route', () => {
     expect(screen.getByTestId('objects-table')).toHaveTextContent('"resource":"deployments"');
     // `scope` is the table's namespaced flag.
     expect(screen.getByTestId('objects-table')).toHaveTextContent('"namespaced":true');
+    expect(screen.getByTestId('object-incidents')).toBeInTheDocument();
   });
 
   it('waits for the catalog before calling a deep-linked kind unknown', async () => {

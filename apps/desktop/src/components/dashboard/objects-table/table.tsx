@@ -25,6 +25,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Age, ageSortValue, timestampMs } from '@/components/dashboard/age';
 import { ColumnPicker } from '@/components/dashboard/column-picker';
+import { IncidentMarker } from '@/components/dashboard/incident-marker';
 import { ListPane } from '@/components/dashboard/list-pane';
 import { TALL_ROW } from '@/components/dashboard/row-size';
 import { TABLE_CELLS, TABLE_HEADER } from '@/components/dashboard/table-style';
@@ -39,12 +40,14 @@ import type { PrinterColumn } from '@/lib/dashboard-resources';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import type { ObjectAction } from '@/lib/object-actions';
 import { matchesFilter } from '@/lib/object-filter';
+import type { ObjectIncidents } from '@/lib/object-incidents';
 import { ownerOf } from '@/lib/object-owner';
 import { sortRows } from '@/lib/sort-rows';
 import { arrange, useTableColumns } from '@/lib/table-columns';
 
 import { actionsColumn } from './actions';
 import { columnsForKind, statusForKind, toneForKind } from './columns';
+import type { ObjectColumn } from './columns';
 import { ObjectDetail } from './detail';
 import { ObjectsList } from './list';
 
@@ -68,6 +71,8 @@ export type ObjectsTableProps = {
   // The object open in the detail, and the press that opens one or, with none, closes it.
   openUid?: string;
   onOpen: (uid: string | undefined) => void;
+  // Each object's open monitor incidents, marked beside its status.
+  incidentsOf?: ObjectIncidents;
 };
 
 const NO_COLUMNS: readonly PrinterColumn[] = [];
@@ -125,6 +130,28 @@ const AGE_COLUMN: VirtualColumn<ClusterCachedDataObject> = {
   cell: (o) => <Age ms={createdMs(o)} />,
 };
 
+// The marker's button and the gap before it.
+const MARKER_WIDTH = 28;
+
+// A status column whose cell marks the object's open incidents beside its status. Every row
+// keeps the marker's room, so one appearing moves nothing; a row with none draws the cell alone.
+function withIncidentMarker(column: ObjectColumn, incidentsOf: ObjectIncidents): ObjectColumn {
+  return {
+    ...column,
+    width: column.width + MARKER_WIDTH,
+    cell: (o) => {
+      const incidents = incidentsOf(o);
+      if (incidents.length === 0) return column.cell(o);
+      return (
+        <span className="flex items-center gap-1">
+          <span className="min-w-0">{column.cell(o)}</span>
+          <IncidentMarker incidents={incidents} />
+        </span>
+      );
+    },
+  };
+}
+
 // Name is never hidden: it is the row.
 function isShown(c: VirtualColumn<ClusterCachedDataObject>, choices: Readonly<Record<string, boolean>>): boolean {
   return c === NAME_COLUMN || (choices[c.key] ?? !c.hiddenByDefault);
@@ -155,6 +182,7 @@ export function ObjectsTable({
   onAction,
   openUid,
   onOpen,
+  incidentsOf,
 }: ObjectsTableProps) {
   const gvr = useMemo(() => ({ apiVersion, resource }), [apiVersion, resource]);
   // Under a namespace every row would repeat it.
@@ -165,10 +193,12 @@ export function ObjectsTable({
     () => [
       ...(showNamespace ? [NAMESPACE_COLUMN] : []),
       NAME_COLUMN,
-      ...columnsForKind({ apiVersion, resource }, printerColumns),
+      ...columnsForKind({ apiVersion, resource }, printerColumns).map((c) =>
+        c.status && incidentsOf ? withIncidentMarker(c, incidentsOf) : c,
+      ),
       AGE_COLUMN,
     ],
-    [showNamespace, apiVersion, resource, printerColumns],
+    [showNamespace, apiVersion, resource, printerColumns, incidentsOf],
   );
   // The user's order and choices, else each column's default.
   const { choices, changed, setShown, setOrder, reset } = useTableColumns({ apiVersion, resource });
@@ -338,6 +368,7 @@ export function ObjectsTable({
           object={objects.find((o) => o.uid === openUid)}
           settled={phase === 'live'}
           statusOf={statusForKind(gvr)}
+          incidentsOf={incidentsOf}
           onAction={onAction}
           onClose={onClose}
         />

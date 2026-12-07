@@ -18,7 +18,8 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
-import { expectCodeText, stubLayout } from '@/test-utils';
+import type { ObjectIncidents } from '@/lib/object-incidents';
+import { expectCodeText, incidentRecord, stubLayout } from '@/test-utils';
 
 import { ObjectsTable } from './table';
 import type { ObjectsTableProps } from './table';
@@ -28,6 +29,10 @@ vi.mock('@/lib/cluster-cached-data-events', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/cluster-cached-data-events')>()),
   useClusterCachedDataEvents: () => ({ events: [], active: true, phase: 'live' }),
 }));
+
+// An incident marker opens its incident in the window's dialog.
+const { openDialog } = vi.hoisted(() => ({ openDialog: vi.fn() }));
+vi.mock('@/lib/dialog', () => ({ useDialog: () => ({ openDialog }) }));
 
 // ObjectsTable is pure presentation over the rows its page hands it. `live` is a watch
 // whose snapshot has landed with these objects.
@@ -599,6 +604,45 @@ describe('ObjectsTable', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Age' }));
       await toggle(user, 'Age');
       expect(screen.getByText(/^Sorted by/)).toHaveTextContent('Sorted by namespace');
+    });
+  });
+
+  describe('incidents', () => {
+    const running = { verdict: 'Ok', label: 'Running', firstSeenAt: null, clusterAt: null };
+    // An open incident on `web` alone.
+    const incidentsOf: ObjectIncidents = (o) => (o.name === 'web' ? [incidentRecord({ id: 'i7' })] : []);
+    const pods = live(obj({ uid: 'a', name: 'web', status: running }), obj({ uid: 'b', name: 'db', status: running }));
+    const statusCell = (name: string) =>
+      within(screen.getByText(name, { selector: '.font-mono' }).closest<HTMLElement>('[role="row"]')!)
+        .getByText('Running')
+        .closest<HTMLElement>('[role="cell"]')!;
+    const statusWidth = () => document.querySelectorAll('col')[2].style.width;
+
+    it('marks the row of an object with an open incident beside its status, which keeps its tone', () => {
+      render(<ObjectsTable {...PODS} {...pods} incidentsOf={incidentsOf} />);
+      const cell = statusCell('web');
+      expect(within(cell).getByRole('button', { name: 'Open incident: Crash loop' })).toBeInTheDocument();
+      expect(cell.querySelector('[data-tone]')).toHaveAttribute('data-tone', 'ok');
+      expect(within(statusCell('db')).queryByRole('button')).not.toBeInTheDocument();
+    });
+
+    it('opens the incident from its marker', () => {
+      render(<ObjectsTable {...PODS} {...pods} incidentsOf={incidentsOf} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Open incident: Crash loop' }));
+      expect(openDialog).toHaveBeenCalledWith('incidents', 'i7');
+    });
+
+    it('keeps the marker’s room in the status column', () => {
+      const { rerender } = render(<ObjectsTable {...PODS} {...pods} />);
+      expect(statusWidth()).toBe('136px');
+      rerender(<ObjectsTable {...PODS} {...pods} incidentsOf={incidentsOf} />);
+      expect(statusWidth()).toBe('164px');
+    });
+
+    it('marks the open object beside its status in the detail', () => {
+      render(<ObjectsTable {...PODS} {...pods} incidentsOf={incidentsOf} openUid="a" />);
+      const detail = screen.getByRole('region', { name: 'Pod' });
+      expect(within(detail).getByRole('button', { name: 'Open incident: Crash loop' })).toBeInTheDocument();
     });
   });
 
