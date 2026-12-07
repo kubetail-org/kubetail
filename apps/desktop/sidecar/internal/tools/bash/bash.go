@@ -44,6 +44,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/safe"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/rundir"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/runproxy"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
@@ -266,8 +267,8 @@ func newTool(shell, kind string, paths Paths, hostPID int, boxer *sandbox.Sandbo
 	// holding a whole build. This sidecar's own runs are never taken: it holds
 	// its lock before it makes one.
 	go func() {
-		sweepRunDirs(paths.RunsDir)
-		sweepRunDirs(paths.TmpDir)
+		rundir.Sweep(paths.RunsDir)
+		rundir.Sweep(paths.TmpDir)
 		// A tool built with no cluster service, as in a test, has no clusters
 		// to sweep against.
 		if clusterSvc != nil {
@@ -662,8 +663,8 @@ func makeWorkspace(dir tools.ChatDir) error {
 // directory can be a mount that stalls. A caller whose ctx ends returns ctx's
 // error. A call left stalled is not cleaned up: one that ends after the chat's
 // removal brings its directory back, which the next start's sweep removes.
-// makeScratchDir calls makeWorkspace itself: it
-// already holds makeOwned's slot, and would wait for a second.
+// makeScratchDir calls makeWorkspace itself: it already holds
+// rundir.MakeOwned's slot, and would wait for a second.
 func makeWorkspaceBounded(ctx context.Context, dir tools.ChatDir) error {
 	_, err := sandbox.Bounded(ctx, func() (struct{}, error) { return struct{}{}, makeWorkspace(dir) })
 	return err

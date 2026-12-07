@@ -222,7 +222,7 @@ turn](../../../docs/security/2026-09-22-bash-offered-to-every-turn.md).
   outside the workspace; a socket path must fit (`checkSocketPath`). `TMPDIR` is
   `<cache>/tmp/<pid>-*`, on macOS seeded with xcrun's cache →
   [record](../../../docs/security/2026-09-30-a-run-starts-with-xcruns-cache.md). A gone sidecar's
-  entries are swept by its lock → [ADR](../../../docs/adr/2026-10-17-a-run-directory-is-reclaimed-by-its-sidecars-lock.md).
+  entries are swept by its lock (`run/rundir`) → [ADR](../../../docs/adr/2026-10-17-a-run-directory-is-reclaimed-by-its-sidecars-lock.md).
 - **`PATH` is read once at start** (`readPath`): one `RunPath` gives its search and grant check,
   each folder checked by origin (`settings.RunCheck`); a failed read starts no run. With no folder it
   is `/nonexistent`, since an empty one searches `.`. →
@@ -238,10 +238,10 @@ turn](../../../docs/security/2026-09-22-bash-offered-to-every-turn.md).
   never `userEnv` again. → [the user's variables](../../../docs/security/2026-11-20-the-users-variables.md).
 - **Whatever can hang on a network mount is built on a goroutine abandoned when the context ends.**
   A run's folders, the login shell's TMPDIR and the console's and probe's scratch directories among
-  them, are made by `makeOwned`, whose call removes a folder made after its caller gave up, and
-  removed by `removeOwned`, which waits `removeWait`. The chat's workspace, the kubectl cache and
-  `az`'s config are made under `sandbox.Bounded` with the call's context. A call left stalled is not
-  cleaned up: what it makes after its owner is gone, the next start's sweep removes.
+  them, are made by `rundir.MakeOwned`, whose call removes a folder made after its caller gave up,
+  and removed by `rundir.RemoveOwned`, which waits a second. The chat's workspace, the kubectl cache
+  and `az`'s config are made under `sandbox.Bounded` with the call's context. A call left stalled is
+  not cleaned up: what it makes after its owner is gone, the next start's sweep removes.
 - The cluster's kubectl cache is keyed by `serverKey(uid)`; the kubeconfig names a fixed server →
   [ADR](../../../docs/adr/2026-10-17-a-sandboxed-kubeconfig-names-a-fixed-server.md).
 - Folder grants are rechecked at the run (`grantRules`), and a read of them that fails fails the

@@ -22,7 +22,7 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/rootdir"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/rundir"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 )
 
@@ -53,12 +53,12 @@ type runDir struct {
 // making both owner-only first. A runs directory under which a run's socket
 // would not fit is refused before anything is made, and so is one in a
 // directory that is not this user's alone (checkPrivate). It holds the
-// sidecar's lock in both before it makes anything in them (holdRunLock), so
-// a sweep never takes the run of a sidecar still running.
+// sidecar's lock in both before it makes anything in them (rundir.HoldLock),
+// so a sweep never takes the run of a sidecar still running.
 // Its TMPDIR starts with what sandbox.SeedTmpDir copies. The folders are made
-// under makeOwned, so a stalled cache holds the run no longer than ctx.
+// under rundir.MakeOwned, so a stalled cache holds the run no longer than ctx.
 func newRunDir(ctx context.Context, runsDir, tmpDir string, pid int) (*runDir, error) {
-	return makeOwned(ctx, func() (*runDir, error) { return makeRunDir(ctx, runsDir, tmpDir, pid) }, (*runDir).remove, runDirNotRemoved)
+	return rundir.MakeOwned(ctx, func() (*runDir, error) { return makeRunDir(ctx, runsDir, tmpDir, pid) }, (*runDir).remove, runDirNotRemoved)
 }
 
 func makeRunDir(ctx context.Context, runsDir, tmpDir string, pid int) (*runDir, error) {
@@ -75,7 +75,7 @@ func makeRunDir(ctx context.Context, runsDir, tmpDir string, pid int) (*runDir, 
 		return nil, err
 	}
 	for _, dir := range []string{runsDir, tmpDir} {
-		if err := holdRunLock(ctx, dir, pid); err != nil {
+		if err := rundir.HoldLock(ctx, dir, pid); err != nil {
 			return nil, err
 		}
 	}
@@ -115,30 +115,19 @@ func (d *runDir) resolver() string { return filepath.Join(d.path, "resolv.conf")
 
 const runDirNotRemoved = "could not remove a run's directories; the next start sweeps them"
 
-// removeLogged is remove at the end of a run, waiting for it at most
-// removeWait; a failure is the next start's sweep's.
+// removeLogged is remove at the end of a run, under rundir.RemoveOwned; a
+// failure is the next start's sweep's.
 func (d *runDir) removeLogged() {
-	removeOwned(removeWait, d.remove, runDirNotRemoved)
+	rundir.RemoveOwned(d.remove, runDirNotRemoved)
 }
 
 // remove removes the run's directory and its TMPDIR.
 func (d *runDir) remove() error {
-	err := removeUnder(d.path)
+	err := rundir.RemoveUnder(d.path)
 	if d.tmp != "" {
-		err = errors.Join(err, removeUnder(d.tmp))
+		err = errors.Join(err, rundir.RemoveUnder(d.tmp))
 	}
 	return err
-}
-
-// removeUnder removes path through a root on its parent, so a link the command
-// left in it is removed, never followed.
-func removeUnder(path string) error {
-	root, err := os.OpenRoot(filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	return rootdir.RemoveAll(root, filepath.Base(path))
 }
 
 // writeNew writes data to a new file at path, owner-only, refusing one that

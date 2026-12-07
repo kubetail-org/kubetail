@@ -1,7 +1,8 @@
 # internal/run — what confines one run
 
-Leaves that know no tool and no record: the login shell, the session, the sandbox, permissions,
-the cluster proxy and each cloud platform's proxy. A tool imports these; none imports a tool.
+Leaves that know no tool and no record: the login shell, run folders, the session, the sandbox,
+permissions, the cluster proxy and each cloud platform's proxy. A tool imports these; none imports
+a tool.
 Posture and the tests that pin it: [`docs/security-model.md`](../../../docs/security-model.md).
 
 ## The login shell (`loginshell`)
@@ -30,6 +31,11 @@ run it in a **session**, not a process group; the marker starts with a letter an
 `\000`; stop at the last marker, never EOF; keep each value byte for byte; follow `printenv` with
 `|| true`. Any failure keeps the inherited environment, logs one fixed reason and never a value,
 and surfaces as `sandboxPathFaultGet`.
+
+## Run folders (`rundir`)
+
+**One lock and one sweep** cover `tools/bash`'s run folders and the login shell's TMPDIR
+(`bash.TempDir`): `heldLocks` is held here alone.
 
 ## The session (`session`)
 
