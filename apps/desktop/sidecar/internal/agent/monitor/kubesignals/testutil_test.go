@@ -172,7 +172,8 @@ func controller(apiVersion, kind, name, uid string) map[string]any {
 // ctr is one container of a fixture Pod.
 type ctr struct {
 	name, image  string
-	waiting      string // the waiting reason; "" runs
+	waiting      string // the waiting reason; "" runs, unless terminated
+	terminated   string // the reason it exited 0 with; "" runs, unless waiting
 	restarts     int64
 	lastReason   string
 	lastExitCode int64
@@ -183,10 +184,13 @@ func pod(uid, name string, owner map[string]any, phase string, containers ...ctr
 	var spec, statuses []any
 	for _, c := range containers {
 		spec = append(spec, map[string]any{"name": c.name, "image": c.image})
-		st := map[string]any{"name": c.name, "image": c.image, "restartCount": c.restarts, "ready": c.waiting == ""}
-		if c.waiting != "" {
+		st := map[string]any{"name": c.name, "image": c.image, "restartCount": c.restarts, "ready": c.waiting == "" && c.terminated == ""}
+		switch {
+		case c.waiting != "":
 			st["state"] = map[string]any{"waiting": map[string]any{"reason": c.waiting}}
-		} else {
+		case c.terminated != "":
+			st["state"] = map[string]any{"terminated": map[string]any{"reason": c.terminated, "exitCode": int64(0)}}
+		default:
 			st["state"] = map[string]any{"running": map[string]any{}}
 		}
 		if c.lastReason != "" {

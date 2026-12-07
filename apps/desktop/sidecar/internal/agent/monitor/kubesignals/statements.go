@@ -20,9 +20,11 @@ package kubesignals
 // that cannot use it fails to prepare.
 //
 // A signal reports an object only under the status verdict the cache's status
-// reader gave it: failing for a crash loop, an image pull and a Node, pending or
-// failing for a Pending Pod and for a workload. The verdict gates; the
-// signal's own predicate names the failure. The failing signal reports the rest
+// reader gave it: failing for a Node, pending or failing for a Pending Pod and
+// for a workload. A crash loop and an image pull take any Pod not being deleted,
+// whatever its verdict: a Pod's label and verdict come from one container, which
+// need not be the failing one. The verdict gates; the signal's own predicate
+// names the failure. The failing signal reports the rest
 // of the failing objects of the kinds it covers, skipping every one whose owner
 // chain reaches what another signal reports. A Pod running a crash loop's retry
 // is the crash loop's, whose windows carry its incident across the retry.
@@ -41,12 +43,16 @@ const (
 	heldReasons      = crashLoopReasons + `, ` + imagePullReasons
 )
 
-// pendingCandidates is the Pending Pods judged pending or failing none of whose
-// containers waits for a container signal.
+// notDeleting is the Pods p not being deleted. The status reader labels one
+// Terminating unless it has finished, and a deleted Pod leaves objects.
+const notDeleting = `p.status_label IS NOT 'Terminating'`
+
+// pendingCandidates is the Pending Pods judged pending or failing, not being
+// deleted, none of whose containers waits for a container signal.
 const pendingCandidates = `SELECT p.uid, p.name, p.node_name
   FROM main.objects p INDEXED BY objects_kind_phase
   WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.phase = 'Pending'
-    AND p.status_verdict IN ('pending', 'failing')
+    AND p.status_verdict IN ('pending', 'failing') AND ` + notDeleting + `
     AND NOT EXISTS (SELECT 1 FROM main.containers c
       WHERE c.pod_uid = p.uid AND c.state = 'waiting' AND c.reason IN (` + heldReasons + `))`
 
@@ -83,15 +89,15 @@ FROM hits h JOIN tops t ON t.pod_uid = h.pod_uid JOIN main.objects s ON s.uid = 
 ORDER BY s.api_version, s.kind, s.namespace, s.name, h.pod_name, h.init DESC, h.position`
 }
 
-// containerHits is the containers of failing Pods waiting for one of reasons,
-// read from main.containers and objects' columns alone: no body is decompressed
-// for them.
+// containerHits is the containers waiting for one of reasons, of Pods not being
+// deleted, read from main.containers and objects' columns alone: no body is
+// decompressed for them.
 func containerHits(reasons string) string {
 	return `SELECT p.uid AS pod_uid, p.name AS pod_name, p.node_name, c.init, c.position, c.name AS container,
     c.image, c.restarts, c.reason, c.last_reason, c.last_exit_code
   FROM main.objects p INDEXED BY objects_kind_ns_name
   JOIN main.containers c ON c.pod_uid = p.uid
-  WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.status_verdict = 'failing'
+  WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND ` + notDeleting + `
     AND c.state = 'waiting' AND c.reason IN (` + reasons + `)`
 }
 
@@ -111,7 +117,7 @@ const recoveringPods = `SELECT p.uid FROM main.objects p INDEXED BY objects_kind
     AND p.status_label IN ('Recovering · Starting', 'Init:Recovering · Starting')`
 
 var (
-	// heldPods is the Pods a Pod signal reports, after candidatesCTE: a failing Pod
+	// heldPods is the Pods a Pod signal reports, after candidatesCTE: a Pod
 	// waiting for a container signal, a pending candidate, and a recovering Pod,
 	// which is the crash loop's.
 	heldPods = `SELECT pod_uid FROM (` + containerHits(heldReasons) + `)

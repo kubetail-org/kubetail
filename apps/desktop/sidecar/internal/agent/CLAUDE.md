@@ -361,9 +361,12 @@ detect](../../../docs/adr/2026-11-28-detect-failures-without-a-model-and-triage-
   outcome write only while the incident holds the request, the admit only under its queued
   generation and the automatic cap. A setting write fails the automatic triages not yet started.
   A first line of `DISMISS` dismisses; anything else is attention.
-- **A signal reports an object only under its `status_verdict`**: a crash-loop or image-pull Pod and a
-  Node `failing`, a Pending Pod and a workload `failing` or `pending`. →
+- **A signal reports an object only under its `status_verdict`**: a Node `failing`, a Pending Pod
+  and a workload `failing` or `pending`. →
   [ADR](../../../docs/adr/2026-12-07-a-monitor-signal-reports-an-object-only-under-an-agreeing-status-verdict.md).
+  **A crash loop or image pull takes any Pod not being deleted** (`notDeleting`), whatever its
+  verdict, and `pod_pending` skips a Pod being deleted. →
+  [ADR](../../../docs/adr/2026-12-07-report-a-failing-container-whatever-container-sets-its-pods-status-verdict.md).
   **`failing` takes the other `failing` objects of `failingKinds`**, none whose owner chain
   reaches another signal's report, a finished one for an hour. →
   [ADR](../../../docs/adr/2026-12-07-open-a-monitor-incident-for-a-failing-object-no-signal-covers.md).

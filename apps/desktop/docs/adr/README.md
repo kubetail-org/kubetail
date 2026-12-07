@@ -267,3 +267,4 @@ What differs here:
 | 2026-12-07 | [Open a monitor incident for a failing object no signal covers](2026-12-07-open-a-monitor-incident-for-a-failing-object-no-signal-covers.md) | sidecar | Accepted |
 | 2026-12-07 | [An open incident marks its object's status and never changes it](2026-12-07-an-open-incident-marks-its-objects-status-and-never-changes-it.md) | frontend | Accepted |
 | 2026-12-07 | [Read a crash loop's retry as recovering until it proves itself](2026-12-07-read-a-crash-loops-retry-as-recovering.md) | sidecar | Accepted |
+| 2026-12-07 | [Report a failing container whatever container sets its Pod's status verdict](2026-12-07-report-a-failing-container-whatever-container-sets-its-pods-status-verdict.md) | sidecar | Accepted |
