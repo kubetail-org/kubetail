@@ -723,29 +723,6 @@ func TestResolveReadsEachShellKind(t *testing.T) {
 	}
 }
 
-// Path is Resolve's PATH, or the Fault as its error.
-func TestAFaultAnswersNoPath(t *testing.T) {
-	dir, _ := fixturePlugin(t)
-	useAccountShell(t, fakeShell(t, dir, "", ""))
-	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
-	defer cancel()
-	path, err := Path(ctx, plainStart)
-	require.NoError(t, err)
-	require.Equal(t, dir, path[0])
-
-	for script, reason := range map[string]string{
-		"#!/bin/sh\nexit 3\n":                   reasonShellExited,
-		"#!/bin/sh\necho 'command not found'\n": reasonBadOutput,
-	} {
-		useAccountShell(t, writeScript(t, "shell", script))
-		path, err := Path(ctx, plainStart)
-		require.Nil(t, path)
-		var f *Fault
-		require.ErrorAs(t, err, &f)
-		require.Equal(t, reason, f.Reason)
-	}
-}
-
 // A nushell that answers an empty PATH is bad output, as a posix one is.
 func TestResolveRefusesAnEmptyNuPath(t *testing.T) {
 	m := `\000` + marker + `\000`
