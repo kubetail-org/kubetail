@@ -17,8 +17,8 @@ import { describe, expect, it } from 'vitest';
 import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
 
 import type { ObjectColumn } from './common';
-import { columnsForKind, toneForKind } from './registry';
-import { cellText, objectWith, objectWithStatus, pillTone } from './testutil';
+import { columnsForKind, verdictForKind } from './registry';
+import { cellText, objectWith, objectWithStatus, pillVerdict } from './testutil';
 
 // The sidecar reads a pod's status as kubectl's printPod does, and sends it beside the body.
 const withStatus = objectWithStatus;
@@ -26,12 +26,12 @@ const withStatus = objectWithStatus;
 describe('pod status', () => {
   const status = columnsForKind({ apiVersion: 'v1', resource: 'pods' })[0];
 
-  it('draws the status the sidecar sends, in its tone', () => {
+  it('draws the status the sidecar sends, with its verdict', () => {
     const pod = withStatus({ verdict: 'Failing', label: 'CrashLoopBackOff' });
     expect(cellText(status, pod)).toBe('CrashLoopBackOff');
-    expect(pillTone(status, pod)).toBe('failing');
-    expect(pillTone(status, withStatus({ verdict: 'Ok', label: 'Running' }))).toBe('ok');
-    expect(pillTone(status, withStatus({ verdict: 'Pending', label: 'Running' }))).toBe('pending');
+    expect(pillVerdict(status, pod)).toBe('failing');
+    expect(pillVerdict(status, withStatus({ verdict: 'Ok', label: 'Running' }))).toBe('ok');
+    expect(pillVerdict(status, withStatus({ verdict: 'Pending', label: 'Running' }))).toBe('pending');
   });
 
   // A body that would read Running is not read: the sidecar's reading is the one.
@@ -122,17 +122,17 @@ describe('sort values', () => {
   });
 });
 
-describe('toneForKind', () => {
-  const tone = toneForKind({ apiVersion: 'v1', resource: 'pods' })!;
+describe('verdictForKind', () => {
+  const verdict = verdictForKind({ apiVersion: 'v1', resource: 'pods' })!;
 
-  it('reads a pod’s tone off the status the sidecar sends', () => {
-    expect(tone(withStatus({ verdict: 'Ok', label: 'Running' }))).toBe('ok');
-    expect(tone(withStatus({ verdict: 'Pending', label: 'Running' }))).toBe('pending');
-    expect(tone(withStatus({ verdict: 'Failing', label: 'Failed' }))).toBe('failing');
+  it('reads a pod’s verdict off the status the sidecar sends', () => {
+    expect(verdict(withStatus({ verdict: 'Ok', label: 'Running' }))).toBe('ok');
+    expect(verdict(withStatus({ verdict: 'Pending', label: 'Running' }))).toBe('pending');
+    expect(verdict(withStatus({ verdict: 'Failing', label: 'Failed' }))).toBe('failing');
   });
 
   // The Pending tab counts it, as it counts any object with no status.
   it('reads a pod with no status yet as pending', () => {
-    expect(tone(withStatus(null))).toBe('pending');
+    expect(verdict(withStatus(null))).toBe('pending');
   });
 });

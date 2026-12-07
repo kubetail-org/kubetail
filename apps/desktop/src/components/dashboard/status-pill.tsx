@@ -16,19 +16,19 @@
 import { cn } from '@kubetail/ui/lib/utils';
 
 import { VisibleText } from '@/components/primitives/visible-text';
-import { HEALTH_TONE, TONE } from '@/lib/cluster-health';
-import type { StatusTone } from '@/lib/cluster-health';
+import type { StatusVerdict } from '@/lib/cluster-cached-data-objects';
+import { TONE, VERDICT_TONE } from '@/lib/cluster-health';
 import { visibleTitle } from '@/lib/visible-text';
 
-export function StatusPill({ label, tone }: { label: string; tone: StatusTone }) {
+export function StatusPill({ label, verdict }: { label: string; verdict: StatusVerdict }) {
   return (
     <span
-      data-tone={tone}
+      data-tone={verdict}
       title={visibleTitle(label)}
       className="inline-flex max-w-full items-center gap-1.5 rounded-md bg-muted px-2 py-0.5 text-xs font-medium"
     >
-      <span aria-hidden className={cn('size-1.75 shrink-0 rounded-full', TONE[HEALTH_TONE[tone]].dot)} />
-      <span className={cn('truncate', tone === 'failing' && 'text-destructive')}>
+      <span aria-hidden className={cn('size-1.75 shrink-0 rounded-full', TONE[VERDICT_TONE[verdict]].dot)} />
+      <span className={cn('truncate', verdict === 'failing' && 'text-destructive')}>
         <VisibleText text={label} />
       </span>
     </span>

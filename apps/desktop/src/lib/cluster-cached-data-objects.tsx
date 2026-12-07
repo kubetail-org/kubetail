@@ -27,7 +27,6 @@ import type {
   ClusterCachedDataObjectStatusVerdict,
 } from '@/gql/graphql';
 import { useActiveCluster } from '@/lib/active-cluster';
-import type { StatusTone } from '@/lib/cluster-health';
 import { useCacheCollectionWatch, joinProvenance } from '@/lib/graphql/use-cache-collection-watch';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { gvrKey } from '@/lib/gvr';
@@ -69,25 +68,29 @@ export type ClusterCachedDataObject = NonNullable<
   ClusterCachedDataObjectCollectionWatchSubscription['clusterCachedDataObjectCollectionWatch']['object']
 >;
 
-// An object's status as a pill draws it.
-export type ObjectStatus = { label: string; tone: StatusTone };
+// An object's verdict, as its status reads: healthy, on its way somewhere, broken, or stopped on
+// purpose.
+export type StatusVerdict = 'ok' | 'pending' | 'failing' | 'paused';
 
-const TONES: Record<ClusterCachedDataObjectStatusVerdict, StatusTone> = {
+// An object's status as a pill draws it.
+export type ObjectStatus = { label: string; verdict: StatusVerdict };
+
+const VERDICTS: Record<ClusterCachedDataObjectStatusVerdict, StatusVerdict> = {
   Ok: 'ok',
   Pending: 'pending',
   Failing: 'failing',
   Paused: 'paused',
 };
 
-// The tone a pill draws a verdict in.
-export function statusTone(verdict: ClusterCachedDataObjectStatusVerdict): StatusTone {
-  return TONES[verdict];
+// The sidecar's verdict, as the webview names it.
+export function statusVerdict(verdict: ClusterCachedDataObjectStatusVerdict): StatusVerdict {
+  return VERDICTS[verdict];
 }
 
 // The status the sidecar read for an object; undefined for a kind with none and for an object
 // with none yet.
 export function objectStatus(o: ClusterCachedDataObject): ObjectStatus | undefined {
-  return o.status ? { label: o.status.label, tone: statusTone(o.status.verdict) } : undefined;
+  return o.status ? { label: o.status.label, verdict: statusVerdict(o.status.verdict) } : undefined;
 }
 
 // Plain code-unit order. Namespaces and names are DNS labels (lowercase ASCII, digits,

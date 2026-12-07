@@ -15,7 +15,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ObjectColumn } from './common';
-import { columnsForKind, toneForKind } from './registry';
+import { columnsForKind, verdictForKind } from './registry';
 import { cellText, objectWith } from './testutil';
 
 const core = (resource: string) => ({ apiVersion: 'v1', resource });
@@ -26,7 +26,7 @@ const texts = (columns: ObjectColumn[], rawJSON: unknown) => columns.map((c) => 
 
 describe('persistent volumes', () => {
   const columns = columnsForKind(core('persistentvolumes'));
-  const tone = toneForKind(core('persistentvolumes'))!;
+  const verdict = verdictForKind(core('persistentvolumes'))!;
   const pv = {
     spec: {
       capacity: { storage: '10Gi' },
@@ -73,7 +73,7 @@ describe('persistent volumes', () => {
 
   it('dashes an empty body', () => {
     expect(texts(columns, {})).toEqual(columns.map(() => '—'));
-    expect(tone(objectWith({}))).toBe('pending');
+    expect(verdict(objectWith({}))).toBe('pending');
   });
 });
 

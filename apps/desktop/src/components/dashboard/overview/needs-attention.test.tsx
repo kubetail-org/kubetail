@@ -24,14 +24,14 @@ vi.mock('@/lib/object-view', () => ({ useObjectView: () => ({ set: focusObject }
 const { NeedsAttention } = await import('./needs-attention');
 const { bodyRows, renderOnDashboard } = await import('./testutil');
 
-function problem(name: string, label = 'CrashLoopBackOff', tone: 'failing' | 'pending' = 'failing'): ProblemPod {
+function problem(name: string, label = 'CrashLoopBackOff', verdict: 'failing' | 'pending' = 'failing'): ProblemPod {
   return {
     uid: `u-${name}`,
     namespace: 'shop',
     name,
     ownerKind: 'StatefulSet',
     ownerName: 'db',
-    status: { label, tone },
+    status: { label, verdict },
     sinceMs: Date.now() - 4 * 60 * 60 * 1000,
     sinceSeen: false,
   };

@@ -33,9 +33,8 @@ import { VirtualTable } from '@/components/dashboard/virtual-table';
 import type { TableSort, VirtualColumn } from '@/components/dashboard/virtual-table';
 import { SearchBox } from '@/components/primitives/text-entry';
 import { VisibleText } from '@/components/primitives/visible-text';
-import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
-import { HEALTH_TONE, TONE } from '@/lib/cluster-health';
-import type { StatusTone } from '@/lib/cluster-health';
+import type { ClusterCachedDataObject, StatusVerdict } from '@/lib/cluster-cached-data-objects';
+import { TONE, VERDICT_TONE } from '@/lib/cluster-health';
 import type { PrinterColumn } from '@/lib/dashboard-resources';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import type { ObjectAction } from '@/lib/object-actions';
@@ -46,7 +45,7 @@ import { sortRows } from '@/lib/sort-rows';
 import { arrange, useTableColumns } from '@/lib/table-columns';
 
 import { actionsColumn } from './actions';
-import { columnsForKind, statusForKind, toneForKind } from './columns';
+import { columnsForKind, statusForKind, verdictForKind } from './columns';
 import type { ObjectColumn } from './columns';
 import { ObjectDetail } from './detail';
 import { ObjectsList } from './list';
@@ -157,8 +156,8 @@ function isShown(c: VirtualColumn<ClusterCachedDataObject>, choices: Readonly<Re
   return c === NAME_COLUMN || (choices[c.key] ?? !c.hiddenByDefault);
 }
 
-// The status tabs, in order, for a kind whose objects have a tone.
-type Bucket = 'all' | StatusTone;
+// The status tabs, in order, for a kind whose objects have a verdict.
+type Bucket = 'all' | StatusVerdict;
 const BUCKETS: readonly Bucket[] = ['all', 'ok', 'failing', 'pending', 'paused'];
 const BUCKET_LABEL: Record<Bucket, string> = {
   all: 'All',
@@ -220,18 +219,18 @@ export function ObjectsTable({
     [objects, query, namespaceShown],
   );
 
-  const toneOf = toneForKind(gvr);
+  const verdictOf = verdictForKind(gvr);
   const [bucket, setBucket] = useState<Bucket>('all');
-  // Each row's tone is read once, for both the counts and the tab's rows.
-  const tones = useMemo(() => (toneOf ? matched.map(toneOf) : undefined), [matched, toneOf]);
+  // Each row's verdict is read once, for both the counts and the tab's rows.
+  const verdicts = useMemo(() => (verdictOf ? matched.map(verdictOf) : undefined), [matched, verdictOf]);
   const counts = useMemo(() => {
     const n: Record<Bucket, number> = { all: matched.length, ok: 0, failing: 0, pending: 0, paused: 0 };
-    if (tones) for (const t of tones) n[t] += 1;
+    if (verdicts) for (const v of verdicts) n[v] += 1;
     return n;
-  }, [matched, tones]);
+  }, [matched, verdicts]);
   const inBucket = useMemo(
-    () => (tones && bucket !== 'all' ? matched.filter((_, i) => tones[i] === bucket) : matched),
-    [matched, tones, bucket],
+    () => (verdicts && bucket !== 'all' ? matched.filter((_, i) => verdicts[i] === bucket) : matched),
+    [matched, verdicts, bucket],
   );
 
   // Unsorted is the watch's order: namespace, then name.
@@ -309,7 +308,7 @@ export function ObjectsTable({
   }
 
   const plural = label.toLowerCase();
-  const tabs = toneOf && (
+  const tabs = verdictOf && (
     <Tabs value={bucket} onValueChange={(value) => setBucket(value as Bucket)}>
       <TabsList aria-label={`${label} by status`}>
         {BUCKETS.map((b) => (
@@ -318,8 +317,8 @@ export function ObjectsTable({
             <span
               className={cn(
                 'text-xs font-normal tabular-nums',
-                // A count above zero takes its tone's colour; All and a zero stay muted.
-                b !== 'all' && counts[b] > 0 ? TONE[HEALTH_TONE[b]].text : 'text-muted-foreground',
+                // A count above zero takes its verdict's colour; All and a zero stay muted.
+                b !== 'all' && counts[b] > 0 ? TONE[VERDICT_TONE[b]].text : 'text-muted-foreground',
               )}
             >
               {counts[b]}
@@ -354,7 +353,7 @@ export function ObjectsTable({
             inScope={objects.length}
             plural={plural}
             showNamespace={namespaceShown}
-            toneOf={toneOf}
+            verdictOf={verdictOf}
             openUid={openUid}
             onOpen={onOpen}
           />

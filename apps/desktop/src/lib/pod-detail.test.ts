@@ -96,8 +96,8 @@ describe('containerState', () => {
     ['Completed as ok', { state: { terminated: { reason: 'Completed' } } }, 'Completed', 'ok'],
     ['any other termination as failing', { state: { terminated: { reason: 'Error' } } }, 'Error', 'failing'],
     ['a termination with no reason as failing', { state: { terminated: {} } }, 'Terminated', 'failing'],
-  ])('reads %s', (_, status, label, tone) => {
-    expect(containerState(status)).toEqual({ label, tone });
+  ])('reads %s', (_, status, label, verdict) => {
+    expect(containerState(status)).toEqual({ label, verdict });
   });
 
   it('reads nothing before the container has a state', () => {
@@ -123,8 +123,8 @@ describe('podContainers', () => {
     };
     expect(podContainers(b)).toEqual([
       { name: 'app', image: 'app:1', init: false, state: undefined, restarts: undefined },
-      { name: 'proxy', image: 'envoy:1', init: false, state: { label: 'Running', tone: 'ok' }, restarts: 0 },
-      { name: 'migrate', image: 'migrate:1', init: true, state: { label: 'Completed', tone: 'ok' }, restarts: 1 },
+      { name: 'proxy', image: 'envoy:1', init: false, state: { label: 'Running', verdict: 'ok' }, restarts: 0 },
+      { name: 'migrate', image: 'migrate:1', init: true, state: { label: 'Completed', verdict: 'ok' }, restarts: 1 },
     ]);
   });
 

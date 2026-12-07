@@ -860,11 +860,9 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   length of time is `humanDuration` (`3h20m`), as `src/CLAUDE.md` asks. **Fix:** draw the Age
   column and `ageColumn`'s cells with `Elapsed`, and drop react-timeago if nothing else reads it.
 
-- **A pod's tone has names of its own.** `cluster-health.ts`'s `StatusTone` (`ok`, `pending`,
-  `failing`) maps one-to-one onto cluster health's `Tone` (`ok`, `attention`, `error`) through
-  `HEALTH_TONE`, so callers translate (`TONE[HEALTH_TONE[b]].text` in `objects-table/table.tsx`), and the
-  pill draws its own dot beside `ClusterDot` at another size. **Fix:** type pod tones as `Tone`,
-  drop `StatusTone` and `HEALTH_TONE`, and draw the dot with `ClusterDot`.
+- **A status pill draws a dot of its own.** `StatusPill` draws its verdict's dot
+  (`TONE[VERDICT_TONE[verdict]].dot`) beside `ClusterDot` at another size. **Fix:** draw the dot
+  with `ClusterDot`.
 
 - **One gate for a watch's not-synced and loading states.** `ObjectsTable`, `EventsTable`, and
   `MissingKindPage` in `routes/dashboard.tsx` each draw "not synced" without an

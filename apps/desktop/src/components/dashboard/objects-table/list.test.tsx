@@ -15,8 +15,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
-import type { StatusTone } from '@/lib/cluster-health';
+import type { ClusterCachedDataObject, StatusVerdict } from '@/lib/cluster-cached-data-objects';
 import { stubLayout } from '@/test-utils';
 
 import { ObjectsList } from './list';
@@ -94,8 +93,8 @@ describe('ObjectsList', () => {
     expect(onOpen).toHaveBeenCalledWith('b');
   });
 
-  it('colours each dot by its tone, muted for a kind without one', () => {
-    const toneOf = (o: ClusterCachedDataObject): StatusTone => (o.uid === 'a' ? 'failing' : 'ok');
+  it('colours each dot by its verdict, muted for a kind without one', () => {
+    const verdictOf = (o: ClusterCachedDataObject): StatusVerdict => (o.uid === 'a' ? 'failing' : 'ok');
     const { unmount } = render(
       <ObjectsList
         rows={[obj('a'), obj('b')]}
@@ -104,7 +103,7 @@ describe('ObjectsList', () => {
         showNamespace
         openUid="a"
         onOpen={vi.fn()}
-        toneOf={toneOf}
+        verdictOf={verdictOf}
       />,
     );
     const dot = (name: string) => row(name).querySelector('.rounded-full');

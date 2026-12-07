@@ -20,32 +20,32 @@ import { StatusPill } from './status-pill';
 const ZWSP = '\u200b';
 
 describe('StatusPill', () => {
-  it('draws its label through VisibleText, marked with its tone', () => {
-    const { container } = render(<StatusPill label={`Run${ZWSP}ning`} tone="ok" />);
+  it('draws its label through VisibleText, marked with its verdict', () => {
+    const { container } = render(<StatusPill label={`Run${ZWSP}ning`} verdict="ok" />);
     expect(container.firstChild).toHaveAttribute('data-tone', 'ok');
     expect(screen.getByText(/^Run/)).toHaveTextContent('Run\\u{200B}ning');
   });
 
   // The pill cuts a long reason to its column.
   it('gives the whole label on hover', () => {
-    const { container } = render(<StatusPill label="CreateContainerConfigError" tone="failing" />);
+    const { container } = render(<StatusPill label="CreateContainerConfigError" verdict="failing" />);
     expect(container.firstChild).toHaveAttribute('title', 'CreateContainerConfigError');
   });
 
   // A tooltip cannot mark a spelled character, so it spells the label as text.
   it('spells invisible characters in the label on hover', () => {
-    const { container } = render(<StatusPill label={`Run${ZWSP}ning`} tone="ok" />);
+    const { container } = render(<StatusPill label={`Run${ZWSP}ning`} verdict="ok" />);
     expect(container.firstChild).toHaveAttribute('title', 'Run\\u{200B}ning');
   });
 
   it('draws a failing label in the destructive colour', () => {
-    render(<StatusPill label="CrashLoopBackOff" tone="failing" />);
+    render(<StatusPill label="CrashLoopBackOff" verdict="failing" />);
     expect(screen.getByText('CrashLoopBackOff').closest('.text-destructive')).not.toBeNull();
   });
 
   it('draws its dot green, amber, red or grey', () => {
-    const dot = (tone: 'ok' | 'pending' | 'failing' | 'paused') =>
-      render(<StatusPill label="x" tone={tone} />).container.querySelector('[aria-hidden]');
+    const dot = (verdict: 'ok' | 'pending' | 'failing' | 'paused') =>
+      render(<StatusPill label="x" verdict={verdict} />).container.querySelector('[aria-hidden]');
     expect(dot('ok')).toHaveClass('bg-emerald-500');
     expect(dot('pending')).toHaveClass('bg-amber-500');
     expect(dot('failing')).toHaveClass('bg-red-500');

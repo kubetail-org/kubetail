@@ -18,7 +18,7 @@ import { describe, expect, it } from 'vitest';
 import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
 
 import type { ObjectColumn } from './common';
-import { columnsForKind, statusForKind, toneForKind } from './registry';
+import { columnsForKind, statusForKind, verdictForKind } from './registry';
 import { cellText, objectWith, objectWithStatus } from './testutil';
 
 const widgetGVR = { apiVersion: 'example.com/v1', resource: 'widgets' };
@@ -145,9 +145,9 @@ describe('sort values', () => {
   });
 });
 
-describe('toneForKind', () => {
-  it('gives a kind without a status no tone', () => {
-    expect(toneForKind(widgetGVR)).toBeUndefined();
+describe('verdictForKind', () => {
+  it('gives a kind without a status no verdict', () => {
+    expect(verdictForKind(widgetGVR)).toBeUndefined();
   });
 });
 
@@ -163,15 +163,15 @@ describe('statusForKind', () => {
     ['a ready pod', { verdict: 'Ok', label: 'Running' }],
     ['a crash-looping pod', { verdict: 'Failing', label: 'CrashLoopBackOff' }],
     ['a pending pod', { verdict: 'Pending', label: 'Pending' }],
-  ] as const)('agrees with the tone for %s', (_, status) => {
+  ] as const)('agrees with the verdict for %s', (_, status) => {
     const o = objectWithStatus(status);
-    expect(statusForKind(pods)!(o)?.tone).toBe(toneForKind(pods)!(o));
+    expect(statusForKind(pods)!(o)?.verdict).toBe(verdictForKind(pods)!(o));
   });
 
   it('names the label the table’s pill draws', () => {
     expect(statusForKind(pods)!(objectWithStatus({ verdict: 'Pending', label: 'Pending' }))).toEqual({
       label: 'Pending',
-      tone: 'pending',
+      verdict: 'pending',
     });
   });
 
@@ -198,12 +198,12 @@ describe('statusForKind', () => {
     ['resource.k8s.io/v1', 'resourceclaims'],
   ])('reads %s %s’s status off the object', (apiVersion, resource) => {
     const o = objectWithStatus({ verdict: 'Paused', label: 'Suspended' }, { status: { phase: 'Failed' } });
-    expect(statusForKind({ apiVersion, resource })!(o)).toEqual({ label: 'Suspended', tone: 'paused' });
+    expect(statusForKind({ apiVersion, resource })!(o)).toEqual({ label: 'Suspended', verdict: 'paused' });
   });
 
   it('reads no status where the pill draws a dash, and the tabs count it pending', () => {
     const o = objectWith({});
     expect(statusForKind(pods)!(o)).toBeUndefined();
-    expect(toneForKind(pods)!(o)).toBe('pending');
+    expect(verdictForKind(pods)!(o)).toBe('pending');
   });
 });

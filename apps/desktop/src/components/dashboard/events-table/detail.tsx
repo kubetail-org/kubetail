@@ -89,7 +89,7 @@ function Title({ event }: { event: ClusterCachedDataEvent }) {
         <h2 className="truncate font-mono text-base/5.5 font-medium text-foreground" title={visibleTitle(title)}>
           <VisibleText text={title} />
         </h2>
-        {event.type === 'Warning' && <StatusPill label="Warning" tone="pending" />}
+        {event.type === 'Warning' && <StatusPill label="Warning" verdict="pending" />}
       </div>
       <p className="mt-0.5 truncate text-xs/4.5 text-muted-foreground">
         Event

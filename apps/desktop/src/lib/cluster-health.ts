@@ -16,13 +16,11 @@
 // tone, and the overall tone, the worse of the two. The Clusters dialog draws the
 // axes as columns and the overall tone as its leading circle; the cluster picker
 // and the omnibox's dot show the overall tone per kubeconfig context.
+import type { StatusVerdict } from '@/lib/cluster-cached-data-objects';
 import { clusterForContext } from '@/lib/clusters';
 import type { Cluster, ClusterCacheHealth } from '@/lib/clusters';
 
 export type Tone = 'ok' | 'attention' | 'error' | 'muted';
-// An object's tone, as its status reads: healthy, on its way somewhere, broken, or stopped on
-// purpose.
-export type StatusTone = 'ok' | 'pending' | 'failing' | 'paused';
 // A record still named by the kubeconfig, or one whose cache outlived its context.
 export type Group = 'active' | 'orphaned';
 
@@ -34,8 +32,8 @@ export const TONE: Record<Tone, { severity: number; dot: string; text: string }>
   muted: { severity: 0, dot: 'bg-muted-foreground/50', text: 'text-muted-foreground' },
 };
 
-// An object's tone in the palette cluster health uses: green, amber, red, grey.
-export const HEALTH_TONE: Record<StatusTone, Tone> = {
+// An object's verdict in the palette cluster health uses: green, amber, red, grey.
+export const VERDICT_TONE: Record<StatusVerdict, Tone> = {
   ok: 'ok',
   pending: 'attention',
   failing: 'error',

@@ -18,7 +18,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
 
 import type { ObjectColumn } from './common';
-import { columnsForKind, toneForKind } from './registry';
+import { columnsForKind, verdictForKind } from './registry';
 import { cellText, objectWith } from './testutil';
 
 const sortOf = (c: ObjectColumn, o: ClusterCachedDataObject) => c.sortValue?.(o);
@@ -263,7 +263,7 @@ describe('cronjob columns', () => {
     expect(['Suspend', 'Active', 'Last schedule'].map((h) => c.cell(h, {}))).toEqual(['False', '0', '—']);
     const success = new Date(Date.now() - 5 * 60_000).toISOString();
     expect(c.cell('Last success', { status: { lastSuccessfulTime: success } })).toBe('5m');
-    expect(toneForKind({ apiVersion: 'batch/v1', resource: 'cronjobs' })).toBeDefined();
+    expect(verdictForKind({ apiVersion: 'batch/v1', resource: 'cronjobs' })).toBeDefined();
   });
 });
 
