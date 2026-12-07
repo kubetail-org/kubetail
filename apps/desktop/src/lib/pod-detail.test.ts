@@ -14,7 +14,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { containerState, podContainers, podLastTermination, podReady, podResources, podRestarts } from './pod-detail';
+import { podContainers, podLastTermination, podReady, podResources, podRestarts } from './pod-detail';
 
 describe('podReady', () => {
   it('counts the ready containers against the spec', () => {
@@ -75,39 +75,8 @@ describe('podLastTermination', () => {
   });
 });
 
-describe('containerState', () => {
-  it.each([
-    [
-      'a waiting reason as failing',
-      { state: { waiting: { reason: 'CrashLoopBackOff' } } },
-      'CrashLoopBackOff',
-      'failing',
-    ],
-    [
-      'ContainerCreating as pending',
-      { state: { waiting: { reason: 'ContainerCreating' } } },
-      'ContainerCreating',
-      'pending',
-    ],
-    ['PodInitializing as pending', { state: { waiting: { reason: 'PodInitializing' } } }, 'PodInitializing', 'pending'],
-    ['a wait with no reason as pending', { state: { waiting: {} } }, 'Waiting', 'pending'],
-    ['a ready running container as ok', { ready: true, state: { running: {} } }, 'Running', 'ok'],
-    ['a running container not yet ready as pending', { state: { running: {} } }, 'Running', 'pending'],
-    ['Completed as ok', { state: { terminated: { reason: 'Completed' } } }, 'Completed', 'ok'],
-    ['any other termination as failing', { state: { terminated: { reason: 'Error' } } }, 'Error', 'failing'],
-    ['a termination with no reason as failing', { state: { terminated: {} } }, 'Terminated', 'failing'],
-  ])('reads %s', (_, status, label, verdict) => {
-    expect(containerState(status)).toEqual({ label, verdict });
-  });
-
-  it('reads nothing before the container has a state', () => {
-    expect(containerState({})).toBeUndefined();
-    expect(containerState(undefined)).toBeUndefined();
-  });
-});
-
 describe('podContainers', () => {
-  it('lists the containers, then the init containers, each joined to its status by name', () => {
+  it('lists the containers, then the init containers, each joined by name to its status and its reading', () => {
     const b = {
       spec: {
         containers: [
@@ -117,20 +86,37 @@ describe('podContainers', () => {
         initContainers: [{ name: 'migrate', image: 'migrate:1' }],
       },
       status: {
-        containerStatuses: [{ name: 'proxy', ready: true, restartCount: 0, state: { running: {} } }],
-        initContainerStatuses: [{ name: 'migrate', restartCount: 1, state: { terminated: { reason: 'Completed' } } }],
+        containerStatuses: [{ name: 'proxy', ready: true, restartCount: 2 }],
+        initContainerStatuses: [{ name: 'migrate', restartCount: 1 }],
       },
     };
-    expect(podContainers(b)).toEqual([
+    const readings = [
+      { name: 'migrate', init: true, label: 'Completed', verdict: 'Ok' as const },
+      { name: 'proxy', init: false, label: 'Recovering · Starting', verdict: 'Failing' as const },
+    ];
+    expect(podContainers(b, readings)).toEqual([
       { name: 'app', image: 'app:1', init: false, state: undefined, restarts: undefined },
-      { name: 'proxy', image: 'envoy:1', init: false, state: { label: 'Running', verdict: 'ok' }, restarts: 0 },
+      {
+        name: 'proxy',
+        image: 'envoy:1',
+        init: false,
+        state: { label: 'Recovering · Starting', verdict: 'failing' },
+        restarts: 2,
+      },
       { name: 'migrate', image: 'migrate:1', init: true, state: { label: 'Completed', verdict: 'ok' }, restarts: 1 },
     ]);
   });
 
+  it('joins a reading only to the list it names', () => {
+    const b = { spec: { initContainers: [{ name: 'migrate' }] } };
+    expect(
+      podContainers(b, [{ name: 'migrate', init: false, label: 'Running', verdict: 'Ok' }])[0].state,
+    ).toBeUndefined();
+  });
+
   it('lists nothing for a pod with no spec, and names a nameless container empty', () => {
-    expect(podContainers({})).toEqual([]);
-    expect(podContainers({ spec: { containers: [{}] } })[0].name).toBe('');
+    expect(podContainers({}, null)).toEqual([]);
+    expect(podContainers({ spec: { containers: [{}] } }, undefined)[0].name).toBe('');
   });
 });
 

@@ -118,19 +118,39 @@ describe('PodDetailsCard', () => {
   });
 });
 
+// The sidecar's reading of POD: proxy runs ready in its body, ten seconds into a retry.
+const STATUS = {
+  verdict: 'Failing',
+  label: 'CrashLoopBackOff',
+  firstSeenAt: null,
+  clusterAt: null,
+  containers: [
+    { name: 'migrate', init: true, label: 'Completed', verdict: 'Ok' },
+    { name: 'worker', init: false, label: 'CrashLoopBackOff', verdict: 'Failing' },
+    { name: 'proxy', init: false, label: 'Recovering · Starting', verdict: 'Failing' },
+  ],
+} as const;
+
 describe('ContainersCard', () => {
-  it('lists the containers, then the init containers, with their state and restarts', () => {
-    render(<ContainersCard object={objectWith(POD)} />);
+  it('lists the containers, then the init containers, each with the status the sidecar read and its restarts', () => {
+    render(<ContainersCard object={objectWith(POD, { status: { ...STATUS, containers: [...STATUS.containers] } })} />);
     expect(cells('Containers')).toEqual([
       ['Name', 'Image', 'State', 'Restarts'],
       ['worker', 'ghcr.io/acme/worker:1.4', 'CrashLoopBackOff', '4'],
-      ['proxy', 'envoy:1.30', 'Running', '0'],
+      ['proxy', 'envoy:1.30', 'Recovering · Starting', '0'],
       ['migrate init', 'migrate:2', 'Completed', '0'],
     ]);
     expect(within(card('Containers')).getByText('3')).toBeInTheDocument();
-    const [, worker] = within(card('Containers')).getAllByRole('row');
+    const [, worker, proxy, migrate] = within(card('Containers')).getAllByRole('row');
     expect(worker.querySelector('[data-tone]')).toHaveAttribute('data-tone', 'failing');
+    expect(proxy.querySelector('[data-tone]')).toHaveAttribute('data-tone', 'failing');
+    expect(migrate.querySelector('[data-tone]')).toHaveAttribute('data-tone', 'ok');
     expect(within(worker).getByText('4')).toHaveClass('text-destructive');
+  });
+
+  it('reads no state off the body: a pod with no reading draws none', () => {
+    render(<ContainersCard object={objectWith(POD)} />);
+    expect(cells('Containers').map((row) => row[2])).toEqual(['State', '—', '—', '—']);
   });
 
   it('dashes a container with no status yet, and one with no name', () => {

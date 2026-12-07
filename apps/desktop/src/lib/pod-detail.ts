@@ -13,20 +13,20 @@
 // limitations under the License.
 
 // What a pod's columns and its detail read off its body beyond its status: readiness,
-// restarts, its last termination, and each container's state and resources.
-import type { StatusVerdict } from '@/lib/cluster-cached-data-objects';
+// restarts, its last termination, and each container's resources. Each container's status is
+// the sidecar's reading, served with the pod's.
+import type { ClusterCachedDataObjectStatusVerdict } from '@/gql/graphql';
+import { statusVerdict } from '@/lib/cluster-cached-data-objects';
+import type { ObjectStatus } from '@/lib/cluster-cached-data-objects';
 
 type ContainerState = {
-  waiting?: { reason?: string };
   terminated?: { reason?: string; exitCode?: number; finishedAt?: string };
-  running?: unknown;
 };
 
 export type ContainerStatus = {
   name?: string;
   ready?: boolean;
   restartCount?: number;
-  state?: ContainerState;
   lastState?: ContainerState;
 };
 
@@ -90,53 +90,49 @@ export function podLastTermination(b: PodBody): Termination | undefined {
   return newest;
 }
 
-// A container's state as its pill draws it.
-type StatePill = { label: string; verdict: StatusVerdict };
-
-// Waiting reasons that are a container on its way up, not stuck.
-const STARTING = new Set(['ContainerCreating', 'PodInitializing']);
-
-// A container's state as its status reports it, or nothing before it has one.
-export function containerState(c: ContainerStatus | undefined): StatePill | undefined {
-  const state = c?.state;
-  if (state?.waiting) {
-    const reason = state.waiting.reason || 'Waiting';
-    return { label: reason, verdict: STARTING.has(reason) || reason === 'Waiting' ? 'pending' : 'failing' };
-  }
-  if (state?.running) return { label: 'Running', verdict: c?.ready ? 'ok' : 'pending' };
-  if (state?.terminated) {
-    const reason = state.terminated.reason || 'Terminated';
-    return { label: reason, verdict: reason === 'Completed' ? 'ok' : 'failing' };
-  }
-  return undefined;
-}
+// A container's status as the sidecar read it, served on its pod's status.
+export type ContainerReading = {
+  name: string;
+  init: boolean;
+  label: string;
+  verdict: ClusterCachedDataObjectStatusVerdict;
+};
 
 export type PodContainer = {
   name: string;
   image?: string;
   init: boolean;
-  state?: StatePill;
+  state?: ObjectStatus;
   restarts?: number;
 };
 
-function containerRows(specs: ContainerSpec[] | undefined, statuses: ContainerStatus[] | undefined, init: boolean) {
+function containerRows(
+  specs: ContainerSpec[] | undefined,
+  statuses: ContainerStatus[] | undefined,
+  readings: readonly ContainerReading[],
+  init: boolean,
+) {
+  const statusByName = new Map((statuses ?? []).map((s) => [s.name, s]));
+  const readingByName = new Map(readings.filter((r) => r.init === init).map((r) => [r.name, r]));
   return (specs ?? []).map((spec): PodContainer => {
-    const status = statuses?.find((s) => s.name === spec.name);
+    const status = statusByName.get(spec.name);
+    const reading = readingByName.get(spec.name ?? '');
     return {
       name: spec.name ?? '',
       image: spec.image,
       init,
-      state: containerState(status),
+      state: reading && { label: reading.label, verdict: statusVerdict(reading.verdict) },
       restarts: status?.restartCount,
     };
   });
 }
 
-// The containers, then the init containers, each joined to its status by name.
-export function podContainers(b: PodBody): PodContainer[] {
+// The containers, then the init containers, each joined by name to its status in the body and
+// to the sidecar's reading of it, from the same write as the pod's own status.
+export function podContainers(b: PodBody, readings: readonly ContainerReading[] | null | undefined): PodContainer[] {
   return [
-    ...containerRows(b.spec?.containers, b.status?.containerStatuses, false),
-    ...containerRows(b.spec?.initContainers, b.status?.initContainerStatuses, true),
+    ...containerRows(b.spec?.containers, b.status?.containerStatuses, readings ?? [], false),
+    ...containerRows(b.spec?.initContainers, b.status?.initContainerStatuses, readings ?? [], true),
   ];
 }
 

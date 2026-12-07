@@ -57,6 +57,12 @@ const ClusterCachedDataObjectCollectionWatchDocument = graphql(`
           label
           firstSeenAt
           clusterAt
+          containers {
+            name
+            init
+            label
+            verdict
+          }
         }
       }
     }

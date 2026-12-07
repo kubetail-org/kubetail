@@ -49,6 +49,10 @@ scope is not the one now subscribed to.
 errors nulls its parent, so a null item also arrives on ordinary changes: a `Bookmark` is
 `type === 'Bookmark'`. A change that carries no item is dropped, not folded.
 
+**Draw what a frame read together from that frame.** A pod's container pills come from its
+`status.containers`, which the sidecar read with the pod's own status in one statement, never
+from its body.
+
 `collectionWatchReducer` keeps the last `Bookmark`'s revision, null until one carries one. A
 dropped change sets `dropped` and costs the fold its revision for the rest of the stream: the item
 it lacks may be the one the revision vouches for.

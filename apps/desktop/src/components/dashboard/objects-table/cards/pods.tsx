@@ -105,7 +105,7 @@ const CONTAINER_COLUMNS: SmallColumn<PodContainer>[] = [
 ];
 
 export function ContainersCard({ object }: { object: ClusterCachedDataObject }) {
-  const containers = podContainers(podBody(object));
+  const containers = podContainers(podBody(object), object.status?.containers);
   return (
     <DetailCard title="Containers" note={containers.length}>
       <SmallTable
