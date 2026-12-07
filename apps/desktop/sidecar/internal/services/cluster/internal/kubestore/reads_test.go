@@ -368,12 +368,11 @@ func TestKindCatalogReportsARowItCannotScan(t *testing.T) {
 
 	ctx := context.Background()
 	s := newTestStore(t)
-	_, err := db(t, s).ExecContext(ctx,
-		`INSERT INTO kind_catalog(api_version, kind, resource, scope, is_crd)
-		 VALUES ('v1', 'Pod', 'pods', 'Namespaced', 2)`)
-	require.NoError(t, err)
+	// A view, since the table's CHECK refuses a flag that is not 0 or 1.
+	swapTable(t, s, "kind_catalog", `SELECT 'v1' AS api_version, 'Pod' AS kind, 'pods' AS resource,
+		'Namespaced' AS scope, 2 AS is_crd, NULL AS schema_json, NULL AS printer_columns`)
 
-	_, err = s.KindCatalog(ctx)
+	_, err := s.KindCatalog(ctx)
 
 	assert.ErrorContains(t, err, "read kind catalog")
 }

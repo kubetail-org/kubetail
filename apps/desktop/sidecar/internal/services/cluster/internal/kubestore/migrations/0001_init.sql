@@ -171,7 +171,7 @@ CREATE INDEX objects_status_expires ON objects(status_expires_at) WHERE status_e
 CREATE TABLE owner_refs (
     child_uid     TEXT NOT NULL,
     owner_uid     TEXT NOT NULL,
-    is_controller INTEGER NOT NULL DEFAULT 0,
+    is_controller INTEGER NOT NULL DEFAULT 0 CHECK (is_controller IN (0, 1)),
     owner_kind    TEXT NOT NULL,
     PRIMARY KEY (child_uid, owner_uid)
 ) STRICT, WITHOUT ROWID;
@@ -211,15 +211,15 @@ CREATE INDEX labels_kv ON labels(key, value);
 -- suits, and a column added later only widens it.
 CREATE TABLE containers (
     pod_uid           TEXT NOT NULL,
-    is_init           INTEGER NOT NULL,
+    is_init           INTEGER NOT NULL CHECK (is_init IN (0, 1)),
     position          INTEGER NOT NULL,
     name              TEXT NOT NULL,
-    is_sidecar        INTEGER NOT NULL,
+    is_sidecar        INTEGER NOT NULL CHECK (is_sidecar IN (0, 1)),
     image             TEXT,
     running_image     TEXT,
     image_id          TEXT,
     container_id      TEXT,
-    is_ready          INTEGER,
+    is_ready          INTEGER CHECK (is_ready IN (0, 1)),
     restart_count     INTEGER,
     state             TEXT,
     reason            TEXT,
@@ -253,7 +253,7 @@ CREATE TABLE refs (
     to_namespace TEXT NOT NULL,
     to_name      TEXT NOT NULL,
     key          TEXT,
-    is_optional  INTEGER NOT NULL,
+    is_optional  INTEGER NOT NULL CHECK (is_optional IN (0, 1)),
     PRIMARY KEY (object_uid, path)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX refs_to ON refs(to_group, to_kind, to_namespace, to_name);
@@ -413,7 +413,7 @@ CREATE TABLE condition_history (
     at               INTEGER NOT NULL,
     status           TEXT,
     reason           TEXT,
-    is_removed       INTEGER NOT NULL,
+    is_removed       INTEGER NOT NULL CHECK (is_removed IN (0, 1)),
     resource_version TEXT
 ) STRICT;
 CREATE INDEX condition_history_object_type_seq ON condition_history(object_uid, type, seq);
@@ -434,7 +434,7 @@ CREATE TABLE container_status_history (
     state            TEXT,
     reason           TEXT,
     exit_code        INTEGER,
-    is_ready         INTEGER,
+    is_ready         INTEGER CHECK (is_ready IN (0, 1)),
     restart_count    INTEGER,
     last_reason      TEXT,
     last_exit_code   INTEGER,
@@ -461,9 +461,9 @@ CREATE TABLE spec_changes (
     object_uid       TEXT NOT NULL,
     seq              INTEGER NOT NULL,
     at               INTEGER NOT NULL,
-    is_relisted      INTEGER NOT NULL,
+    is_relisted      INTEGER NOT NULL CHECK (is_relisted IN (0, 1)),
     changes          TEXT NOT NULL,
-    is_truncated     INTEGER NOT NULL,
+    is_truncated     INTEGER NOT NULL CHECK (is_truncated IN (0, 1)),
     resource_version TEXT
 ) STRICT;
 CREATE INDEX spec_changes_object_seq ON spec_changes(object_uid, seq);
@@ -496,7 +496,7 @@ CREATE TABLE deleted_objects (
     created_at       INTEGER NOT NULL,
     seq              INTEGER NOT NULL,
     deleted_at       INTEGER NOT NULL,
-    is_relisted      INTEGER NOT NULL,
+    is_relisted      INTEGER NOT NULL CHECK (is_relisted IN (0, 1)),
     confirmed_at     INTEGER,
     resource_version TEXT,
     raw_json         BLOB
@@ -567,7 +567,7 @@ CREATE TABLE kind_catalog (
     kind            TEXT NOT NULL,
     resource        TEXT NOT NULL,
     scope           TEXT NOT NULL,
-    is_crd          INTEGER NOT NULL,
+    is_crd          INTEGER NOT NULL CHECK (is_crd IN (0, 1)),
     schema_json     TEXT,
     printer_columns TEXT,
     PRIMARY KEY (api_version, kind)

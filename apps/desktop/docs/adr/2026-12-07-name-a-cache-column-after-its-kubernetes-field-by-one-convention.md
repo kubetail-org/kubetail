@@ -32,7 +32,8 @@ flattens one: `running_image` beside the spec's `image`, `last_reason` from
 `value_list` holds a selector term's `values`, a word SQLite reserves.
 
 **A name says what kind of value the column holds.** A time ends in `_at`. A count ends in
-`_count`. A flag starts with `is_`, or with `has_` when it says something is present.
+`_count`. A flag starts with `is_`, or with `has_` when it says something is present, and a `CHECK`
+holds it to 0 or 1.
 
 **KubeQuery's views expose each column under its table's name.** A column a view computes follows
 the same rules: the `refs` view's flag is `is_to_kind_listed`. The Go fields that carry a column
