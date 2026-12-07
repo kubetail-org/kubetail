@@ -28,12 +28,12 @@ import (
 // through loginshell.Confined. nil with no sandbox, where the shell would run
 // unconfined. Its error names no value (shellEnvErr).
 func shellEnvReader(sb sandboxer, kubetailDirs []string, tmpDir string) func(context.Context) (map[string]string, error) {
-	return shellEnvReaderUsing(sb, kubetailDirs, tmpDir, loginshell.Environ)
+	return shellEnvReaderWith(sb, kubetailDirs, tmpDir, loginshell.Environ)
 }
 
-// shellEnvReaderUsing is shellEnvReader reading through environ, which a test
+// shellEnvReaderWith is shellEnvReader reading through environ, which a test
 // gives so as not to run the account's own shell.
-func shellEnvReaderUsing(sb sandboxer, kubetailDirs []string, tmpDir string, environ func(context.Context, loginshell.Start) (map[string]string, *loginshell.Fault)) func(context.Context) (map[string]string, error) {
+func shellEnvReaderWith(sb sandboxer, kubetailDirs []string, tmpDir string, environ func(context.Context, loginshell.Start) (map[string]string, *loginshell.Fault)) func(context.Context) (map[string]string, error) {
 	if sb == nil {
 		return nil
 	}

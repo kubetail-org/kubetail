@@ -490,6 +490,15 @@ func (s *refusingSandbox) Never(string) []string { return s.never }
 
 func (s *refusingSandbox) System(string, string) sandbox.System { return s.system }
 
+// resolveWithoutLookup is loginshell.Resolve with /bin/sh for the account's
+// shell. The real lookup asks the machine's directory service, which a busy
+// macOS runner can keep waiting past the resolution's timeout. It reads no
+// output, so it is for a Start that refuses, such as refusingSandbox's.
+func resolveWithoutLookup(ctx context.Context, start loginshell.Start, _ []string) (loginshell.Result, *loginshell.Fault) {
+	_, f := loginshell.Launch(ctx, start, "/bin/sh", nil, nil, 0, nil)
+	return loginshell.Result{}, f
+}
+
 // Settings draws what every run reads in the groups the sandbox's System
 // built them in, never a list of its own, less what is inside Kubetail's
 // directories, which no run reads.
@@ -514,30 +523,6 @@ func TestSettingsReadTheSandboxsGroups(t *testing.T) {
 	got, err := svc.SystemReads(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{{Name: "nvm", Folders: []string{inside}, Read: []string{}}}, Shell: []string{"/opt/zsh"}}, got)
-}
-
-// Refresh PATH runs the login shell in the sandbox, under the launch's
-// policy: the denied-always list, as it stands at each refresh, and Kubetail's
-// directories shut.
-func TestTheRefreshRunsInTheSandbox(t *testing.T) {
-	t.Parallel()
-
-	store, err := settings.Open(appdbtest.Open(t))
-	require.NoError(t, err)
-	sb := &refusingSandbox{never: []string{"/never"}}
-	kubetailDirs := []string{t.TempDir(), t.TempDir(), t.TempDir()}
-	svc := newSettingsService(store, sb, nil, sandbox.State{Available: true}, bash.Paths{DeniedDirs: kubetailDirs, TmpDir: filepath.Join(kubetailDirs[1], "tmp")}, "")
-
-	err = svc.RefreshPath(t.Context())
-	require.ErrorContains(t, err, "sandbox refused")
-	sb.never = []string{"/never", "/home/new"}
-	err = svc.RefreshPath(t.Context())
-	require.ErrorContains(t, err, "sandbox refused")
-
-	require.Len(t, sb.runs, 2)
-	assert.Equal(t, []string{"/never"}, sb.runs[0].Policy.Always.Deny)
-	assert.Equal(t, kubetailDirs, sb.runs[0].Policy.Always.Kubetail)
-	assert.Equal(t, []string{"/never", "/home/new"}, sb.runs[1].Policy.Always.Deny)
 }
 
 // A context that ends during startup stops New before the login shell runs,

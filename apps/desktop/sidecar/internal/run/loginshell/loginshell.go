@@ -292,18 +292,6 @@ func findShellOrTimeout(ctx context.Context) (string, *Fault) {
 	return a.shell, a.f
 }
 
-// Path is Resolve's Path alone, bounded by DefaultTimeout, for a caller that
-// has no use for the environment. Its error is a *Fault.
-func Path(ctx context.Context, start Start) ([]string, error) {
-	ctx, cancel := context.WithTimeout(ctx, DefaultTimeout)
-	defer cancel()
-	res, f := Resolve(ctx, start, nil)
-	if f != nil {
-		return nil, f
-	}
-	return res.Path, nil
-}
-
 // scrubbedEnv is the resolution's environment: the identity, locale and agent
 // sockets copied from the process when set, and the rest fixed, PATH at the
 // platform's login default, so no startup file sees the sidecar's variables and

@@ -26,6 +26,12 @@ import (
 // shellPathResolver is Refresh PATH's resolver: the login shell run again,
 // through loginshell.Confined.
 func shellPathResolver(sb sandboxer, kubetailDirs []string, tmpDir string) func(context.Context) ([]string, error) {
+	return shellPathResolverWith(sb, kubetailDirs, tmpDir, loginshell.Resolve)
+}
+
+// shellPathResolverWith is shellPathResolver resolving through resolve, which
+// a test gives so as not to look up the account's shell.
+func shellPathResolverWith(sb sandboxer, kubetailDirs []string, tmpDir string, resolve resolveFunc) func(context.Context) ([]string, error) {
 	return func(ctx context.Context) ([]string, error) {
 		ctx, cancel := context.WithTimeout(ctx, loginshell.DefaultTimeout)
 		defer cancel()
@@ -33,6 +39,10 @@ func shellPathResolver(sb sandboxer, kubetailDirs []string, tmpDir string) func(
 		if err != nil {
 			return nil, err
 		}
-		return loginshell.Path(ctx, start)
+		res, f := resolve(ctx, start, nil)
+		if f != nil {
+			return nil, f
+		}
+		return res.Path, nil
 	}
 }

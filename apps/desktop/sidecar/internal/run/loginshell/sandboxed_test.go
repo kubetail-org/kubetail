@@ -332,9 +332,11 @@ func (f fixture) start(sb Commander, deny []string) Start {
 // resolvedPath is the PATH the login shell resolves through start.
 func resolvedPath(t *testing.T, start Start) []string {
 	t.Helper()
-	path, err := Path(t.Context(), start)
-	require.NoError(t, err)
-	return path
+	ctx, cancel := context.WithTimeout(t.Context(), DefaultTimeout)
+	defer cancel()
+	res, f := Resolve(ctx, start, nil)
+	require.Nil(t, f)
+	return res.Path
 }
 
 // appendContents is a line of ~/.profile that appends to PATH a folder named
@@ -556,10 +558,11 @@ func TestAShellThatCannotWriteItsStateFallsBack(t *testing.T) {
 	require.NoError(t, os.Chmod(nu, 0o700))
 	findShell = func(context.Context) (string, *Fault) { return nu, nil }
 
-	_, err := Path(t.Context(), f.start(sb, nil))
+	ctx, cancel := context.WithTimeout(t.Context(), DefaultTimeout)
+	defer cancel()
+	_, fault := Resolve(ctx, f.start(sb, nil), nil)
 
-	var fault *Fault
-	require.ErrorAs(t, err, &fault)
+	require.NotNil(t, fault)
 	assert.Equal(t, reasonShellExited, fault.Reason)
 	assert.Equal(t, 1, fault.ExitCode)
 }

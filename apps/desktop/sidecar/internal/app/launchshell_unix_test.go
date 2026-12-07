@@ -92,7 +92,7 @@ func TestTheLaunchResolutionRunsInTheSandbox(t *testing.T) {
 	kubetailDirs := []string{t.TempDir(), t.TempDir(), t.TempDir()}
 	tmpDir := filepath.Join(kubetailDirs[1], "tmp")
 
-	got := launchShell(t.Context(), sb, kubetailDirs, tmpDir)
+	got := launchShellWith(t.Context(), sb, kubetailDirs, tmpDir, resolveWithoutLookup)
 
 	require.Equal(t, launch{fault: "sandbox refused"}, got)
 	require.Len(t, sb.runs, 1)
