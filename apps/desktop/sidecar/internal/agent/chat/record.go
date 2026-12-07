@@ -611,10 +611,10 @@ func actionOf(box tools.Box, r toolCallEntry) *tools.Action {
 	if !ok {
 		return nil
 	}
-	// The variables are the row's, as cwd is; '' is a call shown none.
+	// The variables are the row's, as its working directory is; '' is a call shown none.
 	if a.Command != nil && r.Env != "" {
 		if err := json.Unmarshal([]byte(r.Env), &a.Command.Env); err != nil {
-			warnRefused(r.ID, "env_json", err)
+			warnRefused(r.ID, "environment_json", err)
 		}
 	}
 	return &a

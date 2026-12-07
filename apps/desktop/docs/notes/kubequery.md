@@ -78,11 +78,11 @@ objects         uid, api_version, api_group, version, kind, resource, namespace,
 deleted_objects uid, api_version, api_group, version, kind, namespace, name, owner_uid,
                 node_name, created_at, seq, deleted_at, is_relisted, confirmed_at, resource_version, body
                 -- an object the cache saw deleted; body only for one with no controller owner
-spec_changes    object_uid, seq, at, is_relisted, op, api_group, kind, namespace, name,
+spec_changes    object_uid, seq, at, is_relisted, operation, api_group, kind, namespace, name,
                 resource_version, changes_json, is_truncated, last_body
-                -- op 'update': one change to an object's spec, labels or annotations, changes its
-                -- diff; op 'delete': an object with no controller owner the cluster deleted, its
-                -- last body; op 'left-cache': one a relist found missing, which may still exist
+                -- operation 'update': one change to an object's spec, labels or annotations, changes its
+                -- diff; operation 'delete': an object with no controller owner the cluster deleted, its
+                -- last body; operation 'left-cache': one a relist found missing, which may still exist
 related         object_uid, relation, related_uid
                 -- what an object depends on now: self, owner, ref, ref-by-name, selector, node, node-by-name
 labels          object_uid, key, value
@@ -109,7 +109,7 @@ containers      pod_uid, name, is_init, position, is_sidecar, image, running_ima
                 reason, exit_code, last_reason, last_exit_code,
                 cpu_request, cpu_limit, memory_request, memory_limit   -- cores and bytes
 selects         selector_uid, pod_uid                -- the Pods each selector matches in its namespace
-refs            object_uid, path, to_group, to_kind, to_namespace, to_name, key, is_optional, to_uid, is_to_kind_listed
+refs            object_uid, path, to_api_group, to_kind, to_namespace, to_name, key, is_optional, to_uid, is_to_kind_listed
                 -- to_uid null with is_to_kind_listed 1: a missing target; is_to_kind_listed 0: the cache cannot tell
 ```
 
@@ -252,7 +252,7 @@ ORDER BY d.deleted_at DESC, e.last_seen_at;
 SELECT datetime(c.at / 1000, 'unixepoch') AS at, c.is_relisted, e.value ->> 'path' AS path,
        e.value ->> 'old' AS old, e.value ->> 'new' AS new
 FROM spec_changes c, json_each(c.changes_json) e
-WHERE c.kind = 'Deployment' AND c.namespace = 'shop' AND c.name = 'api' AND c.op = 'update'
+WHERE c.kind = 'Deployment' AND c.namespace = 'shop' AND c.name = 'api' AND c.operation = 'update'
 ORDER BY c.seq DESC;
 
 -- Every change to a Node's Ready condition in the last day, in order

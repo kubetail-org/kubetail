@@ -470,9 +470,9 @@ var statements = []sqlstmt.Statement{
 	stmtDeleteRefsOfObjects: sqlstmt.OnWriter(`DELETE FROM refs WHERE object_uid IN (SELECT value FROM json_each(?))`),
 	// Materialized for the reason stmtInsertContainers is.
 	stmtInsertRefs: sqlstmt.OnWriter(`
-		INSERT INTO refs (object_uid, path, to_group, to_kind, to_namespace, to_name, key, is_optional)
+		INSERT INTO refs (object_uid, path, to_api_group, to_kind, to_namespace, to_name, key, is_optional)
 		WITH r(v) AS MATERIALIZED (SELECT value FROM json_each(?2))
-		SELECT ?1, v ->> 'path', v ->> 'to_group', v ->> 'to_kind', v ->> 'to_namespace',
+		SELECT ?1, v ->> 'path', v ->> 'to_api_group', v ->> 'to_kind', v ->> 'to_namespace',
 			v ->> 'to_name', v ->> 'key', v ->> 'is_optional'
 		FROM r`),
 
@@ -554,12 +554,12 @@ var statements = []sqlstmt.Statement{
 	// stamp restarts on reopen, the counter is on disk), so a later sweep can compute a
 	// LOWER position, and following it down would revalidate a cursor whose deletes are gone.
 	stmtRaiseTrimmedThrough: sqlstmt.OnWriter(`
-		INSERT INTO deletes_trimmed (api_version, kind, trimmed_through)
+		INSERT INTO deletes_trimmed (api_version, kind, trimmed_through_seq)
 		SELECT api_version, kind, MAX(seq)
 		FROM deletes WHERE deleted_at < ?
 		GROUP BY api_version, kind
 		ON CONFLICT(api_version, kind) DO UPDATE SET
-			trimmed_through = MAX(trimmed_through, excluded.trimmed_through)`),
+			trimmed_through_seq = MAX(trimmed_through_seq, excluded.trimmed_through_seq)`),
 	// A write that returns a row, so it runs on the writer like any other.
 	stmtNextSeq: sqlstmt.OnWriter(`UPDATE cluster_seq SET seq = seq + 1 RETURNING seq`),
 
@@ -633,7 +633,7 @@ var statements = []sqlstmt.Statement{
 	stmtSelectCookie: sqlstmt.OnReader(`
 		SELECT resource_version FROM kind_cookies WHERE api_version = ? AND resource = ?`),
 	stmtSelectTrimmedThrough: sqlstmt.OnReader(`
-		SELECT trimmed_through FROM deletes_trimmed WHERE api_version = ? AND kind = ?`),
+		SELECT trimmed_through_seq FROM deletes_trimmed WHERE api_version = ? AND kind = ?`),
 	stmtCountKind: sqlstmt.OnReader(`SELECT object_count FROM kind_counts WHERE api_version=? AND kind=?`),
 	// The kind catalog with each kind's count. ?1 is a namespace: empty reads every
 	// count off kind_counts; otherwise a namespaced kind is counted in ?1 alone, its

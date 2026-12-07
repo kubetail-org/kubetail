@@ -67,7 +67,7 @@ SELECT c.object_uid,
        c.seq,
        c.at,
        c.is_relisted,
-       'update' AS op,
+       'update' AS operation,
        api_group(coalesce(o.api_version, d.api_version)) AS api_group,
        coalesce(o.kind, d.kind) AS kind,
        coalesce(o.namespace, d.namespace) AS namespace,
@@ -134,7 +134,7 @@ WHERE EXISTS (SELECT 1 FROM main.objects o WHERE o.uid = s.object_uid)
 -- outer loop, so objects_kind_namespace_name answers with every column known; left to itself the
 -- planner walks every object of the namespace instead.
 CREATE TEMP VIEW refs AS
-SELECT r.object_uid, r.path, r.to_group, r.to_kind, r.to_namespace, r.to_name, r.key, r.is_optional,
+SELECT r.object_uid, r.path, r.to_api_group, r.to_kind, r.to_namespace, r.to_name, r.key, r.is_optional,
        (SELECT o.uid
         FROM main.kind_catalog k
         CROSS JOIN main.objects o
@@ -142,7 +142,7 @@ SELECT r.object_uid, r.path, r.to_group, r.to_kind, r.to_namespace, r.to_name, r
          AND o.namespace = r.to_namespace AND o.name = r.to_name
         WHERE k.kind = r.to_kind
           AND CASE WHEN instr(k.api_version, '/') = 0 THEN ''
-                   ELSE substr(k.api_version, 1, instr(k.api_version, '/') - 1) END = r.to_group
+                   ELSE substr(k.api_version, 1, instr(k.api_version, '/') - 1) END = r.to_api_group
         LIMIT 1) AS to_uid,
        EXISTS (
         SELECT 1
@@ -150,7 +150,7 @@ SELECT r.object_uid, r.path, r.to_group, r.to_kind, r.to_namespace, r.to_name, r
         JOIN main.kind_cookies c ON c.api_version = k.api_version AND c.resource = k.resource
         WHERE k.kind = r.to_kind
           AND CASE WHEN instr(k.api_version, '/') = 0 THEN ''
-                   ELSE substr(k.api_version, 1, instr(k.api_version, '/') - 1) END = r.to_group
+                   ELSE substr(k.api_version, 1, instr(k.api_version, '/') - 1) END = r.to_api_group
        ) AS is_to_kind_listed
 FROM main.refs r;
 
@@ -211,7 +211,7 @@ FROM owner_chain c
 JOIN main.refs r ON r.object_uid = c.owner_uid
 JOIN main.deleted_objects d
   ON d.namespace = r.to_namespace AND d.kind = r.to_kind AND d.name = r.to_name
-WHERE api_group(d.api_version) = r.to_group
+WHERE api_group(d.api_version) = r.to_api_group
 UNION
 SELECT s.pod_uid, 'selector', s.selector_uid FROM selects s
 UNION

@@ -558,7 +558,7 @@ func TestOpenRefusesANewerFile(t *testing.T) {
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed app.db has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "04e528b5ab095af1e2441636b30eec3ed2fbb8fbf2c338d323d31c39b93e5be7",
+	"0001_init.sql": "7fecaf733361bcee3ee7374ed7ae131db4b83cfc394771e3e0eac2adc46e7043",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {
@@ -613,7 +613,7 @@ func TestTheUsersVariablesHoldOneNamePerScope(t *testing.T) {
 		`INSERT INTO agent_runs (id, agent_type, app_version, trigger, chat_id, trigger_message_id, provider, model, dialect, created_at)
 		 VALUES ('r1', 'chat', 'dev', 'chat', 'h1', 'm1', 'p', 'm', 'fake', 0)`,
 		`INSERT INTO llm_calls (id, run_id, seq, provider, model, started_at) VALUES ('l1', 'r1', 0, 'p', 'm', 0)`,
-		`INSERT INTO tool_calls (id, llm_call_id, position, tool_name, status, cwd, created_at) VALUES ('t1', 'l1', 0, 'Bash', 'running', '/w', 0)`,
+		`INSERT INTO tool_calls (id, llm_call_id, position, tool_name, status, working_directory, created_at) VALUES ('t1', 'l1', 0, 'Bash', 'running', '/w', 0)`,
 	} {
 		_, err := db.ExecContext(ctx, seed)
 		require.NoError(t, err, seed)
@@ -621,9 +621,9 @@ func TestTheUsersVariablesHoldOneNamePerScope(t *testing.T) {
 
 	var cwd string
 	var env *string
-	require.NoError(t, db.QueryRowContext(ctx, `SELECT cwd, env_json FROM tool_calls WHERE id = 't1'`).Scan(&cwd, &env))
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT working_directory, environment_json FROM tool_calls WHERE id = 't1'`).Scan(&cwd, &env))
 	assert.Equal(t, "/w", cwd)
-	assert.Nil(t, env, "a call written without env_json was shown no variables")
+	assert.Nil(t, env, "a call written without environment_json was shown no variables")
 
 	insert := func(id string, cluster any, target string) error {
 		_, err := db.ExecContext(ctx, `INSERT INTO env_vars (id, cluster_id, name, value, target, created_at, updated_at)

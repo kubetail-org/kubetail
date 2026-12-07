@@ -24,7 +24,9 @@ SQLite has no boolean, time or JSON type, so a column's name is the only sign of
   suffixes below only where it is the field's whole name in Kubernetes (*Exceptions*).
 - **A column that points at another row or object is named for what it points at**: `<what>_id`
   for a row (`chat_id`, `parent_run_id`), `<what>_uid` for a Kubernetes object (`pod_uid`,
-  `owner_uid`). A bare `id` or `uid` is the row's own.
+  `owner_uid`). A bare `id` or `uid` is the row's own. A token or an id another system issued
+  also ends in `_id`, though it points at no row: `triage_request_id`, `client_id`,
+  `session_id`, `tool_use_id`.
 - **A Kubernetes object's name, in a row that is not that object, ends in `_name`**: `node_name`,
   `pod_name`, `container_name`, `to_name`. A row's own name is `name`.
 - **A time ends in `_at` and carries no unit.** Each file's times share one unit, which its
@@ -81,5 +83,7 @@ SQLite has no boolean, time or JSON type, so a column's name is the only sign of
 - **The log cache's `from_ns`, `to_ns`, `prev_ns` and `ts_ns`, and `from_ord`, `to_ord`,
   `prev_ord` and `ord`**, are a line's position: a moment in nanoseconds and the backend's number
   for the line within it, compared and never read as a clock.
+- **The log cache's `os` and `arch`** take the names of the node labels they are read from,
+  `kubernetes.io/os` and `kubernetes.io/arch`.
 - **`llm_calls.request` and `response`** are reserved and always NULL; they take their suffix
   with the format a write first gives them.

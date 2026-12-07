@@ -1555,7 +1555,7 @@ func addLinks(t *testing.T, s *Store, uid string) {
 	t.Helper()
 	_, err := db(t, s).ExecContext(context.Background(), `
 		INSERT INTO labels (object_uid, key, value) VALUES (?1, 'app', 'api');
-		INSERT INTO refs (object_uid, path, to_group, to_kind, to_namespace, to_name, is_optional)
+		INSERT INTO refs (object_uid, path, to_api_group, to_kind, to_namespace, to_name, is_optional)
 		VALUES (?1, '$.spec.volumes[0].configMap.name', '', 'ConfigMap', 'prod', 'cfg', 0);
 		INSERT INTO selectors (object_uid, namespace) VALUES (?1, 'prod');
 		INSERT INTO selector_terms (object_uid, position, key, operator, values_json) VALUES (?1, 0, 'app', 'In', '["api"]');

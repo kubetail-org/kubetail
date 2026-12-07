@@ -1150,7 +1150,7 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 			last_container_id TEXT, cpu_request REAL,
 			cpu_limit REAL, memory_request REAL, memory_limit REAL, status_label TEXT, status_verdict TEXT,
 			status_expires_at INT, retry_first_seen_at INT);
-		CREATE TABLE refs(object_uid TEXT, path TEXT, to_group TEXT, to_kind TEXT, to_namespace TEXT,
+		CREATE TABLE refs(object_uid TEXT, path TEXT, to_api_group TEXT, to_kind TEXT, to_namespace TEXT,
 			to_name TEXT, key TEXT, is_optional INT, PRIMARY KEY(object_uid, path));
 		CREATE TABLE selectors(object_uid TEXT PRIMARY KEY, namespace TEXT);
 		CREATE TABLE selector_terms(object_uid TEXT, position INT, key TEXT, operator TEXT, values_json TEXT,
@@ -1167,7 +1167,7 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 		CREATE TABLE spec_changes(object_uid TEXT, seq INT, at INT, is_relisted INT,
 			changes_json TEXT, is_truncated INT, resource_version TEXT);
 		CREATE TABLE deletes(seq INT, api_version TEXT, kind TEXT, deleted_uid TEXT, deleted_at INT);
-		CREATE TABLE deletes_trimmed(api_version TEXT, kind TEXT, trimmed_through INT,
+		CREATE TABLE deletes_trimmed(api_version TEXT, kind TEXT, trimmed_through_seq INT,
 			PRIMARY KEY(api_version, kind));
 		CREATE TABLE deleted_objects(uid TEXT PRIMARY KEY, api_version TEXT, kind TEXT,
 			namespace TEXT, name TEXT, owner_uid TEXT, node_name TEXT, created_at INT, seq INT,

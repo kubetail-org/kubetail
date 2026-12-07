@@ -29,7 +29,7 @@ import (
 type refRow struct {
 	// Path is where the reference was found, indices included.
 	Path        string `json:"path"`
-	ToGroup     string `json:"to_group"`
+	ToAPIGroup  string `json:"to_api_group"`
 	ToKind      string `json:"to_kind"`
 	ToNamespace string `json:"to_namespace"`
 	ToName      string `json:"to_name"`
@@ -215,10 +215,10 @@ func (p refPath) rows(u *unstructured.Unstructured) []refRow {
 		if name == "" {
 			return
 		}
-		row := refRow{Path: path + "." + p.name, ToGroup: p.group, ToKind: p.kind, ToName: name}
+		row := refRow{Path: path + "." + p.name, ToAPIGroup: p.group, ToKind: p.kind, ToName: name}
 		if p.target != nil {
 			var ok bool
-			if row.ToGroup, row.ToKind, ok = p.target(m); !ok {
+			if row.ToAPIGroup, row.ToKind, ok = p.target(m); !ok {
 				return
 			}
 		}
@@ -233,7 +233,7 @@ func (p refPath) rows(u *unstructured.Unstructured) []refRow {
 		if set, _ := m["optional"].(bool); p.optional && set {
 			row.IsOptional = 1
 		}
-		if !clusterScoped[[2]string{row.ToGroup, row.ToKind}] {
+		if !clusterScoped[[2]string{row.ToAPIGroup, row.ToKind}] {
 			row.ToNamespace = u.GetNamespace()
 			if ns, _ := m[p.namespace].(string); p.namespace != "" && ns != "" {
 				row.ToNamespace = ns

@@ -70,7 +70,7 @@ func podSpecRows(at string) []refRow {
 		{Path: at + ".containers[0].env[2].valueFrom.secretKeyRef", ToKind: "Secret", ToNamespace: "prod", ToName: "sec-env", Key: new("token")},
 		{Path: at + ".initContainers[0].envFrom[0].secretRef.name", ToKind: "Secret", ToNamespace: "prod", ToName: "init-env"},
 		{Path: at + ".serviceAccountName", ToKind: "ServiceAccount", ToNamespace: "prod", ToName: "api"},
-		{Path: at + ".priorityClassName", ToGroup: "scheduling.k8s.io", ToKind: "PriorityClass", ToName: "high"},
+		{Path: at + ".priorityClassName", ToAPIGroup: "scheduling.k8s.io", ToKind: "PriorityClass", ToName: "high"},
 	}
 }
 
@@ -114,13 +114,13 @@ func TestRefsOfReadsEveryRow(t *testing.T) {
 			{Path: "$.spec.defaultBackend.service.name", ToKind: "Service", ToNamespace: "prod", ToName: "fallback"},
 			{Path: "$.spec.rules[0].http.paths[0].backend.service.name", ToKind: "Service", ToNamespace: "prod", ToName: "web"},
 			{Path: "$.spec.tls[0].secretName", ToKind: "Secret", ToNamespace: "prod", ToName: "web-tls"},
-			{Path: "$.spec.ingressClassName", ToGroup: "networking.k8s.io", ToKind: "IngressClass", ToName: "nginx"},
+			{Path: "$.spec.ingressClassName", ToAPIGroup: "networking.k8s.io", ToKind: "IngressClass", ToName: "nginx"},
 		}},
 		{"PersistentVolumeClaim", bodyOf("v1", "PersistentVolumeClaim", map[string]any{"spec": map[string]any{
 			"volumeName": "pv-1", "storageClassName": "fast",
 		}}), []refRow{
 			{Path: "$.spec.volumeName", ToKind: "PersistentVolume", ToName: "pv-1"},
-			{Path: "$.spec.storageClassName", ToGroup: "storage.k8s.io", ToKind: "StorageClass", ToName: "fast"},
+			{Path: "$.spec.storageClassName", ToAPIGroup: "storage.k8s.io", ToKind: "StorageClass", ToName: "fast"},
 		}},
 		{"PersistentVolume", obj(map[string]any{
 			"apiVersion": "v1", "kind": "PersistentVolume",
@@ -131,7 +131,7 @@ func TestRefsOfReadsEveryRow(t *testing.T) {
 			},
 		}), []refRow{
 			{Path: "$.spec.claimRef", ToKind: "PersistentVolumeClaim", ToNamespace: "prod", ToName: "data"},
-			{Path: "$.spec.storageClassName", ToGroup: "storage.k8s.io", ToKind: "StorageClass", ToName: "fast"},
+			{Path: "$.spec.storageClassName", ToAPIGroup: "storage.k8s.io", ToKind: "StorageClass", ToName: "fast"},
 		}},
 		{"RoleBinding to a Role", bodyOf(rbacGroup+"/v1", "RoleBinding", map[string]any{
 			"roleRef": map[string]any{"apiGroup": rbacGroup, "kind": "Role", "name": "reader"},
@@ -142,13 +142,13 @@ func TestRefsOfReadsEveryRow(t *testing.T) {
 				map[string]any{"kind": "Group", "apiGroup": rbacGroup, "name": "devs"},
 			},
 		}), []refRow{
-			{Path: "$.roleRef", ToGroup: rbacGroup, ToKind: "Role", ToNamespace: "prod", ToName: "reader"},
+			{Path: "$.roleRef", ToAPIGroup: rbacGroup, ToKind: "Role", ToNamespace: "prod", ToName: "reader"},
 			{Path: "$.subjects[0]", ToKind: "ServiceAccount", ToNamespace: "other", ToName: "api"},
 			{Path: "$.subjects[1]", ToKind: "ServiceAccount", ToNamespace: "prod", ToName: "worker"},
 		}},
 		{"RoleBinding to a ClusterRole", bodyOf(rbacGroup+"/v1", "RoleBinding", map[string]any{
 			"roleRef": map[string]any{"apiGroup": rbacGroup, "kind": "ClusterRole", "name": "view"},
-		}), []refRow{{Path: "$.roleRef", ToGroup: rbacGroup, ToKind: "ClusterRole", ToName: "view"}}},
+		}), []refRow{{Path: "$.roleRef", ToAPIGroup: rbacGroup, ToKind: "ClusterRole", ToName: "view"}}},
 		{"RoleBinding to another kind", bodyOf(rbacGroup+"/v1", "RoleBinding", map[string]any{
 			"roleRef": map[string]any{"apiGroup": rbacGroup, "kind": "Policy", "name": "p"},
 		}), nil},
@@ -161,7 +161,7 @@ func TestRefsOfReadsEveryRow(t *testing.T) {
 				map[string]any{"kind": "User", "apiGroup": rbacGroup, "name": "bob"},
 			},
 		}), []refRow{
-			{Path: "$.roleRef", ToGroup: rbacGroup, ToKind: "ClusterRole", ToName: "admin"},
+			{Path: "$.roleRef", ToAPIGroup: rbacGroup, ToKind: "ClusterRole", ToName: "admin"},
 			{Path: "$.subjects[0]", ToKind: "ServiceAccount", ToNamespace: "tools", ToName: "ops"},
 		}},
 		{"ClusterRoleBinding to a Role", obj(map[string]any{
@@ -171,7 +171,7 @@ func TestRefsOfReadsEveryRow(t *testing.T) {
 		}), nil},
 		{"HorizontalPodAutoscaler", bodyOf("autoscaling/v2", "HorizontalPodAutoscaler", map[string]any{"spec": map[string]any{
 			"scaleTargetRef": map[string]any{"apiVersion": "apps/v1", "kind": "Deployment", "name": "api"},
-		}}), []refRow{{Path: "$.spec.scaleTargetRef", ToGroup: "apps", ToKind: "Deployment", ToNamespace: "prod", ToName: "api"}}},
+		}}), []refRow{{Path: "$.spec.scaleTargetRef", ToAPIGroup: "apps", ToKind: "Deployment", ToNamespace: "prod", ToName: "api"}}},
 		{"HorizontalPodAutoscaler of a core kind", bodyOf("autoscaling/v2", "HorizontalPodAutoscaler", map[string]any{"spec": map[string]any{
 			"scaleTargetRef": map[string]any{"apiVersion": "v1", "kind": "ReplicationController", "name": "rc"},
 		}}), []refRow{{Path: "$.spec.scaleTargetRef", ToKind: "ReplicationController", ToNamespace: "prod", ToName: "rc"}}},
@@ -322,7 +322,7 @@ func TestRefsFollowTheirObject(t *testing.T) {
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, podMounting("pod", "1", "a", "b")))
 	assert.Equal(t, []string{"$.spec.volumes[0].configMap.name=a", "$.spec.volumes[1].configMap.name=b"}, refNames(t, s, "pod"))
 	assert.Equal(t, 1, countRows(t, s, `SELECT COUNT(*) FROM refs WHERE object_uid = 'pod' AND to_name = 'a'
-		AND to_group = '' AND to_kind = 'ConfigMap' AND to_namespace = 'prod' AND key IS NULL AND is_optional = 1`))
+		AND to_api_group = '' AND to_kind = 'ConfigMap' AND to_namespace = 'prod' AND key IS NULL AND is_optional = 1`))
 
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, podMounting("pod", "2", "b")))
 	assert.Equal(t, []string{"$.spec.volumes[0].configMap.name=b"}, refNames(t, s, "pod"))

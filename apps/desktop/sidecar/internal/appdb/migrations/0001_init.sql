@@ -267,7 +267,7 @@ CREATE UNIQUE INDEX llm_calls_run_seq ON llm_calls (run_id, seq);
 -- Agent call created, written with the run's insert in one transaction, and
 -- NULL on every other call.
 --
--- cwd is the absolute directory a gated call starts in, as its tool resolved it
+-- working_directory is the absolute directory a gated call starts in, as its tool resolved it
 -- at the gate, written with the call's first row and never changed; '' on a call
 -- that did not reach the gate and on a tool that runs nowhere. It is stored
 -- because the home it was resolved against can change between runs. is_sandboxed
@@ -300,9 +300,9 @@ CREATE UNIQUE INDEX llm_calls_run_seq ON llm_calls (run_id, seq);
 -- the reply's calls: a reply's server calls all come before the tool_use blocks
 -- that end it.
 --
--- env_json is the user's variables a gated command outside the sandbox was shown
--- with and runs with, a JSON array of NAME=value written with cwd; NULL on every
--- other call.
+-- environment_json is the user's variables a gated command outside the sandbox was
+-- shown with and runs with, a JSON array of NAME=value written with
+-- working_directory; NULL on every other call.
 CREATE TABLE tool_calls (
   id                TEXT    PRIMARY KEY,
   llm_call_id       TEXT    NOT NULL REFERENCES llm_calls(id) ON DELETE CASCADE,
@@ -313,7 +313,7 @@ CREATE TABLE tool_calls (
   contract_name     TEXT,
   tool_use_id       TEXT,
   arguments_json    TEXT,
-  cwd               TEXT    NOT NULL DEFAULT '',
+  working_directory TEXT    NOT NULL DEFAULT '',
   is_sandboxed      INTEGER NOT NULL DEFAULT 0 CHECK (is_sandboxed IN (0, 1)),
   network           TEXT    CHECK (network IN ('chat', 'turn', 'approved')),
   result            TEXT,
@@ -329,7 +329,7 @@ CREATE TABLE tool_calls (
   created_at        INTEGER NOT NULL,
   started_at        INTEGER,
   finished_at       INTEGER,
-  env_json          TEXT,
+  environment_json  TEXT,
 
   CHECK ((runs_on = 'model_provider') = (status IS NULL)),
   CHECK (runs_on = 'sidecar' OR (started_at IS NULL AND finished_at IS NULL))

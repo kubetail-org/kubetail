@@ -249,7 +249,7 @@ CREATE TABLE containers (
 CREATE TABLE refs (
     object_uid   TEXT NOT NULL,
     path         TEXT NOT NULL,
-    to_group     TEXT NOT NULL,
+    to_api_group TEXT NOT NULL,
     to_kind      TEXT NOT NULL,
     to_namespace TEXT NOT NULL,
     to_name      TEXT NOT NULL,
@@ -257,7 +257,7 @@ CREATE TABLE refs (
     is_optional  INTEGER NOT NULL CHECK (is_optional IN (0, 1)),
     PRIMARY KEY (object_uid, path)
 ) STRICT, WITHOUT ROWID;
-CREATE INDEX refs_to ON refs(to_group, to_kind, to_namespace, to_name);
+CREATE INDEX refs_to ON refs(to_api_group, to_kind, to_namespace, to_name);
 
 -- selectors and selector_terms: the Pod selector an object carries — a Service's, a
 -- workload's, a PodDisruptionBudget's, a NetworkPolicy's — as apimachinery reads it, written
@@ -537,9 +537,9 @@ CREATE TABLE deletes (
 -- busy kind's deletes push every quiet kind's cursor past it within minutes. A kind
 -- with no row has never been trimmed.
 CREATE TABLE deletes_trimmed (
-    api_version     TEXT NOT NULL,
-    kind            TEXT NOT NULL,
-    trimmed_through INTEGER NOT NULL,
+    api_version         TEXT NOT NULL,
+    kind                TEXT NOT NULL,
+    trimmed_through_seq INTEGER NOT NULL,
     PRIMARY KEY (api_version, kind)
 ) STRICT, WITHOUT ROWID;
 
