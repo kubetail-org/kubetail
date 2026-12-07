@@ -23,9 +23,8 @@ import { LIST_ROW } from '@/components/dashboard/row-size';
 import { VirtualTable } from '@/components/dashboard/virtual-table';
 import type { VirtualColumn } from '@/components/dashboard/virtual-table';
 import { VisibleText } from '@/components/primitives/visible-text';
-import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
-import { HEALTH_TONE, TONE } from '@/lib/cluster-health';
-import type { StatusTone } from '@/lib/cluster-health';
+import type { ClusterCachedDataObject, StatusVerdict } from '@/lib/cluster-cached-data-objects';
+import { TONE, VERDICT_TONE } from '@/lib/cluster-health';
 import { ownerOf } from '@/lib/object-owner';
 import { visibleTitle } from '@/lib/visible-text';
 
@@ -40,18 +39,18 @@ export type ObjectsListProps = {
   plural: string;
   // Whether a row names its namespace: while the table would show the Namespace column.
   showNamespace: boolean;
-  // The kind's tone, for a kind with a status.
-  toneOf?: (o: ClusterCachedDataObject) => StatusTone;
+  // The kind's verdict, for a kind with a status.
+  verdictOf?: (o: ClusterCachedDataObject) => StatusVerdict;
   openUid: string;
   onOpen: (uid: string) => void;
 };
 
-type ListColumnOptions = Pick<ObjectsListProps, 'showNamespace' | 'toneOf' | 'openUid' | 'onOpen'>;
+type ListColumnOptions = Pick<ObjectsListProps, 'showNamespace' | 'verdictOf' | 'openUid' | 'onOpen'>;
 
 // One column, the row's whole width, that names no header.
 function listColumns({
   showNamespace,
-  toneOf,
+  verdictOf,
   openUid,
   onOpen,
 }: ListColumnOptions): VirtualColumn<ClusterCachedDataObject>[] {
@@ -73,7 +72,7 @@ function listColumns({
               aria-hidden
               className={cn(
                 'size-1.75 shrink-0 rounded-full',
-                toneOf ? TONE[HEALTH_TONE[toneOf(o)]].dot : 'bg-muted-foreground',
+                verdictOf ? TONE[VERDICT_TONE[verdictOf(o)]].dot : 'bg-muted-foreground',
               )}
             />
             <span className="min-w-0 flex-1 text-xs/4">
@@ -98,10 +97,10 @@ function listColumns({
   ];
 }
 
-export function ObjectsList({ rows, inScope, plural, showNamespace, toneOf, openUid, onOpen }: ObjectsListProps) {
+export function ObjectsList({ rows, inScope, plural, showNamespace, verdictOf, openUid, onOpen }: ObjectsListProps) {
   const columns = useMemo(
-    () => listColumns({ showNamespace, toneOf, openUid, onOpen }),
-    [showNamespace, toneOf, openUid, onOpen],
+    () => listColumns({ showNamespace, verdictOf, openUid, onOpen }),
+    [showNamespace, verdictOf, openUid, onOpen],
   );
 
   return (

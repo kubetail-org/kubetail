@@ -115,7 +115,7 @@ afterEach(() => {
 
 describe('ObjectDetail', () => {
   it('heads the object with its name, its status and what it is', () => {
-    show({ statusOf: () => ({ label: 'Running', tone: 'ok' }) });
+    show({ statusOf: () => ({ label: 'Running', verdict: 'ok' }) });
     expect(heading()).toHaveTextContent('worker-r7tnv');
     expect(heading()).toHaveAttribute('title', 'worker-r7tnv');
     expect(heading()).toHaveClass('font-mono');
@@ -125,7 +125,7 @@ describe('ObjectDetail', () => {
 
   it('marks an open incident beside the status, and none on an object without one', () => {
     const { rerender } = show({
-      statusOf: () => ({ label: 'Running', tone: 'ok' }),
+      statusOf: () => ({ label: 'Running', verdict: 'ok' }),
       incidentsOf: () => [incidentRecord()],
     });
     const marker = within(detail()).getByRole('button', { name: 'Open incident: Crash loop' });

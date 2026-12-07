@@ -127,7 +127,7 @@ function Title({
         <h2 className="truncate font-mono text-base/5.5 font-medium text-foreground" title={visibleTitle(object.name)}>
           <VisibleText text={object.name} />
         </h2>
-        {status && <StatusPill label={status.label} tone={status.tone} />}
+        {status && <StatusPill label={status.label} verdict={status.verdict} />}
         {incidents && <IncidentMarker incidents={incidents} />}
       </div>
       <p className="mt-0.5 truncate text-xs/4.5 text-muted-foreground">

@@ -24,32 +24,31 @@ import { StatusPill } from '@/components/dashboard/status-pill';
 import type { VirtualColumn } from '@/components/dashboard/virtual-table';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { objectStatus } from '@/lib/cluster-cached-data-objects';
-import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
-import type { StatusTone } from '@/lib/cluster-health';
+import type { ClusterCachedDataObject, StatusVerdict } from '@/lib/cluster-cached-data-objects';
 import { gvrKey } from '@/lib/gvr';
 import { humanDuration } from '@/lib/human-duration';
 import type { SortValue } from '@/lib/sort-rows';
 
-export type Status = { label: string; tone: StatusTone };
+export type Status = { label: string; verdict: StatusVerdict };
 
 // Every kind column is sized: the table's layout is fixed, and an unsized column would
 // split the slack with Name.
 export type ObjectColumn = VirtualColumn<ClusterCachedDataObject> & {
   width: number;
-  // A status column's: the status its pill draws, and its tone, which the table's tabs count.
+  // A status column's: the status its pill draws, and its verdict, which the table's tabs count.
   status?: (o: ClusterCachedDataObject) => Status | undefined;
-  tone?: (o: ClusterCachedDataObject) => StatusTone;
+  verdict?: (o: ClusterCachedDataObject) => StatusVerdict;
 };
 
 // A column that reads the object's body, so a kind names its body's shape once; a reader that
 // wants what the sidecar sends beside the body takes the object too. Only the table's own
 // actions column is pinned.
-export type KindColumn<T> = Omit<ObjectColumn, 'cell' | 'sortValue' | 'status' | 'tone' | 'pinned'> & {
+export type KindColumn<T> = Omit<ObjectColumn, 'cell' | 'sortValue' | 'status' | 'verdict' | 'pinned'> & {
   pinned?: false;
   cell: (b: T, o: ClusterCachedDataObject) => ReactNode;
   sortValue?: (b: T, o: ClusterCachedDataObject) => SortValue;
   status?: (b: T, o: ClusterCachedDataObject) => Status | undefined;
-  tone?: (b: T, o: ClusterCachedDataObject) => StatusTone;
+  verdict?: (b: T, o: ClusterCachedDataObject) => StatusVerdict;
 };
 
 // One kind's columns under its `gvrKey`, each reading `rawJSON` as the kind's body.
@@ -58,12 +57,12 @@ export function kind<T>(apiVersion: string, resource: string, columns: KindColum
   const body = (o: ClusterCachedDataObject) => (o.rawJSON ?? {}) as T;
   return [
     gvrKey({ apiVersion, resource }),
-    columns.map(({ cell, sortValue, status, tone, ...column }) => ({
+    columns.map(({ cell, sortValue, status, verdict, ...column }) => ({
       ...column,
       cell: (o) => cell(body(o), o),
       sortValue: sortValue && ((o) => sortValue(body(o), o)),
       status: status && ((o) => status(body(o), o)),
-      tone: tone && ((o) => tone(body(o), o)),
+      verdict: verdict && ((o) => verdict(body(o), o)),
     })),
   ];
 }
@@ -271,10 +270,10 @@ export function statusColumn<T>(header: string, width: number): KindColumn<T> {
     ...base(header, width),
     sortValue: (_b, o) => objectStatus(o)?.label,
     status: (_b, o) => objectStatus(o),
-    tone: (_b, o) => objectStatus(o)?.tone ?? 'pending',
+    verdict: (_b, o) => objectStatus(o)?.verdict ?? 'pending',
     cell: (_b, o) => {
       const s = objectStatus(o);
-      return s ? <StatusPill label={s.label} tone={s.tone} /> : DASH;
+      return s ? <StatusPill label={s.label} verdict={s.verdict} /> : DASH;
     },
   };
 }

@@ -17,8 +17,7 @@
 import ReactTimeAgo from 'react-timeago';
 
 import { ageSortValue } from '@/components/dashboard/age';
-import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
-import type { StatusTone } from '@/lib/cluster-health';
+import type { ClusterCachedDataObject, StatusVerdict } from '@/lib/cluster-cached-data-objects';
 import type { PrinterColumn } from '@/lib/dashboard-resources';
 import { gvrKey } from '@/lib/gvr';
 import type { GVR } from '@/lib/gvr';
@@ -49,9 +48,9 @@ const KINDS = new Map([
   ...extensionKinds,
 ]);
 
-// The tone of a kind's objects, where the kind has a status column.
-export function toneForKind(gvr: GVR): ((o: ClusterCachedDataObject) => StatusTone) | undefined {
-  return KINDS.get(gvrKey(gvr))?.find((c) => c.tone)?.tone;
+// The verdict on a kind's objects, where the kind has a status column.
+export function verdictForKind(gvr: GVR): ((o: ClusterCachedDataObject) => StatusVerdict) | undefined {
+  return KINDS.get(gvrKey(gvr))?.find((c) => c.verdict)?.verdict;
 }
 
 // The status of a kind's objects, as its status column's pill draws it, where the kind has one.

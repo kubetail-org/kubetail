@@ -17,7 +17,7 @@ import { describe, expect, it } from 'vitest';
 import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
 
 import type { ObjectColumn } from './common';
-import { columnsForKind, toneForKind } from './registry';
+import { columnsForKind, verdictForKind } from './registry';
 import { cellText, objectWith } from './testutil';
 
 const texts = (columns: ObjectColumn[], o: ClusterCachedDataObject) => columns.map((c) => cellText(c, o));
@@ -43,7 +43,7 @@ describe('secret columns', () => {
   });
 
   it('has no status', () => {
-    expect(toneForKind({ apiVersion: 'v1', resource: 'secrets' })).toBeUndefined();
+    expect(verdictForKind({ apiVersion: 'v1', resource: 'secrets' })).toBeUndefined();
   });
 });
 

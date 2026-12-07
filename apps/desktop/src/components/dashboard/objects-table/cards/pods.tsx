@@ -96,7 +96,7 @@ const CONTAINER_COLUMNS: SmallColumn<PodContainer>[] = [
       </span>
     ),
   },
-  { header: 'State', cell: (c) => (c.state ? <StatusPill label={c.state.label} tone={c.state.tone} /> : '—') },
+  { header: 'State', cell: (c) => (c.state ? <StatusPill label={c.state.label} verdict={c.state.verdict} /> : '—') },
   {
     header: 'Restarts',
     className: 'tabular-nums',

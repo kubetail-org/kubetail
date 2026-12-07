@@ -119,7 +119,7 @@ describe('useOverview', () => {
             namespace: 'kube-system',
             ownerKind: '',
             ownerName: '',
-            status: { label: 'CrashLoopBackOff', tone: 'failing' },
+            status: { label: 'CrashLoopBackOff', verdict: 'failing' },
             // The cluster's time is the earlier.
             sinceMs: Date.parse('2026-11-30T10:00:00Z'),
             sinceSeen: false,
@@ -131,7 +131,7 @@ describe('useOverview', () => {
             namespace: 'shop',
             ownerKind: 'Deployment',
             ownerName: 'web',
-            status: { label: 'NotReady', tone: 'pending' },
+            status: { label: 'NotReady', verdict: 'pending' },
             // The cache saw the verdict before the time the cluster put on it.
             sinceMs: Date.parse('2026-11-30T11:30:00Z'),
             sinceSeen: true,

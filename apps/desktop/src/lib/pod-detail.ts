@@ -14,7 +14,7 @@
 
 // What a pod's columns and its detail read off its body beyond its status: readiness,
 // restarts, its last termination, and each container's state and resources.
-import type { StatusTone } from '@/lib/cluster-health';
+import type { StatusVerdict } from '@/lib/cluster-cached-data-objects';
 
 type ContainerState = {
   waiting?: { reason?: string };
@@ -91,7 +91,7 @@ export function podLastTermination(b: PodBody): Termination | undefined {
 }
 
 // A container's state as its pill draws it.
-type StatePill = { label: string; tone: StatusTone };
+type StatePill = { label: string; verdict: StatusVerdict };
 
 // Waiting reasons that are a container on its way up, not stuck.
 const STARTING = new Set(['ContainerCreating', 'PodInitializing']);
@@ -101,12 +101,12 @@ export function containerState(c: ContainerStatus | undefined): StatePill | unde
   const state = c?.state;
   if (state?.waiting) {
     const reason = state.waiting.reason || 'Waiting';
-    return { label: reason, tone: STARTING.has(reason) || reason === 'Waiting' ? 'pending' : 'failing' };
+    return { label: reason, verdict: STARTING.has(reason) || reason === 'Waiting' ? 'pending' : 'failing' };
   }
-  if (state?.running) return { label: 'Running', tone: c?.ready ? 'ok' : 'pending' };
+  if (state?.running) return { label: 'Running', verdict: c?.ready ? 'ok' : 'pending' };
   if (state?.terminated) {
     const reason = state.terminated.reason || 'Terminated';
-    return { label: reason, tone: reason === 'Completed' ? 'ok' : 'failing' };
+    return { label: reason, verdict: reason === 'Completed' ? 'ok' : 'failing' };
   }
   return undefined;
 }

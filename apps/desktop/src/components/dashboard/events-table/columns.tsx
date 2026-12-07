@@ -33,7 +33,7 @@ export function dotted(...parts: string[]): string {
 // `type` is an open Kubernetes string: a cluster may omit it or write its own. Only Warning
 // takes a pill; the rest read as muted text, "Unknown" when empty.
 function EventType({ type }: { type: string }) {
-  if (type === 'Warning') return <StatusPill label="Warning" tone="pending" />;
+  if (type === 'Warning') return <StatusPill label="Warning" verdict="pending" />;
   return (
     <span className="text-xs text-muted-foreground">
       <VisibleText text={type || 'Unknown'} />
