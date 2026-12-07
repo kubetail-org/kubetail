@@ -21,11 +21,17 @@ import { incidentRecord, monitorTargetRecord } from '@/test-utils';
 const { reads } = vi.hoisted(() => ({
   reads: {
     clusterID: undefined as string | undefined,
+    serverUID: undefined as string | undefined,
     targets: null as MonitorTarget[] | null,
     incidents: null as Incident[] | null,
   },
 }));
-vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: () => ({ clusterID: reads.clusterID }) }));
+vi.mock('@/lib/active-cluster', () => ({
+  useActiveCluster: () => ({
+    clusterID: reads.clusterID,
+    cluster: { activeCache: reads.serverUID === undefined ? null : { spec: { serverUid: reads.serverUID } } },
+  }),
+}));
 vi.mock('@/lib/incidents', () => ({
   useMonitorTargets: () => reads.targets,
   useIncidents: () => reads.incidents,
@@ -55,6 +61,7 @@ function incidentsOf(object: typeof WEB) {
 
 beforeEach(() => {
   reads.clusterID = 'id-prod';
+  reads.serverUID = 'uid-1';
   reads.targets = [monitorTargetRecord()];
   reads.incidents = [];
 });
@@ -128,6 +135,28 @@ describe('useObjectIncidents', () => {
 
   it('leaves out an incident opened on another server than the cluster reaches now', () => {
     reads.incidents = [onWeb({ targetUID: 'uid-0' })];
+    expect(incidentsOf(WEB)).toEqual([]);
+  });
+
+  it('marks the server the active cache holds, while the monitor still names the one before', () => {
+    // Both servers have a Deployment default/web; the context switches from uid-1 to uid-2.
+    reads.incidents = [onWeb()];
+    const { result, rerender } = renderHook(() => useObjectIncidents());
+    expect(result.current(WEB).map((i) => i.id)).toEqual(['i1']);
+
+    reads.serverUID = 'uid-2';
+    rerender();
+    expect(result.current(WEB)).toEqual([]);
+
+    reads.targets = [monitorTargetRecord({ currentUID: 'uid-2' })];
+    reads.incidents = [onWeb({ id: 'i2', targetUID: 'uid-2' })];
+    rerender();
+    expect(result.current(WEB).map((i) => i.id)).toEqual(['i2']);
+  });
+
+  it('has none with no active cache', () => {
+    reads.incidents = [onWeb()];
+    reads.serverUID = undefined;
     expect(incidentsOf(WEB)).toEqual([]);
   });
 
