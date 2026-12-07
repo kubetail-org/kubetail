@@ -24,7 +24,7 @@ import (
 )
 
 // The events table's write path. Events are their own table because they carry columns
-// no object has (first_seen, last_seen, count) and are read by a different query —
+// no object has (first_seen_at, last_seen_at, count) and are read by a different query —
 // newest-first across the cache, not a kind's contents.
 
 // eventRow is one row of the events table, flattened from an Event body.
@@ -35,13 +35,13 @@ type eventRow struct {
 	ResourceVersion     string
 	InvolvedUID         string
 	InvolvedKind        string
-	InvolvedNS          string
+	InvolvedNamespace   string
 	InvolvedName        string
 	Type                string
 	Reason              string
 	Message             string
-	FirstSeen           int64
-	LastSeen            int64
+	FirstSeenAt         int64
+	LastSeenAt          int64
 	Count               int
 	ReportingController string
 	ReportingInstance   string
@@ -79,7 +79,7 @@ func extractEvent(u *unstructured.Unstructured, fingerprinter *Fingerprinter) (e
 	}
 	row.InvolvedUID, _, _ = unstructured.NestedString(u.Object, group, "uid")
 	row.InvolvedKind, _, _ = unstructured.NestedString(u.Object, group, "kind")
-	row.InvolvedNS, _, _ = unstructured.NestedString(u.Object, group, "namespace")
+	row.InvolvedNamespace, _, _ = unstructured.NestedString(u.Object, group, "namespace")
 	row.InvolvedName, _, _ = unstructured.NestedString(u.Object, group, "name")
 
 	row.Type, _, _ = unstructured.NestedString(u.Object, "type")
@@ -118,15 +118,15 @@ func extractEvent(u *unstructured.Unstructured, fingerprinter *Fingerprinter) (e
 	}
 	row.Count = int(count)
 
-	row.FirstSeen = firstParsedTime(u, []string{"firstTimestamp"})
-	row.LastSeen = firstParsedTime(u,
+	row.FirstSeenAt = firstParsedTime(u, []string{"firstTimestamp"})
+	row.LastSeenAt = firstParsedTime(u,
 		[]string{"lastTimestamp"},
 		[]string{"series", "lastObservedTime"},
 		[]string{"deprecatedLastTimestamp"},
 		[]string{"eventTime"},
 	)
-	if row.FirstSeen == 0 {
-		row.FirstSeen = row.LastSeen
+	if row.FirstSeenAt == 0 {
+		row.FirstSeenAt = row.LastSeenAt
 	}
 	return row, nil
 }
@@ -145,7 +145,7 @@ func firstString(u *unstructured.Unstructured, paths ...[]string) string {
 // firstParsedTime returns the first of the given fields that is present AND parses, as
 // epoch millis (0 if none). Advancing past an unparseable — not merely absent — value is
 // load-bearing: a malformed series.lastObservedTime would otherwise store a NULL
-// last_seen and sort the cluster's newest event below every timestamped row.
+// last_seen_at and sort the cluster's newest event below every timestamped row.
 func firstParsedTime(u *unstructured.Unstructured, paths ...[]string) int64 {
 	for _, path := range paths {
 		s, _, _ := unstructured.NestedString(u.Object, path...)
@@ -175,9 +175,9 @@ func insertEventRow(ctx context.Context, st stmts, row eventRow, stamp writeStam
 	}
 	_, err = st.Exec(ctx, stmtUpsertEvent,
 		row.UID, nullIfEmpty(row.InvolvedUID), nullIfEmpty(row.InvolvedKind),
-		nullIfEmpty(row.InvolvedNS), nullIfEmpty(row.InvolvedName),
+		nullIfEmpty(row.InvolvedNamespace), nullIfEmpty(row.InvolvedName),
 		nullIfEmpty(row.Type), nullIfEmpty(row.Reason), nullIfEmpty(row.Message),
-		nullableInt64(row.FirstSeen), nullableInt64(row.LastSeen), row.Count, rawJSON, stamp.at,
+		nullableInt64(row.FirstSeenAt), nullableInt64(row.LastSeenAt), row.Count, rawJSON, stamp.at,
 		row.ResourceVersion, stamp.seq,
 		nullIfEmpty(row.Name), nullIfEmpty(row.ReportingController), nullIfEmpty(row.ReportingInstance),
 	)

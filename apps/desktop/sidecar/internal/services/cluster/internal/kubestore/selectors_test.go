@@ -85,19 +85,19 @@ func TestSelectorTermsReadEachForm(t *testing.T) {
 	}{
 		{name: "a Service's map", kind: [2]string{"v1", "Service"},
 			u:     map[string]any{"spec": map[string]any{"selector": map[string]any{"tier": "front", "app": "web"}}},
-			terms: []selectorTerm{{Key: "app", Op: "In", Vals: []string{"web"}}, {Key: "tier", Op: "In", Vals: []string{"front"}}}},
+			terms: []selectorTerm{{Key: "app", Operator: "In", ValueList: []string{"web"}}, {Key: "tier", Operator: "In", ValueList: []string{"front"}}}},
 		{name: "matchLabels", kind: [2]string{"apps/v1", "Deployment"},
 			u:     deployment(map[string]any{"matchLabels": map[string]any{"app": "web"}}),
-			terms: []selectorTerm{{Key: "app", Op: "In", Vals: []string{"web"}}}},
+			terms: []selectorTerm{{Key: "app", Operator: "In", ValueList: []string{"web"}}}},
 		{name: "matchExpressions", kind: [2]string{"apps/v1", "Deployment"},
 			u: deployment(map[string]any{"matchExpressions": []any{
 				expr("a", "In", "x", "y"), expr("b", "NotIn", "z"), expr("c", "Exists"), expr("d", "DoesNotExist"),
 			}}),
 			terms: []selectorTerm{
-				{Key: "a", Op: "In", Vals: []string{"x", "y"}},
-				{Key: "b", Op: "NotIn", Vals: []string{"z"}},
-				{Key: "c", Op: "Exists", Vals: []string{}},
-				{Key: "d", Op: "DoesNotExist", Vals: []string{}},
+				{Key: "a", Operator: "In", ValueList: []string{"x", "y"}},
+				{Key: "b", Operator: "NotIn", ValueList: []string{"z"}},
+				{Key: "c", Operator: "Exists", ValueList: []string{}},
+				{Key: "d", Operator: "DoesNotExist", ValueList: []string{}},
 			}},
 		{name: "an empty selector", kind: [2]string{"apps/v1", "Deployment"}, u: deployment(map[string]any{})},
 		{name: "a PodDisruptionBudget with no selector", kind: [2]string{"policy/v1", "PodDisruptionBudget"},
@@ -110,7 +110,7 @@ func TestSelectorTermsReadEachForm(t *testing.T) {
 			u: deployment(map[string]any{"matchLabels": "app=web"}), absent: true},
 		{name: "a Service's map apimachinery would refuse", kind: [2]string{"v1", "Service"},
 			u:     map[string]any{"spec": map[string]any{"selector": map[string]any{"app": "bad value!"}}},
-			terms: []selectorTerm{{Key: "app", Op: "In", Vals: []string{"bad value!"}}}},
+			terms: []selectorTerm{{Key: "app", Operator: "In", ValueList: []string{"bad value!"}}}},
 	} {
 		sel, ok := selectorOf(bodyOf(tc.kind[0], tc.kind[1], tc.u))
 		assert.Equal(t, !tc.absent, ok, tc.name)
@@ -129,7 +129,7 @@ func service(uid, rv string, selector map[string]any) *unstructured.Unstructured
 	})
 }
 
-// selectorTerms are an object's selector as namespace:key op vals, one per term in term order,
+// selectorTerms are an object's selector as namespace:key operator value_list, one per term in term order,
 // or nil when it has no selectors row.
 func selectorTerms(t *testing.T, s *Store, uid string) []string {
 	t.Helper()
@@ -137,7 +137,7 @@ func selectorTerms(t *testing.T, s *Store, uid string) []string {
 		return nil
 	}
 	rows, err := db(t, s).QueryContext(context.Background(), `
-		SELECT s.namespace || ':' || t.key || ' ' || t.op || ' ' || t.vals
+		SELECT s.namespace || ':' || t.key || ' ' || t.operator || ' ' || t.value_list
 		FROM selectors s JOIN selector_terms t ON t.object_uid = s.object_uid
 		WHERE s.object_uid = ? ORDER BY t.term`, uid)
 	require.NoError(t, err)

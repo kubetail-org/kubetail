@@ -42,9 +42,9 @@ func TestStatusPodCountsItsContainers(t *testing.T) {
 
 	got := statusOf(u)
 
-	assert.Equal(t, int64(1), got.Ready.Int64)
-	assert.Equal(t, int64(2), got.Total.Int64)
-	assert.Equal(t, int64(7), got.Restart.Int64)
+	assert.Equal(t, int64(1), got.ReadyCount.Int64)
+	assert.Equal(t, int64(2), got.TotalCount.Int64)
+	assert.Equal(t, int64(7), got.RestartCount.Int64)
 	assert.Equal(t, "node-a", got.NodeName)
 }
 
@@ -89,8 +89,8 @@ func TestStatusDeploymentCountsAgainstTheDesiredReplicas(t *testing.T) {
 
 	got := statusOf(u)
 
-	assert.Equal(t, int64(1), got.Ready.Int64)
-	assert.Equal(t, int64(3), got.Total.Int64)
+	assert.Equal(t, int64(1), got.ReadyCount.Int64)
+	assert.Equal(t, int64(3), got.TotalCount.Int64)
 }
 
 // An omitted spec.replicas is 1, the API's own default — not 0, which would read as
@@ -103,7 +103,7 @@ func TestStatusReplicaControllerDefaultsToOneReplica(t *testing.T) {
 		"status": map[string]any{"readyReplicas": int64(1)},
 	})
 
-	assert.Equal(t, int64(1), statusOf(u).Total.Int64)
+	assert.Equal(t, int64(1), statusOf(u).TotalCount.Int64)
 }
 
 // Readers key on api GROUP and Kind, never Kind alone: a CRD named Pod in its own group is
@@ -118,7 +118,7 @@ func TestStatusReadersKeyOnTheGroupToo(t *testing.T) {
 
 	got := statusOf(u)
 
-	assert.False(t, got.Total.Valid)
+	assert.False(t, got.TotalCount.Valid)
 	assert.Equal(t, "Running", got.Phase)
 }
 
@@ -137,9 +137,9 @@ func TestStatusPodSumsTheRestartsOfItsInitContainers(t *testing.T) {
 
 	got := statusOf(u)
 
-	assert.Equal(t, int64(1), got.Ready.Int64)
-	assert.Equal(t, int64(1), got.Total.Int64)
-	assert.Equal(t, int64(3), got.Restart.Int64)
+	assert.Equal(t, int64(1), got.ReadyCount.Int64)
+	assert.Equal(t, int64(1), got.TotalCount.Int64)
+	assert.Equal(t, int64(3), got.RestartCount.Int64)
 }
 
 // A server that sends something other than an object in the list must not take the
@@ -157,9 +157,9 @@ func TestStatusPodSkipsAContainerEntryThatIsNotAnObject(t *testing.T) {
 
 	got := statusOf(u)
 
-	assert.Equal(t, int64(1), got.Ready.Int64)
+	assert.Equal(t, int64(1), got.ReadyCount.Int64)
 	// The bad entry is still one of the containers the server reported.
-	assert.Equal(t, int64(2), got.Total.Int64)
+	assert.Equal(t, int64(2), got.TotalCount.Int64)
 }
 
 // A DaemonSet counts against what the scheduler wants, not a replica count it has none of.
@@ -173,8 +173,8 @@ func TestStatusDaemonSetCountsAgainstTheDesiredNodes(t *testing.T) {
 
 	got := statusOf(u)
 
-	assert.Equal(t, int64(1), got.Ready.Int64)
-	assert.Equal(t, int64(3), got.Total.Int64)
+	assert.Equal(t, int64(1), got.ReadyCount.Int64)
+	assert.Equal(t, int64(3), got.TotalCount.Int64)
 }
 
 // A Node counts 1 of 1 when Ready is True, so one "not ready" query spans nodes and the
@@ -194,9 +194,9 @@ func TestStatusNodeCountsAReadyNode(t *testing.T) {
 	}
 
 	ready := statusOf(node("True"))
-	assert.Equal(t, int64(1), ready.Ready.Int64)
-	assert.Equal(t, int64(1), ready.Total.Int64)
-	assert.Equal(t, int64(0), statusOf(node("False")).Ready.Int64)
+	assert.Equal(t, int64(1), ready.ReadyCount.Int64)
+	assert.Equal(t, int64(1), ready.TotalCount.Int64)
+	assert.Equal(t, int64(0), statusOf(node("False")).ReadyCount.Int64)
 }
 
 // A kind with no reader has no counts: the columns stay NULL rather than storing a zero
@@ -209,8 +209,8 @@ func TestStatusAKindWithNoReaderHasNoCounts(t *testing.T) {
 		"status": map[string]any{"phase": "Terminating"},
 	}))
 
-	assert.False(t, got.Ready.Valid)
-	assert.False(t, got.Total.Valid)
+	assert.False(t, got.ReadyCount.Valid)
+	assert.False(t, got.TotalCount.Valid)
 }
 
 // A PVC is ready exactly when it is Bound; anything else is a claim nothing is serving.
@@ -224,8 +224,8 @@ func TestStatusPVCIsReadyOnlyWhenBound(t *testing.T) {
 		})
 	}
 
-	assert.Equal(t, int64(1), statusOf(claim("Bound")).Ready.Int64)
-	assert.Equal(t, int64(0), statusOf(claim("Pending")).Ready.Int64)
+	assert.Equal(t, int64(1), statusOf(claim("Bound")).ReadyCount.Int64)
+	assert.Equal(t, int64(0), statusOf(claim("Pending")).ReadyCount.Int64)
 }
 
 // A Job is ready once its Complete condition is True; a failed or running one is not.
@@ -237,9 +237,9 @@ func TestStatusJobIsReadyOnceComplete(t *testing.T) {
 			"status": map[string]any{"conditions": conditions}})
 	}
 
-	assert.Equal(t, int64(1), statusOf(job(map[string]any{"type": "Complete", "status": "True"})).Ready.Int64)
-	assert.Equal(t, int64(0), statusOf(job(map[string]any{"type": "Failed", "status": "True"})).Ready.Int64)
-	assert.Equal(t, int64(0), statusOf(job(map[string]any{"type": "Complete", "status": "False"})).Ready.Int64)
+	assert.Equal(t, int64(1), statusOf(job(map[string]any{"type": "Complete", "status": "True"})).ReadyCount.Int64)
+	assert.Equal(t, int64(0), statusOf(job(map[string]any{"type": "Failed", "status": "True"})).ReadyCount.Int64)
+	assert.Equal(t, int64(0), statusOf(job(map[string]any{"type": "Complete", "status": "False"})).ReadyCount.Int64)
 }
 
 // statusOf is u's reading over its own conditions, as projectObject reads it.

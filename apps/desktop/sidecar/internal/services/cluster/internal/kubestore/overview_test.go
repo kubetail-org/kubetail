@@ -299,7 +299,7 @@ func TestGetOverviewByNamespaceReportsAReadItCannotMake(t *testing.T) {
 		"the namespaces":    {"namespaces", func(t *testing.T, s *Store) { dropTable(t, s, "owner_refs") }},
 		"the warning count": {"warnings", func(t *testing.T, s *Store) { dropTable(t, s, "events") }},
 		"the warnings": {"warnings", func(t *testing.T, s *Store) {
-			swapTable(t, s, "events", `SELECT 1 AS last_seen, 'Warning' AS type, '' AS involved_ns`)
+			swapTable(t, s, "events", `SELECT 1 AS last_seen_at, 'Warning' AS type, '' AS involved_namespace`)
 		}},
 	}
 	for name, tt := range breaks {
@@ -418,8 +418,8 @@ func TestTheOverviewCountsTheWarningsOfTheLastHour(t *testing.T) {
 	}
 	assert.Equal(t, []string{"future", "elsewhere", "b"}, uids, "newest first, then by uid descending")
 	assert.Equal(t, OverviewWarning{
-		UID: "future", Reason: "BackOff", InvolvedKind: "Pod", InvolvedNS: "shop", InvolvedName: "web",
-		LastSeen: overviewNow.Add(time.Minute).UnixMilli(),
+		UID: "future", Reason: "BackOff", InvolvedKind: "Pod", InvolvedNamespace: "shop", InvolvedName: "web",
+		LastSeenAt: overviewNow.Add(time.Minute).UnixMilli(),
 	}, o.Warnings[0])
 
 	shop := overviewOf(t, s, "shop")
@@ -484,10 +484,10 @@ func TestTheOverviewIsServedByIndexes(t *testing.T) {
 		{"problem pods in a namespace", stmtOverviewProblemPodsIn, []any{"shop", overviewRowLimit}, "objects_kind_verdict (api_version=? AND kind=? AND status_verdict=? AND namespace=?)", false},
 		{"namespaces", stmtOverviewNamespaces, nil, "COVERING INDEX objects_kind_ns_name", false},
 		{"one namespace", stmtOverviewNamespacesIn, []any{"shop"}, "objects_kind_ns_name (api_version=? AND kind=? AND namespace=? AND name=?)", false},
-		{"warning count", stmtOverviewWarningCount, []any{0}, "COVERING INDEX events_warning (last_seen>?)", false},
-		{"warning count in a namespace", stmtOverviewWarningCountIn, []any{0, "shop"}, "COVERING INDEX events_warning_ns (involved_ns=? AND last_seen>?)", false},
-		{"warnings", stmtOverviewWarnings, []any{0, "", overviewRowLimit}, "events_warning (last_seen>?)", true},
-		{"warnings in a namespace", stmtOverviewWarningsIn, []any{0, "shop", overviewRowLimit}, "events_warning_ns (involved_ns=? AND last_seen>?)", true},
+		{"warning count", stmtOverviewWarningCount, []any{0}, "COVERING INDEX events_warning (last_seen_at>?)", false},
+		{"warning count in a namespace", stmtOverviewWarningCountIn, []any{0, "shop"}, "COVERING INDEX events_warning_ns (involved_namespace=? AND last_seen_at>?)", false},
+		{"warnings", stmtOverviewWarnings, []any{0, "", overviewRowLimit}, "events_warning (last_seen_at>?)", true},
+		{"warnings in a namespace", stmtOverviewWarningsIn, []any{0, "shop", overviewRowLimit}, "events_warning_ns (involved_namespace=? AND last_seen_at>?)", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

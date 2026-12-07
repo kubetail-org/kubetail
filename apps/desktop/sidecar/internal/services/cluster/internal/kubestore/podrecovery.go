@@ -91,9 +91,9 @@ type storedContainer struct {
 	init, position int64
 	// retryFirstSeenAt is the row's retry_first_seen_at, 0 for none.
 	retryFirstSeenAt int64
-	// restarts is the row's restarts, and containerID its container_id, "" for none.
-	restarts    int64
-	containerID string
+	// restartCount is the row's restart_count, and containerID its container_id, "" for none.
+	restartCount int64
+	containerID  string
 	// statusExpiresAt is the row's status_expires_at, 0 for none.
 	statusExpiresAt int64
 }
@@ -120,7 +120,7 @@ func (c podContainer) resolve(now int64, stored storedContainer, found bool) pod
 	if !c.retrying {
 		return c
 	}
-	sameRun := found && stored.restarts == c.restarts &&
+	sameRun := found && stored.restartCount == c.restartCount &&
 		(stored.containerID == "" || c.containerID == "" || stored.containerID == c.containerID)
 	c.retryFirstSeenAt = now
 	if sameRun && stored.retryFirstSeenAt > 0 {
@@ -210,7 +210,7 @@ func storedContainersOf(ctx context.Context, st stmts, uid string) (map[string]s
 	for rows.Next() {
 		var name string
 		var s storedContainer
-		if err := rows.Scan(&name, &s.init, &s.position, &s.statusLabel, &s.statusVerdict, &s.restarts, &s.containerID, &s.statusExpiresAt,
+		if err := rows.Scan(&name, &s.init, &s.position, &s.statusLabel, &s.statusVerdict, &s.restartCount, &s.containerID, &s.statusExpiresAt,
 			&s.retryFirstSeenAt); err != nil { // coverage:ignore name is NOT NULL and the rest are selected non-NULL
 			rows.Close()
 			return nil, err

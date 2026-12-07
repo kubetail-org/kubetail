@@ -1145,7 +1145,7 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 			PRIMARY KEY(child_uid, owner_uid));
 		CREATE TABLE labels(object_uid TEXT, key TEXT, value TEXT, PRIMARY KEY(object_uid, key));
 		CREATE TABLE containers(pod_uid TEXT, init INT, position INT, name TEXT, sidecar INT,
-			image TEXT, running_image TEXT, image_id TEXT, container_id TEXT, ready INT, restarts INT, state TEXT,
+			image TEXT, running_image TEXT, image_id TEXT, container_id TEXT, ready INT, restart_count INT, state TEXT,
 			reason TEXT, exit_code INT, last_reason TEXT, last_exit_code INT,
 			last_container_id TEXT, cpu_request REAL,
 			cpu_limit REAL, memory_request REAL, memory_limit REAL, status_label TEXT, status_verdict TEXT,
@@ -1153,14 +1153,14 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 		CREATE TABLE refs(object_uid TEXT, path TEXT, to_group TEXT, to_kind TEXT, to_namespace TEXT,
 			to_name TEXT, key TEXT, optional INT, PRIMARY KEY(object_uid, path));
 		CREATE TABLE selectors(object_uid TEXT PRIMARY KEY, namespace TEXT);
-		CREATE TABLE selector_terms(object_uid TEXT, term INT, key TEXT, op TEXT, vals TEXT,
+		CREATE TABLE selector_terms(object_uid TEXT, term INT, key TEXT, operator TEXT, value_list TEXT,
 			PRIMARY KEY(object_uid, term));
 		CREATE TABLE conditions(object_uid TEXT, type TEXT, status TEXT, reason TEXT, transitioned_at INT,
 			PRIMARY KEY(object_uid, type));
 		CREATE TABLE condition_history(object_uid TEXT, type TEXT, seq INT, at INT, status TEXT,
 			reason TEXT, removed INT, resource_version TEXT);
 		CREATE TABLE container_status_history(pod_uid TEXT, name TEXT, seq INT, at INT,
-			state TEXT, reason TEXT, exit_code INT, ready INT, restarts INT, last_reason TEXT,
+			state TEXT, reason TEXT, exit_code INT, ready INT, restart_count INT, last_reason TEXT,
 			last_exit_code INT, last_started_at INT, last_finished_at INT, running_image TEXT, image_id TEXT,
 			container_id TEXT, resource_version TEXT);
 		CREATE TABLE phase_history(object_uid TEXT, seq INT, at INT, phase TEXT, resource_version TEXT);
@@ -1173,12 +1173,12 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 			namespace TEXT, name TEXT, owner_uid TEXT, node_name TEXT, created_at INT, seq INT,
 			at INT, relisted INT, confirmed_at INT, resource_version TEXT, raw_json BLOB);
 		CREATE TABLE deleted_events(uid TEXT PRIMARY KEY, name TEXT, involved_uid TEXT,
-			involved_kind TEXT, involved_ns TEXT, involved_name TEXT, type TEXT, reason TEXT,
-			message TEXT, first_seen INT, last_seen INT, count INT, reporting_controller TEXT,
+			involved_kind TEXT, involved_namespace TEXT, involved_name TEXT, type TEXT, reason TEXT,
+			message TEXT, first_seen_at INT, last_seen_at INT, count INT, reporting_controller TEXT,
 			reporting_instance TEXT, seq INT, at INT);
 		CREATE TABLE events(uid TEXT PRIMARY KEY, involved_uid TEXT, involved_kind TEXT,
-			involved_ns TEXT, involved_name TEXT, type TEXT, reason TEXT, message TEXT,
-			first_seen INT, last_seen INT, count INT, raw_json BLOB, updated_at INT,
+			involved_namespace TEXT, involved_name TEXT, type TEXT, reason TEXT, message TEXT,
+			first_seen_at INT, last_seen_at INT, count INT, raw_json BLOB, updated_at INT,
 			resource_version TEXT, write_seq INT, name TEXT, reporting_controller TEXT,
 			reporting_instance TEXT);
 		CREATE TABLE kind_catalog(api_version TEXT, kind TEXT, resource TEXT, scope TEXT,

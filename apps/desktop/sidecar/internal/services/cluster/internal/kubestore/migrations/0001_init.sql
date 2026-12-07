@@ -75,16 +75,16 @@ CREATE TABLE kind_cookies (
 --
 -- phase is status.phase as the object has it, for every kind. The others, per kind:
 --
---   Pod         ready/total: ready vs total containers
+--   Pod         ready_count/total_count: ready vs total containers
 --               restart_count: sum across containers, init containers included
 --               node_name: spec.nodeName
---   Deployment  ready/total: readyReplicas / spec.replicas
+--   Deployment  ready_count/total_count: readyReplicas / spec.replicas
 --   StatefulSet same as Deployment
 --   ReplicaSet  same as Deployment
---   DaemonSet   ready/total: numberReady / desiredNumberScheduled
---   Node        ready: 1 if Ready=True else 0, of 1
---   PVC         ready: 1 if Bound else 0, of 1
---   Job         ready: 1 if Complete=True else 0, of 1
+--   DaemonSet   ready_count/total_count: numberReady / desiredNumberScheduled
+--   Node        ready_count: 1 if Ready=True else 0, of 1
+--   PVC         ready_count: 1 if Bound else 0, of 1
+--   Job         ready_count: 1 if Complete=True else 0, of 1
 --
 -- status_verdict, status_label, status_first_seen_at and status_cluster_at are a write-time
 -- reading of an object's status, which the dashboard draws (objectstatus.go): what the status
@@ -220,7 +220,7 @@ CREATE TABLE containers (
     image_id          TEXT,
     container_id      TEXT,
     ready             INTEGER,
-    restarts          INTEGER,
+    restart_count     INTEGER,
     state             TEXT,
     reason            TEXT,
     exit_code         INTEGER,
@@ -261,7 +261,7 @@ CREATE INDEX refs_to ON refs(to_group, to_kind, to_namespace, to_name);
 -- selectors and selector_terms: the Pod selector an object carries — a Service's, a
 -- workload's, a PodDisruptionBudget's, a NetworkPolicy's — as apimachinery reads it, written
 -- with the object by selectors.go. A selector is its namespace and every requirement a Pod
--- must meet, one term each: op is In, NotIn, Exists or DoesNotExist, and vals a JSON array.
+-- must meet, one term each: operator is In, NotIn, Exists or DoesNotExist, and value_list a JSON array.
 -- A selector with no terms matches every Pod in its namespace; one that selects nothing has
 -- no row.
 --
@@ -277,8 +277,8 @@ CREATE TABLE selector_terms (
     object_uid TEXT NOT NULL,
     term       INTEGER NOT NULL,
     key        TEXT NOT NULL,
-    op         TEXT NOT NULL,
-    vals       TEXT NOT NULL,
+    operator   TEXT NOT NULL,
+    value_list TEXT NOT NULL,
     PRIMARY KEY (object_uid, term)
 ) STRICT, WITHOUT ROWID;
 
@@ -299,8 +299,8 @@ CREATE TABLE conditions (
     PRIMARY KEY (object_uid, type)
 ) STRICT, WITHOUT ROWID;
 
--- events: apart from objects because an event has its own columns (first_seen,
--- last_seen, count) and its own access pattern — filtered by involved_uid and time
+-- events: apart from objects because an event has its own columns (first_seen_at,
+-- last_seen_at, count) and its own access pattern — filtered by involved_uid and time
 -- range, at high volume. Core v1 and events.k8s.io/v1 events land in this one row
 -- shape, so the row carries no api_version of its own.
 --
@@ -315,33 +315,33 @@ CREATE TABLE events (
     name                 TEXT,
     involved_uid         TEXT,
     involved_kind        TEXT,
-    involved_ns          TEXT,
+    involved_namespace   TEXT,
     involved_name        TEXT,
     type                 TEXT,
     reason               TEXT,
     message              TEXT,
-    first_seen           INTEGER,
-    last_seen            INTEGER,
+    first_seen_at        INTEGER,
+    last_seen_at         INTEGER,
     count                INTEGER,
     reporting_controller TEXT,
     reporting_instance   TEXT,
     raw_json             BLOB NOT NULL,
     updated_at           INTEGER NOT NULL
 ) STRICT;
-CREATE INDEX events_involved        ON events(involved_uid, last_seen DESC);
-CREATE INDEX events_kind_ns_name    ON events(involved_kind, involved_ns, involved_name, last_seen DESC);
+CREATE INDEX events_involved           ON events(involved_uid, last_seen_at DESC);
+CREATE INDEX events_kind_ns_name       ON events(involved_kind, involved_namespace, involved_name, last_seen_at DESC);
 -- The events snapshot's whole order, tiebreak included and in the same direction:
--- the read is unbounded by design, and an index that stops at last_seen leaves the
+-- the read is unbounded by design, and an index that stops at last_seen_at leaves the
 -- uid term to a temp b-tree — a full sort of the table on every snapshot.
-CREATE INDEX events_last_seen       ON events(last_seen DESC, uid DESC);
-CREATE INDEX events_seq             ON events(write_seq);
+CREATE INDEX events_last_seen_at       ON events(last_seen_at DESC, uid DESC);
+CREATE INDEX events_seq                ON events(write_seq);
 -- The namespace scope counts the events about a namespace's objects off this index
--- alone. events_kind_ns_name holds involved_ns too, but behind involved_kind.
-CREATE INDEX events_involved_ns     ON events(involved_ns);
+-- alone. events_kind_ns_name holds involved_namespace too, but behind involved_kind.
+CREATE INDEX events_involved_namespace ON events(involved_namespace);
 -- The dashboard overview's warnings, in every namespace and in one: the count within the
 -- hour off the index alone, and the newest few in the snapshot's order.
-CREATE INDEX events_warning         ON events(last_seen DESC, uid DESC) WHERE type = 'Warning';
-CREATE INDEX events_warning_ns      ON events(involved_ns, last_seen DESC, uid DESC) WHERE type = 'Warning';
+CREATE INDEX events_warning            ON events(last_seen_at DESC, uid DESC) WHERE type = 'Warning';
+CREATE INDEX events_warning_ns         ON events(involved_namespace, last_seen_at DESC, uid DESC) WHERE type = 'Warning';
 
 -- deleted_events: one row per event a watch delete or a relist's prune took from events, for
 -- whatever reason. seq is the delete's write position; at is when the cache saw the event go.
@@ -350,22 +350,22 @@ CREATE TABLE deleted_events (
     name                 TEXT,
     involved_uid         TEXT,
     involved_kind        TEXT,
-    involved_ns          TEXT,
+    involved_namespace   TEXT,
     involved_name        TEXT,
     type                 TEXT,
     reason               TEXT,
     message              TEXT,
-    first_seen           INTEGER,
-    last_seen            INTEGER,
+    first_seen_at        INTEGER,
+    last_seen_at         INTEGER,
     count                INTEGER,
     reporting_controller TEXT,
     reporting_instance   TEXT,
     seq                  INTEGER NOT NULL,
     at                   INTEGER NOT NULL
 ) STRICT;
-CREATE INDEX deleted_events_involved     ON deleted_events(involved_uid, last_seen DESC);
-CREATE INDEX deleted_events_kind_ns_name ON deleted_events(involved_kind, involved_ns, involved_name, last_seen DESC);
-CREATE INDEX deleted_events_last_seen    ON deleted_events(last_seen DESC);
+CREATE INDEX deleted_events_involved     ON deleted_events(involved_uid, last_seen_at DESC);
+CREATE INDEX deleted_events_kind_ns_name ON deleted_events(involved_kind, involved_namespace, involved_name, last_seen_at DESC);
+CREATE INDEX deleted_events_last_seen_at ON deleted_events(last_seen_at DESC);
 CREATE INDEX deleted_events_at           ON deleted_events(at);
 -- Warning events and the rest, each in (seq, uid) order. The planner counts only an equality in
 -- an index's WHERE as covered, so the other index holds type itself, after uid so as not to
@@ -435,7 +435,7 @@ CREATE TABLE container_status_history (
     reason           TEXT,
     exit_code        INTEGER,
     ready            INTEGER,
-    restarts         INTEGER,
+    restart_count    INTEGER,
     last_reason      TEXT,
     last_exit_code   INTEGER,
     last_started_at  INTEGER,

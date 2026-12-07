@@ -19,9 +19,9 @@ SELECT o.uid,
        o.generation,
        o.resource_version,
        o.phase,
-       o.ready_count AS ready,
-       o.total_count AS total,
-       o.restart_count AS restarts,
+       o.ready_count,
+       o.total_count,
+       o.restart_count,
        o.node_name,
        o.owner_uid,
        o.status_label,
@@ -102,7 +102,7 @@ SELECT object_uid, key, value FROM main.labels;
 
 CREATE TEMP VIEW containers AS
 SELECT pod_uid, name, init, position, sidecar, image, running_image, image_id, container_id, ready,
-       restarts, state, reason, exit_code, last_reason, last_exit_code, last_container_id,
+       restart_count, state, reason, exit_code, last_reason, last_exit_code, last_container_id,
        cpu_request, cpu_limit, memory_request, memory_limit, status_label, status_verdict, status_expires_at
 FROM main.containers;
 
@@ -118,11 +118,11 @@ WHERE EXISTS (SELECT 1 FROM main.objects o WHERE o.uid = s.object_uid)
   AND NOT EXISTS (
   SELECT 1 FROM main.selector_terms t
   WHERE t.object_uid = s.object_uid
-    AND CASE t.op
+    AND CASE t.operator
       WHEN 'In'           THEN NOT EXISTS (SELECT 1 FROM main.labels l WHERE l.object_uid = p.uid AND l.key = t.key
-                                             AND l.value IN (SELECT value FROM json_each(t.vals)))
+                                             AND l.value IN (SELECT value FROM json_each(t.value_list)))
       WHEN 'NotIn'        THEN EXISTS (SELECT 1 FROM main.labels l WHERE l.object_uid = p.uid AND l.key = t.key
-                                         AND l.value IN (SELECT value FROM json_each(t.vals)))
+                                         AND l.value IN (SELECT value FROM json_each(t.value_list)))
       WHEN 'Exists'       THEN NOT EXISTS (SELECT 1 FROM main.labels l WHERE l.object_uid = p.uid AND l.key = t.key)
       WHEN 'DoesNotExist' THEN EXISTS (SELECT 1 FROM main.labels l WHERE l.object_uid = p.uid AND l.key = t.key)
     END);
@@ -237,8 +237,8 @@ WHERE p.api_version = 'v1' AND p.kind = 'Pod'
                 FROM main.deleted_objects WHERE uid = n.uid), p.created_at) >= p.created_at;
 
 -- The events in the cache, then those that left it. A deleted event keeps no body. A filter
--- reaches each table's own index. ORDER BY last_seen merges the two tables' last_seen indexes
--- only when the query selects last_seen and each column has one affinity in both arms: hence the
+-- reaches each table's own index. ORDER BY last_seen_at merges the two tables' last_seen_at indexes
+-- only when the query selects last_seen_at and each column has one affinity in both arms: hence the
 -- CAST. An order no index holds, or a join from every row of another table, reads both tables
 -- whole. body is looked up by uid outside the union. A query that selects it can still inflate
 -- rows its LIMIT drops, so the prompt reads bodies by uid once the rows are picked.
@@ -248,13 +248,13 @@ SELECT u.*,
 FROM (SELECT e.uid,
              e.involved_uid,
              e.involved_kind,
-             e.involved_ns AS involved_namespace,
+             e.involved_namespace,
              e.involved_name,
              e.type,
              e.reason,
              e.message,
-             e.first_seen,
-             e.last_seen,
+             e.first_seen_at,
+             e.last_seen_at,
              e.count,
              e.reporting_controller,
              e.reporting_instance,
@@ -264,13 +264,13 @@ FROM (SELECT e.uid,
       SELECT d.uid,
              d.involved_uid,
              d.involved_kind,
-             d.involved_ns,
+             d.involved_namespace,
              d.involved_name,
              d.type,
              d.reason,
              d.message,
-             d.first_seen,
-             d.last_seen,
+             d.first_seen_at,
+             d.last_seen_at,
              d.count,
              d.reporting_controller,
              d.reporting_instance,
@@ -287,7 +287,7 @@ CREATE TEMP VIEW condition_history AS
 SELECT object_uid, type, seq, at, status, reason, removed, resource_version FROM main.condition_history;
 
 CREATE TEMP VIEW container_status_history AS
-SELECT pod_uid, name, seq, at, state, reason, exit_code, ready, restarts, last_reason,
+SELECT pod_uid, name, seq, at, state, reason, exit_code, ready, restart_count, last_reason,
        last_exit_code, last_started_at, last_finished_at, running_image, image_id, container_id,
        resource_version
 FROM main.container_status_history;

@@ -47,12 +47,12 @@ func TestExtractEventReadsTheCoreSpelling(t *testing.T) {
 	assert.Equal(t, "api-0.1879c2a4f3e1b2d0", row.Name)
 	assert.Equal(t, "pod-1", row.InvolvedUID)
 	assert.Equal(t, "Pod", row.InvolvedKind)
-	assert.Equal(t, "prod", row.InvolvedNS)
+	assert.Equal(t, "prod", row.InvolvedNamespace)
 	assert.Equal(t, "api-0", row.InvolvedName)
 	assert.Equal(t, "Warning", row.Type)
 	assert.Equal(t, "restarting", row.Message)
 	assert.Equal(t, 3, row.Count)
-	assert.Equal(t, time.Date(2026, 8, 1, 0, 5, 0, 0, time.UTC).UnixMilli(), row.LastSeen)
+	assert.Equal(t, time.Date(2026, 8, 1, 0, 5, 0, 0, time.UTC).UnixMilli(), row.LastSeenAt)
 }
 
 // The events.k8s.io spelling of the same data: `regarding`, `note`, `series.count`.
@@ -73,7 +73,7 @@ func TestExtractEventReadsTheNewSpelling(t *testing.T) {
 	assert.Equal(t, "pod-2", row.InvolvedUID)
 	assert.Equal(t, "pulled image", row.Message)
 	assert.Equal(t, 5, row.Count)
-	assert.Equal(t, time.Date(2026, 8, 1, 0, 9, 0, 0, time.UTC).UnixMilli(), row.LastSeen)
+	assert.Equal(t, time.Date(2026, 8, 1, 0, 9, 0, 0, time.UTC).UnixMilli(), row.LastSeenAt)
 }
 
 // Which field group is present decides the spelling, never the UID: involvedObject.uid
@@ -128,7 +128,7 @@ func TestExtractEventDefaultsTheCountToOne(t *testing.T) {
 }
 
 // Advancing past an unparseable — not merely absent — time is load-bearing: a
-// malformed series.lastObservedTime would otherwise store a null last_seen and sort
+// malformed series.lastObservedTime would otherwise store a null last_seen_at and sort
 // the cluster's newest event below every timestamped row.
 func TestExtractEventSkipsAnUnparseableTime(t *testing.T) {
 	t.Parallel()
@@ -143,9 +143,9 @@ func TestExtractEventSkipsAnUnparseableTime(t *testing.T) {
 	row, err := extractEvent(u, nil)
 
 	require.NoError(t, err)
-	assert.Equal(t, time.Date(2026, 8, 1, 1, 0, 0, 0, time.UTC).UnixMilli(), row.LastSeen)
-	// first_seen falls back to last_seen rather than reading as 1970.
-	assert.Equal(t, row.LastSeen, row.FirstSeen)
+	assert.Equal(t, time.Date(2026, 8, 1, 1, 0, 0, 0, time.UTC).UnixMilli(), row.LastSeenAt)
+	// first_seen_at falls back to last_seen_at rather than reading as 1970.
+	assert.Equal(t, row.LastSeenAt, row.FirstSeenAt)
 }
 
 func TestExtractEventRefusesAnEventWithNoUID(t *testing.T) {
@@ -245,7 +245,7 @@ func TestAnEventWithNoTimesStoresNull(t *testing.T) {
 	require.NoError(t, s.ApplyChange(ctx, eventsKind, watch.Added, u))
 
 	assert.Equal(t, 1, countRows(t, s,
-		`SELECT COUNT(*) FROM events WHERE first_seen IS NULL AND last_seen IS NULL`))
+		`SELECT COUNT(*) FROM events WHERE first_seen_at IS NULL AND last_seen_at IS NULL`))
 }
 
 // eventSeq is one event's stamp, and 0 when the row is gone.
@@ -390,8 +390,8 @@ func warning(uid string) *unstructured.Unstructured {
 func eventColumnsOf(t *testing.T, s *Store, table, uid string) [][]any {
 	t.Helper()
 	return rowsOf(t, s, `
-		SELECT uid, name, involved_uid, involved_kind, involved_ns, involved_name, type, reason,
-		       message, first_seen, last_seen, count, reporting_controller, reporting_instance
+		SELECT uid, name, involved_uid, involved_kind, involved_namespace, involved_name, type, reason,
+		       message, first_seen_at, last_seen_at, count, reporting_controller, reporting_instance
 		FROM `+table+` WHERE uid = ?`, uid)
 }
 

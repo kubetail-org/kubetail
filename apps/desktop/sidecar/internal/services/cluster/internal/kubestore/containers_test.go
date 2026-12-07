@@ -81,12 +81,12 @@ func TestContainersReadSpecAndStatus(t *testing.T) {
 
 	assert.Equal(t, []containerRow{
 		{Init: 1, Position: 0, Name: "migrate", Image: new("api:1"), ImageID: new("api@sha256:a"), ContainerID: new("containerd://m1"),
-			Ready: new(0), Restarts: new(int64(0)), State: new("terminated"), Reason: new("Completed"), ExitCode: new(int64(0)),
+			Ready: new(0), RestartCount: new(int64(0)), State: new("terminated"), Reason: new("Completed"), ExitCode: new(int64(0)),
 			CPURequest: new(1.0), CPULimit: new(2.0), MemoryRequest: new(float64(1 << 30)), MemoryLimit: new(float64(2 << 30))},
 		{Init: 1, Position: 1, Name: "proxy", Sidecar: 1, Image: new("envoy:1"), ImageID: new("envoy@sha256:b"), ContainerID: new("containerd://p1"),
-			Ready: new(1), Restarts: new(int64(0)), State: new("running")},
+			Ready: new(1), RestartCount: new(int64(0)), State: new("running")},
 		{Init: 0, Position: 0, Name: "api", Image: new("api:1"), ImageID: new("api@sha256:a"),
-			Ready: new(0), Restarts: new(int64(4)), State: new("waiting"), Reason: new("CrashLoopBackOff"),
+			Ready: new(0), RestartCount: new(int64(4)), State: new("waiting"), Reason: new("CrashLoopBackOff"),
 			LastReason: new("OOMKilled"), LastExitCode: new(int64(137)), LastContainerID: new("containerd://a4"),
 			CPURequest: new(0.25), MemoryRequest: new(float64(512 << 20))},
 		{Init: 0, Position: 1, Name: "sidecar", Image: new("log:1")},

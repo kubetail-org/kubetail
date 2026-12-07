@@ -162,7 +162,7 @@ func TestKindCatalogWithHashReportsAnUnwrittenTable(t *testing.T) {
 	assert.Empty(t, rows)
 }
 
-// last_seen has one-second resolution, and a relist re-inserts every row with fresh rowids,
+// last_seen_at has one-second resolution, and a relist re-inserts every row with fresh rowids,
 // so rows tied on a second would reshuffle between two reads if the order were left to rowid.
 // The uid tiebreak is what makes the order total.
 func TestEventsBreaksLastSeenTiesByUID(t *testing.T) {
@@ -459,8 +459,8 @@ func TestEventsWithCursorReportsAReadItCannotMake(t *testing.T) {
 		"the rows": func(t *testing.T, s *Store) { dropTable(t, s, "events") },
 		"a row it cannot scan": func(t *testing.T, s *Store) {
 			swapTable(t, s, "events", `SELECT NULL AS uid, 'Normal' AS type, 'Started' AS reason,
-				'' AS message, 1 AS count, 0 AS first_seen, 0 AS last_seen,
-				'Pod' AS involved_kind, 'prod' AS involved_ns, 'api-0' AS involved_name`)
+				'' AS message, 1 AS count, 0 AS first_seen_at, 0 AS last_seen_at,
+				'Pod' AS involved_kind, 'prod' AS involved_namespace, 'api-0' AS involved_name`)
 		},
 	}
 	for name, brk := range breaks {

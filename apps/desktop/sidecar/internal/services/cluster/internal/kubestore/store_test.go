@@ -1698,8 +1698,8 @@ func TestCommitRelistReportsWhatItCouldNotDo(t *testing.T) {
 		"the events it could not prune": {eventsKind, func(t *testing.T, s *Store) {
 			// A view logs like a table and refuses the delete behind it.
 			swapTable(t, s, "events", `SELECT 1 AS id, 'ev-1' AS uid, NULL AS name, NULL AS involved_uid,
-				NULL AS involved_kind, NULL AS involved_ns, NULL AS involved_name, NULL AS type,
-				NULL AS reason, NULL AS message, NULL AS first_seen, NULL AS last_seen, 1 AS count,
+				NULL AS involved_kind, NULL AS involved_namespace, NULL AS involved_name, NULL AS type,
+				NULL AS reason, NULL AS message, NULL AS first_seen_at, NULL AS last_seen_at, 1 AS count,
 				NULL AS reporting_controller, NULL AS reporting_instance, 0 AS updated_at, 0 AS write_seq`)
 		}},
 		"the commit that failed": {podKind, func(t *testing.T, s *Store) { failCommit(t, s, "UPDATE", "cluster_seq") }},

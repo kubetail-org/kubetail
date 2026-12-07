@@ -31,7 +31,7 @@ import (
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed cache has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "20de2c72ba0efb0c54fbf74c7eb7f32941e36f5388429644a8d125990c418768",
+	"0001_init.sql": "880eafd10a4a1323294572f5decc1c0e72adb0f7f45c8862389daa3f964e6ba9",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {
@@ -44,7 +44,7 @@ func TestEveryTableIsStrict(t *testing.T) {
 	assert.Empty(t, sqlitemigratetest.TablesNotStrict(t, db(t, newTestStore(t))))
 }
 
-// A namespace's events are found through events_involved_ns.
+// A namespace's events are found through events_involved_namespace.
 func TestTheEventsAreIndexedByInvolvedNamespace(t *testing.T) {
 	t.Parallel()
 
@@ -55,16 +55,16 @@ func TestTheEventsAreIndexedByInvolvedNamespace(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(s.Release)
 	_, err = db(t, s).ExecContext(ctx, `
-		INSERT INTO events (uid, resource_version, write_seq, involved_kind, involved_ns, raw_json, updated_at)
+		INSERT INTO events (uid, resource_version, write_seq, involved_kind, involved_namespace, raw_json, updated_at)
 		VALUES ('ev-pod', '1', 1, 'Pod', 'prod', x'', 0), ('ev-node', '2', 2, 'Node', NULL, x'', 0)`)
 	require.NoError(t, err)
 
-	const inProd = `SELECT uid FROM events WHERE involved_ns = 'prod'`
+	const inProd = `SELECT uid FROM events WHERE involved_namespace = 'prod'`
 	var uid string
 	require.NoError(t, db(t, s).QueryRowContext(ctx, inProd).Scan(&uid))
 	assert.Equal(t, "ev-pod", uid)
 	assert.Equal(t, 2, countRows(t, s, `SELECT count(*) FROM events`))
-	assert.Contains(t, queryPlan(t, s, inProd), "events_involved_ns")
+	assert.Contains(t, queryPlan(t, s, inProd), "events_involved_namespace")
 }
 
 // storesRowid reports whether the table keeps SQLite's implicit rowid. pragma_table_list's
@@ -218,7 +218,7 @@ func TestTheEventsOrderIsServedByItsIndex(t *testing.T) {
 
 	plan := queryPlan(t, s, statements[stmtSelectEvents].Text)
 
-	assert.Contains(t, plan, "events_last_seen")
+	assert.Contains(t, plan, "events_last_seen_at")
 	assert.NotContains(t, plan, "TEMP B-TREE")
 }
 
@@ -231,7 +231,7 @@ func TestTheNamespacedKindCountsAreServedByIndexes(t *testing.T) {
 
 	plan := queryPlan(t, s, statements[stmtSelectKindCatalog].Text, "prod")
 
-	assert.Contains(t, plan, "events_involved_ns")
+	assert.Contains(t, plan, "events_involved_namespace")
 	assert.Contains(t, plan, "objects_ns_kind")
 	assert.NotContains(t, plan, "SCAN e")
 	assert.NotContains(t, plan, "SCAN o")

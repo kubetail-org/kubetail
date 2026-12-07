@@ -122,24 +122,24 @@ func TestEveryViewReads(t *testing.T) {
 	s := populated(t)
 	for view, columns := range map[string][]string{
 		"objects": {"uid", "api_version", "api_group", "version", "kind", "resource", "namespace", "name",
-			"created_at", "changed_at", "generation", "resource_version", "phase", "ready", "total",
-			"restarts", "node_name", "owner_uid", "status_label", "status_verdict", "status_first_seen_at", "status_cluster_at", "status_expires_at",
+			"created_at", "changed_at", "generation", "resource_version", "phase", "ready_count", "total_count",
+			"restart_count", "node_name", "owner_uid", "status_label", "status_verdict", "status_first_seen_at", "status_cluster_at", "status_expires_at",
 			"labels", "body"},
 		"labels":      {"object_uid", "key", "value"},
 		"annotations": {"object_uid", "key", "value"},
 		"owners":      {"object_uid", "owner_uid", "controller"},
 		"ancestors":   {"object_uid", "ancestor_uid", "depth"},
 		"events": {"uid", "involved_uid", "involved_kind", "involved_namespace", "involved_name",
-			"type", "reason", "message", "first_seen", "last_seen", "count", "reporting_controller",
+			"type", "reason", "message", "first_seen_at", "last_seen_at", "count", "reporting_controller",
 			"reporting_instance", "deleted_at", "body"},
 		"phase_history":     {"object_uid", "seq", "at", "phase", "resource_version"},
 		"conditions":        {"object_uid", "type", "status", "reason", "transitioned_at"},
 		"condition_history": {"object_uid", "type", "seq", "at", "status", "reason", "removed", "resource_version"},
 		"container_status_history": {"pod_uid", "name", "seq", "at", "state", "reason", "exit_code", "ready",
-			"restarts", "last_reason", "last_exit_code", "last_started_at", "last_finished_at", "running_image", "image_id", "container_id",
+			"restart_count", "last_reason", "last_exit_code", "last_started_at", "last_finished_at", "running_image", "image_id", "container_id",
 			"resource_version"},
 		"kinds": {"api_version", "api_group", "version", "kind", "resource", "scope", "is_crd", "count"},
-		"containers": {"pod_uid", "name", "init", "position", "sidecar", "image", "running_image", "image_id", "container_id", "ready", "restarts",
+		"containers": {"pod_uid", "name", "init", "position", "sidecar", "image", "running_image", "image_id", "container_id", "ready", "restart_count",
 			"state", "reason", "exit_code", "last_reason", "last_exit_code", "last_container_id",
 			"cpu_request", "cpu_limit", "memory_request", "memory_limit", "status_label", "status_verdict", "status_expires_at"},
 		"selects": {"selector_uid", "pod_uid"},
@@ -226,20 +226,20 @@ func TestTheObjectsViewNamesADeletedController(t *testing.T) {
 // (docs/notes/kubequery.md), as the model would send them.
 const (
 	deletedPodsLastStates = `SELECT d.namespace, d.name, d.deleted_at, d.relisted, h.name AS container, h.state, h.reason,
-       h.restarts, h.last_reason
+       h.restart_count, h.last_reason
 FROM deleted_objects d
 JOIN container_status_history h ON h.pod_uid = d.uid
 WHERE d.api_version = 'v1' AND d.kind = 'Pod' AND d.deleted_at > (unixepoch() - 3600) * 1000
   AND h.seq = (SELECT max(x.seq) FROM container_status_history x
                WHERE x.pod_uid = d.uid AND x.name = h.name)
 ORDER BY d.deleted_at DESC, h.name`
-	deletedPodsWarnings = `SELECT d.namespace, d.name, e.last_seen, e.reason, e.message
+	deletedPodsWarnings = `SELECT d.namespace, d.name, e.last_seen_at, e.reason, e.message
 FROM deleted_objects d
 JOIN events e ON e.involved_uid = d.uid
 WHERE e.type = 'Warning' AND e.involved_uid IN (
   SELECT uid FROM deleted_objects
   WHERE api_version = 'v1' AND kind = 'Pod' AND deleted_at > (unixepoch() - 3600) * 1000)
-ORDER BY d.deleted_at DESC, e.last_seen`
+ORDER BY d.deleted_at DESC, e.last_seen_at`
 )
 
 // A deleted Pod's last container states and its warnings are one join away each, a container
@@ -300,14 +300,14 @@ func latestEvents(t *testing.T) *Store {
 	return s
 }
 
-// The latest events, selected with last_seen, merge the two tables' last_seen indexes, newest
+// The latest events, selected with last_seen_at, merge the two tables' last_seen_at indexes, newest
 // first. A bare NULL for a live event's deleted_at gives the two arms different affinities, and
 // SQLite then sorts both tables whole.
 func TestTheLatestEventsMergeTheTwoLastSeenIndexes(t *testing.T) {
 	t.Parallel()
 
 	s := latestEvents(t)
-	latest := `SELECT uid, last_seen FROM events ORDER BY last_seen DESC LIMIT 3`
+	latest := `SELECT uid, last_seen_at FROM events ORDER BY last_seen_at DESC LIMIT 3`
 
 	res := query(t, s, latest)
 
@@ -318,17 +318,17 @@ func TestTheLatestEventsMergeTheTwoLastSeenIndexes(t *testing.T) {
 	assert.Equal(t, []any{"ev-19", "ev-18", "ev-17"}, uids)
 	plan := planDetails(t, queryConnOf(t, s), latest)
 	assert.Contains(t, plan, "MERGE (UNION ALL)")
-	assert.Contains(t, plan, "SCAN e USING COVERING INDEX events_last_seen")
-	assert.Contains(t, plan, "SCAN d USING INDEX deleted_events_last_seen")
+	assert.Contains(t, plan, "SCAN e USING COVERING INDEX events_last_seen_at")
+	assert.Contains(t, plan, "SCAN d USING INDEX deleted_events_last_seen_at")
 }
 
 // latestBodies is the prompt's read of the latest events' bodies, as it prints it.
-const latestBodies = `WITH latest AS MATERIALIZED (SELECT uid, last_seen FROM events ORDER BY last_seen DESC LIMIT 5) SELECT uid, last_seen, body FROM events WHERE uid IN (SELECT uid FROM latest) ORDER BY last_seen DESC`
+const latestBodies = `WITH latest AS MATERIALIZED (SELECT uid, last_seen_at FROM events ORDER BY last_seen_at DESC LIMIT 5) SELECT uid, last_seen_at, body FROM events WHERE uid IN (SELECT uid FROM latest) ORDER BY last_seen_at DESC`
 
 // A query that orders events and selects body inflates bodies its LIMIT drops: every live one
 // when it sorts, and the head of each table when it merges. The prompt's read picks the rows
-// first, through the merged last_seen indexes, then reads their bodies by uid: newest first,
-// inflating only the live bodies it returns. MATERIALIZED keeps last_seen in the picking query,
+// first, through the merged last_seen_at indexes, then reads their bodies by uid: newest first,
+// inflating only the live bodies it returns. MATERIALIZED keeps last_seen_at in the picking query,
 // which SQLite would otherwise flatten away, sorting both tables whole.
 func TestTheLatestBodiesAreReadByUIDAfterTheirOrder(t *testing.T) {
 	t.Parallel()
@@ -346,8 +346,8 @@ func TestTheLatestBodiesAreReadByUIDAfterTheirOrder(t *testing.T) {
 	assert.Equal(t, int64(4), s.m.BodyCalls()-before)
 	plan := planDetails(t, queryConnOf(t, s), latestBodies)
 	assert.Contains(t, plan, "MERGE (UNION ALL)")
-	assert.Contains(t, plan, "SCAN e USING COVERING INDEX events_last_seen")
-	assert.Contains(t, plan, "SCAN d USING INDEX deleted_events_last_seen")
+	assert.Contains(t, plan, "SCAN e USING COVERING INDEX events_last_seen_at")
+	assert.Contains(t, plan, "SCAN d USING INDEX deleted_events_last_seen_at")
 
 	before = s.m.BodyCalls()
 	res = query(t, s, strings.Replace(latestBodies, "LIMIT 5", "LIMIT 1", 1))
@@ -406,12 +406,12 @@ func TestTheEventsViewSearchesAnIndexOnEachTable(t *testing.T) {
 			"SEARCH d USING INDEX deleted_events_involved (involved_uid=?)",
 		},
 		`SELECT * FROM events WHERE involved_kind = 'Pod' AND involved_namespace = 'prod' AND involved_name = 'api-0'`: {
-			"SEARCH e USING INDEX events_kind_ns_name (involved_kind=? AND involved_ns=? AND involved_name=?)",
-			"SEARCH d USING INDEX deleted_events_kind_ns_name (involved_kind=? AND involved_ns=? AND involved_name=?)",
+			"SEARCH e USING INDEX events_kind_ns_name (involved_kind=? AND involved_namespace=? AND involved_name=?)",
+			"SEARCH d USING INDEX deleted_events_kind_ns_name (involved_kind=? AND involved_namespace=? AND involved_name=?)",
 		},
-		`SELECT * FROM events WHERE last_seen > 1000`: {
-			"SEARCH e USING INDEX events_last_seen (last_seen>?)",
-			"SEARCH d USING INDEX deleted_events_last_seen (last_seen>?)",
+		`SELECT * FROM events WHERE last_seen_at > 1000`: {
+			"SEARCH e USING INDEX events_last_seen_at (last_seen_at>?)",
+			"SEARCH d USING INDEX deleted_events_last_seen_at (last_seen_at>?)",
 		},
 		`SELECT e.* FROM deleted_objects o JOIN events e ON e.involved_uid = o.uid WHERE o.uid = 'pod'`: {
 			"SEARCH e USING INDEX events_involved (involved_uid=?)",

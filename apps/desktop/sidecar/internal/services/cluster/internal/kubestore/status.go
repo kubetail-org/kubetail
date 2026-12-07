@@ -37,11 +37,11 @@ import (
 // value type keeps the per-object path allocation-free.
 type statusReading struct {
 	// Phase is status.phase as the object has it, read for every kind.
-	Phase    string
-	Ready    sql.NullInt64
-	Total    sql.NullInt64
-	Restart  sql.NullInt64
-	NodeName string
+	Phase        string
+	ReadyCount   sql.NullInt64
+	TotalCount   sql.NullInt64
+	RestartCount sql.NullInt64
+	NodeName     string
 }
 
 // conditionTrue is a condition's status when it holds. Spelled out here because importing
@@ -52,7 +52,7 @@ func count(n int64) sql.NullInt64 { return sql.NullInt64{Int64: n, Valid: true} 
 
 // readyOverTotal is the workload kinds' reading: ready of total replicas.
 func readyOverTotal(ready, total int64) statusReading {
-	return statusReading{Ready: count(ready), Total: count(total)}
+	return statusReading{ReadyCount: count(ready), TotalCount: count(total)}
 }
 
 // boolReading is the reading of one-bit readiness (Node, PVC, Job), counted 0-or-1 of 1 so
@@ -62,7 +62,7 @@ func boolReading(ok bool) statusReading {
 	if ok {
 		ready = 1
 	}
-	return statusReading{Ready: count(ready), Total: count(1)}
+	return statusReading{ReadyCount: count(ready), TotalCount: count(1)}
 }
 
 // statusReaders maps a built-in's identity to its counts, keyed on api GROUP and Kind —
@@ -130,9 +130,9 @@ func stringField(m map[string]any, key string) string {
 
 // containerScan is what one list of container statuses contributes to a pod's counts.
 type containerScan struct {
-	ready    int64
-	total    int64
-	restarts int64
+	ready        int64
+	total        int64
+	restartCount int64
 }
 
 // scanContainers counts one containerStatuses-shaped list, shared by the app and init
@@ -148,7 +148,7 @@ func scanContainers(list []any) containerScan {
 			out.ready++
 		}
 		if n, _, _ := unstructured.NestedInt64(m, "restartCount"); n > 0 {
-			out.restarts += n
+			out.restartCount += n
 		}
 	}
 	return out
@@ -159,10 +159,10 @@ func statusPod(u *unstructured.Unstructured, _ []conditionRow) statusReading {
 	app := scanContainers(nestedSlice(u.Object, "status", "containerStatuses"))
 	init := scanContainers(nestedSlice(u.Object, "status", "initContainerStatuses"))
 	return statusReading{
-		Ready:    count(app.ready),
-		Total:    count(app.total),
-		Restart:  count(app.restarts + init.restarts),
-		NodeName: nodeName,
+		ReadyCount:   count(app.ready),
+		TotalCount:   count(app.total),
+		RestartCount: count(app.restartCount + init.restartCount),
+		NodeName:     nodeName,
 	}
 }
 

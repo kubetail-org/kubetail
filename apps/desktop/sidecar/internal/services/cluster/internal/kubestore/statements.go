@@ -286,23 +286,23 @@ var statements = []sqlstmt.Statement{
 	// Kubernetes refuses a change to a Pod's containers.
 	stmtRecordContainerStatuses: sqlstmt.OnWriter(`
 		INSERT INTO container_status_history (
-		  pod_uid, name, seq, at, state, reason, exit_code, ready, restarts,
+		  pod_uid, name, seq, at, state, reason, exit_code, ready, restart_count,
 		  last_reason, last_exit_code, last_started_at, last_finished_at, running_image, image_id,
 		  container_id, resource_version)
 		WITH e(v) AS MATERIALIZED (SELECT value FROM json_each(?4)),
-		new(name, state, reason, exit_code, ready, restarts, last_reason, last_exit_code,
+		new(name, state, reason, exit_code, ready, restart_count, last_reason, last_exit_code,
 		    last_started_at, last_finished_at, running_image, image_id, container_id) AS MATERIALIZED (
 		  SELECT v ->> 'name', v ->> 'state', v ->> 'reason', v ->> 'exit_code', v ->> 'ready',
-		         v ->> 'restarts', v ->> 'last_reason', v ->> 'last_exit_code', v ->> 'last_started_at',
+		         v ->> 'restart_count', v ->> 'last_reason', v ->> 'last_exit_code', v ->> 'last_started_at',
 		         v ->> 'last_finished_at', v ->> 'running_image', v ->> 'image_id', v ->> 'container_id'
 		  FROM e
 		  WHERE v ->> 'name' <> '')
-		SELECT ?1, n.name, ?2, ?3, n.state, n.reason, n.exit_code, n.ready, n.restarts, n.last_reason,
+		SELECT ?1, n.name, ?2, ?3, n.state, n.reason, n.exit_code, n.ready, n.restart_count, n.last_reason,
 		       n.last_exit_code, n.last_started_at, n.last_finished_at, n.running_image, n.image_id,
 		       n.container_id, ?5
 		FROM new n LEFT JOIN containers c ON c.pod_uid = ?1 AND c.name = n.name
 		WHERE c.name IS NULL OR c.state IS NOT n.state OR c.reason IS NOT n.reason
-		   OR c.ready IS NOT n.ready OR c.restarts IS NOT n.restarts
+		   OR c.ready IS NOT n.ready OR c.restart_count IS NOT n.restart_count
 		   OR c.container_id IS NOT n.container_id OR c.image_id IS NOT n.image_id
 		   OR (c.running_image IS NOT n.running_image
 		       AND (SELECT writer_version FROM objects WHERE uid = ?1) >= ?6)`),
@@ -325,7 +325,7 @@ var statements = []sqlstmt.Statement{
 	// to replace the rows reads them.
 	stmtSelectStoredContainerStatuses: sqlstmt.OnWriter(`
 		SELECT name, init, position, COALESCE(status_label, ''), COALESCE(status_verdict, ''),
-		       COALESCE(restarts, 0), COALESCE(container_id, ''), COALESCE(status_expires_at, 0),
+		       COALESCE(restart_count, 0), COALESCE(container_id, ''), COALESCE(status_expires_at, 0),
 		       COALESCE(retry_first_seen_at, 0)
 		FROM containers WHERE pod_uid = ?`),
 	// When the next status expires, NULL for none. The predicate is the partial index's, which
@@ -453,14 +453,14 @@ var statements = []sqlstmt.Statement{
 	stmtInsertContainers: sqlstmt.OnWriter(`
 		INSERT INTO containers (
 			pod_uid, init, position, name, sidecar, image, running_image, image_id, container_id,
-			ready, restarts, state, reason, exit_code, last_reason, last_exit_code, last_container_id,
+			ready, restart_count, state, reason, exit_code, last_reason, last_exit_code, last_container_id,
 			cpu_request, cpu_limit, memory_request, memory_limit, status_label, status_verdict,
 			status_expires_at, retry_first_seen_at
 		)
 		WITH c(v) AS MATERIALIZED (SELECT value FROM json_each(?2))
 		SELECT ?1, v ->> 'init', v ->> 'position', v ->> 'name', v ->> 'sidecar',
 			v ->> 'image', v ->> 'running_image', v ->> 'image_id', v ->> 'container_id', v ->> 'ready',
-			v ->> 'restarts', v ->> 'state', v ->> 'reason', v ->> 'exit_code', v ->> 'last_reason',
+			v ->> 'restart_count', v ->> 'state', v ->> 'reason', v ->> 'exit_code', v ->> 'last_reason',
 			v ->> 'last_exit_code', v ->> 'last_container_id', v ->> 'cpu_request', v ->> 'cpu_limit',
 			v ->> 'memory_request', v ->> 'memory_limit', v ->> 'status_label', v ->> 'status_verdict',
 			v ->> 'status_expires_at', v ->> 'retry_first_seen_at'
@@ -481,11 +481,11 @@ var statements = []sqlstmt.Statement{
 	stmtDeleteSelectorTermsOfObject:  sqlstmt.OnWriter(`DELETE FROM selector_terms WHERE object_uid=?`),
 	stmtDeleteSelectorTermsOfObjects: sqlstmt.OnWriter(`DELETE FROM selector_terms WHERE object_uid IN (SELECT value FROM json_each(?))`),
 	stmtInsertSelector:               sqlstmt.OnWriter(`INSERT INTO selectors (object_uid, namespace) VALUES (?, ?)`),
-	// A term's number is its index in the bound array; vals comes out as the array's JSON text.
+	// A term's number is its index in the bound array; value_list comes out as the array's JSON text.
 	stmtInsertSelectorTerms: sqlstmt.OnWriter(`
-		INSERT INTO selector_terms (object_uid, term, key, op, vals)
+		INSERT INTO selector_terms (object_uid, term, key, operator, value_list)
 		WITH t(i, v) AS MATERIALIZED (SELECT key, value FROM json_each(?2))
-		SELECT ?1, i, v ->> 'key', v ->> 'op', v ->> 'vals' FROM t`),
+		SELECT ?1, i, v ->> 'key', v ->> 'operator', v ->> 'value_list' FROM t`),
 
 	stmtDeleteConditionsOfObject:  sqlstmt.OnWriter(`DELETE FROM conditions WHERE object_uid=?`),
 	stmtDeleteConditionsOfObjects: sqlstmt.OnWriter(`DELETE FROM conditions WHERE object_uid IN (SELECT value FROM json_each(?))`),
@@ -508,8 +508,8 @@ var statements = []sqlstmt.Statement{
 
 	stmtUpsertEvent: sqlstmt.OnWriter(`
 		INSERT INTO events (
-			uid, involved_uid, involved_kind, involved_ns, involved_name,
-			type, reason, message, first_seen, last_seen, count, raw_json, updated_at,
+			uid, involved_uid, involved_kind, involved_namespace, involved_name,
+			type, reason, message, first_seen_at, last_seen_at, count, raw_json, updated_at,
 			resource_version, write_seq, name, reporting_controller, reporting_instance
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(uid) DO UPDATE SET
@@ -522,13 +522,13 @@ var statements = []sqlstmt.Statement{
 			               THEN events.write_seq ELSE excluded.write_seq END,
 			involved_uid=excluded.involved_uid,
 			involved_kind=excluded.involved_kind,
-			involved_ns=excluded.involved_ns,
+			involved_namespace=excluded.involved_namespace,
 			involved_name=excluded.involved_name,
 			type=excluded.type,
 			reason=excluded.reason,
 			message=excluded.message,
-			first_seen=excluded.first_seen,
-			last_seen=excluded.last_seen,
+			first_seen_at=excluded.first_seen_at,
+			last_seen_at=excluded.last_seen_at,
 			count=excluded.count,
 			raw_json=excluded.raw_json,
 			updated_at=excluded.updated_at,
@@ -638,7 +638,7 @@ var statements = []sqlstmt.Statement{
 	// The kind catalog with each kind's count. ?1 is a namespace: empty reads every
 	// count off kind_counts; otherwise a namespaced kind is counted in ?1 alone, its
 	// objects through objects_ns_kind and Events by the namespace of the object each is
-	// about, through events_involved_ns. A cluster-scoped kind keeps its whole count.
+	// about, through events_involved_namespace. A cluster-scoped kind keeps its whole count.
 	// CASE stops at the first match, so an empty ?1 runs neither subquery.
 	stmtSelectKindCatalog: sqlstmt.OnReader(`
 		SELECT kc.api_version, kc.kind, kc.resource, kc.scope, kc.is_crd,
@@ -646,7 +646,7 @@ var statements = []sqlstmt.Statement{
 		       CASE
 		           WHEN ?1 = '' OR kc.scope <> 'Namespaced' THEN COALESCE(knt.count, 0)
 		           WHEN kc.api_version = 'v1' AND kc.kind = 'Event'
-		               THEN (SELECT COUNT(*) FROM events e WHERE e.involved_ns = ?1)
+		               THEN (SELECT COUNT(*) FROM events e WHERE e.involved_namespace = ?1)
 		           ELSE (SELECT COUNT(*) FROM objects o
 		                 WHERE o.namespace = ?1 AND o.api_version = kc.api_version AND o.kind = kc.kind)
 		       END
@@ -662,7 +662,7 @@ var statements = []sqlstmt.Statement{
 	stmtSelectEvents: sqlstmt.OnReader(`
 		SELECT ` + eventColumns + `
 		FROM events
-		ORDER BY last_seen DESC, uid DESC`),
+		ORDER BY last_seen_at DESC, uid DESC`),
 	stmtSelectObjectBody: sqlstmt.OnReader(`SELECT raw_json FROM objects WHERE uid = ?`),
 	// A Pod's containers that have a status come with it, as one JSON array, init containers
 	// first; NULL for every other kind.
@@ -716,12 +716,12 @@ var statements = []sqlstmt.Statement{
 	stmtOverviewNamespaces:    sqlstmt.OnReader(overviewNamespaces),
 	stmtOverviewNamespacesIn:  sqlstmt.OnReader(overviewNamespaces + ` AND n.name = ?1`),
 	// ?1 is the start of the hour, and ?2 the namespace. An event dated after now counts, to
-	// allow for clock skew; one with no last_seen never compares greater.
+	// allow for clock skew; one with no last_seen_at never compares greater.
 	stmtOverviewWarningCount:   sqlstmt.OnReader(`SELECT COUNT(*) FROM events` + overviewWarningsWhere),
-	stmtOverviewWarningCountIn: sqlstmt.OnReader(`SELECT COUNT(*) FROM events` + overviewWarningsWhere + ` AND involved_ns = ?2`),
+	stmtOverviewWarningCountIn: sqlstmt.OnReader(`SELECT COUNT(*) FROM events` + overviewWarningsWhere + ` AND involved_namespace = ?2`),
 	// ?3 is the row limit.
 	stmtOverviewWarnings:   sqlstmt.OnReader(overviewWarnings + overviewWarningsOrder),
-	stmtOverviewWarningsIn: sqlstmt.OnReader(overviewWarnings + ` AND involved_ns = ?2` + overviewWarningsOrder),
+	stmtOverviewWarningsIn: sqlstmt.OnReader(overviewWarnings + ` AND involved_namespace = ?2` + overviewWarningsOrder),
 }
 
 // catalogued limits an overview statement to a kind the catalog lists. A kind's own page reads
@@ -771,13 +771,13 @@ var overviewNamespaces = `
 
 // The newest warnings, in the events snapshot's order.
 const (
-	overviewWarningsWhere = ` WHERE last_seen > ?1 AND type = 'Warning'`
+	overviewWarningsWhere = ` WHERE last_seen_at > ?1 AND type = 'Warning'`
 	overviewWarnings      = `
-		SELECT uid, COALESCE(reason, ''), COALESCE(involved_kind, ''), COALESCE(involved_ns, ''),
-		       COALESCE(involved_name, ''), last_seen
+		SELECT uid, COALESCE(reason, ''), COALESCE(involved_kind, ''), COALESCE(involved_namespace, ''),
+		       COALESCE(involved_name, ''), last_seen_at
 		FROM events` + overviewWarningsWhere
 	overviewWarningsOrder = `
-		ORDER BY last_seen DESC, uid DESC
+		ORDER BY last_seen_at DESC, uid DESC
 		LIMIT ?3`
 )
 
@@ -800,10 +800,10 @@ func recordDeleted(relisted int, where string) sqlstmt.Statement {
 func recordDeletedEvents(where string) sqlstmt.Statement {
 	return sqlstmt.OnWriter(`
 		INSERT INTO deleted_events (
-		  uid, name, involved_uid, involved_kind, involved_ns, involved_name, type, reason, message,
-		  first_seen, last_seen, count, reporting_controller, reporting_instance, seq, at)
-		SELECT uid, name, involved_uid, involved_kind, involved_ns, involved_name, type, reason, message,
-		       first_seen, last_seen, count, reporting_controller, reporting_instance, ?1, ?2
+		  uid, name, involved_uid, involved_kind, involved_namespace, involved_name, type, reason, message,
+		  first_seen_at, last_seen_at, count, reporting_controller, reporting_instance, seq, at)
+		SELECT uid, name, involved_uid, involved_kind, involved_namespace, involved_name, type, reason, message,
+		       first_seen_at, last_seen_at, count, reporting_controller, reporting_instance, ?1, ?2
 		FROM events WHERE ` + where)
 }
 
@@ -891,8 +891,8 @@ const (
 		COALESCE(status_cluster_at, 0)`
 	eventColumns = `uid,
 	       COALESCE(type, ''), COALESCE(reason, ''), COALESCE(message, ''),
-	       COALESCE(count, 0), COALESCE(first_seen, 0), COALESCE(last_seen, 0),
-	       COALESCE(involved_uid, ''), COALESCE(involved_kind, ''), COALESCE(involved_ns, ''), COALESCE(involved_name, ''),
+	       COALESCE(count, 0), COALESCE(first_seen_at, 0), COALESCE(last_seen_at, 0),
+	       COALESCE(involved_uid, ''), COALESCE(involved_kind, ''), COALESCE(involved_namespace, ''), COALESCE(involved_name, ''),
 	       COALESCE(name, ''), COALESCE(reporting_controller, ''), COALESCE(reporting_instance, '')`
 )
 

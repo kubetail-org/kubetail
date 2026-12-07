@@ -28,7 +28,7 @@ type containerRow struct {
 	ImageID         *string `json:"image_id"`
 	ContainerID     *string `json:"container_id"`
 	Ready           *int    `json:"ready"`
-	Restarts        *int64  `json:"restarts"`
+	RestartCount    *int64  `json:"restart_count"`
 	State           *string `json:"state"`
 	Reason          *string `json:"reason"`
 	ExitCode        *int64  `json:"exit_code"`
@@ -120,7 +120,7 @@ func readStatus(row *containerRow, st map[string]any) {
 			*row.Ready = 1
 		}
 	}
-	row.Restarts = nestedInt64Ptr(st, "restartCount")
+	row.RestartCount = nestedInt64Ptr(st, "restartCount")
 	row.ImageID = nestedStringPtr(st, "imageID")
 	row.RunningImage = nestedStringPtr(st, "image")
 	for _, state := range containerStates {

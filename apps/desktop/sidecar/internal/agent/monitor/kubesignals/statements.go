@@ -92,7 +92,7 @@ ORDER BY s.api_version, s.kind, s.namespace, s.name, h.pod_name, h.init DESC, h.
 // for them. The verdict's index confines the read to failing Pods.
 func containerHits(reasons string) string {
 	return `SELECT p.uid AS pod_uid, p.name AS pod_name, p.node_name, c.init, c.position, c.name AS container,
-    c.image, c.restarts, c.reason, c.last_reason, c.last_exit_code
+    c.image, c.restart_count, c.reason, c.last_reason, c.last_exit_code
   FROM main.objects p INDEXED BY objects_kind_verdict
   JOIN main.containers c ON c.pod_uid = p.uid
   WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.status_verdict = 'failing'
@@ -128,7 +128,7 @@ var (
 	// stmtCrashLoop answers subject, pod, pod name, node, container, image,
 	// restarts, last reason and last exit code.
 	stmtCrashLoop = podSignal("", containerHits(crashLoopReasons),
-		`h.pod_name, h.node_name, h.container, h.image, h.restarts, h.last_reason, h.last_exit_code`)
+		`h.pod_name, h.node_name, h.container, h.image, h.restart_count, h.last_reason, h.last_exit_code`)
 	// stmtImagePull answers subject, pod, pod name, node, container, image and reason.
 	stmtImagePull = podSignal("", containerHits(imagePullReasons),
 		`h.pod_name, h.node_name, h.container, h.image, h.reason`)

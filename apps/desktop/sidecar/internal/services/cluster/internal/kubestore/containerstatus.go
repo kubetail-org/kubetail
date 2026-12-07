@@ -36,11 +36,11 @@ type podContainer struct {
 	holdsPod bool
 	// sidecar says an init container is a native sidecar (restartPolicy Always).
 	sidecar bool
-	// restarts is the container's restartCount, and containerID the id of the instance it
+	// restartCount is the container's restartCount, and containerID the id of the instance it
 	// runs, "" for none: together they tell a stored reading of an earlier run from one of the
 	// run it is on now.
-	restarts    int64
-	containerID string
+	restartCount int64
+	containerID  string
 	// retry is the run the container is retrying, when retrying says it is on one.
 	retry    retry
 	retrying bool
@@ -71,7 +71,7 @@ func readContainers(specs, statuses []any, init, retries bool) []podContainer {
 // init, given its container's spec and its place in the spec's list. retries says the pod can
 // be recovering.
 func readContainer(c, spec map[string]any, position int, init, retries bool) podContainer {
-	out := podContainer{name: stringField(c, "name"), position: position, restarts: intAt(c, "restartCount")}
+	out := podContainer{name: stringField(c, "name"), position: position, restartCount: intAt(c, "restartCount")}
 	waiting, _ := nestedMap(c, "state", "waiting")
 	term, terminated := nestedMap(c, "state", "terminated")
 	_, running := nestedMap(c, "state", "running")

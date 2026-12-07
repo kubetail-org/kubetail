@@ -1401,7 +1401,7 @@ func BenchmarkTrimHistory(b *testing.B) {
 		{"condition_history", `INSERT INTO condition_history (object_uid, type, seq, at, status, reason, removed)
 			SELECT printf('%036d', i), 'ContainersReady', i, ?2, 'True', NULL, 0 FROM n`},
 		{"container_status_history", `INSERT INTO container_status_history (pod_uid, name, seq, at, state,
-			reason, exit_code, ready, restarts, last_reason, last_exit_code, running_image, image_id, container_id)
+			reason, exit_code, ready, restart_count, last_reason, last_exit_code, running_image, image_id, container_id)
 			SELECT printf('%036d', i), 'api', i, ?2, 'running', NULL, NULL, 1, 3, 'OOMKilled', 137,
 			       'registry.example.com/team/api:v1.42.7',
 			       'registry.example.com/team/api@sha256:' || printf('%064d', i),
@@ -1469,7 +1469,7 @@ func addContainerBacklog(b *testing.B, f *file, histories, rowsEach int, at int6
 	_, err := f.db.ExecContext(ctx, `DELETE FROM container_status_history WHERE pod_uid >= 'b'`)
 	require.NoError(b, err)
 	_, err = f.db.ExecContext(ctx, `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < ?1 * ?2 - 1)
-		INSERT INTO container_status_history (pod_uid, name, seq, at, state, ready, restarts)
+		INSERT INTO container_status_history (pod_uid, name, seq, at, state, ready, restart_count)
 		SELECT 'b' || printf('%035d', i % ?1), 'api', 1000000 + i, ?3, 'running', 1, 0 FROM n`,
 		histories, rowsEach, at)
 	require.NoError(b, err)
@@ -1558,7 +1558,7 @@ func addLinks(t *testing.T, s *Store, uid string) {
 		INSERT INTO refs (object_uid, path, to_group, to_kind, to_namespace, to_name, optional)
 		VALUES (?1, '$.spec.volumes[0].configMap.name', '', 'ConfigMap', 'prod', 'cfg', 0);
 		INSERT INTO selectors (object_uid, namespace) VALUES (?1, 'prod');
-		INSERT INTO selector_terms (object_uid, term, key, op, vals) VALUES (?1, 0, 'app', 'In', '["api"]');
+		INSERT INTO selector_terms (object_uid, term, key, operator, value_list) VALUES (?1, 0, 'app', 'In', '["api"]');
 		INSERT INTO owner_refs (child_uid, owner_uid, is_controller, owner_kind) VALUES (?1, 'rs-' || ?1, 1, 'ReplicaSet');
 		INSERT INTO owner_refs (child_uid, owner_uid, is_controller, owner_kind) VALUES ('child-of-' || ?1, ?1, 0, 'Pod')`, uid)
 	require.NoError(t, err)
@@ -2220,8 +2220,8 @@ func addDeletedEventRows(b *testing.B, f *file, typ string, from, to int) {
 	b.Helper()
 	ctx := context.Background()
 	_, err := f.db.ExecContext(ctx, `WITH RECURSIVE n(i) AS (SELECT ?1 UNION ALL SELECT i + 1 FROM n WHERE i < ?2)
-		INSERT INTO deleted_events (uid, name, involved_uid, involved_kind, involved_ns, involved_name, type,
-		  reason, message, first_seen, last_seen, count, reporting_controller, reporting_instance, seq, at)
+		INSERT INTO deleted_events (uid, name, involved_uid, involved_kind, involved_namespace, involved_name, type,
+		  reason, message, first_seen_at, last_seen_at, count, reporting_controller, reporting_instance, seq, at)
 		SELECT printf('%08x-0000-4000-8000-%012x', i, i), printf('api-%d.1879c2a4f3e1b2d0', i),
 		  printf('%08x-0000-4000-9000-%012x', i, i), 'Pod', 'prod', printf('api-%d', i), ?4,
 		  CASE WHEN ?4 = 'Warning' THEN 'BackOff' ELSE 'Pulled' END,

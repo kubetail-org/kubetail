@@ -71,7 +71,7 @@ is `''` for the core group.
 ```
 objects         uid, api_version, api_group, version, kind, resource, namespace, name,
                 created_at, changed_at, generation, resource_version,
-                phase, ready, total, restarts, node_name, owner_uid,
+                phase, ready_count, total_count, restart_count, node_name, owner_uid,
                 status_label, status_verdict, status_first_seen_at, status_cluster_at, labels, body
                 -- labels and body are JSON text; body is the whole object, as the cache keeps it;
                 -- the status_ columns are the dashboard's reading of the object's status
@@ -90,14 +90,14 @@ annotations     object_uid, key, value
 owners          object_uid, owner_uid, controller    -- direct ownerReferences
 ancestors       object_uid, ancestor_uid, depth      -- every owner above, to depth 8; 1 is direct
 events          uid, involved_uid, involved_kind, involved_namespace, involved_name,
-                type, reason, message, first_seen, last_seen, count, reporting_controller,
+                type, reason, message, first_seen_at, last_seen_at, count, reporting_controller,
                 reporting_instance, deleted_at, body
                 -- the events in the cache and those that left it, which have deleted_at and a null body
 phase_history   object_uid, seq, at, phase, resource_version
 conditions      object_uid, type, status, reason, transitioned_at
 condition_history object_uid, type, seq, at, status, reason, removed, resource_version
 container_status_history
-                pod_uid, name, seq, at, state, reason, exit_code, ready, restarts,
+                pod_uid, name, seq, at, state, reason, exit_code, ready, restart_count,
                 last_reason, last_exit_code, last_started_at, last_finished_at, running_image,
                 image_id, container_id, resource_version
                 -- a history row is one change the cache saw, ordered by seq; at is when the
@@ -105,7 +105,7 @@ container_status_history
                 -- resource_version is the write's, etcd's revision on most clusters
 crash_loop_onsets pod_uid, name, seq, at, resource_version -- where each container's current crash loop began
 kinds           api_version, api_group, version, kind, resource, scope, is_crd, count
-containers      pod_uid, name, init, position, sidecar, image, running_image, image_id, ready, restarts, state,
+containers      pod_uid, name, init, position, sidecar, image, running_image, image_id, ready, restart_count, state,
                 reason, exit_code, last_reason, last_exit_code,
                 cpu_request, cpu_limit, memory_request, memory_limit   -- cores and bytes
 selects         selector_uid, pod_uid                -- the Pods each selector matches in its namespace
@@ -201,7 +201,7 @@ FROM objects s
 WHERE s.kind = 'Service' AND json_extract(s.body, '$.spec.selector') IS NOT NULL
   AND NOT EXISTS (
     SELECT 1 FROM selects x JOIN objects p ON p.uid = x.pod_uid
-    WHERE x.selector_uid = s.uid AND p.total > 0 AND p.ready = p.total);
+    WHERE x.selector_uid = s.uid AND p.total_count > 0 AND p.ready_count = p.total_count);
 
 -- What changed in the last 30 minutes, leaving out what changes every few seconds
 SELECT kind, namespace, name, datetime(changed_at / 1000, 'unixepoch') AS at
@@ -230,7 +230,7 @@ WHERE o.api_version = 'v1' AND o.kind = 'Node' AND c.type = 'DiskPressure' AND c
 -- The Pods gone from the cache in the last hour, and each container's last state the cache saw.
 -- relisted 1 is one a relist found missing, which the cluster may still have.
 SELECT d.namespace, d.name, d.deleted_at, d.relisted, h.name AS container, h.state, h.reason,
-       h.restarts, h.last_reason
+       h.restart_count, h.last_reason
 FROM deleted_objects d
 JOIN container_status_history h ON h.pod_uid = d.uid
 WHERE d.api_version = 'v1' AND d.kind = 'Pod' AND d.deleted_at > (unixepoch() - 3600) * 1000
@@ -240,13 +240,13 @@ ORDER BY d.deleted_at DESC, h.name;
 
 -- The same Pods' warnings, those the cluster has expired included. The IN reaches each events
 -- table's index; the join alone would read every event. The Pod's own row names it.
-SELECT d.namespace, d.name, e.last_seen, e.reason, e.message
+SELECT d.namespace, d.name, e.last_seen_at, e.reason, e.message
 FROM deleted_objects d
 JOIN events e ON e.involved_uid = d.uid
 WHERE e.type = 'Warning' AND e.involved_uid IN (
   SELECT uid FROM deleted_objects
   WHERE api_version = 'v1' AND kind = 'Pod' AND deleted_at > (unixepoch() - 3600) * 1000)
-ORDER BY d.deleted_at DESC, e.last_seen;
+ORDER BY d.deleted_at DESC, e.last_seen_at;
 
 -- Every change to one Deployment's spec, newest first
 SELECT datetime(c.at / 1000, 'unixepoch') AS at, c.relisted, e.value ->> 'path' AS path,

@@ -541,7 +541,7 @@ func TestToCachedDataEventCarriesTheInvolvedObject(t *testing.T) {
 	t.Parallel()
 
 	e := toCachedDataEvent(kubestore.EventRow{
-		UID: "uid-ev", InvolvedUID: "pod-1", InvolvedKind: "Pod", InvolvedNS: "prod", InvolvedName: "api-0",
+		UID: "uid-ev", InvolvedUID: "pod-1", InvolvedKind: "Pod", InvolvedNamespace: "prod", InvolvedName: "api-0",
 	})
 
 	assert.Equal(t, "pod-1", e.InvolvedUID)

@@ -648,7 +648,7 @@ func TestAnOverviewCarriesTheStoresRows(t *testing.T) {
 		},
 		Namespaces: []kubestore.OverviewNamespace{{Name: "shop", Workloads: 2, Pods: 3}},
 		Warnings: []kubestore.OverviewWarning{
-			{UID: "w", Reason: "BackOff", InvolvedKind: "Pod", InvolvedNS: "shop", InvolvedName: "web", LastSeen: seen.UnixMilli()},
+			{UID: "w", Reason: "BackOff", InvolvedKind: "Pod", InvolvedNamespace: "shop", InvolvedName: "web", LastSeenAt: seen.UnixMilli()},
 		},
 	})
 

@@ -317,10 +317,10 @@ func TestABooleanConditionStatusIsStoredAsNone(t *testing.T) {
 }
 
 // containerHistory is the history of pod uid's container name in order: state, reason,
-// exit_code, ready, restarts, last_reason, last_exit_code.
+// exit_code, ready, restart_count, last_reason, last_exit_code.
 func containerHistory(t *testing.T, s *Store, uid, name string) [][]any {
 	t.Helper()
-	return rowsOf(t, s, `SELECT state, reason, exit_code, ready, restarts, last_reason, last_exit_code
+	return rowsOf(t, s, `SELECT state, reason, exit_code, ready, restart_count, last_reason, last_exit_code
 		FROM container_status_history WHERE pod_uid = ? AND name = ? ORDER BY seq`, uid, name)
 }
 
