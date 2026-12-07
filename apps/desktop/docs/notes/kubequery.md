@@ -87,7 +87,8 @@ related         object_uid, relation, related_uid
                 -- what an object depends on now: self, owner, ref, ref-by-name, selector, node, node-by-name
 labels          object_uid, key, value
 annotations     object_uid, key, value
-owners          object_uid, owner_uid, is_controller -- direct ownerReferences
+owners          object_uid, owner_uid, is_controller, owner_api_group, owner_kind
+                -- direct ownerReferences; the owner's group and kind even when the cache does not hold it
 ancestors       object_uid, ancestor_uid, depth      -- every owner above, to depth 8; 1 is direct
 events          uid, involved_uid, involved_kind, involved_namespace, involved_name,
                 type, reason, message, first_seen_at, last_seen_at, count, reporting_controller,

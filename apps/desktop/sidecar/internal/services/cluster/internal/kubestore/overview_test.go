@@ -504,22 +504,6 @@ func TestTheOverviewIsServedByIndexes(t *testing.T) {
 	}
 }
 
-// An owner's group and kind are the dashboard's: a query joins owners for them, so no KubeQuery
-// view shows them.
-func TestNoViewShowsAnOwnersGroupOrKind(t *testing.T) {
-	t.Parallel()
-
-	s := populated(t)
-	views := query(t, s, `SELECT name FROM sqlite_temp_master WHERE type = 'view' ORDER BY name`)
-	require.NotEmpty(t, views.Rows)
-	for _, row := range views.Rows {
-		view := row[0].(string)
-		columns := query(t, s, `SELECT * FROM `+view+` LIMIT 0`).Columns
-		assert.NotContains(t, columns, "owner_kind", view)
-		assert.NotContains(t, columns, "owner_api_group", view)
-	}
-}
-
 // overviewFixtureNamespaces is how many namespaces seedOverviewFixture fills.
 const overviewFixtureNamespaces = 50
 
