@@ -222,10 +222,11 @@ type fakeCluster struct {
 	dyn     *dynamicfake.FakeDynamicClient
 
 	// transport is what every discovery read goes through: it reports the reads, and parks
-	// the one path a test holds. reads and cancelled are its two probes, kept here because
+	// the one path a test holds. reads, parked and cancelled are its probes, kept here because
 	// that is where a test reaches for them.
 	transport *holdTransport
 	reads     *testutil.Probe[string]
+	parked    *testutil.Probe[string]
 	cancelled *testutil.Probe[string]
 	// listed carries every collection LIST a kind sync asks for.
 	listed *testutil.Probe[string]
@@ -244,6 +245,7 @@ func newFakeCluster(t *testing.T) *fakeCluster {
 	t.Helper()
 	c := &fakeCluster{
 		reads:     testutil.NewProbe[string](32),
+		parked:    testutil.NewProbe[string](32),
 		cancelled: testutil.NewProbe[string](32),
 		listed:    testutil.NewProbe[string](32),
 		resources: map[string]*metav1.APIResourceList{},
@@ -258,7 +260,7 @@ func newFakeCluster(t *testing.T) *fakeCluster {
 	base, err := url.Parse(srv.URL)
 	require.NoError(t, err)
 	c.transport = &holdTransport{
-		base: srv.Client().Transport, reads: c.reads, cancelled: c.cancelled,
+		base: srv.Client().Transport, reads: c.reads, parked: c.parked, cancelled: c.cancelled,
 	}
 	c.baseURL, c.client = base, &http.Client{Transport: c.transport}
 	return c
@@ -402,10 +404,11 @@ func (c *fakeCluster) hold(path string) func() { return c.transport.hold(path) }
 // unwound — so a tripwire there cannot say whether a teardown waited.
 type holdTransport struct {
 	base http.RoundTripper
-	// reads carries every path the sweep asked for, fired before the park so a test can wait
-	// for the request it means to hold. cancelled carries the held paths the caller gave up
-	// on.
+	// reads carries every path the sweep asked for. parked carries each request the hold
+	// caught, which is what a test waits on to know it holds a run; cancelled carries the held
+	// paths the caller gave up on.
 	reads     *testutil.Probe[string]
+	parked    *testutil.Probe[string]
 	cancelled *testutil.Probe[string]
 
 	mu       sync.Mutex
@@ -428,6 +431,7 @@ func (t *holdTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	held, released := t.path == req.URL.Path, t.released
 	t.mu.Unlock()
 	if held {
+		t.parked.Fire(req.URL.Path)
 		select {
 		case <-released:
 		case <-req.Context().Done():
@@ -440,6 +444,13 @@ func (t *holdTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 	}
 	return t.base.RoundTrip(req)
+}
+
+// awaitParked blocks until a request for the held path is parked. A read of the path is not
+// enough: a sweep already past the hold check when hold was called reads it and goes through.
+func (c *fakeCluster) awaitParked(t *testing.T) {
+	t.Helper()
+	c.parked.Await(t, "a sweep parked on the held path")
 }
 
 // crd declares a CustomResourceDefinition serving one group's plural, with no versions —

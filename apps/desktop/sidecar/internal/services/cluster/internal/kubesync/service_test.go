@@ -429,7 +429,7 @@ func TestStoppingWithNoTimeLeftReportsTheEngineRefusing(t *testing.T) {
 	release := cluster.hold("/api/v1")
 	defer release()
 	svc.TrackDiscovery(1, testParams)
-	cluster.awaitRead(t, "/api/v1")
+	cluster.awaitParked(t)
 
 	// A sweep is parked mid-request, so the supervisor cannot drain inside a deadline that has
 	// already passed and says so rather than blocking the caller.
