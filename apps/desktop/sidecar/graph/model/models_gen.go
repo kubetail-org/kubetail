@@ -149,12 +149,12 @@ type LogsTailInput struct {
 
 // One selected line, as the viewer holds it. Cluster text.
 type LogsViewSelectedLineInput struct {
-	Timestamp time.Time `json:"timestamp"`
-	Namespace string    `json:"namespace"`
-	Pod       string    `json:"pod"`
-	Container string    `json:"container"`
-	Previous  bool      `json:"previous"`
-	Message   string    `json:"message"`
+	Timestamp     time.Time `json:"timestamp"`
+	Namespace     string    `json:"namespace"`
+	PodName       string    `json:"podName"`
+	ContainerName string    `json:"containerName"`
+	Previous      bool      `json:"previous"`
+	Message       string    `json:"message"`
 }
 
 // What the user's open log view shows as they send. The sidecar reads the view itself from the call.

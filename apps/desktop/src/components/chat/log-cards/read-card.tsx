@@ -37,18 +37,18 @@ import { GapRow, LineRow, type LineTag, readsOneStream } from './inline';
 
 type Line = LogsReadAction['lines'][number];
 
-const NO_PLACE = { node: '', region: '', zone: '', os: '', arch: '' };
+const NO_PLACE = { nodeName: '', region: '', zone: '', os: '', arch: '' };
 
 // A sample's line as the viewer's rows draw one, a watch's too. Lines are keyed by
 // index: a sample holds no cursor.
 export function logLine(line: Line, i: number): LogLine {
-  const { timestamp, namespace, pod, container, previous, message, truncatedBytes, gap } = line;
+  const { timestamp, namespace, podName, containerName, previous, message, truncatedBytes, gap } = line;
   return {
     timestamp,
     cursor: String(i),
     message,
     truncatedBytes,
-    stream: { namespace, pod, container, previous },
+    stream: { namespace, podName, containerName, previous },
     place: NO_PLACE,
     gap,
   };

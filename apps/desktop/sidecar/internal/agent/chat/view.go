@@ -44,10 +44,10 @@ type Snapshot struct {
 
 // SelectedLine is one selected line as the viewer holds it. Cluster text.
 type SelectedLine struct {
-	Timestamp                 time.Time
-	Namespace, Pod, Container string
-	Previous                  bool
-	Message                   string
+	Timestamp                         time.Time
+	Namespace, PodName, ContainerName string
+	Previous                          bool
+	Message                           string
 }
 
 // maxSelected is how many selected lines a snapshot may carry.
@@ -177,7 +177,7 @@ func shownFields(s Snapshot) map[string]any {
 func selectedFields(l SelectedLine) map[string]any {
 	line := map[string]any{
 		"at":      stamp(l.Timestamp),
-		"stream":  l.Namespace + "/" + l.Pod + "/" + l.Container,
+		"stream":  l.Namespace + "/" + l.PodName + "/" + l.ContainerName,
 		"message": cutTo(logline.ForModel(l.Message), maxViewMessage),
 	}
 	if l.Previous {

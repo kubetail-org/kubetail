@@ -167,7 +167,7 @@ func TestATailStartsFromAPageCursor(t *testing.T) {
 		Scope: webScope, newer: true,
 		Since: moment(time.Second), Until: moment(time.Minute), After: Padding{Lines: 5},
 		ResolvedAt: now, Start: logline.MomentAt(at(time.Second)),
-		seen:  map[logline.ContainerName]logline.RunPlace{entry.ContainerName: entry.RunPlace},
+		seen:  map[logline.ContainerKey]logline.RunPlace{entry.ContainerKey: entry.RunPlace},
 		after: 2,
 	}
 	cursor := encodePageCursor(page)
@@ -201,7 +201,7 @@ func TestATailStartsFromAPageCursor(t *testing.T) {
 
 // web1Key is web-1's app stream.
 func web1Key() logline.StreamKey {
-	return logline.StreamKey{Namespace: "prod", Pod: "web-1", Container: "app"}
+	return logline.StreamKey{Namespace: "prod", PodName: "web-1", ContainerName: "app"}
 }
 
 // A tail's start that does not go together is refused before it opens.
@@ -1444,9 +1444,9 @@ func TestANodeNoStreamRunsOnIsNotRead(t *testing.T) {
 	t.Parallel()
 	a, b := node("node-a", "eu", "eu-1a", "linux", "amd64"), node("node-b", "eu", "eu-1b", "linux", "arm64")
 	f := &cursorTail{nodes: map[string]logline.Place{}, nodesSynced: true, streams: map[logline.StreamKey]*tracked{}}
-	key := logline.StreamKey{Pod: "web-1", Container: "app"}
+	key := logline.StreamKey{PodName: "web-1", ContainerName: "app"}
 	tr := f.track(key)
-	tr.st, tr.h = stream{key: key, place: logline.Place{Node: "node-a"}}, &handle{}
+	tr.st, tr.h = stream{key: key, place: logline.Place{NodeName: "node-a"}}, &handle{}
 	done := make(chan cluster.ClusterCachedDataObjectCollectionWatchFrame)
 	close(done)
 
@@ -1558,7 +1558,7 @@ func TestAHeldStreamWaitsOutItsBackoff(t *testing.T) {
 	// Held as a dropped stream is: at the row and instance the view wants.
 	rows, err := fileStreams(ctx, f.file, tg.streams)
 	require.NoError(t, err)
-	web1 := logline.StreamKey{Namespace: "prod", Pod: "web-1", Container: "app", Previous: false}
+	web1 := logline.StreamKey{Namespace: "prod", PodName: "web-1", ContainerName: "app", Previous: false}
 	f.streams[web1] = &tracked{st: tg.streams[0], row: rows[0].ID, held: true}
 	t.Cleanup(func() { f.detach(f.streams[web1]) })
 
@@ -1584,7 +1584,7 @@ func TestADroppingStreamBacksOff(t *testing.T) {
 	assert.Equal(t, []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 32 * time.Second, time.Minute, time.Minute}, waits)
 	assert.Equal(t, time.Second, f.backoff(tr, time.Minute))
 
-	key := logline.StreamKey{Namespace: "prod", Pod: "web-1", Container: "app"}
+	key := logline.StreamKey{Namespace: "prod", PodName: "web-1", ContainerName: "app"}
 	f.streams[key], f.wanted, f.out = tr, []logline.StreamKey{key}, make(chan TailFrame, 2)
 	f.batch = []logline.Record{{Stream: key}}
 	require.True(t, f.flush(t.Context()))
@@ -2157,8 +2157,8 @@ func TestBackfillsOfSeveralStreamsShareOneBatch(t *testing.T) {
 	next := map[string]int{}
 	for range total {
 		rec := recvLine(t, stream, "a line")
-		require.Equal(t, strconv.Itoa(next[rec.Stream.Pod]), rec.Message, rec.Stream.Pod)
-		next[rec.Stream.Pod]++
+		require.Equal(t, strconv.Itoa(next[rec.Stream.PodName]), rec.Message, rec.Stream.PodName)
+		next[rec.Stream.PodName]++
 	}
 }
 
@@ -2583,7 +2583,7 @@ func rowID(t *testing.T, svc *Service, f *fakeService, pod, container string, in
 		rows, err := fileOf(t, svc, f).PodStreams(t.Context(), "prod", pod, "")
 		require.NoError(t, err)
 		for _, row := range rows {
-			if row.Container == container && row.ContainerID == containerID("uid-"+pod, container, instance) {
+			if row.ContainerName == container && row.ContainerID == containerID("uid-"+pod, container, instance) {
 				id = row.ID
 				return true
 			}

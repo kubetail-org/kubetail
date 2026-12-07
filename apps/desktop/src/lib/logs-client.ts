@@ -42,12 +42,12 @@ const LogsFetchQuery = graphql(`
         cursor
         stream {
           namespace
-          pod
-          container
+          podName
+          containerName
           previous
         }
         place {
-          node
+          nodeName
           region
           zone
           os
@@ -82,12 +82,12 @@ const LogsTailDocument = graphql(`
         cursor
         stream {
           namespace
-          pod
-          container
+          podName
+          containerName
           previous
         }
         place {
-          node
+          nodeName
           region
           zone
           os
@@ -135,8 +135,13 @@ function lineOf({ timestamp, message, truncatedBytes, cursor, stream, place, gap
     message,
     truncatedBytes,
     cursor,
-    stream: { namespace: stream.namespace, pod: stream.pod, container: stream.container, previous: stream.previous },
-    place: { node: place.node, region: place.region, zone: place.zone, os: place.os, arch: place.arch },
+    stream: {
+      namespace: stream.namespace,
+      podName: stream.podName,
+      containerName: stream.containerName,
+      previous: stream.previous,
+    },
+    place: { nodeName: place.nodeName, region: place.region, zone: place.zone, os: place.os, arch: place.arch },
     gap: gap ? { after: gap.after, before: gap.before } : null,
   };
 }

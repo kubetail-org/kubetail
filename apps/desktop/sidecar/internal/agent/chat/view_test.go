@@ -32,7 +32,7 @@ import (
 func aLine(s int, message string) SelectedLine {
 	return SelectedLine{
 		Timestamp: time.Date(2026, 10, 17, 9, 14, s, 4_000_000, time.UTC),
-		Namespace: "payments", Pod: "webapp-7d9f-x2k", Container: "app", Message: message,
+		Namespace: "payments", PodName: "webapp-7d9f-x2k", ContainerName: "app", Message: message,
 	}
 }
 

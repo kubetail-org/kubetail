@@ -511,7 +511,7 @@ func (tr *tracked) committed() *logstore.Pos {
 func (tr *tracked) pageStream() pageStream {
 	key := tr.st.key
 	return pageStream{
-		row: logstore.Stream{ID: tr.row, Namespace: key.Namespace, Pod: key.Pod, Container: key.Container, ContainerID: tr.st.gen.instance},
+		row: logstore.Stream{ID: tr.row, Namespace: key.Namespace, PodName: key.PodName, ContainerName: key.ContainerName, ContainerID: tr.st.gen.instance},
 		st:  &tr.st, key: key, place: tr.st.place,
 	}
 }
@@ -935,7 +935,7 @@ func filtersLabels(filters []ScopeFilter) bool {
 // runsOn is whether a stream the tail reads runs on node.
 func (f *cursorTail) runsOn(node string) bool {
 	for _, t := range f.streams {
-		if t.h != nil && t.st.place.Node == node {
+		if t.h != nil && t.st.place.NodeName == node {
 			return true
 		}
 	}
@@ -954,7 +954,7 @@ func placeOf(name, raw string) (logline.Place, bool) {
 		return logline.Place{}, false
 	}
 	l := node.Metadata.Labels
-	return logline.Place{Node: name, Region: l[labelRegion], Zone: l[labelZone], OS: l[labelOS], Arch: l[labelArch]}, true
+	return logline.Place{NodeName: name, Region: l[labelRegion], Zone: l[labelZone], OS: l[labelOS], Arch: l[labelArch]}, true
 }
 
 // reconcile resolves the view and brings the streams to it. A mirror with no cache,

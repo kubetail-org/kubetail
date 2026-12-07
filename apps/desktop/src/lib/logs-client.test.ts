@@ -72,8 +72,14 @@ const record = (i: number, container = 'app', timestamp = `2026-10-17T12:00:0${i
   message: `line ${i}`,
   truncatedBytes: i === 3 ? 2048 : 0,
   cursor: `c${i}`,
-  stream: { __typename: 'LogStream', namespace: 'prod', pod: 'webapp-1', container, previous: false },
-  place: { __typename: 'LogPlace', node: 'node-a', region: 'r', zone: 'z', os: 'linux', arch: 'amd64' },
+  stream: {
+    __typename: 'LogStream',
+    namespace: 'prod',
+    podName: 'webapp-1',
+    containerName: container,
+    previous: false,
+  },
+  place: { __typename: 'LogPlace', nodeName: 'node-a', region: 'r', zone: 'z', os: 'linux', arch: 'amd64' },
   gap: i === 2 ? { __typename: 'LogGap', ...hole } : null,
 });
 
@@ -82,8 +88,8 @@ const line = (i: number) => ({
   message: `line ${i}`,
   truncatedBytes: i === 3 ? 2048 : 0,
   cursor: `c${i}`,
-  stream: { namespace: 'prod', pod: 'webapp-1', container: 'app', previous: false },
-  place: { node: 'node-a', region: 'r', zone: 'z', os: 'linux', arch: 'amd64' },
+  stream: { namespace: 'prod', podName: 'webapp-1', containerName: 'app', previous: false },
+  place: { nodeName: 'node-a', region: 'r', zone: 'z', os: 'linux', arch: 'amd64' },
   gap: i === 2 ? hole : null,
 });
 

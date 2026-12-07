@@ -668,7 +668,7 @@ func (r *reader) sinceSecond() time.Time {
 // previous instance when asked, and from since's second when since is set, since
 // the log endpoint takes sinceTime to the second.
 func (r *reader) query(since time.Time) url.Values {
-	q := url.Values{"timestamps": {"true"}, "container": {r.Key.Container}}
+	q := url.Values{"timestamps": {"true"}, "container": {r.Key.ContainerName}}
 	if r.Key.Previous {
 		q.Set("previous", "true")
 	}
@@ -778,7 +778,7 @@ func (r *reader) lines(q url.Values, o Options, loud int64, each func(rec loglin
 
 // logPath is key's pod's log path.
 func logPath(key logline.StreamKey) string {
-	return "/api/v1/namespaces/" + url.PathEscape(key.Namespace) + "/pods/" + url.PathEscape(key.Pod) + "/log"
+	return "/api/v1/namespaces/" + url.PathEscape(key.Namespace) + "/pods/" + url.PathEscape(key.PodName) + "/log"
 }
 
 // readLine is the next whole line without its newline, at most maxLine of it,

@@ -27,9 +27,9 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/logs/refusal"
 )
 
-// containerName is a container by name, which a restart does not change.
-type ContainerName struct {
-	Namespace, Pod, Container string
+// ContainerKey names a container, which a restart does not change.
+type ContainerKey struct {
+	Namespace, PodName, ContainerName string
 }
 
 // runPlace is where a line sits within its container's lines: the runtime id
@@ -48,7 +48,7 @@ type RunPlace struct {
 // a moment, which stands before, or after, every line of that moment at once,
 // a form only a page cursor holds; one with a zero Timestamp names nothing.
 type Cursor struct {
-	ContainerName
+	ContainerKey
 	RunPlace
 }
 
@@ -63,20 +63,20 @@ func (c Cursor) IsMoment() bool { return c.ContainerID == "" }
 
 // at is the line cursor of the line at p of c's run.
 func (c Cursor) At(p logstore.Pos) Cursor {
-	return Cursor{c.ContainerName, RunPlace{c.ContainerID, time.Unix(0, p.TS).UTC(), p.Ord}}
+	return Cursor{c.ContainerKey, RunPlace{c.ContainerID, time.Unix(0, p.TS).UTC(), p.Ord}}
 }
 
 // CursorOf is rec's line cursor.
 func CursorOf(rec Record) Cursor {
 	return Cursor{
-		ContainerName{rec.Stream.Namespace, rec.Stream.Pod, rec.Stream.Container},
+		ContainerKey{rec.Stream.Namespace, rec.Stream.PodName, rec.Stream.ContainerName},
 		RunPlace{rec.ContainerID, rec.Timestamp, rec.Ordinal},
 	}
 }
 
 // compareNames orders two containers by namespace, pod and container.
-func CompareNames(a, b ContainerName) int {
-	return cmp.Or(cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.Pod, b.Pod), cmp.Compare(a.Container, b.Container))
+func CompareNames(a, b ContainerKey) int {
+	return cmp.Or(cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.PodName, b.PodName), cmp.Compare(a.ContainerName, b.ContainerName))
 }
 
 // compareLineCursors orders a against b: by time, then, unless either is a moment,
@@ -90,7 +90,7 @@ func CompareCursors(a, b Cursor) int {
 		return c
 	}
 	return cmp.Or(
-		CompareNames(a.ContainerName, b.ContainerName),
+		CompareNames(a.ContainerKey, b.ContainerKey),
 		cmp.Compare(a.Ordinal, b.Ordinal),
 		cmp.Compare(a.ContainerID, b.ContainerID),
 	)
@@ -110,18 +110,18 @@ const lineCursorVersion = 1
 // line's every field, a container's moment its names and time, a moment its
 // time alone.
 type CursorJSON struct {
-	V         int       `json:"v"`
-	Namespace string    `json:"ns,omitempty"`
-	Pod       string    `json:"pod,omitempty"`
-	Container string    `json:"c,omitempty"`
-	ID        string    `json:"id,omitempty"`
-	Time      time.Time `json:"t"`
-	Ordinal   *int      `json:"n,omitempty"`
+	V             int       `json:"v"`
+	Namespace     string    `json:"ns,omitempty"`
+	PodName       string    `json:"pod,omitempty"`
+	ContainerName string    `json:"c,omitempty"`
+	ID            string    `json:"id,omitempty"`
+	Time          time.Time `json:"t"`
+	Ordinal       *int      `json:"n,omitempty"`
 }
 
 // toJSON is c as its JSON object.
 func (c Cursor) ToJSON() CursorJSON {
-	j := CursorJSON{V: lineCursorVersion, Namespace: c.Namespace, Pod: c.Pod, Container: c.Container, Time: c.Timestamp.UTC()}
+	j := CursorJSON{V: lineCursorVersion, Namespace: c.Namespace, PodName: c.PodName, ContainerName: c.ContainerName, Time: c.Timestamp.UTC()}
 	if !c.IsMoment() {
 		j.ID, j.Ordinal = c.ContainerID, &c.Ordinal
 	}
@@ -133,16 +133,16 @@ func (j CursorJSON) Cursor() (Cursor, error) {
 	if j.V != lineCursorVersion {
 		return Cursor{}, ErrCursorVersion
 	}
-	names := j.Namespace != "" || j.Pod != "" || j.Container != ""
+	names := j.Namespace != "" || j.PodName != "" || j.ContainerName != ""
 	switch {
 	case j.Time.IsZero(),
-		names && !(validName(j.Namespace) && validName(j.Pod) && validName(j.Container)),
+		names && !(validName(j.Namespace) && validName(j.PodName) && validName(j.ContainerName)),
 		(j.ID == "") != (j.Ordinal == nil),
 		j.Ordinal != nil && (!names || !ValidContainerID(j.ID) || *j.Ordinal < 0 || *j.Ordinal == math.MaxInt):
 		// StreamPos steps one past the ordinal, so MaxInt has no cursor past it.
 		return Cursor{}, errBadCursor
 	}
-	c := Cursor{ContainerName{j.Namespace, j.Pod, j.Container}, RunPlace{ContainerID: j.ID, Timestamp: j.Time.UTC()}}
+	c := Cursor{ContainerKey{j.Namespace, j.PodName, j.ContainerName}, RunPlace{ContainerID: j.ID, Timestamp: j.Time.UTC()}}
 	if j.Ordinal != nil {
 		c.Ordinal = *j.Ordinal
 	}
@@ -257,7 +257,7 @@ func StreamPos(b Bound, run Cursor, mode Direction) logstore.Pos {
 		}
 		return none
 	}
-	names := CompareNames(run.ContainerName, b.At.ContainerName)
+	names := CompareNames(run.ContainerKey, b.At.ContainerKey)
 	switch {
 	case names < 0 && newer, names > 0 && !newer:
 		return none

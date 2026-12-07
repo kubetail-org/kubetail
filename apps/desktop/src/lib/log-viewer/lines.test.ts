@@ -22,8 +22,8 @@ function line(cursor: string, timestamp = '2026-10-15T00:00:00Z', container = 'a
     cursor,
     message: `m-${cursor}`,
     truncatedBytes: 0,
-    stream: { namespace: 'ns', pod: 'p', container, previous: false },
-    place: { node: '', region: '', zone: '', os: '', arch: '' },
+    stream: { namespace: 'ns', podName: 'p', containerName: container, previous: false },
+    place: { nodeName: '', region: '', zone: '', os: '', arch: '' },
     gap: null,
   };
 }

@@ -1554,8 +1554,8 @@ type LogsWatchAction {
 type LogsReadLine {
   timestamp: Time!
   namespace: String!
-  pod: String!
-  container: String!
+  podName: String!
+  containerName: String!
   previous: Boolean!
   message: String!
   "The hole before this line, as the viewer's `gap`."
@@ -1825,15 +1825,15 @@ type LogGap {
 "The log a line came from. Its four fields together name the stream."
 type LogStream {
   namespace: String!
-  pod: String!
-  container: String!
+  podName: String!
+  containerName: String!
   "Whether the log is the instance before the last restart."
   previous: Boolean!
 }
 
 "Where a stream's pod runs: its node and the node's labels. Empty where the mirror does not know. It takes no part in naming the stream."
 type LogPlace {
-  node: String!
+  nodeName: String!
   region: String!
   zone: String!
   os: String!
@@ -1978,8 +1978,8 @@ input LogsViewSnapshotInput {
 input LogsViewSelectedLineInput {
   timestamp: Time!
   namespace: String!
-  pod: String!
-  container: String!
+  podName: String!
+  containerName: String!
   previous: Boolean!
   message: String!
 }

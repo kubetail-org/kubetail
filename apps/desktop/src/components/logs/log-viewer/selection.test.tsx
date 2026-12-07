@@ -37,8 +37,8 @@ const makeLine = (overrides: Partial<LogLine> = {}): LogLine => ({
   cursor: 'cursor-1',
   message: 'ERROR: something failed',
   truncatedBytes: 0,
-  stream: { namespace: 'default', pod: 'my-pod-abc', container: 'my-container', previous: false },
-  place: { node: 'node-1', region: 'us-east-1', zone: 'us-east-1a', os: 'linux', arch: 'amd64' },
+  stream: { namespace: 'default', podName: 'my-pod-abc', containerName: 'my-container', previous: false },
+  place: { nodeName: 'node-1', region: 'us-east-1', zone: 'us-east-1a', os: 'linux', arch: 'amd64' },
   gap: null,
   ...overrides,
 });

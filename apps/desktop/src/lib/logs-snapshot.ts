@@ -35,8 +35,8 @@ export function snapshotOf(view: Pick<LogsView, 'callId'>, viewport: LogViewport
     selected: viewport.selection.slice(0, MAX_SELECTED).map((line) => ({
       timestamp: line.timestamp,
       namespace: line.stream.namespace,
-      pod: line.stream.pod,
-      container: line.stream.container,
+      podName: line.stream.podName,
+      containerName: line.stream.containerName,
       previous: line.stream.previous,
       message: line.message,
     })),

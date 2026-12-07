@@ -324,7 +324,7 @@ func TestTheActionIsThePage(t *testing.T) {
 	require.Len(t, read.Lines, len(lines))
 	for i, line := range read.Lines {
 		assert.Equal(t, "prod", line.Namespace)
-		assert.Equal(t, "webapp-a", line.Pod)
+		assert.Equal(t, "webapp-a", line.PodName)
 		assert.True(t, strings.HasSuffix(lines[i], " "+line.Message), lines[i])
 	}
 	require.NotNil(t, read.ViewAround)
@@ -516,7 +516,7 @@ func TestShownOldRowsDecodeTheSame(t *testing.T) {
 			LogsRead: &tools.LogsReadAction{
 				LogsScopeInput: pod, Since: new(at.Add(-time.Hour)), Before: tools.LogsPadding{Lines: 5}, After: tools.LogsPadding{Span: "PT1M"},
 				PageFrom: new(logs.PageFromLast), ResolvedAt: at,
-				Lines:     []tools.LogsReadLine{{Timestamp: at.Add(-time.Minute), Namespace: "web", Pod: "api-0", Container: "app", Message: "panic: boom"}},
+				Lines:     []tools.LogsReadLine{{Timestamp: at.Add(-time.Minute), Namespace: "web", PodName: "api-0", ContainerName: "app", Message: "panic: boom"}},
 				OlderMore: true, Notices: []tools.LogsNotice{{Code: "cut", Message: "cut"}},
 				ViewAround: &tools.LogsViewAction{
 					LogsScopeInput: pod, Anchor: tools.LogsViewAnchor{Kind: tools.LogsAnchorAt, At: new(at.Add(-time.Minute))}, ResolvedAt: at,

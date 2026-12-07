@@ -33,9 +33,9 @@ import (
 // without its container.
 func TestALineCursorRoundTrips(t *testing.T) {
 	t.Parallel()
-	line := lineAt(StreamKey{Namespace: "prod", Pod: "web-1", Container: "app"}, 1500*time.Millisecond, 3)
+	line := lineAt(StreamKey{Namespace: "prod", PodName: "web-1", ContainerName: "app"}, 1500*time.Millisecond, 3)
 	moment := MomentAt(at(1500 * time.Millisecond))
-	own := Cursor{ContainerName: line.ContainerName, Timestamp: line.Timestamp}
+	own := Cursor{ContainerKey: line.ContainerKey, Timestamp: line.Timestamp}
 	for _, c := range []Cursor{line, moment, own} {
 		back, err := Decode(Encode(c))
 		require.NoError(t, err)
@@ -49,7 +49,7 @@ func TestALineCursorRoundTrips(t *testing.T) {
 // A line cursor is versioned JSON, base64url with no padding, its keys in one order.
 func TestALineCursorIsVersionedJSON(t *testing.T) {
 	t.Parallel()
-	c := lineAt(StreamKey{Namespace: "prod", Pod: "web-1", Container: "app"}, time.Second, 2)
+	c := lineAt(StreamKey{Namespace: "prod", PodName: "web-1", ContainerName: "app"}, time.Second, 2)
 
 	raw, err := base64.RawURLEncoding.DecodeString(Encode(c))
 
@@ -142,7 +142,7 @@ func TestALineCursorOfAnotherVersionSaysToReadAgain(t *testing.T) {
 func TestACursorTakesARuntimesID(t *testing.T) {
 	t.Parallel()
 	for _, id := range []string{"containerd://uid-web-1-app-0", "docker://3f4e", "containerd://" + strings.Repeat("a", 243)} {
-		c := lineAt(StreamKey{Namespace: "prod", Pod: "web", Container: "app"}, time.Second, 0)
+		c := lineAt(StreamKey{Namespace: "prod", PodName: "web", ContainerName: "app"}, time.Second, 0)
 		c.ContainerID = id
 		p, err := Decode(Encode(c))
 		require.NoError(t, err, id)
@@ -154,8 +154,8 @@ func TestACursorTakesARuntimesID(t *testing.T) {
 // instance id decides only an equal ordinal; against a moment, by time alone.
 func TestPositionsOrder(t *testing.T) {
 	t.Parallel()
-	a := StreamKey{Namespace: "prod", Pod: "a", Container: "app"}
-	sidecar := StreamKey{Namespace: "prod", Pod: "a", Container: "sidecar"}
+	a := StreamKey{Namespace: "prod", PodName: "a", ContainerName: "app"}
+	sidecar := StreamKey{Namespace: "prod", PodName: "a", ContainerName: "sidecar"}
 	older, newer := lineAt(a, 0, 0), lineAt(a, 0, 0)
 	older.ContainerID, newer.ContainerID = "containerd://a-0", "containerd://a-1"
 	assert.Less(t, CompareCursors(lineAt(a, 0, 5), lineAt(a, time.Second, 0)), 0)
@@ -173,7 +173,7 @@ func TestPositionsOrder(t *testing.T) {
 // lines past it must not fall before the cursor.
 func TestALaterOrdinalFollowsTheCursorWhateverItsID(t *testing.T) {
 	t.Parallel()
-	a := StreamKey{Namespace: "prod", Pod: "a", Container: "app"}
+	a := StreamKey{Namespace: "prod", PodName: "a", ContainerName: "app"}
 	for _, ids := range [][2]string{{"containerd://a-0", "containerd://a-1"}, {"containerd://a-1", "containerd://a-0"}} {
 		end, next := lineAt(a, 0, 3), lineAt(a, 0, 4)
 		end.ContainerID, next.ContainerID = ids[0], ids[1]
@@ -185,7 +185,7 @@ func TestALaterOrdinalFollowsTheCursorWhateverItsID(t *testing.T) {
 // moment bound every line of the moment.
 func TestBoundsKeepOrDropTheirLine(t *testing.T) {
 	t.Parallel()
-	a := StreamKey{Namespace: "prod", Pod: "a", Container: "app"}
+	a := StreamKey{Namespace: "prod", PodName: "a", ContainerName: "app"}
 	rec := nth("a", "app", 0, 1, "")
 	assert.False(t, Bound{lineAt(a, 0, 1), true}.Below(rec))
 	assert.True(t, Bound{lineAt(a, 0, 1), false}.Below(rec))
@@ -209,9 +209,9 @@ func TestEachStreamsBoundOffOneCursor(t *testing.T) {
 	moment := at(0).UnixNano()
 	ats := func(ord int) logstore.Pos { return logstore.Pos{TS: moment, Ord: ord} }
 	stream := func(pod, id string) Cursor {
-		return Cursor{ContainerName{"prod", pod, "app"}, RunPlace{ContainerID: id}}
+		return Cursor{ContainerKey{"prod", pod, "app"}, RunPlace{ContainerID: id}}
 	}
-	cursor := Bound{Cursor{ContainerName{"prod", "web-1", "app"}, RunPlace{"b", at(0), 2}}, false}
+	cursor := Bound{Cursor{ContainerKey{"prod", "web-1", "app"}, RunPlace{"b", at(0), 2}}, false}
 	for name, tc := range map[string]struct {
 		in           Cursor
 		newer, older logstore.Pos

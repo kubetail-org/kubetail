@@ -50,21 +50,21 @@ type Gap struct {
 // StreamKey names one log a line came from: a pod's container, and whether it is
 // the instance before the last restart.
 type StreamKey struct {
-	Namespace string
-	Pod       string
-	Container string
-	Previous  bool
+	Namespace     string
+	PodName       string
+	ContainerName string
+	Previous      bool
 }
 
 // Place is where a pod runs: its node and the node's region, zone, OS and
 // architecture, empty where the mirror does not know. It describes a stream and
 // takes no part in naming it.
 type Place struct {
-	Node   string
-	Region string
-	Zone   string
-	OS     string
-	Arch   string
+	NodeName string
+	Region   string
+	Zone     string
+	OS       string
+	Arch     string
 }
 
 // Cursor is the cursor naming rec, which a fetch or a follow resumes past.

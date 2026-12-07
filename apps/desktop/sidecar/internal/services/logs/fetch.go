@@ -739,7 +739,7 @@ type pageCursor struct {
 	resolvedWindow
 
 	newer         bool
-	seen          map[logline.ContainerName]logline.RunPlace
+	seen          map[logline.ContainerKey]logline.RunPlace
 	at            logline.Cursor
 	before, after int
 }
@@ -775,11 +775,11 @@ var errBadSeen = refusal.New(refusal.CodeCursorInvalid, "a seen entry is a line 
 // of its stream nearest the read, whatever their order. Of two for one stream the
 // newer stands on a newer read and the older on an older one, so no stream reads
 // a line the caller holds again.
-func seenOf(seen []string, newer bool) (map[logline.ContainerName]logline.RunPlace, error) {
+func seenOf(seen []string, newer bool) (map[logline.ContainerKey]logline.RunPlace, error) {
 	if len(seen) == 0 {
 		return nil, nil
 	}
-	out := make(map[logline.ContainerName]logline.RunPlace, len(seen))
+	out := make(map[logline.ContainerKey]logline.RunPlace, len(seen))
 	for _, s := range seen {
 		c, err := logline.Decode(s)
 		if err != nil {
@@ -795,20 +795,20 @@ func seenOf(seen []string, newer bool) (map[logline.ContainerName]logline.RunPla
 
 // keepFarther sets c's stream's entry in entries to c, unless the entry lies
 // farther the way the read goes: newer on a newer read, older on an older one.
-func keepFarther(entries map[logline.ContainerName]logline.RunPlace, c logline.Cursor, newer bool) {
-	e, ok := entries[c.ContainerName]
+func keepFarther(entries map[logline.ContainerKey]logline.RunPlace, c logline.Cursor, newer bool) {
+	e, ok := entries[c.ContainerKey]
 	if ok {
-		order := logline.CompareCursors(c, logline.Cursor{ContainerName: c.ContainerName, RunPlace: e})
+		order := logline.CompareCursors(c, logline.Cursor{ContainerKey: c.ContainerKey, RunPlace: e})
 		if newer && order < 0 || !newer && order > 0 {
 			return
 		}
 	}
-	entries[c.ContainerName] = c.RunPlace
+	entries[c.ContainerKey] = c.RunPlace
 }
 
 // mergeSeen is entries, which the caller owns, with a request's Seen merged in,
 // the newer line of a stream standing: Seen goes only beside a newer cursor.
-func mergeSeen(entries map[logline.ContainerName]logline.RunPlace, seen []string) (map[logline.ContainerName]logline.RunPlace, error) {
+func mergeSeen(entries map[logline.ContainerKey]logline.RunPlace, seen []string) (map[logline.ContainerKey]logline.RunPlace, error) {
 	more, err := seenOf(seen, true)
 	if err != nil {
 		return nil, err
@@ -817,7 +817,7 @@ func mergeSeen(entries map[logline.ContainerName]logline.RunPlace, seen []string
 		return more, nil
 	}
 	for name, place := range more {
-		keepFarther(entries, logline.Cursor{ContainerName: name, RunPlace: place}, true)
+		keepFarther(entries, logline.Cursor{ContainerKey: name, RunPlace: place}, true)
 	}
 	return entries, nil
 }
@@ -907,8 +907,8 @@ func (c pageCursor) keyFor(ps pageStream) logstore.Pos {
 	// While a newer cursor's near edge is unknown, at is its floor: the lines before
 	// it are the older pages'.
 	floor := c.newer && c.nearEdge().At.IsZero() && !c.at.IsZero()
-	if e, ok := c.seen[run.ContainerName]; ok {
-		entry := logline.Cursor{ContainerName: run.ContainerName, RunPlace: e}
+	if e, ok := c.seen[run.ContainerKey]; ok {
+		entry := logline.Cursor{ContainerKey: run.ContainerKey, RunPlace: e}
 		if !floor || logline.CompareCursors(entry, c.at) >= 0 {
 			b = logline.Bound{At: entry, Inclusive: false}
 		}
@@ -1063,15 +1063,15 @@ func clamp(n, lines int) int { return max(0, min(n, lines)) }
 // reach the way c reads, the farther of two runs of one name standing, and each
 // other stream at its incoming entry. An entry for a stream that left the scope
 // is dropped. An older cursor has entries only from a first page's Seen.
-func (c pageCursor) reached(m merge) map[logline.ContainerName]logline.RunPlace {
+func (c pageCursor) reached(m merge) map[logline.ContainerKey]logline.RunPlace {
 	if !c.newer && len(c.seen) == 0 {
 		return nil
 	}
-	out := map[logline.ContainerName]logline.RunPlace{}
-	passed := map[logline.ContainerName]logline.Cursor{}
+	out := map[logline.ContainerKey]logline.RunPlace{}
+	passed := map[logline.ContainerKey]logline.Cursor{}
 	dir := c.dir()
 	for _, r := range m.reaches {
-		name := r.run.ContainerName
+		name := r.run.ContainerKey
 		if e, ok := c.seen[name]; ok {
 			out[name] = e
 		}
@@ -1111,7 +1111,7 @@ func (r streamReach) lastOnPage(dir logline.Direction, recs []logline.Record) lo
 	var out logline.Cursor
 	for _, rec := range recs {
 		c := logline.CursorOf(rec)
-		if c.ContainerName == r.run.ContainerName && c.ContainerID == r.run.ContainerID && (out.IsZero() || beyond(dir, c, out)) {
+		if c.ContainerKey == r.run.ContainerKey && c.ContainerID == r.run.ContainerID && (out.IsZero() || beyond(dir, c, out)) {
 			out = c
 		}
 	}
@@ -1131,15 +1131,15 @@ func farthest(dir logline.Direction, m merge) logline.Cursor {
 
 // newestOnPage is each stream's newest line among recs, the later of two runs of
 // one name standing.
-func newestOnPage(recs []logline.Record) map[logline.ContainerName]logline.RunPlace {
-	newest := map[logline.ContainerName]logline.Cursor{}
+func newestOnPage(recs []logline.Record) map[logline.ContainerKey]logline.RunPlace {
+	newest := map[logline.ContainerKey]logline.Cursor{}
 	for _, rec := range recs {
 		c := logline.CursorOf(rec)
-		if cur, ok := newest[c.ContainerName]; !ok || beyond(logline.Newer, c, cur) {
-			newest[c.ContainerName] = c
+		if cur, ok := newest[c.ContainerKey]; !ok || beyond(logline.Newer, c, cur) {
+			newest[c.ContainerKey] = c
 		}
 	}
-	out := make(map[logline.ContainerName]logline.RunPlace, len(newest))
+	out := make(map[logline.ContainerKey]logline.RunPlace, len(newest))
 	for name, c := range newest {
 		out[name] = c.RunPlace
 	}
@@ -1248,10 +1248,10 @@ func encodePageCursor(c pageCursor) string {
 		At: optionalJSON(c.at),
 	}
 	for name, place := range c.seen {
-		j.Seen = append(j.Seen, logline.Cursor{ContainerName: name, RunPlace: place}.ToJSON())
+		j.Seen = append(j.Seen, logline.Cursor{ContainerKey: name, RunPlace: place}.ToJSON())
 	}
 	slices.SortFunc(j.Seen, func(a, b logline.CursorJSON) int {
-		return logline.CompareNames(logline.ContainerName{Namespace: a.Namespace, Pod: a.Pod, Container: a.Container}, logline.ContainerName{Namespace: b.Namespace, Pod: b.Pod, Container: b.Container})
+		return logline.CompareNames(logline.ContainerKey{Namespace: a.Namespace, PodName: a.PodName, ContainerName: a.ContainerName}, logline.ContainerKey{Namespace: b.Namespace, PodName: b.PodName, ContainerName: b.ContainerName})
 	})
 	raw, err := json.Marshal(j)
 	if err != nil { // coverage:ignore plain values always marshal
@@ -1316,17 +1316,17 @@ func decodePageCursor(s string) (pageCursor, error) {
 		return pageCursor{}, err
 	}
 	if len(j.Seen) > 0 {
-		c.seen = make(map[logline.ContainerName]logline.RunPlace, len(j.Seen))
+		c.seen = make(map[logline.ContainerKey]logline.RunPlace, len(j.Seen))
 	}
 	for _, e := range j.Seen {
 		line, err := e.Cursor()
 		if err != nil {
 			return pageCursor{}, err
 		}
-		if line.ContainerName == (logline.ContainerName{}) {
+		if line.ContainerKey == (logline.ContainerKey{}) {
 			return pageCursor{}, errBadPageCursor
 		}
-		c.seen[line.ContainerName] = line.RunPlace
+		c.seen[line.ContainerKey] = line.RunPlace
 	}
 	if err := c.check(); err != nil {
 		return pageCursor{}, err
@@ -1524,7 +1524,7 @@ func (ps pageStream) exhausted() bool { return ps.st == nil }
 // run is ps's container and runtime id, at no moment: what orders its lines
 // against another stream's at one moment.
 func (ps pageStream) run() logline.Cursor {
-	return logline.Cursor{Namespace: ps.row.Namespace, Pod: ps.row.Pod, Container: ps.row.Container, ContainerID: ps.row.ContainerID}
+	return logline.Cursor{Namespace: ps.row.Namespace, PodName: ps.row.PodName, ContainerName: ps.row.ContainerName, ContainerID: ps.row.ContainerID}
 }
 
 // pageStreams files t's streams in file, each as its instance's row, and answers
@@ -1678,7 +1678,7 @@ func onward(mode logline.Direction, a, b logstore.Pos) bool {
 // podOf is what the mirror holds of row's pod: nothing once the pod is gone, though a
 // later pod of its name runs.
 func podOf(t target, row logstore.Stream) podNow {
-	key := row.Namespace + "/" + row.Pod
+	key := row.Namespace + "/" + row.PodName
 	live := row.PodUID != "" && t.pods[key] == row.PodUID
 	return podNow{live: live, def: t.defaults[key], place: t.places[key]}
 }
@@ -1686,10 +1686,10 @@ func podOf(t target, row logstore.Stream) podNow {
 // fileStream is row as a page reads it from the file: previous unless it is its
 // container's current instance.
 func fileStream(t target, row logstore.Stream) pageStream {
-	current := t.current[containerKey(row.Namespace, row.Pod, row.Container)]
+	current := t.current[containerKey(row.Namespace, row.PodName, row.ContainerName)]
 	return pageStream{
 		row:   row,
-		key:   logline.StreamKey{Namespace: row.Namespace, Pod: row.Pod, Container: row.Container, Previous: row.ContainerID != current},
+		key:   logline.StreamKey{Namespace: row.Namespace, PodName: row.PodName, ContainerName: row.ContainerName, Previous: row.ContainerID != current},
 		place: podOf(t, row).placeOf(row),
 	}
 }
@@ -1711,10 +1711,10 @@ func fileStreams(ctx context.Context, file *logstore.Store, streams []stream) ([
 	rows := make([]logstore.Stream, len(streams))
 	for i, st := range streams {
 		rows[i] = logstore.Stream{
-			Namespace: st.key.Namespace, Pod: st.key.Pod, PodUID: st.gen.uid,
-			Container: st.key.Container, Default: st.isDefault, ContainerID: st.gen.instance,
+			Namespace: st.key.Namespace, PodName: st.key.PodName, PodUID: st.gen.uid,
+			ContainerName: st.key.ContainerName, Default: st.isDefault, ContainerID: st.gen.instance,
 			StartedAt: st.startedAt, FinishedAt: st.finishedAt,
-			Node: st.place.Node, Region: st.place.Region, Zone: st.place.Zone, OS: st.place.OS, Arch: st.place.Arch,
+			NodeName: st.place.NodeName, Region: st.place.Region, Zone: st.place.Zone, OS: st.place.OS, Arch: st.place.Arch,
 			Labels: st.labels, Owners: st.owners,
 		}
 	}
@@ -1729,7 +1729,7 @@ func fileStreams(ctx context.Context, file *logstore.Store, streams []stream) ([
 	for _, st := range streams {
 		if st.previous != "" && st.previousFinishedAt != 0 {
 			finished = append(finished, logstore.Stream{
-				Namespace: st.key.Namespace, Pod: st.key.Pod, Container: st.key.Container,
+				Namespace: st.key.Namespace, PodName: st.key.PodName, ContainerName: st.key.ContainerName,
 				ContainerID: st.previous, FinishedAt: st.previousFinishedAt,
 			})
 		}
@@ -1757,14 +1757,14 @@ func (p podNow) placeOf(row logstore.Stream) logline.Place {
 	if p.live {
 		return p.place
 	}
-	return logline.Place{Node: row.Node, Region: row.Region, Zone: row.Zone, OS: row.OS, Arch: row.Arch}
+	return logline.Place{NodeName: row.NodeName, Region: row.Region, Zone: row.Zone, OS: row.OS, Arch: row.Arch}
 }
 
 // isDefault is whether row's container is the pod's default: the one the mirror names
 // while it holds the pod, since its annotation can move, else the rows marked so.
 func (p podNow) isDefault(row logstore.Stream) bool {
 	if p.live {
-		return row.Container == p.def
+		return row.ContainerName == p.def
 	}
 	return row.Default
 }
@@ -1777,11 +1777,11 @@ func fileRows(t target, held []logstore.Stream, src ScopeSource, filters []Scope
 	var out []logstore.Stream
 	count := map[string]int{}
 	for _, row := range held {
-		pod, instances := podOf(t, row), row.PodUID+"/"+row.Container
+		pod, instances := podOf(t, row), row.PodUID+"/"+row.ContainerName
 		switch {
-		case len(src.Containers) > 0 && !slices.Contains(src.Containers, row.Container),
+		case len(src.Containers) > 0 && !slices.Contains(src.Containers, row.ContainerName),
 			len(src.Containers) == 0 && !src.AllContainers && !pod.isDefault(row),
-			src.Previous && row.ContainerID == t.current[containerKey(row.Namespace, row.Pod, row.Container)],
+			src.Previous && row.ContainerID == t.current[containerKey(row.Namespace, row.PodName, row.ContainerName)],
 			!keptByFilters(pod.placeOf(row), filters),
 			count[instances] == maxInstances:
 			continue
@@ -1798,7 +1798,7 @@ func keptByFilters(place logline.Place, filters []ScopeFilter) bool {
 		var value string
 		switch f.Field {
 		case FilterNode:
-			value = place.Node
+			value = place.NodeName
 		case FilterRegion:
 			value = place.Region
 		case FilterZone:
@@ -2613,7 +2613,7 @@ func (w walker) walk(key logstore.Pos) (walked, error) {
 	reached := streamReach{run: w.ps.run()}
 	if short && !spent && !w.fill.stop.IsZero() && (stop.IsZero() || beyond(w.q.mode, w.fill.stop, stop)) {
 		stop = w.fill.stop
-		reached.stop = logline.Cursor{ContainerName: reached.run.ContainerName, Timestamp: stop.Timestamp}
+		reached.stop = logline.Cursor{ContainerKey: reached.run.ContainerKey, Timestamp: stop.Timestamp}
 	}
 	transient := kubelet.FailureKind(w.fill.err) == kubelet.FailTransient && !errors.Is(w.fill.err, errRestarted)
 	left := gap && transient && !w.q.full(len(recs), past)
@@ -2818,7 +2818,7 @@ func mergePage(ctx context.Context, readings []*kubelet.Read, mode logline.Direc
 			return merge{}, errReplaced
 		default:
 			// Every cut has an edge: a stop with none is a fault.
-			return merge{}, fmt.Errorf("logs: %s/%s stopped short before a line in range", r.Key.Pod, r.Key.Container)
+			return merge{}, fmt.Errorf("logs: %s/%s stopped short before a line in range", r.Key.PodName, r.Key.ContainerName)
 		}
 	}
 	// A page past the limit is cut at the far end, and the cursor is the last line kept.
@@ -2877,7 +2877,7 @@ func everyStreamFailed(skipped []string) error {
 // skippedLine is the page's line naming key, a stream err kept it from reading. A
 // transport error can carry a URL's userinfo or the server's bytes.
 func skippedLine(key logline.StreamKey, err error) string {
-	return key.Pod + "/" + key.Container + ": " + logline.StripControl(safe.Safe(err))
+	return key.PodName + "/" + key.ContainerName + ": " + logline.StripControl(safe.Safe(err))
 }
 
 // beyond is whether a lies past b in the direction mode reads: later newer,

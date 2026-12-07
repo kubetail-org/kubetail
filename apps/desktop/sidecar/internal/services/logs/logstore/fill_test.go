@@ -284,7 +284,7 @@ func TestAtBeginningAndAtEndAreWritten(t *testing.T) {
 	end.AtBeginning, end.AtEnd = true, true
 	assert.Equal(t, []Chunk{end}, chunksOfStream(t, s, id))
 
-	other, err := s.PutStreams(t.Context(), []Stream{{Namespace: "web", Pod: "api-7f9c", Container: "app", ContainerID: "containerd://2"}})
+	other, err := s.PutStreams(t.Context(), []Stream{{Namespace: "web", PodName: "api-7f9c", ContainerName: "app", ContainerID: "containerd://2"}})
 	require.NoError(t, err)
 	write(t, s, Fill{Stream: other[0], Backend: "kubelet", Lines: lines(at(5, 0))})
 	write(t, s, Fill{Stream: other[0], Backend: "kubelet", Next: new(at(5, 0)), AtBeginning: true},

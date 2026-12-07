@@ -20,8 +20,8 @@ const NOW = Date.parse('2026-10-15T12:00:00.000Z');
 
 function stream(pod: string, weight?: number): FakeStream {
   return {
-    stream: { namespace: 'default', pod, container: 'app', previous: false },
-    place: { node: `node-${pod}`, region: 'r', zone: 'z', os: 'linux', arch: 'arm64' },
+    stream: { namespace: 'default', podName: pod, containerName: 'app', previous: false },
+    place: { nodeName: `node-${pod}`, region: 'r', zone: 'z', os: 'linux', arch: 'arm64' },
     weight,
   };
 }
@@ -114,21 +114,21 @@ describe('the log', () => {
 
   it('writes the streams in a fixed rotation, each in proportion to its weight', () => {
     const fake = new FakeClient({ lines: 120, streams: [stream('a'), stream('b'), stream('c')] });
-    const pods = Array.from({ length: 6 }, (_, i) => fake.lineAt(i).stream.pod);
+    const pods = Array.from({ length: 6 }, (_, i) => fake.lineAt(i).stream.podName);
     expect(pods).toEqual(['a', 'b', 'c', 'a', 'b', 'c']);
 
     const weighted = new FakeClient({ lines: 120, streams: [stream('a', 10), stream('b', 10), stream('c', 1)] });
     const count = (pod: string) =>
-      Array.from({ length: 105 }, (_, i) => weighted.lineAt(i).stream.pod).filter((p) => p === pod).length;
+      Array.from({ length: 105 }, (_, i) => weighted.lineAt(i).stream.podName).filter((p) => p === pod).length;
     expect([count('a'), count('b'), count('c')]).toEqual([50, 50, 5]);
     // Spread through the round, not bunched at its start.
-    const round = Array.from({ length: 21 }, (_, i) => weighted.lineAt(i).stream.pod).join('');
+    const round = Array.from({ length: 21 }, (_, i) => weighted.lineAt(i).stream.podName).join('');
     expect(round).not.toMatch(/aaaaa/);
   });
 
   it('carries each stream’s place', () => {
     const fake = new FakeClient({ lines: 2, streams: [stream('a'), stream('b')] });
-    expect(fake.lineAt(1).place.node).toBe('node-b');
+    expect(fake.lineAt(1).place.nodeName).toBe('node-b');
     expect(fake.lineAt(1).stream).toEqual(stream('b').stream);
   });
 
@@ -402,7 +402,12 @@ describe('follow', () => {
     await vi.advanceTimersByTimeAsync(0);
 
     fake.append(4);
-    expect(follow.frames.map((f) => (f.kind === 'Line' ? f.line.stream.pod : f.kind))).toEqual(['a', 'a', 'b', 'b']);
+    expect(follow.frames.map((f) => (f.kind === 'Line' ? f.line.stream.podName : f.kind))).toEqual([
+      'a',
+      'a',
+      'b',
+      'b',
+    ]);
     expect(follow.lines()).toEqual([0, 2, 1, 3]);
 
     fake.append(1);
@@ -468,7 +473,7 @@ describe('the knobs', () => {
     fake.skip(b.stream);
 
     const page = await fetchNow(fake, first(10));
-    expect(page.lines.map((l) => l.stream.pod)).toEqual(['a', 'a', 'a', 'a', 'a']);
+    expect(page.lines.map((l) => l.stream.podName)).toEqual(['a', 'a', 'a', 'a', 'a']);
     expect(page.notices).toHaveLength(1);
     expect(page.notices[0].code).toBe('stream-skipped');
     expect(page.notices[0].message).toContain('default/b/app');

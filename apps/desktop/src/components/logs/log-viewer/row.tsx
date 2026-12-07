@@ -74,16 +74,16 @@ export function cellStyle(widths: Map<WidthKey, number>, key: WidthKey) {
 // `relative` anchors the `sr-only` names here: a transcript card draws the dot in a
 // scroller that is not positioned, and an absolute span anchored past it escapes its clip.
 export function Dot({ line }: { line: LogLine }) {
-  const { namespace, pod, container } = line.stream;
+  const { namespace, podName, containerName } = line.stream;
   return (
     <span className="relative inline-flex items-center">
       <span
         aria-hidden
         className="inline-block size-2 rounded-full"
-        style={{ backgroundColor: dotColor(namespace, pod, container) }}
+        style={{ backgroundColor: dotColor(namespace, podName, containerName) }}
       />
       <span className="sr-only">
-        <VisibleText text={`${pod}/${container}`} />
+        <VisibleText text={`${podName}/${containerName}`} />
       </span>
     </span>
   );

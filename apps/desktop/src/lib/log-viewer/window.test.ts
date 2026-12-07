@@ -29,8 +29,8 @@ function line(i: number, second = i, container = 'app'): LogLine {
     cursor: `c${i}`,
     message: `line ${i}`,
     truncatedBytes: 0,
-    stream: { namespace: 'ns', pod: 'p', container, previous: false },
-    place: { node: '', region: '', zone: '', os: '', arch: '' },
+    stream: { namespace: 'ns', podName: 'p', containerName: container, previous: false },
+    place: { nodeName: '', region: '', zone: '', os: '', arch: '' },
     gap: null,
   };
 }
@@ -514,8 +514,8 @@ describe('seen', () => {
   it('reads on after a follow from the page that pinned it, holding no line twice', async () => {
     vi.useFakeTimers();
     const streams = ['a', 'b'].map((container) => ({
-      stream: { namespace: 'ns', pod: 'p', container, previous: false },
-      place: { node: '', region: '', zone: '', os: '', arch: '' },
+      stream: { namespace: 'ns', podName: 'p', containerName: container, previous: false },
+      place: { nodeName: '', region: '', zone: '', os: '', arch: '' },
     }));
     const fake = new FakeClient({ lines: 40, streams, repeat: 6 });
     const w = make({ firstPageSize: 10, pageSize: 10 });
@@ -755,8 +755,8 @@ const PAGE = 8;
 const FIRST_PAGE = 12;
 
 const pod = (name: string, weight: number): FakeStream => ({
-  stream: { namespace: 'walk', pod: name, container: 'app', previous: false },
-  place: { node: `node-${name}`, region: '', zone: '', os: 'linux', arch: 'amd64' },
+  stream: { namespace: 'walk', podName: name, containerName: 'app', previous: false },
+  place: { nodeName: `node-${name}`, region: '', zone: '', os: 'linux', arch: 'amd64' },
   weight,
 });
 
@@ -1065,7 +1065,7 @@ async function walk(seed: number) {
     // Each container's held lines are one run of its log, but for lines an empty read passed over.
     const byContainer = new Map<string, number[]>();
     held.map(index).forEach((i) => {
-      const key = fake.lineAt(i).stream.pod;
+      const key = fake.lineAt(i).stream.podName;
       byContainer.set(key, [...(byContainer.get(key) ?? []), i]);
     });
     let broken: string | null = null;
@@ -1073,7 +1073,7 @@ async function walk(seed: number) {
       const sorted = indexes.toSorted((a, b) => a - b);
       for (let k = 1; k < sorted.length; k += 1) {
         for (let i = sorted[k - 1] + 1; i < sorted[k]; i += 1) {
-          if (fake.lineAt(i).stream.pod === name && !inPassed(i)) broken ??= name;
+          if (fake.lineAt(i).stream.podName === name && !inPassed(i)) broken ??= name;
         }
       }
     });

@@ -40,7 +40,7 @@ import (
 func record(offset time.Duration, ordinal int, msg string) logline.Record {
 	return logline.Record{
 		Timestamp: clock.Add(offset), Message: msg,
-		Stream:      logline.StreamKey{Namespace: "payments", Pod: "webapp-a", Container: "app"},
+		Stream:      logline.StreamKey{Namespace: "payments", PodName: "webapp-a", ContainerName: "app"},
 		ContainerID: "containerd://3f9a", Ordinal: ordinal,
 	}
 }
@@ -166,8 +166,8 @@ func TestTheLimitthLineEndsIt(t *testing.T) {
 func TestLinesAreOrderedAcrossContainers(t *testing.T) {
 	t.Parallel()
 	a, b, c := record(time.Second, 0, "panic: a"), record(2*time.Second, 0, "panic: b"), record(2*time.Second, 0, "panic: c")
-	a.Stream.Pod, a.ContainerID = "webapp-b", "containerd://0b1c"
-	c.Stream.Pod, c.ContainerID = "webapp-c", "containerd://0c1d"
+	a.Stream.PodName, a.ContainerID = "webapp-b", "containerd://0b1c"
+	c.Stream.PodName, c.ContainerID = "webapp-c", "containerd://0c1d"
 	f := tailOver(t, webappIn(3, logsinput.SampleBudget), nil, line(c), line(b), line(a))
 	f.waited(t)
 

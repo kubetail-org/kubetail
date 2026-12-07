@@ -423,15 +423,16 @@ type LogsWatchAction struct {
 }
 
 // LogsReadLine is one line of a sample, as the model read it, and the hole before
-// it, nil with none.
+// it, nil with none. Its JSON keys are what stored actions and watch results hold,
+// so PodName and ContainerName keep "pod" and "container".
 type LogsReadLine struct {
-	Timestamp time.Time `json:"timestamp"`
-	Namespace string    `json:"namespace"`
-	Pod       string    `json:"pod"`
-	Container string    `json:"container"`
-	Previous  bool      `json:"previous"`
-	Message   string    `json:"message"`
-	Gap       *LogsGap  `json:"gap"`
+	Timestamp     time.Time `json:"timestamp"`
+	Namespace     string    `json:"namespace"`
+	PodName       string    `json:"pod"`
+	ContainerName string    `json:"container"`
+	Previous      bool      `json:"previous"`
+	Message       string    `json:"message"`
+	Gap           *LogsGap  `json:"gap"`
 	// TruncatedBytes is the bytes the request's message cap cut off Message.
 	TruncatedBytes int `json:"truncatedBytes"`
 }

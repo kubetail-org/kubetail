@@ -107,7 +107,7 @@ func LineText(rec logline.Record, place string) string {
 
 // streamOf is a stream as a line names it.
 func streamOf(k logline.StreamKey) string {
-	s := k.Namespace + "/" + k.Pod + "/" + k.Container
+	s := k.Namespace + "/" + k.PodName + "/" + k.ContainerName
 	if k.Previous {
 		s += " (previous)"
 	}
@@ -124,7 +124,7 @@ func Stamp(t time.Time) string { return t.UTC().Format(stampLayout) }
 // ReadLine is rec as an action keeps it.
 func ReadLine(rec logline.Record) tools.LogsReadLine {
 	return tools.LogsReadLine{
-		Timestamp: rec.Timestamp, Namespace: rec.Stream.Namespace, Pod: rec.Stream.Pod, Container: rec.Stream.Container,
+		Timestamp: rec.Timestamp, Namespace: rec.Stream.Namespace, PodName: rec.Stream.PodName, ContainerName: rec.Stream.ContainerName,
 		Previous: rec.Stream.Previous, Message: rec.Message, Gap: rec.Gap, TruncatedBytes: rec.TruncatedBytes,
 	}
 }

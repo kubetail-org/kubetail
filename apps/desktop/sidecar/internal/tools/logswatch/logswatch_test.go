@@ -378,7 +378,7 @@ func TestShownOldRowsDecodeTheSame(t *testing.T) {
 	for stored, want := range map[string]tools.WatchResult{
 		`{"text":"1 line","lines":[{"timestamp":"2026-10-20T09:29:00Z","namespace":"web","pod":"api-0","container":"app","previous":false,"message":"panic: boom","gap":null,"truncatedBytes":0}],"endedBecause":"limit","viewAround":{"sources":[{"namespace":"web","kind":"pod","name":"api-0","containers":null,"allContainers":false,"previous":false}],"filters":null,"grep":"","anchor":{"kind":"at","at":"2026-10-20T09:29:00Z"},"pinToEnd":false,"resolvedAt":"2026-10-20T09:30:00Z"}}`: {
 			Text:         "1 line",
-			Lines:        []tools.LogsReadLine{{Timestamp: at.Add(-time.Minute), Namespace: "web", Pod: "api-0", Container: "app", Message: "panic: boom"}},
+			Lines:        []tools.LogsReadLine{{Timestamp: at.Add(-time.Minute), Namespace: "web", PodName: "api-0", ContainerName: "app", Message: "panic: boom"}},
 			EndedBecause: "limit",
 			ViewAround:   &tools.LogsViewAction{LogsScopeInput: pod, Anchor: tools.LogsViewAnchor{Kind: tools.LogsAnchorAt, At: new(at.Add(-time.Minute))}, ResolvedAt: at},
 		},

@@ -64,11 +64,11 @@ export function getPlainAttribute(line: LogLine, col: Column): string {
     case 'Dot':
       return '';
     case 'Pod':
-      return line.stream.pod;
+      return line.stream.podName;
     case 'Container':
-      return line.stream.container;
+      return line.stream.containerName;
     case 'Node':
-      return line.place.node;
+      return line.place.nodeName;
     case 'Region':
       return line.place.region;
     case 'Zone':
@@ -90,8 +90,8 @@ function formatRow(line: LogLine, columns: Column[], filter?: Set<Column>): stri
 }
 
 /** A line's stream as its hole's notice names it: two instances of a container share a name. */
-export function streamName({ namespace, pod, container, previous }: LogLine['stream']): string {
-  return `${namespace}/${pod}/${container}${previous ? ' (previous)' : ''}`;
+export function streamName({ namespace, podName, containerName, previous }: LogLine['stream']): string {
+  return `${namespace}/${podName}/${containerName}${previous ? ' (previous)' : ''}`;
 }
 
 /** A line's hole as its notice draws it, unspelled; null with none. */
