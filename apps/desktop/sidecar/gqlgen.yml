@@ -219,6 +219,9 @@ models:
   ClusterCachedDataObjectStatus:
     model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster.ClusterCachedDataObjectStatus
 
+  ClusterCachedDataObjectContainerStatus:
+    model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster.ClusterCachedDataObjectContainerStatus
+
   ClusterCachedDataObjectStatusVerdict:
     model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster.ClusterCachedDataObjectStatusVerdict
     enum_values:

@@ -141,7 +141,7 @@ func TestEveryViewReads(t *testing.T) {
 		"kinds": {"api_version", "api_group", "version", "kind", "resource", "scope", "is_crd", "count"},
 		"containers": {"pod_uid", "name", "init", "position", "sidecar", "image", "running_image", "image_id", "container_id", "ready", "restarts",
 			"state", "reason", "exit_code", "last_reason", "last_exit_code", "last_container_id",
-			"cpu_request", "cpu_limit", "memory_request", "memory_limit"},
+			"cpu_request", "cpu_limit", "memory_request", "memory_limit", "status_label", "status_verdict", "status_expires_at"},
 		"selects": {"selector_uid", "pod_uid"},
 		"refs":    {"object_uid", "path", "to_group", "to_kind", "to_namespace", "to_name", "key", "optional", "to_uid", "to_listed"},
 		"deleted_objects": {"uid", "api_version", "api_group", "version", "kind", "namespace", "name",

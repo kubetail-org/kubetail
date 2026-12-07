@@ -83,7 +83,7 @@ func object(t testing.TB, k Kind, ns, name, meta, rest string) *unstructured.Uns
 // overviewPod is a pod whose status is status, a JSON object.
 func overviewPod(t testing.TB, ns, name, status string) *unstructured.Unstructured {
 	t.Helper()
-	return object(t, podKind, ns, name, "", `"status":`+status)
+	return withContainerSpecs(t, object(t, podKind, ns, name, "", `"status":`+status))
 }
 
 const (
@@ -239,11 +239,11 @@ func TestAProblemPodNamesItsWorkload(t *testing.T) {
 	s := overviewStore(t)
 	// The ReplicaSet is not in the store: the owner is read off the pod.
 	put(t, s, podKind,
-		object(t, podKind, "shop", "web-7d9f-x", `"labels":{"pod-template-hash":"7d9f"},
+		withContainerSpecs(t, object(t, podKind, "shop", "web-7d9f-x", `"labels":{"pod-template-hash":"7d9f"},
 			"ownerReferences":[{"uid":"rs","kind":"ReplicaSet","name":"web-7d9f","controller":true}]`,
-			`"status":`+failedPod("2026-11-30T09:00:00Z")),
-		object(t, podKind, "shop", "db-0", `"ownerReferences":[{"uid":"sts","kind":"StatefulSet","name":"db","controller":true}]`,
-			`"status":`+failedPod("2026-11-30T10:00:00Z")),
+			`"status":`+failedPod("2026-11-30T09:00:00Z"))),
+		withContainerSpecs(t, object(t, podKind, "shop", "db-0", `"ownerReferences":[{"uid":"sts","kind":"StatefulSet","name":"db","controller":true}]`,
+			`"status":`+failedPod("2026-11-30T10:00:00Z"))),
 		overviewPod(t, "shop", "bare", failedPod("2026-11-30T11:00:00Z")),
 	)
 
@@ -320,8 +320,8 @@ func TestAMirrorPodsRowCarriesItsStaticPodsUID(t *testing.T) {
 
 	s := overviewStore(t)
 	put(t, s, podKind,
-		object(t, podKind, "kube-system", "etcd-node", `"annotations":{"kubernetes.io/config.mirror":"static-uid"}`,
-			`"status":`+crashingPod("2026-11-30T09:00:00Z")),
+		withContainerSpecs(t, object(t, podKind, "kube-system", "etcd-node", `"annotations":{"kubernetes.io/config.mirror":"static-uid"}`,
+			`"status":`+crashingPod("2026-11-30T09:00:00Z"))),
 		overviewPod(t, "shop", "web", crashingPod("2026-11-30T10:00:00Z")),
 	)
 

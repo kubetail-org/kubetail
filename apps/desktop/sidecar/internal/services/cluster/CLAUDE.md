@@ -182,7 +182,8 @@ One SQLite file per cache behind a refcounted `Manager`. → [ADR](../../../../d
   written into the wrap, never bound. → [ADR](../../../../docs/adr/2026-10-25-the-sidecars-own-mirror-statements-compile-once-per-file.md).
 - **`status_first_seen_at` is the cache's clock, `status_cluster_at` the cluster's**: never
   combine them.
-- **A pod's retry reads the row it replaces; the janitor rereads it at `status_expires_at`** (`podrecovery.go`). → [ADR](../../../../docs/adr/2026-12-07-read-a-crash-loops-retry-as-recovering.md)
+- **A container's retry reads its `containers` row before the write replaces it; the janitor
+  rereads a pod at its first container's `status_expires_at`** (`podrecovery.go`). → [ADR](../../../../docs/adr/2026-12-07-read-a-crash-loops-retry-as-recovering.md), [ADR](../../../../docs/adr/2026-12-07-read-a-status-per-container-and-the-pods-from-its-worst.md)
 - **A kind's count is `kind_counts`, trigger-maintained.** `KindCatalogIn(namespace)` counts on
   every read through an index range per kind (`TestTheNamespacedKindCountsAreServedByIndexes`).
 - The change signal is a coalesced ping, never a row delta. → [ADR](../../../../docs/adr/2026-08-26-store-change-ping-bus.md).

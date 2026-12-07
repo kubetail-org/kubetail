@@ -3,6 +3,7 @@ title: Read a crash loop's retry as recovering until it proves itself
 date: 2026-12-07
 scope: sidecar
 status: Accepted
+amended_by: [Read a status per container, and a pod's from its worst](2026-12-07-read-a-status-per-container-and-the-pods-from-its-worst.md)
 ---
 
 # Read a crash loop's retry as recovering until it proves itself

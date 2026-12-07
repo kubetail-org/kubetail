@@ -99,6 +99,18 @@ type ClusterCachedDataObjectStatus struct {
 	// ClusterAt is the cluster's own time on the fact the reading came from, zero when that
 	// fact carries none.
 	ClusterAt time.Time
+	// Containers are a pod's containers' statuses, read with its body; nil for every other
+	// kind, and where the status is read without the body.
+	Containers []ClusterCachedDataObjectContainerStatus
+}
+
+// ClusterCachedDataObjectContainerStatus is one container's status, as a pod's container list
+// draws it.
+type ClusterCachedDataObjectContainerStatus struct {
+	Name    string
+	Init    bool
+	Label   string
+	Verdict ClusterCachedDataObjectStatusVerdict
 }
 
 // ClusterCachedDataObjectStatusVerdict is what a status amounts to. The values are the

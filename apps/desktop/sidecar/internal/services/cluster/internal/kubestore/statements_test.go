@@ -40,11 +40,11 @@ func TestEveryStatementDeclaresWhatItDoes(t *testing.T) {
 
 	// Reads the writer runs inside its own transaction, each with its reason.
 	onWriter := map[stmtID]string{
-		stmtStoredBodyOfChangedSpec: "it must see the row the same transaction is about to replace",
-		stmtSelectUIDsOfKind:        "it picks the batch of rows the same transaction deletes",
-		stmtSelectSweepPage:         "it bounds the batch the same transaction records",
-		stmtSelectStoredStatus:      "it must see the row the same transaction is about to replace",
-		stmtSelectExpiredStatuses:   "it picks the rows the same transaction rewrites",
+		stmtStoredBodyOfChangedSpec:       "it must see the row the same transaction is about to replace",
+		stmtSelectUIDsOfKind:              "it picks the batch of rows the same transaction deletes",
+		stmtSelectSweepPage:               "it bounds the batch the same transaction records",
+		stmtSelectStoredContainerStatuses: "it must see the rows the same transaction is about to replace",
+		stmtSelectExpiredStatuses:         "it picks the rows the same transaction rewrites",
 	}
 
 	require.Len(t, statements, numStmts)

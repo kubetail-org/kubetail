@@ -905,6 +905,20 @@ type ClusterCachedDataObjectStatus {
   firstSeenAt: Time
   "A time the cluster recorded on the fact the reading came from: a condition's lastTransitionTime, a deletion's request, a container's finishedAt. A hint, not when the verdict began. Null when that fact carries no time."
   clusterAt: Time
+  "A Pod's containers that have a status, init containers first, read in the same statement as the Pod's status, so the two describe one write. The Pod's status is its worst container's unless the Pod itself decides it. Null for every other kind, and where a Pod's status is read without its body, as in the Overview."
+  containers: [ClusterCachedDataObjectContainerStatus!]
+}
+
+"One container's status, as a pod's container list draws it."
+type ClusterCachedDataObjectContainerStatus {
+  "The container's name, unique within its Pod."
+  name: String!
+  "True for an init container, a native sidecar included."
+  init: Boolean!
+  "The container's status, in the words a Pod's status uses, with no `Init:` prefix, e.g. \"CrashLoopBackOff\" or \"Recovering · Starting\". Display text: judge health by `verdict`."
+  label: String!
+  "What the container's status amounts to."
+  verdict: ClusterCachedDataObjectStatusVerdict!
 }
 
 "What a status amounts to, whatever the object's kind."

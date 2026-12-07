@@ -608,7 +608,7 @@ describe('ObjectsTable', () => {
   });
 
   describe('incidents', () => {
-    const running = { verdict: 'Ok', label: 'Running', firstSeenAt: null, clusterAt: null };
+    const running = { verdict: 'Ok', label: 'Running', firstSeenAt: null, clusterAt: null, containers: null };
     // An open incident on `web` alone.
     const incidentsOf: ObjectIncidents = (o) => (o.name === 'web' ? [incidentRecord({ id: 'i7' })] : []);
     const pods = live(obj({ uid: 'a', name: 'web', status: running }), obj({ uid: 'b', name: 'db', status: running }));

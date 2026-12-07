@@ -254,6 +254,44 @@ func TestObjectBodyReturnsTheDecompressedBody(t *testing.T) {
 	assert.Equal(t, ms(t, transitioned), body.StatusClusterAt)
 }
 
+// A Pod's body comes with its containers' statuses, read in the same statement so a frame's
+// pills and its row describe one write: init containers first, and a container with no status
+// yet left out. Any other kind has none.
+func TestObjectBodyCarriesAPodsContainerStatuses(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, jsonBody(t,
+		`{"apiVersion":"v1","kind":"Pod","metadata":{"uid":"p","name":"web","namespace":"shop","resourceVersion":"1"},
+		"spec":{"initContainers":[{"name":"migrate"}],"containers":[{"name":"proxy"},{"name":"api"},{"name":"log"}]},
+		"status":{"phase":"Running","initContainerStatuses":[{"name":"migrate","state":{"terminated":{"reason":"Completed","exitCode":0}}}],
+		"containerStatuses":[{"name":"proxy","state":{"waiting":{"reason":"ContainerCreating"}}},
+		{"name":"api","state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}`)))
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, jsonBody(t,
+		`{"apiVersion":"v1","kind":"Pod","metadata":{"uid":"q","name":"new","namespace":"shop","resourceVersion":"1"},
+		"spec":{"containers":[{"name":"api"}]},"status":{"phase":"Pending"}}`)))
+	require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Added, jsonBody(t,
+		`{"apiVersion":"v1","kind":"ConfigMap","metadata":{"uid":"c","name":"settings","namespace":"shop","resourceVersion":"1"}}`)))
+
+	pod, _, err := s.ObjectBody(ctx, "p")
+	require.NoError(t, err)
+	assert.Equal(t, "CrashLoopBackOff", pod.StatusLabel)
+	assert.Equal(t, []ContainerStatus{
+		{Name: "migrate", Init: true, Label: "Completed", Verdict: verdictOK},
+		{Name: "proxy", Label: "ContainerCreating", Verdict: verdictPending},
+		{Name: "api", Label: "CrashLoopBackOff", Verdict: verdictFailing},
+	}, pod.Containers)
+
+	pending, _, err := s.ObjectBody(ctx, "q")
+	require.NoError(t, err)
+	assert.Equal(t, []ContainerStatus{}, pending.Containers, "a pod with no container status yet")
+
+	other, _, err := s.ObjectBody(ctx, "c")
+	require.NoError(t, err)
+	assert.Nil(t, other.Containers)
+}
+
 // The row can be deleted between the diff read that named it and the fetch, and the next
 // resync's Deleted frame is the real answer — so a body that is gone is reported, never
 // raised as a read failure.

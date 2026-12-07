@@ -46,6 +46,13 @@ type containerRow struct {
 	CPULimit      *float64 `json:"cpu_limit"`
 	MemoryRequest *float64 `json:"memory_request"`
 	MemoryLimit   *float64 `json:"memory_limit"`
+	// StatusLabel and StatusVerdict are the container's status (containerstatus.go), and
+	// StatusExpiresAt when it stops being true, for a retry (podrecovery.go). RetryFirstSeenAt
+	// is when the cache first saw the run's retry, by its clock.
+	StatusLabel      *string `json:"status_label"`
+	StatusVerdict    *string `json:"status_verdict"`
+	StatusExpiresAt  *int64  `json:"status_expires_at"`
+	RetryFirstSeenAt *int64  `json:"retry_first_seen_at"`
 }
 
 // containersOf reads a core Pod's containers, init containers first, each in spec order.

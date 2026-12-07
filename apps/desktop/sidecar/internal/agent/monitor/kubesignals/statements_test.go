@@ -51,6 +51,39 @@ func TestACrashLoopIsTheTopControllers(t *testing.T) {
 	}, o.Detail)
 }
 
+// A crash loop beside a container still being created is the pod's status in either order
+// of its containers, so it holds a crash loop.
+func TestACrashLoopBesideAContainerBeingCreatedIsACrashLoop(t *testing.T) {
+	creating := ctr{name: "proxy", image: "proxy:1", waiting: "ContainerCreating"}
+	for _, containers := range [][]ctr{{creating, crashing("api")}, {crashing("api"), creating}} {
+		f := newFake(t, pod("uid-1", "web-7d9f", nil, "Running", containers...))
+		require.Equal(t, [][]any{{"CrashLoopBackOff", "failing"}}, f.store.Query(t, `SELECT status_label, status_verdict FROM objects`))
+
+		got := observed(readingOf(t, f), SignalCrashLoop)
+
+		require.Contains(t, got, "/Pod/default/web-7d9f")
+		assert.Equal(t, "api", got["/Pod/default/web-7d9f"].Detail["container"])
+	}
+}
+
+// A native sidecar crash looping beside a container that runs ready holds a crash
+// loop: an initialized pod reads its sidecar's status.
+func TestACrashLoopingNativeSidecarIsACrashLoop(t *testing.T) {
+	p := pod("uid-1", "web-7d9f", nil, "Running", running("api"))
+	p["spec"].(map[string]any)["initContainers"] = []any{map[string]any{"name": "proxy", "image": "proxy:1", "restartPolicy": "Always"}}
+	status := p["status"].(map[string]any)
+	status["conditions"] = []any{map[string]any{"type": "Initialized", "status": "True"}, map[string]any{"type": "Ready", "status": "False"}}
+	status["initContainerStatuses"] = []any{map[string]any{"name": "proxy", "image": "proxy:1", "restartCount": int64(7), "ready": false,
+		"started": false, "state": map[string]any{"waiting": map[string]any{"reason": "CrashLoopBackOff"}}}}
+	f := newFake(t, p)
+	require.Equal(t, [][]any{{"CrashLoopBackOff", "failing"}}, f.store.Query(t, `SELECT status_label, status_verdict FROM objects`))
+
+	got := observed(readingOf(t, f), SignalCrashLoop)
+
+	require.Contains(t, got, "/Pod/default/web-7d9f")
+	assert.Equal(t, "proxy", got["/Pod/default/web-7d9f"].Detail["container"])
+}
+
 // An image pull failing names its reason; a pod with no controller is its own
 // subject.
 func TestAnImagePullNamesItsReason(t *testing.T) {

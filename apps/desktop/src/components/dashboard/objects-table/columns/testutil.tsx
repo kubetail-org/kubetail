@@ -34,7 +34,10 @@ export function objectWithStatus(
   status: Pick<NonNullable<ClusterCachedDataObject['status']>, 'verdict' | 'label'> | null,
   rawJSON: unknown = {},
 ): ClusterCachedDataObject {
-  return { ...objectWith(rawJSON), status: status && { ...status, firstSeenAt: null, clusterAt: null } };
+  return {
+    ...objectWith(rawJSON),
+    status: status && { ...status, firstSeenAt: null, clusterAt: null, containers: null },
+  };
 }
 
 // Render a cell to text, since a column's cell may be an element (a date renders a time-ago).

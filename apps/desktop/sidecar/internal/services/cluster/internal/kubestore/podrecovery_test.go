@@ -84,6 +84,13 @@ func statusRow(t *testing.T, s *Store) []any {
 	return rows[0]
 }
 
+// containerRows is pod p's containers rows as name, status_label and status_expires_at, in
+// key order, nil for NULL.
+func containerRows(t *testing.T, s *Store) [][]any {
+	t.Helper()
+	return rowsOf(t, s, `SELECT name, status_label, status_expires_at FROM containers WHERE pod_uid = 'p' ORDER BY init DESC, position`)
+}
+
 // clockedStore is a test store whose file reads the clock now returns.
 func clockedStore(t *testing.T) (*Store, *file, *atomic.Int64) {
 	t.Helper()
@@ -230,12 +237,15 @@ func TestAnInitContainersRetryRecoversBehindItsPrefix(t *testing.T) {
 
 	writeAt(t, s, now, "10:05:00", initPod("2", retrying("migrate", "10:05:00", "09:59:55", false)))
 	assert.Equal(t, []any{"Init:" + recoveringStarting, verdictFailing, msAt(t, "10:00:00"), msAt(t, "10:06:00")}, statusRow(t, s))
+	assert.Equal(t, [][]any{{"migrate", recoveringStarting, msAt(t, "10:06:00")}, {"api", "PodInitializing", nil}}, containerRows(t, s),
+		"the container's own row has no prefix")
 
 	rereadAt(t, f, now, "10:06:00")
 	assert.Equal(t, []any{"Init:" + recoveringRunning, verdictPending, msAt(t, "10:06:00"), msAt(t, "10:16:00")}, statusRow(t, s))
 
 	rereadAt(t, f, now, "10:16:00")
 	assert.Equal(t, []any{"Init:0/1", verdictPending, msAt(t, "10:06:00"), nil}, statusRow(t, s))
+	assert.Equal(t, [][]any{{"migrate", "Running", nil}, {"api", "PodInitializing", nil}}, containerRows(t, s))
 }
 
 // A start on a kubelet clock two hours ahead counts from the write, and a reread does not push
@@ -260,8 +270,109 @@ func TestAKubeletClockRunningAheadHoldsNoPod(t *testing.T) {
 	assert.Equal(t, []any{"Running", verdictOK, msAt(t, "10:16:00"), nil}, statusRow(t, s))
 }
 
+// A start a kubelet's clock puts thirty seconds ahead counts from the write, and the cache's
+// clock passing it does not move the deadline: the retry is proven when the row said.
+func TestACacheClockCatchingUpKeepsTheDeadline(t *testing.T) {
+	t.Parallel()
+
+	s, f, now := clockedStore(t)
+	writeAt(t, s, now, "10:00:00", webPod(t, "1", true, api(false), retrying("api", "10:00:30", "09:59:55", true)))
+	assert.Equal(t, []any{recoveringStarting, verdictFailing, msAt(t, "10:00:00"), msAt(t, "10:01:00")}, statusRow(t, s))
+
+	rereadAt(t, f, now, "10:01:00")
+	assert.Equal(t, []any{recoveringRunning, verdictPending, msAt(t, "10:01:00"), msAt(t, "10:11:00")}, statusRow(t, s))
+}
+
+// A probed retry whose recovery has ended reads its ordinary status when its probe then
+// fails, though its start is still ahead of the cache's clock: readiness does not reopen it.
+func TestReadinessLostAfterRecoveryReadsNotReady(t *testing.T) {
+	t.Parallel()
+
+	s, f, now := clockedStore(t)
+	writeAt(t, s, now, "10:00:00", webPod(t, "1", true, api(true), retrying("api", "12:00:00", "11:59:55", true)))
+	assert.Equal(t, []any{recoveringRunning, verdictPending, msAt(t, "10:00:00"), msAt(t, "10:10:00")}, statusRow(t, s))
+
+	rereadAt(t, f, now, "10:10:00")
+	require.Equal(t, [][]any{{"api", "Running", nil}}, containerRows(t, s))
+
+	writeAt(t, s, now, "10:12:00", webPod(t, "2", false, api(true), retrying("api", "12:00:00", "11:59:55", false)))
+	assert.Equal(t, [][]any{{"api", "NotReady", nil}}, containerRows(t, s))
+	assert.Equal(t, []any{"NotReady", verdictPending, msAt(t, "10:12:00"), nil}, statusRow(t, s))
+}
+
+// A write that lands after a deadline reads what the janitor's reread at the deadline, then
+// the write, would: a kubelet clock running ahead included, and readiness flipping either way.
+func TestAWriteAfterADeadlineReadsAsTheRereadWould(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name          string
+		probed        bool
+		before, after bool // ready before and after the deadline
+		started       string
+		deadline      string
+		write         string // a second past the deadline
+		wantContainer []any
+	}{
+		{"a probed retry losing readiness", true, true, false, "10:02:00", "10:10:00", "10:10:01", []any{"api", "NotReady", nil}},
+		{"a probed retry gaining readiness", true, false, true, "10:02:00", "10:10:00", "10:10:01", []any{"api", "Running", nil}},
+		{"a retry with no probe", false, true, true, "10:00:00", "10:01:00", "10:01:01", []any{"api", recoveringRunning, msAt(t, "10:11:00")}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var got [][][]any
+			for _, reread := range []bool{true, false} {
+				s, f, now := clockedStore(t)
+				writeAt(t, s, now, "10:00:00", webPod(t, "1", tt.before, api(tt.probed), retrying("api", tt.started, "09:59:55", tt.before)))
+				if reread {
+					rereadAt(t, f, now, tt.deadline)
+				}
+				writeAt(t, s, now, tt.write, webPod(t, "2", tt.after, api(tt.probed), retrying("api", tt.started, "09:59:55", tt.after)))
+				got = append(got, containerRows(t, s))
+			}
+			assert.Equal(t, [][]any{tt.wantContainer}, got[0], "the reread first")
+			assert.Equal(t, got[0], got[1], "the write first")
+		})
+	}
+}
+
+// A start the kubelet reports after the cache first saw the run is a retry like any other:
+// the row read before it had nothing to time.
+func TestAStartSeenLateIsARetry(t *testing.T) {
+	t.Parallel()
+
+	s, _, now := clockedStore(t)
+	instance := func(rv, state string) *unstructured.Unstructured {
+		return webPod(t, rv, true, api(false), `{"name":"api","ready":true,"restartCount":1,"containerID":"containerd://a",`+state+`}`)
+	}
+	writeAt(t, s, now, "10:00:00", instance("1", `"state":{"running":{}}`))
+	require.Equal(t, [][]any{{"api", "Running", nil}}, containerRows(t, s))
+
+	writeAt(t, s, now, "10:00:05", instance("2", `"state":{"running":{"startedAt":"`+at("10:00:00")+`"}},`+lastRun("09:59:59")))
+	assert.Equal(t, [][]any{{"api", recoveringStarting, msAt(t, "10:01:00")}}, containerRows(t, s), "counted from the kubelet's start")
+	assert.Equal(t, [][]any{{msAt(t, "10:00:05")}}, rowsOf(t, s, `SELECT retry_first_seen_at FROM containers`),
+		"the row keeps the cache's own time")
+	assert.Equal(t, verdictFailing, statusRow(t, s)[1])
+}
+
+// A retry that started settledAfter ago reads its ordinary status without the rows it replaces,
+// and its row keeps no retry time.
+func TestASettledRetryReadsNoStoredRows(t *testing.T) {
+	t.Parallel()
+
+	s, _, now := clockedStore(t)
+	writeAt(t, s, now, "10:00:00", webPod(t, "1", true, api(false), retrying("api", "10:00:00", "09:59:55", true)))
+	require.Equal(t, [][]any{{msAt(t, "10:00:00")}}, rowsOf(t, s, `SELECT retry_first_seen_at FROM containers`))
+
+	writeAt(t, s, now, "10:20:00", webPod(t, "2", true, api(false), retrying("api", "10:00:00", "09:59:55", true)))
+	assert.Equal(t, [][]any{{"Running", nil, nil}}, rowsOf(t, s, `SELECT status_label, status_expires_at, retry_first_seen_at FROM containers`))
+	assert.False(t, readPod(webPod(t, "3", true, api(false), retrying("api", "10:00:00", "09:59:55", true)).Object, nil).recovering(msAt(t, "10:20:00")))
+	assert.True(t, readPod(webPod(t, "3", true, api(false), retrying("api", "10:00:00", "09:59:55", true)).Object, nil).recovering(msAt(t, "10:19:59")))
+}
+
 // The worst container wins: one failing for its own reason over a recovering one, and among
-// recovering containers Starting over Running, the row expiring when the first Starting does.
+// recovering containers Starting over Running. The row expires when its first container's
+// status does, whichever decides it.
 func TestTheWorstContainerWins(t *testing.T) {
 	t.Parallel()
 
@@ -273,7 +384,7 @@ func TestTheWorstContainerWins(t *testing.T) {
 		"an image pull failing beside a retry": {
 			api(false) + `,{"name":"sidecar"}`,
 			retrying("api", "10:05:00", "09:59:55", true) + `,{"name":"sidecar","state":{"waiting":{"reason":"ImagePullBackOff"}}}`,
-			"ImagePullBackOff", nil,
+			"ImagePullBackOff", msAt(t, "10:06:00"),
 		},
 		"a container being created beside a retry": {
 			api(false) + `,{"name":"sidecar"}`,
@@ -357,6 +468,80 @@ func TestARetryProvenLeavesAnotherStarting(t *testing.T) {
 	assert.Equal(t, []any{recoveringStarting, verdictFailing, msAt(t, "10:05:00"), msAt(t, "10:15:00")}, statusRow(t, s))
 }
 
+// Two containers restart together, and each resolves its retry against its own row: api has
+// no probe and is proven a minute in; worker's probe passes at 10:08. The pod reads the worse
+// of the two, and its row expires when the first of theirs does. A reread that changes a
+// container alone still moves the pod's write position, since a reader of the pod sees its
+// containers.
+func TestTwoContainersRestartingTogetherRecoverEachOnItsOwn(t *testing.T) {
+	t.Parallel()
+
+	s, f, now := clockedStore(t)
+	specs := api(false) + `,{"name":"worker","readinessProbe":{"httpGet":{"path":"/healthz","port":8080}}}`
+	pod := func(rv string, workerReady bool) *unstructured.Unstructured {
+		return webPod(t, rv, workerReady, specs,
+			retrying("api", "10:05:00", "10:04:00", true)+`,`+retrying("worker", "10:05:00", "10:04:00", workerReady))
+	}
+	steps := []struct {
+		clock       string
+		write       *unstructured.Unstructured
+		api, worker string
+		pod         string
+		expires     string
+	}{
+		{"10:05:00", pod("1", false), recoveringStarting, recoveringStarting, recoveringStarting, "10:06:00"},
+		{"10:06:00", nil, recoveringRunning, recoveringStarting, recoveringStarting, "10:15:00"},
+		{"10:08:00", pod("2", true), recoveringRunning, recoveringRunning, recoveringRunning, "10:16:00"},
+		{"10:16:00", nil, "Running", recoveringRunning, recoveringRunning, "10:18:00"},
+		{"10:18:00", nil, "Running", "Running", "Running", ""},
+	}
+	for _, step := range steps {
+		seq := rowsOf(t, s, `SELECT write_seq FROM objects WHERE uid = 'p'`)
+		if step.write != nil {
+			writeAt(t, s, now, step.clock, step.write)
+		} else {
+			rereadAt(t, f, now, step.clock)
+		}
+		rows := containerRows(t, s)
+		assert.Equal(t, []any{step.api, step.worker}, []any{rows[0][1], rows[1][1]}, step.clock)
+		var expires any
+		if step.expires != "" {
+			expires = msAt(t, step.expires)
+		}
+		row := statusRow(t, s)
+		assert.Equal(t, []any{step.pod, expires}, []any{row[0], row[3]}, step.clock)
+		assert.Equal(t, expires, min64(rows[0][2], rows[1][2]), step.clock, "the pod's expiry is its first container's")
+		assert.NotEqual(t, seq, rowsOf(t, s, `SELECT write_seq FROM objects WHERE uid = 'p'`), step.clock)
+	}
+}
+
+// min64 is the smaller of two nullable times, nil when both are.
+func min64(a, b any) any {
+	switch {
+	case a == nil:
+		return b
+	case b == nil:
+		return a
+	}
+	return min(a.(int64), b.(int64))
+}
+
+// A native sidecar's retry reads on its own row, and does not decide its pod's status.
+func TestANativeSidecarsRetryReadsOnItsOwnRow(t *testing.T) {
+	t.Parallel()
+
+	s, _, now := clockedStore(t)
+	writeAt(t, s, now, "10:05:00", jsonBody(t, `{"apiVersion":"v1","kind":"Pod","metadata":{"uid":"p","name":"web-7d9f",
+		"namespace":"shop","resourceVersion":"1"},"spec":{"initContainers":[{"name":"proxy","restartPolicy":"Always"}],
+		"containers":[{"name":"api"}]},"status":{"phase":"Running","conditions":[{"type":"Ready","status":"True"},
+		{"type":"Initialized","status":"True"}],"initContainerStatuses":[{"name":"proxy","started":true,"ready":true,
+		"restartCount":1,"state":{"running":{"startedAt":"`+at("10:05:00")+`"}}}],
+		"containerStatuses":[{"name":"api","ready":true,"state":{"running":{"startedAt":"`+at("09:00:00")+`"}}}]}}`))
+
+	assert.Equal(t, [][]any{{"proxy", recoveringStarting, msAt(t, "10:06:00")}, {"api", "Running", nil}}, containerRows(t, s))
+	assert.Equal(t, []any{"Running", msAt(t, "10:06:00")}, []any{statusRow(t, s)[0], statusRow(t, s)[3]})
+}
+
 // A container that restarts again while its pod reads Recovering · Running, seen in one
 // update, is a new retry: what the row says of the earlier run proves nothing of this one.
 func TestARestartDuringRecoveringRunningStartsAgain(t *testing.T) {
@@ -372,6 +557,24 @@ func TestARestartDuringRecoveringRunningStartsAgain(t *testing.T) {
 	assert.Equal(t, []any{recoveringRunning, verdictPending, msAt(t, "10:01:00"), msAt(t, "10:11:00")}, statusRow(t, s))
 
 	writeAt(t, s, now, "10:05:00", run("2", 2, "10:05:00", "10:04:59"))
+	assert.Equal(t, []any{recoveringStarting, verdictFailing, msAt(t, "10:05:00"), msAt(t, "10:06:00")}, statusRow(t, s))
+}
+
+// A new instance at the same restart count is a new run: what the row says of the instance
+// before proves nothing of it.
+func TestANewContainerAtTheSameRestartCountIsANewRun(t *testing.T) {
+	t.Parallel()
+
+	s, _, now := clockedStore(t)
+	instance := func(rv, id, started string) *unstructured.Unstructured {
+		return webPod(t, rv, true, api(false), fmt.Sprintf(`{"name":"api","ready":true,"restartCount":1,
+			"containerID":"containerd://%s","state":{"running":{"startedAt":%q}},%s}`, id, at(started), lastRun("08:59:59")))
+	}
+	writeAt(t, s, now, "10:00:00", instance("1", "a", "09:00:00"))
+	require.Equal(t, [][]any{{"api", "Running", nil}}, containerRows(t, s))
+
+	writeAt(t, s, now, "10:05:00", instance("2", "b", "10:05:00"))
+	assert.Equal(t, [][]any{{"api", recoveringStarting, msAt(t, "10:06:00")}}, containerRows(t, s))
 	assert.Equal(t, []any{recoveringStarting, verdictFailing, msAt(t, "10:05:00"), msAt(t, "10:06:00")}, statusRow(t, s))
 }
 
@@ -414,6 +617,7 @@ func TestAReadAtExpiryIsTheSameByTimerOrWrite(t *testing.T) {
 		writeAt(t, byWrite, writeNow, clock, webPod(t, "4", true, api(false), retrying("api", "10:05:00", "09:59:55", true)))
 
 		assert.Equal(t, statusRow(t, byTimer), statusRow(t, byWrite), clock)
+		assert.Equal(t, containerRows(t, byTimer), containerRows(t, byWrite), clock)
 	}
 }
 
@@ -445,26 +649,30 @@ func TestTheJanitorRereadsAStatusWhenItExpiresAndAtOpen(t *testing.T) {
 	s.Release()
 	require.NoError(t, m.Close())
 
+	// Closed when Recovering · Starting ran out at 10:06, the open's reread reads the retry
+	// proven then.
 	now.Store(msAt(t, "10:07:00"))
 	m, s = open(Retention{Interval: time.Hour})
 	t.Cleanup(func() { require.NoError(t, m.Close()) })
 	t.Cleanup(s.Release)
-	assert.Equal(t, 10*time.Minute, timers.Await(t, "the timer for the status the open reread"))
-	assert.Equal(t, []any{recoveringRunning, verdictPending, msAt(t, "10:07:00"), msAt(t, "10:17:00")}, statusRow(t, s))
+	assert.Equal(t, 9*time.Minute, timers.Await(t, "the timer for the status the open reread"))
+	assert.Equal(t, []any{recoveringRunning, verdictPending, msAt(t, "10:07:00"), msAt(t, "10:16:00")}, statusRow(t, s))
 
-	now.Store(msAt(t, "10:17:00"))
+	now.Store(msAt(t, "10:16:00"))
 	fire <- time.Time{}
 	require.Eventually(t, func() bool { return statusRow(t, s)[0] == "Running" }, testutil.Timeout, time.Millisecond)
 }
 
-// Rereads go a batch to a transaction until none is left.
+// Rereads go a batch to a transaction until none is left. A container with no status yet
+// keeps none.
 func TestRereadsGoABatchAtATime(t *testing.T) {
 	t.Parallel()
 
 	s, f, now := clockedStore(t)
 	f.expiryBatch = 1
 	for _, uid := range []string{"p", "q"} {
-		u := webPod(t, "1", true, api(false), retrying("api", "10:05:00", "09:59:55", true))
+		u := webPod(t, "1", true, `{"name":"log"},`+api(false),
+			`{"name":"log","state":{}},`+retrying("api", "10:05:00", "09:59:55", true))
 		u.SetUID(k8stypes.UID(uid))
 		u.SetName(uid)
 		writeAt(t, s, now, "10:05:00", u)
@@ -473,6 +681,7 @@ func TestRereadsGoABatchAtATime(t *testing.T) {
 	rereadAt(t, f, now, "10:06:00")
 
 	assert.Equal(t, [][]any{{recoveringRunning}, {recoveringRunning}}, rowsOf(t, s, `SELECT status_label FROM objects ORDER BY uid`))
+	assert.Equal(t, [][]any{{"log", nil, nil}, {"api", recoveringRunning, msAt(t, "10:16:00")}}, containerRows(t, s))
 }
 
 // A stored body that does not read keeps its status and loses its expiry, so it is not reread
@@ -485,9 +694,13 @@ func TestADamagedBodyKeepsItsStatusAndLosesItsExpiry(t *testing.T) {
 	_, err := db(t, s).ExecContext(context.Background(), `UPDATE objects SET raw_json = x'00'`)
 	require.NoError(t, err)
 
+	seq := rowsOf(t, s, `SELECT write_seq FROM objects WHERE uid = 'p'`)
+
 	rereadAt(t, f, now, "10:06:00")
 
 	assert.Equal(t, []any{recoveringStarting, verdictFailing, msAt(t, "10:05:00"), nil}, statusRow(t, s))
+	assert.Equal(t, [][]any{{"api", recoveringStarting, nil}}, containerRows(t, s))
+	assert.Equal(t, seq, rowsOf(t, s, `SELECT write_seq FROM objects WHERE uid = 'p'`), "nothing a reader sees moved")
 }
 
 // A reread that fails arms no timer, and the janitor's next wake tries again.
@@ -495,21 +708,14 @@ func TestAFailedRereadArmsNoTimer(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
-	s, f, now := clockedStore(t)
-	writeAt(t, s, now, "10:05:00", webPod(t, "1", true, api(false), retrying("api", "10:05:00", "09:59:55", true)))
-	failWrites(t, s, "objects", "UPDATE")
-	now.Store(msAt(t, "10:06:00"))
-	assert.Nil(t, expiryTimer(ctx, f), "a failed write")
+	for _, table := range []string{"containers", "objects"} {
+		s, f, now := clockedStore(t)
+		writeAt(t, s, now, "10:05:00", webPod(t, "1", true, api(false), retrying("api", "10:05:00", "09:59:55", true)))
+		failWrites(t, s, table, "UPDATE")
+		now.Store(msAt(t, "10:06:00"))
+		assert.Nil(t, expiryTimer(ctx, f), "a failed write of %s", table)
 
-	breakStorage(t, s)
-	assert.Nil(t, expiryTimer(ctx, f), "a failed read")
-}
-
-// A container status with no spec beside it has no readiness probe.
-func TestAContainerWithNoSpecHasNoProbe(t *testing.T) {
-	t.Parallel()
-
-	pod := jsonBody(t, `{"spec":{"containers":[`+api(true)+`]}}`).Object
-	assert.True(t, hasReadinessProbe(pod, "api"))
-	assert.False(t, hasReadinessProbe(pod, "sidecar"))
+		breakStorage(t, s)
+		assert.Nil(t, expiryTimer(ctx, f), "a failed read")
+	}
 }
