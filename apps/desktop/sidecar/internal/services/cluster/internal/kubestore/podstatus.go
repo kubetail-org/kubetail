@@ -30,11 +30,11 @@ import (
 var okStatuses = map[string]bool{"Running": true, "Completed": true, "Succeeded": true}
 
 // pendingReasons are the statuses of a pod on its way up: the phase before it runs, a scheduling
-// gate, the kubelet's waiting reasons for a container it is still starting, a pod not yet ready
-// and one being deleted. Every other status is a failure: a terminated container's reason
-// (Completed aside), the kubelet's reason for a container it cannot start or keeps restarting,
-// a pod-level reason, and a phase of Failed or Unknown. An init container's carries an `Init:`
-// prefix.
+// gate, the kubelet's waiting reasons for a container it is still starting, a pod not yet ready,
+// a proven retry (podrecovery.go) and one being deleted. Every other status is a failure: a
+// terminated container's reason (Completed aside), the kubelet's reason for a container it
+// cannot start or keeps restarting, a retry not yet proven, a pod-level reason, and a phase of
+// Failed or Unknown. An init container's carries an `Init:` prefix.
 var pendingReasons = map[string]bool{
 	"Pending":                 true,
 	"SchedulingGated":         true,
@@ -43,6 +43,7 @@ var pendingReasons = map[string]bool{
 	"Unallocated":             true,
 	"RestartingAllContainers": true,
 	"NotReady":                true,
+	recoveringRunning:         true,
 	"Terminating":             true,
 }
 

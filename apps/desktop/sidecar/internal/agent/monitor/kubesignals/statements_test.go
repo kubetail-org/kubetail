@@ -216,6 +216,32 @@ func TestAWorkloadWhosePodHoldsAPodSignalIsQuiet(t *testing.T) {
 	assert.Contains(t, observed(r, SignalPodPending), webKey)
 }
 
+// A Pod running a crash loop's retry its probe has yet to pass reads
+// `Recovering · Starting`, failing, with no container waiting in
+// CrashLoopBackOff. It is the crash loop's, whose windows carry its incident
+// across the retry: neither the failing signal nor its Deployment's
+// replicas_unavailable reports it.
+func TestARecoveringPodIsTheCrashLoops(t *testing.T) {
+	now := time.Now()
+	retrying := func(uid, name string, owner map[string]any) map[string]any {
+		p := pod(uid, name, owner, "Running", ctr{name: "app", image: "app:1", restarts: 7})
+		p["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)["readinessProbe"] = map[string]any{}
+		st := p["status"].(map[string]any)["containerStatuses"].([]any)[0].(map[string]any)
+		st["ready"] = false
+		st["state"] = map[string]any{"running": map[string]any{"startedAt": now.Add(-5 * time.Second).UTC().Format(time.RFC3339)}}
+		st["lastState"] = map[string]any{"terminated": map[string]any{"reason": "Error", "exitCode": int64(1),
+			"finishedAt": now.Add(-time.Minute).UTC().Format(time.RFC3339)}}
+		return p
+	}
+	f := newFake(t, append(webDeployment(3, 2), retrying("uid-1", "web-a", underWeb()), retrying("uid-2", "solo", nil))...)
+	rows := f.store.Query(t, `SELECT status_label, status_verdict FROM objects WHERE kind = 'Pod' ORDER BY name`)
+	require.Equal(t, [][]any{{"Recovering · Starting", "failing"}, {"Recovering · Starting", "failing"}}, rows)
+
+	r := readingOf(t, f)
+
+	assert.Empty(t, r.Observations)
+}
+
 // The walk climbs to the last owner the cache holds: a Job whose CronJob is not
 // in the cache, as when CronJobs are forbidden, is its pods' subject.
 func TestTheSubjectIsTheLastOwnerTheCacheHolds(t *testing.T) {

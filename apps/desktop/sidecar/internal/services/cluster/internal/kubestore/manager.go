@@ -58,6 +58,9 @@ type Manager struct {
 	// closeBudget is how long a file's close waits for a connection still in use:
 	// sqlitepool.CloseBudget, or less in a test.
 	closeBudget time.Duration
+	// now and after replace each file's clock and timer in a test; nil in production.
+	now   func() int64
+	after func(time.Duration) <-chan time.Time
 
 	// mu guards entries, stale and removed, and is what serializes Clear against
 	// OpenOrCreate/Release: a swap must never race a Store resolving its file.
@@ -168,6 +171,12 @@ func withCloseFile(fn func(f *file) error) Option {
 // withCloseBudget shrinks how long a close waits for a connection still in use.
 func withCloseBudget(d time.Duration) Option {
 	return func(m *Manager) { m.closeBudget = d }
+}
+
+// withClock sets each file's wall clock and its janitor's timer, so a test drives a status's
+// expiry.
+func withClock(now func() int64, after func(time.Duration) <-chan time.Time) Option {
+	return func(m *Manager) { m.now, m.after = now, after }
 }
 
 // newManagerWithOptions is NewManager plus the seams.
@@ -636,6 +645,9 @@ func (m *Manager) openFile(cacheID int64) (*file, error) {
 		sqlitepool.OpenOwnQuery(m.queryDriver, path, queryPoolSize), set, m.sizeLimitHub.Sender(),
 		m.closeBudget)
 	f.fingerprinter = m.fingerprinter
+	if m.now != nil {
+		f.now, f.after = m.now, m.after
+	}
 	f.startJanitor(m.retention)
 	return f, nil
 }

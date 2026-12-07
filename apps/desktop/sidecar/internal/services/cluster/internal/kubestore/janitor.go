@@ -105,13 +105,16 @@ var DefaultRetention = Retention{
 }
 
 // runJanitor sweeps until ctx is cancelled; a sweep that fails is retried by the next one.
-// Two things wake it: a write, so a cache filling fast is measured within seconds, and the
+// Three things wake it: a write, so a cache filling fast is measured within seconds; the
 // ticker, for the checkpoints and vacuums that move a file's size with no write behind
-// them, and for the trims. The first sweep runs here rather than in the open that spawned
-// this goroutine: inline it would vacuum under m.mu, which Clear holds across close →
-// unlink → reopen and Stats holds for its whole measurement.
+// them, and for the trims; and the next status to expire, which it rereads (podrecovery.go).
+// The first sweep runs here rather than in the open that spawned this goroutine: inline it
+// would vacuum under m.mu, which Clear holds across close → unlink → reopen and Stats holds
+// for its whole measurement.
 func runJanitor(ctx context.Context, f *file, ret Retention) {
-	// The trims run before the sweep, so its vacuum hands back what they free.
+	// The statuses that expired while the file was closed come first, before the trims, which
+	// can take long; the trims run before the sweep, so its vacuum hands back what they free.
+	expiries := expiryTimer(ctx, f)
 	trimHistory(ctx, f, ret, historyBatches)
 	trimmedAt := time.Now()
 	trimDeletesLog(ctx, f, ret)
@@ -120,18 +123,25 @@ func runJanitor(ctx context.Context, f *file, ret Retention) {
 	t := time.NewTicker(ret.Interval)
 	defer t.Stop()
 	for {
+		ticked := false
 		select {
 		case <-ctx.Done():
 			return
+		case <-expiries:
 		case <-t.C:
-			// The trims never run on a wake: a busy cluster wakes the janitor after nearly
-			// every commit, and each trim reads its whole table.
+			ticked = true
+		case <-f.janitorWakeups:
+		}
+		// Every commit wakes the janitor, so a status a write set to expire arms the timer here.
+		expiries = expiryTimer(ctx, f)
+		// The trims never run on a wake: a busy cluster wakes the janitor after nearly every
+		// commit, and each trim reads its whole table.
+		if ticked {
 			if time.Since(trimmedAt) >= ret.HistorySweepInterval {
 				trimHistory(ctx, f, ret, historyBatches)
 				trimmedAt = time.Now()
 			}
 			trimDeletesLog(ctx, f, ret)
-		case <-f.janitorWakeups:
 		}
 		sweep(ctx, f, ret)
 	}

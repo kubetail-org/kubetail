@@ -1139,6 +1139,7 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 			phase TEXT, ready_count INT, total_count INT, restart_count INT, node_name TEXT,
 			write_seq INT, changed_at INT, writer_version INT, body_hash BLOB, owner_uid TEXT,
 			spec_hash BLOB, status_label TEXT, status_verdict TEXT, status_first_seen_at INT, status_cluster_at INT,
+			status_expires_at INT,
 			raw_json BLOB);
 		CREATE TABLE owner_refs(child_uid TEXT, owner_uid TEXT, is_controller INT, owner_kind TEXT,
 			PRIMARY KEY(child_uid, owner_uid));
