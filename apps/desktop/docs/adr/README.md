@@ -273,3 +273,4 @@ What differs here:
 | 2026-12-07 | [Name a cache column after its Kubernetes field, by one convention](2026-12-07-name-a-cache-column-after-its-kubernetes-field-by-one-convention.md) | sidecar | Superseded by [2026-12-07-name-a-sqlite-column-by-one-convention-in-all-three-databases](2026-12-07-name-a-sqlite-column-by-one-convention-in-all-three-databases.md) |
 | 2026-12-07 | [Name a SQLite column by one convention in all three databases](2026-12-07-name-a-sqlite-column-by-one-convention-in-all-three-databases.md) | sidecar | Accepted |
 | 2026-12-07 | [Alert at an incident's first occurrence, with no baseline](2026-12-07-alert-at-an-incidents-first-occurrence-with-no-baseline.md) | cross-cutting | Accepted |
+| 2026-12-07 | [Open a monitor incident for an object that stays pending too long](2026-12-07-open-a-monitor-incident-for-an-object-that-stays-pending-too-long.md) | sidecar | Accepted |

@@ -43,6 +43,7 @@ const (
 	SignalReplicasUnavailable = Name + ".replicas_unavailable"
 	SignalRolloutStalled      = Name + ".rollout_stalled"
 	SignalFailing             = Name + ".failing"
+	SignalPending             = Name + ".pending"
 )
 
 // resolveAfter is every signal's resolve-after window.
@@ -57,7 +58,15 @@ var Signals = []monitor.Signal{
 	{Name: SignalReplicasUnavailable, Label: "Replicas unavailable", OpenAfter: 5 * time.Minute, ResolveAfter: resolveAfter, Severity: monitor.SeverityWarning},
 	{Name: SignalRolloutStalled, Label: "Rollout stalled", OpenAfter: 15 * time.Minute, ResolveAfter: resolveAfter, Severity: monitor.SeverityWarning},
 	{Name: SignalFailing, Label: "Failing", OpenAfter: 2 * time.Minute, ResolveAfter: resolveAfter, Severity: monitor.SeverityWarning},
+	{Name: SignalPending, Label: "Pending", OpenAfter: 2 * time.Minute, ResolveAfter: resolveAfter, Severity: monitor.SeverityWarning},
 }
+
+// pendingFor is how long the cache must have seen an object pending, and one
+// being deleted deleting, before the pending signal counts it. It is the whole wait, measured
+// per object, so objects that each pass through pending in minutes, one after
+// another under one subject, never add up to an incident. It stays above
+// kubestore's recoveringFor.
+const pendingFor = 15 * time.Minute
 
 // finishedFor is how long the failing signal reports a finished failure, a
 // Failed Pod or Job, after the cache first saw it failing.
@@ -85,7 +94,7 @@ type integration struct {
 	db  *appdb.DB
 	svc cluster.Service
 	// now is the wall clock, the cache's: the failing signal measures a finished
-	// failure's hour on it.
+	// failure's hour on it, and the pending signal its floor.
 	now func() time.Time
 }
 

@@ -63,6 +63,8 @@ type objectRow struct {
 	specHash []byte
 	// secret says the body is a core Secret, whose values the cache does not store.
 	secret bool
+	// deleting says the body carries a metadata.deletionTimestamp.
+	deleting bool
 	// Referring says the body's kind can make references, which are written with it.
 	Referring bool
 	Refs      []refRow
@@ -125,6 +127,7 @@ func projectObject(u *unstructured.Unstructured, fingerprinter *Fingerprinter) (
 		Generation:      u.GetGeneration(),
 		RawJSON:         rawJSON,
 		bodyHash:        bodyHash[:],
+		deleting:        u.GetDeletionTimestamp() != nil,
 		specHash:        specHash,
 		secret:          isCoreSecret(u),
 		Labels:          u.GetLabels(),
@@ -366,7 +369,7 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 		row.status.RestartCount, nullIfEmpty(row.status.NodeName), stamp.seq, stamp.wall,
 		writerVersion, row.bodyHash, nullIfEmpty(row.OwnerUID), row.specHash,
 		nullIfEmpty(status.Label), nullIfEmpty(status.Verdict), nullableInt64(status.ClusterAt),
-		nullableInt64(statusExpiresAt),
+		nullableInt64(statusExpiresAt), row.deleting,
 	)
 	if err != nil {
 		return err

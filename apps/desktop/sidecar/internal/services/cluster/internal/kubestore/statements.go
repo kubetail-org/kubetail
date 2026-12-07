@@ -184,10 +184,12 @@ var statements = []sqlstmt.Statement{
 			resource_version, generation, created_at, updated_at, raw_json,
 			phase, ready_count, total_count, restart_count, node_name, write_seq, changed_at,
 			writer_version, body_hash, owner_uid, spec_hash,
-			status_label, status_verdict, status_first_seen_at, status_cluster_at, status_expires_at
-		-- An object with a verdict, ?23, is first seen at this write's clock, ?17.
+			status_label, status_verdict, status_first_seen_at, status_cluster_at, status_expires_at,
+			deletion_first_seen_at
+		-- An object with a verdict, ?23, is first seen at this write's clock, ?17, and one
+		-- being deleted, ?26, is first seen deleting at it.
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-		          CASE WHEN ?23 IS NOT NULL THEN ?17 END, ?, ?)
+		          CASE WHEN ?23 IS NOT NULL THEN ?17 END, ?, ?, CASE WHEN ?26 THEN ?17 END)
 		ON CONFLICT(uid) DO UPDATE SET
 			api_version=excluded.api_version,
 			kind=excluded.kind,
@@ -242,7 +244,9 @@ var statements = []sqlstmt.Statement{
 			  THEN COALESCE(objects.status_first_seen_at, excluded.status_first_seen_at)
 			  ELSE excluded.status_first_seen_at END,
 			status_cluster_at=excluded.status_cluster_at,
-			status_expires_at=excluded.status_expires_at`),
+			status_expires_at=excluded.status_expires_at,
+			deletion_first_seen_at=CASE WHEN excluded.deletion_first_seen_at IS NOT NULL
+			  THEN COALESCE(objects.deletion_first_seen_at, excluded.deletion_first_seen_at) END`),
 
 	// The body is compared, not the resourceVersion: a CRD's conversion or defaults can
 	// change what the server returns while the version stays.

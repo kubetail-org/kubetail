@@ -49,7 +49,8 @@ const (
 	provenAfter = time.Minute
 	// recoveringFor is how long a proven retry reads Recovering · Running, how long a probed
 	// retry may run unready before it takes its ordinary status, and how long after its start a
-	// proven retry may first read Recovering · Running.
+	// proven retry may first read Recovering · Running. Keep it under the monitor's
+	// pendingWindow (monitor/kubesignals).
 	recoveringFor = 10 * time.Minute
 	// settledAfter is how long after its start, by the kubelet's clock, a retry reads its
 	// ordinary status whatever its row holds: proven within recoveringFor of the time it counts

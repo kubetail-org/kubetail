@@ -100,6 +100,11 @@ CREATE TABLE kind_cookies (
 -- or Recovering · Running (podrecovery.go), and the janitor rereads the Pod then. NULL for
 -- every status that holds until the object's next update.
 --
+-- deletion_first_seen_at is the cache's clock at the first write whose body carried a
+-- metadata.deletionTimestamp, NULL while none has. The monitor measures how long an object has
+-- been deleting by it: the deletionTimestamp is the cluster's clock, and status_first_seen_at
+-- runs on through a move from another pending status into Terminating.
+--
 -- owner_uid is the object's controller owner, from its own metadata.ownerReferences, NULL for
 -- none, and deleted_objects keeps it when the object goes.
 --
@@ -116,32 +121,33 @@ CREATE TABLE kind_cookies (
 -- and raw_json sitting in overflow pages the identity read never touches is what
 -- keeps the objects watch's per-ping read cheap.
 CREATE TABLE objects (
-    uid                  TEXT PRIMARY KEY,
-    api_version          TEXT NOT NULL,
-    kind                 TEXT NOT NULL,
-    namespace            TEXT NOT NULL DEFAULT '',
-    name                 TEXT NOT NULL,
-    resource_version     TEXT NOT NULL,
-    generation           INTEGER NOT NULL DEFAULT 0,
-    created_at           INTEGER NOT NULL,
-    updated_at           INTEGER NOT NULL,
-    write_seq            INTEGER NOT NULL,
-    changed_at           INTEGER NOT NULL,
-    writer_version       INTEGER NOT NULL DEFAULT 0,
-    body_hash            BLOB,
-    phase                TEXT,
-    ready_count          INTEGER,
-    total_count          INTEGER,
-    restart_count        INTEGER,
-    node_name            TEXT,
-    owner_uid            TEXT,
-    spec_hash            BLOB,
-    status_verdict       TEXT,
-    status_label         TEXT,
-    status_first_seen_at INTEGER,
-    status_cluster_at    INTEGER,
-    status_expires_at    INTEGER,
-    raw_json             BLOB NOT NULL
+    uid                    TEXT PRIMARY KEY,
+    api_version            TEXT NOT NULL,
+    kind                   TEXT NOT NULL,
+    namespace              TEXT NOT NULL DEFAULT '',
+    name                   TEXT NOT NULL,
+    resource_version       TEXT NOT NULL,
+    generation             INTEGER NOT NULL DEFAULT 0,
+    created_at             INTEGER NOT NULL,
+    updated_at             INTEGER NOT NULL,
+    write_seq              INTEGER NOT NULL,
+    changed_at             INTEGER NOT NULL,
+    writer_version         INTEGER NOT NULL DEFAULT 0,
+    body_hash              BLOB,
+    phase                  TEXT,
+    ready_count            INTEGER,
+    total_count            INTEGER,
+    restart_count          INTEGER,
+    node_name              TEXT,
+    owner_uid              TEXT,
+    spec_hash              BLOB,
+    status_verdict         TEXT,
+    status_label           TEXT,
+    status_first_seen_at   INTEGER,
+    status_cluster_at      INTEGER,
+    status_expires_at      INTEGER,
+    deletion_first_seen_at INTEGER,
+    raw_json               BLOB NOT NULL
 ) STRICT;
 CREATE INDEX objects_kind_namespace_name ON objects(api_version, kind, namespace, name);
 -- Only Pods have a node_name.

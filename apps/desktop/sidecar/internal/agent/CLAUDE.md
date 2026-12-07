@@ -367,9 +367,10 @@ detect](../../../docs/adr/2026-11-28-detect-failures-without-a-model-and-triage-
   [ADR](../../../docs/adr/2026-12-07-a-pending-pod-being-deleted-opens-no-pod-pending-incident.md).
   A recovering Pod (`recoveringPods`) is the crash loop's. →
   [ADR](../../../docs/adr/2026-12-07-a-pod-recovering-from-a-crash-loop-is-the-crash-loops.md).
-  **`failing` takes the other `failing` objects of `failingKinds`**, none whose owner chain
-  reaches another signal's report in the same reading, a finished one for an hour. →
-  [ADR](../../../docs/adr/2026-12-07-open-a-monitor-incident-for-a-failing-object-no-signal-covers.md).
+  **`failing` and `pending` take objects of `failingKinds` and `pendingKinds` under their
+  verdict**, none whose owner chain reaches another signal's report; `pending`'s wait tops
+  `recoveringFor`. → [ADR](../../../docs/adr/2026-12-07-open-a-monitor-incident-for-a-failing-object-no-signal-covers.md),
+  [ADR](../../../docs/adr/2026-12-07-open-a-monitor-incident-for-an-object-that-stays-pending-too-long.md).
 - **The reads serve the registered integrations' targets alone**, and what is under them. Each
   record is comparable (a zero value for null, JSON as stored, which the resolver decodes), so a
   watch diffs with `==`. A subscription joins `wg` through `enter`; `Close` ends it too.
