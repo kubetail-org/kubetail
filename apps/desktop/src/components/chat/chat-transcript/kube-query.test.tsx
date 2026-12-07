@@ -17,13 +17,13 @@ import { describe, expect, it } from 'vitest';
 
 import { KubeQuery } from './kube-query';
 
-const SQL = "SELECT name, restarts FROM objects WHERE kind = 'Pod'";
+const SQL = "SELECT name, restart_count FROM objects WHERE kind = 'Pod'";
 
 const answer = (over: Record<string, unknown> = {}) =>
   JSON.stringify({
     cluster: 'kind-kubetail',
     freshness: { status: 'watching' },
-    columns: ['name', 'restarts'],
+    columns: ['name', 'restart_count'],
     more: false,
     rows: [
       ['worker-2xkqp', 14],
@@ -49,7 +49,7 @@ describe('KubeQuery', () => {
       within(table)
         .getAllByRole('columnheader')
         .map((h) => h.textContent),
-    ).toEqual(['name', 'restarts']);
+    ).toEqual(['name', 'restart_count']);
     const rows = within(table).getAllByRole('row').slice(1);
     expect(
       rows.map((r) =>
