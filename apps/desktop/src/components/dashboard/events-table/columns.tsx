@@ -14,7 +14,7 @@
 
 // The Events table's columns, and the readings of an event the list and the detail share.
 import { Age } from '@/components/dashboard/age';
-import { StatusPill } from '@/components/dashboard/status-pill';
+import { TonePill } from '@/components/dashboard/status-pill';
 import type { TableSort, VirtualColumn } from '@/components/dashboard/virtual-table';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { countText, lastSeenMs, lastSeenSortValue } from '@/lib/cluster-cached-data-events';
@@ -33,7 +33,7 @@ export function dotted(...parts: string[]): string {
 // `type` is an open Kubernetes string: a cluster may omit it or write its own. Only Warning
 // takes a pill; the rest read as muted text, "Unknown" when empty.
 function EventType({ type }: { type: string }) {
-  if (type === 'Warning') return <StatusPill label="Warning" verdict="pending" />;
+  if (type === 'Warning') return <TonePill label="Warning" tone="attention" />;
   return (
     <span className="text-xs text-muted-foreground">
       <VisibleText text={type || 'Unknown'} />
