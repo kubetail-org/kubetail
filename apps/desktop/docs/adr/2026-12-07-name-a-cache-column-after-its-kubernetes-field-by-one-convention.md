@@ -62,4 +62,5 @@ migration has another reason to touch it.
 
 Names that disambiguate or flatten (`running_image`, the `last_*` columns, `created_at`) and the
 event columns that follow one API's naming (`involved_*` from core/v1, `reporting_controller` from
-events.k8s.io) are exceptions by this rule, not drift.
+events.k8s.io) are exceptions by this rule, not drift. So is an event's `count`: it is the field's
+whole name in Kubernetes, and the first rule wins over the suffix.
