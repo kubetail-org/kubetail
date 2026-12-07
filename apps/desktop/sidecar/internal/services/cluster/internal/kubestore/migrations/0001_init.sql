@@ -94,6 +94,11 @@ CREATE TABLE kind_cookies (
 -- are milliseconds. KubeQuery's objects view shows them. NULL for a kind with no reader, and for
 -- an object with no status yet.
 --
+-- status_expires_at is when the stored status stops being true if nothing else happens, by the
+-- cache's clock: a Pod reading Recovering · Starting or Recovering · Running (podrecovery.go),
+-- which the janitor rereads then. NULL for every status that holds until the object's next
+-- update.
+--
 -- owner_uid is the object's controller owner, from its own metadata.ownerReferences, NULL for
 -- none, and deleted_objects keeps it when the object goes.
 --
@@ -134,6 +139,7 @@ CREATE TABLE objects (
     status_label         TEXT,
     status_first_seen_at INTEGER,
     status_cluster_at    INTEGER,
+    status_expires_at    INTEGER,
     raw_json             BLOB NOT NULL
 ) STRICT;
 CREATE INDEX objects_kind_ns_name   ON objects(api_version, kind, namespace, name);
@@ -147,6 +153,8 @@ CREATE INDEX objects_kind_seq       ON objects(api_version, kind, write_seq);
 -- The dashboard overview's pod counts, off the index alone, and its problem pods.
 CREATE INDEX objects_kind_verdict   ON objects(api_version, kind, status_verdict, namespace, status_first_seen_at, phase)
     WHERE status_verdict IS NOT NULL;
+-- The janitor's read of the statuses it rereads, and of the next one to expire.
+CREATE INDEX objects_status_expires ON objects(status_expires_at) WHERE status_expires_at IS NOT NULL;
 
 -- owner_refs: the ownership graph (Deployment → ReplicaSet → Pod, Job → Pod,
 -- CRD → CRD), extracted from metadata.ownerReferences so a JOIN replaces JSON

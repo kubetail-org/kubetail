@@ -634,9 +634,9 @@ describe('ObjectsTable', () => {
 
     it('keeps the marker’s room in the status column', () => {
       const { rerender } = render(<ObjectsTable {...PODS} {...pods} />);
-      expect(statusWidth()).toBe('136px');
+      expect(statusWidth()).toBe('184px');
       rerender(<ObjectsTable {...PODS} {...pods} incidentsOf={incidentsOf} />);
-      expect(statusWidth()).toBe('164px');
+      expect(statusWidth()).toBe('212px');
     });
 
     it('marks the open object beside its status in the detail', () => {

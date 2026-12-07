@@ -20,10 +20,10 @@ import type { PodBody } from '@/lib/pod-detail';
 
 import { ageColumn, countColumn, DASH, kind, listColumn, readyColumn, statusColumn, textColumn } from './common';
 
-// The mockup's order: Status, Ready, Restarts, Node.
+// The mockup's order: Status, Ready, Restarts, Node. Status fits `Init:Recovering · Starting`.
 export const podKinds = [
   kind<PodBody>('v1', 'pods', [
-    statusColumn('Status', 136),
+    statusColumn('Status', 184),
     readyColumn('Ready', podReady),
     {
       ...countColumn('Restarts', 80, podRestarts),

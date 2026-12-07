@@ -123,7 +123,7 @@ func TestEveryViewReads(t *testing.T) {
 	for view, columns := range map[string][]string{
 		"objects": {"uid", "api_version", "api_group", "version", "kind", "resource", "namespace", "name",
 			"created_at", "changed_at", "generation", "resource_version", "phase", "ready", "total",
-			"restarts", "node_name", "owner_uid", "status_label", "status_verdict", "status_first_seen_at", "status_cluster_at",
+			"restarts", "node_name", "owner_uid", "status_label", "status_verdict", "status_first_seen_at", "status_cluster_at", "status_expires_at",
 			"labels", "body"},
 		"labels":      {"object_uid", "key", "value"},
 		"annotations": {"object_uid", "key", "value"},

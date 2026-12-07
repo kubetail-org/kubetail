@@ -3,6 +3,7 @@ title: Open a monitor incident for a failing object no signal covers
 date: 2026-12-07
 scope: sidecar
 status: Accepted
+amended_by: [Read a crash loop's retry as recovering until it proves itself](2026-12-07-read-a-crash-loops-retry-as-recovering.md)
 ---
 
 # Open a monitor incident for a failing object no signal covers

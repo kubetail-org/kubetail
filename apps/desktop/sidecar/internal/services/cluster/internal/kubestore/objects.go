@@ -75,6 +75,9 @@ type objectRow struct {
 	// objectStatus is the status as the dashboard draws it (objectstatus.go), empty for a
 	// kind with none.
 	objectStatus objectStatus
+	// retries are a Pod's retries (podrecovery.go), which the write resolves against the row
+	// it replaces.
+	retries podRetries
 }
 
 type ownerRef struct {
@@ -144,6 +147,9 @@ func projectObject(u *unstructured.Unstructured, fingerprinter *Fingerprinter) (
 	// The status is text a reader sees, so it is read off the sanitized copy, as the side
 	// tables are: a redaction that reaches a field a reader uses changes that kind's status.
 	row.objectStatus = readObjectStatus(sanitized, row.Conditions)
+	if row.Pod {
+		row.retries = readPodRetries(sanitized.Object, row.objectStatus, row.status.Restart.Int64)
+	}
 	if row.conditionsJSON, err = rowsJSON(row.Conditions); err != nil { // coverage:ignore plain values always marshal
 		return objectRow{}, fmt.Errorf("%w: %w", errUnprojectable, err)
 	}
@@ -341,6 +347,10 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 	if err := recordHistory(ctx, st, row, stamp); err != nil {
 		return err
 	}
+	status, statusExpiresAt, err := resolveStatus(ctx, st, row, stamp)
+	if err != nil { // coverage:ignore the writer that ran the history statements in this transaction runs this read
+		return err
+	}
 	rawJSON, err := compressRaw(row.RawJSON)
 	if err != nil { // coverage:ignore zlib into a bytes.Buffer cannot fail
 		return err
@@ -351,7 +361,8 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 		nullIfEmpty(row.status.Phase), row.status.Ready, row.status.Total,
 		row.status.Restart, nullIfEmpty(row.status.NodeName), stamp.seq, stamp.wall,
 		writerVersion, row.bodyHash, nullIfEmpty(row.OwnerUID), row.specHash,
-		nullIfEmpty(row.objectStatus.Label), nullIfEmpty(row.objectStatus.Verdict), nullableInt64(row.objectStatus.ClusterAt),
+		nullIfEmpty(status.Label), nullIfEmpty(status.Verdict), nullableInt64(status.ClusterAt),
+		nullableInt64(statusExpiresAt),
 	)
 	if err != nil {
 		return err
@@ -431,6 +442,20 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 		}
 	}
 	return nil
+}
+
+// resolveStatus is the status the write stores and when it expires, 0 for never. Only a pod
+// running a retry reads the row it replaces.
+func resolveStatus(ctx context.Context, st stmts, row objectRow, stamp writeStamp) (objectStatus, int64, error) {
+	if len(row.retries.retries) == 0 {
+		return row.objectStatus, 0, nil
+	}
+	stored, err := storedStatusOf(ctx, st, row.UID)
+	if err != nil { // coverage:ignore the writer that ran the touch in this transaction runs this read
+		return objectStatus{}, 0, err
+	}
+	status, expiresAt := row.retries.resolve(row.objectStatus, stamp.wall, stored)
+	return status, expiresAt, nil
 }
 
 // reviveObject writes a uid the cache recorded as deleted as live again: its deleted_objects

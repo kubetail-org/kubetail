@@ -24,7 +24,8 @@ package kubesignals
 // failing for a Pending Pod and for a workload. The verdict gates; the
 // signal's own predicate names the failure. The failing signal reports the rest
 // of the failing objects of the kinds it covers, skipping every one whose owner
-// chain reaches what another signal reports.
+// chain reaches what another signal reports. A Pod running a crash loop's retry
+// is the crash loop's, whose windows carry its incident across the retry.
 
 // The bounds of one statement's answer. An answer cut at either reports More, and
 // its signals read truncated.
@@ -102,12 +103,22 @@ const shortWorkloads = `o.api_version = 'apps/v1' AND o.kind IN ('Deployment', '
 // notReadyNodes is the Nodes node_not_ready reports, of objects o.
 const notReadyNodes = `o.api_version = 'v1' AND o.kind = 'Node' AND o.ready_count = 0 AND o.status_verdict = 'failing'`
 
+// recoveringPods is the failing Pods running a retry not yet proven, between
+// two of a crash loop's back-offs: the cache's status reader labels them
+// `Recovering · Starting`, an init container's behind `Init:`.
+const recoveringPods = `SELECT p.uid FROM main.objects p INDEXED BY objects_kind_verdict
+  WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.status_verdict = 'failing'
+    AND p.status_label IN ('Recovering · Starting', 'Init:Recovering · Starting')`
+
 var (
 	// heldPods is the Pods a Pod signal reports, after candidatesCTE: a failing Pod
-	// waiting for a container signal, and a pending candidate.
+	// waiting for a container signal, a pending candidate, and a recovering Pod,
+	// which is the crash loop's.
 	heldPods = `SELECT pod_uid FROM (` + containerHits(heldReasons) + `)
   UNION
-  SELECT uid FROM candidates`
+  SELECT uid FROM candidates
+  UNION
+  ` + recoveringPods
 	// stmtCrashLoop answers subject, pod, pod name, node, container, image,
 	// restarts, last reason and last exit code.
 	stmtCrashLoop = podSignal("", containerHits(crashLoopReasons),

@@ -28,6 +28,7 @@ SELECT o.uid,
        o.status_verdict,
        o.status_first_seen_at,
        o.status_cluster_at,
+       o.status_expires_at,
        (SELECT json_group_object(l.key, l.value) FROM main.labels l WHERE l.object_uid = o.uid) AS labels,
        body(o.raw_json) AS body
 FROM main.objects o

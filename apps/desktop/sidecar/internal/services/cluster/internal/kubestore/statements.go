@@ -38,6 +38,12 @@ const (
 	// A spec change: the stored body to diff against, read on the writer, and the row.
 	stmtStoredBodyOfChangedSpec
 	stmtRecordSpecChange
+	// A pod's retry (podrecovery.go): the status the row holds, read by the write that replaces
+	// it, and the janitor's reread of the statuses that expired.
+	stmtSelectStoredStatus
+	stmtSelectNextStatusExpiry
+	stmtSelectExpiredStatuses
+	stmtRewriteStatus
 	stmtDeleteObject
 	stmtSweepObjects
 	// What a deleted object leaves, one id per delete path, each off the path's own
@@ -177,10 +183,10 @@ var statements = []sqlstmt.Statement{
 			resource_version, generation, created_at, updated_at, raw_json,
 			phase, ready_count, total_count, restart_count, node_name, write_seq, changed_at,
 			writer_version, body_hash, owner_uid, spec_hash,
-			status_label, status_verdict, status_first_seen_at, status_cluster_at
+			status_label, status_verdict, status_first_seen_at, status_cluster_at, status_expires_at
 		-- An object with a verdict, ?23, is first seen at this write's clock, ?17.
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-		          CASE WHEN ?23 IS NOT NULL THEN ?17 END, ?)
+		          CASE WHEN ?23 IS NOT NULL THEN ?17 END, ?, ?)
 		ON CONFLICT(uid) DO UPDATE SET
 			api_version=excluded.api_version,
 			kind=excluded.kind,
@@ -234,7 +240,8 @@ var statements = []sqlstmt.Statement{
 			status_first_seen_at=CASE WHEN excluded.status_verdict IS objects.status_verdict
 			  THEN COALESCE(objects.status_first_seen_at, excluded.status_first_seen_at)
 			  ELSE excluded.status_first_seen_at END,
-			status_cluster_at=excluded.status_cluster_at`),
+			status_cluster_at=excluded.status_cluster_at,
+			status_expires_at=excluded.status_expires_at`),
 
 	// The body is compared, not the resourceVersion: a CRD's conversion or defaults can
 	// change what the server returns while the version stays.
@@ -312,6 +319,34 @@ var statements = []sqlstmt.Statement{
 	stmtRecordSpecChange: sqlstmt.OnWriter(`
 		INSERT INTO spec_changes (object_uid, seq, at, relisted, changes, truncated, resource_version)
 		VALUES (?, ?, ?, ?, ?, ?, ?)`),
+
+	// On the writer, though a read: the write about to replace the row reads it.
+	stmtSelectStoredStatus: sqlstmt.OnWriter(`
+		SELECT COALESCE(status_label, ''), COALESCE(status_expires_at, 0), COALESCE(restart_count, 0)
+		FROM objects WHERE uid = ?`),
+	// When the next status expires, NULL for none. The predicate is the partial index's, which
+	// SQLite uses only when the statement repeats it.
+	stmtSelectNextStatusExpiry: sqlstmt.OnReader(`
+		SELECT min(status_expires_at) FROM objects WHERE status_expires_at IS NOT NULL`),
+	// The ?2 statuses that expired first by ?1, each with its row's status and body. On the
+	// writer, though a read: it picks the rows the same transaction rewrites.
+	stmtSelectExpiredStatuses: sqlstmt.OnWriter(`
+		SELECT uid, COALESCE(status_label, ''), COALESCE(status_cluster_at, 0), status_expires_at,
+		       COALESCE(restart_count, 0), raw_json
+		FROM objects WHERE status_expires_at <= ?1 ORDER BY status_expires_at LIMIT ?2`),
+	// ?2 the label, ?3 the verdict, ?5 the cluster's time and ?7 the expiry a reread gives row ?1.
+	// A new verdict is first seen at ?4, and a changed reading takes the write position ?6, as
+	// stmtUpsertObject has them.
+	stmtRewriteStatus: sqlstmt.OnWriter(`
+		UPDATE objects SET
+		  status_first_seen_at = CASE WHEN status_verdict IS ?3 THEN status_first_seen_at ELSE ?4 END,
+		  write_seq = CASE WHEN status_label IS ?2 AND status_verdict IS ?3 AND status_cluster_at IS ?5
+		                   THEN write_seq ELSE ?6 END,
+		  status_label = ?2,
+		  status_verdict = ?3,
+		  status_cluster_at = ?5,
+		  status_expires_at = ?7
+		WHERE uid = ?1`),
 
 	stmtDeleteObject: sqlstmt.OnWriter(`DELETE FROM objects WHERE uid=?`),
 
