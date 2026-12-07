@@ -251,7 +251,7 @@ func atVersion(u *unstructured.Unstructured, rv string) *unstructured.Unstructur
 
 // owner is one ownerReferences entry.
 func owner(uid string, controller bool) map[string]any {
-	return map[string]any{"uid": uid, "kind": "ReplicaSet", "name": "rs", "controller": controller}
+	return map[string]any{"uid": uid, "apiVersion": "apps/v1", "kind": "ReplicaSet", "name": "rs", "controller": controller}
 }
 
 func TestInsertRoundTripsEveryOwnerRef(t *testing.T) {
@@ -1664,12 +1664,16 @@ func BenchmarkClearAKindBesideDeletedObjects(b *testing.B) {
 	}
 }
 
-func TestAnOwnerRefCarriesTheOwnersKind(t *testing.T) {
+// An owner ref keeps the owner's group, its apiVersion less the version, and an empty one for
+// the core group.
+func TestAnOwnerRefCarriesTheOwnersGroupAndKind(t *testing.T) {
 	t.Parallel()
 
 	s := newTestStore(t)
+	node := map[string]any{"uid": "o-2", "apiVersion": "v1", "kind": "Node", "name": "node-1"}
 	require.NoError(t, s.ApplyChange(context.Background(), podKind, watch.Added,
-		podWith("uid-1", []any{owner("o-1", true)}, nil)))
+		podWith("uid-1", []any{owner("o-1", true), node}, nil)))
 
-	assert.Equal(t, [][]any{{"o-1", "ReplicaSet"}}, rowsOf(t, s, `SELECT owner_uid, owner_kind FROM owner_refs`))
+	assert.Equal(t, [][]any{{"o-1", "apps", "ReplicaSet"}, {"o-2", "", "Node"}},
+		rowsOf(t, s, `SELECT owner_uid, owner_api_group, owner_kind FROM owner_refs ORDER BY owner_uid`))
 }

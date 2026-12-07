@@ -161,19 +161,22 @@ CREATE INDEX objects_status_expires_at   ON objects(status_expires_at) WHERE sta
 -- CRD → CRD), extracted from metadata.ownerReferences so a JOIN replaces JSON
 -- parsing.
 --
--- owner_kind is the owner's kind as the reference names it, so a query can tell a CronJob's
--- Job from a standalone one when the cache does not hold the CronJob.
+-- owner_api_group and owner_kind are the owner's group and kind as the reference names them, so
+-- a query can tell a CronJob's Job from a standalone one when the cache does not hold the
+-- CronJob. A kind's name is unique only within its group. The group is the reference's
+-- apiVersion without its version, empty for the core group, as refs.to_api_group is.
 --
--- WITHOUT ROWID: the row is its key plus a flag and a kind, and ordering rows by that key puts
--- one child's refs contiguous, so the write path's WHERE child_uid = ? is a single
--- descent of the table rather than an autoindex probe and a rowid fetch per row.
+-- WITHOUT ROWID: the row is its key plus a flag, a group and a kind, and ordering rows by
+-- that key puts one child's refs contiguous, so the write path's WHERE child_uid = ? is a
+-- single descent of the table rather than an autoindex probe and a rowid fetch per row.
 -- owner_refs_owner pays part of it back, carrying the full key where a rowid table
 -- would carry 8 bytes; a wide index here is what would turn the trade.
 CREATE TABLE owner_refs (
-    child_uid     TEXT NOT NULL,
-    owner_uid     TEXT NOT NULL,
-    is_controller INTEGER NOT NULL DEFAULT 0 CHECK (is_controller IN (0, 1)),
-    owner_kind    TEXT NOT NULL,
+    child_uid       TEXT NOT NULL,
+    owner_uid       TEXT NOT NULL,
+    is_controller   INTEGER NOT NULL DEFAULT 0 CHECK (is_controller IN (0, 1)),
+    owner_api_group TEXT NOT NULL,
+    owner_kind      TEXT NOT NULL,
     PRIMARY KEY (child_uid, owner_uid)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX owner_refs_owner ON owner_refs(owner_uid);

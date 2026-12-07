@@ -351,12 +351,14 @@ func TestTheOverviewCountsEveryNamespaceAndListsTheBusiest(t *testing.T) {
 	put(t, s, jobKind,
 		object(t, jobKind, "d", "once", "", ""),
 		// A CronJob's Job, though the cache does not hold the CronJob.
-		object(t, jobKind, "d", "hourly-1", `"ownerReferences":[{"uid":"cj","kind":"CronJob","name":"hourly","controller":true}]`, ""),
+		object(t, jobKind, "d", "hourly-1", `"ownerReferences":[{"uid":"cj","apiVersion":"batch/v1","kind":"CronJob","name":"hourly","controller":true}]`, ""),
+		// A Job a kind named CronJob of another group owns is no CronJob's.
+		object(t, jobKind, "d", "workflow-1", `"ownerReferences":[{"uid":"wf","apiVersion":"example.io/v1","kind":"CronJob","name":"workflow","controller":true}]`, ""),
 	)
 
 	o := overviewOf(t, s, "")
 	assert.Equal(t, 5, o.NamespaceCount)
-	assert.Equal(t, 5, o.WorkloadCount, "Deployment, StatefulSet, DaemonSet, CronJob and the standalone Job")
+	assert.Equal(t, 6, o.WorkloadCount, "Deployment, StatefulSet, DaemonSet, CronJob and the two Jobs no batch CronJob owns")
 	assert.Equal(t, []OverviewNamespace{
 		{Name: "c", Workloads: 1, Pods: 3},
 		{Name: "a", Workloads: 1, Pods: 2},
@@ -502,8 +504,9 @@ func TestTheOverviewIsServedByIndexes(t *testing.T) {
 	}
 }
 
-// An owner's kind is the dashboard's: a query joins owners for it, so no KubeQuery view shows it.
-func TestNoViewShowsAnOwnersKind(t *testing.T) {
+// An owner's group and kind are the dashboard's: a query joins owners for them, so no KubeQuery
+// view shows them.
+func TestNoViewShowsAnOwnersGroupOrKind(t *testing.T) {
 	t.Parallel()
 
 	s := populated(t)
@@ -513,6 +516,7 @@ func TestNoViewShowsAnOwnersKind(t *testing.T) {
 		view := row[0].(string)
 		columns := query(t, s, `SELECT * FROM `+view+` LIMIT 0`).Columns
 		assert.NotContains(t, columns, "owner_kind", view)
+		assert.NotContains(t, columns, "owner_api_group", view)
 	}
 }
 
@@ -581,7 +585,7 @@ func seedOverviewFixture(b *testing.B, s *Store, pods int) {
 	page(jobKind, jobs, func(i int) map[string]any {
 		var owners []any
 		if round(i)%3 != 0 {
-			owners = []any{map[string]any{"uid": "cj", "kind": "CronJob", "name": "nightly", "controller": true}}
+			owners = []any{map[string]any{"uid": "cj", "apiVersion": "batch/v1", "kind": "CronJob", "name": "nightly", "controller": true}}
 		}
 		return map[string]any{"apiVersion": "batch/v1", "kind": "Job", "metadata": meta("job", i, map[string]any{"ownerReferences": owners})}
 	})

@@ -1559,8 +1559,8 @@ func addLinks(t *testing.T, s *Store, uid string) {
 		VALUES (?1, '$.spec.volumes[0].configMap.name', '', 'ConfigMap', 'prod', 'cfg', 0);
 		INSERT INTO selectors (object_uid, namespace) VALUES (?1, 'prod');
 		INSERT INTO selector_terms (object_uid, position, key, operator, values_json) VALUES (?1, 0, 'app', 'In', '["api"]');
-		INSERT INTO owner_refs (child_uid, owner_uid, is_controller, owner_kind) VALUES (?1, 'rs-' || ?1, 1, 'ReplicaSet');
-		INSERT INTO owner_refs (child_uid, owner_uid, is_controller, owner_kind) VALUES ('child-of-' || ?1, ?1, 0, 'Pod')`, uid)
+		INSERT INTO owner_refs (child_uid, owner_uid, is_controller, owner_api_group, owner_kind) VALUES (?1, 'rs-' || ?1, 1, 'apps', 'ReplicaSet');
+		INSERT INTO owner_refs (child_uid, owner_uid, is_controller, owner_api_group, owner_kind) VALUES ('child-of-' || ?1, ?1, 0, '', 'Pod')`, uid)
 	require.NoError(t, err)
 }
 

@@ -436,10 +436,11 @@ var statements = []sqlstmt.Statement{
 	// WHERE true is required on both: without it SQLite parses ON CONFLICT as a join
 	// constraint on the SELECT and the statement is a syntax error at DO.
 	stmtUpsertOwnerRefs: sqlstmt.OnWriter(`
-		INSERT INTO owner_refs (child_uid, owner_uid, is_controller, owner_kind)
-		SELECT ?1, value ->> 0, value ->> 1, value ->> 2 FROM json_each(?2) WHERE true
+		INSERT INTO owner_refs (child_uid, owner_uid, is_controller, owner_api_group, owner_kind)
+		SELECT ?1, value ->> 0, value ->> 1, value ->> 2, value ->> 3 FROM json_each(?2) WHERE true
 		ON CONFLICT(child_uid, owner_uid) DO UPDATE SET
 			is_controller=excluded.is_controller,
+			owner_api_group=excluded.owner_api_group,
 			owner_kind=excluded.owner_kind`),
 	stmtUpsertLabels: sqlstmt.OnWriter(`
 		INSERT INTO labels (object_uid, key, value)
@@ -765,7 +766,7 @@ var overviewNamespaces = `
 		     + (SELECT COUNT(*) FROM objects w WHERE w.api_version = 'apps/v1' AND w.kind = 'DaemonSet' AND w.namespace = n.name` + catalogued("apps/v1", "DaemonSet") + `)
 		     + (SELECT COUNT(*) FROM objects w WHERE w.api_version = 'batch/v1' AND w.kind = 'CronJob' AND w.namespace = n.name` + catalogued("batch/v1", "CronJob") + `)
 		     + (SELECT COUNT(*) FROM objects j WHERE j.api_version = 'batch/v1' AND j.kind = 'Job' AND j.namespace = n.name
-		          AND NOT EXISTS (SELECT 1 FROM owner_refs r WHERE r.child_uid = j.uid AND r.owner_kind = 'CronJob')` + catalogued("batch/v1", "Job") + `)
+		          AND NOT EXISTS (SELECT 1 FROM owner_refs r WHERE r.child_uid = j.uid AND r.owner_api_group = 'batch' AND r.owner_kind = 'CronJob')` + catalogued("batch/v1", "Job") + `)
 		FROM objects n
 		WHERE n.api_version = 'v1' AND n.kind = 'Namespace' AND n.namespace = ''` + catalogued("v1", "Namespace")
 
