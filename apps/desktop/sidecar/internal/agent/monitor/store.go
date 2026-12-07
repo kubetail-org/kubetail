@@ -59,7 +59,6 @@ const (
 	stmtClaimFold
 	stmtSetTargetUID
 	stmtSetUnknownSignals
-	stmtSetBaselines
 	stmtInsertIncident
 	stmtJoinIncident
 	stmtAlertIncident
@@ -102,7 +101,7 @@ var statements = []sqlstmt.Statement{
 	stmtDeleteTarget:           sqlstmt.OnWriter(`DELETE FROM monitor_targets WHERE id = ?`),
 	stmtSelectMonitoredTargets: sqlstmt.OnReader(`SELECT id, integration, key, label, generation FROM monitor_targets WHERE is_enabled = 1`),
 
-	stmtSelectTargetState: sqlstmt.OnReader(`SELECT current_uid, unknown_signals_json, baselines_json, last_read_at IS NOT NULL FROM monitor_targets WHERE id = ?`),
+	stmtSelectTargetState: sqlstmt.OnReader(`SELECT current_uid, unknown_signals_json, last_read_at IS NOT NULL FROM monitor_targets WHERE id = ?`),
 	stmtSelectOpenOccurrences: sqlstmt.OnReader(`SELECT o.id, o.incident_id, o.started_at, i.target_uid, i.signal, i.subject_key, i.last_seen_at, i.occurrence_count
 	FROM incidents i JOIN incident_occurrences o ON o.incident_id = i.id AND o.ended_at IS NULL
 	WHERE i.target_id = ?`),
@@ -117,21 +116,18 @@ var statements = []sqlstmt.Statement{
 	WHERE id = ? AND generation = ? AND is_enabled = 1`),
 	stmtSetTargetUID:      sqlstmt.OnWriter(`UPDATE monitor_targets SET current_uid = ? WHERE id = ?`),
 	stmtSetUnknownSignals: sqlstmt.OnWriter(`UPDATE monitor_targets SET unknown_signals_json = ? WHERE id = ?`),
-	stmtSetBaselines:      sqlstmt.OnWriter(`UPDATE monitor_targets SET baselines_json = ? WHERE id = ?`),
 	stmtInsertIncident: sqlstmt.OnWriter(`INSERT INTO incidents (id, target_id, target_uid, subject_key, subject_label,
-	  subject_attributes_json, signal, signal_label, severity, first_seen_at, last_seen_at, occurrence_count, is_baseline)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`),
-	// An ordinary occurrence clears is_baseline for good; a baseline one leaves it.
-	stmtJoinIncident: sqlstmt.OnWriter(`UPDATE incidents SET occurrence_count = ?, last_seen_at = ?, is_baseline = is_baseline AND ?
-	WHERE id = ?`),
+	  subject_attributes_json, signal, signal_label, severity, first_seen_at, last_seen_at, occurrence_count)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`),
+	stmtJoinIncident: sqlstmt.OnWriter(`UPDATE incidents SET occurrence_count = ?, last_seen_at = ? WHERE id = ?`),
 	// The one write of alerted_at: it raises an incident's alert once, and a row
 	// changed is an alert raised, which then has its notification.
 	stmtAlertIncident: sqlstmt.OnWriter(`UPDATE incidents SET alerted_at = ? WHERE id = ? AND alerted_at IS NULL`),
 	// What an alerted incident's notification is made of.
 	stmtSelectAlertNotification: sqlstmt.OnWriter(`SELECT i.subject_label, i.signal_label, i.severity, t.label
 	FROM incidents i JOIN monitor_targets t ON t.id = i.target_id WHERE i.id = ?`),
-	stmtInsertOccurrence: sqlstmt.OnWriter(`INSERT INTO incident_occurrences (id, incident_id, seq, started_at, detail_json, is_baseline)
-	VALUES (?, ?, ?, ?, ?, ?)`),
+	stmtInsertOccurrence: sqlstmt.OnWriter(`INSERT INTO incident_occurrences (id, incident_id, seq, started_at, detail_json)
+	VALUES (?, ?, ?, ?, ?)`),
 	stmtTrimOccurrences: sqlstmt.OnWriter(`DELETE FROM incident_occurrences WHERE incident_id = ? AND seq <= ?`),
 	stmtEndOccurrence: sqlstmt.OnWriter(`UPDATE incident_occurrences SET ended_at = ?, end_reason = ?
 	WHERE id = ? AND ended_at IS NULL`),
@@ -194,9 +190,9 @@ var statements = []sqlstmt.Statement{
 	stmtFailStrandedTriages: sqlstmt.OnWriter(`UPDATE incidents SET triage_state = 'failed', triage_request_id = NULL,
 	  triage_error = '` + string(TriageCodeInterrupted) + `'
 	WHERE triage_state = 'queued' RETURNING id, triage_trigger = 'automatic'`),
-	// What the alert rule reads of the incident an occurrence joins: whether it is
-	// still baseline, and who asked for its queued triage, '' for none.
-	stmtSelectIncidentAtStart: sqlstmt.OnWriter(`SELECT is_baseline, CASE WHEN triage_state = 'queued' THEN triage_trigger ELSE '' END
+	// What the alert rule reads of the incident an occurrence joins: who asked
+	// for its queued triage, '' for none.
+	stmtSelectIncidentAtStart: sqlstmt.OnWriter(`SELECT CASE WHEN triage_state = 'queued' THEN triage_trigger ELSE '' END
 	FROM incidents WHERE id = ?`),
 
 	// The triage setting, read by the watch and inside a fold's transaction.
@@ -215,7 +211,7 @@ var statements = []sqlstmt.Statement{
 // says whether it is open: the one whose seq is its occurrence_count. Its triage's run
 // gives the report and the model. The ? is the integrations' names, as a JSON array.
 const servedIncidentsQuery = `SELECT i.id, i.target_id, i.target_uid, i.subject_label, i.subject_attributes_json,
-	  i.signal, i.signal_label, i.severity, i.first_seen_at, i.last_seen_at, i.occurrence_count, o.started_at, o.end_reason, i.is_baseline,
+	  i.signal, i.signal_label, i.severity, i.first_seen_at, i.last_seen_at, i.occurrence_count, o.started_at, o.end_reason,
 	  i.triage_state, coalesce(i.triage_verdict, ''), coalesce(i.triage_error, ''),
 	  coalesce(r.result, ''), coalesce(r.provider, ''), coalesce(r.model, ''), coalesce(r.effort, '')
 	FROM incidents i
@@ -364,8 +360,8 @@ func (s *store) monitored(ctx context.Context) ([]targetRow, error) {
 func (s *store) seed(ctx context.Context, targetID string, now time.Time) (targetState, error) {
 	state := targetState{pairs: map[pairKey]pair{}, incidents: map[incidentKey]incidentRef{}}
 	var uid sql.NullString
-	var unknown, baselines string
-	err := s.set.Stmts().QueryRow(ctx, stmtSelectTargetState, targetID).Scan(&uid, &unknown, &baselines, &state.read)
+	var unknown string
+	err := s.set.Stmts().QueryRow(ctx, stmtSelectTargetState, targetID).Scan(&uid, &unknown, &state.read)
 	if errors.Is(err, sql.ErrNoRows) {
 		return targetState{}, ErrNoTarget
 	}
@@ -375,9 +371,6 @@ func (s *store) seed(ctx context.Context, targetID string, now time.Time) (targe
 	state.uid = uid.String
 	if err := json.Unmarshal([]byte(unknown), &state.unknown); err != nil {
 		return targetState{}, fmt.Errorf("read unknown signals: %w", err)
-	}
-	if state.baselines, err = decodeBaselines(baselines); err != nil {
-		return targetState{}, err
 	}
 
 	if err := s.seedIncidents(ctx, &state, targetID, now); err != nil {
@@ -444,29 +437,6 @@ func (s *store) seedOpenOccurrences(ctx context.Context, state *targetState, tar
 	return nil
 }
 
-// decodeBaselines is monitor_targets.baselines_json, each signal's time in ms.
-func decodeBaselines(stored string) (map[string]time.Time, error) {
-	var ms map[string]int64
-	if err := json.Unmarshal([]byte(stored), &ms); err != nil {
-		return nil, fmt.Errorf("read baselines: %w", err)
-	}
-	out := make(map[string]time.Time, len(ms))
-	for name, at := range ms {
-		out[name] = fromMillis(at)
-	}
-	return out, nil
-}
-
-// encodeBaselines is baselines as monitor_targets.baselines_json holds them.
-func encodeBaselines(baselines map[string]time.Time) string {
-	ms := make(map[string]int64, len(baselines))
-	for name, at := range baselines {
-		ms[name] = at.UnixMilli()
-	}
-	b, _ := json.Marshal(ms) // a map of numbers always marshals
-	return string(b)
-}
-
 // commit writes one fold's changes in one transaction, under the generation its
 // reading started under: errDiscarded for a target switched or gone since. With
 // the triage setting on and an integration that can triage, a start may queue an
@@ -507,8 +477,8 @@ func (s *store) commit(ctx context.Context, targetID string, generation int64, c
 	return queued, nil
 }
 
-// writeChanges writes ch inside a fold's transaction: the UID, unknown signals
-// and baselines, then the ends, the starts and the sightings. model is the
+// writeChanges writes ch inside a fold's transaction: the UID and unknown
+// signals, then the ends, the starts and the sightings. model is the
 // triage setting, nil with automatic triage off; it answers the triages the
 // starts queued, and whether a start alerted its incident.
 func (s *store) writeChanges(ctx context.Context, st stmts, targetID string, ch changes, model *TriageModel) ([]triageRequest, bool, error) {
@@ -521,11 +491,6 @@ func (s *store) writeChanges(ctx context.Context, st stmts, targetID string, ch 
 		b, _ := json.Marshal(ch.unknown) // a map of strings always marshals
 		if _, err := st.Exec(ctx, stmtSetUnknownSignals, string(b), targetID); err != nil {
 			return nil, false, fmt.Errorf("write unknown signals: %w", err)
-		}
-	}
-	if ch.baselines != nil {
-		if _, err := st.Exec(ctx, stmtSetBaselines, encodeBaselines(ch.baselines), targetID); err != nil {
-			return nil, false, fmt.Errorf("write baselines: %w", err)
 		}
 	}
 	for _, e := range ch.ends {
@@ -565,23 +530,21 @@ func (s *store) writeChanges(ctx context.Context, st stmts, targetID string, ch 
 // alerted the incident, which then has its notification, inserted through ins.
 func (s *store) writeStart(ctx context.Context, st stmts, ins *notifications.Inserter, targetID string, occ start, model *TriageModel) (*triageRequest, bool, error) {
 	incident := incidentAtStart{opens: occ.open != nil}
-	if !occ.baseline && occ.open == nil {
-		var baseline bool
+	if occ.open == nil {
 		var queued string
-		if err := st.QueryRow(ctx, stmtSelectIncidentAtStart, occ.incidentID).Scan(&baseline, &queued); err != nil { // coverage:ignore the incident was read into the fold's memory, and a read inside the write transaction fails only on a closed pool
+		if err := st.QueryRow(ctx, stmtSelectIncidentAtStart, occ.incidentID).Scan(&queued); err != nil { // coverage:ignore the incident was read into the fold's memory, and a read inside the write transaction fails only on a closed pool
 			return nil, false, fmt.Errorf("read incident: %w", err)
 		}
-		incident.baseline, incident.queued = baseline, triageTrigger(queued)
+		incident.queued = triageTrigger(queued)
 	}
-	rule := ruleAtStart(model != nil, occ.baseline, occ.seq, incident)
+	rule := ruleAtStart(model != nil, occ.seq, incident)
 	var err error
 	if inc := occ.open; inc != nil {
 		attributes, _ := json.Marshal(nonNil(inc.subject.Attributes)) // a map of strings always marshals
 		_, err = st.Exec(ctx, stmtInsertIncident, occ.incidentID, targetID, inc.uid, inc.subject.Key, inc.subject.Label,
-			string(attributes), inc.signal.Name, inc.signal.Label, string(inc.signal.Severity), occ.startedAt.UnixMilli(), occ.seenAt.UnixMilli(),
-			occ.baseline)
+			string(attributes), inc.signal.Name, inc.signal.Label, string(inc.signal.Severity), occ.startedAt.UnixMilli(), occ.seenAt.UnixMilli())
 	} else {
-		_, err = st.Exec(ctx, stmtJoinIncident, occ.seq, occ.seenAt.UnixMilli(), occ.baseline, occ.incidentID)
+		_, err = st.Exec(ctx, stmtJoinIncident, occ.seq, occ.seenAt.UnixMilli(), occ.incidentID)
 	}
 	if err != nil {
 		return nil, false, fmt.Errorf("write incident: %w", err)
@@ -593,7 +556,7 @@ func (s *store) writeStart(ctx context.Context, st stmts, ins *notifications.Ins
 		}
 	}
 	detail, _ := json.Marshal(nonNil(occ.detail)) // a map of strings always marshals
-	if _, err := st.Exec(ctx, stmtInsertOccurrence, occ.occurrenceID, occ.incidentID, occ.seq, occ.startedAt.UnixMilli(), string(detail), occ.baseline); err != nil {
+	if _, err := st.Exec(ctx, stmtInsertOccurrence, occ.occurrenceID, occ.incidentID, occ.seq, occ.startedAt.UnixMilli(), string(detail)); err != nil {
 		return nil, false, fmt.Errorf("write occurrence: %w", err)
 	}
 	if occ.seq > keepOccurrences {
@@ -626,9 +589,8 @@ func (s *store) queueAutomaticTriage(ctx context.Context, st stmts, id IncidentI
 }
 
 // setEnabled is the switch, in its own transaction: off ends the target's open
-// occurrences as stopped, each at its last sighting, and empties its baselines,
-// so the next reading takes a new one; either way the generation moves, so a
-// reading begun before it commits nothing. A switch to the state the target
+// occurrences as stopped, each at its last sighting; either way the generation
+// moves, so a reading begun before it commits nothing. A switch to the state the target
 // holds writes nothing. It answers the target as the switch left it; ErrNoTarget
 // for no such target, or one whose integration the build lacks.
 func (s *store) setEnabled(ctx context.Context, targetID string, enabled bool) (storedTarget, error) {
@@ -659,9 +621,6 @@ func (s *store) setEnabled(ctx context.Context, targetID string, enabled bool) (
 		}
 		n, _ := res.RowsAffected()
 		stopped = n > 0
-		if _, err := st.Exec(ctx, stmtSetBaselines, "{}", targetID); err != nil {
-			return fmt.Errorf("drop baselines: %w", err)
-		}
 		return nil
 	})
 	if err != nil {
@@ -780,7 +739,7 @@ func scanServedIncident(r scanner) (Incident, error) {
 	var reason sql.NullString
 	tr := &i.Triage
 	if err := r.Scan(&i.ID, &i.TargetID, &i.TargetUID, &i.SubjectLabel, &i.AttributesJSON, &i.Signal, &i.SignalLabel,
-		&i.Severity, &firstSeen, &lastSeen, &i.OccurrenceCount, &lastStarted, &reason, &i.Baseline,
+		&i.Severity, &firstSeen, &lastSeen, &i.OccurrenceCount, &lastStarted, &reason,
 		&tr.State, &tr.Verdict, &tr.Error, &tr.Report, &tr.ProviderID, &tr.ModelID, &tr.Effort); err != nil { // coverage:ignore the statement's columns are these types, CHECKed by the schema
 		return Incident{}, err
 	}

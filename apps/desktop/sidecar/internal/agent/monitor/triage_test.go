@@ -24,7 +24,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -570,8 +569,7 @@ func insertCluster(t *testing.T, db *appdb.DB) {
 // alertedAt is incident id's alerted_at, -1 for none.
 func alertedAt(t *testing.T, db *appdb.DB, id IncidentID) int64 {
 	t.Helper()
-	_, at := incidentAlert(t, db, string(id))
-	return at
+	return incidentAlert(t, db, string(id))
 }
 
 // testClock is a clock a test moves.
@@ -592,19 +590,12 @@ func (c *testClock) advance(d time.Duration) {
 	c.at = c.at.Add(d)
 }
 
-// startAutomaticMonitor runs a monitor over one fake target, k1, whose first
-// reading sees nothing and each after sees flip on web, so its incident opens
-// ordinary, with triager and the triage setting set to model.
+// startAutomaticMonitor runs a monitor over one fake target, k1, whose every
+// reading sees flip on web, with triager and the triage setting set to model.
 func startAutomaticMonitor(t *testing.T, db *appdb.DB, triager Triager, model *TriageModel) *Monitor {
 	t.Helper()
-	var reads atomic.Int64
 	fake := newFake(Target{Key: "k1", Label: "Target k1"})
-	fake.read = func(context.Context, Target) (Reading, error) {
-		if reads.Add(1) == 1 {
-			return nothing(), nil
-		}
-		return seeing(flip.Name, "web"), nil
-	}
+	fake.read = func(context.Context, Target) (Reading, error) { return seeing(flip.Name, "web"), nil }
 	m, err := newTestMonitorOn(t, db, wallClock, Registration{
 		Name: "fake", Cadence: loopCadence, Signals: []Signal{crash, flip}, Integration: fake, Triager: triager,
 	})
@@ -621,7 +612,7 @@ func startAutomaticMonitor(t *testing.T, db *appdb.DB, triager Triager, model *T
 	return m
 }
 
-// With the setting unset, an ordinary incident alerts as it opens and no run
+// With the setting unset, an incident alerts as it opens and no run
 // starts without the user's press.
 func TestNoTriageStartsUnaskedWhileAutomaticTriageIsOff(t *testing.T) {
 	db := appdbtest.Open(t)
@@ -629,7 +620,7 @@ func TestNoTriageStartsUnaskedWhileAutomaticTriageIsOff(t *testing.T) {
 	startAutomaticMonitor(t, db, tr, nil)
 
 	require.Eventually(t, func() bool {
-		return count(t, db, `SELECT count(*) FROM incidents WHERE is_baseline = 0 AND alerted_at IS NOT NULL`) > 0
+		return count(t, db, `SELECT count(*) FROM incidents WHERE alerted_at IS NOT NULL`) > 0
 	}, testutil.Timeout, loopCadence)
 
 	// A negative assertion over a few cadences of readings.
@@ -664,72 +655,67 @@ func TestANewIncidentIsTriagedAndOnlyAttentionAlerts(t *testing.T) {
 	}
 }
 
-// A first ordinary occurrence that starts while the user's own triage of its
-// incident is queued queues nothing, and the incident alerts at once; one that
-// starts while an automatic triage is queued queues nothing and raises nothing.
+// occurrenceAt commits occurrence n of incident i1 on st's target id, an hour
+// after the last, with automatic triage on: the first opens the incident, each
+// later one ends the one before. It answers the triages the commit queued.
+func occurrenceAt(t *testing.T, st *store, id string, n int) []triageRequest {
+	t.Helper()
+	s := start{occurrenceID: "o" + strconv.Itoa(n), incidentID: "i1", seq: n,
+		startedAt: t0.Add(time.Duration(n) * time.Hour), seenAt: t0.Add(time.Duration(n) * time.Hour)}
+	var ends []end
+	if n == 1 {
+		s.open = &newIncident{uid: "u1", subject: Subject{Key: "web", Label: "Deployment web"}, signal: crash}
+	} else {
+		ends = []end{{occurrenceID: "o" + strconv.Itoa(n-1), incidentID: "i1", at: s.startedAt, reason: EndResolved}}
+	}
+	queued, err := st.commit(t.Context(), id, 0, changes{starts: []start{s}, ends: ends}, s.seenAt, true)
+	require.NoError(t, err)
+	return queued
+}
+
+// A third occurrence that starts while the user's own triage of its incident
+// is queued queues nothing, and the incident alerts at once; one that starts
+// while an automatic triage is queued queues nothing and raises nothing.
 func TestAnOccurrenceUnderAQueuedTriageQueuesNothing(t *testing.T) {
-	st := openTestStore(t)
-	id := targetOf(t, st, "t")
-	require.NoError(t, st.setTriageModel(t.Context(), &testModel))
 	for _, trigger := range []triageTrigger{triggerManual, triggerAutomatic} {
-		incident := "i-" + string(trigger)
-		s := start{occurrenceID: incident + "-1", incidentID: incident, seq: 1, baseline: true, startedAt: t0, seenAt: t0,
-			open: &newIncident{uid: "u1", subject: Subject{Key: incident}, signal: crash}}
-		_, err := st.commit(t.Context(), id, 0, changes{starts: []start{s}}, t0, true)
-		require.NoError(t, err)
-		queueAs(t, st.db, incident, "r1", trigger, nil)
+		st := openTestStore(t)
+		id := targetOf(t, st, "t")
+		require.NoError(t, st.setTriageModel(t.Context(), &testModel))
+		require.Len(t, occurrenceAt(t, st, id, 1), 1, trigger)
+		occurrenceAt(t, st, id, 2)
+		queueAs(t, st.db, "i1", "r1", trigger, nil)
 
-		next := start{occurrenceID: incident + "-2", incidentID: incident, seq: 2, startedAt: t0.Add(time.Hour), seenAt: t0.Add(time.Hour)}
-		ends := []end{{occurrenceID: incident + "-1", incidentID: incident, at: t0.Add(time.Minute), reason: EndResolved}}
-		queued, err := st.commit(t.Context(), id, 0, changes{starts: []start{next}, ends: ends}, next.seenAt, true)
-		require.NoError(t, err)
-
-		assert.Empty(t, queued, trigger)
-		assert.Equal(t, trigger == triggerManual, alertedAt(t, st.db, IncidentID(incident)) == next.seenAt.UnixMilli(), trigger)
+		assert.Empty(t, occurrenceAt(t, st, id, 3), trigger)
+		assert.Equal(t, trigger == triggerManual, alertedAt(t, st.db, "i1") == t0.Add(3*time.Hour).UnixMilli(), trigger)
 	}
 }
 
-// A baseline occurrence is never triaged unasked, the third of its incident
-// included. An incident whose first ordinary occurrence is its third is queued
-// once, with a brief that says it is the third.
-func TestTheThirdOccurrenceQueuesATriageUnlessItIsBaseline(t *testing.T) {
-	newStore := func() (*store, string) {
-		st := openTestStore(t)
-		require.NoError(t, st.setTriageModel(t.Context(), &testModel))
-		return st, targetOf(t, st, "t")
-	}
-	at := func(st *store, id string, n int, baseline bool) []triageRequest {
+// The occurrence that opens an incident queues an automatic triage, and its
+// third queues another, with a brief that says it is the third; neither alerts,
+// since the triage decides. The second and the fourth queue none.
+func TestTheFirstAndThirdOccurrencesQueueATriage(t *testing.T) {
+	st := openTestStore(t)
+	require.NoError(t, st.setTriageModel(t.Context(), &testModel))
+	id := targetOf(t, st, "t")
+	dismiss := func() {
 		t.Helper()
-		s := start{occurrenceID: "o" + strconv.Itoa(n), incidentID: "i1", seq: n, baseline: baseline,
-			startedAt: t0.Add(time.Duration(n) * time.Hour), seenAt: t0.Add(time.Duration(n) * time.Hour)}
-		var ends []end
-		if n == 1 {
-			s.open = &newIncident{uid: "u1", subject: Subject{Key: "web", Label: "Deployment web"}, signal: crash}
-		} else {
-			ends = []end{{occurrenceID: "o" + strconv.Itoa(n-1), incidentID: "i1", at: s.startedAt, reason: EndResolved}}
-		}
-		queued, err := st.commit(t.Context(), id, 0, changes{starts: []start{s}, ends: ends}, s.seenAt, true)
+		_, err := st.db.Write.Exec(`UPDATE incidents SET triage_state = 'done', triage_verdict = 'dismiss', triage_request_id = NULL WHERE id = 'i1'`)
 		require.NoError(t, err)
-		return queued
 	}
 
-	st, id := newStore()
-	assert.Empty(t, at(st, id, 1, true))
-	assert.Empty(t, at(st, id, 2, true))
-	queued := at(st, id, 3, false)
-	require.Len(t, queued, 1, "the first ordinary occurrence, the third, queues one triage")
+	queued := occurrenceAt(t, st, id, 1)
+	require.Len(t, queued, 1, "the occurrence that opens the incident queues one triage")
 	assert.Equal(t, triggerAutomatic, queued[0].trigger)
 	assert.Equal(t, testModel, queued[0].model)
+	assert.False(t, strings.HasPrefix(queued[0].brief, briefRecurring))
+	dismiss()
+	assert.Empty(t, occurrenceAt(t, st, id, 2), "a second queues none")
+	queued = occurrenceAt(t, st, id, 3)
+	require.Len(t, queued, 1, "the third queues one triage")
 	assert.True(t, strings.HasPrefix(queued[0].brief, briefRecurring), "the brief says it is the third")
 	assert.Equal(t, int64(-1), alertedAt(t, st.db, "i1"), "the triage decides the alert")
-	_, err := st.db.Write.Exec(`UPDATE incidents SET triage_state = 'done', triage_verdict = 'dismiss', triage_request_id = NULL WHERE id = 'i1'`)
-	require.NoError(t, err)
-	assert.Empty(t, at(st, id, 4, false), "a fourth queues none")
-
-	st, id = newStore()
-	assert.Empty(t, at(st, id, 1, true))
-	assert.Empty(t, at(st, id, 2, true))
-	assert.Empty(t, at(st, id, 3, true), "a baseline third queues none")
+	dismiss()
+	assert.Empty(t, occurrenceAt(t, st, id, 4), "a fourth queues none")
 }
 
 // A setting turned off, or set to another model, cancels each automatic triage

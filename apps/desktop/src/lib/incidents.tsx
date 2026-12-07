@@ -91,7 +91,6 @@ const IncidentCollectionWatchDocument = graphql(`
         lastStartedAt
         lastSeenAt
         lastEndReason
-        baseline
         triage {
           state
           verdict

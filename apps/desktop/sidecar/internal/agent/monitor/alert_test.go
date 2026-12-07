@@ -29,38 +29,32 @@ import (
 )
 
 // An occurrence that starts alerts or queues a triage as the setting, the
-// occurrence and its incident say: with automatic triage off, the incident's
-// first ordinary one alerts unless an automatic triage is queued; on, only the incident's first ordinary occurrence and its third queue
-// one, a queued automatic triage answers for it, and a queued manual one alerts.
+// occurrence and its incident say: with automatic triage off, the occurrence
+// that opens the incident alerts; on, only the one that opens it and its third
+// queue one, a queued automatic triage answers for it, and a queued manual one
+// alerts.
 func TestAnOccurrenceAlertsOrQueuesByTheRule(t *testing.T) {
 	opens := incidentAtStart{opens: true}
-	stillBaseline := incidentAtStart{baseline: true}
-	ordinary := incidentAtStart{}
+	joins := incidentAtStart{}
 	for name, c := range map[string]struct {
-		automatic, baseline bool
-		seq                 int
-		incident            incidentAtStart
-		want                startRule
+		automatic bool
+		seq       int
+		incident  incidentAtStart
+		want      startRule
 	}{
-		"off, ordinary":                       {seq: 1, incident: opens, want: startRule{alerts: true}},
-		"off, a later ordinary":               {seq: 2, incident: ordinary},
-		"off, the first ordinary":             {seq: 2, incident: stillBaseline, want: startRule{alerts: true}},
-		"off, an automatic triage queued":     {seq: 1, incident: incidentAtStart{opens: true, queued: triggerAutomatic}},
-		"off, a manual triage queued":         {seq: 1, incident: incidentAtStart{opens: true, queued: triggerManual}, want: startRule{alerts: true}},
-		"off, baseline":                       {baseline: true, seq: 1, incident: opens},
-		"on, baseline":                        {automatic: true, baseline: true, seq: 1, incident: opens},
-		"on, a baseline third":                {automatic: true, baseline: true, seq: 3, incident: stillBaseline},
-		"on, one that opens":                  {automatic: true, seq: 1, incident: opens, want: startRule{queues: true}},
-		"on, the first ordinary":              {automatic: true, seq: 2, incident: stillBaseline, want: startRule{queues: true}},
-		"on, the second":                      {automatic: true, seq: 2, incident: ordinary},
-		"on, the third":                       {automatic: true, seq: 3, incident: ordinary, want: startRule{queues: true}},
-		"on, a first ordinary that is third":  {automatic: true, seq: 3, incident: stillBaseline, want: startRule{queues: true}},
-		"on, the fourth":                      {automatic: true, seq: 4, incident: ordinary},
-		"on, an automatic triage queued":      {automatic: true, seq: 3, incident: incidentAtStart{queued: triggerAutomatic}},
-		"on, a manual triage queued":          {automatic: true, seq: 2, incident: incidentAtStart{baseline: true, queued: triggerManual}, want: startRule{alerts: true}},
-		"on, a manual triage queued, a later": {automatic: true, seq: 4, incident: incidentAtStart{queued: triggerManual}},
+		"off, one that opens": {seq: 1, incident: opens, want: startRule{alerts: true}},
+		"off, a later":        {seq: 2, incident: joins},
+		"off, the third":      {seq: 3, incident: joins},
+		"off, a later, an automatic triage queued":  {seq: 2, incident: incidentAtStart{queued: triggerAutomatic}},
+		"on, one that opens":                        {automatic: true, seq: 1, incident: opens, want: startRule{queues: true}},
+		"on, the second":                            {automatic: true, seq: 2, incident: joins},
+		"on, the third":                             {automatic: true, seq: 3, incident: joins, want: startRule{queues: true}},
+		"on, the fourth":                            {automatic: true, seq: 4, incident: joins},
+		"on, the third, an automatic triage queued": {automatic: true, seq: 3, incident: incidentAtStart{queued: triggerAutomatic}},
+		"on, the third, a manual triage queued":     {automatic: true, seq: 3, incident: incidentAtStart{queued: triggerManual}, want: startRule{alerts: true}},
+		"on, a later, a manual triage queued":       {automatic: true, seq: 4, incident: incidentAtStart{queued: triggerManual}},
 	} {
-		assert.Equal(t, c.want, ruleAtStart(c.automatic, c.baseline, c.seq, c.incident), name)
+		assert.Equal(t, c.want, ruleAtStart(c.automatic, c.seq, c.incident), name)
 	}
 }
 
@@ -124,9 +118,8 @@ func alertWeb(t *testing.T, c *committer, r Reading) string {
 // their incidents' ids.
 func alertAll(t *testing.T, c *committer, r Reading) []string {
 	t.Helper()
-	c.mustAt(0, nothing())
 	var ids []string
-	for at := 5 * time.Minute; at <= 7*time.Minute; at += cadence {
+	for at := time.Duration(0); at <= 2*time.Minute; at += cadence {
 		for _, s := range c.mustAt(at, r).starts {
 			ids = append(ids, s.incidentID)
 		}
@@ -146,7 +139,7 @@ func TestAnIncidentThatAlertsAddsOneNotification(t *testing.T) {
 	incident := alertWeb(t, newCommitter(t, st, id), seeing(crash.Name, "web"))
 
 	testutil.Recv(t, rx.Chan(), "the fold's notice")
-	_, at := incidentAlert(t, st.db, incident)
+	at := incidentAlert(t, st.db, incident)
 	got := notificationsOf(t, st.db)
 	require.Len(t, got, 1)
 	n := got[incident]
@@ -219,18 +212,6 @@ func TestATargetLabelNotUTF8IsStoredWithoutItsBadBytes(t *testing.T) {
 
 	incident := alertWeb(t, newCommitter(t, st, targetIDOf(t, st.db, "dev")), seeing(crash.Name, "web"))
 	assert.Contains(t, notificationsOf(t, st.db), incident)
-}
-
-// A baseline incident adds no notification.
-func TestABaselineIncidentAddsNoNotification(t *testing.T) {
-	st := openTestStore(t)
-	id := targetOf(t, st, "dev")
-	c := newCommitter(t, st, id)
-	for at := time.Duration(0); at <= 2*time.Minute; at += cadence {
-		c.mustAt(at, seeing(crash.Name, "web"))
-	}
-	require.Equal(t, 1, count(t, st.db, `SELECT count(*) FROM incidents WHERE is_baseline = 1`))
-	assert.Empty(t, notificationsOf(t, st.db))
 }
 
 // A triage's outcome that alerts adds one notification; one that reaches an

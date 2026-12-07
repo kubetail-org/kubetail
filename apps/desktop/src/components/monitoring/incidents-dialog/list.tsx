@@ -75,7 +75,6 @@ export function IncidentSummary({ incident, target }: { incident: Incident; targ
       <span className="text-xs text-muted-foreground">
         <IncidentState incident={incident} />
       </span>
-      {incident.baseline && <span className="text-xs text-muted-foreground">Found when monitoring started</span>}
       {incident.triage.state === 'Done' && incident.triage.verdict === 'Dismiss' && (
         <span className="text-xs text-muted-foreground">Dismissed by triage</span>
       )}
