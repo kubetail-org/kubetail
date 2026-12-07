@@ -36,6 +36,11 @@ flattens one: `running_image` beside the spec's `image`, `last_reason` from
 holds it to 0 or 1. A column that stores JSON ends in `_json`: `raw_json`, `schema_json`,
 `printer_columns_json`, `changes_json`.
 
+**A write's position has two names, for two things.** `write_seq` is on a row that is rewritten
+in place (`objects`, `events`): the position of the last write that changed it. `seq` is on a row
+that is written once (a history, `spec_changes`, `deleted_objects`, `deleted_events`, `deletes`):
+the position of the write that made it. Both come from the counter in `cluster_seq`.
+
 **KubeQuery's views expose each column under its table's name.** A column a view computes follows
 the same rules: the `refs` view's flag is `is_to_kind_listed`. The Go fields that carry a column
 take its name too (`statusReading.RestartCount`, `containerRow.IsInit`).
