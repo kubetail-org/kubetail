@@ -265,3 +265,4 @@ What differs here:
 | 2026-12-06 | [Keep an object's status in one label, with no detail column](2026-12-06-keep-an-objects-status-in-one-label.md) | cross-cutting | Accepted |
 | 2026-12-07 | [A monitor signal reports an object only under an agreeing status verdict](2026-12-07-a-monitor-signal-reports-an-object-only-under-an-agreeing-status-verdict.md) | sidecar | Accepted |
 | 2026-12-07 | [Open a monitor incident for a failing object no signal covers](2026-12-07-open-a-monitor-incident-for-a-failing-object-no-signal-covers.md) | sidecar | Accepted |
+| 2026-12-07 | [An open incident marks its object's status and never changes it](2026-12-07-an-open-incident-marks-its-objects-status-and-never-changes-it.md) | frontend | Accepted |
