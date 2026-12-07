@@ -82,6 +82,7 @@ type objectRow struct {
 
 type ownerRef struct {
 	UID          string
+	APIGroup     string
 	Kind         string
 	IsController bool
 }
@@ -164,7 +165,7 @@ func projectObject(u *unstructured.Unstructured, fingerprinter *Fingerprinter) (
 			continue
 		}
 		isController := ref.Controller != nil && *ref.Controller
-		row.OwnerRefs = append(row.OwnerRefs, ownerRef{UID: string(ref.UID), Kind: ref.Kind, IsController: isController})
+		row.OwnerRefs = append(row.OwnerRefs, ownerRef{UID: string(ref.UID), APIGroup: apiGroup(ref.APIVersion), Kind: ref.Kind, IsController: isController})
 		if isController {
 			row.OwnerUID = string(ref.UID)
 		}
@@ -381,9 +382,9 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 	// marshals to `null`, and json_each('null') yields one all-NULL row — a NOT NULL
 	// violation under STRICT. An *empty* array would expand to nothing; a nil does not.
 	if len(row.OwnerRefs) > 0 {
-		refs := make([][3]any, len(row.OwnerRefs))
+		refs := make([][4]any, len(row.OwnerRefs))
 		for i, ref := range row.OwnerRefs {
-			refs[i] = [3]any{ref.UID, ref.IsController, ref.Kind}
+			refs[i] = [4]any{ref.UID, ref.IsController, ref.APIGroup, ref.Kind}
 		}
 		// Tuples, so the columns come out of the element's positions. Marshalling
 		// []ownerRef instead gives an array of objects, where `value ->> 0` is NULL.

@@ -189,10 +189,9 @@ ORDER BY kind, namespace, name`
 	// subject. A finished failure, a Failed Pod or Job, counts only while the
 	// cache first saw it failing at or after ?2, in the cache's milliseconds.
 	//
-	// A Failed Pod a batch/v1 Job controls is a try of the Job's, which reports
-	// its own failure. The Pod's reference tells it, so the cache need not hold
-	// the Job. owner_refs keeps no group, so the body is read, only for a Pod
-	// whose controller is of kind Job.
+	// A Failed Pod a batch Job controls is a try of the Job's, which reports its
+	// own failure. The Pod's reference tells it, so the cache need not hold the
+	// Job.
 	//
 	// An object is skipped when its chain, itself included, reaches what another
 	// signal of this reading reports: a Pod a Pod signal reports and its subject,
@@ -218,11 +217,8 @@ failing AS MATERIALIZED (
       OR o.api_version = 'batch/v1' AND o.kind = 'Job' AND o.status_label = 'Failed'))
     AND NOT (o.api_version = 'v1' AND o.kind = 'Pod' AND o.phase = 'Failed' AND EXISTS (
       SELECT 1 FROM main.owner_refs r
-      WHERE r.child_uid = o.uid AND r.is_controller = 1 AND r.owner_kind = 'Job'
-    ) AND EXISTS (
-      SELECT 1 FROM json_each(body(o.raw_json), '$.metadata.ownerReferences') j
-      WHERE j.value ->> '$.controller' = 1 AND j.value ->> '$.apiVersion' = 'batch/v1'
-        AND j.value ->> '$.kind' = 'Job'))
+      WHERE r.child_uid = o.uid AND r.is_controller = 1
+        AND r.owner_api_group = 'batch' AND r.owner_kind = 'Job'))
 ),
 hits AS MATERIALIZED (SELECT pod_uid FROM held UNION SELECT uid FROM failing)` + ownerWalk + `,
 reported AS MATERIALIZED (
