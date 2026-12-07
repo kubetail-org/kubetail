@@ -143,10 +143,10 @@ func TestEveryViewReads(t *testing.T) {
 			"state", "reason", "exit_code", "last_reason", "last_exit_code", "last_container_id",
 			"cpu_request", "cpu_limit", "memory_request", "memory_limit", "status_label", "status_verdict", "status_expires_at"},
 		"selects": {"selector_uid", "pod_uid"},
-		"refs":    {"object_uid", "path", "to_group", "to_kind", "to_namespace", "to_name", "key", "is_optional", "to_uid", "is_to_kind_listed"},
+		"refs":    {"object_uid", "path", "to_api_group", "to_kind", "to_namespace", "to_name", "key", "is_optional", "to_uid", "is_to_kind_listed"},
 		"deleted_objects": {"uid", "api_version", "api_group", "version", "kind", "namespace", "name",
 			"owner_uid", "node_name", "created_at", "seq", "deleted_at", "is_relisted", "confirmed_at", "resource_version", "body"},
-		"spec_changes": {"object_uid", "seq", "at", "is_relisted", "op", "api_group", "kind", "namespace",
+		"spec_changes": {"object_uid", "seq", "at", "is_relisted", "operation", "api_group", "kind", "namespace",
 			"name", "resource_version", "changes_json", "is_truncated", "last_body"},
 		"crash_loop_onsets": {"pod_uid", "name", "seq", "at", "resource_version"},
 		"related":           {"object_uid", "relation", "related_uid"},
@@ -1531,9 +1531,9 @@ func TestTheSpecChangesView(t *testing.T) {
 	applyAll(t, s, podKind, owned(podKind, "pod", "api-0", "rs"))
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Deleted, owned(podKind, "pod", "api-0", "rs")))
 
-	res := query(t, s, `SELECT object_uid, op, api_group, kind, namespace, name, changes_json IS NOT NULL, is_truncated,
+	res := query(t, s, `SELECT object_uid, operation, api_group, kind, namespace, name, changes_json IS NOT NULL, is_truncated,
 		last_body ->> '$.data.level', seq = (SELECT seq FROM deleted_objects d WHERE d.uid = spec_changes.object_uid)
-		FROM spec_changes ORDER BY object_uid, op DESC`)
+		FROM spec_changes ORDER BY object_uid, operation DESC`)
 	assert.Equal(t, [][]any{
 		{"cm", "delete", "", "ConfigMap", "shop", "settings", int64(0), nil, "info", int64(1)},
 		{"gone", "update", "apps", "Deployment", "shop", "api", int64(1), int64(0), nil, int64(0)},
@@ -1544,7 +1544,7 @@ func TestTheSpecChangesView(t *testing.T) {
 	// A top-level delete whose body the budget dropped is still a row.
 	_, err := db(t, s).ExecContext(ctx, `UPDATE deleted_objects SET raw_json = NULL WHERE uid = 'cm'`)
 	require.NoError(t, err)
-	res = query(t, s, `SELECT object_uid, op, seq IS NOT NULL, last_body FROM spec_changes WHERE object_uid = 'cm'`)
+	res = query(t, s, `SELECT object_uid, operation, seq IS NOT NULL, last_body FROM spec_changes WHERE object_uid = 'cm'`)
 	assert.Equal(t, [][]any{{"cm", "delete", int64(1), nil}}, res.Rows)
 
 	// A top-level object a relist found missing left the cache; the cluster may still have it.
@@ -1553,13 +1553,13 @@ func TestTheSpecChangesView(t *testing.T) {
 	other.SetName("other")
 	applyAll(t, s, configMapKind, other)
 	relist(t, s, configMapKind)
-	res = query(t, s, `SELECT op, is_relisted FROM spec_changes WHERE object_uid = 'other-cm'`)
+	res = query(t, s, `SELECT operation, is_relisted FROM spec_changes WHERE object_uid = 'other-cm'`)
 	assert.Equal(t, [][]any{{"left-cache", int64(1)}}, res.Rows)
 
 	// The watch's delete then confirms the cluster deleted it, and the row stays relisted: the
 	// cache saw it gone after a gap, so its order against another change is unknown.
 	require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Deleted, other))
-	res = query(t, s, `SELECT op, is_relisted FROM spec_changes WHERE object_uid = 'other-cm'`)
+	res = query(t, s, `SELECT operation, is_relisted FROM spec_changes WHERE object_uid = 'other-cm'`)
 	assert.Equal(t, [][]any{{"delete", int64(1)}}, res.Rows)
 }
 

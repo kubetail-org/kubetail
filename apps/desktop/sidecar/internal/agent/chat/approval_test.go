@@ -660,7 +660,7 @@ func TestTheToolCallRowHoldsTheCwd(t *testing.T) {
 	got, id := awaitRequest(t, s, msg)
 	assert.Equal(t, workdir, toolCallsOf(t, got)[0].Action.Command.Cwd)
 	var cwd string
-	require.NoError(t, s.db.Read.QueryRow(`SELECT cwd FROM tool_calls`).Scan(&cwd))
+	require.NoError(t, s.db.Read.QueryRow(`SELECT working_directory FROM tool_calls`).Scan(&cwd))
 	assert.Equal(t, workdir, cwd)
 
 	approve(t, s, id, true)
@@ -669,7 +669,7 @@ func TestTheToolCallRowHoldsTheCwd(t *testing.T) {
 	msgs, _, err := s.readMessages(t.Context(), msg.ChatID)
 	require.NoError(t, err)
 	assert.Equal(t, workdir, toolCallsOf(t, msgs[1])[0].Action.Command.Cwd)
-	require.NoError(t, s.db.Read.QueryRow(`SELECT cwd FROM tool_calls`).Scan(&cwd))
+	require.NoError(t, s.db.Read.QueryRow(`SELECT working_directory FROM tool_calls`).Scan(&cwd))
 	assert.Equal(t, workdir, cwd, "the settle's rewrite keeps it")
 }
 
@@ -736,7 +736,7 @@ func cwdAndSandboxed(t *testing.T, s *service) (string, bool) {
 	t.Helper()
 	var cwd string
 	var sandboxed bool
-	require.NoError(t, s.db.Read.QueryRow(`SELECT cwd, is_sandboxed FROM tool_calls`).Scan(&cwd, &sandboxed))
+	require.NoError(t, s.db.Read.QueryRow(`SELECT working_directory, is_sandboxed FROM tool_calls`).Scan(&cwd, &sandboxed))
 	return cwd, sandboxed
 }
 
