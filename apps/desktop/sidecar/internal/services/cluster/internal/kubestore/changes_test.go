@@ -222,7 +222,7 @@ func TestObjectChangesReportsALogEntryItCannotScan(t *testing.T) {
 	require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{podRow}, true, 7))
 	// A NULL uid: the column the reader keys the removal by, carrying nothing to key on.
 	swapTable(t, s, "deletes",
-		`SELECT 1 AS seq, 'v1' AS api_version, 'Pod' AS kind, NULL AS deleted_uid, 0 AS at`)
+		`SELECT 1 AS seq, 'v1' AS api_version, 'Pod' AS kind, NULL AS deleted_uid, 0 AS deleted_at`)
 
 	_, err := s.ObjectChanges(ctx, "v1", "pods", 0)
 

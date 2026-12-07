@@ -796,7 +796,7 @@ func TestAWatchDeleteConfirmsAPrune(t *testing.T) {
 	s := newTestStore(t)
 	applyAll(t, s, podKind, templatePod("v1", "uid-1"))
 	relist(t, s, podKind)
-	const record = `SELECT seq, at, raw_json FROM deleted_objects WHERE uid = 'uid-1'`
+	const record = `SELECT seq, deleted_at, raw_json FROM deleted_objects WHERE uid = 'uid-1'`
 	const relisted = `SELECT is_relisted FROM deleted_objects WHERE uid = 'uid-1'`
 	const confirmedAt = `SELECT confirmed_at FROM deleted_objects WHERE uid = 'uid-1'`
 	prunedRecord, prunedHistory := rowsOf(t, s, record), rowsOf(t, s, `SELECT * FROM phase_history ORDER BY seq`)

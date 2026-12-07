@@ -395,10 +395,10 @@ func eventColumnsOf(t *testing.T, s *Store, table, uid string) [][]any {
 		FROM `+table+` WHERE uid = ?`, uid)
 }
 
-// deletedEventStamp is the seq and at a deleted_events row holds.
+// deletedEventStamp is the seq and deleted_at a deleted_events row holds.
 func deletedEventStamp(t *testing.T, s *Store, uid string) (seq, at int64) {
 	t.Helper()
-	rows := rowsOf(t, s, `SELECT seq, at FROM deleted_events WHERE uid = ?`, uid)
+	rows := rowsOf(t, s, `SELECT seq, deleted_at FROM deleted_events WHERE uid = ?`, uid)
 	require.Len(t, rows, 1)
 	return rows[0][0].(int64), rows[0][1].(int64)
 }
@@ -568,7 +568,7 @@ func TestTheEventsAboutAnObjectOutliveItsDeletedRow(t *testing.T) {
 	assert.Equal(t, want, eventUIDs(t, s), "after the revival")
 
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Deleted, pod("pod-1", "api-0", "4")))
-	_, err := db(t, s).ExecContext(ctx, `UPDATE deleted_objects SET at = 0`)
+	_, err := db(t, s).ExecContext(ctx, `UPDATE deleted_objects SET deleted_at = 0`)
 	require.NoError(t, err)
 	trimDeletedObjects(ctx, openFileOf(t, s), Retention{HistoryTTL: time.Hour}, 2)
 	require.Nil(t, deletedObject(t, s, "pod-1"))

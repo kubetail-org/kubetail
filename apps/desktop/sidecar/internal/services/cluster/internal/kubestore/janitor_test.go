@@ -58,7 +58,7 @@ func fillDeletesAt(t *testing.T, s *Store, first, rows int, at time.Time) {
 	require.NoError(t, err)
 	for i := first; i < first+rows; i++ {
 		_, err := tx.ExecContext(context.Background(),
-			`INSERT INTO deletes(seq, api_version, kind, deleted_uid, at) VALUES (?, 'v1', 'Pod', ?, ?)`,
+			`INSERT INTO deletes(seq, api_version, kind, deleted_uid, deleted_at) VALUES (?, 'v1', 'Pod', ?, ?)`,
 			i, strings.Repeat("x", 200)+strconv.Itoa(i), at.UnixMilli())
 		require.NoError(t, err)
 	}
@@ -220,7 +220,7 @@ func TestTheSizeLimitCountsAPageInTheLogOnce(t *testing.T) {
 	_, err := f.db.ExecContext(ctx, `PRAGMA wal_autocheckpoint = 0`)
 	require.NoError(t, err)
 	fillDeletes(t, store, 3000)
-	_, err = f.db.ExecContext(ctx, `UPDATE deletes SET at = at + 1`)
+	_, err = f.db.ExecContext(ctx, `UPDATE deletes SET deleted_at = deleted_at + 1`)
 	require.NoError(t, err)
 	usage, err := statDiskUsage(f.path)
 	require.NoError(t, err)
@@ -326,7 +326,7 @@ func TestASweepTruncatesALogThatOutweighsItsDatabase(t *testing.T) {
 	require.True(t, checkpoint(ctx, f))
 	unpin := pinLog(t, f)
 	for range 3 {
-		_, err := f.db.ExecContext(ctx, `UPDATE deletes SET at = at + 1`)
+		_, err := f.db.ExecContext(ctx, `UPDATE deletes SET deleted_at = deleted_at + 1`)
 		require.NoError(t, err)
 	}
 	usage, err := statDiskUsage(f.path)
@@ -513,7 +513,7 @@ func TestASweepSurvivesAVacuumItCannotRun(t *testing.T) {
 func addDeleteEntry(t *testing.T, s *Store, kind, uid string, seq int64, age time.Duration) {
 	t.Helper()
 	_, err := db(t, s).ExecContext(context.Background(),
-		`INSERT INTO deletes(seq, api_version, kind, deleted_uid, at) VALUES (?, 'v1', ?, ?, ?)`,
+		`INSERT INTO deletes(seq, api_version, kind, deleted_uid, deleted_at) VALUES (?, 'v1', ?, ?, ?)`,
 		seq, kind, uid, time.Now().Add(-age).UnixMilli())
 	require.NoError(t, err)
 }
@@ -589,7 +589,7 @@ func TestATrimThatRemovesNothingLeavesTrimmedThroughAlone(t *testing.T) {
 	assert.Equal(t, int64(5), trimmedThroughOf(t, store, "Pod"))
 }
 
-// `at` and `seq` rise together only within one file lifetime: the clock stamp is forced
+// `deleted_at` and `seq` rise together only within one file lifetime: the clock stamp is forced
 // upward in memory and starts again from the wall clock on reopen, while the counter is on
 // disk and does not. So a burst that ran the stamps ahead of the clock leaves entries whose
 // age and position disagree, and a later trim can take a LOWER position than an earlier
@@ -617,7 +617,7 @@ func TestTheDeletesTrimSurvivesATrimItCannotMake(t *testing.T) {
 
 	store := newTestStore(t)
 	swapTable(t, store, "deletes",
-		`SELECT 1 AS seq, 'v1' AS api_version, 'Pod' AS kind, 'uid-1' AS deleted_uid, 0 AS at`)
+		`SELECT 1 AS seq, 'v1' AS api_version, 'Pod' AS kind, 'uid-1' AS deleted_uid, 0 AS deleted_at`)
 
 	f := openFileOf(t, store)
 	logs := captureWarnings(f)
@@ -755,7 +755,7 @@ func TestSweepCutsTheLogBackAfterALargeTransaction(t *testing.T) {
 	for seq := range 2 {
 		_, err := f.db.ExecContext(ctx, `
 			WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < ?2)
-			INSERT INTO deletes(seq, api_version, kind, deleted_uid, at)
+			INSERT INTO deletes(seq, api_version, kind, deleted_uid, deleted_at)
 			SELECT ?1, 'v1', 'Pod', hex(zeroblob(1000)) || i, 0 FROM n`,
 			seq, 2*sqlitepool.JournalSizeLimit/2000)
 		require.NoError(t, err)
@@ -1186,7 +1186,7 @@ func TestTheHistoryLimitsWarnOfATrimTheyCannotMake(t *testing.T) {
 	t.Parallel()
 
 	s := newTestStore(t)
-	swapTable(t, s, "phase_history", `SELECT 'uid' AS object_uid, 1 AS seq, 0 AS at`)
+	swapTable(t, s, "phase_history", `SELECT 'uid' AS object_uid, 1 AS seq, 0 AS deleted_at`)
 	f := openFileOf(t, s)
 	logs := captureWarnings(f)
 
@@ -1203,7 +1203,7 @@ func TestAFailedHistoryLimitLeavesTheOthersToRun(t *testing.T) {
 
 	s := newTestStore(t)
 	applyAll(t, s, backupKind, backup("uid-1", "1", ready("False", "")), backup("uid-1", "2", ready("True", "")))
-	swapTable(t, s, "phase_history", `SELECT 'uid' AS object_uid, 1 AS seq, 0 AS at`)
+	swapTable(t, s, "phase_history", `SELECT 'uid' AS object_uid, 1 AS seq, 0 AS deleted_at`)
 
 	trimHistory(context.Background(), openFileOf(t, s), Retention{HistoryMaxRows: 1}, historyBatches)
 
@@ -1542,7 +1542,7 @@ func addDeletedObject(t *testing.T, s *Store, uid string, seq, at int64, bodyByt
 		body = make([]byte, bodyBytes)
 	}
 	_, err := db(t, s).ExecContext(context.Background(), `
-		INSERT INTO deleted_objects (uid, api_version, kind, namespace, name, created_at, seq, at, is_relisted, raw_json)
+		INSERT INTO deleted_objects (uid, api_version, kind, namespace, name, created_at, seq, deleted_at, is_relisted, raw_json)
 		VALUES (?1, 'v1', 'Pod', 'prod', ?1, 0, ?2, ?3, 0, ?4)`, uid, seq, at, body)
 	require.NoError(t, err)
 	addPhaseRow(t, s, uid, seq-1, at, "Running")
@@ -1734,7 +1734,7 @@ func TestTheDeletedObjectLimitsWarnOfATrimTheyCannotMake(t *testing.T) {
 	ret := Retention{HistoryTTL: time.Hour, DeletedObjectsMax: 1, DeletedBodiesMaxBytes: 1}
 	t.Run("deleted_objects", func(t *testing.T) {
 		s := newTestStore(t)
-		swapTable(t, s, "deleted_objects", `SELECT 'uid-1' AS uid, 1 AS seq, 0 AS at, x'00' AS raw_json
+		swapTable(t, s, "deleted_objects", `SELECT 'uid-1' AS uid, 1 AS seq, 0 AS deleted_at, x'00' AS raw_json
 			UNION ALL SELECT 'uid-2', 2, 0, x'00'`)
 		f := openFileOf(t, s)
 		logs := captureWarnings(f)
@@ -1812,7 +1812,7 @@ func TestTheDeletedObjectLimitsSearchTheirIndexes(t *testing.T) {
 		plan string
 		args []any
 	}{
-		stmtTrimDeletedObjectsByAge:   {`SEARCH deleted_objects USING INDEX deleted_objects_at \(at<\?\)`, []any{int64(0), int64(1)}},
+		stmtTrimDeletedObjectsByAge:   {`SEARCH deleted_objects USING INDEX deleted_objects_deleted_at \(deleted_at<\?\)`, []any{int64(0), int64(1)}},
 		stmtTrimDeletedObjectsByCount: {`(?s)SEARCH deleted_objects USING COVERING INDEX deleted_objects_seq \(seq<\?\).*SCAN deleted_objects USING COVERING INDEX deleted_objects_seq`, []any{int64(0), int64(1)}},
 		stmtTrimDeletedBodies:         {`SCAN deleted_objects USING INDEX deleted_objects_seq`, []any{int64(0), int64(1)}},
 	} {
@@ -1826,7 +1826,7 @@ func addDeletedPods(b *testing.B, f *file, from, to int) {
 	b.Helper()
 	ctx := context.Background()
 	_, err := f.db.ExecContext(ctx, `WITH RECURSIVE n(i) AS (SELECT ?1 UNION ALL SELECT i + 1 FROM n WHERE i < ?2)
-		INSERT INTO deleted_objects (uid, api_version, kind, namespace, name, created_at, seq, at, is_relisted)
+		INSERT INTO deleted_objects (uid, api_version, kind, namespace, name, created_at, seq, deleted_at, is_relisted)
 		SELECT printf('%036d', i), 'v1', 'Pod', 'prod', printf('api-%d', i), 0, 1000000 + i, ?3, 0 FROM n`,
 		from, to, time.Now().UnixMilli())
 	require.NoError(b, err)
@@ -2061,7 +2061,7 @@ func TestTrimmingADeletedObjectTakesItsSpecChanges(t *testing.T) {
 
 	changedDeployment(t, s, "d-1")
 	deleteDeployment(t, s, "d-1")
-	_, err := db(t, s).ExecContext(context.Background(), `UPDATE deleted_objects SET at = 0`)
+	_, err := db(t, s).ExecContext(context.Background(), `UPDATE deleted_objects SET deleted_at = 0`)
 	require.NoError(t, err)
 
 	trimDeletedObjects(context.Background(), openFileOf(t, s), Retention{HistoryTTL: 24 * time.Hour}, deletedObjectsBatch)
@@ -2080,7 +2080,7 @@ func TestTheAgeLimitTakesAnOldDeletedEvent(t *testing.T) {
 	for _, uid := range []string{"ev-old", "ev-new"} {
 		require.NoError(t, s.ApplyChange(ctx, eventsKind, watch.Deleted, saying(uid, "")))
 	}
-	_, err := db(t, s).ExecContext(ctx, `UPDATE deleted_events SET at = ? WHERE uid = 'ev-old'`,
+	_, err := db(t, s).ExecContext(ctx, `UPDATE deleted_events SET deleted_at = ? WHERE uid = 'ev-old'`,
 		time.Now().Add(-48*time.Hour).UnixMilli())
 	require.NoError(t, err)
 
@@ -2095,7 +2095,7 @@ func addDeletedEvents(t *testing.T, s *Store, types ...any) {
 	t.Helper()
 	for i, typ := range types {
 		_, err := db(t, s).ExecContext(context.Background(), `
-			INSERT INTO deleted_events (uid, type, reason, message, seq, at)
+			INSERT INTO deleted_events (uid, type, reason, message, seq, deleted_at)
 			VALUES ('ev-' || ?1, ?2, 'BackOff', 'restarting', 10 * ?1, ?3)`,
 			i+1, typ, time.Now().UnixMilli())
 		require.NoError(t, err)
@@ -2172,7 +2172,7 @@ func TestZeroLimitsKeepEveryDeletedEvent(t *testing.T) {
 
 	s := newTestStore(t)
 	addDeletedEvents(t, s, "Warning", "Normal")
-	_, err := db(t, s).ExecContext(context.Background(), `UPDATE deleted_events SET at = 0`)
+	_, err := db(t, s).ExecContext(context.Background(), `UPDATE deleted_events SET deleted_at = 0`)
 	require.NoError(t, err)
 
 	trimHistory(context.Background(), openFileOf(t, s), Retention{}, historyBatches)
@@ -2185,7 +2185,7 @@ func TestTheDeletedEventLimitsWarnOfATrimTheyCannotMake(t *testing.T) {
 	t.Parallel()
 
 	s := newTestStore(t)
-	swapTable(t, s, "deleted_events", `SELECT 'ev-1' AS uid, 'Warning' AS type, 1 AS seq, 0 AS at
+	swapTable(t, s, "deleted_events", `SELECT 'ev-1' AS uid, 'Warning' AS type, 1 AS seq, 0 AS deleted_at
 		UNION ALL SELECT 'ev-2', 'Normal', 2, 0`)
 	f := openFileOf(t, s)
 	logs := captureWarnings(f)
@@ -2206,7 +2206,7 @@ func TestTheDeletedEventLimitsSearchTheirIndexes(t *testing.T) {
 
 	s := newTestStore(t)
 	for id, plan := range map[stmtID]string{
-		stmtTrimDeletedEventsByAge:          `SEARCH deleted_events USING COVERING INDEX deleted_events_at \(at<\?\)`,
+		stmtTrimDeletedEventsByAge:          `SEARCH deleted_events USING COVERING INDEX deleted_events_deleted_at \(deleted_at<\?\)`,
 		stmtTrimDeletedWarningEventsByCount: `(?s)SEARCH deleted_events USING COVERING INDEX deleted_events_warning_seq \(seq<\?\).*SCAN deleted_events USING COVERING INDEX deleted_events_warning_seq`,
 		stmtTrimDeletedOtherEventsByCount:   `(?s)SEARCH deleted_events USING COVERING INDEX deleted_events_other_seq \(seq<\?\).*SCAN deleted_events USING COVERING INDEX deleted_events_other_seq`,
 	} {

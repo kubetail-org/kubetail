@@ -49,7 +49,7 @@ SELECT d.uid,
        d.node_name,
        nullif(d.created_at, 0) AS created_at,
        d.seq,
-       d.at AS deleted_at,
+       d.deleted_at,
        d.is_relisted,
        d.confirmed_at,
        d.resource_version,
@@ -82,7 +82,7 @@ LEFT JOIN main.deleted_objects d ON d.uid = c.object_uid
 UNION ALL
 SELECT d.uid,
        d.seq,
-       d.at,
+       d.deleted_at,
        d.is_relisted OR d.confirmed_at IS NOT NULL,
        CASE d.is_relisted WHEN 1 THEN 'left-cache' ELSE 'delete' END,
        api_group(d.api_version),
@@ -217,7 +217,7 @@ SELECT s.pod_uid, 'selector', s.selector_uid FROM selects s
 UNION
 -- A live Pod names a Node that exists now, and only one live Node has a name. Otherwise a Node
 -- of the name is a candidate while its life may overlap the Pod's, since a name is given to a
--- new Node once the old one is deleted. A deleted life ends by its deleted_objects row's at, or
+-- new Node once the old one is deleted. A deleted life ends by its deleted_objects row's deleted_at, or
 -- by its confirmed_at for a prune the watch then confirmed; a relist's prune alone leaves the end
 -- unknown, since the cluster may still have the object.
 SELECT p.uid,
@@ -231,9 +231,9 @@ JOIN (SELECT uid, api_version, kind, namespace, name, created_at FROM main.objec
       UNION ALL SELECT uid, api_version, kind, namespace, name, created_at FROM main.deleted_objects) n
   ON n.api_version = 'v1' AND n.kind = 'Node' AND n.namespace = '' AND n.name = p.node_name
 WHERE p.api_version = 'v1' AND p.kind = 'Pod'
-  AND n.created_at <= coalesce((SELECT CASE is_relisted WHEN 0 THEN coalesce(confirmed_at, at) END
+  AND n.created_at <= coalesce((SELECT CASE is_relisted WHEN 0 THEN coalesce(confirmed_at, deleted_at) END
                                 FROM main.deleted_objects WHERE uid = p.uid), n.created_at)
-  AND coalesce((SELECT CASE is_relisted WHEN 0 THEN coalesce(confirmed_at, at) END
+  AND coalesce((SELECT CASE is_relisted WHEN 0 THEN coalesce(confirmed_at, deleted_at) END
                 FROM main.deleted_objects WHERE uid = n.uid), p.created_at) >= p.created_at;
 
 -- The events in the cache, then those that left it. A deleted event keeps no body. A filter
@@ -274,7 +274,7 @@ FROM (SELECT e.uid,
              d.count,
              d.reporting_controller,
              d.reporting_instance,
-             d.at
+             d.deleted_at
       FROM main.deleted_events d) u;
 
 CREATE TEMP VIEW phase_history AS

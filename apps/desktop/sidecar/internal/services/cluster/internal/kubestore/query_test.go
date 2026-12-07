@@ -1684,7 +1684,7 @@ func TestTheRelatedViewEndsAnOwnerCycle(t *testing.T) {
 	s := newTestStore(t)
 
 	_, err := db(t, s).ExecContext(context.Background(), `
-		INSERT INTO deleted_objects (uid, api_version, kind, namespace, name, owner_uid, created_at, seq, at, is_relisted)
+		INSERT INTO deleted_objects (uid, api_version, kind, namespace, name, owner_uid, created_at, seq, deleted_at, is_relisted)
 		VALUES ('a', 'apps/v1', 'ReplicaSet', 'shop', 'a', 'b', 0, 1, 0, 0),
 		       ('b', 'apps/v1', 'ReplicaSet', 'shop', 'b', 'a', 0, 2, 0, 0);
 		INSERT INTO owner_refs (child_uid, owner_uid, is_controller, owner_kind) VALUES ('a', 'b', 1, 'Pod'), ('b', 'a', 1, 'Pod')`)
@@ -1702,7 +1702,7 @@ func TestTheRelatedViewMatchesADeletedReferenceByName(t *testing.T) {
 	require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Deleted, settings("2", "info")))
 	// Another group's object of the same kind and name is not the one the Pod names.
 	_, err := db(t, s).ExecContext(ctx, `
-		INSERT INTO deleted_objects (uid, api_version, kind, namespace, name, created_at, seq, at, is_relisted)
+		INSERT INTO deleted_objects (uid, api_version, kind, namespace, name, created_at, seq, deleted_at, is_relisted)
 		VALUES ('other', 'example.com/v1', 'ConfigMap', 'shop', 'settings', 0, 99, 0, 0)`)
 	require.NoError(t, err)
 

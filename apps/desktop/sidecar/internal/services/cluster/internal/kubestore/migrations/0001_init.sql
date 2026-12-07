@@ -344,7 +344,7 @@ CREATE INDEX events_warning            ON events(last_seen_at DESC, uid DESC) WH
 CREATE INDEX events_warning_ns         ON events(involved_namespace, last_seen_at DESC, uid DESC) WHERE type = 'Warning';
 
 -- deleted_events: one row per event a watch delete or a relist's prune took from events, for
--- whatever reason. seq is the delete's write position; at is when the cache saw the event go.
+-- whatever reason. seq is the delete's write position; deleted_at is when the cache saw the event go.
 CREATE TABLE deleted_events (
     uid                  TEXT PRIMARY KEY,
     name                 TEXT,
@@ -361,12 +361,12 @@ CREATE TABLE deleted_events (
     reporting_controller TEXT,
     reporting_instance   TEXT,
     seq                  INTEGER NOT NULL,
-    at                   INTEGER NOT NULL
+    deleted_at           INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX deleted_events_involved     ON deleted_events(involved_uid, last_seen_at DESC);
 CREATE INDEX deleted_events_kind_ns_name ON deleted_events(involved_kind, involved_namespace, involved_name, last_seen_at DESC);
 CREATE INDEX deleted_events_last_seen_at ON deleted_events(last_seen_at DESC);
-CREATE INDEX deleted_events_at           ON deleted_events(at);
+CREATE INDEX deleted_events_deleted_at   ON deleted_events(deleted_at);
 -- Warning events and the rest, each in (seq, uid) order. The planner counts only an equality in
 -- an index's WHERE as covered, so the other index holds type itself, after uid so as not to
 -- break the order.
@@ -473,9 +473,9 @@ CREATE INDEX spec_changes_at         ON spec_changes(at);
 -- a relist's prune (is_relisted 1, which found it missing at some time since the kind was last
 -- listed). A cleared kind leaves none: clearing is not a deletion in the cluster. Events are
 -- not in objects, so they leave none either. seq is the delete's write position, from the
--- counter the histories share; at is when the cache saw the object go. confirmed_at is when a
+-- counter the histories share; deleted_at is when the cache saw the object go. confirmed_at is when a
 -- watch delete then confirmed a prune's row: the cluster deleted the object by then, and may
--- have before at. It is NULL for every other row. resource_version is the watch delete's, as
+-- have before deleted_at. It is NULL for every other row. resource_version is the watch delete's, as
 -- in the histories, and NULL for a prune that no watch delete confirmed. owner_uid and
 -- node_name are the object's columns as they stood.
 --
@@ -495,7 +495,7 @@ CREATE TABLE deleted_objects (
     node_name        TEXT,
     created_at       INTEGER NOT NULL,
     seq              INTEGER NOT NULL,
-    at               INTEGER NOT NULL,
+    deleted_at       INTEGER NOT NULL,
     is_relisted      INTEGER NOT NULL,
     confirmed_at     INTEGER,
     resource_version TEXT,
@@ -503,7 +503,7 @@ CREATE TABLE deleted_objects (
 ) STRICT;
 CREATE INDEX deleted_objects_ns_kind_name ON deleted_objects(namespace, kind, name);
 CREATE INDEX deleted_objects_seq          ON deleted_objects(seq, uid);
-CREATE INDEX deleted_objects_at           ON deleted_objects(at);
+CREATE INDEX deleted_objects_deleted_at   ON deleted_objects(deleted_at);
 CREATE INDEX deleted_objects_kind_seq     ON deleted_objects(api_version, kind, seq);
 
 -- deletes: one entry per row a reader can no longer reach — a deleted object or
@@ -511,7 +511,7 @@ CREATE INDEX deleted_objects_kind_seq     ON deleted_objects(api_version, kind, 
 -- (objects_identity_change). A write's position rides the row itself as write_seq,
 -- but the row is gone by the time a reader learns of a delete, so its uid is kept
 -- here, as deleted_uid. Identity only: the reader holds the row's last-known state and keys the
--- removal by uid. seq is the counter write_seq is stamped from; at is for the
+-- removal by uid. seq is the counter write_seq is stamped from; deleted_at is for the
 -- retention sweep. An event logs under the fixed ('v1', 'Event') the count
 -- triggers use, since the events table has no api_version of its own.
 --
@@ -526,7 +526,7 @@ CREATE TABLE deletes (
     api_version  TEXT NOT NULL,
     kind         TEXT NOT NULL,
     deleted_uid  TEXT NOT NULL,
-    at           INTEGER NOT NULL,
+    deleted_at   INTEGER NOT NULL,
     PRIMARY KEY (api_version, kind, seq, deleted_uid)
 ) STRICT, WITHOUT ROWID;
 
@@ -650,7 +650,7 @@ WHEN old.api_version <> new.api_version OR old.kind <> new.kind BEGIN
     INSERT INTO kind_counts (api_version, kind, count)
     VALUES (new.api_version, new.kind, 1)
     ON CONFLICT(api_version, kind) DO UPDATE SET count = count + 1;
-    INSERT INTO deletes (seq, api_version, kind, deleted_uid, at)
+    INSERT INTO deletes (seq, api_version, kind, deleted_uid, deleted_at)
     VALUES (new.write_seq, old.api_version, old.kind, old.uid, new.updated_at);
 END;
 

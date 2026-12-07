@@ -1166,16 +1166,16 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 		CREATE TABLE phase_history(object_uid TEXT, seq INT, at INT, phase TEXT, resource_version TEXT);
 		CREATE TABLE spec_changes(object_uid TEXT, seq INT, at INT, is_relisted INT,
 			changes TEXT, is_truncated INT, resource_version TEXT);
-		CREATE TABLE deletes(seq INT, api_version TEXT, kind TEXT, deleted_uid TEXT, at INT);
+		CREATE TABLE deletes(seq INT, api_version TEXT, kind TEXT, deleted_uid TEXT, deleted_at INT);
 		CREATE TABLE deletes_trimmed(api_version TEXT, kind TEXT, trimmed_through INT,
 			PRIMARY KEY(api_version, kind));
 		CREATE TABLE deleted_objects(uid TEXT PRIMARY KEY, api_version TEXT, kind TEXT,
 			namespace TEXT, name TEXT, owner_uid TEXT, node_name TEXT, created_at INT, seq INT,
-			at INT, is_relisted INT, confirmed_at INT, resource_version TEXT, raw_json BLOB);
+			deleted_at INT, is_relisted INT, confirmed_at INT, resource_version TEXT, raw_json BLOB);
 		CREATE TABLE deleted_events(uid TEXT PRIMARY KEY, name TEXT, involved_uid TEXT,
 			involved_kind TEXT, involved_namespace TEXT, involved_name TEXT, type TEXT, reason TEXT,
 			message TEXT, first_seen_at INT, last_seen_at INT, count INT, reporting_controller TEXT,
-			reporting_instance TEXT, seq INT, at INT);
+			reporting_instance TEXT, seq INT, deleted_at INT);
 		CREATE TABLE events(uid TEXT PRIMARY KEY, involved_uid TEXT, involved_kind TEXT,
 			involved_namespace TEXT, involved_name TEXT, type TEXT, reason TEXT, message TEXT,
 			first_seen_at INT, last_seen_at INT, count INT, raw_json BLOB, updated_at INT,

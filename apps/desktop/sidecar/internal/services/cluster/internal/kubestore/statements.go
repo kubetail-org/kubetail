@@ -370,7 +370,7 @@ var statements = []sqlstmt.Statement{
 	// ?3 the delete's resourceVersion, ?4 the uid.
 	stmtRecordDeletedObject: recordDeleted(0, `uid = ?4`),
 	// A watch delete of an object a relist pruned, which left no objects row to record: the
-	// prune's record, its seq, at and body, stays, and now says the cluster deleted it by ?1,
+	// prune's record, its seq, deleted_at and body, stays, and now says the cluster deleted it by ?1,
 	// at the delete's resourceVersion ?2. ?3 the uid.
 	stmtConfirmDeletedObject: sqlstmt.OnWriter(`
 		UPDATE deleted_objects SET is_relisted = 0, confirmed_at = ?1, resource_version = ?2
@@ -397,23 +397,23 @@ var statements = []sqlstmt.Statement{
 		ORDER BY namespace DESC, name DESC, id DESC LIMIT 1`),
 
 	stmtLogDeleteObject: sqlstmt.OnWriter(`
-		INSERT INTO deletes (seq, api_version, kind, deleted_uid, at)
+		INSERT INTO deletes (seq, api_version, kind, deleted_uid, deleted_at)
 		SELECT ?, api_version, kind, uid, ? FROM objects WHERE uid = ?`),
 	stmtLogDeleteEvent: sqlstmt.OnWriter(`
-		INSERT INTO deletes (seq, api_version, kind, deleted_uid, at)
+		INSERT INTO deletes (seq, api_version, kind, deleted_uid, deleted_at)
 		SELECT ?, 'v1', 'Event', uid, ? FROM events WHERE uid = ?`),
 	stmtLogSweepObjects: sqlstmt.OnWriter(`
-		INSERT INTO deletes (seq, api_version, kind, deleted_uid, at)
+		INSERT INTO deletes (seq, api_version, kind, deleted_uid, deleted_at)
 		SELECT ?1, api_version, kind, uid, ?2
 		FROM deleted_objects WHERE seq = ?1 AND api_version = ?3 AND kind = ?4 AND is_relisted = 1`),
 	stmtLogPruneEvents: sqlstmt.OnWriter(`
-		INSERT INTO deletes (seq, api_version, kind, deleted_uid, at)
+		INSERT INTO deletes (seq, api_version, kind, deleted_uid, deleted_at)
 		SELECT ?, 'v1', 'Event', uid, ? FROM events WHERE updated_at < ?`),
 	stmtLogDeleteObjects: sqlstmt.OnWriter(`
-		INSERT INTO deletes (seq, api_version, kind, deleted_uid, at)
+		INSERT INTO deletes (seq, api_version, kind, deleted_uid, deleted_at)
 		SELECT ?, api_version, kind, uid, ? FROM objects WHERE uid IN (SELECT value FROM json_each(?))`),
 	stmtLogDeleteAllEvents: sqlstmt.OnWriter(`
-		INSERT INTO deletes (seq, api_version, kind, deleted_uid, at)
+		INSERT INTO deletes (seq, api_version, kind, deleted_uid, deleted_at)
 		SELECT ?, 'v1', 'Event', uid, ? FROM events`),
 
 	// The objects stmtRecordSweptObjects recorded in this transaction, ?1 its seq: nothing else
@@ -550,13 +550,13 @@ var statements = []sqlstmt.Statement{
 	stmtDeleteCookie: sqlstmt.OnWriter(`DELETE FROM kind_cookies WHERE api_version = ? AND resource = ?`),
 	// Each kind's trimmedThrough, read from the rows the delete beside it is about to take —
 	// same predicate, same transaction, so the two cannot disagree about which entries went.
-	// Raise-only: `at` and `seq` rise together only within one file lifetime (the clock
+	// Raise-only: `deleted_at` and `seq` rise together only within one file lifetime (the clock
 	// stamp restarts on reopen, the counter is on disk), so a later sweep can compute a
 	// LOWER position, and following it down would revalidate a cursor whose deletes are gone.
 	stmtRaiseTrimmedThrough: sqlstmt.OnWriter(`
 		INSERT INTO deletes_trimmed (api_version, kind, trimmed_through)
 		SELECT api_version, kind, MAX(seq)
-		FROM deletes WHERE at < ?
+		FROM deletes WHERE deleted_at < ?
 		GROUP BY api_version, kind
 		ON CONFLICT(api_version, kind) DO UPDATE SET
 			trimmed_through = MAX(trimmed_through, excluded.trimmed_through)`),
@@ -582,7 +582,7 @@ var statements = []sqlstmt.Statement{
 		INSERT INTO kind_catalog_sync (id, kinds_hash) VALUES (1, ?)
 		ON CONFLICT(id) DO UPDATE SET kinds_hash = excluded.kinds_hash`),
 
-	stmtTrimDeletes: sqlstmt.OnWriter(`DELETE FROM deletes WHERE at < ?`),
+	stmtTrimDeletes: sqlstmt.OnWriter(`DELETE FROM deletes WHERE deleted_at < ?`),
 
 	// "Newest" is the highest seq in both limits, so they agree on a history's current row
 	// even when the clock went backwards across a restart. The age limit never takes it.
@@ -602,7 +602,7 @@ var statements = []sqlstmt.Statement{
 
 	stmtTrimDeletedObjectsByAge: sqlstmt.OnWriter(`
 		DELETE FROM deleted_objects WHERE uid IN (
-		  SELECT uid FROM deleted_objects WHERE at < ?1 LIMIT ?2)
+		  SELECT uid FROM deleted_objects WHERE deleted_at < ?1 LIMIT ?2)
 		RETURNING uid`),
 	// The oldest ?2 of the rows past the newest ?1, by seq, uid breaking a tie. Each batch finds
 	// its cutoff in its own transaction, so a row a concurrent clear made room for stays.
@@ -624,7 +624,7 @@ var statements = []sqlstmt.Statement{
 
 	stmtTrimDeletedEventsByAge: sqlstmt.OnWriter(`
 		DELETE FROM deleted_events WHERE rowid IN (
-		  SELECT rowid FROM deleted_events WHERE at < ?1 LIMIT ?2)`),
+		  SELECT rowid FROM deleted_events WHERE deleted_at < ?1 LIMIT ?2)`),
 	stmtTrimDeletedWarningEventsByCount: deletedEventsCountLimit(`type = 'Warning'`),
 	stmtTrimDeletedOtherEventsByCount:   deletedEventsCountLimit(`type IS NOT 'Warning'`),
 
@@ -781,14 +781,14 @@ const (
 		LIMIT ?3`
 )
 
-// recordDeleted copies each object where selects into deleted_objects, ?1 its seq, ?2 its at
+// recordDeleted copies each object where selects into deleted_objects, ?1 its seq, ?2 its deleted_at
 // and ?3 its resourceVersion, before the path that deletes it runs. A top-level object keeps
 // its body, up to deletedBodyMaxBytes. OR REPLACE, so a delete never fails over a row of the
 // same uid: a write that brings a uid back takes its row first.
 func recordDeleted(isRelisted int, where string) sqlstmt.Statement {
 	return sqlstmt.OnWriter(`
 		INSERT OR REPLACE INTO deleted_objects (
-		  uid, api_version, kind, namespace, name, owner_uid, node_name, created_at, seq, at, is_relisted,
+		  uid, api_version, kind, namespace, name, owner_uid, node_name, created_at, seq, deleted_at, is_relisted,
 		  resource_version, raw_json)
 		SELECT uid, api_version, kind, namespace, name, owner_uid, node_name, created_at, ?1, ?2, ` + strconv.Itoa(isRelisted) + `, ?3,
 		       CASE WHEN owner_uid IS NULL AND length(raw_json) <= ` + strconv.Itoa(deletedBodyMaxBytes) + ` THEN raw_json END
@@ -796,12 +796,12 @@ func recordDeleted(isRelisted int, where string) sqlstmt.Statement {
 }
 
 // recordDeletedEvents copies each event where selects into deleted_events, ?1 its seq and ?2
-// its at, before the path that deletes it runs.
+// its deleted_at, before the path that deletes it runs.
 func recordDeletedEvents(where string) sqlstmt.Statement {
 	return sqlstmt.OnWriter(`
 		INSERT INTO deleted_events (
 		  uid, name, involved_uid, involved_kind, involved_namespace, involved_name, type, reason, message,
-		  first_seen_at, last_seen_at, count, reporting_controller, reporting_instance, seq, at)
+		  first_seen_at, last_seen_at, count, reporting_controller, reporting_instance, seq, deleted_at)
 		SELECT uid, name, involved_uid, involved_kind, involved_namespace, involved_name, type, reason, message,
 		       first_seen_at, last_seen_at, count, reporting_controller, reporting_instance, ?1, ?2
 		FROM events WHERE ` + where)

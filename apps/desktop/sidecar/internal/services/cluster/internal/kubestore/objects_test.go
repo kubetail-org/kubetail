@@ -1254,7 +1254,7 @@ func TestAWatchDeleteLeavesADeletedObject(t *testing.T) {
 	assert.Equal(t, []any{"v1", "Pod", "prod", "api-7d9f8c6b5-uid-1", "rs-uid-1", "node-1",
 		int64(1790503200000), int64(0)}, deletedObject(t, s, "uid-1"))
 	assert.Equal(t, [][]any{{int64(5000), int64(1)}}, rowsOf(t, s, `
-		SELECT d.at, d.seq = (SELECT MAX(seq) FROM deletes) FROM deleted_objects d`))
+		SELECT d.deleted_at, d.seq = (SELECT MAX(seq) FROM deletes) FROM deleted_objects d`))
 }
 
 // A relist's prune leaves the same row, marked as found missing by a relist.
