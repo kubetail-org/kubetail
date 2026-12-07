@@ -120,7 +120,7 @@ func TestAPausedCacheJudgesNothing(t *testing.T) {
 // read truncated.
 func TestACutAnswerIsTruncated(t *testing.T) {
 	f := newFake(t, pod("uid-1", "solo", nil, "Running", crashing("app")))
-	f.cut = "'CrashLoopBackOff')"
+	f.cut = "h.last_exit_code"
 
 	r := readingOf(t, f)
 

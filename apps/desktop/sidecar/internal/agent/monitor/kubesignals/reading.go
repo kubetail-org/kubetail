@@ -58,14 +58,14 @@ var failingKinds = []struct {
 // statement is one statement of a reading and the signals its answer judges. A
 // signal is judged only while every kind it requires is watching; the owner
 // walk reads more kinds, but one that is not watching only moves a subject. A
-// statement with bind takes its arguments from it, and is judged only when bind
-// says so.
+// statement with bind takes its arguments from it, given the signals the
+// statements before it left unknown, and is judged only when bind says so.
 type statement struct {
 	sql      string
 	signals  []string
 	requires []cluster.KindRef
 	observe  func(rows [][]any) []monitor.Observation
-	bind     func(h cluster.ClusterCacheHealth, now time.Time) ([]any, monitor.ReadErrorCode, bool)
+	bind     func(h cluster.ClusterCacheHealth, now time.Time, unknown map[string]monitor.ReadErrorCode) ([]any, monitor.ReadErrorCode, bool)
 }
 
 var workloadKinds = []cluster.KindRef{kindDeployment, kindStatefulSet, kindDaemonSet, kindReplicaSet, kindPod}
@@ -97,7 +97,7 @@ func read(q cluster.CacheReading, uid string, now time.Time) (monitor.Reading, e
 		code, judged := judge(health, st.requires)
 		var args []any
 		if judged && st.bind != nil {
-			args, code, judged = st.bind(health, now)
+			args, code, judged = st.bind(health, now, r.Unknown)
 		}
 		if judged {
 			res, err := q.Query(st.sql, args...)
@@ -149,11 +149,12 @@ func kindCode(h cluster.ClusterCacheHealth, k cluster.KindRef) (monitor.ReadErro
 	return monitor.CodeNotReady, false
 }
 
-// bindFailing is stmtFailing's arguments: the covered kinds that watch, and the
-// cut-off for a finished failure. A covered kind that is out for good is left
+// bindFailing is stmtFailing's arguments: the covered kinds that watch, the
+// cut-off for a finished failure, and whether each signal it defers to is judged
+// in this reading, of those unknown. A covered kind that is out for good is left
 // out, so it never silences the others; one still catching up leaves the signal
 // unknown with its code.
-func bindFailing(h cluster.ClusterCacheHealth, now time.Time) ([]any, monitor.ReadErrorCode, bool) {
+func bindFailing(h cluster.ClusterCacheHealth, now time.Time, unknown map[string]monitor.ReadErrorCode) ([]any, monitor.ReadErrorCode, bool) {
 	kinds := [][2]string{}
 	for _, k := range failingKinds {
 		code, ok := kindCode(h, k.ref)
@@ -165,7 +166,15 @@ func bindFailing(h cluster.ClusterCacheHealth, now time.Time) ([]any, monitor.Re
 		}
 	}
 	listed, _ := json.Marshal(kinds) // pairs of strings always marshal
-	return []any{string(listed), now.Add(-finishedFor).UnixMilli()}, "", true
+	judged := func(signal string) bool {
+		_, ok := unknown[signal]
+		return !ok
+	}
+	return []any{
+		string(listed), now.Add(-finishedFor).UnixMilli(),
+		judged(SignalCrashLoop), judged(SignalImagePull), judged(SignalPodPending),
+		judged(SignalReplicasUnavailable), judged(SignalNodeNotReady),
+	}, "", true
 }
 
 // outForGood is whether a kind that is not watching, with code, stays out until
