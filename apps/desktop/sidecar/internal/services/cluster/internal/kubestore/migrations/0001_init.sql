@@ -211,15 +211,15 @@ CREATE INDEX labels_kv ON labels(key, value);
 -- suits, and a column added later only widens it.
 CREATE TABLE containers (
     pod_uid           TEXT NOT NULL,
-    init              INTEGER NOT NULL,
+    is_init           INTEGER NOT NULL,
     position          INTEGER NOT NULL,
     name              TEXT NOT NULL,
-    sidecar           INTEGER NOT NULL,
+    is_sidecar        INTEGER NOT NULL,
     image             TEXT,
     running_image     TEXT,
     image_id          TEXT,
     container_id      TEXT,
-    ready             INTEGER,
+    is_ready          INTEGER,
     restart_count     INTEGER,
     state             TEXT,
     reason            TEXT,
@@ -235,7 +235,7 @@ CREATE TABLE containers (
     status_verdict    TEXT,
     status_expires_at INTEGER,
     retry_first_seen_at  INTEGER,
-    PRIMARY KEY (pod_uid, init, position)
+    PRIMARY KEY (pod_uid, is_init, position)
 ) STRICT;
 
 -- refs: one row per by-name reference an object makes — a Pod's volumes and env, an
@@ -253,7 +253,7 @@ CREATE TABLE refs (
     to_namespace TEXT NOT NULL,
     to_name      TEXT NOT NULL,
     key          TEXT,
-    optional     INTEGER NOT NULL,
+    is_optional  INTEGER NOT NULL,
     PRIMARY KEY (object_uid, path)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX refs_to ON refs(to_group, to_kind, to_namespace, to_name);
@@ -404,7 +404,7 @@ CREATE TABLE phase_history (
 CREATE INDEX phase_history_object_seq ON phase_history(object_uid, seq);
 CREATE INDEX phase_history_at         ON phase_history(at);
 
--- removed marks a condition that went away, its status and reason NULL: a condition can be
+-- is_removed marks a condition that went away, its status and reason NULL: a condition can be
 -- present with neither.
 CREATE TABLE condition_history (
     object_uid       TEXT NOT NULL,
@@ -413,7 +413,7 @@ CREATE TABLE condition_history (
     at               INTEGER NOT NULL,
     status           TEXT,
     reason           TEXT,
-    removed          INTEGER NOT NULL,
+    is_removed       INTEGER NOT NULL,
     resource_version TEXT
 ) STRICT;
 CREATE INDEX condition_history_object_type_seq ON condition_history(object_uid, type, seq);
@@ -434,7 +434,7 @@ CREATE TABLE container_status_history (
     state            TEXT,
     reason           TEXT,
     exit_code        INTEGER,
-    ready            INTEGER,
+    is_ready         INTEGER,
     restart_count    INTEGER,
     last_reason      TEXT,
     last_exit_code   INTEGER,
@@ -452,8 +452,8 @@ CREATE INDEX container_status_history_at           ON container_status_history(a
 -- status, apiVersion, kind and every metadata key but labels and annotations (kubestore's
 -- spec.go) — kept and trimmed as the histories are. changes is the diff, a JSON array of one
 -- entry per field that changed, its values masked by safe's rules where they sat in the body;
--- truncated says entries past the row's limits were dropped. seq orders the rows of one
--- object, and across objects only the cache's writes: each kind has its own stream. relisted is
+-- is_truncated says entries past the row's limits were dropped. seq orders the rows of one
+-- object, and across objects only the cache's writes: each kind has its own stream. is_relisted is
 -- 1 for a change a relist found, which happened at some time since the kind's last list.
 -- resource_version is the write's, as in the histories. A create or a delete adds no row. No
 -- key: rows are only appended and trimmed.
@@ -461,16 +461,16 @@ CREATE TABLE spec_changes (
     object_uid       TEXT NOT NULL,
     seq              INTEGER NOT NULL,
     at               INTEGER NOT NULL,
-    relisted         INTEGER NOT NULL,
+    is_relisted      INTEGER NOT NULL,
     changes          TEXT NOT NULL,
-    truncated        INTEGER NOT NULL,
+    is_truncated     INTEGER NOT NULL,
     resource_version TEXT
 ) STRICT;
 CREATE INDEX spec_changes_object_seq ON spec_changes(object_uid, seq);
 CREATE INDEX spec_changes_at         ON spec_changes(at);
 
--- deleted_objects: one row per object deleted from objects, by a watch delete (relisted 0) or
--- a relist's prune (relisted 1, which found it missing at some time since the kind was last
+-- deleted_objects: one row per object deleted from objects, by a watch delete (is_relisted 0) or
+-- a relist's prune (is_relisted 1, which found it missing at some time since the kind was last
 -- listed). A cleared kind leaves none: clearing is not a deletion in the cluster. Events are
 -- not in objects, so they leave none either. seq is the delete's write position, from the
 -- counter the histories share; at is when the cache saw the object go. confirmed_at is when a
@@ -496,7 +496,7 @@ CREATE TABLE deleted_objects (
     created_at       INTEGER NOT NULL,
     seq              INTEGER NOT NULL,
     at               INTEGER NOT NULL,
-    relisted         INTEGER NOT NULL,
+    is_relisted      INTEGER NOT NULL,
     confirmed_at     INTEGER,
     resource_version TEXT,
     raw_json         BLOB

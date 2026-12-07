@@ -50,7 +50,7 @@ SELECT d.uid,
        nullif(d.created_at, 0) AS created_at,
        d.seq,
        d.at AS deleted_at,
-       d.relisted,
+       d.is_relisted,
        d.confirmed_at,
        d.resource_version,
        body(d.raw_json) AS body
@@ -66,7 +66,7 @@ CREATE TEMP VIEW spec_changes AS
 SELECT c.object_uid,
        c.seq,
        c.at,
-       c.relisted,
+       c.is_relisted,
        'update' AS op,
        api_group(coalesce(o.api_version, d.api_version)) AS api_group,
        coalesce(o.kind, d.kind) AS kind,
@@ -74,7 +74,7 @@ SELECT c.object_uid,
        coalesce(o.name, d.name) AS name,
        c.resource_version,
        c.changes,
-       c.truncated,
+       c.is_truncated,
        NULL AS last_body
 FROM main.spec_changes c
 LEFT JOIN main.objects o ON o.uid = c.object_uid
@@ -83,8 +83,8 @@ UNION ALL
 SELECT d.uid,
        d.seq,
        d.at,
-       d.relisted OR d.confirmed_at IS NOT NULL,
-       CASE d.relisted WHEN 1 THEN 'left-cache' ELSE 'delete' END,
+       d.is_relisted OR d.confirmed_at IS NOT NULL,
+       CASE d.is_relisted WHEN 1 THEN 'left-cache' ELSE 'delete' END,
        api_group(d.api_version),
        d.kind,
        d.namespace,
@@ -101,7 +101,7 @@ CREATE TEMP VIEW labels AS
 SELECT object_uid, key, value FROM main.labels;
 
 CREATE TEMP VIEW containers AS
-SELECT pod_uid, name, init, position, sidecar, image, running_image, image_id, container_id, ready,
+SELECT pod_uid, name, is_init, position, is_sidecar, image, running_image, image_id, container_id, is_ready,
        restart_count, state, reason, exit_code, last_reason, last_exit_code, last_container_id,
        cpu_request, cpu_limit, memory_request, memory_limit, status_label, status_verdict, status_expires_at
 FROM main.containers;
@@ -134,7 +134,7 @@ WHERE EXISTS (SELECT 1 FROM main.objects o WHERE o.uid = s.object_uid)
 -- outer loop, so objects_kind_ns_name answers with every column known; left to itself the
 -- planner walks every object of the namespace instead.
 CREATE TEMP VIEW refs AS
-SELECT r.object_uid, r.path, r.to_group, r.to_kind, r.to_namespace, r.to_name, r.key, r.optional,
+SELECT r.object_uid, r.path, r.to_group, r.to_kind, r.to_namespace, r.to_name, r.key, r.is_optional,
        (SELECT o.uid
         FROM main.kind_catalog k
         CROSS JOIN main.objects o
@@ -151,7 +151,7 @@ SELECT r.object_uid, r.path, r.to_group, r.to_kind, r.to_namespace, r.to_name, r
         WHERE k.kind = r.to_kind
           AND CASE WHEN instr(k.api_version, '/') = 0 THEN ''
                    ELSE substr(k.api_version, 1, instr(k.api_version, '/') - 1) END = r.to_group
-       ) AS to_listed
+       ) AS is_to_kind_listed
 FROM main.refs r;
 
 CREATE TEMP VIEW annotations AS
@@ -159,7 +159,7 @@ SELECT o.uid AS object_uid, a.key, a.value
 FROM main.objects o, json_each(body(o.raw_json), '$.metadata.annotations') a;
 
 CREATE TEMP VIEW owners AS
-SELECT child_uid AS object_uid, owner_uid, is_controller AS controller FROM main.owner_refs;
+SELECT child_uid AS object_uid, owner_uid, is_controller FROM main.owner_refs;
 
 -- Depth 8 bounds the walk, so an owner cycle ends.
 CREATE TEMP VIEW ancestors AS
@@ -231,9 +231,9 @@ JOIN (SELECT uid, api_version, kind, namespace, name, created_at FROM main.objec
       UNION ALL SELECT uid, api_version, kind, namespace, name, created_at FROM main.deleted_objects) n
   ON n.api_version = 'v1' AND n.kind = 'Node' AND n.namespace = '' AND n.name = p.node_name
 WHERE p.api_version = 'v1' AND p.kind = 'Pod'
-  AND n.created_at <= coalesce((SELECT CASE relisted WHEN 0 THEN coalesce(confirmed_at, at) END
+  AND n.created_at <= coalesce((SELECT CASE is_relisted WHEN 0 THEN coalesce(confirmed_at, at) END
                                 FROM main.deleted_objects WHERE uid = p.uid), n.created_at)
-  AND coalesce((SELECT CASE relisted WHEN 0 THEN coalesce(confirmed_at, at) END
+  AND coalesce((SELECT CASE is_relisted WHEN 0 THEN coalesce(confirmed_at, at) END
                 FROM main.deleted_objects WHERE uid = n.uid), p.created_at) >= p.created_at;
 
 -- The events in the cache, then those that left it. A deleted event keeps no body. A filter
@@ -284,10 +284,10 @@ CREATE TEMP VIEW conditions AS
 SELECT object_uid, type, status, reason, transitioned_at FROM main.conditions;
 
 CREATE TEMP VIEW condition_history AS
-SELECT object_uid, type, seq, at, status, reason, removed, resource_version FROM main.condition_history;
+SELECT object_uid, type, seq, at, status, reason, is_removed, resource_version FROM main.condition_history;
 
 CREATE TEMP VIEW container_status_history AS
-SELECT pod_uid, name, seq, at, state, reason, exit_code, ready, restart_count, last_reason,
+SELECT pod_uid, name, seq, at, state, reason, exit_code, is_ready, restart_count, last_reason,
        last_exit_code, last_started_at, last_finished_at, running_image, image_id, container_id,
        resource_version
 FROM main.container_status_history;

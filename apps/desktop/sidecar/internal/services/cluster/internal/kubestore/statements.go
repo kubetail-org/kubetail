@@ -265,7 +265,7 @@ var statements = []sqlstmt.Statement{
 	// is one row of NULLs, which has no type. A condition changes on its status or reason;
 	// one stored and not in ?4 went away.
 	stmtRecordConditions: sqlstmt.OnWriter(`
-		INSERT INTO condition_history (object_uid, type, seq, at, status, reason, removed, resource_version)
+		INSERT INTO condition_history (object_uid, type, seq, at, status, reason, is_removed, resource_version)
 		WITH e(v) AS MATERIALIZED (SELECT value FROM json_each(?4)),
 		new(type, status, reason) AS MATERIALIZED (
 		  SELECT v ->> 'type', v ->> 'status', v ->> 'reason' FROM e)
@@ -286,23 +286,23 @@ var statements = []sqlstmt.Statement{
 	// Kubernetes refuses a change to a Pod's containers.
 	stmtRecordContainerStatuses: sqlstmt.OnWriter(`
 		INSERT INTO container_status_history (
-		  pod_uid, name, seq, at, state, reason, exit_code, ready, restart_count,
+		  pod_uid, name, seq, at, state, reason, exit_code, is_ready, restart_count,
 		  last_reason, last_exit_code, last_started_at, last_finished_at, running_image, image_id,
 		  container_id, resource_version)
 		WITH e(v) AS MATERIALIZED (SELECT value FROM json_each(?4)),
-		new(name, state, reason, exit_code, ready, restart_count, last_reason, last_exit_code,
+		new(name, state, reason, exit_code, is_ready, restart_count, last_reason, last_exit_code,
 		    last_started_at, last_finished_at, running_image, image_id, container_id) AS MATERIALIZED (
-		  SELECT v ->> 'name', v ->> 'state', v ->> 'reason', v ->> 'exit_code', v ->> 'ready',
+		  SELECT v ->> 'name', v ->> 'state', v ->> 'reason', v ->> 'exit_code', v ->> 'is_ready',
 		         v ->> 'restart_count', v ->> 'last_reason', v ->> 'last_exit_code', v ->> 'last_started_at',
 		         v ->> 'last_finished_at', v ->> 'running_image', v ->> 'image_id', v ->> 'container_id'
 		  FROM e
 		  WHERE v ->> 'name' <> '')
-		SELECT ?1, n.name, ?2, ?3, n.state, n.reason, n.exit_code, n.ready, n.restart_count, n.last_reason,
+		SELECT ?1, n.name, ?2, ?3, n.state, n.reason, n.exit_code, n.is_ready, n.restart_count, n.last_reason,
 		       n.last_exit_code, n.last_started_at, n.last_finished_at, n.running_image, n.image_id,
 		       n.container_id, ?5
 		FROM new n LEFT JOIN containers c ON c.pod_uid = ?1 AND c.name = n.name
 		WHERE c.name IS NULL OR c.state IS NOT n.state OR c.reason IS NOT n.reason
-		   OR c.ready IS NOT n.ready OR c.restart_count IS NOT n.restart_count
+		   OR c.is_ready IS NOT n.is_ready OR c.restart_count IS NOT n.restart_count
 		   OR c.container_id IS NOT n.container_id OR c.image_id IS NOT n.image_id
 		   OR (c.running_image IS NOT n.running_image
 		       AND (SELECT writer_version FROM objects WHERE uid = ?1) >= ?6)`),
@@ -318,13 +318,13 @@ var statements = []sqlstmt.Statement{
 		WHERE uid = ?1 AND (spec_hash IS NOT ?2 OR ?3)
 		  AND (resource_version != ?4 OR ?4 = '')`),
 	stmtRecordSpecChange: sqlstmt.OnWriter(`
-		INSERT INTO spec_changes (object_uid, seq, at, relisted, changes, truncated, resource_version)
+		INSERT INTO spec_changes (object_uid, seq, at, is_relisted, changes, is_truncated, resource_version)
 		VALUES (?, ?, ?, ?, ?, ?, ?)`),
 
 	// Each of pod ?1's containers rows, by name. On the writer, though a read: the write about
 	// to replace the rows reads them.
 	stmtSelectStoredContainerStatuses: sqlstmt.OnWriter(`
-		SELECT name, init, position, COALESCE(status_label, ''), COALESCE(status_verdict, ''),
+		SELECT name, is_init, position, COALESCE(status_label, ''), COALESCE(status_verdict, ''),
 		       COALESCE(restart_count, 0), COALESCE(container_id, ''), COALESCE(status_expires_at, 0),
 		       COALESCE(retry_first_seen_at, 0)
 		FROM containers WHERE pod_uid = ?`),
@@ -360,10 +360,10 @@ var statements = []sqlstmt.Statement{
 		  status_verdict = n.v ->> 'status_verdict',
 		  status_expires_at = n.v ->> 'status_expires_at',
 		  retry_first_seen_at = n.v ->> 'retry_first_seen_at'
-		FROM (WITH e(init, position, v) AS MATERIALIZED (
-		        SELECT value ->> 'init', value ->> 'position', value FROM json_each(?2))
+		FROM (WITH e(is_init, position, v) AS MATERIALIZED (
+		        SELECT value ->> 'is_init', value ->> 'position', value FROM json_each(?2))
 		      SELECT * FROM e) AS n
-		WHERE containers.pod_uid = ?1 AND containers.init = n.init AND containers.position = n.position`),
+		WHERE containers.pod_uid = ?1 AND containers.is_init = n.is_init AND containers.position = n.position`),
 
 	stmtDeleteObject: sqlstmt.OnWriter(`DELETE FROM objects WHERE uid=?`),
 
@@ -373,8 +373,8 @@ var statements = []sqlstmt.Statement{
 	// prune's record, its seq, at and body, stays, and now says the cluster deleted it by ?1,
 	// at the delete's resourceVersion ?2. ?3 the uid.
 	stmtConfirmDeletedObject: sqlstmt.OnWriter(`
-		UPDATE deleted_objects SET relisted = 0, confirmed_at = ?1, resource_version = ?2
-		WHERE uid = ?3 AND relisted = 1`),
+		UPDATE deleted_objects SET is_relisted = 0, confirmed_at = ?1, resource_version = ?2
+		WHERE uid = ?3 AND is_relisted = 1`),
 	// The prune's predicate, evaluated here alone: the prune's log and delete read the rows
 	// this writes. ?3 NULL, since a prune has no resourceVersion, ?4 api_version, ?5 kind, ?6
 	// the relist's mark. It examines one page of the kind, past ?7 to ?9 through ?10 to ?12 in
@@ -405,7 +405,7 @@ var statements = []sqlstmt.Statement{
 	stmtLogSweepObjects: sqlstmt.OnWriter(`
 		INSERT INTO deletes (seq, api_version, kind, deleted_uid, at)
 		SELECT ?1, api_version, kind, uid, ?2
-		FROM deleted_objects WHERE seq = ?1 AND api_version = ?3 AND kind = ?4 AND relisted = 1`),
+		FROM deleted_objects WHERE seq = ?1 AND api_version = ?3 AND kind = ?4 AND is_relisted = 1`),
 	stmtLogPruneEvents: sqlstmt.OnWriter(`
 		INSERT INTO deletes (seq, api_version, kind, deleted_uid, at)
 		SELECT ?, 'v1', 'Event', uid, ? FROM events WHERE updated_at < ?`),
@@ -420,7 +420,7 @@ var statements = []sqlstmt.Statement{
 	// writes a relisted row, and a transaction prunes one kind once.
 	stmtSweepObjects: sqlstmt.OnWriter(`
 		DELETE FROM objects WHERE uid IN (
-		  SELECT uid FROM deleted_objects WHERE seq = ?1 AND api_version = ?2 AND kind = ?3 AND relisted = 1)
+		  SELECT uid FROM deleted_objects WHERE seq = ?1 AND api_version = ?2 AND kind = ?3 AND is_relisted = 1)
 		RETURNING uid`),
 
 	stmtDeleteLabelsOfObject:   sqlstmt.OnWriter(`DELETE FROM labels WHERE object_uid=?`),
@@ -452,14 +452,14 @@ var statements = []sqlstmt.Statement{
 	// it twenty-one times. Read off one text, the extractions share SQLite's parse of it.
 	stmtInsertContainers: sqlstmt.OnWriter(`
 		INSERT INTO containers (
-			pod_uid, init, position, name, sidecar, image, running_image, image_id, container_id,
-			ready, restart_count, state, reason, exit_code, last_reason, last_exit_code, last_container_id,
+			pod_uid, is_init, position, name, is_sidecar, image, running_image, image_id, container_id,
+			is_ready, restart_count, state, reason, exit_code, last_reason, last_exit_code, last_container_id,
 			cpu_request, cpu_limit, memory_request, memory_limit, status_label, status_verdict,
 			status_expires_at, retry_first_seen_at
 		)
 		WITH c(v) AS MATERIALIZED (SELECT value FROM json_each(?2))
-		SELECT ?1, v ->> 'init', v ->> 'position', v ->> 'name', v ->> 'sidecar',
-			v ->> 'image', v ->> 'running_image', v ->> 'image_id', v ->> 'container_id', v ->> 'ready',
+		SELECT ?1, v ->> 'is_init', v ->> 'position', v ->> 'name', v ->> 'is_sidecar',
+			v ->> 'image', v ->> 'running_image', v ->> 'image_id', v ->> 'container_id', v ->> 'is_ready',
 			v ->> 'restart_count', v ->> 'state', v ->> 'reason', v ->> 'exit_code', v ->> 'last_reason',
 			v ->> 'last_exit_code', v ->> 'last_container_id', v ->> 'cpu_request', v ->> 'cpu_limit',
 			v ->> 'memory_request', v ->> 'memory_limit', v ->> 'status_label', v ->> 'status_verdict',
@@ -470,10 +470,10 @@ var statements = []sqlstmt.Statement{
 	stmtDeleteRefsOfObjects: sqlstmt.OnWriter(`DELETE FROM refs WHERE object_uid IN (SELECT value FROM json_each(?))`),
 	// Materialized for the reason stmtInsertContainers is.
 	stmtInsertRefs: sqlstmt.OnWriter(`
-		INSERT INTO refs (object_uid, path, to_group, to_kind, to_namespace, to_name, key, optional)
+		INSERT INTO refs (object_uid, path, to_group, to_kind, to_namespace, to_name, key, is_optional)
 		WITH r(v) AS MATERIALIZED (SELECT value FROM json_each(?2))
 		SELECT ?1, v ->> 'path', v ->> 'to_group', v ->> 'to_kind', v ->> 'to_namespace',
-			v ->> 'to_name', v ->> 'key', v ->> 'optional'
+			v ->> 'to_name', v ->> 'key', v ->> 'is_optional'
 		FROM r`),
 
 	stmtDeleteSelectorOfObject:       sqlstmt.OnWriter(`DELETE FROM selectors WHERE object_uid=?`),
@@ -591,7 +591,7 @@ var statements = []sqlstmt.Statement{
 	stmtTrimConditionHistoryByAge:        historyAgeLimit("condition_history", "object_uid", "type"),
 	stmtTrimConditionHistoryByRows:       historyRowLimit("condition_history", "object_uid", "type"),
 	stmtTrimEndedPhaseHistory:            historyEndLimit("phase_history", "h.phase IS NULL", "object_uid"),
-	stmtTrimEndedConditionHistory:        historyEndLimit("condition_history", "h.removed = 1", "object_uid", "type"),
+	stmtTrimEndedConditionHistory:        historyEndLimit("condition_history", "h.is_removed = 1", "object_uid", "type"),
 	stmtTrimContainerStatusHistoryByAge:  historyAgeLimit("container_status_history", "pod_uid", "name"),
 	stmtTrimContainerStatusHistoryByRows: historyRowLimit("container_status_history", "pod_uid", "name"),
 	// No newest row is kept past the age limit: the current spec is the object's own body. A
@@ -670,8 +670,8 @@ var statements = []sqlstmt.Statement{
 		SELECT raw_json, COALESCE(status_label, ''), COALESCE(status_verdict, ''), COALESCE(status_first_seen_at, 0),
 		       COALESCE(status_cluster_at, 0),
 		       CASE WHEN api_version = 'v1' AND kind = 'Pod' THEN (
-		         SELECT json_group_array(json_object('name', c.name, 'init', json(iif(c.init, 'true', 'false')),
-		                  'label', c.status_label, 'verdict', c.status_verdict) ORDER BY c.init DESC, c.position)
+		         SELECT json_group_array(json_object('name', c.name, 'is_init', json(iif(c.is_init, 'true', 'false')),
+		                  'label', c.status_label, 'verdict', c.status_verdict) ORDER BY c.is_init DESC, c.position)
 		         FROM containers c WHERE c.pod_uid = objects.uid AND c.status_label IS NOT NULL)
 		       END
 		FROM objects WHERE uid = ?`),
@@ -785,12 +785,12 @@ const (
 // and ?3 its resourceVersion, before the path that deletes it runs. A top-level object keeps
 // its body, up to deletedBodyMaxBytes. OR REPLACE, so a delete never fails over a row of the
 // same uid: a write that brings a uid back takes its row first.
-func recordDeleted(relisted int, where string) sqlstmt.Statement {
+func recordDeleted(isRelisted int, where string) sqlstmt.Statement {
 	return sqlstmt.OnWriter(`
 		INSERT OR REPLACE INTO deleted_objects (
-		  uid, api_version, kind, namespace, name, owner_uid, node_name, created_at, seq, at, relisted,
+		  uid, api_version, kind, namespace, name, owner_uid, node_name, created_at, seq, at, is_relisted,
 		  resource_version, raw_json)
-		SELECT uid, api_version, kind, namespace, name, owner_uid, node_name, created_at, ?1, ?2, ` + strconv.Itoa(relisted) + `, ?3,
+		SELECT uid, api_version, kind, namespace, name, owner_uid, node_name, created_at, ?1, ?2, ` + strconv.Itoa(isRelisted) + `, ?3,
 		       CASE WHEN owner_uid IS NULL AND length(raw_json) <= ` + strconv.Itoa(deletedBodyMaxBytes) + ` THEN raw_json END
 		FROM objects WHERE ` + where)
 }

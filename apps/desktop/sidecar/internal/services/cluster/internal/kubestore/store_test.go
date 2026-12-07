@@ -1916,7 +1916,7 @@ func TestARelistPrunesABatchAtATime(t *testing.T) {
 	assert.Equal(t, []bool{false, false, true}, cookies, "pages of 2, 2 and the last, short, one")
 	assert.Empty(t, podUIDs(t, s))
 	var recorded []int64
-	for _, row := range rowsOf(t, s, `SELECT DISTINCT seq FROM deleted_objects WHERE relisted = 1 ORDER BY seq`) {
+	for _, row := range rowsOf(t, s, `SELECT DISTINCT seq FROM deleted_objects WHERE is_relisted = 1 ORDER BY seq`) {
 		recorded = append(recorded, row[0].(int64))
 	}
 	assert.Len(t, recorded, 3)

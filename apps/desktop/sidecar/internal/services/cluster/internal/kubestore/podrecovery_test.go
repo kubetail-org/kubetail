@@ -88,7 +88,7 @@ func statusRow(t *testing.T, s *Store) []any {
 // key order, nil for NULL.
 func containerRows(t *testing.T, s *Store) [][]any {
 	t.Helper()
-	return rowsOf(t, s, `SELECT name, status_label, status_expires_at FROM containers WHERE pod_uid = 'p' ORDER BY init DESC, position`)
+	return rowsOf(t, s, `SELECT name, status_label, status_expires_at FROM containers WHERE pod_uid = 'p' ORDER BY is_init DESC, position`)
 }
 
 // clockedStore is a test store whose file reads the clock now returns.

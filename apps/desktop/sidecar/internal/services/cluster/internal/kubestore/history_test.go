@@ -207,7 +207,7 @@ func TestADeletedObjectKeepsItsHistory(t *testing.T) {
 // reason, removed.
 func conditionHistory(t *testing.T, s *Store, uid, conditionType string) [][]any {
 	t.Helper()
-	return rowsOf(t, s, `SELECT status, reason, removed FROM condition_history
+	return rowsOf(t, s, `SELECT status, reason, is_removed FROM condition_history
 		WHERE object_uid = ? AND type = ? ORDER BY seq`, uid, conditionType)
 }
 
@@ -320,7 +320,7 @@ func TestABooleanConditionStatusIsStoredAsNone(t *testing.T) {
 // exit_code, ready, restart_count, last_reason, last_exit_code.
 func containerHistory(t *testing.T, s *Store, uid, name string) [][]any {
 	t.Helper()
-	return rowsOf(t, s, `SELECT state, reason, exit_code, ready, restart_count, last_reason, last_exit_code
+	return rowsOf(t, s, `SELECT state, reason, exit_code, is_ready, restart_count, last_reason, last_exit_code
 		FROM container_status_history WHERE pod_uid = ? AND name = ? ORDER BY seq`, uid, name)
 }
 
@@ -749,7 +749,7 @@ func TestAnObjectThatComesBackStartsAgain(t *testing.T) {
 						"container_status_history": 4} {
 						assert.Equal(t, [][]any{{int64(want), seq}}, rowsOf(t, s, `SELECT COUNT(*), MIN(seq) FROM `+table), table)
 					}
-					assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM condition_history WHERE removed = 1`))
+					assert.Zero(t, countRows(t, s, `SELECT COUNT(*) FROM condition_history WHERE is_removed = 1`))
 					requireHistoryReachable(t, s)
 				})
 			}
@@ -797,7 +797,7 @@ func TestAWatchDeleteConfirmsAPrune(t *testing.T) {
 	applyAll(t, s, podKind, templatePod("v1", "uid-1"))
 	relist(t, s, podKind)
 	const record = `SELECT seq, at, raw_json FROM deleted_objects WHERE uid = 'uid-1'`
-	const relisted = `SELECT relisted FROM deleted_objects WHERE uid = 'uid-1'`
+	const relisted = `SELECT is_relisted FROM deleted_objects WHERE uid = 'uid-1'`
 	const confirmedAt = `SELECT confirmed_at FROM deleted_objects WHERE uid = 'uid-1'`
 	prunedRecord, prunedHistory := rowsOf(t, s, record), rowsOf(t, s, `SELECT * FROM phase_history ORDER BY seq`)
 	require.Equal(t, 1, countRows(t, s, relisted))

@@ -251,7 +251,7 @@ type ObjectBody struct {
 // ContainerStatus is one container's status, as its containers row stores it.
 type ContainerStatus struct {
 	Name    string `json:"name"`
-	Init    bool   `json:"init"`
+	IsInit  bool   `json:"is_init"`
 	Label   string `json:"label"`
 	Verdict string `json:"verdict"`
 }

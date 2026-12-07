@@ -183,7 +183,7 @@ type specChangeRow struct {
 func specChanges(t *testing.T, s *Store, uid string) []specChangeRow {
 	t.Helper()
 	rows, err := db(t, s).QueryContext(context.Background(), `
-		SELECT seq, at, relisted, changes, truncated FROM spec_changes WHERE object_uid = ? ORDER BY seq`, uid)
+		SELECT seq, at, is_relisted, changes, is_truncated FROM spec_changes WHERE object_uid = ? ORDER BY seq`, uid)
 	require.NoError(t, err)
 	defer rows.Close()
 	var out []specChangeRow

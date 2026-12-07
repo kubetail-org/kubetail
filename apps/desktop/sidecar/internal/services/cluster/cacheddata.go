@@ -516,7 +516,7 @@ func containerStatusesOf(stored []kubestore.ContainerStatus) []ClusterCachedData
 	}
 	out := make([]ClusterCachedDataObjectContainerStatus, len(stored))
 	for i, c := range stored {
-		out[i] = ClusterCachedDataObjectContainerStatus{Name: c.Name, Init: c.Init, Label: c.Label,
+		out[i] = ClusterCachedDataObjectContainerStatus{Name: c.Name, Init: c.IsInit, Label: c.Label,
 			Verdict: ClusterCachedDataObjectStatusVerdict(c.Verdict)}
 	}
 	return out

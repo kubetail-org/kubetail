@@ -1231,7 +1231,7 @@ func TestAnObjectsControllerIsWrittenWithIt(t *testing.T) {
 // name, owner_uid, node_name, created_at, relisted. Nil when it has none.
 func deletedObject(t *testing.T, s *Store, uid string) []any {
 	t.Helper()
-	rows := rowsOf(t, s, `SELECT api_version, kind, namespace, name, owner_uid, node_name, created_at, relisted
+	rows := rowsOf(t, s, `SELECT api_version, kind, namespace, name, owner_uid, node_name, created_at, is_relisted
 		FROM deleted_objects WHERE uid = ?`, uid)
 	if len(rows) == 0 {
 		return nil
@@ -1452,7 +1452,7 @@ func TestAWatchDeleteThatCannotConfirmAPruneFails(t *testing.T) {
 	failWrites(t, s, "deleted_objects", "UPDATE")
 
 	assert.Error(t, s.ApplyChange(context.Background(), podKind, watch.Deleted, templatePod("v1", "uid-1")))
-	assert.Equal(t, 1, countRows(t, s, `SELECT relisted FROM deleted_objects WHERE uid = 'uid-1'`))
+	assert.Equal(t, 1, countRows(t, s, `SELECT is_relisted FROM deleted_objects WHERE uid = 'uid-1'`))
 }
 
 // A relist prune that deletes a page of 500 Pods the cache holds, each leaving its

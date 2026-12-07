@@ -278,7 +278,7 @@ func TestObjectBodyCarriesAPodsContainerStatuses(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "CrashLoopBackOff", pod.StatusLabel)
 	assert.Equal(t, []ContainerStatus{
-		{Name: "migrate", Init: true, Label: "Completed", Verdict: verdictOK},
+		{Name: "migrate", IsInit: true, Label: "Completed", Verdict: verdictOK},
 		{Name: "proxy", Label: "ContainerCreating", Verdict: verdictPending},
 		{Name: "api", Label: "CrashLoopBackOff", Verdict: verdictFailing},
 	}, pod.Containers)

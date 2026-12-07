@@ -34,8 +34,8 @@ type podContainer struct {
 	// holdsPod says an init container keeps its pod initializing: it has not finished
 	// cleanly, and is not a native sidecar that has started.
 	holdsPod bool
-	// sidecar says an init container is a native sidecar (restartPolicy Always).
-	sidecar bool
+	// isSidecar says an init container is a native sidecar (restartPolicy Always).
+	isSidecar bool
 	// restartCount is the container's restartCount, and containerID the id of the instance it
 	// runs, "" for none: together they tell a stored reading of an earlier run from one of the
 	// run it is on now.
@@ -54,23 +54,23 @@ type podContainer struct {
 }
 
 // readContainers reads each container of specs, a spec list, that has a status in statuses, its
-// status list; init says they are init containers. retries says the pod can be recovering.
-func readContainers(specs, statuses []any, init, retries bool) []podContainer {
+// status list; isInit says they are init containers. retries says the pod can be recovering.
+func readContainers(specs, statuses []any, isInit, retries bool) []podContainer {
 	byName := statusesByName(statuses)
 	var out []podContainer
 	for i, item := range specs {
 		spec, _ := item.(map[string]any)
 		if c, ok := byName[stringField(spec, "name")]; ok {
-			out = append(out, readContainer(c, spec, i, init, retries))
+			out = append(out, readContainer(c, spec, i, isInit, retries))
 		}
 	}
 	return out
 }
 
 // readContainer reads one entry of status.containerStatuses, or of initContainerStatuses for
-// init, given its container's spec and its place in the spec's list. retries says the pod can
+// isInit, given its container's spec and its place in the spec's list. retries says the pod can
 // be recovering.
-func readContainer(c, spec map[string]any, position int, init, retries bool) podContainer {
+func readContainer(c, spec map[string]any, position int, isInit, retries bool) podContainer {
 	out := podContainer{name: stringField(c, "name"), position: position, restartCount: intAt(c, "restartCount")}
 	waiting, _ := nestedMap(c, "state", "waiting")
 	term, terminated := nestedMap(c, "state", "terminated")
@@ -81,14 +81,14 @@ func readContainer(c, spec map[string]any, position int, init, retries bool) pod
 	if reason == "" && terminated {
 		reason, at = terminatedLabel(term), millisAt(term, "finishedAt")
 	}
-	if init {
+	if isInit {
 		// A native sidecar (restartPolicy Always) keeps running past initialization, and only
 		// it can be ready: any other init container that runs reads Running.
-		out.sidecar = stringField(spec, "restartPolicy") == "Always"
+		out.isSidecar = stringField(spec, "restartPolicy") == "Always"
 		started, _, _ := unstructured.NestedBool(c, "started")
 		exitCode, hasExitCode, _ := unstructured.NestedInt64(term, "exitCode")
-		out.holdsPod = !(terminated && hasExitCode && exitCode == 0) && !(out.sidecar && started)
-		out.status = containerStatusOf(reason, at, running, ready || !out.sidecar)
+		out.holdsPod = !(terminated && hasExitCode && exitCode == 0) && !(out.isSidecar && started)
+		out.status = containerStatusOf(reason, at, running, ready || !out.isSidecar)
 	} else {
 		out.status = containerStatusOf(reason, at, running, ready)
 	}

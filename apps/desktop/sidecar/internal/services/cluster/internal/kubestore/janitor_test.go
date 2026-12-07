@@ -964,7 +964,7 @@ func addPhaseRow(t *testing.T, s *Store, uid string, seq, at int64, phase string
 func addConditionRow(t *testing.T, s *Store, uid, conditionType string, seq int64) {
 	t.Helper()
 	_, err := db(t, s).ExecContext(context.Background(),
-		`INSERT INTO condition_history (object_uid, type, seq, at, removed) VALUES (?, ?, ?, 0, 0)`,
+		`INSERT INTO condition_history (object_uid, type, seq, at, is_removed) VALUES (?, ?, ?, 0, 0)`,
 		uid, conditionType, seq)
 	require.NoError(t, err)
 }
@@ -1325,7 +1325,7 @@ func TestTheContainerStatusRewriteFindsEachRowByItsKey(t *testing.T) {
 	t.Parallel()
 
 	s := newTestStore(t)
-	assert.Contains(t, queryPlan(t, s, statements[stmtRewriteContainerStatuses].Text, "p", `[{"name":"api","init":0,"position":0}]`), "SEARCH containers USING COVERING INDEX sqlite_autoindex_containers_1 (pod_uid=? AND init=? AND position=?)")
+	assert.Contains(t, queryPlan(t, s, statements[stmtRewriteContainerStatuses].Text, "p", `[{"name":"api","is_init":0,"position":0}]`), "SEARCH containers USING COVERING INDEX sqlite_autoindex_containers_1 (pod_uid=? AND is_init=? AND position=?)")
 }
 
 // The age limit runs over a cache's whole history, so each finds its old rows through the
@@ -1398,10 +1398,10 @@ func BenchmarkTrimHistory(b *testing.B) {
 	for _, table := range []struct{ name, insert string }{
 		{"phase_history", `INSERT INTO phase_history (object_uid, seq, at, phase)
 			SELECT printf('%036d', i), i, ?2, 'Running' FROM n`},
-		{"condition_history", `INSERT INTO condition_history (object_uid, type, seq, at, status, reason, removed)
+		{"condition_history", `INSERT INTO condition_history (object_uid, type, seq, at, status, reason, is_removed)
 			SELECT printf('%036d', i), 'ContainersReady', i, ?2, 'True', NULL, 0 FROM n`},
 		{"container_status_history", `INSERT INTO container_status_history (pod_uid, name, seq, at, state,
-			reason, exit_code, ready, restart_count, last_reason, last_exit_code, running_image, image_id, container_id)
+			reason, exit_code, is_ready, restart_count, last_reason, last_exit_code, running_image, image_id, container_id)
 			SELECT printf('%036d', i), 'api', i, ?2, 'running', NULL, NULL, 1, 3, 'OOMKilled', 137,
 			       'registry.example.com/team/api:v1.42.7',
 			       'registry.example.com/team/api@sha256:' || printf('%064d', i),
@@ -1469,7 +1469,7 @@ func addContainerBacklog(b *testing.B, f *file, histories, rowsEach int, at int6
 	_, err := f.db.ExecContext(ctx, `DELETE FROM container_status_history WHERE pod_uid >= 'b'`)
 	require.NoError(b, err)
 	_, err = f.db.ExecContext(ctx, `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < ?1 * ?2 - 1)
-		INSERT INTO container_status_history (pod_uid, name, seq, at, state, ready, restart_count)
+		INSERT INTO container_status_history (pod_uid, name, seq, at, state, is_ready, restart_count)
 		SELECT 'b' || printf('%035d', i % ?1), 'api', 1000000 + i, ?3, 'running', 1, 0 FROM n`,
 		histories, rowsEach, at)
 	require.NoError(b, err)
@@ -1516,7 +1516,7 @@ func TestTheAgeLimitTakesAHistoryThatEndedInARemoval(t *testing.T) {
 		{"Op5", 8, fresh, 0}, {"Op5", 9, old, 1},
 	} {
 		_, err := db(t, s).ExecContext(context.Background(),
-			`INSERT INTO condition_history (object_uid, type, seq, at, removed) VALUES ('uid-1', ?, ?, ?, ?)`,
+			`INSERT INTO condition_history (object_uid, type, seq, at, is_removed) VALUES ('uid-1', ?, ?, ?, ?)`,
 			r.conditionType, r.seq, r.at, r.removed)
 		require.NoError(t, err)
 	}
@@ -1542,7 +1542,7 @@ func addDeletedObject(t *testing.T, s *Store, uid string, seq, at int64, bodyByt
 		body = make([]byte, bodyBytes)
 	}
 	_, err := db(t, s).ExecContext(context.Background(), `
-		INSERT INTO deleted_objects (uid, api_version, kind, namespace, name, created_at, seq, at, relisted, raw_json)
+		INSERT INTO deleted_objects (uid, api_version, kind, namespace, name, created_at, seq, at, is_relisted, raw_json)
 		VALUES (?1, 'v1', 'Pod', 'prod', ?1, 0, ?2, ?3, 0, ?4)`, uid, seq, at, body)
 	require.NoError(t, err)
 	addPhaseRow(t, s, uid, seq-1, at, "Running")
@@ -1555,7 +1555,7 @@ func addLinks(t *testing.T, s *Store, uid string) {
 	t.Helper()
 	_, err := db(t, s).ExecContext(context.Background(), `
 		INSERT INTO labels (object_uid, key, value) VALUES (?1, 'app', 'api');
-		INSERT INTO refs (object_uid, path, to_group, to_kind, to_namespace, to_name, optional)
+		INSERT INTO refs (object_uid, path, to_group, to_kind, to_namespace, to_name, is_optional)
 		VALUES (?1, '$.spec.volumes[0].configMap.name', '', 'ConfigMap', 'prod', 'cfg', 0);
 		INSERT INTO selectors (object_uid, namespace) VALUES (?1, 'prod');
 		INSERT INTO selector_terms (object_uid, term, key, operator, value_list) VALUES (?1, 0, 'app', 'In', '["api"]');
@@ -1789,7 +1789,7 @@ func TestADeletedObjectsHistoryKeepsItsNewestRow(t *testing.T) {
 	addPhaseRow(t, s, "uid-1", 2, old, "Running")
 	for seq, removed := range []int{0, 1} {
 		_, err := db(t, s).ExecContext(context.Background(),
-			`INSERT INTO condition_history (object_uid, type, seq, at, removed) VALUES ('uid-1', 'Ready', ?, ?, ?)`,
+			`INSERT INTO condition_history (object_uid, type, seq, at, is_removed) VALUES ('uid-1', 'Ready', ?, ?, ?)`,
 			int64(seq+3), old, removed)
 		require.NoError(t, err)
 	}
@@ -1826,12 +1826,12 @@ func addDeletedPods(b *testing.B, f *file, from, to int) {
 	b.Helper()
 	ctx := context.Background()
 	_, err := f.db.ExecContext(ctx, `WITH RECURSIVE n(i) AS (SELECT ?1 UNION ALL SELECT i + 1 FROM n WHERE i < ?2)
-		INSERT INTO deleted_objects (uid, api_version, kind, namespace, name, created_at, seq, at, relisted)
+		INSERT INTO deleted_objects (uid, api_version, kind, namespace, name, created_at, seq, at, is_relisted)
 		SELECT printf('%036d', i), 'v1', 'Pod', 'prod', printf('api-%d', i), 0, 1000000 + i, ?3, 0 FROM n`,
 		from, to, time.Now().UnixMilli())
 	require.NoError(b, err)
 	_, err = f.db.ExecContext(ctx, `WITH RECURSIVE n(i) AS (SELECT ?1 UNION ALL SELECT i + 1 FROM n WHERE i < ?2)
-		INSERT INTO condition_history (object_uid, type, seq, at, status, removed)
+		INSERT INTO condition_history (object_uid, type, seq, at, status, is_removed)
 		SELECT printf('%036d', i), 'Type' || t.value, 1000000 + i, 0, 'True', 0 FROM n, json_each('[1,2,3,4,5,6,7,8,9,10]') t`,
 		from, to)
 	require.NoError(b, err)
@@ -1990,7 +1990,7 @@ func BenchmarkTrimDeletedObjects(b *testing.B) {
 func addSpecChange(t *testing.T, s *Store, uid string, seq, at int64) {
 	t.Helper()
 	_, err := db(t, s).ExecContext(context.Background(), `
-		INSERT INTO spec_changes (object_uid, seq, at, relisted, changes, truncated) VALUES (?, ?, ?, 0, '[]', 0)`, uid, seq, at)
+		INSERT INTO spec_changes (object_uid, seq, at, is_relisted, changes, is_truncated) VALUES (?, ?, ?, 0, '[]', 0)`, uid, seq, at)
 	require.NoError(t, err)
 }
 

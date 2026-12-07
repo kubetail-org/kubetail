@@ -127,27 +127,27 @@ func TestEveryViewReads(t *testing.T) {
 			"labels", "body"},
 		"labels":      {"object_uid", "key", "value"},
 		"annotations": {"object_uid", "key", "value"},
-		"owners":      {"object_uid", "owner_uid", "controller"},
+		"owners":      {"object_uid", "owner_uid", "is_controller"},
 		"ancestors":   {"object_uid", "ancestor_uid", "depth"},
 		"events": {"uid", "involved_uid", "involved_kind", "involved_namespace", "involved_name",
 			"type", "reason", "message", "first_seen_at", "last_seen_at", "count", "reporting_controller",
 			"reporting_instance", "deleted_at", "body"},
 		"phase_history":     {"object_uid", "seq", "at", "phase", "resource_version"},
 		"conditions":        {"object_uid", "type", "status", "reason", "transitioned_at"},
-		"condition_history": {"object_uid", "type", "seq", "at", "status", "reason", "removed", "resource_version"},
-		"container_status_history": {"pod_uid", "name", "seq", "at", "state", "reason", "exit_code", "ready",
+		"condition_history": {"object_uid", "type", "seq", "at", "status", "reason", "is_removed", "resource_version"},
+		"container_status_history": {"pod_uid", "name", "seq", "at", "state", "reason", "exit_code", "is_ready",
 			"restart_count", "last_reason", "last_exit_code", "last_started_at", "last_finished_at", "running_image", "image_id", "container_id",
 			"resource_version"},
 		"kinds": {"api_version", "api_group", "version", "kind", "resource", "scope", "is_crd", "count"},
-		"containers": {"pod_uid", "name", "init", "position", "sidecar", "image", "running_image", "image_id", "container_id", "ready", "restart_count",
+		"containers": {"pod_uid", "name", "is_init", "position", "is_sidecar", "image", "running_image", "image_id", "container_id", "is_ready", "restart_count",
 			"state", "reason", "exit_code", "last_reason", "last_exit_code", "last_container_id",
 			"cpu_request", "cpu_limit", "memory_request", "memory_limit", "status_label", "status_verdict", "status_expires_at"},
 		"selects": {"selector_uid", "pod_uid"},
-		"refs":    {"object_uid", "path", "to_group", "to_kind", "to_namespace", "to_name", "key", "optional", "to_uid", "to_listed"},
+		"refs":    {"object_uid", "path", "to_group", "to_kind", "to_namespace", "to_name", "key", "is_optional", "to_uid", "is_to_kind_listed"},
 		"deleted_objects": {"uid", "api_version", "api_group", "version", "kind", "namespace", "name",
-			"owner_uid", "node_name", "created_at", "seq", "deleted_at", "relisted", "confirmed_at", "resource_version", "body"},
-		"spec_changes": {"object_uid", "seq", "at", "relisted", "op", "api_group", "kind", "namespace",
-			"name", "resource_version", "changes", "truncated", "last_body"},
+			"owner_uid", "node_name", "created_at", "seq", "deleted_at", "is_relisted", "confirmed_at", "resource_version", "body"},
+		"spec_changes": {"object_uid", "seq", "at", "is_relisted", "op", "api_group", "kind", "namespace",
+			"name", "resource_version", "changes", "is_truncated", "last_body"},
 		"crash_loop_onsets": {"pod_uid", "name", "seq", "at", "resource_version"},
 		"related":           {"object_uid", "relation", "related_uid"},
 	} {
@@ -202,7 +202,7 @@ func TestTheViewsReadTheTables(t *testing.T) {
 	kinds := query(t, s, `SELECT count FROM kinds WHERE kind = 'Pod'`)
 	assert.Equal(t, [][]any{{int64(1)}}, kinds.Rows)
 
-	gone := query(t, s, `SELECT api_group, version, kind, name, owner_uid, created_at, deleted_at > 0, relisted,
+	gone := query(t, s, `SELECT api_group, version, kind, name, owner_uid, created_at, deleted_at > 0, is_relisted,
 		body ->> '$.data.LOG_LEVEL' FROM deleted_objects WHERE uid = 'cm'`)
 	assert.Equal(t, [][]any{{"", "v1", "ConfigMap", "api-config", nil, int64(1790499600000), int64(1), int64(0), "debug"}},
 		gone.Rows)
@@ -225,7 +225,7 @@ func TestTheObjectsViewNamesADeletedController(t *testing.T) {
 // deletedPodsLastStates and deletedPodsWarnings are the note's examples
 // (docs/notes/kubequery.md), as the model would send them.
 const (
-	deletedPodsLastStates = `SELECT d.namespace, d.name, d.deleted_at, d.relisted, h.name AS container, h.state, h.reason,
+	deletedPodsLastStates = `SELECT d.namespace, d.name, d.deleted_at, d.is_relisted, h.name AS container, h.state, h.reason,
        h.restart_count, h.last_reason
 FROM deleted_objects d
 JOIN container_status_history h ON h.pod_uid = d.uid
@@ -458,15 +458,15 @@ const requestsPerNode = `-- CPU requested per node against what it can allocate.
 -- sidecars started before it, then its overhead. A Pod that sets its own asks that.
 -- Filter on the phase, not status: a Pod in CrashLoopBackOff still holds its request.
 WITH c AS (
-  SELECT pod_uid, init, sidecar, coalesce(cpu_request, 0) AS cpu,
-         coalesce(sum(cpu_request) FILTER (WHERE sidecar = 1)
-                    OVER (PARTITION BY pod_uid, init ORDER BY position), 0) AS sidecars_before
+  SELECT pod_uid, is_init, is_sidecar, coalesce(cpu_request, 0) AS cpu,
+         coalesce(sum(cpu_request) FILTER (WHERE is_sidecar = 1)
+                    OVER (PARTITION BY pod_uid, is_init ORDER BY position), 0) AS sidecars_before
   FROM containers
 ),
 pod AS (
   SELECT pod_uid,
-         max(sum(cpu) FILTER (WHERE init = 0 OR sidecar = 1),
-             coalesce(max(cpu + sidecars_before) FILTER (WHERE init = 1 AND sidecar = 0), 0)) AS cpu
+         max(sum(cpu) FILTER (WHERE is_init = 0 OR is_sidecar = 1),
+             coalesce(max(cpu + sidecars_before) FILTER (WHERE is_init = 1 AND is_sidecar = 0), 0)) AS cpu
   FROM c
   GROUP BY pod_uid
 )
@@ -1308,7 +1308,7 @@ func TestTheRefsViewResolvesTargets(t *testing.T) {
 		require.NoError(t, s.ApplyChange(ctx, o.k, watch.Added, o.u))
 	}
 
-	res := query(t, s, `SELECT object_uid, path, to_namespace, to_uid, to_listed FROM refs ORDER BY object_uid, path`)
+	res := query(t, s, `SELECT object_uid, path, to_namespace, to_uid, is_to_kind_listed FROM refs ORDER BY object_uid, path`)
 	assert.Equal(t, [][]any{
 		{"hpa", "$.spec.scaleTargetRef", "prod", "w", int64(1)},
 		{"pod", "$.spec.volumes[0].configMap.name", "prod", "cm", int64(1)},
@@ -1332,7 +1332,7 @@ func TestTheRefsViewSaysWhenItCannotTell(t *testing.T) {
 			"serviceAccountName": "api",
 		}})))
 	listed := func() [][]any {
-		return query(t, s, `SELECT to_kind, to_listed FROM refs ORDER BY to_kind`).Rows
+		return query(t, s, `SELECT to_kind, is_to_kind_listed FROM refs ORDER BY to_kind`).Rows
 	}
 
 	// A catalog row and no list; and a kind the catalog does not hold.
@@ -1531,7 +1531,7 @@ func TestTheSpecChangesView(t *testing.T) {
 	applyAll(t, s, podKind, owned(podKind, "pod", "api-0", "rs"))
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Deleted, owned(podKind, "pod", "api-0", "rs")))
 
-	res := query(t, s, `SELECT object_uid, op, api_group, kind, namespace, name, changes IS NOT NULL, truncated,
+	res := query(t, s, `SELECT object_uid, op, api_group, kind, namespace, name, changes IS NOT NULL, is_truncated,
 		last_body ->> '$.data.level', seq = (SELECT seq FROM deleted_objects d WHERE d.uid = spec_changes.object_uid)
 		FROM spec_changes ORDER BY object_uid, op DESC`)
 	assert.Equal(t, [][]any{
@@ -1553,13 +1553,13 @@ func TestTheSpecChangesView(t *testing.T) {
 	other.SetName("other")
 	applyAll(t, s, configMapKind, other)
 	relist(t, s, configMapKind)
-	res = query(t, s, `SELECT op, relisted FROM spec_changes WHERE object_uid = 'other-cm'`)
+	res = query(t, s, `SELECT op, is_relisted FROM spec_changes WHERE object_uid = 'other-cm'`)
 	assert.Equal(t, [][]any{{"left-cache", int64(1)}}, res.Rows)
 
 	// The watch's delete then confirms the cluster deleted it, and the row stays relisted: the
 	// cache saw it gone after a gap, so its order against another change is unknown.
 	require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Deleted, other))
-	res = query(t, s, `SELECT op, relisted FROM spec_changes WHERE object_uid = 'other-cm'`)
+	res = query(t, s, `SELECT op, is_relisted FROM spec_changes WHERE object_uid = 'other-cm'`)
 	assert.Equal(t, [][]any{{"delete", int64(1)}}, res.Rows)
 }
 
@@ -1684,7 +1684,7 @@ func TestTheRelatedViewEndsAnOwnerCycle(t *testing.T) {
 	s := newTestStore(t)
 
 	_, err := db(t, s).ExecContext(context.Background(), `
-		INSERT INTO deleted_objects (uid, api_version, kind, namespace, name, owner_uid, created_at, seq, at, relisted)
+		INSERT INTO deleted_objects (uid, api_version, kind, namespace, name, owner_uid, created_at, seq, at, is_relisted)
 		VALUES ('a', 'apps/v1', 'ReplicaSet', 'shop', 'a', 'b', 0, 1, 0, 0),
 		       ('b', 'apps/v1', 'ReplicaSet', 'shop', 'b', 'a', 0, 2, 0, 0);
 		INSERT INTO owner_refs (child_uid, owner_uid, is_controller, owner_kind) VALUES ('a', 'b', 1, 'Pod'), ('b', 'a', 1, 'Pod')`)
@@ -1702,7 +1702,7 @@ func TestTheRelatedViewMatchesADeletedReferenceByName(t *testing.T) {
 	require.NoError(t, s.ApplyChange(ctx, configMapKind, watch.Deleted, settings("2", "info")))
 	// Another group's object of the same kind and name is not the one the Pod names.
 	_, err := db(t, s).ExecContext(ctx, `
-		INSERT INTO deleted_objects (uid, api_version, kind, namespace, name, created_at, seq, at, relisted)
+		INSERT INTO deleted_objects (uid, api_version, kind, namespace, name, created_at, seq, at, is_relisted)
 		VALUES ('other', 'example.com/v1', 'ConfigMap', 'shop', 'settings', 0, 99, 0, 0)`)
 	require.NoError(t, err)
 

@@ -414,7 +414,7 @@ func TestTheSectionListsTheBuiltViews(t *testing.T) {
 	assert.NotContains(t, section, "label_selector")
 	// A null to_uid is a missing target only where the kind is listed, and refs is not every
 	// reference: both are what keeps the model from calling a used Secret unused.
-	for _, rule := range []string{"`to_listed` is 1", "It is not every reference", "`optional` 1"} {
+	for _, rule := range []string{"`is_to_kind_listed` is 1", "It is not every reference", "`is_optional` 1"} {
 		assert.Contains(t, section, rule)
 	}
 	// The events view holds the events that left the cache too, and the model must not read one as

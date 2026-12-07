@@ -84,14 +84,14 @@ func podSignal(ctes, hits, columns string) string {
 	return `WITH RECURSIVE ` + ctes + `hits AS MATERIALIZED (` + hits + `)` + ownerWalk + `
 SELECT s.api_version, s.kind, s.namespace, s.name, h.pod_uid, ` + columns + `
 FROM hits h JOIN tops t ON t.pod_uid = h.pod_uid JOIN main.objects s ON s.uid = t.uid
-ORDER BY s.api_version, s.kind, s.namespace, s.name, h.pod_name, h.init DESC, h.position`
+ORDER BY s.api_version, s.kind, s.namespace, s.name, h.pod_name, h.is_init DESC, h.position`
 }
 
 // containerHits is the containers of failing Pods waiting for one of reasons,
 // read from main.containers and objects' columns alone: no body is decompressed
 // for them. The verdict's index confines the read to failing Pods.
 func containerHits(reasons string) string {
-	return `SELECT p.uid AS pod_uid, p.name AS pod_name, p.node_name, c.init, c.position, c.name AS container,
+	return `SELECT p.uid AS pod_uid, p.name AS pod_name, p.node_name, c.is_init, c.position, c.name AS container,
     c.image, c.restart_count, c.reason, c.last_reason, c.last_exit_code
   FROM main.objects p INDEXED BY objects_kind_verdict
   JOIN main.containers c ON c.pod_uid = p.uid
@@ -142,11 +142,11 @@ var (
   SELECT c.uid, c.name, c.node_name, body(o.raw_json) AS b
   FROM candidates c JOIN main.objects o ON o.uid = c.uid
 ),
-`, `SELECT uid AS pod_uid, name AS pod_name, node_name, 0 AS init, 0 AS position,
+`, `SELECT uid AS pod_uid, name AS pod_name, node_name, 0 AS is_init, 0 AS position,
     c.value ->> '$.reason' AS scheduled_reason, c.value ->> '$.message' AS scheduled_message,
-    (SELECT CASE k.init WHEN 1 THEN 'Init:' ELSE '' END || k.reason FROM main.containers k
+    (SELECT CASE k.is_init WHEN 1 THEN 'Init:' ELSE '' END || k.reason FROM main.containers k
       WHERE k.pod_uid = bodies.uid AND coalesce(k.reason, '') NOT IN ('', 'Completed')
-      ORDER BY k.init DESC, k.position LIMIT 1) AS container_reason
+      ORDER BY k.is_init DESC, k.position LIMIT 1) AS container_reason
   FROM bodies LEFT JOIN json_each(bodies.b, '$.status.conditions') c
     ON c.value ->> '$.type' = 'PodScheduled' AND c.value ->> '$.status' <> 'True'`,
 		`h.pod_name, h.node_name, coalesce(h.scheduled_reason, h.container_reason, 'Pending'), h.scheduled_message`)

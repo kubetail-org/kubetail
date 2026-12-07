@@ -35,8 +35,8 @@ type refRow struct {
 	ToName      string `json:"to_name"`
 	// Key is a key reference's key.
 	Key *string `json:"key"`
-	// Optional is 1 for a reference that sets optional: true, which a Pod starts without.
-	Optional int `json:"optional"`
+	// IsOptional is 1 for a reference that sets optional: true, which a Pod starts without.
+	IsOptional int `json:"is_optional"`
 }
 
 // refPath is one reference a kind can make.
@@ -231,7 +231,7 @@ func (p refPath) rows(u *unstructured.Unstructured) []refRow {
 			}
 		}
 		if set, _ := m["optional"].(bool); p.optional && set {
-			row.Optional = 1
+			row.IsOptional = 1
 		}
 		if !clusterScoped[[2]string{row.ToGroup, row.ToKind}] {
 			row.ToNamespace = u.GetNamespace()
