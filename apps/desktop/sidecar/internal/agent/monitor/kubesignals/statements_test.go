@@ -280,33 +280,15 @@ func TestAWorkloadUnderAControllerIsQuietWhileItsPodHoldsAPodSignal(t *testing.T
 // `Recovering · Starting`, failing, with no container waiting in
 // CrashLoopBackOff. An init container's retry keeps its Pod Pending, reading
 // `Init:Recovering · Starting`, then, proven, `Init:Recovering · Running`,
-// pending. Each is the crash loop's, whose windows carry its incident across the
-// retry: neither pod_pending, the failing signal nor its Deployment's
-// replicas_unavailable reports it.
+// pending. Each, after a back-off, is the crash loop's, whose windows carry its
+// incident across the retry: neither pod_pending, the failing signal nor its
+// Deployment's replicas_unavailable reports it.
 func TestARecoveringPodIsTheCrashLoops(t *testing.T) {
 	now := time.Now()
-	retrying := func(uid, name string, owner map[string]any) map[string]any {
-		p := pod(uid, name, owner, "Running", ctr{name: "app", image: "app:1", restarts: 7})
-		p["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)["readinessProbe"] = map[string]any{}
-		st := p["status"].(map[string]any)["containerStatuses"].([]any)[0].(map[string]any)
-		st["ready"] = false
-		st["state"] = map[string]any{"running": map[string]any{"startedAt": now.Add(-5 * time.Second).UTC().Format(time.RFC3339)}}
-		st["lastState"] = map[string]any{"terminated": map[string]any{"reason": "Error", "exitCode": int64(1),
-			"finishedAt": now.Add(-time.Minute).UTC().Format(time.RFC3339)}}
-		return p
-	}
-	initRetrying := func(uid, name string, owner map[string]any, startedAgo time.Duration) map[string]any {
-		return withInits(pod(uid, name, owner, "Pending", ctr{name: "app", image: "app:1", waiting: "PodInitializing"}),
-			map[string]any{"name": "migrate", "image": "init:1", "restartCount": int64(7), "ready": false,
-				"state": map[string]any{"running": map[string]any{"startedAt": now.Add(-startedAgo).UTC().Format(time.RFC3339)}},
-				"lastState": map[string]any{"terminated": map[string]any{"reason": "Error", "exitCode": int64(1),
-					"finishedAt": now.Add(-startedAgo - time.Minute).UTC().Format(time.RFC3339)}}})
-	}
 	f := newFake(t, append(webDeployment(3, 0),
-		retrying("uid-1", "web-a", underWeb()), retrying("uid-2", "solo", nil),
-		initRetrying("uid-3", "web-b", underWeb(), 5*time.Second), initRetrying("uid-4", "web-c", underWeb(), 2*time.Minute),
-		initRetrying("uid-5", "solo-init-starting", nil, 5*time.Second), initRetrying("uid-6", "solo-init-running", nil, 2*time.Minute),
-	)...)
+		retryingPod(now, "uid-1", "web-a", underWeb()), retryingPod(now, "uid-2", "solo", nil),
+		initRetryingPod(now, "uid-3", "web-b", underWeb(), 5*time.Second), initRetryingPod(now, "uid-4", "web-c", underWeb(), 2*time.Minute),
+		initRetryingPod(now, "uid-5", "solo-init-starting", nil, 5*time.Second), initRetryingPod(now, "uid-6", "solo-init-running", nil, 2*time.Minute))...)
 	rows := f.store.Query(t, `SELECT name, status_label, status_verdict FROM objects WHERE kind = 'Pod' ORDER BY name`)
 	require.Equal(t, [][]any{
 		{"solo", "Recovering · Starting", "failing"},
@@ -321,6 +303,127 @@ func TestARecoveringPodIsTheCrashLoops(t *testing.T) {
 
 	assert.Empty(t, r.Observations)
 	assert.Empty(t, readingAt(t, f, now.Add(pendingFor)).Observations, "nor the pending signal, however long it reads")
+}
+
+// A Pod whose container restarted once, at once as the kubelet restarts a first
+// crash, and is not ready is any Pod that is not ready: its Deployment reports
+// replicas_unavailable, and a Pod held Pending by its init container's retry
+// reports pod_pending, each for as long as its window. Neither is a crash loop.
+func TestAPodThatRestartedOnceIsNoCrashLoops(t *testing.T) {
+	now := time.Now()
+	f := newFake(t, append(webDeployment(1, 0),
+		atRestartCount(retryingPod(now, "uid-1", "web-a", underWeb()), 1),
+		atRestartCount(initRetryingPod(now, "uid-2", "solo-init", nil, 5*time.Second), 1))...)
+	require.Equal(t, [][]any{{"solo-init", "Init:Recovering · Starting"}, {"web-a", "Recovering · Starting"}},
+		f.store.Query(t, `SELECT name, status_label FROM objects WHERE kind = 'Pod' ORDER BY name`))
+
+	for _, at := range []time.Time{now, now.Add(5 * time.Minute)} {
+		r := readingAt(t, f, at)
+
+		assert.Equal(t, []string{webKey}, slices.Collect(maps.Keys(observed(r, SignalReplicasUnavailable))))
+		assert.Equal(t, []string{"/Pod/default/solo-init"}, slices.Collect(maps.Keys(observed(r, SignalPodPending))))
+		assert.Empty(t, observed(r, SignalCrashLoop))
+		assert.Empty(t, observed(r, SignalFailing))
+	}
+}
+
+// An established crash loop is one crash_loop across its retries, a regular and
+// an init container's: each reading reports crash_loop while the container waits
+// out its back-off, and nothing while it retries, from a cache's first sight of
+// the Pod mid-retry on. No other signal starts a window beside the crash loop's.
+func TestACrashLoopIsOneIncidentAcrossItsRetries(t *testing.T) {
+	now := time.Now()
+	signals := func(r monitor.Reading) []string {
+		var out []string
+		for _, o := range r.Observations {
+			out = append(out, o.Signal+" "+o.Subject.Key)
+		}
+		return out
+	}
+	for _, tt := range []struct {
+		name  string
+		retry func() map[string]any
+	}{
+		{"regular", func() map[string]any { return retryingPod(now, "uid-1", "web-a", underWeb()) }},
+		{"init", func() map[string]any { return initRetryingPod(now, "uid-1", "web-a", underWeb(), 5*time.Second) }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFake(t, append(webDeployment(1, 0), atRestartCount(tt.retry(), 3))...)
+			assert.Empty(t, signals(readingOf(t, f)), "first seen mid-retry")
+
+			for _, count := range []int64{4, 5} {
+				f.store.Apply(t, backedOff(atRestartCount(tt.retry(), count)))
+				assert.Equal(t, []string{SignalCrashLoop + " " + webKey}, signals(readingOf(t, f)), "waiting out a back-off")
+
+				f.store.Apply(t, atRestartCount(tt.retry(), count))
+				assert.Empty(t, signals(readingOf(t, f)), "retrying")
+			}
+		})
+	}
+}
+
+// retryingPod is a Pod whose container app runs a retry started five seconds
+// before now that its readiness probe has yet to pass.
+func retryingPod(now time.Time, uid, name string, owner map[string]any) map[string]any {
+	p := pod(uid, name, owner, "Running", ctr{name: "app", image: "app:1", restarts: 7})
+	p["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)["readinessProbe"] = map[string]any{}
+	st := p["status"].(map[string]any)["containerStatuses"].([]any)[0].(map[string]any)
+	st["ready"] = false
+	st["state"] = map[string]any{"running": map[string]any{"startedAt": now.Add(-5 * time.Second).UTC().Format(time.RFC3339)}}
+	st["lastState"] = lastRun(now.Add(-time.Minute))
+	return p
+}
+
+// lastRun is the lastState of a container whose last run lasted a minute and
+// ended at ended, in an error.
+func lastRun(ended time.Time) map[string]any {
+	return map[string]any{"terminated": map[string]any{"reason": "Error", "exitCode": int64(1),
+		"startedAt":  ended.Add(-time.Minute).UTC().Format(time.RFC3339),
+		"finishedAt": ended.UTC().Format(time.RFC3339)}}
+}
+
+// initRetryingPod is a Pending Pod whose init container migrate runs a retry
+// started startedAgo before now.
+func initRetryingPod(now time.Time, uid, name string, owner map[string]any, startedAgo time.Duration) map[string]any {
+	return withInits(pod(uid, name, owner, "Pending", ctr{name: "app", image: "app:1", waiting: "PodInitializing"}),
+		map[string]any{"name": "migrate", "image": "init:1", "restartCount": int64(7), "ready": false,
+			"state":     map[string]any{"running": map[string]any{"startedAt": now.Add(-startedAgo).UTC().Format(time.RFC3339)}},
+			"lastState": lastRun(now.Add(-startedAgo - time.Minute))})
+}
+
+// backedOff is p with each container running a retry waiting out a back-off
+// instead, a restart count earlier, as before the retry. p is changed.
+func backedOff(p map[string]any) map[string]any {
+	for _, st := range retriesOf(p) {
+		st["state"] = map[string]any{"waiting": map[string]any{"reason": "CrashLoopBackOff"}}
+		st["restartCount"] = st["restartCount"].(int64) - 1
+	}
+	return p
+}
+
+// atRestartCount is p with each container running a retry at restart count
+// restarts. p is changed.
+func atRestartCount(p map[string]any, restarts int64) map[string]any {
+	for _, st := range retriesOf(p) {
+		st["restartCount"] = restarts
+	}
+	return p
+}
+
+// retriesOf is the statuses of p's containers running a retry.
+func retriesOf(p map[string]any) []map[string]any {
+	var out []map[string]any
+	status := p["status"].(map[string]any)
+	for _, list := range []string{"containerStatuses", "initContainerStatuses"} {
+		statuses, _ := status[list].([]any)
+		for _, item := range statuses {
+			st := item.(map[string]any)
+			if _, retrying := st["lastState"]; retrying && st["state"].(map[string]any)["running"] != nil {
+				out = append(out, st)
+			}
+		}
+	}
+	return out
 }
 
 // The walk climbs to the last owner the cache holds: a Job whose CronJob is not

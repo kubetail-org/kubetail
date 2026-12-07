@@ -330,7 +330,7 @@ var statements = []sqlstmt.Statement{
 	stmtSelectStoredContainerStatuses: sqlstmt.OnWriter(`
 		SELECT name, is_init, position, COALESCE(status_label, ''), COALESCE(status_verdict, ''),
 		       COALESCE(restart_count, 0), COALESCE(container_id, ''), COALESCE(status_expires_at, 0),
-		       COALESCE(retry_first_seen_at, 0)
+		       COALESCE(retry_first_seen_at, 0), is_crash_loop_retry
 		FROM containers WHERE pod_uid = ?`),
 	// When the next status expires, NULL for none. The predicate is the partial index's, which
 	// SQLite uses only when the statement repeats it.
@@ -363,7 +363,8 @@ var statements = []sqlstmt.Statement{
 		  status_label = n.v ->> 'status_label',
 		  status_verdict = n.v ->> 'status_verdict',
 		  status_expires_at = n.v ->> 'status_expires_at',
-		  retry_first_seen_at = n.v ->> 'retry_first_seen_at'
+		  retry_first_seen_at = n.v ->> 'retry_first_seen_at',
+		  is_crash_loop_retry = n.v ->> 'is_crash_loop_retry'
 		FROM (WITH e(is_init, position, v) AS MATERIALIZED (
 		        SELECT value ->> 'is_init', value ->> 'position', value FROM json_each(?2))
 		      SELECT * FROM e) AS n
@@ -460,7 +461,7 @@ var statements = []sqlstmt.Statement{
 			pod_uid, is_init, position, name, is_sidecar, image, running_image, image_id, container_id,
 			is_ready, restart_count, state, reason, exit_code, last_reason, last_exit_code, last_container_id,
 			cpu_request, cpu_limit, memory_request, memory_limit, status_label, status_verdict,
-			status_expires_at, retry_first_seen_at
+			status_expires_at, retry_first_seen_at, is_crash_loop_retry
 		)
 		WITH c(v) AS MATERIALIZED (SELECT value FROM json_each(?2))
 		SELECT ?1, v ->> 'is_init', v ->> 'position', v ->> 'name', v ->> 'is_sidecar',
@@ -468,7 +469,7 @@ var statements = []sqlstmt.Statement{
 			v ->> 'restart_count', v ->> 'state', v ->> 'reason', v ->> 'exit_code', v ->> 'last_reason',
 			v ->> 'last_exit_code', v ->> 'last_container_id', v ->> 'cpu_request', v ->> 'cpu_limit',
 			v ->> 'memory_request', v ->> 'memory_limit', v ->> 'status_label', v ->> 'status_verdict',
-			v ->> 'status_expires_at', v ->> 'retry_first_seen_at'
+			v ->> 'status_expires_at', v ->> 'retry_first_seen_at', v ->> 'is_crash_loop_retry'
 		FROM c`),
 
 	stmtDeleteRefsOfObject:  sqlstmt.OnWriter(`DELETE FROM refs WHERE object_uid=?`),

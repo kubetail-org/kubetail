@@ -51,6 +51,9 @@ type podContainer struct {
 	statusExpiresAt int64
 	// retryFirstSeenAt is when the cache first saw its retry, by its clock, 0 for none.
 	retryFirstSeenAt int64
+	// isCrashLoopRetry is 1 for a container that reads as recovering on a crash loop's retry
+	// (retry.crashLoop).
+	isCrashLoopRetry int64
 }
 
 // readContainers reads each container of specs, a spec list, that has a status in statuses, its
@@ -152,6 +155,7 @@ func (p podReading) withStatuses(rows []containerRow) []containerRow {
 		out[i].StatusVerdict = nonEmpty(c.status.Verdict)
 		out[i].StatusExpiresAt = nonZero(c.statusExpiresAt)
 		out[i].RetryFirstSeenAt = nonZero(c.retryFirstSeenAt)
+		out[i].IsCrashLoopRetry = c.isCrashLoopRetry
 	}
 	return out
 }

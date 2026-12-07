@@ -59,6 +59,11 @@ func lastRun(ended string) string {
 	return `"lastState":{"terminated":{"reason":"Error","exitCode":1,"finishedAt":"` + at(ended) + `"}}`
 }
 
+// lastRunOf is a container's last run, which started at started and ended at ended.
+func lastRunOf(started, ended string) string {
+	return `"lastState":{"terminated":{"reason":"Error","exitCode":1,"startedAt":"` + at(started) + `","finishedAt":"` + at(ended) + `"}}`
+}
+
 // waitingOut is container name waiting out a back-off after a run that ended at ended.
 func waitingOut(name, ended string) string {
 	return `{"name":"` + name + `","ready":false,"state":{"waiting":{"reason":"CrashLoopBackOff"}},` + lastRun(ended) + `}`
@@ -75,6 +80,11 @@ func retrying(name, started, ended string, ready bool) string {
 	return fmt.Sprintf(`{"name":%q,"ready":%t,"state":{"running":{"startedAt":%q}},%s}`, name, ready, at(started), lastRun(ended))
 }
 
+// runningSince is the state of a container running since started.
+func runningSince(started string) string {
+	return `"state":{"running":{"startedAt":"` + at(started) + `"}}`
+}
+
 // statusRow is pod p's status_label, status_verdict, status_first_seen_at and
 // status_expires_at, nil for NULL.
 func statusRow(t *testing.T, s *Store) []any {
@@ -89,6 +99,12 @@ func statusRow(t *testing.T, s *Store) []any {
 func containerRows(t *testing.T, s *Store) [][]any {
 	t.Helper()
 	return rowsOf(t, s, `SELECT name, status_label, status_expires_at FROM containers WHERE pod_uid = 'p' ORDER BY is_init DESC, position`)
+}
+
+// crashLoopRetries is pod p's containers rows' is_crash_loop_retry, in key order.
+func crashLoopRetries(t *testing.T, s *Store) [][]any {
+	t.Helper()
+	return rowsOf(t, s, `SELECT is_crash_loop_retry FROM containers WHERE pod_uid = 'p' ORDER BY is_init DESC, position`)
 }
 
 // clockedStore is a test store whose file reads the clock now returns.
@@ -592,6 +608,41 @@ func TestAFirstRestartIsARetry(t *testing.T) {
 
 	writeAt(t, s, now, "10:05:00", running("2", `"restartCount":1,"state":{"running":{"startedAt":"`+at("10:05:00")+`"}},`+lastRun("10:04:59")))
 	assert.Equal(t, []any{recoveringStarting, verdictFailing, msAt(t, "10:05:00"), msAt(t, "10:06:00")}, statusRow(t, s))
+}
+
+// A retry is a crash loop's when the run before it was a restart that lasted less than
+// crashLoopRun. The body alone says so, with no row before it, and the row says so for as long
+// as the retry reads as recovering.
+func TestARetryAfterAShortRestartedRunIsACrashLoops(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name     string
+		restarts int
+		lastRun  string
+		want     int64
+	}{
+		{"a restart that ran a minute", 2, lastRunOf("10:04:00", "10:04:59"), 1},
+		{"a first run", 1, lastRunOf("10:04:00", "10:04:59"), 0},
+		{"a restart that ran ten minutes", 2, lastRunOf("09:54:59", "10:04:59"), 0},
+		{"a restart with no start time", 2, lastRun("10:04:59"), 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s, f, now := clockedStore(t)
+			writeAt(t, s, now, "10:05:00", webPod(t, "1", true, api(false),
+				fmt.Sprintf(`{"name":"api","ready":true,"restartCount":%d,%s,%s}`, tt.restarts, runningSince("10:05:00"), tt.lastRun)))
+			require.Equal(t, [][]any{{"api", recoveringStarting, msAt(t, "10:06:00")}}, containerRows(t, s))
+			assert.Equal(t, [][]any{{tt.want}}, crashLoopRetries(t, s))
+
+			rereadAt(t, f, now, "10:06:00")
+			require.Equal(t, [][]any{{"api", recoveringRunning, msAt(t, "10:16:00")}}, containerRows(t, s))
+			assert.Equal(t, [][]any{{tt.want}}, crashLoopRetries(t, s), "a reread keeps it")
+
+			rereadAt(t, f, now, "10:16:00")
+			require.Equal(t, [][]any{{"api", "Running", nil}}, containerRows(t, s))
+			assert.Equal(t, [][]any{{int64(0)}}, crashLoopRetries(t, s), "a settled container is on no retry")
+		})
+	}
 }
 
 // A reread gives the status an ordinary write of the same body gives at the same time.

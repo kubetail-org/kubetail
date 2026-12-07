@@ -216,35 +216,38 @@ CREATE INDEX labels_key_value ON labels(key, value);
 -- retry_first_seen_at is when the cache first saw the run's retry, by its clock, kept for the
 -- run: the retry counts from the kubelet's start unless that clock puts it later, so its
 -- deadlines never move. NULL for a container whose retry is settled or not on one.
+-- is_crash_loop_retry says the container reads as recovering on a crash loop's retry: the run
+-- before it was itself a restart and lasted less than ten minutes.
 --
 -- A rowid table, as objects is: a row is about 250 bytes, past the size WITHOUT ROWID
 -- suits, and a column added later only widens it.
 CREATE TABLE containers (
-    pod_uid           TEXT NOT NULL,
-    is_init           INTEGER NOT NULL CHECK (is_init IN (0, 1)),
-    position          INTEGER NOT NULL,
-    name              TEXT NOT NULL,
-    is_sidecar        INTEGER NOT NULL CHECK (is_sidecar IN (0, 1)),
-    image             TEXT,
-    running_image     TEXT,
-    image_id          TEXT,
-    container_id      TEXT,
-    is_ready          INTEGER CHECK (is_ready IN (0, 1)),
-    restart_count     INTEGER,
-    state             TEXT,
-    reason            TEXT,
-    exit_code         INTEGER,
-    last_reason       TEXT,
-    last_exit_code    INTEGER,
-    last_container_id TEXT,
-    cpu_request       REAL,
-    cpu_limit         REAL,
-    memory_request    REAL,
-    memory_limit      REAL,
-    status_label      TEXT,
-    status_verdict    TEXT,
-    status_expires_at INTEGER,
-    retry_first_seen_at  INTEGER,
+    pod_uid             TEXT NOT NULL,
+    is_init             INTEGER NOT NULL CHECK (is_init IN (0, 1)),
+    position            INTEGER NOT NULL,
+    name                TEXT NOT NULL,
+    is_sidecar          INTEGER NOT NULL CHECK (is_sidecar IN (0, 1)),
+    image               TEXT,
+    running_image       TEXT,
+    image_id            TEXT,
+    container_id        TEXT,
+    is_ready            INTEGER CHECK (is_ready IN (0, 1)),
+    restart_count       INTEGER,
+    state               TEXT,
+    reason              TEXT,
+    exit_code           INTEGER,
+    last_reason         TEXT,
+    last_exit_code      INTEGER,
+    last_container_id   TEXT,
+    cpu_request         REAL,
+    cpu_limit           REAL,
+    memory_request      REAL,
+    memory_limit        REAL,
+    status_label        TEXT,
+    status_verdict      TEXT,
+    status_expires_at   INTEGER,
+    retry_first_seen_at INTEGER,
+    is_crash_loop_retry INTEGER NOT NULL CHECK (is_crash_loop_retry IN (0, 1)),
     PRIMARY KEY (pod_uid, is_init, position)
 ) STRICT;
 
