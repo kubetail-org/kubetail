@@ -250,6 +250,22 @@ func TestAWorkloadWhosePodHoldsAPodSignalIsQuiet(t *testing.T) {
 	assert.Contains(t, observed(r, SignalPodPending), webKey)
 }
 
+// A workload a custom resource controls is not the top of its Pod's owner walk,
+// and is still quiet while the Pod holds a Pod signal, which names the resource.
+func TestAWorkloadUnderAControllerIsQuietWhileItsPodHoldsAPodSignal(t *testing.T) {
+	objects := webDeployment(3, 2)
+	objects[0]["metadata"] = meta("dep-web", "web", controller("example.io/v1", "App", "shop", "app-1"))
+	objects = append(objects,
+		map[string]any{"apiVersion": "example.io/v1", "kind": "App", "metadata": meta("app-1", "shop", nil)},
+		pod("uid-1", "web-a", underWeb(), "Running", crashing("app")))
+
+	r := readingOf(t, newFake(t, objects...))
+
+	assert.Equal(t, []string{"example.io/App/default/shop"}, slices.Collect(maps.Keys(observed(r, SignalCrashLoop))))
+	assert.Empty(t, observed(r, SignalReplicasUnavailable))
+	assert.Empty(t, observed(r, SignalFailing))
+}
+
 // A Pod running a crash loop's retry its probe has yet to pass reads
 // `Recovering · Starting`, failing, with no container waiting in
 // CrashLoopBackOff. An init container's retry keeps its Pod Pending, reading

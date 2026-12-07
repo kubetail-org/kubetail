@@ -161,13 +161,15 @@ FROM nodes LEFT JOIN json_each(nodes.b, '$.status.conditions') c ON c.value ->> 
 ORDER BY name`
 	// stmtWorkloads answers each Deployment, StatefulSet and DaemonSet short of
 	// ready replicas none of whose Pods, its hits, holds a Pod signal: kind,
-	// namespace, name, ready, desired, updated, and whether it is rolling.
+	// namespace, name, ready, desired, updated, and whether it is rolling. A
+	// workload anywhere in a held Pod's chain is left out, not its top alone,
+	// since a custom resource may control the workload.
 	stmtWorkloads = `WITH RECURSIVE ` + candidatesCTE + `hits AS MATERIALIZED (` + heldPods + `)` + ownerWalk + `,
 short AS MATERIALIZED (
   SELECT o.uid, o.kind, o.namespace, o.name, o.generation, o.ready_count, o.total_count, body(o.raw_json) AS b
   FROM main.objects o INDEXED BY objects_kind_ready
   WHERE ` + shortWorkloads + `
-    AND o.uid NOT IN (SELECT uid FROM tops)
+    AND o.uid NOT IN (SELECT uid FROM chain)
 )
 SELECT kind, namespace, name, ready_count, total_count,
   CASE kind WHEN 'DaemonSet' THEN b ->> '$.status.updatedNumberScheduled' ELSE b ->> '$.status.updatedReplicas' END,
