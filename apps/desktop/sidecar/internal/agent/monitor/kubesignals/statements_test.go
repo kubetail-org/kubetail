@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/monitor"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
 )
 
 const webKey = "apps/Deployment/default/web"
@@ -94,6 +95,16 @@ func TestAnImagePullNamesItsReason(t *testing.T) {
 	assert.Equal(t, map[string]string{"pod": "solo", "container": "app", "node": "node-1", "image": "app:9", "reason": "ErrImagePull", "pods": "1"},
 		got["/Pod/default/solo"].Detail)
 	assert.Empty(t, observed(readingOf(t, f), SignalPodPending), "a pod held by another pod signal is not pending")
+}
+
+// A container statement searches the verdict's index by it, so it visits only
+// the failing Pods, not every Pod of the cache.
+func TestTheContainerStatementsReadOnlyFailingPods(t *testing.T) {
+	f := newFake(t)
+	for _, st := range []string{stmtCrashLoop, stmtImagePull} {
+		plan := strings.Join(f.store.Plan(t, st), "\n")
+		assert.Contains(t, plan, "USING INDEX objects_kind_verdict (api_version=? AND kind=? AND status_verdict=?)")
+	}
 }
 
 // The container signals read no body for their detail.
@@ -249,10 +260,28 @@ func TestAWorkloadWhosePodHoldsAPodSignalIsQuiet(t *testing.T) {
 	assert.Contains(t, observed(r, SignalPodPending), webKey)
 }
 
+// A workload a custom resource controls is not the top of its Pod's owner walk,
+// and is still quiet while the Pod holds a Pod signal, which names the resource.
+func TestAWorkloadUnderAControllerIsQuietWhileItsPodHoldsAPodSignal(t *testing.T) {
+	objects := webDeployment(3, 2)
+	objects[0]["metadata"] = meta("dep-web", "web", controller("example.io/v1", "App", "shop", "app-1"))
+	objects = append(objects,
+		map[string]any{"apiVersion": "example.io/v1", "kind": "App", "metadata": meta("app-1", "shop", nil)},
+		pod("uid-1", "web-a", underWeb(), "Running", crashing("app")))
+
+	r := readingOf(t, newFake(t, objects...))
+
+	assert.Equal(t, []string{"example.io/App/default/shop"}, slices.Collect(maps.Keys(observed(r, SignalCrashLoop))))
+	assert.Empty(t, observed(r, SignalReplicasUnavailable))
+	assert.Empty(t, observed(r, SignalFailing))
+}
+
 // A Pod running a crash loop's retry its probe has yet to pass reads
 // `Recovering · Starting`, failing, with no container waiting in
-// CrashLoopBackOff. It is the crash loop's, whose windows carry its incident
-// across the retry: neither the failing signal nor its Deployment's
+// CrashLoopBackOff. An init container's retry keeps its Pod Pending, reading
+// `Init:Recovering · Starting`, then, proven, `Init:Recovering · Running`,
+// pending. Each is the crash loop's, whose windows carry its incident across the
+// retry: neither pod_pending, the failing signal nor its Deployment's
 // replicas_unavailable reports it.
 func TestARecoveringPodIsTheCrashLoops(t *testing.T) {
 	now := time.Now()
@@ -266,9 +295,27 @@ func TestARecoveringPodIsTheCrashLoops(t *testing.T) {
 			"finishedAt": now.Add(-time.Minute).UTC().Format(time.RFC3339)}}
 		return p
 	}
-	f := newFake(t, append(webDeployment(3, 2), retrying("uid-1", "web-a", underWeb()), retrying("uid-2", "solo", nil))...)
-	rows := f.store.Query(t, `SELECT status_label, status_verdict FROM objects WHERE kind = 'Pod' ORDER BY name`)
-	require.Equal(t, [][]any{{"Recovering · Starting", "failing"}, {"Recovering · Starting", "failing"}}, rows)
+	initRetrying := func(uid, name string, owner map[string]any, startedAgo time.Duration) map[string]any {
+		return withInits(pod(uid, name, owner, "Pending", ctr{name: "app", image: "app:1", waiting: "PodInitializing"}),
+			map[string]any{"name": "migrate", "image": "init:1", "restartCount": int64(7), "ready": false,
+				"state": map[string]any{"running": map[string]any{"startedAt": now.Add(-startedAgo).UTC().Format(time.RFC3339)}},
+				"lastState": map[string]any{"terminated": map[string]any{"reason": "Error", "exitCode": int64(1),
+					"finishedAt": now.Add(-startedAgo - time.Minute).UTC().Format(time.RFC3339)}}})
+	}
+	f := newFake(t, append(webDeployment(3, 0),
+		retrying("uid-1", "web-a", underWeb()), retrying("uid-2", "solo", nil),
+		initRetrying("uid-3", "web-b", underWeb(), 5*time.Second), initRetrying("uid-4", "web-c", underWeb(), 2*time.Minute),
+		initRetrying("uid-5", "solo-init-starting", nil, 5*time.Second), initRetrying("uid-6", "solo-init-running", nil, 2*time.Minute),
+	)...)
+	rows := f.store.Query(t, `SELECT name, status_label, status_verdict FROM objects WHERE kind = 'Pod' ORDER BY name`)
+	require.Equal(t, [][]any{
+		{"solo", "Recovering · Starting", "failing"},
+		{"solo-init-running", "Init:Recovering · Running", "pending"},
+		{"solo-init-starting", "Init:Recovering · Starting", "failing"},
+		{"web-a", "Recovering · Starting", "failing"},
+		{"web-b", "Init:Recovering · Starting", "failing"},
+		{"web-c", "Init:Recovering · Running", "pending"},
+	}, rows)
 
 	r := readingOf(t, f)
 
@@ -327,7 +374,7 @@ func TestEachKindReadSearchesItsIndex(t *testing.T) {
 	for _, st := range statements {
 		var args []any
 		if st.bind != nil {
-			args, _, _ = st.bind(watching(), time.Now())
+			args, _, _ = st.bind(watching(), time.Now(), nil)
 		}
 		plan := strings.Join(f.store.Plan(t, strings.ReplaceAll(st.sql, "body(", "("), args...), "\n")
 		for _, index := range indexesNamed(st.sql) {
@@ -393,8 +440,8 @@ var verdictsOf = map[string][]string{
 
 // Every object a signal reports holds one of its verdicts. Beside an object each
 // signal reports are objects its own predicate matches under another verdict: a
-// crash-looping and an image-pulling Pod being deleted, and a paused Deployment
-// short of replicas and one rolling. A Pending Pod whose init container failed is
+// crash-looping, an image-pulling and a Pending Pod being deleted, and a paused
+// Deployment short of replicas and one rolling. A Pending Pod whose init container failed is
 // judged failing, and still reports as pending. A Lost claim is failing.
 func TestASignalReportsAnObjectOnlyUnderItsVerdicts(t *testing.T) {
 	rolling := map[string]any{"apiVersion": "apps/v1", "kind": "StatefulSet", "metadata": meta("sts-db", "db", nil),
@@ -412,6 +459,7 @@ func TestASignalReportsAnObjectOnlyUnderItsVerdicts(t *testing.T) {
 		node("worker-1", "False", "KubeletNotReady", ""),
 		deleting(pod("uid-5", "crashes-deleted", nil, "Running", crashing("app"))),
 		deleting(pod("uid-6", "pulls-deleted", nil, "Pending", ctr{name: "app", image: "app:9", waiting: "ImagePullBackOff"})),
+		deleting(pod("uid-8", "creating-deleted", nil, "Pending", ctr{name: "app", image: "app:1", waiting: "ContainerCreating"})),
 		initFailed,
 		paused(webDeployment(3, 2)[0], "dep-paused", "paused"),
 		pausedRolling,
@@ -454,6 +502,44 @@ func TestACrashLoopingPodBeingDeletedHoldsNoCrashLoop(t *testing.T) {
 
 	assert.Empty(t, observed(r, SignalCrashLoop))
 	assert.Contains(t, observed(r, SignalReplicasUnavailable), webKey)
+}
+
+// A Pending Pod being deleted is ending, and holds no pod_pending.
+func TestAPendingPodBeingDeletedIsNotPending(t *testing.T) {
+	f := newFake(t, deleting(pod("uid-1", "solo", nil, "Pending", ctr{name: "app", image: "app:1", waiting: "ContainerCreating"})))
+	require.Equal(t, [][]any{{"Terminating", "pending"}}, f.store.Query(t, `SELECT status_label, status_verdict FROM objects`))
+
+	assert.Empty(t, readingOf(t, f).Observations)
+}
+
+// A container in CrashLoopBackOff or ImagePullBackOff is its Pod's status
+// whichever container comes before it, so its signal reports the Pod: behind a
+// Completed container, behind one that runs, and in a Pending Pod behind one
+// still being created, which pod_pending leaves to the container signal.
+func TestAContainerSignalReportsAPodWhateverContainerComesFirst(t *testing.T) {
+	setup := ctr{name: "setup", image: "setup:1", completed: true}
+	cases := []struct {
+		name, phase, label, signal, container string
+		containers                            []ctr
+	}{
+		{"behind-completed", "Running", "CrashLoopBackOff", SignalCrashLoop, "app", []ctr{setup, crashing("app")}},
+		{"behind-running", "Running", "CrashLoopBackOff", SignalCrashLoop, "app", []ctr{setup, running("web"), crashing("app")}},
+		{"behind-creating", "Pending", "ImagePullBackOff", SignalImagePull, "b",
+			[]ctr{{name: "a", image: "a:1", waiting: "ContainerCreating"}, {name: "b", image: "b:1", waiting: "ImagePullBackOff"}}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFake(t, pod("uid-1", "solo", nil, c.phase, c.containers...))
+			require.Equal(t, [][]any{{c.label, "failing"}}, f.store.Query(t, `SELECT status_label, status_verdict FROM objects`))
+
+			r := readingOf(t, f)
+
+			require.Len(t, r.Observations, 1)
+			assert.Equal(t, c.signal, r.Observations[0].Signal)
+			assert.Equal(t, "/Pod/default/solo", r.Observations[0].Subject.Key)
+			assert.Equal(t, c.container, r.Observations[0].Detail["container"])
+		})
+	}
 }
 
 // checkedVerdict is the stored verdict of the object o's signal checks: the Pod its
@@ -678,4 +764,46 @@ func TestALongFailingLabelIsCutToFit(t *testing.T) {
 	reason := got["/Pod/default/once"].Detail["reason"]
 	assert.LessOrEqual(t, jsonLen(reason), maxDetailJSON)
 	assert.True(t, strings.HasPrefix(strings.Repeat("é", 10_000), reason))
+}
+
+// The failing signal defers only to the signals this reading judges. With
+// DaemonSets paused the workload signals are unknown, so a Deployment short of
+// replicas whose ReplicaFailure holds is the failing signal's; with every kind
+// watching it is replicas_unavailable's alone.
+func TestAShortWorkloadIsFailingWhileTheWorkloadSignalsAreUnknown(t *testing.T) {
+	web := webDeployment(2, 1)
+	web[0]["status"].(map[string]any)["conditions"] = []any{map[string]any{
+		"type": "ReplicaFailure", "status": "True", "reason": "FailedCreate", "message": "exceeded quota",
+	}}
+	f := newFake(t, web...)
+
+	all := readingOf(t, f)
+	f.health.WatchingKindRefs = slices.DeleteFunc(f.health.WatchingKindRefs, func(k cluster.KindRef) bool { return k == kindDaemonSet })
+	f.health.PausedKindRefs = []cluster.KindRef{kindDaemonSet}
+	paused := readingOf(t, f)
+
+	assert.Equal(t, []string{webKey}, slices.Collect(maps.Keys(observed(all, SignalReplicasUnavailable))))
+	assert.Len(t, all.Observations, 1, "no other signal reports it")
+	assert.Equal(t, unknownOf(monitor.CodeDisabled, workloadSignals...), paused.Unknown)
+	got := observed(paused, SignalFailing)
+	require.Equal(t, []string{webKey}, slices.Collect(maps.Keys(got)))
+	assert.Equal(t, "Deployment", got[webKey].Detail["kind"])
+}
+
+// With Jobs forbidden the cache holds no Job, yet a Failed Pod whose controller
+// reference names one is a try of the Job's, and quiet. A standalone Failed Pod
+// in the same reading is still failing, and so is one a Job of another group
+// controls, which is no try of a batch/v1 Job's.
+func TestAFailedPodOfAJobTheCacheLacksIsQuiet(t *testing.T) {
+	f := newFake(t,
+		failedPod("uid-try", "migrate-a", controller("batch/v1", "Job", "migrate", "job-1"), "Error"),
+		failedPod("uid-once", "once", nil, "Error"),
+		failedPod("uid-crd", "workflow-a", controller("example.io/v1", "Job", "workflow", "crd-1"), "Error"),
+	)
+	f.health.WatchingKindRefs = slices.DeleteFunc(f.health.WatchingKindRefs, func(k cluster.KindRef) bool { return k == kindJob })
+	f.health.UnhealthyKindRefs = []cluster.UnhealthyKindRef{{KindRef: kindJob, Reason: "SyncFailed", Failure: "Forbidden"}}
+
+	got := observed(readingOf(t, f), SignalFailing)
+
+	assert.ElementsMatch(t, []string{"/Pod/default/once", "/Pod/default/workflow-a"}, slices.Collect(maps.Keys(got)))
 }

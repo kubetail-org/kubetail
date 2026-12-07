@@ -525,6 +525,25 @@ func TestSettingsReadTheSandboxsGroups(t *testing.T) {
 	assert.Equal(t, sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{{Name: "nvm", Folders: []string{inside}, Read: []string{}}}, Shell: []string{"/opt/zsh"}}, got)
 }
 
+// Settings runs Refresh PATH with Kubetail's directories shut.
+func TestSettingsShutKubetailsDirectoriesToTheRefresh(t *testing.T) {
+	t.Parallel()
+
+	store, err := settings.Open(appdbtest.Open(t))
+	require.NoError(t, err)
+	sb := &refusingSandbox{}
+	kubetailDirs := []string{t.TempDir(), t.TempDir(), t.TempDir()}
+	withoutLookup := func(sb sandboxer, kubetailDirs []string, tmpDir string) func(context.Context) ([]string, error) {
+		return shellPathResolverWith(sb, kubetailDirs, tmpDir, resolveWithoutLookup)
+	}
+	svc := newSettingsServiceWith(store, sb, nil, sandbox.State{Available: true}, bash.Paths{DeniedDirs: kubetailDirs, TmpDir: filepath.Join(kubetailDirs[1], "tmp")}, "", withoutLookup)
+
+	require.ErrorContains(t, svc.RefreshPath(t.Context()), "sandbox refused")
+
+	require.Len(t, sb.runs, 1)
+	assert.Equal(t, kubetailDirs, sb.runs[0].Policy.Always.Kubetail)
+}
+
 // A context that ends during startup stops New before the login shell runs,
 // so a probe a quit cut short never stands for no sandbox.
 func TestNewStopsWhenItsContextEnds(t *testing.T) {

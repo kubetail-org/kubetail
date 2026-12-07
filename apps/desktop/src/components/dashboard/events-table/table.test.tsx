@@ -122,7 +122,9 @@ describe('EventsTable', () => {
         '',
       ]);
       expect(within(cells[1]).getByText('my-pod')).toHaveClass('font-mono', 'text-primary');
-      expect(within(cells[2]).getByText('Warning').closest('[data-tone]')).toHaveAttribute('data-tone', 'pending');
+      const pill = within(cells[2]).getByText('Warning').closest('[data-tone]');
+      expect(pill).toHaveAttribute('data-tone', 'attention');
+      expect(pill?.querySelector('[aria-hidden]')).toHaveClass('bg-amber-500');
       expect(
         within(cells[4])
           .getByText(/Back-off/)

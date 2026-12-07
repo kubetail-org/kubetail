@@ -21,11 +21,12 @@ package kubesignals
 //
 // A signal reports an object only under the status verdict the cache's status
 // reader gave it: failing for a crash loop, an image pull and a Node, pending or
-// failing for a Pending Pod and for a workload. The verdict gates; the
-// signal's own predicate names the failure. The failing signal reports the rest
-// of the failing objects of the kinds it covers, skipping every one whose owner
-// chain reaches what another signal reports. A Pod running a crash loop's retry
-// is the crash loop's, whose windows carry its incident across the retry.
+// failing for a Pending Pod neither being deleted nor recovering and for a
+// workload. The verdict gates; the signal's own predicate names the failure. The
+// failing signal reports the rest of the failing objects of the kinds it covers,
+// skipping every one whose owner chain reaches what another signal of the same
+// reading reports. A Pod running a crash loop's retry is the crash loop's, whose
+// windows carry its incident across the retry.
 
 // The bounds of one statement's answer. An answer cut at either reports More, and
 // its signals read truncated.
@@ -41,12 +42,15 @@ const (
 	heldReasons      = crashLoopReasons + `, ` + imagePullReasons
 )
 
-// pendingCandidates is the Pending Pods judged pending or failing none of whose
-// containers waits for a container signal.
+// pendingCandidates is the Pending Pods judged pending or failing, neither being
+// deleted nor of recoveringPods, none of whose containers waits for a container
+// signal. A Pod being deleted is ending: the status reader labels it Terminating
+// and judges it pending, which the verdict alone would let through.
 const pendingCandidates = `SELECT p.uid, p.name, p.node_name
   FROM main.objects p INDEXED BY objects_kind_phase
   WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.phase = 'Pending'
-    AND p.status_verdict IN ('pending', 'failing')
+    AND p.status_verdict IN ('pending', 'failing') AND p.status_label IS NOT 'Terminating'
+    AND p.uid NOT IN (` + recoveringPods + `)
     AND NOT EXISTS (SELECT 1 FROM main.containers c
       WHERE c.pod_uid = p.uid AND c.state = 'waiting' AND c.reason IN (` + heldReasons + `))`
 
@@ -85,11 +89,11 @@ ORDER BY s.api_version, s.kind, s.namespace, s.name, h.pod_name, h.init DESC, h.
 
 // containerHits is the containers of failing Pods waiting for one of reasons,
 // read from main.containers and objects' columns alone: no body is decompressed
-// for them.
+// for them. The verdict's index confines the read to failing Pods.
 func containerHits(reasons string) string {
 	return `SELECT p.uid AS pod_uid, p.name AS pod_name, p.node_name, c.init, c.position, c.name AS container,
     c.image, c.restarts, c.reason, c.last_reason, c.last_exit_code
-  FROM main.objects p INDEXED BY objects_kind_ns_name
+  FROM main.objects p INDEXED BY objects_kind_verdict
   JOIN main.containers c ON c.pod_uid = p.uid
   WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.status_verdict = 'failing'
     AND c.state = 'waiting' AND c.reason IN (` + reasons + `)`
@@ -103,12 +107,14 @@ const shortWorkloads = `o.api_version = 'apps/v1' AND o.kind IN ('Deployment', '
 // notReadyNodes is the Nodes node_not_ready reports, of objects o.
 const notReadyNodes = `o.api_version = 'v1' AND o.kind = 'Node' AND o.ready_count = 0 AND o.status_verdict = 'failing'`
 
-// recoveringPods is the failing Pods running a retry not yet proven, between
-// two of a crash loop's back-offs: the cache's status reader labels them
-// `Recovering · Starting`, an init container's behind `Init:`.
+// recoveringPods is the Pods running a crash loop's retry, between two of its
+// back-offs, which are the crash loop's: one reading `Recovering · Starting`,
+// and an init container's behind `Init:`, whose Pod stays Pending through
+// `Init:Recovering · Running` too. A regular container's `Recovering · Running`
+// is proven, so its Pod is ready.
 const recoveringPods = `SELECT p.uid FROM main.objects p INDEXED BY objects_kind_verdict
-  WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.status_verdict = 'failing'
-    AND p.status_label IN ('Recovering · Starting', 'Init:Recovering · Starting')`
+  WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.status_verdict IN ('failing', 'pending')
+    AND p.status_label IN ('Recovering · Starting', 'Init:Recovering · Starting', 'Init:Recovering · Running')`
 
 var (
 	// heldPods is the Pods a Pod signal reports, after candidatesCTE: a failing Pod
@@ -155,13 +161,15 @@ FROM nodes LEFT JOIN json_each(nodes.b, '$.status.conditions') c ON c.value ->> 
 ORDER BY name`
 	// stmtWorkloads answers each Deployment, StatefulSet and DaemonSet short of
 	// ready replicas none of whose Pods, its hits, holds a Pod signal: kind,
-	// namespace, name, ready, desired, updated, and whether it is rolling.
+	// namespace, name, ready, desired, updated, and whether it is rolling. A
+	// workload anywhere in a held Pod's chain is left out, not its top alone,
+	// since a custom resource may control the workload.
 	stmtWorkloads = `WITH RECURSIVE ` + candidatesCTE + `hits AS MATERIALIZED (` + heldPods + `)` + ownerWalk + `,
 short AS MATERIALIZED (
   SELECT o.uid, o.kind, o.namespace, o.name, o.generation, o.ready_count, o.total_count, body(o.raw_json) AS b
   FROM main.objects o INDEXED BY objects_kind_ready
   WHERE ` + shortWorkloads + `
-    AND o.uid NOT IN (SELECT uid FROM tops)
+    AND o.uid NOT IN (SELECT uid FROM chain)
 )
 SELECT kind, namespace, name, ready_count, total_count,
   CASE kind WHEN 'DaemonSet' THEN b ->> '$.status.updatedNumberScheduled' ELSE b ->> '$.status.updatedReplicas' END,
@@ -179,13 +187,27 @@ ORDER BY kind, namespace, name`
 	// label: each failing object of a kind ?1 lists, a JSON array of [apiVersion,
 	// kind] pairs, ordered so a subject's first row is its object nearest the
 	// subject. A finished failure, a Failed Pod or Job, counts only while the
-	// cache first saw it failing at or after ?2, in the cache's milliseconds. A
-	// Failed Pod a Job controls is a try of the Job's, which reports its own
-	// failure. An
-	// object is skipped when its chain, itself included, reaches what another
-	// signal reports: a Pod a Pod signal reports and its subject, a short
-	// workload, a Node not ready.
-	stmtFailing = `WITH RECURSIVE ` + candidatesCTE + `held AS MATERIALIZED (` + heldPods + `),
+	// cache first saw it failing at or after ?2, in the cache's milliseconds.
+	//
+	// A Failed Pod a batch/v1 Job controls is a try of the Job's, which reports
+	// its own failure. The Pod's reference tells it, so the cache need not hold
+	// the Job. owner_refs keeps no group, so the body is read, only for a Pod
+	// whose controller is of kind Job.
+	//
+	// An object is skipped when its chain, itself included, reaches what another
+	// signal of this reading reports: a Pod a Pod signal reports and its subject,
+	// a short workload, a Node not ready. ?3 to ?7 say whether crash_loop,
+	// image_pull, pod_pending, the workload signals and node_not_ready are judged;
+	// what one left unknown reports nothing, so it skips nothing.
+	stmtFailing = `WITH RECURSIVE ` + candidatesCTE + `held AS MATERIALIZED (
+  SELECT pod_uid FROM (` + containerHits(crashLoopReasons) + `) WHERE ?3
+  UNION
+  SELECT pod_uid FROM (` + containerHits(imagePullReasons) + `) WHERE ?4
+  UNION
+  SELECT uid FROM candidates WHERE ?5
+  UNION
+  ` + recoveringPods + ` AND ?3
+),
 covered(api_version, kind) AS (SELECT value ->> 0, value ->> 1 FROM json_each(?1)),
 failing AS MATERIALIZED (
   SELECT o.uid, o.kind, o.namespace, o.name, o.status_label
@@ -195,16 +217,20 @@ failing AS MATERIALIZED (
     AND (o.api_version = 'v1' AND o.kind = 'Pod' AND o.phase = 'Failed'
       OR o.api_version = 'batch/v1' AND o.kind = 'Job' AND o.status_label = 'Failed'))
     AND NOT (o.api_version = 'v1' AND o.kind = 'Pod' AND o.phase = 'Failed' AND EXISTS (
-      SELECT 1 FROM main.owner_refs r JOIN main.objects j ON j.uid = r.owner_uid
-      WHERE r.child_uid = o.uid AND r.is_controller = 1 AND j.api_version = 'batch/v1' AND j.kind = 'Job'))
+      SELECT 1 FROM main.owner_refs r
+      WHERE r.child_uid = o.uid AND r.is_controller = 1 AND r.owner_kind = 'Job'
+    ) AND EXISTS (
+      SELECT 1 FROM json_each(body(o.raw_json), '$.metadata.ownerReferences') j
+      WHERE j.value ->> '$.controller' = 1 AND j.value ->> '$.apiVersion' = 'batch/v1'
+        AND j.value ->> '$.kind' = 'Job'))
 ),
 hits AS MATERIALIZED (SELECT pod_uid FROM held UNION SELECT uid FROM failing)` + ownerWalk + `,
 reported AS MATERIALIZED (
   SELECT t.uid FROM held h JOIN tops t ON t.pod_uid = h.pod_uid
   UNION
-  SELECT o.uid FROM main.objects o INDEXED BY objects_kind_ready WHERE ` + shortWorkloads + `
+  SELECT o.uid FROM main.objects o INDEXED BY objects_kind_ready WHERE ` + shortWorkloads + ` AND ?6
   UNION
-  SELECT o.uid FROM main.objects o INDEXED BY objects_kind_ready WHERE ` + notReadyNodes + `
+  SELECT o.uid FROM main.objects o INDEXED BY objects_kind_ready WHERE ` + notReadyNodes + ` AND ?7
 )
 SELECT s.api_version, s.kind, s.namespace, s.name, f.uid, f.kind, f.namespace, f.name, f.status_label
 FROM failing f JOIN tops t ON t.pod_uid = f.uid JOIN main.objects s ON s.uid = t.uid

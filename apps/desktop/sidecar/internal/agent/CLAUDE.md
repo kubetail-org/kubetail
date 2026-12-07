@@ -364,8 +364,12 @@ detect](../../../docs/adr/2026-11-28-detect-failures-without-a-model-and-triage-
 - **A signal reports an object only under its `status_verdict`**: a crash-loop or image-pull Pod and a
   Node `failing`, a Pending Pod and a workload `failing` or `pending`. →
   [ADR](../../../docs/adr/2026-12-07-a-monitor-signal-reports-an-object-only-under-an-agreeing-status-verdict.md).
+  No Pod signal takes a Pod being deleted (`Terminating`). →
+  [ADR](../../../docs/adr/2026-12-07-a-pending-pod-being-deleted-opens-no-pod-pending-incident.md).
+  A recovering Pod (`recoveringPods`) is the crash loop's. →
+  [ADR](../../../docs/adr/2026-12-07-a-pod-recovering-from-a-crash-loop-is-the-crash-loops.md).
   **`failing` takes the other `failing` objects of `failingKinds`**, none whose owner chain
-  reaches another signal's report, a finished one for an hour. →
+  reaches another signal's report in the same reading, a finished one for an hour. →
   [ADR](../../../docs/adr/2026-12-07-open-a-monitor-incident-for-a-failing-object-no-signal-covers.md).
 - **The reads serve the registered integrations' targets alone**, and what is under them. Each
   record is comparable (a zero value for null, JSON as stored, which the resolver decodes), so a

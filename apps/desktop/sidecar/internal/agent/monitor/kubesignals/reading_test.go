@@ -120,12 +120,24 @@ func TestAPausedCacheJudgesNothing(t *testing.T) {
 // read truncated.
 func TestACutAnswerIsTruncated(t *testing.T) {
 	f := newFake(t, pod("uid-1", "solo", nil, "Running", crashing("app")))
-	f.cut = "'CrashLoopBackOff')"
+	f.cut = "h.last_exit_code"
 
 	r := readingOf(t, f)
 
 	assert.Equal(t, unknownOf(monitor.CodeTruncated, SignalCrashLoop), r.Unknown)
 	assert.Empty(t, observed(r, SignalCrashLoop))
+}
+
+// The failing signal reads after the others, and defers to none it found
+// unknown: a crash loop whose answer was cut is the failing signal's.
+func TestTheFailingSignalReadsAfterTheSignalsItDefersTo(t *testing.T) {
+	f := newFake(t, pod("uid-1", "solo", nil, "Running", crashing("app")))
+	f.cut = "h.last_exit_code"
+
+	r := readingOf(t, f)
+
+	assert.Equal(t, SignalFailing, statements[len(statements)-1].signals[0])
+	assert.Contains(t, observed(r, SignalFailing), "/Pod/default/solo")
 }
 
 // A statement that fails fails the reading.

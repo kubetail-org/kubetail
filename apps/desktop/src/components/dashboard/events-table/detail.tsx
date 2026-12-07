@@ -22,7 +22,7 @@ import { DetailCard } from '@/components/dashboard/detail-card';
 import { DetailPane } from '@/components/dashboard/detail-pane';
 import { DetailRow } from '@/components/dashboard/detail-row';
 import { SeenRow } from '@/components/dashboard/seen-row';
-import { StatusPill } from '@/components/dashboard/status-pill';
+import { TonePill } from '@/components/dashboard/status-pill';
 import { VisibleText } from '@/components/primitives/visible-text';
 import {
   countText,
@@ -89,7 +89,7 @@ function Title({ event }: { event: ClusterCachedDataEvent }) {
         <h2 className="truncate font-mono text-base/5.5 font-medium text-foreground" title={visibleTitle(title)}>
           <VisibleText text={title} />
         </h2>
-        {event.type === 'Warning' && <StatusPill label="Warning" verdict="pending" />}
+        {event.type === 'Warning' && <TonePill label="Warning" tone="attention" />}
       </div>
       <p className="mt-0.5 truncate text-xs/4.5 text-muted-foreground">
         Event

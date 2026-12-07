@@ -42,19 +42,23 @@ const subjectKey = (apiGroup: string, kind: string, namespace: string, name: str
  * until the monitoring reads land, and for a cluster whose monitoring is off.
  */
 export function useObjectIncidents(): ObjectIncidents {
-  const { clusterID } = useActiveCluster();
+  const { cluster, clusterID } = useActiveCluster();
+  const serverUID = cluster?.activeCache?.spec.serverUid;
   const targets = useMonitorTargets();
   const incidents = useIncidents();
 
   const bySubject = useMemo(() => {
     const index = new Map<string, Incident[]>();
-    // An incident opened on another server than the cluster reaches now names another
-    // cluster's object.
-    const uidOf = new Map(
-      (targets ?? []).filter((t) => t.clusterID === clusterID && t.enabled).map((t) => [t.id, t.currentUID]),
+    // An incident opened on another server than the one the page shows names another
+    // cluster's object. The page shows the active cache's server as soon as the context
+    // switches; the monitor target names the old server until its next reading.
+    const targetIDs = new Set(
+      (targets ?? [])
+        .filter((t) => t.clusterID === clusterID && t.enabled && t.currentUID === serverUID)
+        .map((t) => t.id),
     );
     for (const incident of incidents ?? []) {
-      if (!incident.open || uidOf.get(incident.targetID) !== incident.targetUID) continue;
+      if (!incident.open || incident.targetUID !== serverUID || !targetIDs.has(incident.targetID)) continue;
       const attribute = new Map(incident.subjectAttributes.map((a) => [a.label, a.value]));
       const kind = attribute.get('kind');
       const name = attribute.get('name');
@@ -67,7 +71,7 @@ export function useObjectIncidents(): ObjectIncidents {
       else index.set(key, [incident]);
     }
     return index;
-  }, [clusterID, targets, incidents]);
+  }, [clusterID, serverUID, targets, incidents]);
 
   return useCallback(
     (o) => bySubject.get(subjectKey(apiGroupOf(o.apiVersion), o.kind, o.namespace, o.name)) ?? NONE,
