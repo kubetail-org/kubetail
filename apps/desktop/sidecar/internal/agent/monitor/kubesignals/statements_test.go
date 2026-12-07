@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/monitor"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
 )
 
 const webKey = "apps/Deployment/default/web"
@@ -327,7 +328,7 @@ func TestEachKindReadSearchesItsIndex(t *testing.T) {
 	for _, st := range statements {
 		var args []any
 		if st.bind != nil {
-			args, _, _ = st.bind(watching(), time.Now())
+			args, _, _ = st.bind(watching(), time.Now(), nil)
 		}
 		plan := strings.Join(f.store.Plan(t, strings.ReplaceAll(st.sql, "body(", "("), args...), "\n")
 		for _, index := range indexesNamed(st.sql) {
@@ -678,4 +679,46 @@ func TestALongFailingLabelIsCutToFit(t *testing.T) {
 	reason := got["/Pod/default/once"].Detail["reason"]
 	assert.LessOrEqual(t, jsonLen(reason), maxDetailJSON)
 	assert.True(t, strings.HasPrefix(strings.Repeat("é", 10_000), reason))
+}
+
+// The failing signal defers only to the signals this reading judges. With
+// DaemonSets paused the workload signals are unknown, so a Deployment short of
+// replicas whose ReplicaFailure holds is the failing signal's; with every kind
+// watching it is replicas_unavailable's alone.
+func TestAShortWorkloadIsFailingWhileTheWorkloadSignalsAreUnknown(t *testing.T) {
+	web := webDeployment(2, 1)
+	web[0]["status"].(map[string]any)["conditions"] = []any{map[string]any{
+		"type": "ReplicaFailure", "status": "True", "reason": "FailedCreate", "message": "exceeded quota",
+	}}
+	f := newFake(t, web...)
+
+	all := readingOf(t, f)
+	f.health.WatchingKindRefs = slices.DeleteFunc(f.health.WatchingKindRefs, func(k cluster.KindRef) bool { return k == kindDaemonSet })
+	f.health.PausedKindRefs = []cluster.KindRef{kindDaemonSet}
+	paused := readingOf(t, f)
+
+	assert.Equal(t, []string{webKey}, slices.Collect(maps.Keys(observed(all, SignalReplicasUnavailable))))
+	assert.Len(t, all.Observations, 1, "no other signal reports it")
+	assert.Equal(t, unknownOf(monitor.CodeDisabled, workloadSignals...), paused.Unknown)
+	got := observed(paused, SignalFailing)
+	require.Equal(t, []string{webKey}, slices.Collect(maps.Keys(got)))
+	assert.Equal(t, "Deployment", got[webKey].Detail["kind"])
+}
+
+// With Jobs forbidden the cache holds no Job, yet a Failed Pod whose controller
+// reference names one is a try of the Job's, and quiet. A standalone Failed Pod
+// in the same reading is still failing, and so is one a Job of another group
+// controls, which is no try of a batch/v1 Job's.
+func TestAFailedPodOfAJobTheCacheLacksIsQuiet(t *testing.T) {
+	f := newFake(t,
+		failedPod("uid-try", "migrate-a", controller("batch/v1", "Job", "migrate", "job-1"), "Error"),
+		failedPod("uid-once", "once", nil, "Error"),
+		failedPod("uid-crd", "workflow-a", controller("example.io/v1", "Job", "workflow", "crd-1"), "Error"),
+	)
+	f.health.WatchingKindRefs = slices.DeleteFunc(f.health.WatchingKindRefs, func(k cluster.KindRef) bool { return k == kindJob })
+	f.health.UnhealthyKindRefs = []cluster.UnhealthyKindRef{{KindRef: kindJob, Reason: "SyncFailed", Failure: "Forbidden"}}
+
+	got := observed(readingOf(t, f), SignalFailing)
+
+	assert.ElementsMatch(t, []string{"/Pod/default/once", "/Pod/default/workflow-a"}, slices.Collect(maps.Keys(got)))
 }
