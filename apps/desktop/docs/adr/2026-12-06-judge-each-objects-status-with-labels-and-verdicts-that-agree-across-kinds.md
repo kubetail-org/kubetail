@@ -6,6 +6,7 @@ status: Accepted
 amended_by:
   - [Keep an object's status in one label, with no detail column](2026-12-06-keep-an-objects-status-in-one-label.md)
   - [Read a crash loop's retry as recovering until it proves itself](2026-12-07-read-a-crash-loops-retry-as-recovering.md)
+  - [Read a status per container, and a pod's from its worst](2026-12-07-read-a-status-per-container-and-the-pods-from-its-worst.md)
 ---
 
 # Judge each object's status in the sidecar, with labels and verdicts that agree across kinds

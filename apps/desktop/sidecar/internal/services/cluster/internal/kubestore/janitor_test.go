@@ -1319,6 +1319,15 @@ func TestTheLimitsTakeEachContainerAsAHistory(t *testing.T) {
 		rowsOf(t, s, `SELECT name, seq FROM container_status_history ORDER BY seq`))
 }
 
+// A reread's rewrite of a pod's containers finds each row by its primary key, reading the
+// statuses once: it runs under the writer.
+func TestTheContainerStatusRewriteFindsEachRowByItsKey(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	assert.Contains(t, queryPlan(t, s, statements[stmtRewriteContainerStatuses].Text, "p", `[{"name":"api","init":0,"position":0}]`), "SEARCH containers USING COVERING INDEX sqlite_autoindex_containers_1 (pod_uid=? AND init=? AND position=?)")
+}
+
 // The age limit runs over a cache's whole history, so each finds its old rows through the
 // table's at index and the newer row of each through the history's own. A batch of the age
 // limit seeks past its resume point and reads the at index in order, so it sorts nothing.

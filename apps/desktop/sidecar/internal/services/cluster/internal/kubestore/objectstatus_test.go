@@ -42,6 +42,32 @@ func jsonBody(t testing.TB, body string) *unstructured.Unstructured {
 	return &unstructured.Unstructured{Object: obj}
 }
 
+// podBody is a pod body from JSON, through withContainerSpecs.
+func podBody(t testing.TB, body string) *unstructured.Unstructured {
+	t.Helper()
+	return withContainerSpecs(t, jsonBody(t, body))
+}
+
+// withContainerSpecs gives a pod body that lists container statuses a spec for each status in
+// a list it has no spec for, as the API server requires of a pod.
+func withContainerSpecs(t testing.TB, u *unstructured.Unstructured) *unstructured.Unstructured {
+	t.Helper()
+	for specs, statuses := range map[string]string{"containers": "containerStatuses", "initContainers": "initContainerStatuses"} {
+		if _, found, _ := unstructured.NestedSlice(u.Object, "spec", specs); found {
+			continue
+		}
+		var list []any
+		for _, item := range nestedSlice(u.Object, "status", statuses) {
+			c, _ := item.(map[string]any)
+			list = append(list, map[string]any{"name": stringField(c, "name")})
+		}
+		if list != nil {
+			require.NoError(t, unstructured.SetNestedSlice(u.Object, list, "spec", specs))
+		}
+	}
+	return u
+}
+
 // conditionAt is a condition as JSON, last changed at transitioned.
 func conditionAt(conditionType, status string) string {
 	return `{"type":"` + conditionType + `","status":"` + status + `","lastTransitionTime":"` + transitioned + `"}`
@@ -72,6 +98,9 @@ func assertStatuses(t *testing.T, apiVersion, kind string, tests []statusCase) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			u := jsonBody(t, tt.body)
+			if kind == "Pod" {
+				u = podBody(t, tt.body)
+			}
 			u.SetAPIVersion(apiVersion)
 			u.SetKind(kind)
 			want := objectStatus{Label: tt.label, Verdict: tt.verdict}
@@ -338,7 +367,7 @@ func TestAStoredObjectCarriesItsKindsStatus(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 	openFileOf(t, s).now = func() int64 { return 1000 }
-	crashing := jsonBody(t, `{"apiVersion":"v1","kind":"Pod","metadata":{"uid":"p","name":"web","namespace":"shop","resourceVersion":"1"},
+	crashing := podBody(t, `{"apiVersion":"v1","kind":"Pod","metadata":{"uid":"p","name":"web","namespace":"shop","resourceVersion":"1"},
 		"status":{"phase":"Running","conditions":[`+conditionAt("Ready", "False")+`],
 			"containerStatuses":[{"name":"web","state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}`)
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, crashing))

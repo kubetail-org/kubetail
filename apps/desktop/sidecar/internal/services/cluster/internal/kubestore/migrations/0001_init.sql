@@ -95,9 +95,9 @@ CREATE TABLE kind_cookies (
 -- an object with no status yet.
 --
 -- status_expires_at is when the stored status stops being true if nothing else happens, by the
--- cache's clock: a Pod reading Recovering · Starting or Recovering · Running (podrecovery.go),
--- which the janitor rereads then. NULL for every status that holds until the object's next
--- update.
+-- cache's clock: the earliest of a Pod's containers', one of which reads Recovering · Starting
+-- or Recovering · Running (podrecovery.go), and the janitor rereads the Pod then. NULL for
+-- every status that holds until the object's next update.
 --
 -- owner_uid is the object's controller owner, from its own metadata.ownerReferences, NULL for
 -- none, and deleted_objects keeps it when the object goes.
@@ -199,6 +199,14 @@ CREATE INDEX labels_kv ON labels(key, value);
 -- the spec's image can be ahead of it until the next instance starts.
 -- Read from the sanitized body, so the table holds nothing the stored body does not.
 --
+-- status_label, status_verdict and status_expires_at are the container's own status, read as
+-- the objects columns of those names are and in the same words (containerstatus.go): a retry's
+-- is resolved against the row it replaces (podrecovery.go), and status_expires_at is when that
+-- reading ends. A Pod's status is read from them. NULL for a container with no status yet.
+-- retry_first_seen_at is when the cache first saw the run's retry, by its clock, kept for the
+-- run: the retry counts from the kubelet's start unless that clock puts it later, so its
+-- deadlines never move. NULL for a container whose retry is settled or not on one.
+--
 -- A rowid table, as objects is: a row is about 250 bytes, past the size WITHOUT ROWID
 -- suits, and a column added later only widens it.
 CREATE TABLE containers (
@@ -223,6 +231,10 @@ CREATE TABLE containers (
     cpu_limit         REAL,
     memory_request    REAL,
     memory_limit      REAL,
+    status_label      TEXT,
+    status_verdict    TEXT,
+    status_expires_at INTEGER,
+    retry_first_seen_at  INTEGER,
     PRIMARY KEY (pod_uid, init, position)
 ) STRICT;
 

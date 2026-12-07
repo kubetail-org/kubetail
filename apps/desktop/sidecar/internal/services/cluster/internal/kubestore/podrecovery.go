@@ -19,25 +19,26 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strconv"
-	"strings"
+	"slices"
 	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
-// A pod coming back from a crash: a running container that has run before, whether the kubelet
-// made it wait out a back-off or restarted it at once. The row reads Recovering · Starting
+// A container coming back from a crash: a running container that has run before, whether the
+// kubelet made it wait out a back-off or restarted it at once. It reads Recovering · Starting
 // (failing) until the retry is proven, Recovering · Running (pending) for recoveringFor after
-// that, then its ordinary status, so a crash loop's retries never read as healthy. The rules are the ADR's
-// (docs/adr/2026-12-07-read-a-crash-loops-retry-as-recovering.md).
+// that, then its ordinary status, so a crash loop's retries never read as healthy. The rules
+// are the ADR's (docs/adr/2026-12-07-read-a-crash-loops-retry-as-recovering.md); each container
+// keeps its own (docs/adr/2026-12-07-read-a-status-per-container-and-the-pods-from-its-worst.md).
 //
 // The reading is not the body's alone. The ten minutes count from the cache's first sight of
-// Recovering · Running, so a write reads the row it replaces (storedStatus), and the row's
-// status_expires_at is when its status stops being true if nothing else happens. The janitor
-// rereads a pod then (rereadExpiredStatuses).
+// Recovering · Running, so a write reads the containers rows it replaces
+// (storedContainersOf), and a row's status_expires_at is when its status stops being true if
+// nothing else happens. The pod's row holds the earliest of its containers', and the janitor
+// rereads the pod then (rereadExpiredStatuses).
 
-// The labels of a retry, behind `Init:` for an init container's.
+// The labels of a retry. The pod's, for an init container's, are behind `Init:`.
 const (
 	recoveringStarting = "Recovering · Starting"
 	recoveringRunning  = "Recovering · Running"
@@ -50,6 +51,11 @@ const (
 	// retry may run unready before it takes its ordinary status, and how long after its start a
 	// proven retry may first read Recovering · Running.
 	recoveringFor = 10 * time.Minute
+	// settledAfter is how long after its start, by the kubelet's clock, a retry reads its
+	// ordinary status whatever its row holds: proven within recoveringFor of the time it counts
+	// from, which is never later than its start, it reads Recovering · Running for recoveringFor
+	// at most.
+	settledAfter = 2 * recoveringFor
 )
 
 // expiryBatchSize is how many expired statuses one transaction rereads: each inflates its pod's
@@ -67,174 +73,166 @@ type retry struct {
 	probed, ready bool
 }
 
-// podRetries are the retries that can decide a pod's status, read off its body alone, and
-// the prefix their label takes. A running init container's decide an `Init:` status; else
-// the regular containers' decide it. A pod being deleted, a finished pod and one failing for
-// another reason have none.
-type podRetries struct {
-	prefix  string
-	retries []retry
-	// restarts is the pod's restart_count, which tells a row's reading of an earlier run from
-	// one of the run it holds now.
-	restarts int64
-}
-
-// readPodRetries reads a pod body's retries, given its ordinary status and restart_count.
-func readPodRetries(pod map[string]any, ordinary objectStatus, restarts int64) podRetries {
-	phase, _, _ := unstructured.NestedString(pod, "status", "phase")
-	if ordinary.Verdict == verdictFailing || phase == "Succeeded" || phase == "Failed" ||
-		timeAt(pod, "metadata", "deletionTimestamp") != nil {
-		return podRetries{}
-	}
-	if progress, initializing := strings.CutPrefix(ordinary.Label, "Init:"); initializing {
-		done, _, _ := strings.Cut(progress, "/")
-		i, err := strconv.Atoi(done)
-		statuses := nestedSlice(pod, "status", "initContainerStatuses")
-		if err != nil || i >= len(statuses) {
-			return podRetries{}
-		}
-		c, _ := statuses[i].(map[string]any)
-		// An init container has no readiness probe.
-		if r, ok := retryOf(c); ok {
-			return podRetries{prefix: "Init:", retries: []retry{r}, restarts: restarts}
-		}
-		return podRetries{}
-	}
-	out := podRetries{restarts: restarts}
-	for _, item := range nestedSlice(pod, "status", "containerStatuses") {
-		c, _ := item.(map[string]any)
-		r, ok := retryOf(c)
-		if !ok {
-			continue
-		}
-		r.probed = hasReadinessProbe(pod, stringField(c, "name"))
-		r.ready, _, _ = unstructured.NestedBool(c, "ready")
-		out.retries = append(out.retries, r)
-	}
-	return out
-}
-
 // retryOf reads a container status's running retry: a run of a container that has run
-// before. A run with no start time makes no retry.
-func retryOf(c map[string]any) (retry, bool) {
+// before. A run with no start time makes no retry. probed and ready are the container's.
+func retryOf(c map[string]any, probed, ready bool) (retry, bool) {
 	started := millisAt(c, "state", "running", "startedAt")
 	_, ranBefore := nestedMap(c, "lastState", "terminated")
 	if started <= 0 || (!ranBefore && intAt(c, "restartCount") == 0) {
 		return retry{}, false
 	}
-	return retry{startedAt: started}, true
+	return retry{startedAt: started, probed: probed, ready: ready}, true
 }
 
-// hasReadinessProbe says the pod's container name has a readiness probe.
-func hasReadinessProbe(pod map[string]any, name string) bool {
-	for _, item := range nestedSlice(pod, "spec", "containers") {
-		spec, _ := item.(map[string]any)
-		if stringField(spec, "name") == name {
-			_, ok := nestedMap(spec, "readinessProbe")
-			return ok
-		}
+// storedContainer is the status a container's row holds, which a write replacing it reads.
+type storedContainer struct {
+	statusLabel, statusVerdict string
+	// init and position are the row's key within its pod.
+	init, position int64
+	// retryFirstSeenAt is the row's retry_first_seen_at, 0 for none.
+	retryFirstSeenAt int64
+	// restarts is the row's restarts, and containerID its container_id, "" for none.
+	restarts    int64
+	containerID string
+	// statusExpiresAt is the row's status_expires_at, 0 for none.
+	statusExpiresAt int64
+}
+
+// resolve is the container at now, by the cache's clock, with its retry resolved against
+// stored, what its row holds, found when it has one: its status, when that stops being true
+// (statusExpiresAt, 0 for a status that holds until the next update), and when the cache first saw
+// its retry (retryFirstSeenAt).
+//
+// A retry counts from its start, or from the cache's first sight of it when the kubelet's clock
+// puts the start later. The row keeps the first sight for the run, so neither the cache's clock
+// catching up nor a write landing before the janitor's reread moves a deadline. It reads
+// Recovering · Starting until it is proven: by its probe, or by provenAfter of running with
+// none. A probed retry not proven within recoveringFor takes its ordinary status. Proven, it
+// reads Recovering · Running for recoveringFor from the write that first read it so, then its
+// ordinary status; proven recoveringFor or more after it counts from, it opens no such window,
+// so a restart long past reads as ordinary on a cache that first sees it now.
+//
+// The row speaks for the run the container is on only at the same restart count and, where
+// both are known, the same container id: an instance can be replaced at the same count. The
+// kubelet reports a running container's id and start; a status missing either is read as it
+// is reported, and the next whole one is read against the row it left.
+func (c podContainer) resolve(now int64, stored storedContainer, found bool) podContainer {
+	if !c.retrying {
+		return c
 	}
-	return false
-}
-
-// storedStatus is the status a pod's row holds, which a write replacing it reads.
-type storedStatus struct {
-	found bool
-	label string
-	// restarts is the row's restart_count.
-	restarts int64
-	// expiresAt is the row's status_expires_at, 0 for none.
-	expiresAt int64
-}
-
-// startingUntil is when a retry not yet proven stops reading Recovering · Starting: provenAfter
-// into a run with no probe, which proves it, and recoveringFor into a probed one, which then
-// takes its ordinary status. A start the kubelet's clock puts after now counts from now, and
-// no later than rowExpiry, the expiry the row holds for this run, 0 for none: a clock running
-// ahead holds no pod for longer than the cache's clock allows.
-func (r retry) startingUntil(now, rowExpiry int64) int64 {
-	span := provenAfter
+	sameRun := found && stored.restarts == c.restarts &&
+		(stored.containerID == "" || c.containerID == "" || stored.containerID == c.containerID)
+	c.retryFirstSeenAt = now
+	if sameRun && stored.retryFirstSeenAt > 0 {
+		c.retryFirstSeenAt = stored.retryFirstSeenAt
+	}
+	r := c.retry
+	// start is on the cache's clock: the kubelet's start, unless that clock puts it later.
+	start := min(r.startedAt, c.retryFirstSeenAt)
+	span := provenAfter.Milliseconds()
 	if r.probed {
-		span = recoveringFor
+		span = recoveringFor.Milliseconds()
 	}
-	if r.startedAt <= now {
-		return r.startedAt + span.Milliseconds()
-	}
-	until := now + span.Milliseconds()
-	if rowExpiry > 0 {
-		until = min(until, rowExpiry)
-	}
-	return until
-}
+	startingUntil := start + span
 
-// resolve is a pod's status at now, by the cache's clock, and when it stops being true, 0 for
-// a status that holds until the next update.
-//
-// A retry reads Recovering · Starting until it is proven: by its probe, or by provenAfter of
-// running with none. Proven, the pod reads Recovering · Running for recoveringFor from the
-// write that first read it so, then its ordinary status. A retry that started recoveringFor
-// ago opens no such window, so a restart long past reads as ordinary on a cache that first
-// sees it now. An unproven retry decides before a proven one.
-//
-// The row speaks for the run the pod is on only at the same restart_count. There, a row that
-// reads the ordinary status has ended its recovery, one that reads Recovering · Running has
-// proven a retry with no probe, and a row's expiry is never pushed later by a write that
-// reads the same label.
-func (p podRetries) resolve(ordinary objectStatus, now int64, stored storedStatus) (objectStatus, int64) {
-	sameRun := stored.found && stored.restarts == p.restarts
-	if len(p.retries) == 0 || (sameRun && stored.label == ordinary.Label) {
-		return ordinary, 0
+	wasRunning := sameRun && stored.statusLabel == recoveringRunning
+	runningUntil := stored.statusExpiresAt
+	// A retry with no probe whose Recovering · Starting ran out before this write was proven
+	// then, as the janitor's reread would have read it.
+	if sameRun && !r.probed && stored.statusLabel == recoveringStarting && stored.statusExpiresAt > 0 && stored.statusExpiresAt <= now {
+		wasRunning, runningUntil = true, stored.statusExpiresAt+recoveringFor.Milliseconds()
 	}
-	starting, running := p.prefix+recoveringStarting, p.prefix+recoveringRunning
-	wasRunning := sameRun && stored.label == running
-	var startingExpiry int64
-	if sameRun && stored.label == starting {
-		startingExpiry = stored.expiresAt
+	proven := r.ready
+	if !r.probed {
+		proven = wasRunning || now >= startingUntil
 	}
-
-	// The unproven retry whose Recovering · Starting ends first, and the newest proven one.
-	var startingUntil, startingAt, runningAt int64
-	for _, r := range p.retries {
-		until := r.startingUntil(now, startingExpiry)
-		proven := r.ready
-		if !r.probed {
-			proven = wasRunning || now >= until
-		}
-		switch {
-		case proven:
-			if wasRunning || now-min(r.startedAt, now) < recoveringFor.Milliseconds() {
-				runningAt = max(runningAt, r.startedAt)
-			}
-		case now < until:
-			if startingUntil == 0 || until < startingUntil {
-				startingUntil, startingAt = until, r.startedAt
-			}
-		}
-	}
-	if startingUntil > 0 {
-		return objectStatus{Label: starting, Verdict: podStatusVerdict(starting), ClusterAt: startingAt}, startingUntil
-	}
-	if runningAt == 0 {
-		return ordinary, 0
+	switch {
+	case !proven && now < startingUntil:
+		c.status = objectStatus{Label: recoveringStarting, Verdict: verdictFailing, ClusterAt: r.startedAt}
+		c.statusExpiresAt = startingUntil
+		return c
+	case !proven, !wasRunning && now-start >= recoveringFor.Milliseconds():
+		return c
 	}
 	until := now + recoveringFor.Milliseconds()
-	if wasRunning && stored.expiresAt > 0 {
-		until = min(until, stored.expiresAt)
+	if wasRunning && runningUntil > 0 {
+		until = min(until, runningUntil)
 	}
-	if until <= now {
-		return ordinary, 0
+	if until > now {
+		c.status = objectStatus{Label: recoveringRunning, Verdict: verdictPending, ClusterAt: r.startedAt}
+		c.statusExpiresAt = until
 	}
-	return objectStatus{Label: running, Verdict: podStatusVerdict(running), ClusterAt: runningAt}, until
+	return c
 }
 
-// storedStatusOf reads the status pod uid's row holds, for the write about to replace it.
-func storedStatusOf(ctx context.Context, st stmts, uid string) (storedStatus, error) {
-	s := storedStatus{found: true}
-	err := st.QueryRow(ctx, stmtSelectStoredStatus, uid).Scan(&s.label, &s.expiresAt, &s.restarts)
-	if errors.Is(err, sql.ErrNoRows) {
-		return storedStatus{}, nil
+// recovering says a container of the pod is running a retry that can read as recovering at
+// now, which only the stored rows can resolve.
+func (p podReading) recovering(now int64) bool {
+	recent := func(c podContainer) bool { return c.retrying && now-c.retry.startedAt < settledAfter.Milliseconds() }
+	return slices.ContainsFunc(p.inits, recent) || slices.ContainsFunc(p.regulars, recent)
+}
+
+// resolve is the pod with each container's retry resolved at now against stored, its rows by
+// name.
+func (p podReading) resolve(now int64, stored map[string]storedContainer) podReading {
+	resolveAll := func(list []podContainer) []podContainer {
+		out := slices.Clone(list)
+		for i, c := range out {
+			s, found := stored[c.name]
+			out[i] = c.resolve(now, s, found)
+		}
+		return out
 	}
-	return s, err
+	p.inits, p.regulars = resolveAll(p.inits), resolveAll(p.regulars)
+	return p
+}
+
+// statusExpiresAt is when the first of the pod's container statuses stops being true, 0 for
+// none.
+func (p podReading) statusExpiresAt() int64 {
+	var first int64
+	for _, c := range p.containers() {
+		if c.statusExpiresAt > 0 && (first == 0 || c.statusExpiresAt < first) {
+			first = c.statusExpiresAt
+		}
+	}
+	return first
+}
+
+// storedContainersOf reads the status each of pod uid's containers rows holds, by name, for
+// the write about to replace them.
+func storedContainersOf(ctx context.Context, st stmts, uid string) (map[string]storedContainer, error) {
+	rows, err := st.Query(ctx, stmtSelectStoredContainerStatuses, uid)
+	if err != nil { // coverage:ignore the writer that ran the history statements in this transaction runs this read
+		return nil, err
+	}
+	stored := map[string]storedContainer{}
+	for rows.Next() {
+		var name string
+		var s storedContainer
+		if err := rows.Scan(&name, &s.init, &s.position, &s.statusLabel, &s.statusVerdict, &s.restarts, &s.containerID, &s.statusExpiresAt,
+			&s.retryFirstSeenAt); err != nil { // coverage:ignore name is NOT NULL and the rest are selected non-NULL
+			rows.Close()
+			return nil, err
+		}
+		stored[name] = s
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil { // coverage:ignore a read that started fails mid-scan only once its connection has broken
+		return nil, err
+	}
+	return stored, nil
+}
+
+// containerStatusRow is one container's status columns, as stmtRewriteContainerStatuses takes
+// them, by name and by its row's key.
+type containerStatusRow struct {
+	Name             string  `json:"name"`
+	Init             int64   `json:"init"`
+	Position         int64   `json:"position"`
+	StatusLabel      *string `json:"status_label"`
+	StatusVerdict    *string `json:"status_verdict"`
+	StatusExpiresAt  *int64  `json:"status_expires_at"`
+	RetryFirstSeenAt *int64  `json:"retry_first_seen_at"`
 }
 
 // rereadExpiredStatuses rereads each pod whose status expired by now, a batch to a transaction,
@@ -264,17 +262,17 @@ func nextStatusExpiry(ctx context.Context, f *file) (int64, error) {
 	return next.Int64, nil
 }
 
-// expiredStatus is a pod row whose status expired, with its stored body.
+// expiredStatus is a pod row whose status expired, with its stored status and body.
 type expiredStatus struct {
-	uid       string
-	stored    storedStatus
-	clusterAt int64
-	raw       []byte
+	uid    string
+	stored objectStatus
+	raw    []byte
 }
 
 // rereadStatuses rereads up to limit pods whose status expired by the write's clock, and
-// returns how many it read. Each takes the status its stored body gives now, at the write's
-// position, and writes no history: nothing in the body moved.
+// returns how many it read. Each takes the status its stored body gives now, as an ordinary
+// write of it would, at the write's position, and writes no history: nothing in the body
+// moved.
 func rereadStatuses(ctx context.Context, st stmts, stamp writeStamp, limit int) (int, error) {
 	rows, err := st.Query(ctx, stmtSelectExpiredStatuses, stamp.wall, limit)
 	if err != nil { // coverage:ignore the writer that took the write's stamp in this transaction runs this read
@@ -282,8 +280,8 @@ func rereadStatuses(ctx context.Context, st stmts, stamp writeStamp, limit int) 
 	}
 	var expired []expiredStatus
 	for rows.Next() {
-		e := expiredStatus{stored: storedStatus{found: true}}
-		if err := rows.Scan(&e.uid, &e.stored.label, &e.clusterAt, &e.stored.expiresAt, &e.stored.restarts, &e.raw); err != nil { // coverage:ignore uid is the primary key, the times are selected non-NULL and the body is NOT NULL
+		var e expiredStatus
+		if err := rows.Scan(&e.uid, &e.stored.Label, &e.stored.Verdict, &e.stored.ClusterAt, &e.raw); err != nil { // coverage:ignore uid is the primary key, the status is selected non-NULL and the body is NOT NULL
 			rows.Close()
 			return 0, err
 		}
@@ -293,29 +291,73 @@ func rereadStatuses(ctx context.Context, st stmts, stamp writeStamp, limit int) 
 		return 0, err
 	}
 	for _, e := range expired {
-		status, until := e.status(stamp.wall)
+		stored, err := storedContainersOf(ctx, st, e.uid)
+		if err != nil { // coverage:ignore the writer that ran the read above runs this one
+			return 0, err
+		}
+		status, until, containers := e.status(stamp.wall, stored)
+		containersJSON, err := rowsJSON(containers)
+		if err != nil { // coverage:ignore plain values always marshal
+			return 0, err
+		}
+		if _, err := st.Exec(ctx, stmtRewriteContainerStatuses, e.uid, containersJSON); err != nil {
+			return 0, err
+		}
 		if _, err := st.Exec(ctx, stmtRewriteStatus, e.uid, nullIfEmpty(status.Label), nullIfEmpty(status.Verdict),
-			stamp.wall, nullableInt64(status.ClusterAt), stamp.seq, nullableInt64(until)); err != nil {
+			stamp.wall, nullableInt64(status.ClusterAt), stamp.seq, nullableInt64(until),
+			containersMoved(containers, stored)); err != nil {
 			return 0, err
 		}
 	}
 	return len(expired), nil
 }
 
-// status is the status the pod's stored body gives at now. A body that does not read keeps its
-// stored reading with no expiry, so a damaged row is not reread forever.
-func (e expiredStatus) status(now int64) (objectStatus, int64) {
+// status is the status the pod's stored body gives at now, against its containers' stored
+// rows, and each container's. A body that does not read keeps its stored readings with no
+// expiry, so a damaged row is not reread forever.
+func (e expiredStatus) status(now int64, stored map[string]storedContainer) (objectStatus, int64, []containerStatusRow) {
 	body, err := decompressRaw(e.raw)
 	var u unstructured.Unstructured
 	if err == nil {
 		err = u.UnmarshalJSON(body)
 	}
 	if err != nil {
-		return objectStatus{Label: e.stored.label, Verdict: podStatusVerdict(e.stored.label), ClusterAt: e.clusterAt}, 0
+		var rows []containerStatusRow
+		for name, s := range stored {
+			rows = append(rows, containerStatusRow{Name: name, Init: s.init, Position: s.position,
+				StatusLabel: nonEmpty(s.statusLabel), StatusVerdict: nonEmpty(s.statusVerdict), RetryFirstSeenAt: nonZero(s.retryFirstSeenAt)})
+		}
+		return e.stored, 0, rows
 	}
-	conditions := conditionsOf(&u)
-	ordinary := podStatus(u.Object, conditions)
-	return readPodRetries(u.Object, ordinary, e.stored.restarts).resolve(ordinary, now, e.stored)
+	pod := readPod(u.Object, conditionsOf(&u)).resolve(now, stored)
+	var rows []containerStatusRow
+	add := func(list []podContainer, init int64) {
+		for _, c := range list {
+			rows = append(rows, containerStatusRow{Name: c.name, Init: init, Position: int64(c.position),
+				StatusLabel: nonEmpty(c.status.Label), StatusVerdict: nonEmpty(c.status.Verdict), StatusExpiresAt: nonZero(c.statusExpiresAt),
+				RetryFirstSeenAt: nonZero(c.retryFirstSeenAt)})
+		}
+	}
+	add(pod.inits, 1)
+	add(pod.regulars, 0)
+	return pod.status(), pod.statusExpiresAt(), rows
+}
+
+// containersMoved says a container's label or verdict differs from its stored row's: a change
+// a reader of the pod's row sees.
+func containersMoved(rows []containerStatusRow, stored map[string]storedContainer) bool {
+	return slices.ContainsFunc(rows, func(r containerStatusRow) bool {
+		s, ok := stored[r.Name]
+		return ok && (derefString(r.StatusLabel) != s.statusLabel || derefString(r.StatusVerdict) != s.statusVerdict)
+	})
+}
+
+// derefString is *s, "" for nil.
+func derefString(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }
 
 // expiryTimer is the janitor's pass over the expired statuses: it rereads those that have

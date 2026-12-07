@@ -22,9 +22,12 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
-// A pod's status as kubectl's `printPod` reads it, and the verdict on it: what the dashboard
-// draws for a pod, and nothing else reads. Kubernetes defines no such status, so a query reads
-// the phase, conditions and containers instead.
+// A pod's status, and the verdict on it: what the dashboard draws for a pod. Kubernetes defines
+// no such status, so a query reads the phase, conditions and containers instead. The rules are
+// the ADR's (docs/adr/2026-12-07-read-a-status-per-container-and-the-pods-from-its-worst.md):
+// a pod-level fact, else the init container the pod waits on, else its worst container's
+// status (containerstatus.go). The labels are the words kubectl prints; the choice among
+// them is not kubectl's.
 
 // okStatuses are the statuses of a pod that runs or has finished cleanly.
 var okStatuses = map[string]bool{"Running": true, "Completed": true, "Succeeded": true}
@@ -47,28 +50,169 @@ var pendingReasons = map[string]bool{
 	"Terminating":             true,
 }
 
-// podStatus reads a pod body's status, empty for a pod with no status yet. The verdict is the
-// label's, except that a running pod reads NotReady, and pending, until it is ready, and a pod
-// in phase Failed is failing whatever its label. Its time is the one on the fact the label came
-// from: the Ready condition's for a reading readiness decides.
+// podReading is what a pod's status is read from: its body's pod-level facts, and its
+// containers in the order of their status lists.
+type podReading struct {
+	phase, reason string
+	// deleting says the pod has a deletionTimestamp, requested at deletionAt.
+	deleting   bool
+	deletionAt int64
+	// gated says a scheduling gate holds the pod, since gatedAt.
+	gated   bool
+	gatedAt int64
+	// initialized and ready are the pod's conditions; readyAt is when Ready last changed.
+	initialized, ready bool
+	readyAt            int64
+	// initTotal is how many init containers the pod has, by its spec.
+	initTotal       int
+	inits, regulars []podContainer
+}
+
+// readPod reads a pod body's status facts and each container's status, ordinary: a retry is
+// not yet resolved against the stored rows (podrecovery.go).
+func readPod(pod map[string]any, conditions []conditionRow) podReading {
+	p := podReading{
+		initialized: conditionIsTrue(conditions, "Initialized"),
+		ready:       conditionIsTrue(conditions, "Ready"),
+	}
+	p.phase, _, _ = unstructured.NestedString(pod, "status", "phase")
+	p.reason, _, _ = unstructured.NestedString(pod, "status", "reason")
+	if deleting, _, _ := unstructured.NestedString(pod, "metadata", "deletionTimestamp"); deleting != "" {
+		p.deleting, p.deletionAt = true, deletionRequestedAt(pod)
+	}
+	if scheduled, _ := findCondition(conditions, "PodScheduled"); scheduled.Reason != nil && *scheduled.Reason == "SchedulingGated" {
+		p.gated, p.gatedAt = true, millisOf(scheduled.TransitionedAt)
+	}
+	_, p.readyAt = conditionOf(conditions, "Ready")
+	// A pod being deleted or finished is never recovering.
+	retries := !p.deleting && p.phase != "Succeeded" && p.phase != "Failed"
+
+	// Each list is read in its spec's order, each container's status found by name, as its
+	// containers row is written (containersOf): a status the spec does not list reads nowhere,
+	// and the last of two under one name is the one read.
+	initSpecs := nestedSlice(pod, "spec", "initContainers")
+	p.initTotal = len(initSpecs)
+	p.inits = readContainers(initSpecs, nestedSlice(pod, "status", "initContainerStatuses"), true, retries)
+	p.regulars = readContainers(nestedSlice(pod, "spec", "containers"), nestedSlice(pod, "status", "containerStatuses"), false, retries)
+	return p
+}
+
+// podStatus reads a pod body's status, empty for a pod with no status yet, with no retry
+// resolved: what the body alone says.
 func podStatus(pod map[string]any, conditions []conditionRow) objectStatus {
-	label, at := podReason(pod, conditions)
+	return readPod(pod, conditions).status()
+}
+
+// status is the pod's status, read from its pod-level facts and its containers' statuses as
+// they now read, and from nothing else in a container. A running pod that is not ready reads
+// NotReady, and a pod in phase Failed is failing whatever its label. Its time is the one on
+// the fact the label came from: the Ready condition's for a reading readiness decides.
+func (p podReading) status() objectStatus {
+	label, at := p.reading()
 	if label == "" {
 		return objectStatus{}
 	}
-	verdict := podStatusVerdict(label)
-	phase, _, _ := unstructured.NestedString(pod, "status", "phase")
-	switch {
-	case phase == "Failed":
-		verdict = verdictFailing
-	case label == "Running" && !conditionIsTrue(conditions, "Ready"):
-		label, verdict = "NotReady", verdictPending
+	if label == "Running" && !p.ready {
+		label = "NotReady"
+	}
+	s := objectStatus{Label: label, Verdict: podStatusVerdict(label), ClusterAt: at}
+	if p.phase == "Failed" {
+		s.Verdict = verdictFailing
 	}
 	// Readiness decides only these readings; any other the Ready time may predate by hours.
-	if label == "Running" || label == "NotReady" {
-		_, at = conditionOf(conditions, "Ready")
+	if s.Label == "Running" || s.Label == "NotReady" {
+		s.ClusterAt = p.readyAt
 	}
-	return objectStatus{Label: label, Verdict: verdict, ClusterAt: at}
+	return s
+}
+
+// reading is the pod's label and the time on the fact it came from, 0 for a fact with none.
+// A pod-level fact decides outright: a deletion, a pod-level reason or the phase Unknown.
+// Then the init container an initializing pod waits on, behind `Init:`. Then the regular
+// containers and the native sidecars not started: the worst of a pod still running, the
+// failure of one that failed and the completion of one that succeeded. A pod none of these
+// speaks for reads its scheduling gate, else its phase.
+func (p podReading) reading() (string, int64) {
+	finished := p.phase == "Succeeded" || p.phase == "Failed"
+	switch {
+	case p.deleting && p.reason == "NodeLost":
+		return "Unknown", p.deletionAt
+	case p.deleting && !finished:
+		return "Terminating", p.deletionAt
+	case p.reason != "":
+		return p.reason, 0
+	case p.phase == "Unknown":
+		return p.phase, 0
+	}
+	if !p.initialized {
+		for _, c := range p.inits {
+			if !c.holdsPod {
+				continue
+			}
+			switch c.status.Label {
+			// A container that runs, or waits its turn, reads its place in the order.
+			case "", "Running", "NotReady", "PodInitializing", "Completed":
+				return "Init:" + strconv.Itoa(c.position) + "/" + strconv.Itoa(p.initTotal), 0
+			}
+			return "Init:" + c.status.Label, c.status.ClusterAt
+		}
+	}
+	worst, ok := p.worstContainer()
+	switch {
+	case p.phase == "Succeeded":
+		if i := slices.IndexFunc(p.regulars, func(c podContainer) bool { return c.status.Label == "Completed" }); i >= 0 {
+			return "Completed", p.regulars[i].status.ClusterAt
+		}
+	case p.phase == "Failed":
+		if ok && worst.Verdict == verdictFailing {
+			return worst.Label, worst.ClusterAt
+		}
+	case ok:
+		return worst.Label, worst.ClusterAt
+	case p.gated:
+		return "SchedulingGated", p.gatedAt
+	}
+	return p.phase, 0
+}
+
+// worstContainer is the worst-ranked status among the regular containers and the native
+// sidecars not started, the first in that order among equals, and whether any has one. A
+// sidecar that has not started in an initialized pod is restarting, and no init step reads it.
+func (p podReading) worstContainer() (objectStatus, bool) {
+	candidates := slices.Clone(p.regulars)
+	for _, c := range p.inits {
+		if c.sidecar && c.holdsPod {
+			candidates = append(candidates, c)
+		}
+	}
+	var worst objectStatus
+	for _, c := range candidates {
+		if c.status.Label != "" && (worst.Label == "" || rankOf(c.status) < rankOf(worst)) {
+			worst = c.status
+		}
+	}
+	return worst, worst.Label != ""
+}
+
+// rankOf orders a container's status from worst to best, for the pod's reading: failing for
+// its own reason, a retry not yet proven, a proven one, pending for its own reason, not
+// ready, running, then finished, so a pod with a container still running never reads Completed.
+func rankOf(s objectStatus) int {
+	switch {
+	case s.Label == recoveringStarting:
+		return 1
+	case s.Label == recoveringRunning:
+		return 2
+	case s.Verdict == verdictFailing:
+		return 0
+	case s.Label == "NotReady":
+		return 4
+	case s.Verdict == verdictPending:
+		return 3
+	case s.Label == "Running":
+		return 5
+	}
+	return 6
 }
 
 // podStatusVerdict is the verdict on a status alone: ok, pending for a pod on its way up or an
@@ -90,121 +234,4 @@ func isInitProgress(reason string) bool {
 	_, doneErr := strconv.Atoi(done)
 	_, totalErr := strconv.Atoi(total)
 	return ok && doneErr == nil && totalErr == nil
-}
-
-// podReason mirrors kubectl's printPod, and gives the time on the fact its label came from: a
-// container's termination, a scheduling gate or the pod's deletion, 0 for any other. The bare
-// status.phase misreads a crash-looping pod (phase Running), an initializing one and a
-// terminating one: the status that matters lives in the containers' states.
-func podReason(pod map[string]any, conditions []conditionRow) (label string, at int64) {
-	phase, _, _ := unstructured.NestedString(pod, "status", "phase")
-	reason, _, _ := unstructured.NestedString(pod, "status", "reason")
-	label = reason
-	if label == "" {
-		label = phase
-	}
-	// A scheduling gate holds the pod before it has containers; kubectl lets their states
-	// override it.
-	if scheduled, _ := findCondition(conditions, "PodScheduled"); scheduled.Reason != nil && *scheduled.Reason == "SchedulingGated" {
-		label, at = "SchedulingGated", millisOf(scheduled.TransitionedAt)
-	}
-
-	// Init containers first: the first one not cleanly finished decides the status.
-	initStatuses := nestedSlice(pod, "status", "initContainerStatuses")
-	initSpecs := nestedSlice(pod, "spec", "initContainers")
-	initTotal := len(initSpecs)
-	if initTotal == 0 {
-		initTotal = len(initStatuses)
-	}
-	initializing := false
-	for i, item := range initStatuses {
-		c, _ := item.(map[string]any)
-		term, terminated := nestedMap(c, "state", "terminated")
-		waiting, _ := nestedMap(c, "state", "waiting")
-		exitCode, hasExitCode, _ := unstructured.NestedInt64(term, "exitCode")
-		started, _, _ := unstructured.NestedBool(c, "started")
-		if (terminated && hasExitCode && exitCode == 0) || (started && isRestartableInit(initSpecs, c)) {
-			continue
-		}
-		waitingReason := stringField(waiting, "reason")
-		at = millisAt(term, "finishedAt")
-		switch {
-		case terminated && stringField(term, "reason") != "":
-			label = "Init:" + stringField(term, "reason")
-		case terminated && signalOf(term) != 0:
-			label = "Init:Signal:" + strconv.FormatInt(signalOf(term), 10)
-		case terminated:
-			label = "Init:ExitCode:" + strconv.FormatInt(exitCode, 10)
-		case waitingReason != "" && waitingReason != "PodInitializing":
-			label = "Init:" + waitingReason
-		default:
-			label = "Init:" + strconv.Itoa(i) + "/" + strconv.Itoa(initTotal)
-		}
-		initializing = true
-		break
-	}
-
-	// Regular containers: the last one wins, as kubectl scans them in reverse.
-	if !initializing || conditionIsTrue(conditions, "Initialized") {
-		hasRunning := false
-		for _, item := range slices.Backward(nestedSlice(pod, "status", "containerStatuses")) {
-			c, _ := item.(map[string]any)
-			term, terminated := nestedMap(c, "state", "terminated")
-			waiting, _ := nestedMap(c, "state", "waiting")
-			_, running := nestedMap(c, "state", "running")
-			ready, _, _ := unstructured.NestedBool(c, "ready")
-			finishedAt := millisAt(term, "finishedAt")
-			switch {
-			case stringField(waiting, "reason") != "":
-				label, at = stringField(waiting, "reason"), 0
-			case stringField(term, "reason") != "":
-				label, at = stringField(term, "reason"), finishedAt
-			case terminated && signalOf(term) != 0:
-				label, at = "Signal:"+strconv.FormatInt(signalOf(term), 10), finishedAt
-			case terminated:
-				exitCode, _, _ := unstructured.NestedInt64(term, "exitCode")
-				label, at = "ExitCode:"+strconv.FormatInt(exitCode, 10), finishedAt
-			case ready && running:
-				hasRunning = true
-			}
-		}
-		// A restarted-and-recovered container leaves a stale Completed from its last
-		// termination.
-		if label == "Completed" && hasRunning {
-			label, at = "NotReady", 0
-			if conditionIsTrue(conditions, "Ready") {
-				label = "Running"
-			}
-		}
-	}
-
-	// Deletion wins over everything except a pod already in a terminal phase.
-	if deleting, _, _ := unstructured.NestedString(pod, "metadata", "deletionTimestamp"); deleting != "" {
-		switch {
-		case reason == "NodeLost":
-			label, at = "Unknown", deletionRequestedAt(pod)
-		case phase != "Succeeded" && phase != "Failed":
-			label, at = "Terminating", deletionRequestedAt(pod)
-		}
-	}
-	return label, at
-}
-
-// isRestartableInit says an init container is a native sidecar (restartPolicy Always), which
-// keeps running past initialization, so a started one does not hold the pod in an Init: state.
-func isRestartableInit(specs []any, status map[string]any) bool {
-	name := stringField(status, "name")
-	for _, item := range specs {
-		spec, _ := item.(map[string]any)
-		if stringField(spec, "name") == name && stringField(spec, "restartPolicy") == "Always" {
-			return true
-		}
-	}
-	return false
-}
-
-// signalOf is a terminated state's signal, 0 for none.
-func signalOf(term map[string]any) int64 {
-	signal, _, _ := unstructured.NestedInt64(term, "signal")
-	return signal
 }

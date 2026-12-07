@@ -40,10 +40,11 @@ const (
 	stmtRecordSpecChange
 	// A pod's retry (podrecovery.go): the status the row holds, read by the write that replaces
 	// it, and the janitor's reread of the statuses that expired.
-	stmtSelectStoredStatus
+	stmtSelectStoredContainerStatuses
 	stmtSelectNextStatusExpiry
 	stmtSelectExpiredStatuses
 	stmtRewriteStatus
+	stmtRewriteContainerStatuses
 	stmtDeleteObject
 	stmtSweepObjects
 	// What a deleted object leaves, one id per delete path, each off the path's own
@@ -320,10 +321,13 @@ var statements = []sqlstmt.Statement{
 		INSERT INTO spec_changes (object_uid, seq, at, relisted, changes, truncated, resource_version)
 		VALUES (?, ?, ?, ?, ?, ?, ?)`),
 
-	// On the writer, though a read: the write about to replace the row reads it.
-	stmtSelectStoredStatus: sqlstmt.OnWriter(`
-		SELECT COALESCE(status_label, ''), COALESCE(status_expires_at, 0), COALESCE(restart_count, 0)
-		FROM objects WHERE uid = ?`),
+	// Each of pod ?1's containers rows, by name. On the writer, though a read: the write about
+	// to replace the rows reads them.
+	stmtSelectStoredContainerStatuses: sqlstmt.OnWriter(`
+		SELECT name, init, position, COALESCE(status_label, ''), COALESCE(status_verdict, ''),
+		       COALESCE(restarts, 0), COALESCE(container_id, ''), COALESCE(status_expires_at, 0),
+		       COALESCE(retry_first_seen_at, 0)
+		FROM containers WHERE pod_uid = ?`),
 	// When the next status expires, NULL for none. The predicate is the partial index's, which
 	// SQLite uses only when the statement repeats it.
 	stmtSelectNextStatusExpiry: sqlstmt.OnReader(`
@@ -331,22 +335,35 @@ var statements = []sqlstmt.Statement{
 	// The ?2 statuses that expired first by ?1, each with its row's status and body. On the
 	// writer, though a read: it picks the rows the same transaction rewrites.
 	stmtSelectExpiredStatuses: sqlstmt.OnWriter(`
-		SELECT uid, COALESCE(status_label, ''), COALESCE(status_cluster_at, 0), status_expires_at,
-		       COALESCE(restart_count, 0), raw_json
+		SELECT uid, COALESCE(status_label, ''), COALESCE(status_verdict, ''), COALESCE(status_cluster_at, 0),
+		       raw_json
 		FROM objects WHERE status_expires_at <= ?1 ORDER BY status_expires_at LIMIT ?2`),
 	// ?2 the label, ?3 the verdict, ?5 the cluster's time and ?7 the expiry a reread gives row ?1.
 	// A new verdict is first seen at ?4, and a changed reading takes the write position ?6, as
-	// stmtUpsertObject has them.
+	// stmtUpsertObject has them; so does a container's, which ?8 says moved.
 	stmtRewriteStatus: sqlstmt.OnWriter(`
 		UPDATE objects SET
 		  status_first_seen_at = CASE WHEN status_verdict IS ?3 THEN status_first_seen_at ELSE ?4 END,
-		  write_seq = CASE WHEN status_label IS ?2 AND status_verdict IS ?3 AND status_cluster_at IS ?5
+		  write_seq = CASE WHEN status_label IS ?2 AND status_verdict IS ?3 AND status_cluster_at IS ?5 AND NOT ?8
 		                   THEN write_seq ELSE ?6 END,
 		  status_label = ?2,
 		  status_verdict = ?3,
 		  status_cluster_at = ?5,
 		  status_expires_at = ?7
 		WHERE uid = ?1`),
+	// ?2 is pod ?1's container statuses, each with its row's key, as a reread gives them.
+	// Materialized, the statuses drive the join and each finds its row by the primary key;
+	// otherwise SQLite scans them once per row of the pod.
+	stmtRewriteContainerStatuses: sqlstmt.OnWriter(`
+		UPDATE containers SET
+		  status_label = n.v ->> 'status_label',
+		  status_verdict = n.v ->> 'status_verdict',
+		  status_expires_at = n.v ->> 'status_expires_at',
+		  retry_first_seen_at = n.v ->> 'retry_first_seen_at'
+		FROM (WITH e(init, position, v) AS MATERIALIZED (
+		        SELECT value ->> 'init', value ->> 'position', value FROM json_each(?2))
+		      SELECT * FROM e) AS n
+		WHERE containers.pod_uid = ?1 AND containers.init = n.init AND containers.position = n.position`),
 
 	stmtDeleteObject: sqlstmt.OnWriter(`DELETE FROM objects WHERE uid=?`),
 
@@ -432,19 +449,21 @@ var statements = []sqlstmt.Statement{
 	stmtDeleteContainersOfPod:  sqlstmt.OnWriter(`DELETE FROM containers WHERE pod_uid=?`),
 	stmtDeleteContainersOfPods: sqlstmt.OnWriter(`DELETE FROM containers WHERE pod_uid IN (SELECT value FROM json_each(?))`),
 	// Materialized, since json_each renders value again on every reference and a row reads
-	// it eighteen times. Read off one text, the extractions share SQLite's parse of it.
+	// it twenty-one times. Read off one text, the extractions share SQLite's parse of it.
 	stmtInsertContainers: sqlstmt.OnWriter(`
 		INSERT INTO containers (
 			pod_uid, init, position, name, sidecar, image, running_image, image_id, container_id,
 			ready, restarts, state, reason, exit_code, last_reason, last_exit_code, last_container_id,
-			cpu_request, cpu_limit, memory_request, memory_limit
+			cpu_request, cpu_limit, memory_request, memory_limit, status_label, status_verdict,
+			status_expires_at, retry_first_seen_at
 		)
 		WITH c(v) AS MATERIALIZED (SELECT value FROM json_each(?2))
 		SELECT ?1, v ->> 'init', v ->> 'position', v ->> 'name', v ->> 'sidecar',
 			v ->> 'image', v ->> 'running_image', v ->> 'image_id', v ->> 'container_id', v ->> 'ready',
 			v ->> 'restarts', v ->> 'state', v ->> 'reason', v ->> 'exit_code', v ->> 'last_reason',
 			v ->> 'last_exit_code', v ->> 'last_container_id', v ->> 'cpu_request', v ->> 'cpu_limit',
-			v ->> 'memory_request', v ->> 'memory_limit'
+			v ->> 'memory_request', v ->> 'memory_limit', v ->> 'status_label', v ->> 'status_verdict',
+			v ->> 'status_expires_at', v ->> 'retry_first_seen_at'
 		FROM c`),
 
 	stmtDeleteRefsOfObject:  sqlstmt.OnWriter(`DELETE FROM refs WHERE object_uid=?`),

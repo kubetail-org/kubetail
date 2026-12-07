@@ -103,7 +103,7 @@ SELECT object_uid, key, value FROM main.labels;
 CREATE TEMP VIEW containers AS
 SELECT pod_uid, name, init, position, sidecar, image, running_image, image_id, container_id, ready,
        restarts, state, reason, exit_code, last_reason, last_exit_code, last_container_id,
-       cpu_request, cpu_limit, memory_request, memory_limit
+       cpu_request, cpu_limit, memory_request, memory_limit, status_label, status_verdict, status_expires_at
 FROM main.containers;
 
 -- Each live selector beside each live Pod of its namespace for which no term fails: a deleted

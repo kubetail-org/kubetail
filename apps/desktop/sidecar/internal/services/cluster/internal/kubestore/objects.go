@@ -75,9 +75,9 @@ type objectRow struct {
 	// objectStatus is the status as the dashboard draws it (objectstatus.go), empty for a
 	// kind with none.
 	objectStatus objectStatus
-	// retries are a Pod's retries (podrecovery.go), which the write resolves against the row
-	// it replaces.
-	retries podRetries
+	// pod is a Pod's reading (podstatus.go), whose retries the write resolves against the
+	// containers rows it replaces (podrecovery.go).
+	pod podReading
 }
 
 type ownerRef struct {
@@ -146,9 +146,12 @@ func projectObject(u *unstructured.Unstructured, fingerprinter *Fingerprinter) (
 	row.status = extractStatus(u, row.Conditions)
 	// The status is text a reader sees, so it is read off the sanitized copy, as the side
 	// tables are: a redaction that reaches a field a reader uses changes that kind's status.
-	row.objectStatus = readObjectStatus(sanitized, row.Conditions)
 	if row.Pod {
-		row.retries = readPodRetries(sanitized.Object, row.objectStatus, row.status.Restart.Int64)
+		row.pod = readPod(sanitized.Object, row.Conditions)
+		row.objectStatus = row.pod.status()
+		row.Containers = row.pod.withStatuses(row.Containers)
+	} else {
+		row.objectStatus = readObjectStatus(sanitized, row.Conditions)
 	}
 	if row.conditionsJSON, err = rowsJSON(row.Conditions); err != nil { // coverage:ignore plain values always marshal
 		return objectRow{}, fmt.Errorf("%w: %w", errUnprojectable, err)
@@ -347,7 +350,7 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 	if err := recordHistory(ctx, st, row, stamp); err != nil {
 		return err
 	}
-	status, statusExpiresAt, err := resolveStatus(ctx, st, row, stamp)
+	status, statusExpiresAt, containersJSON, err := resolveStatus(ctx, st, row, stamp)
 	if err != nil { // coverage:ignore the writer that ran the history statements in this transaction runs this read
 		return err
 	}
@@ -436,7 +439,7 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 			return err
 		}
 		if len(row.Containers) > 0 {
-			if _, err := st.Exec(ctx, stmtInsertContainers, row.UID, row.containersJSON); err != nil {
+			if _, err := st.Exec(ctx, stmtInsertContainers, row.UID, containersJSON); err != nil {
 				return err
 			}
 		}
@@ -444,18 +447,24 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 	return nil
 }
 
-// resolveStatus is the status the write stores and when it expires, 0 for never. Only a pod
-// running a retry reads the row it replaces.
-func resolveStatus(ctx context.Context, st stmts, row objectRow, stamp writeStamp) (objectStatus, int64, error) {
-	if len(row.retries.retries) == 0 {
-		return row.objectStatus, 0, nil
+// resolveStatus is the status the write stores, when it expires, 0 for never, and the
+// containers rows as stmtInsertContainers takes them. Only a pod with a container whose retry
+// can still read as recovering reads the containers rows it replaces; any other stores the rows
+// its projection encoded.
+func resolveStatus(ctx context.Context, st stmts, row objectRow, stamp writeStamp) (objectStatus, int64, string, error) {
+	if !row.pod.recovering(stamp.wall) {
+		return row.objectStatus, 0, row.containersJSON, nil
 	}
-	stored, err := storedStatusOf(ctx, st, row.UID)
-	if err != nil { // coverage:ignore the writer that ran the touch in this transaction runs this read
-		return objectStatus{}, 0, err
+	stored, err := storedContainersOf(ctx, st, row.UID)
+	if err != nil { // coverage:ignore the writer that ran the history statements in this transaction runs this read
+		return objectStatus{}, 0, "", err
 	}
-	status, expiresAt := row.retries.resolve(row.objectStatus, stamp.wall, stored)
-	return status, expiresAt, nil
+	pod := row.pod.resolve(stamp.wall, stored)
+	containersJSON, err := rowsJSON(pod.withStatuses(row.Containers))
+	if err != nil { // coverage:ignore plain values always marshal
+		return objectStatus{}, 0, "", err
+	}
+	return pod.status(), pod.statusExpiresAt(), containersJSON, nil
 }
 
 // reviveObject writes a uid the cache recorded as deleted as live again: its deleted_objects
