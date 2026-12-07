@@ -1664,14 +1664,14 @@ func TestChatSendHandsItsSnapshotToTheService(t *testing.T) {
 	}
 
 	send(`, snapshot: {callID: "call-1", from: "2026-10-17T09:14:02.118Z", to: "2026-10-17T09:14:31.902Z", lines: 38, atEnd: true, pinnedToEnd: true, paused: true, grep: "panic",
-		selected: [{timestamp: "2026-10-17T09:14:20.004Z", namespace: "payments", pod: "webapp-x", container: "app", previous: true, message: "boom"}], selectedCount: 2}`)
+		selected: [{timestamp: "2026-10-17T09:14:20.004Z", namespace: "payments", podName: "webapp-x", containerName: "app", previous: true, message: "boom"}], selectedCount: 2}`)
 	from := time.Date(2026, 10, 17, 9, 14, 2, 118_000_000, time.UTC)
 	to := time.Date(2026, 10, 17, 9, 14, 31, 902_000_000, time.UTC)
 	assert.Equal(t, &chat.Snapshot{
 		CallID: "call-1", From: &from, To: &to, Grep: new("panic"), Lines: 38, AtEnd: true, PinnedToEnd: true, Paused: true,
 		Selected: []chat.SelectedLine{{
 			Timestamp: time.Date(2026, 10, 17, 9, 14, 20, 4_000_000, time.UTC),
-			Namespace: "payments", Pod: "webapp-x", Container: "app", Previous: true, Message: "boom",
+			Namespace: "payments", PodName: "webapp-x", ContainerName: "app", Previous: true, Message: "boom",
 		}},
 		SelectedCount: 2,
 	}, testutil.Recv(t, rec.snaps, "the send"))
@@ -3539,7 +3539,7 @@ filters: [{field: Zone, values: ["eu-1a"]}], grep: "error"}`
 
 // logsLine is a line of prod/web-1/app saying hello.
 func logsLine(stamp time.Time) *logline.Record {
-	return &logline.Record{Timestamp: stamp, Message: "hello", Stream: logline.StreamKey{Namespace: "prod", Pod: "web-1", Container: "app"}, TruncatedBytes: 3}
+	return &logline.Record{Timestamp: stamp, Message: "hello", Stream: logline.StreamKey{Namespace: "prod", PodName: "web-1", ContainerName: "app"}, TruncatedBytes: 3}
 }
 
 // A first page with context reaches the service as asked, and its answer comes
@@ -3658,11 +3658,11 @@ func TestLogsTailStreamsUntilItEnds(t *testing.T) {
 	defer srv.Close()
 
 	resp, events := chatFrames(t, srv, `subscription { logsTail(id: "7", request: {cursor: "c", seen: ["line-a"], maxMessageBytes: 100}) {
-		type record { message truncatedBytes stream { pod } } notice { code message } ended { code message } } }`)
+		type record { message truncatedBytes stream { podName } } notice { code message } ended { code message } } }`)
 	defer resp.Body.Close()
 
 	line := testutil.Recv(t, events, "the line").data
-	assert.Contains(t, line, `"type":"Line","record":{"message":"hello","truncatedBytes":3,"stream":{"pod":"web-1"}},"notice":null,"ended":null`)
+	assert.Contains(t, line, `"type":"Line","record":{"message":"hello","truncatedBytes":3,"stream":{"podName":"web-1"}},"notice":null,"ended":null`)
 	cursor := "c"
 	assert.Equal(t, logs.TailRequest{Cursor: &cursor, Seen: []string{"line-a"}, MaxMessageBytes: 100}, fake.follow)
 	assert.Contains(t, testutil.Recv(t, events, "the notice").data, `"type":"Notice","record":null,"notice":{"code":"stream-skipped","message":"prod/web-2/app: forbidden"},"ended":null`)

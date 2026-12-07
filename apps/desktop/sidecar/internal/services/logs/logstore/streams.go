@@ -29,22 +29,22 @@ import (
 // FinishedAt zero while the instance runs. Owners is the UID of each controller above
 // the pod, nearest first, as the mirror shows it; a row the file answers carries none.
 type Stream struct {
-	ID          int64
-	Namespace   string
-	Pod         string
-	PodUID      string
-	Container   string
-	Default     bool
-	ContainerID string
-	StartedAt   int64
-	FinishedAt  int64
-	Node        string
-	Region      string
-	Zone        string
-	OS          string
-	Arch        string
-	Labels      string
-	Owners      []string
+	ID            int64
+	Namespace     string
+	PodName       string
+	PodUID        string
+	ContainerName string
+	Default       bool
+	ContainerID   string
+	StartedAt     int64
+	FinishedAt    int64
+	NodeName      string
+	Region        string
+	Zone          string
+	OS            string
+	Arch          string
+	Labels        string
+	Owners        []string
 }
 
 // PutStreams files each row's instance, inserting the ones the file lacks and updating
@@ -69,7 +69,7 @@ func (s *Store) PutStreams(ctx context.Context, rows []Stream) ([]int64, error) 
 				return err
 			}
 			if row.Default {
-				if _, err := st.Exec(ctx, stmtMoveDefault, row.Namespace, row.Pod, row.PodUID, row.Container); err != nil {
+				if _, err := st.Exec(ctx, stmtMoveDefault, row.Namespace, row.PodName, row.PodUID, row.ContainerName); err != nil {
 					return err
 				}
 			}
@@ -108,7 +108,7 @@ func (s *Store) FinishStreams(ctx context.Context, rows []Stream) error {
 	err = s.inTx(ctx, func(ctx context.Context, st stmts) error {
 		for _, row := range rows {
 			var id int64
-			err := st.QueryRow(ctx, stmtFinishStream, row.Namespace, row.Pod, row.Container, row.ContainerID, row.FinishedAt).Scan(&id)
+			err := st.QueryRow(ctx, stmtFinishStream, row.Namespace, row.PodName, row.ContainerName, row.ContainerID, row.FinishedAt).Scan(&id)
 			switch {
 			case errors.Is(err, sql.ErrNoRows):
 				continue
@@ -141,7 +141,7 @@ func (s *Store) filed(ctx context.Context, rows []Stream) ([]int64, bool, error)
 			}
 			if row.Default {
 				var unsettled bool
-				if err := st.QueryRow(ctx, stmtDefaultUnsettled, row.Namespace, row.Pod, row.PodUID, row.Container).Scan(&unsettled); err != nil || unsettled {
+				if err := st.QueryRow(ctx, stmtDefaultUnsettled, row.Namespace, row.PodName, row.PodUID, row.ContainerName).Scan(&unsettled); err != nil || unsettled {
 					return err
 				}
 			}
@@ -161,7 +161,7 @@ func (s *Store) filed(ctx context.Context, rows []Stream) ([]int64, bool, error)
 
 // selectStream is the file's row of row's instance, and whether it holds one.
 func selectStream(ctx context.Context, st stmts, row Stream) (Stream, bool, error) {
-	rows, err := st.Query(ctx, stmtSelectStream, row.Namespace, row.Pod, row.Container, row.ContainerID)
+	rows, err := st.Query(ctx, stmtSelectStream, row.Namespace, row.PodName, row.ContainerName, row.ContainerID)
 	if err != nil {
 		return Stream{}, false, err
 	}
@@ -176,7 +176,7 @@ func selectStream(ctx context.Context, st stmts, row Stream) (Stream, bool, erro
 // current is whether held, the file's row of row's instance, is what
 // stmtUpdateStream would leave it as.
 func current(held, row Stream) bool {
-	return held.Node == row.Node && held.Region == row.Region && held.Zone == row.Zone &&
+	return held.NodeName == row.NodeName && held.Region == row.Region && held.Zone == row.Zone &&
 		held.OS == row.OS && held.Arch == row.Arch && held.Labels == row.Labels && held.Default == row.Default &&
 		(held.StartedAt != 0 || row.StartedAt == 0) && (held.FinishedAt != 0 || row.FinishedAt == 0)
 }
@@ -189,7 +189,7 @@ func (s *Store) unfinished(ctx context.Context, rows []Stream) (bool, error) {
 		for _, row := range rows {
 			var id int64
 			var finished sql.NullInt64
-			err := st.QueryRow(ctx, stmtSelectStreamState, row.Namespace, row.Pod, row.Container, row.ContainerID).Scan(&id, &finished)
+			err := st.QueryRow(ctx, stmtSelectStreamState, row.Namespace, row.PodName, row.ContainerName, row.ContainerID).Scan(&id, &finished)
 			switch {
 			case errors.Is(err, sql.ErrNoRows):
 				continue
@@ -208,18 +208,18 @@ func (s *Store) unfinished(ctx context.Context, rows []Stream) (bool, error) {
 
 // putStream files row and answers its id, and whether this write set its finished_at.
 func putStream(ctx context.Context, st stmts, row Stream) (id int64, finished bool, err error) {
-	name := []any{row.Namespace, row.Pod, row.Container, row.ContainerID}
+	name := []any{row.Namespace, row.PodName, row.ContainerName, row.ContainerID}
 	var was sql.NullInt64
 	err = st.QueryRow(ctx, stmtSelectStreamState, name...).Scan(&id, &was)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		err = st.QueryRow(ctx, stmtInsertStream, row.Namespace, row.Pod, row.PodUID, row.Container, row.Default, row.ContainerID,
-			nullable(row.StartedAt), nullable(row.FinishedAt), row.Node, row.Region, row.Zone, row.OS, row.Arch, row.Labels).Scan(&id)
+		err = st.QueryRow(ctx, stmtInsertStream, row.Namespace, row.PodName, row.PodUID, row.ContainerName, row.Default, row.ContainerID,
+			nullable(row.StartedAt), nullable(row.FinishedAt), row.NodeName, row.Region, row.Zone, row.OS, row.Arch, row.Labels).Scan(&id)
 		return id, err == nil && row.FinishedAt != 0, err
 	case err != nil: // coverage:ignore filed just read the same row; only the file failing between reaches it
 		return 0, false, err
 	}
-	_, err = st.Exec(ctx, stmtUpdateStream, append(name, row.Node, row.Region, row.Zone, row.OS, row.Arch, row.Labels,
+	_, err = st.Exec(ctx, stmtUpdateStream, append(name, row.NodeName, row.Region, row.Zone, row.OS, row.Arch, row.Labels,
 		nullable(row.StartedAt), nullable(row.FinishedAt), row.Default)...)
 	return id, err == nil && !was.Valid && row.FinishedAt != 0, err
 }
@@ -286,8 +286,8 @@ func (s *Store) OwnedStreams(ctx context.Context, owner string) ([]Owned, error)
 func scanStream(rows *sql.Rows, more ...any) (Stream, error) {
 	var row Stream
 	var started, finished sql.NullInt64
-	dest := []any{&row.ID, &row.Namespace, &row.Pod, &row.PodUID, &row.Container, &row.Default, &row.ContainerID,
-		&started, &finished, &row.Node, &row.Region, &row.Zone, &row.OS, &row.Arch, &row.Labels}
+	dest := []any{&row.ID, &row.Namespace, &row.PodName, &row.PodUID, &row.ContainerName, &row.Default, &row.ContainerID,
+		&started, &finished, &row.NodeName, &row.Region, &row.Zone, &row.OS, &row.Arch, &row.Labels}
 	err := rows.Scan(append(dest, more...)...)
 	row.StartedAt, row.FinishedAt = started.Int64, finished.Int64
 	return row, err

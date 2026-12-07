@@ -43,8 +43,8 @@ export function previousNanosecond(timestamp: string): string {
 }
 
 /** A line's container as the server keys `seen`: its current and previous runs are one. */
-export function containerKey({ namespace, pod, container }: LogLine['stream']): string {
-  return `${namespace}/${pod}/${container}`;
+export function containerKey({ namespace, podName, containerName }: LogLine['stream']): string {
+  return `${namespace}/${podName}/${containerName}`;
 }
 
 // What the window holds: the lines in the order the client answered them, and every

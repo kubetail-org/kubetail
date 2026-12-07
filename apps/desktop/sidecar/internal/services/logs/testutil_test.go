@@ -659,13 +659,13 @@ func to(d time.Duration) logline.Bound {
 // lineAt is the line cursor of key's line at d past 10:00, from the first instance
 // of a fixture pod, the ordinal-th of its moment.
 func lineAt(key logline.StreamKey, d time.Duration, ordinal int) logline.Cursor {
-	return logline.Cursor{Namespace: key.Namespace, Pod: key.Pod, Container: key.Container, ContainerID: containerID("uid-"+key.Pod, key.Container, 0), Timestamp: at(d), Ordinal: ordinal}
+	return logline.Cursor{Namespace: key.Namespace, PodName: key.PodName, ContainerName: key.ContainerName, ContainerID: containerID("uid-"+key.PodName, key.ContainerName, 0), Timestamp: at(d), Ordinal: ordinal}
 }
 
 // line cursor is the cursor of pod/container's line at d past 10:00, in prod, the
 // ordinal-th of its moment, from the first instance of a fixture pod.
 func lineCursorFor(pod, container string, d time.Duration, ordinal int) *string {
-	return cursorOf(lineAt(logline.StreamKey{Namespace: "prod", Pod: pod, Container: container}, d, ordinal))
+	return cursorOf(lineAt(logline.StreamKey{Namespace: "prod", PodName: pod, ContainerName: container}, d, ordinal))
 }
 
 // cursorOf is c encoded, as a page's edge carries it.
@@ -700,7 +700,7 @@ func line(pod, container string, d time.Duration, msg string) logline.Record {
 }
 
 func nth(pod, container string, d time.Duration, ordinal int, msg string) logline.Record {
-	return logline.Record{Timestamp: at(d), Message: msg, Stream: logline.StreamKey{Namespace: "prod", Pod: pod, Container: container}, ContainerID: containerID("uid-"+pod, container, 0), Ordinal: ordinal}
+	return logline.Record{Timestamp: at(d), Message: msg, Stream: logline.StreamKey{Namespace: "prod", PodName: pod, ContainerName: container}, ContainerID: containerID("uid-"+pod, container, 0), Ordinal: ordinal}
 }
 
 // testRetention is the production setting with no janitor, which a test about
@@ -763,7 +763,7 @@ func (s *fakeBackend) set(key string, r fakeRead) {
 }
 
 func (s *fakeBackend) read(ctx context.Context, st kubelet.Log) *kubelet.Read {
-	key := st.Key.Pod + "/" + st.Key.Container
+	key := st.Key.PodName + "/" + st.Key.ContainerName
 	s.mu.Lock()
 	r := s.reads[key]
 	s.mu.Unlock()
@@ -887,7 +887,7 @@ func until(d time.Duration) Window { return Window{Until: moment(d - time.Nanose
 // first at d past 10:00 hands out, in an open window: a read back from that line,
 // exclusive, size lines a page.
 func prevFrom(scope Scope, pod, container string, d time.Duration, size int) FetchRequest {
-	c := pageCursor{Scope: scope, ResolvedAt: at(time.Hour), at: lineAt(logline.StreamKey{Namespace: "prod", Pod: pod, Container: container}, d, 0)}
+	c := pageCursor{Scope: scope, ResolvedAt: at(time.Hour), at: lineAt(logline.StreamKey{Namespace: "prod", PodName: pod, ContainerName: container}, d, 0)}
 	return FetchRequest{Cursor: encoded(c), PageSize: size}
 }
 
@@ -916,8 +916,8 @@ func linesOf(lines []string) []logline.Record {
 // node-a, and its default container when the container is app.
 func rowOf(pod, container string) logstore.Stream {
 	return logstore.Stream{
-		Namespace: "prod", Pod: pod, Container: container, ContainerID: containerID("uid-"+pod, container, 0),
-		Node: "node-a", Region: "eu", Zone: "eu-1a", OS: "linux", Arch: "amd64", Labels: "{}", PodUID: "uid-" + pod,
+		Namespace: "prod", PodName: pod, ContainerName: container, ContainerID: containerID("uid-"+pod, container, 0),
+		NodeName: "node-a", Region: "eu", Zone: "eu-1a", OS: "linux", Arch: "amd64", Labels: "{}", PodUID: "uid-" + pod,
 		Default: container == "app",
 	}
 }

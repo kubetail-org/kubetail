@@ -38,8 +38,8 @@ const line = (over: Partial<LogLine> = {}): LogLine => ({
   cursor: 'c1',
   message: 'GET /healthz 200',
   truncatedBytes: 0,
-  stream: { namespace: 'prod', pod: 'webapp-7f9c', container: 'istio-proxy', previous: false },
-  place: { node: 'node-a', region: 'eu-west-1', zone: 'eu-west-1b', os: 'linux', arch: 'arm64' },
+  stream: { namespace: 'prod', podName: 'webapp-7f9c', containerName: 'istio-proxy', previous: false },
+  place: { nodeName: 'node-a', region: 'eu-west-1', zone: 'eu-west-1b', os: 'linux', arch: 'arm64' },
   gap: null,
   ...over,
 });
@@ -158,7 +158,7 @@ describe('LogViewerRow', () => {
 
   it('draws markup in a line as its text', () => {
     const markup = '<img src=x onerror="alert(1)"><b>bold</b>';
-    render(<Row columns={ALL} of={line({ message: markup, stream: { ...line().stream, pod: '<i>pod</i>' } })} />);
+    render(<Row columns={ALL} of={line({ message: markup, stream: { ...line().stream, podName: '<i>pod</i>' } })} />);
     expect(row().querySelector('img, b, i')).toBeNull();
     expect(cellOf('Message')).toHaveTextContent(markup);
     expect(cellOf('Pod')).toHaveTextContent('<i>pod</i>');
@@ -202,7 +202,7 @@ describe('LogViewerRow', () => {
 
   it("names a previous instance's hole as the previous instance's", () => {
     const gap = { after: local(2026, 9, 15, 9, 0, 0, 0), before: local(2026, 9, 15, 9, 5, 3, 123) };
-    const stream = { namespace: 'prod', pod: 'webapp-7f9c', container: 'istio-proxy', previous: true };
+    const stream = { namespace: 'prod', podName: 'webapp-7f9c', containerName: 'istio-proxy', previous: true };
     render(<Row of={line({ gap, stream })} />);
     expect(screen.getByTestId('log-gap')).toHaveTextContent(
       'Lines may be missing from prod/webapp-7f9c/istio-proxy (previous) between',
@@ -228,7 +228,7 @@ describe('LogViewerRow', () => {
 
   it("spells out what cluster text could hide in a hole's notice", () => {
     const gap = { after: local(2026, 9, 15, 9, 0, 0, 0), before: local(2026, 9, 15, 9, 5, 3, 123) };
-    render(<Row of={line({ gap, stream: { ...line().stream, pod: 'web\u202Eevil' } })} />);
+    render(<Row of={line({ gap, stream: { ...line().stream, podName: 'web\u202Eevil' } })} />);
     expect(screen.getByTestId('log-gap').querySelector('mark')).not.toBeNull();
   });
 

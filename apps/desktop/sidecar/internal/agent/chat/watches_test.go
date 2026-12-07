@@ -117,7 +117,7 @@ func startWatchTurn(t *testing.T, s *service, wt *watchTool, chatID *ChatID, key
 // matchedEnd is a watch that held one line.
 var matchedEnd = tools.WatchEnd{Status: tools.WatchMatched, Result: tools.WatchResult{
 	Text: "Watched 1 line of pods/a in prod.\n2026-10-18T09:00:00Z prod/a/app panic", EndedBecause: "it reached its line limit",
-	Lines: []tools.LogsReadLine{{Timestamp: time.Date(2026, 10, 18, 9, 0, 0, 0, time.UTC), Namespace: "prod", Pod: "a", Container: "app", Message: "panic"}},
+	Lines: []tools.LogsReadLine{{Timestamp: time.Date(2026, 10, 18, 9, 0, 0, 0, time.UTC), Namespace: "prod", PodName: "a", ContainerName: "app", Message: "panic"}},
 }}
 
 // resultOf is the task row's result, read back as the watch wrote it.

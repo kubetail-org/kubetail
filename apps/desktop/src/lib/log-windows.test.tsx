@@ -86,7 +86,7 @@ const windowOn = (
 const pushOf = (count: number, { generation = 1, revision = 1, visible = 1 } = {}): ViewportPush => {
   const selection = Array.from({ length: count }, (_, i) => ({
     timestamp: '2026-10-08T14:04:00Z',
-    stream: { namespace: 'prod', pod: 'web-0', container: 'app', previous: false },
+    stream: { namespace: 'prod', podName: 'web-0', containerName: 'app', previous: false },
     message: `line ${i}`,
   }));
   return {

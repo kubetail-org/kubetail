@@ -122,8 +122,8 @@ function line(i: number, over: Partial<LogLine['stream']> = {}): LogLine {
     cursor: `c${i}`,
     message: `line ${i}`,
     truncatedBytes: 0,
-    stream: { namespace: 'prod', pod: 'webapp', container: 'app', previous: false, ...over },
-    place: { node: '', region: '', zone: '', os: '', arch: '' },
+    stream: { namespace: 'prod', podName: 'webapp', containerName: 'app', previous: false, ...over },
+    place: { nodeName: '', region: '', zone: '', os: '', arch: '' },
     gap: null,
   };
 }

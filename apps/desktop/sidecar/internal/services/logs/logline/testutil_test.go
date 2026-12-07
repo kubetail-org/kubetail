@@ -38,11 +38,11 @@ func line(pod, container string, d time.Duration, msg string) Record {
 }
 
 func nth(pod, container string, d time.Duration, ordinal int, msg string) Record {
-	return Record{Timestamp: at(d), Message: msg, Stream: StreamKey{Namespace: "prod", Pod: pod, Container: container}, ContainerID: containerID("uid-"+pod, container, 0), Ordinal: ordinal}
+	return Record{Timestamp: at(d), Message: msg, Stream: StreamKey{Namespace: "prod", PodName: pod, ContainerName: container}, ContainerID: containerID("uid-"+pod, container, 0), Ordinal: ordinal}
 }
 
 // lineAt is the line cursor of key's line at d past 10:00, from the first instance
 // of a fixture pod, the ordinal-th of its moment.
 func lineAt(key StreamKey, d time.Duration, ordinal int) Cursor {
-	return Cursor{ContainerName{key.Namespace, key.Pod, key.Container}, RunPlace{containerID("uid-"+key.Pod, key.Container, 0), at(d), ordinal}}
+	return Cursor{ContainerKey{key.Namespace, key.PodName, key.ContainerName}, RunPlace{containerID("uid-"+key.PodName, key.ContainerName, 0), at(d), ordinal}}
 }

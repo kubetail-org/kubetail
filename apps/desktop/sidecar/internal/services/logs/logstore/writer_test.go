@@ -122,7 +122,7 @@ func TestTwoTailsLandInOneWrite(t *testing.T) {
 	s, tick := newWriterStore(t, testRetention)
 	a, b := twoStreams(t, s)
 	quiet := app()
-	quiet.Container, quiet.ContainerID, quiet.Default = "quiet", "containerd://3", false
+	quiet.ContainerName, quiet.ContainerID, quiet.Default = "quiet", "containerd://3", false
 	ids, err := s.PutStreams(t.Context(), []Stream{quiet})
 	require.NoError(t, err)
 	pings := subscribe(t, s, a, b, ids[0])
@@ -467,7 +467,7 @@ func TestATailPastATrimGoesOnInAChunkOfItsOwn(t *testing.T) {
 	row := app()
 	row.FinishedAt = second(2)
 	other := app()
-	other.Container, other.ContainerID, other.Default = "proxy", "containerd://2", false
+	other.ContainerName, other.ContainerID, other.Default = "proxy", "containerd://2", false
 	ids, err := s.PutStreams(t.Context(), []Stream{row, other})
 	require.NoError(t, err)
 	pings := subscribe(t, s, ids[0])

@@ -61,7 +61,7 @@ func TestTheContextBlockMatchesItsGolden(t *testing.T) {
 		CallID: "c", From: &from, To: &to, Lines: 38, AtEnd: true, PinnedToEnd: true,
 		Selected: []SelectedLine{{
 			Timestamp: time.Date(2026, 3, 15, 9, 14, 20, 4_000_000, time.UTC), Namespace: "payments",
-			Pod: "webapp-7d9f-x2k", Container: "app", Message: "panic: assignment to entry in nil map",
+			PodName: "webapp-7d9f-x2k", ContainerName: "app", Message: "panic: assignment to entry in nil map",
 		}},
 		SelectedCount: 1,
 	})

@@ -23,8 +23,8 @@ const line = (i: number): LogLine => ({
   cursor: `c${i}`,
   message: `line ${i}`,
   truncatedBytes: 0,
-  stream: { namespace: 'payments', pod: 'webapp-x', container: 'app', previous: i === 1 },
-  place: { node: 'n1', region: '', zone: '', os: 'linux', arch: 'arm64' },
+  stream: { namespace: 'payments', podName: 'webapp-x', containerName: 'app', previous: i === 1 },
+  place: { nodeName: 'n1', region: '', zone: '', os: 'linux', arch: 'arm64' },
   gap: null,
 });
 
@@ -53,16 +53,16 @@ describe('snapshotOf', () => {
         {
           timestamp: line(0).timestamp,
           namespace: 'payments',
-          pod: 'webapp-x',
-          container: 'app',
+          podName: 'webapp-x',
+          containerName: 'app',
           previous: false,
           message: 'line 0',
         },
         {
           timestamp: line(1).timestamp,
           namespace: 'payments',
-          pod: 'webapp-x',
-          container: 'app',
+          podName: 'webapp-x',
+          containerName: 'app',
           previous: true,
           message: 'line 1',
         },

@@ -28,9 +28,9 @@ export type LogLine = {
   /** The bytes the server cut off `message` at the request's cap, 0 when whole. */
   truncatedBytes: number;
   /** The log the line came from. Its four fields together name it. */
-  stream: { namespace: string; pod: string; container: string; previous: boolean };
+  stream: { namespace: string; podName: string; containerName: string; previous: boolean };
   /** Where the stream's pod runs. Empty where unknown, and no part of the stream's name. */
-  place: { node: string; region: string; zone: string; os: string; arch: string };
+  place: { nodeName: string; region: string; zone: string; os: string; arch: string };
   /**
    * Lines of the stream that may be missing just before this one, null when none are: the
    * stamps, RFC 3339, of the last known line before the hole and the first known line past it.

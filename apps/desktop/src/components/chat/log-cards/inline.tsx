@@ -88,7 +88,7 @@ export function LineRow({ line, oneStream, tag = null }: { line: LogLine; oneStr
       <Dot line={line} />
       {!oneStream && (
         <span data-testid="logs-inline-stream" className="shrink-0 text-muted-foreground">
-          <VisibleText text={`${line.stream.pod}/${line.stream.container}`} />
+          <VisibleText text={`${line.stream.podName}/${line.stream.containerName}`} />
         </span>
       )}
       <span className="min-w-0 truncate">

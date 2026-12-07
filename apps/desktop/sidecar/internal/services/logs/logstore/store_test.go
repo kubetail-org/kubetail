@@ -360,7 +360,7 @@ func TestAnOperationTheCloseInterruptsIsClosed(t *testing.T) {
 func twoStreams(t *testing.T, s *Store) (int64, int64) {
 	t.Helper()
 	sidecar := app()
-	sidecar.Container, sidecar.ContainerID, sidecar.Default = "proxy", "containerd://2", false
+	sidecar.ContainerName, sidecar.ContainerID, sidecar.Default = "proxy", "containerd://2", false
 	ids, err := s.PutStreams(t.Context(), []Stream{app(), sidecar})
 	require.NoError(t, err)
 	return ids[0], ids[1]

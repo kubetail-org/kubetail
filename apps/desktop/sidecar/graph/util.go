@@ -538,7 +538,7 @@ func snapshotOf(in *model.LogsViewSnapshotInput) *chat.Snapshot {
 	selected := make([]chat.SelectedLine, len(in.Selected))
 	for i, l := range in.Selected {
 		selected[i] = chat.SelectedLine{
-			Timestamp: l.Timestamp, Namespace: l.Namespace, Pod: l.Pod, Container: l.Container,
+			Timestamp: l.Timestamp, Namespace: l.Namespace, PodName: l.PodName, ContainerName: l.ContainerName,
 			Previous: l.Previous, Message: l.Message,
 		}
 	}

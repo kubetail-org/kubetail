@@ -42,8 +42,8 @@ const line = (i: number, over: Partial<LogLine> = {}): LogLine => ({
   cursor: `c${i}`,
   message: `line ${i}`,
   truncatedBytes: 0,
-  stream: { namespace: 'prod', pod: 'web-0', container: 'app', previous: false },
-  place: { node: 'n', region: '', zone: '', os: 'linux', arch: 'amd64' },
+  stream: { namespace: 'prod', podName: 'web-0', containerName: 'app', previous: false },
+  place: { nodeName: 'n', region: '', zone: '', os: 'linux', arch: 'amd64' },
   gap: null,
   ...over,
 });
@@ -97,7 +97,10 @@ describe('LogsViewInline', () => {
     const { container } = draw(
       state({
         lines: [
-          line(0, { message: 'ok‮evil', stream: { namespace: 'prod', pod: 'web‮1', container: 'app', previous: false } }),
+          line(0, {
+            message: 'ok‮evil',
+            stream: { namespace: 'prod', podName: 'web‮1', containerName: 'app', previous: false },
+          }),
         ],
       }),
       deployment,

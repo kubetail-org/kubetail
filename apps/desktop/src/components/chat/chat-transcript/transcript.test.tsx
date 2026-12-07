@@ -423,8 +423,8 @@ describe('ChatTranscript', () => {
             {
               timestamp: '2026-10-17T09:14:00Z',
               namespace: 'prod',
-              pod: 'webapp-a',
-              container: 'app',
+              podName: 'webapp-a',
+              containerName: 'app',
               previous: false,
               message: 'panic: nil map',
               truncatedBytes: 0,
@@ -492,8 +492,8 @@ describe('ChatTranscript', () => {
     const line = {
       timestamp: '2026-10-18T13:51:00Z',
       namespace: 'prod',
-      pod: 'webapp-a',
-      container: 'app',
+      podName: 'webapp-a',
+      containerName: 'app',
       previous: false,
       message: 'panic: nil map',
       truncatedBytes: 0,

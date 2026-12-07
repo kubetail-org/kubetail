@@ -176,8 +176,8 @@ const ChatMessageCollectionWatchDocument = graphql(`
               lines {
                 timestamp
                 namespace
-                pod
-                container
+                podName
+                containerName
                 previous
                 message
                 gap {
@@ -301,8 +301,8 @@ const ChatMessageCollectionWatchDocument = graphql(`
             matched {
               timestamp
               namespace
-              pod
-              container
+              podName
+              containerName
               previous
               message
               gap {

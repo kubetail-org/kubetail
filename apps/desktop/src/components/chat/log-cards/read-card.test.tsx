@@ -41,8 +41,8 @@ beforeEach(() => {
 const line = (i: number, message = `line ${i}`): LogsReadAction['lines'][number] => ({
   timestamp: `2026-10-17T09:14:${String(i).padStart(2, '0')}Z`,
   namespace: 'prod',
-  pod: 'webapp-a',
-  container: 'app',
+  podName: 'webapp-a',
+  containerName: 'app',
   previous: false,
   message,
   truncatedBytes: 0,

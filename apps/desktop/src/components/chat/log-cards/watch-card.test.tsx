@@ -41,8 +41,8 @@ beforeEach(() => {
 const line = (i: number, message = `panic ${i}`): LogsWatchTask['matched'][number] => ({
   timestamp: `2026-10-18T13:51:${String(i).padStart(2, '0')}Z`,
   namespace: 'payments',
-  pod: 'webapp-a',
-  container: 'app',
+  podName: 'webapp-a',
+  containerName: 'app',
   previous: false,
   message,
   truncatedBytes: 0,

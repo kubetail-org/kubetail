@@ -97,7 +97,7 @@ func TestARecordIsTheActionsLine(t *testing.T) {
 	rec.Gap = &logline.Gap{After: rec.Timestamp.Add(-time.Second), Before: rec.Timestamp}
 	rec.TruncatedBytes = 5
 	assert.Equal(t, tools.LogsReadLine{
-		Timestamp: rec.Timestamp, Namespace: "prod", Pod: "webapp-a", Container: "app", Previous: true, Message: "a", Gap: rec.Gap,
+		Timestamp: rec.Timestamp, Namespace: "prod", PodName: "webapp-a", ContainerName: "app", Previous: true, Message: "a", Gap: rec.Gap,
 		TruncatedBytes: 5,
 	}, ReadLine(rec))
 
@@ -114,7 +114,7 @@ func TestARecordIsTheActionsLine(t *testing.T) {
 func record(offset time.Duration, ordinal int, msg string) logline.Record {
 	return logline.Record{
 		Timestamp: time.Date(2026, 10, 17, 9, 14, 0, 0, time.UTC).Add(offset), Message: msg,
-		Stream:      logline.StreamKey{Namespace: "prod", Pod: "webapp-a", Container: "app"},
+		Stream:      logline.StreamKey{Namespace: "prod", PodName: "webapp-a", ContainerName: "app"},
 		ContainerID: "containerd://3f9a", Ordinal: ordinal,
 	}
 }

@@ -71,8 +71,8 @@ class LogTailer {
 }
 
 const DEFAULT_STREAM: FakeStream = {
-  stream: { namespace: 'default', pod: 'fake-0', container: 'main', previous: false },
-  place: { node: 'fake-node', region: '', zone: '', os: 'linux', arch: 'amd64' },
+  stream: { namespace: 'default', podName: 'fake-0', containerName: 'main', previous: false },
+  place: { nodeName: 'fake-node', region: '', zone: '', os: 'linux', arch: 'amd64' },
 };
 
 // Each stream takes `weight` turns a round, spread evenly through it: turn k of a stream
@@ -196,8 +196,8 @@ export class FakeClient implements Client {
 
   /** Keeps a stream's lines out of every page and follow, and names it in each page's notices. */
   skip(stream: LogLine['stream']): void {
-    const { namespace, pod, container, previous } = stream;
-    const name = `${namespace}/${pod}/${container}${previous ? ' (previous)' : ''}`;
+    const { namespace, podName, containerName, previous } = stream;
+    const name = `${namespace}/${podName}/${containerName}${previous ? ' (previous)' : ''}`;
     this.skipped.set(streamKey(stream), { code: 'stream-skipped', message: `${name}: the fake skipped it` });
   }
 
@@ -386,7 +386,7 @@ export class FakeClient implements Client {
     this.log.push({
       timestamp: new Date(ms).toISOString(),
       cursor: lineCursor(index),
-      message: `fake line ${index} from ${stream.pod}/${stream.container}`,
+      message: `fake line ${index} from ${stream.podName}/${stream.containerName}`,
       truncatedBytes: this.truncate[index] ?? 0,
       stream,
       place,
@@ -427,5 +427,5 @@ function delay(ms: number): Promise<void> {
   });
 }
 
-const streamKey = ({ namespace, pod, container, previous }: LogLine['stream']) =>
-  `${namespace}/${pod}/${container}/${previous}`;
+const streamKey = ({ namespace, podName, containerName, previous }: LogLine['stream']) =>
+  `${namespace}/${podName}/${containerName}/${previous}`;

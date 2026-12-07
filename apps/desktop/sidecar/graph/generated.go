@@ -664,11 +664,11 @@ type ComplexityRoot struct {
 	}
 
 	LogPlace struct {
-		Arch   func(childComplexity int) int
-		Node   func(childComplexity int) int
-		OS     func(childComplexity int) int
-		Region func(childComplexity int) int
-		Zone   func(childComplexity int) int
+		Arch     func(childComplexity int) int
+		NodeName func(childComplexity int) int
+		OS       func(childComplexity int) int
+		Region   func(childComplexity int) int
+		Zone     func(childComplexity int) int
 	}
 
 	LogRecord struct {
@@ -688,10 +688,10 @@ type ComplexityRoot struct {
 	}
 
 	LogStream struct {
-		Container func(childComplexity int) int
-		Namespace func(childComplexity int) int
-		Pod       func(childComplexity int) int
-		Previous  func(childComplexity int) int
+		ContainerName func(childComplexity int) int
+		Namespace     func(childComplexity int) int
+		PodName       func(childComplexity int) int
+		Previous      func(childComplexity int) int
 	}
 
 	LogsFetchRequest struct {
@@ -739,11 +739,11 @@ type ComplexityRoot struct {
 	}
 
 	LogsReadLine struct {
-		Container      func(childComplexity int) int
+		ContainerName  func(childComplexity int) int
 		Gap            func(childComplexity int) int
 		Message        func(childComplexity int) int
 		Namespace      func(childComplexity int) int
-		Pod            func(childComplexity int) int
+		PodName        func(childComplexity int) int
 		Previous       func(childComplexity int) int
 		Timestamp      func(childComplexity int) int
 		TruncatedBytes func(childComplexity int) int
@@ -3837,12 +3837,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.LogPlace.Arch(childComplexity), true
-	case "LogPlace.node":
-		if e.ComplexityRoot.LogPlace.Node == nil {
+	case "LogPlace.nodeName":
+		if e.ComplexityRoot.LogPlace.NodeName == nil {
 			break
 		}
 
-		return e.ComplexityRoot.LogPlace.Node(childComplexity), true
+		return e.ComplexityRoot.LogPlace.NodeName(childComplexity), true
 	case "LogPlace.os":
 		if e.ComplexityRoot.LogPlace.OS == nil {
 			break
@@ -3924,24 +3924,24 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.LogRecordsPlace.Prev(childComplexity), true
 
-	case "LogStream.container":
-		if e.ComplexityRoot.LogStream.Container == nil {
+	case "LogStream.containerName":
+		if e.ComplexityRoot.LogStream.ContainerName == nil {
 			break
 		}
 
-		return e.ComplexityRoot.LogStream.Container(childComplexity), true
+		return e.ComplexityRoot.LogStream.ContainerName(childComplexity), true
 	case "LogStream.namespace":
 		if e.ComplexityRoot.LogStream.Namespace == nil {
 			break
 		}
 
 		return e.ComplexityRoot.LogStream.Namespace(childComplexity), true
-	case "LogStream.pod":
-		if e.ComplexityRoot.LogStream.Pod == nil {
+	case "LogStream.podName":
+		if e.ComplexityRoot.LogStream.PodName == nil {
 			break
 		}
 
-		return e.ComplexityRoot.LogStream.Pod(childComplexity), true
+		return e.ComplexityRoot.LogStream.PodName(childComplexity), true
 	case "LogStream.previous":
 		if e.ComplexityRoot.LogStream.Previous == nil {
 			break
@@ -4145,12 +4145,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.LogsReadAction.ViewAround(childComplexity), true
 
-	case "LogsReadLine.container":
-		if e.ComplexityRoot.LogsReadLine.Container == nil {
+	case "LogsReadLine.containerName":
+		if e.ComplexityRoot.LogsReadLine.ContainerName == nil {
 			break
 		}
 
-		return e.ComplexityRoot.LogsReadLine.Container(childComplexity), true
+		return e.ComplexityRoot.LogsReadLine.ContainerName(childComplexity), true
 	case "LogsReadLine.gap":
 		if e.ComplexityRoot.LogsReadLine.Gap == nil {
 			break
@@ -4169,12 +4169,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.LogsReadLine.Namespace(childComplexity), true
-	case "LogsReadLine.pod":
-		if e.ComplexityRoot.LogsReadLine.Pod == nil {
+	case "LogsReadLine.podName":
+		if e.ComplexityRoot.LogsReadLine.PodName == nil {
 			break
 		}
 
-		return e.ComplexityRoot.LogsReadLine.Pod(childComplexity), true
+		return e.ComplexityRoot.LogsReadLine.PodName(childComplexity), true
 	case "LogsReadLine.previous":
 		if e.ComplexityRoot.LogsReadLine.Previous == nil {
 			break
@@ -8161,8 +8161,8 @@ func (ec *executionContext) childFields_LogNotice(ctx context.Context, field gra
 
 func (ec *executionContext) childFields_LogPlace(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
-	case "node":
-		return ec.fieldContext_LogPlace_node(ctx, field)
+	case "nodeName":
+		return ec.fieldContext_LogPlace_nodeName(ctx, field)
 	case "region":
 		return ec.fieldContext_LogPlace_region(ctx, field)
 	case "zone":
@@ -8211,10 +8211,10 @@ func (ec *executionContext) childFields_LogStream(ctx context.Context, field gra
 	switch field.Name {
 	case "namespace":
 		return ec.fieldContext_LogStream_namespace(ctx, field)
-	case "pod":
-		return ec.fieldContext_LogStream_pod(ctx, field)
-	case "container":
-		return ec.fieldContext_LogStream_container(ctx, field)
+	case "podName":
+		return ec.fieldContext_LogStream_podName(ctx, field)
+	case "containerName":
+		return ec.fieldContext_LogStream_containerName(ctx, field)
 	case "previous":
 		return ec.fieldContext_LogStream_previous(ctx, field)
 	}
@@ -8315,10 +8315,10 @@ func (ec *executionContext) childFields_LogsReadLine(ctx context.Context, field 
 		return ec.fieldContext_LogsReadLine_timestamp(ctx, field)
 	case "namespace":
 		return ec.fieldContext_LogsReadLine_namespace(ctx, field)
-	case "pod":
-		return ec.fieldContext_LogsReadLine_pod(ctx, field)
-	case "container":
-		return ec.fieldContext_LogsReadLine_container(ctx, field)
+	case "podName":
+		return ec.fieldContext_LogsReadLine_podName(ctx, field)
+	case "containerName":
+		return ec.fieldContext_LogsReadLine_containerName(ctx, field)
 	case "previous":
 		return ec.fieldContext_LogsReadLine_previous(ctx, field)
 	case "message":
@@ -19989,16 +19989,16 @@ func (ec *executionContext) fieldContext_LogNotice_message(_ context.Context, fi
 	return graphql.NewScalarFieldContext("LogNotice", field, false, false, "String")
 }
 
-func (ec *executionContext) _LogPlace_node(ctx context.Context, field graphql.CollectedField, obj *logline.Place) (ret graphql.Marshaler) {
+func (ec *executionContext) _LogPlace_nodeName(ctx context.Context, field graphql.CollectedField, obj *logline.Place) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_LogPlace_node(ctx, field)
+			return ec.fieldContext_LogPlace_nodeName(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.Node, nil
+			return obj.NodeName, nil
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
@@ -20008,7 +20008,7 @@ func (ec *executionContext) _LogPlace_node(ctx context.Context, field graphql.Co
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_LogPlace_node(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_LogPlace_nodeName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("LogPlace", field, false, false, "String")
 }
 
@@ -20384,16 +20384,16 @@ func (ec *executionContext) fieldContext_LogStream_namespace(_ context.Context, 
 	return graphql.NewScalarFieldContext("LogStream", field, false, false, "String")
 }
 
-func (ec *executionContext) _LogStream_pod(ctx context.Context, field graphql.CollectedField, obj *logline.StreamKey) (ret graphql.Marshaler) {
+func (ec *executionContext) _LogStream_podName(ctx context.Context, field graphql.CollectedField, obj *logline.StreamKey) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_LogStream_pod(ctx, field)
+			return ec.fieldContext_LogStream_podName(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.Pod, nil
+			return obj.PodName, nil
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
@@ -20403,20 +20403,20 @@ func (ec *executionContext) _LogStream_pod(ctx context.Context, field graphql.Co
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_LogStream_pod(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_LogStream_podName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("LogStream", field, false, false, "String")
 }
 
-func (ec *executionContext) _LogStream_container(ctx context.Context, field graphql.CollectedField, obj *logline.StreamKey) (ret graphql.Marshaler) {
+func (ec *executionContext) _LogStream_containerName(ctx context.Context, field graphql.CollectedField, obj *logline.StreamKey) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_LogStream_container(ctx, field)
+			return ec.fieldContext_LogStream_containerName(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.Container, nil
+			return obj.ContainerName, nil
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
@@ -20426,7 +20426,7 @@ func (ec *executionContext) _LogStream_container(ctx context.Context, field grap
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_LogStream_container(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_LogStream_containerName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("LogStream", field, false, false, "String")
 }
 
@@ -21370,16 +21370,16 @@ func (ec *executionContext) fieldContext_LogsReadLine_namespace(_ context.Contex
 	return graphql.NewScalarFieldContext("LogsReadLine", field, false, false, "String")
 }
 
-func (ec *executionContext) _LogsReadLine_pod(ctx context.Context, field graphql.CollectedField, obj *tools.LogsReadLine) (ret graphql.Marshaler) {
+func (ec *executionContext) _LogsReadLine_podName(ctx context.Context, field graphql.CollectedField, obj *tools.LogsReadLine) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_LogsReadLine_pod(ctx, field)
+			return ec.fieldContext_LogsReadLine_podName(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.Pod, nil
+			return obj.PodName, nil
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
@@ -21389,20 +21389,20 @@ func (ec *executionContext) _LogsReadLine_pod(ctx context.Context, field graphql
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_LogsReadLine_pod(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_LogsReadLine_podName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("LogsReadLine", field, false, false, "String")
 }
 
-func (ec *executionContext) _LogsReadLine_container(ctx context.Context, field graphql.CollectedField, obj *tools.LogsReadLine) (ret graphql.Marshaler) {
+func (ec *executionContext) _LogsReadLine_containerName(ctx context.Context, field graphql.CollectedField, obj *tools.LogsReadLine) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_LogsReadLine_container(ctx, field)
+			return ec.fieldContext_LogsReadLine_containerName(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.Container, nil
+			return obj.ContainerName, nil
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
@@ -21412,7 +21412,7 @@ func (ec *executionContext) _LogsReadLine_container(ctx context.Context, field g
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_LogsReadLine_container(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_LogsReadLine_containerName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("LogsReadLine", field, false, false, "String")
 }
 
@@ -33970,7 +33970,7 @@ func (ec *executionContext) unmarshalInputLogsViewSelectedLineInput(ctx context.
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"timestamp", "namespace", "pod", "container", "previous", "message"}
+	fieldsInOrder := [...]string{"timestamp", "namespace", "podName", "containerName", "previous", "message"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -33991,20 +33991,20 @@ func (ec *executionContext) unmarshalInputLogsViewSelectedLineInput(ctx context.
 				return it, err
 			}
 			it.Namespace = data
-		case "pod":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("pod"))
+		case "podName":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("podName"))
 			data, err := ec.unmarshalNString2string(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.Pod = data
-		case "container":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("container"))
+			it.PodName = data
+		case "containerName":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("containerName"))
 			data, err := ec.unmarshalNString2string(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.Container = data
+			it.ContainerName = data
 		case "previous":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("previous"))
 			data, err := ec.unmarshalNBoolean2bool(ctx, v)
@@ -38388,8 +38388,8 @@ func (ec *executionContext) _LogPlace(ctx context.Context, sel ast.SelectionSet,
 		switch field.Name {
 		case "__typename":
 			out.Values[i] = graphql.MarshalString("LogPlace")
-		case "node":
-			out.Values[i] = ec._LogPlace_node(ctx, field, obj)
+		case "nodeName":
+			out.Values[i] = ec._LogPlace_nodeName(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -38552,13 +38552,13 @@ func (ec *executionContext) _LogStream(ctx context.Context, sel ast.SelectionSet
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "pod":
-			out.Values[i] = ec._LogStream_pod(ctx, field, obj)
+		case "podName":
+			out.Values[i] = ec._LogStream_podName(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "container":
-			out.Values[i] = ec._LogStream_container(ctx, field, obj)
+		case "containerName":
+			out.Values[i] = ec._LogStream_containerName(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -38877,13 +38877,13 @@ func (ec *executionContext) _LogsReadLine(ctx context.Context, sel ast.Selection
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "pod":
-			out.Values[i] = ec._LogsReadLine_pod(ctx, field, obj)
+		case "podName":
+			out.Values[i] = ec._LogsReadLine_podName(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "container":
-			out.Values[i] = ec._LogsReadLine_container(ctx, field, obj)
+		case "containerName":
+			out.Values[i] = ec._LogsReadLine_containerName(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

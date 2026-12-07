@@ -167,7 +167,7 @@ func TestASweepWithNothingToEvictStopsShort(t *testing.T) {
 func podStream(t *testing.T, s *Store, pod, uid string) int64 {
 	t.Helper()
 	row := app()
-	row.Pod, row.PodUID = pod, uid
+	row.PodName, row.PodUID = pod, uid
 	ids, err := s.PutStreams(t.Context(), []Stream{row})
 	require.NoError(t, err)
 	return ids[0]
@@ -223,7 +223,7 @@ func TestASweepRemovesAChainWithItsPodsLastStream(t *testing.T) {
 	s := newClockedStore(t, sweepRetention(), c)
 	for _, uid := range []string{"uid-gone", "uid-full"} {
 		row := app()
-		row.Pod, row.PodUID, row.Owners = uid, uid, []string{"uid-rs"}
+		row.PodName, row.PodUID, row.Owners = uid, uid, []string{"uid-rs"}
 		ids, err := s.PutStreams(t.Context(), []Stream{row})
 		require.NoError(t, err)
 		if uid == "uid-full" {

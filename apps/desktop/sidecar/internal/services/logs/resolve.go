@@ -135,7 +135,7 @@ func (st stream) log() kubelet.Log {
 // run is st's container and runtime id, at no moment: what orders its lines
 // against another stream's at one moment.
 func (st stream) run() logline.Cursor {
-	return logline.Cursor{Namespace: st.key.Namespace, Pod: st.key.Pod, Container: st.key.Container, ContainerID: st.gen.instance}
+	return logline.Cursor{Namespace: st.key.Namespace, PodName: st.key.PodName, ContainerName: st.key.ContainerName, ContainerID: st.gen.instance}
 }
 
 // resolve reads view over one reading of cluster id's active cache, and for a
@@ -199,7 +199,7 @@ func (r reading) serves(st stream) (bool, error) {
 	rows, err := r.rows(`SELECT p.uid, coalesce(c.container_id, ''), coalesce(c.last_container_id, '')
 FROM objects p JOIN containers c ON c.pod_uid = p.uid
 WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.namespace = ? AND p.name = ? AND c.name = ?`,
-		st.key.Namespace, st.key.Pod, st.key.Container)
+		st.key.Namespace, st.key.PodName, st.key.ContainerName)
 	if err != nil || len(rows) == 0 {
 		return false, err
 	}
@@ -373,8 +373,8 @@ func (r reading) streams(i int, src ScopeSource, filters []ScopeFilter) ([]strea
 			_, previousFinished = instanceTimes(cluster.CellText(row[9]), true)
 		}
 		streams = append(streams, stream{
-			key:                logline.StreamKey{Namespace: src.Namespace, Pod: cluster.CellText(row[0]), Container: cluster.CellText(row[1]), Previous: src.Previous},
-			place:              logline.Place{Node: cluster.CellText(row[2])},
+			key:                logline.StreamKey{Namespace: src.Namespace, PodName: cluster.CellText(row[0]), ContainerName: cluster.CellText(row[1]), Previous: src.Previous},
+			place:              logline.Place{NodeName: cluster.CellText(row[2])},
 			gen:                generation{uid: cluster.CellText(row[3]), instance: instance, state: cluster.CellText(row[6])},
 			labels:             cluster.CellText(row[7]),
 			isDefault:          cluster.CellInteger(row[8]) == 1,
@@ -406,9 +406,9 @@ func (r reading) place(streams []stream) error {
 	var names []string
 	seen := map[string]bool{}
 	for _, s := range streams {
-		if s.place.Node != "" && !seen[s.place.Node] {
-			seen[s.place.Node] = true
-			names = append(names, s.place.Node)
+		if s.place.NodeName != "" && !seen[s.place.NodeName] {
+			seen[s.place.NodeName] = true
+			names = append(names, s.place.NodeName)
 		}
 	}
 	if len(names) == 0 {
@@ -427,10 +427,10 @@ FROM objects n WHERE n.api_version = 'v1' AND n.kind = 'Node' AND n.name IN (`+c
 	nodes := map[string]logline.Place{}
 	for _, row := range rows {
 		name := cluster.CellText(row[0])
-		nodes[name] = logline.Place{Node: name, Region: cluster.CellText(row[1]), Zone: cluster.CellText(row[2]), OS: cluster.CellText(row[3]), Arch: cluster.CellText(row[4])}
+		nodes[name] = logline.Place{NodeName: name, Region: cluster.CellText(row[1]), Zone: cluster.CellText(row[2]), OS: cluster.CellText(row[3]), Arch: cluster.CellText(row[4])}
 	}
 	for i := range streams {
-		if p, ok := nodes[streams[i].place.Node]; ok {
+		if p, ok := nodes[streams[i].place.NodeName]; ok {
 			streams[i].place = p
 		}
 	}
@@ -541,7 +541,7 @@ FROM pods p`, args...)
 		}
 		key := src.Namespace + "/" + src.Name
 		uids[key], defaults[key] = cluster.CellText(rows[0][0]), cluster.CellText(rows[0][1])
-		held = append(held, stream{key: logline.StreamKey{Namespace: src.Namespace, Pod: src.Name}, place: logline.Place{Node: cluster.CellText(rows[0][2])}})
+		held = append(held, stream{key: logline.StreamKey{Namespace: src.Namespace, PodName: src.Name}, place: logline.Place{NodeName: cluster.CellText(rows[0][2])}})
 		var ids map[string]string
 		if err := json.Unmarshal([]byte(cluster.CellText(rows[0][3])), &ids); err != nil { // coverage:ignore SQLite's json_group_object always builds an object
 			return nil, nil, nil, nil, err
@@ -554,7 +554,7 @@ FROM pods p`, args...)
 		return nil, nil, nil, nil, err
 	}
 	for _, st := range held {
-		places[st.key.Namespace+"/"+st.key.Pod] = st.place
+		places[st.key.Namespace+"/"+st.key.PodName] = st.place
 	}
 	return uids, current, defaults, places, nil
 }

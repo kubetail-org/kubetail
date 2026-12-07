@@ -163,8 +163,8 @@ function line(i: number): LogLine {
     cursor: `c${i}`,
     message: `line ${i}`,
     truncatedBytes: 0,
-    stream: { namespace: 'ns', pod: 'p', container: 'app', previous: false },
-    place: { node: '', region: '', zone: '', os: '', arch: '' },
+    stream: { namespace: 'ns', podName: 'p', containerName: 'app', previous: false },
+    place: { nodeName: '', region: '', zone: '', os: '', arch: '' },
     gap: null,
   };
 }

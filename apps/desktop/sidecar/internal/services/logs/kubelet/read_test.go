@@ -36,11 +36,11 @@ import (
 )
 
 // web is the container app of pod web in prod, on node-a.
-var web = Log{Key: logline.StreamKey{Namespace: "prod", Pod: "web", Container: "app"}, Place: logline.Place{Node: "node-a"}, Instance: containerID("uid-web", "app", 0)}
+var web = Log{Key: logline.StreamKey{Namespace: "prod", PodName: "web", ContainerName: "app"}, Place: logline.Place{NodeName: "node-a"}, Instance: containerID("uid-web", "app", 0)}
 
 // runOf is l's container and runtime id, at no moment.
 func runOf(l Log) logline.Cursor {
-	return logline.Cursor{Namespace: l.Key.Namespace, Pod: l.Key.Pod, Container: l.Key.Container, ContainerID: l.Instance}
+	return logline.Cursor{Namespace: l.Key.Namespace, PodName: l.Key.PodName, ContainerName: l.Key.ContainerName, ContainerID: l.Instance}
 }
 
 // A forward read since a moment asks for its second and keeps that moment's line.

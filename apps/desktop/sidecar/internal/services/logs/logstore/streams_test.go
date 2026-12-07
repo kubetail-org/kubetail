@@ -26,8 +26,8 @@ import (
 // app is the instance containerd://1 of web/api-7f9c's app container, on node-a.
 func app() Stream {
 	return Stream{
-		Namespace: "web", Pod: "api-7f9c", Container: "app", ContainerID: "containerd://1",
-		StartedAt: second(1), Node: "node-a", OS: "linux", Arch: "amd64",
+		Namespace: "web", PodName: "api-7f9c", ContainerName: "app", ContainerID: "containerd://1",
+		StartedAt: second(1), NodeName: "node-a", OS: "linux", Arch: "amd64",
 		Labels: `{"app":"api"}`, PodUID: "uid-api", Default: true,
 	}
 }
@@ -38,7 +38,7 @@ func TestPutStreamsInsertsOnceAndUpdatesTheSnapshot(t *testing.T) {
 	t.Parallel()
 	s := newTestStore(t)
 	sidecar := app()
-	sidecar.Container, sidecar.ContainerID, sidecar.Default = "istio-proxy", "containerd://2", false
+	sidecar.ContainerName, sidecar.ContainerID, sidecar.Default = "istio-proxy", "containerd://2", false
 
 	ids, err := s.PutStreams(t.Context(), []Stream{app(), sidecar})
 	require.NoError(t, err)
@@ -46,7 +46,7 @@ func TestPutStreamsInsertsOnceAndUpdatesTheSnapshot(t *testing.T) {
 	assert.NotEqual(t, ids[0], ids[1])
 
 	moved := app()
-	moved.Node, moved.Zone, moved.Labels, moved.FinishedAt = "node-b", "eu-1b", `{"app":"api","v":"2"}`, second(9)
+	moved.NodeName, moved.Zone, moved.Labels, moved.FinishedAt = "node-b", "eu-1b", `{"app":"api","v":"2"}`, second(9)
 	again, err := s.PutStreams(t.Context(), []Stream{moved})
 	require.NoError(t, err)
 	assert.Equal(t, ids[:1], again)
@@ -71,7 +71,7 @@ func TestPodStreamsFindsAPodByUIDOrAGonePodByName(t *testing.T) {
 	later := app()
 	later.ContainerID, later.PodUID, later.StartedAt = "containerd://9", "uid-api-2", second(5)
 	other := app()
-	other.Pod, other.ContainerID = "api-8c1d", "containerd://3"
+	other.PodName, other.ContainerID = "api-8c1d", "containerd://3"
 	ids, err := s.PutStreams(t.Context(), []Stream{app(), later, other})
 	require.NoError(t, err)
 
@@ -116,7 +116,7 @@ func TestAPodsChainIsFiledWithItsStreams(t *testing.T) {
 	api := app()
 	api.Owners = []string{"uid-rs", "uid-dep"}
 	sidecar := api
-	sidecar.Container, sidecar.ContainerID, sidecar.Default = "istio-proxy", "containerd://2", false
+	sidecar.ContainerName, sidecar.ContainerID, sidecar.Default = "istio-proxy", "containerd://2", false
 
 	_, err := s.PutStreams(t.Context(), []Stream{api, sidecar})
 
@@ -148,7 +148,7 @@ func TestOwnedStreamsFindsAnOwnersPodsByTheirLines(t *testing.T) {
 	s := newTestStore(t)
 	pod := func(name, container, id string, owners ...string) Stream {
 		row := app()
-		row.Pod, row.PodUID, row.Container, row.ContainerID, row.Owners = name, "uid-"+name, container, id, owners
+		row.PodName, row.PodUID, row.ContainerName, row.ContainerID, row.Owners = name, "uid-"+name, container, id, owners
 		return row
 	}
 	gone := pod("gone", "app", "containerd://1", "uid-rs", "uid-dep")
@@ -186,7 +186,7 @@ func TestADefaultMovesWithThePod(t *testing.T) {
 	earlier := app()
 	earlier.ContainerID = "containerd://0"
 	sidecar := app()
-	sidecar.Container, sidecar.ContainerID, sidecar.Default = "istio-proxy", "containerd://2", false
+	sidecar.ContainerName, sidecar.ContainerID, sidecar.Default = "istio-proxy", "containerd://2", false
 	olderSidecar := sidecar
 	olderSidecar.ContainerID = "containerd://3"
 	_, err := s.PutStreams(t.Context(), []Stream{earlier, app(), sidecar, olderSidecar})
@@ -246,7 +246,7 @@ func TestUnchangedStreamsTakeNoWrite(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, s.Close()) })
 	sidecar := app()
-	sidecar.Container, sidecar.ContainerID, sidecar.Default = "istio-proxy", "containerd://2", false
+	sidecar.ContainerName, sidecar.ContainerID, sidecar.Default = "istio-proxy", "containerd://2", false
 	finished := app()
 	finished.ContainerID, finished.FinishedAt = "containerd://0", second(0)
 	finished.Owners = []string{"uid-rs", "uid-dep"}
@@ -275,7 +275,7 @@ func TestUnchangedStreamsTakeNoWrite(t *testing.T) {
 func TestAFilingTheFileRefusesFails(t *testing.T) {
 	t.Parallel()
 	sidecar := app()
-	sidecar.Container, sidecar.ContainerID = "istio-proxy", "containerd://2"
+	sidecar.ContainerName, sidecar.ContainerID = "istio-proxy", "containerd://2"
 	done := app()
 	done.FinishedAt = second(5)
 	owned := app()

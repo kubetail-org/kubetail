@@ -47,12 +47,12 @@ func TestADeploymentsPodsComeOffTheMirror(t *testing.T) {
 	assert.Equal(t, "uid-1", got.serverUID)
 	assert.Equal(t, cluster.ClusterCacheID(11), got.cacheID)
 	assert.Equal(t, []logline.StreamKey{
-		{Namespace: "prod", Pod: "web-1", Container: "app"},
-		{Namespace: "prod", Pod: "web-2", Container: "app"},
+		{Namespace: "prod", PodName: "web-1", ContainerName: "app"},
+		{Namespace: "prod", PodName: "web-2", ContainerName: "app"},
 	}, keysOf(got))
 	assert.Equal(t, []logline.Place{
-		{Node: "node-a", Region: "eu", Zone: "eu-1a", OS: "linux", Arch: "amd64"},
-		{Node: "node-b", Region: "eu", Zone: "eu-1b", OS: "linux", Arch: "arm64"},
+		{NodeName: "node-a", Region: "eu", Zone: "eu-1a", OS: "linux", Arch: "amd64"},
+		{NodeName: "node-b", Region: "eu", Zone: "eu-1b", OS: "linux", Arch: "arm64"},
 	}, placesOf(got))
 }
 
@@ -127,8 +127,8 @@ func TestAllContainersReadsEveryContainer(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []logline.StreamKey{
-		{Namespace: "prod", Pod: "web-1", Container: "app", Previous: true},
-		{Namespace: "prod", Pod: "web-1", Container: "istio-proxy", Previous: true},
+		{Namespace: "prod", PodName: "web-1", ContainerName: "app", Previous: true},
+		{Namespace: "prod", PodName: "web-1", ContainerName: "istio-proxy", Previous: true},
 	}, keysOf(got))
 }
 
@@ -149,9 +149,9 @@ func TestEachPodReadsItsOwnDefault(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []logline.StreamKey{
-		{Namespace: "prod", Pod: "web-1", Container: "app"},
-		{Namespace: "prod", Pod: "web-2", Container: "istio-proxy"},
-		{Namespace: "prod", Pod: "web-3", Container: "app"},
+		{Namespace: "prod", PodName: "web-1", ContainerName: "app"},
+		{Namespace: "prod", PodName: "web-2", ContainerName: "istio-proxy"},
+		{Namespace: "prod", PodName: "web-3", ContainerName: "app"},
 	}, keysOf(got))
 }
 
@@ -165,8 +165,8 @@ func TestInitContainersComeFirst(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []logline.StreamKey{
-		{Namespace: "prod", Pod: "web-1", Container: "migrate"},
-		{Namespace: "prod", Pod: "web-1", Container: "app"},
+		{Namespace: "prod", PodName: "web-1", ContainerName: "migrate"},
+		{Namespace: "prod", PodName: "web-1", ContainerName: "app"},
 	}, keysOf(got))
 }
 
@@ -211,7 +211,7 @@ func TestALabelFilterLeavesAPodOut(t *testing.T) {
 		switch f.Field {
 		case FilterZone, FilterArch:
 			require.Len(t, keysOf(got), 1, f.Field)
-			assert.Equal(t, "web-2", keysOf(got)[0].Pod)
+			assert.Equal(t, "web-2", keysOf(got)[0].PodName)
 		default:
 			assert.Len(t, keysOf(got), 2, f.Field)
 		}
@@ -228,7 +228,7 @@ func TestANodeFilterNeedsNoNodeObject(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Len(t, keysOf(got), 1)
-	assert.Equal(t, "web-1", keysOf(got)[0].Pod)
+	assert.Equal(t, "web-1", keysOf(got)[0].PodName)
 }
 
 // A label filter on a mirror with no nodes is refused, naming every label, by a
@@ -277,7 +277,7 @@ func TestAPreviousInstanceIsReadOnlyWhereItRestarted(t *testing.T) {
 	got, err := resolveOf(t, f, Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourceDeployment, Name: "web", Containers: []string{"app"}, Previous: true}}})
 
 	require.NoError(t, err)
-	assert.Equal(t, []logline.StreamKey{{Namespace: "prod", Pod: "web-2", Container: "app", Previous: true}}, keysOf(got))
+	assert.Equal(t, []logline.StreamKey{{Namespace: "prod", PodName: "web-2", ContainerName: "app", Previous: true}}, keysOf(got))
 }
 
 // Each stream carries the runtime id of the instance it reads, and a container
@@ -295,7 +295,7 @@ func TestAStreamCarriesItsInstancesID(t *testing.T) {
 	got, err := resolveOf(t, f, Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourcePod, Name: "odd", AllContainers: true}}})
 
 	require.NoError(t, err)
-	assert.Equal(t, []logline.StreamKey{{Namespace: "prod", Pod: "odd", Container: "app"}}, keysOf(got))
+	assert.Equal(t, []logline.StreamKey{{Namespace: "prod", PodName: "odd", ContainerName: "app"}}, keysOf(got))
 	assert.Equal(t, containerID("uid-odd", "app", 0), got.streams[0].gen.instance)
 }
 
@@ -357,7 +357,7 @@ func TestAContainerWaitingToStartIsNotRead(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []SourceState{Idle, Reading}, got.states)
-	assert.Equal(t, []logline.StreamKey{{Namespace: "prod", Pod: "crashing", Container: "app"}}, keysOf(got))
+	assert.Equal(t, []logline.StreamKey{{Namespace: "prod", PodName: "crashing", ContainerName: "app"}}, keysOf(got))
 }
 
 // A container named twice across sources is read once.
@@ -405,7 +405,7 @@ func TestEachSourceSaysWhatItHoldsNow(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, want, got.states)
-	assert.Equal(t, []logline.StreamKey{{Namespace: "prod", Pod: "web-1", Container: "app"}}, keysOf(got))
+	assert.Equal(t, []logline.StreamKey{{Namespace: "prod", PodName: "web-1", ContainerName: "app"}}, keysOf(got))
 }
 
 // A container whose runtime id a line cursor could not carry is left out, so a

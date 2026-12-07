@@ -69,7 +69,7 @@ func TestFetchAnswersADeploymentsLastLines(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"10", "11", "12", "13", "14"}, messages(page.Records))
 	assert.Equal(t, *lineCursorFor("web-1", "app", 10*time.Second, 0), atOf(t, page.Page.Prev))
-	assert.Equal(t, "web-1", page.Records[0].Stream.Pod)
+	assert.Equal(t, "web-1", page.Records[0].Stream.PodName)
 	assert.Equal(t, "eu-1a", page.Records[0].Place.Zone)
 }
 
@@ -229,7 +229,7 @@ func TestPagesJoinWithoutLossOrRepeat(t *testing.T) {
 					}
 					fills = append(fills, logstore.Fill{Lines: lines})
 				}
-				seedStamped(t, svc, f, rowOf(key.Pod, key.Container), true, fills...)
+				seedStamped(t, svc, f, rowOf(key.PodName, key.ContainerName), true, fills...)
 			}
 			// Every page resolves the view again; the mirror holds still, and SQLite
 			// running the same statements is most of what the walks cost.
@@ -262,7 +262,7 @@ func TestPagesJoinWithoutLossOrRepeat(t *testing.T) {
 			got, skipped, firsts := walkPages(t, svc, FetchRequest{Scope: view, PageFrom: PageFromFirst, PageSize: limit}, sizes)
 			joins(want, got, "first")
 			for _, key := range loud {
-				assert.Contains(t, skipped, key.Pod+"/"+key.Container, "a loud second is named")
+				assert.Contains(t, skipped, key.PodName+"/"+key.ContainerName, "a loud second is named")
 			}
 			got, _, lasts := walkPages(t, svc, FetchRequest{Scope: view, PageFrom: PageFromLast, PageSize: limit}, sizes)
 			joins(want, got, "last")
@@ -330,14 +330,14 @@ func randomLogs(rng *rand.Rand) (*logstest.Server, []map[string]any, []logline.R
 		workload("apps/v1", "ReplicaSet", "web-7d9f", "rs-web", controller("apps/v1", "Deployment", "web", "dep-web")),
 		node("node-a", "eu", "eu-1a", "linux", "amd64"),
 	}
-	place := logline.Place{Node: "node-a", Region: "eu", Zone: "eu-1a", OS: "linux", Arch: "amd64"}
+	place := logline.Place{NodeName: "node-a", Region: "eu", Zone: "eu-1a", OS: "linux", Arch: "amd64"}
 	var all []logline.Record
 	for i := 1; i <= 1+rng.Intn(3); i++ {
 		name := "web-" + strconv.Itoa(i)
 		key := "prod/" + name
 		objects = append(objects, pod(name, "uid-"+name, "node-a", webReplicaSet(), container{name: "app"}, container{name: "istio-proxy"}))
 		for _, container := range []string{"app", "istio-proxy"} {
-			stream := logline.StreamKey{Namespace: "prod", Pod: name, Container: container}
+			stream := logline.StreamKey{Namespace: "prod", PodName: name, ContainerName: container}
 			// Some logs hold long lines, which make some seconds loud.
 			long := []int{0, 0, 1500}[rng.Intn(3)]
 			moments := make([]time.Duration, rng.Intn(81))
@@ -433,7 +433,7 @@ func rotateAway(rng *rand.Rand, s *logstest.Server, all []logline.Record) ([]log
 			served = append(served, logstest.Stamped(rec.Timestamp.Sub(at(0)), rec.Message))
 		}
 		s.Mu.Lock()
-		s.Logs[key.Namespace+"/"+key.Pod+"/"+key.Container] = served
+		s.Logs[key.Namespace+"/"+key.PodName+"/"+key.ContainerName] = served
 		s.Mu.Unlock()
 		if len(held) > 0 {
 			runs[key] = held
@@ -449,7 +449,7 @@ func loudLines(s *logstest.Server, limit int64) map[string]logline.StreamKey {
 	out := map[string]logline.StreamKey{}
 	for key, lines := range s.Logs {
 		parts := strings.Split(key, "/")
-		stream := logline.StreamKey{Namespace: parts[0], Pod: parts[1], Container: parts[2]}
+		stream := logline.StreamKey{Namespace: parts[0], PodName: parts[1], ContainerName: parts[2]}
 		bytes := map[time.Time]int64{}
 		for _, line := range lines {
 			rec, _ := kubelet.ParseLine([]byte(line))
@@ -734,7 +734,7 @@ func chunksOf(t *testing.T, svc *Service, f *fakeService, pod, container string)
 	rows, err := file.PodStreams(t.Context(), "prod", pod, "")
 	require.NoError(t, err)
 	for _, row := range rows {
-		if row.Container == container && row.ContainerID == containerID("uid-"+pod, container, 0) {
+		if row.ContainerName == container && row.ContainerID == containerID("uid-"+pod, container, 0) {
 			chunks, err := file.Chunks(t.Context(), row.ID, "")
 			require.NoError(t, err)
 			return chunks
@@ -1681,7 +1681,7 @@ func TestAFillThatEndsEarlyReturnsItsAllowance(t *testing.T) {
 	seeded := smallCaps.Query - 2*smallCaps.Stream
 	svc.backends = []namedBackend{{"kubelet", func(get kubelet.Getter) kubelet.Backend {
 		return gated{kubelet.New(get), func(st kubelet.Log, o kubelet.Options) {
-			if st.Key.Pod == "web-1" {
+			if st.Key.PodName == "web-1" {
 				assert.Eventually(t, func() bool { return o.Limits.Pool.Load() > seeded }, testutil.Timeout, time.Millisecond)
 			}
 		}}
@@ -2070,7 +2070,7 @@ func TestAShortBeforeSetsTheStart(t *testing.T) {
 
 	assert.Equal(t, []string{"0", "1"}, messages(page.Records))
 	c := cursorIn(t, page.Page.Next)
-	assert.Equal(t, lineAt(logline.StreamKey{Namespace: "prod", Pod: "web-1", Container: "app"}, 0, 0), c.Start)
+	assert.Equal(t, lineAt(logline.StreamKey{Namespace: "prod", PodName: "web-1", ContainerName: "app"}, 0, 0), c.Start)
 	assert.Equal(t, 0, c.before)
 	page = goOn(t, svc, page.Page.Next, 2)
 	assert.Equal(t, []string{"2", "3"}, messages(page.Records))
@@ -2531,7 +2531,7 @@ func TestAGonePodKeepsItsFiledPlaceUnderARunningPodOfItsName(t *testing.T) {
 	page := fetch(t, svc, FetchRequest{Scope: scope, PageFrom: PageFromFirst})
 
 	require.Equal(t, []string{"d1"}, messages(page.Records))
-	assert.Equal(t, logline.Place{Node: "node-a", Region: "eu", Zone: "eu-1a", OS: "linux", Arch: "amd64"}, page.Records[0].Place)
+	assert.Equal(t, logline.Place{NodeName: "node-a", Region: "eu", Zone: "eu-1a", OS: "linux", Arch: "amd64"}, page.Records[0].Place)
 }
 
 // goneWeb is a service over web whose replica set ran a pod for each entry of gone
@@ -2636,7 +2636,7 @@ func onlyPods(t *testing.T, svc *Service, f *fakeService, scope Scope, reads []p
 	require.NoError(t, err)
 	out := []string{}
 	for _, ps := range only {
-		out = append(out, ps.row.Pod)
+		out = append(out, ps.row.PodName)
 	}
 	slices.Sort(out)
 	return out
@@ -2941,15 +2941,15 @@ func TestAScopePastMaxStreamsPagesOn(t *testing.T) {
 // 10:00:20, padded by three lines each side, with an entry for web-1's app and a
 // floor at web-2's.
 func webCursor() pageCursor {
-	web1 := lineAt(logline.StreamKey{Namespace: "prod", Pod: "web-1", Container: "app"}, 12*time.Second, 1)
+	web1 := lineAt(logline.StreamKey{Namespace: "prod", PodName: "web-1", ContainerName: "app"}, 12*time.Second, 1)
 	return pageCursor{
 		Scope: webScope,
 		Since: moment(10 * time.Second), Until: moment(20 * time.Second), Before: Padding{Lines: 3}, After: Padding{Lines: 3},
 		ResolvedAt: at(time.Hour),
-		Start:      lineAt(logline.StreamKey{Namespace: "prod", Pod: "web-2", Container: "app"}, 8*time.Second, 0),
+		Start:      lineAt(logline.StreamKey{Namespace: "prod", PodName: "web-2", ContainerName: "app"}, 8*time.Second, 0),
 		newer:      true,
-		seen:       map[logline.ContainerName]logline.RunPlace{web1.ContainerName: web1.RunPlace},
-		at:         lineAt(logline.StreamKey{Namespace: "prod", Pod: "web-2", Container: "app"}, 11*time.Second, 0),
+		seen:       map[logline.ContainerKey]logline.RunPlace{web1.ContainerKey: web1.RunPlace},
+		at:         lineAt(logline.StreamKey{Namespace: "prod", PodName: "web-2", ContainerName: "app"}, 11*time.Second, 0),
 		before:     2,
 		after:      1,
 	}
@@ -2987,7 +2987,7 @@ func TestAPageCursorRoundTrips(t *testing.T) {
 		"no at":          {Scope: webScope, resolvedWindow: resolvedWindow{ResolvedAt: at(time.Hour)}, newer: true},
 		"a span":         {Scope: webScope, resolvedWindow: resolvedWindow{Window: Window{Since: moment(0), After: Padding{Span: time.Minute}}, ResolvedAt: at(time.Hour), Start: logline.MomentAt(at(0))}, newer: true},
 		"a grep":         {Scope: Scope{Sources: webScope.Sources, Filters: []ScopeFilter{{Field: FilterZone, Values: []string{"eu-1a"}}}, Grep: "err(or)?"}, resolvedWindow: resolvedWindow{ResolvedAt: at(time.Hour)}},
-		"a moment entry": {Scope: webScope, resolvedWindow: resolvedWindow{ResolvedAt: at(time.Hour)}, newer: true, seen: map[logline.ContainerName]logline.RunPlace{{Namespace: "prod", Pod: "web-1", Container: "app"}: {Timestamp: at(3 * time.Second)}}},
+		"a moment entry": {Scope: webScope, resolvedWindow: resolvedWindow{ResolvedAt: at(time.Hour)}, newer: true, seen: map[logline.ContainerKey]logline.RunPlace{{Namespace: "prod", PodName: "web-1", ContainerName: "app"}: {Timestamp: at(3 * time.Second)}}},
 	} {
 		s := encodePageCursor(c)
 		back, err := decodePageCursor(s)
@@ -3022,7 +3022,7 @@ func TestAPageCursorsBoundsAreUTC(t *testing.T) {
 func TestAPageCursorIsVersionedJSON(t *testing.T) {
 	t.Parallel()
 	c := webCursor()
-	c.seen[logline.ContainerName{Namespace: "prod", Pod: "web-0", Container: "app"}] = logline.RunPlace{ContainerID: "containerd://uid-web-0-app-0", Timestamp: at(9 * time.Second), Ordinal: 0}
+	c.seen[logline.ContainerKey{Namespace: "prod", PodName: "web-0", ContainerName: "app"}] = logline.RunPlace{ContainerID: "containerd://uid-web-0-app-0", Timestamp: at(9 * time.Second), Ordinal: 0}
 
 	raw := rawPageCursor(t, encodePageCursor(c))
 
@@ -3049,7 +3049,7 @@ func TestAPageCursorOfManyEntriesDecodes(t *testing.T) {
 	t.Parallel()
 	c := webCursor()
 	for i := range MaxStreams + 10 {
-		c.seen[logline.ContainerName{Namespace: "prod", Pod: "web-" + strconv.Itoa(100+i), Container: "app"}] = logline.RunPlace{ContainerID: "containerd://a", Timestamp: at(time.Second), Ordinal: 0}
+		c.seen[logline.ContainerKey{Namespace: "prod", PodName: "web-" + strconv.Itoa(100+i), ContainerName: "app"}] = logline.RunPlace{ContainerID: "containerd://a", Timestamp: at(time.Second), Ordinal: 0}
 	}
 
 	back, err := decodePageCursor(encodePageCursor(c))
@@ -3174,10 +3174,10 @@ func TestAStreamsKeyIsItsEntryAtOrTheEdge(t *testing.T) {
 	c.at = logline.Cursor{}
 	assert.Equal(t, pos(9*time.Second, -1), c.keyFor(web2), "from Start")
 
-	c.seen[web1.run().ContainerName] = logline.RunPlace{ContainerID: web1.row.ContainerID, Timestamp: at(2 * time.Second), Ordinal: 0}
+	c.seen[web1.run().ContainerKey] = logline.RunPlace{ContainerID: web1.row.ContainerID, Timestamp: at(2 * time.Second), Ordinal: 0}
 	assert.Equal(t, pos(9*time.Second, -1), c.keyFor(web1), "an entry short of Start is clipped to it")
 
-	c.seen[web1.run().ContainerName] = logline.RunPlace{Timestamp: at(12 * time.Second)}
+	c.seen[web1.run().ContainerKey] = logline.RunPlace{Timestamp: at(12 * time.Second)}
 	assert.Equal(t, pos(12*time.Second, math.MaxInt), c.keyFor(web1), "past a container's moment")
 
 	older := pageCursor{Until: moment(20 * time.Second), ResolvedAt: at(time.Hour)}
@@ -3191,7 +3191,7 @@ func TestAStreamsKeyIsItsEntryAtOrTheEdge(t *testing.T) {
 	assert.Equal(t, pos(10*time.Second, -1), counted.keyFor(web1), "a counted start not yet found reads from Since")
 	counted.at = logline.MomentAt(at(5 * time.Second))
 	assert.Equal(t, pos(5*time.Second, math.MaxInt), counted.keyFor(web1), "past at while the edge is a count")
-	counted.seen = map[logline.ContainerName]logline.RunPlace{web1.run().ContainerName: {ContainerID: web1.row.ContainerID, Timestamp: at(2 * time.Second)}}
+	counted.seen = map[logline.ContainerKey]logline.RunPlace{web1.run().ContainerKey: {ContainerID: web1.row.ContainerID, Timestamp: at(2 * time.Second)}}
 	assert.Equal(t, pos(5*time.Second, math.MaxInt), counted.keyFor(web1), "an entry short of at is passed over while the edge is a count")
 }
 
@@ -3205,7 +3205,7 @@ func TestAnEntryHoldsAcrossARestart(t *testing.T) {
 	old := psOf("web-1", "app")
 	restarted := old
 	restarted.row.ContainerID = containerID("uid-web-1", "app", 1)
-	c.seen[old.run().ContainerName] = logline.RunPlace{ContainerID: old.row.ContainerID, Timestamp: at(12 * time.Second), Ordinal: 3}
+	c.seen[old.run().ContainerKey] = logline.RunPlace{ContainerID: old.row.ContainerID, Timestamp: at(12 * time.Second), Ordinal: 3}
 
 	assert.Equal(t, pos(12*time.Second, 3), c.keyFor(old))
 	assert.Equal(t, pos(12*time.Second, 2), c.keyFor(restarted), "its own line at the ordinal sorts past the old id's")
@@ -3219,9 +3219,9 @@ func TestSeenIsTheFirstPagesEntries(t *testing.T) {
 	later := nth("web-1", "app", 2*time.Second, 0, "")
 	other := nth("web-2", "app", time.Second, 0, "")
 
-	want := map[logline.ContainerName]logline.RunPlace{
-		logline.CursorOf(later).ContainerName: logline.CursorOf(later).RunPlace,
-		logline.CursorOf(other).ContainerName: logline.CursorOf(other).RunPlace,
+	want := map[logline.ContainerKey]logline.RunPlace{
+		logline.CursorOf(later).ContainerKey: logline.CursorOf(later).RunPlace,
+		logline.CursorOf(other).ContainerKey: logline.CursorOf(other).RunPlace,
 	}
 	for _, order := range [][]string{
 		{first.Cursor(), other.Cursor(), later.Cursor()},
@@ -3240,19 +3240,19 @@ func TestSeenIsTheFirstPagesEntries(t *testing.T) {
 // reachOf is the reach of pod/container's first run from first to last, d past
 // 10:00 each, the first line of its moment.
 func reachOf(pod, container string, first, last time.Duration) streamReach {
-	key := logline.StreamKey{Namespace: "prod", Pod: pod, Container: container}
+	key := logline.StreamKey{Namespace: "prod", PodName: pod, ContainerName: container}
 	return streamReach{run: psOf(pod, container).run(), first: lineAt(key, first, 0), last: lineAt(key, last, 0)}
 }
 
 // entry is the seen entry of pod/container's first run at d, the first of its
 // moment.
 func entry(pod, container string, d time.Duration) logline.RunPlace {
-	return lineAt(logline.StreamKey{Namespace: "prod", Pod: pod, Container: container}, d, 0).RunPlace
+	return lineAt(logline.StreamKey{Namespace: "prod", PodName: pod, ContainerName: container}, d, 0).RunPlace
 }
 
 // name is pod/container in prod.
-func name(pod, container string) logline.ContainerName {
-	return logline.ContainerName{Namespace: "prod", Pod: pod, Container: container}
+func name(pod, container string) logline.ContainerKey {
+	return logline.ContainerKey{Namespace: "prod", PodName: pod, ContainerName: container}
 }
 
 // openCursor is a cursor over an open window, newer or older.
@@ -3267,13 +3267,13 @@ func TestTheEdgeAheadNewerIsEachStreamsReach(t *testing.T) {
 	t.Parallel()
 	c := openCursor(true)
 	c.at = logline.MomentAt(at(0))
-	c.seen = map[logline.ContainerName]logline.RunPlace{name("web-3", "app"): entry("web-3", "app", 0), name("gone", "app"): entry("gone", "app", 0)}
+	c.seen = map[logline.ContainerKey]logline.RunPlace{name("web-3", "app"): entry("web-3", "app", 0), name("gone", "app"): entry("gone", "app", 0)}
 	loud := reachOf("web-3", "app", 0, 0)
 	loud.first, loud.last = logline.Cursor{}, logline.Cursor{}
-	loud.stop = logline.Cursor{ContainerName: loud.run.ContainerName, Timestamp: at(3 * time.Second)}
+	loud.stop = logline.Cursor{ContainerKey: loud.run.ContainerKey, Timestamp: at(3 * time.Second)}
 	m := merge{
 		records: []logline.Record{line("web-1", "app", time.Second, "a"), line("web-2", "app", 2*time.Second, "b"), line("web-1", "app", 3*time.Second, "c")},
-		cut:     lineAt(logline.StreamKey{Namespace: "prod", Pod: "web-1", Container: "app"}, 3*time.Second, 0),
+		cut:     lineAt(logline.StreamKey{Namespace: "prod", PodName: "web-1", ContainerName: "app"}, 3*time.Second, 0),
 		reaches: []streamReach{reachOf("web-1", "app", time.Second, 5*time.Second), reachOf("web-2", "app", 2*time.Second, 2500*time.Millisecond), loud, reachOf("web-4", "app", 0, 0)},
 	}
 	m.reaches[3].first, m.reaches[3].last = logline.Cursor{}, logline.Cursor{}
@@ -3282,7 +3282,7 @@ func TestTheEdgeAheadNewerIsEachStreamsReach(t *testing.T) {
 
 	assert.True(t, ahead.newer)
 	assert.Equal(t, c.at, ahead.at)
-	assert.Equal(t, map[logline.ContainerName]logline.RunPlace{
+	assert.Equal(t, map[logline.ContainerKey]logline.RunPlace{
 		name("web-1", "app"): entry("web-1", "app", 3*time.Second),
 		name("web-2", "app"): entry("web-2", "app", 2500*time.Millisecond),
 		name("web-3", "app"): {Timestamp: at(3 * time.Second)},
@@ -3308,10 +3308,10 @@ func TestTheEdgesOfAnOlderPage(t *testing.T) {
 
 	assert.False(t, ahead.newer)
 	assert.Nil(t, ahead.seen)
-	assert.Equal(t, lineAt(logline.StreamKey{Namespace: "prod", Pod: "web-2", Container: "app"}, time.Second, 0), ahead.at, "the farthest row passed")
+	assert.Equal(t, lineAt(logline.StreamKey{Namespace: "prod", PodName: "web-2", ContainerName: "app"}, time.Second, 0), ahead.at, "the farthest row passed")
 	require.NotNil(t, behind)
 	assert.True(t, behind.newer)
-	assert.Equal(t, map[logline.ContainerName]logline.RunPlace{name("web-1", "app"): entry("web-1", "app", 5*time.Second), name("web-2", "app"): entry("web-2", "app", 4*time.Second)}, behind.seen)
+	assert.Equal(t, map[logline.ContainerKey]logline.RunPlace{name("web-1", "app"): entry("web-1", "app", 5*time.Second), name("web-2", "app"): entry("web-2", "app", 4*time.Second)}, behind.seen)
 	assert.Equal(t, ahead.at, behind.at)
 
 	m.cut = logline.CursorOf(m.records[0])
@@ -3323,7 +3323,7 @@ func TestTheEdgesOfAnOlderPage(t *testing.T) {
 func TestAPageThatPassedNothingKeepsItsEdge(t *testing.T) {
 	t.Parallel()
 	c := openCursor(true)
-	c.seen = map[logline.ContainerName]logline.RunPlace{name("web-1", "app"): entry("web-1", "app", time.Second)}
+	c.seen = map[logline.ContainerKey]logline.RunPlace{name("web-1", "app"): entry("web-1", "app", time.Second)}
 	m := merge{records: []logline.Record{}, reaches: []streamReach{{run: psOf("web-1", "app").run()}}}
 
 	ahead, behind := c.edges(m)
@@ -3347,7 +3347,7 @@ func TestTwoRunsOfOneNameLeaveTheLaterEntry(t *testing.T) {
 
 	ahead, _ := openCursor(true).edges(merge{records: []logline.Record{}, reaches: []streamReach{restarted, old}})
 
-	assert.Equal(t, map[logline.ContainerName]logline.RunPlace{name("web-1", "app"): restarted.last.RunPlace}, ahead.seen)
+	assert.Equal(t, map[logline.ContainerKey]logline.RunPlace{name("web-1", "app"): restarted.last.RunPlace}, ahead.seen)
 }
 
 // Each edge's counts move by the padding lines the page delivered: up moving away
@@ -3520,7 +3520,7 @@ func TestADeletedPodsLinesSurvive(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"0", "1", "2"}, messages(page.Records))
-	assert.Equal(t, logline.Place{Node: "node-a", Region: "eu", Zone: "eu-1a", OS: "linux", Arch: "amd64"}, page.Records[0].Place)
+	assert.Equal(t, logline.Place{NodeName: "node-a", Region: "eu", Zone: "eu-1a", OS: "linux", Arch: "amd64"}, page.Records[0].Place)
 	assert.True(t, page.Records[0].Stream.Previous, "a gone pod runs no instance")
 	assert.Nil(t, page.Page.Next)
 	assert.Len(t, s.Requests(), reads, "no backend serves a gone pod")
@@ -3594,7 +3594,7 @@ func TestADefaultViewOfAGonePodReadsItsDefault(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"0"}, messages(page.Records))
-	assert.Equal(t, "app", page.Records[0].Stream.Container)
+	assert.Equal(t, "app", page.Records[0].Stream.ContainerName)
 }
 
 // The prompt's two-source view, a pod named plain and with previous, reads the
@@ -5409,10 +5409,10 @@ func (w *world) page() {
 
 // rowID is the file's row of rec's instance.
 func (w *world) rowID(file *logstore.Store, rec logline.Record) int64 {
-	rows, err := file.PodStreams(w.t.Context(), rec.Stream.Namespace, rec.Stream.Pod, "")
+	rows, err := file.PodStreams(w.t.Context(), rec.Stream.Namespace, rec.Stream.PodName, "")
 	require.NoError(w.t, err)
 	for _, row := range rows {
-		if row.Container == rec.Stream.Container && row.ContainerID == rec.ContainerID {
+		if row.ContainerName == rec.Stream.ContainerName && row.ContainerID == rec.ContainerID {
 			return row.ID
 		}
 	}
@@ -5617,11 +5617,11 @@ func TestAWalkReportsTheRowsItRead(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, ms[0].reaches, 1)
 	r := ms[0].reaches[0]
-	web1 := logline.StreamKey{Namespace: "prod", Pod: "web-1", Container: "app"}
+	web1 := logline.StreamKey{Namespace: "prod", PodName: "web-1", ContainerName: "app"}
 	assert.Equal(t, lineAt(web1, 0, 0), r.first)
 	assert.Equal(t, lineAt(web1, 2*time.Second, 0), r.last)
 	assert.True(t, r.stop.IsZero())
-	assert.Equal(t, web1, logline.StreamKey{Namespace: r.run.Namespace, Pod: r.run.Pod, Container: r.run.Container})
+	assert.Equal(t, web1, logline.StreamKey{Namespace: r.run.Namespace, PodName: r.run.PodName, ContainerName: r.run.ContainerName})
 }
 
 // ===== The merge =====
@@ -5771,7 +5771,7 @@ func TestAPageCutInsideAMomentNamesItsLine(t *testing.T) {
 
 // failed is a reading of pod/container that ends with err and sends nothing.
 func failed(ctx context.Context, pod, container string, err error) *kubelet.Read {
-	return cannedFrom(ctx, logline.StreamKey{Namespace: "prod", Pod: pod, Container: container}, nil, err, logline.Cursor{})
+	return cannedFrom(ctx, logline.StreamKey{Namespace: "prod", PodName: pod, ContainerName: container}, nil, err, logline.Cursor{})
 }
 
 // A stream answering 400 or 404 is skipped and named, and the others fill the page.
@@ -5902,7 +5902,7 @@ func TestAStreamStoppedAtItsStartIsAnInternalError(t *testing.T) {
 	ctx := t.Context()
 	_, err := mergePage(ctx, []*kubelet.Read{
 		canned(ctx, line("a", "app", 0, "a0")),
-		endedShort(logline.StreamKey{Pod: "b", Container: "app"}, nil),
+		endedShort(logline.StreamKey{PodName: "b", ContainerName: "app"}, nil),
 	}, logline.Newer, 10)
 
 	assert.EqualError(t, err, "logs: b/app stopped short before a line in range")
@@ -5964,7 +5964,7 @@ func TestAMergeEndsAtAStop(t *testing.T) {
 }
 
 // b is the container app of pod b in prod.
-var b = logline.StreamKey{Namespace: "prod", Pod: "b", Container: "app"}
+var b = logline.StreamKey{Namespace: "prod", PodName: "b", ContainerName: "app"}
 
 // A backward read that spent its budget keeps only the lines at and after the
 // newest point any stream stopped at, and hands that point back.
@@ -6103,5 +6103,5 @@ func TestADeniedOrEndedReadIsSkipped(t *testing.T) {
 func TestASkippedLineNamesItsStream(t *testing.T) {
 	t.Parallel()
 	err := kubelet.LoudAt(at(2*time.Second + 300*time.Millisecond))
-	assert.Equal(t, "web-1/app: "+err.Error(), skippedLine(logline.StreamKey{Namespace: "prod", Pod: "web-1", Container: "app"}, err))
+	assert.Equal(t, "web-1/app: "+err.Error(), skippedLine(logline.StreamKey{Namespace: "prod", PodName: "web-1", ContainerName: "app"}, err))
 }
