@@ -12,25 +12,36 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A status as a dot and a word on a muted pill (the mockups' `K8s/StatusPill`).
+// A dot and a word on a muted pill (the mockups' `K8s/StatusPill`).
 import { cn } from '@kubetail/ui/lib/utils';
 
 import { VisibleText } from '@/components/primitives/visible-text';
 import type { StatusVerdict } from '@/lib/cluster-cached-data-objects';
 import { TONE, VERDICT_TONE } from '@/lib/cluster-health';
+import type { Tone } from '@/lib/cluster-health';
 import { visibleTitle } from '@/lib/visible-text';
 
-export function StatusPill({ label, verdict }: { label: string; verdict: StatusVerdict }) {
+function Pill({ label, mark, tone }: { label: string; mark: string; tone: Tone }) {
   return (
     <span
-      data-tone={verdict}
+      data-tone={mark}
       title={visibleTitle(label)}
       className="inline-flex max-w-full items-center gap-1.5 rounded-md bg-muted px-2 py-0.5 text-xs font-medium"
     >
-      <span aria-hidden className={cn('size-1.75 shrink-0 rounded-full', TONE[VERDICT_TONE[verdict]].dot)} />
-      <span className={cn('truncate', verdict === 'failing' && 'text-destructive')}>
+      <span aria-hidden className={cn('size-1.75 shrink-0 rounded-full', TONE[tone].dot)} />
+      <span className={cn('truncate', tone === 'error' && 'text-destructive')}>
         <VisibleText text={label} />
       </span>
     </span>
   );
+}
+
+// An object's status, coloured by its verdict.
+export function StatusPill({ label, verdict }: { label: string; verdict: StatusVerdict }) {
+  return <Pill label={label} mark={verdict} tone={VERDICT_TONE[verdict]} />;
+}
+
+// A label with no verdict behind it, such as an event's type, coloured by a palette tone.
+export function TonePill({ label, tone }: { label: string; tone: Tone }) {
+  return <Pill label={label} mark={tone} tone={tone} />;
 }

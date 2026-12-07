@@ -15,7 +15,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { StatusPill } from './status-pill';
+import { StatusPill, TonePill } from './status-pill';
 
 const ZWSP = '\u200b';
 
@@ -50,5 +50,14 @@ describe('StatusPill', () => {
     expect(dot('pending')).toHaveClass('bg-amber-500');
     expect(dot('failing')).toHaveClass('bg-red-500');
     expect(dot('paused')).toHaveClass('bg-muted-foreground/50');
+  });
+});
+
+describe('TonePill', () => {
+  it('draws its label with its tone’s dot, marked with its tone', () => {
+    const { container } = render(<TonePill label="Warning" tone="attention" />);
+    expect(container.firstChild).toHaveAttribute('data-tone', 'attention');
+    expect(container.querySelector('[aria-hidden]')).toHaveClass('bg-amber-500');
+    expect(screen.getByText('Warning').closest('.text-destructive')).toBeNull();
   });
 });
