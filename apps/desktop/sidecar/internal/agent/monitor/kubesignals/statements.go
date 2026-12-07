@@ -18,6 +18,11 @@ package kubesignals
 // connection carries KubeQuery's TEMP views, and a bare objects or containers
 // would read the view. Each read of objects by kind names its index, so a plan
 // that cannot use it fails to prepare.
+//
+// A signal reports an object only under the status verdict the cache's status
+// reader gave it: failing for a crash loop, an image pull and a Node, pending or
+// failing for a Pending Pod and for a workload. The verdict gates; the
+// signal's own predicate names the failure.
 
 // The bounds of one statement's answer. An answer cut at either reports More, and
 // its signals read truncated.
@@ -33,11 +38,12 @@ const (
 	heldReasons      = crashLoopReasons + `, ` + imagePullReasons
 )
 
-// pendingCandidates is the Pending Pods none of whose containers waits for a
-// container signal.
+// pendingCandidates is the Pending Pods judged pending or failing none of whose
+// containers waits for a container signal.
 const pendingCandidates = `SELECT p.uid, p.name, p.node_name
   FROM main.objects p INDEXED BY objects_kind_phase
   WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.phase = 'Pending'
+    AND p.status_verdict IN ('pending', 'failing')
     AND NOT EXISTS (SELECT 1 FROM main.containers c
       WHERE c.pod_uid = p.uid AND c.state = 'waiting' AND c.reason IN (` + heldReasons + `))`
 
@@ -73,14 +79,16 @@ FROM hits h JOIN tops t ON t.pod_uid = h.pod_uid JOIN main.objects s ON s.uid = 
 ORDER BY s.api_version, s.kind, s.namespace, s.name, h.pod_name, h.init DESC, h.position`
 }
 
-// containerHits is the containers waiting for one of reasons, read from
-// main.containers and objects.node_name alone: no body is decompressed for them.
+// containerHits is the containers of failing Pods waiting for one of reasons,
+// read from main.containers and objects' columns alone: no body is decompressed
+// for them.
 func containerHits(reasons string) string {
 	return `SELECT p.uid AS pod_uid, p.name AS pod_name, p.node_name, c.init, c.position, c.name AS container,
     c.image, c.restarts, c.reason, c.last_reason, c.last_exit_code
   FROM main.objects p INDEXED BY objects_kind_ns_name
   JOIN main.containers c ON c.pod_uid = p.uid
-  WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND c.state = 'waiting' AND c.reason IN (` + reasons + `)`
+  WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.status_verdict = 'failing'
+    AND c.state = 'waiting' AND c.reason IN (` + reasons + `)`
 }
 
 var (
@@ -113,7 +121,7 @@ var (
 	stmtNodeNotReady = `WITH nodes AS MATERIALIZED (
   SELECT o.name, body(o.raw_json) AS b
   FROM main.objects o INDEXED BY objects_kind_ready
-  WHERE o.api_version = 'v1' AND o.kind = 'Node' AND o.ready_count = 0
+  WHERE o.api_version = 'v1' AND o.kind = 'Node' AND o.ready_count = 0 AND o.status_verdict = 'failing'
 )
 SELECT name, c.value ->> '$.status', c.value ->> '$.reason', c.value ->> '$.message'
 FROM nodes LEFT JOIN json_each(nodes.b, '$.status.conditions') c ON c.value ->> '$.type' = 'Ready'
@@ -124,7 +132,8 @@ ORDER BY name`
 	stmtWorkloads = `WITH RECURSIVE ` + candidatesCTE + `hits AS MATERIALIZED (
   SELECT c.pod_uid FROM main.objects p INDEXED BY objects_kind_ns_name
   JOIN main.containers c ON c.pod_uid = p.uid
-  WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND c.state = 'waiting' AND c.reason IN (` + heldReasons + `)
+  WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.status_verdict = 'failing'
+    AND c.state = 'waiting' AND c.reason IN (` + heldReasons + `)
   UNION
   SELECT uid FROM candidates
 )` + ownerWalk + `,
@@ -132,7 +141,7 @@ short AS MATERIALIZED (
   SELECT o.uid, o.kind, o.namespace, o.name, o.generation, o.ready_count, o.total_count, body(o.raw_json) AS b
   FROM main.objects o INDEXED BY objects_kind_ready
   WHERE o.api_version = 'apps/v1' AND o.kind IN ('Deployment', 'StatefulSet', 'DaemonSet')
-    AND o.ready_count < o.total_count
+    AND o.ready_count < o.total_count AND o.status_verdict IN ('failing', 'pending')
     AND o.uid NOT IN (SELECT uid FROM tops)
 )
 SELECT kind, namespace, name, ready_count, total_count,

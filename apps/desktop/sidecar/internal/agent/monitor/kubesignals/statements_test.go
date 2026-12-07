@@ -313,3 +313,110 @@ func withInits(p map[string]any, statuses ...map[string]any) map[string]any {
 	p["status"].(map[string]any)["initContainerStatuses"] = listed
 	return p
 }
+
+// verdictsOf is each signal's verdicts: those under which it reports the object it
+// checks, as the ADR's table names them.
+var verdictsOf = map[string][]string{
+	SignalCrashLoop:           {"failing"},
+	SignalImagePull:           {"failing"},
+	SignalPodPending:          {"pending", "failing"},
+	SignalNodeNotReady:        {"failing"},
+	SignalReplicasUnavailable: {"failing", "pending"},
+	SignalRolloutStalled:      {"failing", "pending"},
+}
+
+// Every object a signal reports holds one of its verdicts. Beside an object each
+// signal reports are objects its own predicate matches under another verdict: a
+// crash-looping and an image-pulling Pod being deleted, and a paused Deployment
+// short of replicas and one rolling. A Pending Pod whose init container failed is
+// judged failing, and still reports as pending.
+func TestASignalReportsAnObjectOnlyUnderItsVerdicts(t *testing.T) {
+	rolling := map[string]any{"apiVersion": "apps/v1", "kind": "StatefulSet", "metadata": meta("sts-db", "db", nil),
+		"spec":   map[string]any{"replicas": int64(3)},
+		"status": map[string]any{"observedGeneration": int64(1), "readyReplicas": int64(2), "updatedReplicas": int64(1), "currentRevision": "a", "updateRevision": "b"}}
+	pausedRolling := paused(webDeployment(3, 1)[0], "dep-paused-rolling", "paused-rolling")
+	pausedRolling["status"] = map[string]any{"observedGeneration": int64(1), "replicas": int64(4), "updatedReplicas": int64(2), "readyReplicas": int64(1)}
+	initFailed := withInits(pod("uid-7", "init-failed", nil, "Pending", ctr{name: "app", image: "app:1", waiting: "PodInitializing"}),
+		map[string]any{"name": "migrate", "state": map[string]any{"terminated": map[string]any{"reason": "Error", "exitCode": int64(1)}}})
+	objects := append(webDeployment(3, 2),
+		rolling,
+		pod("uid-1", "crashes", nil, "Running", crashing("app")),
+		pod("uid-2", "pulls", nil, "Pending", ctr{name: "app", image: "app:9", waiting: "ImagePullBackOff"}),
+		pod("uid-3", "creating", nil, "Pending", ctr{name: "app", image: "app:1", waiting: "ContainerCreating"}),
+		node("worker-1", "False", "KubeletNotReady", ""),
+		deleting(pod("uid-5", "crashes-deleted", nil, "Running", crashing("app"))),
+		deleting(pod("uid-6", "pulls-deleted", nil, "Pending", ctr{name: "app", image: "app:9", waiting: "ImagePullBackOff"})),
+		initFailed,
+		paused(webDeployment(3, 2)[0], "dep-paused", "paused"),
+		pausedRolling,
+	)
+	f := newFake(t, objects...)
+
+	r := readingOf(t, f)
+
+	reported := map[string][]string{}
+	for _, o := range r.Observations {
+		verdict := checkedVerdict(t, f, o)
+		assert.Contains(t, verdictsOf[o.Signal], verdict, "%s reports %s", o.Signal, o.Subject.Key)
+		reported[o.Signal] = append(reported[o.Signal], o.Subject.Key)
+	}
+	assert.Equal(t, map[string][]string{
+		SignalCrashLoop:           {"/Pod/default/crashes"},
+		SignalImagePull:           {"/Pod/default/pulls"},
+		SignalPodPending:          {"/Pod/default/creating", "/Pod/default/init-failed"},
+		SignalNodeNotReady:        {"/Node//worker-1"},
+		SignalReplicasUnavailable: {webKey},
+		SignalRolloutStalled:      {"apps/StatefulSet/default/db"},
+	}, reported)
+}
+
+// A paused Deployment short of replicas is intended, and holds no signal.
+func TestAPausedDeploymentShortOfReplicasIsQuiet(t *testing.T) {
+	signal, _ := workload(t, paused(webDeployment(3, 2)[0], "dep-web", "web"))
+
+	assert.Empty(t, signal)
+}
+
+// A crash-looping Pod being deleted is ending, and holds no crash loop. Holding no
+// Pod signal, it leaves its Deployment short of replicas to report as such.
+func TestACrashLoopingPodBeingDeletedHoldsNoCrashLoop(t *testing.T) {
+	objects := append(webDeployment(3, 2), deleting(pod("uid-1", "web-a", underWeb(), "Running", crashing("app"))))
+
+	r := readingOf(t, newFake(t, objects...))
+
+	assert.Empty(t, observed(r, SignalCrashLoop))
+	assert.Contains(t, observed(r, SignalReplicasUnavailable), webKey)
+}
+
+// checkedVerdict is the stored verdict of the object o's signal checks: the Pod its
+// detail names for a Pod signal, else its subject.
+func checkedVerdict(t *testing.T, f *fakeService, o monitor.Observation) string {
+	t.Helper()
+	kind, name := o.Subject.Attributes["kind"], o.Subject.Attributes["name"]
+	if pod, ok := o.Detail["pod"]; ok {
+		kind, name = "Pod", pod
+	}
+	rows := f.store.Query(t, `SELECT status_verdict FROM objects WHERE kind = ? AND namespace = ? AND name = ?`,
+		kind, o.Subject.Attributes["namespace"], name)
+	require.Len(t, rows, 1)
+	verdict, _ := rows[0][0].(string)
+	return verdict
+}
+
+// paused is a copy of Deployment d named name, its rollout paused.
+func paused(d map[string]any, uid, name string) map[string]any {
+	d = maps.Clone(d)
+	d["metadata"] = meta(uid, name, nil)
+	spec := maps.Clone(d["spec"].(map[string]any))
+	spec["paused"] = true
+	d["spec"] = spec
+	return d
+}
+
+// deleting is p with its deletion requested, as a graceful delete marks it.
+func deleting(p map[string]any) map[string]any {
+	m := p["metadata"].(map[string]any)
+	m["deletionTimestamp"] = "2026-12-07T10:00:30Z"
+	m["deletionGracePeriodSeconds"] = int64(30)
+	return p
+}
