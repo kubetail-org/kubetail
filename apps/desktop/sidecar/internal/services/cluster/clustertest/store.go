@@ -190,14 +190,14 @@ func (s *Store) SetBody(t testing.TB, uid string, body map[string]any) {
 	require.Equal(t, int64(1), n, "no object %s", uid)
 }
 
-// Plan is the query plan of sql over the store's file, a line per step, for a
-// test that pins the index a statement searches.
-func (s *Store) Plan(t testing.TB, sql string) []string {
+// Plan is the query plan of sql, its parameters bound to args, over the store's
+// file, a line per step, for a test that pins the index a statement searches.
+func (s *Store) Plan(t testing.TB, sql string, args ...any) []string {
 	t.Helper()
 	db, err := sqlitepool.OpenWriter(s.path)
 	require.NoError(t, err)
 	defer db.Close()
-	rows, err := db.Query(`EXPLAIN QUERY PLAN ` + sql)
+	rows, err := db.Query(`EXPLAIN QUERY PLAN `+sql, args...)
 	require.NoError(t, err)
 	defer rows.Close()
 	var plan []string

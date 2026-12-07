@@ -15,10 +15,12 @@
 package kubesignals
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/monitor"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
@@ -32,44 +34,73 @@ var (
 	kindStatefulSet = cluster.KindRef{APIVersion: "apps/v1", Resource: "statefulsets"}
 	kindDaemonSet   = cluster.KindRef{APIVersion: "apps/v1", Resource: "daemonsets"}
 	kindReplicaSet  = cluster.KindRef{APIVersion: "apps/v1", Resource: "replicasets"}
+	kindJob         = cluster.KindRef{APIVersion: "batch/v1", Resource: "jobs"}
+	kindPVC         = cluster.KindRef{APIVersion: "v1", Resource: "persistentvolumeclaims"}
+	kindPV          = cluster.KindRef{APIVersion: "v1", Resource: "persistentvolumes"}
+	kindAPIService  = cluster.KindRef{APIVersion: "apiregistration.k8s.io/v1", Resource: "apiservices"}
 )
+
+// failingKinds is the kinds the failing signal covers, each with its kind's name.
+// A kind with a status reader that is not listed never alerts.
+var failingKinds = []struct {
+	ref  cluster.KindRef
+	kind string
+}{
+	{kindPod, "Pod"},
+	{kindJob, "Job"},
+	{kindReplicaSet, "ReplicaSet"},
+	{kindDeployment, "Deployment"},
+	{kindPVC, "PersistentVolumeClaim"},
+	{kindPV, "PersistentVolume"},
+	{kindAPIService, "APIService"},
+}
 
 // statement is one statement of a reading and the signals its answer judges. A
 // signal is judged only while every kind it requires is watching; the owner
-// walk reads more kinds, but one that is not watching only moves a subject.
+// walk reads more kinds, but one that is not watching only moves a subject. A
+// statement with bind takes its arguments from it, and is judged only when bind
+// says so.
 type statement struct {
 	sql      string
 	signals  []string
 	requires []cluster.KindRef
 	observe  func(rows [][]any) []monitor.Observation
+	bind     func(h cluster.ClusterCacheHealth, now time.Time) ([]any, monitor.ReadErrorCode, bool)
 }
 
 var workloadKinds = []cluster.KindRef{kindDeployment, kindStatefulSet, kindDaemonSet, kindReplicaSet, kindPod}
 
 var statements = []statement{
-	{stmtCrashLoop, []string{SignalCrashLoop}, []cluster.KindRef{kindPod}, func(rows [][]any) []monitor.Observation {
-		return podRows(rows, SignalCrashLoop, "pod", "node", "container", "image", "restarts", "lastReason", "lastExitCode")
+	{sql: stmtCrashLoop, signals: []string{SignalCrashLoop}, requires: []cluster.KindRef{kindPod}, observe: func(rows [][]any) []monitor.Observation {
+		return subjectRows(rows, SignalCrashLoop, "pods", "pod", "node", "container", "image", "restarts", "lastReason", "lastExitCode")
 	}},
-	{stmtImagePull, []string{SignalImagePull}, []cluster.KindRef{kindPod}, func(rows [][]any) []monitor.Observation {
-		return podRows(rows, SignalImagePull, "pod", "node", "container", "image", "reason")
+	{sql: stmtImagePull, signals: []string{SignalImagePull}, requires: []cluster.KindRef{kindPod}, observe: func(rows [][]any) []monitor.Observation {
+		return subjectRows(rows, SignalImagePull, "pods", "pod", "node", "container", "image", "reason")
 	}},
-	{stmtPodPending, []string{SignalPodPending}, []cluster.KindRef{kindPod}, func(rows [][]any) []monitor.Observation {
-		return podRows(rows, SignalPodPending, "pod", "node", "reason", "message")
+	{sql: stmtPodPending, signals: []string{SignalPodPending}, requires: []cluster.KindRef{kindPod}, observe: func(rows [][]any) []monitor.Observation {
+		return subjectRows(rows, SignalPodPending, "pods", "pod", "node", "reason", "message")
 	}},
-	{stmtNodeNotReady, []string{SignalNodeNotReady}, []cluster.KindRef{kindNode}, observeNodes},
-	{stmtWorkloads, []string{SignalReplicasUnavailable, SignalRolloutStalled}, workloadKinds, observeWorkloads},
+	{sql: stmtNodeNotReady, signals: []string{SignalNodeNotReady}, requires: []cluster.KindRef{kindNode}, observe: observeNodes},
+	{sql: stmtWorkloads, signals: []string{SignalReplicasUnavailable, SignalRolloutStalled}, requires: workloadKinds, observe: observeWorkloads},
+	{sql: stmtFailing, signals: []string{SignalFailing}, bind: bindFailing, observe: func(rows [][]any) []monitor.Observation {
+		return subjectRows(rows, SignalFailing, "objects", "kind", "namespace", "name", "reason")
+	}},
 }
 
-// read is one reading of a cache q admitted, which reaches the server uid: each
-// statement whose kinds all watch, and each signal of the rest unknown with the
-// code of its first kind that does not.
-func read(q cluster.CacheReading, uid string) (monitor.Reading, error) {
+// read is one reading of a cache q admitted, which reaches the server uid, at
+// now: each statement whose kinds all watch, and each signal of the rest unknown
+// with the code of its first kind that does not.
+func read(q cluster.CacheReading, uid string, now time.Time) (monitor.Reading, error) {
 	r := monitor.Reading{UID: uid, Unknown: map[string]monitor.ReadErrorCode{}}
 	health := q.Health()
 	for _, st := range statements {
 		code, judged := judge(health, st.requires)
+		var args []any
+		if judged && st.bind != nil {
+			args, code, judged = st.bind(health, now)
+		}
 		if judged {
-			res, err := q.Query(st.sql)
+			res, err := q.Query(st.sql, args...)
 			if err != nil {
 				return monitor.Reading{}, fmt.Errorf("read %s: %w", st.signals[0], err)
 			}
@@ -118,6 +149,39 @@ func kindCode(h cluster.ClusterCacheHealth, k cluster.KindRef) (monitor.ReadErro
 	return monitor.CodeNotReady, false
 }
 
+// bindFailing is stmtFailing's arguments: the covered kinds that watch, and the
+// cut-off for a finished failure. A covered kind that is out for good is left
+// out, so it never silences the others; one still catching up leaves the signal
+// unknown with its code.
+func bindFailing(h cluster.ClusterCacheHealth, now time.Time) ([]any, monitor.ReadErrorCode, bool) {
+	kinds := [][2]string{}
+	for _, k := range failingKinds {
+		code, ok := kindCode(h, k.ref)
+		switch {
+		case ok:
+			kinds = append(kinds, [2]string{k.ref.APIVersion, k.kind})
+		case !outForGood(h, k.ref, code):
+			return nil, code, false
+		}
+	}
+	listed, _ := json.Marshal(kinds) // pairs of strings always marshal
+	return []any{string(listed), now.Add(-finishedFor).UnixMilli()}, "", true
+}
+
+// outForGood is whether a kind that is not watching, with code, stays out until
+// the user or the cluster changes something: paused, refused, or served by no
+// discovery the cache holds.
+func outForGood(h cluster.ClusterCacheHealth, k cluster.KindRef, code monitor.ReadErrorCode) bool {
+	switch code {
+	case monitor.CodeDisabled, monitor.CodePermissionDenied, monitor.CodeUnauthenticated:
+		return true
+	case monitor.CodeNotReady:
+		return !slices.Contains(h.UnansweredKindRefs, k) &&
+			!slices.ContainsFunc(h.UnhealthyKindRefs, func(u cluster.UnhealthyKindRef) bool { return u.KindRef == k })
+	}
+	return false
+}
+
 // stateCode is the code of a kind that is not watching, by its state.
 func stateCode(u cluster.UnhealthyKindRef) monitor.ReadErrorCode {
 	switch u.Reason {
@@ -134,31 +198,31 @@ func stateCode(u cluster.UnhealthyKindRef) monitor.ReadErrorCode {
 	return monitor.CodeUnavailable
 }
 
-// podRows groups a Pod signal's rows by subject into one observation each: its
-// detail the first row's, keys naming the columns from the sixth on, and pods how
-// many Pods hold the signal.
-func podRows(rows [][]any, signal string, keys ...string) []monitor.Observation {
+// subjectRows groups a signal's rows by subject into one observation each: its
+// detail the first row's, keys naming the columns from the sixth on, and count
+// how many objects of the fifth column hold the signal.
+func subjectRows(rows [][]any, signal, count string, keys ...string) []monitor.Observation {
 	var out []monitor.Observation
 	for i := 0; i < len(rows); {
 		first := rows[i]
-		pods := map[string]bool{}
+		objects := map[string]bool{}
 		j := i
 		for ; j < len(rows) && sameSubject(rows[j], first); j++ {
-			pods[text(rows[j][4])] = true
+			objects[text(rows[j][4])] = true
 		}
 		pairs := make([]any, 0, 2*len(keys))
 		for k, key := range keys {
 			pairs = append(pairs, key, first[5+k])
 		}
 		d := details(pairs...)
-		d["pods"] = strconv.Itoa(len(pods))
+		d[count] = strconv.Itoa(len(objects))
 		out = append(out, monitor.Observation{Signal: signal, Subject: subjectOf(text(first[0]), text(first[1]), text(first[2]), text(first[3])), Detail: d})
 		i = j
 	}
 	return out
 }
 
-// sameSubject is whether two rows of a Pod signal open with one subject.
+// sameSubject is whether two rows open with one subject.
 func sameSubject(a, b []any) bool {
 	return text(a[0]) == text(b[0]) && text(a[1]) == text(b[1]) && text(a[2]) == text(b[2]) && text(a[3]) == text(b[3])
 }

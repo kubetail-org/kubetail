@@ -359,11 +359,14 @@ detect](../../../docs/adr/2026-11-28-detect-failures-without-a-model-and-triage-
   first ordinary occurrence and its third queue one in the fold's transaction. Queued per target,
   run through its `Triager` (`monitor/kubetriage`, the one importer of `chat`). The admit and the
   outcome write only while the incident holds the request, the admit only under its queued
-  generation and the automatic cap. A write that changes the setting fails the automatic triages not yet started.
+  generation and the automatic cap. A setting write fails the automatic triages not yet started.
   A first line of `DISMISS` dismisses; anything else is attention.
 - **A signal reports an object only under its `status_verdict`**: a crash-loop or image-pull Pod and a
   Node `failing`, a Pending Pod and a workload `failing` or `pending`. →
   [ADR](../../../docs/adr/2026-12-07-a-monitor-signal-reports-an-object-only-under-an-agreeing-status-verdict.md).
+  **`failing` takes the other `failing` objects of `failingKinds`**, none whose owner chain
+  reaches another signal's report, a finished one for an hour. →
+  [ADR](../../../docs/adr/2026-12-07-open-a-monitor-incident-for-a-failing-object-no-signal-covers.md).
 - **The reads serve the registered integrations' targets alone**, and what is under them. Each
   record is comparable (a zero value for null, JSON as stored, which the resolver decodes), so a
   watch diffs with `==`. A subscription joins `wg` through `enter`; `Close` ends it too.
