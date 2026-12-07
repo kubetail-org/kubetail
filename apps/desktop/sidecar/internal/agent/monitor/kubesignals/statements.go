@@ -89,11 +89,11 @@ ORDER BY s.api_version, s.kind, s.namespace, s.name, h.pod_name, h.init DESC, h.
 
 // containerHits is the containers of failing Pods waiting for one of reasons,
 // read from main.containers and objects' columns alone: no body is decompressed
-// for them.
+// for them. The verdict's index confines the read to failing Pods.
 func containerHits(reasons string) string {
 	return `SELECT p.uid AS pod_uid, p.name AS pod_name, p.node_name, c.init, c.position, c.name AS container,
     c.image, c.restarts, c.reason, c.last_reason, c.last_exit_code
-  FROM main.objects p INDEXED BY objects_kind_ns_name
+  FROM main.objects p INDEXED BY objects_kind_verdict
   JOIN main.containers c ON c.pod_uid = p.uid
   WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.status_verdict = 'failing'
     AND c.state = 'waiting' AND c.reason IN (` + reasons + `)`

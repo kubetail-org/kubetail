@@ -97,6 +97,16 @@ func TestAnImagePullNamesItsReason(t *testing.T) {
 	assert.Empty(t, observed(readingOf(t, f), SignalPodPending), "a pod held by another pod signal is not pending")
 }
 
+// A container statement searches the verdict's index by it, so it visits only
+// the failing Pods, not every Pod of the cache.
+func TestTheContainerStatementsReadOnlyFailingPods(t *testing.T) {
+	f := newFake(t)
+	for _, st := range []string{stmtCrashLoop, stmtImagePull} {
+		plan := strings.Join(f.store.Plan(t, st), "\n")
+		assert.Contains(t, plan, "USING INDEX objects_kind_verdict (api_version=? AND kind=? AND status_verdict=?)")
+	}
+}
+
 // The container signals read no body for their detail.
 func TestTheContainerStatementsDecompressNoBody(t *testing.T) {
 	assert.NotContains(t, stmtCrashLoop, "body(")
