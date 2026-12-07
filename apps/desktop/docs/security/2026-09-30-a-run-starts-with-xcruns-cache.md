@@ -18,7 +18,7 @@ for `git --version` and `python3 -c pass`.
 
 ## What changed
 
-- **`sandbox.SeedTmpDir` copies the cache in.** `newRunDir` calls it after making the run's
+- **`sandbox.SeedTmpDir` copies the cache in.** `newSandboxDirs` calls it after making the run's
   `TMPDIR`. It reads `xcrun_db` from the sidecar's own `TMPDIR`, the user's temp directory, and
   writes it into the run's, 0600. A cache that is missing or unreadable copies nothing, and the
   run fills its own. It is a no-op off macOS.

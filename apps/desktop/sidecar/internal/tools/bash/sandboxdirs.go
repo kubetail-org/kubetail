@@ -36,32 +36,32 @@ const (
 	socketName = "px"
 )
 
-// runDir is one sandboxed run's own directories, each 0700 and named for the
-// sidecar's pid. path, under the runs directory, holds its kubeconfig and its
-// forwarder's socket and is its ZDOTDIR: outside the workspace, so a sandbox
-// that confines can keep a command from rewriting them, and under the runtime
-// directory, since a socket's path must fit sun_path and a data directory's can
-// run past it. tmp, under the cache's tmp directory, is
-// its TMPDIR and the one directory of its own the command may write: on disk,
-// so a command fills it no further than it can fill its workspace.
-type runDir struct {
+// sandboxDirs is one sandboxed run's own directories, each 0700 and named for
+// the sidecar's pid. path, under the runs directory, holds its kubeconfig and
+// its forwarder's socket and is its ZDOTDIR: outside the workspace, so a
+// sandbox that confines can keep a command from rewriting them, and under the
+// runtime directory, since a socket's path must fit sun_path and a data
+// directory's can run past it. tmp, under the cache's tmp directory, is its
+// TMPDIR and the one directory of its own the command may write: on disk, so a
+// command fills it no further than it can fill its workspace.
+type sandboxDirs struct {
 	path string // under the runs directory
 	tmp  string
 }
 
-// newRunDir makes a run's directory under runsDir and its TMPDIR under tmpDir,
-// making both owner-only first. A runs directory under which a run's socket
-// would not fit is refused before anything is made, and so is one in a
+// newSandboxDirs makes a run's directory under runsDir and its TMPDIR under
+// tmpDir, making both owner-only first. A runs directory under which a run's
+// socket would not fit is refused before anything is made, and so is one in a
 // directory that is not this user's alone (checkPrivate). It holds the
 // sidecar's lock in both before it makes anything in them (rundir.HoldLock),
 // so a sweep never takes the run of a sidecar still running.
 // Its TMPDIR starts with what sandbox.SeedTmpDir copies. The folders are made
 // under rundir.MakeOwned, so a stalled cache holds the run no longer than ctx.
-func newRunDir(ctx context.Context, runsDir, tmpDir string, pid int) (*runDir, error) {
-	return rundir.MakeOwned(ctx, func() (*runDir, error) { return makeRunDir(ctx, runsDir, tmpDir, pid) }, (*runDir).remove, runDirNotRemoved)
+func newSandboxDirs(ctx context.Context, runsDir, tmpDir string, pid int) (*sandboxDirs, error) {
+	return rundir.MakeOwned(ctx, func() (*sandboxDirs, error) { return makeSandboxDirs(ctx, runsDir, tmpDir, pid) }, (*sandboxDirs).remove, sandboxDirsNotRemoved)
 }
 
-func makeRunDir(ctx context.Context, runsDir, tmpDir string, pid int) (*runDir, error) {
+func makeSandboxDirs(ctx context.Context, runsDir, tmpDir string, pid int) (*sandboxDirs, error) {
 	runsDir = filepath.Clean(runsDir)
 	if err := checkSocketPath(runsDir); err != nil {
 		return nil, err
@@ -84,7 +84,7 @@ func makeRunDir(ctx context.Context, runsDir, tmpDir string, pid int) (*runDir, 
 	if err != nil {
 		return nil, err
 	}
-	d := &runDir{path: path}
+	d := &sandboxDirs{path: path}
 	if d.tmp, err = os.MkdirTemp(tmpDir, name); err != nil {
 		_ = d.remove()
 		return nil, err
@@ -103,26 +103,26 @@ func checkSocketPath(runs string) error {
 	return nil
 }
 
-func (d *runDir) kubeconfig() string { return filepath.Join(d.path, "kubeconfig") }
+func (d *sandboxDirs) kubeconfig() string { return filepath.Join(d.path, "kubeconfig") }
 
-func (d *runDir) socket() string { return filepath.Join(d.path, socketName) }
+func (d *sandboxDirs) socket() string { return filepath.Join(d.path, socketName) }
 
 // caFile is the run's certificate bundle, for a run with a TLS route.
-func (d *runDir) caFile() string { return filepath.Join(d.path, "ca.pem") }
+func (d *sandboxDirs) caFile() string { return filepath.Join(d.path, "ca.pem") }
 
 // resolver is the run's resolv.conf, for a run with the internet.
-func (d *runDir) resolver() string { return filepath.Join(d.path, "resolv.conf") }
+func (d *sandboxDirs) resolver() string { return filepath.Join(d.path, "resolv.conf") }
 
-const runDirNotRemoved = "could not remove a run's directories; the next start sweeps them"
+const sandboxDirsNotRemoved = "could not remove a run's directories; the next start sweeps them"
 
 // removeLogged is remove at the end of a run, under rundir.RemoveOwned; a
 // failure is the next start's sweep's.
-func (d *runDir) removeLogged() {
-	rundir.RemoveOwned(d.remove, runDirNotRemoved)
+func (d *sandboxDirs) removeLogged() {
+	rundir.RemoveOwned(d.remove, sandboxDirsNotRemoved)
 }
 
 // remove removes the run's directory and its TMPDIR.
-func (d *runDir) remove() error {
+func (d *sandboxDirs) remove() error {
 	err := rundir.RemoveUnder(d.path)
 	if d.tmp != "" {
 		err = errors.Join(err, rundir.RemoveUnder(d.tmp))

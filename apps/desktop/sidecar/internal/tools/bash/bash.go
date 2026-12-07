@@ -801,7 +801,7 @@ type sandboxedRun struct {
 	claim    claimed
 	proxy    *runProxy
 	listener *os.File
-	dir      *runDir
+	dir      *sandboxDirs
 	run      sandbox.Run
 }
 
@@ -892,7 +892,7 @@ func (t *Tool) sandboxedRunFor(ctx context.Context, boxer sandboxer, rt tools.Ru
 			return nil, err
 		}
 	}
-	if r.dir, err = newRunDir(ctx, t.runsDir, t.tmpDir, os.Getpid()); err != nil {
+	if r.dir, err = newSandboxDirs(ctx, t.runsDir, t.tmpDir, os.Getpid()); err != nil {
 		r.end()
 		return nil, err
 	}

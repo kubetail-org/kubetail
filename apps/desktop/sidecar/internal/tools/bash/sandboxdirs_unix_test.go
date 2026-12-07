@@ -44,7 +44,7 @@ func TestARunsDirectoryIsInTheRunsDirectory(t *testing.T) {
 	defer syscall.Umask(old)
 	runs := filepath.Join(shortTemp(t), "runs")
 
-	d, err := newRunDir(t.Context(), runs, t.TempDir(), 1234)
+	d, err := newSandboxDirs(t.Context(), runs, t.TempDir(), 1234)
 	require.NoError(t, err)
 
 	assert.Equal(t, runs, filepath.Dir(d.path))
@@ -65,7 +65,7 @@ func TestARunsTMPDIRIsInTheCacheDirectory(t *testing.T) {
 	defer syscall.Umask(old)
 	tmpDir := filepath.Join(t.TempDir(), "tmp")
 
-	d, err := newRunDir(t.Context(), runsIn(t), tmpDir, 1234)
+	d, err := newSandboxDirs(t.Context(), runsIn(t), tmpDir, 1234)
 	require.NoError(t, err)
 
 	assert.Equal(t, tmpDir, filepath.Dir(d.tmp))
@@ -86,7 +86,7 @@ func TestARunsTMPDIRNeedsItsDirectory(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "file")
 	require.NoError(t, os.WriteFile(file, nil, 0o600))
 
-	_, err := newRunDir(t.Context(), runs, filepath.Join(file, "tmp"), 1)
+	_, err := newSandboxDirs(t.Context(), runs, filepath.Join(file, "tmp"), 1)
 
 	require.Error(t, err)
 	entries, err := os.ReadDir(runs)
@@ -118,7 +118,7 @@ func TestAnUnwritableRunsOrTmpDirMakesNoRun(t *testing.T) {
 			require.NoError(t, os.Chmod(dirs[locked], 0o500))
 			t.Cleanup(func() { _ = os.Chmod(dirs[locked], 0o700) })
 
-			_, err := newRunDir(t.Context(), dirs[0], dirs[1], 1)
+			_, err := newSandboxDirs(t.Context(), dirs[0], dirs[1], 1)
 
 			require.Error(t, err)
 			for _, dir := range dirs {
@@ -144,7 +144,7 @@ func TestARunsDirectoryNotThisUsersAloneMakesNoRun(t *testing.T) {
 	require.NoError(t, os.Symlink(shortTemp(t), link))
 
 	for _, parent := range []string{open, link} {
-		_, err := newRunDir(t.Context(), filepath.Join(parent, "runs"), t.TempDir(), 1)
+		_, err := newSandboxDirs(t.Context(), filepath.Join(parent, "runs"), t.TempDir(), 1)
 		assert.ErrorContains(t, err, "is not a directory of this user's alone", parent)
 	}
 }
@@ -190,9 +190,9 @@ func TestTheTmpDirIsTheRunsOwn(t *testing.T) {
 	t.Parallel()
 
 	runs, tmpDir := runsIn(t), t.TempDir()
-	a, err := newRunDir(t.Context(), runs, tmpDir, 1)
+	a, err := newSandboxDirs(t.Context(), runs, tmpDir, 1)
 	require.NoError(t, err)
-	b, err := newRunDir(t.Context(), runs, tmpDir, 1)
+	b, err := newSandboxDirs(t.Context(), runs, tmpDir, 1)
 	require.NoError(t, err)
 
 	assert.NotEqual(t, a.tmp, b.tmp)
@@ -211,7 +211,7 @@ func TestAnUnwritableTmpDirIsRemoved(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root removes a read-only directory's entries")
 	}
-	d, err := newRunDir(t.Context(), runsIn(t), t.TempDir(), 1)
+	d, err := newSandboxDirs(t.Context(), runsIn(t), t.TempDir(), 1)
 	require.NoError(t, err)
 	locked := filepath.Join(d.tmp, "locked")
 	require.NoError(t, os.Mkdir(locked, 0o700))
@@ -343,7 +343,7 @@ func TestATooLongRunsDirCouldNotStart(t *testing.T) {
 		require.NoError(t, os.Mkdir(runs, 0o700))
 	}
 
-	_, err := newRunDir(t.Context(), runs, t.TempDir(), 1)
+	_, err := newSandboxDirs(t.Context(), runs, t.TempDir(), 1)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), runs)
@@ -359,7 +359,7 @@ func TestARunsDirectoryNeedsItsRunsDirectory(t *testing.T) {
 
 	file := filepath.Join(shortTemp(t), "file")
 	require.NoError(t, os.WriteFile(file, nil, 0o600))
-	_, err := newRunDir(t.Context(), filepath.Join(file, "runs"), t.TempDir(), 1)
+	_, err := newSandboxDirs(t.Context(), filepath.Join(file, "runs"), t.TempDir(), 1)
 	assert.Error(t, err)
 }
 
@@ -369,7 +369,7 @@ func TestARunsDirectoryUnderAGoneRunsIsLeft(t *testing.T) {
 	t.Parallel()
 
 	runs := filepath.Join(shortTemp(t), "runs")
-	d, err := newRunDir(t.Context(), runs, t.TempDir(), 1)
+	d, err := newSandboxDirs(t.Context(), runs, t.TempDir(), 1)
 	require.NoError(t, err)
 	require.NoError(t, os.RemoveAll(runs))
 
