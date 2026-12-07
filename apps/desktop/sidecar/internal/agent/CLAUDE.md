@@ -118,8 +118,8 @@ directory **before** reading the chats, since a send can commit before `Start`.
 The migrations are the only schema authority.
 
 - `mode` and `cluster_id` are fixed at creation; each mode and cluster lists only its own chats.
-- `sandbox_disabled` and `network_enabled` are the user's switches; a create copies the cluster's
-  sandbox default into `sandbox_disabled`, and nothing reads a default afterwards. Leaving the
+- `is_sandbox_disabled` and `is_network_enabled` are the user's switches; a create copies the
+  cluster's sandbox default into the first; nothing reads it again. Leaving the
   sandbox clears network in the same statement, and network cannot go on outside it. Neither
   moves `updated_at`.
   → [ADR](../../../docs/adr/2026-09-30-leaving-the-sandbox-is-the-users-switch-for-a-chat.md),
@@ -129,7 +129,7 @@ The migrations are the only schema authority.
 - **`chats.revision` orders a read against a commit**: `writeTurnRows` adds one per transaction
   (a resend's delete too) and stamps the turn's `commit_revision`; `transcript` reads it
   with the messages.
-- `content` is the provider's blocks **verbatim**; draw from the blocks, never the role.
+- `content_json` is the provider's blocks **verbatim**; draw from the blocks, never the role.
 - `updated_at` moves on create and settle only — not on a checkpoint or the startup reconcile.
 - **`messages` has no status or model columns**: an answer's are its run's (`messageStatusOf`).
   `FinishReason` is the run's latest `llm_calls.stop_reason`. `dialect` is the run's, and reads its
@@ -138,8 +138,8 @@ The migrations are the only schema authority.
   `DELETE`** (`stmtDeleteChat`).
 - **Every statement is named in `statements.go`**, declaring `OnWriter`, `OnReader` or `OnBoth`. →
   [ADR: app.db SQL discipline](../../../docs/adr/2026-09-14-app-db-sql-discipline.md).
-- **Usage is inclusive in public and uncached on disk** (`llmCallEntry.setUsage`): `input_tokens`
-  excludes cache reads and writes, and **unknown differs from zero** (four NULLs).
+- **Usage is inclusive in public and uncached on disk** (`llmCallEntry.setUsage`):
+  `input_token_count` excludes cache reads and writes, and **unknown differs from zero** (four NULLs).
 
 ### Writes
 
@@ -161,9 +161,9 @@ retried** (`settleUntilLanded`) while the slot is held; a service that stops fir
 **A call is a row before it happens.** →
 [ADR](../../../docs/adr/2026-09-17-a-tool-call-is-a-committed-row-before-it-runs.md). A tool row is
 **committed `running` before the tool runs**, then rewritten with its outcome; a refused call gets
-one `failed` row with no `started_at`. `seq` is the call's place among the reply's `tool_use`
-blocks; ids order nothing. Every write is a full-row upsert by id. `result` is what the model read;
-`error` is always a JSON object. A server call is a row with `runs_on = 'provider'` and no status,
+one `failed` row with no `started_at`. `position` is the call's place among the reply's
+`tool_use` blocks; ids order nothing. Every write is a full-row upsert by id. `result` is what the
+model read; `error_json` is always an object. A server call is a row with `runs_on = 'provider'` and no status,
 span or result (CHECKed), which the settle and stranded sweep leave alone. **No external operation
 follows a failed write**: running rows land before any call runs, and a failed write under one call
 cancels the reply's context (`spawn`).
@@ -240,8 +240,8 @@ marks a row still `running` as `lost`.
 **A watch is the third kind** (`watches.go`). `Runtime.Watches` is `chatWatches`, whose `Start`
 holds a `tools.Watch` through `startTask` with the watch's end, as an agent's is: its file is
 closed, empty, before it runs; `watchTask.Wait` runs the watch's `Wait`, and any stop is its `Stop`.
-The end is `matched`, `expired`, `failed` or `stopped`; `background_tasks.result`, the watch's
-`tools.WatchResult` as JSON, is set on every finished watch and NULL on every other row. **A watch
+The end is `matched`, `expired`, `failed` or `stopped`; `background_tasks.result_json`, the
+watch's `tools.WatchResult`, is set on every finished watch, NULL on every other row. **A watch
 is never written notified**, a model's stop included: `TaskStop` answers before the lines are
 written, so the notice carries them.
 
@@ -249,8 +249,8 @@ written, so the notice carries them.
 `<task-notification>`. They reach the model riding a send, or in a turn of their own:
 `startNoticeTurn`, kicked when the slot is free and `startsTurn` passes: an exit, or an agent's or a
 watch's end (not a stop) under a user's send, so no chain runs past the first turn the user did not
-send. A watch's notice is its sample, read off `result`; its kind is its call's, through the box. It
-makes every check a send makes. Nothing kicks at startup. → [background
+send. A watch's notice is its sample, read off `result_json`; its kind is its call's, through the
+box. It makes every check a send makes. Nothing kicks at startup. → [background
 commands](../../../docs/security/2026-09-23-background-commands.md), [the model watches
 logs](../../../docs/security/2026-10-18-the-model-watches-logs.md).
 
@@ -334,7 +334,7 @@ detect](../../../docs/adr/2026-11-28-detect-failures-without-a-model-and-triage-
 [the gates](../../../docs/adr/2026-11-28-the-target-switch-gates-detection-and-the-triage-setting-gates-unattended-runs.md).
 
 - **The core knows no integration**: it never parses a target's key, nor reads a subject's
-  attributes or a `detail` but to fence them into a triage's brief, and is tested over a fake
+  attributes or a `detail_json` but to fence them into a triage's brief, and is tested over a fake
   integration. A signal carries its integration's prefix (`New` refuses one without) and both its
   windows.
 - **An integration lists durable targets.** The reconcile listens before it lists, and a failed
@@ -349,8 +349,8 @@ detect](../../../docs/adr/2026-11-28-detect-failures-without-a-model-and-triage-
   under the generation its reading began under, and the loop drops memory on a new one.
 - **The notice follows the commit** and names each key whose served rows moved; a fold that only
   advances `last_seen_at` sends none. A `KeyMonitorTargets` notice never starts a reading.
-- **A baseline per signal**: its window opens at its first judged reading (`baselines`) for its
-  resolve-after, by the wall clock; a pair first seen in it starts `baseline`, which never alerts.
+- **A baseline per signal**: its window opens at its first judged reading (`baselines_json`) for its
+  resolve-after, by the wall clock; a pair first seen in it starts `is_baseline`, which never alerts.
   A restart takes none; the switch off and a new UID drop it.
 - **An incident alerts once**, by `alert.go`'s rule: at its first ordinary start, or, with the
   triage setting on, when its automatic triage fails or is not `DISMISS`. **Only `alertIncident`

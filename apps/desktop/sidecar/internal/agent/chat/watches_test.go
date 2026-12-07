@@ -124,7 +124,7 @@ var matchedEnd = tools.WatchEnd{Status: tools.WatchMatched, Result: tools.WatchR
 func resultOf(t *testing.T, s *service, id TaskID) tools.WatchResult {
 	t.Helper()
 	var raw string
-	require.NoError(t, s.db.Read.QueryRow(`SELECT result FROM background_tasks WHERE id = ?`, string(id)).Scan(&raw))
+	require.NoError(t, s.db.Read.QueryRow(`SELECT result_json FROM background_tasks WHERE id = ?`, string(id)).Scan(&raw))
 	var r tools.WatchResult
 	require.NoError(t, json.Unmarshal([]byte(raw), &r))
 	return r

@@ -26,7 +26,7 @@ loss can drop the last ones.
 ## Decision
 
 **One table, `oauth_connections`, holds a row per provider**, keyed by the catalog's provider id.
-`client_id`, `subject`, `email` and `session_id` are columns every provider fills; `provider_data`
+`client_id`, `subject`, `email` and `session_id` are columns every provider fills; `provider_data_json`
 is a JSON object in one provider's own shape (ChatGPT's host id). The next provider adds a row.
 
 **Each sign-in mints a random session id, written to the keyring entry beside the refresh token
@@ -64,7 +64,7 @@ One case still restores a signed-out session: a sign-out whose keyring delete fa
 commit a power loss dropped. `Disconnect` revokes the refresh token, so that session ends at its
 first refresh.
 
-A provider whose state does not fit the shared columns keeps it in `provider_data`, whose shape
+A provider whose state does not fit the shared columns keeps it in `provider_data_json`, whose shape
 changes by an `app.db` migration like any JSON column.
 
 ## Revisit when

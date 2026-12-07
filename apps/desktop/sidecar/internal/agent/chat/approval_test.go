@@ -631,13 +631,13 @@ func seedWait(t *testing.T, db *appdb.DB, chatID ChatID, command, content string
 	now := time.UnixMilli(1_000).UTC()
 	turn := seedTurn(t, db, chatID, now)
 	setRunStatus(t, db, turn.Run, RunWaitingApproval)
-	_, err := db.Write.Exec(`UPDATE messages SET content = ? WHERE id = ?`, content, string(turn.Assistant))
+	_, err := db.Write.Exec(`UPDATE messages SET content_json = ? WHERE id = ?`, content, string(turn.Assistant))
 	require.NoError(t, err)
 	call, row, id := appdb.NewID(), appdb.NewID(), newApprovalID()
 	args, _ := json.Marshal(map[string]string{"command": command})
 	_, err = db.Write.Exec(`INSERT INTO llm_calls (id, run_id, seq, provider, model, started_at) VALUES (?, ?, 0, 'fake', 'fake', 0)`, call, string(turn.Run))
 	require.NoError(t, err)
-	_, err = db.Write.Exec(`INSERT INTO tool_calls (id, llm_call_id, seq, tool_name, contract_name, tool_use_id, arguments, is_mutating, status, created_at)
+	_, err = db.Write.Exec(`INSERT INTO tool_calls (id, llm_call_id, position, tool_name, contract_name, tool_use_id, arguments_json, is_mutating, status, created_at)
 		VALUES (?, ?, 0, 'Bash', 'bash/v1', 'toolu_1', ?, 1, 'awaiting_approval', 0)`, row, call, string(args))
 	require.NoError(t, err)
 	_, err = db.Write.Exec(`INSERT INTO approvals (id, tool_call_id, status, created_at) VALUES (?, ?, 'pending', 0)`, string(id), row)
@@ -736,7 +736,7 @@ func cwdAndSandboxed(t *testing.T, s *service) (string, bool) {
 	t.Helper()
 	var cwd string
 	var sandboxed bool
-	require.NoError(t, s.db.Read.QueryRow(`SELECT cwd, sandboxed FROM tool_calls`).Scan(&cwd, &sandboxed))
+	require.NoError(t, s.db.Read.QueryRow(`SELECT cwd, is_sandboxed FROM tool_calls`).Scan(&cwd, &sandboxed))
 	return cwd, sandboxed
 }
 
@@ -1484,7 +1484,7 @@ func TestACallWhoseRowCannotBeWrittenIsNotAsked(t *testing.T) {
 // the order written.
 func actionRequests(t *testing.T, db *appdb.DB) (kinds []string, requests []tools.ActionRequest) {
 	t.Helper()
-	rows, err := db.Read.Query(`SELECT kind, request FROM approvals ORDER BY created_at, id`)
+	rows, err := db.Read.Query(`SELECT kind, request_json FROM approvals ORDER BY created_at, id`)
 	require.NoError(t, err)
 	defer rows.Close()
 	for rows.Next() {

@@ -107,7 +107,7 @@ func (m *Manager) sweep(ctx context.Context, cacheID int64, f *file) (sweepRepor
 		r.Before += n
 	}
 	r.After = r.Before
-	cutoff := m.now().Add(-m.ret.ReadTTL).UnixMilli()
+	cutoff := m.now().Add(-m.ret.ReadTTL).UnixNano()
 	evict := func(c candidate) error {
 		var evicted bool
 		err := f.heldChunks.unlessHeld(c.id, func() (err error) {

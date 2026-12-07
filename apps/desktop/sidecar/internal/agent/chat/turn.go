@@ -88,8 +88,8 @@ type turn struct {
 // is in, the run and the target it runs on. llmCalls is every model call of the
 // run, in order, the last the one in flight; toolCalls every tool call. Both are held whole, each set only to what landed,
 // so the settle can write the rows again. openTool is the row Approve or
-// ToolCallStarted opened and ToolCallFinished has not closed, and toolSeq the
-// next call's place in the current reply.
+// ToolCallStarted opened and ToolCallFinished has not closed, and toolPosition
+// the next call's place in the current reply.
 type runJournal struct {
 	s      *service
 	chatID ChatID
@@ -104,11 +104,11 @@ type runJournal struct {
 	publish func(status MessageStatus)
 	// agentCallID is the Agent call a subagent's run is under, which each of its
 	// rows carries; "" on the turn's own run.
-	agentCallID ToolCallID
-	llmCalls    []*llmCallEntry
-	toolCalls   []*toolCallEntry
-	openTool    *toolCallEntry
-	toolSeq     int
+	agentCallID  ToolCallID
+	llmCalls     []*llmCallEntry
+	toolCalls    []*toolCallEntry
+	openTool     *toolCallEntry
+	toolPosition int
 
 	// The proxies' requests run on goroutines of their own while the loop waits
 	// in the call's Run. journalMu serializes what they change on the journal,
@@ -344,7 +344,7 @@ func (j *runJournal) LLMCallStarted(ctx context.Context, model string) error {
 		return err
 	}
 	j.llmCalls = append(j.llmCalls, call)
-	j.toolSeq = 0
+	j.toolPosition = 0
 	return nil
 }
 
@@ -428,7 +428,7 @@ func (j *runJournal) ServerCallSeen(call llm.Block, tool tools.Tool) {
 	row.Name, row.Contract = tool.Name(), string(tool.ContractName())
 	row.ByProvider = true
 	j.toolCalls = append(j.toolCalls, row)
-	j.toolSeq++
+	j.toolPosition++
 	j.publish("")
 }
 
@@ -471,7 +471,7 @@ func (j *runJournal) ToolCallFinished(ctx context.Context, call, result llm.Bloc
 		row = j.newToolCall(call)
 		j.toolCalls = append(j.toolCalls, row)
 	}
-	j.openTool, j.toolSeq = nil, j.toolSeq+1
+	j.openTool, j.toolPosition = nil, j.toolPosition+1
 	row.Status, row.Result, row.Error = toolSucceeded, result.Text, ""
 	if shown != nil {
 		b, err := json.Marshal(shown)
@@ -535,7 +535,7 @@ func toolError(text string) string {
 // keeps it.
 func (j *runJournal) newToolCall(call llm.Block) *toolCallEntry {
 	return &toolCallEntry{
-		ID: newToolCallID(), LLMCallID: j.llmCalls[len(j.llmCalls)-1].ID, Seq: j.toolSeq,
+		ID: newToolCallID(), LLMCallID: j.llmCalls[len(j.llmCalls)-1].ID, Position: j.toolPosition,
 		Name: call.Name, Contract: string(j.s.tools.ContractOf(call.Name)), ToolUseID: call.ID, Arguments: string(call.Input),
 		CreatedAt: normalizeTime(j.s.now()), AgentCallID: j.agentCallID,
 	}

@@ -58,7 +58,7 @@ func (p Pos) Prev() Pos {
 // when it opened on a gap. AtBeginning is the backend holding nothing older than From,
 // AtEnd To being a finished instance's last line, and Open a tailer still writing
 // into it. ReadAt is when a page last read it or a fill wrote it, in unix
-// milliseconds, 0 when neither has.
+// nanoseconds, 0 when neither has.
 type Chunk struct {
 	ID          int64
 	Pattern     string
@@ -81,7 +81,7 @@ type Span struct{ From, To Pos }
 // exclusive: After nil for the range older than every span, Before nil for the
 // range newer. Tier is the first of the cluster's backends that may hold it, by
 // index, and the gap is Lost when none can: older than an at-beginning chunk of the
-// last backend, past an at_end chunk, or in a stream no backend serves. Tailed is a gap
+// last backend, past an at-end chunk, or in a stream no backend serves. Tailed is a gap
 // past the start of the tailer running on the stream, to be crossed and never filled:
 // the tailer reads on from its start, and writes its first chunk only on its first
 // commit. Tail is that start on the gap that ends at it, whose Before is then the

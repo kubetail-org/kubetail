@@ -179,14 +179,14 @@ func TestAListedTargetIsReadOnItsCadence(t *testing.T) {
 	assert.Equal(t, Target{Key: "k1", Label: "Target one"}, testutil.Recv(t, fake.reads, "a reading"))
 	testutil.Recv(t, fake.reads, "the next reading, a cadence later")
 	require.Eventually(t, func() bool {
-		return count(t, db, `SELECT count(*) FROM incidents WHERE subject_attributes = '{"name":"web"}'`) == 1
+		return count(t, db, `SELECT count(*) FROM incidents WHERE subject_attributes_json = '{"name":"web"}'`) == 1
 	}, testutil.Timeout, loopCadence)
 
 	fake.set(func(f *fakeIntegration) {
 		f.read = func(context.Context, Target) (Reading, error) { return nothing(), nil }
 	})
 	require.Eventually(t, func() bool {
-		return count(t, db, `SELECT count(*) FROM incident_occurrences WHERE end_reason = 'resolved' AND detail = '{"pod":"web-0"}'`) == 1
+		return count(t, db, `SELECT count(*) FROM incident_occurrences WHERE end_reason = 'resolved' AND detail_json = '{"pod":"web-0"}'`) == 1
 	}, testutil.Timeout, loopCadence)
 	assert.NotEmpty(t, targetIDOf(t, db, "k1"))
 }
@@ -265,7 +265,7 @@ func TestAReadingPastItsCadenceIsATimeout(t *testing.T) {
 	}
 	require.Eventually(t, func() bool {
 		return count(t, db, `SELECT count(*) FROM monitor_targets WHERE key = 'slow'
-			AND unknown_signals = '{"fake.crash":"timeout","fake.flip":"timeout"}'`) == 1
+			AND unknown_signals_json = '{"fake.crash":"timeout","fake.flip":"timeout"}'`) == 1
 	}, testutil.Timeout, loopCadence)
 }
 
@@ -280,7 +280,7 @@ func TestAFailedReadingIsUnknownWithItsCode(t *testing.T) {
 	startMonitor(t, db, time.Hour, fake)
 
 	require.Eventually(t, func() bool {
-		return count(t, db, `SELECT count(*) FROM monitor_targets WHERE unknown_signals = '{"fake.crash":"disabled","fake.flip":"disabled"}'`) == 1
+		return count(t, db, `SELECT count(*) FROM monitor_targets WHERE unknown_signals_json = '{"fake.crash":"disabled","fake.flip":"disabled"}'`) == 1
 	}, testutil.Timeout, loopCadence)
 }
 
@@ -319,9 +319,9 @@ func TestTheSwitchStopsReadingsAndStartsTheWindowsOver(t *testing.T) {
 	require.NoError(t, errOf(m.SetEnabled(t.Context(), MonitorTargetID(id), true)))
 
 	require.Eventually(t, func() bool {
-		return count(t, db, `SELECT count(*) FROM incident_occurrences WHERE number = 2 AND ended_at IS NULL`) == 1
+		return count(t, db, `SELECT count(*) FROM incident_occurrences WHERE seq = 2 AND ended_at IS NULL`) == 1
 	}, testutil.Timeout, loopCadence, "the windows started over")
-	assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM incident_occurrences WHERE number = 1 AND end_reason = 'stopped'`))
+	assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM incident_occurrences WHERE seq = 1 AND end_reason = 'stopped'`))
 
 	require.NoError(t, errOf(m.SetEnabled(t.Context(), MonitorTargetID(id), false)))
 	require.Eventually(t, func() bool {

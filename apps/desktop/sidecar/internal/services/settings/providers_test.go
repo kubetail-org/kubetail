@@ -102,5 +102,5 @@ func TestAProviderSwitchReadThatFailsIsAnError(t *testing.T) {
 // The providers' read takes the index.
 func TestTheProviderSwitchesReadUsesTheIndex(t *testing.T) {
 	t.Parallel()
-	assert.Contains(t, queryPlan(t, appdbtest.Open(t), statements[stmtSelectProviderSwitches].Text), "USING INDEX settings_scope_key")
+	assert.Contains(t, queryPlan(t, appdbtest.Open(t), statements[stmtSelectProviderSwitches].Text), "USING INDEX settings_cluster_key")
 }

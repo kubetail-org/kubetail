@@ -331,7 +331,7 @@ func TestASettingWithNoClusterScopeRefusesAClustersWrite(t *testing.T) {
 func TestTheReadOfOneClustersSettingUsesTheIndex(t *testing.T) {
 	t.Parallel()
 	plan := queryPlan(t, appdbtest.Open(t), statements[stmtSelectScopedSetting].Text, "dev", "test.name")
-	assert.Contains(t, plan, "USING INDEX settings_scope_key")
+	assert.Contains(t, plan, "USING INDEX settings_cluster_key")
 }
 
 // queryPlan is SQLite's plan for q, its steps' details joined by lines.

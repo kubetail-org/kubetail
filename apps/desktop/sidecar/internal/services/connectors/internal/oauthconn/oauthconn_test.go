@@ -144,7 +144,7 @@ func TestARotatedTokenStaysUnderItsSession(t *testing.T) {
 func TestAnUnreadableRowLeavesTheEntry(t *testing.T) {
 	r := newRig(t)
 	_, err := r.db.Write.ExecContext(t.Context(), `INSERT INTO oauth_connections
-		(provider, client_id, session_id, provider_data, created_at, updated_at) VALUES ('acme', 'c', 's1', '{', 0, 0)`)
+		(provider, client_id, session_id, provider_data_json, created_at, updated_at) VALUES ('acme', 'c', 's1', '{', 0, 0)`)
 	require.NoError(t, err)
 	require.NoError(t, saveEntry(r.keyring, refreshAccount, "s1", "refresh-stored"))
 

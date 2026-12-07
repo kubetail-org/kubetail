@@ -31,7 +31,7 @@ moved.
 `Runner` whose `RunShown(ctx, rt, input)` answers the text, the error flag and the action it
 showed, nil on a refusal; `Run` on such a tool is `RunShown` with the action dropped. The loop
 hands the action to `Recorder.ToolCallFinished` beside the result, and `agent/chat` writes it as
-`tool_calls.shown_action`, JSON of the `tools.Action`, with the result, NULL on every other call and
+`tool_calls.shown_action_json`, JSON of the `tools.Action`, with the result, NULL on every other call and
 on a refusal. A read serves the stored action when the row has one, and the arguments' reading
 through the box otherwise (`actionOf` in `record.go`).
 

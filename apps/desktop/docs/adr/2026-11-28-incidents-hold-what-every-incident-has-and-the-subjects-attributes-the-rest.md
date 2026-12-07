@@ -18,7 +18,7 @@ triage brief describes the subject to a model. The monitor core knows no integra
 
 **`incidents` holds what every incident has**: its target and the target's UID, its signal with the
 signal's label and severity, its subject's key and label, its times, its count, and later its alert
-and its triage. **`subject_attributes` holds the rest**, a JSON object of strings that only the
+and its triage. **`subject_attributes_json` holds the rest**, a JSON object of strings that only the
 incident's integration writes and the core never reads. For Kubernetes the keys are `apiGroup`,
 `kind`, `namespace` and `name`, a stored format that `persisted-data.md` lists.
 

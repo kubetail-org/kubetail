@@ -13,7 +13,7 @@ amends:
 ## Context
 
 A `tool_calls` row keeps JSON that later builds read back: `arguments`, which the tool parses
-on every read, and `shown_action`, a `tools.Action`. A `LogsWatch` call's task keeps a third, a
+on every read, and `shown_action_json`, a `tools.Action`. A `LogsWatch` call's task keeps a third, a
 `tools.WatchResult`. A vendor's tool already recorded its shape in `contract_name`
 (`web_search_20260318`); ours recorded nothing. The only way to change one of our shapes was a
 new tool name ([a tool call shows itself from its
@@ -34,7 +34,7 @@ sentinel (`tools.ErrDecode` and its siblings), never the decoder's error, which 
 A change that would read an old row differently bumps the tool's contract; the first bump moves
 the check into the tool, whose decoders then read every contract it has written.
 
-`approvals.request` is the gate's record, not a tool's, and is not versioned here. A request that
+`approvals.request_json` is the gate's record, not a tool's, and is not versioned here. A request that
 does not decode is served with its approval and a null `ClusterWrite.action`, and offers Deny
 alone.
 
@@ -42,7 +42,7 @@ alone.
 
 - **A version field inside the JSON.** `arguments` is the model's bytes verbatim, drawn by the
   approval request and sent back in the history; adding to it changes what the model reads. A
-  field in `shown_action` alone would leave the arguments unversioned.
+  field in `shown_action_json` alone would leave the arguments unversioned.
 - **A new tool name per shape.** The name is what the model is taught, so a storage change would
   change the offer, and the prompt goldens with it.
 - **A new column.** `contract_name` already holds a vendor's shape; filling it for ours needs no
@@ -63,4 +63,4 @@ alone.
 
 ## Revisit when
 
-The gate's own record needs to change shape: `approvals.request` then needs a version of its own.
+The gate's own record needs to change shape: `approvals.request_json` then needs a version of its own.

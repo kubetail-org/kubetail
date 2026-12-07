@@ -161,7 +161,7 @@ func TestInsertWritesTheNotificationAndItsDelivery(t *testing.T) {
 	var occurredAt, createdAt int64
 	var readAt *int64
 	require.NoError(t, s.db.Read.QueryRow(`SELECT category, event_type, severity, title, body, source_type, source_id,
-		labels, destination, occurred_at, created_at, read_at FROM notifications`).
+		labels_json, destination_json, occurred_at, created_at, read_at FROM notifications`).
 		Scan(&category, &eventType, &severity, &title, &body, &sourceType, &sourceID, &labels, &destination, &occurredAt, &createdAt, &readAt))
 	assert.Equal(t, []any{"monitoring", "incident_alerted", "warning", "Crash loop", "web on dev", "incident", id},
 		[]any{category, eventType, severity, title, body, sourceType, sourceID})
@@ -200,7 +200,7 @@ func TestNewStoresANotificationWithNoLabelsOrDestination(t *testing.T) {
 
 	var labels string
 	var destination sql.NullString
-	require.NoError(t, s.db.Read.QueryRow(`SELECT labels, destination FROM notifications`).Scan(&labels, &destination))
+	require.NoError(t, s.db.Read.QueryRow(`SELECT labels_json, destination_json FROM notifications`).Scan(&labels, &destination))
 	assert.Equal(t, "{}", labels)
 	assert.False(t, destination.Valid)
 }

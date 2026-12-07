@@ -73,7 +73,7 @@ type Incident struct {
 	TargetID        MonitorTargetID
 	TargetUID       string
 	SubjectLabel    string
-	AttributesJSON  string // incidents.subject_attributes
+	AttributesJSON  string // incidents.subject_attributes_json
 	Signal          string
 	SignalLabel     string
 	Severity        Severity
@@ -91,11 +91,11 @@ type Incident struct {
 type IncidentOccurrence struct {
 	ID         IncidentOccurrenceID
 	IncidentID IncidentID
-	Number     int
+	Seq        int
 	StartedAt  time.Time
 	EndedAt    time.Time // zero while open
 	EndReason  EndReason // "" while open
-	DetailJSON string    // incident_occurrences.detail
+	DetailJSON string    // incident_occurrences.detail_json
 }
 
 // MonitorTargetCollectionWatchFrame is one frame on the targets watch. Target is

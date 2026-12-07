@@ -42,7 +42,7 @@ const (
 	agentName = "Kubetail"
 	// planScope is what lets the tokens spend the plan; signing in alone does not.
 	planScope = "chatgpt.tokens.use.direct"
-	// hostIDKey is the installation's host id in the row's provider_data.
+	// hostIDKey is the installation's host id in the row's provider_data_json.
 	hostIDKey = "hostID"
 	// clientGone is the token endpoint's code for a registration it no longer
 	// knows.

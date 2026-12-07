@@ -154,14 +154,14 @@ func seedTurn(t *testing.T, db *appdb.DB, chatID ChatID, at time.Time) seededTur
 	var seq int64
 	require.NoError(t, db.Read.QueryRow(`SELECT COALESCE(MAX(seq), -1) + 1 FROM messages WHERE chat_id = ?`, string(chatID)).Scan(&seq))
 	turn := seededTurn{User: MessageID(appdb.NewID()), Assistant: MessageID(appdb.NewID()), Run: RunID(appdb.NewID())}
-	_, err := db.Write.Exec(`INSERT INTO messages (id, chat_id, seq, role, content, request_key, created_at) VALUES (?, ?, ?, 'user', ?, ?, ?)`,
+	_, err := db.Write.Exec(`INSERT INTO messages (id, chat_id, seq, role, content_json, request_key, created_at) VALUES (?, ?, ?, 'user', ?, ?, ?)`,
 		string(turn.User), string(chatID), seq, `[{"type":"text","text":"hi"}]`, appdb.NewID(), millis(at))
 	require.NoError(t, err)
 	_, err = db.Write.Exec(`INSERT INTO agent_runs (id, agent_type, app_version, trigger, chat_id, trigger_message_id, provider, model, dialect, effort, created_at)
 		VALUES (?, 'chat', 'test', 'chat', ?, ?, 'fake', 'fake', 'fake', 'high', ?)`,
 		string(turn.Run), string(chatID), string(turn.User), millis(at))
 	require.NoError(t, err)
-	_, err = db.Write.Exec(`INSERT INTO messages (id, chat_id, seq, role, content, run_id, created_at) VALUES (?, ?, ?, 'assistant', '[]', ?, ?)`,
+	_, err = db.Write.Exec(`INSERT INTO messages (id, chat_id, seq, role, content_json, run_id, created_at) VALUES (?, ?, ?, 'assistant', '[]', ?, ?)`,
 		string(turn.Assistant), string(chatID), seq+1, string(turn.Run), millis(at))
 	require.NoError(t, err)
 	return turn
@@ -531,7 +531,7 @@ type llmCallRow struct {
 }
 
 // llmCallRowColumns is what scanLLMCallRow reads, in order.
-const llmCallRowColumns = `stop_reason, error, server_uses, finished_at`
+const llmCallRowColumns = `stop_reason, error, server_uses_json, finished_at`
 
 func scanLLMCallRow(t *testing.T, s scanner) llmCallRow {
 	t.Helper()
@@ -635,10 +635,10 @@ type storedToolCall struct {
 // toolCallRows is every tool call of a run, in the order the model asked them.
 func toolCallRows(t *testing.T, db *appdb.DB, run RunID) []storedToolCall {
 	t.Helper()
-	rows, err := db.Read.Query(`SELECT t.seq, t.tool_name, t.tool_use_id, t.arguments, t.result, t.error, t.status,
+	rows, err := db.Read.Query(`SELECT t.position, t.tool_name, t.tool_use_id, t.arguments_json, t.result, t.error_json, t.status,
 		t.started_at, t.finished_at, c.seq, t.runs_on, t.contract_name
 		FROM tool_calls t JOIN llm_calls c ON c.id = t.llm_call_id
-		WHERE c.run_id = ? ORDER BY c.seq, t.seq`, string(run))
+		WHERE c.run_id = ? ORDER BY c.seq, t.position`, string(run))
 	require.NoError(t, err)
 	defer rows.Close()
 

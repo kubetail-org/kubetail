@@ -260,7 +260,7 @@ func (m ChatMessage) Thinking() string {
 // emptyContent is an answer with nothing written yet: the stored form of no blocks.
 const emptyContent rawjson.RawJSON = "[]"
 
-// marshalBlocks is the content column's form of blocks. Nil marshals as
+// marshalBlocks is the content_json column's form of blocks. Nil marshals as
 // emptyContent, since an empty column is not JSON.
 func marshalBlocks(blocks []llm.Block) rawjson.RawJSON {
 	if len(blocks) == 0 {
@@ -275,7 +275,7 @@ func marshalBlocks(blocks []llm.Block) rawjson.RawJSON {
 	return rawjson.RawJSON(b)
 }
 
-// unmarshalBlocks is the blocks a content column holds.
+// unmarshalBlocks is the blocks a content_json column holds.
 func unmarshalBlocks(c rawjson.RawJSON) ([]llm.Block, error) {
 	var blocks []llm.Block
 	if err := json.Unmarshal([]byte(c), &blocks); err != nil {
@@ -602,7 +602,7 @@ func actionOf(box tools.Box, r toolCallEntry) *tools.Action {
 	if r.Shown != "" {
 		a, err := box.Shown(r.Name, contract, json.RawMessage(r.Shown))
 		if err != nil {
-			warnRefused(r.ID, "shown_action", err)
+			warnRefused(r.ID, "shown_action_json", err)
 			return nil
 		}
 		return &a
@@ -614,7 +614,7 @@ func actionOf(box tools.Box, r toolCallEntry) *tools.Action {
 	// The variables are the row's, as cwd is; '' is a call shown none.
 	if a.Command != nil && r.Env != "" {
 		if err := json.Unmarshal([]byte(r.Env), &a.Command.Env); err != nil {
-			warnRefused(r.ID, "env", err)
+			warnRefused(r.ID, "env_json", err)
 		}
 	}
 	return &a

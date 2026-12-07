@@ -24,7 +24,7 @@ import (
 // takes no write at all, so a viewer sitting on one chunk costs a write every tenth
 // of ReadTTL rather than one a page.
 func (s *Store) Stamp(ctx context.Context, chunks []Chunk) error {
-	now, every := s.m.now().UnixMilli(), (s.m.ret.ReadTTL / 10).Milliseconds()
+	now, every := s.m.now().UnixNano(), (s.m.ret.ReadTTL / 10).Nanoseconds()
 	var ids []int64
 	for _, c := range chunks {
 		if c.ReadAt <= now-every {

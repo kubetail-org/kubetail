@@ -85,7 +85,7 @@ func TestTheHistoryLeavesOutAMessageWithNoBlocks(t *testing.T) {
 	}, fakeOf(s).LastRequest().Messages)
 }
 
-// A content column that will not read back fails the turn before the model is
+// A content_json column that will not read back fails the turn before the model is
 // asked: the model is never shown a transcript with a message missing from it.
 // JSON that is not a list of blocks is as unreadable as text that is not JSON.
 func TestATurnWhoseHistoryWillNotReadAsksNoModel(t *testing.T) {
@@ -101,7 +101,7 @@ func TestATurnWhoseHistoryWillNotReadAsksNoModel(t *testing.T) {
 			c := seedChat(t, s.db, aChat("1", now))
 			seeded := seedTurn(t, s.db, c.ID, now)
 			settleSeededRun(t, s.db, seeded.Run, RunSucceeded, now)
-			_, err := s.db.Write.Exec(`UPDATE messages SET content = ? WHERE id = ?`, content, string(seeded.Assistant))
+			_, err := s.db.Write.Exec(`UPDATE messages SET content_json = ? WHERE id = ?`, content, string(seeded.Assistant))
 			require.NoError(t, err)
 
 			msg := send(t, s, &c.ID, "1", "and?")
@@ -166,7 +166,7 @@ func TestASettleThatCannotLandLeavesTheRunUnfinished(t *testing.T) {
 		name, trigger string
 		reply         []llm.Chunk
 	}{
-		{name: "the content", trigger: `CREATE TRIGGER refuse BEFORE UPDATE OF content ON messages BEGIN SELECT RAISE(ABORT, 'refused'); END`},
+		{name: "the content", trigger: `CREATE TRIGGER refuse BEFORE UPDATE OF content_json ON messages BEGIN SELECT RAISE(ABORT, 'refused'); END`},
 		{name: "the run's status", trigger: `CREATE TRIGGER refuse BEFORE UPDATE OF status ON agent_runs BEGIN SELECT RAISE(ABORT, 'refused'); END`},
 		{name: "the call's close", trigger: `CREATE TRIGGER refuse BEFORE UPDATE ON llm_calls BEGIN SELECT RAISE(ABORT, 'refused'); END`},
 		{
@@ -686,7 +686,7 @@ func TestAWebSearchTurnWritesItsRows(t *testing.T) {
 	assert.Equal(t, []storedToolCall{searchedRow(0)}, toolCallRows(t, s.db, msg.RunID))
 	assert.Equal(t, `{"anthropic_web_search_20260318":1}`, llmCallOf(t, s.db, msg.RunID).serverUses)
 	var content string
-	require.NoError(t, s.db.Read.QueryRow(`SELECT content FROM messages WHERE id = ?`, string(msg.ID)).Scan(&content))
+	require.NoError(t, s.db.Read.QueryRow(`SELECT content_json FROM messages WHERE id = ?`, string(msg.ID)).Scan(&content))
 	var blocks []llm.Block
 	require.NoError(t, json.Unmarshal([]byte(content), &blocks))
 	require.NotEmpty(t, blocks)
@@ -698,7 +698,7 @@ func TestAWebSearchTurnWritesItsRows(t *testing.T) {
 func usageOf(t *testing.T, s *service, run RunID) [4]sql.NullInt64 {
 	t.Helper()
 	var u [4]sql.NullInt64
-	require.NoError(t, s.db.Read.QueryRow(`SELECT input_tokens, cache_read_tokens, cache_write_tokens, output_tokens FROM llm_calls WHERE run_id = ?`,
+	require.NoError(t, s.db.Read.QueryRow(`SELECT input_token_count, cache_read_token_count, cache_write_token_count, output_token_count FROM llm_calls WHERE run_id = ?`,
 		string(run)).Scan(&u[0], &u[1], &u[2], &u[3]))
 	return u
 }
@@ -1294,11 +1294,11 @@ func TestStopWaitsForASettleWriteInFlight(t *testing.T) {
 	require.NoError(t, testutil.Recv(t, stopped, "the stop"))
 }
 
-// storedContent is the message's content column as it stands.
+// storedContent is the message's content_json column as it stands.
 func storedContent(t *testing.T, s *service, id MessageID) rawjson.RawJSON {
 	t.Helper()
 	var content string
-	require.NoError(t, s.db.Read.QueryRow(`SELECT content FROM messages WHERE id = ?`, string(id)).Scan(&content))
+	require.NoError(t, s.db.Read.QueryRow(`SELECT content_json FROM messages WHERE id = ?`, string(id)).Scan(&content))
 	return rawjson.RawJSON(content)
 }
 
@@ -1385,7 +1385,7 @@ func TestACheckpointThatFailsIsSkipped(t *testing.T) {
 	require.NoError(t, err)
 	defer s.abandonTurn(tr)
 	tr.msg = msgs[1]
-	_, err = s.db.Write.Exec(`CREATE TRIGGER refuse BEFORE UPDATE OF content ON messages BEGIN SELECT RAISE(ABORT, 'refused'); END`)
+	_, err = s.db.Write.Exec(`CREATE TRIGGER refuse BEFORE UPDATE OF content_json ON messages BEGIN SELECT RAISE(ABORT, 'refused'); END`)
 	require.NoError(t, err)
 
 	tr.Progress([]llm.Block{llm.TextBlock("so far")})
@@ -1507,7 +1507,7 @@ func TestAMessageReadsCitationsByItsRunsDialect(t *testing.T) {
 		require.NoError(t, err)
 		text := llm.TextBlock("It shipped.")
 		text.Payload = json.RawMessage(payload)
-		_, err = s.db.Write.Exec(`UPDATE messages SET content = ? WHERE id = ?`, string(marshalBlocks([]llm.Block{text})), string(turn.Assistant))
+		_, err = s.db.Write.Exec(`UPDATE messages SET content_json = ? WHERE id = ?`, string(marshalBlocks([]llm.Block{text})), string(turn.Assistant))
 		require.NoError(t, err)
 		settleSeededRun(t, s.db, turn.Run, RunSucceeded, now)
 	}

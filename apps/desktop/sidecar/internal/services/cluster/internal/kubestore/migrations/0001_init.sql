@@ -15,7 +15,8 @@
 -- A cluster's cache: one SQLite file per cluster, owned by kubestore. Every
 -- Kubernetes object the cluster serves lands in one table under one shape, with
 -- its owner refs and labels as rows a query can join, its events beside it, and
--- the full body kept for deep questions. Timestamps are unix millis.
+-- the full body kept for deep questions. Timestamps are unix millis. Every name
+-- follows docs/schema-naming.md.
 --
 -- uid is only ever a row's own id. A column that points at an object is named for what it
 -- points at: object_uid for any object, or its role where one applies (pod_uid, owner_uid,
@@ -154,7 +155,7 @@ CREATE INDEX objects_kind_seq            ON objects(api_version, kind, write_seq
 CREATE INDEX objects_kind_verdict        ON objects(api_version, kind, status_verdict, namespace, status_first_seen_at, phase)
     WHERE status_verdict IS NOT NULL;
 -- The janitor's read of the statuses it rereads, and of the next one to expire.
-CREATE INDEX objects_status_expires      ON objects(status_expires_at) WHERE status_expires_at IS NOT NULL;
+CREATE INDEX objects_status_expires_at   ON objects(status_expires_at) WHERE status_expires_at IS NOT NULL;
 
 -- owner_refs: the ownership graph (Deployment → ReplicaSet → Pod, Job → Pod,
 -- CRD → CRD), extracted from metadata.ownerReferences so a JOIN replaces JSON
@@ -181,7 +182,7 @@ CREATE INDEX owner_refs_owner ON owner_refs(owner_uid);
 -- match these key/value pairs?" — is a JOIN.
 --
 -- WITHOUT ROWID, for the reason owner_refs is: a small row keyed by an object_uid prefix,
--- so rewriting one object's labels is one contiguous descent. labels_kv carries
+-- so rewriting one object's labels is one contiguous descent. labels_key_value carries
 -- (key, value, object_uid) where a rowid table's would carry (key, value, rowid).
 CREATE TABLE labels (
     object_uid TEXT NOT NULL,
@@ -189,7 +190,7 @@ CREATE TABLE labels (
     value      TEXT NOT NULL,
     PRIMARY KEY (object_uid, key)
 ) STRICT, WITHOUT ROWID;
-CREATE INDEX labels_kv ON labels(key, value);
+CREATE INDEX labels_key_value ON labels(key, value);
 
 -- containers: one row per container of a core Pod, init containers included, its spec and
 -- its status joined by name, written with the Pod as its labels are. The quantities are
@@ -582,7 +583,7 @@ CREATE TABLE kind_catalog (
 -- leave the old row beside the new, since the in-process cleanup that drops it
 -- needs the previous worker running to know what it was. The upsert clears the
 -- loser as it writes (stmtResolveKindRename).
-CREATE UNIQUE INDEX kind_catalog_api_resource ON kind_catalog(api_version, resource);
+CREATE UNIQUE INDEX kind_catalog_resource ON kind_catalog(api_version, resource);
 -- KubeQuery's refs view finds a target's versions by its kind.
 CREATE INDEX kind_catalog_kind ON kind_catalog(kind);
 

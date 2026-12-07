@@ -117,7 +117,7 @@ func installedProvider(issuer string) Provider {
 	}
 }
 
-// hostData is the test provider's provider_data.
+// hostData is the test provider's provider_data_json.
 func hostData(id string) map[string]string { return map[string]string{"hostID": id} }
 
 // fakeIssuer is a provider's auth server as the flow sees it: discovery, the

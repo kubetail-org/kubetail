@@ -457,7 +457,7 @@ func TestAnOpenThatCloseOvertakesClosesItsFile(t *testing.T) {
 func openChunk(t *testing.T, s *Store, c Chunk) {
 	t.Helper()
 	using(t, s, func(f *file) {
-		_, err := f.db.Exec(`UPDATE chunks SET open = 1 WHERE id = ?`, c.ID)
+		_, err := f.db.Exec(`UPDATE chunks SET is_open = 1 WHERE id = ?`, c.ID)
 		require.NoError(t, err)
 	})
 }

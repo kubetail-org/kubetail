@@ -172,8 +172,8 @@ before the UI turns it on. The platforms' GPT and chat rows are UNVERIFIED throu
 
 Every wire reports `llm.Usage`: `InputTokens` is everything the model read, and
 `CacheReadTokens` and `CacheWriteTokens` are the parts of it served from and written to the
-cache. They reach the model call's row (`llm_calls.cache_read_tokens`, `cache_write_tokens`,
-beside the uncached remainder in `input_tokens`).
+cache. They reach the model call's row (`llm_calls.cache_read_token_count`,
+`cache_write_token_count`, beside the uncached remainder in `input_token_count`).
 
 These counts are the only evidence caching works. A regression is no error, just a higher bill.
 After a change to prompt assembly, check them by hand. The goldens under

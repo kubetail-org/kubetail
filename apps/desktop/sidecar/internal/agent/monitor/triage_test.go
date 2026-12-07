@@ -456,7 +456,7 @@ func TestTheBriefCarriesTheNewestOccurrence(t *testing.T) {
 	m, db := startTriageMonitor(t, tr)
 	*tr = *newFakeTriager(db)
 	for n, msg := range map[int]string{1: "first", 2: "second", 3: "newest"} {
-		_, err := db.Write.Exec(`UPDATE incident_occurrences SET detail = json_object('message', ?) WHERE incident_id = 'i1' AND number = ?`, msg, n)
+		_, err := db.Write.Exec(`UPDATE incident_occurrences SET detail_json = json_object('message', ?) WHERE incident_id = 'i1' AND seq = ?`, msg, n)
 		require.NoError(t, err)
 	}
 
@@ -629,7 +629,7 @@ func TestNoTriageStartsUnaskedWhileAutomaticTriageIsOff(t *testing.T) {
 	startAutomaticMonitor(t, db, tr, nil)
 
 	require.Eventually(t, func() bool {
-		return count(t, db, `SELECT count(*) FROM incidents WHERE baseline = 0 AND alerted_at IS NOT NULL`) > 0
+		return count(t, db, `SELECT count(*) FROM incidents WHERE is_baseline = 0 AND alerted_at IS NOT NULL`) > 0
 	}, testutil.Timeout, loopCadence)
 
 	// A negative assertion over a few cadences of readings.
@@ -673,13 +673,13 @@ func TestAnOccurrenceUnderAQueuedTriageQueuesNothing(t *testing.T) {
 	require.NoError(t, st.setTriageModel(t.Context(), &testModel))
 	for _, trigger := range []triageTrigger{triggerManual, triggerAutomatic} {
 		incident := "i-" + string(trigger)
-		s := start{occurrenceID: incident + "-1", incidentID: incident, number: 1, baseline: true, startedAt: t0, seenAt: t0,
+		s := start{occurrenceID: incident + "-1", incidentID: incident, seq: 1, baseline: true, startedAt: t0, seenAt: t0,
 			open: &newIncident{uid: "u1", subject: Subject{Key: incident}, signal: crash}}
 		_, err := st.commit(t.Context(), id, 0, changes{starts: []start{s}}, t0, true)
 		require.NoError(t, err)
 		queueAs(t, st.db, incident, "r1", trigger, nil)
 
-		next := start{occurrenceID: incident + "-2", incidentID: incident, number: 2, startedAt: t0.Add(time.Hour), seenAt: t0.Add(time.Hour)}
+		next := start{occurrenceID: incident + "-2", incidentID: incident, seq: 2, startedAt: t0.Add(time.Hour), seenAt: t0.Add(time.Hour)}
 		ends := []end{{occurrenceID: incident + "-1", incidentID: incident, at: t0.Add(time.Minute), reason: EndResolved}}
 		queued, err := st.commit(t.Context(), id, 0, changes{starts: []start{next}, ends: ends}, next.seenAt, true)
 		require.NoError(t, err)
@@ -700,7 +700,7 @@ func TestTheThirdOccurrenceQueuesATriageUnlessItIsBaseline(t *testing.T) {
 	}
 	at := func(st *store, id string, n int, baseline bool) []triageRequest {
 		t.Helper()
-		s := start{occurrenceID: "o" + strconv.Itoa(n), incidentID: "i1", number: n, baseline: baseline,
+		s := start{occurrenceID: "o" + strconv.Itoa(n), incidentID: "i1", seq: n, baseline: baseline,
 			startedAt: t0.Add(time.Duration(n) * time.Hour), seenAt: t0.Add(time.Duration(n) * time.Hour)}
 		var ends []end
 		if n == 1 {

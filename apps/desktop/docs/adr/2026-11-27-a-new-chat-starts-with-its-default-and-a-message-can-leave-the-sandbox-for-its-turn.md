@@ -27,7 +27,7 @@ This ADR replaces the earlier ADR's rule that a chat starts sandboxed, and its a
 (`services/settings/sandboxdefault.go`): a cluster's own row, else every cluster's, else `false`.
 Its strictest value is `false`, so a value Kubetail cannot read starts a chat sandboxed. The
 transaction in `chatSend` that creates a chat reads the default and writes it to
-`chats.sandbox_disabled`. Nothing reads a default for a chat that exists, so a change to either
+`chats.is_sandbox_disabled`. Nothing reads a default for a chat that exists, so a change to either
 default leaves every existing chat as it was. On a machine with no sandbox a stored default is
 ignored and a write is refused.
 

@@ -54,7 +54,7 @@ func TestStartFailsAStrandedRun(t *testing.T) {
 	c := seedChat(t, db, aChat("1", now))
 	stranded := seedTurn(t, db, c.ID, now)
 	setRunStatus(t, db, stranded.Run, RunRunning)
-	_, err := db.Write.Exec(`UPDATE messages SET content = ? WHERE id = ?`, `[{"type":"text","text":"half an answer"}]`, string(stranded.Assistant))
+	_, err := db.Write.Exec(`UPDATE messages SET content_json = ? WHERE id = ?`, `[{"type":"text","text":"half an answer"}]`, string(stranded.Assistant))
 	require.NoError(t, err)
 	require.NoError(t, db.Close())
 
@@ -81,7 +81,7 @@ func TestAStrandedMonitorRunIsFailed(t *testing.T) {
 	setRunStatus(t, db, run.ID, RunRunning)
 	_, err := db.Write.Exec(`INSERT INTO llm_calls (id, run_id, seq, provider, model, started_at) VALUES ('l', ?, 0, 'fake', 'fake', 0)`, string(run.ID))
 	require.NoError(t, err)
-	_, err = db.Write.Exec(`INSERT INTO tool_calls (id, llm_call_id, seq, tool_name, contract_name, status, created_at, started_at) VALUES ('t', 'l', 0, 'Bash', 'bash/v1', 'running', 0, 0)`)
+	_, err = db.Write.Exec(`INSERT INTO tool_calls (id, llm_call_id, position, tool_name, contract_name, status, created_at, started_at) VALUES ('t', 'l', 0, 'Bash', 'bash/v1', 'running', 0, 0)`)
 	require.NoError(t, err)
 	require.NoError(t, db.Close())
 
@@ -756,7 +756,7 @@ func TestAChangeTheConsumerNeverReadsEndsThePump(t *testing.T) {
 	c := seedChat(t, s.db, aChat("1", now))
 	addRows := func(t *testing.T) {
 		for range 3 {
-			_, err := s.db.Write.Exec(`INSERT INTO messages (id, chat_id, seq, role, content, created_at)
+			_, err := s.db.Write.Exec(`INSERT INTO messages (id, chat_id, seq, role, content_json, created_at)
 			VALUES (?, ?, (SELECT COALESCE(MAX(seq), -1) + 1 FROM messages WHERE chat_id = ?), 'user', '[]', ?)`,
 				appdb.NewID(), string(c.ID), string(c.ID), millis(now))
 			require.NoError(t, err)
@@ -1066,7 +1066,7 @@ func TestAChatMovesAcrossDialects(t *testing.T) {
 	thinking := llm.ThinkingBlock("Count them.")
 	thinking.Payload = json.RawMessage(`{"type":"thinking","thinking":"Count them.","signature":"c2ln"}`)
 	answer := marshalBlocks([]llm.Block{thinking, llm.TextBlock("Two pods.")})
-	_, err = s.db.Write.Exec(`UPDATE messages SET content = ? WHERE id = ?`, string(answer), string(turn.Assistant))
+	_, err = s.db.Write.Exec(`UPDATE messages SET content_json = ? WHERE id = ?`, string(answer), string(turn.Assistant))
 	require.NoError(t, err)
 	settleSeededRun(t, s.db, turn.Run, RunSucceeded, now)
 
@@ -1095,7 +1095,7 @@ func TestASendWhoseRowsCannotBeWrittenReleasesItsTurn(t *testing.T) {
 	s := newTestService(t)
 	now := time.UnixMilli(1_000).UTC()
 	c := seedChat(t, s.db, aChat("1", now))
-	_, err := s.db.Write.Exec(`INSERT INTO messages (id, chat_id, seq, role, content, request_key, created_at)
+	_, err := s.db.Write.Exec(`INSERT INTO messages (id, chat_id, seq, role, content_json, request_key, created_at)
 		VALUES (?, ?, 0, 'user', '[]', ?, 0)`, appdb.NewID(), string(c.ID), reqID("1"))
 	require.NoError(t, err)
 
@@ -1700,7 +1700,7 @@ func TestANetworkSwitchThatCannotReadTheChatWritesNothing(t *testing.T) {
 	assert.Error(t, err)
 	assert.NotErrorIs(t, err, ErrChatGone)
 	var enabled bool
-	require.NoError(t, s.db.Read.QueryRow(`SELECT network_enabled FROM chats WHERE id = ?`, string(c.ID)).Scan(&enabled))
+	require.NoError(t, s.db.Read.QueryRow(`SELECT is_network_enabled FROM chats WHERE id = ?`, string(c.ID)).Scan(&enabled))
 	assert.False(t, enabled)
 }
 
@@ -1897,7 +1897,7 @@ func TestAnUnsettledRowsPayloadsGoWithItsRounds(t *testing.T) {
 		llm.ToolUseBlock("call-1", "echo", json.RawMessage(`{}`)),
 		llm.ToolResultBlock("call-1", "hi", false),
 	}
-	_, err := s.db.Write.Exec(`UPDATE messages SET content = ? WHERE id = ?`, string(marshalBlocks(row)), string(turn.Assistant))
+	_, err := s.db.Write.Exec(`UPDATE messages SET content_json = ? WHERE id = ?`, string(marshalBlocks(row)), string(turn.Assistant))
 	require.NoError(t, err)
 	setRunStatus(t, s.db, turn.Run, RunCancelled)
 
@@ -1978,7 +1978,7 @@ func TestStrandedToolCallsAreClosedOnStart(t *testing.T) {
 	call := appdb.NewID()
 	_, err := db.Write.Exec(`INSERT INTO llm_calls (id, run_id, seq, provider, model, started_at) VALUES (?, ?, 0, 'fake', 'fake', 0)`, call, string(turn.Run))
 	require.NoError(t, err)
-	_, err = db.Write.Exec(`INSERT INTO tool_calls (id, llm_call_id, seq, tool_name, contract_name, status, created_at, started_at) VALUES (?, ?, 0, 'echo', 'echo/v1', 'running', 0, 0)`, appdb.NewID(), call)
+	_, err = db.Write.Exec(`INSERT INTO tool_calls (id, llm_call_id, position, tool_name, contract_name, status, created_at, started_at) VALUES (?, ?, 0, 'echo', 'echo/v1', 'running', 0, 0)`, appdb.NewID(), call)
 	require.NoError(t, err)
 	require.NoError(t, db.Close())
 
@@ -2125,7 +2125,7 @@ func TestAStartThatCannotCloseAStrandedCallFails(t *testing.T) {
 			call, toolCall := appdb.NewID(), appdb.NewID()
 			_, err := db.Write.Exec(`INSERT INTO llm_calls (id, run_id, seq, provider, model, started_at) VALUES (?, ?, 0, 'fake', 'fake', 0)`, call, string(turn.Run))
 			require.NoError(t, err)
-			_, err = db.Write.Exec(`INSERT INTO tool_calls (id, llm_call_id, seq, tool_name, contract_name, status, created_at) VALUES (?, ?, 0, 'echo', 'echo/v1', 'running', 0)`, toolCall, call)
+			_, err = db.Write.Exec(`INSERT INTO tool_calls (id, llm_call_id, position, tool_name, contract_name, status, created_at) VALUES (?, ?, 0, 'echo', 'echo/v1', 'running', 0)`, toolCall, call)
 			require.NoError(t, err)
 			_, err = db.Write.Exec(`INSERT INTO background_tasks (id, chat_id, tool_call_id, output_path, status, started_at)
 				VALUES ('task-1', ?, ?, '/r/task-1.output', 'running', 0)`, string(c.ID), toolCall)
@@ -3003,7 +3003,7 @@ func seedViewCall(t *testing.T, db *appdb.DB, chatID ChatID, toolUseID string, s
 		require.NoError(t, err)
 		name, action = logToolOf[shown.Kind()], string(raw)
 	}
-	_, err = db.Write.Exec(`INSERT INTO tool_calls (id, llm_call_id, seq, tool_name, contract_name, tool_use_id, arguments, status, shown_action, created_at)
+	_, err = db.Write.Exec(`INSERT INTO tool_calls (id, llm_call_id, position, tool_name, contract_name, tool_use_id, arguments_json, status, shown_action_json, created_at)
 		VALUES (?, ?, 0, ?, ?, ?, '{}', 'succeeded', ?, ?)`, string(id), llmCall, name, string(testReaders.ContractOf(name)), toolUseID, action, millis(at))
 	require.NoError(t, err)
 	return id
@@ -3130,7 +3130,7 @@ func seedSubagentCall(t *testing.T, db *appdb.DB, chatID ChatID, toolUseID strin
 	require.NoError(t, err)
 	raw, err := json.Marshal(shown)
 	require.NoError(t, err)
-	_, err = db.Write.Exec(`INSERT INTO tool_calls (id, llm_call_id, seq, tool_name, contract_name, tool_use_id, arguments, status, shown_action, created_at)
+	_, err = db.Write.Exec(`INSERT INTO tool_calls (id, llm_call_id, position, tool_name, contract_name, tool_use_id, arguments_json, status, shown_action_json, created_at)
 		VALUES (?, ?, 0, 'LogsRead', 'logsread/v1', ?, '{}', 'succeeded', ?, ?)`, string(id), llmCall, toolUseID, string(raw), millis(at))
 	require.NoError(t, err)
 	return id
@@ -3174,7 +3174,7 @@ func seedWatchTask(t *testing.T, db *appdb.DB, chatID ChatID, call ToolCallID, s
 		require.NoError(t, err)
 		raw = sql.NullString{String: string(b), Valid: true}
 	}
-	_, err := db.Write.Exec(`INSERT INTO background_tasks (id, chat_id, tool_call_id, output_path, status, started_at, result)
+	_, err := db.Write.Exec(`INSERT INTO background_tasks (id, chat_id, tool_call_id, output_path, status, started_at, result_json)
 		VALUES (?, ?, ?, '/r/t.output', ?, 0, ?)`, appdb.NewID(), string(chatID), string(call), status, raw)
 	require.NoError(t, err)
 }

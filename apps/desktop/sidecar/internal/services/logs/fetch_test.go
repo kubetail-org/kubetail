@@ -807,7 +807,7 @@ func TestAPageWhoseRowWentReadsNothingOfIt(t *testing.T) {
 	db, err := sql.Open("sqlite", filepath.Join(dir, "11.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, db.Close()) })
-	_, err = db.Exec(`DELETE FROM streams WHERE pod = 'web-1'`)
+	_, err = db.Exec(`DELETE FROM streams WHERE pod_name = 'web-1'`)
 	require.NoError(t, err)
 
 	close(release)
@@ -825,7 +825,7 @@ func TestAPageWhoseStampFailsStillAnswers(t *testing.T) {
 	db, err := sql.Open("sqlite", filepath.Join(dir, "11.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, db.Close()) })
-	_, err = db.Exec(`CREATE TRIGGER refuse_stamp BEFORE UPDATE OF read_at_ms ON chunks BEGIN SELECT RAISE(ABORT, 'refused'); END`)
+	_, err = db.Exec(`CREATE TRIGGER refuse_stamp BEFORE UPDATE OF read_at ON chunks BEGIN SELECT RAISE(ABORT, 'refused'); END`)
 	require.NoError(t, err)
 
 	page, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, PageSize: 1})

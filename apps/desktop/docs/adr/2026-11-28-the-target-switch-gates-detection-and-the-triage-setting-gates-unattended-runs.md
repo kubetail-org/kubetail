@@ -16,7 +16,7 @@ with nobody watching, so it must not start because detection is on.
 
 ## Decision
 
-**`monitor_targets.enabled` gates detection.** It defaults to on, and turning it off ends the
+**`monitor_targets.is_enabled` gates detection.** It defaults to on, and turning it off ends the
 target's open occurrences as `stopped` and drops its baseline. It still gates every run: the
 monitor's admit, called by `RunMonitor` inside the run's insert, refuses a target that is off, or
 was switched since the triage was queued.

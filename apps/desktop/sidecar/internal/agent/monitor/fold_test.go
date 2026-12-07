@@ -111,7 +111,7 @@ func TestAnOccurrenceStartsOnceThePairHasHeldForOpenAfter(t *testing.T) {
 	s := ch.starts[0]
 	assert.Equal(t, t0, s.startedAt)
 	assert.Equal(t, t0.Add(2*time.Minute), s.seenAt)
-	assert.Equal(t, 1, s.number)
+	assert.Equal(t, 1, s.seq)
 	assert.Equal(t, map[string]string{"pod": "web-0"}, s.detail)
 	require.NotNil(t, s.open)
 	assert.Equal(t, "u1", s.open.uid)
@@ -247,7 +247,7 @@ func TestAGapPastTwoCadencesEarnsNothing(t *testing.T) {
 
 // A clock set back an hour while an occurrence is open earns nothing and ends it
 // no earlier than its start; a second occurrence it starts may carry an earlier
-// start, and is still the newest by its number.
+// start, and is still the newest by its seq.
 func TestAClockSetBackEndsNoEarlierThanTheStart(t *testing.T) {
 	f := newFolder(t)
 	f.every(0, 2*time.Minute, seeing(flip.Name, "web"))
@@ -260,7 +260,7 @@ func TestAClockSetBackEndsNoEarlierThanTheStart(t *testing.T) {
 
 	ch = f.at(-time.Hour+30*time.Second, seeing(flip.Name, "web"))
 	require.Len(t, ch.starts, 1)
-	assert.Equal(t, 2, ch.starts[0].number, "the newest, though it started earlier")
+	assert.Equal(t, 2, ch.starts[0].seq, "the newest, though it started earlier")
 	assert.True(t, ch.starts[0].startedAt.Before(f.all.starts[0].startedAt))
 }
 
@@ -343,10 +343,10 @@ func TestAnOccurrenceJoinsItsIncidentWithin24Hours(t *testing.T) {
 
 	require.Len(t, f.all.starts, 3)
 	assert.Equal(t, f.all.starts[0].incidentID, f.all.starts[1].incidentID)
-	assert.Equal(t, 2, f.all.starts[1].number)
+	assert.Equal(t, 2, f.all.starts[1].seq)
 	assert.Nil(t, f.all.starts[1].open)
 	assert.NotEqual(t, f.all.starts[0].incidentID, f.all.starts[2].incidentID)
-	assert.Equal(t, 1, f.all.starts[2].number)
+	assert.Equal(t, 1, f.all.starts[2].seq)
 }
 
 // A reading that observes one pair twice keeps the first; another subject is

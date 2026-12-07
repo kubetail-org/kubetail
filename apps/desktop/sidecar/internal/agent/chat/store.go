@@ -294,7 +294,7 @@ type llmCallEntry struct {
 	// nil where it reported none.
 	ServerUses map[string]int
 	// The token counts, NULL together when the call's usage is unknown.
-	// UncachedTokens is the input less both cache counts, as input_tokens stores it.
+	// UncachedTokens is the input less both cache counts, as input_token_count stores it.
 	UncachedTokens   sql.NullInt64
 	CacheReadTokens  sql.NullInt64
 	CacheWriteTokens sql.NullInt64
@@ -331,12 +331,12 @@ func (c llmCallEntry) inputTokens() sql.NullInt64 {
 }
 
 // toolCallEntry is a tool_calls row as the turn holds it: whole, so every write of
-// it is the row entire. Seq is the call's place among the tool_use blocks of the
-// reply that asked, so (LLMCallID, Seq) is the order the model called them in.
+// it is the row entire. Position is the call's place among the tool_use blocks of
+// the reply that asked, so (LLMCallID, Position) is the order the model called them in.
 type toolCallEntry struct {
 	ID        ToolCallID
 	LLMCallID LLMCallID
-	Seq       int
+	Position  int
 	// ByProvider is a call the model's provider ran, stored runs_on 'model_provider';
 	// every other call is the sidecar's.
 	ByProvider bool
@@ -351,7 +351,7 @@ type toolCallEntry struct {
 	// Sandboxed is whether a sandbox confined the call, set at the gate.
 	Sandboxed bool
 	// Env is the user's variables a command outside the sandbox was shown with,
-	// a JSON array of NAME=value, set at the gate.
+	// a JSON array of NAME=value, set at the gate; "" (NULL) on every other call.
 	Env string
 	// Network is the network the call ran with, set when it starts running.
 	Network session.Network
@@ -627,7 +627,7 @@ func upsertToolCall(ctx context.Context, st stmts, c toolCallEntry) error {
 		runsOn = runsOnModelProvider
 	}
 	_, err := st.Exec(ctx, stmtUpsertToolCall,
-		string(c.ID), string(c.LLMCallID), c.Seq, runsOn, c.Name, nullString(c.Contract), nullString(c.ToolUseID), nullString(c.Arguments), c.Cwd, c.Sandboxed, c.Env,
+		string(c.ID), string(c.LLMCallID), c.Position, runsOn, c.Name, nullString(c.Contract), nullString(c.ToolUseID), nullString(c.Arguments), c.Cwd, c.Sandboxed, nullString(c.Env),
 		nullString(string(c.Network)), nullString(c.Result), nullString(c.Error), c.IsMutating, nullString(string(c.SpawnedRunID)), nullString(c.Status),
 		millis(c.CreatedAt), c.StartedAt, c.FinishedAt, nullString(c.Shown))
 	if err != nil {

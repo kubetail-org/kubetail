@@ -41,7 +41,7 @@ func notificationService(t *testing.T) (*notifications.Service, *appdb.DB) {
 	db := appdbtest.Open(t)
 	svc := notificationstest.New(t, db)
 	for _, q := range []string{
-		`INSERT INTO notifications (id, event_key, category, event_type, severity, title, body, labels, occurred_at, created_at)
+		`INSERT INTO notifications (id, event_key, category, event_type, severity, title, body, labels_json, occurred_at, created_at)
 		VALUES ('n1', 'monitor:incident:i1', 'monitoring', 'incident_alerted', 'critical', 'Crash loop', 'web on dev',
 		  '{"subject":"web","target":"dev","signal":"Crash loop"}', 1000, 2000)`,
 		`INSERT INTO os_notification_deliveries (seq, notification_id) VALUES (1, 'n1')`,

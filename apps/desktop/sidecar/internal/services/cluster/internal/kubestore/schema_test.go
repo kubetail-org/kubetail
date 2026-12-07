@@ -31,7 +31,7 @@ import (
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed cache has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "e26c99c7c53ae064ebdd9ca74f2eac2751427d35ebbfc9d70a9a240af9953a07",
+	"0001_init.sql": "63dcb388b0ac7865056c51fbcda21e706c541e47e5770cc050a596af74e47ef4",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {
@@ -44,26 +44,9 @@ func TestEveryTableIsStrict(t *testing.T) {
 	assert.Empty(t, sqlitemigratetest.TablesNotStrict(t, db(t, newTestStore(t))))
 }
 
-// SQLite has no boolean type: a flag's CHECK is what holds it to 0 or 1.
 func TestEveryFlagIsZeroOrOne(t *testing.T) {
 	t.Parallel()
-
-	rows, err := db(t, newTestStore(t)).QueryContext(context.Background(), `
-		SELECT m.name || '.' || c.name
-		FROM sqlite_master m, pragma_table_info(m.name) c
-		WHERE m.type = 'table' AND (c.name LIKE 'is\_%' ESCAPE '\' OR c.name LIKE 'has\_%' ESCAPE '\')
-		  AND instr(m.sql, 'CHECK (' || c.name || ' IN (0, 1))') = 0`)
-	require.NoError(t, err)
-	defer rows.Close()
-
-	var unchecked []string
-	for rows.Next() {
-		var column string
-		require.NoError(t, rows.Scan(&column))
-		unchecked = append(unchecked, column)
-	}
-	require.NoError(t, rows.Err())
-	assert.Empty(t, unchecked)
+	assert.Empty(t, sqlitemigratetest.FlagsNotZeroOrOne(t, db(t, newTestStore(t))))
 }
 
 // A namespace's events are found through events_involved_namespace.

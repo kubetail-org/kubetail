@@ -29,7 +29,7 @@ cache](../../../../docs/adr/2026-10-17-the-log-cache.md).
   or creates its path until a retry has waited its pools out: SQLite's close of a file's last
   connection deletes the WAL by path, which would be a fresh file's.
 - Every knob is in `Retention`. Ids never come back (`AUTOINCREMENT`).
-- **Only the page engine stamps a chunk's `read_at_ms`**; tailers and a tail's walks stamp
+- **Only the page engine stamps a chunk's `read_at`**; tailers and a tail's walks stamp
   nothing. `Store.WriteHeld` holds a tail's gap fill from commit until its walk returns.
 - **The janitor** protects open, recently read and held chunks, evicts over-share streams first
   and never-read before read, then removes chunkless streams whose pod `PodsGone` says is gone (at

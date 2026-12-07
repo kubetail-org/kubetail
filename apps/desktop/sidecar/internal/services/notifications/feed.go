@@ -152,7 +152,7 @@ func (s *Service) osDeliveries(ctx context.Context, id stmtID, arg int64) ([]OSN
 		if err := rows.Scan(&n.Seq, &n.ID, &n.Category, &n.EventType, &n.Severity, &labels, &n.Read, &createdAt); err != nil { // coverage:ignore the columns are the types the schema CHECKs
 			return nil, fmt.Errorf("read deliveries: %w", err)
 		}
-		_ = json.Unmarshal([]byte(labels), &n.Labels) // the CHECK holds labels to an object
+		_ = json.Unmarshal([]byte(labels), &n.Labels) // the CHECK holds labels_json to an object
 		n.CreatedAt = time.UnixMilli(createdAt).UTC()
 		out = append(out, n)
 	}

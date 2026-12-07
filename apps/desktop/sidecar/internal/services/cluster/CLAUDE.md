@@ -152,9 +152,6 @@ One SQLite file per cache behind a refcounted `Manager`. → [ADR](../../../../d
 - `ForgetCache` before `Manager.Remove`; `ForgetKind` before `Store.ClearKind`.
 - **A clear and a relist's prune commit a batch at a time**: a reader may see a kind part done. → [ADR](../../../../docs/adr/2026-12-01-clear-a-kind-and-prune-a-relist-a-batch-per-transaction.md).
 - Every delete logs to `deletes` first; readers apply deletes before writes. → [ADR](../../../../docs/adr/2026-08-30-write-positions-and-the-deletes-log.md).
-- **A column takes its Kubernetes field's name** unless it disambiguates or flattens one. A time
-  ends in `_at`, a count in `_count`, stored JSON in `_json`; a flag starts with `is_`, or `has_` for
-  presence. The views keep each name. → [ADR](../../../../docs/adr/2026-12-07-name-a-cache-column-after-its-kubernetes-field-by-one-convention.md).
 - Every statement is in `statements.go`, no `OnBoth`. → [ADR](../../../../docs/adr/2026-09-02-kubestore-sql-discipline.md).
 - **Every SQLite file is owner-only** (umask 0o077, `sqlitepool.OpenWriter` chmods). → [ADR](../../../../docs/adr/2026-09-02-windows-cache-files-rely-on-the-profile-acl.md).
 - **History rows are written before the object row and its side tables**: each history statement

@@ -156,7 +156,7 @@ func insertChunk(t *testing.T, s *Store, id int64, c Chunk) Chunk {
 		if c.ReadAt != 0 {
 			stamp = c.ReadAt
 		}
-		res, err := f.db.Exec(`INSERT INTO chunks (stream_id, pattern, from_ns, from_ord, to_ns, to_ord, prev_ns, prev_ord, backend, at_beginning, at_end, open, bytes, read_at_ms)
+		res, err := f.db.Exec(`INSERT INTO chunks (stream_id, pattern, from_ns, from_ord, to_ns, to_ord, prev_ns, prev_ord, backend, at_beginning, at_end, is_open, byte_count, read_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, c.Pattern, c.From.TS, c.From.Ord, c.To.TS, c.To.Ord, prevNS, prevOrd, c.Backend, c.AtBeginning, c.AtEnd, c.Open, c.Bytes, stamp)
 		require.NoError(t, err)
 		c.ID, err = res.LastInsertId()

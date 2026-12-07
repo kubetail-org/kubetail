@@ -50,5 +50,5 @@ func TestOffToolsReadsTheToolsTurnedOff(t *testing.T) {
 // The tools' read takes the index, inside a send's write transaction.
 func TestTheToolSettingsReadUsesTheIndex(t *testing.T) {
 	t.Parallel()
-	assert.Contains(t, queryPlan(t, appdbtest.Open(t), SelectToolSettings), "USING INDEX settings_scope_key")
+	assert.Contains(t, queryPlan(t, appdbtest.Open(t), SelectToolSettings), "USING INDEX settings_cluster_key")
 }

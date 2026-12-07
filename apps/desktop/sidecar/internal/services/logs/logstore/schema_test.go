@@ -26,7 +26,7 @@ import (
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed log cache has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "8927eebd54a953524278eefe52a6c1aefdc6bcb4c321fd58253d64075bbaa0fd",
+	"0001_init.sql": "0012a96a26e02b80ef396675d836036a57006ac7638b28cd84268b91b431b534",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {
@@ -37,4 +37,10 @@ func TestAShippedMigrationIsNeverEdited(t *testing.T) {
 func TestEveryTableIsStrict(t *testing.T) {
 	t.Parallel()
 	assert.Empty(t, sqlitemigratetest.TablesNotStrict(t, openTestFile(t).db.DB))
+}
+
+// SQLite has no boolean type: a flag's CHECK is what holds it to 0 or 1.
+func TestEveryFlagIsZeroOrOne(t *testing.T) {
+	t.Parallel()
+	assert.Empty(t, sqlitemigratetest.FlagsNotZeroOrOne(t, openTestFile(t).db.DB))
 }

@@ -57,7 +57,7 @@ type Provider struct {
 	// one during it and returns its id beside the code.
 	FirstClientID string
 	// NewData mints what the provider keeps for this installation, the row's
-	// provider_data, at the first sign-in. It outlives a forgotten registration.
+	// provider_data_json, at the first sign-in. It outlives a forgotten registration.
 	// Nil keeps nothing.
 	NewData func() map[string]string
 	// Authorize is the provider's own parameters of an authorize request, over
