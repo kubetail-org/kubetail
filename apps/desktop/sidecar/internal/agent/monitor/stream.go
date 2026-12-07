@@ -63,7 +63,7 @@ func (m *Monitor) WatchIncidentCollection(ctx context.Context) (*Stream[Incident
 }
 
 // SubscribeIncidentOccurrenceEventFeed streams an incident's retained
-// occurrences, highest number first, one Bookmark, then each occurrence that
+// occurrences, highest seq first, one Bookmark, then each occurrence that
 // starts or ends. An incident the incidents watch leaves out has none, and its
 // feed sends nothing once deleted.
 func (m *Monitor) SubscribeIncidentOccurrenceEventFeed(ctx context.Context, id IncidentID) (*Stream[IncidentOccurrenceEventFeedFrame], error) {

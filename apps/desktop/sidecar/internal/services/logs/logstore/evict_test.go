@@ -17,6 +17,7 @@ package logstore
 import (
 	"math"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -36,10 +37,10 @@ func TestEvictLeavesAChunkReadSinceItWasPicked(t *testing.T) {
 	chunks, err := s.Chunks(t.Context(), id, "")
 	require.NoError(t, err)
 
-	require.NoError(t, s.Evict(t.Context(), chunks[0].ID, 5_000))
+	require.NoError(t, s.Evict(t.Context(), chunks[0].ID, time.UnixMilli(5_000).UnixNano()))
 	assert.Equal(t, []Pos{at(1, 0)}, positions(t, s, id), "stamped at the cutoff")
 
-	require.NoError(t, s.Evict(t.Context(), chunks[0].ID, 5_001))
+	require.NoError(t, s.Evict(t.Context(), chunks[0].ID, time.UnixMilli(5_000).UnixNano()+1))
 	assert.Empty(t, positions(t, s, id), "stamped before it")
 }
 

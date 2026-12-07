@@ -46,7 +46,7 @@ cut tool closed by what it did — and `settleRow` upserts them all in the run's
 still open by the rows' own state (`stranded`), under a terminal run too, since a crash can land
 between a run's settlement and its calls'.
 
-**Usage is stored uncached and read inclusive.** `llm_calls.input_tokens` is the uncached
+**Usage is stored uncached and read inclusive.** `llm_calls.input_token_count` is the uncached
 remainder, as the schema declares; the public numbers include the cached part and are the three
 input columns summed. A call with no usage object, or an inconsistent one, stores NULL in all
 four token columns rather than a clamped number.

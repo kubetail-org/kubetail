@@ -100,29 +100,29 @@ var statements = []sqlstmt.Statement{
 	stmtRelabelTarget: sqlstmt.OnWriter(`UPDATE monitor_targets SET label = ?, updated_at = ? WHERE id = ?`),
 	// The cascade takes the target's incidents and their occurrences.
 	stmtDeleteTarget:           sqlstmt.OnWriter(`DELETE FROM monitor_targets WHERE id = ?`),
-	stmtSelectMonitoredTargets: sqlstmt.OnReader(`SELECT id, integration, key, label, generation FROM monitor_targets WHERE enabled = 1`),
+	stmtSelectMonitoredTargets: sqlstmt.OnReader(`SELECT id, integration, key, label, generation FROM monitor_targets WHERE is_enabled = 1`),
 
-	stmtSelectTargetState: sqlstmt.OnReader(`SELECT current_uid, unknown_signals, baselines, last_read_at IS NOT NULL FROM monitor_targets WHERE id = ?`),
+	stmtSelectTargetState: sqlstmt.OnReader(`SELECT current_uid, unknown_signals_json, baselines_json, last_read_at IS NOT NULL FROM monitor_targets WHERE id = ?`),
 	stmtSelectOpenOccurrences: sqlstmt.OnReader(`SELECT o.id, o.incident_id, o.started_at, i.target_uid, i.signal, i.subject_key, i.last_seen_at, i.occurrence_count
 	FROM incidents i JOIN incident_occurrences o ON o.incident_id = i.id AND o.ended_at IS NULL
 	WHERE i.target_id = ?`),
 	// Oldest first, so the newest incident of each key is the one kept.
 	stmtSelectRecentIncidents: sqlstmt.OnReader(`SELECT i.id, i.target_uid, i.signal, i.subject_key, i.occurrence_count,
-	  (SELECT o.ended_at FROM incident_occurrences o WHERE o.incident_id = i.id ORDER BY o.number DESC LIMIT 1)
+	  (SELECT o.ended_at FROM incident_occurrences o WHERE o.incident_id = i.id ORDER BY o.seq DESC LIMIT 1)
 	FROM incidents i WHERE i.target_id = ? AND i.last_seen_at >= ? ORDER BY i.rowid`),
 
 	// A fold commits only under the generation its reading started under, while
 	// the target is enabled: no row is a fold to discard.
 	stmtClaimFold: sqlstmt.OnWriter(`UPDATE monitor_targets SET last_read_at = ?
-	WHERE id = ? AND generation = ? AND enabled = 1`),
+	WHERE id = ? AND generation = ? AND is_enabled = 1`),
 	stmtSetTargetUID:      sqlstmt.OnWriter(`UPDATE monitor_targets SET current_uid = ? WHERE id = ?`),
-	stmtSetUnknownSignals: sqlstmt.OnWriter(`UPDATE monitor_targets SET unknown_signals = ? WHERE id = ?`),
-	stmtSetBaselines:      sqlstmt.OnWriter(`UPDATE monitor_targets SET baselines = ? WHERE id = ?`),
+	stmtSetUnknownSignals: sqlstmt.OnWriter(`UPDATE monitor_targets SET unknown_signals_json = ? WHERE id = ?`),
+	stmtSetBaselines:      sqlstmt.OnWriter(`UPDATE monitor_targets SET baselines_json = ? WHERE id = ?`),
 	stmtInsertIncident: sqlstmt.OnWriter(`INSERT INTO incidents (id, target_id, target_uid, subject_key, subject_label,
-	  subject_attributes, signal, signal_label, severity, first_seen_at, last_seen_at, occurrence_count, baseline)
+	  subject_attributes_json, signal, signal_label, severity, first_seen_at, last_seen_at, occurrence_count, is_baseline)
 	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`),
-	// An ordinary occurrence clears baseline for good; a baseline one leaves it.
-	stmtJoinIncident: sqlstmt.OnWriter(`UPDATE incidents SET occurrence_count = ?, last_seen_at = ?, baseline = baseline AND ?
+	// An ordinary occurrence clears is_baseline for good; a baseline one leaves it.
+	stmtJoinIncident: sqlstmt.OnWriter(`UPDATE incidents SET occurrence_count = ?, last_seen_at = ?, is_baseline = is_baseline AND ?
 	WHERE id = ?`),
 	// The one write of alerted_at: it raises an incident's alert once, and a row
 	// changed is an alert raised, which then has its notification.
@@ -130,9 +130,9 @@ var statements = []sqlstmt.Statement{
 	// What an alerted incident's notification is made of.
 	stmtSelectAlertNotification: sqlstmt.OnWriter(`SELECT i.subject_label, i.signal_label, i.severity, t.label
 	FROM incidents i JOIN monitor_targets t ON t.id = i.target_id WHERE i.id = ?`),
-	stmtInsertOccurrence: sqlstmt.OnWriter(`INSERT INTO incident_occurrences (id, incident_id, number, started_at, detail, baseline)
+	stmtInsertOccurrence: sqlstmt.OnWriter(`INSERT INTO incident_occurrences (id, incident_id, seq, started_at, detail_json, is_baseline)
 	VALUES (?, ?, ?, ?, ?, ?)`),
-	stmtTrimOccurrences: sqlstmt.OnWriter(`DELETE FROM incident_occurrences WHERE incident_id = ? AND number <= ?`),
+	stmtTrimOccurrences: sqlstmt.OnWriter(`DELETE FROM incident_occurrences WHERE incident_id = ? AND seq <= ?`),
 	stmtEndOccurrence: sqlstmt.OnWriter(`UPDATE incident_occurrences SET ended_at = ?, end_reason = ?
 	WHERE id = ? AND ended_at IS NULL`),
 	stmtSetIncidentSeen:  sqlstmt.OnWriter(`UPDATE incidents SET last_seen_at = ? WHERE id = ?`),
@@ -140,7 +140,7 @@ var statements = []sqlstmt.Statement{
 
 	stmtSelectServedTarget: sqlstmt.OnWriter(`SELECT ` + servedTargetColumns + ` FROM monitor_targets
 	WHERE id = ? AND integration IN (SELECT value FROM json_each(?))`),
-	stmtSetTargetEnabled: sqlstmt.OnWriter(`UPDATE monitor_targets SET enabled = ?, generation = generation + 1, updated_at = ?
+	stmtSetTargetEnabled: sqlstmt.OnWriter(`UPDATE monitor_targets SET is_enabled = ?, generation = generation + 1, updated_at = ?
 	WHERE id = ?`),
 	// Each at its last sighting, never before its start.
 	stmtStopTargetOccurrences: sqlstmt.OnWriter(`UPDATE incident_occurrences
@@ -154,20 +154,20 @@ var statements = []sqlstmt.Statement{
 	stmtSelectServedTargets: sqlstmt.OnReader(`SELECT ` + servedTargetColumns + ` FROM monitor_targets
 	WHERE integration IN (SELECT value FROM json_each(?))`),
 	stmtSelectServedIncidents: sqlstmt.OnReader(servedIncidentsQuery),
-	stmtSelectServedOccurrences: sqlstmt.OnReader(`SELECT o.id, o.number, o.started_at, o.ended_at, o.end_reason, o.detail
+	stmtSelectServedOccurrences: sqlstmt.OnReader(`SELECT o.id, o.seq, o.started_at, o.ended_at, o.end_reason, o.detail_json
 	FROM incident_occurrences o
 	JOIN incidents i ON i.id = o.incident_id
 	JOIN monitor_targets t ON t.id = i.target_id
 	WHERE o.incident_id = ? AND t.integration IN (SELECT value FROM json_each(?))
-	ORDER BY o.number DESC`),
+	ORDER BY o.seq DESC`),
 	// On the writer, so the mutation answers what its own commit wrote.
 	stmtSelectServedIncident: sqlstmt.OnWriter(servedIncidentsQuery + ` AND i.id = ?`),
 
 	// What a triage's run is handed and checked against, read in the transaction
-	// that queues it: the newest occurrence's detail is the one numbered highest.
+	// that queues it: the newest occurrence's detail is the one with the highest seq.
 	stmtSelectTriageSubject: sqlstmt.OnWriter(`SELECT t.id, t.integration, t.key, t.label, t.generation, coalesce(t.current_uid, ''),
-	  i.target_uid, i.triage_state, i.subject_label, i.subject_attributes, i.signal_label, i.first_seen_at, i.occurrence_count,
-	  coalesce((SELECT o.detail FROM incident_occurrences o WHERE o.incident_id = i.id ORDER BY o.number DESC LIMIT 1), '{}')
+	  i.target_uid, i.triage_state, i.subject_label, i.subject_attributes_json, i.signal_label, i.first_seen_at, i.occurrence_count,
+	  coalesce((SELECT o.detail_json FROM incident_occurrences o WHERE o.incident_id = i.id ORDER BY o.seq DESC LIMIT 1), '{}')
 	FROM incidents i JOIN monitor_targets t ON t.id = i.target_id
 	WHERE i.id = ? AND t.integration IN (SELECT value FROM json_each(?))`),
 	// A new request clears the last triage's link, verdict and error, so the row
@@ -181,7 +181,7 @@ var statements = []sqlstmt.Statement{
 	WHERE i.id = ? AND coalesce(t.current_uid, '') != i.target_uid)`),
 	stmtAdmitTriage: sqlstmt.OnWriter(`UPDATE incidents SET triage_run_id = ?
 	WHERE id = ? AND triage_request_id = ?
-	  AND EXISTS (SELECT 1 FROM monitor_targets t WHERE t.id = incidents.target_id AND t.enabled = 1 AND t.generation = ?)`),
+	  AND EXISTS (SELECT 1 FROM monitor_targets t WHERE t.id = incidents.target_id AND t.is_enabled = 1 AND t.generation = ?)`),
 	// The cap's three, on the admit's transaction: what is left past the hour goes,
 	// the target's rows are counted, and the start that passes is added.
 	stmtTrimTriageStarts:  sqlstmt.OnWriter(`DELETE FROM monitor_triage_starts WHERE target_id = ? AND started_at <= ?`),
@@ -196,7 +196,7 @@ var statements = []sqlstmt.Statement{
 	WHERE triage_state = 'queued' RETURNING id, triage_trigger = 'automatic'`),
 	// What the alert rule reads of the incident an occurrence joins: whether it is
 	// still baseline, and who asked for its queued triage, '' for none.
-	stmtSelectIncidentAtStart: sqlstmt.OnWriter(`SELECT baseline, CASE WHEN triage_state = 'queued' THEN triage_trigger ELSE '' END
+	stmtSelectIncidentAtStart: sqlstmt.OnWriter(`SELECT is_baseline, CASE WHEN triage_state = 'queued' THEN triage_trigger ELSE '' END
 	FROM incidents WHERE id = ?`),
 
 	// The triage setting, read by the watch and inside a fold's transaction.
@@ -212,20 +212,20 @@ var statements = []sqlstmt.Statement{
 }
 
 // servedIncidentsQuery is each served incident with its newest occurrence, which
-// says whether it is open: the one numbered its occurrence_count. Its triage's run
+// says whether it is open: the one whose seq is its occurrence_count. Its triage's run
 // gives the report and the model. The ? is the integrations' names, as a JSON array.
-const servedIncidentsQuery = `SELECT i.id, i.target_id, i.target_uid, i.subject_label, i.subject_attributes,
-	  i.signal, i.signal_label, i.severity, i.first_seen_at, i.last_seen_at, i.occurrence_count, o.started_at, o.end_reason, i.baseline,
+const servedIncidentsQuery = `SELECT i.id, i.target_id, i.target_uid, i.subject_label, i.subject_attributes_json,
+	  i.signal, i.signal_label, i.severity, i.first_seen_at, i.last_seen_at, i.occurrence_count, o.started_at, o.end_reason, i.is_baseline,
 	  i.triage_state, coalesce(i.triage_verdict, ''), coalesce(i.triage_error, ''),
 	  coalesce(r.result, ''), coalesce(r.provider, ''), coalesce(r.model, ''), coalesce(r.effort, '')
 	FROM incidents i
 	JOIN monitor_targets t ON t.id = i.target_id
-	JOIN incident_occurrences o ON o.incident_id = i.id AND o.number = i.occurrence_count
+	JOIN incident_occurrences o ON o.incident_id = i.id AND o.seq = i.occurrence_count
 	LEFT JOIN agent_runs r ON r.id = i.triage_run_id
 	WHERE t.integration IN (SELECT value FROM json_each(?))`
 
 // servedTargetColumns is what storedTarget scans, in its order.
-const servedTargetColumns = `id, integration, key, label, enabled, coalesce(current_uid, ''), unknown_signals, last_read_at IS NOT NULL`
+const servedTargetColumns = `id, integration, key, label, is_enabled, coalesce(current_uid, ''), unknown_signals_json, last_read_at IS NOT NULL`
 
 type stmts = sqlstmt.Stmts[stmtID]
 
@@ -444,7 +444,7 @@ func (s *store) seedOpenOccurrences(ctx context.Context, state *targetState, tar
 	return nil
 }
 
-// decodeBaselines is monitor_targets.baselines, each signal's time in ms.
+// decodeBaselines is monitor_targets.baselines_json, each signal's time in ms.
 func decodeBaselines(stored string) (map[string]time.Time, error) {
 	var ms map[string]int64
 	if err := json.Unmarshal([]byte(stored), &ms); err != nil {
@@ -457,7 +457,7 @@ func decodeBaselines(stored string) (map[string]time.Time, error) {
 	return out, nil
 }
 
-// encodeBaselines is baselines as monitor_targets.baselines holds them.
+// encodeBaselines is baselines as monitor_targets.baselines_json holds them.
 func encodeBaselines(baselines map[string]time.Time) string {
 	ms := make(map[string]int64, len(baselines))
 	for name, at := range baselines {
@@ -573,7 +573,7 @@ func (s *store) writeStart(ctx context.Context, st stmts, ins *notifications.Ins
 		}
 		incident.baseline, incident.queued = baseline, triageTrigger(queued)
 	}
-	rule := ruleAtStart(model != nil, occ.baseline, occ.number, incident)
+	rule := ruleAtStart(model != nil, occ.baseline, occ.seq, incident)
 	var err error
 	if inc := occ.open; inc != nil {
 		attributes, _ := json.Marshal(nonNil(inc.subject.Attributes)) // a map of strings always marshals
@@ -581,7 +581,7 @@ func (s *store) writeStart(ctx context.Context, st stmts, ins *notifications.Ins
 			string(attributes), inc.signal.Name, inc.signal.Label, string(inc.signal.Severity), occ.startedAt.UnixMilli(), occ.seenAt.UnixMilli(),
 			occ.baseline)
 	} else {
-		_, err = st.Exec(ctx, stmtJoinIncident, occ.number, occ.seenAt.UnixMilli(), occ.baseline, occ.incidentID)
+		_, err = st.Exec(ctx, stmtJoinIncident, occ.seq, occ.seenAt.UnixMilli(), occ.baseline, occ.incidentID)
 	}
 	if err != nil {
 		return nil, false, fmt.Errorf("write incident: %w", err)
@@ -593,11 +593,11 @@ func (s *store) writeStart(ctx context.Context, st stmts, ins *notifications.Ins
 		}
 	}
 	detail, _ := json.Marshal(nonNil(occ.detail)) // a map of strings always marshals
-	if _, err := st.Exec(ctx, stmtInsertOccurrence, occ.occurrenceID, occ.incidentID, occ.number, occ.startedAt.UnixMilli(), string(detail), occ.baseline); err != nil {
+	if _, err := st.Exec(ctx, stmtInsertOccurrence, occ.occurrenceID, occ.incidentID, occ.seq, occ.startedAt.UnixMilli(), string(detail), occ.baseline); err != nil {
 		return nil, false, fmt.Errorf("write occurrence: %w", err)
 	}
-	if occ.number > keepOccurrences {
-		if _, err := st.Exec(ctx, stmtTrimOccurrences, occ.incidentID, occ.number-keepOccurrences); err != nil {
+	if occ.seq > keepOccurrences {
+		if _, err := st.Exec(ctx, stmtTrimOccurrences, occ.incidentID, occ.seq-keepOccurrences); err != nil {
 			return nil, false, fmt.Errorf("trim occurrences: %w", err)
 		}
 	}
@@ -605,7 +605,7 @@ func (s *store) writeStart(ctx context.Context, st stmts, ins *notifications.Ins
 		return nil, alerted, nil
 	}
 	// After the occurrence's insert, so the brief carries its detail.
-	req, err := s.queueAutomaticTriage(ctx, st, IncidentID(occ.incidentID), *model, occ.number == recurringOccurrence)
+	req, err := s.queueAutomaticTriage(ctx, st, IncidentID(occ.incidentID), *model, occ.seq == recurringOccurrence)
 	if err != nil { // coverage:ignore the row was just written in this transaction, and the write sets values the CHECKs allow
 		return nil, false, err
 	}
@@ -705,7 +705,7 @@ type storedTarget struct {
 	id, integration, key, label string
 	enabled                     bool
 	uid                         string // "" before a reading named one
-	unknown                     string // monitor_targets.unknown_signals
+	unknown                     string // monitor_targets.unknown_signals_json
 	read                        bool   // last_read_at is set
 }
 
@@ -1005,7 +1005,7 @@ func failTriages(ctx context.Context, st stmts, id stmtID) ([]string, error) {
 // nullable is s, NULL for "".
 func nullable(s string) sql.NullString { return sql.NullString{String: s, Valid: s != ""} }
 
-// servedOccurrences is an incident's retained occurrences, highest number first:
+// servedOccurrences is an incident's retained occurrences, highest seq first:
 // none for an incident servedIncidents does not hold.
 func (s *store) servedOccurrences(ctx context.Context, incidentID IncidentID) ([]IncidentOccurrence, error) {
 	rows, err := s.set.Stmts().Query(ctx, stmtSelectServedOccurrences, string(incidentID), s.integrations)
@@ -1019,7 +1019,7 @@ func (s *store) servedOccurrences(ctx context.Context, incidentID IncidentID) ([
 		var startedAt int64
 		var endedAt sql.NullInt64
 		var reason sql.NullString
-		if err := rows.Scan(&o.ID, &o.Number, &startedAt, &endedAt, &reason, &o.DetailJSON); err != nil { // coverage:ignore the statement's columns are these types, CHECKed by the schema
+		if err := rows.Scan(&o.ID, &o.Seq, &startedAt, &endedAt, &reason, &o.DetailJSON); err != nil { // coverage:ignore the statement's columns are these types, CHECKed by the schema
 			return nil, fmt.Errorf("read occurrences: %w", err)
 		}
 		o.StartedAt = fromMillis(startedAt)

@@ -80,9 +80,9 @@ type targetState struct {
 	uid       string // the UID the pairs are under; "" before any reading named one
 	pairs     map[pairKey]pair
 	incidents map[incidentKey]incidentRef
-	unknown   map[string]ReadErrorCode // as monitor_targets.unknown_signals holds it
+	unknown   map[string]ReadErrorCode // as monitor_targets.unknown_signals_json holds it
 	// baselines is when each signal's baseline window opened, by name, as
-	// monitor_targets.baselines holds it.
+	// monitor_targets.baselines_json holds it.
 	baselines map[string]time.Time
 	read      bool // last_read_at is set
 	// at is the last fold's time, zero before the first since the state was
@@ -108,7 +108,7 @@ type changes struct {
 type start struct {
 	occurrenceID string
 	incidentID   string
-	number       int
+	seq          int
 	startedAt    time.Time
 	seenAt       time.Time
 	detail       map[string]string
@@ -265,12 +265,12 @@ func (s *targetState) startOf(p *pair, sig Signal, o Observation, now time.Time,
 	key := incidentKey{s.uid, sig.Name, o.Subject.Key}
 	st := start{occurrenceID: newID(), startedAt: p.firstSeen, seenAt: now, detail: o.Detail, baseline: p.baseline}
 	if ref, ok := s.incidents[key]; ok && !ref.endedAt.IsZero() && p.firstSeen.Sub(ref.endedAt) <= reopenWithin {
-		st.incidentID, st.number = ref.id, ref.count+1
+		st.incidentID, st.seq = ref.id, ref.count+1
 	} else {
-		st.incidentID, st.number = newID(), 1
+		st.incidentID, st.seq = newID(), 1
 		st.open = &newIncident{uid: s.uid, subject: o.Subject, signal: sig}
 	}
-	s.incidents[key] = incidentRef{id: st.incidentID, count: st.number}
+	s.incidents[key] = incidentRef{id: st.incidentID, count: st.seq}
 	p.open = &occurrence{id: st.occurrenceID, incident: key, incidentID: st.incidentID}
 	return st
 }

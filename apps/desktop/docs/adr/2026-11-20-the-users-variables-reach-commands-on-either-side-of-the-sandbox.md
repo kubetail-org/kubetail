@@ -37,7 +37,7 @@ never passes or sets itself is refused only for a target that includes the sandb
 what a variable can do there.
 
 **A command outside the sandbox is shown its variables.** They are read once, when its approval
-request is made, kept on the call's row beside its directory (`tool_calls.env`), drawn in the
+request is made, kept on the call's row beside its directory (`tool_calls.env_json`), drawn in the
 request in full, and handed to the run from the approval. The run reads the list from nowhere
 again, so what the user saw is what the command gets.
 

@@ -1600,10 +1600,10 @@ func TestChatSendAcceptsAModelOnAnotherDialect(t *testing.T) {
 	srv, db, _ := newChatServerOver(t)
 	for _, stmt := range []string{
 		`INSERT INTO chats (id, cluster_id, mode, created_at, updated_at) VALUES ('c', '1', 'chat', 0, 0)`,
-		`INSERT INTO messages (id, chat_id, seq, role, content, created_at) VALUES ('u', 'c', 0, 'user', '[{"type":"text","text":"hi"}]', 0)`,
+		`INSERT INTO messages (id, chat_id, seq, role, content_json, created_at) VALUES ('u', 'c', 0, 'user', '[{"type":"text","text":"hi"}]', 0)`,
 		`INSERT INTO agent_runs (id, agent_type, app_version, trigger, chat_id, trigger_message_id, provider, model, dialect, status, created_at)
 		 VALUES ('r', 'chat', 'test', 'chat', 'c', 'u', 'anthropic', 'claude-haiku-4-5', 'messages', 'succeeded', 0)`,
-		`INSERT INTO messages (id, chat_id, seq, role, content, run_id, created_at) VALUES ('a', 'c', 1, 'assistant', '[{"type":"text","text":"Hello."}]', 'r', 0)`,
+		`INSERT INTO messages (id, chat_id, seq, role, content_json, run_id, created_at) VALUES ('a', 'c', 1, 'assistant', '[{"type":"text","text":"Hello."}]', 'r', 0)`,
 	} {
 		_, err := db.Write.Exec(stmt)
 		require.NoError(t, err)
@@ -1621,10 +1621,10 @@ func TestChatResendReplacesTheTail(t *testing.T) {
 	srv, db, _ := newChatServerOver(t)
 	for _, stmt := range []string{
 		`INSERT INTO chats (id, cluster_id, mode, created_at, updated_at) VALUES ('c', '1', 'chat', 0, 0)`,
-		`INSERT INTO messages (id, chat_id, seq, role, content, created_at) VALUES ('u', 'c', 0, 'user', '[{"type":"text","text":"hi"}]', 0)`,
+		`INSERT INTO messages (id, chat_id, seq, role, content_json, created_at) VALUES ('u', 'c', 0, 'user', '[{"type":"text","text":"hi"}]', 0)`,
 		`INSERT INTO agent_runs (id, agent_type, app_version, trigger, chat_id, trigger_message_id, provider, model, dialect, status, created_at)
 		 VALUES ('r', 'chat', 'test', 'chat', 'c', 'u', 'fake', 'fake', 'fake', 'succeeded', 0)`,
-		`INSERT INTO messages (id, chat_id, seq, role, content, run_id, created_at) VALUES ('a', 'c', 1, 'assistant', '[{"type":"text","text":"Hello."}]', 'r', 0)`,
+		`INSERT INTO messages (id, chat_id, seq, role, content_json, run_id, created_at) VALUES ('a', 'c', 1, 'assistant', '[{"type":"text","text":"Hello."}]', 'r', 0)`,
 	} {
 		_, err := db.Write.Exec(stmt)
 		require.NoError(t, err)
@@ -2185,7 +2185,7 @@ func TestToolCallCarriesItsSandboxActions(t *testing.T) {
 		{"pending", `{"action":{"target":"aws","accessLevel":"write"},"cloud":{"host":"ec2.amazonaws.com","method":"POST","path":"/","contentType":"text/plain","body":"Action=X","details":[{"label":"Region","value":"eu-west-1"}]}}`},
 		{"pending", `{"action":{"target":"kubernetes"},"write":{"method":"POST","path":"/api/v1/namespaces/web/pods/c/eviction","subresource":"eviction","contentType":"application/json","body":"{\"kind\":\"Eviction\"}","dryRun":false}}`},
 	} {
-		_, err := db.Write.Exec(`INSERT INTO approvals (id, tool_call_id, kind, request, status, created_at) VALUES (?, ?, 'action', ?, ?, ?)`,
+		_, err := db.Write.Exec(`INSERT INTO approvals (id, tool_call_id, kind, request_json, status, created_at) VALUES (?, ?, 'action', ?, ?, ?)`,
 			ids[i], callID, row.request, row.status, 10+i)
 		require.NoError(t, err)
 	}
@@ -2208,7 +2208,7 @@ func TestToolCallCarriesItsSandboxActions(t *testing.T) {
 		}},
 	}, writes())
 
-	_, err = db.Write.Exec(`UPDATE tool_calls SET status = 'failed', error = '{"error":"stranded"}', finished_at = 2 WHERE id = ?`, callID)
+	_, err = db.Write.Exec(`UPDATE tool_calls SET status = 'failed', error_json = '{"error":"stranded"}', finished_at = 2 WHERE id = ?`, callID)
 	require.NoError(t, err)
 	for _, i := range []int{2, 3} {
 		stranded := writes()[i].(map[string]any)["request"].(map[string]any)
@@ -3089,7 +3089,7 @@ func TestAClusterWriteCarriesItsAction(t *testing.T) {
 
 	var callID string
 	require.NoError(t, db.Read.QueryRow(`SELECT id FROM tool_calls`).Scan(&callID))
-	_, err := db.Write.Exec(`INSERT INTO approvals (id, tool_call_id, kind, request, status, created_at) VALUES (?, ?, 'action', ?, 'denied', 1)`,
+	_, err := db.Write.Exec(`INSERT INTO approvals (id, tool_call_id, kind, request_json, status, created_at) VALUES (?, ?, 'action', ?, 'denied', 1)`,
 		appdb.NewID(), callID, `{"action":{"principal":"","target":"kubernetes","accessLevel":"write","scope":"","accountName":"dev",
 		"service":"","operation":"delete","resource":"pods","name":"x","summary":"Delete pods/x in web on dev","dryRun":false,
 		"confined":false,"once":false},"grantable":true,
@@ -3189,7 +3189,7 @@ func TestAClusterWriteCarriesItsDurationAndDiff(t *testing.T) {
 	require.NoError(t, err)
 	request := `{"write":{"method":"PATCH","path":"/api/v1/namespaces/web/configmaps/c"},"diff":"-a\n+b\n","diffCut":true,"diffError":""}`
 	for i, row := range []struct{ status, duration any }{{"approved", "chat"}, {"pending", nil}} {
-		_, err := db.Write.Exec(`INSERT INTO approvals (id, tool_call_id, kind, request, status, duration, created_at) VALUES (?, ?, 'action', ?, ?, ?, ?)`,
+		_, err := db.Write.Exec(`INSERT INTO approvals (id, tool_call_id, kind, request_json, status, duration, created_at) VALUES (?, ?, 'action', ?, ?, ?, ?)`,
 			appdb.NewID(), callID, request, row.status, row.duration, 10+i)
 		require.NoError(t, err)
 	}
@@ -5165,17 +5165,17 @@ func newMonitorServerOver(t *testing.T, triager monitor.Triager, regs ...monitor
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, mon.Close()) })
 	for _, q := range []string{
-		`INSERT INTO monitor_targets (id, integration, key, label, current_uid, unknown_signals, last_read_at, created_at, updated_at)
+		`INSERT INTO monitor_targets (id, integration, key, label, current_uid, unknown_signals_json, last_read_at, created_at, updated_at)
 		VALUES ('t1', 'kubernetes', '1', 'prod', 'srv-1', '{"kubernetes.node_not_ready":"permission_denied","kubernetes.gone":"invalid"}', 1, 0, 0)`,
 		`INSERT INTO monitor_targets (id, integration, key, label, created_at, updated_at) VALUES ('t2', 'other', 'acct', 'Account', 0, 0)`,
-		`INSERT INTO incidents (id, target_id, target_uid, subject_key, subject_label, subject_attributes, signal, signal_label, severity,
+		`INSERT INTO incidents (id, target_id, target_uid, subject_key, subject_label, subject_attributes_json, signal, signal_label, severity,
 		  first_seen_at, last_seen_at, occurrence_count)
 		VALUES ('i1', 't1', 'srv-1', 'apps/Deployment/default/web', 'Deployment default/web',
 		  '{"name":"web","namespace":"default","kind":"Deployment","apiGroup":"apps"}', 'kubernetes.crash_loop', 'Crash loop', 'warning',
 		  1000, 5000, 2)`,
-		`INSERT INTO incident_occurrences (id, incident_id, number, started_at, ended_at, end_reason, detail)
+		`INSERT INTO incident_occurrences (id, incident_id, seq, started_at, ended_at, end_reason, detail_json)
 		VALUES ('o1', 'i1', 1, 1000, 2000, 'resolved', '{"pod":"web-0","container":"app"}')`,
-		`INSERT INTO incident_occurrences (id, incident_id, number, started_at, detail) VALUES ('o2', 'i1', 2, 3000, '{}')`,
+		`INSERT INTO incident_occurrences (id, incident_id, seq, started_at, detail_json) VALUES ('o2', 'i1', 2, 3000, '{}')`,
 	} {
 		_, err := db.Write.Exec(q)
 		require.NoError(t, err, q)
@@ -5398,21 +5398,21 @@ func TestATickedIncidentTriageSetsTheTriageModel(t *testing.T) {
 	assert.Equal(t, &monitor.TriageModel{ProviderID: "fake", ModelID: "fake-1", Effort: "low"}, testutil.Recv(t, st.Frames, "the setting"))
 }
 
-// An incident's feed sends its occurrences, highest number first, each frame
+// An incident's feed sends its occurrences, highest seq first, each frame
 // carrying the incident's id, then one Bookmark.
 func TestIncidentOccurrenceEventFeedServesTheOccurrences(t *testing.T) {
 	srv, _, _ := newMonitorServer(t)
 
 	resp, events := chatFrames(t, srv, `subscription { incidentOccurrenceEventFeed(incidentID: "i1") { type incidentID occurrence {
-		id incidentID number startedAt endedAt endReason detail { label value } } } }`)
+		id incidentID seq startedAt endedAt endReason detail { label value } } } }`)
 	defer resp.Body.Close()
 
 	assert.Equal(t, map[string]any{"type": "Occurrence", "incidentID": "i1", "occurrence": map[string]any{
-		"id": "o2", "incidentID": "i1", "number": float64(2), "startedAt": "1970-01-01T00:00:03Z",
+		"id": "o2", "incidentID": "i1", "seq": float64(2), "startedAt": "1970-01-01T00:00:03Z",
 		"endedAt": nil, "endReason": nil, "detail": []any{},
 	}}, nextChatFrame(t, events))
 	assert.Equal(t, map[string]any{"type": "Occurrence", "incidentID": "i1", "occurrence": map[string]any{
-		"id": "o1", "incidentID": "i1", "number": float64(1), "startedAt": "1970-01-01T00:00:01Z",
+		"id": "o1", "incidentID": "i1", "seq": float64(1), "startedAt": "1970-01-01T00:00:01Z",
 		"endedAt": "1970-01-01T00:00:02Z", "endReason": "Resolved",
 		"detail": []any{map[string]any{"label": "container", "value": "app"}, map[string]any{"label": "pod", "value": "web-0"}},
 	}}, nextChatFrame(t, events))
@@ -5637,7 +5637,7 @@ func newNotificationServer(t *testing.T) (*httptest.Server, *appdb.DB, *notifica
 	db := appdbtest.Open(t)
 	svc := notificationstest.New(t, db)
 	for _, n := range []struct{ id, severity string }{{"i1", "warning"}, {"i2", "critical"}} {
-		_, err := db.Write.Exec(`INSERT INTO notifications (id, event_key, category, event_type, severity, title, body, source_type, source_id, labels, destination, occurred_at, created_at)
+		_, err := db.Write.Exec(`INSERT INTO notifications (id, event_key, category, event_type, severity, title, body, source_type, source_id, labels_json, destination_json, occurred_at, created_at)
 			VALUES (?, ?, 'monitoring', 'incident_alerted', ?, 'Crash loop', 'web on dev', 'incident', ?, '{}', ?, 1000, 2000)`,
 			"n-"+n.id, "monitor:incident:"+n.id, n.severity, n.id, `{"type":"incident","incidentID":"`+n.id+`"}`)
 		require.NoError(t, err)

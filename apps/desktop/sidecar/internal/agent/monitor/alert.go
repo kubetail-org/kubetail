@@ -51,14 +51,14 @@ type incidentAtStart struct {
 // or queue an automatic triage of it.
 type startRule struct{ alerts, queues bool }
 
-// ruleAtStart is the rule for occurrence number, baseline or not, starting in
+// ruleAtStart is the rule for occurrence seq, baseline or not, starting in
 // incident, with automatic triage on or off. A baseline occurrence does
 // neither. With it off, the incident's first ordinary occurrence alerts, unless
 // an automatic triage is queued: so a later one never alerts for an incident a
 // triage dismissed. With it on, the incident's first ordinary occurrence and its third
 // queue a triage, unless one is queued: an automatic one answers for it, and a
 // manual one, whose report the user reads, lets the incident alert untriaged.
-func ruleAtStart(automatic, baseline bool, number int, incident incidentAtStart) startRule {
+func ruleAtStart(automatic, baseline bool, seq int, incident incidentAtStart) startRule {
 	firstOrdinary := incident.opens || incident.baseline
 	switch {
 	case baseline:
@@ -66,7 +66,7 @@ func ruleAtStart(automatic, baseline bool, number int, incident incidentAtStart)
 	case !automatic:
 		// A started automatic triage still answers for its incident.
 		return startRule{alerts: firstOrdinary && incident.queued != triggerAutomatic}
-	case !firstOrdinary && number != recurringOccurrence:
+	case !firstOrdinary && seq != recurringOccurrence:
 		return startRule{}
 	case incident.queued == triggerAutomatic:
 		return startRule{}

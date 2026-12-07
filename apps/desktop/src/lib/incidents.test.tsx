@@ -290,11 +290,11 @@ describe('useIncidentOccurrenceEventFeed', () => {
     expect(call()[2]).toEqual({ unshared: true });
   });
 
-  it('holds back its occurrences until its own Bookmark, ordered by number whatever their starts', () => {
+  it('holds back its occurrences until its own Bookmark, ordered by seq whatever their starts', () => {
     const { result, rerender } = renderHook(() => useIncidentOccurrenceEventFeed('i1'));
     pushOccurrences(
-      occurrenceFrame({ id: 'o1', number: 1, startedAt: '2026-11-05T00:00:00Z' }),
-      occurrenceFrame({ id: 'o2', number: 2, startedAt: '2026-11-01T00:00:00Z' }),
+      occurrenceFrame({ id: 'o1', seq: 1, startedAt: '2026-11-05T00:00:00Z' }),
+      occurrenceFrame({ id: 'o2', seq: 2, startedAt: '2026-11-01T00:00:00Z' }),
     );
     rerender();
     expect(result.current.snapshotComplete).toBe(false);
@@ -302,9 +302,9 @@ describe('useIncidentOccurrenceEventFeed', () => {
     pushOccurrences(occurrenceBookmark('i1'));
     rerender();
     expect(result.current.snapshotComplete).toBe(true);
-    expect(result.current.occurrences.map((o) => o.number)).toEqual([2, 1]);
+    expect(result.current.occurrences.map((o) => o.seq)).toEqual([2, 1]);
 
-    pushOccurrences(occurrenceFrame({ id: 'o2', number: 2, endedAt: '2026-11-02T00:00:00Z', endReason: 'Resolved' }));
+    pushOccurrences(occurrenceFrame({ id: 'o2', seq: 2, endedAt: '2026-11-02T00:00:00Z', endReason: 'Resolved' }));
     rerender();
     expect(result.current.occurrences.map((o) => o.endReason)).toEqual(['Resolved', null]);
   });
@@ -331,12 +331,12 @@ describe('useIncidentOccurrenceEventFeed', () => {
   it('keeps the newest 100', () => {
     const { result, rerender } = renderHook(() => useIncidentOccurrenceEventFeed('i1'));
     pushOccurrences(
-      ...Array.from({ length: 101 }, (_, i) => occurrenceFrame({ id: `o${i + 1}`, number: i + 1 })),
+      ...Array.from({ length: 101 }, (_, i) => occurrenceFrame({ id: `o${i + 1}`, seq: i + 1 })),
       occurrenceBookmark('i1'),
     );
     rerender();
     expect(result.current.occurrences).toHaveLength(100);
-    expect(result.current.occurrences.at(-1)?.number).toBe(2);
+    expect(result.current.occurrences.at(-1)?.seq).toBe(2);
   });
 });
 

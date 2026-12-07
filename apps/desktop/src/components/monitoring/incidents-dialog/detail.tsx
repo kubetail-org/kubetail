@@ -58,11 +58,11 @@ export function IncidentDetail({ incident, target }: { incident: Incident; targe
 }
 
 function Occurrence({ occurrence }: { occurrence: IncidentOccurrence }) {
-  const { number, startedAt, detail } = occurrence;
+  const { seq, startedAt, detail } = occurrence;
   return (
     <li className="flex flex-col gap-1 rounded-md border px-3 py-2">
       <span className="flex flex-wrap gap-x-2 text-xs">
-        <span className="font-medium">#{number}</span>
+        <span className="font-medium">#{seq}</span>
         <span className="text-muted-foreground">{new Date(startedAt).toLocaleString()}</span>
         <span className="ml-auto">{occurrenceEnd(occurrence)}</span>
       </span>

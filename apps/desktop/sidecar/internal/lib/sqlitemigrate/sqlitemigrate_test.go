@@ -94,6 +94,21 @@ func TestTheSchemaMigrationsTableIsStrict(t *testing.T) {
 	require.Empty(t, sqlitemigratetest.TablesNotStrict(t, db))
 }
 
+func TestFlagsNotZeroOrOneListsAFlagWithNoCheck(t *testing.T) {
+	db := openDB(t)
+
+	_, err := db.Exec(`CREATE TABLE alpha (
+		is_on   INTEGER NOT NULL CHECK (is_on IN (0, 1)),
+		is_off  INTEGER NOT NULL,
+		has_tag INTEGER NOT NULL,
+		at_end  INTEGER NOT NULL,
+		at_top  INTEGER NOT NULL CHECK (at_top IN (0, 1)),
+		label   INTEGER NOT NULL
+	) STRICT`)
+	require.NoError(t, err)
+	require.Equal(t, []string{"alpha.at_end", "alpha.has_tag", "alpha.is_off"}, sqlitemigratetest.FlagsNotZeroOrOne(t, db))
+}
+
 func TestApplyIsIdempotent(t *testing.T) {
 	db := openDB(t)
 	fsys := fsWith(t, map[string]string{

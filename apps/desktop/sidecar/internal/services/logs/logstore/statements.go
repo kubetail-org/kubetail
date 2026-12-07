@@ -70,8 +70,8 @@ const (
 var statements = []sqlstmt.Statement{
 	stmtInsertStream: sqlstmt.OnWriter(`
 		INSERT INTO streams (
-			namespace, pod, pod_uid, container, is_default, container_id,
-			started_at, finished_at, node, region, zone, os, arch, labels
+			namespace, pod_name, pod_uid, container_name, is_default, container_id,
+			started_at, finished_at, node_name, region, zone, os, arch, labels_json
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`),
 	// The place, the labels and whether the container is the pod's default follow the
 	// mirror while the pod is there; a time once known is kept, since an instance
@@ -79,43 +79,43 @@ var statements = []sqlstmt.Statement{
 	// that did not change commits no write.
 	stmtUpdateStream: sqlstmt.OnWriter(`
 		UPDATE streams SET
-			node = ?5, region = ?6, zone = ?7, os = ?8, arch = ?9, labels = ?10, is_default = ?13,
+			node_name = ?5, region = ?6, zone = ?7, os = ?8, arch = ?9, labels_json = ?10, is_default = ?13,
 			started_at = coalesce(started_at, ?11),
 			finished_at = coalesce(finished_at, ?12)
-		WHERE namespace = ?1 AND pod = ?2 AND container = ?3 AND container_id = ?4
-			AND ((node, region, zone, os, arch, labels, is_default) IS NOT (?5, ?6, ?7, ?8, ?9, ?10, ?13)
+		WHERE namespace = ?1 AND pod_name = ?2 AND container_name = ?3 AND container_id = ?4
+			AND ((node_name, region, zone, os, arch, labels_json, is_default) IS NOT (?5, ?6, ?7, ?8, ?9, ?10, ?13)
 				OR started_at IS NULL AND ?11 IS NOT NULL
 				OR finished_at IS NULL AND ?12 IS NOT NULL)`),
 	// A time once known is kept, as stmtUpdateStream keeps it.
 	stmtFinishStream: sqlstmt.OnWriter(`
 		UPDATE streams SET finished_at = ?5
-		WHERE namespace = ?1 AND pod = ?2 AND container = ?3 AND container_id = ?4 AND finished_at IS NULL
+		WHERE namespace = ?1 AND pod_name = ?2 AND container_name = ?3 AND container_id = ?4 AND finished_at IS NULL
 		RETURNING id`),
 	// A pod has one default container, so filing one moves the mark onto every
 	// instance of it and off every other container's.
 	stmtMoveDefault: sqlstmt.OnWriter(`
-		UPDATE streams SET is_default = (container = ?4)
-		WHERE namespace = ?1 AND pod = ?2 AND pod_uid = ?3 AND is_default <> (container = ?4)`),
+		UPDATE streams SET is_default = (container_name = ?4)
+		WHERE namespace = ?1 AND pod_name = ?2 AND pod_uid = ?3 AND is_default <> (container_name = ?4)`),
 	stmtSelectStreamState: sqlstmt.OnBoth(`
 		SELECT id, finished_at FROM streams
-		WHERE namespace = ? AND pod = ? AND container = ? AND container_id = ?`),
+		WHERE namespace = ? AND pod_name = ? AND container_name = ? AND container_id = ?`),
 	stmtSelectStream: sqlstmt.OnReader(`
 		SELECT ` + streamColumns + ` FROM streams
-		WHERE namespace = ? AND pod = ? AND container = ? AND container_id = ?`),
+		WHERE namespace = ? AND pod_name = ? AND container_name = ? AND container_id = ?`),
 	// Whether stmtMoveDefault would move the mark.
 	stmtDefaultUnsettled: sqlstmt.OnReader(`
 		SELECT EXISTS (
 			SELECT 1 FROM streams
-			WHERE namespace = ?1 AND pod = ?2 AND pod_uid = ?3 AND is_default <> (container = ?4)
+			WHERE namespace = ?1 AND pod_name = ?2 AND pod_uid = ?3 AND is_default <> (container_name = ?4)
 		)`),
 	stmtSelectPodStreams: sqlstmt.OnReader(`
 		SELECT ` + streamColumns + ` FROM streams
-		WHERE namespace = ?1 AND pod = ?2 AND (?3 = '' OR pod_uid = ?3)
-		ORDER BY container, started_at DESC, id DESC`),
+		WHERE namespace = ?1 AND pod_name = ?2 AND (?3 = '' OR pod_uid = ?3)
+		ORDER BY container_name, started_at DESC, id DESC`),
 	stmtInsertOwner: sqlstmt.OnWriter(`INSERT OR IGNORE INTO pod_owners (pod_uid, owner_uid) VALUES (?, ?)`),
 	stmtOwnerFiled: sqlstmt.OnReader(`
 		SELECT EXISTS (SELECT 1 FROM pod_owners WHERE pod_uid = ? AND owner_uid = ?)`),
-	// Each end of a stream's lines is one seek of lines_position.
+	// Each end of a stream's lines is one seek of lines_stream_position.
 	stmtSelectOwnedStreams: sqlstmt.OnReader(`
 		SELECT ` + streamColumns + `,
 			(SELECT ts_ns FROM lines l WHERE l.stream_id = s.id ORDER BY ts_ns, ord LIMIT 1),
@@ -125,7 +125,7 @@ var statements = []sqlstmt.Statement{
 		FROM streams s
 		WHERE pod_uid IN (SELECT pod_uid FROM pod_owners WHERE owner_uid = ?1)
 			AND EXISTS (SELECT 1 FROM lines l WHERE l.stream_id = s.id)
-		ORDER BY pod_uid, container, started_at DESC, id DESC`),
+		ORDER BY pod_uid, container_name, started_at DESC, id DESC`),
 	// A pattern is covered by its own chunks and the unlabelled ones, since every line
 	// is a superset of the matches.
 	stmtSelectChunks: sqlstmt.OnBoth(`
@@ -138,11 +138,11 @@ var statements = []sqlstmt.Statement{
 	// read it, and so can a fill and a tail, and a tail extends its own chunk through
 	// the same insert: the row keeps the later end, with its at_end, either's beginning
 	// mark and link, since every claim each made holds, and stays open while a tail
-	// writes it. Neither touches read_at_ms, which Write and a page stamp apart.
+	// writes it. Neither touches read_at, which Write and a page stamp apart.
 	stmtInsertChunk: sqlstmt.OnWriter(`
 		INSERT INTO chunks (
 			stream_id, pattern, from_ns, from_ord, to_ns, to_ord, prev_ns, prev_ord,
-			backend, at_beginning, at_end, open, bytes
+			backend, at_beginning, at_end, is_open, byte_count
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (stream_id, pattern, from_ns, from_ord) DO UPDATE SET
 			at_end = CASE
@@ -151,12 +151,12 @@ var statements = []sqlstmt.Statement{
 				ELSE at_end END,
 			to_ord = CASE WHEN (excluded.to_ns, excluded.to_ord) > (to_ns, to_ord) THEN excluded.to_ord ELSE to_ord END,
 			to_ns = max(to_ns, excluded.to_ns),
-			bytes = max(bytes, excluded.bytes),
+			byte_count = max(byte_count, excluded.byte_count),
 			at_beginning = max(at_beginning, excluded.at_beginning),
 			prev_ns = coalesce(prev_ns, excluded.prev_ns),
 			prev_ord = coalesce(prev_ord, excluded.prev_ord),
-			open = max(open, excluded.open)
-		RETURNING id, to_ns, to_ord, at_end, open, bytes`),
+			is_open = max(is_open, excluded.is_open)
+		RETURNING id, to_ns, to_ord, at_end, is_open, byte_count`),
 	// A fill's proof holds for its own pattern alone, so it links and marks no other.
 	stmtMarkAtBeginning: sqlstmt.OnWriter(`
 		UPDATE chunks SET at_beginning = 1
@@ -181,7 +181,7 @@ var statements = []sqlstmt.Statement{
 		)
 		WHERE stream_id = ?1 AND to_ns > ?2`),
 	stmtClearAtEnd: sqlstmt.OnWriter(`UPDATE chunks SET at_end = 0 WHERE stream_id = ?`),
-	// One walk of lines_position each way, which the index answers in order.
+	// One walk of lines_stream_position each way, which the index answers in order.
 	stmtWalkForward: sqlstmt.OnReader(`
 		SELECT ts_ns, ord, message FROM lines
 		WHERE stream_id = ?1 AND (ts_ns, ord) > (?2, ?3) AND (ts_ns, ord) <= (?4, ?5)
@@ -205,21 +205,21 @@ var statements = []sqlstmt.Statement{
 	// one read since the cutoff.
 	stmtSelectChunkBounds: sqlstmt.OnBoth(`
 		SELECT stream_id, from_ns, from_ord, to_ns, to_ord FROM chunks
-		WHERE id = ?1 AND open = 0 AND (read_at_ms IS NULL OR read_at_ms < ?2)`),
+		WHERE id = ?1 AND is_open = 0 AND (read_at IS NULL OR read_at < ?2)`),
 	// An open chunk is its tailer's alone to extend.
 	stmtSelectChunkEndingAt: sqlstmt.OnBoth(`
 		SELECT ` + chunkColumns + ` FROM chunks
-		WHERE stream_id = ? AND pattern = ? AND backend = ? AND to_ns = ? AND to_ord = ? AND open = 0`),
-	stmtCloseOpenChunks: sqlstmt.OnWriter(`UPDATE chunks SET open = 0 WHERE open = 1`),
-	stmtCloseChunk:      sqlstmt.OnWriter(`UPDATE chunks SET open = 0 WHERE id = ?`),
+		WHERE stream_id = ? AND pattern = ? AND backend = ? AND to_ns = ? AND to_ord = ? AND is_open = 0`),
+	stmtCloseOpenChunks: sqlstmt.OnWriter(`UPDATE chunks SET is_open = 0 WHERE is_open = 1`),
+	stmtCloseChunk:      sqlstmt.OnWriter(`UPDATE chunks SET is_open = 0 WHERE id = ?`),
 	stmtStreamExists:    sqlstmt.OnWriter(`SELECT 1 FROM streams WHERE id = ?`),
-	stmtStreamBytes:     sqlstmt.OnReader(`SELECT stream_id, sum(bytes) FROM chunks GROUP BY stream_id`),
+	stmtStreamBytes:     sqlstmt.OnReader(`SELECT stream_id, sum(byte_count) FROM chunks GROUP BY stream_id`),
 	// A never-read chunk goes before a read one: the oldest line first among the
 	// never-read, the oldest stamp first among the read.
 	stmtCandidates: sqlstmt.OnReader(`
-		SELECT id, stream_id, bytes FROM chunks
-		WHERE open = 0 AND (read_at_ms IS NULL OR read_at_ms < ?1)
-		ORDER BY read_at_ms IS NOT NULL, read_at_ms, from_ns, from_ord, id`),
+		SELECT id, stream_id, byte_count FROM chunks
+		WHERE is_open = 0 AND (read_at IS NULL OR read_at < ?1)
+		ORDER BY read_at IS NOT NULL, read_at, from_ns, from_ord, id`),
 	// A stream with no pod uid is never asked about, so never removed.
 	stmtEmptyStreams: sqlstmt.OnReader(`
 		SELECT id, pod_uid FROM streams s
@@ -233,8 +233,8 @@ var statements = []sqlstmt.Statement{
 	// A chunk stamped within the interval keeps its stamp, so a page re-reading it
 	// writes nothing.
 	stmtStampChunks: sqlstmt.OnWriter(`
-		UPDATE chunks SET read_at_ms = ?1
-		WHERE id IN (SELECT value FROM json_each(?2)) AND (read_at_ms IS NULL OR read_at_ms <= ?1 - ?3)`),
+		UPDATE chunks SET read_at = ?1
+		WHERE id IN (SELECT value FROM json_each(?2)) AND (read_at IS NULL OR read_at <= ?1 - ?3)`),
 }
 
 // idList is ids as the one JSON argument a statement reads through json_each.
@@ -245,10 +245,10 @@ func idList(ids []int64) string {
 
 // chunkColumns is a chunk row as chunksOf reads it.
 const chunkColumns = `
-	id, pattern, from_ns, from_ord, to_ns, to_ord, prev_ns, prev_ord, backend, at_beginning, at_end, open, bytes,
-	coalesce(read_at_ms, 0)`
+	id, pattern, from_ns, from_ord, to_ns, to_ord, prev_ns, prev_ord, backend, at_beginning, at_end, is_open, byte_count,
+	coalesce(read_at, 0)`
 
 // streamColumns is a stream row as scanStream reads it.
 const streamColumns = `
-	id, namespace, pod, pod_uid, container, is_default, container_id,
-	started_at, finished_at, node, region, zone, os, arch, labels`
+	id, namespace, pod_name, pod_uid, container_name, is_default, container_id,
+	started_at, finished_at, node_name, region, zone, os, arch, labels_json`

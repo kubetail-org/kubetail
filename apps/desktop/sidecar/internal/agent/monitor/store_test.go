@@ -114,7 +114,7 @@ func TestTheReconcileKeepsTheRowsTheListing(t *testing.T) {
 
 	require.NoError(t, st.reconcile(ctx, "fake", []Target{{Key: "a", Label: "A"}, {Key: "b", Label: "B"}}))
 	testutil.Recv(t, sub.Chan(), "the new rows")
-	assert.Equal(t, 2, count(t, st.db, `SELECT count(*) FROM monitor_targets WHERE integration = 'fake' AND enabled = 1`))
+	assert.Equal(t, 2, count(t, st.db, `SELECT count(*) FROM monitor_targets WHERE integration = 'fake' AND is_enabled = 1`))
 	c := newCommitter(t, st, targetIDOf(t, st.db, "b"))
 	c.mustAt(0, seeing(flip.Name, "web"))
 	testutil.Recv(t, sub.Chan(), "the fold's first reading")
@@ -153,8 +153,8 @@ func TestACommitStoresTheFoldAndNotifiesWhatMoved(t *testing.T) {
 	testutil.Recv(t, targets.Chan(), "the first reading and its UID")
 	var uid, label, attrs, signalLabel, severity, detail string
 	var first, last, n int64
-	require.NoError(t, st.db.Read.QueryRow(`SELECT t.current_uid, i.subject_label, i.subject_attributes, i.signal_label, i.severity,
-		i.first_seen_at, i.last_seen_at, i.occurrence_count, o.detail
+	require.NoError(t, st.db.Read.QueryRow(`SELECT t.current_uid, i.subject_label, i.subject_attributes_json, i.signal_label, i.severity,
+		i.first_seen_at, i.last_seen_at, i.occurrence_count, o.detail_json
 		FROM monitor_targets t JOIN incidents i ON i.target_id = t.id JOIN incident_occurrences o ON o.incident_id = i.id`).
 		Scan(&uid, &label, &attrs, &signalLabel, &severity, &first, &last, &n, &detail))
 	assert.Equal(t, []any{"u1", "Deployment web", `{"name":"web"}`, "Flip", "info", t0.UnixMilli(), t0.UnixMilli(), int64(1), `{"pod":"web-0"}`},
@@ -187,7 +187,7 @@ func TestAnIncidentKeepsItsNewest100Occurrences(t *testing.T) {
 
 	var lo, hi, kept, n int
 	var first int64
-	require.NoError(t, st.db.Read.QueryRow(`SELECT min(o.number), max(o.number), count(*), i.occurrence_count, i.first_seen_at
+	require.NoError(t, st.db.Read.QueryRow(`SELECT min(o.seq), max(o.seq), count(*), i.occurrence_count, i.first_seen_at
 		FROM incident_occurrences o JOIN incidents i ON i.id = o.incident_id`).Scan(&lo, &hi, &kept, &n, &first))
 	assert.Equal(t, []int{51, 150, 100, 150}, []int{lo, hi, kept, n})
 	assert.Equal(t, t0.UnixMilli(), first)
@@ -365,11 +365,11 @@ func TestEachWriteOfAFoldThatFailsFailsItsCommit(t *testing.T) {
 		"the uid":   {when: `BEFORE UPDATE OF current_uid ON monitor_targets`, want: "write target uid"},
 		"the unknown signals": {
 			before: func(c *committer) { c.mustAt(0, nothing()) },
-			when:   `BEFORE UPDATE OF unknown_signals ON monitor_targets`,
+			when:   `BEFORE UPDATE OF unknown_signals_json ON monitor_targets`,
 			fold:   func(c *committer) error { _, err := c.at(30*time.Second, unknown(CodeTimeout)); return err },
 			want:   "write unknown signals",
 		},
-		"the baselines": {when: `BEFORE UPDATE OF baselines ON monitor_targets`, want: "write baselines"},
+		"the baselines": {when: `BEFORE UPDATE OF baselines_json ON monitor_targets`, want: "write baselines"},
 		"an end": {
 			before: func(c *committer) { c.mustAt(0, seeing(flip.Name, "web")) },
 			when:   `BEFORE UPDATE OF ended_at ON incident_occurrences`,
@@ -443,20 +443,20 @@ func TestTheSwitchAndTheSeedReportAFailedStatement(t *testing.T) {
 	assert.ErrorContains(t, errOf(st.setEnabled(t.Context(), id, false)), "stop occurrences")
 	_, err := st.db.Write.Exec(`DROP TRIGGER refuse`)
 	require.NoError(t, err)
-	refuse(t, st, `BEFORE UPDATE OF enabled ON monitor_targets`)
+	refuse(t, st, `BEFORE UPDATE OF is_enabled ON monitor_targets`)
 	assert.ErrorContains(t, errOf(st.setEnabled(t.Context(), id, false)), "switch target")
 	_, err = st.db.Write.Exec(`DROP TRIGGER refuse`)
 	require.NoError(t, err)
-	refuse(t, st, `BEFORE UPDATE OF baselines ON monitor_targets`)
+	refuse(t, st, `BEFORE UPDATE OF baselines_json ON monitor_targets`)
 	assert.ErrorContains(t, errOf(st.setEnabled(t.Context(), id, false)), "drop baselines")
 	_, err = st.db.Write.Exec(`DROP TRIGGER refuse`)
 	require.NoError(t, err)
 
-	_, err = st.db.Write.Exec(`UPDATE monitor_targets SET baselines = '{"fake.crash":"soon"}'`)
+	_, err = st.db.Write.Exec(`UPDATE monitor_targets SET baselines_json = '{"fake.crash":"soon"}'`)
 	require.NoError(t, err)
 	_, err = st.seed(t.Context(), id, t0)
 	assert.ErrorContains(t, err, "read baselines")
-	_, err = st.db.Write.Exec(`UPDATE monitor_targets SET baselines = '{}'`)
+	_, err = st.db.Write.Exec(`UPDATE monitor_targets SET baselines_json = '{}'`)
 	require.NoError(t, err)
 
 	_, err = st.db.Write.Exec(`ALTER TABLE incident_occurrences RENAME COLUMN started_at TO renamed`)
@@ -474,7 +474,7 @@ func TestNoAttributesOrDetailStoreAsEmptyObjects(t *testing.T) {
 	c.mustAt(0, Reading{UID: "u1", Observations: []Observation{{Signal: flip.Name, Subject: Subject{Key: "web", Label: "web"}}}})
 
 	assert.Equal(t, 1, count(t, st.db, `SELECT count(*) FROM incidents i JOIN incident_occurrences o ON o.incident_id = i.id
-		WHERE i.subject_attributes = '{}' AND o.detail = '{}'`))
+		WHERE i.subject_attributes_json = '{}' AND o.detail_json = '{}'`))
 }
 
 // Each of the store's other statements that fails fails its call, naming it.
@@ -500,11 +500,11 @@ func TestTheStoreReportsAFailedStatement(t *testing.T) {
 			func(st *store, _ string) error { _, err := st.monitored(t.Context()); return err }, "read monitored targets"},
 		"a target's state": {`ALTER TABLE monitor_targets RENAME COLUMN current_uid TO renamed`,
 			func(st *store, id string) error { _, err := st.seed(t.Context(), id, t0); return err }, "read target state"},
-		"unknown signals that are not codes": {`UPDATE monitor_targets SET unknown_signals = '{"fake.flip": 1}'`,
+		"unknown signals that are not codes": {`UPDATE monitor_targets SET unknown_signals_json = '{"fake.flip": 1}'`,
 			func(st *store, id string) error { _, err := st.seed(t.Context(), id, t0); return err }, "read unknown signals"},
 		"the recent incidents": {`ALTER TABLE incidents RENAME COLUMN occurrence_count TO renamed`,
 			func(st *store, id string) error { _, err := st.seed(t.Context(), id, t0); return err }, "read recent incidents"},
-		"the switch's read": {`ALTER TABLE monitor_targets RENAME COLUMN enabled TO renamed`,
+		"the switch's read": {`ALTER TABLE monitor_targets RENAME COLUMN is_enabled TO renamed`,
 			func(st *store, id string) error { return errOf(st.setEnabled(t.Context(), id, false)) }, "read target"},
 		"the sweep": {`ALTER TABLE incidents RENAME COLUMN last_seen_at TO renamed`,
 			func(st *store, _ string) error { return st.sweep(t.Context(), t0) }, "delete old incidents"},
@@ -539,7 +539,7 @@ func incidentAlert(t *testing.T, db *appdb.DB, id string) (bool, int64) {
 	t.Helper()
 	var baseline bool
 	var alertedAt sql.NullInt64
-	require.NoError(t, db.Read.QueryRow(`SELECT baseline, alerted_at FROM incidents WHERE id = ?`, id).Scan(&baseline, &alertedAt))
+	require.NoError(t, db.Read.QueryRow(`SELECT is_baseline, alerted_at FROM incidents WHERE id = ?`, id).Scan(&baseline, &alertedAt))
 	if !alertedAt.Valid {
 		return baseline, -1
 	}
@@ -610,7 +610,7 @@ func TestAnIncidentAlertsAtItsFirstOrdinaryOccurrence(t *testing.T) {
 	id := targetOf(t, st, "t")
 	at := func(minutes int, baseline bool, n int, open bool) {
 		t.Helper()
-		s := start{occurrenceID: "o" + strconv.Itoa(n), incidentID: "i1", number: n, baseline: baseline,
+		s := start{occurrenceID: "o" + strconv.Itoa(n), incidentID: "i1", seq: n, baseline: baseline,
 			startedAt: t0.Add(time.Duration(minutes) * time.Minute), seenAt: t0.Add(time.Duration(minutes) * time.Minute)}
 		if open {
 			s.open = &newIncident{uid: "u1", subject: Subject{Key: "web"}, signal: crash}
@@ -635,7 +635,7 @@ func TestAnIncidentAlertsAtItsFirstOrdinaryOccurrence(t *testing.T) {
 	assert.False(t, baseline)
 	assert.Equal(t, t0.Add(20*time.Minute).UnixMilli(), alertedAt)
 	assert.Equal(t, 1, count(t, st.db, `SELECT count(*) FROM os_notification_deliveries`), "one notification, at its alert")
-	assert.Equal(t, 2, count(t, st.db, `SELECT count(*) FROM incident_occurrences WHERE baseline = 1`))
+	assert.Equal(t, 2, count(t, st.db, `SELECT count(*) FROM incident_occurrences WHERE is_baseline = 1`))
 }
 
 // An incident opened ordinary alerts at its open; one whose ordinary occurrence is
@@ -644,7 +644,7 @@ func TestAnOrdinaryIncidentStaysOrdinaryPastItsTrim(t *testing.T) {
 	st := openTestStore(t)
 	id := targetOf(t, st, "t")
 	for n := 1; n <= keepOccurrences+1; n++ {
-		s := start{occurrenceID: "o" + strconv.Itoa(n), incidentID: "i1", number: n, baseline: n > 1,
+		s := start{occurrenceID: "o" + strconv.Itoa(n), incidentID: "i1", seq: n, baseline: n > 1,
 			startedAt: t0.Add(time.Duration(n) * time.Minute), seenAt: t0.Add(time.Duration(n) * time.Minute)}
 		var ends []end
 		if n == 1 {
@@ -656,7 +656,7 @@ func TestAnOrdinaryIncidentStaysOrdinaryPastItsTrim(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	assert.Zero(t, count(t, st.db, `SELECT count(*) FROM incident_occurrences WHERE baseline = 0`), "the ordinary one is trimmed")
+	assert.Zero(t, count(t, st.db, `SELECT count(*) FROM incident_occurrences WHERE is_baseline = 0`), "the ordinary one is trimmed")
 	baseline, alertedAt := incidentAlert(t, st.db, "i1")
 	assert.False(t, baseline)
 	assert.Equal(t, t0.Add(time.Minute).UnixMilli(), alertedAt)

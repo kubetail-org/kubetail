@@ -13,10 +13,11 @@
 -- limitations under the License.
 
 -- app.db is the durable, app-level SQLite database (one schema_migrations
--- sequence, owned by internal/appdb). Timestamps are unix millis.
+-- sequence, owned by internal/appdb). Timestamps are unix millis. Every name
+-- follows docs/schema-naming.md.
 --
--- Shipped in desktop/v0.0.1 and never edited: a form change is the next
--- numbered file here
+-- Edited in place until desktop/v0.1.0 ships it. From then on it is never
+-- edited: a form change is the next numbered file here
 -- (docs/adr/2026-11-08-a-shipped-schema-changes-only-by-a-new-migration.md).
 
 -- clusters: every cluster the app knows. This table owns a cluster's identity and
@@ -31,9 +32,9 @@
 -- unique index, so cloud rows are not constrained by it.
 --
 -- name is the display name the user set; NULL shows the context name instead.
--- enabled and sync_enabled default on, so a found context appears in the picker
+-- is_enabled and is_sync_enabled default on, so a found context appears in the picker
 -- without being switched on first. Whether the monitor reads the cluster is its
--- target's switch, monitor_targets.enabled.
+-- target's switch, monitor_targets.is_enabled.
 -- updated_at moves on every user edit and never on a reconcile.
 --
 -- delete_requested_at is set when the user deletes the cluster. The row stays,
@@ -53,8 +54,8 @@ CREATE TABLE clusters (
   source              TEXT    NOT NULL CHECK (source IN ('kubeconfig', 'cloud')),
   source_key          TEXT,
   name                TEXT,
-  enabled             INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
-  sync_enabled        INTEGER NOT NULL DEFAULT 1 CHECK (sync_enabled IN (0, 1)),
+  is_enabled          INTEGER NOT NULL DEFAULT 1 CHECK (is_enabled IN (0, 1)),
+  is_sync_enabled     INTEGER NOT NULL DEFAULT 1 CHECK (is_sync_enabled IN (0, 1)),
   created_at          INTEGER NOT NULL,
   updated_at          INTEGER NOT NULL,
   delete_requested_at INTEGER,
@@ -62,29 +63,29 @@ CREATE TABLE clusters (
   UNIQUE (source, source_key)
 ) STRICT, WITHOUT ROWID;
 
-CREATE UNIQUE INDEX clusters_one_default ON clusters (is_default) WHERE is_default = 1;
+CREATE UNIQUE INDEX clusters_is_default ON clusters (is_default) WHERE is_default = 1;
 
 -- chats: a thread of messages and the runs they triggered. mode is which of
 -- the app's two modes lists it, fixed at creation and checked by the column; cluster_id
 -- is the clusters row it was started under, fixed at creation too. The cascade is the
 -- backstop: the sweeper empties a marked cluster before its row goes. A chat has no
 -- dialect of its own: each run records the one it ran on. title is NULL until
--- something sets one; the service reads it as ''. sandbox_disabled is the user's switch:
--- 1 runs the chat's commands outside the sandbox, each asking first. network_enabled is
--- the other: 1 gives the chat's sandboxed commands the internet. updated_at moves when a
+-- something sets one; the service reads it as ''. is_sandbox_disabled is the user's
+-- switch: 1 runs the chat's commands outside the sandbox, each asking first.
+-- is_network_enabled is the other: 1 gives the chat's sandboxed commands the internet. updated_at moves when a
 -- message is posted or a run settles, never on a reconcile or a switch. revision
 -- orders a read of the transcript against a commit: each transaction that inserts
 -- or deletes a message row of the chat adds one to it, once.
 CREATE TABLE chats (
-  id               TEXT    PRIMARY KEY,
-  cluster_id       TEXT    NOT NULL REFERENCES clusters(id) ON DELETE CASCADE,
-  mode             TEXT    NOT NULL CHECK (mode IN ('chat', 'dashboard')),
-  title            TEXT,
-  sandbox_disabled INTEGER NOT NULL DEFAULT 0 CHECK (sandbox_disabled IN (0, 1)),
-  network_enabled  INTEGER NOT NULL DEFAULT 0 CHECK (network_enabled IN (0, 1)),
-  revision         INTEGER NOT NULL DEFAULT 0,
-  created_at       INTEGER NOT NULL,
-  updated_at       INTEGER NOT NULL
+  id                  TEXT    PRIMARY KEY,
+  cluster_id          TEXT    NOT NULL REFERENCES clusters(id) ON DELETE CASCADE,
+  mode                TEXT    NOT NULL CHECK (mode IN ('chat', 'dashboard')),
+  title               TEXT,
+  is_sandbox_disabled INTEGER NOT NULL DEFAULT 0 CHECK (is_sandbox_disabled IN (0, 1)),
+  is_network_enabled  INTEGER NOT NULL DEFAULT 0 CHECK (is_network_enabled IN (0, 1)),
+  revision            INTEGER NOT NULL DEFAULT 0,
+  created_at          INTEGER NOT NULL,
+  updated_at          INTEGER NOT NULL
 ) STRICT, WITHOUT ROWID;
 
 -- agent_runs: one execution of an agent. A chat run answers the user message named
@@ -144,18 +145,18 @@ CREATE TABLE agent_runs (
   CHECK ((trigger = 'monitor') = (cluster_id IS NOT NULL))
 ) STRICT;
 
-CREATE INDEX agent_runs_parent_idx ON agent_runs (parent_run_id);
-CREATE INDEX agent_runs_cluster_idx ON agent_runs (cluster_id);
-CREATE INDEX agent_runs_chat_idx   ON agent_runs (chat_id);
-CREATE INDEX agent_runs_queued_idx ON agent_runs (id) WHERE status = 'queued';
+CREATE INDEX agent_runs_parent_run ON agent_runs (parent_run_id);
+CREATE INDEX agent_runs_cluster    ON agent_runs (cluster_id);
+CREATE INDEX agent_runs_chat       ON agent_runs (chat_id);
+CREATE INDEX agent_runs_queued     ON agent_runs (id) WHERE status = 'queued';
 -- The chat list marks a chat with a run waiting on the user, on every read.
-CREATE INDEX agent_runs_waiting_idx ON agent_runs (chat_id) WHERE status = 'waiting_approval';
+CREATE INDEX agent_runs_waiting_approval ON agent_runs (chat_id) WHERE status = 'waiting_approval';
 
 -- messages: the transcript. A message is what a client posts; a run is what the
 -- server does about it, so a message's streaming/failed state is its run's status
 -- and there is no status column here.
 --
--- content is the content blocks exactly as they went over the wire, as JSON.
+-- content_json is the content blocks exactly as they went over the wire.
 -- seq is the transcript order: a per-chat counter the posting transaction
 -- assigns from MAX(seq). The single writer serializes it, so it needs no clock; ids
 -- are identity alone. request_key is the client's idempotency key on every message a
@@ -164,23 +165,23 @@ CREATE INDEX agent_runs_waiting_idx ON agent_runs (chat_id) WHERE status = 'wait
 -- message; NULL on a user message, whose run is found through
 -- agent_runs.trigger_message_id.
 --
--- A post inserts the user message, its queued run and the assistant row with content
--- '[]' in one transaction, so a replayed key never finds half of them.
+-- A post inserts the user message, its queued run and the assistant row with
+-- content_json '[]' in one transaction, so a replayed key never finds half of them.
 -- commit_revision is the chat's revision that transaction committed, set at insert
 -- and never written again.
 CREATE TABLE messages (
   id              TEXT    PRIMARY KEY,
-  chat_id TEXT    NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+  chat_id         TEXT    NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
   seq             INTEGER NOT NULL,
   role            TEXT    NOT NULL CHECK (role IN ('user', 'assistant')),
-  content         TEXT    NOT NULL,
+  content_json    TEXT    NOT NULL,
   request_key     TEXT    UNIQUE,
   run_id          TEXT    REFERENCES agent_runs(id),
   commit_revision INTEGER NOT NULL DEFAULT 0,
   created_at      INTEGER NOT NULL,
   UNIQUE (chat_id, seq)
 ) STRICT;
-CREATE INDEX messages_run_idx ON messages (run_id);
+CREATE INDEX messages_run ON messages (run_id);
 
 -- rewound_requests: the request_key of each question a rewind deleted, so a
 -- retry of it is told its turn is gone instead of asking it again. The keys go
@@ -189,7 +190,7 @@ CREATE TABLE rewound_requests (
   request_key TEXT PRIMARY KEY,
   chat_id     TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE
 ) STRICT, WITHOUT ROWID;
-CREATE INDEX rewound_requests_chat_idx ON rewound_requests (chat_id);
+CREATE INDEX rewound_requests_chat ON rewound_requests (chat_id);
 
 -- llm_calls: one row per request to a model provider, under the run that made it.
 -- The source of truth for token usage. The row is inserted before the provider is
@@ -205,10 +206,10 @@ CREATE INDEX rewound_requests_chat_idx ON rewound_requests (chat_id);
 -- dropped stream, 'cancelled', 'stranded'. request, response and cost_usd_micros
 -- are reserved and NULL.
 --
--- input_tokens counts UNCACHED input only; the total the model read is the three
--- input columns summed. The four token columns are NULL together when the provider
+-- input_token_count counts UNCACHED input only; the total the model read is the
+-- three input columns summed. The four token counts are NULL together when the provider
 -- reported no usage, when the reply broke off, or when the report was inconsistent
--- (cache counts past the input); a reported zero is 0. server_uses is how many
+-- (cache counts past the input); a reported zero is 0. server_uses_json is how many
 -- times the provider ran each server tool for the call, a JSON object from the
 -- tool's name to its count, holding the tools its usage reports; NULL where it
 -- reports none.
@@ -216,43 +217,43 @@ CREATE INDEX rewound_requests_chat_idx ON rewound_requests (chat_id);
 -- first_chunk_at is the first text or thinking chunk, NULL on a call that showed
 -- nothing before it ended.
 CREATE TABLE llm_calls (
-  id                 TEXT    PRIMARY KEY,
-  run_id             TEXT    NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
-  seq                INTEGER NOT NULL,
+  id                      TEXT    PRIMARY KEY,
+  run_id                  TEXT    NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
+  seq                     INTEGER NOT NULL,
 
-  provider           TEXT    NOT NULL,
-  model              TEXT    NOT NULL,
-  effort             TEXT,
-  request            TEXT,
-  response           TEXT,
-  stop_reason        TEXT,
-  error              TEXT,
+  provider                TEXT    NOT NULL,
+  model                   TEXT    NOT NULL,
+  effort                  TEXT,
+  request                 TEXT,
+  response                TEXT,
+  stop_reason             TEXT,
+  error                   TEXT,
 
-  input_tokens       INTEGER,
-  cache_read_tokens  INTEGER,
-  cache_write_tokens INTEGER,
-  output_tokens      INTEGER,
-  server_uses        TEXT,
-  cost_usd_micros    INTEGER,
+  input_token_count       INTEGER,
+  cache_read_token_count  INTEGER,
+  cache_write_token_count INTEGER,
+  output_token_count      INTEGER,
+  server_uses_json        TEXT,
+  cost_usd_micros         INTEGER,
 
-  started_at         INTEGER NOT NULL,
-  first_chunk_at     INTEGER,
-  finished_at        INTEGER
+  started_at              INTEGER NOT NULL,
+  first_chunk_at          INTEGER,
+  finished_at             INTEGER
 ) STRICT;
 
-CREATE UNIQUE INDEX llm_calls_run_idx ON llm_calls (run_id, seq);
+CREATE UNIQUE INDEX llm_calls_run_seq ON llm_calls (run_id, seq);
 
 -- tool_calls: every tool the model invoked — the audit trail of what touched the
 -- cluster. The owning run is reached through llm_call_id, the model call that
 -- asked. A call that runs is inserted 'running' immediately before it executes,
 -- and nothing runs when that write fails; it is written whole again with its
 -- result or error. A call the loop refused without running it (budget, not-run,
--- unknown-tool) is 'failed' with no started_at, written at settlement. arguments
--- is the call's input as JSON; result is what the model read, plain text, on every
--- closed row, a refusal included; error is a JSON object, the loop's refusal
+-- unknown-tool) is 'failed' with no started_at, written at settlement.
+-- arguments_json is the call's input; result is what the model read, plain text, on
+-- every closed row, a refusal included; error_json is a JSON object, the loop's refusal
 -- ({"error":"timeout"}, {"error":"cancelled"}, {"error":"stranded"}) or
--- {"error":"tool"} for a tool's own error. seq is the call's position among
--- the tool_use blocks of the reply that asked, so (llm_call_id, seq) is the order
+-- {"error":"tool"} for a tool's own error. position is the call's place among
+-- the tool_use blocks of the reply that asked, so (llm_call_id, position) is the order
 -- the model called them in, refused calls included.
 --
 -- is_mutating is what the app treated the call as when it ran, stored per call
@@ -269,13 +270,13 @@ CREATE UNIQUE INDEX llm_calls_run_idx ON llm_calls (run_id, seq);
 -- cwd is the absolute directory a gated call starts in, as its tool resolved it
 -- at the gate, written with the call's first row and never changed; '' on a call
 -- that did not reach the gate and on a tool that runs nowhere. It is stored
--- because the home it was resolved against can change between runs. sandboxed
+-- because the home it was resolved against can change between runs. is_sandboxed
 -- is whether a sandbox confined the call, written and kept the same way: whether
 -- the machine had one is not in the arguments. network is the network a sandboxed
 -- call ran with — 'chat' for the chat's switch, 'turn' for the turn's toggle,
 -- 'approved' for its own request — NULL for none and NULL until it runs: it is written
 -- on the row that marks the call running, so a call that asked and was denied keeps
--- NULL. shown_action is what the run showed, for a tool whose action cannot be
+-- NULL. shown_action_json is what the run showed, for a tool whose action cannot be
 -- read off the arguments alone (a view of logs: the mirror named the default
 -- container and the clock made a duration a moment); written with the result,
 -- NULL on every other call and on a refusal. Everything else a call does is read
@@ -283,7 +284,7 @@ CREATE UNIQUE INDEX llm_calls_run_idx ON llm_calls (run_id, seq);
 --
 -- tool_name is the tool's name in the box: a tool of ours by the name it is
 -- offered under, a vendor's by its own name, never a provider's wire word.
--- contract_name is the shape the row's arguments, shown_action and task result
+-- contract_name is the shape the row's arguments, shown action and task result
 -- are in, set at the row's first write and never after: 'bash/v1' for a tool of
 -- ours, the vendor's own identifier ('web_search_20260318') for a vendor's, NULL
 -- for a call of a tool the app does not know. A row is read only under its
@@ -292,50 +293,50 @@ CREATE UNIQUE INDEX llm_calls_run_idx ON llm_calls (run_id, seq);
 -- runs_on is who ran the call: 'sidecar' for every call above, 'model_provider'
 -- for a call the model's provider ran on its own servers (a web search). A
 -- model_provider row is written the moment the stream shows the call:
--- tool_use_id is the provider's id, arguments what it sent, and no result, since
+-- tool_use_id is the provider's id, arguments_json what it sent, and no result, since
 -- the provider's results are the model's alone. status, started_at and
 -- finished_at are the sidecar's lifecycle, so a model_provider row has none of
--- them: the app ran nothing, and the CHECKs below hold both shapes. It is never gated. seq counts it among
+-- them: the app ran nothing, and the CHECKs below hold both shapes. It is never gated. position counts it among
 -- the reply's calls: a reply's server calls all come before the tool_use blocks
 -- that end it.
 --
--- env is the user's variables a gated command outside the sandbox was shown with
--- and runs with, a JSON array of NAME=value written with cwd; '' on every other
--- call.
+-- env_json is the user's variables a gated command outside the sandbox was shown
+-- with and runs with, a JSON array of NAME=value written with cwd; NULL on every
+-- other call.
 CREATE TABLE tool_calls (
-  id             TEXT    PRIMARY KEY,
-  llm_call_id    TEXT    NOT NULL REFERENCES llm_calls(id) ON DELETE CASCADE,
-  seq            INTEGER NOT NULL,
-  runs_on        TEXT    NOT NULL DEFAULT 'sidecar' CHECK (runs_on IN ('sidecar', 'model_provider')),
+  id                TEXT    PRIMARY KEY,
+  llm_call_id       TEXT    NOT NULL REFERENCES llm_calls(id) ON DELETE CASCADE,
+  position          INTEGER NOT NULL,
+  runs_on           TEXT    NOT NULL DEFAULT 'sidecar' CHECK (runs_on IN ('sidecar', 'model_provider')),
 
-  tool_name      TEXT    NOT NULL,
-  contract_name  TEXT,
-  tool_use_id    TEXT,
-  arguments      TEXT,
-  cwd            TEXT    NOT NULL DEFAULT '',
-  sandboxed      INTEGER NOT NULL DEFAULT 0 CHECK (sandboxed IN (0, 1)),
-  network        TEXT    CHECK (network IN ('chat', 'turn', 'approved')),
-  result         TEXT,
-  error          TEXT,
-  shown_action   TEXT,
+  tool_name         TEXT    NOT NULL,
+  contract_name     TEXT,
+  tool_use_id       TEXT,
+  arguments_json    TEXT,
+  cwd               TEXT    NOT NULL DEFAULT '',
+  is_sandboxed      INTEGER NOT NULL DEFAULT 0 CHECK (is_sandboxed IN (0, 1)),
+  network           TEXT    CHECK (network IN ('chat', 'turn', 'approved')),
+  result            TEXT,
+  error_json        TEXT,
+  shown_action_json TEXT,
 
-  is_mutating    INTEGER NOT NULL DEFAULT 0 CHECK (is_mutating IN (0, 1)),
-  spawned_run_id TEXT    REFERENCES agent_runs(id) ON DELETE SET NULL,
-  status         TEXT    DEFAULT 'pending'
-                         CHECK (status IN ('pending', 'awaiting_approval', 'running',
-                                           'succeeded', 'failed', 'denied')),
+  is_mutating       INTEGER NOT NULL DEFAULT 0 CHECK (is_mutating IN (0, 1)),
+  spawned_run_id    TEXT    REFERENCES agent_runs(id) ON DELETE SET NULL,
+  status            TEXT    DEFAULT 'pending'
+                            CHECK (status IN ('pending', 'awaiting_approval', 'running',
+                                              'succeeded', 'failed', 'denied')),
 
-  created_at     INTEGER NOT NULL,
-  started_at     INTEGER,
-  finished_at    INTEGER,
-  env            TEXT    NOT NULL DEFAULT '',
+  created_at        INTEGER NOT NULL,
+  started_at        INTEGER,
+  finished_at       INTEGER,
+  env_json          TEXT,
 
   CHECK ((runs_on = 'model_provider') = (status IS NULL)),
   CHECK (runs_on = 'sidecar' OR (started_at IS NULL AND finished_at IS NULL))
 ) STRICT;
 
-CREATE UNIQUE INDEX tool_calls_llm_call_idx ON tool_calls (llm_call_id, seq);
-CREATE INDEX tool_calls_spawned_idx  ON tool_calls (spawned_run_id);
+CREATE UNIQUE INDEX tool_calls_llm_call_position ON tool_calls (llm_call_id, position);
+CREATE INDEX tool_calls_spawned_run ON tool_calls (spawned_run_id);
 
 -- approvals: the user's decisions on a tool call. A 'call' approval is the
 -- decision on a mutating call, at most one per call, written with the call's
@@ -345,7 +346,7 @@ CREATE INDEX tool_calls_spawned_idx  ON tool_calls (spawned_run_id);
 -- nobody answered. An 'action' approval is a classified action a sandboxed
 -- command's request asked for while its call ran — a change to the cluster —
 -- held until the user decided, or 'abandoned' when its wait ended first;
--- request is the tools.ActionRequest as JSON, the action and the write's body
+-- request_json is the tools.ActionRequest, the action and the write's body
 -- as sent. An action left 'pending' is one a crash stranded. An action the
 -- permissions engine decided with nobody asked is 'allowed' or 'refused', and
 -- reason names the mode or the rule that decided it. duration is how long an
@@ -355,7 +356,7 @@ CREATE TABLE approvals (
   id           TEXT    PRIMARY KEY,
   tool_call_id TEXT    NOT NULL REFERENCES tool_calls(id) ON DELETE CASCADE,
   kind         TEXT    NOT NULL DEFAULT 'call' CHECK (kind IN ('call', 'action')),
-  request      TEXT,
+  request_json TEXT,
   status       TEXT    NOT NULL DEFAULT 'pending'
                        CHECK (status IN ('pending', 'approved', 'denied', 'abandoned', 'allowed', 'refused')),
   duration     TEXT    CHECK (duration IN ('once', 'command', 'chat', 'always')),
@@ -363,14 +364,14 @@ CREATE TABLE approvals (
   created_at   INTEGER NOT NULL,
   decided_at   INTEGER,
 
-  CHECK ((kind = 'call') = (request IS NULL)),
+  CHECK ((kind = 'call') = (request_json IS NULL)),
   CHECK (status NOT IN ('abandoned', 'allowed', 'refused') OR kind = 'action'),
   CHECK (duration IS NULL OR status = 'approved')
 ) STRICT, WITHOUT ROWID;
 
-CREATE UNIQUE INDEX approvals_call_idx ON approvals (tool_call_id) WHERE kind = 'call';
-CREATE INDEX approvals_actions_idx ON approvals (tool_call_id) WHERE kind = 'action';
-CREATE INDEX approvals_pending_idx ON approvals (id) WHERE status = 'pending';
+CREATE UNIQUE INDEX approvals_call ON approvals (tool_call_id) WHERE kind = 'call';
+CREATE INDEX approvals_action  ON approvals (tool_call_id) WHERE kind = 'action';
+CREATE INDEX approvals_pending ON approvals (id) WHERE status = 'pending';
 
 -- memories: facts kept for later chats. cluster_id NULL is a memory for every
 -- cluster.
@@ -386,7 +387,7 @@ CREATE TABLE memories (
 ) STRICT;
 
 -- One name per scope.
-CREATE UNIQUE INDEX memories_name ON memories (ifnull(cluster_id, ''), name);
+CREATE UNIQUE INDEX memories_cluster_name ON memories (ifnull(cluster_id, ''), name);
 
 -- custom_instructions: the user's standing instructions to every chat, a row per
 -- scope that holds any. cluster_id NULL is every cluster's; set, it is that
@@ -399,7 +400,7 @@ CREATE TABLE custom_instructions (
 ) STRICT;
 
 -- One row per scope.
-CREATE UNIQUE INDEX custom_instructions_scope ON custom_instructions (ifnull(cluster_id, ''));
+CREATE UNIQUE INDEX custom_instructions_cluster ON custom_instructions (ifnull(cluster_id, ''));
 
 -- background_tasks: one row per command started with run_in_background, per
 -- agent an Agent call started and per watch a LogsWatch call started, written
@@ -411,7 +412,7 @@ CREATE UNIQUE INDEX custom_instructions_scope ON custom_instructions (ifnull(clu
 -- lines, or at its time with none), stopped (stopped_by: the model's TaskStop, the
 -- user's Stop or a chat's delete, the app's own stop, or an agent's approval request
 -- that went unanswered), or lost, which the next start writes on a row a crash left
--- running. result is a finished watch's one JSON object — its sample, its lines,
+-- running. result_json is a finished watch's one JSON object — its sample, its lines,
 -- why it ended and the view around its first line — and NULL on every other row. A
 -- finished row with a NULL notified_at is a waiting notice: it rides the chat's next
 -- question, and an exit, or an agent's or a watch's end under a user's send, also
@@ -422,7 +423,7 @@ CREATE UNIQUE INDEX custom_instructions_scope ON custom_instructions (ifnull(clu
 -- foreign key, since a question's notices are marked before its run is inserted.
 CREATE TABLE background_tasks (
   id              TEXT    PRIMARY KEY,
-  chat_id TEXT    NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+  chat_id         TEXT    NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
   tool_call_id    TEXT    NOT NULL UNIQUE REFERENCES tool_calls(id) ON DELETE CASCADE,
   output_path     TEXT    NOT NULL,
   status          TEXT    NOT NULL CHECK (status IN ('running', 'exited', 'completed', 'failed', 'matched', 'expired', 'stopped', 'lost')),
@@ -432,10 +433,10 @@ CREATE TABLE background_tasks (
   finished_at     INTEGER,
   notified_at     INTEGER,
   notified_run_id TEXT,
-  result          TEXT
+  result_json     TEXT
 ) STRICT, WITHOUT ROWID;
 
-CREATE INDEX background_tasks_chat_idx ON background_tasks (chat_id);
+CREATE INDEX background_tasks_chat ON background_tasks (chat_id);
 
 -- oauth_connections: one row per sign-in provider the user signs in to with
 -- OAuth, a model provider ('chatgpt') or not ('kubetail-cloud', 'google'),
@@ -456,18 +457,18 @@ CREATE INDEX background_tasks_chat_idx ON background_tasks (chat_id);
 -- subject and email and dropped with them, for display alone. NULL when the
 -- token named none.
 --
--- provider_data is what one provider alone keeps, a JSON object in its service's
+-- provider_data_json is what one provider alone keeps, a JSON object in its service's
 -- own shape (ChatGPT: {"hostID": ...}); NULL when it keeps nothing.
 CREATE TABLE oauth_connections (
-  provider      TEXT    PRIMARY KEY CHECK (provider <> ''),
-  client_id     TEXT,
-  subject       TEXT,
-  email         TEXT,
-  session_id    TEXT,
-  provider_data TEXT,
-  created_at    INTEGER NOT NULL,
-  updated_at    INTEGER NOT NULL,
-  name          TEXT
+  provider           TEXT    PRIMARY KEY CHECK (provider <> ''),
+  client_id          TEXT,
+  subject            TEXT,
+  email              TEXT,
+  session_id         TEXT,
+  provider_data_json TEXT,
+  created_at         INTEGER NOT NULL,
+  updated_at         INTEGER NOT NULL,
+  name               TEXT
 ) STRICT, WITHOUT ROWID;
 
 -- env_vars: the variables the user gives their commands, NAME=value. cluster_id
@@ -485,7 +486,7 @@ CREATE TABLE env_vars (
 ) STRICT;
 
 -- One name per scope.
-CREATE UNIQUE INDEX env_vars_name ON env_vars (ifnull(cluster_id, ''), name);
+CREATE UNIQUE INDEX env_vars_cluster_name ON env_vars (ifnull(cluster_id, ''), name);
 
 -- settings: the user's single-value settings, a row per setting and scope the
 -- user has set. A setting with no row, or with a NULL value, has its default.
@@ -499,7 +500,7 @@ CREATE TABLE settings (
   updated_at INTEGER NOT NULL
 ) STRICT;
 
-CREATE UNIQUE INDEX settings_scope_key ON settings (ifnull(cluster_id, ''), key);
+CREATE UNIQUE INDEX settings_cluster_key ON settings (ifnull(cluster_id, ''), key);
 
 -- permission_rules: the user's rules over the actions sandboxed commands
 -- send, each a permissions.Rule. chat_id NULL is an always rule; set, the
@@ -522,7 +523,7 @@ CREATE TABLE permission_rules (
 ) STRICT;
 
 -- A chat's rules, or the always ones, in the order they are read.
-CREATE INDEX permission_rules_chat_idx ON permission_rules (chat_id, created_at, id);
+CREATE INDEX permission_rules_chat ON permission_rules (chat_id, created_at, id);
 
 -- permission_modes: an account's mode, by target. account is the account a
 -- scope's first segment names, or '*' for the target's default. A cloud
@@ -557,10 +558,10 @@ CREATE TABLE folder_grants (
 ) STRICT;
 
 -- One grant per folder, always or in a chat.
-CREATE UNIQUE INDEX folder_grants_folder ON folder_grants (ifnull(chat_id, ''), folder);
+CREATE UNIQUE INDEX folder_grants_chat_folder ON folder_grants (ifnull(chat_id, ''), folder);
 
 -- A chat's grants, or the always ones, in the order they are read.
-CREATE INDEX folder_grants_chat_idx ON folder_grants (chat_id, created_at, id);
+CREATE INDEX folder_grants_chat ON folder_grants (chat_id, created_at, id);
 
 -- executables: the programs the user asked the probe to check, in the order
 -- added. A row is read ORDER BY created_at, rowid, since two can be added in
@@ -585,35 +586,35 @@ CREATE TABLE shell_path (
 -- kubernetes, the cluster's id. current_uid is what the target reached at its last
 -- reading: for kubernetes, the server's UID.
 --
--- enabled defaults on and gates detection alone: reading a target finds failures
+-- is_enabled defaults on and gates detection alone: reading a target finds failures
 -- and spends no model call. generation counts the switch's flips, the fold's guard
--- against a reading from before one. unknown_signals holds each signal the last
+-- against a reading from before one. unknown_signals_json holds each signal the last
 -- reading could not judge, with its code; last_read_at is NULL until the first
--- reading. label is the integration's, rewritten when it changes. baselines holds,
+-- reading. label is the integration's, rewritten when it changes. baselines_json holds,
 -- by signal name, the time in ms its baseline window opened: its first judged
 -- reading since the target was switched on or reached a new UID.
 CREATE TABLE monitor_targets (
-  id              TEXT    PRIMARY KEY,
-  integration     TEXT    NOT NULL,
-  key             TEXT    NOT NULL,
-  label           TEXT    NOT NULL,
-  enabled         INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
-  generation      INTEGER NOT NULL DEFAULT 0,
-  current_uid     TEXT,
-  unknown_signals TEXT    NOT NULL DEFAULT '{}' CHECK (json_valid(unknown_signals) AND json_type(unknown_signals) = 'object'),
-  baselines       TEXT    NOT NULL DEFAULT '{}' CHECK (json_valid(baselines)),
-  last_read_at    INTEGER,
-  created_at      INTEGER NOT NULL,
-  updated_at      INTEGER NOT NULL,
+  id                   TEXT    PRIMARY KEY,
+  integration          TEXT    NOT NULL,
+  key                  TEXT    NOT NULL,
+  label                TEXT    NOT NULL,
+  is_enabled           INTEGER NOT NULL DEFAULT 1 CHECK (is_enabled IN (0, 1)),
+  generation           INTEGER NOT NULL DEFAULT 0,
+  current_uid          TEXT,
+  unknown_signals_json TEXT    NOT NULL DEFAULT '{}' CHECK (json_valid(unknown_signals_json) AND json_type(unknown_signals_json) = 'object'),
+  baselines_json       TEXT    NOT NULL DEFAULT '{}' CHECK (json_valid(baselines_json)),
+  last_read_at         INTEGER,
+  created_at           INTEGER NOT NULL,
+  updated_at           INTEGER NOT NULL,
   UNIQUE (integration, key)
 ) STRICT;
 
 -- incidents: a target under one UID, a subject and a signal, and the occurrences
 -- it has held. subject_key is the integration's, compared to match an incident
--- and never parsed; subject_attributes is a JSON object of strings only the
+-- and never parsed; subject_attributes_json is a JSON object of strings only the
 -- integration reads. signal_label and severity are copied when the incident
 -- opens. last_seen_at is the last time a reading saw its signal; occurrence_count
--- counts every occurrence the incident has had, trimmed ones included. baseline
+-- counts every occurrence the incident has had, trimmed ones included. is_baseline
 -- is 1 until the incident's first occurrence that is not baseline, and never
 -- set again; alerted_at is when that occurrence raised its alert, by the wall
 -- clock, set once: the alert's notification is inserted as it is set.
@@ -627,56 +628,57 @@ CREATE TABLE monitor_targets (
 -- the monitor's fixed codes, on a failed one. triage_trigger is who asked for it:
 -- the user's press, manual, or the triage setting, automatic.
 CREATE TABLE incidents (
-  id                 TEXT    PRIMARY KEY,
-  target_id          TEXT    NOT NULL REFERENCES monitor_targets(id) ON DELETE CASCADE,
-  target_uid         TEXT    NOT NULL,
-  subject_key        TEXT    NOT NULL,
-  subject_label      TEXT    NOT NULL,
-  subject_attributes TEXT    NOT NULL DEFAULT '{}' CHECK (json_valid(subject_attributes)),
-  signal             TEXT    NOT NULL,
-  signal_label       TEXT    NOT NULL,
-  severity           TEXT    NOT NULL CHECK (severity IN ('critical', 'warning', 'info')),
-  first_seen_at      INTEGER NOT NULL,
-  last_seen_at       INTEGER NOT NULL,
-  occurrence_count   INTEGER NOT NULL CHECK (occurrence_count >= 1),
-  baseline           INTEGER NOT NULL DEFAULT 0 CHECK (baseline IN (0, 1)),
-  alerted_at         INTEGER,
-  triage_state       TEXT    NOT NULL DEFAULT 'none' CHECK (triage_state IN ('none', 'queued', 'done', 'failed')),
-  triage_request_id  TEXT,
-  triage_run_id      TEXT    REFERENCES agent_runs(id) ON DELETE SET NULL,
-  triage_verdict     TEXT    CHECK (triage_verdict IN ('attention', 'dismiss')),
-  triage_error       TEXT,
-  triage_trigger     TEXT    CHECK (triage_trigger IN ('manual', 'automatic')),
+  id                      TEXT    PRIMARY KEY,
+  target_id               TEXT    NOT NULL REFERENCES monitor_targets(id) ON DELETE CASCADE,
+  target_uid              TEXT    NOT NULL,
+  subject_key             TEXT    NOT NULL,
+  subject_label           TEXT    NOT NULL,
+  subject_attributes_json TEXT    NOT NULL DEFAULT '{}' CHECK (json_valid(subject_attributes_json)),
+  signal                  TEXT    NOT NULL,
+  signal_label            TEXT    NOT NULL,
+  severity                TEXT    NOT NULL CHECK (severity IN ('critical', 'warning', 'info')),
+  first_seen_at           INTEGER NOT NULL,
+  last_seen_at            INTEGER NOT NULL,
+  occurrence_count        INTEGER NOT NULL CHECK (occurrence_count >= 1),
+  is_baseline             INTEGER NOT NULL DEFAULT 0 CHECK (is_baseline IN (0, 1)),
+  alerted_at              INTEGER,
+  triage_state            TEXT    NOT NULL DEFAULT 'none' CHECK (triage_state IN ('none', 'queued', 'done', 'failed')),
+  triage_request_id       TEXT,
+  triage_run_id           TEXT    REFERENCES agent_runs(id) ON DELETE SET NULL,
+  triage_verdict          TEXT    CHECK (triage_verdict IN ('attention', 'dismiss')),
+  triage_error            TEXT,
+  triage_trigger          TEXT    CHECK (triage_trigger IN ('manual', 'automatic')),
   CHECK ((triage_state = 'none') = (triage_trigger IS NULL)),
   CHECK ((triage_state = 'queued') = (triage_request_id IS NOT NULL)),
   CHECK ((triage_state = 'done') = (triage_verdict IS NOT NULL)),
   CHECK ((triage_state = 'failed') = (triage_error IS NOT NULL))
 ) STRICT;
 
-CREATE INDEX incidents_subject ON incidents (target_id, target_uid, signal, subject_key);
-CREATE INDEX incidents_last_seen ON incidents (last_seen_at);
+CREATE INDEX incidents_target_signal_subject ON incidents (target_id, target_uid, signal, subject_key);
+CREATE INDEX incidents_last_seen_at ON incidents (last_seen_at);
 -- A run's delete sets its triage's link to NULL through this index.
 CREATE INDEX incidents_triage_run ON incidents (triage_run_id) WHERE triage_run_id IS NOT NULL;
 
--- incident_occurrences: one stretch an incident's signal held. number is its
--- order, never reused; started_at is the wall clock's and orders nothing. An
--- occurrence is open while ended_at is NULL; detail is what the reading that
--- started it saw, a JSON object of strings. baseline marks one whose pair was
+-- incident_occurrences: one stretch an incident's signal held. seq is its order,
+-- from 1 and never reused, so the newest is the one whose seq is the incident's
+-- occurrence_count; started_at is the wall clock's and orders nothing. An
+-- occurrence is open while ended_at is NULL; detail_json is what the reading that
+-- started it saw, a JSON object of strings. is_baseline marks one whose pair was
 -- first seen in its signal's baseline window: it raises no alert.
 CREATE TABLE incident_occurrences (
   id          TEXT    PRIMARY KEY,
   incident_id TEXT    NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
-  number      INTEGER NOT NULL CHECK (number >= 1),
+  seq         INTEGER NOT NULL CHECK (seq >= 1),
   started_at  INTEGER NOT NULL,
   ended_at    INTEGER CHECK (ended_at >= started_at),
   end_reason  TEXT    CHECK (end_reason IN ('resolved', 'stopped', 'stale')),
-  detail      TEXT    NOT NULL DEFAULT '{}' CHECK (json_valid(detail)),
-  baseline    INTEGER NOT NULL DEFAULT 0 CHECK (baseline IN (0, 1)),
-  UNIQUE (incident_id, number),
+  detail_json TEXT    NOT NULL DEFAULT '{}' CHECK (json_valid(detail_json)),
+  is_baseline INTEGER NOT NULL DEFAULT 0 CHECK (is_baseline IN (0, 1)),
+  UNIQUE (incident_id, seq),
   CHECK ((ended_at IS NULL) = (end_reason IS NULL))
 ) STRICT, WITHOUT ROWID;
 
-CREATE UNIQUE INDEX incident_occurrences_one_open ON incident_occurrences (incident_id) WHERE ended_at IS NULL;
+CREATE UNIQUE INDEX incident_occurrences_open ON incident_occurrences (incident_id) WHERE ended_at IS NULL;
 
 -- monitor_triage_starts: a row per automatic triage whose run was inserted, on
 -- the monitor's clock, which caps a target's automatic triages an hour. Rows
@@ -693,33 +695,33 @@ CREATE INDEX monitor_triage_starts_target ON monitor_triage_starts (target_id, s
 -- event_key is the producer's stable key for the event, so an event inserts
 -- once. services/notifications checks the category, the event type and a
 -- destination's type, so a new producer needs no migration. title and body are
--- text for the inbox; labels is a JSON object of bounded strings, what the
--- host's OS text is built from. source_type and source_id name the object behind it, and destination is
+-- text for the inbox; labels_json is a JSON object of bounded strings, what the
+-- host's OS text is built from. source_type and source_id name the object behind it, and destination_json is
 -- where a press goes, NULL for the details alone. occurred_at is when the event
 -- happened and created_at when the row was stored, in ms. read_at is NULL until
 -- the user reads it, then set once and never cleared: the one column a row
 -- changes.
 CREATE TABLE notifications (
-  id          TEXT    PRIMARY KEY,
-  category    TEXT    NOT NULL,
-  event_type  TEXT    NOT NULL,
-  event_key   TEXT    NOT NULL,
-  severity    TEXT    NOT NULL CHECK (severity IN ('critical', 'warning', 'info')),
-  title       TEXT    NOT NULL,
-  body        TEXT    NOT NULL,
-  source_type TEXT,
-  source_id   TEXT,
-  labels      TEXT    NOT NULL DEFAULT '{}' CHECK (json_valid(labels) AND json_type(labels) = 'object'),
-  destination TEXT    CHECK (json_valid(destination)),
-  occurred_at INTEGER NOT NULL,
-  created_at  INTEGER NOT NULL,
-  read_at     INTEGER,
+  id               TEXT    PRIMARY KEY,
+  category         TEXT    NOT NULL,
+  event_type       TEXT    NOT NULL,
+  event_key        TEXT    NOT NULL,
+  severity         TEXT    NOT NULL CHECK (severity IN ('critical', 'warning', 'info')),
+  title            TEXT    NOT NULL,
+  body             TEXT    NOT NULL,
+  source_type      TEXT,
+  source_id        TEXT,
+  labels_json      TEXT    NOT NULL DEFAULT '{}' CHECK (json_valid(labels_json) AND json_type(labels_json) = 'object'),
+  destination_json TEXT    CHECK (json_valid(destination_json)),
+  occurred_at      INTEGER NOT NULL,
+  created_at       INTEGER NOT NULL,
+  read_at          INTEGER,
   CHECK ((source_type IS NULL) = (source_id IS NULL))
 ) STRICT;
 
 CREATE UNIQUE INDEX notifications_event_key ON notifications (event_key);
 -- The inbox's order, and the cap's.
-CREATE INDEX notifications_created ON notifications (created_at, id);
+CREATE INDEX notifications_created_at ON notifications (created_at, id);
 CREATE INDEX notifications_unread ON notifications (created_at, id) WHERE read_at IS NULL;
 CREATE INDEX notifications_source ON notifications (source_type, source_id);
 

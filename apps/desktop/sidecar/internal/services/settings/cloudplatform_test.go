@@ -86,7 +86,7 @@ func TestTheSwitchesReadTheirRowsAlone(t *testing.T) {
 	db := appdbtest.Open(t)
 	exec(t, db, `INSERT INTO settings (key, value, created_at, updated_at) VALUES ('sandbox.path', '~/bin:$PATH', 0, 0)`)
 	plan := queryPlan(t, db, statements[stmtSelectCloudPlatformSwitches].Text, cloudPlatformSwitchKeys()...)
-	assert.Contains(t, plan, "USING INDEX settings_scope_key")
+	assert.Contains(t, plan, "USING INDEX settings_cluster_key")
 
 	rows, err := db.Read.Query(statements[stmtSelectCloudPlatformSwitches].Text, cloudPlatformSwitchKeys()...)
 	require.NoError(t, err)

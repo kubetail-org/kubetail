@@ -319,7 +319,8 @@ each kind of change. The sidecar's side:
   a changed, added or missing file. A migration past `0001` ships with a test that builds the
   previous schema from the frozen files, seeds it, migrates and reads the seed back. **Rebuilding a
   `kubestore` table a trigger names** fails at `ALTER TABLE … RENAME`: drop the triggers first and
-  recreate them after.
+  recreate them after. **Every name in a schema follows
+  [`docs/schema-naming.md`](../docs/schema-naming.md).**
 - **A JSON column** rides `app.db`'s version, so its change is an `app.db` migration.
 - **A path under `<data>` or `<cache>`** is never renamed, moved or removed; a new path is its
   owner's to create.

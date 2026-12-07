@@ -186,17 +186,17 @@ const (
 
 // notificationColumns is what scanNotification reads, in its order.
 const notificationColumns = `id, category, event_type, event_key, severity, title, body,
-  coalesce(source_type, ''), coalesce(source_id, ''), labels, destination, occurred_at, created_at, read_at`
+  coalesce(source_type, ''), coalesce(source_id, ''), labels_json, destination_json, occurred_at, created_at, read_at`
 
 // osNotificationColumns is what osNotifications scans, in its order, of a
 // delivery d joined to its notification n.
-const osNotificationColumns = `d.seq, n.id, n.category, n.event_type, n.severity, n.labels, n.read_at IS NOT NULL, n.created_at`
+const osNotificationColumns = `d.seq, n.id, n.category, n.event_type, n.severity, n.labels_json, n.read_at IS NOT NULL, n.created_at`
 
 var statements = []sqlstmt.Statement{
 	stmtSelectSettings: sqlstmt.OnBoth(settings.SelectNotificationSettings),
 	stmtUpsertSetting:  sqlstmt.OnWriter(settings.UpsertNotificationSetting),
 	stmtInsert: sqlstmt.OnWriter(`INSERT INTO notifications (id, category, event_type, event_key, severity, title, body,
-	  source_type, source_id, labels, destination, occurred_at, created_at)
+	  source_type, source_id, labels_json, destination_json, occurred_at, created_at)
 	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT (event_key) DO NOTHING`),
 	stmtInsertDelivery: sqlstmt.OnWriter(`INSERT INTO os_notification_deliveries (notification_id) VALUES (?)`),
@@ -485,7 +485,7 @@ func scanNotification(row scanner) (Notification, error) {
 		&n.SourceType, &n.SourceID, &labels, &destination, &occurredAt, &createdAt, &readAt); err != nil {
 		return Notification{}, err
 	}
-	// The CHECKs hold labels to an object and destination to JSON, so each
+	// The CHECKs hold labels_json to an object and destination_json to JSON, so each
 	// decodes.
 	_ = json.Unmarshal([]byte(labels), &n.Labels)
 	if destination.Valid {

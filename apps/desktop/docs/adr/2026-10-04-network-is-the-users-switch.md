@@ -23,7 +23,7 @@ certificate's issuer URL, and with revocation asked for its OCSP URL, from outsi
 ## Decision
 
 **A sandboxed command has no network unless the user turned it on**, in one of three scopes, any
-of which turns it on: the chat's switch (`chats.network_enabled`, behind a confirm), a toggle for
+of which turns it on: the chat's switch (`chats.is_network_enabled`, behind a confirm), a toggle for
 one message (`chatSend`'s `networkThisTurn`, which reaches that turn's subagents), and a request for
 one command (Bash's `network` argument, which asks). A session's `Network` reads the chat's switch
 at each command; the gate decides `tools.Approval.Network`, and the run takes it

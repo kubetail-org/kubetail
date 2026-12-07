@@ -105,7 +105,7 @@ func (s *Store) write(ctx context.Context, fills []Fill, stamp, hold bool) (Writ
 			if !stamp || len(w.Chunks) == 0 {
 				return nil
 			}
-			_, err = st.Exec(ctx, stmtStampChunks, s.m.now().UnixMilli(), idList(w.Chunks), 0)
+			_, err = st.Exec(ctx, stmtStampChunks, s.m.now().UnixNano(), idList(w.Chunks), 0)
 			return err
 		})
 		if err != nil {
@@ -278,7 +278,7 @@ func chunkEndingAt(ctx context.Context, st stmts, stream int64, pattern, backend
 
 // putChunk writes c and answers its row as it now stands: a new row, or the row of
 // its pattern that already starts at its first line, which the write merges into. It
-// never touches read_at_ms: a stamp is a page's, and Write sets it apart.
+// never touches read_at: a stamp is a page's, and Write sets it apart.
 func putChunk(ctx context.Context, st stmts, stream int64, c Chunk) (Chunk, error) {
 	var prevNS, prevOrd any
 	if c.Prev != nil {

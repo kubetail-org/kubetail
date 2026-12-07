@@ -628,7 +628,7 @@ type ComplexityRoot struct {
 		EndedAt    func(childComplexity int) int
 		ID         func(childComplexity int) int
 		IncidentID func(childComplexity int) int
-		Number     func(childComplexity int) int
+		Seq        func(childComplexity int) int
 		StartedAt  func(childComplexity int) int
 	}
 
@@ -3717,12 +3717,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.IncidentOccurrence.IncidentID(childComplexity), true
-	case "IncidentOccurrence.number":
-		if e.ComplexityRoot.IncidentOccurrence.Number == nil {
+	case "IncidentOccurrence.seq":
+		if e.ComplexityRoot.IncidentOccurrence.Seq == nil {
 			break
 		}
 
-		return e.ComplexityRoot.IncidentOccurrence.Number(childComplexity), true
+		return e.ComplexityRoot.IncidentOccurrence.Seq(childComplexity), true
 	case "IncidentOccurrence.startedAt":
 		if e.ComplexityRoot.IncidentOccurrence.StartedAt == nil {
 			break
@@ -8083,8 +8083,8 @@ func (ec *executionContext) childFields_IncidentOccurrence(ctx context.Context, 
 		return ec.fieldContext_IncidentOccurrence_id(ctx, field)
 	case "incidentID":
 		return ec.fieldContext_IncidentOccurrence_incidentID(ctx, field)
-	case "number":
-		return ec.fieldContext_IncidentOccurrence_number(ctx, field)
+	case "seq":
+		return ec.fieldContext_IncidentOccurrence_seq(ctx, field)
 	case "startedAt":
 		return ec.fieldContext_IncidentOccurrence_startedAt(ctx, field)
 	case "endedAt":
@@ -19488,16 +19488,16 @@ func (ec *executionContext) fieldContext_IncidentOccurrence_incidentID(_ context
 	return graphql.NewScalarFieldContext("IncidentOccurrence", field, false, false, "IncidentID")
 }
 
-func (ec *executionContext) _IncidentOccurrence_number(ctx context.Context, field graphql.CollectedField, obj *monitor.IncidentOccurrence) (ret graphql.Marshaler) {
+func (ec *executionContext) _IncidentOccurrence_seq(ctx context.Context, field graphql.CollectedField, obj *monitor.IncidentOccurrence) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_IncidentOccurrence_number(ctx, field)
+			return ec.fieldContext_IncidentOccurrence_seq(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.Number, nil
+			return obj.Seq, nil
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
@@ -19507,7 +19507,7 @@ func (ec *executionContext) _IncidentOccurrence_number(ctx context.Context, fiel
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_IncidentOccurrence_number(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_IncidentOccurrence_seq(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("IncidentOccurrence", field, false, false, "Int")
 }
 
@@ -38106,8 +38106,8 @@ func (ec *executionContext) _IncidentOccurrence(ctx context.Context, sel ast.Sel
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
-		case "number":
-			out.Values[i] = ec._IncidentOccurrence_number(ctx, field, obj)
+		case "seq":
+			out.Values[i] = ec._IncidentOccurrence_seq(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}

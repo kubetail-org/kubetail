@@ -184,8 +184,8 @@ func seedCallRows(t *testing.T, db *appdb.DB, run RunID, chatID ChatID) {
 		args []any
 	}{
 		{`INSERT INTO llm_calls (id, run_id, seq, provider, model, started_at) VALUES (?, ?, 0, 'fake', 'fake', 0)`, []any{call, string(run)}},
-		{`INSERT INTO tool_calls (id, llm_call_id, seq, tool_name, contract_name, status, created_at) VALUES (?, ?, 0, 'echo', 'echo/v1', 'succeeded', 0)`, []any{toolCall, call}},
-		{`INSERT INTO approvals (id, tool_call_id, kind, request, status, reason, created_at, decided_at) VALUES (?, ?, 'action', '{}', 'allowed', 'auto', 0, 0)`, []any{appdb.NewID(), toolCall}},
+		{`INSERT INTO tool_calls (id, llm_call_id, position, tool_name, contract_name, status, created_at) VALUES (?, ?, 0, 'echo', 'echo/v1', 'succeeded', 0)`, []any{toolCall, call}},
+		{`INSERT INTO approvals (id, tool_call_id, kind, request_json, status, reason, created_at, decided_at) VALUES (?, ?, 'action', '{}', 'allowed', 'auto', 0, 0)`, []any{appdb.NewID(), toolCall}},
 		{`INSERT INTO background_tasks (id, chat_id, tool_call_id, output_path, status, started_at, finished_at) VALUES (?, ?, ?, '/r/t.output', 'exited', 0, 0)`, []any{appdb.NewID(), string(chatID), toolCall}},
 	} {
 		_, err := db.Write.Exec(q.text, q.args...)
@@ -458,7 +458,7 @@ func TestDeletingAChatRemovesItsCalls(t *testing.T) {
 	turn := seedTurn(t, db, c.ID, now)
 	_, err := db.Write.Exec(`INSERT INTO llm_calls (id, run_id, seq, provider, model, started_at) VALUES ('l', ?, 0, 'fake', 'fake', 0)`, string(turn.Run))
 	require.NoError(t, err)
-	_, err = db.Write.Exec(`INSERT INTO tool_calls (id, llm_call_id, seq, tool_name, created_at) VALUES ('t', 'l', 0, 'list_objects', 0)`)
+	_, err = db.Write.Exec(`INSERT INTO tool_calls (id, llm_call_id, position, tool_name, created_at) VALUES ('t', 'l', 0, 'list_objects', 0)`)
 	require.NoError(t, err)
 
 	require.NoError(t, s.InTx(t.Context(), func(st stmts) error { _, err := deleteChat(t.Context(), st, c.ID); return err }))
@@ -768,7 +768,7 @@ func TestToolCallsMatchTheStoredRead(t *testing.T) {
 	describedArgs, _ := json.Marshal(map[string]string{"command": odd, "description": oddDescription})
 	row := func(seq int, status, result, errText string, start sql.NullInt64) toolCallEntry {
 		return toolCallEntry{
-			ID: newToolCallID(), LLMCallID: call.ID, Seq: seq, Name: bash.Name, Contract: string(bash.ContractName), ToolUseID: "toolu_" + string(rune('a'+seq)),
+			ID: newToolCallID(), LLMCallID: call.ID, Position: seq, Name: bash.Name, Contract: string(bash.ContractName), ToolUseID: "toolu_" + string(rune('a'+seq)),
 			Arguments: args, Result: result, Error: errText, Status: status, CreatedAt: now,
 			StartedAt: start, FinishedAt: finished,
 		}
@@ -892,7 +892,7 @@ func TestTheToolCallRowShapeIsChecked(t *testing.T) {
 	}
 	for name, breakRow := range broken {
 		row := providerSearchRow(callID)
-		row.Seq = 1
+		row.Position = 1
 		breakRow(&row)
 
 		assert.Error(t, upsertToolCall(t.Context(), st, row), name)
@@ -908,7 +908,7 @@ func TestTheStrandedSweepLeavesProviderRows(t *testing.T) {
 	st := prepareOn(t, db).Stmts()
 	callID := seedLLMCall(t, db, st)
 	running := toolCallEntry{
-		ID: newToolCallID(), LLMCallID: callID, Seq: 1, Name: "echo", Status: toolRunning,
+		ID: newToolCallID(), LLMCallID: callID, Position: 1, Name: "echo", Status: toolRunning,
 		StartedAt: nullMillis(time.UnixMilli(2_000).UTC()), CreatedAt: time.UnixMilli(2_000).UTC(),
 	}
 	require.NoError(t, upsertToolCall(t.Context(), st, providerSearchRow(callID)))
@@ -916,7 +916,7 @@ func TestTheStrandedSweepLeavesProviderRows(t *testing.T) {
 
 	require.NoError(t, closeStrandedToolCalls(t.Context(), st, time.UnixMilli(3_000).UTC()))
 
-	rows, err := db.Read.Query(`SELECT status FROM tool_calls ORDER BY seq`)
+	rows, err := db.Read.Query(`SELECT status FROM tool_calls ORDER BY position`)
 	require.NoError(t, err)
 	defer rows.Close()
 	var statuses []sql.NullString
@@ -940,7 +940,7 @@ func TestATaskRowTakesAnAgentsEnds(t *testing.T) {
 	turn := seedTurn(t, db, c.ID, now)
 	for _, q := range []string{
 		`INSERT INTO llm_calls (id, run_id, seq, provider, model, started_at) VALUES ('l', '` + string(turn.Run) + `', 0, 'fake', 'fake', 0)`,
-		`INSERT INTO tool_calls (id, llm_call_id, seq, tool_name, contract_name, tool_use_id, arguments, status, created_at)
+		`INSERT INTO tool_calls (id, llm_call_id, position, tool_name, contract_name, tool_use_id, arguments_json, status, created_at)
 		 VALUES ('t', 'l', 0, 'Agent', 'agent/v1', 'call-1', '{}', 'running', 0)`,
 	} {
 		_, err := db.Write.Exec(q)
@@ -970,7 +970,7 @@ func TestATaskRowTakesAWatchsEndWithItsResult(t *testing.T) {
 	turn := seedTurn(t, db, c.ID, now)
 	for _, q := range []string{
 		`INSERT INTO llm_calls (id, run_id, seq, provider, model, started_at) VALUES ('l', '` + string(turn.Run) + `', 0, 'fake', 'fake', 0)`,
-		`INSERT INTO tool_calls (id, llm_call_id, seq, tool_name, contract_name, tool_use_id, arguments, status, created_at)
+		`INSERT INTO tool_calls (id, llm_call_id, position, tool_name, contract_name, tool_use_id, arguments_json, status, created_at)
 		 VALUES ('t', 'l', 0, 'LogsWatch', 'logswatch/v1', 'call-1', '{}', 'running', 0)`,
 	} {
 		_, err := db.Write.Exec(q)
@@ -980,13 +980,13 @@ func TestATaskRowTakesAWatchsEndWithItsResult(t *testing.T) {
 	require.NoError(t, insertTask(t.Context(), st, "task", c.ID, "t", "/r/task.output", now))
 	require.NoError(t, finishTask(t.Context(), st, "task", taskEnd{Status: taskMatched, At: now, Result: result}))
 	var stored sql.NullString
-	require.NoError(t, db.Write.QueryRow(`SELECT result FROM background_tasks WHERE id = 'task'`).Scan(&stored))
+	require.NoError(t, db.Write.QueryRow(`SELECT result_json FROM background_tasks WHERE id = 'task'`).Scan(&stored))
 	assert.Equal(t, result, stored)
 
 	require.NoError(t, deleteTask(t.Context(), st, "task"))
 	require.NoError(t, insertTask(t.Context(), st, "task", c.ID, "t", "/r/task.output", now))
 	require.NoError(t, finishTask(t.Context(), st, "task", taskEnd{Status: taskExited, At: now}))
-	require.NoError(t, db.Write.QueryRow(`SELECT result FROM background_tasks WHERE id = 'task'`).Scan(&stored))
+	require.NoError(t, db.Write.QueryRow(`SELECT result_json FROM background_tasks WHERE id = 'task'`).Scan(&stored))
 	assert.False(t, stored.Valid, "a command has none")
 }
 
@@ -1032,7 +1032,7 @@ func TestTheActionCarriesTheRowsFlag(t *testing.T) {
 	settleSeededRun(t, db, turn.Run, RunSucceeded, now)
 	for _, q := range []string{
 		`INSERT INTO llm_calls (id, run_id, seq, provider, model, started_at, finished_at) VALUES ('l', '` + string(turn.Run) + `', 0, 'fake', 'fake', 0, 0)`,
-		`INSERT INTO tool_calls (id, llm_call_id, seq, tool_name, contract_name, tool_use_id, arguments, cwd, sandboxed, status, created_at, started_at, finished_at)
+		`INSERT INTO tool_calls (id, llm_call_id, position, tool_name, contract_name, tool_use_id, arguments_json, cwd, is_sandboxed, status, created_at, started_at, finished_at)
 		 VALUES ('t', 'l', 0, 'Bash', 'bash/v1', 'call-1', '{"command":"make serve","run_in_background":true}', '/work', 1, 'succeeded', 0, 0, 0)`,
 		`INSERT INTO background_tasks (id, chat_id, tool_call_id, output_path, status, exit_code, started_at, finished_at)
 		 VALUES ('task-1', '` + string(c.ID) + `', 't', '/r/task-1.output', 'exited', 0, 0, 1)`,
@@ -1172,7 +1172,7 @@ func TestTheApprovalChecksHold(t *testing.T) {
 	row := sidecarRow(seedLLMCall(t, db, st))
 	require.NoError(t, upsertToolCall(t.Context(), st, row))
 	insert := func(kind string, request any, status string, duration any) error {
-		_, err := db.Write.Exec(`INSERT INTO approvals (id, tool_call_id, kind, request, status, duration, created_at) VALUES (?, ?, ?, ?, ?, ?, 1)`,
+		_, err := db.Write.Exec(`INSERT INTO approvals (id, tool_call_id, kind, request_json, status, duration, created_at) VALUES (?, ?, ?, ?, ?, ?, 1)`,
 			string(newApprovalID()), string(row.ID), kind, request, status, duration)
 		return err
 	}
@@ -1193,13 +1193,13 @@ func TestTheApprovalChecksHold(t *testing.T) {
 // viewBox reads LogsView's calls, as the service's box does.
 var viewBox = tools.NewBox(nil, &logsview.Tool{})
 
-// seedShownView is a settled LogsView call in a new chat whose shown_action is
+// seedShownView is a settled LogsView call in a new chat whose shown_action_json is
 // stored, returning the chat and the call.
 func seedShownView(t *testing.T, db *appdb.DB, stored string) (ChatID, ToolCallID) {
 	t.Helper()
 	c := seedChat(t, db, aChat("1", time.Now()))
 	id := seedViewCall(t, db, c.ID, "call-1", nil)
-	_, err := db.Write.Exec(`UPDATE tool_calls SET shown_action = ? WHERE id = ?`, stored, string(id))
+	_, err := db.Write.Exec(`UPDATE tool_calls SET shown_action_json = ? WHERE id = ?`, stored, string(id))
 	require.NoError(t, err)
 	return c.ID, id
 }
@@ -1251,7 +1251,7 @@ func seedWatch(t *testing.T, db *appdb.DB, contract, stored string) (ChatID, Too
 	seedWatchTask(t, db, c.ID, id, taskMatched, nil)
 	_, err := db.Write.Exec(`UPDATE tool_calls SET contract_name = ? WHERE id = ?`, contract, string(id))
 	require.NoError(t, err)
-	_, err = db.Write.Exec(`UPDATE background_tasks SET result = ? WHERE tool_call_id = ?`, stored, string(id))
+	_, err = db.Write.Exec(`UPDATE background_tasks SET result_json = ? WHERE tool_call_id = ?`, stored, string(id))
 	require.NoError(t, err)
 	return c.ID, id
 }
@@ -1337,7 +1337,7 @@ func readStoredWrite(t *testing.T, status ApprovalStatus, stored string) Sandbox
 	if status != ApprovalPending {
 		decided = int64(4_000)
 	}
-	_, err := db.Write.Exec(`INSERT INTO approvals (id, tool_call_id, kind, request, status, created_at, decided_at)
+	_, err := db.Write.Exec(`INSERT INTO approvals (id, tool_call_id, kind, request_json, status, created_at, decided_at)
 		VALUES (?, ?, 'action', ?, ?, 3000, ?)`, string(newApprovalID()), string(row.ID), stored, string(status), decided)
 	require.NoError(t, err)
 

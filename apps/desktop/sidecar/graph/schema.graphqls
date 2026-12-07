@@ -2787,7 +2787,7 @@ type IncidentOccurrence {
   id: IncidentOccurrenceID!
   incidentID: IncidentID!
   "Its order within the incident: newest is highest. Never reused."
-  number: Int!
+  seq: Int!
   startedAt: Time!
   "When it ended, at its last sighting. Null while open."
   endedAt: Time
@@ -3247,7 +3247,7 @@ type Subscription {
   "A collection watch of every target's incidents, keyed by `incident.id`, joined onto targets by `targetID`. A new or ended occurrence arrives as a `Modified` of its incident; a signal that holds sends nothing."
   incidentCollectionWatch: IncidentCollectionWatchFrame!
 
-  "An event feed of one incident's occurrences: the newest 100, highest `number` first, then one `Bookmark`, then each occurrence that starts or ends, upserted by `id`. Bookmark-only for an id naming no incident. Its incident's delete sends nothing here: `incidentCollectionWatch` delivers the `Deleted`."
+  "An event feed of one incident's occurrences: the newest 100, highest `seq` first, then one `Bookmark`, then each occurrence that starts or ends, upserted by `id`. Bookmark-only for an id naming no incident. Its incident's delete sends nothing here: `incidentCollectionWatch` delivers the `Deleted`."
   incidentOccurrenceEventFeed(incidentID: IncidentID!): IncidentOccurrenceEventFeedFrame!
 
   "A state watch of the automatic triage setting: the model each new incident is triaged with, null while it is off. Sent at once, then after each write."

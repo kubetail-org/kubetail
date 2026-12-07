@@ -256,7 +256,7 @@ export function occurrenceRecord(over: Partial<IncidentOccurrence> = {}): Incide
   return {
     id: 'o1',
     incidentID: 'i1',
-    number: 1,
+    seq: 1,
     startedAt: '2026-11-01T00:00:00Z',
     endedAt: null,
     endReason: null,

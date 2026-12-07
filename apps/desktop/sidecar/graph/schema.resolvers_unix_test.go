@@ -408,7 +408,7 @@ func TestAFolderWriteThatTookSaysSoWhenTheListsFail(t *testing.T) {
 	for _, q := range []string{
 		`DROP TABLE folder_grants`,
 		`CREATE TABLE folder_grants (id, chat_id, folder, access, created_at)`,
-		`CREATE UNIQUE INDEX folder_grants_folder ON folder_grants (ifnull(chat_id, ''), folder)`,
+		`CREATE UNIQUE INDEX folder_grants_chat_folder ON folder_grants (ifnull(chat_id, ''), folder)`,
 		`INSERT INTO folder_grants VALUES ('bad', NULL, NULL, 'read', 0)`,
 	} {
 		_, err := settingsDB.Write.Exec(q)

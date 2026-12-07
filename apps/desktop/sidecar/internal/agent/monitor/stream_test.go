@@ -91,10 +91,10 @@ func insertIncident(t *testing.T, db *appdb.DB, targetID, id, signal string, n i
 	require.NoError(t, err)
 	for i := 1; i <= n; i++ {
 		if i < n {
-			_, err = db.Write.Exec(`INSERT INTO incident_occurrences (id, incident_id, number, started_at, ended_at, end_reason) VALUES (?, ?, ?, ?, ?, 'resolved')`,
+			_, err = db.Write.Exec(`INSERT INTO incident_occurrences (id, incident_id, seq, started_at, ended_at, end_reason) VALUES (?, ?, ?, ?, ?, 'resolved')`,
 				id+"-"+strconv.Itoa(i), id, i, at, at)
 		} else {
-			_, err = db.Write.Exec(`INSERT INTO incident_occurrences (id, incident_id, number, started_at) VALUES (?, ?, ?, ?)`,
+			_, err = db.Write.Exec(`INSERT INTO incident_occurrences (id, incident_id, seq, started_at) VALUES (?, ?, ?, ?)`,
 				id+"-"+strconv.Itoa(i), id, i, at)
 		}
 		require.NoError(t, err)
@@ -151,7 +151,7 @@ func TestTheTargetWatchSendsOneModifiedPerServedChange(t *testing.T) {
 	assert.Equal(t, ReadStateFailed, got.ReadState)
 	assert.Equal(t, `{"fake.crash":"timeout","fake.flip":"timeout"}`, got.UnknownJSON)
 
-	_, err := m.store.db.Write.Exec(`UPDATE monitor_targets SET unknown_signals = json_set(unknown_signals, '$."fake.gone"', 'invalid')`)
+	_, err := m.store.db.Write.Exec(`UPDATE monitor_targets SET unknown_signals_json = json_set(unknown_signals_json, '$."fake.gone"', 'invalid')`)
 	require.NoError(t, err)
 	m.store.db.Notify(appdb.KeyMonitorTargets)
 	c.mustAt(time.Minute, Reading{UID: "u2"})
@@ -331,7 +331,7 @@ func TestADeletedIncidentArrivesAsDeleted(t *testing.T) {
 	assert.True(t, f.Incident.Open)
 }
 
-// The feed's snapshot is the retained occurrences, highest number first, then
+// The feed's snapshot is the retained occurrences, highest seq first, then
 // one Bookmark; each frame carries the incident's id. An occurrence that ends is
 // sent again under its id, and one that starts is sent.
 func TestTheOccurrenceFeedReplaysThenSendsWhatStartsOrEnds(t *testing.T) {
@@ -344,7 +344,7 @@ func TestTheOccurrenceFeedReplaysThenSendsWhatStartsOrEnds(t *testing.T) {
 	require.NoError(t, m.store.db.Read.QueryRow(`SELECT id FROM incidents`).Scan(&incidentID))
 
 	frames := feedOccurrences(t, m, incidentID)
-	var numbers []int
+	var seqs []int
 	var open IncidentOccurrence
 	for {
 		f := testutil.Recv(t, frames, "a snapshot frame")
@@ -354,13 +354,13 @@ func TestTheOccurrenceFeedReplaysThenSendsWhatStartsOrEnds(t *testing.T) {
 			break
 		}
 		require.Equal(t, IncidentOccurrenceEventFeedFrameOccurrence, f.Type)
-		numbers = append(numbers, f.Occurrence.Number)
-		if f.Occurrence.Number == 2 {
+		seqs = append(seqs, f.Occurrence.Seq)
+		if f.Occurrence.Seq == 2 {
 			open = *f.Occurrence
 		}
 	}
-	assert.Equal(t, []int{2, 1}, numbers)
-	assert.Equal(t, IncidentOccurrence{ID: open.ID, IncidentID: incidentID, Number: 2, StartedAt: t0.Add(time.Minute), DetailJSON: `{"pod":"web-0"}`}, open)
+	assert.Equal(t, []int{2, 1}, seqs)
+	assert.Equal(t, IncidentOccurrence{ID: open.ID, IncidentID: incidentID, Seq: 2, StartedAt: t0.Add(time.Minute), DetailJSON: `{"pod":"web-0"}`}, open)
 
 	c.mustAt(90*time.Second, nothing())
 	f := testutil.Recv(t, frames, "the end")
@@ -371,7 +371,7 @@ func TestTheOccurrenceFeedReplaysThenSendsWhatStartsOrEnds(t *testing.T) {
 
 	c.mustAt(2*time.Minute, seeing(flip.Name, "web"))
 	f = testutil.Recv(t, frames, "the next start")
-	assert.Equal(t, 3, f.Occurrence.Number)
+	assert.Equal(t, 3, f.Occurrence.Seq)
 }
 
 // An id naming no incident, or one of a target whose integration the build
@@ -516,7 +516,7 @@ func TestASubscriberThatLeavesEndsThePump(t *testing.T) {
 	addOccurrences := func(from int) {
 		t.Helper()
 		for n := from; n < from+3; n++ {
-			_, err := m.store.db.Write.Exec(`INSERT INTO incident_occurrences (id, incident_id, number, started_at, ended_at, end_reason)
+			_, err := m.store.db.Write.Exec(`INSERT INTO incident_occurrences (id, incident_id, seq, started_at, ended_at, end_reason)
 				VALUES (?, ?, ?, 0, 0, 'resolved')`, string(id)+"-"+strconv.Itoa(n), string(id), n)
 			require.NoError(t, err)
 		}
@@ -548,7 +548,7 @@ func TestASubscriberThatLeavesEndsThePump(t *testing.T) {
 func TestATargetThatDoesNotDecodeEndsTheWatch(t *testing.T) {
 	m := newTestMonitor(t)
 	targetOf(t, m.store, "t")
-	_, err := m.store.db.Write.Exec(`UPDATE monitor_targets SET unknown_signals = '{"fake.flip": 1}'`)
+	_, err := m.store.db.Write.Exec(`UPDATE monitor_targets SET unknown_signals_json = '{"fake.flip": 1}'`)
 	require.NoError(t, err)
 
 	st, err := m.WatchTargetCollection(t.Context())

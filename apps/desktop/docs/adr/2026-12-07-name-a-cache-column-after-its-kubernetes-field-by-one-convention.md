@@ -2,7 +2,7 @@
 title: Name a cache column after its Kubernetes field, by one convention
 date: 2026-12-07
 scope: sidecar
-status: Accepted
+status: Superseded by [2026-12-07-name-a-sqlite-column-by-one-convention-in-all-three-databases](2026-12-07-name-a-sqlite-column-by-one-convention-in-all-three-databases.md)
 ---
 
 # Name a cache column after its Kubernetes field, by one convention

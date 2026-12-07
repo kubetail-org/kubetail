@@ -306,13 +306,13 @@ describe('IncidentsDialog', () => {
     expect(within(detail).getByText('\\u{200B}')).toBeInTheDocument();
   });
 
-  it('lists occurrences by number, says ongoing or how one ended, and says when it shows the newest 100', async () => {
+  it('lists occurrences by seq, says ongoing or how one ended, and says when it shows the newest 100', async () => {
     state.incidents = [{ ...onProd, occurrenceCount: 140 }];
     state.occurrences = [
-      occurrenceRecord({ id: 'o2', number: 2, startedAt: '2026-11-01T00:00:00Z' }),
+      occurrenceRecord({ id: 'o2', seq: 2, startedAt: '2026-11-01T00:00:00Z' }),
       occurrenceRecord({
         id: 'o1',
-        number: 1,
+        seq: 1,
         startedAt: '2026-11-02T00:00:00Z',
         endedAt: '2026-11-02T00:05:00Z',
         endReason: 'Stopped',

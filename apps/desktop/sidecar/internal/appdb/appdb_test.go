@@ -92,10 +92,10 @@ func TestDeletingAChatTakesItsMessagesAndRuns(t *testing.T) {
 	for _, q := range []string{
 		`INSERT INTO clusters (id, source, created_at, updated_at) VALUES ('k', 'cloud', 0, 0)`,
 		`INSERT INTO chats (id, cluster_id, mode, created_at, updated_at) VALUES ('c', 'k', 'chat', 0, 0)`,
-		`INSERT INTO messages (id, chat_id, seq, role, content, request_key, created_at) VALUES ('u', 'c', 0, 'user', '[]', 'key', 0)`,
+		`INSERT INTO messages (id, chat_id, seq, role, content_json, request_key, created_at) VALUES ('u', 'c', 0, 'user', '[]', 'key', 0)`,
 		`INSERT INTO agent_runs (id, agent_type, app_version, trigger, chat_id, trigger_message_id, provider, model, dialect, created_at)
 		 VALUES ('r', 'chat', 'dev', 'chat', 'c', 'u', 'p', 'm', 'fake', 0)`,
-		`INSERT INTO messages (id, chat_id, seq, role, content, run_id, created_at) VALUES ('a', 'c', 1, 'assistant', '[]', 'r', 0)`,
+		`INSERT INTO messages (id, chat_id, seq, role, content_json, run_id, created_at) VALUES ('a', 'c', 1, 'assistant', '[]', 'r', 0)`,
 	} {
 		_, err := db.Write.Exec(q)
 		require.NoError(t, err, q)
@@ -120,7 +120,7 @@ func TestMessagesAndRunsAreKeyedForOneTurn(t *testing.T) {
 	for _, q := range []string{
 		`INSERT INTO clusters (id, source, created_at, updated_at) VALUES ('k', 'cloud', 0, 0)`,
 		`INSERT INTO chats (id, cluster_id, mode, created_at, updated_at) VALUES ('c', 'k', 'chat', 0, 0)`,
-		`INSERT INTO messages (id, chat_id, seq, role, content, created_at) VALUES ('u', 'c', 0, 'user', '[]', 0)`,
+		`INSERT INTO messages (id, chat_id, seq, role, content_json, created_at) VALUES ('u', 'c', 0, 'user', '[]', 0)`,
 		`INSERT INTO agent_runs (id, agent_type, app_version, trigger, chat_id, trigger_message_id, provider, model, dialect, created_at)
 		 VALUES ('r', 'chat', 'dev', 'chat', 'c', 'u', 'p', 'm', 'fake', 0)`,
 	} {
@@ -128,7 +128,7 @@ func TestMessagesAndRunsAreKeyedForOneTurn(t *testing.T) {
 		require.NoError(t, err, q)
 	}
 
-	_, err = db.Write.Exec(`INSERT INTO messages (id, chat_id, seq, role, content, created_at) VALUES ('u2', 'c', 0, 'user', '[]', 0)`)
+	_, err = db.Write.Exec(`INSERT INTO messages (id, chat_id, seq, role, content_json, created_at) VALUES ('u2', 'c', 0, 'user', '[]', 0)`)
 	require.ErrorContains(t, err, "UNIQUE")
 	_, err = db.Write.Exec(`INSERT INTO agent_runs (id, agent_type, app_version, trigger, chat_id, trigger_message_id, provider, model, dialect, created_at)
 		 VALUES ('r2', 'chat', 'dev', 'chat', 'c', 'u', 'p', 'm', 'fake', 0)`)
@@ -192,37 +192,37 @@ func requireTables(t *testing.T, db *sql.DB) {
 	}
 	require.NoError(t, idx.Err())
 	require.Equal(t, []string{
-		"CREATE INDEX agent_runs_chat_idx ON agent_runs (chat_id)",
-		"CREATE INDEX agent_runs_cluster_idx ON agent_runs (cluster_id)",
-		"CREATE INDEX agent_runs_parent_idx ON agent_runs (parent_run_id)",
-		"CREATE INDEX agent_runs_queued_idx ON agent_runs (id) WHERE status = 'queued'",
-		"CREATE INDEX agent_runs_waiting_idx ON agent_runs (chat_id) WHERE status = 'waiting_approval'",
-		"CREATE INDEX approvals_actions_idx ON approvals (tool_call_id) WHERE kind = 'action'",
-		"CREATE UNIQUE INDEX approvals_call_idx ON approvals (tool_call_id) WHERE kind = 'call'",
-		"CREATE INDEX approvals_pending_idx ON approvals (id) WHERE status = 'pending'",
-		"CREATE INDEX background_tasks_chat_idx ON background_tasks (chat_id)",
-		"CREATE UNIQUE INDEX clusters_one_default ON clusters (is_default) WHERE is_default = 1",
-		"CREATE UNIQUE INDEX custom_instructions_scope ON custom_instructions (ifnull(cluster_id, ''))",
-		"CREATE UNIQUE INDEX env_vars_name ON env_vars (ifnull(cluster_id, ''), name)",
-		"CREATE INDEX folder_grants_chat_idx ON folder_grants (chat_id, created_at, id)",
-		"CREATE UNIQUE INDEX folder_grants_folder ON folder_grants (ifnull(chat_id, ''), folder)",
-		"CREATE UNIQUE INDEX incident_occurrences_one_open ON incident_occurrences (incident_id) WHERE ended_at IS NULL",
-		"CREATE INDEX incidents_last_seen ON incidents (last_seen_at)",
-		"CREATE INDEX incidents_subject ON incidents (target_id, target_uid, signal, subject_key)",
+		"CREATE INDEX agent_runs_chat ON agent_runs (chat_id)",
+		"CREATE INDEX agent_runs_cluster ON agent_runs (cluster_id)",
+		"CREATE INDEX agent_runs_parent_run ON agent_runs (parent_run_id)",
+		"CREATE INDEX agent_runs_queued ON agent_runs (id) WHERE status = 'queued'",
+		"CREATE INDEX agent_runs_waiting_approval ON agent_runs (chat_id) WHERE status = 'waiting_approval'",
+		"CREATE INDEX approvals_action ON approvals (tool_call_id) WHERE kind = 'action'",
+		"CREATE UNIQUE INDEX approvals_call ON approvals (tool_call_id) WHERE kind = 'call'",
+		"CREATE INDEX approvals_pending ON approvals (id) WHERE status = 'pending'",
+		"CREATE INDEX background_tasks_chat ON background_tasks (chat_id)",
+		"CREATE UNIQUE INDEX clusters_is_default ON clusters (is_default) WHERE is_default = 1",
+		"CREATE UNIQUE INDEX custom_instructions_cluster ON custom_instructions (ifnull(cluster_id, ''))",
+		"CREATE UNIQUE INDEX env_vars_cluster_name ON env_vars (ifnull(cluster_id, ''), name)",
+		"CREATE INDEX folder_grants_chat ON folder_grants (chat_id, created_at, id)",
+		"CREATE UNIQUE INDEX folder_grants_chat_folder ON folder_grants (ifnull(chat_id, ''), folder)",
+		"CREATE UNIQUE INDEX incident_occurrences_open ON incident_occurrences (incident_id) WHERE ended_at IS NULL",
+		"CREATE INDEX incidents_last_seen_at ON incidents (last_seen_at)",
+		"CREATE INDEX incidents_target_signal_subject ON incidents (target_id, target_uid, signal, subject_key)",
 		"CREATE INDEX incidents_triage_run ON incidents (triage_run_id) WHERE triage_run_id IS NOT NULL",
-		"CREATE UNIQUE INDEX llm_calls_run_idx ON llm_calls (run_id, seq)",
-		"CREATE UNIQUE INDEX memories_name ON memories (ifnull(cluster_id, ''), name)",
-		"CREATE INDEX messages_run_idx ON messages (run_id)",
+		"CREATE UNIQUE INDEX llm_calls_run_seq ON llm_calls (run_id, seq)",
+		"CREATE UNIQUE INDEX memories_cluster_name ON memories (ifnull(cluster_id, ''), name)",
+		"CREATE INDEX messages_run ON messages (run_id)",
 		"CREATE INDEX monitor_triage_starts_target ON monitor_triage_starts (target_id, started_at)",
-		"CREATE INDEX notifications_created ON notifications (created_at, id)",
+		"CREATE INDEX notifications_created_at ON notifications (created_at, id)",
 		"CREATE UNIQUE INDEX notifications_event_key ON notifications (event_key)",
 		"CREATE INDEX notifications_source ON notifications (source_type, source_id)",
 		"CREATE INDEX notifications_unread ON notifications (created_at, id) WHERE read_at IS NULL",
-		"CREATE INDEX permission_rules_chat_idx ON permission_rules (chat_id, created_at, id)",
-		"CREATE INDEX rewound_requests_chat_idx ON rewound_requests (chat_id)",
-		"CREATE UNIQUE INDEX settings_scope_key ON settings (ifnull(cluster_id, ''), key)",
-		"CREATE UNIQUE INDEX tool_calls_llm_call_idx ON tool_calls (llm_call_id, seq)",
-		"CREATE INDEX tool_calls_spawned_idx ON tool_calls (spawned_run_id)",
+		"CREATE INDEX permission_rules_chat ON permission_rules (chat_id, created_at, id)",
+		"CREATE INDEX rewound_requests_chat ON rewound_requests (chat_id)",
+		"CREATE UNIQUE INDEX settings_cluster_key ON settings (ifnull(cluster_id, ''), key)",
+		"CREATE UNIQUE INDEX tool_calls_llm_call_position ON tool_calls (llm_call_id, position)",
+		"CREATE INDEX tool_calls_spawned_run ON tool_calls (spawned_run_id)",
 	}, indexes)
 }
 
@@ -260,13 +260,13 @@ func TestTheCallTablesCascadeOffTheRun(t *testing.T) {
 	for _, q := range []string{
 		`INSERT INTO clusters (id, source, created_at, updated_at) VALUES ('k', 'cloud', 0, 0)`,
 		`INSERT INTO chats (id, cluster_id, mode, created_at, updated_at) VALUES ('c', 'k', 'chat', 0, 0)`,
-		`INSERT INTO messages (id, chat_id, seq, role, content, request_key, created_at) VALUES ('u', 'c', 0, 'user', '[]', 'key', 0)`,
+		`INSERT INTO messages (id, chat_id, seq, role, content_json, request_key, created_at) VALUES ('u', 'c', 0, 'user', '[]', 'key', 0)`,
 		`INSERT INTO agent_runs (id, agent_type, app_version, trigger, chat_id, trigger_message_id, provider, model, dialect, created_at)
 		 VALUES ('r', 'chat', 'dev', 'chat', 'c', 'u', 'p', 'm', 'fake', 0)`,
 		`INSERT INTO agent_runs (id, parent_run_id, agent_type, app_version, trigger, chat_id, provider, model, dialect, created_at)
 		 VALUES ('child', 'r', 'chat', 'dev', 'agent', 'c', 'p', 'm', 'fake', 0)`,
 		`INSERT INTO llm_calls (id, run_id, seq, provider, model, started_at) VALUES ('l', 'r', 0, 'p', 'm', 0)`,
-		`INSERT INTO tool_calls (id, llm_call_id, seq, tool_name, status, spawned_run_id, created_at) VALUES ('t', 'l', 0, 'spawn', 'running', 'child', 0)`,
+		`INSERT INTO tool_calls (id, llm_call_id, position, tool_name, status, spawned_run_id, created_at) VALUES ('t', 'l', 0, 'spawn', 'running', 'child', 0)`,
 		`INSERT INTO approvals (id, tool_call_id, created_at) VALUES ('a', 't', 0)`,
 		`INSERT INTO background_tasks (id, chat_id, tool_call_id, output_path, status, started_at) VALUES ('b', 'c', 't', '/o', 'running', 0)`,
 		`INSERT INTO rewound_requests (request_key, chat_id) VALUES ('rewound', 'c')`,
@@ -361,16 +361,16 @@ func TestTheChecksRefuseValuesOutsideTheirLists(t *testing.T) {
 		`INSERT INTO chats (id, cluster_id, mode, created_at, updated_at) VALUES ('c', 'k', 'chat', 0, 0)`,
 		`INSERT INTO agent_runs (id, agent_type, app_version, trigger, chat_id, provider, model, dialect, created_at) VALUES ('r', 'chat', 'dev', 'chat', 'c', 'p', 'm', 'fake', 0)`,
 		`INSERT INTO llm_calls (id, run_id, seq, provider, model, started_at) VALUES ('l', 'r', 0, 'p', 'm', 0)`,
-		`INSERT INTO tool_calls (id, llm_call_id, seq, tool_name, created_at) VALUES ('t', 'l', 0, 'list', 0)`,
+		`INSERT INTO tool_calls (id, llm_call_id, position, tool_name, created_at) VALUES ('t', 'l', 0, 'list', 0)`,
 	} {
 		_, err := db.Write.Exec(q)
 		require.NoError(t, err, q)
 	}
 	for _, q := range []string{
 		`INSERT INTO clusters (id, source, created_at, updated_at) VALUES ('k2', 'file', 0, 0)`,
-		`INSERT INTO clusters (id, source, enabled, created_at, updated_at) VALUES ('k2', 'cloud', 2, 0, 0)`,
+		`INSERT INTO clusters (id, source, is_enabled, created_at, updated_at) VALUES ('k2', 'cloud', 2, 0, 0)`,
 		`INSERT INTO chats (id, cluster_id, mode, created_at, updated_at) VALUES ('c2', 'k', 'monitor', 0, 0)`,
-		`INSERT INTO messages (id, chat_id, seq, role, content, created_at) VALUES ('m', 'c', 0, 'system', '[]', 0)`,
+		`INSERT INTO messages (id, chat_id, seq, role, content_json, created_at) VALUES ('m', 'c', 0, 'system', '[]', 0)`,
 		`INSERT INTO agent_runs (id, agent_type, app_version, trigger, chat_id, provider, model, dialect, created_at) VALUES ('r2', 'chat', 'dev', 'cron', 'c', 'p', 'm', 'fake', 0)`,
 		`UPDATE agent_runs SET status = 'done' WHERE id = 'r'`,
 		`UPDATE tool_calls SET status = 'ok' WHERE id = 't'`,
@@ -400,7 +400,7 @@ func TestClustersTableDefaultsAndClaim(t *testing.T) {
 
 	var enabled, syncEnabled int
 	var deleteRequestedAt *int64
-	require.NoError(t, db.Read.QueryRow(`SELECT enabled, sync_enabled, delete_requested_at FROM clusters`).
+	require.NoError(t, db.Read.QueryRow(`SELECT is_enabled, is_sync_enabled, delete_requested_at FROM clusters`).
 		Scan(&enabled, &syncEnabled, &deleteRequestedAt))
 	require.Equal(t, []int{1, 1}, []int{enabled, syncEnabled})
 	require.Nil(t, deleteRequestedAt)
@@ -422,14 +422,14 @@ func TestTheMonitorTablesHoldWhatTheirChecksAllow(t *testing.T) {
 	var enabled, generation int
 	var unknown, baselines string
 	var uid, readAt *string
-	require.NoError(t, db.Read.QueryRow(`SELECT enabled, generation, unknown_signals, baselines, current_uid, last_read_at FROM monitor_targets`).
+	require.NoError(t, db.Read.QueryRow(`SELECT is_enabled, generation, unknown_signals_json, baselines_json, current_uid, last_read_at FROM monitor_targets`).
 		Scan(&enabled, &generation, &unknown, &baselines, &uid, &readAt))
 	assert.Equal(t, []any{1, 0, "{}", "{}"}, []any{enabled, generation, unknown, baselines})
 	assert.Nil(t, uid)
 	assert.Nil(t, readAt)
-	assert.ErrorContains(t, exec(`UPDATE monitor_targets SET unknown_signals = 'nope'`), "CHECK")
-	assert.ErrorContains(t, exec(`UPDATE monitor_targets SET unknown_signals = '[]'`), "CHECK")
-	assert.ErrorContains(t, exec(`UPDATE monitor_targets SET baselines = 'nope'`), "CHECK")
+	assert.ErrorContains(t, exec(`UPDATE monitor_targets SET unknown_signals_json = 'nope'`), "CHECK")
+	assert.ErrorContains(t, exec(`UPDATE monitor_targets SET unknown_signals_json = '[]'`), "CHECK")
+	assert.ErrorContains(t, exec(`UPDATE monitor_targets SET baselines_json = 'nope'`), "CHECK")
 
 	const incident = `INSERT INTO incidents (id, target_id, target_uid, subject_key, subject_label, signal, signal_label, severity, first_seen_at, last_seen_at, occurrence_count)
 		VALUES (?, 't1', 'uid', 'apps/Deployment/default/web', 'Deployment default/web', 'kubernetes.crash_loop', 'Crash loop', ?, 0, 0, 1)`
@@ -437,10 +437,10 @@ func TestTheMonitorTablesHoldWhatTheirChecksAllow(t *testing.T) {
 	assert.ErrorContains(t, exec(incident, "i2", "loud"), "CHECK")
 	var incidentBaseline int
 	var alertedAt *int64
-	require.NoError(t, db.Read.QueryRow(`SELECT baseline, alerted_at FROM incidents`).Scan(&incidentBaseline, &alertedAt))
+	require.NoError(t, db.Read.QueryRow(`SELECT is_baseline, alerted_at FROM incidents`).Scan(&incidentBaseline, &alertedAt))
 	assert.Zero(t, incidentBaseline)
 	assert.Nil(t, alertedAt)
-	assert.ErrorContains(t, exec(`UPDATE incidents SET baseline = 2`), "CHECK")
+	assert.ErrorContains(t, exec(`UPDATE incidents SET is_baseline = 2`), "CHECK")
 	var triageState string
 	require.NoError(t, db.Read.QueryRow(`SELECT triage_state FROM incidents`).Scan(&triageState))
 	assert.Equal(t, "none", triageState)
@@ -463,15 +463,15 @@ func TestTheMonitorTablesHoldWhatTheirChecksAllow(t *testing.T) {
 	require.NoError(t, db.Read.QueryRow(`SELECT triage_run_id FROM incidents`).Scan(&runID))
 	assert.Nil(t, runID, "a run's delete leaves its triage")
 
-	const occurrence = `INSERT INTO incident_occurrences (id, incident_id, number, started_at, ended_at, end_reason) VALUES (?, 'i1', ?, 10, ?, ?)`
+	const occurrence = `INSERT INTO incident_occurrences (id, incident_id, seq, started_at, ended_at, end_reason) VALUES (?, 'i1', ?, 10, ?, ?)`
 	require.NoError(t, exec(occurrence, "o1", 1, 20, "resolved"))
 	require.NoError(t, exec(occurrence, "o2", 2, nil, nil))
 	assert.ErrorContains(t, exec(occurrence, "o3", 3, nil, nil), "UNIQUE", "one open occurrence")
-	assert.ErrorContains(t, exec(occurrence, "o4", 2, 30, "stale"), "UNIQUE", "a number is never reused")
+	assert.ErrorContains(t, exec(occurrence, "o4", 2, 30, "stale"), "UNIQUE", "a seq is never reused")
 	assert.ErrorContains(t, exec(occurrence, "o5", 5, 30, nil), "CHECK", "an end has its reason")
 	assert.ErrorContains(t, exec(occurrence, "o6", 6, 5, "stopped"), "CHECK", "no end before the start")
 	assert.ErrorContains(t, exec(occurrence, "o7", 7, 30, "gone"), "CHECK")
-	assert.ErrorContains(t, exec(`UPDATE incident_occurrences SET baseline = 2`), "CHECK")
+	assert.ErrorContains(t, exec(`UPDATE incident_occurrences SET is_baseline = 2`), "CHECK")
 
 	const start = `INSERT INTO monitor_triage_starts (target_id, started_at) VALUES (?, 0)`
 	require.NoError(t, exec(start, "t1"))
@@ -491,7 +491,7 @@ func TestTheNotificationTablesHoldWhatTheirChecksAllow(t *testing.T) {
 	exec := func(q string, args ...any) error { _, err := db.Write.Exec(q, args...); return err }
 
 	const notification = `INSERT INTO notifications (id, event_key, category, event_type, severity, title, body,
-		source_type, source_id, labels, destination, occurred_at, created_at)
+		source_type, source_id, labels_json, destination_json, occurred_at, created_at)
 		VALUES (?, ?, 'monitoring', 'incident_alerted', ?, 'Crash loop', 'web on dev', ?, ?, ?, ?, 0, 0)`
 	require.NoError(t, exec(notification, "n1", "k1", "warning", "incident", "i1", `{"subject":"web"}`, `{"type":"incident","incidentID":"i1"}`))
 	require.NoError(t, exec(notification, "n2", "k2", "info", nil, nil, "{}", nil), "a notification may have no source and no destination")
@@ -563,7 +563,7 @@ func TestOpenRefusesANewerFile(t *testing.T) {
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed app.db has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "65224daffbc9de4509ceb5f914a67c05dee427edd96ebe9ee91e9c0e4d0f1da2",
+	"0001_init.sql": "8b9b6d50fb7e7dd569caa0979867fea3c13d3cba9a952b2cb6dfbea1a195e2da",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {
@@ -576,6 +576,14 @@ func TestEveryTableIsStrict(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 
 	assert.Empty(t, sqlitemigratetest.TablesNotStrict(t, db.Write.DB))
+}
+
+func TestEveryFlagIsZeroOrOne(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "app.db"), 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+
+	assert.Empty(t, sqlitemigratetest.FlagsNotZeroOrOne(t, db.Write.DB))
 }
 
 // oauth_connections holds one row per provider, and a row's name is NULL until a
@@ -606,19 +614,21 @@ func TestTheUsersVariablesHoldOneNamePerScope(t *testing.T) {
 	for _, seed := range []string{
 		`INSERT INTO clusters (id, source, source_key, created_at, updated_at) VALUES ('c1', 'kubeconfig', 'ctx', 0, 0)`,
 		`INSERT INTO chats (id, cluster_id, mode, created_at, updated_at) VALUES ('h1', 'c1', 'chat', 0, 0)`,
-		`INSERT INTO messages (id, chat_id, seq, role, content, request_key, created_at) VALUES ('m1', 'h1', 0, 'user', '[]', 'key', 0)`,
+		`INSERT INTO messages (id, chat_id, seq, role, content_json, request_key, created_at) VALUES ('m1', 'h1', 0, 'user', '[]', 'key', 0)`,
 		`INSERT INTO agent_runs (id, agent_type, app_version, trigger, chat_id, trigger_message_id, provider, model, dialect, created_at)
 		 VALUES ('r1', 'chat', 'dev', 'chat', 'h1', 'm1', 'p', 'm', 'fake', 0)`,
 		`INSERT INTO llm_calls (id, run_id, seq, provider, model, started_at) VALUES ('l1', 'r1', 0, 'p', 'm', 0)`,
-		`INSERT INTO tool_calls (id, llm_call_id, seq, tool_name, status, cwd, created_at) VALUES ('t1', 'l1', 0, 'Bash', 'running', '/w', 0)`,
+		`INSERT INTO tool_calls (id, llm_call_id, position, tool_name, status, cwd, created_at) VALUES ('t1', 'l1', 0, 'Bash', 'running', '/w', 0)`,
 	} {
 		_, err := db.ExecContext(ctx, seed)
 		require.NoError(t, err, seed)
 	}
 
-	var cwd, env string
-	require.NoError(t, db.QueryRowContext(ctx, `SELECT cwd, env FROM tool_calls WHERE id = 't1'`).Scan(&cwd, &env))
-	assert.Equal(t, []string{"/w", ""}, []string{cwd, env}, "a call written without env was shown no variables")
+	var cwd string
+	var env *string
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT cwd, env_json FROM tool_calls WHERE id = 't1'`).Scan(&cwd, &env))
+	assert.Equal(t, "/w", cwd)
+	assert.Nil(t, env, "a call written without env_json was shown no variables")
 
 	insert := func(id string, cluster any, target string) error {
 		_, err := db.ExecContext(ctx, `INSERT INTO env_vars (id, cluster_id, name, value, target, created_at, updated_at)

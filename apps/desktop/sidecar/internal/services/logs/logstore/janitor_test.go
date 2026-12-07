@@ -39,10 +39,11 @@ func sweepRetention() Retention {
 }
 
 // put adds a chunk of bytes at second from to the stream id, holding one line there,
-// stamped at stamp (0 for none) and open or not, and answers its id.
+// stamped at stamp, in the clock's milliseconds (0 for none), and open or not, and
+// answers its id.
 func put(t *testing.T, s *Store, id, from, bytes, stamp int64, open bool) int64 {
 	t.Helper()
-	c := insertChunk(t, s, id, Chunk{From: at(from, 0), To: at(from, 0), Backend: "kubelet", Open: open, Bytes: bytes, ReadAt: stamp})
+	c := insertChunk(t, s, id, Chunk{From: at(from, 0), To: at(from, 0), Backend: "kubelet", Open: open, Bytes: bytes, ReadAt: stamp * int64(time.Millisecond)})
 	using(t, s, func(f *file) { insertLine(t, f, id, second(from), 0) })
 	return c.ID
 }

@@ -403,7 +403,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
 - **`agent/chat`'s watches re-read a whole transcript to diff it; a write log is not the answer, a read
   split might be.** Every `messages/<chatID>` ping re-reads the chat's rows and diffs them by id
   (`readMessages`, `foldMessagePing` in `sidecar/internal/agent/chat/service.go`), and the rows carry
-  `content` — the verbatim content blocks — so `fold` compares whole message bodies to learn that
+  `content_json` — the verbatim content blocks — so `fold` compares whole message bodies to learn that
   one row settled. **Nothing here is hot:** that pull runs a handful of times per turn (the send,
   the settle, a rename, a delete), while the per-chunk path rides `stream/<chatID>` and reads
   nothing at all, rebuilding the overlaid message from the turn's memory.
@@ -417,7 +417,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
     image, so the log doubles the write volume of the largest column in the schema.
   - **The cheaper answer, if a cost ever shows up:** the read split the objects watch already took
     (→ [ADR](adr/2026-08-29-object-read-split.md)). Read identity for the diff — id, seq, status,
-    `completed_at`, the token counts — and fetch `content` only for the rows that become `Added` or
+    `completed_at`, the token counts — and fetch `content_json` only for the rows that become `Added` or
     `Modified` frames. No table, no migration, no retention sweep, no horizon.
   - **Trigger:** a transcript long enough, or thinking blocks large enough, that a rows ping is
     visible in a profile. Unmeasured today, and small conversations will not produce it.
@@ -502,7 +502,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   - **Store the text, not a version number.** A version cannot say which of the two prompts a
     turn got, nothing stamps one into the sidecar today, and a build between releases changes the
     prompt under an unchanged number; a version is a pointer to a checkout where the record should
-    describe itself, as `content` stores the blocks that went over the wire rather than what
+    describe itself, as `content_json` stores the blocks that went over the wire rather than what
     produced them. Content-address it so the 5 KB is stored once per distinct prompt however many
     turns sent it: a `chat_system_prompt (hash PRIMARY KEY, text)` table and a
     `system_prompt_hash` on `agent_runs`, which a user message has none of. The prompt is known at
@@ -522,7 +522,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
 - **The transcript draws a tool round as a blank line.** `tool_calls` holds a row per call
   under the model call that asked (`llm_call_id`) — status, arguments, full result or error,
   start and finish — and `llm_calls` a row per round, so drawing a turn call by call is reading
-  a run's rows in id order; the `tool_use`/`tool_result` blocks in `content` are the wire's copy
+  a run's rows in id order; the `tool_use`/`tool_result` blocks in `content_json` are the wire's copy
   of the same. Nothing on the wire carries the rows yet: no GraphQL field reads them.
 
 - **A call that breaks off has no usage.** `llm_calls` closes an interrupted model call with

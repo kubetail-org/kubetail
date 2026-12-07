@@ -76,20 +76,20 @@ func newClockedStore(t *testing.T, ret Retention, c *clock) *Store {
 	return s
 }
 
-// stamps is each chunk of the stream id's read_at_ms, oldest chunk first, nil for one
-// no page has read.
+// stamps is each chunk of the stream id's read_at in unix milliseconds, the clock's
+// unit, oldest chunk first, nil for one no page has read.
 func stamps(t *testing.T, s *Store, id int64) []*int64 {
 	t.Helper()
 	var out []*int64
 	using(t, s, func(f *file) {
-		rows, err := f.readDB.Query(`SELECT read_at_ms FROM chunks WHERE stream_id = ? ORDER BY from_ns, from_ord`, id)
+		rows, err := f.readDB.Query(`SELECT read_at FROM chunks WHERE stream_id = ? ORDER BY from_ns, from_ord`, id)
 		require.NoError(t, err)
 		defer rows.Close()
 		for rows.Next() {
-			var ms sql.NullInt64
-			require.NoError(t, rows.Scan(&ms))
-			if ms.Valid {
-				out = append(out, &ms.Int64)
+			var ns sql.NullInt64
+			require.NoError(t, rows.Scan(&ns))
+			if ns.Valid {
+				out = append(out, new(time.Unix(0, ns.Int64).UnixMilli()))
 			} else {
 				out = append(out, nil)
 			}
@@ -102,7 +102,7 @@ func stamps(t *testing.T, s *Store, id int64) []*int64 {
 // insertStream adds one stream and answers its id.
 func insertStream(t *testing.T, f *file) int64 {
 	t.Helper()
-	res, err := f.db.Exec(`INSERT INTO streams (namespace, pod, pod_uid, container, is_default, container_id, node, region, zone, os, arch, labels)
+	res, err := f.db.Exec(`INSERT INTO streams (namespace, pod_name, pod_uid, container_name, is_default, container_id, node_name, region, zone, os, arch, labels_json)
 		VALUES ('web', 'api-7f9c', 'uid-api', 'app', 1, 'containerd://1', 'node-a', '', '', 'linux', 'amd64', '{}')`)
 	require.NoError(t, err)
 	id, err := res.LastInsertId()
@@ -144,7 +144,7 @@ func alter(t *testing.T, s *Store, ddl string) {
 // else a write does to chunks.
 func refuseClose(t *testing.T, s *Store) {
 	t.Helper()
-	alter(t, s, `CREATE TRIGGER refuse_close BEFORE UPDATE OF open ON chunks BEGIN SELECT RAISE(ABORT, 'refused'); END`)
+	alter(t, s, `CREATE TRIGGER refuse_close BEFORE UPDATE OF is_open ON chunks BEGIN SELECT RAISE(ABORT, 'refused'); END`)
 }
 
 // countStreams reads how many streams the file holds, through the reader pool.
@@ -180,7 +180,7 @@ func TestAFileThatCannotOpenIsRefused(t *testing.T) {
 			f, err := openFile(path, sqlitepool.CloseBudget)
 			require.NoError(t, err)
 			id := insertStream(t, f)
-			_, err = f.db.Exec(`INSERT INTO chunks (stream_id, pattern, from_ns, from_ord, to_ns, to_ord, backend, at_beginning, at_end, open, bytes, read_at_ms)
+			_, err = f.db.Exec(`INSERT INTO chunks (stream_id, pattern, from_ns, from_ord, to_ns, to_ord, backend, at_beginning, at_end, is_open, byte_count, read_at)
 				VALUES (?, '', 1, 0, 1, 0, 'kubelet', 0, 0, 1, 0, 0)`, id)
 			require.NoError(t, err)
 			_, err = f.db.Exec(stmt)
@@ -229,7 +229,7 @@ func TestAMomentMustBeAnInteger(t *testing.T) {
 	f := openTestFile(t)
 	stream := insertStream(t, f)
 
-	_, err := f.db.Exec(`INSERT INTO chunks (stream_id, pattern, from_ns, from_ord, to_ns, to_ord, backend, at_beginning, at_end, open, bytes, read_at_ms)
+	_, err := f.db.Exec(`INSERT INTO chunks (stream_id, pattern, from_ns, from_ord, to_ns, to_ord, backend, at_beginning, at_end, is_open, byte_count, read_at)
 		VALUES (?, '', 'yesterday', 0, 2, 0, 'kubelet', 0, 0, 0, 0, 0)`, stream)
 
 	assert.ErrorContains(t, err, "cannot store TEXT value in INTEGER column")
@@ -257,16 +257,16 @@ func TestAPositionHoldsOneLine(t *testing.T) {
 func TestAFlagIsZeroOrOne(t *testing.T) {
 	t.Parallel()
 	f := openTestFile(t)
-	_, err := f.db.Exec(`INSERT INTO streams (namespace, pod, pod_uid, container, is_default, container_id, node, region, zone, os, arch, labels)
+	_, err := f.db.Exec(`INSERT INTO streams (namespace, pod_name, pod_uid, container_name, is_default, container_id, node_name, region, zone, os, arch, labels_json)
 		VALUES ('web', 'api-7f9c', 'uid-api', 'app', 2, 'containerd://1', 'node-a', '', '', 'linux', 'amd64', '{}')`)
 	assert.ErrorContains(t, err, "CHECK constraint failed")
 
 	id := insertStream(t, f)
-	for _, flag := range []string{"at_beginning", "at_end", "open"} {
-		values := map[string]int{"at_beginning": 0, "at_end": 0, "open": 0}
+	for _, flag := range []string{"at_beginning", "at_end", "is_open"} {
+		values := map[string]int{"at_beginning": 0, "at_end": 0, "is_open": 0}
 		values[flag] = 2
-		_, err := f.db.Exec(`INSERT INTO chunks (stream_id, pattern, from_ns, from_ord, to_ns, to_ord, backend, at_beginning, at_end, open, bytes, read_at_ms)
-			VALUES (?, '', 1, 0, 1, 0, 'kubelet', ?, ?, ?, 0, 0)`, id, values["at_beginning"], values["at_end"], values["open"])
+		_, err := f.db.Exec(`INSERT INTO chunks (stream_id, pattern, from_ns, from_ord, to_ns, to_ord, backend, at_beginning, at_end, is_open, byte_count, read_at)
+			VALUES (?, '', 1, 0, 1, 0, 'kubelet', ?, ?, ?, 0, 0)`, id, values["at_beginning"], values["at_end"], values["is_open"])
 		assert.ErrorContains(t, err, "CHECK constraint failed", flag)
 	}
 }
@@ -283,7 +283,7 @@ func TestADeletedIDIsNeverReused(t *testing.T) {
 	assert.NotEqual(t, stream, again, "a stream's")
 
 	insertChunkRow := func() int64 {
-		res, err := f.db.Exec(`INSERT INTO chunks (stream_id, pattern, from_ns, from_ord, to_ns, to_ord, backend, at_beginning, at_end, open, bytes, read_at_ms)
+		res, err := f.db.Exec(`INSERT INTO chunks (stream_id, pattern, from_ns, from_ord, to_ns, to_ord, backend, at_beginning, at_end, is_open, byte_count, read_at)
 			VALUES (?, '', 1, 0, 1, 0, 'kubelet', 0, 0, 0, 0, 0)`, again)
 		require.NoError(t, err)
 		id, err := res.LastInsertId()

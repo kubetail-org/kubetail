@@ -42,7 +42,7 @@ func TestARegistrationWithNoRowIsEmpty(t *testing.T) {
 }
 
 // What save writes, the next open reads: the row is the provider's own, its
-// empty values NULL and the host id in provider_data.
+// empty values NULL and the host id in provider_data_json.
 func TestARegistrationRoundTrips(t *testing.T) {
 	db := appdbtest.Open(t)
 	store := openStore(t, db)
@@ -53,7 +53,7 @@ func TestARegistrationRoundTrips(t *testing.T) {
 	assert.Equal(t, want, openStore(t, db).get())
 	var data string
 	require.NoError(t, db.Read.QueryRowContext(t.Context(),
-		`SELECT provider_data FROM oauth_connections WHERE provider = 'acme'`).Scan(&data))
+		`SELECT provider_data_json FROM oauth_connections WHERE provider = 'acme'`).Scan(&data))
 	assert.JSONEq(t, `{"hostID":"urn:uuid:x"}`, data)
 
 	require.NoError(t, store.save(want.forgotten()))
@@ -127,12 +127,12 @@ func TestAFailedSaveLeavesMemoryAlone(t *testing.T) {
 	assert.Equal(t, "s1", store.get().SessionID)
 }
 
-// A row whose provider_data is no JSON object is refused, and nothing of it is
+// A row whose provider_data_json is no JSON object is refused, and nothing of it is
 // kept.
 func TestAnUnreadableRegistrationIsRefused(t *testing.T) {
 	db := appdbtest.Open(t)
 	_, err := db.Write.ExecContext(t.Context(), `INSERT INTO oauth_connections
-		(provider, client_id, provider_data, created_at, updated_at) VALUES ('acme', 'c', '{', 0, 0)`)
+		(provider, client_id, provider_data_json, created_at, updated_at) VALUES ('acme', 'c', '{', 0, 0)`)
 	require.NoError(t, err)
 	store, err := openRegistration(db, providerID)
 	require.NoError(t, err)

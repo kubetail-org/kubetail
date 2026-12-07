@@ -88,7 +88,7 @@ imports a model SDK" with the boundary above.
 - A server tool is one package and a catalog entry, once its wire has an interface.
 - `llm` is no longer the only package that imports a provider's SDK. The boundary is a test over
   the module rather than a package border, and a wire file that builds a client fails it.
-- `llm_calls.server_uses` is keyed by tool name. Old rows keep the word; nothing reads the column.
+- `llm_calls.server_uses_json` is keyed by tool name. Old rows keep the word; nothing reads the column.
 - Provider-run rows are still named `web_search`, through chat's `legacyRowNames`, so `Box.Action`
   finds them by contract. A row takes the tool of its name only when that tool speaks the row's
   contract, so a later tool named `web_search` never reads them.

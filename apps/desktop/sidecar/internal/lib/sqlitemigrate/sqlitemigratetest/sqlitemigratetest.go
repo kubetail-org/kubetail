@@ -13,8 +13,8 @@
 // limitations under the License.
 
 // Package sqlitemigratetest is what a store's tests use to pin its shipped formats: it
-// makes a database look written by a newer build, checksums a migration set and lists
-// the tables that are not STRICT.
+// makes a database look written by a newer build, checksums a migration set, and lists
+// the tables that are not STRICT and the flags not held to 0 or 1.
 // Test-only, imported by no production code.
 package sqlitemigratetest
 
@@ -81,4 +81,26 @@ func TablesNotStrict(t testing.TB, db *sql.DB) []string {
 	}
 	require.NoError(t, rows.Err())
 	return names
+}
+
+// FlagsNotZeroOrOne answers, as table.column, each flag in db's main schema (a column
+// named is_…, has_… or at_…) whose table does not hold it to 0 or 1 with
+// CHECK (<column> IN (0, 1)). SQLite has no boolean type: the CHECK is what makes one.
+func FlagsNotZeroOrOne(t testing.TB, db *sql.DB) []string {
+	t.Helper()
+	rows, err := db.Query(`SELECT m.name || '.' || c.name
+		FROM sqlite_master m, pragma_table_info(m.name) c
+		WHERE m.type = 'table' AND (c.name LIKE 'is\_%' ESCAPE '\' OR c.name LIKE 'has\_%' ESCAPE '\' OR c.name LIKE 'at\_%' ESCAPE '\')
+		  AND instr(m.sql, 'CHECK (' || c.name || ' IN (0, 1))') = 0
+		ORDER BY 1`)
+	require.NoError(t, err)
+	defer rows.Close()
+	var columns []string
+	for rows.Next() {
+		var column string
+		require.NoError(t, rows.Scan(&column))
+		columns = append(columns, column)
+	}
+	require.NoError(t, rows.Err())
+	return columns
 }

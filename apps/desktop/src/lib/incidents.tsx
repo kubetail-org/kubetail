@@ -125,7 +125,7 @@ const IncidentOccurrenceEventFeedDocument = graphql(`
       occurrence {
         id
         incidentID
-        number
+        seq
         startedAt
         endedAt
         endReason
@@ -373,7 +373,7 @@ type OccurrenceHistory = EventFeedHistory<IncidentOccurrence> & { incidentID: st
 const reduceOccurrences = eventFeedReducer(
   (frame: OccurrenceFrame) => ({ type: frame.type, event: frame.occurrence }),
   {
-    compare: (a, b) => b.number - a.number,
+    compare: (a, b) => b.seq - a.seq,
     cap: MAX_OCCURRENCES,
   },
 );
@@ -381,7 +381,7 @@ const reduceOccurrences = eventFeedReducer(
 const NO_OCCURRENCES: IncidentOccurrence[] = [];
 
 /**
- * One incident's retained occurrences, highest `number` first, unshared so a detail
+ * One incident's retained occurrences, highest `seq` first, unshared so a detail
  * opened late still gets the snapshot. A frame for another incident, a late
  * `Bookmark` included, is dropped, so a switch stays loading until its own arrives.
  */
