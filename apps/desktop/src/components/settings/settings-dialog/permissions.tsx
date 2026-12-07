@@ -119,8 +119,12 @@ function PermissionPane() {
   if (picked && !offered.some((c) => c.id === picked)) setPicked('');
   // Two clusters can name one context, from two kubeconfig files.
   const contexts = [...new Set(rows.flatMap(({ cluster }) => cluster.spec.source.kubeconfig?.context ?? []))];
+  const serverOf = labelServers(offered);
   const accounts: Partial<Record<PermissionTarget, AccountOption[]>> = {
-    Kubernetes: rows.map(({ cluster, mode }) => ({ value: mode.account, label: clusterLabel(cluster) })),
+    Kubernetes: rows.map(({ cluster, mode }) => ({
+      value: mode.account,
+      label: clusterLabel(cluster, serverOf(cluster)),
+    })),
   };
   for (const t of clouds) accounts[t.target] = t.accounts.map((a) => ({ value: a.account, label: a.name }));
   const targets = [...(kube ? ['Kubernetes' as const] : []), ...clouds.map((t) => t.target)];
@@ -148,6 +152,7 @@ function PermissionPane() {
 
       <ClusterModes
         rows={rows}
+        serverOf={serverOf}
         onSet={(id, mode) => permissions.setMode('Kubernetes', id, mode)}
         onClear={(id) => permissions.clearMode('Kubernetes', id)}
       />
@@ -161,7 +166,13 @@ function PermissionPane() {
         />
       ))}
 
-      <ShowingFilter clusters={offered} value={picked} onChange={setPicked} error={permissions.ruleListError} />
+      <ShowingFilter
+        clusters={offered}
+        serverOf={serverOf}
+        value={picked}
+        onChange={setPicked}
+        error={permissions.ruleListError}
+      />
 
       <PermissionRules
         rules={permissions.rules ?? []}
@@ -300,11 +311,26 @@ function distinctContext(cluster: Cluster): string {
   return context === displayName(cluster) ? '' : context;
 }
 
-// clusterLabel is a cluster's name, and its context where that differs, since
-// two clusters can share a name.
-function clusterLabel(cluster: Cluster): string {
-  const context = distinctContext(cluster);
-  return context ? `${displayName(cluster)} (${context})` : displayName(cluster);
+// clusterLabel is a cluster's name, then its context where that differs, since
+// two clusters can share a name, and the server where one is given.
+function clusterLabel(cluster: Cluster, server = ''): string {
+  const details = [distinctContext(cluster), server].filter(Boolean);
+  return details.length ? `${displayName(cluster)} (${details.join(', ')})` : displayName(cluster);
+}
+
+// labelServers gives the server each of clusters adds to its label: its
+// kubeconfig entry's server where another of clusters draws the same label,
+// since two kubeconfig files can each supply a context of one name, else ''.
+function labelServers(clusters: Cluster[]): (cluster: Cluster) => string {
+  const seen = new Set<string>();
+  const shared = new Set<string>();
+  for (const c of clusters) {
+    const label = clusterLabel(c);
+    if (seen.has(label)) shared.add(label);
+    seen.add(label);
+  }
+  return (cluster) =>
+    shared.has(clusterLabel(cluster)) ? (cluster.status.source.kubeconfig?.cluster.entry?.server ?? '') : '';
 }
 
 // One row per cluster with a kube-context: its name, its mode and where the
@@ -312,10 +338,12 @@ function clusterLabel(cluster: Cluster): string {
 // to the default.
 function ClusterModes({
   rows,
+  serverOf,
   onSet,
   onClear,
 }: {
   rows: { cluster: Cluster; mode: AccountMode }[];
+  serverOf: (cluster: Cluster) => string;
   onSet: (clusterID: string, mode: PermissionMode) => void;
   onClear: (clusterID: string) => void;
 }) {
@@ -323,8 +351,9 @@ function ClusterModes({
     <Group title="Clusters" lede="A cluster follows the default mode unless you set one for it.">
       <ul className="divide-y rounded-lg border text-sm">
         {rows.map(({ cluster, mode }) => {
-          const context = distinctContext(cluster);
-          const label = clusterLabel(cluster);
+          const server = serverOf(cluster);
+          const details = [distinctContext(cluster), server].filter(Boolean);
+          const label = clusterLabel(cluster, server);
           return (
             <li key={cluster.id} aria-label={label} className="flex items-center gap-3 px-4 py-3">
               <div className="flex min-w-0 flex-1 flex-col gap-0.5 break-all">
@@ -332,14 +361,14 @@ function ClusterModes({
                   <VisibleText text={displayName(cluster)} />
                 </span>
                 <span className="text-xs text-muted-foreground">
-                  {context && (
-                    <>
+                  {details.map((detail) => (
+                    <span key={detail}>
                       <span className="font-mono">
-                        <VisibleText text={context} />
+                        <VisibleText text={detail} />
                       </span>
                       {' · '}
-                    </>
-                  )}
+                    </span>
+                  ))}
                   {SOURCES[mode.source]}
                 </span>
               </div>
@@ -367,11 +396,13 @@ function ClusterModes({
 // Picked by id, since two clusters can share a context.
 function ShowingFilter({
   clusters,
+  serverOf,
   value,
   onChange,
   error,
 }: {
   clusters: Cluster[];
+  serverOf: (cluster: Cluster) => string;
   value: string;
   onChange: (clusterID: string) => void;
   error: string | null;
@@ -388,7 +419,7 @@ function ShowingFilter({
           className="w-52"
           options={[
             { value: '', label: 'All clusters' },
-            ...clusters.map((c) => ({ value: c.id, label: clusterLabel(c) })),
+            ...clusters.map((c) => ({ value: c.id, label: clusterLabel(c, serverOf(c)) })),
           ]}
           value={value}
           onChange={onChange}

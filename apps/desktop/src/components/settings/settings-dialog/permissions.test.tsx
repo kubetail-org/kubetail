@@ -134,10 +134,12 @@ function settings(
   };
 }
 
-// A record of the clusters watch, named name or, with none, by its context.
-const cluster = (id: string, context: string, name: string | null = null) => ({
+// A record of the clusters watch, named name or, with none, by its context,
+// and with the server its kubeconfig entry names, if any.
+const cluster = (id: string, context: string, name: string | null = null, server: string | null = null) => ({
   id,
   spec: { name, source: { kubeconfig: { context } } },
+  status: { source: { kubeconfig: server ? { cluster: { entry: { server } } } : null } },
 });
 
 const row = (context: string) => screen.getByRole('listitem', { name: context });
@@ -238,6 +240,49 @@ describe('PermissionSettings', () => {
     expect(row('Prod (prod-a)')).toHaveTextContent('prod-a · Default mode');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Mode of Prod (prod-b)' }), 'Auto');
     expect(mutateMock).toHaveBeenCalledWith('permissionModeSet', { target: 'Kubernetes', account: 'c2', mode: 'Auto' });
+  });
+
+  // Two kubeconfig files can each supply a context of one name.
+  it('adds the server to the labels of two clusters of one context, and to nothing else', async () => {
+    const user = userEvent.setup();
+    clustersState.current = [
+      cluster('c1', 'dev-eks', null, 'https://a.example:6443'),
+      cluster('c2', 'prod-eu', 'Production', 'https://c.example:6443'),
+      cluster('c3', 'dev-eks', null, 'https://b.example:6443'),
+    ];
+    settingsState.current = settings({}, [
+      clusterMode('c1', 'Ask', 'Default'),
+      clusterMode('c2', 'ReadOnly', 'Entry'),
+      clusterMode('c3', 'Ask', 'Default'),
+    ]);
+    render(<PermissionSettings />);
+    const labels = ['dev-eks (https://a.example:6443)', 'Production (prod-eu)', 'dev-eks (https://b.example:6443)'];
+
+    expect(
+      within(screen.getByRole('combobox', { name: 'Showing' }))
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['All clusters', ...labels]);
+    expect(row(labels[2])).toHaveTextContent('https://b.example:6443 · Default mode');
+    await user.selectOptions(screen.getByRole('combobox', { name: `Mode of ${labels[2]}` }), 'Auto');
+    expect(mutateMock).toHaveBeenCalledWith('permissionModeSet', { target: 'Kubernetes', account: 'c3', mode: 'Auto' });
+
+    await user.click(screen.getByRole('button', { name: 'Add rule' }));
+    expect(
+      within(screen.getByLabelText('Cluster'))
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(labels);
+  });
+
+  it('adds no server to the label of a cluster whose kubeconfig entry is not read', () => {
+    clustersState.current = [cluster('c1', 'dev-eks', null, 'https://a.example:6443'), cluster('c2', 'dev-eks')];
+    render(<PermissionSettings />);
+    expect(
+      within(screen.getByRole('combobox', { name: 'Showing' }))
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['All clusters', 'dev-eks (https://a.example:6443)', 'dev-eks']);
   });
 
   it('says why the permissions could not be read, and asks again', async () => {
