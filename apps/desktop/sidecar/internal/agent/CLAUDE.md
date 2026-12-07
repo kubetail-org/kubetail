@@ -361,6 +361,9 @@ detect](../../../docs/adr/2026-11-28-detect-failures-without-a-model-and-triage-
   outcome write only while the incident holds the request, the admit only under its queued
   generation and the automatic cap. A write that changes the setting fails the automatic triages not yet started.
   A first line of `DISMISS` dismisses; anything else is attention.
+- **A signal reports an object only under its `status_verdict`**: a crash-loop or image-pull Pod and a
+  Node `failing`, a Pending Pod and a workload `failing` or `pending`. →
+  [ADR](../../../docs/adr/2026-12-07-a-monitor-signal-reports-an-object-only-under-an-agreeing-status-verdict.md).
 - **The reads serve the registered integrations' targets alone**, and what is under them. Each
   record is comparable (a zero value for null, JSON as stored, which the resolver decodes), so a
   watch diffs with `==`. A subscription joins `wg` through `enter`; `Close` ends it too.
