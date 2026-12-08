@@ -17,6 +17,7 @@ package kubesignals
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -74,41 +75,63 @@ var pendingKinds = []coveredKind{
 // statement is one statement of a reading and the signals its answer judges. A
 // signal is judged only while every kind it requires is watching; the owner
 // walk reads more kinds, but one that is not watching only moves a subject. A
-// statement with bind takes its arguments from it, given the signals the
-// statements before it left unknown, and is judged only when bind says so.
+// statement with bind takes its arguments from it, given what the statements
+// before it found, and is judged only when bind says so.
 type statement struct {
 	sql      string
 	signals  []string
 	requires []cluster.KindRef
-	// observe is what the answer observes, and what it finds recovering.
-	observe func(rows [][]any) ([]monitor.Observation, []monitor.Recovery)
-	bind    func(h cluster.ClusterCacheHealth, now time.Time, unknown map[string]monitor.ReadErrorCode) ([]any, monitor.ReadErrorCode, bool)
+	observe  func(rows [][]any) findings
+	bind     func(h cluster.ClusterCacheHealth, now time.Time, p prior) ([]any, monitor.ReadErrorCode, bool)
+}
+
+// findings is what one answer finds: its observations, the subjects it finds
+// recovering, and the uids of the Pods its signal reports, which the workload
+// signals and the catch-alls leave to it.
+type findings struct {
+	observations []monitor.Observation
+	recovering   []monitor.Recovery
+	held         []string
+}
+
+// prior is what the statements of a reading found so far: the signals they left
+// unknown, and the uids of the Pods a Pod signal reports.
+type prior struct {
+	unknown map[string]monitor.ReadErrorCode
+	held    map[string]bool
 }
 
 var workloadKinds = []cluster.KindRef{kindDeployment, kindStatefulSet, kindDaemonSet, kindReplicaSet, kindPod}
 
-// statements are read in order, since a bind reads which signals the statements
-// before it left unknown: stmtWorkloads follows the Pod signals, and the
-// catch-alls, stmtPending and stmtFailing, are last.
+// statements are read in order, since a bind reads what the statements before
+// it found: stmtWorkloads follows the Pod signals, and the catch-alls,
+// stmtPending and stmtFailing, are last.
 var statements = []statement{
-	{sql: stmtCrashLoop, signals: []string{SignalCrashLoop}, requires: []cluster.KindRef{kindPod}, observe: func(rows [][]any) ([]monitor.Observation, []monitor.Recovery) {
+	{sql: stmtCrashLoop, signals: []string{SignalCrashLoop}, requires: []cluster.KindRef{kindPod}, observe: func(rows [][]any) findings {
 		sighted, recovering := splitCrashLoops(rows)
-		return subjectRows(sighted, SignalCrashLoop, "pods"), recoveringSubjects(recovering, SignalCrashLoop)
+		f := podFindings(sighted, SignalCrashLoop)
+		f.recovering = recoveringSubjects(recovering, SignalCrashLoop)
+		for _, r := range recovering {
+			if r.held {
+				f.held = append(f.held, r.objectUID)
+			}
+		}
+		return f
 	}},
-	{sql: stmtImagePull, signals: []string{SignalImagePull}, requires: []cluster.KindRef{kindPod}, observe: func(rows [][]any) ([]monitor.Observation, []monitor.Recovery) {
-		return subjectRows(scanRows(rows, scanImagePull), SignalImagePull, "pods"), nil
+	{sql: stmtImagePull, signals: []string{SignalImagePull}, requires: []cluster.KindRef{kindPod}, observe: func(rows [][]any) findings {
+		return podFindings(scanRows(rows, scanImagePull), SignalImagePull)
 	}},
-	{sql: stmtPodPending, signals: []string{SignalPodPending}, requires: []cluster.KindRef{kindPod}, observe: func(rows [][]any) ([]monitor.Observation, []monitor.Recovery) {
-		return subjectRows(scanRows(rows, scanPodPending), SignalPodPending, "pods"), nil
+	{sql: stmtPodPending, signals: []string{SignalPodPending}, requires: []cluster.KindRef{kindPod}, observe: func(rows [][]any) findings {
+		return podFindings(scanRows(rows, scanPodPending), SignalPodPending)
 	}},
-	{sql: stmtNodeNotReady, signals: []string{SignalNodeNotReady}, requires: []cluster.KindRef{kindNode}, observe: func(rows [][]any) ([]monitor.Observation, []monitor.Recovery) {
-		return observeNodes(scanRows(rows, scanNode)), nil
+	{sql: stmtNodeNotReady, signals: []string{SignalNodeNotReady}, requires: []cluster.KindRef{kindNode}, observe: func(rows [][]any) findings {
+		return findings{observations: observeNodes(scanRows(rows, scanNode))}
 	}},
-	{sql: stmtWorkloads, signals: []string{SignalReplicasUnavailable, SignalRolloutStalled}, requires: workloadKinds, observe: func(rows [][]any) ([]monitor.Observation, []monitor.Recovery) {
-		return observeWorkloads(scanRows(rows, scanWorkload)), nil
+	{sql: stmtWorkloads, signals: []string{SignalReplicasUnavailable, SignalRolloutStalled}, requires: workloadKinds, observe: func(rows [][]any) findings {
+		return findings{observations: observeWorkloads(scanRows(rows, scanWorkload))}
 	},
-		bind: func(_ cluster.ClusterCacheHealth, _ time.Time, unknown map[string]monitor.ReadErrorCode) ([]any, monitor.ReadErrorCode, bool) {
-			return judgedPodSignals(unknown), "", true
+		bind: func(_ cluster.ClusterCacheHealth, _ time.Time, p prior) ([]any, monitor.ReadErrorCode, bool) {
+			return []any{uidsJSON(p.held)}, "", true
 		}},
 	catchAllStatement(SignalPending, stmtPending, pendingKinds, pendingFor),
 	catchAllStatement(SignalFailing, stmtFailing, failingKinds, finishedFor),
@@ -119,11 +142,11 @@ var statements = []statement{
 func catchAllStatement(signal, sql string, kinds []coveredKind, age time.Duration) statement {
 	return statement{
 		sql: sql, signals: []string{signal},
-		bind: func(h cluster.ClusterCacheHealth, now time.Time, unknown map[string]monitor.ReadErrorCode) ([]any, monitor.ReadErrorCode, bool) {
-			return bindCatchAll(h, kinds, now.Add(-age), unknown)
+		bind: func(h cluster.ClusterCacheHealth, now time.Time, p prior) ([]any, monitor.ReadErrorCode, bool) {
+			return bindCatchAll(h, kinds, now.Add(-age), p)
 		},
-		observe: func(rows [][]any) ([]monitor.Observation, []monitor.Recovery) {
-			return subjectRows(scanRows(rows, scanCatchAll), signal, "objects"), nil
+		observe: func(rows [][]any) findings {
+			return findings{observations: subjectRows(scanRows(rows, scanCatchAll), signal, "objects")}
 		},
 	}
 }
@@ -134,11 +157,12 @@ func catchAllStatement(signal, sql string, kinds []coveredKind, age time.Duratio
 func read(q cluster.CacheReading, uid string, now time.Time) (monitor.Reading, error) {
 	r := monitor.Reading{UID: uid, Unknown: map[string]monitor.ReadErrorCode{}}
 	health := q.Health()
+	p := prior{unknown: r.Unknown, held: map[string]bool{}}
 	for _, st := range statements {
 		code, judged := judge(health, st.requires)
 		var args []any
 		if judged && st.bind != nil {
-			args, code, judged = st.bind(health, now, r.Unknown)
+			args, code, judged = st.bind(health, now, p)
 		}
 		if judged {
 			res, err := q.Query(st.sql, args...)
@@ -146,9 +170,12 @@ func read(q cluster.CacheReading, uid string, now time.Time) (monitor.Reading, e
 				return monitor.Reading{}, fmt.Errorf("read %s: %w", st.signals[0], err)
 			}
 			if !res.More {
-				observations, recovering := st.observe(res.Rows)
-				r.Observations = append(r.Observations, observations...)
-				r.Recovering = append(r.Recovering, recovering...)
+				f := st.observe(res.Rows)
+				r.Observations = append(r.Observations, f.observations...)
+				r.Recovering = append(r.Recovering, f.recovering...)
+				for _, podUID := range f.held {
+					p.held[podUID] = true
+				}
 				continue
 			}
 			code = monitor.CodeTruncated
@@ -193,11 +220,11 @@ func kindCode(h cluster.ClusterCacheHealth, k cluster.KindRef) (monitor.ReadErro
 }
 
 // bindCatchAll is a catch-all statement's arguments: the kinds that watch, the
-// cut-off, and whether each signal it defers to is judged in this reading, as
-// none of unknown is. A kind that is out for good is left out, so it never
-// silences the others; one still catching up leaves the signal unknown with its
-// code.
-func bindCatchAll(h cluster.ClusterCacheHealth, kinds []coveredKind, cutoff time.Time, unknown map[string]monitor.ReadErrorCode) ([]any, monitor.ReadErrorCode, bool) {
+// cut-off, the Pods a Pod signal reports, and whether the workload signals and
+// node_not_ready are judged in this reading. A kind that is out for good is
+// left out, so it never silences the others; one still catching up leaves the
+// signal unknown with its code.
+func bindCatchAll(h cluster.ClusterCacheHealth, kinds []coveredKind, cutoff time.Time, p prior) ([]any, monitor.ReadErrorCode, bool) {
 	covered := [][2]string{}
 	for _, k := range kinds {
 		code, ok := kindCode(h, k.ref)
@@ -209,14 +236,15 @@ func bindCatchAll(h cluster.ClusterCacheHealth, kinds []coveredKind, cutoff time
 		}
 	}
 	coveredJSON, _ := json.Marshal(covered) // pairs of strings always marshal
-	args := append([]any{string(coveredJSON), cutoff.UnixMilli()}, judgedPodSignals(unknown)...)
-	return append(args, judged(unknown, SignalReplicasUnavailable), judged(unknown, SignalNodeNotReady)), "", true
+	return []any{string(coveredJSON), cutoff.UnixMilli(), uidsJSON(p.held),
+		judged(p.unknown, SignalReplicasUnavailable), judged(p.unknown, SignalNodeNotReady)}, "", true
 }
 
-// judgedPodSignals is whether crash_loop, image_pull and pod_pending are judged
-// in this reading, as none of unknown is: heldPods' arguments.
-func judgedPodSignals(unknown map[string]monitor.ReadErrorCode) []any {
-	return []any{judged(unknown, SignalCrashLoop), judged(unknown, SignalImagePull), judged(unknown, SignalPodPending)}
+// uidsJSON is the uids of held as a JSON array.
+func uidsJSON(held map[string]bool) string {
+	// A nil slice marshals null, which json_each reads as one NULL uid.
+	b, _ := json.Marshal(slices.AppendSeq([]string{}, maps.Keys(held))) // strings always marshal
+	return string(b)
 }
 
 // judged is whether signal is judged in this reading, as none of unknown is.
@@ -278,6 +306,16 @@ func subjectRows[R signalRow](rows []R, signal, count string) []monitor.Observat
 		i = j
 	}
 	return out
+}
+
+// podFindings is a Pod signal's findings from its rows: an observation per
+// subject, and every row's Pod reported.
+func podFindings[R signalRow](rows []R, signal string) findings {
+	held := make([]string, 0, len(rows))
+	for _, r := range rows {
+		held = append(held, r.head().objectUID)
+	}
+	return findings{observations: subjectRows(rows, signal, "pods"), held: held}
 }
 
 // splitCrashLoops scans the rows of stmtCrashLoop into those sighting a crash
