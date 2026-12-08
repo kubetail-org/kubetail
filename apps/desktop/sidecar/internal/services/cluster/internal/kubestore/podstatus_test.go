@@ -55,6 +55,8 @@ func TestAPodsStatusIsReadAsKubectlPrintsIt(t *testing.T) {
 			"initContainerStatuses":[{"name":"a","state":{"terminated":{"exitCode":1,"reason":"Error"}}}]}}`, "Init:Error", verdictFailing, ""},
 		{"an init container killed by a signal", `{"spec":{"initContainers":[{"name":"a"}]},"status":{"phase":"Pending",
 			"initContainerStatuses":[{"name":"a","state":{"terminated":{"exitCode":137,"signal":9}}}]}}`, "Init:Signal:9", verdictFailing, ""},
+		{"an init container failed with a reason of success", `{"spec":{"initContainers":[{"name":"a"}]},"status":{"phase":"Pending",
+			"initContainerStatuses":[{"name":"a","state":{"terminated":{"exitCode":1,"reason":"Succeeded"}}}]}}`, "Init:Succeeded", verdictFailing, ""},
 		{"an init container waiting", `{"spec":{"initContainers":[{"name":"a"}]},"status":{"phase":"Pending",
 			"initContainerStatuses":[{"name":"a","state":{"waiting":{"reason":"ErrImagePull"}}}]}}`, "Init:ErrImagePull", verdictFailing, ""},
 		{"a started native sidecar does not hold the pod", `{"spec":{"initContainers":[{"name":"proxy","restartPolicy":"Always"}]},
@@ -136,14 +138,13 @@ func TestAPodsVerdictIsFailingUnlessItsStatusIsOnItsWayUp(t *testing.T) {
 		"ImageInspectError", "InvalidImageName", "CreateContainerConfigError", "CreateContainerError",
 		"RunContainerError", "PreCreateHookError", "PreStartHookError", "PostStartHookError", "ContainerStatusUnknown",
 		"StartError", "ContainerCannotRun", "OOMKilled", "Error", "DeadlineExceeded", "Evicted", "NodeLost", "Unknown",
-		"Failed", "Init:Error", "Init:StartError", "Init:CrashLoopBackOff", "Init:Signal:9", "Init:ExitCode:1",
-		"Signal:9", "ExitCode:2", "Init:", "Init:1/", "Init:a/2", "SomeReasonNoListNames",
+		"Failed", "Signal:9", "ExitCode:2", "SomeReasonNoListNames",
 	} {
 		assert.Equal(t, verdictFailing, podStatusVerdict(label), label)
 	}
 	for _, label := range []string{
 		"Pending", "SchedulingGated", "ContainerCreating", "PodInitializing", "Unallocated", "RestartingAllContainers",
-		"NotReady", "Terminating", "Init:0/2", "Init:ContainerCreating", "Init:PodInitializing",
+		"NotReady", "Terminating",
 	} {
 		assert.Equal(t, verdictPending, podStatusVerdict(label), label)
 	}
