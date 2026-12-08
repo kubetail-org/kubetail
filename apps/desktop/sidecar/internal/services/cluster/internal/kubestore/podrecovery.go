@@ -75,14 +75,15 @@ type retry struct {
 }
 
 // retryOf reads a container status's running retry: a run of a container that has run
-// before. A run with no start time makes no retry. probed and ready are the container's.
-func retryOf(c map[string]any, probed, ready bool) (retry, bool) {
+// before, nil for none. A run with no start time makes no retry. probed and ready are the
+// container's.
+func retryOf(c map[string]any, probed, ready bool) *retry {
 	started := millisAt(c, "state", "running", "startedAt")
 	_, ranBefore := nestedMap(c, "lastState", "terminated")
 	if started <= 0 || (!ranBefore && intAt(c, "restartCount") == 0) {
-		return retry{}, false
+		return nil
 	}
-	return retry{startedAt: started, probed: probed, ready: ready}, true
+	return &retry{startedAt: started, probed: probed, ready: ready}
 }
 
 // storedContainer is the status a container's row holds, which a write replacing it reads.
@@ -99,10 +100,44 @@ type storedContainer struct {
 	statusExpiresAt int64
 }
 
+// statusRow is the row's status columns under name, with no expiry, so a kept row is not
+// reread again.
+func (s storedContainer) statusRow(name string) containerStatusRow {
+	return containerStatusRow{Name: name, IsInit: s.isInit, Position: s.position,
+		StatusLabel: nonEmpty(s.statusLabel), StatusVerdict: nonEmpty(s.statusVerdict), RetryFirstSeenAt: nonZero(s.retryFirstSeenAt)}
+}
+
+// resolvedContainer is a container with its retry resolved against its stored row.
+type resolvedContainer struct {
+	container podContainer
+	// status is the container's status: its retry's, else its ordinary one. statusExpiresAt is
+	// when it stops being true, 0 for a status that holds until the next update.
+	status          objectStatus
+	statusExpiresAt int64
+	// retryFirstSeenAt is when the cache first saw its retry, by its clock, 0 for none.
+	retryFirstSeenAt int64
+}
+
+// statusRow is the container's status columns.
+func (c resolvedContainer) statusRow() containerStatusRow {
+	row := c.container.statusRow()
+	row.StatusLabel, row.StatusVerdict = nonEmpty(c.status.Label), nonEmpty(c.status.Verdict)
+	row.StatusExpiresAt, row.RetryFirstSeenAt = nonZero(c.statusExpiresAt), nonZero(c.retryFirstSeenAt)
+	return row
+}
+
+// resolvedStatuses is each container's status, in list's order.
+func resolvedStatuses(list []resolvedContainer) []objectStatus {
+	out := make([]objectStatus, len(list))
+	for i, c := range list {
+		out[i] = c.status
+	}
+	return out
+}
+
 // resolve is the container at now, by the cache's clock, with its retry resolved against
-// stored, what its row holds, found when it has one: its status, when that stops being true
-// (statusExpiresAt, 0 for a status that holds until the next update), and when the cache first saw
-// its retry (retryFirstSeenAt).
+// stored, what its row holds, found when it has one. A container with no retry keeps its
+// ordinary status.
 //
 // A retry counts from its start, or from the cache's first sight of it when the kubelet's clock
 // puts the start later. The row keeps the first sight for the run, so neither the cache's clock
@@ -117,19 +152,20 @@ type storedContainer struct {
 // both are known, the same container id: an instance can be replaced at the same count. The
 // kubelet reports a running container's id and start; a status missing either is read as it
 // is reported, and the next whole one is read against the row it left.
-func (c podContainer) resolve(now int64, stored storedContainer, found bool) podContainer {
-	if !c.retrying {
-		return c
+func (c podContainer) resolve(now int64, stored storedContainer, found bool) resolvedContainer {
+	out := resolvedContainer{container: c, status: c.status}
+	r := c.retry
+	if r == nil {
+		return out
 	}
 	sameRun := found && stored.restartCount == c.restartCount &&
 		(stored.containerID == "" || c.containerID == "" || stored.containerID == c.containerID)
-	c.retryFirstSeenAt = now
+	out.retryFirstSeenAt = now
 	if sameRun && stored.retryFirstSeenAt > 0 {
-		c.retryFirstSeenAt = stored.retryFirstSeenAt
+		out.retryFirstSeenAt = stored.retryFirstSeenAt
 	}
-	r := c.retry
 	// start is on the cache's clock: the kubelet's start, unless that clock puts it later.
-	start := min(r.startedAt, c.retryFirstSeenAt)
+	start := min(r.startedAt, out.retryFirstSeenAt)
 	span := provenAfter.Milliseconds()
 	if r.probed {
 		span = RecoveringFor.Milliseconds()
@@ -149,48 +185,74 @@ func (c podContainer) resolve(now int64, stored storedContainer, found bool) pod
 	}
 	switch {
 	case !proven && now < startingUntil:
-		c.status = objectStatus{Label: LabelRecoveringStarting, Verdict: VerdictFailing, ClusterAt: r.startedAt}
-		c.statusExpiresAt = startingUntil
-		return c
+		out.status = objectStatus{Label: LabelRecoveringStarting, Verdict: VerdictFailing, ClusterAt: r.startedAt}
+		out.statusExpiresAt = startingUntil
+		return out
 	case !proven, !wasRunning && now-start >= RecoveringFor.Milliseconds():
-		return c
+		return out
 	}
 	until := now + RecoveringFor.Milliseconds()
 	if wasRunning && runningUntil > 0 {
 		until = min(until, runningUntil)
 	}
 	if until > now {
-		c.status = objectStatus{Label: LabelRecoveringRunning, Verdict: VerdictPending, ClusterAt: r.startedAt}
-		c.statusExpiresAt = until
+		out.status = objectStatus{Label: LabelRecoveringRunning, Verdict: VerdictPending, ClusterAt: r.startedAt}
+		out.statusExpiresAt = until
 	}
-	return c
+	return out
 }
 
 // recovering says a container of the pod is running a retry that can read as recovering at
 // now, which only the stored rows can resolve.
 func (p podReading) recovering(now int64) bool {
-	recent := func(c podContainer) bool { return c.retrying && now-c.retry.startedAt < settledAfter.Milliseconds() }
+	recent := func(c podContainer) bool {
+		return c.retry != nil && now-c.retry.startedAt < settledAfter.Milliseconds()
+	}
 	return slices.ContainsFunc(p.inits, recent) || slices.ContainsFunc(p.regulars, recent)
+}
+
+// resolvedPod is a pod with each container's retry resolved against its stored rows.
+type resolvedPod struct {
+	pod             podReading
+	inits, regulars []resolvedContainer
 }
 
 // resolve is the pod with each container's retry resolved at now against stored, its rows by
 // name.
-func (p podReading) resolve(now int64, stored map[string]storedContainer) podReading {
-	resolveAll := func(list []podContainer) []podContainer {
-		out := slices.Clone(list)
-		for i, c := range out {
+func (p podReading) resolve(now int64, stored map[string]storedContainer) resolvedPod {
+	resolveAll := func(list []podContainer) []resolvedContainer {
+		out := make([]resolvedContainer, len(list))
+		for i, c := range list {
 			s, found := stored[c.name]
 			out[i] = c.resolve(now, s, found)
 		}
 		return out
 	}
-	p.inits, p.regulars = resolveAll(p.inits), resolveAll(p.regulars)
-	return p
+	return resolvedPod{pod: p, inits: resolveAll(p.inits), regulars: resolveAll(p.regulars)}
+}
+
+// status is the pod's status, read from its containers' resolved statuses.
+func (p resolvedPod) status() objectStatus {
+	return p.pod.statusWith(resolvedStatuses(p.inits), resolvedStatuses(p.regulars))
+}
+
+// containers is the pod's containers, init containers first, each list in its order.
+func (p resolvedPod) containers() []resolvedContainer {
+	return slices.Concat(p.inits, p.regulars)
+}
+
+// statusRows is each container's status columns, init containers first.
+func (p resolvedPod) statusRows() []containerStatusRow {
+	var out []containerStatusRow
+	for _, c := range p.containers() {
+		out = append(out, c.statusRow())
+	}
+	return out
 }
 
 // statusExpiresAt is when the first of the pod's container statuses stops being true, 0 for
 // none.
-func (p podReading) statusExpiresAt() int64 {
+func (p resolvedPod) statusExpiresAt() int64 {
 	var first int64
 	for _, c := range p.containers() {
 		if c.statusExpiresAt > 0 && (first == 0 || c.statusExpiresAt < first) {
@@ -325,23 +387,12 @@ func (e expiredStatus) status(now int64, stored map[string]storedContainer) (obj
 	if err != nil {
 		var rows []containerStatusRow
 		for name, s := range stored {
-			rows = append(rows, containerStatusRow{Name: name, IsInit: s.isInit, Position: s.position,
-				StatusLabel: nonEmpty(s.statusLabel), StatusVerdict: nonEmpty(s.statusVerdict), RetryFirstSeenAt: nonZero(s.retryFirstSeenAt)})
+			rows = append(rows, s.statusRow(name))
 		}
 		return e.stored, 0, rows
 	}
 	pod := readPod(u.Object, conditionsOf(&u)).resolve(now, stored)
-	var rows []containerStatusRow
-	add := func(list []podContainer, isInit int64) {
-		for _, c := range list {
-			rows = append(rows, containerStatusRow{Name: c.name, IsInit: isInit, Position: int64(c.position),
-				StatusLabel: nonEmpty(c.status.Label), StatusVerdict: nonEmpty(c.status.Verdict), StatusExpiresAt: nonZero(c.statusExpiresAt),
-				RetryFirstSeenAt: nonZero(c.retryFirstSeenAt)})
-		}
-	}
-	add(pod.inits, 1)
-	add(pod.regulars, 0)
-	return pod.status(), pod.statusExpiresAt(), rows
+	return pod.status(), pod.statusExpiresAt(), pod.statusRows()
 }
 
 // containersMoved says a container's label or verdict differs from its stored row's: a change

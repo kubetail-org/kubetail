@@ -155,7 +155,7 @@ func projectObject(u *unstructured.Unstructured, fingerprinter *Fingerprinter) (
 		row.status = statusPod(u, statuses)
 		row.pod = readPodWith(sanitized.Object, row.Conditions, statuses)
 		row.objectStatus = row.pod.status()
-		row.Containers = row.pod.withStatuses(readContainerRows(sanitized.Object, statuses))
+		row.Containers = withStatuses(readContainerRows(sanitized.Object, statuses), row.pod.statusRows())
 	} else {
 		row.status = extractStatus(u, row.Conditions)
 		row.objectStatus = readObjectStatus(sanitized, row.Conditions)
@@ -467,7 +467,7 @@ func resolveStatus(ctx context.Context, st stmts, row objectRow, stamp writeStam
 		return objectStatus{}, 0, "", err
 	}
 	pod := row.pod.resolve(stamp.wall, stored)
-	containersJSON, err := rowsJSON(pod.withStatuses(row.Containers))
+	containersJSON, err := rowsJSON(withStatuses(row.Containers, pod.statusRows()))
 	if err != nil { // coverage:ignore plain values always marshal
 		return objectStatus{}, 0, "", err
 	}

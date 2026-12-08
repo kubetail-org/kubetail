@@ -26,10 +26,12 @@ import (
 // Recovering label (podrecovery.go). The pod's status is read from these alone (podstatus.go),
 // and each is stored on its containers row.
 
-// podContainer is one entry of a pod's container status lists, as its status is read.
+// podContainer is one entry of a pod's container status lists, as its body says: its status is
+// its ordinary one, and a retry it runs is not yet resolved (resolvedContainer).
 type podContainer struct {
 	name string
-	// position is the container's place in its spec's list.
+	// isInit says it is an init container, and position is its place in its spec's list.
+	isInit   bool
 	position int
 	// holdsPod says an init container keeps its pod initializing: it has not finished
 	// cleanly, and is not a native sidecar that has started.
@@ -41,16 +43,10 @@ type podContainer struct {
 	// run it is on now.
 	restartCount int64
 	containerID  string
-	// retry is the run the container is retrying, when retrying says it is on one.
-	retry    retry
-	retrying bool
-	// status is the container's status, empty for a container with no state yet, and
-	// statusExpiresAt when it stops being true, 0 for a status that holds until the next
-	// update.
-	status          objectStatus
-	statusExpiresAt int64
-	// retryFirstSeenAt is when the cache first saw its retry, by its clock, 0 for none.
-	retryFirstSeenAt int64
+	// retry is the run the container is retrying, nil for none.
+	retry *retry
+	// status is the container's ordinary status, empty for a container with no state yet.
+	status objectStatus
 }
 
 // readContainers reads each container of specs, a spec list, that has a status in statuses, its
@@ -70,7 +66,7 @@ func readContainers(specs []any, statuses statusList, isInit, retries bool) []po
 // isInit, given its container's spec and its place in the spec's list. retries says the pod can
 // be recovering.
 func readContainer(c, spec map[string]any, position int, isInit, retries bool) podContainer {
-	out := podContainer{name: stringField(c, "name"), position: position, restartCount: intAt(c, "restartCount")}
+	out := podContainer{name: stringField(c, "name"), isInit: isInit, position: position, restartCount: intAt(c, "restartCount")}
 	waiting, _ := nestedMap(c, "state", "waiting")
 	term, terminated := nestedMap(c, "state", "terminated")
 	_, running := nestedMap(c, "state", "running")
@@ -96,7 +92,7 @@ func readContainer(c, spec map[string]any, position int, isInit, retries bool) p
 	}
 	if retries {
 		_, probed := nestedMap(spec, "readinessProbe")
-		out.retry, out.retrying = retryOf(c, probed, ready)
+		out.retry = retryOf(c, probed, ready)
 	}
 	return out
 }
@@ -137,20 +133,49 @@ func (p podReading) containers() []podContainer {
 	return slices.Concat(p.inits, p.regulars)
 }
 
-// withStatuses is rows with each container's status columns set from its status by name. A
-// row with no status beside it keeps none.
-func (p podReading) withStatuses(rows []containerRow) []containerRow {
-	byName := make(map[string]podContainer, len(p.inits)+len(p.regulars))
+// ordinaryStatuses is each container's ordinary status, in list's order.
+func ordinaryStatuses(list []podContainer) []objectStatus {
+	out := make([]objectStatus, len(list))
+	for i, c := range list {
+		out[i] = c.status
+	}
+	return out
+}
+
+// statusRow is the container's status columns, with its ordinary status, no expiry and no
+// retry seen.
+func (c podContainer) statusRow() containerStatusRow {
+	var isInit int64
+	if c.isInit {
+		isInit = 1
+	}
+	return containerStatusRow{Name: c.name, IsInit: isInit, Position: int64(c.position),
+		StatusLabel: nonEmpty(c.status.Label), StatusVerdict: nonEmpty(c.status.Verdict)}
+}
+
+// statusRows is each container's status columns, init containers first.
+func (p podReading) statusRows() []containerStatusRow {
+	var out []containerStatusRow
 	for _, c := range p.containers() {
-		byName[c.name] = c
+		out = append(out, c.statusRow())
+	}
+	return out
+}
+
+// withStatuses is rows with each container's status columns set from statuses by name. A row
+// with no status beside it keeps none.
+func withStatuses(rows []containerRow, statuses []containerStatusRow) []containerRow {
+	byName := make(map[string]containerStatusRow, len(statuses))
+	for _, s := range statuses {
+		byName[s.Name] = s
 	}
 	out := slices.Clone(rows)
 	for i := range out {
-		c := byName[out[i].Name]
-		out[i].StatusLabel = nonEmpty(c.status.Label)
-		out[i].StatusVerdict = nonEmpty(c.status.Verdict)
-		out[i].StatusExpiresAt = nonZero(c.statusExpiresAt)
-		out[i].RetryFirstSeenAt = nonZero(c.retryFirstSeenAt)
+		s := byName[out[i].Name]
+		out[i].StatusLabel = s.StatusLabel
+		out[i].StatusVerdict = s.StatusVerdict
+		out[i].StatusExpiresAt = s.StatusExpiresAt
+		out[i].RetryFirstSeenAt = s.RetryFirstSeenAt
 	}
 	return out
 }
