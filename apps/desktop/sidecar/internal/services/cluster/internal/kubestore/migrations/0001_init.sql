@@ -67,11 +67,11 @@ CREATE TABLE kind_cookies (
 -- row: writer_version is the build's version of what a write derives from a body, these
 -- columns and the side tables. A NULL body_hash never matches.
 --
--- phase, ready_count, total_count, restart_count and node_name are readings kubestore
--- materializes at write time (its status.go) so the cache is queryable in SQL — "which
+-- phase, ready_count, total_count, restart_count and node_name are columns kubestore
+-- materializes at write time (objectfacts.go) so the cache is queryable in SQL — "which
 -- pods in this namespace are not ready" — without unpacking a body per row. The webview
 -- derives its cells from raw_json, which is why the body is served verbatim. Each is
--- nullable, and a kind with no meaningful reading stores NULL rather than a zero that would
+-- nullable, and a kind with no meaningful count stores NULL rather than a zero that would
 -- read as "none ready".
 --
 -- phase is status.phase as the object has it, for every kind. The others, per kind:
@@ -88,10 +88,10 @@ CREATE TABLE kind_cookies (
 --   Job         ready_count: 1 if Complete=True else 0, of 1
 --
 -- status_verdict, status_label, status_first_seen_at and status_cluster_at are a write-time
--- reading of an object's status, which the dashboard draws (objectstatus.go): what the status
+-- judgement of an object's status, which the dashboard draws (objectstatus.go): what the status
 -- amounts to (ok, pending, failing or paused); the dashboard's label for it, display text that
 -- often uses kubectl's word; the cache's clock at the first write that showed the verdict; and the
--- cluster's own time on the fact the reading came from, NULL when that fact carries none. Times
+-- cluster's own time on the fact the status came from, NULL when that fact carries none. Times
 -- are milliseconds. KubeQuery's objects view shows them. NULL for a kind with no reader, and for
 -- an object with no status yet.
 --
@@ -202,8 +202,8 @@ CREATE TABLE labels (
 CREATE INDEX labels_key_value ON labels(key, value);
 
 -- containers: one row per container of a core Pod, init containers included, its spec and
--- its status joined by name, written with the Pod as its labels are. The quantities are
--- parsed: cores for CPU, bytes for memory. container_id is the runtime's id of the instance
+-- its containerStatuses entry joined by name, written with the Pod as its labels are. The
+-- quantities are parsed: cores for CPU, bytes for memory. container_id is the runtime's id of the instance
 -- the state describes, NULL while it waits, and last_container_id that of the one before it:
 -- each names one log. last_started_at and last_finished_at are when the one before it ran, in
 -- millis by the kubelet's clock, from lastState.terminated, NULL where the kubelet reports no
@@ -214,7 +214,7 @@ CREATE INDEX labels_key_value ON labels(key, value);
 -- status_label, status_verdict and status_expires_at are the container's own status, read as
 -- the objects columns of those names are and in the same words (containerstatus.go): a retry's
 -- is resolved against the row it replaces (podrecovery.go), and status_expires_at is when that
--- reading ends. A Pod's status is read from them. NULL for a container with no status yet.
+-- status ends. A Pod's status is read from them. NULL for a container with no status yet.
 -- retry_first_seen_at is when the cache first saw the run's retry, by its clock, kept for the
 -- run: the retry counts from the kubelet's start unless that clock puts it later, so its
 -- deadlines never move. NULL for a container whose retry is settled or not on one.

@@ -239,7 +239,7 @@ var statements = []sqlstmt.Statement{
 			status_verdict=excluded.status_verdict,
 			-- The first sight follows the verdict, never the label: a failing pod's label can
 			-- flip between Error and CrashLoopBackOff every few minutes. It is the cache's
-			-- clock alone; the cluster's own time on the reading is status_cluster_at.
+			-- clock alone; the cluster's own time on the status is status_cluster_at.
 			status_first_seen_at=CASE WHEN excluded.status_verdict IS objects.status_verdict
 			  THEN COALESCE(objects.status_first_seen_at, excluded.status_first_seen_at)
 			  ELSE excluded.status_first_seen_at END,
@@ -343,7 +343,7 @@ var statements = []sqlstmt.Statement{
 		       raw_json
 		FROM objects WHERE status_expires_at <= ?1 ORDER BY status_expires_at LIMIT ?2`),
 	// ?2 the label, ?3 the verdict, ?5 the cluster's time and ?7 the expiry a reread gives row ?1.
-	// A new verdict is first seen at ?4, and a changed reading takes the write position ?6, as
+	// A new verdict is first seen at ?4, and a changed status takes the write position ?6, as
 	// stmtUpsertObject has them; so does a container's, which ?8 says moved.
 	stmtRewriteStatus: sqlstmt.OnWriter(`
 		UPDATE objects SET

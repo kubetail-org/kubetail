@@ -21,7 +21,7 @@ import "context"
 // must run before the write that replaces them.
 func recordHistory(ctx context.Context, st stmts, row objectRow, stamp writeStamp) error {
 	rv := nullIfEmpty(row.ResourceVersion)
-	if _, err := st.Exec(ctx, stmtRecordPhase, row.UID, stamp.seq, stamp.wall, nullIfEmpty(row.status.Phase), rv); err != nil {
+	if _, err := st.Exec(ctx, stmtRecordPhase, row.UID, stamp.seq, stamp.wall, nullIfEmpty(row.facts.Phase), rv); err != nil {
 		return err
 	}
 	if _, err := st.Exec(ctx, stmtRecordConditions, row.UID, stamp.seq, stamp.wall, row.conditionsJSON, rv); err != nil {

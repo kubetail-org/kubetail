@@ -431,7 +431,7 @@ func TestAWriteThatChangesTheVerdictIsFirstSeenAtThatWrite(t *testing.T) {
 
 	assert.Equal(t, []any{int64(2000), ms(t, transitioned)}, statusTimes(t, s, "n"))
 
-	// A cordon's fact carries no time, so the cluster's time goes with the reading it was on.
+	// A cordon's fact carries no time, so the cluster's time goes with the status it was on.
 	f.now = func() int64 { return 3000 }
 	require.NoError(t, s.ApplyChange(ctx, nodeKind, watch.Modified, nodeBody(t, "3", "True", created, true)))
 

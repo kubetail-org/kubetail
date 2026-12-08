@@ -66,15 +66,15 @@ const (
 	heldReasons      = crashLoopReasons + `, ` + imagePullReasons
 )
 
-// pendingCandidates is the Pending Pods judged pending or failing, neither being
-// deleted nor of recoveringPods, none of whose containers waits for a container
-// signal. A Pod being deleted is ending: the status reader labels it Terminating
-// and judges it pending, which the verdict alone would let through.
-var pendingCandidates = `SELECT p.uid, p.name, p.node_name
+// pendingPodCandidates is the Pending Pods judged pending or failing, neither
+// being deleted nor of heldRetryPods, none of whose containers waits for a
+// container signal. A Pod being deleted is ending: the status reader labels it
+// Terminating and judges it pending, which the verdict alone would let through.
+var pendingPodCandidates = `SELECT p.uid, p.name, p.node_name
   FROM main.objects p INDEXED BY objects_kind_phase
   WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.phase = 'Pending'
     AND p.status_verdict IN (` + sqlPending + `, ` + sqlFailing + `) AND p.status_label IS NOT ` + sqlTerminating + `
-    AND p.uid NOT IN (` + recoveringPods + `)
+    AND p.uid NOT IN (` + heldRetryPods + `)
     AND NOT EXISTS (SELECT 1 FROM main.containers c
       WHERE c.pod_uid = p.uid AND c.state = 'waiting' AND c.reason IN (` + heldReasons + `))`
 
@@ -130,9 +130,9 @@ const notReadyNodes = `o.api_version = 'v1' AND o.kind = 'Node' AND o.ready_coun
 // crash loop's: the kubelet keeps a container's back-off for as long after a restart.
 const crashLoopRun = 10 * time.Minute
 
-// retryPods is the Pods whose status is a crash loop's retry, between two of its
-// back-offs: each is a recovery of the crash loop, which keeps its incident
-// open. A retry is a crash loop's when its container runs and reads as
+// crashLoopRetryPods is the Pods whose status is a crash loop's retry, between
+// two of its back-offs: each is a recovery of the crash loop, which keeps its
+// incident open. A retry is a crash loop's when its container runs and reads as
 // recovering, has restarted at least twice, and ran less than crashLoopRun the
 // run before: the kubelet restarts a first crash at once, so a Pod that
 // restarted once is any other Pod that is not ready. A run missing its start or
@@ -141,7 +141,7 @@ const crashLoopRun = 10 * time.Minute
 // which may read the same. The Pod labels confine it to a Pod whose status is
 // the retry's: one that reads another container's failure stays visible to the
 // other signals.
-var retryPods = `SELECT p.uid FROM main.objects p INDEXED BY objects_kind_verdict
+var crashLoopRetryPods = `SELECT p.uid FROM main.objects p INDEXED BY objects_kind_verdict
   WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.status_verdict IN (` + sqlFailing + `, ` + sqlPending + `)
     AND p.status_label IN (` + sqlRecovering + `, ` + sqlInitRecovering + `)
     AND EXISTS (SELECT 1 FROM main.containers c WHERE c.pod_uid = p.uid
@@ -149,11 +149,11 @@ var retryPods = `SELECT p.uid FROM main.objects p INDEXED BY objects_kind_verdic
       AND c.restart_count >= 2
       AND c.last_finished_at - c.last_started_at < ` + strconv.FormatInt(crashLoopRun.Milliseconds(), 10) + `)`
 
-// recoveringPods is the retryPods that are the crash loop's alone, which no
-// other signal reports: all but one reading `Recovering · Running`, a regular
-// container's proven retry, whose Pod is ready. An init container's Pod stays
-// Pending through `Init:Recovering · Running` too.
-var recoveringPods = retryPods + ` AND p.status_label <> ` + sqlRecoveringRunning
+// heldRetryPods is the crashLoopRetryPods that are the crash loop's alone,
+// which no other signal reports: all but one reading `Recovering · Running`, a
+// regular container's proven retry, whose Pod is ready. An init container's Pod
+// stays Pending through `Init:Recovering · Running` too.
+var heldRetryPods = crashLoopRetryPods + ` AND p.status_label <> ` + sqlRecoveringRunning
 
 // heldUIDs is the uids of the Pods the Pod signals of this reading report, one
 // per row: ?n, a JSON array the Pod statements' answers fill. A signal left
@@ -163,14 +163,14 @@ func heldUIDs(n int) string {
 }
 
 var (
-	// stmtCrashLoop answers a crashLoopRow per hit. A recovering row is a Pod of
-	// retryPods and carries nothing more: the crash loop's, but not a sighting
-	// of it. held is 0 for a proven retry alone, which recoveringPods leaves
-	// out: its Pod is ready, so the other signals still judge it.
+	// stmtCrashLoop answers a crashLoopRow per hit. A recovering row is a Pod
+	// of crashLoopRetryPods and carries nothing more: the crash loop's, but not a
+	// sighting of it. held is 0 for a proven retry alone, which heldRetryPods
+	// leaves out: its Pod is ready, so the other signals still judge it.
 	stmtCrashLoop = podSignal("", `SELECT *, 0 AS recovering, 1 AS held FROM (`+containerHits(crashLoopReasons)+`)
   UNION ALL
   SELECT uid, name, node_name, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, 1, status_label <> `+sqlRecoveringRunning+` FROM main.objects
-  WHERE uid IN (`+retryPods+`)`,
+  WHERE uid IN (`+crashLoopRetryPods+`)`,
 		`h.pod_name, h.node_name, h.container, h.image, h.restart_count, h.last_reason, h.last_exit_code, h.recovering, h.held`)
 	// stmtImagePull answers an imagePullRow per hit.
 	stmtImagePull = podSignal("", containerHits(imagePullReasons),
@@ -181,7 +181,7 @@ var (
 	// prefixes it; else Pending. A body is decompressed for a candidate alone,
 	// once, for the condition's message, which the cache keeps nowhere else:
 	// SQLite would otherwise flatten the bodies into each use of b.
-	stmtPodPending = podSignal(`candidates AS MATERIALIZED (`+pendingCandidates+`),
+	stmtPodPending = podSignal(`candidates AS MATERIALIZED (`+pendingPodCandidates+`),
 bodies AS MATERIALIZED (
   SELECT c.uid, c.name, c.node_name, body(o.raw_json) AS b
   FROM candidates c JOIN main.objects o ON o.uid = c.uid
@@ -353,11 +353,11 @@ func (r podPendingRow) detail() map[string]string {
 
 // nodeRow is a row of stmtNodeNotReady: a Node and its Ready condition.
 type nodeRow struct {
-	name, status, reason, message string
+	name, conditionStatus, reason, message string
 }
 
 func scanNode(r []any) nodeRow {
-	return nodeRow{name: text(r[0]), status: text(r[1]), reason: text(r[2]), message: text(r[3])}
+	return nodeRow{name: text(r[0]), conditionStatus: text(r[1]), reason: text(r[2]), message: text(r[3])}
 }
 
 // workloadRow is a row of stmtWorkloads.

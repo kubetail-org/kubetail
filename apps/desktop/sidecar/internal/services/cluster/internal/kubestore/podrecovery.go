@@ -32,7 +32,7 @@ import (
 // are the ADR's (docs/adr/2026-12-07-read-a-crash-loops-retry-as-recovering.md); each container
 // keeps its own (docs/adr/2026-12-07-read-a-status-per-container-and-the-pods-from-its-worst.md).
 //
-// The reading is not the body's alone. The ten minutes count from the cache's first sight of
+// The status is not the body's alone. The ten minutes count from the cache's first sight of
 // Recovering · Running, so a write reads the containers rows it replaces
 // (storedContainersOf), and a row's status_expires_at is when its status stops being true if
 // nothing else happens. The pod's row holds the earliest of its containers', and the janitor
@@ -202,9 +202,9 @@ func (c podContainer) resolve(now int64, stored storedContainer, found bool) res
 	return out
 }
 
-// recovering says a container of the pod is running a retry that can read as recovering at
-// now, which only the stored rows can resolve.
-func (p podReading) recovering(now int64) bool {
+// needsStoredRows says a container of the pod is running a retry that can read as recovering
+// at now, which only the stored rows can resolve.
+func (p podReading) needsStoredRows(now int64) bool {
 	recent := func(c podContainer) bool {
 		return c.retry != nil && now-c.retry.startedAt < settledAfter.Milliseconds()
 	}
@@ -376,7 +376,7 @@ func rereadStatuses(ctx context.Context, st stmts, stamp writeStamp, limit int) 
 }
 
 // status is the status the pod's stored body gives at now, against its containers' stored
-// rows, and each container's. A body that does not read keeps its stored readings with no
+// rows, and each container's. A body that does not read keeps its stored statuses with no
 // expiry, so a damaged row is not reread forever.
 func (e expiredStatus) status(now int64, stored map[string]storedContainer) (objectStatus, int64, []containerStatusRow) {
 	body, err := decompressRaw(e.raw)

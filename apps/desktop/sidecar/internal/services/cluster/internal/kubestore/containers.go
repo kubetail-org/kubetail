@@ -17,7 +17,7 @@ package kubestore
 import "k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 // containerRow is one row of the containers table: a Pod's container, its spec and its
-// status joined by name. The JSON names are the columns, since the rows bind as one JSON
+// containerStatuses entry joined by name. The JSON names are the columns, since the rows bind as one JSON
 // argument; a nil is a field the body did not say.
 type containerRow struct {
 	IsInit          int     `json:"is_init"`
@@ -61,18 +61,18 @@ func containersOf(u *unstructured.Unstructured) []containerRow {
 	if !isCorePod(u) {
 		return nil
 	}
-	return readContainerRows(u.Object, readPodStatuses(u.Object))
+	return readContainerRows(u.Object, readKubeContainerStatuses(u.Object))
 }
 
-// readContainerRows reads a pod body's containers, each joined by name to its status in statuses,
-// the body's own.
-func readContainerRows(pod map[string]any, statuses podStatuses) []containerRow {
+// readContainerRows reads a pod body's containers, each joined by name to its entry in
+// kubeStatuses, the body's own.
+func readContainerRows(pod map[string]any, kubeStatuses kubeContainerStatuses) []containerRow {
 	var rows []containerRow
 	for _, list := range []struct {
-		isInit   int
-		field    string
-		statuses statusList
-	}{{1, "initContainers", statuses.inits}, {0, "containers", statuses.regulars}} {
+		isInit       int
+		field        string
+		kubeStatuses kubeContainerStatusList
+	}{{1, "initContainers", kubeStatuses.inits}, {0, "containers", kubeStatuses.regulars}} {
 		for i, c := range nestedSlice(pod, "spec", list.field) {
 			m, ok := c.(map[string]any)
 			if !ok {
@@ -90,8 +90,8 @@ func readContainerRows(pod map[string]any, statuses podStatuses) []containerRow 
 			row.CPULimit = quantityAt(m, "resources", "limits", "cpu")
 			row.MemoryRequest = quantityAt(m, "resources", "requests", "memory")
 			row.MemoryLimit = quantityAt(m, "resources", "limits", "memory")
-			if st, ok := list.statuses.byName[row.Name]; ok {
-				readStatus(&row, st)
+			if st, ok := list.kubeStatuses.byName[row.Name]; ok {
+				readKubeContainerStatus(&row, st)
 			}
 			rows = append(rows, row)
 		}
@@ -99,12 +99,13 @@ func readContainerRows(pod map[string]any, statuses podStatuses) []containerRow 
 	return rows
 }
 
-// containerStates are the keys a status's state names one of, in the order they are looked
+// containerStates are the keys a containerStatuses entry's state names one of, in the order they are looked
 // for.
 var containerStates = []string{"running", "waiting", "terminated"}
 
-// readStatus fills the row's status columns from the container's status.
-func readStatus(row *containerRow, st map[string]any) {
+// readKubeContainerStatus fills the row's columns from st, the container's containerStatuses
+// entry.
+func readKubeContainerStatus(row *containerRow, st map[string]any) {
 	if ready, ok, err := unstructured.NestedBool(st, "ready"); ok && err == nil {
 		row.IsReady = new(int)
 		if ready {
@@ -134,8 +135,8 @@ func readStatus(row *containerRow, st map[string]any) {
 }
 
 // stateContainerID is the runtime id of the instance st's state describes: the
-// status's own while it runs, the terminated state's once it ends, and none while it
-// waits, whatever the status's own still names. The kubelet serves a log by the same
+// entry's own while it runs, the terminated state's once it ends, and none while it
+// waits, whatever the entry's own still names. The kubelet serves a log by the same
 // rule, so the id is the log's.
 func stateContainerID(st map[string]any, state *string) *string {
 	switch {

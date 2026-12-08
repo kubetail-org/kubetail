@@ -348,7 +348,7 @@ func observeNodes(rows []nodeRow) []monitor.Observation {
 	for _, r := range rows {
 		out = append(out, monitor.Observation{
 			Signal: SignalNodeNotReady, Subject: subjectOf(objectRef{apiVersion: "v1", kind: "Node", name: r.name}),
-			Detail: details("status", r.status, "reason", r.reason, "message", r.message),
+			Detail: details("status", r.conditionStatus, "reason", r.reason, "message", r.message),
 		})
 	}
 	return out
