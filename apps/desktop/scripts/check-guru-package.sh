@@ -11,10 +11,12 @@
 # directory Portage names after the version. check-builds-desktop.yml runs it
 # daily on main.
 #
-# Emerge takes the dependencies from Gentoo's binary package host, signed and
-# built for the desktop profile, since building WebKitGTK from source takes
-# hours. So only the two packages and the Go they need take the testing
-# keyword: the host builds for stable.
+# Emerge takes the dependencies from Gentoo's binary package host, signed,
+# since building WebKitGTK from source takes hours. The host builds for
+# stable, on systemd, and uses a binary only where its USE flags match, so
+# the container runs systemd's stage3 and desktop profile, with the keyring
+# flag the host's WebKitGTK has. Only the two packages and the Go they need
+# take the testing keyword.
 #
 # A Gentoo version has no SemVer prerelease, so the packages' is the files'
 # without one (0.0.0-g<sha> is 0.0.0). The .deb goes in DISTDIR under that
@@ -57,10 +59,10 @@ bash "$(dirname "$0")/render-guru-ebuild.sh" "$archive" >"$work/kubetail-desktop
 docker run --rm \
   -v "$work:/in:ro" -v "$deb:/package.deb:ro" -v "$archive:/archive.tar.gz:ro" \
   -e VERSION="$version" -e PV="$pv" -e ARCH="$arch" \
-  gentoo/stage3 bash -c '
+  gentoo/stage3:systemd bash -c '
     set -euo pipefail
     emerge-webrsync --quiet
-    eselect profile set "default/linux/$ARCH/23.0/desktop"
+    eselect profile set "default/linux/$ARCH/23.0/desktop/systemd"
     getuto
     export FEATURES="getbinpkg binpkg-request-signature"
     emerge --oneshot --quiet dev-util/pkgcheck
@@ -74,6 +76,8 @@ docker run --rm \
     mkdir -p /etc/portage/package.accept_keywords
     printf "%s ~$ARCH\n" dev-util/kubetail-desktop-bin dev-util/kubetail-desktop dev-lang/go \
       >/etc/portage/package.accept_keywords/kubetail-desktop
+    mkdir -p /etc/portage/package.use
+    echo "net-libs/webkit-gtk keyring" >/etc/portage/package.use/kubetail-desktop
 
     distdir="$(portageq envvar DISTDIR)"
     mkdir -p "$distdir"
@@ -106,6 +110,13 @@ docker run --rm \
 
     status=0
     for package in kubetail-desktop-bin kubetail-desktop; do
+      # Building WebKitGTK outlasts the job, so fail on a plan that would.
+      plan="$(emerge --pretend --verbose --color n "=dev-util/$package-$PV")"
+      echo "$plan"
+      if grep -q "^\[ebuild.* net-libs/webkit-gtk-" <<<"$plan"; then
+        echo "$package: the binary host has no WebKitGTK with these USE flags" >&2
+        exit 1
+      fi
       emerge --quiet "=dev-util/$package-$PV"
       for program in \
         /usr/bin/kubetail-desktop \
