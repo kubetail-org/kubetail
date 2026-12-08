@@ -141,15 +141,23 @@ var retryPods = `SELECT p.uid FROM main.objects p INDEXED BY objects_kind_verdic
 // Pending through `Init:Recovering · Running` too.
 var recoveringPods = retryPods + ` AND p.status_label <> 'Recovering · Running'`
 
+// heldPods is the Pods a Pod signal judged in this reading reports, after
+// candidatesCTE: a failing Pod waiting for a container signal, a pending
+// candidate, and a recovering Pod, which is the crash loop's. crashLoop,
+// imagePull and podPending are the parameters that say whether crash_loop,
+// image_pull and pod_pending are judged; what one left unknown reports nothing,
+// so it holds nothing.
+func heldPods(crashLoop, imagePull, podPending string) string {
+	return `SELECT pod_uid FROM (` + containerHits(crashLoopReasons) + `) WHERE ` + crashLoop + `
+  UNION
+  SELECT pod_uid FROM (` + containerHits(imagePullReasons) + `) WHERE ` + imagePull + `
+  UNION
+  SELECT uid FROM candidates WHERE ` + podPending + `
+  UNION
+  ` + recoveringPods + ` AND ` + crashLoop
+}
+
 var (
-	// heldPods is the Pods a Pod signal reports, after candidatesCTE: a failing Pod
-	// waiting for a container signal, a pending candidate, and a recovering Pod,
-	// which is the crash loop's.
-	heldPods = `SELECT pod_uid FROM (` + containerHits(heldReasons) + `)
-  UNION
-  SELECT uid FROM candidates
-  UNION
-  ` + recoveringPods
 	// stmtCrashLoop answers subject, pod, pod name, node, container, image,
 	// restarts, last reason, last exit code and whether the Pod is recovering: a
 	// Pod of retryPods, whose row carries nothing more, is the crash loop's but
@@ -190,11 +198,12 @@ SELECT name, c.value ->> '$.status', c.value ->> '$.reason', c.value ->> '$.mess
 FROM nodes LEFT JOIN json_each(nodes.b, '$.status.conditions') c ON c.value ->> '$.type' = 'Ready'
 ORDER BY name`
 	// stmtWorkloads answers each Deployment, StatefulSet and DaemonSet short of
-	// ready replicas none of whose Pods, its hits, holds a Pod signal: kind,
-	// namespace, name, ready, desired, updated, and whether it is rolling. A
-	// workload anywhere in a held Pod's chain is left out, not its top alone,
-	// since a custom resource may control the workload.
-	stmtWorkloads = `WITH RECURSIVE ` + candidatesCTE + `hits AS MATERIALIZED (` + heldPods + `)` + ownerWalk + `,
+	// ready replicas none of whose Pods, its hits, holds a Pod signal judged in
+	// this reading: kind, namespace, name, ready, desired, updated, and whether it
+	// is rolling. ?1 to ?3 say whether crash_loop, image_pull and pod_pending are
+	// judged. A workload anywhere in a held Pod's chain is left out, not its top
+	// alone, since a custom resource may control the workload.
+	stmtWorkloads = `WITH RECURSIVE ` + candidatesCTE + `hits AS MATERIALIZED (` + heldPods("?1", "?2", "?3") + `)` + ownerWalk + `,
 short AS MATERIALIZED (
   SELECT o.uid, o.kind, o.namespace, o.name, o.generation, o.ready_count, o.total_count, body(o.raw_json) AS b
   FROM main.objects o INDEXED BY objects_kind_verdict
@@ -260,17 +269,11 @@ ORDER BY kind, namespace, name`
 // signal of this reading reports: a Pod a Pod signal reports and its subject, a
 // short workload, a Node not ready. ?3 to ?7 say whether crash_loop, image_pull,
 // pod_pending, the workload signals and node_not_ready are judged; what one left
-// unknown reports nothing, so it skips nothing.
+// unknown reports nothing, so it skips nothing. A short workload stmtWorkloads
+// leaves out is in a held Pod's chain under the same arguments, so whatever
+// reaches it reaches that Pod's subject too.
 func catchAll(verdict, where string) string {
-	return `WITH RECURSIVE ` + candidatesCTE + `held AS MATERIALIZED (
-  SELECT pod_uid FROM (` + containerHits(crashLoopReasons) + `) WHERE ?3
-  UNION
-  SELECT pod_uid FROM (` + containerHits(imagePullReasons) + `) WHERE ?4
-  UNION
-  SELECT uid FROM candidates WHERE ?5
-  UNION
-  ` + recoveringPods + ` AND ?3
-),
+	return `WITH RECURSIVE ` + candidatesCTE + `held AS MATERIALIZED (` + heldPods("?3", "?4", "?5") + `),
 covered(api_version, kind) AS (SELECT value ->> 0, value ->> 1 FROM json_each(?1)),
 flagged AS MATERIALIZED (
   SELECT o.uid, o.kind, o.namespace, o.name, o.status_label
