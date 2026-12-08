@@ -3,6 +3,7 @@ title: A Pod recovering from a crash loop is the crash loop's
 date: 2026-12-07
 scope: sidecar
 status: Accepted
+amended_by: [Hold a recovering Pod for the crash loop only after a back-off](2026-12-07-hold-a-recovering-pod-for-the-crash-loop-only-after-a-back-off.md)
 ---
 
 # A Pod recovering from a crash loop is the crash loop's

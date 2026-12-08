@@ -111,10 +111,13 @@ const notReadyNodes = `o.api_version = 'v1' AND o.kind = 'Node' AND o.ready_coun
 // back-offs, which are the crash loop's: one reading `Recovering · Starting`,
 // and an init container's behind `Init:`, whose Pod stays Pending through
 // `Init:Recovering · Running` too. A regular container's `Recovering · Running`
-// is proven, so its Pod is ready.
+// is proven, so its Pod is ready. Only a Pod with a container on a crash loop's
+// retry is one (is_crash_loop_retry): a Pod that restarted once is any other Pod
+// that is not ready.
 const recoveringPods = `SELECT p.uid FROM main.objects p INDEXED BY objects_kind_verdict
   WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.status_verdict IN ('failing', 'pending')
-    AND p.status_label IN ('Recovering · Starting', 'Init:Recovering · Starting', 'Init:Recovering · Running')`
+    AND p.status_label IN ('Recovering · Starting', 'Init:Recovering · Starting', 'Init:Recovering · Running')
+    AND EXISTS (SELECT 1 FROM main.containers c WHERE c.pod_uid = p.uid AND c.is_crash_loop_retry = 1)`
 
 var (
 	// heldPods is the Pods a Pod signal reports, after candidatesCTE: a failing Pod
