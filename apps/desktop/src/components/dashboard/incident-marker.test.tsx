@@ -14,7 +14,7 @@
 
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { incidentRecord } from '@/test-utils';
 
@@ -52,11 +52,24 @@ describe('IncidentMarker', () => {
     expect(openDialog).toHaveBeenCalledWith('incidents', 'i1');
   });
 
-  it('names the incident in a tooltip on hover', async () => {
+  it('lists each incident with its state in a tooltip on hover', async () => {
     const user = userEvent.setup();
-    render(<IncidentMarker incidents={[incidentRecord()]} />);
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.parse('2026-11-01T00:10:00Z'));
+    render(
+      <IncidentMarker
+        incidents={[
+          incidentRecord({ id: 'a', lastStartedAt: '2026-11-01T00:00:00Z' }),
+          incidentRecord({ id: 'b', signalLabel: 'Pending', lastStartedAt: '2026-11-01T00:05:00Z' }),
+        ]}
+      />,
+    );
     await user.hover(marker());
-    expect(await screen.findByText('Open incident: Crash loop', { selector: ':not(button)' })).toBeInTheDocument();
+    const items = await screen.findAllByRole('listitem');
+    expect(items.map((li) => li.textContent)).toEqual(['Crash loop · Started 10m ago', 'Pending · Started 5m ago']);
   });
 
   it('names every open incident, and draws and opens the first', async () => {

@@ -377,7 +377,7 @@ describe('targetStatus', () => {
 describe('incidentState', () => {
   it('reads an open incident from its newest start', () => {
     expect(incidentState(incidentRecord({ lastStartedAt: '2026-11-01T00:00:00Z' }))).toEqual({
-      label: 'Seen since',
+      label: 'Started',
       at: '2026-11-01T00:00:00Z',
     });
   });

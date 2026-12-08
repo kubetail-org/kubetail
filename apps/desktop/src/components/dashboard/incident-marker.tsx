@@ -13,13 +13,14 @@
 // limitations under the License.
 
 // The mark beside an object's status that a monitor incident is open on it, which opens that
-// incident. The status beside it keeps its own verdict. Signal labels are the sidecar's fixed
-// text.
+// incident. The status beside it keeps its own verdict, which says whether the problem goes on;
+// the tooltip lists each incident with its state. Signal labels are the sidecar's fixed text.
 import { Button } from '@kubetail/ui/elements/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@kubetail/ui/elements/tooltip';
 import { cn } from '@kubetail/ui/lib/utils';
 import { TriangleAlert } from 'lucide-react';
 
+import { IncidentState } from '@/components/monitoring/incident-state';
 import { TONE } from '@/lib/cluster-health';
 import { useDialog } from '@/lib/dialog';
 import { SEVERITY_TONE } from '@/lib/incidents';
@@ -46,7 +47,15 @@ export function IncidentMarker({ incidents }: { incidents: readonly Incident[] }
       >
         <TriangleAlert aria-hidden className={cn('size-3.5', TONE[SEVERITY_TONE[shown.severity]].text)} />
       </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
+      <TooltipContent>
+        <ul>
+          {incidents.map((incident) => (
+            <li key={incident.id}>
+              {incident.signalLabel} · <IncidentState incident={incident} />
+            </li>
+          ))}
+        </ul>
+      </TooltipContent>
     </Tooltip>
   );
 }
