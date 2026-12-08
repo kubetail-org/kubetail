@@ -741,7 +741,7 @@ func catalogued(apiVersion, kind string) string {
 var overviewPodCounts = `
 		SELECT status_verdict, COUNT(*) FROM objects
 		WHERE api_version = 'v1' AND kind = 'Pod' AND status_verdict IS NOT NULL
-		  AND status_verdict IN ('` + verdictOK + `', '` + verdictPending + `', '` + verdictFailing + `')
+		  AND status_verdict IN ('` + VerdictOK + `', '` + VerdictPending + `', '` + VerdictFailing + `')
 		  AND phase IS NOT 'Succeeded'` + catalogued("v1", "Pod")
 
 // The problem pods: failing before pending, then the longest-standing by the earlier of the
@@ -751,10 +751,10 @@ var overviewProblemPods = `
 		SELECT uid, name, namespace, status_label, status_verdict, COALESCE(status_first_seen_at, 0),
 		       COALESCE(status_cluster_at, 0) FROM objects
 		WHERE api_version = 'v1' AND kind = 'Pod' AND status_verdict IS NOT NULL
-		  AND status_verdict IN ('` + verdictFailing + `', '` + verdictPending + `') AND phase IS NOT 'Succeeded'` + catalogued("v1", "Pod")
+		  AND status_verdict IN ('` + VerdictFailing + `', '` + VerdictPending + `') AND phase IS NOT 'Succeeded'` + catalogued("v1", "Pod")
 
 const overviewProblemPodsOrder = `
-		ORDER BY status_verdict = '` + verdictPending + `',
+		ORDER BY status_verdict = '` + VerdictPending + `',
 		         min(coalesce(status_cluster_at, status_first_seen_at), status_first_seen_at), namespace, name
 		LIMIT ?2`
 

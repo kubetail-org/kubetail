@@ -249,7 +249,7 @@ func TestObjectBodyReturnsTheDecompressedBody(t *testing.T) {
 	require.True(t, ok)
 	assert.Contains(t, string(body.RawJSON), `"uid":"uid-1"`)
 	assert.Equal(t, "NotReady", body.StatusLabel)
-	assert.Equal(t, verdictPending, body.StatusVerdict)
+	assert.Equal(t, VerdictPending, body.StatusVerdict)
 	assert.Equal(t, int64(1000), body.StatusFirstSeenAt)
 	assert.Equal(t, ms(t, transitioned), body.StatusClusterAt)
 }
@@ -278,9 +278,9 @@ func TestObjectBodyCarriesAPodsContainerStatuses(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "CrashLoopBackOff", pod.StatusLabel)
 	assert.Equal(t, []ContainerStatus{
-		{Name: "migrate", IsInit: true, Label: "Completed", Verdict: verdictOK},
-		{Name: "proxy", Label: "ContainerCreating", Verdict: verdictPending},
-		{Name: "api", Label: "CrashLoopBackOff", Verdict: verdictFailing},
+		{Name: "migrate", IsInit: true, Label: "Completed", Verdict: VerdictOK},
+		{Name: "proxy", Label: "ContainerCreating", Verdict: VerdictPending},
+		{Name: "api", Label: "CrashLoopBackOff", Verdict: VerdictFailing},
 	}, pod.Containers)
 
 	pending, _, err := s.ObjectBody(ctx, "q")
@@ -529,7 +529,7 @@ func TestAnObjectRowCarriesAPodsStatus(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	assert.Equal(t, "NotReady", got[0].StatusLabel)
-	assert.Equal(t, verdictPending, got[0].StatusVerdict, "running but not ready")
+	assert.Equal(t, VerdictPending, got[0].StatusVerdict, "running but not ready")
 	assert.Equal(t, int64(1000), got[0].StatusFirstSeenAt)
 	assert.Equal(t, ms(t, transitioned), got[0].StatusClusterAt)
 

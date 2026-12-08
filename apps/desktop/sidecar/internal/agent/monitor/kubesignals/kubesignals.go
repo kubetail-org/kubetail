@@ -65,7 +65,7 @@ var Signals = []monitor.Signal{
 // being deleted deleting, before the pending signal counts it. It is the whole wait, measured
 // per object, so objects that each pass through pending in minutes, one after
 // another under one subject, never add up to an incident. It stays above
-// kubestore's recoveringFor.
+// cluster.ClusterCachedDataRecoveringFor.
 const pendingFor = 15 * time.Minute
 
 // finishedFor is how long the failing signal reports a finished failure, a

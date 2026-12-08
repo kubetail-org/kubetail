@@ -199,7 +199,7 @@ func TestTheObjectsViewShowsEachObjectsStatus(t *testing.T) {
 		FROM objects ORDER BY kind`)
 	assert.Equal(t, [][]any{
 		{"ConfigMap", nil, nil, nil, nil},
-		{"Pod", "NotReady", verdictPending, int64(1000), ms(t, transitioned)},
+		{"Pod", "NotReady", VerdictPending, int64(1000), ms(t, transitioned)},
 	}, res.Rows)
 }
 

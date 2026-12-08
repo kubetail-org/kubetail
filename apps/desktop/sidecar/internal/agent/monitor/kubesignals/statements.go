@@ -17,6 +17,8 @@ package kubesignals
 import (
 	"strconv"
 	"time"
+
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
 )
 
 // The statements of one reading. Every table is named main.: the own-query
@@ -40,6 +42,23 @@ const (
 	maxBytes = 16 << 20
 )
 
+// The verdicts and status labels the statements match, as SQL strings. Each is the
+// cluster package's, which is the store's, so a renamed verdict or label changes the
+// SQL with it.
+const (
+	sqlFailing     = `'` + string(cluster.ClusterCachedDataObjectStatusVerdictFailing) + `'`
+	sqlPending     = `'` + string(cluster.ClusterCachedDataObjectStatusVerdictPending) + `'`
+	sqlTerminating = `'` + cluster.ClusterCachedDataObjectStatusLabelTerminating + `'`
+	// sqlRecovering is a container's labels of a crash loop's retry, which a Pod's
+	// carry behind the init prefix when the container is an init container's.
+	sqlRecovering = `'` + cluster.ClusterCachedDataObjectStatusLabelRecoveringStarting + `', '` +
+		cluster.ClusterCachedDataObjectStatusLabelRecoveringRunning + `'`
+	sqlInitRecovering = `'` +
+		cluster.ClusterCachedDataObjectStatusLabelInitPrefix + cluster.ClusterCachedDataObjectStatusLabelRecoveringStarting + `', '` +
+		cluster.ClusterCachedDataObjectStatusLabelInitPrefix + cluster.ClusterCachedDataObjectStatusLabelRecoveringRunning + `'`
+	sqlRecoveringRunning = `'` + cluster.ClusterCachedDataObjectStatusLabelRecoveringRunning + `'`
+)
+
 // The container reasons of the two container signals.
 const (
 	crashLoopReasons = `'CrashLoopBackOff'`
@@ -54,7 +73,7 @@ const (
 var pendingCandidates = `SELECT p.uid, p.name, p.node_name
   FROM main.objects p INDEXED BY objects_kind_phase
   WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.phase = 'Pending'
-    AND p.status_verdict IN ('pending', 'failing') AND p.status_label IS NOT 'Terminating'
+    AND p.status_verdict IN (` + sqlPending + `, ` + sqlFailing + `) AND p.status_label IS NOT ` + sqlTerminating + `
     AND p.uid NOT IN (` + recoveringPods + `)
     AND NOT EXISTS (SELECT 1 FROM main.containers c
       WHERE c.pod_uid = p.uid AND c.state = 'waiting' AND c.reason IN (` + heldReasons + `))`
@@ -100,17 +119,17 @@ func containerHits(reasons string) string {
     c.image, c.restart_count, c.reason, c.last_reason, c.last_exit_code
   FROM main.objects p INDEXED BY objects_kind_verdict
   JOIN main.containers c ON c.pod_uid = p.uid
-  WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.status_verdict = 'failing'
+  WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.status_verdict = ` + sqlFailing + `
     AND c.state = 'waiting' AND c.reason IN (` + reasons + `)`
 }
 
 // shortWorkloads is the workloads short of ready replicas that the workload
 // signals judge, of objects o.
 const shortWorkloads = `o.api_version = 'apps/v1' AND o.kind IN ('Deployment', 'StatefulSet', 'DaemonSet')
-    AND o.ready_count < o.total_count AND o.status_verdict IN ('failing', 'pending')`
+    AND o.ready_count < o.total_count AND o.status_verdict IN (` + sqlFailing + `, ` + sqlPending + `)`
 
 // notReadyNodes is the Nodes node_not_ready reports, of objects o.
-const notReadyNodes = `o.api_version = 'v1' AND o.kind = 'Node' AND o.ready_count = 0 AND o.status_verdict = 'failing'`
+const notReadyNodes = `o.api_version = 'v1' AND o.kind = 'Node' AND o.ready_count = 0 AND o.status_verdict = ` + sqlFailing
 
 // crashLoopRun is the longest run of a restarted container that leaves its next retry a
 // crash loop's: the kubelet keeps a container's back-off for as long after a restart.
@@ -128,10 +147,10 @@ const crashLoopRun = 10 * time.Minute
 // the retry's: one that reads another container's failure stays visible to the
 // other signals.
 var retryPods = `SELECT p.uid FROM main.objects p INDEXED BY objects_kind_verdict
-  WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.status_verdict IN ('failing', 'pending')
-    AND p.status_label IN ('Recovering · Starting', 'Recovering · Running', 'Init:Recovering · Starting', 'Init:Recovering · Running')
+  WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.status_verdict IN (` + sqlFailing + `, ` + sqlPending + `)
+    AND p.status_label IN (` + sqlRecovering + `, ` + sqlInitRecovering + `)
     AND EXISTS (SELECT 1 FROM main.containers c WHERE c.pod_uid = p.uid
-      AND c.state = 'running' AND c.status_label IN ('Recovering · Starting', 'Recovering · Running')
+      AND c.state = 'running' AND c.status_label IN (` + sqlRecovering + `)
       AND c.restart_count >= 2
       AND c.last_finished_at - c.last_started_at < ` + strconv.FormatInt(crashLoopRun.Milliseconds(), 10) + `)`
 
@@ -139,7 +158,7 @@ var retryPods = `SELECT p.uid FROM main.objects p INDEXED BY objects_kind_verdic
 // other signal reports: all but one reading `Recovering · Running`, a regular
 // container's proven retry, whose Pod is ready. An init container's Pod stays
 // Pending through `Init:Recovering · Running` too.
-var recoveringPods = retryPods + ` AND p.status_label <> 'Recovering · Running'`
+var recoveringPods = retryPods + ` AND p.status_label <> ` + sqlRecoveringRunning
 
 // heldPods is the Pods a Pod signal judged in this reading reports, after
 // candidatesCTE: a failing Pod waiting for a container signal, a pending
@@ -182,7 +201,7 @@ var (
 ),
 `, `SELECT uid AS pod_uid, name AS pod_name, node_name, 0 AS is_init, 0 AS position,
     c.value ->> '$.reason' AS scheduled_reason, c.value ->> '$.message' AS scheduled_message,
-    (SELECT CASE k.is_init WHEN 1 THEN 'Init:' ELSE '' END || k.reason FROM main.containers k
+    (SELECT CASE k.is_init WHEN 1 THEN '`+cluster.ClusterCachedDataObjectStatusLabelInitPrefix+`' ELSE '' END || k.reason FROM main.containers k
       WHERE k.pod_uid = bodies.uid AND coalesce(k.reason, '') NOT IN ('', 'Completed')
       ORDER BY k.is_init DESC, k.position LIMIT 1) AS container_reason
   FROM bodies LEFT JOIN json_each(bodies.b, '$.status.conditions') c
@@ -229,7 +248,7 @@ ORDER BY kind, namespace, name`
 	// A Failed Pod a batch Job controls is a try of the Job's, which reports its
 	// own failure. The Pod's reference tells it, so the cache need not hold the
 	// Job.
-	stmtFailing = catchAll("failing", `NOT (o.status_first_seen_at < ?2
+	stmtFailing = catchAll(sqlFailing, `NOT (o.status_first_seen_at < ?2
     AND (o.api_version = 'v1' AND o.kind = 'Pod' AND o.phase = 'Failed'
       OR o.api_version = 'batch/v1' AND o.kind = 'Job' AND o.status_label = 'Failed'))
     AND NOT (o.api_version = 'v1' AND o.kind = 'Pod' AND o.phase = 'Failed' AND EXISTS (
@@ -251,17 +270,18 @@ ORDER BY kind, namespace, name`
 	// A Pending claim is left out: one whose storage class binds on first use
 	// waits, by design, for a Pod that may never come, and a Pod waiting for its
 	// claim is pod_pending's.
-	stmtPending = catchAll("pending", `o.status_first_seen_at <= ?2
+	stmtPending = catchAll(sqlPending, `o.status_first_seen_at <= ?2
     AND (o.deletion_first_seen_at <= ?2
-      OR o.deletion_first_seen_at IS NULL AND o.status_label IS NOT 'Terminating')
-    AND NOT (o.api_version = 'v1' AND o.kind = 'Pod' AND (o.status_label IS NOT 'Terminating'
+      OR o.deletion_first_seen_at IS NULL AND o.status_label IS NOT `+sqlTerminating+`)
+    AND NOT (o.api_version = 'v1' AND o.kind = 'Pod' AND (o.status_label IS NOT `+sqlTerminating+`
       OR ?7 AND o.node_name IS NOT NULL
         AND o.node_name IN (SELECT o.name FROM main.objects o INDEXED BY objects_kind_verdict WHERE `+notReadyNodes+`)))
     AND NOT (o.api_version = 'v1' AND o.kind = 'PersistentVolumeClaim' AND o.status_label = 'Pending')`)
 )
 
-// catchAll is a catch-all signal's statement: each object under verdict that
-// where keeps, of a kind ?1 lists, a JSON array of [apiVersion, kind] pairs. It
+// catchAll is a catch-all signal's statement: each object under verdict, an SQL
+// string, that where keeps, of a kind ?1 lists, a JSON array of [apiVersion,
+// kind] pairs. It
 // answers subject, object uid, kind, namespace, name and status label, ordered
 // so a subject's first row is its object nearest the subject.
 //
@@ -278,7 +298,7 @@ covered(api_version, kind) AS (SELECT value ->> 0, value ->> 1 FROM json_each(?1
 flagged AS MATERIALIZED (
   SELECT o.uid, o.kind, o.namespace, o.name, o.status_label
   FROM covered k JOIN main.objects o INDEXED BY objects_kind_verdict
-    ON o.api_version = k.api_version AND o.kind = k.kind AND o.status_verdict = '` + verdict + `'
+    ON o.api_version = k.api_version AND o.kind = k.kind AND o.status_verdict = ` + verdict + `
   WHERE ` + where + `
 ),
 hits AS MATERIALIZED (SELECT pod_uid FROM held UNION SELECT uid FROM flagged)` + ownerWalk + `,

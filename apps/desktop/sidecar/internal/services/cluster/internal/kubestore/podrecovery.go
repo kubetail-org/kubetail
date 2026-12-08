@@ -27,7 +27,7 @@ import (
 
 // A container coming back from a crash: a running container that has run before, whether the
 // kubelet made it wait out a back-off or restarted it at once. It reads Recovering · Starting
-// (failing) until the retry is proven, Recovering · Running (pending) for recoveringFor after
+// (failing) until the retry is proven, Recovering · Running (pending) for RecoveringFor after
 // that, then its ordinary status, so a crash loop's retries never read as healthy. The rules
 // are the ADR's (docs/adr/2026-12-07-read-a-crash-loops-retry-as-recovering.md); each container
 // keeps its own (docs/adr/2026-12-07-read-a-status-per-container-and-the-pods-from-its-worst.md).
@@ -38,25 +38,25 @@ import (
 // nothing else happens. The pod's row holds the earliest of its containers', and the janitor
 // rereads the pod then (rereadExpiredStatuses).
 
-// The labels of a retry. The pod's, for an init container's, are behind `Init:`.
+// The labels of a retry. The pod's, for an init container's, are behind LabelInitPrefix.
 const (
-	recoveringStarting = "Recovering · Starting"
-	recoveringRunning  = "Recovering · Running"
+	LabelRecoveringStarting = "Recovering · Starting"
+	LabelRecoveringRunning  = "Recovering · Running"
 )
 
 const (
 	// provenAfter is how long a retry with no readiness probe runs before it is proven.
 	provenAfter = time.Minute
-	// recoveringFor is how long a proven retry reads Recovering · Running, how long a probed
+	// RecoveringFor is how long a proven retry reads Recovering · Running, how long a probed
 	// retry may run unready before it takes its ordinary status, and how long after its start a
 	// proven retry may first read Recovering · Running. Keep it under the monitor's
-	// pendingWindow (monitor/kubesignals).
-	recoveringFor = 10 * time.Minute
+	// pendingFor (monitor/kubesignals), which reads it through the cluster package.
+	RecoveringFor = 10 * time.Minute
 	// settledAfter is how long after its start, by the kubelet's clock, a retry reads its
-	// ordinary status whatever its row holds: proven within recoveringFor of the time it counts
-	// from, which is never later than its start, it reads Recovering · Running for recoveringFor
+	// ordinary status whatever its row holds: proven within RecoveringFor of the time it counts
+	// from, which is never later than its start, it reads Recovering · Running for RecoveringFor
 	// at most.
-	settledAfter = 2 * recoveringFor
+	settledAfter = 2 * RecoveringFor
 )
 
 // expiryBatchSize is how many expired statuses one transaction rereads: each inflates its pod's
@@ -108,9 +108,9 @@ type storedContainer struct {
 // puts the start later. The row keeps the first sight for the run, so neither the cache's clock
 // catching up nor a write landing before the janitor's reread moves a deadline. It reads
 // Recovering · Starting until it is proven: by its probe, or by provenAfter of running with
-// none. A probed retry not proven within recoveringFor takes its ordinary status. Proven, it
-// reads Recovering · Running for recoveringFor from the write that first read it so, then its
-// ordinary status; proven recoveringFor or more after it counts from, it opens no such window,
+// none. A probed retry not proven within RecoveringFor takes its ordinary status. Proven, it
+// reads Recovering · Running for RecoveringFor from the write that first read it so, then its
+// ordinary status; proven RecoveringFor or more after it counts from, it opens no such window,
 // so a restart long past reads as ordinary on a cache that first sees it now.
 //
 // The row speaks for the run the container is on only at the same restart count and, where
@@ -132,16 +132,16 @@ func (c podContainer) resolve(now int64, stored storedContainer, found bool) pod
 	start := min(r.startedAt, c.retryFirstSeenAt)
 	span := provenAfter.Milliseconds()
 	if r.probed {
-		span = recoveringFor.Milliseconds()
+		span = RecoveringFor.Milliseconds()
 	}
 	startingUntil := start + span
 
-	wasRunning := sameRun && stored.statusLabel == recoveringRunning
+	wasRunning := sameRun && stored.statusLabel == LabelRecoveringRunning
 	runningUntil := stored.statusExpiresAt
 	// A retry with no probe whose Recovering · Starting ran out before this write was proven
 	// then, as the janitor's reread would have read it.
-	if sameRun && !r.probed && stored.statusLabel == recoveringStarting && stored.statusExpiresAt > 0 && stored.statusExpiresAt <= now {
-		wasRunning, runningUntil = true, stored.statusExpiresAt+recoveringFor.Milliseconds()
+	if sameRun && !r.probed && stored.statusLabel == LabelRecoveringStarting && stored.statusExpiresAt > 0 && stored.statusExpiresAt <= now {
+		wasRunning, runningUntil = true, stored.statusExpiresAt+RecoveringFor.Milliseconds()
 	}
 	proven := r.ready
 	if !r.probed {
@@ -149,18 +149,18 @@ func (c podContainer) resolve(now int64, stored storedContainer, found bool) pod
 	}
 	switch {
 	case !proven && now < startingUntil:
-		c.status = objectStatus{Label: recoveringStarting, Verdict: verdictFailing, ClusterAt: r.startedAt}
+		c.status = objectStatus{Label: LabelRecoveringStarting, Verdict: VerdictFailing, ClusterAt: r.startedAt}
 		c.statusExpiresAt = startingUntil
 		return c
-	case !proven, !wasRunning && now-start >= recoveringFor.Milliseconds():
+	case !proven, !wasRunning && now-start >= RecoveringFor.Milliseconds():
 		return c
 	}
-	until := now + recoveringFor.Milliseconds()
+	until := now + RecoveringFor.Milliseconds()
 	if wasRunning && runningUntil > 0 {
 		until = min(until, runningUntil)
 	}
 	if until > now {
-		c.status = objectStatus{Label: recoveringRunning, Verdict: verdictPending, ClusterAt: r.startedAt}
+		c.status = objectStatus{Label: LabelRecoveringRunning, Verdict: VerdictPending, ClusterAt: r.startedAt}
 		c.statusExpiresAt = until
 	}
 	return c

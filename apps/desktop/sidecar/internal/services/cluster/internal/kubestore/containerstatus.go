@@ -108,9 +108,9 @@ func containerStatusOf(reason string, at int64, running, ready bool) objectStatu
 	case reason != "":
 		return objectStatus{Label: reason, Verdict: podStatusVerdict(reason), ClusterAt: at}
 	case running && ready:
-		return objectStatus{Label: "Running", Verdict: verdictOK}
+		return objectStatus{Label: "Running", Verdict: VerdictOK}
 	case running:
-		return objectStatus{Label: "NotReady", Verdict: verdictPending}
+		return objectStatus{Label: "NotReady", Verdict: VerdictPending}
 	}
 	return objectStatus{}
 }

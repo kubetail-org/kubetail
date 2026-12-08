@@ -80,6 +80,12 @@ func TestEveryEmittedSignalIsRegistered(t *testing.T) {
 	assert.Len(t, unknown.Unknown, len(Signals))
 }
 
+// A crash loop's proven retry reads Recovering · Running for less time than the
+// pending signal waits, so a retry that recovers never counts as pending.
+func TestPendingForOutlastsACrashLoopsRecovery(t *testing.T) {
+	assert.Less(t, cluster.ClusterCachedDataRecoveringFor, pendingFor)
+}
+
 // Every clusters row is listed, its key the cluster's id and its label its name,
 // its context's, or its id, bounded; a disabled or marked cluster stays listed.
 func TestEveryClusterIsListed(t *testing.T) {
