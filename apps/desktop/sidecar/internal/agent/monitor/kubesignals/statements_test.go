@@ -320,6 +320,7 @@ func TestARecoveringPodIsTheCrashLoops(t *testing.T) {
 	r := readingOf(t, f)
 
 	assert.Empty(t, r.Observations)
+	assert.Empty(t, readingAt(t, f, now.Add(pendingFor)).Observations, "nor the pending signal, however long it reads")
 }
 
 // The walk climbs to the last owner the cache holds: a Job whose CronJob is not
@@ -436,13 +437,16 @@ var verdictsOf = map[string][]string{
 	SignalReplicasUnavailable: {"failing", "pending"},
 	SignalRolloutStalled:      {"failing", "pending"},
 	SignalFailing:             {"failing"},
+	SignalPending:             {"pending"},
 }
 
 // Every object a signal reports holds one of its verdicts. Beside an object each
 // signal reports are objects its own predicate matches under another verdict: a
 // crash-looping, an image-pulling and a Pending Pod being deleted, and a paused
 // Deployment short of replicas and one rolling. A Pending Pod whose init container failed is
-// judged failing, and still reports as pending. A Lost claim is failing.
+// judged failing, and still reports as pending. A Lost claim is failing. The
+// three Pods being deleted are pending, and the pending signal's once the cache
+// has seen them so for pendingFor.
 func TestASignalReportsAnObjectOnlyUnderItsVerdicts(t *testing.T) {
 	rolling := map[string]any{"apiVersion": "apps/v1", "kind": "StatefulSet", "metadata": meta("sts-db", "db", nil),
 		"spec":   map[string]any{"replicas": int64(3)},
@@ -467,7 +471,7 @@ func TestASignalReportsAnObjectOnlyUnderItsVerdicts(t *testing.T) {
 	)
 	f := newFake(t, objects...)
 
-	r := readingOf(t, f)
+	r := readingAt(t, f, time.Now().Add(pendingFor))
 
 	reported := map[string][]string{}
 	for _, o := range r.Observations {
@@ -483,6 +487,7 @@ func TestASignalReportsAnObjectOnlyUnderItsVerdicts(t *testing.T) {
 		SignalReplicasUnavailable: {webKey},
 		SignalRolloutStalled:      {"apps/StatefulSet/default/db"},
 		SignalFailing:             {"/PersistentVolumeClaim/default/data-db-0"},
+		SignalPending:             {"/Pod/default/crashes-deleted", "/Pod/default/creating-deleted", "/Pod/default/pulls-deleted"},
 	}, reported)
 }
 
@@ -551,7 +556,7 @@ func checkedVerdict(t *testing.T, f *fakeService, o monitor.Observation) string 
 	if pod, ok := o.Detail["pod"]; ok {
 		kind, name = "Pod", pod
 	}
-	if o.Signal == SignalFailing {
+	if o.Signal == SignalFailing || o.Signal == SignalPending {
 		kind, namespace, name = o.Detail["kind"], o.Detail["namespace"], o.Detail["name"]
 	}
 	rows := f.store.Query(t, `SELECT status_verdict FROM objects WHERE kind = ? AND namespace = ? AND name = ?`,
@@ -577,6 +582,13 @@ func deleting(p map[string]any) map[string]any {
 	m["deletionTimestamp"] = "2026-12-07T10:00:30Z"
 	m["deletionGracePeriodSeconds"] = int64(30)
 	return p
+}
+
+// firstSeen sets the times the cache first saw uid pending and deleting.
+func firstSeen(t *testing.T, f *fakeService, uid string, pending, deleting time.Time) {
+	t.Helper()
+	f.store.Exec(t, `UPDATE objects SET status_first_seen_at = ?, deletion_first_seen_at = ? WHERE uid = ?`,
+		pending.UnixMilli(), deleting.UnixMilli(), uid)
 }
 
 // Each failure the failing signal covers is reported, on the object's top owner
@@ -665,9 +677,10 @@ func TestTheFailingSignalCoversANamedListOfKinds(t *testing.T) {
 	assert.Empty(t, observed(readingOf(t, f), SignalFailing))
 }
 
-// No object is reported by two signals: the failing signal skips every object
-// whose owner chain reaches what another signal reports. Another signal reports
-// each failing object below, an owner of it, or its subject.
+// No object is reported by two signals: the catch-alls skip every object whose
+// owner chain reaches what another signal reports, and the pending signal a Pod
+// on a Node not ready. Another signal reports each failing or pending object
+// below, an owner of it, its subject or its Node.
 func TestNoObjectIsReportedByTwoSignals(t *testing.T) {
 	quota := webDeployment(3, 1)
 	quota[1] = failedReplicaSet("rs-web", "web-7d9f", controller("apps/v1", "Deployment", "web", "dep-web"), 3, 1)
@@ -687,12 +700,18 @@ func TestNoObjectIsReportedByTwoSignals(t *testing.T) {
 		// A static Pod that failed on a Node not ready.
 		node("worker-1", "False", "", ""),
 		failedPod("uid-static", "etcd-worker-1", controller("v1", "Node", "worker-1", "node-worker-1"), "Error"),
+		// Pods stuck being deleted under the crash loop's subject, under the short
+		// Deployment and on the Node not ready.
+		deleting(pod("uid-db-2", "db-2", controller("apps/v1", "StatefulSet", "db", "sts-db"), "Running", running("db"))),
+		deleting(pod("uid-web-old", "web-old", underWeb(), "Running", running("app"))),
+		deleting(onNode(pod("uid-stranded", "stranded", nil, "Running", running("app")), "worker-1")),
 	)
 	f := newFake(t, objects...)
 
-	r := readingOf(t, f)
+	r := readingAt(t, f, time.Now().Add(pendingFor))
 
 	assert.Empty(t, observed(r, SignalFailing))
+	assert.Empty(t, observed(r, SignalPending))
 	failing := f.store.Query(t, `SELECT name FROM objects WHERE status_verdict = 'failing' ORDER BY name`)
 	assert.Len(t, failing, 8, "every fixture but the two workloads fails")
 	reported := map[string]string{}
@@ -806,4 +825,241 @@ func TestAFailedPodOfAJobTheCacheLacksIsQuiet(t *testing.T) {
 	got := observed(readingOf(t, f), SignalFailing)
 
 	assert.ElementsMatch(t, []string{"/Pod/default/once", "/Pod/default/workflow-a"}, slices.Collect(maps.Keys(got)))
+}
+
+// Each pending object the pending signal covers is reported, on the object's top
+// owner or the object itself, its status label the reason, once the cache has
+// seen it pending for pendingFor; each object reported holds verdict pending.
+func TestThePendingSignalReportsEachCoveredPendingObject(t *testing.T) {
+	namespace := map[string]any{"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]any{"uid": "ns-1", "name": "staging",
+		"deletionTimestamp": "2026-12-07T10:00:00Z", "finalizers": []any{"example.io/cleanup"}}, "status": map[string]any{"phase": "Terminating"}}
+	job := map[string]any{"apiVersion": "batch/v1", "kind": "Job", "metadata": meta("job-1", "migrate", nil),
+		"status": map[string]any{"conditions": []any{map[string]any{"type": "SuccessCriteriaMet", "status": "True"}}}}
+	volume := map[string]any{"apiVersion": "v1", "kind": "PersistentVolume", "metadata": map[string]any{"uid": "pv-1", "name": "pv-1"},
+		"spec": map[string]any{"persistentVolumeReclaimPolicy": "Delete"}, "status": map[string]any{"phase": "Released"}}
+	apiService := map[string]any{"apiVersion": "apiregistration.k8s.io/v1", "kind": "APIService", "metadata": map[string]any{"uid": "api-1", "name": "v1beta1.metrics.k8s.io"},
+		"status": map[string]any{"conditions": []any{map[string]any{"type": "Available", "status": "Unknown", "reason": "Pending"}}}}
+	for name, c := range map[string]struct {
+		objects []map[string]any
+		subject string
+		detail  map[string]string
+	}{
+		"a claim being deleted": {
+			[]map[string]any{deleting(pendingClaim("data-db-0", "missing"))},
+			"/PersistentVolumeClaim/default/data-db-0",
+			map[string]string{"kind": "PersistentVolumeClaim", "namespace": "default", "name": "data-db-0", "reason": "Terminating", "objects": "1"},
+		},
+		"a Namespace held by a finalizer": {
+			[]map[string]any{namespace},
+			"/Namespace//staging", map[string]string{"kind": "Namespace", "name": "staging", "reason": "Terminating", "objects": "1"},
+		},
+		"a Pod being deleted on a Node that has gone, on its Deployment": {
+			append(webDeployment(3, 3), deleting(onNode(pod("uid-1", "web-old", underWeb(), "Running", running("app")), "gone"))),
+			webKey, map[string]string{"kind": "Pod", "namespace": "default", "name": "web-old", "reason": "Terminating", "objects": "1"},
+		},
+		"a Job winding down its Pods": {
+			[]map[string]any{job},
+			"batch/Job/default/migrate", map[string]string{"kind": "Job", "namespace": "default", "name": "migrate", "reason": "SuccessCriteriaMet", "objects": "1"},
+		},
+		"a released volume its controller has yet to reclaim": {
+			[]map[string]any{volume},
+			"/PersistentVolume//pv-1", map[string]string{"kind": "PersistentVolume", "name": "pv-1", "reason": "Released", "objects": "1"},
+		},
+		"an APIService no one has judged": {
+			[]map[string]any{apiService},
+			"apiregistration.k8s.io/APIService//v1beta1.metrics.k8s.io",
+			map[string]string{"kind": "APIService", "name": "v1beta1.metrics.k8s.io", "reason": "Unavailable (Pending)", "objects": "1"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t, c.objects...)
+
+			r := readingAt(t, f, time.Now().Add(pendingFor))
+
+			got := observed(r, SignalPending)
+			require.Equal(t, []string{c.subject}, slices.Collect(maps.Keys(got)))
+			assert.Equal(t, c.detail, got[c.subject].Detail)
+			assert.Equal(t, "pending", checkedVerdict(t, f, got[c.subject]))
+			assert.Len(t, r.Observations, 1, "no other signal reports it")
+		})
+	}
+}
+
+// The pending signal covers a named list of kinds, a Pod only while it is being
+// deleted, and no Pending claim: a CertificateSigningRequest waiting for
+// approval, a rolling Deployment, a claim waiting for its first Pod, a Pending
+// Pod and a volume released under Retain are not reported.
+func TestThePendingSignalCoversANamedListOfKinds(t *testing.T) {
+	csr := map[string]any{"apiVersion": "certificates.k8s.io/v1", "kind": "CertificateSigningRequest", "metadata": map[string]any{"uid": "csr-1", "name": "csr-1"}}
+	rolling := webDeployment(3, 3)
+	rolling[0]["status"].(map[string]any)["updatedReplicas"] = int64(1)
+	retained := map[string]any{"apiVersion": "v1", "kind": "PersistentVolume", "metadata": map[string]any{"uid": "pv-1", "name": "pv-1"},
+		"spec": map[string]any{"persistentVolumeReclaimPolicy": "Retain"}, "status": map[string]any{"phase": "Released"}}
+	f := newFake(t, append(rolling, csr, retained,
+		pendingClaim("scratch", "local-wait"),
+		pod("uid-1", "creating", nil, "Pending", ctr{name: "app", image: "app:1", waiting: "ContainerCreating"}),
+	)...)
+	rows := f.store.Query(t, `SELECT kind, status_label, status_verdict FROM objects WHERE status_verdict <> 'ok' ORDER BY kind`)
+	require.Equal(t, [][]any{
+		{"CertificateSigningRequest", "Pending", "pending"},
+		{"Deployment", "Progressing", "pending"},
+		{"PersistentVolume", "Released", "paused"},
+		{"PersistentVolumeClaim", "Pending", "pending"},
+		{"Pod", "ContainerCreating", "pending"},
+	}, rows)
+
+	assert.Empty(t, observed(readingAt(t, f, time.Now().Add(pendingFor)), SignalPending))
+}
+
+// An object counts once the cache has seen it pending for pendingFor, so Pods
+// that each end their delete within seconds never hold the signal.
+func TestAnObjectCountsOncePendingForItsFloor(t *testing.T) {
+	f := newFake(t, deleting(pod("uid-1", "solo", nil, "Running", running("app"))))
+	rows := f.store.Query(t, `SELECT status_first_seen_at FROM objects`)
+	first := time.UnixMilli(rows[0][0].(int64))
+
+	before := observed(readingAt(t, f, first.Add(pendingFor-time.Millisecond)), SignalPending)
+	at := observed(readingAt(t, f, first.Add(pendingFor)), SignalPending)
+
+	assert.Empty(t, before)
+	assert.Contains(t, at, "/Pod/default/solo")
+}
+
+// A Pod Pending past the window and then deleted turns to the pending signal
+// once the cache has seen it deleting for pendingFor. pod_pending's time does
+// not carry over.
+func TestAPendingPodDeletedTurnsToThePendingSignal(t *testing.T) {
+	p := pod("uid-1", "solo", nil, "Pending", ctr{name: "app", image: "app:1", waiting: "ContainerCreating"})
+	f := newFake(t, p)
+	at := time.Now().Add(pendingFor + 5*time.Minute)
+	before := readingAt(t, f, at)
+
+	f.store.Apply(t, deleting(p))
+	firstSeen(t, f, "uid-1", at.Add(-time.Hour), at.Add(-pendingFor))
+	during := readingAt(t, f, at.Add(-time.Millisecond))
+	after := readingAt(t, f, at)
+
+	assert.Contains(t, observed(before, SignalPodPending), "/Pod/default/solo")
+	assert.Empty(t, observed(before, SignalPending))
+	assert.Empty(t, during.Observations, "no signal while the delete is younger than the floor")
+	assert.Contains(t, observed(after, SignalPending), "/Pod/default/solo")
+}
+
+// A Pod's floor counts from the cache's first sight of its delete, on the
+// cache's clock: neither its long first sight as pending nor a deletionTimestamp
+// a day old, as a cluster clock behind the cache's gives, lets it count sooner.
+func TestAPodsFloorCountsFromItsDeletion(t *testing.T) {
+	f := newFake(t, deleting(pod("uid-1", "solo", nil, "Running", running("app"))))
+	deleted := time.Now()
+	firstSeen(t, f, "uid-1", deleted.Add(-time.Hour), deleted)
+
+	before := observed(readingAt(t, f, deleted.Add(pendingFor-time.Millisecond)), SignalPending)
+	at := observed(readingAt(t, f, deleted.Add(pendingFor)), SignalPending)
+
+	assert.Empty(t, before)
+	assert.Contains(t, at, "/Pod/default/solo")
+}
+
+// Each object waits out pendingFor on its own, so a rollout whose Pods each take
+// minutes to delete, one after another under one Deployment, reports nothing
+// for the core to add up; a Pod stuck past pendingFor beside them is reported.
+func TestPodsDeletedInTurnNeverHoldTheSignal(t *testing.T) {
+	f := newFake(t, webDeployment(3, 3)...)
+	start := time.Now()
+	for i := range 6 {
+		at := start.Add(time.Duration(i) * 4 * time.Minute)
+		p := deleting(pod(fmt.Sprintf("uid-%d", i), fmt.Sprintf("web-%d", i), underWeb(), "Running", running("app")))
+		f.store.Apply(t, p)
+		firstSeen(t, f, fmt.Sprintf("uid-%d", i), at.Add(-time.Hour), at.Add(-3*time.Minute))
+
+		assert.Empty(t, observed(readingAt(t, f, at), SignalPending), "reading %d", i)
+		f.store.Delete(t, p)
+	}
+
+	at := start.Add(24 * time.Minute)
+	f.store.Apply(t, deleting(pod("uid-stuck", "web-stuck", underWeb(), "Running", running("app"))))
+	f.store.Apply(t, deleting(pod("uid-new", "web-new", underWeb(), "Running", running("app"))))
+	firstSeen(t, f, "uid-stuck", at.Add(-time.Hour), at.Add(-pendingFor))
+	firstSeen(t, f, "uid-new", at.Add(-time.Hour), at.Add(-3*time.Minute))
+	got := observed(readingAt(t, f, at), SignalPending)
+
+	require.Contains(t, got, webKey)
+	assert.Equal(t, map[string]string{"kind": "Pod", "namespace": "default", "name": "web-stuck", "reason": "Terminating", "objects": "1"},
+		got[webKey].Detail)
+}
+
+// An unscheduled Pod being deleted is reported beside a Node not ready, which
+// it cannot be on.
+func TestAnUnscheduledPodBeingDeletedIsNotANodesBesideANodeNotReady(t *testing.T) {
+	p := pod("uid-1", "stuck", nil, "Pending")
+	delete(p["spec"].(map[string]any), "nodeName")
+	f := newFake(t, node("worker-1", "False", "", ""), deleting(p))
+
+	r := readingAt(t, f, time.Now().Add(pendingFor))
+
+	assert.Contains(t, observed(r, SignalNodeNotReady), "/Node//worker-1")
+	assert.Contains(t, observed(r, SignalPending), "/Pod/default/stuck")
+}
+
+// A Pending claim a Pod waits for, of a storage class the cluster lacks, is
+// pod_pending's, on the Pod.
+func TestAPendingClaimAPodWaitsForIsThePodPendingSignals(t *testing.T) {
+	f := newFake(t, pendingClaim("data-db-0", "missing"), claiming(pod("uid-1", "db-0", nil, "Pending"), "data-db-0"))
+
+	r := readingAt(t, f, time.Now().Add(pendingFor))
+
+	assert.Empty(t, observed(r, SignalPending))
+	assert.Contains(t, observed(r, SignalPodPending), "/Pod/default/db-0")
+}
+
+// An object's floor counts from the cache's first sight of its delete, whatever
+// its kind: one pending for an hour and then deleted is not reported until it
+// has been deleting for pendingFor.
+func TestAnObjectsFloorCountsFromItsDeletion(t *testing.T) {
+	for name, c := range map[string]struct {
+		object  map[string]any
+		subject string
+		reason  string
+	}{
+		"a claim no Pod used": {pendingClaim("scratch", "local-wait"), "/PersistentVolumeClaim/default/scratch", "Terminating"},
+		"a released volume": {
+			map[string]any{"apiVersion": "v1", "kind": "PersistentVolume", "metadata": map[string]any{"uid": "pv-1", "name": "pv-1"},
+				"spec": map[string]any{"persistentVolumeReclaimPolicy": "Delete"}, "status": map[string]any{"phase": "Released"}},
+			"/PersistentVolume//pv-1", "Terminating",
+		},
+		"a Job winding down its Pods": {
+			map[string]any{"apiVersion": "batch/v1", "kind": "Job", "metadata": meta("job-1", "migrate", nil),
+				"status": map[string]any{"conditions": []any{map[string]any{"type": "SuccessCriteriaMet", "status": "True"}}}},
+			"batch/Job/default/migrate", "Terminating",
+		},
+		// An APIService's label never reads its deletion.
+		"an APIService no one has judged": {
+			map[string]any{"apiVersion": "apiregistration.k8s.io/v1", "kind": "APIService", "metadata": map[string]any{"uid": "api-1", "name": "v1beta1.metrics.k8s.io"},
+				"status": map[string]any{"conditions": []any{map[string]any{"type": "Available", "status": "Unknown", "reason": "Pending"}}}},
+			"apiregistration.k8s.io/APIService//v1beta1.metrics.k8s.io", "Unavailable (Pending)",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t, c.object)
+			uid := c.object["metadata"].(map[string]any)["uid"].(string)
+			f.store.Apply(t, deleting(c.object))
+			deleted := time.Now()
+			firstSeen(t, f, uid, deleted.Add(-time.Hour), deleted)
+
+			before := observed(readingAt(t, f, deleted.Add(pendingFor-time.Millisecond)), SignalPending)
+			at := observed(readingAt(t, f, deleted.Add(pendingFor)), SignalPending)
+
+			assert.Empty(t, before)
+			require.Contains(t, at, c.subject)
+			assert.Equal(t, c.reason, at[c.subject].Detail["reason"])
+		})
+	}
+}
+
+// An object being deleted that the cache never saw deleting is not reported.
+func TestAnObjectBeingDeletedWithNoFirstSightOfItIsQuiet(t *testing.T) {
+	f := newFake(t, deleting(pendingClaim("scratch", "local-wait")))
+	f.store.Exec(t, `UPDATE objects SET deletion_first_seen_at = NULL`)
+
+	assert.Empty(t, observed(readingAt(t, f, time.Now().Add(pendingFor)), SignalPending))
 }

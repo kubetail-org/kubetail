@@ -110,7 +110,7 @@ func watching() cluster.ClusterCacheHealth {
 	return cluster.ClusterCacheHealth{
 		Status: cluster.ConditionTrue, Reason: "Watching",
 		WatchingKindRefs: []cluster.KindRef{
-			kindAPIService, kindDaemonSet, kindDeployment, kindReplicaSet, kindStatefulSet, kindJob, kindNode, kindPod, kindPV, kindPVC,
+			kindAPIService, kindDaemonSet, kindDeployment, kindReplicaSet, kindStatefulSet, kindJob, kindNamespace, kindNode, kindPod, kindPV, kindPVC,
 		},
 	}
 }
@@ -287,4 +287,25 @@ func failedReplicaSet(uid, name string, owner map[string]any, replicas, ready in
 			"type": "ReplicaFailure", "status": "True", "reason": "FailedCreate", "message": "exceeded quota",
 		}}},
 	}
+}
+
+// pendingClaim is a PersistentVolumeClaim in default waiting for a volume of
+// storage class class.
+func pendingClaim(name, class string) map[string]any {
+	return map[string]any{
+		"apiVersion": "v1", "kind": "PersistentVolumeClaim", "metadata": meta("pvc-"+name, name, nil),
+		"spec": map[string]any{"storageClassName": class}, "status": map[string]any{"phase": "Pending"},
+	}
+}
+
+// claiming is p with a volume of claim name.
+func claiming(p map[string]any, name string) map[string]any {
+	p["spec"].(map[string]any)["volumes"] = []any{map[string]any{"name": "data", "persistentVolumeClaim": map[string]any{"claimName": name}}}
+	return p
+}
+
+// onNode is p scheduled to node name.
+func onNode(p map[string]any, name string) map[string]any {
+	p["spec"].(map[string]any)["nodeName"] = name
+	return p
 }

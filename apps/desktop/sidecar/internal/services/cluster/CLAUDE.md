@@ -180,8 +180,8 @@ One SQLite file per cache behind a refcounted `Manager`. → [ADR](../../../../d
   own-query pool, whose connections are kept. Each statement compiles once per file (`ownStmts`).
   Traps: never compile on the pool inside a reading; the row limit is
   written into the wrap, never bound. → [ADR](../../../../docs/adr/2026-10-25-the-sidecars-own-mirror-statements-compile-once-per-file.md).
-- **`status_first_seen_at` is the cache's clock, `status_cluster_at` the cluster's**: never
-  combine them.
+- **`status_first_seen_at` and `deletion_first_seen_at` are the cache's clock, `status_cluster_at`
+  the cluster's**: never combine them.
 - **A container's retry reads its `containers` row before the write replaces it; the janitor
   rereads a pod at its first container's `status_expires_at`** (`podrecovery.go`). → [ADR](../../../../docs/adr/2026-12-07-read-a-crash-loops-retry-as-recovering.md), [ADR](../../../../docs/adr/2026-12-07-read-a-status-per-container-and-the-pods-from-its-worst.md)
 - **A kind's count is `kind_counts`, trigger-maintained.** `KindCatalogIn(namespace)` counts on

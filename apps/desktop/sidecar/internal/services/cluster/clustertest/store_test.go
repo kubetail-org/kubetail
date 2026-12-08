@@ -72,6 +72,25 @@ func TestSetBodyReplacesTheBodyAlone(t *testing.T) {
 	assert.Equal(t, [][]any{{"Running", "Pending"}}, got.Rows)
 }
 
+// Exec writes the store's file: a statement over main.objects reads what it set.
+func TestExecWritesTheStoresFile(t *testing.T) {
+	s := NewStore(t)
+	s.Apply(t, map[string]any{
+		"apiVersion": "v1", "kind": "Pod",
+		"metadata": map[string]any{"uid": "uid-1", "name": "api-0", "namespace": "prod"},
+	})
+
+	s.Exec(t, `UPDATE objects SET deletion_first_seen_at = ? WHERE uid = ?`, 1000, "uid-1")
+
+	var got cluster.ClusterCachedDataQueryResult
+	require.NoError(t, s.Read(context.Background(), func(query cluster.OwnQuery) error {
+		var err error
+		got, err = query(`SELECT deletion_first_seen_at FROM main.objects`, 10, 1<<20)
+		return err
+	}))
+	assert.Equal(t, [][]any{{int64(1000)}}, got.Rows)
+}
+
 // A plan names how SQLite runs a statement, the tables by their main. names.
 func TestPlanNamesTheIndexAStatementSearches(t *testing.T) {
 	s := NewStore(t)

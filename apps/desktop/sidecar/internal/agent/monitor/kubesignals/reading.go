@@ -38,20 +38,36 @@ var (
 	kindPVC         = cluster.KindRef{APIVersion: "v1", Resource: "persistentvolumeclaims"}
 	kindPV          = cluster.KindRef{APIVersion: "v1", Resource: "persistentvolumes"}
 	kindAPIService  = cluster.KindRef{APIVersion: "apiregistration.k8s.io/v1", Resource: "apiservices"}
+	kindNamespace   = cluster.KindRef{APIVersion: "v1", Resource: "namespaces"}
 )
 
-// failingKinds is the kinds the failing signal covers, each with its kind's name.
-// A kind with a status reader that is not listed never alerts.
-var failingKinds = []struct {
+// coveredKind is a kind a catch-all signal covers, with its kind's name.
+type coveredKind struct {
 	ref  cluster.KindRef
 	kind string
-}{
+}
+
+// failingKinds is the kinds the failing signal covers. A kind with a status
+// reader that is not listed never alerts.
+var failingKinds = []coveredKind{
 	{kindPod, "Pod"},
 	{kindJob, "Job"},
 	{kindReplicaSet, "ReplicaSet"},
 	{kindDeployment, "Deployment"},
 	{kindPVC, "PersistentVolumeClaim"},
 	{kindPV, "PersistentVolume"},
+	{kindAPIService, "APIService"},
+}
+
+// pendingKinds is the kinds the pending signal covers; stmtPending takes a Pod
+// only while it is being deleted, and no Pending claim. A kind with a status
+// reader that is not listed never alerts.
+var pendingKinds = []coveredKind{
+	{kindPod, "Pod"},
+	{kindJob, "Job"},
+	{kindPVC, "PersistentVolumeClaim"},
+	{kindPV, "PersistentVolume"},
+	{kindNamespace, "Namespace"},
 	{kindAPIService, "APIService"},
 }
 
@@ -70,8 +86,8 @@ type statement struct {
 
 var workloadKinds = []cluster.KindRef{kindDeployment, kindStatefulSet, kindDaemonSet, kindReplicaSet, kindPod}
 
-// statements are read in order. stmtFailing is last: its bind reads which
-// signals the others left unknown.
+// statements are read in order. The catch-alls, stmtPending and stmtFailing, are
+// last: their binds read which signals the others left unknown.
 var statements = []statement{
 	{sql: stmtCrashLoop, signals: []string{SignalCrashLoop}, requires: []cluster.KindRef{kindPod}, observe: func(rows [][]any) []monitor.Observation {
 		return subjectRows(rows, SignalCrashLoop, "pods", "pod", "node", "container", "image", "restarts", "lastReason", "lastExitCode")
@@ -84,9 +100,22 @@ var statements = []statement{
 	}},
 	{sql: stmtNodeNotReady, signals: []string{SignalNodeNotReady}, requires: []cluster.KindRef{kindNode}, observe: observeNodes},
 	{sql: stmtWorkloads, signals: []string{SignalReplicasUnavailable, SignalRolloutStalled}, requires: workloadKinds, observe: observeWorkloads},
-	{sql: stmtFailing, signals: []string{SignalFailing}, bind: bindFailing, observe: func(rows [][]any) []monitor.Observation {
-		return subjectRows(rows, SignalFailing, "objects", "kind", "namespace", "name", "reason")
-	}},
+	catchAllStatement(SignalPending, stmtPending, pendingKinds, pendingFor),
+	catchAllStatement(SignalFailing, stmtFailing, failingKinds, finishedFor),
+}
+
+// catchAllStatement is a catch-all signal's statement over kinds, its cut-off
+// now less age.
+func catchAllStatement(signal, sql string, kinds []coveredKind, age time.Duration) statement {
+	return statement{
+		sql: sql, signals: []string{signal},
+		bind: func(h cluster.ClusterCacheHealth, now time.Time, unknown map[string]monitor.ReadErrorCode) ([]any, monitor.ReadErrorCode, bool) {
+			return bindCatchAll(h, kinds, now.Add(-age), unknown)
+		},
+		observe: func(rows [][]any) []monitor.Observation {
+			return subjectRows(rows, signal, "objects", "kind", "namespace", "name", "reason")
+		},
+	}
 }
 
 // read is one reading of a cache q admitted, which reaches the server uid, at
@@ -151,29 +180,29 @@ func kindCode(h cluster.ClusterCacheHealth, k cluster.KindRef) (monitor.ReadErro
 	return monitor.CodeNotReady, false
 }
 
-// bindFailing is stmtFailing's arguments: the covered kinds that watch, the
-// cut-off for a finished failure, and whether each signal it defers to is judged
-// in this reading, as none of unknown is. A covered kind that is out for good is
-// left out, so it never silences the others; one still catching up leaves the
-// signal unknown with its code.
-func bindFailing(h cluster.ClusterCacheHealth, now time.Time, unknown map[string]monitor.ReadErrorCode) ([]any, monitor.ReadErrorCode, bool) {
-	kinds := [][2]string{}
-	for _, k := range failingKinds {
+// bindCatchAll is a catch-all statement's arguments: the kinds that watch, the
+// cut-off, and whether each signal it defers to is judged in this reading, as
+// none of unknown is. A kind that is out for good is left out, so it never
+// silences the others; one still catching up leaves the signal unknown with its
+// code.
+func bindCatchAll(h cluster.ClusterCacheHealth, kinds []coveredKind, cutoff time.Time, unknown map[string]monitor.ReadErrorCode) ([]any, monitor.ReadErrorCode, bool) {
+	covered := [][2]string{}
+	for _, k := range kinds {
 		code, ok := kindCode(h, k.ref)
 		switch {
 		case ok:
-			kinds = append(kinds, [2]string{k.ref.APIVersion, k.kind})
+			covered = append(covered, [2]string{k.ref.APIVersion, k.kind})
 		case !outForGood(h, k.ref, code):
 			return nil, code, false
 		}
 	}
-	listed, _ := json.Marshal(kinds) // pairs of strings always marshal
+	coveredJSON, _ := json.Marshal(covered) // pairs of strings always marshal
 	judged := func(signal string) bool {
 		_, ok := unknown[signal]
 		return !ok
 	}
 	return []any{
-		string(listed), now.Add(-finishedFor).UnixMilli(),
+		string(coveredJSON), cutoff.UnixMilli(),
 		judged(SignalCrashLoop), judged(SignalImagePull), judged(SignalPodPending),
 		judged(SignalReplicasUnavailable), judged(SignalNodeNotReady),
 	}, "", true

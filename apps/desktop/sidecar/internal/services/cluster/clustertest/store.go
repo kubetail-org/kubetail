@@ -190,6 +190,17 @@ func (s *Store) SetBody(t testing.TB, uid string, body map[string]any) {
 	require.Equal(t, int64(1), n, "no object %s", uid)
 }
 
+// Exec runs sql on the store's file, for a column no body sets, such as a time the
+// store read off its own clock.
+func (s *Store) Exec(t testing.TB, sql string, args ...any) {
+	t.Helper()
+	db, err := sqlitepool.OpenWriter(s.path)
+	require.NoError(t, err)
+	defer db.Close()
+	_, err = db.Exec(sql, args...)
+	require.NoError(t, err)
+}
+
 // Plan is the query plan of sql, its parameters bound to args, over the store's
 // file, a line per step, for a test that pins the index a statement searches.
 func (s *Store) Plan(t testing.TB, sql string, args ...any) []string {

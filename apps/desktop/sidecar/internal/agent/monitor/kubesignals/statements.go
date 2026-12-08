@@ -23,10 +23,10 @@ package kubesignals
 // reader gave it: failing for a crash loop, an image pull and a Node, pending or
 // failing for a Pending Pod neither being deleted nor recovering and for a
 // workload. The verdict gates; the signal's own predicate names the failure. The
-// failing signal reports the rest of the failing objects of the kinds it covers,
-// skipping every one whose owner chain reaches what another signal of the same
-// reading reports. A Pod running a crash loop's retry is the crash loop's, whose
-// windows carry its incident across the retry.
+// two catch-alls report the rest of the failing, and the pending, objects of the
+// kinds each covers, skipping every one whose owner chain reaches what another
+// signal of the same reading reports. A Pod running a crash loop's retry is the
+// crash loop's, whose windows carry its incident across the retry.
 
 // The bounds of one statement's answer. An answer cut at either reports More, and
 // its signals read truncated.
@@ -183,22 +183,56 @@ SELECT kind, namespace, name, ready_count, total_count,
   END)
 FROM short
 ORDER BY kind, namespace, name`
-	// stmtFailing answers subject, object uid, kind, namespace, name and status
-	// label: each failing object of a kind ?1 lists, a JSON array of [apiVersion,
-	// kind] pairs, ordered so a subject's first row is its object nearest the
-	// subject. A finished failure, a Failed Pod or Job, counts only while the
+	// stmtFailing is the failing signal's catch-all: each failing object of a
+	// covered kind. A finished failure, a Failed Pod or Job, counts only while the
 	// cache first saw it failing at or after ?2, in the cache's milliseconds.
 	//
 	// A Failed Pod a batch Job controls is a try of the Job's, which reports its
 	// own failure. The Pod's reference tells it, so the cache need not hold the
 	// Job.
+	stmtFailing = catchAll("failing", `NOT (o.status_first_seen_at < ?2
+    AND (o.api_version = 'v1' AND o.kind = 'Pod' AND o.phase = 'Failed'
+      OR o.api_version = 'batch/v1' AND o.kind = 'Job' AND o.status_label = 'Failed'))
+    AND NOT (o.api_version = 'v1' AND o.kind = 'Pod' AND o.phase = 'Failed' AND EXISTS (
+      SELECT 1 FROM main.owner_refs r
+      WHERE r.child_uid = o.uid AND r.is_controller = 1
+        AND r.owner_api_group = 'batch' AND r.owner_kind = 'Job'))`)
+	// stmtPending is the pending signal's catch-all: each pending object of a
+	// covered kind that the cache first saw pending at or before ?2, in the cache's
+	// milliseconds. One being deleted counts only once the cache first saw it
+	// deleting at or before ?2 too, whatever its label: its first sight as pending
+	// runs on from the pending status it was deleted in.
 	//
-	// An object is skipped when its chain, itself included, reaches what another
-	// signal of this reading reports: a Pod a Pod signal reports and its subject,
-	// a short workload, a Node not ready. ?3 to ?7 say whether crash_loop,
-	// image_pull, pod_pending, the workload signals and node_not_ready are judged;
-	// what one left unknown reports nothing, so it skips nothing.
-	stmtFailing = `WITH RECURSIVE ` + candidatesCTE + `held AS MATERIALIZED (
+	// A Pod counts only while it is being deleted: the Pod signals and the crash
+	// loop's retry own its other pending states. A Pod on a Node node_not_ready
+	// reports is the Node's, while ?7 says that signal is judged. An unscheduled
+	// Pod's node_name is NULL, and NULL IN a list that is not empty is NULL, which
+	// would drop the Pod.
+	//
+	// A Pending claim is left out: one whose storage class binds on first use
+	// waits, by design, for a Pod that may never come, and a Pod waiting for its
+	// claim is pod_pending's.
+	stmtPending = catchAll("pending", `o.status_first_seen_at <= ?2
+    AND (o.deletion_first_seen_at <= ?2
+      OR o.deletion_first_seen_at IS NULL AND o.status_label IS NOT 'Terminating')
+    AND NOT (o.api_version = 'v1' AND o.kind = 'Pod' AND (o.status_label IS NOT 'Terminating'
+      OR ?7 AND o.node_name IS NOT NULL
+        AND o.node_name IN (SELECT o.name FROM main.objects o INDEXED BY objects_kind_verdict WHERE `+notReadyNodes+`)))
+    AND NOT (o.api_version = 'v1' AND o.kind = 'PersistentVolumeClaim' AND o.status_label = 'Pending')`)
+)
+
+// catchAll is a catch-all signal's statement: each object under verdict that
+// where keeps, of a kind ?1 lists, a JSON array of [apiVersion, kind] pairs. It
+// answers subject, object uid, kind, namespace, name and status label, ordered
+// so a subject's first row is its object nearest the subject.
+//
+// An object is skipped when its chain, itself included, reaches what another
+// signal of this reading reports: a Pod a Pod signal reports and its subject, a
+// short workload, a Node not ready. ?3 to ?7 say whether crash_loop, image_pull,
+// pod_pending, the workload signals and node_not_ready are judged; what one left
+// unknown reports nothing, so it skips nothing.
+func catchAll(verdict, where string) string {
+	return `WITH RECURSIVE ` + candidatesCTE + `held AS MATERIALIZED (
   SELECT pod_uid FROM (` + containerHits(crashLoopReasons) + `) WHERE ?3
   UNION
   SELECT pod_uid FROM (` + containerHits(imagePullReasons) + `) WHERE ?4
@@ -208,19 +242,13 @@ ORDER BY kind, namespace, name`
   ` + recoveringPods + ` AND ?3
 ),
 covered(api_version, kind) AS (SELECT value ->> 0, value ->> 1 FROM json_each(?1)),
-failing AS MATERIALIZED (
+flagged AS MATERIALIZED (
   SELECT o.uid, o.kind, o.namespace, o.name, o.status_label
   FROM covered k JOIN main.objects o INDEXED BY objects_kind_verdict
-    ON o.api_version = k.api_version AND o.kind = k.kind AND o.status_verdict = 'failing'
-  WHERE NOT (o.status_first_seen_at < ?2
-    AND (o.api_version = 'v1' AND o.kind = 'Pod' AND o.phase = 'Failed'
-      OR o.api_version = 'batch/v1' AND o.kind = 'Job' AND o.status_label = 'Failed'))
-    AND NOT (o.api_version = 'v1' AND o.kind = 'Pod' AND o.phase = 'Failed' AND EXISTS (
-      SELECT 1 FROM main.owner_refs r
-      WHERE r.child_uid = o.uid AND r.is_controller = 1
-        AND r.owner_api_group = 'batch' AND r.owner_kind = 'Job'))
+    ON o.api_version = k.api_version AND o.kind = k.kind AND o.status_verdict = '` + verdict + `'
+  WHERE ` + where + `
 ),
-hits AS MATERIALIZED (SELECT pod_uid FROM held UNION SELECT uid FROM failing)` + ownerWalk + `,
+hits AS MATERIALIZED (SELECT pod_uid FROM held UNION SELECT uid FROM flagged)` + ownerWalk + `,
 reported AS MATERIALIZED (
   SELECT t.uid FROM held h JOIN tops t ON t.pod_uid = h.pod_uid
   UNION
@@ -229,7 +257,7 @@ reported AS MATERIALIZED (
   SELECT o.uid FROM main.objects o INDEXED BY objects_kind_verdict WHERE ` + notReadyNodes + ` AND ?7
 )
 SELECT s.api_version, s.kind, s.namespace, s.name, f.uid, f.kind, f.namespace, f.name, f.status_label
-FROM failing f JOIN tops t ON t.pod_uid = f.uid JOIN main.objects s ON s.uid = t.uid
+FROM flagged f JOIN tops t ON t.pod_uid = f.uid JOIN main.objects s ON s.uid = t.uid
 WHERE NOT EXISTS (SELECT 1 FROM chain c WHERE c.pod_uid = f.uid AND c.uid IN (SELECT uid FROM reported))
 ORDER BY s.api_version, s.kind, s.namespace, s.name, t.depth, f.kind, f.namespace, f.name`
-)
+}

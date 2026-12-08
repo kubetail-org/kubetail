@@ -53,8 +53,8 @@ func withoutPods() cluster.ClusterCacheHealth {
 // A signal is judged only while every kind it requires watches. With the Pods
 // kind paused, stale or failing, the three pod signals and the two workload
 // signals read unknown with the kind's code, and node_not_ready is still judged.
-// The failing signal leaves out Pods that are paused, refused or listed by no
-// discovery, and is judged over its other kinds; Pods catching up leave it
+// The two catch-alls leave out Pods that are paused, refused or listed by no
+// discovery, and are judged over their other kinds; Pods catching up leave them
 // unknown too.
 func TestASignalIsJudgedOnlyWhileItsKindsWatch(t *testing.T) {
 	for name, c := range map[string]struct {
@@ -62,16 +62,16 @@ func TestASignalIsJudgedOnlyWhileItsKindsWatch(t *testing.T) {
 		paused     bool
 		unanswered bool
 		want       monitor.ReadErrorCode
-		failing    bool // whether the failing signal reads unknown too
+		catchAlls  bool // whether the catch-alls read unknown too
 	}{
 		"paused":        {paused: true, want: monitor.CodeDisabled},
-		"stale":         {pods: cluster.UnhealthyKindRef{Reason: "Stale"}, want: monitor.CodeUnavailable, failing: true},
-		"sync failed":   {pods: cluster.UnhealthyKindRef{Reason: "SyncFailed"}, want: monitor.CodeUnavailable, failing: true},
+		"stale":         {pods: cluster.UnhealthyKindRef{Reason: "Stale"}, want: monitor.CodeUnavailable, catchAlls: true},
+		"sync failed":   {pods: cluster.UnhealthyKindRef{Reason: "SyncFailed"}, want: monitor.CodeUnavailable, catchAlls: true},
 		"forbidden":     {pods: cluster.UnhealthyKindRef{Reason: "SyncFailed", Failure: "Forbidden"}, want: monitor.CodePermissionDenied},
 		"unauthorized":  {pods: cluster.UnhealthyKindRef{Reason: "SyncFailed", Failure: "Unauthorized"}, want: monitor.CodeUnauthenticated},
-		"resyncing":     {pods: cluster.UnhealthyKindRef{Reason: "Resyncing"}, want: monitor.CodeNotReady, failing: true},
-		"no connection": {pods: cluster.UnhealthyKindRef{Reason: "NoConnection"}, want: monitor.CodeUnavailable, failing: true},
-		"unanswered":    {unanswered: true, want: monitor.CodeNotReady, failing: true},
+		"resyncing":     {pods: cluster.UnhealthyKindRef{Reason: "Resyncing"}, want: monitor.CodeNotReady, catchAlls: true},
+		"no connection": {pods: cluster.UnhealthyKindRef{Reason: "NoConnection"}, want: monitor.CodeUnavailable, catchAlls: true},
+		"unanswered":    {unanswered: true, want: monitor.CodeNotReady, catchAlls: true},
 		"in no list":    {want: monitor.CodeNotReady},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -90,8 +90,8 @@ func TestASignalIsJudgedOnlyWhileItsKindsWatch(t *testing.T) {
 			r := readingOf(t, f)
 
 			unknown := append(podSignals, workloadSignals...)
-			if c.failing {
-				unknown = append(unknown, SignalFailing)
+			if c.catchAlls {
+				unknown = append(unknown, SignalFailing, SignalPending)
 				assert.Empty(t, observed(r, SignalFailing))
 			} else {
 				assert.Equal(t, []string{"/PersistentVolumeClaim/default/data-db-0"}, slices.Collect(maps.Keys(observed(r, SignalFailing))),
@@ -128,15 +128,16 @@ func TestACutAnswerIsTruncated(t *testing.T) {
 	assert.Empty(t, observed(r, SignalCrashLoop))
 }
 
-// The failing signal reads after the others, and defers to none it found
-// unknown: a crash loop whose answer was cut is the failing signal's.
-func TestTheFailingSignalReadsAfterTheSignalsItDefersTo(t *testing.T) {
+// The catch-alls read after the others, and defer to none they found unknown: a
+// crash loop whose answer was cut is the failing signal's.
+func TestTheCatchAllsReadAfterTheSignalsTheyDeferTo(t *testing.T) {
 	f := newFake(t, pod("uid-1", "solo", nil, "Running", crashing("app")))
 	f.cut = "h.last_exit_code"
 
 	r := readingOf(t, f)
 
-	assert.Equal(t, SignalFailing, statements[len(statements)-1].signals[0])
+	last := []string{statements[len(statements)-2].signals[0], statements[len(statements)-1].signals[0]}
+	assert.Equal(t, []string{SignalPending, SignalFailing}, last)
 	assert.Contains(t, observed(r, SignalFailing), "/Pod/default/solo")
 }
 

@@ -1677,3 +1677,31 @@ func TestAnOwnerRefCarriesTheOwnersGroupAndKind(t *testing.T) {
 	assert.Equal(t, [][]any{{"o-1", "apps", "ReplicaSet"}, {"o-2", "", "Node"}},
 		rowsOf(t, s, `SELECT owner_uid, owner_api_group, owner_kind FROM owner_refs ORDER BY owner_uid`))
 }
+
+// An object is first seen deleting at the cache's clock on the first write whose body carries
+// a deletionTimestamp, and keeps that time through later writes, whatever the
+// deletionTimestamp says.
+func TestAnObjectIsFirstSeenDeletingAtTheWriteThatShowsIt(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	f := openFileOf(t, s)
+	pod := func(rv, deletion string) *unstructured.Unstructured {
+		return jsonBody(t, `{"apiVersion":"v1","kind":"Pod","metadata":{"uid":"p","name":"web","namespace":"shop",
+			"resourceVersion":"`+rv+`"`+deletion+`},"status":{"phase":"Running"}}`)
+	}
+	deletionFirstSeenAt := func() any {
+		return rowsOf(t, s, `SELECT deletion_first_seen_at FROM objects WHERE uid = 'p'`)[0][0]
+	}
+	f.now = func() int64 { return 1000 }
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, pod("1", "")))
+	assert.Nil(t, deletionFirstSeenAt())
+
+	f.now = func() int64 { return 2000 }
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, pod("2", `,"deletionTimestamp":"2020-01-01T00:00:00Z"`)))
+	f.now = func() int64 { return 3000 }
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Modified, pod("3", `,"deletionTimestamp":"2020-01-01T00:00:00Z","finalizers":["x"]`)))
+
+	assert.Equal(t, int64(2000), deletionFirstSeenAt())
+}
