@@ -61,13 +61,19 @@ func containersOf(u *unstructured.Unstructured) []containerRow {
 	if !isCorePod(u) {
 		return nil
 	}
+	return readContainerRows(u.Object, readPodStatuses(u.Object))
+}
+
+// readContainerRows reads a pod body's containers, each joined by name to its status in statuses,
+// the body's own.
+func readContainerRows(pod map[string]any, statuses podStatuses) []containerRow {
 	var rows []containerRow
 	for _, list := range []struct {
-		isInit        int
-		field, status string
-	}{{1, "initContainers", "initContainerStatuses"}, {0, "containers", "containerStatuses"}} {
-		statuses := statusesByName(nestedSlice(u.Object, "status", list.status))
-		for i, c := range nestedSlice(u.Object, "spec", list.field) {
+		isInit   int
+		field    string
+		statuses statusList
+	}{{1, "initContainers", statuses.inits}, {0, "containers", statuses.regulars}} {
+		for i, c := range nestedSlice(pod, "spec", list.field) {
 			m, ok := c.(map[string]any)
 			if !ok {
 				continue
@@ -84,28 +90,13 @@ func containersOf(u *unstructured.Unstructured) []containerRow {
 			row.CPULimit = quantityAt(m, "resources", "limits", "cpu")
 			row.MemoryRequest = quantityAt(m, "resources", "requests", "memory")
 			row.MemoryLimit = quantityAt(m, "resources", "limits", "memory")
-			if st, ok := statuses[row.Name]; ok {
+			if st, ok := list.statuses.byName[row.Name]; ok {
 				readStatus(&row, st)
 			}
 			rows = append(rows, row)
 		}
 	}
 	return rows
-}
-
-// statusesByName keys a list of container statuses by the container they describe.
-func statusesByName(list []any) map[string]map[string]any {
-	out := make(map[string]map[string]any, len(list))
-	for _, s := range list {
-		m, ok := s.(map[string]any)
-		if !ok {
-			continue
-		}
-		if name, _, _ := unstructured.NestedString(m, "name"); name != "" {
-			out[name] = m
-		}
-	}
-	return out
 }
 
 // containerStates are the keys a status's state names one of, in the order they are looked

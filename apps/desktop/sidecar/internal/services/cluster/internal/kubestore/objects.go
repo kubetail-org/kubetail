@@ -132,7 +132,6 @@ func projectObject(u *unstructured.Unstructured, fingerprinter *Fingerprinter) (
 		secret:          isCoreSecret(u),
 		Labels:          u.GetLabels(),
 		Pod:             isCorePod(u),
-		Containers:      containersOf(sanitized),
 		Conditions:      conditionsOf(sanitized),
 		Referring:       refersByKind(u),
 		Refs:            refsOf(sanitized),
@@ -144,17 +143,21 @@ func projectObject(u *unstructured.Unstructured, fingerprinter *Fingerprinter) (
 	if ts := u.GetCreationTimestamp(); !ts.IsZero() {
 		row.CreatedAt = ts.UnixMilli()
 	}
-	// Read the ORIGINAL body, not the sanitized copy, whose redaction and strips could
-	// drop a field a reading depends on. The conditions are the sanitized copy's, which
-	// keeps status.conditions whole.
-	row.status = extractStatus(u, row.Conditions)
-	// The status is text a reader sees, so it is read off the sanitized copy, as the side
-	// tables are: a redaction that reaches a field a reader uses changes that kind's status.
+	// The counts read the ORIGINAL body, not the sanitized copy, whose redaction and strips
+	// could drop a field a reading depends on. The conditions are the sanitized copy's, which
+	// keeps status.conditions whole. The status is text a reader sees, so it is read off the
+	// sanitized copy, as the side tables are: a redaction that reaches a field a reader uses
+	// changes that kind's status.
 	if row.Pod {
-		row.pod = readPod(sanitized.Object, row.Conditions)
+		// A Pod's container status lists are read once, for its counts, its containers rows and
+		// its status alike. They are the sanitized copy's, which no redaction reaches.
+		statuses := readPodStatuses(sanitized.Object)
+		row.status = statusPod(u, statuses)
+		row.pod = readPodWith(sanitized.Object, row.Conditions, statuses)
 		row.objectStatus = row.pod.status()
-		row.Containers = row.pod.withStatuses(row.Containers)
+		row.Containers = row.pod.withStatuses(readContainerRows(sanitized.Object, statuses))
 	} else {
+		row.status = extractStatus(u, row.Conditions)
 		row.objectStatus = readObjectStatus(sanitized, row.Conditions)
 	}
 	if row.conditionsJSON, err = rowsJSON(row.Conditions); err != nil { // coverage:ignore plain values always marshal

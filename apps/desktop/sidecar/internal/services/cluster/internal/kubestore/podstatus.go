@@ -70,6 +70,11 @@ type podReading struct {
 // readPod reads a pod body's status facts and each container's status, ordinary: a retry is
 // not yet resolved against the stored rows (podrecovery.go).
 func readPod(pod map[string]any, conditions []conditionRow) podReading {
+	return readPodWith(pod, conditions, readPodStatuses(pod))
+}
+
+// readPodWith is readPod given statuses, the body's own container status lists.
+func readPodWith(pod map[string]any, conditions []conditionRow, statuses podStatuses) podReading {
 	p := podReading{
 		initialized: conditionIsTrue(conditions, "Initialized"),
 		ready:       conditionIsTrue(conditions, "Ready"),
@@ -87,12 +92,12 @@ func readPod(pod map[string]any, conditions []conditionRow) podReading {
 	retries := !p.deleting && p.phase != "Succeeded" && p.phase != "Failed"
 
 	// Each list is read in its spec's order, each container's status found by name, as its
-	// containers row is written (containersOf): a status the spec does not list reads nowhere,
-	// and the last of two under one name is the one read.
+	// containers row is written (readContainerRows): a status the spec does not list reads
+	// nowhere, and the last of two under one name is the one read.
 	initSpecs := nestedSlice(pod, "spec", "initContainers")
 	p.initTotal = len(initSpecs)
-	p.inits = readContainers(initSpecs, nestedSlice(pod, "status", "initContainerStatuses"), true, retries)
-	p.regulars = readContainers(nestedSlice(pod, "spec", "containers"), nestedSlice(pod, "status", "containerStatuses"), false, retries)
+	p.inits = readContainers(initSpecs, statuses.inits, true, retries)
+	p.regulars = readContainers(nestedSlice(pod, "spec", "containers"), statuses.regulars, false, retries)
 	return p
 }
 
