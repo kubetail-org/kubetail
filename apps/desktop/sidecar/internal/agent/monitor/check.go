@@ -37,10 +37,10 @@ const (
 )
 
 // check is r as the fold may take it. An observation over a bound is dropped and
-// its signal is unknown with CodeInvalid; an observation of a signal r leaves
-// unknown is dropped; a name reg does not hold is dropped and logged, and a code
-// the core lacks reads as CodeInvalid. A reading
-// that names no UID judges nothing, its signals not_ready unless it gave a code.
+// its signal is unknown with CodeInvalid; an observation or a recovery of a
+// signal r leaves unknown is dropped; a name reg does not hold is dropped and
+// logged, and a code the core lacks reads as CodeInvalid. A reading that names
+// no UID judges nothing, its signals not_ready unless it gave a code.
 func check(reg *registration, r Reading) Reading {
 	unknown := map[string]ReadErrorCode{}
 	for name, code := range r.Unknown {
@@ -80,6 +80,15 @@ func check(reg *registration, r Reading) Reading {
 	for _, o := range kept {
 		if _, ok := unknown[o.Signal]; !ok {
 			out.Observations = append(out.Observations, o)
+		}
+	}
+	for _, rec := range r.Recovering {
+		if !reg.names[rec.Signal] {
+			slog.Warn("monitor: a reading recovers a signal its integration did not register", "integration", reg.Name, "signal", rec.Signal)
+			continue
+		}
+		if _, ok := unknown[rec.Signal]; !ok {
+			out.Recovering = append(out.Recovering, rec)
 		}
 	}
 	return out

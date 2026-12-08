@@ -344,7 +344,9 @@ detect](../../../docs/adr/2026-11-28-detect-failures-without-a-model-and-triage-
   refused by `New`. A signal is judged only while every read it depends on answered in full.
 - **`fold` is pure and measures wall time**: only an interval between two judged folds, at most
   two cadences apart, earns time. A new UID, then stale, then the reading; an occurrence ends
-  `resolved`, `stopped` or `stale`. Memory changes only after the commit.
+  `resolved`, `stopped` or `stale`, an open one never `resolved` while `Recovering` lists it. →
+  [ADR](../../../docs/adr/2026-12-08-keep-a-crash-loop-incident-open-while-its-pod-reads-as-recovering.md)
+  Memory changes only after the commit.
 - **The switch stops a target in its own transaction**, moving `generation`; a fold commits only
   under the generation its reading began under, and the loop drops memory on a new one.
 - **The notice follows the commit** and names each key whose served rows moved; a fold that only

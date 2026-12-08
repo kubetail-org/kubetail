@@ -159,6 +159,10 @@ func fold(prev targetState, reg *registration, r Reading, now time.Time, newID f
 			observed[k] = o
 		}
 	}
+	recovering := map[pairKey]bool{}
+	for _, rec := range r.Recovering {
+		recovering[pairKey{rec.Signal, rec.SubjectKey}] = true
+	}
 	interval := now.Sub(prev.at)
 	earnable := !prev.at.IsZero() && interval > 0 && interval <= 2*reg.Cadence
 
@@ -182,8 +186,11 @@ func fold(prev targetState, reg *registration, r Reading, now time.Time, newID f
 			p.held += earned
 			o, ok := observed[k]
 			if !ok {
+				// An open occurrence's absence runs on while its subject recovers, but
+				// it resolves only once the subject is no longer recovering. A pair with
+				// none opened has nothing to keep, and expires as any other.
 				p.absent += earned
-				if p.absent >= s.ResolveAfter {
+				if p.absent >= s.ResolveAfter && (p.open == nil || !recovering[k]) {
 					next.drop(&ch, k, EndResolved)
 					continue
 				}
