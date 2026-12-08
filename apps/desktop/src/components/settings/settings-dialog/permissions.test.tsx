@@ -135,9 +135,10 @@ function settings(
 }
 
 // A record of the clusters watch, named name or, with none, by its context.
-const cluster = (id: string, context: string, name: string | null = null) => ({
+const cluster = (id: string, context: string, name: string | null = null, server?: string) => ({
   id,
   spec: { name, source: { kubeconfig: { context } } },
+  status: server ? { source: { kubeconfig: { cluster: { entry: { server } } } } } : undefined,
 });
 
 const row = (context: string) => screen.getByRole('listitem', { name: context });
@@ -238,6 +239,34 @@ describe('PermissionSettings', () => {
     expect(row('Prod (prod-a)')).toHaveTextContent('prod-a · Default mode');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Mode of Prod (prod-b)' }), 'Auto');
     expect(mutateMock).toHaveBeenCalledWith('permissionModeSet', { target: 'Kubernetes', account: 'c2', mode: 'Auto' });
+  });
+
+  it('distinguishes identical context labels by API server in every cluster picker', async () => {
+    const user = userEvent.setup();
+    const serverA = 'https://cluster-a.example:6443';
+    const serverB = 'https://cluster-b.example:6443';
+    const labelA = `dev (${serverA})`;
+    const labelB = `dev (${serverB})`;
+    clustersState.current = [
+      cluster('c1', 'dev', null, serverA),
+      cluster('c2', 'dev', null, serverB),
+    ];
+    render(<PermissionSettings />);
+
+    expect(row(labelA)).toHaveTextContent(serverA);
+    expect(row(labelB)).toHaveTextContent(serverB);
+    expect(screen.getByRole('combobox', { name: `Mode of ${labelA}` })).toBeInTheDocument();
+
+    const showing = screen.getByRole('combobox', { name: 'Showing' });
+    expect(within(showing).getByRole('option', { name: labelA })).toBeInTheDocument();
+    expect(within(showing).getByRole('option', { name: labelB })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Add rule' }));
+    const ruleCluster = screen.getByLabelText('Cluster');
+    expect(within(ruleCluster).getByRole('option', { name: labelA })).toBeInTheDocument();
+    expect(within(ruleCluster).getByRole('option', { name: labelB })).toBeInTheDocument();
+    await user.selectOptions(ruleCluster, labelB);
+    expect(ruleCluster).toHaveValue('c2');
   });
 
   it('says why the permissions could not be read, and asks again', async () => {

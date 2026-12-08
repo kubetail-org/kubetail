@@ -119,8 +119,13 @@ function PermissionPane() {
   if (picked && !offered.some((c) => c.id === picked)) setPicked('');
   // Two clusters can name one context, from two kubeconfig files.
   const contexts = [...new Set(rows.flatMap(({ cluster }) => cluster.spec.source.kubeconfig?.context ?? []))];
+  const knownClusters = new Map<string, Cluster>();
+  for (const cluster of offered) knownClusters.set(cluster.id, cluster);
+  for (const { cluster } of rows) knownClusters.set(cluster.id, cluster);
+  const labels = clusterLabels([...knownClusters.values()]);
+  const labelFor = (cluster: Cluster): string => labels.get(cluster.id) ?? clusterLabel(cluster);
   const accounts: Partial<Record<PermissionTarget, AccountOption[]>> = {
-    Kubernetes: rows.map(({ cluster, mode }) => ({ value: mode.account, label: clusterLabel(cluster) })),
+    Kubernetes: rows.map(({ cluster, mode }) => ({ value: mode.account, label: labelFor(cluster) })),
   };
   for (const t of clouds) accounts[t.target] = t.accounts.map((a) => ({ value: a.account, label: a.name }));
   const targets = [...(kube ? ['Kubernetes' as const] : []), ...clouds.map((t) => t.target)];
@@ -148,6 +153,7 @@ function PermissionPane() {
 
       <ClusterModes
         rows={rows}
+        labelFor={labelFor}
         onSet={(id, mode) => permissions.setMode('Kubernetes', id, mode)}
         onClear={(id) => permissions.clearMode('Kubernetes', id)}
       />
@@ -161,7 +167,13 @@ function PermissionPane() {
         />
       ))}
 
-      <ShowingFilter clusters={offered} value={picked} onChange={setPicked} error={permissions.ruleListError} />
+      <ShowingFilter
+        clusters={offered}
+        labelFor={labelFor}
+        value={picked}
+        onChange={setPicked}
+        error={permissions.ruleListError}
+      />
 
       <PermissionRules
         rules={permissions.rules ?? []}
@@ -307,15 +319,40 @@ function clusterLabel(cluster: Cluster): string {
   return context ? `${displayName(cluster)} (${context})` : displayName(cluster);
 }
 
+function clusterServer(cluster: Cluster): string {
+  return cluster.status?.source?.kubeconfig?.cluster?.entry?.server ?? '';
+}
+
+// Add the API server only when context/name alone collide. Keeping the map in
+// one place makes the mode rows, Showing filter and rule form agree.
+function clusterLabels(clusters: Cluster[]): Map<string, string> {
+  const baseCounts = new Map<string, number>();
+  for (const cluster of clusters) {
+    const base = clusterLabel(cluster);
+    baseCounts.set(base, (baseCounts.get(base) ?? 0) + 1);
+  }
+
+  return new Map(
+    clusters.map((cluster): [string, string] => {
+      const base = clusterLabel(cluster);
+      const server = clusterServer(cluster);
+      const disambiguated = (baseCounts.get(base) ?? 0) > 1 && server;
+      return [cluster.id, disambiguated ? `${base} (${server})` : base];
+    }),
+  );
+}
+
 // One row per cluster with a kube-context: its name, its mode and where the
 // mode comes from, and a picker that sets the cluster's own. Clear returns it
 // to the default.
 function ClusterModes({
   rows,
+  labelFor,
   onSet,
   onClear,
 }: {
   rows: { cluster: Cluster; mode: AccountMode }[];
+  labelFor: (cluster: Cluster) => string;
   onSet: (clusterID: string, mode: PermissionMode) => void;
   onClear: (clusterID: string) => void;
 }) {
@@ -324,7 +361,9 @@ function ClusterModes({
       <ul className="divide-y rounded-lg border text-sm">
         {rows.map(({ cluster, mode }) => {
           const context = distinctContext(cluster);
-          const label = clusterLabel(cluster);
+          const server = clusterServer(cluster);
+          const label = labelFor(cluster);
+          const showServer = label !== clusterLabel(cluster);
           return (
             <li key={cluster.id} aria-label={label} className="flex items-center gap-3 px-4 py-3">
               <div className="flex min-w-0 flex-1 flex-col gap-0.5 break-all">
@@ -332,6 +371,14 @@ function ClusterModes({
                   <VisibleText text={displayName(cluster)} />
                 </span>
                 <span className="text-xs text-muted-foreground">
+                  {showServer && server && (
+                    <>
+                      <span className="font-mono">
+                        <VisibleText text={server} />
+                      </span>
+                      {' · '}
+                    </>
+                  )}
                   {context && (
                     <>
                       <span className="font-mono">
@@ -367,11 +414,13 @@ function ClusterModes({
 // Picked by id, since two clusters can share a context.
 function ShowingFilter({
   clusters,
+  labelFor,
   value,
   onChange,
   error,
 }: {
   clusters: Cluster[];
+  labelFor: (cluster: Cluster) => string;
   value: string;
   onChange: (clusterID: string) => void;
   error: string | null;
@@ -388,7 +437,7 @@ function ShowingFilter({
           className="w-52"
           options={[
             { value: '', label: 'All clusters' },
-            ...clusters.map((c) => ({ value: c.id, label: clusterLabel(c) })),
+            ...clusters.map((c) => ({ value: c.id, label: labelFor(c) })),
           ]}
           value={value}
           onChange={onChange}
