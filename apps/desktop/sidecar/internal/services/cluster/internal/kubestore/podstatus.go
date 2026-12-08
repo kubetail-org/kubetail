@@ -17,7 +17,6 @@ package kubestore
 import (
 	"slices"
 	"strconv"
-	"strings"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
@@ -37,7 +36,7 @@ var okStatuses = map[string]bool{"Running": true, "Completed": true, "Succeeded"
 // a proven retry (podrecovery.go) and one being deleted. Every other status is a failure: a
 // terminated container's reason (Completed aside), the kubelet's reason for a container it
 // cannot start or keeps restarting, a retry not yet proven, a pod-level reason, and a phase of
-// Failed or Unknown. An init container's carries an `Init:` prefix.
+// Failed or Unknown.
 var pendingReasons = map[string]bool{
 	"Pending":                 true,
 	"SchedulingGated":         true,
@@ -108,14 +107,13 @@ func podStatus(pod map[string]any, conditions []conditionRow) objectStatus {
 // NotReady, and a pod in phase Failed is failing whatever its label. Its time is the one on
 // the fact the label came from: the Ready condition's for a reading readiness decides.
 func (p podReading) status() objectStatus {
-	label, at := p.reading()
-	if label == "" {
+	s := p.reading()
+	if s.Label == "" {
 		return objectStatus{}
 	}
-	if label == "Running" && !p.ready {
-		label = "NotReady"
+	if s.Label == "Running" && !p.ready {
+		s.Label, s.Verdict = "NotReady", verdictPending
 	}
-	s := objectStatus{Label: label, Verdict: podStatusVerdict(label), ClusterAt: at}
 	if p.phase == "Failed" {
 		s.Verdict = verdictFailing
 	}
@@ -126,23 +124,24 @@ func (p podReading) status() objectStatus {
 	return s
 }
 
-// reading is the pod's label and the time on the fact it came from, 0 for a fact with none.
+// reading is the pod's label, its verdict and the time on the fact it came from, 0 for a fact
+// with none.
 // A pod-level fact decides outright: a deletion, a pod-level reason or the phase Unknown.
 // Then the init container an initializing pod waits on, behind `Init:`. Then the regular
 // containers and the native sidecars not started: the worst of a pod still running, the
 // failure of one that failed and the completion of one that succeeded. A pod none of these
 // speaks for reads its scheduling gate, else its phase.
-func (p podReading) reading() (string, int64) {
+func (p podReading) reading() objectStatus {
 	finished := p.phase == "Succeeded" || p.phase == "Failed"
 	switch {
 	case p.deleting && p.reason == "NodeLost":
-		return "Unknown", p.deletionAt
+		return objectStatus{Label: "Unknown", Verdict: verdictFailing, ClusterAt: p.deletionAt}
 	case p.deleting && !finished:
-		return "Terminating", p.deletionAt
+		return objectStatus{Label: "Terminating", Verdict: verdictPending, ClusterAt: p.deletionAt}
 	case p.reason != "":
-		return p.reason, 0
+		return objectStatus{Label: p.reason, Verdict: podStatusVerdict(p.reason)}
 	case p.phase == "Unknown":
-		return p.phase, 0
+		return objectStatus{Label: p.phase, Verdict: verdictFailing}
 	}
 	if !p.initialized {
 		for _, c := range p.inits {
@@ -152,27 +151,37 @@ func (p podReading) reading() (string, int64) {
 			switch c.status.Label {
 			// A container that runs, or waits its turn, reads its place in the order.
 			case "", "Running", "NotReady", "PodInitializing", "Completed":
-				return "Init:" + strconv.Itoa(c.position) + "/" + strconv.Itoa(p.initTotal), 0
+				label := "Init:" + strconv.Itoa(c.position) + "/" + strconv.Itoa(p.initTotal)
+				return objectStatus{Label: label, Verdict: verdictPending}
 			}
-			return "Init:" + c.status.Label, c.status.ClusterAt
+			// Any other init container blocks the pod: pending on its way up, else failing, even
+			// for a reason that names a pod's success.
+			s := objectStatus{Label: "Init:" + c.status.Label, Verdict: verdictFailing, ClusterAt: c.status.ClusterAt}
+			if c.status.Verdict == verdictPending {
+				s.Verdict = verdictPending
+			}
+			return s
 		}
 	}
 	worst, ok := p.worstContainer()
 	switch {
 	case p.phase == "Succeeded":
 		if i := slices.IndexFunc(p.regulars, func(c podContainer) bool { return c.status.Label == "Completed" }); i >= 0 {
-			return "Completed", p.regulars[i].status.ClusterAt
+			return objectStatus{Label: "Completed", Verdict: verdictOK, ClusterAt: p.regulars[i].status.ClusterAt}
 		}
 	case p.phase == "Failed":
 		if ok && worst.Verdict == verdictFailing {
-			return worst.Label, worst.ClusterAt
+			return worst
 		}
 	case ok:
-		return worst.Label, worst.ClusterAt
+		return worst
 	case p.gated:
-		return "SchedulingGated", p.gatedAt
+		return objectStatus{Label: "SchedulingGated", Verdict: verdictPending, ClusterAt: p.gatedAt}
 	}
-	return p.phase, 0
+	if p.phase == "" {
+		return objectStatus{}
+	}
+	return objectStatus{Label: p.phase, Verdict: podStatusVerdict(p.phase)}
 }
 
 // worstContainer is the worst-ranked status among the regular containers and the native
@@ -194,44 +203,49 @@ func (p podReading) worstContainer() (objectStatus, bool) {
 	return worst, worst.Label != ""
 }
 
-// rankOf orders a container's status from worst to best, for the pod's reading: failing for
-// its own reason, a retry not yet proven, a proven one, pending for its own reason, not
-// ready, running, then finished, so a pod with a container still running never reads Completed.
-func rankOf(s objectStatus) int {
+// statusRank orders a container's status for the pod's reading, worst first: failing for its
+// own reason, a retry not yet proven, a proven one, pending for its own reason, not ready,
+// running, then finished, so a pod with a container still running never reads Completed.
+type statusRank int
+
+const (
+	rankFailing statusRank = iota
+	rankRecoveringStarting
+	rankRecoveringRunning
+	rankPending
+	rankNotReady
+	rankRunning
+	rankFinished
+)
+
+// rankOf is a container status's rank. A retry's label decides before its verdict, which it
+// shares with other statuses.
+func rankOf(s objectStatus) statusRank {
 	switch {
 	case s.Label == recoveringStarting:
-		return 1
+		return rankRecoveringStarting
 	case s.Label == recoveringRunning:
-		return 2
+		return rankRecoveringRunning
 	case s.Verdict == verdictFailing:
-		return 0
+		return rankFailing
 	case s.Label == "NotReady":
-		return 4
+		return rankNotReady
 	case s.Verdict == verdictPending:
-		return 3
+		return rankPending
 	case s.Label == "Running":
-		return 5
+		return rankRunning
 	}
-	return 6
+	return rankFinished
 }
 
-// podStatusVerdict is the verdict on a status alone: ok, pending for a pod on its way up or an
-// init container's progress (`Init:1/2`), else failing.
+// podStatusVerdict is the verdict on a status alone: ok, pending for a pod on its way up, else
+// failing.
 func podStatusVerdict(status string) string {
-	if okStatuses[status] {
+	switch {
+	case okStatuses[status]:
 		return verdictOK
-	}
-	reason, initializing := strings.CutPrefix(status, "Init:")
-	if pendingReasons[reason] || (initializing && isInitProgress(reason)) {
+	case pendingReasons[status]:
 		return verdictPending
 	}
 	return verdictFailing
-}
-
-// isInitProgress says a status is an init container's place in the order, `1/2`.
-func isInitProgress(reason string) bool {
-	done, total, ok := strings.Cut(reason, "/")
-	_, doneErr := strconv.Atoi(done)
-	_, totalErr := strconv.Atoi(total)
-	return ok && doneErr == nil && totalErr == nil
 }
