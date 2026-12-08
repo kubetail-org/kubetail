@@ -26,6 +26,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -38,12 +39,18 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
 )
 
-// writeExecutable writes an executable script at dir/name that runs body.
+// writeExecutable writes an executable script at dir/name that runs body. It
+// holds ForkLock while the file is open for writing: a fork in a parallel test
+// would inherit the descriptor until its child execs, and an exec of the
+// script meanwhile fails with ETXTBSY (golang/go#22315).
 func writeExecutable(t *testing.T, dir, name, body string) string {
 	t.Helper()
 	require.NoError(t, os.MkdirAll(dir, 0o755))
 	path := filepath.Join(dir, name)
-	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755))
+	syscall.ForkLock.RLock()
+	err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755)
+	syscall.ForkLock.RUnlock()
+	require.NoError(t, err)
 	return path
 }
 
