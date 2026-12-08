@@ -144,8 +144,8 @@ CREATE TABLE objects (
     raw_json             BLOB NOT NULL
 ) STRICT;
 CREATE INDEX objects_kind_namespace_name ON objects(api_version, kind, namespace, name);
-CREATE INDEX objects_kind_node_name      ON objects(api_version, kind, node_name);
-CREATE INDEX objects_kind_ready          ON objects(api_version, kind, ready_count, total_count) WHERE ready_count IS NOT NULL;
+-- Only Pods have a node_name.
+CREATE INDEX objects_kind_node_name      ON objects(api_version, kind, node_name) WHERE node_name IS NOT NULL;
 -- Few kinds have a phase, so the index holds only the objects that do.
 CREATE INDEX objects_kind_phase          ON objects(api_version, kind, phase) WHERE phase IS NOT NULL;
 CREATE INDEX objects_namespace_kind      ON objects(namespace, api_version, kind);
@@ -345,13 +345,13 @@ CREATE INDEX events_kind_namespace_name ON events(involved_kind, involved_namesp
 -- uid term to a temp b-tree — a full sort of the table on every snapshot.
 CREATE INDEX events_last_seen_at        ON events(last_seen_at DESC, uid DESC);
 CREATE INDEX events_seq                 ON events(write_seq);
--- The namespace scope counts the events about a namespace's objects off this index
--- alone. events_kind_namespace_name holds involved_namespace too, but behind involved_kind.
-CREATE INDEX events_involved_namespace  ON events(involved_namespace);
--- The dashboard overview's warnings, in every namespace and in one: the count within the
--- hour off the index alone, and the newest few in the snapshot's order.
+-- The namespace scope counts the events about a namespace's objects off this index alone,
+-- and the dashboard overview reads a namespace's warnings from it: the count within the hour
+-- off the index alone, and the newest few in the snapshot's order. events_kind_namespace_name
+-- holds involved_namespace too, but behind involved_kind.
+CREATE INDEX events_involved_namespace  ON events(involved_namespace, type, last_seen_at DESC, uid DESC);
+-- The dashboard overview's warnings in every namespace, as above.
 CREATE INDEX events_warning             ON events(last_seen_at DESC, uid DESC) WHERE type = 'Warning';
-CREATE INDEX events_warning_namespace   ON events(involved_namespace, last_seen_at DESC, uid DESC) WHERE type = 'Warning';
 
 -- deleted_events: one row per event a watch delete or a relist's prune took from events, for
 -- whatever reason. seq is the delete's write position; deleted_at is when the cache saw the event go.
@@ -376,6 +376,7 @@ CREATE TABLE deleted_events (
 ) STRICT;
 CREATE INDEX deleted_events_involved            ON deleted_events(involved_uid, last_seen_at DESC);
 CREATE INDEX deleted_events_kind_namespace_name ON deleted_events(involved_kind, involved_namespace, involved_name, last_seen_at DESC);
+CREATE INDEX deleted_events_involved_namespace  ON deleted_events(involved_namespace);
 CREATE INDEX deleted_events_last_seen_at        ON deleted_events(last_seen_at DESC);
 CREATE INDEX deleted_events_deleted_at          ON deleted_events(deleted_at);
 -- Warning events and the rest, each in (seq, uid) order. The planner counts only an equality in

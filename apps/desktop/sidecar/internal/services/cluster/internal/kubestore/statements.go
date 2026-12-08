@@ -706,7 +706,6 @@ var statements = []sqlstmt.Statement{
 		WHERE api_version = '` + eventsLogAPIVersion + `' AND kind = '` + eventsLogKind + `'
 		  AND seq > ? ORDER BY seq, deleted_uid`),
 
-	// Every node has a ready_count, so objects_kind_ready counts them all without a row read.
 	stmtOverviewNodes: sqlstmt.OnReader(`
 		SELECT COUNT(*), COALESCE(SUM(ready_count), 0) FROM objects
 		WHERE api_version = 'v1' AND kind = 'Node' AND ready_count IS NOT NULL` + catalogued("v1", "Node")),

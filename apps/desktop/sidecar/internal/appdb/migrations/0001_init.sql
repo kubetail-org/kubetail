@@ -88,6 +88,10 @@ CREATE TABLE chats (
   updated_at          INTEGER NOT NULL
 ) STRICT, WITHOUT ROWID;
 
+-- The chat list's order, tiebreak included.
+CREATE INDEX chats_updated_at ON chats (updated_at, id);
+CREATE INDEX chats_cluster    ON chats (cluster_id);
+
 -- agent_runs: one execution of an agent. A chat run answers the user message named
 -- by trigger_message_id — UNIQUE, so a message starts at most one run however many
 -- times its request is replayed; the request's own idempotency is messages.request_key.
@@ -148,7 +152,8 @@ CREATE TABLE agent_runs (
 CREATE INDEX agent_runs_parent_run ON agent_runs (parent_run_id);
 CREATE INDEX agent_runs_cluster    ON agent_runs (cluster_id);
 CREATE INDEX agent_runs_chat       ON agent_runs (chat_id);
-CREATE INDEX agent_runs_queued     ON agent_runs (id) WHERE status = 'queued';
+-- The startup sweep's runs, so it reads only what a crash left unfinished.
+CREATE INDEX agent_runs_unfinished ON agent_runs (status) WHERE status IN ('queued', 'running', 'waiting_approval');
 -- The chat list marks a chat with a run waiting on the user, on every read.
 CREATE INDEX agent_runs_waiting_approval ON agent_runs (chat_id) WHERE status = 'waiting_approval';
 
@@ -242,6 +247,8 @@ CREATE TABLE llm_calls (
 ) STRICT;
 
 CREATE UNIQUE INDEX llm_calls_run_seq ON llm_calls (run_id, seq);
+-- The startup sweep's calls, so it reads only what a crash left unfinished.
+CREATE INDEX llm_calls_unfinished ON llm_calls (id) WHERE finished_at IS NULL;
 
 -- tool_calls: every tool the model invoked — the audit trail of what touched the
 -- cluster. The owning run is reached through llm_call_id, the model call that
@@ -337,6 +344,9 @@ CREATE TABLE tool_calls (
 
 CREATE UNIQUE INDEX tool_calls_llm_call_position ON tool_calls (llm_call_id, position);
 CREATE INDEX tool_calls_spawned_run ON tool_calls (spawned_run_id);
+-- The startup sweep's calls. A model provider's call never has a finished_at, so the
+-- index names runs_on too.
+CREATE INDEX tool_calls_unfinished ON tool_calls (id) WHERE finished_at IS NULL AND runs_on = 'sidecar';
 
 -- approvals: the user's decisions on a tool call. A 'call' approval is the
 -- decision on a mutating call, at most one per call, written with the call's
@@ -370,8 +380,9 @@ CREATE TABLE approvals (
 ) STRICT, WITHOUT ROWID;
 
 CREATE UNIQUE INDEX approvals_call ON approvals (tool_call_id) WHERE kind = 'call';
-CREATE INDEX approvals_action  ON approvals (tool_call_id) WHERE kind = 'action';
-CREATE INDEX approvals_pending ON approvals (id) WHERE status = 'pending';
+-- Not partial: a foreign key's cascade cannot use a partial index, and without this one
+-- deleting a chat scans approvals once per tool call.
+CREATE INDEX approvals_tool_call ON approvals (tool_call_id);
 
 -- memories: facts kept for later chats. cluster_id NULL is a memory for every
 -- cluster.
@@ -388,6 +399,9 @@ CREATE TABLE memories (
 
 -- One name per scope.
 CREATE UNIQUE INDEX memories_cluster_name ON memories (ifnull(cluster_id, ''), name);
+-- The foreign keys' own, since a cascade cannot use an expression index.
+CREATE INDEX memories_cluster ON memories (cluster_id);
+CREATE INDEX memories_chat    ON memories (chat_id);
 
 -- custom_instructions: the user's standing instructions to every chat, a row per
 -- scope that holds any. cluster_id NULL is every cluster's; set, it is that
@@ -401,6 +415,7 @@ CREATE TABLE custom_instructions (
 
 -- One row per scope.
 CREATE UNIQUE INDEX custom_instructions_cluster ON custom_instructions (ifnull(cluster_id, ''));
+CREATE INDEX custom_instructions_cluster_id ON custom_instructions (cluster_id);
 
 -- background_tasks: one row per command started with run_in_background, per
 -- agent an Agent call started and per watch a LogsWatch call started, written
@@ -487,6 +502,7 @@ CREATE TABLE env_vars (
 
 -- One name per scope.
 CREATE UNIQUE INDEX env_vars_cluster_name ON env_vars (ifnull(cluster_id, ''), name);
+CREATE INDEX env_vars_cluster ON env_vars (cluster_id);
 
 -- settings: the user's single-value settings, a row per setting and scope the
 -- user has set. A setting with no row, or with a NULL value, has its default.
@@ -501,6 +517,7 @@ CREATE TABLE settings (
 ) STRICT;
 
 CREATE UNIQUE INDEX settings_cluster_key ON settings (ifnull(cluster_id, ''), key);
+CREATE INDEX settings_cluster ON settings (cluster_id);
 
 -- permission_rules: the user's rules over the actions sandboxed commands
 -- send, each a permissions.Rule. chat_id NULL is an always rule; set, the
@@ -716,7 +733,6 @@ CREATE UNIQUE INDEX notifications_event_key ON notifications (event_key);
 -- The inbox's order, and the cap's.
 CREATE INDEX notifications_created_at ON notifications (created_at, id);
 CREATE INDEX notifications_unread ON notifications (created_at, id) WHERE read_at IS NULL;
-CREATE INDEX notifications_source ON notifications (source_type, source_id);
 
 -- os_notification_deliveries: the notifications this installation is to show
 -- through the OS, shown or not, a row each. seq follows commit order and is

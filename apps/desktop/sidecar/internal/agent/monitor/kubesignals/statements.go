@@ -153,7 +153,7 @@ var (
 	// stmtNodeNotReady answers name, and the Ready condition's status, reason and message.
 	stmtNodeNotReady = `WITH nodes AS MATERIALIZED (
   SELECT o.name, body(o.raw_json) AS b
-  FROM main.objects o INDEXED BY objects_kind_ready
+  FROM main.objects o INDEXED BY objects_kind_verdict
   WHERE ` + notReadyNodes + `
 )
 SELECT name, c.value ->> '$.status', c.value ->> '$.reason', c.value ->> '$.message'
@@ -167,7 +167,7 @@ ORDER BY name`
 	stmtWorkloads = `WITH RECURSIVE ` + candidatesCTE + `hits AS MATERIALIZED (` + heldPods + `)` + ownerWalk + `,
 short AS MATERIALIZED (
   SELECT o.uid, o.kind, o.namespace, o.name, o.generation, o.ready_count, o.total_count, body(o.raw_json) AS b
-  FROM main.objects o INDEXED BY objects_kind_ready
+  FROM main.objects o INDEXED BY objects_kind_verdict
   WHERE ` + shortWorkloads + `
     AND o.uid NOT IN (SELECT uid FROM chain)
 )
@@ -224,9 +224,9 @@ hits AS MATERIALIZED (SELECT pod_uid FROM held UNION SELECT uid FROM failing)` +
 reported AS MATERIALIZED (
   SELECT t.uid FROM held h JOIN tops t ON t.pod_uid = h.pod_uid
   UNION
-  SELECT o.uid FROM main.objects o INDEXED BY objects_kind_ready WHERE ` + shortWorkloads + ` AND ?6
+  SELECT o.uid FROM main.objects o INDEXED BY objects_kind_verdict WHERE ` + shortWorkloads + ` AND ?6
   UNION
-  SELECT o.uid FROM main.objects o INDEXED BY objects_kind_ready WHERE ` + notReadyNodes + ` AND ?7
+  SELECT o.uid FROM main.objects o INDEXED BY objects_kind_verdict WHERE ` + notReadyNodes + ` AND ?7
 )
 SELECT s.api_version, s.kind, s.namespace, s.name, f.uid, f.kind, f.namespace, f.name, f.status_label
 FROM failing f JOIN tops t ON t.pod_uid = f.uid JOIN main.objects s ON s.uid = t.uid

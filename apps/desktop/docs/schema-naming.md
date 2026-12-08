@@ -66,7 +66,7 @@ SQLite has no boolean, time or JSON type, so a column's name is the only sign of
   go by the word that tells it apart (`kind` for `api_version, kind`, `seq` for `write_seq`,
   `chat` for `chat_id`), and columns by the value they make up (`position` for `ts_ns, ord`). A
   partial index may name the rows it holds, before its columns or in their place
-  (`deleted_events_warning_seq`, `agent_runs_queued`, `incident_occurrences_open`).
+  (`deleted_events_warning_seq`, `agent_runs_unfinished`, `incident_occurrences_open`).
 - **A trigger is `<table>_<what it does>`**: the table it fires on, then what it keeps in step
   or the change it answers (`objects_kind_count_insert`, `clusters_permissions_delete`,
   `objects_identity_change`).

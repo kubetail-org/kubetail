@@ -50,6 +50,10 @@ CREATE TABLE streams (
   UNIQUE (namespace, pod_name, container_name, container_id)
 ) STRICT;
 
+-- A workload's streams through pod_owners, in that read's order, and the janitor's sweep
+-- of pod_owners.
+CREATE INDEX streams_pod_uid ON streams (pod_uid, container_name, started_at DESC, id DESC);
+
 -- pod_owners: each controller above a pod, walked up its controller references in the
 -- mirror, so a workload finds the streams of a pod it no longer runs. A pair is filed
 -- with the pod's streams and never removed while the pod has one: the mirror can show
