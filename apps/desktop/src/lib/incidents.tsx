@@ -532,11 +532,13 @@ export function targetStatus(target: MonitorTarget): TargetStatus | null {
 }
 
 /**
- * An incident's state and the time it is read from. *Resolved* only when a reading saw
- * it recover: nobody saw a `Stopped` or `Stale` incident do so.
+ * An incident's state and the time it is read from. An open incident reads from its newest
+ * start, which claims nothing about now: its objects' own statuses say whether the problem
+ * goes on. *Resolved* only when a reading saw it recover: nobody saw a `Stopped` or `Stale`
+ * incident do so.
  */
 export function incidentState(incident: Incident): { label: string; at: string } {
-  if (incident.open || !incident.lastSeenAt) return { label: 'Seen since', at: incident.lastStartedAt };
+  if (incident.open || !incident.lastSeenAt) return { label: 'Started', at: incident.lastStartedAt };
   return {
     label: resolved(incident) ? 'Resolved, last seen' : 'Last seen',
     at: incident.lastSeenAt,

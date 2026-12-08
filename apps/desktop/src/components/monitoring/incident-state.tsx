@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// An incident's state with its time, ticking: *Seen since*, *Resolved, last seen* or *Last seen*.
+// An incident's state with its time, ticking: *Started*, *Resolved, last seen* or *Last seen*.
+// The Incidents dialog and the row marker's tooltip both draw it.
 import { RelativeTime } from '@/components/primitives/relative-time';
 import { humanDuration } from '@/lib/human-duration';
 import { incidentState } from '@/lib/incidents';
