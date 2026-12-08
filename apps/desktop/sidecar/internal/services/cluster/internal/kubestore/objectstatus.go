@@ -39,7 +39,7 @@ const (
 const LabelTerminating = "Terminating"
 
 // objectStatus is one object's status. Label and Verdict are both empty for an object with
-// none. ClusterAt is a time the cluster recorded on the fact the reading came from, in unix
+// none. ClusterAt is a time the cluster recorded on the fact the status came from, in unix
 // milliseconds: a condition's lastTransitionTime, a deletionTimestamp, a container's finishedAt.
 // It is copied, never derived, and 0 when that fact carries none. It is a hint, not when the
 // verdict began.
@@ -96,7 +96,7 @@ func nodeStatus(obj map[string]any, conditions []conditionRow) objectStatus {
 	if cordoned, _, _ := unstructured.NestedBool(obj, "spec", "unschedulable"); cordoned {
 		s.Label += ",SchedulingDisabled"
 		if s.Verdict == VerdictOK {
-			// The reading comes from the cordon, which carries no time.
+			// The status comes from the cordon, which carries no time.
 			s.Verdict, s.ClusterAt = VerdictPaused, 0
 		}
 	}

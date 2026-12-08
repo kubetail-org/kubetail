@@ -25,7 +25,7 @@ func obj(m map[string]any) *unstructured.Unstructured {
 	return &unstructured.Unstructured{Object: m}
 }
 
-func TestStatusPodCountsItsContainers(t *testing.T) {
+func TestObjectFactsPodCountsItsContainers(t *testing.T) {
 	t.Parallel()
 
 	u := obj(map[string]any{
@@ -40,7 +40,7 @@ func TestStatusPodCountsItsContainers(t *testing.T) {
 		},
 	})
 
-	got := statusOf(u)
+	got := objectFactsOf(u)
 
 	assert.Equal(t, int64(1), got.ReadyCount.Int64)
 	assert.Equal(t, int64(2), got.TotalCount.Int64)
@@ -50,7 +50,7 @@ func TestStatusPodCountsItsContainers(t *testing.T) {
 
 // The phase is status.phase as the object has it, for any kind; a kind without one, or
 // with one that is not a string, has none.
-func TestStatusReadsThePhaseOfEveryKind(t *testing.T) {
+func TestObjectFactsReadsThePhaseOfEveryKind(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
@@ -72,13 +72,13 @@ func TestStatusReadsThePhaseOfEveryKind(t *testing.T) {
 		}
 		u := obj(map[string]any{"apiVersion": tc.apiVersion, "kind": tc.kind, "status": status})
 
-		assert.Equal(t, tc.want, statusOf(u).Phase, tc.kind)
+		assert.Equal(t, tc.want, objectFactsOf(u).Phase, tc.kind)
 	}
 }
 
 // spec.replicas, not status.replicas: the observed count lags a scale-up, and a
 // desired-3 workload must not read as scaled to zero.
-func TestStatusDeploymentCountsAgainstTheDesiredReplicas(t *testing.T) {
+func TestObjectFactsDeploymentCountsAgainstTheDesiredReplicas(t *testing.T) {
 	t.Parallel()
 
 	u := obj(map[string]any{
@@ -87,7 +87,7 @@ func TestStatusDeploymentCountsAgainstTheDesiredReplicas(t *testing.T) {
 		"status": map[string]any{"readyReplicas": int64(1), "replicas": int64(1)},
 	})
 
-	got := statusOf(u)
+	got := objectFactsOf(u)
 
 	assert.Equal(t, int64(1), got.ReadyCount.Int64)
 	assert.Equal(t, int64(3), got.TotalCount.Int64)
@@ -95,7 +95,7 @@ func TestStatusDeploymentCountsAgainstTheDesiredReplicas(t *testing.T) {
 
 // An omitted spec.replicas is 1, the API's own default — not 0, which would read as
 // scaled to zero for every workload that never set the field.
-func TestStatusReplicaControllerDefaultsToOneReplica(t *testing.T) {
+func TestObjectFactsReplicaControllerDefaultsToOneReplica(t *testing.T) {
 	t.Parallel()
 
 	u := obj(map[string]any{
@@ -103,12 +103,12 @@ func TestStatusReplicaControllerDefaultsToOneReplica(t *testing.T) {
 		"status": map[string]any{"readyReplicas": int64(1)},
 	})
 
-	assert.Equal(t, int64(1), statusOf(u).TotalCount.Int64)
+	assert.Equal(t, int64(1), objectFactsOf(u).TotalCount.Int64)
 }
 
 // Readers key on api GROUP and Kind, never Kind alone: a CRD named Pod in its own group is
 // that user's kind, which has no counts.
-func TestStatusReadersKeyOnTheGroupToo(t *testing.T) {
+func TestObjectFactReadersKeyOnTheGroupToo(t *testing.T) {
 	t.Parallel()
 
 	u := obj(map[string]any{
@@ -116,7 +116,7 @@ func TestStatusReadersKeyOnTheGroupToo(t *testing.T) {
 		"status": map[string]any{"phase": "Running", "containerStatuses": []any{map[string]any{"ready": true}}},
 	})
 
-	got := statusOf(u)
+	got := objectFactsOf(u)
 
 	assert.False(t, got.TotalCount.Valid)
 	assert.Equal(t, "Running", got.Phase)
@@ -124,7 +124,7 @@ func TestStatusReadersKeyOnTheGroupToo(t *testing.T) {
 
 // Restarts are the sum across the app and init containers: an init container that keeps
 // dying is the churn the number exists to show. Ready and total count the app's alone.
-func TestStatusPodSumsTheRestartsOfItsInitContainers(t *testing.T) {
+func TestObjectFactsPodSumsTheRestartsOfItsInitContainers(t *testing.T) {
 	t.Parallel()
 
 	u := obj(map[string]any{
@@ -135,7 +135,7 @@ func TestStatusPodSumsTheRestartsOfItsInitContainers(t *testing.T) {
 		},
 	})
 
-	got := statusOf(u)
+	got := objectFactsOf(u)
 
 	assert.Equal(t, int64(1), got.ReadyCount.Int64)
 	assert.Equal(t, int64(1), got.TotalCount.Int64)
@@ -143,8 +143,8 @@ func TestStatusPodSumsTheRestartsOfItsInitContainers(t *testing.T) {
 }
 
 // A server that sends something other than an object in the list must not take the
-// reading down with it — the rest of the containers still count.
-func TestStatusPodSkipsAContainerEntryThatIsNotAnObject(t *testing.T) {
+// counts down with it — the rest of the containers still count.
+func TestObjectFactsPodSkipsAContainerEntryThatIsNotAnObject(t *testing.T) {
 	t.Parallel()
 
 	u := obj(map[string]any{
@@ -155,7 +155,7 @@ func TestStatusPodSkipsAContainerEntryThatIsNotAnObject(t *testing.T) {
 		},
 	})
 
-	got := statusOf(u)
+	got := objectFactsOf(u)
 
 	assert.Equal(t, int64(1), got.ReadyCount.Int64)
 	// The bad entry is still one of the containers the server reported.
@@ -163,7 +163,7 @@ func TestStatusPodSkipsAContainerEntryThatIsNotAnObject(t *testing.T) {
 }
 
 // A DaemonSet counts against what the scheduler wants, not a replica count it has none of.
-func TestStatusDaemonSetCountsAgainstTheDesiredNodes(t *testing.T) {
+func TestObjectFactsDaemonSetCountsAgainstTheDesiredNodes(t *testing.T) {
 	t.Parallel()
 
 	u := obj(map[string]any{
@@ -171,7 +171,7 @@ func TestStatusDaemonSetCountsAgainstTheDesiredNodes(t *testing.T) {
 		"status": map[string]any{"desiredNumberScheduled": int64(3), "numberReady": int64(1)},
 	})
 
-	got := statusOf(u)
+	got := objectFactsOf(u)
 
 	assert.Equal(t, int64(1), got.ReadyCount.Int64)
 	assert.Equal(t, int64(3), got.TotalCount.Int64)
@@ -179,7 +179,7 @@ func TestStatusDaemonSetCountsAgainstTheDesiredNodes(t *testing.T) {
 
 // A Node counts 1 of 1 when Ready is True, so one "not ready" query spans nodes and the
 // workload kinds alike.
-func TestStatusNodeCountsAReadyNode(t *testing.T) {
+func TestObjectFactsNodeCountsAReadyNode(t *testing.T) {
 	t.Parallel()
 
 	node := func(ready string) *unstructured.Unstructured {
@@ -193,18 +193,18 @@ func TestStatusNodeCountsAReadyNode(t *testing.T) {
 		})
 	}
 
-	ready := statusOf(node("True"))
+	ready := objectFactsOf(node("True"))
 	assert.Equal(t, int64(1), ready.ReadyCount.Int64)
 	assert.Equal(t, int64(1), ready.TotalCount.Int64)
-	assert.Equal(t, int64(0), statusOf(node("False")).ReadyCount.Int64)
+	assert.Equal(t, int64(0), objectFactsOf(node("False")).ReadyCount.Int64)
 }
 
 // A kind with no reader has no counts: the columns stay NULL rather than storing a zero
 // that reads as "none ready".
-func TestStatusAKindWithNoReaderHasNoCounts(t *testing.T) {
+func TestObjectFactsAKindWithNoReaderHasNoCounts(t *testing.T) {
 	t.Parallel()
 
-	got := statusOf(obj(map[string]any{
+	got := objectFactsOf(obj(map[string]any{
 		"apiVersion": "v1", "kind": "Namespace",
 		"status": map[string]any{"phase": "Terminating"},
 	}))
@@ -214,7 +214,7 @@ func TestStatusAKindWithNoReaderHasNoCounts(t *testing.T) {
 }
 
 // A PVC is ready exactly when it is Bound; anything else is a claim nothing is serving.
-func TestStatusPVCIsReadyOnlyWhenBound(t *testing.T) {
+func TestObjectFactsPVCIsReadyOnlyWhenBound(t *testing.T) {
 	t.Parallel()
 
 	claim := func(phase string) *unstructured.Unstructured {
@@ -224,12 +224,12 @@ func TestStatusPVCIsReadyOnlyWhenBound(t *testing.T) {
 		})
 	}
 
-	assert.Equal(t, int64(1), statusOf(claim("Bound")).ReadyCount.Int64)
-	assert.Equal(t, int64(0), statusOf(claim("Pending")).ReadyCount.Int64)
+	assert.Equal(t, int64(1), objectFactsOf(claim("Bound")).ReadyCount.Int64)
+	assert.Equal(t, int64(0), objectFactsOf(claim("Pending")).ReadyCount.Int64)
 }
 
 // A Job is ready once its Complete condition is True; a failed or running one is not.
-func TestStatusJobIsReadyOnceComplete(t *testing.T) {
+func TestObjectFactsJobIsReadyOnceComplete(t *testing.T) {
 	t.Parallel()
 
 	job := func(conditions ...any) *unstructured.Unstructured {
@@ -237,12 +237,12 @@ func TestStatusJobIsReadyOnceComplete(t *testing.T) {
 			"status": map[string]any{"conditions": conditions}})
 	}
 
-	assert.Equal(t, int64(1), statusOf(job(map[string]any{"type": "Complete", "status": "True"})).ReadyCount.Int64)
-	assert.Equal(t, int64(0), statusOf(job(map[string]any{"type": "Failed", "status": "True"})).ReadyCount.Int64)
-	assert.Equal(t, int64(0), statusOf(job(map[string]any{"type": "Complete", "status": "False"})).ReadyCount.Int64)
+	assert.Equal(t, int64(1), objectFactsOf(job(map[string]any{"type": "Complete", "status": "True"})).ReadyCount.Int64)
+	assert.Equal(t, int64(0), objectFactsOf(job(map[string]any{"type": "Failed", "status": "True"})).ReadyCount.Int64)
+	assert.Equal(t, int64(0), objectFactsOf(job(map[string]any{"type": "Complete", "status": "False"})).ReadyCount.Int64)
 }
 
-// statusOf is u's reading over its own conditions, as projectObject reads it.
-func statusOf(u *unstructured.Unstructured) statusReading {
-	return extractStatus(u, conditionsOf(u))
+// objectFactsOf is u's counts over its own conditions, as projectObject reads them.
+func objectFactsOf(u *unstructured.Unstructured) objectFacts {
+	return readObjectFacts(u, conditionsOf(u))
 }

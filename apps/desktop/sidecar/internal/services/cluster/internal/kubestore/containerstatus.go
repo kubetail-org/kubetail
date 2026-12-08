@@ -26,7 +26,7 @@ import (
 // Recovering label (podrecovery.go). The pod's status is read from these alone (podstatus.go),
 // and each is stored on its containers row.
 
-// podContainer is one entry of a pod's container status lists, as its body says: its status is
+// podContainer is one entry of a pod's containerStatuses lists, as its body says: its status is
 // its ordinary one, and a retry it runs is not yet resolved (resolvedContainer).
 type podContainer struct {
 	name string
@@ -39,7 +39,7 @@ type podContainer struct {
 	// isSidecar says an init container is a native sidecar (restartPolicy Always).
 	isSidecar bool
 	// restartCount is the container's restartCount, and containerID the id of the instance it
-	// runs, "" for none: together they tell a stored reading of an earlier run from one of the
+	// runs, "" for none: together they tell a stored status of an earlier run from one of the
 	// run it is on now.
 	restartCount int64
 	containerID  string
@@ -49,13 +49,14 @@ type podContainer struct {
 	status objectStatus
 }
 
-// readContainers reads each container of specs, a spec list, that has a status in statuses, its
-// status list; isInit says they are init containers. retries says the pod can be recovering.
-func readContainers(specs []any, statuses statusList, isInit, retries bool) []podContainer {
+// readContainers reads each container of specs, a spec list, that has an entry in kubeStatuses,
+// its containerStatuses list; isInit says they are init containers. retries says the pod can be
+// recovering.
+func readContainers(specs []any, kubeStatuses kubeContainerStatusList, isInit, retries bool) []podContainer {
 	var out []podContainer
 	for i, item := range specs {
 		spec, _ := item.(map[string]any)
-		if c, ok := statuses.byName[stringField(spec, "name")]; ok {
+		if c, ok := kubeStatuses.byName[stringField(spec, "name")]; ok {
 			out = append(out, readContainer(c, spec, i, isInit, retries))
 		}
 	}

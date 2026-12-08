@@ -376,8 +376,8 @@ func TestASettledRetryReadsNoStoredRows(t *testing.T) {
 
 	writeAt(t, s, now, "10:20:00", webPod(t, "2", true, api(false), retrying("api", "10:00:00", "09:59:55", true)))
 	assert.Equal(t, [][]any{{"Running", nil, nil}}, rowsOf(t, s, `SELECT status_label, status_expires_at, retry_first_seen_at FROM containers`))
-	assert.False(t, readPod(webPod(t, "3", true, api(false), retrying("api", "10:00:00", "09:59:55", true)).Object, nil).recovering(msAt(t, "10:20:00")))
-	assert.True(t, readPod(webPod(t, "3", true, api(false), retrying("api", "10:00:00", "09:59:55", true)).Object, nil).recovering(msAt(t, "10:19:59")))
+	assert.False(t, readPod(webPod(t, "3", true, api(false), retrying("api", "10:00:00", "09:59:55", true)).Object, nil).needsStoredRows(msAt(t, "10:20:00")))
+	assert.True(t, readPod(webPod(t, "3", true, api(false), retrying("api", "10:00:00", "09:59:55", true)).Object, nil).needsStoredRows(msAt(t, "10:19:59")))
 }
 
 // The worst container wins: one failing for its own reason over a recovering one, and among

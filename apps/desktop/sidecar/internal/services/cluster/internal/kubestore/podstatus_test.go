@@ -150,9 +150,9 @@ func TestAPodsVerdictIsFailingUnlessItsStatusIsOnItsWayUp(t *testing.T) {
 	}
 }
 
-// A pod's time is the one on the fact its reading came from: a container's termination, its
-// deletion, else its Ready condition. Its start and its creation date no reading.
-func TestAPodsClusterAtIsTheTimeOnItsReading(t *testing.T) {
+// A pod's time is the one on the fact its status came from: a container's termination, its
+// deletion, else its Ready condition. Its start and its creation date no status.
+func TestAPodsClusterAtIsTheTimeOnItsStatus(t *testing.T) {
 	t.Parallel()
 
 	const finished = "2026-11-30T05:00:00Z"
@@ -180,7 +180,7 @@ func TestAPodsClusterAtIsTheTimeOnItsReading(t *testing.T) {
 		// The pod may have been unready long before the crash: a waiting state carries no time.
 		{"a waiting container", `{"status":{"phase":"Running",` + ready + `,"containerStatuses":[
 			{"name":"web","state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}`, ""},
-		{"a recovered container's stale termination is not its reading", `{"status":{"phase":"Running",
+		{"a recovered container's stale termination is not its status", `{"status":{"phase":"Running",
 			"conditions":[` + conditionAt("Ready", "True") + `],"containerStatuses":[
 			{"name":"a","ready":true,"state":{"running":{}}},
 			{"name":"b","state":{"terminated":{"exitCode":0,"reason":"Completed","finishedAt":"` + finished + `"}}}]}}`, transitioned},

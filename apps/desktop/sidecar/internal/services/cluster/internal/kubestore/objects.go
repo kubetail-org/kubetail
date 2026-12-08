@@ -72,8 +72,8 @@ type objectRow struct {
 	// the one it carries, nil for none.
 	Selecting bool
 	Selector  *selectorRow
-	// status holds the materialized status columns — see status.go.
-	status statusReading
+	// facts holds the materialized phase, count and node columns (objectfacts.go).
+	facts objectFacts
 	// objectStatus is the status as the dashboard draws it (objectstatus.go), empty for a
 	// kind with none.
 	objectStatus objectStatus
@@ -143,21 +143,21 @@ func projectObject(u *unstructured.Unstructured, fingerprinter *Fingerprinter) (
 	if ts := u.GetCreationTimestamp(); !ts.IsZero() {
 		row.CreatedAt = ts.UnixMilli()
 	}
-	// The counts read the ORIGINAL body, not the sanitized copy, whose redaction and strips
-	// could drop a field a reading depends on. The conditions are the sanitized copy's, which
+	// The facts read the ORIGINAL body, not the sanitized copy, whose redaction and strips
+	// could drop a field one depends on. The conditions are the sanitized copy's, which
 	// keeps status.conditions whole. The status is text a reader sees, so it is read off the
 	// sanitized copy, as the side tables are: a redaction that reaches a field a reader uses
 	// changes that kind's status.
 	if row.Pod {
-		// A Pod's container status lists are read once, for its counts, its containers rows and
-		// its status alike. They are the sanitized copy's, which no redaction reaches.
-		statuses := readPodStatuses(sanitized.Object)
-		row.status = statusPod(u, statuses)
-		row.pod = readPodWith(sanitized.Object, row.Conditions, statuses)
+		// A Pod's containerStatuses lists are read once, for its facts, its containers
+		// rows and its status alike. They are the sanitized copy's, which no redaction reaches.
+		kubeStatuses := readKubeContainerStatuses(sanitized.Object)
+		row.facts = podFacts(u, kubeStatuses)
+		row.pod = readPodWith(sanitized.Object, row.Conditions, kubeStatuses)
 		row.objectStatus = row.pod.status()
-		row.Containers = withStatuses(readContainerRows(sanitized.Object, statuses), row.pod.statusRows())
+		row.Containers = withStatuses(readContainerRows(sanitized.Object, kubeStatuses), row.pod.statusRows())
 	} else {
-		row.status = extractStatus(u, row.Conditions)
+		row.facts = readObjectFacts(u, row.Conditions)
 		row.objectStatus = readObjectStatus(sanitized, row.Conditions)
 	}
 	if row.conditionsJSON, err = rowsJSON(row.Conditions); err != nil { // coverage:ignore plain values always marshal
@@ -368,8 +368,8 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 	_, err = st.Exec(ctx, stmtUpsertObject,
 		row.UID, k.APIVersion, k.Kind, row.Namespace, row.Name,
 		row.ResourceVersion, row.Generation, row.CreatedAt, stamp.at, rawJSON,
-		nullIfEmpty(row.status.Phase), row.status.ReadyCount, row.status.TotalCount,
-		row.status.RestartCount, nullIfEmpty(row.status.NodeName), stamp.seq, stamp.wall,
+		nullIfEmpty(row.facts.Phase), row.facts.ReadyCount, row.facts.TotalCount,
+		row.facts.RestartCount, nullIfEmpty(row.facts.NodeName), stamp.seq, stamp.wall,
 		writerVersion, row.bodyHash, nullIfEmpty(row.OwnerUID), row.specHash,
 		nullIfEmpty(status.Label), nullIfEmpty(status.Verdict), nullableInt64(status.ClusterAt),
 		nullableInt64(statusExpiresAt), row.deleting,
@@ -459,7 +459,7 @@ func insertObjectRow(ctx context.Context, st stmts, k Kind, row objectRow, stamp
 // can still read as recovering reads the containers rows it replaces; any other stores the rows
 // its projection encoded.
 func resolveStatus(ctx context.Context, st stmts, row objectRow, stamp writeStamp) (objectStatus, int64, string, error) {
-	if !row.pod.recovering(stamp.wall) {
+	if !row.pod.needsStoredRows(stamp.wall) {
 		return row.objectStatus, 0, row.containersJSON, nil
 	}
 	stored, err := storedContainersOf(ctx, st, row.UID)

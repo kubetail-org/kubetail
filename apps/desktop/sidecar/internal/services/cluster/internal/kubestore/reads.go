@@ -229,7 +229,7 @@ type ObjectRow struct {
 	// StatusLabel and StatusVerdict are the object's status and what it amounts to, as the
 	// dashboard draws them, empty for a kind with none and an object with none yet.
 	// StatusFirstSeenAt is the cache's clock at the first write that showed the verdict, and
-	// StatusClusterAt the cluster's own time on the fact the reading came from; both unix
+	// StatusClusterAt the cluster's own time on the fact the status came from; both unix
 	// milliseconds, 0 for none.
 	StatusLabel       string
 	StatusVerdict     string

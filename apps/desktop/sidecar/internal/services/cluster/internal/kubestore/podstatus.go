@@ -31,16 +31,16 @@ import (
 // LabelInitPrefix prefixes a pod's status that is an init container's.
 const LabelInitPrefix = "Init:"
 
-// okStatuses are the statuses of a pod that runs or has finished cleanly.
-var okStatuses = map[string]bool{"Running": true, "Completed": true, "Succeeded": true}
+// okLabels are the labels of a pod that runs or has finished cleanly.
+var okLabels = map[string]bool{"Running": true, "Completed": true, "Succeeded": true}
 
-// pendingReasons are the statuses of a pod on its way up: the phase before it runs, a scheduling
+// pendingLabels are the labels of a pod on its way up: the phase before it runs, a scheduling
 // gate, the kubelet's waiting reasons for a container it is still starting, a pod not yet ready,
-// a proven retry (podrecovery.go) and one being deleted. Every other status is a failure: a
+// a proven retry (podrecovery.go) and one being deleted. Every other label is a failure: a
 // terminated container's reason (Completed aside), the kubelet's reason for a container it
 // cannot start or keeps restarting, a retry not yet proven, a pod-level reason, and a phase of
 // Failed or Unknown.
-var pendingReasons = map[string]bool{
+var pendingLabels = map[string]bool{
 	"Pending":                 true,
 	"SchedulingGated":         true,
 	"ContainerCreating":       true,
@@ -53,7 +53,7 @@ var pendingReasons = map[string]bool{
 }
 
 // podReading is what a pod's status is read from: its body's pod-level facts, and its
-// containers in the order of their status lists.
+// containers in the order of its containerStatuses lists.
 type podReading struct {
 	phase, reason string
 	// deleting says the pod has a deletionTimestamp, requested at deletionAt.
@@ -70,14 +70,14 @@ type podReading struct {
 	inits, regulars []podContainer
 }
 
-// readPod reads a pod body's status facts and each container's status, ordinary: a retry is
+// readPod reads a pod body's pod-level facts and each container's status, ordinary: a retry is
 // not yet resolved against the stored rows (podrecovery.go).
 func readPod(pod map[string]any, conditions []conditionRow) podReading {
-	return readPodWith(pod, conditions, readPodStatuses(pod))
+	return readPodWith(pod, conditions, readKubeContainerStatuses(pod))
 }
 
-// readPodWith is readPod given statuses, the body's own container status lists.
-func readPodWith(pod map[string]any, conditions []conditionRow, statuses podStatuses) podReading {
+// readPodWith is readPod given kubeStatuses, the body's own containerStatuses lists.
+func readPodWith(pod map[string]any, conditions []conditionRow, kubeStatuses kubeContainerStatuses) podReading {
 	p := podReading{
 		initialized: conditionIsTrue(conditions, "Initialized"),
 		ready:       conditionIsTrue(conditions, "Ready"),
@@ -94,13 +94,13 @@ func readPodWith(pod map[string]any, conditions []conditionRow, statuses podStat
 	// A pod being deleted or finished is never recovering.
 	retries := !p.deleting && p.phase != "Succeeded" && p.phase != "Failed"
 
-	// Each list is read in its spec's order, each container's status found by name, as its
-	// containers row is written (readContainerRows): a status the spec does not list reads
+	// Each list is read in its spec's order, each container's entry found by name, as its
+	// containers row is written (readContainerRows): an entry the spec does not list reads
 	// nowhere, and the last of two under one name is the one read.
 	initSpecs := nestedSlice(pod, "spec", "initContainers")
 	p.initTotal = len(initSpecs)
-	p.inits = readContainers(initSpecs, statuses.inits, true, retries)
-	p.regulars = readContainers(nestedSlice(pod, "spec", "containers"), statuses.regulars, false, retries)
+	p.inits = readContainers(initSpecs, kubeStatuses.inits, true, retries)
+	p.regulars = readContainers(nestedSlice(pod, "spec", "containers"), kubeStatuses.regulars, false, retries)
 	return p
 }
 
@@ -120,9 +120,9 @@ func (p podReading) status() objectStatus {
 // its containers' statuses in the order of p.inits and p.regulars, and from nothing else in a
 // container. A running pod that is not ready reads NotReady, and a pod in phase Failed is
 // failing whatever its label. Its time is the one on the fact the label came from: the Ready
-// condition's for a reading readiness decides.
+// condition's for a status readiness decides.
 func (p podReading) statusWith(inits, regulars []objectStatus) objectStatus {
-	s := p.reading(inits, regulars)
+	s := p.baseStatus(inits, regulars)
 	if s.Label == "" {
 		return objectStatus{}
 	}
@@ -132,21 +132,21 @@ func (p podReading) statusWith(inits, regulars []objectStatus) objectStatus {
 	if p.phase == "Failed" {
 		s.Verdict = VerdictFailing
 	}
-	// Readiness decides only these readings; any other the Ready time may predate by hours.
+	// Readiness decides only these labels; any other the Ready time may predate by hours.
 	if s.Label == "Running" || s.Label == "NotReady" {
 		s.ClusterAt = p.readyAt
 	}
 	return s
 }
 
-// reading is the pod's label, its verdict and the time on the fact it came from, 0 for a fact
+// baseStatus is the pod's label, its verdict and the time on the fact it came from, 0 for a fact
 // with none, given its containers' statuses as statusWith takes them.
 // A pod-level fact decides outright: a deletion, a pod-level reason or the phase Unknown.
 // Then the init container an initializing pod waits on, behind `Init:`. Then the regular
 // containers and the native sidecars not started: the worst of a pod still running, the
 // failure of one that failed and the completion of one that succeeded. A pod none of these
 // speaks for reads its scheduling gate, else its phase.
-func (p podReading) reading(inits, regulars []objectStatus) objectStatus {
+func (p podReading) baseStatus(inits, regulars []objectStatus) objectStatus {
 	finished := p.phase == "Succeeded" || p.phase == "Failed"
 	switch {
 	case p.deleting && p.reason == "NodeLost":
@@ -220,7 +220,7 @@ func (p podReading) worstContainer(inits, regulars []objectStatus) (objectStatus
 	return worst, worst.Label != ""
 }
 
-// statusRank orders a container's status for the pod's reading, worst first: failing for its
+// statusRank orders a container's status for the pod's status, worst first: failing for its
 // own reason, a retry not yet proven, a proven one, pending for its own reason, not ready,
 // running, then finished, so a pod with a container still running never reads Completed.
 type statusRank int
@@ -255,13 +255,13 @@ func rankOf(s objectStatus) statusRank {
 	return rankFinished
 }
 
-// podStatusVerdict is the verdict on a status alone: ok, pending for a pod on its way up, else
+// podStatusVerdict is the verdict on a label alone: ok, pending for a pod on its way up, else
 // failing.
-func podStatusVerdict(status string) string {
+func podStatusVerdict(label string) string {
 	switch {
-	case okStatuses[status]:
+	case okLabels[label]:
 		return VerdictOK
-	case pendingReasons[status]:
+	case pendingLabels[label]:
 		return VerdictPending
 	}
 	return VerdictFailing

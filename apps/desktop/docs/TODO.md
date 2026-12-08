@@ -80,8 +80,9 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   - **The deep copy is owed on one path only.** `sanitize` (`kubestore/objects.go`) copies because
     "the caller's body is the live watch object" — true of `ApplyChange`, false of a
     `ReplaceSession` page item, which is a fresh decode nothing else holds. Sanitizing a relist item
-    in place would halve the per-object peak exactly where the peak is. It needs `extractStatus`
-    hoisted above the strip first, since that deliberately reads the unsanitized body.
+    in place would halve the per-object peak exactly where the peak is. It needs
+    `readObjectFacts` hoisted above the strip first, since that deliberately reads the
+    unsanitized body.
   - **Measure before tuning.** This is read off allocation shape, not a profile — it is the first
     thing the pprof item under *Sidecar (Go)* should confirm or kill.
 

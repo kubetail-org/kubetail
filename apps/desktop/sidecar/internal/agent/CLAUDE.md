@@ -367,7 +367,7 @@ detect](../../../docs/adr/2026-11-28-detect-failures-without-a-model-and-triage-
   [ADR](../../../docs/adr/2026-12-07-a-monitor-signal-reports-an-object-only-under-an-agreeing-status-verdict.md).
   No Pod signal takes a `Terminating` Pod. →
   [ADR](../../../docs/adr/2026-12-07-a-pending-pod-being-deleted-opens-no-pod-pending-incident.md).
-  A Pod in `recoveringPods` is the crash loop's after a back-off. →
+  A Pod in `heldRetryPods` is the crash loop's after a back-off. →
   [ADR](../../../docs/adr/2026-12-08-judge-a-crash-loops-retry-in-the-monitor-from-the-last-runs-times.md).
   **`failing` and `pending` take objects of `failingKinds` and `pendingKinds` under their
   verdict**, none whose owner chain reaches another signal's report; `pending`'s wait tops
