@@ -280,8 +280,8 @@ func TestAWorkloadUnderAControllerIsQuietWhileItsPodHoldsAPodSignal(t *testing.T
 // `Recovering · Starting`, failing, with no container waiting in
 // CrashLoopBackOff. An init container's retry keeps its Pod Pending, reading
 // `Init:Recovering · Starting`, then, proven, `Init:Recovering · Running`,
-// pending. Each, after a back-off, is the crash loop's, whose windows carry its
-// incident across the retry: neither pod_pending, the failing signal nor its
+// pending. Each, after a back-off, is the crash loop's, a recovery of it that
+// keeps its incident open: neither pod_pending, the failing signal nor its
 // Deployment's replicas_unavailable reports it.
 func TestARecoveringPodIsTheCrashLoops(t *testing.T) {
 	now := time.Now()
@@ -303,6 +303,79 @@ func TestARecoveringPodIsTheCrashLoops(t *testing.T) {
 
 	assert.Empty(t, r.Observations)
 	assert.Empty(t, readingAt(t, f, now.Add(pendingFor)).Observations, "nor the pending signal, however long it reads")
+	assert.Equal(t, []monitor.Recovery{
+		{Signal: SignalCrashLoop, SubjectKey: webKey},
+		{Signal: SignalCrashLoop, SubjectKey: "/Pod/default/solo"},
+		{Signal: SignalCrashLoop, SubjectKey: "/Pod/default/solo-init-running"},
+		{Signal: SignalCrashLoop, SubjectKey: "/Pod/default/solo-init-starting"},
+	}, r.Recovering, "each recovering Pod's subject, once, so its open crash loop does not resolve")
+}
+
+// A Pod whose crash loop's retry is proven reads `Recovering · Running`,
+// pending and ready. It is a recovery of the crash loop until it recovers, but
+// holds nothing: its short Deployment still reports replicas_unavailable, and no
+// other signal takes the Pod.
+func TestAProvenRetryIsARecoveryAndHoldsNothing(t *testing.T) {
+	now := time.Now()
+	f := newFake(t, append(webDeployment(2, 1),
+		provenRetryPod(now, "uid-1", "web-a", underWeb()), provenRetryPod(now, "uid-2", "solo", nil))...)
+	require.Equal(t, [][]any{
+		{"solo", "Recovering · Running", "pending"},
+		{"web-a", "Recovering · Running", "pending"},
+	}, f.store.Query(t, `SELECT name, status_label, status_verdict FROM objects WHERE kind = 'Pod' ORDER BY name`))
+
+	r := readingOf(t, f)
+
+	assert.Equal(t, []monitor.Recovery{
+		{Signal: SignalCrashLoop, SubjectKey: webKey},
+		{Signal: SignalCrashLoop, SubjectKey: "/Pod/default/solo"},
+	}, r.Recovering)
+	assert.Equal(t, []string{webKey}, slices.Collect(maps.Keys(observed(r, SignalReplicasUnavailable))))
+	assert.Empty(t, observed(r, SignalCrashLoop))
+	assert.Empty(t, observed(r, SignalFailing))
+	assert.Empty(t, observed(readingAt(t, f, now.Add(pendingFor)), SignalPending), "however long it reads")
+}
+
+// A Pod with one container on a crash loop's retry and another failing for its
+// own reason reads that failure, not the retry: it is no recovery of the crash
+// loop and no Pod signal holds it, so the failing signal still reports it.
+func TestAFailureBesideARetryStaysVisible(t *testing.T) {
+	now := time.Now()
+	p := provenRetryPod(now, "uid-1", "solo", nil)
+	p["spec"].(map[string]any)["containers"] = append(p["spec"].(map[string]any)["containers"].([]any), map[string]any{"name": "worker", "image": "worker:1"})
+	status := p["status"].(map[string]any)
+	status["containerStatuses"] = append(status["containerStatuses"].([]any), map[string]any{"name": "worker", "image": "worker:1", "ready": false,
+		"state": map[string]any{"waiting": map[string]any{"reason": "CreateContainerConfigError"}}})
+	f := newFake(t, p)
+	require.Equal(t, [][]any{{"CreateContainerConfigError", "failing"}}, f.store.Query(t, `SELECT status_label, status_verdict FROM objects`))
+
+	r := readingOf(t, f)
+
+	assert.Empty(t, r.Recovering)
+	assert.Equal(t, []string{"/Pod/default/solo"}, slices.Collect(maps.Keys(observed(r, SignalFailing))))
+}
+
+// provenRetryPod is a Pod whose container app runs a retry started five seconds
+// before now that its readiness probe has passed.
+func provenRetryPod(now time.Time, uid, name string, owner map[string]any) map[string]any {
+	p := retryingPod(now, uid, name, owner)
+	retriesOf(p)[0]["ready"] = true
+	return p
+}
+
+// A subject with one Pod in back-off and another recovering is seen, its
+// detail and count from the Pod in back-off alone.
+func TestACrashLoopSeenBesideARecoveringPodIsSeen(t *testing.T) {
+	now := time.Now()
+	f := newFake(t, append(webDeployment(2, 0),
+		pod("uid-1", "web-a", underWeb(), "Running", crashing("app")), retryingPod(now, "uid-2", "web-b", underWeb()))...)
+
+	r := readingOf(t, f)
+
+	got := observed(r, SignalCrashLoop)
+	require.Contains(t, got, webKey)
+	assert.Equal(t, "web-a", got[webKey].Detail["pod"])
+	assert.Equal(t, "1", got[webKey].Detail["pods"])
 }
 
 // A Pod whose container restarted once, at once as the kubelet restarts a first

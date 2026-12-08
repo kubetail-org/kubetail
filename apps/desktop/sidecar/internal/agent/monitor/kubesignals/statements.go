@@ -26,7 +26,7 @@ package kubesignals
 // two catch-alls report the rest of the failing, and the pending, objects of the
 // kinds each covers, skipping every one whose owner chain reaches what another
 // signal of the same reading reports. A Pod running a crash loop's retry is the
-// crash loop's, whose windows carry its incident across the retry.
+// crash loop's, whose incident stays open until the retry has recovered.
 
 // The bounds of one statement's answer. An answer cut at either reports More, and
 // its signals read truncated.
@@ -107,17 +107,22 @@ const shortWorkloads = `o.api_version = 'apps/v1' AND o.kind IN ('Deployment', '
 // notReadyNodes is the Nodes node_not_ready reports, of objects o.
 const notReadyNodes = `o.api_version = 'v1' AND o.kind = 'Node' AND o.ready_count = 0 AND o.status_verdict = 'failing'`
 
-// recoveringPods is the Pods running a crash loop's retry, between two of its
-// back-offs, which are the crash loop's: one reading `Recovering · Starting`,
-// and an init container's behind `Init:`, whose Pod stays Pending through
-// `Init:Recovering · Running` too. A regular container's `Recovering · Running`
-// is proven, so its Pod is ready. Only a Pod with a container on a crash loop's
-// retry is one (is_crash_loop_retry): a Pod that restarted once is any other Pod
-// that is not ready.
-const recoveringPods = `SELECT p.uid FROM main.objects p INDEXED BY objects_kind_verdict
+// retryPods is the Pods whose status is a crash loop's retry, between two of its
+// back-offs: each is a recovery of the crash loop, which keeps its incident
+// open. Only a Pod with a container on a crash loop's retry is one
+// (is_crash_loop_retry): a Pod that restarted once is any other Pod that is not
+// ready. The labels confine it to a Pod whose status is the retry's: one that
+// reads another container's failure stays visible to the other signals.
+const retryPods = `SELECT p.uid FROM main.objects p INDEXED BY objects_kind_verdict
   WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.status_verdict IN ('failing', 'pending')
-    AND p.status_label IN ('Recovering · Starting', 'Init:Recovering · Starting', 'Init:Recovering · Running')
+    AND p.status_label IN ('Recovering · Starting', 'Recovering · Running', 'Init:Recovering · Starting', 'Init:Recovering · Running')
     AND EXISTS (SELECT 1 FROM main.containers c WHERE c.pod_uid = p.uid AND c.is_crash_loop_retry = 1)`
+
+// recoveringPods is the retryPods that are the crash loop's alone, which no
+// other signal reports: all but one reading `Recovering · Running`, a regular
+// container's proven retry, whose Pod is ready. An init container's Pod stays
+// Pending through `Init:Recovering · Running` too.
+const recoveringPods = retryPods + ` AND p.status_label <> 'Recovering · Running'`
 
 var (
 	// heldPods is the Pods a Pod signal reports, after candidatesCTE: a failing Pod
@@ -129,9 +134,14 @@ var (
   UNION
   ` + recoveringPods
 	// stmtCrashLoop answers subject, pod, pod name, node, container, image,
-	// restarts, last reason and last exit code.
-	stmtCrashLoop = podSignal("", containerHits(crashLoopReasons),
-		`h.pod_name, h.node_name, h.container, h.image, h.restart_count, h.last_reason, h.last_exit_code`)
+	// restarts, last reason, last exit code and whether the Pod is recovering: a
+	// Pod of retryPods, whose row carries nothing more, is the crash loop's but
+	// not a sighting of it.
+	stmtCrashLoop = podSignal("", `SELECT *, 0 AS recovering FROM (`+containerHits(crashLoopReasons)+`)
+  UNION ALL
+  SELECT uid, name, node_name, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, 1 FROM main.objects
+  WHERE uid IN (`+retryPods+`)`,
+		`h.pod_name, h.node_name, h.container, h.image, h.restart_count, h.last_reason, h.last_exit_code, h.recovering`)
 	// stmtImagePull answers subject, pod, pod name, node, container, image and reason.
 	stmtImagePull = podSignal("", containerHits(imagePullReasons),
 		`h.pod_name, h.node_name, h.container, h.image, h.reason`)

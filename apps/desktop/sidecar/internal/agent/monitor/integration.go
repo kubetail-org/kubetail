@@ -74,7 +74,16 @@ var severities = []Severity{SeverityCritical, SeverityWarning, SeverityInfo}
 type Reading struct {
 	UID          string                   // what the target reached; "" while it cannot say
 	Observations []Observation            // what is true now
+	Recovering   []Recovery               // what is trying to recover and has yet to show it has
 	Unknown      map[string]ReadErrorCode // each signal this reading could not judge, by name, and why
+}
+
+// Recovery is a subject a signal is not seen on now, which has yet to show the
+// signal stopped: a retry that may end in another failure. The fold does not
+// count it as seen, and does not resolve the subject's incident while it lasts.
+type Recovery struct {
+	Signal     string // its name
+	SubjectKey string
 }
 
 // Observation is one signal holding for one subject.

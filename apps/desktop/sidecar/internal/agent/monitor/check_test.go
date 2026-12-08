@@ -58,6 +58,17 @@ func TestANameTheIntegrationDidNotRegisterIsDropped(t *testing.T) {
 	assert.Equal(t, map[string]ReadErrorCode{flip.Name: CodeUnavailable}, got.Unknown)
 }
 
+// A recovery is kept only for a registered signal the reading judged.
+func TestARecoveryOfAnUnjudgedOrUnregisteredSignalIsDropped(t *testing.T) {
+	r := nothing()
+	r.Unknown = map[string]ReadErrorCode{flip.Name: CodeTimeout}
+	r.Recovering = []Recovery{{Signal: crash.Name, SubjectKey: "web"}, {Signal: flip.Name, SubjectKey: "web"}, {Signal: "fake.other", SubjectKey: "web"}}
+
+	got := check(testRegistration(), r)
+
+	assert.Equal(t, []Recovery{{Signal: crash.Name, SubjectKey: "web"}}, got.Recovering)
+}
+
 // A code the core lacks reads as invalid, so every stored code has a value on the wire.
 func TestACodeTheCoreLacksReadsAsInvalid(t *testing.T) {
 	r := Reading{UID: "uid", Unknown: map[string]ReadErrorCode{flip.Name: "throttled", crash.Name: CodeTimeout}}

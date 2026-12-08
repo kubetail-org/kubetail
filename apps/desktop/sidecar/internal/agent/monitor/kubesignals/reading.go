@@ -81,7 +81,9 @@ type statement struct {
 	signals  []string
 	requires []cluster.KindRef
 	observe  func(rows [][]any) []monitor.Observation
-	bind     func(h cluster.ClusterCacheHealth, now time.Time, unknown map[string]monitor.ReadErrorCode) ([]any, monitor.ReadErrorCode, bool)
+	// recover, where set, is what the answer finds recovering.
+	recover func(rows [][]any) []monitor.Recovery
+	bind    func(h cluster.ClusterCacheHealth, now time.Time, unknown map[string]monitor.ReadErrorCode) ([]any, monitor.ReadErrorCode, bool)
 }
 
 var workloadKinds = []cluster.KindRef{kindDeployment, kindStatefulSet, kindDaemonSet, kindReplicaSet, kindPod}
@@ -90,7 +92,9 @@ var workloadKinds = []cluster.KindRef{kindDeployment, kindStatefulSet, kindDaemo
 // last: their binds read which signals the others left unknown.
 var statements = []statement{
 	{sql: stmtCrashLoop, signals: []string{SignalCrashLoop}, requires: []cluster.KindRef{kindPod}, observe: func(rows [][]any) []monitor.Observation {
-		return subjectRows(rows, SignalCrashLoop, "pods", "pod", "node", "container", "image", "restarts", "lastReason", "lastExitCode")
+		return subjectRows(crashLoopRows(rows, false), SignalCrashLoop, "pods", "pod", "node", "container", "image", "restarts", "lastReason", "lastExitCode")
+	}, recover: func(rows [][]any) []monitor.Recovery {
+		return recoveringSubjects(crashLoopRows(rows, true), SignalCrashLoop)
 	}},
 	{sql: stmtImagePull, signals: []string{SignalImagePull}, requires: []cluster.KindRef{kindPod}, observe: func(rows [][]any) []monitor.Observation {
 		return subjectRows(rows, SignalImagePull, "pods", "pod", "node", "container", "image", "reason")
@@ -137,6 +141,9 @@ func read(q cluster.CacheReading, uid string, now time.Time) (monitor.Reading, e
 			}
 			if !res.More {
 				r.Observations = append(r.Observations, st.observe(res.Rows)...)
+				if st.recover != nil {
+					r.Recovering = append(r.Recovering, st.recover(res.Rows)...)
+				}
 				continue
 			}
 			code = monitor.CodeTruncated
@@ -258,6 +265,29 @@ func subjectRows(rows [][]any, signal, count string, keys ...string) []monitor.O
 		d[count] = strconv.Itoa(len(objects))
 		out = append(out, monitor.Observation{Signal: signal, Subject: subjectOf(text(first[0]), text(first[1]), text(first[2]), text(first[3])), Detail: d})
 		i = j
+	}
+	return out
+}
+
+// crashLoopRows is the rows of stmtCrashLoop whose Pod is recovering, as their
+// last column marks them, or the rest, in the answer's order.
+func crashLoopRows(rows [][]any, recovering bool) [][]any {
+	var out [][]any
+	for _, r := range rows {
+		if (cluster.CellInteger(r[len(r)-1]) != 0) == recovering {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// recoveringSubjects is a recovery of signal for each subject rows name.
+func recoveringSubjects(rows [][]any, signal string) []monitor.Recovery {
+	var out []monitor.Recovery
+	for i, r := range rows {
+		if i == 0 || !sameSubject(r, rows[i-1]) {
+			out = append(out, monitor.Recovery{Signal: signal, SubjectKey: subjectOf(text(r[0]), text(r[1]), text(r[2]), text(r[3])).Key})
+		}
 	}
 	return out
 }

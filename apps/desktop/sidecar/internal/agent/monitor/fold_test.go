@@ -181,6 +181,92 @@ func TestAnOccurrenceResolvesAfterResolveAfterAtItsLastSighting(t *testing.T) {
 	assert.True(t, ch.notifiesIncidents())
 }
 
+// recovering is a judged reading in which no signal holds and signal's subjects
+// are recovering.
+func recovering(signal string, subjects ...string) Reading {
+	r := nothing()
+	for _, s := range subjects {
+		r.Recovering = append(r.Recovering, Recovery{Signal: signal, SubjectKey: s})
+	}
+	return r
+}
+
+// A recovering subject holds its incident open past resolve-after, and the
+// incident resolves at the first judged reading that finds it recovered, ended
+// at its last sighting. Here a crash loop seen until 10:05 retries, and
+// recovers at 10:16.
+func TestARecoveringSubjectHoldsItsIncidentOpen(t *testing.T) {
+	f := newFolder(t)
+	f.every(0, 5*time.Minute, seeing(crash.Name, "web"))
+	require.Len(t, f.all.starts, 1)
+
+	f.every(330*time.Second, 16*time.Minute, recovering(crash.Name, "web"))
+	require.Empty(t, f.all.ends, "past resolve-after while it recovers")
+
+	ch := f.at(990*time.Second, nothing())
+	require.Len(t, ch.ends, 1, "at the first reading that finds it recovered")
+	assert.Equal(t, EndResolved, ch.ends[0].reason)
+	assert.Equal(t, t0.Add(5*time.Minute), ch.ends[0].at)
+}
+
+// A recovery that ends within resolve-after moves no window: the incident
+// resolves when it would have.
+func TestARecoveryEndingWithinResolveAfterMovesNoWindow(t *testing.T) {
+	f := newFolder(t)
+	f.every(0, 2*time.Minute, seeing(crash.Name, "web"))
+	f.every(150*time.Second, 4*time.Minute, recovering(crash.Name, "web"))
+	f.every(270*time.Second, 390*time.Second, nothing())
+	require.Empty(t, f.all.ends)
+
+	ch := f.at(7*time.Minute, nothing())
+
+	require.Len(t, ch.ends, 1, "five minutes after its last sighting")
+	assert.Equal(t, t0.Add(2*time.Minute), ch.ends[0].at)
+}
+
+// A crash loop whose every retry runs six minutes before it crashes again is one
+// occurrence of one incident: each retry holds it open, and each back-off is
+// seen.
+func TestASlowCrashLoopIsOneOccurrence(t *testing.T) {
+	f := newFolder(t)
+	at := time.Duration(0)
+	for range 4 {
+		f.every(at, at+2*time.Minute, seeing(crash.Name, "web"))
+		f.every(at+150*time.Second, at+510*time.Second, recovering(crash.Name, "web"))
+		at += 9 * time.Minute
+	}
+
+	assert.Len(t, f.all.starts, 1)
+	assert.Empty(t, f.all.ends)
+}
+
+// A recovery holds no pair that has yet to open an occurrence: one back-off,
+// then a recovery longer than resolve-after, leaves the next sighting a fresh
+// open-after, its occurrence stamped from that sighting.
+func TestARecoveryHoldsNoPairWithoutAnOccurrence(t *testing.T) {
+	f := newFolder(t)
+	f.at(0, seeing(crash.Name, "web"))
+	f.every(30*time.Second, 6*time.Minute, recovering(crash.Name, "web"))
+	require.Empty(t, f.state.pairs, "expired after resolve-after")
+
+	f.every(390*time.Second, 480*time.Second, seeing(crash.Name, "web"))
+	require.Empty(t, f.all.starts, "a new window")
+	ch := f.at(510*time.Second, seeing(crash.Name, "web"))
+
+	require.Len(t, ch.starts, 1)
+	assert.Equal(t, t0.Add(390*time.Second), ch.starts[0].startedAt)
+}
+
+// A recovery of a subject the fold does not track starts nothing.
+func TestARecoveryOfAnUntrackedSubjectStartsNothing(t *testing.T) {
+	f := newFolder(t)
+
+	ch := f.at(0, recovering(crash.Name, "web"))
+
+	assert.Empty(t, ch.starts)
+	assert.Empty(t, f.state.pairs)
+}
+
 // A signal whose resolve-after is zero ends at the first judged fold without it,
 // and one whose open-after is zero starts at its first sighting.
 func TestAZeroWindowActsAtTheNextJudgedFold(t *testing.T) {
