@@ -25,7 +25,7 @@ import (
 )
 
 // macOS's filesystems open a folder under any casing of its name, and the
-// zones are compared by text, so a grant spelled in another case is refused
+// boundaries are compared by text, so a grant spelled in another case is refused
 // with the disk's spelling, and a stored one has moved.
 func TestAFolderSpelledInAnotherCaseIsRefused(t *testing.T) {
 	f := newGrantFixture(t)
@@ -38,13 +38,13 @@ func TestAFolderSpelledInAnotherCaseIsRefused(t *testing.T) {
 		upper(f.in("code/svc")):                f.in("code/svc"),
 		filepath.Join(upper(f.home), ".local"): f.in(".local"),
 	} {
-		err := Check(path, Write, f.zones, nil)
+		err := Check(path, Write, f.boundaries, nil)
 		var r Refusal
 		require.ErrorAs(t, err, &r, path)
 		assert.Equal(t, RuleSpelling, r.Rule, path)
 		assert.Equal(t, canonical, r.Target, path)
-		assert.Equal(t, "moved", ruleOf(t, CheckStored(path, Write, f.zones, nil)), path)
+		assert.Equal(t, "moved", ruleOf(t, CheckStored(path, Write, f.boundaries, nil)), path)
 	}
-	assert.Equal(t, "home", ruleOf(t, Check(f.home, Write, f.zones, nil)), "spelled as listed, the home's own rule answers")
-	assert.Equal(t, "home", ruleOf(t, Check(f.home, Write, Zones{Home: upper(f.home)}, nil)), "a zone in another case is canonical too")
+	assert.Equal(t, "home", ruleOf(t, Check(f.home, Write, f.boundaries, nil)), "spelled as listed, the home's own rule answers")
+	assert.Equal(t, "home", ruleOf(t, Check(f.home, Write, Boundaries{Home: upper(f.home)}, nil)), "a boundary in another case is canonical too")
 }

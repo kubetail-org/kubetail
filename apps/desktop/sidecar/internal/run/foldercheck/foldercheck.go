@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // Package foldercheck is the rules a folder grant is judged by, and how
-// overlapping grants resolve. It holds no state: the zones and the grants are
+// overlapping grants resolve. It holds no state: the boundaries and the grants are
 // its callers'.
 package foldercheck
 
@@ -43,14 +43,14 @@ type Folder struct {
 	Access Access
 }
 
-// Zones is what a PATH folder and a folder grant are judged by: Never, the
+// Boundaries is what a PATH folder and a folder grant are judged by: Never, the
 // paths no rule opens; Open, what every run reads, whose Read paths are the
 // open folders and whose Deny paths close what lies under them again; Reads,
 // Open's Read paths in the groups Settings draws; Home, which with its
 // app-data folders no PATH folder may be or hold; NoWrite, what something
 // outside the sandbox runs, which no grant may write; and Links, the links
 // Kubetail followed to its folders, whose parents no grant may write.
-type Zones struct {
+type Boundaries struct {
 	Never   []string
 	Open    sandbox.FilePolicy
 	Reads   sandbox.Reads
@@ -59,10 +59,10 @@ type Zones struct {
 	Links   []realpath.Link
 }
 
-// NewZones is the zones of a run in home: never with Kubetail's directories
+// NewBoundaries is the boundaries of a run in home: never with Kubetail's directories
 // (kubetail), open, home's NoWrite, and the links Kubetail followed.
-func NewZones(never, kubetail []string, open sandbox.FilePolicy, home string, links []realpath.Link) Zones {
-	return Zones{Never: slices.Concat(never, kubetail), Open: open, Home: home, NoWrite: sandbox.NoWrite(home), Links: links}
+func NewBoundaries(never, kubetail []string, open sandbox.FilePolicy, home string, links []realpath.Link) Boundaries {
+	return Boundaries{Never: slices.Concat(never, kubetail), Open: open, Home: home, NoWrite: sandbox.NoWrite(home), Links: links}
 }
 
 // Rule names the check that refused a folder.
@@ -109,7 +109,7 @@ func refuse(rule Rule, reason string) error { return Refusal{Rule: rule, Reason:
 // path, or a spelling the disk is known not to use, is refused with the
 // canonical path, so the folder the user reads is the folder the sandbox
 // checks.
-func Check(path string, access Access, z Zones, pathNoWrite []string) error {
+func Check(path string, access Access, z Boundaries, pathNoWrite []string) error {
 	resolved, canonical, err := locate(path)
 	switch {
 	case err != nil:
@@ -127,7 +127,7 @@ func Check(path string, access Access, z Zones, pathNoWrite []string) error {
 // CheckStored is Check for a grant already stored: one that resolves
 // elsewhere than it did has moved, or had a link put in its place, since it
 // was granted.
-func CheckStored(path string, access Access, z Zones, pathNoWrite []string) error {
+func CheckStored(path string, access Access, z Boundaries, pathNoWrite []string) error {
 	resolved, canonical, err := locate(path)
 	switch {
 	case err != nil:
@@ -180,7 +180,7 @@ func resolve(path string) (resolved, canonical string, err error) {
 
 // checkRules is the read rules, then with Write the write rules, over a
 // canonical path.
-func checkRules(path string, access Access, z Zones, pathNoWrite []string) error {
+func checkRules(path string, access Access, z Boundaries, pathNoWrite []string) error {
 	if err := checkRead(path, z); err != nil || access != Write {
 		return err
 	}
@@ -188,7 +188,7 @@ func checkRules(path string, access Access, z Zones, pathNoWrite []string) error
 }
 
 // checkRead refuses a folder no grant may read.
-func checkRead(path string, z Zones) error {
+func checkRead(path string, z Boundaries) error {
 	switch {
 	case realpath.UnderAny(path, z.Never):
 		return refuse(RuleNever, "This folder is never readable in the sandbox.")
@@ -200,7 +200,7 @@ func checkRead(path string, z Zones) error {
 }
 
 // checkWrite refuses a folder no grant may write.
-func checkWrite(path string, z Zones, pathNoWrite []string) error {
+func checkWrite(path string, z Boundaries, pathNoWrite []string) error {
 	if z.Home != "" && realpath.Same(path, z.Home) {
 		// A command that can write a folder can rename what is under it.
 		return refuse(RuleHome, "Your home can be granted read-only.")

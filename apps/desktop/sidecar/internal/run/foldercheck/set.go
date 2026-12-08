@@ -21,7 +21,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 )
 
-// Set is a run's folder grants, each already checked, over the zones that
+// Set is a run's folder grants, each already checked, over the boundaries that
 // keep a path shut under any grant: Never, and the closed folders (Open's
 // Deny paths). It is how overlapping grants resolve, as the sandbox's deepest
 // rule decides and a read-write grant covers what lies under it. Paths are
@@ -32,7 +32,7 @@ type Set struct {
 }
 
 // NewSet is folders over z.
-func NewSet(folders []Folder, z Zones) Set {
+func NewSet(folders []Folder, z Boundaries) Set {
 	return Set{folders: folders, never: z.Never, closed: z.Open.Deny}
 }
 
@@ -72,7 +72,7 @@ func (s Set) hides(grant Folder, p string) bool {
 // Policy is s as Files rules. A folder granted twice, under any name, is one
 // rule with the wider access, and one under a read-write folder is dropped,
 // since that rule covers it and sandbox.Policy.Check refuses any rule beneath
-// a Write rule. The sandbox keeps the zones shut itself, so they add no rule.
+// a Write rule. The sandbox keeps the boundaries shut itself, so they add no rule.
 func (s Set) Policy() sandbox.FilePolicy {
 	var paths []string
 	writable := map[string]bool{}

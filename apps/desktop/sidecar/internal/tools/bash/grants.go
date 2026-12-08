@@ -23,21 +23,21 @@ import (
 )
 
 // grantRules is the session's folders as Files rules: each checked again
-// against the zones this run enforces, since a folder can move or become a
+// against the boundaries this run enforces, since a folder can move or become a
 // link after the session's builder checked it, and one that fails is left
 // out. It reads the disk.
 func (t *Tool) grantRules(folders []session.Folder, open sandbox.FilePolicy, never, noWrite []string) sandbox.FilePolicy {
 	if len(folders) == 0 {
 		return sandbox.FilePolicy{}
 	}
-	zones := foldercheck.NewZones(never, t.denied, open, t.home, t.links)
+	boundaries := foldercheck.NewBoundaries(never, t.denied, open, t.home, t.links)
 	var passed []session.Folder
 	for _, f := range folders {
-		if err := foldercheck.CheckStored(f.Path, f.Access, zones, noWrite); err != nil {
+		if err := foldercheck.CheckStored(f.Path, f.Access, boundaries, noWrite); err != nil {
 			slog.Info("folder grant left out of a run", "folder", f.Path, "reason", err.Error())
 			continue
 		}
 		passed = append(passed, f)
 	}
-	return foldercheck.NewSet(passed, zones).Policy()
+	return foldercheck.NewSet(passed, boundaries).Policy()
 }

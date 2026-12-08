@@ -49,8 +49,8 @@ var ErrNotFound = errors.New("foldergrants: no such grant or chat")
 // coalesced. The key is the whole news: re-read on each. Close it when done.
 type ChangeNotifications = *conflate.Receiver[string, struct{}]
 
-// Checker checks a folder grant against the zones: settings.Service, which
-// holds the zones' snapshot the PATH setting reads too. A refusal is a
+// Checker checks a folder grant against the boundaries: settings.Service, which
+// holds the boundaries' snapshot the PATH setting reads too. A refusal is a
 // foldercheck.Refusal; any other error is a read that failed.
 type Checker interface {
 	// CheckFolder checks a new grant.

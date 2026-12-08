@@ -23,12 +23,12 @@ import (
 )
 
 // RunCheck is the checks over a run's PATH folders, against its own open
-// folders and the paths it never opens, since the zones can change after the
+// folders and the paths it never opens, since the boundaries can change after the
 // setting was saved: a path the denied-always list gained, a chmod, a
 // narrower open list.
 type RunCheck struct {
-	zones  foldercheck.Zones
-	search searchZones
+	boundaries foldercheck.Boundaries
+	search     searchBoundaries
 	// check is foldercheck.Check, or a test's stand-in.
 	check checkFunc
 }
@@ -36,8 +36,8 @@ type RunCheck struct {
 // NewRunCheck resolves open, never and home's broad folders once for every
 // folder of a run.
 func NewRunCheck(open sandbox.FilePolicy, never []string, home string) RunCheck {
-	z := foldercheck.Zones{Never: never, Open: open, Home: home}
-	return RunCheck{zones: z, search: searchZonesOf(z), check: foldercheck.Check}
+	z := foldercheck.Boundaries{Never: never, Open: open, Home: home}
+	return RunCheck{boundaries: z, search: searchBoundariesOf(z), check: foldercheck.Check}
 }
 
 // CheckedFolder is one folder of a run's PATH as the checks judged it.
@@ -104,7 +104,7 @@ func (c RunCheck) Folders(folders []PathFolder) []CheckedFolder {
 func (c RunCheck) folder(f PathFolder) CheckedFolder {
 	out := CheckedFolder{PathFolder: f}
 	if f.Origin == OriginTyped {
-		if err := c.check(f.Path, foldercheck.Read, c.zones, nil); err != nil {
+		if err := c.check(f.Path, foldercheck.Read, c.boundaries, nil); err != nil {
 			out.Reason = err.Error()
 			return out
 		}
@@ -133,7 +133,7 @@ func (c RunCheck) folder(f PathFolder) CheckedFolder {
 // typeable is whether target, typed into the setting, would be searched: it
 // passes the grammar and a typed folder's check.
 func (c RunCheck) typeable(target string) bool {
-	return CheckPath(target) == nil && c.check(target, foldercheck.Read, c.zones, nil) == nil
+	return CheckPath(target) == nil && c.check(target, foldercheck.Read, c.boundaries, nil) == nil
 }
 
 // filterReasons is each rule of filterDir in the user's words.

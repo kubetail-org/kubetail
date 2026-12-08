@@ -729,9 +729,9 @@ func approvalErr(err error) error {
 	return chatErr(err)
 }
 
-// sandboxFolders is the folders granted, always and for chatID ("" for no
-// chat), with what no grant opens, as Settings and the composer draw them.
-func (r *Resolver) sandboxFolders(ctx context.Context, chatID apimeta.ChatID) (*model.SandboxFolders, error) {
+// folderGrants is the folders granted, always and for chatID ("" for no
+// chat), as Settings and the composer draw them.
+func (r *Resolver) folderGrants(ctx context.Context, chatID apimeta.ChatID) (*model.FolderGrants, error) {
 	always, err := r.FolderGrants.List(ctx, "")
 	var chat []foldergrants.Grant
 	if err == nil && chatID != "" {
@@ -740,31 +740,35 @@ func (r *Resolver) sandboxFolders(ctx context.Context, chatID apimeta.ChatID) (*
 	if err != nil {
 		return nil, err
 	}
-	out := &model.SandboxFolders{Always: sandboxFoldersOf(always), Chat: sandboxFoldersOf(chat)}
+	return &model.FolderGrants{Always: folderGrantsOf(always), Chat: folderGrantsOf(chat)}, nil
+}
+
+// folderBoundaries is what no grant opens and the wide folders, as Settings draws
+// them; empty lists on a machine with no sandbox.
+func (r *Resolver) folderBoundaries(ctx context.Context) *model.FolderBoundaries {
 	if !r.SandboxState.Available {
-		out.Never, out.Closed, out.Wide = []string{}, []string{}, []string{}
-		return out, nil
+		return &model.FolderBoundaries{Never: []string{}, Closed: []string{}, Wide: []string{}}
 	}
-	// The lists come from the zones' snapshot, and each fails only when it
+	// The lists come from the boundaries' snapshot, and each fails only when it
 	// cannot be taken in time, as on a mount stalled since launch. They then go
-	// out null, unknown, and the grants still go out: removing one reads no
-	// zones.
+	// out null, unknown.
+	out := &model.FolderBoundaries{}
 	never, err := r.Settings.NeverReadable(ctx)
 	if err != nil {
-		return out, nil
+		return out
 	}
 	closed, err := r.Settings.ClosedFolders(ctx)
 	if err != nil { // coverage:ignore the snapshot NeverReadable just took is kept
-		return out, nil
+		return out
 	}
 	wide, err := r.Settings.WideFolders(ctx)
 	if err != nil { // coverage:ignore the snapshot NeverReadable just took is kept
-		return out, nil
+		return out
 	}
 	out.Never = append([]string{}, never...)
 	out.Closed = append([]string{}, closed...)
 	out.Wide = append([]string{}, wide...)
-	return out, nil
+	return out
 }
 
 // sandboxReads is what every run reads, as Settings draws it, read from the
@@ -786,18 +790,18 @@ func (r *Resolver) sandboxReads(ctx context.Context) (*model.SandboxReads, error
 	return out, nil
 }
 
-// sandboxFoldersOf is grants on the wire, in order.
-func sandboxFoldersOf(grants []foldergrants.Grant) []*model.SandboxFolder {
-	out := make([]*model.SandboxFolder, len(grants))
+// folderGrantsOf is grants on the wire, in order.
+func folderGrantsOf(grants []foldergrants.Grant) []*model.FolderGrant {
+	out := make([]*model.FolderGrant, len(grants))
 	for i, g := range grants {
-		out[i] = sandboxFolderOf(g)
+		out[i] = folderGrantOf(g)
 	}
 	return out
 }
 
-// sandboxFolderOf is a grant on the wire.
-func sandboxFolderOf(g foldergrants.Grant) *model.SandboxFolder {
-	out := &model.SandboxFolder{ID: g.ID, Path: g.Path, Access: g.Access}
+// folderGrantOf is a grant on the wire.
+func folderGrantOf(g foldergrants.Grant) *model.FolderGrant {
+	out := &model.FolderGrant{ID: g.ID, Path: g.Path, Access: g.Access}
 	if g.Refusal != "" {
 		out.Refusal = &g.Refusal
 	}

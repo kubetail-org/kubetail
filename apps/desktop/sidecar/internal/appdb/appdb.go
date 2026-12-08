@@ -144,7 +144,7 @@ const (
 	// settings store.
 	KeyExecutables = "executables"
 	// KeySandboxPath: the PATH setting was saved, or a read of the login shell
-	// retook the zones, whether or not shell_path changed. Folder checks read
+	// retook the boundaries, whether or not shell_path changed. Folder checks read
 	// both, so a folder grant's answer may have changed.
 	KeySandboxPath = "sandbox-path"
 	// KeySandboxDefaults: the sandbox switch a new chat starts with was

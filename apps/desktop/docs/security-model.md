@@ -282,7 +282,7 @@ new boundary review, as assistant egress had in [web search](security/2026-09-17
   or above one.
 - **The fence** — the set of Kubetail's directories, at their resolved paths, that no sandboxed
   command and no file tool may open.
-- **The zones** — Kubetail's lists of locations: `System` and `Toolchain`, which every sandboxed
+- **The boundaries** — Kubetail's lists of locations: `System` and `Toolchain`, which every sandboxed
   run reads; `Never`, the denied-always list; `Closed`; and `NoWrite`.
 - **The denied-always list** — the credentials, histories, container sockets and browser
   profiles no rule or grant opens.

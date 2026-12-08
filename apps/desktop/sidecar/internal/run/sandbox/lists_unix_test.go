@@ -184,7 +184,7 @@ func withLists(t *testing.T, l Lists) {
 // shell's folder and this executable at its resolved path, and denies
 // Homebrew's var and the Closed folders. Its Env is each found location's,
 // and Asdf says whether asdf's was found. A missing location adds nothing.
-func TestSystemReadsTheZones(t *testing.T) {
+func TestSystemReadsTheBoundaries(t *testing.T) {
 	// It changes the package's lists, so this test stays serial.
 	base := realpath.Resolved(t.TempDir())
 	home := filepath.Join(base, "home")

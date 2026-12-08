@@ -25,11 +25,12 @@ import { type ReactNode, useState } from 'react';
 
 import { VisibleText } from '@/components/primitives/visible-text';
 import { useChatGrants } from '@/lib/chat-grants';
-import { useSandboxFolders } from '@/lib/sandbox-folders';
+import { useFolderGrantMutations, useFolderGrantsStateWatch } from '@/lib/folder-grants';
 
 export function ChatGrants({ chatID }: { chatID: string }) {
   const { rules, removing, error, remove } = useChatGrants(chatID);
-  const { chat: folders, revoking, revokeError, revoke } = useSandboxFolders(chatID);
+  const folders = useFolderGrantsStateWatch(chatID)?.chat;
+  const { revoking, revokeError, revoke } = useFolderGrantMutations(chatID);
   const [open, setOpen] = useState(false);
   const count = (rules?.length ?? 0) + (folders?.length ?? 0);
   if (count === 0) return null;

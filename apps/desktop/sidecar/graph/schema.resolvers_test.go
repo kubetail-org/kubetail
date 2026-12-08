@@ -3749,12 +3749,12 @@ func newSandboxDefaultServer(t *testing.T, none bool) (*httptest.Server, *settin
 	cfg, err := settings.Open(db)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, cfg.Close()) })
-	zones := func() foldercheck.Zones { return foldercheck.Zones{} }
+	boundaries := func() foldercheck.Boundaries { return foldercheck.Boundaries{} }
 	if none {
-		zones = nil
+		boundaries = nil
 	}
 	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{
-		ClusterSvc: newFakeClusterService(clusterFixtures()), Settings: settings.NewService(cfg, zones, nil, nil, ""),
+		ClusterSvc: newFakeClusterService(clusterFixtures()), Settings: settings.NewService(cfg, boundaries, nil, nil, ""),
 	}))
 	t.Cleanup(srv.Close)
 	return srv, cfg

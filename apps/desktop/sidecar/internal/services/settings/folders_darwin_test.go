@@ -29,7 +29,7 @@ import (
 func TestWideHoldsTheVolumesOnMacOS(t *testing.T) {
 	f := newGrantFixture(t)
 	store := newStore(t)
-	s := NewService(store, func() foldercheck.Zones { return f.zones }, nil, nil, "")
+	s := NewService(store, func() foldercheck.Boundaries { return f.boundaries }, nil, nil, "")
 	wide, err := s.WideFolders(t.Context())
 	require.NoError(t, err)
 	assert.Contains(t, wide, "/Volumes")
@@ -44,7 +44,7 @@ func TestWideSpellsTheHomeAsTheDiskDoes(t *testing.T) {
 		t.Skip("the filesystem is case-sensitive")
 	}
 	store := newStore(t)
-	s := NewService(store, func() foldercheck.Zones { return foldercheck.Zones{Home: upper} }, nil, nil, "")
+	s := NewService(store, func() foldercheck.Boundaries { return foldercheck.Boundaries{Home: upper} }, nil, nil, "")
 
 	wide, err := s.WideFolders(t.Context())
 	require.NoError(t, err)

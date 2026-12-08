@@ -377,7 +377,7 @@ func TestFoldersForAnswersNoneWithNoSnapshot(t *testing.T) {
 	s.grants = grantsOn(t, s.db, s.settings, true)
 	c := seedChat(t, s.db, aChat("1", time.Now()))
 	seedFolderGrant(t, s.db, "", "stored", testutil.GrantableDir(t), "read")
-	assert.Empty(t, grantedFolders(t, s.sessionFor(c.ID, false, false)), "a service with no zones checks no folder")
+	assert.Empty(t, grantedFolders(t, s.sessionFor(c.ID, false, false)), "a service with no boundaries checks no folder")
 }
 
 // A read of the folder grants that fails is an error wherever a chat reads

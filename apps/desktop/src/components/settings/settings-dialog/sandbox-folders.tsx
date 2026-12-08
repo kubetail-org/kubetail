@@ -25,8 +25,9 @@ import { type ReactNode, useState } from 'react';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { FolderGrantForm } from '@/components/settings/folder-grant-form';
 import type { FolderAccess } from '@/gql/graphql';
+import { useFolderBoundariesStateWatch } from '@/lib/folder-boundaries';
+import { type FolderGrant, useFolderGrantMutations, useFolderGrantsStateWatch } from '@/lib/folder-grants';
 import { isMacOS } from '@/lib/platform';
-import { type SandboxFolder, useSandboxFolders } from '@/lib/sandbox-folders';
 import type { SandboxPath } from '@/lib/sandbox-path';
 import { useSandboxReads } from '@/lib/sandbox-reads';
 
@@ -46,11 +47,13 @@ function guardedByMacOS(path: string, home: string | undefined): boolean {
 }
 
 export function SandboxFolderGroups({ path }: { path: SandboxPath }) {
-  const { always, never, closed, wide, revoking, revokeError, grant, revoke } = useSandboxFolders();
+  const always = useFolderGrantsStateWatch()?.always;
+  const boundaries = useFolderBoundariesStateWatch();
+  const { revoking, revokeError, grant, revoke } = useFolderGrantMutations();
   // A watch apart, so a stalled mount that fails it leaves the grants drawn.
   const reads = useSandboxReads();
   const [adding, setAdding] = useState(false);
-  const home = wide?.[0];
+  const home = boundaries?.wide?.[0];
   // The folders a command reads through the PATH; the PATH card edits it.
   const searched = path.folders?.filter((folder) => folder.searched);
   // One row per folder a toolchain location looks in, read or not.
@@ -62,7 +65,7 @@ export function SandboxFolderGroups({ path }: { path: SandboxPath }) {
     <Group
       title="Folders"
       lede="Everything a sandboxed command can read or write, besides the chat's own workspace. A chat can grant more for itself."
-      info={<ClosedFolders never={never} closed={closed} />}
+      info={<ClosedFolders never={boundaries?.never} closed={boundaries?.closed} />}
       action={
         <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
           Add folder
@@ -124,7 +127,7 @@ export function SandboxFolderGroups({ path }: { path: SandboxPath }) {
   );
 }
 
-function ClosedFolders({ never, closed }: { never: string[] | undefined; closed: string[] | undefined }) {
+function ClosedFolders({ never, closed }: { never: string[] | null | undefined; closed: string[] | null | undefined }) {
   return (
     <InfoPopover label="Closed folders">
       <p>These stay closed even when you grant a folder above them, like your home.</p>
@@ -192,7 +195,7 @@ function GrantedFolder({
   onAccess,
   onRemove,
 }: {
-  folder: SandboxFolder;
+  folder: FolderGrant;
   home: string | undefined;
   busy: boolean;
   onAccess: (access: FolderAccess) => void;

@@ -69,11 +69,11 @@ func TestFilterDirDropsEachRule(t *testing.T) {
 	// The sandbox's rules are its own test's; one stands in to show its
 	// reason is answered beside the list's.
 	for dir, rule := range map[string]string{"bin": "relative", project: "project"} {
-		_, got := filterDir(dir, searchZones{})
+		_, got := filterDir(dir, searchBoundaries{})
 		assert.Equal(t, rule, got, dir)
 	}
 	for dir, shared := range map[string]bool{bin: false, group: true, groupSticky: true} {
-		d, rule := filterDir(dir, searchZones{})
+		d, rule := filterDir(dir, searchBoundaries{})
 		assert.Empty(t, rule, dir)
 		assert.NotNil(t, d.info, "the folder the filter checked")
 		assert.Equal(t, dir, d.Target)
@@ -87,11 +87,11 @@ func TestFilterDirSharesNothingWithAnAdminGroup(t *testing.T) {
 	group := dirWithMode(t, t.TempDir(), "group", 0o775)
 
 	fakeGroups(t, adminGroups[0])
-	d, _ := filterDir(group, searchZones{})
+	d, _ := filterDir(group, searchBoundaries{})
 	assert.False(t, d.Shared)
 
 	fakeGroups(t, "")
-	d, _ = filterDir(group, searchZones{})
+	d, _ = filterDir(group, searchBoundaries{})
 	assert.True(t, d.Shared)
 }
 
@@ -107,7 +107,7 @@ func TestGidZeroIsAnAdminGroup(t *testing.T) {
 func TestAGroupIsLookedUpOnce(t *testing.T) {
 	lookups := fakeGroups(t, "staff")
 	group := dirWithMode(t, t.TempDir(), "group", 0o775)
-	filterDir(group, searchZones{})
-	filterDir(group, searchZones{})
+	filterDir(group, searchBoundaries{})
+	filterDir(group, searchBoundaries{})
 	assert.Equal(t, 1, *lookups)
 }

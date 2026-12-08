@@ -21,7 +21,8 @@ import { Tabs, TabsList, TabsTrigger } from '@kubetail/ui/elements/tabs';
 import { useState } from 'react';
 
 import { Input } from '@/components/primitives/text-entry';
-import { useSandboxFolders } from '@/lib/sandbox-folders';
+import { useFolderBoundariesStateWatch } from '@/lib/folder-boundaries';
+import { useFolderGrantMutations } from '@/lib/folder-grants';
 
 // cleanPath is path as the sidecar compares it: repeated and trailing slashes
 // dropped, and each . and .. taken by name. The sidecar refuses a path that
@@ -61,7 +62,9 @@ type Props = {
 };
 
 export function FolderGrantForm({ chatID, durations, submitLabel, initial, onGranted, onCancel }: Props) {
-  const { wide, granting, grantError, grant } = useSandboxFolders(chatID);
+  // The grants are not read here: a grant arrives on the list's own watch.
+  const boundaries = useFolderBoundariesStateWatch();
+  const { granting, grantError, grant } = useFolderGrantMutations(chatID);
   // Destructured: the HTML-sink lint refuses any `.write`.
   const { path: initialPath = '', write: initialWrite = false } = initial ?? {};
   const [path, setPath] = useState(initialPath);
@@ -114,7 +117,7 @@ export function FolderGrantForm({ chatID, durations, submitLabel, initial, onGra
           </Button>
         )}
       </div>
-      {wide?.includes(typed) && <p className="text-xs text-muted-foreground">{wideWarning(typed)}</p>}
+      {boundaries?.wide?.includes(typed) && <p className="text-xs text-muted-foreground">{wideWarning(typed)}</p>}
       {grantError && (
         <div className="text-xs text-destructive">
           <p>{grantError.message}</p>

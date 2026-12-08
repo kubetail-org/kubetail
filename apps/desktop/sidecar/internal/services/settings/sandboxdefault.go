@@ -123,7 +123,7 @@ func requireCluster(ctx context.Context, st stmts, cluster apimeta.ClusterID) er
 // GetSandboxDefault is the default for cluster; every cluster's is sandboxed on
 // a machine with no sandbox, whatever a row says.
 func (s *Service) GetSandboxDefault(ctx context.Context, cluster apimeta.ClusterID) (SandboxDefault, error) {
-	if s.zones == nil {
+	if s.boundaries == nil {
 		return SandboxDefault{}, nil
 	}
 	return s.Store.GetSandboxDefault(ctx, cluster)
@@ -131,7 +131,7 @@ func (s *Service) GetSandboxDefault(ctx context.Context, cluster apimeta.Cluster
 
 // SetSandboxDefault writes the default, ErrNoSandbox on a machine with none.
 func (s *Service) SetSandboxDefault(ctx context.Context, cluster apimeta.ClusterID, disabled bool) (SandboxDefault, error) {
-	if s.zones == nil {
+	if s.boundaries == nil {
 		return SandboxDefault{}, ErrNoSandbox
 	}
 	return s.Store.SetSandboxDefault(ctx, cluster, disabled)
@@ -139,7 +139,7 @@ func (s *Service) SetSandboxDefault(ctx context.Context, cluster apimeta.Cluster
 
 // ResetSandboxDefault resets the default, ErrNoSandbox on a machine with none.
 func (s *Service) ResetSandboxDefault(ctx context.Context, cluster apimeta.ClusterID, disabled bool) (SandboxDefault, error) {
-	if s.zones == nil {
+	if s.boundaries == nil {
 		return SandboxDefault{}, ErrNoSandbox
 	}
 	return s.Store.ResetSandboxDefault(ctx, cluster, disabled)

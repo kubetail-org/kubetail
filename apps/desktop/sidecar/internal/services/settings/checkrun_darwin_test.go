@@ -37,7 +37,7 @@ func otherCase(t *testing.T, dir string) string {
 // On a volume that folds case, a typed folder in another case opens, but is
 // left out naming the disk's spelling, which the sandbox's profile matches.
 func TestATypedFolderInAnotherCaseIsLeftOut(t *testing.T) {
-	z := newZones(t)
+	z := newBoundaries(t)
 	dir := z.dir(t, "home/tools")
 
 	got := checked(z, typedFolder(otherCase(t, dir)))
