@@ -88,8 +88,9 @@ type statement struct {
 
 var workloadKinds = []cluster.KindRef{kindDeployment, kindStatefulSet, kindDaemonSet, kindReplicaSet, kindPod}
 
-// statements are read in order. The catch-alls, stmtPending and stmtFailing, are
-// last: their binds read which signals the others left unknown.
+// statements are read in order, since a bind reads which signals the statements
+// before it left unknown: stmtWorkloads follows the Pod signals, and the
+// catch-alls, stmtPending and stmtFailing, are last.
 var statements = []statement{
 	{sql: stmtCrashLoop, signals: []string{SignalCrashLoop}, requires: []cluster.KindRef{kindPod}, observe: func(rows [][]any) []monitor.Observation {
 		return subjectRows(crashLoopRows(rows, false), SignalCrashLoop, "pods", "pod", "node", "container", "image", "restarts", "lastReason", "lastExitCode")
@@ -103,7 +104,10 @@ var statements = []statement{
 		return subjectRows(rows, SignalPodPending, "pods", "pod", "node", "reason", "message")
 	}},
 	{sql: stmtNodeNotReady, signals: []string{SignalNodeNotReady}, requires: []cluster.KindRef{kindNode}, observe: observeNodes},
-	{sql: stmtWorkloads, signals: []string{SignalReplicasUnavailable, SignalRolloutStalled}, requires: workloadKinds, observe: observeWorkloads},
+	{sql: stmtWorkloads, signals: []string{SignalReplicasUnavailable, SignalRolloutStalled}, requires: workloadKinds, observe: observeWorkloads,
+		bind: func(_ cluster.ClusterCacheHealth, _ time.Time, unknown map[string]monitor.ReadErrorCode) ([]any, monitor.ReadErrorCode, bool) {
+			return judgedPodSignals(unknown), "", true
+		}},
 	catchAllStatement(SignalPending, stmtPending, pendingKinds, pendingFor),
 	catchAllStatement(SignalFailing, stmtFailing, failingKinds, finishedFor),
 }
@@ -204,15 +208,20 @@ func bindCatchAll(h cluster.ClusterCacheHealth, kinds []coveredKind, cutoff time
 		}
 	}
 	coveredJSON, _ := json.Marshal(covered) // pairs of strings always marshal
-	judged := func(signal string) bool {
-		_, ok := unknown[signal]
-		return !ok
-	}
-	return []any{
-		string(coveredJSON), cutoff.UnixMilli(),
-		judged(SignalCrashLoop), judged(SignalImagePull), judged(SignalPodPending),
-		judged(SignalReplicasUnavailable), judged(SignalNodeNotReady),
-	}, "", true
+	args := append([]any{string(coveredJSON), cutoff.UnixMilli()}, judgedPodSignals(unknown)...)
+	return append(args, judged(unknown, SignalReplicasUnavailable), judged(unknown, SignalNodeNotReady)), "", true
+}
+
+// judgedPodSignals is whether crash_loop, image_pull and pod_pending are judged
+// in this reading, as none of unknown is: heldPods' arguments.
+func judgedPodSignals(unknown map[string]monitor.ReadErrorCode) []any {
+	return []any{judged(unknown, SignalCrashLoop), judged(unknown, SignalImagePull), judged(unknown, SignalPodPending)}
+}
+
+// judged is whether signal is judged in this reading, as none of unknown is.
+func judged(unknown map[string]monitor.ReadErrorCode, signal string) bool {
+	_, ok := unknown[signal]
+	return !ok
 }
 
 // outForGood is whether a kind that is not watching, with code, stays out until

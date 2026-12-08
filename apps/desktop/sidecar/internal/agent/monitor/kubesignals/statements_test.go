@@ -1059,6 +1059,62 @@ func TestAShortWorkloadIsFailingWhileTheWorkloadSignalsAreUnknown(t *testing.T) 
 	assert.Equal(t, "Deployment", got[webKey].Detail["kind"])
 }
 
+// The workload signals defer only to the Pod signals this reading judges. A
+// Pod signal whose answer was cut reports nothing, so a Deployment short of a
+// Pod only that signal would hold is replicas_unavailable's, and a Pod stuck
+// being deleted under it is still not the pending signal's.
+func TestAShortWorkloadIsReportedWhileItsPodSignalIsUnknown(t *testing.T) {
+	now := time.Now()
+	for _, tc := range []struct {
+		name, signal, cut string
+		held              map[string]any
+	}{
+		{"crash loop", SignalCrashLoop, "h.last_exit_code", pod("uid-a", "web-a", underWeb(), "Running", crashing("app"))},
+		{"recovering", SignalCrashLoop, "h.last_exit_code", retryingPod(now, "uid-a", "web-a", underWeb())},
+		{"image pull", SignalImagePull, "h.reason", pod("uid-a", "web-a", underWeb(), "Pending", ctr{name: "app", image: "app:9", waiting: "ErrImagePull"})},
+		{"pending", SignalPodPending, "h.scheduled_message", pod("uid-a", "web-a", underWeb(), "Pending")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFake(t, append(webDeployment(3, 2), tc.held,
+				deleting(pod("uid-old", "web-old", underWeb(), "Running", running("app"))))...)
+			firstSeen(t, f, "uid-old", now, now)
+			f.cut = tc.cut
+
+			r := readingAt(t, f, now.Add(pendingFor))
+
+			assert.Equal(t, unknownOf(monitor.CodeTruncated, tc.signal), r.Unknown)
+			reported := map[string]string{}
+			for _, o := range r.Observations {
+				if s, ok := reported[o.Subject.Key]; ok {
+					t.Errorf("%s is reported by %s and %s", o.Subject.Key, s, o.Signal)
+				}
+				reported[o.Subject.Key] = o.Signal
+			}
+			assert.Equal(t, map[string]string{webKey: SignalReplicasUnavailable}, reported)
+		})
+	}
+}
+
+// With a Pod signal's answer cut and the workload signals unknown too, nothing
+// reports the short Deployment, so the pending signal reports the Pod stuck
+// being deleted under it.
+func TestAPodBeingDeletedIsPendingWhileItsWorkloadAndPodSignalsAreUnknown(t *testing.T) {
+	f := newFake(t, append(webDeployment(3, 2), pod("uid-a", "web-a", underWeb(), "Pending"),
+		deleting(pod("uid-old", "web-old", underWeb(), "Running", running("app"))))...)
+	f.cut = "h.scheduled_message"
+	f.health.WatchingKindRefs = slices.DeleteFunc(f.health.WatchingKindRefs, func(k cluster.KindRef) bool { return k == kindDaemonSet })
+	f.health.PausedKindRefs = []cluster.KindRef{kindDaemonSet}
+
+	r := readingAt(t, f, time.Now().Add(pendingFor))
+
+	want := unknownOf(monitor.CodeDisabled, workloadSignals...)
+	want[SignalPodPending] = monitor.CodeTruncated
+	assert.Equal(t, want, r.Unknown)
+	got := observed(r, SignalPending)
+	require.Equal(t, []string{webKey}, slices.Collect(maps.Keys(got)))
+	assert.Equal(t, "web-old", got[webKey].Detail["name"])
+}
+
 // With Jobs forbidden the cache holds no Job, yet a Failed Pod whose controller
 // reference names one is a try of the Job's, and quiet. A standalone Failed Pod
 // in the same reading is still failing, and so is one a Job of another group
