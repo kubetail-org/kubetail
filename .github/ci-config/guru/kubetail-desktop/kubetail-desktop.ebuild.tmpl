@@ -60,6 +60,13 @@ BDEPEND="
 QA_FLAGS_IGNORED="usr/bin/kubetail-sidecar"
 QA_PRESTRIPPED="usr/bin/kubetail-sidecar"
 
+src_prepare() {
+	default
+	# cargo.eclass's own config points crates-io at ECARGO_VENDOR, and Cargo
+	# refuses a second source over the same directory.
+	rm src-tauri/.cargo/config.toml || die
+}
+
 # VENDORED.md's commands.
 src_compile() {
 	go-env_set_compile_environment
