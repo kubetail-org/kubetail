@@ -22,7 +22,6 @@ import (
 	"log/slog"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 )
 
@@ -48,10 +47,6 @@ func (s *Store) write(ctx context.Context, key string, fn func(stmts) error) err
 // scans them and RuleValues gives them: the table's one encoding, which
 // agent/chat reads and writes a chat's rows through.
 const RuleColumns = `id, effect, access_level, principal, target, scope, service, operation, resource`
-
-// FolderGrantColumns are a folder_grants row's columns, in the order
-// FolderGrants scans them.
-const FolderGrantColumns = `id, folder, access`
 
 // ScanRules is the rules rows hold, each row RuleColumns, in their order. A
 // row CheckRule refuses reads as permissions.Unread in its place, logged by
@@ -81,18 +76,6 @@ func ScanRules(rows *sql.Rows) ([]permissions.Rule, error) {
 // RuleValues is r as a row stores it, one value per column of RuleColumns.
 func RuleValues(r permissions.Rule) []any {
 	return []any{r.ID, string(r.Effect), string(r.AccessLevel), r.Principal, r.Target, r.Scope, r.Service, r.Operation, r.Resource}
-}
-
-// FolderGrants is the grants rows hold, each row FolderGrantColumns, in their
-// order. It closes rows. A read that fails partway answers none.
-func FolderGrants(rows *sql.Rows) ([]FolderGrant, error) {
-	return scanAll(rows, func() (FolderGrant, error) {
-		var g FolderGrant
-		if err := rows.Scan(&g.ID, &g.Path, &g.Access); err != nil {
-			return FolderGrant{}, fmt.Errorf("scan folder grant: %w", err)
-		}
-		return g, nil
-	})
 }
 
 // scanAll is every row of rows through scan, and closes rows. A read that
@@ -190,23 +173,6 @@ func execOne(ctx context.Context, st stmts, stmt stmtID, missing error, args ...
 	}
 	if n == 0 {
 		return missing
-	}
-	return nil
-}
-
-// selectFolderGrants is the always folder grants in the order written,
-// unchecked.
-func selectFolderGrants(ctx context.Context, st stmts) ([]FolderGrant, error) {
-	rows, err := st.Query(ctx, stmtSelectFolderGrants)
-	if err != nil {
-		return nil, fmt.Errorf("select folder grants: %w", err)
-	}
-	return FolderGrants(rows)
-}
-
-func upsertFolderGrant(ctx context.Context, st stmts, id, path string, access foldercheck.Access, at int64) error {
-	if _, err := st.Exec(ctx, stmtUpsertFolderGrant, id, path, string(access), at); err != nil {
-		return fmt.Errorf("write folder grant: %w", err)
 	}
 	return nil
 }

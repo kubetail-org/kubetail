@@ -23,7 +23,6 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 )
 
@@ -60,8 +59,6 @@ var (
 	ErrNoKubeContext = errors.New("settings: only a cluster with a kube-context has a mode or rule of its own")
 	// ErrNoRule is a rule id the always rules do not hold.
 	ErrNoRule = errors.New("settings: no rule has this id")
-	// ErrNoGrant is an id no always folder grant has.
-	ErrNoGrant = errors.New("settings: no folder grant has this id")
 )
 
 // RuleRefusal is why a rule cannot be written, in the user's words.
@@ -73,14 +70,6 @@ func (r RuleRefusal) Error() string { return string(r) }
 type ModeRefusal string
 
 func (r ModeRefusal) Error() string { return string(r) }
-
-// FolderGrant is one folder grant as stored: its folder, absolute and
-// resolved, and its access.
-type FolderGrant struct {
-	ID     string
-	Path   string
-	Access foldercheck.Access
-}
 
 // defaultAccount is the account a target's default mode is stored under.
 const defaultAccount = "*"
@@ -310,28 +299,8 @@ func (s *Store) RemoveRule(ctx context.Context, id string) error {
 	return s.write(ctx, appdb.KeyPermissions, func(st stmts) error { return execOne(ctx, st, stmtDeleteRule, ErrNoRule, id) })
 }
 
-// FolderGrants is the always folder grants in the order written, unchecked: a
-// grant is checked where it is read. A read that fails is an error.
-func (s *Store) FolderGrants(ctx context.Context) ([]FolderGrant, error) {
-	return selectFolderGrants(ctx, s.stmts.Stmts())
-}
-
-// GrantFolder writes an always grant of path, which its caller has checked. A
-// folder granted already keeps its grant's id and changes its access.
-func (s *Store) GrantFolder(ctx context.Context, path string, access foldercheck.Access) error {
-	return s.write(ctx, appdb.KeyPermissions, func(st stmts) error {
-		return upsertFolderGrant(ctx, st, appdb.NewID(), path, access, s.now().UnixMilli())
-	})
-}
-
-// RevokeFolder removes the always folder grant id: ErrNoGrant when none has
-// it.
-func (s *Store) RevokeFolder(ctx context.Context, id string) error {
-	return s.write(ctx, appdb.KeyPermissions, func(st stmts) error { return execOne(ctx, st, stmtDeleteFolderGrant, ErrNoGrant, id) })
-}
-
-// ListenForPermissionChanges notifies after each write of the modes, the always rules or
-// the always folder grants commits. Listen before the first read.
+// ListenForPermissionChanges notifies after each write of the modes or the always rules
+// commits. Listen before the first read.
 func (s *Store) ListenForPermissionChanges() ChangeNotifications {
 	return s.db.ListenForChanges(appdb.KeyPermissions)
 }

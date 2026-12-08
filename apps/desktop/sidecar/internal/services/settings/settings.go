@@ -31,7 +31,7 @@ import (
 // one key coalesce, and none carries a value: the reader re-reads the setting.
 type ChangeNotifications = *conflate.Receiver[string, struct{}]
 
-// Store keeps the approval modes, the always rules, the always folder grants,
+// Store keeps the approval modes, the always rules,
 // the sandbox settings, the PATH setting, the login shell's last PATH and the
 // registered executables in app.db. It notifies each write of the
 // permissions, the executables and the PATH.

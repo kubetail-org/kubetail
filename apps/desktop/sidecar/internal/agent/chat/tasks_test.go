@@ -35,7 +35,6 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/rootdir"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 )
 
@@ -995,7 +994,7 @@ func TestTheStartSweepMarksRunningTasksLost(t *testing.T) {
 	}
 	require.NoError(t, db.Close())
 
-	s, err := newService(openTestDB(t, dir), chatsDirIn(dir), monitorDirIn(dir), fakeLLM(), noClusterCards, nil, testReaders, noLists, sandbox.State{}, testSettings(t), nil)
+	s, err := newServiceOn(t, openTestDB(t, dir), chatsDirIn(dir), monitorDirIn(dir), fakeLLM(), noClusterCards, nil, testReaders, noLists)
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

@@ -25,9 +25,9 @@ permission but never grant one, and the code names it.
   `monitoring.go` the triage model's, for `agent/monitor`, which writes it with the cancel it owes
   in one transaction.
 
-**The modes, the always rules and folder grants are `app.db` rows**: `permission_modes` by target
-and account, `permission_rules` and `folder_grants` with `chat_id` NULL (a chat's are
-`agent/chat`'s). Each write is one transaction, then notifies `appdb.KeyPermissions`. → [ADR:
+**The modes and the always rules are `app.db` rows**: `permission_modes` by target and account,
+`permission_rules` with `chat_id` NULL (a chat's are `agent/chat`'s). Each write is one
+transaction, then notifies `appdb.KeyPermissions`. → [ADR:
 permissions](../../../../docs/adr/2026-11-25-permissions-are-access-levels-a-boundary-modes-and-rules-over-one-action.md),
 [security record](../../../../docs/security/2026-11-25-target-neutral-permissions.md).
 
@@ -37,9 +37,8 @@ permissions](../../../../docs/adr/2026-11-25-permissions-are-access-levels-a-bou
   `canonicalScope` lowers a cloud account or scope, as classifiers do.
 - `CheckRule`, run on every write and read, refuses with a `RuleRefusal` what no rule may hold; a
   stored row it refuses reads as `permissions.Unread()` under its id. `AddRule` and `UpdateRule`
-  check a cluster as `SetMode` does and answer a rule already held. `RuleColumns`, `ScanRules`,
-  `RuleValues` and `FolderGrant*` are the encoding `agent/chat` shares.
-- `GrantFolder` upserts on the folder, keeping its id; its caller checks the folder.
+  check a cluster as `SetMode` does and answer a rule already held. `RuleColumns`, `ScanRules`
+  and `RuleValues` are the encoding `agent/chat` shares.
 
 **The `PATH` is one string, the `sandbox.path` setting** (`path.go`), written as in a shell's
 startup file, `$PATH` by default. `parsePath` splits it before expanding: each element is exactly
@@ -71,8 +70,9 @@ link or another spelling is left out naming the folder to type. A folder already
 searched again, compared as files. `Addable` marks a shell folder left out only for being closed
 or shared, that no typed folder covers, whose target could be typed.
 
-**A folder grant is checked by `foldercheck`** (`CheckFolder`, `CheckStoredFolder`) against the
-zones' snapshot and the `PATH`'s NoWrite folders.
+**A folder grant is checked by `foldercheck`** (`CheckFolder`, `CheckStoredFolder`, which
+`services/foldergrants` takes as its `Checker`) against the zones' snapshot and the `PATH`'s
+NoWrite folders.
 
 - **The service holds the zones as a snapshot** taken by each `SetShellPath`, or on first use;
   checks re-resolve its paths but never re-run the zones function. A check reads the snapshot once

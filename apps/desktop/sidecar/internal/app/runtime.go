@@ -41,7 +41,6 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/rundir"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster/clustercard"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/connectors/aws"
@@ -51,6 +50,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/connectors/kubetailcloud"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/connectors/openrouter"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/envvars"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/foldergrants"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/kubeconfig"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/logs"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/logs/logstore"
@@ -103,6 +103,9 @@ type Runtime struct {
 	// CloudTargets are the cloud platforms this build has, in Settings' order.
 	CloudTargets []permissions.Target
 	Settings     *settings.Service
+	// FolderGrants is the folders the sandbox opens to a run, checked against
+	// the zones Settings holds.
+	FolderGrants *foldergrants.Service
 	Memory       memory.Service
 	Tools        tools.Box
 	Chat         chat.Service
@@ -341,6 +344,12 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 	rt.CloudTargets = cloudTargets(platforms)
 	rt.Settings = newSettingsService(settingsStore, boxer, shell, rt.SandboxState, p.Bash, p.Runs.TmpDir, login.fault)
 
+	rt.FolderGrants, err = foldergrants.New(db, rt.Settings, rt.SandboxState.Available)
+	if err != nil { // coverage:ignore the statements prepare on the schema app.db was just migrated to
+		return fail(err)
+	}
+	rt.add("folder grants", lifecycle.CloseFunc(rt.FolderGrants.Close))
+
 	rt.Memory, err = memory.New(db)
 	if err != nil {
 		return fail(err)
@@ -364,7 +373,7 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 	}
 	rt.add("tool settings", lifecycle.CloseFunc(rt.ToolSettings.Close))
 
-	rt.Chat, err = chat.New(db, p.ChatsDir, p.MonitorDir, rt.LLM, clustercard.New(rt.Cluster), rt.Memory, rt.Tools, rt.Catalog, rt.SandboxState, rt.Settings, rt.CloudTargets)
+	rt.Chat, err = chat.New(db, p.ChatsDir, p.MonitorDir, rt.LLM, clustercard.New(rt.Cluster), rt.Memory, rt.Tools, rt.Catalog, rt.SandboxState, rt.Settings, rt.FolderGrants, rt.CloudTargets)
 	if err != nil {
 		return fail(err)
 	}
@@ -390,7 +399,7 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 	// with the edge, so it closes before the service it reads.
 	if shell != nil {
 		// A probe or a console command has no chat, so its run reads the folders granted always alone.
-		shell.SetAlwaysFolders(func(ctx context.Context) ([]session.Folder, error) { return rt.Chat.FoldersFor(ctx, "") })
+		shell.SetAlwaysFolders(rt.FolderGrants)
 		// Ends a running probe at Close.
 		rt.add("executable probe", lifecycle.CloseFunc(shell.Close))
 	}
@@ -455,6 +464,7 @@ func (rt *Runtime) resolver() *graph.Resolver {
 		ProviderCredentials: rt.ProviderCredentials,
 		OpenURL:             browser.Open,
 		Settings:            rt.Settings,
+		FolderGrants:        rt.FolderGrants,
 		EnvVars:             rt.EnvVars,
 		ToolSettings:        rt.ToolSettings,
 		Executables:         prober,

@@ -95,9 +95,6 @@ const (
 	stmtSelectChatRules
 	stmtInsertChatRule
 	stmtDeleteChatRule
-	stmtSelectChatFolderGrants
-	stmtUpsertChatFolderGrant
-	stmtDeleteChatFolderGrant
 	numStmts int = iota
 )
 
@@ -382,12 +379,6 @@ var statements = []sqlstmt.Statement{
 	stmtInsertChatRule: sqlstmt.OnWriter(`INSERT INTO permission_rules (` + settings.RuleColumns + `, chat_id, created_at, updated_at)
 	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
 	stmtDeleteChatRule: sqlstmt.OnWriter(`DELETE FROM permission_rules WHERE chat_id = ? AND id = ?`),
-	// OnBoth, since a grant's write reads the chat in its transaction.
-	stmtSelectChatFolderGrants: sqlstmt.OnBoth(`SELECT ` + settings.FolderGrantColumns + ` FROM folder_grants WHERE chat_id = ? ORDER BY created_at, id`),
-	// A folder granted again keeps its row's id and created_at, and changes its access.
-	stmtUpsertChatFolderGrant: sqlstmt.OnWriter(`INSERT INTO folder_grants (id, chat_id, folder, access, created_at) VALUES (?, ?, ?, ?, ?)
-	ON CONFLICT (ifnull(chat_id, ''), folder) DO UPDATE SET access = excluded.access`),
-	stmtDeleteChatFolderGrant: sqlstmt.OnWriter(`DELETE FROM folder_grants WHERE chat_id = ? AND id = ?`),
 }
 
 // stmts issues the set's statements, on the pools or inside a transaction.

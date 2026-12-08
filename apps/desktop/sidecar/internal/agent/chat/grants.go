@@ -22,7 +22,6 @@ import (
 	"slices"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
@@ -73,17 +72,7 @@ func readRules(ctx context.Context, st stmts, chatID ChatID) ([]permissions.Rule
 	return settings.ScanRules(rows)
 }
 
-// readFolderGrants is chatID's folder grants in the order written, unchecked.
-func readFolderGrants(ctx context.Context, st stmts, chatID ChatID) ([]settings.FolderGrant, error) {
-	rows, err := st.Query(ctx, stmtSelectChatFolderGrants, string(chatID))
-	if err != nil {
-		return nil, err
-	}
-	return settings.FolderGrants(rows)
-}
-
-// ErrGrantGone is a rule or folder grant id the chat, or for an always
-// grant the settings, do not hold.
+// ErrGrantGone is a rule id the chat does not hold.
 var ErrGrantGone = errors.New("chat: no grant has this id")
 
 // ChatRules is chatID's rules, each as Settings spells a rule; none for a chat
@@ -177,163 +166,9 @@ func deleteChatRow(ctx context.Context, st stmts, stmt stmtID, chatID ChatID, id
 	return nil
 }
 
-// ListenForGrantChanges notifies of each change to chatID's rules and folder grants.
+// ListenForGrantChanges notifies of each change to chatID's rules.
 func (s *service) ListenForGrantChanges(chatID ChatID) GrantChangeNotifications {
 	return s.db.ListenForChanges(grantsKey(chatID))
-}
-
-// FoldersFor is foldersFor, for a run with no turn of its own.
-func (s *service) FoldersFor(ctx context.Context, chatID ChatID) ([]session.Folder, error) {
-	return s.foldersFor(ctx, chatID)
-}
-
-// foldersFor is the one builder of a session's folders: chatID's folder
-// grants, then the always ones, less every folder that fails its check now.
-// Each is read and checked live, so a grant written or revoked meanwhile
-// applies to the next read. A read that fails is an error, never an empty
-// list. None where no sandbox confines a run: there a grant would open a
-// folder to the file tools with nothing keeping the denied-always list out.
-func (s *service) foldersFor(ctx context.Context, chatID ChatID) ([]session.Folder, error) {
-	grants, err := s.folderGrantsIn(ctx, s.store.Stmts(), chatID)
-	if err != nil {
-		return nil, err
-	}
-	return s.checkedFolders(ctx, chatID, grants)
-}
-
-// checkedFolders is grants less every folder that fails its check now. A
-// check whose read fails is an error.
-func (s *service) checkedFolders(ctx context.Context, chatID ChatID, grants []settings.FolderGrant) ([]session.Folder, error) {
-	checked, err := s.checkedFolderGrants(ctx, grants)
-	if err != nil {
-		return nil, err
-	}
-	var folders []session.Folder
-	for _, g := range checked {
-		if g.Refusal != "" {
-			slog.Info("folder grant left out", "chat", chatID, "folder", g.Path, "reason", g.Refusal)
-			continue
-		}
-		folders = append(folders, session.Folder{Path: g.Path, Access: g.Access})
-	}
-	return folders, nil
-}
-
-// folderGrantsIn is the folder grants a run of chatID reads, unchecked: the
-// chat's, read through st, then the always ones. None without a sandbox.
-func (s *service) folderGrantsIn(ctx context.Context, st stmts, chatID ChatID) ([]settings.FolderGrant, error) {
-	if !s.sandboxState.Available {
-		return nil, nil
-	}
-	var grants []settings.FolderGrant
-	if chatID != "" {
-		var err error
-		if grants, err = readFolderGrants(ctx, st, chatID); err != nil {
-			return nil, err
-		}
-	}
-	always, err := s.settings.FolderGrants(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return append(grants, always...), nil
-}
-
-// FolderGrant is one folder grant as Settings and the composer draw it:
-// Refusal is why it fails its check now, so no run takes it; "" when it
-// passes.
-type FolderGrant struct {
-	ID      string
-	Path    string
-	Access  foldercheck.Access
-	Refusal string
-}
-
-// FolderGrants is the always grants and, with a chat, the chat's own, each
-// checked. None on a machine with no sandbox. A read that fails is an error.
-func (s *service) FolderGrants(ctx context.Context, chatID ChatID) (always, chat []FolderGrant, err error) {
-	if !s.sandboxState.Available {
-		return nil, nil, nil
-	}
-	stored, err := s.settings.FolderGrants(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	if always, err = s.checkedFolderGrants(ctx, stored); err != nil {
-		return nil, nil, err
-	}
-	if chatID != "" {
-		if stored, err = readFolderGrants(ctx, s.store.Stmts(), chatID); err != nil {
-			return nil, nil, err
-		}
-		if chat, err = s.checkedFolderGrants(ctx, stored); err != nil {
-			return nil, nil, err
-		}
-	}
-	return always, chat, nil
-}
-
-// checkedFolderGrants is grants, each checked: a refusal stays on its grant,
-// and a check whose read fails is an error, so a failed read never looks like
-// a list of refused grants.
-func (s *service) checkedFolderGrants(ctx context.Context, grants []settings.FolderGrant) ([]FolderGrant, error) {
-	out := make([]FolderGrant, 0, len(grants))
-	for _, g := range grants {
-		fg := FolderGrant{ID: g.ID, Path: g.Path, Access: g.Access}
-		err := s.settings.CheckStoredFolder(ctx, g.Path, g.Access)
-		if _, refused := errors.AsType[foldercheck.Refusal](err); refused {
-			fg.Refusal = err.Error()
-		} else if err != nil {
-			return nil, err
-		}
-		out = append(out, fg)
-	}
-	return out, nil
-}
-
-// GrantFolder writes a folder grant, once it passes its check: in chatID's
-// grants, or with no chat as an always grant. A grant of a folder already
-// granted in the same place keeps that grant's id and changes its access, an
-// upsert on the folder, so two grants of one folder at once leave one.
-func (s *service) GrantFolder(ctx context.Context, chatID ChatID, path string, access foldercheck.Access) error {
-	if err := s.settings.CheckFolder(ctx, path, access); err != nil {
-		return err
-	}
-	if chatID == "" {
-		return s.settings.GrantFolder(ctx, path, access)
-	}
-	err := s.store.InTx(ctx, func(st stmts) error {
-		if err := requireChat(ctx, st, chatID); err != nil {
-			return err
-		}
-		_, err := st.Exec(ctx, stmtUpsertChatFolderGrant, appdb.NewID(), string(chatID), path, string(access), millis(normalizeTime(s.now())))
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	s.notify(grantsKey(chatID))
-	return nil
-}
-
-// RevokeFolder removes folder grant id: chatID's, or with no chat an always
-// one. ErrGrantGone for an id that is not one, ErrChatGone for a chat that is
-// gone.
-func (s *service) RevokeFolder(ctx context.Context, chatID ChatID, id string) error {
-	if chatID == "" {
-		err := s.settings.RevokeFolder(ctx, id)
-		if errors.Is(err, settings.ErrNoGrant) {
-			return ErrGrantGone
-		}
-		return err
-	}
-	if err := s.store.InTx(ctx, func(st stmts) error {
-		return deleteChatRow(ctx, st, stmtDeleteChatFolderGrant, chatID, id)
-	}); err != nil {
-		return err
-	}
-	s.notify(grantsKey(chatID))
-	return nil
 }
 
 // sessionFor is a chat's session: its policy read live on every decision, so
@@ -343,7 +178,7 @@ func (s *service) RevokeFolder(ctx context.Context, chatID ChatID, id string) er
 // read at each command the same way, else the turn's toggle. Its folders are
 // read live too, and none applies outside the sandbox.
 func (s *service) sessionFor(chatID ChatID, outside, networkThisTurn bool) session.Session {
-	folders := func(ctx context.Context) ([]session.Folder, error) { return s.foldersFor(ctx, chatID) }
+	folders := func(ctx context.Context) ([]session.Folder, error) { return s.grants.ForRun(ctx, chatID) }
 	if outside {
 		folders = func(context.Context) ([]session.Folder, error) { return nil, nil }
 	}

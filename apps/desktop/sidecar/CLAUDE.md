@@ -180,6 +180,16 @@ every value), never one held. The mutation takes names alone and reads each valu
 [security record](../docs/security/2026-11-20-the-users-variables.md),
 [import record](../docs/security/2026-12-01-variables-imported-from-the-login-shell.md).
 
+**Folder grants (`services/foldergrants`): the one owner of `folder_grants`**, a chat's grants and
+the always ones (`chat_id` NULL); each method takes a `ChatID`, `""` for the always ones. A grant
+is checked by `settings.Service` (the `Checker`) before it is written and whenever it is read.
+`ForRun` is the one builder of a run's folders: the chat's, then the always ones, none without a
+sandbox; a failed read is an error, never none. A chat that is gone or an id its place lacks is
+`ErrNotFound`. A write notifies `appdb.FolderGrantsKey`; a caller reading inside its own
+transaction uses `StoredIn`. →
+[ADR](../docs/adr/2026-12-08-give-the-folder-grants-table-one-owning-service.md),
+[security record](../docs/security/2026-12-08-one-owner-of-the-folder-grants.md).
+
 **Tool settings (`services/toolsettings`): a `tools.<name>.enabled` row of `settings` per tool,
 overriding on.** Only every cluster's scope is written; turning a tool back on keeps its row; a
 value Kubetail cannot use is off. A row for a tool the box lacks, or turning off an `AlwaysOn` tool

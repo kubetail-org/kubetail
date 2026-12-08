@@ -303,9 +303,9 @@ func TestAProbeReadsTheAlwaysFoldersAlone(t *testing.T) {
 	tl, fake, bin := probingTool(t)
 	writeExecutable(t, bin, "kubectl", "true")
 	granted := testutil.GrantableDir(t)
-	tl.SetAlwaysFolders(func(context.Context) ([]session.Folder, error) {
+	tl.alwaysFolders = func(context.Context) ([]session.Folder, error) {
 		return []session.Folder{{Path: granted}}, nil
-	})
+	}
 
 	tl.ProbeExecutables(t.Context(), nil)
 
@@ -544,7 +544,6 @@ func realProbingTool(t *testing.T) (*Tool, *recording, string) {
 	tl.home = testutil.GrantableDir(t)
 	bin := testutil.GrantableDir(t)
 	onPath(tl, bin)
-	tl.SetAlwaysFolders(nil)
 	return tl, rec, bin
 }
 

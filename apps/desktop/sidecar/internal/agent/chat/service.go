@@ -36,10 +36,10 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/sqlstmt"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/version"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/foldergrants"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 )
@@ -221,29 +221,14 @@ type Service interface {
 	// started. false when no task of that call is running.
 	StopBackgroundTask(ctx context.Context, id ToolCallID) (bool, error)
 
-	// FoldersFor is the folders a run of chatID reads, the chat's grants then
-	// the always ones, each checked; with no chat, the always ones alone. None
-	// on a machine where no sandbox confines a run. A read that fails is an
-	// error.
-	FoldersFor(ctx context.Context, chatID ChatID) ([]session.Folder, error)
-	// FolderGrants is the always grants and, with a chat, the chat's, each with
-	// why it fails its check now. Empty on a machine with no sandbox.
-	FolderGrants(ctx context.Context, chatID ChatID) (always, chat []FolderGrant, err error)
-	// GrantFolder grants path with access, for the chat or with no chat
-	// always, once it passes its check, a foldercheck.Refusal otherwise. A grant of a folder already
-	// granted in the same place changes that grant's mode and keeps its id.
-	GrantFolder(ctx context.Context, chatID ChatID, path string, access foldercheck.Access) error
-	// RevokeFolder removes the folder grant id: the chat's, or with no chat an
-	// always one. ErrGrantGone for an id that is not one.
-	RevokeFolder(ctx context.Context, chatID ChatID, id string) error
 	// ChatRules is the chat's own rules; none for a chat with none.
 	ChatRules(ctx context.Context, chatID ChatID) ([]permissions.Rule, error)
 	// RemoveChatRule removes one of the chat's rules by id and answers the
 	// rules left: ErrChatGone or ErrGrantGone for a chat or an id
 	// gone.
 	RemoveChatRule(ctx context.Context, chatID ChatID, id string) ([]permissions.Rule, error)
-	// ListenForGrantChanges notifies of each change to the chat's rules and folder
-	// grants. Listen before the first read.
+	// ListenForGrantChanges notifies of each change to the chat's rules.
+	// Listen before the first read.
 	ListenForGrantChanges(chatID ChatID) GrantChangeNotifications
 
 	// RunMonitor takes one monitor run on the cluster, reading the server
@@ -263,9 +248,10 @@ type service struct {
 	lists        ToolLists
 	// sandboxState is whether sandboxed Bash is offered, which the switch needs.
 	sandboxState sandbox.State
-	// settings holds the modes, the always rules and the folders granted always
-	// each session decides by, and the zones a folder is checked against.
+	// settings holds the modes and the always rules each session decides by.
 	settings *settings.Service
+	// grants holds the folders a session's runs read.
+	grants *foldergrants.Service
 	// cloudTargets is the cloud targets this build has a proxy for, which the
 	// Sandbox section names when their switch is on.
 	cloudTargets []permissions.Target
@@ -348,15 +334,16 @@ type service struct {
 // name, the card source, the memories each chat's cluster sees, the box: the
 // tools every turn is offered from, which read every stored call, the lists
 // that pick a turn's tools from it, whether the machine offers sandboxed Bash,
-// the user's settings a session's modes, rules and folders come from, and the
-// cloud targets the build has. Nothing runs until Start.
-func New(db *appdb.DB, chatsDir, monitorDir string, llmSvc *llm.Service, clusterCards ClusterCards, memories Memories, box tools.Box, lists ToolLists, sandboxState sandbox.State, settingsSvc *settings.Service, cloudTargets []permissions.Target) (Service, error) {
-	return newService(db, chatsDir, monitorDir, llmSvc, clusterCards, memories, box, lists, sandboxState, settingsSvc, cloudTargets)
+// the user's settings a session's modes and rules come from, the folder grants
+// its runs read, and the cloud targets the build has. Nothing runs until
+// Start.
+func New(db *appdb.DB, chatsDir, monitorDir string, llmSvc *llm.Service, clusterCards ClusterCards, memories Memories, box tools.Box, lists ToolLists, sandboxState sandbox.State, settingsSvc *settings.Service, grants *foldergrants.Service, cloudTargets []permissions.Target) (Service, error) {
+	return newService(db, chatsDir, monitorDir, llmSvc, clusterCards, memories, box, lists, sandboxState, settingsSvc, grants, cloudTargets)
 }
 
 // newService is New returning the concrete type, for tests. A nil memories sends
 // no memory section.
-func newService(db *appdb.DB, chatsDir, monitorDir string, llmSvc *llm.Service, clusterCards ClusterCards, memories Memories, box tools.Box, lists ToolLists, sandboxState sandbox.State, settingsSvc *settings.Service, cloudTargets []permissions.Target) (*service, error) {
+func newService(db *appdb.DB, chatsDir, monitorDir string, llmSvc *llm.Service, clusterCards ClusterCards, memories Memories, box tools.Box, lists ToolLists, sandboxState sandbox.State, settingsSvc *settings.Service, grants *foldergrants.Service, cloudTargets []permissions.Target) (*service, error) {
 	chatsRoot, err := rootdir.MakeRoot(chatsDir)
 	if err != nil {
 		return nil, fmt.Errorf("open the chats' directory: %w", err)
@@ -384,6 +371,7 @@ func newService(db *appdb.DB, chatsDir, monitorDir string, llmSvc *llm.Service, 
 		lists:              lists,
 		sandboxState:       sandboxState,
 		settings:           settingsSvc,
+		grants:             grants,
 		cloudTargets:       cloudTargets,
 		turns:              map[ChatID]*turn{},
 		deleting:           map[ChatID]int{},
@@ -586,7 +574,7 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		if chatID != nil {
 			existing = *chatID
 		}
-		if folders, err = s.foldersFor(ctx, existing); err != nil {
+		if folders, err = s.grants.ForRun(ctx, existing); err != nil {
 			return ChatMessage{}, err
 		}
 		cloudOn = s.cloudTargetsOn(ctx)

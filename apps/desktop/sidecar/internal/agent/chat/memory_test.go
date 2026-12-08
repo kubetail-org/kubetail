@@ -26,7 +26,6 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/memory"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 )
@@ -57,7 +56,7 @@ func startServiceWithMemories(t *testing.T, cards ClusterCards, memories *stubMe
 	if len(offered) > 0 {
 		box, lists = testBox(offered...)
 	}
-	s, err := newService(openTestDB(t, dir), chatsDirIn(dir), monitorDirIn(dir), fakeLLM(), cards, memories, box, lists, sandbox.State{}, testSettings(t), nil)
+	s, err := newServiceOn(t, openTestDB(t, dir), chatsDirIn(dir), monitorDirIn(dir), fakeLLM(), cards, memories, box, lists)
 	require.NoError(t, err)
 	startPrepared(t, s)
 	return s
@@ -128,7 +127,7 @@ func TestANewChatsPromptCarriesTheSavedInstructions(t *testing.T) {
 	require.NoError(t, memories.SetCustomInstructions(ctx, new(apimeta.ClusterID("1")), "This is production."))
 	require.NoError(t, memories.SetCustomInstructions(ctx, new(apimeta.ClusterID("2")), "This is staging."))
 
-	s, err := newService(db, chatsDirIn(dir), monitorDirIn(dir), fakeLLM(), &stubClusterCards{card: "## Cluster\n\n```json\n{}\n```"}, memories, testReaders, noLists, sandbox.State{}, testSettings(t), nil)
+	s, err := newServiceOn(t, db, chatsDirIn(dir), monitorDirIn(dir), fakeLLM(), &stubClusterCards{card: "## Cluster\n\n```json\n{}\n```"}, memories, testReaders, noLists)
 	require.NoError(t, err)
 	startPrepared(t, s)
 	sendAndSettle(t, s, nil, "1", "1", "one")

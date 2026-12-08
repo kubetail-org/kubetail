@@ -250,7 +250,8 @@ written, so the notice carries them.
 `startNoticeTurn`, kicked when the slot is free and `startsTurn` passes: an exit, or an agent's or a
 watch's end (not a stop) under a user's send, so no chain runs past the first turn the user did not
 send. A watch's notice is its sample, read off `result_json`; its kind is its call's, through the
-box. It makes every check a send makes. Nothing kicks at startup. → [background
+box. It makes every check a send makes, and reads the folder grants again inside its transaction
+(`foldergrants.StoredIn`), starting over on a change (`errFoldersMoved`). Nothing kicks at startup. → [background
 commands](../../../docs/security/2026-09-23-background-commands.md), [the model watches
 logs](../../../docs/security/2026-10-18-the-model-watches-logs.md).
 
@@ -277,18 +278,16 @@ and an action whose `Grantable` is false, take `Once` and `Deny` alone; a granta
 duration. A `Chat` or `Always` rule is written **before the decision is delivered**, outside
 `turnsMu`; a failed write puts the waiter back. An `Always` rule goes to `settings.AddRule`.
 
-- A chat's rules and folder grants are read on every decision (`settings.ScanRules`); `agent/chat`
-  writes no row whose `chat_id` is NULL. Each write or revoke notifies `grants/<chatID>` after its
-  commit (`ListenForGrantChanges`); `sandboxFoldersStateWatch` re-reads on it.
+- A chat's rules are read on every decision (`settings.ScanRules`); `agent/chat` writes no row
+  whose `chat_id` is NULL. Each write or removal notifies `grants/<chatID>` after its commit.
 - **A session's policy is read live** (`sessionFor`): the account's mode (a failed read is
   read-only), then the chat's and the always rules (a failed read is `permissions.Unread`). The
   boundary limits the monitor.
-- **`foldersFor` is the one builder of a session's folders**, the chat's then the always ones,
-  re-checking each; a failed read is an error, which fails the run, the file tool or the send.
-  `FoldersFor(ctx, "")` is the always folders alone, for a run with no chat.
+- **A session's folders are `foldergrants`' `ForRun`**, read live; a failed read is an error,
+  which fails the run, the file tool or the send. `agent/chat` names no `folder_grants` row.
 
 → [ADR: a prompt names the action and offers a duration](../../../docs/adr/2026-10-04-a-prompt-names-the-action-and-offers-a-duration.md),
-[ADR: a folder grant is its own row](../../../docs/adr/2026-11-24-a-folder-grant-is-its-own-row-and-a-mode-and-a-rule-belong-to-a-cluster.md),
+[ADR: one owner of the folder grants](../../../docs/adr/2026-12-08-give-the-folder-grants-table-one-owning-service.md),
 [path grants](../../../docs/security/2026-10-04-path-grants.md),
 [the settings move into app.db](../../../docs/security/2026-11-25-settings-in-app-db.md).
 

@@ -277,3 +277,4 @@ What differs here:
 | 2026-12-07 | [Open a monitor incident for an object that stays pending too long](2026-12-07-open-a-monitor-incident-for-an-object-that-stays-pending-too-long.md) | sidecar | Accepted |
 | 2026-12-08 | [Keep a crash-loop incident open while its Pod reads as recovering](2026-12-08-keep-a-crash-loop-incident-open-while-its-pod-reads-as-recovering.md) | sidecar | Accepted |
 | 2026-12-08 | [Judge a crash loop's retry in the monitor, from the last run's times the cache stores](2026-12-08-judge-a-crash-loops-retry-in-the-monitor-from-the-last-runs-times.md) | sidecar | Accepted |
+| 2026-12-08 | [Give the folder_grants table one owning service](2026-12-08-give-the-folder-grants-table-one-owning-service.md) | sidecar | Accepted |

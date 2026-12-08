@@ -30,7 +30,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/foldergrants"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 )
 
@@ -53,15 +53,6 @@ func (s *service) sandboxDisabled(ctx context.Context, chatID ChatID) (bool, err
 		return false, ErrChatGone
 	}
 	return c.SandboxDisabled, nil
-}
-
-// turnFolderGrants is the folder grants a turn of chatID reads through st:
-// none outside the sandbox, where a turn takes none.
-func (s *service) turnFolderGrants(ctx context.Context, st stmts, chatID ChatID, outside bool) ([]settings.FolderGrant, error) {
-	if outside {
-		return nil, nil
-	}
-	return s.folderGrantsIn(ctx, st, chatID)
 }
 
 // noticeLineMax is how many characters of a line a notice keeps.
@@ -245,20 +236,23 @@ func (s *service) startNoticeTurn(chatID ChatID) error {
 }
 
 // tryNoticeTurn is one attempt at startNoticeTurn. The folders are checked
-// outside the transaction, since checking each reads the disk, and their rules
-// read again inside it, so the context names every grant made before the
-// notices it carries.
+// outside the transaction, since checking each reads the disk, and their rows
+// read again inside it (foldergrants' StoredIn), so the context names every grant
+// made before the notices it carries.
 func (s *service) tryNoticeTurn(ctx context.Context, chatID ChatID) error {
 	at := normalizeTime(s.now())
 	outside, err := s.sandboxDisabled(ctx, chatID)
 	if err != nil {
 		return err
 	}
-	grants, err := s.turnFolderGrants(ctx, s.store.Stmts(), chatID, outside)
-	if err != nil {
-		return err
+	// Outside the sandbox a turn takes no folder.
+	var grants []foldergrants.Grant
+	if !outside {
+		if grants, err = s.grants.Stored(ctx, chatID); err != nil {
+			return err
+		}
 	}
-	folders, err := s.checkedFolders(ctx, chatID, grants)
+	folders, err := s.grants.Folders(ctx, chatID, grants)
 	if err != nil {
 		return err
 	}
@@ -291,9 +285,11 @@ func (s *service) tryNoticeTurn(ctx context.Context, chatID ChatID) error {
 		if c.SandboxDisabled != outside {
 			return errFoldersMoved
 		}
-		again, err := s.turnFolderGrants(ctx, st, chatID, outside)
-		if err != nil { // coverage:ignore the same read answered just before the transaction; only a race fails it here
-			return err
+		var again []foldergrants.Grant
+		if !outside {
+			if again, err = s.grants.StoredIn(ctx, st.Tx(), chatID); err != nil { // coverage:ignore the same read answered just before the transaction; only a race fails it here
+				return err
+			}
 		}
 		if !slices.Equal(again, grants) {
 			return errFoldersMoved

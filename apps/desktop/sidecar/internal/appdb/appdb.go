@@ -137,8 +137,8 @@ const (
 	// KeyMemories: a memories row was inserted, rewritten or removed by a write of
 	// the memory service. A cascade from a clusters delete notifies KeyClusters alone.
 	KeyMemories = "memories"
-	// KeyPermissions: a permission_modes row, or a permission_rules or
-	// folder_grants row whose chat_id is NULL, was written by the settings store.
+	// KeyPermissions: a permission_modes row, or a permission_rules row whose
+	// chat_id is NULL, was written by the settings store.
 	KeyPermissions = "permissions"
 	// KeyExecutables: an executables row was registered or removed by the
 	// settings store.
@@ -168,9 +168,14 @@ const (
 // MessagesKey: the chat's message rows changed. Re-read and diff.
 func MessagesKey(chatID string) string { return "messages/" + chatID }
 
-// GrantsKey: the chat's permission_rules or folder_grants rows changed: a grant
-// written or revoked. A cascade from a chat's delete notifies nothing here.
+// GrantsKey: the chat's permission_rules rows changed: a rule written or
+// removed. A cascade from a chat's delete notifies nothing here.
 func GrantsKey(chatID string) string { return "grants/" + chatID }
+
+// FolderGrantsKey: a folder_grants row of the chat, or with "" an always one,
+// was written or revoked by the folder grants service. A cascade from a chat's
+// delete notifies nothing here.
+func FolderGrantsKey(chatID string) string { return "folder-grants/" + chatID }
 
 // Notify wakes every subscriber of key. Call it after a commit, never inside the
 // transaction, or a subscriber re-reads the old rows. It never blocks.
