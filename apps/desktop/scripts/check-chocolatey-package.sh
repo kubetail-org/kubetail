@@ -68,7 +68,9 @@ until tasklist //FI "IMAGENAME eq kubetail-sidecar.exe" //NH | grep -qi kubetail
   sleep 0.5
 done
 echo "the app started its sidecar"
-taskkill //F //T //IM "$(basename "${apps[0]}")"
+# taskkill fails when one process in the tree cannot be ended, such as one
+# already exiting; the wait below still waits for the app.
+taskkill //F //T //IM "$(basename "${apps[0]}")" || true
 taskkill //F //IM kubetail-sidecar.exe || true
 wait "$app" || true
 
