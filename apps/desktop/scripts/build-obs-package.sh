@@ -39,14 +39,20 @@ bash "$(dirname "$0")/render-obs-package.sh" "$version" "$archive" "$work/rpmbui
 # devel:languages:rust on its path, and so does this.
 docker run --name "$builder" -v "$work/rpmbuild/SPECS:/specs:ro" "$image" bash -euo pipefail -c '
   . /etc/os-release
+  resolution=()
   if [ "$ID" = opensuse-leap ]; then
     zypper --non-interactive addrepo \
       "https://download.opensuse.org/repositories/devel:/languages:/rust/$VERSION_ID/" devel-languages-rust
     zypper --non-interactive --gpg-auto-import-keys refresh devel-languages-rust
+    # The Leap image can ship a library newer than the -devel package its
+    # repositories offer (libsqlite3-0 against sqlite3-devel), which zypper
+    # refuses without this. It lets zypper downgrade the library to match;
+    # OBS builds in a clean root from the repositories and never meets it.
+    resolution=(--force-resolution)
   fi
   zypper --non-interactive install rpm-build
   mapfile -t requires < <(rpmspec -q --buildrequires /specs/kubetail-desktop.spec)
-  zypper --non-interactive install "${requires[@]}"'
+  zypper --non-interactive install "${resolution[@]}" "${requires[@]}"'
 docker commit "$builder" "$builder" >/dev/null
 
 docker run --rm --network none --user "$(id -u):$(id -g)" \
