@@ -47,6 +47,17 @@ other kind keeps its own): identity copied at spawn, each live field handed on o
 widened. A new field is classed by that rule and gets its line in
 `TestNarrowKeepsTheParentsIdentity`.
 
+## Folder grants (`foldercheck`)
+
+**Every rule a folder grant is judged by, and how grants overlap**; stateless, it imports `sandbox`
+and `realpath` alone. `Check` (a new grant) and `CheckStored` (a stored one: `moved` where `Check`
+says `link` or `spelling`) run syntax, resolve, the read rules, then for `Write` the write rules.
+A refusal is a `Refusal` naming a `Rule` constant (`TestCheckFolderRefusesEachRule`). **A grant is
+its canonical path, compared with the zones as files**, never by text. **`Set` is the overlap
+rule**: `Covering` (the file tools) is the deepest folder, a read-write one first, unless the zones
+shut the path; `Policy` (Bash) is one rule per folder, the wider access, none under a `Write`.
+`session.Folder` is `Folder`; `Access` is spelled as `folder_grants.access` stores it.
+
 ## The sandbox (`sandbox`)
 
 → [Bash runs in a sandbox](../../../docs/security/2026-09-28-bash-runs-in-a-sandbox.md).

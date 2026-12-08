@@ -66,21 +66,18 @@ refused. On a machine with no sandbox its path methods answer `ErrNoSandbox`.
 **`RunCheck.Folders` (`checkrun.go`) is the one rule** a run and Settings both read. Every folder
 passes `filterDir` (`sandbox.SearchFolder`, `node_modules`; `Shared` marks a folder a non-admin
 group can write). A shell folder is searched only when open (under an `Open` Read path and no Deny
-path, as files) and unshared; a typed one when `checkFolder` passes it for a read, unstored, so a
+path, as files) and unshared; a typed one when `foldercheck.Check` passes it for a read, so a
 link or another spelling is left out naming the folder to type. A folder already searched is not
 searched again, compared as files. `Addable` marks a shell folder left out only for being closed
 or shared, that no typed folder covers, whose target could be typed.
 
-**A folder grant is checked against the zones** (`CheckFolder`, a `FolderRefusal`; the rules are in
-the function and `TestCheckFolderRefusesEachRule`).
+**A folder grant is checked by `foldercheck`** (`CheckFolder`, `CheckStoredFolder`) against the
+zones' snapshot and the `PATH`'s NoWrite folders.
 
-- **A grant is its canonical path** (`realpath.Canonical`), **and is compared with the zones and
-  `PATH` as files** (`realpath.Under`, `realpath.Same`), never by text: macOS opens `/Users/ME` as
-  `/Users/me`.
 - **The service holds the zones as a snapshot** taken by each `SetShellPath`, or on first use;
   checks re-resolve its paths but never re-run the zones function. A check reads the snapshot once
   and expands the `PATH`'s NoWrite folders over its home; a read that fails is an error, never a
-  `FolderRefusal`. `SystemReads`, the groups
+  `foldercheck.Refusal`. `SystemReads`, the groups
   Settings draws as what every run reads, runs the zones function afresh, as a run does. Every read of the zones goes through `scanZones`,
   which joins the one in flight, so a stuck mount strands one goroutine however often callers retry;
   a caller that finds it past the bound fails at once.

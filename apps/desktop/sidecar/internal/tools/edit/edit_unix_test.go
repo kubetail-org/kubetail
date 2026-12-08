@@ -30,6 +30,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools/internal/fileguard"
@@ -269,9 +270,9 @@ func readEdited(t *testing.T, path string) string {
 
 func TestAnEditInAGrantedFolderAsksNoOne(t *testing.T) {
 	g := newGranted(t, func(home string) []session.Folder {
-		return []session.Folder{{Path: filepath.Join(home, "code"), Write: true}}
+		return []session.Folder{{Path: filepath.Join(home, "code"), Access: foldercheck.Write}}
 	})
-	code := session.Folder{Path: g.in("code"), Write: true}
+	code := session.Folder{Path: g.in("code"), Access: foldercheck.Write}
 	a := approval(t, g.tl, g.rt, call(g.in("code/x.txt"), "a", "b"))
 	assert.Equal(t, tools.Approval{Skip: true, Folder: &code}, a)
 	text, isError := g.edit(t, g.in("code/x.txt"), a)
@@ -285,7 +286,7 @@ func TestAnEditInAReadGrantStillAsks(t *testing.T) {
 }
 
 func TestAHiddenPathUnderAGrantedFolderStillAsks(t *testing.T) {
-	g := newGranted(t, func(home string) []session.Folder { return []session.Folder{{Path: home, Write: true}} })
+	g := newGranted(t, func(home string) []session.Folder { return []session.Folder{{Path: home, Access: foldercheck.Write}} })
 	for _, rel := range []string{".ssh/config", "Documents/notes.txt"} {
 		a := approval(t, g.tl, g.rt, call(g.in(rel), "a", "b"))
 		assert.Equal(t, tools.Approval{}, a, rel)
@@ -296,9 +297,9 @@ func TestAHiddenPathUnderAGrantedFolderStillAsks(t *testing.T) {
 
 func TestAnEditThroughALinkToAHiddenPathIsRefused(t *testing.T) {
 	g := newGranted(t, func(home string) []session.Folder {
-		return []session.Folder{{Path: filepath.Join(home, "code"), Write: true}}
+		return []session.Folder{{Path: filepath.Join(home, "code"), Access: foldercheck.Write}}
 	})
-	code := session.Folder{Path: g.in("code"), Write: true}
+	code := session.Folder{Path: g.in("code"), Access: foldercheck.Write}
 	require.NoError(t, os.Symlink("../.ssh", g.in("code/ssh")))
 	text, isError := g.edit(t, g.in("code/ssh/config"), tools.Approval{Skip: true, Folder: &code})
 	assert.True(t, isError)
@@ -308,7 +309,7 @@ func TestAnEditThroughALinkToAHiddenPathIsRefused(t *testing.T) {
 
 func TestARevokeBetweenApprovalAndRunChangesNothing(t *testing.T) {
 	g := newGranted(t, func(home string) []session.Folder {
-		return []session.Folder{{Path: filepath.Join(home, "code"), Write: true}}
+		return []session.Folder{{Path: filepath.Join(home, "code"), Access: foldercheck.Write}}
 	})
 	a := approval(t, g.tl, g.rt, call(g.in("code/x.txt"), "a", "b"))
 	require.NotNil(t, a.Folder)
@@ -320,7 +321,7 @@ func TestARevokeBetweenApprovalAndRunChangesNothing(t *testing.T) {
 
 func TestAGrantedCallAnswersAtItsEnd(t *testing.T) {
 	g := newGranted(t, func(home string) []session.Folder {
-		return []session.Folder{{Path: filepath.Join(home, "code"), Write: true}}
+		return []session.Folder{{Path: filepath.Join(home, "code"), Access: foldercheck.Write}}
 	})
 	a := approval(t, g.tl, g.rt, call(g.in("code/x.txt"), "a", "b"))
 	real := g.tl.edit

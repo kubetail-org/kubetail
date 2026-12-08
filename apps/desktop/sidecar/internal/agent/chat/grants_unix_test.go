@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools/read"
@@ -63,8 +64,8 @@ func TestFoldersForAnswersOnlyCheckedFolders(t *testing.T) {
 	home := grantable(t, s)
 	c := seedChat(t, s.db, aChat("1", time.Now()))
 	logs := testutil.CaptureLogs(t)
-	for path, write := range map[string]bool{home: true, "/proc": false} {
-		require.NoError(t, s.settings.GrantFolder(t.Context(), path, write))
+	for path, access := range map[string]foldercheck.Access{home: foldercheck.Write, "/proc": foldercheck.Read} {
+		require.NoError(t, s.settings.GrantFolder(t.Context(), path, access))
 	}
 
 	assert.Empty(t, foldersFor(t, s, c.ID))
@@ -82,8 +83,8 @@ func TestNoFolderAppliesWithoutASandboxThroughTheFileTools(t *testing.T) {
 	s := newTestService(t)
 	home := grantable(t, s)
 	c := seedChat(t, s.db, aChat("1", time.Now()))
-	require.NoError(t, s.GrantFolder(t.Context(), "", home, false))
-	require.NoError(t, s.GrantFolder(t.Context(), "", filepath.Join(home, "code"), true))
+	require.NoError(t, s.GrantFolder(t.Context(), "", home, foldercheck.Read))
+	require.NoError(t, s.GrantFolder(t.Context(), "", filepath.Join(home, "code"), foldercheck.Write))
 
 	readA, writeA := fileApprovals(t, s, c.ID, filepath.Join(home, ".ssh", "config"), filepath.Join(home, "code", "x"))
 	assert.Equal(t, tools.Approval{}, readA, "a closed path under a granted home asks")

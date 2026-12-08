@@ -20,6 +20,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 )
 
@@ -70,10 +71,7 @@ type Session struct {
 }
 
 // Folder is one folder a session's commands may read, or read and write.
-type Folder struct {
-	Path  string
-	Write bool
-}
+type Folder = foldercheck.Folder
 
 // PolicyFor is the policy an action on target in account is decided by: the
 // session's, read now, joined by the rules its command's answers added. A

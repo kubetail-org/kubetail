@@ -232,12 +232,12 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 
 ### SBX-29
 
-- **Where:** `sidecar/internal/lib/realpath/realpath.go`, `sidecar/internal/lib/realpath/kernelpath_darwin.go`, `sidecar/internal/run/sandbox/policy.go`, `sidecar/internal/services/settings/folders.go`, `sidecar/internal/tools/internal/fileguard/grant.go`
+- **Where:** `sidecar/internal/lib/realpath/realpath.go`, `sidecar/internal/lib/realpath/kernelpath_darwin.go`, `sidecar/internal/run/sandbox/policy.go`, `sidecar/internal/run/foldercheck/foldercheck.go`, `sidecar/internal/run/foldercheck/set.go`, `sidecar/internal/tools/internal/fileguard/grant.go`
 - **Records:** [paths are compared as files](../adr/2026-11-22-paths-are-compared-as-files.md)
 
 ### SBX-30
 
-- **Where:** `sidecar/internal/lib/realpath/realpath.go`, `sidecar/internal/lib/realpath/kernelpath_darwin.go`, `sidecar/internal/run/sandbox/policy.go`, `sidecar/internal/services/settings/folders.go`, `sidecar/internal/tools/internal/fileguard/grant.go`
+- **Where:** `sidecar/internal/lib/realpath/realpath.go`, `sidecar/internal/lib/realpath/kernelpath_darwin.go`, `sidecar/internal/run/sandbox/policy.go`, `sidecar/internal/run/foldercheck/foldercheck.go`, `sidecar/internal/run/foldercheck/set.go`, `sidecar/internal/tools/internal/fileguard/grant.go`
 - **Records:** [paths are compared as files](../adr/2026-11-22-paths-are-compared-as-files.md), [TODO](../TODO.md#security)
 - `TestUnderFollowsLinks`, `TestALinkBeforeDotDotIsFollowedFirst`, `TestUnderComparesFilesNotNames`, `TestUnderHoldsAFolderInAnotherCase` — two paths are compared by the files they name, through a link, a `..` after one, a second name of one file or, on macOS, another case.
 - `TestAPathEntryThroughALinkAndDotDotIsTheFolderSearched`, `TestAHiddenFileUnderAnotherNameStaysHidden` — Settings and the file tools compare a grant with the zones however each is spelled.
@@ -301,14 +301,14 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 
 ### SBX-40
 
-- **Where:** `sidecar/internal/agent/chat/grants.go`, `sidecar/internal/run/session`, `sidecar/internal/services/settings/folders.go`
+- **Where:** `sidecar/internal/agent/chat/grants.go`, `sidecar/internal/run/session`, `sidecar/internal/run/foldercheck/foldercheck.go`
 - **Records:** [path grants](../security/2026-10-04-path-grants.md)
 - `TestALinkIsRefusedWithItsTarget` — a grant names its folder by its resolved path and a link is refused with its target.
 - `TestAMovedGrantIsRefused` — a grant that moved is left out.
 
 ### SBX-41
 
-- **Where:** `sidecar/internal/agent/chat/grants.go`, `sidecar/internal/run/session`, `sidecar/internal/services/settings/folders.go`
+- **Where:** `sidecar/internal/agent/chat/grants.go`, `sidecar/internal/run/session`, `sidecar/internal/run/foldercheck/foldercheck.go`
 - `TestAPathEntryThroughALinkAndDotDotIsTheFolderSearched` — a `PATH` entry is compared as the folder the shell searches.
 
 ### SBX-42
@@ -326,14 +326,14 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 
 ### SBX-44
 
-- **Where:** `sidecar/internal/services/settings/folders.go`, `sidecar/internal/run/sandbox/lists*.go`
+- **Where:** `sidecar/internal/run/foldercheck/foldercheck.go`, `sidecar/internal/run/sandbox/lists*.go`
 - **Records:** [path grants](../security/2026-10-04-path-grants.md)
 - `TestAFixedMountCannotBeGranted`, `TestTmpIsAFixedMountOnLinux` — no grant reaches a mount every run has its own of.
 - `TestCheckFolderRefusesEachRule` — the folder check refuses each rule.
 
 ### SBX-45
 
-- **Where:** `sidecar/internal/services/settings/folders.go`, `sidecar/internal/run/sandbox/lists*.go`
+- **Where:** `sidecar/internal/run/foldercheck/foldercheck.go`, `sidecar/internal/services/settings/folders.go`, `sidecar/internal/run/sandbox/lists*.go`
 - **Records:** [path grants](../security/2026-10-04-path-grants.md)
 - `TestAWriteGrantOnCodeThatRunsIsRefused` — a startup file at its resolved target included.
 - `TestCheckFolderRefusesEachRule` — the folder check refuses each rule.

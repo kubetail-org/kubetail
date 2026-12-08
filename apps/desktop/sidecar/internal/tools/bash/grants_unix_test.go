@@ -28,6 +28,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
@@ -70,7 +71,7 @@ func TestAGrantIsAFilesRule(t *testing.T) {
 	_, p := folders(t, "code", "svc")
 	without := grantedRun(t, tool(t), nil)
 
-	got := grantedRun(t, tl, []session.Folder{{Path: p[0]}, {Path: p[1], Write: true}})
+	got := grantedRun(t, tl, []session.Folder{{Path: p[0]}, {Path: p[1], Access: foldercheck.Write}})
 	assert.Equal(t, append(without.Files.Read, p[0]), got.Files.Read, "a read grant is a Read rule")
 	assert.Equal(t, append(without.Files.Write, p[1]), got.Files.Write, "a read-write grant a Write rule")
 	assert.Equal(t, without.Files.Deny, got.Files.Deny)
@@ -93,16 +94,16 @@ func TestNestedGrantsResolveToTheWider(t *testing.T) {
 	_, p := folders(t, "code", "code/svc", "code/svc/deep", "other")
 	code, svc, deep, other := p[0], p[1], p[2], p[3]
 	got := grantedRun(t, tool(t), []session.Folder{
-		{Path: other}, {Path: other, Write: true}, // read for the chat, read-write always
-		{Path: code, Write: true}, {Path: svc}, // a folder under a read-write one
-		{Path: deep, Write: true},
+		{Path: other}, {Path: other, Access: foldercheck.Write}, // read for the chat, read-write always
+		{Path: code, Access: foldercheck.Write}, {Path: svc}, // a folder under a read-write one
+		{Path: deep, Access: foldercheck.Write},
 	})
 	assert.Equal(t, []string{other, code}, got.Files.Write, "the wider grant wins, and nothing beneath a Write rule")
 	assert.NotContains(t, got.Files.Read, other)
 	assert.NotContains(t, got.Files.Read, svc)
 	assert.NoError(t, got.Check())
 
-	got = grantedRun(t, tool(t), []session.Folder{{Path: code}, {Path: svc, Write: true}})
+	got = grantedRun(t, tool(t), []session.Folder{{Path: code}, {Path: svc, Access: foldercheck.Write}})
 	assert.Contains(t, got.Files.Read, code)
 	assert.Equal(t, []string{svc}, got.Files.Write, "a read-write folder under a read one stays: the deeper rule wins")
 	assert.NoError(t, got.Check())
@@ -204,7 +205,7 @@ func TestAReadWriteGrantIsWritten(t *testing.T) {
 	require.NoError(t, os.MkdirAll(rw, 0o755))
 	require.NoError(t, os.MkdirAll(ro, 0o755))
 
-	text, isError := runIn(t, tl, "echo hi > "+filepath.Join(rw, "x"), session.Folder{Path: rw, Write: true})
+	text, isError := runIn(t, tl, "echo hi > "+filepath.Join(rw, "x"), session.Folder{Path: rw, Access: foldercheck.Write})
 	require.False(t, isError, text)
 	b, err := os.ReadFile(filepath.Join(rw, "x"))
 	require.NoError(t, err)
@@ -228,7 +229,7 @@ func TestAReadWriteGrantOfALinkParentIsLeftOut(t *testing.T) {
 	require.NoError(t, os.Symlink(target, link))
 	tl.links = []realpath.Link{{Name: link, Parent: cache}}
 
-	got := grantedRun(t, tl, []session.Folder{{Path: cache, Write: true}})
+	got := grantedRun(t, tl, []session.Folder{{Path: cache, Access: foldercheck.Write}})
 
 	assert.Equal(t, []string{cache}, got.Always.LinkParents)
 	assert.NotContains(t, got.Files.Write, cache)
@@ -268,7 +269,7 @@ func TestARunKeepsItsNoWriteAfterTheSettingChanges(t *testing.T) {
 		return settings.RunPath{Search: []settings.PathFolder{{Path: p[0], Origin: settings.OriginTyped}}, NoWrite: p}, nil
 	}
 
-	got := grantedRun(t, tl, []session.Folder{{Path: p[0], Write: true}})
+	got := grantedRun(t, tl, []session.Folder{{Path: p[0], Access: foldercheck.Write}})
 	assert.Equal(t, 1, reads, "one read per run")
 	assert.NotContains(t, got.Files.Write, p[0], "the run's own PATH refuses the write grant")
 	assert.Contains(t, got.Files.Read, p[0], "and searches the folder")

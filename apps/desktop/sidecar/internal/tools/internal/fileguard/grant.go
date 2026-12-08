@@ -16,9 +16,10 @@ package fileguard
 
 import (
 	"context"
-	"slices"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
 )
 
@@ -58,13 +59,11 @@ func (f Fence) Hidden() (Hidden, bool) {
 }
 
 // Granted is the folder path is under, and false for a path under none or one
-// the sandbox keeps shut there. Paths are compared as files (realpath.Under),
-// read now, each through its deepest folder that exists. The deepest folder
-// covering path answers, a read-write one first where one covers it, since the
-// sandbox's deepest rule decides and a read-write grant covers what lies under
-// it. Resolving reads the disk, which a dead network mount can hold in a
-// syscall no context reaches, so it runs on a goroutine abandoned when ctx
-// ends first, and the call then answers false: the tool asks.
+// the sandbox keeps shut there, as foldercheck.Set.Covering answers over paths
+// read now, each through its deepest folder that exists. Resolving reads the
+// disk, which a dead network mount can hold in a syscall no context reaches,
+// so it runs on a goroutine abandoned when ctx ends first, and the call then
+// answers false: the tool asks.
 func (f Fence) Granted(ctx context.Context, folders []session.Folder, path string) (session.Folder, bool) {
 	h, ok := f.Hidden()
 	if !ok || len(folders) == 0 {
@@ -76,7 +75,7 @@ func (f Fence) Granted(ctx context.Context, folders []session.Folder, path strin
 	}
 	matched := make(chan match, 1)
 	go func() {
-		folder, ok := h.resolved().granted(folders, resolvePaths([]string{path})[0])
+		folder, ok := h.resolved().set(folders).Covering(resolvePaths([]string{path})[0])
 		matched <- match{folder, ok}
 	}()
 	select {
@@ -87,32 +86,7 @@ func (f Fence) Granted(ctx context.Context, folders []session.Folder, path strin
 	}
 }
 
-// granted is Granted over resolved paths.
-func (h Hidden) granted(folders []session.Folder, path string) (session.Folder, bool) {
-	var best session.Folder
-	found := false
-	for _, g := range folders {
-		if !realpath.Under(path, g.Path) {
-			continue
-		}
-		if !found || g.Write && !best.Write || g.Write == best.Write && len(g.Path) > len(best.Path) {
-			best, found = g, true
-		}
-	}
-	if !found || h.hides(best, path) {
-		return session.Folder{}, false
-	}
-	return best, true
-}
-
-// hides reports whether p, resolved, is shut under grant: under a Never path,
-// or under a Closed folder that lies inside the grant. One over the grant is
-// the folder the grant opens.
-func (h Hidden) hides(grant session.Folder, p string) bool {
-	if realpath.UnderAny(p, h.Never) {
-		return true
-	}
-	return slices.ContainsFunc(h.Closed, func(c string) bool {
-		return !realpath.Same(c, grant.Path) && realpath.Under(c, grant.Path) && realpath.Under(p, c)
-	})
+// set is folders over h.
+func (h Hidden) set(folders []session.Folder) foldercheck.Set {
+	return foldercheck.NewSet(folders, foldercheck.Zones{Never: h.Never, Open: sandbox.FilePolicy{Deny: h.Closed}})
 }

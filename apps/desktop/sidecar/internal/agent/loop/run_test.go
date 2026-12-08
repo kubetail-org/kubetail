@@ -29,6 +29,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 )
@@ -1015,7 +1016,7 @@ func TestTheRunTakesTheGatesApproval(t *testing.T) {
 	for _, approval := range []tools.Approval{
 		{Cwd: "/work", Sandboxed: true, Skip: true, Network: session.NetworkTurn},
 		{Cwd: "/work", Sandboxed: true, Network: session.NetworkApproved},
-		{Skip: true, Folder: &session.Folder{Path: "/home/me/code", Write: true}},
+		{Skip: true, Folder: &session.Folder{Path: "/home/me/code", Access: foldercheck.Write}},
 	} {
 		tool := &approvedTool{approval: func(json.RawMessage) (tools.Approval, error) { return approval, nil }}
 		tool.name = "bash"

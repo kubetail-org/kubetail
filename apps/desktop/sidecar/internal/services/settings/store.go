@@ -22,6 +22,7 @@ import (
 	"log/slog"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 )
 
@@ -87,11 +88,9 @@ func RuleValues(r permissions.Rule) []any {
 func FolderGrants(rows *sql.Rows) ([]FolderGrant, error) {
 	return scanAll(rows, func() (FolderGrant, error) {
 		var g FolderGrant
-		var access string
-		if err := rows.Scan(&g.ID, &g.Path, &access); err != nil {
+		if err := rows.Scan(&g.ID, &g.Path, &g.Access); err != nil {
 			return FolderGrant{}, fmt.Errorf("scan folder grant: %w", err)
 		}
-		g.Write = access == "write"
 		return g, nil
 	})
 }
@@ -112,14 +111,6 @@ func scanAll[T any](rows *sql.Rows, scan func() (T, error)) ([]T, error) {
 		return nil, err
 	}
 	return out, nil
-}
-
-// FolderAccess is a grant's access column.
-func FolderAccess(write bool) string {
-	if write {
-		return "write"
-	}
-	return "read"
 }
 
 // clusterHasKubeContext refuses a cluster that is gone or awaiting deletion,
@@ -213,8 +204,8 @@ func selectFolderGrants(ctx context.Context, st stmts) ([]FolderGrant, error) {
 	return FolderGrants(rows)
 }
 
-func upsertFolderGrant(ctx context.Context, st stmts, id, path string, write bool, at int64) error {
-	if _, err := st.Exec(ctx, stmtUpsertFolderGrant, id, path, FolderAccess(write), at); err != nil {
+func upsertFolderGrant(ctx context.Context, st stmts, id, path string, access foldercheck.Access, at int64) error {
+	if _, err := st.Exec(ctx, stmtUpsertFolderGrant, id, path, string(access), at); err != nil {
 		return fmt.Errorf("write folder grant: %w", err)
 	}
 	return nil

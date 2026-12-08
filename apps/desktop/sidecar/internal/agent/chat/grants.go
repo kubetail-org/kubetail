@@ -22,6 +22,7 @@ import (
 	"slices"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
@@ -213,7 +214,7 @@ func (s *service) checkedFolders(ctx context.Context, chatID ChatID, grants []se
 			slog.Info("folder grant left out", "chat", chatID, "folder", g.Path, "reason", g.Refusal)
 			continue
 		}
-		folders = append(folders, session.Folder{Path: g.Path, Write: g.Write})
+		folders = append(folders, session.Folder{Path: g.Path, Access: g.Access})
 	}
 	return folders, nil
 }
@@ -244,7 +245,7 @@ func (s *service) folderGrantsIn(ctx context.Context, st stmts, chatID ChatID) (
 type FolderGrant struct {
 	ID      string
 	Path    string
-	Write   bool
+	Access  foldercheck.Access
 	Refusal string
 }
 
@@ -278,9 +279,9 @@ func (s *service) FolderGrants(ctx context.Context, chatID ChatID) (always, chat
 func (s *service) checkedFolderGrants(ctx context.Context, grants []settings.FolderGrant) ([]FolderGrant, error) {
 	out := make([]FolderGrant, 0, len(grants))
 	for _, g := range grants {
-		fg := FolderGrant{ID: g.ID, Path: g.Path, Write: g.Write}
-		err := s.settings.CheckStoredFolder(ctx, g.Path, g.Write)
-		if _, refused := errors.AsType[settings.FolderRefusal](err); refused {
+		fg := FolderGrant{ID: g.ID, Path: g.Path, Access: g.Access}
+		err := s.settings.CheckStoredFolder(ctx, g.Path, g.Access)
+		if _, refused := errors.AsType[foldercheck.Refusal](err); refused {
 			fg.Refusal = err.Error()
 		} else if err != nil {
 			return nil, err
@@ -294,18 +295,18 @@ func (s *service) checkedFolderGrants(ctx context.Context, grants []settings.Fol
 // grants, or with no chat as an always grant. A grant of a folder already
 // granted in the same place keeps that grant's id and changes its access, an
 // upsert on the folder, so two grants of one folder at once leave one.
-func (s *service) GrantFolder(ctx context.Context, chatID ChatID, path string, write bool) error {
-	if err := s.settings.CheckFolder(ctx, path, write); err != nil {
+func (s *service) GrantFolder(ctx context.Context, chatID ChatID, path string, access foldercheck.Access) error {
+	if err := s.settings.CheckFolder(ctx, path, access); err != nil {
 		return err
 	}
 	if chatID == "" {
-		return s.settings.GrantFolder(ctx, path, write)
+		return s.settings.GrantFolder(ctx, path, access)
 	}
 	err := s.store.InTx(ctx, func(st stmts) error {
 		if err := requireChat(ctx, st, chatID); err != nil {
 			return err
 		}
-		_, err := st.Exec(ctx, stmtUpsertChatFolderGrant, appdb.NewID(), string(chatID), path, settings.FolderAccess(write), millis(normalizeTime(s.now())))
+		_, err := st.Exec(ctx, stmtUpsertChatFolderGrant, appdb.NewID(), string(chatID), path, string(access), millis(normalizeTime(s.now())))
 		return err
 	})
 	if err != nil {

@@ -35,6 +35,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/monitor/kubesignals"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/kubeproxy"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
@@ -679,13 +680,21 @@ func sandboxExecutablesOf(reports []bash.ExecutableReport) []*model.SandboxExecu
 	return out
 }
 
+// accessOf is a folder grant's access as the wire's write flag names it.
+func accessOf(write bool) foldercheck.Access {
+	if write {
+		return foldercheck.Write
+	}
+	return foldercheck.Read
+}
+
 // folderErr is what every folder grant resolver returns an error through: a
 // folder that cannot be granted is a validation error naming the check that
 // refused it, a link's carrying the path it leads to, so the webview can offer
 // that one.
 func folderErr(err error) error {
-	if refusal, ok := errors.AsType[settings.FolderRefusal](err); ok {
-		e := gqlerrors.NewValidationError(refusal.Rule, refusal.Reason)
+	if refusal, ok := errors.AsType[foldercheck.Refusal](err); ok {
+		e := gqlerrors.NewValidationError(string(refusal.Rule), refusal.Reason)
 		if refusal.Target != "" {
 			e.Extensions["target"] = refusal.Target
 		}
@@ -795,7 +804,7 @@ func (r *Resolver) sandboxReads(ctx context.Context) (*model.SandboxReads, error
 func sandboxFoldersOf(grants []chat.FolderGrant) []*model.SandboxFolder {
 	out := make([]*model.SandboxFolder, len(grants))
 	for i, g := range grants {
-		out[i] = &model.SandboxFolder{ID: g.ID, Path: g.Path, Write: g.Write}
+		out[i] = &model.SandboxFolder{ID: g.ID, Path: g.Path, Write: g.Access == foldercheck.Write}
 		if g.Refusal != "" {
 			out[i].Refusal = &g.Refusal
 		}

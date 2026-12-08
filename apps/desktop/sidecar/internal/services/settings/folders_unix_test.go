@@ -33,6 +33,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb/appdbtest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 )
 
@@ -41,7 +42,7 @@ import (
 // every run reads.
 type grantFixture struct {
 	base, home, system string
-	zones              Zones
+	zones              foldercheck.Zones
 }
 
 func newGrantFixture(t *testing.T) *grantFixture {
@@ -52,7 +53,7 @@ func newGrantFixture(t *testing.T) *grantFixture {
 		require.NoError(t, os.MkdirAll(filepath.Join(base, d), 0o755))
 	}
 	require.NoError(t, os.WriteFile(filepath.Join(f.home, ".zshrc"), nil, 0o644))
-	f.zones = Zones{
+	f.zones = foldercheck.Zones{
 		Never:   []string{f.in(".ssh"), f.in("Library/Keychains")},
 		Open:    sandbox.FilePolicy{Read: []string{f.system, f.in(".local/bin")}, Deny: []string{f.in("Documents")}},
 		Home:    f.home,
@@ -70,185 +71,19 @@ func ruleOf(t *testing.T, err error) string {
 	if err == nil {
 		return ""
 	}
-	var r FolderRefusal
+	var r foldercheck.Refusal
 	require.ErrorAs(t, err, &r)
 	assert.NotEmpty(t, r.Reason)
-	return r.Rule
-}
-
-func TestCheckFolderRefusesEachRule(t *testing.T) {
-	f := newGrantFixture(t)
-	require.NoError(t, os.Symlink(f.in(".ssh"), f.in("alias")))
-	for _, c := range []struct {
-		name, path string
-		write      bool
-		rule       string
-	}{
-		{"relative", "home/code", false, "absolute"},
-		{"a tilde", "~/code", false, "absolute"},
-		{"not clean", f.home + "/code/../code", false, "absolute"},
-		{"missing", f.in("nowhere"), false, "exists"},
-		{"a file", f.in(".zshrc"), false, "exists"},
-		{"the root", "/", false, "root"},
-		{"a link into .ssh", f.in("alias"), false, "link"},
-		{"never readable", f.in(".ssh"), false, "never"},
-		{"inside a never path", f.in("Library/Keychains"), false, "never"},
-		{"a closed folder", f.in("Documents"), false, "closed"},
-		{"a toolchain folder read-write", f.in(".local/bin"), true, "tool"},
-		{"a folder over a toolchain folder read-write", f.in(".local"), true, "tool"},
-		{"under a system read path read-write", filepath.Join(f.system, "local/bin"), true, "tool"},
-		{"over a never path read-write", f.in("Library"), true, "over-never"},
-		{"the home read-write", f.home, true, "home"},
-	} {
-		assert.Equal(t, c.rule, ruleOf(t, CheckFolder(c.path, c.write, f.zones, nil)), c.name)
-	}
-	for _, c := range []struct {
-		name, path string
-		write      bool
-	}{
-		{"the home read-only", f.home, false},
-		{"a folder", f.in("code/svc"), true},
-		{"a toolchain folder read-only", f.in(".local/bin"), false},
-		{"a folder over a never path read-only", f.in("Library"), false},
-		{"inside a closed folder read-write", f.in("Documents/project"), true},
-	} {
-		assert.NoError(t, CheckFolder(c.path, c.write, f.zones, nil), c.name)
-	}
-}
-
-func TestANeverPathThatIsALinkIsCaughtAtItsTarget(t *testing.T) {
-	f := newGrantFixture(t)
-	dotfiles := f.in("dotfiles")
-	require.NoError(t, os.MkdirAll(filepath.Join(dotfiles, "ssh"), 0o755))
-	require.NoError(t, os.RemoveAll(f.in(".ssh")))
-	require.NoError(t, os.Symlink(filepath.Join(dotfiles, "ssh"), f.in(".ssh")))
-
-	assert.Equal(t, "never", ruleOf(t, CheckFolder(filepath.Join(dotfiles, "ssh"), false, f.zones, nil)))
-	assert.Equal(t, "over-never", ruleOf(t, CheckFolder(dotfiles, true, f.zones, nil)))
-	assert.NoError(t, CheckFolder(dotfiles, false, f.zones, nil))
-}
-
-func TestAReadWriteGrantOverAClosedFolderIsRefused(t *testing.T) {
-	f := newGrantFixture(t)
-	// So neither the home's own rule nor its toolchain folder is what answers.
-	f.zones.Home = f.in("elsewhere")
-	f.zones.Open.Read = []string{f.system}
-	assert.Equal(t, "over-closed", ruleOf(t, CheckFolder(f.home, true, f.zones, nil)))
-}
-
-func TestALinkIsRefusedWithItsTarget(t *testing.T) {
-	f := newGrantFixture(t)
-	require.NoError(t, os.Symlink(f.home, f.in("code/home")))
-	require.NoError(t, os.Symlink(f.in("code"), f.in("src")))
-	for path, target := range map[string]string{
-		f.in("code/home"): f.home,
-		f.in("src/svc"):   f.in("code/svc"),
-	} {
-		err := CheckFolder(path, false, f.zones, nil)
-		var r FolderRefusal
-		require.ErrorAs(t, err, &r, path)
-		assert.Equal(t, "link", r.Rule)
-		assert.Equal(t, target, r.Target)
-		assert.Equal(t, path+" is a link to "+target+"; grant "+target+" instead.", r.Reason)
-		assert.NoError(t, CheckFolder(target, false, f.zones, nil), "the resolved path itself is accepted")
-	}
-}
-
-func TestAMovedGrantIsRefused(t *testing.T) {
-	f := newGrantFixture(t)
-	svc := f.in("code/svc")
-	require.NoError(t, CheckStoredFolder(svc, false, f.zones, nil))
-
-	require.NoError(t, os.RemoveAll(svc))
-	require.NoError(t, os.Symlink(f.home, svc))
-	err := CheckStoredFolder(svc, false, f.zones, nil)
-	assert.Equal(t, "moved", ruleOf(t, err))
-	assert.Equal(t, "This folder has moved or become a link. Grant it again.", err.Error())
-	assert.NoError(t, CheckStoredFolder(f.home, false, f.zones, nil), "though the home itself would pass as a read grant")
-
-	code := f.in("code")
-	require.NoError(t, os.Rename(code, f.in("code-old")))
-	require.NoError(t, os.MkdirAll(f.in("elsewhere/svc"), 0o755))
-	require.NoError(t, os.Symlink(f.in("elsewhere"), code))
-	assert.Equal(t, "moved", ruleOf(t, CheckStoredFolder(svc, false, f.zones, nil)), "a parent replaced by a link")
-}
-
-func TestAFixedMountCannotBeGranted(t *testing.T) {
-	f := newGrantFixture(t)
-	for _, p := range []string{"/proc", "/proc/1/root", "/dev", "/dev/pts"} {
-		for _, write := range []bool{false, true} {
-			err := CheckFolder(p, write, f.zones, nil)
-			require.Error(t, err, p)
-			if sandbox.FixedMount(p) {
-				assert.Equal(t, "fixed", ruleOf(t, err), p)
-			}
-		}
-	}
-}
-
-// A PATH entry is the folder the shell searches. The kernel follows a link
-// before a .., so the entry names the parent of the link's target: a write
-// grant there is refused, and one on the folder beside the link is not.
-func TestAPathEntryThroughALinkAndDotDotIsTheFolderSearched(t *testing.T) {
-	f := newGrantFixture(t)
-	for _, d := range []string{"opt/tool/v2", "opt/tool/bin", "work/bin"} {
-		require.NoError(t, os.MkdirAll(f.in(d), 0o755))
-	}
-	require.NoError(t, os.Symlink(f.in("opt/tool/v2"), f.in("work/current")))
-	entries := []string{f.in("work/current") + "/../bin"}
-
-	assert.Equal(t, "tool", ruleOf(t, CheckFolder(f.in("opt/tool/bin"), true, f.zones, entries)))
-	assert.NoError(t, CheckFolder(f.in("work/bin"), true, f.zones, entries))
-}
-
-// A zone or PATH folder that cannot be followed holds nothing, so it shuts no
-// other folder.
-func TestAPathThatCannotBeFollowedShutsNoOtherFolder(t *testing.T) {
-	f := newGrantFixture(t)
-	require.NoError(t, os.MkdirAll(f.in("work"), 0o755))
-	loop := f.in("loop")
-	require.NoError(t, os.Symlink(loop, loop))
-	bin := filepath.Join(loop, "bin")
-	z := f.zones
-	z.Never = append(slices.Clone(z.Never), bin)
-	z.NoWrite = append(slices.Clone(z.NoWrite), bin)
-
-	assert.NoError(t, CheckFolder(f.in("work"), true, z, []string{bin}))
-	assert.NoError(t, CheckStoredFolder(f.in("work"), true, z, []string{bin, "relative"}))
-}
-
-func TestAWriteGrantOnCodeThatRunsIsRefused(t *testing.T) {
-	f := newGrantFixture(t)
-	pathNoWrite := []string{f.in("tools/bin")}
-	for _, d := range append(pathNoWrite, f.in(".config/fish"), f.in("dotfiles")) {
-		require.NoError(t, os.MkdirAll(d, 0o755))
-	}
-	require.NoError(t, os.Remove(f.in(".zshrc")))
-	require.NoError(t, os.WriteFile(f.in("dotfiles/zshrc"), nil, 0o644))
-	require.NoError(t, os.Symlink(f.in("dotfiles/zshrc"), f.in(".zshrc")))
-
-	for name, c := range map[string]struct {
-		path, rule string
-	}{
-		"a PATH folder":                {pathNoWrite[0], "tool"},
-		"over a PATH folder":           {f.in("tools"), "tool"},
-		"under a system read path":     {filepath.Join(f.system, "local/bin"), "tool"},
-		"a NoWrite folder":             {f.in(".config/fish"), "code"},
-		"over a NoWrite folder":        {f.in(".config"), "code"},
-		"a startup file's target repo": {f.in("dotfiles"), "code"},
-	} {
-		assert.Equal(t, c.rule, ruleOf(t, CheckFolder(c.path, true, f.zones, pathNoWrite)), name)
-		assert.NoError(t, CheckFolder(c.path, false, f.zones, pathNoWrite), "%s, read-only", name)
-	}
+	return string(r.Rule)
 }
 
 func TestNoSnapshotRefusesEveryFolder(t *testing.T) {
 	f := newGrantFixture(t)
 	store := newStore(t)
 	s := NewService(store, nil, nil, nil, "")
-	for _, write := range []bool{false, true} {
-		assert.Equal(t, "no-sandbox", ruleOf(t, s.CheckFolder(t.Context(), f.in("code/svc"), write)))
-		assert.Equal(t, "no-sandbox", ruleOf(t, s.CheckStoredFolder(t.Context(), f.in("code/svc"), write)))
+	for _, access := range []foldercheck.Access{foldercheck.Read, foldercheck.Write} {
+		assert.Equal(t, "no-sandbox", ruleOf(t, s.CheckFolder(t.Context(), f.in("code/svc"), access)))
+		assert.Equal(t, "no-sandbox", ruleOf(t, s.CheckStoredFolder(t.Context(), f.in("code/svc"), access)))
 	}
 	never, closed := s.Hidden()
 	assert.Empty(t, never)
@@ -269,7 +104,7 @@ func TestTheZonesAreASnapshot(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filtered, 0o755))
 	store := newStore(t)
 	var calls atomic.Int32
-	s := NewService(store, func() Zones {
+	s := NewService(store, func() foldercheck.Zones {
 		calls.Add(1)
 		return f.zones
 	}, func(context.Context) ([]string, error) { return []string{filtered}, nil }, nil, "")
@@ -278,9 +113,9 @@ func TestTheZonesAreASnapshot(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int32(1), calls.Load())
 	for range 3 {
-		assert.NoError(t, s.CheckFolder(t.Context(), f.in("code/svc"), true))
+		assert.NoError(t, s.CheckFolder(t.Context(), f.in("code/svc"), foldercheck.Write))
 	}
-	assert.Equal(t, "tool", ruleOf(t, s.CheckFolder(t.Context(), filtered, true)),
+	assert.Equal(t, "tool", ruleOf(t, s.CheckFolder(t.Context(), filtered, foldercheck.Write)),
 		"a login PATH entry no run searches is still one something outside the sandbox searches")
 	assert.Equal(t, int32(1), calls.Load(), "the checks read the snapshot, never the zones")
 	never, closed := s.Hidden()
@@ -292,12 +127,12 @@ func TestTheZonesAreASnapshot(t *testing.T) {
 
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	s.checkFolder = func(string, bool, zones, []string, bool) error {
+	s.checkStored = func(string, foldercheck.Access, foldercheck.Zones, []string) error {
 		<-release
 		return nil
 	}
 	s.diskTimeout = time.Millisecond
-	err = s.CheckStoredFolder(t.Context(), f.in("code/svc"), false)
+	err = s.CheckStoredFolder(t.Context(), f.in("code/svc"), foldercheck.Read)
 	assert.Equal(t, "timeout", ruleOf(t, err))
 	assert.EqualError(t, err, "Kubetail could not check this folder in time.")
 }
@@ -306,13 +141,13 @@ func TestAFolderIsRefusedWhenTheSnapshotRunsPastTheBound(t *testing.T) {
 	store := newStore(t)
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	s := NewService(store, func() Zones {
+	s := NewService(store, func() foldercheck.Zones {
 		<-release
-		return Zones{}
+		return foldercheck.Zones{}
 	}, nil, nil, "")
 	s.diskTimeout = time.Millisecond
 
-	err := s.CheckFolder(t.Context(), "/srv/code", false)
+	err := s.CheckFolder(t.Context(), "/srv/code", foldercheck.Read)
 	assert.Equal(t, "timeout", ruleOf(t, err))
 }
 
@@ -340,7 +175,7 @@ func TestAFolderCheckReadsOneSnapshot(t *testing.T) {
 	}
 	store := newStore(t)
 	var calls atomic.Int32
-	s := NewService(store, func() Zones {
+	s := NewService(store, func() foldercheck.Zones {
 		z := f.zones
 		if calls.Add(1) > 1 {
 			z.Home = other
@@ -350,13 +185,13 @@ func TestAFolderCheckReadsOneSnapshot(t *testing.T) {
 	_, err := s.SetShellPath(t.Context(), []string{f.system})
 	require.NoError(t, err)
 	require.NoError(t, s.SetPath(t.Context(), "~/tools/bin:$PATH"))
-	require.Equal(t, "tool", ruleOf(t, s.CheckFolder(t.Context(), f.in("tools"), true)))
+	require.Equal(t, "tool", ruleOf(t, s.CheckFolder(t.Context(), f.in("tools"), foldercheck.Write)))
 
 	ctx := &onFirstDone{Context: t.Context(), hook: func() {
 		_, err := s.SetShellPath(t.Context(), []string{f.system})
 		assert.NoError(t, err)
 	}}
-	assert.Equal(t, "tool", ruleOf(t, s.CheckFolder(ctx, f.in("tools"), true)),
+	assert.Equal(t, "tool", ruleOf(t, s.CheckFolder(ctx, f.in("tools"), foldercheck.Write)),
 		"the typed folder expands over the home of the zones the check reads")
 	assert.Equal(t, int32(2), calls.Load(), "the SetShellPath ran during the check")
 }
@@ -365,15 +200,15 @@ func TestTheSnapshotIsTakenOnFirstUse(t *testing.T) {
 	f := newGrantFixture(t)
 	store := newStore(t)
 	var calls atomic.Int32
-	s := NewService(store, func() Zones {
+	s := NewService(store, func() foldercheck.Zones {
 		calls.Add(1)
 		return f.zones
 	}, nil, nil, "")
 	never, _ := s.Hidden()
 	assert.Empty(t, never, "Hidden reads the snapshot and never takes one")
 
-	assert.Equal(t, "home", ruleOf(t, s.CheckFolder(t.Context(), f.home, true)))
-	assert.NoError(t, s.CheckFolder(t.Context(), f.home, false))
+	assert.Equal(t, "home", ruleOf(t, s.CheckFolder(t.Context(), f.home, foldercheck.Write)))
+	assert.NoError(t, s.CheckFolder(t.Context(), f.home, foldercheck.Read))
 	assert.Equal(t, int32(1), calls.Load())
 	never, err := s.NeverReadable(t.Context())
 	require.NoError(t, err)
@@ -388,12 +223,12 @@ func TestSystemReadsAreReadAfresh(t *testing.T) {
 	asdf := sandbox.ToolchainReads{Name: "asdf", Folders: []string{"/home/me/.asdf"}, Read: []string{}}
 	installed := sandbox.ToolchainReads{Name: "asdf", Folders: asdf.Folders, Read: asdf.Folders}
 	var calls atomic.Int32
-	s := NewService(store, func() Zones {
+	s := NewService(store, func() foldercheck.Zones {
 		tool := asdf
 		if calls.Add(1) > 1 {
 			tool = installed
 		}
-		return Zones{Reads: sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{tool}, Shell: []string{"/opt/zsh"}}}
+		return foldercheck.Zones{Reads: sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{tool}, Shell: []string{"/opt/zsh"}}}
 	}, nil, nil, "")
 
 	first, err := s.SystemReads(t.Context())
@@ -405,9 +240,9 @@ func TestSystemReadsAreReadAfresh(t *testing.T) {
 
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	stalled := NewService(store, func() Zones {
+	stalled := NewService(store, func() foldercheck.Zones {
 		<-release
-		return Zones{}
+		return foldercheck.Zones{}
 	}, nil, nil, "")
 	stalled.diskTimeout = time.Millisecond
 	_, err = stalled.SystemReads(t.Context())
@@ -419,9 +254,9 @@ func TestSystemReadsAreReadAfresh(t *testing.T) {
 func TestADrawnListPastTheBoundFails(t *testing.T) {
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	s := NewService(newStore(t), func() Zones {
+	s := NewService(newStore(t), func() foldercheck.Zones {
 		<-release
-		return Zones{}
+		return foldercheck.Zones{}
 	}, nil, nil, "")
 	s.diskTimeout = time.Millisecond
 	for _, read := range []func(context.Context) ([]string, error){s.NeverReadable, s.ClosedFolders, s.WideFolders} {
@@ -437,12 +272,12 @@ func TestAStuckReadOfTheZonesIsShared(t *testing.T) {
 	release := make(chan struct{})
 	stuck := make(chan struct{})
 	var calls atomic.Int32
-	s := NewService(newStore(t), func() Zones {
+	s := NewService(newStore(t), func() foldercheck.Zones {
 		if calls.Add(1) == 1 {
 			close(stuck)
 			<-release
 		}
-		return Zones{Reads: sandbox.Reads{System: []string{"/usr"}}}
+		return foldercheck.Zones{Reads: sandbox.Reads{System: []string{"/usr"}}}
 	}, nil, nil, "")
 	s.diskTimeout = time.Millisecond
 	for range 3 {
@@ -473,18 +308,18 @@ func TestAStuckReadOfTheZonesIsShared(t *testing.T) {
 func TestAClosedFolderOpensOnlyAFolderInsideIt(t *testing.T) {
 	f := newGrantFixture(t)
 	store := newStore(t)
-	s := NewService(store, func() Zones { return f.zones }, nil, nil, "")
+	s := NewService(store, func() foldercheck.Zones { return f.zones }, nil, nil, "")
 	closed, err := s.ClosedFolders(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, []string{f.in("Documents")}, closed)
-	assert.Equal(t, "closed", ruleOf(t, s.CheckFolder(t.Context(), f.in("Documents"), false)))
-	assert.NoError(t, s.CheckFolder(t.Context(), f.in("Documents/project"), false))
+	assert.Equal(t, "closed", ruleOf(t, s.CheckFolder(t.Context(), f.in("Documents"), foldercheck.Read)))
+	assert.NoError(t, s.CheckFolder(t.Context(), f.in("Documents/project"), foldercheck.Read))
 }
 
 func TestWideIsTheHomeAndEachFolderOverIt(t *testing.T) {
 	f := newGrantFixture(t)
 	store := newStore(t)
-	s := NewService(store, func() Zones { return f.zones }, nil, nil, "")
+	s := NewService(store, func() foldercheck.Zones { return f.zones }, nil, nil, "")
 	wide, err := s.WideFolders(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, f.home, wide[0])
@@ -508,48 +343,16 @@ func TestACheckResolvesTheZonesNow(t *testing.T) {
 	require.NoError(t, os.RemoveAll(f.in(".ssh")))
 	require.NoError(t, os.Symlink(f.in("dotfiles/ssh-a"), f.in(".ssh")))
 	store := newStore(t)
-	s := NewService(store, func() Zones { return f.zones }, nil, nil, "")
-	assert.Equal(t, "never", ruleOf(t, s.CheckFolder(t.Context(), f.in("dotfiles/ssh-a"), false)))
-	assert.NoError(t, s.CheckFolder(t.Context(), f.in("dotfiles/ssh-b"), false))
+	s := NewService(store, func() foldercheck.Zones { return f.zones }, nil, nil, "")
+	assert.Equal(t, "never", ruleOf(t, s.CheckFolder(t.Context(), f.in("dotfiles/ssh-a"), foldercheck.Read)))
+	assert.NoError(t, s.CheckFolder(t.Context(), f.in("dotfiles/ssh-b"), foldercheck.Read))
 
 	require.NoError(t, os.Remove(f.in(".ssh")))
 	require.NoError(t, os.Symlink(f.in("dotfiles/ssh-b"), f.in(".ssh")))
-	assert.Equal(t, "never", ruleOf(t, s.CheckFolder(t.Context(), f.in("dotfiles/ssh-b"), false)), "the new target")
-	assert.NoError(t, s.CheckFolder(t.Context(), f.in("dotfiles/ssh-a"), false), "the old one is a folder like any other")
+	assert.Equal(t, "never", ruleOf(t, s.CheckFolder(t.Context(), f.in("dotfiles/ssh-b"), foldercheck.Read)), "the new target")
+	assert.NoError(t, s.CheckFolder(t.Context(), f.in("dotfiles/ssh-a"), foldercheck.Read), "the old one is a folder like any other")
 	never, _ := s.Hidden()
 	assert.Equal(t, f.zones.Never, never, "Hidden is the list as the zones name it")
-}
-
-// Naming a folder lists nothing, so one under a folder that can be searched
-// and not listed is granted.
-func TestAFolderUnderOneThatCannotBeListedIsGranted(t *testing.T) {
-	f := newGrantFixture(t)
-	svc := f.in("locked/svc")
-	require.NoError(t, os.MkdirAll(svc, 0o755))
-	require.NoError(t, os.Chmod(f.in("locked"), 0o311))
-	t.Cleanup(func() { os.Chmod(f.in("locked"), 0o755) })
-
-	assert.NoError(t, CheckFolder(svc, false, f.zones, nil))
-	assert.NoError(t, CheckStoredFolder(svc, true, f.zones, nil))
-}
-
-// A command that can write the folder holding a link Kubetail followed could
-// repoint it, so that folder, and any above it, is granted read-only alone.
-func TestAWriteGrantOnOrAboveALinkParentIsRefused(t *testing.T) {
-	f := newGrantFixture(t)
-	parent := f.in("big/cache")
-	require.NoError(t, os.MkdirAll(parent, 0o755))
-	link := filepath.Join(parent, "kubetail")
-	require.NoError(t, os.Symlink(f.in("code/svc"), link))
-	f.zones.Links = []realpath.Link{{Name: link, Parent: parent}}
-
-	err := CheckFolder(parent, true, f.zones, nil)
-	assert.Equal(t, "link-parent", ruleOf(t, err))
-	assert.Equal(t, "Kubetail follows the link "+link+", and a command that can write "+parent+" could repoint it. Grant it read-only.", err.Error())
-	assert.Equal(t, "link-parent", ruleOf(t, CheckFolder(f.in("big"), true, f.zones, nil)), "a folder above one")
-	assert.Equal(t, "link-parent", ruleOf(t, CheckStoredFolder(parent, true, f.zones, nil)), "a stored grant")
-	assert.NoError(t, CheckFolder(parent, false, f.zones, nil), "read-only")
-	assert.NoError(t, CheckFolder(f.in("code"), true, f.zones, nil), "a folder beside it")
 }
 
 // No read-write grant reaches a folder of the PATH: every folder of the
@@ -559,13 +362,13 @@ func TestAWriteGrantOnAShellFolderIsRefusedWithoutPath(t *testing.T) {
 	shell := f.in("tools/shell")
 	require.NoError(t, os.MkdirAll(shell, 0o755))
 	store := newStore(t)
-	s := NewService(store, func() Zones { return f.zones }, nil, nil, "")
+	s := NewService(store, func() foldercheck.Zones { return f.zones }, nil, nil, "")
 	_, err := s.SetShellPath(t.Context(), []string{shell})
 	require.NoError(t, err)
 	require.NoError(t, s.SetPath(t.Context(), "~/code"))
 
-	assert.Equal(t, "tool", ruleOf(t, s.CheckFolder(t.Context(), shell, true)), "the user's terminal still runs it")
-	assert.NoError(t, s.CheckFolder(t.Context(), shell, false))
+	assert.Equal(t, "tool", ruleOf(t, s.CheckFolder(t.Context(), shell, foldercheck.Write)), "the user's terminal still runs it")
+	assert.NoError(t, s.CheckFolder(t.Context(), shell, foldercheck.Read))
 }
 
 // A setting the grammar refuses expands to no folder, and the shell's PATH
@@ -575,23 +378,23 @@ func TestAWriteGrantOnAShellFolderIsRefusedUnderARefusedSetting(t *testing.T) {
 	shell := f.in("tools/shell")
 	require.NoError(t, os.MkdirAll(shell, 0o755))
 	db := appdbtest.Open(t)
-	s := NewService(openStore(t, db), func() Zones { return f.zones }, nil, nil, "")
+	s := NewService(openStore(t, db), func() foldercheck.Zones { return f.zones }, nil, nil, "")
 	_, err := s.SetShellPath(t.Context(), []string{shell})
 	require.NoError(t, err)
 	exec(t, db, `INSERT INTO settings (key, value, created_at, updated_at) VALUES ('sandbox.path', 'bin:$PATH', 0, 0)`)
 
-	assert.Equal(t, "tool", ruleOf(t, s.CheckFolder(t.Context(), shell, true)))
-	assert.NoError(t, s.CheckFolder(t.Context(), f.in("code"), true))
+	assert.Equal(t, "tool", ruleOf(t, s.CheckFolder(t.Context(), shell, foldercheck.Write)))
+	assert.NoError(t, s.CheckFolder(t.Context(), f.in("code"), foldercheck.Write))
 }
 
 func TestAWriteGrantOnATypedPathFolderIsRefused(t *testing.T) {
 	f := newGrantFixture(t)
 	store := newStore(t)
-	s := NewService(store, func() Zones { return f.zones }, nil, nil, "")
+	s := NewService(store, func() foldercheck.Zones { return f.zones }, nil, nil, "")
 	require.NoError(t, s.SetPath(t.Context(), "$PATH:~/code"))
 
-	assert.Equal(t, "tool", ruleOf(t, s.CheckFolder(t.Context(), f.in("code/svc"), true)))
-	assert.Equal(t, "tool", ruleOf(t, s.CheckStoredFolder(t.Context(), f.in("code"), true)))
+	assert.Equal(t, "tool", ruleOf(t, s.CheckFolder(t.Context(), f.in("code/svc"), foldercheck.Write)))
+	assert.Equal(t, "tool", ruleOf(t, s.CheckStoredFolder(t.Context(), f.in("code"), foldercheck.Write)))
 }
 
 // A read of the PATH that fails is an error, never a refusal on the folder:
@@ -600,10 +403,10 @@ func TestAFolderCheckReadThatFailsIsAnError(t *testing.T) {
 	f := newGrantFixture(t)
 	db := appdbtest.Open(t)
 	store := openStore(t, db)
-	s := NewService(store, func() Zones { return f.zones }, nil, nil, "")
+	s := NewService(store, func() foldercheck.Zones { return f.zones }, nil, nil, "")
 	exec(t, db, `DROP TABLE shell_path`)
 
-	err := s.CheckStoredFolder(t.Context(), f.in("code/svc"), true)
+	err := s.CheckStoredFolder(t.Context(), f.in("code/svc"), foldercheck.Write)
 	require.Error(t, err)
-	assert.False(t, errors.As(err, new(FolderRefusal)), "not a refusal")
+	assert.False(t, errors.As(err, new(foldercheck.Refusal)), "not a refusal")
 }

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package settings
+package foldercheck
 
 import (
 	"testing"
@@ -23,10 +23,10 @@ import (
 func TestTmpIsAFixedMountOnLinux(t *testing.T) {
 	f := newGrantFixture(t)
 	for _, p := range []string{"/tmp", "/tmp/x", "/proc", "/proc/1/root", "/dev", "/dev/pts"} {
-		for _, write := range []bool{false, true} {
-			assert.Equal(t, "fixed", ruleOf(t, CheckFolder(p, write, f.zones, nil)), p)
+		for _, access := range []Access{Read, Write} {
+			assert.Equal(t, "fixed", ruleOf(t, Check(p, access, f.zones, nil)), p)
 		}
 	}
-	assert.EqualError(t, CheckFolder("/proc/1/root", false, f.zones, nil),
+	assert.EqualError(t, Check("/proc/1/root", Read, f.zones, nil),
 		"Every sandboxed command has its own /proc; it cannot be granted.")
 }

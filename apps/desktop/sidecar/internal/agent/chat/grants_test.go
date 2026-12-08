@@ -27,6 +27,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
@@ -243,7 +244,7 @@ func TestAChatsRulesAreListedAndRemoved(t *testing.T) {
 	c := seedChat(t, s.db, aChat("1", time.Now()))
 	rule := kubeRule("", permissions.Allow)
 	rule.Scope = "1/web"
-	require.NoError(t, s.GrantFolder(ctx, c.ID, filepath.Join(home, "code"), false))
+	require.NoError(t, s.GrantFolder(ctx, c.ID, filepath.Join(home, "code"), foldercheck.Read))
 
 	added, err := s.addRule(ctx, c.ID, rule)
 	require.NoError(t, err)
@@ -300,7 +301,7 @@ func TestAChatsGrantWritesPingItsKey(t *testing.T) {
 		require.ErrorIs(t, err, gobus.ErrEmpty, what)
 	}
 
-	require.NoError(t, s.GrantFolder(ctx, c.ID, filepath.Join(home, "code"), false))
+	require.NoError(t, s.GrantFolder(ctx, c.ID, filepath.Join(home, "code"), foldercheck.Read))
 	pinged("a folder grant")
 	_, chat := folderGrants(t, s, c.ID)
 	require.NoError(t, s.RevokeFolder(ctx, c.ID, chat[0].ID))
@@ -320,11 +321,11 @@ func TestAChatsGrantWritesPingItsKey(t *testing.T) {
 	quiet("a refused removal")
 	require.ErrorIs(t, s.RevokeFolder(ctx, c.ID, chat[0].ID), ErrGrantGone)
 	quiet("a refused revoke")
-	require.Error(t, s.GrantFolder(ctx, c.ID, filepath.Join(home, "missing"), false))
+	require.Error(t, s.GrantFolder(ctx, c.ID, filepath.Join(home, "missing"), foldercheck.Read))
 	quiet("a refused folder grant")
-	require.ErrorIs(t, s.GrantFolder(ctx, ChatID(appdb.NewID()), filepath.Join(home, "code"), false), ErrChatGone)
+	require.ErrorIs(t, s.GrantFolder(ctx, ChatID(appdb.NewID()), filepath.Join(home, "code"), foldercheck.Read), ErrChatGone)
 	quiet("a grant for a chat that is gone")
-	require.NoError(t, s.GrantFolder(ctx, other.ID, filepath.Join(home, "code"), false))
+	require.NoError(t, s.GrantFolder(ctx, other.ID, filepath.Join(home, "code"), foldercheck.Read))
 	quiet("another chat's grant")
 }
 
@@ -363,11 +364,11 @@ func TestFoldersForNoChatIsTheAlwaysOnes(t *testing.T) {
 	home := grantable(t, s)
 	c := seedChat(t, s.db, aChat("1", time.Now()))
 	code, svc := filepath.Join(home, "code"), filepath.Join(home, "code", "svc")
-	require.NoError(t, s.GrantFolder(t.Context(), "", svc, true))
-	require.NoError(t, s.GrantFolder(t.Context(), c.ID, code, false))
+	require.NoError(t, s.GrantFolder(t.Context(), "", svc, foldercheck.Write))
+	require.NoError(t, s.GrantFolder(t.Context(), c.ID, code, foldercheck.Read))
 
-	assert.Equal(t, []session.Folder{{Path: svc, Write: true}}, foldersFor(t, s, ""), "the always folders alone")
-	assert.Equal(t, []session.Folder{{Path: code}, {Path: svc, Write: true}}, foldersFor(t, s, c.ID),
+	assert.Equal(t, []session.Folder{{Path: svc, Access: foldercheck.Write}}, foldersFor(t, s, ""), "the always folders alone")
+	assert.Equal(t, []session.Folder{{Path: code, Access: foldercheck.Read}, {Path: svc, Access: foldercheck.Write}}, foldersFor(t, s, c.ID),
 		"the chat's, then the always ones")
 	assert.Equal(t, foldersFor(t, s, c.ID), grantedFolders(t, s.sessionFor(c.ID, false, false)))
 }
@@ -378,7 +379,7 @@ func TestNoFolderAppliesWithoutASandbox(t *testing.T) {
 	s := newTestService(t)
 	home := grantable(t, s)
 	c := seedChat(t, s.db, aChat("1", time.Now()))
-	require.NoError(t, s.GrantFolder(t.Context(), "", home, false))
+	require.NoError(t, s.GrantFolder(t.Context(), "", home, foldercheck.Read))
 	require.NotEmpty(t, grantedFolders(t, s.sessionFor(c.ID, false, false)))
 
 	assert.Empty(t, grantedFolders(t, s.sessionFor(c.ID, true, false)), "a chat switched outside the sandbox gets none")
@@ -396,7 +397,7 @@ func TestFoldersForAnswersNoneWithNoSnapshot(t *testing.T) {
 	s := newTestService(t)
 	s.settings = settings.NewService(settingsStore(t, s.db), nil, nil, nil, "")
 	s.sandboxState = sandbox.State{Available: true}
-	require.NoError(t, s.settings.GrantFolder(t.Context(), testutil.GrantableDir(t), false))
+	require.NoError(t, s.settings.GrantFolder(t.Context(), testutil.GrantableDir(t), foldercheck.Read))
 	assert.Empty(t, foldersFor(t, s, ""), "a service with no zones checks no folder")
 }
 
@@ -408,7 +409,7 @@ func TestAFoldersReadThatFailsIsAnError(t *testing.T) {
 	s := newTestService(t)
 	home := grantable(t, s)
 	c := seedChat(t, s.db, aChat("1", time.Now()))
-	require.NoError(t, s.GrantFolder(t.Context(), "", home, false))
+	require.NoError(t, s.GrantFolder(t.Context(), "", home, foldercheck.Read))
 	exec(t, s.db, `DROP TABLE folder_grants`)
 
 	for _, chatID := range []ChatID{"", c.ID} {
@@ -439,7 +440,7 @@ func TestAFailedFolderCheckReadEndsTheWatch(t *testing.T) {
 	assert.Error(t, err, "a chat's grant alone")
 
 	exec(t, s.db, `CREATE TABLE shell_path (id, path)`)
-	require.NoError(t, s.GrantFolder(t.Context(), "", svc, true))
+	require.NoError(t, s.GrantFolder(t.Context(), "", svc, foldercheck.Write))
 	exec(t, s.db, `DROP TABLE shell_path`)
 
 	for _, chatID := range []ChatID{"", c.ID} {
@@ -461,7 +462,7 @@ func TestAGrantIsListedWithItsRefusal(t *testing.T) {
 	home := grantable(t, s)
 	c := seedChat(t, s.db, aChat("1", time.Now()))
 	seedFolderGrant(t, s.db, c.ID, "stored", home, "write")
-	require.NoError(t, s.settings.GrantFolder(t.Context(), filepath.Join(home, ".ssh"), false))
+	require.NoError(t, s.settings.GrantFolder(t.Context(), filepath.Join(home, ".ssh"), foldercheck.Read))
 
 	always, chat := folderGrants(t, s, c.ID)
 	require.Len(t, always, 1)
@@ -481,21 +482,21 @@ func TestAChatsFoldersJoinTheAlwaysOnes(t *testing.T) {
 	code, svc := filepath.Join(home, "code"), filepath.Join(home, "code", "svc")
 	sess := s.sessionFor(c.ID, false, false)
 
-	require.NoError(t, s.GrantFolder(ctx, c.ID, code, false))
-	assert.Equal(t, []session.Folder{{Path: code}}, grantedFolders(t, sess), "a chat's grant is read live")
-	require.NoError(t, s.GrantFolder(ctx, "", svc, true))
-	assert.Equal(t, []session.Folder{{Path: code}, {Path: svc, Write: true}}, grantedFolders(t, sess))
+	require.NoError(t, s.GrantFolder(ctx, c.ID, code, foldercheck.Read))
+	assert.Equal(t, []session.Folder{{Path: code, Access: foldercheck.Read}}, grantedFolders(t, sess), "a chat's grant is read live")
+	require.NoError(t, s.GrantFolder(ctx, "", svc, foldercheck.Write))
+	assert.Equal(t, []session.Folder{{Path: code, Access: foldercheck.Read}, {Path: svc, Access: foldercheck.Write}}, grantedFolders(t, sess))
 
 	always, chat := folderGrants(t, s, c.ID)
 	require.Len(t, always, 1)
 	require.Len(t, chat, 1)
-	assert.Equal(t, FolderGrant{ID: always[0].ID, Path: svc, Write: true}, always[0])
-	assert.Equal(t, FolderGrant{ID: chat[0].ID, Path: code}, chat[0])
+	assert.Equal(t, FolderGrant{ID: always[0].ID, Path: svc, Access: foldercheck.Write}, always[0])
+	assert.Equal(t, FolderGrant{ID: chat[0].ID, Path: code, Access: foldercheck.Read}, chat[0])
 
 	assert.ErrorIs(t, s.RevokeFolder(ctx, "", chat[0].ID), ErrGrantGone, "a chat's grant is revoked through the chat")
 	assert.ErrorIs(t, s.RevokeFolder(ctx, c.ID, always[0].ID), ErrGrantGone, "an always grant is no chat's")
 	require.NoError(t, s.RevokeFolder(ctx, "", always[0].ID))
-	assert.Equal(t, []session.Folder{{Path: code}}, grantedFolders(t, sess))
+	assert.Equal(t, []session.Folder{{Path: code, Access: foldercheck.Read}}, grantedFolders(t, sess))
 	assert.ErrorIs(t, s.RevokeFolder(ctx, "", always[0].ID), ErrGrantGone)
 
 	require.NoError(t, s.RevokeFolder(ctx, c.ID, chat[0].ID))
@@ -513,9 +514,9 @@ func TestAGrantInTheSamePlaceChangesItsMode(t *testing.T) {
 
 	// The chat's grants first, then the always ones, which "" names.
 	for _, grantee := range []ChatID{c.ID, ""} {
-		require.NoError(t, s.GrantFolder(t.Context(), grantee, svc, false))
+		require.NoError(t, s.GrantFolder(t.Context(), grantee, svc, foldercheck.Read))
 		beforeAlways, beforeChat := folderGrants(t, s, c.ID)
-		require.NoError(t, s.GrantFolder(t.Context(), grantee, svc, true))
+		require.NoError(t, s.GrantFolder(t.Context(), grantee, svc, foldercheck.Write))
 		afterAlways, afterChat := folderGrants(t, s, c.ID)
 		before, after := beforeChat, afterChat
 		if grantee == "" {
@@ -523,7 +524,7 @@ func TestAGrantInTheSamePlaceChangesItsMode(t *testing.T) {
 		}
 		require.Len(t, after, 1, "%q: one grant", grantee)
 		assert.Equal(t, before[0].ID, after[0].ID, "%q: the first id", grantee)
-		assert.True(t, after[0].Write, "%q: read-write", grantee)
+		assert.Equal(t, foldercheck.Write, after[0].Access, "%q: read-write", grantee)
 	}
 	always, chat := folderGrants(t, s, c.ID)
 	assert.Len(t, always, 1, "a chat grant beside an always one on the same folder")
@@ -537,13 +538,13 @@ func TestAGrantIsCheckedWhenWritten(t *testing.T) {
 	home := grantable(t, s)
 	c := seedChat(t, s.db, aChat("1", time.Now()))
 
-	var r settings.FolderRefusal
-	require.ErrorAs(t, s.GrantFolder(t.Context(), c.ID, home, true), &r)
-	assert.Equal(t, "home", r.Rule)
-	require.ErrorAs(t, s.GrantFolder(t.Context(), "", filepath.Join(home, ".ssh"), false), &r)
-	assert.Equal(t, "never", r.Rule)
+	var r foldercheck.Refusal
+	require.ErrorAs(t, s.GrantFolder(t.Context(), c.ID, home, foldercheck.Write), &r)
+	assert.Equal(t, foldercheck.RuleHome, r.Rule)
+	require.ErrorAs(t, s.GrantFolder(t.Context(), "", filepath.Join(home, ".ssh"), foldercheck.Read), &r)
+	assert.Equal(t, foldercheck.RuleNever, r.Rule)
 	gone := ChatID(appdb.NewID())
-	assert.ErrorIs(t, s.GrantFolder(t.Context(), gone, home, false), ErrChatGone)
+	assert.ErrorIs(t, s.GrantFolder(t.Context(), gone, home, foldercheck.Read), ErrChatGone)
 
 	always, chat := folderGrants(t, s, c.ID)
 	assert.Empty(t, always)
@@ -558,8 +559,8 @@ func TestAGrantGoesWithTheChat(t *testing.T) {
 	c := seedChat(t, s.db, aChat("1", time.Now()))
 	svc := filepath.Join(home, "code", "svc")
 
-	require.NoError(t, s.GrantFolder(t.Context(), c.ID, svc, true))
-	assert.Equal(t, []session.Folder{{Path: svc, Write: true}}, grantedFolders(t, s.sessionFor(c.ID, false, false)),
+	require.NoError(t, s.GrantFolder(t.Context(), c.ID, svc, foldercheck.Write))
+	assert.Equal(t, []session.Folder{{Path: svc, Access: foldercheck.Write}}, grantedFolders(t, s.sessionFor(c.ID, false, false)),
 		"the chat's next command reads it")
 	assert.Equal(t, 1, rowsIn(t, s.db, "folder_grants"), "a chat's grant is a folder_grants row")
 
@@ -579,7 +580,8 @@ func TestConcurrentGrantsOfOneFolderLeaveOne(t *testing.T) {
 	for _, grantee := range []ChatID{c.ID, ""} {
 		var wg sync.WaitGroup
 		for i := range 8 {
-			wg.Go(func() { assert.NoError(t, s.GrantFolder(t.Context(), grantee, svc, i%2 == 1)) })
+			access := []foldercheck.Access{foldercheck.Read, foldercheck.Write}[i%2]
+			wg.Go(func() { assert.NoError(t, s.GrantFolder(t.Context(), grantee, svc, access)) })
 		}
 		wg.Wait()
 	}

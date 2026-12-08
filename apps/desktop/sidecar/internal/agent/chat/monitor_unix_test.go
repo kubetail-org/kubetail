@@ -36,6 +36,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/rundir"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
@@ -338,7 +339,7 @@ func TestAChatsFoldersNeverReachTheMonitor(t *testing.T) {
 	require.NoError(t, os.MkdirAll(mine, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(always, "a.txt"), []byte("always-granted"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(mine, "b.txt"), []byte("chat-granted"), 0o600))
-	require.NoError(t, r.s.GrantFolder(t.Context(), "", always, false))
+	require.NoError(t, r.s.GrantFolder(t.Context(), "", always, foldercheck.Read))
 	read := "cat " + filepath.Join(always, "a.txt") + "; cat " + filepath.Join(mine, "b.txt")
 
 	// The chat's grant is written once the chat exists: its first turn makes it.
@@ -346,7 +347,7 @@ func TestAChatsFoldersNeverReachTheMonitor(t *testing.T) {
 	chats, err := r.s.List(t.Context())
 	require.NoError(t, err)
 	require.Len(t, chats, 1)
-	require.NoError(t, r.s.GrantFolder(t.Context(), chats[0].ID, mine, false))
+	require.NoError(t, r.s.GrantFolder(t.Context(), chats[0].ID, mine, foldercheck.Read))
 	fakeOf(r.s).SetToolCalls(bashCall(read))
 	msg := send(t, r.s, &chats[0].ID, "k-read", "read them")
 	awaitSettled(t, r.s, msg.ChatID, msg.ID)

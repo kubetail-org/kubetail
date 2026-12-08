@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
 )
 
@@ -149,7 +150,7 @@ func TestTheWalkRefusesALinkSwappedIn(t *testing.T) {
 
 func TestTheWalkRenamesOnTheHandle(t *testing.T) {
 	g := newGrantHome(t)
-	svc := session.Folder{Path: g.in("code/svc"), Write: true}
+	svc := session.Folder{Path: g.in("code/svc"), Access: foldercheck.Write}
 	outside := filepath.Join(filepath.Dir(g.home), "outside")
 	require.NoError(t, os.MkdirAll(outside, 0o755))
 	require.NoError(t, os.MkdirAll(g.in("code/svc/sub"), 0o755))
@@ -186,7 +187,7 @@ func TestTheWalkRenamesOnTheHandle(t *testing.T) {
 
 func TestAWalkMakesTheMissingParents(t *testing.T) {
 	g := newGrantHome(t)
-	svc := session.Folder{Path: g.in("code/svc"), Write: true}
+	svc := session.Folder{Path: g.in("code/svc"), Access: foldercheck.Write}
 	file, err := g.fence.Walk(svc, g.in("code/svc/a/b/c.txt"))
 	require.NoError(t, err)
 	defer file.Close()
@@ -215,7 +216,7 @@ func TestTheFenceCreatesNoClosedPath(t *testing.T) {
 // root, past every check the walk made.
 func TestAnAncestorMadeAfterTheWalkIsNotFollowed(t *testing.T) {
 	g := newGrantHome(t)
-	home := session.Folder{Path: g.home, Write: true}
+	home := session.Folder{Path: g.home, Access: foldercheck.Write}
 	file, err := g.fence.Walk(home, g.in("new/id_ed25519"))
 	require.NoError(t, err)
 	defer file.Close()

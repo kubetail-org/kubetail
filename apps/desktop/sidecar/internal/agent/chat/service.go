@@ -36,6 +36,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/sqlstmt"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/version"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
@@ -228,11 +229,10 @@ type Service interface {
 	// FolderGrants is the always grants and, with a chat, the chat's, each with
 	// why it fails its check now. Empty on a machine with no sandbox.
 	FolderGrants(ctx context.Context, chatID ChatID) (always, chat []FolderGrant, err error)
-	// GrantFolder grants path, read or with write read and write, for the chat
-	// or with no chat always, once it passes its check, a
-	// settings.FolderRefusal otherwise. A grant of a folder already
+	// GrantFolder grants path with access, for the chat or with no chat
+	// always, once it passes its check, a foldercheck.Refusal otherwise. A grant of a folder already
 	// granted in the same place changes that grant's mode and keeps its id.
-	GrantFolder(ctx context.Context, chatID ChatID, path string, write bool) error
+	GrantFolder(ctx context.Context, chatID ChatID, path string, access foldercheck.Access) error
 	// RevokeFolder removes the folder grant id: the chat's, or with no chat an
 	// always one. ErrGrantGone for an id that is not one.
 	RevokeFolder(ctx context.Context, chatID ChatID, id string) error

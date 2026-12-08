@@ -870,7 +870,7 @@ func (r *mutationResolver) FolderGrant(ctx context.Context, chatID *apimeta.Chat
 	if err != nil {
 		return nil, err
 	}
-	if err := r.ChatSvc.GrantFolder(ctx, chat, path, write); err != nil {
+	if err := r.ChatSvc.GrantFolder(ctx, chat, path, accessOf(write)); err != nil {
 		return nil, folderErr(err)
 	}
 	return r.sandboxFoldersAfter(ctx, chat, "The folder was granted")

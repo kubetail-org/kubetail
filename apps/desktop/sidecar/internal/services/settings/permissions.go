@@ -23,6 +23,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 )
 
@@ -74,11 +75,11 @@ type ModeRefusal string
 func (r ModeRefusal) Error() string { return string(r) }
 
 // FolderGrant is one folder grant as stored: its folder, absolute and
-// resolved, and whether it grants writes.
+// resolved, and its access.
 type FolderGrant struct {
-	ID    string
-	Path  string
-	Write bool
+	ID     string
+	Path   string
+	Access foldercheck.Access
 }
 
 // defaultAccount is the account a target's default mode is stored under.
@@ -317,9 +318,9 @@ func (s *Store) FolderGrants(ctx context.Context) ([]FolderGrant, error) {
 
 // GrantFolder writes an always grant of path, which its caller has checked. A
 // folder granted already keeps its grant's id and changes its access.
-func (s *Store) GrantFolder(ctx context.Context, path string, write bool) error {
+func (s *Store) GrantFolder(ctx context.Context, path string, access foldercheck.Access) error {
 	return s.write(ctx, appdb.KeyPermissions, func(st stmts) error {
-		return upsertFolderGrant(ctx, st, appdb.NewID(), path, write, s.now().UnixMilli())
+		return upsertFolderGrant(ctx, st, appdb.NewID(), path, access, s.now().UnixMilli())
 	})
 }
 

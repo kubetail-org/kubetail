@@ -27,6 +27,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
@@ -200,7 +201,7 @@ func TestANoticeTurnListsTheGrantsWhenTheyChanged(t *testing.T) {
 	before := newestContextOf(t, s, first.ChatID)
 	code := filepath.Join(home, "code")
 
-	require.NoError(t, s.GrantFolder(t.Context(), first.ChatID, code, false))
+	require.NoError(t, s.GrantFolder(t.Context(), first.ChatID, code, foldercheck.Read))
 	ft.exit(0)
 	answer := awaitNoticeTurn(t, s, first.ChatID, first.ID)
 
@@ -236,7 +237,7 @@ func TestANoticeTurnListsAGrantMadeAsItStarts(t *testing.T) {
 	var once sync.Once
 	granted := make(chan error, 1)
 	s.onFoldersRead = func() {
-		once.Do(func() { granted <- s.GrantFolder(t.Context(), first.ChatID, code, false) })
+		once.Do(func() { granted <- s.GrantFolder(t.Context(), first.ChatID, code, foldercheck.Read) })
 	}
 	ft.exit(0)
 	require.NoError(t, testutil.Recv(t, granted, "the grant"))
@@ -382,7 +383,7 @@ func TestANoticeTurnRereadsAfterTheSwitchMoves(t *testing.T) {
 	close(tt.hold)
 	ft := testutil.Recv(t, tt.ready, "the task to start")
 	awaitTurnDone(t, turn)
-	require.NoError(t, s.GrantFolder(t.Context(), first.ChatID, filepath.Join(home, "code"), false))
+	require.NoError(t, s.GrantFolder(t.Context(), first.ChatID, filepath.Join(home, "code"), foldercheck.Read))
 
 	var once sync.Once
 	switched := make(chan error, 1)

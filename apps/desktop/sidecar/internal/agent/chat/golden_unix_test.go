@@ -30,6 +30,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
@@ -67,7 +68,7 @@ func TestTheContextBlockMatchesItsGolden(t *testing.T) {
 	})
 	block = s.withSandbox(block, sandboxState{
 		networkThisTurn: true,
-		folders:         []session.Folder{{Path: "/home/ana/src/payments", Write: true}, {Path: "/home/ana/notes"}},
+		folders:         []session.Folder{{Path: "/home/ana/src/payments", Access: foldercheck.Write}, {Path: "/home/ana/notes"}},
 	})
 	// The chats' root is wherever the test runs; the golden names a home.
 	block = strings.ReplaceAll(block, root.Name(), "/home/ana/.local/share/kubetail/chats")

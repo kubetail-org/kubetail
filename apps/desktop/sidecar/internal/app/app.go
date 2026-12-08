@@ -28,7 +28,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"golang.org/x/net/http/httpproxy"
@@ -40,6 +39,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/lifecycle"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/oskeyring"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/logs"
@@ -298,12 +298,11 @@ func newSettingsServiceWith(store *settings.Store, sb sandboxer, shell *bash.Too
 		return settings.NewService(store, nil, nil, nil, "")
 	}
 	home, _ := os.UserHomeDir()
-	zones := func() settings.Zones {
+	zones := func() foldercheck.Zones {
 		sys := sb.System(home, shell.Shell())
-		return settings.Zones{
-			Never: slices.Concat(sb.Never(home), kubetail.DeniedDirs), Open: sys.Files, Reads: sys.Reads.Outside(kubetail.DeniedDirs...), Home: home, NoWrite: sandbox.NoWrite(home),
-			Links: kubetail.Links,
-		}
+		z := foldercheck.NewZones(sb.Never(home), kubetail.DeniedDirs, sys.Files, home, kubetail.Links)
+		z.Reads = sys.Reads.Outside(kubetail.DeniedDirs...)
+		return z
 	}
 	return settings.NewService(store, zones, pathResolver(sb, kubetail.DeniedDirs, tmpDir), filepath.SplitList(bash.DefaultPath), fault)
 }
