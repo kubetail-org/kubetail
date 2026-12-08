@@ -13,6 +13,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/monitor"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/logs"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/logs/logline"
@@ -376,8 +377,9 @@ type SandboxFolder struct {
 	// The grant's id.
 	ID string `json:"id"`
 	// The folder, absolute and resolved. User text: draw it through VisibleText.
-	Path  string `json:"path"`
-	Write bool   `json:"write"`
+	Path string `json:"path"`
+	// What a sandboxed command may do in the folder.
+	Access foldercheck.Access `json:"access"`
 	// Why the folder fails its check now, so no run takes it; null when it passes. User text: draw it through VisibleText.
 	Refusal *string `json:"refusal,omitempty"`
 }
@@ -443,64 +445,6 @@ type SandboxToolchain struct {
 }
 
 type Subscription struct {
-}
-
-// How long a folder grant lasts.
-type GrantDuration string
-
-const (
-	// For one chat: a grant of the chat's, gone with it.
-	GrantDurationChat GrantDuration = "Chat"
-	// For every chat.
-	GrantDurationAlways GrantDuration = "Always"
-)
-
-var AllGrantDuration = []GrantDuration{
-	GrantDurationChat,
-	GrantDurationAlways,
-}
-
-func (e GrantDuration) IsValid() bool {
-	switch e {
-	case GrantDurationChat, GrantDurationAlways:
-		return true
-	}
-	return false
-}
-
-func (e GrantDuration) String() string {
-	return string(e)
-}
-
-func (e *GrantDuration) UnmarshalGQL(v any) error {
-	str, ok := v.(string)
-	if !ok {
-		return fmt.Errorf("enums must be strings")
-	}
-
-	*e = GrantDuration(str)
-	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid GrantDuration", str)
-	}
-	return nil
-}
-
-func (e GrantDuration) MarshalGQL(w io.Writer) {
-	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
-}
-
-func (e *GrantDuration) UnmarshalJSON(b []byte) error {
-	s, err := strconv.Unquote(string(b))
-	if err != nil {
-		return err
-	}
-	return e.UnmarshalGQL(s)
-}
-
-func (e GrantDuration) MarshalJSON() ([]byte, error) {
-	var buf bytes.Buffer
-	e.MarshalGQL(&buf)
-	return buf.Bytes(), nil
 }
 
 type LogsTailFrameType string

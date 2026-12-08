@@ -341,9 +341,9 @@ func TestAChatsSessionReadsItsFoldersLive(t *testing.T) {
 	code, svc := filepath.Join(home, "code"), filepath.Join(home, "code", "svc")
 	sess := s.sessionFor(c.ID, false, false)
 
-	require.NoError(t, s.grants.Grant(ctx, c.ID, code, foldercheck.Read))
+	grantFolder(t, s.grants, c.ID, code, foldercheck.Read)
 	assert.Equal(t, []session.Folder{{Path: code, Access: foldercheck.Read}}, grantedFolders(t, sess), "a chat's grant is read live")
-	require.NoError(t, s.grants.Grant(ctx, "", svc, foldercheck.Write))
+	grantFolder(t, s.grants, "", svc, foldercheck.Write)
 	assert.Equal(t, []session.Folder{{Path: code, Access: foldercheck.Read}, {Path: svc, Access: foldercheck.Write}}, grantedFolders(t, sess),
 		"the chat's, then the always ones")
 
@@ -361,7 +361,7 @@ func TestNoFolderAppliesWithoutASandbox(t *testing.T) {
 	s := newTestService(t)
 	home := grantable(t, s)
 	c := seedChat(t, s.db, aChat("1", time.Now()))
-	require.NoError(t, s.grants.Grant(t.Context(), "", home, foldercheck.Read))
+	grantFolder(t, s.grants, "", home, foldercheck.Read)
 	require.NotEmpty(t, grantedFolders(t, s.sessionFor(c.ID, false, false)))
 
 	assert.Empty(t, grantedFolders(t, s.sessionFor(c.ID, true, false)), "a chat switched outside the sandbox gets none")
@@ -388,7 +388,7 @@ func TestAFoldersReadThatFailsIsAnError(t *testing.T) {
 	s := newTestService(t)
 	home := grantable(t, s)
 	c := seedChat(t, s.db, aChat("1", time.Now()))
-	require.NoError(t, s.grants.Grant(t.Context(), "", home, foldercheck.Read))
+	grantFolder(t, s.grants, "", home, foldercheck.Read)
 	exec(t, s.db, `DROP TABLE folder_grants`)
 
 	_, err := s.sessionFor(c.ID, false, false).GrantedFolders(t.Context())

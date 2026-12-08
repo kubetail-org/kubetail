@@ -76,8 +76,9 @@ stderr and never stops it. → [ADR: JSON logs rendered by the host](../docs/adr
 [ADR: two processes, two log files](../docs/adr/2026-09-08-two-processes-two-log-files.md).
 
 - `graph/` — resolver deps are non-nil; tests wire fakes. A domain refusal reaches the wire as
-  `KUBETAIL_VALIDATION_ERROR` through a mapper in `graph/util.go`. A `Chat` folder grant with no
-  `chatID` is refused, never widened to every chat.
+  `KUBETAIL_VALIDATION_ERROR` through a mapper in `graph/util.go`. A chat's folder grant
+  mutation takes a non-null `chatID` and refuses an empty one (`requireChat`), which
+  `foldergrants` reads as the always grants: it never widens to every chat.
 - `grpc/` — committed protoc output, from `make generate-desktop`; it owns `IsGRPCRequest`.
 - `internal/` → [ADR: services, lib and the rest](../docs/adr/2026-10-06-sidecar-packages-group-into-services-lib-and-the-rest.md):
   `services/` holds state outliving a request, reached from `graph/`/`grpc/`; `lib/` holds no

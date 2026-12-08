@@ -34,7 +34,7 @@ const { SandboxFolderGroups } = await import('./sandbox-folders');
 const folder = (path: string, extra: Partial<SandboxFolder> = {}): SandboxFolder => ({
   id: path,
   path,
-  write: false,
+  access: 'Read',
   refusal: null,
   ...extra,
 });
@@ -98,7 +98,7 @@ beforeEach(() => {
 describe('SandboxFolderGroups', () => {
   it('lists each always grant with its access and a refused reason', () => {
     withFolders({
-      always: [folder('/Users/ren/src', { write: true }), folder('/Users/ren/k9s', { refusal: 'not a folder' })],
+      always: [folder('/Users/ren/src', { access: 'Write' }), folder('/Users/ren/k9s', { refusal: 'not a folder' })],
     });
     render(<SandboxFolderGroups path={pathOf()} />);
 
@@ -121,14 +121,14 @@ describe('SandboxFolderGroups', () => {
     render(<SandboxFolderGroups path={pathOf()} />);
     await userEvent.click(screen.getByRole('combobox'));
     await userEvent.click(await screen.findByRole('option', { name: 'Read and write' }));
-    expect(folders.current.grant).toHaveBeenCalledWith('/Users/ren/k9s', true, 'Always');
+    expect(folders.current.grant).toHaveBeenCalledWith('/Users/ren/k9s', 'Write', false);
   });
 
   it('removes a folder, and draws a refused remove', async () => {
     withFolders({ always: [folder('/Users/ren/k9s')], revokeError: 'held' });
     render(<SandboxFolderGroups path={pathOf()} />);
     await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
-    expect(folders.current.revoke).toHaveBeenCalledWith('/Users/ren/k9s', 'Always');
+    expect(folders.current.revoke).toHaveBeenCalledWith('/Users/ren/k9s', false);
     expect(screen.getByText('held')).toBeInTheDocument();
   });
 
@@ -160,7 +160,7 @@ describe('SandboxFolderGroups', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add folder' }));
     await userEvent.type(screen.getByRole('textbox'), '/Users/ren/new');
     await userEvent.click(screen.getByRole('button', { name: 'Add' }));
-    expect(folders.current.grant).toHaveBeenCalledWith('/Users/ren/new', false, 'Always');
+    expect(folders.current.grant).toHaveBeenCalledWith('/Users/ren/new', 'Read', false);
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 

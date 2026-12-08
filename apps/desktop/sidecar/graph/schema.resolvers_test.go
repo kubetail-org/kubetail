@@ -1485,6 +1485,17 @@ func TestLLMDialectBindsEveryMember(t *testing.T) {
 	assert.Equal(t, held, declared)
 }
 
+// Every FolderAccess member is the Access spelled as folder_grants stores it,
+// and the Go set and the schema's are the same set.
+func TestFolderAccessBindsEveryMember(t *testing.T) {
+	declared := map[string]bool{}
+	for _, v := range graph.NewExecutableSchema(graph.Config{}).Schema().Types["FolderAccess"].EnumValues {
+		declared[strings.ToLower(v.Name)] = true
+	}
+	held := map[string]bool{string(foldercheck.Read): true, string(foldercheck.Write): true}
+	assert.Equal(t, held, declared)
+}
+
 // --- chat ---
 
 // newChatServer is a GraphQL server over a real chat service on the fake,

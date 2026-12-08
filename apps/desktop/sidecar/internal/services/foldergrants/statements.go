@@ -34,11 +34,11 @@ var statements = []sqlstmt.Statement{
 	// OnBoth, since a notice turn reads the grants again in its transaction.
 	stmtSelect: sqlstmt.OnBoth(`SELECT id, folder, access FROM folder_grants
 	WHERE chat_id IS nullif(?, '') ORDER BY created_at, id`),
-	// Inserts nothing for a chat that is gone. A folder granted again keeps
-	// its row's id and created_at, and changes its access.
+	// Inserts nothing, and returns no row, for a chat that is gone. A folder
+	// granted again keeps its row's id and created_at, and changes its access.
 	stmtUpsert: sqlstmt.OnWriter(`INSERT INTO folder_grants (id, chat_id, folder, access, created_at)
 	SELECT ?1, nullif(?2, ''), ?3, ?4, ?5 WHERE ?2 = '' OR EXISTS (SELECT 1 FROM chats WHERE id = ?2)
-	ON CONFLICT (ifnull(chat_id, ''), folder) DO UPDATE SET access = excluded.access`),
+	ON CONFLICT (ifnull(chat_id, ''), folder) DO UPDATE SET access = excluded.access RETURNING id`),
 	stmtDelete: sqlstmt.OnWriter(`DELETE FROM folder_grants WHERE chat_id IS nullif(?, '') AND id = ?`),
 }
 

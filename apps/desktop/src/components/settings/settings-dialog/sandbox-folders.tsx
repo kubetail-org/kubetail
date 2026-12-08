@@ -24,6 +24,7 @@ import { type ReactNode, useState } from 'react';
 
 import { VisibleText } from '@/components/primitives/visible-text';
 import { FolderGrantForm } from '@/components/settings/folder-grant-form';
+import type { FolderAccess } from '@/gql/graphql';
 import { isMacOS } from '@/lib/platform';
 import { type SandboxFolder, useSandboxFolders } from '@/lib/sandbox-folders';
 import type { SandboxPath } from '@/lib/sandbox-path';
@@ -84,8 +85,8 @@ export function SandboxFolderGroups({ path }: { path: SandboxPath }) {
               folder={folder}
               home={home}
               busy={revoking.has(folder.id)}
-              onAccess={(write) => grant(folder.path, write, 'Always')}
-              onRemove={() => revoke(folder.id, 'Always')}
+              onAccess={(access) => grant(folder.path, access, false)}
+              onRemove={() => revoke(folder.id, false)}
             />
           ))}
         </FolderGroup>
@@ -194,23 +195,22 @@ function GrantedFolder({
   folder: SandboxFolder;
   home: string | undefined;
   busy: boolean;
-  onAccess: (write: boolean) => void;
+  onAccess: (access: FolderAccess) => void;
   onRemove: () => void;
 }) {
-  // Destructured: the HTML-sink lint refuses any `.write`.
-  const { path, write, refusal } = folder;
+  const { path, access, refusal } = folder;
   return (
     <FolderRow
       dir={path}
       control={
         <>
-          <Select value={write ? 'write' : 'read'} onValueChange={(v) => onAccess(v === 'write')} disabled={busy}>
+          <Select value={access} onValueChange={(v) => onAccess(v as FolderAccess)} disabled={busy}>
             <SelectTrigger size="sm" className="w-36">
-              <SelectValue>{(v) => (v === 'write' ? 'Read and write' : 'Read')}</SelectValue>
+              <SelectValue>{(v) => (v === 'Write' ? 'Read and write' : 'Read')}</SelectValue>
             </SelectTrigger>
             <SelectContent alignItemWithTrigger={false}>
-              <SelectItem value="read">Read</SelectItem>
-              <SelectItem value="write">Read and write</SelectItem>
+              <SelectItem value="Read">Read</SelectItem>
+              <SelectItem value="Write">Read and write</SelectItem>
             </SelectContent>
           </Select>
           <Button size="sm" variant="ghost" disabled={busy} onClick={onRemove}>

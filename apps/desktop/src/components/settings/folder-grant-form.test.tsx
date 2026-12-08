@@ -66,13 +66,13 @@ describe('FolderGrantForm', () => {
     render(<FolderGrantForm durations={['Always']} submitLabel="Add" />);
     await userEvent.type(field(), ' /Users/ren/code  ');
     await userEvent.click(screen.getByRole('button', { name: 'Add' }));
-    expect(folders.current.grant).toHaveBeenCalledWith(' /Users/ren/code  ', false, 'Always');
+    expect(folders.current.grant).toHaveBeenCalledWith(' /Users/ren/code  ', 'Read', false);
     expect(field()).toHaveValue('');
 
     await userEvent.type(field(), '/Users/ren/svc');
     await userEvent.click(screen.getByRole('checkbox', { name: 'read and write' }));
     await userEvent.click(screen.getByRole('button', { name: 'Add' }));
-    expect(folders.current.grant).toHaveBeenLastCalledWith('/Users/ren/svc', true, 'Always');
+    expect(folders.current.grant).toHaveBeenLastCalledWith('/Users/ren/svc', 'Write', false);
     expect(screen.getByRole('checkbox', { name: 'read and write' })).not.toBeChecked();
   });
 
@@ -107,13 +107,13 @@ describe('FolderGrantForm', () => {
 
     await userEvent.type(field(), '/Users/ren/code');
     await userEvent.click(screen.getByRole('button', { name: 'Grant' }));
-    expect(folders.current.grant).toHaveBeenLastCalledWith('/Users/ren/code', false, 'Chat');
+    expect(folders.current.grant).toHaveBeenLastCalledWith('/Users/ren/code', 'Read', true);
 
     await userEvent.click(screen.getByRole('tab', { name: 'Always' }));
     expect(screen.getByRole('tab', { name: 'Always', selected: true })).toBeInTheDocument();
     await userEvent.type(field(), '/Users/ren/svc');
     await userEvent.click(screen.getByRole('button', { name: 'Grant' }));
-    expect(folders.current.grant).toHaveBeenLastCalledWith('/Users/ren/svc', false, 'Always');
+    expect(folders.current.grant).toHaveBeenLastCalledWith('/Users/ren/svc', 'Read', false);
   });
 
   it('draws no picker for Always alone', () => {
@@ -190,7 +190,7 @@ describe('FolderGrantForm', () => {
     rerender(<FolderGrantForm durations={['Always']} submitLabel="Grant" onCancel={onCancel} />);
     expect(field()).toHaveValue('/Users/ren/code');
     await userEvent.click(screen.getByRole('button', { name: 'Grant' }));
-    expect(folders.current.grant).toHaveBeenCalledWith('/Users/ren/code', false, 'Always');
+    expect(folders.current.grant).toHaveBeenCalledWith('/Users/ren/code', 'Read', false);
   });
 
   it('calls onGranted once the sidecar takes the grant, and not on a refusal', async () => {

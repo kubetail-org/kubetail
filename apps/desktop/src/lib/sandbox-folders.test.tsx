@@ -33,8 +33,8 @@ vi.mock('@/gql', () => ({ graphql: (source: string) => /(?:query|subscription|mu
 
 const { useSandboxFolders } = await import('./sandbox-folders');
 
-const code = { id: 'a', path: '/Users/ren/code', write: false, refusal: null };
-const gone = { id: 'b', path: '/Users/ren/gone', write: true, refusal: 'This folder does not exist.' };
+const code = { id: 'a', path: '/Users/ren/code', access: 'Read', refusal: null };
+const gone = { id: 'b', path: '/Users/ren/gone', access: 'Write', refusal: 'This folder does not exist.' };
 const folders = {
   always: [code],
   chat: [gone],
@@ -52,6 +52,8 @@ beforeEach(() => {
   }));
   mutations.FolderGrant = vi.fn();
   mutations.FolderRevoke = vi.fn();
+  mutations.ChatFolderGrant = vi.fn();
+  mutations.ChatFolderRevoke = vi.fn();
   useMutationMock.mockImplementation((doc: string) => [{}, mutations[doc]]);
 });
 
@@ -116,45 +118,48 @@ describe('useSandboxFolders', () => {
 
     let granted!: Promise<boolean>;
     act(() => {
-      granted = result.current.grant('/Users/ren/code', true, 'Always');
+      granted = result.current.grant('/Users/ren/code', 'Write', false);
     });
-    expect(mutations.FolderGrant).toHaveBeenCalledWith({
-      chatID: null,
-      path: '/Users/ren/code',
-      write: true,
-      duration: 'Always',
-    });
+    expect(mutations.FolderGrant).toHaveBeenCalledWith({ path: '/Users/ren/code', access: 'Write' });
     expect(result.current.granting).toBe(true);
 
-    await act(async () => answer({ data: { folderGrant: {} } }));
+    await act(async () => answer({ data: { folderGrant: { id: 'a' } } }));
     await expect(granted).resolves.toBe(true);
     expect(result.current.granting).toBe(false);
   });
 
-  it('names the chat on a grant for it', async () => {
-    mutations.FolderGrant.mockResolvedValue({ data: { folderGrant: {} } });
+  it('grants a folder to the chat with the chat mutation', async () => {
+    mutations.ChatFolderGrant.mockResolvedValue({ data: { chatFolderGrant: { id: 'b' } } });
     const { result } = renderHook(() => useSandboxFolders('c1'));
     await act(async () => {
-      await result.current.grant('/Users/ren/code', false, 'Chat');
+      await result.current.grant('/Users/ren/code', 'Read', true);
     });
-    expect(mutations.FolderGrant).toHaveBeenCalledWith(expect.objectContaining({ chatID: 'c1', duration: 'Chat' }));
+    expect(mutations.ChatFolderGrant).toHaveBeenCalledWith({ chatID: 'c1', path: '/Users/ren/code', access: 'Read' });
+    expect(mutations.FolderGrant).not.toHaveBeenCalled();
   });
 
-  // A grant that took though its answer could not be read is taken, so the
-  // form closes, and says what happened.
-  it('takes a grant whose answer could not be read', async () => {
-    mutations.FolderGrant.mockResolvedValue({
-      error: {
-        graphQLErrors: [{ message: 'The folder was granted, but…', extensions: { code: 'KUBETAIL_SAVED_UNREAD' } }],
-      },
-    });
-    const { result } = renderHook(() => useSandboxFolders());
-    let granted!: boolean;
+  // A grant for every chat names no chat, though the hook has one.
+  it('grants a folder always from a chat with the always mutation', async () => {
+    mutations.FolderGrant.mockResolvedValue({ data: { folderGrant: { id: 'a' } } });
+    const { result } = renderHook(() => useSandboxFolders('c1'));
     await act(async () => {
-      granted = await result.current.grant('/Users/ren/code', false, 'Always');
+      await result.current.grant('/Users/ren/code', 'Read', false);
     });
-    expect(granted).toBe(true);
-    expect(result.current.grantError).toEqual({ message: 'The folder was granted, but…', target: null });
+    expect(mutations.FolderGrant).toHaveBeenCalledWith({ path: '/Users/ren/code', access: 'Read' });
+    expect(mutations.ChatFolderGrant).not.toHaveBeenCalled();
+  });
+
+  it("refuses a chat's grant and revoke with no chat, sending neither", async () => {
+    const { result } = renderHook(() => useSandboxFolders());
+    let granted = true;
+    await act(async () => {
+      granted = await result.current.grant('/Users/ren/code', 'Read', true);
+      await result.current.revoke('b', true);
+    });
+    expect(granted).toBe(false);
+    expect(result.current.grantError).toEqual({ message: 'This grant needs a chat.', target: null });
+    expect(result.current.revokeError).toBe('This grant needs a chat.');
+    Object.values(mutations).forEach((mutation) => expect(mutation).not.toHaveBeenCalled());
   });
 
   it("keeps a refused grant's reason, and a link's target", async () => {
@@ -171,7 +176,7 @@ describe('useSandboxFolders', () => {
     const { result } = renderHook(() => useSandboxFolders());
     let granted!: boolean;
     await act(async () => {
-      granted = await result.current.grant('/Users/ren/src', false, 'Always');
+      granted = await result.current.grant('/Users/ren/src', 'Read', false);
     });
     expect(granted).toBe(false);
     expect(result.current.grantError).toEqual({
@@ -183,7 +188,7 @@ describe('useSandboxFolders', () => {
       error: { graphQLErrors: [{ message: 'Your home can be granted read-only.', extensions: { rule: 'home' } }] },
     });
     await act(async () => {
-      await result.current.grant('/Users/ren', true, 'Always');
+      await result.current.grant('/Users/ren', 'Write', false);
     });
     expect(result.current.grantError).toEqual({ message: 'Your home can be granted read-only.', target: null });
   });
@@ -191,19 +196,20 @@ describe('useSandboxFolders', () => {
   it('revokes a grant, in flight by its id, and keeps a refusal', async () => {
     mutations.FolderRevoke.mockResolvedValue({ error: { graphQLErrors: [{ message: 'Record not found' }] } });
     const { result } = renderHook(() => useSandboxFolders());
-    await act(async () => result.current.revoke('a', 'Always'));
-    expect(mutations.FolderRevoke).toHaveBeenCalledWith({ chatID: null, id: 'a', duration: 'Always' });
+    await act(async () => result.current.revoke('a', false));
+    expect(mutations.FolderRevoke).toHaveBeenCalledWith({ id: 'a' });
     expect(result.current.revokeError).toBe('Record not found');
     expect(result.current.revoking).toEqual(new Set());
   });
 
-  // A chat's folder grant is no rule: it is revoked with folderRevoke, naming
-  // the chat.
+  // A chat's folder grant is no rule: it is revoked with chatFolderRevoke,
+  // naming the chat.
   it("revokes a chat's grant as the chat's", async () => {
-    mutations.FolderRevoke.mockResolvedValue({ data: { folderRevoke: {} } });
+    mutations.ChatFolderRevoke.mockResolvedValue({ data: { chatFolderRevoke: true } });
     const { result } = renderHook(() => useSandboxFolders('c1'));
-    await act(async () => result.current.revoke('b', 'Chat'));
-    expect(mutations.FolderRevoke).toHaveBeenCalledWith({ chatID: 'c1', id: 'b', duration: 'Chat' });
+    await act(async () => result.current.revoke('b', true));
+    expect(mutations.ChatFolderRevoke).toHaveBeenCalledWith({ chatID: 'c1', id: 'b' });
+    expect(mutations.FolderRevoke).not.toHaveBeenCalled();
     expect(result.current.revokeError).toBeNull();
   });
 });

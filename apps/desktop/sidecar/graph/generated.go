@@ -23,6 +23,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/oauth"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/rawjson"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
@@ -893,6 +894,8 @@ type ComplexityRoot struct {
 		BackgroundTaskStop              func(childComplexity int, id chat.ToolCallID) int
 		ChatCancel                      func(childComplexity int, chatID apimeta.ChatID) int
 		ChatDelete                      func(childComplexity int, id apimeta.ChatID) int
+		ChatFolderGrant                 func(childComplexity int, chatID apimeta.ChatID, path string, access foldercheck.Access) int
+		ChatFolderRevoke                func(childComplexity int, chatID apimeta.ChatID, id string) int
 		ChatGPTConnect                  func(childComplexity int, fresh bool) int
 		ChatGPTConnectCancel            func(childComplexity int) int
 		ChatGPTDisconnect               func(childComplexity int) int
@@ -914,8 +917,8 @@ type ComplexityRoot struct {
 		EnvVarRemove                    func(childComplexity int, clusterID *apimeta.ClusterID, name string) int
 		EnvVarSet                       func(childComplexity int, clusterID *apimeta.ClusterID, name string, value string, target envvars.Target) int
 		EnvVarsImport                   func(childComplexity int, names []string) int
-		FolderGrant                     func(childComplexity int, chatID *apimeta.ChatID, path string, write bool, duration model.GrantDuration) int
-		FolderRevoke                    func(childComplexity int, chatID *apimeta.ChatID, id string, duration model.GrantDuration) int
+		FolderGrant                     func(childComplexity int, path string, access foldercheck.Access) int
+		FolderRevoke                    func(childComplexity int, id string) int
 		GitHubConnect                   func(childComplexity int) int
 		GitHubConnectCancel             func(childComplexity int) int
 		GitHubDisconnect                func(childComplexity int) int
@@ -1142,10 +1145,10 @@ type ComplexityRoot struct {
 	}
 
 	SandboxFolder struct {
+		Access  func(childComplexity int) int
 		ID      func(childComplexity int) int
 		Path    func(childComplexity int) int
 		Refusal func(childComplexity int) int
-		Write   func(childComplexity int) int
 	}
 
 	SandboxFolders struct {
@@ -1457,8 +1460,10 @@ type MutationResolver interface {
 	PermissionRuleUpdate(ctx context.Context, id string, input model.PermissionRuleInput) (*model.PermissionSettings, error)
 	PermissionRuleRemove(ctx context.Context, id string) (*model.PermissionSettings, error)
 	ChatPermissionRuleRemove(ctx context.Context, chatID apimeta.ChatID, id string) ([]*permissions.Rule, error)
-	FolderGrant(ctx context.Context, chatID *apimeta.ChatID, path string, write bool, duration model.GrantDuration) (*model.SandboxFolders, error)
-	FolderRevoke(ctx context.Context, chatID *apimeta.ChatID, id string, duration model.GrantDuration) (*model.SandboxFolders, error)
+	FolderGrant(ctx context.Context, path string, access foldercheck.Access) (*model.SandboxFolder, error)
+	FolderRevoke(ctx context.Context, id string) (bool, error)
+	ChatFolderGrant(ctx context.Context, chatID apimeta.ChatID, path string, access foldercheck.Access) (*model.SandboxFolder, error)
+	ChatFolderRevoke(ctx context.Context, chatID apimeta.ChatID, id string) (bool, error)
 	AuthLoginStart(ctx context.Context) (bool, error)
 	AuthLogout(ctx context.Context) (bool, error)
 	ChatGPTConnect(ctx context.Context, fresh bool) (bool, error)
@@ -4766,6 +4771,28 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.ChatDelete(childComplexity, args["id"].(apimeta.ChatID)), true
+	case "Mutation.chatFolderGrant":
+		if e.ComplexityRoot.Mutation.ChatFolderGrant == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_chatFolderGrant_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.ChatFolderGrant(childComplexity, args["chatID"].(apimeta.ChatID), args["path"].(string), args["access"].(foldercheck.Access)), true
+	case "Mutation.chatFolderRevoke":
+		if e.ComplexityRoot.Mutation.ChatFolderRevoke == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_chatFolderRevoke_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.ChatFolderRevoke(childComplexity, args["chatID"].(apimeta.ChatID), args["id"].(string)), true
 	case "Mutation.chatGPTConnect":
 		if e.ComplexityRoot.Mutation.ChatGPTConnect == nil {
 			break
@@ -4992,7 +5019,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.FolderGrant(childComplexity, args["chatID"].(*apimeta.ChatID), args["path"].(string), args["write"].(bool), args["duration"].(model.GrantDuration)), true
+		return e.ComplexityRoot.Mutation.FolderGrant(childComplexity, args["path"].(string), args["access"].(foldercheck.Access)), true
 	case "Mutation.folderRevoke":
 		if e.ComplexityRoot.Mutation.FolderRevoke == nil {
 			break
@@ -5003,7 +5030,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.FolderRevoke(childComplexity, args["chatID"].(*apimeta.ChatID), args["id"].(string), args["duration"].(model.GrantDuration)), true
+		return e.ComplexityRoot.Mutation.FolderRevoke(childComplexity, args["id"].(string)), true
 	case "Mutation.gitHubConnect":
 		if e.ComplexityRoot.Mutation.GitHubConnect == nil {
 			break
@@ -6128,6 +6155,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.SandboxExecutablesReport.Probing(childComplexity), true
 
+	case "SandboxFolder.access":
+		if e.ComplexityRoot.SandboxFolder.Access == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SandboxFolder.Access(childComplexity), true
 	case "SandboxFolder.id":
 		if e.ComplexityRoot.SandboxFolder.ID == nil {
 			break
@@ -6146,12 +6179,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.SandboxFolder.Refusal(childComplexity), true
-	case "SandboxFolder.write":
-		if e.ComplexityRoot.SandboxFolder.Write == nil {
-			break
-		}
-
-		return e.ComplexityRoot.SandboxFolder.Write(childComplexity), true
 
 	case "SandboxFolders.always":
 		if e.ComplexityRoot.SandboxFolders.Always == nil {
@@ -8927,8 +8954,8 @@ func (ec *executionContext) childFields_SandboxFolder(ctx context.Context, field
 		return ec.fieldContext_SandboxFolder_id(ctx, field)
 	case "path":
 		return ec.fieldContext_SandboxFolder_path(ctx, field)
-	case "write":
-		return ec.fieldContext_SandboxFolder_write(ctx, field)
+	case "access":
+		return ec.fieldContext_SandboxFolder_access(ctx, field)
 	case "refusal":
 		return ec.fieldContext_SandboxFolder_refusal(ctx, field)
 	}
@@ -9434,6 +9461,58 @@ func (ec *executionContext) field_Mutation_chatDelete_args(ctx context.Context, 
 		return nil, err
 	}
 	args["id"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_chatFolderGrant_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "chatID",
+		func(ctx context.Context, v any) (apimeta.ChatID, error) {
+			return ec.unmarshalNChatID2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋlibᚋapimetaᚐChatID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["chatID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "path",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["path"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "access",
+		func(ctx context.Context, v any) (foldercheck.Access, error) {
+			return ec.unmarshalNFolderAccess2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋrunᚋfoldercheckᚐAccess(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["access"] = arg2
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_chatFolderRevoke_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "chatID",
+		func(ctx context.Context, v any) (apimeta.ChatID, error) {
+			return ec.unmarshalNChatID2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋlibᚋapimetaᚐChatID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["chatID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg1
 	return args, nil
 }
 
@@ -9956,68 +10035,36 @@ func (ec *executionContext) field_Mutation_envVarsImport_args(ctx context.Contex
 func (ec *executionContext) field_Mutation_folderGrant_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "chatID",
-		func(ctx context.Context, v any) (*apimeta.ChatID, error) {
-			return ec.unmarshalOChatID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋlibᚋapimetaᚐChatID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["chatID"] = arg0
-	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "path",
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "path",
 		func(ctx context.Context, v any) (string, error) {
 			return ec.unmarshalNString2string(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["path"] = arg1
-	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "write",
-		func(ctx context.Context, v any) (bool, error) {
-			return ec.unmarshalNBoolean2bool(ctx, v)
+	args["path"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "access",
+		func(ctx context.Context, v any) (foldercheck.Access, error) {
+			return ec.unmarshalNFolderAccess2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋrunᚋfoldercheckᚐAccess(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["write"] = arg2
-	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "duration",
-		func(ctx context.Context, v any) (model.GrantDuration, error) {
-			return ec.unmarshalNGrantDuration2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐGrantDuration(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["duration"] = arg3
+	args["access"] = arg1
 	return args, nil
 }
 
 func (ec *executionContext) field_Mutation_folderRevoke_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "chatID",
-		func(ctx context.Context, v any) (*apimeta.ChatID, error) {
-			return ec.unmarshalOChatID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋlibᚋapimetaᚐChatID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["chatID"] = arg0
-	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
 		func(ctx context.Context, v any) (string, error) {
 			return ec.unmarshalNString2string(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["id"] = arg1
-	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "duration",
-		func(ctx context.Context, v any) (model.GrantDuration, error) {
-			return ec.unmarshalNGrantDuration2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐGrantDuration(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["duration"] = arg2
+	args["id"] = arg0
 	return args, nil
 }
 
@@ -25674,11 +25721,11 @@ func (ec *executionContext) _Mutation_folderGrant(ctx context.Context, field gra
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().FolderGrant(ctx, fc.Args["chatID"].(*apimeta.ChatID), fc.Args["path"].(string), fc.Args["write"].(bool), fc.Args["duration"].(model.GrantDuration))
+			return ec.Resolvers.Mutation().FolderGrant(ctx, fc.Args["path"].(string), fc.Args["access"].(foldercheck.Access))
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *model.SandboxFolders) graphql.Marshaler {
-			return ec.marshalNSandboxFolders2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐSandboxFolders(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v *model.SandboxFolder) graphql.Marshaler {
+			return ec.marshalNSandboxFolder2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐSandboxFolder(ctx, selections, v)
 		},
 		true,
 		true,
@@ -25691,7 +25738,7 @@ func (ec *executionContext) fieldContext_Mutation_folderGrant(ctx context.Contex
 		IsMethod:   true,
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_SandboxFolders(ctx, field)
+			return ec.childFields_SandboxFolder(ctx, field)
 		},
 	}
 	defer func() {
@@ -25718,11 +25765,11 @@ func (ec *executionContext) _Mutation_folderRevoke(ctx context.Context, field gr
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().FolderRevoke(ctx, fc.Args["chatID"].(*apimeta.ChatID), fc.Args["id"].(string), fc.Args["duration"].(model.GrantDuration))
+			return ec.Resolvers.Mutation().FolderRevoke(ctx, fc.Args["id"].(string))
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *model.SandboxFolders) graphql.Marshaler {
-			return ec.marshalNSandboxFolders2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐSandboxFolders(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
 		},
 		true,
 		true,
@@ -25735,7 +25782,7 @@ func (ec *executionContext) fieldContext_Mutation_folderRevoke(ctx context.Conte
 		IsMethod:   true,
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_SandboxFolders(ctx, field)
+			return nil, errors.New("field of type Boolean does not have child fields")
 		},
 	}
 	defer func() {
@@ -25746,6 +25793,94 @@ func (ec *executionContext) fieldContext_Mutation_folderRevoke(ctx context.Conte
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_folderRevoke_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_chatFolderGrant(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_chatFolderGrant(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().ChatFolderGrant(ctx, fc.Args["chatID"].(apimeta.ChatID), fc.Args["path"].(string), fc.Args["access"].(foldercheck.Access))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.SandboxFolder) graphql.Marshaler {
+			return ec.marshalNSandboxFolder2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐSandboxFolder(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_chatFolderGrant(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_SandboxFolder(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_chatFolderGrant_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_chatFolderRevoke(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_chatFolderRevoke(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().ChatFolderRevoke(ctx, fc.Args["chatID"].(apimeta.ChatID), fc.Args["id"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_chatFolderRevoke(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_chatFolderRevoke_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -29248,27 +29383,27 @@ func (ec *executionContext) fieldContext_SandboxFolder_path(_ context.Context, f
 	return graphql.NewScalarFieldContext("SandboxFolder", field, false, false, "String")
 }
 
-func (ec *executionContext) _SandboxFolder_write(ctx context.Context, field graphql.CollectedField, obj *model.SandboxFolder) (ret graphql.Marshaler) {
+func (ec *executionContext) _SandboxFolder_access(ctx context.Context, field graphql.CollectedField, obj *model.SandboxFolder) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_SandboxFolder_write(ctx, field)
+			return ec.fieldContext_SandboxFolder_access(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.Write, nil
+			return obj.Access, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
-			return ec.marshalNBoolean2bool(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v foldercheck.Access) graphql.Marshaler {
+			return ec.marshalNFolderAccess2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋrunᚋfoldercheckᚐAccess(ctx, selections, v)
 		},
 		true,
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_SandboxFolder_write(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("SandboxFolder", field, false, false, "Boolean")
+func (ec *executionContext) fieldContext_SandboxFolder_access(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SandboxFolder", field, false, false, "FolderAccess")
 }
 
 func (ec *executionContext) _SandboxFolder_refusal(ctx context.Context, field graphql.CollectedField, obj *model.SandboxFolder) (ret graphql.Marshaler) {
@@ -40227,6 +40362,20 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "chatFolderGrant":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_chatFolderGrant(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "chatFolderRevoke":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_chatFolderRevoke(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "authLoginStart":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_authLoginStart(ctx, field)
@@ -41656,8 +41805,8 @@ func (ec *executionContext) _SandboxFolder(ctx context.Context, sel ast.Selectio
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "write":
-			out.Values[i] = ec._SandboxFolder_write(ctx, field, obj)
+		case "access":
+			out.Values[i] = ec._SandboxFolder_access(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -43843,6 +43992,32 @@ func (ec *executionContext) marshalNFloat2float64(ctx context.Context, sel ast.S
 	return graphql.WrapContextMarshaler(ctx, res)
 }
 
+func (ec *executionContext) unmarshalNFolderAccess2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋrunᚋfoldercheckᚐAccess(ctx context.Context, v any) (foldercheck.Access, error) {
+	tmp, err := graphql.UnmarshalString(v)
+	res := unmarshalNFolderAccess2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋrunᚋfoldercheckᚐAccess[tmp]
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNFolderAccess2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋrunᚋfoldercheckᚐAccess(ctx context.Context, sel ast.SelectionSet, v foldercheck.Access) graphql.Marshaler {
+	_ = sel
+	res := graphql.MarshalString(marshalNFolderAccess2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋrunᚋfoldercheckᚐAccess[v])
+	if res == graphql.Null {
+		graphql.AddInvalidNullFromMarshaler(ctx, "FolderAccess!")
+	}
+	return res
+}
+
+var (
+	unmarshalNFolderAccess2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋrunᚋfoldercheckᚐAccess = map[string]foldercheck.Access{
+		"Read":  foldercheck.Read,
+		"Write": foldercheck.Write,
+	}
+	marshalNFolderAccess2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋrunᚋfoldercheckᚐAccess = map[foldercheck.Access]string{
+		foldercheck.Read:  "Read",
+		foldercheck.Write: "Write",
+	}
+)
+
 func (ec *executionContext) marshalNGitHubConnection2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋconnectorsᚐState(ctx context.Context, sel ast.SelectionSet, v *connectors.State) graphql.Marshaler {
 	if v == nil {
 		graphql.AddInvalidNullError(ctx, "GitHubConnection!")
@@ -43857,16 +44032,6 @@ func (ec *executionContext) marshalNGoogleConnection2ᚖgithubᚗcomᚋkubetail�
 		return graphql.Null
 	}
 	return ec._GoogleConnection(ctx, sel, v)
-}
-
-func (ec *executionContext) unmarshalNGrantDuration2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐGrantDuration(ctx context.Context, v any) (model.GrantDuration, error) {
-	var res model.GrantDuration
-	err := res.UnmarshalGQL(v)
-	return res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) marshalNGrantDuration2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐGrantDuration(ctx context.Context, sel ast.SelectionSet, v model.GrantDuration) graphql.Marshaler {
-	return v
 }
 
 func (ec *executionContext) marshalNIncident2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋagentᚋmonitorᚐIncident(ctx context.Context, sel ast.SelectionSet, v *monitor.Incident) graphql.Marshaler {

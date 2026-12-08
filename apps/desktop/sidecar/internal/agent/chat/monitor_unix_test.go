@@ -339,7 +339,7 @@ func TestAChatsFoldersNeverReachTheMonitor(t *testing.T) {
 	require.NoError(t, os.MkdirAll(mine, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(always, "a.txt"), []byte("always-granted"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(mine, "b.txt"), []byte("chat-granted"), 0o600))
-	require.NoError(t, r.s.grants.Grant(t.Context(), "", always, foldercheck.Read))
+	grantFolder(t, r.s.grants, "", always, foldercheck.Read)
 	read := "cat " + filepath.Join(always, "a.txt") + "; cat " + filepath.Join(mine, "b.txt")
 
 	// The chat's grant is written once the chat exists: its first turn makes it.
@@ -347,7 +347,7 @@ func TestAChatsFoldersNeverReachTheMonitor(t *testing.T) {
 	chats, err := r.s.List(t.Context())
 	require.NoError(t, err)
 	require.Len(t, chats, 1)
-	require.NoError(t, r.s.grants.Grant(t.Context(), chats[0].ID, mine, foldercheck.Read))
+	grantFolder(t, r.s.grants, chats[0].ID, mine, foldercheck.Read)
 	fakeOf(r.s).SetToolCalls(bashCall(read))
 	msg := send(t, r.s, &chats[0].ID, "k-read", "read them")
 	awaitSettled(t, r.s, msg.ChatID, msg.ID)

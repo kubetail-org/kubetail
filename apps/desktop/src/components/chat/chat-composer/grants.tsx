@@ -57,9 +57,9 @@ export function ChatGrants({ chatID }: { chatID: string }) {
                 <VisibleText text={rule.line} />
               </Grant>
             ))}
-            {folders?.map(({ id, path, write, refusal }) => (
-              <Grant key={id} busy={revoking.has(id)} onRemove={() => void revoke(id, 'Chat')}>
-                {write ? 'Reads and writes of ' : 'Reads of '}
+            {folders?.map(({ id, path, access, refusal }) => (
+              <Grant key={id} busy={revoking.has(id)} onRemove={() => void revoke(id, true)}>
+                {access === 'Write' ? 'Reads and writes of ' : 'Reads of '}
                 <span className="break-all whitespace-pre-wrap">
                   <VisibleText text={path} trailing="end" />
                 </span>

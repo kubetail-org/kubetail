@@ -4653,7 +4653,7 @@ describe('ChatTranscript', () => {
     });
 
     it("grants the typed folder for the chat, then says Granted in the offer's place", async () => {
-      sendMock.mockResolvedValue({ data: { folderGrant: { wide: [] } } });
+      sendMock.mockResolvedValue({ data: { chatFolderGrant: { id: 'g1' } } });
       draw([msg({ toolCalls: [sandboxedCall()] })]);
       fireEvent.click(offer());
       fireEvent.change(screen.getByRole('textbox', { name: 'Folder to grant' }), {
@@ -4663,7 +4663,7 @@ describe('ChatTranscript', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Grant' }));
       });
 
-      expect(sendMock).toHaveBeenCalledWith({ chatID: 'c1', path: '/Users/ana/code', write: false, duration: 'Chat' });
+      expect(sendMock).toHaveBeenCalledWith({ chatID: 'c1', path: '/Users/ana/code', access: 'Read' });
       expect(screen.queryByRole('textbox', { name: 'Folder to grant' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Grant a folder…' })).toBeNull();
       expect(screen.getByText('Granted')).toBeInTheDocument();
