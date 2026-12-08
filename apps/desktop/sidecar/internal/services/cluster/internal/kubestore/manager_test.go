@@ -1147,9 +1147,9 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 		CREATE TABLE containers(pod_uid TEXT, is_init INT, position INT, name TEXT, is_sidecar INT,
 			image TEXT, running_image TEXT, image_id TEXT, container_id TEXT, is_ready INT, restart_count INT, state TEXT,
 			reason TEXT, exit_code INT, last_reason TEXT, last_exit_code INT,
-			last_container_id TEXT, cpu_request REAL,
+			last_container_id TEXT, last_started_at INT, last_finished_at INT, cpu_request REAL,
 			cpu_limit REAL, memory_request REAL, memory_limit REAL, status_label TEXT, status_verdict TEXT,
-			status_expires_at INT, retry_first_seen_at INT, is_crash_loop_retry INT);
+			status_expires_at INT, retry_first_seen_at INT);
 		CREATE TABLE refs(object_uid TEXT, path TEXT, to_api_group TEXT, to_kind TEXT, to_namespace TEXT,
 			to_name TEXT, key TEXT, is_optional INT, PRIMARY KEY(object_uid, path));
 		CREATE TABLE selectors(object_uid TEXT PRIMARY KEY, namespace TEXT);

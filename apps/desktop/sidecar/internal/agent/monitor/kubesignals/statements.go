@@ -14,6 +14,11 @@
 
 package kubesignals
 
+import (
+	"strconv"
+	"time"
+)
+
 // The statements of one reading. Every table is named main.: the own-query
 // connection carries KubeQuery's TEMP views, and a bare objects or containers
 // would read the view. Each read of objects by kind names its index, so a plan
@@ -46,7 +51,7 @@ const (
 // deleted nor of recoveringPods, none of whose containers waits for a container
 // signal. A Pod being deleted is ending: the status reader labels it Terminating
 // and judges it pending, which the verdict alone would let through.
-const pendingCandidates = `SELECT p.uid, p.name, p.node_name
+var pendingCandidates = `SELECT p.uid, p.name, p.node_name
   FROM main.objects p INDEXED BY objects_kind_phase
   WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.phase = 'Pending'
     AND p.status_verdict IN ('pending', 'failing') AND p.status_label IS NOT 'Terminating'
@@ -56,7 +61,7 @@ const pendingCandidates = `SELECT p.uid, p.name, p.node_name
 
 // candidatesCTE names the pending candidates candidates, materialized so a
 // statement that reads them twice finds them once.
-const candidatesCTE = `candidates AS MATERIALIZED (` + pendingCandidates + `),
+var candidatesCTE = `candidates AS MATERIALIZED (` + pendingCandidates + `),
 `
 
 // ownerWalk climbs from each row of hits(pod_uid), a Pod or, for the failing
@@ -107,22 +112,34 @@ const shortWorkloads = `o.api_version = 'apps/v1' AND o.kind IN ('Deployment', '
 // notReadyNodes is the Nodes node_not_ready reports, of objects o.
 const notReadyNodes = `o.api_version = 'v1' AND o.kind = 'Node' AND o.ready_count = 0 AND o.status_verdict = 'failing'`
 
+// crashLoopRun is the longest run of a restarted container that leaves its next retry a
+// crash loop's: the kubelet keeps a container's back-off for as long after a restart.
+const crashLoopRun = 10 * time.Minute
+
 // retryPods is the Pods whose status is a crash loop's retry, between two of its
 // back-offs: each is a recovery of the crash loop, which keeps its incident
-// open. Only a Pod with a container on a crash loop's retry is one
-// (is_crash_loop_retry): a Pod that restarted once is any other Pod that is not
-// ready. The labels confine it to a Pod whose status is the retry's: one that
-// reads another container's failure stays visible to the other signals.
-const retryPods = `SELECT p.uid FROM main.objects p INDEXED BY objects_kind_verdict
+// open. A retry is a crash loop's when its container runs and reads as
+// recovering, has restarted at least twice, and ran less than crashLoopRun the
+// run before: the kubelet restarts a first crash at once, so a Pod that
+// restarted once is any other Pod that is not ready. A run missing its start or
+// finish is not known to be short. A container's label carries no `Init:`,
+// which is the Pod's, and a waiting or terminated container's is its reason,
+// which may read the same. The Pod labels confine it to a Pod whose status is
+// the retry's: one that reads another container's failure stays visible to the
+// other signals.
+var retryPods = `SELECT p.uid FROM main.objects p INDEXED BY objects_kind_verdict
   WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.status_verdict IN ('failing', 'pending')
     AND p.status_label IN ('Recovering · Starting', 'Recovering · Running', 'Init:Recovering · Starting', 'Init:Recovering · Running')
-    AND EXISTS (SELECT 1 FROM main.containers c WHERE c.pod_uid = p.uid AND c.is_crash_loop_retry = 1)`
+    AND EXISTS (SELECT 1 FROM main.containers c WHERE c.pod_uid = p.uid
+      AND c.state = 'running' AND c.status_label IN ('Recovering · Starting', 'Recovering · Running')
+      AND c.restart_count >= 2
+      AND c.last_finished_at - c.last_started_at < ` + strconv.FormatInt(crashLoopRun.Milliseconds(), 10) + `)`
 
 // recoveringPods is the retryPods that are the crash loop's alone, which no
 // other signal reports: all but one reading `Recovering · Running`, a regular
 // container's proven retry, whose Pod is ready. An init container's Pod stays
 // Pending through `Init:Recovering · Running` too.
-const recoveringPods = retryPods + ` AND p.status_label <> 'Recovering · Running'`
+var recoveringPods = retryPods + ` AND p.status_label <> 'Recovering · Running'`
 
 var (
 	// heldPods is the Pods a Pod signal reports, after candidatesCTE: a failing Pod

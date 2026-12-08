@@ -205,7 +205,9 @@ CREATE INDEX labels_key_value ON labels(key, value);
 -- its status joined by name, written with the Pod as its labels are. The quantities are
 -- parsed: cores for CPU, bytes for memory. container_id is the runtime's id of the instance
 -- the state describes, NULL while it waits, and last_container_id that of the one before it:
--- each names one log. running_image is the image the instance runs, as the kubelet reports it;
+-- each names one log. last_started_at and last_finished_at are when the one before it ran, in
+-- millis by the kubelet's clock, from lastState.terminated, NULL where the kubelet reports no
+-- time or the epoch. running_image is the image the instance runs, as the kubelet reports it;
 -- the spec's image can be ahead of it until the next instance starts.
 -- Read from the sanitized body, so the table holds nothing the stored body does not.
 --
@@ -216,8 +218,6 @@ CREATE INDEX labels_key_value ON labels(key, value);
 -- retry_first_seen_at is when the cache first saw the run's retry, by its clock, kept for the
 -- run: the retry counts from the kubelet's start unless that clock puts it later, so its
 -- deadlines never move. NULL for a container whose retry is settled or not on one.
--- is_crash_loop_retry says the container reads as recovering on a crash loop's retry: the run
--- before it was itself a restart and lasted less than ten minutes.
 --
 -- A rowid table, as objects is: a row is about 250 bytes, past the size WITHOUT ROWID
 -- suits, and a column added later only widens it.
@@ -239,6 +239,8 @@ CREATE TABLE containers (
     last_reason         TEXT,
     last_exit_code      INTEGER,
     last_container_id   TEXT,
+    last_started_at     INTEGER,
+    last_finished_at    INTEGER,
     cpu_request         REAL,
     cpu_limit           REAL,
     memory_request      REAL,
@@ -247,7 +249,6 @@ CREATE TABLE containers (
     status_verdict      TEXT,
     status_expires_at   INTEGER,
     retry_first_seen_at INTEGER,
-    is_crash_loop_retry INTEGER NOT NULL CHECK (is_crash_loop_retry IN (0, 1)),
     PRIMARY KEY (pod_uid, is_init, position)
 ) STRICT;
 

@@ -2,7 +2,7 @@
 title: Hold a recovering Pod for the crash loop only after a back-off
 date: 2026-12-07
 scope: sidecar
-status: Accepted
+status: Superseded by [2026-12-08-judge-a-crash-loops-retry-in-the-monitor-from-the-last-runs-times](2026-12-08-judge-a-crash-loops-retry-in-the-monitor-from-the-last-runs-times.md)
 amends: [A Pod recovering from a crash loop is the crash loop's](2026-12-07-a-pod-recovering-from-a-crash-loop-is-the-crash-loops.md)
 ---
 
