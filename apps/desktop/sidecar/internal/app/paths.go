@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/rundir"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools/bash"
 )
@@ -39,11 +40,11 @@ import (
 //	  kube/<cache id>.db                   cluster: the mirror
 //	  logs/<cache id>.db                   logs: the cache's log lines
 //	  kubectl/<cluster id>/<server>/       bash: the kubectl cache
-//	  tmp/<pid>-*/, tmp/<pid>.lock         bash: a sandboxed run's TMPDIR, the sidecar's lock
+//	  tmp/<pid>-*/, tmp/<pid>.lock         app: a sandboxed run's or the login shell's TMPDIR, the sidecar's lock
 //	<runtime>/                             what lives for a session
 //	  kubetail-sidecar-<host pid>-<n>.sock   the host; one a killed sidecar left is swept at start
 //	  shell/, shell-<dev id>/              bash: the snapshot, and Windows' scripts
-//	  runs/<pid>-*/, runs/<pid>.lock       bash: a run's kubeconfig and socket, the lock
+//	  runs/<pid>-*/, runs/<pid>.lock       app: a run's kubeconfig and socket, the lock
 //
 // Each subfolder above that a service keeps its files in is made at start,
 // and must be a folder, not a link (makeSubfolders).
@@ -55,6 +56,9 @@ type paths struct {
 	LogsDir    string
 	Cluster    cluster.Paths
 	Bash       bash.Paths
+	// Runs is the app's: it sweeps them at start, and hands them to the bash
+	// tool and the login shell, which make their folders there.
+	Runs rundir.Paths
 }
 
 // shellDirName is the shell folder's name in the runtime folder, which every
@@ -91,9 +95,11 @@ func pathsOf(cfg Config) paths {
 		},
 		Bash: bash.Paths{
 			ShellDir:   filepath.Join(runtime, shellDirName(cfg.DevID)),
-			RunsDir:    filepath.Join(runtime, "runs"),
-			TmpDir:     filepath.Join(cache, "tmp"),
 			KubectlDir: filepath.Join(cache, "kubectl"),
+		},
+		Runs: rundir.Paths{
+			RunsDir: filepath.Join(runtime, "runs"),
+			TmpDir:  filepath.Join(cache, "tmp"),
 		},
 	}
 	p.Bash.DeniedDirs = kubetail

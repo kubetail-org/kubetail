@@ -54,6 +54,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/githubproxy"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/loginshell"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/rundir"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/runproxy"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/gcpauth"
@@ -86,7 +87,7 @@ func TestBashIsOfferedWithTheSandbox(t *testing.T) {
 	withBash := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(withBash, "bash"), []byte("#!/bin/sh\n"), 0o755))
 	t.Setenv("PATH", withBash)
-	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, 0, sb, nil, nil, nil, bash.Cloud{})
+	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, sb, nil, nil, nil, bash.Cloud{})
 	require.True(t, found)
 
 	var schema struct {
@@ -106,7 +107,7 @@ func TestBashIsOfferedWhenItIsFound(t *testing.T) {
 	withBash := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(withBash, "bash"), []byte("#!/bin/sh\n"), 0o755))
 	t.Setenv("PATH", withBash)
-	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, 0, nil, nil, nil, nil, bash.Cloud{})
+	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, bash.Cloud{})
 	require.True(t, found)
 	box, err := chatTools(toolDeps{shell: shell, fenced: []string{t.TempDir()}, umask: 0o022})
 	require.NoError(t, err)
@@ -125,7 +126,7 @@ func TestEveryGatedToolCanBeShown(t *testing.T) {
 	withBash := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(withBash, "bash"), []byte("#!/bin/sh\n"), 0o755))
 	t.Setenv("PATH", withBash)
-	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, 0, nil, nil, nil, nil, bash.Cloud{})
+	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, bash.Cloud{})
 	require.True(t, found)
 
 	box, err := chatTools(toolDeps{shell: shell, fenced: []string{t.TempDir()}, umask: 0o022})
@@ -508,7 +509,7 @@ func TestSettingsReadTheSandboxsGroups(t *testing.T) {
 	withBash := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(withBash, "bash"), []byte("#!/bin/sh\n"), 0o755))
 	t.Setenv("PATH", withBash)
-	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, 0, nil, nil, nil, nil, bash.Cloud{})
+	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, bash.Cloud{})
 	require.True(t, found)
 	store, err := settings.Open(appdbtest.Open(t))
 	require.NoError(t, err)
@@ -518,7 +519,7 @@ func TestSettingsReadTheSandboxsGroups(t *testing.T) {
 	reads := sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{{Name: "nvm", Folders: []string{inside}, Read: []string{inside}}}, Shell: []string{"/opt/zsh"}}
 	sb := &refusingSandbox{system: sandbox.System{Files: sandbox.FilePolicy{Read: []string{"/usr", inside, "/opt/zsh"}}, Reads: reads}}
 
-	svc := newSettingsService(store, sb, shell, sandbox.State{Available: true}, bash.Paths{DeniedDirs: []string{kubetail}}, "")
+	svc := newSettingsService(store, sb, shell, sandbox.State{Available: true}, bash.Paths{DeniedDirs: []string{kubetail}}, "", "")
 
 	got, err := svc.SystemReads(t.Context())
 	require.NoError(t, err)
@@ -536,7 +537,7 @@ func TestSettingsShutKubetailsDirectoriesToTheRefresh(t *testing.T) {
 	withoutLookup := func(sb sandboxer, kubetailDirs []string, tmpDir string) func(context.Context) ([]string, error) {
 		return shellPathResolverWith(sb, kubetailDirs, tmpDir, resolveWithoutLookup)
 	}
-	svc := newSettingsServiceWith(store, sb, nil, sandbox.State{Available: true}, bash.Paths{DeniedDirs: kubetailDirs, TmpDir: filepath.Join(kubetailDirs[1], "tmp")}, "", withoutLookup)
+	svc := newSettingsServiceWith(store, sb, nil, sandbox.State{Available: true}, bash.Paths{DeniedDirs: kubetailDirs}, filepath.Join(kubetailDirs[1], "tmp"), "", withoutLookup)
 
 	require.ErrorContains(t, svc.RefreshPath(t.Context()), "sandbox refused")
 

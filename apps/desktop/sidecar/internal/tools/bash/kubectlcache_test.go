@@ -27,6 +27,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/rundir"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
 )
 
@@ -186,7 +187,7 @@ func TestNewSweepsTheKubectlCache(t *testing.T) {
 	_, err := makeKubectlCache(t.Context(), dir, "9", "uid")
 	require.NoError(t, err)
 
-	if _, ok := New(Paths{ShellDir: t.TempDir(), RunsDir: t.TempDir(), TmpDir: t.TempDir(), KubectlDir: dir}, 0, nil, fakeService{}, nil, nil, Cloud{}); !ok {
+	if _, ok := New(Paths{ShellDir: t.TempDir(), KubectlDir: dir}, rundir.Paths{}, 0, nil, fakeService{}, nil, nil, Cloud{}); !ok {
 		t.Skip("no bash found on this machine")
 	}
 

@@ -19,10 +19,10 @@ a live one's: two sidecars can run side by side (dev and release, or a restart o
 
 A sidecar is gone when it no longer holds its lock (`internal/run/rundir/lock_unix.go`).
 `newSandboxDirs` takes `<pid>.lock` in each of `runs/` and `tmp/` with `flock` before making
-anything there (`rundir.HoldLock`, once per process, held until exit). `New`'s sweep, on a
-goroutine of its own, takes each `<pid>`'s lock it can, removes that pid's directories while
-holding it, then the lock file. A sidecar that waited on a sweep's hold takes the lock again when
-the sweep removed the file.
+anything there (`rundir.HoldLock`, once per process, held until exit). The app's sweep at start
+(`sweepRunFolders`), on a goroutine of its own, takes each `<pid>`'s lock it can, removes that
+pid's directories while holding it, then the lock file. A sidecar that waited on a sweep's hold
+takes the lock again when the sweep removed the file.
 
 ## Alternatives considered
 
@@ -32,5 +32,5 @@ mistaken for a sidecar. A lock dies with the process that holds it.
 
 ## Consequences
 
-The sweep runs off the startup path, since `New` runs before `READY`. Every directory a run makes
+The sweep runs off the startup path, since `build` runs before `READY`. Every directory a run makes
 must be made after the lock is held, or a sweep can take it from under the run.
