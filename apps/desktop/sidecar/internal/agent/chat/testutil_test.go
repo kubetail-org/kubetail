@@ -828,6 +828,14 @@ func grantsOn(t *testing.T, db *appdb.DB, check foldergrants.Checker, sandboxed 
 	return grants
 }
 
+// grantFolder writes a grant of path with access in chatID's place, "" for
+// an always one.
+func grantFolder(t *testing.T, grants *foldergrants.Service, chatID apimeta.ChatID, path string, access foldercheck.Access) {
+	t.Helper()
+	_, err := grants.Grant(t.Context(), chatID, path, access)
+	require.NoError(t, err)
+}
+
 // newServiceOn is a service over db with no sandbox, its settings and folder
 // grants over db too, as the app shares one app.db among its services.
 func newServiceOn(t *testing.T, db *appdb.DB, chatsDir, monitorDir string, llmSvc *llm.Service, clusterCards ClusterCards, memories Memories, box tools.Box, lists ToolLists) (*service, error) {

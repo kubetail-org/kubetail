@@ -102,17 +102,22 @@ func (s *Service) List(ctx context.Context, chatID apimeta.ChatID) ([]Grant, err
 // Grant writes a grant of path with access, once it passes its check: in
 // chatID's grants, or with no chat an always one. A folder granted already in
 // the same place keeps its grant's id and changes its access, an upsert on
-// the folder, so two grants of one folder at once leave one. ErrNotFound for
-// a chat that is gone.
-func (s *Service) Grant(ctx context.Context, chatID apimeta.ChatID, path string, access foldercheck.Access) error {
+// the folder, so two grants of one folder at once leave one. It answers the
+// grant written, which passed its check. ErrNotFound for a chat that is gone.
+func (s *Service) Grant(ctx context.Context, chatID apimeta.ChatID, path string, access foldercheck.Access) (Grant, error) {
 	if err := s.check.CheckFolder(ctx, path, access); err != nil {
-		return err
+		return Grant{}, err
 	}
-	res, err := s.stmts.Stmts().Exec(ctx, stmtUpsert, appdb.NewID(), string(chatID), path, string(access), time.Now().UnixMilli())
+	g := Grant{Path: path, Access: access}
+	err := s.stmts.Stmts().QueryRow(ctx, stmtUpsert, appdb.NewID(), string(chatID), path, string(access), time.Now().UnixMilli()).Scan(&g.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Grant{}, ErrNotFound
+	}
 	if err != nil {
-		return fmt.Errorf("write folder grant: %w", err)
+		return Grant{}, fmt.Errorf("write folder grant: %w", err)
 	}
-	return s.changed(res, chatID)
+	s.db.Notify(appdb.FolderGrantsKey(string(chatID)))
+	return g, nil
 }
 
 // Revoke removes chatID's grant id, or with no chat the always grant id:
@@ -122,12 +127,6 @@ func (s *Service) Revoke(ctx context.Context, chatID apimeta.ChatID, id string) 
 	if err != nil {
 		return fmt.Errorf("revoke folder grant: %w", err)
 	}
-	return s.changed(res, chatID)
-}
-
-// changed notifies chatID's key after a write that changed a row, and is
-// ErrNotFound after one that changed none.
-func (s *Service) changed(res sql.Result, chatID apimeta.ChatID) error {
 	n, err := res.RowsAffected()
 	if err != nil { // coverage:ignore modernc.org/sqlite's RowsAffected never fails
 		return err

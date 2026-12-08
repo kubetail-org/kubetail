@@ -681,14 +681,6 @@ func sandboxExecutablesOf(reports []bash.ExecutableReport) []*model.SandboxExecu
 	return out
 }
 
-// accessOf is a folder grant's access as the wire's write flag names it.
-func accessOf(write bool) foldercheck.Access {
-	if write {
-		return foldercheck.Write
-	}
-	return foldercheck.Read
-}
-
 // folderErr is what every folder grant resolver returns an error through: a
 // folder that cannot be granted is a validation error naming the check that
 // refused it, a link's carrying the path it leads to, so the webview can offer
@@ -707,14 +699,14 @@ func folderErr(err error) error {
 	return err
 }
 
-// sandboxFoldersAfter is a folder grant mutation's answer once its write has
-// committed: the folders, else savedUnread.
-func (r *Resolver) sandboxFoldersAfter(ctx context.Context, chatID apimeta.ChatID, done string) (*model.SandboxFolders, error) {
-	folders, err := r.sandboxFolders(ctx, chatID)
-	if err != nil {
-		return nil, savedUnread(done, err)
+// requireChat refuses a chat's folder grant mutation an empty chatID as a
+// chat that is gone: foldergrants reads "" as the always grants, so a chat's
+// grant would widen to every chat.
+func requireChat(chatID apimeta.ChatID) error {
+	if chatID == "" {
+		return gqlerrors.Clone(gqlerrors.ErrRecordNotFound)
 	}
-	return folders, nil
+	return nil
 }
 
 // savedUnread is a mutation's answer when its write committed but what it
@@ -735,20 +727,6 @@ func approvalErr(err error) error {
 		return gqlerrors.NewValidationError("decision", refusal.Error())
 	}
 	return chatErr(err)
-}
-
-// granteeOf is whose folder grant a grant or revoke of duration names: the
-// chat's for Chat, which must name it, and with no chat an always one. An
-// always grant is never narrowed to a chat, and a chat's never widened to
-// every chat.
-func granteeOf(chatID *apimeta.ChatID, duration model.GrantDuration) (apimeta.ChatID, error) {
-	if duration != model.GrantDurationChat {
-		return "", nil
-	}
-	if chatID == nil || *chatID == "" {
-		return "", gqlerrors.NewValidationError("chatID", "a grant for a chat names the chat")
-	}
-	return *chatID, nil
 }
 
 // sandboxFolders is the folders granted, always and for chatID ("" for no
@@ -812,10 +790,16 @@ func (r *Resolver) sandboxReads(ctx context.Context) (*model.SandboxReads, error
 func sandboxFoldersOf(grants []foldergrants.Grant) []*model.SandboxFolder {
 	out := make([]*model.SandboxFolder, len(grants))
 	for i, g := range grants {
-		out[i] = &model.SandboxFolder{ID: g.ID, Path: g.Path, Write: g.Access == foldercheck.Write}
-		if g.Refusal != "" {
-			out[i].Refusal = &g.Refusal
-		}
+		out[i] = sandboxFolderOf(g)
+	}
+	return out
+}
+
+// sandboxFolderOf is a grant on the wire.
+func sandboxFolderOf(g foldergrants.Grant) *model.SandboxFolder {
+	out := &model.SandboxFolder{ID: g.ID, Path: g.Path, Access: g.Access}
+	if g.Refusal != "" {
+		out.Refusal = &g.Refusal
 	}
 	return out
 }

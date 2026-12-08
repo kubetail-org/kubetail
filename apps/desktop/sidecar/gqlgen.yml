@@ -893,6 +893,13 @@ models:
         resolver: true
       refusal:
         resolver: true
+  FolderAccess:
+    model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck.Access
+    enum_values:
+      Read:
+        value: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck.Read
+      Write:
+        value: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck.Write
   EnvVarTarget:
     model: github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/envvars.Target
     enum_values:

@@ -16,7 +16,7 @@
 // grants, a chat's own, and what no grant opens. What every command reads is
 // sandbox-reads'.
 // The one reader of the sandboxFoldersStateWatch state watch and the
-// folderGrant and folderRevoke mutations.
+// folderGrant, folderRevoke, chatFolderGrant and chatFolderRevoke mutations.
 // The watch sends the whole list again on each change from any window, so
 // nothing is asked again.
 import { useCallback, useState } from 'react';
@@ -24,8 +24,7 @@ import { useMutation } from 'urql';
 import type { CombinedError } from 'urql';
 
 import { graphql } from '@/gql';
-import type { GrantDuration, SandboxFoldersStateWatchSubscription } from '@/gql/graphql';
-import { savedUnread } from '@/lib/graphql/refusal';
+import type { FolderAccess, SandboxFoldersStateWatchSubscription } from '@/gql/graphql';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 
@@ -35,13 +34,13 @@ const SandboxFoldersStateWatchDocument = graphql(`
       always {
         id
         path
-        write
+        access
         refusal
       }
       chat {
         id
         path
-        write
+        access
         refusal
       }
       never
@@ -51,19 +50,32 @@ const SandboxFoldersStateWatchDocument = graphql(`
   }
 `);
 
+// Each answer is discarded: the watch carries the grants.
 const FolderGrantMutation = graphql(`
-  mutation FolderGrant($chatID: ChatID, $path: String!, $write: Boolean!, $duration: GrantDuration!) {
-    folderGrant(chatID: $chatID, path: $path, write: $write, duration: $duration) {
-      wide
+  mutation FolderGrant($path: String!, $access: FolderAccess!) {
+    folderGrant(path: $path, access: $access) {
+      id
     }
   }
 `);
 
 const FolderRevokeMutation = graphql(`
-  mutation FolderRevoke($chatID: ChatID, $id: String!, $duration: GrantDuration!) {
-    folderRevoke(chatID: $chatID, id: $id, duration: $duration) {
-      wide
+  mutation FolderRevoke($id: String!) {
+    folderRevoke(id: $id)
+  }
+`);
+
+const ChatFolderGrantMutation = graphql(`
+  mutation ChatFolderGrant($chatID: ChatID!, $path: String!, $access: FolderAccess!) {
+    chatFolderGrant(chatID: $chatID, path: $path, access: $access) {
+      id
     }
+  }
+`);
+
+const ChatFolderRevokeMutation = graphql(`
+  mutation ChatFolderRevoke($chatID: ChatID!, $id: String!) {
+    chatFolderRevoke(chatID: $chatID, id: $id)
   }
 `);
 
@@ -99,11 +111,15 @@ export type SandboxFolders = {
   grantError: GrantRefusal | null;
   /** The last refused Remove's message, until the next one starts. */
   revokeError: string | null;
-  /** Grants path; resolves whether the sidecar took it. */
-  grant: (path: string, write: boolean, duration: GrantDuration) => Promise<boolean>;
-  /** Revokes the grant id: the chat's for `Chat`, else an always one. */
-  revoke: (id: string, duration: GrantDuration) => Promise<void>;
+  /** Grants path: to the chat when `forChat`, else always. Resolves whether the sidecar took it. */
+  grant: (path: string, access: FolderAccess, forChat: boolean) => Promise<boolean>;
+  /** Revokes the grant id: the chat's when `forChat`, else an always one. */
+  revoke: (id: string, forChat: boolean) => Promise<void>;
 };
+
+// A chat's grant with no chat is refused here: sent to the always mutation, it
+// would reach every chat.
+const NO_CHAT = 'This grant needs a chat.';
 
 export function useSandboxFolders(chatID?: string): SandboxFolders {
   const chat = chatID ?? null;
@@ -116,29 +132,47 @@ export function useSandboxFolders(chatID?: string): SandboxFolders {
   );
   const [, grantMutation] = useMutation(FolderGrantMutation);
   const [, revokeMutation] = useMutation(FolderRevokeMutation);
+  const [, chatGrantMutation] = useMutation(ChatFolderGrantMutation);
+  const [, chatRevokeMutation] = useMutation(ChatFolderRevokeMutation);
   const [granting, setGranting] = useState(false);
   const [revoking, setRevoking] = useState<ReadonlySet<string>>(new Set());
   const [grantError, setGrantError] = useState<GrantRefusal | null>(null);
   const [revokeError, setRevokeError] = useState<string | null>(null);
 
   const grant = useCallback(
-    async (path: string, write: boolean, duration: GrantDuration) => {
+    async (path: string, access: FolderAccess, forChat: boolean) => {
+      // null: a chat's grant with no chat.
+      const grantee = forChat ? chat : undefined;
+      if (grantee === null) {
+        setGrantError({ message: NO_CHAT, target: null });
+        return false;
+      }
       setGranting(true);
       setGrantError(null);
-      const { error } = await grantMutation({ chatID: chat, path, write, duration });
+      const { error } =
+        grantee === undefined
+          ? await grantMutation({ path, access })
+          : await chatGrantMutation({ chatID: grantee, path, access });
       setGranting(false);
       if (error) setGrantError(refusalOf(error));
-      return !error || savedUnread(error);
+      return !error;
     },
-    [grantMutation, chat],
+    [grantMutation, chatGrantMutation, chat],
   );
 
   const revoke = useCallback(
-    async (id: string, duration: GrantDuration) => {
+    async (id: string, forChat: boolean) => {
+      // null: a chat's grant with no chat.
+      const grantee = forChat ? chat : undefined;
+      if (grantee === null) {
+        setRevokeError(NO_CHAT);
+        return;
+      }
       // Removes of different grants overlap, so each settles its own id.
       setRevoking((prev) => new Set(prev).add(id));
       setRevokeError(null);
-      const { error } = await revokeMutation({ chatID: chat, id, duration });
+      const { error } =
+        grantee === undefined ? await revokeMutation({ id }) : await chatRevokeMutation({ chatID: grantee, id });
       setRevoking((prev) => {
         const next = new Set(prev);
         next.delete(id);
@@ -146,7 +180,7 @@ export function useSandboxFolders(chatID?: string): SandboxFolders {
       });
       if (error) setRevokeError(refusalOf(error).message);
     },
-    [revokeMutation, chat],
+    [revokeMutation, chatRevokeMutation, chat],
   );
 
   return {

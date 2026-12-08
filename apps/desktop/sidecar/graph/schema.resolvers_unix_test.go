@@ -96,38 +96,38 @@ func newChatOn(t *testing.T, srv *httptest.Server) string {
 	return sent["chatSend"].(map[string]any)["chatID"].(string)
 }
 
-const foldersFields = `{ always { id path write refusal } chat { id path write refusal } never closed wide }`
+const folderFields = `{ id path access refusal }`
+
+const foldersFields = `{ always ` + folderFields + ` chat ` + folderFields + ` never closed wide }`
 
 const readsFields = `{ system toolchains { name folders read } shell }`
 
+// A grant answers the grant it wrote, which passes its check; one of a folder
+// granted already keeps its id and changes its access; a revoke answers true.
 func TestFolderGrantAndRevoke(t *testing.T) {
 	srv, home := newFolderServer(t)
 	code := filepath.Join(home, "code")
 
-	got := mutate(t, srv, `mutation { folderGrant(path: "`+code+`", write: false, duration: Always) `+foldersFields+` }`)
-	folders := got["folderGrant"].(map[string]any)
-	always := folders["always"].([]any)
-	require.Len(t, always, 1)
-	first := always[0].(map[string]any)
+	got := mutate(t, srv, `mutation { folderGrant(path: "`+code+`", access: Read) `+folderFields+` }`)
+	first := got["folderGrant"].(map[string]any)
+	assert.NotEmpty(t, first["id"])
 	assert.Equal(t, code, first["path"])
-	assert.Equal(t, false, first["write"])
+	assert.Equal(t, "Read", first["access"])
 	assert.Nil(t, first["refusal"])
-	assert.Equal(t, []any{filepath.Join(home, ".ssh")}, folders["never"])
-	assert.Equal(t, []any{filepath.Join(home, "Documents")}, folders["closed"])
-	assert.Contains(t, folders["wide"], home)
 
-	got = mutate(t, srv, `mutation { folderGrant(path: "`+code+`", write: true, duration: Always) `+foldersFields+` }`)
-	always = got["folderGrant"].(map[string]any)["always"].([]any)
-	require.Len(t, always, 1, "a grant in the same place changes its mode")
-	assert.Equal(t, first["id"], always[0].(map[string]any)["id"])
-	assert.Equal(t, true, always[0].(map[string]any)["write"])
+	got = mutate(t, srv, `mutation { folderGrant(path: "`+code+`", access: Write) `+folderFields+` }`)
+	again := got["folderGrant"].(map[string]any)
+	assert.Equal(t, map[string]any{"id": first["id"], "path": code, "access": "Write", "refusal": nil}, again,
+		"a grant in the same place changes its access")
+	folders := firstFrame(t, srv.URL, `subscription { sandboxFoldersStateWatch `+foldersFields+` }`)["sandboxFoldersStateWatch"]
+	assert.Equal(t, []any{again}, folders.(map[string]any)["always"])
 
 	got = mutate(t, srv, `{ permissionSettingsGet { rules { id } } }`)
 	assert.Empty(t, got["permissionSettingsGet"].(map[string]any)["rules"], "a folder grant is no rule")
 
-	got = mutate(t, srv, `mutation { folderRevoke(id: "`+first["id"].(string)+`", duration: Always) `+foldersFields+` }`)
-	assert.Empty(t, got["folderRevoke"].(map[string]any)["always"])
-	res := post(t, srv, `mutation { folderRevoke(id: "`+first["id"].(string)+`", duration: Always) { wide } }`)
+	got = mutate(t, srv, `mutation { folderRevoke(id: "`+first["id"].(string)+`") }`)
+	assert.Equal(t, true, got["folderRevoke"])
+	res := post(t, srv, `mutation { folderRevoke(id: "`+first["id"].(string)+`") }`)
 	require.Len(t, res.Errors, 1)
 	assert.Equal(t, "KUBETAIL_RECORD_NOT_FOUND", res.Errors[0].Extensions["code"])
 }
@@ -180,11 +180,11 @@ func TestTheGrantsNeverReadWhatEveryRunReads(t *testing.T) {
 	}, nil, nil, "")
 	srv, _, _ := newChatServerOn(t, sandbox.State{Available: true}, security)
 
-	got := mutate(t, srv, `mutation { folderGrant(path: "`+code+`", write: false, duration: Always) `+foldersFields+` }`)
-	id := got["folderGrant"].(map[string]any)["always"].([]any)[0].(map[string]any)["id"].(string)
-	mutate(t, srv, `mutation { folderGrant(path: "`+code+`", write: true, duration: Always) `+foldersFields+` }`)
+	got := mutate(t, srv, `mutation { folderGrant(path: "`+code+`", access: Read) { id } }`)
+	id := got["folderGrant"].(map[string]any)["id"].(string)
+	mutate(t, srv, `mutation { folderGrant(path: "`+code+`", access: Write) { id } }`)
 	firstFrame(t, srv.URL, `subscription { sandboxFoldersStateWatch `+foldersFields+` }`)
-	mutate(t, srv, `mutation { folderRevoke(id: "`+id+`", duration: Always) `+foldersFields+` }`)
+	mutate(t, srv, `mutation { folderRevoke(id: "`+id+`") }`)
 	assert.Equal(t, int32(1), reads.Load(), "the snapshot alone")
 
 	firstFrame(t, srv.URL, `subscription { sandboxReadsStateWatch `+readsFields+` }`)
@@ -218,8 +218,8 @@ func TestAStoredGrantOutlivesAZonesTimeout(t *testing.T) {
 	assert.Nil(t, folders["closed"])
 	assert.Nil(t, folders["wide"])
 
-	got := mutate(t, srv, `mutation { folderRevoke(id: "`+always[0].(map[string]any)["id"].(string)+`", duration: Always) { always { id } } }`)
-	assert.Empty(t, got["folderRevoke"].(map[string]any)["always"])
+	got := mutate(t, srv, `mutation { folderRevoke(id: "`+always[0].(map[string]any)["id"].(string)+`") }`)
+	assert.Equal(t, true, got["folderRevoke"])
 
 	resp := openSSESubscription(t, srv.URL, "", `subscription { sandboxReadsStateWatch `+readsFields+` }`)
 	defer resp.Body.Close()
@@ -233,43 +233,70 @@ func TestAChatsFolderGrantIsListedAndRemoved(t *testing.T) {
 	code := filepath.Join(home, "code")
 	chat := newChatOn(t, srv)
 
-	got := mutate(t, srv, `mutation { folderGrant(chatID: "`+chat+`", path: "`+code+`", write: false, duration: Chat) `+foldersFields+` }`)
-	assert.Empty(t, got["folderGrant"].(map[string]any)["always"])
-	chatFolders := got["folderGrant"].(map[string]any)["chat"].([]any)
-	require.Len(t, chatFolders, 1)
-	id := chatFolders[0].(map[string]any)["id"].(string)
+	got := mutate(t, srv, `mutation { chatFolderGrant(chatID: "`+chat+`", path: "`+code+`", access: Read) `+folderFields+` }`)
+	granted := got["chatFolderGrant"].(map[string]any)
+	id := granted["id"].(string)
+	assert.Equal(t, map[string]any{"id": id, "path": code, "access": "Read", "refusal": nil}, granted)
 
 	got = mutate(t, srv, `{ chatPermissionRulesGet(chatID: "`+chat+`") { id } }`)
 	assert.Equal(t, []any{}, got["chatPermissionRulesGet"], "a folder grant is no rule")
 	folders := firstFrame(t, srv.URL, `subscription { sandboxFoldersStateWatch(chatID: "`+chat+`") `+foldersFields+` }`)["sandboxFoldersStateWatch"]
-	assert.Len(t, folders.(map[string]any)["chat"], 1, "the chat's folders are listed for it")
+	assert.Equal(t, []any{granted}, folders.(map[string]any)["chat"], "the chat's folders are listed for it")
+	assert.Empty(t, folders.(map[string]any)["always"])
 
-	res := post(t, srv, `mutation { folderRevoke(id: "`+id+`", duration: Always) { wide } }`)
+	res := post(t, srv, `mutation { folderRevoke(id: "`+id+`") }`)
 	require.Len(t, res.Errors, 1)
 	assert.Equal(t, "KUBETAIL_RECORD_NOT_FOUND", res.Errors[0].Extensions["code"], "a chat's grant is no always one")
-	got = mutate(t, srv, `mutation { folderRevoke(chatID: "`+chat+`", id: "`+id+`", duration: Chat) `+foldersFields+` }`)
-	assert.Empty(t, got["folderRevoke"].(map[string]any)["chat"])
+	got = mutate(t, srv, `mutation { chatFolderRevoke(chatID: "`+chat+`", id: "`+id+`") }`)
+	assert.Equal(t, true, got["chatFolderRevoke"])
 	for name, query := range map[string]string{
-		"an unknown id":  `mutation { folderRevoke(chatID: "` + chat + `", id: "` + id + `", duration: Chat) { wide } }`,
-		"a deleted chat": `mutation { folderRevoke(chatID: "` + appdb.NewID() + `", id: "` + id + `", duration: Chat) { wide } }`,
-		"a chat's grant": `mutation { folderGrant(chatID: "` + appdb.NewID() + `", path: "` + code + `", write: false, duration: Chat) { wide } }`,
+		"an unknown id":  `mutation { chatFolderRevoke(chatID: "` + chat + `", id: "` + id + `") }`,
+		"a deleted chat": `mutation { chatFolderRevoke(chatID: "` + appdb.NewID() + `", id: "` + id + `") }`,
+		"a chat's grant": `mutation { chatFolderGrant(chatID: "` + appdb.NewID() + `", path: "` + code + `", access: Read) { id } }`,
 	} {
 		res := post(t, srv, query)
 		require.Len(t, res.Errors, 1, name)
 		assert.Equal(t, "KUBETAIL_RECORD_NOT_FOUND", res.Errors[0].Extensions["code"], name)
 	}
-	for _, chatID := range []string{"", `chatID: "", `} {
-		for _, query := range []string{
-			`mutation { folderGrant(` + chatID + `path: "` + code + `", write: false, duration: Chat) { wide } }`,
-			`mutation { folderRevoke(` + chatID + `id: "` + id + `", duration: Chat) { wide } }`,
-		} {
-			res := post(t, srv, query)
-			require.Len(t, res.Errors, 1)
-			assert.Equal(t, "KUBETAIL_VALIDATION_ERROR", res.Errors[0].Extensions["code"], "a chat's grant names its chat")
-		}
+}
+
+// A chat's grant names its chat, and nothing widens it to every chat: the
+// schema refuses a chat mutation with no chatID, the resolver an empty one,
+// which foldergrants reads as the always grants, and an always mutation takes
+// no chat. An always grant is never revoked through a chat either.
+func TestAChatsFolderGrantNeverWidensToEveryChat(t *testing.T) {
+	srv, home := newFolderServer(t)
+	code, svc := filepath.Join(home, "code"), filepath.Join(home, "code", "svc")
+	require.NoError(t, os.MkdirAll(svc, 0o755))
+	chat := newChatOn(t, srv)
+	got := mutate(t, srv, `mutation { folderGrant(path: "`+code+`", access: Read) { id } }`)
+	alwaysID := got["folderGrant"].(map[string]any)["id"].(string)
+
+	for name, query := range map[string]string{
+		"a grant with no chatID":         `mutation { chatFolderGrant(path: "` + svc + `", access: Write) { id } }`,
+		"a grant with a null one":        `mutation { chatFolderGrant(chatID: null, path: "` + svc + `", access: Write) { id } }`,
+		"a revoke with no chatID":        `mutation { chatFolderRevoke(id: "` + alwaysID + `") }`,
+		"an always grant naming a chat":  `mutation { folderGrant(chatID: "` + chat + `", path: "` + svc + `", access: Write) { id } }`,
+		"an always revoke naming a chat": `mutation { folderRevoke(chatID: "` + chat + `", id: "` + alwaysID + `") }`,
+	} {
+		res := post(t, srv, query)
+		require.NotEmpty(t, res.Errors, name)
+		assert.Nil(t, res.Data, "%s: refused before it runs", name)
 	}
-	folders = firstFrame(t, srv.URL, `subscription { sandboxFoldersStateWatch `+foldersFields+` }`)["sandboxFoldersStateWatch"]
-	assert.Empty(t, folders.(map[string]any)["always"], "and never widens to every chat")
+	for name, query := range map[string]string{
+		"a grant":  `mutation { chatFolderGrant(chatID: "", path: "` + svc + `", access: Write) { id } }`,
+		"a revoke": `mutation { chatFolderRevoke(chatID: "", id: "` + alwaysID + `") }`,
+	} {
+		res := post(t, srv, query)
+		require.Len(t, res.Errors, 1, name)
+		assert.Equal(t, "KUBETAIL_RECORD_NOT_FOUND", res.Errors[0].Extensions["code"], "%s for an empty chatID", name)
+	}
+
+	folders := firstFrame(t, srv.URL, `subscription { sandboxFoldersStateWatch(chatID: "`+chat+`") `+foldersFields+` }`)["sandboxFoldersStateWatch"].(map[string]any)
+	always := folders["always"].([]any)
+	require.Len(t, always, 1, "no grant widened to every chat, and the always one kept")
+	assert.Equal(t, alwaysID, always[0].(map[string]any)["id"])
+	assert.Empty(t, folders["chat"])
 }
 
 // foldersFrame is the first sandboxFoldersStateWatch frame on events whose always
@@ -305,6 +332,7 @@ func TestSandboxFoldersStateWatchFollowsEveryGrant(t *testing.T) {
 	events := sseEvents(t, resp)
 	first := foldersFrame(t, events, 0, 0)
 	assert.Equal(t, []any{filepath.Join(home, ".ssh")}, first["never"])
+	assert.Equal(t, []any{filepath.Join(home, "Documents")}, first["closed"])
 	assert.Contains(t, first["wide"], home)
 
 	unscoped := openSSESubscription(t, srv.URL, "", `subscription { sandboxFoldersStateWatch `+foldersFields+` }`)
@@ -312,20 +340,20 @@ func TestSandboxFoldersStateWatchFollowsEveryGrant(t *testing.T) {
 	alone := sseEvents(t, unscoped)
 	foldersFrame(t, alone, 0, 0)
 
-	got := mutate(t, srv, `mutation { folderGrant(path: "`+code+`", write: false, duration: Always) { always { id } } }`)
-	alwaysID := got["folderGrant"].(map[string]any)["always"].([]any)[0].(map[string]any)["id"].(string)
+	got := mutate(t, srv, `mutation { folderGrant(path: "`+code+`", access: Read) { id } }`)
+	alwaysID := got["folderGrant"].(map[string]any)["id"].(string)
 	foldersFrame(t, events, 1, 0)
 	foldersFrame(t, alone, 1, 0)
 
-	got = mutate(t, srv, `mutation { folderGrant(chatID: "`+chatID+`", path: "`+code+`", write: true, duration: Chat) { chat { id } } }`)
-	chatGrantID := got["folderGrant"].(map[string]any)["chat"].([]any)[0].(map[string]any)["id"].(string)
+	got = mutate(t, srv, `mutation { chatFolderGrant(chatID: "`+chatID+`", path: "`+code+`", access: Write) { id } }`)
+	chatGrantID := got["chatFolderGrant"].(map[string]any)["id"].(string)
 	granted := foldersFrame(t, events, 1, 1)
-	assert.Equal(t, true, granted["chat"].([]any)[0].(map[string]any)["write"])
+	assert.Equal(t, "Write", granted["chat"].([]any)[0].(map[string]any)["access"])
 
-	mutate(t, srv, `mutation { folderRevoke(chatID: "`+chatID+`", id: "`+chatGrantID+`", duration: Chat) { wide } }`)
+	mutate(t, srv, `mutation { chatFolderRevoke(chatID: "`+chatID+`", id: "`+chatGrantID+`") }`)
 	foldersFrame(t, events, 1, 0)
 
-	mutate(t, srv, `mutation { folderRevoke(id: "`+alwaysID+`", duration: Always) { wide } }`)
+	mutate(t, srv, `mutation { folderRevoke(id: "`+alwaysID+`") }`)
 	foldersFrame(t, events, 0, 0)
 	foldersFrame(t, alone, 0, 0)
 }
@@ -335,7 +363,7 @@ func TestAFolderRefusalCarriesItsReason(t *testing.T) {
 	link := filepath.Join(home, "link")
 	require.NoError(t, os.Symlink(filepath.Join(home, "code"), link))
 
-	res := post(t, srv, `mutation { folderGrant(path: "`+link+`", write: false, duration: Always) { wide } }`)
+	res := post(t, srv, `mutation { folderGrant(path: "`+link+`", access: Read) { id } }`)
 	require.Len(t, res.Errors, 1)
 	e := res.Errors[0]
 	assert.Equal(t, "KUBETAIL_VALIDATION_ERROR", e.Extensions["code"])
@@ -343,7 +371,7 @@ func TestAFolderRefusalCarriesItsReason(t *testing.T) {
 	assert.Equal(t, filepath.Join(home, "code"), e.Extensions["target"])
 	assert.Equal(t, link+" is a link to "+filepath.Join(home, "code")+"; grant "+filepath.Join(home, "code")+" instead.", e.Message)
 
-	res = post(t, srv, `mutation { folderGrant(path: "`+home+`", write: true, duration: Always) { wide } }`)
+	res = post(t, srv, `mutation { folderGrant(path: "`+home+`", access: Write) { id } }`)
 	require.Len(t, res.Errors, 1)
 	assert.Equal(t, "Your home can be granted read-only.", res.Errors[0].Message)
 	assert.Equal(t, "home", res.Errors[0].Extensions["rule"])
@@ -353,7 +381,7 @@ func TestARefusedFolderIsDrawnRefused(t *testing.T) {
 	srv, home := newFolderServer(t)
 	gone := filepath.Join(home, "gone")
 	require.NoError(t, os.MkdirAll(gone, 0o755))
-	mutate(t, srv, `mutation { folderGrant(path: "`+gone+`", write: false, duration: Always) { wide } }`)
+	mutate(t, srv, `mutation { folderGrant(path: "`+gone+`", access: Read) { id } }`)
 	require.NoError(t, os.Remove(gone))
 
 	folders := firstFrame(t, srv.URL, `subscription { sandboxFoldersStateWatch `+foldersFields+` }`)["sandboxFoldersStateWatch"]
@@ -371,7 +399,7 @@ func TestSandboxFoldersWithNoSandbox(t *testing.T) {
 	reads := firstFrame(t, srv.URL, `subscription { sandboxReadsStateWatch `+readsFields+` }`)["sandboxReadsStateWatch"]
 	assert.Equal(t, map[string]any{"system": []any{}, "toolchains": []any{}, "shell": []any{}}, reads)
 
-	res := post(t, srv, `mutation { folderGrant(path: "/home/me/code", write: false, duration: Always) { wide } }`)
+	res := post(t, srv, `mutation { folderGrant(path: "/home/me/code", access: Read) { id } }`)
 	require.Len(t, res.Errors, 1)
 	assert.Equal(t, "KUBETAIL_VALIDATION_ERROR", res.Errors[0].Extensions["code"])
 }
@@ -394,46 +422,9 @@ func TestSandboxFoldersFailWithTheirRead(t *testing.T) {
 	assert.Contains(t, ev.data, `"subscriptionFailed":true`)
 	assert.Contains(t, ev.data, "read the sandbox folders")
 
-	res := post(t, srv, `mutation { folderRevoke(id: "gone", duration: Always) { wide } }`)
+	res := post(t, srv, `mutation { folderRevoke(id: "gone") }`)
 	require.Len(t, res.Errors, 1)
 	assert.NotEqual(t, "KUBETAIL_RECORD_NOT_FOUND", res.Errors[0].Extensions["code"], "a failed write is not a grant that is gone")
-}
-
-// A grant or revoke whose write took, though the lists it answers could not be
-// read after, says the write took, so no one reads it as a refusal.
-func TestAFolderWriteThatTookSaysSoWhenTheListsFail(t *testing.T) {
-	home := testutil.GrantableDir(t)
-	code := filepath.Join(home, "code")
-	require.NoError(t, os.MkdirAll(code, 0o755))
-	store, err := settings.Open(appdbtest.Open(t))
-	require.NoError(t, err)
-	security := settings.NewService(store, func() foldercheck.Zones { return foldercheck.Zones{Home: home} }, nil, nil, "")
-	srv, db, _ := newChatServerOn(t, sandbox.State{Available: true}, security)
-	// A row whose folder no read can scan, beside the index the grant's upsert needs.
-	for _, q := range []string{
-		`DROP TABLE folder_grants`,
-		`CREATE TABLE folder_grants (id, chat_id, folder, access, created_at)`,
-		`CREATE UNIQUE INDEX folder_grants_chat_folder ON folder_grants (ifnull(chat_id, ''), folder)`,
-		`INSERT INTO folder_grants VALUES ('bad', NULL, NULL, 'read', 0)`,
-	} {
-		_, err := db.Write.Exec(q)
-		require.NoError(t, err)
-	}
-
-	res := post(t, srv, `mutation { folderGrant(path: "`+code+`", write: false, duration: Always) { wide } }`)
-	require.Len(t, res.Errors, 1)
-	assert.Equal(t, "KUBETAIL_SAVED_UNREAD", res.Errors[0].Extensions["code"])
-	assert.Contains(t, res.Errors[0].Message, "The folder was granted, but Kubetail could not read the settings back")
-	var id string
-	require.NoError(t, db.Read.QueryRow(`SELECT id FROM folder_grants WHERE folder = ?`, code).Scan(&id))
-
-	res = post(t, srv, `mutation { folderRevoke(id: "`+id+`", duration: Always) { wide } }`)
-	require.Len(t, res.Errors, 1)
-	assert.Equal(t, "KUBETAIL_SAVED_UNREAD", res.Errors[0].Extensions["code"])
-	assert.Contains(t, res.Errors[0].Message, "The grant was removed, but Kubetail could not read the settings back")
-	var n int
-	require.NoError(t, db.Read.QueryRow(`SELECT count(*) FROM folder_grants WHERE folder = ?`, code).Scan(&n))
-	assert.Zero(t, n)
 }
 
 // sandboxPathServer is a server over a Service whose zones read open as every
@@ -561,7 +552,7 @@ func TestASandboxPathReadThatFailsIsAnError(t *testing.T) {
 func TestTheFoldersWatchFollowsThePath(t *testing.T) {
 	srv, home := newFolderServer(t)
 	code := filepath.Join(home, "code")
-	mutate(t, srv, `mutation { folderGrant(path: "`+code+`", write: false, duration: Always) { wide } }`)
+	mutate(t, srv, `mutation { folderGrant(path: "`+code+`", access: Read) { id } }`)
 	resp := openSSESubscription(t, srv.URL, "", `subscription { sandboxFoldersStateWatch `+foldersFields+` }`)
 	defer resp.Body.Close()
 	events := sseEvents(t, resp)

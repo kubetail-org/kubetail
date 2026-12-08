@@ -49,7 +49,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 | SBX-39 | A session with no folders function reads none, as the monitor's does. | **Enforced** | — |
 | SBX-40 | A grant names its folder by its resolved path. A link is refused with its target, and a grant that moved is left out. | **Enforced** | — |
 | SBX-41 | A `PATH` entry is compared as the folder the shell searches. | **Enforced** | — |
-| SBX-42 | A grant is a `folder_grants` row, no rule, checked when it is written and whenever it is read, and revoked only in its own place. A grant for a chat that is gone is refused. A read of the grants that fails fails what needed them. | **Enforced** | — |
+| SBX-42 | A grant is a `folder_grants` row, no rule, checked when it is written and whenever it is read, and revoked only in its own place. A chat's grant is written and revoked only by a mutation that names its chat, and never widens to every chat. A grant for a chat that is gone is refused. A read of the grants that fails fails what needed them. | **Enforced** | — |
 | SBX-43 | A grant is the user's typing, in Settings' *Folders* or under a sandboxed command that failed, both one `FolderGrantForm`. The path is sent as typed and the field starts empty, so nothing a command prints fills it. | **Enforced** | — |
 | SBX-44 | No grant reaches a mount every run has its own of. | **Enforced** | — |
 | SBX-45 | No read-write grant reaches what Kubetail knows runs outside the sandbox, nor the home. That is a folder of the `PATH` setting, typed or from the login shell, whatever the setting says of the shell's, a system or toolchain Read path, and the shells' startup files and folders, launchd's and systemd's. | **Enforced** | `NoWrite` is curated, so a file a startup file sources from elsewhere, a repository's `.git/config` hook or its `.envrc` is open to a read-write grant. |
@@ -315,9 +315,10 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 ### SBX-42
 
 - **Where:** `sidecar/internal/services/foldergrants/foldergrants.go`, `sidecar/internal/run/session`, `sidecar/internal/services/settings/folders.go`
-- **Records:** [path grants](../security/2026-10-04-path-grants.md), [one owner of the folder grants](../security/2026-12-08-one-owner-of-the-folder-grants.md)
+- **Records:** [path grants](../security/2026-10-04-path-grants.md), [one owner of the folder grants](../security/2026-12-08-one-owner-of-the-folder-grants.md), [the folder grant mutations split by chat and always](../security/2026-12-08-the-folder-grant-mutations-split-by-chat-and-always.md)
 - `TestAGrantThatFailsItsCheckIsNotWritten`, `TestARunTakesNoGrantThatFailsItsCheckNow` — a grant is checked when it is written and whenever it is read.
 - `TestAGrantIsRevokedOnlyInItsPlace`, `TestAGrantForAChatThatIsGoneIsRefused` — a chat's grant is revoked only through its chat and an always one only as always; a grant for a chat that is gone writes nothing.
+- `TestAChatsFolderGrantNeverWidensToEveryChat` — a chat's mutation needs a `chatID` and refuses an empty one, and an always mutation takes no chat.
 - `TestAReadThatFailsIsAnError`, `TestAFoldersReadThatFailsIsAnError` — a read of the grants that fails fails what needed them.
 
 ### SBX-43

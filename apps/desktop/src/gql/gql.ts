@@ -127,9 +127,11 @@ type Documents = {
     "\n  mutation SandboxExecutablesProbe {\n    sandboxExecutablesProbe {\n      name\n    }\n  }\n": typeof types.SandboxExecutablesProbeDocument,
     "\n  mutation SandboxExecutableRegister($name: String!, $invocation: String) {\n    sandboxExecutableRegister(name: $name, invocation: $invocation) {\n      name\n    }\n  }\n": typeof types.SandboxExecutableRegisterDocument,
     "\n  mutation SandboxExecutableRemove($name: String!) {\n    sandboxExecutableRemove(name: $name) {\n      name\n    }\n  }\n": typeof types.SandboxExecutableRemoveDocument,
-    "\n  subscription SandboxFoldersStateWatch($chatID: ChatID) {\n    sandboxFoldersStateWatch(chatID: $chatID) {\n      always {\n        id\n        path\n        write\n        refusal\n      }\n      chat {\n        id\n        path\n        write\n        refusal\n      }\n      never\n      closed\n      wide\n    }\n  }\n": typeof types.SandboxFoldersStateWatchDocument,
-    "\n  mutation FolderGrant($chatID: ChatID, $path: String!, $write: Boolean!, $duration: GrantDuration!) {\n    folderGrant(chatID: $chatID, path: $path, write: $write, duration: $duration) {\n      wide\n    }\n  }\n": typeof types.FolderGrantDocument,
-    "\n  mutation FolderRevoke($chatID: ChatID, $id: String!, $duration: GrantDuration!) {\n    folderRevoke(chatID: $chatID, id: $id, duration: $duration) {\n      wide\n    }\n  }\n": typeof types.FolderRevokeDocument,
+    "\n  subscription SandboxFoldersStateWatch($chatID: ChatID) {\n    sandboxFoldersStateWatch(chatID: $chatID) {\n      always {\n        id\n        path\n        access\n        refusal\n      }\n      chat {\n        id\n        path\n        access\n        refusal\n      }\n      never\n      closed\n      wide\n    }\n  }\n": typeof types.SandboxFoldersStateWatchDocument,
+    "\n  mutation FolderGrant($path: String!, $access: FolderAccess!) {\n    folderGrant(path: $path, access: $access) {\n      id\n    }\n  }\n": typeof types.FolderGrantDocument,
+    "\n  mutation FolderRevoke($id: String!) {\n    folderRevoke(id: $id)\n  }\n": typeof types.FolderRevokeDocument,
+    "\n  mutation ChatFolderGrant($chatID: ChatID!, $path: String!, $access: FolderAccess!) {\n    chatFolderGrant(chatID: $chatID, path: $path, access: $access) {\n      id\n    }\n  }\n": typeof types.ChatFolderGrantDocument,
+    "\n  mutation ChatFolderRevoke($chatID: ChatID!, $id: String!) {\n    chatFolderRevoke(chatID: $chatID, id: $id)\n  }\n": typeof types.ChatFolderRevokeDocument,
     "\n  query SandboxPathGet {\n    sandboxPathGet {\n      value\n      refusal\n      folders {\n        path\n        origin\n        target\n        searched\n        reason\n        addable\n        shared\n      }\n    }\n    sandboxPathFaultGet\n  }\n": typeof types.SandboxPathGetDocument,
     "\n  mutation SandboxPathSet($value: String!) {\n    sandboxPathSet(value: $value) {\n      value\n    }\n  }\n": typeof types.SandboxPathSetDocument,
     "\n  mutation SandboxPathRefresh {\n    sandboxPathRefresh {\n      value\n    }\n  }\n": typeof types.SandboxPathRefreshDocument,
@@ -253,9 +255,11 @@ const documents: Documents = {
     "\n  mutation SandboxExecutablesProbe {\n    sandboxExecutablesProbe {\n      name\n    }\n  }\n": types.SandboxExecutablesProbeDocument,
     "\n  mutation SandboxExecutableRegister($name: String!, $invocation: String) {\n    sandboxExecutableRegister(name: $name, invocation: $invocation) {\n      name\n    }\n  }\n": types.SandboxExecutableRegisterDocument,
     "\n  mutation SandboxExecutableRemove($name: String!) {\n    sandboxExecutableRemove(name: $name) {\n      name\n    }\n  }\n": types.SandboxExecutableRemoveDocument,
-    "\n  subscription SandboxFoldersStateWatch($chatID: ChatID) {\n    sandboxFoldersStateWatch(chatID: $chatID) {\n      always {\n        id\n        path\n        write\n        refusal\n      }\n      chat {\n        id\n        path\n        write\n        refusal\n      }\n      never\n      closed\n      wide\n    }\n  }\n": types.SandboxFoldersStateWatchDocument,
-    "\n  mutation FolderGrant($chatID: ChatID, $path: String!, $write: Boolean!, $duration: GrantDuration!) {\n    folderGrant(chatID: $chatID, path: $path, write: $write, duration: $duration) {\n      wide\n    }\n  }\n": types.FolderGrantDocument,
-    "\n  mutation FolderRevoke($chatID: ChatID, $id: String!, $duration: GrantDuration!) {\n    folderRevoke(chatID: $chatID, id: $id, duration: $duration) {\n      wide\n    }\n  }\n": types.FolderRevokeDocument,
+    "\n  subscription SandboxFoldersStateWatch($chatID: ChatID) {\n    sandboxFoldersStateWatch(chatID: $chatID) {\n      always {\n        id\n        path\n        access\n        refusal\n      }\n      chat {\n        id\n        path\n        access\n        refusal\n      }\n      never\n      closed\n      wide\n    }\n  }\n": types.SandboxFoldersStateWatchDocument,
+    "\n  mutation FolderGrant($path: String!, $access: FolderAccess!) {\n    folderGrant(path: $path, access: $access) {\n      id\n    }\n  }\n": types.FolderGrantDocument,
+    "\n  mutation FolderRevoke($id: String!) {\n    folderRevoke(id: $id)\n  }\n": types.FolderRevokeDocument,
+    "\n  mutation ChatFolderGrant($chatID: ChatID!, $path: String!, $access: FolderAccess!) {\n    chatFolderGrant(chatID: $chatID, path: $path, access: $access) {\n      id\n    }\n  }\n": types.ChatFolderGrantDocument,
+    "\n  mutation ChatFolderRevoke($chatID: ChatID!, $id: String!) {\n    chatFolderRevoke(chatID: $chatID, id: $id)\n  }\n": types.ChatFolderRevokeDocument,
     "\n  query SandboxPathGet {\n    sandboxPathGet {\n      value\n      refusal\n      folders {\n        path\n        origin\n        target\n        searched\n        reason\n        addable\n        shared\n      }\n    }\n    sandboxPathFaultGet\n  }\n": types.SandboxPathGetDocument,
     "\n  mutation SandboxPathSet($value: String!) {\n    sandboxPathSet(value: $value) {\n      value\n    }\n  }\n": types.SandboxPathSetDocument,
     "\n  mutation SandboxPathRefresh {\n    sandboxPathRefresh {\n      value\n    }\n  }\n": types.SandboxPathRefreshDocument,
@@ -735,15 +739,23 @@ export function graphql(source: "\n  mutation SandboxExecutableRemove($name: Str
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  subscription SandboxFoldersStateWatch($chatID: ChatID) {\n    sandboxFoldersStateWatch(chatID: $chatID) {\n      always {\n        id\n        path\n        write\n        refusal\n      }\n      chat {\n        id\n        path\n        write\n        refusal\n      }\n      never\n      closed\n      wide\n    }\n  }\n"): (typeof documents)["\n  subscription SandboxFoldersStateWatch($chatID: ChatID) {\n    sandboxFoldersStateWatch(chatID: $chatID) {\n      always {\n        id\n        path\n        write\n        refusal\n      }\n      chat {\n        id\n        path\n        write\n        refusal\n      }\n      never\n      closed\n      wide\n    }\n  }\n"];
+export function graphql(source: "\n  subscription SandboxFoldersStateWatch($chatID: ChatID) {\n    sandboxFoldersStateWatch(chatID: $chatID) {\n      always {\n        id\n        path\n        access\n        refusal\n      }\n      chat {\n        id\n        path\n        access\n        refusal\n      }\n      never\n      closed\n      wide\n    }\n  }\n"): (typeof documents)["\n  subscription SandboxFoldersStateWatch($chatID: ChatID) {\n    sandboxFoldersStateWatch(chatID: $chatID) {\n      always {\n        id\n        path\n        access\n        refusal\n      }\n      chat {\n        id\n        path\n        access\n        refusal\n      }\n      never\n      closed\n      wide\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  mutation FolderGrant($chatID: ChatID, $path: String!, $write: Boolean!, $duration: GrantDuration!) {\n    folderGrant(chatID: $chatID, path: $path, write: $write, duration: $duration) {\n      wide\n    }\n  }\n"): (typeof documents)["\n  mutation FolderGrant($chatID: ChatID, $path: String!, $write: Boolean!, $duration: GrantDuration!) {\n    folderGrant(chatID: $chatID, path: $path, write: $write, duration: $duration) {\n      wide\n    }\n  }\n"];
+export function graphql(source: "\n  mutation FolderGrant($path: String!, $access: FolderAccess!) {\n    folderGrant(path: $path, access: $access) {\n      id\n    }\n  }\n"): (typeof documents)["\n  mutation FolderGrant($path: String!, $access: FolderAccess!) {\n    folderGrant(path: $path, access: $access) {\n      id\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  mutation FolderRevoke($chatID: ChatID, $id: String!, $duration: GrantDuration!) {\n    folderRevoke(chatID: $chatID, id: $id, duration: $duration) {\n      wide\n    }\n  }\n"): (typeof documents)["\n  mutation FolderRevoke($chatID: ChatID, $id: String!, $duration: GrantDuration!) {\n    folderRevoke(chatID: $chatID, id: $id, duration: $duration) {\n      wide\n    }\n  }\n"];
+export function graphql(source: "\n  mutation FolderRevoke($id: String!) {\n    folderRevoke(id: $id)\n  }\n"): (typeof documents)["\n  mutation FolderRevoke($id: String!) {\n    folderRevoke(id: $id)\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation ChatFolderGrant($chatID: ChatID!, $path: String!, $access: FolderAccess!) {\n    chatFolderGrant(chatID: $chatID, path: $path, access: $access) {\n      id\n    }\n  }\n"): (typeof documents)["\n  mutation ChatFolderGrant($chatID: ChatID!, $path: String!, $access: FolderAccess!) {\n    chatFolderGrant(chatID: $chatID, path: $path, access: $access) {\n      id\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation ChatFolderRevoke($chatID: ChatID!, $id: String!) {\n    chatFolderRevoke(chatID: $chatID, id: $id)\n  }\n"): (typeof documents)["\n  mutation ChatFolderRevoke($chatID: ChatID!, $id: String!) {\n    chatFolderRevoke(chatID: $chatID, id: $id)\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

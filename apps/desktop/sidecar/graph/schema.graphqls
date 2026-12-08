@@ -2403,12 +2403,12 @@ type SandboxPath {
   folders: [SandboxPathFolder!]!
 }
 
-"How long a folder grant lasts."
-enum GrantDuration {
-  "For one chat: a grant of the chat's, gone with it."
-  Chat
-  "For every chat."
-  Always
+"What a folder grant lets a sandboxed command do in its folder."
+enum FolderAccess {
+  "Read the folder."
+  Read
+  "Read and write the folder."
+  Write
 }
 
 "One folder a sandboxed command may read, or read and write."
@@ -2417,7 +2417,8 @@ type SandboxFolder {
   id: String!
   "The folder, absolute and resolved. User text: draw it through VisibleText."
   path: String!
-  write: Boolean!
+  "What a sandboxed command may do in the folder."
+  access: FolderAccess!
   "Why the folder fails its check now, so no run takes it; null when it passes. User text: draw it through VisibleText."
   refusal: String
 }
@@ -3102,11 +3103,17 @@ type Mutation {
   "Removes one of the chat's rules by id, and answers the rules left. Refused `KUBETAIL_RECORD_NOT_FOUND` for a chat or an id that is gone."
   chatPermissionRuleRemove(chatID: ChatID!, id: String!): [PermissionRule!]!
 
-  "Grant a folder, or change the access of one granted in the same place. `Chat` writes a grant of the chat's and needs `chatID`; `Always` a grant for every chat, and ignores it. Refused `KUBETAIL_VALIDATION_ERROR` with the reason the folder cannot be granted, whose `rule` is `link` and whose `target` extension is the resolved path for a link; also on a machine with no sandbox. Refused `KUBETAIL_RECORD_NOT_FOUND` for a chat that is gone. A change that took whose answer could not be read after is `KUBETAIL_SAVED_UNREAD`."
-  folderGrant(chatID: ChatID, path: String!, write: Boolean!, duration: GrantDuration!): SandboxFolders!
+  "Grant a folder to every chat, or change the access of an always grant of the same folder, and answer the grant, which passes its check. Refused `KUBETAIL_VALIDATION_ERROR` with the reason the folder cannot be granted, whose `rule` is `link` and whose `target` extension is the resolved path for a link; also on a machine with no sandbox."
+  folderGrant(path: String!, access: FolderAccess!): SandboxFolder!
 
-  "Revoke a folder grant by id, as `folderGrant` names it: `Chat` a grant of the chat's, and needs `chatID`; `Always` an always grant. Answers the lists `folderGrant` does. Refused `KUBETAIL_RECORD_NOT_FOUND` for an id that is not one, or a chat that is gone. A change that took whose answer could not be read after is `KUBETAIL_SAVED_UNREAD`."
-  folderRevoke(chatID: ChatID, id: String!, duration: GrantDuration!): SandboxFolders!
+  "Revoke an always folder grant by id. Returns true. Refused `KUBETAIL_RECORD_NOT_FOUND` for an id that is not one."
+  folderRevoke(id: String!): Boolean!
+
+  "Grant a folder to the chat alone, or change the access of the chat's grant of the same folder, and answer the grant, which passes its check. Refused as `folderGrant` refuses the folder, and `KUBETAIL_RECORD_NOT_FOUND` for a chat that is gone or an empty `chatID`."
+  chatFolderGrant(chatID: ChatID!, path: String!, access: FolderAccess!): SandboxFolder!
+
+  "Revoke one of the chat's folder grants by id. Returns true. Refused `KUBETAIL_RECORD_NOT_FOUND` for a chat or an id that is gone, and an empty `chatID`."
+  chatFolderRevoke(chatID: ChatID!, id: String!): Boolean!
 
   # --- Cloud account ---
   "Start the sidecar-owned browser sign-in (OAuth), ending one under way. Returns true once the browser opens, and an error when the sign-in could not start (no issuer, no keyring, no browser); a sign-in while signed in or while Restoring is `KUBETAIL_VALIDATION_ERROR`. The token exchange completes in the background, with the signed-in state delivered via authStateWatch."

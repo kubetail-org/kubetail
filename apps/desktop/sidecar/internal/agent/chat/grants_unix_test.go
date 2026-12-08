@@ -81,8 +81,8 @@ func TestNoFolderAppliesWithoutASandboxThroughTheFileTools(t *testing.T) {
 	s := newTestService(t)
 	home := grantable(t, s)
 	c := seedChat(t, s.db, aChat("1", time.Now()))
-	require.NoError(t, s.grants.Grant(t.Context(), "", home, foldercheck.Read))
-	require.NoError(t, s.grants.Grant(t.Context(), "", filepath.Join(home, "code"), foldercheck.Write))
+	grantFolder(t, s.grants, "", home, foldercheck.Read)
+	grantFolder(t, s.grants, "", filepath.Join(home, "code"), foldercheck.Write)
 
 	readA, writeA := fileApprovals(t, s, c.ID, filepath.Join(home, ".ssh", "config"), filepath.Join(home, "code", "x"))
 	assert.Equal(t, tools.Approval{}, readA, "a closed path under a granted home asks")

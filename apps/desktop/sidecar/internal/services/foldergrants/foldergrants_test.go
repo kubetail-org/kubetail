@@ -123,8 +123,10 @@ func TestARunReadsTheChatsGrantsThenTheAlwaysOnes(t *testing.T) {
 	s, db := newService(t, &fakeCheck{})
 	ctx := t.Context()
 	c := seedChat(t, db)
-	require.NoError(t, s.Grant(ctx, "", "/srv/svc", foldercheck.Write))
-	require.NoError(t, s.Grant(ctx, c, "/srv/code", foldercheck.Read))
+	_, err := s.Grant(ctx, "", "/srv/svc", foldercheck.Write)
+	require.NoError(t, err)
+	_, err = s.Grant(ctx, c, "/srv/code", foldercheck.Read)
+	require.NoError(t, err)
 
 	assert.Equal(t, []session.Folder{{Path: "/srv/svc", Access: foldercheck.Write}}, forRun(t, s, ""))
 	assert.Equal(t, []session.Folder{{Path: "/srv/code", Access: foldercheck.Read}, {Path: "/srv/svc", Access: foldercheck.Write}}, forRun(t, s, c))
@@ -137,21 +139,22 @@ func TestARunReadsTheChatsGrantsThenTheAlwaysOnes(t *testing.T) {
 	assert.Empty(t, list(t, s, apimeta.ChatID(appdb.NewID())), "a chat that is gone holds none")
 }
 
-// A folder granted again in the same place keeps its grant's id and changes
-// its access; a chat's grant and an always one of one folder are two.
+// A grant answers the grant it wrote. A folder granted again in the same
+// place keeps its grant's id and changes its access; a chat's grant and an
+// always one of one folder are two.
 func TestAGrantInTheSamePlaceChangesItsAccess(t *testing.T) {
 	t.Parallel()
 	s, db := newService(t, &fakeCheck{})
 	c := seedChat(t, db)
 
 	for _, place := range []apimeta.ChatID{c, ""} {
-		require.NoError(t, s.Grant(t.Context(), place, "/srv/svc", foldercheck.Read))
-		before := list(t, s, place)
-		require.NoError(t, s.Grant(t.Context(), place, "/srv/svc", foldercheck.Write))
-		after := list(t, s, place)
-		require.Len(t, after, 1, "%q: one grant", place)
-		assert.Equal(t, before[0].ID, after[0].ID, "%q: the first id", place)
-		assert.Equal(t, foldercheck.Write, after[0].Access, "%q: read-write", place)
+		first, err := s.Grant(t.Context(), place, "/srv/svc", foldercheck.Read)
+		require.NoError(t, err)
+		assert.Equal(t, []Grant{first}, list(t, s, place), "%q: the grant written", place)
+		again, err := s.Grant(t.Context(), place, "/srv/svc", foldercheck.Write)
+		require.NoError(t, err)
+		assert.Equal(t, Grant{ID: first.ID, Path: "/srv/svc", Access: foldercheck.Write}, again, "%q: the first id, read-write", place)
+		assert.Equal(t, []Grant{again}, list(t, s, place), "%q: one grant", place)
 	}
 	assert.Equal(t, 2, rowsIn(t, db))
 }
@@ -166,7 +169,10 @@ func TestConcurrentGrantsOfOneFolderLeaveOne(t *testing.T) {
 		var wg sync.WaitGroup
 		for i := range 8 {
 			access := []foldercheck.Access{foldercheck.Read, foldercheck.Write}[i%2]
-			wg.Go(func() { assert.NoError(t, s.Grant(t.Context(), place, "/srv/svc", access)) })
+			wg.Go(func() {
+				_, err := s.Grant(t.Context(), place, "/srv/svc", access)
+				assert.NoError(t, err)
+			})
 		}
 		wg.Wait()
 	}
@@ -185,11 +191,13 @@ func TestAGrantThatFailsItsCheckIsNotWritten(t *testing.T) {
 
 	for _, place := range []apimeta.ChatID{c, ""} {
 		var refusal foldercheck.Refusal
-		require.ErrorAs(t, s.Grant(t.Context(), place, "/srv/secret", foldercheck.Read), &refusal)
+		_, err := s.Grant(t.Context(), place, "/srv/secret", foldercheck.Read)
+		require.ErrorAs(t, err, &refusal)
 		assert.Equal(t, foldercheck.RuleNever, refusal.Rule)
 	}
 	check.err = errors.New("the PATH could not be read")
-	assert.ErrorIs(t, s.Grant(t.Context(), "", "/srv/code", foldercheck.Read), check.err)
+	_, err := s.Grant(t.Context(), "", "/srv/code", foldercheck.Read)
+	assert.ErrorIs(t, err, check.err)
 	assert.Zero(t, rowsIn(t, db))
 }
 
@@ -231,11 +239,13 @@ func TestNoGrantAppliesWithoutASandbox(t *testing.T) {
 func TestAGrantForAChatThatIsGoneIsRefused(t *testing.T) {
 	t.Parallel()
 	s, db := newService(t, &fakeCheck{})
-	assert.ErrorIs(t, s.Grant(t.Context(), apimeta.ChatID(appdb.NewID()), "/srv/code", foldercheck.Read), ErrNotFound)
+	_, err := s.Grant(t.Context(), apimeta.ChatID(appdb.NewID()), "/srv/code", foldercheck.Read)
+	assert.ErrorIs(t, err, ErrNotFound)
 	assert.Zero(t, rowsIn(t, db))
 
 	c := seedChat(t, db)
-	require.NoError(t, s.Grant(t.Context(), c, "/srv/code", foldercheck.Read))
+	_, err = s.Grant(t.Context(), c, "/srv/code", foldercheck.Read)
+	require.NoError(t, err)
 	exec(t, db, `DELETE FROM chats WHERE id = ?`, string(c))
 	assert.Zero(t, rowsIn(t, db), "the grant goes with the chat")
 }
@@ -287,7 +297,8 @@ func TestAReadThatFailsIsAnError(t *testing.T) {
 		assert.ErrorContains(t, err, "folder_grants")
 	}
 	assert.Error(t, s.Revoke(t.Context(), "", "always"))
-	assert.Error(t, s.Grant(t.Context(), "", "/srv/code", foldercheck.Read))
+	_, err = s.Grant(t.Context(), "", "/srv/code", foldercheck.Read)
+	assert.Error(t, err)
 }
 
 // A read that fails after some rows were read answers none.
@@ -329,24 +340,29 @@ func TestEachWritePingsItsPlacesKey(t *testing.T) {
 		require.ErrorIs(t, err, gobus.ErrEmpty, what)
 	}
 
-	require.NoError(t, s.Grant(ctx, c, "/srv/code", foldercheck.Read))
+	_, err := s.Grant(ctx, c, "/srv/code", foldercheck.Read)
+	require.NoError(t, err)
 	pinged(chatRx, "the chat's grant")
 	quiet(alwaysRx, "the chat's grant, to a watch of the always ones")
 	require.NoError(t, s.Revoke(ctx, c, list(t, s, c)[0].ID))
 	pinged(chatRx, "the chat's grant revoked")
 
-	require.NoError(t, s.Grant(ctx, "", "/srv/code", foldercheck.Read))
+	_, err = s.Grant(ctx, "", "/srv/code", foldercheck.Read)
+	require.NoError(t, err)
 	pinged(chatRx, "an always grant, to a chat's watch")
 	pinged(alwaysRx, "an always grant")
 	require.NoError(t, s.Revoke(ctx, "", list(t, s, "")[0].ID))
 	pinged(alwaysRx, "an always grant revoked")
 	pinged(chatRx, "an always grant revoked, to a chat's watch")
 
-	require.NoError(t, s.Grant(ctx, other, "/srv/code", foldercheck.Read))
+	_, err = s.Grant(ctx, other, "/srv/code", foldercheck.Read)
+	require.NoError(t, err)
 	quiet(chatRx, "another chat's grant")
-	require.Error(t, s.Grant(ctx, c, "/srv/secret", foldercheck.Read))
+	_, err = s.Grant(ctx, c, "/srv/secret", foldercheck.Read)
+	require.Error(t, err)
 	require.ErrorIs(t, s.Revoke(ctx, c, "gone"), ErrNotFound)
-	require.ErrorIs(t, s.Grant(ctx, apimeta.ChatID(appdb.NewID()), "/srv/code", foldercheck.Read), ErrNotFound)
+	_, err = s.Grant(ctx, apimeta.ChatID(appdb.NewID()), "/srv/code", foldercheck.Read)
+	require.ErrorIs(t, err, ErrNotFound)
 	quiet(chatRx, "a refused write")
 	quiet(alwaysRx, "a refused write")
 }
@@ -365,9 +381,10 @@ func TestAWriteThatFailsReachesTheCaller(t *testing.T) {
 	rx := s.ListenForChanges("")
 	t.Cleanup(rx.Close)
 
-	assert.ErrorContains(t, s.Grant(t.Context(), "", "/srv/data", foldercheck.Write), "refused")
+	_, err := s.Grant(t.Context(), "", "/srv/data", foldercheck.Write)
+	assert.ErrorContains(t, err, "refused")
 	assert.ErrorContains(t, s.Revoke(t.Context(), "", "always"), "refused")
-	_, err := rx.TryRecv()
+	_, err = rx.TryRecv()
 	assert.ErrorIs(t, err, gobus.ErrEmpty)
 }
 

@@ -82,8 +82,8 @@ describe('ChatGrants', () => {
     folders.current = {
       ...folders.current,
       chat: [
-        { id: 'f1', path: '/Users/ren/code', write: false, refusal: 'This folder does not exist.' },
-        { id: 'f2', path: '/Users/ren/data', write: true, refusal: null },
+        { id: 'f1', path: '/Users/ren/code', access: 'Read', refusal: 'This folder does not exist.' },
+        { id: 'f2', path: '/Users/ren/data', access: 'Write', refusal: null },
       ],
     };
     render(<ChatGrants chatID="c1" />);
@@ -94,7 +94,7 @@ describe('ChatGrants', () => {
     expect(within(rows[2]).getByText('This folder does not exist.')).toBeInTheDocument();
     expect(rows[3]).toHaveTextContent('Reads and writes of /Users/ren/data');
     await userEvent.click(within(rows[2]).getByRole('button', { name: 'Remove' }));
-    expect(revoke).toHaveBeenCalledWith('f1', 'Chat');
+    expect(revoke).toHaveBeenCalledWith('f1', true);
     expect(remove).not.toHaveBeenCalled();
   });
 
@@ -102,7 +102,7 @@ describe('ChatGrants', () => {
     grants.current = held({ rules: [] });
     folders.current = {
       ...folders.current,
-      chat: [{ id: 'f1', path: '/srv', write: false, refusal: null }],
+      chat: [{ id: 'f1', path: '/srv', access: 'Read', refusal: null }],
       revoking: new Set(['f1']),
       revokeError: 'gone',
     };
@@ -117,7 +117,7 @@ describe('ChatGrants', () => {
     grants.current = held({ rules: [] });
     folders.current = {
       ...folders.current,
-      chat: [{ id: 'f1', path: '/work/project  ', write: false, refusal: null }],
+      chat: [{ id: 'f1', path: '/work/project  ', access: 'Read', refusal: null }],
     };
     render(<ChatGrants chatID="c1" />);
     await userEvent.click(screen.getByRole('button', { name: /1 allowed/ }));

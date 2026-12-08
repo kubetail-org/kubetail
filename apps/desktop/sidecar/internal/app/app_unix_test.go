@@ -238,7 +238,7 @@ func TestTheSandboxConsoleReadsTheClusterAndChangesNothing(t *testing.T) {
 	e := startE2E(t)
 	granted := testutil.GrantableDir(t)
 	require.NoError(t, os.WriteFile(filepath.Join(granted, "note"), []byte("granted\n"), 0o600))
-	raw := graphql(t, e.url, `mutation { folderGrant(path: "`+granted+`", write: false, duration: Always) { always { path } } }`)
+	raw := graphql(t, e.url, `mutation { folderGrant(path: "`+granted+`", access: Read) { path } }`)
 	require.NotContains(t, raw, `"errors"`, raw)
 
 	req, err := http.NewRequest(http.MethodPost, e.url+"/graphql", strings.NewReader(`{"query":"subscription { sandboxConsoleStateWatch { run { running output } } }"}`))

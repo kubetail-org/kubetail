@@ -21,7 +21,6 @@ import { Tabs, TabsList, TabsTrigger } from '@kubetail/ui/elements/tabs';
 import { useState } from 'react';
 
 import { Input } from '@/components/primitives/text-entry';
-import type { GrantDuration } from '@/gql/graphql';
 import { useSandboxFolders } from '@/lib/sandbox-folders';
 
 // cleanPath is path as the sidecar compares it: repeated and trailing slashes
@@ -43,6 +42,9 @@ function wideWarning(path: string): string {
     "listed under Never readable, and Kubetail's own files. Any other secret kept in your home becomes readable."
   );
 }
+
+/** How long a grant lasts: for the chat alone, or for every chat. */
+export type GrantDuration = 'Chat' | 'Always';
 
 const DURATION_WORDS: Record<GrantDuration, string> = { Chat: 'For this chat', Always: 'Always' };
 
@@ -69,7 +71,7 @@ export function FolderGrantForm({ chatID, durations, submitLabel, initial, onGra
 
   // Sent as typed, whitespace included: the folder drawn is the folder granted.
   const submit = async () => {
-    if (await grant(path, write, duration)) {
+    if (await grant(path, write ? 'Write' : 'Read', duration === 'Chat')) {
       setPath('');
       setWrite(false);
       onGranted?.();

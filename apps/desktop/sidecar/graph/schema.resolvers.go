@@ -20,6 +20,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/oauth"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
@@ -865,27 +866,43 @@ func (r *mutationResolver) ChatPermissionRuleRemove(ctx context.Context, chatID 
 }
 
 // FolderGrant is the resolver for the folderGrant field.
-func (r *mutationResolver) FolderGrant(ctx context.Context, chatID *apimeta.ChatID, path string, write bool, duration model.GrantDuration) (*model.SandboxFolders, error) {
-	chat, err := granteeOf(chatID, duration)
+func (r *mutationResolver) FolderGrant(ctx context.Context, path string, access foldercheck.Access) (*model.SandboxFolder, error) {
+	g, err := r.FolderGrants.Grant(ctx, "", path, access)
 	if err != nil {
-		return nil, err
-	}
-	if err := r.FolderGrants.Grant(ctx, chat, path, accessOf(write)); err != nil {
 		return nil, folderErr(err)
 	}
-	return r.sandboxFoldersAfter(ctx, chat, "The folder was granted")
+	return sandboxFolderOf(g), nil
 }
 
 // FolderRevoke is the resolver for the folderRevoke field.
-func (r *mutationResolver) FolderRevoke(ctx context.Context, chatID *apimeta.ChatID, id string, duration model.GrantDuration) (*model.SandboxFolders, error) {
-	chat, err := granteeOf(chatID, duration)
-	if err != nil {
+func (r *mutationResolver) FolderRevoke(ctx context.Context, id string) (bool, error) {
+	if err := r.FolderGrants.Revoke(ctx, "", id); err != nil {
+		return false, folderErr(err)
+	}
+	return true, nil
+}
+
+// ChatFolderGrant is the resolver for the chatFolderGrant field.
+func (r *mutationResolver) ChatFolderGrant(ctx context.Context, chatID apimeta.ChatID, path string, access foldercheck.Access) (*model.SandboxFolder, error) {
+	if err := requireChat(chatID); err != nil {
 		return nil, err
 	}
-	if err := r.FolderGrants.Revoke(ctx, chat, id); err != nil {
+	g, err := r.FolderGrants.Grant(ctx, chatID, path, access)
+	if err != nil {
 		return nil, folderErr(err)
 	}
-	return r.sandboxFoldersAfter(ctx, chat, "The grant was removed")
+	return sandboxFolderOf(g), nil
+}
+
+// ChatFolderRevoke is the resolver for the chatFolderRevoke field.
+func (r *mutationResolver) ChatFolderRevoke(ctx context.Context, chatID apimeta.ChatID, id string) (bool, error) {
+	if err := requireChat(chatID); err != nil {
+		return false, err
+	}
+	if err := r.FolderGrants.Revoke(ctx, chatID, id); err != nil {
+		return false, folderErr(err)
+	}
+	return true, nil
 }
 
 // AuthLoginStart is the resolver for the authLoginStart field: it returns once the
