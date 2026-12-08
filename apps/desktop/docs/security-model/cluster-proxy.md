@@ -441,7 +441,7 @@ Editing a rule from Settings is reviewed in [the Permissions pane is reachable](
 
 ### KUBE-58
 
-- **Where:** `sidecar/internal/agent/monitor/triage.go`, `sidecar/internal/agent/monitor/store.go`, `sidecar/internal/agent/chat/monitor.go`
+- **Where:** `sidecar/internal/agent/monitor/triage.go`, `sidecar/internal/agent/monitor/store.go`, `sidecar/internal/agent/monitor/statements.go`, `sidecar/internal/agent/chat/monitor.go`
 - **Records:** [incident triage](../security/2026-11-28-incident-triage.md)
 - `TestNoTriageStartsUnaskedWhileAutomaticTriageIsOff` — with automatic triage off, an incident that opens starts no triage.
 - `TestATriageIsAdmittedInsideTheInsert`, `TestATriageQueuedBeforeASwitchIsNotRevived` — a switch off, or off and on, while queued takes no run.
@@ -450,7 +450,7 @@ Editing a rule from Settings is reviewed in [the Permissions pane is reachable](
 
 ### KUBE-59
 
-- **Where:** `sidecar/internal/agent/monitor/alert.go`, `sidecar/internal/agent/monitor/setting.go`, `sidecar/internal/agent/monitor/store.go`, `sidecar/internal/services/settings/monitoring.go`
+- **Where:** `sidecar/internal/agent/monitor/alert.go`, `sidecar/internal/agent/monitor/setting.go`, `sidecar/internal/agent/monitor/statements.go`, `sidecar/internal/agent/monitor/store.go`, `sidecar/internal/services/settings/monitoring.go`
 - **Records:** [automatic triage](../security/2026-11-28-automatic-triage.md)
 - `TestAnAutomaticTriageRunsOnlyUnderItsSetting`, `TestASettingWriteCancelsTheQueuedAutomaticTriages` — a write of the setting fails each queued automatic triage not yet started, and alerts its incident.
 - `TestACancelledTriageStartsNoRun` — a worker whose request was cancelled starts no run.
