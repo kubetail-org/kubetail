@@ -127,7 +127,7 @@ func TestEveryViewReads(t *testing.T) {
 			"labels", "body"},
 		"labels":      {"object_uid", "key", "value"},
 		"annotations": {"object_uid", "key", "value"},
-		"owners":      {"object_uid", "owner_uid", "is_controller"},
+		"owners":      {"object_uid", "owner_uid", "is_controller", "owner_api_group", "owner_kind"},
 		"ancestors":   {"object_uid", "ancestor_uid", "depth"},
 		"events": {"uid", "involved_uid", "involved_kind", "involved_namespace", "involved_name",
 			"type", "reason", "message", "first_seen_at", "last_seen_at", "count", "reporting_controller",
@@ -154,6 +154,31 @@ func TestEveryViewReads(t *testing.T) {
 		res := query(t, s, `SELECT * FROM `+view)
 		assert.Equal(t, columns, res.Columns, view)
 		assert.NotEmpty(t, res.Rows, view)
+	}
+}
+
+// A join to objects cannot name an owner the cache does not hold, so owners serves its group
+// and kind, and no other view does.
+func TestOwnersServesTheGroupAndKindOfAnOwnerTheCacheDoesNotHold(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, jsonBody(t,
+		`{"apiVersion":"v1","kind":"Pod","metadata":{"uid":"p","name":"job-1-x","namespace":"shop","resourceVersion":"1",
+			"ownerReferences":[{"apiVersion":"batch/v1","kind":"Job","name":"job-1","uid":"j","controller":true}]}}`)))
+
+	assert.Empty(t, query(t, s, `SELECT uid FROM objects WHERE uid = 'j' UNION ALL SELECT uid FROM deleted_objects WHERE uid = 'j'`).Rows)
+	assert.Equal(t, [][]any{{"j", "batch", "Job"}},
+		query(t, s, `SELECT owner_uid, owner_api_group, owner_kind FROM owners WHERE object_uid = 'p'`).Rows)
+
+	views := query(t, s, `SELECT name FROM sqlite_temp_master WHERE type = 'view' AND name <> 'owners'`)
+	require.NotEmpty(t, views.Rows)
+	for _, row := range views.Rows {
+		view := row[0].(string)
+		columns := query(t, s, `SELECT * FROM `+view+` LIMIT 0`).Columns
+		assert.NotContains(t, columns, "owner_api_group", view)
+		assert.NotContains(t, columns, "owner_kind", view)
 	}
 }
 

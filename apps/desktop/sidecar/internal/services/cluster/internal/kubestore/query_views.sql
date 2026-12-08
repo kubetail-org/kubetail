@@ -159,7 +159,7 @@ SELECT o.uid AS object_uid, a.key, a.value
 FROM main.objects o, json_each(body(o.raw_json), '$.metadata.annotations') a;
 
 CREATE TEMP VIEW owners AS
-SELECT child_uid AS object_uid, owner_uid, is_controller FROM main.owner_refs;
+SELECT child_uid AS object_uid, owner_uid, is_controller, owner_api_group, owner_kind FROM main.owner_refs;
 
 -- Depth 8 bounds the walk, so an owner cycle ends.
 CREATE TEMP VIEW ancestors AS
