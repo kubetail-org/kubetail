@@ -195,14 +195,17 @@ func requireTables(t *testing.T, db *sql.DB) {
 		"CREATE INDEX agent_runs_chat ON agent_runs (chat_id)",
 		"CREATE INDEX agent_runs_cluster ON agent_runs (cluster_id)",
 		"CREATE INDEX agent_runs_parent_run ON agent_runs (parent_run_id)",
-		"CREATE INDEX agent_runs_queued ON agent_runs (id) WHERE status = 'queued'",
+		"CREATE INDEX agent_runs_unfinished ON agent_runs (status) WHERE status IN ('queued', 'running', 'waiting_approval')",
 		"CREATE INDEX agent_runs_waiting_approval ON agent_runs (chat_id) WHERE status = 'waiting_approval'",
-		"CREATE INDEX approvals_action ON approvals (tool_call_id) WHERE kind = 'action'",
 		"CREATE UNIQUE INDEX approvals_call ON approvals (tool_call_id) WHERE kind = 'call'",
-		"CREATE INDEX approvals_pending ON approvals (id) WHERE status = 'pending'",
+		"CREATE INDEX approvals_tool_call ON approvals (tool_call_id)",
 		"CREATE INDEX background_tasks_chat ON background_tasks (chat_id)",
+		"CREATE INDEX chats_cluster ON chats (cluster_id)",
+		"CREATE INDEX chats_updated_at ON chats (updated_at, id)",
 		"CREATE UNIQUE INDEX clusters_is_default ON clusters (is_default) WHERE is_default = 1",
 		"CREATE UNIQUE INDEX custom_instructions_cluster ON custom_instructions (ifnull(cluster_id, ''))",
+		"CREATE INDEX custom_instructions_cluster_id ON custom_instructions (cluster_id)",
+		"CREATE INDEX env_vars_cluster ON env_vars (cluster_id)",
 		"CREATE UNIQUE INDEX env_vars_cluster_name ON env_vars (ifnull(cluster_id, ''), name)",
 		"CREATE INDEX folder_grants_chat ON folder_grants (chat_id, created_at, id)",
 		"CREATE UNIQUE INDEX folder_grants_chat_folder ON folder_grants (ifnull(chat_id, ''), folder)",
@@ -211,18 +214,22 @@ func requireTables(t *testing.T, db *sql.DB) {
 		"CREATE INDEX incidents_target_signal_subject ON incidents (target_id, target_uid, signal, subject_key)",
 		"CREATE INDEX incidents_triage_run ON incidents (triage_run_id) WHERE triage_run_id IS NOT NULL",
 		"CREATE UNIQUE INDEX llm_calls_run_seq ON llm_calls (run_id, seq)",
+		"CREATE INDEX llm_calls_unfinished ON llm_calls (id) WHERE finished_at IS NULL",
+		"CREATE INDEX memories_chat ON memories (chat_id)",
+		"CREATE INDEX memories_cluster ON memories (cluster_id)",
 		"CREATE UNIQUE INDEX memories_cluster_name ON memories (ifnull(cluster_id, ''), name)",
 		"CREATE INDEX messages_run ON messages (run_id)",
 		"CREATE INDEX monitor_triage_starts_target ON monitor_triage_starts (target_id, started_at)",
 		"CREATE INDEX notifications_created_at ON notifications (created_at, id)",
 		"CREATE UNIQUE INDEX notifications_event_key ON notifications (event_key)",
-		"CREATE INDEX notifications_source ON notifications (source_type, source_id)",
 		"CREATE INDEX notifications_unread ON notifications (created_at, id) WHERE read_at IS NULL",
 		"CREATE INDEX permission_rules_chat ON permission_rules (chat_id, created_at, id)",
 		"CREATE INDEX rewound_requests_chat ON rewound_requests (chat_id)",
+		"CREATE INDEX settings_cluster ON settings (cluster_id)",
 		"CREATE UNIQUE INDEX settings_cluster_key ON settings (ifnull(cluster_id, ''), key)",
 		"CREATE UNIQUE INDEX tool_calls_llm_call_position ON tool_calls (llm_call_id, position)",
 		"CREATE INDEX tool_calls_spawned_run ON tool_calls (spawned_run_id)",
+		"CREATE INDEX tool_calls_unfinished ON tool_calls (id) WHERE finished_at IS NULL AND runs_on = 'sidecar'",
 	}, indexes)
 }
 
@@ -240,6 +247,53 @@ func foreignKeys(t *testing.T, db *sql.DB, table string) []string {
 	}
 	require.NoError(t, rows.Err())
 	return out
+}
+
+// Deleting a parent row looks up its children by the foreign key's column once per
+// row deleted, so a column no index leads scans the child table each time: deleting
+// a chat once scanned approvals for each of its tool calls. A partial index serves
+// the lookup only if an equality on the column implies its WHERE.
+func TestEachForeignKeysChildrenAreFoundByIndex(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "app.db"), 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+
+	rows, err := db.Read.Query(`
+		SELECT m.name, f."from" FROM sqlite_schema m, pragma_foreign_key_list(m.name) f
+		WHERE m.type = 'table' ORDER BY m.name, f.id`)
+	require.NoError(t, err)
+	type foreignKey struct{ table, column string }
+	var keys []foreignKey
+	for rows.Next() {
+		var k foreignKey
+		require.NoError(t, rows.Scan(&k.table, &k.column))
+		keys = append(keys, k)
+	}
+	require.NoError(t, rows.Err())
+	require.NoError(t, rows.Close())
+	require.NotEmpty(t, keys)
+
+	for _, k := range keys {
+		plan := queryPlan(t, db.Read.DB, `SELECT 1 FROM `+k.table+` WHERE `+k.column+` = ?`, "x")
+		assert.Regexp(t, `^SEARCH `+k.table+` USING (COVERING )?INDEX \S+ \(`+k.column+`=\?`, plan, "%s.%s", k.table, k.column)
+	}
+}
+
+// queryPlan is SQLite's plan for q, its steps' details joined by lines.
+func queryPlan(t *testing.T, db *sql.DB, q string, args ...any) string {
+	t.Helper()
+	rows, err := db.Query(`EXPLAIN QUERY PLAN `+q, args...)
+	require.NoError(t, err)
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		require.NoError(t, rows.Scan(&id, &parent, &unused, &detail))
+		plan = append(plan, detail)
+	}
+	require.NoError(t, rows.Err())
+	return strings.Join(plan, "\n")
 }
 
 // The call tables hang off the runs: a model call cascades off its run, a tool
@@ -558,7 +612,7 @@ func TestOpenRefusesANewerFile(t *testing.T) {
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed app.db has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "7fecaf733361bcee3ee7374ed7ae131db4b83cfc394771e3e0eac2adc46e7043",
+	"0001_init.sql": "ec2a163a9005ac23d3a27aea9288d84b4031bed0d737acf40ddfe59a424a5c4f",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {

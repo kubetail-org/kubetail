@@ -479,7 +479,7 @@ func TestTheOverviewIsServedByIndexes(t *testing.T) {
 		// inOrder is a read the index hands over already sorted.
 		inOrder bool
 	}{
-		{"nodes", stmtOverviewNodes, nil, "COVERING INDEX objects_kind_ready", false},
+		{"nodes", stmtOverviewNodes, nil, "objects_kind_seq (api_version=? AND kind=?)", false},
 		{"pod counts", stmtOverviewPodCounts, nil, "COVERING INDEX objects_kind_verdict", false},
 		{"pod counts in a namespace", stmtOverviewPodCountsIn, []any{"shop"}, "COVERING INDEX objects_kind_verdict (api_version=? AND kind=? AND status_verdict=? AND namespace=?)", false},
 		{"problem pods", stmtOverviewProblemPods, []any{"", overviewRowLimit}, "objects_kind_verdict", false},
@@ -487,9 +487,9 @@ func TestTheOverviewIsServedByIndexes(t *testing.T) {
 		{"namespaces", stmtOverviewNamespaces, nil, "COVERING INDEX objects_kind_namespace_name", false},
 		{"one namespace", stmtOverviewNamespacesIn, []any{"shop"}, "objects_kind_namespace_name (api_version=? AND kind=? AND namespace=? AND name=?)", false},
 		{"warning count", stmtOverviewWarningCount, []any{0}, "COVERING INDEX events_warning (last_seen_at>?)", false},
-		{"warning count in a namespace", stmtOverviewWarningCountIn, []any{0, "shop"}, "COVERING INDEX events_warning_namespace (involved_namespace=? AND last_seen_at>?)", false},
+		{"warning count in a namespace", stmtOverviewWarningCountIn, []any{0, "shop"}, "COVERING INDEX events_involved_namespace (involved_namespace=? AND type=? AND last_seen_at>?)", false},
 		{"warnings", stmtOverviewWarnings, []any{0, "", overviewRowLimit}, "events_warning (last_seen_at>?)", true},
-		{"warnings in a namespace", stmtOverviewWarningsIn, []any{0, "shop", overviewRowLimit}, "events_warning_namespace (involved_namespace=? AND last_seen_at>?)", true},
+		{"warnings in a namespace", stmtOverviewWarningsIn, []any{0, "shop", overviewRowLimit}, "events_involved_namespace (involved_namespace=? AND type=? AND last_seen_at>?)", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

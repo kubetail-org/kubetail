@@ -15,6 +15,7 @@
 package chat
 
 import (
+	"database/sql"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -26,6 +27,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb/appdbtest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/sqlstmt"
 )
 
@@ -77,4 +79,44 @@ func TestNoSQLTextLivesOutsideTheTable(t *testing.T) {
 			return true
 		})
 	}
+}
+
+// The chat list is read on every change to any chat, and the startup sweeps run on
+// every launch over all history: each reads its rows off an index, never sorting
+// or scanning the table.
+func TestTheChatListAndTheStartupSweepsAreServedByIndexes(t *testing.T) {
+	t.Parallel()
+
+	db := appdbtest.Open(t).Read.DB
+	for _, tc := range []struct {
+		id    stmtID
+		args  []any
+		index string
+	}{
+		{stmtSelectChats, nil, "chats_updated_at"},
+		{stmtFailStrandedRuns, []any{"", 0}, "agent_runs_unfinished"},
+		{stmtCloseStrandedLLMCalls, []any{"", 0}, "llm_calls_unfinished"},
+		{stmtCloseStrandedToolCalls, []any{"", 0}, "tool_calls_unfinished"},
+	} {
+		plan := queryPlan(t, db, statements[tc.id].Text, tc.args...)
+		assert.Contains(t, plan, "INDEX "+tc.index, tc.index)
+		assert.NotContains(t, plan, "TEMP B-TREE", tc.index)
+	}
+}
+
+// queryPlan is SQLite's plan for q with args bound, its steps' details joined by lines.
+func queryPlan(t *testing.T, db *sql.DB, q string, args ...any) string {
+	t.Helper()
+	rows, err := db.Query(`EXPLAIN QUERY PLAN `+q, args...)
+	require.NoError(t, err)
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		require.NoError(t, rows.Scan(&id, &parent, &unused, &detail))
+		plan = append(plan, detail)
+	}
+	require.NoError(t, rows.Err())
+	return strings.Join(plan, "\n")
 }
