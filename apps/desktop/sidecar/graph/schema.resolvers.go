@@ -866,12 +866,12 @@ func (r *mutationResolver) ChatPermissionRuleRemove(ctx context.Context, chatID 
 }
 
 // FolderGrant is the resolver for the folderGrant field.
-func (r *mutationResolver) FolderGrant(ctx context.Context, path string, access foldercheck.Access) (*model.SandboxFolder, error) {
+func (r *mutationResolver) FolderGrant(ctx context.Context, path string, access foldercheck.Access) (*model.FolderGrant, error) {
 	g, err := r.FolderGrants.Grant(ctx, "", path, access)
 	if err != nil {
 		return nil, folderErr(err)
 	}
-	return sandboxFolderOf(g), nil
+	return folderGrantOf(g), nil
 }
 
 // FolderRevoke is the resolver for the folderRevoke field.
@@ -883,7 +883,7 @@ func (r *mutationResolver) FolderRevoke(ctx context.Context, id string) (bool, e
 }
 
 // ChatFolderGrant is the resolver for the chatFolderGrant field.
-func (r *mutationResolver) ChatFolderGrant(ctx context.Context, chatID apimeta.ChatID, path string, access foldercheck.Access) (*model.SandboxFolder, error) {
+func (r *mutationResolver) ChatFolderGrant(ctx context.Context, chatID apimeta.ChatID, path string, access foldercheck.Access) (*model.FolderGrant, error) {
 	if err := requireChat(chatID); err != nil {
 		return nil, err
 	}
@@ -891,7 +891,7 @@ func (r *mutationResolver) ChatFolderGrant(ctx context.Context, chatID apimeta.C
 	if err != nil {
 		return nil, folderErr(err)
 	}
-	return sandboxFolderOf(g), nil
+	return folderGrantOf(g), nil
 }
 
 // ChatFolderRevoke is the resolver for the chatFolderRevoke field.
@@ -1525,27 +1525,28 @@ func (r *subscriptionResolver) SandboxExecutablesStateWatch(ctx context.Context)
 	return out, nil
 }
 
-// SandboxFoldersStateWatch is the resolver for the sandboxFoldersStateWatch field: the
-// folders, read once, then again on each save of the PATH or read of the
-// shell and each change to the always grants or the chat's.
-// No change notification sends anything on subscribe, so the first frame is read
-// before any. With no chat, it follows the always grants alone. A read that fails
-// ends the watch with its reason, so the client reconnects and reads again.
-func (r *subscriptionResolver) SandboxFoldersStateWatch(ctx context.Context, chatID *apimeta.ChatID) (<-chan *model.SandboxFolders, error) {
+// FolderGrantsStateWatch is the resolver for the folderGrantsStateWatch field:
+// the grants, read once, then again on each change to the always grants or
+// the chat's, and on each save of the PATH or read of the shell, which retakes
+// the boundaries a grant's refusal is checked against. No change notification sends
+// anything on subscribe, so the first frame is read before any. With no chat,
+// it follows the always grants alone. A read that fails ends the watch with
+// its reason, so the client reconnects and reads again.
+func (r *subscriptionResolver) FolderGrantsStateWatch(ctx context.Context, chatID *apimeta.ChatID) (<-chan *model.FolderGrants, error) {
 	chat := valueOf(chatID)
 	// Subscribed before the first read, so a write between the two is not
 	// missed.
 	path, grants := r.Settings.ListenForSandboxPathChanges(), r.FolderGrants.ListenForChanges(chat)
-	out := make(chan *model.SandboxFolders)
+	out := make(chan *model.FolderGrants)
 	go func() {
 		defer close(out)
 		defer path.Close()
 		defer grants.Close()
 		pathC, grantsC := path.Chan(), grants.Chan()
 		for {
-			folders, err := r.sandboxFolders(ctx, chat)
+			folders, err := r.folderGrants(ctx, chat)
 			if err != nil {
-				recordSubscriptionFailure(ctx, fmt.Errorf("read the sandbox folders: %w", err))
+				recordSubscriptionFailure(ctx, fmt.Errorf("read the folder grants: %w", err))
 				return
 			}
 			select {
@@ -1570,9 +1571,42 @@ func (r *subscriptionResolver) SandboxFoldersStateWatch(ctx context.Context, cha
 	return out, nil
 }
 
+// FolderBoundariesStateWatch is the resolver for the folderBoundariesStateWatch field:
+// the folder boundaries, read once, then again on each save of the PATH or read of
+// the shell, which retakes the boundaries. A grant changes none of them, so it
+// follows no grant.
+func (r *subscriptionResolver) FolderBoundariesStateWatch(ctx context.Context) (<-chan *model.FolderBoundaries, error) {
+	// Subscribed before the first read, so a write between the two is not
+	// missed.
+	path := r.Settings.ListenForSandboxPathChanges()
+	out := make(chan *model.FolderBoundaries)
+	go func() {
+		defer close(out)
+		defer path.Close()
+		pathC := path.Chan()
+		for {
+			boundaries := r.folderBoundaries(ctx)
+			select {
+			case out <- boundaries:
+			case <-ctx.Done(): // coverage:ignore only the subscriber leaving while a value is in flight
+				return
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case _, ok := <-pathC:
+				if !ok { // coverage:ignore only the database closing under a subscriber
+					return
+				}
+			}
+		}
+	}()
+	return out, nil
+}
+
 // SandboxReadsStateWatch is the resolver for the sandboxReadsStateWatch field:
 // what every run reads, read once, then again on each save of the PATH or read
-// of the shell, which retakes the zones. It is a watch apart from the folders
+// of the shell, which retakes the boundaries. It is a watch apart from the grants
 // so a stalled mount, which fails it, never hides the grants. A read that
 // fails ends the watch with its reason, so the client reconnects and reads
 // again.

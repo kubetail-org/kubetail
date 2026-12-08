@@ -24,9 +24,9 @@ func TestTmpIsAFixedMountOnLinux(t *testing.T) {
 	f := newGrantFixture(t)
 	for _, p := range []string{"/tmp", "/tmp/x", "/proc", "/proc/1/root", "/dev", "/dev/pts"} {
 		for _, access := range []Access{Read, Write} {
-			assert.Equal(t, "fixed", ruleOf(t, Check(p, access, f.zones, nil)), p)
+			assert.Equal(t, "fixed", ruleOf(t, Check(p, access, f.boundaries, nil)), p)
 		}
 	}
-	assert.EqualError(t, Check("/proc/1/root", Read, f.zones, nil),
+	assert.EqualError(t, Check("/proc/1/root", Read, f.boundaries, nil),
 		"Every sandboxed command has its own /proc; it cannot be granted.")
 }

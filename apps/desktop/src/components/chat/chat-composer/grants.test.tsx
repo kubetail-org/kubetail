@@ -17,14 +17,19 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ChatGrants as Grants } from '@/lib/chat-grants';
-import type { SandboxFolders } from '@/lib/sandbox-folders';
+import type { FolderGrant, FolderGrantMutations } from '@/lib/folder-grants';
 
 const { grants, folders } = vi.hoisted(() => ({
   grants: { current: undefined as unknown as Grants },
-  folders: { current: {} as Pick<SandboxFolders, 'chat' | 'revoking' | 'revokeError' | 'revoke'> },
+  folders: {
+    current: {} as Pick<FolderGrantMutations, 'revoking' | 'revokeError' | 'revoke'> & { chat: FolderGrant[] },
+  },
 }));
 vi.mock('@/lib/chat-grants', () => ({ useChatGrants: () => grants.current }));
-vi.mock('@/lib/sandbox-folders', () => ({ useSandboxFolders: () => folders.current }));
+vi.mock('@/lib/folder-grants', () => ({
+  useFolderGrantsStateWatch: () => ({ always: [], chat: folders.current.chat }),
+  useFolderGrantMutations: () => folders.current,
+}));
 
 const { ChatGrants } = await import('./grants');
 

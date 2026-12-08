@@ -16,15 +16,29 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { SandboxFolders } from '@/lib/sandbox-folders';
+import type { FolderGrantMutations } from '@/lib/folder-grants';
 import { expectCodeText } from '@/test-utils';
 
-const { folders, chats } = vi.hoisted(() => ({
-  folders: { current: {} as SandboxFolders },
+type Held = FolderGrantMutations & { wide: string[] | null };
+
+// The seams: the mutations, and every subscription opened, by its document's
+// name; the boundaries watch answers wide.
+const { folders, chats, subscribed } = vi.hoisted(() => ({
+  folders: { current: {} as Held },
   chats: [] as (string | undefined)[],
+  subscribed: [] as string[],
 }));
-vi.mock('@/lib/sandbox-folders', () => ({
-  useSandboxFolders: (chatID?: string) => {
+vi.mock('@/gql', () => ({ graphql: (source: string) => /(?:query|subscription|mutation) (\w+)/.exec(source)![1] }));
+vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/graphql/use-folded-subscription')>()),
+  useFoldedSubscription: ({ query }: { query: string }) => {
+    subscribed.push(query);
+    return { data: { never: [], closed: [], wide: folders.current.wide }, connected: true };
+  },
+}));
+vi.mock('@/lib/folder-grants', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/folder-grants')>()),
+  useFolderGrantMutations: (chatID?: string) => {
     chats.push(chatID);
     return folders.current;
   },
@@ -32,12 +46,8 @@ vi.mock('@/lib/sandbox-folders', () => ({
 
 const { FolderGrantForm } = await import('./folder-grant-form');
 
-function withFolders(over: Partial<SandboxFolders>) {
+function withFolders(over: Partial<Held>) {
   folders.current = {
-    always: [],
-    chat: [],
-    never: [],
-    closed: [],
     wide: ['/Users/ren', '/Users'],
     granting: false,
     revoking: new Set(),
@@ -53,6 +63,7 @@ const field = () => screen.getByRole('textbox', { name: 'Folder to grant' });
 
 beforeEach(() => {
   chats.length = 0;
+  subscribed.length = 0;
   withFolders({});
 });
 
@@ -76,9 +87,16 @@ describe('FolderGrantForm', () => {
     expect(screen.getByRole('checkbox', { name: 'read and write' })).not.toBeChecked();
   });
 
-  it("reads the chat's folders", () => {
+  it('grants for the chat it names', () => {
     render(<FolderGrantForm chatID="c1" durations={['Always']} submitLabel="Grant" />);
     expect(chats).toContain('c1');
+  });
+
+  // Mounted beside a list already open, it adds no second grants watch.
+  it('opens the boundaries watch alone, and no watch of the grants', () => {
+    render(<FolderGrantForm chatID="c1" durations={['Chat', 'Always']} submitLabel="Grant" />);
+    expect(subscribed).not.toHaveLength(0);
+    expect(new Set(subscribed)).toEqual(new Set(['FolderBoundariesStateWatch']));
   });
 
   it('holds the submit while the field is empty or a grant is in flight', async () => {

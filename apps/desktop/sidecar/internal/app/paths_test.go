@@ -156,7 +156,7 @@ func TestTheLayoutsDataAndCacheAreKubetails(t *testing.T) {
 
 // Every platform's layout, resolved on real folders, is fenced whole: a
 // folder inside another keeps its own entry, since the file tools and the
-// grant zones compare folders as files, and a second name of a nested folder,
+// grant boundaries compare folders as files, and a second name of a nested folder,
 // such as a bind mount's source, matches only the folder itself.
 func TestEveryResolvedFolderIsFenced(t *testing.T) {
 	t.Parallel()

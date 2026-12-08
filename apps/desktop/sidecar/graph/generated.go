@@ -579,6 +579,24 @@ type ComplexityRoot struct {
 		URL  func(childComplexity int) int
 	}
 
+	FolderBoundaries struct {
+		Closed func(childComplexity int) int
+		Never  func(childComplexity int) int
+		Wide   func(childComplexity int) int
+	}
+
+	FolderGrant struct {
+		Access  func(childComplexity int) int
+		ID      func(childComplexity int) int
+		Path    func(childComplexity int) int
+		Refusal func(childComplexity int) int
+	}
+
+	FolderGrants struct {
+		Always func(childComplexity int) int
+		Chat   func(childComplexity int) int
+	}
+
 	GitHubConnection struct {
 		Failure  func(childComplexity int) int
 		Login    func(childComplexity int) int
@@ -1144,21 +1162,6 @@ type ComplexityRoot struct {
 		Probing     func(childComplexity int) int
 	}
 
-	SandboxFolder struct {
-		Access  func(childComplexity int) int
-		ID      func(childComplexity int) int
-		Path    func(childComplexity int) int
-		Refusal func(childComplexity int) int
-	}
-
-	SandboxFolders struct {
-		Always func(childComplexity int) int
-		Chat   func(childComplexity int) int
-		Closed func(childComplexity int) int
-		Never  func(childComplexity int) int
-		Wide   func(childComplexity int) int
-	}
-
 	SandboxPath struct {
 		Folders func(childComplexity int) int
 		Refusal func(childComplexity int) int
@@ -1223,6 +1226,8 @@ type ComplexityRoot struct {
 		ClusterDataRateSampleFeed              func(childComplexity int, id apimeta.ClusterID) int
 		ClusterEventFeed                       func(childComplexity int, id apimeta.ClusterID, category *string) int
 		ClusterScheduleStateWatch              func(childComplexity int, id apimeta.ClusterID) int
+		FolderBoundariesStateWatch             func(childComplexity int) int
+		FolderGrantsStateWatch                 func(childComplexity int, chatID *apimeta.ChatID) int
 		GitHubConnectionStateWatch             func(childComplexity int) int
 		GoogleConnectionStateWatch             func(childComplexity int) int
 		IncidentCollectionWatch                func(childComplexity int) int
@@ -1240,7 +1245,6 @@ type ComplexityRoot struct {
 		SandboxConsoleStateWatch               func(childComplexity int) int
 		SandboxDefaultStateWatch               func(childComplexity int, clusterID *apimeta.ClusterID) int
 		SandboxExecutablesStateWatch           func(childComplexity int) int
-		SandboxFoldersStateWatch               func(childComplexity int, chatID *apimeta.ChatID) int
 		SandboxReadsStateWatch                 func(childComplexity int) int
 		ToolSettingsStateWatch                 func(childComplexity int) int
 	}
@@ -1460,9 +1464,9 @@ type MutationResolver interface {
 	PermissionRuleUpdate(ctx context.Context, id string, input model.PermissionRuleInput) (*model.PermissionSettings, error)
 	PermissionRuleRemove(ctx context.Context, id string) (*model.PermissionSettings, error)
 	ChatPermissionRuleRemove(ctx context.Context, chatID apimeta.ChatID, id string) ([]*permissions.Rule, error)
-	FolderGrant(ctx context.Context, path string, access foldercheck.Access) (*model.SandboxFolder, error)
+	FolderGrant(ctx context.Context, path string, access foldercheck.Access) (*model.FolderGrant, error)
 	FolderRevoke(ctx context.Context, id string) (bool, error)
-	ChatFolderGrant(ctx context.Context, chatID apimeta.ChatID, path string, access foldercheck.Access) (*model.SandboxFolder, error)
+	ChatFolderGrant(ctx context.Context, chatID apimeta.ChatID, path string, access foldercheck.Access) (*model.FolderGrant, error)
 	ChatFolderRevoke(ctx context.Context, chatID apimeta.ChatID, id string) (bool, error)
 	AuthLoginStart(ctx context.Context) (bool, error)
 	AuthLogout(ctx context.Context) (bool, error)
@@ -1542,7 +1546,8 @@ type SubscriptionResolver interface {
 	MemoryCollectionWatch(ctx context.Context, clusterID apimeta.ClusterID) (<-chan *memory.MemoryCollectionWatchFrame, error)
 	LogsTail(ctx context.Context, id apimeta.ClusterID, request model.LogsTailInput) (<-chan *model.LogsTailFrame, error)
 	SandboxExecutablesStateWatch(ctx context.Context) (<-chan *model.SandboxExecutablesReport, error)
-	SandboxFoldersStateWatch(ctx context.Context, chatID *apimeta.ChatID) (<-chan *model.SandboxFolders, error)
+	FolderGrantsStateWatch(ctx context.Context, chatID *apimeta.ChatID) (<-chan *model.FolderGrants, error)
+	FolderBoundariesStateWatch(ctx context.Context) (<-chan *model.FolderBoundaries, error)
 	SandboxReadsStateWatch(ctx context.Context) (<-chan *model.SandboxReads, error)
 	SandboxDefaultStateWatch(ctx context.Context, clusterID *apimeta.ClusterID) (<-chan *model.SandboxDefault, error)
 	SandboxConsoleStateWatch(ctx context.Context) (<-chan *model.SandboxConsole, error)
@@ -3512,6 +3517,63 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.FetchAction.URL(childComplexity), true
+
+	case "FolderBoundaries.closed":
+		if e.ComplexityRoot.FolderBoundaries.Closed == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FolderBoundaries.Closed(childComplexity), true
+	case "FolderBoundaries.never":
+		if e.ComplexityRoot.FolderBoundaries.Never == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FolderBoundaries.Never(childComplexity), true
+	case "FolderBoundaries.wide":
+		if e.ComplexityRoot.FolderBoundaries.Wide == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FolderBoundaries.Wide(childComplexity), true
+
+	case "FolderGrant.access":
+		if e.ComplexityRoot.FolderGrant.Access == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FolderGrant.Access(childComplexity), true
+	case "FolderGrant.id":
+		if e.ComplexityRoot.FolderGrant.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FolderGrant.ID(childComplexity), true
+	case "FolderGrant.path":
+		if e.ComplexityRoot.FolderGrant.Path == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FolderGrant.Path(childComplexity), true
+	case "FolderGrant.refusal":
+		if e.ComplexityRoot.FolderGrant.Refusal == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FolderGrant.Refusal(childComplexity), true
+
+	case "FolderGrants.always":
+		if e.ComplexityRoot.FolderGrants.Always == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FolderGrants.Always(childComplexity), true
+	case "FolderGrants.chat":
+		if e.ComplexityRoot.FolderGrants.Chat == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FolderGrants.Chat(childComplexity), true
 
 	case "GitHubConnection.failure":
 		if e.ComplexityRoot.GitHubConnection.Failure == nil {
@@ -6155,62 +6217,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.SandboxExecutablesReport.Probing(childComplexity), true
 
-	case "SandboxFolder.access":
-		if e.ComplexityRoot.SandboxFolder.Access == nil {
-			break
-		}
-
-		return e.ComplexityRoot.SandboxFolder.Access(childComplexity), true
-	case "SandboxFolder.id":
-		if e.ComplexityRoot.SandboxFolder.ID == nil {
-			break
-		}
-
-		return e.ComplexityRoot.SandboxFolder.ID(childComplexity), true
-	case "SandboxFolder.path":
-		if e.ComplexityRoot.SandboxFolder.Path == nil {
-			break
-		}
-
-		return e.ComplexityRoot.SandboxFolder.Path(childComplexity), true
-	case "SandboxFolder.refusal":
-		if e.ComplexityRoot.SandboxFolder.Refusal == nil {
-			break
-		}
-
-		return e.ComplexityRoot.SandboxFolder.Refusal(childComplexity), true
-
-	case "SandboxFolders.always":
-		if e.ComplexityRoot.SandboxFolders.Always == nil {
-			break
-		}
-
-		return e.ComplexityRoot.SandboxFolders.Always(childComplexity), true
-	case "SandboxFolders.chat":
-		if e.ComplexityRoot.SandboxFolders.Chat == nil {
-			break
-		}
-
-		return e.ComplexityRoot.SandboxFolders.Chat(childComplexity), true
-	case "SandboxFolders.closed":
-		if e.ComplexityRoot.SandboxFolders.Closed == nil {
-			break
-		}
-
-		return e.ComplexityRoot.SandboxFolders.Closed(childComplexity), true
-	case "SandboxFolders.never":
-		if e.ComplexityRoot.SandboxFolders.Never == nil {
-			break
-		}
-
-		return e.ComplexityRoot.SandboxFolders.Never(childComplexity), true
-	case "SandboxFolders.wide":
-		if e.ComplexityRoot.SandboxFolders.Wide == nil {
-			break
-		}
-
-		return e.ComplexityRoot.SandboxFolders.Wide(childComplexity), true
-
 	case "SandboxPath.folders":
 		if e.ComplexityRoot.SandboxPath.Folders == nil {
 			break
@@ -6525,6 +6531,23 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Subscription.ClusterScheduleStateWatch(childComplexity, args["id"].(apimeta.ClusterID)), true
+	case "Subscription.folderBoundariesStateWatch":
+		if e.ComplexityRoot.Subscription.FolderBoundariesStateWatch == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Subscription.FolderBoundariesStateWatch(childComplexity), true
+	case "Subscription.folderGrantsStateWatch":
+		if e.ComplexityRoot.Subscription.FolderGrantsStateWatch == nil {
+			break
+		}
+
+		args, err := ec.field_Subscription_folderGrantsStateWatch_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Subscription.FolderGrantsStateWatch(childComplexity, args["chatID"].(*apimeta.ChatID)), true
 	case "Subscription.gitHubConnectionStateWatch":
 		if e.ComplexityRoot.Subscription.GitHubConnectionStateWatch == nil {
 			break
@@ -6652,17 +6675,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Subscription.SandboxExecutablesStateWatch(childComplexity), true
-	case "Subscription.sandboxFoldersStateWatch":
-		if e.ComplexityRoot.Subscription.SandboxFoldersStateWatch == nil {
-			break
-		}
-
-		args, err := ec.field_Subscription_sandboxFoldersStateWatch_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Subscription.SandboxFoldersStateWatch(childComplexity, args["chatID"].(*apimeta.ChatID)), true
 	case "Subscription.sandboxReadsStateWatch":
 		if e.ComplexityRoot.Subscription.SandboxReadsStateWatch == nil {
 			break
@@ -8016,6 +8028,42 @@ func (ec *executionContext) childFields_FetchAction(ctx context.Context, field g
 	return nil, fmt.Errorf("no field named %q was found under type FetchAction", field.Name)
 }
 
+func (ec *executionContext) childFields_FolderBoundaries(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "never":
+		return ec.fieldContext_FolderBoundaries_never(ctx, field)
+	case "closed":
+		return ec.fieldContext_FolderBoundaries_closed(ctx, field)
+	case "wide":
+		return ec.fieldContext_FolderBoundaries_wide(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type FolderBoundaries", field.Name)
+}
+
+func (ec *executionContext) childFields_FolderGrant(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_FolderGrant_id(ctx, field)
+	case "path":
+		return ec.fieldContext_FolderGrant_path(ctx, field)
+	case "access":
+		return ec.fieldContext_FolderGrant_access(ctx, field)
+	case "refusal":
+		return ec.fieldContext_FolderGrant_refusal(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type FolderGrant", field.Name)
+}
+
+func (ec *executionContext) childFields_FolderGrants(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "always":
+		return ec.fieldContext_FolderGrants_always(ctx, field)
+	case "chat":
+		return ec.fieldContext_FolderGrants_chat(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type FolderGrants", field.Name)
+}
+
 func (ec *executionContext) childFields_GitHubConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "phase":
@@ -8946,36 +8994,6 @@ func (ec *executionContext) childFields_SandboxExecutablesReport(ctx context.Con
 		return ec.fieldContext_SandboxExecutablesReport_executables(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type SandboxExecutablesReport", field.Name)
-}
-
-func (ec *executionContext) childFields_SandboxFolder(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-	switch field.Name {
-	case "id":
-		return ec.fieldContext_SandboxFolder_id(ctx, field)
-	case "path":
-		return ec.fieldContext_SandboxFolder_path(ctx, field)
-	case "access":
-		return ec.fieldContext_SandboxFolder_access(ctx, field)
-	case "refusal":
-		return ec.fieldContext_SandboxFolder_refusal(ctx, field)
-	}
-	return nil, fmt.Errorf("no field named %q was found under type SandboxFolder", field.Name)
-}
-
-func (ec *executionContext) childFields_SandboxFolders(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-	switch field.Name {
-	case "always":
-		return ec.fieldContext_SandboxFolders_always(ctx, field)
-	case "chat":
-		return ec.fieldContext_SandboxFolders_chat(ctx, field)
-	case "never":
-		return ec.fieldContext_SandboxFolders_never(ctx, field)
-	case "closed":
-		return ec.fieldContext_SandboxFolders_closed(ctx, field)
-	case "wide":
-		return ec.fieldContext_SandboxFolders_wide(ctx, field)
-	}
-	return nil, fmt.Errorf("no field named %q was found under type SandboxFolders", field.Name)
 }
 
 func (ec *executionContext) childFields_SandboxPath(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -10982,6 +11000,20 @@ func (ec *executionContext) field_Subscription_clusterScheduleStateWatch_args(ct
 	return args, nil
 }
 
+func (ec *executionContext) field_Subscription_folderGrantsStateWatch_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "chatID",
+		func(ctx context.Context, v any) (*apimeta.ChatID, error) {
+			return ec.unmarshalOChatID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋlibᚋapimetaᚐChatID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["chatID"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Subscription_incidentOccurrenceEventFeed_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -11065,20 +11097,6 @@ func (ec *executionContext) field_Subscription_sandboxDefaultStateWatch_args(ctx
 		return nil, err
 	}
 	args["clusterID"] = arg0
-	return args, nil
-}
-
-func (ec *executionContext) field_Subscription_sandboxFoldersStateWatch_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "chatID",
-		func(ctx context.Context, v any) (*apimeta.ChatID, error) {
-			return ec.unmarshalOChatID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋlibᚋapimetaᚐChatID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["chatID"] = arg0
 	return args, nil
 }
 
@@ -18795,6 +18813,231 @@ func (ec *executionContext) fieldContext_FetchAction_host(_ context.Context, fie
 	return graphql.NewScalarFieldContext("FetchAction", field, false, false, "String")
 }
 
+func (ec *executionContext) _FolderBoundaries_never(ctx context.Context, field graphql.CollectedField, obj *model.FolderBoundaries) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FolderBoundaries_never(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Never, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalOString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_FolderBoundaries_never(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FolderBoundaries", field, false, false, "String")
+}
+
+func (ec *executionContext) _FolderBoundaries_closed(ctx context.Context, field graphql.CollectedField, obj *model.FolderBoundaries) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FolderBoundaries_closed(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Closed, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalOString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_FolderBoundaries_closed(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FolderBoundaries", field, false, false, "String")
+}
+
+func (ec *executionContext) _FolderBoundaries_wide(ctx context.Context, field graphql.CollectedField, obj *model.FolderBoundaries) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FolderBoundaries_wide(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Wide, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalOString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_FolderBoundaries_wide(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FolderBoundaries", field, false, false, "String")
+}
+
+func (ec *executionContext) _FolderGrant_id(ctx context.Context, field graphql.CollectedField, obj *model.FolderGrant) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FolderGrant_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_FolderGrant_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FolderGrant", field, false, false, "String")
+}
+
+func (ec *executionContext) _FolderGrant_path(ctx context.Context, field graphql.CollectedField, obj *model.FolderGrant) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FolderGrant_path(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Path, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_FolderGrant_path(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FolderGrant", field, false, false, "String")
+}
+
+func (ec *executionContext) _FolderGrant_access(ctx context.Context, field graphql.CollectedField, obj *model.FolderGrant) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FolderGrant_access(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Access, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v foldercheck.Access) graphql.Marshaler {
+			return ec.marshalNFolderAccess2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋrunᚋfoldercheckᚐAccess(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_FolderGrant_access(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FolderGrant", field, false, false, "FolderAccess")
+}
+
+func (ec *executionContext) _FolderGrant_refusal(ctx context.Context, field graphql.CollectedField, obj *model.FolderGrant) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FolderGrant_refusal(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Refusal, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_FolderGrant_refusal(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FolderGrant", field, false, false, "String")
+}
+
+func (ec *executionContext) _FolderGrants_always(ctx context.Context, field graphql.CollectedField, obj *model.FolderGrants) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FolderGrants_always(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Always, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.FolderGrant) graphql.Marshaler {
+			return ec.marshalNFolderGrant2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐFolderGrantᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_FolderGrants_always(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "FolderGrants",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_FolderGrant(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _FolderGrants_chat(ctx context.Context, field graphql.CollectedField, obj *model.FolderGrants) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FolderGrants_chat(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Chat, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.FolderGrant) graphql.Marshaler {
+			return ec.marshalNFolderGrant2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐFolderGrantᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_FolderGrants_chat(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "FolderGrants",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_FolderGrant(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _GitHubConnection_phase(ctx context.Context, field graphql.CollectedField, obj *connectors.State) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -25724,8 +25967,8 @@ func (ec *executionContext) _Mutation_folderGrant(ctx context.Context, field gra
 			return ec.Resolvers.Mutation().FolderGrant(ctx, fc.Args["path"].(string), fc.Args["access"].(foldercheck.Access))
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *model.SandboxFolder) graphql.Marshaler {
-			return ec.marshalNSandboxFolder2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐSandboxFolder(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v *model.FolderGrant) graphql.Marshaler {
+			return ec.marshalNFolderGrant2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐFolderGrant(ctx, selections, v)
 		},
 		true,
 		true,
@@ -25738,7 +25981,7 @@ func (ec *executionContext) fieldContext_Mutation_folderGrant(ctx context.Contex
 		IsMethod:   true,
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_SandboxFolder(ctx, field)
+			return ec.childFields_FolderGrant(ctx, field)
 		},
 	}
 	defer func() {
@@ -25812,8 +26055,8 @@ func (ec *executionContext) _Mutation_chatFolderGrant(ctx context.Context, field
 			return ec.Resolvers.Mutation().ChatFolderGrant(ctx, fc.Args["chatID"].(apimeta.ChatID), fc.Args["path"].(string), fc.Args["access"].(foldercheck.Access))
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *model.SandboxFolder) graphql.Marshaler {
-			return ec.marshalNSandboxFolder2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐSandboxFolder(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v *model.FolderGrant) graphql.Marshaler {
+			return ec.marshalNFolderGrant2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐFolderGrant(ctx, selections, v)
 		},
 		true,
 		true,
@@ -25826,7 +26069,7 @@ func (ec *executionContext) fieldContext_Mutation_chatFolderGrant(ctx context.Co
 		IsMethod:   true,
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_SandboxFolder(ctx, field)
+			return ec.childFields_FolderGrant(ctx, field)
 		},
 	}
 	defer func() {
@@ -29337,231 +29580,6 @@ func (ec *executionContext) fieldContext_SandboxExecutablesReport_executables(_ 
 	return fc, nil
 }
 
-func (ec *executionContext) _SandboxFolder_id(ctx context.Context, field graphql.CollectedField, obj *model.SandboxFolder) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_SandboxFolder_id(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.ID, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNString2string(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_SandboxFolder_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("SandboxFolder", field, false, false, "String")
-}
-
-func (ec *executionContext) _SandboxFolder_path(ctx context.Context, field graphql.CollectedField, obj *model.SandboxFolder) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_SandboxFolder_path(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Path, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNString2string(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_SandboxFolder_path(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("SandboxFolder", field, false, false, "String")
-}
-
-func (ec *executionContext) _SandboxFolder_access(ctx context.Context, field graphql.CollectedField, obj *model.SandboxFolder) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_SandboxFolder_access(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Access, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v foldercheck.Access) graphql.Marshaler {
-			return ec.marshalNFolderAccess2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋrunᚋfoldercheckᚐAccess(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_SandboxFolder_access(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("SandboxFolder", field, false, false, "FolderAccess")
-}
-
-func (ec *executionContext) _SandboxFolder_refusal(ctx context.Context, field graphql.CollectedField, obj *model.SandboxFolder) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_SandboxFolder_refusal(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Refusal, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
-			return ec.marshalOString2ᚖstring(ctx, selections, v)
-		},
-		true,
-		false,
-	)
-}
-func (ec *executionContext) fieldContext_SandboxFolder_refusal(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("SandboxFolder", field, false, false, "String")
-}
-
-func (ec *executionContext) _SandboxFolders_always(ctx context.Context, field graphql.CollectedField, obj *model.SandboxFolders) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_SandboxFolders_always(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Always, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v []*model.SandboxFolder) graphql.Marshaler {
-			return ec.marshalNSandboxFolder2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐSandboxFolderᚄ(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_SandboxFolders_always(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "SandboxFolders",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_SandboxFolder(ctx, field)
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _SandboxFolders_chat(ctx context.Context, field graphql.CollectedField, obj *model.SandboxFolders) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_SandboxFolders_chat(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Chat, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v []*model.SandboxFolder) graphql.Marshaler {
-			return ec.marshalNSandboxFolder2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐSandboxFolderᚄ(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_SandboxFolders_chat(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "SandboxFolders",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_SandboxFolder(ctx, field)
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _SandboxFolders_never(ctx context.Context, field graphql.CollectedField, obj *model.SandboxFolders) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_SandboxFolders_never(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Never, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
-			return ec.marshalOString2ᚕstringᚄ(ctx, selections, v)
-		},
-		true,
-		false,
-	)
-}
-func (ec *executionContext) fieldContext_SandboxFolders_never(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("SandboxFolders", field, false, false, "String")
-}
-
-func (ec *executionContext) _SandboxFolders_closed(ctx context.Context, field graphql.CollectedField, obj *model.SandboxFolders) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_SandboxFolders_closed(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Closed, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
-			return ec.marshalOString2ᚕstringᚄ(ctx, selections, v)
-		},
-		true,
-		false,
-	)
-}
-func (ec *executionContext) fieldContext_SandboxFolders_closed(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("SandboxFolders", field, false, false, "String")
-}
-
-func (ec *executionContext) _SandboxFolders_wide(ctx context.Context, field graphql.CollectedField, obj *model.SandboxFolders) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_SandboxFolders_wide(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Wide, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
-			return ec.marshalOString2ᚕstringᚄ(ctx, selections, v)
-		},
-		true,
-		false,
-	)
-}
-func (ec *executionContext) fieldContext_SandboxFolders_wide(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("SandboxFolders", field, false, false, "String")
-}
-
 func (ec *executionContext) _SandboxPath_value(ctx context.Context, field graphql.CollectedField, obj *model.SandboxPath) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -31112,34 +31130,34 @@ func (ec *executionContext) fieldContext_Subscription_sandboxExecutablesStateWat
 	return fc, nil
 }
 
-func (ec *executionContext) _Subscription_sandboxFoldersStateWatch(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
+func (ec *executionContext) _Subscription_folderGrantsStateWatch(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
 	return graphql.ResolveFieldStream(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Subscription_sandboxFoldersStateWatch(ctx, field)
+			return ec.fieldContext_Subscription_folderGrantsStateWatch(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Subscription().SandboxFoldersStateWatch(ctx, fc.Args["chatID"].(*apimeta.ChatID))
+			return ec.Resolvers.Subscription().FolderGrantsStateWatch(ctx, fc.Args["chatID"].(*apimeta.ChatID))
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *model.SandboxFolders) graphql.Marshaler {
-			return ec.marshalNSandboxFolders2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐSandboxFolders(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v *model.FolderGrants) graphql.Marshaler {
+			return ec.marshalNFolderGrants2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐFolderGrants(ctx, selections, v)
 		},
 		true,
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_Subscription_sandboxFoldersStateWatch(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Subscription_folderGrantsStateWatch(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Subscription",
 		Field:      field,
 		IsMethod:   true,
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_SandboxFolders(ctx, field)
+			return ec.childFields_FolderGrants(ctx, field)
 		},
 	}
 	defer func() {
@@ -31149,9 +31167,41 @@ func (ec *executionContext) fieldContext_Subscription_sandboxFoldersStateWatch(c
 		}
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Subscription_sandboxFoldersStateWatch_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+	if fc.Args, err = ec.field_Subscription_folderGrantsStateWatch_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Subscription_folderBoundariesStateWatch(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
+	return graphql.ResolveFieldStream(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Subscription_folderBoundariesStateWatch(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Subscription().FolderBoundariesStateWatch(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.FolderBoundaries) graphql.Marshaler {
+			return ec.marshalNFolderBoundaries2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐFolderBoundaries(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Subscription_folderBoundariesStateWatch(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Subscription",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_FolderBoundaries(ctx, field)
+		},
 	}
 	return fc, nil
 }
@@ -37926,6 +37976,135 @@ func (ec *executionContext) _FetchAction(ctx context.Context, sel ast.SelectionS
 	return out
 }
 
+var folderBoundariesImplementors = []string{"FolderBoundaries"}
+
+func (ec *executionContext) _FolderBoundaries(ctx context.Context, sel ast.SelectionSet, obj *model.FolderBoundaries) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, folderBoundariesImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("FolderBoundaries")
+		case "never":
+			out.Values[i] = ec._FolderBoundaries_never(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "closed":
+			out.Values[i] = ec._FolderBoundaries_closed(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "wide":
+			out.Values[i] = ec._FolderBoundaries_wide(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var folderGrantImplementors = []string{"FolderGrant"}
+
+func (ec *executionContext) _FolderGrant(ctx context.Context, sel ast.SelectionSet, obj *model.FolderGrant) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, folderGrantImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("FolderGrant")
+		case "id":
+			out.Values[i] = ec._FolderGrant_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "path":
+			out.Values[i] = ec._FolderGrant_path(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "access":
+			out.Values[i] = ec._FolderGrant_access(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "refusal":
+			out.Values[i] = ec._FolderGrant_refusal(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var folderGrantsImplementors = []string{"FolderGrants"}
+
+func (ec *executionContext) _FolderGrants(ctx context.Context, sel ast.SelectionSet, obj *model.FolderGrants) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, folderGrantsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("FolderGrants")
+		case "always":
+			out.Values[i] = ec._FolderGrants_always(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "chat":
+			out.Values[i] = ec._FolderGrants_chat(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
 var gitHubConnectionImplementors = []string{"GitHubConnection"}
 
 func (ec *executionContext) _GitHubConnection(ctx context.Context, sel ast.SelectionSet, obj *connectors.State) graphql.Marshaler {
@@ -41784,107 +41963,6 @@ func (ec *executionContext) _SandboxExecutablesReport(ctx context.Context, sel a
 	return out
 }
 
-var sandboxFolderImplementors = []string{"SandboxFolder"}
-
-func (ec *executionContext) _SandboxFolder(ctx context.Context, sel ast.SelectionSet, obj *model.SandboxFolder) graphql.Marshaler {
-	fields := graphql.CollectFields(ec.OperationContext, sel, sandboxFolderImplementors)
-
-	out := graphql.NewFieldSet(fields)
-	deferred := graphql.NewDeferredGroup(ctx)
-	for i, field := range fields {
-		switch field.Name {
-		case "__typename":
-			out.Values[i] = graphql.MarshalString("SandboxFolder")
-		case "id":
-			out.Values[i] = ec._SandboxFolder_id(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "path":
-			out.Values[i] = ec._SandboxFolder_path(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "access":
-			out.Values[i] = ec._SandboxFolder_access(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "refusal":
-			out.Values[i] = ec._SandboxFolder_refusal(ctx, field, obj)
-			if out.Values[i] == graphql.RequiredNull {
-				out.Invalids++
-			}
-		default:
-			panic("unknown field " + strconv.Quote(field.Name))
-		}
-	}
-	out.Dispatch(ctx)
-	if out.Invalids > 0 {
-		return graphql.Null
-	}
-
-	if n := len(deferred.Defers); n > 0 {
-		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
-		ec.ProcessDeferredGroup(deferred)
-	}
-
-	return out
-}
-
-var sandboxFoldersImplementors = []string{"SandboxFolders"}
-
-func (ec *executionContext) _SandboxFolders(ctx context.Context, sel ast.SelectionSet, obj *model.SandboxFolders) graphql.Marshaler {
-	fields := graphql.CollectFields(ec.OperationContext, sel, sandboxFoldersImplementors)
-
-	out := graphql.NewFieldSet(fields)
-	deferred := graphql.NewDeferredGroup(ctx)
-	for i, field := range fields {
-		switch field.Name {
-		case "__typename":
-			out.Values[i] = graphql.MarshalString("SandboxFolders")
-		case "always":
-			out.Values[i] = ec._SandboxFolders_always(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "chat":
-			out.Values[i] = ec._SandboxFolders_chat(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "never":
-			out.Values[i] = ec._SandboxFolders_never(ctx, field, obj)
-			if out.Values[i] == graphql.RequiredNull {
-				out.Invalids++
-			}
-		case "closed":
-			out.Values[i] = ec._SandboxFolders_closed(ctx, field, obj)
-			if out.Values[i] == graphql.RequiredNull {
-				out.Invalids++
-			}
-		case "wide":
-			out.Values[i] = ec._SandboxFolders_wide(ctx, field, obj)
-			if out.Values[i] == graphql.RequiredNull {
-				out.Invalids++
-			}
-		default:
-			panic("unknown field " + strconv.Quote(field.Name))
-		}
-	}
-	out.Dispatch(ctx)
-	if out.Invalids > 0 {
-		return graphql.Null
-	}
-
-	if n := len(deferred.Defers); n > 0 {
-		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
-		ec.ProcessDeferredGroup(deferred)
-	}
-
-	return out
-}
-
 var sandboxPathImplementors = []string{"SandboxPath"}
 
 func (ec *executionContext) _SandboxPath(ctx context.Context, sel ast.SelectionSet, obj *model.SandboxPath) graphql.Marshaler {
@@ -42264,8 +42342,10 @@ func (ec *executionContext) _Subscription(ctx context.Context, sel ast.Selection
 		return ec._Subscription_logsTail(ctx, fields[0])
 	case "sandboxExecutablesStateWatch":
 		return ec._Subscription_sandboxExecutablesStateWatch(ctx, fields[0])
-	case "sandboxFoldersStateWatch":
-		return ec._Subscription_sandboxFoldersStateWatch(ctx, fields[0])
+	case "folderGrantsStateWatch":
+		return ec._Subscription_folderGrantsStateWatch(ctx, fields[0])
+	case "folderBoundariesStateWatch":
+		return ec._Subscription_folderBoundariesStateWatch(ctx, fields[0])
 	case "sandboxReadsStateWatch":
 		return ec._Subscription_sandboxReadsStateWatch(ctx, fields[0])
 	case "sandboxDefaultStateWatch":
@@ -44018,6 +44098,46 @@ var (
 	}
 )
 
+func (ec *executionContext) marshalNFolderBoundaries2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐFolderBoundaries(ctx context.Context, sel ast.SelectionSet, v *model.FolderBoundaries) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "FolderBoundaries!")
+		return graphql.Null
+	}
+	return ec._FolderBoundaries(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNFolderGrant2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐFolderGrantᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.FolderGrant) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNFolderGrant2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐFolderGrant(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNFolderGrant2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐFolderGrant(ctx context.Context, sel ast.SelectionSet, v *model.FolderGrant) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "FolderGrant!")
+		return graphql.Null
+	}
+	return ec._FolderGrant(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNFolderGrants2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐFolderGrants(ctx context.Context, sel ast.SelectionSet, v *model.FolderGrants) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "FolderGrants!")
+		return graphql.Null
+	}
+	return ec._FolderGrants(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNGitHubConnection2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋservicesᚋconnectorsᚐState(ctx context.Context, sel ast.SelectionSet, v *connectors.State) graphql.Marshaler {
 	if v == nil {
 		graphql.AddInvalidNullError(ctx, "GitHubConnection!")
@@ -45493,38 +45613,6 @@ func (ec *executionContext) marshalNSandboxExecutablesReport2ᚖgithubᚗcomᚋk
 		return graphql.Null
 	}
 	return ec._SandboxExecutablesReport(ctx, sel, v)
-}
-
-func (ec *executionContext) marshalNSandboxFolder2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐSandboxFolderᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.SandboxFolder) graphql.Marshaler {
-	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
-		fc := graphql.GetFieldContext(ctx)
-		fc.Result = &v[i]
-		return ec.marshalNSandboxFolder2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐSandboxFolder(ctx, sel, v[i])
-	})
-
-	for _, e := range ret {
-		if e == graphql.Null {
-			return graphql.Null
-		}
-	}
-
-	return ret
-}
-
-func (ec *executionContext) marshalNSandboxFolder2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐSandboxFolder(ctx context.Context, sel ast.SelectionSet, v *model.SandboxFolder) graphql.Marshaler {
-	if v == nil {
-		graphql.AddInvalidNullError(ctx, "SandboxFolder!")
-		return graphql.Null
-	}
-	return ec._SandboxFolder(ctx, sel, v)
-}
-
-func (ec *executionContext) marshalNSandboxFolders2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐSandboxFolders(ctx context.Context, sel ast.SelectionSet, v *model.SandboxFolders) graphql.Marshaler {
-	if v == nil {
-		graphql.AddInvalidNullError(ctx, "SandboxFolders!")
-		return graphql.Null
-	}
-	return ec._SandboxFolders(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNSandboxPath2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐSandboxPath(ctx context.Context, sel ast.SelectionSet, v *model.SandboxPath) graphql.Marshaler {

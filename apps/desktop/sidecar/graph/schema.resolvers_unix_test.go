@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -49,8 +50,8 @@ func newFolderServer(t *testing.T) (*httptest.Server, string) {
 	}
 	store, err := settings.Open(appdbtest.Open(t))
 	require.NoError(t, err)
-	security := settings.NewService(store, func() foldercheck.Zones {
-		return foldercheck.Zones{
+	security := settings.NewService(store, func() foldercheck.Boundaries {
+		return foldercheck.Boundaries{
 			Never: []string{filepath.Join(home, ".ssh")},
 			Open:  sandbox.FilePolicy{Read: []string{"/usr", filepath.Join(home, ".nvm"), "/opt/zsh"}, Deny: []string{filepath.Join(home, "Documents")}},
 			Reads: sandbox.Reads{
@@ -98,7 +99,9 @@ func newChatOn(t *testing.T, srv *httptest.Server) string {
 
 const folderFields = `{ id path access refusal }`
 
-const foldersFields = `{ always ` + folderFields + ` chat ` + folderFields + ` never closed wide }`
+const grantsFields = `{ always ` + folderFields + ` chat ` + folderFields + ` }`
+
+const boundariesFields = `{ never closed wide }`
 
 const readsFields = `{ system toolchains { name folders read } shell }`
 
@@ -119,7 +122,7 @@ func TestFolderGrantAndRevoke(t *testing.T) {
 	again := got["folderGrant"].(map[string]any)
 	assert.Equal(t, map[string]any{"id": first["id"], "path": code, "access": "Write", "refusal": nil}, again,
 		"a grant in the same place changes its access")
-	folders := firstFrame(t, srv.URL, `subscription { sandboxFoldersStateWatch `+foldersFields+` }`)["sandboxFoldersStateWatch"]
+	folders := firstFrame(t, srv.URL, `subscription { folderGrantsStateWatch `+grantsFields+` }`)["folderGrantsStateWatch"]
 	assert.Equal(t, []any{again}, folders.(map[string]any)["always"])
 
 	got = mutate(t, srv, `{ permissionSettingsGet { rules { id } } }`)
@@ -132,7 +135,7 @@ func TestFolderGrantAndRevoke(t *testing.T) {
 	assert.Equal(t, "KUBETAIL_RECORD_NOT_FOUND", res.Errors[0].Extensions["code"])
 }
 
-// The reads watch serves what every run reads in the zones' groups, and reads
+// The reads watch serves what every run reads in the boundaries' groups, and reads
 // them again on each save of the PATH.
 func TestSandboxReadsStateWatchFollowsThePath(t *testing.T) {
 	srv, home := newFolderServer(t)
@@ -165,8 +168,8 @@ func TestSandboxReadsStateWatchFollowsThePath(t *testing.T) {
 }
 
 // The grants never wait on the disk scan of what every run reads, so a stalled
-// mount, which fails that scan, never hides them: neither the folders watch
-// nor a grant or revoke runs it. The zones' snapshot is taken once.
+// mount, which fails that scan, never hides them: neither the grants watch
+// nor a grant or revoke runs it. The boundaries' snapshot is taken once.
 func TestTheGrantsNeverReadWhatEveryRunReads(t *testing.T) {
 	home := testutil.GrantableDir(t)
 	code := filepath.Join(home, "code")
@@ -174,16 +177,16 @@ func TestTheGrantsNeverReadWhatEveryRunReads(t *testing.T) {
 	store, err := settings.Open(appdbtest.Open(t))
 	require.NoError(t, err)
 	var reads atomic.Int32
-	security := settings.NewService(store, func() foldercheck.Zones {
+	security := settings.NewService(store, func() foldercheck.Boundaries {
 		reads.Add(1)
-		return foldercheck.Zones{Reads: sandbox.Reads{System: []string{"/usr"}}, Home: home}
+		return foldercheck.Boundaries{Reads: sandbox.Reads{System: []string{"/usr"}}, Home: home}
 	}, nil, nil, "")
 	srv, _, _ := newChatServerOn(t, sandbox.State{Available: true}, security)
 
 	got := mutate(t, srv, `mutation { folderGrant(path: "`+code+`", access: Read) { id } }`)
 	id := got["folderGrant"].(map[string]any)["id"].(string)
 	mutate(t, srv, `mutation { folderGrant(path: "`+code+`", access: Write) { id } }`)
-	firstFrame(t, srv.URL, `subscription { sandboxFoldersStateWatch `+foldersFields+` }`)
+	firstFrame(t, srv.URL, `subscription { folderGrantsStateWatch `+grantsFields+` }`)
 	mutate(t, srv, `mutation { folderRevoke(id: "`+id+`") }`)
 	assert.Equal(t, int32(1), reads.Load(), "the snapshot alone")
 
@@ -191,32 +194,31 @@ func TestTheGrantsNeverReadWhatEveryRunReads(t *testing.T) {
 	assert.Equal(t, int32(2), reads.Load())
 }
 
-// A mount stalled since launch leaves no zones' snapshot, so the lists drawn
-// from it are unknown, null; the stored grants still go out, each refused as
-// unchecked, and one can be removed. The reads watch, which needs the zones,
+// A mount stalled since launch leaves no boundaries' snapshot, so the lists drawn
+// from it are unknown, null; the stored grants still go out on their own
+// watch, each refused as unchecked, and one can be removed. The reads watch, which needs the boundaries,
 // ends with its reason. It waits out DiskTimeout, the bound a stalled read
 // has, once: a read that finds the stuck one past it fails at once.
-func TestAStoredGrantOutlivesAZonesTimeout(t *testing.T) {
+func TestAStoredGrantOutlivesABoundariesTimeout(t *testing.T) {
 	store, err := settings.Open(appdbtest.Open(t))
 	require.NoError(t, err)
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	security := settings.NewService(store, func() foldercheck.Zones {
+	security := settings.NewService(store, func() foldercheck.Boundaries {
 		<-release
-		return foldercheck.Zones{}
+		return foldercheck.Boundaries{}
 	}, nil, nil, "")
 	srv, db, _ := newChatServerOn(t, sandbox.State{Available: true}, security)
 	_, err = db.Write.Exec(`INSERT INTO folder_grants (id, chat_id, folder, access, created_at) VALUES ('stored', NULL, '/home/me/code', 'read', 0)`)
 	require.NoError(t, err)
 
-	folders := firstFrame(t, srv.URL, `subscription { sandboxFoldersStateWatch `+foldersFields+` }`)["sandboxFoldersStateWatch"].(map[string]any)
+	folders := firstFrame(t, srv.URL, `subscription { folderGrantsStateWatch `+grantsFields+` }`)["folderGrantsStateWatch"].(map[string]any)
 	always := folders["always"].([]any)
 	require.Len(t, always, 1)
 	assert.Equal(t, "/home/me/code", always[0].(map[string]any)["path"])
 	assert.NotNil(t, always[0].(map[string]any)["refusal"])
-	assert.Nil(t, folders["never"])
-	assert.Nil(t, folders["closed"])
-	assert.Nil(t, folders["wide"])
+	boundaries := firstFrame(t, srv.URL, `subscription { folderBoundariesStateWatch `+boundariesFields+` }`)["folderBoundariesStateWatch"]
+	assert.Equal(t, map[string]any{"never": nil, "closed": nil, "wide": nil}, boundaries)
 
 	got := mutate(t, srv, `mutation { folderRevoke(id: "`+always[0].(map[string]any)["id"].(string)+`") }`)
 	assert.Equal(t, true, got["folderRevoke"])
@@ -240,7 +242,7 @@ func TestAChatsFolderGrantIsListedAndRemoved(t *testing.T) {
 
 	got = mutate(t, srv, `{ chatPermissionRulesGet(chatID: "`+chat+`") { id } }`)
 	assert.Equal(t, []any{}, got["chatPermissionRulesGet"], "a folder grant is no rule")
-	folders := firstFrame(t, srv.URL, `subscription { sandboxFoldersStateWatch(chatID: "`+chat+`") `+foldersFields+` }`)["sandboxFoldersStateWatch"]
+	folders := firstFrame(t, srv.URL, `subscription { folderGrantsStateWatch(chatID: "`+chat+`") `+grantsFields+` }`)["folderGrantsStateWatch"]
 	assert.Equal(t, []any{granted}, folders.(map[string]any)["chat"], "the chat's folders are listed for it")
 	assert.Empty(t, folders.(map[string]any)["always"])
 
@@ -292,29 +294,29 @@ func TestAChatsFolderGrantNeverWidensToEveryChat(t *testing.T) {
 		assert.Equal(t, "KUBETAIL_RECORD_NOT_FOUND", res.Errors[0].Extensions["code"], "%s for an empty chatID", name)
 	}
 
-	folders := firstFrame(t, srv.URL, `subscription { sandboxFoldersStateWatch(chatID: "`+chat+`") `+foldersFields+` }`)["sandboxFoldersStateWatch"].(map[string]any)
+	folders := firstFrame(t, srv.URL, `subscription { folderGrantsStateWatch(chatID: "`+chat+`") `+grantsFields+` }`)["folderGrantsStateWatch"].(map[string]any)
 	always := folders["always"].([]any)
 	require.Len(t, always, 1, "no grant widened to every chat, and the always one kept")
 	assert.Equal(t, alwaysID, always[0].(map[string]any)["id"])
 	assert.Empty(t, folders["chat"])
 }
 
-// foldersFrame is the first sandboxFoldersStateWatch frame on events whose always
+// grantsFrame is the first folderGrantsStateWatch frame on events whose always
 // and chat lists hold always and chat grants: a state watch over two sources can say
 // one thing twice, so a frame is never counted.
-func foldersFrame(t *testing.T, events <-chan sseEvent, always, chat int) map[string]any {
+func grantsFrame(t *testing.T, events <-chan sseEvent, always, chat int) map[string]any {
 	t.Helper()
 	for {
-		ev := testutil.Recv(t, events, "a sandboxFoldersStateWatch frame")
+		ev := testutil.Recv(t, events, "a folderGrantsStateWatch frame")
 		var payload struct {
 			Data struct {
-				Folders map[string]any `json:"sandboxFoldersStateWatch"`
+				Grants map[string]any `json:"folderGrantsStateWatch"`
 			} `json:"data"`
 		}
 		require.NoError(t, json.Unmarshal([]byte(ev.data), &payload), ev.data)
-		folders := payload.Data.Folders
-		if len(folders["always"].([]any)) == always && len(folders["chat"].([]any)) == chat {
-			return folders
+		grants := payload.Data.Grants
+		if len(grants["always"].([]any)) == always && len(grants["chat"].([]any)) == chat {
+			return grants
 		}
 	}
 }
@@ -322,40 +324,96 @@ func foldersFrame(t *testing.T, events <-chan sseEvent, always, chat int) map[st
 // The watch answers the folders on subscribe, and again after an always grant
 // or revoke and after a write or revoke of the chat's own; one naming no chat
 // follows the always grants alone.
-func TestSandboxFoldersStateWatchFollowsEveryGrant(t *testing.T) {
+func TestFolderGrantsStateWatchFollowsEveryGrant(t *testing.T) {
 	srv, home := newFolderServer(t)
 	code := filepath.Join(home, "code")
 	chatID := newChatOn(t, srv)
 
-	resp := openSSESubscription(t, srv.URL, "", `subscription { sandboxFoldersStateWatch(chatID: "`+chatID+`") `+foldersFields+` }`)
+	resp := openSSESubscription(t, srv.URL, "", `subscription { folderGrantsStateWatch(chatID: "`+chatID+`") `+grantsFields+` }`)
 	defer resp.Body.Close()
 	events := sseEvents(t, resp)
-	first := foldersFrame(t, events, 0, 0)
+	grantsFrame(t, events, 0, 0)
+
+	unscoped := openSSESubscription(t, srv.URL, "", `subscription { folderGrantsStateWatch `+grantsFields+` }`)
+	defer unscoped.Body.Close()
+	alone := sseEvents(t, unscoped)
+	grantsFrame(t, alone, 0, 0)
+
+	got := mutate(t, srv, `mutation { folderGrant(path: "`+code+`", access: Read) { id } }`)
+	alwaysID := got["folderGrant"].(map[string]any)["id"].(string)
+	grantsFrame(t, events, 1, 0)
+	grantsFrame(t, alone, 1, 0)
+
+	got = mutate(t, srv, `mutation { chatFolderGrant(chatID: "`+chatID+`", path: "`+code+`", access: Write) { id } }`)
+	chatGrantID := got["chatFolderGrant"].(map[string]any)["id"].(string)
+	granted := grantsFrame(t, events, 1, 1)
+	assert.Equal(t, "Write", granted["chat"].([]any)[0].(map[string]any)["access"])
+
+	mutate(t, srv, `mutation { chatFolderRevoke(chatID: "`+chatID+`", id: "`+chatGrantID+`") }`)
+	grantsFrame(t, events, 1, 0)
+
+	mutate(t, srv, `mutation { folderRevoke(id: "`+alwaysID+`") }`)
+	grantsFrame(t, events, 0, 0)
+	grantsFrame(t, alone, 0, 0)
+}
+
+// boundariesFrame is the next folderBoundariesStateWatch frame on events.
+func boundariesFrame(t *testing.T, events <-chan sseEvent) map[string]any {
+	t.Helper()
+	ev := testutil.Recv(t, events, "a folderBoundariesStateWatch frame")
+	var payload struct {
+		Data struct {
+			Boundaries map[string]any `json:"folderBoundariesStateWatch"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(ev.data), &payload), ev.data)
+	return payload.Data.Boundaries
+}
+
+// The boundaries watch answers the lists on subscribe, and again on each save of
+// the PATH.
+func TestFolderBoundariesStateWatchFollowsThePath(t *testing.T) {
+	srv, home := newFolderServer(t)
+	resp := openSSESubscription(t, srv.URL, "", `subscription { folderBoundariesStateWatch `+boundariesFields+` }`)
+	defer resp.Body.Close()
+	events := sseEvents(t, resp)
+	first := boundariesFrame(t, events)
 	assert.Equal(t, []any{filepath.Join(home, ".ssh")}, first["never"])
 	assert.Equal(t, []any{filepath.Join(home, "Documents")}, first["closed"])
 	assert.Contains(t, first["wide"], home)
 
-	unscoped := openSSESubscription(t, srv.URL, "", `subscription { sandboxFoldersStateWatch `+foldersFields+` }`)
-	defer unscoped.Body.Close()
-	alone := sseEvents(t, unscoped)
-	foldersFrame(t, alone, 0, 0)
+	res := post(t, srv, `mutation { sandboxPathSet(value: "$PATH:~/code") { value } }`)
+	require.Empty(t, res.Errors)
+	assert.Equal(t, first, boundariesFrame(t, events))
+}
+
+// A grant or revoke, always or the chat's, reads no boundaries: the grants watch
+// sends each, and the boundaries watch sends nothing after its first frame.
+func TestAGrantOrRevokeReadsNoBoundaries(t *testing.T) {
+	srv, home := newFolderServer(t)
+	code := filepath.Join(home, "code")
+	chatID := newChatOn(t, srv)
+	boundariesResp := openSSESubscription(t, srv.URL, "", `subscription { folderBoundariesStateWatch `+boundariesFields+` }`)
+	defer boundariesResp.Body.Close()
+	boundaries := sseEvents(t, boundariesResp)
+	boundariesFrame(t, boundaries)
+	grantsResp := openSSESubscription(t, srv.URL, "", `subscription { folderGrantsStateWatch(chatID: "`+chatID+`") `+grantsFields+` }`)
+	defer grantsResp.Body.Close()
+	grants := sseEvents(t, grantsResp)
+	grantsFrame(t, grants, 0, 0)
 
 	got := mutate(t, srv, `mutation { folderGrant(path: "`+code+`", access: Read) { id } }`)
 	alwaysID := got["folderGrant"].(map[string]any)["id"].(string)
-	foldersFrame(t, events, 1, 0)
-	foldersFrame(t, alone, 1, 0)
-
 	got = mutate(t, srv, `mutation { chatFolderGrant(chatID: "`+chatID+`", path: "`+code+`", access: Write) { id } }`)
 	chatGrantID := got["chatFolderGrant"].(map[string]any)["id"].(string)
-	granted := foldersFrame(t, events, 1, 1)
-	assert.Equal(t, "Write", granted["chat"].([]any)[0].(map[string]any)["access"])
-
+	grantsFrame(t, grants, 1, 1)
 	mutate(t, srv, `mutation { chatFolderRevoke(chatID: "`+chatID+`", id: "`+chatGrantID+`") }`)
-	foldersFrame(t, events, 1, 0)
-
 	mutate(t, srv, `mutation { folderRevoke(id: "`+alwaysID+`") }`)
-	foldersFrame(t, events, 0, 0)
-	foldersFrame(t, alone, 0, 0)
+	grantsFrame(t, grants, 0, 0)
+
+	// A negative assertion: the grants watch has sent the last change, and a
+	// boundaries read on any of them would have gone out with it.
+	testutil.NoRecv(t, boundaries, 100*time.Millisecond, "a boundaries frame on a grant or revoke")
 }
 
 func TestAFolderRefusalCarriesItsReason(t *testing.T) {
@@ -384,18 +442,18 @@ func TestARefusedFolderIsDrawnRefused(t *testing.T) {
 	mutate(t, srv, `mutation { folderGrant(path: "`+gone+`", access: Read) { id } }`)
 	require.NoError(t, os.Remove(gone))
 
-	folders := firstFrame(t, srv.URL, `subscription { sandboxFoldersStateWatch `+foldersFields+` }`)["sandboxFoldersStateWatch"]
+	folders := firstFrame(t, srv.URL, `subscription { folderGrantsStateWatch `+grantsFields+` }`)["folderGrantsStateWatch"]
 	always := folders.(map[string]any)["always"].([]any)
 	require.Len(t, always, 1)
 	assert.Equal(t, "This folder does not exist.", always[0].(map[string]any)["refusal"])
 }
 
-func TestSandboxFoldersWithNoSandbox(t *testing.T) {
+func TestFolderGrantsAndBoundariesWithNoSandbox(t *testing.T) {
 	srv := newChatServer(t)
-	folders := firstFrame(t, srv.URL, `subscription { sandboxFoldersStateWatch `+foldersFields+` }`)["sandboxFoldersStateWatch"]
-	assert.Equal(t, map[string]any{
-		"always": []any{}, "chat": []any{}, "never": []any{}, "closed": []any{}, "wide": []any{},
-	}, folders)
+	grants := firstFrame(t, srv.URL, `subscription { folderGrantsStateWatch `+grantsFields+` }`)["folderGrantsStateWatch"]
+	assert.Equal(t, map[string]any{"always": []any{}, "chat": []any{}}, grants)
+	boundaries := firstFrame(t, srv.URL, `subscription { folderBoundariesStateWatch `+boundariesFields+` }`)["folderBoundariesStateWatch"]
+	assert.Equal(t, map[string]any{"never": []any{}, "closed": []any{}, "wide": []any{}}, boundaries)
 	reads := firstFrame(t, srv.URL, `subscription { sandboxReadsStateWatch `+readsFields+` }`)["sandboxReadsStateWatch"]
 	assert.Equal(t, map[string]any{"system": []any{}, "toolchains": []any{}, "shell": []any{}}, reads)
 
@@ -404,30 +462,30 @@ func TestSandboxFoldersWithNoSandbox(t *testing.T) {
 	assert.Equal(t, "KUBETAIL_VALIDATION_ERROR", res.Errors[0].Extensions["code"])
 }
 
-// A read of the folders that fails ends the watch with its reason, never empty
+// A read of the grants that fails ends the watch with its reason, never empty
 // lists, so the client reconnects.
-func TestSandboxFoldersFailWithTheirRead(t *testing.T) {
+func TestFolderGrantsFailWithTheirRead(t *testing.T) {
 	home := testutil.GrantableDir(t)
 	store, err := settings.Open(appdbtest.Open(t))
 	require.NoError(t, err)
-	security := settings.NewService(store, func() foldercheck.Zones { return foldercheck.Zones{Home: home} }, nil, nil, "")
+	security := settings.NewService(store, func() foldercheck.Boundaries { return foldercheck.Boundaries{Home: home} }, nil, nil, "")
 	srv, db, _ := newChatServerOn(t, sandbox.State{Available: true}, security)
 	chatID := newChatOn(t, srv)
 	_, err = db.Write.Exec(`DROP TABLE folder_grants`)
 	require.NoError(t, err)
 
-	resp := openSSESubscription(t, srv.URL, "", `subscription { sandboxFoldersStateWatch(chatID: "`+chatID+`") { wide } }`)
+	resp := openSSESubscription(t, srv.URL, "", `subscription { folderGrantsStateWatch(chatID: "`+chatID+`") { always { id } } }`)
 	defer resp.Body.Close()
 	ev := testutil.Recv(t, sseEvents(t, resp), "the failure frame")
 	assert.Contains(t, ev.data, `"subscriptionFailed":true`)
-	assert.Contains(t, ev.data, "read the sandbox folders")
+	assert.Contains(t, ev.data, "read the folder grants")
 
 	res := post(t, srv, `mutation { folderRevoke(id: "gone") }`)
 	require.Len(t, res.Errors, 1)
 	assert.NotEqual(t, "KUBETAIL_RECORD_NOT_FOUND", res.Errors[0].Extensions["code"], "a failed write is not a grant that is gone")
 }
 
-// sandboxPathServer is a server over a Service whose zones read open as every
+// sandboxPathServer is a server over a Service whose boundaries read open as every
 // run's and whose home is home, its shell's last PATH open then closed, and
 // whose refresh answers resolve; with no sandbox the Service has neither.
 func sandboxPathServer(t *testing.T, available bool, resolve func(context.Context) ([]string, error)) (srv *httptest.Server, svc *settings.Service, db *appdb.DB, base string) {
@@ -441,10 +499,10 @@ func sandboxPathServer(t *testing.T, available bool, resolve func(context.Contex
 	require.NoError(t, err)
 	svc = settings.NewService(store, nil, nil, nil, "")
 	if available {
-		zones := func() foldercheck.Zones {
-			return foldercheck.Zones{Open: sandbox.FilePolicy{Read: []string{filepath.Join(base, "open")}}, Home: filepath.Join(base, "home")}
+		boundaries := func() foldercheck.Boundaries {
+			return foldercheck.Boundaries{Open: sandbox.FilePolicy{Read: []string{filepath.Join(base, "open")}}, Home: filepath.Join(base, "home")}
 		}
-		svc = settings.NewService(store, zones, resolve, nil, "timeout")
+		svc = settings.NewService(store, boundaries, resolve, nil, "timeout")
 		_, err := svc.SetShellPath(t.Context(), []string{filepath.Join(base, "open"), filepath.Join(base, "home/closed")})
 		require.NoError(t, err)
 	}
@@ -546,21 +604,21 @@ func TestASandboxPathReadThatFailsIsAnError(t *testing.T) {
 	assert.Equal(t, "/opt/bin", value)
 }
 
-// The folders watch reads again on every read of the shell, unchanged PATH
-// included, since new zones can change a grant's answer; a PATH read that
+// The grants watch reads again on every read of the shell, unchanged PATH
+// included, since new boundaries can change a grant's refusal; a PATH read that
 // fails inside a grant's check ends it, never a frame of refused grants.
-func TestTheFoldersWatchFollowsThePath(t *testing.T) {
+func TestTheFolderGrantsWatchFollowsThePath(t *testing.T) {
 	srv, home := newFolderServer(t)
 	code := filepath.Join(home, "code")
 	mutate(t, srv, `mutation { folderGrant(path: "`+code+`", access: Read) { id } }`)
-	resp := openSSESubscription(t, srv.URL, "", `subscription { sandboxFoldersStateWatch `+foldersFields+` }`)
+	resp := openSSESubscription(t, srv.URL, "", `subscription { folderGrantsStateWatch `+grantsFields+` }`)
 	defer resp.Body.Close()
 	events := sseEvents(t, resp)
-	foldersFrame(t, events, 1, 0)
+	grantsFrame(t, events, 1, 0)
 
 	res := post(t, srv, `mutation { sandboxPathSet(value: "$PATH:~/code") { value } }`)
 	require.Empty(t, res.Errors)
-	foldersFrame(t, events, 1, 0)
+	grantsFrame(t, events, 1, 0)
 }
 
 // A refresh whose shell answers stores its PATH and answers the setting over

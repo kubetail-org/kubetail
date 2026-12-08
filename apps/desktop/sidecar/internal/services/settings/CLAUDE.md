@@ -53,7 +53,7 @@ one setting](../../../../docs/adr/2026-11-24-the-sandbox-path-is-one-setting-the
 **`Service` holds the login shell's last `PATH`** in `shell_path`, a copy no row of which is
 refused. On a machine with no sandbox its path methods answer `ErrNoSandbox`.
 
-- **`SetShellPath`**, one at a time and bounded by `DiskTimeout`, retakes the zones' snapshot,
+- **`SetShellPath`**, one at a time and bounded by `DiskTimeout`, retakes the boundaries' snapshot,
   then stores the `PATH`, and pings `KeySandboxPath` whether or not it changed; an empty one is
   `ErrEmptyShellPath`. A change logs a tracked tool's move, after the write.
 - `RefreshPath` runs the shell, then `SetShellPath`; a read that fails or answers no `PATH` keeps
@@ -71,14 +71,14 @@ searched again, compared as files. `Addable` marks a shell folder left out only 
 or shared, that no typed folder covers, whose target could be typed.
 
 **A folder grant is checked by `foldercheck`** (`CheckFolder`, `CheckStoredFolder`, which
-`services/foldergrants` takes as its `Checker`) against the zones' snapshot and the `PATH`'s
+`services/foldergrants` takes as its `Checker`) against the boundaries' snapshot and the `PATH`'s
 NoWrite folders.
 
-- **The service holds the zones as a snapshot** taken by each `SetShellPath`, or on first use;
-  checks re-resolve its paths but never re-run the zones function. A check reads the snapshot once
+- **The service holds the boundaries as a snapshot** taken by each `SetShellPath`, or on first use;
+  checks re-resolve its paths but never re-run the boundaries function. A check reads the snapshot once
   and expands the `PATH`'s NoWrite folders over its home; a read that fails is an error, never a
   `foldercheck.Refusal`. `SystemReads`, the groups
-  Settings draws as what every run reads, runs the zones function afresh, as a run does. Every read of the zones goes through `scanZones`,
+  Settings draws as what every run reads, runs the boundaries function afresh, as a run does. Every read of the boundaries goes through `scanBoundaries`,
   which joins the one in flight, so a stuck mount strands one goroutine however often callers retry;
   a caller that finds it past the bound fails at once.
 - Every disk read goes through `readWithin`, bounded by `DiskTimeout`. With no sandbox every folder

@@ -10,10 +10,10 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 | --- | --- | --- | --- |
 | SBX-1 | A command the sandbox confines runs without asking, in the foreground or the background, on macOS and Linux. | **By decision** | — |
 | SBX-2 | A sandboxed command reads no file of the user's but the system's and the toolchain folders Kubetail lists, less the denied-always list and Kubetail's directories. | **Enforced** | — |
-| SBX-3 | The zones are the lists. The system's folders include, on Linux, `/etc` whole and openSUSE's CA store, `/var/lib/ca-certificates`, which `/etc/ssl` links into. The denied-always list holds the credentials, histories, container sockets, browser profiles, `/etc`'s secret files, `/root` and the other users' homes. | **Enforced** | — |
+| SBX-3 | The boundaries are the lists. The system's folders include, on Linux, `/etc` whole and openSUSE's CA store, `/var/lib/ca-certificates`, which `/etc/ssl` links into. The denied-always list holds the credentials, histories, container sockets, browser profiles, `/etc`'s secret files, `/root` and the other users' homes. | **Enforced** | — |
 | SBX-4 | A sandboxed command writes only its workspace, its tool home, its kubectl cache and its `TMPDIR`. | **Enforced** | — |
 | SBX-5 | A run whose own path is a link is refused. | **Enforced** | — |
-| SBX-6 | Of the user's `PATH`, only a folder every run reads already or one the user typed is readable. The zones open no `PATH` entry. | **Enforced** | — |
+| SBX-6 | Of the user's `PATH`, only a folder every run reads already or one the user typed is readable. The boundaries open no `PATH` entry. | **Enforced** | — |
 | SBX-7 | A toolchain folder is readable whole but for the denied-always list and Kubetail's directories. A toolchain folder on a credential path is left out, `~/.docker/bin` among them. | **Enforced** | — |
 | SBX-8 | `~/Documents`, `~/Desktop` and `~/Downloads` stay shut under a Read of the home. | **Enforced** | — |
 | SBX-9 | Every rule of a run's policy answers alike on both platforms. | **Enforced** | — |
@@ -25,7 +25,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 | SBX-15 | No rule opens the denied-always list: a Read of `~` still hides `~/.ssh`. | **Enforced** | On Linux a Deny is a mount, and a mount needs a path. A denied-always path that does not exist when a run starts is not covered, and a file something outside the run makes there while it runs is readable to it. The run itself cannot make the path. |
 | SBX-16 | No rule opens Kubetail's directories, and inside them only a run's own paths open. Kubetail's log, config and state directories are among its directories, and on macOS and Windows so is the app folder that holds several of them. | **Enforced** | On Linux a Deny needs a path that exists. Kubetail's config directory is made at launch: removed mid-session, a settings save during a run makes it again uncovered. |
 | SBX-17 | Each of Kubetail's directories is fenced at its resolved path. A `logs` linked out of the state is fenced at its target. | **Enforced** | — |
-| SBX-18 | The file tools and the grant zones compare folders as files, so each folder keeps its own entry, and a second name of a nested folder, such as a bind mount's source, is still fenced. The sandbox denies by path, so it compiles one folder inside another with the one around it. | **Enforced** | — |
+| SBX-18 | The file tools and the grant boundaries compare folders as files, so each folder keeps its own entry, and a second name of a nested folder, such as a bind mount's source, is still fenced. The sandbox denies by path, so it compiles one folder inside another with the one around it. | **Enforced** | — |
 | SBX-19 | The host refuses a root holding `..`, by its name alone, since a link before one would lead the host's files away from the folder the sidecar fences. | **Enforced** | The host reads each root once, at launch: a link in a root's path that is retargeted while the app runs leaves the host's open log files in the folder it led to before. |
 | SBX-20 | The sidecar logs only in the layout's log folder, and takes the host's profile. | **Enforced** | — |
 | SBX-21 | The sidecar places and fences every folder from the same roots, the log, config and state directories and the app folders included. A shared fixture holds its layout to the host's. | **Enforced** | — |
@@ -37,7 +37,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 | SBX-27 | The one run Kubetail starts without the denied-always list is the snapshot's login shell. Its output reaches only commands outside the sandbox, which read the home themselves. It still reads nothing of Kubetail's and writes only its scratch. | **By decision** | — |
 | SBX-28 | macOS holds a Deny whether or not its path exists. | **Enforced** on macOS | — |
 | SBX-29 | A rule's path is named when the run's rules compile, and a later change can leave the rule on a name the disk has stopped using until the next run: a rename by a process outside the sandbox, a link on the path as written repointed, or a rename by another run holding a Write rule over a folder on the path. | **By decision** | — |
-| SBX-30 | Two paths are compared by the files they name, through a link, a `..` after one, a second name of one file or, on macOS, another case. Settings and the file tools so compare a grant with the zones however each is spelled. | **By decision** | Not compared as files: a path past its deepest folder that exists, and within one policy a file with two hard links or a folder mounted twice. |
+| SBX-30 | Two paths are compared by the files they name, through a link, a `..` after one, a second name of one file or, on macOS, another case. Settings and the file tools so compare a grant with the boundaries however each is spelled. | **By decision** | Not compared as files: a path past its deepest folder that exists, and within one policy a file with two hard links or a folder mounted twice. |
 | SBX-31 | The kernel names each rule path for the profile, on macOS as the volume stores it. A rule it cannot name refuses the run, and so does a policy that names one folder two ways. | **By decision** | — |
 | SBX-32 | A policy's check refuses a rule beneath a Write rule of the same policy, so a run cannot rename a folder on its own rules' canonical paths. | **By decision** | — |
 | SBX-33 | A mount that stops answering holds no probe's policy build and no run's command build past its caller's context. Building a probe's policy and a run's command runs on a worker the caller leaves when its context ends. | **Enforced** | Only the caller's wait is bounded: the filesystem call itself is not cancelled and holds its thread until the mount answers. Not bounded: the Linux probe's lookup of its bwrap and pasta candidates, the probes' scratch folder in `TMPDIR`, and a direct call to `System` or `Never`. |
@@ -81,8 +81,8 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 - **Where:** `sidecar/internal/run/sandbox`
 - **Records:** [Bash runs in a sandbox](../security/2026-09-28-bash-runs-in-a-sandbox.md), [the CA roots on openSUSE](../security/2026-12-04-the-ca-roots-on-opensuse.md)
 - `TestLinuxListsReadTheSystemAndHideItsSecrets` — on Linux the system's folders hold `/etc` and openSUSE's CA store, and `/etc`'s secret files are denied always.
-- `TestSystemReadsTheZones`, `TestAToolchainLinkToABroadFolderIsNotRead`, `TestAShellInABroadFolderReadsOnlyItself`, `TestTheShellsPrefixIsReadButNeverTheHome` — the zones are the lists.
-- `TestEtcSecretsStayHidden`, `TestTheOtherHomesAreNever`, `TestANeverPathAboveTheHomeIsDropped`, `TestANestedHomeIsNotAnotherUsersHome` — the zones are the lists.
+- `TestSystemReadsTheBoundaries`, `TestAToolchainLinkToABroadFolderIsNotRead`, `TestAShellInABroadFolderReadsOnlyItself`, `TestTheShellsPrefixIsReadButNeverTheHome` — the boundaries are the lists.
+- `TestEtcSecretsStayHidden`, `TestTheOtherHomesAreNever`, `TestANeverPathAboveTheHomeIsDropped`, `TestANestedHomeIsNotAnotherUsersHome` — the boundaries are the lists.
 
 ### SBX-4
 
@@ -100,7 +100,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 ### SBX-6
 
 - **Where:** `sidecar/internal/run/sandbox`
-- `TestAFolderOnThePathIsNotRead` — the zones open no `PATH` entry.
+- `TestAFolderOnThePathIsNotRead` — the boundaries open no `PATH` entry.
 
 ### SBX-7
 
@@ -240,7 +240,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 - **Where:** `sidecar/internal/lib/realpath/realpath.go`, `sidecar/internal/lib/realpath/kernelpath_darwin.go`, `sidecar/internal/run/sandbox/policy.go`, `sidecar/internal/run/foldercheck/foldercheck.go`, `sidecar/internal/run/foldercheck/set.go`, `sidecar/internal/tools/internal/fileguard/grant.go`
 - **Records:** [paths are compared as files](../adr/2026-11-22-paths-are-compared-as-files.md), [TODO](../TODO.md#security)
 - `TestUnderFollowsLinks`, `TestALinkBeforeDotDotIsFollowedFirst`, `TestUnderComparesFilesNotNames`, `TestUnderHoldsAFolderInAnotherCase` — two paths are compared by the files they name, through a link, a `..` after one, a second name of one file or, on macOS, another case.
-- `TestAPathEntryThroughALinkAndDotDotIsTheFolderSearched`, `TestAHiddenFileUnderAnotherNameStaysHidden` — Settings and the file tools compare a grant with the zones however each is spelled.
+- `TestAPathEntryThroughALinkAndDotDotIsTheFolderSearched`, `TestAHiddenFileUnderAnotherNameStaysHidden` — Settings and the file tools compare a grant with the boundaries however each is spelled.
 - Note: the TODO link is for what is not compared as files.
 
 ### SBX-31
@@ -343,7 +343,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 - `TestCheckFolderRefusesEachRule` — the folder check refuses each rule.
 - `TestAWriteGrantOnAShellFolderIsRefusedWithoutPath`, `TestAWriteGrantOnATypedPathFolderIsRefused` — a folder of the `PATH` setting, typed or from the login shell, whatever the setting says of the shell's.
 - `TestARunKeepsItsNoWriteAfterTheSettingChanges` — a run keeps its `NoWrite` after the setting changes.
-- `TestAFolderCheckReadsOneSnapshot` — a typed `PATH` folder expands over the home of the zones the check reads, also when a `SetShellPath` lands during the check.
+- `TestAFolderCheckReadsOneSnapshot` — a typed `PATH` folder expands over the home of the boundaries the check reads, also when a `SetShellPath` lands during the check.
 
 ### SBX-46
 
@@ -361,8 +361,8 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 - **Where:** `sidecar/internal/run/sandbox/lists_unix.go`, `sidecar/internal/services/settings/folders.go`, `src/components/settings/settings-dialog/sandbox-folders.tsx`
 - `TestTheReadGroupsAddUpToWhatEveryRunReads`, `TestSystemGroupsItsReads` — the groups are the policy's Read rules, by where each comes from, and a folder no run may read is in none, nor a System folder the machine lacks.
 - `TestAToolchainLinkToAClosedFolderIsNotRead`, `TestARemovedShellPrefixIsNotRead`, `TestAToolchainLinkToRootIsNotRead` — a Read on the very folder of a Deny is in no group, and one inside a Closed folder is; nor is a shell folder that is gone, or a path the denied-always list holds.
-- `TestAStoredGrantOutlivesAZonesTimeout`, `keeps the grants when the lists are unknown` — a mount stalled since launch leaves the stored grants drawn and removable.
+- `TestAStoredGrantOutlivesABoundariesTimeout`, `keeps the grants when the lists are unknown` — a mount stalled since launch leaves the stored grants drawn and removable.
 - `TestSettingsReadTheSandboxsGroups`, `TestSystemReadsAreReadAfresh`, `TestSandboxReadsStateWatchFollowsThePath` — Settings serves the groups the sandbox builds, read afresh as a run reads them, and a read past the bound fails.
-- `TestADrawnListPastTheBoundFails`, `TestAStuckReadOfTheZonesIsShared`, `TestTheGrantsNeverReadWhatEveryRunReads`, `keeps the grants while what every command reads is unknown` — a stalled mount fails only what draws from it, strands one read, and never hides the grants.
+- `TestADrawnListPastTheBoundFails`, `TestAStuckReadOfTheBoundariesIsShared`, `TestTheGrantsNeverReadWhatEveryRunReads`, `keeps the grants while what every command reads is unknown` — a stalled mount fails only what draws from it, strands one read, and never hides the grants.
 - `TestReadsOutsideDropsTheFoldersInsideKubetailsDirectories`, `TestSettingsReadTheSandboxsGroups` — a folder inside Kubetail's directories is in no group.
 - `lists each toolchain location's folders, saying which every command reads`, `lists the shell and system folders every command reads, System collapsed` — each path and location name is drawn through `VisibleText`.

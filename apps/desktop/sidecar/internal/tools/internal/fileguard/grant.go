@@ -88,5 +88,5 @@ func (f Fence) Granted(ctx context.Context, folders []session.Folder, path strin
 
 // set is folders over h.
 func (h Hidden) set(folders []session.Folder) foldercheck.Set {
-	return foldercheck.NewSet(folders, foldercheck.Zones{Never: h.Never, Open: sandbox.FilePolicy{Deny: h.Closed}})
+	return foldercheck.NewSet(folders, foldercheck.Boundaries{Never: h.Never, Open: sandbox.FilePolicy{Deny: h.Closed}})
 }

@@ -104,7 +104,7 @@ type Runtime struct {
 	CloudTargets []permissions.Target
 	Settings     *settings.Service
 	// FolderGrants is the folders the sandbox opens to a run, checked against
-	// the zones Settings holds.
+	// the boundaries Settings holds.
 	FolderGrants *foldergrants.Service
 	Memory       memory.Service
 	Tools        tools.Box

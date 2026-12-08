@@ -28,13 +28,13 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 )
 
-// Service is the store, and the login shell's PATH and the zones the PATH
+// Service is the store, and the login shell's PATH and the boundaries the PATH
 // setting is judged by.
 type Service struct {
 	*Store
-	// zones and resolve are nil on a machine with no sandbox.
-	zones   func() foldercheck.Zones
-	resolve func(context.Context) ([]string, error)
+	// boundaries and resolve are nil on a machine with no sandbox.
+	boundaries func() foldercheck.Boundaries
+	resolve    func(context.Context) ([]string, error)
 
 	// pathMu guards fault, why the last read of the login shell failed, ""
 	// once one answers.
@@ -43,12 +43,12 @@ type Service struct {
 	// diskTimeout is DiskTimeout, or a test's shorter one.
 	diskTimeout time.Duration
 
-	// snapMu guards snap, the zones as the folder checks read them.
+	// snapMu guards snap, the boundaries as the folder checks read them.
 	snapMu sync.Mutex
 	snap   *snapshot
-	// scanMu guards scan, the read of the zones in flight, nil when none is.
+	// scanMu guards scan, the read of the boundaries in flight, nil when none is.
 	scanMu sync.Mutex
-	scan   *zonesScan
+	scan   *boundariesScan
 	// check and checkStored are foldercheck's, or a test's stand-ins.
 	check, checkStored checkFunc
 	// writing holds one write of the shell's PATH at a time.
@@ -58,17 +58,17 @@ type Service struct {
 	defaults []string
 }
 
-// DiskTimeout bounds each reading of the disk for the zones or a check, as the
+// DiskTimeout bounds each reading of the disk for the boundaries or a check, as the
 // login shell's run is bounded, so a stat on a dead network mount cannot hold
 // a launch, a refresh or a check.
 const DiskTimeout = 5 * time.Second
 
-// NewService is the store with the login shell's PATH. zones is read at each
+// NewService is the store with the login shell's PATH. boundaries is read at each
 // read of the shell; resolve runs the login shell for a refresh; fault is why
 // the launch's read failed, "" when it answered. defaults is what $PATH
 // expands to before a read of the shell ever answered.
-func NewService(store *Store, zones func() foldercheck.Zones, resolve func(context.Context) ([]string, error), defaults []string, fault string) *Service {
-	return &Service{Store: store, zones: zones, resolve: resolve, defaults: defaults, fault: fault, diskTimeout: DiskTimeout, check: foldercheck.Check, checkStored: foldercheck.CheckStored, writing: make(chan struct{}, 1)}
+func NewService(store *Store, boundaries func() foldercheck.Boundaries, resolve func(context.Context) ([]string, error), defaults []string, fault string) *Service {
+	return &Service{Store: store, boundaries: boundaries, resolve: resolve, defaults: defaults, fault: fault, diskTimeout: DiskTimeout, check: foldercheck.Check, checkStored: foldercheck.CheckStored, writing: make(chan struct{}, 1)}
 }
 
 // ErrNoSandbox is a change to the PATH on a machine with no sandbox.
@@ -80,14 +80,14 @@ const ErrNoSandbox PathRefusal = "This machine has no sandbox."
 var trackedTools = []string{"kubectl", "helm"}
 
 // SetShellPath stores dirs, a read of the login shell's PATH, after retaking
-// the zones' snapshot, and answers whether it changed the row. Every call
-// pings the PATH's watchers, since new zones can change a folder grant's
-// answer. The zones are read on a goroutine abandoned when ctx ends or
+// the boundaries' snapshot, and answers whether it changed the row. Every call
+// pings the PATH's watchers, since new boundaries can change a folder grant's
+// answer. The boundaries are read on a goroutine abandoned when ctx ends or
 // diskTimeout passes, since a stat on a dead network mount does not return;
 // one that ends first writes nothing. Writes run one at a time, so an older
 // read never lands after a newer one.
 func (s *Service) SetShellPath(ctx context.Context, dirs []string) (changed bool, err error) {
-	if s.zones == nil {
+	if s.boundaries == nil {
 		return false, ErrNoSandbox
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.diskTimeout)
@@ -98,7 +98,7 @@ func (s *Service) SetShellPath(ctx context.Context, dirs []string) (changed bool
 	case <-ctx.Done():
 		return false, ctx.Err()
 	}
-	snap, ok := s.scanZones(ctx)
+	snap, ok := s.scanBoundaries(ctx)
 	if !ok {
 		return false, ctx.Err()
 	}
@@ -113,7 +113,7 @@ func (s *Service) SetShellPath(ctx context.Context, dirs []string) (changed bool
 	if changed {
 		// A diagnostic: its stats run after the write, so one that hangs on
 		// a dead mount never holds it.
-		go logToolMoves(before, dirs, searchZonesOf(snap.zones).open, statTool)
+		go logToolMoves(before, dirs, searchBoundariesOf(snap.boundaries).open, statTool)
 	}
 	return changed, nil
 }
@@ -121,7 +121,7 @@ func (s *Service) SetShellPath(ctx context.Context, dirs []string) (changed bool
 // SetPath saves the PATH setting, once the grammar passes it. A machine with
 // no sandbox has no run to give it to.
 func (s *Service) SetPath(ctx context.Context, value string) error {
-	if s.zones == nil {
+	if s.boundaries == nil {
 		return ErrNoSandbox
 	}
 	return s.Store.SetPath(ctx, value)
@@ -168,7 +168,7 @@ type RunPath struct {
 // folders, from one read. A refused setting is an error, so no run starts on
 // it.
 func (s *Service) RunPath(ctx context.Context) (RunPath, error) {
-	if s.zones == nil {
+	if s.boundaries == nil {
 		return RunPath{}, ErrNoSandbox
 	}
 	p, err := s.expandPath(ctx)
@@ -185,12 +185,12 @@ func (s *Service) RunPath(ctx context.Context) (RunPath, error) {
 // them now, for Settings. A refused setting, or a machine with no sandbox,
 // lists no folder. Its disk reads are bounded by diskTimeout.
 func (s *Service) PathFolders(ctx context.Context) (PathSetting, []CheckedFolder, error) {
-	if s.zones == nil {
+	if s.boundaries == nil {
 		setting, _, _, err := s.readPath(ctx)
 		return setting, nil, err
 	}
 	// A disk that does not answer still leaves the setting to show and edit:
-	// with no folder when the zones run past the bound, each folder
+	// with no folder when the boundaries run past the bound, each folder
 	// unjudged when the checks do.
 	p, err := s.expandPath(ctx)
 	if err == timeoutRefusal {
@@ -199,7 +199,7 @@ func (s *Service) PathFolders(ctx context.Context) (PathSetting, []CheckedFolder
 	if err != nil || p.setting.Refusal != "" {
 		return p.setting, nil, err
 	}
-	check := NewRunCheck(p.snap.zones.Open, p.snap.zones.Never, p.snap.zones.Home)
+	check := NewRunCheck(p.snap.boundaries.Open, p.snap.boundaries.Never, p.snap.boundaries.Home)
 	check.check = s.check
 	checked, ok := readWithin(ctx, s.diskTimeout, func() []CheckedFolder { return check.Folders(p.search) })
 	if !ok {
@@ -230,12 +230,12 @@ type expandedPath struct {
 	// search is nil while the setting is refused.
 	search []PathFolder
 	// snap is the snapshot whose home ~ and $HOME expanded to; nil while the
-	// setting is refused, or when the zones run past the bound.
+	// setting is refused, or when the boundaries run past the bound.
 	snap *snapshot
 }
 
 // expandPath is unexpandedPath, with a setting Kubetail can use expanded over
-// the zones' current snapshot.
+// the boundaries' current snapshot.
 func (s *Service) expandPath(ctx context.Context) (expandedPath, error) {
 	p, err := s.unexpandedPath(ctx)
 	if err != nil || p.setting.Refusal != "" {

@@ -53,6 +53,36 @@ type EnvVarShellCandidate struct {
 	Name string `json:"name"`
 }
 
+// What no folder grant opens on this machine, and the folders a read grant of which draws the wide warning.
+type FolderBoundaries struct {
+	// The denied-always list, with ~ expanded, read-only. Null when the sandbox's folders could not be read in time, as `closed` and `wide` are.
+	Never []string `json:"never,omitempty"`
+	// The closed folders, with ~ expanded: each is refused whole, and a folder inside one can be granted. Null when unknown, as `never` is.
+	Closed []string `json:"closed,omitempty"`
+	// The folders a read grant of which draws the wide warning, resolved: the home, each folder over it, and /Volumes on macOS. Null when unknown, as `never` is.
+	Wide []string `json:"wide,omitempty"`
+}
+
+// One folder a sandboxed command may read, or read and write.
+type FolderGrant struct {
+	// The grant's id.
+	ID string `json:"id"`
+	// The folder, absolute and resolved. User text: draw it through VisibleText.
+	Path string `json:"path"`
+	// What a sandboxed command may do in the folder.
+	Access foldercheck.Access `json:"access"`
+	// Why the folder fails its check now, so no run takes it; null when it passes. User text: draw it through VisibleText.
+	Refusal *string `json:"refusal,omitempty"`
+}
+
+// The folders granted, always and to one chat.
+type FolderGrants struct {
+	// The always grants.
+	Always []*FolderGrant `json:"always"`
+	// The chat's own grants; empty when no chat was named.
+	Chat []*FolderGrant `json:"chat"`
+}
+
 // The page's place in the window, each a page cursor to pass back as `cursor`, null where there is
 // none. A page cursor is an opaque string that holds everything the next page needs, and it never
 // expires. `prev` goes on toward older lines and `next` toward newer; `follow` polls a live window's
@@ -370,32 +400,6 @@ type SandboxExecutablesReport struct {
 	Probes int `json:"probes"`
 	// Every executable the probe checks, the curated ones then the user's, as the last probe found each. Empty on a machine with no sandbox.
 	Executables []*SandboxExecutable `json:"executables"`
-}
-
-// One folder a sandboxed command may read, or read and write.
-type SandboxFolder struct {
-	// The grant's id.
-	ID string `json:"id"`
-	// The folder, absolute and resolved. User text: draw it through VisibleText.
-	Path string `json:"path"`
-	// What a sandboxed command may do in the folder.
-	Access foldercheck.Access `json:"access"`
-	// Why the folder fails its check now, so no run takes it; null when it passes. User text: draw it through VisibleText.
-	Refusal *string `json:"refusal,omitempty"`
-}
-
-// The folders granted, and what no grant opens.
-type SandboxFolders struct {
-	// The always grants.
-	Always []*SandboxFolder `json:"always"`
-	// The chat's own grants, for their refused reasons; empty when no chat was named.
-	Chat []*SandboxFolder `json:"chat"`
-	// The denied-always list for this machine, with ~ expanded, read-only. Null when the sandbox's folders could not be read in time, as `closed` and `wide` are.
-	Never []string `json:"never,omitempty"`
-	// The closed folders for this machine, with ~ expanded: each is refused whole, and a folder inside one can be granted. Null when unknown, as `never` is.
-	Closed []string `json:"closed,omitempty"`
-	// The folders a read grant of which draws the wide warning, resolved: the home, each folder over it, and /Volumes on macOS. Null when unknown, as `never` is.
-	Wide []string `json:"wide,omitempty"`
 }
 
 // The PATH of every sandboxed command, as the user wrote it, and its folders.

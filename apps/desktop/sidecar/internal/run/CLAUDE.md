@@ -53,8 +53,8 @@ widened. A new field is classed by that rule and gets its line in
 and `realpath` alone. `Check` (a new grant) and `CheckStored` (a stored one: `moved` where `Check`
 says `link` or `spelling`) run syntax, resolve, the read rules, then for `Write` the write rules.
 A refusal is a `Refusal` naming a `Rule` constant (`TestCheckFolderRefusesEachRule`). **A grant is
-its canonical path, compared with the zones as files**, never by text. **`Set` is the overlap
-rule**: `Covering` (the file tools) is the deepest folder, a read-write one first, unless the zones
+its canonical path, compared with the boundaries as files**, never by text. **`Set` is the overlap
+rule**: `Covering` (the file tools) is the deepest folder, a read-write one first, unless the boundaries
 shut the path; `Policy` (Bash) is one rule per folder, the wider access, none under a `Write`.
 `session.Folder` is `Folder`; `Access` is spelled as `folder_grants.access` stores it.
 
@@ -93,9 +93,9 @@ only as a placeholder** (`placeholders.go`): an exact name holding the value AWS
 real key fails the run → [the sandbox's own
 environment](../../../docs/security/2026-10-02-the-sandboxs-own-environment.md).
 
-**The zones are Kubetail's lists** (`lists*.go`); `NoWrite` is the home, which a read grant may name
+**The boundaries are Kubetail's lists** (`lists*.go`); `NoWrite` is the home, which a read grant may name
 and a read-write one may not. **Adding a location is a security change**: every run reads it. The
-zones open no `PATH` entry. `Sandbox.System` never reads a broad folder (`/`, the home, an app-data
+boundaries open no `PATH` entry. `Sandbox.System` never reads a broad folder (`/`, the home, an app-data
 folder) through a link or the shell's location. **`System.Reads` is its Read rules in the groups
 Settings draws**, built in the same pass, never from a second list, less what compiling drops
 (`enforced`); `Files` keeps those, since the grant checks cache it. Whoever drops Kubetail's

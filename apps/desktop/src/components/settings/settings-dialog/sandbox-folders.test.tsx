@@ -16,22 +16,40 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { SandboxFolder, SandboxFolders } from '@/lib/sandbox-folders';
+import type { FolderGrant, FolderGrantMutations } from '@/lib/folder-grants';
 import type { SandboxPath, SandboxPathFolder } from '@/lib/sandbox-path';
 import type { SandboxReads } from '@/lib/sandbox-reads';
 
+// The grants, the folder boundaries and the mutations, as the three hooks answer
+// them.
+type Folders = FolderGrantMutations & {
+  always: FolderGrant[] | undefined;
+  never: string[] | null;
+  closed: string[] | null;
+  wide: string[] | null;
+};
+
 const { folders, reads, mac } = vi.hoisted(() => ({
-  folders: { current: {} as SandboxFolders },
+  folders: { current: {} as Folders },
   reads: { current: undefined as SandboxReads | undefined },
   mac: { current: false },
 }));
-vi.mock('@/lib/sandbox-folders', () => ({ useSandboxFolders: () => folders.current }));
+vi.mock('@/lib/folder-grants', () => ({
+  useFolderGrantsStateWatch: () => folders.current.always && { always: folders.current.always, chat: [] },
+  useFolderGrantMutations: () => folders.current,
+}));
+vi.mock('@/lib/folder-boundaries', () => ({
+  useFolderBoundariesStateWatch: () => {
+    const { never, closed, wide } = folders.current;
+    return { never, closed, wide };
+  },
+}));
 vi.mock('@/lib/sandbox-reads', () => ({ useSandboxReads: () => reads.current }));
 vi.mock('@/lib/platform', () => ({ isMacOS: () => mac.current }));
 
 const { SandboxFolderGroups } = await import('./sandbox-folders');
 
-const folder = (path: string, extra: Partial<SandboxFolder> = {}): SandboxFolder => ({
+const folder = (path: string, extra: Partial<FolderGrant> = {}): FolderGrant => ({
   id: path,
   path,
   access: 'Read',
@@ -50,10 +68,9 @@ const pathFolder = (path: string, extra: Partial<SandboxPathFolder> = {}): Sandb
   ...extra,
 });
 
-function withFolders(over: Partial<SandboxFolders> = {}) {
+function withFolders(over: Partial<Folders> = {}) {
   folders.current = {
     always: [],
-    chat: [],
     never: [],
     closed: [],
     wide: ['/Users/ren', '/Users'],
@@ -269,13 +286,26 @@ describe('SandboxFolderGroups', () => {
     }
   });
 
+  // The sidecar sends the folder boundaries null when it could not read the
+  // sandbox's folders in time; the grants are a watch apart, so they stay
+  // drawn, and removable.
+  it('keeps the grants when the lists are unknown', async () => {
+    withFolders({ always: [folder('/Users/ren/k9s')], never: null, closed: null, wide: null });
+    render(<SandboxFolderGroups path={pathOf()} />);
+    const custom = within(group(/^Custom · 1$/)).getAllByRole('listitem');
+    expect(within(custom[0]).getByRole('button', { name: 'Remove' })).toBeEnabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Closed folders' }));
+    const never = await screen.findByRole('list', { name: 'Never, not even a folder inside' });
+    expect(within(never).queryAllByRole('listitem')).toHaveLength(0);
+  });
+
   // Undefined is unknown, before the first frame and while the watch
   // reconnects: a count of 0 would say the sandbox reads nothing.
   it('draws no counts before the sidecar answers', async () => {
     withFolders({
       always: undefined,
-      never: undefined,
-      closed: undefined,
+      never: null,
+      closed: null,
     });
     reads.current = undefined;
     render(<SandboxFolderGroups path={pathOf({ folders: undefined })} />);
@@ -303,7 +333,7 @@ describe('SandboxFolderGroups', () => {
     expect(screen.getByText('macOS may ask you to let Kubetail reach this folder.')).toBeInTheDocument();
     unmount();
 
-    withFolders({ always: [folder('/Users/ren/Desktop')], wide: undefined });
+    withFolders({ always: [folder('/Users/ren/Desktop')], wide: null });
     render(<SandboxFolderGroups path={pathOf()} />);
     expect(screen.queryByText(/macOS may ask/)).toBeNull();
   });

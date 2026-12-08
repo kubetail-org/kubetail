@@ -35,7 +35,7 @@ import (
 // every run reads.
 type grantFixture struct {
 	base, home, system string
-	zones              Zones
+	boundaries         Boundaries
 }
 
 func newGrantFixture(t *testing.T) *grantFixture {
@@ -46,7 +46,7 @@ func newGrantFixture(t *testing.T) *grantFixture {
 		require.NoError(t, os.MkdirAll(filepath.Join(base, d), 0o755))
 	}
 	require.NoError(t, os.WriteFile(filepath.Join(f.home, ".zshrc"), nil, 0o644))
-	f.zones = Zones{
+	f.boundaries = Boundaries{
 		Never:   []string{f.in(".ssh"), f.in("Library/Keychains")},
 		Open:    sandbox.FilePolicy{Read: []string{f.system, f.in(".local/bin")}, Deny: []string{f.in("Documents")}},
 		Home:    f.home,
@@ -94,7 +94,7 @@ func TestCheckFolderRefusesEachRule(t *testing.T) {
 		{"over a never path read-write", f.in("Library"), Write, "over-never"},
 		{"the home read-write", f.home, Write, "home"},
 	} {
-		assert.Equal(t, c.rule, ruleOf(t, Check(c.path, c.access, f.zones, nil)), c.name)
+		assert.Equal(t, c.rule, ruleOf(t, Check(c.path, c.access, f.boundaries, nil)), c.name)
 	}
 	for _, c := range []struct {
 		name, path string
@@ -106,7 +106,7 @@ func TestCheckFolderRefusesEachRule(t *testing.T) {
 		{"a folder over a never path read-only", f.in("Library"), Read},
 		{"inside a closed folder read-write", f.in("Documents/project"), Write},
 	} {
-		assert.NoError(t, Check(c.path, c.access, f.zones, nil), c.name)
+		assert.NoError(t, Check(c.path, c.access, f.boundaries, nil), c.name)
 	}
 }
 
@@ -117,17 +117,17 @@ func TestANeverPathThatIsALinkIsCaughtAtItsTarget(t *testing.T) {
 	require.NoError(t, os.RemoveAll(f.in(".ssh")))
 	require.NoError(t, os.Symlink(filepath.Join(dotfiles, "ssh"), f.in(".ssh")))
 
-	assert.Equal(t, "never", ruleOf(t, Check(filepath.Join(dotfiles, "ssh"), Read, f.zones, nil)))
-	assert.Equal(t, "over-never", ruleOf(t, Check(dotfiles, Write, f.zones, nil)))
-	assert.NoError(t, Check(dotfiles, Read, f.zones, nil))
+	assert.Equal(t, "never", ruleOf(t, Check(filepath.Join(dotfiles, "ssh"), Read, f.boundaries, nil)))
+	assert.Equal(t, "over-never", ruleOf(t, Check(dotfiles, Write, f.boundaries, nil)))
+	assert.NoError(t, Check(dotfiles, Read, f.boundaries, nil))
 }
 
 func TestAReadWriteGrantOverAClosedFolderIsRefused(t *testing.T) {
 	f := newGrantFixture(t)
 	// So neither the home's own rule nor its toolchain folder is what answers.
-	f.zones.Home = f.in("elsewhere")
-	f.zones.Open.Read = []string{f.system}
-	assert.Equal(t, "over-closed", ruleOf(t, Check(f.home, Write, f.zones, nil)))
+	f.boundaries.Home = f.in("elsewhere")
+	f.boundaries.Open.Read = []string{f.system}
+	assert.Equal(t, "over-closed", ruleOf(t, Check(f.home, Write, f.boundaries, nil)))
 }
 
 func TestALinkIsRefusedWithItsTarget(t *testing.T) {
@@ -138,40 +138,40 @@ func TestALinkIsRefusedWithItsTarget(t *testing.T) {
 		f.in("code/home"): f.home,
 		f.in("src/svc"):   f.in("code/svc"),
 	} {
-		err := Check(path, Read, f.zones, nil)
+		err := Check(path, Read, f.boundaries, nil)
 		var r Refusal
 		require.ErrorAs(t, err, &r, path)
 		assert.Equal(t, RuleLink, r.Rule)
 		assert.Equal(t, target, r.Target)
 		assert.Equal(t, path+" is a link to "+target+"; grant "+target+" instead.", r.Reason)
-		assert.NoError(t, Check(target, Read, f.zones, nil), "the resolved path itself is accepted")
+		assert.NoError(t, Check(target, Read, f.boundaries, nil), "the resolved path itself is accepted")
 	}
 }
 
 func TestAMovedGrantIsRefused(t *testing.T) {
 	f := newGrantFixture(t)
 	svc := f.in("code/svc")
-	require.NoError(t, CheckStored(svc, Read, f.zones, nil))
+	require.NoError(t, CheckStored(svc, Read, f.boundaries, nil))
 
 	require.NoError(t, os.RemoveAll(svc))
 	require.NoError(t, os.Symlink(f.home, svc))
-	err := CheckStored(svc, Read, f.zones, nil)
+	err := CheckStored(svc, Read, f.boundaries, nil)
 	assert.Equal(t, "moved", ruleOf(t, err))
 	assert.Equal(t, "This folder has moved or become a link. Grant it again.", err.Error())
-	assert.NoError(t, CheckStored(f.home, Read, f.zones, nil), "though the home itself would pass as a read grant")
+	assert.NoError(t, CheckStored(f.home, Read, f.boundaries, nil), "though the home itself would pass as a read grant")
 
 	code := f.in("code")
 	require.NoError(t, os.Rename(code, f.in("code-old")))
 	require.NoError(t, os.MkdirAll(f.in("elsewhere/svc"), 0o755))
 	require.NoError(t, os.Symlink(f.in("elsewhere"), code))
-	assert.Equal(t, "moved", ruleOf(t, CheckStored(svc, Read, f.zones, nil)), "a parent replaced by a link")
+	assert.Equal(t, "moved", ruleOf(t, CheckStored(svc, Read, f.boundaries, nil)), "a parent replaced by a link")
 }
 
 func TestAFixedMountCannotBeGranted(t *testing.T) {
 	f := newGrantFixture(t)
 	for _, p := range []string{"/proc", "/proc/1/root", "/dev", "/dev/pts"} {
 		for _, access := range []Access{Read, Write} {
-			err := Check(p, access, f.zones, nil)
+			err := Check(p, access, f.boundaries, nil)
 			require.Error(t, err, p)
 			if sandbox.FixedMount(p) {
 				assert.Equal(t, "fixed", ruleOf(t, err), p)
@@ -191,11 +191,11 @@ func TestAPathEntryThroughALinkAndDotDotIsTheFolderSearched(t *testing.T) {
 	require.NoError(t, os.Symlink(f.in("opt/tool/v2"), f.in("work/current")))
 	entries := []string{f.in("work/current") + "/../bin"}
 
-	assert.Equal(t, "tool", ruleOf(t, Check(f.in("opt/tool/bin"), Write, f.zones, entries)))
-	assert.NoError(t, Check(f.in("work/bin"), Write, f.zones, entries))
+	assert.Equal(t, "tool", ruleOf(t, Check(f.in("opt/tool/bin"), Write, f.boundaries, entries)))
+	assert.NoError(t, Check(f.in("work/bin"), Write, f.boundaries, entries))
 }
 
-// A zone or PATH folder that cannot be followed holds nothing, so it shuts no
+// A boundary or PATH folder that cannot be followed holds nothing, so it shuts no
 // other folder.
 func TestAPathThatCannotBeFollowedShutsNoOtherFolder(t *testing.T) {
 	f := newGrantFixture(t)
@@ -203,7 +203,7 @@ func TestAPathThatCannotBeFollowedShutsNoOtherFolder(t *testing.T) {
 	loop := f.in("loop")
 	require.NoError(t, os.Symlink(loop, loop))
 	bin := filepath.Join(loop, "bin")
-	z := f.zones
+	z := f.boundaries
 	z.Never = append(slices.Clone(z.Never), bin)
 	z.NoWrite = append(slices.Clone(z.NoWrite), bin)
 
@@ -231,8 +231,8 @@ func TestAWriteGrantOnCodeThatRunsIsRefused(t *testing.T) {
 		"over a NoWrite folder":        {f.in(".config"), "code"},
 		"a startup file's target repo": {f.in("dotfiles"), "code"},
 	} {
-		assert.Equal(t, c.rule, ruleOf(t, Check(c.path, Write, f.zones, pathNoWrite)), name)
-		assert.NoError(t, Check(c.path, Read, f.zones, pathNoWrite), "%s, read-only", name)
+		assert.Equal(t, c.rule, ruleOf(t, Check(c.path, Write, f.boundaries, pathNoWrite)), name)
+		assert.NoError(t, Check(c.path, Read, f.boundaries, pathNoWrite), "%s, read-only", name)
 	}
 }
 
@@ -245,8 +245,8 @@ func TestAFolderUnderOneThatCannotBeListedIsGranted(t *testing.T) {
 	require.NoError(t, os.Chmod(f.in("locked"), 0o311))
 	t.Cleanup(func() { os.Chmod(f.in("locked"), 0o755) })
 
-	assert.NoError(t, Check(svc, Read, f.zones, nil))
-	assert.NoError(t, CheckStored(svc, Write, f.zones, nil))
+	assert.NoError(t, Check(svc, Read, f.boundaries, nil))
+	assert.NoError(t, CheckStored(svc, Write, f.boundaries, nil))
 }
 
 // A command that can write the folder holding a link Kubetail followed could
@@ -257,13 +257,13 @@ func TestAWriteGrantOnOrAboveALinkParentIsRefused(t *testing.T) {
 	require.NoError(t, os.MkdirAll(parent, 0o755))
 	link := filepath.Join(parent, "kubetail")
 	require.NoError(t, os.Symlink(f.in("code/svc"), link))
-	f.zones.Links = []realpath.Link{{Name: link, Parent: parent}}
+	f.boundaries.Links = []realpath.Link{{Name: link, Parent: parent}}
 
-	err := Check(parent, Write, f.zones, nil)
+	err := Check(parent, Write, f.boundaries, nil)
 	assert.Equal(t, "link-parent", ruleOf(t, err))
 	assert.Equal(t, "Kubetail follows the link "+link+", and a command that can write "+parent+" could repoint it. Grant it read-only.", err.Error())
-	assert.Equal(t, "link-parent", ruleOf(t, Check(f.in("big"), Write, f.zones, nil)), "a folder above one")
-	assert.Equal(t, "link-parent", ruleOf(t, CheckStored(parent, Write, f.zones, nil)), "a stored grant")
-	assert.NoError(t, Check(parent, Read, f.zones, nil), "read-only")
-	assert.NoError(t, Check(f.in("code"), Write, f.zones, nil), "a folder beside it")
+	assert.Equal(t, "link-parent", ruleOf(t, Check(f.in("big"), Write, f.boundaries, nil)), "a folder above one")
+	assert.Equal(t, "link-parent", ruleOf(t, CheckStored(parent, Write, f.boundaries, nil)), "a stored grant")
+	assert.NoError(t, Check(parent, Read, f.boundaries, nil), "read-only")
+	assert.NoError(t, Check(f.in("code"), Write, f.boundaries, nil), "a folder beside it")
 }

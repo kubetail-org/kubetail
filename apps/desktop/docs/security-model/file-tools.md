@@ -164,7 +164,7 @@
 - **Where:** `sidecar/internal/tools/read`, `sidecar/internal/tools/internal/fileguard`, `sidecar/internal/agent/chat/chatdir.go`, `sidecar/internal/agent/chat/sweep.go`
 - **Records:** [read any approved file](../security/2026-09-23-read-any-approved-file.md), [saved output and Read](../security/2026-09-23-saved-output-and-read.md), [the workspace](../security/2026-09-27-the-workspace.md), [path grants](../security/2026-10-04-path-grants.md)
 - `TestAHiddenPathUnderAGrantedHomeStillAsks` — a closed path under the grant asks as before and is read as any approved path.
-- `TestARetargetedNeverPathStaysHidden`, `TestACheckResolvesTheZonesNow` — the path is judged at the target it has now.
+- `TestARetargetedNeverPathStaysHidden`, `TestACheckResolvesTheBoundariesNow` — the path is judged at the target it has now.
 
 ### FILE-16
 

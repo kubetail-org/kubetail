@@ -25,10 +25,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// checked is the folders as a run checks them, by z's zones, less the file
+// checked is the folders as a run checks them, by z's boundaries, less the file
 // info each carries.
-func checked(z *zoneFixture, folders ...PathFolder) []CheckedFolder {
-	out := NewRunCheck(z.zones.Open, z.zones.Never, z.zones.Home).Folders(folders)
+func checked(z *boundaryFixture, folders ...PathFolder) []CheckedFolder {
+	out := NewRunCheck(z.boundaries.Open, z.boundaries.Never, z.boundaries.Home).Folders(folders)
 	for i := range out {
 		out[i].info = nil
 	}
@@ -43,7 +43,7 @@ func typedFolder(path string) PathFolder { return PathFolder{Path: path, Origin:
 // user includes one that is not.
 func TestAShellFolderIsSearchedOnlyWhenOpen(t *testing.T) {
 	fakeGroups(t, "staff")
-	z := newZones(t)
+	z := newBoundaries(t)
 	open, closed, shared := z.dir(t, "open/bin"), z.dir(t, "home/bin"), dirWithMode(t, z.open, "shared", 0o775)
 
 	got := checked(z, shellFolder(open), shellFolder(closed), shellFolder(shared))
@@ -62,7 +62,7 @@ func TestAShellFolderIsSearchedOnlyWhenOpen(t *testing.T) {
 // with a Read rule, and searched though its group can add programs to it.
 func TestATypedFolderIsARead(t *testing.T) {
 	fakeGroups(t, "staff")
-	z := newZones(t)
+	z := newBoundaries(t)
 	closed, shared := z.dir(t, "home/bin"), dirWithMode(t, z.home, "shared", 0o775)
 
 	got := checked(z, typedFolder(closed), typedFolder(shared))
@@ -74,7 +74,7 @@ func TestATypedFolderIsARead(t *testing.T) {
 // left out naming where it leads: the user typed the link, not its target.
 // A shell folder that leads into an open folder is searched there.
 func TestATypedLinkIsLeftOut(t *testing.T) {
-	z := newZones(t)
+	z := newBoundaries(t)
 	target := z.dir(t, "home/v2")
 	link := filepath.Join(z.home, "v1")
 	require.NoError(t, os.Symlink(target, link))
@@ -92,7 +92,7 @@ func TestATypedLinkIsLeftOut(t *testing.T) {
 // What no run may search is left out whatever its origin, a project's
 // folder among them.
 func TestAFilteredFolderIsLeftOut(t *testing.T) {
-	z := newZones(t)
+	z := newBoundaries(t)
 	project := z.dir(t, "open/app/node_modules/.bin")
 	world := dirWithMode(t, z.home, "world", 0o777)
 	for _, f := range checked(z, shellFolder(project), typedFolder(project), typedFolder(world), shellFolder("bin"), typedFolder(z.never)) {
@@ -106,7 +106,7 @@ func TestAFilteredFolderIsLeftOut(t *testing.T) {
 // user also typed is searched at its typed place, and a folder already
 // searched is not searched again.
 func TestAFolderListedTwiceIsJudgedAtEachPlace(t *testing.T) {
-	z := newZones(t)
+	z := newBoundaries(t)
 	tools, open := z.dir(t, "home/tools"), z.dir(t, "open/bin")
 
 	got := checked(z, shellFolder(tools), shellFolder(open), typedFolder(tools), typedFolder(open))
@@ -123,7 +123,7 @@ func TestAFolderListedTwiceIsJudgedAtEachPlace(t *testing.T) {
 // its group can write it, and whose folder could be typed.
 func TestAddableFolders(t *testing.T) {
 	fakeGroups(t, "staff")
-	z := newZones(t)
+	z := newBoundaries(t)
 	closed, shared := z.dir(t, "home/bin"), dirWithMode(t, z.home, "shared", 0o775)
 	world := dirWithMode(t, z.home, "world", 0o777)
 	dollar := z.dir(t, "home/a$b")

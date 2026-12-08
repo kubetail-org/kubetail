@@ -298,13 +298,13 @@ func newSettingsServiceWith(store *settings.Store, sb sandboxer, shell *bash.Too
 		return settings.NewService(store, nil, nil, nil, "")
 	}
 	home, _ := os.UserHomeDir()
-	zones := func() foldercheck.Zones {
+	boundaries := func() foldercheck.Boundaries {
 		sys := sb.System(home, shell.Shell())
-		z := foldercheck.NewZones(sb.Never(home), kubetail.DeniedDirs, sys.Files, home, kubetail.Links)
+		z := foldercheck.NewBoundaries(sb.Never(home), kubetail.DeniedDirs, sys.Files, home, kubetail.Links)
 		z.Reads = sys.Reads.Outside(kubetail.DeniedDirs...)
 		return z
 	}
-	return settings.NewService(store, zones, pathResolver(sb, kubetail.DeniedDirs, tmpDir), filepath.SplitList(bash.DefaultPath), fault)
+	return settings.NewService(store, boundaries, pathResolver(sb, kubetail.DeniedDirs, tmpDir), filepath.SplitList(bash.DefaultPath), fault)
 }
 
 // setShellPath stores the PATH the launch read from the login shell, and

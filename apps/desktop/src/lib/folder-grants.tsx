@@ -13,9 +13,9 @@
 // limitations under the License.
 
 // The folders sandboxed commands may read, and read and write: the always
-// grants, a chat's own, and what no grant opens. What every command reads is
-// sandbox-reads'.
-// The one reader of the sandboxFoldersStateWatch state watch and the
+// grants and a chat's own. What no grant opens is folder-boundaries'; what every
+// command reads is sandbox-reads'.
+// The one reader of the folderGrantsStateWatch state watch and of the
 // folderGrant, folderRevoke, chatFolderGrant and chatFolderRevoke mutations.
 // The watch sends the whole list again on each change from any window, so
 // nothing is asked again.
@@ -24,13 +24,13 @@ import { useMutation } from 'urql';
 import type { CombinedError } from 'urql';
 
 import { graphql } from '@/gql';
-import type { FolderAccess, SandboxFoldersStateWatchSubscription } from '@/gql/graphql';
+import type { FolderAccess, FolderGrantsStateWatchSubscription } from '@/gql/graphql';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 
-const SandboxFoldersStateWatchDocument = graphql(`
-  subscription SandboxFoldersStateWatch($chatID: ChatID) {
-    sandboxFoldersStateWatch(chatID: $chatID) {
+const FolderGrantsStateWatchDocument = graphql(`
+  subscription FolderGrantsStateWatch($chatID: ChatID) {
+    folderGrantsStateWatch(chatID: $chatID) {
       always {
         id
         path
@@ -43,9 +43,6 @@ const SandboxFoldersStateWatchDocument = graphql(`
         access
         refusal
       }
-      never
-      closed
-      wide
     }
   }
 `);
@@ -79,11 +76,22 @@ const ChatFolderRevokeMutation = graphql(`
   }
 `);
 
-type Folders = SandboxFoldersStateWatchSubscription['sandboxFoldersStateWatch'];
-export type SandboxFolder = Folders['always'][number];
+export type FolderGrants = FolderGrantsStateWatchSubscription['folderGrantsStateWatch'];
+export type FolderGrant = FolderGrants['always'][number];
 
 // A state watch: the last frame is the whole state.
-const lastFolders = stateWatchReducer((data: SandboxFoldersStateWatchSubscription) => data.sandboxFoldersStateWatch);
+const lastGrants = stateWatchReducer((data: FolderGrantsStateWatchSubscription) => data.folderGrantsStateWatch);
+
+/** The always grants and, with `chatID`, the chat's; undefined until the sidecar has answered. */
+export function useFolderGrantsStateWatch(chatID?: string): FolderGrants | undefined {
+  // Unshared: a list mounting beside one already open would otherwise wait
+  // for the next change.
+  return useFoldedSubscription(
+    { query: FolderGrantsStateWatchDocument, variables: { chatID: chatID ?? null } },
+    lastGrants,
+    { unshared: true },
+  ).data;
+}
 
 /** A refused grant: the sidecar's reason, and the folder to grant instead when it names one (a link's target, or the disk's spelling). */
 export type GrantRefusal = { message: string; target: string | null };
@@ -94,16 +102,7 @@ function refusalOf(error: CombinedError): GrantRefusal {
   return { message: first?.message ?? error.message, target: typeof target === 'string' ? target : null };
 }
 
-export type SandboxFolders = {
-  /** Undefined until the sidecar has answered. */
-  always: SandboxFolder[] | undefined;
-  chat: SandboxFolder[] | undefined;
-  /** Undefined too when the sidecar could not read the sandbox's folders in time, as `closed` and `wide` are. */
-  never: string[] | undefined;
-  /** The folders a grant refuses whole, though a folder inside one can be granted. */
-  closed: string[] | undefined;
-  /** The folders a read grant of which reads more than a project, resolved. */
-  wide: string[] | undefined;
+export type FolderGrantMutations = {
   granting: boolean;
   /** The ids whose Remove is in flight. */
   revoking: ReadonlySet<string>;
@@ -121,15 +120,9 @@ export type SandboxFolders = {
 // would reach every chat.
 const NO_CHAT = 'This grant needs a chat.';
 
-export function useSandboxFolders(chatID?: string): SandboxFolders {
+/** Grants and revokes folders, always or for `chatID`. Opens no watch: the grants arrive on `useFolderGrantsStateWatch`. */
+export function useFolderGrantMutations(chatID?: string): FolderGrantMutations {
   const chat = chatID ?? null;
-  // Unshared: a form mounting beside a list already open (the transcript's
-  // offer under the composer's grants) would otherwise wait for the next change.
-  const { data: folders } = useFoldedSubscription(
-    { query: SandboxFoldersStateWatchDocument, variables: { chatID: chat } },
-    lastFolders,
-    { unshared: true },
-  );
   const [, grantMutation] = useMutation(FolderGrantMutation);
   const [, revokeMutation] = useMutation(FolderRevokeMutation);
   const [, chatGrantMutation] = useMutation(ChatFolderGrantMutation);
@@ -178,22 +171,11 @@ export function useSandboxFolders(chatID?: string): SandboxFolders {
         next.delete(id);
         return next;
       });
+      // A success leaves the error alone: it may be an overlapping removal's.
       if (error) setRevokeError(refusalOf(error).message);
     },
     [revokeMutation, chatRevokeMutation, chat],
   );
 
-  return {
-    always: folders?.always,
-    chat: folders?.chat,
-    never: folders?.never ?? undefined,
-    closed: folders?.closed ?? undefined,
-    wide: folders?.wide ?? undefined,
-    granting,
-    revoking,
-    grantError,
-    revokeError,
-    grant,
-    revoke,
-  };
+  return { granting, revoking, grantError, revokeError, grant, revoke };
 }
