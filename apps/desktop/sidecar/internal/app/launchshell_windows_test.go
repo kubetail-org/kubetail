@@ -17,10 +17,10 @@ package app
 import "testing"
 
 // Windows has no sandbox, so no login shell is run for its PATH.
-func TestLaunchShellRunsNothingOnWindows(t *testing.T) {
+func TestLaunchLoginShellRunsNothingOnWindows(t *testing.T) {
 	t.Parallel()
 
-	if got := launchShell(t.Context(), nil, nil, ""); got.path != nil || got.fault != "" || got.keys != nil {
-		t.Errorf("launchShell = %+v; want nothing", got)
+	if got := launchLoginShell(t.Context(), nil, nil, ""); got.path != nil || got.fault != "" || got.keys != nil {
+		t.Errorf("launchLoginShell = %+v; want nothing", got)
 	}
 }

@@ -92,7 +92,7 @@ func TestTheLaunchResolutionRunsInTheSandbox(t *testing.T) {
 	kubetailDirs := []string{t.TempDir(), t.TempDir(), t.TempDir()}
 	tmpDir := filepath.Join(kubetailDirs[1], "tmp")
 
-	got := launchShellWith(t.Context(), sb, kubetailDirs, tmpDir, resolveWithoutLookup)
+	got := launchShell(t.Context(), sb, kubetailDirs, tmpDir, resolveWithoutLookup)
 
 	require.Equal(t, launch{fault: "sandbox refused"}, got)
 	require.Len(t, sb.runs, 1)
@@ -110,23 +110,26 @@ func TestTheLaunchNeedsAStart(t *testing.T) {
 	t.Setenv("HOME", "")
 	sb := &refusingSandbox{}
 
-	got := launchShell(t.Context(), sb, nil, t.TempDir())
+	got := launchLoginShell(t.Context(), sb, nil, t.TempDir())
 
 	require.Equal(t, launch{fault: "no home folder"}, got)
 	require.Empty(t, sb.runs)
 }
 
-// stubLaunch makes the login shell's run answer res and f, and counts the
+// stubResolve answers res and f for the login shell's run, and counts the
 // runs it was asked for. A res with an Env is set process-wide on macOS, so a
 // test that stubs one sets each of its names with t.Setenv first.
-func stubLaunch(t *testing.T, res loginshell.Result, f *loginshell.Fault) *int {
-	t.Helper()
+func stubResolve(res loginshell.Result, f *loginshell.Fault) (resolveFunc, *int) {
 	runs := new(int)
-	resolve := resolveShell
-	t.Cleanup(func() { resolveShell = resolve })
-	resolveShell = func(context.Context, loginshell.Start, []string) (loginshell.Result, *loginshell.Fault) {
+	return func(context.Context, loginshell.Start, []string) (loginshell.Result, *loginshell.Fault) {
 		*runs++
 		return res, f
+	}, runs
+}
+
+// launchThrough is Config.launchShell running launchShell through resolve.
+func launchThrough(resolve resolveFunc) func(context.Context, sandboxer, []string, string) launch {
+	return func(ctx context.Context, sb sandboxer, kubetailDirs []string, tmpDir string) launch {
+		return launchShell(ctx, sb, kubetailDirs, tmpDir, resolve)
 	}
-	return runs
 }

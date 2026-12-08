@@ -39,9 +39,9 @@ func TestSetShellEnvSetsWhatItIsHanded(t *testing.T) {
 // says it runs unconfined. Serial: it swaps the default logger.
 func TestDarwinRunsTheShellUnconfinedWithNoSandbox(t *testing.T) {
 	logs := testutil.CaptureLogs(t)
-	runs := stubLaunch(t, loginshell.Result{Path: []string{"/usr/bin"}}, nil)
+	resolve, runs := stubResolve(loginshell.Result{Path: []string{"/usr/bin"}}, nil)
 
-	got := launchShell(t.Context(), nil, []string{t.TempDir()}, t.TempDir())
+	got := launchShell(t.Context(), nil, []string{t.TempDir()}, t.TempDir(), resolve)
 
 	require.Equal(t, 1, *runs)
 	require.Equal(t, []string{"/usr/bin"}, got.path)
