@@ -29,98 +29,98 @@ func TestAPodsStatusIsReadAsKubectlPrintsIt(t *testing.T) {
 	t.Parallel()
 
 	assertStatuses(t, "v1", "Pod", []statusCase{
-		{"running and ready", `{"status":{"phase":"Running","conditions":[{"type":"Ready","status":"True"}]}}`, "Running", verdictOK, ""},
-		{"running but not ready", `{"status":{"phase":"Running","conditions":[{"type":"Ready","status":"False"}]}}`, "NotReady", verdictPending, ""},
-		{"failed whatever its reason", `{"status":{"phase":"Failed","reason":"DeadlineExceeded"}}`, "DeadlineExceeded", verdictFailing, ""},
-		{"evicted", `{"status":{"phase":"Failed","reason":"Evicted"}}`, "Evicted", verdictFailing, ""},
-		{"succeeded", `{"status":{"phase":"Succeeded"}}`, "Succeeded", verdictOK, ""},
-		{"pending", `{"status":{"phase":"Pending"}}`, "Pending", verdictPending, ""},
+		{"running and ready", `{"status":{"phase":"Running","conditions":[{"type":"Ready","status":"True"}]}}`, "Running", VerdictOK, ""},
+		{"running but not ready", `{"status":{"phase":"Running","conditions":[{"type":"Ready","status":"False"}]}}`, "NotReady", VerdictPending, ""},
+		{"failed whatever its reason", `{"status":{"phase":"Failed","reason":"DeadlineExceeded"}}`, "DeadlineExceeded", VerdictFailing, ""},
+		{"evicted", `{"status":{"phase":"Failed","reason":"Evicted"}}`, "Evicted", VerdictFailing, ""},
+		{"succeeded", `{"status":{"phase":"Succeeded"}}`, "Succeeded", VerdictOK, ""},
+		{"pending", `{"status":{"phase":"Pending"}}`, "Pending", VerdictPending, ""},
 		{"crash looping", `{"status":{"phase":"Running","containerStatuses":[
-			{"name":"web","state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}`, "CrashLoopBackOff", verdictFailing, ""},
+			{"name":"web","state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}`, "CrashLoopBackOff", VerdictFailing, ""},
 		{"pulling an image that is not there", `{"status":{"phase":"Pending","containerStatuses":[
-			{"name":"web","state":{"waiting":{"reason":"ImagePullBackOff"}}}]}}`, "ImagePullBackOff", verdictFailing, ""},
+			{"name":"web","state":{"waiting":{"reason":"ImagePullBackOff"}}}]}}`, "ImagePullBackOff", VerdictFailing, ""},
 		{"creating a container", `{"status":{"phase":"Pending","containerStatuses":[
-			{"name":"web","state":{"waiting":{"reason":"ContainerCreating"}}}]}}`, "ContainerCreating", verdictPending, ""},
+			{"name":"web","state":{"waiting":{"reason":"ContainerCreating"}}}]}}`, "ContainerCreating", VerdictPending, ""},
 		{"a container exited with a code", `{"status":{"phase":"Running","containerStatuses":[
-			{"name":"web","state":{"terminated":{"exitCode":2}}}]}}`, "ExitCode:2", verdictFailing, ""},
+			{"name":"web","state":{"terminated":{"exitCode":2}}}]}}`, "ExitCode:2", VerdictFailing, ""},
 		{"a container killed by a signal", `{"status":{"phase":"Running","containerStatuses":[
-			{"name":"web","state":{"terminated":{"exitCode":137,"signal":9}}}]}}`, "Signal:9", verdictFailing, ""},
+			{"name":"web","state":{"terminated":{"exitCode":137,"signal":9}}}]}}`, "Signal:9", VerdictFailing, ""},
 		{"the worst container wins", `{"status":{"phase":"Running","containerStatuses":[
 			{"name":"a","state":{"waiting":{"reason":"ContainerCreating"}}},
-			{"name":"b","state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}`, "CrashLoopBackOff", verdictFailing, ""},
+			{"name":"b","state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}`, "CrashLoopBackOff", VerdictFailing, ""},
 		{"initializing", `{"spec":{"initContainers":[{"name":"a"},{"name":"b"}]},"status":{"phase":"Pending",
 			"initContainerStatuses":[{"name":"a","state":{"terminated":{"exitCode":0}}},
-			{"name":"b","state":{"running":{}}}]}}`, "Init:1/2", verdictPending, ""},
+			{"name":"b","state":{"running":{}}}]}}`, "Init:1/2", VerdictPending, ""},
 		{"an init container failing", `{"spec":{"initContainers":[{"name":"a"}]},"status":{"phase":"Pending",
-			"initContainerStatuses":[{"name":"a","state":{"terminated":{"exitCode":1,"reason":"Error"}}}]}}`, "Init:Error", verdictFailing, ""},
+			"initContainerStatuses":[{"name":"a","state":{"terminated":{"exitCode":1,"reason":"Error"}}}]}}`, "Init:Error", VerdictFailing, ""},
 		{"an init container killed by a signal", `{"spec":{"initContainers":[{"name":"a"}]},"status":{"phase":"Pending",
-			"initContainerStatuses":[{"name":"a","state":{"terminated":{"exitCode":137,"signal":9}}}]}}`, "Init:Signal:9", verdictFailing, ""},
+			"initContainerStatuses":[{"name":"a","state":{"terminated":{"exitCode":137,"signal":9}}}]}}`, "Init:Signal:9", VerdictFailing, ""},
 		{"an init container failed with a reason of success", `{"spec":{"initContainers":[{"name":"a"}]},"status":{"phase":"Pending",
-			"initContainerStatuses":[{"name":"a","state":{"terminated":{"exitCode":1,"reason":"Succeeded"}}}]}}`, "Init:Succeeded", verdictFailing, ""},
+			"initContainerStatuses":[{"name":"a","state":{"terminated":{"exitCode":1,"reason":"Succeeded"}}}]}}`, "Init:Succeeded", VerdictFailing, ""},
 		{"an init container waiting", `{"spec":{"initContainers":[{"name":"a"}]},"status":{"phase":"Pending",
-			"initContainerStatuses":[{"name":"a","state":{"waiting":{"reason":"ErrImagePull"}}}]}}`, "Init:ErrImagePull", verdictFailing, ""},
+			"initContainerStatuses":[{"name":"a","state":{"waiting":{"reason":"ErrImagePull"}}}]}}`, "Init:ErrImagePull", VerdictFailing, ""},
 		{"a started native sidecar does not hold the pod", `{"spec":{"initContainers":[{"name":"proxy","restartPolicy":"Always"}]},
 			"status":{"phase":"Running","conditions":[{"type":"Ready","status":"True"},{"type":"Initialized","status":"True"}],
 			"initContainerStatuses":[{"name":"proxy","started":true,"state":{"running":{}}}],
-			"containerStatuses":[{"name":"web","ready":true,"state":{"running":{}}}]}}`, "Running", verdictOK, ""},
+			"containerStatuses":[{"name":"web","ready":true,"state":{"running":{}}}]}}`, "Running", VerdictOK, ""},
 		{"a stale Completed under a recovered container", `{"status":{"phase":"Running",
 			"conditions":[{"type":"Ready","status":"True"}],"containerStatuses":[
 			{"name":"a","ready":true,"state":{"running":{}}},
-			{"name":"b","state":{"terminated":{"exitCode":0,"reason":"Completed"}}}]}}`, "Running", verdictOK, ""},
+			{"name":"b","state":{"terminated":{"exitCode":0,"reason":"Completed"}}}]}}`, "Running", VerdictOK, ""},
 		{"a stale Completed that is not ready", `{"status":{"phase":"Running","containerStatuses":[
 			{"name":"a","ready":true,"state":{"running":{}}},
-			{"name":"b","state":{"terminated":{"exitCode":0,"reason":"Completed"}}}]}}`, "NotReady", verdictPending, ""},
-		{"terminating", `{"metadata":{"deletionTimestamp":"` + deleting + `"},"status":{"phase":"Running"}}`, "Terminating", verdictPending, deleting},
-		{"a finished pod being deleted keeps its phase", `{"metadata":{"deletionTimestamp":"` + deleting + `"},"status":{"phase":"Succeeded"}}`, "Succeeded", verdictOK, ""},
+			{"name":"b","state":{"terminated":{"exitCode":0,"reason":"Completed"}}}]}}`, "NotReady", VerdictPending, ""},
+		{"terminating", `{"metadata":{"deletionTimestamp":"` + deleting + `"},"status":{"phase":"Running"}}`, "Terminating", VerdictPending, deleting},
+		{"a finished pod being deleted keeps its phase", `{"metadata":{"deletionTimestamp":"` + deleting + `"},"status":{"phase":"Succeeded"}}`, "Succeeded", VerdictOK, ""},
 		// Its node is gone: the pod is not on its way anywhere.
-		{"on a lost node", `{"metadata":{"deletionTimestamp":"` + deleting + `"},"status":{"phase":"Running","reason":"NodeLost"}}`, "Unknown", verdictFailing, deleting},
-		{"on a lost node not yet being deleted", `{"status":{"phase":"Running","reason":"NodeLost"}}`, "NodeLost", verdictFailing, ""},
-		{"in phase Unknown", `{"status":{"phase":"Unknown"}}`, "Unknown", verdictFailing, ""},
+		{"on a lost node", `{"metadata":{"deletionTimestamp":"` + deleting + `"},"status":{"phase":"Running","reason":"NodeLost"}}`, "Unknown", VerdictFailing, deleting},
+		{"on a lost node not yet being deleted", `{"status":{"phase":"Running","reason":"NodeLost"}}`, "NodeLost", VerdictFailing, ""},
+		{"in phase Unknown", `{"status":{"phase":"Unknown"}}`, "Unknown", VerdictFailing, ""},
 		{"a container that cannot run", `{"status":{"phase":"Running","containerStatuses":[
-			{"name":"web","state":{"terminated":{"reason":"ContainerCannotRun","exitCode":128}}}]}}`, "ContainerCannotRun", verdictFailing, ""},
+			{"name":"web","state":{"terminated":{"reason":"ContainerCannotRun","exitCode":128}}}]}}`, "ContainerCannotRun", VerdictFailing, ""},
 		{"a container that failed to start", `{"status":{"phase":"Running","containerStatuses":[
-			{"name":"web","state":{"terminated":{"reason":"StartError","exitCode":128}}}]}}`, "StartError", verdictFailing, ""},
+			{"name":"web","state":{"terminated":{"reason":"StartError","exitCode":128}}}]}}`, "StartError", VerdictFailing, ""},
 		{"an image that may not be pulled", `{"status":{"phase":"Pending","containerStatuses":[
-			{"name":"web","state":{"waiting":{"reason":"ErrImageNeverPull"}}}]}}`, "ErrImageNeverPull", verdictFailing, ""},
+			{"name":"web","state":{"waiting":{"reason":"ErrImageNeverPull"}}}]}}`, "ErrImageNeverPull", VerdictFailing, ""},
 		{"a failed hook", `{"status":{"phase":"Running","containerStatuses":[
-			{"name":"web","state":{"waiting":{"reason":"PostStartHookError"}}}]}}`, "PostStartHookError", verdictFailing, ""},
+			{"name":"web","state":{"waiting":{"reason":"PostStartHookError"}}}]}}`, "PostStartHookError", VerdictFailing, ""},
 		{"a container waiting for its main containers' init", `{"spec":{"initContainers":[{"name":"a"}]},"status":{"phase":"Pending",
 			"conditions":[{"type":"Initialized","status":"True"}],"initContainerStatuses":[{"name":"a","state":{"terminated":{"exitCode":0}}}],
-			"containerStatuses":[{"name":"web","state":{"waiting":{"reason":"PodInitializing"}}}]}}`, "PodInitializing", verdictPending, ""},
+			"containerStatuses":[{"name":"web","state":{"waiting":{"reason":"PodInitializing"}}}]}}`, "PodInitializing", VerdictPending, ""},
 		{"an init container failing to start", `{"spec":{"initContainers":[{"name":"a"}]},"status":{"phase":"Pending",
-			"initContainerStatuses":[{"name":"a","state":{"terminated":{"exitCode":128,"reason":"StartError"}}}]}}`, "Init:StartError", verdictFailing, ""},
+			"initContainerStatuses":[{"name":"a","state":{"terminated":{"exitCode":128,"reason":"StartError"}}}]}}`, "Init:StartError", VerdictFailing, ""},
 		{"an init container being created", `{"spec":{"initContainers":[{"name":"a"}]},"status":{"phase":"Pending",
-			"initContainerStatuses":[{"name":"a","state":{"waiting":{"reason":"ContainerCreating"}}}]}}`, "Init:ContainerCreating", verdictPending, ""},
+			"initContainerStatuses":[{"name":"a","state":{"waiting":{"reason":"ContainerCreating"}}}]}}`, "Init:ContainerCreating", VerdictPending, ""},
 		{"held by a scheduling gate", `{"status":{"phase":"Pending","conditions":[{"type":"PodScheduled","status":"False",
-			"reason":"SchedulingGated","lastTransitionTime":"` + transitioned + `"}]}}`, "SchedulingGated", verdictPending, transitioned},
+			"reason":"SchedulingGated","lastTransitionTime":"` + transitioned + `"}]}}`, "SchedulingGated", VerdictPending, transitioned},
 		{"unschedulable", `{"status":{"phase":"Pending","conditions":[{"type":"PodScheduled","status":"False",
-			"reason":"Unschedulable"}]}}`, "Pending", verdictPending, ""},
+			"reason":"Unschedulable"}]}}`, "Pending", VerdictPending, ""},
 		// As in kubectl, a container's state overrides a gate.
 		{"a container's state over a scheduling gate", `{"status":{"phase":"Pending","conditions":[{"type":"PodScheduled",
 			"status":"False","reason":"SchedulingGated"}],"containerStatuses":[
-			{"name":"web","state":{"waiting":{"reason":"ContainerCreating"}}}]}}`, "ContainerCreating", verdictPending, ""},
+			{"name":"web","state":{"waiting":{"reason":"ContainerCreating"}}}]}}`, "ContainerCreating", VerdictPending, ""},
 		{"init statuses out of the spec's order", `{"spec":{"initContainers":[{"name":"migrate"},{"name":"seed"}]},
 			"status":{"phase":"Pending","initContainerStatuses":[
 			{"name":"seed","state":{"waiting":{"reason":"PodInitializing"}}},
-			{"name":"migrate","state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}`, "Init:CrashLoopBackOff", verdictFailing, ""},
+			{"name":"migrate","state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}`, "Init:CrashLoopBackOff", VerdictFailing, ""},
 		{"an init container's place by its spec when one has no status", `{"spec":{"initContainers":[{"name":"a"},{"name":"b"}]},
-			"status":{"phase":"Pending","initContainerStatuses":[{"name":"b","state":{"running":{}}}]}}`, "Init:1/2", verdictPending, ""},
+			"status":{"phase":"Pending","initContainerStatuses":[{"name":"b","state":{"running":{}}}]}}`, "Init:1/2", VerdictPending, ""},
 		// As its containers row is written, the last entry under a name is the container's.
 		{"two statuses under one name", `{"spec":{"containers":[{"name":"api"}]},"status":{"phase":"Running",
 			"conditions":[{"type":"Ready","status":"True"}],"containerStatuses":[
 			{"name":"api","state":{"waiting":{"reason":"CrashLoopBackOff"}}},
-			{"name":"api","ready":true,"state":{"running":{}}}]}}`, "Running", verdictOK, ""},
+			{"name":"api","ready":true,"state":{"running":{}}}]}}`, "Running", VerdictOK, ""},
 		{"a status the spec does not list", `{"spec":{"containers":[{"name":"api"}]},"status":{"phase":"Running",
 			"conditions":[{"type":"Ready","status":"True"}],"containerStatuses":[
 			{"name":"api","ready":true,"state":{"running":{}}},
 			{"name":"ghost","ready":true,"restartCount":3,"state":{"running":{"startedAt":"` + created + `"}},
-				"lastState":{"terminated":{"reason":"Error","exitCode":1}}}]}}`, "Running", verdictOK, ""},
+				"lastState":{"terminated":{"reason":"Error","exitCode":1}}}]}}`, "Running", VerdictOK, ""},
 		{"an init container ended with no code", `{"spec":{"initContainers":[{"name":"a"}]},"status":{"phase":"Pending",
-			"initContainerStatuses":[{"name":"a","state":{"terminated":{}}}]}}`, "Init:ExitCode:0", verdictFailing, ""},
+			"initContainerStatuses":[{"name":"a","state":{"terminated":{}}}]}}`, "Init:ExitCode:0", VerdictFailing, ""},
 		{"a container ended with no code", `{"status":{"phase":"Running","containerStatuses":[
-			{"name":"web","state":{"terminated":{}}}]}}`, "ExitCode:0", verdictFailing, ""},
+			{"name":"web","state":{"terminated":{}}}]}}`, "ExitCode:0", VerdictFailing, ""},
 		{"a container out of memory", `{"status":{"phase":"Running","containerStatuses":[
-			{"name":"web","state":{"terminated":{"reason":"OOMKilled","exitCode":137}}}]}}`, "OOMKilled", verdictFailing, ""},
+			{"name":"web","state":{"terminated":{"reason":"OOMKilled","exitCode":137}}}]}}`, "OOMKilled", VerdictFailing, ""},
 		{"no phase", `{}`, "", "", ""},
 	})
 }
@@ -131,7 +131,7 @@ func TestAPodsVerdictIsFailingUnlessItsStatusIsOnItsWayUp(t *testing.T) {
 	t.Parallel()
 
 	for _, label := range []string{"Running", "Completed", "Succeeded"} {
-		assert.Equal(t, verdictOK, podStatusVerdict(label), label)
+		assert.Equal(t, VerdictOK, podStatusVerdict(label), label)
 	}
 	for _, label := range []string{
 		"CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "ErrImageNeverPull", "RegistryUnavailable",
@@ -140,13 +140,13 @@ func TestAPodsVerdictIsFailingUnlessItsStatusIsOnItsWayUp(t *testing.T) {
 		"StartError", "ContainerCannotRun", "OOMKilled", "Error", "DeadlineExceeded", "Evicted", "NodeLost", "Unknown",
 		"Failed", "Signal:9", "ExitCode:2", "SomeReasonNoListNames",
 	} {
-		assert.Equal(t, verdictFailing, podStatusVerdict(label), label)
+		assert.Equal(t, VerdictFailing, podStatusVerdict(label), label)
 	}
 	for _, label := range []string{
 		"Pending", "SchedulingGated", "ContainerCreating", "PodInitializing", "Unallocated", "RestartingAllContainers",
 		"NotReady", "Terminating",
 	} {
-		assert.Equal(t, verdictPending, podStatusVerdict(label), label)
+		assert.Equal(t, VerdictPending, podStatusVerdict(label), label)
 	}
 }
 
@@ -217,7 +217,7 @@ func TestARelistThatGivesAnOlderBuildsPodItsStatusMovesItsPosition(t *testing.T)
 
 	relist(t, s, podKind, body())
 
-	assert.Equal(t, [][]any{{"CrashLoopBackOff", verdictFailing}}, rowsOf(t, s, `SELECT status_label, status_verdict FROM objects`))
+	assert.Equal(t, [][]any{{"CrashLoopBackOff", VerdictFailing}}, rowsOf(t, s, `SELECT status_label, status_verdict FROM objects`))
 	assert.Greater(t, writeSeq(t, s, "p"), seq)
 	assert.Equal(t, changed, changedAt(t, s, "p"), "the pod itself has not changed")
 }
@@ -250,19 +250,19 @@ func TestTheWorstContainerDecidesAPod(t *testing.T) {
 			strings.Join(statuses, ",") + `]}}`
 	}
 	assertStatuses(t, "v1", "Pod", []statusCase{
-		{"a crash loop behind a container being created", pod("False", creating, crashing), "CrashLoopBackOff", verdictFailing, ""},
-		{"a crash loop before a container being created", pod("False", crashing, creating), "CrashLoopBackOff", verdictFailing, ""},
-		{"two failing, the first with a reason", pod("False", pulling, crashing), "ImagePullBackOff", verdictFailing, ""},
-		{"two failing the other way", pod("False", crashing, pulling), "CrashLoopBackOff", verdictFailing, ""},
-		{"two pending, the first with a reason", pod("False", creating, initializing), "ContainerCreating", verdictPending, ""},
-		{"a container not ready beside one running", pod("False", running, notReady), "NotReady", verdictPending, transitioned},
-		{"a container being created beside one not ready", pod("False", notReady, creating), "ContainerCreating", verdictPending, ""},
+		{"a crash loop behind a container being created", pod("False", creating, crashing), "CrashLoopBackOff", VerdictFailing, ""},
+		{"a crash loop before a container being created", pod("False", crashing, creating), "CrashLoopBackOff", VerdictFailing, ""},
+		{"two failing, the first with a reason", pod("False", pulling, crashing), "ImagePullBackOff", VerdictFailing, ""},
+		{"two failing the other way", pod("False", crashing, pulling), "CrashLoopBackOff", VerdictFailing, ""},
+		{"two pending, the first with a reason", pod("False", creating, initializing), "ContainerCreating", VerdictPending, ""},
+		{"a container not ready beside one running", pod("False", running, notReady), "NotReady", VerdictPending, transitioned},
+		{"a container being created beside one not ready", pod("False", notReady, creating), "ContainerCreating", VerdictPending, ""},
 		{"a finished container beside one running", pod("True", `{"name":"job","state":{"terminated":{"reason":"Completed","exitCode":0}}}`, running),
-			"Running", verdictOK, transitioned},
-		{"a crash loop beside a container not ready", pod("False", notReady, crashing), "CrashLoopBackOff", verdictFailing, ""},
+			"Running", VerdictOK, transitioned},
+		{"a crash loop beside a container not ready", pod("False", notReady, crashing), "CrashLoopBackOff", VerdictFailing, ""},
 		// A readiness gate holds the pod though every container runs ready.
-		{"every container running and the pod not ready", pod("False", running), "NotReady", verdictPending, transitioned},
-		{"every container running and the pod ready", pod("True", running), "Running", verdictOK, transitioned},
+		{"every container running and the pod not ready", pod("False", running), "NotReady", VerdictPending, transitioned},
+		{"every container running and the pod ready", pod("True", running), "Running", VerdictOK, transitioned},
 	})
 }
 
@@ -274,42 +274,42 @@ func TestAPodLevelFactOutranksItsContainers(t *testing.T) {
 		{"name":"proxy","state":{"waiting":{"reason":"ContainerCreating"}}}]`
 	assertStatuses(t, "v1", "Pod", []statusCase{
 		{"being deleted", `{"metadata":{"deletionTimestamp":"` + deleting + `"},"status":{"phase":"Running",` + crashing + `}}`,
-			"Terminating", verdictPending, deleting},
+			"Terminating", VerdictPending, deleting},
 		{"a pod-level reason", `{"status":{"phase":"Running","reason":"NodeLost","containerStatuses":[
-			{"name":"api","ready":false,"state":{"running":{}}}]}}`, "NodeLost", verdictFailing, ""},
+			{"name":"api","ready":false,"state":{"running":{}}}]}}`, "NodeLost", VerdictFailing, ""},
 		{"a pod-level reason over a container's", `{"status":{"phase":"Pending","reason":"NodeLost","containerStatuses":[
-			{"name":"api","state":{"waiting":{"reason":"ContainerCreating"}}}]}}`, "NodeLost", verdictFailing, ""},
+			{"name":"api","state":{"waiting":{"reason":"ContainerCreating"}}}]}}`, "NodeLost", VerdictFailing, ""},
 		{"a pod-level reason over an init container's", `{"spec":{"initContainers":[{"name":"migrate"}]},"status":{"phase":"Pending",
-			"reason":"NodeLost","initContainerStatuses":[{"name":"migrate","state":{"running":{}}}]}}`, "NodeLost", verdictFailing, ""},
+			"reason":"NodeLost","initContainerStatuses":[{"name":"migrate","state":{"running":{}}}]}}`, "NodeLost", VerdictFailing, ""},
 		{"a native sidecar restarting in an initialized pod", `{"spec":{"initContainers":[{"name":"proxy","restartPolicy":"Always"}]},
 			"status":{"phase":"Running","conditions":[{"type":"Initialized","status":"True"},` + conditionAt("Ready", "False") + `],
 			"initContainerStatuses":[{"name":"proxy","started":false,"ready":false,"restartCount":1,"state":{"running":{}}}],
-			"containerStatuses":[{"name":"api","ready":true,"state":{"running":{}}}]}}`, "NotReady", verdictPending, transitioned},
+			"containerStatuses":[{"name":"api","ready":true,"state":{"running":{}}}]}}`, "NotReady", VerdictPending, transitioned},
 		{"a native sidecar crash looping in an initialized pod", `{"spec":{"initContainers":[{"name":"proxy","restartPolicy":"Always"}]},
 			"status":{"phase":"Running","conditions":[{"type":"Initialized","status":"True"},` + conditionAt("Ready", "False") + `],
 			"initContainerStatuses":[{"name":"proxy","started":false,"ready":false,"restartCount":4,
 				"state":{"waiting":{"reason":"CrashLoopBackOff"}}}],
-			"containerStatuses":[{"name":"api","ready":true,"state":{"running":{}}}]}}`, "CrashLoopBackOff", verdictFailing, ""},
+			"containerStatuses":[{"name":"api","ready":true,"state":{"running":{}}}]}}`, "CrashLoopBackOff", VerdictFailing, ""},
 		{"a crashed container before a crash looping native sidecar", `{"spec":{"initContainers":[{"name":"proxy","restartPolicy":"Always"}]},
 			"status":{"phase":"Running","conditions":[{"type":"Initialized","status":"True"}],
 			"initContainerStatuses":[{"name":"proxy","started":false,"state":{"waiting":{"reason":"CrashLoopBackOff"}}}],
-			"containerStatuses":[{"name":"api","state":{"terminated":{"reason":"Error","exitCode":1}}}]}}`, "Error", verdictFailing, ""},
+			"containerStatuses":[{"name":"api","state":{"terminated":{"reason":"Error","exitCode":1}}}]}}`, "Error", VerdictFailing, ""},
 		{"failed, by its failing container", `{"status":{"phase":"Failed","containerStatuses":[
 			{"name":"proxy","state":{"terminated":{"reason":"Completed","exitCode":0}}},
-			{"name":"api","state":{"terminated":{"reason":"Error","exitCode":1}}}]}}`, "Error", verdictFailing, ""},
+			{"name":"api","state":{"terminated":{"reason":"Error","exitCode":1}}}]}}`, "Error", VerdictFailing, ""},
 		{"failed with no failing container", `{"status":{"phase":"Failed","containerStatuses":[
-			{"name":"api","state":{"terminated":{"reason":"Completed","exitCode":0}}}]}}`, "Failed", verdictFailing, ""},
+			{"name":"api","state":{"terminated":{"reason":"Completed","exitCode":0}}}]}}`, "Failed", VerdictFailing, ""},
 		{"succeeded with no container that completed", `{"status":{"phase":"Succeeded","containerStatuses":[
-			{"name":"api","ready":true,"state":{"running":{}}}]}}`, "Succeeded", verdictOK, ""},
+			{"name":"api","ready":true,"state":{"running":{}}}]}}`, "Succeeded", VerdictOK, ""},
 		{"in phase Unknown", `{"status":{"phase":"Unknown","containerStatuses":[
-			{"name":"api","ready":true,"state":{"running":{}}}]}}`, "Unknown", verdictFailing, ""},
+			{"name":"api","ready":true,"state":{"running":{}}}]}}`, "Unknown", VerdictFailing, ""},
 		{"finished with no termination reason", `{"status":{"phase":"Succeeded","containerStatuses":[
-			{"name":"api","state":{"terminated":{"exitCode":0}}}]}}`, "Completed", verdictOK, ""},
+			{"name":"api","state":{"terminated":{"exitCode":0}}}]}}`, "Completed", VerdictOK, ""},
 		{"finished", `{"status":{"phase":"Succeeded","containerStatuses":[
 			{"name":"api","state":{"terminated":{"reason":"Completed","exitCode":0}}},
-			{"name":"proxy","ready":false,"state":{"running":{}}}]}}`, "Completed", verdictOK, ""},
+			{"name":"proxy","ready":false,"state":{"running":{}}}]}}`, "Completed", VerdictOK, ""},
 		{"waiting on an init container", `{"spec":{"initContainers":[{"name":"migrate"}]},"status":{"phase":"Pending",
-			"initContainerStatuses":[{"name":"migrate","state":{"running":{}}}],` + crashing + `}}`, "Init:0/1", verdictPending, ""},
+			"initContainerStatuses":[{"name":"migrate","state":{"running":{}}}],` + crashing + `}}`, "Init:0/1", VerdictPending, ""},
 	})
 }
 
@@ -330,7 +330,7 @@ func TestAPodsVerdictIsNeverBetterThanItsWorstContainers(t *testing.T) {
 		`"state":{"terminated":{"exitCode":137,"signal":9}}`,
 		`"state":{}`,
 	}
-	severity := map[string]int{verdictFailing: 0, verdictPending: 1, verdictOK: 2, "": 3}
+	severity := map[string]int{VerdictFailing: 0, VerdictPending: 1, VerdictOK: 2, "": 3}
 	for _, ready := range []string{"True", "False"} {
 		for _, a := range states {
 			for _, b := range states {

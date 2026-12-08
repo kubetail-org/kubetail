@@ -28,6 +28,9 @@ import (
 // status (containerstatus.go). The labels are the words kubectl prints; the choice among
 // them is not kubectl's.
 
+// LabelInitPrefix prefixes a pod's status that is an init container's.
+const LabelInitPrefix = "Init:"
+
 // okStatuses are the statuses of a pod that runs or has finished cleanly.
 var okStatuses = map[string]bool{"Running": true, "Completed": true, "Succeeded": true}
 
@@ -45,8 +48,8 @@ var pendingReasons = map[string]bool{
 	"Unallocated":             true,
 	"RestartingAllContainers": true,
 	"NotReady":                true,
-	recoveringRunning:         true,
-	"Terminating":             true,
+	LabelRecoveringRunning:    true,
+	LabelTerminating:          true,
 }
 
 // podReading is what a pod's status is read from: its body's pod-level facts, and its
@@ -117,10 +120,10 @@ func (p podReading) status() objectStatus {
 		return objectStatus{}
 	}
 	if s.Label == "Running" && !p.ready {
-		s.Label, s.Verdict = "NotReady", verdictPending
+		s.Label, s.Verdict = "NotReady", VerdictPending
 	}
 	if p.phase == "Failed" {
-		s.Verdict = verdictFailing
+		s.Verdict = VerdictFailing
 	}
 	// Readiness decides only these readings; any other the Ready time may predate by hours.
 	if s.Label == "Running" || s.Label == "NotReady" {
@@ -140,13 +143,13 @@ func (p podReading) reading() objectStatus {
 	finished := p.phase == "Succeeded" || p.phase == "Failed"
 	switch {
 	case p.deleting && p.reason == "NodeLost":
-		return objectStatus{Label: "Unknown", Verdict: verdictFailing, ClusterAt: p.deletionAt}
+		return objectStatus{Label: "Unknown", Verdict: VerdictFailing, ClusterAt: p.deletionAt}
 	case p.deleting && !finished:
-		return objectStatus{Label: "Terminating", Verdict: verdictPending, ClusterAt: p.deletionAt}
+		return objectStatus{Label: LabelTerminating, Verdict: VerdictPending, ClusterAt: p.deletionAt}
 	case p.reason != "":
 		return objectStatus{Label: p.reason, Verdict: podStatusVerdict(p.reason)}
 	case p.phase == "Unknown":
-		return objectStatus{Label: p.phase, Verdict: verdictFailing}
+		return objectStatus{Label: p.phase, Verdict: VerdictFailing}
 	}
 	if !p.initialized {
 		for _, c := range p.inits {
@@ -156,14 +159,14 @@ func (p podReading) reading() objectStatus {
 			switch c.status.Label {
 			// A container that runs, or waits its turn, reads its place in the order.
 			case "", "Running", "NotReady", "PodInitializing", "Completed":
-				label := "Init:" + strconv.Itoa(c.position) + "/" + strconv.Itoa(p.initTotal)
-				return objectStatus{Label: label, Verdict: verdictPending}
+				label := LabelInitPrefix + strconv.Itoa(c.position) + "/" + strconv.Itoa(p.initTotal)
+				return objectStatus{Label: label, Verdict: VerdictPending}
 			}
 			// Any other init container blocks the pod: pending on its way up, else failing, even
 			// for a reason that names a pod's success.
-			s := objectStatus{Label: "Init:" + c.status.Label, Verdict: verdictFailing, ClusterAt: c.status.ClusterAt}
-			if c.status.Verdict == verdictPending {
-				s.Verdict = verdictPending
+			s := objectStatus{Label: LabelInitPrefix + c.status.Label, Verdict: VerdictFailing, ClusterAt: c.status.ClusterAt}
+			if c.status.Verdict == VerdictPending {
+				s.Verdict = VerdictPending
 			}
 			return s
 		}
@@ -172,16 +175,16 @@ func (p podReading) reading() objectStatus {
 	switch {
 	case p.phase == "Succeeded":
 		if i := slices.IndexFunc(p.regulars, func(c podContainer) bool { return c.status.Label == "Completed" }); i >= 0 {
-			return objectStatus{Label: "Completed", Verdict: verdictOK, ClusterAt: p.regulars[i].status.ClusterAt}
+			return objectStatus{Label: "Completed", Verdict: VerdictOK, ClusterAt: p.regulars[i].status.ClusterAt}
 		}
 	case p.phase == "Failed":
-		if ok && worst.Verdict == verdictFailing {
+		if ok && worst.Verdict == VerdictFailing {
 			return worst
 		}
 	case ok:
 		return worst
 	case p.gated:
-		return objectStatus{Label: "SchedulingGated", Verdict: verdictPending, ClusterAt: p.gatedAt}
+		return objectStatus{Label: "SchedulingGated", Verdict: VerdictPending, ClusterAt: p.gatedAt}
 	}
 	if p.phase == "" {
 		return objectStatus{}
@@ -227,15 +230,15 @@ const (
 // shares with other statuses.
 func rankOf(s objectStatus) statusRank {
 	switch {
-	case s.Label == recoveringStarting:
+	case s.Label == LabelRecoveringStarting:
 		return rankRecoveringStarting
-	case s.Label == recoveringRunning:
+	case s.Label == LabelRecoveringRunning:
 		return rankRecoveringRunning
-	case s.Verdict == verdictFailing:
+	case s.Verdict == VerdictFailing:
 		return rankFailing
 	case s.Label == "NotReady":
 		return rankNotReady
-	case s.Verdict == verdictPending:
+	case s.Verdict == VerdictPending:
 		return rankPending
 	case s.Label == "Running":
 		return rankRunning
@@ -248,9 +251,9 @@ func rankOf(s objectStatus) statusRank {
 func podStatusVerdict(status string) string {
 	switch {
 	case okStatuses[status]:
-		return verdictOK
+		return VerdictOK
 	case pendingReasons[status]:
-		return verdictPending
+		return VerdictPending
 	}
-	return verdictFailing
+	return VerdictFailing
 }

@@ -28,12 +28,15 @@ import (
 
 // What a status amounts to, as status_verdict stores it. The set is the same for every kind.
 const (
-	verdictOK      = "ok"
-	verdictPending = "pending"
-	verdictFailing = "failing"
-	// verdictPaused is an object stopped on purpose: neither healthy, on its way, nor broken.
-	verdictPaused = "paused"
+	VerdictOK      = "ok"
+	VerdictPending = "pending"
+	VerdictFailing = "failing"
+	// VerdictPaused is an object stopped on purpose: neither healthy, on its way, nor broken.
+	VerdictPaused = "paused"
 )
+
+// LabelTerminating is the status of an object being deleted.
+const LabelTerminating = "Terminating"
 
 // objectStatus is one object's status. Label and Verdict are both empty for an object with
 // none. ClusterAt is a time the cluster recorded on the fact the reading came from, in unix
@@ -51,9 +54,9 @@ type objectStatus struct {
 var objectStatusReaders = map[[2]string]func(obj map[string]any, conditions []conditionRow) objectStatus{
 	{"", "Pod"}:                   podStatus,
 	{"", "Node"}:                  nodeStatus,
-	{"", "Namespace"}:             phaseStatus(map[string]string{"Active": verdictOK}),
+	{"", "Namespace"}:             phaseStatus(map[string]string{"Active": VerdictOK}),
 	{"", "PersistentVolume"}:      persistentVolumeStatus,
-	{"", "PersistentVolumeClaim"}: phaseStatus(map[string]string{"Bound": verdictOK, "Lost": verdictFailing}),
+	{"", "PersistentVolumeClaim"}: phaseStatus(map[string]string{"Bound": VerdictOK, "Lost": VerdictFailing}),
 	{"batch", "Job"}:              jobStatus,
 	{"batch", "CronJob"}:          cronJobStatus,
 	{"apps", "Deployment"}:        deploymentStatus,
@@ -83,18 +86,18 @@ func readObjectStatus(u *unstructured.Unstructured, conditions []conditionRow) o
 // cordon pauses a ready node; a node that is not ready is failing whatever else holds.
 func nodeStatus(obj map[string]any, conditions []conditionRow) objectStatus {
 	ready, at := conditionOf(conditions, "Ready")
-	s := objectStatus{Label: "Unknown", Verdict: verdictFailing, ClusterAt: at}
+	s := objectStatus{Label: "Unknown", Verdict: VerdictFailing, ClusterAt: at}
 	switch ready {
 	case conditionTrue:
-		s.Label, s.Verdict = "Ready", verdictOK
+		s.Label, s.Verdict = "Ready", VerdictOK
 	case "False":
 		s.Label = "NotReady"
 	}
 	if cordoned, _, _ := unstructured.NestedBool(obj, "spec", "unschedulable"); cordoned {
 		s.Label += ",SchedulingDisabled"
-		if s.Verdict == verdictOK {
+		if s.Verdict == VerdictOK {
 			// The reading comes from the cordon, which carries no time.
-			s.Verdict, s.ClusterAt = verdictPaused, 0
+			s.Verdict, s.ClusterAt = VerdictPaused, 0
 		}
 	}
 	return s
@@ -105,8 +108,8 @@ func nodeStatus(obj map[string]any, conditions []conditionRow) objectStatus {
 // running pod is; one that has met its success criteria is still winding down its pods.
 func jobStatus(obj map[string]any, conditions []conditionRow) objectStatus {
 	for _, c := range []struct{ conditionType, verdict string }{
-		{"Complete", verdictOK},
-		{"Failed", verdictFailing},
+		{"Complete", VerdictOK},
+		{"Failed", VerdictFailing},
 	} {
 		if status, at := conditionOf(conditions, c.conditionType); status == conditionTrue {
 			return objectStatus{Label: c.conditionType, Verdict: c.verdict, ClusterAt: at}
@@ -116,15 +119,15 @@ func jobStatus(obj map[string]any, conditions []conditionRow) objectStatus {
 		return s
 	}
 	for _, c := range []struct{ conditionType, verdict string }{
-		{"FailureTarget", verdictFailing},
-		{"SuccessCriteriaMet", verdictPending},
-		{"Suspended", verdictPaused},
+		{"FailureTarget", VerdictFailing},
+		{"SuccessCriteriaMet", VerdictPending},
+		{"Suspended", VerdictPaused},
 	} {
 		if status, at := conditionOf(conditions, c.conditionType); status == conditionTrue {
 			return objectStatus{Label: c.conditionType, Verdict: c.verdict, ClusterAt: at}
 		}
 	}
-	return objectStatus{Label: "Running", Verdict: verdictOK, ClusterAt: millisAt(obj, "status", "startTime")}
+	return objectStatus{Label: "Running", Verdict: VerdictOK, ClusterAt: millisAt(obj, "status", "startTime")}
 }
 
 // cronJobStatus is Scheduled unless suspended: kubectl prints a CronJob no status. A CronJob
@@ -134,9 +137,9 @@ func cronJobStatus(obj map[string]any, _ []conditionRow) objectStatus {
 		return s
 	}
 	if suspended, _, _ := unstructured.NestedBool(obj, "spec", "suspend"); suspended {
-		return objectStatus{Label: "Suspended", Verdict: verdictPaused}
+		return objectStatus{Label: "Suspended", Verdict: VerdictPaused}
 	}
-	return objectStatus{Label: "Scheduled", Verdict: verdictOK}
+	return objectStatus{Label: "Scheduled", Verdict: VerdictOK}
 }
 
 // deploymentStatus is `kubectl rollout status`'s reading. Until the controller has seen the
@@ -147,16 +150,16 @@ func cronJobStatus(obj map[string]any, _ []conditionRow) objectStatus {
 // it out until a person resumes it.
 func deploymentStatus(obj map[string]any, conditions []conditionRow) objectStatus {
 	if intAt(obj, "status", "observedGeneration") < intAt(obj, "metadata", "generation") {
-		return objectStatus{Label: "Progressing", Verdict: verdictPending}
+		return objectStatus{Label: "Progressing", Verdict: VerdictPending}
 	}
 	if progressing, at := conditionOf(conditions, "Progressing"); progressing == "False" {
-		return objectStatus{Label: "Failed", Verdict: verdictFailing, ClusterAt: at}
+		return objectStatus{Label: "Failed", Verdict: VerdictFailing, ClusterAt: at}
 	}
 	if failure, at := conditionOf(conditions, "ReplicaFailure"); failure == conditionTrue {
-		return objectStatus{Label: "Failed", Verdict: verdictFailing, ClusterAt: at}
+		return objectStatus{Label: "Failed", Verdict: VerdictFailing, ClusterAt: at}
 	}
 	if paused, _, _ := unstructured.NestedBool(obj, "spec", "paused"); paused {
-		return objectStatus{Label: "Paused", Verdict: verdictPaused}
+		return objectStatus{Label: "Paused", Verdict: VerdictPaused}
 	}
 	desired := intAt(obj, "spec", "replicas")
 	if desired == 0 {
@@ -166,13 +169,13 @@ func deploymentStatus(obj map[string]any, conditions []conditionRow) objectStatu
 	if updated >= desired && intAt(obj, "status", "replicas") <= updated && intAt(obj, "status", "availableReplicas") >= updated {
 		// The Available condition is minimum availability, which can come first: the rollout's
 		// end has no time of its own.
-		return objectStatus{Label: "Available", Verdict: verdictOK}
+		return objectStatus{Label: "Available", Verdict: VerdictOK}
 	}
-	return objectStatus{Label: "Progressing", Verdict: verdictPending}
+	return objectStatus{Label: "Progressing", Verdict: VerdictPending}
 }
 
 // scaledToZero is a workload whose desired count is zero: stopped on purpose.
-var scaledToZero = objectStatus{Label: "Scaled to zero", Verdict: verdictPaused}
+var scaledToZero = objectStatus{Label: "Scaled to zero", Verdict: VerdictPaused}
 
 // replicaStatus reads a set of replicas converging on a desired count: ready once all are,
 // progressing until then, and scaled to zero when none are wanted.
@@ -181,9 +184,9 @@ func replicaStatus(desired, ready int64) objectStatus {
 	case desired == 0:
 		return scaledToZero
 	case ready >= desired:
-		return objectStatus{Label: "Ready", Verdict: verdictOK}
+		return objectStatus{Label: "Ready", Verdict: VerdictOK}
 	}
-	return objectStatus{Label: "Progressing", Verdict: verdictPending}
+	return objectStatus{Label: "Progressing", Verdict: VerdictPending}
 }
 
 // statefulSetStatus is the ready replicas against the desired count.
@@ -196,7 +199,7 @@ func statefulSetStatus(obj map[string]any, _ []conditionRow) objectStatus {
 func daemonSetStatus(obj map[string]any, _ []conditionRow) objectStatus {
 	desired := intAt(obj, "status", "desiredNumberScheduled")
 	if desired == 0 {
-		return objectStatus{Label: "No nodes", Verdict: verdictOK}
+		return objectStatus{Label: "No nodes", Verdict: VerdictOK}
 	}
 	return replicaStatus(desired, intAt(obj, "status", "numberReady"))
 }
@@ -205,7 +208,7 @@ func daemonSetStatus(obj map[string]any, _ []conditionRow) objectStatus {
 // controller failing to create pods, such as over a quota.
 func replicaSetStatus(obj map[string]any, conditions []conditionRow) objectStatus {
 	if failure, at := conditionOf(conditions, "ReplicaFailure"); failure == conditionTrue {
-		return objectStatus{Label: "Failed", Verdict: verdictFailing, ClusterAt: at}
+		return objectStatus{Label: "Failed", Verdict: VerdictFailing, ClusterAt: at}
 	}
 	return replicaStatus(intAt(obj, "spec", "replicas"), intAt(obj, "status", "readyReplicas"))
 }
@@ -214,21 +217,21 @@ func replicaSetStatus(obj map[string]any, conditions []conditionRow) objectStatu
 // Issued. Only an issued certificate is done; a denial or failure never will be. kubectl reads
 // a condition's type alone.
 func csrStatus(obj map[string]any, conditions []conditionRow) objectStatus {
-	s := objectStatus{Label: "Pending", Verdict: verdictPending}
+	s := objectStatus{Label: "Pending", Verdict: VerdictPending}
 	if denied, ok := findCondition(conditions, "Denied"); ok {
-		s = objectStatus{Label: "Denied", Verdict: verdictFailing, ClusterAt: millisOf(denied.TransitionedAt)}
+		s = objectStatus{Label: "Denied", Verdict: VerdictFailing, ClusterAt: millisOf(denied.TransitionedAt)}
 	} else if _, ok := findCondition(conditions, "Approved"); ok {
 		// Still pending, as it was before the approval: a first sight starts from the creation.
-		s = objectStatus{Label: "Approved", Verdict: verdictPending}
+		s = objectStatus{Label: "Approved", Verdict: VerdictPending}
 	}
 	if failed, ok := findCondition(conditions, "Failed"); ok {
-		s = objectStatus{Label: s.Label + ",Failed", Verdict: verdictFailing, ClusterAt: millisOf(failed.TransitionedAt)}
+		s = objectStatus{Label: s.Label + ",Failed", Verdict: VerdictFailing, ClusterAt: millisOf(failed.TransitionedAt)}
 	}
 	if certificate, _, _ := unstructured.NestedString(obj, "status", "certificate"); certificate != "" {
 		s.Label += ",Issued"
 		// The issue decides the verdict, and a request records no time for it.
-		if s.Verdict == verdictPending {
-			s.Verdict, s.ClusterAt = verdictOK, 0
+		if s.Verdict == VerdictPending {
+			s.Verdict, s.ClusterAt = VerdictOK, 0
 		}
 	}
 	return s
@@ -241,12 +244,12 @@ func crdStatus(obj map[string]any, conditions []conditionRow) objectStatus {
 		return s
 	}
 	if accepted, at := conditionOf(conditions, "NamesAccepted"); accepted == "False" {
-		return objectStatus{Label: "Names not accepted", Verdict: verdictFailing, ClusterAt: at}
+		return objectStatus{Label: "Names not accepted", Verdict: VerdictFailing, ClusterAt: at}
 	}
 	if established, at := conditionOf(conditions, "Established"); established == conditionTrue {
-		return objectStatus{Label: "Established", Verdict: verdictOK, ClusterAt: at}
+		return objectStatus{Label: "Established", Verdict: VerdictOK, ClusterAt: at}
 	}
-	return objectStatus{Label: "Pending", Verdict: verdictPending}
+	return objectStatus{Label: "Pending", Verdict: VerdictPending}
 }
 
 // apiServiceStatus is the Available condition: Available when it is True, else Unavailable
@@ -259,11 +262,11 @@ func apiServiceStatus(_ map[string]any, conditions []conditionRow) objectStatus 
 	}
 	status, at := *available.Status, millisOf(available.TransitionedAt)
 	if status == conditionTrue {
-		return objectStatus{Label: "Available", Verdict: verdictOK, ClusterAt: at}
+		return objectStatus{Label: "Available", Verdict: VerdictOK, ClusterAt: at}
 	}
-	s := objectStatus{Label: "Unavailable", Verdict: verdictPending, ClusterAt: at}
+	s := objectStatus{Label: "Unavailable", Verdict: VerdictPending, ClusterAt: at}
 	if status == "False" {
-		s.Verdict = verdictFailing
+		s.Verdict = VerdictFailing
 	}
 	if available.Reason != nil {
 		s.Label += " (" + *available.Reason + ")"
@@ -278,12 +281,12 @@ func serviceCIDRStatus(obj map[string]any, conditions []conditionRow) objectStat
 	}
 	switch ready, at := conditionOf(conditions, "Ready"); ready {
 	case conditionTrue:
-		return objectStatus{Label: "Ready", Verdict: verdictOK, ClusterAt: at}
+		return objectStatus{Label: "Ready", Verdict: VerdictOK, ClusterAt: at}
 	case "False":
-		return objectStatus{Label: "NotReady", Verdict: verdictFailing, ClusterAt: at}
+		return objectStatus{Label: "NotReady", Verdict: VerdictFailing, ClusterAt: at}
 	default:
 		// An Unknown condition carries its time; with none, at is 0.
-		return objectStatus{Label: "Pending", Verdict: verdictPending, ClusterAt: at}
+		return objectStatus{Label: "Pending", Verdict: VerdictPending, ClusterAt: at}
 	}
 }
 
@@ -295,13 +298,13 @@ func volumeAttachmentStatus(obj map[string]any, _ []conditionRow) objectStatus {
 		{"detachError", "Detach failed"},
 	} {
 		if failure, failed := nestedMap(obj, "status", e.field); failed {
-			return objectStatus{Label: e.label, Verdict: verdictFailing, ClusterAt: millisAt(failure, "time")}
+			return objectStatus{Label: e.label, Verdict: VerdictFailing, ClusterAt: millisAt(failure, "time")}
 		}
 	}
 	if attached, _, _ := unstructured.NestedBool(obj, "status", "attached"); attached {
-		return objectStatus{Label: "Attached", Verdict: verdictOK}
+		return objectStatus{Label: "Attached", Verdict: VerdictOK}
 	}
-	return objectStatus{Label: "Attaching", Verdict: verdictPending}
+	return objectStatus{Label: "Attaching", Verdict: VerdictPending}
 }
 
 // resourceClaimStatus is kubectl's State, capitalised as every other label is: what holds of
@@ -326,11 +329,11 @@ func resourceClaimStatus(obj map[string]any, _ []conditionRow) objectStatus {
 	}
 	switch {
 	case deleted:
-		return objectStatus{Label: label, Verdict: verdictPending, ClusterAt: deletionRequestedAt(obj)}
+		return objectStatus{Label: label, Verdict: VerdictPending, ClusterAt: deletionRequestedAt(obj)}
 	case allocated:
-		return objectStatus{Label: label, Verdict: verdictOK, ClusterAt: millisAt(allocation, "allocationTimestamp")}
+		return objectStatus{Label: label, Verdict: VerdictOK, ClusterAt: millisAt(allocation, "allocationTimestamp")}
 	}
-	return objectStatus{Label: label, Verdict: verdictPending}
+	return objectStatus{Label: label, Verdict: VerdictPending}
 }
 
 // componentStatus is a component's Healthy condition, which it keeps at the top level, not
@@ -345,16 +348,16 @@ func componentStatus(obj map[string]any, _ []conditionRow) objectStatus {
 		case "":
 			return objectStatus{}
 		case conditionTrue:
-			return objectStatus{Label: "Healthy", Verdict: verdictOK}
+			return objectStatus{Label: "Healthy", Verdict: VerdictOK}
 		}
-		return objectStatus{Label: "Unhealthy", Verdict: verdictFailing}
+		return objectStatus{Label: "Unhealthy", Verdict: VerdictFailing}
 	}
 	return objectStatus{}
 }
 
 // volumePhaseStatus is a PersistentVolume's phase.
 var volumePhaseStatus = phaseStatus(map[string]string{
-	"Bound": verdictOK, "Available": verdictOK, "Failed": verdictFailing,
+	"Bound": VerdictOK, "Available": VerdictOK, "Failed": VerdictFailing,
 })
 
 // persistentVolumeStatus is the volume's phase. A volume released under the Retain policy
@@ -364,7 +367,7 @@ func persistentVolumeStatus(obj map[string]any, conditions []conditionRow) objec
 	s := volumePhaseStatus(obj, conditions)
 	policy, _, _ := unstructured.NestedString(obj, "spec", "persistentVolumeReclaimPolicy")
 	if s.Label == "Released" && policy == "Retain" {
-		s.Verdict = verdictPaused
+		s.Verdict = VerdictPaused
 	}
 	return s
 }
@@ -383,7 +386,7 @@ func phaseStatus(verdicts map[string]string) func(map[string]any, []conditionRow
 		}
 		verdict, ok := verdicts[phase]
 		if !ok {
-			verdict = verdictPending
+			verdict = VerdictPending
 		}
 		return objectStatus{Label: phase, Verdict: verdict, ClusterAt: millisAt(obj, "status", "lastPhaseTransitionTime")}
 	}
@@ -395,7 +398,7 @@ func terminating(obj map[string]any) (objectStatus, bool) {
 	if timeAt(obj, "metadata", "deletionTimestamp") == nil {
 		return objectStatus{}, false
 	}
-	return objectStatus{Label: "Terminating", Verdict: verdictPending, ClusterAt: deletionRequestedAt(obj)}, true
+	return objectStatus{Label: LabelTerminating, Verdict: VerdictPending, ClusterAt: deletionRequestedAt(obj)}, true
 }
 
 // deletionRequestedAt is when the object's deletion was requested, 0 for none. A graceful

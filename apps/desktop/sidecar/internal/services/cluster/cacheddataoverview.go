@@ -118,11 +118,25 @@ type ClusterCachedDataObjectContainerStatus struct {
 type ClusterCachedDataObjectStatusVerdict string
 
 const (
-	ClusterCachedDataObjectStatusVerdictOk      ClusterCachedDataObjectStatusVerdict = "ok"
-	ClusterCachedDataObjectStatusVerdictPending ClusterCachedDataObjectStatusVerdict = "pending"
-	ClusterCachedDataObjectStatusVerdictFailing ClusterCachedDataObjectStatusVerdict = "failing"
-	ClusterCachedDataObjectStatusVerdictPaused  ClusterCachedDataObjectStatusVerdict = "paused"
+	ClusterCachedDataObjectStatusVerdictOk      ClusterCachedDataObjectStatusVerdict = kubestore.VerdictOK
+	ClusterCachedDataObjectStatusVerdictPending ClusterCachedDataObjectStatusVerdict = kubestore.VerdictPending
+	ClusterCachedDataObjectStatusVerdictFailing ClusterCachedDataObjectStatusVerdict = kubestore.VerdictFailing
+	ClusterCachedDataObjectStatusVerdictPaused  ClusterCachedDataObjectStatusVerdict = kubestore.VerdictPaused
 )
+
+// Status labels the monitor's statements match. The values are the store's.
+const (
+	ClusterCachedDataObjectStatusLabelTerminating        = kubestore.LabelTerminating
+	ClusterCachedDataObjectStatusLabelRecoveringStarting = kubestore.LabelRecoveringStarting
+	ClusterCachedDataObjectStatusLabelRecoveringRunning  = kubestore.LabelRecoveringRunning
+	// ClusterCachedDataObjectStatusLabelInitPrefix prefixes a pod's label that is an init
+	// container's.
+	ClusterCachedDataObjectStatusLabelInitPrefix = kubestore.LabelInitPrefix
+)
+
+// ClusterCachedDataRecoveringFor is how long a crash loop's proven retry reads
+// ClusterCachedDataObjectStatusLabelRecoveringRunning.
+const ClusterCachedDataRecoveringFor = kubestore.RecoveringFor
 
 // The overview's pacing. The cadence moves the warnings' hour forward when nothing is written.
 // A change is read no sooner than the minimum interval after the last read began, or five times

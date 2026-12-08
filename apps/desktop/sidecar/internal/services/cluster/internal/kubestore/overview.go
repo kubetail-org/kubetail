@@ -180,11 +180,11 @@ func readOverviewPodCounts(ctx context.Context, st stmts, namespace string, o *O
 		}
 		o.Pods.Total += n
 		switch verdict {
-		case verdictOK:
+		case VerdictOK:
 			o.Pods.Running = n
-		case verdictFailing:
+		case VerdictFailing:
 			o.Pods.Failing = n
-		case verdictPending:
+		case VerdictPending:
 			o.Pods.Pending = n
 		}
 	}

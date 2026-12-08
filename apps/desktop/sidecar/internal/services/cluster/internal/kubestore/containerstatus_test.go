@@ -41,18 +41,18 @@ func TestEachContainerReadsItsOwnStatus(t *testing.T) {
 	for _, c := range []struct {
 		name, status, label, verdict string
 	}{
-		{"running and ready", `{"name":"c","ready":true,"state":{"running":{}}}`, "Running", verdictOK},
-		{"running, not ready", `{"name":"c","ready":false,"state":{"running":{}}}`, "NotReady", verdictPending},
-		{"being created", `{"name":"c","state":{"waiting":{"reason":"ContainerCreating"}}}`, "ContainerCreating", verdictPending},
-		{"waiting on its pod's init", `{"name":"c","state":{"waiting":{"reason":"PodInitializing"}}}`, "PodInitializing", verdictPending},
-		{"crash looping", `{"name":"c","state":{"waiting":{"reason":"CrashLoopBackOff"}}}`, "CrashLoopBackOff", verdictFailing},
-		{"an image that will not pull", `{"name":"c","state":{"waiting":{"reason":"ImagePullBackOff"}}}`, "ImagePullBackOff", verdictFailing},
-		{"ended cleanly", `{"name":"c","state":{"terminated":{"reason":"Completed","exitCode":0}}}`, "Completed", verdictOK},
-		{"ended badly", `{"name":"c","state":{"terminated":{"reason":"Error","exitCode":1}}}`, "Error", verdictFailing},
-		{"out of memory", `{"name":"c","state":{"terminated":{"reason":"OOMKilled","exitCode":137}}}`, "OOMKilled", verdictFailing},
-		{"ended cleanly with no reason", `{"name":"c","state":{"terminated":{"exitCode":0}}}`, "Completed", verdictOK},
-		{"ended with a code", `{"name":"c","state":{"terminated":{"exitCode":3}}}`, "ExitCode:3", verdictFailing},
-		{"killed by a signal", `{"name":"c","state":{"terminated":{"exitCode":137,"signal":9}}}`, "Signal:9", verdictFailing},
+		{"running and ready", `{"name":"c","ready":true,"state":{"running":{}}}`, "Running", VerdictOK},
+		{"running, not ready", `{"name":"c","ready":false,"state":{"running":{}}}`, "NotReady", VerdictPending},
+		{"being created", `{"name":"c","state":{"waiting":{"reason":"ContainerCreating"}}}`, "ContainerCreating", VerdictPending},
+		{"waiting on its pod's init", `{"name":"c","state":{"waiting":{"reason":"PodInitializing"}}}`, "PodInitializing", VerdictPending},
+		{"crash looping", `{"name":"c","state":{"waiting":{"reason":"CrashLoopBackOff"}}}`, "CrashLoopBackOff", VerdictFailing},
+		{"an image that will not pull", `{"name":"c","state":{"waiting":{"reason":"ImagePullBackOff"}}}`, "ImagePullBackOff", VerdictFailing},
+		{"ended cleanly", `{"name":"c","state":{"terminated":{"reason":"Completed","exitCode":0}}}`, "Completed", VerdictOK},
+		{"ended badly", `{"name":"c","state":{"terminated":{"reason":"Error","exitCode":1}}}`, "Error", VerdictFailing},
+		{"out of memory", `{"name":"c","state":{"terminated":{"reason":"OOMKilled","exitCode":137}}}`, "OOMKilled", VerdictFailing},
+		{"ended cleanly with no reason", `{"name":"c","state":{"terminated":{"exitCode":0}}}`, "Completed", VerdictOK},
+		{"ended with a code", `{"name":"c","state":{"terminated":{"exitCode":3}}}`, "ExitCode:3", VerdictFailing},
+		{"killed by a signal", `{"name":"c","state":{"terminated":{"exitCode":137,"signal":9}}}`, "Signal:9", VerdictFailing},
 		{"no state yet", `{"name":"c","state":{}}`, "", ""},
 		{"waiting for no reason", `{"name":"c","state":{"waiting":{}}}`, "", ""},
 	} {
@@ -79,11 +79,11 @@ func TestAnInitContainerReadsItsOwnStatus(t *testing.T) {
 		{"name":"mesh","ready":true,"started":true,"state":{"running":{}}}]}}`)
 
 	assert.Equal(t, map[string][2]string{
-		"migrate": {"Completed", verdictOK},
-		"seed":    {"Error", verdictFailing},
-		"wait":    {"Running", verdictOK},
-		"proxy":   {"NotReady", verdictPending},
-		"mesh":    {"Running", verdictOK},
+		"migrate": {"Completed", VerdictOK},
+		"seed":    {"Error", VerdictFailing},
+		"wait":    {"Running", VerdictOK},
+		"proxy":   {"NotReady", VerdictPending},
+		"mesh":    {"Running", VerdictOK},
 	}, got)
 }
 
@@ -99,8 +99,8 @@ func TestEachContainerRowStoresItsStatus(t *testing.T) {
 		{"name":"api","state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}`)))
 
 	assert.Equal(t, [][]any{
-		{"proxy", "ContainerCreating", verdictPending, nil},
-		{"api", "CrashLoopBackOff", verdictFailing, nil},
+		{"proxy", "ContainerCreating", VerdictPending, nil},
+		{"api", "CrashLoopBackOff", VerdictFailing, nil},
 		{"log", nil, nil, nil},
 	}, rowsOf(t, s, `SELECT name, status_label, status_verdict, status_expires_at FROM containers ORDER BY position`))
 }

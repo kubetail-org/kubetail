@@ -228,7 +228,7 @@ func TestAProblemPodCarriesItsStatusAndSince(t *testing.T) {
 
 	assert.Equal(t, []OverviewPod{{
 		UID: "shop/web", Name: "web", Namespace: "shop",
-		StatusLabel: "Error", StatusVerdict: verdictFailing,
+		StatusLabel: "Error", StatusVerdict: VerdictFailing,
 		StatusFirstSeenAt: 1000, StatusClusterAt: time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC).UnixMilli(),
 	}}, overviewOf(t, s, "").ProblemPods)
 }
