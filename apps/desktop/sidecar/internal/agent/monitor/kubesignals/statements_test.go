@@ -625,7 +625,7 @@ func TestEachKindReadSearchesItsIndex(t *testing.T) {
 	for _, st := range statements {
 		var args []any
 		if st.bind != nil {
-			args, _, _ = st.bind(watching(), time.Now(), nil)
+			args, _, _ = st.bind(watching(), time.Now(), prior{})
 		}
 		plan := strings.Join(f.store.Plan(t, strings.ReplaceAll(st.sql, "body(", "("), args...), "\n")
 		for _, index := range indexesNamed(st.sql) {

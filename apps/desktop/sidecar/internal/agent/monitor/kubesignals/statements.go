@@ -78,11 +78,6 @@ var pendingCandidates = `SELECT p.uid, p.name, p.node_name
     AND NOT EXISTS (SELECT 1 FROM main.containers c
       WHERE c.pod_uid = p.uid AND c.state = 'waiting' AND c.reason IN (` + heldReasons + `))`
 
-// candidatesCTE names the pending candidates candidates, materialized so a
-// statement that reads them twice finds them once.
-var candidatesCTE = `candidates AS MATERIALIZED (` + pendingCandidates + `),
-`
-
 // ownerWalk climbs from each row of hits(pod_uid), a Pod or, for the failing
 // signal, any object, to its last controller the cache holds, at most 8 owners
 // up; an object with no controller is its own. It ends in tops(pod_uid, uid,
@@ -160,31 +155,23 @@ var retryPods = `SELECT p.uid FROM main.objects p INDEXED BY objects_kind_verdic
 // Pending through `Init:Recovering · Running` too.
 var recoveringPods = retryPods + ` AND p.status_label <> ` + sqlRecoveringRunning
 
-// heldPods is the Pods a Pod signal judged in this reading reports, after
-// candidatesCTE: a failing Pod waiting for a container signal, a pending
-// candidate, and a recovering Pod, which is the crash loop's. crashLoop,
-// imagePull and podPending are the parameters that say whether crash_loop,
-// image_pull and pod_pending are judged; what one left unknown reports nothing,
-// so it holds nothing.
-func heldPods(crashLoop, imagePull, podPending string) string {
-	return `SELECT pod_uid FROM (` + containerHits(crashLoopReasons) + `) WHERE ` + crashLoop + `
-  UNION
-  SELECT pod_uid FROM (` + containerHits(imagePullReasons) + `) WHERE ` + imagePull + `
-  UNION
-  SELECT uid FROM candidates WHERE ` + podPending + `
-  UNION
-  ` + recoveringPods + ` AND ` + crashLoop
+// heldUIDs is the uids of the Pods the Pod signals of this reading report, one
+// per row: ?n, a JSON array the Pod statements' answers fill. A signal left
+// unknown reports nothing, so it adds none.
+func heldUIDs(n int) string {
+	return `SELECT value AS pod_uid FROM json_each(?` + strconv.Itoa(n) + `)`
 }
 
 var (
 	// stmtCrashLoop answers a crashLoopRow per hit. A recovering row is a Pod of
 	// retryPods and carries nothing more: the crash loop's, but not a sighting
-	// of it.
-	stmtCrashLoop = podSignal("", `SELECT *, 0 AS recovering FROM (`+containerHits(crashLoopReasons)+`)
+	// of it. held is 0 for a proven retry alone, which recoveringPods leaves
+	// out: its Pod is ready, so the other signals still judge it.
+	stmtCrashLoop = podSignal("", `SELECT *, 0 AS recovering, 1 AS held FROM (`+containerHits(crashLoopReasons)+`)
   UNION ALL
-  SELECT uid, name, node_name, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, 1 FROM main.objects
+  SELECT uid, name, node_name, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, 1, status_label <> `+sqlRecoveringRunning+` FROM main.objects
   WHERE uid IN (`+retryPods+`)`,
-		`h.pod_name, h.node_name, h.container, h.image, h.restart_count, h.last_reason, h.last_exit_code, h.recovering`)
+		`h.pod_name, h.node_name, h.container, h.image, h.restart_count, h.last_reason, h.last_exit_code, h.recovering, h.held`)
 	// stmtImagePull answers an imagePullRow per hit.
 	stmtImagePull = podSignal("", containerHits(imagePullReasons),
 		`h.pod_name, h.node_name, h.container, h.image, h.reason`)
@@ -194,7 +181,8 @@ var (
 	// prefixes it; else Pending. A body is decompressed for a candidate alone,
 	// once, for the condition's message, which the cache keeps nowhere else:
 	// SQLite would otherwise flatten the bodies into each use of b.
-	stmtPodPending = podSignal(candidatesCTE+`bodies AS MATERIALIZED (
+	stmtPodPending = podSignal(`candidates AS MATERIALIZED (`+pendingCandidates+`),
+bodies AS MATERIALIZED (
   SELECT c.uid, c.name, c.node_name, body(o.raw_json) AS b
   FROM candidates c JOIN main.objects o ON o.uid = c.uid
 ),
@@ -217,11 +205,9 @@ FROM nodes LEFT JOIN json_each(nodes.b, '$.status.conditions') c ON c.value ->> 
 ORDER BY name`
 	// stmtWorkloads answers a workloadRow per Deployment, StatefulSet and
 	// DaemonSet short of ready replicas none of whose Pods, its hits, holds a Pod
-	// signal judged in this reading. ?1 to ?3 say whether crash_loop, image_pull
-	// and pod_pending are judged. A workload anywhere in a held Pod's chain is
-	// left out, not its top alone, since a custom resource may control the
-	// workload.
-	stmtWorkloads = `WITH RECURSIVE ` + candidatesCTE + `hits AS MATERIALIZED (` + heldPods("?1", "?2", "?3") + `)` + ownerWalk + `,
+	// signal: ?1 is heldUIDs'. A workload anywhere in a held Pod's chain is left
+	// out, not its top alone, since a custom resource may control the workload.
+	stmtWorkloads = `WITH RECURSIVE hits AS MATERIALIZED (` + heldUIDs(1) + `)` + ownerWalk + `,
 short AS MATERIALIZED (
   SELECT o.uid, o.kind, o.namespace, o.name, o.generation, o.ready_count, o.total_count, body(o.raw_json) AS b
   FROM main.objects o INDEXED BY objects_kind_verdict
@@ -262,7 +248,7 @@ ORDER BY kind, namespace, name`
 	//
 	// A Pod counts only while it is being deleted: the Pod signals and the crash
 	// loop's retry own its other pending states. A Pod on a Node node_not_ready
-	// reports is the Node's, while ?7 says that signal is judged. An unscheduled
+	// reports is the Node's, while ?5 says that signal is judged. An unscheduled
 	// Pod's node_name is NULL, and NULL IN a list that is not empty is NULL, which
 	// would drop the Pod.
 	//
@@ -273,7 +259,7 @@ ORDER BY kind, namespace, name`
     AND (o.deletion_first_seen_at <= ?2
       OR o.deletion_first_seen_at IS NULL AND o.status_label IS NOT `+sqlTerminating+`)
     AND NOT (o.api_version = 'v1' AND o.kind = 'Pod' AND (o.status_label IS NOT `+sqlTerminating+`
-      OR ?7 AND o.node_name IS NOT NULL
+      OR ?5 AND o.node_name IS NOT NULL
         AND o.node_name IN (SELECT o.name FROM main.objects o INDEXED BY objects_kind_verdict WHERE `+notReadyNodes+`)))
     AND NOT (o.api_version = 'v1' AND o.kind = 'PersistentVolumeClaim' AND o.status_label = 'Pending')`)
 )
@@ -317,7 +303,7 @@ func (r subjectRow) head() subjectRow { return r }
 type crashLoopRow struct {
 	subjectRow
 	pod, node, container, image, restarts, lastReason, lastExitCode string
-	recovering                                                      bool
+	recovering, held                                                bool
 }
 
 func scanCrashLoop(r []any) crashLoopRow {
@@ -325,7 +311,7 @@ func scanCrashLoop(r []any) crashLoopRow {
 		subjectRow: scanSubject(r),
 		pod:        text(r[5]), node: text(r[6]), container: text(r[7]), image: text(r[8]),
 		restarts: text(r[9]), lastReason: text(r[10]), lastExitCode: text(r[11]),
-		recovering: cluster.CellInteger(r[12]) != 0,
+		recovering: cluster.CellInteger(r[12]) != 0, held: cluster.CellInteger(r[13]) != 0,
 	}
 }
 
@@ -411,13 +397,13 @@ func (r catchAllRow) detail() map[string]string {
 //
 // An object is skipped when its chain, itself included, reaches what another
 // signal of this reading reports: a Pod a Pod signal reports and its subject, a
-// short workload, a Node not ready. ?3 to ?7 say whether crash_loop, image_pull,
-// pod_pending, the workload signals and node_not_ready are judged; what one left
-// unknown reports nothing, so it skips nothing. A short workload stmtWorkloads
-// leaves out is in a held Pod's chain under the same arguments, so whatever
-// reaches it reaches that Pod's subject too.
+// short workload, a Node not ready. ?3 is heldUIDs'; ?4 and ?5 say whether the
+// workload signals and node_not_ready are judged: what one left unknown reports
+// nothing, so it skips nothing. A short workload stmtWorkloads leaves out is in
+// a held Pod's chain under the same held uids, so whatever reaches it reaches
+// that Pod's subject too.
 func catchAll(verdict, where string) string {
-	return `WITH RECURSIVE ` + candidatesCTE + `held AS MATERIALIZED (` + heldPods("?3", "?4", "?5") + `),
+	return `WITH RECURSIVE held AS MATERIALIZED (` + heldUIDs(3) + `),
 covered(api_version, kind) AS (SELECT value ->> 0, value ->> 1 FROM json_each(?1)),
 flagged AS MATERIALIZED (
   SELECT o.uid, o.kind, o.namespace, o.name, o.status_label
@@ -429,9 +415,9 @@ hits AS MATERIALIZED (SELECT pod_uid FROM held UNION SELECT uid FROM flagged)` +
 reported AS MATERIALIZED (
   SELECT t.uid FROM held h JOIN tops t ON t.pod_uid = h.pod_uid
   UNION
-  SELECT o.uid FROM main.objects o INDEXED BY objects_kind_verdict WHERE ` + shortWorkloads + ` AND ?6
+  SELECT o.uid FROM main.objects o INDEXED BY objects_kind_verdict WHERE ` + shortWorkloads + ` AND ?4
   UNION
-  SELECT o.uid FROM main.objects o INDEXED BY objects_kind_verdict WHERE ` + notReadyNodes + ` AND ?7
+  SELECT o.uid FROM main.objects o INDEXED BY objects_kind_verdict WHERE ` + notReadyNodes + ` AND ?5
 )
 SELECT s.api_version, s.kind, s.namespace, s.name, f.uid, f.kind, f.namespace, f.name, f.status_label
 FROM flagged f JOIN tops t ON t.pod_uid = f.uid JOIN main.objects s ON s.uid = t.uid
