@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster/clustercard"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
@@ -91,7 +92,7 @@ func (s *service) withSandbox(card string, state sandboxState) string {
 	if folders := state.folders; len(folders) > 0 {
 		read, readWrite := []string{}, []string{}
 		for _, f := range folders[:min(len(folders), maxListedFolders)] {
-			if f.Write {
+			if f.Access == foldercheck.Write {
 				readWrite = append(readWrite, f.Path)
 			} else {
 				read = append(read, f.Path)

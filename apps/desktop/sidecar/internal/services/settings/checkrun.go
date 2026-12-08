@@ -18,6 +18,7 @@ import (
 	"os"
 	"slices"
 
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 )
 
@@ -26,15 +27,17 @@ import (
 // setting was saved: a path the denied-always list gained, a chmod, a
 // narrower open list.
 type RunCheck struct {
-	z zones
-	// checkFolder is the package's checkFolder, or a test's stand-in.
-	checkFolder func(path string, write bool, z zones, pathNoWrite []string, stored bool) error
+	zones  foldercheck.Zones
+	search searchZones
+	// check is foldercheck.Check, or a test's stand-in.
+	check checkFunc
 }
 
 // NewRunCheck resolves open, never and home's broad folders once for every
 // folder of a run.
 func NewRunCheck(open sandbox.FilePolicy, never []string, home string) RunCheck {
-	return RunCheck{z: zonesOf(Zones{Never: never, Open: open, Home: home}), checkFolder: checkFolder}
+	z := foldercheck.Zones{Never: never, Open: open, Home: home}
+	return RunCheck{zones: z, search: searchZonesOf(z), check: foldercheck.Check}
 }
 
 // CheckedFolder is one folder of a run's PATH as the checks judged it.
@@ -101,17 +104,17 @@ func (c RunCheck) Folders(folders []PathFolder) []CheckedFolder {
 func (c RunCheck) folder(f PathFolder) CheckedFolder {
 	out := CheckedFolder{PathFolder: f}
 	if f.Origin == OriginTyped {
-		if err := c.checkFolder(f.Path, false, c.z, nil, false); err != nil {
+		if err := c.check(f.Path, foldercheck.Read, c.zones, nil); err != nil {
 			out.Reason = err.Error()
 			return out
 		}
 	}
-	d, rule := filterDir(f.Path, c.z)
+	d, rule := filterDir(f.Path, c.search)
 	if rule != "" {
 		out.Reason = filterReasons[rule]
 		return out
 	}
-	out.Target, out.Shared, out.Open, out.info = d.Target, d.Shared, c.z.open(d.Target), d.info
+	out.Target, out.Shared, out.Open, out.info = d.Target, d.Shared, c.search.open(d.Target), d.info
 	switch {
 	case f.Origin == OriginTyped:
 		out.Searched = true
@@ -130,7 +133,7 @@ func (c RunCheck) folder(f PathFolder) CheckedFolder {
 // typeable is whether target, typed into the setting, would be searched: it
 // passes the grammar and a typed folder's check.
 func (c RunCheck) typeable(target string) bool {
-	return CheckPath(target) == nil && c.checkFolder(target, false, c.z, nil, false) == nil
+	return CheckPath(target) == nil && c.check(target, foldercheck.Read, c.zones, nil) == nil
 }
 
 // filterReasons is each rule of filterDir in the user's words.

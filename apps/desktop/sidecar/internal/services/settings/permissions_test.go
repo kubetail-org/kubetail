@@ -25,6 +25,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb/appdbtest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 )
 
@@ -567,16 +568,16 @@ func TestAlwaysFolderGrantsAreGrantedChangedAndRevoked(t *testing.T) {
 	s, db := storeWithClusters(t)
 	ctx := t.Context()
 
-	require.NoError(t, s.GrantFolder(ctx, "/srv/code", false))
-	require.NoError(t, s.GrantFolder(ctx, "/srv/data", true))
+	require.NoError(t, s.GrantFolder(ctx, "/srv/code", foldercheck.Read))
+	require.NoError(t, s.GrantFolder(ctx, "/srv/data", foldercheck.Write))
 	grants := folderGrants(t, s)
 	require.Len(t, grants, 2)
-	assert.Equal(t, FolderGrant{ID: grants[0].ID, Path: "/srv/code"}, grants[0])
-	assert.Equal(t, FolderGrant{ID: grants[1].ID, Path: "/srv/data", Write: true}, grants[1])
+	assert.Equal(t, FolderGrant{ID: grants[0].ID, Path: "/srv/code", Access: foldercheck.Read}, grants[0])
+	assert.Equal(t, FolderGrant{ID: grants[1].ID, Path: "/srv/data", Access: foldercheck.Write}, grants[1])
 
-	require.NoError(t, s.GrantFolder(ctx, "/srv/code", true))
+	require.NoError(t, s.GrantFolder(ctx, "/srv/code", foldercheck.Write))
 	again := folderGrants(t, s)
-	assert.Equal(t, FolderGrant{ID: grants[0].ID, Path: "/srv/code", Write: true}, again[0], "the first id, read-write")
+	assert.Equal(t, FolderGrant{ID: grants[0].ID, Path: "/srv/code", Access: foldercheck.Write}, again[0], "the first id, read-write")
 
 	require.NoError(t, s.RevokeFolder(ctx, grants[1].ID))
 	assert.Len(t, folderGrants(t, s), 1)
@@ -608,7 +609,7 @@ func TestEachPermissionWritePublishes(t *testing.T) {
 	added, err := s.AddRule(ctx, rule("dev"))
 	published("a rule", err)
 	published("a rule removed", s.RemoveRule(ctx, added.ID))
-	published("a folder grant", s.GrantFolder(ctx, "/srv/code", false))
+	published("a folder grant", s.GrantFolder(ctx, "/srv/code", foldercheck.Read))
 	published("a folder grant revoked", s.RevokeFolder(ctx, folderGrants(t, s)[0].ID))
 
 	assert.ErrorIs(t, s.SetMode(ctx, k8s, "gone", permissions.ModeAuto), ErrClusterGone)
@@ -662,7 +663,7 @@ func TestAWriteThatFailsReachesTheCaller(t *testing.T) {
 	s, db := storeWithClusters(t)
 	ctx := t.Context()
 	require.NoError(t, s.SetMode(ctx, k8s, "dev", permissions.ModeAuto))
-	require.NoError(t, s.GrantFolder(ctx, "/srv/code", false))
+	require.NoError(t, s.GrantFolder(ctx, "/srv/code", foldercheck.Read))
 	grant := folderGrants(t, s)[0]
 	for _, q := range []string{
 		`CREATE TRIGGER refuse_mode_write BEFORE INSERT ON permission_modes BEGIN SELECT RAISE(ABORT, 'refused'); END`,
@@ -681,7 +682,7 @@ func TestAWriteThatFailsReachesTheCaller(t *testing.T) {
 		"the default mode": s.SetMode(ctx, k8s, "*", permissions.ModeReadOnly),
 		"a cluster's mode": s.SetMode(ctx, k8s, "prod", permissions.ModeReadOnly),
 		"a mode cleared":   s.ClearMode(ctx, k8s, "dev"),
-		"a folder grant":   s.GrantFolder(ctx, "/srv/data", true),
+		"a folder grant":   s.GrantFolder(ctx, "/srv/data", foldercheck.Write),
 		"a grant revoked":  s.RevokeFolder(ctx, grant.ID),
 		"a rule": func() error {
 			_, err := s.AddRule(ctx, rule("dev"))

@@ -26,6 +26,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb/appdbtest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
@@ -171,7 +172,7 @@ func TestTheSandboxSectionListsAtMostTwentyFolders(t *testing.T) {
 	s := &service{sandboxState: sandbox.State{Available: true}}
 	var folders []session.Folder
 	for i := range 22 {
-		folders = append(folders, session.Folder{Path: fmt.Sprintf("/f/%02d", i), Write: i%2 == 1})
+		folders = append(folders, session.Folder{Path: fmt.Sprintf("/f/%02d", i), Access: []foldercheck.Access{foldercheck.Read, foldercheck.Write}[i%2]})
 	}
 	section := sectionOf(t, s.withSandbox("", sandboxState{folders: folders}))
 	assert.Len(t, section["read"], 10)
@@ -198,8 +199,8 @@ func TestTheContextListsTheGrants(t *testing.T) {
 	s := serviceWithClusterCards(t, &stubClusterCards{card: "## Cluster\n\n```json\n{}\n```"})
 	home := grantable(t, s)
 	code, svc := filepath.Join(home, "code"), filepath.Join(home, "code", "svc")
-	require.NoError(t, s.GrantFolder(t.Context(), "", code, false))
-	require.NoError(t, s.settings.GrantFolder(t.Context(), filepath.Join(home, "gone"), false))
+	require.NoError(t, s.GrantFolder(t.Context(), "", code, foldercheck.Read))
+	require.NoError(t, s.settings.GrantFolder(t.Context(), filepath.Join(home, "gone"), foldercheck.Read))
 
 	first := sendAndSettle(t, s, nil, "1", "1", "one")
 	context := newestContextOf(t, s, first.ChatID)
@@ -207,7 +208,7 @@ func TestTheContextListsTheGrants(t *testing.T) {
 	assert.Equal(t, map[string]any{"commands": "sandboxed", "network": "unavailable on this machine", "read": []any{code}, "readWrite": []any{}}, sectionOf(t, last),
 		"a refused folder is left out")
 
-	require.NoError(t, s.GrantFolder(t.Context(), first.ChatID, svc, true))
+	require.NoError(t, s.GrantFolder(t.Context(), first.ChatID, svc, foldercheck.Write))
 	sendAndSettle(t, s, &first.ChatID, "1", "2", "two")
 	_, last, _ = strings.Cut(newestContextOf(t, s, first.ChatID), "## Sandbox")
 	assert.Equal(t, map[string]any{"commands": "sandboxed", "network": "unavailable on this machine", "read": []any{code}, "readWrite": []any{svc}}, sectionOf(t, last),

@@ -33,6 +33,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb/appdbtest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
 )
@@ -48,8 +49,8 @@ func newFolderServer(t *testing.T) (*httptest.Server, string) {
 	}
 	store, err := settings.Open(appdbtest.Open(t))
 	require.NoError(t, err)
-	security := settings.NewService(store, func() settings.Zones {
-		return settings.Zones{
+	security := settings.NewService(store, func() foldercheck.Zones {
+		return foldercheck.Zones{
 			Never: []string{filepath.Join(home, ".ssh")},
 			Open:  sandbox.FilePolicy{Read: []string{"/usr", filepath.Join(home, ".nvm"), "/opt/zsh"}, Deny: []string{filepath.Join(home, "Documents")}},
 			Reads: sandbox.Reads{
@@ -173,9 +174,9 @@ func TestTheGrantsNeverReadWhatEveryRunReads(t *testing.T) {
 	store, err := settings.Open(appdbtest.Open(t))
 	require.NoError(t, err)
 	var reads atomic.Int32
-	security := settings.NewService(store, func() settings.Zones {
+	security := settings.NewService(store, func() foldercheck.Zones {
 		reads.Add(1)
-		return settings.Zones{Reads: sandbox.Reads{System: []string{"/usr"}}, Home: home}
+		return foldercheck.Zones{Reads: sandbox.Reads{System: []string{"/usr"}}, Home: home}
 	}, nil, nil, "")
 	srv, _, _ := newChatServerOn(t, sandbox.State{Available: true}, security)
 
@@ -200,12 +201,12 @@ func TestAStoredGrantOutlivesAZonesTimeout(t *testing.T) {
 	require.NoError(t, err)
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	security := settings.NewService(store, func() settings.Zones {
+	security := settings.NewService(store, func() foldercheck.Zones {
 		<-release
-		return settings.Zones{}
+		return foldercheck.Zones{}
 	}, nil, nil, "")
 	srv, _, _ := newChatServerOn(t, sandbox.State{Available: true}, security)
-	require.NoError(t, store.GrantFolder(t.Context(), "/home/me/code", false))
+	require.NoError(t, store.GrantFolder(t.Context(), "/home/me/code", foldercheck.Read))
 
 	folders := firstFrame(t, srv.URL, `subscription { sandboxFoldersStateWatch `+foldersFields+` }`)["sandboxFoldersStateWatch"].(map[string]any)
 	always := folders["always"].([]any)
@@ -380,7 +381,7 @@ func TestSandboxFoldersFailWithTheirRead(t *testing.T) {
 	home := testutil.GrantableDir(t)
 	store, err := settings.Open(appdbtest.Open(t))
 	require.NoError(t, err)
-	security := settings.NewService(store, func() settings.Zones { return settings.Zones{Home: home} }, nil, nil, "")
+	security := settings.NewService(store, func() foldercheck.Zones { return foldercheck.Zones{Home: home} }, nil, nil, "")
 	srv, db, _ := newChatServerOn(t, sandbox.State{Available: true}, security)
 	chatID := newChatOn(t, srv)
 	_, err = db.Write.Exec(`DROP TABLE folder_grants`)
@@ -402,7 +403,7 @@ func TestAFolderWriteThatTookSaysSoWhenTheListsFail(t *testing.T) {
 	settingsDB := appdbtest.Open(t)
 	store, err := settings.Open(settingsDB)
 	require.NoError(t, err)
-	security := settings.NewService(store, func() settings.Zones { return settings.Zones{Home: home} }, nil, nil, "")
+	security := settings.NewService(store, func() foldercheck.Zones { return foldercheck.Zones{Home: home} }, nil, nil, "")
 	srv, _, _ := newChatServerOn(t, sandbox.State{Available: true}, security)
 	// A row whose folder no read can scan, beside the index the grant's upsert needs.
 	for _, q := range []string{
@@ -445,8 +446,8 @@ func sandboxPathServer(t *testing.T, available bool, resolve func(context.Contex
 	require.NoError(t, err)
 	svc = settings.NewService(store, nil, nil, nil, "")
 	if available {
-		zones := func() settings.Zones {
-			return settings.Zones{Open: sandbox.FilePolicy{Read: []string{filepath.Join(base, "open")}}, Home: filepath.Join(base, "home")}
+		zones := func() foldercheck.Zones {
+			return foldercheck.Zones{Open: sandbox.FilePolicy{Read: []string{filepath.Join(base, "open")}}, Home: filepath.Join(base, "home")}
 		}
 		svc = settings.NewService(store, zones, resolve, nil, "timeout")
 		_, err := svc.SetShellPath(t.Context(), []string{filepath.Join(base, "open"), filepath.Join(base, "home/closed")})

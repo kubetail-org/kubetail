@@ -22,13 +22,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 )
 
 // A subagent's session is its parent's under Kind Subagent, compared field by
 // field.
 func TestNarrowKeepsTheParentsIdentity(t *testing.T) {
-	folders := []Folder{{Path: "/Users/me/code", Write: true}}
+	folders := []Folder{{Path: "/Users/me/code", Access: foldercheck.Write}}
 	for _, outside := range []bool{false, true} {
 		parent := Session{Kind: Chat, Outside: outside, Folders: func(context.Context) ([]Folder, error) { return folders, nil }}
 

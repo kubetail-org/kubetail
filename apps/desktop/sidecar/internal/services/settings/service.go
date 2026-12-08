@@ -25,32 +25,15 @@ import (
 	"time"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 )
-
-// Zones is what a PATH folder and a folder grant are judged by: Never, the
-// paths no rule opens; Open, what every run reads, whose Read paths are the
-// open folders and whose Deny paths close what lies under them again; Reads,
-// Open's Read paths in the groups Settings draws; Home, which with its
-// app-data folders no PATH folder may be or hold; NoWrite, what something
-// outside the sandbox runs, which no grant may write; and Links, the links
-// Kubetail followed to its folders, whose parents no grant may write.
-type Zones struct {
-	Never   []string
-	Open    sandbox.FilePolicy
-	Reads   sandbox.Reads
-	Home    string
-	NoWrite []string
-	Links   []realpath.Link
-}
 
 // Service is the store, and the login shell's PATH and the zones the PATH
 // setting is judged by.
 type Service struct {
 	*Store
 	// zones and resolve are nil on a machine with no sandbox.
-	zones   func() Zones
+	zones   func() foldercheck.Zones
 	resolve func(context.Context) ([]string, error)
 
 	// pathMu guards fault, why the last read of the login shell failed, ""
@@ -66,8 +49,8 @@ type Service struct {
 	// scanMu guards scan, the read of the zones in flight, nil when none is.
 	scanMu sync.Mutex
 	scan   *zonesScan
-	// checkFolder is the package's checkFolder, or a test's stand-in.
-	checkFolder func(path string, write bool, z zones, pathNoWrite []string, stored bool) error
+	// check and checkStored are foldercheck's, or a test's stand-ins.
+	check, checkStored checkFunc
 	// writing holds one write of the shell's PATH at a time.
 	writing chan struct{}
 	// defaults is what $PATH expands to before a read of the shell ever
@@ -84,8 +67,8 @@ const DiskTimeout = 5 * time.Second
 // read of the shell; resolve runs the login shell for a refresh; fault is why
 // the launch's read failed, "" when it answered. defaults is what $PATH
 // expands to before a read of the shell ever answered.
-func NewService(store *Store, zones func() Zones, resolve func(context.Context) ([]string, error), defaults []string, fault string) *Service {
-	return &Service{Store: store, zones: zones, resolve: resolve, defaults: defaults, fault: fault, diskTimeout: DiskTimeout, checkFolder: checkFolder, writing: make(chan struct{}, 1)}
+func NewService(store *Store, zones func() foldercheck.Zones, resolve func(context.Context) ([]string, error), defaults []string, fault string) *Service {
+	return &Service{Store: store, zones: zones, resolve: resolve, defaults: defaults, fault: fault, diskTimeout: DiskTimeout, check: foldercheck.Check, checkStored: foldercheck.CheckStored, writing: make(chan struct{}, 1)}
 }
 
 // ErrNoSandbox is a change to the PATH on a machine with no sandbox.
@@ -130,7 +113,7 @@ func (s *Service) SetShellPath(ctx context.Context, dirs []string) (changed bool
 	if changed {
 		// A diagnostic: its stats run after the write, so one that hangs on
 		// a dead mount never holds it.
-		go logToolMoves(before, dirs, zonesOf(snap.zones).open, statTool)
+		go logToolMoves(before, dirs, searchZonesOf(snap.zones).open, statTool)
 	}
 	return changed, nil
 }
@@ -217,7 +200,7 @@ func (s *Service) PathFolders(ctx context.Context) (PathSetting, []CheckedFolder
 		return p.setting, nil, err
 	}
 	check := NewRunCheck(p.snap.zones.Open, p.snap.zones.Never, p.snap.zones.Home)
-	check.checkFolder = s.checkFolder
+	check.check = s.check
 	checked, ok := readWithin(ctx, s.diskTimeout, func() []CheckedFolder { return check.Folders(p.search) })
 	if !ok {
 		checked = make([]CheckedFolder, len(p.search))

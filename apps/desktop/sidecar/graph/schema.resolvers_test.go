@@ -54,6 +54,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/logging"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/oskeyring/oskeyringtest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster/clustercard"
@@ -3733,7 +3734,7 @@ func newSandboxDefaultServer(t *testing.T, none bool) (*httptest.Server, *settin
 	cfg, err := settings.Open(db)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, cfg.Close()) })
-	zones := func() settings.Zones { return settings.Zones{} }
+	zones := func() foldercheck.Zones { return foldercheck.Zones{} }
 	if none {
 		zones = nil
 	}

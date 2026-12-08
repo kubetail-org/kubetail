@@ -27,6 +27,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
 )
 
@@ -81,7 +82,7 @@ func TestGrantedComparesResolvedPaths(t *testing.T) {
 	assert.True(t, ok, "a closed folder above the grant is the grant it opens")
 	assert.Equal(t, project, got)
 
-	svc := session.Folder{Path: g.in("code/svc"), Write: true}
+	svc := session.Folder{Path: g.in("code/svc"), Access: foldercheck.Write}
 	got, ok = g.fence.Granted(t.Context(), []session.Folder{home, svc}, g.in("code/svc/main.go"))
 	assert.True(t, ok)
 	assert.Equal(t, svc, got, "the read-write folder, where one covers the path")

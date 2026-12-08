@@ -29,6 +29,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb/appdbtest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
 )
@@ -198,8 +199,8 @@ func TestAClosedShellFolderIsFoundOnceTyped(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(scripts, "hello"), []byte("#!/bin/sh\necho hi\n"), 0o755))
 	store, err := settings.Open(appdbtest.Open(t))
 	require.NoError(t, err)
-	svc := settings.NewService(store, func() settings.Zones {
-		return settings.Zones{Never: f.fake.never, Open: f.fake.system.Files}
+	svc := settings.NewService(store, func() foldercheck.Zones {
+		return foldercheck.Zones{Never: f.fake.never, Open: f.fake.system.Files}
 	}, nil, nil, "")
 	_, err = svc.SetShellPath(t.Context(), []string{scripts})
 	require.NoError(t, err)

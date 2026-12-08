@@ -33,6 +33,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/safe"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools/internal/fileguard"
@@ -127,7 +128,7 @@ func (t *Tool) Approval(ctx context.Context, rt tools.Runtime, raw json.RawMessa
 	if err != nil {
 		return tools.Approval{}, tools.FoldersUnread(Name, err)
 	}
-	if folder, ok := t.fence.Granted(ctx, granted, path); ok && folder.Write {
+	if folder, ok := t.fence.Granted(ctx, granted, path); ok && folder.Access == foldercheck.Write {
 		return tools.Approval{Skip: true, Folder: &folder}, nil
 	}
 	return tools.Approval{}, nil

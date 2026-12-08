@@ -95,7 +95,7 @@ Kubetail's folders are the fence a sandboxed command must not read, and a symlin
 
 ### FOLD-9
 
-- **Where:** `sidecar/internal/services/settings/folders.go`
+- **Where:** `sidecar/internal/run/foldercheck/foldercheck.go`
 - **Records:** [assumption](../adr/2026-11-24-follow-a-link-to-a-kubetail-folder-once-at-start-and-refuse-one-below-it.md)
 - `TestAWriteGrantOnOrAboveALinkParentIsRefused` — at the grant and for a stored grant, rule `link-parent`.
 - Note: a read-only grant of a link parent is accepted.

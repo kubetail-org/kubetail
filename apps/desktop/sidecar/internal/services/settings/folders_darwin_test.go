@@ -22,37 +22,14 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-)
 
-// macOS's filesystems open a folder under any casing of its name, and the
-// zones are compared by text, so a grant spelled in another case is refused
-// with the disk's spelling, and a stored one has moved.
-func TestAFolderSpelledInAnotherCaseIsRefused(t *testing.T) {
-	f := newGrantFixture(t)
-	upper := func(p string) string { return filepath.Join(filepath.Dir(p), strings.ToUpper(filepath.Base(p))) }
-	if _, err := os.Stat(upper(f.home)); err != nil {
-		t.Skip("the filesystem is case-sensitive")
-	}
-	for path, canonical := range map[string]string{
-		upper(f.home):                          f.home,
-		upper(f.in("code/svc")):                f.in("code/svc"),
-		filepath.Join(upper(f.home), ".local"): f.in(".local"),
-	} {
-		err := CheckFolder(path, true, f.zones, nil)
-		var r FolderRefusal
-		require.ErrorAs(t, err, &r, path)
-		assert.Equal(t, "spelling", r.Rule, path)
-		assert.Equal(t, canonical, r.Target, path)
-		assert.Equal(t, "moved", ruleOf(t, CheckStoredFolder(path, true, f.zones, nil)), path)
-	}
-	assert.Equal(t, "home", ruleOf(t, CheckFolder(f.home, true, f.zones, nil)), "spelled as listed, the home's own rule answers")
-	assert.Equal(t, "home", ruleOf(t, CheckFolder(f.home, true, Zones{Home: upper(f.home)}, nil)), "a zone in another case is canonical too")
-}
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
+)
 
 func TestWideHoldsTheVolumesOnMacOS(t *testing.T) {
 	f := newGrantFixture(t)
 	store := newStore(t)
-	s := NewService(store, func() Zones { return f.zones }, nil, nil, "")
+	s := NewService(store, func() foldercheck.Zones { return f.zones }, nil, nil, "")
 	wide, err := s.WideFolders(t.Context())
 	require.NoError(t, err)
 	assert.Contains(t, wide, "/Volumes")
@@ -67,7 +44,7 @@ func TestWideSpellsTheHomeAsTheDiskDoes(t *testing.T) {
 		t.Skip("the filesystem is case-sensitive")
 	}
 	store := newStore(t)
-	s := NewService(store, func() Zones { return Zones{Home: upper} }, nil, nil, "")
+	s := NewService(store, func() foldercheck.Zones { return foldercheck.Zones{Home: upper} }, nil, nil, "")
 
 	wide, err := s.WideFolders(t.Context())
 	require.NoError(t, err)

@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 )
 
@@ -32,28 +33,26 @@ type pathDir struct {
 	info os.FileInfo // the folder the filter checked, which a duplicate is compared with
 }
 
-// zones is Zones as the checks read it, each path as the zones list it. A
-// folder is compared with them as files (realpath.UnderAny, realpath.Same), never
-// by text.
-type zones struct {
-	never, broad, read, deny, noWrite []string
-	home                              string // "" for none
-	links                             []realpath.Link
+// searchZones is the zones as a PATH folder's search reads them, each path as the
+// zones list it. A folder is compared with them as files (realpath.UnderAny),
+// never by text.
+type searchZones struct {
+	never, broad, read, deny []string
 }
 
-func zonesOf(z Zones) zones {
-	return zones{never: z.Never, broad: sandbox.Broad(z.Home), read: z.Open.Read, deny: z.Open.Deny, noWrite: z.NoWrite, home: z.Home, links: z.Links}
+func searchZonesOf(z foldercheck.Zones) searchZones {
+	return searchZones{never: z.Never, broad: sandbox.Broad(z.Home), read: z.Open.Read, deny: z.Open.Deny}
 }
 
 // open reports whether target is under a Read path and no Deny path: every
 // run reads it already.
-func (z zones) open(target string) bool {
+func (z searchZones) open(target string) bool {
 	return realpath.UnderAny(target, z.read) && !realpath.UnderAny(target, z.deny)
 }
 
 // filterDir is dir as a pathDir, or the rule that drops it: the sandbox's
 // rules for a folder a run may search, then this list's own.
-func filterDir(dir string, z zones) (pathDir, string) {
+func filterDir(dir string, z searchZones) (pathDir, string) {
 	target, info, reason := sandbox.SearchFolder(dir, z.never, z.broad)
 	switch {
 	case reason != "":

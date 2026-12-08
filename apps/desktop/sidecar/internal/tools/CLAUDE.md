@@ -89,8 +89,8 @@ each tool words its own refusal.
   `OpenWorkspace`'s root; else the path, once `Holds` finds it outside.
 - **A granted folder is reached by handle** (`grant.go`, `walk.go`). `WithHidden` gives the fence the
   zones' `Never` and `Closed` paths, **compared as files each time, never cached**. `Granted`
-  resolves on a goroutine abandoned when `ctx` ends (a dead network mount blocks in a syscall),
-  answering false so the tool asks. `Walk` opens `/` as an `os.Root` and walks down without
+  is `foldercheck.Set.Covering`, resolved on a goroutine abandoned when `ctx` ends (a dead network
+  mount blocks in a syscall), answering false so the tool asks. `Walk` opens `/` as an `os.Root` and walks down without
   following links, compares each handle with the closed paths, and never reads through a folder
   that was missing at the walk. `WalkRefusal` is its one wording for the model.
   → [path grants](../../../docs/security/2026-10-04-path-grants.md),
@@ -244,8 +244,9 @@ turn](../../../docs/security/2026-09-22-bash-offered-to-every-turn.md).
   not cleaned up: what it makes after its owner is gone, the next start's sweep removes.
 - The cluster's kubectl cache is keyed by `serverKey(uid)`; the kubeconfig names a fixed server →
   [ADR](../../../docs/adr/2026-10-17-a-sandboxed-kubeconfig-names-a-fixed-server.md).
-- Folder grants are rechecked at the run (`grantRules`), and a read of them that fails fails the
-  run → [path grants](../../../docs/security/2026-10-04-path-grants.md).
+- Folder grants are rechecked at the run (`grantRules`: `foldercheck.CheckStored` over the run's
+  own zones, then `Set.Policy`), and a read of them that fails fails the run →
+  [path grants](../../../docs/security/2026-10-04-path-grants.md).
 - Tests lay folders out under Kubetail's three as `app/paths.go` does (`kubetailDirs`). `onRunDir` is
   a test's hook on a run's fresh directory.
 
