@@ -84,10 +84,13 @@ func ClusterID(integration, key string) (string, bool) {
 	if integration != Name {
 		return "", false
 	}
-	return key, true
+	return string(ClusterOf(key)), true
 }
 
-// TargetKey is the key of a cluster's target, the inverse of ClusterID.
+// ClusterOf is the cluster a Kubernetes target's key names.
+func ClusterOf(key string) apimeta.ClusterID { return apimeta.ClusterID(key) }
+
+// TargetKey is the key of a cluster's target, the inverse of ClusterOf.
 func TargetKey(id apimeta.ClusterID) string { return string(id) }
 
 type integration struct {
@@ -149,7 +152,7 @@ func (k *integration) ListenForTargetChanges(ctx context.Context) <-chan struct{
 // deletion or with its sync off fails with disabled; one with no trusted cache
 // yet with not_ready.
 func (k *integration) Read(ctx context.Context, t monitor.Target) (monitor.Reading, error) {
-	id := apimeta.ClusterID(t.Key)
+	id := ClusterOf(t.Key)
 	c, err := k.svc.Clusters().Get(ctx, id)
 	switch {
 	case err != nil:

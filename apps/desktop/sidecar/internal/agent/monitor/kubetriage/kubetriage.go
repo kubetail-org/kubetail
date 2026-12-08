@@ -54,13 +54,12 @@ func (tr *triager) Triage(ctx context.Context, t monitor.Target, uid, brief stri
 	if err != nil {
 		return monitor.TriageResult{}, &monitor.TriageError{Code: monitor.TriageCodeModelUnavailable, Err: err}
 	}
-	clusterID, _ := kubesignals.ClusterID(kubesignals.Name, t.Key) // a Kubernetes target's key is always its cluster's id
-	res, err := tr.runs.RunMonitor(ctx, apimeta.ClusterID(clusterID), uid, target, brief,
+	res, err := tr.runs.RunMonitor(ctx, kubesignals.ClusterOf(t.Key), uid, target, brief,
 		func(ctx context.Context, tx *sql.Tx, runID chat.RunID) (bool, error) {
 			return admit(ctx, tx, string(runID))
 		})
 	if err != nil {
-		return monitor.TriageResult{}, &monitor.TriageError{Code: codeOf(err), Err: err}
+		return monitor.TriageResult{}, &monitor.TriageError{Code: triageCodeOf(err), Err: err}
 	}
 	out := monitor.TriageResult{Report: res.Report}
 	switch res.Status {
@@ -77,8 +76,8 @@ func (tr *triager) Triage(ctx context.Context, t monitor.Target, uid, brief stri
 	return out, nil
 }
 
-// codeOf is the core's code for a run chat would not start.
-func codeOf(err error) monitor.TriageErrorCode {
+// triageCodeOf is the core's code for a run chat would not start.
+func triageCodeOf(err error) monitor.TriageErrorCode {
 	switch {
 	case errors.Is(err, chat.ErrServerChanged), errors.Is(err, monitor.ErrTargetMoved):
 		return monitor.TriageCodeServerChanged
