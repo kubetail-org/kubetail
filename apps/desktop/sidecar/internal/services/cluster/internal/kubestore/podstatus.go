@@ -110,12 +110,19 @@ func podStatus(pod map[string]any, conditions []conditionRow) objectStatus {
 	return readPod(pod, conditions).status()
 }
 
-// status is the pod's status, read from its pod-level facts and its containers' statuses as
-// they now read, and from nothing else in a container. A running pod that is not ready reads
-// NotReady, and a pod in phase Failed is failing whatever its label. Its time is the one on
-// the fact the label came from: the Ready condition's for a reading readiness decides.
+// status is the pod's status, read from its containers' ordinary statuses, as the body alone
+// says.
 func (p podReading) status() objectStatus {
-	s := p.reading()
+	return p.statusWith(ordinaryStatuses(p.inits), ordinaryStatuses(p.regulars))
+}
+
+// statusWith is the pod's status, read from its pod-level facts and from inits and regulars,
+// its containers' statuses in the order of p.inits and p.regulars, and from nothing else in a
+// container. A running pod that is not ready reads NotReady, and a pod in phase Failed is
+// failing whatever its label. Its time is the one on the fact the label came from: the Ready
+// condition's for a reading readiness decides.
+func (p podReading) statusWith(inits, regulars []objectStatus) objectStatus {
+	s := p.reading(inits, regulars)
 	if s.Label == "" {
 		return objectStatus{}
 	}
@@ -133,13 +140,13 @@ func (p podReading) status() objectStatus {
 }
 
 // reading is the pod's label, its verdict and the time on the fact it came from, 0 for a fact
-// with none.
+// with none, given its containers' statuses as statusWith takes them.
 // A pod-level fact decides outright: a deletion, a pod-level reason or the phase Unknown.
 // Then the init container an initializing pod waits on, behind `Init:`. Then the regular
 // containers and the native sidecars not started: the worst of a pod still running, the
 // failure of one that failed and the completion of one that succeeded. A pod none of these
 // speaks for reads its scheduling gate, else its phase.
-func (p podReading) reading() objectStatus {
+func (p podReading) reading(inits, regulars []objectStatus) objectStatus {
 	finished := p.phase == "Succeeded" || p.phase == "Failed"
 	switch {
 	case p.deleting && p.reason == "NodeLost":
@@ -152,11 +159,12 @@ func (p podReading) reading() objectStatus {
 		return objectStatus{Label: p.phase, Verdict: VerdictFailing}
 	}
 	if !p.initialized {
-		for _, c := range p.inits {
+		for i, c := range p.inits {
 			if !c.holdsPod {
 				continue
 			}
-			switch c.status.Label {
+			status := inits[i]
+			switch status.Label {
 			// A container that runs, or waits its turn, reads its place in the order.
 			case "", "Running", "NotReady", "PodInitializing", "Completed":
 				label := LabelInitPrefix + strconv.Itoa(c.position) + "/" + strconv.Itoa(p.initTotal)
@@ -164,18 +172,18 @@ func (p podReading) reading() objectStatus {
 			}
 			// Any other init container blocks the pod: pending on its way up, else failing, even
 			// for a reason that names a pod's success.
-			s := objectStatus{Label: LabelInitPrefix + c.status.Label, Verdict: VerdictFailing, ClusterAt: c.status.ClusterAt}
-			if c.status.Verdict == VerdictPending {
+			s := objectStatus{Label: LabelInitPrefix + status.Label, Verdict: VerdictFailing, ClusterAt: status.ClusterAt}
+			if status.Verdict == VerdictPending {
 				s.Verdict = VerdictPending
 			}
 			return s
 		}
 	}
-	worst, ok := p.worstContainer()
+	worst, ok := p.worstContainer(inits, regulars)
 	switch {
 	case p.phase == "Succeeded":
-		if i := slices.IndexFunc(p.regulars, func(c podContainer) bool { return c.status.Label == "Completed" }); i >= 0 {
-			return objectStatus{Label: "Completed", Verdict: VerdictOK, ClusterAt: p.regulars[i].status.ClusterAt}
+		if i := slices.IndexFunc(regulars, func(s objectStatus) bool { return s.Label == "Completed" }); i >= 0 {
+			return objectStatus{Label: "Completed", Verdict: VerdictOK, ClusterAt: regulars[i].ClusterAt}
 		}
 	case p.phase == "Failed":
 		if ok && worst.Verdict == VerdictFailing {
@@ -193,19 +201,20 @@ func (p podReading) reading() objectStatus {
 }
 
 // worstContainer is the worst-ranked status among the regular containers and the native
-// sidecars not started, the first in that order among equals, and whether any has one. A
-// sidecar that has not started in an initialized pod is restarting, and no init step reads it.
-func (p podReading) worstContainer() (objectStatus, bool) {
-	candidates := slices.Clone(p.regulars)
-	for _, c := range p.inits {
+// sidecars not started, of inits and regulars as statusWith takes them, the first in that
+// order among equals, and whether any has one. A sidecar that has not started in an
+// initialized pod is restarting, and no init step reads it.
+func (p podReading) worstContainer(inits, regulars []objectStatus) (objectStatus, bool) {
+	candidates := slices.Clone(regulars)
+	for i, c := range p.inits {
 		if c.isSidecar && c.holdsPod {
-			candidates = append(candidates, c)
+			candidates = append(candidates, inits[i])
 		}
 	}
 	var worst objectStatus
-	for _, c := range candidates {
-		if c.status.Label != "" && (worst.Label == "" || rankOf(c.status) < rankOf(worst)) {
-			worst = c.status
+	for _, s := range candidates {
+		if s.Label != "" && (worst.Label == "" || rankOf(s) < rankOf(worst)) {
+			worst = s
 		}
 	}
 	return worst, worst.Label != ""
