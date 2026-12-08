@@ -36,7 +36,7 @@ type containerRow struct {
 	LastExitCode    *int64  `json:"last_exit_code"`
 	LastContainerID *string `json:"last_container_id"`
 	// LastStartedAt and LastFinishedAt are when the last instance ran, in millis, by the
-	// kubelet's clock. The history keeps them; the containers table does not.
+	// kubelet's clock.
 	LastStartedAt  *int64 `json:"last_started_at"`
 	LastFinishedAt *int64 `json:"last_finished_at"`
 	// RunningImage is the image the instance runs, as the kubelet reports it, which lags
@@ -48,13 +48,11 @@ type containerRow struct {
 	MemoryLimit   *float64 `json:"memory_limit"`
 	// StatusLabel and StatusVerdict are the container's status (containerstatus.go), and
 	// StatusExpiresAt when it stops being true, for a retry (podrecovery.go). RetryFirstSeenAt
-	// is when the cache first saw the run's retry, by its clock, and IsCrashLoopRetry says the
-	// container reads as recovering on a crash loop's retry.
+	// is when the cache first saw the run's retry, by its clock.
 	StatusLabel      *string `json:"status_label"`
 	StatusVerdict    *string `json:"status_verdict"`
 	StatusExpiresAt  *int64  `json:"status_expires_at"`
 	RetryFirstSeenAt *int64  `json:"retry_first_seen_at"`
-	IsCrashLoopRetry int64   `json:"is_crash_loop_retry"`
 }
 
 // containersOf reads a core Pod's containers, init containers first, each in spec order.
@@ -169,15 +167,16 @@ func nestedInt64Ptr(m map[string]any, fields ...string) *int64 {
 	return &n
 }
 
-// nestedMillisPtr is the timestamp at fields in millis, or nil where there is none or it does
-// not parse.
+// nestedMillisPtr is the timestamp at fields in millis, or nil where there is none, it does
+// not parse or it is not after the epoch: the kubelet reports the epoch for a container that
+// never started.
 func nestedMillisPtr(m map[string]any, fields ...string) *int64 {
 	s := nestedStringPtr(m, fields...)
 	if s == nil {
 		return nil
 	}
 	ms, ok := parseMillis(*s)
-	if !ok {
+	if !ok || ms <= 0 {
 		return nil
 	}
 	return &ms

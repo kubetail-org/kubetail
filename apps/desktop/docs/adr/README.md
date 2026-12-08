@@ -270,9 +270,10 @@ What differs here:
 | 2026-12-07 | [Read a status per container, and a pod's from its worst](2026-12-07-read-a-status-per-container-and-the-pods-from-its-worst.md) | cross-cutting | Accepted |
 | 2026-12-07 | [A Pending Pod being deleted opens no pod_pending incident](2026-12-07-a-pending-pod-being-deleted-opens-no-pod-pending-incident.md) | sidecar | Accepted |
 | 2026-12-07 | [A Pod recovering from a crash loop is the crash loop's](2026-12-07-a-pod-recovering-from-a-crash-loop-is-the-crash-loops.md) | sidecar | Accepted |
-| 2026-12-07 | [Hold a recovering Pod for the crash loop only after a back-off](2026-12-07-hold-a-recovering-pod-for-the-crash-loop-only-after-a-back-off.md) | sidecar | Accepted |
+| 2026-12-07 | [Hold a recovering Pod for the crash loop only after a back-off](2026-12-07-hold-a-recovering-pod-for-the-crash-loop-only-after-a-back-off.md) | sidecar | Superseded by [2026-12-08-judge-a-crash-loops-retry-in-the-monitor-from-the-last-runs-times](2026-12-08-judge-a-crash-loops-retry-in-the-monitor-from-the-last-runs-times.md) |
 | 2026-12-07 | [Name a cache column after its Kubernetes field, by one convention](2026-12-07-name-a-cache-column-after-its-kubernetes-field-by-one-convention.md) | sidecar | Superseded by [2026-12-07-name-a-sqlite-column-by-one-convention-in-all-three-databases](2026-12-07-name-a-sqlite-column-by-one-convention-in-all-three-databases.md) |
 | 2026-12-07 | [Name a SQLite column by one convention in all three databases](2026-12-07-name-a-sqlite-column-by-one-convention-in-all-three-databases.md) | sidecar | Accepted |
 | 2026-12-07 | [Alert at an incident's first occurrence, with no baseline](2026-12-07-alert-at-an-incidents-first-occurrence-with-no-baseline.md) | cross-cutting | Accepted |
 | 2026-12-07 | [Open a monitor incident for an object that stays pending too long](2026-12-07-open-a-monitor-incident-for-an-object-that-stays-pending-too-long.md) | sidecar | Accepted |
 | 2026-12-08 | [Keep a crash-loop incident open while its Pod reads as recovering](2026-12-08-keep-a-crash-loop-incident-open-while-its-pod-reads-as-recovering.md) | sidecar | Accepted |
+| 2026-12-08 | [Judge a crash loop's retry in the monitor, from the last run's times the cache stores](2026-12-08-judge-a-crash-loops-retry-in-the-monitor-from-the-last-runs-times.md) | sidecar | Accepted |

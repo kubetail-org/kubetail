@@ -392,7 +392,8 @@ func flipStatus(u *unstructured.Unstructured, ready bool) {
 	}
 }
 
-// A last instance's times are read in millis, and one missing or unparsable is none.
+// A last instance's times are read in millis, and one missing, unparsable or not after the
+// epoch is none.
 func TestALastRunsTimesAreReadInMillis(t *testing.T) {
 	t.Parallel()
 
@@ -405,6 +406,8 @@ func TestALastRunsTimesAreReadInMillis(t *testing.T) {
 		"missing":      {nil, nil},
 		"unparsable":   {"yesterday", nil},
 		"not a string": {int64(5), nil},
+		"the epoch":    {"1970-01-01T00:00:00Z", nil},
+		"before it":    {"1969-12-31T23:59:59Z", nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

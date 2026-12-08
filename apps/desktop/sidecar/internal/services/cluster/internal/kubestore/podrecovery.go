@@ -52,9 +52,6 @@ const (
 	// proven retry may first read Recovering · Running. Keep it under the monitor's
 	// pendingWindow (monitor/kubesignals).
 	recoveringFor = 10 * time.Minute
-	// crashLoopRun is the longest run of a restarted container that leaves its next retry a
-	// crash loop's: the kubelet keeps a container's back-off for as long after a restart.
-	crashLoopRun = 10 * time.Minute
 	// settledAfter is how long after its start, by the kubelet's clock, a retry reads its
 	// ordinary status whatever its row holds: proven within recoveringFor of the time it counts
 	// from, which is never later than its start, it reads Recovering · Running for recoveringFor
@@ -75,23 +72,17 @@ type retry struct {
 	startedAt int64
 	// probed says the container has a readiness probe, and ready that it passes.
 	probed, ready bool
-	// crashLoop says the retry is a crash loop's: the run before it was itself a restart and
-	// lasted less than crashLoopRun. A run missing its start or finish is not known to be one.
-	crashLoop bool
 }
 
 // retryOf reads a container status's running retry: a run of a container that has run
 // before. A run with no start time makes no retry. probed and ready are the container's.
 func retryOf(c map[string]any, probed, ready bool) (retry, bool) {
 	started := millisAt(c, "state", "running", "startedAt")
-	last, ranBefore := nestedMap(c, "lastState", "terminated")
+	_, ranBefore := nestedMap(c, "lastState", "terminated")
 	if started <= 0 || (!ranBefore && intAt(c, "restartCount") == 0) {
 		return retry{}, false
 	}
-	lastStarted, lastFinished := millisAt(last, "startedAt"), millisAt(last, "finishedAt")
-	crashLoop := intAt(c, "restartCount") >= 2 && lastStarted > 0 && lastFinished > 0 &&
-		lastFinished-lastStarted < crashLoopRun.Milliseconds()
-	return retry{startedAt: started, probed: probed, ready: ready, crashLoop: crashLoop}, true
+	return retry{startedAt: started, probed: probed, ready: ready}, true
 }
 
 // storedContainer is the status a container's row holds, which a write replacing it reads.
@@ -106,8 +97,6 @@ type storedContainer struct {
 	containerID  string
 	// statusExpiresAt is the row's status_expires_at, 0 for none.
 	statusExpiresAt int64
-	// isCrashLoopRetry is the row's is_crash_loop_retry.
-	isCrashLoopRetry int64
 }
 
 // resolve is the container at now, by the cache's clock, with its retry resolved against
@@ -158,15 +147,10 @@ func (c podContainer) resolve(now int64, stored storedContainer, found bool) pod
 	if !r.probed {
 		proven = wasRunning || now >= startingUntil
 	}
-	var isCrashLoopRetry int64
-	if r.crashLoop {
-		isCrashLoopRetry = 1
-	}
 	switch {
 	case !proven && now < startingUntil:
 		c.status = objectStatus{Label: recoveringStarting, Verdict: verdictFailing, ClusterAt: r.startedAt}
 		c.statusExpiresAt = startingUntil
-		c.isCrashLoopRetry = isCrashLoopRetry
 		return c
 	case !proven, !wasRunning && now-start >= recoveringFor.Milliseconds():
 		return c
@@ -178,7 +162,6 @@ func (c podContainer) resolve(now int64, stored storedContainer, found bool) pod
 	if until > now {
 		c.status = objectStatus{Label: recoveringRunning, Verdict: verdictPending, ClusterAt: r.startedAt}
 		c.statusExpiresAt = until
-		c.isCrashLoopRetry = isCrashLoopRetry
 	}
 	return c
 }
@@ -229,7 +212,7 @@ func storedContainersOf(ctx context.Context, st stmts, uid string) (map[string]s
 		var name string
 		var s storedContainer
 		if err := rows.Scan(&name, &s.isInit, &s.position, &s.statusLabel, &s.statusVerdict, &s.restartCount, &s.containerID, &s.statusExpiresAt,
-			&s.retryFirstSeenAt, &s.isCrashLoopRetry); err != nil { // coverage:ignore name is NOT NULL and the rest are selected non-NULL
+			&s.retryFirstSeenAt); err != nil { // coverage:ignore name is NOT NULL and the rest are selected non-NULL
 			rows.Close()
 			return nil, err
 		}
@@ -251,7 +234,6 @@ type containerStatusRow struct {
 	StatusVerdict    *string `json:"status_verdict"`
 	StatusExpiresAt  *int64  `json:"status_expires_at"`
 	RetryFirstSeenAt *int64  `json:"retry_first_seen_at"`
-	IsCrashLoopRetry int64   `json:"is_crash_loop_retry"`
 }
 
 // rereadExpiredStatuses rereads each pod whose status expired by now, a batch to a transaction,
@@ -344,8 +326,7 @@ func (e expiredStatus) status(now int64, stored map[string]storedContainer) (obj
 		var rows []containerStatusRow
 		for name, s := range stored {
 			rows = append(rows, containerStatusRow{Name: name, IsInit: s.isInit, Position: s.position,
-				StatusLabel: nonEmpty(s.statusLabel), StatusVerdict: nonEmpty(s.statusVerdict), RetryFirstSeenAt: nonZero(s.retryFirstSeenAt),
-				IsCrashLoopRetry: s.isCrashLoopRetry})
+				StatusLabel: nonEmpty(s.statusLabel), StatusVerdict: nonEmpty(s.statusVerdict), RetryFirstSeenAt: nonZero(s.retryFirstSeenAt)})
 		}
 		return e.stored, 0, rows
 	}
@@ -355,7 +336,7 @@ func (e expiredStatus) status(now int64, stored map[string]storedContainer) (obj
 		for _, c := range list {
 			rows = append(rows, containerStatusRow{Name: c.name, IsInit: isInit, Position: int64(c.position),
 				StatusLabel: nonEmpty(c.status.Label), StatusVerdict: nonEmpty(c.status.Verdict), StatusExpiresAt: nonZero(c.statusExpiresAt),
-				RetryFirstSeenAt: nonZero(c.retryFirstSeenAt), IsCrashLoopRetry: c.isCrashLoopRetry})
+				RetryFirstSeenAt: nonZero(c.retryFirstSeenAt)})
 		}
 	}
 	add(pod.inits, 1)

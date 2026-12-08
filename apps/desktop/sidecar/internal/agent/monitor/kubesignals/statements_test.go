@@ -400,6 +400,74 @@ func TestAPodThatRestartedOnceIsNoCrashLoops(t *testing.T) {
 	}
 }
 
+// A retry is the crash loop's only when its container runs and reads as recovering, has
+// restarted at least twice, and ran less than crashLoopRun the run before. Any
+// other retry's Pod is one that is not ready: its Deployment reports
+// replicas_unavailable.
+func TestARetryIsTheCrashLoopsOnlyAfterAShortRestartedRun(t *testing.T) {
+	now := time.Now()
+	ended := now.Add(-time.Minute)
+	lasting := func(run time.Duration) func(map[string]any) {
+		return func(st map[string]any) { st["lastState"] = lastRunOf(ended.Add(-run), ended) }
+	}
+	without := func(field string) func(map[string]any) {
+		return func(st map[string]any) {
+			delete(st["lastState"].(map[string]any)["terminated"].(map[string]any), field)
+		}
+	}
+	for _, tt := range []struct {
+		name string
+		edit func(map[string]any)
+		held bool
+	}{
+		{"a run just under the bound", lasting(crashLoopRun - time.Second), true},
+		{"a restart count of 1", func(st map[string]any) { st["restartCount"] = int64(1) }, false},
+		{"a run of the bound", lasting(crashLoopRun), false},
+		{"a run past the bound", lasting(crashLoopRun + time.Minute), false},
+		{"no start", without("startedAt"), false},
+		{"no finish", without("finishedAt"), false},
+		{"a waiting reason that reads as recovering", func(st map[string]any) {
+			st["state"] = map[string]any{"waiting": map[string]any{"reason": "Recovering · Starting"}}
+		}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := retryingPod(now, "uid-1", "web-a", underWeb())
+			tt.edit(retriesOf(p)[0])
+			r := readingOf(t, newFake(t, append(webDeployment(1, 0), p)...))
+
+			if tt.held {
+				assert.Equal(t, []monitor.Recovery{{Signal: SignalCrashLoop, SubjectKey: webKey}}, r.Recovering)
+				assert.Empty(t, r.Observations)
+				return
+			}
+			assert.Empty(t, r.Recovering)
+			assert.Equal(t, []string{webKey}, slices.Collect(maps.Keys(observed(r, SignalReplicasUnavailable))))
+		})
+	}
+}
+
+// A container that ran briefly before its last restart but has run long since
+// reads Running, not recovering: it holds no Pod for the crash loop, though
+// another container's first restart has the Pod read as recovering.
+func TestAShortRestartedRunOnASettledContainerIsNoCrashLoops(t *testing.T) {
+	now := time.Now()
+	p := atRestartCount(retryingPod(now, "uid-1", "web-a", underWeb()), 1)
+	p["spec"].(map[string]any)["containers"] = append(p["spec"].(map[string]any)["containers"].([]any), map[string]any{"name": "worker", "image": "worker:1"})
+	status := p["status"].(map[string]any)
+	status["containerStatuses"] = append(status["containerStatuses"].([]any), map[string]any{"name": "worker", "image": "worker:1",
+		"ready": true, "restartCount": int64(7),
+		"state":     map[string]any{"running": map[string]any{"startedAt": now.Add(-time.Hour).UTC().Format(time.RFC3339)}},
+		"lastState": lastRun(now.Add(-time.Hour))})
+	f := newFake(t, append(webDeployment(1, 0), p)...)
+	require.Equal(t, [][]any{{"app", "Recovering · Starting"}, {"worker", "Running"}},
+		f.store.Query(t, `SELECT name, status_label FROM containers ORDER BY name`))
+
+	r := readingOf(t, f)
+
+	assert.Empty(t, r.Recovering)
+	assert.Equal(t, []string{webKey}, slices.Collect(maps.Keys(observed(r, SignalReplicasUnavailable))))
+}
+
 // An established crash loop is one crash_loop across its retries, a regular and
 // an init container's: each reading reports crash_loop while the container waits
 // out its back-off, and nothing while it retries, from a cache's first sight of
@@ -450,8 +518,14 @@ func retryingPod(now time.Time, uid, name string, owner map[string]any) map[stri
 // lastRun is the lastState of a container whose last run lasted a minute and
 // ended at ended, in an error.
 func lastRun(ended time.Time) map[string]any {
+	return lastRunOf(ended.Add(-time.Minute), ended)
+}
+
+// lastRunOf is the lastState of a container whose last run started at started
+// and ended at ended, in an error.
+func lastRunOf(started, ended time.Time) map[string]any {
 	return map[string]any{"terminated": map[string]any{"reason": "Error", "exitCode": int64(1),
-		"startedAt":  ended.Add(-time.Minute).UTC().Format(time.RFC3339),
+		"startedAt":  started.UTC().Format(time.RFC3339),
 		"finishedAt": ended.UTC().Format(time.RFC3339)}}
 }
 
