@@ -55,12 +55,11 @@ type podContainer struct {
 
 // readContainers reads each container of specs, a spec list, that has a status in statuses, its
 // status list; isInit says they are init containers. retries says the pod can be recovering.
-func readContainers(specs, statuses []any, isInit, retries bool) []podContainer {
-	byName := statusesByName(statuses)
+func readContainers(specs []any, statuses statusList, isInit, retries bool) []podContainer {
 	var out []podContainer
 	for i, item := range specs {
 		spec, _ := item.(map[string]any)
-		if c, ok := byName[stringField(spec, "name")]; ok {
+		if c, ok := statuses.byName[stringField(spec, "name")]; ok {
 			out = append(out, readContainer(c, spec, i, isInit, retries))
 		}
 	}

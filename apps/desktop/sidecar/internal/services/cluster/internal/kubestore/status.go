@@ -67,9 +67,9 @@ func boolReading(ok bool) statusReading {
 
 // statusReaders maps a built-in's identity to its counts, keyed on api GROUP and Kind —
 // never Kind alone: a CRD named "Pod" in its own group is that user's kind, not a
-// built-in whose fields it lacks.
-var statusReaders = map[struct{ group, kind string }]func(*unstructured.Unstructured, []conditionRow) statusReading{
-	{"", "Pod"}:                   statusPod,
+// built-in whose fields it lacks. A Pod's counts come from its container status lists
+// (statusPod).
+var statusReaders = map[[2]string]func(*unstructured.Unstructured, []conditionRow) statusReading{
 	{"", "Node"}:                  statusNode,
 	{"", "PersistentVolumeClaim"}: statusPVC,
 	{"apps", "Deployment"}:        statusReplicaController,
@@ -83,13 +83,22 @@ var statusReaders = map[struct{ group, kind string }]func(*unstructured.Unstruct
 // a reader. conditions are the object's, as conditionsOf reads them. The identity comes from
 // the BODY, so how a collection was addressed can't change how its objects are read.
 func extractStatus(u *unstructured.Unstructured, conditions []conditionRow) statusReading {
+	gk := groupKindOf(u)
+	if gk == podGroupKind {
+		return statusPod(u, readPodStatuses(u.Object))
+	}
 	var reading statusReading
-	if read, ok := statusReaders[struct{ group, kind string }{apiGroup(u.GetAPIVersion()), u.GetKind()}]; ok {
+	if read, ok := statusReaders[gk]; ok {
 		reading = read(u, conditions)
 	}
-	// A phase that is not a string reads as none.
-	reading.Phase, _, _ = unstructured.NestedString(u.Object, "status", "phase")
+	reading.Phase = phaseOf(u)
 	return reading
+}
+
+// phaseOf is the body's status.phase. A phase that is not a string reads as none.
+func phaseOf(u *unstructured.Unstructured) string {
+	phase, _, _ := unstructured.NestedString(u.Object, "status", "phase")
+	return phase
 }
 
 // apiGroup returns the group half of an apiVersion ("apps/v1" → "apps"; core "v1" → "").
@@ -128,21 +137,40 @@ func stringField(m map[string]any, key string) string {
 	return s
 }
 
-// containerScan is what one list of container statuses contributes to a pod's counts.
-type containerScan struct {
+// statusList is one of a pod's container status lists, read in one pass: each status
+// by the name of the container it describes, and the list's counts.
+type statusList struct {
+	byName       map[string]map[string]any
 	ready        int64
 	total        int64
 	restartCount int64
 }
 
-// scanContainers counts one containerStatuses-shaped list, shared by the app and init
-// passes.
-func scanContainers(list []any) containerScan {
-	out := containerScan{total: int64(len(list))}
-	for _, c := range list {
-		m, ok := c.(map[string]any)
+// podStatuses are a pod's two container status lists. A write reads each once, and its counts,
+// its containers rows and its containers' statuses all come from that reading.
+type podStatuses struct {
+	inits, regulars statusList
+}
+
+// readPodStatuses reads a pod body's status.initContainerStatuses and status.containerStatuses.
+func readPodStatuses(pod map[string]any) podStatuses {
+	return podStatuses{
+		inits:    readStatusList(nestedSlice(pod, "status", "initContainerStatuses")),
+		regulars: readStatusList(nestedSlice(pod, "status", "containerStatuses")),
+	}
+}
+
+// readStatusList reads one containerStatuses-shaped list. A status with no name counts,
+// but no container finds it.
+func readStatusList(list []any) statusList {
+	out := statusList{byName: make(map[string]map[string]any, len(list)), total: int64(len(list))}
+	for _, s := range list {
+		m, ok := s.(map[string]any)
 		if !ok {
 			continue
+		}
+		if name, _, _ := unstructured.NestedString(m, "name"); name != "" {
+			out.byName[name] = m
 		}
 		if r, _, _ := unstructured.NestedBool(m, "ready"); r {
 			out.ready++
@@ -154,14 +182,18 @@ func scanContainers(list []any) containerScan {
 	return out
 }
 
-func statusPod(u *unstructured.Unstructured, _ []conditionRow) statusReading {
+// podGroupKind is a Pod's api group and kind.
+var podGroupKind = [2]string{"", "Pod"}
+
+// statusPod is a Pod's reading: its regular containers ready of total, and the restarts of all
+// its containers.
+func statusPod(u *unstructured.Unstructured, statuses podStatuses) statusReading {
 	nodeName, _, _ := unstructured.NestedString(u.Object, "spec", "nodeName")
-	app := scanContainers(nestedSlice(u.Object, "status", "containerStatuses"))
-	init := scanContainers(nestedSlice(u.Object, "status", "initContainerStatuses"))
 	return statusReading{
-		ReadyCount:   count(app.ready),
-		TotalCount:   count(app.total),
-		RestartCount: count(app.restartCount + init.restartCount),
+		Phase:        phaseOf(u),
+		ReadyCount:   count(statuses.regulars.ready),
+		TotalCount:   count(statuses.regulars.total),
+		RestartCount: count(statuses.regulars.restartCount + statuses.inits.restartCount),
 		NodeName:     nodeName,
 	}
 }

@@ -1170,6 +1170,16 @@ func benchmarkSecretPage(b *testing.B, fingerprinter *Fingerprinter, page []*uns
 	}
 }
 
+// The projection of one Pod of three containers and an init container, as each write of it
+// projects it.
+func BenchmarkProjectAPod(b *testing.B) {
+	u := templatePod("v1", "pod-1")
+	for b.Loop() {
+		_, err := projectObject(u, nil)
+		require.NoError(b, err)
+	}
+}
+
 // A relist of 500 Secrets of a few short values each, unchanged, without a key and with one: each
 // takes the touch, and fingerprinted hashes every value.
 func BenchmarkWriteASecretPage(b *testing.B) {
