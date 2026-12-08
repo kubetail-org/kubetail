@@ -131,93 +131,45 @@ func (c changes) notifiesIncidents() bool { return len(c.starts) > 0 || len(c.en
 func (c changes) notifiesTargets() bool { return c.uid != "" || c.unknown != nil || c.firstRead }
 
 // fold folds reading r, taken at now, into prev: a new UID first, then the stale
-// bound, then the reading. r has passed check, so every name it holds is one of
-// reg's signals. newID mints the ids of what it starts.
+// bound, then each signal of the reading. r has passed check, so every name it
+// holds is one of reg's signals. newID mints the ids of what it starts.
 func fold(prev targetState, reg *registration, r Reading, now time.Time, newID func() string) (targetState, changes) {
 	next := prev.clone()
 	var ch changes
+	keys := next.sortedKeys()
 
 	if r.UID != "" && r.UID != next.uid {
 		if next.uid != "" {
-			for _, k := range next.sortedKeys() {
+			for _, k := range keys {
 				next.drop(&ch, k, EndStopped)
 			}
 		}
 		next.uid, ch.uid = r.UID, r.UID
 	}
 
-	for _, k := range next.sortedKeys() {
-		if now.Sub(next.pairs[k].lastSeen) > staleAfter {
+	for _, k := range keys {
+		if p, ok := next.pairs[k]; ok && now.Sub(p.lastSeen) > staleAfter {
 			next.drop(&ch, k, EndStale)
 		}
 	}
 
-	observed := map[pairKey]Observation{}
-	for _, o := range r.Observations {
-		k := pairKey{o.Signal, o.Subject.Key}
-		if _, ok := observed[k]; !ok {
-			observed[k] = o
+	bySignal := map[string][]pairKey{}
+	for _, k := range keys {
+		if _, ok := next.pairs[k]; ok {
+			bySignal[k.signal] = append(bySignal[k.signal], k)
 		}
 	}
-	recovering := map[pairKey]bool{}
-	for _, rec := range r.Recovering {
-		recovering[pairKey{rec.Signal, rec.SubjectKey}] = true
-	}
+	seen := sightingsOf(r)
 	interval := now.Sub(prev.at)
 	earnable := !prev.at.IsZero() && interval > 0 && interval <= 2*reg.Cadence
-
 	judged := map[string]bool{}
-	for _, s := range reg.Signals {
-		if code, unknown := r.Unknown[s.Name]; unknown {
-			if code == CodeDisabled {
-				for _, k := range next.keysOf(s.Name) {
-					next.drop(&ch, k, EndStopped)
-				}
-			}
-			continue
-		}
-		judged[s.Name] = true
+	for _, sig := range reg.Signals {
 		var earned time.Duration
-		if earnable && prev.judged[s.Name] {
+		if earnable && prev.judged[sig.Name] {
 			earned = interval
 		}
-		for _, k := range next.keysOf(s.Name) {
-			p := next.pairs[k]
-			p.held += earned
-			o, ok := observed[k]
-			if !ok {
-				// An open occurrence's absence runs on while its subject recovers, but
-				// it resolves only once the subject is no longer recovering. A pair with
-				// none opened has nothing to keep, and expires as any other.
-				p.absent += earned
-				if p.absent >= s.ResolveAfter && (p.open == nil || !recovering[k]) {
-					next.drop(&ch, k, EndResolved)
-					continue
-				}
-				next.pairs[k] = p
-				continue
-			}
-			p.absent, p.lastSeen = 0, now
-			if p.open != nil {
-				ch.seen, ch.seenAt = append(ch.seen, p.open.incidentID), now
-			} else if p.held >= s.OpenAfter {
-				ch.starts = append(ch.starts, next.startOf(&p, s, o, now, newID))
-			}
-			next.pairs[k] = p
-		}
-		for _, o := range r.Observations {
-			if o.Signal != s.Name {
-				continue
-			}
-			k := pairKey{o.Signal, o.Subject.Key}
-			if _, tracked := next.pairs[k]; tracked {
-				continue
-			}
-			p := pair{firstSeen: now, lastSeen: now}
-			if s.OpenAfter <= 0 {
-				ch.starts = append(ch.starts, next.startOf(&p, s, o, now, newID))
-			}
-			next.pairs[k] = p
+		if next.foldSignal(&ch, sig, bySignal[sig.Name], r, seen, earned, now, newID) {
+			judged[sig.Name] = true
 		}
 	}
 	next.at, next.judged = now, judged
@@ -238,6 +190,80 @@ func fold(prev targetState, reg *registration, r Reading, now time.Time, newID f
 		next.read, ch.firstRead = true, true
 	}
 	return next, ch
+}
+
+// sightings is a reading by pair: the first observation of each pair, and the
+// pairs whose subject is recovering.
+type sightings struct {
+	observed   map[pairKey]Observation
+	recovering map[pairKey]bool
+}
+
+func sightingsOf(r Reading) sightings {
+	seen := sightings{observed: map[pairKey]Observation{}, recovering: map[pairKey]bool{}}
+	for _, o := range r.Observations {
+		k := pairKey{o.Signal, o.Subject.Key}
+		if _, ok := seen.observed[k]; !ok {
+			seen.observed[k] = o
+		}
+	}
+	for _, rec := range r.Recovering {
+		seen.recovering[pairKey{rec.Signal, rec.SubjectKey}] = true
+	}
+	return seen
+}
+
+// foldSignal folds reading r into keys, the pairs of signal sig in sortedKeys'
+// order; earned is what each pair earned since the last fold. It reports whether
+// r judged sig: an unknown signal is not judged, and a disabled one ends its pairs.
+func (s *targetState) foldSignal(ch *changes, sig Signal, keys []pairKey, r Reading, seen sightings, earned time.Duration, now time.Time, newID func() string) bool {
+	if code, unknown := r.Unknown[sig.Name]; unknown {
+		if code == CodeDisabled {
+			for _, k := range keys {
+				s.drop(ch, k, EndStopped)
+			}
+		}
+		return false
+	}
+	for _, k := range keys {
+		p := s.pairs[k]
+		p.held += earned
+		o, ok := seen.observed[k]
+		if !ok {
+			// An open occurrence's absence runs on while its subject recovers, but
+			// it resolves only once the subject is no longer recovering. A pair with
+			// none opened has nothing to keep, and expires as any other.
+			p.absent += earned
+			if p.absent >= sig.ResolveAfter && (p.open == nil || !seen.recovering[k]) {
+				s.drop(ch, k, EndResolved)
+				continue
+			}
+			s.pairs[k] = p
+			continue
+		}
+		p.absent, p.lastSeen = 0, now
+		if p.open != nil {
+			ch.seen, ch.seenAt = append(ch.seen, p.open.incidentID), now
+		} else if p.held >= sig.OpenAfter {
+			ch.starts = append(ch.starts, s.startOf(&p, sig, o, now, newID))
+		}
+		s.pairs[k] = p
+	}
+	for _, o := range r.Observations {
+		if o.Signal != sig.Name {
+			continue
+		}
+		k := pairKey{o.Signal, o.Subject.Key}
+		if _, tracked := s.pairs[k]; tracked {
+			continue
+		}
+		p := pair{firstSeen: now, lastSeen: now}
+		if sig.OpenAfter <= 0 {
+			ch.starts = append(ch.starts, s.startOf(&p, sig, o, now, newID))
+		}
+		s.pairs[k] = p
+	}
+	return true
 }
 
 // startOf starts an occurrence of the pair p, stamped with its first sighting and
@@ -284,11 +310,6 @@ func (s *targetState) sortedKeys() []pairKey {
 		return cmp.Or(cmp.Compare(a.signal, b.signal), cmp.Compare(a.subject, b.subject))
 	})
 	return keys
-}
-
-// keysOf is signal's pairs, in sortedKeys' order.
-func (s *targetState) keysOf(signal string) []pairKey {
-	return slices.DeleteFunc(s.sortedKeys(), func(k pairKey) bool { return k.signal != signal })
 }
 
 // clone is a copy the fold may change without changing s.

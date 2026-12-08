@@ -28,6 +28,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/monitor"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb/appdbtest"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications/notificationstest"
@@ -153,8 +154,9 @@ func TestAReadingRefusesWhatItCannotJudge(t *testing.T) {
 }
 
 // ClusterID reads a Kubernetes target's key as its cluster's id, and answers
-// nothing for a target of another integration; TargetKey is its inverse.
+// nothing for a target of another integration; TargetKey is ClusterOf's inverse.
 func TestClusterIDReadsAKubernetesKey(t *testing.T) {
+	assert.Equal(t, apimeta.ClusterID("c1"), ClusterOf(TargetKey("c1")))
 	id, ok := ClusterID(Name, TargetKey("c1"))
 	assert.True(t, ok)
 	assert.Equal(t, "c1", id)
