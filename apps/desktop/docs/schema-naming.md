@@ -29,6 +29,10 @@ SQLite has no boolean, time or JSON type, so a column's name is the only sign of
   `session_id`, `tool_use_id`.
 - **A Kubernetes object's name, in a row that is not that object, ends in `_name`**: `node_name`,
   `pod_name`, `container_name`, `to_name`. A row's own name is `name`.
+- **A reference to an object by kind carries the kind's group in `<role>_api_group` beside
+  `<role>_kind`** (`to_api_group`, `owner_api_group`, `involved_api_group`), empty for the core
+  group: a kind's name is unique only within its group. `involved_api_group` is NULL where an
+  event's reference names no `apiVersion`, so an unknown group is never read as core.
 - **A time ends in `_at` and carries no unit.** Each file's times share one unit, which its
   schema's header states: unix milliseconds in `app.db` and the cluster cache, nanoseconds in the
   log cache.

@@ -22,6 +22,7 @@ import { useMemo } from 'react';
 import { graphql } from '@/gql';
 import type { ClusterCachedDataEventCollectionWatchSubscription } from '@/gql/graphql';
 import { useActiveCluster } from '@/lib/active-cluster';
+import { apiGroupOf } from '@/lib/dashboard-resources';
 import { useCacheCollectionWatch, joinProvenance } from '@/lib/graphql/use-cache-collection-watch';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { NODES_GVR, PODS_GVR, gvrKey } from '@/lib/gvr';
@@ -42,6 +43,7 @@ const ClusterCachedDataEventCollectionWatchDocument = graphql(`
         firstSeen
         lastSeen
         involvedUID
+        involvedAPIGroup
         involvedKind
         involvedNamespace
         involvedName
@@ -60,6 +62,8 @@ export type ClusterCachedDataEvent = NonNullable<
 // The identity an event names its object by. `uid` is empty where it is unknown.
 export type InvolvedObject = {
   uid: string;
+  // Empty for the core group.
+  apiGroup: string;
   kind: string;
   namespace: string;
   name: string;
@@ -69,35 +73,62 @@ export type InvolvedObject = {
   staticPodUID?: string;
 };
 
-// The kubelet's reference to its own Node carries the node's name as the uid.
+// The kubelet's reference to its own Node carries the node's name as the uid, and the core
+// group or none. The same shape under another group is that group's Node.
 function isKubeletNodeReference(e: ClusterCachedDataEvent): boolean {
-  return e.involvedKind === 'Node' && e.involvedNamespace === '' && e.involvedUID === e.involvedName;
+  return (
+    !e.involvedAPIGroup &&
+    e.involvedKind === 'Node' &&
+    e.involvedNamespace === '' &&
+    e.involvedName !== '' &&
+    e.involvedUID === e.involvedName
+  );
 }
 
-// Whether an event is about the object. Kind, namespace and name always match, since an
-// object never changes them. A uid then narrows the match, so an earlier object of the same
-// name keeps its events and a kind of another API group with the same name takes none.
-// `involvedObject.uid` is optional, so an event naming none matches on the name alone.
+// Whether an event is about the object. Group, kind, namespace and name always match, since an
+// object never changes them, and a kind's name is unique only within its group. A uid then
+// narrows the match, so an earlier object of the same name keeps its events.
+// `involvedObject.uid` and `apiVersion` are optional: an event naming no uid matches on the
+// name and its group, and one naming no group matches only through its uid.
 export function isEventAbout(e: ClusterCachedDataEvent, object: InvolvedObject): boolean {
   if (e.involvedKind !== object.kind || e.involvedNamespace !== object.namespace || e.involvedName !== object.name) {
     return false;
   }
+  if (e.involvedAPIGroup !== null && e.involvedAPIGroup !== object.apiGroup) return false;
+  // The kubelet's reference may name no group, so the object's own decides.
   if (isKubeletNodeReference(e)) return !!object.isCoreNode;
-  if (!e.involvedUID) return true;
+  if (!e.involvedUID) return e.involvedAPIGroup !== null;
   return e.involvedUID === object.uid || e.involvedUID === object.staticPodUID;
 }
 
-// The object an event is about, as the event alone names it.
-export function involvedObjectOf(e: ClusterCachedDataEvent): InvolvedObject {
-  const { involvedUID: uid, involvedKind: kind, involvedNamespace: namespace, involvedName: name } = e;
-  if (isKubeletNodeReference(e)) return { uid: '', kind, namespace, name, isCoreNode: true };
-  return { uid, kind, namespace, name };
+// The object an event names, as the event alone states it. `uid` is empty and `apiGroup` null
+// where it states none.
+type NamedObject = { uid: string; apiGroup: string | null; kind: string; namespace: string; name: string };
+
+// The kubelet's reference to its Node names the core Node by name, its uid unknown.
+function namedObjectOf(e: ClusterCachedDataEvent): NamedObject {
+  const { involvedKind: kind, involvedNamespace: namespace, involvedName: name } = e;
+  if (isKubeletNodeReference(e)) return { uid: '', apiGroup: '', kind, namespace, name };
+  return { uid: e.involvedUID, apiGroup: e.involvedAPIGroup, kind, namespace, name };
+}
+
+// Whether two events are about the same object, reading both alike so the answer is the same
+// whichever is asked about. Two uids decide; where either is missing, the events match on a name
+// and a group both state, whatever generation of the object each was about.
+export function isSameObject(a: ClusterCachedDataEvent, b: ClusterCachedDataEvent): boolean {
+  const x = namedObjectOf(a);
+  const y = namedObjectOf(b);
+  if (x.kind !== y.kind || x.namespace !== y.namespace || x.name !== y.name) return false;
+  if (x.apiGroup !== null && y.apiGroup !== null && x.apiGroup !== y.apiGroup) return false;
+  if (x.uid && y.uid) return x.uid === y.uid;
+  return x.name !== '' && x.apiGroup !== null && x.apiGroup === y.apiGroup;
 }
 
 // A cached object, as its events name it.
-export function involvedObjectFor(object: GVR & Omit<InvolvedObject, 'isCoreNode'>): InvolvedObject {
+export function involvedObjectFor(object: GVR & Omit<InvolvedObject, 'apiGroup' | 'isCoreNode'>): InvolvedObject {
   const { uid, kind, namespace, name, staticPodUID } = object;
-  return { uid, kind, namespace, name, staticPodUID, isCoreNode: gvrKey(object) === gvrKey(NODES_GVR) };
+  const apiGroup = apiGroupOf(object.apiVersion);
+  return { uid, apiGroup, kind, namespace, name, staticPodUID, isCoreNode: gvrKey(object) === gvrKey(NODES_GVR) };
 }
 
 // The uid of the static Pod a mirror Pod stands for, from its `kubernetes.io/config.mirror`

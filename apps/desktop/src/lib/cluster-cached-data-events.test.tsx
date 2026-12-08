@@ -15,7 +15,7 @@
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { InvolvedObject } from './cluster-cached-data-events';
+import type { ClusterCachedDataEvent, InvolvedObject } from './cluster-cached-data-events';
 
 // Same seams as dashboard-nav.test.tsx: mock useFoldedSubscription (an accumulator
 // stand-in that captures the reducer), the clusters provider, and the active-context
@@ -42,8 +42,8 @@ vi.mock('@/lib/active-kube-context', () => ({ useActiveKubeContext: useActiveKub
 const {
   countText,
   involvedObjectFor,
-  involvedObjectOf,
   isEventAbout,
+  isSameObject,
   lastSeenMs,
   lastSeenSortValue,
   staticPodUIDOf,
@@ -51,7 +51,10 @@ const {
 } = await import('./cluster-cached-data-events');
 
 // Event fixtures. `at` drives lastSeen (ISO), used to assert newest-first ordering.
-function evt(uid: string, over: Partial<{ type: string; reason: string; count: number; at: string }> = {}) {
+function evt(
+  uid: string,
+  over: Partial<{ type: string; reason: string; count: number; at: string }> = {},
+): ClusterCachedDataEvent {
   const at = over.at ?? '2026-07-20T10:00:00Z';
   return {
     uid,
@@ -63,6 +66,7 @@ function evt(uid: string, over: Partial<{ type: string; reason: string; count: n
     firstSeen: at,
     lastSeen: at,
     involvedUID: '',
+    involvedAPIGroup: '',
     involvedKind: 'Pod',
     involvedNamespace: 'default',
     involvedName: 'my-pod',
@@ -308,7 +312,7 @@ describe('event readings', () => {
 });
 
 describe('isEventAbout', () => {
-  const POD = { uid: 'p1', kind: 'Pod', namespace: 'default', name: 'my-pod' };
+  const POD = { uid: 'p1', apiGroup: '', kind: 'Pod', namespace: 'default', name: 'my-pod' };
   const about = (over: Partial<ReturnType<typeof evt>>, object: InvolvedObject = POD) =>
     isEventAbout({ ...evt('e1'), ...over }, object);
 
@@ -316,7 +320,8 @@ describe('isEventAbout', () => {
     expect(about({ involvedUID: 'p1' })).toBe(true);
   });
 
-  it('refuses an event naming the object’s uid under another kind, namespace or name', () => {
+  it('refuses an event naming the object’s uid under another group, kind, namespace or name', () => {
+    expect(about({ involvedUID: 'p1', involvedAPIGroup: 'example.io' })).toBe(false);
     expect(about({ involvedUID: 'p1', involvedKind: 'Service' })).toBe(false);
     expect(about({ involvedUID: 'p1', involvedNamespace: 'other' })).toBe(false);
     expect(about({ involvedUID: 'p1', involvedName: 'renamed' })).toBe(false);
@@ -326,11 +331,27 @@ describe('isEventAbout', () => {
     expect(about({ involvedUID: 'p0' })).toBe(false);
   });
 
-  it('matches an event naming no uid on kind, namespace and name', () => {
+  it('matches an event naming no uid on group, kind, namespace and name', () => {
     expect(about({})).toBe(true);
+    expect(about({ involvedAPIGroup: 'example.io' })).toBe(false);
     expect(about({ involvedKind: 'Service' })).toBe(false);
     expect(about({ involvedNamespace: 'other' })).toBe(false);
     expect(about({ involvedName: 'other' })).toBe(false);
+  });
+
+  it('matches an event naming no uid to its own group’s Job alone', () => {
+    const job = { uid: '', apiGroup: '', kind: 'Job', namespace: 'default', name: 'migrate' };
+    const event = { involvedAPIGroup: 'example.io', involvedKind: 'Job', involvedName: 'migrate' };
+    expect(about(event, { ...job, uid: 'j1', apiGroup: 'example.io' })).toBe(true);
+    expect(about(event, { ...job, uid: 'j2', apiGroup: 'batch' })).toBe(false);
+  });
+
+  it('matches an event naming no group to an object of its uid in any group, and of no uid in none', () => {
+    const job = { uid: 'j1', apiGroup: 'batch', kind: 'Job', namespace: 'default', name: 'migrate' };
+    const event = { involvedAPIGroup: null, involvedKind: 'Job', involvedName: 'migrate' };
+    expect(about({ ...event, involvedUID: 'j1' }, job)).toBe(true);
+    expect(about({ ...event, involvedUID: 'j0' }, job)).toBe(false);
+    expect(about(event, job)).toBe(false);
   });
 
   it('matches an event naming a uid to no object of unknown uid, which may be any generation', () => {
@@ -354,10 +375,11 @@ describe('isEventAbout', () => {
   });
 
   describe('the kubelet’s reference to its Node, its name as the uid', () => {
-    const NODE = { uid: 'n1', kind: 'Node', namespace: '', name: 'worker-1', isCoreNode: true };
+    const NODE = { uid: 'n1', apiGroup: '', kind: 'Node', namespace: '', name: 'worker-1', isCoreNode: true };
     const kubelet = { involvedUID: 'worker-1', involvedKind: 'Node', involvedNamespace: '', involvedName: 'worker-1' };
 
-    it('matches the core Node of the name', () => {
+    it('matches the core Node of the name, though the reference names no group', () => {
+      expect(about({ ...kubelet, involvedAPIGroup: null }, NODE)).toBe(true);
       expect(about(kubelet, NODE)).toBe(true);
       expect(about(kubelet, { ...NODE, name: 'worker-2' })).toBe(false);
     });
@@ -366,32 +388,97 @@ describe('isEventAbout', () => {
       expect(about(kubelet, { ...NODE, isCoreNode: false })).toBe(false);
     });
 
+    it('reads a reference of the same shape naming another group as that group’s Node', () => {
+      const custom = { ...kubelet, involvedAPIGroup: 'example.io' };
+      const customNode = { ...NODE, uid: 'worker-1', apiGroup: 'example.io', isCoreNode: false };
+      expect(about(custom, customNode)).toBe(true);
+      expect(about(custom, NODE)).toBe(false);
+    });
+
     it('leaves an event naming another Node uid apart', () => {
       expect(about({ ...kubelet, involvedUID: 'n0' }, NODE)).toBe(false);
     });
   });
 });
 
-describe('involvedObjectOf', () => {
-  it('reads an event’s object off its involved fields', () => {
-    expect(involvedObjectOf({ ...evt('e1'), involvedUID: 'p1' })).toEqual({
-      uid: 'p1',
-      kind: 'Pod',
-      namespace: 'default',
-      name: 'my-pod',
-    });
+describe('isSameObject', () => {
+  const same = (a: Partial<ClusterCachedDataEvent>, b: Partial<ClusterCachedDataEvent>) =>
+    isSameObject({ ...evt('a'), ...a }, { ...evt('b'), ...b });
+  const node = { involvedKind: 'Node', involvedNamespace: '', involvedName: 'worker-1' };
+
+  it('matches two events naming one uid, and none naming two', () => {
+    expect(same({ involvedUID: 'p1' }, { involvedUID: 'p1' })).toBe(true);
+    expect(same({ involvedUID: 'p1' }, { involvedUID: 'p2' })).toBe(false);
   });
 
-  it('keeps a static Pod event’s object to its own node-qualified name', () => {
-    const onNode = (name: string) => ({ ...evt('e1'), involvedUID: 'hash', involvedName: name });
-    const object = involvedObjectOf(onNode('etcd-node-1'));
-    expect(isEventAbout(onNode('etcd-node-1'), object)).toBe(true);
-    expect(isEventAbout(onNode('etcd-node-2'), object)).toBe(false);
+  it('matches an event naming no uid to any of the name and group, whatever generation', () => {
+    expect(same({}, {})).toBe(true);
+    expect(same({}, { involvedUID: 'p1' })).toBe(true);
+    expect(same({ involvedUID: 'p1' }, {})).toBe(true);
+    expect(same({}, { involvedAPIGroup: 'example.io' })).toBe(false);
   });
 
-  it('reads the kubelet’s Node reference as a core Node of no known uid', () => {
-    const e = { ...evt('e1'), involvedUID: 'w1', involvedKind: 'Node', involvedNamespace: '', involvedName: 'w1' };
-    expect(involvedObjectOf(e)).toEqual({ uid: '', kind: 'Node', namespace: '', name: 'w1', isCoreNode: true });
+  it('matches events naming no group only through their uid', () => {
+    expect(same({ involvedAPIGroup: null }, { involvedAPIGroup: null })).toBe(false);
+    expect(same({ involvedAPIGroup: null }, {})).toBe(false);
+    expect(same({ involvedAPIGroup: null, involvedUID: 'p1' }, { involvedUID: 'p1' })).toBe(true);
+  });
+
+  it('matches no events naming no object', () => {
+    const none = { involvedKind: '', involvedNamespace: '', involvedName: '' };
+    expect(same(none, none)).toBe(false);
+  });
+
+  it('keeps apart two nodes’ static Pods of one uid', () => {
+    expect(
+      same({ involvedUID: 'hash', involvedName: 'etcd-node-1' }, { involvedUID: 'hash', involvedName: 'etcd-node-1' }),
+    ).toBe(true);
+    expect(
+      same({ involvedUID: 'hash', involvedName: 'etcd-node-1' }, { involvedUID: 'hash', involvedName: 'etcd-node-2' }),
+    ).toBe(false);
+  });
+
+  it('matches the kubelet’s Starting and the node lifecycle controller’s RegisteredNode on one Node', () => {
+    const starting = { ...node, involvedUID: 'worker-1', involvedAPIGroup: null };
+    const registered = { ...node, involvedUID: '9f1c2e4a-node' };
+    expect(same(starting, registered)).toBe(true);
+    expect(same(registered, starting)).toBe(true);
+    expect(same(starting, { ...registered, involvedAPIGroup: 'example.io' })).toBe(false);
+  });
+
+  it('matches the scheduler’s Scheduled and the taint eviction controller’s TaintManagerEviction on one Pod', () => {
+    const scheduled = { involvedUID: 'p1' };
+    const eviction = { involvedUID: '' };
+    expect(same(scheduled, eviction)).toBe(true);
+    expect(same(eviction, scheduled)).toBe(true);
+  });
+
+  it('gives each pair one answer whichever is asked about, and never matches two groups', () => {
+    const events: ClusterCachedDataEvent[] = [];
+    for (const involvedKind of ['Node', 'Pod']) {
+      for (const involvedName of ['worker-1', '']) {
+        for (const involvedAPIGroup of ['', 'example.io', null]) {
+          for (const involvedUID of ['', involvedName, 'other']) {
+            const fields = { involvedKind, involvedNamespace: '', involvedName, involvedAPIGroup, involvedUID };
+            events.push({ ...evt(`e${events.length}`), ...fields });
+          }
+        }
+      }
+    }
+    const asymmetric: string[] = [];
+    const acrossGroups: string[] = [];
+    for (const a of events) {
+      for (const b of events) {
+        const pair = `${a.uid} / ${b.uid}`;
+        if (isSameObject(a, b) !== isSameObject(b, a)) asymmetric.push(pair);
+        const { involvedAPIGroup: x } = a;
+        const { involvedAPIGroup: y } = b;
+        if (x !== null && y !== null && x !== y && isSameObject(a, b)) acrossGroups.push(pair);
+      }
+    }
+    expect(events).toHaveLength(36);
+    expect(asymmetric).toEqual([]);
+    expect(acrossGroups).toEqual([]);
   });
 });
 
@@ -401,6 +488,11 @@ const mirrored = (hash: unknown) => ({ metadata: { annotations: { 'kubernetes.io
 
 describe('involvedObjectFor', () => {
   const node = { ...NODES, uid: 'u1', kind: 'Node', namespace: '', name: 'w1' };
+
+  it('reads the group off the apiVersion', () => {
+    expect(involvedObjectFor(node).apiGroup).toBe('');
+    expect(involvedObjectFor({ ...node, apiVersion: 'example.com/v1' }).apiGroup).toBe('example.com');
+  });
 
   it('marks a core Node alone', () => {
     expect(involvedObjectFor(node).isCoreNode).toBe(true);

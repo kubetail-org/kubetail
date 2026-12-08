@@ -269,6 +269,7 @@ type ComplexityRoot struct {
 	ClusterCachedDataEvent struct {
 		Count               func(childComplexity int) int
 		FirstSeen           func(childComplexity int) int
+		InvolvedAPIGroup    func(childComplexity int) int
 		InvolvedKind        func(childComplexity int) int
 		InvolvedName        func(childComplexity int) int
 		InvolvedNamespace   func(childComplexity int) int
@@ -2351,6 +2352,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ClusterCachedDataEvent.FirstSeen(childComplexity), true
+	case "ClusterCachedDataEvent.involvedAPIGroup":
+		if e.ComplexityRoot.ClusterCachedDataEvent.InvolvedAPIGroup == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataEvent.InvolvedAPIGroup(childComplexity), true
 	case "ClusterCachedDataEvent.involvedKind":
 		if e.ComplexityRoot.ClusterCachedDataEvent.InvolvedKind == nil {
 			break
@@ -7402,6 +7409,8 @@ func (ec *executionContext) childFields_ClusterCachedDataEvent(ctx context.Conte
 		return ec.fieldContext_ClusterCachedDataEvent_lastSeen(ctx, field)
 	case "involvedUID":
 		return ec.fieldContext_ClusterCachedDataEvent_involvedUID(ctx, field)
+	case "involvedAPIGroup":
+		return ec.fieldContext_ClusterCachedDataEvent_involvedAPIGroup(ctx, field)
 	case "involvedKind":
 		return ec.fieldContext_ClusterCachedDataEvent_involvedKind(ctx, field)
 	case "involvedNamespace":
@@ -14353,6 +14362,29 @@ func (ec *executionContext) _ClusterCachedDataEvent_involvedUID(ctx context.Cont
 	)
 }
 func (ec *executionContext) fieldContext_ClusterCachedDataEvent_involvedUID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataEvent", field, false, false, "String")
+}
+
+func (ec *executionContext) _ClusterCachedDataEvent_involvedAPIGroup(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataEvent) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataEvent_involvedAPIGroup(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.InvolvedAPIGroup, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataEvent_involvedAPIGroup(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ClusterCachedDataEvent", field, false, false, "String")
 }
 
@@ -35701,6 +35733,11 @@ func (ec *executionContext) _ClusterCachedDataEvent(ctx context.Context, sel ast
 		case "involvedUID":
 			out.Values[i] = ec._ClusterCachedDataEvent_involvedUID(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "involvedAPIGroup":
+			out.Values[i] = ec._ClusterCachedDataEvent_involvedAPIGroup(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		case "involvedKind":

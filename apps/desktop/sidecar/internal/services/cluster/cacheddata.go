@@ -108,8 +108,10 @@ type ClusterCachedDataEvent struct {
 	// InvolvedUID is the UID of the object the event is about, empty when the event
 	// names none (involvedObject.uid is optional).
 	InvolvedUID string
-	// InvolvedKind/InvolvedNamespace/InvolvedName identify the object the event is
-	// about (any may be empty).
+	// InvolvedAPIGroup/InvolvedKind/InvolvedNamespace/InvolvedName identify the object
+	// the event is about (any may be empty). InvolvedAPIGroup is empty for the core group
+	// and nil when the reference names no apiVersion.
+	InvolvedAPIGroup  *string
 	InvolvedKind      string
 	InvolvedNamespace string
 	InvolvedName      string
@@ -475,6 +477,7 @@ func toCachedDataEvent(r kubestore.EventRow) ClusterCachedDataEvent {
 		FirstSeen:           millisToTime(r.FirstSeenAt),
 		LastSeen:            millisToTime(r.LastSeenAt),
 		InvolvedUID:         r.InvolvedUID,
+		InvolvedAPIGroup:    r.InvolvedAPIGroup,
 		InvolvedKind:        r.InvolvedKind,
 		InvolvedNamespace:   r.InvolvedNamespace,
 		InvolvedName:        r.InvolvedName,
