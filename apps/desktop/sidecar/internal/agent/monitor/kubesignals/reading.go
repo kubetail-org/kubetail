@@ -80,9 +80,8 @@ type statement struct {
 	sql      string
 	signals  []string
 	requires []cluster.KindRef
-	observe  func(rows [][]any) []monitor.Observation
-	// recover, where set, is what the answer finds recovering.
-	recover func(rows [][]any) []monitor.Recovery
+	// observe is what the answer observes, and what it finds recovering.
+	observe func(rows [][]any) ([]monitor.Observation, []monitor.Recovery)
 	bind    func(h cluster.ClusterCacheHealth, now time.Time, unknown map[string]monitor.ReadErrorCode) ([]any, monitor.ReadErrorCode, bool)
 }
 
@@ -92,19 +91,22 @@ var workloadKinds = []cluster.KindRef{kindDeployment, kindStatefulSet, kindDaemo
 // before it left unknown: stmtWorkloads follows the Pod signals, and the
 // catch-alls, stmtPending and stmtFailing, are last.
 var statements = []statement{
-	{sql: stmtCrashLoop, signals: []string{SignalCrashLoop}, requires: []cluster.KindRef{kindPod}, observe: func(rows [][]any) []monitor.Observation {
-		return subjectRows(crashLoopRows(rows, false), SignalCrashLoop, "pods", "pod", "node", "container", "image", "restarts", "lastReason", "lastExitCode")
-	}, recover: func(rows [][]any) []monitor.Recovery {
-		return recoveringSubjects(crashLoopRows(rows, true), SignalCrashLoop)
+	{sql: stmtCrashLoop, signals: []string{SignalCrashLoop}, requires: []cluster.KindRef{kindPod}, observe: func(rows [][]any) ([]monitor.Observation, []monitor.Recovery) {
+		sighted, recovering := splitCrashLoops(rows)
+		return subjectRows(sighted, SignalCrashLoop, "pods"), recoveringSubjects(recovering, SignalCrashLoop)
 	}},
-	{sql: stmtImagePull, signals: []string{SignalImagePull}, requires: []cluster.KindRef{kindPod}, observe: func(rows [][]any) []monitor.Observation {
-		return subjectRows(rows, SignalImagePull, "pods", "pod", "node", "container", "image", "reason")
+	{sql: stmtImagePull, signals: []string{SignalImagePull}, requires: []cluster.KindRef{kindPod}, observe: func(rows [][]any) ([]monitor.Observation, []monitor.Recovery) {
+		return subjectRows(scanRows(rows, scanImagePull), SignalImagePull, "pods"), nil
 	}},
-	{sql: stmtPodPending, signals: []string{SignalPodPending}, requires: []cluster.KindRef{kindPod}, observe: func(rows [][]any) []monitor.Observation {
-		return subjectRows(rows, SignalPodPending, "pods", "pod", "node", "reason", "message")
+	{sql: stmtPodPending, signals: []string{SignalPodPending}, requires: []cluster.KindRef{kindPod}, observe: func(rows [][]any) ([]monitor.Observation, []monitor.Recovery) {
+		return subjectRows(scanRows(rows, scanPodPending), SignalPodPending, "pods"), nil
 	}},
-	{sql: stmtNodeNotReady, signals: []string{SignalNodeNotReady}, requires: []cluster.KindRef{kindNode}, observe: observeNodes},
-	{sql: stmtWorkloads, signals: []string{SignalReplicasUnavailable, SignalRolloutStalled}, requires: workloadKinds, observe: observeWorkloads,
+	{sql: stmtNodeNotReady, signals: []string{SignalNodeNotReady}, requires: []cluster.KindRef{kindNode}, observe: func(rows [][]any) ([]monitor.Observation, []monitor.Recovery) {
+		return observeNodes(scanRows(rows, scanNode)), nil
+	}},
+	{sql: stmtWorkloads, signals: []string{SignalReplicasUnavailable, SignalRolloutStalled}, requires: workloadKinds, observe: func(rows [][]any) ([]monitor.Observation, []monitor.Recovery) {
+		return observeWorkloads(scanRows(rows, scanWorkload)), nil
+	},
 		bind: func(_ cluster.ClusterCacheHealth, _ time.Time, unknown map[string]monitor.ReadErrorCode) ([]any, monitor.ReadErrorCode, bool) {
 			return judgedPodSignals(unknown), "", true
 		}},
@@ -120,8 +122,8 @@ func catchAllStatement(signal, sql string, kinds []coveredKind, age time.Duratio
 		bind: func(h cluster.ClusterCacheHealth, now time.Time, unknown map[string]monitor.ReadErrorCode) ([]any, monitor.ReadErrorCode, bool) {
 			return bindCatchAll(h, kinds, now.Add(-age), unknown)
 		},
-		observe: func(rows [][]any) []monitor.Observation {
-			return subjectRows(rows, signal, "objects", "kind", "namespace", "name", "reason")
+		observe: func(rows [][]any) ([]monitor.Observation, []monitor.Recovery) {
+			return subjectRows(scanRows(rows, scanCatchAll), signal, "objects"), nil
 		},
 	}
 }
@@ -144,10 +146,9 @@ func read(q cluster.CacheReading, uid string, now time.Time) (monitor.Reading, e
 				return monitor.Reading{}, fmt.Errorf("read %s: %w", st.signals[0], err)
 			}
 			if !res.More {
-				r.Observations = append(r.Observations, st.observe(res.Rows)...)
-				if st.recover != nil {
-					r.Recovering = append(r.Recovering, st.recover(res.Rows)...)
-				}
+				observations, recovering := st.observe(res.Rows)
+				r.Observations = append(r.Observations, observations...)
+				r.Recovering = append(r.Recovering, recovering...)
 				continue
 			}
 			code = monitor.CodeTruncated
@@ -254,65 +255,62 @@ func stateCode(u cluster.UnhealthyKindRef) monitor.ReadErrorCode {
 	return monitor.CodeUnavailable
 }
 
+// signalRow is a row of a Pod signal or a catch-all.
+type signalRow interface {
+	head() subjectRow
+	detail() map[string]string
+}
+
 // subjectRows groups a signal's rows by subject into one observation each: its
-// detail the first row's, keys naming the columns from the sixth on, and count
-// how many objects of the fifth column hold the signal.
-func subjectRows(rows [][]any, signal, count string, keys ...string) []monitor.Observation {
+// detail the first row's, and count how many objects hold the signal.
+func subjectRows[R signalRow](rows []R, signal, count string) []monitor.Observation {
 	var out []monitor.Observation
 	for i := 0; i < len(rows); {
-		first := rows[i]
+		first := rows[i].head()
 		objects := map[string]bool{}
 		j := i
-		for ; j < len(rows) && sameSubject(rows[j], first); j++ {
-			objects[text(rows[j][4])] = true
+		for ; j < len(rows) && rows[j].head().subject == first.subject; j++ {
+			objects[rows[j].head().objectUID] = true
 		}
-		pairs := make([]any, 0, 2*len(keys))
-		for k, key := range keys {
-			pairs = append(pairs, key, first[5+k])
-		}
-		d := details(pairs...)
+		d := rows[i].detail()
 		d[count] = strconv.Itoa(len(objects))
-		out = append(out, monitor.Observation{Signal: signal, Subject: subjectOf(text(first[0]), text(first[1]), text(first[2]), text(first[3])), Detail: d})
+		out = append(out, monitor.Observation{Signal: signal, Subject: subjectOf(first.subject), Detail: d})
 		i = j
 	}
 	return out
 }
 
-// crashLoopRows is the rows of stmtCrashLoop whose Pod is recovering, as their
-// last column marks them, or the rest, in the answer's order.
-func crashLoopRows(rows [][]any, recovering bool) [][]any {
-	var out [][]any
+// splitCrashLoops scans the rows of stmtCrashLoop into those sighting a crash
+// loop and those whose Pod is recovering, each in the answer's order.
+func splitCrashLoops(rows [][]any) (sighted, recovering []crashLoopRow) {
 	for _, r := range rows {
-		if (cluster.CellInteger(r[len(r)-1]) != 0) == recovering {
-			out = append(out, r)
+		if row := scanCrashLoop(r); row.recovering {
+			recovering = append(recovering, row)
+		} else {
+			sighted = append(sighted, row)
 		}
 	}
-	return out
+	return sighted, recovering
 }
 
 // recoveringSubjects is a recovery of signal for each subject rows name.
-func recoveringSubjects(rows [][]any, signal string) []monitor.Recovery {
+func recoveringSubjects(rows []crashLoopRow, signal string) []monitor.Recovery {
 	var out []monitor.Recovery
 	for i, r := range rows {
-		if i == 0 || !sameSubject(r, rows[i-1]) {
-			out = append(out, monitor.Recovery{Signal: signal, SubjectKey: subjectOf(text(r[0]), text(r[1]), text(r[2]), text(r[3])).Key})
+		if i == 0 || r.subject != rows[i-1].subject {
+			out = append(out, monitor.Recovery{Signal: signal, SubjectKey: subjectOf(r.subject).Key})
 		}
 	}
 	return out
 }
 
-// sameSubject is whether two rows open with one subject.
-func sameSubject(a, b []any) bool {
-	return text(a[0]) == text(b[0]) && text(a[1]) == text(b[1]) && text(a[2]) == text(b[2]) && text(a[3]) == text(b[3])
-}
-
 // observeNodes is an observation per row of stmtNodeNotReady.
-func observeNodes(rows [][]any) []monitor.Observation {
+func observeNodes(rows []nodeRow) []monitor.Observation {
 	out := make([]monitor.Observation, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, monitor.Observation{
-			Signal: SignalNodeNotReady, Subject: subjectOf("v1", "Node", "", text(r[0])),
-			Detail: details("status", r[1], "reason", r[2], "message", r[3]),
+			Signal: SignalNodeNotReady, Subject: subjectOf(objectRef{apiVersion: "v1", kind: "Node", name: r.name}),
+			Detail: details("status", r.status, "reason", r.reason, "message", r.message),
 		})
 	}
 	return out
@@ -320,48 +318,48 @@ func observeNodes(rows [][]any) []monitor.Observation {
 
 // observeWorkloads is an observation per row of stmtWorkloads: rollout_stalled
 // for a workload that is rolling, replicas_unavailable for the rest.
-func observeWorkloads(rows [][]any) []monitor.Observation {
+func observeWorkloads(rows []workloadRow) []monitor.Observation {
 	out := make([]monitor.Observation, 0, len(rows))
 	for _, r := range rows {
-		o := monitor.Observation{Signal: SignalReplicasUnavailable, Subject: subjectOf("apps/v1", text(r[0]), text(r[1]), text(r[2]))}
-		if cluster.CellInteger(r[6]) != 0 {
-			o.Signal, o.Detail = SignalRolloutStalled, details("ready", r[3], "desired", r[4], "updated", r[5])
+		o := monitor.Observation{Signal: SignalReplicasUnavailable, Subject: subjectOf(objectRef{apiVersion: "apps/v1", kind: r.kind, namespace: r.namespace, name: r.name})}
+		if r.rolling {
+			o.Signal, o.Detail = SignalRolloutStalled, details("ready", r.ready, "desired", r.desired, "updated", r.updated)
 		} else {
-			o.Detail = details("ready", r[3], "desired", r[4])
+			o.Detail = details("ready", r.ready, "desired", r.desired)
 		}
 		out = append(out, o)
 	}
 	return out
 }
 
-// subjectOf is the subject an object names: its key the group, kind, namespace
-// and name joined with /, which no Kubernetes name holds.
-func subjectOf(apiVersion, kind, namespace, name string) monitor.Subject {
+// subjectOf is the subject ref names: its key the group, kind, namespace and
+// name joined with /, which no Kubernetes name holds.
+func subjectOf(ref objectRef) monitor.Subject {
 	group := ""
-	if g, _, ok := strings.Cut(apiVersion, "/"); ok {
+	if g, _, ok := strings.Cut(ref.apiVersion, "/"); ok {
 		group = g
 	}
-	label := kind + " " + name
-	if namespace != "" {
-		label = kind + " " + namespace + "/" + name
+	label := ref.kind + " " + ref.name
+	if ref.namespace != "" {
+		label = ref.kind + " " + ref.namespace + "/" + ref.name
 	}
 	return monitor.Subject{
-		Key:   strings.Join([]string{group, kind, namespace, name}, "/"),
+		Key:   strings.Join([]string{group, ref.kind, ref.namespace, ref.name}, "/"),
 		Label: monitor.CutLabel(label),
 		Attributes: map[string]string{
-			"apiGroup": cutAttribute(group), "kind": cutAttribute(kind),
-			"namespace": cutAttribute(namespace), "name": cutAttribute(name),
+			"apiGroup": cutAttribute(group), "kind": cutAttribute(ref.kind),
+			"namespace": cutAttribute(ref.namespace), "name": cutAttribute(ref.name),
 		},
 	}
 }
 
-// details is a detail of key and cell pairs, each value cut, leaving out a value
-// the cluster did not give.
-func details(pairs ...any) map[string]string {
+// details is a detail of key and value pairs, each value cut, leaving out a
+// value the cluster did not give.
+func details(pairs ...string) map[string]string {
 	d := map[string]string{}
 	for i := 0; i+1 < len(pairs); i += 2 {
-		if v := text(pairs[i+1]); v != "" {
-			d[pairs[i].(string)] = cutDetail(v)
+		if v := pairs[i+1]; v != "" {
+			d[pairs[i]] = cutDetail(v)
 		}
 	}
 	return d

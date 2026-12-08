@@ -177,24 +177,23 @@ func heldPods(crashLoop, imagePull, podPending string) string {
 }
 
 var (
-	// stmtCrashLoop answers subject, pod, pod name, node, container, image,
-	// restarts, last reason, last exit code and whether the Pod is recovering: a
-	// Pod of retryPods, whose row carries nothing more, is the crash loop's but
-	// not a sighting of it.
+	// stmtCrashLoop answers a crashLoopRow per hit. A recovering row is a Pod of
+	// retryPods and carries nothing more: the crash loop's, but not a sighting
+	// of it.
 	stmtCrashLoop = podSignal("", `SELECT *, 0 AS recovering FROM (`+containerHits(crashLoopReasons)+`)
   UNION ALL
   SELECT uid, name, node_name, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, 1 FROM main.objects
   WHERE uid IN (`+retryPods+`)`,
 		`h.pod_name, h.node_name, h.container, h.image, h.restart_count, h.last_reason, h.last_exit_code, h.recovering`)
-	// stmtImagePull answers subject, pod, pod name, node, container, image and reason.
+	// stmtImagePull answers an imagePullRow per hit.
 	stmtImagePull = podSignal("", containerHits(imagePullReasons),
 		`h.pod_name, h.node_name, h.container, h.image, h.reason`)
-	// stmtPodPending answers subject, pod, pod name, node, reason and message. The
-	// reason is the PodScheduled condition's; else the first container reason in
-	// the spec's order that is no clean exit, an init container's prefixed as
-	// kubectl prefixes it; else Pending. A body is decompressed for a candidate
-	// alone, once, for the condition's message, which the cache keeps nowhere
-	// else: SQLite would otherwise flatten the bodies into each use of b.
+	// stmtPodPending answers a podPendingRow per hit. The reason is the
+	// PodScheduled condition's; else the first container reason in the spec's
+	// order that is no clean exit, an init container's prefixed as kubectl
+	// prefixes it; else Pending. A body is decompressed for a candidate alone,
+	// once, for the condition's message, which the cache keeps nowhere else:
+	// SQLite would otherwise flatten the bodies into each use of b.
 	stmtPodPending = podSignal(candidatesCTE+`bodies AS MATERIALIZED (
   SELECT c.uid, c.name, c.node_name, body(o.raw_json) AS b
   FROM candidates c JOIN main.objects o ON o.uid = c.uid
@@ -207,7 +206,7 @@ var (
   FROM bodies LEFT JOIN json_each(bodies.b, '$.status.conditions') c
     ON c.value ->> '$.type' = 'PodScheduled' AND c.value ->> '$.status' <> 'True'`,
 		`h.pod_name, h.node_name, coalesce(h.scheduled_reason, h.container_reason, 'Pending'), h.scheduled_message`)
-	// stmtNodeNotReady answers name, and the Ready condition's status, reason and message.
+	// stmtNodeNotReady answers a nodeRow per Node.
 	stmtNodeNotReady = `WITH nodes AS MATERIALIZED (
   SELECT o.name, body(o.raw_json) AS b
   FROM main.objects o INDEXED BY objects_kind_verdict
@@ -216,12 +215,12 @@ var (
 SELECT name, c.value ->> '$.status', c.value ->> '$.reason', c.value ->> '$.message'
 FROM nodes LEFT JOIN json_each(nodes.b, '$.status.conditions') c ON c.value ->> '$.type' = 'Ready'
 ORDER BY name`
-	// stmtWorkloads answers each Deployment, StatefulSet and DaemonSet short of
-	// ready replicas none of whose Pods, its hits, holds a Pod signal judged in
-	// this reading: kind, namespace, name, ready, desired, updated, and whether it
-	// is rolling. ?1 to ?3 say whether crash_loop, image_pull and pod_pending are
-	// judged. A workload anywhere in a held Pod's chain is left out, not its top
-	// alone, since a custom resource may control the workload.
+	// stmtWorkloads answers a workloadRow per Deployment, StatefulSet and
+	// DaemonSet short of ready replicas none of whose Pods, its hits, holds a Pod
+	// signal judged in this reading. ?1 to ?3 say whether crash_loop, image_pull
+	// and pod_pending are judged. A workload anywhere in a held Pod's chain is
+	// left out, not its top alone, since a custom resource may control the
+	// workload.
 	stmtWorkloads = `WITH RECURSIVE ` + candidatesCTE + `hits AS MATERIALIZED (` + heldPods("?1", "?2", "?3") + `)` + ownerWalk + `,
 short AS MATERIALIZED (
   SELECT o.uid, o.kind, o.namespace, o.name, o.generation, o.ready_count, o.total_count, body(o.raw_json) AS b
@@ -279,11 +278,136 @@ ORDER BY kind, namespace, name`
     AND NOT (o.api_version = 'v1' AND o.kind = 'PersistentVolumeClaim' AND o.status_label = 'Pending')`)
 )
 
+// The rows the statements answer. Each scan names its row's columns in the
+// order the statement selects them, and nothing else reads a cell by its place.
+
+// scanRows is each row of an answer, scanned.
+func scanRows[R any](rows [][]any, scan func([]any) R) []R {
+	out := make([]R, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, scan(r))
+	}
+	return out
+}
+
+// objectRef is an object by its apiVersion, kind, namespace and name.
+type objectRef struct {
+	apiVersion, kind, namespace, name string
+}
+
+// subjectRow opens each row of a Pod signal or a catch-all: the subject it
+// reports, then the uid of the object under it that holds the signal.
+type subjectRow struct {
+	subject   objectRef
+	objectUID string
+}
+
+func scanSubject(r []any) subjectRow {
+	return subjectRow{
+		subject:   objectRef{apiVersion: text(r[0]), kind: text(r[1]), namespace: text(r[2]), name: text(r[3])},
+		objectUID: text(r[4]),
+	}
+}
+
+// head is the row's opening columns. Each row that embeds a subjectRow
+// promotes it.
+func (r subjectRow) head() subjectRow { return r }
+
+// crashLoopRow is a row of stmtCrashLoop.
+type crashLoopRow struct {
+	subjectRow
+	pod, node, container, image, restarts, lastReason, lastExitCode string
+	recovering                                                      bool
+}
+
+func scanCrashLoop(r []any) crashLoopRow {
+	return crashLoopRow{
+		subjectRow: scanSubject(r),
+		pod:        text(r[5]), node: text(r[6]), container: text(r[7]), image: text(r[8]),
+		restarts: text(r[9]), lastReason: text(r[10]), lastExitCode: text(r[11]),
+		recovering: cluster.CellInteger(r[12]) != 0,
+	}
+}
+
+func (r crashLoopRow) detail() map[string]string {
+	return details("pod", r.pod, "node", r.node, "container", r.container, "image", r.image,
+		"restarts", r.restarts, "lastReason", r.lastReason, "lastExitCode", r.lastExitCode)
+}
+
+// imagePullRow is a row of stmtImagePull.
+type imagePullRow struct {
+	subjectRow
+	pod, node, container, image, reason string
+}
+
+func scanImagePull(r []any) imagePullRow {
+	return imagePullRow{
+		subjectRow: scanSubject(r),
+		pod:        text(r[5]), node: text(r[6]), container: text(r[7]), image: text(r[8]), reason: text(r[9]),
+	}
+}
+
+func (r imagePullRow) detail() map[string]string {
+	return details("pod", r.pod, "node", r.node, "container", r.container, "image", r.image, "reason", r.reason)
+}
+
+// podPendingRow is a row of stmtPodPending.
+type podPendingRow struct {
+	subjectRow
+	pod, node, reason, message string
+}
+
+func scanPodPending(r []any) podPendingRow {
+	return podPendingRow{subjectRow: scanSubject(r), pod: text(r[5]), node: text(r[6]), reason: text(r[7]), message: text(r[8])}
+}
+
+func (r podPendingRow) detail() map[string]string {
+	return details("pod", r.pod, "node", r.node, "reason", r.reason, "message", r.message)
+}
+
+// nodeRow is a row of stmtNodeNotReady: a Node and its Ready condition.
+type nodeRow struct {
+	name, status, reason, message string
+}
+
+func scanNode(r []any) nodeRow {
+	return nodeRow{name: text(r[0]), status: text(r[1]), reason: text(r[2]), message: text(r[3])}
+}
+
+// workloadRow is a row of stmtWorkloads.
+type workloadRow struct {
+	kind, namespace, name   string
+	ready, desired, updated string
+	rolling                 bool
+}
+
+func scanWorkload(r []any) workloadRow {
+	return workloadRow{
+		kind: text(r[0]), namespace: text(r[1]), name: text(r[2]),
+		ready: text(r[3]), desired: text(r[4]), updated: text(r[5]),
+		rolling: cluster.CellInteger(r[6]) != 0,
+	}
+}
+
+// catchAllRow is a row of a catchAll statement: the object's kind, namespace
+// and name, and its status label.
+type catchAllRow struct {
+	subjectRow
+	kind, namespace, name, reason string
+}
+
+func scanCatchAll(r []any) catchAllRow {
+	return catchAllRow{subjectRow: scanSubject(r), kind: text(r[5]), namespace: text(r[6]), name: text(r[7]), reason: text(r[8])}
+}
+
+func (r catchAllRow) detail() map[string]string {
+	return details("kind", r.kind, "namespace", r.namespace, "name", r.name, "reason", r.reason)
+}
+
 // catchAll is a catch-all signal's statement: each object under verdict, an SQL
 // string, that where keeps, of a kind ?1 lists, a JSON array of [apiVersion,
-// kind] pairs. It
-// answers subject, object uid, kind, namespace, name and status label, ordered
-// so a subject's first row is its object nearest the subject.
+// kind] pairs. It answers a catchAllRow per object, ordered so a subject's
+// first row is its object nearest the subject.
 //
 // An object is skipped when its chain, itself included, reaches what another
 // signal of this reading reports: a Pod a Pod signal reports and its subject, a
