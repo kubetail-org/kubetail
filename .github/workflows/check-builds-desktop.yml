@@ -672,8 +672,9 @@ jobs:
         run: bash apps/desktop/scripts/check-macports-port.sh "$VERSION" "vendored-source/kubetail-desktop-$VERSION-vendored.tar.gz"
 
   # The manifests publish-desktop-winget.yml proposes. SHA256SUMS checksums
-  # empty stand-ins and nothing installs: winget-pkgs' own pipeline installs the
-  # release's signed MSIs. On windows-2025.
+  # stand-ins and nothing installs: winget-pkgs' own pipeline installs the
+  # release's signed MSIs. Each stand-in holds its arch's name, since winget
+  # validate warns when two installers share a checksum. On windows-2025.
   winget:
     name: Validate · WinGet
     needs: [plan]
@@ -694,7 +695,9 @@ jobs:
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
           mkdir stand-ins
-          touch "stand-ins/kubetail-desktop-$VERSION-windows-amd64.msi" "stand-ins/kubetail-desktop-$VERSION-windows-arm64.msi"
+          for arch in amd64 arm64; do
+            echo "$arch" > "stand-ins/kubetail-desktop-$VERSION-windows-$arch.msi"
+          done
           (cd stand-ins && sha256sum -- *.msi) > SHA256SUMS
           bash apps/desktop/scripts/render-winget-manifest.sh "$VERSION" SHA256SUMS manifests
 
