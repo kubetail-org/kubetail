@@ -870,7 +870,7 @@ func (r *mutationResolver) FolderGrant(ctx context.Context, chatID *apimeta.Chat
 	if err != nil {
 		return nil, err
 	}
-	if err := r.ChatSvc.GrantFolder(ctx, chat, path, accessOf(write)); err != nil {
+	if err := r.FolderGrants.Grant(ctx, chat, path, accessOf(write)); err != nil {
 		return nil, folderErr(err)
 	}
 	return r.sandboxFoldersAfter(ctx, chat, "The folder was granted")
@@ -882,7 +882,7 @@ func (r *mutationResolver) FolderRevoke(ctx context.Context, chatID *apimeta.Cha
 	if err != nil {
 		return nil, err
 	}
-	if err := r.ChatSvc.RevokeFolder(ctx, chat, id); err != nil {
+	if err := r.FolderGrants.Revoke(ctx, chat, id); err != nil {
 		return nil, folderErr(err)
 	}
 	return r.sandboxFoldersAfter(ctx, chat, "The grant was removed")
@@ -1510,22 +1510,21 @@ func (r *subscriptionResolver) SandboxExecutablesStateWatch(ctx context.Context)
 
 // SandboxFoldersStateWatch is the resolver for the sandboxFoldersStateWatch field: the
 // folders, read once, then again on each save of the PATH or read of the
-// shell, each write of the always grants and each change to the chat's grants.
+// shell and each change to the always grants or the chat's.
 // No change notification sends anything on subscribe, so the first frame is read
-// before any. With no chat, nothing notifies of the grants. A read that fails
+// before any. With no chat, it follows the always grants alone. A read that fails
 // ends the watch with its reason, so the client reconnects and reads again.
 func (r *subscriptionResolver) SandboxFoldersStateWatch(ctx context.Context, chatID *apimeta.ChatID) (<-chan *model.SandboxFolders, error) {
 	chat := valueOf(chatID)
 	// Subscribed before the first read, so a write between the two is not
 	// missed.
-	path, always, grants := r.Settings.ListenForSandboxPathChanges(), r.Settings.ListenForPermissionChanges(), r.ChatSvc.ListenForGrantChanges(chat)
+	path, grants := r.Settings.ListenForSandboxPathChanges(), r.FolderGrants.ListenForChanges(chat)
 	out := make(chan *model.SandboxFolders)
 	go func() {
 		defer close(out)
 		defer path.Close()
-		defer always.Close()
 		defer grants.Close()
-		pathC, alwaysC, grantsC := path.Chan(), always.Chan(), grants.Chan()
+		pathC, grantsC := path.Chan(), grants.Chan()
 		for {
 			folders, err := r.sandboxFolders(ctx, chat)
 			if err != nil {
@@ -1541,10 +1540,6 @@ func (r *subscriptionResolver) SandboxFoldersStateWatch(ctx context.Context, cha
 			case <-ctx.Done():
 				return
 			case _, ok := <-pathC:
-				if !ok { // coverage:ignore only the database closing under a subscriber
-					return
-				}
-			case _, ok := <-alwaysC:
 				if !ok { // coverage:ignore only the database closing under a subscriber
 					return
 				}

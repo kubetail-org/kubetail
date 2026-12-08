@@ -205,8 +205,9 @@ func TestAStoredGrantOutlivesAZonesTimeout(t *testing.T) {
 		<-release
 		return foldercheck.Zones{}
 	}, nil, nil, "")
-	srv, _, _ := newChatServerOn(t, sandbox.State{Available: true}, security)
-	require.NoError(t, store.GrantFolder(t.Context(), "/home/me/code", foldercheck.Read))
+	srv, db, _ := newChatServerOn(t, sandbox.State{Available: true}, security)
+	_, err = db.Write.Exec(`INSERT INTO folder_grants (id, chat_id, folder, access, created_at) VALUES ('stored', NULL, '/home/me/code', 'read', 0)`)
+	require.NoError(t, err)
 
 	folders := firstFrame(t, srv.URL, `subscription { sandboxFoldersStateWatch `+foldersFields+` }`)["sandboxFoldersStateWatch"].(map[string]any)
 	always := folders["always"].([]any)
@@ -392,6 +393,10 @@ func TestSandboxFoldersFailWithTheirRead(t *testing.T) {
 	ev := testutil.Recv(t, sseEvents(t, resp), "the failure frame")
 	assert.Contains(t, ev.data, `"subscriptionFailed":true`)
 	assert.Contains(t, ev.data, "read the sandbox folders")
+
+	res := post(t, srv, `mutation { folderRevoke(id: "gone", duration: Always) { wide } }`)
+	require.Len(t, res.Errors, 1)
+	assert.NotEqual(t, "KUBETAIL_RECORD_NOT_FOUND", res.Errors[0].Extensions["code"], "a failed write is not a grant that is gone")
 }
 
 // A grant or revoke whose write took, though the lists it answers could not be
@@ -400,11 +405,10 @@ func TestAFolderWriteThatTookSaysSoWhenTheListsFail(t *testing.T) {
 	home := testutil.GrantableDir(t)
 	code := filepath.Join(home, "code")
 	require.NoError(t, os.MkdirAll(code, 0o755))
-	settingsDB := appdbtest.Open(t)
-	store, err := settings.Open(settingsDB)
+	store, err := settings.Open(appdbtest.Open(t))
 	require.NoError(t, err)
 	security := settings.NewService(store, func() foldercheck.Zones { return foldercheck.Zones{Home: home} }, nil, nil, "")
-	srv, _, _ := newChatServerOn(t, sandbox.State{Available: true}, security)
+	srv, db, _ := newChatServerOn(t, sandbox.State{Available: true}, security)
 	// A row whose folder no read can scan, beside the index the grant's upsert needs.
 	for _, q := range []string{
 		`DROP TABLE folder_grants`,
@@ -412,7 +416,7 @@ func TestAFolderWriteThatTookSaysSoWhenTheListsFail(t *testing.T) {
 		`CREATE UNIQUE INDEX folder_grants_chat_folder ON folder_grants (ifnull(chat_id, ''), folder)`,
 		`INSERT INTO folder_grants VALUES ('bad', NULL, NULL, 'read', 0)`,
 	} {
-		_, err := settingsDB.Write.Exec(q)
+		_, err := db.Write.Exec(q)
 		require.NoError(t, err)
 	}
 
@@ -421,14 +425,14 @@ func TestAFolderWriteThatTookSaysSoWhenTheListsFail(t *testing.T) {
 	assert.Equal(t, "KUBETAIL_SAVED_UNREAD", res.Errors[0].Extensions["code"])
 	assert.Contains(t, res.Errors[0].Message, "The folder was granted, but Kubetail could not read the settings back")
 	var id string
-	require.NoError(t, settingsDB.Read.QueryRow(`SELECT id FROM folder_grants WHERE folder = ?`, code).Scan(&id))
+	require.NoError(t, db.Read.QueryRow(`SELECT id FROM folder_grants WHERE folder = ?`, code).Scan(&id))
 
 	res = post(t, srv, `mutation { folderRevoke(id: "`+id+`", duration: Always) { wide } }`)
 	require.Len(t, res.Errors, 1)
 	assert.Equal(t, "KUBETAIL_SAVED_UNREAD", res.Errors[0].Extensions["code"])
 	assert.Contains(t, res.Errors[0].Message, "The grant was removed, but Kubetail could not read the settings back")
 	var n int
-	require.NoError(t, settingsDB.Read.QueryRow(`SELECT count(*) FROM folder_grants WHERE folder = ?`, code).Scan(&n))
+	require.NoError(t, db.Read.QueryRow(`SELECT count(*) FROM folder_grants WHERE folder = ?`, code).Scan(&n))
 	assert.Zero(t, n)
 }
 

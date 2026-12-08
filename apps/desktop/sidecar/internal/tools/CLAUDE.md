@@ -297,7 +297,8 @@ answers at once, since a probe can outlast the host's request budget, and
 `sandboxExecutablesStateWatch` is what its end reaches.
 
 **The Sandbox console** (`console.go`) runs one typed command at a time as a chat's sandboxed call,
-in a `scratchDir`, as `session.Console`: the always folders, no asker (so no cluster change) and no
+in a `scratchDir`, as `session.Console`: the always folders (`foldergrants`, handed over by
+`SetAlwaysFolders`), no asker (so no cluster change) and no
 cloud platform. → [record](../../../docs/security/2026-11-21-the-sandbox-console.md).
 
 **A command runs where its request shows** (`resolveWorkdir`): its `workdir`, else the workspace. A

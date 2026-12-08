@@ -32,11 +32,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb/appdbtest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/rundir"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/foldergrants"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 )
@@ -745,6 +748,29 @@ func TestNewTakesNoSandboxAsNone(t *testing.T) {
 	require.True(t, ok)
 	assert.NotNil(t, some.sandboxer)
 	assert.JSONEq(t, string(inputSchema), string(some.Definition().InputSchema))
+}
+
+// passCheck passes every folder grant.
+type passCheck struct{}
+
+func (passCheck) CheckFolder(context.Context, string, foldercheck.Access) error       { return nil }
+func (passCheck) CheckStoredFolder(context.Context, string, foldercheck.Access) error { return nil }
+
+// A run that belongs to no chat reads the always grants alone, read at its
+// start, never a chat's.
+func TestARunWithNoChatReadsTheAlwaysFolders(t *testing.T) {
+	t.Parallel()
+	db := appdbtest.Open(t)
+	grants, err := foldergrants.New(db, passCheck{}, true)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, grants.Close()) })
+	tl := &Tool{}
+	tl.SetAlwaysFolders(grants)
+
+	require.NoError(t, grants.Grant(t.Context(), "", "/srv/code", foldercheck.Read))
+	folders, err := tl.alwaysFolders(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []session.Folder{{Path: "/srv/code", Access: foldercheck.Read}}, folders)
 }
 
 // spec is a run of line on tl's bash, keeping capture bytes, with every bound an

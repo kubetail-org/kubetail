@@ -17,8 +17,6 @@
 package chat
 
 import (
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
-
 	"os"
 	"path/filepath"
 	"testing"
@@ -68,7 +66,7 @@ func TestNewRefusesAChatsDirectoryItCannotOpen(t *testing.T) {
 	require.NoError(t, os.Mkdir(chats, 0o000))
 	t.Cleanup(func() { _ = os.Chmod(chats, 0o700) })
 
-	_, err := newService(openTestDB(t, dir), chats, monitorDirIn(dir), fakeLLM(), noClusterCards, nil, testReaders, noLists, sandbox.State{}, testSettings(t), nil)
+	_, err := newServiceOn(t, openTestDB(t, dir), chats, monitorDirIn(dir), fakeLLM(), noClusterCards, nil, testReaders, noLists)
 
 	assert.ErrorContains(t, err, "open the chats' directory")
 }

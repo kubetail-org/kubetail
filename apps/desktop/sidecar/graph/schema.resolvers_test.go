@@ -63,6 +63,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/connectors/github"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/connectors/openrouter"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/envvars"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/foldergrants"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/logs"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/logs/logstore"
@@ -1527,7 +1528,10 @@ func newChatServerOn(t *testing.T, state sandbox.State, svc *settings.Service) (
 	// answering one fixed view; the rest is read alone, so no call runs while stored
 	// calls still show.
 	box := tools.NewBox([]tools.Tool{agent.New(), anthropicwebsearch.New(time.Now), openedView{logsview.New(nil)}}, bash.Reader{}, &read.Tool{}, &write.Tool{}, &edit.Tool{}, &webfetch.Tool{}, taskstop.New(), memorytool.New(nil), kubequery.New(nil), logsread.New(nil, nil), logswatch.New(nil, nil))
-	chatSvc, err := chat.New(db, filepath.Join(t.TempDir(), "chats"), filepath.Join(t.TempDir(), "monitor"), llmSvc, clustercard.New(newFakeClusterService(nil)), nil, box, cat, state, svc, nil)
+	grants, err := foldergrants.New(db, svc, state.Available)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, grants.Close()) })
+	chatSvc, err := chat.New(db, filepath.Join(t.TempDir(), "chats"), filepath.Join(t.TempDir(), "monitor"), llmSvc, clustercard.New(newFakeClusterService(nil)), nil, box, cat, state, svc, grants, nil)
 	require.NoError(t, err)
 	stop, err := chatSvc.Start(t.Context())
 	require.NoError(t, err)
@@ -1537,7 +1541,7 @@ func newChatServerOn(t *testing.T, state sandbox.State, svc *settings.Service) (
 	})
 	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{
 		ClusterSvc: newFakeClusterService(nil), ChatSvc: chatSvc, LLMSvc: llmSvc, Auth: newFakeAuth(oauth.Identity{}),
-		SandboxState: state, Settings: svc,
+		SandboxState: state, Settings: svc, FolderGrants: grants,
 	}))
 	t.Cleanup(srv.Close)
 	return srv, db, fake

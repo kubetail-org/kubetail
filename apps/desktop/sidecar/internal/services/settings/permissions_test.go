@@ -25,7 +25,6 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb/appdbtest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 )
 
@@ -554,42 +553,8 @@ func TestARulesReadThatFailsIsAnError(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func folderGrants(t *testing.T, s *Store) []FolderGrant {
-	t.Helper()
-	grants, err := s.FolderGrants(t.Context())
-	require.NoError(t, err)
-	return grants
-}
-
-// An always grant of a folder granted already keeps its id and changes its
-// access, and is revoked by id.
-func TestAlwaysFolderGrantsAreGrantedChangedAndRevoked(t *testing.T) {
-	t.Parallel()
-	s, db := storeWithClusters(t)
-	ctx := t.Context()
-
-	require.NoError(t, s.GrantFolder(ctx, "/srv/code", foldercheck.Read))
-	require.NoError(t, s.GrantFolder(ctx, "/srv/data", foldercheck.Write))
-	grants := folderGrants(t, s)
-	require.Len(t, grants, 2)
-	assert.Equal(t, FolderGrant{ID: grants[0].ID, Path: "/srv/code", Access: foldercheck.Read}, grants[0])
-	assert.Equal(t, FolderGrant{ID: grants[1].ID, Path: "/srv/data", Access: foldercheck.Write}, grants[1])
-
-	require.NoError(t, s.GrantFolder(ctx, "/srv/code", foldercheck.Write))
-	again := folderGrants(t, s)
-	assert.Equal(t, FolderGrant{ID: grants[0].ID, Path: "/srv/code", Access: foldercheck.Write}, again[0], "the first id, read-write")
-
-	require.NoError(t, s.RevokeFolder(ctx, grants[1].ID))
-	assert.Len(t, folderGrants(t, s), 1)
-	assert.ErrorIs(t, s.RevokeFolder(ctx, grants[1].ID), ErrNoGrant)
-
-	exec(t, db, `DROP TABLE folder_grants`)
-	_, err := s.FolderGrants(ctx)
-	assert.Error(t, err, "a read that fails is an error, not an empty list")
-}
-
-// Each write of the modes, the always rules or the always folder grants
-// pings once it commits; a refused one pings nothing.
+// Each write of the modes or the always rules pings once it commits; a
+// refused one pings nothing.
 func TestEachPermissionWritePublishes(t *testing.T) {
 	t.Parallel()
 	s, _ := storeWithClusters(t)
@@ -609,8 +574,6 @@ func TestEachPermissionWritePublishes(t *testing.T) {
 	added, err := s.AddRule(ctx, rule("dev"))
 	published("a rule", err)
 	published("a rule removed", s.RemoveRule(ctx, added.ID))
-	published("a folder grant", s.GrantFolder(ctx, "/srv/code", foldercheck.Read))
-	published("a folder grant revoked", s.RevokeFolder(ctx, folderGrants(t, s)[0].ID))
 
 	assert.ErrorIs(t, s.SetMode(ctx, k8s, "gone", permissions.ModeAuto), ErrClusterGone)
 	_, err = s.AddRule(ctx, badRule(func(r *permissions.Rule) { r.AccessLevel = permissions.Destructive }))
@@ -634,11 +597,9 @@ func TestAReadThatFailsPartwayAnswersNone(t *testing.T) {
 	t.Parallel()
 	s, db := storeWithClusters(t)
 	looseTable(t, db, "permission_rules", `id, chat_id, effect, access_level, principal, target, scope, service, operation, resource, created_at`)
-	looseTable(t, db, "folder_grants", `id, chat_id, folder, access, created_at`)
 	looseTable(t, db, "permission_modes", `target, account, mode, created_at, updated_at`)
 	for _, q := range []string{
 		`INSERT INTO permission_rules VALUES ('a', NULL, 'deny', 'write', '*', '*', '*', '*', '*', '*', 1), ('b', NULL, 'deny', 'write', '*', '*', NULL, '*', '*', '*', 9000000000002)`,
-		`INSERT INTO folder_grants VALUES ('a', NULL, '/srv/code', 'read', 1), ('b', NULL, NULL, 'read', 2)`,
 		`INSERT INTO permission_modes VALUES ('kubernetes', '*', 'ask', 1, 1), ('kubernetes', 'dev', NULL, 2, 2)`,
 	} {
 		exec(t, db, q)
@@ -652,9 +613,6 @@ func TestAReadThatFailsPartwayAnswersNone(t *testing.T) {
 	read, err := s.Rules(t.Context())
 	assert.Error(t, err)
 	assert.Nil(t, read)
-	grants, err := s.FolderGrants(t.Context())
-	assert.Error(t, err)
-	assert.Nil(t, grants)
 }
 
 // A write that fails reaches its caller, and publishes nothing.
@@ -663,15 +621,11 @@ func TestAWriteThatFailsReachesTheCaller(t *testing.T) {
 	s, db := storeWithClusters(t)
 	ctx := t.Context()
 	require.NoError(t, s.SetMode(ctx, k8s, "dev", permissions.ModeAuto))
-	require.NoError(t, s.GrantFolder(ctx, "/srv/code", foldercheck.Read))
-	grant := folderGrants(t, s)[0]
 	for _, q := range []string{
 		`CREATE TRIGGER refuse_mode_write BEFORE INSERT ON permission_modes BEGIN SELECT RAISE(ABORT, 'refused'); END`,
 		`CREATE TRIGGER refuse_mode_update BEFORE UPDATE ON permission_modes BEGIN SELECT RAISE(ABORT, 'refused'); END`,
 		`CREATE TRIGGER refuse_mode_delete BEFORE DELETE ON permission_modes BEGIN SELECT RAISE(ABORT, 'refused'); END`,
-		`CREATE TRIGGER refuse_grant_write BEFORE INSERT ON folder_grants BEGIN SELECT RAISE(ABORT, 'refused'); END`,
 		`CREATE TRIGGER refuse_rule_write BEFORE INSERT ON permission_rules BEGIN SELECT RAISE(ABORT, 'refused'); END`,
-		`CREATE TRIGGER refuse_grant_delete BEFORE DELETE ON folder_grants BEGIN SELECT RAISE(ABORT, 'refused'); END`,
 	} {
 		exec(t, db, q)
 	}
@@ -682,8 +636,6 @@ func TestAWriteThatFailsReachesTheCaller(t *testing.T) {
 		"the default mode": s.SetMode(ctx, k8s, "*", permissions.ModeReadOnly),
 		"a cluster's mode": s.SetMode(ctx, k8s, "prod", permissions.ModeReadOnly),
 		"a mode cleared":   s.ClearMode(ctx, k8s, "dev"),
-		"a folder grant":   s.GrantFolder(ctx, "/srv/data", foldercheck.Write),
-		"a grant revoked":  s.RevokeFolder(ctx, grant.ID),
 		"a rule": func() error {
 			_, err := s.AddRule(ctx, rule("dev"))
 			return err

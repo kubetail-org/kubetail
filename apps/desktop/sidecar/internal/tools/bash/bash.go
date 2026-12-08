@@ -49,6 +49,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/foldergrants"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 )
@@ -297,12 +298,12 @@ func newTool(shell, kind string, paths Paths, runs rundir.Paths, hostPID int, bo
 	return t, true
 }
 
-// SetAlwaysFolders hands the tool the folders granted always, which a run that
-// belongs to no chat reads at its start, so a folder granted since reaches the
-// next one. It is unguarded: the app calls it once the chat service is built,
-// after the tool and before any run.
-func (t *Tool) SetAlwaysFolders(folders func(context.Context) ([]session.Folder, error)) {
-	t.alwaysFolders = folders
+// SetAlwaysFolders hands the tool the folder grants, whose always ones a run
+// that belongs to no chat reads at its start, so a folder granted since
+// reaches the next one. It is unguarded: the app calls it once the grants are
+// built, after the tool and before any run.
+func (t *Tool) SetAlwaysFolders(grants *foldergrants.Service) {
+	t.alwaysFolders = func(ctx context.Context) ([]session.Folder, error) { return grants.ForRun(ctx, "") }
 }
 
 // SetCallDeadline makes after start each call's deadline in place of

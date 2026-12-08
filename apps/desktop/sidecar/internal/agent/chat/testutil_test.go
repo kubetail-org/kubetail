@@ -42,6 +42,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/foldergrants"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/toolsettings"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
@@ -224,7 +225,7 @@ func startService(t *testing.T, dir string) *service {
 // tool box and lists.
 func startServiceWith(t *testing.T, dir string, llmSvc *llm.Service, clusterCards ClusterCards, box tools.Box, lists ToolLists) *service {
 	t.Helper()
-	s, err := newService(openTestDB(t, dir), chatsDirIn(dir), monitorDirIn(dir), llmSvc, clusterCards, nil, box, lists, sandbox.State{}, testSettings(t), nil)
+	s, err := newServiceOn(t, openTestDB(t, dir), chatsDirIn(dir), monitorDirIn(dir), llmSvc, clusterCards, nil, box, lists)
 	require.NoError(t, err)
 	startPrepared(t, s)
 	return s
@@ -236,7 +237,7 @@ func startServiceOn(t *testing.T, table []sqlstmt.Statement) *service {
 	t.Helper()
 	dir := t.TempDir()
 	db := openTestDB(t, dir)
-	s, err := newService(db, chatsDirIn(dir), monitorDirIn(dir), fakeLLM(), &stubClusterCards{}, nil, testReaders, noLists, sandbox.State{}, testSettings(t), nil)
+	s, err := newServiceOn(t, db, chatsDirIn(dir), monitorDirIn(dir), fakeLLM(), &stubClusterCards{}, nil, testReaders, noLists)
 	require.NoError(t, err)
 	require.NoError(t, s.store.Close())
 	s.store = prepareTable(t, db, table)
@@ -801,8 +802,8 @@ func offered(req llm.Request) []string {
 }
 
 // grantable makes s a machine with a sandbox whose home is a fresh folder
-// holding a never-readable .ssh and a code/svc, its settings over s's app.db,
-// and answers the home.
+// holding a never-readable .ssh and a code/svc, its settings and folder
+// grants over s's app.db, and answers the home.
 func grantable(t *testing.T, s *service) string {
 	t.Helper()
 	home := testutil.GrantableDir(t)
@@ -813,15 +814,32 @@ func grantable(t *testing.T, s *service) string {
 		return foldercheck.Zones{Never: []string{filepath.Join(home, ".ssh")}, Home: home, NoWrite: sandbox.NoWrite(home)}
 	}, nil, nil, "")
 	s.sandboxState = sandbox.State{Available: true}
+	s.grants = grantsOn(t, s.db, s.settings, true)
 	return home
 }
 
-// testSettings is a settings service over a file not yet written and an
-// app.db of its own, holding the test clusters: every default.
-func testSettings(t *testing.T) *settings.Service {
+// grantsOn is a folder grants service over db, checked by check, on a machine
+// with a sandbox when sandboxed.
+func grantsOn(t *testing.T, db *appdb.DB, check foldergrants.Checker, sandboxed bool) *foldergrants.Service {
 	t.Helper()
-	db := appdbtest.Open(t)
-	seedClusters(t, db, testClusterIDs...)
+	grants, err := foldergrants.New(db, check, sandboxed)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, grants.Close()) })
+	return grants
+}
+
+// newServiceOn is a service over db with no sandbox, its settings and folder
+// grants over db too, as the app shares one app.db among its services.
+func newServiceOn(t *testing.T, db *appdb.DB, chatsDir, monitorDir string, llmSvc *llm.Service, clusterCards ClusterCards, memories Memories, box tools.Box, lists ToolLists) (*service, error) {
+	t.Helper()
+	settingsSvc := testSettings(t, db)
+	return newService(db, chatsDir, monitorDir, llmSvc, clusterCards, memories, box, lists, sandbox.State{}, settingsSvc, grantsOn(t, db, settingsSvc, false), nil)
+}
+
+// testSettings is a settings service over a file not yet written and db:
+// every default.
+func testSettings(t *testing.T, db *appdb.DB) *settings.Service {
+	t.Helper()
 	return settings.NewService(settingsStore(t, db), nil, nil, nil, "")
 }
 

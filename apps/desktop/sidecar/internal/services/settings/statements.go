@@ -29,9 +29,6 @@ const (
 	stmtSelectModes
 	stmtUpsertMode
 	stmtDeleteMode
-	stmtSelectFolderGrants
-	stmtUpsertFolderGrant
-	stmtDeleteFolderGrant
 	stmtSelectExecutables
 	stmtSelectExecutableListed
 	stmtInsertExecutable
@@ -68,12 +65,6 @@ var statements = []sqlstmt.Statement{
 	stmtUpsertMode: sqlstmt.OnWriter(`INSERT INTO permission_modes (target, account, mode, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4)
 	ON CONFLICT (target, account) DO UPDATE SET mode = excluded.mode, updated_at = excluded.updated_at`),
 	stmtDeleteMode: sqlstmt.OnWriter(`DELETE FROM permission_modes WHERE target = ? AND account = ?`),
-
-	stmtSelectFolderGrants: sqlstmt.OnReader(`SELECT ` + FolderGrantColumns + ` FROM folder_grants WHERE chat_id IS NULL ORDER BY created_at, id`),
-	// A folder granted again keeps its row's id and created_at, and changes its access.
-	stmtUpsertFolderGrant: sqlstmt.OnWriter(`INSERT INTO folder_grants (id, chat_id, folder, access, created_at) VALUES (?, NULL, ?, ?, ?)
-	ON CONFLICT (ifnull(chat_id, ''), folder) DO UPDATE SET access = excluded.access`),
-	stmtDeleteFolderGrant: sqlstmt.OnWriter(`DELETE FROM folder_grants WHERE chat_id IS NULL AND id = ?`),
 
 	// rowid orders two added in the same millisecond.
 	stmtSelectExecutables: sqlstmt.OnReader(`SELECT name, invocation FROM executables ORDER BY created_at, rowid`),

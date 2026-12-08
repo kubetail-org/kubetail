@@ -32,6 +32,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/connectors"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/envvars"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/foldergrants"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/logs"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/memory"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications"
@@ -63,9 +64,12 @@ type Resolver struct {
 	// Auth is the Kubetail Cloud connector, which backs the auth state watch and
 	// the login and logout mutations: *kubetailcloud.Service, or a test's fake.
 	Auth AuthConnector
-	// Settings is the user's settings, the approval modes and always grants
+	// Settings is the user's settings, the approval modes and always rules
 	// among them, and the frozen PATH.
 	Settings *settings.Service
+	// FolderGrants is the folders the sandbox opens to a run, always or for
+	// a chat.
+	FolderGrants *foldergrants.Service
 	// EnvVars is the user's variables for their commands.
 	EnvVars *envvars.Service
 	// ToolSettings is the user's settings of the model's tools.

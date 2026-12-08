@@ -55,20 +55,18 @@ func fileApprovals(t *testing.T, s *service, c ChatID, readPath, writePath strin
 	return readA, writeA
 }
 
-// A grant stored unchecked is checked where it is read: foldersFor's check
-// refuses it.
-func TestFoldersForAnswersOnlyCheckedFolders(t *testing.T) {
+// A grant stored unchecked is checked where a run reads it: the check refuses
+// it, and the file tools ask.
+func TestARunTakesOnlyCheckedFolders(t *testing.T) {
 	// CaptureLogs swaps the process's default logger, so this test stays serial.
 
 	s := newTestService(t)
 	home := grantable(t, s)
 	c := seedChat(t, s.db, aChat("1", time.Now()))
 	logs := testutil.CaptureLogs(t)
-	for path, access := range map[string]foldercheck.Access{home: foldercheck.Write, "/proc": foldercheck.Read} {
-		require.NoError(t, s.settings.GrantFolder(t.Context(), path, access))
-	}
+	seedFolderGrant(t, s.db, "", "home", home, "write")
+	seedFolderGrant(t, s.db, "", "proc", "/proc", "read")
 
-	assert.Empty(t, foldersFor(t, s, c.ID))
 	assert.Empty(t, grantedFolders(t, s.sessionFor(c.ID, false, false)))
 	assert.Contains(t, logs.String(), "Your home can be granted read-only.")
 	readA, writeA := fileApprovals(t, s, c.ID, "/proc/self/environ", filepath.Join(home, ".zshrc"))
@@ -83,14 +81,15 @@ func TestNoFolderAppliesWithoutASandboxThroughTheFileTools(t *testing.T) {
 	s := newTestService(t)
 	home := grantable(t, s)
 	c := seedChat(t, s.db, aChat("1", time.Now()))
-	require.NoError(t, s.GrantFolder(t.Context(), "", home, foldercheck.Read))
-	require.NoError(t, s.GrantFolder(t.Context(), "", filepath.Join(home, "code"), foldercheck.Write))
+	require.NoError(t, s.grants.Grant(t.Context(), "", home, foldercheck.Read))
+	require.NoError(t, s.grants.Grant(t.Context(), "", filepath.Join(home, "code"), foldercheck.Write))
 
 	readA, writeA := fileApprovals(t, s, c.ID, filepath.Join(home, ".ssh", "config"), filepath.Join(home, "code", "x"))
 	assert.Equal(t, tools.Approval{}, readA, "a closed path under a granted home asks")
 	require.NotNil(t, writeA.Folder, "a write in the read-write folder runs unasked")
 
 	s.sandboxState = sandbox.State{Reason: "no bwrap"}
+	s.grants = grantsOn(t, s.db, s.settings, false)
 	readA, writeA = fileApprovals(t, s, c.ID, filepath.Join(home, "code", "y"), filepath.Join(home, "code", "x"))
 	assert.Equal(t, tools.Approval{}, readA, "with no sandbox every folder asks")
 	assert.Equal(t, tools.Approval{}, writeA)

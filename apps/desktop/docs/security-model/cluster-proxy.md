@@ -297,8 +297,8 @@ Editing a rule from Settings is reviewed in [the Permissions pane is reachable](
 
 ### KUBE-36
 
-- **Where:** `sidecar/internal/agent/chat/grants.go`
-- **Records:** [Record](../security/2026-11-25-settings-in-app-db.md)
+- **Where:** `sidecar/internal/services/foldergrants/foldergrants.go`, `sidecar/internal/agent/chat/grants.go`
+- **Records:** [Record](../security/2026-11-25-settings-in-app-db.md), [one owner of the folder grants](../security/2026-12-08-one-owner-of-the-folder-grants.md)
 - `TestAFoldersReadThatFailsIsAnError` — a failed read of the folder grants is an error.
 
 ### KUBE-37

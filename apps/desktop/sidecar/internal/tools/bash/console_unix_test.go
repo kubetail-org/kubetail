@@ -110,7 +110,7 @@ func TestAConsoleCommandReadsTheAlwaysFolders(t *testing.T) {
 
 	tl, fake := consoleTool(t)
 	granted := testutil.GrantableDir(t)
-	tl.SetAlwaysFolders(func(context.Context) ([]session.Folder, error) { return []session.Folder{{Path: granted}}, nil })
+	tl.alwaysFolders = func(context.Context) ([]session.Folder, error) { return []session.Folder{{Path: granted}}, nil }
 
 	consoleEnd(t, tl, ConsoleRequest{Command: "true"})
 

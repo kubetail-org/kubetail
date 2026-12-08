@@ -41,6 +41,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/connectors"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/envvars"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/foldergrants"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/logs"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/logs/iso8601"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/logs/refusal"
@@ -691,7 +692,7 @@ func accessOf(write bool) foldercheck.Access {
 // folderErr is what every folder grant resolver returns an error through: a
 // folder that cannot be granted is a validation error naming the check that
 // refused it, a link's carrying the path it leads to, so the webview can offer
-// that one.
+// that one; a grant or a chat that is gone is not found.
 func folderErr(err error) error {
 	if refusal, ok := errors.AsType[foldercheck.Refusal](err); ok {
 		e := gqlerrors.NewValidationError(string(refusal.Rule), refusal.Reason)
@@ -700,7 +701,10 @@ func folderErr(err error) error {
 		}
 		return e
 	}
-	return chatErr(err)
+	if errors.Is(err, foldergrants.ErrNotFound) {
+		return gqlerrors.Clone(gqlerrors.ErrRecordNotFound)
+	}
+	return err
 }
 
 // sandboxFoldersAfter is a folder grant mutation's answer once its write has
@@ -750,7 +754,11 @@ func granteeOf(chatID *apimeta.ChatID, duration model.GrantDuration) (apimeta.Ch
 // sandboxFolders is the folders granted, always and for chatID ("" for no
 // chat), with what no grant opens, as Settings and the composer draw them.
 func (r *Resolver) sandboxFolders(ctx context.Context, chatID apimeta.ChatID) (*model.SandboxFolders, error) {
-	always, chat, err := r.ChatSvc.FolderGrants(ctx, chatID)
+	always, err := r.FolderGrants.List(ctx, "")
+	var chat []foldergrants.Grant
+	if err == nil && chatID != "" {
+		chat, err = r.FolderGrants.List(ctx, chatID)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -801,7 +809,7 @@ func (r *Resolver) sandboxReads(ctx context.Context) (*model.SandboxReads, error
 }
 
 // sandboxFoldersOf is grants on the wire, in order.
-func sandboxFoldersOf(grants []chat.FolderGrant) []*model.SandboxFolder {
+func sandboxFoldersOf(grants []foldergrants.Grant) []*model.SandboxFolder {
 	out := make([]*model.SandboxFolder, len(grants))
 	for i, g := range grants {
 		out[i] = &model.SandboxFolder{ID: g.ID, Path: g.Path, Write: g.Access == foldercheck.Write}
