@@ -195,7 +195,9 @@ describe('useEnvVars', () => {
     rerender({ clusterID: 'prod' });
     expect(result.current.removeError).toBe('That variable is not set.');
 
-    await act(async () => void (await result.current.set('EDITOR', 'vi', 'Both')));
+    await act(async () => {
+      await result.current.set('EDITOR', 'vi', 'Both');
+    });
     expect(result.current.removeError).toBeNull();
   });
 
