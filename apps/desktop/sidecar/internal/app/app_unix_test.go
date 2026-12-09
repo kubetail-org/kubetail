@@ -259,6 +259,7 @@ func TestTheSandboxConsoleReadsTheClusterAndChangesNothing(t *testing.T) {
 				frames <- data
 			}
 		}
+		_ = sc.Err() // the stream ends when the test closes the body; the closed channel reports it
 	}()
 
 	command := `cat ` + filepath.Join(granted, "note") + `; kubectl get pods -o json | jq '.items | length'; kubectl delete pod x --wait=false`

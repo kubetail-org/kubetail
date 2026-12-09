@@ -81,7 +81,7 @@ func TestH2C_SSEStillStreams(t *testing.T) {
 			break
 		}
 	}
-	t.Fatal("did not observe an incremental SSE `event: next` frame")
+	t.Fatalf("did not observe an incremental SSE `event: next` frame (scan error: %v)", sc.Err())
 }
 
 // TestH2C_GRPCAuthState exercises the gRPC surface over h2c on the shared

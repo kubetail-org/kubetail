@@ -202,6 +202,7 @@ func subscribe(srvURL, subscription string) (frames <-chan string, stop func(), 
 				}
 			}
 		}
+		_ = sc.Err() // the stream ends when the test closes the body; the closed channel reports it
 	}()
 	return out, func() { close(done); _ = resp.Body.Close() }, nil
 }
