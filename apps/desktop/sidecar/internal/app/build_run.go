@@ -38,7 +38,11 @@ import (
 // findSandbox probes the machine's sandbox.
 func (b *builder) findSandbox(ctx context.Context) error {
 	var err error
-	b.sandbox, b.probed, err = probeSandbox(ctx)
+	probe := b.cfg.probeSandbox
+	if probe == nil {
+		probe = sandbox.Probe
+	}
+	b.sandbox, b.probed, err = probe(ctx)
 	if err != nil {
 		return err
 	}
@@ -148,9 +152,6 @@ func (b *builder) addRunParts(context.Context) error {
 	}
 	return nil
 }
-
-// probeSandbox is sandbox.Probe, which a test replaces to count its calls.
-var probeSandbox = sandbox.Probe
 
 // sandboxer is what the login shell and the settings need of the
 // sandbox: *sandbox.Sandbox, or a test's fake.

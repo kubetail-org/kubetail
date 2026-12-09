@@ -470,27 +470,18 @@ func TestTheLoginShellsRunsShutKubetailsDirectories(t *testing.T) {
 	}
 }
 
-// countProbes replaces probeSandbox with one that counts its calls.
-func countProbes(t *testing.T) *atomic.Int32 {
-	t.Helper()
-	count := new(atomic.Int32)
-	probe := probeSandbox
-	t.Cleanup(func() { probeSandbox = probe })
-	probeSandbox = func(ctx context.Context) (*sandbox.Sandbox, sandbox.State, error) {
-		count.Add(1)
-		return probe(ctx)
-	}
-	return count
-}
-
 // New probes the sandbox once, for the login shell and the bash tool alike,
 // and runs the login shell once.
 func TestTheSandboxIsProbedOnce(t *testing.T) {
-	// countProbes swaps the package's probeSandbox, so this test stays serial.
-	probes := countProbes(t)
+	t.Parallel()
+	probes := new(atomic.Int32)
+	probe := func(ctx context.Context) (*sandbox.Sandbox, sandbox.State, error) {
+		probes.Add(1)
+		return sandbox.Probe(ctx)
+	}
 	source := stubUserEnvSource(userenv.Result{Path: []string{"/usr/bin"}}, nil)
 
-	a, err := New(t.Context(), withDirs(t, Config{RunLoginShell: true, newUserEnvSource: always(source)}))
+	a, err := New(t.Context(), withDirs(t, Config{RunLoginShell: true, probeSandbox: probe, newUserEnvSource: always(source)}))
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, a.Close()) })
 
