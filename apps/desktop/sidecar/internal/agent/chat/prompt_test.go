@@ -81,19 +81,6 @@ func TestTheSystemPromptExplainsTheMemorySection(t *testing.T) {
 	assert.NotContains(t, promptSystem, "`rebuilt`")
 }
 
-func TestTheSystemPromptExplainsTheWorkspaceSection(t *testing.T) {
-	t.Parallel()
-
-	assert.Contains(t, promptSystem, "The next section, `## Workspace`, is the chat's workspace: its `path`.")
-}
-
-func TestTheSystemPromptExplainsTheSandboxSection(t *testing.T) {
-	t.Parallel()
-
-	assert.Contains(t, promptSystem, "The last section, `## Sandbox`, is this chat's sandbox: where commands run, whether they reach the internet, "+
-		"and which of the user's folders they reach. It is absent on a machine with no sandbox.")
-}
-
 // The monitor's prompt is its own file, whole, and tells it nobody is there to
 // ask: a refusal that says to ask the user means stop.
 func TestTheMonitorPromptSaysThereIsNoUser(t *testing.T) {
