@@ -55,8 +55,7 @@ func TestTheSystemPromptChangesAGitOpsObjectThroughItsRepository(t *testing.T) {
 
 	assert.Contains(t, promptSystem, "# Making changes")
 	assert.Contains(t, promptSystem, "commit on the default branch only if the user asks.")
-	assert.Contains(t, promptSystem, "Push and open a pull request only when the user asks for one.")
-	assert.Contains(t, promptSystem, "Never force-push, skip hooks, or merge.")
+	assert.Contains(t, promptSystem, "Push and open a pull request only when the user asks for one, and never merge one.")
 	assert.Contains(t, promptSystem, "Never put a secret's value in a repository")
 }
 
