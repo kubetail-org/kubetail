@@ -253,7 +253,7 @@ Before launch, Kubetail knows where each startup file links. When a target lies 
 
 The startup reads and the suggestions are two new fields of an existing read: state family, value kind, state watch.
 
-In the sidecar they are `Sandbox.Startup` and its suggestions, beside `System`: `System.Reads` adds up to what every run reads, and only the login shell reads its startup files.
+In the sidecar they are `shellstartup.Reads` and `shellstartup.LinkFolders`, beside `Sandbox.System`: `System.Reads` adds up to what every run reads, and only the login shell reads its startup files.
 
 In GraphQL they are `SandboxReads.startup` and `SandboxReads.startupSuggestions` on `sandboxReadsStateWatch`.
 

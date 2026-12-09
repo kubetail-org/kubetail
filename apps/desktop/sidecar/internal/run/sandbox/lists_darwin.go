@@ -29,9 +29,6 @@ var platformLists = Lists{
 		"~/Library/Keychains", "~/Library/Cookies", "~/Library/Application Support/Google/Chrome",
 		"~/Library/Application Support/Firefox", "~/Library/Safari",
 	},
-	Startup: []Startup{{Shells: []string{"nu"}, Files: []string{
-		"~/Library/Application Support/nushell/env.nu", "~/Library/Application Support/nushell/config.nu", "~/Library/Application Support/nushell/login.nu",
-	}, Folders: []string{"~/Library/Application Support/nushell/autoload", "~/Library/Application Support/nushell/vendor/autoload"}}},
 	NoWrite: []string{"~/Library/LaunchAgents"},
 }
 
