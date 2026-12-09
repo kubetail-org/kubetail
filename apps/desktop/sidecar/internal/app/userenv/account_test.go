@@ -32,7 +32,7 @@ func TestAccountShellTakesTheRecordsShell(t *testing.T) {
 	shell := writeScript(t, "zsh", "#!/bin/sh\nexit 0\n")
 	useAccountShell(t, shell)
 
-	got, f := accountShell(t.Context())
+	got, f := AccountShell(t.Context())
 	require.Nil(t, f)
 	require.Equal(t, shell, got)
 }
@@ -55,12 +55,12 @@ func TestAccountShellFallsBack(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			useAccountShell(t, record)
 			defaultShells = []string{first, second}
-			got, f := accountShell(t.Context())
+			got, f := AccountShell(t.Context())
 			require.Nil(t, f)
 			require.Equal(t, second, got)
 
 			defaultShells = []string{first}
-			_, f = accountShell(t.Context())
+			_, f = AccountShell(t.Context())
 			require.NotNil(t, f)
 			require.Equal(t, shellexec.ReasonNoShell, f.Reason)
 		})
@@ -72,15 +72,14 @@ func TestAccountShellFallsBack(t *testing.T) {
 func TestResolveBoundsShellDiscovery(t *testing.T) {
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	defer func(find func(context.Context) (string, *Fault)) { findShell = find }(findShell)
-	findShell = func(context.Context) (string, *Fault) {
+	stalled := func(context.Context) (string, *Fault) {
 		<-release
 		return "", nil
 	}
 
 	ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond)
 	defer cancel()
-	_, f := resolveThrough(ctx, unconfined, nil)
+	_, f := resolveThrough(ctx, unconfined, stalled, nil)
 	require.NotNil(t, f)
 	require.Equal(t, shellexec.ReasonTimeout, f.Reason)
 }

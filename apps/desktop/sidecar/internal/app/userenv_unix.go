@@ -37,11 +37,17 @@ type userEnvSource interface {
 	Environ(ctx context.Context) (map[string]string, *userenv.Fault)
 }
 
-// newUserEnvSource is the one source the app builds: it runs the shell in
-// sb, with Kubetail's directories shut and each run's TMPDIR under tmpDir. A
-// nil sb is no sandbox.
-func newUserEnvSource(sb sandboxer, kubetailDirs []string, tmpDir string) userEnvSource {
-	return userenv.New(sb, kubetailDirs, tmpDir)
+// A shellLookup finds the account's login shell.
+type shellLookup = userenv.ShellLookup
+
+// accountShell is the shell lookup the app runs with.
+var accountShell shellLookup = userenv.AccountShell
+
+// newUserEnvSource is the one source the app builds: it runs the shell
+// findShell answers in sb, with Kubetail's directories shut and each run's
+// TMPDIR under tmpDir. A nil sb is no sandbox.
+func newUserEnvSource(sb sandboxer, kubetailDirs []string, tmpDir string, findShell shellLookup) userEnvSource {
+	return userenv.New(sb, kubetailDirs, tmpDir, findShell)
 }
 
 // readStartupValues reads the user's environment once as the app starts, from

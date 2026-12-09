@@ -33,9 +33,9 @@ import (
 // unconfined runs each shell with no sandbox.
 var unconfined = shellexec.New(nil, nil, "")
 
-// testReader is New with testDeadline for its timeout.
+// testReader is New over AccountShell with testDeadline for its timeout.
 func testReader(sb shellexec.Sandboxer, kubetailDirs []string, tmpDir string) *Reader {
-	r := New(sb, kubetailDirs, tmpDir)
+	r := New(sb, kubetailDirs, tmpDir, AccountShell)
 	r.timeout = testDeadline
 	return r
 }
@@ -126,16 +126,15 @@ func TestEnvironRunsInTheSandbox(t *testing.T) {
 // and neither looks the shell up first: a stalled lookup would hold the
 // refusal back until the deadline.
 func TestTheAccountsShellNeedsAHome(t *testing.T) {
-	// It sets HOME, process state, and swaps findShell, so it stays serial.
+	// It sets HOME, process state, so it stays serial.
 	t.Setenv("HOME", "")
 	lookups := 0
-	defer func(find func(context.Context) (string, *Fault)) { findShell = find }(findShell)
-	findShell = func(context.Context) (string, *Fault) {
+	sb := &neverCommander{}
+	r := testReader(sb, nil, t.TempDir())
+	r.findShell = func(context.Context) (string, *Fault) {
 		lookups++
 		return "/bin/sh", nil
 	}
-	sb := &neverCommander{}
-	r := testReader(sb, nil, t.TempDir())
 
 	_, f := r.Resolve(t.Context(), nil)
 	require.Equal(t, fault(shellexec.ReasonNoHome), f)

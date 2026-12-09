@@ -19,7 +19,13 @@ import "context"
 // A userEnvSource is nothing: Windows runs no login shell.
 type userEnvSource any
 
-func newUserEnvSource(sandboxer, []string, string) userEnvSource { return nil }
+// A shellLookup is nothing: Windows runs no login shell.
+type shellLookup any
+
+// accountShell is nothing, as shellLookup is.
+var accountShell shellLookup
+
+func newUserEnvSource(sandboxer, []string, string, shellLookup) userEnvSource { return nil }
 
 // readStartupValues reads nothing: Windows has no sandbox to resolve a PATH
 // for, and a Windows launch inherits the environment the user's session

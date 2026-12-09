@@ -439,18 +439,18 @@ func TestAnEmptyShellPathKeepsTheLastRow(t *testing.T) {
 
 // The launch and Refresh PATH both run the login shell through the source New
 // builds, in the sandbox, with Kubetail's directories shut and its TMPDIR in
-// the runs' scratch folder. The source is the production one over a sandbox
-// that records each run and refuses it, so no shell runs.
+// the runs' scratch folder. The source is the production one over a fixed
+// shell and a sandbox that records each run and refuses it, so no shell runs.
 func TestTheLoginShellsRunsShutKubetailsDirectories(t *testing.T) {
 	t.Parallel()
 	requireSandbox(t)
 
-	cfg := withDirs(t, Config{RunLoginShell: true})
+	cfg := withDirs(t, Config{RunLoginShell: true, findShell: func(context.Context) (string, *userenv.Fault) { return "/bin/sh", nil }})
 	var probed sandboxer
 	recorder := &refusingSandbox{}
-	cfg.newUserEnvSource = func(sb sandboxer, kubetailDirs []string, tmpDir string) userEnvSource {
+	cfg.newUserEnvSource = func(sb sandboxer, kubetailDirs []string, tmpDir string, findShell shellLookup) userEnvSource {
 		probed = sb
-		return newUserEnvSource(recorder, kubetailDirs, tmpDir)
+		return newUserEnvSource(recorder, kubetailDirs, tmpDir, findShell)
 	}
 
 	a, err := New(t.Context(), cfg)

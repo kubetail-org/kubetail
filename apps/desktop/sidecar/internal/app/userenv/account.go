@@ -24,11 +24,11 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellexec"
 )
 
-// accountShell is the login shell the user's account record names, never
+// AccountShell is the login shell the user's account record names, never
 // $SHELL, which the process may have inherited from anywhere: the record's
 // shell when it names an executable file by absolute path, else the first of
 // the platform's own shells that is one.
-func accountShell(ctx context.Context) (string, *Fault) {
+func AccountShell(ctx context.Context) (string, *Fault) {
 	if shell := recordShell(ctx); filepath.IsAbs(shell) && executable(shell) {
 		return shell, nil
 	}

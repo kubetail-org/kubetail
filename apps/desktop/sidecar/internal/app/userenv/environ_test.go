@@ -32,7 +32,7 @@ func environ(t *testing.T) (map[string]string, *Fault) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
-	return environThrough(ctx, unconfined)
+	return environThrough(ctx, unconfined, AccountShell)
 }
 
 func TestEnvironReadsWhatTheStartupFilesExport(t *testing.T) {
@@ -69,16 +69,15 @@ func TestEnvironRefusesNushell(t *testing.T) {
 	require.NoError(t, os.WriteFile(shell, []byte("#!/bin/sh\nexit 0\n"), 0o700))
 	useAccountShell(t, shell)
 
-	_, f := environThrough(t.Context(), unconfined)
+	_, f := environThrough(t.Context(), unconfined, AccountShell)
 	require.NotNil(t, f)
 	require.Equal(t, ReasonUnsupportedShell, f.Reason)
 }
 
 func TestEnvironFailsWithoutAShell(t *testing.T) {
-	defer func(find func(context.Context) (string, *Fault)) { findShell = find }(findShell)
-	findShell = func(context.Context) (string, *Fault) { return "", fault(shellexec.ReasonNoShell) }
+	noShell := func(context.Context) (string, *Fault) { return "", fault(shellexec.ReasonNoShell) }
 
-	got, f := environThrough(t.Context(), unconfined)
+	got, f := environThrough(t.Context(), unconfined, noShell)
 	require.Nil(t, got)
 	require.NotNil(t, f)
 	require.Equal(t, shellexec.ReasonNoShell, f.Reason)

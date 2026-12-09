@@ -220,15 +220,15 @@ type Result struct {
 	Keys map[string]string
 }
 
-// resolveThrough runs the account's login shell once, through shells, and
+// resolveThrough runs the login shell find answers once, through shells, and
 // reads its PATH, the allowlist and the keys named. The deadline is ctx's.
-func resolveThrough(ctx context.Context, shells *shellexec.Runner, keys []string) (Result, *Fault) {
+func resolveThrough(ctx context.Context, shells *shellexec.Runner, find ShellLookup, keys []string) (Result, *Fault) {
 	// Before the lookup, which can wait out the deadline for a shell that
 	// would not run.
 	if f := shells.CheckHome(); f != nil {
 		return Result{}, f
 	}
-	shell, f := findShellOrTimeout(ctx)
+	shell, f := findShellOrTimeout(ctx, find)
 	if f != nil {
 		return Result{}, f
 	}
@@ -249,20 +249,20 @@ func resolveThrough(ctx context.Context, shells *shellexec.Runner, keys []string
 	return res, nil
 }
 
-// findShell is accountShell, or a test's stand-in.
-var findShell = accountShell
+// A ShellLookup finds the account's login shell: AccountShell, or a test's
+// stand-in.
+type ShellLookup func(ctx context.Context) (string, *Fault)
 
-// findShellOrTimeout is findShell, or a timeout when ctx ends first. Finding
+// findShellOrTimeout is find's answer, or a timeout when ctx ends first. Finding
 // the shell stats the one the record names and reads the account, which can
 // block on a dead network mount past any cancel. sandbox.Bounded runs it on a
 // goroutine left behind when ctx ends, and holds one of its slots until the
 // lookup returns, so lookups the user repeats cannot pile up blocked threads.
-func findShellOrTimeout(ctx context.Context) (string, *Fault) {
+func findShellOrTimeout(ctx context.Context, find ShellLookup) (string, *Fault) {
 	type found struct {
 		shell string
 		f     *Fault
 	}
-	find := findShell
 	a, err := sandbox.Bounded(ctx, func() (found, error) {
 		shell, f := find(ctx)
 		return found{shell, f}, nil

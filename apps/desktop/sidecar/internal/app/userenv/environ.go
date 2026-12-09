@@ -44,15 +44,15 @@ var notTheUsers = slices.Concat(
 	[]string{"PWD", "OLDPWD", "SHLVL", "_"},
 )
 
-// environThrough runs the account's login shell once, through shells, and
+// environThrough runs the login shell find answers once, through shells, and
 // answers every variable it exports, but those it was handed (scrubbedEnv) and
 // those a shell sets for itself. The deadline is ctx's.
-func environThrough(ctx context.Context, shells *shellexec.Runner) (map[string]string, *Fault) {
+func environThrough(ctx context.Context, shells *shellexec.Runner, find ShellLookup) (map[string]string, *Fault) {
 	// Before the lookup, as resolveThrough checks it.
 	if f := shells.CheckHome(); f != nil {
 		return nil, f
 	}
-	shell, f := findShellOrTimeout(ctx)
+	shell, f := findShellOrTimeout(ctx, find)
 	if f != nil {
 		return nil, f
 	}

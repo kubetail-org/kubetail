@@ -107,7 +107,10 @@ type Config struct {
 	userEnvPath []string
 	// newUserEnvSource is a test's stand-in for what builds New's source, so
 	// RunLoginShell runs no real shell.
-	newUserEnvSource func(sb sandboxer, kubetailDirs []string, tmpDir string) userEnvSource
+	newUserEnvSource func(sb sandboxer, kubetailDirs []string, tmpDir string, findShell shellLookup) userEnvSource
+	// findShell is a test's stand-in for the lookup of the account's shell;
+	// nil for the account record's.
+	findShell shellLookup
 	// callDeadline is a test's stand-in for what starts a Bash call's
 	// deadline, so the test fires the timeout; nil for time.After.
 	callDeadline func(d time.Duration) <-chan time.Time

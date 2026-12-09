@@ -27,15 +27,17 @@ import (
 // the machine's sandbox. Each read's answer leaves the sandbox, so the
 // denied-always list stays shut to its shell.
 type Reader struct {
-	shells  *shellexec.Runner
-	timeout time.Duration // bounds Resolve and Environ; defaultTimeout but in a test
+	shells    *shellexec.Runner
+	findShell ShellLookup
+	timeout   time.Duration // bounds Resolve and Environ; defaultTimeout but in a test
 }
 
 // New is the Reader whose shells run in sb with Kubetail's directories shut to
-// them, each run's TMPDIR made under tmpDir. A nil sb is a machine with no
+// them, each run's TMPDIR made under tmpDir, and whose shell is the one
+// findShell answers, AccountShell but in a test. A nil sb is a machine with no
 // sandbox.
-func New(sb shellexec.Sandboxer, kubetailDirs []string, tmpDir string) *Reader {
-	return &Reader{shells: shellexec.New(sb, kubetailDirs, tmpDir), timeout: defaultTimeout}
+func New(sb shellexec.Sandboxer, kubetailDirs []string, tmpDir string, findShell ShellLookup) *Reader {
+	return &Reader{shells: shellexec.New(sb, kubetailDirs, tmpDir), findShell: findShell, timeout: defaultTimeout}
 }
 
 // Confined reports whether r's shells run in a sandbox.
@@ -49,7 +51,7 @@ func (r *Reader) Confined() bool { return r.shells.Confined() }
 func (r *Reader) Resolve(ctx context.Context, keys []string) (Result, *Fault) {
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
-	return resolveThrough(ctx, r.shells, keys)
+	return resolveThrough(ctx, r.shells, r.findShell, keys)
 }
 
 // Environ runs the account's login shell once and answers every variable it
@@ -63,5 +65,5 @@ func (r *Reader) Environ(ctx context.Context) (map[string]string, *Fault) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
-	return environThrough(ctx, r.shells)
+	return environThrough(ctx, r.shells, r.findShell)
 }

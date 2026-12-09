@@ -60,7 +60,11 @@ func (b *builder) readUserEnv(ctx context.Context) error {
 	if newSource == nil {
 		newSource = newUserEnvSource
 	}
-	b.userEnv = newSource(b.sandboxer, b.paths.Bash.DeniedDirs, b.paths.Runs.TmpDir)
+	findShell := b.cfg.findShell
+	if findShell == nil {
+		findShell = accountShell
+	}
+	b.userEnv = newSource(b.sandboxer, b.paths.Bash.DeniedDirs, b.paths.Runs.TmpDir, findShell)
 	b.startup = startupValues{path: b.cfg.userEnvPath}
 	if b.cfg.RunLoginShell {
 		b.startup = readStartupValues(ctx, b.userEnv)

@@ -49,7 +49,7 @@ func TestResolveImportsThePathTheShellBuilds(t *testing.T) {
 	_, err := exec.LookPath(plugin)
 	require.Error(t, err, "fixture must be off the inherited PATH")
 
-	got, f := resolveThrough(context.Background(), unconfined, nil)
+	got, f := resolveThrough(context.Background(), unconfined, AccountShell, nil)
 	require.Nil(t, f)
 	require.Contains(t, got.Env["PATH"], dir)
 
@@ -72,7 +72,7 @@ func TestResolveStopsAtTheLastMarker(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
 
-	got, f := resolveThrough(ctx, unconfined, nil)
+	got, f := resolveThrough(ctx, unconfined, AccountShell, nil)
 	require.Nil(t, f, "an answer in hand must not wait on the pipe closing")
 	require.Contains(t, got.Env["PATH"], dir)
 
@@ -102,7 +102,7 @@ func TestResolveImportsTheVariablesTheShellExports(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
 
-	got, f := resolveThrough(ctx, unconfined, nil)
+	got, f := resolveThrough(ctx, unconfined, AccountShell, nil)
 	require.Nil(t, f)
 	require.Contains(t, got.Env["PATH"], dir)
 	require.Equal(t, "/etc/k.yaml:"+filepath.Join(home, ".kube/work.yaml"), got.Env["KUBECONFIG"])
@@ -119,7 +119,7 @@ func TestResolveReadsTheKeysItIsAskedFor(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
 
-	got, f := resolveThrough(ctx, unconfined, []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GROQ_API_KEY"})
+	got, f := resolveThrough(ctx, unconfined, AccountShell, []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GROQ_API_KEY"})
 	require.Nil(t, f)
 	require.Contains(t, got.Env["PATH"], dir)
 	require.Equal(t, map[string]string{"ANTHROPIC_API_KEY": "sk-ant shell"}, got.Keys)
@@ -141,7 +141,7 @@ func TestResolveResolvesAgainstTheDirectoryTheShellEndedIn(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
 
-	got, f := resolveThrough(ctx, unconfined, nil)
+	got, f := resolveThrough(ctx, unconfined, AccountShell, nil)
 	require.Nil(t, f)
 	require.Equal(t, filepath.Join(home, "work", "config"), got.Env["KUBECONFIG"])
 }
@@ -155,7 +155,7 @@ func TestResolveRefusesAPathThatFindsNothing(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
 
-	_, f := resolveThrough(ctx, unconfined, nil)
+	_, f := resolveThrough(ctx, unconfined, AccountShell, nil)
 	require.NotNil(t, f)
 	require.Equal(t, shellexec.ReasonBadOutput, f.Reason)
 }
@@ -171,7 +171,7 @@ func TestResolveOmitsWhatTheShellDoesNotSet(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
 
-	got, f := resolveThrough(ctx, unconfined, nil)
+	got, f := resolveThrough(ctx, unconfined, AccountShell, nil)
 	require.Nil(t, f)
 	require.NotContains(t, got.Env, "KUBECONFIG")
 	require.NotContains(t, got.Env, "AWS_PROFILE")
@@ -199,7 +199,7 @@ func TestResolveFallsBackWhenTheShellCannotAnswer(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 			defer cancel()
 
-			_, f := resolveThrough(ctx, unconfined, nil)
+			_, f := resolveThrough(ctx, unconfined, AccountShell, nil)
 			require.NotNil(t, f)
 			require.Equal(t, tc.reason, f.Reason)
 			if tc.code >= 0 {
@@ -218,7 +218,7 @@ func TestResolveFallsBackWhenTheShellNeverAnswers(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
 	defer cancel()
 
-	_, f := resolveThrough(ctx, unconfined, nil)
+	_, f := resolveThrough(ctx, unconfined, AccountShell, nil)
 	require.NotNil(t, f)
 	require.Equal(t, shellexec.ReasonTimeout, f.Reason)
 }
@@ -230,7 +230,7 @@ func TestResolveLeavesTheEnvironmentAloneOnFailure(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
 
-	_, f := resolveThrough(ctx, unconfined, nil)
+	_, f := resolveThrough(ctx, unconfined, AccountShell, nil)
 	require.NotNil(t, f)
 	require.Equal(t, "/usr/bin:/bin", os.Getenv("PATH"), "a fallback must keep the inherited PATH")
 }
@@ -466,7 +466,7 @@ func TestResolveRunsTheAccountShell(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
 
-	got, f := resolveThrough(ctx, unconfined, nil)
+	got, f := resolveThrough(ctx, unconfined, AccountShell, nil)
 	require.Nil(t, f)
 	require.Contains(t, got.Path, dir)
 }
@@ -479,7 +479,7 @@ func TestResolveAnswersThePathAsExported(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
 
-	got, f := resolveThrough(ctx, unconfined, nil)
+	got, f := resolveThrough(ctx, unconfined, AccountShell, nil)
 	require.Nil(t, f)
 	want := append(append([]string{dir}, filepath.SplitList(shellexec.DefaultPath)...), "bin", "", "~/x")
 	require.Equal(t, want, got.Path)
@@ -505,7 +505,7 @@ func TestTheShellsEnvironmentIsScrubbed(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
-	_, f := resolveThrough(ctx, unconfined, nil)
+	_, f := resolveThrough(ctx, unconfined, AccountShell, nil)
 	require.Nil(t, f)
 
 	out, err := os.ReadFile(seen)
@@ -531,7 +531,7 @@ func TestResolveFallsBackWhenThereIsNoShell(t *testing.T) {
 	defer func(shells []string) { defaultShells = shells }(defaultShells)
 	defaultShells = []string{filepath.Join(t.TempDir(), "zsh")}
 
-	_, f := resolveThrough(t.Context(), unconfined, nil)
+	_, f := resolveThrough(t.Context(), unconfined, AccountShell, nil)
 	require.NotNil(t, f)
 	require.Equal(t, shellexec.ReasonNoShell, f.Reason)
 	require.Equal(t, -1, f.ExitCode)
@@ -569,7 +569,7 @@ func TestResolveReadsEachShellKind(t *testing.T) {
 
 			ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 			defer cancel()
-			got, f := resolveThrough(ctx, unconfined, nil)
+			got, f := resolveThrough(ctx, unconfined, AccountShell, nil)
 			require.Nil(t, f)
 			require.Equal(t, []string{"/a", "/b"}, got.Path)
 			require.Equal(t, tc.env, got.Env)
@@ -586,20 +586,19 @@ func TestResolveRefusesAnEmptyNuPath(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
-	_, f := resolveThrough(ctx, unconfined, nil)
+	_, f := resolveThrough(ctx, unconfined, AccountShell, nil)
 	require.NotNil(t, f)
 	require.Equal(t, shellexec.ReasonBadOutput, f.Reason)
 }
 
 // A lookup stalled on a dead mount keeps its slot until it returns, so
 // abandoned lookups are bounded: once every slot is held, a new lookup never
-// starts and answers a timeout. Serial: it swaps findShell and fills the
-// bounded pool the whole test binary shares.
+// starts and answers a timeout. Serial: it fills the bounded pool the whole
+// test binary shares.
 func TestAStalledShellLookupHoldsItsSlot(t *testing.T) {
-	defer func(find func(context.Context) (string, *Fault)) { findShell = find }(findShell)
 	release := make(chan struct{})
 	started := make(chan struct{}, 1024)
-	findShell = func(context.Context) (string, *Fault) {
+	stalled := func(context.Context) (string, *Fault) {
 		started <- struct{}{}
 		<-release
 		return "/bin/sh", nil
@@ -610,7 +609,7 @@ func TestAStalledShellLookupHoldsItsSlot(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		answer := make(chan *Fault, 1)
 		go func() {
-			_, f := findShellOrTimeout(ctx)
+			_, f := findShellOrTimeout(ctx, stalled)
 			answer <- f
 		}()
 		select {
@@ -629,7 +628,7 @@ func TestAStalledShellLookupHoldsItsSlot(t *testing.T) {
 	testutil.NoRecv(t, started, 100*time.Millisecond, "a lookup started past the bound")
 
 	close(release)
-	shell, f := findShellOrTimeout(t.Context())
+	shell, f := findShellOrTimeout(t.Context(), stalled)
 	require.Nil(t, f)
 	require.Equal(t, "/bin/sh", shell, "a returned lookup gives its slot back")
 }

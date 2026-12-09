@@ -106,8 +106,8 @@ func (s *fakeUserEnvSource) Environ(context.Context) (map[string]string, *useren
 
 // always is a Config's newUserEnvSource that answers source whatever it is
 // handed.
-func always(source userEnvSource) func(sandboxer, []string, string) userEnvSource {
-	return func(sandboxer, []string, string) userEnvSource { return source }
+func always(source userEnvSource) func(sandboxer, []string, string, shellLookup) userEnvSource {
+	return func(sandboxer, []string, string, shellLookup) userEnvSource { return source }
 }
 
 // stubUserEnvSource is a confined source whose Resolve answers res and f.
@@ -173,5 +173,5 @@ func TestShellEnvErrNamesAnUnsupportedShell(t *testing.T) {
 func TestTheShellImportNeedsASandbox(t *testing.T) {
 	t.Parallel()
 
-	assert.Nil(t, newEnvReader(newUserEnvSource(nil, nil, t.TempDir())))
+	assert.Nil(t, newEnvReader(newUserEnvSource(nil, nil, t.TempDir(), accountShell)))
 }
