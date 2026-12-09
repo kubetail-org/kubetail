@@ -1025,8 +1025,7 @@ func TestTheDefinitionIsTheReferences(t *testing.T) {
 		"Shell state (env vars, functions) does not persist; outside the sandbox, the shell is initialized from the user's profile.\n")
 	assert.Contains(t, def.Description, "- `run_in_background` runs the command detached: it keeps running across turns and re-invokes you when it exits. "+
 		"No `&` needed. Check on it with `Read` on its output file; stop it with `TaskStop`.\n")
-	assert.Contains(t, def.Description, "- `network` asks the user to give one sandboxed command the internet. "+
-		"Set it only for a command that needs the internet in a chat whose question's context says the sandbox has none.\n")
+	assert.NotContains(t, def.Description, "network", "the schema's property says it")
 	assert.NotContains(t, def.Description, "Monitor")
 	assert.NotContains(t, string(def.InputSchema), "dangerouslyDisableSandbox")
 }
@@ -1041,10 +1040,7 @@ func TestTheDefinitionWithoutASandboxOffersNoNetwork(t *testing.T) {
 	sandboxed := (&Tool{sandboxer: &fakeSandboxer{}}).Definition()
 	assert.Equal(t, Name, def.Name)
 	assert.NotContains(t, def.Description, "network")
-	assert.Equal(t, strings.Replace(sandboxed.Description,
-		"- `network` asks the user to give one sandboxed command the internet. "+
-			"Set it only for a command that needs the internet in a chat whose question's context says the sandbox has none.\n", "", 1),
-		def.Description)
+	assert.Equal(t, sandboxed.Description, def.Description)
 
 	var got, want map[string]any
 	require.NoError(t, json.Unmarshal(def.InputSchema, &got))
