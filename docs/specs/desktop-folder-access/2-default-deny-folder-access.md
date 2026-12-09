@@ -67,7 +67,7 @@ PATH follows these rules:
 
 ### Startup reads
 
-Launch, Refresh PATH, and Import from shell use `loginshell.Confined`. Today that shell can read `/` recursively. Replace that read with three things:
+Launch, Refresh PATH, and Import from shell run the shell through `app/userenv`, whose runs `shellexec`'s `confinedStart` confines. Today that shell can read `/` recursively. Replace that read with three things:
 
 1. the command’s system and toolchain reads,
 2. the startup inputs listed below,
@@ -106,7 +106,7 @@ Changing a writable folder to read-only does not undo earlier edits. The user mu
 
 #### Launch order
 
-Today the launch shell runs before the app opens `app.db`. The saved grants are in that database, so the order changes. In `app.build`:
+Today the launch shell runs before the app opens `app.db`. The saved grants are in that database, so the order changes. In `build`'s stages (`internal/app/build.go`):
 
 1. Keep the data-directory lock first.
 2. Open the database.
@@ -362,7 +362,7 @@ For example, an existing install has a saved Always grant on `/Users`. After the
 
 **No grants**
 
-- An ordinary command and a startup script run by `Confined` can use a recognized tool.
+- An ordinary command and a startup script run by `confinedStart` can use a recognized tool.
 - Neither can read a test file in the user’s project, which is a folder outside the workspace, or in a sibling home, even when the OS permits the read.
 
 **A chat grant for the specs folder**
