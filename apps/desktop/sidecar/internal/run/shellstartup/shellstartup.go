@@ -17,16 +17,61 @@
 // write them, since the host runs them too.
 package shellstartup
 
-import "github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
+import (
+	"cmp"
+	"path/filepath"
+
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
+)
 
 // List is files and folders that shells read as they start. A path starting
 // with ~/ is under the user's home. A path is read only as what its list
 // names it: a file must be a regular file, so a folder in a file's place is
-// never read whole.
+// never read whole. With Var, Files and Folders are names under the folder
+// Var holds, else under Default.
 type List struct {
 	Shells  []string // the shells' base names; none is every shell
+	Var     string   // a RelocatingVars name, or none
+	Default string
 	Files   []string
 	Folders []string
+}
+
+// files and folders are l's Files and Folders: under r's folder for l.Var,
+// else under l.Default.
+func (l List) files(r Relocation) []string   { return l.under(r, l.Files) }
+func (l List) folders(r Relocation) []string { return l.under(r, l.Folders) }
+
+func (l List) under(r Relocation, names []string) []string {
+	if l.Var == "" {
+		return names
+	}
+	root := cmp.Or(r[l.Var], l.Default)
+	out := make([]string, len(names))
+	for i, name := range names {
+		out[i] = root + "/" + name
+	}
+	return out
+}
+
+// RelocatingVars is the variables that move a shell's startup files: zsh's
+// ZDOTDIR, and the config root fish and Nushell read.
+var RelocatingVars = []string{"ZDOTDIR", "XDG_CONFIG_HOME"}
+
+// Relocation is each RelocatingVars variable the login environment sets, by
+// name, to an absolute, clean path.
+type Relocation map[string]string
+
+// RelocationOf is getenv's Relocation: a value that is not an absolute,
+// clean path is left out, so a shell would read its default.
+func RelocationOf(getenv func(string) string) Relocation {
+	r := Relocation{}
+	for _, name := range RelocatingVars {
+		if v := getenv(name); filepath.IsAbs(v) && filepath.Clean(v) == v {
+			r[name] = v
+		}
+	}
+	return r
 }
 
 // Sandbox is what checks the startup paths a policy may read.

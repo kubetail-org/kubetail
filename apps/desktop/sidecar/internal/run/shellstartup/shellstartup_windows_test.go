@@ -23,7 +23,7 @@ import (
 func TestNoShellStartsSandboxedOnWindows(t *testing.T) {
 	t.Parallel()
 
-	assert.Empty(t, Paths(`C:\Users\ana`))
-	assert.Empty(t, Reads(nil, `C:\Users\ana`, "cmd.exe"))
-	assert.Empty(t, LinkFolders(nil, `C:\Users\ana`, "cmd.exe"))
+	assert.Empty(t, Paths(`C:\Users\ana`, nil))
+	assert.Empty(t, Reads(nil, `C:\Users\ana`, "cmd.exe", nil))
+	assert.Empty(t, LinkFolders(nil, `C:\Users\ana`, "cmd.exe", nil))
 }

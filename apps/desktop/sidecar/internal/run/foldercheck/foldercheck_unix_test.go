@@ -277,7 +277,7 @@ func TestNoWriteHoldsEveryStartupPath(t *testing.T) {
 	home := "/home/ana"
 	noWrite := NewBoundaries(nil, nil, sandbox.FilePolicy{}, home, nil).NoWrite
 
-	for _, p := range shellstartup.Paths(home) {
+	for _, p := range shellstartup.Paths(home, nil) {
 		assert.Contains(t, noWrite, p)
 	}
 	for _, p := range []string{".zshrc", ".profile", ".oh-my-zsh", ".config/direnv", ".config/zsh", ".config/fish", ".config/nushell"} {

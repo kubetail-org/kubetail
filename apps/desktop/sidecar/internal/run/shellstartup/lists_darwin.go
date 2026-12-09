@@ -15,6 +15,7 @@
 package shellstartup
 
 // platformLists is what a shell reads as it starts only on macOS.
-var platformLists = []List{{Shells: []string{"nu"}, Files: []string{
-	"~/Library/Application Support/nushell/env.nu", "~/Library/Application Support/nushell/config.nu", "~/Library/Application Support/nushell/login.nu",
-}, Folders: []string{"~/Library/Application Support/nushell/autoload", "~/Library/Application Support/nushell/vendor/autoload"}}}
+// Nushell reads XDG_CONFIG_HOME when it is set.
+var platformLists = []List{{Shells: []string{"nu"}, Var: "XDG_CONFIG_HOME", Default: "~/Library/Application Support", Files: []string{
+	"nushell/env.nu", "nushell/config.nu", "nushell/login.nu",
+}, Folders: []string{"nushell/autoload", "nushell/vendor/autoload"}}}

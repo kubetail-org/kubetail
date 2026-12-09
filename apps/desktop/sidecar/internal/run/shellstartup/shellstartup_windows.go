@@ -16,6 +16,6 @@ package shellstartup
 
 // Paths, Reads and LinkFolders answer nothing, since no login shell runs
 // sandboxed.
-func Paths(string) []string                        { return nil }
-func Reads(Sandbox, string, string) []string       { return nil }
-func LinkFolders(Sandbox, string, string) []string { return nil }
+func Paths(string, Relocation) []string                        { return nil }
+func Reads(Sandbox, string, string, Relocation) []string       { return nil }
+func LinkFolders(Sandbox, string, string, Relocation) []string { return nil }
