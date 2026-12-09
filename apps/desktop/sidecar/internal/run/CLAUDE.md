@@ -136,13 +136,13 @@ rules come after the merged rules so no policy undoes them; `/dev/tty` is never 
 `Internet` has IPv4 alone → [record](../../../docs/security/2026-10-04-a-macos-run-with-the-internet-has-ipv4-only.md).
 `refusedServices` lists what no profile names.
 
-**`sandbox-shell` sets the limits and confines the shell** (`sandbox.ShellMain`), between the
+**`sandbox-confine` sets the limits and confines the shell** (`sandbox.ConfineMain`), between the
 forwarder and the shell, so limits never hold the forwarder. On Linux it installs the seccomp filter
 (`seccomp_linux.go`, classic BPF, no cgo) on every thread with `no_new_privs`, then sets limits,
-clamped to existing hard limits. CI's `Check · AppArmor profiles` runs the filter's `TestTheFilter*`
-and `TestTheShell*` tests on both architectures on every pull request, picking them by name. **Under
-`--memory` or `--processes` it execs through a raw `execve` with allocation done first**
-(`execLimited`): an allocation past `RLIMIT_AS` crashes the runtime.
+clamped to existing hard limits. CI's `Check · AppArmor profiles` runs the `TestTheFilter*`,
+`TestTheShell*` and `TestConfine*` tests on both architectures on every pull request, picking them
+by name. **Under `--memory` or `--processes` it execs through a raw `execve` with allocation done
+first** (`execLimited`): an allocation past `RLIMIT_AS` crashes the runtime.
 
 **The forwarder is `kubetail-sidecar sandbox-init`** (`forward.go`), reached through `sandbox.Main`
 before `main` reads a flag; `ForwarderArgs` is the one writer of its command line. On Linux a run
@@ -150,8 +150,8 @@ with the internet starts as `sandbox-pasta` (`pasta_linux.go`), which keeps past
 of the run's and hands the run's stderr to `sandbox-init` on stdin. The forwarder relays its one
 port to the socket, reaps as PID 1, and checks nothing (every check is the proxy's). **It catches
 and drops `SIGTERM`/`SIGINT`/`SIGHUP` with `signal.Notify`, never `signal.Ignore`**: an ignored
-signal stays ignored across `exec`. Its own failures, and `sandbox-shell`'s, exit 125 with one
-`sandbox-init:`/`sandbox-shell:` line; the line is what tells them from a command's 125.
+signal stays ignored across `exec`. Its own failures, and `sandbox-confine`'s, exit 125 with one
+`sandbox-init:`/`sandbox-confine:` line; the line is what tells them from a command's 125.
 
 **Every run ends with the sidecar, however it dies.** `Probe` makes one pipe, the lifeline; the
 `Sandbox` holds its write end as a bare descriptor (no finalizer closes it, only the process's end)

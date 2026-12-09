@@ -23,47 +23,47 @@ import (
 
 // The command follows a --, and there must be one. With no --cpu-grace, the
 // grace is cpuGrace.
-func TestParseShellArgs(t *testing.T) {
+func TestParseConfineArgs(t *testing.T) {
 	t.Parallel()
 
-	got, err := parseShellArgs([]string{"--", "/bin/sh", "-c", "true"})
+	got, err := parseConfineArgs([]string{"--", "/bin/sh", "-c", "true"})
 	require.NoError(t, err)
-	assert.Equal(t, shellArgs{cpuGrace: cpuGrace, argv: []string{"/bin/sh", "-c", "true"}}, got)
+	assert.Equal(t, confineArgs{cpuGrace: cpuGrace, argv: []string{"/bin/sh", "-c", "true"}}, got)
 	for _, args := range [][]string{nil, {"--"}, {"/bin/sh"}, {"--memory", "1", "/bin/sh"}} {
-		_, err := parseShellArgs(args)
+		_, err := parseConfineArgs(args)
 		assert.Error(t, err, args)
 	}
 }
 
-func TestShellArgsReadTheLimits(t *testing.T) {
+func TestConfineArgsReadTheLimits(t *testing.T) {
 	t.Parallel()
 
-	got, err := parseShellArgs([]string{
+	got, err := parseConfineArgs([]string{
 		"--cpu", "7", "--cpu-grace", "5", "--files", "64", "--memory", "536870912", "--processes", "128", "--", "/bin/sh", "--memory", "1",
 	})
 	require.NoError(t, err)
-	assert.Equal(t, shellArgs{cpu: 7, cpuGrace: 5, files: 64, memory: 536870912, processes: 128, argv: []string{"/bin/sh", "--memory", "1"}}, got)
+	assert.Equal(t, confineArgs{cpu: 7, cpuGrace: 5, files: 64, memory: 536870912, processes: 128, argv: []string{"/bin/sh", "--memory", "1"}}, got)
 
 	for _, args := range [][]string{
 		{"--memory", "-1", "--", "x"}, {"--processes", "x", "--", "x"}, {"--memory", "0x10", "--", "x"}, {"--cpu", "", "--", "x"},
 		{"--other", "1", "--", "x"}, {"x", "--", "y"},
 	} {
-		_, err := parseShellArgs(args)
+		_, err := parseConfineArgs(args)
 		assert.Error(t, err, args)
 	}
 }
 
-// sandbox-shell's command line carries each limit that is set, and parses
+// sandbox-confine's command line carries each limit that is set, and parses
 // back to them, the process limit holding forwarderTasks more, since the
 // forwarder starts before it is set.
-func TestShellCommandRoundTrip(t *testing.T) {
+func TestConfineCommandRoundTrip(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, []string{ShellCommand, "--"}, shellCommand(Limits{}, 3))
+	assert.Equal(t, []string{ConfineCommand, "--"}, confineCommand(Limits{}, 3))
 
-	args := shellCommand(Limits{CPUSeconds: 7, MemoryBytes: 1 << 30, OpenFiles: 64, Processes: 9}, 3)
-	require.Equal(t, ShellCommand, args[0])
-	got, err := parseShellArgs(append(args[1:], "/bin/sh"))
+	args := confineCommand(Limits{CPUSeconds: 7, MemoryBytes: 1 << 30, OpenFiles: 64, Processes: 9}, 3)
+	require.Equal(t, ConfineCommand, args[0])
+	got, err := parseConfineArgs(append(args[1:], "/bin/sh"))
 	require.NoError(t, err)
-	assert.Equal(t, shellArgs{cpu: 7, cpuGrace: 3, files: 64, memory: 1 << 30, processes: 9 + forwarderTasks, argv: []string{"/bin/sh"}}, got)
+	assert.Equal(t, confineArgs{cpu: 7, cpuGrace: 3, files: 64, memory: 1 << 30, processes: 9 + forwarderTasks, argv: []string{"/bin/sh"}}, got)
 }

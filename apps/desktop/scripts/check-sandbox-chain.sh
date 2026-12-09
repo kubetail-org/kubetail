@@ -26,7 +26,7 @@ mounts=(
 # /bin/true is a program, so the shell execs once more under the child profile.
 echo "→ a run with no network"
 "$bwrap" --unshare-net "${mounts[@]}" \
-  -- "$sidecar" sandbox-init -- "$sidecar" sandbox-shell -- /bin/sh -c /bin/true
+  -- "$sidecar" sandbox-init -- "$sidecar" sandbox-confine -- /bin/sh -c /bin/true
 
 # pasta makes the network namespace and starts bwrap in it as its uid 0, so
 # bwrap makes the run's own user namespace as the user.
@@ -34,7 +34,7 @@ echo "→ a run with the internet"
 "$sidecar" sandbox-pasta -- "$pasta" --config-net --quiet --no-map-gw \
   -t none -u none -T none -U none -- \
   "$bwrap" --unshare-user --uid "$(id -u)" --gid "$(id -g)" --cap-drop ALL "${mounts[@]}" \
-  -- "$sidecar" sandbox-init --stderr-on-stdin -- "$sidecar" sandbox-shell -- \
+  -- "$sidecar" sandbox-init --stderr-on-stdin -- "$sidecar" sandbox-confine -- \
   /bin/sh -c 'curl -sS -o /dev/null --max-time 20 https://1.1.1.1/'
 
 echo "✓ both chains ran"

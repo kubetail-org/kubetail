@@ -82,7 +82,7 @@ func InitMain(args []string) int {
 		}
 	}
 	// Inherited by the whole run, so no process of it dumps its memory outside
-	// the sandbox. The run's other limits are sandbox-shell's, so they never
+	// the sandbox. The run's other limits are sandbox-confine's, so they never
 	// bind the forwarder, which lives as long as the run.
 	if err := unix.Setrlimit(unix.RLIMIT_CORE, &unix.Rlimit{}); err != nil { // coverage:ignore lowering the core size to zero never fails
 		return fail(os.Stderr, InitCommand, "cannot set the core size", err)

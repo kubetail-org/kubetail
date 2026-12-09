@@ -210,9 +210,9 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 
 - **Where:** `sidecar/internal/run/sandbox`, `sidecar/internal/tools/bash/bash.go`
 - **Records:** [process limits are set inside the run](../adr/2026-10-02-process-limits-are-set-inside-the-run.md)
-- `TestTheShellSetsTheLimits`, `TestTheShellAppliesItsLimits`, `TestTheWorkspacePolicyHasTheLimits`, `TestASandboxedCommandRunsUnderTheLimits` — the shell sets and applies the limits, and the workspace policy has them.
+- `TestConfineSetsTheLimits`, `TestConfineAppliesItsLimits`, `TestTheWorkspacePolicyHasTheLimits`, `TestASandboxedCommandRunsUnderTheLimits` — the shell sets and applies the limits, and the workspace policy has them.
 - `TestABackgroundRunHasNoCPUOrProcessLimit` — a background run has no CPU or process limit.
-- Note: The source lists `TestTheShellSetsTheLimits`, `TestTheShellAppliesItsLimits`, `TestTheCoreSizeIsZero` and `TestTheForwarderStaysUnderItsTasks` together, followed by (Linux).
+- Note: The source lists `TestConfineSetsTheLimits`, `TestConfineAppliesItsLimits`, `TestTheCoreSizeIsZero` and `TestTheForwarderStaysUnderItsTasks` together, followed by (Linux).
 
 ### PROC-25
 

@@ -22,32 +22,32 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// ShellMain is sandbox-shell, given the arguments after the subcommand: it
+// ConfineMain is sandbox-confine, given the arguments after the subcommand: it
 // sets the run's limits and execs the command under them. It answers only if
 // it cannot. macOS counts processes, never threads, so nothing between the
 // process limit and the exec can trip it.
-func ShellMain(args []string) int {
-	a, err := parseShellArgs(args)
+func ConfineMain(args []string) int {
+	a, err := parseConfineArgs(args)
 	if err != nil {
-		return fail(os.Stderr, ShellCommand, "bad arguments", err)
+		return fail(os.Stderr, ConfineCommand, "bad arguments", err)
 	}
 	if a.memory > 0 {
-		return fail(os.Stderr, ShellCommand, "bad arguments", errNoMemoryLimit)
+		return fail(os.Stderr, ConfineCommand, "bad arguments", errNoMemoryLimit)
 	}
 	path, err := exec.LookPath(a.argv[0])
 	if err != nil {
-		return fail(os.Stderr, ShellCommand, "cannot start "+a.argv[0], err)
+		return fail(os.Stderr, ConfineCommand, "cannot start "+a.argv[0], err)
 	}
 	if err := setTimeAndFiles(a); err != nil { // coverage:ignore each limit is clamped to the process's own hard one, which the kernel accepts, and a test reaching this would set its own process's limits
-		return fail(os.Stderr, ShellCommand, "cannot set limits", err)
+		return fail(os.Stderr, ConfineCommand, "cannot set limits", err)
 	}
 	if a.processes > 0 {
 		if err := setClamped(unix.RLIMIT_NPROC, a.processes, 0); err != nil { // coverage:ignore each limit is clamped to the process's own hard one, which the kernel accepts, and a test reaching this would set its own process's limits
-			return fail(os.Stderr, ShellCommand, "cannot set limits", err)
+			return fail(os.Stderr, ConfineCommand, "cannot set limits", err)
 		}
 	}
 	err = unix.Exec(path, a.argv, os.Environ())
-	return fail(os.Stderr, ShellCommand, "cannot start "+a.argv[0], err)
+	return fail(os.Stderr, ConfineCommand, "cannot start "+a.argv[0], err)
 }
 
 // errNoMemoryLimit refuses a memory limit, which no macOS process can set

@@ -72,7 +72,7 @@ func ownProcesses(t *testing.T) int {
 	return int(own.Cur)
 }
 
-// limitsOf is the limits sandbox-shell started with args, after a shell ran
+// limitsOf is the limits sandbox-confine started with args, after a shell ran
 // first, gives what it execs, the test binary as the rlimits helper.
 func limitsOf(t *testing.T, first string, args ...string) string {
 	t.Helper()
@@ -81,14 +81,14 @@ func limitsOf(t *testing.T, first string, args ...string) string {
 		quoted[i] = "'" + a + "'"
 	}
 	self := "'" + os.Args[0] + "'"
-	cmd := exec.Command("/bin/sh", "-c", first+"; exec "+self+" "+ShellCommand+" "+strings.Join(quoted, " ")+" -- "+self)
+	cmd := exec.Command("/bin/sh", "-c", first+"; exec "+self+" "+ConfineCommand+" "+strings.Join(quoted, " ")+" -- "+self)
 	cmd.Env = append(os.Environ(), "KUBETAIL_SANDBOX_TEST_HELPER=rlimits")
 	code, stdout, stderr := runInit(t, cmd)
 	require.Equal(t, 0, code, stderr)
 	return strings.TrimSpace(stdout)
 }
 
-func TestTheShellSetsTheLimits(t *testing.T) {
+func TestConfineSetsTheLimits(t *testing.T) {
 	t.Parallel()
 
 	p := strconv.Itoa(ownProcesses(t))
@@ -98,7 +98,7 @@ func TestTheShellSetsTheLimits(t *testing.T) {
 	assert.Contains(t, got, "cpu=7/12 files=64/64 processes="+p+"/"+p)
 }
 
-// A limit above sandbox-shell's own hard one is lowered to it, which an
+// A limit above sandbox-confine's own hard one is lowered to it, which an
 // unprivileged process cannot raise.
 func TestTheShellLowersALimitToItsOwnHardOne(t *testing.T) {
 	t.Parallel()
@@ -160,7 +160,7 @@ func TestSetTimeAndFilesSetsTheOpenFilesLimit(t *testing.T) {
 	require.NoError(t, unix.Getrlimit(unix.RLIMIT_NOFILE, &own))
 	t.Cleanup(func() { _ = unix.Setrlimit(unix.RLIMIT_NOFILE, &own) })
 
-	require.NoError(t, setTimeAndFiles(shellArgs{files: int(own.Cur)}))
+	require.NoError(t, setTimeAndFiles(confineArgs{files: int(own.Cur)}))
 
 	var got unix.Rlimit
 	require.NoError(t, unix.Getrlimit(unix.RLIMIT_NOFILE, &got))
@@ -177,7 +177,7 @@ func TestSetTimeAndFilesSetsTheCPULimit(t *testing.T) {
 	require.NoError(t, unix.Getrlimit(unix.RLIMIT_CPU, &own))
 	const far = 1 << 40 // seconds
 
-	require.NoError(t, setTimeAndFiles(shellArgs{cpu: far, cpuGrace: cpuGrace}))
+	require.NoError(t, setTimeAndFiles(confineArgs{cpu: far, cpuGrace: cpuGrace}))
 
 	var got unix.Rlimit
 	require.NoError(t, unix.Getrlimit(unix.RLIMIT_CPU, &got))
@@ -188,7 +188,7 @@ func TestSetTimeAndFilesSetsTheCPULimit(t *testing.T) {
 func TestSetTimeAndFilesWithNoLimitsSetsNone(t *testing.T) {
 	t.Parallel()
 
-	assert.NoError(t, setTimeAndFiles(shellArgs{}))
+	assert.NoError(t, setTimeAndFiles(confineArgs{}))
 }
 
 func TestSetClampedFailsOnAnUnknownResource(t *testing.T) {

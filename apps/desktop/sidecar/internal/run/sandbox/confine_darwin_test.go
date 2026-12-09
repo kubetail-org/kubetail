@@ -25,18 +25,18 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Each refusal ShellMain makes before the exec answers, in this process.
-func TestShellMainAnswersWhatItCannotRun(t *testing.T) {
+// Each refusal ConfineMain makes before the exec answers, in this process.
+func TestConfineMainAnswersWhatItCannotRun(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, initFailed, ShellMain([]string{"--memory", "1", "--", "/bin/sh"}), "a memory limit")
-	assert.Equal(t, initFailed, ShellMain([]string{"--", filepath.Join(t.TempDir(), "missing")}), "a missing command")
+	assert.Equal(t, initFailed, ConfineMain([]string{"--memory", "1", "--", "/bin/sh"}), "a memory limit")
+	assert.Equal(t, initFailed, ConfineMain([]string{"--", filepath.Join(t.TempDir(), "missing")}), "a missing command")
 }
 
 // An exec the kernel refuses returns, so it answers too. The process limit is
 // raised to the hard one, which changes nothing the test needs, and restored.
 // Serial: it sets this process's limit.
-func TestShellMainAnswersAnExecTheKernelRefuses(t *testing.T) {
+func TestConfineMainAnswersAnExecTheKernelRefuses(t *testing.T) {
 	var own unix.Rlimit
 	require.NoError(t, unix.Getrlimit(unix.RLIMIT_NPROC, &own))
 	t.Cleanup(func() { _ = unix.Setrlimit(unix.RLIMIT_NPROC, &own) })
@@ -44,7 +44,7 @@ func TestShellMainAnswersAnExecTheKernelRefuses(t *testing.T) {
 		t.Skip("the process hard limit is unlimited")
 	}
 
-	assert.Equal(t, initFailed, ShellMain([]string{"--processes", strconv.FormatUint(own.Max, 10), "--", garbage(t)}))
+	assert.Equal(t, initFailed, ConfineMain([]string{"--processes", strconv.FormatUint(own.Max, 10), "--", garbage(t)}))
 }
 
 // garbage is an executable in no format the kernel runs, so execve fails

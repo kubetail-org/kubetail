@@ -65,7 +65,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools/webfetch"
 )
 
-// TestMain answers sandbox-init and sandbox-shell: New's probe starts
+// TestMain answers sandbox-init and sandbox-confine: New's probe starts
 // this test binary as both, through the machine's sandbox.
 func TestMain(m *testing.M) {
 	if code, ok := sandbox.Main(os.Args); ok {

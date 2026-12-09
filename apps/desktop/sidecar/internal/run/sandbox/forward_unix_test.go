@@ -44,7 +44,7 @@ import (
 // process of its own, by name in KUBETAIL_SANDBOX_TEST_HELPER.
 var helpers = map[string]func() int{}
 
-// TestMain answers sandbox-init and sandbox-shell when the test binary is
+// TestMain answers sandbox-init and sandbox-confine when the test binary is
 // started as either, as a run starts its own executable.
 func TestMain(m *testing.M) {
 	if code, ok := Main(os.Args); ok {

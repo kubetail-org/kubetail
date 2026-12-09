@@ -203,9 +203,9 @@ func runMainAt(t *testing.T, home string, args ...string) (int, string) {
 // A sandbox subcommand is the forwarder's or the shell launcher's, run before
 // the sidecar's flags are read.
 func TestMainHandsASandboxSubcommandToTheSandbox(t *testing.T) {
-	code, out := runMain(t, sandbox.ShellCommand)
+	code, out := runMain(t, sandbox.ConfineCommand)
 	assert.NotEqual(t, 2, code, "the sidecar's flags were never parsed: %s", out)
-	assert.Contains(t, out, sandbox.ShellCommand+": bad arguments")
+	assert.Contains(t, out, sandbox.ConfineCommand+": bad arguments")
 }
 
 // A bad flag exits 2, after the flag package says why.

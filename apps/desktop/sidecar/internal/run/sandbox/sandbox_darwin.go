@@ -111,7 +111,7 @@ func probeFailure(stderr string, err error) string {
 // Command is the process that runs r sandboxed, not yet started, made by
 // exec.CommandContext on ctx, or why r's policy cannot be enforced, a memory
 // limit included: sandbox-exec over r's profile, then the forwarder with
-// sandbox-shell its child, which execs the shell.
+// sandbox-confine its child, which execs the shell.
 // sandbox-exec execs into it, so the run leads a session of its own, which the
 // profile keeps every descendant in: kern.procargs2 is refused only for a
 // process in another process group. A caller that replaces SysProcAttr keeps
@@ -200,11 +200,11 @@ func handListener(cmd *exec.Cmd, l *os.File) {
 }
 
 // argv is the process that runs r: this executable as the run's forwarder,
-// watching the lifeline, with this executable as sandbox-shell its child,
+// watching the lifeline, with this executable as sandbox-confine its child,
 // which sets r's limits and execs the shell.
 func (s *Sandbox) argv(r Run) (name string, args []string) {
 	init := slices.Insert(ForwarderArgs(r.Policy.Network.relay()), 1, s.lifelineArgs()...)
-	return s.self, slices.Concat(init, []string{s.self}, shellCommand(r.Policy.Limits, s.cpuGraceSeconds()), []string{r.Shell}, r.Args)
+	return s.self, slices.Concat(init, []string{s.self}, confineCommand(r.Policy.Limits, s.cpuGraceSeconds()), []string{r.Shell}, r.Args)
 }
 
 // profileText is the Seatbelt profile's fixed rules, with a marker line where

@@ -19,9 +19,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -159,17 +157,17 @@ func socketErr(family int) string {
 	return "ok"
 }
 
-// shellCmd is the test binary as sandbox-shell over argv.
-func shellCmd(argv ...string) *exec.Cmd {
-	return exec.Command(os.Args[0], append([]string{ShellCommand, "--"}, argv...)...)
+// confineCmd is the test binary as sandbox-confine over argv.
+func confineCmd(argv ...string) *exec.Cmd {
+	return exec.Command(os.Args[0], append([]string{ConfineCommand, "--"}, argv...)...)
 }
 
-// Under sandbox-shell a process is refused a Unix or vsock socket and a
+// Under sandbox-confine a process is refused a Unix or vsock socket and a
 // datagram pair, and keeps TCP and a stream pair.
 func TestTheShellCannotOpenAUnixOrVsockSocket(t *testing.T) {
 	t.Parallel()
 
-	cmd := shellCmd(os.Args[0])
+	cmd := confineCmd(os.Args[0])
 	cmd.Env = append(os.Environ(), "KUBETAIL_SANDBOX_TEST_HELPER=sockets")
 
 	out, err := cmd.CombinedOutput()
@@ -183,29 +181,10 @@ func TestTheShellCannotOpenAUnixOrVsockSocket(t *testing.T) {
 func TestTheShellCannotMakeAUserNamespace(t *testing.T) {
 	t.Parallel()
 
-	out, err := shellCmd("/bin/sh", "-c", "unshare -U true").CombinedOutput()
+	out, err := confineCmd("/bin/sh", "-c", "unshare -U true").CombinedOutput()
 
 	require.Error(t, err)
 	assert.True(t, strings.Contains(string(out), "Operation not permitted"), string(out))
-}
-
-// A shell launcher with no command is its own failure: 125 and one line.
-func TestTheShellRefusesBadArguments(t *testing.T) {
-	t.Parallel()
-
-	code, _, stderr := runInit(t, exec.Command(os.Args[0], ShellCommand))
-
-	assert.Equal(t, 125, code)
-	assert.True(t, strings.HasPrefix(stderr, "sandbox-shell: bad arguments: "), stderr)
-}
-
-// ShellMain refuses what it cannot run before it installs anything, so
-// these run in the test's own process.
-func TestShellMainRefusesBeforeItFilters(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, 125, ShellMain(nil))
-	assert.Equal(t, 125, ShellMain([]string{"--", "/nonexistent/shell"}))
 }
 
 // The filter assembles into one socket filter instruction per BPF one, the
@@ -230,49 +209,6 @@ func TestAProgramThatDoesNotAssembleIsNotInstalled(t *testing.T) {
 	_, err := assemble(bad)
 	require.Error(t, err)
 	assert.Error(t, install(bad))
-}
-
-// limitOf is the soft limit /proc/<pid>/limits names on the line beginning
-// with name.
-func limitOf(t *testing.T, limits, name string) string {
-	t.Helper()
-	for line := range strings.SplitSeq(limits, "\n") {
-		if rest, ok := strings.CutPrefix(line, name); ok {
-			return strings.Fields(rest)[0]
-		}
-	}
-	require.Failf(t, "no limit", "%q in %s", name, limits)
-	return ""
-}
-
-// sandbox-shell sets the memory and process limits on what it execs, and
-// everything that starts.
-func TestTheShellAppliesItsLimits(t *testing.T) {
-	t.Parallel()
-
-	p := strconv.Itoa(ownProcesses(t))
-	cmd := exec.Command(os.Args[0], ShellCommand, "--memory", "536870912", "--processes", p, "--", "/bin/sh", "-c", "cat /proc/self/limits")
-
-	out, err := cmd.CombinedOutput()
-
-	require.NoError(t, err, string(out))
-	assert.Equal(t, "536870912", limitOf(t, string(out), "Max address space"))
-	assert.Equal(t, p, limitOf(t, string(out), "Max processes"))
-}
-
-// A command the kernel will not exec under the limits is sandbox-shell's
-// failure, written without allocating: the line, the errno, and 125.
-func TestAShellThatCannotExecUnderLimitsSaysWhy(t *testing.T) {
-	t.Parallel()
-
-	garbage := filepath.Join(t.TempDir(), "garbage")
-	require.NoError(t, os.WriteFile(garbage, []byte{0, 1, 2, 3}, 0o700))
-	p := strconv.Itoa(ownProcesses(t))
-
-	code, _, stderr := runInit(t, exec.Command(os.Args[0], ShellCommand, "--memory", "536870912", "--processes", p, "--", garbage))
-
-	assert.Equal(t, 125, code)
-	assert.Equal(t, "sandbox-shell: cannot start "+garbage+": errno "+strconv.Itoa(int(unix.ENOEXEC))+"\n", stderr)
 }
 
 // Tracing is refused: attaching, reading or writing another process's memory,
@@ -319,7 +255,7 @@ func TestTheShellCannotTraceAProcess(t *testing.T) {
 	t.Parallel()
 
 	outside(t, "trace")
-	cmd := shellCmd(os.Args[0])
+	cmd := confineCmd(os.Args[0])
 	cmd.Env = append(os.Environ(), "KUBETAIL_SANDBOX_TEST_HELPER=trace")
 
 	out, err := cmd.CombinedOutput()
@@ -354,7 +290,7 @@ func TestTheShellCannotReadTheKeyring(t *testing.T) {
 	t.Parallel()
 
 	outside(t, "keyring")
-	cmd := shellCmd(os.Args[0])
+	cmd := confineCmd(os.Args[0])
 	cmd.Env = append(os.Environ(), "KUBETAIL_SANDBOX_TEST_HELPER=keyring")
 
 	out, err := cmd.CombinedOutput()

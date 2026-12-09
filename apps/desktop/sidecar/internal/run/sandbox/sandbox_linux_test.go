@@ -107,7 +107,7 @@ func TestTheCommandStartsBwrapOverTheChain(t *testing.T) {
 	assert.Equal(t, []string{
 		"--chdir", d[1], "--",
 		self, InitCommand, "--socket", socket, "--port", "6443", "--",
-		self, ShellCommand, "--", "/bin/bash", "-c", "ls",
+		self, ConfineCommand, "--", "/bin/bash", "-c", "ls",
 	}, args[len(args)-16:])
 }
 
@@ -119,7 +119,7 @@ func TestARunWithNoSocketStartsTheForwarderWithNoFlags(t *testing.T) {
 
 	args := command(t, s, context.Background(), Run{Shell: "/bin/sh", Args: []string{"-c", "true"}, Dir: "/w"}).Args
 
-	assert.Equal(t, []string{"--", "/k", InitCommand, "--", "/k", ShellCommand, "--", "/bin/sh", "-c", "true"}, args[len(args)-10:])
+	assert.Equal(t, []string{"--", "/k", InitCommand, "--", "/k", ConfineCommand, "--", "/bin/sh", "-c", "true"}, args[len(args)-10:])
 	assert.False(t, slices.Contains(args, "--socket"))
 }
 

@@ -303,9 +303,9 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   break every sandboxed call, or log a Seatbelt denial on macOS, and nothing in the sidecar says so.
   It also costs time and memory. Measured on Linux with a release build, a start takes 6.9 ms and
   holds 7.4 MB of anonymous memory. A Go binary with only the forwarder's code takes 1.0 ms and
-  1.7 MB. Every call starts the binary twice, as `sandbox-init` and `sandbox-shell`.
+  1.7 MB. Every call starts the binary twice, as `sandbox-init` and `sandbox-confine`.
   **Shape:** a Go program under `sidecar/cmd/` that shares no code with the sidecar. A test of its
-  imports refuses any package of the sidecar's module. `sandbox-shell` goes in it too, since it
+  imports refuses any package of the sidecar's module. `sandbox-confine` goes in it too, since it
   also runs inside the sandbox.
   **The interface is a contract, not code:**
   - `[--socket <path> --port <n>] -- <argv…>`, the two flags together or neither;
@@ -323,18 +323,18 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   **Go, not Rust:**
   - Rust would save about another 0.5 ms and 1 MB.
   - It would tie the sidecar's tests to a Cargo build, which some dev machines lack.
-  - Go covers what `sandbox-shell` needs: `syscall.AllThreadsSyscall` installs a seccomp filter
+  - Go covers what `sandbox-confine` needs: `syscall.AllThreadsSyscall` installs a seccomp filter
     with `CGO_ENABLED=0`.
 
   Revisit Rust if a measurement shows the Go binary's start or memory mattering, or if
-  `sandbox-shell` turns out awkward in Go. The black-box tests make that swap safe.
+  `sandbox-confine` turns out awkward in Go. The black-box tests make that swap safe.
   **What it costs:**
   - a second executable for `scripts/build-sidecar.go` to build per target;
   - the host shipping it beside the sidecar;
   - macOS signing and notarizing it;
   - `Probe` finding it next to `os.Executable()`, and reporting no sandbox without it.
 
-  **Trigger:** met, since `sandbox-shell` doubles the starts on both platforms and the `init`s
+  **Trigger:** met, since `sandbox-confine` doubles the starts on both platforms and the `init`s
   run confined under bubblewrap.
 
 - **Reorganize the model, tool and run-loop code into `llm` → `tools` → `agent` → `agent/chat`.** `llm` speaks to models, `tools` is what the sidecar can do, `agent` runs a loop over the two, and `agent/chat` owns chats, rows, approvals and the live view, with Go enforcing the one import direction; the spec sequence is written when the work starts.

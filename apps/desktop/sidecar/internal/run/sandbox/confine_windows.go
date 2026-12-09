@@ -16,7 +16,7 @@ package sandbox
 
 import "os"
 
-// ShellMain is sandbox-shell, which Windows refuses: it has no sandbox.
-func ShellMain([]string) int {
-	return fail(os.Stderr, ShellCommand, "no sandbox on this platform", errNone)
+// ConfineMain is sandbox-confine, which Windows refuses: it has no sandbox.
+func ConfineMain([]string) int {
+	return fail(os.Stderr, ConfineCommand, "no sandbox on this platform", errNone)
 }

@@ -461,7 +461,7 @@ func TestAProbeThatTimesOutKeepsTheSandbox(t *testing.T) {
 }
 
 // The command is sandbox-exec with the run's profile, then the run's argv: the
-// forwarder, with sandbox-shell its child, which execs the shell.
+// forwarder, with sandbox-confine its child, which execs the shell.
 func TestTheCommandIsSandboxExecOverTheProfile(t *testing.T) {
 	// profileRun changes the package's lists, so this test stays serial.
 	s := &Sandbox{self: "/bin/kubetail-sidecar", launcher: "/usr/bin/sandbox-exec"}
@@ -473,7 +473,7 @@ func TestTheCommandIsSandboxExecOverTheProfile(t *testing.T) {
 	text, params := s.profile(r, compiledRules(t, r.Policy))
 	assert.Equal(t, "/usr/bin/sandbox-exec", cmd.Path)
 	assert.Equal(t, slices.Concat([]string{"/usr/bin/sandbox-exec", "-p", text}, params,
-		[]string{"/bin/kubetail-sidecar", InitCommand, "--", "/bin/kubetail-sidecar", ShellCommand, "--", "/bin/sh", "-c", "exit 0"}), cmd.Args)
+		[]string{"/bin/kubetail-sidecar", InitCommand, "--", "/bin/kubetail-sidecar", ConfineCommand, "--", "/bin/sh", "-c", "exit 0"}), cmd.Args)
 	assert.Equal(t, r.Dir, cmd.Dir)
 	assert.Equal(t, r.Env, cmd.Env)
 
@@ -484,8 +484,8 @@ func TestTheCommandIsSandboxExecOverTheProfile(t *testing.T) {
 }
 
 // Every run starts as this executable's forwarder, with this executable as
-// sandbox-shell its child: a run with a socket carries it, and one with
-// limits carries them to sandbox-shell.
+// sandbox-confine its child: a run with a socket carries it, and one with
+// limits carries them to sandbox-confine.
 func TestEveryRunStartsAsTheForwarder(t *testing.T) {
 	t.Parallel()
 
@@ -494,19 +494,19 @@ func TestEveryRunStartsAsTheForwarder(t *testing.T) {
 
 	name, args := s.argv(r)
 	require.Equal(t, "/bin/kubetail-sidecar", name)
-	assert.Equal(t, []string{InitCommand, "--", "/bin/kubetail-sidecar", ShellCommand, "--", "/bin/sh", "-c", "--port 1"}, args)
+	assert.Equal(t, []string{InitCommand, "--", "/bin/kubetail-sidecar", ConfineCommand, "--", "/bin/sh", "-c", "--port 1"}, args)
 
 	r.Policy.Network.Relays = []Relay{{Port: 6443, Socket: "/run/p.sock"}}
 	_, args = s.argv(r)
 	assert.Equal(t, []string{
-		InitCommand, "--socket", "/run/p.sock", "--port", "6443", "--", "/bin/kubetail-sidecar", ShellCommand, "--", "/bin/sh", "-c", "--port 1",
+		InitCommand, "--socket", "/run/p.sock", "--port", "6443", "--", "/bin/kubetail-sidecar", ConfineCommand, "--", "/bin/sh", "-c", "--port 1",
 	}, args)
 
 	r.Policy.Network.Relays = nil
 	r.Policy.Limits = Limits{CPUSeconds: 7, OpenFiles: 64, Processes: 512}
 	_, args = s.argv(r)
 	assert.Equal(t, []string{
-		InitCommand, "--", "/bin/kubetail-sidecar", ShellCommand, "--cpu", "7", "--cpu-grace", "5", "--files", "64", "--processes", "513", "--", "/bin/sh", "-c", "--port 1",
+		InitCommand, "--", "/bin/kubetail-sidecar", ConfineCommand, "--cpu", "7", "--cpu-grace", "5", "--files", "64", "--processes", "513", "--", "/bin/sh", "-c", "--port 1",
 	}, args)
 }
 
@@ -2108,6 +2108,6 @@ func TestTheForwarderIsToldOfTheLifeline(t *testing.T) {
 	cmd := command(t, s, t.Context(), r)
 
 	assert.Equal(t, []*os.File{s.lifeline}, cmd.ExtraFiles)
-	assert.Equal(t, []string{"/bin/kubetail-sidecar", InitCommand, lifelineFlag, "3", "--", "/bin/kubetail-sidecar", ShellCommand, "--", "/bin/sh", "-c", "exit 0"},
+	assert.Equal(t, []string{"/bin/kubetail-sidecar", InitCommand, lifelineFlag, "3", "--", "/bin/kubetail-sidecar", ConfineCommand, "--", "/bin/sh", "-c", "exit 0"},
 		cmd.Args[len(cmd.Args)-11:])
 }
