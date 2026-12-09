@@ -190,11 +190,13 @@ func (b Box) Budgeted() []Budgeted {
 	return out
 }
 
-// Prompts is every tool's section, in box order.
+// Prompts is the section of every tool that has one, in box order.
 func (b Box) Prompts() []string {
 	out := make([]string, 0, len(b.tools))
 	for _, t := range b.tools {
-		out = append(out, t.Prompt())
+		if p := t.Prompt(); p != "" {
+			out = append(out, p)
+		}
 	}
 	return out
 }

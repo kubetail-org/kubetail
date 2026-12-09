@@ -131,11 +131,11 @@ func TestAnAgentCallHasNoDeadline(t *testing.T) {
 	assert.False(t, bounded, "a start is quick, so the turn's default timeout covers it")
 }
 
-// The prompt and the description say the call answers at once and the report
+// The description says the call answers at once and the report
 // arrives later, as a notification the model must not predict.
-func TestThePromptSaysTheReportComesLater(t *testing.T) {
-	assert.Contains(t, New().Prompt(), "its report reaches you later as a task notification")
-	assert.Contains(t, New().Prompt(), "Never fabricate or predict a pending agent's report")
+func TestTheDescriptionSaysTheReportComesLater(t *testing.T) {
+	assert.Contains(t, description, "its report reaches you later as a task notification")
+	assert.Contains(t, description, "Never fabricate or predict a pending agent's report")
 	assert.Contains(t, description, "get its report back as a notification")
 	assert.Contains(t, description, "wait for its notification")
 	assert.NotContains(t, description, "Your call waits")

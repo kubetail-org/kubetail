@@ -53,7 +53,7 @@ func TestNewNeedsAFencedDirectory(t *testing.T) {
 	assert.ErrorIs(t, err, fileguard.ErrNoFence)
 }
 
-// The offer is the reference's Edit, and the description and the section tell
+// The offer is the reference's Edit, and the description tells
 // the model to Read first, that the user approves both strings, and to use
 // Write for a new file.
 func TestTheDefinitionIsTheReferences(t *testing.T) {
@@ -73,9 +73,8 @@ func TestTheDefinitionIsTheReferences(t *testing.T) {
 	assert.Equal(t, []string{"file_path", "old_string", "new_string"}, schema.Required)
 	assert.Len(t, schema.Properties, 4)
 
-	section := tl.Prompt()
-	assert.True(t, strings.HasPrefix(section, "## Edit\n"))
-	assert.Contains(t, section, "only when the change is part of what the user asked for")
+	assert.Contains(t, def.Description, "only when the change is part of what the user asked for")
+	assert.Empty(t, tl.Prompt())
 }
 
 // Reading, hashing and writing 8 MiB can pass the turn's default bound, so the
@@ -826,5 +825,5 @@ func TestTheOfferSaysAWorkspaceEditDoesNotWait(t *testing.T) {
 	assert.Contains(t, got, "An edit in the chat's workspace does not wait for the user; any other file waits for the user to approve the path and both strings.")
 	assert.Contains(t, got, "For a file outside the workspace, Read it before you ask")
 	assert.NotContains(t, got, "Every edit waits")
-	assert.Contains(t, tl.Prompt(), "Edit a file outside the chat's workspace only when")
+	assert.Contains(t, got, "Edit a file outside the chat's workspace only when")
 }

@@ -1047,7 +1047,6 @@ func TestTheDefinitionWithoutASandboxOffersNoNetwork(t *testing.T) {
 	require.NoError(t, json.Unmarshal(sandboxed.InputSchema, &want))
 	delete(want["properties"].(map[string]any), "network")
 	assert.Equal(t, want, got)
-	assert.Contains(t, string(def.InputSchema), "&&", "not HTML-escaped")
 }
 
 // workdirDescription is workdir's description, for a chat that runs either way.
