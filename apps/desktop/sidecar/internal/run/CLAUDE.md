@@ -136,7 +136,7 @@ rules come after the merged rules so no policy undoes them; `/dev/tty` is never 
 `Internet` has IPv4 alone → [record](../../../docs/security/2026-10-04-a-macos-run-with-the-internet-has-ipv4-only.md).
 `refusedServices` lists what no profile names.
 
-**`sandbox-confine` sets the limits and confines the shell** (`sandbox.ConfineMain`), between the
+**`sandbox-confine` sets the limits and confines the shell** (`confineMain`), between the
 forwarder and the shell, so limits never hold the forwarder. On Linux it installs the seccomp filter
 (`seccomp_linux.go`, classic BPF, no cgo) on every thread with `no_new_privs`, then sets limits,
 clamped to existing hard limits. CI's `Check · AppArmor profiles` runs the `TestTheFilter*`,

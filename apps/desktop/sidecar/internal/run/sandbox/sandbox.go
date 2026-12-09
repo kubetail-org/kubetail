@@ -15,7 +15,7 @@
 // Package sandbox runs a command in this machine's sandbox, under a Policy
 // (policy.go) each platform compiles. It knows no tool and no cluster. Each
 // platform's file supplies Probe, Command, System, Never, Confines and Port,
-// and InitMain, a run's forwarder (forward.go); Linux's PastaMain starts pasta
+// and initMain, a run's forwarder (forward.go); Linux's pastaMain starts pasta
 // for a run with the internet.
 package sandbox
 
@@ -38,22 +38,22 @@ func Main(argv []string) (code int, ok bool) {
 		return 0, false
 	}
 	switch argv[1] {
-	case InitCommand:
+	case initSubcommand:
 		// Each thread the forwarder starts counts against the run's process
 		// limit on Linux (forwarderTasks), and relaying needs no parallelism.
 		runtime.GOMAXPROCS(1)
-		return InitMain(argv[2:]), true
-	case ConfineCommand:
-		return ConfineMain(argv[2:]), true
-	case PastaCommand:
-		return PastaMain(argv[2:]), true
+		return initMain(argv[2:]), true
+	case confineSubcommand:
+		return confineMain(argv[2:]), true
+	case pastaSubcommand:
+		return pastaMain(argv[2:]), true
 	}
 	return 0, false
 }
 
-// PastaCommand is the subcommand that starts pasta for a run with the
-// internet, on Linux (PastaMain).
-const PastaCommand = "sandbox-pasta"
+// pastaSubcommand is the subcommand that starts pasta for a run with the
+// internet, on Linux (pastaMain).
+const pastaSubcommand = "sandbox-pasta"
 
 // firstLine is s up to its first newline.
 func firstLine(s string) string {

@@ -22,7 +22,7 @@ import (
 	"runtime"
 )
 
-// PastaMain refuses: pasta is Linux's.
-func PastaMain([]string) int {
-	return fail(os.Stderr, PastaCommand, "no pasta on this platform", errors.New(runtime.GOOS))
+// pastaMain refuses: pasta is Linux's.
+func pastaMain([]string) int {
+	return fail(os.Stderr, pastaSubcommand, "no pasta on this platform", errors.New(runtime.GOOS))
 }

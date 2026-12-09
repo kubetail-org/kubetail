@@ -26,9 +26,9 @@ import (
 	"strconv"
 )
 
-// ConfineCommand is the subcommand that makes this executable confine a run's
-// shell.
-const ConfineCommand = "sandbox-confine"
+// confineSubcommand is the subcommand that makes this executable confine a
+// run's shell.
+const confineSubcommand = "sandbox-confine"
 
 // confineArgs is sandbox-confine's command line. Each limit is 0 for the
 // platform's.
@@ -42,11 +42,11 @@ type confineArgs struct {
 }
 
 // confineCommand is sandbox-confine's command line for limits l, after the
-// executable: ConfineCommand, each limit that is set, the CPU limit with its
+// executable: confineSubcommand, each limit that is set, the CPU limit with its
 // grace, and the -- the shell follows. The forwarder starts before the limits
 // are set, so the process limit holds forwarderTasks over l's.
 func confineCommand(l Limits, grace int) []string {
-	args := []string{ConfineCommand}
+	args := []string{confineSubcommand}
 	add := func(flag string, v int) {
 		if v > 0 {
 			args = append(args, flag, strconv.Itoa(v))
@@ -73,7 +73,7 @@ func parseConfineArgs(args []string) (confineArgs, error) {
 		return confineArgs{}, errors.New("no command after --")
 	}
 	a := confineArgs{cpuGrace: cpuGrace, argv: args[i+1:]}
-	fs := flag.NewFlagSet(ConfineCommand, flag.ContinueOnError)
+	fs := flag.NewFlagSet(confineSubcommand, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.Func("cpu", "", func(v string) (err error) { a.cpu, err = count(v); return err })
 	fs.Func("cpu-grace", "", func(v string) (err error) { a.cpuGrace, err = count(v); return err })

@@ -473,7 +473,7 @@ func TestTheCommandIsSandboxExecOverTheProfile(t *testing.T) {
 	text, params := s.profile(r, compiledRules(t, r.Policy))
 	assert.Equal(t, "/usr/bin/sandbox-exec", cmd.Path)
 	assert.Equal(t, slices.Concat([]string{"/usr/bin/sandbox-exec", "-p", text}, params,
-		[]string{"/bin/kubetail-sidecar", InitCommand, "--", "/bin/kubetail-sidecar", ConfineCommand, "--", "/bin/sh", "-c", "exit 0"}), cmd.Args)
+		[]string{"/bin/kubetail-sidecar", initSubcommand, "--", "/bin/kubetail-sidecar", confineSubcommand, "--", "/bin/sh", "-c", "exit 0"}), cmd.Args)
 	assert.Equal(t, r.Dir, cmd.Dir)
 	assert.Equal(t, r.Env, cmd.Env)
 
@@ -494,19 +494,19 @@ func TestEveryRunStartsAsTheForwarder(t *testing.T) {
 
 	name, args := s.argv(r)
 	require.Equal(t, "/bin/kubetail-sidecar", name)
-	assert.Equal(t, []string{InitCommand, "--", "/bin/kubetail-sidecar", ConfineCommand, "--", "/bin/sh", "-c", "--port 1"}, args)
+	assert.Equal(t, []string{initSubcommand, "--", "/bin/kubetail-sidecar", confineSubcommand, "--", "/bin/sh", "-c", "--port 1"}, args)
 
 	r.Policy.Network.Relays = []Relay{{Port: 6443, Socket: "/run/p.sock"}}
 	_, args = s.argv(r)
 	assert.Equal(t, []string{
-		InitCommand, "--socket", "/run/p.sock", "--port", "6443", "--", "/bin/kubetail-sidecar", ConfineCommand, "--", "/bin/sh", "-c", "--port 1",
+		initSubcommand, "--socket", "/run/p.sock", "--port", "6443", "--", "/bin/kubetail-sidecar", confineSubcommand, "--", "/bin/sh", "-c", "--port 1",
 	}, args)
 
 	r.Policy.Network.Relays = nil
 	r.Policy.Limits = Limits{CPUSeconds: 7, OpenFiles: 64, Processes: 512}
 	_, args = s.argv(r)
 	assert.Equal(t, []string{
-		InitCommand, "--", "/bin/kubetail-sidecar", ConfineCommand, "--cpu", "7", "--cpu-grace", "5", "--files", "64", "--processes", "513", "--", "/bin/sh", "-c", "--port 1",
+		initSubcommand, "--", "/bin/kubetail-sidecar", confineSubcommand, "--cpu", "7", "--cpu-grace", "5", "--files", "64", "--processes", "513", "--", "/bin/sh", "-c", "--port 1",
 	}, args)
 }
 
@@ -588,7 +588,7 @@ func TestARunHandsTheForwarderItsListener(t *testing.T) {
 	cmd := command(t, s, t.Context(), r)
 
 	assert.Equal(t, []*os.File{nil, listener}, cmd.ExtraFiles)
-	assert.Contains(t, strings.Join(cmd.Args, " "), InitCommand+" --socket /run/p.sock "+listenerFlag+" "+strconv.Itoa(listenerFD)+" -- ")
+	assert.Contains(t, strings.Join(cmd.Args, " "), initSubcommand+" --socket /run/p.sock "+listenerFlag+" "+strconv.Itoa(listenerFD)+" -- ")
 	assert.NotContains(t, cmd.Args, "--port")
 }
 
@@ -2108,6 +2108,6 @@ func TestTheForwarderIsToldOfTheLifeline(t *testing.T) {
 	cmd := command(t, s, t.Context(), r)
 
 	assert.Equal(t, []*os.File{s.lifeline}, cmd.ExtraFiles)
-	assert.Equal(t, []string{"/bin/kubetail-sidecar", InitCommand, lifelineFlag, "3", "--", "/bin/kubetail-sidecar", ConfineCommand, "--", "/bin/sh", "-c", "exit 0"},
+	assert.Equal(t, []string{"/bin/kubetail-sidecar", initSubcommand, lifelineFlag, "3", "--", "/bin/kubetail-sidecar", confineSubcommand, "--", "/bin/sh", "-c", "exit 0"},
 		cmd.Args[len(cmd.Args)-11:])
 }

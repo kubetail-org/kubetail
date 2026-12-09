@@ -25,12 +25,12 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Each refusal ConfineMain makes before the exec answers, in this process.
+// Each refusal confineMain makes before the exec answers, in this process.
 func TestConfineMainAnswersWhatItCannotRun(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, initFailed, ConfineMain([]string{"--memory", "1", "--", "/bin/sh"}), "a memory limit")
-	assert.Equal(t, initFailed, ConfineMain([]string{"--", filepath.Join(t.TempDir(), "missing")}), "a missing command")
+	assert.Equal(t, initFailed, confineMain([]string{"--memory", "1", "--", "/bin/sh"}), "a memory limit")
+	assert.Equal(t, initFailed, confineMain([]string{"--", filepath.Join(t.TempDir(), "missing")}), "a missing command")
 }
 
 // An exec the kernel refuses returns, so it answers too. The process limit is
@@ -44,7 +44,7 @@ func TestConfineMainAnswersAnExecTheKernelRefuses(t *testing.T) {
 		t.Skip("the process hard limit is unlimited")
 	}
 
-	assert.Equal(t, initFailed, ConfineMain([]string{"--processes", strconv.FormatUint(own.Max, 10), "--", garbage(t)}))
+	assert.Equal(t, initFailed, confineMain([]string{"--processes", strconv.FormatUint(own.Max, 10), "--", garbage(t)}))
 }
 
 // garbage is an executable in no format the kernel runs, so execve fails

@@ -25,13 +25,13 @@ import (
 func TestMainRunsTheSubcommandItNames(t *testing.T) {
 	t.Parallel()
 
-	for _, command := range []string{InitCommand, ConfineCommand, PastaCommand} {
+	for _, command := range []string{initSubcommand, confineSubcommand, pastaSubcommand} {
 		code, ok := Main([]string{"kubetail-sidecar", command})
 		assert.True(t, ok, command)
 		assert.Equal(t, initFailed, code, command)
 	}
 	for _, argv := range [][]string{
-		{"kubetail-sidecar"}, {"kubetail-sidecar", "--socket", "s"}, {"kubetail-sidecar", "--kubeconfig", InitCommand},
+		{"kubetail-sidecar"}, {"kubetail-sidecar", "--socket", "s"}, {"kubetail-sidecar", "--kubeconfig", initSubcommand},
 	} {
 		_, ok := Main(argv)
 		assert.False(t, ok, argv)

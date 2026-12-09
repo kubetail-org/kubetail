@@ -281,7 +281,7 @@ func TestAPastaFailureFailsTheRun(t *testing.T) {
 // then the command after the -- that ends them.
 func splitPastaArgs(t *testing.T, args []string) (flags, command []string) {
 	t.Helper()
-	require.Equal(t, []string{PastaCommand, "--", "/usr/bin/pasta"}, args[1:4])
+	require.Equal(t, []string{pastaSubcommand, "--", "/usr/bin/pasta"}, args[1:4])
 	rest := args[4:]
 	end := slices.Index(rest, "--")
 	return rest[:end], rest[end+1:]
@@ -924,6 +924,6 @@ func TestSandboxPastaWatchesTheLifeline(t *testing.T) {
 	cmd := command(t, s, t.Context(), internetRun(t, s, "-c", "true"))
 
 	assert.Equal(t, []*os.File{s.lifeline}, cmd.ExtraFiles)
-	assert.Equal(t, []string{PastaCommand, lifelineFlag, "3", "--", "/usr/bin/pasta"}, cmd.Args[1:6])
+	assert.Equal(t, []string{pastaSubcommand, lifelineFlag, "3", "--", "/usr/bin/pasta"}, cmd.Args[1:6])
 	assert.Equal(t, -1, index(cmd.Args[6:], lifelineFlag))
 }

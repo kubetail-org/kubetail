@@ -28,15 +28,15 @@ import (
 	"strconv"
 )
 
-// InitCommand is the subcommand that makes this executable a run's forwarder.
-const InitCommand = "sandbox-init"
+// initSubcommand is the subcommand that makes this executable a run's forwarder.
+const initSubcommand = "sandbox-init"
 
 // ForwarderArgs is the forwarder's command line for relay r, after the
-// executable: InitCommand, where r has a socket the socket and either its
+// executable: initSubcommand, where r has a socket the socket and either its
 // listener on listenerFD or its port, and the -- the child's command follows.
 // The zero Relay relays nothing.
 func ForwarderArgs(r Relay) []string {
-	args := []string{InitCommand}
+	args := []string{initSubcommand}
 	if r.Socket != "" {
 		args = append(args, "--socket", r.Socket)
 		if r.Listener != nil {
@@ -94,7 +94,7 @@ const runStarted = "\x00sandbox-init: started\x00"
 // neither; flag stops at the --, so argv is never read as flags.
 func parseInitArgs(args []string) (initArgs, error) {
 	var a initArgs
-	fs := flag.NewFlagSet(InitCommand, flag.ContinueOnError)
+	fs := flag.NewFlagSet(initSubcommand, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&a.socket, "socket", "", "")
 	fs.IntVar(&a.port, "port", 0, "")

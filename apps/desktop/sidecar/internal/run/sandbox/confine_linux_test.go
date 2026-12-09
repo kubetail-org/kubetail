@@ -31,19 +31,19 @@ import (
 func TestConfineRefusesBadArguments(t *testing.T) {
 	t.Parallel()
 
-	code, _, stderr := runInit(t, exec.Command(os.Args[0], ConfineCommand))
+	code, _, stderr := runInit(t, exec.Command(os.Args[0], confineSubcommand))
 
 	assert.Equal(t, 125, code)
 	assert.True(t, strings.HasPrefix(stderr, "sandbox-confine: bad arguments: "), stderr)
 }
 
-// ConfineMain refuses what it cannot run before it installs anything, so
+// confineMain refuses what it cannot run before it installs anything, so
 // these run in the test's own process.
 func TestConfineMainRefusesBeforeItFilters(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, 125, ConfineMain(nil))
-	assert.Equal(t, 125, ConfineMain([]string{"--", "/nonexistent/shell"}))
+	assert.Equal(t, 125, confineMain(nil))
+	assert.Equal(t, 125, confineMain([]string{"--", "/nonexistent/shell"}))
 }
 
 // limitOf is the soft limit /proc/<pid>/limits names on the line beginning
@@ -65,7 +65,7 @@ func TestConfineAppliesItsLimits(t *testing.T) {
 	t.Parallel()
 
 	p := strconv.Itoa(ownProcesses(t))
-	cmd := exec.Command(os.Args[0], ConfineCommand, "--memory", "536870912", "--processes", p, "--", "/bin/sh", "-c", "cat /proc/self/limits")
+	cmd := exec.Command(os.Args[0], confineSubcommand, "--memory", "536870912", "--processes", p, "--", "/bin/sh", "-c", "cat /proc/self/limits")
 
 	out, err := cmd.CombinedOutput()
 
@@ -83,7 +83,7 @@ func TestACommandThatCannotExecUnderLimitsSaysWhy(t *testing.T) {
 	require.NoError(t, os.WriteFile(garbage, []byte{0, 1, 2, 3}, 0o700))
 	p := strconv.Itoa(ownProcesses(t))
 
-	code, _, stderr := runInit(t, exec.Command(os.Args[0], ConfineCommand, "--memory", "536870912", "--processes", p, "--", garbage))
+	code, _, stderr := runInit(t, exec.Command(os.Args[0], confineSubcommand, "--memory", "536870912", "--processes", p, "--", garbage))
 
 	assert.Equal(t, 125, code)
 	assert.Equal(t, "sandbox-confine: cannot start "+garbage+": errno "+strconv.Itoa(int(unix.ENOEXEC))+"\n", stderr)

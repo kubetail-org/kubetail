@@ -159,7 +159,7 @@ func socketErr(family int) string {
 
 // confineCmd is the test binary as sandbox-confine over argv.
 func confineCmd(argv ...string) *exec.Cmd {
-	return exec.Command(os.Args[0], append([]string{ConfineCommand, "--"}, argv...)...)
+	return exec.Command(os.Args[0], append([]string{confineSubcommand, "--"}, argv...)...)
 }
 
 // Under sandbox-confine a process is refused a Unix or vsock socket and a

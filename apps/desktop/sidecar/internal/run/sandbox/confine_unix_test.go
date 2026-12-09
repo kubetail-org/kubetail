@@ -81,7 +81,7 @@ func limitsOf(t *testing.T, first string, args ...string) string {
 		quoted[i] = "'" + a + "'"
 	}
 	self := "'" + os.Args[0] + "'"
-	cmd := exec.Command("/bin/sh", "-c", first+"; exec "+self+" "+ConfineCommand+" "+strings.Join(quoted, " ")+" -- "+self)
+	cmd := exec.Command("/bin/sh", "-c", first+"; exec "+self+" "+confineSubcommand+" "+strings.Join(quoted, " ")+" -- "+self)
 	cmd.Env = append(os.Environ(), "KUBETAIL_SANDBOX_TEST_HELPER=rlimits")
 	code, stdout, stderr := runInit(t, cmd)
 	require.Equal(t, 0, code, stderr)

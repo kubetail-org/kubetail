@@ -59,10 +59,10 @@ func TestConfineArgsReadTheLimits(t *testing.T) {
 func TestConfineCommandRoundTrip(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, []string{ConfineCommand, "--"}, confineCommand(Limits{}, 3))
+	assert.Equal(t, []string{confineSubcommand, "--"}, confineCommand(Limits{}, 3))
 
 	args := confineCommand(Limits{CPUSeconds: 7, MemoryBytes: 1 << 30, OpenFiles: 64, Processes: 9}, 3)
-	require.Equal(t, ConfineCommand, args[0])
+	require.Equal(t, confineSubcommand, args[0])
 	got, err := parseConfineArgs(append(args[1:], "/bin/sh"))
 	require.NoError(t, err)
 	assert.Equal(t, confineArgs{cpu: 7, cpuGrace: 3, files: 64, memory: 1 << 30, processes: 9 + forwarderTasks, argv: []string{"/bin/sh"}}, got)

@@ -16,7 +16,7 @@ package sandbox
 
 import "os"
 
-// ConfineMain is sandbox-confine, which Windows refuses: it has no sandbox.
-func ConfineMain([]string) int {
-	return fail(os.Stderr, ConfineCommand, "no sandbox on this platform", errNone)
+// confineMain is sandbox-confine, which Windows refuses: it has no sandbox.
+func confineMain([]string) int {
+	return fail(os.Stderr, confineSubcommand, "no sandbox on this platform", errNone)
 }

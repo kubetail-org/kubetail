@@ -27,37 +27,37 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// ConfineMain is sandbox-confine, given the arguments after the subcommand: it
+// confineMain is sandbox-confine, given the arguments after the subcommand: it
 // installs the filter, sets the run's limits and execs the command under
 // both, so they hold the command and everything it starts. It answers only if
 // it cannot.
-func ConfineMain(args []string) int {
+func confineMain(args []string) int {
 	a, err := parseConfineArgs(args)
 	if err != nil {
-		return fail(os.Stderr, ConfineCommand, "bad arguments", err)
+		return fail(os.Stderr, confineSubcommand, "bad arguments", err)
 	}
 	path, err := exec.LookPath(a.argv[0])
 	if err != nil {
-		return fail(os.Stderr, ConfineCommand, "cannot start "+a.argv[0], err)
+		return fail(os.Stderr, confineSubcommand, "cannot start "+a.argv[0], err)
 	}
 	// no_new_privs holds for the calling thread alone, and seccomp refuses a
 	// thread without it; the exec below runs on this one.
 	// coverage:ignore-start only sandbox-confine runs this, in a child that writes no coverage
 	runtime.LockOSThread()
 	if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
-		return fail(os.Stderr, ConfineCommand, "cannot set no_new_privs", err)
+		return fail(os.Stderr, confineSubcommand, "cannot set no_new_privs", err)
 	}
 	if err := install(filter()); err != nil {
-		return fail(os.Stderr, ConfineCommand, "cannot install the filter", err)
+		return fail(os.Stderr, confineSubcommand, "cannot install the filter", err)
 	}
 	if err := setTimeAndFiles(a); err != nil {
-		return fail(os.Stderr, ConfineCommand, "cannot set limits", err)
+		return fail(os.Stderr, confineSubcommand, "cannot set limits", err)
 	}
 	if a.memory > 0 || a.processes > 0 {
 		return execLimited(path, a)
 	}
 	err = unix.Exec(path, a.argv, os.Environ())
-	return fail(os.Stderr, ConfineCommand, "cannot start "+a.argv[0], err)
+	return fail(os.Stderr, confineSubcommand, "cannot start "+a.argv[0], err)
 	// coverage:ignore-stop
 }
 
@@ -72,20 +72,20 @@ func execLimited(path string, a confineArgs) int { // coverage:ignore only sandb
 	argvp, err2 := syscall.SlicePtrFromStrings(a.argv)
 	envp, err3 := syscall.SlicePtrFromStrings(os.Environ())
 	if err := errors.Join(err1, err2, err3); err != nil {
-		return fail(os.Stderr, ConfineCommand, "cannot start "+a.argv[0], err)
+		return fail(os.Stderr, confineSubcommand, "cannot start "+a.argv[0], err)
 	}
 	prefix := "sandbox-confine: cannot start " + a.argv[0] + ": errno "
 	line := append(make([]byte, 0, len(prefix)+24), prefix...)
 
 	if a.processes > 0 {
 		if err := setClamped(unix.RLIMIT_NPROC, a.processes, 0); err != nil {
-			return fail(os.Stderr, ConfineCommand, "cannot set limits", err)
+			return fail(os.Stderr, confineSubcommand, "cannot set limits", err)
 		}
 	}
 	if a.memory > 0 {
 		as, err := clamped(unix.RLIMIT_AS, a.memory, 0)
 		if err != nil {
-			return fail(os.Stderr, ConfineCommand, "cannot set limits", err)
+			return fail(os.Stderr, confineSubcommand, "cannot set limits", err)
 		}
 		// The scheduler allocates when it starts a thread, which it can do on
 		// preempting this goroutine, or to look for work for an idle
@@ -95,7 +95,7 @@ func execLimited(path string, a confineArgs) int { // coverage:ignore only sandb
 		runtime.GOMAXPROCS(1)
 		runtime.Gosched()
 		if _, _, errno := unix.RawSyscall6(unix.SYS_PRLIMIT64, 0, unix.RLIMIT_AS, uintptr(unsafe.Pointer(&as)), 0, 0, 0); errno != 0 {
-			return fail(os.Stderr, ConfineCommand, "cannot set limits", errno)
+			return fail(os.Stderr, confineSubcommand, "cannot set limits", errno)
 		}
 	}
 	_, _, errno := unix.RawSyscall(unix.SYS_EXECVE,
