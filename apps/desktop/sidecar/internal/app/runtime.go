@@ -97,8 +97,8 @@ type Runtime struct {
 	EnvVars *envvars.Service
 	// ToolSettings is the user's settings of the model's tools.
 	ToolSettings *toolsettings.Service
-	// Shell is nil on a machine with no shell.
-	Shell        *bash.Tool
+	// Bash is nil on a machine with no shell.
+	Bash         *bash.Tool
 	SandboxState sandbox.State
 	// CloudTargets are the cloud platforms this build has, in Settings' order.
 	CloudTargets []permissions.Target
@@ -168,14 +168,15 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 	// sets it process-wide, credential plugins resolve against it, and net/http
 	// and WebFetch read the proxy variables from it. The keys it answers reach
 	// the catalog alone.
-	login := launch{path: cfg.launchPath}
+	newSource := cfg.newUserEnvSource
+	if newSource == nil {
+		newSource = newUserEnvSource
+	}
+	userEnvSource := newSource(boxer, p.Bash.DeniedDirs, p.Runs.TmpDir)
+	startupResult := startupValues{path: cfg.userEnvPath}
 	if cfg.RunLoginShell {
-		launchShell := cfg.launchShell
-		if launchShell == nil { // coverage:ignore only main runs the real login shell, and no test spawns it
-			launchShell = launchLoginShell
-		}
-		login = launchShell(ctx, boxer, p.Bash.DeniedDirs, p.Runs.TmpDir)
-		cfg.LLMKeys = withShellKeys(cfg.LLMKeys, login.keys)
+		startupResult = readStartupValues(ctx, userEnvSource)
+		cfg.LLMKeys = withShellKeys(cfg.LLMKeys, startupResult.keys)
 	}
 	// Off the startup path: a crash can leave a TMPDIR holding a whole build.
 	// After the login shell: the sweep holds a gone sidecar's lock until it
@@ -322,11 +323,11 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 	}))
 
 	// Only main runs the login shell, so no test reads its developer's.
-	var readShell func(context.Context) (map[string]string, error)
+	var envReader func(context.Context) (map[string]string, error)
 	if cfg.RunLoginShell {
-		readShell = shellEnvReader(boxer, p.Bash.DeniedDirs, p.Runs.TmpDir)
+		envReader = newEnvReader(userEnvSource)
 	}
-	rt.EnvVars, err = envvars.New(db, time.Now, envvars.WithShell(readShell))
+	rt.EnvVars, err = envvars.New(db, time.Now, envvars.WithAccountShellReader(envReader))
 	if err != nil {
 		return fail(err)
 	}
@@ -335,14 +336,14 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 	// rt.Settings is set below, before any run reads it.
 	pathList := func(ctx context.Context) (settings.RunPath, error) { return rt.Settings.RunPath(ctx) }
 	platforms := cloudPlatformsFor(probed, cfg.cloudPlatforms, rt.Kubeconfig, rt.GitHub)
-	shell, found := bash.New(p.Bash, p.Runs, cfg.HostPID, sb, rt.Cluster, pathList, rt.EnvVars.For, bash.Cloud{Platforms: platforms, Switches: settingsStore.CloudPlatformSwitches})
+	bashTool, found := bash.New(p.Bash, p.Runs, cfg.HostPID, sb, rt.Cluster, pathList, rt.EnvVars.For, bash.Cloud{Platforms: platforms, Switches: settingsStore.CloudPlatformSwitches})
 	if found && cfg.callDeadline != nil {
-		shell.SetCallDeadline(cfg.callDeadline)
+		bashTool.SetCallDeadline(cfg.callDeadline)
 	}
-	rt.Shell = shell
+	rt.Bash = bashTool
 	rt.SandboxState = sandboxStateOf(found, probed)
 	rt.CloudTargets = cloudTargets(platforms)
-	rt.Settings = newSettingsService(settingsStore, boxer, shell, rt.SandboxState, p.Bash, p.Runs.TmpDir, login.fault)
+	rt.Settings = newSettingsService(settingsStore, boxer, bashTool, rt.SandboxState, p.Bash, newPathResolver(userEnvSource), startupResult.fault)
 
 	rt.FolderGrants, err = foldergrants.New(db, rt.Settings, rt.SandboxState.Available)
 	if err != nil { // coverage:ignore the statements prepare on the schema app.db was just migrated to
@@ -358,7 +359,7 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 
 	// The file tools are fenced out of every one of Kubetail's directories.
 	rt.Tools, err = chatTools(toolDeps{
-		shell: shell, fenced: p.Bash.DeniedDirs, hidden: rt.Settings.Hidden, umask: cfg.UserUmask,
+		shell: bashTool, fenced: p.Bash.DeniedDirs, hidden: rt.Settings.Hidden, umask: cfg.UserUmask,
 		memory: rt.Memory, clusters: rt.Cluster, logs: rt.Logs,
 	})
 	if err != nil { // coverage:ignore pathsOf always names Kubetail's folders
@@ -397,28 +398,28 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 
 	// Edges back to a service built later, set once both exist. The part goes
 	// with the edge, so it closes before the service it reads.
-	if shell != nil {
+	if bashTool != nil {
 		// A probe or a console command has no chat, so its run reads the folders granted always alone.
-		shell.SetAlwaysFolders(rt.FolderGrants)
+		bashTool.SetAlwaysFolders(rt.FolderGrants)
 		// Ends a running probe at Close.
-		rt.add("executable probe", lifecycle.CloseFunc(shell.Close))
+		rt.add("executable probe", lifecycle.CloseFunc(bashTool.Close))
 	}
 
 	// Before the snapshot, so the first sandboxed run reads the shell's PATH
 	// this launch read. A launch whose read failed keeps the last one stored.
-	if login.path != nil && rt.SandboxState.Available {
+	if startupResult.path != nil && rt.SandboxState.Available {
 		rt.add("shell PATH", lifecycle.StartFunc(func(ctx context.Context) (func(context.Context) error, error) {
 			// Only when it changed, so nothing runs unasked on a machine
 			// whose tools did not; the executable probe part's Close ends it.
-			if setShellPath(ctx, rt.Settings, login.path) {
-				probeExecutables(ctx, rt.Settings.Executables, shell.StartProbe)
+			if setShellPath(ctx, rt.Settings, startupResult.path) {
+				probeExecutables(ctx, rt.Settings.Executables, bashTool.StartProbe)
 			}
 			return func(context.Context) error { return nil }, nil
 		}))
 	}
 	// Started after READY and before Serve, so no command can run ahead of it.
-	if cfg.RunLoginShell && shell != nil {
-		rt.add("shell snapshot", lifecycle.StartFunc(shell.StartSnapshot))
+	if cfg.RunLoginShell && bashTool != nil {
+		rt.add("shell snapshot", lifecycle.StartFunc(bashTool.StartSnapshot))
 	}
 	return rt, nil
 }
@@ -446,8 +447,8 @@ func (rt *Runtime) resolver() *graph.Resolver {
 	// A nil pointer in an interface is not a nil interface.
 	var prober graph.ExecutableProber
 	var console graph.SandboxConsole
-	if rt.Shell != nil {
-		prober, console = rt.Shell, rt.Shell
+	if rt.Bash != nil {
+		prober, console = rt.Bash, rt.Bash
 	}
 	return &graph.Resolver{
 		ClusterSvc:          rt.Cluster,

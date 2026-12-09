@@ -291,20 +291,20 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 
 ### MODEL-33
 
-- **Where:** `sidecar/internal/app/launchshell.go`, `sidecar/internal/app/launchshell_unix.go`
+- **Where:** `sidecar/internal/app/userenv.go`, `sidecar/internal/app/userenv_unix.go`
 - **Records:** [provider keys from the login shell](../security/2026-10-07-provider-keys-from-the-login-shell.md)
 - `TestResolveReadsTheKeysItIsAskedFor`, `TestNewTakesTheProviderKeysTheShellSets`, `TestWithShellKeysPrefersTheLaunch` — the login shell answers the keys apart from the allowlist, and one the launch set wins.
 
 ### MODEL-34
 
-- **Where:** `sidecar/internal/app/launchshell.go`, `sidecar/internal/app/launchshell_unix.go`
+- **Where:** `sidecar/internal/app/userenv.go`, `sidecar/internal/app/userenv_unix.go`
 - `TestAKeyFromTheShellIsRedactedAndNeverInherited` — no key the shell answers is set on the process or inherited by a child.
 
 ### MODEL-35
 
-- **Where:** `sidecar/internal/lib/safe`, `sidecar/config.go`, `sidecar/internal/app/launchshell_unix.go`
+- **Where:** `sidecar/internal/lib/safe`, `sidecar/config.go`, `sidecar/internal/app/userenv_unix.go`
 - `TestConfigFromArgsRegistersEveryKeyWithTheRedactor` — every key read is registered before the logger exists.
-- `TestAKeyFromTheShellIsRedactedAndNeverInherited` — every key the login shell answered is registered before `runShell` logs, and no line it logs carries one.
+- `TestAKeyFromTheShellIsRedactedAndNeverInherited` — every key the login shell answered is registered before `readStartupValues` logs, and no line it logs carries one.
 - `TestSafeBlanksARegisteredValueWhereverItAppears`, `TestSafeBlanksALongKeyWholeWhenAShortOneIsInsideIt`, `TestSafeRegistersNoValueUnderSixteenBytes` — the blanking in prose, a URL and JSON, the span merge, and the floor.
 
 ### MODEL-36
@@ -342,13 +342,13 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 
 ### MODEL-40
 
-- **Where:** `sidecar/internal/run/loginshell`
+- **Where:** `sidecar/internal/app/userenv`
 - `TestImportedIsExactlyTheAllowlist` — every row of the allowlist by name and kind.
 - Note: the row is `plain`, an endpoint and not a credential.
 
 ### MODEL-41
 
-- **Where:** `sidecar/internal/run/loginshell`
+- **Where:** `sidecar/internal/app/userenv`
 - `TestImportedIsExactlyTheAllowlist` — every row of the allowlist by name and kind.
 - `TestBaseURLRefusesWhatIsNotAProjectOrLocation` — the Google connector builds no endpoint from a value that is not well formed.
 - Note: each row is `plain`, an id and not a credential.

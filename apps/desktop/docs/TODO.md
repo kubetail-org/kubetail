@@ -604,14 +604,6 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   describe one machine. The sync design needs an ADR.
   **Trigger:** the first setting that has to sync.
 
-- **Explore refactoring the login shell code.** Its three runs are spread over two packages and
-  six platform files: `app` runs the launch resolution (`launchshell_*.go`) and builds Refresh
-  PATH's resolver (`shellpath_*.go`), and `bash` takes the snapshot (`snapshot_unix.go`), all
-  through `loginshell`. The launch and the refresh each build the same `loginshell.In` by hand,
-  and `setShellEnv` sits in `app`. Look for a shape where `loginshell` owns the runs and their
-  policies and its callers ask for an answer: one place that knows the resolution shuts the
-  denied-always list and the snapshot does not, and fewer platform files.
-
 - **Explore moving the sandbox into a library of its own.** `internal/run/sandbox` imports nothing
   else of Kubetail's: it confines a command under bubblewrap or Seatbelt from a `Policy`, with the
   lists, the probe and the forwarder. A Go module of its own would give it a public API, its own
@@ -1101,7 +1093,7 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
   unused contexts and approval revocation. The highest open finding, and the one whose shape is
   still a product question. Until then use only trusted kubeconfigs. On macOS the surface is the
   wider one: the process environment is an allowlisted import of the user's login shell
-  (`sidecar/internal/run/loginshell`), so the gate must approve a plugin's environment as well as the
+  (`sidecar/internal/app/userenv`), so the gate must approve a plugin's environment as well as the
   path it resolves to through that PATH, not the ones a GUI launch inherits. The chat's bash
   tool is a second runner of the plugin: an approved command that reaches a cluster runs it
   through the same imported PATH ([record](security/2026-09-18-bash-tool.md)).

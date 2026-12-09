@@ -1752,3 +1752,28 @@ func TestAMonitorNeverHasNetwork(t *testing.T) {
 	require.False(t, isError, text)
 	assert.False(t, fake.seen()[len(fake.seen())-1].Policy.Network.Internet, "Run decides nothing")
 }
+
+// Serial: it sets SHELL, process state.
+func TestUserShellDeclinesARelativeSHELL(t *testing.T) {
+	// Resolving it would mean searching a PATH the shell is the source of.
+	t.Setenv("SHELL", "zsh")
+
+	_, ok := userShell()
+	require.False(t, ok)
+}
+
+// Serial: it sets SHELL, process state.
+func TestUserShellTakesAnAbsoluteExecutableSHELL(t *testing.T) {
+	shell := filepath.Join(t.TempDir(), "myshell")
+	require.NoError(t, os.WriteFile(shell, []byte("#!/bin/sh\nexit 0\n"), 0o700))
+	t.Setenv("SHELL", shell)
+	got, ok := userShell()
+	require.True(t, ok)
+	require.Equal(t, shell, got)
+
+	notExecutable := filepath.Join(t.TempDir(), "zsh")
+	require.NoError(t, os.WriteFile(notExecutable, nil, 0o600))
+	t.Setenv("SHELL", notExecutable)
+	_, ok = userShell()
+	require.False(t, ok)
+}

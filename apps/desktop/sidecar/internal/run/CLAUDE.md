@@ -5,16 +5,19 @@ permissions, the cluster proxy and each cloud platform's proxy. A tool imports t
 a tool.
 Posture and the tests that pin it: [`docs/security-model.md`](../../../docs/security-model.md).
 
-## The login shell (`loginshell`)
+## The user's shell (`shellexec`, `app/userenv`)
 
 `app.New` runs the user's login shell once per launch and on Refresh PATH, **in the sandbox** (macOS
 and Linux; never on Windows). Its `Env` is set process-wide on macOS, so the connectors' browser
 opener resolves `open` against it too; its `Keys` are never set on the process. The shell is the
 account record's (`accountShell`), never `$SHELL`. The environment is scrubbed and `PATH` starts at
-`DefaultPath`. **`sandboxed.go`** holds its whole sandbox policy: `In` builds it, and a failed start is a
-`Fault`, so it never runs unconfined where a sandbox exists. **`Confined`** is the Start of every
-read whose answer leaves the sandbox: no home, or a denied-always list not built in time, starts
-no shell. → [ADR: the login
+`DefaultPath`. **`app/userenv` reads the user's environment** (`Resolve`, `Environ`) through
+**`shellexec`, whose `Runner` owns each run's sandbox policy**; `tools/bash` takes its snapshot
+through it too. Each asks for an answer, never a command.
+**`shellexec/sandboxed.go`** builds the policy (`startIn`), and a failed start is a `Fault`, so the
+shell never runs unconfined where a sandbox exists. A run shuts the denied-always list
+(`confinedStart`): no home, or a list not built in time, starts none. Only the snapshot's opens it
+(`ReadsNever`). → [ADR: the login
 shell runs in the sandbox](../../../docs/adr/2026-10-04-the-login-shell-runs-in-the-sandbox.md),
 [security record](../../../docs/security/2026-10-04-the-login-shell-in-the-sandbox.md).
 **`Environ`** is the one read of the whole environment, for *Import from shell* alone: `env -0`
@@ -35,7 +38,7 @@ and surfaces as `sandboxPathFaultGet`.
 ## Run folders (`rundir`)
 
 **One lock and one sweep** cover `tools/bash`'s run folders and the login shell's TMPDIR
-(`loginshell`'s `newTempDir`): `heldLocks` is held here alone.
+(`shellexec`'s `newTempDir`): `heldLocks` is held here alone.
 
 ## The session (`session`)
 
@@ -101,7 +104,7 @@ Settings draws**, built in the same pass, never from a second list, less what co
 (`enforced`); `Files` keeps those, since the grant checks cache it. Whoever drops Kubetail's
 directories from `Files` with `Outside` drops them from `Reads` too. `FixedMount(p)` is what no
 grant may name. A stalled mount can hang building a probe's policy or a command: both are
-`bounded`, as `loginshell`'s lookup of the shell and `tools/bash`'s run folders are, all in one pool of slots; a direct `System` or `Never` is not. A test
+`bounded`, as `userenv`'s lookup of the shell and `tools/bash`'s run folders are, all in one pool of slots; a direct `System` or `Never` is not. A test
 that strands one waits on `boundedCalls`.
 → [ADR: the sandbox's zones are Kubetail's
 lists](../../../docs/adr/2026-10-02-the-sandboxs-zones-are-kubetails-lists.md),

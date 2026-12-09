@@ -251,12 +251,12 @@ func TestNewFailsWithoutTheTable(t *testing.T) {
 
 // shellExporting is a login shell's read that answers env.
 func shellExporting(env map[string]string) Option {
-	return WithShell(func(context.Context) (map[string]string, error) { return env, nil })
+	return WithAccountShellReader(func(context.Context) (map[string]string, error) { return env, nil })
 }
 
 // shellFailing is a login shell's read that fails with err.
 func shellFailing(err error) Option {
-	return WithShell(func(context.Context) (map[string]string, error) { return nil, err })
+	return WithAccountShellReader(func(context.Context) (map[string]string, error) { return nil, err })
 }
 
 func TestShellCandidatesAreWhatImportableOffers(t *testing.T) {
@@ -368,7 +368,7 @@ func TestAnImportThatCannotInsertIsAnError(t *testing.T) {
 // the one the preview showed.
 func TestImportRereadsTheShellAfterThePreview(t *testing.T) {
 	reads := 0
-	s, _ := newService(t, WithShell(func(context.Context) (map[string]string, error) {
+	s, _ := newService(t, WithAccountShellReader(func(context.Context) (map[string]string, error) {
 		reads++
 		if reads == 1 {
 			return map[string]string{"DEPLOY_ID": "build-42", "PAGER": "less"}, nil
@@ -391,7 +391,7 @@ func TestImportRereadsTheShellAfterThePreview(t *testing.T) {
 // take is refused before the shell runs.
 func TestImportTakesEachNameOnceAndBoundsTheList(t *testing.T) {
 	reads := 0
-	s, _ := newService(t, WithShell(func(context.Context) (map[string]string, error) {
+	s, _ := newService(t, WithAccountShellReader(func(context.Context) (map[string]string, error) {
 		reads++
 		return map[string]string{"EDITOR": "vi", "PAGER": "less"}, nil
 	}))
@@ -432,7 +432,7 @@ func TestAValueOverAFailedStoreIsAnError(t *testing.T) {
 // A shell value is read again each time, and only for a name the shell offers.
 func TestShellValueReadsTheShellForANameOffered(t *testing.T) {
 	values := []string{"vi", "nvim"}
-	s, _ := newService(t, WithShell(func(context.Context) (map[string]string, error) {
+	s, _ := newService(t, WithAccountShellReader(func(context.Context) (map[string]string, error) {
 		v := values[0]
 		values = values[1:]
 		return map[string]string{"EDITOR": v, "LD_PRELOAD": "/x"}, nil

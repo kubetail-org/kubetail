@@ -140,12 +140,12 @@ type Config struct {
 	// snapshot after Start. main alone sets
 	// it, so no test spawns the developer's login shell.
 	RunLoginShell bool
-	// launchPath is a test's stand-in for the PATH the login shell answers,
-	// used while RunLoginShell is false.
-	launchPath []string
-	// launchShell is a test's stand-in for the launch's run of the login
-	// shell, used while RunLoginShell is true; nil for launchLoginShell.
-	launchShell func(ctx context.Context, sb sandboxer, kubetailDirs []string, tmpDir string) launch
+	// userEnvPath is a test's stand-in for the PATH the user's shell
+	// answers, used while RunLoginShell is false.
+	userEnvPath []string
+	// newUserEnvSource is a test's stand-in for what builds New's source, so
+	// RunLoginShell runs no real shell.
+	newUserEnvSource func(sb sandboxer, kubetailDirs []string, tmpDir string) userEnvSource
 	// callDeadline is a test's stand-in for what starts a Bash call's
 	// deadline, so the test fires the timeout; nil for time.After.
 	callDeadline func(d time.Duration) <-chan time.Time
@@ -281,30 +281,23 @@ type sandboxer interface {
 // with them. A PATH folder and a folder grant are judged by what a sandboxed run
 // of the bash tool's shell reads, by the paths no rule opens, Kubetail's
 // directories (kubetail.DeniedDirs) among them, and by the links Kubetail
-// followed to them. Refresh PATH runs the login shell in sb as the launch
-// does, its TMPDIR under tmpDir. Each reads the denied-always list
-// afresh, as a run does: it lists the other users' homes, which can appear
-// while the sidecar runs. On a machine with no sandbox it stores no PATH, keeps
-// no fault and refuses every folder.
-func newSettingsService(store *settings.Store, sb sandboxer, shell *bash.Tool, state sandbox.State, kubetail bash.Paths, tmpDir, fault string) *settings.Service {
-	return newSettingsServiceWith(store, sb, shell, state, kubetail, tmpDir, fault, shellPathResolver)
-}
-
-// newSettingsServiceWith is newSettingsService building Refresh PATH's
-// resolver with pathResolver, which a test gives so as not to look up the
-// account's shell.
-func newSettingsServiceWith(store *settings.Store, sb sandboxer, shell *bash.Tool, state sandbox.State, kubetail bash.Paths, tmpDir, fault string, pathResolver func(sandboxer, []string, string) func(context.Context) ([]string, error)) *settings.Service {
+// followed to them. Refresh PATH resolves with resolvePath, which runs the login
+// shell as the launch does. Each reads the denied-always list afresh, as a run
+// does: it lists the other users' homes, which can appear while the sidecar
+// runs. On a machine with no sandbox it stores no PATH, keeps no fault and
+// refuses every folder.
+func newSettingsService(store *settings.Store, sb sandboxer, bashTool *bash.Tool, state sandbox.State, kubetail bash.Paths, resolvePath func(context.Context) ([]string, error), fault string) *settings.Service {
 	if !state.Available {
 		return settings.NewService(store, nil, nil, nil, "")
 	}
 	home, _ := os.UserHomeDir()
 	boundaries := func() foldercheck.Boundaries {
-		sys := sb.System(home, shell.Shell())
+		sys := sb.System(home, bashTool.Shell())
 		z := foldercheck.NewBoundaries(sb.Never(home), kubetail.DeniedDirs, sys.Files, home, kubetail.Links)
 		z.Reads = sys.Reads.Outside(kubetail.DeniedDirs...)
 		return z
 	}
-	return settings.NewService(store, boundaries, pathResolver(sb, kubetail.DeniedDirs, tmpDir), filepath.SplitList(bash.DefaultPath), fault)
+	return settings.NewService(store, boundaries, resolvePath, filepath.SplitList(bash.DefaultPath), fault)
 }
 
 // setShellPath stores the PATH the launch read from the login shell, and

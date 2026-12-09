@@ -61,7 +61,7 @@ func dumpCommand(kind string) string {
 // reads +(...) only with extglob on), and a snapshot that fails to parse stops
 // sourcing there, taking the rest of it and the shims with it. The aliases come
 // after the functions, so a function body is not expanded twice. PATH is
-// resolved as loginshell resolves it: a command runs in its own directory, not
+// resolved as userenv resolves it: a command runs in its own directory, not
 // in the one the profile may have cd'd to, so a relative entry is prefixed
 // with the dump's own cwd; a leading ~ passes through, an empty entry is
 // dropped, and a PATH left empty is not exported at all.

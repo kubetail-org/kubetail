@@ -78,7 +78,7 @@ func TestBuildWithNoShellSweepsADeadSidecarsRunFolders(t *testing.T) {
 	rt, err := build(t.Context(), cfg)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, rt.Close()) })
-	require.Nil(t, rt.Shell, "no shell was found")
+	require.Nil(t, rt.Bash, "no shell was found")
 
 	requireSwept(t, left)
 }

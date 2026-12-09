@@ -287,20 +287,20 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 
 ### PROC-36
 
-- **Where:** `sidecar/internal/run/loginshell`, `sidecar/internal/app/launchshell_unix.go`, `sidecar/internal/app/launchshell_darwin.go`
+- **Where:** `sidecar/internal/app/userenv`, `sidecar/internal/app/userenv_unix.go`, `sidecar/internal/app/userenv_darwin.go`
 - **Records:** [ADR](../adr/2026-09-07-shell-environment-allowlist.md), [`PATH` from the login shell](../security/2026-10-02-path-from-the-login-shell.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md), [TODO](../TODO.md#security)
 - `TestResolveRunsTheAccountShell`, `TestAccountShellAsksGetent`, `TestAccountShellAsksDscl`, `TestAccountShellFallsBack` — the shell is the record's.
 - `TestResolveIsRunOnceAtLaunch` — one run answers both readers.
 
 ### PROC-37
 
-- **Where:** `sidecar/internal/run/loginshell`, `sidecar/internal/app/launchshell_unix.go`, `sidecar/internal/app/launchshell_darwin.go`
+- **Where:** `sidecar/internal/app/userenv`, `sidecar/internal/app/userenv_unix.go`, `sidecar/internal/app/userenv_darwin.go`
 - **Records:** [ADR](../adr/2026-09-07-shell-environment-allowlist.md), [`PATH` from the login shell](../security/2026-10-02-path-from-the-login-shell.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md), [TODO](../TODO.md#security)
 - `TestTheShellsEnvironmentIsScrubbed` — the environment is the fixed list and nothing else of the process's.
 
 ### PROC-38
 
-- **Where:** `sidecar/internal/run/loginshell`, `sidecar/internal/app/launchshell_unix.go`, `sidecar/internal/app/launchshell_darwin.go`
+- **Where:** `sidecar/internal/app/userenv`, `sidecar/internal/app/userenv_unix.go`, `sidecar/internal/app/userenv_darwin.go`
 - **Records:** [ADR](../adr/2026-09-07-shell-environment-allowlist.md), [`PATH` from the login shell](../security/2026-10-02-path-from-the-login-shell.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md), [TODO](../TODO.md#security)
 - `TestImportedIsExactlyTheAllowlist` — the command is built from the allowlist and constants alone.
 - `TestParseTakesEachVariablesFrame`, `TestResolveEnvAppliesTheKindOfEachVariable`, `TestResolvePathMakesAnEntryMeaningfulOutsideTheShell`, `TestResolveImportsTheVariablesTheShellExports` — only listed names are taken and only the kind's rules rewrite a value.
@@ -308,29 +308,29 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 
 ### PROC-39
 
-- **Where:** `sidecar/internal/run/loginshell`, `sidecar/internal/app/launchshell_unix.go`, `sidecar/internal/app/launchshell_darwin.go`
+- **Where:** `sidecar/internal/app/userenv`, `sidecar/internal/app/userenv_unix.go`, `sidecar/internal/app/userenv_darwin.go`
 - **Records:** [ADR](../adr/2026-09-07-shell-environment-allowlist.md), [`PATH` from the login shell](../security/2026-10-02-path-from-the-login-shell.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md), [TODO](../TODO.md#security)
 - `TestResolveLeavesTheEnvironmentAloneOnFailure`, `TestAFailedShellReadKeepsTheLastPath` — a failure leaves the environment and the stored list as they were.
 
 ### PROC-40
 
-- **Where:** `sidecar/internal/run/loginshell`, `sidecar/internal/app/launchshell_unix.go`, `sidecar/internal/run/loginshell/sandboxed.go`, `sidecar/internal/app/launchshell_darwin.go`
+- **Where:** `sidecar/internal/run/shellexec`, `sidecar/internal/app/userenv`, `sidecar/internal/app/userenv_unix.go`, `sidecar/internal/run/shellexec/sandboxed.go`, `sidecar/internal/app/userenv_darwin.go`
 - **Records:** [ADR](../adr/2026-09-07-shell-environment-allowlist.md), [`PATH` from the login shell](../security/2026-10-02-path-from-the-login-shell.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md), [variables imported from the login shell](../security/2026-12-01-variables-imported-from-the-login-shell.md), [TODO](../TODO.md#security)
 - `TestTheLoginShellCannotReadKubetailsDirectories`, `TestTheResolutionCannotReadTheNeverList` — it reads nothing in Kubetail's directories or on the denied-always list.
 - `TestTheLoginShellWritesItsScratch`, `TestTheLoginShellCannotWriteTheHome` — it writes only a scratch folder of its own.
 - `TestTheLoginShellHasNoNetwork` — it reaches no network.
-- `TestTheLaunchResolutionRunsInTheSandbox`, `TestTheRefreshRunsInTheSandbox` — the launch's run and Refresh PATH's both run in the sandbox.
-- `TestConfinedNeedsAHome`, `TestConfinedGivesUpOnAStalledDenyList`, `TestTheLaunchNeedsAStart`, `TestRefreshPathNeedsAStart` — neither runs without the home's own denials.
+- `TestResolveRunsInTheSandbox`, `TestRunShutsTheNeverList`, `TestNewBuildsTheShellsSourceOverKubetailsDirectories` — the launch's run and Refresh PATH's both run in the sandbox, through one source built over Kubetail's directories.
+- `TestConfinedNeedsAHome`, `TestConfinedGivesUpOnAStalledDenyList`, `TestTheAccountsShellNeedsAHome` — neither runs without the home's own denials.
 
 ### PROC-41
 
-- **Where:** `sidecar/internal/run/loginshell`, `sidecar/internal/app/launchshell_unix.go`, `sidecar/internal/app/launchshell_darwin.go`
+- **Where:** `sidecar/internal/run/shellexec`, `sidecar/internal/app/userenv_unix.go`, `sidecar/internal/app/userenv_darwin.go`
 - **Records:** [ADR](../adr/2026-09-07-shell-environment-allowlist.md), [`PATH` from the login shell](../security/2026-10-02-path-from-the-login-shell.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md), [TODO](../TODO.md#security)
 - `TestAPolicyTheSandboxRefusesIsAFault` — a start the sandbox refuses runs no shell.
 - `TestLinuxSkipsTheResolutionWithNoSandbox` — on Linux with no sandbox the resolution is not run.
 
 ### PROC-42
 
-- **Where:** `sidecar/internal/run/loginshell`, `sidecar/internal/app/launchshell_unix.go`, `sidecar/internal/app/launchshell_darwin.go`
+- **Where:** `sidecar/internal/run/shellexec`, `sidecar/internal/app/userenv_unix.go`, `sidecar/internal/app/userenv_darwin.go`
 - **Records:** [ADR](../adr/2026-09-07-shell-environment-allowlist.md), [`PATH` from the login shell](../security/2026-10-02-path-from-the-login-shell.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md), [TODO](../TODO.md#security)
 - `TestAProfileThatWritesTheHomeStillResolves` — a startup line that writes the home fails without ending the shell.
