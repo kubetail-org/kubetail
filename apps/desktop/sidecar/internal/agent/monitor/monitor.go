@@ -90,7 +90,6 @@ func newMonitor(db *appdb.DB, notes *notifications.Service, clock func() time.Ti
 		byName: map[string]*registration{}, clock: clock, backstop: backstop,
 		triages: workqueue.New[string](), waiting: map[string][]triageRequest{},
 	}
-	names := make([]string, 0, len(regs))
 	for _, r := range regs {
 		if _, dup := m.byName[r.Name]; dup {
 			return nil, fmt.Errorf("monitor: integration %q is registered twice", r.Name)
@@ -116,9 +115,8 @@ func newMonitor(db *appdb.DB, notes *notifications.Service, clock func() time.Ti
 		}
 		m.regs = append(m.regs, reg)
 		m.byName[r.Name] = reg
-		names = append(names, r.Name)
 	}
-	st, err := openStore(db, notes, clock, names)
+	st, err := openStore(db, notes, clock, regs)
 	if err != nil {
 		return nil, err
 	}

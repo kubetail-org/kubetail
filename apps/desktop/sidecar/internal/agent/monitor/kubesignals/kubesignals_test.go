@@ -35,12 +35,14 @@ import (
 )
 
 // The registration is one the monitor takes: every signal carries the prefix,
-// and each opens and resolves after the windows the spec gives it.
+// each opens and resolves after the windows the spec gives it, and a target's
+// key names its cluster.
 func TestTheRegistrationIsOneTheMonitorTakes(t *testing.T) {
 	db := appdbtest.Open(t)
 	reg := Register(db, &fakeService{})
 	assert.Equal(t, Name, reg.Name)
 	assert.Equal(t, 30*time.Second, reg.Cadence)
+	assert.Equal(t, apimeta.ClusterID("c1"), reg.ClusterOf(TargetKey("c1")))
 	m, err := monitor.New(db, notificationstest.New(t, db), reg)
 	require.NoError(t, err)
 	require.NoError(t, m.Close())

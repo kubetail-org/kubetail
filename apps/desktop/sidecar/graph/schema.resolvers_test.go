@@ -5647,15 +5647,18 @@ func TestAPodsStatusCarriesItsContainers(t *testing.T) {
 // --- Notifications ---
 
 // newNotificationServer is a GraphQL server over a fresh app.db's notification
-// service, holding two notifications, the second one critical.
+// service, holding two notifications, the second one critical and of a cluster.
 func newNotificationServer(t *testing.T) (*httptest.Server, *appdb.DB, *notifications.Service) {
 	t.Helper()
 	db := appdbtest.Open(t)
 	svc := notificationstest.New(t, db)
-	for _, n := range []struct{ id, severity string }{{"i1", "warning"}, {"i2", "critical"}} {
-		_, err := db.Write.Exec(`INSERT INTO notifications (id, event_key, category, event_type, severity, title, body, source_type, source_id, labels_json, destination_json, occurred_at, created_at)
-			VALUES (?, ?, 'monitoring', 'incident_alerted', ?, 'Crash loop', 'web on dev', 'incident', ?, '{}', ?, 1000, 2000)`,
-			"n-"+n.id, "monitor:incident:"+n.id, n.severity, n.id, `{"type":"incident","incidentID":"`+n.id+`"}`)
+	for _, n := range []struct {
+		id, severity string
+		clusterID    any
+	}{{"i1", "warning", nil}, {"i2", "critical", "c2"}} {
+		_, err := db.Write.Exec(`INSERT INTO notifications (id, event_key, category, event_type, severity, title, body, source_type, source_id, cluster_id, labels_json, destination_json, occurred_at, created_at)
+			VALUES (?, ?, 'monitoring', 'incident_alerted', ?, 'Crash loop', 'web on dev', 'incident', ?, ?, '{}', ?, 1000, 2000)`,
+			"n-"+n.id, "monitor:incident:"+n.id, n.severity, n.id, n.clusterID, `{"type":"incident","incidentID":"`+n.id+`"}`)
 		require.NoError(t, err)
 	}
 	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{Notifications: svc}))
@@ -5669,7 +5672,7 @@ var notificationWatches = []string{
 	`subscription { notificationSettingsStateWatch { osEnabled } }`,
 }
 
-const notificationFields = `id category eventType severity title body occurredAt createdAt readAt
+const notificationFields = `id category eventType severity title body clusterID occurredAt createdAt readAt
   destination { __typename ... on NotificationIncidentDestination { incidentID } }`
 
 // The collection watch sends each notification, oldest first, then the
@@ -5684,10 +5687,13 @@ func TestNotificationMarkReadReturnsWhatTheWatchSends(t *testing.T) {
 	first := snapshot[0]["notification"].(map[string]any)
 	assert.Equal(t, map[string]any{
 		"id": "n-i1", "category": "Monitoring", "eventType": "IncidentAlerted", "severity": "Warning",
-		"title": "Crash loop", "body": "web on dev", "occurredAt": first["occurredAt"], "createdAt": first["createdAt"], "readAt": nil,
+		"title": "Crash loop", "body": "web on dev", "clusterID": nil,
+		"occurredAt": first["occurredAt"], "createdAt": first["createdAt"], "readAt": nil,
 		"destination": map[string]any{"__typename": "NotificationIncidentDestination", "incidentID": "i1"},
 	}, first)
-	assert.Equal(t, "Critical", snapshot[1]["notification"].(map[string]any)["severity"])
+	second := snapshot[1]["notification"].(map[string]any)
+	assert.Equal(t, "Critical", second["severity"])
+	assert.Equal(t, "c2", second["clusterID"])
 
 	data := mutate(t, srv, `mutation { notificationMarkRead(id: "n-i1") { `+notificationFields+` } }`)
 	read := data["notificationMarkRead"].(map[string]any)

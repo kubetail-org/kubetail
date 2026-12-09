@@ -75,7 +75,7 @@ const finishedFor = time.Hour
 // Register is the integration's registration, over the clusters in db and the
 // cluster service that reads their caches.
 func Register(db *appdb.DB, svc cluster.Service) monitor.Registration {
-	return monitor.Registration{Name: Name, Cadence: cadence, Signals: Signals, Integration: &integration{db: db, svc: svc, now: time.Now}}
+	return monitor.Registration{Name: Name, Cadence: cadence, Signals: Signals, Integration: &integration{db: db, svc: svc, now: time.Now}, ClusterOf: ClusterOf}
 }
 
 // ClusterID is the cluster a target names: its key, for a Kubernetes target, and

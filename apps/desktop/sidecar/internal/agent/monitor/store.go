@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/sqlstmt"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications"
 )
@@ -53,6 +54,8 @@ type store struct {
 	// integrations is the names of the integrations the build registers, as a
 	// JSON array: the served reads hold their targets alone.
 	integrations string
+	// clusterOf is each registered integration's ClusterOf, by name.
+	clusterOf map[string]func(key string) apimeta.ClusterID
 }
 
 // targetRow is a monitored target as the loop reads it. The id, the switch and
@@ -62,13 +65,19 @@ type targetRow struct {
 	generation                  int64
 }
 
-func openStore(db *appdb.DB, notes *notifications.Service, clock func() time.Time, integrations []string) (*store, error) {
+func openStore(db *appdb.DB, notes *notifications.Service, clock func() time.Time, regs []Registration) (*store, error) {
 	set, err := sqlstmt.Prepare[stmtID](context.Background(), db.Write.DB, db.Read.DB, statements)
 	if err != nil {
 		return nil, fmt.Errorf("prepare monitor statements: %w", err)
 	}
+	integrations := make([]string, 0, len(regs))
+	clusterOf := map[string]func(string) apimeta.ClusterID{}
+	for _, r := range regs {
+		integrations = append(integrations, r.Name)
+		clusterOf[r.Name] = r.ClusterOf
+	}
 	names, _ := json.Marshal(integrations) // a slice of strings always marshals
-	return &store{db: db, notifications: notes, set: set, clock: clock, integrations: string(names)}, nil
+	return &store{db: db, notifications: notes, set: set, clock: clock, integrations: string(names), clusterOf: clusterOf}, nil
 }
 
 func (s *store) close() error { return s.set.Close() }

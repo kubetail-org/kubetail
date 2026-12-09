@@ -706,7 +706,8 @@ CREATE INDEX monitor_triage_starts_target ON monitor_triage_starts (target_id, s
 -- once. services/notifications checks the category, the event type and a
 -- destination's type, so a new producer needs no migration. title and body are
 -- text for the inbox; labels_json is a JSON object of bounded strings, what the
--- host's OS text is built from. source_type and source_id name the object behind it, and destination_json is
+-- host's OS text is built from. source_type and source_id name the object behind it,
+-- cluster_id the cluster it belongs to, NULL for none, and destination_json is
 -- where a press goes, NULL for the details alone. occurred_at is when the event
 -- happened and created_at when the row was stored, in ms. read_at is NULL until
 -- the user reads it, then set once and never cleared: the one column a row
@@ -721,6 +722,7 @@ CREATE TABLE notifications (
   body             TEXT    NOT NULL,
   source_type      TEXT,
   source_id        TEXT,
+  cluster_id       TEXT,
   labels_json      TEXT    NOT NULL DEFAULT '{}' CHECK (json_valid(labels_json) AND json_type(labels_json) = 'object'),
   destination_json TEXT    CHECK (json_valid(destination_json)),
   occurred_at      INTEGER NOT NULL,

@@ -55,6 +55,7 @@ const NotificationCollectionWatchDocument = graphql(`
         severity
         title
         body
+        clusterID
         destination {
           __typename
           ... on NotificationIncidentDestination {
@@ -166,6 +167,17 @@ export function summaryLine(unread: UnreadNotifications): string {
     if (unread[key] > 0) parts.push(`${unread[key]} ${key}`);
   }
   return parts.join(' · ');
+}
+
+/** The unread among `notifications`, in all and by severity. */
+export function countUnread(notifications: Notification[]): UnreadNotifications {
+  const unread = { total: 0, critical: 0, warning: 0, info: 0 };
+  for (const n of notifications) {
+    if (n.readAt !== null) continue;
+    unread.total++;
+    unread[SEVERITY_KEY[n.severity]]++;
+  }
+  return unread;
 }
 
 /** The loudest severity among the unread, or null with none. */
@@ -354,13 +366,7 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
   const value = useMemo(() => {
     if (!items) return { notifications: null, unread: null };
     const notifications = [...items.values()].toSorted(compareNewestFirst);
-    const unread = { total: 0, critical: 0, warning: 0, info: 0 };
-    for (const n of notifications) {
-      if (n.readAt !== null) continue;
-      unread.total++;
-      unread[SEVERITY_KEY[n.severity]]++;
-    }
-    return { notifications, unread };
+    return { notifications, unread: countUnread(notifications) };
   }, [items]);
 
   // Held here, not in the row or popup that sends them, so a send in flight and its

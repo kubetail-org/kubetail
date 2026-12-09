@@ -86,7 +86,7 @@ func (s *store) alertIncident(ctx context.Context, st stmts, ins *notifications.
 	if n, _ := res.RowsAffected(); n == 0 {
 		return false, nil
 	}
-	return true, insertAlertNotification(ctx, st, ins, id, at)
+	return true, s.insertAlertNotification(ctx, st, ins, id, at)
 }
 
 // alertIncidents is alertIncident of each of ids, answering whether any alerted.
@@ -104,11 +104,11 @@ func (s *store) alertIncidents(ctx context.Context, st stmts, ids []string, at t
 }
 
 // insertAlertNotification inserts through ins the notification of incident id,
-// alerted at at inside st. Every label is UTF-8 within MaxLabelBytes, so the
-// service accepts it.
-func insertAlertNotification(ctx context.Context, st stmts, ins *notifications.Inserter, id string, at time.Time) error {
-	var subject, signal, severity, target string
-	if err := st.QueryRow(ctx, stmtSelectAlertNotification, id).Scan(&subject, &signal, &severity, &target); err != nil { // coverage:ignore the incident was alerted in this transaction
+// alerted at at inside st, naming its target's cluster when its integration
+// has one. Every label is UTF-8 within MaxLabelBytes, so the service accepts it.
+func (s *store) insertAlertNotification(ctx context.Context, st stmts, ins *notifications.Inserter, id string, at time.Time) error {
+	var subject, signal, severity, target, integration, key string
+	if err := st.QueryRow(ctx, stmtSelectAlertNotification, id).Scan(&subject, &signal, &severity, &target, &integration, &key); err != nil { // coverage:ignore the incident was alerted in this transaction
 		return fmt.Errorf("read alerted incident: %w", err)
 	}
 	n := notifications.Notification{
@@ -123,6 +123,9 @@ func insertAlertNotification(ctx context.Context, st stmts, ins *notifications.I
 		Labels:      map[string]string{"subject": subject, "target": target, "signal": signal},
 		Destination: &notifications.Destination{Type: notifications.DestinationIncident, IncidentID: id},
 		OccurredAt:  at,
+	}
+	if clusterOf := s.clusterOf[integration]; clusterOf != nil {
+		n.ClusterID = new(clusterOf(key))
 	}
 	if err := ins.Insert(ctx, n); err != nil {
 		return fmt.Errorf("insert notification: %w", err)

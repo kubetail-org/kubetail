@@ -32,6 +32,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/drain"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/sqlstmt"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
@@ -101,9 +102,10 @@ type Destination struct {
 }
 
 // Notification is what a producer inserts, and what the reads serve. SourceType
-// and SourceID are both set or both empty; Destination is nil for the details
-// alone. The service sets ID, CreatedAt and ReadAt, which Insert ignores; a
-// stored row changes only by its ReadAt.
+// and SourceID are both set or both empty; ClusterID is nil for a notification
+// of no cluster; Destination is nil for the details alone. The service sets ID,
+// CreatedAt and ReadAt, which Insert ignores; a stored row changes only by its
+// ReadAt.
 type Notification struct {
 	ID          NotificationID
 	Category    Category
@@ -114,6 +116,7 @@ type Notification struct {
 	Body        string
 	SourceType  string
 	SourceID    string
+	ClusterID   *apimeta.ClusterID
 	Labels      map[string]string
 	Destination *Destination
 	OccurredAt  time.Time
@@ -186,7 +189,7 @@ const (
 
 // notificationColumns is what scanNotification reads, in its order.
 const notificationColumns = `id, category, event_type, event_key, severity, title, body,
-  coalesce(source_type, ''), coalesce(source_id, ''), labels_json, destination_json, occurred_at, created_at, read_at`
+  coalesce(source_type, ''), coalesce(source_id, ''), cluster_id, labels_json, destination_json, occurred_at, created_at, read_at`
 
 // osNotificationColumns is what osNotifications scans, in its order, of a
 // delivery d joined to its notification n.
@@ -196,8 +199,8 @@ var statements = []sqlstmt.Statement{
 	stmtSelectSettings: sqlstmt.OnBoth(settings.SelectNotificationSettings),
 	stmtUpsertSetting:  sqlstmt.OnWriter(settings.UpsertNotificationSetting),
 	stmtInsert: sqlstmt.OnWriter(`INSERT INTO notifications (id, category, event_type, event_key, severity, title, body,
-	  source_type, source_id, labels_json, destination_json, occurred_at, created_at)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	  source_type, source_id, cluster_id, labels_json, destination_json, occurred_at, created_at)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT (event_key) DO NOTHING`),
 	stmtInsertDelivery: sqlstmt.OnWriter(`INSERT INTO os_notification_deliveries (notification_id) VALUES (?)`),
 	// The rows stored before the producer's transaction go first (rowid ?1 or
@@ -362,9 +365,13 @@ func (in *Inserter) Insert(ctx context.Context, n Notification) error {
 		data, _ := json.Marshal(n.Destination) // a struct of strings always marshals
 		destination = sql.NullString{String: string(data), Valid: true}
 	}
+	var cluster sql.NullString
+	if n.ClusterID != nil {
+		cluster = sql.NullString{String: string(*n.ClusterID), Valid: true}
+	}
 	id := appdb.NewID()
 	res, err := st.Exec(ctx, stmtInsert, id, string(n.Category), string(n.EventType), n.EventKey, string(n.Severity), n.Title, n.Body,
-		nullable(n.SourceType), nullable(n.SourceID), string(labels), destination, n.OccurredAt.UnixMilli(), s.clock().UnixMilli())
+		nullable(n.SourceType), nullable(n.SourceID), cluster, string(labels), destination, n.OccurredAt.UnixMilli(), s.clock().UnixMilli())
 	if err != nil {
 		return fmt.Errorf("insert notification: %w", err)
 	}
@@ -478,16 +485,19 @@ type scanner interface{ Scan(dest ...any) error }
 func scanNotification(row scanner) (Notification, error) {
 	var n Notification
 	var labels string
-	var destination sql.NullString
+	var cluster, destination sql.NullString
 	var occurredAt, createdAt int64
 	var readAt sql.NullInt64
 	if err := row.Scan(&n.ID, &n.Category, &n.EventType, &n.EventKey, &n.Severity, &n.Title, &n.Body,
-		&n.SourceType, &n.SourceID, &labels, &destination, &occurredAt, &createdAt, &readAt); err != nil {
+		&n.SourceType, &n.SourceID, &cluster, &labels, &destination, &occurredAt, &createdAt, &readAt); err != nil {
 		return Notification{}, err
 	}
 	// The CHECKs hold labels_json to an object and destination_json to JSON, so each
 	// decodes.
 	_ = json.Unmarshal([]byte(labels), &n.Labels)
+	if cluster.Valid {
+		n.ClusterID = new(apimeta.ClusterID(cluster.String))
+	}
 	if destination.Valid {
 		n.Destination = new(Destination)
 		_ = json.Unmarshal([]byte(destination.String), n.Destination)

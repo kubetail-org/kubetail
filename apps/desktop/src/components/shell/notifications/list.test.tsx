@@ -136,6 +136,26 @@ describe('NotificationList', () => {
     expect(onOpenIncident).not.toHaveBeenCalled();
   });
 
+  it('drops a waiting press once an OS press arriving as the incidents land supersedes it', async () => {
+    state.incidents = null;
+    const pressedList = (pressedDetails: PressedDetails | null) => (
+      <NotificationList
+        notifications={[gone, plain]}
+        empty=""
+        onOpenIncident={onOpenIncident}
+        pressedDetails={pressedDetails}
+      />
+    );
+    const { rerender } = render(pressedList(null));
+    await userEvent.click(row('Image pull failing'));
+    state.incidents = [];
+    rerender(pressedList({ kind: 'details', notificationID: 'plain' }));
+    const details = screen.getByRole('region', { name: 'Notification details' });
+    expect(details.closest('li')).toBe(row('Details alone').closest('li'));
+    expect(markRead).toHaveBeenCalledWith('plain');
+    expect(markRead).not.toHaveBeenCalledWith('gone');
+  });
+
   it('drops a waiting press once a later press supersedes it', async () => {
     state.incidents = null;
     const { rerender } = draw();
@@ -267,6 +287,92 @@ describe('NotificationList', () => {
     expect(onOpenIncident).not.toHaveBeenCalled();
   });
 
+  describe('one cluster', () => {
+    const onProd = notificationRecord({ id: 'on-prod', title: 'On prod', destination: null, clusterID: 'c-prod' });
+    const onDev = notificationRecord({ id: 'on-dev', title: 'On dev', destination: null, clusterID: 'c-dev' });
+    const clusterList = (clusterID: string | null, clusterNames: ReadonlyMap<string, string>) => (
+      <NotificationList
+        notifications={[onProd, onDev, plain]}
+        clusterID={clusterID}
+        clusterNames={clusterNames}
+        empty="Nothing here"
+        onOpenIncident={onOpenIncident}
+      />
+    );
+
+    it('draws every row with its cluster’s current name, and one cluster’s alone by its id', () => {
+      const { rerender } = render(clusterList(null, new Map([['c-prod', 'prod']])));
+      expect(row('On prod')).toHaveTextContent('prod');
+      expect(row('On dev')).toBeInTheDocument();
+      expect(row('Details alone')).toBeInTheDocument();
+
+      rerender(clusterList('c-prod', new Map([['c-prod', 'production']])));
+      expect(row('On prod')).toHaveTextContent('production');
+      expect(screen.queryByRole('button', { name: /On dev/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Details alone/ })).not.toBeInTheDocument();
+    });
+
+    it('closes the details another cluster’s filter opened', async () => {
+      const { rerender } = render(clusterList(null, new Map()));
+      await userEvent.click(row('On prod'));
+      expect(screen.getByRole('region', { name: 'Notification details' })).toBeInTheDocument();
+      rerender(clusterList('c-prod', new Map()));
+      expect(screen.queryByRole('region', { name: 'Notification details' })).not.toBeInTheDocument();
+    });
+
+    it('opens a press that arrives with a switch of filter', () => {
+      const pressedList = (clusterID: string | null, pressedDetails: PressedDetails | null) => (
+        <NotificationList
+          notifications={[onProd, onDev]}
+          clusterID={clusterID}
+          empty=""
+          onOpenIncident={onOpenIncident}
+          pressedDetails={pressedDetails}
+        />
+      );
+      const { rerender } = render(pressedList('c-prod', null));
+      rerender(pressedList(null, { kind: 'details', notificationID: 'on-dev' }));
+      expect(screen.getByRole('region', { name: 'Notification details' })).toBeInTheDocument();
+      expect(markRead).toHaveBeenCalledWith('on-dev');
+    });
+
+    it('offers no Show more when the page draws every row, the pressed row past it included', () => {
+      const older = notificationRecord({
+        id: 'older',
+        title: 'Older',
+        destination: null,
+        clusterID: 'c-dev',
+        createdAt: '2026-10-01T00:00:00Z',
+      });
+      render(
+        <NotificationList
+          notifications={[...many(PAGE_SIZE, { clusterID: 'c-prod' }), older]}
+          clusterID="c-prod"
+          empty=""
+          onOpenIncident={onOpenIncident}
+          pressedDetails={{ kind: 'details', notificationID: 'older' }}
+        />,
+      );
+      expect(screen.getAllByRole('listitem')).toHaveLength(PAGE_SIZE + 1);
+      expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
+    });
+
+    it('draws and marks read another cluster’s row an OS press opens', () => {
+      render(
+        <NotificationList
+          notifications={[onProd, onDev]}
+          clusterID="c-prod"
+          empty=""
+          onOpenIncident={onOpenIncident}
+          pressedDetails={{ kind: 'details', notificationID: 'on-dev' }}
+        />,
+      );
+      expect(row('On dev')).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'Notification details' })).toBeInTheDocument();
+      expect(markRead).toHaveBeenCalledWith('on-dev');
+    });
+  });
+
   describe('unread alone', () => {
     const readOne = notificationRecord({ id: 'read', title: 'Already read', readAt: '2026-11-02T00:00:00Z' });
     const unreadList = (notifications: Notification[]) => (
@@ -306,6 +412,15 @@ describe('NotificationList', () => {
       const { rerender } = render(list([kept]));
       await userEvent.click(row('Crash loop'));
       rerender(unreadList([kept]));
+      state.incidents = [incidentRecord({ id: 'i1' })];
+      rerender(unreadList([kept]));
+      expect(onOpenIncident).not.toHaveBeenCalled();
+    });
+
+    it('drops a press still waiting when the filter switches as the incidents land', async () => {
+      state.incidents = null;
+      const { rerender } = render(list([kept]));
+      await userEvent.click(row('Crash loop'));
       state.incidents = [incidentRecord({ id: 'i1' })];
       rerender(unreadList([kept]));
       expect(onOpenIncident).not.toHaveBeenCalled();

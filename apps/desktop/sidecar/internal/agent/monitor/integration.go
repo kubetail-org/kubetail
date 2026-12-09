@@ -19,6 +19,8 @@ import (
 	"errors"
 	"log/slog"
 	"time"
+
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
 )
 
 // Registration is one integration and what the core needs to know of it.
@@ -28,6 +30,9 @@ type Registration struct {
 	Signals     []Signal      // each signal it can find
 	Integration Integration
 	Triager     Triager // nil for an integration that cannot triage
+	// ClusterOf is the cluster a target's key names; nil for an integration
+	// whose targets are no cluster.
+	ClusterOf func(key string) apimeta.ClusterID
 }
 
 // Integration lists and reads the targets of one system, such as Kubernetes.

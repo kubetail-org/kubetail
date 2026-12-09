@@ -2869,6 +2869,8 @@ type Notification {
   severity: NotificationSeverity!
   title: String!
   body: String!
+  "The cluster it belongs to; null for one of no cluster."
+  clusterID: ClusterID
   "Null when the notification has its details alone."
   destination: NotificationDestination
   "When the event happened, by the producer's account."

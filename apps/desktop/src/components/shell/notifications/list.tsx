@@ -33,6 +33,10 @@ export type NotificationListProps = {
   notifications: Notification[] | null;
   /** Draws the unread alone, and the row whose details are open, read or not. */
   unreadOnly?: boolean;
+  /** Draws one cluster's alone, by id, and the row whose details are open; null for every cluster's. */
+  clusterID?: string | null;
+  /** Each cluster's current name, by id, drawn on its notifications' rows. */
+  clusterNames?: ReadonlyMap<string, string>;
   /** What an empty list says. */
   empty: string;
   /** Opens the Incidents dialog on an incident. */
@@ -44,6 +48,8 @@ export type NotificationListProps = {
 export function NotificationList({
   notifications,
   unreadOnly = false,
+  clusterID = null,
+  clusterNames,
   empty,
   onOpenIncident,
   pressedDetails = null,
@@ -51,10 +57,32 @@ export function NotificationList({
   const incidents = useIncidents();
   const { marking, errors, markRead } = useNotificationMarkRead();
   const [detailsID, setDetailsID] = useState<string | null>(pressedDetails?.notificationID ?? null);
+  // A press on an incident's row made before the incidents landed.
+  const [waitingID, setWaitingID] = useState<string | null>(null);
+  // What this render still waits on: a switch of filter or a new press drops it
+  // before incidents landing in the same render can decide it.
+  let waiting = waitingID;
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  // A switch of filter starts it afresh: what the last one opened, waited on or
+  // paged through does not carry over. It runs before a press, so a press that
+  // arrives with it opens.
+  const filter = { unreadOnly, clusterID };
+  const [filtered, setFiltered] = useState(filter);
+  if (filtered.unreadOnly !== unreadOnly || filtered.clusterID !== clusterID) {
+    setFiltered(filter);
+    setDetailsID(null);
+    setWaitingID(null);
+    waiting = null;
+    setLimit(PAGE_SIZE);
+  }
   const [seenPressedDetails, setSeenPressedDetails] = useState(pressedDetails);
   if (pressedDetails !== seenPressedDetails) {
     setSeenPressedDetails(pressedDetails);
-    if (pressedDetails) setDetailsID(pressedDetails.notificationID);
+    if (pressedDetails) {
+      setDetailsID(pressedDetails.notificationID);
+      setWaitingID(null);
+      waiting = null;
+    }
   }
   // Each press scrolls its row into view once drawn, the same row pressed again
   // included: the inbox opens at its top.
@@ -62,22 +90,10 @@ export function NotificationList({
   useEffect(() => {
     if (seenPressedDetails) pressedRow.current?.scrollIntoView({ block: 'start' });
   }, [seenPressedDetails]);
-  // A press on an incident's row made before the incidents landed.
-  const [waitingID, setWaitingID] = useState<string | null>(null);
   // The incident a press decided to open, each press a new object, and the last one
   // opened, so a redraw with a new `onOpenIncident` opens nothing again.
   const [opening, setOpening] = useState<{ incidentID: string } | null>(null);
   const opened = useRef<typeof opening>(null);
-  const [limit, setLimit] = useState(PAGE_SIZE);
-  // A switch of filter starts it afresh: what the last one opened, waited on or
-  // paged through does not carry over.
-  const [filteredUnread, setFilteredUnread] = useState(unreadOnly);
-  if (filteredUnread !== unreadOnly) {
-    setFilteredUnread(unreadOnly);
-    setDetailsID(null);
-    setWaitingID(null);
-    setLimit(PAGE_SIZE);
-  }
 
   useEffect(() => {
     if (!opening || opened.current === opening) return;
@@ -93,10 +109,10 @@ export function NotificationList({
   };
 
   // Decided in the render the incidents land in.
-  if (waitingID !== null && incidents !== null) {
+  if (waiting !== null && incidents !== null) {
     setWaitingID(null);
-    const waiting = notifications?.find((n) => n.id === waitingID);
-    const target = waiting && followTarget(waiting, incidents);
+    const waitingNotification = notifications?.find((n) => n.id === waiting);
+    const target = waitingNotification && followTarget(waitingNotification, incidents);
     if (target) openTarget(target);
   }
 
@@ -113,8 +129,12 @@ export function NotificationList({
   };
 
   if (!notifications) return <p className="text-sm text-muted-foreground">Loading…</p>;
-  // Opening details marks the row read; the filter keeps it until they close.
-  const shown = unreadOnly ? notifications.filter((n) => n.readAt === null || n.id === detailsID) : notifications;
+  // The open row passes either filter: opening its details marks it read, and an OS
+  // press may name another cluster's. A switch of filter closes it.
+  const shown = notifications.filter(
+    (n) =>
+      n.id === detailsID || ((!unreadOnly || n.readAt === null) && (clusterID === null || n.clusterID === clusterID)),
+  );
   if (shown.length === 0) return <p className="text-sm text-muted-foreground">{empty}</p>;
   // The open row is drawn past the page too: a newer row may push it there, or an
   // OS press name an older one.
@@ -138,6 +158,7 @@ export function NotificationList({
             >
               <NotificationRow
                 notification={notification}
+                clusterName={notification.clusterID === null ? undefined : clusterNames?.get(notification.clusterID)}
                 incidentState={incident ? incidentStateWord(incident) : undefined}
                 expanded={expanded}
                 waiting={waitingID === notification.id}
@@ -159,7 +180,7 @@ export function NotificationList({
           );
         })}
       </ul>
-      {shown.length > limit && (
+      {page.length < shown.length && (
         <Button variant="ghost" size="sm" onClick={() => setLimit(limit + PAGE_SIZE)}>
           Show more
         </Button>

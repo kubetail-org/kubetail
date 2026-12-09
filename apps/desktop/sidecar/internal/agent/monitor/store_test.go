@@ -32,7 +32,7 @@ import (
 func openTestStore(t *testing.T) *store {
 	t.Helper()
 	db := appdbtest.Open(t)
-	st, err := openStore(db, notificationstest.New(t, db), func() time.Time { return t0 }, []string{"fake"})
+	st, err := openStore(db, notificationstest.New(t, db), func() time.Time { return t0 }, []Registration{{Name: "fake"}})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, st.close()) })
 	return st

@@ -26,6 +26,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb/appdbtest"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
 )
@@ -171,6 +172,24 @@ func TestInsertWritesTheNotificationAndItsDelivery(t *testing.T) {
 	assert.Equal(t, t0.UnixMilli(), createdAt)
 	assert.Nil(t, readAt)
 	assert.Equal(t, map[string]bool{alerted(id).EventKey: true}, stored(t, s))
+}
+
+// A notification keeps the cluster it was inserted with, and one inserted with
+// none reads back with none.
+func TestANotificationKeepsItsCluster(t *testing.T) {
+	t.Parallel()
+	s, _ := newTestService(t, maxNotifications)
+	withCluster, withNone := appdb.NewID(), appdb.NewID()
+	n := alerted(withCluster)
+	n.ClusterID = new(apimeta.ClusterID("cluster-1"))
+	insert(t, s, n, alerted(withNone))
+
+	got, err := s.MarkRead(t.Context(), idOf(t, s, withCluster))
+	require.NoError(t, err)
+	assert.Equal(t, new(apimeta.ClusterID("cluster-1")), got.ClusterID)
+	got, err = s.MarkRead(t.Context(), idOf(t, s, withNone))
+	require.NoError(t, err)
+	assert.Nil(t, got.ClusterID)
 }
 
 // The same event inserted twice is one row and one delivery, and no error.
