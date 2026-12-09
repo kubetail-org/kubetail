@@ -118,7 +118,7 @@ function createMockRuntime(): Runtime & { recordsRef: { current: DoubleTailedArr
     services: {
       recordStore: result.current,
       beforePaint: vi.fn(),
-      virtualizer: {} as Virtualizer<HTMLDivElement, Element>,
+      virtualizer: {} as unknown as Virtualizer<HTMLDivElement, Element>,
     },
   };
 }
