@@ -412,29 +412,8 @@ func TestTheSectionListsTheBuiltViews(t *testing.T) {
 		assert.Contains(t, section, view)
 	}
 	assert.NotContains(t, section, "label_selector")
-	// A null to_uid is a missing target only where the kind is listed, and refs is not every
-	// reference: both are what keeps the model from calling a used Secret unused.
-	for _, rule := range []string{"`is_to_kind_listed` is 1", "It is not every reference", "`is_optional` 1"} {
-		assert.Contains(t, section, rule)
-	}
-	// The events view holds the events that left the cache too, and the model must not read one as
-	// the cluster's own.
+	assert.Contains(t, section, "An answer's `notes` say how to read the views and columns its statement names.")
 	assert.Contains(t, section, "reporting_controller, reporting_instance, deleted_at, body (JSON)")
-	assert.Contains(t, section, "`events` holds the events in the cache now and the ones that have left it")
-	// A relist removes an event the cluster may still have, and the latest events are cheap only
-	// ordered by a selected last_seen_at.
-	assert.Contains(t, section, "`deleted_at` says only when it left the cache")
-	assert.Contains(t, section, "or by `last_seen_at` when the query does not select it")
-	// A body is inflated for every row a query reads before its LIMIT, and the limits are a
-	// sweep's, which an event can outlast between two. The example is kubestore's latestBodies.
-	assert.Contains(t, section, "WITH latest AS MATERIALIZED (SELECT uid, last_seen_at FROM events ORDER BY last_seen_at DESC LIMIT 5) SELECT uid, last_seen_at, body FROM events WHERE uid IN (SELECT uid FROM latest) ORDER BY last_seen_at DESC")
-	assert.Contains(t, section, "Each hourly history sweep")
-	// The search is a LIKE, which matches inside a word and folds only ASCII case, and an
-	// empty search is no proof the event never happened.
-	assert.Contains(t, section, "`message LIKE '%PullBackOff%'`")
-	assert.Contains(t, section, "ignores the case of ASCII letters only")
-	assert.Contains(t, section, "try another before concluding no such event occurred")
-	assert.Contains(t, section, "a join from many objects reads every event")
 	assert.Contains(t, description, "events past their expiry")
 }
 
@@ -506,13 +485,13 @@ func TestAnIdentityMovedUnderARunsReadingEndsTheRun(t *testing.T) {
 	assert.Equal(t, 1, moved, "a chat's reading")
 }
 
-// promptFingerprintQuery is the prompt's query for a Secret's fingerprints, read from the prompt,
+// promptFingerprintQuery is the notes' query for a Secret's fingerprints, read from the notes,
 // so a change to it is tested.
 var promptFingerprintQuery = func() string {
-	_, rest, _ := strings.Cut(prompt, "read fingerprints as cells: `")
+	_, rest, _ := strings.Cut(notesText, "read fingerprints as cells: `")
 	query, _, _ := strings.Cut(rest, "`")
 	if !strings.Contains(query, "json_each(o.body, '$.data')") {
-		panic("the prompt no longer gives the fingerprint query")
+		panic("the notes no longer give the fingerprint query")
 	}
 	return query
 }()

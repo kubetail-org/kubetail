@@ -32,6 +32,8 @@ type answer struct {
 	freshness json.RawMessage
 	withheld  bool
 	rows      cluster.ClusterCachedDataQueryResult
+	// notes is how to read what the statement named.
+	notes []string
 }
 
 // errNoCache is a cluster with no cache to read: its record gone, its identity
