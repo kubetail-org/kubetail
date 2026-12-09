@@ -387,7 +387,7 @@ describe('submitLogDownload', () => {
 
 const renderDialog = (overrides: { shouldUseClusterAPI?: boolean } = {}) => {
   const client = new LogServerClient({
-    apolloClient: {} as ApolloClient,
+    apolloClient: {} as unknown as ApolloClient,
     kubeContext: 'ctx-1',
     sources: ['ns/pod-a/c1'],
     grep: 'ERROR',
