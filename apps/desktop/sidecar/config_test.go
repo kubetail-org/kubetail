@@ -49,12 +49,12 @@ var productionConfig = func() config {
 }()
 
 // namedOver is the folders configFromArgs names for l over e's roots.
-func namedOver(e env, l layout.Layout) app.Named {
+func namedOver(e env, l layout.Layout) layout.Named {
 	roots, err := layout.RootsFromEnv(layout.Current(), e.get)
 	if err != nil {
 		panic(err)
 	}
-	return app.Named{Platform: layout.Current(), Layout: l, Data: l.Data, Cache: l.Cache, Profile: roots.Home}
+	return layout.Named{Platform: layout.Current(), Layout: l, Data: l.Data, Cache: l.Cache, Profile: roots.Home}
 }
 
 func assertConfig(t *testing.T, want, got config, msgAndArgs ...any) {

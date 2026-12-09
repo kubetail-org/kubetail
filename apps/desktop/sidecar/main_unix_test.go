@@ -34,7 +34,6 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/version"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 )
 
 // socketPath returns a bindable AF_UNIX path for one test.
@@ -200,12 +199,12 @@ func runMainAt(t *testing.T, home string, args ...string) (int, string) {
 	return exit.ExitCode(), string(out)
 }
 
-// A sandbox subcommand is the forwarder's or the shell launcher's, run before
+// A sandbox subcommand is the forwarder's or sandbox-confine's, run before
 // the sidecar's flags are read.
 func TestMainHandsASandboxSubcommandToTheSandbox(t *testing.T) {
-	code, out := runMain(t, sandbox.ShellCommand)
+	code, out := runMain(t, "sandbox-confine")
 	assert.NotEqual(t, 2, code, "the sidecar's flags were never parsed: %s", out)
-	assert.Contains(t, out, sandbox.ShellCommand+": bad arguments")
+	assert.Contains(t, out, "sandbox-confine: bad arguments")
 }
 
 // A bad flag exits 2, after the flag package says why.

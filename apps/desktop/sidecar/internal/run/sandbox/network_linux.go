@@ -156,7 +156,7 @@ var probeNet = []string{"-4", "-i", "lo", "-I", "kubetail0", "-a", "192.0.2.2", 
 // the lifeline, not the forwarder: pasta closes every descriptor it did not
 // open but the standard streams.
 func (s *Sandbox) pastaArgs(bwrap, pasta string, r Run, rules []rule, resolverAt string, configNet bool) []string {
-	args := slices.Concat([]string{PastaCommand}, s.lifelineArgs(), []string{"--", pasta})
+	args := slices.Concat([]string{pastaSubcommand}, s.lifelineArgs(), []string{"--", pasta})
 	if configNet {
 		args = append(args, "--config-net")
 	} else {

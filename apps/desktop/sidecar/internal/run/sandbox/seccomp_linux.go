@@ -15,99 +15,12 @@
 package sandbox
 
 import (
-	"errors"
 	"fmt"
-	"os"
-	"os/exec"
-	"runtime"
-	"runtime/debug"
-	"strconv"
-	"syscall"
 	"unsafe"
 
 	"golang.org/x/net/bpf"
 	"golang.org/x/sys/unix"
 )
-
-// ShellMain is sandbox-shell, given the arguments after the subcommand: it
-// installs the filter, sets the run's limits and execs the command under
-// both, so they hold the command and everything it starts. It answers only if
-// it cannot.
-func ShellMain(args []string) int {
-	a, err := parseShellArgs(args)
-	if err != nil {
-		return fail(os.Stderr, ShellCommand, "bad arguments", err)
-	}
-	path, err := exec.LookPath(a.argv[0])
-	if err != nil {
-		return fail(os.Stderr, ShellCommand, "cannot start "+a.argv[0], err)
-	}
-	// no_new_privs holds for the calling thread alone, and seccomp refuses a
-	// thread without it; the exec below runs on this one.
-	// coverage:ignore-start only sandbox-shell runs this, in a child that writes no coverage
-	runtime.LockOSThread()
-	if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
-		return fail(os.Stderr, ShellCommand, "cannot set no_new_privs", err)
-	}
-	if err := install(filter()); err != nil {
-		return fail(os.Stderr, ShellCommand, "cannot install the filter", err)
-	}
-	if err := setTimeAndFiles(a); err != nil {
-		return fail(os.Stderr, ShellCommand, "cannot set limits", err)
-	}
-	if a.memory > 0 || a.processes > 0 {
-		return execLimited(path, a)
-	}
-	err = unix.Exec(path, a.argv, os.Environ())
-	return fail(os.Stderr, ShellCommand, "cannot start "+a.argv[0], err)
-	// coverage:ignore-stop
-}
-
-// execLimited execs path under a's process and memory limits. Past the
-// address-space limit an allocation is a runtime crash, so everything the
-// exec needs, its failure line included, is built first, the collector is
-// off, and nothing from the last limit to the exit allocates. It answers only
-// if it cannot set the limits.
-func execLimited(path string, a shellArgs) int { // coverage:ignore only sandbox-shell runs this, in a child that writes no coverage
-	debug.SetGCPercent(-1)
-	pathp, err1 := syscall.BytePtrFromString(path)
-	argvp, err2 := syscall.SlicePtrFromStrings(a.argv)
-	envp, err3 := syscall.SlicePtrFromStrings(os.Environ())
-	if err := errors.Join(err1, err2, err3); err != nil {
-		return fail(os.Stderr, ShellCommand, "cannot start "+a.argv[0], err)
-	}
-	prefix := "sandbox-shell: cannot start " + a.argv[0] + ": errno "
-	line := append(make([]byte, 0, len(prefix)+24), prefix...)
-
-	if a.processes > 0 {
-		if err := setClamped(unix.RLIMIT_NPROC, a.processes, 0); err != nil {
-			return fail(os.Stderr, ShellCommand, "cannot set limits", err)
-		}
-	}
-	if a.memory > 0 {
-		as, err := clamped(unix.RLIMIT_AS, a.memory, 0)
-		if err != nil {
-			return fail(os.Stderr, ShellCommand, "cannot set limits", err)
-		}
-		// The scheduler allocates when it starts a thread, which it can do on
-		// preempting this goroutine, or to look for work for an idle
-		// processor. With one processor there is no idle one, and the yield
-		// restarts the time slice and leaves an idle thread for a preemption
-		// to reuse; the raw syscall is not one the scheduler sees.
-		runtime.GOMAXPROCS(1)
-		runtime.Gosched()
-		if _, _, errno := unix.RawSyscall6(unix.SYS_PRLIMIT64, 0, unix.RLIMIT_AS, uintptr(unsafe.Pointer(&as)), 0, 0, 0); errno != 0 {
-			return fail(os.Stderr, ShellCommand, "cannot set limits", errno)
-		}
-	}
-	_, _, errno := unix.RawSyscall(unix.SYS_EXECVE,
-		uintptr(unsafe.Pointer(pathp)), uintptr(unsafe.Pointer(&argvp[0])), uintptr(unsafe.Pointer(&envp[0])))
-	line = strconv.AppendUint(line, uint64(errno), 10)
-	line = append(line, '\n')
-	_, _, _ = unix.RawSyscall(unix.SYS_WRITE, 2, uintptr(unsafe.Pointer(&line[0])), uintptr(len(line)))
-	_, _, _ = unix.RawSyscall(unix.SYS_EXIT_GROUP, initFailed, 0, 0)
-	return initFailed
-}
 
 // install loads prog on every thread of the process, since the Go runtime
 // runs several.
@@ -116,7 +29,7 @@ func install(prog []bpf.Instruction) error {
 	if err != nil {
 		return err
 	}
-	// coverage:ignore-start only sandbox-shell runs this, in a child that writes no coverage
+	// coverage:ignore-start only sandbox-confine runs this, in a child that writes no coverage
 	fprog := unix.SockFprog{Len: uint16(len(filters)), Filter: &filters[0]}
 	tid, _, errno := unix.Syscall(unix.SYS_SECCOMP, unix.SECCOMP_SET_MODE_FILTER,
 		unix.SECCOMP_FILTER_FLAG_TSYNC, uintptr(unsafe.Pointer(&fprog)))
@@ -149,7 +62,7 @@ var (
 	enosys = bpf.RetConstant{Val: unix.SECCOMP_RET_ERRNO | uint32(unix.ENOSYS)}
 )
 
-// filter is the seccomp program sandbox-shell installs over the shell.
+// filter is the seccomp program sandbox-confine installs over the shell.
 func filter() []bpf.Instruction {
 	prog := []bpf.Instruction{
 		bpf.LoadAbsolute{Off: offArch, Size: 4},

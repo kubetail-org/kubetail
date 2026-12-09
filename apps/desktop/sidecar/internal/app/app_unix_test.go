@@ -44,6 +44,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/catalog"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/app/layout"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/app/userenv"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb/appdbtest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/lifecycle"
@@ -52,7 +54,6 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/azureproxy"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/githubproxy"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/loginshell"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/rundir"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/runproxy"
@@ -64,7 +65,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools/webfetch"
 )
 
-// TestMain answers sandbox-init and sandbox-shell: New's probe starts
+// TestMain answers sandbox-init and sandbox-confine: New's probe starts
 // this test binary as both, through the machine's sandbox.
 func TestMain(m *testing.M) {
 	if code, ok := sandbox.Main(os.Args); ok {
@@ -162,8 +163,8 @@ func TestAppTakesTheSnapshotOnlyWhenAsked(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, a.Close()) })
 	assert.False(t, slices.ContainsFunc(a.rt.parts, func(p lifecycle.Part) bool { return p.Name == "shell snapshot" }))
 
-	resolve, _ := stubResolve(loginshell.Result{}, &loginshell.Fault{Reason: "no shell", ExitCode: -1})
-	a, err = New(t.Context(), withDirs(t, Config{RunLoginShell: true, launchShell: launchThrough(resolve)}))
+	source := stubUserEnvSource(userenv.Result{}, &userenv.Fault{Reason: "no shell", ExitCode: -1})
+	a, err = New(t.Context(), withDirs(t, Config{RunLoginShell: true, newUserEnvSource: always(source)}))
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, a.Close()) })
 	assert.Equal(t, len(a.rt.parts)-1, partIndex(t, a, "shell snapshot"))
@@ -258,6 +259,7 @@ func TestTheSandboxConsoleReadsTheClusterAndChangesNothing(t *testing.T) {
 				frames <- data
 			}
 		}
+		_ = sc.Err() // the stream ends when the test closes the body; the closed channel reports it
 	}()
 
 	command := `cat ` + filepath.Join(granted, "note") + `; kubectl get pods -o json | jq '.items | length'; kubectl delete pod x --wait=false`
@@ -396,13 +398,13 @@ func TestTheLaunchRunsTheShellOnce(t *testing.T) {
 	assert.False(t, slices.ContainsFunc(a.rt.parts, func(p lifecycle.Part) bool { return p.Name == "shell PATH" }))
 
 	data := t.TempDir()
-	resolve, runs := stubResolve(loginshell.Result{Path: []string{"/usr/bin", "bin"}}, nil)
-	a, err = New(t.Context(), withDirs(t, Config{Folders: Folders{Data: data}, RunLoginShell: true, launchShell: launchThrough(resolve)}))
+	source := stubUserEnvSource(userenv.Result{Path: []string{"/usr/bin", "bin"}}, nil)
+	a, err = New(t.Context(), withDirs(t, Config{Folders: layout.Folders{Data: data}, RunLoginShell: true, newUserEnvSource: always(source)}))
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, a.Close()) })
 	assert.Equal(t, partIndex(t, a, "shell snapshot")-1, partIndex(t, a, "shell PATH"))
 	startApp(t, a)
-	assert.Equal(t, 1, *runs, "the shell runs once")
+	assert.Equal(t, 1, source.runs, "the shell runs once")
 
 	list, err := a.rt.Settings.RunPath(t.Context())
 	require.NoError(t, err)
@@ -424,8 +426,8 @@ func TestAnEmptyShellPathKeepsTheLastRow(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, db.Close())
 
-	resolve, _ := stubResolve(loginshell.Result{}, &loginshell.Fault{Reason: "bad output"})
-	a, err := New(t.Context(), withDirs(t, Config{Folders: Folders{Data: data}, RunLoginShell: true, launchShell: launchThrough(resolve)}))
+	source := stubUserEnvSource(userenv.Result{}, &userenv.Fault{Reason: "bad output"})
+	a, err := New(t.Context(), withDirs(t, Config{Folders: layout.Folders{Data: data}, RunLoginShell: true, newUserEnvSource: always(source)}))
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, a.Close()) })
 	startApp(t, a)
@@ -435,43 +437,56 @@ func TestAnEmptyShellPathKeepsTheLastRow(t *testing.T) {
 	assert.Equal(t, []settings.PathFolder{{Path: "/usr/bin", Origin: settings.OriginShell}}, list.Search)
 }
 
-// countProbes replaces probeSandbox with one that counts its calls and keeps
-// the sandbox the machine's probe answered.
-func countProbes(t *testing.T) (count *atomic.Int32, probed **sandbox.Sandbox) {
-	t.Helper()
-	count, probed = new(atomic.Int32), new(*sandbox.Sandbox)
-	probe := probeSandbox
-	t.Cleanup(func() { probeSandbox = probe })
-	probeSandbox = func(ctx context.Context) (*sandbox.Sandbox, sandbox.State, error) {
-		count.Add(1)
-		sb, status, err := probe(ctx)
-		*probed = sb
-		return sb, status, err
+// The launch and Refresh PATH both run the login shell through the source New
+// builds, in the sandbox, with Kubetail's directories shut and its TMPDIR in
+// the runs' scratch folder. The source is the production one over a fixed
+// shell and a sandbox that records each run and refuses it, so no shell runs.
+func TestTheLoginShellsRunsShutKubetailsDirectories(t *testing.T) {
+	t.Parallel()
+	requireSandbox(t)
+
+	cfg := withDirs(t, Config{RunLoginShell: true, findShell: func(context.Context) (string, *userenv.Fault) { return "/bin/sh", nil }})
+	var probed sandboxer
+	recorder := &refusingSandbox{}
+	cfg.newUserEnvSource = func(sb sandboxer, kubetailDirs []string, tmpDir string, findShell shellLookup) userEnvSource {
+		probed = sb
+		return newUserEnvSource(recorder, kubetailDirs, tmpDir, findShell)
 	}
-	return count, probed
+
+	a, err := New(t.Context(), cfg)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, a.Close()) })
+	require.NotNil(t, probed, "the source runs its shell in the sandbox")
+	require.Len(t, recorder.runs, 1, "the launch runs the shell")
+	require.Error(t, a.rt.Settings.RefreshPath(t.Context()))
+	require.Len(t, recorder.runs, 2, "Refresh PATH runs the shell")
+
+	p := pathsOf(cfg)
+	require.NotEmpty(t, p.Bash.DeniedDirs)
+	for i, r := range recorder.runs {
+		assert.Equal(t, p.Bash.DeniedDirs, r.Policy.Always.Kubetail, "run %d", i)
+		require.Len(t, r.Policy.Always.Write, 1, "run %d", i)
+		assert.Equal(t, p.Runs.TmpDir, filepath.Dir(r.Policy.Always.Write[0]), "run %d", i)
+	}
 }
 
 // New probes the sandbox once, for the login shell and the bash tool alike,
-// and runs the login shell once wherever the platform reads its answer.
+// and runs the login shell once.
 func TestTheSandboxIsProbedOnce(t *testing.T) {
-	// countProbes swaps the package's probeSandbox, so this test stays serial.
-	probes, probed := countProbes(t)
-	resolve, launches := stubResolve(loginshell.Result{Path: []string{"/usr/bin"}}, nil)
+	t.Parallel()
+	probes := new(atomic.Int32)
+	probe := func(ctx context.Context) (*sandbox.Sandbox, sandbox.State, error) {
+		probes.Add(1)
+		return sandbox.Probe(ctx)
+	}
+	source := stubUserEnvSource(userenv.Result{Path: []string{"/usr/bin"}}, nil)
 
-	a, err := New(t.Context(), withDirs(t, Config{RunLoginShell: true, launchShell: launchThrough(resolve)}))
+	a, err := New(t.Context(), withDirs(t, Config{RunLoginShell: true, probeSandbox: probe, newUserEnvSource: always(source)}))
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, a.Close()) })
 
 	assert.Equal(t, int32(1), probes.Load())
-	var sb sandboxer
-	if *probed != nil {
-		sb = *probed
-	}
-	want := 1
-	if skipResolution(sb) {
-		want = 0
-	}
-	assert.Equal(t, want, *launches)
+	assert.Equal(t, 1, source.runs)
 }
 
 // refusingSandbox records each Run it is handed and refuses it; its Never
@@ -490,15 +505,6 @@ func (s *refusingSandbox) Command(_ context.Context, r sandbox.Run) (*exec.Cmd, 
 func (s *refusingSandbox) Never(string) []string { return s.never }
 
 func (s *refusingSandbox) System(string, string) sandbox.System { return s.system }
-
-// resolveWithoutLookup is loginshell.Resolve with /bin/sh for the account's
-// shell. The real lookup asks the machine's directory service, which a busy
-// macOS runner can keep waiting past the resolution's timeout. It reads no
-// output, so it is for a Start that refuses, such as refusingSandbox's.
-func resolveWithoutLookup(ctx context.Context, start loginshell.Start, _ []string) (loginshell.Result, *loginshell.Fault) {
-	_, f := loginshell.Launch(ctx, start, "/bin/sh", nil, nil, 0, nil)
-	return loginshell.Result{}, f
-}
 
 // Settings draws what every run reads in the groups the sandbox's System
 // built them in, never a list of its own, less what is inside Kubetail's
@@ -519,30 +525,11 @@ func TestSettingsReadTheSandboxsGroups(t *testing.T) {
 	reads := sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{{Name: "nvm", Folders: []string{inside}, Read: []string{inside}}}, Shell: []string{"/opt/zsh"}}
 	sb := &refusingSandbox{system: sandbox.System{Files: sandbox.FilePolicy{Read: []string{"/usr", inside, "/opt/zsh"}}, Reads: reads}}
 
-	svc := newSettingsService(store, sb, shell, sandbox.State{Available: true}, bash.Paths{DeniedDirs: []string{kubetail}}, "", "")
+	svc := newSettingsService(store, sb, shell, sandbox.State{Available: true}, bash.Paths{DeniedDirs: []string{kubetail}}, nil, "")
 
 	got, err := svc.SystemReads(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{{Name: "nvm", Folders: []string{inside}, Read: []string{}}}, Shell: []string{"/opt/zsh"}}, got)
-}
-
-// Settings runs Refresh PATH with Kubetail's directories shut.
-func TestSettingsShutKubetailsDirectoriesToTheRefresh(t *testing.T) {
-	t.Parallel()
-
-	store, err := settings.Open(appdbtest.Open(t))
-	require.NoError(t, err)
-	sb := &refusingSandbox{}
-	kubetailDirs := []string{t.TempDir(), t.TempDir(), t.TempDir()}
-	withoutLookup := func(sb sandboxer, kubetailDirs []string, tmpDir string) func(context.Context) ([]string, error) {
-		return shellPathResolverWith(sb, kubetailDirs, tmpDir, resolveWithoutLookup)
-	}
-	svc := newSettingsServiceWith(store, sb, nil, sandbox.State{Available: true}, bash.Paths{DeniedDirs: kubetailDirs}, filepath.Join(kubetailDirs[1], "tmp"), "", withoutLookup)
-
-	require.ErrorContains(t, svc.RefreshPath(t.Context()), "sandbox refused")
-
-	require.Len(t, sb.runs, 1)
-	assert.Equal(t, kubetailDirs, sb.runs[0].Policy.Always.Kubetail)
 }
 
 // A context that ends during startup stops New before the login shell runs,
@@ -550,15 +537,15 @@ func TestSettingsShutKubetailsDirectoriesToTheRefresh(t *testing.T) {
 func TestNewStopsWhenItsContextEnds(t *testing.T) {
 	t.Parallel()
 
-	resolve, launches := stubResolve(loginshell.Result{Path: []string{"/usr/bin"}}, nil)
+	source := stubUserEnvSource(userenv.Result{Path: []string{"/usr/bin"}}, nil)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	a, err := New(ctx, withDirs(t, Config{RunLoginShell: true, launchShell: launchThrough(resolve)}))
+	a, err := New(ctx, withDirs(t, Config{RunLoginShell: true, newUserEnvSource: always(source)}))
 
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Nil(t, a)
-	assert.Zero(t, *launches)
+	assert.Zero(t, source.runs)
 }
 
 // New asks the login shell for every provider key and lists the providers it
@@ -567,24 +554,20 @@ func TestNewTakesTheProviderKeysTheShellSets(t *testing.T) {
 	// The keys reach the process-wide redactor, so this test stays serial.
 	requireSandbox(t)
 	t.Cleanup(safe.ResetSecrets)
-	var asked []string
-	resolve := func(_ context.Context, _ loginshell.Start, keyVars []string) (loginshell.Result, *loginshell.Fault) {
-		asked = keyVars
-		return loginshell.Result{Keys: map[string]string{
-			"ANTHROPIC_API_KEY": "sk-ant-shell-0123456789",
-			"OPENAI_API_KEY":    "sk-openai-shell-0123456789",
-		}}, nil
-	}
+	source := stubUserEnvSource(userenv.Result{Keys: map[string]string{
+		"ANTHROPIC_API_KEY": "sk-ant-shell-0123456789",
+		"OPENAI_API_KEY":    "sk-openai-shell-0123456789",
+	}}, nil)
 
 	a, err := New(t.Context(), withDirs(t, Config{
-		RunLoginShell: true,
-		launchShell:   launchThrough(resolve),
-		LLMKeys:       map[string]string{"openai": "sk-openai-launch-0123456789"},
+		RunLoginShell:    true,
+		newUserEnvSource: always(source),
+		LLMKeys:          map[string]string{"openai": "sk-openai-launch-0123456789"},
 	}))
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, a.Close()) })
 
-	assert.Equal(t, slices.Sorted(maps.Values(catalog.KeyVars())), asked)
+	assert.Equal(t, slices.Sorted(maps.Values(catalog.KeyVars())), source.asked)
 	keys := map[string]string{}
 	for _, p := range a.rt.Catalog.Providers() {
 		if st, _ := a.rt.ProviderCredentials.State(p.ID); st.HasEnvironmentKey {

@@ -9,7 +9,7 @@ from the same roots; `layout/testdata/layouts.json` pins both. The host passes o
 `t.TempDir()` (`scratchRoots`). → [ADR](../docs/adr/2026-11-23-the-sidecar-places-kubetails-folders-itself.md).
 
 **`<data>/app.db` belongs to `internal/appdb`, and the app owns it.** `build`
-(`internal/app/runtime.go`) opens it before any service, under the data directory's lock, and hands
+(`internal/app/build.go`) opens it before any service, under the data directory's lock, and hands
 the `*appdb.DB` to each service that uses it; a service closes only the statements it prepared.
 `appdb.Open` gives a one-connection migrated writer and a `query_only` reader. A service's
 statements are a `sqlstmt.Set` on `db.Write, db.Read`. Tests open the DB through `appdb/appdbtest`,
@@ -25,7 +25,7 @@ Each owner gets its own `Paths` (`cluster.Paths`, `bash.Paths`), naming no other
 (`rundir.Paths`) are the app's, which sweeps them at start and hands them on. **Each subtree
 has one owner**, which makes it 0700, sweeps and removes it.
 
-**`app.ResolveFolders` follows links once, before the log opens**, checks the layout, then makes
+**`layout.ResolveFolders` follows links once, before the log opens**, checks the layout, then makes
 the data and cache 0700. `Config.Folders` is resolved and fenced (`DeniedDirs`); `makeSubfolders`
 refuses a linked subfolder; nothing writes a link's parent. →
 [ADR](../docs/adr/2026-11-24-follow-a-link-to-a-kubetail-folder-once-at-start-and-refuse-one-below-it.md),
@@ -52,11 +52,11 @@ the small services and the conventions every package follows. The larger package
 
 `main.go` is lifecycle only; `internal/app` is the composition root; GraphQL is `graph/`.
 
-**`build` fills one `Runtime`** (`internal/app/runtime.go`), a field per service. A service never
-sees the runtime: it takes constructor arguments. Field order is build order is start order
-(`rt.add`); stop and close reverse it. An edge back to a later service is a setter at the end of
-`build` (`SetAlwaysFolders`, `SetCacheFiles`). **kubeconfig before cluster is load-bearing**
-(`app_test.go`). → [ADR: the runtime is built in order](../docs/adr/2026-10-06-the-runtime-is-built-in-order.md).
+**`build` fills one `Runtime`** in stages (`internal/app/build*.go`), a field per service. A
+service never sees the runtime: it takes constructor arguments. Field order is build order is start
+order (`rt.add`); stop and close reverse it. An edge back to a later service is a setter
+(`SetAlwaysFolders`, `SetCacheFiles`). **kubeconfig before cluster is load-bearing**
+(`build_test.go`). → [ADR: the runtime is built in order](../docs/adr/2026-10-06-the-runtime-is-built-in-order.md).
 
 **`main` runs `sandbox.Main` first** (the `sandbox-*` subcommands), then `scrubExecEnvironment`
 (`scrubexec_unix.go`): started with a provider key variable set, the sidecar execs itself once with
@@ -173,8 +173,8 @@ against the target; a stored row it refuses is listed with its `Refusal` and giv
 `For(cluster, sandboxed)` is what a command gets: every cluster's, the cluster's value in place of
 one of the same name. When a command reads it is `internal/tools/CLAUDE.md`. GraphQL lists carry no
 value: `Value` and `ShellValue` read one, for the webview to show. **`Import` adds
-what the login shell exports** (`WithShell`, absent with no sandbox) to every cluster's sandboxed
-list: only names `importable` offers, what `Check` passes, a credential's too (the webview masks
+what the login shell exports** (`WithAccountShellReader`, absent with no sandbox) to every
+cluster's sandboxed list: only names `importable` offers, what `Check` passes, a credential's too (the webview masks
 every value), never one held. The mutation takes names alone and reads each value again. →
 [ADR: rows](../docs/adr/2026-11-20-a-setting-with-scopes-is-rows.md),
 [ADR: either side of the sandbox](../docs/adr/2026-11-20-the-users-variables-reach-commands-on-either-side-of-the-sandbox.md),

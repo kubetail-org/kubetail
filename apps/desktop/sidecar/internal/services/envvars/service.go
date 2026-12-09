@@ -63,18 +63,18 @@ var (
 
 // Service owns the env_vars table.
 type Service struct {
-	store     *sqlstmt.Set[stmtID]
-	now       func() time.Time
-	readShell func(context.Context) (map[string]string, error)
+	store            *sqlstmt.Set[stmtID]
+	now              func() time.Time
+	readAccountShell func(context.Context) (map[string]string, error)
 }
 
 // Option configures a Service.
 type Option func(*Service)
 
-// WithShell is the read of the login shell's environment an import offers
-// from. Without it every import is refused.
-func WithShell(read func(context.Context) (map[string]string, error)) Option {
-	return func(s *Service) { s.readShell = read }
+// WithAccountShellReader is the read of the account shell's environment an
+// import offers from. Without it every import is refused.
+func WithAccountShellReader(read func(context.Context) (map[string]string, error)) Option {
+	return func(s *Service) { s.readAccountShell = read }
 }
 
 // New prepares the statements over the app's DB. now stamps each write.
@@ -241,10 +241,10 @@ func unique(names []string) []string {
 
 // shellEnv is the login shell's environment, or why it was not read.
 func (s *Service) shellEnv(ctx context.Context) (map[string]string, error) {
-	if s.readShell == nil {
+	if s.readAccountShell == nil {
 		return nil, ErrNoShell
 	}
-	env, err := s.readShell(ctx)
+	env, err := s.readAccountShell(ctx)
 	if errors.Is(err, ErrUnsupportedShell) {
 		return nil, err
 	}

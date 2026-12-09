@@ -69,8 +69,8 @@ Adding the mechanism is in [`TODO.md`](TODO.md), *Sidecar (Go)*.
 
 | Root | Resolved by | Holds |
 | --- | --- | --- |
-| `<data>` | the sidecar's `layout.Of`, made by `app.ResolveFolders` | what a user would lose |
-| `<cache>` | the sidecar's `layout.Of`, made by `app.ResolveFolders` | the cluster and log caches |
+| `<data>` | the sidecar's `layout.Of`, made by `layout.ResolveFolders` | what a user would lose |
+| `<cache>` | the sidecar's `layout.Of`, made by `layout.ResolveFolders` | the cluster and log caches |
 | `<config>` | `paths.rs` `Folders::make` | `host.json` |
 | `<state>` | `paths.rs` `Folders::make` | the window state, the OS notifications' cursor, and on Linux and Windows the logs, in `logs/` |
 | OS keyring | service `<service>`: `Kubetail` (`Kubetail-<profile>` in debug, `Kubetail-dev` or `Kubetail-dev-<id>`; `KEYCHAIN_SERVICE` in `src-tauri/src/services/sidecar/service.rs`, and a sidecar run with `--dev` and no `--keychain-service`) | the Kubetail account's, the ChatGPT plan's and the Google account's refresh tokens, the OpenRouter connector's key, the AWS connector's session, the saved provider API keys |

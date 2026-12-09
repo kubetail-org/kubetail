@@ -101,7 +101,7 @@ func TestForwarderArgsRoundTrip(t *testing.T) {
 
 	relay := Relay{Port: 6443, Socket: "/run/p.sock"}
 	args := ForwarderArgs(relay)
-	require.Equal(t, InitCommand, args[0])
+	require.Equal(t, initSubcommand, args[0])
 	got, err := parseInitArgs(append(args[1:], "/bin/sh", "-c", "--port 1"))
 	require.NoError(t, err)
 	assert.Equal(t, initArgs{socket: relay.Socket, port: 6443, lifeline: -1, listener: -1, argv: []string{"/bin/sh", "-c", "--port 1"}}, got)

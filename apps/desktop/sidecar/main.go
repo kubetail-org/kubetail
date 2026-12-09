@@ -26,7 +26,7 @@
 // AF_UNIX is supported on macOS, Linux, and Windows 10 build 17063+,
 // so a single UDS path works for all our targets.
 //
-// Started as `kubetail-sidecar sandbox-init …` or `sandbox-shell …`, the binary
+// Started as `kubetail-sidecar sandbox-init …` or `sandbox-confine …`, the binary
 // is a sandboxed run's forwarder or shell launcher instead (internal/run/sandbox),
 // and none of the above runs.
 package main

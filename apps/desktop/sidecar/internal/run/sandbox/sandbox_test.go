@@ -20,18 +20,18 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// sandbox-init, sandbox-shell or sandbox-pasta as the first argument runs that part of a run,
+// sandbox-init, sandbox-confine or sandbox-pasta as the first argument runs that part of a run,
 // whose own arguments come after it; anything else is the caller's.
 func TestMainRunsTheSubcommandItNames(t *testing.T) {
 	t.Parallel()
 
-	for _, command := range []string{InitCommand, ShellCommand, PastaCommand} {
+	for _, command := range []string{initSubcommand, confineSubcommand, pastaSubcommand} {
 		code, ok := Main([]string{"kubetail-sidecar", command})
 		assert.True(t, ok, command)
 		assert.Equal(t, initFailed, code, command)
 	}
 	for _, argv := range [][]string{
-		{"kubetail-sidecar"}, {"kubetail-sidecar", "--socket", "s"}, {"kubetail-sidecar", "--kubeconfig", InitCommand},
+		{"kubetail-sidecar"}, {"kubetail-sidecar", "--socket", "s"}, {"kubetail-sidecar", "--kubeconfig", initSubcommand},
 	} {
 		_, ok := Main(argv)
 		assert.False(t, ok, argv)

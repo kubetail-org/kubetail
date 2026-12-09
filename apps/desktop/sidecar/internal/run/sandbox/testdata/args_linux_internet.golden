@@ -90,7 +90,7 @@ $FIXTURE/run/kubetail/runs/1-a/proxy.sock
 6443
 --
 $FIXTURE/app/kubetail-sidecar
-sandbox-shell
+sandbox-confine
 --cpu
 4840
 --cpu-grace

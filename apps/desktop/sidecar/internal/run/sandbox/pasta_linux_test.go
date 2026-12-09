@@ -66,8 +66,8 @@ func TestUntilStartedKeepsAtMostTheLimit(t *testing.T) {
 func TestTheLauncherNeedsACommand(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, initFailed, PastaMain([]string{"/usr/bin/pasta"}))
-	assert.Equal(t, initFailed, PastaMain([]string{"--"}))
+	assert.Equal(t, initFailed, pastaMain([]string{"/usr/bin/pasta"}))
+	assert.Equal(t, initFailed, pastaMain([]string{"--"}))
 }
 
 // What pasta writes before the run starts stays out of the run's output, while
@@ -106,7 +106,7 @@ func TestPastaMainInProcessReportsARunThatNeverStarted(t *testing.T) {
 	// stderrTo swaps the process's stderr, so this test stays serial.
 	stderr := stderrTo(t)
 
-	code := PastaMain([]string{"--", "/bin/sh", "-c", "echo 'External interface not usable' >&2; exit 3"})
+	code := pastaMain([]string{"--", "/bin/sh", "-c", "echo 'External interface not usable' >&2; exit 3"})
 
 	assert.Equal(t, 3, code)
 	got, err := os.ReadFile(stderr.Name())
@@ -120,7 +120,7 @@ func TestPastaMainInProcessDropsTheOutputOfARunThatStarted(t *testing.T) {
 	// stderrTo swaps the process's stderr, so this test stays serial.
 	stderr := stderrTo(t)
 
-	code := PastaMain([]string{"--", "/bin/sh", "-c", `printf 'notice\n\0sandbox-init: started\0' >&2`})
+	code := pastaMain([]string{"--", "/bin/sh", "-c", `printf 'notice\n\0sandbox-init: started\0' >&2`})
 
 	assert.Equal(t, 0, code)
 	got, err := os.ReadFile(stderr.Name())
@@ -133,10 +133,10 @@ func TestPastaMainInProcessRefusesAMissingCommand(t *testing.T) {
 	// stderrTo swaps the process's stderr, so this test stays serial.
 	stderr := stderrTo(t)
 
-	assert.Equal(t, initFailed, PastaMain([]string{"--", "/nonexistent/pasta"}))
+	assert.Equal(t, initFailed, pastaMain([]string{"--", "/nonexistent/pasta"}))
 	got, err := os.ReadFile(stderr.Name())
 	require.NoError(t, err)
-	assert.True(t, strings.HasPrefix(string(got), PastaCommand+": cannot start /nonexistent/pasta: "), string(got))
+	assert.True(t, strings.HasPrefix(string(got), pastaSubcommand+": cannot start /nonexistent/pasta: "), string(got))
 }
 
 // sandbox-pasta told of a lifeline it was not given fails before pasta
@@ -144,11 +144,11 @@ func TestPastaMainInProcessRefusesAMissingCommand(t *testing.T) {
 func TestTheLauncherNeedsTheLifelineItIsTold(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, initFailed, PastaMain([]string{lifelineFlag, strconv.Itoa(notOpen), "--", "/bin/true"}))
-	assert.Equal(t, initFailed, PastaMain([]string{lifelineFlag, "2", "--", "/bin/true"}))
-	assert.Equal(t, initFailed, PastaMain([]string{lifelineFlag, "x", "--", "/bin/true"}))
-	assert.Equal(t, initFailed, PastaMain([]string{lifelineFlag + "=2", "--", "/bin/true"}))
-	assert.Equal(t, initFailed, PastaMain([]string{"stray", "--", "/bin/true"}))
+	assert.Equal(t, initFailed, pastaMain([]string{lifelineFlag, strconv.Itoa(notOpen), "--", "/bin/true"}))
+	assert.Equal(t, initFailed, pastaMain([]string{lifelineFlag, "2", "--", "/bin/true"}))
+	assert.Equal(t, initFailed, pastaMain([]string{lifelineFlag, "x", "--", "/bin/true"}))
+	assert.Equal(t, initFailed, pastaMain([]string{lifelineFlag + "=2", "--", "/bin/true"}))
+	assert.Equal(t, initFailed, pastaMain([]string{"stray", "--", "/bin/true"}))
 }
 
 // With no descriptor free for the pipe pasta's output goes through, the
@@ -158,7 +158,7 @@ func TestTheLauncherNeedsADescriptorForItsPipe(t *testing.T) {
 	stderrTo(t) // keeps the failure line out of the test's output
 	openFilesLimit(t, 3)
 
-	assert.Equal(t, initFailed, PastaMain([]string{"--", "/bin/true"}))
+	assert.Equal(t, initFailed, pastaMain([]string{"--", "/bin/true"}))
 }
 
 // At the lifeline's EOF the launcher kills its group: the pasta it started,
@@ -168,7 +168,7 @@ func TestTheLauncherEndsPastasGroupAtTheLifelinesEOF(t *testing.T) {
 
 	r, w := pipe(t)
 	pasta := fakeBwrap(t, filepath.Join(t.TempDir(), "pasta"), "sleep 1000 & echo up; wait")
-	cmd := exec.Command(os.Args[0], PastaCommand, lifelineFlag+"="+strconv.Itoa(lifelineFD), "--", pasta)
+	cmd := exec.Command(os.Args[0], pastaSubcommand, lifelineFlag+"="+strconv.Itoa(lifelineFD), "--", pasta)
 	cmd.ExtraFiles = []*os.File{r}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 

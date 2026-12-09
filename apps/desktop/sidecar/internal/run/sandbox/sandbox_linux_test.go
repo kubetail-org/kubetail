@@ -106,8 +106,8 @@ func TestTheCommandStartsBwrapOverTheChain(t *testing.T) {
 	assert.True(t, seq(args, "--remount-ro", "/"), args)
 	assert.Equal(t, []string{
 		"--chdir", d[1], "--",
-		self, InitCommand, "--socket", socket, "--port", "6443", "--",
-		self, ShellCommand, "--", "/bin/bash", "-c", "ls",
+		self, initSubcommand, "--socket", socket, "--port", "6443", "--",
+		self, confineSubcommand, "--", "/bin/bash", "-c", "ls",
 	}, args[len(args)-16:])
 }
 
@@ -119,7 +119,7 @@ func TestARunWithNoSocketStartsTheForwarderWithNoFlags(t *testing.T) {
 
 	args := command(t, s, context.Background(), Run{Shell: "/bin/sh", Args: []string{"-c", "true"}, Dir: "/w"}).Args
 
-	assert.Equal(t, []string{"--", "/k", InitCommand, "--", "/k", ShellCommand, "--", "/bin/sh", "-c", "true"}, args[len(args)-10:])
+	assert.Equal(t, []string{"--", "/k", initSubcommand, "--", "/k", confineSubcommand, "--", "/bin/sh", "-c", "true"}, args[len(args)-10:])
 	assert.False(t, slices.Contains(args, "--socket"))
 }
 
@@ -921,7 +921,7 @@ func TestTheFirstProcessCannotBeRead(t *testing.T) {
 
 	_, out := run(t, s, r)
 
-	assert.Contains(t, out, InitCommand)
+	assert.Contains(t, out, initSubcommand)
 	assert.Contains(t, out, "environ-refused\nmem-refused\n")
 }
 

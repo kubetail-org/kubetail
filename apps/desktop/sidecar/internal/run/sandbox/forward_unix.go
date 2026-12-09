@@ -37,21 +37,21 @@ const (
 	maxAcceptWait = time.Second
 )
 
-// InitMain is sandbox-init, given the arguments after the subcommand. It
+// initMain is sandbox-init, given the arguments after the subcommand. It
 // answers the process's exit code.
-func InitMain(args []string) int {
+func initMain(args []string) int {
 	a, err := parseInitArgs(args)
 	if err != nil {
-		return fail(os.Stderr, InitCommand, "bad arguments", err)
+		return fail(os.Stderr, initSubcommand, "bad arguments", err)
 	}
 	if a.stderrOnStdin {
 		if err := takeStderr(); err != nil {
-			return fail(os.Stderr, InitCommand, "cannot take the run's stderr", err)
+			return fail(os.Stderr, initSubcommand, "cannot take the run's stderr", err)
 		}
 	}
 	if a.lifeline >= 0 {
 		if err := endGroupAtEOF(a.lifeline); err != nil {
-			return fail(os.Stderr, InitCommand, "cannot watch the lifeline", err)
+			return fail(os.Stderr, initSubcommand, "cannot watch the lifeline", err)
 		}
 	}
 	if a.socket != "" {
@@ -59,12 +59,12 @@ func InitMain(args []string) int {
 		var ln net.Listener
 		if a.listener >= 0 {
 			if ln, err = inheritListener(a.listener); err != nil {
-				return fail(os.Stderr, InitCommand, "cannot take the listener", err)
+				return fail(os.Stderr, initSubcommand, "cannot take the listener", err)
 			}
 		} else {
 			addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(a.port))
 			if ln, err = net.Listen("tcp", addr); err != nil {
-				return fail(os.Stderr, InitCommand, "cannot listen on "+addr, err)
+				return fail(os.Stderr, initSubcommand, "cannot listen on "+addr, err)
 			}
 		}
 		go accept(ln, a.socket, minAcceptWait)
@@ -78,22 +78,22 @@ func InitMain(args []string) int {
 	first := os.Getpid() == 1
 	if first { // coverage:ignore only the sandbox's PID 1 guards its memory, and it writes no coverage
 		if err := guardMemory(); err != nil {
-			return fail(os.Stderr, InitCommand, "cannot guard its memory", err)
+			return fail(os.Stderr, initSubcommand, "cannot guard its memory", err)
 		}
 	}
 	// Inherited by the whole run, so no process of it dumps its memory outside
-	// the sandbox. The run's other limits are sandbox-shell's, so they never
+	// the sandbox. The run's other limits are sandbox-confine's, so they never
 	// bind the forwarder, which lives as long as the run.
 	if err := unix.Setrlimit(unix.RLIMIT_CORE, &unix.Rlimit{}); err != nil { // coverage:ignore lowering the core size to zero never fails
-		return fail(os.Stderr, InitCommand, "cannot set the core size", err)
+		return fail(os.Stderr, initSubcommand, "cannot set the core size", err)
 	}
 	path, err := exec.LookPath(a.argv[0])
 	if err != nil {
-		return fail(os.Stderr, InitCommand, "cannot start "+a.argv[0], err)
+		return fail(os.Stderr, initSubcommand, "cannot start "+a.argv[0], err)
 	}
 	pid, err := syscall.ForkExec(path, a.argv, &syscall.ProcAttr{Env: os.Environ(), Files: []uintptr{0, 1, 2}})
 	if err != nil {
-		return fail(os.Stderr, InitCommand, "cannot start "+a.argv[0], err)
+		return fail(os.Stderr, initSubcommand, "cannot start "+a.argv[0], err)
 	}
 	return waitFor(pid, first)
 }
@@ -134,7 +134,7 @@ func takeStderr() error {
 // waitFor waits for the child and answers how it ended. As a PID namespace's
 // first process every orphan is its child too, so it reaps whatever ends
 // until the child does; anywhere else it waits on the child alone, since a
-// test calls InitMain in a process whose other children are not its own.
+// test calls initMain in a process whose other children are not its own.
 func waitFor(pid int, first bool) int {
 	who := pid
 	if first { // coverage:ignore only the sandbox's PID 1 reaps every child, and it writes no coverage
@@ -147,7 +147,7 @@ func waitFor(pid int, first bool) int {
 		case errors.Is(err, syscall.EINTR): // coverage:ignore Go installs its signal handlers with SA_RESTART, so the kernel restarts Wait4
 			continue
 		case err != nil:
-			return fail(os.Stderr, InitCommand, "cannot wait for the child", err)
+			return fail(os.Stderr, initSubcommand, "cannot wait for the child", err)
 		case got == pid:
 			return codeOf(ws)
 		}

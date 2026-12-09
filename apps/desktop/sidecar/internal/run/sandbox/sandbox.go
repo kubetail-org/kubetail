@@ -15,7 +15,7 @@
 // Package sandbox runs a command in this machine's sandbox, under a Policy
 // (policy.go) each platform compiles. It knows no tool and no cluster. Each
 // platform's file supplies Probe, Command, System, Never, Confines and Port,
-// and InitMain, a run's forwarder (forward.go); Linux's PastaMain starts pasta
+// and initMain, a run's forwarder (forward.go); Linux's pastaMain starts pasta
 // for a run with the internet.
 package sandbox
 
@@ -29,30 +29,31 @@ import (
 )
 
 // Main runs this executable as the part of a run its first argument names,
-// sandbox-pasta, sandbox-init or sandbox-shell, and answers the exit code. ok is false for
-// any other command line, which is the caller's own. Every binary a run can
-// start calls it first: the sidecar, and each test binary whose tests do.
+// sandbox-pasta, sandbox-init or sandbox-confine, and answers the exit code.
+// ok is false for any other command line, which is the caller's own. Every
+// binary a run can start calls it first: the sidecar, and each test binary
+// whose tests do.
 func Main(argv []string) (code int, ok bool) {
 	if len(argv) < 2 {
 		return 0, false
 	}
 	switch argv[1] {
-	case InitCommand:
+	case initSubcommand:
 		// Each thread the forwarder starts counts against the run's process
 		// limit on Linux (forwarderTasks), and relaying needs no parallelism.
 		runtime.GOMAXPROCS(1)
-		return InitMain(argv[2:]), true
-	case ShellCommand:
-		return ShellMain(argv[2:]), true
-	case PastaCommand:
-		return PastaMain(argv[2:]), true
+		return initMain(argv[2:]), true
+	case confineSubcommand:
+		return confineMain(argv[2:]), true
+	case pastaSubcommand:
+		return pastaMain(argv[2:]), true
 	}
 	return 0, false
 }
 
-// PastaCommand is the subcommand that starts pasta for a run with the
-// internet, on Linux (PastaMain).
-const PastaCommand = "sandbox-pasta"
+// pastaSubcommand is the subcommand that starts pasta for a run with the
+// internet, on Linux (pastaMain).
+const pastaSubcommand = "sandbox-pasta"
 
 // firstLine is s up to its first newline.
 func firstLine(s string) string {

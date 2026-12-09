@@ -53,7 +53,7 @@ func TestMain(m *testing.M) {
 	case "scrub":
 		testutil.ExitHelper(scrubChild())
 	}
-	// run's sandbox probe starts this binary as sandbox-init and sandbox-shell.
+	// run's sandbox probe starts this binary as sandbox-init and sandbox-confine.
 	if code, ok := sandbox.Main(os.Args); ok {
 		testutil.ExitHelper(code)
 	}

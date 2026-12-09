@@ -394,42 +394,42 @@
 
 ### FILE-51
 
-- **Where:** `sidecar/internal/tools/webfetch`, `sidecar/internal/app/app.go`, `src/components/chat/chat-transcript/transcript.tsx`
+- **Where:** `sidecar/internal/tools/webfetch`, `sidecar/internal/app/build_agent.go`, `src/components/chat/chat-transcript/transcript.tsx`
 - **Records:** [the web fetch tool](../security/2026-09-24-web-fetch-tool.md)
 - `TestWebFetchRefusesByName`, `TestTargetRefusesByName` — refused by name: other schemes, userinfo, dotless and numeric hosts, non-public literals, and a URL past 8,192 bytes.
 
 ### FILE-52
 
-- **Where:** `sidecar/internal/tools/webfetch`, `sidecar/internal/app/app.go`, `src/components/chat/chat-transcript/transcript.tsx`
+- **Where:** `sidecar/internal/tools/webfetch`, `sidecar/internal/app/build_agent.go`, `src/components/chat/chat-transcript/transcript.tsx`
 - **Records:** [the web fetch tool](../security/2026-09-24-web-fetch-tool.md)
 - `draws a fetch request with the URL and the host as text` — the request draws the URL and the host.
 
 ### FILE-53
 
-- **Where:** `sidecar/internal/tools/webfetch`, `sidecar/internal/app/app.go`, `src/components/chat/chat-transcript/transcript.tsx`
+- **Where:** `sidecar/internal/tools/webfetch`, `sidecar/internal/app/build_agent.go`, `src/components/chat/chat-transcript/transcript.tsx`
 - **Records:** [the web fetch tool](../security/2026-09-24-web-fetch-tool.md)
 - `TestPublic`, `TestWebFetchRefusesNonPublicNames`, `TestWebFetchRefusesARebindingName` — the dial refuses a non-public address after DNS, on every connection.
 
 ### FILE-54
 
-- **Where:** `sidecar/internal/tools/webfetch`, `sidecar/internal/app/app.go`, `src/components/chat/chat-transcript/transcript.tsx`
+- **Where:** `sidecar/internal/tools/webfetch`, `sidecar/internal/app/build_agent.go`, `src/components/chat/chat-transcript/transcript.tsx`
 - **Records:** [the web fetch tool](../security/2026-09-24-web-fetch-tool.md)
 - `TestWebFetchLetsTheProxyThrough`, `TestWebFetchChecksTheHTTPProxysAddress`, `TestProxyAddrIsTheDialsSpelling` — only the configured `HTTPS_PROXY` is let through.
 
 ### FILE-55
 
-- **Where:** `sidecar/internal/tools/webfetch`, `sidecar/internal/app/app.go`, `src/components/chat/chat-transcript/transcript.tsx`
+- **Where:** `sidecar/internal/tools/webfetch`, `sidecar/internal/app/build_agent.go`, `src/components/chat/chat-transcript/transcript.tsx`
 - **Records:** [the web fetch tool](../security/2026-09-24-web-fetch-tool.md)
 - `TestWebFetchFollowsWwwAndReturnsOtherRedirects`, `TestSameSite` — a redirect is followed only on the approved host and port, https, five at most, each hop checked by name first.
 
 ### FILE-56
 
-- **Where:** `sidecar/internal/tools/webfetch`, `sidecar/internal/app/app.go`, `src/components/chat/chat-transcript/transcript.tsx`
+- **Where:** `sidecar/internal/tools/webfetch`, `sidecar/internal/app/build_agent.go`, `src/components/chat/chat-transcript/transcript.tsx`
 - **Records:** [the web fetch tool](../security/2026-09-24-web-fetch-tool.md)
 - `TestWebFetchSendsNoCredentials` — no credential is sent.
 
 ### FILE-57
 
-- **Where:** `sidecar/internal/tools/webfetch`, `sidecar/internal/app/app.go`, `src/components/chat/chat-transcript/transcript.tsx`
+- **Where:** `sidecar/internal/tools/webfetch`, `sidecar/internal/app/build_agent.go`, `src/components/chat/chat-transcript/transcript.tsx`
 - **Records:** [the web fetch tool](../security/2026-09-24-web-fetch-tool.md)
 - `TestWebFetchAnswersAStatusWithoutTheBody`, `TestOtherTypesAreRefused`, `TestATitleIsOneShortLine` — a status is read by its code, never its reason phrase; a URL, media type and title are capped.

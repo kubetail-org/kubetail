@@ -303,9 +303,9 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   break every sandboxed call, or log a Seatbelt denial on macOS, and nothing in the sidecar says so.
   It also costs time and memory. Measured on Linux with a release build, a start takes 6.9 ms and
   holds 7.4 MB of anonymous memory. A Go binary with only the forwarder's code takes 1.0 ms and
-  1.7 MB. Every call starts the binary twice, as `sandbox-init` and `sandbox-shell`.
+  1.7 MB. Every call starts the binary twice, as `sandbox-init` and `sandbox-confine`.
   **Shape:** a Go program under `sidecar/cmd/` that shares no code with the sidecar. A test of its
-  imports refuses any package of the sidecar's module. `sandbox-shell` goes in it too, since it
+  imports refuses any package of the sidecar's module. `sandbox-confine` goes in it too, since it
   also runs inside the sandbox.
   **The interface is a contract, not code:**
   - `[--socket <path> --port <n>] -- <argv…>`, the two flags together or neither;
@@ -323,18 +323,18 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   **Go, not Rust:**
   - Rust would save about another 0.5 ms and 1 MB.
   - It would tie the sidecar's tests to a Cargo build, which some dev machines lack.
-  - Go covers what `sandbox-shell` needs: `syscall.AllThreadsSyscall` installs a seccomp filter
+  - Go covers what `sandbox-confine` needs: `syscall.AllThreadsSyscall` installs a seccomp filter
     with `CGO_ENABLED=0`.
 
   Revisit Rust if a measurement shows the Go binary's start or memory mattering, or if
-  `sandbox-shell` turns out awkward in Go. The black-box tests make that swap safe.
+  `sandbox-confine` turns out awkward in Go. The black-box tests make that swap safe.
   **What it costs:**
   - a second executable for `scripts/build-sidecar.go` to build per target;
   - the host shipping it beside the sidecar;
   - macOS signing and notarizing it;
   - `Probe` finding it next to `os.Executable()`, and reporting no sandbox without it.
 
-  **Trigger:** met, since `sandbox-shell` doubles the starts on both platforms and the `init`s
+  **Trigger:** met, since `sandbox-confine` doubles the starts on both platforms and the `init`s
   run confined under bubblewrap.
 
 - **Reorganize the model, tool and run-loop code into `llm` → `tools` → `agent` → `agent/chat`.** `llm` speaks to models, `tools` is what the sidecar can do, `agent` runs a loop over the two, and `agent/chat` owns chats, rows, approvals and the live view, with Go enforcing the one import direction; the spec sequence is written when the work starts.
@@ -571,7 +571,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
 
 - **Monitor another integration** (an AWS account, a GCP project, an Azure subscription, a
   Cloudflare account, a host). It is a package behind `monitor.Integration`, its registration in
-  `runtime.go`, a value of `MonitorIntegration` and its signals. It decides then: targets the user
+  `build_agent.go`, a value of `MonitorIntegration` and its signals. It decides then: targets the user
   adds, with a config and a test; which connector it reads with, and what a target shows when it
   is signed out; signals the vendor already judged, with their own start and end times and
   severity; a read-only triage session behind its `Triager`; and a target per part for a target of
@@ -603,14 +603,6 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   sandbox may do; and how the rows are scoped, since the `PATH` setting and the executables
   describe one machine. The sync design needs an ADR.
   **Trigger:** the first setting that has to sync.
-
-- **Explore refactoring the login shell code.** Its three runs are spread over two packages and
-  six platform files: `app` runs the launch resolution (`launchshell_*.go`) and builds Refresh
-  PATH's resolver (`shellpath_*.go`), and `bash` takes the snapshot (`snapshot_unix.go`), all
-  through `loginshell`. The launch and the refresh each build the same `loginshell.In` by hand,
-  and `setShellEnv` sits in `app`. Look for a shape where `loginshell` owns the runs and their
-  policies and its callers ask for an answer: one place that knows the resolution shuts the
-  denied-always list and the snapshot does not, and fewer platform files.
 
 - **Explore moving the sandbox into a library of its own.** `internal/run/sandbox` imports nothing
   else of Kubetail's: it confines a command under bubblewrap or Seatbelt from a `Policy`, with the
@@ -1101,7 +1093,7 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
   unused contexts and approval revocation. The highest open finding, and the one whose shape is
   still a product question. Until then use only trusted kubeconfigs. On macOS the surface is the
   wider one: the process environment is an allowlisted import of the user's login shell
-  (`sidecar/internal/run/loginshell`), so the gate must approve a plugin's environment as well as the
+  (`sidecar/internal/app/userenv`), so the gate must approve a plugin's environment as well as the
   path it resolves to through that PATH, not the ones a GUI launch inherits. The chat's bash
   tool is a second runner of the plugin: an approved command that reaches a cluster runs it
   through the same imported PATH ([record](security/2026-09-18-bash-tool.md)).

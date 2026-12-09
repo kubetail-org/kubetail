@@ -45,7 +45,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools/bash"
 )
 
-// TestMain answers sandbox-init and sandbox-shell: a sandboxed run starts this
+// TestMain answers sandbox-init and sandbox-confine: a sandboxed run starts this
 // test binary as both.
 func TestMain(m *testing.M) {
 	if code, ok := sandbox.Main(os.Args); ok {

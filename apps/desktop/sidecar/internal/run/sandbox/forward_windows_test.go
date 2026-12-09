@@ -24,5 +24,5 @@ import (
 func TestInitOnWindowsIsRefused(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, 125, InitMain([]string{"--socket", "s", "--port", "1", "--", "cmd"}))
+	assert.Equal(t, 125, initMain([]string{"--socket", "s", "--port", "1", "--", "cmd"}))
 }

@@ -4893,7 +4893,7 @@ func TestEnvVarMutationsAnswerTheirScopesList(t *testing.T) {
 
 // shellExporting is a login shell's read that answers env.
 func shellExporting(env map[string]string) envvars.Option {
-	return envvars.WithShell(func(context.Context) (map[string]string, error) { return env, nil })
+	return envvars.WithAccountShellReader(func(context.Context) (map[string]string, error) { return env, nil })
 }
 
 // A change of value alone moves the variable's updatedAt, which is how a list

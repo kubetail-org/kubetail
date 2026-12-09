@@ -26,13 +26,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/loginshell"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellexec"
 )
 
 // DefaultPath is what a sandboxed run searches before the login shell was
 // ever read: the PATH a login shell starts from here.
-const DefaultPath = loginshell.DefaultPath
+const DefaultPath = shellexec.DefaultPath
 
 // pipeGrace bounds the wait for the output pipe to close once the group has
 // been killed: a descendant that left the group can still hold it, and the
@@ -81,13 +81,29 @@ func hideWindow(*exec.Cmd) {}
 // bash and the wrapper is written for those two alone; anything else is bash on
 // PATH.
 func findShell() (path, kind string, ok bool) {
-	if shell, ok := loginshell.Find(); ok {
+	if shell, ok := userShell(); ok {
 		if base := filepath.Base(shell); base == "zsh" || base == "bash" {
 			return shell, base, true
 		}
 	}
 	path, err := exec.LookPath("bash")
 	return path, "bash", err == nil
+}
+
+// userShell is $SHELL when it names an executable file by absolute path. A
+// relative one is never looked up: resolving it would search a PATH the shell
+// is the source of.
+func userShell() (string, bool) {
+	shell := os.Getenv("SHELL")
+	if filepath.IsAbs(shell) && executable(shell) {
+		return shell, true
+	}
+	return "", false
+}
+
+func executable(file string) bool {
+	info, err := os.Stat(file)
+	return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
 }
 
 // run runs one command under parent. The call's own deadline stops it with

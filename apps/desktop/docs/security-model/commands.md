@@ -143,10 +143,10 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-6
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/app/app.go`, `sidecar/internal/agent/catalog`
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/app/build_agent.go`, `sidecar/internal/agent/catalog`
 - **Records:** [bash offered to every turn](../security/2026-09-22-bash-offered-to-every-turn.md)
 - `TestEachListIsOneToolOfEachKind`, `TestBashIsOfferedWhenItIsFound` — every provider's list names bash, and it is offered where a shell is found.
-- Note: `app.go`'s `chatTools` puts bash in the box wherever `bash.New` finds a shell, and every provider's list in `catalog` names it.
+- Note: `build_agent.go`'s `chatTools` puts bash in the box wherever `bash.New` finds a shell, and every provider's list in `catalog` names it.
 
 ### CMD-7
 
@@ -510,74 +510,74 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-61
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/loginshell`, `sidecar/internal/app/app.go`
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`, `sidecar/internal/app/build_run.go`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md)
 - `TestTheShellIsTheLoginShellWhenItIsZshOrBash` — the shell is `$SHELL` when it is zsh or bash, else bash on `PATH`.
 
 ### CMD-62
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/loginshell`
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md)
 - `TestQuoteRoundTrips` — the command is quoted whole into a fixed wrapper.
 
 ### CMD-63
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/loginshell`
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md)
 - `TestTheSnapshotLeavesOutStartupOptionsAndGlobalAliases`, `TestRunKillsWhatACommandLeftBehindUnderZsh` — what the snapshot leaves out.
 
 ### CMD-64
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/loginshell`
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md)
 - `TestTheDumpIgnoresTheProfilesNames` — the profile's names cannot steer the dump.
 
 ### CMD-65
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/loginshell`
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md)
 - `TestTheSnapshotIsReadOnly` — the file is 0400 in a 0700 directory.
 
 ### CMD-66
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/loginshell`, `sidecar/internal/app/app.go`
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`, `sidecar/internal/app/build_run.go`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md), [the sandbox's own environment](../security/2026-10-02-the-sandboxs-own-environment.md)
 - `TestTheSnapshotIsTakenOnTheFirstRunOutside`, `TestTheStopReapsASnapshotStartedLate`, `TestNoSnapshotStartsAfterTheStop` — one is taken once, on first need, and never after the stop.
 
 ### CMD-67
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/loginshell`, `sidecar/internal/app/app.go`
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`, `sidecar/internal/app/build_run.go`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md)
 - `TestStoppingTheSnapshotReapsTheShell` — the shell dies with the sidecar.
 - `TestAppTakesTheSnapshotOnlyWhenAsked` — no test's app takes one.
 
 ### CMD-68
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/loginshell`
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md), [the sandbox's own environment](../security/2026-10-02-the-sandboxs-own-environment.md)
 - `TestASandboxedRunSourcesNoSnapshot`, `TestASandboxedRunDoesNotWaitForTheSnapshot` — a sandboxed run sources none and waits for none.
 
 ### CMD-69
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/loginshell`, `sidecar/internal/app/app.go`
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`, `sidecar/internal/app/build_run.go`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md)
 - `TestTheSnapshotIsTakenInTheSandbox`, `TestTheSnapshotsShellReadsTheHome`, `TestANeverListVariableIsDropped`, `TestLaunchSetsTheSession` — the snapshot's login shell runs in the sandbox.
 
 ### CMD-70
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/loginshell`
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md)
 - `TestTheKillShimsRefuseKubetail` — the `kill`/`pkill` shims refuse Kubetail's processes.
 
 ### CMD-71
 
-- **Where:** `sidecar/internal/run/loginshell`, `sidecar/internal/tools/bash`, `sidecar/internal/app/launchshell_darwin.go`
+- **Where:** `sidecar/internal/run/shellexec`, `sidecar/internal/tools/bash`, `sidecar/internal/app/userenv_darwin.go`
 - **Records:** [the login shell runs in the sandbox](../adr/2026-10-04-the-login-shell-runs-in-the-sandbox.md)
 - Note: the snapshot exists to carry the user's shell into commands outside the sandbox, which ask, every one.
 
 ### CMD-72
 
-- **Where:** `sidecar/internal/run/loginshell`, `sidecar/internal/tools/bash`, `sidecar/internal/app/launchshell_darwin.go`
+- **Where:** `sidecar/internal/run/shellexec`, `sidecar/internal/tools/bash`, `sidecar/internal/app/userenv_darwin.go`
 - **Records:** [the login shell runs in the sandbox](../adr/2026-10-04-the-login-shell-runs-in-the-sandbox.md)
 - `TestTheResolutionCannotReadTheNeverList` — the denied-always list is shut to the resolution's shell.
 
@@ -708,10 +708,10 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-92
 
-- **Where:** `sidecar/internal/run/loginshell/environ.go`, `sidecar/internal/app/shellenv_unix.go`, `sidecar/internal/run/loginshell/sandboxed.go`, `sidecar/internal/services/envvars/service.go`, `src/lib/env-vars.tsx`, `src/lib/graphql/uncached-query.ts`
+- **Where:** `sidecar/internal/app/userenv/environ.go`, `sidecar/internal/app/userenv_unix.go`, `sidecar/internal/run/shellexec/sandboxed.go`, `sidecar/internal/services/envvars/service.go`, `src/lib/env-vars.tsx`, `src/lib/graphql/uncached-query.ts`
 - **Records:** [variables imported from the login shell](../security/2026-12-01-variables-imported-from-the-login-shell.md)
-- `TestTheShellImportReadsInTheSandbox`, `TestTheShellImportNeedsASandbox` — the read runs in the sandbox, and not without one.
-- `TestTheShellImportNeedsAStart`, `TestConfinedNeedsAHome`, `TestConfinedGivesUpOnAStalledDenyList` — nor without the home's own denials, nor past its deadline while the deny list's read is stalled.
+- `TestEnvironRunsInTheSandbox`, `TestWithNoSandboxResolveRunsUnconfinedAndEnvironDoesNotRun`, `TestTheShellImportNeedsASandbox` — the read runs in the sandbox, and not without one.
+- `TestTheAccountsShellNeedsAHome`, `TestConfinedNeedsAHome`, `TestConfinedGivesUpOnAStalledDenyList` — nor without the home's own denials, nor past its deadline while the deny list's read is stalled.
 - `TestAStalledShellLookupHoldsItsSlot` — a stalled lookup of the shell keeps its slot until it returns, and no lookup starts past the bound.
 - `TestAnImportedNameTheScopeHoldsKeepsItsValue` — a held name keeps its value.
 - `TestNoVariableListCarriesAValue`, `TestAShellCandidateIsANameAlone` — no list of variables carries a value; `TestEnvVarMutationsAnswerTheirScopesList` and `TestEnvVarImportAnswersEveryClustersList` read one at a time through `envVarValueGet` and `envVarShellValueGet`.

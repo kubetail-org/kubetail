@@ -44,7 +44,7 @@ import (
 // process of its own, by name in KUBETAIL_SANDBOX_TEST_HELPER.
 var helpers = map[string]func() int{}
 
-// TestMain answers sandbox-init and sandbox-shell when the test binary is
+// TestMain answers sandbox-init and sandbox-confine when the test binary is
 // started as either, as a run starts its own executable.
 func TestMain(m *testing.M) {
 	if code, ok := Main(os.Args); ok {
@@ -331,7 +331,7 @@ func helperCmd(name string) *exec.Cmd {
 
 // initCmd is the test binary as the forwarder, given args.
 func initCmd(args ...string) *exec.Cmd {
-	return exec.Command(os.Args[0], append([]string{InitCommand}, args...)...)
+	return exec.Command(os.Args[0], append([]string{initSubcommand}, args...)...)
 }
 
 // runInit runs cmd to its end and answers its exit code, stdout and stderr.
@@ -369,15 +369,15 @@ func TestInitRefusesBadArguments(t *testing.T) {
 func TestInitMainInProcessAnswersTheChildsStatus(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, 3, InitMain([]string{"--", "/bin/sh", "-c", "exit 3"}))
-	assert.Equal(t, 137, InitMain([]string{"--", "/bin/sh", "-c", "kill -KILL $$"}))
+	assert.Equal(t, 3, initMain([]string{"--", "/bin/sh", "-c", "exit 3"}))
+	assert.Equal(t, 137, initMain([]string{"--", "/bin/sh", "-c", "kill -KILL $$"}))
 }
 
 // A command the forwarder cannot find is its own failure.
 func TestInitMainInProcessRefusesAMissingCommand(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, 125, InitMain([]string{"--", "/nonexistent/shell"}))
+	assert.Equal(t, 125, initMain([]string{"--", "/nonexistent/shell"}))
 }
 
 // A command the kernel will not exec is the forwarder's failure too.
@@ -387,7 +387,7 @@ func TestInitMainInProcessRefusesWhatCannotExec(t *testing.T) {
 	garbage := filepath.Join(t.TempDir(), "garbage")
 	require.NoError(t, os.WriteFile(garbage, []byte{0, 1, 2, 3}, 0o700))
 
-	assert.Equal(t, 125, InitMain([]string{"--", garbage}))
+	assert.Equal(t, 125, initMain([]string{"--", garbage}))
 }
 
 // echoSocket is a Unix socket, in a short directory of its own so its path
@@ -475,7 +475,7 @@ func TestTheCoreSizeIsZero(t *testing.T) {
 	t.Parallel()
 
 	self := "'" + os.Args[0] + "'"
-	cmd := exec.Command("/bin/sh", "-c", "ulimit -c unlimited 2>/dev/null; exec "+self+" "+InitCommand+" -- "+self)
+	cmd := exec.Command("/bin/sh", "-c", "ulimit -c unlimited 2>/dev/null; exec "+self+" "+initSubcommand+" -- "+self)
 	cmd.Env = append(os.Environ(), "KUBETAIL_SANDBOX_TEST_HELPER=rlimits")
 
 	code, stdout, stderr := runInit(t, cmd)
@@ -527,7 +527,7 @@ func TestInitMainInProcessTakesTheStderrOnStdin(t *testing.T) {
 	require.NoError(t, unix.Dup2(int(runStderr.Fd()), 0))
 	require.NoError(t, unix.Dup2(int(launcher.Fd()), 2))
 
-	code := InitMain([]string{stderrOnStdinFlag, "--", "/bin/sh", "-c", `echo err >&2; read -r x; echo "read $?" >&2`})
+	code := initMain([]string{stderrOnStdinFlag, "--", "/bin/sh", "-c", `echo err >&2; read -r x; echo "read $?" >&2`})
 
 	assert.Equal(t, 0, code)
 	got, err := os.ReadFile(runStderr.Name())
@@ -552,7 +552,7 @@ func TestInitMainInProcessFailsWithoutTheStderrOnStdin(t *testing.T) {
 	require.NoError(t, unix.Close(0))
 	marker := filepath.Join(t.TempDir(), "started")
 
-	assert.Equal(t, initFailed, InitMain([]string{stderrOnStdinFlag, "--", "/bin/sh", "-c", "touch " + marker}))
+	assert.Equal(t, initFailed, initMain([]string{stderrOnStdinFlag, "--", "/bin/sh", "-c", "touch " + marker}))
 	assert.NoFileExists(t, marker)
 }
 
@@ -570,7 +570,7 @@ func TestInitMainInProcessFailsWithoutAStderr(t *testing.T) {
 	require.NoError(t, unix.Close(2))
 	marker := filepath.Join(t.TempDir(), "started")
 
-	assert.Equal(t, initFailed, InitMain([]string{stderrOnStdinFlag, "--", "/bin/sh", "-c", "touch " + marker}))
+	assert.Equal(t, initFailed, initMain([]string{stderrOnStdinFlag, "--", "/bin/sh", "-c", "touch " + marker}))
 	assert.NoFileExists(t, marker)
 }
 

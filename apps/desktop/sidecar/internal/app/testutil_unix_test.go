@@ -38,11 +38,12 @@ import (
 	"github.com/stretchr/testify/require"
 	_ "modernc.org/sqlite"
 
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/app/layout"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/loginshell"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellexec"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 )
 
@@ -228,7 +229,7 @@ func startE2E(t *testing.T, with ...func(*Config)) *e2e {
 	data := filepath.Join(dir, "data")
 	require.NoError(t, os.Mkdir(data, 0o700))
 	fake := llm.NewFake(0)
-	cfg := Config{KubeconfigPath: kubeconfig, Folders: Folders{Data: data, Runtime: shortTemp(t)}, launchPath: filepath.SplitList(loginshell.DefaultPath), fake: fake}
+	cfg := Config{KubeconfigPath: kubeconfig, Folders: layout.Folders{Data: data, Runtime: shortTemp(t)}, userEnvPath: filepath.SplitList(shellexec.DefaultPath), fake: fake}
 	for _, w := range with {
 		w(&cfg)
 	}

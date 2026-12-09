@@ -435,9 +435,10 @@ test-desktop-host-release: ## Build and test the desktop host's release profile,
 	cd $(DESKTOP_DIR)/src-tauri && cargo test --release
 
 # TestTheFilter* read the seccomp filter's verdicts; TestTheShell* install it
-# and ask the kernel. CI runs them on each Linux arch, as the filter is per arch.
+# and ask the kernel; TestConfine* set the limits through raw syscalls. CI runs
+# them on each Linux arch, as the filter and the syscalls are per arch.
 test-desktop-sandbox: ## Run the desktop sidecar's seccomp filter tests (Linux only)
-	cd $(DESKTOP_DIR)/sidecar && go test -run '^TestThe(Filter|Shell)' ./internal/run/sandbox
+	cd $(DESKTOP_DIR)/sidecar && go test -run '^Test(The(Filter|Shell)|Confine)' ./internal/run/sandbox
 
 test-desktop-webview: ## Run the tests in the desktop app's webview the change reaches (FULL=1: all of them)
 ifeq ($(FULL),1)

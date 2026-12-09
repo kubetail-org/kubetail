@@ -19,8 +19,9 @@ package bash
 import (
 	"context"
 	"log/slog"
+	"os"
 
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/loginshell"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellexec"
 )
 
 // shims follow the user's definitions in the snapshot, so they win. They are a
@@ -93,14 +94,15 @@ pkill() {
 // it builds, and writing a TMPDIR of its own under the tool's tmp directory.
 // reason is "" when the dump arrived whole.
 func (t *Tool) launchDump(ctx context.Context) (out []byte, reason string, code int) {
-	var sb loginshell.Commander
-	if t.sandboxer != nil {
-		sb = t.sandboxer
-	} else {
+	if t.sandboxer == nil {
 		slog.Warn("shell snapshot taken unconfined: this machine has no sandbox")
 	}
-	start := loginshell.In(sb, nil, t.denied, t.tmpDir)
-	out, f := loginshell.Launch(ctx, start, t.shell, loginshell.InteractiveLogin(dumpCommand(t.kind)), loginshell.ProcessEnv(), t.snapLimit, snapshotDone)
+	out, f := shellexec.New(t.sandboxer, t.denied, t.tmpDir).Run(ctx, shellexec.Command{
+		Shell: t.shell, Args: shellexec.InteractiveLogin(dumpCommand(t.kind)),
+		// DISABLE_AUTO_UPDATE, so oh-my-zsh does not stop to ask.
+		Env:        append(os.Environ(), "DISABLE_AUTO_UPDATE=true"),
+		ReadsNever: true, Limit: t.snapLimit, Done: snapshotDone,
+	})
 	if f != nil {
 		return nil, f.Reason, f.ExitCode
 	}
