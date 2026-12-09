@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellexec"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellstartup"
 )
 
 // A Reader reads the user's environment from the account's login shell, in
@@ -33,11 +34,12 @@ type Reader struct {
 }
 
 // New is the Reader whose shells run in sb with Kubetail's directories shut to
-// them, reading the folders startupFolders reads at each run, each run's
-// TMPDIR made under tmpDir, and whose shell is the one findShell answers,
-// AccountShell but in a test. A nil sb is a machine with no sandbox.
-func New(sb shellexec.Sandboxer, kubetailDirs []string, startupFolders shellexec.StartupFolders, tmpDir string, findShell ShellLookup) *Reader {
-	return &Reader{shells: shellexec.New(sb, kubetailDirs, startupFolders, tmpDir), findShell: findShell, timeout: defaultTimeout}
+// them, reading the folders startupFolders reads at each run and each shell's
+// startup files where relocation moves them, each run's TMPDIR made under
+// tmpDir, and whose shell is the one findShell answers, AccountShell but in a
+// test. A nil sb is a machine with no sandbox.
+func New(sb shellexec.Sandboxer, kubetailDirs []string, startupFolders shellexec.StartupFolders, relocation shellstartup.Relocation, tmpDir string, findShell ShellLookup) *Reader {
+	return &Reader{shells: shellexec.New(sb, kubetailDirs, startupFolders, relocation, tmpDir), findShell: findShell, timeout: defaultTimeout}
 }
 
 // Confined reports whether r's shells run in a sandbox.

@@ -30,7 +30,7 @@ func (t *Tool) grantRules(folders []session.Folder, open sandbox.FilePolicy, nev
 	if len(folders) == 0 {
 		return sandbox.FilePolicy{}
 	}
-	boundaries := foldercheck.NewBoundaries(never, t.denied, open, t.home, t.links)
+	boundaries := foldercheck.NewBoundaries(never, t.denied, open, t.home, t.relocation, t.links)
 	var passed []session.Folder
 	for _, f := range folders {
 		if err := foldercheck.CheckStored(f.Path, f.Access, boundaries, noWrite); err != nil {

@@ -71,7 +71,10 @@ func (b *builder) readUserEnv(ctx context.Context) error {
 		findShell = accountShell
 	}
 	b.startupFolders = func(ctx context.Context) ([]string, error) { return foldergrants.StartupFolders(ctx, b.rt.DB) }
-	b.userEnv = newSource(b.sandboxer, b.paths.Bash.DeniedDirs, b.startupFolders, b.paths.Runs.TmpDir, findShell)
+	// Read once, before the shell's environment can be set on the process: the
+	// shell, its sandbox and the grant checks all take this one value.
+	b.relocation = shellstartup.RelocationOf(os.Getenv)
+	b.userEnv = newSource(b.sandboxer, b.paths.Bash.DeniedDirs, b.startupFolders, b.relocation, b.paths.Runs.TmpDir, findShell)
 	b.startup = startupValues{path: b.cfg.userEnvPath}
 	if b.cfg.RunLoginShell {
 		b.startup = readStartupValues(ctx, b.userEnv)
@@ -107,14 +110,14 @@ func (b *builder) buildRun(context.Context) error {
 	// rt.Settings is set below, before any run reads it.
 	pathList := func(ctx context.Context) (settings.RunPath, error) { return rt.Settings.RunPath(ctx) }
 	platforms := cloudPlatformsFor(b.probed, cfg.cloudPlatforms, rt.Kubeconfig, rt.GitHub)
-	bashTool, found := bash.New(p.Bash, p.Runs, cfg.HostPID, b.sandbox, rt.Cluster, pathList, b.startupFolders, rt.EnvVars.For, bash.Cloud{Platforms: platforms, Switches: b.settingsStore.CloudPlatformSwitches})
+	bashTool, found := bash.New(p.Bash, p.Runs, cfg.HostPID, b.sandbox, rt.Cluster, pathList, b.startupFolders, b.relocation, rt.EnvVars.For, bash.Cloud{Platforms: platforms, Switches: b.settingsStore.CloudPlatformSwitches})
 	if found && cfg.callDeadline != nil {
 		bashTool.SetCallDeadline(cfg.callDeadline)
 	}
 	rt.Bash = bashTool
 	rt.SandboxState = sandboxStateOf(found, b.probed)
 	rt.CloudTargets = cloudTargets(platforms)
-	rt.Settings = newSettingsService(b.settingsStore, b.sandboxer, bashTool, rt.SandboxState, p.Bash, newPathResolver(b.userEnv), b.startup.fault)
+	rt.Settings = newSettingsService(b.settingsStore, b.sandboxer, bashTool, rt.SandboxState, p.Bash, b.relocation, newPathResolver(b.userEnv), b.startup.fault)
 
 	rt.FolderGrants, err = foldergrants.New(rt.DB, rt.Settings, rt.SandboxState.Available)
 	if err != nil { // coverage:ignore the statements prepare on the schema app.db was just migrated to
@@ -172,19 +175,20 @@ type startupFoldersFunc = func(context.Context) ([]string, error)
 // with them. A PATH folder and a folder grant are judged by what a sandboxed run
 // of the bash tool's shell reads, by the paths no rule opens, Kubetail's
 // directories (kubetail.DeniedDirs) among them, and by the links Kubetail
-// followed to them. Refresh PATH resolves with resolvePath, which runs the login
+// followed to them, with each shell's startup files where relocation moves
+// them. Refresh PATH resolves with resolvePath, which runs the login
 // shell as the launch does. Each reads the denied-always list afresh, as a run
 // does: it lists the other users' homes, which can appear while the sidecar
 // runs. On a machine with no sandbox it stores no PATH, keeps no fault and
 // refuses every folder.
-func newSettingsService(store *settings.Store, sb sandboxer, bashTool *bash.Tool, state sandbox.State, kubetail bash.Paths, resolvePath func(context.Context) ([]string, error), fault string) *settings.Service {
+func newSettingsService(store *settings.Store, sb sandboxer, bashTool *bash.Tool, state sandbox.State, kubetail bash.Paths, relocation shellstartup.Relocation, resolvePath func(context.Context) ([]string, error), fault string) *settings.Service {
 	if !state.Available {
 		return settings.NewService(store, nil, nil, nil, "")
 	}
 	home, _ := os.UserHomeDir()
 	boundaries := func() foldercheck.Boundaries {
 		sys := sb.System(home, bashTool.Shell())
-		z := foldercheck.NewBoundaries(sb.Never(home), kubetail.DeniedDirs, sys.Files, home, kubetail.Links)
+		z := foldercheck.NewBoundaries(sb.Never(home), kubetail.DeniedDirs, sys.Files, home, relocation, kubetail.Links)
 		z.Reads = sys.Reads.Outside(kubetail.DeniedDirs...)
 		return z
 	}

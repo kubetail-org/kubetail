@@ -24,7 +24,7 @@ import (
 func TestTheAccountShellIsNotReadAtLaunchOnWindows(t *testing.T) {
 	t.Parallel()
 
-	if got := readStartupValues(t.Context(), newUserEnvSource(nil, nil, nil, "", nil)); got.path != nil || got.fault != "" || got.keys != nil {
+	if got := readStartupValues(t.Context(), newUserEnvSource(nil, nil, nil, nil, "", nil)); got.path != nil || got.fault != "" || got.keys != nil {
 		t.Errorf("readStartupValues = %+v; want nothing", got)
 	}
 }
@@ -33,12 +33,12 @@ func TestTheAccountShellIsNotReadAtLaunchOnWindows(t *testing.T) {
 func TestPathResolverIsNil(t *testing.T) {
 	t.Parallel()
 
-	assert.Nil(t, newPathResolver(newUserEnvSource(nil, nil, nil, `C:\Temp`, nil)))
+	assert.Nil(t, newPathResolver(newUserEnvSource(nil, nil, nil, nil, `C:\Temp`, nil)))
 }
 
 // Windows has no sandbox, so the login shell is not read for an import.
 func TestEnvReaderIsNil(t *testing.T) {
 	t.Parallel()
 
-	assert.Nil(t, newEnvReader(newUserEnvSource(nil, nil, nil, `C:\Temp`, nil)))
+	assert.Nil(t, newEnvReader(newUserEnvSource(nil, nil, nil, nil, `C:\Temp`, nil)))
 }

@@ -169,6 +169,9 @@ type Tool struct {
 	// startupFolders is the folders granted the login shell, which the
 	// snapshot reads as it starts; nil for none.
 	startupFolders func(context.Context) ([]string, error)
+	// relocation is where the snapshot's sandbox opens the startup files and
+	// the grant checks protect them.
+	relocation shellstartup.Relocation
 	// userEnv is the user's variables; nil for none. A sandboxed run reads
 	// them at its start, a command outside the sandbox at its approval.
 	userEnv UserEnv
@@ -253,17 +256,17 @@ type Paths struct {
 // a save or a read of the shell changes it while the tool lives; nil for none.
 // startupFolders is the folders granted the login shell, which the snapshot
 // reads; nil for none. userEnv is the user's variables; nil for none.
-func New(paths Paths, runs rundir.Paths, hostPID int, boxer *sandbox.Sandbox, clusterSvc cluster.Service, pathList func(context.Context) (settings.RunPath, error), startupFolders func(context.Context) ([]string, error), userEnv UserEnv, cloud Cloud) (t *Tool, ok bool) {
+func New(paths Paths, runs rundir.Paths, hostPID int, boxer *sandbox.Sandbox, clusterSvc cluster.Service, pathList func(context.Context) (settings.RunPath, error), startupFolders func(context.Context) ([]string, error), relocation shellstartup.Relocation, userEnv UserEnv, cloud Cloud) (t *Tool, ok bool) {
 	shell, kind, found := findShell()
 	if !found {
 		return nil, false
 	}
-	return newTool(shell, kind, paths, runs, hostPID, boxer, clusterSvc, pathList, startupFolders, userEnv, cloud)
+	return newTool(shell, kind, paths, runs, hostPID, boxer, clusterSvc, pathList, startupFolders, relocation, userEnv, cloud)
 }
 
 // newTool is New over a shell already found, so a test can name one without
 // setting $SHELL on the process.
-func newTool(shell, kind string, paths Paths, runs rundir.Paths, hostPID int, boxer *sandbox.Sandbox, clusterSvc cluster.Service, pathList func(context.Context) (settings.RunPath, error), startupFolders func(context.Context) ([]string, error), userEnv UserEnv, cloud Cloud) (t *Tool, ok bool) {
+func newTool(shell, kind string, paths Paths, runs rundir.Paths, hostPID int, boxer *sandbox.Sandbox, clusterSvc cluster.Service, pathList func(context.Context) (settings.RunPath, error), startupFolders func(context.Context) ([]string, error), relocation shellstartup.Relocation, userEnv UserEnv, cloud Cloud) (t *Tool, ok bool) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, false
@@ -288,6 +291,7 @@ func newTool(shell, kind string, paths Paths, runs rundir.Paths, hostPID int, bo
 		links:          paths.Links,
 		pathList:       pathList,
 		startupFolders: startupFolders,
+		relocation:     relocation,
 		userEnv:        userEnv,
 		snapTimeout:    snapshotTimeout,
 		snapLimit:      snapshotLimit,

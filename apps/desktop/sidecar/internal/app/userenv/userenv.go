@@ -234,7 +234,7 @@ func resolveThrough(ctx context.Context, shells *shellexec.Runner, find ShellLoo
 		return Result{}, f
 	}
 	kind := kindOf(shell, keys)
-	out, f := shells.Run(ctx, shellexec.Command{Shell: shell, Args: kind.args, Env: scrubbedEnv(shell), Limit: maxOutputBytes, Done: func(buf []byte, _ int) bool {
+	out, f := shells.Run(ctx, shellexec.Command{Shell: shell, Args: kind.args, Env: scrubbedEnv(shell, shells.Relocation()), Limit: maxOutputBytes, Done: func(buf []byte, _ int) bool {
 		_, ok := parse(buf, kind.frames)
 		return ok
 	}})
@@ -280,18 +280,17 @@ func findShellOrTimeout(ctx context.Context, find ShellLookup) (string, *Fault) 
 // every launch resolves from the same start. The agent sockets are copied because
 // a startup file that starts an agent when none is set would otherwise start one
 // on every run, and the agent leaves the shell's session, so the kill misses it.
-// A variable that moves the startup files is copied as the sandbox reads it,
-// so the shell looks where the sandbox opened.
-func scrubbedEnv(shell string) []string {
+// A variable that moves the startup files is relocation's, the value the
+// sandbox opened them by, so the shell looks there.
+func scrubbedEnv(shell string, relocation shellstartup.Relocation) []string {
 	env := []string{"SHELL=" + shell, "TERM=dumb", "DISABLE_AUTO_UPDATE=true", "PATH=" + shellexec.DefaultPath}
 	for _, name := range copiedEnv {
 		if value, ok := os.LookupEnv(name); ok {
 			env = append(env, name+"="+value)
 		}
 	}
-	moved := shellstartup.RelocationOf(os.Getenv)
 	for _, name := range shellstartup.RelocatingVars {
-		if value, ok := moved[name]; ok {
+		if value, ok := relocation[name]; ok {
 			env = append(env, name+"="+value)
 		}
 	}

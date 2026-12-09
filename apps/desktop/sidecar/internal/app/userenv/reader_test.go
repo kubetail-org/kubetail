@@ -32,7 +32,7 @@ import (
 )
 
 // unconfined runs each shell with no sandbox.
-var unconfined = shellexec.New(nil, nil, nil, "")
+var unconfined = shellexec.New(nil, nil, nil, nil, "")
 
 // testReader is New over AccountShell, with no folder grants, with
 // testDeadline for its timeout.
@@ -42,7 +42,7 @@ func testReader(sb shellexec.Sandboxer, kubetailDirs []string, tmpDir string) *R
 
 // testReaderWith is testReader reading the folders startupFolders reads.
 func testReaderWith(sb shellexec.Sandboxer, kubetailDirs []string, startupFolders shellexec.StartupFolders, tmpDir string) *Reader {
-	r := New(sb, kubetailDirs, startupFolders, tmpDir, AccountShell)
+	r := New(sb, kubetailDirs, startupFolders, nil, tmpDir, AccountShell)
 	r.timeout = testDeadline
 	return r
 }

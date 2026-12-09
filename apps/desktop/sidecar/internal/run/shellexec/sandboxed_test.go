@@ -174,7 +174,7 @@ func TestStartupReadsPastTheDeadlineAreATimeout(t *testing.T) {
 	defer cancel()
 	answered := make(chan error, 1)
 	go func() {
-		_, err := startupReads(sb, "/home/ana", nil, nil, nil)(ctx, "/bin/sh")
+		_, err := startupReads(sb, "/home/ana", nil, nil, nil, nil)(ctx, "/bin/sh")
 		answered <- err
 	}()
 	// The deadline passes while System is stalled, which it stays until cleanup.
@@ -189,7 +189,7 @@ func TestConfinedShutsTheNeverList(t *testing.T) {
 
 	sb := &neverCommander{err: errors.New("refused"), never: []string{"/never"}}
 	kubetailDirs := []string{t.TempDir()}
-	start, f := confinedStart(t.Context(), sb, kubetailDirs, nil, t.TempDir())
+	start, f := confinedStart(t.Context(), sb, kubetailDirs, nil, nil, t.TempDir())
 	require.Nil(t, f)
 
 	_, _, err := start(t.Context(), "/bin/sh", nil, nil)
@@ -212,7 +212,7 @@ func TestConfinedReadsTheSystemStartupAndGrants(t *testing.T) {
 	}}
 	scripts := testutil.GrantableDir(t)
 	startupFolders := func(context.Context) ([]string, error) { return []string{scripts}, nil }
-	start, f := confinedStart(t.Context(), sb, nil, startupFolders, t.TempDir())
+	start, f := confinedStart(t.Context(), sb, nil, startupFolders, nil, t.TempDir())
 	require.Nil(t, f)
 
 	_, _, err := start(t.Context(), "/bin/zsh", nil, nil)
@@ -241,7 +241,7 @@ func TestConfinedLeavesOutAGrantTheStoredCheckRefuses(t *testing.T) {
 	startupFolders := func(context.Context) ([]string, error) {
 		return []string{kept, link, filepath.Join(never, "keys"), filepath.Join(base, "gone")}, nil
 	}
-	start, f := confinedStart(t.Context(), sb, nil, startupFolders, t.TempDir())
+	start, f := confinedStart(t.Context(), sb, nil, startupFolders, nil, t.TempDir())
 	require.Nil(t, f)
 
 	_, _, err := start(t.Context(), "/bin/zsh", nil, nil)
@@ -260,7 +260,7 @@ func TestConfinedNeedsItsGrants(t *testing.T) {
 
 	sb := &neverCommander{}
 	startupFolders := func(context.Context) ([]string, error) { return nil, errors.New("locked") }
-	start, f := confinedStart(t.Context(), sb, nil, startupFolders, t.TempDir())
+	start, f := confinedStart(t.Context(), sb, nil, startupFolders, nil, t.TempDir())
 	require.Nil(t, start)
 	require.Equal(t, fault(ReasonGrantsUnread), f)
 }
@@ -280,7 +280,7 @@ func TestConfinedGivesUpOnAStalledDenyList(t *testing.T) {
 	}
 	answered := make(chan answer, 1)
 	go func() {
-		start, f := confinedStart(ctx, sb, nil, nil, t.TempDir())
+		start, f := confinedStart(ctx, sb, nil, nil, nil, t.TempDir())
 		answered <- answer{start, f}
 	}()
 	// The deadline passes while Never is stalled, which it stays until cleanup.
@@ -300,7 +300,7 @@ func TestConfinedNeedsAHome(t *testing.T) {
 			t.Setenv("HOME", home)
 			sb := &neverCommander{}
 
-			start, f := confinedStart(t.Context(), sb, nil, nil, t.TempDir())
+			start, f := confinedStart(t.Context(), sb, nil, nil, nil, t.TempDir())
 			require.Nil(t, start)
 			require.Equal(t, fault(ReasonNoHome), f)
 			assert.Empty(t, sb.runs)
@@ -466,7 +466,7 @@ func (f fixture) start(sb commander, deny []string) startFunc {
 // directories.
 func (f fixture) snapshot(t *testing.T, sb Sandboxer, grants ...string) startFunc {
 	t.Helper()
-	start, flt := snapshotStart(t.Context(), sb, f.kubetail, func(context.Context) ([]string, error) { return grants, nil }, f.tmpDir)
+	start, flt := snapshotStart(t.Context(), sb, f.kubetail, func(context.Context) ([]string, error) { return grants, nil }, nil, f.tmpDir)
 	require.Nil(t, flt)
 	return start
 }
@@ -475,7 +475,7 @@ func (f fixture) snapshot(t *testing.T, sb Sandboxer, grants ...string) startFun
 // directories.
 func (f fixture) confined(t *testing.T, sb Sandboxer, grants ...string) startFunc {
 	t.Helper()
-	start, flt := confinedStart(t.Context(), sb, f.kubetail, func(context.Context) ([]string, error) { return grants, nil }, f.tmpDir)
+	start, flt := confinedStart(t.Context(), sb, f.kubetail, func(context.Context) ([]string, error) { return grants, nil }, nil, f.tmpDir)
 	require.Nil(t, flt)
 	return start
 }
@@ -602,7 +602,7 @@ func TestTheSnapshotReadsTheHomeUnlessItHoldsOtherHomes(t *testing.T) {
 			holdsHomes: holds,
 		}
 		startupFolders := func(context.Context) ([]string, error) { return []string{scripts}, nil }
-		start, f := snapshotStart(t.Context(), sb, nil, startupFolders, t.TempDir())
+		start, f := snapshotStart(t.Context(), sb, nil, startupFolders, nil, t.TempDir())
 		require.Nil(t, f)
 
 		_, _, err := start(t.Context(), "/bin/zsh", nil, nil)
@@ -618,13 +618,13 @@ func TestTheSnapshotReadsTheHomeUnlessItHoldsOtherHomes(t *testing.T) {
 		assert.NotContains(t, p.Files.Read, "/")
 	}
 
-	_, f := snapshotStart(t.Context(), &fakeCommander{}, nil, func(context.Context) ([]string, error) { return nil, errors.New("locked") }, t.TempDir())
+	_, f := snapshotStart(t.Context(), &fakeCommander{}, nil, func(context.Context) ([]string, error) { return nil, errors.New("locked") }, nil, t.TempDir())
 	require.Equal(t, fault(ReasonGrantsUnread), f)
 
 	// With no home it reads what every run reads and the startup files alone.
 	t.Setenv("HOME", "")
 	sb := &fakeCommander{err: errors.New("refused"), startup: []string{"/etc/zshrc"}}
-	start, f := snapshotStart(t.Context(), sb, nil, nil, t.TempDir())
+	start, f := snapshotStart(t.Context(), sb, nil, nil, nil, t.TempDir())
 	require.Nil(t, f)
 	_, _, err := start(t.Context(), "/bin/zsh", nil, nil)
 	require.Error(t, err)

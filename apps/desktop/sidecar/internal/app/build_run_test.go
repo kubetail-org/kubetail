@@ -61,7 +61,7 @@ func TestASecurityServiceWithNoSandboxSyncsNothing(t *testing.T) {
 	// CaptureLogs swaps the process's default logger, so this test stays serial.
 	store, err := settings.Open(appdbtest.Open(t))
 	require.NoError(t, err)
-	svc := newSettingsService(store, nil, nil, sandbox.State{}, bash.Paths{}, nil, "timeout")
+	svc := newSettingsService(store, nil, nil, sandbox.State{}, bash.Paths{}, nil, nil, "timeout")
 	assert.Empty(t, svc.PathFault())
 
 	log := testutil.CaptureLogs(t)

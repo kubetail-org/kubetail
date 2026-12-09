@@ -31,6 +31,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb/appdbtest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/safe"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellstartup"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/envvars"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools/bash"
@@ -106,8 +107,10 @@ func (s *fakeUserEnvSource) Environ(context.Context) (map[string]string, *useren
 
 // always is a Config's newUserEnvSource that answers source whatever it is
 // handed.
-func always(source userEnvSource) func(sandboxer, []string, startupFoldersFunc, string, shellLookup) userEnvSource {
-	return func(sandboxer, []string, startupFoldersFunc, string, shellLookup) userEnvSource { return source }
+func always(source userEnvSource) func(sandboxer, []string, startupFoldersFunc, shellstartup.Relocation, string, shellLookup) userEnvSource {
+	return func(sandboxer, []string, startupFoldersFunc, shellstartup.Relocation, string, shellLookup) userEnvSource {
+		return source
+	}
 }
 
 // stubUserEnvSource is a confined source whose Resolve answers res and f.
@@ -138,7 +141,7 @@ func TestSettingsRefreshPathReturnsTheShellsFault(t *testing.T) {
 	store, err := settings.Open(appdbtest.Open(t))
 	require.NoError(t, err)
 	source := stubUserEnvSource(userenv.Result{}, &userenv.Fault{Reason: "no home folder"})
-	svc := newSettingsService(store, &refusingSandbox{}, nil, sandbox.State{Available: true}, bash.Paths{}, newPathResolver(source), "")
+	svc := newSettingsService(store, &refusingSandbox{}, nil, sandbox.State{Available: true}, bash.Paths{}, nil, newPathResolver(source), "")
 
 	require.ErrorContains(t, svc.RefreshPath(t.Context()), "no home folder")
 	assert.Equal(t, 1, source.runs)
@@ -173,5 +176,5 @@ func TestShellEnvErrNamesAnUnsupportedShell(t *testing.T) {
 func TestTheShellImportNeedsASandbox(t *testing.T) {
 	t.Parallel()
 
-	assert.Nil(t, newEnvReader(newUserEnvSource(nil, nil, nil, t.TempDir(), accountShell)))
+	assert.Nil(t, newEnvReader(newUserEnvSource(nil, nil, nil, nil, t.TempDir(), accountShell)))
 }

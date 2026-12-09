@@ -58,6 +58,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/rundir"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/runproxy"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellstartup"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/gcpauth"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
@@ -88,7 +89,7 @@ func TestBashIsOfferedWithTheSandbox(t *testing.T) {
 	withBash := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(withBash, "bash"), []byte("#!/bin/sh\n"), 0o755))
 	t.Setenv("PATH", withBash)
-	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, sb, nil, nil, nil, nil, bash.Cloud{})
+	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, sb, nil, nil, nil, nil, nil, bash.Cloud{})
 	require.True(t, found)
 
 	var schema struct {
@@ -108,7 +109,7 @@ func TestBashIsOfferedWhenItIsFound(t *testing.T) {
 	withBash := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(withBash, "bash"), []byte("#!/bin/sh\n"), 0o755))
 	t.Setenv("PATH", withBash)
-	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, bash.Cloud{})
+	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, nil, bash.Cloud{})
 	require.True(t, found)
 	box, err := chatTools(toolDeps{shell: shell, fenced: []string{t.TempDir()}, umask: 0o022})
 	require.NoError(t, err)
@@ -127,7 +128,7 @@ func TestEveryGatedToolCanBeShown(t *testing.T) {
 	withBash := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(withBash, "bash"), []byte("#!/bin/sh\n"), 0o755))
 	t.Setenv("PATH", withBash)
-	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, bash.Cloud{})
+	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, nil, bash.Cloud{})
 	require.True(t, found)
 
 	box, err := chatTools(toolDeps{shell: shell, fenced: []string{t.TempDir()}, umask: 0o022})
@@ -448,9 +449,9 @@ func TestTheLoginShellsRunsShutKubetailsDirectories(t *testing.T) {
 	cfg := withDirs(t, Config{RunLoginShell: true, findShell: func(context.Context) (string, *userenv.Fault) { return "/bin/sh", nil }})
 	var probed sandboxer
 	recorder := &refusingSandbox{}
-	cfg.newUserEnvSource = func(sb sandboxer, kubetailDirs []string, startupFolders startupFoldersFunc, tmpDir string, findShell shellLookup) userEnvSource {
+	cfg.newUserEnvSource = func(sb sandboxer, kubetailDirs []string, startupFolders startupFoldersFunc, relocation shellstartup.Relocation, tmpDir string, findShell shellLookup) userEnvSource {
 		probed = sb
-		return newUserEnvSource(recorder, kubetailDirs, startupFolders, tmpDir, findShell)
+		return newUserEnvSource(recorder, kubetailDirs, startupFolders, relocation, tmpDir, findShell)
 	}
 
 	a, err := New(t.Context(), cfg)
@@ -521,7 +522,7 @@ func TestSettingsReadTheSandboxsGroups(t *testing.T) {
 	withBash := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(withBash, "bash"), []byte("#!/bin/sh\n"), 0o755))
 	t.Setenv("PATH", withBash)
-	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, bash.Cloud{})
+	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, nil, bash.Cloud{})
 	require.True(t, found)
 	store, err := settings.Open(appdbtest.Open(t))
 	require.NoError(t, err)
@@ -531,7 +532,7 @@ func TestSettingsReadTheSandboxsGroups(t *testing.T) {
 	reads := sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{{Name: "nvm", Folders: []string{inside}, Read: []string{inside}}}, Shell: []string{"/opt/zsh"}}
 	sb := &refusingSandbox{system: sandbox.System{Files: sandbox.FilePolicy{Read: []string{"/usr", inside, "/opt/zsh"}}, Reads: reads}}
 
-	svc := newSettingsService(store, sb, shell, sandbox.State{Available: true}, bash.Paths{DeniedDirs: []string{kubetail}}, nil, "")
+	svc := newSettingsService(store, sb, shell, sandbox.State{Available: true}, bash.Paths{DeniedDirs: []string{kubetail}}, nil, nil, "")
 
 	got, err := svc.SystemReads(t.Context())
 	require.NoError(t, err)

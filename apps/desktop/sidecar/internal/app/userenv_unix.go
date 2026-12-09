@@ -26,6 +26,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/catalog"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/app/userenv"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/safe"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellstartup"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/envvars"
 )
 
@@ -45,10 +46,11 @@ var accountShell shellLookup = userenv.AccountShell
 
 // newUserEnvSource is the one source the app builds: it runs the shell
 // findShell answers in sb, with Kubetail's directories shut, reading the
-// folders startupFolders reads, and each run's TMPDIR under tmpDir. A nil sb
+// folders startupFolders reads and the startup files where relocation moves
+// them, and each run's TMPDIR under tmpDir. A nil sb
 // is no sandbox.
-func newUserEnvSource(sb sandboxer, kubetailDirs []string, startupFolders startupFoldersFunc, tmpDir string, findShell shellLookup) userEnvSource {
-	return userenv.New(sb, kubetailDirs, startupFolders, tmpDir, findShell)
+func newUserEnvSource(sb sandboxer, kubetailDirs []string, startupFolders startupFoldersFunc, relocation shellstartup.Relocation, tmpDir string, findShell shellLookup) userEnvSource {
+	return userenv.New(sb, kubetailDirs, startupFolders, relocation, tmpDir, findShell)
 }
 
 // readStartupValues reads the user's environment once as the app starts, from

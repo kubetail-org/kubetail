@@ -16,23 +16,33 @@
 
 package shellexec
 
-import "context"
+import (
+	"context"
+
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellstartup"
+)
 
 // A Runner runs a shell once, in the machine's sandbox, for what it prints.
 type Runner struct {
 	sb             Sandboxer
 	kubetailDirs   []string
 	startupFolders StartupFolders
+	relocation     shellstartup.Relocation
 	tmpDir         string
 }
 
 // New is the Runner whose shells run in sb with Kubetail's directories shut to
 // them, each run's TMPDIR made under tmpDir. A run whose output leaves the
-// sandbox reads the folders startupFolders reads at its start. A nil sb is a
-// machine with no sandbox.
-func New(sb Sandboxer, kubetailDirs []string, startupFolders StartupFolders, tmpDir string) *Runner {
-	return &Runner{sb: sb, kubetailDirs: kubetailDirs, startupFolders: startupFolders, tmpDir: tmpDir}
+// sandbox reads the folders startupFolders reads at its start, and each
+// shell's startup files where relocation moves them. A nil sb is a machine
+// with no sandbox.
+func New(sb Sandboxer, kubetailDirs []string, startupFolders StartupFolders, relocation shellstartup.Relocation, tmpDir string) *Runner {
+	return &Runner{sb: sb, kubetailDirs: kubetailDirs, startupFolders: startupFolders, relocation: relocation, tmpDir: tmpDir}
 }
+
+// Relocation is where r's sandbox opens each shell's startup files: a shell
+// it runs is handed the same values, so it looks there.
+func (r *Runner) Relocation() shellstartup.Relocation { return r.relocation }
 
 // Confined reports whether r's shells run in a sandbox.
 func (r *Runner) Confined() bool { return r.sb != nil }
@@ -75,12 +85,12 @@ func (r *Runner) Run(ctx context.Context, c Command) ([]byte, *Fault) {
 	case !r.Confined():
 	case c.ReadsNever:
 		var f *Fault
-		if start, f = snapshotStart(ctx, r.sb, r.kubetailDirs, r.startupFolders, r.tmpDir); f != nil {
+		if start, f = snapshotStart(ctx, r.sb, r.kubetailDirs, r.startupFolders, r.relocation, r.tmpDir); f != nil {
 			return nil, f
 		}
 	default:
 		var f *Fault
-		if start, f = confinedStart(ctx, r.sb, r.kubetailDirs, r.startupFolders, r.tmpDir); f != nil {
+		if start, f = confinedStart(ctx, r.sb, r.kubetailDirs, r.startupFolders, r.relocation, r.tmpDir); f != nil {
 			return nil, f
 		}
 	}

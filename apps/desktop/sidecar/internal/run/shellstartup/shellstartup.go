@@ -63,7 +63,9 @@ var RelocatingVars = []string{"ZDOTDIR", "XDG_CONFIG_HOME"}
 type Relocation map[string]string
 
 // RelocationOf is getenv's Relocation: a value that is not an absolute,
-// clean path is left out, so a shell would read its default.
+// clean path is left out, so a shell would read its default. The app reads it
+// once per launch and hands that one value to the shell, its sandbox and the
+// grant checks, so all of them look in the same place.
 func RelocationOf(getenv func(string) string) Relocation {
 	r := Relocation{}
 	for _, name := range RelocatingVars {

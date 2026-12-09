@@ -33,6 +33,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellexec"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellstartup"
 )
 
 // testDeadline bounds a Resolve that should not need it. Every test using it
@@ -487,7 +488,7 @@ func TestResolveAnswersThePathAsExported(t *testing.T) {
 
 // The resolution's shell sees a fixed list and nothing else of the process's,
 // so a dev run from a terminal and a Finder launch resolve the same PATH. A
-// variable that moves the startup files passes only as an absolute path.
+// variable that moves the startup files is the runner's, never the process's.
 func TestTheShellsEnvironmentIsScrubbed(t *testing.T) {
 	dir, _ := fixturePlugin(t)
 	seen := filepath.Join(t.TempDir(), "env")
@@ -496,19 +497,21 @@ func TestTheShellsEnvironmentIsScrubbed(t *testing.T) {
 	kept := map[string]string{
 		"HOME": t.TempDir(), "USER": "ren", "LOGNAME": "ren", "TMPDIR": t.TempDir(), "LANG": "en_US.UTF-8", "TZ": "UTC",
 		"SSH_AUTH_SOCK": "/tmp/agent.sock", "SSH_AGENT_PID": "42", "GPG_AGENT_INFO": "/tmp/gpg:1:1", "XDG_RUNTIME_DIR": t.TempDir(),
-		"ZDOTDIR": t.TempDir(),
 	}
 	for name, value := range kept {
 		t.Setenv(name, value)
 	}
-	t.Setenv("XDG_CONFIG_HOME", "relative")
+	t.Setenv("ZDOTDIR", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	zdot := t.TempDir()
+	shells := shellexec.New(nil, nil, nil, shellstartup.Relocation{"ZDOTDIR": zdot}, "")
 	t.Setenv("PATH", dir+":/usr/bin:/bin")
 	t.Setenv("KUBETAIL_TEST_LEAK", "leaked")
 	t.Setenv("LC_ALL", "C")
 
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
-	_, f := resolveThrough(ctx, unconfined, AccountShell, nil)
+	_, f := resolveThrough(ctx, shells, AccountShell, nil)
 	require.Nil(t, f)
 
 	out, err := os.ReadFile(seen)
@@ -523,7 +526,7 @@ func TestTheShellsEnvironmentIsScrubbed(t *testing.T) {
 			got[name] = value
 		}
 	}
-	want := map[string]string{"SHELL": shell, "TERM": "dumb", "DISABLE_AUTO_UPDATE": "true", "PATH": shellexec.DefaultPath}
+	want := map[string]string{"SHELL": shell, "TERM": "dumb", "DISABLE_AUTO_UPDATE": "true", "PATH": shellexec.DefaultPath, "ZDOTDIR": zdot}
 	maps.Copy(want, kept)
 	require.Equal(t, want, got)
 }

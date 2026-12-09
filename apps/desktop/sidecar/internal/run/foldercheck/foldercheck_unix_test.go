@@ -275,7 +275,7 @@ func TestNoWriteHoldsEveryStartupPath(t *testing.T) {
 	t.Parallel()
 
 	home := "/home/ana"
-	noWrite := NewBoundaries(nil, nil, sandbox.FilePolicy{}, home, nil).NoWrite
+	noWrite := NewBoundaries(nil, nil, sandbox.FilePolicy{}, home, nil, nil).NoWrite
 
 	for _, p := range shellstartup.Paths(home, nil) {
 		assert.Contains(t, noWrite, p)

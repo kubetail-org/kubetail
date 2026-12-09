@@ -27,6 +27,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/app/userenv"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellstartup"
 )
 
 // Only a macOS GUI launch is handed an environment that lacks what the user's
@@ -70,9 +71,9 @@ func TestNewWithNoSandboxRunsNoLoginShell(t *testing.T) {
 			lookups.Add(1)
 			return "/bin/sh", nil
 		},
-		newUserEnvSource: func(sb sandboxer, kubetailDirs []string, startupFolders startupFoldersFunc, tmpDir string, findShell shellLookup) userEnvSource {
+		newUserEnvSource: func(sb sandboxer, kubetailDirs []string, startupFolders startupFoldersFunc, relocation shellstartup.Relocation, tmpDir string, findShell shellLookup) userEnvSource {
 			handed, built = sb, true
-			return newUserEnvSource(sb, kubetailDirs, startupFolders, tmpDir, findShell)
+			return newUserEnvSource(sb, kubetailDirs, startupFolders, relocation, tmpDir, findShell)
 		},
 	})
 

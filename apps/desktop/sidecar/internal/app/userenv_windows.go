@@ -14,6 +14,8 @@
 
 package app
 
+import "github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellstartup"
+
 import "context"
 
 // A userEnvSource is nothing: Windows runs no login shell.
@@ -25,7 +27,7 @@ type shellLookup any
 // accountShell is nothing, as shellLookup is.
 var accountShell shellLookup
 
-func newUserEnvSource(sandboxer, []string, startupFoldersFunc, string, shellLookup) userEnvSource {
+func newUserEnvSource(sandboxer, []string, startupFoldersFunc, shellstartup.Relocation, string, shellLookup) userEnvSource {
 	return nil
 }
 

@@ -59,7 +59,7 @@ func environThrough(ctx context.Context, shells *shellexec.Runner, find ShellLoo
 	if filepath.Base(shell) == "nu" {
 		return nil, fault(ReasonUnsupportedShell)
 	}
-	out, f := shells.Run(ctx, shellexec.Command{Shell: shell, Args: shellexec.InteractiveLogin(environCommand), Env: scrubbedEnv(shell), Limit: maxEnvironBytes, Done: func(buf []byte, _ int) bool {
+	out, f := shells.Run(ctx, shellexec.Command{Shell: shell, Args: shellexec.InteractiveLogin(environCommand), Env: scrubbedEnv(shell, shells.Relocation()), Limit: maxEnvironBytes, Done: func(buf []byte, _ int) bool {
 		_, ok := parseEnviron(buf)
 		return ok
 	}})

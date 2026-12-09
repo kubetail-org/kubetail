@@ -19,6 +19,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/oskeyring"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellstartup"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
 )
 
@@ -38,6 +39,7 @@ type builder struct {
 	userEnv        userEnvSource
 	startup        startupValues
 	startupFolders startupFoldersFunc
+	relocation     shellstartup.Relocation
 
 	settingsStore *settings.Store
 	keyring       oskeyring.Keyring

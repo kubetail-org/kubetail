@@ -568,7 +568,7 @@ func tool(t *testing.T) *Tool {
 	if !found {
 		t.Skip("no bash found on this machine")
 	}
-	tl, ok := newTool(shell, "bash", Paths{ShellDir: filepath.Join(k.runtime, "shell")}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
+	tl, ok := newTool(shell, "bash", Paths{ShellDir: filepath.Join(k.runtime, "shell")}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, nil, Cloud{})
 	if !ok {
 		t.Skip("no bash found on this machine")
 	}
@@ -743,14 +743,14 @@ func (f *fakeSandboxer) seen() []sandbox.Run {
 func TestNewTakesNoSandboxAsNone(t *testing.T) {
 	// t.Setenv sets the process's environment, so this test stays serial.
 	t.Setenv("SHELL", "")
-	none, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
+	none, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, nil, Cloud{})
 	if !ok {
 		t.Skip("no bash found on this machine")
 	}
 	assert.Nil(t, none.sandboxer)
 	assert.JSONEq(t, string(unsandboxedSchema), string(none.Definition().InputSchema))
 
-	some, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, &sandbox.Sandbox{}, nil, nil, nil, nil, Cloud{})
+	some, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, &sandbox.Sandbox{}, nil, nil, nil, nil, nil, Cloud{})
 	require.True(t, ok)
 	assert.NotNil(t, some.sandboxer)
 	assert.JSONEq(t, string(inputSchema), string(some.Definition().InputSchema))
@@ -816,7 +816,7 @@ func TestTheToolsHomeIsTheUsers(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	tl, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
+	tl, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, nil, Cloud{})
 	if !ok {
 		t.Skip("no bash found on this machine")
 	}
@@ -831,7 +831,7 @@ func TestNewSweepsWhatACrashLeft(t *testing.T) {
 	left := filepath.Join(shell, "cmd-left-behind")
 	require.NoError(t, os.MkdirAll(shell, 0o700))
 	require.NoError(t, os.WriteFile(left, []byte("x"), 0o400))
-	if _, ok := New(Paths{ShellDir: shell}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{}); !ok {
+	if _, ok := New(Paths{ShellDir: shell}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, nil, Cloud{}); !ok {
 		t.Skip("no bash found on this machine")
 	}
 	_, err := os.Stat(left)

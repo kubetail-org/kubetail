@@ -62,9 +62,9 @@ type Boundaries struct {
 
 // NewBoundaries is the boundaries of a run in home: never with Kubetail's directories
 // (kubetail), open, home's NoWrite with every shell's startup paths, where
-// the environment moves them too, and the links Kubetail followed.
-func NewBoundaries(never, kubetail []string, open sandbox.FilePolicy, home string, links []realpath.Link) Boundaries {
-	return Boundaries{Never: slices.Concat(never, kubetail), Open: open, Home: home, NoWrite: slices.Concat(sandbox.NoWrite(home), shellstartup.Paths(home, shellstartup.RelocationOf(os.Getenv))), Links: links}
+// relocation moves them too, and the links Kubetail followed.
+func NewBoundaries(never, kubetail []string, open sandbox.FilePolicy, home string, relocation shellstartup.Relocation, links []realpath.Link) Boundaries {
+	return Boundaries{Never: slices.Concat(never, kubetail), Open: open, Home: home, NoWrite: slices.Concat(sandbox.NoWrite(home), shellstartup.Paths(home, relocation)), Links: links}
 }
 
 // Rule names the check that refused a folder.
