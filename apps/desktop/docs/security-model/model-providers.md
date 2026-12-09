@@ -332,7 +332,7 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 
 ### MODEL-39
 
-- **Where:** `sidecar/internal/agent/catalog/ollama.go`, `sidecar/internal/app/runtime.go`
+- **Where:** `sidecar/internal/agent/catalog/ollama.go`, `sidecar/internal/app/build_llm.go`
 - **Records:** [keep Ollama off until the user turns it on](../adr/2026-12-01-keep-ollama-off-until-the-user-turns-it-on.md), [security record](../security/2026-12-01-ollama.md)
 - `TestOllamaBaseURL`, `TestOllamaBaseURLRefusesAnUnusableHost` — the reading, wildcard-to-loopback included.
 - `TestWithOllamaHost` — the host moves the row, and a debug base wins.

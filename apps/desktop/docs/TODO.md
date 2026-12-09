@@ -571,7 +571,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
 
 - **Monitor another integration** (an AWS account, a GCP project, an Azure subscription, a
   Cloudflare account, a host). It is a package behind `monitor.Integration`, its registration in
-  `runtime.go`, a value of `MonitorIntegration` and its signals. It decides then: targets the user
+  `build_agent.go`, a value of `MonitorIntegration` and its signals. It decides then: targets the user
   adds, with a config and a test; which connector it reads with, and what a target shows when it
   is signed out; signals the vendor already judged, with their own start and end times and
   severity; a read-only triage session behind its `Triager`; and a target per part for a target of

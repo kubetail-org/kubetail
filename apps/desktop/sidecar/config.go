@@ -42,7 +42,7 @@ type config struct {
 	App app.Config
 	// Folders is Kubetail's folders as the command line names them, which
 	// resolveFolders resolves into App.Folders.
-	Folders app.Named
+	Folders layout.Named
 	Socket  string
 	// Zero leaves the endpoint open to any process of this user, which is what
 	// a standalone dev run wants; the host always passes its own.
@@ -134,10 +134,10 @@ func configFromArgs(args []string, getenv func(string) string) (config, error) {
 }
 
 // resolveFolders follows the links of every folder cfg names, checks them,
-// and makes the sidecar's own (app.ResolveFolders). The log file is then in
+// and makes the sidecar's own (layout.ResolveFolders). The log file is then in
 // the resolved log folder.
 func resolveFolders(cfg *config) error {
-	folders, err := app.ResolveFolders(cfg.Folders)
+	folders, err := layout.ResolveFolders(cfg.Folders)
 	if err != nil {
 		return err
 	}

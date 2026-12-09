@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package app
+package layout
 
 import (
 	"os"
@@ -21,8 +21,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/app/layout"
 )
 
 // Each folder is required and absolute: a relative one would name another
@@ -90,13 +88,13 @@ func TestResolveFoldersAcceptsEachPlatformsLayout(t *testing.T) {
 
 	for _, c := range []struct {
 		name     string
-		platform layout.Platform
-		roots    func(root string) layout.Roots
+		platform Platform
+		roots    func(root string) Roots
 	}{
-		{"linux", layout.Linux, linuxRoots},
-		{"macos", layout.MacOS, macOSRoots},
-		{"windows", layout.Windows, windowsRoots},
-		{"windows with one root", layout.Windows, sharedWindowsRoots},
+		{"linux", Linux, linuxRoots},
+		{"macos", MacOS, macOSRoots},
+		{"windows", Windows, windowsRoots},
+		{"windows with one root", Windows, sharedWindowsRoots},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			root := scratch(t)
@@ -140,7 +138,7 @@ func TestResolveFoldersTakesWindowsFoldersWindowsPlaces(t *testing.T) {
 	t.Parallel()
 
 	windowsNamed := func(root, profile string) Named {
-		n := namedOn(layout.Windows, root, sharedWindowsRoots(root))
+		n := namedOn(Windows, root, sharedWindowsRoots(root))
 		n.Profile = profile
 		return n
 	}
@@ -180,7 +178,7 @@ func TestResolveFoldersRefusesAnUnknownWindowsProfile(t *testing.T) {
 	t.Parallel()
 
 	root := scratch(t)
-	n := namedOn(layout.Windows, root, sharedWindowsRoots(root))
+	n := namedOn(Windows, root, sharedWindowsRoots(root))
 	n.Profile = ""
 
 	_, err := ResolveFolders(n)

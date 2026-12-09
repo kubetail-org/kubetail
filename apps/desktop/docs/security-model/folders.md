@@ -58,20 +58,21 @@ Kubetail's folders are the fence a sandboxed command must not read, and a symlin
 
 ### FOLD-3
 
-- **Where:** `sidecar/internal/app/subfolders.go`, `sidecar/internal/app/folders.go`
+- **Where:** `sidecar/internal/app/subfolders.go`, `sidecar/internal/app/layout/folders.go`, `sidecar/internal/app/paths.go`
 - **Records:** [Kubetail's folders are resolved once](../security/2026-11-24-kubetails-folders-are-resolved-once.md)
 - `TestALinkedLayoutFolderIsResolved`, `TestARootUnderALinkedParentIsResolved` — each layout folder's links are followed once, at start, and the fence holds the resolved paths.
+- `TestALinkedLayoutFolderIsFencedAtItsTarget` — the resolved target, not the link, reaches the Bash deny list.
 
 ### FOLD-4
 
-- **Where:** `sidecar/internal/app/subfolders.go`, `sidecar/internal/app/folders.go`
+- **Where:** `sidecar/internal/app/subfolders.go`, `sidecar/internal/app/layout/folders.go`
 - **Records:** [Kubetail's folders are resolved once](../security/2026-11-24-kubetails-folders-are-resolved-once.md)
 - `TestALinkedLayoutFolderWhoseTargetIsMissingFailsTheStart` — a link to nothing fails the start.
 - `TestACycleOfLinksAtALayoutFolderFailsTheStart` — a cycle of links fails the start.
 
 ### FOLD-5
 
-- **Where:** `sidecar/internal/app/subfolders.go`, `sidecar/internal/app/folders.go`
+- **Where:** `sidecar/internal/app/subfolders.go`, `sidecar/internal/app/layout/folders.go`
 - **Records:** [Kubetail's folders are resolved once](../security/2026-11-24-kubetails-folders-are-resolved-once.md)
 - `TestKindsLinkedOntoOneAnotherFailTheStart` — two kinds linked to one folder, or one linked inside another.
 
@@ -142,14 +143,14 @@ Kubetail's folders are the fence a sandboxed command must not read, and a symlin
 
 ### FOLD-16
 
-- **Where:** `sidecar/internal/app/folders.go`
+- **Where:** `sidecar/internal/app/layout/folders.go`
 - `TestALinkedRuntimeFolderFailsTheStart` — a runtime folder that is itself a link fails the start.
 - `TestARuntimeFolderUnderALinkedParentIsResolved` — the path above it is followed.
 - Note: neither this check nor the one before each sandboxed run checks a folder above it.
 
 ### FOLD-17
 
-- **Where:** `src-tauri/src/paths.rs`, `sidecar/internal/app/layout/make.go`, `sidecar/internal/app/app.go`, `sidecar/internal/lib/rootdir`, `sidecar/internal/agent/chat/chatdir.go`, `sidecar/umask_unix.go`
+- **Where:** `src-tauri/src/paths.rs`, `sidecar/internal/app/layout/make.go`, `sidecar/internal/app/layout/folders.go`, `sidecar/internal/lib/rootdir`, `sidecar/internal/agent/chat/chatdir.go`, `sidecar/umask_unix.go`
 - `ensure_data_dir_creates_and_tightens_to_0700` — the data directory.
 - `config_dir_is_created_owner_only`, `an_open_config_dir_is_tightened`, `a_config_dir_under_a_linked_root_is_made_owner_only` — the config directory.
 - `TestMakeOwnerOnlyMakesAndTightensTo0700` — a directory is made and tightened to 0700.

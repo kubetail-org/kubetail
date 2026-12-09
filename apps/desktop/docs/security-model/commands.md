@@ -143,10 +143,10 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-6
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/app/app.go`, `sidecar/internal/agent/catalog`
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/app/build_agent.go`, `sidecar/internal/agent/catalog`
 - **Records:** [bash offered to every turn](../security/2026-09-22-bash-offered-to-every-turn.md)
 - `TestEachListIsOneToolOfEachKind`, `TestBashIsOfferedWhenItIsFound` — every provider's list names bash, and it is offered where a shell is found.
-- Note: `app.go`'s `chatTools` puts bash in the box wherever `bash.New` finds a shell, and every provider's list in `catalog` names it.
+- Note: `build_agent.go`'s `chatTools` puts bash in the box wherever `bash.New` finds a shell, and every provider's list in `catalog` names it.
 
 ### CMD-7
 
@@ -510,7 +510,7 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-61
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`, `sidecar/internal/app/app.go`
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`, `sidecar/internal/app/build_run.go`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md)
 - `TestTheShellIsTheLoginShellWhenItIsZshOrBash` — the shell is `$SHELL` when it is zsh or bash, else bash on `PATH`.
 
@@ -540,13 +540,13 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-66
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`, `sidecar/internal/app/app.go`
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`, `sidecar/internal/app/build_run.go`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md), [the sandbox's own environment](../security/2026-10-02-the-sandboxs-own-environment.md)
 - `TestTheSnapshotIsTakenOnTheFirstRunOutside`, `TestTheStopReapsASnapshotStartedLate`, `TestNoSnapshotStartsAfterTheStop` — one is taken once, on first need, and never after the stop.
 
 ### CMD-67
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`, `sidecar/internal/app/app.go`
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`, `sidecar/internal/app/build_run.go`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md)
 - `TestStoppingTheSnapshotReapsTheShell` — the shell dies with the sidecar.
 - `TestAppTakesTheSnapshotOnlyWhenAsked` — no test's app takes one.
@@ -559,7 +559,7 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-69
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`, `sidecar/internal/app/app.go`
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`, `sidecar/internal/app/build_run.go`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md)
 - `TestTheSnapshotIsTakenInTheSandbox`, `TestTheSnapshotsShellReadsTheHome`, `TestANeverListVariableIsDropped`, `TestLaunchSetsTheSession` — the snapshot's login shell runs in the sandbox.
 

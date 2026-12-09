@@ -44,6 +44,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/catalog"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/app/layout"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/app/userenv"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb/appdbtest"
@@ -397,7 +398,7 @@ func TestTheLaunchRunsTheShellOnce(t *testing.T) {
 
 	data := t.TempDir()
 	source := stubUserEnvSource(userenv.Result{Path: []string{"/usr/bin", "bin"}}, nil)
-	a, err = New(t.Context(), withDirs(t, Config{Folders: Folders{Data: data}, RunLoginShell: true, newUserEnvSource: always(source)}))
+	a, err = New(t.Context(), withDirs(t, Config{Folders: layout.Folders{Data: data}, RunLoginShell: true, newUserEnvSource: always(source)}))
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, a.Close()) })
 	assert.Equal(t, partIndex(t, a, "shell snapshot")-1, partIndex(t, a, "shell PATH"))
@@ -425,7 +426,7 @@ func TestAnEmptyShellPathKeepsTheLastRow(t *testing.T) {
 	require.NoError(t, db.Close())
 
 	source := stubUserEnvSource(userenv.Result{}, &userenv.Fault{Reason: "bad output"})
-	a, err := New(t.Context(), withDirs(t, Config{Folders: Folders{Data: data}, RunLoginShell: true, newUserEnvSource: always(source)}))
+	a, err := New(t.Context(), withDirs(t, Config{Folders: layout.Folders{Data: data}, RunLoginShell: true, newUserEnvSource: always(source)}))
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, a.Close()) })
 	startApp(t, a)

@@ -34,13 +34,13 @@ func scratch(t *testing.T) string {
 
 // namedOn is platform's layout over roots under root, root its profile, and
 // a runtime folder of its own.
-func namedOn(platform layout.Platform, root string, roots layout.Roots) Named {
+func namedOn(platform layout.Platform, root string, roots layout.Roots) layout.Named {
 	l := layout.Of(platform, "", roots)
 	runtime := l.Runtime
 	if runtime == "" {
 		runtime = filepath.Join(root, "run")
 	}
-	return Named{Platform: platform, Layout: l, Data: l.Data, Cache: l.Cache, Runtime: runtime, Profile: root}
+	return layout.Named{Platform: platform, Layout: l, Data: l.Data, Cache: l.Cache, Runtime: runtime, Profile: root}
 }
 
 // linuxRoots is each XDG root its own folder under root.
@@ -52,7 +52,7 @@ func linuxRoots(root string) layout.Roots {
 }
 
 // linuxNamed is Linux's layout over linuxRoots.
-func linuxNamed(root string) Named {
+func linuxNamed(root string) layout.Named {
 	return namedOn(layout.Linux, root, linuxRoots(root))
 }
 
@@ -79,14 +79,14 @@ func sharedWindowsRoots(root string) layout.Roots {
 // testFolders is ResolveFolders over this platform's layout on roots under
 // t.TempDir(), the runtime folder in a scratch folder of its own on Unix. It
 // fails the test on an error.
-func testFolders(t *testing.T) Folders {
+func testFolders(t *testing.T) layout.Folders {
 	t.Helper()
 	root := scratch(t)
 	n := namedOn(layout.Current(), root, linuxRoots(root))
 	if n.Layout.Runtime == "" {
 		n.Runtime = filepath.Join(t.TempDir(), "run")
 	}
-	f, err := ResolveFolders(n)
+	f, err := layout.ResolveFolders(n)
 	require.NoError(t, err)
 	return f
 }

@@ -192,7 +192,7 @@ ships yet.
 
 ## Bash (`tools/bash`)
 
-**A turn can run a command, once the user says so.** `app.go`'s `chatTools` is the one
+**A turn can run a command, once the user says so.** `build_agent.go`'s `chatTools` is the one
 `tools.NewBox`; it offers Bash wherever `bash.New` finds a shell. `sandboxStateOf` builds the one
 `sandbox.State`: `NetworkAvailable` is true wherever the sandbox is on macOS and only with a `pasta`
 that passed the probe on Linux, and a sandbox with no shell clears the network answer with it

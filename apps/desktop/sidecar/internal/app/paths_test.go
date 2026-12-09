@@ -30,7 +30,7 @@ func TestEveryPathIsUnderItsKind(t *testing.T) {
 	t.Parallel()
 
 	data, cache, runtime := filepath.FromSlash("/d"), filepath.FromSlash("/c"), filepath.FromSlash("/r")
-	p := pathsOf(Config{Folders: Folders{Data: data, Cache: cache, Runtime: runtime}})
+	p := pathsOf(Config{Folders: layout.Folders{Data: data, Cache: cache, Runtime: runtime}})
 
 	for want, got := range map[string]string{
 		filepath.Join(data, "sidecar.lock"):         p.LockFile,
@@ -57,8 +57,8 @@ func TestAWorktreesShellFolderIsItsOwn(t *testing.T) {
 	t.Parallel()
 
 	runtime := filepath.FromSlash("/r")
-	plain := pathsOf(Config{Folders: Folders{Runtime: runtime}})
-	worktree := pathsOf(Config{Folders: Folders{Runtime: runtime}, DevID: "abc1234"})
+	plain := pathsOf(Config{Folders: layout.Folders{Runtime: runtime}})
+	worktree := pathsOf(Config{Folders: layout.Folders{Runtime: runtime}, DevID: "abc1234"})
 
 	assert.Equal(t, filepath.Join(runtime, "shell-abc1234"), worktree.Bash.ShellDir)
 	assert.Equal(t, filepath.Join(runtime, "shell"), plain.Bash.ShellDir)
@@ -69,16 +69,16 @@ func TestTheLogDirectoryIsKubetails(t *testing.T) {
 
 	data, cache, runtime := filepath.FromSlash("/d"), filepath.FromSlash("/c"), filepath.FromSlash("/r")
 	logs := filepath.FromSlash("/u/Library/Logs/Kubetail")
-	p := pathsOf(Config{Folders: Folders{Data: data, Cache: cache, Runtime: runtime, Layout: layout.Layout{Logs: logs}}})
+	p := pathsOf(Config{Folders: layout.Folders{Data: data, Cache: cache, Runtime: runtime, Layout: layout.Layout{Logs: logs}}})
 	assert.Equal(t, []string{data, cache, runtime, logs}, p.Bash.DeniedDirs,
 		"a log directory outside the three is one of Kubetail's directories, which the file tools are fenced out of too")
 
 	nested := filepath.Join(data, "logs")
-	p = pathsOf(Config{Folders: Folders{Data: data, Cache: cache, Runtime: runtime, Layout: layout.Layout{Logs: nested}}})
+	p = pathsOf(Config{Folders: layout.Folders{Data: data, Cache: cache, Runtime: runtime, Layout: layout.Layout{Logs: nested}}})
 	assert.Equal(t, []string{data, cache, runtime, nested}, p.Bash.DeniedDirs,
 		"one under the data directory keeps its entry, since the file tools compare folders as files")
 
-	p = pathsOf(Config{Folders: Folders{Data: data, Cache: cache, Runtime: runtime, Layout: layout.Layout{Logs: data}}})
+	p = pathsOf(Config{Folders: layout.Folders{Data: data, Cache: cache, Runtime: runtime, Layout: layout.Layout{Logs: data}}})
 	assert.Equal(t, []string{data, cache, runtime}, p.Bash.DeniedDirs, "one that is the data directory adds nothing")
 }
 
@@ -88,11 +88,11 @@ func TestTheStateDirectoryIsKubetails(t *testing.T) {
 	data, cache, runtime := filepath.FromSlash("/d"), filepath.FromSlash("/c"), filepath.FromSlash("/r")
 	state := filepath.FromSlash("/u/.local/state/kubetail")
 	logs := filepath.Join(state, "logs")
-	p := pathsOf(Config{Folders: Folders{Data: data, Cache: cache, Runtime: runtime, Layout: layout.Layout{Logs: logs, State: state}}})
+	p := pathsOf(Config{Folders: layout.Folders{Data: data, Cache: cache, Runtime: runtime, Layout: layout.Layout{Logs: logs, State: state}}})
 	assert.Equal(t, []string{data, cache, runtime, logs, state}, p.Bash.DeniedDirs,
 		"the state directory holds the window frame and the webview's profile beside the logs")
 
-	p = pathsOf(Config{Folders: Folders{Data: data, Cache: cache, Runtime: runtime, Layout: layout.Layout{State: data}}})
+	p = pathsOf(Config{Folders: layout.Folders{Data: data, Cache: cache, Runtime: runtime, Layout: layout.Layout{State: data}}})
 	assert.Equal(t, []string{data, cache, runtime}, p.Bash.DeniedDirs, "one that is the data directory adds nothing")
 }
 
@@ -102,7 +102,7 @@ func TestTheAppFolderIsKubetails(t *testing.T) {
 	app := filepath.FromSlash("/u/Library/Application Support/Kubetail")
 	data, state := filepath.Join(app, "data"), filepath.Join(app, "state")
 	cache, runtime := filepath.FromSlash("/c"), filepath.FromSlash("/r")
-	p := pathsOf(Config{Folders: Folders{Data: data, Cache: cache, Runtime: runtime, Layout: layout.Layout{State: state, App: app}}})
+	p := pathsOf(Config{Folders: layout.Folders{Data: data, Cache: cache, Runtime: runtime, Layout: layout.Layout{State: state, App: app}}})
 	assert.Equal(t, []string{data, cache, runtime, state, app}, p.Bash.DeniedDirs,
 		"the folder holding the kinds is fenced beside them, so nothing is written among them")
 }
@@ -116,7 +116,7 @@ func TestTheConfigsAppFolderIsKubetails(t *testing.T) {
 	appOnConfigRoot := filepath.FromSlash("/u/AppData/Roaming/Kubetail")
 	data, config := filepath.Join(app, "data"), filepath.Join(appOnConfigRoot, "config")
 	cache, runtime := filepath.Join(app, "cache"), filepath.Join(app, "run")
-	cfg := Config{Folders: Folders{Data: data, Cache: cache, Runtime: runtime, Layout: layout.Layout{Config: config, App: app, AppOnConfigRoot: appOnConfigRoot}}}
+	cfg := Config{Folders: layout.Folders{Data: data, Cache: cache, Runtime: runtime, Layout: layout.Layout{Config: config, App: app, AppOnConfigRoot: appOnConfigRoot}}}
 	assert.Equal(t, []string{data, cache, runtime, config, app, appOnConfigRoot}, pathsOf(cfg).Bash.DeniedDirs,
 		"the config's folder is fenced beside the config, so nothing is written next to it")
 
@@ -130,15 +130,15 @@ func TestTheConfigDirectoryIsKubetails(t *testing.T) {
 
 	data, cache, runtime := filepath.FromSlash("/d"), filepath.FromSlash("/c"), filepath.FromSlash("/r")
 	config := filepath.FromSlash("/u/.config/Kubetail")
-	p := pathsOf(Config{Folders: Folders{Data: data, Cache: cache, Runtime: runtime, Layout: layout.Layout{Config: config}}})
+	p := pathsOf(Config{Folders: layout.Folders{Data: data, Cache: cache, Runtime: runtime, Layout: layout.Layout{Config: config}}})
 	assert.Equal(t, []string{data, cache, runtime, config}, p.Bash.DeniedDirs,
 		"the config directory holds host.json, which the file tools are fenced out of")
 
-	p = pathsOf(Config{Folders: Folders{Data: data, Cache: cache, Runtime: runtime, Layout: layout.Layout{Config: data}}})
+	p = pathsOf(Config{Folders: layout.Folders{Data: data, Cache: cache, Runtime: runtime, Layout: layout.Layout{Config: data}}})
 	assert.Equal(t, []string{data, cache, runtime}, p.Bash.DeniedDirs, "one that is the data directory adds nothing")
 
 	nested := filepath.Join(data, "config")
-	p = pathsOf(Config{Folders: Folders{Data: data, Cache: cache, Runtime: runtime, Layout: layout.Layout{Config: nested}}})
+	p = pathsOf(Config{Folders: layout.Folders{Data: data, Cache: cache, Runtime: runtime, Layout: layout.Layout{Config: nested}}})
 	assert.Equal(t, []string{data, cache, runtime, nested}, p.Bash.DeniedDirs,
 		"one under another keeps its entry, since the file tools compare folders as files")
 }
@@ -150,7 +150,7 @@ func TestTheLayoutsDataAndCacheAreKubetails(t *testing.T) {
 
 	data, cache, runtime := filepath.FromSlash("/d"), filepath.FromSlash("/c"), filepath.FromSlash("/r")
 	l := layout.Layout{Data: filepath.FromSlash("/l/data"), Cache: filepath.FromSlash("/l/cache")}
-	p := pathsOf(Config{Folders: Folders{Data: data, Cache: cache, Runtime: runtime, Layout: l}})
+	p := pathsOf(Config{Folders: layout.Folders{Data: data, Cache: cache, Runtime: runtime, Layout: l}})
 	assert.Equal(t, []string{data, cache, runtime, l.Data, l.Cache}, p.Bash.DeniedDirs)
 }
 
@@ -177,7 +177,7 @@ func TestEveryResolvedFolderIsFenced(t *testing.T) {
 			for _, dir := range n.Layout.Dirs() {
 				require.NoError(t, os.MkdirAll(dir, 0o700))
 			}
-			f, err := ResolveFolders(n)
+			f, err := layout.ResolveFolders(n)
 			require.NoError(t, err)
 
 			fence := pathsOf(Config{Folders: f}).Bash.DeniedDirs

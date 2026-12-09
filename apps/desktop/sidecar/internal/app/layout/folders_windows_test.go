@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package app
+package layout
 
 import (
 	"os"
@@ -22,8 +22,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/app/layout"
 )
 
 // A layout folder junctioned out of the profile fails the start; one
@@ -41,7 +39,7 @@ func TestAJunctionOutOfTheProfileFailsTheStart(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			root := scratch(t)
-			n := namedOn(layout.Windows, root, sharedWindowsRoots(root))
+			n := namedOn(Windows, root, sharedWindowsRoots(root))
 			target := c.target(root)
 			require.NoError(t, os.MkdirAll(target, 0o700))
 			require.NoError(t, os.MkdirAll(filepath.Dir(n.Layout.App), 0o700))

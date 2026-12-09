@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package app
+package layout
 
 import (
 	"errors"
@@ -22,14 +22,13 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/app/layout"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
 )
 
 // Named is Kubetail's folders as the command line names them, unresolved.
 type Named struct {
-	Platform layout.Platform
-	Layout   layout.Layout
+	Platform Platform
+	Layout   Layout
 	// Data, Cache and Runtime are the layout's, or a debug build's moved ones.
 	Data, Cache, Runtime string
 	// Profile is the user's home, which on Windows is the profile every
@@ -39,7 +38,7 @@ type Named struct {
 
 // Folders is where Kubetail keeps its files, every path resolved.
 type Folders struct {
-	Layout               layout.Layout
+	Layout               Layout
 	Data, Cache, Runtime string
 	// Links is each link followed to reach them.
 	Links []realpath.Link
@@ -66,7 +65,7 @@ func ResolveFolders(n Named) (Folders, error) {
 	if err := checkLayout(n.Platform, f); err != nil {
 		return Folders{}, err
 	}
-	if n.Platform == layout.Windows {
+	if n.Platform == Windows {
 		if err := checkInProfile(n, f.Layout); err != nil {
 			return Folders{}, err
 		}
@@ -76,13 +75,13 @@ func ResolveFolders(n Named) (Folders, error) {
 
 // follow is n with every folder's links followed, and the links met.
 func follow(n Named) (Folders, error) {
-	resolved, links, err := layout.Resolve(n.Layout)
+	resolved, links, err := Resolve(n.Layout)
 	if err != nil {
 		return Folders{}, err
 	}
 	resolveRuntime := realpath.Followed
-	if n.Platform != layout.Windows {
-		resolveRuntime = layout.ResolveRuntime
+	if n.Platform != Windows {
+		resolveRuntime = ResolveRuntime
 	}
 	f := Folders{Layout: resolved}
 	for _, d := range []struct {
@@ -121,7 +120,7 @@ func makeFolders(f Folders) error {
 	} {
 		var err error
 		if d.layouts != "" && realpath.Same(d.path, d.layouts) {
-			err = layout.MakeOwnerOnly(f.Layout, d.layouts)
+			err = MakeOwnerOnly(f.Layout, d.layouts)
 		} else {
 			err = os.MkdirAll(d.path, 0o700)
 		}
@@ -151,14 +150,14 @@ type kind struct {
 
 // allowedInside is, per platform, the kinds each holder may hold. Allowed is
 // not required: a kind linked out of its holder is fine.
-var allowedInside = map[layout.Platform]map[string][]string{
-	layout.Linux: {
+var allowedInside = map[Platform]map[string][]string{
+	Linux: {
 		stateDirectory: {logDirectory},
 	},
-	layout.MacOS: {
+	MacOS: {
 		appFolder: {dataDirectory, configDirectory, stateDirectory},
 	},
-	layout.Windows: {
+	Windows: {
 		appFolder:             {dataDirectory, stateDirectory, cacheDirectory, runtimeDirectory, logDirectory},
 		stateDirectory:        {logDirectory},
 		appFolderOnConfigRoot: {configDirectory},
@@ -169,10 +168,10 @@ var allowedInside = map[layout.Platform]map[string][]string{
 // another where the platform's layout does not put it, compared as files.
 // Windows' app folder and the one on the config root may be one folder, and
 // are then one holder.
-func checkLayout(platform layout.Platform, f Folders) error {
+func checkLayout(platform Platform, f Folders) error {
 	holds := maps.Clone(allowedInside[platform])
 	appOnConfig := f.Layout.AppOnConfigRoot
-	if platform == layout.Windows && appOnConfig != "" && realpath.Relation(f.Layout.App, appOnConfig) == realpath.SameFolder {
+	if platform == Windows && appOnConfig != "" && realpath.Relation(f.Layout.App, appOnConfig) == realpath.SameFolder {
 		holds[appFolder] = slices.Concat(holds[appFolder], holds[appFolderOnConfigRoot])
 		appOnConfig = ""
 	}
@@ -207,7 +206,7 @@ func checkLayout(platform layout.Platform, f Folders) error {
 // checkInProfile refuses a Windows layout folder a link leads out of the user
 // profile, or onto it, whose ACL is what keeps the folder private. A debug
 // build's moved folder is the developer's own, and is not checked.
-func checkInProfile(n Named, resolved layout.Layout) error {
+func checkInProfile(n Named, resolved Layout) error {
 	if n.Profile == "" {
 		return errors.New("the user profile is unknown, and Kubetail keeps its folders inside it")
 	}

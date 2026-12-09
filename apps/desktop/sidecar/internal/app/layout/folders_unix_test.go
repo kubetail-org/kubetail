@@ -14,7 +14,7 @@
 
 //go:build !windows
 
-package app
+package layout
 
 import (
 	"os"
@@ -24,7 +24,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/app/layout"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
 )
 
@@ -53,8 +52,7 @@ func assertPerm(t *testing.T, want os.FileMode, dirs ...string) {
 	}
 }
 
-// A layout folder that is a link starts, and is named by its target, which
-// is what the fence holds.
+// A layout folder that is a link starts, and is named by its target.
 func TestALinkedLayoutFolderIsResolved(t *testing.T) {
 	t.Parallel()
 
@@ -70,9 +68,6 @@ func TestALinkedLayoutFolderIsResolved(t *testing.T) {
 	assert.Equal(t, target, f.Cache)
 	assert.Equal(t, target, f.Layout.Cache)
 	assert.Equal(t, []realpath.Link{{Name: n.Cache, Parent: filepath.Dir(n.Cache)}}, f.Links)
-	assert.Contains(t, pathsOf(Config{Folders: f}).Bash.DeniedDirs, target)
-	assert.NotContains(t, pathsOf(Config{Folders: f}).Bash.DeniedDirs, n.Cache)
-	assert.Equal(t, f.Links, pathsOf(Config{Folders: f}).Bash.Links, "a run and a grant read them")
 }
 
 // A root reached through a linked parent starts, and is named by where the
@@ -85,14 +80,13 @@ func TestARootUnderALinkedParentIsResolved(t *testing.T) {
 	require.NoError(t, os.MkdirAll(target, 0o700))
 	home := filepath.Join(root, "home")
 	symlink(t, target, home)
-	n := namedOn(layout.Linux, root, linuxRoots(home))
+	n := namedOn(Linux, root, linuxRoots(home))
 
 	f, err := ResolveFolders(n)
 
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(target, "cache", "kubetail"), f.Cache)
 	assert.Equal(t, []string{root}, realpath.Parents(f.Links))
-	assert.Contains(t, pathsOf(Config{Folders: f}).Bash.DeniedDirs, f.Cache)
 }
 
 // A layout folder that is a link to nothing fails the start, naming both.
@@ -236,7 +230,7 @@ func TestResolveFoldersTightensItsFoldersAndTheAppFolderAbove(t *testing.T) {
 	t.Parallel()
 
 	root := scratch(t)
-	n := namedOn(layout.MacOS, root, macOSRoots(root))
+	n := namedOn(MacOS, root, macOSRoots(root))
 	leaveOpen(t, n.Layout.App, n.Data, n.Cache)
 
 	_, err := ResolveFolders(n)
@@ -283,7 +277,7 @@ func TestResolveFoldersTightensTheLayoutsFolderReachedThroughALink(t *testing.T)
 	t.Parallel()
 
 	root := scratch(t)
-	n := namedOn(layout.MacOS, root, macOSRoots(root))
+	n := namedOn(MacOS, root, macOSRoots(root))
 	leaveOpen(t, n.Layout.App, n.Data)
 	n.Data = filepath.Join(root, "data-link")
 	symlink(t, n.Layout.Data, n.Data)
@@ -299,7 +293,7 @@ func TestResolveFoldersFailsOnAWindowsProfileLinkedToNothing(t *testing.T) {
 	t.Parallel()
 
 	root := scratch(t)
-	n := namedOn(layout.Windows, root, sharedWindowsRoots(root))
+	n := namedOn(Windows, root, sharedWindowsRoots(root))
 	n.Profile = filepath.Join(root, "profile")
 	symlink(t, filepath.Join(root, "gone"), n.Profile)
 
@@ -323,7 +317,7 @@ func TestResolveFoldersRefusesALinkOutOfTheWindowsProfile(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			root := scratch(t)
-			n := namedOn(layout.Windows, root, sharedWindowsRoots(root))
+			n := namedOn(Windows, root, sharedWindowsRoots(root))
 			target := c.target(root)
 			symlink(t, target, n.Layout.App)
 
