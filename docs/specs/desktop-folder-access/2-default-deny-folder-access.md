@@ -59,7 +59,7 @@ A new chat needs its own grant unless Andres selected **Always**.
 
 PATH follows these rules:
 
-- A PATH entry imported from the shell can search a folder that is already readable.
+- A PATH entry imported from the shell can search a folder that is already readable. It opens nothing by itself: where its folder is not readable, a command finds no tool there.
 - A folder the user explicitly adds to PATH goes through the existing grant checks.
 - Linuxbrew needs its installation prefix, `/home/linuxbrew/.linuxbrew`.
 
@@ -116,7 +116,8 @@ Today the launch shell runs before the app opens `app.db`. The saved grants are 
 
 Rules for step 3:
 
-- Read the grants through the folder grants service (`services/foldergrants`) over that database. It checks each grant with the settings service and the sandbox’s filesystem rules.
+- Read the grants from that database with `foldergrants.StartupFolders`. The folder grants service is not built yet, so this is a function of its package.
+- Check each grant as a stored grant (`foldercheck.CheckStored`) when the shell’s policy is built. A grant that fails, for example one that has become a link, is left out.
 - These checks must work with an empty store.
 - These checks must work without the PATH the shell is about to produce.
 
@@ -178,7 +179,7 @@ A redirect is a variable that points startup at another directory. What it opens
 | Redirect | What opens |
 | --- | --- |
 | Inside the user’s resolved home | Only the named entries. |
-| Into another personal tree | Nothing, until the user adds an explicit read-only Always grant. |
+| Outside the user’s resolved home, such as into another person’s home | Nothing new. The files load only where a System read or an explicit read-only Always grant already covers them. |
 | Computed inside a profile | Only what fits an existing read or a read-only Always grant. |
 
 Never grant an entire config root from an environment value.
@@ -190,6 +191,7 @@ Examples:
 | `ZDOTDIR=~/.zsh-config` in the incoming environment | `~/.zsh-config/.zshrc` and the other four named files open. Other files in `~/.zsh-config` stay closed. |
 | `XDG_CONFIG_HOME=~/.config` | `~/.config/fish/config.fish` opens for fish. `~/.config` as a whole does not open. |
 | `XDG_CONFIG_HOME=/home/company/bo/config` for Alice | Nothing opens until Alice adds a read-only Always grant. |
+| `ZDOTDIR=/opt/zsh` | The files load with no grant: `/opt` is a System read. |
 | A home `.zshenv` sets `ZDOTDIR=~/.config/zsh` | It fits an existing read: the named files under `~/.config/zsh` are startup inputs. |
 | A home `.zshenv` sets `ZDOTDIR=~/dotfiles/zsh` | The files there load only after a read-only Always grant covers them. |
 
@@ -289,7 +291,7 @@ These rules cover each automatically discovered toolchain, shell, startup or imp
   - an approved location inside the user’s resolved home,
   - an explicitly named platform tool prefix (Linuxbrew’s installation).
 - Reject a discovered directory that contains the homes parent.
-- Reject a discovered directory that spans the home or its ancestors.
+- Reject a discovered directory that is the user’s home or contains it.
 - When the home equals the homes parent, allow only the named startup and tool entries there. A link into another subtree cannot qualify by sharing that parent.
 - Apply the checks to the final directory the policy would expose, including any parent inferred from a shell binary.
 - Apply them again on refresh.
@@ -304,7 +306,8 @@ Examples for Alice, whose home is `/home/company/alice`:
 | `/home/linuxbrew/.linuxbrew` | Accepted: the named platform tool prefix |
 | A recognized tool location that is a link to a folder in `/home/company/bo` | Rejected: the target is compared, not the link |
 | `/home`, or any folder that contains it | Rejected: it contains the homes parent |
-| `/home/company` | Rejected: it is an ancestor of her home |
+| `/home/company` | Rejected: it contains her home |
+| `/home/company/alice` | Rejected: it is her whole home |
 
 An example of another spelling: on macOS `/Users/bo` and `/System/Volumes/Data/Users/bo` are the same folder. macOS calls this link a firmlink. The system read of `/System` must not open Bo’s files through the second spelling.
 
@@ -325,7 +328,9 @@ For Alice at `/home/company/alice`:
 
 A grant to any other permitted directory is recursive, even if it contains another person’s files. Without enumerating accounts, Kubetail cannot tell whether an arbitrary shared directory contains a home. The OS checks every read. So in `/home/company/bo/specs`, a file that Alice’s account has no permission to read stays unreadable.
 
-Recheck saved grants, including chat and PATH grants, by the same rule and let users remove rejected entries.
+Recheck saved grants, including chat and PATH grants, with the same rules as new ones, and let users remove rejected entries. A saved grant for the homes parent must stop applying and remain removable.
+
+For example, an existing install has a saved Always grant on `/Users`. After the update, commands no longer read through it. Settings still lists it so the user can remove it.
 
 #### The wide-folder warning
 
@@ -336,32 +341,29 @@ Recheck saved grants, including chat and PATH grants, by the same rule and let u
 - Settings should still explain that consequence before the grant.
 - Keep the existing restrictions on writes to the home.
 - Keep the existing restrictions on writes to code that runs outside the sandbox.
-- Revalidate saved grants with the same rules as new ones.
-- A saved grant for the homes parent must stop applying and remain removable.
-
-For example, an existing install has a saved Always grant on `/Users`. After the update, commands no longer read through it. Settings still lists it so the user can remove it.
+- Saved grants get the same warning and restrictions when they are rechecked.
 
 ## Build order
 
-1. **Planned.** The narrower shell policy.
+1. **In progress** ([#1945](https://github.com/kubetail-org/kubetail/pull/1945), [#1946](https://github.com/kubetail-org/kubetail/pull/1946), [#1947](https://github.com/kubetail-org/kubetail/pull/1947)). The narrower shell policy.
    - Implement the startup reads, link targets, eligible grants, launch order, and the Settings group, note and suggestions.
    - Verify the startup table with the actual shells.
    - Test first launch, an empty store, refresh after revocation, and startup failure cleanup.
    - Give the snapshot its SBX-27 policy and check probes against the command defaults.
    - Run the macOS firmlink case on the base revision and against the narrower policy before removing home exclusions.
-2. **Planned.** Remove home enumeration.
+2. **Planned** ([#1948](https://github.com/kubetail-org/kubetail/pull/1948)). Remove home enumeration.
    - Do it after the narrower shell policy passes on Linux and macOS, in a subsequent implementation PR.
    - Revalidate saved grants and check Settings, file tools and sandboxed commands against the same rules.
    - Retain timeouts for disk operations that can stall.
-   - PR #1892 closed without merging. [PR #1892](https://github.com/kubetail-org/kubetail/pull/1892)
-3. **Planned.** Run the full acceptance cases with bubblewrap and Seatbelt, including grants to a shared folder on a machine whose homes parent cannot be listed.
+   - [PR #1892](https://github.com/kubetail-org/kubetail/pull/1892) closed without merging.
+3. **Planned** ([#1949](https://github.com/kubetail-org/kubetail/pull/1949)). Run the full acceptance cases with bubblewrap and Seatbelt, including grants to a shared folder on a machine whose homes parent cannot be listed.
 
 ## Proposed rollout acceptance cases
 
 **No grants**
 
 - An ordinary command and a startup script run by `Confined` can use a recognized tool.
-- Neither can read a test file in the user’s project or in a sibling home, even when the OS permits the read.
+- Neither can read a test file in the user’s project, which is a folder outside the workspace, or in a sibling home, even when the OS permits the read.
 
 **A chat grant for the specs folder**
 
@@ -433,7 +435,7 @@ For example, an existing install has a saved Always grant on `/Users`. After the
 - Record the change to other-home grants and shell startup in a desktop ADR and security record.
 - Supersede the affected decisions in [the login-shell ADR](../../../apps/desktop/docs/adr/2026-10-04-the-login-shell-runs-in-the-sandbox.md).
 - Update the path-grant and login-shell records and the desktop security model, including SBX-3, SBX-27, PROC-40 and CMD-92.
-- Record the snapshot’s consumer, its narrower filesystem scope, and the root-home exception.
+- Record the snapshot’s consumer, its narrower filesystem scope, and the unusual-home exception.
 - Document the startup inputs, link and redirect rules, the suggestions and their read contract.
 - Update the [run guide](../../../apps/desktop/sidecar/internal/run/CLAUDE.md), the [sidecar guide](../../../apps/desktop/sidecar/CLAUDE.md), and the Settings text that currently says other users’ homes are never readable.
 - Delete this spec in the implementation PR that lands the work.
