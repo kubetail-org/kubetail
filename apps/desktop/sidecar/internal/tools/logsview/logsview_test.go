@@ -249,15 +249,15 @@ func TestAViewTheServiceRefusesIsRefused(t *testing.T) {
 	for i := range 101 {
 		many = append(many, logsinputtest.PodOf("webapp-"+strconv.Itoa(i), "", logsinputtest.WebappReplicaSet(), logsinputtest.Container{Name: "app"}))
 	}
-	assert.JSONEq(t, `{"error":"too-many"}`, refusalOf(t, logsinputtest.MirrorOf(t, many...), `{"sources":[{"namespace":"prod","resource":"deployments/webapp"}]}`))
+	assert.JSONEq(t, `{"error":"too-many","message":"this view reads more than 100 containers, the most Kubetail reads at once; filter it by node, or narrow it to fewer sources, containers or pods"}`, refusalOf(t, logsinputtest.MirrorOf(t, many...), `{"sources":[{"namespace":"prod","resource":"deployments/webapp"}]}`))
 
-	assert.JSONEq(t, `{"error":"not-mirrored","source":1}`, refusalOf(t, logsinputtest.Watching(t), `{"sources":[{"namespace":"prod","resource":"pods/webapp-7f9c"},{"namespace":"prod","resource":"jobs/nightly"}]}`))
+	assert.JSONEq(t, `{"error":"not-mirrored","source":1,"message":"Kubetail's cache of this cluster holds no jobs, so it cannot follow jobs/nightly in prod"}`, refusalOf(t, logsinputtest.Watching(t), `{"sources":[{"namespace":"prod","resource":"pods/webapp-7f9c"},{"namespace":"prod","resource":"jobs/nightly"}]}`))
 
 	s := clustertest.NewStore(t)
 	s.Apply(t, logsinputtest.WebappObjects()[0])
-	assert.JSONEq(t, `{"error":"not-mirrored"}`, refusalOf(t, logsinputtest.Over(s), `{"sources":[{"namespace":"prod","resource":"deployments/webapp"}]}`))
+	assert.JSONEq(t, `{"error":"not-mirrored","message":"Kubetail's cache of this cluster holds no pods, so it reads no logs"}`, refusalOf(t, logsinputtest.Over(s), `{"sources":[{"namespace":"prod","resource":"deployments/webapp"}]}`))
 
-	assert.JSONEq(t, `{"error":"no-nodes"}`, refusalOf(t, logsinputtest.Watching(t), `{"sources":[{"namespace":"prod","resource":"deployments/webapp"}],"filters":{"zone":["eu-west-1a"]}}`))
+	assert.JSONEq(t, `{"error":"no-nodes","message":"Kubetail cannot read this cluster's nodes, so it cannot filter by zone"}`, refusalOf(t, logsinputtest.Watching(t), `{"sources":[{"namespace":"prod","resource":"deployments/webapp"}],"filters":{"zone":["eu-west-1a"]}}`))
 }
 
 func TestAGrepThatDoesNotCompileIsRefused(t *testing.T) {

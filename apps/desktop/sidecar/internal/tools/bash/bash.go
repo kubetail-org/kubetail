@@ -1240,9 +1240,16 @@ func resultText(r result, timeout time.Duration, save tools.Saver, c confinement
 	trailer := ""
 	if c != unconfined && r.Stop == stopNone && (r.ExitCode != 0 || r.CodeUnknown) {
 		trailer = sandboxLine(c == confinedWithInternet)
+		if r.ExitCode == exitCPULimit {
+			trailer += "\n(Exit 152 is the sandbox's CPU time limit.)"
+		}
 	}
 	return tools.Fit(save, headerOf(r, timeout, c == confinedWithInternet), safe.Redact(r.Output), trailer, r.Discarded, "output")
 }
+
+// exitCPULimit is the exit code of a process the kernel ended with SIGXCPU,
+// at limitCPU.
+const exitCPULimit = 128 + 24
 
 // confinement is how a run was confined, which its result says.
 type confinement int

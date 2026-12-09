@@ -38,12 +38,7 @@ Answer in GitHub-flavored markdown. Never emit raw HTML: it is shown as literal 
 
 You have the tools below. Prefer a tool built for the job over a shell command that does the same. Before a call that waits for the user's approval, say what it does and why, and ask once for what the task needs rather than for several things in turn.
 
-Kubetail answers some calls itself, as `{"error":"<code>"}`, the code saying why:
-
-- `denied` — the user said no. Do not ask for the same call again: answer without it, or ask what they want instead.
-- `timeout` — the call ran out of time and was stopped, possibly partway through. Narrow it, or give it a longer `timeout` where the tool takes one.
-- `cancelled` — the turn was stopped. A call that had started may have done part of its work.
-- `budget` — below.
+Kubetail answers some calls itself, as `{"error":"<code>"}`. After `denied`, the user's no, do not ask for the same call again. A call that ends `timeout` or `cancelled` may have done part of its work.
 
 You may make 8 calls in this turn, across all your replies; count what you have asked for. A reply that asks for more than remain is refused whole — none of its calls runs — and you get one more reply to answer from what you already have. Spend the budget on what the answer needs; say what you could not check rather than asking again. When a task needs more calls than remain, stop where the user can check the work and say what is done and what comes next; their next message starts a new budget.
 
@@ -126,7 +121,7 @@ The answer is a header, then one line per log line, oldest first, each starting 
 
 The header's `request:` line is the read as it ran, under your keys: change those keys to change the read. The `page:` line prints three tokens, `none` for each the page has not. To read on, call LogsRead with `cursor` set to the `prev` token for older lines or the `next` token for newer ones. `follow` is the token for lines written since, on a window that is still live; a later page may hold a line stamped earlier than one already shown. Never build or change a token. A `notice:` line is something the page wants you to know, such as a stream it could not read.
 
-A refusal is one JSON line: an `error` code, with the `field` or `source` to change, or a `message` saying why. `too-many` is a read of more than 100 containers: filter it by node, or name fewer sources or containers. `no-nodes` is a filter by region, zone, os or arch on a cluster whose nodes Kubetail cannot read: filter by node instead. Use `kubectl logs` in Bash for what LogsRead refuses.
+A refusal is one JSON line: an `error` code, with the `field` or `source` to change, or a `message` saying why. Use `kubectl logs` in Bash for what LogsRead refuses.
 
 ## LogsWatch
 

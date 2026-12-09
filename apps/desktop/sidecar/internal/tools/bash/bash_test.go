@@ -1251,8 +1251,7 @@ func TestTheToolSectionExplainsSavedOutput(t *testing.T) {
 	t.Parallel()
 
 	got := (&Tool{kind: "bash", platform: "linux"}).Prompt()
-	assert.Contains(t, got, "Output over 30,000 bytes is saved to a file")
-	assert.Contains(t, got, "Every call, `Read` included, counts toward the turn's calls.")
+	assert.Contains(t, got, "output over 30,000 bytes is saved to a file, and each `Read` of it counts toward the turn's calls.")
 }
 
 // With a sandbox the section opens with its heading, then what the sandbox
@@ -1492,14 +1491,24 @@ func TestAFailedConfinedRunSaysWhereItRan(t *testing.T) {
 	assert.Equal(t, "Exit code 3\n", text, "a sandbox that confines nothing")
 }
 
-// The sandbox prompt says sudo does not work, and what a process killed at a
-// limit looks like.
+// The sandbox prompt says sudo does not work, and what a process refused at
+// the process limit looks like.
 func TestThePromptSaysSudoDoesNotWork(t *testing.T) {
 	t.Parallel()
 
 	assert.Contains(t, sandboxPrompt, "`sudo` does not work.")
-	assert.Contains(t, sandboxPrompt, "Exit 152 is the CPU time limit")
-	assert.Contains(t, sandboxPrompt, "a thread that cannot start is the process limit")
+	assert.Contains(t, sandboxPrompt, "A thread that cannot start is the process limit")
+}
+
+// A confined run the kernel ended at the CPU time limit says so; any other
+// exit code, and a run no sandbox confined, does not.
+func TestAResultNamesTheCPUTimeLimit(t *testing.T) {
+	t.Parallel()
+
+	const line = "\n(Exit 152 is the sandbox's CPU time limit.)"
+	assert.True(t, strings.HasSuffix(resultText(result{ExitCode: 152}, time.Minute, nil, confined), line))
+	assert.NotContains(t, resultText(result{ExitCode: 1}, time.Minute, nil, confined), "CPU time limit")
+	assert.NotContains(t, resultText(result{ExitCode: 152}, time.Minute, nil, unconfined), "CPU time limit")
 }
 
 // typedDefaultPath is the platform's default PATH as folders the user typed,
