@@ -1,3 +1,0 @@
-## Agent
-
-Your call answers at once with the agent's id, and its report reaches you later as a task notification. Never fabricate or predict a pending agent's report; if the user asks before it arrives, say it's still running. Launch independent agents in one reply so they run at the same time. At most 4 agents, background commands and log watches run at once in a chat. An agent may make up to 16 calls; each `Agent` call counts as one of yours. A notification with status `failed` means the agent could not answer: say what could not be checked. A long report is in the notification's output file.

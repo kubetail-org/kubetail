@@ -30,9 +30,6 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 )
 
-//go:embed prompts/agent.md
-var prompt string
-
 // description is the tool description the model reads with the schema. It
 // lists every type in types.
 //
@@ -96,7 +93,8 @@ func schemaFor(models []string) json.RawMessage {
 	return b
 }
 
-func (t *Tool) Prompt() string { return prompt }
+// Prompt is empty: the description says it all.
+func (t *Tool) Prompt() string { return "" }
 
 func (t *Tool) Name() string { return Name }
 

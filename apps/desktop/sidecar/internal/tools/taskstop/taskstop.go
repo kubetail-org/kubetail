@@ -29,14 +29,13 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 )
 
-//go:embed prompts/taskstop.md
-var prompt string
-
 //go:embed prompts/schema.json
 var inputSchema []byte
 
 // description is the tool description the model reads with the schema.
-const description = "Stops a background command, agent or log watch this conversation started, by its ID."
+//
+//go:embed prompts/description.md
+var description string
 
 // notRunning answers every id the chat holds no running task by, so the model
 // learns nothing of another chat's.
@@ -63,7 +62,8 @@ func (t *Tool) Definition() llm.ToolDefinition {
 	return llm.ToolDefinition{Name: Name, Description: description, InputSchema: json.RawMessage(inputSchema)}
 }
 
-func (t *Tool) Prompt() string { return prompt }
+// Prompt is empty: the description says it all.
+func (t *Tool) Prompt() string { return "" }
 
 func (t *Tool) Name() string { return Name }
 

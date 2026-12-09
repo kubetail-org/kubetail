@@ -106,6 +106,11 @@ type (
 	unrun        struct{ reader }
 )
 
+// quiet is an app tool with no section.
+type quiet struct{ custom }
+
+func (quiet) Prompt() string { return "" }
+
 func (b bare) Prompt() string     { return "" }
 func (customTwin) MaxUses() int   { return 1 }
 func (customTwin) Allowance() int { return 1_000 }
@@ -223,8 +228,8 @@ func TestAGatedToolIsFoundByAssertion(t *testing.T) {
 	assert.Equal(t, Approval{Cwd: "ls"}, approval)
 }
 
-// The provider's tools are the budgeted ones; every tool has a section, in box
-// order; a box of readers alone is empty.
+// The provider's tools are the budgeted ones; every tool that has a section
+// gives it, in box order; a box of readers alone is empty.
 func TestTheBoxAnswersForItsTools(t *testing.T) {
 	box := NewBox([]Tool{echo, search, shell})
 
@@ -233,6 +238,7 @@ func TestTheBoxAnswersForItsTools(t *testing.T) {
 	assert.False(t, box.Empty())
 	assert.True(t, NewBox(nil, reader{"bash", ActionCommand}).Empty())
 	assert.True(t, Box{}.Empty())
+	assert.Empty(t, NewBox([]Tool{quiet{custom{reader{"quiet", ActionRead}}}}).Prompts(), "a tool with no section gives none")
 }
 
 // A row is read by the tool of its name, a tool or a reader alike, the

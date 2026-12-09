@@ -73,7 +73,8 @@ type Reader interface {
 type Tool interface {
 	Reader
 	// Prompt is the tool's section of "What you can do": how to use it, what its
-	// results mean. Markdown opening with its own ## heading.
+	// results mean. Markdown opening with its own ## heading, or empty for a tool
+	// whose description says it all.
 	Prompt() string
 }
 

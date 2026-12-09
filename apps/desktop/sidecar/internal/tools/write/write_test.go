@@ -434,7 +434,7 @@ func names(t *testing.T, dir string) []string {
 	return out
 }
 
-// The offer is the reference's Write, and the description and the section tell
+// The offer is the reference's Write, and the description tells
 // the model to Read first and that the user approves every write.
 func TestTheDefinitionIsTheReferences(t *testing.T) {
 	tl, _ := tool(t)
@@ -452,9 +452,8 @@ func TestTheDefinitionIsTheReferences(t *testing.T) {
 	assert.Equal(t, []string{"file_path", "content"}, schema.Required)
 	assert.Len(t, schema.Properties, 2)
 
-	section := tl.Prompt()
-	assert.True(t, strings.HasPrefix(section, "## Write\n"))
-	assert.Contains(t, section, "only when it is part of what the user asked for")
+	assert.Contains(t, def.Description, "only when it is part of what the user asked for")
+	assert.Empty(t, tl.Prompt())
 }
 
 // Reading, hashing and writing 8 MiB can pass the turn's default bound, so the
@@ -635,7 +634,7 @@ func TestTheWorkspaceItselfIsADirectory(t *testing.T) {
 func TestTheOfferNamesTheWorkspace(t *testing.T) {
 	tl, _ := tool(t)
 	assert.Contains(t, tl.Definition().Description, "Kubetail's own directories cannot be written, but for the chat's workspace.")
-	assert.Contains(t, tl.Prompt(), "Write a file outside the chat's workspace only when it is part of what the user asked for in this conversation, never for a file you need only for a moment")
+	assert.Contains(t, tl.Definition().Description, "Write a file outside the chat's workspace only when it is part of what the user asked for in this conversation, never for a file you need only for a moment")
 }
 
 // The description says which writes wait for the user: every one but the

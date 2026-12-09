@@ -37,9 +37,6 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools/internal/fileguard"
 )
 
-//go:embed prompts/write.md
-var prompt string
-
 // description is the tool description the model reads with the schema: the
 // reference's Write, narrowed to plain absolute paths and a read first.
 //
@@ -103,8 +100,8 @@ func (t *Tool) Definition() llm.ToolDefinition {
 	return llm.ToolDefinition{Name: Name, Description: description, InputSchema: json.RawMessage(inputSchema)}
 }
 
-// Prompt is the tool's section of the system prompt.
-func (t *Tool) Prompt() string { return prompt }
+// Prompt is empty: the description says it all.
+func (t *Tool) Prompt() string { return "" }
 
 // CallTimeout is the loop's bound on one call, whatever it asks for.
 func (t *Tool) CallTimeout(json.RawMessage) time.Duration { return callTimeout }

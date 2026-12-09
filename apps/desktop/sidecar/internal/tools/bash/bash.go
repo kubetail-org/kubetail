@@ -472,7 +472,7 @@ func (t *Tool) CallTimeout(raw json.RawMessage) time.Duration {
 // still accepts the key, so a stored call reads as before.
 func (t *Tool) Definition() llm.ToolDefinition {
 	if t.sandboxer == nil {
-		return llm.ToolDefinition{Name: Name, Description: unsandboxedDescription, InputSchema: unsandboxedSchema}
+		return llm.ToolDefinition{Name: Name, Description: description, InputSchema: unsandboxedSchema}
 	}
 	return llm.ToolDefinition{
 		Name:        Name,
@@ -481,18 +481,8 @@ func (t *Tool) Definition() llm.ToolDefinition {
 	}
 }
 
-// unsandboxedDescription and unsandboxedSchema are the offer less network.
-var (
-	unsandboxedDescription = withoutNetworkBullet(description)
-	unsandboxedSchema      = withoutNetworkProperty(inputSchema)
-)
-
-// withoutNetworkBullet is desc less the line of its network bullet.
-func withoutNetworkBullet(desc string) string {
-	before, rest, _ := strings.Cut(desc, "- `network`")
-	_, after, _ := strings.Cut(rest, "\n")
-	return before + after
-}
+// unsandboxedSchema is the schema less network.
+var unsandboxedSchema = withoutNetworkProperty(inputSchema)
 
 // withoutNetworkProperty is schema less its network property, which the struct
 // leaves out. The struct keeps schema.json's order, which a map would sort.
@@ -1250,9 +1240,16 @@ func resultText(r result, timeout time.Duration, save tools.Saver, c confinement
 	trailer := ""
 	if c != unconfined && r.Stop == stopNone && (r.ExitCode != 0 || r.CodeUnknown) {
 		trailer = sandboxLine(c == confinedWithInternet)
+		if r.ExitCode == exitCPULimit {
+			trailer += "\n(Exit 152 is the sandbox's CPU time limit.)"
+		}
 	}
 	return tools.Fit(save, headerOf(r, timeout, c == confinedWithInternet), safe.Redact(r.Output), trailer, r.Discarded, "output")
 }
+
+// exitCPULimit is the exit code of a process the kernel ended with SIGXCPU,
+// at limitCPU.
+const exitCPULimit = 128 + 24
 
 // confinement is how a run was confined, which its result says.
 type confinement int

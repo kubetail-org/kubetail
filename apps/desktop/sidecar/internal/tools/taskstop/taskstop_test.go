@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -83,7 +84,7 @@ func TestTheTaskStopOffer(t *testing.T) {
 	tl := New()
 	def := tl.Definition()
 	assert.Equal(t, "TaskStop", def.Name)
-	assert.Equal(t, "Stops a background command, agent or log watch this conversation started, by its ID.", def.Description)
+	assert.True(t, strings.HasPrefix(def.Description, "Stops a background command, an agent or a log watch started in this conversation, by the ID its result gave."), def.Description)
 	var schema struct {
 		Required   []string                   `json:"required"`
 		Properties map[string]json.RawMessage `json:"properties"`
@@ -91,7 +92,7 @@ func TestTheTaskStopOffer(t *testing.T) {
 	require.NoError(t, json.Unmarshal(def.InputSchema, &schema))
 	assert.Equal(t, []string{"task_id"}, schema.Required)
 	assert.Len(t, schema.Properties, 1)
-	assert.Contains(t, tl.Prompt(), "## TaskStop")
+	assert.Empty(t, tl.Prompt())
 
 	var tool tools.Tool = tl
 	_, gated := tool.(tools.Gated)
@@ -108,10 +109,10 @@ func TestTaskStopNamesItsKind(t *testing.T) {
 	assert.Error(t, err)
 }
 
-// The prompt names every kind of task TaskStop stops, and that a stopped watch
+// The description names every kind of task TaskStop stops, and that a stopped watch
 // still tells what it held.
-func TestThePromptNamesEveryKind(t *testing.T) {
-	assert.Contains(t, New().Prompt(), "a background command, an agent or a log watch")
-	assert.Contains(t, New().Prompt(), "an agent and a watch stop at once")
-	assert.Contains(t, New().Prompt(), "except a watch's, which carries the lines it held")
+func TestTheDescriptionNamesEveryKind(t *testing.T) {
+	assert.Contains(t, description, "a background command, an agent or a log watch")
+	assert.Contains(t, description, "an agent and a watch stop at once")
+	assert.Contains(t, description, "except a watch's, which carries the lines it held")
 }

@@ -562,10 +562,9 @@ func TestTheDefinitionIsTheReferences(t *testing.T) {
 	assert.Equal(t, []string{"file_path"}, schema.Required)
 	assert.Len(t, schema.Properties, 3)
 
-	section := tool(t, t.TempDir()).Prompt()
-	assert.True(t, strings.HasPrefix(section, "## Read\n"))
-	assert.Contains(t, section, "waits on the user")
-	assert.Contains(t, section, "redacted")
+	assert.Contains(t, def.Description, "waits for the user to approve it")
+	assert.Contains(t, def.Description, "What it returns is redacted.")
+	assert.Empty(t, tool(t, t.TempDir()).Prompt())
 }
 
 // Reading and redacting 8 MiB can pass the turn's default bound, so the tool

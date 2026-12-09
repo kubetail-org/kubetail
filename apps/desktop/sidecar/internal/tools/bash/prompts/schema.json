@@ -11,7 +11,7 @@
     },
     "description": {
       "type": "string",
-      "description": "What the command does, in plain words, in active voice. The user reads it above the command when deciding whether to run it, so name what it changes, if anything, and where: the namespace, the branch, the file. Do not restate the command's text or its flags, and never call a command safe, harmless or read-only: the user judges that from the command.\n\nFor a simple command, keep it brief (5-10 words):\n- kubectl --context prod get pods -n shop → \"List pods in the shop namespace\"\n- git status → \"Show working tree status\"\n- git push -u origin fix-api-memory → \"Push branch fix-api-memory to origin\"\n\nFor one that is harder to read at a glance (pipes, obscure flags, several steps), say enough to follow it:\n- kubectl --context prod get events -n shop --field-selector type=Warning | tail -20 → \"Show the latest warning events in shop\"\n- kubectl --context prod delete pod web-0 -n shop → \"Delete pod web-0 in the shop namespace\"\n- git switch -c fix-api-memory && git commit -am \"Raise api memory limit\" → \"Create branch fix-api-memory and commit the edited files\""
+      "description": "What the command does, in plain words, in active voice. The user reads it above the command when deciding whether to run it, so name what it changes, if anything, and where: the namespace, the branch, the file. Do not restate the command's text or its flags, and never call a command safe, harmless or read-only: the user judges that from the command. Keep it to 5-10 words for a simple command, such as \"List pods in the shop namespace\", and say enough to follow one that is harder to read at a glance."
     },
     "timeout": {
       "type": "number",

@@ -5,3 +5,4 @@ Writes a file on the user's machine, replacing it whole if one is there.
 - Replacing a file needs a Read of the whole file in this conversation first, and fails if it changed since. For a file outside the workspace, Read it before you ask, or the user approves a write that is then refused. For a change to part of a file, use Edit.
 - The content is written exactly as given: no newline is added and no line endings are converted.
 - Kubetail's own directories cannot be written, but for the chat's workspace.
+- Write a file outside the chat's workspace only when it is part of what the user asked for in this conversation, never for a file you need only for a moment.

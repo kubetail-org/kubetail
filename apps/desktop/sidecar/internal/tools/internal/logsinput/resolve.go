@@ -34,11 +34,12 @@ const (
 )
 
 // Refused is a view the mirror refuses: the code the model reads, the source it
-// concerns (-1 for the whole view), and for a container it does not have, the
-// ones it does.
+// concerns (-1 for the whole view), the logs service's reason when the refusal
+// is its own, and for a container it does not have, the ones it does.
 type Refused struct {
 	Code       refusal.Code
 	Source     int
+	Reason     string
 	Containers []string
 }
 
@@ -117,7 +118,7 @@ func refusedBy(err error) error {
 	if !ok {
 		return err
 	}
-	out := &Refused{Code: r.Code, Source: -1}
+	out := &Refused{Code: r.Code, Source: -1, Reason: r.Reason}
 	if unmirrored, ok := errors.AsType[refusal.Unmirrored](err); ok {
 		out.Source = unmirrored.Source
 	}

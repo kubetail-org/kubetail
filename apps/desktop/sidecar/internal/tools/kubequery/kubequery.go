@@ -140,6 +140,7 @@ func (t *Tool) Run(ctx context.Context, rt tools.Runtime, raw json.RawMessage) (
 	case err != nil:
 		return readFailed, true
 	}
+	res.notes = notesFor(in.sql)
 
 	text, err := render(ctx, res, t.fileLimit)
 	if err != nil {
@@ -193,14 +194,17 @@ func result(v any) string {
 }
 
 // render is the answer within bound bytes: the cluster and its verdict, then the
-// columns, then the rows last and one to a line, so a preview shows the verdict and the
-// columns and Read can page a saved answer by line. It stops before a row that would
+// notes and the columns, then the rows last and one to a line, so a preview shows
+// the verdict and the columns and Read can page a saved answer by line. It stops before a row that would
 // take the answer past bound, and says rows were left out. Redacting a row can be slow,
 // so it checks ctx between rows.
 func render(ctx context.Context, res answer, bound int) (string, error) {
 	head := `{"cluster":` + result(res.cluster) + `,"freshness":` + string(res.freshness)
 	if res.withheld {
 		return head + `}`, nil
+	}
+	if len(res.notes) > 0 {
+		head += `,"notes":` + result(res.notes)
 	}
 	head += `,"columns":` + result(res.rows.Columns)
 	// The longer of the two spellings of more, so the rows' room holds either.
