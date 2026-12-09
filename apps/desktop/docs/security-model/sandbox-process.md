@@ -319,7 +319,7 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 - `TestTheLoginShellCannotReadKubetailsDirectories`, `TestTheResolutionCannotReadTheNeverList` — it reads nothing in Kubetail's directories or on the denied-always list.
 - `TestTheLoginShellWritesItsScratch`, `TestTheLoginShellCannotWriteTheHome` — it writes only a scratch folder of its own.
 - `TestTheLoginShellHasNoNetwork` — it reaches no network.
-- `TestResolveRunsInTheSandbox`, `TestRunShutsTheNeverList`, `TestNewBuildsTheShellsSourceOverKubetailsDirectories` — the launch's run and Refresh PATH's both run in the sandbox, through one source built over Kubetail's directories.
+- `TestResolveRunsInTheSandbox`, `TestRunShutsTheNeverList`, `TestTheLoginShellsRunsShutKubetailsDirectories` — the launch's run and Refresh PATH's both run in the sandbox, with Kubetail's directories shut.
 - `TestConfinedNeedsAHome`, `TestConfinedGivesUpOnAStalledDenyList`, `TestTheAccountsShellNeedsAHome` — neither runs without the home's own denials.
 
 ### PROC-41

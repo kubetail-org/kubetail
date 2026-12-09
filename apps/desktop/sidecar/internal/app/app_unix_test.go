@@ -437,36 +437,37 @@ func TestAnEmptyShellPathKeepsTheLastRow(t *testing.T) {
 	assert.Equal(t, []settings.PathFolder{{Path: "/usr/bin", Origin: settings.OriginShell}}, list.Search)
 }
 
-// The launch and Refresh PATH both read through the one source New builds,
-// which it builds over the sandbox, Kubetail's directories and the runs'
-// scratch folder: the source runs its shell in the first, shuts the second to
-// it and makes its TMPDIR in the third.
-func TestNewBuildsTheShellsSourceOverKubetailsDirectories(t *testing.T) {
+// The launch and Refresh PATH both run the login shell through the source New
+// builds, in the sandbox, with Kubetail's directories shut and its TMPDIR in
+// the runs' scratch folder. The source is the production one over a sandbox
+// that records each run and refuses it, so no shell runs.
+func TestTheLoginShellsRunsShutKubetailsDirectories(t *testing.T) {
 	t.Parallel()
 	requireSandbox(t)
 
 	cfg := withDirs(t, Config{RunLoginShell: true})
-	source := stubUserEnvSource(userenv.Result{Path: []string{"/usr/bin"}}, nil)
-	var sb sandboxer
-	var kubetailDirs []string
-	var tmpDir string
-	cfg.newUserEnvSource = func(boxer sandboxer, dirs []string, tmp string) userEnvSource {
-		sb, kubetailDirs, tmpDir = boxer, dirs, tmp
-		return source
+	var probed sandboxer
+	recorder := &refusingSandbox{}
+	cfg.newUserEnvSource = func(sb sandboxer, kubetailDirs []string, tmpDir string) userEnvSource {
+		probed = sb
+		return newUserEnvSource(recorder, kubetailDirs, tmpDir)
 	}
 
 	a, err := New(t.Context(), cfg)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, a.Close()) })
+	require.NotNil(t, probed, "the source runs its shell in the sandbox")
+	require.Len(t, recorder.runs, 1, "the launch runs the shell")
+	require.Error(t, a.rt.Settings.RefreshPath(t.Context()))
+	require.Len(t, recorder.runs, 2, "Refresh PATH runs the shell")
 
 	p := pathsOf(cfg)
-	require.NotNil(t, sb, "the source runs its shell in the sandbox")
 	require.NotEmpty(t, p.Bash.DeniedDirs)
-	assert.Equal(t, p.Bash.DeniedDirs, kubetailDirs)
-	assert.Equal(t, p.Runs.TmpDir, tmpDir)
-	assert.Equal(t, 1, source.runs, "the launch reads through it")
-	require.NoError(t, a.rt.Settings.RefreshPath(t.Context()))
-	assert.Equal(t, 2, source.runs, "Refresh PATH reads through it")
+	for i, r := range recorder.runs {
+		assert.Equal(t, p.Bash.DeniedDirs, r.Policy.Always.Kubetail, "run %d", i)
+		require.Len(t, r.Policy.Always.Write, 1, "run %d", i)
+		assert.Equal(t, p.Runs.TmpDir, filepath.Dir(r.Policy.Always.Write[0]), "run %d", i)
+	}
 }
 
 // countProbes replaces probeSandbox with one that counts its calls.
