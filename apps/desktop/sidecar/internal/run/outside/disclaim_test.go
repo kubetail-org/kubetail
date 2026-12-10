@@ -57,7 +57,8 @@ func TestTheDisclaimSubcommandRefusesWhatItCannotStart(t *testing.T) {
 	assert.Equal(t, "KUBETAIL_DISCLAIM_X_", prefix)
 	assert.Equal(t, []string{"sh", "-c"}, argv)
 
-	// It finds nothing, so it starts nothing.
+	// Neither refused arguments nor a program it cannot find start anything.
+	assert.Equal(t, initFailed, disclaimMain([]string{"sh"}))
 	assert.Equal(t, initFailed, disclaimMain([]string{"--", "kubetail-no-such-program"}))
 }
 
