@@ -17,7 +17,7 @@
 // Deletes from each Go build cache named the entries this job did not use, so
 // a cache saved after restoring the last one does not grow with every save:
 //
-//	go run trim-go-cache.go <restored-at> <dir>...
+//	go run scripts/trim-go-cache.go <restored-at> <dir>...
 //
 // restored-at is when the job restored the caches, in Unix seconds. The go
 // command, and staticcheck's copy of its cache, set an entry's modification
@@ -42,7 +42,7 @@ import (
 
 func main() {
 	if len(os.Args) < 3 {
-		fmt.Fprintln(os.Stderr, "usage: go run trim-go-cache.go <restored-at> <dir>...")
+		fmt.Fprintln(os.Stderr, "usage: go run scripts/trim-go-cache.go <restored-at> <dir>...")
 		os.Exit(2)
 	}
 	restoredAt, err := strconv.ParseInt(os.Args[1], 10, 64)

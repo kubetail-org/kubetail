@@ -70,7 +70,7 @@ jobs:
             shell: repo shell
             yaml: repo yaml
             python: repo python
-            tools: repo shared stress
+            tools: repo shared scripts-go
             generated: repo generated
 
   ##############################
@@ -189,7 +189,7 @@ jobs:
   ##############################
 
   # The coverage tools, a module of their own outside the workspace, and the
-  # stress report script, a file outside any module.
+  # Go scripts in scripts/, files outside any module.
   tools-test:
     name: Test · Tools
     needs: plan
