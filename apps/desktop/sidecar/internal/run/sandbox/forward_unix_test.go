@@ -552,7 +552,7 @@ func TestInitMainInProcessFailsWithoutTheStderrOnStdin(t *testing.T) {
 	require.NoError(t, unix.Close(0))
 	marker := filepath.Join(t.TempDir(), "started")
 
-	assert.Equal(t, initFailed, initMain([]string{stderrOnStdinFlag, "--", "/bin/sh", "-c", "touch " + marker}))
+	assert.Equal(t, InitFailed, initMain([]string{stderrOnStdinFlag, "--", "/bin/sh", "-c", "touch " + marker}))
 	assert.NoFileExists(t, marker)
 }
 
@@ -570,7 +570,7 @@ func TestInitMainInProcessFailsWithoutAStderr(t *testing.T) {
 	require.NoError(t, unix.Close(2))
 	marker := filepath.Join(t.TempDir(), "started")
 
-	assert.Equal(t, initFailed, initMain([]string{stderrOnStdinFlag, "--", "/bin/sh", "-c", "touch " + marker}))
+	assert.Equal(t, InitFailed, initMain([]string{stderrOnStdinFlag, "--", "/bin/sh", "-c", "touch " + marker}))
 	assert.NoFileExists(t, marker)
 }
 
@@ -579,5 +579,5 @@ func TestInitMainInProcessFailsWithoutAStderr(t *testing.T) {
 func TestWaitForFailsOnWhatIsNotItsChild(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, initFailed, waitFor(os.Getpid(), false))
+	assert.Equal(t, InitFailed, waitFor(os.Getpid(), false))
 }

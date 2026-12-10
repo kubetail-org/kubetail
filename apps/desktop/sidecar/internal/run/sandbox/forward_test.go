@@ -71,6 +71,16 @@ func TestInitArgsTakeTheLifeline(t *testing.T) {
 	assert.Equal(t, initArgs{lifeline: 3, listener: -1, argv: []string{"/bin/sh"}}, got)
 }
 
+// An unconfined run names the directory the forwarder starts its child in.
+func TestInitArgsTakeTheDirectory(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	got, err := parseInitArgs([]string{dirFlag, dir, "--", "/bin/sh"})
+	require.NoError(t, err)
+	assert.Equal(t, initArgs{dir: dir, lifeline: -1, listener: -1, argv: []string{"/bin/sh"}}, got)
+}
+
 func TestInitArgsRefuseWhatIsMissing(t *testing.T) {
 	t.Parallel()
 
@@ -87,6 +97,8 @@ func TestInitArgsRefuseWhatIsMissing(t *testing.T) {
 		"listener, no socket":  {listenerFlag, "4", "--", "x"},
 		"port and listener":    {"--socket", "s", "--port", "1", listenerFlag, "4", "--", "x"},
 		"listener on stderr":   {"--socket", "s", listenerFlag, "2", "--", "x"},
+		"relative dir":         {dirFlag, "home", "--", "x"},
+		"empty dir":            {dirFlag, "", "--", "x"},
 		"listener on lifeline": {lifelineFlag, "3", "--socket", "s", listenerFlag, "3", "--", "x"},
 	} {
 		_, err := parseInitArgs(args)
