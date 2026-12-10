@@ -22,12 +22,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/amorey/gobus/conflate"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/sqlstmt"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
@@ -171,6 +173,53 @@ func (s *Service) Folders(ctx context.Context, chatID apimeta.ChatID, stored []G
 			continue
 		}
 		folders = append(folders, g.Folder)
+	}
+	return folders, nil
+}
+
+// StartupFolders is each always read-only grant the login shell may read as
+// it starts, in the order written, unchecked: one that overlaps no write
+// grant, always or any chat's, either way round and compared as files, since
+// a run that can write there could rewrite what the shell runs. It reads db
+// itself, since the launch's shell runs before any Service is built. A read
+// that fails is an error.
+func StartupFolders(ctx context.Context, db *appdb.DB) ([]string, error) {
+	type grant struct {
+		always bool
+		session.Folder
+	}
+	rows, err := db.Read.QueryContext(ctx, selectEveryGrant)
+	if err != nil {
+		return nil, fmt.Errorf("select folder grants: %w", err)
+	}
+	defer rows.Close()
+	var grants []grant
+	for rows.Next() {
+		var g grant
+		if err := rows.Scan(&g.always, &g.Path, &g.Access); err != nil { // coverage:ignore a row of a STRICT table always scans
+			return nil, fmt.Errorf("scan folder grant: %w", err)
+		}
+		grants = append(grants, g)
+	}
+	if err := rows.Err(); err != nil { // coverage:ignore an I/O error past the first row, which no test can inject
+		return nil, err
+	}
+	var written []string
+	for _, g := range grants {
+		if g.Access == foldercheck.Write {
+			written = append(written, g.Path)
+		}
+	}
+	writable := realpath.ResolveDirs(written)
+	var folders []string
+	for _, g := range grants {
+		if !g.always || g.Access == foldercheck.Write || writable.Holds(g.Path) {
+			continue
+		}
+		if slices.ContainsFunc(written, realpath.ResolveDirs([]string{g.Path}).Holds) {
+			continue
+		}
+		folders = append(folders, g.Path)
 	}
 	return folders, nil
 }

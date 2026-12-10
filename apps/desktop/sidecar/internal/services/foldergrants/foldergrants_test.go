@@ -17,6 +17,8 @@ package foldergrants
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -415,4 +417,39 @@ func TestNewFailsWithoutTheTable(t *testing.T) {
 	exec(t, db, `DROP TABLE folder_grants`)
 	_, err := New(db, &fakeCheck{}, true)
 	assert.ErrorContains(t, err, "prepare folder grant statements")
+}
+
+// The login shell reads each always read-only grant that overlaps no write
+// grant, always or any chat's, either way round and compared as files: a run
+// that can write beside it could rewrite what the shell runs.
+func TestStartupFoldersAreTheReadGrantsNoWriteGrantOverlaps(t *testing.T) {
+	t.Parallel()
+	s, db := newService(t, &fakeCheck{})
+	ctx := t.Context()
+	base := t.TempDir()
+	dir := func(name string) string {
+		p := filepath.Join(base, name)
+		require.NoError(t, os.MkdirAll(p, 0o700))
+		return p
+	}
+	scripts, shared, lib, notes := dir("scripts"), dir("shared"), dir("code/lib"), dir("notes")
+	for _, read := range []string{scripts, shared, lib, notes} {
+		_, err := s.Grant(ctx, "", read, foldercheck.Read)
+		require.NoError(t, err)
+	}
+	_, err := s.Grant(ctx, "", dir("code"), foldercheck.Write)
+	require.NoError(t, err)
+	c := seedChat(t, db)
+	seedGrant(t, db, c, "w1", dir("shared/sub"), foldercheck.Write)
+	seedGrant(t, db, c, "w2", dir("other"), foldercheck.Write)
+	seedGrant(t, db, c, "r1", dir("chat-read"), foldercheck.Read)
+
+	got, err := StartupFolders(ctx, db)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{scripts, notes}, got)
+
+	exec(t, db, `DROP TABLE folder_grants`)
+	_, err = StartupFolders(ctx, db)
+	assert.Error(t, err, "a read that fails is an error, not an empty list")
 }

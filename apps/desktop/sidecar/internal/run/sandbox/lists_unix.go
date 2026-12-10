@@ -46,10 +46,67 @@ func notAbove(home string, paths []string) []string {
 	return slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return realpath.Under(home, p) })
 }
 
-// NoWrite is the NoWrite lists with ~/ under home: what something outside
+// NoWrite is the NoWrite lists, with ~/ under home: what something outside
 // the sandbox runs, which no folder grant may write.
 func NoWrite(home string) []string {
 	return inHome(home, slices.Concat(sharedLists.NoWrite, platformLists.NoWrite))
+}
+
+// HomeReads is each of files and folders, with ~/ under home, that a run's
+// policy may read: each a regular file or a folder where it leads, so a
+// file's place never opens a folder whole and a folder's place never opens
+// the home or an app-data folder (broadDirs), on no fixed mount, and that no
+// Read rule may name. With no home it is none.
+func (s *Sandbox) HomeReads(home string, files, folders []string) (readFiles, readFolders []string) {
+	if home == "" {
+		return nil, nil
+	}
+	never := realpath.ResolveDirs(s.Never(home))
+	isFile := func(info os.FileInfo) bool { return info.Mode().IsRegular() }
+	isFolder := func(info os.FileInfo) bool { return info.IsDir() }
+	broad := broadDirs(home)
+	readFolders = slices.DeleteFunc(existing(inHome(home, folders), isFolder), func(p string) bool { return isBroad(p, broad) })
+	return rulesOutside(never, existing(inHome(home, files), isFile)), rulesOutside(never, readFolders)
+}
+
+// existing is each of paths that exists and, where it leads, is kind and on
+// no mount every run has its own of (FixedMount), which no grant may name.
+// Where it leads is the kernel's spelling, since a volume that folds case
+// opens /DEV as /dev.
+func existing(paths []string, kind func(os.FileInfo) bool) []string {
+	return slices.DeleteFunc(paths, func(p string) bool {
+		info, err := os.Stat(p)
+		if err != nil || !kind(info) {
+			return true
+		}
+		target, err := realpath.KernelPath(p)
+		return err != nil || FixedMount(target)
+	})
+}
+
+// LinkFolders is the folder each of HomeReads' files that is a link leads
+// into, once each, but for a target another of its reads or System, for
+// shell, reads already: what a read grant would add beside the one file the
+// link opens. A linked folder is read whole already, so it adds none.
+func (s *Sandbox) LinkFolders(home, shell string, files, folders []string) []string {
+	files, folders = s.HomeReads(home, files, folders)
+	var targets []string
+	for _, p := range slices.Concat(files, folders) {
+		targets = append(targets, realpath.Resolved(p))
+	}
+	system := realpath.ResolveDirs(s.System(home, shell).Files.Read)
+	var out []string
+	for i, target := range targets[:len(files)] {
+		if target == filepath.Clean(files[i]) || system.Holds(target) {
+			continue
+		}
+		others := slices.Delete(slices.Clone(targets), i, i+1)
+		dir := filepath.Dir(target)
+		if !realpath.UnderAny(target, others) && !slices.ContainsFunc(out, func(o string) bool { return realpath.Same(o, dir) }) {
+			out = append(out, dir)
+		}
+	}
+	return out
 }
 
 // neverPaths is the Never lists with ~/ under home.

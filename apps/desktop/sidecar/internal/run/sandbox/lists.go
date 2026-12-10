@@ -25,7 +25,7 @@ import (
 // its own paths. A path starting with ~/ is under the user's home; with no
 // home, Toolchain, Closed and the ~/ paths of Never add nothing.
 type Lists struct {
-	System    []string   // readable by default
+	System    []string   // the system's folders, like /usr: readable by default
 	Toolchain []Location // readable under the home by default, when present
 	Never     []string   // denied always
 	Closed    []string   // denied, but a grant inside one opens what it names
@@ -40,7 +40,10 @@ type Location struct {
 	Env  map[string]string // variables that point the tool at them, since HOME is the workspace
 }
 
-// System is what every sandboxed run starts from.
+// System is the policy every sandboxed run starts from, before a grant or a
+// run's own paths are added. Its Read rules, the System reads, are the
+// folders every run may read: the System folders (Lists.System), the user's
+// toolchains and the shell's folders.
 type System struct {
 	Files FilePolicy // what every run reads, and the folders it may not
 	Reads Reads      // Files.Read, by where each folder comes from
@@ -159,12 +162,6 @@ var sharedLists = Lists{
 		"~/.rd/docker.sock", "~/.orbstack/run", "~/.colima", "~/.lima",
 	},
 	Closed: []string{"~/Documents", "~/Desktop", "~/Downloads"},
-	// The shells' startup folders and files, which the login shell runs and
-	// whose snapshot shapes every command outside the sandbox.
-	NoWrite: []string{
-		"~/.oh-my-zsh", "~/.zsh", "~/.config/zsh", "~/.config/fish", "~/.config/nushell", "~/.bashrc.d", "~/.config/direnv",
-		"~/.zshenv", "~/.zprofile", "~/.zshrc", "~/.zlogin", "~/.bash_profile", "~/.bash_login", "~/.profile", "~/.bashrc",
-	},
 }
 
 // appDataDirs are the folders under the home that hold every app's data. A

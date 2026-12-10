@@ -49,9 +49,9 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 	for _, stage := range []func(context.Context) error{
 		b.lockDataDirectory,
 		b.findSandbox,
+		b.openStorage,
 		b.readUserEnv,
 		b.readProviderEnv,
-		b.openStorage,
 		b.buildCluster,
 		b.buildConnectors,
 		b.buildLLM,

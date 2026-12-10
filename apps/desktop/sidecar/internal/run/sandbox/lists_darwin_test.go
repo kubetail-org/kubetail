@@ -15,11 +15,14 @@
 package sandbox
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 )
 
 // System reads the system's folders, /private/etc whole, with its secret
@@ -61,4 +64,34 @@ func TestAHomeInAnotherCaseIsNotAnotherUsersHome(t *testing.T) {
 	assert.Equal(t, []string{d[1]}, otherHomes(home))
 	assert.NotContains(t, s.Never(home), d[0])
 	require.NoError(t, s.probePolicy("/bin/sh", canonicalOf(t, t.TempDir())[0], home).Check())
+}
+
+// A link to /dev in another case is not read: the volume folds case, so it
+// opens /dev, which every run has its own of.
+func TestAHomeReadLinkToDevInAnotherCaseIsNotRead(t *testing.T) {
+	// withLists changes the package's lists, so this test stays serial.
+	home := filepath.Join(testutil.GrantableDir(t), "home")
+	require.NoError(t, os.MkdirAll(filepath.Join(home, ".config", "fish"), 0o700))
+	require.NoError(t, os.Symlink("/DEV", filepath.Join(home, ".config", "fish", "conf.d")))
+	withLists(t, Lists{})
+	s := &Sandbox{self: "/usr/bin/true"}
+
+	assert.Empty(t, homeReads(s, home, nil, []string{"~/.config/fish/conf.d"}))
+}
+
+// A file linked into a folder another link reads, spelled in another case,
+// leads into no folder: the volume opens both spellings as one.
+func TestALinkIntoAFolderReadInAnotherCaseLeadsIntoNone(t *testing.T) {
+	// withLists changes the package's lists, so this test stays serial.
+	home := filepath.Join(testutil.GrantableDir(t), "home")
+	d := mkdirs(t, home, "Dotfiles/zsh")
+	require.NoError(t, os.WriteFile(filepath.Join(d[0], "rc"), nil, 0o600))
+	require.NoError(t, os.Symlink(filepath.Join(home, "DOTFILES", "zsh", "rc"), filepath.Join(home, ".zshrc")))
+	require.NoError(t, os.Symlink(d[0], filepath.Join(home, ".zsh")))
+	withLists(t, Lists{})
+	s := &Sandbox{self: "/usr/bin/true"}
+	files, folders := []string{"~/.zshrc"}, []string{"~/.zsh"}
+
+	assert.Len(t, homeReads(s, home, files, folders), 2)
+	assert.Empty(t, s.LinkFolders(home, "/bin/zsh", files, folders))
 }

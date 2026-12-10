@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/shellfiles"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 )
@@ -266,4 +267,20 @@ func TestAWriteGrantOnOrAboveALinkParentIsRefused(t *testing.T) {
 	assert.Equal(t, "link-parent", ruleOf(t, CheckStored(parent, Write, f.boundaries, nil)), "a stored grant")
 	assert.NoError(t, Check(parent, Read, f.boundaries, nil), "read-only")
 	assert.NoError(t, Check(f.in("code"), Write, f.boundaries, nil), "a folder beside it")
+}
+
+// No folder grant may write what a shell runs as it starts: every startup
+// path, and each shell's config folder whole.
+func TestNoWriteHoldsEveryStartupPath(t *testing.T) {
+	t.Parallel()
+
+	home := "/home/ana"
+	noWrite := NewBoundaries(nil, nil, sandbox.FilePolicy{}, home, nil).NoWrite
+
+	for _, p := range shellfiles.Paths(home) {
+		assert.Contains(t, noWrite, p)
+	}
+	for _, p := range []string{".zshrc", ".profile", ".oh-my-zsh", ".config/direnv", ".config/zsh", ".config/fish", ".config/nushell"} {
+		assert.Contains(t, noWrite, filepath.Join(home, p))
+	}
 }
