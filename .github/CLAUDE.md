@@ -26,7 +26,7 @@ It needs `uv`, Go and `shellcheck`; CI's `Lint · YAML` runs it. A change to `sc
 - **Only runs on `main` save CI caches; PRs only read them.** Each `ci-*.yml`'s `CACHE_MODE` decides, and its `Prune · Caches` keeps the newest of each cache its own jobs save.
 - **The BuildKit caches `Build · Docker` saves are the exception**: their blobs are shared across scopes, so `ci.yml`'s `Prune · BuildKit` prunes them once, after `cli` and `cluster`, and only when both areas' Docker builds succeeded. It keeps the newest index of each scope and the blobs accessed since the run was created (`scripts/prune-buildkit-caches.sh`).
 - **A cache key starts with its job id**, so a job id is unique across the `ci-*.yml` files.
-- **Only the `*-test` and `*-staticcheck` jobs save a Go cache, at the end, through `actions/save-go-cache`**, which first deletes the entries the job did not use; vet, Alpine, 386 and E2E restore a test job's. A test job's flags must match a PR's, or a PR replays no cached test result.
+- **Only the Go `*-test` and `*-vet` jobs save a Go cache, at the end, through `actions/save-go-cache`**, which first deletes the entries the job did not use; Alpine, 386 and E2E restore a test job's. A test job's flags must match a PR's, or a PR replays no cached test result.
 
 ## Platforms
 
