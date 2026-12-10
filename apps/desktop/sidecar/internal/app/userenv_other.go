@@ -20,8 +20,3 @@ package app
 // environment that lacks what the user's shell builds; everywhere else the
 // inherited one is already right.
 func setShellEnv(map[string]string) {}
-
-// skipStartupRead reports whether the startup read is skipped: with no
-// sandbox, nothing reads its PATH, and setShellEnv sets nothing here. A desktop
-// entry's launch then leaves the provider keys to the launch environment.
-func skipStartupRead(confined bool) bool { return !confined }

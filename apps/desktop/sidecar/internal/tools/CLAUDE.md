@@ -238,9 +238,9 @@ turn](../../../docs/security/2026-09-22-bash-offered-to-every-turn.md).
   into `tools.Approval.Env`, the row keeps them, and `RunApproved` takes them from the approval,
   never `userEnv` again. → [the user's variables](../../../docs/security/2026-11-20-the-users-variables.md).
 - **Whatever can hang on a network mount is built on a goroutine abandoned when the context ends.**
-  A run's folders, the login shell's TMPDIR and the console's and probe's scratch directories among
-  them, are made by `rundir.MakeOwned`, whose call removes a folder made after its caller gave up,
-  and removed by `rundir.RemoveOwned`, which waits a second. The chat's workspace, the kubectl cache
+  A run's folders and the console's and probe's scratch directories among them are made by
+  `rundir.MakeOwned`, whose call removes a folder made after its caller gave up, and removed by
+  `rundir.RemoveOwned`, which waits a second. The chat's workspace, the kubectl cache
   and `az`'s config are made under `sandbox.Bounded` with the call's context. A call left stalled is
   not cleaned up: what it makes after its owner is gone, the next start's sweep removes.
 - The cluster's kubectl cache is keyed by `serverKey(uid)`; the kubeconfig names a fixed server →
@@ -310,7 +310,8 @@ never touches the filesystem**: a UNC path touched before the user decides start
 **The wrapper** (`wrapper.go`) sources the snapshot (outside the sandbox) and `eval`s the quoted
 command. On Windows it is a file, never a command line, which MSYS would reparse. **The snapshot**
 (`snapshot.go`) is the user's profile, dumped once per start, for commands outside the sandbox alone;
-its stop waits for the shell's reap. → [bash runs the login
+its stop kills the shell and waits for its reap, on Unix the forwarder's, which leads the shell's
+group. → [bash runs the login
 shell](../../../docs/security/2026-09-23-bash-runs-the-login-shell.md).
 
 **A stop is the runner's record** (`result.Stop`), never read off the exit code, and **a stopped

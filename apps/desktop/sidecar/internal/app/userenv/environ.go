@@ -44,14 +44,10 @@ var notTheUsers = slices.Concat(
 	[]string{"PWD", "OLDPWD", "SHLVL", "_"},
 )
 
-// environThrough runs the login shell find answers once, through shells, and
-// answers every variable it exports, but those it was handed (scrubbedEnv) and
-// those a shell sets for itself. The deadline is ctx's.
-func environThrough(ctx context.Context, shells *shellexec.Runner, find ShellLookup) (map[string]string, *Fault) {
-	// Before the lookup, as resolveThrough checks it.
-	if f := shells.CheckHome(); f != nil {
-		return nil, f
-	}
+// environThrough runs the login shell find answers once, and answers every
+// variable it exports, but those it was handed (scrubbedEnv) and those a shell
+// sets for itself. The deadline is ctx's.
+func environThrough(ctx context.Context, find ShellLookup) (map[string]string, *Fault) {
 	shell, f := findShellOrTimeout(ctx, find)
 	if f != nil {
 		return nil, f
@@ -59,7 +55,7 @@ func environThrough(ctx context.Context, shells *shellexec.Runner, find ShellLoo
 	if filepath.Base(shell) == "nu" {
 		return nil, fault(ReasonUnsupportedShell)
 	}
-	out, f := shells.Run(ctx, shellexec.Command{Shell: shell, Args: shellexec.InteractiveLogin(environCommand), Env: scrubbedEnv(shell), Limit: maxEnvironBytes, Done: func(buf []byte, _ int) bool {
+	out, f := shellexec.Run(ctx, shellexec.Command{Shell: shell, Args: shellexec.InteractiveLogin(environCommand), Env: scrubbedEnv(shell), Limit: maxEnvironBytes, Done: func(buf []byte, _ int) bool {
 		_, ok := parseEnviron(buf)
 		return ok
 	}})

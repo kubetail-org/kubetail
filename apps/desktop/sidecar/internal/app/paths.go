@@ -40,7 +40,7 @@ import (
 //	  kube/<cache id>.db                   cluster: the mirror
 //	  logs/<cache id>.db                   logs: the cache's log lines
 //	  kubectl/<cluster id>/<server>/       bash: the kubectl cache
-//	  tmp/<pid>-*/, tmp/<pid>.lock         app: a sandboxed run's or the login shell's TMPDIR, the sidecar's lock
+//	  tmp/<pid>-*/, tmp/<pid>.lock         app: a sandboxed run's TMPDIR, the sidecar's lock
 //	<runtime>/                             what lives for a session
 //	  kubetail-sidecar-<host pid>-<n>.sock   the host; one a killed sidecar left is swept at start
 //	  shell/, shell-<dev id>/              bash: the snapshot, and Windows' scripts
@@ -57,7 +57,7 @@ type paths struct {
 	Cluster    cluster.Paths
 	Bash       bash.Paths
 	// Runs is the app's: it sweeps them at start, and hands them to the bash
-	// tool and the login shell, which make their folders there.
+	// tool, which makes its folders there.
 	Runs rundir.Paths
 }
 

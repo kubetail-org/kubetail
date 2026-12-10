@@ -19,51 +19,37 @@ package userenv
 import (
 	"context"
 	"time"
-
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellexec"
 )
 
-// A Reader reads the user's environment from the account's login shell, in
-// the machine's sandbox. Each read's answer leaves the sandbox, so the
-// denied-always list stays shut to its shell.
+// A Reader reads the user's environment from the account's login shell, run
+// outside the sandbox with the access the user's terminal gives the same files.
 type Reader struct {
-	shells    *shellexec.Runner
 	findShell ShellLookup
 	timeout   time.Duration // bounds Resolve and Environ; defaultTimeout but in a test
 }
 
-// New is the Reader whose shells run in sb with Kubetail's directories shut to
-// them, each run's TMPDIR made under tmpDir, and whose shell is the one
-// findShell answers, AccountShell but in a test. A nil sb is a machine with no
-// sandbox.
-func New(sb shellexec.Sandboxer, kubetailDirs []string, tmpDir string, findShell ShellLookup) *Reader {
-	return &Reader{shells: shellexec.New(sb, kubetailDirs, tmpDir), findShell: findShell, timeout: defaultTimeout}
+// New is the Reader whose shell is the one findShell answers, AccountShell but
+// in a test.
+func New(findShell ShellLookup) *Reader {
+	return &Reader{findShell: findShell, timeout: defaultTimeout}
 }
-
-// Confined reports whether r's shells run in a sandbox.
-func (r *Reader) Confined() bool { return r.shells.Confined() }
 
 // Resolve runs the account's login shell once and reads its PATH, the
 // allowlist and the keys named, variables holding secrets the caller wants.
-// With no sandbox the shell runs unconfined. defaultTimeout bounds the whole
-// run. Resolve never touches the process's environment, so a failure leaves
-// the inherited one exactly as it was.
+// defaultTimeout bounds the whole run. Resolve never touches the process's
+// environment, so a failure leaves the inherited one exactly as it was.
 func (r *Reader) Resolve(ctx context.Context, keys []string) (Result, *Fault) {
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
-	return resolveThrough(ctx, r.shells, r.findShell, keys)
+	return resolveThrough(ctx, r.findShell, keys)
 }
 
 // Environ runs the account's login shell once and answers every variable it
 // exports, but those it was handed (scrubbedEnv) and those a shell sets for
 // itself. Every value is the user's and may be a secret: the caller keeps it
-// only for the request and never logs it. It runs in the sandbox only, so no
-// sandbox is a Fault. defaultTimeout bounds the whole run.
+// only for the request and never logs it. defaultTimeout bounds the whole run.
 func (r *Reader) Environ(ctx context.Context) (map[string]string, *Fault) {
-	if !r.Confined() {
-		return nil, fault(reasonNoSandbox)
-	}
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
-	return environThrough(ctx, r.shells, r.findShell)
+	return environThrough(ctx, r.findShell)
 }

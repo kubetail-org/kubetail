@@ -146,11 +146,10 @@ func TestEveryPairOfRulesAnswersAlike(t *testing.T) {
 	})
 }
 
-// The login shell's shape answers alike: a Read on / reads the home and
-// nothing in Kubetail's directories, and the run's own write inside one of them
-// is the one place it writes. The base is outside /tmp, which a Linux run
-// mounts privately.
-func TestTheLoginShellsPolicyAnswersAlike(t *testing.T) {
+// A Read on / reads the home and nothing in Kubetail's directories, and the
+// run's own write inside one of them is the one place it writes. The base is
+// outside /tmp, which a Linux run mounts privately.
+func TestAReadOfTheRootKeepsKubetailsDirectoriesShut(t *testing.T) {
 	t.Parallel()
 
 	s := confining(t)

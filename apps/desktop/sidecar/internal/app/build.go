@@ -48,8 +48,8 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 	b := &builder{cfg: cfg, paths: pathsOf(cfg), rt: &Runtime{}}
 	for _, stage := range []func(context.Context) error{
 		b.lockDataDirectory,
-		b.findSandbox,
 		b.readUserEnv,
+		b.findSandbox,
 		b.readProviderEnv,
 		b.openStorage,
 		b.buildCluster,

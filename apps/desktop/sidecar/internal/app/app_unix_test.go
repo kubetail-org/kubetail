@@ -21,7 +21,6 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -29,7 +28,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -58,6 +56,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/rundir"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/runproxy"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/envvars"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/gcpauth"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
@@ -437,41 +436,40 @@ func TestAnEmptyShellPathKeepsTheLastRow(t *testing.T) {
 	assert.Equal(t, []settings.PathFolder{{Path: "/usr/bin", Origin: settings.OriginShell}}, list.Search)
 }
 
-// The launch and Refresh PATH both run the login shell through the source New
-// builds, in the sandbox, with Kubetail's directories shut and its TMPDIR in
-// the runs' scratch folder. The source is the production one over a fixed
-// shell and a sandbox that records each run and refuses it, so no shell runs.
-func TestTheLoginShellsRunsShutKubetailsDirectories(t *testing.T) {
-	t.Parallel()
-	requireSandbox(t)
-
-	cfg := withDirs(t, Config{RunLoginShell: true, findShell: func(context.Context) (string, *userenv.Fault) { return "/bin/sh", nil }})
-	var probed sandboxer
-	recorder := &refusingSandbox{}
-	cfg.newUserEnvSource = func(sb sandboxer, kubetailDirs []string, tmpDir string, findShell shellLookup) userEnvSource {
-		probed = sb
-		return newUserEnvSource(recorder, kubetailDirs, tmpDir, findShell)
-	}
+// With no sandbox New still reads the login shell, outside the sandbox as
+// always: a provider key a startup file exports reaches the catalog, and Import
+// from shell answers what the shell exports. The source is the production one
+// over a fixed shell.
+func TestNewReadsTheLoginShellWithNoSandbox(t *testing.T) {
+	// The key reaches the process-wide redactor, and on macOS New sets the
+	// shell's PATH on the process, so this test stays serial. t.Setenv puts
+	// the PATH back once it ends.
+	t.Cleanup(safe.ResetSecrets)
+	t.Setenv("PATH", os.Getenv("PATH"))
+	shell := filepath.Join(t.TempDir(), "shell")
+	require.NoError(t, os.WriteFile(shell, []byte("#!/bin/sh\n"+
+		"export ANTHROPIC_API_KEY=sk-ant-shell-0123456789 KUBETAIL_TEST_EXPORTED=yes\n"+
+		"exec /bin/sh -c \"$4\"\n"), 0o700))
+	cfg := withDirs(t, Config{
+		RunLoginShell: true,
+		probeSandbox: func(context.Context) (*sandbox.Sandbox, sandbox.State, error) {
+			return nil, sandbox.State{Reason: "no sandbox"}, nil
+		},
+		findShell: func(context.Context) (string, *userenv.Fault) { return shell, nil },
+	})
 
 	a, err := New(t.Context(), cfg)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, a.Close()) })
-	require.NotNil(t, probed, "the source runs its shell in the sandbox")
-	require.Len(t, recorder.runs, 1, "the launch runs the shell")
-	require.Error(t, a.rt.Settings.RefreshPath(t.Context()))
-	require.Len(t, recorder.runs, 2, "Refresh PATH runs the shell")
 
-	p := pathsOf(cfg)
-	require.NotEmpty(t, p.Bash.DeniedDirs)
-	for i, r := range recorder.runs {
-		assert.Equal(t, p.Bash.DeniedDirs, r.Policy.Always.Kubetail, "run %d", i)
-		require.Len(t, r.Policy.Always.Write, 1, "run %d", i)
-		assert.Equal(t, p.Runs.TmpDir, filepath.Dir(r.Policy.Always.Write[0]), "run %d", i)
-	}
+	st, _ := a.rt.ProviderCredentials.State("anthropic")
+	assert.True(t, st.HasEnvironmentKey, "the shell's key reached the catalog")
+	offered, err := a.rt.EnvVars.ShellCandidates(t.Context())
+	require.NoError(t, err)
+	assert.True(t, slices.ContainsFunc(offered, func(v envvars.Var) bool { return v.Name == "KUBETAIL_TEST_EXPORTED" }))
 }
 
-// New probes the sandbox once, for the login shell and the bash tool alike,
-// and runs the login shell once.
+// New probes the sandbox once and runs the login shell once.
 func TestTheSandboxIsProbedOnce(t *testing.T) {
 	t.Parallel()
 	probes := new(atomic.Int32)
@@ -489,22 +487,12 @@ func TestTheSandboxIsProbedOnce(t *testing.T) {
 	assert.Equal(t, 1, source.runs)
 }
 
-// refusingSandbox records each Run it is handed and refuses it; its Never
-// list is never, and it reads system.
-type refusingSandbox struct {
-	never  []string
-	system sandbox.System
-	runs   []sandbox.Run
-}
+// fakeSandbox is a sandboxer that reads system and denies nothing more.
+type fakeSandbox struct{ system sandbox.System }
 
-func (s *refusingSandbox) Command(_ context.Context, r sandbox.Run) (*exec.Cmd, error) {
-	s.runs = append(s.runs, r)
-	return nil, errors.New("refused")
-}
+func (s *fakeSandbox) Never(string) []string { return nil }
 
-func (s *refusingSandbox) Never(string) []string { return s.never }
-
-func (s *refusingSandbox) System(string, string) sandbox.System { return s.system }
+func (s *fakeSandbox) System(string, string) sandbox.System { return s.system }
 
 // Settings draws what every run reads in the groups the sandbox's System
 // built them in, never a list of its own, less what is inside Kubetail's
@@ -523,7 +511,7 @@ func TestSettingsReadTheSandboxsGroups(t *testing.T) {
 	inside := filepath.Join(kubetail, "nvm")
 	require.NoError(t, os.Mkdir(inside, 0o755))
 	reads := sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{{Name: "nvm", Folders: []string{inside}, Read: []string{inside}}}, Shell: []string{"/opt/zsh"}}
-	sb := &refusingSandbox{system: sandbox.System{Files: sandbox.FilePolicy{Read: []string{"/usr", inside, "/opt/zsh"}}, Reads: reads}}
+	sb := &fakeSandbox{system: sandbox.System{Files: sandbox.FilePolicy{Read: []string{"/usr", inside, "/opt/zsh"}}, Reads: reads}}
 
 	svc := newSettingsService(store, sb, shell, sandbox.State{Available: true}, bash.Paths{DeniedDirs: []string{kubetail}}, nil, "")
 
@@ -532,8 +520,7 @@ func TestSettingsReadTheSandboxsGroups(t *testing.T) {
 	assert.Equal(t, sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{{Name: "nvm", Folders: []string{inside}, Read: []string{}}}, Shell: []string{"/opt/zsh"}}, got)
 }
 
-// A context that ends during startup stops New before the login shell runs,
-// so a probe a quit cut short never stands for no sandbox.
+// A context that ends during startup stops New before the login shell runs.
 func TestNewStopsWhenItsContextEnds(t *testing.T) {
 	t.Parallel()
 
@@ -552,7 +539,6 @@ func TestNewStopsWhenItsContextEnds(t *testing.T) {
 // sets; a key the launch environment set wins.
 func TestNewTakesTheProviderKeysTheShellSets(t *testing.T) {
 	// The keys reach the process-wide redactor, so this test stays serial.
-	requireSandbox(t)
 	t.Cleanup(safe.ResetSecrets)
 	source := stubUserEnvSource(userenv.Result{Keys: map[string]string{
 		"ANTHROPIC_API_KEY": "sk-ant-shell-0123456789",

@@ -19,18 +19,43 @@ package shellexec
 import (
 	"bytes"
 	"context"
-	"io"
+	"errors"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 )
+
+// orphanEnv names the file a helper's shell writes once it has started a
+// sleep, after which the helper waits to be killed.
+const orphanEnv = "KUBETAIL_SHELLEXEC_ORPHAN"
+
+// TestMain answers the forwarder Run starts the shell under, and runs the
+// helper TestAShellEndsWithItsSidecar kills.
+func TestMain(m *testing.M) {
+	if code, ok := sandbox.Main(os.Args); ok {
+		testutil.ExitHelper(code)
+	}
+	if ready := os.Getenv(orphanEnv); ready != "" {
+		Run(context.Background(), Command{
+			Shell: "/bin/sh", Args: []string{"-c", "sleep " + os.Getenv(orphanEnv+"_MARKER") + " & echo > " + ready + "; wait"},
+			Limit: maxOutputBytes, Done: func([]byte, int) bool { return false },
+		})
+		testutil.ExitHelper(1)
+	}
+	os.Exit(m.Run())
+}
 
 // testDeadline bounds a run that should not need it. Every test using it ends
 // on the shell's answer or exit, so it is only a backstop.
@@ -62,31 +87,11 @@ func TestTheShellRunsInASessionOfItsOwn(t *testing.T) {
 	require.NotEqual(t, ours, sid)
 }
 
-func TestLaunchReportsAShellThatWillNotStart(t *testing.T) {
-	_, f := launch(t.Context(), plainStart, filepath.Join(t.TempDir(), "gone"), nil, nil, maxOutputBytes, func([]byte, int) bool { return true })
+func TestRunReportsAShellThatWillNotStart(t *testing.T) {
+	_, f := Run(t.Context(), Command{Shell: filepath.Join(t.TempDir(), "gone"), Limit: maxOutputBytes, Done: func([]byte, int) bool { return true }})
 	require.NotNil(t, f)
 	require.Equal(t, ReasonNoShell, f.Reason)
 	require.Equal(t, -1, f.ExitCode)
-}
-
-// A start whose command already writes its output somewhere leaves Launch no
-// stream to read: the shell is never started.
-func TestLaunchReportsAShellWhoseOutputIsTaken(t *testing.T) {
-	marker := filepath.Join(t.TempDir(), "ran")
-	for name, take := range map[string]func(*exec.Cmd){
-		"stdout": func(c *exec.Cmd) { c.Stdout = io.Discard },
-		"stderr": func(c *exec.Cmd) { c.Stderr = io.Discard },
-	} {
-		start := func(_ context.Context, shell string, args, _ []string) (*exec.Cmd, func(), error) {
-			c := exec.Command(shell, args...)
-			take(c)
-			return c, func() {}, nil
-		}
-		_, f := launch(t.Context(), start, "/bin/sh", []string{"-c", ": > '" + marker + "'"}, nil, maxOutputBytes, func([]byte, int) bool { return true })
-		require.NotNil(t, f, name)
-		require.Equal(t, ReasonNoShell, f.Reason, name)
-		require.NoFileExists(t, marker, name)
-	}
 }
 
 // A Wait that failed without the shell exiting has no status to report.
@@ -105,27 +110,27 @@ func writeScript(t *testing.T, name, body string) string {
 
 // done is handed the whole read so far and where the latest read began, so a
 // caller can look at the new bytes alone.
-func TestLaunchHandsDoneWhereTheLatestReadBegan(t *testing.T) {
+func TestRunHandsDoneWhereTheLatestReadBegan(t *testing.T) {
 	shell := writeScript(t, "shell", "#!/bin/sh\nprintf 'one'\nprintf 'two'\nprintf 'END'\nsleep 300\n")
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
 
 	var seen int
-	out, f := launch(ctx, plainStart, shell, nil, nil, maxOutputBytes, func(buf []byte, from int) bool {
+	out, f := Run(ctx, Command{Shell: shell, Limit: maxOutputBytes, Done: func(buf []byte, from int) bool {
 		require.Equal(t, seen, from)
 		seen = len(buf)
 		return bytes.HasSuffix(buf, []byte("END"))
-	})
+	}})
 	require.Nil(t, f)
 	require.Equal(t, "onetwoEND", string(out))
 }
 
-func TestLaunchKeepsItsCap(t *testing.T) {
+func TestRunKeepsItsCap(t *testing.T) {
 	shell := writeScript(t, "shell", "#!/bin/sh\nawk 'BEGIN { printf \"%2000s\", \"\" }'\nsleep 300\n")
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
 
-	_, f := launch(ctx, plainStart, shell, nil, nil, 1000, func([]byte, int) bool { return false })
+	_, f := Run(ctx, Command{Shell: shell, Limit: 1000, Done: func([]byte, int) bool { return false }})
 	require.NotNil(t, f)
 	require.Equal(t, ReasonOutputLimit, f.Reason)
 }
@@ -154,17 +159,205 @@ func TestAFaultIsAnError(t *testing.T) {
 	require.Equal(t, ReasonTimeout, err.Error())
 }
 
-// Launch runs the shell with the arguments and the environment it is handed, and
-// nothing of the process's.
-func TestLaunchRunsWithWhatItIsGiven(t *testing.T) {
+// Run runs the shell in the home, with the arguments and the environment it is
+// given and nothing of the process's.
+func TestRunRunsTheShellWithWhatItIsGiven(t *testing.T) {
+	// It sets HOME and a variable, process state, so it stays serial.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	t.Setenv("KUBETAIL_TEST_PROCESS_VAR", "leaked")
-	shell := writeScript(t, "shell", "#!/bin/sh\nprintf '%s|%s|%s|' \"$*\" \"$GIVEN\" \"$KUBETAIL_TEST_PROCESS_VAR\"\nprintf END\nsleep 300\n")
-	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
-	defer cancel()
+	shell := writeScript(t, "shell", "#!/bin/sh\nprintf '%s|' \"$@\" \"$GIVEN\" \"$KUBETAIL_TEST_PROCESS_VAR\" \"$(/bin/pwd)\"\nprintf END\nsleep 300\n")
+	// macOS's temporary directories sit under a link, which /bin/pwd resolves.
+	dir, err := filepath.EvalSymlinks(home)
+	require.NoError(t, err)
 
-	out, f := launch(ctx, plainStart, shell, []string{"-l", "-c", "cmd"}, []string{"GIVEN=yes"}, maxOutputBytes, func(buf []byte, _ int) bool {
-		return bytes.HasSuffix(buf, []byte("END"))
+	for name, tc := range map[string]struct {
+		env   []string
+		given string
+	}{
+		"an environment": {env: []string{"GIVEN=yes"}, given: "yes"},
+		"none":           {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), testDeadline)
+			defer cancel()
+
+			out, f := Run(ctx, Command{Shell: shell, Args: InteractiveLogin("dump"), Env: tc.env, Limit: maxOutputBytes, Done: func(buf []byte, _ int) bool {
+				return bytes.HasSuffix(buf, []byte("END"))
+			}})
+
+			require.Nil(t, f)
+			require.Equal(t, "-i|-l|-c|dump|"+tc.given+"||"+dir+"|END", string(out))
+		})
+	}
+}
+
+// runLogin runs /bin/sh as an interactive login shell in home and answers what
+// command printed between the markers. The machine's own profile may print
+// first.
+func runLogin(t *testing.T, home, command string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), testDeadline)
+	defer cancel()
+	const begin, end = "KUBETAIL_BEGIN\n", "KUBETAIL_END\n"
+	out, f := Run(ctx, Command{
+		Shell: "/bin/sh", Args: InteractiveLogin("echo KUBETAIL_BEGIN; " + command + "; echo KUBETAIL_END"),
+		Env: []string{"HOME=" + home, "PATH=" + DefaultPath}, Limit: maxOutputBytes,
+		Done: func(buf []byte, _ int) bool { return bytes.Contains(buf, []byte(end)) },
 	})
 	require.Nil(t, f)
-	require.Equal(t, "-l -c cmd|yes||END", string(out))
+	_, text, _ := strings.Cut(string(out), begin)
+	text, _, _ = strings.Cut(text, end)
+	return text
+}
+
+// A startup file that writes the home succeeds, as it does in the user's
+// terminal.
+func TestAStartupFileWritesTheHome(t *testing.T) {
+	home := t.TempDir()
+	// It sets HOME, process state, so it stays serial.
+	t.Setenv("HOME", home)
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".profile"), []byte("touch \"$HOME/.zcompdump\"\n"), 0o600))
+
+	runLogin(t, home, "true")
+
+	require.FileExists(t, filepath.Join(home, ".zcompdump"))
+}
+
+// Run's kill reaches a child the command left behind in the shell's group.
+func TestRunKillsTheShellsProcessGroup(t *testing.T) {
+	marker := strconv.Itoa(100000 + rand.IntN(900000))
+
+	out := runLogin(t, t.TempDir(), "sleep "+marker+" & echo started")
+
+	require.Equal(t, "started\n", out)
+	requireNoProcess(t, "sleep "+marker)
+}
+
+// requireNoProcess requires that, within the wait's bound, no process's
+// command line holds pattern.
+func requireNoProcess(t *testing.T, pattern string) {
+	t.Helper()
+	pgrep, err := exec.LookPath("pgrep")
+	require.NoError(t, err, "the test reads a process's end through pgrep")
+	require.Eventually(t, func() bool {
+		// pgrep exits 1 for no match alone; any other failure observed nothing.
+		err := exec.Command(pgrep, "-f", pattern).Run()
+		exit, ok := errors.AsType[*exec.ExitError](err)
+		return ok && exit.ExitCode() == 1
+	}, testutil.Timeout, 10*time.Millisecond, "the process outlived the kill")
+}
+
+// Without an absolute home Run starts no shell, so no startup file runs in
+// the sidecar's working directory.
+func TestRunNeedsAnAbsoluteHome(t *testing.T) {
+	for _, home := range []string{"", "relative"} {
+		t.Run(home, func(t *testing.T) {
+			// It sets HOME, process state, so it stays serial.
+			t.Setenv("HOME", home)
+			marker := filepath.Join(t.TempDir(), "ran")
+
+			_, f := Run(t.Context(), Command{Shell: "/bin/sh", Args: []string{"-c", ": > '" + marker + "'"}, Limit: maxOutputBytes, Done: func([]byte, int) bool { return true }})
+
+			require.Equal(t, fault(ReasonNoHome), f)
+			require.NoFileExists(t, marker)
+		})
+	}
+}
+
+// A context that has ended starts no shell.
+func TestRunStartsNoShellOnceItsContextEnds(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "ran")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, f := Run(ctx, Command{Shell: "/bin/sh", Args: []string{"-c", ": > '" + marker + "'"}, Limit: maxOutputBytes, Done: func([]byte, int) bool { return true }})
+
+	require.Equal(t, fault(ReasonTimeout), f)
+	require.NoFileExists(t, marker)
+}
+
+// A start held past the deadline, as by a stalled mount under the home, is
+// answered when the deadline passes, and the shell is killed once it starts.
+func TestAStartThatOutlastsTheDeadlineIsATimeout(t *testing.T) {
+	marker := strconv.Itoa(100000 + rand.IntN(900000))
+	entered, release := make(chan struct{}), make(chan struct{})
+	started := make(chan error, 1)
+	stalled := func(cmd *exec.Cmd) error {
+		close(entered)
+		<-release
+		err := cmd.Start()
+		started <- err
+		return err
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	answered := make(chan *Fault, 1)
+	go func() {
+		_, f := run(ctx, Command{Shell: "/bin/sh", Args: []string{"-c", "exec sleep " + marker}, Limit: maxOutputBytes, Done: func([]byte, int) bool { return false }}, stalled)
+		answered <- f
+	}()
+
+	testutil.Wait(t, entered, "the start")
+	cancel()
+	require.Equal(t, fault(ReasonTimeout), testutil.Recv(t, answered, "Run's answer while the start is stalled"))
+	close(release)
+	require.NoError(t, testutil.Recv(t, started, "the late start"))
+	requireNoProcess(t, "sleep "+marker)
+}
+
+// A run cancelled before it starts leaves no descriptor open.
+func TestACancelledRunLeavesNoDescriptor(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	before := openDescriptors(t)
+
+	for range 100 {
+		_, f := Run(ctx, Command{Shell: "/bin/sh", Limit: maxOutputBytes, Done: func([]byte, int) bool { return true }})
+		require.Equal(t, fault(ReasonTimeout), f)
+	}
+
+	require.Equal(t, before, openDescriptors(t))
+}
+
+// openDescriptors counts the process's open descriptors.
+func openDescriptors(t *testing.T) int {
+	t.Helper()
+	entries, err := os.ReadDir("/dev/fd")
+	require.NoError(t, err)
+	return len(entries)
+}
+
+// A shell outlives no sidecar: killed mid-run, the sidecar leaves nothing of
+// the shell's group running.
+func TestAShellEndsWithItsSidecar(t *testing.T) {
+	t.Parallel()
+	marker := strconv.Itoa(100000 + rand.IntN(900000))
+	ready := filepath.Join(t.TempDir(), "ready")
+	helper := exec.Command(os.Args[0])
+	helper.Env = append(os.Environ(), orphanEnv+"="+ready, orphanEnv+"_MARKER="+marker)
+	require.NoError(t, helper.Start())
+	t.Cleanup(func() { _ = helper.Process.Kill(); _ = helper.Wait() })
+
+	require.Eventually(t, func() bool {
+		_, err := os.Stat(ready)
+		return err == nil
+	}, testutil.Timeout, 10*time.Millisecond, "the helper's shell to start")
+	require.NoError(t, helper.Process.Kill())
+	_ = helper.Wait()
+
+	requireNoProcess(t, "sleep "+marker)
+}
+
+// A shell that cannot start, as a script whose interpreter is gone, is no
+// shell, never a shell that exited; so is a start that fails.
+func TestAShellThatCannotStartIsNoShell(t *testing.T) {
+	script := filepath.Join(t.TempDir(), "shell")
+	require.NoError(t, os.WriteFile(script, []byte("#!/nonexistent/interpreter\n"), 0o700))
+	never := func([]byte, int) bool { return false }
+
+	_, f := Run(t.Context(), Command{Shell: script, Limit: maxOutputBytes, Done: never})
+	require.Equal(t, &Fault{Reason: ReasonNoShell, ExitCode: sandbox.InitFailed}, f)
+
+	_, f = run(t.Context(), Command{Shell: "/bin/sh", Limit: maxOutputBytes, Done: never}, func(*exec.Cmd) error { return errors.New("no fork") })
+	require.Equal(t, fault(ReasonNoShell), f)
 }

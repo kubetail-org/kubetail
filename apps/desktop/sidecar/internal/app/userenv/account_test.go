@@ -79,7 +79,7 @@ func TestResolveBoundsShellDiscovery(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond)
 	defer cancel()
-	_, f := resolveThrough(ctx, unconfined, stalled, nil)
+	_, f := resolveThrough(ctx, stalled, nil)
 	require.NotNil(t, f)
 	require.Equal(t, shellexec.ReasonTimeout, f.Reason)
 }
