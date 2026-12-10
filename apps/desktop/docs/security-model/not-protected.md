@@ -308,7 +308,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [PROC-34](sandbox-process.md#proc-34), By decision. Installing the `.deb` on Ubuntu 24.04 lets any local program run `/usr/lib/kubetail-desktop/bwrap` and get a user namespace whose processes hold no capability.
 - [PROC-35](sandbox-process.md#proc-35), By decision. Installing the `.deb` on Ubuntu 24.04 lets any local program run `/usr/lib/kubetail-desktop/pasta` and get a user and network namespace in which pasta holds capabilities and can start only a bwrap.
 - [PROC-40](sandbox-process.md#proc-40), By decision. The login shell runs outside the sandbox, at launch, on Refresh PATH, for Import from shell and for the snapshot, with the access the user's terminal gives the same files. Linux reads it with or without a sandbox. Residual: A harmful startup line first runs, with full access, when Kubetail launches for a user who never opens a terminal.
-- [PROC-43](sandbox-process.md#proc-43), By decision. On macOS the login shell is charged to Kubetail for privacy permissions (TCC). A startup file reads what the user let Kubetail read, without a prompt, and can send it out.
+- [PROC-43](sandbox-process.md#proc-43), residual. A prompt names the program, and the app does not explain why.
 
 ## Supply chain, release and updates
 

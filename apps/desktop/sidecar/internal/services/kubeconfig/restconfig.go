@@ -31,6 +31,8 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 	"k8s.io/client-go/tools/clientcmd/api"
+
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside"
 )
 
 // ErrContextNotFound reports that the kubeconfig holds no such context. A sentinel
@@ -61,7 +63,14 @@ func restConfigFrom(cfg *api.Config, contextName string) (*rest.Config, string, 
 	if err != nil {
 		return nil, "", err
 	}
-	return restCfg, fingerprint(restCfg, contextProxyURL(cfg, contextName)), nil
+	// The key hashes the user's own exec plugin, before it runs outside.
+	key := fingerprint(restCfg, contextProxyURL(cfg, contextName))
+	if ep := restCfg.ExecProvider; ep != nil {
+		if err := outside.WrapExecPlugin(ep); err != nil { // coverage:ignore the kernel always knows a running process's own executable
+			return nil, "", err
+		}
+	}
+	return restCfg, key, nil
 }
 
 // resolve materializes the credentials for one context in cfg.

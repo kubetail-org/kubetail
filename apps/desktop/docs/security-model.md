@@ -236,10 +236,10 @@ must reproduce. A row's **Residual** is what its protection leaves open.
 | [Notifications](security-model/notifications.md) | 5 | 1 | 1 | 1 | 0 | 0 |
 | [The sandbox: files and the fence](security-model/sandbox-files.md) | 42 | 0 | 0 | 6 | 0 | 0 |
 | [The sandbox: network and the run's door](security-model/sandbox-network.md) | 16 | 0 | 0 | 5 | 0 | 0 |
-| [The sandbox: environment, PATH and processes](security-model/sandbox-process.md) | 25 | 0 | 0 | 16 | 0 | 0 |
+| [The sandbox: environment, PATH and processes](security-model/sandbox-process.md) | 26 | 0 | 0 | 15 | 0 | 0 |
 | [Supply chain, release and updates](security-model/supply-chain.md) | 14 | 4 | 10 | 8 | 3 | 0 |
 | [The webview and the windows](security-model/webview.md) | 20 | 0 | 0 | 3 | 0 | 0 |
-| **All** | 458 | 21 | 14 | 153 | 6 | 14 |
+| **All** | 459 | 21 | 14 | 152 | 6 | 14 |
 <!-- index:stop -->
 
 `make lint-desktop` checks every row against the code: each cited test and file exists,

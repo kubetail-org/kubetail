@@ -19,6 +19,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside/outsidetest"
 )
 
 // useAccountShell points the lookup at a fake dscl that answers shell for the
@@ -58,4 +60,9 @@ func TestRecordShellIsEmptyWithoutARecord(t *testing.T) {
 		useDscl(t, body)
 		require.Empty(t, recordShell(t.Context()), name)
 	}
+}
+
+// dscl holds none of Kubetail's privacy permissions.
+func TestAnAccountLookupIsDisclaimed(t *testing.T) {
+	outsidetest.RequireDisclaimed(t, "account lookup")
 }

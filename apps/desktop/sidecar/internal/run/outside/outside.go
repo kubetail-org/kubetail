@@ -30,15 +30,22 @@ const initSubcommand = "outside-init"
 const initFailed = 125
 
 // Main runs this executable as the forwarder of a command outside the
-// sandbox when its first argument is outside-init, and answers the exit code.
+// sandbox when its first argument is outside-init, or as the program it
+// starts disclaimed for outside-disclaim, and answers the exit code.
 // ok is false for any other command line, which is the caller's own. Every
 // binary that starts a command through Command calls it first: the sidecar,
 // and each test binary whose tests do.
 func Main(argv []string) (code int, ok bool) {
-	if len(argv) < 2 || argv[1] != initSubcommand {
+	if len(argv) < 2 {
 		return 0, false
 	}
-	// The forwarder only waits: it needs no parallelism.
-	runtime.GOMAXPROCS(1)
-	return initMain(argv[2:]), true
+	switch argv[1] {
+	case initSubcommand:
+		// The forwarder only waits: it needs no parallelism.
+		runtime.GOMAXPROCS(1)
+		return initMain(argv[2:]), true
+	case disclaimSubcommand:
+		return disclaimMain(argv[2:]), true // coverage:ignore runs only in a process the exec replaces, which writes no coverage
+	}
+	return 0, false
 }

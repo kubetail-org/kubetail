@@ -30,9 +30,9 @@ import (
 
 	"github.com/amorey/gochan/watch"
 
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/oauth/browser"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/oskeyring"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/connectors"
 )
 
@@ -134,7 +134,7 @@ func newWithOptions(cfg Config, opts ...option) (*Service, error) {
 		auth:           auth,
 		base:           base,
 		keyring:        cfg.Keyring,
-		open:           browser.Open,
+		open:           outside.OpenURL,
 		attemptTimeout: attemptTimeout,
 		issuerTimeout:  issuerTimeout,
 		ctx:            ctx,

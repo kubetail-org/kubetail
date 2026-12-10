@@ -198,6 +198,24 @@ func TestRESTConfigKeySplitsOnThePerClusterExecConfig(t *testing.T) {
 	assert.NotEqual(t, prod, staging)
 }
 
+// The key hashes the user's own exec plugin, whatever command line runs it, so
+// a rewrite never forces a redial nor hides a change the user made.
+func TestRESTConfigKeysTheUsersOwnExecPlugin(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config")
+	require.NoError(t, os.WriteFile(path, []byte(execKubeconfig), 0o600))
+	svc := newServiceAt(t, path, testInterval)
+	start(t, svc)
+	cfg, read := svc.Get()
+	require.True(t, read)
+
+	_, key, err := restConfigFrom(cfg, "prod")
+	require.NoError(t, err)
+	users, err := resolve(cfg, "prod")
+	require.NoError(t, err)
+
+	assert.Equal(t, fingerprint(users, ""), key)
+}
+
 // clientcmd's merge takes the user's *api.ExecConfig by pointer and then writes the
 // cluster's exec extension through it, so resolving against the service's snapshot
 // edits what every other reader — and the poll loop's unchanged check — sees. A user

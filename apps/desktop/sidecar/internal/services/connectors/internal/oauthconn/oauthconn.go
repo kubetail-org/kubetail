@@ -36,10 +36,10 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/oauth"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/oauth/browser"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/oskeyring"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/safe"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/connectors"
 )
 
@@ -135,7 +135,7 @@ func newWithOptions(cfg Config, opts ...option) (*Service, error) {
 		base:           base,
 		keyring:        cfg.Keyring,
 		reg:            reg,
-		open:           browser.Open,
+		open:           outside.OpenURL,
 		attemptTimeout: attemptTimeout,
 		ctx:            ctx,
 		stop:           stop,
