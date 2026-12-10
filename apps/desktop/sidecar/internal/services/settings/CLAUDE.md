@@ -80,7 +80,8 @@ NoWrite folders.
   `foldercheck.Refusal`. `SystemReads`, the groups
   Settings draws as what every run reads, runs the boundaries function afresh, as a run does. Every read of the boundaries goes through `scanBoundaries`,
   which joins the one in flight, so a stuck mount strands one goroutine however often callers retry;
-  a caller that finds it past the bound fails at once.
+  a caller that finds it past the bound fails at once. One a caller gave up on is kept when it
+  ends, if none is held, and pings `KeySandboxPath` once.
 - Every disk read goes through `readWithin`, bounded by `DiskTimeout`. With no sandbox every folder
   is refused. → [ADR: a folder grant is
   checked](../../../../docs/adr/2026-10-04-a-folder-grant-is-a-rule.md), [security

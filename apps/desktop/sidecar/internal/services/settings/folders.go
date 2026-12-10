@@ -19,8 +19,10 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"time"
 
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
@@ -67,11 +69,14 @@ func readWithin[T any](ctx context.Context, bound time.Duration, read func() T) 
 }
 
 // boundariesScan is one read of the boundaries, shared by every caller that asks while
-// it runs. snap is set before done closes.
+// it runs. snap is set before done closes. abandoned is set by a caller that
+// gave up on it, and adopted once its snapshot is kept (adoptAbandoned).
 type boundariesScan struct {
-	started time.Time
-	done    chan struct{}
-	snap    *snapshot
+	started   time.Time
+	done      chan struct{}
+	snap      *snapshot
+	abandoned atomic.Bool
+	adopted   atomic.Bool
 }
 
 // scanBoundaries reads the boundaries and takes a snapshot of them, joining the read in
@@ -85,6 +90,8 @@ func (s *Service) scanBoundaries(ctx context.Context) (*snapshot, bool) {
 	s.scanMu.Lock()
 	scan := s.scan
 	if scan != nil && time.Since(scan.started) > s.diskTimeout {
+		// Under scanMu, which the scan takes as it ends, so it sees this.
+		scan.abandoned.Store(true)
 		s.scanMu.Unlock()
 		return nil, false
 	}
@@ -97,6 +104,7 @@ func (s *Service) scanBoundaries(ctx context.Context) (*snapshot, bool) {
 			s.scan = nil
 			s.scanMu.Unlock()
 			close(scan.done)
+			s.adoptAbandoned(scan)
 		}()
 	}
 	s.scanMu.Unlock()
@@ -106,8 +114,32 @@ func (s *Service) scanBoundaries(ctx context.Context) (*snapshot, bool) {
 	case <-scan.done:
 		return scan.snap, true
 	case <-ctx.Done():
+		scan.abandoned.Store(true)
+		// The scan may have ended between the two: it then saw no one give up.
+		// The caller may hold snapMu (currentSnapshot), which adopting takes.
+		select {
+		case <-scan.done:
+			go s.adoptAbandoned(scan) // coverage:ignore only a scan that ends in the instant its caller gives up
+		default:
+		}
 		return nil, false
 	}
+}
+
+// adoptAbandoned keeps the snapshot of an ended scan a caller gave up on,
+// unless one is held, and pings the PATH's watchers, once: what they drew
+// unknown can be read now, and nothing else would ask again. Kept, the next
+// read needs no scan, so a disk slower than the bound still answers.
+func (s *Service) adoptAbandoned(scan *boundariesScan) {
+	if !scan.abandoned.Load() || !scan.adopted.CompareAndSwap(false, true) {
+		return
+	}
+	s.snapMu.Lock()
+	if s.snap == nil {
+		s.snap = scan.snap
+	}
+	s.snapMu.Unlock()
+	s.db.Notify(appdb.KeySandboxPath)
 }
 
 // currentSnapshot is the snapshot, taken on its first use when no read of the
@@ -243,8 +275,7 @@ func (s *Service) SystemReads(ctx context.Context) (sandbox.Reads, error) {
 // WideFolders is the folders a read grant of which reads more than a project:
 // the home and each folder over it, canonical, and the platform's own
 // (wideDirs), as the snapshot named them canonical, which a home kept
-// elsewhere is not under. Nil on a machine with
-// no sandbox or no home.
+// elsewhere is not under. Nil on a machine with no sandbox or no home.
 func (s *Service) WideFolders(ctx context.Context) ([]string, error) {
 	snap, err := s.drawnSnapshot(ctx)
 	if snap == nil || snap.home == "" {
