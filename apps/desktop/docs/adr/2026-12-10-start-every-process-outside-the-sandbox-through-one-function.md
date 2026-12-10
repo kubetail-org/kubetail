@@ -3,6 +3,7 @@ title: Start every process outside the sandbox through one function
 date: 2026-12-10
 scope: sidecar
 status: Accepted
+amended_by: 2026-12-10-the-forwarder-of-a-command-outside-the-sandbox-lives-in-outside.md
 ---
 
 # Start every process outside the sandbox through one function

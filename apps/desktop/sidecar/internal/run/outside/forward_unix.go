@@ -14,14 +14,19 @@
 
 //go:build !windows
 
-package sandbox
+package outside
 
 import (
 	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"os/signal"
+	"path/filepath"
 	"runtime"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -29,20 +34,92 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// initOutside is sandbox-init for a command outside the sandbox
-// (OutsideArgs). It reads the control pipe before anything that can stall, so
-// a stop or a kill is never lost, and starts the command in a process group
-// of its own, which a holder leads. It writes one zero byte on the started
-// pipe once the command has started, or the line saying why it could not,
-// there alone: a full stderr nobody reads yet never holds it back.
-func initOutside(a initArgs) int {
+// controlFlag and startedFlag name the descriptors the forwarder's pipes
+// arrive on: controlFD and startedFD, the first and second of
+// exec.Cmd.ExtraFiles.
+const (
+	controlFlag = "--control"
+	controlFD   = 3
+	startedFlag = "--started"
+	startedFD   = 4
+)
+
+// controlStop and controlKill are what the control pipe carries: a stop
+// (SIGTERM) and a kill (SIGKILL) of the command's group. Its EOF is a kill.
+const (
+	controlStop = 's'
+	controlKill = 'k'
+)
+
+// dirFlag names the command's directory, which the forwarder changes into for
+// it, so a stalled mount holds the forwarder and never a fork of the sidecar.
+const dirFlag = "--dir"
+
+// forwarderArgs is the forwarder's command line, after the executable:
+// initSubcommand, the control pipe's read end on controlFD and the started
+// pipe's write end on startedFD, the directory dir unless it is empty, and the
+// -- the command follows.
+func forwarderArgs(dir string) []string {
+	args := []string{initSubcommand, controlFlag, strconv.Itoa(controlFD), startedFlag, strconv.Itoa(startedFD)}
+	if dir != "" {
+		args = append(args, dirFlag, dir)
+	}
+	return append(args, "--")
+}
+
+// initArgs is outside-init's command line.
+type initArgs struct {
+	control, started int      // the pipes' descriptors
+	dir              string   // the command's directory, empty for the forwarder's
+	argv             []string // the command
+}
+
+// parseInitArgs reads --control <fd> --started <fd> [--dir <path>] --
+// <argv…>; flag stops at the --, so argv is never read as flags.
+func parseInitArgs(args []string) (initArgs, error) {
+	var a initArgs
+	fs := flag.NewFlagSet(initSubcommand, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	fs.IntVar(&a.control, controlFlag[2:], -1, "")
+	fs.IntVar(&a.started, startedFlag[2:], -1, "")
+	fs.StringVar(&a.dir, dirFlag[2:], "", "")
+	if err := fs.Parse(args); err != nil {
+		return initArgs{}, err
+	}
+	a.argv = fs.Args()
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	switch {
+	case !set[controlFlag[2:]] || !set[startedFlag[2:]]:
+		return initArgs{}, errors.New("no --control and --started")
+	case a.control < 3 || a.started < 3 || a.control == a.started:
+		return initArgs{}, errors.New("no --control and --started above the standard streams and apart")
+	case set[dirFlag[2:]] && !filepath.IsAbs(a.dir):
+		return initArgs{}, errors.New("no absolute --dir")
+	case len(a.argv) == 0:
+		return initArgs{}, errors.New("no command")
+	}
+	return a, nil
+}
+
+// initMain is outside-init, given the arguments after the subcommand. It
+// reads the control pipe before anything that can stall, so a stop or a kill
+// is never lost, and starts the command in a process group of its own, which
+// a holder leads. It writes one zero byte on the started pipe once the
+// command has started, or the line saying why it could not, there alone: a
+// full stderr nobody reads yet never holds it back. It answers the process's
+// exit code.
+func initMain(args []string) int {
+	a, err := parseInitArgs(args)
+	if err != nil {
+		return fail(os.Stderr, initSubcommand, "bad arguments", err)
+	}
 	started := os.NewFile(uintptr(a.started), "started")
-	// No sandbox-init prefix: the line is the starter's error, and a command
-	// outside the sandbox has no sandbox to blame.
+	// No outside-init prefix: the line is the starter's error.
 	failed := func(what string, err error) int {
 		fmt.Fprintf(started, "%s: %v\n", what, err)
 		_ = started.Close()
-		return InitFailed
+		return initFailed
 	}
 	g := &outsideGroup{forkExec: syscall.ForkExec}
 	if err := g.watch(a.control); err != nil {
@@ -115,9 +192,9 @@ func (g *outsideGroup) watch(fd int) error {
 				// coverage:ignore-stop
 			}
 			switch b[0] {
-			case ControlStop:
+			case controlStop:
 				g.stop()
-			case ControlKill:
+			case controlKill:
 				g.kill()
 			}
 		}
@@ -149,7 +226,7 @@ func (g *outsideGroup) kill() {
 	case g.starting:
 		g.killed = true
 	case !g.reaped:
-		os.Exit(InitFailed)
+		os.Exit(initFailed)
 	}
 }
 
@@ -250,4 +327,27 @@ func reap(pid int) (syscall.WaitStatus, error) {
 			return ws, err
 		}
 	}
+}
+
+// dropStops catches and drops SIGTERM, SIGINT and SIGHUP, which reach the
+// forwarder through the sidecar's process group. Caught, never ignored: an
+// ignored signal stays ignored across exec. A caught one is reset to its
+// default in the command.
+func dropStops() {
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+}
+
+// codeOf is how a process ended as a shell reports it: 128 plus the signal
+// that killed it, else its exit status.
+func codeOf(ws syscall.WaitStatus) int {
+	if ws.Signaled() {
+		return 128 + int(ws.Signal())
+	}
+	return ws.ExitStatus()
+}
+
+// fail writes the subcommand's one line on stderr and answers initFailed.
+func fail(stderr io.Writer, command, what string, err error) int {
+	fmt.Fprintf(stderr, "%s: %s: %v\n", command, what, err)
+	return initFailed
 }

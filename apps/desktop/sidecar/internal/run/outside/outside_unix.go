@@ -27,11 +27,9 @@ import (
 	"strings"
 	"syscall"
 	"time"
-
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 )
 
-// Cmd is a command outside the sandbox, under the sandbox's forwarder. The
+// Cmd is a command outside the sandbox, under its forwarder. The
 // command runs in a process group of its own; the forwarder kills the group
 // once the command exits, once ctx ends, and once this process ends, even by
 // SIGKILL. Stop and Kill reach the group through the forwarder's control pipe:
@@ -79,7 +77,7 @@ func Command(ctx context.Context, dir, name string, args ...string) (*Cmd, error
 	if err != nil { // coverage:ignore the kernel always knows a running process's own executable
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, self, append(append(sandbox.OutsideArgs(dir), path), args...)...)
+	cmd := exec.CommandContext(ctx, self, append(append(forwarderArgs(dir), path), args...)...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	c := &Cmd{Cmd: cmd, ctx: ctx}
 	cmd.Cancel = c.Kill
@@ -200,7 +198,7 @@ func (c *Cmd) pipe() ([]*os.File, error) {
 		return []*os.File{controlR}, err
 	}
 	c.started = startedR
-	// In the order sandbox.ControlFD and sandbox.StartedFD name.
+	// In the order controlFD and startedFD name.
 	c.ExtraFiles = []*os.File{controlR, startedW}
 	theirs := []*os.File{controlR, startedW}
 
@@ -352,11 +350,11 @@ func (c *Cmd) drain() error {
 }
 
 // Stop asks the forwarder to send SIGTERM to the command's group.
-func (c *Cmd) Stop() error { return c.send(sandbox.ControlStop) }
+func (c *Cmd) Stop() error { return c.send(controlStop) }
 
 // Kill asks the forwarder to kill the command's group. It is the command's
 // Cancel.
-func (c *Cmd) Kill() error { return c.send(sandbox.ControlKill) }
+func (c *Cmd) Kill() error { return c.send(controlKill) }
 
 // send writes b on the control pipe. A pipe Wait closed, or one with no
 // forwarder left to read it, is os.ErrProcessDone, so a cancel that comes

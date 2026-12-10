@@ -44,7 +44,7 @@ const (
 	returnedEnv = "KUBETAIL_OUTSIDE_RETURNED"
 )
 
-// Main runs in a test binary's TestMain, after sandbox.Main. In a starter it
+// Main runs in a test binary's TestMain, after outside.Main. In a starter it
 // calls the site's start with the program, makes the returned file once start
 // returns, then lives until its stdin ends or it is killed; elsewhere it
 // returns.

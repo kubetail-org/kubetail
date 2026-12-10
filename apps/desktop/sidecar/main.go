@@ -53,13 +53,18 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/safe"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/version"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 )
 
 func main() {
-	// A sandboxed run's forwarder and shell launcher are this binary too, and
-	// take none of the sidecar's flags.
+	// A sandboxed run's forwarder and shell launcher, and the forwarder of a
+	// command outside the sandbox, are this binary too, and take none of the
+	// sidecar's flags. Before the scrub, whose re-exec would swallow them.
 	if code, ok := sandbox.Main(os.Args); ok {
+		os.Exit(code)
+	}
+	if code, ok := outside.Main(os.Args); ok {
 		os.Exit(code)
 	}
 	// A packager's check compares the output whole, so nothing else prints.

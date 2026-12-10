@@ -37,6 +37,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/catalog"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/oskeyring/oskeyringtest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials/providercredentialstest"
@@ -55,6 +56,9 @@ func TestMain(m *testing.M) {
 	}
 	// run's sandbox probe starts this binary as sandbox-init and sandbox-confine.
 	if code, ok := sandbox.Main(os.Args); ok {
+		testutil.ExitHelper(code)
+	}
+	if code, ok := outside.Main(os.Args); ok {
 		testutil.ExitHelper(code)
 	}
 	os.Exit(m.Run())

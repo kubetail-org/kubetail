@@ -12,18 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//go:build darwin && cgo
+package outside
 
-package sandbox
+import "syscall"
 
-// #include <sys/wait.h>
-import "C"
-
-// waitExited returns once the child pid has exited, leaving it unreaped.
-func waitExited(pid int) error {
-	var info C.siginfo_t
-	if r, err := C.waitid(C.P_PID, C.id_t(pid), &info, C.WEXITED|C.WNOWAIT); r != 0 {
-		return err // coverage:ignore waitid fails only for a pid that is not an unreaped child
-	}
-	return nil
+// outsideAttr starts a process in group pgid, or as the leader of a group of
+// its own for 0. macOS has no Pdeathsig.
+func outsideAttr(pgid int) *syscall.SysProcAttr {
+	return &syscall.SysProcAttr{Setpgid: true, Pgid: pgid}
 }

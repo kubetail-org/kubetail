@@ -52,6 +52,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/azureproxy"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/githubproxy"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/rundir"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/runproxy"
@@ -68,6 +69,9 @@ import (
 // this test binary as both, through the machine's sandbox.
 func TestMain(m *testing.M) {
 	if code, ok := sandbox.Main(os.Args); ok {
+		testutil.ExitHelper(code)
+	}
+	if code, ok := outside.Main(os.Args); ok {
 		testutil.ExitHelper(code)
 	}
 	os.Exit(m.Run())

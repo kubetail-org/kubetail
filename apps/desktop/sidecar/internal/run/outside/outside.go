@@ -18,3 +18,27 @@
 // Command, so each ends with the sidecar however the sidecar dies. A process
 // inside the sandbox starts through sandbox.Sandbox.Command instead.
 package outside
+
+import "runtime"
+
+// initSubcommand is the subcommand that makes this executable the forwarder
+// of a command outside the sandbox.
+const initSubcommand = "outside-init"
+
+// initFailed is the forwarder's own failure. A command can exit 125 itself,
+// so the forwarder's line is what tells the two apart.
+const initFailed = 125
+
+// Main runs this executable as the forwarder of a command outside the
+// sandbox when its first argument is outside-init, and answers the exit code.
+// ok is false for any other command line, which is the caller's own. Every
+// binary that starts a command through Command calls it first: the sidecar,
+// and each test binary whose tests do.
+func Main(argv []string) (code int, ok bool) {
+	if len(argv) < 2 || argv[1] != initSubcommand {
+		return 0, false
+	}
+	// The forwarder only waits: it needs no parallelism.
+	runtime.GOMAXPROCS(1)
+	return initMain(argv[2:]), true
+}

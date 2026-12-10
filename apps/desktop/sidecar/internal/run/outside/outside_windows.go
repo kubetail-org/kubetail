@@ -16,6 +16,8 @@ package outside
 
 import (
 	"context"
+	"fmt"
+	"os"
 	"os/exec"
 )
 
@@ -34,4 +36,10 @@ func Command(ctx context.Context, dir, name string, args ...string) (*Cmd, error
 	}
 	cmd.Dir = dir
 	return &Cmd{Cmd: cmd}, nil
+}
+
+// initMain refuses: Windows starts no forwarder.
+func initMain([]string) int {
+	fmt.Fprintf(os.Stderr, "%s: Windows has no forwarder\n", initSubcommand)
+	return initFailed
 }

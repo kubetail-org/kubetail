@@ -14,11 +14,7 @@
 
 package sandbox
 
-import (
-	"syscall"
-
-	"golang.org/x/sys/unix"
-)
+import "golang.org/x/sys/unix"
 
 // forwarderTasks is how many tasks a run's process limit holds for the
 // forwarder: the kernel counts each of its threads, and with one P its
@@ -30,16 +26,4 @@ const forwarderTasks = 32
 // has no capability in bwrap's user namespace to override that.
 func guardMemory() error { // coverage:ignore only the sandbox's PID 1 calls this, and it writes no coverage
 	return unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0)
-}
-
-// waitExited returns once the child pid has exited, leaving it unreaped.
-func waitExited(pid int) error {
-	var info unix.Siginfo
-	return unix.Waitid(unix.P_PID, pid, &info, unix.WEXITED|unix.WNOWAIT, nil)
-}
-
-// outsideAttr starts a process outside the sandbox in group pgid, or as the
-// leader of a group of its own for 0, killed if the forwarder dies first.
-func outsideAttr(pgid int) *syscall.SysProcAttr {
-	return &syscall.SysProcAttr{Setpgid: true, Pgid: pgid, Pdeathsig: syscall.SIGKILL}
 }

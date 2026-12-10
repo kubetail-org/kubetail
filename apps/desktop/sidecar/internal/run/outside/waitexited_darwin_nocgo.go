@@ -14,7 +14,7 @@
 
 //go:build darwin && !cgo
 
-package sandbox
+package outside
 
 import (
 	"unsafe"

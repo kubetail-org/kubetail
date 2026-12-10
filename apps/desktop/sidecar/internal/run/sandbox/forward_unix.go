@@ -44,9 +44,6 @@ func initMain(args []string) int {
 	if err != nil {
 		return fail(os.Stderr, initSubcommand, "bad arguments", err)
 	}
-	if a.control >= 0 {
-		return initOutside(a)
-	}
 	if a.stderrOnStdin {
 		if err := takeStderr(); err != nil {
 			return fail(os.Stderr, initSubcommand, "cannot take the run's stderr", err)
@@ -89,7 +86,7 @@ func initMain(args []string) int {
 	if err != nil {
 		return fail(os.Stderr, initSubcommand, "cannot start "+a.argv[0], err)
 	}
-	pid, err := syscall.ForkExec(path, a.argv, &syscall.ProcAttr{Dir: a.dir, Env: os.Environ(), Files: []uintptr{0, 1, 2}})
+	pid, err := syscall.ForkExec(path, a.argv, &syscall.ProcAttr{Env: os.Environ(), Files: []uintptr{0, 1, 2}})
 	if err != nil {
 		return fail(os.Stderr, initSubcommand, "cannot start "+a.argv[0], err)
 	}
