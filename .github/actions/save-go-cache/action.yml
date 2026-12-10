@@ -1,0 +1,40 @@
+name: 'Save Go cache'
+description: 'Deletes the Go build cache entries this job did not use, then saves the cache'
+
+# Run it last, after setup-environment restored the cache. Without the trim,
+# each save holds every entry of the cache it restored, and the cache grows
+# with every run. The caller decides whether to save. zizmor's cache-poisoning
+# audit does not see inside a composite action: no release workflow may call
+# this one.
+inputs:
+  path:
+    description: "setup-environment's go-cache-path, or another directory to save"
+    required: true
+  key:
+    description: "setup-environment's go-cache-key, or another key"
+    required: true
+  restored-at:
+    description: "setup-environment's go-cache-restored-at"
+    required: true
+  trim:
+    description: >-
+      The build cache in path to trim: GOCACHE by default, or another cache of
+      the same layout, such as staticcheck's.
+    required: false
+    default: ''
+
+runs:
+  using: "composite"
+  steps:
+    - name: Trim Go cache
+      shell: bash
+      env:
+        RESTORED_AT: ${{ inputs.restored-at }}
+        TRIM: ${{ inputs.trim }}
+      run: go run "$GITHUB_ACTION_PATH/trim-go-cache.go" "$RESTORED_AT" "${TRIM:-$(go env GOCACHE)}"
+
+    - name: Save Go cache
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.key }}

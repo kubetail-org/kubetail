@@ -118,10 +118,11 @@ jobs:
       # Last, so a failed job leaves the last good cache the newest.
       - name: Save Go cache
         if: env.CACHE_SAVE == 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/save-go-cache
         with:
           path: ${{ steps.setup.outputs.go-cache-path }}
           key: ${{ steps.setup.outputs.go-cache-key }}
+          restored-at: ${{ steps.setup.outputs.go-cache-restored-at }}
 
   # The extractor runs build.rs, so the job needs protoc to generate the gRPC
   # code from libs/proto/.
@@ -198,10 +199,11 @@ jobs:
       # Last, so a failed job leaves the last good cache the newest.
       - name: Save Go cache
         if: env.CACHE_SAVE == 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/save-go-cache
         with:
           path: ${{ steps.setup.outputs.go-cache-path }}
           key: ${{ steps.setup.outputs.go-cache-key }}
+          restored-at: ${{ steps.setup.outputs.go-cache-restored-at }}
 
   # The extractor runs build.rs, so the job needs what a real build does: the
   # toolchain, Tauri's Linux packages and a sidecar binary for tauri-build to

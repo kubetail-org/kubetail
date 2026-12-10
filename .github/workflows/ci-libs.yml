@@ -155,17 +155,20 @@ jobs:
         run: make staticcheck-libs
       - name: Save staticcheck cache
         if: env.CACHE_MODE != 'use'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/save-go-cache
         with:
           path: ${{ runner.temp }}/staticcheck
           key: ${{ github.job }}-ubuntu-24.04-run-${{ github.run_id }}
+          restored-at: ${{ steps.setup.outputs.go-cache-restored-at }}
+          trim: ${{ runner.temp }}/staticcheck
       # After the run passed, so a failed job leaves the last cache the newest.
       - name: Save Go cache
         if: env.CACHE_MODE != 'use'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/save-go-cache
         with:
           path: ${{ steps.setup.outputs.go-cache-path }}
           key: ${{ steps.setup.outputs.go-cache-key }}
+          restored-at: ${{ steps.setup.outputs.go-cache-restored-at }}
 
   ##############################
   # Test jobs
@@ -206,10 +209,11 @@ jobs:
       # the newest. The test flags must match a PR's, or a PR replays nothing.
       - name: Save Go cache
         if: env.CACHE_MODE != 'use'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/save-go-cache
         with:
           path: ${{ steps.setup.outputs.go-cache-path }}
           key: ${{ steps.setup.outputs.go-cache-key }}
+          restored-at: ${{ steps.setup.outputs.go-cache-restored-at }}
 
   ##############################
   # Jobs a pull request skips

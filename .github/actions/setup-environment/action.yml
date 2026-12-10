@@ -11,6 +11,9 @@ outputs:
   go-cache-path:
     description: 'The directories the Go cache holds'
     value: ${{ steps.go-cache-paths.outputs.path }}
+  go-cache-restored-at:
+    description: 'When the job restored the Go cache, in Unix seconds, for save-go-cache'
+    value: ${{ steps.go-cache-paths.outputs.restored-at }}
   node-cache-key:
     description: 'The pnpm store cache this run saves, when it saves one'
     value: ${{ steps.node-cache-paths.outputs.key }}
@@ -243,6 +246,8 @@ runs:
     # GOCACHE is content-addressed, so a cache from before a go.sum change is
     # still right, just partly unused. The prefix ends in `-run-` because one
     # runner's name can start another's (ubuntu-24.04, ubuntu-24.04-arm).
+    # restored-at is for save-go-cache, which trims what the job did not use
+    # from each cache restored after it.
     - name: Find Go cache paths
       if: inputs.setup-go == 'true' && inputs.go-cache-key != ''
       id: go-cache-paths
@@ -251,6 +256,7 @@ runs:
         PREFIX: go-${{ inputs.go-version }}-${{ inputs.go-cache-key }}-run-
       run: |
         {
+          echo "restored-at=$(date +%s)"
           echo "prefix=$PREFIX"
           echo "key=$PREFIX$GITHUB_RUN_ID"
           echo "path<<EOF"

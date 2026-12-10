@@ -13,6 +13,7 @@
 # with an anchor brings its exclusions along.
 shared: &shared
   - .github/actions/plan/**
+  - .github/actions/save-go-cache/**
   - .github/actions/setup-environment/**
   - .github/ci-config/path-filters.yml
   - .github/ci-config/runners.json
