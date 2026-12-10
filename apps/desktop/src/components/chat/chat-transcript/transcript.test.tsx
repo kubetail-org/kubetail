@@ -40,6 +40,10 @@ vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/graphql/use-folded-subscription')>()),
   useFoldedSubscription: () => ({ data: undefined, connected: true }),
 }));
+// The grant form waits for the wide folders; none is wide here.
+vi.mock('@/lib/folder-boundaries', () => ({
+  useFolderBoundariesStateWatch: () => ({ never: [], closed: [], wide: [] }),
+}));
 vi.mock('@/lib/connectors', () => ({ CHATGPT_ID: 'chatgpt', useOpenChatGPTUsage: () => openUsage }));
 vi.mock('@/lib/models', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/models')>()),

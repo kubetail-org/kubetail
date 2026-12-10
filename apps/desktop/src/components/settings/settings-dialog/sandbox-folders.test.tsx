@@ -264,6 +264,7 @@ describe('SandboxFolderGroups', () => {
         .getAllByRole('listitem')
         .map((li) => li.textContent),
     ).toEqual(['/Users/ren/Documents', '/opt/homebrew/var']);
+    expect(screen.queryByText(/other users/)).toBeNull();
   });
 
   // The PATH card edits the setting; here are only the folders a command reads.
