@@ -5,7 +5,7 @@ permissions, the cluster proxy and each cloud platform's proxy. A tool imports t
 a tool.
 Posture and the tests that pin it: [`docs/security-model.md`](../../../docs/security-model.md).
 
-## The user's shell (`shellexec`, `app/userenv`)
+## The user's shell (`shellread`, `app/userenv`)
 
 `app.New` runs the user's login shell once per launch, **outside the sandbox**, with the access
 the user's terminal gives the same files (macOS and Linux, with or without a sandbox; never on
@@ -13,9 +13,9 @@ Windows), and again on Refresh PATH, which sets the sandbox's `PATH` and needs a
 `Env` is set process-wide on macOS, so the connectors' browser opener resolves `open` against it
 too; its `Keys` are never set on the process. The shell is the account record's (`accountShell`), never `$SHELL`. The environment is scrubbed and `PATH` starts at
 `DefaultPath`. **`app/userenv` reads the user's environment** (`Resolve`, `Environ`) through
-**`shellexec.Run`**; `tools/bash` takes its snapshot through it too. Each asks for an answer, never
+**`shellread.Read`**; `tools/bash` takes its snapshot through it too. Each asks for an answer, never
 a command. Each run starts under `sandbox.Unconfined`, the forwarder with the process's lifeline
-and no policy, so it dies with the sidecar; a test binary that reaches `shellexec.Run` calls
+and no policy, so it dies with the sidecar; a test binary that reaches `shellread.Read` calls
 `sandbox.Main` from its `TestMain`. → [ADR: the login shell runs outside the sandbox](../../../docs/adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md),
 [security record](../../../docs/security/2026-12-10-the-login-shell-runs-outside-the-sandbox.md).
 **`Environ`** is the one read of the whole environment, for *Import from shell* alone: `env -0`
@@ -101,7 +101,7 @@ Settings draws**, built in the same pass, never from a second list, less what co
 (`enforced`); `Files` keeps those, since the grant checks cache it. Whoever drops Kubetail's
 directories from `Files` with `Outside` drops them from `Reads` too. `FixedMount(p)` is what no
 grant may name. A stalled mount can hang building a probe's policy or a command: both are
-`bounded`, as `userenv`'s lookup of the shell, `shellexec`'s start and `tools/bash`'s run folders are, all in one pool of slots; a direct `System` or `Never` is not. A test
+`bounded`, as `userenv`'s lookup of the shell, `shellread`'s start and `tools/bash`'s run folders are, all in one pool of slots; a direct `System` or `Never` is not. A test
 that strands one waits on `boundedCalls`.
 → [ADR: the sandbox's zones are Kubetail's
 lists](../../../docs/adr/2026-10-02-the-sandboxs-zones-are-kubetails-lists.md),

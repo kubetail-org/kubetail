@@ -21,7 +21,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellexec"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellread"
 )
 
 // AccountShell is the login shell the user's account record names, never
@@ -37,7 +37,7 @@ func AccountShell(ctx context.Context) (string, *Fault) {
 			return shell, nil
 		}
 	}
-	return "", fault(shellexec.ReasonNoShell)
+	return "", fault(shellread.ReasonNoShell)
 }
 
 func executable(file string) bool {

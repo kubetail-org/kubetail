@@ -9,7 +9,7 @@ sandbox](../adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md), which s
 
 ## What changes
 
-- **No run of the login shell is confined.** `shellexec.Run` starts the shell under the
+- **No run of the login shell is confined.** `shellread.Read` starts the shell under the
   sandbox's forwarder (`sandbox.Unconfined`), which holds the sidecar's lifeline, changes into
   the home and applies no policy (`TestRunRunsTheShellWithWhatItIsGiven`,
   `TestTheSnapshotIsTakenOutsideTheSandbox`, `TestAnUnconfinedCommandRunsUnderTheLifeline`).

@@ -12,10 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//go:build unix && !darwin
+//go:build darwin
 
-package shellexec
+package shellread
 
 // DefaultPath is the PATH a login shell starts from here, before its
 // startup files run.
-const DefaultPath = "/usr/local/bin:/usr/bin:/bin"
+const DefaultPath = "/usr/bin:/bin:/usr/sbin:/sbin"

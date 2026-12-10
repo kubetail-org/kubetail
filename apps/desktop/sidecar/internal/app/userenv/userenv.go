@@ -34,7 +34,7 @@ import (
 	"time"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellexec"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellread"
 )
 
 // defaultTimeout bounds the whole resolution — spawn, read, kill, reap. A shell
@@ -143,7 +143,7 @@ type shellKind struct {
 
 // posix is every shell but nushell: fish parses the command too.
 func posix(keys []string) shellKind {
-	return shellKind{args: shellexec.InteractiveLogin(buildCommand(keys)), frames: 1 + len(imported) + len(keys), read: readPosix}
+	return shellKind{args: shellread.InteractiveLogin(buildCommand(keys)), frames: 1 + len(imported) + len(keys), read: readPosix}
 }
 
 // nu reads env.nu, config.nu and login.nu under -c only as a login shell.
@@ -189,7 +189,7 @@ func readNu(frames [][]byte, _ []string) (Result, bool) {
 // but not this chatty; past it we are reading something we do not understand.
 const maxOutputBytes = 64 << 10
 
-// What this package adds to shellexec's fallback reasons.
+// What this package adds to shellread's fallback reasons.
 const (
 	// ReasonUnsupportedShell is a shell Environ cannot ask: nushell runs no
 	// posix command.
@@ -197,7 +197,7 @@ const (
 )
 
 // Fault is a failed read, carrying exactly what the caller may log.
-type Fault = shellexec.Fault
+type Fault = shellread.Fault
 
 func fault(reason string) *Fault { return &Fault{Reason: reason, ExitCode: -1} }
 
@@ -226,7 +226,7 @@ func resolveThrough(ctx context.Context, find ShellLookup, keys []string) (Resul
 		return Result{}, f
 	}
 	kind := kindOf(shell, keys)
-	out, f := shellexec.Run(ctx, shellexec.Command{Shell: shell, Args: kind.args, Env: scrubbedEnv(shell), Limit: maxOutputBytes, Done: func(buf []byte, _ int) bool {
+	out, f := shellread.Read(ctx, shellread.Command{Shell: shell, Args: kind.args, Env: scrubbedEnv(shell), Limit: maxOutputBytes, Done: func(buf []byte, _ int) bool {
 		_, ok := parse(buf, kind.frames)
 		return ok
 	}})
@@ -237,7 +237,7 @@ func resolveThrough(ctx context.Context, find ShellLookup, keys []string) (Resul
 	res, ok := kind.read(frames, keys)
 	if !ok {
 		// The shell answered, but with a PATH that finds nothing.
-		return Result{}, fault(shellexec.ReasonBadOutput)
+		return Result{}, fault(shellread.ReasonBadOutput)
 	}
 	return res, nil
 }
@@ -261,7 +261,7 @@ func findShellOrTimeout(ctx context.Context, find ShellLookup) (string, *Fault) 
 		return found{shell, f}, nil
 	})
 	if err != nil {
-		return "", fault(shellexec.ReasonTimeout)
+		return "", fault(shellread.ReasonTimeout)
 	}
 	return a.shell, a.f
 }
@@ -273,7 +273,7 @@ func findShellOrTimeout(ctx context.Context, find ShellLookup) (string, *Fault) 
 // a startup file that starts an agent when none is set would otherwise start one
 // on every run, and the agent leaves the shell's session, so the kill misses it.
 func scrubbedEnv(shell string) []string {
-	env := []string{"SHELL=" + shell, "TERM=dumb", "DISABLE_AUTO_UPDATE=true", "PATH=" + shellexec.DefaultPath}
+	env := []string{"SHELL=" + shell, "TERM=dumb", "DISABLE_AUTO_UPDATE=true", "PATH=" + shellread.DefaultPath}
 	for _, name := range copiedEnv {
 		if value, ok := os.LookupEnv(name); ok {
 			env = append(env, name+"="+value)

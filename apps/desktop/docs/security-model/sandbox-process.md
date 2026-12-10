@@ -312,7 +312,7 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 
 ### PROC-40
 
-- **Where:** `sidecar/internal/run/shellexec`, `sidecar/internal/app/userenv`, `sidecar/internal/app/userenv_unix.go`, `sidecar/internal/tools/bash/snapshot_unix.go`
+- **Where:** `sidecar/internal/run/shellread`, `sidecar/internal/app/userenv`, `sidecar/internal/app/userenv_unix.go`, `sidecar/internal/tools/bash/snapshot_unix.go`
 - **Records:** [ADR](../adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md), [the login shell runs outside the sandbox](../security/2026-12-10-the-login-shell-runs-outside-the-sandbox.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md)
 - `TestAStartupFileWritesTheHome` — a startup file that writes the home succeeds.
 - `TestNewReadsTheLoginShellWithNoSandbox` — with no sandbox the launch reads a provider key from the shell, and Import from shell answers.
@@ -320,6 +320,6 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 
 ### PROC-43
 
-- **Where:** `sidecar/internal/run/shellexec`
+- **Where:** `sidecar/internal/run/shellread`
 - **Records:** [ADR](../adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md), [the login shell runs outside the sandbox](../security/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
 - Note: #2231 starts the sidecar's unsandboxed processes so that macOS does not charge them to Kubetail.

@@ -510,43 +510,43 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-61
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`, `sidecar/internal/app/build_run.go`
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellread`, `sidecar/internal/app/build_run.go`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md)
 - `TestTheShellIsTheLoginShellWhenItIsZshOrBash` — the shell is `$SHELL` when it is zsh or bash, else bash on `PATH`.
 
 ### CMD-62
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellread`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md)
 - `TestQuoteRoundTrips` — the command is quoted whole into a fixed wrapper.
 
 ### CMD-63
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellread`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md)
 - `TestTheSnapshotLeavesOutStartupOptionsAndGlobalAliases`, `TestRunKillsWhatACommandLeftBehindUnderZsh` — what the snapshot leaves out.
 
 ### CMD-64
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellread`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md)
 - `TestTheDumpIgnoresTheProfilesNames` — the profile's names cannot steer the dump.
 
 ### CMD-65
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellread`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md)
 - `TestTheSnapshotIsReadOnly` — the file is 0400 in a 0700 directory.
 
 ### CMD-66
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`, `sidecar/internal/app/build_run.go`
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellread`, `sidecar/internal/app/build_run.go`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md), [the sandbox's own environment](../security/2026-10-02-the-sandboxs-own-environment.md)
 - `TestTheSnapshotIsTakenOnTheFirstRunOutside`, `TestTheStopReapsASnapshotStartedLate`, `TestNoSnapshotStartsAfterTheStop` — one is taken once, on first need, and never after the stop.
 
 ### CMD-67
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`, `sidecar/internal/run/sandbox/lifeline_unix.go`, `sidecar/internal/app/build_run.go`
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellread`, `sidecar/internal/run/sandbox/lifeline_unix.go`, `sidecar/internal/app/build_run.go`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md), [the login shell runs outside the sandbox](../security/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
 - `TestStoppingTheSnapshotReapsTheShell` — the shell dies with the sidecar's stop.
 - `TestAShellEndsWithItsSidecar`, `TestAnUnconfinedCommandRunsUnderTheLifeline` — and with the sidecar's crash while it runs: the forwarder's lifeline kills its group.
@@ -554,31 +554,31 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-68
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellread`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md), [the sandbox's own environment](../security/2026-10-02-the-sandboxs-own-environment.md)
 - `TestASandboxedRunSourcesNoSnapshot`, `TestASandboxedRunDoesNotWaitForTheSnapshot` — a sandboxed run sources none and waits for none.
 
 ### CMD-69
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`, `sidecar/internal/app/build_run.go`
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellread`, `sidecar/internal/app/build_run.go`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md), [ADR](../adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
 - `TestTheSnapshotIsTakenOutsideTheSandbox`, `TestRunKillsTheShellsProcessGroup` — the snapshot's login shell runs outside the sandbox, and the kill ends its process group.
 
 ### CMD-70
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellread`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md)
 - `TestTheKillShimsRefuseKubetail` — the `kill`/`pkill` shims refuse Kubetail's processes.
 
 ### CMD-71
 
-- **Where:** `sidecar/internal/run/shellexec`, `sidecar/internal/tools/bash`, `sidecar/internal/app/userenv_darwin.go`
+- **Where:** `sidecar/internal/run/shellread`, `sidecar/internal/tools/bash`, `sidecar/internal/app/userenv_darwin.go`
 - **Records:** [the login shell runs outside the sandbox](../adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
 - Note: the snapshot exists to carry the user's shell into commands outside the sandbox, which ask, every one.
 
 ### CMD-72
 
-- **Where:** `sidecar/internal/run/shellexec`, `sidecar/internal/tools/bash`, `sidecar/internal/app/userenv_darwin.go`
+- **Where:** `sidecar/internal/run/shellread`, `sidecar/internal/tools/bash`, `sidecar/internal/app/userenv_darwin.go`
 - **Records:** [ADR](../adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
 - Note: the startup files are the user's own, and a command outside the sandbox runs them with the same access.
 
@@ -709,7 +709,7 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-92
 
-- **Where:** `sidecar/internal/app/userenv/environ.go`, `sidecar/internal/app/userenv_unix.go`, `sidecar/internal/run/shellexec`, `sidecar/internal/services/envvars/service.go`, `src/lib/env-vars.tsx`, `src/lib/graphql/uncached-query.ts`
+- **Where:** `sidecar/internal/app/userenv/environ.go`, `sidecar/internal/app/userenv_unix.go`, `sidecar/internal/run/shellread`, `sidecar/internal/services/envvars/service.go`, `src/lib/env-vars.tsx`, `src/lib/graphql/uncached-query.ts`
 - **Records:** [variables imported from the login shell](../security/2026-12-01-variables-imported-from-the-login-shell.md), [the login shell runs outside the sandbox](../security/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
 - `TestEnvironAnswersWhatTheShellExports`, `TestNewReadsTheLoginShellWithNoSandbox` — the read answers what the shell exports, with or without a sandbox.
 - `TestAStalledShellLookupHoldsItsSlot` — a stalled lookup of the shell keeps its slot until it returns, and no lookup starts past the bound.

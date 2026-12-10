@@ -33,10 +33,10 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellexec"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellread"
 )
 
-// TestMain answers the forwarder shellexec starts the shell under.
+// TestMain answers the forwarder shellread starts the shell under.
 func TestMain(m *testing.M) {
 	if code, ok := sandbox.Main(os.Args); ok {
 		testutil.ExitHelper(code)
@@ -166,7 +166,7 @@ func TestResolveRefusesAPathThatFindsNothing(t *testing.T) {
 
 	_, f := resolveThrough(ctx, AccountShell, nil)
 	require.NotNil(t, f)
-	require.Equal(t, shellexec.ReasonBadOutput, f.Reason)
+	require.Equal(t, shellread.ReasonBadOutput, f.Reason)
 }
 
 func TestResolveOmitsWhatTheShellDoesNotSet(t *testing.T) {
@@ -192,14 +192,14 @@ func TestResolveFallsBackWhenTheShellCannotAnswer(t *testing.T) {
 		reason string
 		code   int
 	}{
-		"exits without answering": {"#!/bin/sh\nexit 3\n", shellexec.ReasonShellExited, 3},
-		"prints something else":   {"#!/bin/sh\necho 'command not found'\n", shellexec.ReasonBadOutput, 0},
+		"exits without answering": {"#!/bin/sh\nexit 3\n", shellread.ReasonShellExited, 3},
+		"prints something else":   {"#!/bin/sh\necho 'command not found'\n", shellread.ReasonBadOutput, 0},
 		// One marker is not an answer; the reader must keep waiting for the second.
-		"answers halfway": {"#!/bin/sh\n/usr/bin/printf '\\000" + marker + "\\000/usr/bin\\n'\n", shellexec.ReasonBadOutput, 0},
-		"floods stdout":   {"#!/bin/sh\nawk 'BEGIN { printf \"%100000s\", \"\" }'\n", shellexec.ReasonOutputLimit, -1},
+		"answers halfway": {"#!/bin/sh\n/usr/bin/printf '\\000" + marker + "\\000/usr/bin\\n'\n", shellread.ReasonBadOutput, 0},
+		"floods stdout":   {"#!/bin/sh\nawk 'BEGIN { printf \"%100000s\", \"\" }'\n", shellread.ReasonOutputLimit, -1},
 		// Draining stderr is what stops a full pipe blocking the shell, but a
 		// stream this far past the cap is not output we understand.
-		"floods stderr": {"#!/bin/sh\nawk 'BEGIN { printf \"%100000s\", \"\" }' >&2\nsleep 300\n", shellexec.ReasonOutputLimit, -1},
+		"floods stderr": {"#!/bin/sh\nawk 'BEGIN { printf \"%100000s\", \"\" }' >&2\nsleep 300\n", shellread.ReasonOutputLimit, -1},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -229,7 +229,7 @@ func TestResolveFallsBackWhenTheShellNeverAnswers(t *testing.T) {
 
 	_, f := resolveThrough(ctx, AccountShell, nil)
 	require.NotNil(t, f)
-	require.Equal(t, shellexec.ReasonTimeout, f.Reason)
+	require.Equal(t, shellread.ReasonTimeout, f.Reason)
 }
 
 func TestResolveLeavesTheEnvironmentAloneOnFailure(t *testing.T) {
@@ -490,7 +490,7 @@ func TestResolveAnswersThePathAsExported(t *testing.T) {
 
 	got, f := resolveThrough(ctx, AccountShell, nil)
 	require.Nil(t, f)
-	want := append(append([]string{dir}, filepath.SplitList(shellexec.DefaultPath)...), "bin", "", "~/x")
+	want := append(append([]string{dir}, filepath.SplitList(shellread.DefaultPath)...), "bin", "", "~/x")
 	require.Equal(t, want, got.Path)
 }
 
@@ -529,7 +529,7 @@ func TestTheShellsEnvironmentIsScrubbed(t *testing.T) {
 			got[name] = value
 		}
 	}
-	want := map[string]string{"SHELL": shell, "TERM": "dumb", "DISABLE_AUTO_UPDATE": "true", "PATH": shellexec.DefaultPath}
+	want := map[string]string{"SHELL": shell, "TERM": "dumb", "DISABLE_AUTO_UPDATE": "true", "PATH": shellread.DefaultPath}
 	maps.Copy(want, kept)
 	require.Equal(t, want, got)
 }
@@ -542,7 +542,7 @@ func TestResolveFallsBackWhenThereIsNoShell(t *testing.T) {
 
 	_, f := resolveThrough(t.Context(), AccountShell, nil)
 	require.NotNil(t, f)
-	require.Equal(t, shellexec.ReasonNoShell, f.Reason)
+	require.Equal(t, shellread.ReasonNoShell, f.Reason)
 	require.Equal(t, -1, f.ExitCode)
 }
 
@@ -597,7 +597,7 @@ func TestResolveRefusesAnEmptyNuPath(t *testing.T) {
 	defer cancel()
 	_, f := resolveThrough(ctx, AccountShell, nil)
 	require.NotNil(t, f)
-	require.Equal(t, shellexec.ReasonBadOutput, f.Reason)
+	require.Equal(t, shellread.ReasonBadOutput, f.Reason)
 }
 
 // A lookup stalled on a dead mount keeps its slot until it returns, so
@@ -631,7 +631,7 @@ func TestAStalledShellLookupHoldsItsSlot(t *testing.T) {
 		}
 		cancel()
 		f := testutil.Recv(t, answer, "an abandoned lookup's answer")
-		require.Equal(t, shellexec.ReasonTimeout, f.Reason)
+		require.Equal(t, shellread.ReasonTimeout, f.Reason)
 	}
 	require.Greater(t, held, 1)
 	testutil.NoRecv(t, started, 100*time.Millisecond, "a lookup started past the bound")
