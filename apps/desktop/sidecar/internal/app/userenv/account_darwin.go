@@ -18,7 +18,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"os/exec"
 	"os/user"
 	"strings"
 )
@@ -37,7 +36,7 @@ func recordShell(ctx context.Context) string {
 	if err != nil { // coverage:ignore user.Current caches the process's own user, which no test can take away
 		return ""
 	}
-	out, err := exec.CommandContext(ctx, lookupCommand, "/Search", "-read", "/Users/"+u.Username, "UserShell").Output()
+	out, err := lookUp(ctx, lookupCommand, "/Search", "-read", "/Users/"+u.Username, "UserShell")
 	if err != nil {
 		return ""
 	}

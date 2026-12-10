@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellread"
 )
 
@@ -43,4 +44,14 @@ func AccountShell(ctx context.Context) (string, *Fault) {
 func executable(file string) bool {
 	info, err := os.Stat(file)
 	return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
+}
+
+// lookUp runs the account lookup name with args outside the sandbox and
+// answers its stdout.
+func lookUp(ctx context.Context, name string, args ...string) ([]byte, error) {
+	cmd, err := outside.Command(ctx, "", name, args...)
+	if err != nil {
+		return nil, err
+	}
+	return cmd.Output()
 }

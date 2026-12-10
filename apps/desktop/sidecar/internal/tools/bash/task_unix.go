@@ -20,7 +20,6 @@ import (
 	"context"
 	"io"
 	"os"
-	"os/exec"
 	"syscall"
 	"time"
 
@@ -30,7 +29,7 @@ import (
 
 // task is bash in a process group of its own, its output copied to a file.
 type task struct {
-	cmd       *exec.Cmd
+	cmd       process
 	g         *guard
 	killGrace time.Duration
 	pipeGrace time.Duration
@@ -54,9 +53,9 @@ func startTask(ctx context.Context, s spec, out io.Writer) (*task, error) {
 		_ = r.Close()
 		return nil, err
 	}
-	// With no Cancel, ctx ending after Start leaves the task running.
+	// With no Cancel, ctx ending after the start leaves the task running.
 	cmd.Cancel = nil
-	err = cmd.Start()
+	err = cmd.StartContext(ctx)
 	s.sandboxedRun.closeListener()
 	if err != nil {
 		_ = w.Close()
@@ -75,7 +74,7 @@ func startTask(ctx context.Context, s spec, out io.Writer) (*task, error) {
 func (t *task) Wait() tools.Exit {
 	_ = t.cmd.Wait()
 	exit := tools.Exit{Stopped: t.g.reap() != stopNone}
-	_ = signalGroup(t.cmd, syscall.SIGKILL)
+	_ = t.cmd.signal(syscall.SIGKILL)
 	awaitCopy(t.read, t.r, t.pipeGrace)
 	_ = t.r.Close()
 	if t.cmd.ProcessState != nil {
@@ -94,9 +93,9 @@ func (t *task) Stop(now bool) {
 	}
 	t.g.stop = stopCancel
 	if now {
-		_ = signalGroup(t.cmd, syscall.SIGKILL)
+		_ = t.cmd.signal(syscall.SIGKILL)
 		return
 	}
-	_ = signalGroup(t.cmd, syscall.SIGTERM)
-	go t.g.escalate(context.Background(), t.killGrace, func() { _ = signalGroup(t.cmd, syscall.SIGKILL) })
+	_ = t.cmd.signal(syscall.SIGTERM)
+	go t.g.escalate(context.Background(), t.killGrace, func() { _ = t.cmd.signal(syscall.SIGKILL) })
 }

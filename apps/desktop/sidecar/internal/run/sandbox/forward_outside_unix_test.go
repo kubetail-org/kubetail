@@ -1,0 +1,233 @@
+// Copyright 2024 The Kubetail Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//go:build !windows
+
+package sandbox
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+)
+
+// outsideInit is a started forwarder for a command outside the sandbox in dir,
+// with the write end of its control pipe, the read end of its started pipe and
+// its stdout.
+type outsideInit struct {
+	cmd     *exec.Cmd
+	control *os.File
+	started *os.File
+	stdout  io.Reader
+	stderr  *bytes.Buffer
+}
+
+// startOutside starts the forwarder on argv as outside.Command does.
+func startOutside(t *testing.T, dir string, argv ...string) *outsideInit {
+	t.Helper()
+	controlR, controlW, err := os.Pipe()
+	require.NoError(t, err)
+	startedR, startedW, err := os.Pipe()
+	require.NoError(t, err)
+	cmd := exec.Command(os.Args[0], append(OutsideArgs(dir), argv...)...)
+	cmd.ExtraFiles = []*os.File{controlR, startedW}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	stdout, err := cmd.StdoutPipe()
+	require.NoError(t, err)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	require.NoError(t, cmd.Start())
+	_ = controlR.Close()
+	_ = startedW.Close()
+	t.Cleanup(func() {
+		_ = controlW.Close()
+		_ = startedR.Close()
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	return &outsideInit{cmd: cmd, control: controlW, started: startedR, stdout: stdout, stderr: &stderr}
+}
+
+// startedLine is what the forwarder wrote on the started pipe, failing the
+// test if the pipe never ends.
+func (o *outsideInit) startedLine(t *testing.T) string {
+	t.Helper()
+	require.NoError(t, o.started.SetReadDeadline(time.Now().Add(testutil.Timeout)))
+	b, err := io.ReadAll(o.started)
+	require.NoError(t, err)
+	return string(b)
+}
+
+// wait drains stdout, which ends only once nothing of the command's group
+// holds it, and answers the forwarder's exit code.
+func (o *outsideInit) wait(t *testing.T) int {
+	t.Helper()
+	drained := make(chan error, 1)
+	go func() {
+		_, err := io.Copy(io.Discard, o.stdout)
+		drained <- err
+	}()
+	require.NoError(t, testutil.Recv(t, drained, "the command's group to let go of stdout"))
+	_ = o.cmd.Wait()
+	return ExitCode(o.cmd.ProcessState)
+}
+
+// A command leaves nothing in its group once it exits, and its exit code
+// stands: the sleep holding stdout dies, so the run's output ends.
+func TestTheForwarderEndsTheGroupItsCommandLeft(t *testing.T) {
+	t.Parallel()
+	o := startOutside(t, "", "/bin/sh", "-c", "sleep 1000 & exit 3")
+
+	assert.Equal(t, "\x00", o.startedLine(t))
+	assert.Equal(t, 3, o.wait(t))
+}
+
+// The command runs in a group it does not lead, so an interactive shell keeps
+// the jobs it starts there.
+func TestTheCommandDoesNotLeadItsGroup(t *testing.T) {
+	t.Parallel()
+	o := startOutside(t, "", "/bin/sh", "-c", `printf '%s %s' $$ "$(ps -o pgid= -p $$)"`)
+	require.Equal(t, "\x00", o.startedLine(t))
+	out, err := io.ReadAll(o.stdout)
+	require.NoError(t, err)
+	pid, pgid, ok := strings.Cut(strings.Join(strings.Fields(string(out)), " "), " ")
+	require.True(t, ok, "%q", out)
+	assert.NotEqual(t, pid, pgid)
+	assert.Equal(t, 0, o.wait(t))
+}
+
+// A stop reaches the command's group as SIGTERM, which the command can trap.
+func TestTheForwarderRelaysAStop(t *testing.T) {
+	t.Parallel()
+	ready := filepath.Join(t.TempDir(), "ready")
+	o := startOutside(t, "", "/bin/sh", "-c", "trap 'exit 7' TERM; : > \"$1\"; sleep 1000 & wait", "sh", ready)
+	require.Equal(t, "\x00", o.startedLine(t))
+	waitForFile(t, ready)
+
+	_, err := o.control.Write([]byte{ControlStop})
+	require.NoError(t, err)
+
+	assert.Equal(t, 7, o.wait(t))
+}
+
+// waitForFile waits for the command to make path.
+func waitForFile(t *testing.T, path string) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		_, err := os.Stat(path)
+		return err == nil
+	}, testutil.Timeout, 10*time.Millisecond, "the command to be ready")
+}
+
+// A kill, and the control pipe's end, kill the command's group, which cannot
+// trap it.
+func TestTheForwarderKillsTheGroup(t *testing.T) {
+	t.Parallel()
+	for name, end := range map[string]func(*os.File) error{
+		"a kill":            func(f *os.File) error { _, err := f.Write([]byte{ControlKill}); return err },
+		"the control's end": func(f *os.File) error { return f.Close() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ready := filepath.Join(t.TempDir(), "ready")
+			o := startOutside(t, "", "/bin/sh", "-c", "trap '' TERM; : > \"$1\"; sleep 1000 & wait", "sh", ready)
+			require.Equal(t, "\x00", o.startedLine(t))
+			waitForFile(t, ready)
+
+			require.NoError(t, end(o.control))
+
+			assert.Equal(t, 128+int(syscall.SIGKILL), o.wait(t))
+		})
+	}
+}
+
+// A stop or a kill that comes before the command starts is not lost: the
+// pipe holds it until the forwarder reads it.
+func TestAStopBeforeTheStartIsKept(t *testing.T) {
+	t.Parallel()
+	controlR, controlW, err := os.Pipe()
+	require.NoError(t, err)
+	defer controlW.Close()
+	_, err = controlW.Write([]byte{ControlStop})
+	require.NoError(t, err)
+	startedR, startedW, err := os.Pipe()
+	require.NoError(t, err)
+	defer startedR.Close()
+
+	cmd := exec.Command(os.Args[0], append(OutsideArgs(""), "/bin/sh", "-c", "sleep 1000")...)
+	cmd.ExtraFiles = []*os.File{controlR, startedW}
+	code, _, _ := runInit(t, cmd)
+	require.NoError(t, controlR.Close())
+	require.NoError(t, startedW.Close())
+
+	assert.Equal(t, 128+int(syscall.SIGTERM), code)
+}
+
+// A kill that comes while the command starts is kept until its pid is known,
+// then kills its group: the command can run before ForkExec returns.
+func TestAKillDuringTheStartKillsTheGroup(t *testing.T) {
+	t.Parallel()
+	startedR, startedW, err := os.Pipe()
+	require.NoError(t, err)
+	defer startedR.Close()
+	g := &outsideGroup{}
+	g.forkExec = func(path string, argv []string, attr *syscall.ProcAttr) (int, error) {
+		pid, err := syscall.ForkExec(path, argv, attr)
+		g.kill()
+		return pid, err
+	}
+	code := make(chan int, 1)
+	go func() {
+		code <- g.run("/bin/sh", []string{"/bin/sh", "-c", "sleep 1000"}, startedW, func(string, error) int { return InitFailed })
+	}()
+
+	assert.Equal(t, 128+int(syscall.SIGKILL), testutil.Recv(t, code, "the command's group to be killed"))
+	b, err := io.ReadAll(startedR)
+	require.NoError(t, err)
+	assert.Equal(t, "\x00", string(b))
+}
+
+// A command that cannot start is the forwarder's failure, said on the started
+// pipe alone, and the command runs in the directory it names.
+func TestTheForwarderSaysWhyACommandCannotStart(t *testing.T) {
+	t.Parallel()
+	o := startOutside(t, filepath.Join(t.TempDir(), "gone"), "/bin/sh", "-c", "true")
+
+	assert.True(t, strings.HasPrefix(o.startedLine(t), "cannot start /bin/sh: "))
+	assert.Equal(t, InitFailed, o.wait(t))
+	assert.Empty(t, o.stderr.String())
+
+	o = startOutside(t, "", "kubetail-no-such-program")
+	assert.True(t, strings.HasPrefix(o.startedLine(t), "cannot start kubetail-no-such-program: "))
+	assert.Equal(t, InitFailed, o.wait(t))
+
+	dir, err := filepath.EvalSymlinks(t.TempDir()) // macOS's temporary folder is under a link
+	require.NoError(t, err)
+	o = startOutside(t, dir, "/bin/sh", "-c", "pwd")
+	require.Equal(t, "\x00", o.startedLine(t))
+	out, err := io.ReadAll(o.stdout)
+	require.NoError(t, err)
+	assert.Equal(t, dir, filepath.Clean(string(out[:len(out)-1])))
+}

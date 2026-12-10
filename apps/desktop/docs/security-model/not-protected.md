@@ -119,6 +119,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [CMD-89](commands.md#cmd-89), residual. A default set outside opens every new chat; each command there still asks.
 - [CMD-91](commands.md#cmd-91), residual. A credential is offered and, once ticked, written: the user decides what a command may have. None is ticked by default. The webview masks every value until the user shows it, which hides it from the screen alone.
 - [CMD-92](commands.md#cmd-92), residual. A dropped value stays in the webview's memory until the engine reuses it: JavaScript cannot erase a string.
+- [CMD-93](commands.md#cmd-93), residual. On macOS and Linux a process that left the group survives, as does the group if its forwarder is killed first, but for the command on Linux. The browser opener (`open`, `xdg-open`) and a kubeconfig's exec plugins start outside it, and can outlive the sidecar. A kill during an exec stalled on a mount lands once the exec returns, and a Bash command's lookup of its program on a stalled mount holds the call past its deadline. On Windows a Bash command ends through its Job Object, and `bash --version`, `az`, `gh` and `gcloud` have no such tie.
 
 ## Sign-in, connectors and stored credentials
 

@@ -32,15 +32,23 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside/outsidetest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellread"
 )
 
-// TestMain answers the forwarder shellread starts the shell under.
+// TestMain answers the forwarder shellread and the account lookup start
+// under, and the starter TestAnAccountLookupEndsWithTheSidecar kills.
 func TestMain(m *testing.M) {
 	if code, ok := sandbox.Main(os.Args); ok {
 		testutil.ExitHelper(code)
 	}
+	outsidetest.Main(map[string]func(string){
+		"account lookup": func(program string) {
+			lookupCommand = program
+			recordShell(context.Background())
+		},
+	})
 	os.Exit(m.Run())
 }
 

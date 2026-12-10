@@ -25,7 +25,25 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside/outsidetest"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 )
+
+// TestMain answers the forwarder the az runner starts under, and the starter
+// TestAnAzEndsWithTheSidecar kills.
+func TestMain(m *testing.M) {
+	if code, ok := sandbox.Main(os.Args); ok {
+		testutil.ExitHelper(code)
+	}
+	outsidetest.Main(map[string]func(string){
+		"az": func(program string) {
+			_, _ = commandRunner(found(program), time.Hour)(context.Background())
+		},
+	})
+	os.Exit(m.Run())
+}
 
 // script writes an executable shell script and answers its path.
 func script(t *testing.T, body string) string {
@@ -56,6 +74,8 @@ func TestTheRunnerRefusesWhatItCannotTrust(t *testing.T) {
 	assert.ErrorContains(t, err, "absolute")
 	_, err = commandRunner(func(string) (string, error) { return "", os.ErrNotExist }, time.Minute)(t.Context())
 	assert.ErrorIs(t, err, ErrNotRun)
+	_, err = commandRunner(found(filepath.Join(t.TempDir(), "az")), time.Minute)(t.Context())
+	assert.ErrorIs(t, err, ErrNotRun, "an az gone since it was found")
 	_, err = commandRunner(found(script(t, "exec sleep 60")), 20*time.Millisecond)(context.Background())
 	assert.ErrorIs(t, err, ErrNotRun)
 	_, err = commandRunner(found(script(t, "exit 3")), time.Minute)(t.Context())
@@ -102,4 +122,10 @@ func TestNewReadsNothing(t *testing.T) {
 	s := New()
 	require.NotNil(t, s)
 	assert.False(t, s.discovered)
+}
+
+// An az outlives no sidecar: killed mid-run, the sidecar leaves nothing of
+// its group running.
+func TestAnAzEndsWithTheSidecar(t *testing.T) {
+	outsidetest.RequireEndsWithItsStarter(t, "az")
 }

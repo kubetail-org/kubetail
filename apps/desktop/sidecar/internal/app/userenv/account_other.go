@@ -21,7 +21,6 @@ import (
 	"bytes"
 	"context"
 	"os"
-	"os/exec"
 	"os/user"
 	"strings"
 )
@@ -44,7 +43,7 @@ func recordShell(ctx context.Context) string {
 	if err != nil { // coverage:ignore user.Current caches the process's own user, which no test can take away
 		return ""
 	}
-	if out, err := exec.CommandContext(ctx, lookupCommand, "passwd", u.Username).Output(); err == nil {
+	if out, err := lookUp(ctx, lookupCommand, "passwd", u.Username); err == nil {
 		return passwdShell(out, u.Username)
 	}
 	out, err := os.ReadFile(passwdFile)

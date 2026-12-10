@@ -30,10 +30,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 )
 
@@ -133,6 +135,7 @@ func TestRunKeepsItsCap(t *testing.T) {
 	_, f := Read(ctx, Command{Shell: shell, Limit: 1000, Done: func([]byte, int) bool { return false }})
 	require.NotNil(t, f)
 	require.Equal(t, ReasonOutputLimit, f.Reason)
+	require.Equal(t, -1, f.ExitCode, "the shell Read killed never exited on its own")
 }
 
 // An answer past the cap is refused even when the read that brings it past
@@ -240,12 +243,22 @@ func requireNoProcess(t *testing.T, pattern string) {
 	t.Helper()
 	pgrep, err := exec.LookPath("pgrep")
 	require.NoError(t, err, "the test reads a process's end through pgrep")
-	require.Eventually(t, func() bool {
+	gone := func() bool {
 		// pgrep exits 1 for no match alone; any other failure observed nothing.
 		err := exec.Command(pgrep, "-f", pattern).Run()
 		exit, ok := errors.AsType[*exec.ExitError](err)
 		return ok && exit.ExitCode() == 1
-	}, testutil.Timeout, 10*time.Millisecond, "the process outlived the kill")
+	}
+	if !assert.Eventually(t, gone, testutil.Timeout, 10*time.Millisecond, "the process outlived the kill") {
+		// Which group and session the survivor is in, and its parent, say how
+		// it left the kill's reach.
+		pids, _ := exec.Command(pgrep, "-f", pattern).Output()
+		for pid := range strings.FieldsSeq(string(pids)) {
+			ps, _ := exec.Command("ps", "-o", "pid,ppid,pgid,sess,stat,command", "-p", pid).CombinedOutput()
+			t.Log(string(ps))
+		}
+		t.FailNow()
+	}
 }
 
 // Without an absolute home Read starts no shell, so no startup file runs in
@@ -283,7 +296,8 @@ func TestAStartThatOutlastsTheDeadlineIsATimeout(t *testing.T) {
 	marker := strconv.Itoa(100000 + rand.IntN(900000))
 	entered, release := make(chan struct{}), make(chan struct{})
 	started := make(chan error, 1)
-	stalled := func(cmd *exec.Cmd) error {
+	// Start, not StartContext: this start is one ctx cannot cut short.
+	stalled := func(cmd *outside.Cmd, _ context.Context) error {
 		close(entered)
 		<-release
 		err := cmd.Start()
@@ -356,8 +370,8 @@ func TestAShellThatCannotStartIsNoShell(t *testing.T) {
 	never := func([]byte, int) bool { return false }
 
 	_, f := Read(t.Context(), Command{Shell: script, Limit: maxOutputBytes, Done: never})
-	require.Equal(t, &Fault{Reason: ReasonNoShell, ExitCode: sandbox.InitFailed}, f)
+	require.Equal(t, fault(ReasonNoShell), f)
 
-	_, f = read(t.Context(), Command{Shell: "/bin/sh", Limit: maxOutputBytes, Done: never}, func(*exec.Cmd) error { return errors.New("no fork") })
+	_, f = read(t.Context(), Command{Shell: "/bin/sh", Limit: maxOutputBytes, Done: never}, func(*outside.Cmd, context.Context) error { return errors.New("no fork") })
 	require.Equal(t, fault(ReasonNoShell), f)
 }

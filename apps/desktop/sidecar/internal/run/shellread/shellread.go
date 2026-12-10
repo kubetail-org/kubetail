@@ -15,7 +15,7 @@
 //go:build unix
 
 // Package shellread runs a shell once for what it prints, outside the sandbox
-// but under its forwarder's lifeline, so the shell ends with the sidecar: it
+// through outside.Command, so the shell ends with the sidecar: it
 // reads the shell's stdout until the caller says the answer is complete, then
 // kills the shell's process group. Its callers run the shell as a login shell,
 // to read what the user's startup files set, with the access the user's
@@ -32,6 +32,7 @@ import (
 	"sync"
 	"syscall"
 
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 )
 
@@ -93,11 +94,11 @@ type Command struct {
 // it starts; a process a startup file moved out of the group (setsid, set -m)
 // outlives it.
 func Read(ctx context.Context, c Command) ([]byte, *Fault) {
-	return read(ctx, c, (*exec.Cmd).Start)
+	return read(ctx, c, (*outside.Cmd).StartContext)
 }
 
 // read is Read with the command's start, which a test stalls.
-func read(ctx context.Context, c Command, start func(*exec.Cmd) error) ([]byte, *Fault) {
+func read(ctx context.Context, c Command, start func(*outside.Cmd, context.Context) error) ([]byte, *Fault) {
 	// Without an absolute home the shell would start in the sidecar's working
 	// directory, and a startup file's relative paths would land there.
 	home, err := os.UserHomeDir()
@@ -146,7 +147,7 @@ func read(ctx context.Context, c Command, start func(*exec.Cmd) error) ([]byte, 
 	// open — cannot outlive the call or extend it. A group that already exited
 	// ignores this. The deferred closes of the read ends then unblock the reader
 	// goroutines even if a grandchild that left the group keeps the far ends open.
-	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	_ = cmd.Kill()
 	code := exitCode(cmd.Wait())
 
 	if res.reason == "" {
@@ -154,13 +155,7 @@ func read(ctx context.Context, c Command, start func(*exec.Cmd) error) ([]byte, 
 	}
 	// The shell's status gates only when nothing usable was captured, and a
 	// nonzero one names the failure better than the empty output it caused.
-	switch {
-	case res.reason != ReasonBadOutput:
-	case code == sandbox.InitFailed:
-		// The forwarder's own failure: the shell never started, or (rarely)
-		// it exited 125 itself.
-		res.reason = ReasonNoShell
-	case code > 0:
+	if res.reason == ReasonBadOutput && code > 0 {
 		res.reason = ReasonShellExited
 	}
 	return nil, &Fault{Reason: res.reason, ExitCode: code}
@@ -171,7 +166,7 @@ func read(ctx context.Context, c Command, start func(*exec.Cmd) error) ([]byte, 
 // a start left behind holds a slot, not a thread of its own. A shell that
 // starts after the deadline is ended by whichever of the start and this call
 // finishes last.
-func startBounded(ctx context.Context, c Command, home string, start func(*exec.Cmd) error) (*shell, *Fault) {
+func startBounded(ctx context.Context, c Command, home string, start func(*outside.Cmd, context.Context) error) (*shell, *Fault) {
 	var (
 		mu        sync.Mutex
 		abandoned bool
@@ -209,30 +204,27 @@ func startBounded(ctx context.Context, c Command, home string, start func(*exec.
 
 // shell is a started shell and the read ends of its stdout and stderr.
 type shell struct {
-	cmd            *exec.Cmd
+	cmd            *outside.Cmd
 	stdout, stderr *os.File
 }
 
 // end kills the shell's process group, reaps the shell and closes the read
 // ends.
 func (sh *shell) end() {
-	_ = syscall.Kill(-sh.cmd.Process.Pid, syscall.SIGKILL)
+	_ = sh.cmd.Kill()
 	_ = sh.cmd.Wait()
 	_ = sh.stdout.Close()
 	_ = sh.stderr.Close()
 }
 
 // startShell starts c in home under the forwarder, with its stdout and stderr
-// on pipes of their own, unless ctx ended while the shell was looked up. It
-// closes every descriptor it made on failure.
-func startShell(ctx context.Context, c Command, home string, start func(*exec.Cmd) error) (*shell, error) {
-	// The forwarder would start for a shell that is missing, and answer its
-	// own failure as the shell's exit.
-	if _, err := exec.LookPath(c.Shell); err != nil {
-		return nil, err
-	}
-	cmd, err := sandbox.Unconfined(home, c.Shell, c.Args...)
-	if err != nil { // coverage:ignore only a failed pipe(2) or an unknown executable reaches it
+// on pipes of their own; ctx ending first kills it. It closes every descriptor
+// it made on failure.
+func startShell(ctx context.Context, c Command, home string, start func(*outside.Cmd, context.Context) error) (*shell, error) {
+	// ctx bounds the start alone: Read ends the shell itself, one that starts
+	// past the deadline included (startBounded).
+	cmd, err := outside.Command(context.Background(), home, c.Shell, c.Args...)
+	if err != nil {
 		return nil, err
 	}
 	// Our own pipes, not StdoutPipe's, so every return closes what it made.
@@ -252,14 +244,14 @@ func startShell(ctx context.Context, c Command, home string, start func(*exec.Cm
 	// EOF, not a hang.
 	cmd.Stdout, cmd.Stderr = stdoutW, stderrW
 	cmd.SysProcAttr = shellProcAttr()
-	err = ctx.Err()
-	if err == nil {
-		err = start(cmd)
-	}
+	err = start(cmd, ctx)
 	// The shell holds its own copies of the write ends, if it started.
 	_ = stdoutW.Close()
 	_ = stderrW.Close()
 	if err != nil {
+		// A start the deadline outlasted ends here, so its forwarder is
+		// reaped before startBounded's slot is free.
+		_ = cmd.Wait()
 		_ = stdout.Close()
 		_ = stderr.Close()
 		return nil, err

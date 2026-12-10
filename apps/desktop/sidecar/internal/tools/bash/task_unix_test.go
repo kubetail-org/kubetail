@@ -30,6 +30,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside/outsidetest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 )
@@ -236,4 +237,11 @@ func TestAGoneClusterCouldNotStartATask(t *testing.T) {
 	assert.True(t, isError)
 	assert.True(t, strings.HasPrefix(text, "could not start: "), text)
 	assert.Empty(t, tasks.started)
+}
+
+// A background task outside the sandbox outlives no sidecar: killed, the
+// sidecar leaves nothing of the task's group running.
+func TestATaskOutsideTheSandboxEndsWithTheSidecar(t *testing.T) {
+	t.Parallel()
+	outsidetest.RequireEndsWithItsStarter(t, "task")
 }

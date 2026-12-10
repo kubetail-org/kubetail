@@ -23,8 +23,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellread"
 	"github.com/stretchr/testify/require"
+
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside/outsidetest"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellread"
 )
 
 // The account record's shell is taken when it names an executable file.
@@ -82,4 +84,10 @@ func TestResolveBoundsShellDiscovery(t *testing.T) {
 	_, f := resolveThrough(ctx, stalled, nil)
 	require.NotNil(t, f)
 	require.Equal(t, shellread.ReasonTimeout, f.Reason)
+}
+
+// An account lookup outlives no sidecar: killed mid-run, the sidecar leaves
+// nothing of its group running.
+func TestAnAccountLookupEndsWithTheSidecar(t *testing.T) {
+	outsidetest.RequireEndsWithItsStarter(t, "account lookup")
 }

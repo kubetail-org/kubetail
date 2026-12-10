@@ -44,6 +44,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/safe"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/rundir"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/runproxy"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
@@ -337,8 +338,11 @@ const versionTimeout = 2 * time.Second
 func readVersion(bash string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), versionTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bash, "--version")
-	hideWindow(cmd)
+	cmd, err := outside.Command(ctx, "", bash, "--version")
+	if err != nil {
+		return ""
+	}
+	hideWindow(cmd.Cmd)
 	out, err := cmd.Output()
 	if err != nil {
 		return ""

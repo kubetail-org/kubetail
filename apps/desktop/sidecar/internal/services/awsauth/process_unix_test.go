@@ -37,7 +37,26 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside/outsidetest"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 )
+
+// TestMain answers the forwarder a credential_process starts under, and the
+// starter TestACredentialProcessEndsWithTheSidecar kills.
+func TestMain(m *testing.M) {
+	if code, ok := sandbox.Main(os.Args); ok {
+		testutil.ExitHelper(code)
+	}
+	outsidetest.Main(map[string]func(string){
+		"credential_process": func(program string) {
+			cmd, err := processProvider{line: program, waitDelay: time.Second}.command(context.Background())
+			if err == nil {
+				_ = cmd.Run()
+			}
+		},
+	})
+	os.Exit(m.Run())
+}
 
 // A failing helper's diagnostics, which here name a cache path, never reach
 // the sidecar's stderr, which the host logs as is. The test points os.Stderr
@@ -98,29 +117,42 @@ func TestRunsProcessReadsTheDeepestSource(t *testing.T) {
 	assert.False(t, runsProcess(config.SharedConfig{RoleARN: "r", Source: &config.SharedConfig{CredentialProcess: "p", Credentials: keys}}))
 }
 
-// A helper leads a session of its own, so it has no controlling terminal to
-// stop on.
-func TestAHelperLeadsASessionOfItsOwn(t *testing.T) {
+// A helper runs in a session its forwarder leads, not the sidecar's, so it
+// has no controlling terminal to stop on.
+func TestAHelperRunsInASessionOfItsOwn(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
-	cmd, err := quietCommand{line: "sleep 600", waitDelay: time.Second}.NewCommand(ctx)
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	// The helper's own pid: cmd.Process is its forwarder.
+	cmd, err := processProvider{line: "echo $$ > " + pidFile + "; exec sleep 600", waitDelay: time.Second}.command(ctx)
 	require.NoError(t, err)
 	require.NoError(t, cmd.Start())
 	t.Cleanup(func() {
 		cancel()
 		_ = cmd.Wait()
 	})
-	sid, err := unix.Getsid(cmd.Process.Pid)
+	require.Eventually(t, func() bool {
+		b, err := os.ReadFile(pidFile)
+		return err == nil && strings.HasSuffix(string(b), "\n")
+	}, testutil.Timeout, 10*time.Millisecond, "the helper's pid")
+	b, err := os.ReadFile(pidFile)
+	require.NoError(t, err)
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	require.NoError(t, err)
+	sid, err := unix.Getsid(pid)
 	require.NoError(t, err)
 	assert.Equal(t, cmd.Process.Pid, sid)
+	ours, err := unix.Getsid(0)
+	require.NoError(t, err)
+	assert.NotEqual(t, ours, sid)
 }
 
-// runHelper starts line through c's command, its output piped as the SDK pipes
-// it, and waits until the helper has written its child's pid to pidFile. It
+// runHelper starts line through p's command, its output piped as Retrieve
+// pipes it, and waits until the helper has written its child's pid to pidFile. It
 // answers the cancel that kills the helper and a channel closed once it is
 // waited for. The child is killed when the test ends.
-func runHelper(t *testing.T, c quietCommand, pidFile string) (cancel func(), waited <-chan struct{}) {
+func runHelper(t *testing.T, p processProvider, pidFile string) (cancel func(), waited <-chan struct{}) {
 	ctx, cancel := context.WithCancel(t.Context())
-	cmd, err := c.NewCommand(ctx)
+	cmd, err := p.command(ctx)
 	require.NoError(t, err)
 	var out bytes.Buffer
 	cmd.Stdout = &out
@@ -145,7 +177,7 @@ func runHelper(t *testing.T, c quietCommand, pidFile string) (cancel func(), wai
 // holds its output open: the wait for it ends with no delay to lean on.
 func TestACancelledHelperIsKilledWithItsGroup(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "pid")
-	cancel, waited := runHelper(t, quietCommand{
+	cancel, waited := runHelper(t, processProvider{
 		line:      "sleep 600 & echo $! > " + pidFile + "; wait",
 		waitDelay: time.Hour,
 	}, pidFile)
@@ -160,7 +192,7 @@ func TestAHelpersChildOutsideItsGroupIsWaitedForNoLonger(t *testing.T) {
 		t.Skip("no perl to start a child in a group of its own")
 	}
 	pidFile := filepath.Join(t.TempDir(), "pid")
-	cancel, waited := runHelper(t, quietCommand{
+	cancel, waited := runHelper(t, processProvider{
 		line:      `perl -e 'setpgrp(0, 0); exec "sleep", 600' & echo $! > ` + pidFile + "; wait",
 		waitDelay: 50 * time.Millisecond,
 	}, pidFile)
@@ -172,9 +204,51 @@ func TestAHelpersChildOutsideItsGroupIsWaitedForNoLonger(t *testing.T) {
 // no longer than waitDelay, with no timeout or cancel to end the wait.
 func TestAHelpersChildHoldingItsOutputIsWaitedForNoLonger(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "pid")
-	_, waited := runHelper(t, quietCommand{
+	_, waited := runHelper(t, processProvider{
 		line:      "sleep 600 & echo $! > " + pidFile,
 		waitDelay: 50 * time.Millisecond,
 	}, pidFile)
 	testutil.Wait(t, waited, "the helper, past the child holding its output")
+}
+
+// A credential_process outlives no sidecar: killed mid-run, the sidecar
+// leaves nothing of its group running.
+func TestACredentialProcessEndsWithTheSidecar(t *testing.T) {
+	outsidetest.RequireEndsWithItsStarter(t, "credential_process")
+}
+
+// With no sh on PATH a credential_process has nothing to run. It sets PATH,
+// process state, so it is not parallel.
+func TestACredentialProcessNeedsSh(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	_, err := processProvider{line: "true", timeout: time.Minute}.Retrieve(t.Context())
+	assert.ErrorIs(t, err, exec.ErrNotFound)
+}
+
+// Retrieve answers the credentials a helper prints, and refuses an answer
+// the SDK would, never quoting it.
+func TestRetrieveReadsTheHelpersAnswer(t *testing.T) {
+	t.Parallel()
+	p := processProvider{timeout: time.Minute, waitDelay: time.Second}
+	p.line = `echo '{"Version":1,"AccessKeyId":"AKIA","SecretAccessKey":"secret","SessionToken":"t","AccountId":"1","Expiration":"2030-01-02T03:04:05Z"}'`
+	creds, err := p.Retrieve(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, aws.Credentials{
+		Source: "ProcessProvider", AccessKeyID: "AKIA", SecretAccessKey: "secret", SessionToken: "t", AccountID: "1",
+		CanExpire: true, Expires: time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC),
+	}, creds)
+
+	for name, line := range map[string]string{
+		"not JSON":  "echo secret",
+		"version":   `echo '{"Version":2,"AccessKeyId":"AKIA","SecretAccessKey":"secret"}'`,
+		"no key":    `echo '{"Version":1,"AccessKeyId":"AKIA"}'`,
+		"a failure": "exit 3",
+	} {
+		t.Run(name, func(t *testing.T) {
+			p.line = line
+			_, err := p.Retrieve(t.Context())
+			require.Error(t, err)
+			assert.NotContains(t, err.Error(), "secret")
+		})
+	}
 }

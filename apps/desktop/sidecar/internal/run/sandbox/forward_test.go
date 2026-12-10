@@ -27,11 +27,11 @@ func TestInitArgsAreTheSocketThePortAndTheCommand(t *testing.T) {
 
 	got, err := parseInitArgs([]string{"--socket", "/run/p.sock", "--port", "6443", "--", "/bin/sh", "-c", "--port 1"})
 	require.NoError(t, err)
-	assert.Equal(t, initArgs{socket: "/run/p.sock", port: 6443, lifeline: -1, listener: -1, argv: []string{"/bin/sh", "-c", "--port 1"}}, got)
+	assert.Equal(t, initArgs{control: -1, started: -1, socket: "/run/p.sock", port: 6443, lifeline: -1, listener: -1, argv: []string{"/bin/sh", "-c", "--port 1"}}, got)
 
 	got, err = parseInitArgs([]string{"--port=1", "--socket=s", "--", "x"})
 	require.NoError(t, err)
-	assert.Equal(t, initArgs{socket: "s", port: 1, lifeline: -1, listener: -1, argv: []string{"x"}}, got)
+	assert.Equal(t, initArgs{control: -1, started: -1, socket: "s", port: 1, lifeline: -1, listener: -1, argv: []string{"x"}}, got)
 }
 
 // A run handed its listener names its descriptor in place of a port.
@@ -40,7 +40,7 @@ func TestInitArgsTakeAListenerInPlaceOfThePort(t *testing.T) {
 
 	got, err := parseInitArgs([]string{lifelineFlag, "3", "--socket", "s", listenerFlag, "4", "--", "x"})
 	require.NoError(t, err)
-	assert.Equal(t, initArgs{socket: "s", listener: 4, lifeline: 3, argv: []string{"x"}}, got)
+	assert.Equal(t, initArgs{control: -1, started: -1, socket: "s", listener: 4, lifeline: 3, argv: []string{"x"}}, got)
 }
 
 // Under sandbox-pasta the forwarder takes the run's stderr from stdin.
@@ -49,7 +49,7 @@ func TestInitArgsTakeTheStderrOnStdin(t *testing.T) {
 
 	got, err := parseInitArgs([]string{stderrOnStdinFlag, "--", "/bin/sh"})
 	require.NoError(t, err)
-	assert.Equal(t, initArgs{stderrOnStdin: true, lifeline: -1, listener: -1, argv: []string{"/bin/sh"}}, got)
+	assert.Equal(t, initArgs{control: -1, started: -1, stderrOnStdin: true, lifeline: -1, listener: -1, argv: []string{"/bin/sh"}}, got)
 }
 
 // A run with no cluster names neither flag, and its forwarder listens on
@@ -59,7 +59,7 @@ func TestInitArgsTakeNeitherFlag(t *testing.T) {
 
 	got, err := parseInitArgs([]string{"--", "/bin/sh", "-c", "true"})
 	require.NoError(t, err)
-	assert.Equal(t, initArgs{lifeline: -1, listener: -1, argv: []string{"/bin/sh", "-c", "true"}}, got)
+	assert.Equal(t, initArgs{control: -1, started: -1, lifeline: -1, listener: -1, argv: []string{"/bin/sh", "-c", "true"}}, got)
 }
 
 // A run the sidecar's lifeline reaches names its descriptor.
@@ -68,7 +68,7 @@ func TestInitArgsTakeTheLifeline(t *testing.T) {
 
 	got, err := parseInitArgs([]string{lifelineFlag, "3", "--", "/bin/sh"})
 	require.NoError(t, err)
-	assert.Equal(t, initArgs{lifeline: 3, listener: -1, argv: []string{"/bin/sh"}}, got)
+	assert.Equal(t, initArgs{control: -1, started: -1, lifeline: 3, listener: -1, argv: []string{"/bin/sh"}}, got)
 }
 
 // An unconfined run names the directory the forwarder starts its child in.
@@ -78,7 +78,7 @@ func TestInitArgsTakeTheDirectory(t *testing.T) {
 	dir := t.TempDir()
 	got, err := parseInitArgs([]string{dirFlag, dir, "--", "/bin/sh"})
 	require.NoError(t, err)
-	assert.Equal(t, initArgs{dir: dir, lifeline: -1, listener: -1, argv: []string{"/bin/sh"}}, got)
+	assert.Equal(t, initArgs{control: -1, started: -1, dir: dir, lifeline: -1, listener: -1, argv: []string{"/bin/sh"}}, got)
 }
 
 func TestInitArgsRefuseWhatIsMissing(t *testing.T) {
@@ -116,7 +116,7 @@ func TestForwarderArgsRoundTrip(t *testing.T) {
 	require.Equal(t, initSubcommand, args[0])
 	got, err := parseInitArgs(append(args[1:], "/bin/sh", "-c", "--port 1"))
 	require.NoError(t, err)
-	assert.Equal(t, initArgs{socket: relay.Socket, port: 6443, lifeline: -1, listener: -1, argv: []string{"/bin/sh", "-c", "--port 1"}}, got)
+	assert.Equal(t, initArgs{control: -1, started: -1, socket: relay.Socket, port: 6443, lifeline: -1, listener: -1, argv: []string{"/bin/sh", "-c", "--port 1"}}, got)
 
 	listener, err := os.Open(os.DevNull)
 	require.NoError(t, err)
@@ -124,9 +124,26 @@ func TestForwarderArgsRoundTrip(t *testing.T) {
 	relay.Listener = listener
 	got, err = parseInitArgs(append(ForwarderArgs(relay)[1:], "/bin/sh"))
 	require.NoError(t, err)
-	assert.Equal(t, initArgs{socket: relay.Socket, listener: listenerFD, lifeline: -1, argv: []string{"/bin/sh"}}, got)
+	assert.Equal(t, initArgs{control: -1, started: -1, socket: relay.Socket, listener: listenerFD, lifeline: -1, argv: []string{"/bin/sh"}}, got)
 
 	got, err = parseInitArgs(append(ForwarderArgs(Relay{})[1:], "/bin/sh"))
 	require.NoError(t, err)
-	assert.Equal(t, initArgs{lifeline: -1, listener: -1, argv: []string{"/bin/sh"}}, got)
+	assert.Equal(t, initArgs{control: -1, started: -1, lifeline: -1, listener: -1, argv: []string{"/bin/sh"}}, got)
+}
+
+// The command line of a command outside the sandbox parses back to its pipes,
+// the directory when one is given, and the command.
+func TestOutsideArgsRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir() // absolute on every platform, as --dir requires
+	args := OutsideArgs(dir)
+	require.Equal(t, initSubcommand, args[0])
+	got, err := parseInitArgs(append(args[1:], "/bin/sh", "-c", "--dir x"))
+	require.NoError(t, err)
+	assert.Equal(t, initArgs{control: ControlFD, started: StartedFD, lifeline: -1, listener: -1, dir: dir, argv: []string{"/bin/sh", "-c", "--dir x"}}, got)
+
+	got, err = parseInitArgs(append(OutsideArgs("")[1:], "/bin/sh"))
+	require.NoError(t, err)
+	assert.Equal(t, initArgs{control: ControlFD, started: StartedFD, lifeline: -1, listener: -1, argv: []string{"/bin/sh"}}, got)
 }

@@ -100,6 +100,7 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 | CMD-90 | A message's override is refused on a machine with no sandbox and beside this turn's network, which only the sandbox can give or take. | **Enforced** | — |
 | CMD-91 | An import from the login shell offers and writes only variables a sandboxed command may have (`envvars.Check`), with a UTF-8 value. The mutation takes names alone and reads each value from the shell again. | **Enforced** | A credential is offered and, once ticked, written: the user decides what a command may have. None is ticked by default. The webview masks every value until the user shows it, which hides it from the screen alone. |
 | CMD-92 | The import's read of the login shell runs outside the sandbox, as the launch's does, on macOS and Linux alike. The sidecar keeps its values for the request alone, and a name every cluster's list holds keeps its value. Its lookup of the shell holds a `sandbox.Bounded` slot until it returns. No list of variables carries a value: the webview reads one at a time to show it, keeps it in no cache, and drops it on Hide or once the variable's `updatedAt` moves. | **Enforced** | A dropped value stays in the webview's memory until the engine reuses it: JavaScript cannot erase a string. |
+| CMD-93 | A command outside the sandbox, in the foreground or the background, ends with the sidecar however it dies, and so do `bash --version`, `az`, `gh`, `gcloud`, a `credential_process` and the account lookups. Each starts through `outside.Command`, whose forwarder kills the command's process group once the command exits, once it is stopped, and once the sidecar's end of its control pipe closes. | **Enforced** | On macOS and Linux a process that left the group survives, as does the group if its forwarder is killed first, but for the command on Linux. The browser opener (`open`, `xdg-open`) and a kubeconfig's exec plugins start outside it, and can outlive the sidecar. A kill during an exec stalled on a mount lands once the exec returns, and a Bash command's lookup of its program on a stalled mount holds the call past its deadline. On Windows a Bash command ends through its Job Object, and `bash --version`, `az`, `gh` and `gcloud` have no such tie. |
 
 ## Evidence
 
@@ -546,10 +547,10 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-67
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellread`, `sidecar/internal/run/sandbox/lifeline_unix.go`, `sidecar/internal/app/build_run.go`
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellread`, `sidecar/internal/run/outside`, `sidecar/internal/app/build_run.go`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md), [the login shell runs outside the sandbox](../security/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
 - `TestStoppingTheSnapshotReapsTheShell` — the shell dies with the sidecar's stop.
-- `TestAShellEndsWithItsSidecar`, `TestAnUnconfinedCommandRunsUnderTheLifeline` — and with the sidecar's crash while it runs: the forwarder's lifeline kills its group.
+- `TestAShellEndsWithItsSidecar`, `TestACommandEndsWithItsStarter` — and with the sidecar's crash while it runs: the control pipe's end kills its group.
 - `TestAppTakesTheSnapshotOnlyWhenAsked` — no test's app takes one.
 
 ### CMD-68
@@ -719,3 +720,15 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 - `env-vars.test.tsx` — a set is sent through the client, never `useMutation`, whose state would keep the value.
 - `TestAValueChangeMovesUpdatedAt`, `environment.test.tsx` — a value changed elsewhere moves `updatedAt`, which reopens an edit with the new value and hides a shown one.
 
+### CMD-93
+
+- **Where:** `sidecar/internal/run/outside`, `sidecar/internal/tools/bash/bash_unix.go`, `sidecar/internal/services/azureauth/run.go`, `sidecar/internal/services/githubauth/githubauth.go`, `sidecar/internal/services/gcpauth/runner.go`, `sidecar/internal/services/awsauth/process_unix.go`, `sidecar/internal/app/userenv/account.go`
+- **Records:** [start every process outside the sandbox through one function](../adr/2026-12-10-start-every-process-outside-the-sandbox-through-one-function.md)
+- `TestACommandEndsWithItsStarter`, `TestACancelledCommandEndsItsGroup` — a command and what it left in its group end with the process that started it, killed by `SIGKILL`, whether the command still runs or has exited, and with its context.
+- `TestTheForwarderEndsTheGroupItsCommandLeft` — what the command left in its group dies once the command exits, and its exit code stands.
+- `TestTheForwarderRelaysAStop`, `TestTheForwarderKillsTheGroup`, `TestAStopBeforeTheStartIsKept`, `TestAStopReachesTheCommand` — a stop or a kill reaches the command's group through its control pipe, one sent before the command starts included, and so does the pipe's end.
+- `TestAKillDuringTheStartKillsTheGroup` — a kill during the fork and exec kills the command's group once its pid is known.
+- `TestAStartCutShortIsTheContexts` — a start that its context outlasts kills the command.
+- `TestAStopAfterTheExitSendsNothing` — a stop or a kill once the forwarder has exited sends nothing.
+- `TestACommandOutsideTheSandboxEndsWithTheSidecar`, `TestATaskOutsideTheSandboxEndsWithTheSidecar`, `TestTheVersionReadEndsWithTheSidecar` — a Bash command, a background task and the version read.
+- `TestAnAzEndsWithTheSidecar`, `TestAGhEndsWithTheSidecar`, `TestAGcloudEndsWithTheSidecar`, `TestACredentialProcessEndsWithTheSidecar`, `TestAnAccountLookupEndsWithTheSidecar` — each cloud helper and the account lookup.

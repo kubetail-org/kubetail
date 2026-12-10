@@ -23,6 +23,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"time"
+
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside"
 )
 
 // azBound is the longest one az runs.
@@ -52,7 +54,10 @@ func commandRunner(look func(string) (string, error), bound time.Duration) Runne
 		ctx, cancel := context.WithTimeout(ctx, bound)
 		defer cancel()
 		var out bytes.Buffer
-		cmd := exec.CommandContext(ctx, az, args...)
+		cmd, err := outside.Command(ctx, "", az, args...)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrNotRun, err)
+		}
 		cmd.Stdout = &out
 		if err := cmd.Run(); err != nil {
 			if ctx.Err() != nil {

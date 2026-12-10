@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/safe"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside"
 )
 
 // ErrNoLogin is every way the token cannot be read: no gh, no login, a read
@@ -148,7 +149,10 @@ func ghToken(name string, bound time.Duration) func(context.Context) ([]byte, er
 	return func(ctx context.Context) ([]byte, error) {
 		ctx, cancel := context.WithTimeout(ctx, bound)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, name, "auth", "token", "--hostname", "github.com")
+		cmd, err := outside.Command(ctx, "", name, "auth", "token", "--hostname", "github.com")
+		if err != nil {
+			return nil, err
+		}
 		cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1")
 		cmd.Stderr = io.Discard
 		// A child gh leaves holding stdout would hold Output past the kill.

@@ -14,6 +14,8 @@
 
 package sandbox
 
+import "syscall"
+
 // forwarderTasks is how many processes a run's process limit holds for the
 // forwarder: itself, since macOS counts processes, never threads.
 const forwarderTasks = 1
@@ -21,3 +23,9 @@ const forwarderTasks = 1
 // guardMemory has nothing to do: the forwarder is never a PID namespace's
 // first process on macOS.
 func guardMemory() error { return nil }
+
+// outsideAttr starts a process outside the sandbox in group pgid, or as the
+// leader of a group of its own for 0. macOS has no Pdeathsig.
+func outsideAttr(pgid int) *syscall.SysProcAttr {
+	return &syscall.SysProcAttr{Setpgid: true, Pgid: pgid}
+}

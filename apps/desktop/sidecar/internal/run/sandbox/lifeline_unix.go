@@ -22,7 +22,6 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
-	"sync"
 
 	"golang.org/x/sys/unix"
 )
@@ -42,58 +41,6 @@ func newLifeline() (lifeline *os.File, held int, err error) {
 		return nil, 0, err
 	}
 	return r, held, nil
-}
-
-// processLifeline is the lifeline of every command Unconfined builds, never
-// closed, so only this process's end ends those commands.
-var processLifeline = &lifelineOnce{make: func() (*os.File, error) {
-	lifeline, _, err := newLifeline()
-	return lifeline, err
-}}
-
-// lifelineOnce is the lifeline make answers first without an error. A failure
-// is not kept, so a later command tries again.
-type lifelineOnce struct {
-	make func() (*os.File, error)
-	mu   sync.Mutex
-	file *os.File
-}
-
-// get is the lifeline, made on the first call that can make it.
-func (o *lifelineOnce) get() (*os.File, error) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if o.file == nil {
-		file, err := o.make()
-		if err != nil {
-			return nil, err
-		}
-		o.file = file
-	}
-	return o.file, nil
-}
-
-// Unconfined is the command that runs name with args in dir outside the
-// sandbox, under the forwarder holding a lifeline: when this process ends
-// while the command runs, the forwarder kills its process group, which the
-// command shares. The forwarder changes into dir, so the caller leaves the
-// returned command's Dir unset: a fork of this process stalled changing into
-// it would hold the lifeline open. The command runs with the forwarder's
-// environment and standard streams, which the caller sets; the lifeline is its
-// first ExtraFiles. A command the forwarder cannot start exits InitFailed.
-func Unconfined(dir, name string, args ...string) (*exec.Cmd, error) {
-	lifeline, err := processLifeline.get()
-	if err != nil { // coverage:ignore only a failed pipe(2) reaches it
-		return nil, err
-	}
-	self, err := os.Executable()
-	if err != nil { // coverage:ignore the kernel always knows a running process's own executable
-		return nil, err
-	}
-	argv := append([]string{initSubcommand, lifelineFlag, strconv.Itoa(lifelineFD), dirFlag, dir, "--", name}, args...)
-	cmd := exec.Command(self, argv...)
-	cmd.ExtraFiles = []*os.File{lifeline}
-	return cmd, nil
 }
 
 // errClosed is Command's answer once Close ran.
