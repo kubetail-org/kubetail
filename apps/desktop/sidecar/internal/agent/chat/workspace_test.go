@@ -17,6 +17,7 @@ package chat
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -213,6 +214,30 @@ func TestTheContextListsTheGrants(t *testing.T) {
 	_, last, _ = strings.Cut(newestContextOf(t, s, first.ChatID), "## Sandbox")
 	assert.Equal(t, map[string]any{"commands": "sandboxed", "network": "unavailable on this machine", "read": []any{code}, "readWrite": []any{svc}}, sectionOf(t, last),
 		"the next question carries the grants as they are now")
+}
+
+// A send lists its chat's stored cluster's grants, never those of the cluster
+// it names: only a create files under the send's cluster.
+func TestTheContextListsTheChatsClustersGrants(t *testing.T) {
+	t.Parallel()
+
+	s := serviceWithClusterCards(t, &stubClusterCards{card: "## Cluster\n\n```json\n{}\n```"})
+	home := grantable(t, s)
+	prod, staging := filepath.Join(home, "prod"), filepath.Join(home, "staging")
+	for _, d := range []string{prod, staging} {
+		require.NoError(t, os.MkdirAll(d, 0o755))
+	}
+	grantClusterFolder(t, s.grants, "1", prod, foldercheck.Read)
+	grantClusterFolder(t, s.grants, "2", staging, foldercheck.Read)
+
+	first := sendAndSettle(t, s, nil, "1", "1", "one")
+	_, last, _ := strings.Cut(newestContextOf(t, s, first.ChatID), "## Sandbox")
+	assert.Equal(t, []any{prod}, sectionOf(t, last)["read"], "a create reads the cluster it files under")
+
+	grantFolder(t, s.grants, "", filepath.Join(home, "code"), foldercheck.Read)
+	sendAndSettle(t, s, &first.ChatID, "2", "2", "two")
+	_, last, _ = strings.Cut(newestContextOf(t, s, first.ChatID), "## Sandbox")
+	assert.Equal(t, []any{prod, filepath.Join(home, "code")}, sectionOf(t, last)["read"], "a send to a chat reads its own cluster's")
 }
 
 // The section names the cloud platforms the build has whose switch is on,

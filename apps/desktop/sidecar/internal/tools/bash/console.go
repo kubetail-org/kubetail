@@ -167,9 +167,10 @@ func checkCommand(command string) error {
 }
 
 // StartConsoleCommand starts req in the sandbox and returns at once with its
-// number; WatchConsoleState follows it, and StopConsoleCommand stops it. It runs as a chat's sandboxed command
-// would, in a workspace of its own removed after it, reading the folders
-// granted always, with req's cluster and the internet when req asks and the
+// number; WatchConsoleState follows it, and StopConsoleCommand stops it. It
+// runs as a chat's sandboxed command on req's cluster would, in a workspace of
+// its own removed after it, reading the folders granted to that cluster's chats
+// and always, with req's cluster and the internet when req asks and the
 // machine can give it. Nobody is there to ask, so the cluster is read alone,
 // and no cloud platform is mounted. It refuses a machine whose sandbox does not
 // confine, a command checkCommand refuses, the internet where the machine has
@@ -292,11 +293,11 @@ func (c *console) publishEvery(tick time.Duration, ended <-chan struct{}) {
 // consoleResult runs req once in a throwaway chat directory, removed after
 // it, handing its output to the console as it comes.
 func (t *Tool) consoleResult(ctx context.Context, req ConsoleRequest, network session.Network) result {
-	// No chat and nobody to ask: the folders granted always are all the
-	// session holds, and the run's grants refuse every change.
+	// No chat and nobody to ask: the cluster's folders and the ones granted
+	// always are all the session holds, and the run's grants refuse every change.
 	rt := tools.Runtime{
 		ClusterID: req.ClusterID,
-		Session:   session.Session{Kind: session.Console, Folders: t.alwaysFolders},
+		Session:   session.Session{Kind: session.Console, Folders: t.foldersOn(req.ClusterID)},
 	}
 	sandboxed, workspace, end, err := t.scratchRun(ctx, "console", t.console.setup, errConsoleSetup, rt, network)
 	if err != nil {

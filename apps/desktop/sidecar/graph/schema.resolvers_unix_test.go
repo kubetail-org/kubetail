@@ -301,6 +301,46 @@ func TestAChatsFolderGrantNeverWidensToEveryChat(t *testing.T) {
 	assert.Empty(t, folders["chat"])
 }
 
+// A grant for one cluster's chats is listed under its cluster, never under
+// every cluster's, and is revoked only through its cluster. An empty clusterID
+// is refused, never read as every cluster, and so is a cluster that is gone.
+func TestAClustersFolderGrantIsListedAndRemoved(t *testing.T) {
+	srv, home := newFolderServer(t)
+	code := filepath.Join(home, "code")
+	newChatOn(t, srv)
+
+	got := mutate(t, srv, `mutation { folderGrant(path: "`+code+`", access: Read, clusterID: "1") `+folderFields+` }`)
+	granted := got["folderGrant"].(map[string]any)
+	id := granted["id"].(string)
+	assert.Equal(t, map[string]any{"id": id, "path": code, "access": "Read", "refusal": nil}, granted)
+
+	const clusterGrantsFields = `{ always ` + folderFields + ` cluster ` + folderFields + ` chat ` + folderFields + ` }`
+	folders := firstFrame(t, srv.URL, `subscription { folderGrantsStateWatch(clusterID: "1") `+clusterGrantsFields+` }`)["folderGrantsStateWatch"].(map[string]any)
+	assert.Equal(t, []any{granted}, folders["cluster"], "the cluster's folders are listed for it")
+	assert.Empty(t, folders["always"])
+	assert.Empty(t, folders["chat"])
+	folders = firstFrame(t, srv.URL, `subscription { folderGrantsStateWatch `+clusterGrantsFields+` }`)["folderGrantsStateWatch"].(map[string]any)
+	assert.Empty(t, folders["cluster"], "no cluster named lists none")
+
+	for name, query := range map[string]string{
+		"every cluster's revoke": `mutation { folderRevoke(id: "` + id + `") }`,
+		"an empty clusterID":     `mutation { folderRevoke(id: "` + id + `", clusterID: "") }`,
+		"another cluster":        `mutation { folderRevoke(id: "` + id + `", clusterID: "gone") }`,
+		"a grant, empty":         `mutation { folderGrant(path: "` + code + `", access: Write, clusterID: "") { id } }`,
+		"a grant, gone":          `mutation { folderGrant(path: "` + code + `", access: Write, clusterID: "gone") { id } }`,
+	} {
+		res := post(t, srv, query)
+		require.Len(t, res.Errors, 1, name)
+		assert.Equal(t, "KUBETAIL_RECORD_NOT_FOUND", res.Errors[0].Extensions["code"], name)
+	}
+	folders = firstFrame(t, srv.URL, `subscription { folderGrantsStateWatch(clusterID: "1") `+clusterGrantsFields+` }`)["folderGrantsStateWatch"].(map[string]any)
+	assert.Equal(t, []any{granted}, folders["cluster"], "nothing refused wrote or revoked a grant")
+	assert.Empty(t, folders["always"])
+
+	got = mutate(t, srv, `mutation { folderRevoke(id: "`+id+`", clusterID: "1") }`)
+	assert.Equal(t, true, got["folderRevoke"])
+}
+
 // grantsFrame is the first folderGrantsStateWatch frame on events whose always
 // and chat lists hold always and chat grants: a state watch over two sources can say
 // one thing twice, so a frame is never counted.

@@ -21,7 +21,7 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 | PROC-11 | Reads of the shell run one at a time. One that fails or answers no `PATH` keeps the last. | **Enforced** | — |
 | PROC-12 | On Linux two bind mounts of one directory are one `PATH` folder. The second entry is dropped as a duplicate, whatever is mounted beneath only it. | **By decision** | — |
 | PROC-13 | The Sandbox console runs the command the user typed only where a sandbox confines it, as a chat's sandboxed command runs. | **By decision** | — |
-| PROC-14 | A console command runs in a workspace of its own, with the folders granted always. | **By decision** | — |
+| PROC-14 | A console command runs in a workspace of its own, with the folders granted always and to its cluster's chats. | **By decision** | — |
 | PROC-15 | A console command reads the cluster picked but never changes it, holds no cloud platform, and reaches the internet only when the user ticks it. | **By decision** | A console command leaves no record of what its proxy decided. |
 | PROC-16 | Console commands run one at a time. The output is capped, redacted and drawn as text, and reaches no chat and no model. | **By decision** | — |
 | PROC-17 | The executable probe runs only the listed invocations: the curated executables', the user's registered ones, and asdf's or mise's resolver for a listed name. Each is a binary resolved on the `PATH` a run would search and its arguments, never a shell. | **Enforced** | — |
@@ -142,7 +142,7 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 
 - **Where:** `sidecar/internal/tools/bash/console.go`, `src/components/settings/settings-dialog/sandbox-console.tsx`
 - **Records:** [the sandbox is the gate](../adr/2026-09-28-the-sandbox-is-the-gate-for-a-sandboxed-command.md), [the Sandbox console](../security/2026-11-21-the-sandbox-console.md)
-- `TestTheSandboxRefusesAConsoleCommandsRead`, `TestAConsoleCommandReadsTheAlwaysFolders` — the sandbox refuses a console command's read outside the folders granted always.
+- `TestTheSandboxRefusesAConsoleCommandsRead`, `TestAConsoleCommandReadsTheAlwaysFolders`, `TestAConsoleCommandOnAClusterReadsItsFolders` — the sandbox refuses a console command's read outside the folders granted always and to its cluster's chats.
 
 ### PROC-15
 

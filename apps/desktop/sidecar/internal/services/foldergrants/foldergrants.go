@@ -13,7 +13,8 @@
 // limitations under the License.
 
 // Package foldergrants owns the folder_grants table: the folders the sandbox
-// opens to a run, each granted for one chat or, with no chat, always.
+// opens to a run, each granted for one chat, for every chat on one cluster, or
+// for every chat on every cluster.
 package foldergrants
 
 import (
@@ -41,9 +42,21 @@ type Grant struct {
 	Refusal string
 }
 
+// Place is where a grant applies: with ChatID, that chat alone; else with
+// ClusterID, every chat on that cluster; else every chat on every cluster. The
+// zero Place is every cluster's. A place never names both: a chat's grant
+// applies on its chat's cluster alone.
+type Place struct {
+	ChatID    apimeta.ChatID
+	ClusterID apimeta.ClusterID
+}
+
 // ErrNotFound is a grant id its place does not hold, or a grant for a chat
-// that is gone.
-var ErrNotFound = errors.New("foldergrants: no such grant or chat")
+// that is gone or a cluster that is gone or marked for deletion.
+var ErrNotFound = errors.New("foldergrants: no such grant, chat or cluster")
+
+// ErrBadPlace is a place that names both a chat and a cluster.
+var ErrBadPlace = errors.New("foldergrants: a place names a chat or a cluster, not both")
 
 // ChangeNotifications pings after a write or revoke of the grants commits,
 // coalesced. The key is the whole news: re-read on each. Close it when done.
@@ -83,47 +96,55 @@ func New(db *appdb.DB, check Checker, sandboxed bool) (*Service, error) {
 // Close releases the prepared statements.
 func (s *Service) Close() error { return s.stmts.Close() }
 
-// List is chatID's grants, or with no chat the always ones, in the order
-// written, each checked now with its refusal. None on a machine with no
-// sandbox, and none for a chat that is gone. A read that fails, a check's
-// included, is an error, so a failed read never looks like a list of refused
-// grants.
-func (s *Service) List(ctx context.Context, chatID apimeta.ChatID) ([]Grant, error) {
+// List is the grants of place, in the order written, each checked now with
+// its refusal. None on a machine with no sandbox, and none for a chat or a
+// cluster that is gone. A read that fails, a check's included, is an error, so
+// a failed read never looks like a list of refused grants.
+func (s *Service) List(ctx context.Context, place Place) ([]Grant, error) {
+	if err := place.check(); err != nil {
+		return nil, err
+	}
 	if !s.sandboxed {
 		return nil, nil
 	}
-	stored, err := selectGrants(ctx, s.stmts.Stmts(), chatID)
+	stored, err := selectGrants(ctx, s.stmts.Stmts(), place)
 	if err != nil {
 		return nil, err
 	}
 	return s.checked(ctx, stored)
 }
 
-// Grant writes a grant of path with access, once it passes its check: in
-// chatID's grants, or with no chat an always one. A folder granted already in
-// the same place keeps its grant's id and changes its access, an upsert on
-// the folder, so two grants of one folder at once leave one. It answers the
-// grant written, which passed its check. ErrNotFound for a chat that is gone.
-func (s *Service) Grant(ctx context.Context, chatID apimeta.ChatID, path string, access foldercheck.Access) (Grant, error) {
+// Grant writes a grant of path with access in place, once it passes its
+// check. A folder granted already in the same place keeps its grant's id and
+// changes its access, an upsert on the folder, so two grants of one folder at
+// once leave one. It answers the grant written, which passed its check.
+// ErrNotFound for a chat that is gone, or a cluster that is gone or marked for
+// deletion.
+func (s *Service) Grant(ctx context.Context, place Place, path string, access foldercheck.Access) (Grant, error) {
+	if err := place.check(); err != nil {
+		return Grant{}, err
+	}
 	if err := s.check.CheckFolder(ctx, path, access); err != nil {
 		return Grant{}, err
 	}
 	g := Grant{Path: path, Access: access}
-	err := s.stmts.Stmts().QueryRow(ctx, stmtUpsert, appdb.NewID(), string(chatID), path, string(access), time.Now().UnixMilli()).Scan(&g.ID)
+	err := s.stmts.Stmts().QueryRow(ctx, stmtUpsert, appdb.NewID(), string(place.ChatID), string(place.ClusterID), path, string(access), time.Now().UnixMilli()).Scan(&g.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Grant{}, ErrNotFound
 	}
 	if err != nil {
 		return Grant{}, fmt.Errorf("write folder grant: %w", err)
 	}
-	s.db.Notify(appdb.FolderGrantsKey(string(chatID)))
+	s.db.Notify(place.key())
 	return g, nil
 }
 
-// Revoke removes chatID's grant id, or with no chat the always grant id:
-// ErrNotFound when that place holds none.
-func (s *Service) Revoke(ctx context.Context, chatID apimeta.ChatID, id string) error {
-	res, err := s.stmts.Stmts().Exec(ctx, stmtDelete, string(chatID), id)
+// Revoke removes place's grant id: ErrNotFound when place holds none.
+func (s *Service) Revoke(ctx context.Context, place Place, id string) error {
+	if err := place.check(); err != nil {
+		return err
+	}
+	res, err := s.stmts.Stmts().Exec(ctx, stmtDelete, string(place.ChatID), string(place.ClusterID), id)
 	if err != nil {
 		return fmt.Errorf("revoke folder grant: %w", err)
 	}
@@ -134,27 +155,32 @@ func (s *Service) Revoke(ctx context.Context, chatID apimeta.ChatID, id string) 
 	if n == 0 {
 		return ErrNotFound
 	}
-	s.db.Notify(appdb.FolderGrantsKey(string(chatID)))
+	s.db.Notify(place.key())
 	return nil
 }
 
-// ForRun is the folders a run of chatID reads: the chat's grants, then the
-// always ones, less every one that fails its check now; with no chat, the
-// always ones alone. Each is read and checked live, so a grant written or
-// revoked meanwhile applies to the next read. A read that fails is an error,
-// never an empty list. None on a machine with no sandbox.
-func (s *Service) ForRun(ctx context.Context, chatID apimeta.ChatID) ([]session.Folder, error) {
-	stored, err := s.Stored(ctx, chatID)
+// ForRun is the folders a run of chatID on clusterID reads: the chat's
+// grants, then the cluster's, then every cluster's, less every one that fails
+// its check now. A run with no chat skips the chat's, and one with no cluster
+// the cluster's. A chat's run names its chat's stored cluster. Each is read
+// and checked live, so a grant written or revoked meanwhile applies to the
+// next read. A read that fails is an error, never an empty list. None on a
+// machine with no sandbox.
+//
+// A folder in more than one of them is granted with the wider access, as
+// foldercheck.Set resolves overlapping grants.
+func (s *Service) ForRun(ctx context.Context, clusterID apimeta.ClusterID, chatID apimeta.ChatID) ([]session.Folder, error) {
+	stored, err := s.Stored(ctx, clusterID, chatID)
 	if err != nil {
 		return nil, err
 	}
 	return s.Folders(ctx, chatID, stored)
 }
 
-// Stored is the grants a run of chatID reads, unchecked, as ForRun orders
-// them. None on a machine with no sandbox.
-func (s *Service) Stored(ctx context.Context, chatID apimeta.ChatID) ([]Grant, error) {
-	return s.stored(ctx, s.stmts.Stmts(), chatID)
+// Stored is the grants a run of chatID on clusterID reads, unchecked, as
+// ForRun orders them. None on a machine with no sandbox.
+func (s *Service) Stored(ctx context.Context, clusterID apimeta.ClusterID, chatID apimeta.ChatID) ([]Grant, error) {
+	return s.stored(ctx, s.stmts.Stmts(), clusterID, chatID)
 }
 
 // Folders is stored, as Stored read it, less every grant that fails its check
@@ -178,39 +204,50 @@ func (s *Service) Folders(ctx context.Context, chatID apimeta.ChatID, stored []G
 // StoredIn is Stored read inside tx, a write transaction another service
 // over app.db began, so it sees what tx sees: a caller compares it with what
 // it read before tx began.
-func (s *Service) StoredIn(ctx context.Context, tx *sql.Tx, chatID apimeta.ChatID) ([]Grant, error) {
-	return s.stored(ctx, s.stmts.On(tx), chatID)
+func (s *Service) StoredIn(ctx context.Context, tx *sql.Tx, clusterID apimeta.ClusterID, chatID apimeta.ChatID) ([]Grant, error) {
+	return s.stored(ctx, s.stmts.On(tx), clusterID, chatID)
 }
 
-// ListenForChanges notifies after each write or revoke of the always grants
-// and, with a chat, the chat's commits. A cascade from a chat's delete
-// notifies nothing. Listen before the first read.
-func (s *Service) ListenForChanges(chatID apimeta.ChatID) ChangeNotifications {
-	keys := []string{appdb.FolderGrantsKey("")}
+// ListenForChanges notifies after each write or revoke of every cluster's
+// grants and, with a cluster, the cluster's and, with a chat, the chat's
+// commits. With a cluster it also notifies on each change to the clusters,
+// since its record's delete removes its grants by cascade, which notifies no
+// grant key; the chat service notifies a chat's key on its delete. Listen
+// before the first read.
+func (s *Service) ListenForChanges(clusterID apimeta.ClusterID, chatID apimeta.ChatID) ChangeNotifications {
+	keys := []string{Place{}.key()}
+	if clusterID != "" {
+		keys = append(keys, Place{ClusterID: clusterID}.key(), appdb.KeyClusters)
+	}
 	if chatID != "" {
-		keys = append(keys, appdb.FolderGrantsKey(string(chatID)))
+		keys = append(keys, Place{ChatID: chatID}.key())
 	}
 	return s.db.ListenForChanges(keys...)
 }
 
-// stored is the chat's grants then the always ones, read through st,
-// unchecked. None on a machine with no sandbox.
-func (s *Service) stored(ctx context.Context, st stmts, chatID apimeta.ChatID) ([]Grant, error) {
+// stored is the chat's grants, then the cluster's, then every cluster's, read
+// through st, unchecked. None on a machine with no sandbox.
+func (s *Service) stored(ctx context.Context, st stmts, clusterID apimeta.ClusterID, chatID apimeta.ChatID) ([]Grant, error) {
 	if !s.sandboxed {
 		return nil, nil
 	}
-	var grants []Grant
+	var places []Place
 	if chatID != "" {
-		var err error
-		if grants, err = selectGrants(ctx, st, chatID); err != nil {
+		places = append(places, Place{ChatID: chatID})
+	}
+	if clusterID != "" {
+		places = append(places, Place{ClusterID: clusterID})
+	}
+	places = append(places, Place{})
+	var grants []Grant
+	for _, p := range places {
+		held, err := selectGrants(ctx, st, p)
+		if err != nil {
 			return nil, err
 		}
+		grants = append(grants, held...)
 	}
-	always, err := selectGrants(ctx, st, "")
-	if err != nil {
-		return nil, err
-	}
-	return append(grants, always...), nil
+	return grants, nil
 }
 
 // checked is grants, each checked now: a refusal stays on its grant, and a
@@ -229,10 +266,10 @@ func (s *Service) checked(ctx context.Context, grants []Grant) ([]Grant, error) 
 	return out, nil
 }
 
-// selectGrants is the grants of chatID's place in the order written,
-// unchecked. A read that fails partway answers none.
-func selectGrants(ctx context.Context, st stmts, chatID apimeta.ChatID) ([]Grant, error) {
-	rows, err := st.Query(ctx, stmtSelect, string(chatID))
+// selectGrants is the grants of place in the order written, unchecked. A read
+// that fails partway answers none.
+func selectGrants(ctx context.Context, st stmts, place Place) ([]Grant, error) {
+	rows, err := st.Query(ctx, stmtSelect, string(place.ChatID), string(place.ClusterID))
 	if err != nil {
 		return nil, fmt.Errorf("select folder grants: %w", err)
 	}
@@ -249,4 +286,20 @@ func selectGrants(ctx context.Context, st stmts, chatID apimeta.ChatID) ([]Grant
 		return nil, err
 	}
 	return out, nil
+}
+
+// check refuses a place that names both a chat and a cluster.
+func (p Place) check() error {
+	if p.ChatID != "" && p.ClusterID != "" {
+		return ErrBadPlace
+	}
+	return nil
+}
+
+// key is the change key a write to p notifies.
+func (p Place) key() string {
+	if p.ClusterID != "" {
+		return appdb.ClusterFolderGrantsKey(string(p.ClusterID))
+	}
+	return appdb.FolderGrantsKey(string(p.ChatID))
 }

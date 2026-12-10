@@ -20,11 +20,12 @@ import { Collapsible } from '@base-ui/react/collapsible';
 import { Button } from '@kubetail/ui/elements/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@kubetail/ui/elements/select';
 import { ChevronRight } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 
 import { VisibleText } from '@/components/primitives/visible-text';
 import { FolderGrantForm } from '@/components/settings/folder-grant-form';
 import type { FolderAccess } from '@/gql/graphql';
+import { EVERY, useScope } from '@/lib/cluster-scope';
 import { useFolderBoundariesStateWatch } from '@/lib/folder-boundaries';
 import { type FolderGrant, useFolderGrantMutations, useFolderGrantsStateWatch } from '@/lib/folder-grants';
 import { isMacOS } from '@/lib/platform';
@@ -33,6 +34,7 @@ import { useSandboxReads } from '@/lib/sandbox-reads';
 
 import { FolderRow } from './folder-row';
 import { Group, InfoPopover } from './group';
+import { ScopePicker } from './scope-picker';
 
 // The folders macOS's privacy control guards for the app, under the home.
 const PRIVATE_FOLDERS = ['Documents', 'Desktop', 'Downloads'];
@@ -47,12 +49,24 @@ function guardedByMacOS(path: string, home: string | undefined): boolean {
 }
 
 export function SandboxFolderGroups({ path }: { path: SandboxPath }) {
-  const always = useFolderGrantsStateWatch()?.always;
+  // The Custom group is one scope's grants: every cluster's, or one cluster's chats'.
+  const [picked, setPicked] = useState(EVERY);
+  const scope = useScope(picked);
+  const clusterID = scope.cluster?.id;
+  const grants = useFolderGrantsStateWatch(undefined, clusterID);
+  const custom = clusterID === undefined ? grants?.always : grants?.cluster;
   const boundaries = useFolderBoundariesStateWatch();
-  const { revoking, revokeError, grant, revoke } = useFolderGrantMutations();
+  const { revoking, revokeError, grant, revoke } = useFolderGrantMutations(undefined, clusterID);
   // A watch apart, so a stalled mount that fails it leaves the grants drawn.
   const reads = useSandboxReads();
-  const [adding, setAdding] = useState(false);
+  // The open form and the cluster it grants to. A grant that lands late closes
+  // only the form that sent it, never one opened since.
+  const [form, setForm] = useState<{ id: number; clusterID: string | undefined } | null>(null);
+  const lastFormID = useRef(0);
+  const closeForm = (id: number) => setForm((open) => (open?.id === id ? null : open));
+  // A change of scope drops the draft, a picked cluster going away included:
+  // its path and access must never reach another scope.
+  if (form && form.clusterID !== clusterID) setForm(null);
   const home = boundaries?.wide?.[0];
   // The folders a command reads through the PATH; the PATH card edits it.
   const searched = path.folders?.filter((folder) => folder.searched);
@@ -64,25 +78,35 @@ export function SandboxFolderGroups({ path }: { path: SandboxPath }) {
   return (
     <Group
       title="Folders"
-      lede="Everything a sandboxed command can read or write, besides the chat's own workspace. A chat can grant more for itself."
+      lede="Everything a sandboxed command can read or write, besides the chat's own workspace. A cluster's folders reach only its chats, and a chat can grant more for itself."
       info={<ClosedFolders never={boundaries?.never} closed={boundaries?.closed} />}
       action={
-        <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            // A second press keeps the draft open.
+            if (!form) setForm({ id: ++lastFormID.current, clusterID });
+          }}
+        >
           Add folder
         </Button>
       }
     >
-      {adding && (
+      <ScopePicker scope={scope} onPick={setPicked} />
+      {form && (
         <FolderGrantForm
+          key={form.id}
+          clusterID={form.clusterID}
           durations={['Always']}
           submitLabel="Add"
-          onGranted={() => setAdding(false)}
-          onCancel={() => setAdding(false)}
+          onGranted={() => closeForm(form.id)}
+          onCancel={() => closeForm(form.id)}
         />
       )}
       <div className="divide-y overflow-hidden rounded-lg border">
-        <FolderGroup label="Custom" count={always?.length} footer={revokeError}>
-          {always?.map((folder) => (
+        <FolderGroup label="Custom" count={custom?.length} footer={revokeError}>
+          {custom?.map((folder) => (
             <GrantedFolder
               key={folder.id}
               folder={folder}

@@ -552,12 +552,15 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 	if err != nil {
 		return ChatMessage{}, fmt.Errorf("%w: %w", ErrBadRequest, err)
 	}
-	// Rendered outside the transaction, since its reads are another store's, and
-	// compared inside it, beside the rows.
-	contextText, err := s.contextText(ctx, chatID, clusterID)
+	// The chat's stored cluster, never the send's argument, which only a create
+	// files under.
+	runCluster, err := s.sendCluster(ctx, chatID, clusterID)
 	if err != nil {
 		return ChatMessage{}, err
 	}
+	// Rendered outside the transaction, since its reads are another store's, and
+	// compared inside it, beside the rows.
+	contextText := s.contextText(ctx, runCluster)
 	// Where the turn's commands run as the sender saw it: the transaction
 	// refuses a switch or a default that differs, so it is the turn's too.
 	outside := switches.SandboxDisabled || switches.SandboxDisabledThisTurn
@@ -574,7 +577,7 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		if chatID != nil {
 			existing = *chatID
 		}
-		if folders, err = s.grants.ForRun(ctx, existing); err != nil {
+		if folders, err = s.grants.ForRun(ctx, runCluster, existing); err != nil {
 			return ChatMessage{}, err
 		}
 		cloudOn = s.cloudTargetsOn(ctx)
@@ -694,25 +697,27 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 	return assistant, nil
 }
 
-// contextText is the context for the cluster the send is under — the card, then
-// the memory section, to which the send appends the workspace — for the chat's
-// stored cluster, never the send's argument, which only a create files under. A
-// chat that is gone is ErrChatGone here as it is inside the transaction. The
-// timeout is the render's alone: the rows go on the send's own context.
-func (s *service) contextText(ctx context.Context, chatID *ChatID, clusterID apimeta.ClusterID) (string, error) {
-	if chatID != nil {
-		c, ok, err := getChat(ctx, s.store.Stmts(), *chatID)
-		if err != nil {
-			return "", err
-		}
-		if !ok {
-			return "", ErrChatGone
-		}
-		clusterID = c.ClusterID
+// sendCluster is the cluster a send is under: the chat's stored cluster, or
+// for a create clusterID, the send's argument. A chat that is gone is
+// ErrChatGone here as it is inside the transaction.
+func (s *service) sendCluster(ctx context.Context, chatID *ChatID, clusterID apimeta.ClusterID) (apimeta.ClusterID, error) {
+	if chatID == nil {
+		return clusterID, nil
 	}
+	c, err := s.storedChat(ctx, *chatID)
+	if err != nil {
+		return "", err
+	}
+	return c.ClusterID, nil
+}
+
+// contextText is the context for the cluster the send is under — the card, then
+// the memory section, to which the send appends the workspace. The timeout is
+// the render's alone: the rows go on the send's own context.
+func (s *service) contextText(ctx context.Context, clusterID apimeta.ClusterID) string {
 	ctx, cancel := context.WithTimeout(ctx, s.clusterCardTimeout)
 	defer cancel()
-	return s.withMemory(ctx, s.clusterCards.ClusterCard(ctx, clusterID), clusterID), nil
+	return s.withMemory(ctx, s.clusterCards.ClusterCard(ctx, clusterID), clusterID)
 }
 
 // questionBlocks is the question as stored: the context block ahead of the text
@@ -1019,6 +1024,8 @@ func (s *service) Delete(ctx context.Context, chatID ChatID) error {
 	s.dropStamps(chatID)
 	s.notify(chatsKey)
 	s.notify(messagesKey(chatID))
+	// The chat's folder grants went by cascade, which notifies no grant key.
+	s.notify(appdb.FolderGrantsKey(string(chatID)))
 	// The mirror removes a marked cluster's row only once its chats are gone, and
 	// this may have been the last: a row that went is its signal, whoever asked.
 	if deleted {

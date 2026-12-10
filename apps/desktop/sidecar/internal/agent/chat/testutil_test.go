@@ -829,10 +829,18 @@ func grantsOn(t *testing.T, db *appdb.DB, check foldergrants.Checker, sandboxed 
 }
 
 // grantFolder writes a grant of path with access in chatID's place, "" for
-// an always one.
+// every cluster's.
 func grantFolder(t *testing.T, grants *foldergrants.Service, chatID apimeta.ChatID, path string, access foldercheck.Access) {
 	t.Helper()
-	_, err := grants.Grant(t.Context(), chatID, path, access)
+	_, err := grants.Grant(t.Context(), foldergrants.Place{ChatID: chatID}, path, access)
+	require.NoError(t, err)
+}
+
+// grantClusterFolder writes a grant of path with access for every chat on
+// clusterID.
+func grantClusterFolder(t *testing.T, grants *foldergrants.Service, clusterID apimeta.ClusterID, path string, access foldercheck.Access) {
+	t.Helper()
+	_, err := grants.Grant(t.Context(), foldergrants.Place{ClusterID: clusterID}, path, access)
 	require.NoError(t, err)
 }
 

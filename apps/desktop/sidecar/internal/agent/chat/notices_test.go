@@ -30,6 +30,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/foldergrants"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 )
 
@@ -238,7 +239,7 @@ func TestANoticeTurnListsAGrantMadeAsItStarts(t *testing.T) {
 	granted := make(chan error, 1)
 	s.onFoldersRead = func() {
 		once.Do(func() {
-			_, err := s.grants.Grant(t.Context(), first.ChatID, code, foldercheck.Read)
+			_, err := s.grants.Grant(t.Context(), foldergrants.Place{ChatID: first.ChatID}, code, foldercheck.Read)
 			granted <- err
 		})
 	}

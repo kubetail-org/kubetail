@@ -486,6 +486,20 @@ func TestDeleteTellsTheClusterMirrorWhenARowWent(t *testing.T) {
 	testutil.NoRecv(t, sub.Chan(), 10*s.sweepRetry, "a ping for a delete that removed nothing")
 }
 
+// A chat's folder grants go with it by cascade, so the delete pings their key
+// for a watch of the chat to read them gone.
+func TestDeleteTellsAWatchOfTheChatsFolderGrants(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	c := seedChat(t, s.db, aChat("1", time.UnixMilli(1_000).UTC()))
+	sub := s.db.ListenForChanges(appdb.FolderGrantsKey(string(c.ID)))
+	defer sub.Close()
+
+	require.NoError(t, s.Delete(t.Context(), c.ID))
+	testutil.Recv(t, sub.Chan(), "the ping for the chat's folder grants")
+}
+
 // A delete whose caller gave up still lands: the rows go on a context of the
 // service's own, so a chat is never left half-deleted.
 func TestDeleteOutlivesItsCallersContext(t *testing.T) {

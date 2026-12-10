@@ -44,13 +44,16 @@ function wideWarning(path: string): string {
   );
 }
 
-/** How long a grant lasts: for the chat alone, or for every chat. */
+/** How long a grant lasts: for the chat alone, or for every chat (of the form's cluster, when it names one). */
 export type GrantDuration = 'Chat' | 'Always';
 
-const DURATION_WORDS: Record<GrantDuration, string> = { Chat: 'For this chat', Always: 'Always' };
+// Always reaches every cluster's chats, which a chat on one cluster could read as its own.
+const DURATION_WORDS: Record<GrantDuration, string> = { Chat: 'For this chat', Always: 'Every cluster' };
 
 type Props = {
   chatID?: string;
+  /** The cluster an Always grant is for; every cluster when unset. */
+  clusterID?: string;
   /** ['Always'], or ['Chat', 'Always']. The first starts picked, so the narrower goes first. */
   durations: GrantDuration[];
   submitLabel: string;
@@ -61,10 +64,10 @@ type Props = {
   onCancel?: () => void;
 };
 
-export function FolderGrantForm({ chatID, durations, submitLabel, initial, onGranted, onCancel }: Props) {
+export function FolderGrantForm({ chatID, clusterID, durations, submitLabel, initial, onGranted, onCancel }: Props) {
   // The grants are not read here: a grant arrives on the list's own watch.
   const boundaries = useFolderBoundariesStateWatch();
-  const { granting, grantError, grant } = useFolderGrantMutations(chatID);
+  const { granting, grantError, grant } = useFolderGrantMutations(chatID, clusterID);
   // Destructured: the HTML-sink lint refuses any `.write`.
   const { path: initialPath = '', write: initialWrite = false } = initial ?? {};
   const [path, setPath] = useState(initialPath);

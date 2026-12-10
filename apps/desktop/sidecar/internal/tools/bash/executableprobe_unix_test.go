@@ -35,7 +35,6 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
 )
 
@@ -303,9 +302,7 @@ func TestAProbeReadsTheAlwaysFoldersAlone(t *testing.T) {
 	tl, fake, bin := probingTool(t)
 	writeExecutable(t, bin, "kubectl", "true")
 	granted := testutil.GrantableDir(t)
-	tl.alwaysFolders = func(context.Context) ([]session.Folder, error) {
-		return []session.Folder{{Path: granted}}, nil
-	}
+	tl.folders = foldersGrantedOn("", granted)
 
 	tl.ProbeExecutables(t.Context(), nil)
 

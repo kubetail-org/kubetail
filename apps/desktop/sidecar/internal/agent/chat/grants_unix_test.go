@@ -35,14 +35,14 @@ import (
 
 // fileApprovals is what the real Read and Write, knowing s's closed paths,
 // answer for paths under a session of chat c.
-func fileApprovals(t *testing.T, s *service, c ChatID, readPath, writePath string) (readA, writeA tools.Approval) {
+func fileApprovals(t *testing.T, s *service, c Chat, readPath, writePath string) (readA, writeA tools.Approval) {
 	t.Helper()
 	data := t.TempDir()
 	reader, err := read.New(s.settings.Hidden, data)
 	require.NoError(t, err)
 	writer, err := write.New(0o022, s.settings.Hidden, data)
 	require.NoError(t, err)
-	rt := tools.Runtime{Session: s.sessionFor(c, false, false), Dir: s.chatDir(c)}
+	rt := tools.Runtime{Session: s.sessionFor(c.ClusterID, c.ID, false, false), Dir: s.chatDir(c.ID)}
 	raw := func(v map[string]string) json.RawMessage {
 		b, err := json.Marshal(v)
 		require.NoError(t, err)
@@ -67,9 +67,9 @@ func TestARunTakesOnlyCheckedFolders(t *testing.T) {
 	seedFolderGrant(t, s.db, "", "home", home, "write")
 	seedFolderGrant(t, s.db, "", "proc", "/proc", "read")
 
-	assert.Empty(t, grantedFolders(t, s.sessionFor(c.ID, false, false)))
+	assert.Empty(t, grantedFolders(t, s.sessionFor(c.ClusterID, c.ID, false, false)))
 	assert.Contains(t, logs.String(), "Your home can be granted read-only.")
-	readA, writeA := fileApprovals(t, s, c.ID, "/proc/self/environ", filepath.Join(home, ".zshrc"))
+	readA, writeA := fileApprovals(t, s, c, "/proc/self/environ", filepath.Join(home, ".zshrc"))
 	assert.Equal(t, tools.Approval{}, readA, "Read asks for /proc/self/environ")
 	assert.Equal(t, tools.Approval{}, writeA, "Write asks for ~/.zshrc")
 	assert.Contains(t, logs.String(), `"folder":"/proc"`, "refused as a fixed mount on Linux, as missing on macOS")
@@ -84,13 +84,13 @@ func TestNoFolderAppliesWithoutASandboxThroughTheFileTools(t *testing.T) {
 	grantFolder(t, s.grants, "", home, foldercheck.Read)
 	grantFolder(t, s.grants, "", filepath.Join(home, "code"), foldercheck.Write)
 
-	readA, writeA := fileApprovals(t, s, c.ID, filepath.Join(home, ".ssh", "config"), filepath.Join(home, "code", "x"))
+	readA, writeA := fileApprovals(t, s, c, filepath.Join(home, ".ssh", "config"), filepath.Join(home, "code", "x"))
 	assert.Equal(t, tools.Approval{}, readA, "a closed path under a granted home asks")
 	require.NotNil(t, writeA.Folder, "a write in the read-write folder runs unasked")
 
 	s.sandboxState = sandbox.State{Reason: "no bwrap"}
 	s.grants = grantsOn(t, s.db, s.settings, false)
-	readA, writeA = fileApprovals(t, s, c.ID, filepath.Join(home, "code", "y"), filepath.Join(home, "code", "x"))
+	readA, writeA = fileApprovals(t, s, c, filepath.Join(home, "code", "y"), filepath.Join(home, "code", "x"))
 	assert.Equal(t, tools.Approval{}, readA, "with no sandbox every folder asks")
 	assert.Equal(t, tools.Approval{}, writeA)
 }

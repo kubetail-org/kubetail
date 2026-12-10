@@ -258,7 +258,7 @@ func (s *service) run(t *turn) (res loop.Result, err error) {
 
 // session is the turn's session, fixed for the turn.
 func (t *turn) session() session.Session {
-	return t.s.sessionFor(t.chatID, t.outsideSandbox, t.networkThisTurn)
+	return t.s.sessionFor(t.clusterID, t.chatID, t.outsideSandbox, t.networkThisTurn)
 }
 
 // chatOf is the turn's chat as stored: its cluster, the one its tools reach, since

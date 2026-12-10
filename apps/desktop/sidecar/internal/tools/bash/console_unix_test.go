@@ -104,15 +104,46 @@ func TestEachConsoleCommandHasAWorkspaceOfItsOwn(t *testing.T) {
 	}
 }
 
+// foldersGrantedOn is a Tool's folders with path granted to a run on clusterID
+// alone, "" for a run on no cluster.
+func foldersGrantedOn(clusterID apimeta.ClusterID, path string) func(context.Context, apimeta.ClusterID) ([]session.Folder, error) {
+	return func(_ context.Context, on apimeta.ClusterID) ([]session.Folder, error) {
+		if on != clusterID {
+			return nil, nil
+		}
+		return []session.Folder{{Path: path}}, nil
+	}
+}
+
 // A command reads the folders granted always, as a chat's does.
 func TestAConsoleCommandReadsTheAlwaysFolders(t *testing.T) {
 	t.Parallel()
 
 	tl, fake := consoleTool(t)
 	granted := testutil.GrantableDir(t)
-	tl.alwaysFolders = func(context.Context) ([]session.Folder, error) { return []session.Folder{{Path: granted}}, nil }
+	tl.folders = foldersGrantedOn("", granted)
 
 	consoleEnd(t, tl, ConsoleRequest{Command: "true"})
+
+	require.Len(t, fake.seen(), 1)
+	assert.Contains(t, fake.seen()[0].Policy.Files.Read, granted)
+}
+
+// A command on a cluster reads the folders granted to that cluster's chats, as
+// a chat there does.
+func TestAConsoleCommandOnAClusterReadsItsFolders(t *testing.T) {
+	t.Parallel()
+
+	tl, fake := consoleTool(t)
+	svc := fakeService{
+		clusters: map[apimeta.ClusterID]*cluster.Cluster{"7": kubeCluster("prod", "uid-1")},
+		lease:    &fakeLease{serverUID: "uid-1", conn: newFakeAPI(t).connection()},
+	}
+	tl.clusterSvc = svc
+	granted := testutil.GrantableDir(t)
+	tl.folders = foldersGrantedOn("7", granted)
+
+	consoleEnd(t, tl, ConsoleRequest{Command: "true", ClusterID: "7"})
 
 	require.Len(t, fake.seen(), 1)
 	assert.Contains(t, fake.seen()[0].Policy.Files.Read, granted)

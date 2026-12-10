@@ -699,9 +699,22 @@ func folderErr(err error) error {
 	return err
 }
 
+// clusterPlace is the place an always folder grant mutation names: every
+// cluster's with no clusterID, else the cluster's. An empty clusterID is
+// refused as a cluster that is gone, so it never widens to every cluster.
+func clusterPlace(clusterID *apimeta.ClusterID) (foldergrants.Place, error) {
+	if clusterID == nil {
+		return foldergrants.Place{}, nil
+	}
+	if *clusterID == "" {
+		return foldergrants.Place{}, gqlerrors.Clone(gqlerrors.ErrRecordNotFound)
+	}
+	return foldergrants.Place{ClusterID: *clusterID}, nil
+}
+
 // requireChat refuses a chat's folder grant mutation an empty chatID as a
-// chat that is gone: foldergrants reads "" as the always grants, so a chat's
-// grant would widen to every chat.
+// chat that is gone: a Place with no chat is an always one, so a chat's grant
+// would widen to every chat.
 func requireChat(chatID apimeta.ChatID) error {
 	if chatID == "" {
 		return gqlerrors.Clone(gqlerrors.ErrRecordNotFound)
@@ -729,18 +742,22 @@ func approvalErr(err error) error {
 	return chatErr(err)
 }
 
-// folderGrants is the folders granted, always and for chatID ("" for no
-// chat), as Settings and the composer draw them.
-func (r *Resolver) folderGrants(ctx context.Context, chatID apimeta.ChatID) (*model.FolderGrants, error) {
-	always, err := r.FolderGrants.List(ctx, "")
-	var chat []foldergrants.Grant
+// folderGrants is the folders granted for every cluster, for clusterID ("" for
+// no cluster) and for chatID ("" for no chat), as Settings and the composer
+// draw them.
+func (r *Resolver) folderGrants(ctx context.Context, clusterID apimeta.ClusterID, chatID apimeta.ChatID) (*model.FolderGrants, error) {
+	always, err := r.FolderGrants.List(ctx, foldergrants.Place{})
+	var cluster, chat []foldergrants.Grant
+	if err == nil && clusterID != "" {
+		cluster, err = r.FolderGrants.List(ctx, foldergrants.Place{ClusterID: clusterID})
+	}
 	if err == nil && chatID != "" {
-		chat, err = r.FolderGrants.List(ctx, chatID)
+		chat, err = r.FolderGrants.List(ctx, foldergrants.Place{ChatID: chatID})
 	}
 	if err != nil {
 		return nil, err
 	}
-	return &model.FolderGrants{Always: folderGrantsOf(always), Chat: folderGrantsOf(chat)}, nil
+	return &model.FolderGrants{Always: folderGrantsOf(always), Cluster: folderGrantsOf(cluster), Chat: folderGrantsOf(chat)}, nil
 }
 
 // folderBoundaries is what no grant opens and the wide folders, as Settings draws

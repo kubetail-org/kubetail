@@ -172,10 +172,15 @@ func MessagesKey(chatID string) string { return "messages/" + chatID }
 // removed. A cascade from a chat's delete notifies nothing here.
 func GrantsKey(chatID string) string { return "grants/" + chatID }
 
-// FolderGrantsKey: a folder_grants row of the chat, or with "" an always one,
-// was written or revoked by the folder grants service. A cascade from a chat's
-// delete notifies nothing here.
+// FolderGrantsKey: a folder_grants row of the chat, or with "" one for every
+// cluster, was written or revoked by the folder grants service, or the chat
+// was deleted, taking its rows by cascade.
 func FolderGrantsKey(chatID string) string { return "folder-grants/" + chatID }
+
+// ClusterFolderGrantsKey: a folder_grants row for every chat on the cluster
+// was written or revoked by the folder grants service. A cascade from the
+// cluster's delete notifies nothing here.
+func ClusterFolderGrantsKey(clusterID string) string { return "folder-grants-cluster/" + clusterID }
 
 // Notify wakes every subscriber of key. Call it after a commit, never inside the
 // transaction, or a subscriber re-reads the old rows. It never blocks.

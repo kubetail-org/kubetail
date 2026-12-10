@@ -16,6 +16,7 @@ package chat
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -30,6 +31,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/foldergrants"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
 )
 
@@ -130,7 +132,7 @@ func TestASessionReadsItsAccountsModeAndRules(t *testing.T) {
 	withSettingsOnItsDB(t, s)
 	ctx := t.Context()
 	c := seedChat(t, s.db, aChat("1", time.Now()))
-	sess := s.sessionFor(c.ID, false, false)
+	sess := s.sessionFor(c.ClusterID, c.ID, false, false)
 	k8s := permissions.Kubernetes
 
 	assert.Equal(t, permissions.ModeAsk, sess.Policy(ctx, k8s, "dev").Mode)
@@ -170,7 +172,7 @@ func TestAPolicyThatCannotBeReadRefuses(t *testing.T) {
 		exec(t, s.db, `DROP TABLE `+table)
 	}
 
-	p := s.sessionFor(c.ID, false, false).Policy(t.Context(), permissions.Kubernetes, "dev")
+	p := s.sessionFor(c.ClusterID, c.ID, false, false).Policy(t.Context(), permissions.Kubernetes, "dev")
 	assert.Equal(t, permissions.ModeReadOnly, p.Mode)
 	for _, level := range []permissions.AccessLevel{permissions.Write, permissions.DataRead} {
 		got, _ := p.Authorize(permissions.Action{Principal: permissions.Chat, Target: permissions.Kubernetes, AccessLevel: level,
@@ -310,27 +312,28 @@ func TestTheSwitchIsReadLive(t *testing.T) {
 	s := newTestService(t)
 	s.sandboxState = sandbox.State{Available: true, NetworkAvailable: true}
 	c := seedChat(t, s.db, aChat("1", time.Now()))
-	sess := s.sessionFor(c.ID, false, false)
+	sess := s.sessionFor(c.ClusterID, c.ID, false, false)
 	assert.Empty(t, sess.Network(t.Context()))
 
 	_, err := s.SetNetworkEnabled(t.Context(), c.ID, true)
 	require.NoError(t, err)
 	assert.Equal(t, session.NetworkChat, sess.Network(t.Context()))
-	assert.Equal(t, session.NetworkChat, s.sessionFor(c.ID, false, true).Network(t.Context()), "the switch names itself over the toggle")
+	assert.Equal(t, session.NetworkChat, s.sessionFor(c.ClusterID, c.ID, false, true).Network(t.Context()), "the switch names itself over the toggle")
 
 	failed, cancel := context.WithCancel(t.Context())
 	cancel()
 	assert.Empty(t, sess.Network(failed))
-	assert.Empty(t, s.sessionFor(ChatID(appdb.NewID()), false, false).Network(t.Context()))
+	assert.Empty(t, s.sessionFor("1", ChatID(appdb.NewID()), false, false).Network(t.Context()))
 
 	_, err = s.SetNetworkEnabled(t.Context(), c.ID, false)
 	require.NoError(t, err)
 	assert.Empty(t, sess.Network(t.Context()))
-	assert.Equal(t, session.NetworkTurn, s.sessionFor(c.ID, false, true).Network(t.Context()))
+	assert.Equal(t, session.NetworkTurn, s.sessionFor(c.ClusterID, c.ID, false, true).Network(t.Context()))
 }
 
-// A chat's session reads the chat's folders, then the always ones, live, so
-// a grant made or revoked mid-turn reaches the next command.
+// A chat's session reads the chat's folders, then its cluster's, then every
+// cluster's, live, so a grant made or revoked mid-turn reaches the next
+// command. Another cluster's grants never reach it.
 func TestAChatsSessionReadsItsFoldersLive(t *testing.T) {
 	t.Parallel()
 
@@ -338,19 +341,24 @@ func TestAChatsSessionReadsItsFoldersLive(t *testing.T) {
 	ctx := t.Context()
 	home := grantable(t, s)
 	c := seedChat(t, s.db, aChat("1", time.Now()))
-	code, svc := filepath.Join(home, "code"), filepath.Join(home, "code", "svc")
-	sess := s.sessionFor(c.ID, false, false)
+	code, svc, prod, staging := filepath.Join(home, "code"), filepath.Join(home, "code", "svc"), filepath.Join(home, "prod"), filepath.Join(home, "staging")
+	for _, d := range []string{prod, staging} {
+		require.NoError(t, os.MkdirAll(d, 0o755))
+	}
+	sess := s.sessionFor(c.ClusterID, c.ID, false, false)
 
 	grantFolder(t, s.grants, c.ID, code, foldercheck.Read)
 	assert.Equal(t, []session.Folder{{Path: code, Access: foldercheck.Read}}, grantedFolders(t, sess), "a chat's grant is read live")
 	grantFolder(t, s.grants, "", svc, foldercheck.Write)
-	assert.Equal(t, []session.Folder{{Path: code, Access: foldercheck.Read}, {Path: svc, Access: foldercheck.Write}}, grantedFolders(t, sess),
-		"the chat's, then the always ones")
+	grantClusterFolder(t, s.grants, "1", prod, foldercheck.Read)
+	grantClusterFolder(t, s.grants, "2", staging, foldercheck.Read)
+	assert.Equal(t, []session.Folder{{Path: code, Access: foldercheck.Read}, {Path: prod, Access: foldercheck.Read}, {Path: svc, Access: foldercheck.Write}}, grantedFolders(t, sess),
+		"the chat's, then its cluster's, then every cluster's, and no other cluster's")
 
-	stored, err := s.grants.Stored(ctx, c.ID)
+	stored, err := s.grants.Stored(ctx, c.ClusterID, c.ID)
 	require.NoError(t, err)
-	require.NoError(t, s.grants.Revoke(ctx, c.ID, stored[0].ID))
-	assert.Equal(t, []session.Folder{{Path: svc, Access: foldercheck.Write}}, grantedFolders(t, sess))
+	require.NoError(t, s.grants.Revoke(ctx, foldergrants.Place{ChatID: c.ID}, stored[0].ID))
+	assert.Equal(t, []session.Folder{{Path: prod, Access: foldercheck.Read}, {Path: svc, Access: foldercheck.Write}}, grantedFolders(t, sess))
 }
 
 // A chat switched outside the sandbox takes no folders, nor does any chat on
@@ -362,11 +370,11 @@ func TestNoFolderAppliesWithoutASandbox(t *testing.T) {
 	home := grantable(t, s)
 	c := seedChat(t, s.db, aChat("1", time.Now()))
 	grantFolder(t, s.grants, "", home, foldercheck.Read)
-	require.NotEmpty(t, grantedFolders(t, s.sessionFor(c.ID, false, false)))
+	require.NotEmpty(t, grantedFolders(t, s.sessionFor(c.ClusterID, c.ID, false, false)))
 
-	assert.Empty(t, grantedFolders(t, s.sessionFor(c.ID, true, false)), "a chat switched outside the sandbox gets none")
+	assert.Empty(t, grantedFolders(t, s.sessionFor(c.ClusterID, c.ID, true, false)), "a chat switched outside the sandbox gets none")
 	s.grants = grantsOn(t, s.db, s.settings, false)
-	assert.Empty(t, grantedFolders(t, s.sessionFor(c.ID, false, false)))
+	assert.Empty(t, grantedFolders(t, s.sessionFor(c.ClusterID, c.ID, false, false)))
 }
 
 func TestFoldersForAnswersNoneWithNoSnapshot(t *testing.T) {
@@ -377,7 +385,7 @@ func TestFoldersForAnswersNoneWithNoSnapshot(t *testing.T) {
 	s.grants = grantsOn(t, s.db, s.settings, true)
 	c := seedChat(t, s.db, aChat("1", time.Now()))
 	seedFolderGrant(t, s.db, "", "stored", testutil.GrantableDir(t), "read")
-	assert.Empty(t, grantedFolders(t, s.sessionFor(c.ID, false, false)), "a service with no boundaries checks no folder")
+	assert.Empty(t, grantedFolders(t, s.sessionFor(c.ClusterID, c.ID, false, false)), "a service with no boundaries checks no folder")
 }
 
 // A read of the folder grants that fails is an error wherever a chat reads
@@ -391,7 +399,7 @@ func TestAFoldersReadThatFailsIsAnError(t *testing.T) {
 	grantFolder(t, s.grants, "", home, foldercheck.Read)
 	exec(t, s.db, `DROP TABLE folder_grants`)
 
-	_, err := s.sessionFor(c.ID, false, false).GrantedFolders(t.Context())
+	_, err := s.sessionFor(c.ClusterID, c.ID, false, false).GrantedFolders(t.Context())
 	assert.Error(t, err)
 	_, err = s.Send(t.Context(), &c.ID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", nil)
 	assert.ErrorContains(t, err, "folder_grants", "a turn does not start")
@@ -409,7 +417,7 @@ func TestAFailedFolderCheckReadFailsTheRun(t *testing.T) {
 	seedFolderGrant(t, s.db, c.ID, "stored", svc, "write")
 	exec(t, s.db, `DROP TABLE shell_path`)
 
-	_, err := s.sessionFor(c.ID, false, false).GrantedFolders(t.Context())
+	_, err := s.sessionFor(c.ClusterID, c.ID, false, false).GrantedFolders(t.Context())
 	assert.Error(t, err)
 }
 
@@ -420,8 +428,8 @@ func TestAChatsSessionAsksAndReadsSecretData(t *testing.T) {
 
 	s := newTestService(t)
 	c := seedChat(t, s.db, aChat("1", time.Now()))
-	assert.Equal(t, session.Chat, s.sessionFor(c.ID, false, false).Kind)
-	assert.Equal(t, session.Subagent, session.Narrow(s.sessionFor(c.ID, false, false)).Kind)
+	assert.Equal(t, session.Chat, s.sessionFor(c.ClusterID, c.ID, false, false).Kind)
+	assert.Equal(t, session.Subagent, session.Narrow(s.sessionFor(c.ClusterID, c.ID, false, false)).Kind)
 }
 
 // The monitor's session holds less than any chat's: no switch, no policy (the

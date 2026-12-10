@@ -564,21 +564,27 @@ BEGIN
     AND (scope = OLD.id OR substr(scope, 1, length(OLD.id) + 1) = OLD.id || '/');
 END;
 
--- folder_grants: a folder the sandbox opens to a run. chat_id NULL is an always
--- grant; set, the grant lasts for that chat and goes with it.
+-- folder_grants: a folder the sandbox opens to a run. chat_id set, the grant
+-- lasts for that chat and goes with it. chat_id NULL is an always grant:
+-- cluster_id set, for every chat on that cluster, going with its record; NULL,
+-- for every chat on every cluster. A chat's grant names no cluster: its chat's
+-- is the one it applies on.
 CREATE TABLE folder_grants (
   id         TEXT    PRIMARY KEY,
   chat_id    TEXT    REFERENCES chats(id) ON DELETE CASCADE,
+  cluster_id TEXT    REFERENCES clusters(id) ON DELETE CASCADE,
   folder     TEXT    NOT NULL CHECK (folder <> ''),
   access     TEXT    NOT NULL CHECK (access IN ('read', 'write')),
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  CHECK (chat_id IS NULL OR cluster_id IS NULL)
 ) STRICT;
 
--- One grant per folder, always or in a chat.
-CREATE UNIQUE INDEX folder_grants_chat_folder ON folder_grants (ifnull(chat_id, ''), folder);
+-- One grant per folder in each place: a chat, a cluster, or every cluster.
+CREATE UNIQUE INDEX folder_grants_chat_cluster_folder ON folder_grants (ifnull(chat_id, ''), ifnull(cluster_id, ''), folder);
 
 -- A chat's grants, or the always ones, in the order they are read.
 CREATE INDEX folder_grants_chat ON folder_grants (chat_id, created_at, id);
+CREATE INDEX folder_grants_cluster ON folder_grants (cluster_id);
 
 -- executables: the programs the user asked the probe to check, in the order
 -- added. A row is read ORDER BY created_at, rowid, since two can be added in

@@ -4645,7 +4645,7 @@ describe('ChatTranscript', () => {
       expect(offer()).toHaveAttribute('aria-expanded', 'true');
       expect(screen.getByRole('textbox', { name: 'Folder to grant' })).toHaveValue('');
       expect(screen.getByRole('tab', { name: 'For this chat', selected: true })).toBeInTheDocument();
-      expect(screen.getByRole('tab', { name: 'Always' })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: 'Every cluster' })).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       expect(offer()).toHaveAttribute('aria-expanded', 'false');
