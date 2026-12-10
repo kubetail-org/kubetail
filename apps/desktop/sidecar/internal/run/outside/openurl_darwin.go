@@ -26,7 +26,12 @@ import (
 // nothing of it needs to end with the sidecar. It returns once the opener has
 // started, so an opener that stalls holds up no caller.
 func OpenURL(rawURL string) error { // coverage:ignore it opens the real browser, which no test may do
-	name, args := browser.Command(runtime.GOOS, rawURL)
+	return openURL(browser.Command, rawURL)
+}
+
+// openURL is OpenURL with the opener command picks.
+func openURL(command func(goos, rawURL string) (string, []string), rawURL string) error {
+	name, args := command(runtime.GOOS, rawURL)
 	_, err := startDisclaimed(name, append([]string{name}, args...))
 	return err
 }

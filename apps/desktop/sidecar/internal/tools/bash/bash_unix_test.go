@@ -421,10 +421,10 @@ func TestMain(m *testing.M) {
 	}
 	outsidetest.Main(map[string]func(string){
 		"command": func(program string) {
-			run(context.Background(), outsideSpec(program))
+			run(context.Background(), outsideSpec(outsidetest.ShellQuote(program)))
 		},
 		"task": func(program string) {
-			if tk, err := startTask(context.Background(), outsideSpec(program), io.Discard); err == nil {
+			if tk, err := startTask(context.Background(), outsideSpec(outsidetest.ShellQuote(program)), io.Discard); err == nil {
 				tk.Wait()
 			}
 		},

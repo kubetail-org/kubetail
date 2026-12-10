@@ -20,30 +20,40 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sys/unix"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside/outsidetest"
 )
+
+// opener is a browser.Command that picks path.
+func opener(path string) func(string, string) (string, []string) {
+	return func(_, rawURL string) (string, []string) { return path, []string{rawURL} }
+}
 
 // The browser opener holds none of Kubetail's privacy permissions: it is the
 // process OpenURL starts, charged to itself, and it is given the URL.
 func TestTheBrowserOpenerIsDisclaimed(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	out := filepath.Join(dir, "out")
-	opener := filepath.Join(dir, "open")
-	q := outsidetest.ShellQuote
-	require.NoError(t, os.WriteFile(opener, []byte("#!/bin/sh\necho $$ \"$1\" > "+q(out+".tmp")+" && mv "+q(out+".tmp")+" "+q(out)+"\nexec sleep 300\n"), 0o700))
-
-	started, err := startDisclaimed(opener, []string{opener, "https://example.invalid/"})
+	out, release := filepath.Join(dir, "out"), filepath.Join(dir, "release")
+	require.NoError(t, unix.Mkfifo(release, 0o600))
+	// Held open both ways, so neither the opener's open nor the test's write
+	// waits, and its close ends the opener's read: the opener exits on its
+	// own, and nothing signals a pid it may no longer hold.
+	fifo, err := os.OpenFile(release, os.O_RDWR, 0)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = syscall.Kill(started, syscall.SIGKILL) })
+	t.Cleanup(func() { _ = fifo.Close() })
+	path := filepath.Join(dir, "open")
+	q := outsidetest.ShellQuote
+	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\necho $$ \"$1\" > "+q(out+".tmp")+" && mv "+q(out+".tmp")+" "+q(out)+"\nread _ < "+q(release)+"\n"), 0o700))
+
+	require.NoError(t, openURL(opener(path), "https://example.invalid/"))
 	var fields []string
 	require.Eventually(t, func() bool {
 		b, err := os.ReadFile(out)
@@ -53,7 +63,6 @@ func TestTheBrowserOpenerIsDisclaimed(t *testing.T) {
 	pid, err := strconv.Atoi(fields[0])
 	require.NoError(t, err)
 
-	assert.Equal(t, started, pid)
 	assert.Equal(t, "https://example.invalid/", fields[1])
 	assert.Equal(t, pid, outsidetest.ResponsibleFor(t, pid))
 }
@@ -62,7 +71,6 @@ func TestTheBrowserOpenerIsDisclaimed(t *testing.T) {
 // rather than wait for a browser that never opened.
 func TestABrowserOpenerThatCannotStartIsAnError(t *testing.T) {
 	t.Parallel()
-	gone := filepath.Join(t.TempDir(), "gone")
-	_, err := startDisclaimed(gone, []string{gone, "https://example.invalid/"})
+	err := openURL(opener(filepath.Join(t.TempDir(), "gone")), "https://example.invalid/")
 	assert.ErrorIs(t, err, fs.ErrNotExist)
 }

@@ -47,16 +47,15 @@ is read under Kubetail's grant.
 `outside-disclaim [--env <name>]… -- <command> <args…>` (`outside.WrapExecPlugin`), after
 `fingerprint` has hashed the user's own values. The kubeconfig file is never touched, and
 `restConfigFrom` is the one place the sidecar builds a client config. The command is cleaned with
-`filepath.Clean`, as client-go cleans it, and one the sidecar cannot find fails the config with
-client-go's own "not found" and the kubeconfig's install hint: client-go sees only the sidecar,
-which always starts. client-go starts the sidecar with the plugin's `env` set, and the sidecar is
+`filepath.Clean`, as client-go cleans it, and looked up only when client-go runs it, as client-go
+looks it up. client-go starts the sidecar with the plugin's `env` set, and the sidecar is
 still charged to Kubetail, so no variable of it may act there: a `DYLD_` variable would load code
 into a build without the hardened runtime, and a `PATH` would change the lookup. The rewrite
 prefixes each name with `KUBETAIL_DISCLAIM_ENV_` and names it in an `--env`. It drops a
 `KUBERNETES_EXEC_INFO`, which client-go sets for each run after the plugin's `env`, and refuses a
 name with `=`, which client-go would write as another variable; the subcommand refuses both too.
 The subcommand looks the program up on its own `PATH`, the sidecar's, as client-go did, gives the
-program each variable its `--env`s name under that name, drops every other prefixed one, keeps its
+program each variable its `--env`s name under that name, leaves every other variable as it is, keeps its
 `argv[0]`, then calls `posix_spawn` with the disclaim attribute and
 `POSIX_SPAWN_SETEXEC`, which replaces the sidecar with the program. The pid, descriptors and
 directory stay, so client-go waits for and reads the plugin as before. `outside.Main` dispatches
@@ -109,9 +108,8 @@ shows, and the security model records it.
   name.
 - `posix_spawn` reports a program that cannot run as its error, as `ForkExec` did, so the
   forwarder's "cannot start" line is unchanged.
-- A plugin missing when the config is built is client-go's "not found" with the install hint, but
-  one removed after is `outside-disclaim`'s line on stderr and a failure of the sidecar with exit
-  125.
+- A missing plugin is `outside-disclaim`'s line on stderr and exit 125, where client-go would have
+  reported the command not found with the kubeconfig's install hint.
 - The disclaim rests on private API. A macOS that changes it fails the macOS tests before a
   release ships.
 - A new process outside the sandbox must start through `outside.Command`, or for a start the

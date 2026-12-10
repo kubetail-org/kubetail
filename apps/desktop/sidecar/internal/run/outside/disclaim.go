@@ -91,28 +91,21 @@ func disclaimFailed(what string, err error) int {
 	return initFailed
 }
 
-// disclaimEnv is environ without any variable under disclaimEnvPrefix, and
-// with each of carried that one held, under its own name in place of any the
-// environment holds. A variable carried by another starter, inherited, is
-// dropped, never restored.
+// disclaimEnv is environ with each of carried, held under disclaimEnvPrefix,
+// under its own name in place of any the environment holds. Every other
+// variable, one under the prefix that this run does not name among them,
+// passes as it is.
 func disclaimEnv(environ, carried []string) []string {
-	held := map[string]string{}
-	var env []string
-	for _, kv := range environ {
-		if v, found := strings.CutPrefix(kv, disclaimEnvPrefix); found {
-			name, value, _ := strings.Cut(v, "=")
-			held[name] = value
-		} else {
-			env = append(env, kv)
-		}
-	}
+	env := slices.Clone(environ)
 	for _, name := range carried {
-		value, ok := held[name]
-		if !ok {
+		i := slices.IndexFunc(env, func(kv string) bool { return strings.HasPrefix(kv, disclaimEnvPrefix+name+"=") })
+		if i == -1 {
 			continue
 		}
-		env = slices.DeleteFunc(env, func(kv string) bool { return strings.HasPrefix(kv, name+"=") })
-		env = append(env, name+"="+value)
+		kv := strings.TrimPrefix(env[i], disclaimEnvPrefix)
+		env = slices.Delete(env, i, i+1)
+		env = slices.DeleteFunc(env, func(e string) bool { return strings.HasPrefix(e, name+"=") })
+		env = append(env, kv)
 	}
 	return env
 }

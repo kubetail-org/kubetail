@@ -53,7 +53,7 @@ func TestMain(m *testing.M) {
 	}
 	outsidetest.Main(map[string]func(string){
 		"credential_process": func(program string) {
-			cmd, err := processProvider{trustedShell: anyShell, line: program, waitDelay: time.Second}.command(context.Background())
+			cmd, err := processProvider{trustedShell: anyShell, line: outsidetest.ShellQuote(program), waitDelay: time.Second}.command(context.Background())
 			if err == nil {
 				_ = cmd.Run()
 			}

@@ -164,11 +164,10 @@ func TestAnExecPluginIsLookedUpOnTheSidecarsPath(t *testing.T) {
 	assert.Equal(t, "ours-fresh-set-"+theirs+":/usr/bin:/bin", testutil.Recv(t, tokens, "the plugin's token"))
 }
 
-// A plugin the sidecar cannot find fails the config with client-go's message
-// and the kubeconfig's install hint, not a failure of the sidecar.
-func TestAMissingExecPluginFailsTheConfigWithItsInstallHint(t *testing.T) {
+// An exec env name client-go would write as another variable fails the
+// config rather than reach the plugin as KUBERNETES_EXEC_INFO.
+func TestAnExecEnvNameWithAnEqualsSignFailsTheConfig(t *testing.T) {
 	srv, _ := tokenServer(t)
-	_, err := pluginRESTConfig(t, srv, "kubetail-no-such-plugin", "      installHint: brew install it")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "exec: executable kubetail-no-such-plugin not found\n\nbrew install it")
+	_, err := pluginRESTConfig(t, srv, "get-token", "      env:\n      - name: KUBERNETES_EXEC_INFO=x\n        value: stale")
+	assert.Error(t, err)
 }

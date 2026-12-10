@@ -43,8 +43,8 @@ func TestTheDisclaimSubcommandRefusesWhatItCannotStart(t *testing.T) {
 
 // The program gets the variables its starter carried for it under their own
 // names, in place of the subcommand's, after the subcommand looked it up on
-// its own PATH. One it was not given, though held, is dropped: another
-// starter's, inherited.
+// its own PATH. One under the prefix that it was not given, another
+// starter's, inherited, passes as it is and replaces nothing.
 func TestTheDisclaimSubcommandGivesTheProgramItsOwnVariables(t *testing.T) {
 	environ := []string{
 		"PATH=/sidecar", "A=1", execInfoEnv + "=fresh",
@@ -52,8 +52,7 @@ func TestTheDisclaimSubcommandGivesTheProgramItsOwnVariables(t *testing.T) {
 		disclaimEnvPrefix + "DYLD_INSERT_LIBRARIES=x=y",
 		disclaimEnvPrefix + execInfoEnv + "=stale",
 	}
-	assert.Equal(t, []string{"A=1", execInfoEnv + "=fresh", "PATH=/plugin", "DYLD_INSERT_LIBRARIES=x=y"},
+	assert.Equal(t, []string{"A=1", execInfoEnv + "=fresh", disclaimEnvPrefix + execInfoEnv + "=stale", "PATH=/plugin", "DYLD_INSERT_LIBRARIES=x=y"},
 		disclaimEnv(environ, []string{"PATH", "DYLD_INSERT_LIBRARIES"}))
-	assert.Equal(t, []string{"PATH=/sidecar", "A=1", execInfoEnv + "=fresh"},
-		disclaimEnv(environ, nil))
+	assert.Equal(t, environ, disclaimEnv(environ, nil))
 }
