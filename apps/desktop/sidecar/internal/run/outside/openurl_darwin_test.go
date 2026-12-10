@@ -41,17 +41,17 @@ func opener(path string) func(string, string) (string, []string) {
 func TestTheBrowserOpenerIsDisclaimed(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	out, release := filepath.Join(dir, "out"), filepath.Join(dir, "release")
+	out, release, done := filepath.Join(dir, "out"), filepath.Join(dir, "release"), filepath.Join(dir, "done")
 	require.NoError(t, unix.Mkfifo(release, 0o600))
 	// Held open both ways, so neither the opener's open nor the test's write
-	// waits, and its close ends the opener's read: the opener exits on its
-	// own, and nothing signals a pid it may no longer hold.
+	// waits: the opener exits on the line the test writes, and nothing
+	// signals a pid it may no longer hold.
 	fifo, err := os.OpenFile(release, os.O_RDWR, 0)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = fifo.Close() })
 	path := filepath.Join(dir, "open")
 	q := outsidetest.ShellQuote
-	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\necho $$ \"$1\" > "+q(out+".tmp")+" && mv "+q(out+".tmp")+" "+q(out)+"\nread _ < "+q(release)+"\n"), 0o700))
+	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\necho $$ \"$1\" > "+q(out+".tmp")+" && mv "+q(out+".tmp")+" "+q(out)+"\nread _ < "+q(release)+"\n: > "+q(done)+"\n"), 0o700))
 
 	require.NoError(t, openURL(opener(path), "https://example.invalid/"))
 	var fields []string
@@ -65,6 +65,15 @@ func TestTheBrowserOpenerIsDisclaimed(t *testing.T) {
 
 	assert.Equal(t, "https://example.invalid/", fields[1])
 	assert.Equal(t, pid, outsidetest.ResponsibleFor(t, pid))
+
+	// Written while the test holds the FIFO, so it waits there for an opener
+	// that has yet to open it.
+	_, err = fifo.WriteString("\n")
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		_, err := os.Stat(done)
+		return err == nil
+	}, testutil.Timeout, 10*time.Millisecond, "the opener to exit")
 }
 
 // An opener that cannot start is OpenURL's error, so a sign-in reports it

@@ -44,19 +44,21 @@ is read under Kubetail's grant.
 
 **A kubeconfig's `exec` plugin runs through the sidecar's `outside-disclaim` subcommand.**
 `restConfigFrom` rewrites the resolved config's `ExecProvider` to run the sidecar with
-`outside-disclaim [--env <name>]… -- <command> <args…>` (`outside.WrapExecPlugin`), after
+`outside-disclaim --carried <prefix> -- <command> <args…>` (`outside.WrapExecPlugin`), after
 `fingerprint` has hashed the user's own values. The kubeconfig file is never touched, and
 `restConfigFrom` is the one place the sidecar builds a client config. The command is cleaned with
 `filepath.Clean`, as client-go cleans it, and looked up only when client-go runs it, as client-go
 looks it up. client-go starts the sidecar with the plugin's `env` set, and the sidecar is
 still charged to Kubetail, so no variable of it may act there: a `DYLD_` variable would load code
 into a build without the hardened runtime, and a `PATH` would change the lookup. The rewrite
-prefixes each name with `KUBETAIL_DISCLAIM_ENV_` and names it in an `--env`. It drops a
-`KUBERNETES_EXEC_INFO`, which client-go sets for each run after the plugin's `env`, and refuses a
-name with `=`, which client-go would write as another variable; the subcommand refuses both too.
-The subcommand looks the program up on its own `PATH`, the sidecar's, as client-go did, gives the
-program each variable its `--env`s name under that name, leaves every other variable as it is, keeps its
-`argv[0]`, then calls `posix_spawn` with the disclaim attribute and
+prefixes each name with the sidecar's carrier prefix, `KUBETAIL_DISCLAIM_<random>_`: random, so no
+variable the sidecar inherits or a kubeconfig names is a carrier, and one per process, since
+client-go keys its exec authenticators, and their cached credentials, on the config. The subcommand
+looks the program up on its own `PATH`, the sidecar's, as client-go did, then decodes every
+carrier at once and gives the program each under its own name, as client-go would have set it,
+leaving every other variable as it is. A name with `=` decodes as client-go writes it. One that
+decodes as `KUBERNETES_EXEC_INFO` is never restored: client-go sets that for each run, after the
+plugin's `env`. It keeps the program's `argv[0]`, then calls `posix_spawn` with the disclaim attribute and
 `POSIX_SPAWN_SETEXEC`, which replaces the sidecar with the program. The pid, descriptors and
 directory stay, so client-go waits for and reads the plugin as before. `outside.Main` dispatches
 it, before the environment scrub in `main`, and it does nothing but the spawn: no config, no

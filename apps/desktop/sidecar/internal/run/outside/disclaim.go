@@ -15,12 +15,14 @@
 package outside
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // disclaimSubcommand replaces the sidecar with a program that macOS charges to
@@ -30,48 +32,42 @@ import (
 // config and logs nothing of its arguments.
 const disclaimSubcommand = "outside-disclaim"
 
-// disclaimEnvPrefix carries the program's own variables past
-// disclaimSubcommand, inert: the subcommand is the sidecar, still charged to
-// Kubetail, and a variable such as DYLD_INSERT_LIBRARIES or PATH would act on
-// it. The subcommand looks the program up on its own PATH, as client-go does
-// for an exec plugin, then gives the program each variable its --env names.
-const disclaimEnvPrefix = "KUBETAIL_DISCLAIM_ENV_"
+// carrierPrefix is what this sidecar carries a program's own variables
+// under, past disclaimSubcommand, inert: the subcommand is the sidecar, still
+// charged to Kubetail, and a variable such as DYLD_INSERT_LIBRARIES or PATH
+// would act on it. Random, so no variable the sidecar inherits or a
+// kubeconfig names is one, and one per process, so client-go, which keys its
+// exec authenticators on the config, keeps a plugin's cached credential.
+var carrierPrefix = sync.OnceValue(func() string { return "KUBETAIL_DISCLAIM_" + rand.Text() + "_" })
+
+// carrierPrefixStart is how every carrierPrefix starts.
+const carrierPrefixStart = "KUBETAIL_DISCLAIM_"
 
 // execInfoEnv is the variable client-go describes each plugin run in, set
 // after the plugin's env: never one the subcommand restores.
 const execInfoEnv = "KUBERNETES_EXEC_INFO"
 
 // disclaimArgs is the sidecar's command line, after the executable, that
-// runs name with args through disclaimSubcommand, with each of carried, held
-// under disclaimEnvPrefix, restored under its own name. name is looked up as
-// exec would, against the PATH the subcommand is given.
-func disclaimArgs(name string, args, carried []string) []string {
+// runs name with args through disclaimSubcommand, with each variable held
+// under prefix, if not empty, restored under its own name. name is looked up
+// as exec would, against the PATH the subcommand is given.
+func disclaimArgs(name string, args []string, prefix string) []string {
 	cl := []string{disclaimSubcommand}
-	for _, v := range carried {
-		cl = append(cl, "--env", v)
+	if prefix != "" {
+		cl = append(cl, "--carried", prefix)
 	}
 	return append(append(cl, "--", name), args...)
 }
 
-// checkCarried refuses a name the subcommand cannot restore as itself: one
-// with = would become another variable, and KUBERNETES_EXEC_INFO is
-// client-go's for each run.
-func checkCarried(name string) error {
-	if name == "" || strings.Contains(name, "=") || name == execInfoEnv {
-		return fmt.Errorf("%q is not a variable an exec plugin may set", name)
-	}
-	return nil
-}
-
-// disclaimMain is disclaimSubcommand on its arguments: --env <name> for each
-// carried variable, -- and the program's argv.
+// disclaimMain is disclaimSubcommand on its arguments: [--carried <prefix>],
+// -- and the program's argv.
 func disclaimMain(args []string) int {
-	var carried []string
-	for len(args) >= 2 && args[0] == "--env" {
-		if err := checkCarried(args[1]); err != nil {
-			return disclaimFailed("bad arguments", err)
+	prefix := ""
+	if len(args) >= 2 && args[0] == "--carried" {
+		prefix, args = args[1], args[2:]
+		if !strings.HasPrefix(prefix, carrierPrefixStart) || !strings.HasSuffix(prefix, "_") || len(prefix) <= len(carrierPrefixStart)+1 {
+			return disclaimFailed("bad arguments", fmt.Errorf("%q is not a carrier prefix", prefix))
 		}
-		carried, args = append(carried, args[1]), args[2:]
 	}
 	if len(args) < 2 || args[0] != "--" {
 		return disclaimFailed("bad arguments", errors.New("no -- and command"))
@@ -79,7 +75,7 @@ func disclaimMain(args []string) int {
 	argv := args[1:]
 	path, err := exec.LookPath(argv[0])
 	if err == nil {
-		err = execDisclaimed(path, argv, disclaimEnv(os.Environ(), carried))
+		err = execDisclaimed(path, argv, disclaimEnv(os.Environ(), prefix))
 	}
 	return disclaimFailed("cannot start "+argv[0], err)
 }
@@ -91,19 +87,27 @@ func disclaimFailed(what string, err error) int {
 	return initFailed
 }
 
-// disclaimEnv is environ with each of carried, held under disclaimEnvPrefix,
-// under its own name in place of any the environment holds. Every other
-// variable, one under the prefix that this run does not name among them,
-// passes as it is.
-func disclaimEnv(environ, carried []string) []string {
-	env := slices.Clone(environ)
-	for _, name := range carried {
-		i := slices.IndexFunc(env, func(kv string) bool { return strings.HasPrefix(kv, disclaimEnvPrefix+name+"=") })
-		if i == -1 {
+// disclaimEnv is environ with each variable held under prefix restored
+// under its own name, in place of any the environment holds, as client-go
+// would have set it. Every other variable passes as it is. KUBERNETES_EXEC_INFO
+// stays client-go's, set for this run.
+func disclaimEnv(environ []string, prefix string) []string {
+	if prefix == "" {
+		return environ
+	}
+	var env, carried []string
+	for _, kv := range environ {
+		if v, found := strings.CutPrefix(kv, prefix); found {
+			carried = append(carried, v)
+		} else {
+			env = append(env, kv)
+		}
+	}
+	for _, kv := range carried {
+		name, _, _ := strings.Cut(kv, "=")
+		if name == "" || name == execInfoEnv {
 			continue
 		}
-		kv := strings.TrimPrefix(env[i], disclaimEnvPrefix)
-		env = slices.Delete(env, i, i+1)
 		env = slices.DeleteFunc(env, func(e string) bool { return strings.HasPrefix(e, name+"=") })
 		env = append(env, kv)
 	}

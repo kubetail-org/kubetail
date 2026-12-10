@@ -85,7 +85,7 @@ func TestTheDisclaimSubcommandBecomesTheProgramDisclaimed(t *testing.T) {
 	t.Parallel()
 	dir, err := filepath.EvalSymlinks(t.TempDir()) // macOS's temporary folder is under a link
 	require.NoError(t, err)
-	cmd := exec.Command(os.Args[0], disclaimArgs("sh", []string{"-c", `echo $$ "$KUBETAIL_DISCLAIM_TEST"; pwd; read _; exit 7`}, nil)...)
+	cmd := exec.Command(os.Args[0], disclaimArgs("sh", []string{"-c", `echo $$ "$KUBETAIL_DISCLAIM_TEST"; pwd; read _; exit 7`}, "")...)
 	cmd.Env = append(os.Environ(), "KUBETAIL_DISCLAIM_TEST=given")
 	cmd.Dir = dir
 	stdin, err := cmd.StdinPipe()
@@ -116,7 +116,7 @@ func TestTheDisclaimSubcommandBecomesTheProgramDisclaimed(t *testing.T) {
 // it: a plugin started with SIGHUP ignored survives a hangup.
 func TestTheDisclaimSubcommandKeepsAnIgnoredSignal(t *testing.T) {
 	t.Parallel()
-	args := append([]string{"-c", `trap "" HUP; exec "$0" "$@"`, os.Args[0]}, disclaimArgs("/bin/sh", []string{"-c", "kill -HUP $$; echo alive"}, nil)...)
+	args := append([]string{"-c", `trap "" HUP; exec "$0" "$@"`, os.Args[0]}, disclaimArgs("/bin/sh", []string{"-c", "kill -HUP $$; echo alive"}, "")...)
 	out, err := exec.Command("/bin/sh", args...).Output()
 	require.NoError(t, err)
 	assert.Equal(t, "alive\n", string(out))

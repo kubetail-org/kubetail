@@ -20,11 +20,11 @@ sandbox](2026-12-10-the-login-shell-runs-outside-the-sandbox.md) accepted. The l
   descriptors (`TestAnExecPluginIsDisclaimed`,
   `TestTheDisclaimSubcommandBecomesTheProgramDisclaimed`). Its env rides inert through the
   sidecar, which is still Kubetail's, so a `DYLD_` variable loads nothing there
-  (`TestAnExecPluginsEnvTakesNoEffectInTheSidecar`). Only the variables its own run names are
-  restored, never one another starter left behind, and `KUBERNETES_EXEC_INFO` is the one client-go sets for
-  each run, never the kubeconfig's nor one a name with `=` would become
-  (`TestTheDisclaimSubcommandGivesTheProgramItsOwnVariables`,
-  `TestAnExecPluginsEnvNameWithAnEqualsSignIsRefused`,
+  (`TestAnExecPluginsEnvTakesNoEffectInTheSidecar`). They ride under a prefix random to each
+  sidecar, so a variable it inherits or a kubeconfig names reaches the plugin as it was, and
+  `KUBERNETES_EXEC_INFO` is the one client-go sets for each run, never the kubeconfig's
+  (`TestTheCarrierPrefixIsRandomAndStable`,
+  `TestTheDisclaimSubcommandGivesTheProgramItsOwnVariables`,
   `TestTheDisclaimSubcommandRefusesWhatItCannotStart`). It is looked up on the sidecar's `PATH`,
   after `filepath.Clean`, and runs with the variables its env sets, as client-go ran it
   (`TestAnExecPluginIsLookedUpOnTheSidecarsPath`, `TestAnExecPluginsPathIsCleanedAsClientGoCleansIt`),

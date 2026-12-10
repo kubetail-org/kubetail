@@ -159,15 +159,7 @@ func TestAnExecPluginIsLookedUpOnTheSidecarsPath(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(theirs, "get-token"), []byte("#!/bin/sh\n"+credential("theirs")+"\n"), 0o700))
 	t.Setenv("PATH", ours+":/usr/bin:/bin")
 	srv, tokens := tokenServer(t)
-	requestThroughPlugin(t, srv, "get-token", "      env:\n      - name: KUBERNETES_EXEC_INFO\n        value: stale\n      - name: PLUGIN_VAR\n        value: set\n      - name: PATH\n        value: "+theirs+":/usr/bin:/bin")
+	requestThroughPlugin(t, srv, "get-token", "      env:\n      - name: KUBERNETES_EXEC_INFO\n        value: stale\n      - name: KUBERNETES_EXEC_INFO=x\n        value: stale\n      - name: PLUGIN_VAR\n        value: set\n      - name: PATH\n        value: "+theirs+":/usr/bin:/bin")
 
 	assert.Equal(t, "ours-fresh-set-"+theirs+":/usr/bin:/bin", testutil.Recv(t, tokens, "the plugin's token"))
-}
-
-// An exec env name client-go would write as another variable fails the
-// config rather than reach the plugin as KUBERNETES_EXEC_INFO.
-func TestAnExecEnvNameWithAnEqualsSignFailsTheConfig(t *testing.T) {
-	srv, _ := tokenServer(t)
-	_, err := pluginRESTConfig(t, srv, "get-token", "      env:\n      - name: KUBERNETES_EXEC_INFO=x\n        value: stale")
-	assert.Error(t, err)
 }
