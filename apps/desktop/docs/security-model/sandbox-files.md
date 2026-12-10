@@ -10,7 +10,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 | --- | --- | --- | --- |
 | SBX-1 | A command the sandbox confines runs without asking, in the foreground or the background, on macOS and Linux. | **By decision** | — |
 | SBX-2 | A sandboxed command reads no file of the user's but the system's and the toolchain folders Kubetail lists, less the denied-always list and Kubetail's directories. | **Enforced** | — |
-| SBX-3 | The boundaries are the lists. The system's folders include, on Linux, `/etc` whole and openSUSE's CA store, `/var/lib/ca-certificates`, which `/etc/ssl` links into. The denied-always list holds the credentials, histories, container sockets, browser profiles, `/etc`'s secret files and `/root`. It names no other user's home and lists no folder: with no grant, no run reads another home, one made after launch and one in a homes' folder the user cannot list included. | **Enforced** | — |
+| SBX-3 | The boundaries are the lists. The system's folders include, on Linux, `/etc` whole and openSUSE's CA store, `/var/lib/ca-certificates`, which `/etc/ssl` links into. The denied-always list holds the credentials, histories, container sockets, browser profiles and `/etc`'s secret files. It names no other user's home and lists no folder: with no grant, no run reads another home, one made after launch and one in a homes' folder the user cannot list included. The account's shell reads the folder it is in alone. | **Enforced** | — |
 | SBX-4 | A sandboxed command writes only its workspace, its tool home, its kubectl cache and its `TMPDIR`. | **Enforced** | — |
 | SBX-5 | A run whose own path is a link is refused. | **Enforced** | — |
 | SBX-6 | Of the user's `PATH`, only a folder every run reads already or one the user typed is readable. The boundaries open no `PATH` entry. | **Enforced** | — |
@@ -55,6 +55,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 | SBX-47 | A sandboxed command's tools write under its chat's tool home, never another chat's. Only the kubectl cache is shared by a cluster's chats. | **Enforced** | The kubectl discovery cache is shared, so one chat can plant a document a later chat's `kubectl` reads. |
 | SBX-48 | Settings' *Folders* draws what every sandboxed run reads, in its *System*, *Tools* and *Shell* groups: the run's Read rules less what its policy drops (Kubetail's directories, the denied-always list, a missing folder, a Read a same-folder Deny shuts). They are a watch of their own, which a read past the disk bound fails, never drawing none. A stalled mount never hides or blocks removing a grant. Each path and location name is drawn through `VisibleText`. | **Enforced** | — |
 | SBX-49 | A read grant of a wide folder draws a warning as it is typed, saying what it opens: the home, each folder over it but `/` (which is refused), the homes' folder among them, and `/Volumes` on macOS. A folder over the home opens other users' files that the user's account can read. | **Enforced** | — |
+| SBX-50 | A folder grant opens what it names, less the denied-always list and Kubetail's directories: the homes' folder, a folder above it but `/`, a folder inside another user's home, the home with `~/Documents`, `~/Desktop` and `~/Downloads`. Each opens its own subtree alone, within what the system lets the user read. | **By decision** | Under such a grant a command reads other users' world-readable files, and the denied-always list covers only the user's own home. On macOS a read of a documents folder can raise the privacy prompt for Kubetail. |
 
 ## Evidence
 
@@ -78,9 +79,9 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 ### SBX-3
 
 - **Where:** `sidecar/internal/run/sandbox`
-- **Records:** [Bash runs in a sandbox](../security/2026-09-28-bash-runs-in-a-sandbox.md), [the CA roots on openSUSE](../security/2026-12-04-the-ca-roots-on-opensuse.md)
+- **Records:** [Bash runs in a sandbox](../security/2026-09-28-bash-runs-in-a-sandbox.md), [the CA roots on openSUSE](../security/2026-12-04-the-ca-roots-on-opensuse.md), [a folder grant opens what it names](../security/2026-12-10-a-folder-grant-opens-what-it-names.md)
 - `TestLinuxListsReadTheSystemAndHideItsSecrets` — on Linux the system's folders hold `/etc` and openSUSE's CA store, and `/etc`'s secret files are denied always.
-- `TestSystemReadsTheBoundaries`, `TestAToolchainLinkToABroadFolderIsNotRead`, `TestAShellInABroadFolderReadsOnlyItself`, `TestTheShellsPrefixIsReadButNeverTheHome` — the boundaries are the lists.
+- `TestSystemReadsTheBoundaries`, `TestAToolchainLinkToABroadFolderIsNotRead`, `TestAShellInABroadFolderReadsOnlyItself`, `TestAShellReadsItsFolderAlone` — the boundaries are the lists.
 - `TestEtcSecretsStayHidden`, `TestANeverPathAboveTheHomeIsDropped`, `TestANestedHomeKeepsItsReads` — the boundaries are the lists.
 - `TestNeverNamesNoOtherHome` — the denied-always list names no other home and does not change as homes appear.
 - `TestWithNoGrantASiblingHomeIsUnreadable`, `TestASiblingsFileIsUnreadableThroughEitherSpellingOfUsers` — through the real sandbox, with no grant, a sibling's file is unreadable: one made after the sandbox started, one in a homes' folder that cannot be listed, and on macOS through `/Users` and `/System/Volumes/Data/Users`.
@@ -353,7 +354,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 
 - **Where:** `sidecar/internal/run/sandbox/lists_unix.go`, `sidecar/internal/services/settings/folders.go`, `src/components/settings/settings-dialog/sandbox-folders.tsx`
 - `TestTheReadGroupsAddUpToWhatEveryRunReads`, `TestSystemGroupsItsReads` — the groups are the policy's Read rules, by where each comes from, and a folder no run may read is in none, nor a System folder the machine lacks.
-- `TestAToolchainLinkToAClosedFolderIsNotRead`, `TestARemovedShellPrefixIsNotRead`, `TestAToolchainLinkToRootIsNotRead` — a Read on the very folder of a Deny is in no group, and one inside a closed folder is; nor is a shell folder that is gone, or a path the denied-always list holds.
+- `TestAToolchainLinkToAClosedFolderIsNotRead`, `TestARemovedShellFolderIsNotRead`, `TestSystemLeavesOutTheNeverPaths` — a Read on the very folder of a Deny is in no group, and one inside a closed folder is; nor is a shell folder that is gone, or a path the denied-always list holds.
 - `TestAStoredGrantOutlivesABoundariesTimeout`, `keeps the grants when the lists are unknown` — a mount stalled since launch leaves the stored grants drawn and removable.
 - `TestSettingsReadTheSandboxsGroups`, `TestSystemReadsAreReadAfresh`, `TestSandboxReadsStateWatchFollowsThePath` — Settings serves the groups the sandbox builds, read afresh as a run reads them, and a read past the bound fails.
 - `TestADrawnListPastTheBoundFails`, `TestAStuckReadOfTheBoundariesIsShared`, `TestTheGrantsNeverReadWhatEveryRunReads`, `keeps the grants while what every command reads is unknown` — a stalled mount fails only what draws from it, strands one read, and never hides the grants.
@@ -363,6 +364,16 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 ### SBX-49
 
 - **Where:** `sidecar/internal/services/settings/folders.go`, `src/components/settings/folder-grant-form.tsx`
-- **Records:** [path grants](../security/2026-10-04-path-grants.md)
+- **Records:** [path grants](../security/2026-10-04-path-grants.md), [a folder grant opens what it names](../security/2026-12-10-a-folder-grant-opens-what-it-names.md)
 - `TestWideIsTheHomeAndEachFolderOverIt`, `TestWideHoldsTheVolumesOnMacOS` — the wide folders are the home, each folder over it but `/`, and `/Volumes` on macOS.
 - `warns of a wide folder as it is typed` — the warning draws for each, and for a folder over the home names other users' files.
+
+### SBX-50
+
+- **Where:** `sidecar/internal/run/foldercheck/foldercheck.go`, `sidecar/internal/run/sandbox/lists_unix.go`, `sidecar/internal/run/sandbox/lists.go`
+- **Records:** [ADR: let a folder grant open what it names](../adr/2026-12-10-let-a-folder-grant-open-what-it-names.md), [a folder grant opens what it names](../security/2026-12-10-a-folder-grant-opens-what-it-names.md)
+- `TestTheHomesFolderCanBeGrantedReadOnly` — no rule refuses the homes' folder.
+- `TestAGrantInsideAnotherHomeOpensOnlyItsSubtree` — through the real sandbox a grant inside another home opens its subtree alone, and no link inside it leads out.
+- `TestAGrantOfTheHomesFolderKeepsTheUsersNeverPathsShut` — through the real sandbox a grant of the homes' folder keeps the user's denied-always paths shut.
+- `TestSystemClosesNoFolderOfTheHome` — no Files Deny of a run lies under the home, so `~/Documents`, `~/Desktop` and `~/Downloads` are granted whole.
+- `TestAGrantOfTheHomeReadsDocumentsButNotItsNeverPaths` — through the real sandbox a grant of the home reads `~/Documents`, `~/Desktop` and `~/Downloads`, and a denied-always path under it stays shut.

@@ -274,6 +274,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [SBX-33](sandbox-files.md#sbx-33), residual. Only the caller's wait is bounded: the filesystem call itself is not cancelled and holds its thread until the mount answers. Not bounded: the Linux probe's lookup of its bwrap and pasta candidates, the probes' scratch folder in `TMPDIR`, and a direct call to `System` or `Never`.
 - [SBX-45](sandbox-files.md#sbx-45), residual. `NoWrite` is curated, so a file a startup file sources from elsewhere, a repository's `.git/config` hook or its `.envrc` is open to a read-write grant.
 - [SBX-47](sandbox-files.md#sbx-47), residual. The kubectl discovery cache is shared, so one chat can plant a document a later chat's `kubectl` reads.
+- [SBX-50](sandbox-files.md#sbx-50), By decision. A folder grant opens what it names, less the denied-always list and Kubetail's directories: the homes' folder, a folder above it but `/`, a folder inside another user's home, the home with `~/Documents`, `~/Desktop` and `~/Downloads`. Each opens its own subtree alone, within what the system lets the user read. Residual: Under such a grant a command reads other users' world-readable files, and the denied-always list covers only the user's own home. On macOS a read of a documents folder can raise the privacy prompt for Kubetail.
 
 ## The sandbox: network and the run's door
 

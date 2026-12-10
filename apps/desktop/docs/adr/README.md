@@ -283,3 +283,4 @@ What differs here:
 | 2026-12-10 | [The macOS sidecar calls system APIs through cgo](2026-12-10-the-macos-sidecar-calls-system-apis-through-cgo.md) | sidecar | Accepted |
 | 2026-12-10 | [A macOS credential is bound to the signed sidecar](2026-12-10-a-macos-credential-is-bound-to-the-signed-sidecar.md) | sidecar | Accepted |
 | 2026-12-10 | [Start every process outside the sandbox through one function](2026-12-10-start-every-process-outside-the-sandbox-through-one-function.md) | sidecar | Accepted |
+| 2026-12-10 | [Let a folder grant open what it names](2026-12-10-let-a-folder-grant-open-what-it-names.md) | sidecar | Accepted |
