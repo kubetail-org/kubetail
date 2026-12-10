@@ -15,14 +15,19 @@
 package outside
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 )
 
 // outside-init as the first argument runs the forwarder, whose own arguments
-// come after it; anything else is the caller's.
+// come after it; anything else is the caller's. Serial: the forwarder sets
+// GOMAXPROCS, which the cleanup restores before any parallel test runs.
 func TestMainRunsTheForwarder(t *testing.T) {
+	procs := runtime.GOMAXPROCS(0)
+	t.Cleanup(func() { runtime.GOMAXPROCS(procs) })
+
 	code, ok := Main([]string{"kubetail-sidecar", initSubcommand})
 	assert.True(t, ok)
 	assert.Equal(t, initFailed, code)

@@ -34,8 +34,9 @@ goes through, to add the macOS disclaim.
 (`internal/run/outside`), and one inside it through `sandbox.Sandbox.Command`. Each caller keeps
 its own read, stop and timeout logic: they share the start, not the loop.
 
-On Unix, `Command` answers an `*outside.Cmd`, an `*exec.Cmd` that starts a forwarder
-(`outside-init`, its command line from `forwarderArgs`), in a process group of its own, and two pipes of the command's own:
+On Unix, `Command` answers an `*outside.Cmd`, an `*exec.Cmd` that starts the sandbox's forwarder
+(`sandbox-init`, its command line from `sandbox.OutsideArgs`) with no policy, in a process group of
+its own, and two pipes of the command's own:
 
 - **The control pipe.** The sidecar holds its write end, and the forwarder reads it before
   anything that can stall. `Stop` writes a byte the forwarder turns into `SIGTERM` to the
