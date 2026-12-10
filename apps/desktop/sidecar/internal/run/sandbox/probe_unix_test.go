@@ -40,15 +40,15 @@ func TestTheProbeKeepsTheCredentialsHidden(t *testing.T) {
 	sharedLists.Toolchain = append(slices.Clone(sharedLists.Toolchain), Location{Name: "docker", Read: []string{"~/.docker/bin"}})
 	s := &Sandbox{self: "/usr/bin/true"}
 
-	p := s.probePolicy("/bin/sh", dir, home)
+	p := s.probePolicy(dir, home)
 
 	require.NoError(t, p.Check())
-	assert.Equal(t, s.System(home, "/bin/sh").Files.Read, p.Files.Read)
+	assert.Equal(t, s.System(home).Files.Read, p.Files.Read)
 	assert.Equal(t, []string{dir}, p.Files.Write)
 	assert.Equal(t, AlwaysPolicy{Deny: s.Never(home)}, p.Always)
 	assert.Empty(t, p.Network.Relays)
 
-	p = s.probePolicy("/bin/sh", dir, "")
+	p = s.probePolicy(dir, "")
 
 	require.NoError(t, p.Check())
 	assert.Equal(t, s.Never(""), p.Always.Deny)

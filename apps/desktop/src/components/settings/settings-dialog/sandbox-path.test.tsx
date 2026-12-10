@@ -37,6 +37,7 @@ function pathOf(over: Partial<SandboxPath> = {}): SandboxPath {
     refusal: null,
     folders: [],
     fault: null,
+    untrustedShell: null,
     saving: false,
     refreshing: false,
     saveError: null,
@@ -209,5 +210,14 @@ describe('SandboxPathSection', () => {
         "Kubetail could not read your shell's PATH: zsh exited 1. $PATH stands for the last one it read.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it('says when the login shell is not the one Kubetail runs, its name spelled', () => {
+    render(
+      <SandboxPathSection path={pathOf({ untrustedShell: '/srv/fish\u{200B}/bin/fish' })} onRefreshed={vi.fn()} />,
+    );
+    expect(screen.getByText(/^Kubetail does not run your login shell, /)).toHaveTextContent(
+      'Kubetail does not run your login shell, /srv/fish\\u{200B}/bin/fish: your account can change it, so a sandboxed command might. It reads your PATH from the system’s shell.',
+    );
   });
 });

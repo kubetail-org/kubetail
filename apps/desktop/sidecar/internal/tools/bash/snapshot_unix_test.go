@@ -34,6 +34,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/rundir"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellread"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 )
 
@@ -61,7 +62,7 @@ func profileTool(t *testing.T, kind, rc string) *Tool {
 	case "zsh":
 		require.NoError(t, os.WriteFile(filepath.Join(home, ".zshrc"), []byte(rc), 0o600))
 	}
-	tl, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{TmpDir: t.TempDir()}, 0, nil, nil, nil, nil, Cloud{})
+	tl, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{TmpDir: t.TempDir()}, 0, nil, nil, nil, nil, nil, Cloud{})
 	require.True(t, ok)
 	require.Equal(t, kind, tl.kind)
 	tl.home = t.TempDir()
@@ -115,6 +116,25 @@ func TestTheSnapshotIsTakenOutsideTheSandbox(t *testing.T) {
 	assert.Contains(t, snap, "/tmp/agent.sock")
 	assert.FileExists(t, filepath.Join(os.Getenv("HOME"), ".zcompdump"))
 	assert.Empty(t, sb.seen())
+}
+
+// What made the shell trusted can go while the tool lives, so each launch
+// outside the sandbox asks again, and a shell refused is not run.
+func TestTheSnapshotRunsNoShellThatLostItsTrust(t *testing.T) {
+	// profileTool sets the process's environment, so this test stays serial.
+	tl := profileTool(t, "bash", profile+"\ntouch \"$HOME/ran\"\n")
+	var asked []string
+	tl.trusted = func(shell string) bool {
+		asked = append(asked, shell)
+		return false
+	}
+
+	out, reason, _ := tl.launchDump(t.Context())
+
+	assert.Empty(t, out)
+	assert.Equal(t, shellread.ReasonNoShell, reason)
+	assert.Equal(t, []string{tl.shell}, asked)
+	assert.NoFileExists(t, filepath.Join(os.Getenv("HOME"), "ran"))
 }
 
 // The options that say how the snapshot's own shell was started are not
@@ -540,7 +560,7 @@ func TestTheSnapshotIsInItsShellDirectory(t *testing.T) {
 	// t.Setenv sets the process's environment, so this test stays serial.
 	t.Setenv("SHELL", "")
 	shell := filepath.Join(t.TempDir(), "shell")
-	tl, ok := New(Paths{ShellDir: shell}, rundir.Paths{}, 0, nil, nil, nil, nil, Cloud{})
+	tl, ok := New(Paths{ShellDir: shell}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
 	if !ok {
 		t.Skip("no bash found on this machine")
 	}

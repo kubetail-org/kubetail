@@ -44,7 +44,7 @@ func TestAccountShellAsksDscl(t *testing.T) {
 	shell := writeScript(t, "fish", "#!/bin/sh\nexit 0\n")
 	useAccountShell(t, shell)
 
-	got, f := AccountShell(t.Context())
+	got, f := anyAccountShell(t.Context())
 	require.Nil(t, f)
 	require.Equal(t, shell, got)
 }

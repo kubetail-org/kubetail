@@ -138,7 +138,7 @@ type Sandbox struct {
 	check            func(Run) ([]rule, error)
 	stat             func(string) (os.FileInfo, error)
 	buildProfile     func(Run, []rule) (text string, params []string)
-	buildProbePolicy func(shell, dir, home string) Policy
+	buildProbePolicy func(dir, home string) Policy
 	// testCPUGrace is a test's stand-in for cpuGrace; 0 runs under cpuGrace.
 	testCPUGrace int
 	// lifeline is the read end of a pipe every run inherits, and held its

@@ -41,6 +41,7 @@ const SandboxPathGetDocument = graphql(`
       }
     }
     sandboxPathFaultGet
+    sandboxUntrustedShellGet
   }
 `);
 
@@ -71,6 +72,8 @@ export type SandboxPath = {
   folders: SandboxPathFolder[] | undefined;
   /** Why the last read of the login shell failed, null once one answers. */
   fault: string | null | undefined;
+  /** The account's login shell when Kubetail runs the system's in its place, else null. */
+  untrustedShell: string | null | undefined;
   saving: boolean;
   refreshing: boolean;
   /** The last save's message: its refusal, or that it was taken but not read back. */
@@ -125,6 +128,7 @@ export function useSandboxPath(): SandboxPath {
     refusal: data?.sandboxPathGet.refusal,
     folders: data?.sandboxPathGet.folders,
     fault: data?.sandboxPathFaultGet,
+    untrustedShell: data?.sandboxUntrustedShellGet,
     saving,
     refreshing,
     saveError,

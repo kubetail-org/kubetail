@@ -791,7 +791,7 @@ func (r *Resolver) folderBoundaries(ctx context.Context) *model.FolderBoundaries
 // sandboxReads is what every run reads, as Settings draws it, read from the
 // disk afresh; empty lists on a machine with no sandbox.
 func (r *Resolver) sandboxReads(ctx context.Context) (*model.SandboxReads, error) {
-	out := &model.SandboxReads{System: []string{}, Toolchains: []*model.SandboxToolchain{}, Shell: []string{}}
+	out := &model.SandboxReads{System: []string{}, Toolchains: []*model.SandboxToolchain{}}
 	if !r.SandboxState.Available {
 		return out, nil
 	}
@@ -803,7 +803,6 @@ func (r *Resolver) sandboxReads(ctx context.Context) (*model.SandboxReads, error
 	for _, t := range reads.Toolchains {
 		out.Toolchains = append(out.Toolchains, &model.SandboxToolchain{Name: t.Name, Folders: t.Folders, Read: append([]string{}, t.Read...)})
 	}
-	out.Shell = append(out.Shell, reads.Shell...)
 	return out, nil
 }
 

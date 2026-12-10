@@ -58,7 +58,7 @@ func TestAHomeInAnotherCaseIsTheUsersOwn(t *testing.T) {
 	skipIfCaseSensitive(t, home)
 	s := &Sandbox{self: "/usr/bin/true"}
 
-	require.NoError(t, s.probePolicy("/bin/sh", canonicalOf(t, t.TempDir())[0], home).Check())
+	require.NoError(t, s.probePolicy(canonicalOf(t, t.TempDir())[0], home).Check())
 }
 
 // With no grant a run reads no file of another account's folder under
@@ -83,7 +83,7 @@ func TestASiblingsFileIsUnreadableThroughEitherSpellingOfUsers(t *testing.T) {
 	r := Run{
 		Shell: "/bin/sh", Args: []string{"-c", "cat '" + f.Name() + "' '" + onData + "' 2>/dev/null; echo started"},
 		Dir: "/", Env: []string{"PATH=/usr/bin:/bin"},
-		Policy: Policy{Files: s.System(home, "/bin/sh").Files, Always: AlwaysPolicy{Deny: s.Never(home)}},
+		Policy: Policy{Files: s.System(home).Files, Always: AlwaysPolicy{Deny: s.Never(home)}},
 	}
 
 	out, err := command(t, s, t.Context(), r).Output()

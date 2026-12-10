@@ -35,6 +35,8 @@ type builder struct {
 	sandboxer sandboxer
 	probed    sandbox.State
 
+	// trusted is which shells may run outside the sandbox.
+	trusted func(shell string) bool
 	userEnv userEnvSource
 	startup startupValues
 

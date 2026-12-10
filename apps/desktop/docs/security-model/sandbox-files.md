@@ -10,11 +10,11 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 | --- | --- | --- | --- |
 | SBX-1 | A command the sandbox confines runs without asking, in the foreground or the background, on macOS and Linux. | **By decision** | — |
 | SBX-2 | A sandboxed command reads no file of the user's but the system's and the toolchain folders Kubetail lists, less the denied-always list and Kubetail's directories. | **Enforced** | — |
-| SBX-3 | The boundaries are the lists. The system's folders include, on Linux, `/etc` whole and openSUSE's CA store, `/var/lib/ca-certificates`, which `/etc/ssl` links into. The denied-always list holds the credentials, histories, container sockets, browser profiles and `/etc`'s secret files. It names no other user's home and lists no folder: with no grant, no run reads another home, one made after launch and one in a homes' folder the user cannot list included. The account's shell reads the folder it is in alone. | **Enforced** | — |
+| SBX-3 | The boundaries are the lists. The system's folders include, on Linux, `/etc` whole and openSUSE's CA store, `/var/lib/ca-certificates`, which `/etc/ssl` links into. The denied-always list holds the credentials, histories, container sockets, browser profiles and `/etc`'s secret files. It names no other user's home and lists no folder. With no grant, another home or a documents folder is read only where a system or toolchain read leads there (SBX-7), whether made after launch or in a homes' folder the user cannot list. No folder is read for holding a shell. | **Enforced** | — |
 | SBX-4 | A sandboxed command writes only its workspace, its tool home, its kubectl cache and its `TMPDIR`. | **Enforced** | — |
 | SBX-5 | A run whose own path is a link is refused. | **Enforced** | — |
 | SBX-6 | Of the user's `PATH`, only a folder every run reads already or one the user typed is readable. The boundaries open no `PATH` entry. | **Enforced** | — |
-| SBX-7 | A toolchain folder is readable whole but for the denied-always list and Kubetail's directories. A toolchain folder on a credential path is left out, `~/.docker/bin` among them. | **Enforced** | — |
+| SBX-7 | A toolchain folder is readable whole but for the denied-always list and Kubetail's directories. A toolchain folder on a credential path is left out, `~/.docker/bin` among them. | **Enforced** | A toolchain folder is read where it resolves: one the user links into another folder, `~/Documents` or another user's home, reads that folder with no grant. |
 | SBX-9 | Every rule of a run's policy answers alike on both platforms. | **Enforced** | — |
 | SBX-10 | A policy its `Check` refuses, or one Linux cannot enforce over its fixed mounts, starts nothing. | **Enforced** | — |
 | SBX-11 | A missing Read or Write path opens nothing. | **Enforced** | — |
@@ -50,12 +50,12 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 | SBX-42 | A grant is a `folder_grants` row, no rule, checked when it is written and whenever it is read, and revoked only in its own place: a chat, one cluster's chats, or every cluster's. A chat's grant is written and revoked only by a mutation that names its chat, and never widens to every chat; a cluster's never widens to every cluster, and reaches no other cluster's chats. A grant for a chat that is gone, or a cluster that is gone or marked for deletion, is refused, and a cluster's grants go with its record. A read of the grants that fails fails what needed them. | **Enforced** | — |
 | SBX-43 | A grant is the user's typing, in Settings' *Folders* or under a sandboxed command that failed, both one `FolderGrantForm`. The path is sent as typed and the field starts empty, so nothing a command prints fills it. | **Enforced** | — |
 | SBX-44 | No grant reaches a mount every run has its own of. | **Enforced** | — |
-| SBX-45 | No read-write grant reaches what Kubetail knows runs outside the sandbox, nor the home. That is a folder of the `PATH` setting, typed or from the login shell, whatever the setting says of the shell's, a system or toolchain Read path, and the shells' startup files and folders, launchd's and systemd's. | **Enforced** | `NoWrite` is curated, so a file a startup file sources from elsewhere, a repository's `.git/config` hook or its `.envrc` is open to a read-write grant. |
+| SBX-45 | No read-write grant reaches what Kubetail knows runs outside the sandbox, nor the home: a folder of the `PATH` setting, typed or from the login shell, a system or toolchain Read path, and the shells' startup files and folders, launchd's and systemd's. A shell runs outside the sandbox only if the user can write neither its program, a native binary in a system folder, nor any folder on the way to it; each launch asks again. Any other gives way to the system's own, and Settings names a login shell passed over. AWS's `credential_process` runs under `/bin/sh`, judged the same. | **Enforced** | `NoWrite` is curated, so a file a startup file sources from elsewhere, a repository's `.git/config` hook or its `.envrc` is open to a read-write grant. What an administrator installed is trusted to load nothing the user writes: its loader, libraries and a registered binary format's interpreter are not judged. With no sandbox the bash tool's shell is not judged; the login shell always is. |
 | SBX-46 | A folder check whose read of the `PATH` fails is an error, never a refusal on the grant. | **Enforced** | — |
 | SBX-47 | A sandboxed command's tools write under its chat's tool home, never another chat's. Only the kubectl cache is shared by a cluster's chats. | **Enforced** | The kubectl discovery cache is shared, so one chat can plant a document a later chat's `kubectl` reads. |
-| SBX-48 | Settings' *Folders* draws what every sandboxed run reads, in its *System*, *Tools* and *Shell* groups: the run's Read rules less what its policy drops (Kubetail's directories, the denied-always list, a missing folder, a Read a same-folder Deny shuts). They are a watch of their own, which a read past the disk bound fails, never drawing none. A stalled mount never hides or blocks removing a grant. Each path and location name is drawn through `VisibleText`. | **Enforced** | — |
-| SBX-49 | A read grant of a wide folder draws a warning as it is typed, saying what it opens: the home, each folder over it but `/` (which is refused), the homes' folder among them, and `/Volumes` on macOS. A folder over the home opens other users' files that the user's account can read. | **Enforced** | — |
-| SBX-50 | A folder grant opens what it names, less the denied-always list and Kubetail's directories: the homes' folder, a folder above it but `/`, a folder inside another user's home, the home with `~/Documents`, `~/Desktop` and `~/Downloads`. Each opens its own subtree alone, within what the system lets the user read. | **By decision** | Under such a grant a command reads other users' world-readable files, and the denied-always list covers only the user's own home. On macOS a read of a documents folder can raise the privacy prompt for Kubetail. |
+| SBX-48 | Settings' *Folders* draws what every sandboxed run reads, in its *System* and *Tools* groups: the run's Read rules less what its policy drops (Kubetail's directories, the denied-always list, a missing folder, a Read a same-folder Deny shuts). They are a watch of their own, which a read past the disk bound fails, never drawing none. A stalled mount never hides or blocks removing a grant. Each path and location name is drawn through `VisibleText`. | **Enforced** | — |
+| SBX-49 | A read grant of a wide folder draws a warning as it is typed, saying what it opens: the home, each folder over it but `/` (which is refused), the homes' folder among them, and `/Volumes` on macOS. A folder over the home opens other users' files that the user's account can read. Until the form knows the wide folders it takes no grant. | **Enforced** | — |
+| SBX-50 | A folder grant opens what it names, less the denied-always list, Kubetail's directories and Homebrew's `var` (Linuxbrew's on Linux), a folder inside which can be granted: the homes' folder, a folder above it but `/`, a folder inside another user's home, the home with `~/Documents`, `~/Desktop` and `~/Downloads`. Each opens its own subtree alone, within what the system lets the user read. | **By decision** | Under such a grant a command reads other users' world-readable files, and the denied-always list covers only the user's own home. On macOS a read of a documents folder can raise the privacy prompt for Kubetail. |
 
 ## Evidence
 
@@ -81,7 +81,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 - **Where:** `sidecar/internal/run/sandbox`
 - **Records:** [Bash runs in a sandbox](../security/2026-09-28-bash-runs-in-a-sandbox.md), [the CA roots on openSUSE](../security/2026-12-04-the-ca-roots-on-opensuse.md), [a folder grant opens what it names](../security/2026-12-10-a-folder-grant-opens-what-it-names.md)
 - `TestLinuxListsReadTheSystemAndHideItsSecrets` — on Linux the system's folders hold `/etc` and openSUSE's CA store, and `/etc`'s secret files are denied always.
-- `TestSystemReadsTheBoundaries`, `TestAToolchainLinkToABroadFolderIsNotRead`, `TestAShellInABroadFolderReadsOnlyItself`, `TestAShellReadsItsFolderAlone` — the boundaries are the lists.
+- `TestSystemReadsTheBoundaries`, `TestAToolchainLinkToABroadFolderIsNotRead` — the boundaries are the lists.
 - `TestEtcSecretsStayHidden`, `TestANeverPathAboveTheHomeIsDropped`, `TestANestedHomeKeepsItsReads` — the boundaries are the lists.
 - `TestNeverNamesNoOtherHome` — the denied-always list names no other home and does not change as homes appear.
 - `TestWithNoGrantASiblingHomeIsUnreadable`, `TestASiblingsFileIsUnreadableThroughEitherSpellingOfUsers` — through the real sandbox, with no grant, a sibling's file is unreadable: one made after the sandbox started, one in a homes' folder that cannot be listed, and on macOS through `/Users` and `/System/Volumes/Data/Users`.
@@ -338,6 +338,11 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 - `TestAWriteGrantOnAShellFolderIsRefusedWithoutPath`, `TestAWriteGrantOnATypedPathFolderIsRefused` — a folder of the `PATH` setting, typed or from the login shell, whatever the setting says of the shell's.
 - `TestARunKeepsItsNoWriteAfterTheSettingChanges` — a run keeps its `NoWrite` after the setting changes.
 - `TestAFolderCheckReadsOneSnapshot` — a typed `PATH` folder expands over the home of the boundaries the check reads, also when a `SetShellPath` lands during the check.
+- `TestTrustedShellTrustsOnlyAShellTheUserCannotChange`, `TestTheUserCanWriteWhatTheyOwn`, `TestAFilesModeTellsWhoMayWriteIt`, `TestAFileWithAnACLCountsAsWritable`, `TestAFileWithAnAllowACLCountsAsWritable`, `TestALinksTargetClimbsOnlyFromItsOwnFolder` — a shell is trusted only as a native binary the user cannot write, in a system folder, reached through folders they cannot write; a program or a link in a folder of theirs, a `..` in the spelling or after a name in a target, a dangling link, a script and a denied folder are not.
+- `TestAccountShellPassesOverAnUntrustedShell`, `TestAccountShellFallsBackToTheSystemsShellOfTheSameName`, `TestFindShellPassesOverAnUntrustedShell` — the login shell and the bash tool's give way to the system's own when untrusted.
+- `TestTheSnapshotRunsNoShellThatLostItsTrust`, `TestACommandOutsideTheSandboxStartsNoUntrustedShell` — the bash tool asks again at each launch outside the sandbox.
+- `TestACredentialProcessRunsTheSystemsShNotOneOnPath`, `TestACredentialProcessRunsOnlyUnderATrustedSh` — a `credential_process` runs under `/bin/sh`, and only while it is trusted.
+- `TestSandboxUntrustedShellGetAnswersTheShellPassedOver`, `says when the login shell is not the one Kubetail runs, its name spelled` — Settings names the login shell passed over.
 
 ### SBX-46
 
@@ -354,12 +359,12 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 
 - **Where:** `sidecar/internal/run/sandbox/lists_unix.go`, `sidecar/internal/services/settings/folders.go`, `src/components/settings/settings-dialog/sandbox-folders.tsx`
 - `TestTheReadGroupsAddUpToWhatEveryRunReads`, `TestSystemGroupsItsReads` — the groups are the policy's Read rules, by where each comes from, and a folder no run may read is in none, nor a System folder the machine lacks.
-- `TestAToolchainLinkToAClosedFolderIsNotRead`, `TestARemovedShellFolderIsNotRead`, `TestSystemLeavesOutTheNeverPaths` — a Read on the very folder of a Deny is in no group, and one inside a closed folder is; nor is a shell folder that is gone, or a path the denied-always list holds.
+- `TestAToolchainLinkToAClosedFolderIsNotRead`, `TestSystemLeavesOutTheNeverPaths` — a Read on the very folder of a Deny is in no group, and one inside a closed folder is; nor is a path the denied-always list holds.
 - `TestAStoredGrantOutlivesABoundariesTimeout`, `keeps the grants when the lists are unknown` — a mount stalled since launch leaves the stored grants drawn and removable.
 - `TestSettingsReadTheSandboxsGroups`, `TestSystemReadsAreReadAfresh`, `TestSandboxReadsStateWatchFollowsThePath` — Settings serves the groups the sandbox builds, read afresh as a run reads them, and a read past the bound fails.
 - `TestADrawnListPastTheBoundFails`, `TestAStuckReadOfTheBoundariesIsShared`, `TestTheGrantsNeverReadWhatEveryRunReads`, `keeps the grants while what every command reads is unknown` — a stalled mount fails only what draws from it, strands one read, and never hides the grants.
 - `TestReadsOutsideDropsTheFoldersInsideKubetailsDirectories`, `TestSettingsReadTheSandboxsGroups` — a folder inside Kubetail's directories is in no group.
-- `lists each toolchain location's folders, saying which every command reads`, `lists the shell and system folders every command reads, System collapsed` — each path and location name is drawn through `VisibleText`.
+- `lists each toolchain location's folders, saying which every command reads`, `lists the system folders every command reads, collapsed` — each path and location name is drawn through `VisibleText`.
 
 ### SBX-49
 
@@ -367,6 +372,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 - **Records:** [path grants](../security/2026-10-04-path-grants.md), [a folder grant opens what it names](../security/2026-12-10-a-folder-grant-opens-what-it-names.md)
 - `TestWideIsTheHomeAndEachFolderOverIt`, `TestWideHoldsTheVolumesOnMacOS` — the wide folders are the home, each folder over it but `/`, and `/Volumes` on macOS.
 - `warns of a wide folder as it is typed` — the warning draws for each, and for a folder over the home names other users' files.
+- `holds the submit while the wide folders are unknown, and says why` — no grant until the form knows the wide folders.
 
 ### SBX-50
 

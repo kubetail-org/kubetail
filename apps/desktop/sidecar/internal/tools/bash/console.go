@@ -305,7 +305,7 @@ func (t *Tool) consoleResult(ctx context.Context, req ConsoleRequest, network se
 	}
 	defer end()
 	return run(ctx, spec{
-		sandboxedRun: sandboxed, shell: t.shell, dir: workspace,
+		sandboxedRun: sandboxed, shell: t.shell, trusted: t.trusted, dir: workspace,
 		command: wrapper(t.kind, "", req.Command),
 		capture: consoleCapture, timeout: consoleTimeout, killGrace: killGrace, pipeGrace: pipeGrace,
 		hooks:    hooks{after: t.after},

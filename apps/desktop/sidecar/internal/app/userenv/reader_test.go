@@ -25,7 +25,7 @@ import (
 
 // testReader is New over AccountShell with testDeadline for its timeout.
 func testReader() *Reader {
-	r := New(AccountShell)
+	r := New(anyAccountShell)
 	r.timeout = testDeadline
 	return r
 }

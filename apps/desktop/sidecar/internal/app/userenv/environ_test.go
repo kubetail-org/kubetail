@@ -32,7 +32,7 @@ func environ(t *testing.T) (map[string]string, *Fault) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
-	return environThrough(ctx, AccountShell)
+	return environThrough(ctx, anyAccountShell)
 }
 
 func TestEnvironReadsWhatTheStartupFilesExport(t *testing.T) {
@@ -69,7 +69,7 @@ func TestEnvironRefusesNushell(t *testing.T) {
 	require.NoError(t, os.WriteFile(shell, []byte("#!/bin/sh\nexit 0\n"), 0o700))
 	useAccountShell(t, shell)
 
-	_, f := environThrough(t.Context(), AccountShell)
+	_, f := environThrough(t.Context(), anyAccountShell)
 	require.NotNil(t, f)
 	require.Equal(t, ReasonUnsupportedShell, f.Reason)
 }

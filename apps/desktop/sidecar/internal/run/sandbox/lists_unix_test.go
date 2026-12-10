@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -109,7 +110,7 @@ func TestNeverNamesNoOtherHome(t *testing.T) {
 	for _, p := range before {
 		assert.False(t, realpath.Under(p, parent) && !realpath.Under(p, d[0]), p)
 	}
-	for _, p := range s.System(d[0], "/bin/sh").Files.Read {
+	for _, p := range s.System(d[0]).Files.Read {
 		assert.False(t, realpath.Under(p, d[1]) || realpath.Under(p, filepath.Join(parent, "cy")), p)
 	}
 }
@@ -123,10 +124,7 @@ func TestANestedHomeKeepsItsReads(t *testing.T) {
 	withLists(t, Lists{Toolchain: []Location{{Name: "nvm", Read: []string{"~/.nvm"}}}})
 	s := &Sandbox{self: "/usr/bin/true"}
 
-	read := s.System(home, filepath.Join(home, "bin", "bash")).Files.Read
-
-	assert.Contains(t, read, d[0])
-	assert.Contains(t, read, filepath.Join(home, "bin"))
+	assert.Contains(t, s.System(home).Files.Read, d[0])
 }
 
 // A Never path on or above the home is dropped, so a home inside a denied
@@ -166,8 +164,8 @@ func withLists(t *testing.T, l Lists) {
 	sharedLists, platformLists, brewVar = l, Lists{}, nil
 }
 
-// System reads the System folders, each Toolchain folder that exists, the
-// shell's folder and this executable at its resolved path, and denies
+// System reads the System folders, each Toolchain folder that exists and this
+// executable at its resolved path, and denies
 // Homebrew's var and the Closed folders. Its Env is each found location's,
 // and Asdf says whether asdf's was found. A missing location adds nothing.
 func TestSystemReadsTheBoundaries(t *testing.T) {
@@ -175,7 +173,7 @@ func TestSystemReadsTheBoundaries(t *testing.T) {
 	base := realpath.Resolved(t.TempDir())
 	home := filepath.Join(base, "home")
 	mkdirs(t, base, "usr")
-	d := mkdirs(t, home, "bins", ".asdf", "shells", "late")
+	d := mkdirs(t, home, "bins", ".asdf", "late")
 	self := filepath.Join(mkdirs(t, base, "app")[0], "kubetail-sidecar")
 	require.NoError(t, os.WriteFile(self, nil, 0o700))
 	require.NoError(t, os.Symlink(self, filepath.Join(base, "self-link")))
@@ -190,24 +188,24 @@ func TestSystemReadsTheBoundaries(t *testing.T) {
 	brewVar = []string{filepath.Join(base, "usr", "var")}
 	s := &Sandbox{self: filepath.Join(base, "self-link")}
 
-	got := s.System(home, filepath.Join(d[2], "zsh"))
+	got := s.System(home)
 
 	assert.Equal(t, FilePolicy{
-		Read: []string{filepath.Join(base, "usr"), self, d[0], d[1], d[3], d[2]},
+		Read: []string{filepath.Join(base, "usr"), self, d[0], d[1], d[2]},
 		Deny: []string{filepath.Join(base, "usr", "var")},
 	}, got.Files)
 	assert.Equal(t, []string{"ASDF_DATA_DIR=" + d[1], "ASDF_HOME_TEST=" + d[1]}, got.Env)
 	assert.True(t, got.Asdf)
 
 	withLists(t, Lists{Toolchain: []Location{{Name: "asdf", Read: []string{"~/none"}, Env: map[string]string{"ASDF_DIR": "~/none"}}}})
-	got = s.System(home, "/bin/sh")
+	got = s.System(home)
 	assert.Empty(t, got.Env)
 	assert.False(t, got.Asdf)
 }
 
 // System's Reads are its Read rules by where each comes from: the System
 // folders and this executable, each Toolchain location with every folder it
-// looks in and those it reads, and the shell's folders not read already. A
+// looks in and those it reads. A
 // folder no run may read is in no group, nor a System folder this machine
 // does not have.
 func TestSystemGroupsItsReads(t *testing.T) {
@@ -215,7 +213,7 @@ func TestSystemGroupsItsReads(t *testing.T) {
 	base := realpath.Resolved(t.TempDir())
 	home := filepath.Join(base, "home")
 	mkdirs(t, base, "usr")
-	d := mkdirs(t, home, "bins", ".docker/bin", "shells")
+	d := mkdirs(t, home, "bins", ".docker/bin")
 	withLists(t, Lists{
 		System: []string{filepath.Join(base, "usr"), filepath.Join(base, "nix", "store")},
 		Toolchain: []Location{
@@ -227,7 +225,7 @@ func TestSystemGroupsItsReads(t *testing.T) {
 	})
 	s := &Sandbox{self: "/usr/bin/true"}
 
-	got := s.System(home, filepath.Join(d[2], "zsh")).Reads
+	got := s.System(home).Reads
 
 	assert.Equal(t, Reads{
 		System: []string{filepath.Join(base, "usr"), realpath.Resolved(s.self)},
@@ -236,7 +234,6 @@ func TestSystemGroupsItsReads(t *testing.T) {
 			{Name: "docker", Folders: []string{d[1]}, Read: []string{}},
 			{Name: "gone", Folders: []string{filepath.Join(home, "gone")}, Read: []string{}},
 		},
-		Shell: []string{d[2]},
 	}, got)
 }
 
@@ -250,8 +247,8 @@ func TestTheReadGroupsAddUpToWhatEveryRunReads(t *testing.T) {
 	require.NoError(t, err)
 	s := &Sandbox{self: "/usr/bin/true"}
 	for _, h := range []string{home, ""} {
-		sys := s.System(h, "/bin/sh")
-		union := slices.Concat(sys.Reads.System, sys.Reads.Shell)
+		sys := s.System(h)
+		union := slices.Clone(sys.Reads.System)
 		for _, tool := range sys.Reads.Toolchains {
 			union = append(union, tool.Read...)
 		}
@@ -274,7 +271,7 @@ func TestAToolchainLinkToAClosedFolderIsNotRead(t *testing.T) {
 	brewVar = []string{filepath.Join(home, "var")}
 	s := &Sandbox{self: "/usr/bin/true"}
 
-	got := s.System(home, "/bin/sh")
+	got := s.System(home)
 
 	assert.Equal(t, []ToolchainReads{
 		{Name: "nvm", Folders: []string{filepath.Join(home, ".nvm")}, Read: []string{}},
@@ -306,7 +303,7 @@ func TestAToolchainLinkToABroadFolderIsNotRead(t *testing.T) {
 	withLists(t, Lists{Toolchain: []Location{{Name: "links", Read: read, Env: map[string]string{"X": "~/bin"}}}})
 	s := &Sandbox{self: "/usr/bin/true"}
 
-	got := s.System(home, "/bin/sh")
+	got := s.System(home)
 
 	for name, target := range links {
 		if target == d[3] {
@@ -325,86 +322,152 @@ func TestWithNoHomeSystemHoldsNoHomeRule(t *testing.T) {
 
 	s := &Sandbox{self: "/usr/bin/true"}
 
-	got := s.System("", "/bin/sh")
+	got := s.System("")
 
 	assert.Equal(t, append(systemFolders(), realpath.Resolved("/usr/bin/true")), got.Files.Read)
 	assert.Equal(t, brewVar, got.Files.Deny)
 	assert.Empty(t, got.Env)
 	assert.False(t, got.Asdf)
-	assert.NoError(t, s.probePolicy("/bin/sh", realpath.Resolved(t.TempDir()), "").Check())
+	assert.NoError(t, s.probePolicy(realpath.Resolved(t.TempDir()), "").Check())
 }
 
-// A shell reads the folder it is in and nothing above it, wherever it is
-// installed: a shell that needs more of its prefix needs a grant.
-func TestAShellReadsItsFolderAlone(t *testing.T) {
+// A shell runs outside the sandbox only where the user, and so a sandboxed
+// run, can change nothing of it: a native binary in a System folder, with the
+// program and every folder on the way to it out of the user's reach.
+func TestTrustedShellTrustsOnlyAShellTheUserCannotChange(t *testing.T) {
 	// withLists changes the package's lists, so this test stays serial.
 	base := realpath.Resolved(t.TempDir())
-	home := mkdirs(t, base, "users/ana")[0]
-	withLists(t, Lists{})
-	s := &Sandbox{self: "/usr/bin/true"}
+	mkdirs(t, base, "usr/bin", "usr/cellar", "usr/front", "usr/var", "usr/chain", "usr/secret", "usr/mine/deep", "srv/hop", "home/.local/bin", "site")
+	at := func(names ...string) string { return filepath.Join(append([]string{base}, names...)...) }
+	withLists(t, Lists{
+		System:    []string{at("usr"), at("bin")},
+		Toolchain: []Location{{Name: "user binaries", Read: []string{"~/.local/bin"}}},
+		Never:     []string{at("usr", "secret")},
+	})
+	brewVar = []string{at("usr", "var")}
+	// The test's folders are all the user's, so which they can write is told.
+	theirs := []string{at("srv"), at("home"), at("usr", "mine"), at("usr", "bin", "owned")}
+	writable := func(path string) bool { return realpath.WithinAny(path, theirs) }
+	program := func(path string) {
+		require.NoError(t, os.WriteFile(path, []byte(nativeMagics[0]), 0o700))
+	}
+	link := func(target, path string) {
+		require.NoError(t, os.Symlink(target, path))
+	}
+	program(at("usr", "bin", "zsh"))
+	program(at("usr", "bin", "owned"))
+	program(at("usr", "cellar", "fish"))
+	program(at("usr", "var", "zsh"))
+	program(at("usr", "secret", "zsh"))
+	program(at("usr", "mine", "zsh"))
+	program(at("usr", "mine", "deep", "zsh"))
+	program(at("srv", "zsh"))
+	program(at("home", ".local", "bin", "nu"))
+	link("../cellar/fish", at("usr", "bin", "fish"))
+	// A system folder that is a link, as /bin is.
+	link("usr/bin", at("bin"))
+	// Links in a folder the user writes, to a program they cannot.
+	link(at("usr", "bin", "zsh"), at("usr", "mine", "alias"))
+	link(at("usr", "bin", "zsh"), at("srv", "hop", "zsh"))
+	link(at("srv", "hop", "zsh"), at("usr", "bin", "hopped"))
+	// A spelling outside the System folders, which no sandbox draws, and a
+	// link there or in a folder no run reads, on the way from inside them.
+	link(at("usr", "bin", "zsh"), at("site", "zsh"))
+	link(at("site", "zsh"), at("usr", "bin", "sited"))
+	link(at("usr", "bin", "zsh"), at("usr", "secret", "alias"))
+	link(at("usr", "secret", "alias"), at("usr", "bin", "secreted"))
+	// A .. after a name climbs from a folder the walk does not check.
+	link("../bin/../bin/zsh", at("usr", "front", "zsh"))
+	link(at("usr", "bin", "gone"), at("usr", "bin", "dangling"))
+	// A script runs its interpreter, wherever that is.
+	require.NoError(t, os.WriteFile(at("usr", "bin", "wrapper"), []byte("#!"+at("srv", "zsh")+"\n"), 0o700))
+	require.NoError(t, os.WriteFile(at("usr", "bin", "empty"), nil, 0o700))
+	require.NoError(t, os.WriteFile(at("usr", "bin", "unread"), []byte(nativeMagics[0]), 0o100))
+	// More links than one lookup of some kernels follows.
+	program(at("usr", "chain", "0"))
+	for i := 1; i <= 41; i++ {
+		link(strconv.Itoa(i-1), at("usr", "chain", strconv.Itoa(i)))
+	}
 
-	for _, bin := range []string{
-		filepath.Join(base, "opt", "zsh", "bin"), filepath.Join(base, "users", "bo", "bin"), filepath.Join(base, "users", "bin"),
-		filepath.Join(home, ".local", "bin"), filepath.Join(home, "bin"), "/bin",
+	for shell, want := range map[string]bool{
+		at("usr", "bin", "zsh"):           true,
+		at("usr", "bin", "fish"):          true,
+		at("bin", "zsh"):                  true,
+		at("usr", "chain", "41"):          true,
+		at("usr", "bin", "owned"):         false,
+		at("usr", "mine", "zsh"):          false,
+		at("usr", "mine", "deep", "zsh"):  false,
+		at("usr", "mine", "alias"):        false,
+		at("usr", "bin", "hopped"):        false,
+		at("srv", "zsh"):                  false,
+		at("site", "zsh"):                 false,
+		at("usr", "bin", "sited"):         false,
+		at("usr", "bin", "secreted"):      false,
+		at("home", ".local", "bin", "nu"): false,
+		at("usr", "front", "zsh"):         false,
+		at("usr", "bin", "dangling"):      false,
+		at("usr", "var", "zsh"):           false,
+		at("usr", "secret", "zsh"):        false,
+		at("usr", "bin", "wrapper"):       false,
+		at("usr", "bin", "empty"):         false,
+		at("usr", "bin", "unread"):        false,
+		at("usr", "bin"):                  false,
+		at("usr", "bin") + "/../bin/zsh":  false,
+		at("usr", "bin") + "//zsh":        false,
+		"zsh":                             false,
 	} {
-		read := slices.DeleteFunc(s.System(home, filepath.Join(bin, "zsh")).Files.Read, func(p string) bool { return p == realpath.Resolved(s.self) })
-		assert.Equal(t, []string{bin}, read)
+		assert.Equal(t, want, trustedShell(shell, writable), shell)
 	}
 }
 
-// A shell whose folder is broad — the home, a folder of every app's data
-// under it, or / — reads the program alone, never the folder.
-func TestAShellInABroadFolderReadsOnlyItself(t *testing.T) {
-	// withLists changes the package's lists, so this test stays serial.
-	base := realpath.Resolved(t.TempDir())
-	home := mkdirs(t, base, "home/.config")[0]
-	home = filepath.Dir(home)
-	withLists(t, Lists{})
-	s := &Sandbox{self: "/usr/bin/true"}
-
-	for _, shell := range []string{filepath.Join(home, "bash"), filepath.Join(home, ".config", "bash"), "/sh"} {
-		read := s.System(home, shell).Files.Read
-		assert.Contains(t, read, shell)
-		assert.NotContains(t, read, filepath.Dir(shell))
+// A file's mode tells who may write it, whatever a read-only mount answers:
+// its owner always, its group's members when it says so, and anyone when it
+// says that.
+func TestAFilesModeTellsWhoMayWriteIt(t *testing.T) {
+	t.Parallel()
+	const user, staff, wheel = 501, 20, 0
+	for _, c := range []struct {
+		name     string
+		mode     os.FileMode
+		uid, gid uint32
+		want     bool
+	}{
+		{"root's, closed", 0o755, 0, wheel, false},
+		{"the user's, read-only", 0o555, user, wheel, true},
+		{"writable by a group of the user's", 0o775, 0, staff, true},
+		{"writable by another group", 0o775, 0, wheel, false},
+		{"writable by anyone but the user's group", 0o757, 0, staff, false},
+		{"writable by anyone", 0o1777, 0, wheel, true},
+	} {
+		assert.Equal(t, c.want, modeWritable(c.mode, c.uid, c.gid, user, []int{staff}), c.name)
 	}
 }
 
-// A shell's folders that are not there are no group's, as a run's policy
-// drops them, though a run is still told them: a versioned shell removed
-// while the sidecar runs leaves its folder listed.
-func TestARemovedShellFolderIsNotRead(t *testing.T) {
-	// withLists changes the package's lists, so this test stays serial.
-	base := realpath.Resolved(t.TempDir())
-	home := mkdirs(t, base, "home")[0]
-	withLists(t, Lists{})
-	s := &Sandbox{self: "/usr/bin/true"}
-	bin := filepath.Join(base, "opt", "zsh-5.9", "bin")
-	shell := filepath.Join(bin, "zsh")
+// The user can change what they own, whatever its mode, and what the kernel
+// lets them write; what cannot be read counts as theirs. So the system's own
+// shell is trusted and one in a folder of theirs is not, unless they are root.
+func TestTheUserCanWriteWhatTheyOwn(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	own := filepath.Join(dir, "fish")
+	require.NoError(t, os.WriteFile(own, []byte(nativeMagics[0]), 0o500))
+	root := os.Geteuid() == 0
 
-	got := s.System(home, shell)
-	assert.Contains(t, got.Files.Read, bin)
-	assert.Empty(t, got.Reads.Shell)
-
-	mkdirs(t, base, "opt/zsh-5.9/bin")
-	assert.Equal(t, []string{bin}, s.System(home, shell).Reads.Shell)
+	assert.True(t, userWritable(own))
+	assert.True(t, userWritable(filepath.Join(dir, "missing")))
+	assert.Equal(t, root, userWritable("/"))
+	assert.Equal(t, !root, TrustedShell("/bin/sh"))
+	assert.False(t, TrustedShell(own))
 }
 
-// A shell that is a link reads where each link on its way leads, so the
-// program it names runs, and nothing wider than each one's folder.
-func TestAShellLinkReadsWhereItLeads(t *testing.T) {
-	// withLists changes the package's lists, so this test stays serial.
-	base := realpath.Resolved(t.TempDir())
-	home := filepath.Join(base, "home")
-	d := mkdirs(t, home, ".local/bin", "links", "shell-install/bin")
-	require.NoError(t, os.WriteFile(filepath.Join(d[2], "bash"), nil, 0o700))
-	require.NoError(t, os.Symlink("../shell-install/bin/bash", filepath.Join(d[1], "bash")))
-	require.NoError(t, os.Symlink(filepath.Join(d[1], "bash"), filepath.Join(d[0], "bash")))
-	withLists(t, Lists{})
-	s := &Sandbox{self: "/usr/bin/true"}
-
-	read := s.System(home, filepath.Join(d[0], "bash")).Files.Read
-
-	assert.Equal(t, []string{realpath.Resolved(s.self), d[0], d[1], d[2]}, read)
+// A link's target may climb from the link's own folder alone: a .. after a
+// name climbs from a folder that can become a link.
+func TestALinksTargetClimbsOnlyFromItsOwnFolder(t *testing.T) {
+	t.Parallel()
+	assert.True(t, climbsFirst("../../Cellar/fish/bin/fish"))
+	assert.True(t, climbsFirst("/usr/bin/zsh"))
+	assert.False(t, climbsFirst("/usr/../srv/zsh"))
+	assert.False(t, climbsFirst("bin/../zsh"))
 }
 
 // System closes no folder of the home, so ~/Documents, ~/Desktop and
@@ -416,7 +479,7 @@ func TestSystemClosesNoFolderOfTheHome(t *testing.T) {
 	mkdirs(t, home, "Documents", "Desktop", "Downloads")
 	s := &Sandbox{self: "/usr/bin/true"}
 
-	for _, p := range s.System(home, "/bin/sh").Files.Deny {
+	for _, p := range s.System(home).Files.Deny {
 		assert.False(t, realpath.Within(p, home), p)
 	}
 }
@@ -434,7 +497,7 @@ func TestSystemLeavesOutTheNeverPaths(t *testing.T) {
 	})
 	s := &Sandbox{self: "/usr/bin/true"}
 
-	got := s.System(home, "/bin/sh").Files
+	got := s.System(home).Files
 
 	assert.NotContains(t, got.Read, d[0])
 	assert.Contains(t, got.Read, d[1])

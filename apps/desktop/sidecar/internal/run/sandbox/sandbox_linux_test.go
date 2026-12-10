@@ -314,7 +314,7 @@ type testRun struct {
 // what lies in r's Kubetail paths, then r's own Files rules, and the Never paths
 // denied beside r's Always part.
 func (r testRun) on(s *Sandbox) Run {
-	files := s.System(r.home, r.Shell).Files.Outside(r.always.Kubetail...)
+	files := s.System(r.home).Files.Outside(r.always.Kubetail...)
 	files.Read = append(files.Read, r.files.Read...)
 	files.Write = append(files.Write, r.files.Write...)
 	files.Deny = append(files.Deny, r.files.Deny...)
@@ -1043,23 +1043,6 @@ func TestTheResolverBindsWhereTheHostsLinkLeads(t *testing.T) {
 	}
 }
 
-// A shell on /tmp or /dev, or on or under /proc, makes no rule, since a rule
-// there would replace a fixed mount; one under /tmp does.
-func TestSystemLeavesOutTheFixedMounts(t *testing.T) {
-	t.Parallel()
-
-	under := mkdirs(t, realpath.Resolved(t.TempDir()), "x")[0]
-	s := &Sandbox{self: "/usr/bin/true"}
-
-	for _, shell := range []string{"/tmp/sh", "/proc/1/sh", "/proc/sh", "/dev/sh"} {
-		got := s.System("/nonexistent/home", shell).Files
-		for _, p := range []string{"/tmp", "/dev", "/proc/1", "/proc"} {
-			assert.NotContains(t, got.Read, p, shell)
-		}
-	}
-	assert.Contains(t, s.System("/nonexistent/home", filepath.Join(under, "sh")).Files.Read, under)
-}
-
 // A policy that fails Check answers its error and no command.
 func TestAPolicyThatFailsCheckStartsNothing(t *testing.T) {
 	t.Parallel()
@@ -1234,7 +1217,7 @@ func TestEachToolchainLocationRunsAProgram(t *testing.T) {
 				dir = filepath.Join(dir, "bin")
 			}
 			prog := program(t, filepath.Join(dir, "kubetail-tool"), "tool-ran")
-			sys := s.System(r.home, r.Shell)
+			sys := s.System(r.home)
 			r.Env = append(r.Env, sys.Env...)
 			script := prog
 			for name := range l.Env {
@@ -1264,7 +1247,7 @@ func TestTheProbePolicyIsBounded(t *testing.T) {
 	t.Cleanup(boundedCalls.Wait)
 	t.Cleanup(func() { close(release) })
 	s := &Sandbox{self: os.Args[0], bwrap: "/usr/bin/bwrap"}
-	s.buildProbePolicy = func(string, string, string) Policy {
+	s.buildProbePolicy = func(string, string) Policy {
 		<-release
 		return Policy{}
 	}
@@ -1292,7 +1275,7 @@ func hang() (wait func(), started <-chan struct{}, release func()) {
 func hangingCheck() (s *Sandbox, started <-chan struct{}, release func()) {
 	wait, started, release := hang()
 	s = &Sandbox{self: os.Args[0], bwrap: "/usr/bin/bwrap"}
-	s.buildProbePolicy = func(string, string, string) Policy { return Policy{} }
+	s.buildProbePolicy = func(string, string) Policy { return Policy{} }
 	s.check = func(Run) ([]rule, error) {
 		wait()
 		return nil, nil
@@ -1306,7 +1289,7 @@ func hangingCheck() (s *Sandbox, started <-chan struct{}, release func()) {
 func hangingDenial() (s *Sandbox, started <-chan struct{}, release func()) {
 	wait, started, release := hang()
 	s = &Sandbox{self: os.Args[0], bwrap: "/usr/bin/bwrap"}
-	s.buildProbePolicy = func(string, string, string) Policy { return Policy{} }
+	s.buildProbePolicy = func(string, string) Policy { return Policy{} }
 	s.check = func(Run) ([]rule, error) {
 		return []rule{{path: "/mnt/nfs", at: "/mnt/nfs", kind: ruleDeny}}, nil
 	}
@@ -1444,27 +1427,6 @@ func TestARunWithAnUnpassableVariableIsRefused(t *testing.T) {
 		assert.Nil(t, cmd, kv)
 		assert.ErrorContains(t, err, "may not pass", kv)
 	}
-}
-
-// A shell installed under the home and reached through a link runs: the
-// policy reads where the link leads.
-func TestALinkedShellRuns(t *testing.T) {
-	t.Parallel()
-
-	s := confining(t)
-	r := shRun(t, "echo ran")
-	sh, err := os.ReadFile("/bin/sh")
-	require.NoError(t, err)
-	install := write(t, filepath.Join(r.home, "shell-install", "bin", "sh"), string(sh))
-	link := filepath.Join(r.home, ".local", "bin", "sh")
-	require.NoError(t, os.MkdirAll(filepath.Dir(link), 0o700))
-	require.NoError(t, os.Symlink(install, link))
-	r.Shell = link
-
-	code, out := run(t, s, r)
-
-	assert.Equal(t, 0, code)
-	assert.Equal(t, "ran\n", out)
 }
 
 // From 5.14 the kernel counts a process limit per user namespace.

@@ -66,17 +66,17 @@ func TestNewFindsBashOrDeclines(t *testing.T) {
 	require.NoError(t, os.Symlink(bash, filepath.Join(bin, "bash")))
 	t.Setenv("SHELL", "")
 	t.Setenv("PATH", bin)
-	_, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, Cloud{})
+	_, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
 	assert.True(t, ok)
 
 	t.Setenv("PATH", "")
-	_, ok = New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, Cloud{})
+	_, ok = New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
 	assert.False(t, ok)
 
 	// A bash with no home to start in is no tool either.
 	t.Setenv("PATH", bin)
 	t.Setenv("HOME", "")
-	_, ok = New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, Cloud{})
+	_, ok = New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
 	assert.False(t, ok)
 }
 
@@ -105,7 +105,7 @@ func TestTheShellIsTheLoginShellWhenItIsZshOrBash(t *testing.T) {
 		"":                           {onPath, "bash"},
 	} {
 		t.Setenv("SHELL", shell)
-		tl, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, Cloud{})
+		tl, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
 		require.True(t, ok, shell)
 		assert.Equal(t, want.path, tl.shell, shell)
 		assert.Equal(t, want.kind, tl.kind, shell)
@@ -114,9 +114,71 @@ func TestTheShellIsTheLoginShellWhenItIsZshOrBash(t *testing.T) {
 	notExecutable := filepath.Join(t.TempDir(), "zsh")
 	require.NoError(t, os.WriteFile(notExecutable, nil, 0o644))
 	t.Setenv("SHELL", notExecutable)
-	tl, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, Cloud{})
+	tl, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
 	require.True(t, ok)
 	assert.Equal(t, onPath, tl.shell)
+}
+
+// The shell runs outside the sandbox for its snapshot, so a login shell or a
+// bash on PATH the caller does not trust is passed over, and with none left
+// there is no tool.
+func TestFindShellPassesOverAnUntrustedShell(t *testing.T) {
+	// t.Setenv sets the process's environment, so this test stays serial.
+	bin, shells := t.TempDir(), t.TempDir()
+	onPath, login := filepath.Join(bin, "bash"), filepath.Join(shells, "zsh")
+	for _, shell := range []string{onPath, login} {
+		require.NoError(t, os.WriteFile(shell, []byte("#!/bin/sh\n"), 0o755))
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("SHELL", login)
+
+	path, kind, ok := findShell(func(shell string) bool { return shell == onPath })
+	require.True(t, ok)
+	assert.Equal(t, onPath, path)
+	assert.Equal(t, "bash", kind)
+
+	_, _, ok = findShell(func(string) bool { return false })
+	assert.False(t, ok)
+
+	path, kind, ok = findShell(func(shell string) bool { return shell == "/bin/bash" })
+	require.True(t, ok, "the system's own bash stands in for one passed over")
+	assert.Equal(t, "/bin/bash", path)
+	assert.Equal(t, "bash", kind)
+
+	path, _, ok = findShell(nil)
+	require.True(t, ok)
+	assert.Equal(t, login, path)
+
+	t.Setenv("SHELL", "/usr/bin/fish")
+	t.Setenv("PATH", t.TempDir())
+	path, _, ok = findShell(func(string) bool { return true })
+	require.True(t, ok, "the system's own bash stands in with none on PATH")
+	assert.Equal(t, "/bin/bash", path)
+	_, _, ok = findShell(nil)
+	assert.False(t, ok, "with no sandbox, PATH is the last place searched")
+
+	// The system's own of the same name comes before a bash on PATH.
+	t.Setenv("SHELL", "/opt/removed/bin/bash")
+	t.Setenv("PATH", bin)
+	path, _, ok = findShell(func(string) bool { return true })
+	require.True(t, ok, "the system's own stands in for a login shell that is gone")
+	assert.Equal(t, "/bin/bash", path)
+}
+
+// A shell can change while the tool lives, so a command outside the sandbox
+// asks again and starts no shell refused.
+func TestACommandOutsideTheSandboxStartsNoUntrustedShell(t *testing.T) {
+	t.Parallel()
+	var asked []string
+	refuse := func(shell string) bool {
+		asked = append(asked, shell)
+		return false
+	}
+
+	_, err := shellCmd(t.Context(), spec{shell: "/bin/sh", command: "true", trusted: refuse}, nil)
+
+	require.ErrorContains(t, err, "/bin/sh is not run outside the sandbox")
+	assert.Equal(t, []string{"/bin/sh"}, asked)
 }
 
 // New reads the version off the bash it found, and a bash whose version cannot be
@@ -132,7 +194,7 @@ func TestNewReadsTheBashVersion(t *testing.T) {
 		bin := t.TempDir()
 		require.NoError(t, os.WriteFile(filepath.Join(bin, "bash"), []byte("#!/bin/sh\n"+script+"\n"), 0o755))
 		t.Setenv("PATH", bin)
-		tl, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, Cloud{})
+		tl, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
 		require.True(t, ok, script)
 		assert.Equal(t, want, tl.version, script)
 	}
@@ -327,12 +389,12 @@ func TestACommandSeesKubetailsOwnVariables(t *testing.T) {
 	// t.Setenv sets the process's environment, so this test stays serial.
 	t.Setenv("SHELL", "")
 	line := `echo "$KUBETAIL/$KUBETAIL_SIDECAR_PID/${KUBETAIL_DESKTOP_PID-unset}"`
-	tl, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 4242, nil, nil, nil, nil, Cloud{})
+	tl, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 4242, nil, nil, nil, nil, nil, Cloud{})
 	require.True(t, ok)
 	r := run(t.Context(), tl.spec(line, 1024))
 	assert.Equal(t, "1/"+strconv.Itoa(os.Getpid())+"/4242\n", r.Output)
 
-	tl, ok = New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, Cloud{})
+	tl, ok = New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
 	require.True(t, ok)
 	r = run(t.Context(), tl.spec(line, 1024))
 	assert.Equal(t, "1/"+strconv.Itoa(os.Getpid())+"/unset\n", r.Output)
@@ -1769,31 +1831,6 @@ func TestAMonitorNeverHasNetwork(t *testing.T) {
 	text, isError := tl.Run(t.Context(), rt, command("true"))
 	require.False(t, isError, text)
 	assert.False(t, fake.seen()[len(fake.seen())-1].Policy.Network.Internet, "Run decides nothing")
-}
-
-// Serial: it sets SHELL, process state.
-func TestUserShellDeclinesARelativeSHELL(t *testing.T) {
-	// Resolving it would mean searching a PATH the shell is the source of.
-	t.Setenv("SHELL", "zsh")
-
-	_, ok := userShell()
-	require.False(t, ok)
-}
-
-// Serial: it sets SHELL, process state.
-func TestUserShellTakesAnAbsoluteExecutableSHELL(t *testing.T) {
-	shell := filepath.Join(t.TempDir(), "myshell")
-	require.NoError(t, os.WriteFile(shell, []byte("#!/bin/sh\nexit 0\n"), 0o700))
-	t.Setenv("SHELL", shell)
-	got, ok := userShell()
-	require.True(t, ok)
-	require.Equal(t, shell, got)
-
-	notExecutable := filepath.Join(t.TempDir(), "zsh")
-	require.NoError(t, os.WriteFile(notExecutable, nil, 0o600))
-	t.Setenv("SHELL", notExecutable)
-	_, ok = userShell()
-	require.False(t, ok)
 }
 
 // outsideSpec is a run of program outside the sandbox, with every bound an

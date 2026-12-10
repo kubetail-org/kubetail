@@ -19,6 +19,7 @@ package bash
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -78,33 +79,58 @@ type hooks struct {
 // hideWindow is Windows' concern alone.
 func hideWindow(*exec.Cmd) {}
 
-// findShell is the login shell when it is zsh or bash, since the model writes
+// findShell is the login shell, $SHELL by absolute path (a relative one would
+// search a PATH the shell is the source of), when it is zsh or bash, since the model writes
 // bash and the wrapper is written for those two alone; anything else is bash on
-// PATH.
-func findShell() (path, kind string, ok bool) {
-	if shell, ok := userShell(); ok {
+// PATH. One trusted refuses is passed over for the system's own of the same
+// name, the last of them /bin/bash; nil trusts every shell and looks no
+// further than PATH. PATH is searched only once the login shell fails, since
+// a stalled folder on it can hang the search.
+func findShell(trusted func(shell string) bool) (path, kind string, ok bool) {
+	usable := func(shell string) bool {
+		return executable(shell) && (trusted == nil || trusted(shell))
+	}
+	if shell := os.Getenv("SHELL"); filepath.IsAbs(shell) {
 		if base := filepath.Base(shell); base == "zsh" || base == "bash" {
-			return shell, base, true
+			candidates := []string{shell}
+			if trusted != nil {
+				candidates = append(candidates, filepath.Join(systemBin, base))
+			}
+			for _, shell := range candidates {
+				if usable(shell) {
+					return shell, base, true
+				}
+			}
 		}
 	}
-	path, err := exec.LookPath("bash")
-	return path, "bash", err == nil
-}
-
-// userShell is $SHELL when it names an executable file by absolute path. A
-// relative one is never looked up: resolving it would search a PATH the shell
-// is the source of.
-func userShell() (string, bool) {
-	shell := os.Getenv("SHELL")
-	if filepath.IsAbs(shell) && executable(shell) {
-		return shell, true
+	if path, err := exec.LookPath("bash"); err == nil && filepath.IsAbs(path) && usable(path) {
+		return path, "bash", true
 	}
-	return "", false
+	// Only where shells are judged: there the system's bash stands in for one
+	// refused, or one PATH no longer finds.
+	if own := filepath.Join(systemBin, "bash"); trusted != nil && usable(own) {
+		return own, "bash", true
+	}
+	return "", "", false
 }
 
+// systemBin is where the system keeps its own shells.
+const systemBin = "/bin"
+
+// trustedWithin reports whether trusted passes shell before ctx ends, since
+// it reads folders a stalled mount can hang. A nil trusted passes every shell.
+func trustedWithin(ctx context.Context, trusted func(shell string) bool, shell string) bool {
+	if trusted == nil {
+		return true
+	}
+	ok, err := sandbox.Bounded(ctx, func() (bool, error) { return trusted(shell), nil })
+	return err == nil && ok
+}
+
+// executable reports whether file is a regular file this user may execute.
 func executable(file string) bool {
 	info, err := os.Stat(file)
-	return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
+	return err == nil && info.Mode().IsRegular() && syscall.Access(file, 1) == nil
 }
 
 // run runs one command under parent. The call's own deadline stops it with
@@ -244,6 +270,9 @@ func shellCmd(ctx context.Context, s spec, w *os.File) (process, error) {
 		p.Cmd = cmd
 		attr = &syscall.SysProcAttr{Setsid: true}
 	} else {
+		if !trustedWithin(ctx, s.trusted, s.shell) {
+			return process{}, fmt.Errorf("%s is not run outside the sandbox: your account can change it", s.shell)
+		}
 		cmd, err := outside.Command(ctx, s.dir, s.shell, "-c", s.command)
 		if err != nil {
 			return process{}, err

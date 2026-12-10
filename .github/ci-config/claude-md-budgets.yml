@@ -9,7 +9,7 @@ apps/desktop/design/CLAUDE.md: 21504
 apps/desktop/sidecar/CLAUDE.md: 28672
 apps/desktop/sidecar/internal/agent/CLAUDE.md: 28416
 apps/desktop/sidecar/internal/llm/CLAUDE.md: 15360
-apps/desktop/sidecar/internal/run/CLAUDE.md: 27648
+apps/desktop/sidecar/internal/run/CLAUDE.md: 28160
 apps/desktop/sidecar/internal/services/cluster/CLAUDE.md: 17408
 apps/desktop/sidecar/internal/services/connectors/aws/CLAUDE.md: 2048
 apps/desktop/sidecar/internal/services/connectors/github/CLAUDE.md: 2048

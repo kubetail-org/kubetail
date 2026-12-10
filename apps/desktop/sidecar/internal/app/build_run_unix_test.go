@@ -73,6 +73,8 @@ func TestBuildWithNoShellSweepsADeadSidecarsRunFolders(t *testing.T) {
 	t.Setenv("SHELL", "")
 	t.Setenv("PATH", t.TempDir())
 	cfg := withDirs(t, Config{})
+	// A sandbox would fall back on the system's own bash.
+	cfg.trustedShell = func(string) bool { return false }
 	left := leaveDeadRunFolders(t, cfg)
 
 	rt, err := build(t.Context(), cfg)

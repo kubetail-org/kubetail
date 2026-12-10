@@ -35,6 +35,14 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools/bash"
 )
 
+// A login shell the app does not trust is named for Settings, and one it
+// trusts is not.
+func TestTheAppNamesNoTrustedShell(t *testing.T) {
+	t.Parallel()
+
+	assert.Empty(t, untrustedShell(func(string) bool { return true })(t.Context()))
+}
+
 // One run of the login shell answers both readers: its environment is set
 // and its PATH handed on.
 func TestResolveIsRunOnceAtLaunch(t *testing.T) {
@@ -132,7 +140,7 @@ func TestSettingsRefreshPathReturnsTheShellsFault(t *testing.T) {
 	store, err := settings.Open(appdbtest.Open(t))
 	require.NoError(t, err)
 	source := stubUserEnvSource(userenv.Result{}, &userenv.Fault{Reason: "timeout"})
-	svc := newSettingsService(store, &fakeSandbox{}, nil, sandbox.State{Available: true}, bash.Paths{}, newPathResolver(source), "")
+	svc := newSettingsService(store, &fakeSandbox{}, sandbox.State{Available: true}, bash.Paths{}, newPathResolver(source), "")
 
 	require.ErrorContains(t, svc.RefreshPath(t.Context()), "timeout")
 	assert.Equal(t, 1, source.runs)

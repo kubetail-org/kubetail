@@ -19,24 +19,23 @@ import (
 	"sync"
 )
 
-// probePolicy is what a probe's run reaches before any run exists: System over
-// its shell, its folder dir writable, and the Never paths under home denied.
-// It names no Kubetail path and no relay.
-func (s *Sandbox) probePolicy(shell, dir, home string) Policy {
-	files := s.System(home, shell).Files
+// probePolicy is what a probe's run reaches before any run exists: System, its
+// folder dir writable, and the Never paths under home denied. It names no Kubetail path and no relay.
+func (s *Sandbox) probePolicy(dir, home string) Policy {
+	files := s.System(home).Files
 	files.Write = append(files.Write, dir)
 	return Policy{Files: files, Always: AlwaysPolicy{Deny: s.Never(home)}}
 }
 
 // probePolicyWithin is probePolicy, or ctx's error if ctx ends first: the
 // policy reads folders under the home.
-func (s *Sandbox) probePolicyWithin(ctx context.Context, shell, dir, home string) (Policy, error) {
+func (s *Sandbox) probePolicyWithin(ctx context.Context, dir, home string) (Policy, error) {
 	build := s.buildProbePolicy
 	if build == nil {
 		build = s.probePolicy
 	}
 	return bounded(ctx, func() (Policy, error) {
-		return build(shell, dir, home), nil
+		return build(dir, home), nil
 	})
 }
 

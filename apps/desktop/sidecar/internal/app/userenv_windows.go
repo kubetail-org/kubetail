@@ -23,7 +23,13 @@ type userEnvSource any
 type shellLookup any
 
 // accountShell is nothing, as shellLookup is.
-var accountShell shellLookup
+func accountShell(func(shell string) bool) shellLookup { return nil }
+
+// trustedShell is nil: Windows has no sandbox to keep a shell from.
+var trustedShell func(shell string) bool
+
+// untrustedShell is nil: Windows runs no login shell.
+func untrustedShell(func(shell string) bool) func(context.Context) string { return nil }
 
 func newUserEnvSource(shellLookup) userEnvSource { return nil }
 

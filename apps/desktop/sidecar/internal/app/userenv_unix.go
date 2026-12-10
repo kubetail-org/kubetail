@@ -26,6 +26,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/catalog"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/app/userenv"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/safe"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/envvars"
 )
 
@@ -39,8 +40,20 @@ type userEnvSource interface {
 // A shellLookup finds the account's login shell.
 type shellLookup = userenv.ShellLookup
 
-// accountShell is the shell lookup the app runs with.
-var accountShell shellLookup = userenv.AccountShell
+// accountShell is the lookup of the account's shell, which runs outside the
+// sandbox only when trusted passes it.
+func accountShell(trusted func(shell string) bool) shellLookup {
+	return userenv.AccountShell(trusted)
+}
+
+// trustedShell is which shells may run outside the sandbox.
+var trustedShell = sandbox.TrustedShell
+
+// untrustedShell is the account's shell when trusted refuses it and the app
+// runs another in its place.
+func untrustedShell(trusted func(shell string) bool) func(context.Context) string {
+	return func(ctx context.Context) string { return userenv.UntrustedShell(ctx, trusted) }
+}
 
 // newUserEnvSource is the one source the app builds: it runs the shell
 // findShell answers, outside the sandbox.

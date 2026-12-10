@@ -101,7 +101,7 @@ func profileRun(t *testing.T, s *Sandbox) (Run, string) {
 		Dir:   d[2],
 		Env:   env,
 		Policy: Policy{
-			Files:  s.System(home, "/bin/sh").Files.Outside(kubetail...),
+			Files:  s.System(home).Files.Outside(kubetail...),
 			Always: AlwaysPolicy{Deny: s.Never(home), Kubetail: kubetail, Read: []string{d[4]}, Write: []string{d[2], d[3]}},
 		},
 	}, base
@@ -727,7 +727,7 @@ func (m *machineRun) on(s *Sandbox) Run {
 	r := m.Run
 	kubetail := []string{m.data, m.cache, m.runtime}
 	r.Policy = Policy{
-		Files: s.System(m.home, r.Shell).Files.Outside(kubetail...),
+		Files: s.System(m.home).Files.Outside(kubetail...),
 		Always: AlwaysPolicy{
 			Deny: s.Never(m.home), Kubetail: kubetail,
 			Read: []string{m.snapshot, m.runDir}, Write: []string{m.ws, m.tmp, m.kubectl},
@@ -1037,7 +1037,7 @@ func TestEachToolchainLocationRunsAProgram(t *testing.T) {
 			prog := filepath.Join(dir, "kubetail-tool")
 			require.NoError(t, os.WriteFile(prog, []byte("#!/bin/sh\necho tool-ran\n"), 0o700))
 			r := m.on(s)
-			r.Env = append(r.Env, s.System(m.home, r.Shell).Env...)
+			r.Env = append(r.Env, s.System(m.home).Env...)
 			script := `"$P"`
 			for name := range l.Env {
 				script += `; printf '%s\n' "$` + name + `"`

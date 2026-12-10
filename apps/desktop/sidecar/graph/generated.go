@@ -1097,6 +1097,7 @@ type ComplexityRoot struct {
 		SandboxPathFaultGet      func(childComplexity int) int
 		SandboxPathGet           func(childComplexity int) int
 		SandboxStateGet          func(childComplexity int) int
+		SandboxUntrustedShellGet func(childComplexity int) int
 	}
 
 	ReadAction struct {
@@ -1181,7 +1182,6 @@ type ComplexityRoot struct {
 	}
 
 	SandboxReads struct {
-		Shell      func(childComplexity int) int
 		System     func(childComplexity int) int
 		Toolchains func(childComplexity int) int
 	}
@@ -1511,6 +1511,7 @@ type QueryResolver interface {
 	SandboxCloudAccessGet(ctx context.Context) ([]*model.CloudAccess, error)
 	SandboxPathGet(ctx context.Context) (*model.SandboxPath, error)
 	SandboxPathFaultGet(ctx context.Context) (*string, error)
+	SandboxUntrustedShellGet(ctx context.Context) (*string, error)
 	EnvVarsGet(ctx context.Context, clusterID *apimeta.ClusterID) ([]*envvars.Var, error)
 	EnvVarValueGet(ctx context.Context, clusterID *apimeta.ClusterID, name string) (*string, error)
 	EnvVarShellCandidatesGet(ctx context.Context) ([]*model.EnvVarShellCandidate, error)
@@ -5993,6 +5994,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.SandboxStateGet(childComplexity), true
+	case "Query.sandboxUntrustedShellGet":
+		if e.ComplexityRoot.Query.SandboxUntrustedShellGet == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.SandboxUntrustedShellGet(childComplexity), true
 
 	case "ReadAction.path":
 		if e.ComplexityRoot.ReadAction.Path == nil {
@@ -6293,12 +6300,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.SandboxPathFolder.Target(childComplexity), true
 
-	case "SandboxReads.shell":
-		if e.ComplexityRoot.SandboxReads.Shell == nil {
-			break
-		}
-
-		return e.ComplexityRoot.SandboxReads.Shell(childComplexity), true
 	case "SandboxReads.system":
 		if e.ComplexityRoot.SandboxReads.System == nil {
 			break
@@ -9052,8 +9053,6 @@ func (ec *executionContext) childFields_SandboxReads(ctx context.Context, field 
 		return ec.fieldContext_SandboxReads_system(ctx, field)
 	case "toolchains":
 		return ec.fieldContext_SandboxReads_toolchains(ctx, field)
-	case "shell":
-		return ec.fieldContext_SandboxReads_shell(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type SandboxReads", field.Name)
 }
@@ -28287,6 +28286,29 @@ func (ec *executionContext) fieldContext_Query_sandboxPathFaultGet(_ context.Con
 	return graphql.NewScalarFieldContext("Query", field, true, true, "String")
 }
 
+func (ec *executionContext) _Query_sandboxUntrustedShellGet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_sandboxUntrustedShellGet(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().SandboxUntrustedShellGet(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Query_sandboxUntrustedShellGet(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Query", field, true, true, "String")
+}
+
 func (ec *executionContext) _Query_envVarsGet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -29969,29 +29991,6 @@ func (ec *executionContext) fieldContext_SandboxReads_toolchains(_ context.Conte
 		},
 	}
 	return fc, nil
-}
-
-func (ec *executionContext) _SandboxReads_shell(ctx context.Context, field graphql.CollectedField, obj *model.SandboxReads) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_SandboxReads_shell(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Shell, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
-			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_SandboxReads_shell(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("SandboxReads", field, false, false, "String")
 }
 
 func (ec *executionContext) _SandboxState_available(ctx context.Context, field graphql.CollectedField, obj *sandbox.State) (ret graphql.Marshaler) {
@@ -41537,6 +41536,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_sandboxPathFaultGet(ctx, field)
 				})
+		case "sandboxUntrustedShellGet":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_sandboxUntrustedShellGet(ctx, field)
+				})
 		case "envVarsGet":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
 				true, true,
@@ -42194,11 +42199,6 @@ func (ec *executionContext) _SandboxReads(ctx context.Context, sel ast.Selection
 			}
 		case "toolchains":
 			out.Values[i] = ec._SandboxReads_toolchains(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "shell":
-			out.Values[i] = ec._SandboxReads_shell(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

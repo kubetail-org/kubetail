@@ -306,7 +306,7 @@ func (t *Tool) runProbe(ctx context.Context, registered []settings.Executable) [
 		// System stats folders under the home and runPath stats each
 		// folder.
 		path, err = onDisk(ctx, t.probe.diskTimeout, func() []string {
-			sys := t.sandboxer.System(t.home, t.shell)
+			sys := t.sandboxer.System(t.home)
 			path, _ := runPath(list.Search, sys.Files, slices.Concat(t.sandboxer.Never(t.home), t.denied), t.home)
 			return path
 		})

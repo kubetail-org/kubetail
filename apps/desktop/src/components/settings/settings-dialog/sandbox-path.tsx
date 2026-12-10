@@ -27,7 +27,8 @@ import { FolderRow } from './folder-row';
 import { Group } from './group';
 
 export function SandboxPathSection({ path, onRefreshed }: { path: SandboxPath; onRefreshed: () => void }) {
-  const { value, refusal, folders, fault, saving, refreshing, saveError, refreshError, save, refresh } = path;
+  const { value, refusal, folders, fault, untrustedShell, saving, refreshing, saveError, refreshError, save, refresh } =
+    path;
   // The text being edited; null while it is the saved value.
   const [draft, setDraft] = useState<string | null>(null);
   const text = draft ?? value ?? '';
@@ -98,6 +99,12 @@ export function SandboxPathSection({ path, onRefreshed }: { path: SandboxPath; o
         {saveError && (
           <p className="text-xs text-destructive">
             <VisibleText text={saveError} />
+          </p>
+        )}
+        {untrustedShell && (
+          <p className="text-xs text-muted-foreground">
+            Kubetail does not run your login shell, <VisibleText text={untrustedShell} />: your account can change it,
+            so a sandboxed command might. It reads your PATH from the system&rsquo;s shell.
           </p>
         )}
         {fault && (

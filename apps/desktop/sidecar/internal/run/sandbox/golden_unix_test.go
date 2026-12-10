@@ -110,7 +110,7 @@ func (f fixture) run(s *Sandbox, cluster bool) Run {
 	r := Run{
 		Shell: f.shell, Args: []string{"-c", "true"}, Dir: f.workspace, Env: f.env,
 		Policy: Policy{
-			Files: s.System(f.home, f.shell).Files.Outside(kubetail...),
+			Files: s.System(f.home).Files.Outside(kubetail...),
 			Always: AlwaysPolicy{
 				Deny: s.Never(f.home), Kubetail: kubetail,
 				Read: []string{f.runDir}, Write: []string{f.workspace, f.tmp},

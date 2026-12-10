@@ -28,6 +28,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"os"
 	"os/exec"
@@ -122,7 +123,7 @@ type sandboxer interface {
 	Command(ctx context.Context, r sandbox.Run) (*exec.Cmd, error)
 	NetworkStatus() (available bool, reason string)
 	NeedsResolver() bool
-	System(home, shell string) sandbox.System
+	System(home string) sandbox.System
 	Never(home string) []string
 	Confines() bool
 	Port() (port int, listener *os.File, err error)
@@ -192,6 +193,10 @@ type Tool struct {
 	// extraWritable is more a sandboxed run may write: a test's seam, nil in
 	// production.
 	extraWritable []string
+	// trusted is which shells may run outside the sandbox, asked again before
+	// each launch there, since shell can change while the tool lives; nil for
+	// every shell.
+	trusted func(shell string) bool
 	// onRunDir runs once a sandboxed run's directory is made, before anything
 	// is put in it: a test's hook, nil in production.
 	onRunDir func(path string)
@@ -240,23 +245,45 @@ type Paths struct {
 	Links []realpath.Link
 }
 
+// findShellTimeout bounds New's search for the shell.
+const findShellTimeout = 10 * time.Second
+
 // New finds the shell — on Unix the login shell when it is zsh or bash, else
-// bash on PATH; on Windows only Git for Windows', through Git's own install
+// bash on PATH, each only if trusted passes it; on Windows only Git for Windows', through Git's own install
 // record, never off PATH — and the user's home. ok false offers no tool. What a
 // crash left behind in paths.ShellDir is swept here. On a goroutine of its
 // own, New sweeps the kubectl cache of every cluster clusterSvc no longer
 // holds. runs is where each sandboxed run makes its directory and its TMPDIR,
 // which the app sweeps. hostPID is the host's process, 0 when the sidecar was
-// not told it. boxer is the machine's sandbox, nil for none, and clusterSvc the cluster
+// not told it. boxer is the machine's sandbox, nil for none. trusted is which
+// shells may run outside the sandbox, as this one does for its snapshot:
+// sandbox.TrustedShell where runs are sandboxed, nil for every shell. clusterSvc is the cluster
 // service, which a sandboxed run reads the chat's cluster through. pathList is the
 // user's PATH setting expanded, which a sandboxed run reads at its start, since
 // a save or a read of the shell changes it while the tool lives; nil for none. userEnv is the user's variables; nil for none.
-func New(paths Paths, runs rundir.Paths, hostPID int, boxer *sandbox.Sandbox, clusterSvc cluster.Service, pathList func(context.Context) (settings.RunPath, error), userEnv UserEnv, cloud Cloud) (t *Tool, ok bool) {
-	shell, kind, found := findShell()
-	if !found {
+func New(paths Paths, runs rundir.Paths, hostPID int, boxer *sandbox.Sandbox, trusted func(shell string) bool, clusterSvc cluster.Service, pathList func(context.Context) (settings.RunPath, error), userEnv UserEnv, cloud Cloud) (t *Tool, ok bool) {
+	// Finding the shell reads folders a stalled mount can hang.
+	type found struct {
+		shell, kind string
+		ok          bool
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), findShellTimeout)
+	defer cancel()
+	f, err := sandbox.Bounded(ctx, func() (found, error) {
+		shell, kind, ok := findShell(trusted)
+		return found{shell, kind, ok}, nil
+	})
+	if err != nil { // coverage:ignore only a mount that stalls the search reaches this
+		slog.Warn("bash tool: the shell was not found in time", "timeout", findShellTimeout)
+	}
+	if !f.ok {
 		return nil, false
 	}
-	return newTool(shell, kind, paths, runs, hostPID, boxer, clusterSvc, pathList, userEnv, cloud)
+	t, ok = newTool(f.shell, f.kind, paths, runs, hostPID, boxer, clusterSvc, pathList, userEnv, cloud)
+	if ok {
+		t.trusted = trusted
+	}
+	return t, ok
 }
 
 // newTool is New over a shell already found, so a test can name one without
@@ -328,9 +355,6 @@ func (t *Tool) SetCallDeadline(after func(d time.Duration) <-chan time.Time) {
 	t.after = after
 }
 
-// Shell is the shell a command runs in, which a sandboxed run's System reads.
-func (t *Tool) Shell() string { return t.shell }
-
 // kubetailEnv is what Kubetail adds to a command's environment: that it runs under
 // Kubetail, and the processes the kill shims refuse to stop.
 func kubetailEnv(hostPID int) []string {
@@ -345,20 +369,24 @@ func kubetailEnv(hostPID int) []string {
 const versionTimeout = 2 * time.Second
 
 // readVersion asks bash for its version with --version, which exits before any
-// startup file is read — -c would source BASH_ENV first. "" on any failure.
+// startup file is read — -c would source BASH_ENV first. "" on any failure,
+// a lookup of bash that a stalled mount hangs past versionTimeout among them.
 func readVersion(bash string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), versionTimeout)
 	defer cancel()
-	cmd, err := outside.Command(ctx, "", bash, "--version")
-	if err != nil {
-		return ""
-	}
-	hideWindow(cmd.Cmd)
-	out, err := cmd.Output()
-	if err != nil {
-		return ""
-	}
-	return parseVersion(string(out))
+	version, _ := sandbox.Bounded(ctx, func() (string, error) {
+		cmd, err := outside.Command(ctx, "", bash, "--version")
+		if err != nil {
+			return "", err
+		}
+		hideWindow(cmd.Cmd)
+		out, err := cmd.Output()
+		if err != nil {
+			return "", err
+		}
+		return parseVersion(string(out)), nil
+	})
+	return version
 }
 
 // versionRE reads major.minor off the first line of bash --version.
@@ -775,7 +803,7 @@ func (t *Tool) runCall(ctx context.Context, in input, rt tools.Runtime, a tools.
 		return resultText(result{Error: err.Error()}, in.Timeout, nil, unconfined), true
 	}
 	s := spec{
-		shell: t.shell, dir: cwd, scripts: t.scripts, env: slices.Concat(a.Env, t.env),
+		shell: t.shell, trusted: t.trusted, dir: cwd, scripts: t.scripts, env: slices.Concat(a.Env, t.env),
 		command: wrapper(t.kind, snapshot, in.Command),
 		capture: tools.FileLimit, timeout: in.Timeout, killGrace: killGrace, pipeGrace: pipeGrace,
 		hooks: hooks{after: t.after},
@@ -975,7 +1003,7 @@ func (t *Tool) sandboxedRunFor(ctx context.Context, boxer sandboxer, rt tools.Ru
 			built <- build{err: err}
 			return
 		}
-		sys := boxer.System(t.home, t.shell)
+		sys := boxer.System(t.home)
 		never := boxer.Never(t.home)
 		folders, pathReads := runPath(list.Search, sys.Files, slices.Concat(never, t.denied), t.home)
 		toolchain := sys.Env
@@ -1049,13 +1077,15 @@ func (t *Tool) checkDir(ctx context.Context, dir string) error {
 type spec struct {
 	sandboxedRun                 *sandboxedRun
 	shell, dir, scripts, command string
-	args                         []string
-	env                          []string
-	capture                      int
-	timeout                      time.Duration // the call's own deadline
-	killGrace                    time.Duration // a timed-out group's time between SIGTERM and SIGKILL
-	pipeGrace                    time.Duration // the wait for the pipe once bash is gone
-	hooks                        hooks
+	// trusted is the Tool's: asked of shell before it starts outside the sandbox.
+	trusted   func(shell string) bool
+	args      []string
+	env       []string
+	capture   int
+	timeout   time.Duration // the call's own deadline
+	killGrace time.Duration // a timed-out group's time between SIGTERM and SIGKILL
+	pipeGrace time.Duration // the wait for the pipe once bash is gone
+	hooks     hooks
 	// onOutput, when set, is handed each piece of output as it is kept.
 	onOutput func(kept []byte)
 }

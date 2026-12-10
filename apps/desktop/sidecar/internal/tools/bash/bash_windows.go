@@ -102,8 +102,9 @@ func (h hooks) calls() *sys {
 // findShell trusts only Git for Windows' own install record. A bash.exe on
 // PATH is of unknown provenance — System32's is the WSL launcher, whose shell
 // sees a Linux filesystem and a kubeconfig of its own — so PATH is never
-// consulted and the name alone is never trusted.
-func findShell() (path, kind string, ok bool) {
+// consulted and the name alone is never trusted. It runs no command
+// sandboxed, so it asks nothing of the caller's trust.
+func findShell(func(shell string) bool) (path, kind string, ok bool) {
 	path, ok = findGitBash()
 	return path, "bash", ok
 }

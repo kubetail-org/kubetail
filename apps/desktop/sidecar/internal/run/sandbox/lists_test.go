@@ -116,12 +116,10 @@ func TestReadsOutsideDropsTheFoldersInsideKubetailsDirectories(t *testing.T) {
 	reads := Reads{
 		System:     []string{other, data},
 		Toolchains: []ToolchainReads{{Name: "asdf", Folders: []string{inside}, Read: []string{inside}}},
-		Shell:      []string{inside, other},
 	}
 
 	assert.Equal(t, Reads{
 		System:     []string{other},
 		Toolchains: []ToolchainReads{{Name: "asdf", Folders: []string{inside}, Read: []string{}}},
-		Shell:      []string{other},
 	}, reads.Outside(data))
 }

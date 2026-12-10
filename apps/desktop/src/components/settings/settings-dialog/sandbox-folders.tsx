@@ -136,11 +136,6 @@ export function SandboxFolderGroups({ path }: { path: SandboxPath }) {
             </FolderRow>
           ))}
         </FolderGroup>
-        <FolderGroup label="Shell" count={reads?.shell.length} readOnly>
-          {reads?.shell.map((dir) => (
-            <FolderRow key={dir} dir={dir} />
-          ))}
-        </FolderGroup>
         <FolderGroup label="System" count={reads?.system.length} readOnly defaultOpen={false}>
           {reads?.system.map((dir) => (
             <FolderRow key={dir} dir={dir} />

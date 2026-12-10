@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"syscall"
 )
 
 // platformLists is what only Linux's sandbox reads and hides. /etc is read
@@ -37,6 +38,9 @@ var platformLists = Lists{
 	NoWrite: []string{"~/.config/systemd", "~/.local/share/systemd/user", "~/.config/environment.d", "~/.config/autostart"},
 }
 
+// nativeMagics is how an ELF file starts.
+var nativeMagics = []string{"\x7fELF"}
+
 // brewVar is Linuxbrew's var, which the System folders take in and which
 // holds its services' databases and logs.
 var brewVar = []string{"/home/linuxbrew/.linuxbrew/var"}
@@ -46,4 +50,15 @@ var brewVar = []string{"/home/linuxbrew/.linuxbrew/var"}
 func runtimeNever() []string {
 	dir := filepath.Join("/run/user", strconv.Itoa(os.Getuid()))
 	return []string{filepath.Join(dir, "docker.sock"), filepath.Join(dir, "podman")}
+}
+
+// hasACL reports whether path carries an access ACL, POSIX or NFSv4, or one
+// that cannot be read.
+func hasACL(path string) bool {
+	for _, attr := range []string{"system.posix_acl_access", "system.nfs4_acl"} {
+		if _, err := syscall.Getxattr(path, attr, nil); err != syscall.ENODATA && err != syscall.ENOTSUP {
+			return true
+		}
+	}
+	return false
 }

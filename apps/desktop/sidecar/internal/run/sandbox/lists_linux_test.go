@@ -15,9 +15,14 @@
 package sandbox
 
 import (
+	"encoding/binary"
+	"os"
+	"path/filepath"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // System reads the system's folders, /etc whole and openSUSE's CA store, with
@@ -46,4 +51,35 @@ func TestLinuxNoWriteHoldsTheUserServices(t *testing.T) {
 	} {
 		assert.Contains(t, got, p)
 	}
+}
+
+// A file with an ACL may be one the user writes by it, which neither its mode
+// nor a read-only mount tells.
+func TestAFileWithAnACLCountsAsWritable(t *testing.T) {
+	t.Parallel()
+	file := filepath.Join(t.TempDir(), "zsh")
+	require.NoError(t, os.WriteFile(file, nil, 0o500))
+	require.False(t, hasACL(file))
+	// The file is the test's own, so it is judged as another user's.
+	other := os.Geteuid() + 1
+	if os.Geteuid() != 0 { // root writes any file
+		require.False(t, writableBy(file, other))
+	}
+
+	// user::r--, user:<uid>:r--, group::r--, mask::r--, other::r--
+	acl := binary.LittleEndian.AppendUint32(nil, 2)
+	for _, entry := range []struct {
+		tag, perm uint16
+		id        uint32
+	}{{1, 4, ^uint32(0)}, {2, 4, uint32(os.Getuid())}, {4, 4, ^uint32(0)}, {0x10, 4, ^uint32(0)}, {0x20, 4, ^uint32(0)}} {
+		acl = binary.LittleEndian.AppendUint16(acl, entry.tag)
+		acl = binary.LittleEndian.AppendUint16(acl, entry.perm)
+		acl = binary.LittleEndian.AppendUint32(acl, entry.id)
+	}
+	if err := syscall.Setxattr(file, "system.posix_acl_access", acl, 0); err != nil {
+		t.Skip("the temp folder's filesystem keeps no ACL:", err)
+	}
+
+	assert.True(t, hasACL(file))
+	assert.True(t, writableBy(file, other))
 }

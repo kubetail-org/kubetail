@@ -49,7 +49,7 @@ func internetRun(t *testing.T, s *Sandbox, args ...string) Run {
 	resolver := filepath.Join(d[0], "resolv.conf")
 	require.NoError(t, os.WriteFile(resolver, []byte("nameserver "+ResolverAddress+"\n"), 0o600))
 	home, _ := os.UserHomeDir()
-	p := s.probePolicy("/bin/sh", d[1], home)
+	p := s.probePolicy(d[1], home)
 	p.Always.Kubetail = []string{filepath.Join(base, "kubetail")}
 	p.Always.Read = []string{d[0]}
 	p.Network = NetworkPolicy{Internet: true, Resolver: resolver}
@@ -113,7 +113,7 @@ func TestThePastaProbePolicyIsBounded(t *testing.T) {
 	t.Cleanup(boundedCalls.Wait)
 	t.Cleanup(func() { close(release) })
 	s := &Sandbox{self: os.Args[0], bwrap: "/usr/bin/bwrap"}
-	s.buildProbePolicy = func(string, string, string) Policy {
+	s.buildProbePolicy = func(string, string) Policy {
 		<-release
 		return Policy{}
 	}
@@ -737,7 +737,7 @@ func init() {
 		_ = os.MkdirAll(runDir, 0o700)
 		resolver := filepath.Join(runDir, "resolv.conf")
 		_ = os.WriteFile(resolver, []byte("nameserver "+ResolverAddress+"\n"), 0o600)
-		p := s.probePolicy(self, dir, home)
+		p := s.probePolicy(dir, home)
 		p.Always.Kubetail, p.Always.Read = []string{kubetail}, []string{runDir}
 		p.Network = NetworkPolicy{Internet: true, Resolver: resolver}
 		cmd, err := s.Command(context.Background(), Run{

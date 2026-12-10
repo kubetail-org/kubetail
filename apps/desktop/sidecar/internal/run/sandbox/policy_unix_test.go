@@ -62,7 +62,7 @@ func accessOf(t *testing.T, s *Sandbox, base string, files FilePolicy, always Al
 func systemPolicy(t *testing.T, s *Sandbox, base string, files FilePolicy, always AlwaysPolicy) Policy {
 	t.Helper()
 	home := mkdirs(t, base, "home")[0]
-	system := s.System(home, "/bin/sh").Files
+	system := s.System(home).Files
 	files.Read = append(system.Read, files.Read...)
 	files.Deny = append(system.Deny, files.Deny...)
 	always.Deny = append(s.Never(home), always.Deny...)
@@ -310,7 +310,7 @@ func limitedRunOf(t *testing.T, s *Sandbox, l Limits, env []string, argv ...stri
 	t.Helper()
 	d := mkdirs(t, realpath.Resolved(t.TempDir()), "home", "ws")
 	env = append([]string{"PATH=/usr/bin:/bin"}, env...)
-	files := s.System(d[0], "/bin/sh").Files
+	files := s.System(d[0]).Files
 	files.Write = append(files.Write, d[1])
 	return Run{
 		Shell: argv[0], Args: argv[1:], Dir: d[1], Env: env,

@@ -29,24 +29,26 @@ The listing had faults of its own:
   the list, so no grant could open it.
 
 Both rules guarded against a grant the user made, not against anything Kubetail opens itself. A
-sandboxed command reads no file of the user's but the system's folders and the toolchain
-folders Kubetail lists, so with no grant it reads neither another home nor the documents
-folders. The sandbox runs as the user, so the system's permissions already keep another user's
+sandboxed command reads no file of the user's but the system's folders and the toolchain folders
+Kubetail lists. With no grant it reads neither another home nor a
+documents folder for being one, only where one of those reads leads there. The sandbox runs as the user, so the system's permissions already keep another user's
 private files from the user. Kubetail's users are technical, and choose what they grant.
 
 ## Decision
 
 **A folder grant opens what it names, within the system's permissions, less the denied-always
-list and Kubetail's directories.** Kubetail closes no folder by name beyond those.
+list, Kubetail's directories and Homebrew's `var` (Linuxbrew's on Linux).** Kubetail closes no
+folder by name beyond those; a folder inside Homebrew's `var` can be granted.
 
 - **`Never` names no other user's home and lists no folder.** It names the credential paths under
   the user's own home, `/etc`'s secrets and, on Linux, the rootless container sockets. `/root` is
   not on it: the system closes it to every user but root.
   A grant of `/home`, `/Users`, a folder above them (but `/`, which is refused) or a folder inside
   another user's home is judged like any other folder (`foldercheck.Check`).
-- **The account's shell reads the folder it is in, and nothing above it** (`shellReads`). A
-  shell at `/home/bo/bin/zsh` reads `/home/bo/bin`, never bo's home. A shell that needs more of
-  its prefix, outside the system's folders, needs a grant.
+- **No folder is read for holding a shell.** A shell runs only from a system folder, which every
+  run reads already ([ADR](2026-12-10-only-a-trusted-shell-runs-outside-the-sandbox.md)).
+- **A toolchain folder is read where it resolves.** One the user links into `~/Documents` or
+  another user's home reads that folder with no grant: the link is the user's own setting.
 - **There is no `Closed` list.** `~/Documents`, `~/Desktop` and `~/Downloads` are shut with no
   grant, as the rest of the home is, and read under a grant of the home or of one of them. A
   read-write grant of one is held to the same write rules as any folder. `System`'s Files Deny
@@ -54,7 +56,8 @@ list and Kubetail's directories.** Kubetail closes no folder by name beyond thos
   file tools' `Hidden.Closed`) still serve.
 - **A read grant of the home or a folder above it draws the wide warning** as it is typed
   (`settings.Service.WideFolders`, `FolderGrantForm`). For a folder above the home it says that
-  other users' files the account can read become readable.
+  other users' files the account can read become readable. Until the form knows the wide
+  folders, on load, through a reconnect or after a read that ran out of time, it takes no grant.
 
 This amends the 2026-10-02 decision in its `Never` and `Closed` zones; the rest of it stands.
 
