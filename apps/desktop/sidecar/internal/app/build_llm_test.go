@@ -15,10 +15,8 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"log/slog"
 	"net/http"
 	"slices"
 	"testing"
@@ -296,10 +294,7 @@ func TestWithOllamaHost(t *testing.T) {
 // A value Kubetail cannot use warns, naming the variable and never its value,
 // and dials the default. Serial: it swaps the default logger.
 func TestAnUnusableOllamaHostWarnsWithoutTheValue(t *testing.T) {
-	var logged bytes.Buffer
-	prev := slog.Default()
-	t.Cleanup(func() { slog.SetDefault(prev) })
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	logged := testutil.CaptureLogs(t)
 
 	got := withOllamaHost(nil, func(string) string { return "ftp://private-host.lan" })
 
