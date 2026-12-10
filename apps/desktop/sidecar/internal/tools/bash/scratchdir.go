@@ -82,19 +82,19 @@ func (d scratchDir) removeLogged() {
 // caller calls end when the run ends, which ends the run and removes the
 // directory.
 func (t *Tool) scratchRun(ctx context.Context, kind string, timeout time.Duration, cause error, rt tools.Runtime, network session.Network) (sandboxed *sandboxedRun, workspace string, end func(), err error) {
-	setup, cancel := context.WithTimeoutCause(ctx, timeout, cause)
+	setup, cancel := withTimer(ctx, timer(t.setupAfter, timeout), cause)
 	// Deferred, so setupErr reads the cause before the cancel sets its own.
 	defer cancel()
 	dir, err := newScratchDir(setup, t.tmpDir, kind, t.onScratchDir)
 	if err != nil {
-		return nil, "", nil, setupErr(setup, err)
+		return nil, "", nil, setupErr(setup, cause, err)
 	}
 	rt.Dir = dir
 	workspace = tools.WorkspacePath(dir)
 	sandboxed, err = t.sandboxedRunFor(setup, t.sandboxer, rt, workspace, false, network)
 	if err != nil {
 		dir.removeLogged()
-		return nil, "", nil, setupErr(setup, err)
+		return nil, "", nil, setupErr(setup, cause, err)
 	}
 	return sandboxed, workspace, func() {
 		sandboxed.end()
@@ -102,12 +102,13 @@ func (t *Tool) scratchRun(ctx context.Context, kind string, timeout time.Duratio
 	}, nil
 }
 
-// setupErr is err, or setup's cause once setup's own deadline has passed. A
-// dependency's deadline, with setup still live, keeps its error: setup's cause
-// is nil until setup ends, and a nil error would read as a run built.
-func setupErr(setup context.Context, err error) error {
-	if setup.Err() != nil && errors.Is(err, context.DeadlineExceeded) {
-		return context.Cause(setup)
+// setupErr is err, or cause when err is a context's end and setup's own bound
+// has ended it. A dependency's deadline, with setup still live, keeps its
+// error: setup's cause is nil until setup ends.
+func setupErr(setup context.Context, cause, err error) error {
+	ended := errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+	if ended && errors.Is(context.Cause(setup), cause) {
+		return cause
 	}
 	return err
 }

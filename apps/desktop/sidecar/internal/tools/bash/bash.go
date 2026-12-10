@@ -198,6 +198,9 @@ type Tool struct {
 	// directory is made, before its workspace: a test's hook, nil in
 	// production.
 	onScratchDir func(path string)
+	// setupAfter starts a scratch run's setup bound: time.After when nil, or a
+	// test's stand-in.
+	setupAfter func(d time.Duration) <-chan time.Time
 	// after starts a call's deadline: time.After, or a test's stand-in set by
 	// SetCallDeadline.
 	after func(d time.Duration) <-chan time.Time
@@ -1115,15 +1118,25 @@ func (g *guard) escalate(parent context.Context, grace time.Duration, kill func(
 // fires, with errCallTimeout its cause, and the runner reads parent to tell
 // that from a cancel.
 func (h hooks) deadline(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithCancelCause(parent)
-	fire := time.After(timeout)
-	if h.after != nil {
-		fire = h.after(timeout)
+	return withTimer(parent, timer(h.after, timeout), errCallTimeout)
+}
+
+// timer is after(d), or time.After(d) when after is nil.
+func timer(after func(d time.Duration) <-chan time.Time, d time.Duration) <-chan time.Time {
+	if after != nil {
+		return after(d)
 	}
+	return time.After(d)
+}
+
+// withTimer derives a context from parent that ends with cause when fire
+// fires.
+func withTimer(parent context.Context, fire <-chan time.Time, cause error) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancelCause(parent)
 	go func() {
 		select {
 		case <-fire:
-			cancel(errCallTimeout)
+			cancel(cause)
 		case <-ctx.Done():
 		}
 	}()

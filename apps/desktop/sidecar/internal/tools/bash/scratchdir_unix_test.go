@@ -29,14 +29,17 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 )
 
-// stallScratchDirs makes each of tl's scratch directories stall once made,
-// whatever its context, as a cache mount that stops answering does: made
-// names each, and release ends every stall.
+// stallScratchDirs makes tl's scratch directory stall once made, whatever its
+// context, as a cache mount that stops answering does: made names it, and
+// release ends the stall. The stall fires the run's setup bound, so the bound
+// never ends before the directory is made.
 func stallScratchDirs(t *testing.T, tl *Tool) (made <-chan string, release func()) {
 	t.Helper()
-	paths, gate := make(chan string, 1), make(chan struct{})
+	paths, gate, bound := make(chan string, 1), make(chan struct{}), make(chan time.Time)
+	tl.setupAfter = func(time.Duration) <-chan time.Time { return bound }
 	tl.onScratchDir = func(path string) {
 		paths <- path
+		close(bound)
 		<-gate
 	}
 	release = sync.OnceFunc(func() { close(gate) })
