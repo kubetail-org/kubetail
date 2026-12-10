@@ -15,9 +15,12 @@
 package outside
 
 import (
+	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
+	"strings"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/oauth/browser"
 )
@@ -28,21 +31,24 @@ import (
 // LaunchServices and exits, and nothing of it needs to end with the sidecar.
 func OpenURL(rawURL string) error { // coverage:ignore it opens the real browser, which no test may do
 	name, args := browser.Command(runtime.GOOS, rawURL)
-	_, err := startDisclaimed(name, args)
-	return err
+	return runDisclaimed(name, args)
 }
 
-// startDisclaimed starts name with args through the sidecar's disclaim
-// subcommand, and reaps it once it exits.
-func startDisclaimed(name string, args []string) (*exec.Cmd, error) {
+// runDisclaimed runs name with args through the sidecar's disclaim
+// subcommand and waits for it, which for the opener is until LaunchServices
+// has the URL. A program that could not start, or failed, is an error with
+// the first line it or the subcommand wrote on stderr.
+func runDisclaimed(name string, args []string) error {
 	self, err := os.Executable()
 	if err != nil { // coverage:ignore the kernel always knows a running process's own executable
-		return nil, err
+		return err
 	}
+	var stderr bytes.Buffer
 	cmd := exec.Command(self, disclaimArgs(name, args)...)
-	if err := cmd.Start(); err != nil { // coverage:ignore only a failed fork of the sidecar reaches it
-		return nil, err
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		line, _, _ := strings.Cut(stderr.String(), "\n")
+		return fmt.Errorf("open %s: %s: %w", name, line, err)
 	}
-	go func() { _ = cmd.Wait() }()
-	return cmd, nil
+	return nil
 }

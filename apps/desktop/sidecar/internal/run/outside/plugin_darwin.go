@@ -23,8 +23,8 @@ import (
 // WrapExecPlugin makes a kubeconfig's exec plugin, which client-go starts,
 // run through the sidecar, which makes macOS charge the plugin to itself
 // rather than to Kubetail for privacy permissions, as Command's forwarder
-// does. client-go looks the plugin up on the sidecar's PATH, so a PATH the
-// plugin's env sets reaches it under disclaimPathEnv.
+// does. The plugin's env reaches the sidecar inert, under disclaimEnvPrefix,
+// and the plugin under its own names.
 func WrapExecPlugin(ep *api.ExecConfig) error {
 	self, err := os.Executable()
 	if err != nil { // coverage:ignore the kernel always knows a running process's own executable
@@ -32,9 +32,7 @@ func WrapExecPlugin(ep *api.ExecConfig) error {
 	}
 	ep.Command, ep.Args = self, disclaimArgs(ep.Command, ep.Args)
 	for i := range ep.Env {
-		if ep.Env[i].Name == "PATH" {
-			ep.Env[i].Name = disclaimPathEnv
-		}
+		ep.Env[i].Name = disclaimEnvPrefix + ep.Env[i].Name
 	}
 	return nil
 }

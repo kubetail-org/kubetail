@@ -38,11 +38,12 @@ func TestTheDisclaimSubcommandRefusesWhatItCannotStart(t *testing.T) {
 	}
 }
 
-// The program gets the PATH its starter meant for it, after the subcommand
-// looked it up on its own.
-func TestTheDisclaimSubcommandGivesTheProgramItsOwnPath(t *testing.T) {
-	assert.Equal(t, []string{"A=1", "PATH=/plugin"},
-		disclaimEnv([]string{"PATH=/sidecar", "A=1", disclaimPathEnv + "=/plugin"}))
+// The program gets the variables its starter carried for it under their own
+// names, in place of the subcommand's, after the subcommand looked it up on
+// its own PATH.
+func TestTheDisclaimSubcommandGivesTheProgramItsOwnVariables(t *testing.T) {
+	assert.Equal(t, []string{"A=1", "PATH=/plugin", "DYLD_INSERT_LIBRARIES=x=y"},
+		disclaimEnv([]string{"PATH=/sidecar", "A=1", disclaimEnvPrefix + "PATH=/plugin", disclaimEnvPrefix + "DYLD_INSERT_LIBRARIES=x=y"}))
 	assert.Equal(t, []string{"PATH=/sidecar", "A=1"},
 		disclaimEnv([]string{"PATH=/sidecar", "A=1"}))
 }

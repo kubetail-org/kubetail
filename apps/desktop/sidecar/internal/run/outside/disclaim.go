@@ -38,12 +38,12 @@ func disclaimArgs(name string, args []string) []string {
 	return append([]string{disclaimSubcommand, "--", name}, args...)
 }
 
-// disclaimPathEnv carries the program's own PATH past disclaimSubcommand,
-// which looks the program up on its PATH and then gives the program this one.
-// A caller that started the program itself would look it up on its own PATH
-// and give it another, as client-go does for an exec plugin whose env sets
-// PATH.
-const disclaimPathEnv = "KUBETAIL_DISCLAIM_PATH"
+// disclaimEnvPrefix carries the program's own variables past
+// disclaimSubcommand, inert: the subcommand is the sidecar, still charged to
+// Kubetail, and a variable such as DYLD_INSERT_LIBRARIES or PATH would act on
+// it. The subcommand looks the program up on its own PATH, as client-go does
+// for an exec plugin, then gives the program each variable under its name.
+const disclaimEnvPrefix = "KUBETAIL_DISCLAIM_ENV_"
 
 // disclaimMain is disclaimSubcommand on its arguments: -- and the program's
 // argv.
@@ -66,20 +66,21 @@ func disclaimFailed(what string, err error) int {
 	return initFailed
 }
 
-// disclaimEnv is environ with disclaimPathEnv, where set, as PATH in its place.
+// disclaimEnv is environ with each variable disclaimEnvPrefix carries under
+// its own name, in place of any the environment holds.
 func disclaimEnv(environ []string) []string {
-	path, ok := "", false
-	env := make([]string, 0, len(environ))
+	var env, carried []string
 	for _, kv := range environ {
-		if v, found := strings.CutPrefix(kv, disclaimPathEnv+"="); found {
-			path, ok = v, true
-			continue
+		if v, found := strings.CutPrefix(kv, disclaimEnvPrefix); found {
+			carried = append(carried, v)
+		} else {
+			env = append(env, kv)
 		}
+	}
+	for _, kv := range carried {
+		name, _, _ := strings.Cut(kv, "=")
+		env = slices.DeleteFunc(env, func(e string) bool { return strings.HasPrefix(e, name+"=") })
 		env = append(env, kv)
 	}
-	if !ok {
-		return env
-	}
-	env = slices.DeleteFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "PATH=") })
-	return append(env, "PATH="+path)
+	return env
 }

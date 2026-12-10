@@ -325,8 +325,9 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 - `TestTheForwardersCommandIsDisclaimed` — the forwarder's command is its own responsible process, and the forwarder stays charged as its starter is.
 - `TestTheLoginShellIsDisclaimed`, `TestACommandOutsideTheSandboxIsDisclaimed`, `TestTheVersionReadIsDisclaimed`, `TestATaskOutsideTheSandboxIsDisclaimed`, `TestAnAzIsDisclaimed`, `TestAGhIsDisclaimed`, `TestAGcloudIsDisclaimed`, `TestACredentialProcessIsDisclaimed`, `TestAnAccountLookupIsDisclaimed` — each site's program is its own responsible process, started by the forwarder, which stays charged as its starter is.
 - `TestAnExecPluginIsDisclaimed`, `TestTheDisclaimSubcommandBecomesTheProgramDisclaimed` — client-go's exec plugin runs through the sidecar, which becomes the plugin disclaimed, with its pid, environment and directory.
-- `TestAnExecPluginIsLookedUpOnTheSidecarsPath`, `TestTheDisclaimSubcommandGivesTheProgramItsOwnPath` — the plugin is the one client-go would run, with the `PATH` its env sets.
+- `TestAnExecPluginsEnvTakesNoEffectInTheSidecar` — the plugin's env reaches the sidecar, still Kubetail's, under inert names.
+- `TestAnExecPluginIsLookedUpOnTheSidecarsPath`, `TestTheDisclaimSubcommandGivesTheProgramItsOwnVariables` — the plugin is the one client-go would run, with the variables its env sets.
 - `TestTheDisclaimSubcommandKeepsAnIgnoredSignal` — a signal the starter ignores stays ignored.
-- `TestTheBrowserOpenerIsDisclaimed` — the opener `OpenURL` starts is its own responsible process.
+- `TestTheBrowserOpenerIsDisclaimed`, `TestABrowserOpenerThatFailsIsAnError` — the opener `OpenURL` starts is its own responsible process, and one that fails is an error.
 - `TestRESTConfigKeysTheUsersOwnExecPlugin` — the connection key hashes the user's own plugin.
 - `TestASandboxedCommandIsNotDisclaimed` — a sandboxed command stays charged as its starter is.

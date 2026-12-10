@@ -18,13 +18,16 @@ sandbox](2026-12-10-the-login-shell-runs-outside-the-sandbox.md) accepted. The l
 - **A kubeconfig `exec` plugin runs through the sidecar's `outside-disclaim` subcommand**, which
   replaces itself with the plugin, disclaimed, keeping its pid, environment, directory and
   descriptors (`TestAnExecPluginIsDisclaimed`,
-  `TestTheDisclaimSubcommandBecomesTheProgramDisclaimed`). It is looked up on the sidecar's
-  `PATH` and runs with the `PATH` its env sets, as client-go ran it
+  `TestTheDisclaimSubcommandBecomesTheProgramDisclaimed`). Its env rides inert through the
+  sidecar, which is still Kubetail's, so a `DYLD_` variable loads nothing there
+  (`TestAnExecPluginsEnvTakesNoEffectInTheSidecar`). It is looked up on the sidecar's `PATH` and
+  runs with the variables its env sets, as client-go ran it
   (`TestAnExecPluginIsLookedUpOnTheSidecarsPath`), and a signal its starter ignores stays ignored
   (`TestTheDisclaimSubcommandKeepsAnIgnoredSignal`). The connection key still hashes the user's
   own plugin (`TestRESTConfigKeysTheUsersOwnExecPlugin`).
 - **The browser opener runs through the same subcommand**, as `/usr/bin/open` by path, never a
-  program of that name on the login shell's `PATH` (`TestTheBrowserOpenerIsDisclaimed`).
+  program of that name on the login shell's `PATH` (`TestTheBrowserOpenerIsDisclaimed`). One
+  that cannot start or fails is the sign-in's error (`TestABrowserOpenerThatFailsIsAnError`).
 - **Its prompts name it.** A startup file that reads `~/Documents` prompts as the shell, not as
   Kubetail.
 
