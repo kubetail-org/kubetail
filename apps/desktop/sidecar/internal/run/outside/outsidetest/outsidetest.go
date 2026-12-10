@@ -16,7 +16,8 @@
 
 // Package outsidetest pins, for each site that starts a process through
 // outside.Command, that the process and what it left in its group end with
-// the process that started them, killed by SIGKILL.
+// the process that started them, killed by SIGKILL, and on macOS that the
+// process is not charged to its starter for privacy permissions.
 package outsidetest
 
 import (
@@ -28,6 +29,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -76,6 +78,12 @@ func RequireEndsWithItsStarter(t *testing.T, site string) {
 // last line is last, killing the starter once every file named until is made:
 // ready by the program, once it has started the sleep, and returned by the
 // starter, once the site has returned.
+// ShellQuote is s as one sh word, whatever it holds: a temporary folder's
+// path may hold a quote.
+func ShellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
 func requireEndsWithItsStarter(t *testing.T, site, last string, until ...string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -83,17 +91,10 @@ func requireEndsWithItsStarter(t *testing.T, site, last string, until ...string)
 	marker := strconv.Itoa(100000 + rand.IntN(900000))
 	ready, returned := filepath.Join(dir, "ready"), filepath.Join(dir, "returned")
 	program := filepath.Join(dir, "program")
-	script := fmt.Sprintf("#!/bin/sh\nsleep %s &\n: > '%s'\n%s\n", marker, ready, last)
+	script := fmt.Sprintf("#!/bin/sh\nsleep %s &\n: > %s\n%s\n", marker, ShellQuote(ready), last)
 	require.NoError(t, os.WriteFile(program, []byte(script), 0o700))
 
-	starter := exec.Command(os.Args[0])
-	starter.Env = append(os.Environ(), siteEnv+"="+site, programEnv+"="+program, returnedEnv+"="+returned)
-	// Held open, so the starter lives until it is killed.
-	stdin, err := starter.StdinPipe()
-	require.NoError(t, err)
-	require.NoError(t, starter.Start())
-	t.Cleanup(func() { _ = stdin.Close(); _ = starter.Process.Kill(); _ = starter.Wait() })
-
+	starter := startStarter(t, site, program, returned)
 	for _, name := range until {
 		require.Eventually(t, func() bool {
 			_, err := os.Stat(filepath.Join(dir, name))
@@ -105,6 +106,21 @@ func requireEndsWithItsStarter(t *testing.T, site, last string, until ...string)
 
 	requireNoProcess(t, "sleep "+marker)
 	requireNoProcess(t, program)
+}
+
+// startStarter starts this test binary as a starter of site with program,
+// which makes returned once the site has returned and lives until it is
+// killed.
+func startStarter(t *testing.T, site, program, returned string) *exec.Cmd {
+	t.Helper()
+	starter := exec.Command(os.Args[0])
+	starter.Env = append(os.Environ(), siteEnv+"="+site, programEnv+"="+program, returnedEnv+"="+returned)
+	// Held open, so the starter lives until it is killed.
+	stdin, err := starter.StdinPipe()
+	require.NoError(t, err)
+	require.NoError(t, starter.Start())
+	t.Cleanup(func() { _ = stdin.Close(); _ = starter.Process.Kill(); _ = starter.Wait() })
+	return starter
 }
 
 // requireNoProcess waits for no process's command line to match pattern.

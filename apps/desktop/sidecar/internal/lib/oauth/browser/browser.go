@@ -34,7 +34,8 @@ import (
 func Command(goos, rawURL string) (string, []string) {
 	switch goos {
 	case "darwin":
-		return "open", []string{rawURL}
+		// By path: the sidecar's PATH is the login shell's.
+		return "/usr/bin/open", []string{rawURL}
 	case "windows":
 		return "rundll32", []string{"url.dll,FileProtocolHandler", rawURL}
 	default: // linux, *bsd, etc.
@@ -43,7 +44,9 @@ func Command(goos, rawURL string) (string, []string) {
 }
 
 // Open opens rawURL in the default browser. The sidecar inherits the host's GUI
-// session env, so the per-OS opener behaves as it would from the host.
+// session env, so the per-OS opener behaves as it would from the host. The
+// sidecar opens through outside.OpenURL, which on macOS starts the opener
+// apart from Kubetail's privacy permissions.
 func Open(rawURL string) error { // coverage:ignore it opens the real browser, which no test may do
 	name, args := Command(runtime.GOOS, rawURL)
 	return exec.Command(name, args...).Start()

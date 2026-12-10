@@ -245,7 +245,7 @@ func TestCommand(t *testing.T) {
 		name string
 		args []string
 	}{
-		{"darwin", "open", []string{u}},
+		{"darwin", "/usr/bin/open", []string{u}},
 		{"windows", "rundll32", []string{"url.dll,FileProtocolHandler", u}},
 		{"linux", "xdg-open", []string{u}},
 		{"freebsd", "xdg-open", []string{u}},

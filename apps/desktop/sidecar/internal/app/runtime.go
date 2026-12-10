@@ -23,8 +23,8 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/monitor"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/lifecycle"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/oauth/browser"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster"
@@ -141,7 +141,7 @@ func (rt *Runtime) resolver() *graph.Resolver {
 		GitHub:              rt.GitHub,
 		Google:              rt.Google,
 		ProviderCredentials: rt.ProviderCredentials,
-		OpenURL:             browser.Open,
+		OpenURL:             outside.OpenURL,
 		Settings:            rt.Settings,
 		FolderGrants:        rt.FolderGrants,
 		EnvVars:             rt.EnvVars,

@@ -84,5 +84,6 @@ environment, since `setShellEnv` changes it on macOS.
 
 ## Revisit when
 
-The sidecar starts unsandboxed processes so that macOS does not charge them to Kubetail (#2231):
-the TCC risk then goes.
+The TCC risk is closed: the sidecar starts every process outside the sandbox as its own
+responsible process on macOS ([ADR](2026-12-10-start-every-process-outside-the-sandbox-disclaimed.md)).
+Revisit if that ever stops holding.

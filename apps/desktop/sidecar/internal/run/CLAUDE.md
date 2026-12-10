@@ -8,22 +8,25 @@ Posture and the tests that pin it: [`docs/security-model.md`](../../../docs/secu
 ## A process outside the sandbox (`outside`)
 
 **A process outside the sandbox starts through `outside.Command`, one inside it through
-`Sandbox.Command`** (`open` in `lib/oauth/browser` excepted). On Unix its forwarder
+`Sandbox.Command`**, a URL through `outside.OpenURL`. On Unix its forwarder
 (`outside-init`) starts it in a group that dies with the sidecar while the
 forwarder lives. **Stop it by its `Cmd`** (`Stop`,
 `Kill`), never by pid; start and wait through `Cmd`, not exec. A caller replacing
 `SysProcAttr` keeps `Setpgid` or `Setsid`, `Dir` unset. Its test binary runs `outside.Main`
-in `TestMain`; each site has an `outsidetest` kill test. →
+in `TestMain`; each site has an `outsidetest` kill test, and a `RequireDisclaimed` one on macOS. →
 [ADR](../../../docs/adr/2026-12-10-start-every-process-outside-the-sandbox-through-one-function.md),
 [ADR](../../../docs/adr/2026-12-10-the-forwarder-of-a-command-outside-the-sandbox-lives-in-outside.md)
+**On macOS the forwarder spawns it disclaimed**: it holds no privacy grant of Kubetail's;
+one the sidecar does not start (client-go's `exec` plugin) runs through `outside.WrapExecPlugin`
+(`outside-disclaim`). →
+[ADR](../../../docs/adr/2026-12-10-start-every-process-outside-the-sandbox-disclaimed.md)
 
 ## The user's shell (`shellread`, `app/userenv`)
 
 `app.New` runs the user's login shell once per launch, **outside the sandbox**, with the access
 the user's terminal gives the same files (macOS and Linux, with or without a sandbox; never on
 Windows), and again on Refresh PATH, which sets the sandbox's `PATH` and needs a sandbox. Its
-`Env` is set process-wide on macOS, so the connectors' browser opener resolves `open` against it
-too; its `Keys` are never set on the process. The shell is the account record's (`accountShell`), never `$SHELL`. **Only a shell `sandbox.TrustedShell` passes runs outside the sandbox**, the bash tool's at each launch: a system binary the user cannot write. Any other gives way to the system's own → [ADR](../../../docs/adr/2026-12-10-only-a-trusted-shell-runs-outside-the-sandbox.md). The environment is scrubbed and `PATH` starts at
+`Env` is set process-wide on macOS; its `Keys` are never set on the process. The shell is the account record's (`accountShell`), never `$SHELL`. **Only a shell `sandbox.TrustedShell` passes runs outside the sandbox**, the bash tool's at each launch: a system binary the user cannot write. Any other gives way to the system's own → [ADR](../../../docs/adr/2026-12-10-only-a-trusted-shell-runs-outside-the-sandbox.md). The environment is scrubbed and `PATH` starts at
 `DefaultPath`. **`app/userenv` reads the user's environment** (`Resolve`, `Environ`) through
 **`shellread.Read`**; `tools/bash` takes its snapshot through it too. Each asks for an answer, never
 a command. Each run starts through `outside.Command`, in the home. → [ADR: the login shell runs outside the sandbox](../../../docs/adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md),

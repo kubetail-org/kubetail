@@ -31,3 +31,9 @@ func waitExited(pid int) error {
 func outsideAttr(pgid int) *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{Setpgid: true, Pgid: pgid, Pdeathsig: syscall.SIGKILL}
 }
+
+// forkExecOutside is syscall.ForkExec: Linux charges no process to the app
+// that started it.
+func forkExecOutside(path string, argv []string, attr *syscall.ProcAttr) (int, error) {
+	return syscall.ForkExec(path, argv, attr)
+}

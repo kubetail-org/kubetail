@@ -48,7 +48,7 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 | PROC-38 | The sidecar reads from the shell `PATH`, on macOS a compile-time allowlist of variables, and the provider keys, which it never sets. The command is built from the allowlist and constants alone. Only listed names are taken, and only the kind's rules rewrite a value, with a `~` left verbatim rather than expanded. | **Enforced** | — |
 | PROC-39 | A failure installs nothing, leaving the environment and the stored list as they were. | **Enforced** | — |
 | PROC-40 | The login shell runs outside the sandbox, at launch, on Refresh PATH, for Import from shell and for the snapshot, with the access the user's terminal gives the same files. Linux reads it with or without a sandbox. | **By decision** | A harmful startup line first runs, with full access, when Kubetail launches for a user who never opens a terminal. |
-| PROC-43 | On macOS the login shell is charged to Kubetail for privacy permissions (TCC). A startup file reads what the user let Kubetail read, without a prompt, and can send it out. | **By decision** | — |
+| PROC-43 | On macOS a process the sidecar starts outside the sandbox is its own responsible process for privacy permissions (TCC): the login shell, a command or background task outside the sandbox, `bash --version`, `az`, `gh`, `gcloud`, a `credential_process`, the account lookup, a kubeconfig `exec` plugin and the browser opener. It holds none of Kubetail's grants, and its prompts name it. A sandboxed command stays charged to Kubetail. | **Enforced** | A prompt names the program, and the app does not explain why. |
 
 ## Evidence
 
@@ -302,7 +302,7 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 - **Records:** [ADR](../adr/2026-09-07-shell-environment-allowlist.md), [`PATH` from the login shell](../security/2026-10-02-path-from-the-login-shell.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md), [TODO](../TODO.md#security)
 - `TestImportedIsExactlyTheAllowlist` — the command is built from the allowlist and constants alone.
 - `TestParseTakesEachVariablesFrame`, `TestResolveEnvAppliesTheKindOfEachVariable`, `TestResolvePathMakesAnEntryMeaningfulOutsideTheShell`, `TestResolveImportsTheVariablesTheShellExports` — only listed names are taken and only the kind's rules rewrite a value.
-- Note: Widens the exec-plugin surface and selects the browser opener's `open`.
+- Note: Widens the exec-plugin surface.
 
 ### PROC-39
 
@@ -320,6 +320,15 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 
 ### PROC-43
 
-- **Where:** `sidecar/internal/run/shellread`
-- **Records:** [ADR](../adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md), [the login shell runs outside the sandbox](../security/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
-- Note: #2231 starts the sidecar's unsandboxed processes so that macOS does not charge them to Kubetail.
+- **Where:** `sidecar/internal/run/outside`, `sidecar/internal/lib/oauth/browser`, `sidecar/internal/services/kubeconfig/restconfig.go`
+- **Records:** [ADR](../adr/2026-12-10-start-every-process-outside-the-sandbox-disclaimed.md), [processes outside the sandbox are disclaimed](../security/2026-12-10-processes-outside-the-sandbox-are-disclaimed.md), [the login shell runs outside the sandbox](../security/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
+- `TestTheForwardersCommandIsDisclaimed` — the forwarder's command is its own responsible process, and the forwarder stays charged as its starter is.
+- `TestTheLoginShellIsDisclaimed`, `TestACommandOutsideTheSandboxIsDisclaimed`, `TestTheVersionReadIsDisclaimed`, `TestATaskOutsideTheSandboxIsDisclaimed`, `TestAnAzIsDisclaimed`, `TestAGhIsDisclaimed`, `TestAGcloudIsDisclaimed`, `TestACredentialProcessIsDisclaimed`, `TestAnAccountLookupIsDisclaimed` — each site's program is its own responsible process, started by the forwarder, which stays charged as its starter is.
+- `TestAnExecPluginIsDisclaimed`, `TestTheDisclaimSubcommandBecomesTheProgramDisclaimed` — client-go's exec plugin runs through the sidecar, which becomes the plugin disclaimed, with its pid, environment and directory.
+- `TestAnExecPluginsEnvTakesNoEffectInTheSidecar` — the plugin's env reaches the sidecar, still Kubetail's, under inert names.
+- `TestTheCarrierPrefixIsRandomAndStable`, `TestTheDisclaimSubcommandRefusesWhatItCannotStart` — the carriers are this sidecar's alone, and no prefix carries every variable.
+- `TestAnExecPluginIsLookedUpOnTheSidecarsPath`, `TestAnExecPluginsPathIsCleanedAsClientGoCleansIt`, `TestTheDisclaimSubcommandGivesTheProgramItsOwnVariables`, `TestEnvNameIsReadAsOsExecReadsIt` — the plugin is the one client-go would run, with the variables its own run carries restored, every other as it was, and client-go's `KUBERNETES_EXEC_INFO` in place of any the kubeconfig sets.
+- `TestTheDisclaimSubcommandKeepsAnIgnoredSignal` — a signal the starter ignores stays ignored.
+- `TestTheBrowserOpenerIsDisclaimed`, `TestABrowserOpenerThatCannotStartIsAnError` — the opener `OpenURL` spawns is its own responsible process; one that cannot start is an error, and `OpenURL` never waits for it.
+- `TestRESTConfigKeysTheUsersOwnExecPlugin` — the connection key hashes the user's own plugin.
+- `TestASandboxedCommandIsNotDisclaimed` — a sandboxed command stays charged as its starter is.

@@ -38,10 +38,10 @@ import (
 	sdkaws "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
 
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/oauth/browser"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/oskeyring"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/safe"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/llm"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/connectors"
 )
 
@@ -178,7 +178,7 @@ func newWithOptions(cfg Config, opts ...option) (*Service, error) {
 	s := &Service{
 		signin:         signin,
 		keyring:        cfg.Keyring,
-		open:           browser.Open,
+		open:           outside.OpenURL,
 		httpClient:     llm.NoRedirectClient,
 		now:            time.Now,
 		attemptTimeout: attemptTimeout,

@@ -46,6 +46,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside/outsidetest"
 )
 
 // paramsOf is a profile's -D arguments, by name.
@@ -2105,4 +2106,30 @@ func TestTheForwarderIsToldOfTheLifeline(t *testing.T) {
 	assert.Equal(t, []*os.File{s.lifeline}, cmd.ExtraFiles)
 	assert.Equal(t, []string{"/bin/kubetail-sidecar", initSubcommand, lifelineFlag, "3", "--", "/bin/kubetail-sidecar", confineSubcommand, "--", "/bin/sh", "-c", "exit 0"},
 		cmd.Args[len(cmd.Args)-11:])
+}
+
+// A sandboxed command stays charged to Kubetail: a folder the user grants in
+// Kubetail is read under Kubetail's own privacy permission.
+func TestASandboxedCommandIsNotDisclaimed(t *testing.T) {
+	s := confining(t)
+	r := standIn(t).on(s)
+	r.Args = []string{"-c", "echo $$; read _"}
+	ctx, cancel := context.WithTimeout(t.Context(), testutil.Timeout)
+	defer cancel()
+	cmd := command(t, s, ctx, r)
+	stdin, err := cmd.StdinPipe()
+	require.NoError(t, err)
+	stdout, err := cmd.StdoutPipe()
+	require.NoError(t, err)
+	require.NoError(t, cmd.Start())
+	t.Cleanup(func() { _ = stdin.Close(); _ = cmd.Wait() })
+
+	line := make(chan string, 1)
+	go func() {
+		s, _ := bufio.NewReader(stdout).ReadString('\n')
+		line <- s
+	}()
+	pid, err := strconv.Atoi(strings.TrimSpace(testutil.Recv(t, line, "the command's pid")))
+	require.NoError(t, err)
+	assert.Equal(t, outsidetest.ResponsibleFor(t, os.Getpid()), outsidetest.ResponsibleFor(t, pid))
 }

@@ -107,8 +107,9 @@ func parseInitArgs(args []string) (initArgs, error) {
 // is never lost, and starts the command in a process group of its own, which
 // a holder leads. It writes one zero byte on the started pipe once the
 // command has started, or the line saying why it could not, there alone: a
-// full stderr nobody reads yet never holds it back. It answers the process's
-// exit code.
+// full stderr nobody reads yet never holds it back. On macOS the command is
+// its own responsible process for privacy permissions, and the forwarder
+// stays Kubetail's (forkExecOutside). It answers the process's exit code.
 func initMain(args []string) int {
 	a, err := parseInitArgs(args)
 	if err != nil {
@@ -121,7 +122,7 @@ func initMain(args []string) int {
 		_ = started.Close()
 		return initFailed
 	}
-	g := &outsideGroup{forkExec: syscall.ForkExec}
+	g := &outsideGroup{forkExec: forkExecOutside}
 	if err := g.watch(a.control); err != nil {
 		return failed("cannot read the control pipe", err) // coverage:ignore only a descriptor the starter left closed reaches it
 	}
@@ -172,7 +173,7 @@ type outsideGroup struct {
 	killed   bool               // a kill came as the command started
 	status   syscall.WaitStatus // the reaped command's
 
-	forkExec func(string, []string, *syscall.ProcAttr) (int, error) // syscall.ForkExec
+	forkExec func(string, []string, *syscall.ProcAttr) (int, error) // forkExecOutside
 }
 
 // watch reads the control pipe on fd until it ends, which is a kill: the
@@ -216,7 +217,7 @@ func (g *outsideGroup) stop() {
 // kill sends SIGKILL to the command's group. Before the fork it exits at
 // once, under mu so no fork follows it: a change into a directory on a stalled
 // mount ends with the forwarder. During the fork and exec it is kept until
-// the command's pid is known: the command can run before ForkExec returns.
+// the command's pid is known: the command can run before forkExec returns.
 func (g *outsideGroup) kill() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
