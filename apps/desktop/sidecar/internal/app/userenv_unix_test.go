@@ -17,9 +17,7 @@
 package app
 
 import (
-	"bytes"
 	"context"
-	"log/slog"
 	"os"
 	"os/exec"
 	"testing"
@@ -30,6 +28,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/app/userenv"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb/appdbtest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/safe"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/envvars"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
@@ -59,9 +58,7 @@ func TestAKeyFromTheShellIsRedactedAndNeverInherited(t *testing.T) {
 	t.Cleanup(safe.ResetSecrets)
 	t.Setenv("ANTHROPIC_API_KEY", "")
 	require.NoError(t, os.Unsetenv("ANTHROPIC_API_KEY"))
-	var logged bytes.Buffer
-	defer slog.SetDefault(slog.Default())
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	logged := testutil.CaptureLogs(t)
 
 	source := stubUserEnvSource(userenv.Result{
 		Path: []string{"/usr/bin"},
