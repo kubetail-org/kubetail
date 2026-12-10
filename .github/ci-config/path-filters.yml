@@ -13,6 +13,7 @@
 # with an anchor brings its exclusions along.
 shared: &shared
   - .github/actions/plan/**
+  - .github/actions/save-go-cache/**
   - .github/actions/setup-environment/**
   - .github/ci-config/path-filters.yml
   - .github/ci-config/runners.json
@@ -23,6 +24,7 @@ shared: &shared
   - scripts/check-coverage-markers.sh
   - scripts/check-license-headers.sh
   - scripts/cover-profile.sh
+  - scripts/trim-go-cache.go
   - tools/**
   - '!**/*.md'
 cli:
@@ -184,10 +186,13 @@ generated:
 # codeql.yml's alone. A change to codeql.yml analyzes every language.
 codeql:
   - .github/workflows/codeql.yml
-# The nightly stress run's report script, outside every module.
-stress:
+# The Go scripts, outside every module: the nightly stress run's report and
+# save-go-cache's trim.
+scripts-go:
   - scripts/stress.go
   - scripts/stress_test.go
+  - scripts/trim-go-cache.go
+  - scripts/trim-go-cache_test.go
 python:
   - Makefile
   - e2e/**

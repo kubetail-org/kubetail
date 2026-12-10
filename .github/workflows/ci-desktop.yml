@@ -111,9 +111,11 @@ jobs:
   # this job is the one place the _windows.go files are vetted. The sidecar
   # splits by GOARCH on Linux (seccomp_linux_<arch>.go) and by the debug and
   # live-check tags, so each leg vets each set of tags. darwin has a job of its
-  # own, on macOS.
+  # own, on macOS. The linux/amd64 leg also runs staticcheck, over every build
+  # at once. Each leg saves a Go cache of its own, so each starts warm: the
+  # linux/amd64 leg's holds every platform staticcheck compiles.
   desktop-sidecar-vet:
-    name: Vet · Go
+    name: Vet · Go (${{ matrix.goos }}, ${{ matrix.goarch }})
     needs: plan
     if: needs.plan.outputs.go == 'true'
     strategy:
@@ -122,7 +124,7 @@ jobs:
         # Keep in step with scripts/lib/go-builds.sh's sidecar platforms but
         # darwin, which desktop-sidecar-vet-darwin vets.
         include:
-          - {goos: linux, goarch: amd64}
+          - {goos: linux, goarch: amd64, staticcheck: true}
           - {goos: linux, goarch: arm64}
           - {goos: windows, goarch: amd64}
     runs-on: ubuntu-24.04
@@ -130,22 +132,56 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-environment
+      - id: setup
+        uses: ./.github/actions/setup-environment
         with:
           setup-go: "true"
-          go-cache-key: desktop-sidecar-test-linux-amd64
+          go-cache-key: ${{ github.job }}-${{ matrix.goos }}-${{ matrix.goarch }}
           go-cache-mode: ${{ env.CACHE_MODE }}
+      # Staticcheck keeps its analysis apart from GOCACHE, so it has a small
+      # cache of its own.
+      - name: Restore staticcheck cache
+        if: matrix.staticcheck && env.CACHE_MODE != 'rebuild'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/staticcheck
+          # Never matches, so restore-keys finds the newest cache.
+          key: doesntexist
+          restore-keys: ${{ github.job }}-staticcheck-ubuntu-24.04-run-
       - name: Vet
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
         run: make vet-desktop-sidecar FULL=1
+      # After a failed vet too, so a run reports every finding.
+      - name: Run staticcheck
+        if: ${{ !cancelled() && matrix.staticcheck }}
+        env:
+          STATICCHECK_CACHE: ${{ runner.temp }}/staticcheck
+        run: make staticcheck-desktop-sidecar
+      # After every check passed, so a failed job leaves the last caches the
+      # newest.
+      - name: Save staticcheck cache
+        if: matrix.staticcheck && env.CACHE_MODE != 'use'
+        uses: ./.github/actions/save-go-cache
+        with:
+          path: ${{ runner.temp }}/staticcheck
+          key: ${{ github.job }}-staticcheck-ubuntu-24.04-run-${{ github.run_id }}
+          restored-at: ${{ steps.setup.outputs.go-cache-restored-at }}
+          trim: ${{ runner.temp }}/staticcheck
+      - name: Save Go cache
+        if: env.CACHE_MODE != 'use'
+        uses: ./.github/actions/save-go-cache
+        with:
+          path: ${{ steps.setup.outputs.go-cache-path }}
+          key: ${{ steps.setup.outputs.go-cache-key }}
+          restored-at: ${{ steps.setup.outputs.go-cache-restored-at }}
 
   # On macOS, so the darwin build compiles with cgo, as its release does: from
   # Linux it compiles the cgo-free files in their place. Staticcheck sees darwin
-  # alone here, so its unused-code check is off; the Linux job runs it over
-  # every build. It also tests the keyring of the darwin builds that never
-  # ship: debug, and cgo-free.
+  # alone here, so its unused-code check is off; Vet · Go's linux/amd64 leg
+  # runs it over every build. It also tests the keyring of the darwin builds
+  # that never ship: debug, and cgo-free.
   desktop-sidecar-vet-darwin:
     name: Vet · Go (darwin, arm64)
     needs: plan
@@ -168,51 +204,6 @@ jobs:
         run: make staticcheck-desktop-sidecar
       - name: Test the keyring of the dev and cgo-free builds
         run: make test-desktop-sidecar-keyring
-
-  # Saves a Go cache of its own: staticcheck compiles every dependency for
-  # each platform it checks, linux/amd64 among them.
-  desktop-sidecar-staticcheck:
-    name: Staticcheck · Go
-    needs: plan
-    if: needs.plan.outputs.go == 'true'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - id: setup
-        uses: ./.github/actions/setup-environment
-        with:
-          setup-go: "true"
-          go-cache-key: ${{ github.job }}
-          go-cache-mode: ${{ env.CACHE_MODE }}
-      # Staticcheck keeps its analysis apart from GOCACHE, so it has a small
-      # cache of its own.
-      - name: Restore staticcheck cache
-        if: env.CACHE_MODE != 'rebuild'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/staticcheck
-          # Never matches, so restore-keys finds the newest cache.
-          key: doesntexist
-          restore-keys: ${{ github.job }}-ubuntu-24.04-run-
-      - name: Run staticcheck
-        env:
-          STATICCHECK_CACHE: ${{ runner.temp }}/staticcheck
-        run: make staticcheck-desktop-sidecar
-      - name: Save staticcheck cache
-        if: env.CACHE_MODE != 'use'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/staticcheck
-          key: ${{ github.job }}-ubuntu-24.04-run-${{ github.run_id }}
-      # After the run passed, so a failed job leaves the last cache the newest.
-      - name: Save Go cache
-        if: env.CACHE_MODE != 'use'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.setup.outputs.go-cache-path }}
-          key: ${{ steps.setup.outputs.go-cache-key }}
 
   desktop-host-lint:
     name: Lint · Rust
@@ -364,10 +355,11 @@ jobs:
       # the newest. The test flags must match a PR's, or a PR replays nothing.
       - name: Save Go cache
         if: env.CACHE_MODE != 'use'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/save-go-cache
         with:
           path: ${{ steps.setup.outputs.go-cache-path }}
           key: ${{ steps.setup.outputs.go-cache-key }}
+          restored-at: ${{ steps.setup.outputs.go-cache-restored-at }}
 
   # Builds Kubetail's own bwrap and pasta, loads their AppArmor profiles through
   # the .deb's postinst on a stock 24.04, where user namespaces are restricted,
@@ -558,7 +550,7 @@ jobs:
     name: Prune · Caches
     needs:
       - plan
-      - desktop-sidecar-staticcheck
+      - desktop-sidecar-vet
       - desktop-sidecar-test
       - desktop-host-vet
       - desktop-host-test
@@ -579,5 +571,5 @@ jobs:
       - uses: ./.github/actions/prune-caches
         with:
           caches: >-
-            desktop-sidecar-staticcheck desktop-sidecar-test desktop-host-vet
+            desktop-sidecar-vet desktop-sidecar-test desktop-host-vet
             desktop-host-test desktop-host-test-release node-cache

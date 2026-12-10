@@ -105,38 +105,12 @@ jobs:
       - name: Lint
         run: make lint-cluster-api
 
-  # One leg per platform, on Linux. Restores Build and Test · Go's linux/amd64
-  # cache and saves none.
+  # Vets each platform scripts/lib/go-builds.sh lists, on Linux: the Windows
+  # runners run tests alone, so this is the one place the _windows.go files
+  # are vetted. Then staticcheck, over every platform at once. Its Go cache
+  # holds every platform's build, so each check here starts warm.
   cluster-api-vet:
     name: Vet · Go
-    needs: plan
-    if: needs.plan.outputs.go == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        # Keep in step with scripts/lib/go-builds.sh's platforms.
-        goos:
-          - linux
-          - windows
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-environment
-        with:
-          setup-go: "true"
-          go-cache-key: cluster-api-test-linux-amd64
-          go-cache-mode: ${{ env.CACHE_MODE }}
-      - name: Vet
-        env:
-          GOOS: ${{ matrix.goos }}
-        run: make vet-cluster-api FULL=1
-
-  # Saves a Go cache of its own: staticcheck compiles every dependency for
-  # each platform it checks, linux/amd64 among them.
-  cluster-api-staticcheck:
-    name: Staticcheck · Go
     needs: plan
     if: needs.plan.outputs.go == 'true'
     runs-on: ubuntu-24.04
@@ -160,23 +134,36 @@ jobs:
           # Never matches, so restore-keys finds the newest cache.
           key: doesntexist
           restore-keys: ${{ github.job }}-ubuntu-24.04-run-
+      - name: Vet (linux)
+        run: make vet-cluster-api FULL=1
+      # Each check runs after a failed one, so a run reports every finding.
+      - name: Vet (windows)
+        if: ${{ !cancelled() }}
+        env:
+          GOOS: windows
+        run: make vet-cluster-api FULL=1
       - name: Run staticcheck
+        if: ${{ !cancelled() }}
         env:
           STATICCHECK_CACHE: ${{ runner.temp }}/staticcheck
         run: make staticcheck-cluster-api
+      # After every check passed, so a failed job leaves the last caches the
+      # newest.
       - name: Save staticcheck cache
         if: env.CACHE_MODE != 'use'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/save-go-cache
         with:
           path: ${{ runner.temp }}/staticcheck
           key: ${{ github.job }}-ubuntu-24.04-run-${{ github.run_id }}
-      # After the run passed, so a failed job leaves the last cache the newest.
+          restored-at: ${{ steps.setup.outputs.go-cache-restored-at }}
+          trim: ${{ runner.temp }}/staticcheck
       - name: Save Go cache
         if: env.CACHE_MODE != 'use'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/save-go-cache
         with:
           path: ${{ steps.setup.outputs.go-cache-path }}
           key: ${{ steps.setup.outputs.go-cache-key }}
+          restored-at: ${{ steps.setup.outputs.go-cache-restored-at }}
 
   rust-lint:
     name: Lint · Rust
@@ -248,10 +235,11 @@ jobs:
       # the newest. The test flags must match a PR's, or a PR replays nothing.
       - name: Save Go cache
         if: env.CACHE_MODE != 'use'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/save-go-cache
         with:
           path: ${{ steps.setup.outputs.go-cache-path }}
           key: ${{ steps.setup.outputs.go-cache-key }}
+          restored-at: ${{ steps.setup.outputs.go-cache-restored-at }}
 
   # Vet · Rust's clippy type-checks the build; this links the binaries, then
   # runs the tests. A debug build, so cargo test reuses its artifacts.
@@ -353,7 +341,7 @@ jobs:
     name: Prune · Caches
     needs:
       - plan
-      - cluster-api-staticcheck
+      - cluster-api-vet
       - cluster-api-test
       - rust-vet
       - rust-test
@@ -369,4 +357,4 @@ jobs:
           sparse-checkout: .github/actions/prune-caches
       - uses: ./.github/actions/prune-caches
         with:
-          caches: cluster-api-staticcheck cluster-api-test rust-vet rust-test
+          caches: cluster-api-vet cluster-api-test rust-vet rust-test

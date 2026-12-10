@@ -26,7 +26,7 @@ It needs `uv`, Go and `shellcheck`; CI's `Lint · YAML` runs it. A change to `sc
 - **Only runs on `main` save CI caches; PRs only read them.** Each `ci-*.yml`'s `CACHE_MODE` decides, and its `Prune · Caches` keeps the newest of each cache its own jobs save.
 - **The BuildKit caches `Build · Docker` saves are the exception**: their blobs are shared across scopes, so `ci.yml`'s `Prune · BuildKit` prunes them once, after `cli` and `cluster`, and only when both areas' Docker builds succeeded. It keeps the newest index of each scope and the blobs accessed since the run was created (`scripts/prune-buildkit-caches.sh`).
 - **A cache key starts with its job id**, so a job id is unique across the `ci-*.yml` files.
-- **Only the `*-test` and `*-staticcheck` jobs save a Go cache at the end**; vet, Alpine, 386 and E2E restore a test job's. A test job's flags must match a PR's, or a PR replays no cached test result.
+- **Only the Go `*-test` and `*-vet` jobs save a Go cache, at the end, through `actions/save-go-cache`**, which first deletes the entries the job did not use; Alpine, 386 and E2E restore a test job's. A test job's flags must match a PR's, or a PR replays no cached test result.
 
 ## Platforms
 
@@ -43,7 +43,7 @@ It needs `uv`, Go and `shellcheck`; CI's `Lint · YAML` runs it. A change to `sc
 
 - **A step that runs a `vet-`, `test-` or `cover-<area>` target passes `FULL=1`**, on the `make` line or in `env:`. Under `CI=true`, which every runner sets, the target fails without it.
 - **Each area measures its coverage in its own `coverage-*.yml`**, on the same filter keys as its `ci-*.yml`, so a path that runs a language's tests measures its coverage too. Its uploads carry the area's Codecov flags, and its gate reads the area's component in `codecov.yml`; a new area adds both, with its flags in `flag_management`. No area's flags may measure another component's paths. A coverage job runs `bash scripts/cover-profile.sh <area> <out>`, as `scripts/cover-changed.sh` does under `FULL=1`. A new coverage area also gets a case in `scripts/cover-changed.sh`, a `cover-<area>` target and a case in `scripts/cover-changed.bats`, which runs each area's suite and checks it lists a known uncovered line. The tools it runs live in `tools/`.
-- **Each `stress-<area>.yml` runs its area's tests with `-shuffle=on`, `-count` and several `-cpu` values, with and without `-race`**, and opens an issue labelled with the area per failing test, or per package that fails outside one, with its output. It runs `bash scripts/stress.sh <area>`; its report script, `scripts/stress.go`, is tested by `make test-tools`. → [ADR: run the stress tests as one workflow per area](../docs/adr/2026-11-26-run-the-stress-tests-as-one-workflow-per-area.md)
+- **Each `stress-<area>.yml` runs its area's tests with `-shuffle=on`, `-count` and several `-cpu` values, with and without `-race`**, and opens an issue labelled with the area per failing test, or per package that fails outside one, with its output. It runs `bash scripts/stress.sh <area>`; its report script, `scripts/stress.go`, is tested by `make test-tools`, as every Go script in `scripts/` is. → [ADR: run the stress tests as one workflow per area](../docs/adr/2026-11-26-run-the-stress-tests-as-one-workflow-per-area.md)
 - **`audit.yml` fails a PR only for the advisories it brings in**, and audits the whole tree on `main` and nightly. A failure there opens a `security` issue.
 
 ## Releases

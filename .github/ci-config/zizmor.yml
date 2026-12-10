@@ -26,7 +26,7 @@ rules:
   # that step; moving the step moves the line.
   github-env:
     ignore:
-      - action.yml:302
+      - action.yml:308
 
   # The prow action reads the comment only to match /assign and /unassign, runs
   # no code from the repository, and holds `issues: write` alone.

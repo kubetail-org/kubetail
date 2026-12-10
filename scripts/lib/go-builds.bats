@@ -31,14 +31,31 @@ gofile() {
   [ "$output" = "darwin - - ./..." ]
 }
 
+@test "go_builds checks the sidecar whole on linux/amd64 and each other platform where it differs" {
+  tagged_packages() { :; }
+  platform_packages() { [ "$2/$3" = linux/arm64 ] || printf '%s\n' "example.com/$2" example.com/c; }
+  run go_builds apps/desktop/sidecar
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s\n' 'linux amd64 - ./...' 'darwin arm64 - example.com/darwin example.com/c' \
+    'windows amd64 - example.com/windows example.com/c' 'linux - livecache,liveswitch ./internal/agent/catalog')" ]
+}
+
 @test "go_builds with GO_BUILDS=host keeps each set of the sidecar's tags" {
   tagged_packages() { printf '%s\n' example.com/a example.com/b; }
+  platform_packages() { echo example.com/c; }
   GO_BUILDS=host run go_builds apps/desktop/sidecar
   [ "$output" = "$(printf 'darwin - %s\n' '- ./...' 'debug example.com/a example.com/b' 'livecache,liveswitch ./internal/agent/catalog')" ]
 }
 
 @test "go_builds fails when the sidecar's packages cannot be listed" {
   tagged_packages() { return 1; }
+  run go_builds apps/desktop/sidecar
+  [ "$status" -ne 0 ]
+}
+
+@test "go_builds fails when the sidecar's packages on a platform cannot be listed" {
+  tagged_packages() { :; }
+  platform_packages() { return 1; }
   run go_builds apps/desktop/sidecar
   [ "$status" -ne 0 ]
 }
@@ -58,6 +75,7 @@ gofile() {
   gofile xtest/debug_test.go xtest_test debug
   gofile linux/linux.go linux
   gofile linux/debug_windows.go linux debug
+  gofile release/release.go release '!debug'
   gofile plain/plain.go plain
   GOWORK=off run tagged_packages "$mod" linux debug
   [ "$status" -eq 0 ]
@@ -83,7 +101,32 @@ gofile() {
   [ "$output" = "" ]
 }
 
+@test "platform_packages lists every package whose files differ from linux/amd64's, tests included, and none it does not build" {
+  [ -n "$real_go" ] || skip "needs go"
+  PATH="${PATH#"$bin:"}"
+  mod="$BATS_TEST_TMPDIR/mod"
+  mkdir -p "$mod"
+  printf 'module example.com/m\n\ngo 1.21\n' >"$mod/go.mod"
+  gofile m.go m
+  gofile m_windows.go m
+  gofile test/test.go test
+  gofile test/test_windows_test.go test
+  gofile arch/arch.go arch
+  gofile arch/arch_arm64.go arch
+  gofile only/only_windows.go only
+  gofile linuxonly/linuxonly_linux.go linuxonly
+  gofile plain/plain.go plain
+  GOWORK=off run platform_packages "$mod" windows amd64
+  [ "$status" -eq 0 ]
+  [ "$output" = $'example.com/m\nexample.com/m/only\nexample.com/m/test' ]
+  GOWORK=off run platform_packages "$mod" linux arm64
+  [ "$output" = example.com/m/arch ]
+  GOWORK=off run platform_packages "$mod" linux amd64
+  [ "$output" = "" ]
+}
+
 @test "go_builds gives the sidecar's macOS debug build cgo" {
+  platform_packages() { :; }
   tagged_packages() { [ "$2" != darwin ] || [ "${CGO_ENABLED:-}" = 1 ] && echo "example.com/$2"; }
   run go_builds apps/desktop/sidecar
   [[ "$output" == *$'\nlinux - debug example.com/linux\n'* ]]

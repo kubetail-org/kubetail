@@ -553,22 +553,23 @@ else
 	bash scripts/test-changed.sh repo
 endif
 
-# tools/ is a module outside go.work, and scripts/stress.go, the stress
-# report, a file outside any module.
-STRESS_GO := scripts/stress.go scripts/stress_test.go
+# tools/ is a module outside go.work, and the Go scripts in scripts/ are files
+# outside any module: the stress report and the CI Go cache trim. Each script
+# is a main of its own, so each is vetted and tested apart.
+SCRIPTS_GO := stress trim-go-cache
 
-lint-tools: ## Check tools/'s and scripts/stress.go's Go formatting, and tools/'s and scripts/' license headers
+lint-tools: ## Check tools/'s and scripts/' Go formatting, and tools/'s and scripts/' license headers
 	sh scripts/check-license-headers.sh tools scripts
 	cd tools && test -z "$$(gofmt -l .)"
-	test -z "$$(gofmt -l $(STRESS_GO))"
+	test -z "$$(gofmt -l $(foreach s,$(SCRIPTS_GO),scripts/$(s).go scripts/$(s)_test.go))"
 
-vet-tools: ## Vet tools/ and scripts/stress.go
+vet-tools: ## Vet tools/ and scripts/' Go scripts
 	cd tools && go vet ./...
-	go vet $(STRESS_GO)
+	$(foreach s,$(SCRIPTS_GO),go vet scripts/$(s).go scripts/$(s)_test.go &&) true
 
-test-tools: ## Test tools/ and scripts/stress.go
+test-tools: ## Test tools/ and scripts/' Go scripts
 	cd tools && go test ./...
-	go test $(STRESS_GO)
+	$(foreach s,$(SCRIPTS_GO),go test scripts/$(s).go scripts/$(s)_test.go &&) true
 
 # scripts/generate.sh
 generate: ## Regenerate the committed protoc, gqlgen, codegen and CLI config output, the desktop's included
