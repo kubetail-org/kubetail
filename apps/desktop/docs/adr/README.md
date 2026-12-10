@@ -113,7 +113,7 @@ What differs here:
 | 2026-10-02 | [The sandbox's zones are Kubetail's lists, and its environment one table](2026-10-02-the-sandboxs-zones-are-kubetails-lists.md) | sidecar | Accepted |
 | 2026-10-02 | [Bound a sandboxed run's processes with resource limits set inside the run](2026-10-02-process-limits-are-set-inside-the-run.md) | sidecar | Accepted |
 | 2026-10-03 | [Authorization is binary, and a prompt is a denial the user may lift](2026-10-03-authorization-is-binary-and-a-prompt-is-a-denial-the-user-may-lift.md) | sidecar | Accepted |
-| 2026-10-04 | [Run the login shell in the sandbox](2026-10-04-the-login-shell-runs-in-the-sandbox.md) | sidecar | Accepted |
+| 2026-10-04 | [Run the login shell in the sandbox](2026-10-04-the-login-shell-runs-in-the-sandbox.md) | sidecar | Superseded by [2026-12-10-the-login-shell-runs-outside-the-sandbox](2026-12-10-the-login-shell-runs-outside-the-sandbox.md) |
 | 2026-10-04 | [A prompt names the action and offers a duration](2026-10-04-a-prompt-names-the-action-and-offers-a-duration.md) | cross-cutting | Accepted |
 | 2026-10-04 | [Network is the user's switch](2026-10-04-network-is-the-users-switch.md) | cross-cutting | Accepted |
 | 2026-10-04 | [Ship Kubetail's own pasta, with passt's profile for it](2026-10-04-kubetail-ships-its-own-pasta.md) | cross-cutting | Accepted |
@@ -278,3 +278,4 @@ What differs here:
 | 2026-12-08 | [Keep a crash-loop incident open while its Pod reads as recovering](2026-12-08-keep-a-crash-loop-incident-open-while-its-pod-reads-as-recovering.md) | sidecar | Accepted |
 | 2026-12-08 | [Judge a crash loop's retry in the monitor, from the last run's times the cache stores](2026-12-08-judge-a-crash-loops-retry-in-the-monitor-from-the-last-runs-times.md) | sidecar | Accepted |
 | 2026-12-08 | [Give the folder_grants table one owning service](2026-12-08-give-the-folder-grants-table-one-owning-service.md) | sidecar | Accepted |
+| 2026-12-10 | [Run the login shell outside the sandbox](2026-12-10-the-login-shell-runs-outside-the-sandbox.md) | sidecar | Accepted |

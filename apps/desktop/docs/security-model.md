@@ -224,7 +224,7 @@ must reproduce. A row's **Residual** is what its protection leaves open.
 | [Cloud platforms and GitHub](security-model/cloud-platforms.md) | 42 | 0 | 0 | 30 | 0 | 0 |
 | [Cluster data and the caches](security-model/cluster-data.md) | 6 | 3 | 0 | 3 | 3 | 0 |
 | [The cluster proxy and permissions](security-model/cluster-proxy.md) | 55 | 0 | 0 | 2 | 0 | 0 |
-| [Commands and the approval request](security-model/commands.md) | 48 | 0 | 0 | 44 | 0 | 0 |
+| [Commands and the approval request](security-model/commands.md) | 49 | 0 | 0 | 43 | 0 | 0 |
 | [Sign-in, connectors and stored credentials](security-model/credentials.md) | 18 | 11 | 1 | 3 | 0 | 0 |
 | [The file and web tools](security-model/file-tools.md) | 57 | 0 | 0 | 0 | 0 | 0 |
 | [Kubetail's folders and links](security-model/folders.md) | 26 | 0 | 0 | 3 | 0 | 0 |
@@ -234,12 +234,12 @@ must reproduce. A row's **Residual** is what its protection leaves open.
 | [Model providers and what leaves the machine](security-model/model-providers.md) | 22 | 0 | 0 | 19 | 0 | 14 |
 | [Monitoring](security-model/monitoring.md) | 10 | 0 | 0 | 4 | 0 | 0 |
 | [Notifications](security-model/notifications.md) | 5 | 1 | 1 | 1 | 0 | 0 |
-| [The sandbox: files and the fence](security-model/sandbox-files.md) | 42 | 0 | 0 | 6 | 0 | 0 |
+| [The sandbox: files and the fence](security-model/sandbox-files.md) | 42 | 0 | 0 | 5 | 0 | 0 |
 | [The sandbox: network and the run's door](security-model/sandbox-network.md) | 16 | 0 | 0 | 5 | 0 | 0 |
-| [The sandbox: environment, PATH and processes](security-model/sandbox-process.md) | 28 | 0 | 0 | 14 | 0 | 0 |
+| [The sandbox: environment, PATH and processes](security-model/sandbox-process.md) | 25 | 0 | 0 | 16 | 0 | 0 |
 | [Supply chain, release and updates](security-model/supply-chain.md) | 14 | 4 | 10 | 8 | 3 | 0 |
 | [The webview and the windows](security-model/webview.md) | 20 | 0 | 0 | 3 | 0 | 0 |
-| **All** | 458 | 19 | 14 | 150 | 6 | 14 |
+| **All** | 456 | 19 | 14 | 150 | 6 | 14 |
 <!-- index:stop -->
 
 `make lint-desktop` checks every row against the code: each cited test and file exists,

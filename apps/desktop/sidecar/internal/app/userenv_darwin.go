@@ -41,7 +41,3 @@ func setShellEnv(env map[string]string) {
 		"variables", strings.Join(names, ","),
 	)
 }
-
-// skipStartupRead is false: the environment import needs the login shell
-// whether or not there is a sandbox to run it in.
-func skipStartupRead(bool) bool { return false }

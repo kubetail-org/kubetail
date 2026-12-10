@@ -111,8 +111,8 @@ func TestOnlyAPlaceholderPassesTheCheck(t *testing.T) {
 	}
 }
 
-// Unpassable names every placeholder still, so a caller that builds no mount,
-// the sandboxed login shell among them, passes none of them.
+// Unpassable names every placeholder still, so a caller that builds no mount
+// passes none of them.
 func TestEveryAWSNameIsUnpassable(t *testing.T) {
 	t.Parallel()
 

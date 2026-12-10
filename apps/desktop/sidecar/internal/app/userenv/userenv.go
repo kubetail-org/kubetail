@@ -15,9 +15,9 @@
 //go:build unix
 
 // Package userenv reads the user's environment as their startup files set
-// it, from the login shell their account names, in the sandbox where the
-// machine has one. Resolve runs the shell once, in a scrubbed environment, and
-// reads three things from it: the PATH the sandbox finds programs on; an
+// it, from the login shell their account names, run outside the sandbox.
+// Resolve runs the shell once, in a scrubbed environment, and reads three
+// things from it: the PATH the sandbox finds programs on; an
 // allowlisted set of the environment, which a macOS GUI launch does not
 // inherit from launchd: without it, kubeconfig `exec` credential plugins on
 // the shell PATH are not found, and the ones that are run against the wrong
@@ -194,8 +194,6 @@ const (
 	// ReasonUnsupportedShell is a shell Environ cannot ask: nushell runs no
 	// posix command.
 	ReasonUnsupportedShell = "unsupported shell"
-	// Environ runs in the sandbox only.
-	reasonNoSandbox = "no sandbox"
 )
 
 // Fault is a failed read, carrying exactly what the caller may log.
@@ -220,20 +218,15 @@ type Result struct {
 	Keys map[string]string
 }
 
-// resolveThrough runs the login shell find answers once, through shells, and
-// reads its PATH, the allowlist and the keys named. The deadline is ctx's.
-func resolveThrough(ctx context.Context, shells *shellexec.Runner, find ShellLookup, keys []string) (Result, *Fault) {
-	// Before the lookup, which can wait out the deadline for a shell that
-	// would not run.
-	if f := shells.CheckHome(); f != nil {
-		return Result{}, f
-	}
+// resolveThrough runs the login shell find answers once, and reads its PATH,
+// the allowlist and the keys named. The deadline is ctx's.
+func resolveThrough(ctx context.Context, find ShellLookup, keys []string) (Result, *Fault) {
 	shell, f := findShellOrTimeout(ctx, find)
 	if f != nil {
 		return Result{}, f
 	}
 	kind := kindOf(shell, keys)
-	out, f := shells.Run(ctx, shellexec.Command{Shell: shell, Args: kind.args, Env: scrubbedEnv(shell), Limit: maxOutputBytes, Done: func(buf []byte, _ int) bool {
+	out, f := shellexec.Run(ctx, shellexec.Command{Shell: shell, Args: kind.args, Env: scrubbedEnv(shell), Limit: maxOutputBytes, Done: func(buf []byte, _ int) bool {
 		_, ok := parse(buf, kind.frames)
 		return ok
 	}})

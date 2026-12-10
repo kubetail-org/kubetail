@@ -2919,7 +2919,7 @@ type Query {
   "A Get of the value of one scope's variable, a refused one's too: a cluster's, or with no `clusterID` every cluster's. No list carries a value, so the webview holds one only while it is shown. Null for a name the scope does not hold. User text: draw it through VisibleText."
   envVarValueGet(clusterID: ClusterID, name: String!): String
 
-  "A Get of what the user's login shell exports that `envVarsImport` may add for every cluster's sandboxed commands, by name: every one a sandboxed command may have, a credential's too, but none every cluster's list holds, without their values: `envVarShellValueGet` reads one. Each runs the login shell once. Refused KUBETAIL_VALIDATION_ERROR on a machine with no sandbox, and when the shell does not answer."
+  "A Get of what the user's login shell exports that `envVarsImport` may add for every cluster's sandboxed commands, by name: every one a sandboxed command may have, a credential's too, but none every cluster's list holds, without their values: `envVarShellValueGet` reads one. Each runs the login shell once. Refused KUBETAIL_VALIDATION_ERROR on Windows, which reads no login shell, and when the shell does not answer."
   envVarShellCandidatesGet: [EnvVarShellCandidate!]!
 
   "A Get of the value the user's login shell exports now for a name `envVarShellCandidatesGet` offers. Each runs the login shell once; the value is kept for the request alone. Null for a name the shell does not offer. Refused as `envVarShellCandidatesGet` is. User text: draw it through VisibleText."
@@ -3043,7 +3043,7 @@ type Mutation {
   "Set a variable in one scope, from the next command that starts: a new name joins the scope's end, a listed one changes in place. Refused KUBETAIL_VALIDATION_ERROR, with the reason, for a name or value its target's commands may not have or a new name when the scope is full, and KUBETAIL_RECORD_NOT_FOUND for a missing cluster. Returns the scope's list as it stands now."
   envVarSet(clusterID: ClusterID, name: String!, value: String!, target: EnvVarTarget!): [EnvVar!]!
 
-  "Add each name picked to every cluster's variables for sandboxed commands, with the value the login shell exports now. A name the list holds keeps its value. All or nothing: refused KUBETAIL_VALIDATION_ERROR, with the reason, for a name `envVarShellCandidatesGet` would not offer, an import that would overfill the list, a machine with no sandbox, and a shell that does not answer. Returns every cluster's list as it stands now; KUBETAIL_SAVED_UNREAD when it took but the list could not be read back."
+  "Add each name picked to every cluster's variables for sandboxed commands, with the value the login shell exports now. A name the list holds keeps its value. All or nothing: refused KUBETAIL_VALIDATION_ERROR, with the reason, for a name `envVarShellCandidatesGet` would not offer, an import that would overfill the list, Windows, and a shell that does not answer. Returns every cluster's list as it stands now; KUBETAIL_SAVED_UNREAD when it took but the list could not be read back."
   envVarsImport(names: [String!]!): [EnvVar!]!
 
   "Remove a scope's variable, a refused one too. Refused KUBETAIL_VALIDATION_ERROR, with the reason, for a name not set. Returns the scope's list as it stands now."

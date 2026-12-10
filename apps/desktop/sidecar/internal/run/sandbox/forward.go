@@ -25,6 +25,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strconv"
 )
 
@@ -48,10 +49,10 @@ func ForwarderArgs(r Relay) []string {
 	return append(args, "--")
 }
 
-// initFailed is the forwarder's or the shell launcher's own failure, clear of
+// InitFailed is the forwarder's or the shell launcher's own failure, clear of
 // the shell's 126 and 127. A command can exit 125 itself, so the subcommand's
 // line on stderr is what tells the two apart.
-const initFailed = 125
+const InitFailed = 125
 
 // initArgs is sandbox-init's command line.
 type initArgs struct {
@@ -64,6 +65,7 @@ type initArgs struct {
 	// on stdin.
 	stderrOnStdin bool
 	lifeline      int      // the lifeline's descriptor, -1 for none
+	dir           string   // the child's directory, empty for the forwarder's
 	argv          []string // the command to run as the child
 }
 
@@ -89,7 +91,11 @@ const stderrOnStdinFlag = "--stderr-on-stdin"
 // theirs, and the run has started.
 const runStarted = "\x00sandbox-init: started\x00"
 
-// parseInitArgs reads [--stderr-on-stdin] [--lifeline <fd>] [--socket <path>
+// dirFlag names the child's directory, which the forwarder changes into for
+// it, so a stalled mount holds the forwarder and never a fork of the sidecar.
+const dirFlag = "--dir"
+
+// parseInitArgs reads [--stderr-on-stdin] [--lifeline <fd>] [--dir <path>] [--socket <path>
 // (--port <n> | --listener <fd>)] -- <argv…>, a socket with one of the two or
 // neither; flag stops at the --, so argv is never read as flags.
 func parseInitArgs(args []string) (initArgs, error) {
@@ -101,6 +107,7 @@ func parseInitArgs(args []string) (initArgs, error) {
 	fs.IntVar(&a.listener, listenerFlag[2:], -1, "")
 	fs.BoolVar(&a.stderrOnStdin, stderrOnStdinFlag[2:], false, "")
 	lifelineVar(fs, &a.lifeline)
+	fs.StringVar(&a.dir, dirFlag[2:], "", "")
 	if err := fs.Parse(args); err != nil {
 		return initArgs{}, err
 	}
@@ -120,6 +127,8 @@ func parseInitArgs(args []string) (initArgs, error) {
 		return initArgs{}, errors.New("no --listener above the standard streams and apart from the lifeline")
 	case a.socket != "" && !hasListener && (a.port < 1 || a.port > 65535):
 		return initArgs{}, errors.New("no --port from 1 to 65535")
+	case set[dirFlag[2:]] && !filepath.IsAbs(a.dir):
+		return initArgs{}, errors.New("no absolute --dir")
 	case len(a.argv) == 0:
 		return initArgs{}, errors.New("no command")
 	}
@@ -152,8 +161,8 @@ func count(v string) (int, error) {
 }
 
 // fail writes the subcommand's one line on stderr, which is the run's output,
-// so the model reads why, and answers initFailed.
+// so the model reads why, and answers InitFailed.
 func fail(stderr io.Writer, command, what string, err error) int {
 	fmt.Fprintf(stderr, "%s: %s: %v\n", command, what, err)
-	return initFailed
+	return InitFailed
 }

@@ -103,6 +103,6 @@ func execLimited(path string, a confineArgs) int { // coverage:ignore only sandb
 	line = strconv.AppendUint(line, uint64(errno), 10)
 	line = append(line, '\n')
 	_, _, _ = unix.RawSyscall(unix.SYS_WRITE, 2, uintptr(unsafe.Pointer(&line[0])), uintptr(len(line)))
-	_, _, _ = unix.RawSyscall(unix.SYS_EXIT_GROUP, initFailed, 0, 0)
-	return initFailed
+	_, _, _ = unix.RawSyscall(unix.SYS_EXIT_GROUP, InitFailed, 0, 0)
+	return InitFailed
 }

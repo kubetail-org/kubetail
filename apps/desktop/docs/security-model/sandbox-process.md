@@ -2,7 +2,7 @@
 
 [← Security model](../security-model.md)
 
-A sandboxed command starts with what Kubetail gives it and nothing else. Its environment is one table, so no credential variable rides in. Its `PATH` is one setting the user writes, and a folder is searched only when a rule already opens it. Its processes are bounded, gain no root, trace no other process and read no kernel keyring. The same rule holds for the commands Kubetail runs on its own initiative: the Sandbox console, the executable probe and the login shell's run. These rows defend against a command the model wrote and against what the user's startup files and installed programs bring in. Native Windows has no sandbox, and several rows record what the sandbox leaves open by decision.
+A sandboxed command starts with what Kubetail gives it and nothing else. Its environment is one table, so no credential variable rides in. Its `PATH` is one setting the user writes, and a folder is searched only when a rule already opens it. Its processes are bounded, gain no root, trace no other process and read no kernel keyring. The same rule holds for the commands Kubetail runs in the sandbox on its own initiative: the Sandbox console and the executable probe. The login shell runs outside it, by decision. These rows defend against a command the model wrote and against what the user's startup files and installed programs bring in. Native Windows has no sandbox, and several rows record what the sandbox leaves open by decision.
 
 ## Protections
 
@@ -10,7 +10,7 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 | --- | --- | --- | --- |
 | PROC-1 | A sandboxed command's environment is one table: `PATH`, `LANG` and `TZ` from the sidecar, the user's variables for sandboxed commands from `app.db`, and the rest built. No credential variable rides in. | **Enforced** | — |
 | PROC-2 | No run holds a name `NeverEnv` lists, every `AZURE_` and `ARM_` name but `AZURE_CONFIG_DIR` among them. Both platforms' `Command` refuse a run holding a listed name. | **Enforced** | — |
-| PROC-3 | An AWS variable passes only when it holds the value AWS's mount writes. The sandboxed login shell holds none. | **Enforced** | — |
+| PROC-3 | An AWS variable passes only when it holds the value AWS's mount writes. | **Enforced** | — |
 | PROC-4 | A variable of the user's whose target includes the sandbox is checked on write and on every read. It is never a name `NeverEnv` lists, a variable that changes how a program starts, a shell variable that runs code, nor one the table sets itself. So it cannot replace `PATH`, `HOME`, `KUBECONFIG`, a cloud platform's mount or a proxy variable. Of the `KUBETAIL` names, only the three a run sets are refused; the CLI's others are the user's. | **Enforced** | — |
 | PROC-5 | A run of a chat holds its cluster's variables too. The probe's and a monitor's runs hold the user's variables. A run that cannot read them does not start. | **Enforced** | — |
 | PROC-6 | A sandboxed command's `PATH` is one setting the user writes, where `$PATH` stands for the login shell's. The value is split before it is expanded, so nothing the shell lists is ever typed. | **Enforced** | — |
@@ -47,9 +47,8 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 | PROC-37 | The login shell's run stays bounded: it has a fixed environment and a timeout. Its environment is the fixed list and nothing else of the process's. | **Enforced** | — |
 | PROC-38 | The sidecar reads from the shell `PATH`, on macOS a compile-time allowlist of variables, and the provider keys, which it never sets. The command is built from the allowlist and constants alone. Only listed names are taken, and only the kind's rules rewrite a value, with a `~` left verbatim rather than expanded. | **Enforced** | — |
 | PROC-39 | A failure installs nothing, leaving the environment and the stored list as they were. | **Enforced** | — |
-| PROC-40 | The login shell runs in the sandbox, as does Refresh PATH's. It reads nothing in Kubetail's directories or on the denied-always list, writes only a scratch folder of its own, and reaches no network. With no home it can resolve, or a denied-always list it cannot build in time, neither runs. | **Enforced** | — |
-| PROC-41 | A start the sandbox refuses runs no shell. On Linux with no sandbox the resolution is not run. | **Enforced** | — |
-| PROC-42 | A startup line that writes the home fails without ending the shell, which runs interactive. bash and zsh read on. | **Enforced** | A POSIX `sh` such as `dash` abandons the rest of that startup file, by decision, since the shell writes only its scratch. |
+| PROC-40 | The login shell runs outside the sandbox, at launch, on Refresh PATH, for Import from shell and for the snapshot, with the access the user's terminal gives the same files. Linux reads it with or without a sandbox. | **By decision** | A harmful startup line first runs, with full access, when Kubetail launches for a user who never opens a terminal. |
+| PROC-43 | On macOS the login shell is charged to Kubetail for privacy permissions (TCC). A startup file reads what the user let Kubetail read, without a prompt, and can send it out. | **By decision** | — |
 
 ## Evidence
 
@@ -71,7 +70,6 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 - **Where:** `sidecar/internal/tools/bash/env.go`, `sidecar/internal/run/sandbox/env.go`, `sidecar/internal/run/sandbox/placeholders.go`
 - **Records:** [the user's variables](../security/2026-11-20-the-users-variables.md)
 - `TestOnlyAPlaceholderPassesTheCheck` — an AWS name passes only with a mount's value.
-- `TestTheSandboxedShellDropsAWSCredentials` — the sandboxed login shell holds none.
 
 ### PROC-4
 
@@ -314,23 +312,14 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 
 ### PROC-40
 
-- **Where:** `sidecar/internal/run/shellexec`, `sidecar/internal/app/userenv`, `sidecar/internal/app/userenv_unix.go`, `sidecar/internal/run/shellexec/sandboxed.go`, `sidecar/internal/app/userenv_darwin.go`
-- **Records:** [ADR](../adr/2026-09-07-shell-environment-allowlist.md), [`PATH` from the login shell](../security/2026-10-02-path-from-the-login-shell.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md), [variables imported from the login shell](../security/2026-12-01-variables-imported-from-the-login-shell.md), [TODO](../TODO.md#security)
-- `TestTheLoginShellCannotReadKubetailsDirectories`, `TestTheResolutionCannotReadTheNeverList` — it reads nothing in Kubetail's directories or on the denied-always list.
-- `TestTheLoginShellWritesItsScratch`, `TestTheLoginShellCannotWriteTheHome` — it writes only a scratch folder of its own.
-- `TestTheLoginShellHasNoNetwork` — it reaches no network.
-- `TestResolveRunsInTheSandbox`, `TestRunShutsTheNeverList`, `TestTheLoginShellsRunsShutKubetailsDirectories` — the launch's run and Refresh PATH's both run in the sandbox, with Kubetail's directories shut.
-- `TestConfinedNeedsAHome`, `TestConfinedGivesUpOnAStalledDenyList`, `TestTheAccountsShellNeedsAHome` — neither runs without the home's own denials.
+- **Where:** `sidecar/internal/run/shellexec`, `sidecar/internal/app/userenv`, `sidecar/internal/app/userenv_unix.go`, `sidecar/internal/tools/bash/snapshot_unix.go`
+- **Records:** [ADR](../adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md), [the login shell runs outside the sandbox](../security/2026-12-10-the-login-shell-runs-outside-the-sandbox.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md)
+- `TestAStartupFileWritesTheHome` — a startup file that writes the home succeeds.
+- `TestNewReadsTheLoginShellWithNoSandbox` — with no sandbox the launch reads a provider key from the shell, and Import from shell answers.
+- `TestTheSnapshotIsTakenOutsideTheSandbox` — the snapshot's shell asks no sandbox.
 
-### PROC-41
+### PROC-43
 
-- **Where:** `sidecar/internal/run/shellexec`, `sidecar/internal/app/userenv_unix.go`, `sidecar/internal/app/userenv_darwin.go`
-- **Records:** [ADR](../adr/2026-09-07-shell-environment-allowlist.md), [`PATH` from the login shell](../security/2026-10-02-path-from-the-login-shell.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md), [TODO](../TODO.md#security)
-- `TestAPolicyTheSandboxRefusesIsAFault` — a start the sandbox refuses runs no shell.
-- `TestLinuxSkipsTheResolutionWithNoSandbox` — on Linux with no sandbox the resolution is not run.
-
-### PROC-42
-
-- **Where:** `sidecar/internal/run/shellexec`, `sidecar/internal/app/userenv_unix.go`, `sidecar/internal/app/userenv_darwin.go`
-- **Records:** [ADR](../adr/2026-09-07-shell-environment-allowlist.md), [`PATH` from the login shell](../security/2026-10-02-path-from-the-login-shell.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md), [TODO](../TODO.md#security)
-- `TestAProfileThatWritesTheHomeStillResolves` — a startup line that writes the home fails without ending the shell.
+- **Where:** `sidecar/internal/run/shellexec`
+- **Records:** [ADR](../adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md), [the login shell runs outside the sandbox](../security/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
+- Note: #2231 starts the sidecar's unsandboxed processes so that macOS does not charge them to Kubetail.

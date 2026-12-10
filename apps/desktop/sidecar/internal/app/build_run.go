@@ -18,7 +18,6 @@ import (
 	"context"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"time"
 
@@ -56,10 +55,14 @@ func (b *builder) findSandbox(ctx context.Context) error {
 // readUserEnv reads the user's environment from their login shell, then
 // sweeps the run folders a gone sidecar left.
 func (b *builder) readUserEnv(ctx context.Context) error {
-	// Before anything that reads the environment: on macOS the login shell's
-	// sets it process-wide, credential plugins resolve against it, and net/http
-	// and WebFetch read the proxy variables from it. The keys it answers reach
-	// the catalog alone.
+	// A quit during startup runs no shell.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// Before anything that reads the environment, the sandbox's probe among
+	// them: on macOS the login shell's sets it process-wide, credential plugins
+	// resolve against it, and net/http and WebFetch read the proxy variables
+	// from it. The keys it answers reach the catalog alone.
 	newSource := b.cfg.newUserEnvSource
 	if newSource == nil {
 		newSource = newUserEnvSource
@@ -68,7 +71,7 @@ func (b *builder) readUserEnv(ctx context.Context) error {
 	if findShell == nil {
 		findShell = accountShell
 	}
-	b.userEnv = newSource(b.sandboxer, b.paths.Bash.DeniedDirs, b.paths.Runs.TmpDir, findShell)
+	b.userEnv = newSource(findShell)
 	b.startup = startupValues{path: b.cfg.userEnvPath}
 	if b.cfg.RunLoginShell {
 		b.startup = readStartupValues(ctx, b.userEnv)
@@ -76,10 +79,8 @@ func (b *builder) readUserEnv(ctx context.Context) error {
 	}
 
 	// Off the startup path: a crash can leave a TMPDIR holding a whole build.
-	// After the login shell: the sweep holds a gone sidecar's lock until it
-	// ends, and a reused pid would keep the shell waiting on it. This
-	// sidecar's own folders are never taken, since it holds its lock before it
-	// makes one.
+	// This sidecar's own folders are never taken, since it holds its lock
+	// before it makes one.
 	go sweepRunFolders(b.paths.Runs)
 	return nil
 }
@@ -153,10 +154,9 @@ func (b *builder) addRunParts(context.Context) error {
 	return nil
 }
 
-// sandboxer is what the login shell and the settings need of the
-// sandbox: *sandbox.Sandbox, or a test's fake.
+// sandboxer is what the settings need of the sandbox: *sandbox.Sandbox, or a
+// test's fake.
 type sandboxer interface {
-	Command(ctx context.Context, r sandbox.Run) (*exec.Cmd, error)
 	System(home, shell string) sandbox.System
 	Never(home string) []string
 }
@@ -217,7 +217,7 @@ func sandboxStateOf(shellFound bool, probed sandbox.State) sandbox.State {
 }
 
 // sweepRunFolders removes the folders a sidecar that is gone left in runs: its
-// sandboxed runs' directories and TMPDIRs, and its login shell's TMPDIR.
+// sandboxed runs' directories and TMPDIRs.
 func sweepRunFolders(runs rundir.Paths) {
 	rundir.Sweep(runs.RunsDir)
 	rundir.Sweep(runs.TmpDir)

@@ -81,15 +81,12 @@ func TestAKeyFromTheShellIsRedactedAndNeverInherited(t *testing.T) {
 // fakeUserEnvSource answers res and f for Resolve, and env and f for
 // Environ. It counts its Resolves and keeps the keys the last one asked for.
 type fakeUserEnvSource struct {
-	confined bool
-	res      userenv.Result
-	env      map[string]string
-	f        *userenv.Fault
-	runs     int
-	asked    []string
+	res   userenv.Result
+	env   map[string]string
+	f     *userenv.Fault
+	runs  int
+	asked []string
 }
-
-func (s *fakeUserEnvSource) Confined() bool { return s.confined }
 
 func (s *fakeUserEnvSource) Resolve(_ context.Context, keys []string) (userenv.Result, *userenv.Fault) {
 	s.runs++
@@ -103,15 +100,15 @@ func (s *fakeUserEnvSource) Environ(context.Context) (map[string]string, *useren
 
 // always is a Config's newUserEnvSource that answers source whatever it is
 // handed.
-func always(source userEnvSource) func(sandboxer, []string, string, shellLookup) userEnvSource {
-	return func(sandboxer, []string, string, shellLookup) userEnvSource { return source }
+func always(source userEnvSource) func(shellLookup) userEnvSource {
+	return func(shellLookup) userEnvSource { return source }
 }
 
-// stubUserEnvSource is a confined source whose Resolve answers res and f.
+// stubUserEnvSource is a source whose Resolve answers res and f.
 // A res with an Env is set process-wide on macOS, so a test that stubs one sets
 // each of its names with t.Setenv first.
 func stubUserEnvSource(res userenv.Result, f *userenv.Fault) *fakeUserEnvSource {
-	return &fakeUserEnvSource{confined: true, res: res, f: f}
+	return &fakeUserEnvSource{res: res, f: f}
 }
 
 // Refresh PATH hands back the PATH the login shell answers with.
@@ -134,10 +131,10 @@ func TestSettingsRefreshPathReturnsTheShellsFault(t *testing.T) {
 
 	store, err := settings.Open(appdbtest.Open(t))
 	require.NoError(t, err)
-	source := stubUserEnvSource(userenv.Result{}, &userenv.Fault{Reason: "no home folder"})
-	svc := newSettingsService(store, &refusingSandbox{}, nil, sandbox.State{Available: true}, bash.Paths{}, newPathResolver(source), "")
+	source := stubUserEnvSource(userenv.Result{}, &userenv.Fault{Reason: "timeout"})
+	svc := newSettingsService(store, &fakeSandbox{}, nil, sandbox.State{Available: true}, bash.Paths{}, newPathResolver(source), "")
 
-	require.ErrorContains(t, svc.RefreshPath(t.Context()), "no home folder")
+	require.ErrorContains(t, svc.RefreshPath(t.Context()), "timeout")
 	assert.Equal(t, 1, source.runs)
 }
 
@@ -146,15 +143,15 @@ func TestSettingsRefreshPathReturnsTheShellsFault(t *testing.T) {
 func TestTheShellImportAnswersWhatTheShellExports(t *testing.T) {
 	t.Parallel()
 
-	read := newEnvReader(&fakeUserEnvSource{confined: true, env: map[string]string{"EDITOR": "vi"}})
+	read := newEnvReader(&fakeUserEnvSource{env: map[string]string{"EDITOR": "vi"}})
 	env, err := read(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"EDITOR": "vi"}, env)
 
-	read = newEnvReader(&fakeUserEnvSource{confined: true, f: &userenv.Fault{Reason: "no home folder"}})
+	read = newEnvReader(&fakeUserEnvSource{f: &userenv.Fault{Reason: "timeout"}})
 	env, err = read(t.Context())
 	require.Nil(t, env)
-	require.EqualError(t, err, "no home folder")
+	require.EqualError(t, err, "timeout")
 }
 
 // A shell Environ cannot ask is its own refusal; any other fault is itself.
@@ -164,11 +161,4 @@ func TestShellEnvErrNamesAnUnsupportedShell(t *testing.T) {
 	assert.Equal(t, envvars.ErrUnsupportedShell, shellEnvErr(&userenv.Fault{Reason: userenv.ReasonUnsupportedShell}))
 	f := &userenv.Fault{Reason: "timeout"}
 	assert.Equal(t, f, shellEnvErr(f))
-}
-
-// With no sandbox the login shell is not read for an import.
-func TestTheShellImportNeedsASandbox(t *testing.T) {
-	t.Parallel()
-
-	assert.Nil(t, newEnvReader(newUserEnvSource(nil, nil, t.TempDir(), accountShell)))
 }

@@ -2,7 +2,7 @@
 title: Run the login shell in the sandbox
 date: 2026-10-04
 scope: sidecar
-status: Accepted
+status: Superseded by [the-login-shell-runs-outside-the-sandbox](2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
 ---
 
 # Run the login shell in the sandbox

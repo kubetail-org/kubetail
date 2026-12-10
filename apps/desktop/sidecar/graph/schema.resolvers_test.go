@@ -4967,7 +4967,7 @@ func TestEnvVarImportWithoutAShellIsRefused(t *testing.T) {
 		_, errs := mutation(t, srv.URL, query)
 		code, got := refusal(t, errs)
 		assert.Equal(t, "KUBETAIL_VALIDATION_ERROR", code, query)
-		assert.Equal(t, "This machine has no sandbox, so Kubetail does not read your shell.", got, query)
+		assert.Equal(t, "Kubetail does not read your shell on Windows.", got, query)
 	}
 }
 

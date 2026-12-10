@@ -27,12 +27,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// environ is environThrough unconfined, under testDeadline.
+// environ is environThrough under testDeadline.
 func environ(t *testing.T) (map[string]string, *Fault) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
-	return environThrough(ctx, unconfined, AccountShell)
+	return environThrough(ctx, AccountShell)
 }
 
 func TestEnvironReadsWhatTheStartupFilesExport(t *testing.T) {
@@ -69,7 +69,7 @@ func TestEnvironRefusesNushell(t *testing.T) {
 	require.NoError(t, os.WriteFile(shell, []byte("#!/bin/sh\nexit 0\n"), 0o700))
 	useAccountShell(t, shell)
 
-	_, f := environThrough(t.Context(), unconfined, AccountShell)
+	_, f := environThrough(t.Context(), AccountShell)
 	require.NotNil(t, f)
 	require.Equal(t, ReasonUnsupportedShell, f.Reason)
 }
@@ -77,7 +77,7 @@ func TestEnvironRefusesNushell(t *testing.T) {
 func TestEnvironFailsWithoutAShell(t *testing.T) {
 	noShell := func(context.Context) (string, *Fault) { return "", fault(shellexec.ReasonNoShell) }
 
-	got, f := environThrough(t.Context(), unconfined, noShell)
+	got, f := environThrough(t.Context(), noShell)
 	require.Nil(t, got)
 	require.NotNil(t, f)
 	require.Equal(t, shellexec.ReasonNoShell, f.Reason)

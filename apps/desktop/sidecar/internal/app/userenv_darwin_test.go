@@ -19,9 +19,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/app/userenv"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 )
 
 func TestSetShellEnvSetsWhatItIsHanded(t *testing.T) {
@@ -33,18 +30,4 @@ func TestSetShellEnvSetsWhatItIsHanded(t *testing.T) {
 
 	require.Equal(t, "/opt/bin:/usr/bin", os.Getenv("PATH"))
 	require.Equal(t, "work", os.Getenv("AWS_PROFILE"))
-}
-
-// With no sandbox, macOS still runs the login shell for its environment, and
-// says it runs unconfined. Serial: it swaps the default logger.
-func TestDarwinRunsTheShellUnconfinedWithNoSandbox(t *testing.T) {
-	logs := testutil.CaptureLogs(t)
-	source := stubUserEnvSource(userenv.Result{Path: []string{"/usr/bin"}}, nil)
-	source.confined = false
-
-	got := readStartupValues(t.Context(), source)
-
-	require.Equal(t, 1, source.runs)
-	require.Equal(t, []string{"/usr/bin"}, got.path)
-	require.Contains(t, logs.String(), "login shell runs unconfined")
 }

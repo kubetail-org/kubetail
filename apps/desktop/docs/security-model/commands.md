@@ -74,12 +74,12 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 | CMD-64 | The profile's names cannot steer the snapshot's dump. | **By decision** | — |
 | CMD-65 | The snapshot file is 0400 in a 0700 directory. | **By decision** | A command the user approves can rewrite the snapshot and so every later one until the next start. |
 | CMD-66 | The snapshot is taken after READY on a machine with no sandbox. On one with a sandbox it is taken once, the first time a command runs outside it, and never once the sidecar is stopping. | **By decision** | — |
-| CMD-67 | The snapshot's shell dies with the sidecar, and no test's app takes a snapshot. | **By decision** | — |
+| CMD-67 | The snapshot's shell dies with the sidecar, however the sidecar dies while the shell runs, and no test's app takes a snapshot. | **Enforced** | A process the startup files moved out of the shell's process group survives. One left in it survives a sidecar that dies after the shell exited and before the run's kill. |
 | CMD-68 | A sandboxed command neither sources the snapshot nor waits for it. | **By decision** | — |
-| CMD-69 | On a machine with a sandbox the snapshot's login shell runs in it. It reads the whole home but Kubetail's directories, writes only its scratch, reaches no network, and holds no variable the sandbox refuses. | **By decision** | — |
+| CMD-69 | The snapshot's login shell runs outside the sandbox, with the process's environment, as every command outside it does. | **By decision** | — |
 | CMD-70 | The `kill` and `pkill` shims that refuse Kubetail's processes are a courtesy, on Unix alone. | **By decision** | — |
 | CMD-71 | What the login shell outputs shapes what runs outside the sandbox. The snapshot's functions, aliases and `PATH` run in every command outside it. On macOS the imported variables and `PATH` shape the sidecar's own `exec` credential plugins, so a startup file can postpone its harm there. | **By decision** | — |
-| CMD-72 | On macOS the import can carry out a secret the resolution's shell read from a file the denied-always list does not name, in `HTTPS_PROXY` or `OLLAMA_HOST`. The denied-always list is shut to the resolution's shell. | **By decision** | What the denied-always list leaves is the list's curated-list residual. |
+| CMD-72 | On macOS the import can carry out a secret the launch's shell read from any file the user can read, in `HTTPS_PROXY` or `OLLAMA_HOST`. | **By decision** | — |
 | CMD-73 | A command outside the sandbox runs the files every `-c` shell reads, with full access, once per command: zsh's `/etc/zshenv` and `~/.zshenv`, and the file bash's `BASH_ENV` names. | **By decision** | — |
 | CMD-74 | A command's output is redacted before the model reads it. Redaction comes first, then the cut, and it runs over the whole capture. | **Enforced** | — |
 | CMD-75 | Output is whole up to 30,000 bytes, header included. | **Enforced** | — |
@@ -99,7 +99,7 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 | CMD-89 | A chat starts with its default: its cluster's, else every cluster's, else sandboxed. A default reaches new chats alone, and a value Kubetail cannot read is sandboxed. A machine with no sandbox ignores a stored default. | **Enforced** | A default set outside opens every new chat; each command there still asks. |
 | CMD-90 | A message's override is refused on a machine with no sandbox and beside this turn's network, which only the sandbox can give or take. | **Enforced** | — |
 | CMD-91 | An import from the login shell offers and writes only variables a sandboxed command may have (`envvars.Check`), with a UTF-8 value. The mutation takes names alone and reads each value from the shell again. | **Enforced** | A credential is offered and, once ticked, written: the user decides what a command may have. None is ticked by default. The webview masks every value until the user shows it, which hides it from the screen alone. |
-| CMD-92 | The import's read of the login shell runs in the sandbox, as the launch's does, and not at all on a machine with no sandbox, with no home it can resolve, or with a denied-always list it cannot build in time. The sidecar keeps its values for the request alone, and a name every cluster's list holds keeps its value. Its lookup of the shell holds a `sandbox.Bounded` slot until it returns. No list of variables carries a value: the webview reads one at a time to show it, keeps it in no cache, and drops it on Hide or once the variable's `updatedAt` moves. | **Enforced** | A dropped value stays in the webview's memory until the engine reuses it: JavaScript cannot erase a string. |
+| CMD-92 | The import's read of the login shell runs outside the sandbox, as the launch's does, on macOS and Linux alike. The sidecar keeps its values for the request alone, and a name every cluster's list holds keeps its value. Its lookup of the shell holds a `sandbox.Bounded` slot until it returns. No list of variables carries a value: the webview reads one at a time to show it, keeps it in no cache, and drops it on Hide or once the variable's `updatedAt` moves. | **Enforced** | A dropped value stays in the webview's memory until the engine reuses it: JavaScript cannot erase a string. |
 
 ## Evidence
 
@@ -546,9 +546,10 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-67
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`, `sidecar/internal/app/build_run.go`
-- **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md)
-- `TestStoppingTheSnapshotReapsTheShell` — the shell dies with the sidecar.
+- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`, `sidecar/internal/run/sandbox/lifeline_unix.go`, `sidecar/internal/app/build_run.go`
+- **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md), [the login shell runs outside the sandbox](../security/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
+- `TestStoppingTheSnapshotReapsTheShell` — the shell dies with the sidecar's stop.
+- `TestAShellEndsWithItsSidecar`, `TestAnUnconfinedCommandRunsUnderTheLifeline` — and with the sidecar's crash while it runs: the forwarder's lifeline kills its group.
 - `TestAppTakesTheSnapshotOnlyWhenAsked` — no test's app takes one.
 
 ### CMD-68
@@ -560,8 +561,8 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 ### CMD-69
 
 - **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellexec`, `sidecar/internal/app/build_run.go`
-- **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md)
-- `TestTheSnapshotIsTakenInTheSandbox`, `TestTheSnapshotsShellReadsTheHome`, `TestANeverListVariableIsDropped`, `TestLaunchSetsTheSession` — the snapshot's login shell runs in the sandbox.
+- **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md), [ADR](../adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
+- `TestTheSnapshotIsTakenOutsideTheSandbox`, `TestRunKillsTheShellsProcessGroup` — the snapshot's login shell runs outside the sandbox, and the kill ends its process group.
 
 ### CMD-70
 
@@ -572,19 +573,19 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 ### CMD-71
 
 - **Where:** `sidecar/internal/run/shellexec`, `sidecar/internal/tools/bash`, `sidecar/internal/app/userenv_darwin.go`
-- **Records:** [the login shell runs in the sandbox](../adr/2026-10-04-the-login-shell-runs-in-the-sandbox.md)
+- **Records:** [the login shell runs outside the sandbox](../adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
 - Note: the snapshot exists to carry the user's shell into commands outside the sandbox, which ask, every one.
 
 ### CMD-72
 
 - **Where:** `sidecar/internal/run/shellexec`, `sidecar/internal/tools/bash`, `sidecar/internal/app/userenv_darwin.go`
-- **Records:** [the login shell runs in the sandbox](../adr/2026-10-04-the-login-shell-runs-in-the-sandbox.md)
-- `TestTheResolutionCannotReadTheNeverList` — the denied-always list is shut to the resolution's shell.
+- **Records:** [ADR](../adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
+- Note: the startup files are the user's own, and a command outside the sandbox runs them with the same access.
 
 ### CMD-73
 
 - **Where:** `sidecar/internal/tools/bash/bash_unix.go`
-- **Records:** [the login shell runs in the sandbox](../adr/2026-10-04-the-login-shell-runs-in-the-sandbox.md), [outside the sandbox is the user's choice](../security/2026-09-30-outside-the-sandbox-is-the-users-choice.md)
+- **Records:** [the login shell runs outside the sandbox](../adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md), [outside the sandbox is the user's choice](../security/2026-09-30-outside-the-sandbox-is-the-users-choice.md)
 - Note: such a command asks, every one. Running the user's shell as they set it up is what the chat's switch is for.
 
 ### CMD-74
@@ -708,10 +709,9 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-92
 
-- **Where:** `sidecar/internal/app/userenv/environ.go`, `sidecar/internal/app/userenv_unix.go`, `sidecar/internal/run/shellexec/sandboxed.go`, `sidecar/internal/services/envvars/service.go`, `src/lib/env-vars.tsx`, `src/lib/graphql/uncached-query.ts`
-- **Records:** [variables imported from the login shell](../security/2026-12-01-variables-imported-from-the-login-shell.md)
-- `TestEnvironRunsInTheSandbox`, `TestWithNoSandboxResolveRunsUnconfinedAndEnvironDoesNotRun`, `TestTheShellImportNeedsASandbox` — the read runs in the sandbox, and not without one.
-- `TestTheAccountsShellNeedsAHome`, `TestConfinedNeedsAHome`, `TestConfinedGivesUpOnAStalledDenyList` — nor without the home's own denials, nor past its deadline while the deny list's read is stalled.
+- **Where:** `sidecar/internal/app/userenv/environ.go`, `sidecar/internal/app/userenv_unix.go`, `sidecar/internal/run/shellexec`, `sidecar/internal/services/envvars/service.go`, `src/lib/env-vars.tsx`, `src/lib/graphql/uncached-query.ts`
+- **Records:** [variables imported from the login shell](../security/2026-12-01-variables-imported-from-the-login-shell.md), [the login shell runs outside the sandbox](../security/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
+- `TestEnvironAnswersWhatTheShellExports`, `TestNewReadsTheLoginShellWithNoSandbox` — the read answers what the shell exports, with or without a sandbox.
 - `TestAStalledShellLookupHoldsItsSlot` — a stalled lookup of the shell keeps its slot until it returns, and no lookup starts past the bound.
 - `TestAnImportedNameTheScopeHoldsKeepsItsValue` — a held name keeps its value.
 - `TestNoVariableListCarriesAValue`, `TestAShellCandidateIsANameAlone` — no list of variables carries a value; `TestEnvVarMutationsAnswerTheirScopesList` and `TestEnvVarImportAnswersEveryClustersList` read one at a time through `envVarValueGet` and `envVarShellValueGet`.

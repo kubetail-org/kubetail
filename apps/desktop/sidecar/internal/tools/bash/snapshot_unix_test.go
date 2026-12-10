@@ -34,7 +34,6 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/rundir"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/tools"
 )
 
@@ -100,34 +99,22 @@ func TestTheSnapshotHoldsTheProfile(t *testing.T) {
 	}
 }
 
-// The snapshot's login shell runs in the sandbox: it reads the whole home, the
-// denied-always list included, writes nothing but a TMPDIR under the tool's,
-// reaches no network, and holds nothing the sandbox refuses to pass.
-func TestTheSnapshotIsTakenInTheSandbox(t *testing.T) {
+// The snapshot's login shell runs outside the sandbox, as a command outside it
+// does: the sandbox is not asked, and the shell has the process's environment,
+// an agent socket included, and writes the home.
+func TestTheSnapshotIsTakenOutsideTheSandbox(t *testing.T) {
 	// t.Setenv sets the process's environment, so this test stays serial.
-	tl := profileTool(t, "bash", profile)
-	sb := &fakeSandboxer{never: []string{"/never"}}
+	tl := profileTool(t, "bash", profile+"\ntouch \"$HOME/.zcompdump\"\nalias sock=\"$SSH_AUTH_SOCK\"\n")
+	sb := &fakeSandboxer{}
 	tl.sandboxer = sb
-	tl.denied = []string{t.TempDir(), t.TempDir(), t.TempDir()}
 	t.Setenv("SSH_AUTH_SOCK", "/tmp/agent.sock")
-	t.Setenv("AWS_PROFILE", "work")
 
-	assert.Contains(t, snapshotOf(t, tl), "greet")
+	snap := snapshotOf(t, tl)
 
-	runs := sb.seen()
-	require.Len(t, runs, 1)
-	p := runs[0].Policy
-	assert.Empty(t, p.Always.Deny)
-	assert.Equal(t, tl.denied, p.Always.Kubetail)
-	assert.Equal(t, "/", p.Files.Read[0])
-	require.Len(t, p.Always.Write, 1)
-	assert.Equal(t, tl.tmpDir, filepath.Dir(p.Always.Write[0]))
-	assert.Zero(t, p.Network)
-	assert.Contains(t, runs[0].Env, "TMPDIR="+p.Always.Write[0])
-	for _, kv := range runs[0].Env {
-		name, _, _ := strings.Cut(kv, "=")
-		assert.False(t, sandbox.Unpassable(name), name)
-	}
+	assert.Contains(t, snap, "greet")
+	assert.Contains(t, snap, "/tmp/agent.sock")
+	assert.FileExists(t, filepath.Join(os.Getenv("HOME"), ".zcompdump"))
+	assert.Empty(t, sb.seen())
 }
 
 // The options that say how the snapshot's own shell was started are not
@@ -507,9 +494,11 @@ func TestStoppingTheSnapshotWritesNothing(t *testing.T) {
 	assert.True(t, os.IsNotExist(err))
 }
 
-// Stopping the snapshot kills and reaps a login shell stuck in its rc files
-// before it returns, so no shell outlives the sidecar. The rc names its own pid
-// before it hangs, and the test waits for that file rather than for time.
+// Stopping the snapshot kills a login shell stuck in its rc files before it
+// returns, so no shell outlives the sidecar. The rc names its own pid before it
+// hangs, and the test waits for that file rather than for time. The shell is
+// the forwarder's child, killed with it, so the system reaps it: the test waits
+// for that too.
 func TestStoppingTheSnapshotReapsTheShell(t *testing.T) {
 	// profileTool sets $HOME and $SHELL on the process, so this test stays serial.
 	pidFile := filepath.Join(t.TempDir(), "shell.pid")
@@ -527,7 +516,9 @@ func TestStoppingTheSnapshotReapsTheShell(t *testing.T) {
 	}, testutil.Timeout, 10*time.Millisecond)
 
 	require.NoError(t, stop(t.Context()))
-	assert.ErrorIs(t, syscall.Kill(pid, 0), syscall.ESRCH, "the shell outlived the stop")
+	require.Eventually(t, func() bool {
+		return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
+	}, testutil.Timeout, 10*time.Millisecond, "the shell outlived the stop")
 }
 
 // A function the profile defined under extglob parses only with extglob on, and

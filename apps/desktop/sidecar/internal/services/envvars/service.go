@@ -51,8 +51,8 @@ var (
 	// for deletion.
 	ErrClusterGone = errors.New("envvars: cluster not found")
 	// ErrNoShell is an import on a machine where Kubetail does not read the
-	// login shell.
-	ErrNoShell = Refusal("This machine has no sandbox, so Kubetail does not read your shell.")
+	// login shell: Windows.
+	ErrNoShell = Refusal("Kubetail does not read your shell on Windows.")
 	// ErrUnsupportedShell is an import from a shell whose environment
 	// Kubetail cannot read.
 	ErrUnsupportedShell = Refusal("Kubetail cannot read your shell's variables: it runs no posix command.")

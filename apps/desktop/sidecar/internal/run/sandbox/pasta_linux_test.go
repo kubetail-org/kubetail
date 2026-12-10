@@ -66,8 +66,8 @@ func TestUntilStartedKeepsAtMostTheLimit(t *testing.T) {
 func TestTheLauncherNeedsACommand(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, initFailed, pastaMain([]string{"/usr/bin/pasta"}))
-	assert.Equal(t, initFailed, pastaMain([]string{"--"}))
+	assert.Equal(t, InitFailed, pastaMain([]string{"/usr/bin/pasta"}))
+	assert.Equal(t, InitFailed, pastaMain([]string{"--"}))
 }
 
 // What pasta writes before the run starts stays out of the run's output, while
@@ -133,7 +133,7 @@ func TestPastaMainInProcessRefusesAMissingCommand(t *testing.T) {
 	// stderrTo swaps the process's stderr, so this test stays serial.
 	stderr := stderrTo(t)
 
-	assert.Equal(t, initFailed, pastaMain([]string{"--", "/nonexistent/pasta"}))
+	assert.Equal(t, InitFailed, pastaMain([]string{"--", "/nonexistent/pasta"}))
 	got, err := os.ReadFile(stderr.Name())
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(string(got), pastaSubcommand+": cannot start /nonexistent/pasta: "), string(got))
@@ -144,11 +144,11 @@ func TestPastaMainInProcessRefusesAMissingCommand(t *testing.T) {
 func TestTheLauncherNeedsTheLifelineItIsTold(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, initFailed, pastaMain([]string{lifelineFlag, strconv.Itoa(notOpen), "--", "/bin/true"}))
-	assert.Equal(t, initFailed, pastaMain([]string{lifelineFlag, "2", "--", "/bin/true"}))
-	assert.Equal(t, initFailed, pastaMain([]string{lifelineFlag, "x", "--", "/bin/true"}))
-	assert.Equal(t, initFailed, pastaMain([]string{lifelineFlag + "=2", "--", "/bin/true"}))
-	assert.Equal(t, initFailed, pastaMain([]string{"stray", "--", "/bin/true"}))
+	assert.Equal(t, InitFailed, pastaMain([]string{lifelineFlag, strconv.Itoa(notOpen), "--", "/bin/true"}))
+	assert.Equal(t, InitFailed, pastaMain([]string{lifelineFlag, "2", "--", "/bin/true"}))
+	assert.Equal(t, InitFailed, pastaMain([]string{lifelineFlag, "x", "--", "/bin/true"}))
+	assert.Equal(t, InitFailed, pastaMain([]string{lifelineFlag + "=2", "--", "/bin/true"}))
+	assert.Equal(t, InitFailed, pastaMain([]string{"stray", "--", "/bin/true"}))
 }
 
 // With no descriptor free for the pipe pasta's output goes through, the
@@ -158,7 +158,7 @@ func TestTheLauncherNeedsADescriptorForItsPipe(t *testing.T) {
 	stderrTo(t) // keeps the failure line out of the test's output
 	openFilesLimit(t, 3)
 
-	assert.Equal(t, initFailed, pastaMain([]string{"--", "/bin/true"}))
+	assert.Equal(t, InitFailed, pastaMain([]string{"--", "/bin/true"}))
 }
 
 // At the lifeline's EOF the launcher kills its group: the pasta it started,

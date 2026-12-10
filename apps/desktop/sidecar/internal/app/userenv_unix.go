@@ -32,7 +32,6 @@ import (
 // A userEnvSource reads the user's environment from their login shell:
 // *userenv.Reader, or a test's fake.
 type userEnvSource interface {
-	Confined() bool
 	Resolve(ctx context.Context, keys []string) (userenv.Result, *userenv.Fault)
 	Environ(ctx context.Context) (map[string]string, *userenv.Fault)
 }
@@ -44,27 +43,19 @@ type shellLookup = userenv.ShellLookup
 var accountShell shellLookup = userenv.AccountShell
 
 // newUserEnvSource is the one source the app builds: it runs the shell
-// findShell answers in sb, with Kubetail's directories shut and each run's
-// TMPDIR under tmpDir. A nil sb is no sandbox.
-func newUserEnvSource(sb sandboxer, kubetailDirs []string, tmpDir string, findShell shellLookup) userEnvSource {
-	return userenv.New(sb, kubetailDirs, tmpDir, findShell)
+// findShell answers, outside the sandbox.
+func newUserEnvSource(findShell shellLookup) userEnvSource {
+	return userenv.New(findShell)
 }
 
 // readStartupValues reads the user's environment once as the app starts, from
 // source. The shell's environment is set where the platform needs it, its PATH
 // is what the sandbox's is resolved from, and the provider keys are read from
-// it, since a GUI launch inherits none a startup file exports. With no sandbox
-// the shell runs unconfined, or not at all where nothing reads its answer
-// (skipStartupRead). It logs how long the shell took, so the timeout can be
-// judged against real startup files. A failure is not a startup error: it logs
-// the reason, never a value, and answers nothing.
+// it, since a GUI launch inherits none a startup file exports. It logs how
+// long the shell took, so the timeout can be judged against real startup
+// files. A failure is not a startup error: it logs the reason, never a value,
+// and answers nothing.
 func readStartupValues(ctx context.Context, source userEnvSource) startupValues {
-	if skipStartupRead(source.Confined()) {
-		return startupValues{}
-	}
-	if !source.Confined() {
-		slog.Warn("login shell runs unconfined: this machine has no sandbox")
-	}
 	started := time.Now()
 
 	res, f := source.Resolve(ctx, slices.Sorted(maps.Values(catalog.KeyVars())))
@@ -98,12 +89,8 @@ func newPathResolver(source userEnvSource) func(context.Context) ([]string, erro
 }
 
 // newEnvReader is the import's reader of what the user's shell exports, from
-// source. nil with no sandbox, where the shell would run unconfined.
-// Its error names no value (shellEnvErr).
+// source. Its error names no value (shellEnvErr).
 func newEnvReader(source userEnvSource) func(context.Context) (map[string]string, error) {
-	if !source.Confined() {
-		return nil
-	}
 	return func(ctx context.Context) (map[string]string, error) {
 		env, f := source.Environ(ctx)
 		if f != nil {
