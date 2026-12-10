@@ -206,9 +206,10 @@ type Tool struct {
 	// SetCallDeadline.
 	after func(d time.Duration) <-chan time.Time
 
-	// alwaysFolders is the folders granted always, which a run that belongs
-	// to no chat reads; nil reads none.
-	alwaysFolders func(context.Context) ([]session.Folder, error)
+	// folders is the folders a run that belongs to no chat reads: the cluster's
+	// grants, then every cluster's, or every cluster's alone for "". Nil reads
+	// none.
+	folders func(context.Context, apimeta.ClusterID) ([]session.Folder, error)
 	// probe is the tool probe's state (executableprobe.go).
 	probe *executableProbe
 	// console is the Sandbox console's state (console.go).
@@ -302,12 +303,22 @@ func newTool(shell, kind string, paths Paths, runs rundir.Paths, hostPID int, bo
 	return t, true
 }
 
-// SetAlwaysFolders hands the tool the folder grants, whose always ones a run
-// that belongs to no chat reads at its start, so a folder granted since
-// reaches the next one. It is unguarded: the app calls it once the grants are
-// built, after the tool and before any run.
-func (t *Tool) SetAlwaysFolders(grants *foldergrants.Service) {
-	t.alwaysFolders = func(ctx context.Context) ([]session.Folder, error) { return grants.ForRun(ctx, "") }
+// SetFolderGrants hands the tool the folder grants, which a run that belongs
+// to no chat reads at its start, so a folder granted since reaches the next
+// one. It is unguarded: the app calls it once the grants are built, after the
+// tool and before any run.
+func (t *Tool) SetFolderGrants(grants *foldergrants.Service) {
+	t.folders = func(ctx context.Context, clusterID apimeta.ClusterID) ([]session.Folder, error) {
+		return grants.ForRun(ctx, clusterID, "")
+	}
+}
+
+// foldersOn is the session's Folders for a run with no chat on clusterID.
+func (t *Tool) foldersOn(clusterID apimeta.ClusterID) func(context.Context) ([]session.Folder, error) {
+	if t.folders == nil {
+		return nil
+	}
+	return func(ctx context.Context) ([]session.Folder, error) { return t.folders(ctx, clusterID) }
 }
 
 // SetCallDeadline makes after start each call's deadline in place of

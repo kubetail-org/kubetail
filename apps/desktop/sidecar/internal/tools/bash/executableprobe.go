@@ -410,7 +410,7 @@ type probeResult struct {
 func (t *Tool) probeRun(ctx context.Context, argv []string) probeResult {
 	// No cluster, no chat and no network: the folders granted always are all
 	// the session holds.
-	rt := tools.Runtime{Session: session.Session{Folders: t.alwaysFolders}}
+	rt := tools.Runtime{Session: session.Session{Folders: t.foldersOn("")}}
 	// The setup reads the disk as runProbe's PATH build does, so it gets the
 	// same bound.
 	sandboxed, workspace, end, err := t.scratchRun(ctx, "probe", t.probe.buildTimeout, errDiskTimeout, rt, session.NoNetwork)

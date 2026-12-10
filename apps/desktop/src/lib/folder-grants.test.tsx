@@ -60,7 +60,7 @@ describe('useFolderGrantsStateWatch', () => {
   it("follows the watch: the always grants and the chat's", () => {
     const { result, rerender } = renderHook(() => useFolderGrantsStateWatch('c1'));
     expect(useFoldedSubscriptionMock).toHaveBeenCalledWith(
-      expect.objectContaining({ query: 'FolderGrantsStateWatch', variables: { chatID: 'c1' } }),
+      expect.objectContaining({ query: 'FolderGrantsStateWatch', variables: { chatID: 'c1', clusterID: null } }),
       expect.any(Function),
       { unshared: true },
     );
@@ -74,10 +74,19 @@ describe('useFolderGrantsStateWatch', () => {
     expect(result.current).toEqual({ always: [], chat: [gone, code] });
   });
 
+  it("watches a cluster's grants when one is named", () => {
+    renderHook(() => useFolderGrantsStateWatch(undefined, 'prod'));
+    expect(useFoldedSubscriptionMock).toHaveBeenCalledWith(
+      expect.objectContaining({ variables: { chatID: null, clusterID: 'prod' } }),
+      expect.any(Function),
+      { unshared: true },
+    );
+  });
+
   it('watches with no chat when none is named', () => {
     renderHook(() => useFolderGrantsStateWatch());
     expect(useFoldedSubscriptionMock).toHaveBeenCalledWith(
-      expect.objectContaining({ variables: { chatID: null } }),
+      expect.objectContaining({ variables: { chatID: null, clusterID: null } }),
       expect.any(Function),
       { unshared: true },
     );
@@ -85,6 +94,18 @@ describe('useFolderGrantsStateWatch', () => {
 });
 
 describe('useFolderGrantMutations', () => {
+  it("grants and revokes always for the hook's cluster", async () => {
+    mutations.FolderGrant.mockResolvedValue({ data: { folderGrant: { id: 'a' } } });
+    mutations.FolderRevoke.mockResolvedValue({ data: { folderRevoke: true } });
+    const { result } = renderHook(() => useFolderGrantMutations(undefined, 'prod'));
+    await act(async () => {
+      await result.current.grant('/srv/prod', 'Read', false);
+    });
+    expect(mutations.FolderGrant).toHaveBeenCalledWith({ path: '/srv/prod', access: 'Read', clusterID: 'prod' });
+    await act(async () => result.current.revoke('a', false));
+    expect(mutations.FolderRevoke).toHaveBeenCalledWith({ id: 'a', clusterID: 'prod' });
+  });
+
   it('opens no watch', () => {
     renderHook(() => useFolderGrantMutations('c1'));
     expect(useFoldedSubscriptionMock).not.toHaveBeenCalled();
@@ -104,7 +125,7 @@ describe('useFolderGrantMutations', () => {
     act(() => {
       granted = result.current.grant('/Users/ren/code', 'Write', false);
     });
-    expect(mutations.FolderGrant).toHaveBeenCalledWith({ path: '/Users/ren/code', access: 'Write' });
+    expect(mutations.FolderGrant).toHaveBeenCalledWith({ path: '/Users/ren/code', access: 'Write', clusterID: null });
     expect(result.current.granting).toBe(true);
 
     await act(async () => answer({ data: { folderGrant: { id: 'a' } } }));
@@ -129,7 +150,7 @@ describe('useFolderGrantMutations', () => {
     await act(async () => {
       await result.current.grant('/Users/ren/code', 'Read', false);
     });
-    expect(mutations.FolderGrant).toHaveBeenCalledWith({ path: '/Users/ren/code', access: 'Read' });
+    expect(mutations.FolderGrant).toHaveBeenCalledWith({ path: '/Users/ren/code', access: 'Read', clusterID: null });
     expect(mutations.ChatFolderGrant).not.toHaveBeenCalled();
   });
 
@@ -190,7 +211,7 @@ describe('useFolderGrantMutations', () => {
     mutations.FolderRevoke.mockResolvedValue({ data: { folderRevoke: true } });
     const { result } = renderHook(() => useFolderGrantMutations('c1'));
     await act(async () => result.current.revoke('a', false));
-    expect(mutations.FolderRevoke).toHaveBeenCalledWith({ id: 'a' });
+    expect(mutations.FolderRevoke).toHaveBeenCalledWith({ id: 'a', clusterID: null });
     expect(mutations.ChatFolderRevoke).not.toHaveBeenCalled();
     expect(result.current.revokeError).toBeNull();
   });
@@ -199,7 +220,7 @@ describe('useFolderGrantMutations', () => {
     mutations.FolderRevoke.mockResolvedValue({ error: { graphQLErrors: [{ message: 'Record not found' }] } });
     const { result } = renderHook(() => useFolderGrantMutations());
     await act(async () => result.current.revoke('a', false));
-    expect(mutations.FolderRevoke).toHaveBeenCalledWith({ id: 'a' });
+    expect(mutations.FolderRevoke).toHaveBeenCalledWith({ id: 'a', clusterID: null });
     expect(result.current.revokeError).toBe('Record not found');
     expect(result.current.revoking).toEqual(new Set());
   });
@@ -228,6 +249,48 @@ describe('useFolderGrantMutations', () => {
       void result.current.revoke('a', false);
     });
     expect(result.current.revokeError).toBeNull();
+  });
+
+  it("shows a removal's refusal in its own scope alone", async () => {
+    mutations.FolderRevoke.mockResolvedValue({ error: { graphQLErrors: [{ message: 'Record not found' }] } });
+    // The props' type is named, so a rerender may drop the cluster.
+    const initialProps: { clusterID?: string } = { clusterID: 'prod' };
+    const { result, rerender } = renderHook(({ clusterID }) => useFolderGrantMutations(undefined, clusterID), {
+      initialProps,
+    });
+    await act(async () => result.current.revoke('a', false));
+    expect(result.current.revokeError).toBe('Record not found');
+
+    rerender({ clusterID: undefined });
+    expect(result.current.revokeError).toBeNull();
+    rerender({ clusterID: 'prod' });
+    expect(result.current.revokeError).toBe('Record not found');
+  });
+
+  it("keeps a scope's refusal when another scope's removal fails after it", async () => {
+    const answers: Record<string, (value: unknown) => void> = {};
+    mutations.FolderRevoke.mockImplementation(
+      (variables) =>
+        new Promise((resolve) => {
+          answers[(variables as { clusterID: string }).clusterID] = resolve;
+        }),
+    );
+    const { result, rerender } = renderHook(({ clusterID }) => useFolderGrantMutations(undefined, clusterID), {
+      initialProps: { clusterID: 'prod' },
+    });
+    act(() => {
+      void result.current.revoke('a', false);
+    });
+    rerender({ clusterID: 'staging' });
+    act(() => {
+      void result.current.revoke('b', false);
+    });
+
+    await act(async () => answers.staging({ error: { graphQLErrors: [{ message: 'Staging refused' }] } }));
+    await act(async () => answers.prod({ error: { graphQLErrors: [{ message: 'Prod refused' }] } }));
+    expect(result.current.revokeError).toBe('Staging refused');
+    rerender({ clusterID: 'prod' });
+    expect(result.current.revokeError).toBe('Prod refused');
   });
 
   // A chat's folder grant is no rule: it is revoked with chatFolderRevoke,

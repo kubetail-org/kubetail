@@ -120,15 +120,15 @@ describe('FolderGrantForm', () => {
       within(picker)
         .getAllByRole('tab')
         .map((t) => t.textContent),
-    ).toEqual(['For this chat', 'Always']);
+    ).toEqual(['For this chat', 'Every cluster']);
     expect(screen.getByRole('tab', { name: 'For this chat', selected: true })).toBeInTheDocument();
 
     await userEvent.type(field(), '/Users/ren/code');
     await userEvent.click(screen.getByRole('button', { name: 'Grant' }));
     expect(folders.current.grant).toHaveBeenLastCalledWith('/Users/ren/code', 'Read', true);
 
-    await userEvent.click(screen.getByRole('tab', { name: 'Always' }));
-    expect(screen.getByRole('tab', { name: 'Always', selected: true })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Every cluster' }));
+    expect(screen.getByRole('tab', { name: 'Every cluster', selected: true })).toBeInTheDocument();
     await userEvent.type(field(), '/Users/ren/svc');
     await userEvent.click(screen.getByRole('button', { name: 'Grant' }));
     expect(folders.current.grant).toHaveBeenLastCalledWith('/Users/ren/svc', 'Read', false);

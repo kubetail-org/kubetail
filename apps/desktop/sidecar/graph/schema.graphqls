@@ -2423,10 +2423,12 @@ type FolderGrant {
   refusal: String
 }
 
-"The folders granted, always and to one chat."
+"The folders granted: for every chat on every cluster, for every chat on one cluster, and to one chat."
 type FolderGrants {
-  "The always grants."
+  "The always grants for every cluster."
   always: [FolderGrant!]!
+  "The always grants for the named cluster's chats alone; empty when no cluster was named."
+  cluster: [FolderGrant!]!
   "The chat's own grants; empty when no chat was named."
   chat: [FolderGrant!]!
 }
@@ -3109,11 +3111,11 @@ type Mutation {
   "Removes one of the chat's rules by id, and answers the rules left. Refused `KUBETAIL_RECORD_NOT_FOUND` for a chat or an id that is gone."
   chatPermissionRuleRemove(chatID: ChatID!, id: String!): [PermissionRule!]!
 
-  "Grant a folder to every chat, or change the access of an always grant of the same folder, and answer the grant, which passes its check. Refused `KUBETAIL_VALIDATION_ERROR` with the reason the folder cannot be granted, whose `rule` is `link` and whose `target` extension is the resolved path for a link; also on a machine with no sandbox."
-  folderGrant(path: String!, access: FolderAccess!): FolderGrant!
+  "Grant a folder to every chat on every cluster, or with `clusterID` to every chat on that cluster alone, or change the access of that place's grant of the same folder, and answer the grant, which passes its check. Refused `KUBETAIL_VALIDATION_ERROR` with the reason the folder cannot be granted, whose `rule` is `link` and whose `target` extension is the resolved path for a link; also on a machine with no sandbox. Refused `KUBETAIL_RECORD_NOT_FOUND` for a cluster that is gone or marked for deletion, or an empty `clusterID`."
+  folderGrant(path: String!, access: FolderAccess!, clusterID: ClusterID): FolderGrant!
 
-  "Revoke an always folder grant by id. Returns true. Refused `KUBETAIL_RECORD_NOT_FOUND` for an id that is not one."
-  folderRevoke(id: String!): Boolean!
+  "Revoke an always folder grant by id: every cluster's, or with `clusterID` that cluster's. Returns true. Refused `KUBETAIL_RECORD_NOT_FOUND` for an id that place does not hold, or an empty `clusterID`."
+  folderRevoke(id: String!, clusterID: ClusterID): Boolean!
 
   "Grant a folder to the chat alone, or change the access of the chat's grant of the same folder, and answer the grant, which passes its check. Refused as `folderGrant` refuses the folder, and `KUBETAIL_RECORD_NOT_FOUND` for a chat that is gone or an empty `chatID`."
   chatFolderGrant(chatID: ChatID!, path: String!, access: FolderAccess!): FolderGrant!
@@ -3294,8 +3296,8 @@ type Subscription {
   # --- Sandbox ---
   "A state watch of the executable probe: whether one runs, and the report as the last one left it, a fresh value on each start, each end and each change to the registered executables. A read of the registered executables that fails ends the watch with its reason."
   sandboxExecutablesStateWatch: SandboxExecutablesReport!
-  "A state watch of the folders granted, always and for `chatID`, each with why it fails its check now: a fresh value on each write or revoke of the always grants and, with a chat, of the chat's, and on each save of the PATH or read of the shell, which can change a grant's refusal. A folder changing on disk sends nothing. Empty lists on a machine with no sandbox. A read that fails ends the watch with its reason."
-  folderGrantsStateWatch(chatID: ChatID): FolderGrants!
+  "A state watch of the folders granted, for every cluster, for `clusterID` and for `chatID`, each with why it fails its check now: a fresh value on each write or revoke of every cluster's grants and, with a cluster, of the cluster's and, with a chat, of the chat's, and on each save of the PATH or read of the shell, which can change a grant's refusal. A folder changing on disk sends nothing. Empty lists on a machine with no sandbox. A read that fails ends the watch with its reason."
+  folderGrantsStateWatch(chatID: ChatID, clusterID: ClusterID): FolderGrants!
   "A state watch of what no folder grant opens and of the wide folders: the value on subscribe, then a fresh value on each save of the PATH or read of the shell, and on nothing else. Empty lists on a machine with no sandbox."
   folderBoundariesStateWatch: FolderBoundaries!
   "A state watch of what every sandboxed run reads: read from the disk on subscribe, then again on each save of the PATH or read of the shell. Empty lists on a machine with no sandbox. A read past the disk bound ends the watch with its reason."

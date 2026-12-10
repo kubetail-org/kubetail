@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,22 +21,54 @@ import type { SandboxPath, SandboxPathFolder } from '@/lib/sandbox-path';
 import type { SandboxReads } from '@/lib/sandbox-reads';
 
 // The grants, the folder boundaries and the mutations, as the three hooks answer
-// them.
+// them: always is every cluster's grants, cluster the picked cluster's.
 type Folders = FolderGrantMutations & {
   always: FolderGrant[] | undefined;
+  cluster?: FolderGrant[];
   never: string[] | null;
   closed: string[] | null;
   wide: string[] | null;
 };
 
-const { folders, reads, mac } = vi.hoisted(() => ({
+// scopes records the cluster each grants hook was asked for; the scope picker
+// is a button per cluster, prod and staging. A cluster in gone is no longer listed.
+const { folders, reads, mac, scopes, gone } = vi.hoisted(() => ({
   folders: { current: {} as Folders },
   reads: { current: undefined as SandboxReads | undefined },
   mac: { current: false },
+  scopes: { watch: [] as (string | undefined)[], mutations: [] as (string | undefined)[] },
+  gone: new Set<string>(),
 }));
 vi.mock('@/lib/folder-grants', () => ({
-  useFolderGrantsStateWatch: () => folders.current.always && { always: folders.current.always, chat: [] },
-  useFolderGrantMutations: () => folders.current,
+  useFolderGrantsStateWatch: (_chatID?: string, clusterID?: string) => {
+    scopes.watch.push(clusterID);
+    const { always, cluster = [] } = folders.current;
+    return always && { always, cluster, chat: [] };
+  },
+  useFolderGrantMutations: (_chatID?: string, clusterID?: string) => {
+    scopes.mutations.push(clusterID);
+    return folders.current;
+  },
+}));
+vi.mock('@/lib/cluster-scope', () => ({
+  EVERY: '',
+  useScope: (picked: string) => ({
+    present: [],
+    archived: [],
+    cluster: picked && !gone.has(picked) ? { id: picked } : undefined,
+  }),
+}));
+vi.mock('./scope-picker', () => ({
+  ScopePicker: ({ onPick }: { onPick: (picked: string) => void }) => (
+    <>
+      <button type="button" onClick={() => onPick('prod')}>
+        pick prod
+      </button>
+      <button type="button" onClick={() => onPick('staging')}>
+        pick staging
+      </button>
+    </>
+  ),
 }));
 vi.mock('@/lib/folder-boundaries', () => ({
   useFolderBoundariesStateWatch: () => {
@@ -84,6 +116,20 @@ function withFolders(over: Partial<Folders> = {}) {
   };
 }
 
+// Holds a grant open until the function it answers lands it.
+function withPendingGrant(): (granted: boolean) => void {
+  let land = (_granted: boolean) => {};
+  withFolders({
+    grant: vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          land = resolve;
+        }),
+    ),
+  });
+  return (granted) => land(granted);
+}
+
 function withReads(over: Partial<SandboxReads> = {}) {
   reads.current = { system: [], toolchains: [], shell: [], ...over };
 }
@@ -108,6 +154,7 @@ const group = (name: RegExp) => screen.getByRole('button', { name }).closest('se
 
 beforeEach(() => {
   mac.current = false;
+  gone.clear();
   withFolders();
   withReads();
 });
@@ -179,6 +226,23 @@ describe('SandboxFolderGroups', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add' }));
     expect(folders.current.grant).toHaveBeenCalledWith('/Users/ren/new', 'Read', false);
     expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it("lists, grants and removes the picked cluster's folders in place of every cluster's", async () => {
+    withFolders({ always: [folder('/srv/every')], cluster: [folder('/srv/prod')] });
+    scopes.watch = [];
+    scopes.mutations = [];
+    render(<SandboxFolderGroups path={pathOf()} />);
+    expect(scopes.watch.at(-1)).toBeUndefined();
+    expect(screen.getByText('/srv/every')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'pick prod' }));
+    expect(scopes.watch.at(-1)).toBe('prod');
+    expect(scopes.mutations.at(-1)).toBe('prod');
+    expect(screen.getByText('/srv/prod')).toBeInTheDocument();
+    expect(screen.queryByText('/srv/every')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(folders.current.revoke).toHaveBeenCalledWith('/srv/prod', false);
   });
 
   it('lists what is never readable, and the folders only a folder inside of can be granted', async () => {
@@ -317,6 +381,74 @@ describe('SandboxFolderGroups', () => {
     expect(within(never).queryAllByRole('listitem')).toHaveLength(0);
     const inside = screen.getByRole('list', { name: 'Only a folder inside can be granted' });
     expect(within(inside).queryAllByRole('listitem')).toHaveLength(0);
+  });
+
+  it("leaves another scope's form open when a grant lands after a switch", async () => {
+    const land = withPendingGrant();
+    render(<SandboxFolderGroups path={pathOf()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Add folder' }));
+    await userEvent.type(screen.getByRole('textbox'), '/srv/every');
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'pick prod' }));
+    expect(screen.queryByRole('textbox')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Add folder' }));
+    await userEvent.type(screen.getByRole('textbox'), '/srv/prod');
+    await act(async () => land(true));
+    expect(screen.getByRole('textbox')).toHaveValue('/srv/prod');
+  });
+
+  it("drops a cluster's draft when the cluster goes away, so it never grants to every cluster", async () => {
+    const { rerender } = render(<SandboxFolderGroups path={pathOf()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'pick prod' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add folder' }));
+    await userEvent.type(screen.getByRole('textbox'), '/srv/prod');
+
+    gone.add('prod');
+    rerender(<SandboxFolderGroups path={pathOf()} />);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add' })).toBeNull();
+
+    gone.delete('prod');
+    rerender(<SandboxFolderGroups path={pathOf()} />);
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it("drops a cluster's draft on a switch to another cluster", async () => {
+    render(<SandboxFolderGroups path={pathOf()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'pick prod' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add folder' }));
+    await userEvent.type(screen.getByRole('textbox'), '/srv/prod');
+
+    await userEvent.click(screen.getByRole('button', { name: 'pick staging' }));
+    expect(screen.queryByRole('textbox')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Add folder' }));
+    expect(screen.getByRole('textbox')).toHaveValue('');
+  });
+
+  it('keeps the draft through a second press of Add folder', async () => {
+    render(<SandboxFolderGroups path={pathOf()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Add folder' }));
+    await userEvent.type(screen.getByRole('textbox'), '/srv/every');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'read and write' }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add folder' }));
+    expect(screen.getByRole('textbox')).toHaveValue('/srv/every');
+    expect(screen.getByRole('checkbox', { name: 'read and write' })).toBeChecked();
+  });
+
+  it('leaves a form opened since in place when a cancelled grant lands', async () => {
+    const land = withPendingGrant();
+    render(<SandboxFolderGroups path={pathOf()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Add folder' }));
+    await userEvent.type(screen.getByRole('textbox'), '/srv/first');
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add folder' }));
+    await userEvent.type(screen.getByRole('textbox'), '/srv/second');
+    await act(async () => land(true));
+    expect(screen.getByRole('textbox')).toHaveValue('/srv/second');
   });
 
   it('closes the folder-grant form on Cancel', async () => {

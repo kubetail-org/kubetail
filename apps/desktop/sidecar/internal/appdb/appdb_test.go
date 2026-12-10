@@ -208,7 +208,8 @@ func requireTables(t *testing.T, db *sql.DB) {
 		"CREATE INDEX env_vars_cluster ON env_vars (cluster_id)",
 		"CREATE UNIQUE INDEX env_vars_cluster_name ON env_vars (ifnull(cluster_id, ''), name)",
 		"CREATE INDEX folder_grants_chat ON folder_grants (chat_id, created_at, id)",
-		"CREATE UNIQUE INDEX folder_grants_chat_folder ON folder_grants (ifnull(chat_id, ''), folder)",
+		"CREATE UNIQUE INDEX folder_grants_chat_cluster_folder ON folder_grants (ifnull(chat_id, ''), ifnull(cluster_id, ''), folder)",
+		"CREATE INDEX folder_grants_cluster ON folder_grants (cluster_id)",
 		"CREATE UNIQUE INDEX incident_occurrences_open ON incident_occurrences (incident_id) WHERE ended_at IS NULL",
 		"CREATE INDEX incidents_last_seen_at ON incidents (last_seen_at)",
 		"CREATE INDEX incidents_target_signal_subject ON incidents (target_id, target_uid, signal, subject_key)",
@@ -612,7 +613,7 @@ func TestOpenRefusesANewerFile(t *testing.T) {
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed app.db has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "8262cb0aff389cc15d4f82e7448b31900ec31918fa8565871a74e656a8459fc9",
+	"0001_init.sql": "f1e13f400c65d78a16183878dc5fd593ece074fe9639676d7374c677a0bc8ab2",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {
@@ -821,20 +822,24 @@ func TestTheSettingsTablesHoldWhatTheirChecksAllow(t *testing.T) {
 	assert.Error(t, mode("kubernetes", "c1", "ask"), "a second row of one account")
 	assert.Zero(t, count(`sqlite_schema WHERE name = 'kube_rules'`), "kube_rules is not created")
 
-	grant := func(id string, chat any, folder, access string) error {
-		return exec(`INSERT INTO folder_grants (id, chat_id, folder, access, created_at) VALUES (?, ?, ?, ?, 0)`, id, chat, folder, access)
+	grant := func(id string, chat, cluster any, folder, access string) error {
+		return exec(`INSERT INTO folder_grants (id, chat_id, cluster_id, folder, access, created_at) VALUES (?, ?, ?, ?, ?, 0)`, id, chat, cluster, folder, access)
 	}
-	require.NoError(t, grant("f1", nil, "/srv/code", "read"), "an always grant")
-	require.NoError(t, grant("f2", "h1", "/srv/code", "write"), "the folder again, in a chat")
-	assert.Error(t, grant("f3", nil, "/srv/code", "write"), "a second always grant of one folder")
-	assert.Error(t, grant("f4", "h1", "/srv/code", "read"), "a second grant of one folder in a chat")
-	assert.Error(t, grant("f5", nil, "", "read"), "no folder")
-	assert.Error(t, grant("f6", nil, "/srv/other", "execute"), "an access outside the two")
-	assert.Error(t, grant("f7", "h2", "/srv/other", "read"), "a chat that is gone")
-	require.NoError(t, exec(`INSERT INTO folder_grants (id, chat_id, folder, access, created_at) VALUES ('f8', NULL, '/srv/code', 'write', 1)
-		ON CONFLICT (ifnull(chat_id, ''), folder) DO UPDATE SET access = excluded.access`))
+	require.NoError(t, grant("f1", nil, nil, "/srv/code", "read"), "an always grant")
+	require.NoError(t, grant("f2", "h1", nil, "/srv/code", "write"), "the folder again, in a chat")
+	require.NoError(t, grant("f3", nil, "c1", "/srv/code", "write"), "the folder again, on a cluster")
+	assert.Error(t, grant("f4", nil, nil, "/srv/code", "write"), "a second always grant of one folder")
+	assert.Error(t, grant("f5", "h1", nil, "/srv/code", "read"), "a second grant of one folder in a chat")
+	assert.Error(t, grant("f6", nil, "c1", "/srv/code", "read"), "a second grant of one folder on a cluster")
+	assert.Error(t, grant("f7", nil, nil, "", "read"), "no folder")
+	assert.Error(t, grant("f8", nil, nil, "/srv/other", "execute"), "an access outside the two")
+	assert.Error(t, grant("f9", "h2", nil, "/srv/other", "read"), "a chat that is gone")
+	assert.Error(t, grant("f10", nil, "c2", "/srv/other", "read"), "a cluster that is gone")
+	assert.Error(t, grant("f11", "h1", "c1", "/srv/other", "read"), "a chat's grant that names a cluster")
+	require.NoError(t, exec(`INSERT INTO folder_grants (id, chat_id, cluster_id, folder, access, created_at) VALUES ('f12', NULL, NULL, '/srv/code', 'write', 1)
+		ON CONFLICT (ifnull(chat_id, ''), ifnull(cluster_id, ''), folder) DO UPDATE SET access = excluded.access`))
 	var id, access string
-	require.NoError(t, db.QueryRowContext(ctx, `SELECT id, access FROM folder_grants WHERE chat_id IS NULL`).Scan(&id, &access))
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT id, access FROM folder_grants WHERE chat_id IS NULL AND cluster_id IS NULL`).Scan(&id, &access))
 	assert.Equal(t, []string{"f1", "write"}, []string{id, access}, "a grant again keeps its row")
 
 	require.NoError(t, exec(`INSERT INTO executables (name, invocation, created_at) VALUES ('k9s', 'k9s version', 22)`))
@@ -851,6 +856,8 @@ func TestTheSettingsTablesHoldWhatTheirChecksAllow(t *testing.T) {
 	assert.Zero(t, count(`folder_grants WHERE chat_id IS NOT NULL`), "a chat's folder grants go with it")
 	require.NoError(t, exec(`DELETE FROM clusters WHERE id = 'c1'`))
 	assert.Zero(t, count(`settings WHERE cluster_id IS NOT NULL`), "a cluster's settings go with it")
+	assert.Zero(t, count(`folder_grants WHERE cluster_id IS NOT NULL`), "a cluster's folder grants go with it")
+	assert.Equal(t, 1, count(`folder_grants`), "every cluster's folder grant stays")
 	// ids is the ids of from's rows, in order.
 	ids := func(q string) string {
 		t.Helper()

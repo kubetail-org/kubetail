@@ -75,10 +75,12 @@ type FolderGrant struct {
 	Refusal *string `json:"refusal,omitempty"`
 }
 
-// The folders granted, always and to one chat.
+// The folders granted: for every chat on every cluster, for every chat on one cluster, and to one chat.
 type FolderGrants struct {
-	// The always grants.
+	// The always grants for every cluster.
 	Always []*FolderGrant `json:"always"`
+	// The always grants for the named cluster's chats alone; empty when no cluster was named.
+	Cluster []*FolderGrant `json:"cluster"`
 	// The chat's own grants; empty when no chat was named.
 	Chat []*FolderGrant `json:"chat"`
 }

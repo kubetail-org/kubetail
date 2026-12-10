@@ -83,9 +83,9 @@ type Documents = {
     "\n  query EnvVarShellValueGet($name: String!) {\n    envVarShellValueGet(name: $name)\n  }\n": typeof types.EnvVarShellValueGetDocument,
     "\n  mutation EnvVarsImport($names: [String!]!) {\n    envVarsImport(names: $names) {\n      name\n    }\n  }\n": typeof types.EnvVarsImportDocument,
     "\n  subscription FolderBoundariesStateWatch {\n    folderBoundariesStateWatch {\n      never\n      closed\n      wide\n    }\n  }\n": typeof types.FolderBoundariesStateWatchDocument,
-    "\n  subscription FolderGrantsStateWatch($chatID: ChatID) {\n    folderGrantsStateWatch(chatID: $chatID) {\n      always {\n        id\n        path\n        access\n        refusal\n      }\n      chat {\n        id\n        path\n        access\n        refusal\n      }\n    }\n  }\n": typeof types.FolderGrantsStateWatchDocument,
-    "\n  mutation FolderGrant($path: String!, $access: FolderAccess!) {\n    folderGrant(path: $path, access: $access) {\n      id\n    }\n  }\n": typeof types.FolderGrantDocument,
-    "\n  mutation FolderRevoke($id: String!) {\n    folderRevoke(id: $id)\n  }\n": typeof types.FolderRevokeDocument,
+    "\n  subscription FolderGrantsStateWatch($chatID: ChatID, $clusterID: ClusterID) {\n    folderGrantsStateWatch(chatID: $chatID, clusterID: $clusterID) {\n      always {\n        id\n        path\n        access\n        refusal\n      }\n      cluster {\n        id\n        path\n        access\n        refusal\n      }\n      chat {\n        id\n        path\n        access\n        refusal\n      }\n    }\n  }\n": typeof types.FolderGrantsStateWatchDocument,
+    "\n  mutation FolderGrant($path: String!, $access: FolderAccess!, $clusterID: ClusterID) {\n    folderGrant(path: $path, access: $access, clusterID: $clusterID) {\n      id\n    }\n  }\n": typeof types.FolderGrantDocument,
+    "\n  mutation FolderRevoke($id: String!, $clusterID: ClusterID) {\n    folderRevoke(id: $id, clusterID: $clusterID)\n  }\n": typeof types.FolderRevokeDocument,
     "\n  mutation ChatFolderGrant($chatID: ChatID!, $path: String!, $access: FolderAccess!) {\n    chatFolderGrant(chatID: $chatID, path: $path, access: $access) {\n      id\n    }\n  }\n": typeof types.ChatFolderGrantDocument,
     "\n  mutation ChatFolderRevoke($chatID: ChatID!, $id: String!) {\n    chatFolderRevoke(chatID: $chatID, id: $id)\n  }\n": typeof types.ChatFolderRevokeDocument,
     "\n  subscription MonitorTargetCollectionWatch {\n    monitorTargetCollectionWatch {\n      type\n      target {\n        id\n        integration\n        label\n        clusterID\n        currentUID\n        enabled\n        readState\n        unknownSignals {\n          name\n          reason\n        }\n        canTriage\n      }\n    }\n  }\n": typeof types.MonitorTargetCollectionWatchDocument,
@@ -212,9 +212,9 @@ const documents: Documents = {
     "\n  query EnvVarShellValueGet($name: String!) {\n    envVarShellValueGet(name: $name)\n  }\n": types.EnvVarShellValueGetDocument,
     "\n  mutation EnvVarsImport($names: [String!]!) {\n    envVarsImport(names: $names) {\n      name\n    }\n  }\n": types.EnvVarsImportDocument,
     "\n  subscription FolderBoundariesStateWatch {\n    folderBoundariesStateWatch {\n      never\n      closed\n      wide\n    }\n  }\n": types.FolderBoundariesStateWatchDocument,
-    "\n  subscription FolderGrantsStateWatch($chatID: ChatID) {\n    folderGrantsStateWatch(chatID: $chatID) {\n      always {\n        id\n        path\n        access\n        refusal\n      }\n      chat {\n        id\n        path\n        access\n        refusal\n      }\n    }\n  }\n": types.FolderGrantsStateWatchDocument,
-    "\n  mutation FolderGrant($path: String!, $access: FolderAccess!) {\n    folderGrant(path: $path, access: $access) {\n      id\n    }\n  }\n": types.FolderGrantDocument,
-    "\n  mutation FolderRevoke($id: String!) {\n    folderRevoke(id: $id)\n  }\n": types.FolderRevokeDocument,
+    "\n  subscription FolderGrantsStateWatch($chatID: ChatID, $clusterID: ClusterID) {\n    folderGrantsStateWatch(chatID: $chatID, clusterID: $clusterID) {\n      always {\n        id\n        path\n        access\n        refusal\n      }\n      cluster {\n        id\n        path\n        access\n        refusal\n      }\n      chat {\n        id\n        path\n        access\n        refusal\n      }\n    }\n  }\n": types.FolderGrantsStateWatchDocument,
+    "\n  mutation FolderGrant($path: String!, $access: FolderAccess!, $clusterID: ClusterID) {\n    folderGrant(path: $path, access: $access, clusterID: $clusterID) {\n      id\n    }\n  }\n": types.FolderGrantDocument,
+    "\n  mutation FolderRevoke($id: String!, $clusterID: ClusterID) {\n    folderRevoke(id: $id, clusterID: $clusterID)\n  }\n": types.FolderRevokeDocument,
     "\n  mutation ChatFolderGrant($chatID: ChatID!, $path: String!, $access: FolderAccess!) {\n    chatFolderGrant(chatID: $chatID, path: $path, access: $access) {\n      id\n    }\n  }\n": types.ChatFolderGrantDocument,
     "\n  mutation ChatFolderRevoke($chatID: ChatID!, $id: String!) {\n    chatFolderRevoke(chatID: $chatID, id: $id)\n  }\n": types.ChatFolderRevokeDocument,
     "\n  subscription MonitorTargetCollectionWatch {\n    monitorTargetCollectionWatch {\n      type\n      target {\n        id\n        integration\n        label\n        clusterID\n        currentUID\n        enabled\n        readState\n        unknownSignals {\n          name\n          reason\n        }\n        canTriage\n      }\n    }\n  }\n": types.MonitorTargetCollectionWatchDocument,
@@ -565,15 +565,15 @@ export function graphql(source: "\n  subscription FolderBoundariesStateWatch {\n
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  subscription FolderGrantsStateWatch($chatID: ChatID) {\n    folderGrantsStateWatch(chatID: $chatID) {\n      always {\n        id\n        path\n        access\n        refusal\n      }\n      chat {\n        id\n        path\n        access\n        refusal\n      }\n    }\n  }\n"): (typeof documents)["\n  subscription FolderGrantsStateWatch($chatID: ChatID) {\n    folderGrantsStateWatch(chatID: $chatID) {\n      always {\n        id\n        path\n        access\n        refusal\n      }\n      chat {\n        id\n        path\n        access\n        refusal\n      }\n    }\n  }\n"];
+export function graphql(source: "\n  subscription FolderGrantsStateWatch($chatID: ChatID, $clusterID: ClusterID) {\n    folderGrantsStateWatch(chatID: $chatID, clusterID: $clusterID) {\n      always {\n        id\n        path\n        access\n        refusal\n      }\n      cluster {\n        id\n        path\n        access\n        refusal\n      }\n      chat {\n        id\n        path\n        access\n        refusal\n      }\n    }\n  }\n"): (typeof documents)["\n  subscription FolderGrantsStateWatch($chatID: ChatID, $clusterID: ClusterID) {\n    folderGrantsStateWatch(chatID: $chatID, clusterID: $clusterID) {\n      always {\n        id\n        path\n        access\n        refusal\n      }\n      cluster {\n        id\n        path\n        access\n        refusal\n      }\n      chat {\n        id\n        path\n        access\n        refusal\n      }\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  mutation FolderGrant($path: String!, $access: FolderAccess!) {\n    folderGrant(path: $path, access: $access) {\n      id\n    }\n  }\n"): (typeof documents)["\n  mutation FolderGrant($path: String!, $access: FolderAccess!) {\n    folderGrant(path: $path, access: $access) {\n      id\n    }\n  }\n"];
+export function graphql(source: "\n  mutation FolderGrant($path: String!, $access: FolderAccess!, $clusterID: ClusterID) {\n    folderGrant(path: $path, access: $access, clusterID: $clusterID) {\n      id\n    }\n  }\n"): (typeof documents)["\n  mutation FolderGrant($path: String!, $access: FolderAccess!, $clusterID: ClusterID) {\n    folderGrant(path: $path, access: $access, clusterID: $clusterID) {\n      id\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  mutation FolderRevoke($id: String!) {\n    folderRevoke(id: $id)\n  }\n"): (typeof documents)["\n  mutation FolderRevoke($id: String!) {\n    folderRevoke(id: $id)\n  }\n"];
+export function graphql(source: "\n  mutation FolderRevoke($id: String!, $clusterID: ClusterID) {\n    folderRevoke(id: $id, clusterID: $clusterID)\n  }\n"): (typeof documents)["\n  mutation FolderRevoke($id: String!, $clusterID: ClusterID) {\n    folderRevoke(id: $id, clusterID: $clusterID)\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

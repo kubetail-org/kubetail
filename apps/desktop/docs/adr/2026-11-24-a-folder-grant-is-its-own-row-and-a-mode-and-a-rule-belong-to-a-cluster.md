@@ -6,6 +6,7 @@ status: Accepted
 amended_by:
   - [Decide every target's request by access level, a boundary, a mode and rules over one action](2026-11-25-permissions-are-access-levels-a-boundary-modes-and-rules-over-one-action.md)
   - [Give the folder_grants table one owning service](2026-12-08-give-the-folder-grants-table-one-owning-service.md)
+  - [Grant a folder to every chat on one cluster](2026-12-09-grant-a-folder-to-every-chat-on-one-cluster.md)
 ---
 
 # A folder grant is its own row, and a mode and a rule belong to a cluster

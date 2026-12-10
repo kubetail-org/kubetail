@@ -593,8 +593,9 @@ type ComplexityRoot struct {
 	}
 
 	FolderGrants struct {
-		Always func(childComplexity int) int
-		Chat   func(childComplexity int) int
+		Always  func(childComplexity int) int
+		Chat    func(childComplexity int) int
+		Cluster func(childComplexity int) int
 	}
 
 	GitHubConnection struct {
@@ -935,8 +936,8 @@ type ComplexityRoot struct {
 		EnvVarRemove                    func(childComplexity int, clusterID *apimeta.ClusterID, name string) int
 		EnvVarSet                       func(childComplexity int, clusterID *apimeta.ClusterID, name string, value string, target envvars.Target) int
 		EnvVarsImport                   func(childComplexity int, names []string) int
-		FolderGrant                     func(childComplexity int, path string, access foldercheck.Access) int
-		FolderRevoke                    func(childComplexity int, id string) int
+		FolderGrant                     func(childComplexity int, path string, access foldercheck.Access, clusterID *apimeta.ClusterID) int
+		FolderRevoke                    func(childComplexity int, id string, clusterID *apimeta.ClusterID) int
 		GitHubConnect                   func(childComplexity int) int
 		GitHubConnectCancel             func(childComplexity int) int
 		GitHubDisconnect                func(childComplexity int) int
@@ -1228,7 +1229,7 @@ type ComplexityRoot struct {
 		ClusterEventFeed                       func(childComplexity int, id apimeta.ClusterID, category *string) int
 		ClusterScheduleStateWatch              func(childComplexity int, id apimeta.ClusterID) int
 		FolderBoundariesStateWatch             func(childComplexity int) int
-		FolderGrantsStateWatch                 func(childComplexity int, chatID *apimeta.ChatID) int
+		FolderGrantsStateWatch                 func(childComplexity int, chatID *apimeta.ChatID, clusterID *apimeta.ClusterID) int
 		GitHubConnectionStateWatch             func(childComplexity int) int
 		GoogleConnectionStateWatch             func(childComplexity int) int
 		IncidentCollectionWatch                func(childComplexity int) int
@@ -1465,8 +1466,8 @@ type MutationResolver interface {
 	PermissionRuleUpdate(ctx context.Context, id string, input model.PermissionRuleInput) (*model.PermissionSettings, error)
 	PermissionRuleRemove(ctx context.Context, id string) (*model.PermissionSettings, error)
 	ChatPermissionRuleRemove(ctx context.Context, chatID apimeta.ChatID, id string) ([]*permissions.Rule, error)
-	FolderGrant(ctx context.Context, path string, access foldercheck.Access) (*model.FolderGrant, error)
-	FolderRevoke(ctx context.Context, id string) (bool, error)
+	FolderGrant(ctx context.Context, path string, access foldercheck.Access, clusterID *apimeta.ClusterID) (*model.FolderGrant, error)
+	FolderRevoke(ctx context.Context, id string, clusterID *apimeta.ClusterID) (bool, error)
 	ChatFolderGrant(ctx context.Context, chatID apimeta.ChatID, path string, access foldercheck.Access) (*model.FolderGrant, error)
 	ChatFolderRevoke(ctx context.Context, chatID apimeta.ChatID, id string) (bool, error)
 	AuthLoginStart(ctx context.Context) (bool, error)
@@ -1547,7 +1548,7 @@ type SubscriptionResolver interface {
 	MemoryCollectionWatch(ctx context.Context, clusterID apimeta.ClusterID) (<-chan *memory.MemoryCollectionWatchFrame, error)
 	LogsTail(ctx context.Context, id apimeta.ClusterID, request model.LogsTailInput) (<-chan *model.LogsTailFrame, error)
 	SandboxExecutablesStateWatch(ctx context.Context) (<-chan *model.SandboxExecutablesReport, error)
-	FolderGrantsStateWatch(ctx context.Context, chatID *apimeta.ChatID) (<-chan *model.FolderGrants, error)
+	FolderGrantsStateWatch(ctx context.Context, chatID *apimeta.ChatID, clusterID *apimeta.ClusterID) (<-chan *model.FolderGrants, error)
 	FolderBoundariesStateWatch(ctx context.Context) (<-chan *model.FolderBoundaries, error)
 	SandboxReadsStateWatch(ctx context.Context) (<-chan *model.SandboxReads, error)
 	SandboxDefaultStateWatch(ctx context.Context, clusterID *apimeta.ClusterID) (<-chan *model.SandboxDefault, error)
@@ -3575,6 +3576,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.FolderGrants.Chat(childComplexity), true
+	case "FolderGrants.cluster":
+		if e.ComplexityRoot.FolderGrants.Cluster == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FolderGrants.Cluster(childComplexity), true
 
 	case "GitHubConnection.failure":
 		if e.ComplexityRoot.GitHubConnection.Failure == nil {
@@ -5082,7 +5089,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.FolderGrant(childComplexity, args["path"].(string), args["access"].(foldercheck.Access)), true
+		return e.ComplexityRoot.Mutation.FolderGrant(childComplexity, args["path"].(string), args["access"].(foldercheck.Access), args["clusterID"].(*apimeta.ClusterID)), true
 	case "Mutation.folderRevoke":
 		if e.ComplexityRoot.Mutation.FolderRevoke == nil {
 			break
@@ -5093,7 +5100,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.FolderRevoke(childComplexity, args["id"].(string)), true
+		return e.ComplexityRoot.Mutation.FolderRevoke(childComplexity, args["id"].(string), args["clusterID"].(*apimeta.ClusterID)), true
 	case "Mutation.gitHubConnect":
 		if e.ComplexityRoot.Mutation.GitHubConnect == nil {
 			break
@@ -6554,7 +6561,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Subscription.FolderGrantsStateWatch(childComplexity, args["chatID"].(*apimeta.ChatID)), true
+		return e.ComplexityRoot.Subscription.FolderGrantsStateWatch(childComplexity, args["chatID"].(*apimeta.ChatID), args["clusterID"].(*apimeta.ClusterID)), true
 	case "Subscription.gitHubConnectionStateWatch":
 		if e.ComplexityRoot.Subscription.GitHubConnectionStateWatch == nil {
 			break
@@ -8065,6 +8072,8 @@ func (ec *executionContext) childFields_FolderGrants(ctx context.Context, field 
 	switch field.Name {
 	case "always":
 		return ec.fieldContext_FolderGrants_always(ctx, field)
+	case "cluster":
+		return ec.fieldContext_FolderGrants_cluster(ctx, field)
 	case "chat":
 		return ec.fieldContext_FolderGrants_chat(ctx, field)
 	}
@@ -10078,6 +10087,14 @@ func (ec *executionContext) field_Mutation_folderGrant_args(ctx context.Context,
 		return nil, err
 	}
 	args["access"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "clusterID",
+		func(ctx context.Context, v any) (*apimeta.ClusterID, error) {
+			return ec.unmarshalOClusterID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋlibᚋapimetaᚐClusterID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["clusterID"] = arg2
 	return args, nil
 }
 
@@ -10092,6 +10109,14 @@ func (ec *executionContext) field_Mutation_folderRevoke_args(ctx context.Context
 		return nil, err
 	}
 	args["id"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "clusterID",
+		func(ctx context.Context, v any) (*apimeta.ClusterID, error) {
+			return ec.unmarshalOClusterID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋlibᚋapimetaᚐClusterID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["clusterID"] = arg1
 	return args, nil
 }
 
@@ -11020,6 +11045,14 @@ func (ec *executionContext) field_Subscription_folderGrantsStateWatch_args(ctx c
 		return nil, err
 	}
 	args["chatID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "clusterID",
+		func(ctx context.Context, v any) (*apimeta.ClusterID, error) {
+			return ec.unmarshalOClusterID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋinternalᚋlibᚋapimetaᚐClusterID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["clusterID"] = arg1
 	return args, nil
 }
 
@@ -19015,6 +19048,38 @@ func (ec *executionContext) fieldContext_FolderGrants_always(_ context.Context, 
 	return fc, nil
 }
 
+func (ec *executionContext) _FolderGrants_cluster(ctx context.Context, field graphql.CollectedField, obj *model.FolderGrants) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FolderGrants_cluster(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Cluster, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.FolderGrant) graphql.Marshaler {
+			return ec.marshalNFolderGrant2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋappsᚋdesktopᚋsidecarᚋgraphᚋmodelᚐFolderGrantᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_FolderGrants_cluster(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "FolderGrants",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_FolderGrant(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _FolderGrants_chat(ctx context.Context, field graphql.CollectedField, obj *model.FolderGrants) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -25973,7 +26038,7 @@ func (ec *executionContext) _Mutation_folderGrant(ctx context.Context, field gra
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().FolderGrant(ctx, fc.Args["path"].(string), fc.Args["access"].(foldercheck.Access))
+			return ec.Resolvers.Mutation().FolderGrant(ctx, fc.Args["path"].(string), fc.Args["access"].(foldercheck.Access), fc.Args["clusterID"].(*apimeta.ClusterID))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *model.FolderGrant) graphql.Marshaler {
@@ -26017,7 +26082,7 @@ func (ec *executionContext) _Mutation_folderRevoke(ctx context.Context, field gr
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().FolderRevoke(ctx, fc.Args["id"].(string))
+			return ec.Resolvers.Mutation().FolderRevoke(ctx, fc.Args["id"].(string), fc.Args["clusterID"].(*apimeta.ClusterID))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
@@ -31172,7 +31237,7 @@ func (ec *executionContext) _Subscription_folderGrantsStateWatch(ctx context.Con
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Subscription().FolderGrantsStateWatch(ctx, fc.Args["chatID"].(*apimeta.ChatID))
+			return ec.Resolvers.Subscription().FolderGrantsStateWatch(ctx, fc.Args["chatID"].(*apimeta.ChatID), fc.Args["clusterID"].(*apimeta.ClusterID))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *model.FolderGrants) graphql.Marshaler {
@@ -38112,6 +38177,11 @@ func (ec *executionContext) _FolderGrants(ctx context.Context, sel ast.Selection
 			out.Values[i] = graphql.MarshalString("FolderGrants")
 		case "always":
 			out.Values[i] = ec._FolderGrants_always(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "cluster":
+			out.Values[i] = ec._FolderGrants_cluster(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

@@ -290,7 +290,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [PROC-8](sandbox-process.md#proc-8), residual. A typed folder is readable to every run.
 - [PROC-12](sandbox-process.md#proc-12), By decision. On Linux two bind mounts of one directory are one `PATH` folder. The second entry is dropped as a duplicate, whatever is mounted beneath only it.
 - [PROC-13](sandbox-process.md#proc-13), By decision. The Sandbox console runs the command the user typed only where a sandbox confines it, as a chat's sandboxed command runs.
-- [PROC-14](sandbox-process.md#proc-14), By decision. A console command runs in a workspace of its own, with the folders granted always.
+- [PROC-14](sandbox-process.md#proc-14), By decision. A console command runs in a workspace of its own, with the folders granted always and to its cluster's chats.
 - [PROC-15](sandbox-process.md#proc-15), By decision. A console command reads the cluster picked but never changes it, holds no cloud platform, and reaches the internet only when the user ticks it. Residual: A console command leaves no record of what its proxy decided.
 - [PROC-16](sandbox-process.md#proc-16), By decision. Console commands run one at a time. The output is capped, redacted and drawn as text, and reaches no chat and no model.
 - [PROC-20](sandbox-process.md#proc-20), By decision. A sandboxed command's CPU time is bounded in the foreground. Residual: On macOS a process that ignores `SIGXCPU` outlives its CPU limit.

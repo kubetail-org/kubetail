@@ -29,6 +29,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/connectors/github"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/connectors/openrouter"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/envvars"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/foldergrants"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/memory"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/providercredentials"
@@ -866,8 +867,12 @@ func (r *mutationResolver) ChatPermissionRuleRemove(ctx context.Context, chatID 
 }
 
 // FolderGrant is the resolver for the folderGrant field.
-func (r *mutationResolver) FolderGrant(ctx context.Context, path string, access foldercheck.Access) (*model.FolderGrant, error) {
-	g, err := r.FolderGrants.Grant(ctx, "", path, access)
+func (r *mutationResolver) FolderGrant(ctx context.Context, path string, access foldercheck.Access, clusterID *apimeta.ClusterID) (*model.FolderGrant, error) {
+	place, err := clusterPlace(clusterID)
+	if err != nil {
+		return nil, err
+	}
+	g, err := r.FolderGrants.Grant(ctx, place, path, access)
 	if err != nil {
 		return nil, folderErr(err)
 	}
@@ -875,8 +880,12 @@ func (r *mutationResolver) FolderGrant(ctx context.Context, path string, access 
 }
 
 // FolderRevoke is the resolver for the folderRevoke field.
-func (r *mutationResolver) FolderRevoke(ctx context.Context, id string) (bool, error) {
-	if err := r.FolderGrants.Revoke(ctx, "", id); err != nil {
+func (r *mutationResolver) FolderRevoke(ctx context.Context, id string, clusterID *apimeta.ClusterID) (bool, error) {
+	place, err := clusterPlace(clusterID)
+	if err != nil {
+		return false, err
+	}
+	if err := r.FolderGrants.Revoke(ctx, place, id); err != nil {
 		return false, folderErr(err)
 	}
 	return true, nil
@@ -887,7 +896,7 @@ func (r *mutationResolver) ChatFolderGrant(ctx context.Context, chatID apimeta.C
 	if err := requireChat(chatID); err != nil {
 		return nil, err
 	}
-	g, err := r.FolderGrants.Grant(ctx, chatID, path, access)
+	g, err := r.FolderGrants.Grant(ctx, foldergrants.Place{ChatID: chatID}, path, access)
 	if err != nil {
 		return nil, folderErr(err)
 	}
@@ -899,7 +908,7 @@ func (r *mutationResolver) ChatFolderRevoke(ctx context.Context, chatID apimeta.
 	if err := requireChat(chatID); err != nil {
 		return false, err
 	}
-	if err := r.FolderGrants.Revoke(ctx, chatID, id); err != nil {
+	if err := r.FolderGrants.Revoke(ctx, foldergrants.Place{ChatID: chatID}, id); err != nil {
 		return false, folderErr(err)
 	}
 	return true, nil
@@ -1526,17 +1535,18 @@ func (r *subscriptionResolver) SandboxExecutablesStateWatch(ctx context.Context)
 }
 
 // FolderGrantsStateWatch is the resolver for the folderGrantsStateWatch field:
-// the grants, read once, then again on each change to the always grants or
-// the chat's, and on each save of the PATH or read of the shell, which retakes
-// the boundaries a grant's refusal is checked against. No change notification sends
-// anything on subscribe, so the first frame is read before any. With no chat,
-// it follows the always grants alone. A read that fails ends the watch with
-// its reason, so the client reconnects and reads again.
-func (r *subscriptionResolver) FolderGrantsStateWatch(ctx context.Context, chatID *apimeta.ChatID) (<-chan *model.FolderGrants, error) {
-	chat := valueOf(chatID)
+// the grants, read once, then again on each change to every cluster's grants,
+// the cluster's or the chat's, and on each save of the PATH or read of the
+// shell, which retakes the boundaries a grant's refusal is checked against. No
+// change notification sends anything on subscribe, so the first frame is read
+// before any. With no cluster or chat, it follows every cluster's grants alone.
+// A read that fails ends the watch with its reason, so the client reconnects
+// and reads again.
+func (r *subscriptionResolver) FolderGrantsStateWatch(ctx context.Context, chatID *apimeta.ChatID, clusterID *apimeta.ClusterID) (<-chan *model.FolderGrants, error) {
+	chat, cluster := valueOf(chatID), valueOf(clusterID)
 	// Subscribed before the first read, so a write between the two is not
 	// missed.
-	path, grants := r.Settings.ListenForSandboxPathChanges(), r.FolderGrants.ListenForChanges(chat)
+	path, grants := r.Settings.ListenForSandboxPathChanges(), r.FolderGrants.ListenForChanges(cluster, chat)
 	out := make(chan *model.FolderGrants)
 	go func() {
 		defer close(out)
@@ -1544,7 +1554,7 @@ func (r *subscriptionResolver) FolderGrantsStateWatch(ctx context.Context, chatI
 		defer grants.Close()
 		pathC, grantsC := path.Chan(), grants.Chan()
 		for {
-			folders, err := r.folderGrants(ctx, chat)
+			folders, err := r.folderGrants(ctx, cluster, chat)
 			if err != nil {
 				recordSubscriptionFailure(ctx, fmt.Errorf("read the folder grants: %w", err))
 				return

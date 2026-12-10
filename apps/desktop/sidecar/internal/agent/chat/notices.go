@@ -42,17 +42,17 @@ var errNothingToTell = errors.New("chat: no notice that starts a turn is waiting
 // switch, changed between their read and its transaction: it reads them again.
 var errFoldersMoved = errors.New("chat: the chat's folder grants changed")
 
-// sandboxDisabled is whether chatID's commands run outside the sandbox now:
-// ErrChatGone for a chat that is gone.
-func (s *service) sandboxDisabled(ctx context.Context, chatID ChatID) (bool, error) {
+// storedChat is chatID's row as it is now: ErrChatGone for a chat that is
+// gone.
+func (s *service) storedChat(ctx context.Context, chatID ChatID) (Chat, error) {
 	c, ok, err := getChat(ctx, s.store.Stmts(), chatID)
 	if err != nil {
-		return false, err
+		return Chat{}, err
 	}
 	if !ok {
-		return false, ErrChatGone
+		return Chat{}, ErrChatGone
 	}
-	return c.SandboxDisabled, nil
+	return c, nil
 }
 
 // noticeLineMax is how many characters of a line a notice keeps.
@@ -241,14 +241,15 @@ func (s *service) startNoticeTurn(chatID ChatID) error {
 // made before the notices it carries.
 func (s *service) tryNoticeTurn(ctx context.Context, chatID ChatID) error {
 	at := normalizeTime(s.now())
-	outside, err := s.sandboxDisabled(ctx, chatID)
+	stored, err := s.storedChat(ctx, chatID)
 	if err != nil {
 		return err
 	}
+	outside := stored.SandboxDisabled
 	// Outside the sandbox a turn takes no folder.
 	var grants []foldergrants.Grant
 	if !outside {
-		if grants, err = s.grants.Stored(ctx, chatID); err != nil {
+		if grants, err = s.grants.Stored(ctx, stored.ClusterID, chatID); err != nil {
 			return err
 		}
 	}
@@ -287,7 +288,7 @@ func (s *service) tryNoticeTurn(ctx context.Context, chatID ChatID) error {
 		}
 		var again []foldergrants.Grant
 		if !outside {
-			if again, err = s.grants.StoredIn(ctx, st.Tx(), chatID); err != nil { // coverage:ignore the same read answered just before the transaction; only a race fails it here
+			if again, err = s.grants.StoredIn(ctx, st.Tx(), c.ClusterID, chatID); err != nil { // coverage:ignore the same read answered just before the transaction; only a race fails it here
 				return err
 			}
 		}

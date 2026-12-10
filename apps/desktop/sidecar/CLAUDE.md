@@ -55,7 +55,7 @@ the small services and the conventions every package follows. The larger package
 **`build` fills one `Runtime`** in stages (`internal/app/build*.go`), a field per service. A
 service never sees the runtime: it takes constructor arguments. Field order is build order is start
 order (`rt.add`); stop and close reverse it. An edge back to a later service is a setter
-(`SetAlwaysFolders`, `SetCacheFiles`). **kubeconfig before cluster is load-bearing**
+(`SetFolderGrants`, `SetCacheFiles`). **kubeconfig before cluster is load-bearing**
 (`build_test.go`). → [ADR: the runtime is built in order](../docs/adr/2026-10-06-the-runtime-is-built-in-order.md).
 
 **`main` runs `sandbox.Main` first** (the `sandbox-*` subcommands), then `scrubExecEnvironment`
@@ -77,8 +77,8 @@ stderr and never stops it. → [ADR: JSON logs rendered by the host](../docs/adr
 
 - `graph/` — resolver deps are non-nil; tests wire fakes. A domain refusal reaches the wire as
   `KUBETAIL_VALIDATION_ERROR` through a mapper in `graph/util.go`. A chat's folder grant
-  mutation takes a non-null `chatID` and refuses an empty one (`requireChat`), which
-  `foldergrants` reads as the always grants: it never widens to every chat.
+  mutation takes a non-null `chatID` and refuses an empty one (`requireChat`), and an always one
+  refuses an empty `clusterID` (`clusterPlace`): neither widens to every chat.
 - `grpc/` — committed protoc output, from `make generate-desktop`; it owns `IsGRPCRequest`.
 - `internal/` → [ADR: services, lib and the rest](../docs/adr/2026-10-06-sidecar-packages-group-into-services-lib-and-the-rest.md):
   `services/` holds state outliving a request, reached from `graph/`/`grpc/`; `lib/` holds no
@@ -184,15 +184,15 @@ every value), never one held. The mutation takes names alone and reads each valu
 [security record](../docs/security/2026-11-20-the-users-variables.md),
 [import record](../docs/security/2026-12-01-variables-imported-from-the-login-shell.md).
 
-**Folder grants (`services/foldergrants`): the one owner of `folder_grants`**, a chat's grants and
-the always ones (`chat_id` NULL); each method takes a `ChatID`, `""` for the always ones. A grant
-is checked by `settings.Service` (the `Checker`) before it is written and whenever it is read.
-`ForRun` is the one builder of a run's folders: the chat's, then the always ones, none without a
-sandbox; a failed read is an error, never none. A chat that is gone or an id its place lacks is
-`ErrNotFound`. A write notifies `appdb.FolderGrantsKey`; a caller reading inside its own
-transaction uses `StoredIn`. →
+**Folder grants (`services/foldergrants`): the one owner of `folder_grants`**; each grant's
+`Place` is a chat, a cluster or every cluster. A grant is checked by `settings.Service` (the
+`Checker`) when written and read. `ForRun(cluster, chat)` builds a run's folders: the chat's,
+the cluster's, then every cluster's; none without a sandbox, a failed read an error.
+**A chat's run passes its chat's stored cluster.** A gone place or unknown id is
+`ErrNotFound`. A caller in its own transaction uses `StoredIn`. →
 [ADR](../docs/adr/2026-12-08-give-the-folder-grants-table-one-owning-service.md),
-[security record](../docs/security/2026-12-08-one-owner-of-the-folder-grants.md).
+[security record](../docs/security/2026-12-08-one-owner-of-the-folder-grants.md),
+[by cluster](../docs/adr/2026-12-09-grant-a-folder-to-every-chat-on-one-cluster.md).
 
 **Tool settings (`services/toolsettings`): a `tools.<name>.enabled` row of `settings` per tool,
 overriding on.** Only every cluster's scope is written; turning a tool back on keeps its row; a

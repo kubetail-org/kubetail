@@ -765,11 +765,11 @@ func TestARunWithNoChatReadsTheAlwaysFolders(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, grants.Close()) })
 	tl := &Tool{}
-	tl.SetAlwaysFolders(grants)
+	tl.SetFolderGrants(grants)
 
-	_, err = grants.Grant(t.Context(), "", "/srv/code", foldercheck.Read)
+	_, err = grants.Grant(t.Context(), foldergrants.Place{}, "/srv/code", foldercheck.Read)
 	require.NoError(t, err)
-	folders, err := tl.alwaysFolders(t.Context())
+	folders, err := tl.folders(t.Context(), "")
 	require.NoError(t, err)
 	assert.Equal(t, []session.Folder{{Path: "/srv/code", Access: foldercheck.Read}}, folders)
 }

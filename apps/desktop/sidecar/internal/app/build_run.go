@@ -128,8 +128,9 @@ func (b *builder) addRunParts(context.Context) error {
 	rt, bashTool := b.rt, b.rt.Bash
 
 	if bashTool != nil {
-		// A probe or a console command has no chat, so its run reads the folders granted always alone.
-		bashTool.SetAlwaysFolders(rt.FolderGrants)
+		// A probe or a console command has no chat, so its run reads its
+		// cluster's folders and the ones granted always.
+		bashTool.SetFolderGrants(rt.FolderGrants)
 		// Ends a running probe at Close.
 		rt.add("executable probe", lifecycle.CloseFunc(bashTool.Close))
 	}

@@ -22,6 +22,7 @@ import (
 	"slices"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
@@ -176,9 +177,10 @@ func (s *service) ListenForGrantChanges(chatID ChatID) GrantChangeNotifications 
 // and a running subagent's included. The mode is the action's account's; the
 // chat's rules come before the always rules. Its network is the chat's switch,
 // read at each command the same way, else the turn's toggle. Its folders are
-// read live too, and none applies outside the sandbox.
-func (s *service) sessionFor(chatID ChatID, outside, networkThisTurn bool) session.Session {
-	folders := func(ctx context.Context) ([]session.Folder, error) { return s.grants.ForRun(ctx, chatID) }
+// read live too, the chat's, then its cluster's, then every cluster's, and none
+// applies outside the sandbox. clusterID is the chat's stored cluster.
+func (s *service) sessionFor(clusterID apimeta.ClusterID, chatID ChatID, outside, networkThisTurn bool) session.Session {
+	folders := func(ctx context.Context) ([]session.Folder, error) { return s.grants.ForRun(ctx, clusterID, chatID) }
 	if outside {
 		folders = func(context.Context) ([]session.Folder, error) { return nil, nil }
 	}

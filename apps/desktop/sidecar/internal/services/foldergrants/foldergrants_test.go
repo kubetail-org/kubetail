@@ -57,12 +57,22 @@ func (c *fakeCheck) answer(refused map[string]bool, path string) error {
 	return nil
 }
 
-// newService is a service over a fresh app.db holding cluster 1, on a machine
-// with a sandbox, checked by check.
+// every is every cluster's grants; cluster1 and cluster2 are each cluster's.
+var (
+	every    = Place{}
+	cluster1 = Place{ClusterID: "1"}
+	cluster2 = Place{ClusterID: "2"}
+)
+
+// inChat is chatID's place.
+func inChat(chatID apimeta.ChatID) Place { return Place{ChatID: chatID} }
+
+// newService is a service over a fresh app.db holding clusters 1 and 2, on a
+// machine with a sandbox, checked by check.
 func newService(t *testing.T, check *fakeCheck) (*Service, *appdb.DB) {
 	t.Helper()
 	db := appdbtest.Open(t)
-	exec(t, db, `INSERT INTO clusters (id, source, source_key, created_at, updated_at) VALUES ('1', 'kubeconfig', 'ctx', 0, 0)`)
+	exec(t, db, `INSERT INTO clusters (id, source, source_key, created_at, updated_at) VALUES ('1', 'kubeconfig', 'ctx', 0, 0), ('2', 'kubeconfig', 'ctx2', 0, 0)`)
 	s, err := New(db, check, true)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, s.Close()) })
@@ -84,26 +94,25 @@ func seedChat(t *testing.T, db *appdb.DB) apimeta.ChatID {
 	return apimeta.ChatID(id)
 }
 
-// seedGrant writes a folder_grants row as given, unchecked: chatID "" is an
-// always one.
-func seedGrant(t *testing.T, db *appdb.DB, chatID apimeta.ChatID, id, folder string, access foldercheck.Access) {
+// seedGrant writes a folder_grants row in place as given, unchecked.
+func seedGrant(t *testing.T, db *appdb.DB, place Place, id, folder string, access foldercheck.Access) {
 	t.Helper()
-	exec(t, db, `INSERT INTO folder_grants (id, chat_id, folder, access, created_at) VALUES (?, nullif(?, ''), ?, ?, ?)`,
-		id, string(chatID), folder, string(access), time.Now().UnixMilli())
+	exec(t, db, `INSERT INTO folder_grants (id, chat_id, cluster_id, folder, access, created_at) VALUES (?, nullif(?, ''), nullif(?, ''), ?, ?, ?)`,
+		id, string(place.ChatID), string(place.ClusterID), folder, string(access), time.Now().UnixMilli())
 }
 
 // list is s.List, which must read.
-func list(t *testing.T, s *Service, chatID apimeta.ChatID) []Grant {
+func list(t *testing.T, s *Service, place Place) []Grant {
 	t.Helper()
-	grants, err := s.List(t.Context(), chatID)
+	grants, err := s.List(t.Context(), place)
 	require.NoError(t, err)
 	return grants
 }
 
 // forRun is s.ForRun, which must read.
-func forRun(t *testing.T, s *Service, chatID apimeta.ChatID) []session.Folder {
+func forRun(t *testing.T, s *Service, clusterID apimeta.ClusterID, chatID apimeta.ChatID) []session.Folder {
 	t.Helper()
-	folders, err := s.ForRun(t.Context(), chatID)
+	folders, err := s.ForRun(t.Context(), clusterID, chatID)
 	require.NoError(t, err)
 	return folders
 }
@@ -116,47 +125,65 @@ func rowsIn(t *testing.T, db *appdb.DB) int {
 	return n
 }
 
-// A run of a chat reads the chat's grants, then the always ones; a run with no
-// chat, the always ones alone. Each place lists its own.
-func TestARunReadsTheChatsGrantsThenTheAlwaysOnes(t *testing.T) {
+// A run of a chat reads the chat's grants, then its cluster's, then every
+// cluster's; a run with no chat skips the chat's, and one with no cluster the
+// cluster's. Another cluster's grants reach none of them. Each place lists its
+// own.
+func TestARunReadsTheChatsGrantsThenTheClustersThenEveryClusters(t *testing.T) {
 	t.Parallel()
 	s, db := newService(t, &fakeCheck{})
 	ctx := t.Context()
 	c := seedChat(t, db)
-	_, err := s.Grant(ctx, "", "/srv/svc", foldercheck.Write)
-	require.NoError(t, err)
-	_, err = s.Grant(ctx, c, "/srv/code", foldercheck.Read)
-	require.NoError(t, err)
+	granted := []struct {
+		place  Place
+		path   string
+		access foldercheck.Access
+	}{
+		{every, "/srv/svc", foldercheck.Write},
+		{cluster1, "/srv/prod", foldercheck.Read},
+		{cluster2, "/srv/staging", foldercheck.Write},
+		{inChat(c), "/srv/code", foldercheck.Read},
+	}
+	for _, g := range granted {
+		_, err := s.Grant(ctx, g.place, g.path, g.access)
+		require.NoError(t, err)
+	}
 
-	assert.Equal(t, []session.Folder{{Path: "/srv/svc", Access: foldercheck.Write}}, forRun(t, s, ""))
-	assert.Equal(t, []session.Folder{{Path: "/srv/code", Access: foldercheck.Read}, {Path: "/srv/svc", Access: foldercheck.Write}}, forRun(t, s, c))
+	svc := session.Folder{Path: "/srv/svc", Access: foldercheck.Write}
+	prod := session.Folder{Path: "/srv/prod", Access: foldercheck.Read}
+	code := session.Folder{Path: "/srv/code", Access: foldercheck.Read}
+	assert.Equal(t, []session.Folder{svc}, forRun(t, s, "", ""), "no chat, no cluster")
+	assert.Equal(t, []session.Folder{prod, svc}, forRun(t, s, "1", ""), "a run on cluster 1 with no chat")
+	assert.Equal(t, []session.Folder{code, prod, svc}, forRun(t, s, "1", c), "a chat on cluster 1")
+	assert.Equal(t, []session.Folder{code, svc}, forRun(t, s, "", c), "a chat with no cluster named")
 
-	always, chat := list(t, s, ""), list(t, s, c)
-	require.Len(t, always, 1)
-	require.Len(t, chat, 1)
-	assert.Equal(t, Grant{ID: always[0].ID, Path: "/srv/svc", Access: foldercheck.Write}, always[0])
-	assert.Equal(t, Grant{ID: chat[0].ID, Path: "/srv/code", Access: foldercheck.Read}, chat[0])
-	assert.Empty(t, list(t, s, apimeta.ChatID(appdb.NewID())), "a chat that is gone holds none")
+	for _, g := range granted {
+		held := list(t, s, g.place)
+		require.Len(t, held, 1, "%+v", g.place)
+		assert.Equal(t, Grant{ID: held[0].ID, Path: g.path, Access: g.access}, held[0], "%+v", g.place)
+	}
+	assert.Empty(t, list(t, s, inChat(apimeta.ChatID(appdb.NewID()))), "a chat that is gone holds none")
+	assert.Empty(t, list(t, s, Place{ClusterID: "gone"}), "a cluster that is gone holds none")
 }
 
 // A grant answers the grant it wrote. A folder granted again in the same
-// place keeps its grant's id and changes its access; a chat's grant and an
-// always one of one folder are two.
+// place keeps its grant's id and changes its access; a chat's grant, a
+// cluster's and every cluster's of one folder are three.
 func TestAGrantInTheSamePlaceChangesItsAccess(t *testing.T) {
 	t.Parallel()
 	s, db := newService(t, &fakeCheck{})
 	c := seedChat(t, db)
 
-	for _, place := range []apimeta.ChatID{c, ""} {
+	for _, place := range []Place{inChat(c), every, cluster1} {
 		first, err := s.Grant(t.Context(), place, "/srv/svc", foldercheck.Read)
 		require.NoError(t, err)
-		assert.Equal(t, []Grant{first}, list(t, s, place), "%q: the grant written", place)
+		assert.Equal(t, []Grant{first}, list(t, s, place), "%+v: the grant written", place)
 		again, err := s.Grant(t.Context(), place, "/srv/svc", foldercheck.Write)
 		require.NoError(t, err)
-		assert.Equal(t, Grant{ID: first.ID, Path: "/srv/svc", Access: foldercheck.Write}, again, "%q: the first id, read-write", place)
-		assert.Equal(t, []Grant{again}, list(t, s, place), "%q: one grant", place)
+		assert.Equal(t, Grant{ID: first.ID, Path: "/srv/svc", Access: foldercheck.Write}, again, "%+v: the first id, read-write", place)
+		assert.Equal(t, []Grant{again}, list(t, s, place), "%+v: one grant", place)
 	}
-	assert.Equal(t, 2, rowsIn(t, db))
+	assert.Equal(t, 3, rowsIn(t, db))
 }
 
 // Two grants of one folder at once, in one place, leave one grant: each is an
@@ -165,7 +192,7 @@ func TestConcurrentGrantsOfOneFolderLeaveOne(t *testing.T) {
 	t.Parallel()
 	s, db := newService(t, &fakeCheck{})
 	c := seedChat(t, db)
-	for _, place := range []apimeta.ChatID{c, ""} {
+	for _, place := range []Place{inChat(c), every, cluster1} {
 		var wg sync.WaitGroup
 		for i := range 8 {
 			access := []foldercheck.Access{foldercheck.Read, foldercheck.Write}[i%2]
@@ -176,8 +203,9 @@ func TestConcurrentGrantsOfOneFolderLeaveOne(t *testing.T) {
 		}
 		wg.Wait()
 	}
-	assert.Len(t, list(t, s, ""), 1)
-	assert.Len(t, list(t, s, c), 1)
+	assert.Len(t, list(t, s, every), 1)
+	assert.Len(t, list(t, s, cluster1), 1)
+	assert.Len(t, list(t, s, inChat(c)), 1)
 }
 
 // A grant is checked before it is written: one its check refuses answers the
@@ -189,14 +217,14 @@ func TestAGrantThatFailsItsCheckIsNotWritten(t *testing.T) {
 	s, db := newService(t, check)
 	c := seedChat(t, db)
 
-	for _, place := range []apimeta.ChatID{c, ""} {
+	for _, place := range []Place{inChat(c), every, cluster1} {
 		var refusal foldercheck.Refusal
 		_, err := s.Grant(t.Context(), place, "/srv/secret", foldercheck.Read)
 		require.ErrorAs(t, err, &refusal)
 		assert.Equal(t, foldercheck.RuleNever, refusal.Rule)
 	}
 	check.err = errors.New("the PATH could not be read")
-	_, err := s.Grant(t.Context(), "", "/srv/code", foldercheck.Read)
+	_, err := s.Grant(t.Context(), every, "/srv/code", foldercheck.Read)
 	assert.ErrorIs(t, err, check.err)
 	assert.Zero(t, rowsIn(t, db))
 }
@@ -207,31 +235,33 @@ func TestARunTakesNoGrantThatFailsItsCheckNow(t *testing.T) {
 	t.Parallel()
 	s, db := newService(t, &fakeCheck{stored: map[string]bool{"/srv/moved": true}})
 	c := seedChat(t, db)
-	seedGrant(t, db, c, "chat", "/srv/moved", foldercheck.Write)
-	seedGrant(t, db, "", "always", "/srv/code", foldercheck.Read)
+	seedGrant(t, db, inChat(c), "chat", "/srv/moved", foldercheck.Write)
+	seedGrant(t, db, cluster1, "cluster", "/srv/moved", foldercheck.Read)
+	seedGrant(t, db, every, "always", "/srv/code", foldercheck.Read)
 
-	chat := list(t, s, c)
+	chat := list(t, s, inChat(c))
 	require.Len(t, chat, 1)
 	assert.Equal(t, "refused: /srv/moved", chat[0].Refusal)
-	assert.Empty(t, list(t, s, "")[0].Refusal)
-	assert.Equal(t, []session.Folder{{Path: "/srv/code", Access: foldercheck.Read}}, forRun(t, s, c))
+	assert.Equal(t, "refused: /srv/moved", list(t, s, cluster1)[0].Refusal)
+	assert.Empty(t, list(t, s, every)[0].Refusal)
+	assert.Equal(t, []session.Folder{{Path: "/srv/code", Access: foldercheck.Read}}, forRun(t, s, "1", c))
 
-	stored, err := s.Stored(t.Context(), c)
+	stored, err := s.Stored(t.Context(), "1", c)
 	require.NoError(t, err)
-	assert.Len(t, stored, 2, "Stored reads unchecked")
+	assert.Len(t, stored, 3, "Stored reads unchecked")
 }
 
 // With no sandbox to confine a run no grant applies, and none is listed.
 func TestNoGrantAppliesWithoutASandbox(t *testing.T) {
 	t.Parallel()
 	db := appdbtest.Open(t)
-	seedGrant(t, db, "", "always", "/srv/code", foldercheck.Read)
+	seedGrant(t, db, every, "always", "/srv/code", foldercheck.Read)
 	s, err := New(db, &fakeCheck{}, false)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, s.Close()) })
 
-	assert.Empty(t, forRun(t, s, ""))
-	assert.Empty(t, list(t, s, ""))
+	assert.Empty(t, forRun(t, s, "", ""))
+	assert.Empty(t, list(t, s, every))
 }
 
 // A grant for a chat that is gone is refused and writes nothing, and a chat's
@@ -239,35 +269,81 @@ func TestNoGrantAppliesWithoutASandbox(t *testing.T) {
 func TestAGrantForAChatThatIsGoneIsRefused(t *testing.T) {
 	t.Parallel()
 	s, db := newService(t, &fakeCheck{})
-	_, err := s.Grant(t.Context(), apimeta.ChatID(appdb.NewID()), "/srv/code", foldercheck.Read)
+	_, err := s.Grant(t.Context(), inChat(apimeta.ChatID(appdb.NewID())), "/srv/code", foldercheck.Read)
 	assert.ErrorIs(t, err, ErrNotFound)
 	assert.Zero(t, rowsIn(t, db))
 
 	c := seedChat(t, db)
-	_, err = s.Grant(t.Context(), c, "/srv/code", foldercheck.Read)
+	_, err = s.Grant(t.Context(), inChat(c), "/srv/code", foldercheck.Read)
 	require.NoError(t, err)
 	exec(t, db, `DELETE FROM chats WHERE id = ?`, string(c))
 	assert.Zero(t, rowsIn(t, db), "the grant goes with the chat")
 }
 
-// A grant is revoked only in its own place: a chat's never through the always
-// grants or another chat, and an always one never through a chat.
+// A grant for a cluster that is gone or marked for deletion is refused and
+// writes nothing, and a cluster's grants go with its record, leaving every
+// cluster's.
+func TestAGrantForAClusterThatIsGoneIsRefused(t *testing.T) {
+	t.Parallel()
+	s, db := newService(t, &fakeCheck{})
+	_, err := s.Grant(t.Context(), Place{ClusterID: "gone"}, "/srv/code", foldercheck.Read)
+	assert.ErrorIs(t, err, ErrNotFound)
+	exec(t, db, `UPDATE clusters SET delete_requested_at = 1 WHERE id = '2'`)
+	_, err = s.Grant(t.Context(), cluster2, "/srv/code", foldercheck.Read)
+	assert.ErrorIs(t, err, ErrNotFound, "a cluster marked for deletion")
+	assert.Zero(t, rowsIn(t, db))
+
+	_, err = s.Grant(t.Context(), cluster1, "/srv/code", foldercheck.Read)
+	require.NoError(t, err)
+	_, err = s.Grant(t.Context(), every, "/srv/code", foldercheck.Read)
+	require.NoError(t, err)
+	exec(t, db, `DELETE FROM clusters WHERE id = '1'`)
+	assert.Equal(t, 1, rowsIn(t, db), "the cluster's grant goes with it")
+	assert.Len(t, list(t, s, every), 1)
+}
+
+// A place naming both a chat and a cluster is refused everywhere a place is
+// taken: a chat's grant applies on its own chat's cluster alone.
+func TestAPlaceNamingAChatAndAClusterIsRefused(t *testing.T) {
+	t.Parallel()
+	s, db := newService(t, &fakeCheck{})
+	both := Place{ChatID: seedChat(t, db), ClusterID: "1"}
+	_, err := s.Grant(t.Context(), both, "/srv/code", foldercheck.Read)
+	assert.ErrorIs(t, err, ErrBadPlace)
+	_, err = s.List(t.Context(), both)
+	assert.ErrorIs(t, err, ErrBadPlace)
+	assert.ErrorIs(t, s.Revoke(t.Context(), both, "x"), ErrBadPlace)
+	assert.Zero(t, rowsIn(t, db))
+}
+
+// A grant is revoked only in its own place: a chat's never through another
+// place, a cluster's never through every cluster's or another cluster, and
+// every cluster's never through a chat or a cluster.
 func TestAGrantIsRevokedOnlyInItsPlace(t *testing.T) {
 	t.Parallel()
 	s, db := newService(t, &fakeCheck{})
 	c, other := seedChat(t, db), seedChat(t, db)
-	seedGrant(t, db, c, "chat", "/srv/code", foldercheck.Read)
-	seedGrant(t, db, "", "always", "/srv/svc", foldercheck.Write)
+	seedGrant(t, db, inChat(c), "chat", "/srv/code", foldercheck.Read)
+	seedGrant(t, db, cluster1, "cluster", "/srv/prod", foldercheck.Read)
+	seedGrant(t, db, every, "always", "/srv/svc", foldercheck.Write)
 
-	assert.ErrorIs(t, s.Revoke(t.Context(), "", "chat"), ErrNotFound)
-	assert.ErrorIs(t, s.Revoke(t.Context(), other, "chat"), ErrNotFound)
-	assert.ErrorIs(t, s.Revoke(t.Context(), c, "always"), ErrNotFound)
-	assert.Equal(t, 2, rowsIn(t, db))
+	for _, wrong := range []struct {
+		place Place
+		id    string
+	}{
+		{every, "chat"}, {inChat(other), "chat"}, {cluster1, "chat"},
+		{every, "cluster"}, {cluster2, "cluster"}, {inChat(c), "cluster"},
+		{inChat(c), "always"}, {cluster1, "always"},
+	} {
+		assert.ErrorIs(t, s.Revoke(t.Context(), wrong.place, wrong.id), ErrNotFound, "%+v", wrong)
+	}
+	assert.Equal(t, 3, rowsIn(t, db))
 
-	require.NoError(t, s.Revoke(t.Context(), c, "chat"))
-	require.NoError(t, s.Revoke(t.Context(), "", "always"))
+	require.NoError(t, s.Revoke(t.Context(), inChat(c), "chat"))
+	require.NoError(t, s.Revoke(t.Context(), cluster1, "cluster"))
+	require.NoError(t, s.Revoke(t.Context(), every, "always"))
 	assert.Zero(t, rowsIn(t, db))
-	assert.ErrorIs(t, s.Revoke(t.Context(), "", "always"), ErrNotFound)
+	assert.ErrorIs(t, s.Revoke(t.Context(), every, "always"), ErrNotFound)
 }
 
 // A read that fails is an error wherever the grants are read, never an empty
@@ -278,26 +354,26 @@ func TestAReadThatFailsIsAnError(t *testing.T) {
 	check := &fakeCheck{}
 	s, db := newService(t, check)
 	c := seedChat(t, db)
-	seedGrant(t, db, "", "always", "/srv/code", foldercheck.Read)
+	seedGrant(t, db, every, "always", "/srv/code", foldercheck.Read)
 
 	check.err = errors.New("the PATH could not be read")
 	for _, chatID := range []apimeta.ChatID{"", c} {
-		_, err := s.ForRun(t.Context(), chatID)
+		_, err := s.ForRun(t.Context(), "1", chatID)
 		assert.ErrorIs(t, err, check.err)
 	}
-	_, err := s.List(t.Context(), "")
+	_, err := s.List(t.Context(), every)
 	assert.ErrorIs(t, err, check.err)
 
 	check.err = nil
 	exec(t, db, `DROP TABLE folder_grants`)
 	for _, chatID := range []apimeta.ChatID{"", c} {
-		_, err := s.ForRun(t.Context(), chatID)
+		_, err := s.ForRun(t.Context(), "1", chatID)
 		assert.ErrorContains(t, err, "folder_grants")
-		_, err = s.List(t.Context(), chatID)
+		_, err = s.List(t.Context(), inChat(chatID))
 		assert.ErrorContains(t, err, "folder_grants")
 	}
-	assert.Error(t, s.Revoke(t.Context(), "", "always"))
-	_, err = s.Grant(t.Context(), "", "/srv/code", foldercheck.Read)
+	assert.Error(t, s.Revoke(t.Context(), every, "always"))
+	_, err = s.Grant(t.Context(), every, "/srv/code", foldercheck.Read)
 	assert.Error(t, err)
 }
 
@@ -308,26 +384,29 @@ func TestAReadThatFailsPartwayAnswersNone(t *testing.T) {
 	c := seedChat(t, db)
 	for _, q := range []string{
 		`DROP TABLE folder_grants`,
-		`CREATE TABLE folder_grants (id, chat_id, folder, access, created_at)`,
+		`CREATE TABLE folder_grants (id, chat_id, cluster_id, folder, access, created_at)`,
 	} {
 		exec(t, db, q)
 	}
-	exec(t, db, `INSERT INTO folder_grants VALUES ('a', ?1, '/srv/code', 'read', 1), ('b', ?1, NULL, 'read', 2)`, string(c))
+	exec(t, db, `INSERT INTO folder_grants VALUES ('a', ?1, NULL, '/srv/code', 'read', 1), ('b', ?1, NULL, NULL, 'read', 2)`, string(c))
 
-	folders, err := s.ForRun(t.Context(), c)
+	folders, err := s.ForRun(t.Context(), "1", c)
 	assert.ErrorContains(t, err, "scan folder grant")
 	assert.Nil(t, folders)
 }
 
-// Each grant or revoke pings its place's key once it commits, which a watch of
-// that chat, or of the always grants, hears; a refused one pings nothing.
+// Each grant or revoke pings its place's key once it commits, which a watch
+// naming that place hears: every cluster's reaches every watch, a cluster's
+// a watch of that cluster, a chat's a watch of that chat. A refused one pings
+// nothing.
 func TestEachWritePingsItsPlacesKey(t *testing.T) {
 	t.Parallel()
 	s, db := newService(t, &fakeCheck{fresh: map[string]bool{"/srv/secret": true}})
 	ctx := t.Context()
 	c, other := seedChat(t, db), seedChat(t, db)
-	chatRx, alwaysRx := s.ListenForChanges(c), s.ListenForChanges("")
+	chatRx, clusterRx, alwaysRx := s.ListenForChanges("1", c), s.ListenForChanges("1", ""), s.ListenForChanges("", "")
 	t.Cleanup(chatRx.Close)
+	t.Cleanup(clusterRx.Close)
 	t.Cleanup(alwaysRx.Close)
 	pinged := func(rx ChangeNotifications, what string) {
 		t.Helper()
@@ -340,50 +419,86 @@ func TestEachWritePingsItsPlacesKey(t *testing.T) {
 		require.ErrorIs(t, err, gobus.ErrEmpty, what)
 	}
 
-	_, err := s.Grant(ctx, c, "/srv/code", foldercheck.Read)
+	_, err := s.Grant(ctx, inChat(c), "/srv/code", foldercheck.Read)
 	require.NoError(t, err)
 	pinged(chatRx, "the chat's grant")
-	quiet(alwaysRx, "the chat's grant, to a watch of the always ones")
-	require.NoError(t, s.Revoke(ctx, c, list(t, s, c)[0].ID))
+	quiet(clusterRx, "the chat's grant, to a watch of the cluster")
+	quiet(alwaysRx, "the chat's grant, to a watch of every cluster's")
+	require.NoError(t, s.Revoke(ctx, inChat(c), list(t, s, inChat(c))[0].ID))
 	pinged(chatRx, "the chat's grant revoked")
 
-	_, err = s.Grant(ctx, "", "/srv/code", foldercheck.Read)
+	_, err = s.Grant(ctx, cluster1, "/srv/code", foldercheck.Read)
 	require.NoError(t, err)
-	pinged(chatRx, "an always grant, to a chat's watch")
-	pinged(alwaysRx, "an always grant")
-	require.NoError(t, s.Revoke(ctx, "", list(t, s, "")[0].ID))
-	pinged(alwaysRx, "an always grant revoked")
-	pinged(chatRx, "an always grant revoked, to a chat's watch")
+	pinged(chatRx, "the cluster's grant, to a chat's watch")
+	pinged(clusterRx, "the cluster's grant")
+	quiet(alwaysRx, "the cluster's grant, to a watch of every cluster's")
+	require.NoError(t, s.Revoke(ctx, cluster1, list(t, s, cluster1)[0].ID))
+	pinged(chatRx, "the cluster's grant revoked, to a chat's watch")
+	pinged(clusterRx, "the cluster's grant revoked")
 
-	_, err = s.Grant(ctx, other, "/srv/code", foldercheck.Read)
+	_, err = s.Grant(ctx, every, "/srv/code", foldercheck.Read)
 	require.NoError(t, err)
-	quiet(chatRx, "another chat's grant")
-	_, err = s.Grant(ctx, c, "/srv/secret", foldercheck.Read)
+	pinged(chatRx, "every cluster's grant, to a chat's watch")
+	pinged(clusterRx, "every cluster's grant, to a cluster's watch")
+	pinged(alwaysRx, "every cluster's grant")
+	require.NoError(t, s.Revoke(ctx, every, list(t, s, every)[0].ID))
+	pinged(alwaysRx, "every cluster's grant revoked")
+	pinged(clusterRx, "every cluster's grant revoked, to a cluster's watch")
+	pinged(chatRx, "every cluster's grant revoked, to a chat's watch")
+
+	_, err = s.Grant(ctx, inChat(other), "/srv/code", foldercheck.Read)
+	require.NoError(t, err)
+	_, err = s.Grant(ctx, cluster2, "/srv/code", foldercheck.Read)
+	require.NoError(t, err)
+	quiet(chatRx, "another chat's or cluster's grant")
+	quiet(clusterRx, "another chat's or cluster's grant")
+	_, err = s.Grant(ctx, inChat(c), "/srv/secret", foldercheck.Read)
 	require.Error(t, err)
-	require.ErrorIs(t, s.Revoke(ctx, c, "gone"), ErrNotFound)
-	_, err = s.Grant(ctx, apimeta.ChatID(appdb.NewID()), "/srv/code", foldercheck.Read)
+	require.ErrorIs(t, s.Revoke(ctx, inChat(c), "gone"), ErrNotFound)
+	_, err = s.Grant(ctx, inChat(apimeta.ChatID(appdb.NewID())), "/srv/code", foldercheck.Read)
 	require.ErrorIs(t, err, ErrNotFound)
 	quiet(chatRx, "a refused write")
 	quiet(alwaysRx, "a refused write")
+}
+
+// A cluster's delete removes its grants by cascade and pings no grant key, so a
+// watch of the cluster wakes on the clusters' key to read them gone.
+func TestAClustersDeleteWakesAWatchOfItsGrants(t *testing.T) {
+	t.Parallel()
+	s, db := newService(t, &fakeCheck{})
+	_, err := s.Grant(t.Context(), cluster1, "/srv/prod", foldercheck.Read)
+	require.NoError(t, err)
+	clusterRx, alwaysRx := s.ListenForChanges("1", ""), s.ListenForChanges("", "")
+	t.Cleanup(clusterRx.Close)
+	t.Cleanup(alwaysRx.Close)
+
+	exec(t, db, `DELETE FROM clusters WHERE id = '1'`)
+	db.Notify(appdb.KeyClusters)
+
+	_, err = clusterRx.TryRecv()
+	require.NoError(t, err, "a watch of the cluster")
+	assert.Empty(t, list(t, s, cluster1))
+	_, err = alwaysRx.TryRecv()
+	assert.ErrorIs(t, err, gobus.ErrEmpty, "a watch of every cluster's grants")
 }
 
 // A write that fails reaches its caller, and pings nothing.
 func TestAWriteThatFailsReachesTheCaller(t *testing.T) {
 	t.Parallel()
 	s, db := newService(t, &fakeCheck{})
-	seedGrant(t, db, "", "always", "/srv/code", foldercheck.Read)
+	seedGrant(t, db, every, "always", "/srv/code", foldercheck.Read)
 	for _, q := range []string{
 		`CREATE TRIGGER refuse_grant_write BEFORE INSERT ON folder_grants BEGIN SELECT RAISE(ABORT, 'refused'); END`,
 		`CREATE TRIGGER refuse_grant_delete BEFORE DELETE ON folder_grants BEGIN SELECT RAISE(ABORT, 'refused'); END`,
 	} {
 		exec(t, db, q)
 	}
-	rx := s.ListenForChanges("")
+	rx := s.ListenForChanges("", "")
 	t.Cleanup(rx.Close)
 
-	_, err := s.Grant(t.Context(), "", "/srv/data", foldercheck.Write)
+	_, err := s.Grant(t.Context(), every, "/srv/data", foldercheck.Write)
 	assert.ErrorContains(t, err, "refused")
-	assert.ErrorContains(t, s.Revoke(t.Context(), "", "always"), "refused")
+	assert.ErrorContains(t, s.Revoke(t.Context(), every, "always"), "refused")
 	_, err = rx.TryRecv()
 	assert.ErrorIs(t, err, gobus.ErrEmpty)
 }
@@ -394,7 +509,8 @@ func TestAReaderSeesItsTransactionsWrites(t *testing.T) {
 	t.Parallel()
 	s, db := newService(t, &fakeCheck{})
 	c := seedChat(t, db)
-	seedGrant(t, db, "", "always", "/srv/svc", foldercheck.Write)
+	seedGrant(t, db, every, "always", "/srv/svc", foldercheck.Write)
+	seedGrant(t, db, cluster1, "cluster", "/srv/prod", foldercheck.Read)
 
 	tx, err := db.Write.BeginTx(t.Context(), nil)
 	require.NoError(t, err)
@@ -402,10 +518,11 @@ func TestAReaderSeesItsTransactionsWrites(t *testing.T) {
 	_, err = tx.Exec(`INSERT INTO folder_grants (id, chat_id, folder, access, created_at) VALUES ('chat', ?, '/srv/code', 'read', 1)`, string(c))
 	require.NoError(t, err)
 
-	stored, err := s.StoredIn(t.Context(), tx, c)
+	stored, err := s.StoredIn(t.Context(), tx, "1", c)
 	require.NoError(t, err)
 	assert.Equal(t, []Grant{
 		{ID: "chat", Path: "/srv/code", Access: foldercheck.Read},
+		{ID: "cluster", Path: "/srv/prod", Access: foldercheck.Read},
 		{ID: "always", Path: "/srv/svc", Access: foldercheck.Write},
 	}, stored)
 }
