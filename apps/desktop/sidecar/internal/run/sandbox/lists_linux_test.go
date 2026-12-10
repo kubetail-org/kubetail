@@ -15,14 +15,9 @@
 package sandbox
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
 )
 
 // System reads the system's folders, /etc whole and openSUSE's CA store, with
@@ -51,23 +46,4 @@ func TestLinuxNoWriteHoldsTheUserServices(t *testing.T) {
 	} {
 		assert.Contains(t, got, p)
 	}
-}
-
-// System's Reads leave out every path Never lists, /root among them, as a
-// run's policy denies it always: a Read on one would fail the run's check.
-func TestAToolchainLinkToRootIsNotRead(t *testing.T) {
-	// withLists changes the package's lists, so this test stays serial.
-	if _, err := os.Stat("/root"); err != nil {
-		t.Skip("no /root")
-	}
-	base := realpath.Resolved(t.TempDir())
-	home := mkdirs(t, base, "home")[0]
-	require.NoError(t, os.Symlink("/root", filepath.Join(home, ".nvm")))
-	withLists(t, Lists{Toolchain: []Location{{Name: "nvm", Read: []string{"~/.nvm"}}}})
-	s := &Sandbox{self: "/usr/bin/true"}
-
-	got := s.System(home, "/bin/sh")
-
-	assert.NotContains(t, got.Files.Read, filepath.Join(home, ".nvm"))
-	assert.Equal(t, []ToolchainReads{{Name: "nvm", Folders: []string{filepath.Join(home, ".nvm")}, Read: []string{}}}, got.Reads.Toolchains)
 }

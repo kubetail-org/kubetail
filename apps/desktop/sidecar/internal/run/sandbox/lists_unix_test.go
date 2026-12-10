@@ -65,32 +65,23 @@ func TestEveryListPathIsAbsoluteOrInTheHome(t *testing.T) {
 	}
 }
 
-// otherHomesIn makes parent the folder the users' homes sit in for the rest
-// of the test.
-func otherHomesIn(t *testing.T, parent string) {
-	t.Helper()
-	keepLists(t)
-	homesParent = parent
-}
-
-// keepLists restores the lists, homesParent and brewVar when the test ends,
-// so the test may change them. A probe's policy build can outlive the test
-// that started it, still reading them, so each swap first waits it out.
+// keepLists restores the lists and brewVar when the test ends, so the test
+// may change them. A probe's policy build can outlive the test that started
+// it, still reading them, so each swap first waits it out.
 func keepLists(t *testing.T) {
 	t.Helper()
 	boundedCalls.Wait()
-	shared, platform, parent, brew := sharedLists, platformLists, homesParent, brewVar
+	shared, platform, brew := sharedLists, platformLists, brewVar
 	t.Cleanup(func() {
 		boundedCalls.Wait()
-		sharedLists, platformLists, homesParent, brewVar = shared, platform, parent, brew
+		sharedLists, platformLists, brewVar = shared, platform, brew
 	})
 }
 
 // Never is the Never paths with ~/ under the home, and with no home the
 // absolute ones alone, since a ~/ path would be relative.
 func TestNeverWithNoHomeIsTheAbsolutePaths(t *testing.T) {
-	// otherHomesIn changes the package's lists, so this test stays serial.
-	otherHomesIn(t, t.TempDir())
+	// keepLists changes the package's lists, so this test stays serial.
 	keepLists(t)
 	platformLists.Never = append(slices.Clone(platformLists.Never), "/etc/kubetail-secret")
 	var s *Sandbox
@@ -99,39 +90,37 @@ func TestNeverWithNoHomeIsTheAbsolutePaths(t *testing.T) {
 		assert.True(t, filepath.IsAbs(p), p)
 	}
 	assert.Contains(t, s.Never(""), "/etc/kubetail-secret")
-	assert.Contains(t, s.Never(""), "/root")
 	assert.Contains(t, s.Never("/home/ana"), "/home/ana/.kube")
 	assert.Contains(t, s.Never("/home/ana"), "/etc/kubetail-secret")
 }
 
-// Every other folder where the users' homes sit is Never, read at call time,
-// but for the user's own and the one that is no user's. System reads none.
-func TestTheOtherHomesAreNever(t *testing.T) {
-	// otherHomesIn changes the package's lists, so this test stays serial.
+// Never names no other user's home and lists no folder: it is the same
+// whatever homes sit beside the user's, so nothing reads the folder they
+// sit in. System reads none of them.
+func TestNeverNamesNoOtherHome(t *testing.T) {
+	t.Parallel()
 	parent := realpath.Resolved(t.TempDir())
-	d := mkdirs(t, parent, "a", "b", notHomes[0], "ana")
-	otherHomesIn(t, parent)
+	d := mkdirs(t, parent, "ana", "bo")
 	s := &Sandbox{self: "/usr/bin/true"}
+	before := s.Never(d[0])
 
-	never := s.Never(d[3])
+	mkdirs(t, parent, "cy")
 
-	assert.Contains(t, never, d[0])
-	assert.Contains(t, never, d[1])
-	assert.NotContains(t, never, d[2])
-	assert.NotContains(t, never, d[3])
-	read := s.System(d[3], "/bin/sh").Files.Read
-	assert.NotContains(t, read, d[0])
-	assert.NotContains(t, read, d[1])
+	assert.Equal(t, before, s.Never(d[0]))
+	for _, p := range before {
+		assert.False(t, realpath.Under(p, parent) && !realpath.Under(p, d[0]), p)
+	}
+	for _, p := range s.System(d[0], "/bin/sh").Files.Read {
+		assert.False(t, realpath.Under(p, d[1]) || realpath.Under(p, filepath.Join(parent, "cy")), p)
+	}
 }
 
-// A home nested in a folder of the homes parent keeps its own reads: that
-// folder holds it, so it is not another user's home.
-func TestANestedHomeIsNotAnotherUsersHome(t *testing.T) {
-	// otherHomesIn changes the package's lists, so this test stays serial.
+// A home nested in a folder beside other homes keeps its own reads.
+func TestANestedHomeKeepsItsReads(t *testing.T) {
+	// withLists changes the package's lists, so this test stays serial.
 	parent := realpath.Resolved(t.TempDir())
 	d := mkdirs(t, parent, "company/alice/.nvm", "bo")
 	home := filepath.Dir(d[0])
-	otherHomesIn(t, parent)
 	withLists(t, Lists{Toolchain: []Location{{Name: "nvm", Read: []string{"~/.nvm"}}}})
 	s := &Sandbox{self: "/usr/bin/true"}
 
@@ -139,23 +128,21 @@ func TestANestedHomeIsNotAnotherUsersHome(t *testing.T) {
 
 	assert.Contains(t, read, d[0])
 	assert.Contains(t, read, filepath.Join(home, "bin"))
-	assert.Equal(t, []string{d[1]}, otherHomes(home))
-	assert.NotContains(t, s.Never(home), filepath.Join(parent, "company"))
 }
 
-// A Never path on or above the home is dropped, so a home of /root or one
-// inside a denied folder does not deny itself. The home need not exist.
+// A Never path on or above the home is dropped, so a home inside a denied
+// folder does not deny itself. The home need not exist.
 func TestANeverPathAboveTheHomeIsDropped(t *testing.T) {
-	// otherHomesIn changes the package's lists, so this test stays serial.
-	otherHomesIn(t, t.TempDir())
+	// keepLists changes the package's lists, so this test stays serial.
 	base := realpath.Resolved(t.TempDir())
 	keepLists(t)
 	platformLists.Never = append(slices.Clone(platformLists.Never), filepath.Join(base, "never"))
 	var s *Sandbox
 
-	assert.NotContains(t, s.Never("/root"), "/root")
-	assert.Contains(t, s.Never("/root"), "/root/.ssh")
-	assert.NotContains(t, s.Never(filepath.Join(base, "never", "ana")), filepath.Join(base, "never"))
+	home := filepath.Join(base, "never", "ana")
+
+	assert.NotContains(t, s.Never(home), filepath.Join(base, "never"))
+	assert.Contains(t, s.Never(home), filepath.Join(home, ".ssh"))
 }
 
 // addRoot makes dir one of the system roots for the rest of the test.
@@ -349,40 +336,31 @@ func TestWithNoHomeSystemHoldsNoHomeRule(t *testing.T) {
 	assert.NoError(t, s.probePolicy("/bin/sh", realpath.Resolved(t.TempDir()), "").Check())
 }
 
-// A shell installed under a prefix outside the home reads the prefix, so it
-// reaches its own share. Under the home, or where the prefix holds the home
-// or is /, its folder is read alone. One in another user's home adds nothing.
-func TestTheShellsPrefixIsReadButNeverTheHome(t *testing.T) {
-	// otherHomesIn changes the package's lists, so this test stays serial.
+// A shell reads the folder it is in and nothing above it, wherever it is
+// installed: a shell that needs more of its prefix needs a grant.
+func TestAShellReadsItsFolderAlone(t *testing.T) {
+	// withLists changes the package's lists, so this test stays serial.
 	base := realpath.Resolved(t.TempDir())
-	homes := mkdirs(t, base, "users")[0]
-	home := mkdirs(t, homes, "ana")[0]
-	other := mkdirs(t, homes, "bo/bin")[0]
-	otherHomesIn(t, homes)
+	home := mkdirs(t, base, "users/ana")[0]
 	withLists(t, Lists{})
 	s := &Sandbox{self: "/usr/bin/true"}
-	read := func(shell string) []string {
-		return slices.DeleteFunc(s.System(home, shell).Files.Read, func(p string) bool { return p == realpath.Resolved(s.self) })
-	}
 
-	assert.Equal(t, []string{filepath.Join(base, "opt", "zsh")}, read(filepath.Join(base, "opt", "zsh", "bin", "zsh")))
-	for _, bin := range []string{".local/bin", "opt/zsh/bin", "bin"} {
-		assert.Equal(t, []string{filepath.Join(home, bin)}, read(filepath.Join(home, bin, "zsh")), bin)
+	for _, bin := range []string{
+		filepath.Join(base, "opt", "zsh", "bin"), filepath.Join(base, "users", "bo", "bin"), filepath.Join(base, "users", "bin"),
+		filepath.Join(home, ".local", "bin"), filepath.Join(home, "bin"), "/bin",
+	} {
+		read := slices.DeleteFunc(s.System(home, filepath.Join(bin, "zsh")).Files.Read, func(p string) bool { return p == realpath.Resolved(s.self) })
+		assert.Equal(t, []string{bin}, read)
 	}
-	assert.Equal(t, []string{filepath.Join(homes, "bin")}, read(filepath.Join(homes, "bin", "zsh")))
-	assert.Equal(t, []string{"/bin"}, read("/bin/zsh"))
-	assert.Equal(t, []string{"/bin"}, read("/bin/bash"))
-	assert.Empty(t, read(filepath.Join(other, "zsh")))
 }
 
 // A shell whose folder is broad — the home, a folder of every app's data
 // under it, or / — reads the program alone, never the folder.
 func TestAShellInABroadFolderReadsOnlyItself(t *testing.T) {
-	// otherHomesIn changes the package's lists, so this test stays serial.
+	// withLists changes the package's lists, so this test stays serial.
 	base := realpath.Resolved(t.TempDir())
 	home := mkdirs(t, base, "home/.config")[0]
 	home = filepath.Dir(home)
-	otherHomesIn(t, t.TempDir())
 	withLists(t, Lists{})
 	s := &Sandbox{self: "/usr/bin/true"}
 
@@ -395,36 +373,34 @@ func TestAShellInABroadFolderReadsOnlyItself(t *testing.T) {
 
 // A shell's folders that are not there are no group's, as a run's policy
 // drops them, though a run is still told them: a versioned shell removed
-// while the sidecar runs leaves its prefix listed.
-func TestARemovedShellPrefixIsNotRead(t *testing.T) {
-	// otherHomesIn changes the package's lists, so this test stays serial.
+// while the sidecar runs leaves its folder listed.
+func TestARemovedShellFolderIsNotRead(t *testing.T) {
+	// withLists changes the package's lists, so this test stays serial.
 	base := realpath.Resolved(t.TempDir())
 	home := mkdirs(t, base, "home")[0]
-	otherHomesIn(t, t.TempDir())
 	withLists(t, Lists{})
 	s := &Sandbox{self: "/usr/bin/true"}
-	prefix := filepath.Join(base, "opt", "zsh-5.9")
-	shell := filepath.Join(prefix, "bin", "zsh")
+	bin := filepath.Join(base, "opt", "zsh-5.9", "bin")
+	shell := filepath.Join(bin, "zsh")
 
 	got := s.System(home, shell)
-	assert.Contains(t, got.Files.Read, prefix)
+	assert.Contains(t, got.Files.Read, bin)
 	assert.Empty(t, got.Reads.Shell)
 
-	mkdirs(t, base, "opt/zsh-5.9")
-	assert.Equal(t, []string{prefix}, s.System(home, shell).Reads.Shell)
+	mkdirs(t, base, "opt/zsh-5.9/bin")
+	assert.Equal(t, []string{bin}, s.System(home, shell).Reads.Shell)
 }
 
 // A shell that is a link reads where each link on its way leads, so the
-// program it names runs, and nothing wider than shellFolder would read.
+// program it names runs, and nothing wider than each one's folder.
 func TestAShellLinkReadsWhereItLeads(t *testing.T) {
-	// otherHomesIn changes the package's lists, so this test stays serial.
+	// withLists changes the package's lists, so this test stays serial.
 	base := realpath.Resolved(t.TempDir())
 	home := filepath.Join(base, "home")
 	d := mkdirs(t, home, ".local/bin", "links", "shell-install/bin")
 	require.NoError(t, os.WriteFile(filepath.Join(d[2], "bash"), nil, 0o700))
 	require.NoError(t, os.Symlink("../shell-install/bin/bash", filepath.Join(d[1], "bash")))
 	require.NoError(t, os.Symlink(filepath.Join(d[1], "bash"), filepath.Join(d[0], "bash")))
-	otherHomesIn(t, t.TempDir())
 	withLists(t, Lists{})
 	s := &Sandbox{self: "/usr/bin/true"}
 
@@ -467,4 +443,42 @@ func TestNoWriteIsUnderTheHome(t *testing.T) {
 		assert.True(t, strings.HasPrefix(p, "/home/me/"), p)
 	}
 	assert.Empty(t, NoWrite(""), "with no home there is nothing under it")
+}
+
+// With no grant a run reads no file of a sibling home: not one there at
+// launch, not one made after it, and not with a homes' folder the user can
+// pass through but not list, as /home at 0711 is to a user who does not own
+// it. The run starts all the same.
+func TestWithNoGrantASiblingHomeIsUnreadable(t *testing.T) {
+	t.Parallel()
+	s := confining(t)
+	homes := realpath.Resolved(t.TempDir())
+
+	p := systemPolicy(t, s, homes, FilePolicy{}, AlwaysPolicy{})
+	assert.Equal(t, map[string]access{"bo/notes": none, "home/notes": none}, accessUnder(t, s, homes, p, "bo/notes", "home/notes"))
+	assert.Equal(t, map[string]access{"cy/notes": none}, accessUnder(t, s, homes, p, "cy/notes"), "a home made after the policy")
+
+	if os.Getuid() == 0 {
+		return // root lists a folder whatever its mode
+	}
+	require.NoError(t, os.Chmod(homes, 0o311))
+	t.Cleanup(func() { _ = os.Chmod(homes, 0o700) })
+	_, err := os.ReadDir(homes)
+	require.Error(t, err, "the homes' folder cannot be listed")
+
+	p = systemPolicy(t, s, homes, FilePolicy{}, AlwaysPolicy{})
+	assert.Equal(t, map[string]access{"bo/notes": none, "dee/notes": none}, accessUnder(t, s, homes, p, "bo/notes", "dee/notes"), "a policy built while the homes' folder cannot be listed")
+}
+
+// A grant of the folder the homes sit in is a grant like any other: it
+// reads what the user may read there, a sibling's file included, and the
+// user's own denied-always paths stay shut under it.
+func TestAGrantOfTheHomesFolderKeepsTheUsersNeverPathsShut(t *testing.T) {
+	t.Parallel()
+	s := confining(t)
+	homes := realpath.Resolved(t.TempDir())
+
+	got := accessOf(t, s, homes, FilePolicy{Read: []string{homes}}, AlwaysPolicy{}, "bo/notes", "home/notes", "home/.ssh/id_ed25519", "home/.kube/config")
+
+	assert.Equal(t, map[string]access{"bo/notes": readOnly, "home/notes": readOnly, "home/.ssh/id_ed25519": none, "home/.kube/config": none}, got)
 }

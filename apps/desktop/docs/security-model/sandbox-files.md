@@ -10,7 +10,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 | --- | --- | --- | --- |
 | SBX-1 | A command the sandbox confines runs without asking, in the foreground or the background, on macOS and Linux. | **By decision** | — |
 | SBX-2 | A sandboxed command reads no file of the user's but the system's and the toolchain folders Kubetail lists, less the denied-always list and Kubetail's directories. | **Enforced** | — |
-| SBX-3 | The boundaries are the lists. The system's folders include, on Linux, `/etc` whole and openSUSE's CA store, `/var/lib/ca-certificates`, which `/etc/ssl` links into. The denied-always list holds the credentials, histories, container sockets, browser profiles, `/etc`'s secret files, `/root` and the other users' homes. | **Enforced** | — |
+| SBX-3 | The boundaries are the lists. The system's folders include, on Linux, `/etc` whole and openSUSE's CA store, `/var/lib/ca-certificates`, which `/etc/ssl` links into. The denied-always list holds the credentials, histories, container sockets, browser profiles, `/etc`'s secret files and `/root`. It names no other user's home and lists no folder: with no grant, no run reads another home, one made after launch and one in a homes' folder the user cannot list included. | **Enforced** | — |
 | SBX-4 | A sandboxed command writes only its workspace, its tool home, its kubectl cache and its `TMPDIR`. | **Enforced** | — |
 | SBX-5 | A run whose own path is a link is refused. | **Enforced** | — |
 | SBX-6 | Of the user's `PATH`, only a folder every run reads already or one the user typed is readable. The boundaries open no `PATH` entry. | **Enforced** | — |
@@ -55,6 +55,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 | SBX-46 | A folder check whose read of the `PATH` fails is an error, never a refusal on the grant. | **Enforced** | — |
 | SBX-47 | A sandboxed command's tools write under its chat's tool home, never another chat's. Only the kubectl cache is shared by a cluster's chats. | **Enforced** | The kubectl discovery cache is shared, so one chat can plant a document a later chat's `kubectl` reads. |
 | SBX-48 | Settings' *Folders* draws what every sandboxed run reads, in its *System*, *Tools* and *Shell* groups: the run's Read rules less what its policy drops (Kubetail's directories, the denied-always list, a missing folder, a Read a same-folder Deny shuts). They are a watch of their own, which a read past the disk bound fails, never drawing none. A stalled mount never hides or blocks removing a grant. Each path and location name is drawn through `VisibleText`. | **Enforced** | — |
+| SBX-49 | A read grant of a wide folder draws a warning as it is typed, saying what it opens: the home, each folder over it but `/` (which is refused), the homes' folder among them, and `/Volumes` on macOS. A folder over the home opens other users' files that the user's account can read. | **Enforced** | — |
 
 ## Evidence
 
@@ -81,7 +82,9 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 - **Records:** [Bash runs in a sandbox](../security/2026-09-28-bash-runs-in-a-sandbox.md), [the CA roots on openSUSE](../security/2026-12-04-the-ca-roots-on-opensuse.md)
 - `TestLinuxListsReadTheSystemAndHideItsSecrets` — on Linux the system's folders hold `/etc` and openSUSE's CA store, and `/etc`'s secret files are denied always.
 - `TestSystemReadsTheBoundaries`, `TestAToolchainLinkToABroadFolderIsNotRead`, `TestAShellInABroadFolderReadsOnlyItself`, `TestTheShellsPrefixIsReadButNeverTheHome` — the boundaries are the lists.
-- `TestEtcSecretsStayHidden`, `TestTheOtherHomesAreNever`, `TestANeverPathAboveTheHomeIsDropped`, `TestANestedHomeIsNotAnotherUsersHome` — the boundaries are the lists.
+- `TestEtcSecretsStayHidden`, `TestANeverPathAboveTheHomeIsDropped`, `TestANestedHomeKeepsItsReads` — the boundaries are the lists.
+- `TestNeverNamesNoOtherHome` — the denied-always list names no other home and does not change as homes appear.
+- `TestWithNoGrantASiblingHomeIsUnreadable`, `TestASiblingsFileIsUnreadableThroughEitherSpellingOfUsers` — through the real sandbox, with no grant, a sibling's file is unreadable: one made after the sandbox started, one in a homes' folder that cannot be listed, and on macOS through `/Users` and `/System/Volumes/Data/Users`.
 
 ### SBX-4
 
@@ -362,3 +365,10 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 - `TestADrawnListPastTheBoundFails`, `TestAStuckReadOfTheBoundariesIsShared`, `TestTheGrantsNeverReadWhatEveryRunReads`, `keeps the grants while what every command reads is unknown` — a stalled mount fails only what draws from it, strands one read, and never hides the grants.
 - `TestReadsOutsideDropsTheFoldersInsideKubetailsDirectories`, `TestSettingsReadTheSandboxsGroups` — a folder inside Kubetail's directories is in no group.
 - `lists each toolchain location's folders, saying which every command reads`, `lists the shell and system folders every command reads, System collapsed` — each path and location name is drawn through `VisibleText`.
+
+### SBX-49
+
+- **Where:** `sidecar/internal/services/settings/folders.go`, `src/components/settings/folder-grant-form.tsx`
+- **Records:** [path grants](../security/2026-10-04-path-grants.md)
+- `TestWideIsTheHomeAndEachFolderOverIt`, `TestWideHoldsTheVolumesOnMacOS` — the wide folders are the home, each folder over it but `/`, and `/Volumes` on macOS.
+- `warns of a wide folder as it is typed` — the warning draws for each, and for a folder over the home names other users' files.

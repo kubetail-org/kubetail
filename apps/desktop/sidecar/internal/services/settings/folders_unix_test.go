@@ -326,10 +326,16 @@ func TestWideIsTheHomeAndEachFolderOverIt(t *testing.T) {
 	assert.Contains(t, wide, filepath.Dir(f.home))
 	assert.NotContains(t, wide, "/", "the root is refused, never warned of")
 	assert.NotContains(t, wide, f.in("code"))
+	homes, err := realpath.Canonical(wideDirs)
+	require.NoError(t, err)
 	for _, w := range wide[1:] {
-		if w != "/Volumes" {
+		if !slices.Contains(homes, w) {
 			assert.True(t, realpath.Under(f.home, w), w)
 		}
+	}
+	// The homes' folder is wide wherever the home is, listed once, canonical.
+	for _, dir := range homes {
+		assert.Equal(t, 1, len(slices.DeleteFunc(slices.Clone(wide), func(w string) bool { return w != dir })), dir)
 	}
 }
 

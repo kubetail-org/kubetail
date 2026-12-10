@@ -36,12 +36,5 @@ var platformLists = Lists{
 // its services' databases and logs.
 var brewVar = []string{"/opt/homebrew/var", "/usr/local/var"}
 
-// homesParent is the folder the users' homes sit in, and notHomes its entries
-// that are no user's.
-var (
-	homesParent = "/Users"
-	notHomes    = []string{"Shared"}
-)
-
 // runtimeNever is nothing on macOS, whose container sockets are under the home.
 func runtimeNever() []string { return nil }

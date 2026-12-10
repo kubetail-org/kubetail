@@ -30,3 +30,10 @@ func TestTmpIsAFixedMountOnLinux(t *testing.T) {
 	assert.EqualError(t, Check("/proc/1/root", Read, f.boundaries, nil),
 		"Every sandboxed command has its own /proc; it cannot be granted.")
 }
+
+// The folder the homes sit in is granted read-only like any other folder:
+// no rule refuses it for the homes it holds.
+func TestTheHomesFolderCanBeGrantedReadOnly(t *testing.T) {
+	f := newGrantFixture(t)
+	assert.NoError(t, Check("/home", Read, f.boundaries, nil))
+}

@@ -14,5 +14,6 @@
 
 package settings
 
-// wideDirs is every disk mounted on the Mac.
-var wideDirs = []string{"/Volumes"}
+// wideDirs is every disk mounted on the Mac, and the folder the users' homes
+// sit in.
+var wideDirs = []string{"/Volumes", "/Users"}

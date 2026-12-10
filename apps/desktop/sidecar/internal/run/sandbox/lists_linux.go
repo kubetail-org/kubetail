@@ -41,13 +41,6 @@ var platformLists = Lists{
 // holds its services' databases and logs.
 var brewVar = []string{"/home/linuxbrew/.linuxbrew/var"}
 
-// homesParent is the folder the users' homes sit in, and notHomes its entries
-// that are no user's.
-var (
-	homesParent = "/home"
-	notHomes    = []string{"linuxbrew"}
-)
-
 // runtimeNever is the rootless container sockets in the user's runtime
 // folder. Kubetail's own runtime folder sits beside them.
 func runtimeNever() []string {

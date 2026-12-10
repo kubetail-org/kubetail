@@ -167,10 +167,9 @@ type sandboxer interface {
 // of the bash tool's shell reads, by the paths no rule opens, Kubetail's
 // directories (kubetail.DeniedDirs) among them, and by the links Kubetail
 // followed to them. Refresh PATH resolves with resolvePath, which runs the login
-// shell as the launch does. Each reads the denied-always list afresh, as a run
-// does: it lists the other users' homes, which can appear while the sidecar
-// runs. On a machine with no sandbox it stores no PATH, keeps no fault and
-// refuses every folder.
+// shell as the launch does. Each reads the boundaries afresh, as a run does.
+// On a machine with no sandbox it stores no PATH, keeps no fault and refuses
+// every folder.
 func newSettingsService(store *settings.Store, sb sandboxer, bashTool *bash.Tool, state sandbox.State, kubetail bash.Paths, resolvePath func(context.Context) ([]string, error), fault string) *settings.Service {
 	if !state.Available {
 		return settings.NewService(store, nil, nil, nil, "")

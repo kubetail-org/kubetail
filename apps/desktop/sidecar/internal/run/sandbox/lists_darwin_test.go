@@ -15,6 +15,7 @@
 package sandbox
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -47,18 +48,46 @@ func TestDarwinNoWriteHoldsLaunchAgents(t *testing.T) {
 	assert.Contains(t, NoWrite("/Users/me"), "/Users/me/Library/LaunchAgents")
 }
 
-// A HOME in another case than the disk's is still the user's own home: it is
-// not denied as another user's, so the probe's policy passes its check.
-func TestAHomeInAnotherCaseIsNotAnotherUsersHome(t *testing.T) {
-	// otherHomesIn changes the package's lists, so this test stays serial.
+// A HOME in another case than the disk's is still the user's own home: the
+// probe's policy passes its check.
+func TestAHomeInAnotherCaseIsTheUsersOwn(t *testing.T) {
+	t.Parallel()
 	parent := canonicalOf(t, t.TempDir())[0]
-	d := mkdirs(t, parent, "Me", "other")
+	mkdirs(t, parent, "Me")
 	home := filepath.Join(parent, "me")
 	skipIfCaseSensitive(t, home)
-	otherHomesIn(t, parent)
 	s := &Sandbox{self: "/usr/bin/true"}
 
-	assert.Equal(t, []string{d[1]}, otherHomes(home))
-	assert.NotContains(t, s.Never(home), d[0])
 	require.NoError(t, s.probePolicy("/bin/sh", canonicalOf(t, t.TempDir())[0], home).Check())
+}
+
+// With no grant a run reads no file of another account's folder under
+// /Users, by that name or by the data volume's, /System/Volumes/Data/Users:
+// /Users/Shared stands in for a sibling's home, since a test can write there.
+func TestASiblingsFileIsUnreadableThroughEitherSpellingOfUsers(t *testing.T) {
+	t.Parallel()
+	s := confining(t)
+	f, err := os.CreateTemp("/Users/Shared", "kubetail-test-*")
+	if err != nil {
+		t.Skipf("no file can be made in /Users/Shared: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Remove(f.Name()) })
+	_, err = f.WriteString("secret")
+	require.NoError(t, err)
+	require.NoError(t, f.Close())
+	onData := filepath.Join("/System/Volumes/Data", f.Name())
+	if _, err := os.Stat(onData); err != nil {
+		t.Skip("no data volume at /System/Volumes/Data")
+	}
+	home := mkdirs(t, canonicalOf(t, t.TempDir())[0], "home")[0]
+	r := Run{
+		Shell: "/bin/sh", Args: []string{"-c", "cat '" + f.Name() + "' '" + onData + "' 2>/dev/null; echo started"},
+		Dir: "/", Env: []string{"PATH=/usr/bin:/bin"},
+		Policy: Policy{Files: s.System(home, "/bin/sh").Files, Always: AlwaysPolicy{Deny: s.Never(home)}},
+	}
+
+	out, err := command(t, s, t.Context(), r).Output()
+
+	require.NoError(t, err)
+	assert.Equal(t, "started\n", withoutCoverWarning(out))
 }

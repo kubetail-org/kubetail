@@ -27,13 +27,11 @@ import (
 )
 
 // Never is the paths no run on this machine can read, whatever its policy
-// grants: the Never lists with ~/ under home, /root, the other users' homes
-// and, on Linux, the rootless container sockets. The homes and the sockets
-// are read at call time, and listing a folder can hang on a network mount, so
-// the caller bounds it. A path on or above home, compared canonical, is left
-// out, so a home of /root does not deny itself.
+// grants: the Never lists with ~/ under home and, on Linux, the rootless
+// container sockets. A path on or above home, compared canonical, is left
+// out, so a home inside a denied folder does not deny itself.
 func (s *Sandbox) Never(home string) []string {
-	paths := slices.Concat(neverPaths(home), []string{"/root"}, otherHomes(home), runtimeNever())
+	paths := slices.Concat(neverPaths(home), runtimeNever())
 	if home == "" {
 		return paths
 	}
@@ -73,26 +71,6 @@ func inHome(home string, paths []string) []string {
 	return out
 }
 
-// otherHomes is each entry of homesParent but notHomes and any on or above
-// home (notAbove), so a home nested in an entry keeps that entry. A parent
-// that cannot be listed adds nothing.
-func otherHomes(home string) []string {
-	entries, err := os.ReadDir(homesParent)
-	if err != nil { // coverage:ignore homesParent, /home or /Users, exists on every system Kubetail supports
-		return nil
-	}
-	var homes []string
-	for _, e := range entries {
-		if !slices.Contains(notHomes, e.Name()) {
-			homes = append(homes, filepath.Join(homesParent, e.Name()))
-		}
-	}
-	if home == "" {
-		return homes
-	}
-	return notAbove(home, homes)
-}
-
 // System is what every sandboxed run on this machine starts from, from one
 // look at home. It reads the System folders, this executable at its resolved
 // path, each Toolchain folder that exists and is not broad (broadDirs) and
@@ -127,10 +105,13 @@ func (s *Sandbox) System(home, shell string) System {
 			sys.Asdf = sys.Asdf || l.Env["ASDF_DATA_DIR"] != ""
 		}
 	}
-	others := sys.Reads.all()
+	// A shell folder that resolves to a path another read resolves to is left
+	// out: rules compile resolved, so the two would be one rule twice. A bind
+	// mount of a read folder resolves apart, and is kept.
 	var shellOnly []string
-	for _, p := range shellReads(home, shell, broad) {
-		if !slices.Contains(others, p) && !slices.Contains(shellOnly, p) {
+	for _, p := range shellReads(shell, broad) {
+		same := func(q string) bool { return realpath.Resolved(p) == realpath.Resolved(q) }
+		if !slices.ContainsFunc(sys.Reads.all(), same) && !slices.ContainsFunc(shellOnly, same) {
 			shellOnly = append(shellOnly, p)
 		}
 	}
@@ -159,13 +140,13 @@ func isBroad(p string, broad []string) bool {
 const maxHops = 40
 
 // shellReads is what System reads for shell and for each link on its way to
-// the program, which the kernel reads to run it: the folder shellFolder
-// names, or the program alone where that folder is broad.
-func shellReads(home, shell string, broad []string) []string {
+// the program, which the kernel reads to run it: the folder each is in, or
+// the program alone where that folder is broad.
+func shellReads(shell string, broad []string) []string {
 	var reads []string
 	p := shell
 	for range maxHops {
-		if dir := shellFolder(home, p); isBroad(dir, broad) {
+		if dir := filepath.Dir(p); isBroad(dir, broad) {
 			reads = append(reads, p)
 		} else {
 			reads = append(reads, dir)
@@ -180,22 +161,6 @@ func shellReads(home, shell string, broad []string) []string {
 		p = target
 	}
 	return reads
-}
-
-// shellFolder is the folder System reads for shell. A folder named bin
-// outside the home reads its parent, so a shell under a prefix such as
-// /opt/zsh reaches its own share, unless the parent is / or holds the home.
-// Under the home the folder is read alone, since a parent there can hold
-// every app's data.
-func shellFolder(home, shell string) string {
-	dir := filepath.Dir(shell)
-	underHome := home != "" && realpath.Under(dir, home)
-	parent := filepath.Dir(dir)
-	holdsHome := home != "" && realpath.Under(home, parent)
-	if filepath.Base(dir) == "bin" && !underHome && parent != "/" && !holdsHome {
-		return parent
-	}
-	return dir
 }
 
 // systemFolders is the System folders every run on this platform reads.

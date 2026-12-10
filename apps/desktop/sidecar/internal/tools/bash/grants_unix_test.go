@@ -196,6 +196,33 @@ func TestADeniedAlwaysPathStaysHiddenUnderAGrantedHome(t *testing.T) {
 	assert.True(t, isError, "and nothing else of it: %s", text)
 }
 
+// A grant of one shared folder inside another user's home opens that
+// subtree alone: not the rest of that home, not a link inside the grant that
+// leads out of it, and not the user's own home.
+func TestAGrantInsideAnotherHomeOpensOnlyItsSubtree(t *testing.T) {
+	t.Parallel()
+
+	tl := confiningTool(t)
+	base := testutil.GrantableDir(t)
+	tl.home = filepath.Join(base, "company", "alice")
+	bo := filepath.Join(base, "company", "bo")
+	for rel, body := range map[string]string{"alice/notes": "alice", "bo/specs/a.txt": "spec", "bo/private/b.txt": "private"} {
+		p := filepath.Join(base, "company", rel)
+		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
+		require.NoError(t, os.WriteFile(p, []byte(body), 0o644))
+	}
+	require.NoError(t, os.Symlink(filepath.Join(bo, "private"), filepath.Join(bo, "specs", "peek")))
+	specs := session.Folder{Path: filepath.Join(bo, "specs")}
+
+	text, isError := runIn(t, tl, "cat "+filepath.Join(specs.Path, "a.txt"), specs)
+	require.False(t, isError, text)
+	assert.Equal(t, "spec", text)
+	for _, p := range []string{filepath.Join(bo, "private", "b.txt"), filepath.Join(specs.Path, "peek", "b.txt"), filepath.Join(tl.home, "notes")} {
+		text, isError = runIn(t, tl, "cat "+p, specs)
+		assert.True(t, isError, "%s: %s", p, text)
+	}
+}
+
 func TestAReadWriteGrantIsWritten(t *testing.T) {
 	t.Parallel()
 

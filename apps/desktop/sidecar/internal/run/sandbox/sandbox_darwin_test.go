@@ -206,8 +206,7 @@ func TestAProfilePathIsResolved(t *testing.T) {
 // Denied are the Always paths and Files Denies a read takes in — here the
 // credential paths in a tree, /etc's secrets and Homebrew's var — after the
 // read that holds them and before the run's own, since a later rule wins.
-// Kubetail's directories and the other homes, which no read takes in, are left
-// out.
+// Kubetail's directories, which no read takes in, are left out.
 func TestTheProfileDeniesBetweenTheReadsAndTheRunsOwn(t *testing.T) {
 	// profileRun changes the package's lists, so this test stays serial.
 	s := &Sandbox{self: "/bin/sh"}

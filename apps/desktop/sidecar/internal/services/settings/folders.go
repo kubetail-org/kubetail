@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
@@ -32,12 +33,14 @@ import (
 // alone.
 type snapshot struct {
 	boundaries foldercheck.Boundaries
-	home       string // canonical, or as given when the kernel cannot name it; "" for none
+	home       string   // canonical, or as given when the kernel cannot name it; "" for none
+	wideDirs   []string // wideDirs, canonical
 }
 
 // takeSnapshot reads the disk.
 func takeSnapshot(z foldercheck.Boundaries) *snapshot {
-	snap := &snapshot{boundaries: z}
+	wide, _ := realpath.Canonical(wideDirs)
+	snap := &snapshot{boundaries: z, wideDirs: wide}
 	if z.Home != "" {
 		home, _ := realpath.Canonical([]string{z.Home})
 		snap.home = home[0]
@@ -239,7 +242,9 @@ func (s *Service) SystemReads(ctx context.Context) (sandbox.Reads, error) {
 
 // WideFolders is the folders a read grant of which reads more than a project:
 // the home and each folder over it, canonical, and the platform's own
-// (wideDirs). Nil on a machine with no sandbox or no home.
+// (wideDirs), as the snapshot named them canonical, which a home kept
+// elsewhere is not under. Nil on a machine with
+// no sandbox or no home.
 func (s *Service) WideFolders(ctx context.Context) ([]string, error) {
 	snap, err := s.drawnSnapshot(ctx)
 	if snap == nil || snap.home == "" {
@@ -249,5 +254,10 @@ func (s *Service) WideFolders(ctx context.Context) ([]string, error) {
 	for dir := snap.home; dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
 		wide = append(wide, dir)
 	}
-	return append(wide, wideDirs...), nil
+	for _, dir := range snap.wideDirs {
+		if !slices.Contains(wide, dir) {
+			wide = append(wide, dir)
+		}
+	}
+	return wide, nil
 }

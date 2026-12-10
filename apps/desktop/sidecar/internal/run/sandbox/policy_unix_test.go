@@ -54,7 +54,25 @@ var (
 // lists as empty, where macOS answers an error.
 func accessOf(t *testing.T, s *Sandbox, base string, files FilePolicy, always AlwaysPolicy, names ...string) map[string]access {
 	t.Helper()
+	return accessUnder(t, s, base, systemPolicy(t, s, base, files, always), names...)
+}
+
+// systemPolicy is System plus files and Never plus always, for a home at
+// base/home.
+func systemPolicy(t *testing.T, s *Sandbox, base string, files FilePolicy, always AlwaysPolicy) Policy {
+	t.Helper()
 	home := mkdirs(t, base, "home")[0]
+	system := s.System(home, "/bin/sh").Files
+	files.Read = append(system.Read, files.Read...)
+	files.Deny = append(system.Deny, files.Deny...)
+	always.Deny = append(s.Never(home), always.Deny...)
+	return Policy{Files: files, Always: always}
+}
+
+// accessUnder makes each file, then runs under p, built before any of them,
+// and answers as accessOf does.
+func accessUnder(t *testing.T, s *Sandbox, base string, p Policy, names ...string) map[string]access {
+	t.Helper()
 	var script strings.Builder
 	for _, name := range names {
 		path := filepath.Join(base, filepath.FromSlash(name))
@@ -64,11 +82,7 @@ func accessOf(t *testing.T, s *Sandbox, base string, files FilePolicy, always Al
 	}
 	script.WriteString("true")
 	env := []string{"PATH=/usr/bin:/bin"}
-	system := s.System(home, "/bin/sh").Files
-	files.Read = append(system.Read, files.Read...)
-	files.Deny = append(system.Deny, files.Deny...)
-	always.Deny = append(s.Never(home), always.Deny...)
-	r := Run{Shell: "/bin/sh", Args: []string{"-c", script.String()}, Dir: "/", Env: env, Policy: Policy{Files: files, Always: always}}
+	r := Run{Shell: "/bin/sh", Args: []string{"-c", script.String()}, Dir: "/", Env: env, Policy: p}
 
 	out, err := command(t, s, t.Context(), r).Output()
 	require.NoError(t, err, string(out))

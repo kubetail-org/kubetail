@@ -48,3 +48,14 @@ func TestAFolderSpelledInAnotherCaseIsRefused(t *testing.T) {
 	assert.Equal(t, "home", ruleOf(t, Check(f.home, Write, f.boundaries, nil)), "spelled as listed, the home's own rule answers")
 	assert.Equal(t, "home", ruleOf(t, Check(f.home, Write, Boundaries{Home: upper(f.home)}, nil)), "a boundary in another case is canonical too")
 }
+
+// The folder the homes sit in is granted read-only like any other folder:
+// no rule refuses it for the homes it holds. Its data volume spelling is
+// refused with the one the volume names it by.
+func TestTheHomesFolderCanBeGrantedReadOnly(t *testing.T) {
+	f := newGrantFixture(t)
+	assert.NoError(t, Check("/Users", Read, f.boundaries, nil))
+	if _, err := os.Stat("/System/Volumes/Data/Users"); err == nil {
+		assert.Equal(t, "spelling", ruleOf(t, Check("/System/Volumes/Data/Users", Read, f.boundaries, nil)))
+	}
+}
