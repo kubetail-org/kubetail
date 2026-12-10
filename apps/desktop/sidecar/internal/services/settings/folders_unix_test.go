@@ -38,8 +38,8 @@ import (
 )
 
 // grantFixture is a home in miniature: a never-readable .ssh, a toolchain
-// folder, a closed Documents, and a startup file, beside a system folder
-// every run reads.
+// folder and a startup file, beside a system folder every run reads, with
+// a closed var inside it.
 type grantFixture struct {
 	base, home, system string
 	boundaries         foldercheck.Boundaries
@@ -49,13 +49,13 @@ func newGrantFixture(t *testing.T) *grantFixture {
 	t.Helper()
 	base := testutil.GrantableDir(t)
 	f := &grantFixture{base: base, home: filepath.Join(base, "home"), system: filepath.Join(base, "usr")}
-	for _, d := range []string{"home/.ssh", "home/.local/bin", "home/Documents/project", "home/code/svc", "home/Library/Keychains", "usr/local/bin"} {
+	for _, d := range []string{"home/.ssh", "home/.local/bin", "usr/var/project", "home/code/svc", "home/Library/Keychains", "usr/local/bin"} {
 		require.NoError(t, os.MkdirAll(filepath.Join(base, d), 0o755))
 	}
 	require.NoError(t, os.WriteFile(filepath.Join(f.home, ".zshrc"), nil, 0o644))
 	f.boundaries = foldercheck.Boundaries{
 		Never:   []string{f.in(".ssh"), f.in("Library/Keychains")},
-		Open:    sandbox.FilePolicy{Read: []string{f.system, f.in(".local/bin")}, Deny: []string{f.in("Documents")}},
+		Open:    sandbox.FilePolicy{Read: []string{f.system, f.in(".local/bin")}, Deny: []string{filepath.Join(f.system, "var")}},
 		Home:    f.home,
 		NoWrite: []string{f.in(".zshrc"), f.in(".config/fish")},
 	}
@@ -120,7 +120,7 @@ func TestTheBoundariesAreASnapshot(t *testing.T) {
 	assert.Equal(t, int32(1), calls.Load(), "the checks read the snapshot, never the boundaries")
 	never, closed := s.Hidden()
 	assert.Equal(t, []string{f.in(".ssh"), f.in("Library/Keychains")}, never)
-	assert.Equal(t, []string{f.in("Documents")}, closed)
+	assert.Equal(t, []string{filepath.Join(f.system, "var")}, closed)
 
 	require.NoError(t, s.RefreshPath(t.Context()))
 	assert.Equal(t, int32(2), calls.Load(), "a refresh takes the snapshot again")
@@ -228,7 +228,7 @@ func TestSystemReadsAreReadAfresh(t *testing.T) {
 		if calls.Add(1) > 1 {
 			tool = installed
 		}
-		return foldercheck.Boundaries{Reads: sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{tool}, Shell: []string{"/opt/zsh"}}}
+		return foldercheck.Boundaries{Reads: sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{tool}}}
 	}, nil, nil, "")
 
 	first, err := s.SystemReads(t.Context())
@@ -236,7 +236,7 @@ func TestSystemReadsAreReadAfresh(t *testing.T) {
 	assert.Equal(t, []sandbox.ToolchainReads{asdf}, first.Toolchains)
 	second, err := s.SystemReads(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{installed}, Shell: []string{"/opt/zsh"}}, second)
+	assert.Equal(t, sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{installed}}, second)
 
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
@@ -263,6 +263,54 @@ func TestADrawnListPastTheBoundFails(t *testing.T) {
 		_, err := read(t.Context())
 		assert.ErrorIs(t, err, errBoundariesTimeout)
 	}
+}
+
+// A read of the boundaries that a caller gave up on is kept when it ends, and
+// pings the PATH's watchers: a list drawn unknown is read again, from that
+// snapshot, so a disk slower than the bound still answers.
+func TestAnAbandonedReadOfTheBoundariesIsKeptAndWakesTheWatchers(t *testing.T) {
+	release := make(chan struct{})
+	var calls atomic.Int32
+	s := NewService(newStore(t), func() foldercheck.Boundaries {
+		calls.Add(1)
+		<-release
+		return foldercheck.Boundaries{Home: "/home/ana"}
+	}, nil, nil, "")
+	s.diskTimeout = time.Millisecond
+	changes := s.ListenForSandboxPathChanges()
+	t.Cleanup(changes.Close)
+	_, err := s.WideFolders(t.Context())
+	require.ErrorIs(t, err, errBoundariesTimeout)
+
+	close(release)
+
+	testutil.Recv(t, changes.Chan(), "the ping once the read ends")
+	wide, err := s.WideFolders(t.Context())
+	require.NoError(t, err)
+	home, err := realpath.Canonical([]string{"/home/ana"})
+	require.NoError(t, err)
+	assert.Contains(t, wide, home[0], "the home as the snapshot names it")
+	assert.Equal(t, int32(1), calls.Load(), "the kept snapshot answers, with no scan")
+}
+
+// A caller that finds a read of the boundaries already past the bound gives up
+// on it too: the read is kept when it ends and the watchers pinged, though the
+// caller that started it has not given up yet.
+func TestACallerPastTheBoundAbandonsTheReadItFinds(t *testing.T) {
+	s := NewService(newStore(t), func() foldercheck.Boundaries { return foldercheck.Boundaries{} }, nil, nil, "")
+	s.diskTimeout = time.Millisecond
+	scan := &boundariesScan{started: time.Now().Add(-time.Hour), done: make(chan struct{}), snap: &snapshot{}}
+	s.scan = scan
+	changes := s.ListenForSandboxPathChanges()
+	t.Cleanup(changes.Close)
+
+	_, ok := s.scanBoundaries(t.Context())
+	require.False(t, ok)
+
+	close(scan.done)
+	s.adoptAbandoned(scan)
+	testutil.Recv(t, changes.Chan(), "the ping once the read ends")
+	assert.Same(t, scan.snap, s.currentSnapshot(t.Context()))
 }
 
 // Every caller that asks while a read of the boundaries is stuck joins it, so a dead
@@ -311,9 +359,25 @@ func TestAClosedFolderOpensOnlyAFolderInsideIt(t *testing.T) {
 	s := NewService(store, func() foldercheck.Boundaries { return f.boundaries }, nil, nil, "")
 	closed, err := s.ClosedFolders(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, []string{f.in("Documents")}, closed)
-	assert.Equal(t, "closed", ruleOf(t, s.CheckFolder(t.Context(), f.in("Documents"), foldercheck.Read)))
-	assert.NoError(t, s.CheckFolder(t.Context(), f.in("Documents/project"), foldercheck.Read))
+	assert.Equal(t, []string{filepath.Join(f.system, "var")}, closed)
+	assert.Equal(t, "closed", ruleOf(t, s.CheckFolder(t.Context(), filepath.Join(f.system, "var"), foldercheck.Read)))
+	assert.NoError(t, s.CheckFolder(t.Context(), filepath.Join(f.system, "var", "project"), foldercheck.Read))
+}
+
+// A home kept outside the homes' folder leaves that folder wide: a grant of it
+// still opens other users' files.
+func TestWideHoldsTheHomesFolderForAHomeKeptElsewhere(t *testing.T) {
+	s := NewService(newStore(t), func() foldercheck.Boundaries {
+		return foldercheck.Boundaries{Home: "/nonexistent/ana"}
+	}, nil, nil, "")
+
+	wide, err := s.WideFolders(t.Context())
+
+	require.NoError(t, err)
+	homes, err := realpath.Canonical(wideDirs)
+	require.NoError(t, err)
+	assert.Subset(t, wide, homes)
+	assert.Equal(t, "/nonexistent/ana", wide[0])
 }
 
 func TestWideIsTheHomeAndEachFolderOverIt(t *testing.T) {
@@ -326,10 +390,16 @@ func TestWideIsTheHomeAndEachFolderOverIt(t *testing.T) {
 	assert.Contains(t, wide, filepath.Dir(f.home))
 	assert.NotContains(t, wide, "/", "the root is refused, never warned of")
 	assert.NotContains(t, wide, f.in("code"))
+	homes, err := realpath.Canonical(wideDirs)
+	require.NoError(t, err)
 	for _, w := range wide[1:] {
-		if w != "/Volumes" {
+		if !slices.Contains(homes, w) {
 			assert.True(t, realpath.Under(f.home, w), w)
 		}
+	}
+	// The homes' folder is wide wherever the home is, listed once, canonical.
+	for _, dir := range homes {
+		assert.Equal(t, 1, len(slices.DeleteFunc(slices.Clone(wide), func(w string) bool { return w != dir })), dir)
 	}
 }
 

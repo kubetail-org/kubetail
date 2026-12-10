@@ -2439,7 +2439,7 @@ type FolderBoundaries {
   never: [String!]
   "The closed folders, with ~ expanded: each is refused whole, and a folder inside one can be granted. Null when unknown, as `never` is."
   closed: [String!]
-  "The folders a read grant of which draws the wide warning, resolved: the home, each folder over it, and /Volumes on macOS. Null when unknown, as `never` is."
+  "The folders a read grant of which draws the wide warning, canonical: the home first, then each folder over it, and the homes' folder (/home on Linux, /Users and /Volumes on macOS). Null when unknown, as `never` is."
   wide: [String!]
 }
 
@@ -2449,8 +2449,6 @@ type SandboxReads {
   system: [String!]!
   "Each toolchain location the sandbox looks in, found or not; every sandboxed run reads the folders in its `read`."
   toolchains: [SandboxToolchain!]!
-  "The folders every sandboxed run reads for the user's shell, besides `system` and `toolchains`. Draw each through VisibleText."
-  shell: [String!]!
 }
 
 "A toolchain location the sandbox looks in, like asdf's."
@@ -2917,6 +2915,9 @@ type Query {
   "A Get of why the last read of the login shell's PATH failed, at launch or on refresh; null once one answers, and on a machine with no sandbox."
   sandboxPathFaultGet: String
 
+  "A Get of the account's login shell when Kubetail runs the platform's in its place: a shell outside the folders every sandboxed run reads never runs outside the sandbox, since a folder grant could change what it runs. Null when the account's shell runs. Draw it through VisibleText."
+  sandboxUntrustedShellGet: String
+
   "A Get of one scope's variables in the order added, a refused one with its refusal: a cluster's, or with no `clusterID` every cluster's. A command gets every cluster's, its chat's cluster's value in place of one of the same name, of the targets that reach it."
   envVarsGet(clusterID: ClusterID): [EnvVar!]!
 
@@ -3298,7 +3299,7 @@ type Subscription {
   sandboxExecutablesStateWatch: SandboxExecutablesReport!
   "A state watch of the folders granted, for every cluster, for `clusterID` and for `chatID`, each with why it fails its check now: a fresh value on each write or revoke of every cluster's grants and, with a cluster, of the cluster's and, with a chat, of the chat's, and on each save of the PATH or read of the shell, which can change a grant's refusal. A folder changing on disk sends nothing. Empty lists on a machine with no sandbox. A read that fails ends the watch with its reason."
   folderGrantsStateWatch(chatID: ChatID, clusterID: ClusterID): FolderGrants!
-  "A state watch of what no folder grant opens and of the wide folders: the value on subscribe, then a fresh value on each save of the PATH or read of the shell, and on nothing else. Empty lists on a machine with no sandbox."
+  "A state watch of what no folder grant opens and of the wide folders: the value on subscribe, then a fresh value on each save of the PATH or read of the shell, and once a read of the boundaries that ran out of time ends. Empty lists on a machine with no sandbox."
   folderBoundariesStateWatch: FolderBoundaries!
   "A state watch of what every sandboxed run reads: read from the disk on subscribe, then again on each save of the PATH or read of the shell. Empty lists on a machine with no sandbox. A read past the disk bound ends the watch with its reason."
   sandboxReadsStateWatch: SandboxReads!

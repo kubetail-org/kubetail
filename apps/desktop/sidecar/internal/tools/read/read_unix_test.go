@@ -109,7 +109,7 @@ func TestReadRefusesALinkOut(t *testing.T) {
 }
 
 // granted is a home of the test's own, with a key under a never-readable
-// .ssh, notes in a closed Documents and a project inside it, and code; Read
+// .ssh, notes in a closed var and a project inside it, and code; Read
 // knowing both closed paths; and a runtime whose session grants folders.
 type granted struct {
 	home string
@@ -121,8 +121,8 @@ func newGranted(t *testing.T) granted {
 	t.Helper()
 	home := filepath.Join(testutil.GrantableDir(t), "home")
 	for rel, body := range map[string]string{
-		".ssh/id_ed25519": "key", ".ssh/config": "Host x", "Documents/notes.txt": "notes",
-		"Documents/project/a.txt": "project", "code/x.txt": "code",
+		".ssh/id_ed25519": "key", ".ssh/config": "Host x", "var/notes.txt": "notes",
+		"var/project/a.txt": "project", "code/x.txt": "code",
 	} {
 		p := filepath.Join(home, rel)
 		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
@@ -132,7 +132,7 @@ func newGranted(t *testing.T) granted {
 	dir := filepath.Join(data, "chats", "c1")
 	require.NoError(t, os.MkdirAll(dir, 0o700))
 	tl, err := New(func() (never, closed []string) {
-		return []string{filepath.Join(home, ".ssh")}, []string{filepath.Join(home, "Documents")}
+		return []string{filepath.Join(home, ".ssh")}, []string{filepath.Join(home, "var")}
 	}, data)
 	require.NoError(t, err)
 	return granted{home: home, tl: tl, rt: tools.Runtime{Dir: chatDir(dir), Files: stamps{}}}
@@ -156,7 +156,7 @@ func TestAReadInAGrantedFolderAsksNoOne(t *testing.T) {
 	text, isError := g.read(t, g.in("code/x.txt"), a)
 	require.False(t, isError, text)
 	assert.Contains(t, text, "code")
-	assert.Equal(t, tools.Approval{}, approval(t, g.tl, g.rt, g.in("Documents/project/a.txt")), "a path under no grant asks")
+	assert.Equal(t, tools.Approval{}, approval(t, g.tl, g.rt, g.in("var/project/a.txt")), "a path under no grant asks")
 }
 
 func TestAMissingFileInAGrantedFolderIsRefused(t *testing.T) {
@@ -200,7 +200,7 @@ func TestARevokeBetweenApprovalAndRunChangesNothing(t *testing.T) {
 func TestAHiddenPathUnderAGrantedHomeStillAsks(t *testing.T) {
 	g := newGranted(t)
 	g = newGrantedAt(t, g, session.Folder{Path: g.home})
-	for path, want := range map[string]string{g.in(".ssh/config"): "Host x", g.in("Documents/notes.txt"): "notes"} {
+	for path, want := range map[string]string{g.in(".ssh/config"): "Host x", g.in("var/notes.txt"): "notes"} {
 		a := approval(t, g.tl, g.rt, path)
 		assert.Equal(t, tools.Approval{}, a, "%s is not skipped", path)
 		text, isError := g.read(t, path, a)
@@ -208,9 +208,9 @@ func TestAHiddenPathUnderAGrantedHomeStillAsks(t *testing.T) {
 		assert.Contains(t, text, want)
 	}
 
-	project := session.Folder{Path: g.in("Documents/project")}
+	project := session.Folder{Path: g.in("var/project")}
 	g = newGrantedAt(t, g, project)
-	assert.Equal(t, tools.Approval{Skip: true, Folder: &project}, approval(t, g.tl, g.rt, g.in("Documents/project/a.txt")))
+	assert.Equal(t, tools.Approval{Skip: true, Folder: &project}, approval(t, g.tl, g.rt, g.in("var/project/a.txt")))
 }
 
 func TestALinkToAHiddenPathUnderAGrantedHomeIsRefused(t *testing.T) {
@@ -242,7 +242,7 @@ func TestAWalkThroughAClosedFolderIsRefused(t *testing.T) {
 	g := newGranted(t)
 	home := session.Folder{Path: g.home}
 	g = newGrantedAt(t, g, home)
-	require.NoError(t, os.Symlink("Documents/notes.txt", g.in("notes")))
+	require.NoError(t, os.Symlink("var/notes.txt", g.in("notes")))
 	text, isError := g.read(t, g.in("notes"), tools.Approval{Skip: true, Folder: &home})
 	assert.True(t, isError)
 	assert.Equal(t, refusal(fileguard.ErrHidden), text)

@@ -15,6 +15,8 @@
 package app
 
 import (
+	"context"
+
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/graph"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/catalog"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/agent/chat"
@@ -77,6 +79,9 @@ type Runtime struct {
 	LLM                 *llm.Service
 	// EnvVars is the user's variables, which every command reads.
 	EnvVars *envvars.Service
+	// UntrustedShell is the account's login shell when another runs in its
+	// place; nil where no login shell runs.
+	UntrustedShell func(context.Context) string
 	// ToolSettings is the user's settings of the model's tools.
 	ToolSettings *toolsettings.Service
 	// Bash is nil on a machine with no shell.
@@ -140,6 +145,7 @@ func (rt *Runtime) resolver() *graph.Resolver {
 		Settings:            rt.Settings,
 		FolderGrants:        rt.FolderGrants,
 		EnvVars:             rt.EnvVars,
+		UntrustedShell:      rt.UntrustedShell,
 		ToolSettings:        rt.ToolSettings,
 		Executables:         prober,
 		Console:             console,

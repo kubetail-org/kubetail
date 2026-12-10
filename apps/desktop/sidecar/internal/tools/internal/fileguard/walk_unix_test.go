@@ -63,11 +63,11 @@ func TestTheWalkReadsInsideTheGrant(t *testing.T) {
 	require.NoError(t, os.Symlink(g.in("code/svc"), g.in("code/svc-link")))
 
 	for path, want := range map[string]string{
-		g.in("code/README"):                         "readme",
-		g.in("readme-link"):                         "readme",
-		g.in("code/svc-link/main.go"):               "package main",
-		g.in("code/svc/../README"):                  "readme",
-		g.in("Documents/project/../../code/README"): "readme",
+		g.in("code/README"):                   "readme",
+		g.in("readme-link"):                   "readme",
+		g.in("code/svc-link/main.go"):         "package main",
+		g.in("code/svc/../README"):            "readme",
+		g.in("var/project/../../code/README"): "readme",
 	} {
 		got, err := readWalked(t, g.fence, home, path)
 		require.NoError(t, err, path)
@@ -85,7 +85,7 @@ func TestTheWalkRefusesWhatTheSandboxKeepsShut(t *testing.T) {
 	require.NoError(t, os.Symlink(".ssh", g.in("alias")))
 	require.NoError(t, os.Symlink("alias", g.in("deep")))
 	require.NoError(t, os.Symlink(".netrc", g.in("netrc-link")))
-	require.NoError(t, os.Symlink("Documents/notes.txt", g.in("notes")))
+	require.NoError(t, os.Symlink("var/notes.txt", g.in("notes")))
 	outside := filepath.Join(filepath.Dir(g.home), "outside")
 	require.NoError(t, os.WriteFile(outside, []byte("outside"), 0o644))
 	require.NoError(t, os.Symlink(outside, g.in("out")))
@@ -93,7 +93,7 @@ func TestTheWalkRefusesWhatTheSandboxKeepsShut(t *testing.T) {
 
 	for _, path := range []string{
 		g.in(".ssh/id_ed25519"), g.in("alias/id_ed25519"), g.in("deep/id_ed25519"), g.in(".netrc"),
-		g.in("netrc-link"), g.in("notes"), g.in("Documents/notes.txt"),
+		g.in("netrc-link"), g.in("notes"), g.in("var/notes.txt"),
 	} {
 		_, err := readWalked(t, g.fence, home, path)
 		assert.ErrorIs(t, err, ErrHidden, path)
@@ -103,8 +103,8 @@ func TestTheWalkRefusesWhatTheSandboxKeepsShut(t *testing.T) {
 		assert.ErrorIs(t, err, ErrLeaves, path)
 	}
 
-	project := session.Folder{Path: g.in("Documents/project")}
-	got, err := readWalked(t, g.fence, project, g.in("Documents/project/a.txt"))
+	project := session.Folder{Path: g.in("var/project")}
+	got, err := readWalked(t, g.fence, project, g.in("var/project/a.txt"))
 	require.NoError(t, err, "a closed folder above the grant is the one it opens")
 	assert.Equal(t, "a", got)
 }

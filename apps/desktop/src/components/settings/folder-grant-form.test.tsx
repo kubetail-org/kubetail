@@ -112,6 +112,15 @@ describe('FolderGrantForm', () => {
     expect(screen.getByRole('button', { name: 'Grant' })).toBeDisabled();
   });
 
+  // Unknown is not empty: a grant of /Users would draw no warning.
+  it('holds the submit while the wide folders are unknown, and says why', async () => {
+    withFolders({ wide: null });
+    render(<FolderGrantForm durations={['Always']} submitLabel="Grant" />);
+    await userEvent.type(field(), '/Users');
+    expect(screen.getByRole('button', { name: 'Grant' })).toBeDisabled();
+    expect(screen.getByText("Kubetail could not read the sandbox's folders in time.")).toBeInTheDocument();
+  });
+
   // For this chat is the narrower grant, so it comes first and is picked.
   it('offers both durations, For this chat first and picked', async () => {
     render(<FolderGrantForm chatID="c1" durations={['Chat', 'Always']} submitLabel="Grant" />);
@@ -166,6 +175,11 @@ describe('FolderGrantForm', () => {
     expect(screen.getByText(home)).toBeInTheDocument();
     await typeIn('/Users/ren/code');
     expect(screen.queryByText(home)).toBeNull();
+    await typeIn('/Users');
+    expect(screen.queryByText(home)).toBeNull();
+    expect(
+      screen.getByText(/everything in this folder that your account can, other users. files included/),
+    ).toBeInTheDocument();
     await typeIn('/Volumes');
     expect(screen.getByText(/This lets commands read every disk mounted on this Mac\./)).toBeInTheDocument();
   });

@@ -31,6 +31,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 )
 
 // quiet is cfg's credentials with a credential_process run by processProvider:
@@ -101,7 +102,12 @@ type processProvider struct {
 	line      string
 	timeout   time.Duration
 	waitDelay time.Duration
+	// trustedShell is a test's stand-in for sandbox.TrustedShell; nil for it.
+	trustedShell func(shell string) bool
 }
+
+// systemShell is the shell a helper's line runs under.
+const systemShell = "/bin/sh"
 
 // Retrieve runs the helper and answers the credentials it prints. No error
 // carries the output, which can hold a key.
@@ -141,8 +147,21 @@ func (p processProvider) Retrieve(ctx context.Context) (aws.Credentials, error) 
 
 // command is the helper's command, which ctx kills.
 func (p processProvider) command(ctx context.Context) (*outside.Cmd, error) {
-	cmd, err := outside.Command(ctx, "", "sh", "-c", p.line)
+	// The system's sh by its path: one PATH names can lead anywhere. It runs
+	// outside the sandbox, so only as a shell no sandboxed command can change.
+	trusted := p.trustedShell
+	if trusted == nil {
+		trusted = sandbox.TrustedShell
+	}
+	ok, err := sandbox.Bounded(ctx, func() (bool, error) { return trusted(systemShell), nil })
 	if err != nil {
+		return nil, fmt.Errorf("credential_process: %w", err)
+	}
+	if !ok {
+		return nil, errors.New("credential_process: " + systemShell + " is not a shell Kubetail runs outside the sandbox")
+	}
+	cmd, err := outside.Command(ctx, "", systemShell, "-c", p.line)
+	if err != nil { // coverage:ignore trusted just found the shell
 		return nil, err
 	}
 	cmd.Env = os.Environ()

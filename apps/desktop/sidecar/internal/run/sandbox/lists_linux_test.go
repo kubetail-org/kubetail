@@ -15,14 +15,14 @@
 package sandbox
 
 import (
+	"encoding/binary"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
 )
 
 // System reads the system's folders, /etc whole and openSUSE's CA store, with
@@ -53,21 +53,33 @@ func TestLinuxNoWriteHoldsTheUserServices(t *testing.T) {
 	}
 }
 
-// System's Reads leave out every path Never lists, /root among them, as a
-// run's policy denies it always: a Read on one would fail the run's check.
-func TestAToolchainLinkToRootIsNotRead(t *testing.T) {
-	// withLists changes the package's lists, so this test stays serial.
-	if _, err := os.Stat("/root"); err != nil {
-		t.Skip("no /root")
+// A file with an ACL may be one the user writes by it, which neither its mode
+// nor a read-only mount tells.
+func TestAFileWithAnACLCountsAsWritable(t *testing.T) {
+	t.Parallel()
+	file := filepath.Join(t.TempDir(), "zsh")
+	require.NoError(t, os.WriteFile(file, nil, 0o500))
+	require.False(t, hasACL(file))
+	// The file is the test's own, so it is judged as another user's.
+	other := os.Geteuid() + 1
+	if os.Geteuid() != 0 { // root writes any file
+		require.False(t, writableBy(file, other))
 	}
-	base := realpath.Resolved(t.TempDir())
-	home := mkdirs(t, base, "home")[0]
-	require.NoError(t, os.Symlink("/root", filepath.Join(home, ".nvm")))
-	withLists(t, Lists{Toolchain: []Location{{Name: "nvm", Read: []string{"~/.nvm"}}}})
-	s := &Sandbox{self: "/usr/bin/true"}
 
-	got := s.System(home, "/bin/sh")
+	// user::r--, user:<uid>:r--, group::r--, mask::r--, other::r--
+	acl := binary.LittleEndian.AppendUint32(nil, 2)
+	for _, entry := range []struct {
+		tag, perm uint16
+		id        uint32
+	}{{1, 4, ^uint32(0)}, {2, 4, uint32(os.Getuid())}, {4, 4, ^uint32(0)}, {0x10, 4, ^uint32(0)}, {0x20, 4, ^uint32(0)}} {
+		acl = binary.LittleEndian.AppendUint16(acl, entry.tag)
+		acl = binary.LittleEndian.AppendUint16(acl, entry.perm)
+		acl = binary.LittleEndian.AppendUint32(acl, entry.id)
+	}
+	if err := syscall.Setxattr(file, "system.posix_acl_access", acl, 0); err != nil {
+		t.Skip("the temp folder's filesystem keeps no ACL:", err)
+	}
 
-	assert.NotContains(t, got.Files.Read, filepath.Join(home, ".nvm"))
-	assert.Equal(t, []ToolchainReads{{Name: "nvm", Folders: []string{filepath.Join(home, ".nvm")}, Read: []string{}}}, got.Reads.Toolchains)
+	assert.True(t, hasACL(file))
+	assert.True(t, writableBy(file, other))
 }

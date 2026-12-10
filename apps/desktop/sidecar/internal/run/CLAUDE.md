@@ -21,7 +21,7 @@ group that dies with the sidecar while the forwarder lives. **Stop it by its `Cm
 the user's terminal gives the same files (macOS and Linux, with or without a sandbox; never on
 Windows), and again on Refresh PATH, which sets the sandbox's `PATH` and needs a sandbox. Its
 `Env` is set process-wide on macOS, so the connectors' browser opener resolves `open` against it
-too; its `Keys` are never set on the process. The shell is the account record's (`accountShell`), never `$SHELL`. The environment is scrubbed and `PATH` starts at
+too; its `Keys` are never set on the process. The shell is the account record's (`accountShell`), never `$SHELL`. **Only a shell `sandbox.TrustedShell` passes runs outside the sandbox**, the bash tool's at each launch: a system binary the user cannot write. Any other gives way to the system's own → [ADR](../../../docs/adr/2026-12-10-only-a-trusted-shell-runs-outside-the-sandbox.md). The environment is scrubbed and `PATH` starts at
 `DefaultPath`. **`app/userenv` reads the user's environment** (`Resolve`, `Environ`) through
 **`shellread.Read`**; `tools/bash` takes its snapshot through it too. Each asks for an answer, never
 a command. Each run starts through `outside.Command`, in the home. → [ADR: the login shell runs outside the sandbox](../../../docs/adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md),
@@ -103,8 +103,10 @@ environment](../../../docs/security/2026-10-02-the-sandboxs-own-environment.md).
 
 **The boundaries are Kubetail's lists** (`lists*.go`); `NoWrite` is the home, which a read grant may name
 and a read-write one may not. **Adding a location is a security change**: every run reads it. The
-boundaries open no `PATH` entry. `Sandbox.System` never reads a broad folder (`/`, the home, an app-data
-folder) through a link or the shell's location. **`System.Reads` is its Read rules in the groups
+boundaries open no `PATH` entry. **`Never` names no other user's home** and lists no folder: a
+grant there reads what the system lets the user read → [ADR](../../../docs/adr/2026-12-10-let-a-folder-grant-open-what-it-names.md).
+`Sandbox.System` never reads a broad folder (`/`, the home, an app-data
+folder) through a link. **`System.Reads` is its Read rules in the groups
 Settings draws**, built in the same pass, never from a second list, less what compiling drops
 (`enforced`); `Files` keeps those, since the grant checks cache it. Whoever drops Kubetail's
 directories from `Files` with `Outside` drops them from `Reads` too. `FixedMount(p)` is what no

@@ -1134,6 +1134,17 @@ func (r *queryResolver) SandboxPathFaultGet(ctx context.Context) (*string, error
 	return nil, nil
 }
 
+// SandboxUntrustedShellGet is the resolver for the sandboxUntrustedShellGet field.
+func (r *queryResolver) SandboxUntrustedShellGet(ctx context.Context) (*string, error) {
+	if r.UntrustedShell == nil {
+		return nil, nil
+	}
+	if shell := r.UntrustedShell(ctx); shell != "" {
+		return &shell, nil
+	}
+	return nil, nil
+}
+
 // EnvVarsGet is the resolver for the envVarsGet field.
 func (r *queryResolver) EnvVarsGet(ctx context.Context, clusterID *apimeta.ClusterID) ([]*envvars.Var, error) {
 	return r.envVars(ctx, scopeOf(clusterID))

@@ -20,30 +20,54 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellread"
 )
 
-// AccountShell is the login shell the user's account record names, never
-// $SHELL, which the process may have inherited from anywhere: the record's
-// shell when it names an executable file by absolute path, else the first of
-// the platform's own shells that is one.
-func AccountShell(ctx context.Context) (string, *Fault) {
-	if shell := recordShell(ctx); filepath.IsAbs(shell) && executable(shell) {
-		return shell, nil
-	}
-	for _, shell := range defaultShells {
-		if executable(shell) {
-			return shell, nil
+// AccountShell is the lookup of the login shell the user's account record
+// names, never $SHELL, which the process may have inherited from anywhere:
+// the record's shell when it names an executable file by absolute path that
+// trusted passes, since it runs outside the sandbox, else the system's shell
+// of the same name, which reads the same startup files, else the first of
+// the platform's own shells, each only if trusted passes it.
+func AccountShell(trusted func(shell string) bool) ShellLookup {
+	return func(ctx context.Context) (string, *Fault) {
+		record := recordShell(ctx)
+		for _, shell := range append([]string{record, filepath.Join(systemBin, filepath.Base(record))}, defaultShells...) {
+			if filepath.IsAbs(shell) && executable(shell) && trusted(shell) {
+				return shell, nil
+			}
 		}
+		return "", fault(shellread.ReasonNoShell)
 	}
-	return "", fault(shellread.ReasonNoShell)
 }
 
+// UntrustedShell is the account record's shell when AccountShell passes it
+// over because trusted refuses it, else "": when it is trusted, and when ctx
+// or defaultTimeout ends first, since the lookup can block as AccountShell's
+// does (findShellOrTimeout).
+func UntrustedShell(ctx context.Context, trusted func(shell string) bool) string {
+	ctx, cancel := context.WithTimeout(ctx, defaultTimeout)
+	defer cancel()
+	shell, _ := sandbox.Bounded(ctx, func() (string, error) {
+		if shell := recordShell(ctx); filepath.IsAbs(shell) && executable(shell) && !trusted(shell) {
+			return shell, nil
+		}
+		return "", nil
+	})
+	return shell
+}
+
+// systemBin is where the system keeps its own shells.
+const systemBin = "/bin"
+
+// executable reports whether file is a regular file this user may execute.
 func executable(file string) bool {
 	info, err := os.Stat(file)
-	return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
+	return err == nil && info.Mode().IsRegular() && syscall.Access(file, 1) == nil
 }
 
 // lookUp runs the account lookup name with args outside the sandbox and

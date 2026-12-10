@@ -42,3 +42,10 @@ func TestEnvReaderIsNil(t *testing.T) {
 
 	assert.Nil(t, newEnvReader(newUserEnvSource(nil)))
 }
+
+// Windows runs no login shell, so none is ever passed over.
+func TestNoLoginShellIsPassedOverOnWindows(t *testing.T) {
+	t.Parallel()
+
+	assert.Nil(t, untrustedShell(trustedShell))
+}

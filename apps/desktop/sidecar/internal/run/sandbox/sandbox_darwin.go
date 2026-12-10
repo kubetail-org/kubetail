@@ -80,7 +80,7 @@ func probe(ctx context.Context, path string, timeout time.Duration) (*Sandbox, S
 	defer cancel()
 	shell, env := "/usr/bin/true", []string{"PATH=" + os.Getenv("PATH")}
 	var cmd *exec.Cmd
-	p, err := s.probePolicyWithin(ctx, shell, dir, home)
+	p, err := s.probePolicyWithin(ctx, dir, home)
 	if err == nil {
 		cmd, err = s.Command(ctx, Run{Shell: shell, Dir: dir, Env: env, Policy: p})
 	}

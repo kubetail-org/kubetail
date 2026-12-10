@@ -303,10 +303,10 @@ func (t *Tool) runProbe(ctx context.Context, registered []settings.Executable) [
 	list, err := t.readPath(ctx)
 	var path []string
 	if err == nil {
-		// System stats folders under the home, Never lists the other homes
-		// and runPath stats each folder.
+		// System stats folders under the home and runPath stats each
+		// folder.
 		path, err = onDisk(ctx, t.probe.diskTimeout, func() []string {
-			sys := t.sandboxer.System(t.home, t.shell)
+			sys := t.sandboxer.System(t.home)
 			path, _ := runPath(list.Search, sys.Files, slices.Concat(t.sandboxer.Never(t.home), t.denied), t.home)
 			return path
 		})

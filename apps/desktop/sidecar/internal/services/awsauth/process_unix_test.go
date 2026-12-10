@@ -49,7 +49,7 @@ func TestMain(m *testing.M) {
 	}
 	outsidetest.Main(map[string]func(string){
 		"credential_process": func(program string) {
-			cmd, err := processProvider{line: program, waitDelay: time.Second}.command(context.Background())
+			cmd, err := processProvider{trustedShell: anyShell, line: program, waitDelay: time.Second}.command(context.Background())
 			if err == nil {
 				_ = cmd.Run()
 			}
@@ -123,7 +123,7 @@ func TestAHelperRunsInASessionOfItsOwn(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	// The helper's own pid: cmd.Process is its forwarder.
-	cmd, err := processProvider{line: "echo $$ > " + pidFile + "; exec sleep 600", waitDelay: time.Second}.command(ctx)
+	cmd, err := processProvider{trustedShell: anyShell, line: "echo $$ > " + pidFile + "; exec sleep 600", waitDelay: time.Second}.command(ctx)
 	require.NoError(t, err)
 	require.NoError(t, cmd.Start())
 	t.Cleanup(func() {
@@ -177,7 +177,7 @@ func runHelper(t *testing.T, p processProvider, pidFile string) (cancel func(), 
 // holds its output open: the wait for it ends with no delay to lean on.
 func TestACancelledHelperIsKilledWithItsGroup(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "pid")
-	cancel, waited := runHelper(t, processProvider{
+	cancel, waited := runHelper(t, processProvider{trustedShell: anyShell,
 		line:      "sleep 600 & echo $! > " + pidFile + "; wait",
 		waitDelay: time.Hour,
 	}, pidFile)
@@ -192,7 +192,7 @@ func TestAHelpersChildOutsideItsGroupIsWaitedForNoLonger(t *testing.T) {
 		t.Skip("no perl to start a child in a group of its own")
 	}
 	pidFile := filepath.Join(t.TempDir(), "pid")
-	cancel, waited := runHelper(t, processProvider{
+	cancel, waited := runHelper(t, processProvider{trustedShell: anyShell,
 		line:      `perl -e 'setpgrp(0, 0); exec "sleep", 600' & echo $! > ` + pidFile + "; wait",
 		waitDelay: 50 * time.Millisecond,
 	}, pidFile)
@@ -204,7 +204,7 @@ func TestAHelpersChildOutsideItsGroupIsWaitedForNoLonger(t *testing.T) {
 // no longer than waitDelay, with no timeout or cancel to end the wait.
 func TestAHelpersChildHoldingItsOutputIsWaitedForNoLonger(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "pid")
-	_, waited := runHelper(t, processProvider{
+	_, waited := runHelper(t, processProvider{trustedShell: anyShell,
 		line:      "sleep 600 & echo $! > " + pidFile,
 		waitDelay: 50 * time.Millisecond,
 	}, pidFile)
@@ -217,19 +217,58 @@ func TestACredentialProcessEndsWithTheSidecar(t *testing.T) {
 	outsidetest.RequireEndsWithItsStarter(t, "credential_process")
 }
 
-// With no sh on PATH a credential_process has nothing to run. It sets PATH,
+// A credential_process runs under the system's sh, never one PATH names,
+// which could lead to a folder a sandboxed command writes. It sets PATH,
 // process state, so it is not parallel.
-func TestACredentialProcessNeedsSh(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
-	_, err := processProvider{line: "true", timeout: time.Minute}.Retrieve(t.Context())
-	assert.ErrorIs(t, err, exec.ErrNotFound)
+func TestACredentialProcessRunsTheSystemsShNotOneOnPath(t *testing.T) {
+	bin := t.TempDir()
+	ran := filepath.Join(t.TempDir(), "ran")
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "sh"), []byte("#!/bin/sh\n/usr/bin/touch '"+ran+"'\n"), 0o700))
+	t.Setenv("PATH", bin)
+
+	_, err := processProvider{trustedShell: anyShell, line: "exit 0", timeout: time.Minute}.Retrieve(t.Context())
+
+	assert.ErrorContains(t, err, "the output is not its JSON")
+	assert.NoFileExists(t, ran)
 }
+
+// The helper's shell runs outside the sandbox, so one a sandboxed command
+// could change runs no helper.
+func TestACredentialProcessRunsOnlyUnderATrustedSh(t *testing.T) {
+	t.Parallel()
+	ran := filepath.Join(t.TempDir(), "ran")
+	var asked []string
+	p := processProvider{line: "touch '" + ran + "'", timeout: time.Minute, trustedShell: func(shell string) bool {
+		asked = append(asked, shell)
+		return false
+	}}
+
+	_, err := p.Retrieve(t.Context())
+
+	assert.ErrorContains(t, err, "/bin/sh is not a shell Kubetail runs outside the sandbox")
+	assert.Equal(t, []string{"/bin/sh"}, asked)
+	assert.NoFileExists(t, ran)
+}
+
+// A check the request's end cuts short is no verdict on the shell.
+func TestACredentialProcessCutShortSaysSo(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := processProvider{line: "exit 0", timeout: time.Minute, trustedShell: anyShell}.Retrieve(ctx)
+
+	assert.ErrorIs(t, err, context.Canceled)
+}
+
+// anyShell trusts every shell, for a test of what a helper does.
+func anyShell(string) bool { return true }
 
 // Retrieve answers the credentials a helper prints, and refuses an answer
 // the SDK would, never quoting it.
 func TestRetrieveReadsTheHelpersAnswer(t *testing.T) {
 	t.Parallel()
-	p := processProvider{timeout: time.Minute, waitDelay: time.Second}
+	p := processProvider{trustedShell: anyShell, timeout: time.Minute, waitDelay: time.Second}
 	p.line = `echo '{"Version":1,"AccessKeyId":"AKIA","SecretAccessKey":"secret","SessionToken":"t","AccountId":"1","Expiration":"2030-01-02T03:04:05Z"}'`
 	creds, err := p.Retrieve(t.Context())
 	require.NoError(t, err)

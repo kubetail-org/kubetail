@@ -59,7 +59,7 @@ type FolderBoundaries struct {
 	Never []string `json:"never,omitempty"`
 	// The closed folders, with ~ expanded: each is refused whole, and a folder inside one can be granted. Null when unknown, as `never` is.
 	Closed []string `json:"closed,omitempty"`
-	// The folders a read grant of which draws the wide warning, resolved: the home, each folder over it, and /Volumes on macOS. Null when unknown, as `never` is.
+	// The folders a read grant of which draws the wide warning, canonical: the home first, then each folder over it, and the homes' folder (/home on Linux, /Users and /Volumes on macOS). Null when unknown, as `never` is.
 	Wide []string `json:"wide,omitempty"`
 }
 
@@ -436,8 +436,6 @@ type SandboxReads struct {
 	System []string `json:"system"`
 	// Each toolchain location the sandbox looks in, found or not; every sandboxed run reads the folders in its `read`.
 	Toolchains []*SandboxToolchain `json:"toolchains"`
-	// The folders every sandboxed run reads for the user's shell, besides `system` and `toolchains`. Draw each through VisibleText.
-	Shell []string `json:"shell"`
 }
 
 // A toolchain location the sandbox looks in, like asdf's.

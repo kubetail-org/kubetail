@@ -32,16 +32,13 @@ var platformLists = Lists{
 	NoWrite: []string{"~/Library/LaunchAgents"},
 }
 
+// nativeMagics is how a Mach-O file starts: 64-bit, 32-bit, and the universal
+// files that hold several.
+var nativeMagics = []string{"\xcf\xfa\xed\xfe", "\xce\xfa\xed\xfe", "\xca\xfe\xba\xbe", "\xca\xfe\xba\xbf"}
+
 // brewVar is Homebrew's var, which the System folders take in and which holds
 // its services' databases and logs.
 var brewVar = []string{"/opt/homebrew/var", "/usr/local/var"}
-
-// homesParent is the folder the users' homes sit in, and notHomes its entries
-// that are no user's.
-var (
-	homesParent = "/Users"
-	notHomes    = []string{"Shared"}
-)
 
 // runtimeNever is nothing on macOS, whose container sockets are under the home.
 func runtimeNever() []string { return nil }

@@ -221,7 +221,7 @@ func TestEditIsARename(t *testing.T) {
 }
 
 // granted is a home of the test's own, with a key under a never-readable
-// .ssh, notes in a closed Documents, and a code folder holding a file the
+// .ssh, notes in a closed var, and a code folder holding a file the
 // chat has read whole; Edit knowing both closed paths; and a runtime whose
 // session grants folders.
 type granted struct {
@@ -233,7 +233,7 @@ type granted struct {
 func newGranted(t *testing.T, folders func(home string) []session.Folder) granted {
 	t.Helper()
 	home := filepath.Join(testutil.GrantableDir(t), "home")
-	for rel, body := range map[string]string{".ssh/config": "Host a", "Documents/notes.txt": "a note", "code/x.txt": "old a"} {
+	for rel, body := range map[string]string{".ssh/config": "Host a", "var/notes.txt": "a note", "code/x.txt": "old a"} {
 		p := filepath.Join(home, rel)
 		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
 		require.NoError(t, os.WriteFile(p, []byte(body), 0o600))
@@ -241,11 +241,11 @@ func newGranted(t *testing.T, folders func(home string) []session.Folder) grante
 	data := filepath.Join(t.TempDir(), "data")
 	require.NoError(t, os.Mkdir(data, 0o700))
 	tl, err := New(func() (never, closed []string) {
-		return []string{filepath.Join(home, ".ssh")}, []string{filepath.Join(home, "Documents")}
+		return []string{filepath.Join(home, ".ssh")}, []string{filepath.Join(home, "var")}
 	}, data)
 	require.NoError(t, err)
 	st := stamps{}
-	for rel, body := range map[string]string{".ssh/config": "Host a", "Documents/notes.txt": "a note", "code/x.txt": "old a"} {
+	for rel, body := range map[string]string{".ssh/config": "Host a", "var/notes.txt": "a note", "code/x.txt": "old a"} {
 		st[filepath.Join(home, rel)] = tools.Stamp{Sum: sha256.Sum256([]byte(body)), Whole: true}
 	}
 	rt := tools.Runtime{Files: st, Dir: chatDirIn(data)}
@@ -287,7 +287,7 @@ func TestAnEditInAReadGrantStillAsks(t *testing.T) {
 
 func TestAHiddenPathUnderAGrantedFolderStillAsks(t *testing.T) {
 	g := newGranted(t, func(home string) []session.Folder { return []session.Folder{{Path: home, Access: foldercheck.Write}} })
-	for _, rel := range []string{".ssh/config", "Documents/notes.txt"} {
+	for _, rel := range []string{".ssh/config", "var/notes.txt"} {
 		a := approval(t, g.tl, g.rt, call(g.in(rel), "a", "b"))
 		assert.Equal(t, tools.Approval{}, a, rel)
 		text, isError := g.edit(t, g.in(rel), a)

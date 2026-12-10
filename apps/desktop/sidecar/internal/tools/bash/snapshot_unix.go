@@ -88,8 +88,12 @@ pkill() {
 
 // launchDump runs the dump in the login shell, outside the sandbox, in the
 // process's environment, since a command outside the sandbox sources what it
-// finds. reason is "" when the dump arrived whole.
+// finds. reason is "" when the dump arrived whole. A shell trusted refuses now
+// is not run.
 func (t *Tool) launchDump(ctx context.Context) (out []byte, reason string, code int) {
+	if !trustedWithin(ctx, t.trusted, t.shell) {
+		return nil, shellread.ReasonNoShell, 0
+	}
 	out, f := shellread.Read(ctx, shellread.Command{
 		Shell: t.shell, Args: shellread.InteractiveLogin(dumpCommand(t.kind)),
 		// DISABLE_AUTO_UPDATE, so oh-my-zsh does not stop to ask.

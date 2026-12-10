@@ -31,7 +31,7 @@ import (
 )
 
 // grantFixture is a home in miniature: a never-readable .ssh, a toolchain
-// folder, a closed Documents, and a startup file, beside a system folder
+// folder, a closed var, and a startup file, beside a system folder
 // every run reads.
 type grantFixture struct {
 	base, home, system string
@@ -42,13 +42,13 @@ func newGrantFixture(t *testing.T) *grantFixture {
 	t.Helper()
 	base := testutil.GrantableDir(t)
 	f := &grantFixture{base: base, home: filepath.Join(base, "home"), system: filepath.Join(base, "usr")}
-	for _, d := range []string{"home/.ssh", "home/.local/bin", "home/Documents/project", "home/code/svc", "home/Library/Keychains", "usr/local/bin"} {
+	for _, d := range []string{"home/.ssh", "home/.local/bin", "home/var/project", "home/code/svc", "home/Library/Keychains", "usr/local/bin"} {
 		require.NoError(t, os.MkdirAll(filepath.Join(base, d), 0o755))
 	}
 	require.NoError(t, os.WriteFile(filepath.Join(f.home, ".zshrc"), nil, 0o644))
 	f.boundaries = Boundaries{
 		Never:   []string{f.in(".ssh"), f.in("Library/Keychains")},
-		Open:    sandbox.FilePolicy{Read: []string{f.system, f.in(".local/bin")}, Deny: []string{f.in("Documents")}},
+		Open:    sandbox.FilePolicy{Read: []string{f.system, f.in(".local/bin")}, Deny: []string{f.in("var")}},
 		Home:    f.home,
 		NoWrite: []string{f.in(".zshrc"), f.in(".config/fish")},
 	}
@@ -87,7 +87,7 @@ func TestCheckFolderRefusesEachRule(t *testing.T) {
 		{"a link into .ssh", f.in("alias"), Read, "link"},
 		{"never readable", f.in(".ssh"), Read, "never"},
 		{"inside a never path", f.in("Library/Keychains"), Read, "never"},
-		{"a closed folder", f.in("Documents"), Read, "closed"},
+		{"a closed folder", f.in("var"), Read, "closed"},
 		{"a toolchain folder read-write", f.in(".local/bin"), Write, "tool"},
 		{"a folder over a toolchain folder read-write", f.in(".local"), Write, "tool"},
 		{"under a system read path read-write", filepath.Join(f.system, "local/bin"), Write, "tool"},
@@ -104,7 +104,7 @@ func TestCheckFolderRefusesEachRule(t *testing.T) {
 		{"a folder", f.in("code/svc"), Write},
 		{"a toolchain folder read-only", f.in(".local/bin"), Read},
 		{"a folder over a never path read-only", f.in("Library"), Read},
-		{"inside a closed folder read-write", f.in("Documents/project"), Write},
+		{"inside a closed folder read-write", f.in("var/project"), Write},
 	} {
 		assert.NoError(t, Check(c.path, c.access, f.boundaries, nil), c.name)
 	}

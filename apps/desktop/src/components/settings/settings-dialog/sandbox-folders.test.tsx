@@ -131,7 +131,7 @@ function withPendingGrant(): (granted: boolean) => void {
 }
 
 function withReads(over: Partial<SandboxReads> = {}) {
-  reads.current = { system: [], toolchains: [], shell: [], ...over };
+  reads.current = { system: [], toolchains: [], ...over };
 }
 
 function pathOf(over: Partial<SandboxPath> = {}): SandboxPath {
@@ -140,6 +140,7 @@ function pathOf(over: Partial<SandboxPath> = {}): SandboxPath {
     refusal: null,
     folders: [],
     fault: null,
+    untrustedShell: null,
     saving: false,
     refreshing: false,
     saveError: null,
@@ -208,7 +209,7 @@ describe('SandboxFolderGroups', () => {
     expect(within(rows[1]).getByRole('combobox')).toBeDisabled();
   });
 
-  it('says a folder inside a closed one may meet a macOS prompt, on macOS alone', () => {
+  it('says a folder inside Documents may meet a macOS prompt, on macOS alone', () => {
     withFolders({ always: [folder('/Users/ren/Documents/runbooks')] });
     const { unmount } = render(<SandboxFolderGroups path={pathOf()} />);
     expect(screen.queryByText(/macOS may ask/)).toBeNull();
@@ -248,7 +249,7 @@ describe('SandboxFolderGroups', () => {
   it('lists what is never readable, and the folders only a folder inside of can be granted', async () => {
     withFolders({
       never: ['/Users/ren/.ssh', '/Users/ren/.aws '],
-      closed: ['/Users/ren/Documents', '/opt/homebrew/var'],
+      closed: ['/opt/homebrew/var'],
     });
     render(<SandboxFolderGroups path={pathOf()} />);
     await userEvent.click(screen.getByRole('button', { name: 'Closed folders' }));
@@ -263,7 +264,8 @@ describe('SandboxFolderGroups', () => {
       within(inside)
         .getAllByRole('listitem')
         .map((li) => li.textContent),
-    ).toEqual(['/Users/ren/Documents', '/opt/homebrew/var']);
+    ).toEqual(['/opt/homebrew/var']);
+    expect(screen.queryByText(/other users/)).toBeNull();
   });
 
   // The PATH card edits the setting; here are only the folders a command reads.
@@ -313,14 +315,10 @@ describe('SandboxFolderGroups', () => {
     expect(within(group(/^Tools · /)).queryByRole('switch')).toBeNull();
   });
 
-  it('lists the shell and system folders every command reads, System collapsed', async () => {
-    withReads({ shell: ['/opt/homebrew/Cellar/zsh/5.9 '], system: ['/usr', '/Applications/Kubetail.app'] });
+  it('lists the system folders every command reads, collapsed', async () => {
+    withReads({ system: ['/usr', '/Applications/Kubetail.app'] });
     render(<SandboxFolderGroups path={pathOf()} />);
 
-    const shell = within(group(/^Shell · 1$/)).getAllByRole('listitem');
-    expect(shell.map((row) => within(row).getByTestId('folder').textContent)).toEqual([
-      '/opt/homebrew/Cellar/zsh/5.9\\u{20}',
-    ]);
     expect(within(group(/^System · 2$/)).queryAllByRole('listitem')).toHaveLength(0);
     await userEvent.click(screen.getByRole('button', { name: /^System · / }));
     const system = within(group(/^System · /)).getAllByRole('listitem');
@@ -345,7 +343,7 @@ describe('SandboxFolderGroups', () => {
     render(<SandboxFolderGroups path={pathOf()} />);
     const custom = within(group(/^Custom · 1$/)).getAllByRole('listitem');
     expect(within(custom[0]).getByRole('button', { name: 'Remove' })).toBeEnabled();
-    for (const name of ['Tools', 'Shell', 'System']) {
+    for (const name of ['Tools', 'System']) {
       expect(screen.getByRole('button', { name })).toBeInTheDocument();
     }
   });
@@ -373,7 +371,7 @@ describe('SandboxFolderGroups', () => {
     });
     reads.current = undefined;
     render(<SandboxFolderGroups path={pathOf({ folders: undefined })} />);
-    for (const name of ['Custom', 'PATH', 'Tools', 'Shell', 'System']) {
+    for (const name of ['Custom', 'PATH', 'Tools', 'System']) {
       expect(screen.getByRole('button', { name })).toBeInTheDocument();
     }
     await userEvent.click(screen.getByRole('button', { name: 'Closed folders' }));
@@ -458,7 +456,7 @@ describe('SandboxFolderGroups', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 
-  it('says a closed folder itself may meet a macOS prompt, and nothing before the home is known', () => {
+  it('says Documents itself may meet a macOS prompt, and nothing before the home is known', () => {
     mac.current = true;
     withFolders({ always: [folder('/Users/ren/Desktop')] });
     const { unmount } = render(<SandboxFolderGroups path={pathOf()} />);

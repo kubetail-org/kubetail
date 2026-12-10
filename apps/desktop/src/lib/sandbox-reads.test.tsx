@@ -30,7 +30,6 @@ const { useSandboxReads } = await import('./sandbox-reads');
 const reads = {
   system: ['/usr'],
   toolchains: [{ name: 'asdf', folders: ['/Users/ren/.asdf'], read: ['/Users/ren/.asdf'] }],
-  shell: ['/opt/zsh'],
 };
 
 beforeEach(() => {

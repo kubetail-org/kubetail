@@ -112,7 +112,7 @@ func (s *Sandbox) try(ctx context.Context, bound time.Duration) (string, error) 
 	ctx, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
 	shell, env := "/bin/sh", []string{"PATH=/usr/bin:/bin", "HOME=" + dir, "TMPDIR=" + dir}
-	p, err := s.probePolicyWithin(ctx, shell, dir, home)
+	p, err := s.probePolicyWithin(ctx, dir, home)
 	if err != nil {
 		return "", fmt.Errorf("no answer in %s", bound)
 	}

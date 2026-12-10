@@ -73,6 +73,10 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// anyShell trusts every shell: a test's bash is in a temporary folder, which
+// no run reads.
+func anyShell(string) bool { return true }
+
 // Where the probe passes, Bash is offered through the sandbox, and its schema
 // has no way out of it. Without one, testutil.RequireSandbox decides.
 func TestBashIsOfferedWithTheSandbox(t *testing.T) {
@@ -87,7 +91,7 @@ func TestBashIsOfferedWithTheSandbox(t *testing.T) {
 	withBash := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(withBash, "bash"), []byte("#!/bin/sh\n"), 0o755))
 	t.Setenv("PATH", withBash)
-	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, sb, nil, nil, nil, bash.Cloud{})
+	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, sb, nil, nil, nil, nil, bash.Cloud{})
 	require.True(t, found)
 
 	var schema struct {
@@ -107,7 +111,7 @@ func TestBashIsOfferedWhenItIsFound(t *testing.T) {
 	withBash := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(withBash, "bash"), []byte("#!/bin/sh\n"), 0o755))
 	t.Setenv("PATH", withBash)
-	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, bash.Cloud{})
+	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, bash.Cloud{})
 	require.True(t, found)
 	box, err := chatTools(toolDeps{shell: shell, fenced: []string{t.TempDir()}, umask: 0o022})
 	require.NoError(t, err)
@@ -126,7 +130,7 @@ func TestEveryGatedToolCanBeShown(t *testing.T) {
 	withBash := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(withBash, "bash"), []byte("#!/bin/sh\n"), 0o755))
 	t.Setenv("PATH", withBash)
-	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, bash.Cloud{})
+	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, bash.Cloud{})
 	require.True(t, found)
 
 	box, err := chatTools(toolDeps{shell: shell, fenced: []string{t.TempDir()}, umask: 0o022})
@@ -157,13 +161,13 @@ func TestAppTakesTheSnapshotOnlyWhenAsked(t *testing.T) {
 	t.Setenv("SHELL", "")
 	t.Setenv("PATH", withBash)
 
-	a, err := New(t.Context(), withDirs(t, Config{}))
+	a, err := New(t.Context(), withDirs(t, Config{trustedShell: anyShell}))
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, a.Close()) })
 	assert.False(t, slices.ContainsFunc(a.rt.parts, func(p lifecycle.Part) bool { return p.Name == "shell snapshot" }))
 
 	source := stubUserEnvSource(userenv.Result{}, &userenv.Fault{Reason: "no shell", ExitCode: -1})
-	a, err = New(t.Context(), withDirs(t, Config{RunLoginShell: true, newUserEnvSource: always(source)}))
+	a, err = New(t.Context(), withDirs(t, Config{trustedShell: anyShell, RunLoginShell: true, newUserEnvSource: always(source)}))
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, a.Close()) })
 	assert.Equal(t, len(a.rt.parts)-1, partIndex(t, a, "shell snapshot"))
@@ -391,14 +395,14 @@ func TestTheLaunchRunsTheShellOnce(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(withBash, "bash"), []byte("#!/bin/sh\n"), 0o755))
 	t.Setenv("PATH", withBash)
 
-	a, err := New(t.Context(), withDirs(t, Config{}))
+	a, err := New(t.Context(), withDirs(t, Config{trustedShell: anyShell}))
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, a.Close()) })
 	assert.False(t, slices.ContainsFunc(a.rt.parts, func(p lifecycle.Part) bool { return p.Name == "shell PATH" }))
 
 	data := t.TempDir()
 	source := stubUserEnvSource(userenv.Result{Path: []string{"/usr/bin", "bin"}}, nil)
-	a, err = New(t.Context(), withDirs(t, Config{Folders: layout.Folders{Data: data}, RunLoginShell: true, newUserEnvSource: always(source)}))
+	a, err = New(t.Context(), withDirs(t, Config{trustedShell: anyShell, Folders: layout.Folders{Data: data}, RunLoginShell: true, newUserEnvSource: always(source)}))
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, a.Close()) })
 	assert.Equal(t, partIndex(t, a, "shell snapshot")-1, partIndex(t, a, "shell PATH"))
@@ -492,32 +496,26 @@ type fakeSandbox struct{ system sandbox.System }
 
 func (s *fakeSandbox) Never(string) []string { return nil }
 
-func (s *fakeSandbox) System(string, string) sandbox.System { return s.system }
+func (s *fakeSandbox) System(string) sandbox.System { return s.system }
 
 // Settings draws what every run reads in the groups the sandbox's System
 // built them in, never a list of its own, less what is inside Kubetail's
 // directories, which no run reads.
 func TestSettingsReadTheSandboxsGroups(t *testing.T) {
-	// t.Setenv sets the process's environment, so this test stays serial.
-	t.Setenv("SHELL", "")
-	withBash := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(withBash, "bash"), []byte("#!/bin/sh\n"), 0o755))
-	t.Setenv("PATH", withBash)
-	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, bash.Cloud{})
-	require.True(t, found)
+	t.Parallel()
 	store, err := settings.Open(appdbtest.Open(t))
 	require.NoError(t, err)
 	kubetail := t.TempDir()
 	inside := filepath.Join(kubetail, "nvm")
 	require.NoError(t, os.Mkdir(inside, 0o755))
-	reads := sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{{Name: "nvm", Folders: []string{inside}, Read: []string{inside}}}, Shell: []string{"/opt/zsh"}}
+	reads := sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{{Name: "nvm", Folders: []string{inside}, Read: []string{inside}}}}
 	sb := &fakeSandbox{system: sandbox.System{Files: sandbox.FilePolicy{Read: []string{"/usr", inside, "/opt/zsh"}}, Reads: reads}}
 
-	svc := newSettingsService(store, sb, shell, sandbox.State{Available: true}, bash.Paths{DeniedDirs: []string{kubetail}}, nil, "")
+	svc := newSettingsService(store, sb, sandbox.State{Available: true}, bash.Paths{DeniedDirs: []string{kubetail}}, nil, "")
 
 	got, err := svc.SystemReads(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{{Name: "nvm", Folders: []string{inside}, Read: []string{}}}, Shell: []string{"/opt/zsh"}}, got)
+	assert.Equal(t, sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{{Name: "nvm", Folders: []string{inside}, Read: []string{}}}}, got)
 }
 
 // A context that ends during startup stops New before the login shell runs.

@@ -29,7 +29,6 @@ const SandboxReadsStateWatchDocument = graphql(`
         folders
         read
       }
-      shell
     }
   }
 `);

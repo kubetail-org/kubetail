@@ -36,8 +36,16 @@ function cleanPath(path: string): string {
   return path.startsWith('/') ? `/${parts.join('/')}` : parts.join('/');
 }
 
-function wideWarning(path: string): string {
+// wideWarning is what a read grant of path, one of the wide folders, opens.
+// The home is the first of them; the others hold it.
+function wideWarning(path: string, home: string | undefined): string {
   if (path === '/Volumes') return 'This lets commands read every disk mounted on this Mac.';
+  if (path !== home) {
+    return (
+      "This lets commands read everything in this folder that your account can, other users' files included, " +
+      "except your credential folders Kubetail knows of, listed under Never readable, and Kubetail's own files."
+    );
+  }
   return (
     'This lets commands read everything in your home folder except the credential folders Kubetail knows of, ' +
     "listed under Never readable, and Kubetail's own files. Any other secret kept in your home becomes readable."
@@ -74,6 +82,9 @@ export function FolderGrantForm({ chatID, clusterID, durations, submitLabel, ini
   const [write, setWrite] = useState(initialWrite);
   const [duration, setDuration] = useState(durations[0]);
   const typed = cleanPath(path);
+  // Unknown until the watch answers, through a reconnect and after a read that
+  // ran out of time: a grant waits until the wide warning can be drawn.
+  const wide = boundaries?.wide;
 
   // Sent as typed, whitespace included: the folder drawn is the folder granted.
   const submit = async () => {
@@ -111,7 +122,7 @@ export function FolderGrantForm({ chatID, clusterID, durations, submitLabel, ini
             </TabsList>
           </Tabs>
         )}
-        <Button size="sm" variant="outline" disabled={granting || path === ''} onClick={submit}>
+        <Button size="sm" variant="outline" disabled={granting || path === '' || wide == null} onClick={submit}>
           {submitLabel}
         </Button>
         {onCancel && (
@@ -120,7 +131,10 @@ export function FolderGrantForm({ chatID, clusterID, durations, submitLabel, ini
           </Button>
         )}
       </div>
-      {boundaries?.wide?.includes(typed) && <p className="text-xs text-muted-foreground">{wideWarning(typed)}</p>}
+      {wide?.includes(typed) && <p className="text-xs text-muted-foreground">{wideWarning(typed, wide[0])}</p>}
+      {boundaries && wide == null && (
+        <p className="text-xs text-muted-foreground">Kubetail could not read the sandbox&apos;s folders in time.</p>
+      )}
       {grantError && (
         <div className="text-xs text-destructive">
           <p>{grantError.message}</p>

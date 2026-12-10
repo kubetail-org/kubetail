@@ -48,7 +48,7 @@ func (t *Tool) runTask(ctx context.Context, rt tools.Runtime, in input, a tools.
 		return "could not start: " + safe.String(err.Error()), true
 	}
 	s := spec{
-		shell: t.shell, dir: cwd, scripts: t.scripts, env: slices.Concat(a.Env, t.env),
+		shell: t.shell, trusted: t.trusted, dir: cwd, scripts: t.scripts, env: slices.Concat(a.Env, t.env),
 		command: wrapper(t.kind, snapshot, in.Command),
 		capture: tools.TaskOutputLimit, killGrace: killGrace, pipeGrace: pipeGrace,
 	}

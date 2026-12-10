@@ -101,7 +101,7 @@ func profileRun(t *testing.T, s *Sandbox) (Run, string) {
 		Dir:   d[2],
 		Env:   env,
 		Policy: Policy{
-			Files:  s.System(home, "/bin/sh").Files.Outside(kubetail...),
+			Files:  s.System(home).Files.Outside(kubetail...),
 			Always: AlwaysPolicy{Deny: s.Never(home), Kubetail: kubetail, Read: []string{d[4]}, Write: []string{d[2], d[3]}},
 		},
 	}, base
@@ -206,8 +206,7 @@ func TestAProfilePathIsResolved(t *testing.T) {
 // Denied are the Always paths and Files Denies a read takes in — here the
 // credential paths in a tree, /etc's secrets and Homebrew's var — after the
 // read that holds them and before the run's own, since a later rule wins.
-// Kubetail's directories and the other homes, which no read takes in, are left
-// out.
+// Kubetail's directories, which no read takes in, are left out.
 func TestTheProfileDeniesBetweenTheReadsAndTheRunsOwn(t *testing.T) {
 	// profileRun changes the package's lists, so this test stays serial.
 	s := &Sandbox{self: "/bin/sh"}
@@ -728,7 +727,7 @@ func (m *machineRun) on(s *Sandbox) Run {
 	r := m.Run
 	kubetail := []string{m.data, m.cache, m.runtime}
 	r.Policy = Policy{
-		Files: s.System(m.home, r.Shell).Files.Outside(kubetail...),
+		Files: s.System(m.home).Files.Outside(kubetail...),
 		Always: AlwaysPolicy{
 			Deny: s.Never(m.home), Kubetail: kubetail,
 			Read: []string{m.snapshot, m.runDir}, Write: []string{m.ws, m.tmp, m.kubectl},
@@ -998,30 +997,26 @@ func TestAFolderOnThePathIsNotRead(t *testing.T) {
 	assert.False(t, ok, out)
 }
 
-// A Read of the home leaves the Closed folders shut, and a Read of a folder
-// inside one opens that folder.
-func TestAGrantOfTheHomeLeavesClosedFoldersShut(t *testing.T) {
+// A Read of the home reads ~/Documents, ~/Desktop and ~/Downloads like any
+// folder of it, and a denied-always path under it stays shut.
+func TestAGrantOfTheHomeReadsDocumentsButNotItsNeverPaths(t *testing.T) {
 	t.Parallel()
 
 	s := confining(t)
 	m := standIn(t)
-	notes := write(t, m.home, "notes")
-	private := write(t, m.home, "Documents/private")
-	project := write(t, m.home, "Documents/project/main.go")
+	var files []string
+	for _, dir := range []string{"Documents", "Desktop", "Downloads"} {
+		files = append(files, write(t, m.home, dir+"/notes"))
+	}
+	key := write(t, m.home, ".ssh/id_ed25519")
 	r := m.on(s)
 	r.Policy.Files.Read = append(r.Policy.Files.Read, m.home)
 
-	out, ok := sh(t, s, r, `cat "$F"`, "F="+notes)
-	assert.True(t, ok, out)
-	for _, f := range []string{private, project} {
-		out, ok = sh(t, s, r, `cat "$F"`, "F="+f)
-		assert.False(t, ok, out)
+	for _, f := range files {
+		out, ok := sh(t, s, r, `cat "$F"`, "F="+f)
+		assert.True(t, ok, out)
 	}
-
-	r.Policy.Files.Read = append(r.Policy.Files.Read, filepath.Dir(project))
-	out, ok = sh(t, s, r, `cat "$F"`, "F="+project)
-	assert.True(t, ok, out)
-	out, ok = sh(t, s, r, `cat "$F"`, "F="+private)
+	out, ok := sh(t, s, r, `cat "$F"`, "F="+key)
 	assert.False(t, ok, out)
 }
 
@@ -1042,7 +1037,7 @@ func TestEachToolchainLocationRunsAProgram(t *testing.T) {
 			prog := filepath.Join(dir, "kubetail-tool")
 			require.NoError(t, os.WriteFile(prog, []byte("#!/bin/sh\necho tool-ran\n"), 0o700))
 			r := m.on(s)
-			r.Env = append(r.Env, s.System(m.home, r.Shell).Env...)
+			r.Env = append(r.Env, s.System(m.home).Env...)
 			script := `"$P"`
 			for name := range l.Env {
 				script += `; printf '%s\n' "$` + name + `"`

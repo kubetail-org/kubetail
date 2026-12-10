@@ -77,7 +77,7 @@ func (s *Sandbox) tryPasta(ctx context.Context, pasta string, bound time.Duratio
 	home, _ := os.UserHomeDir()
 	ctx, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
-	p, err := s.probePolicyWithin(ctx, "/bin/sh", dir, home)
+	p, err := s.probePolicyWithin(ctx, dir, home)
 	if err != nil {
 		return false, fmt.Errorf("no answer in %s", bound)
 	}

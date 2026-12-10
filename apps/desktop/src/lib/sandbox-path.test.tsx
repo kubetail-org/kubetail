@@ -40,7 +40,11 @@ const folders = [folder('/opt/homebrew/bin', true), folder('/Users/ren/scripts',
 
 const queried = {
   fetching: false,
-  data: { sandboxPathGet: { value: '$PATH', refusal: null, folders }, sandboxPathFaultGet: 'timeout' },
+  data: {
+    sandboxPathGet: { value: '$PATH', refusal: null, folders },
+    sandboxPathFaultGet: 'timeout',
+    sandboxUntrustedShellGet: '/srv/fish/bin/fish',
+  },
 };
 
 beforeEach(() => {
@@ -52,12 +56,13 @@ beforeEach(() => {
 });
 
 describe('useSandboxPath', () => {
-  it('reads the setting, its folders and the fault', () => {
+  it('reads the setting, its folders, the fault and the shell passed over', () => {
     const { result } = renderHook(() => useSandboxPath());
     expect(result.current.value).toBe('$PATH');
     expect(result.current.refusal).toBeNull();
     expect(result.current.folders).toEqual(folders);
     expect(result.current.fault).toBe('timeout');
+    expect(result.current.untrustedShell).toBe('/srv/fish/bin/fish');
   });
 
   it('saves a value, in flight until it answers, then asks for the setting again', async () => {

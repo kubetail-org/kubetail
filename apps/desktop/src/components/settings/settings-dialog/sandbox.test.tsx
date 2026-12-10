@@ -73,6 +73,7 @@ function withPath(over: Partial<SandboxPath>) {
     refusal: null,
     folders: [],
     fault: null,
+    untrustedShell: null,
     saving: false,
     refreshing: false,
     saveError: null,

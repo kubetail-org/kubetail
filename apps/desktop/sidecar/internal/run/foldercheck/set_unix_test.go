@@ -32,20 +32,20 @@ func TestCoveringIsTheDeepestFolderAReadWriteOneFirst(t *testing.T) {
 	home := Folder{Path: f.home, Access: Read}
 	svc := Folder{Path: f.in("code/svc"), Access: Write}
 	code := Folder{Path: f.in("code"), Access: Write}
-	project := Folder{Path: f.in("Documents/project"), Access: Read}
+	project := Folder{Path: f.in("var/project"), Access: Read}
 	set := NewSet([]Folder{home, code, svc, project}, f.boundaries)
 
 	got, ok := set.Covering(f.in("code/svc/main.go"))
 	assert.True(t, ok)
 	assert.Equal(t, svc, got, "the deepest read-write folder")
-	got, ok = set.Covering(f.in("Documents/project/a.txt"))
+	got, ok = set.Covering(f.in("var/project/a.txt"))
 	assert.True(t, ok, "a closed folder above the grant is the grant it opens")
 	assert.Equal(t, project, got)
 	got, ok = NewSet([]Folder{code, {Path: f.in("code/svc"), Access: Read}}, f.boundaries).Covering(f.in("code/svc/main.go"))
 	assert.True(t, ok)
 	assert.Equal(t, code, got, "a read-write folder before a deeper read-only one")
 
-	for _, p := range []string{f.in(".ssh/id_ed25519"), f.in("Documents/notes.txt")} {
+	for _, p := range []string{f.in(".ssh/id_ed25519"), f.in("var/notes.txt")} {
 		_, ok = set.Covering(p)
 		assert.False(t, ok, "%s is shut under a granted home", p)
 	}
@@ -59,8 +59,8 @@ func TestPolicyIsOneRuleAFolderNoneUnderAWriteRule(t *testing.T) {
 	got := NewSet([]Folder{
 		{Path: f.in("code"), Access: Read}, {Path: f.in("src"), Access: Write}, // one folder, two names
 		{Path: f.in("code/svc"), Access: Read}, // under a read-write one
-		{Path: f.in("Documents/project"), Access: Read},
+		{Path: f.in("var/project"), Access: Read},
 	}, f.boundaries).Policy()
-	assert.Equal(t, sandbox.FilePolicy{Read: []string{f.in("Documents/project")}, Write: []string{f.in("code")}}, got)
+	assert.Equal(t, sandbox.FilePolicy{Read: []string{f.in("var/project")}, Write: []string{f.in("code")}}, got)
 	assert.Zero(t, NewSet(nil, f.boundaries).Policy())
 }

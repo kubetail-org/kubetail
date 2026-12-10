@@ -136,11 +136,6 @@ export function SandboxFolderGroups({ path }: { path: SandboxPath }) {
             </FolderRow>
           ))}
         </FolderGroup>
-        <FolderGroup label="Shell" count={reads?.shell.length} readOnly>
-          {reads?.shell.map((dir) => (
-            <FolderRow key={dir} dir={dir} />
-          ))}
-        </FolderGroup>
         <FolderGroup label="System" count={reads?.system.length} readOnly defaultOpen={false}>
           {reads?.system.map((dir) => (
             <FolderRow key={dir} dir={dir} />
@@ -156,7 +151,7 @@ function ClosedFolders({ never, closed }: { never: string[] | null | undefined; 
     <InfoPopover label="Closed folders">
       <p>These stay closed even when you grant a folder above them, like your home.</p>
       <PathList label="Never, not even a folder inside" paths={never ?? []}>
-        Also other users&apos; homes and Kubetail&apos;s own data.
+        Also Kubetail&apos;s own data.
       </PathList>
       <PathList label="Only a folder inside can be granted" paths={closed ?? []} />
     </InfoPopover>

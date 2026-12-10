@@ -45,7 +45,7 @@ import (
 func newFolderServer(t *testing.T) (*httptest.Server, string) {
 	t.Helper()
 	home := testutil.GrantableDir(t)
-	for _, d := range []string{".ssh", "code", "Documents"} {
+	for _, d := range []string{".ssh", "code", "var"} {
 		require.NoError(t, os.MkdirAll(filepath.Join(home, d), 0o755))
 	}
 	store, err := settings.Open(appdbtest.Open(t))
@@ -53,14 +53,13 @@ func newFolderServer(t *testing.T) (*httptest.Server, string) {
 	security := settings.NewService(store, func() foldercheck.Boundaries {
 		return foldercheck.Boundaries{
 			Never: []string{filepath.Join(home, ".ssh")},
-			Open:  sandbox.FilePolicy{Read: []string{"/usr", filepath.Join(home, ".nvm"), "/opt/zsh"}, Deny: []string{filepath.Join(home, "Documents")}},
+			Open:  sandbox.FilePolicy{Read: []string{"/usr", filepath.Join(home, ".nvm"), "/opt/zsh"}, Deny: []string{filepath.Join(home, "var")}},
 			Reads: sandbox.Reads{
 				System: []string{"/usr"},
 				Toolchains: []sandbox.ToolchainReads{
 					{Name: "nvm", Folders: []string{filepath.Join(home, ".nvm")}, Read: []string{filepath.Join(home, ".nvm")}},
 					{Name: "pyenv", Folders: []string{filepath.Join(home, ".pyenv")}, Read: []string{}},
 				},
-				Shell: []string{"/opt/zsh"},
 			},
 			Home: home,
 		}
@@ -103,7 +102,7 @@ const grantsFields = `{ always ` + folderFields + ` chat ` + folderFields + ` }`
 
 const boundariesFields = `{ never closed wide }`
 
-const readsFields = `{ system toolchains { name folders read } shell }`
+const readsFields = `{ system toolchains { name folders read } }`
 
 // A grant answers the grant it wrote, which passes its check; one of a folder
 // granted already keeps its id and changes its access; a revoke answers true.
@@ -159,7 +158,6 @@ func TestSandboxReadsStateWatchFollowsThePath(t *testing.T) {
 			map[string]any{"name": "nvm", "folders": []any{filepath.Join(home, ".nvm")}, "read": []any{filepath.Join(home, ".nvm")}},
 			map[string]any{"name": "pyenv", "folders": []any{filepath.Join(home, ".pyenv")}, "read": []any{}},
 		},
-		"shell": []any{"/opt/zsh"},
 	}, readsFrame())
 
 	res := post(t, srv, `mutation { sandboxPathSet(value: "$PATH:~/code") { value } }`)
@@ -419,7 +417,7 @@ func TestFolderBoundariesStateWatchFollowsThePath(t *testing.T) {
 	events := sseEvents(t, resp)
 	first := boundariesFrame(t, events)
 	assert.Equal(t, []any{filepath.Join(home, ".ssh")}, first["never"])
-	assert.Equal(t, []any{filepath.Join(home, "Documents")}, first["closed"])
+	assert.Equal(t, []any{filepath.Join(home, "var")}, first["closed"])
 	assert.Contains(t, first["wide"], home)
 
 	res := post(t, srv, `mutation { sandboxPathSet(value: "$PATH:~/code") { value } }`)
@@ -495,7 +493,7 @@ func TestFolderGrantsAndBoundariesWithNoSandbox(t *testing.T) {
 	boundaries := firstFrame(t, srv.URL, `subscription { folderBoundariesStateWatch `+boundariesFields+` }`)["folderBoundariesStateWatch"]
 	assert.Equal(t, map[string]any{"never": []any{}, "closed": []any{}, "wide": []any{}}, boundaries)
 	reads := firstFrame(t, srv.URL, `subscription { sandboxReadsStateWatch `+readsFields+` }`)["sandboxReadsStateWatch"]
-	assert.Equal(t, map[string]any{"system": []any{}, "toolchains": []any{}, "shell": []any{}}, reads)
+	assert.Equal(t, map[string]any{"system": []any{}, "toolchains": []any{}}, reads)
 
 	res := post(t, srv, `mutation { folderGrant(path: "/home/me/code", access: Read) { id } }`)
 	require.Len(t, res.Errors, 1)
@@ -592,6 +590,29 @@ func TestSandboxPathAnswersTheSettingAndItsFolders(t *testing.T) {
 	}
 	res = post(t, srv, `{ sandboxPathFaultGet }`)
 	assert.Equal(t, "no shell", res.Data["sandboxPathFaultGet"], "the refresh's fault replaces the launch's")
+}
+
+// The account's shell is answered when another runs in its place, and null when
+// it runs or no login shell does.
+func TestSandboxUntrustedShellGetAnswersTheShellPassedOver(t *testing.T) {
+	for name, tc := range map[string]struct {
+		untrusted func(context.Context) string
+		want      any
+	}{
+		"passed over":    {func(context.Context) string { return "/srv/fish/bin/fish" }, "/srv/fish/bin/fish"},
+		"runs":           {func(context.Context) string { return "" }, nil},
+		"no login shell": {nil, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{UntrustedShell: tc.untrusted}))
+			t.Cleanup(srv.Close)
+
+			res := post(t, srv, `{ sandboxUntrustedShellGet }`)
+
+			require.Empty(t, res.Errors)
+			assert.Equal(t, tc.want, res.Data["sandboxUntrustedShellGet"])
+		})
+	}
 }
 
 // A machine with no sandbox answers the setting with no folders and no fault,

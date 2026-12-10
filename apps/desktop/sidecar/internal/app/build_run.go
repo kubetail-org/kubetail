@@ -67,9 +67,13 @@ func (b *builder) readUserEnv(ctx context.Context) error {
 	if newSource == nil {
 		newSource = newUserEnvSource
 	}
+	b.trusted = b.cfg.trustedShell
+	if b.trusted == nil {
+		b.trusted = trustedShell
+	}
 	findShell := b.cfg.findShell
 	if findShell == nil {
-		findShell = accountShell
+		findShell = accountShell(b.trusted)
 	}
 	b.userEnv = newSource(findShell)
 	b.startup = startupValues{path: b.cfg.userEnvPath}
@@ -94,6 +98,7 @@ func (b *builder) buildRun(context.Context) error {
 	var envReader func(context.Context) (map[string]string, error)
 	if cfg.RunLoginShell {
 		envReader = newEnvReader(b.userEnv)
+		rt.UntrustedShell = untrustedShell(b.trusted)
 	}
 	var err error
 	rt.EnvVars, err = envvars.New(rt.DB, time.Now, envvars.WithAccountShellReader(envReader))
@@ -105,14 +110,19 @@ func (b *builder) buildRun(context.Context) error {
 	// rt.Settings is set below, before any run reads it.
 	pathList := func(ctx context.Context) (settings.RunPath, error) { return rt.Settings.RunPath(ctx) }
 	platforms := cloudPlatformsFor(b.probed, cfg.cloudPlatforms, rt.Kubeconfig, rt.GitHub)
-	bashTool, found := bash.New(p.Bash, p.Runs, cfg.HostPID, b.sandbox, rt.Cluster, pathList, rt.EnvVars.For, bash.Cloud{Platforms: platforms, Switches: b.settingsStore.CloudPlatformSwitches})
+	// With no sandbox there is no run a shell must be kept from.
+	var trusted func(shell string) bool
+	if b.sandbox != nil {
+		trusted = b.trusted
+	}
+	bashTool, found := bash.New(p.Bash, p.Runs, cfg.HostPID, b.sandbox, trusted, rt.Cluster, pathList, rt.EnvVars.For, bash.Cloud{Platforms: platforms, Switches: b.settingsStore.CloudPlatformSwitches})
 	if found && cfg.callDeadline != nil {
 		bashTool.SetCallDeadline(cfg.callDeadline)
 	}
 	rt.Bash = bashTool
 	rt.SandboxState = sandboxStateOf(found, b.probed)
 	rt.CloudTargets = cloudTargets(platforms)
-	rt.Settings = newSettingsService(b.settingsStore, b.sandboxer, bashTool, rt.SandboxState, p.Bash, newPathResolver(b.userEnv), b.startup.fault)
+	rt.Settings = newSettingsService(b.settingsStore, b.sandboxer, rt.SandboxState, p.Bash, newPathResolver(b.userEnv), b.startup.fault)
 
 	rt.FolderGrants, err = foldergrants.New(rt.DB, rt.Settings, rt.SandboxState.Available)
 	if err != nil { // coverage:ignore the statements prepare on the schema app.db was just migrated to
@@ -158,26 +168,25 @@ func (b *builder) addRunParts(context.Context) error {
 // sandboxer is what the settings need of the sandbox: *sandbox.Sandbox, or a
 // test's fake.
 type sandboxer interface {
-	System(home, shell string) sandbox.System
+	System(home string) sandbox.System
 	Never(home string) []string
 }
 
 // newSettingsService is the user's settings and the login shell's PATH kept
 // with them. A PATH folder and a folder grant are judged by what a sandboxed run
-// of the bash tool's shell reads, by the paths no rule opens, Kubetail's
+// reads, by the paths no rule opens, Kubetail's
 // directories (kubetail.DeniedDirs) among them, and by the links Kubetail
 // followed to them. Refresh PATH resolves with resolvePath, which runs the login
-// shell as the launch does. Each reads the denied-always list afresh, as a run
-// does: it lists the other users' homes, which can appear while the sidecar
-// runs. On a machine with no sandbox it stores no PATH, keeps no fault and
-// refuses every folder.
-func newSettingsService(store *settings.Store, sb sandboxer, bashTool *bash.Tool, state sandbox.State, kubetail bash.Paths, resolvePath func(context.Context) ([]string, error), fault string) *settings.Service {
+// shell as the launch does. Each reads the boundaries afresh, as a run does.
+// On a machine with no sandbox it stores no PATH, keeps no fault and refuses
+// every folder.
+func newSettingsService(store *settings.Store, sb sandboxer, state sandbox.State, kubetail bash.Paths, resolvePath func(context.Context) ([]string, error), fault string) *settings.Service {
 	if !state.Available {
 		return settings.NewService(store, nil, nil, nil, "")
 	}
 	home, _ := os.UserHomeDir()
 	boundaries := func() foldercheck.Boundaries {
-		sys := sb.System(home, bashTool.Shell())
+		sys := sb.System(home)
 		z := foldercheck.NewBoundaries(sb.Never(home), kubetail.DeniedDirs, sys.Files, home, kubetail.Links)
 		z.Reads = sys.Reads.Outside(kubetail.DeniedDirs...)
 		return z

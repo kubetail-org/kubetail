@@ -139,8 +139,8 @@ func TestAGrantThatFailsTheCheckIsLeftOut(t *testing.T) {
 }
 
 // grantedHome is a home of the test's own, with a startup file, a key, a
-// kubeconfig, a closed folder holding a project, and Kubetail's data
-// directory inside it, and tl, a confiningTool, set to run under it.
+// kubeconfig, a note in Documents and Kubetail's data directory inside it,
+// and tl, a confiningTool, set to run under it.
 func grantedHome(t *testing.T, tl *Tool) (home, data string) {
 	t.Helper()
 	home = testutil.GrantableDir(t)
@@ -149,7 +149,7 @@ func grantedHome(t *testing.T, tl *Tool) (home, data string) {
 	tl.denied = append(tl.denied, data)
 	for rel, body := range map[string]string{
 		".zshrc": "zsh", ".ssh/id_ed25519": "key", ".kube/config": "kubeconfig",
-		"Documents/notes.txt": "notes", "Documents/project/a.txt": "project", ".local/share/kubetail/app.db": "db",
+		"Documents/notes.txt": "notes", ".local/share/kubetail/app.db": "db",
 	} {
 		p := filepath.Join(home, rel)
 		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
@@ -166,8 +166,9 @@ func runIn(t *testing.T, tl *Tool, line string, folders ...session.Folder) (stri
 	return tl.Run(t.Context(), rt, command(line))
 }
 
-// The note's first invariant, over a grant: a granted home opens, and the
-// denied-always list and Kubetail's directories stay shut inside it.
+// The note's first invariant, over a grant: a granted home opens, its
+// Documents folder included, and the denied-always list and Kubetail's
+// directories stay shut inside it.
 func TestADeniedAlwaysPathStaysHiddenUnderAGrantedHome(t *testing.T) {
 	t.Parallel()
 
@@ -178,22 +179,42 @@ func TestADeniedAlwaysPathStaysHiddenUnderAGrantedHome(t *testing.T) {
 	text, isError := runIn(t, tl, "cat "+filepath.Join(home, ".zshrc"), granted)
 	require.False(t, isError, text)
 	assert.Equal(t, "zsh", text)
-	for _, p := range []string{filepath.Join(home, ".ssh", "id_ed25519"), filepath.Join(data, "app.db"), filepath.Join(home, "Documents", "notes.txt")} {
+	text, isError = runIn(t, tl, "cat "+filepath.Join(home, "Documents", "notes.txt"), granted)
+	require.False(t, isError, text)
+	assert.Equal(t, "notes", text, "Documents is a folder of the home like any other")
+	for _, p := range []string{filepath.Join(home, ".ssh", "id_ed25519"), filepath.Join(data, "app.db")} {
 		text, isError = runIn(t, tl, "cat "+p, granted)
 		assert.True(t, isError, "%s: %s", p, text)
 	}
-	for _, dir := range []string{".kube", "Documents"} {
-		text, _ = runIn(t, tl, "ls "+filepath.Join(home, dir), granted)
-		assert.NotContains(t, text, "config", dir)
-		assert.NotContains(t, text, "notes.txt", dir)
-	}
+	text, _ = runIn(t, tl, "ls "+filepath.Join(home, ".kube"), granted)
+	assert.NotContains(t, text, "config")
+}
 
-	project := session.Folder{Path: filepath.Join(home, "Documents", "project")}
-	text, isError = runIn(t, tl, "cat "+filepath.Join(project.Path, "a.txt"), project)
+// A grant of one shared folder inside another user's home opens that
+// subtree alone: not the rest of that home, not a link inside the grant that
+// leads out of it, and not the user's own home.
+func TestAGrantInsideAnotherHomeOpensOnlyItsSubtree(t *testing.T) {
+	t.Parallel()
+
+	tl := confiningTool(t)
+	base := testutil.GrantableDir(t)
+	tl.home = filepath.Join(base, "company", "alice")
+	bo := filepath.Join(base, "company", "bo")
+	for rel, body := range map[string]string{"alice/notes": "alice", "bo/specs/a.txt": "spec", "bo/private/b.txt": "private"} {
+		p := filepath.Join(base, "company", rel)
+		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
+		require.NoError(t, os.WriteFile(p, []byte(body), 0o644))
+	}
+	require.NoError(t, os.Symlink(filepath.Join(bo, "private"), filepath.Join(bo, "specs", "peek")))
+	specs := session.Folder{Path: filepath.Join(bo, "specs")}
+
+	text, isError := runIn(t, tl, "cat "+filepath.Join(specs.Path, "a.txt"), specs)
 	require.False(t, isError, text)
-	assert.Equal(t, "project", text, "a grant inside a closed folder opens that folder")
-	text, isError = runIn(t, tl, "cat "+filepath.Join(home, "Documents", "notes.txt"), project)
-	assert.True(t, isError, "and nothing else of it: %s", text)
+	assert.Equal(t, "spec", text)
+	for _, p := range []string{filepath.Join(bo, "private", "b.txt"), filepath.Join(specs.Path, "peek", "b.txt"), filepath.Join(tl.home, "notes")} {
+		text, isError = runIn(t, tl, "cat "+p, specs)
+		assert.True(t, isError, "%s: %s", p, text)
+	}
 }
 
 func TestAReadWriteGrantIsWritten(t *testing.T) {

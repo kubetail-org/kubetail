@@ -72,6 +72,9 @@ type Resolver struct {
 	FolderGrants *foldergrants.Service
 	// EnvVars is the user's variables for their commands.
 	EnvVars *envvars.Service
+	// UntrustedShell is the account's login shell when Kubetail runs the
+	// platform's in its place, else ""; nil where no login shell runs.
+	UntrustedShell func(context.Context) string
 	// ToolSettings is the user's settings of the model's tools.
 	ToolSettings *toolsettings.Service
 	// Executables probes the executables sandboxed commands run: the Bash tool, nil where

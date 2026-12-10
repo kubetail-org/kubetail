@@ -14,7 +14,8 @@
 
 // What no folder grant opens, and the folders a read grant of which draws the
 // wide warning. The one reader of folderBoundariesStateWatch. The lists change only
-// when the login shell's PATH is read or saved, never on a grant.
+// when the login shell's PATH is read or saved, or a read that ran out of time
+// ends, never on a grant.
 import { graphql } from '@/gql';
 import type { FolderBoundariesStateWatchSubscription } from '@/gql/graphql';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';

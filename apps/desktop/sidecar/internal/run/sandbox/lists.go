@@ -23,12 +23,11 @@ import (
 
 // Lists is what the sandbox reads and hides on a platform, before a run adds
 // its own paths. A path starting with ~/ is under the user's home; with no
-// home, Toolchain, Closed and the ~/ paths of Never add nothing.
+// home, Toolchain and the ~/ paths of Never add nothing.
 type Lists struct {
 	System    []string   // readable by default
 	Toolchain []Location // readable under the home by default, when present
 	Never     []string   // denied always
-	Closed    []string   // denied, but a grant inside one opens what it names
 	NoWrite   []string   // run by something outside the sandbox: a Read rule may name one, a Write rule may not
 }
 
@@ -53,7 +52,6 @@ type System struct {
 type Reads struct {
 	System     []string         // the System folders and this executable
 	Toolchains []ToolchainReads // each Toolchain location, found or not
-	Shell      []string         // the shell's folders that no other group reads
 }
 
 // ToolchainReads is one Toolchain location: every folder it looks in, with ~
@@ -70,7 +68,7 @@ func (r Reads) all() []string {
 	for _, t := range r.Toolchains {
 		read = append(read, t.Read...)
 	}
-	return append(read, r.Shell...)
+	return read
 }
 
 // Outside is r less every folder on or inside one of paths, compared as files,
@@ -82,7 +80,7 @@ func (r Reads) Outside(paths ...string) Reads {
 	for i, t := range r.Toolchains {
 		toolchains[i] = ToolchainReads{Name: t.Name, Folders: t.Folders, Read: rulesOutside(dirs, t.Read)}
 	}
-	return Reads{System: rulesOutside(dirs, r.System), Toolchains: toolchains, Shell: rulesOutside(dirs, r.Shell)}
+	return Reads{System: rulesOutside(dirs, r.System), Toolchains: toolchains}
 }
 
 // enforced is r less each folder a run's policy does not read though Files
@@ -104,7 +102,7 @@ func (r Reads) enforced(deny []string) Reads {
 	for i, t := range r.Toolchains {
 		toolchains[i] = ToolchainReads{Name: t.Name, Folders: t.Folders, Read: keep(t.Read)}
 	}
-	return Reads{System: keep(r.System), Toolchains: toolchains, Shell: keep(r.Shell)}
+	return Reads{System: keep(r.System), Toolchains: toolchains}
 }
 
 // sharedLists is what every platform's sandbox reads and hides. A credential
@@ -158,7 +156,6 @@ var sharedLists = Lists{
 		"/run/containerd", "/var/run/docker.sock", "/run/docker.sock", "/run/podman",
 		"~/.rd/docker.sock", "~/.orbstack/run", "~/.colima", "~/.lima",
 	},
-	Closed: []string{"~/Documents", "~/Desktop", "~/Downloads"},
 	// The shells' startup folders and files, which the login shell runs and
 	// whose snapshot shapes every command outside the sandbox.
 	NoWrite: []string{

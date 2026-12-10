@@ -3,6 +3,7 @@ title: The sandbox's zones are Kubetail's lists, and its environment one table
 date: 2026-10-02
 scope: sidecar
 status: Accepted
+amended_by: [Let a folder grant open what it names](2026-12-10-let-a-folder-grant-open-what-it-names.md)
 ---
 
 # The sandbox's zones are Kubetail's lists, and its environment one table

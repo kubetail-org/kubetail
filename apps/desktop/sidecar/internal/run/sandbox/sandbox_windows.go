@@ -64,7 +64,7 @@ func NoWrite(string) []string { return nil }
 func FixedMount(string) bool { return false }
 
 // System answers the zero System, since no command runs sandboxed.
-func (s *Sandbox) System(string, string) System { return System{} }
+func (s *Sandbox) System(string) System { return System{} }
 
 // NetworkStatus answers no network, since no command runs sandboxed.
 func (s *Sandbox) NetworkStatus() (bool, string) { return false, errNone.Error() }
