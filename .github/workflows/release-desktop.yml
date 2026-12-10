@@ -356,6 +356,14 @@ jobs:
         if: always()
         run: rm -rf "$RUNNER_TEMP/asc"
 
+      # The identities each Keychain item and the sidecar's host check rely on
+      # (scripts/check-macos-app.sh).
+      - name: Verify the app's signing identities
+        env:
+          APP: apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/Kubetail.app
+          TEAM_ID: ${{ vars.APPLE_DEVELOPER_TEAM_ID }}
+        run: bash apps/desktop/scripts/check-macos-app.sh "$APP" "$TEAM_ID"
+
       - name: Collect bundle
         env:
           VERSION: ${{ needs.config.outputs.version }}

@@ -12,9 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//go:build !linux
+//go:build !linux && (!darwin || (debug && cgo))
 
 package oskeyring
 
-// unavailable is err: only Linux's keyring can be missing from a bus.
+// unavailable is err: only Linux's keyring can be missing from a bus. macOS's
+// native keyring maps its own statuses (keychain.go).
 func unavailable(err error) error { return err }

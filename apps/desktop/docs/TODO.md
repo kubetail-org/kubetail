@@ -921,6 +921,12 @@ A risk we decide to accept is recorded as a **By decision** row in
 [`security-model.md`](security-model.md), each linking the ADR that accepted it — so an accepted
 risk stays distinguishable from an unnoticed one, and is not repeated here.
 
+- **Refuse data queued before the host's exec (medium; sidecar and host owners).** On macOS a
+  process can queue requests on the sidecar's socket, then exec the signed host under the same
+  pid, and the queued requests pass the signature check and the pid pin. Add a challenge the
+  sidecar writes after the check, which the host's first bytes echo
+  ([#2237](https://github.com/kubetail-org/kubetail/issues/2237)).
+
 - **Check the CSP in a release build on macOS and Windows (medium; host owner).** The
   [CSP review](security/2026-12-05-the-webviews-csp.md) ran a release build on WebKitGTK and the
   bundle in Chromium, not WKWebView or WebView2. On each, open the main and a log window, the

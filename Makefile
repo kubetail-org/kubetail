@@ -27,7 +27,7 @@ LDFLAGS := -ldflags="-s -w -X 'github.com/kubetail-org/kubetail/cli/cmd.version=
 	lint-desktop-sidecar lint-desktop-host lint-desktop-webview lint-desktop-shared \
 	lint-desktop-headers lint-desktop-design lint-desktop-security-model \
 	vet-desktop-sidecar vet-desktop-host vet-desktop-webview staticcheck-desktop-sidecar \
-	test-desktop-sidecar test-desktop-host test-desktop-webview test-desktop-host-release test-desktop-sandbox \
+	test-desktop-sidecar test-desktop-sidecar-keyring test-desktop-host test-desktop-webview test-desktop-host-release test-desktop-sandbox \
 	build-desktop-sidecar build-desktop-sidecar-for-host build-desktop-sidecar-dev build-desktop-webview \
 	build-desktop-bwrap build-desktop-pasta build-desktop-linux-packages \
 	build-desktop-vendored-source generate-desktop-prompts generate-desktop-icons \
@@ -417,6 +417,15 @@ ifeq ($(FULL),1)
 else
 	bash scripts/test-changed.sh desktop-sidecar
 endif
+
+# On macOS it tests the keyring of each build that never ships: a
+# debug build with cgo, which uses go-keyring as tauri dev does, and a build
+# without cgo, untagged and under debug, which must keep no credential. CI
+# runs it on macOS.
+test-desktop-sidecar-keyring: ## Test the desktop sidecar's keyring under -tags debug, and built without cgo
+	cd $(DESKTOP_DIR)/sidecar && go test -tags debug ./internal/lib/oskeyring
+	cd $(DESKTOP_DIR)/sidecar && CGO_ENABLED=0 go test ./internal/lib/oskeyring
+	cd $(DESKTOP_DIR)/sidecar && CGO_ENABLED=0 go test -tags debug ./internal/lib/oskeyring
 
 test-desktop-host: ## Test the desktop host when the change reaches it (FULL=1: build, then test, always), after building the sidecar
 ifeq ($(FULL),1)

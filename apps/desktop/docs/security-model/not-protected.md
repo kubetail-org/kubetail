@@ -140,6 +140,8 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [CRED-29](credentials.md#cred-29), Held by review for authorization use. A restored account is display-only. Residual: At launch the account is read from the `oauth_connections` row, unverified, and nothing keeps it out of an authorization decision but review.
 - [CRED-31](credentials.md#cred-31), residual. The server-side revoke beside it is not a promise. A failed revoke, or a quit before it finishes, leaves the grant live while the app reports signed out.
 - [CRED-33](credentials.md#cred-33), residual. A request already sent when the provider is disabled runs to its end, and its turn can run the tools the reply asks for.
+- [CRED-34](credentials.md#cred-34), Built, not yet checked end to end. On macOS each credential is a Keychain item that trusts the signed sidecar: another program asking for it, `security` included, is shown a prompt. Residual: Enforced once the hand check on a signed, notarized build is recorded. A build without a Team ID is signed ad hoc, so each upgrade prompts once per item.
+- [CRED-35](credentials.md#cred-35), By decision. On Linux (Secret Service) and Windows (Credential Manager) every process of the user reads every keyring item. Residual: Neither offers a per-app item.
 
 ## The file and web tools
 
@@ -177,6 +179,8 @@ Every row of the model that no test enforces, and every residual an enforced row
 
 - [IPC-4](ipc.md#ipc-4), residual. The Windows arm compiles from the same code but is exercised only by a native run.
 - [IPC-5](ipc.md#ipc-5), residual. The Windows arm compiles from the same code but is exercised only by a native run.
+- [IPC-7](ipc.md#ipc-7), Built, not yet checked end to end. Where the sidecar's own signature carries a Team ID, it accepts only a peer whose code is the host, `com.kubetail.desktop`, signed by that team, checked by audit token. Residual: Enforced once the hand check on a signed, notarized build is recorded. Code injected into the host inherits its identity (H-3). Requests a process queues before it execs the host pass the check ([#2237](https://github.com/kubetail-org/kubetail/issues/2237)).
+- [IPC-9](ipc.md#ipc-9), By decision. A `debug` build, or a sidecar macOS reports unsigned or signed ad hoc with no Team ID (a build from source), checks the host by pid alone. Residual: Any process of the user can start it with `--host-pid` naming itself; its items trust a build signed ad hoc.
 
 ## Logs
 

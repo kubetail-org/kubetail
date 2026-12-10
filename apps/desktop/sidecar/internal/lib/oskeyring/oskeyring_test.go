@@ -20,29 +20,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/zalando/go-keyring"
 )
 
 var errBoom = errors.New("boom")
-
-// The OS keyring answers ErrNoEntry for an empty account and deletes one that
-// holds nothing without an error. Serial: go-keyring's mock is process state.
-func TestTheOSKeyring(t *testing.T) {
-	keyring.MockInit()
-	k := New("Kubetail-test")
-
-	_, err := k.Get("account")
-	assert.ErrorIs(t, err, ErrNoEntry)
-	require.NoError(t, k.Set("account", "v"))
-	got, err := k.Get("account")
-	require.NoError(t, err)
-	assert.Equal(t, "v", got)
-	require.NoError(t, k.Delete("account"))
-	assert.NoError(t, k.Delete("account"))
-
-	keyring.MockInitWithError(errBoom)
-	assert.ErrorIs(t, k.Delete("account"), errBoom)
-}
 
 // failing is a keyring in memory whose writes and deletes fail on request.
 type failing struct {
@@ -86,18 +66,4 @@ func TestCheck(t *testing.T) {
 
 	k.setErr, k.deleteErr = nil, errBoom
 	assert.ErrorIs(t, Check(k, "check"), errBoom)
-}
-
-// New's keyring is gated: a failed opening is kept though the keyring recovers.
-// Serial: go-keyring's mock is process state.
-func TestNewIsGated(t *testing.T) {
-	keyring.MockInitWithError(errBoom)
-	t.Cleanup(keyring.MockInit)
-	k := New("Kubetail-test")
-	_, err := k.Get("account")
-	require.ErrorIs(t, err, errBoom)
-
-	keyring.MockInit()
-	_, err = k.Get("account")
-	assert.ErrorIs(t, err, errBoom)
 }

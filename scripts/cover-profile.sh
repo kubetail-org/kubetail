@@ -12,8 +12,8 @@
 #                                 (scripts/build-desktop-sidecar.sh)
 #   web, desktop-webview          vitest run, with coverage
 #   desktop-sidecar               every package, built as the release is
-#                                 (CGO_ENABLED=0), then every package under
-#                                 -tags debug
+#                                 (CGO_ENABLED=1 on macOS, 0 elsewhere), then
+#                                 every package under -tags debug
 #
 # leg is the sidecar's alone, and names this host's GOOS: CI splits the
 # sidecar's suite across one leg per OS. The linux leg runs the whole suite and
@@ -89,9 +89,10 @@ sidecar_test() {
 sidecar_profile() {
   local pkgs=./... debug=1 profiles=("$tmp/untagged.out")
   local flags=(-timeout 30m -covermode=atomic -coverpkg=./...)
-  # As scripts/build-sidecar.go ships it, so the run tests the pure-Go os/user
-  # and net resolver the release uses, and a leg lists the files that build.
+  # As scripts/build-sidecar.go builds it, with cgo on macOS alone, so the run
+  # tests the files the release compiles, and a leg lists them.
   export CGO_ENABLED=0
+  [ "$(go env GOOS)" != darwin ] || CGO_ENABLED=1
   if [ -n "$leg" ] && [ "$leg" != "$(go env GOOS)" ]; then
     echo "cover-profile.sh: leg $leg must be this host's GOOS, $(go env GOOS)" >&2
     exit 2
@@ -99,7 +100,7 @@ sidecar_profile() {
   if [ -n "$leg" ] && [ "$leg" != linux ]; then
     debug=
     # Test files too, since a package can split by OS in its tests alone.
-    local files='{{.ImportPath}} {{.GoFiles}} {{.TestGoFiles}} {{.XTestGoFiles}}' linux native
+    local files='{{.ImportPath}} {{.GoFiles}} {{.CgoFiles}} {{.TestGoFiles}} {{.XTestGoFiles}}' linux native
     linux=$(cd "$sidecar" && GOOS=linux go list -f "$files" ./... | sort)
     native=$(cd "$sidecar" && go list -f "$files" ./... | sort)
     pkgs=$(comm -13 <(echo "$linux") <(echo "$native") | cut -d' ' -f1)

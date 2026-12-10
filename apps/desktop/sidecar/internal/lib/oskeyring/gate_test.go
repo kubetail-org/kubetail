@@ -215,3 +215,23 @@ func TestOpenedIsTheOpeningsOutcome(t *testing.T) {
 	require.NoError(t, oskeyring.Opened(k))
 	assert.Empty(t, k.Calls())
 }
+
+// A gate held until ready asks the keyring nothing, and every reader waits,
+// until ready closes: a sidecar no verified host connects to reads no entry.
+func TestTheKeyringStaysShutUntilAVerifiedHostConnects(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		k := oskeyringtest.New()
+		require.NoError(t, k.Set("a", "v"))
+		verified := make(chan struct{})
+		g := oskeyring.GateAfter(k, oskeyring.DefaultPace, verified)
+
+		reading := read(g, "a")
+		synctest.Wait()
+		assert.Equal(t, []oskeyringtest.Call{{Kind: oskeyringtest.Set, Account: "a"}}, k.Calls(),
+			"no probe and no read before the host is verified")
+
+		close(verified)
+		require.NoError(t, <-reading)
+		assert.Equal(t, []oskeyringtest.Call{{Kind: oskeyringtest.Set, Account: "a"}, probe, {Kind: oskeyringtest.Get, Account: "a"}}, k.Calls())
+	})
+}

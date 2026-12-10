@@ -132,10 +132,13 @@ Full picture: [`docs/security-model.md`](../docs/security-model.md).
   never set on the process. `config_test.go` pins it. → [provider keys from the login
   shell](../docs/security/2026-10-07-provider-keys-from-the-login-shell.md), [cloud providers from the
   environment](../docs/security/2026-09-12-cloud-providers-from-the-environment.md).
-- **Only the host process may connect.** `ipc.Authenticated` checks the peer pid against
-  `--host-pid`; the socket is 0600 from birth, the pipe owner-only. Never widen it or add a TCP
-  listener. The GET transport beside POST and SSE (`server.go`) is harmless only because the
+- **Only the host process may connect.** `ipc.Authenticated` checks the peer's pid against
+  `--host-pid`. A signed macOS sidecar checks the peer's code signature too, then rechecks the pid
+  on every read (`pinnedConn`). The socket is 0600, the pipe owner-only. Never widen it or add a
+  TCP listener. The GET transport beside POST and SSE (`server.go`) is harmless only because the
   transport is local.
+- **No keyring read precedes the first accepted peer.** →
+  [ADR](../docs/adr/2026-12-10-a-macos-credential-is-bound-to-the-signed-sidecar.md).
 - **Redaction happens at write time, off the body's own group and kind** (`kubestore/objects.go`);
   a read path never re-derives it. It fails closed (check a `Nested*` read's `err`, not `found`). A
   cache file holds cluster data in the clear, by decision. → [ADR: the cache is ordinary application
@@ -355,11 +358,12 @@ root; the host shows it on the start screen. Tests use `sqlitemigrate/sqlitemigr
 - A test outside `services/cluster` that needs a real cache store uses `cluster/clustertest`; its
   `Connection` is one a test can `Retire`.
 - **CI vets every build `scripts/lib/go-builds.sh` lists**: each GOOS, linux/arm64, `debug` over
-  the packages whose files it changes (derived with `go list`), and `livecache,liveswitch`
-  together over `internal/agent/catalog`. Each platform is a leg running
+  the packages whose files it changes (derived with `go list`) on Linux and, with cgo, on macOS,
+  and `livecache,liveswitch` together over `internal/agent/catalog`. Each platform is a leg running
   `make vet-desktop-sidecar FULL=1` under its `GOOS` and `GOARCH`, which runs go vet and the
   `go fix` check under each tag, and the deps check on the untagged build. `make staticcheck-desktop-sidecar` runs staticcheck
-  over every build at once. A new split or tag joins that list and `ci-desktop.yml`'s vet matrix.
+  over every build at once. CI vets darwin on a macOS runner, with cgo, and runs staticcheck there
+  over darwin's builds alone. A new split or tag joins that list and `ci-desktop.yml`'s vet matrix.
 - **CI's race step runs `go test -race -short ./...`** with `GORACE=atexit_sleep_ms=0`, as
   `make test-desktop-sidecar` and `test-desktop` do: `checkptr` off for `modernc.org/...`,
   and `-race=false` for `modernc.org/sqlite/lib` alone. Never widen that to `modernc.org/...`:
@@ -371,8 +375,11 @@ root; the host shows it on the start screen. Tests use `sqlitemigrate/sqlitemigr
   sets neither `-short` nor `GORACE`. A test that hangs under `-cpu 1` is a finding. An issue's
   command reproduces it from the repo root: `go -C apps/desktop/sidecar test -race -cpu 1 -shuffle=<seed> -count=3 ./internal/agent/chat`.
 - **Coverage is `coverage-desktop.yml`'s `Measure · Go`**, one runner per OS: the suite untagged
-  and, on Linux alone, with `-tags debug`, both with `-coverpkg=./...` and `CGO_ENABLED=0`, as the
-  release is built. `debug` is the only build with the environment overrides and `KUBETAIL_FAULTS`;
-  a test only it can pass carries `//go:build debug`, and no debug-tagged file is OS-specific.
+  and, on Linux alone, with `-tags debug`, both with `-coverpkg=./...` and, as the release is
+  built, cgo on macOS alone
+  ([ADR](../docs/adr/2026-12-10-the-macos-sidecar-calls-system-apis-through-cgo.md)). `debug` is
+  the only build with the environment overrides and `KUBETAIL_FAULTS`; a test only it can pass
+  carries `//go:build debug`, and no debug-tagged file is OS-specific but `oskeyring`'s and
+  `ipc`'s host check.
   `tools/coverignore` merges the two profiles and applies the markers. Codecov merges the three
   OSes, so a `_windows.go` line is judged by the Windows upload.

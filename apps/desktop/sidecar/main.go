@@ -164,7 +164,11 @@ func run(ctx context.Context, cfg config, stdin io.Reader, stdout io.Writer) int
 	// Shutdown closes it on the served path; this covers every return before it.
 	// A named pipe's name stays taken until its listener closes.
 	defer ln.Close()
-	ln = ipc.Authenticated(ln, ipc.Policy{HostPID: cfg.HostPID})
+	// The keyring is read only after the first accepted peer: on a signed
+	// macOS build, the host its signature names.
+	hostVerified := make(chan struct{})
+	cfg.App.HostVerified = hostVerified
+	ln = ipc.Authenticated(ln, ipc.Policy{HostPID: cfg.HostPID, Verified: hostVerified})
 	// Named pipes vanish with their listener; only the UDS file needs cleanup.
 	removeSocket := func() { _ = os.Remove(cfg.Socket) }
 	defer removeSocket()

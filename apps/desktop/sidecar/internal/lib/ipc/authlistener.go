@@ -15,9 +15,11 @@
 package ipc
 
 import (
+	"errors"
 	"log/slog"
 	"net"
 	"os"
+	"sync"
 )
 
 // peer identifies the process on the other end of an accepted connection.
@@ -33,17 +35,31 @@ type Policy struct {
 	// HostPID is the process allowed to connect. Zero disables the pid check —
 	// a standalone sidecar run has no host to pin, and falls back to the uid.
 	HostPID int
+	// Verified, when set, closes when the first peer is accepted: until then
+	// no verified host has connected.
+	Verified chan struct{}
 }
 
 // Authenticated rejects any connection whose peer the policy disallows. A
 // rejected peer is closed and accepting continues: an unauthorized process
 // must not be able to end the serving loop.
 //
-// The pid is stamped by the kernel at connect time, so a client cannot claim
-// another's. It goes stale only if the host dies and its pid is reused, which
-// the sidecar's own exit-on-stdin-EOF bounds.
+// The kernel reports the pid, so a client cannot claim another's. It goes
+// stale only if the host dies and its pid is reused, which the sidecar's own
+// exit-on-stdin-EOF bounds.
+//
+// Where the sidecar's own signature carries a Team ID (a signed macOS
+// release), the peer must also be the host signed by that team, whatever the
+// policy's pid: any process can start the signed sidecar and name itself the
+// host. macOS reports the pid, and the audit token the signature check reads,
+// of the process that last used the peer's socket, not the one that
+// connected: a process can connect, hand the socket to a child and exec the
+// host, which then passes the check while the child speaks. So a connection
+// whose signature was checked is pinned to its pid, and every read checks the
+// pid again: the child's write makes it the last user. Data the process wrote
+// before its own exec still passes (#2237).
 func Authenticated(ln net.Listener, p Policy) net.Listener {
-	return &authListener{Listener: ln, policy: p, peerOf: peerOf}
+	return &authListener{Listener: ln, policy: p, peerOf: peerOf, verifyHost: hostVerifier()}
 }
 
 type authListener struct {
@@ -51,6 +67,10 @@ type authListener struct {
 	policy Policy
 	// Seam for tests, which cannot spawn a process with a chosen pid.
 	peerOf func(net.Conn) (peer, error)
+	// verifyHost checks the peer's code signature; nil checks none. A field,
+	// so tests can fail a peer that an unsigned test binary cannot.
+	verifyHost   func(net.Conn) error
+	verifiedOnce sync.Once
 }
 
 func (l *authListener) Accept() (net.Conn, error) {
@@ -59,26 +79,64 @@ func (l *authListener) Accept() (net.Conn, error) {
 		if err != nil {
 			return nil, err
 		}
-		if reason := l.reject(conn); reason != "" {
+		p, reason := l.reject(conn)
+		if reason != "" {
 			slog.Warn("rejected IPC peer", "reason", reason)
 			_ = conn.Close()
 			continue
+		}
+		if l.policy.Verified != nil {
+			l.verifiedOnce.Do(func() { close(l.policy.Verified) })
+		}
+		if l.verifyHost != nil {
+			return &pinnedConn{Conn: conn, pid: p.pid, peerOf: l.peerOf}, nil
 		}
 		return conn, nil
 	}
 }
 
-// reject names why the peer is not allowed, or "" if it is.
-func (l *authListener) reject(conn net.Conn) string {
+// reject answers the peer and why it is not allowed, or "" if it is.
+func (l *authListener) reject(conn net.Conn) (peer, string) {
 	p, err := l.peerOf(conn)
 	if err != nil {
-		return "peer credentials unavailable: " + err.Error()
+		return p, "peer credentials unavailable: " + err.Error()
 	}
 	if p.uid != os.Getuid() {
-		return "uid mismatch"
+		return p, "uid mismatch"
 	}
 	if l.policy.HostPID != 0 && p.pid != l.policy.HostPID {
-		return "pid mismatch"
+		return p, "pid mismatch"
 	}
-	return ""
+	if l.verifyHost != nil {
+		if err := l.verifyHost(conn); err != nil {
+			return p, "host signature: " + err.Error()
+		}
+	}
+	return p, ""
+}
+
+// errPeerChanged is a read refused because another process used the peer's
+// socket.
+var errPeerChanged = errors.New("ipc: another process used the peer's socket")
+
+// pinnedConn is a connection whose peer passed the signature check as pid.
+// Each read that returns data checks the peer's pid again, and closes the
+// connection, returning none of the data, when another process sent it.
+type pinnedConn struct {
+	net.Conn
+	pid    int
+	peerOf func(net.Conn) (peer, error)
+}
+
+func (c *pinnedConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	if n == 0 {
+		return n, err
+	}
+	if p, perr := c.peerOf(c.Conn); perr != nil || p.pid != c.pid {
+		slog.Warn("rejected IPC peer", "reason", "another process used the peer's socket")
+		_ = c.Conn.Close()
+		return 0, errPeerChanged
+	}
+	return n, err
 }
