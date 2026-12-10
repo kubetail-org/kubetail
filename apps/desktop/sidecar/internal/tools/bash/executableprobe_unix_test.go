@@ -448,7 +448,6 @@ func TestAProbesDirectoryIsBounded(t *testing.T) {
 
 	tl, _, bin := probingTool(t)
 	writeExecutable(t, bin, "kubectl", "true")
-	tl.probe.buildTimeout = 50 * time.Millisecond
 	made, release := stallScratchDirs(t, tl)
 	got := tl.ProbeExecutables(t.Context(), nil)
 

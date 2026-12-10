@@ -21,11 +21,10 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
 )
 
 // A scratch directory's Root makes the folder when asked, and says why it could
@@ -73,21 +72,24 @@ func scratchDirsIn(t *testing.T, tmpDir string) []string {
 	return dirs
 }
 
-// A deadline error becomes the setup's cause only once the setup's own bound
+// A context's end becomes the setup's cause only once the setup's own bound
 // has passed; any other error, or a dependency's deadline while the setup is
 // live, is kept.
 func TestSetupErrNamesTheSetupOnlyOnceItEnded(t *testing.T) {
 	t.Parallel()
 
 	cause := errors.New("the setup ran out")
-	live, cancel := context.WithTimeoutCause(t.Context(), testutil.Timeout, cause)
+	live, cancel := withTimer(t.Context(), nil, cause)
 	defer cancel()
-	ended, cancelEnded := context.WithTimeoutCause(t.Context(), 0, cause)
+	fired := make(chan time.Time)
+	close(fired)
+	ended, cancelEnded := withTimer(t.Context(), fired, cause)
 	defer cancelEnded()
 	<-ended.Done()
 	other := errors.New("refused")
 
-	assert.ErrorIs(t, setupErr(live, context.DeadlineExceeded), context.DeadlineExceeded)
-	assert.ErrorIs(t, setupErr(ended, context.DeadlineExceeded), cause)
-	assert.ErrorIs(t, setupErr(ended, other), other)
+	assert.ErrorIs(t, setupErr(live, cause, context.DeadlineExceeded), context.DeadlineExceeded)
+	assert.ErrorIs(t, setupErr(ended, cause, context.DeadlineExceeded), cause)
+	assert.ErrorIs(t, setupErr(ended, cause, context.Canceled), cause)
+	assert.ErrorIs(t, setupErr(ended, cause, other), other)
 }

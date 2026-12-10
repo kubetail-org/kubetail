@@ -186,7 +186,6 @@ func TestAConsoleCommandsDirectoryIsBounded(t *testing.T) {
 	t.Parallel()
 
 	tl, fake := consoleTool(t)
-	tl.console.setup = 50 * time.Millisecond
 	made, release := stallScratchDirs(t, tl)
 	end, _ := consoleEnd(t, tl, ConsoleRequest{Command: "echo ran"})
 
