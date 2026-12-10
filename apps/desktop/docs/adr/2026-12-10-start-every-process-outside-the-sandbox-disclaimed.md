@@ -49,7 +49,8 @@ the user's own values. The kubeconfig file is never touched, and `restConfigFrom
 the sidecar builds a client config. client-go starts the sidecar with the plugin's `env` set, and
 the sidecar is still charged to Kubetail, so no variable of it may act there: a `DYLD_` variable
 would load code into a build without the hardened runtime, and a `PATH` would change the lookup.
-The rewrite prefixes each name with `KUBETAIL_DISCLAIM_ENV_`. The subcommand looks the program up
+The rewrite prefixes each name with `KUBETAIL_DISCLAIM_ENV_`, and drops a `KUBERNETES_EXEC_INFO`:
+client-go sets that one for each run, after the plugin's `env`. The subcommand looks the program up
 on its own `PATH`, the sidecar's, as client-go did, gives the program each carried variable under
 its own name, keeps its `argv[0]`, then calls `posix_spawn` with the disclaim attribute and
 `POSIX_SPAWN_SETEXEC`, which replaces the sidecar with the program. The pid, descriptors and
@@ -61,8 +62,10 @@ keyring, no logging of its arguments.
 `/usr/bin/open`, by path since the sidecar's `PATH` is the login shell's, through
 `outside-disclaim`. The connectors and the app's URL opener call it; on Linux and Windows it is
 `browser.Open`. Not through `outside.Command`: `open` hands the URL to LaunchServices and exits,
-and nothing of it needs to end with the sidecar. `OpenURL` waits for that exit, so an opener that
-could not start or failed is the sign-in's error.
+and nothing of it needs to end with the sidecar. `OpenURL` returns once the opener has started,
+never waiting for it: the subcommand gets a pipe as `--started 3`, which the spawn closes and a
+failure writes its line to first. An opener that could not start is the sign-in's error, and one
+that stalls holds up nothing.
 
 **The functions are weak imports from libSystem**, declared in the cgo file since they have no
 header. A macOS without `responsibility_spawnattrs_setdisclaim` still loads the sidecar, and

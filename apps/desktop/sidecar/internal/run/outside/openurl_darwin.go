@@ -15,8 +15,8 @@
 package outside
 
 import (
-	"bytes"
-	"fmt"
+	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"runtime"
@@ -31,24 +31,39 @@ import (
 // LaunchServices and exits, and nothing of it needs to end with the sidecar.
 func OpenURL(rawURL string) error { // coverage:ignore it opens the real browser, which no test may do
 	name, args := browser.Command(runtime.GOOS, rawURL)
-	return runDisclaimed(name, args)
+	_, err := startDisclaimed(name, args)
+	return err
 }
 
-// runDisclaimed runs name with args through the sidecar's disclaim
-// subcommand and waits for it, which for the opener is until LaunchServices
-// has the URL. A program that could not start, or failed, is an error with
-// the first line it or the subcommand wrote on stderr.
-func runDisclaimed(name string, args []string) error {
+// startDisclaimed starts name with args through the sidecar's disclaim
+// subcommand and returns once the program has started, never waiting for it
+// to end: a program that could not start is the subcommand's line as an
+// error. It reaps the program once it exits.
+func startDisclaimed(name string, args []string) (*exec.Cmd, error) {
 	self, err := os.Executable()
 	if err != nil { // coverage:ignore the kernel always knows a running process's own executable
-		return err
+		return nil, err
 	}
-	var stderr bytes.Buffer
-	cmd := exec.Command(self, disclaimArgs(name, args)...)
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		line, _, _ := strings.Cut(stderr.String(), "\n")
-		return fmt.Errorf("open %s: %s: %w", name, line, err)
+	r, w, err := os.Pipe()
+	if err != nil { // coverage:ignore only a failed pipe(2) reaches it
+		return nil, err
 	}
-	return nil
+	defer r.Close()
+	// The first of ExtraFiles is descriptor 3.
+	cmd := exec.Command(self, append([]string{disclaimSubcommand, disclaimStartedFlag, "3", "--", name}, args...)...)
+	cmd.ExtraFiles = []*os.File{w}
+	err = cmd.Start()
+	_ = w.Close()
+	if err != nil { // coverage:ignore only a failed fork of the sidecar reaches it
+		return nil, err
+	}
+	// The pipe ends once the spawn closes the subcommand's end, or once the
+	// subcommand exits.
+	line, _ := io.ReadAll(r)
+	if len(line) > 0 {
+		_ = cmd.Wait()
+		return nil, errors.New(strings.TrimSpace(string(line)))
+	}
+	go func() { _ = cmd.Wait() }()
+	return cmd, nil
 }

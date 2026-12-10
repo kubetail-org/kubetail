@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -45,24 +46,44 @@ func disclaimArgs(name string, args []string) []string {
 // for an exec plugin, then gives the program each variable under its name.
 const disclaimEnvPrefix = "KUBETAIL_DISCLAIM_ENV_"
 
-// disclaimMain is disclaimSubcommand on its arguments: -- and the program's
-// argv.
+// disclaimStartedFlag names a descriptor the subcommand's starter reads to
+// learn whether the program started without waiting for it to end: the spawn
+// closes it, and a failure writes its line there first.
+const disclaimStartedFlag = "--started"
+
+// disclaimMain is disclaimSubcommand on its arguments: [--started <fd>], --
+// and the program's argv.
 func disclaimMain(args []string) int {
+	started := -1
+	if len(args) >= 2 && args[0] == disclaimStartedFlag {
+		fd, err := strconv.Atoi(args[1])
+		if err != nil || fd < 3 {
+			return disclaimFailed(started, "bad arguments", fmt.Errorf("no %s above the standard streams", disclaimStartedFlag))
+		}
+		started, args = fd, args[2:]
+	}
 	if len(args) < 2 || args[0] != "--" {
-		return disclaimFailed("bad arguments", errors.New("no -- and command"))
+		return disclaimFailed(started, "bad arguments", errors.New("no -- and command"))
 	}
 	argv := args[1:]
 	path, err := exec.LookPath(argv[0])
 	if err == nil {
 		err = execDisclaimed(path, argv, disclaimEnv(os.Environ()))
 	}
-	return disclaimFailed("cannot start "+argv[0], err)
+	return disclaimFailed(started, "cannot start "+argv[0], err)
 }
 
 // disclaimFailed writes the subcommand's one line on stderr, which its
-// starter reads as the program's, and answers initFailed.
-func disclaimFailed(what string, err error) int {
-	fmt.Fprintf(os.Stderr, "%s: %s: %v\n", disclaimSubcommand, what, err)
+// starter reads as the program's, and on started unless it is -1, and
+// answers initFailed.
+func disclaimFailed(started int, what string, err error) int {
+	line := fmt.Sprintf("%s: %s: %v\n", disclaimSubcommand, what, err)
+	fmt.Fprint(os.Stderr, line)
+	if started != -1 {
+		f := os.NewFile(uintptr(started), "started")
+		_, _ = f.WriteString(line)
+		_ = f.Close()
+	}
 	return initFailed
 }
 

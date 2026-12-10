@@ -325,9 +325,9 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 - `TestTheForwardersCommandIsDisclaimed` — the forwarder's command is its own responsible process, and the forwarder stays charged as its starter is.
 - `TestTheLoginShellIsDisclaimed`, `TestACommandOutsideTheSandboxIsDisclaimed`, `TestTheVersionReadIsDisclaimed`, `TestATaskOutsideTheSandboxIsDisclaimed`, `TestAnAzIsDisclaimed`, `TestAGhIsDisclaimed`, `TestAGcloudIsDisclaimed`, `TestACredentialProcessIsDisclaimed`, `TestAnAccountLookupIsDisclaimed` — each site's program is its own responsible process, started by the forwarder, which stays charged as its starter is.
 - `TestAnExecPluginIsDisclaimed`, `TestTheDisclaimSubcommandBecomesTheProgramDisclaimed` — client-go's exec plugin runs through the sidecar, which becomes the plugin disclaimed, with its pid, environment and directory.
-- `TestAnExecPluginsEnvTakesNoEffectInTheSidecar` — the plugin's env reaches the sidecar, still Kubetail's, under inert names.
+- `TestAnExecPluginsEnvTakesNoEffectInTheSidecar` — the plugin's env reaches the sidecar, still Kubetail's, under inert names, and the kubeconfig's `KUBERNETES_EXEC_INFO` not at all.
 - `TestAnExecPluginIsLookedUpOnTheSidecarsPath`, `TestTheDisclaimSubcommandGivesTheProgramItsOwnVariables` — the plugin is the one client-go would run, with the variables its env sets.
 - `TestTheDisclaimSubcommandKeepsAnIgnoredSignal` — a signal the starter ignores stays ignored.
-- `TestTheBrowserOpenerIsDisclaimed`, `TestABrowserOpenerThatFailsIsAnError` — the opener `OpenURL` starts is its own responsible process, and one that fails is an error.
+- `TestTheBrowserOpenerIsDisclaimed`, `TestABrowserOpenerThatCannotStartIsAnError`, `TestTheDisclaimSubcommandSaysWhyOnTheStartedDescriptor` — the opener `OpenURL` starts is its own responsible process; one that cannot start is an error, and `OpenURL` never waits for it to end.
 - `TestRESTConfigKeysTheUsersOwnExecPlugin` — the connection key hashes the user's own plugin.
 - `TestASandboxedCommandIsNotDisclaimed` — a sandboxed command stays charged as its starter is.

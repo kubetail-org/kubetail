@@ -16,9 +16,13 @@ package outside
 
 import (
 	"os"
+	"slices"
 
 	"k8s.io/client-go/tools/clientcmd/api"
 )
+
+// execInfoEnv is the variable client-go describes each plugin run in.
+const execInfoEnv = "KUBERNETES_EXEC_INFO"
 
 // WrapExecPlugin makes a kubeconfig's exec plugin, which client-go starts,
 // run through the sidecar, which makes macOS charge the plugin to itself
@@ -31,6 +35,9 @@ func WrapExecPlugin(ep *api.ExecConfig) error {
 		return err
 	}
 	ep.Command, ep.Args = self, disclaimArgs(ep.Command, ep.Args)
+	// client-go sets KUBERNETES_EXEC_INFO after the plugin's env, for each
+	// run, so the kubeconfig's own never reaches the plugin.
+	ep.Env = slices.DeleteFunc(ep.Env, func(e api.ExecEnvVar) bool { return e.Name == execInfoEnv })
 	for i := range ep.Env {
 		ep.Env[i].Name = disclaimEnvPrefix + ep.Env[i].Name
 	}

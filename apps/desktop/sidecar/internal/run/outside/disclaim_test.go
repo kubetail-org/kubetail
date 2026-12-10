@@ -29,10 +29,12 @@ func TestDisclaimArgsNameTheProgramAfterTheDashes(t *testing.T) {
 // cannot find.
 func TestTheDisclaimSubcommandRefusesWhatItCannotStart(t *testing.T) {
 	for name, args := range map[string][]string{
-		"no arguments":    nil,
-		"no dashes":       {"sh"},
-		"no command":      {"--"},
-		"no such program": {"--", "kubetail-no-such-program"},
+		"no arguments":                   nil,
+		"no dashes":                      {"sh"},
+		"no command":                     {"--"},
+		"no such program":                {"--", "kubetail-no-such-program"},
+		"a bad --started":                {"--started", "x", "--", "sh"},
+		"a standard stream as --started": {"--started", "1", "--", "sh"},
 	} {
 		assert.Equal(t, initFailed, disclaimMain(args), name)
 	}

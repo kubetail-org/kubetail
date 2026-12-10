@@ -25,10 +25,12 @@ import (
 
 // No variable of a plugin's env takes effect in the sidecar, which client-go
 // starts with them and which is still charged to Kubetail: each rides inert,
-// for the disclaimed plugin alone.
+// for the disclaimed plugin alone. KUBERNETES_EXEC_INFO is left out: the
+// plugin gets the one client-go sets for each run, as it would unwrapped.
 func TestAnExecPluginsEnvTakesNoEffectInTheSidecar(t *testing.T) {
 	ep := &api.ExecConfig{Command: "get-token", Args: []string{"--x"}, Env: []api.ExecEnvVar{
 		{Name: "DYLD_INSERT_LIBRARIES", Value: "/tmp/evil.dylib"},
+		{Name: execInfoEnv, Value: "stale"},
 		{Name: "PATH", Value: "/plugin"},
 	}}
 	require.NoError(t, WrapExecPlugin(ep))

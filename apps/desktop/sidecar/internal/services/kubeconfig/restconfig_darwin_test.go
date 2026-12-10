@@ -142,16 +142,16 @@ func TestAnExecPluginIsDisclaimed(t *testing.T) {
 
 // A bare plugin name is looked up on the sidecar's PATH, as client-go looks it
 // up, and the plugin runs with the variables its exec env sets, PATH among
-// them.
+// them, but for KUBERNETES_EXEC_INFO, which client-go sets for each run.
 func TestAnExecPluginIsLookedUpOnTheSidecarsPath(t *testing.T) {
 	// It sets PATH, process state, so it is not parallel.
 	ours, theirs := t.TempDir(), t.TempDir()
-	answer := credential(`ours-$PLUGIN_VAR-$PATH`)
+	answer := `case "$KUBERNETES_EXEC_INFO" in stale) info=stale ;; *ExecCredential*) info=fresh ;; *) info=none ;; esac` + "\n" + credential(`ours-$info-$PLUGIN_VAR-$PATH`)
 	require.NoError(t, os.WriteFile(filepath.Join(ours, "get-token"), []byte("#!/bin/sh\n"+answer+"\n"), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(theirs, "get-token"), []byte("#!/bin/sh\n"+credential("theirs")+"\n"), 0o700))
 	t.Setenv("PATH", ours+":/usr/bin:/bin")
 	srv, tokens := tokenServer(t)
-	requestThroughPlugin(t, srv, "get-token", "      env:\n      - name: PLUGIN_VAR\n        value: set\n      - name: PATH\n        value: "+theirs+":/usr/bin:/bin")
+	requestThroughPlugin(t, srv, "get-token", "      env:\n      - name: KUBERNETES_EXEC_INFO\n        value: stale\n      - name: PLUGIN_VAR\n        value: set\n      - name: PATH\n        value: "+theirs+":/usr/bin:/bin")
 
-	assert.Equal(t, "ours-set-"+theirs+":/usr/bin:/bin", testutil.Recv(t, tokens, "the plugin's token"))
+	assert.Equal(t, "ours-fresh-set-"+theirs+":/usr/bin:/bin", testutil.Recv(t, tokens, "the plugin's token"))
 }
