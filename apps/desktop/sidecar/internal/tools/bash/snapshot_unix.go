@@ -20,7 +20,7 @@ import (
 	"context"
 	"os"
 
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellexec"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellread"
 )
 
 // shims follow the user's definitions in the snapshot, so they win. They are a
@@ -90,8 +90,8 @@ pkill() {
 // process's environment, since a command outside the sandbox sources what it
 // finds. reason is "" when the dump arrived whole.
 func (t *Tool) launchDump(ctx context.Context) (out []byte, reason string, code int) {
-	out, f := shellexec.Run(ctx, shellexec.Command{
-		Shell: t.shell, Args: shellexec.InteractiveLogin(dumpCommand(t.kind)),
+	out, f := shellread.Read(ctx, shellread.Command{
+		Shell: t.shell, Args: shellread.InteractiveLogin(dumpCommand(t.kind)),
 		// DISABLE_AUTO_UPDATE, so oh-my-zsh does not stop to ask.
 		Env:   append(os.Environ(), "DISABLE_AUTO_UPDATE=true"),
 		Limit: t.snapLimit, Done: snapshotDone,

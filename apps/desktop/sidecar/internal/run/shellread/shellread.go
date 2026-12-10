@@ -14,13 +14,13 @@
 
 //go:build unix
 
-// Package shellexec runs a shell once for what it prints, outside the sandbox
+// Package shellread runs a shell once for what it prints, outside the sandbox
 // but under its forwarder's lifeline, so the shell ends with the sidecar: it
 // reads the shell's stdout until the caller says the answer is complete, then
 // kills the shell's process group. Its callers run the shell as a login shell,
 // to read what the user's startup files set, with the access the user's
 // terminal gives the same files.
-package shellexec
+package shellread
 
 import (
 	"context"
@@ -85,19 +85,19 @@ type Command struct {
 	Done func(buf []byte, from int) bool
 }
 
-// Run runs c in the home, in c.Env alone, and returns its stdout as read up to
+// Read runs c in the home, in c.Env alone, and returns its stdout as read up to
 // the moment c.Done says it is complete. The deadline is ctx's, the start
 // included: a ctx already ended starts no shell, and a start that outlasts it
 // is answered at once. The shell's process group is killed and the shell
-// reaped, before Run returns or, for a start that outlasted the deadline, once
+// reaped, before Read returns or, for a start that outlasted the deadline, once
 // it starts; a process a startup file moved out of the group (setsid, set -m)
 // outlives it.
-func Run(ctx context.Context, c Command) ([]byte, *Fault) {
-	return run(ctx, c, (*exec.Cmd).Start)
+func Read(ctx context.Context, c Command) ([]byte, *Fault) {
+	return read(ctx, c, (*exec.Cmd).Start)
 }
 
-// run is Run with the command's start, which a test stalls.
-func run(ctx context.Context, c Command, start func(*exec.Cmd) error) ([]byte, *Fault) {
+// read is Read with the command's start, which a test stalls.
+func read(ctx context.Context, c Command, start func(*exec.Cmd) error) ([]byte, *Fault) {
 	// Without an absolute home the shell would start in the sidecar's working
 	// directory, and a startup file's relative paths would land there.
 	home, err := os.UserHomeDir()
@@ -112,7 +112,7 @@ func run(ctx context.Context, c Command, start func(*exec.Cmd) error) ([]byte, *
 	defer stdout.Close()
 	defer stderr.Close()
 
-	// Buffered to each goroutine's send, so neither blocks after Run returns.
+	// Buffered to each goroutine's send, so neither blocks after Read returns.
 	results := make(chan outcome, 2)
 	go func() { results <- readMarked(stdout, c.Limit, c.Done) }()
 	go func() {

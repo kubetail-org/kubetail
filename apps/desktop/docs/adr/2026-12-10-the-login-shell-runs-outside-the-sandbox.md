@@ -27,13 +27,13 @@ fatally for a nushell that cannot write its state. A start the sandbox refused r
 on macOS lost the environment import with the `PATH`. Behaviour depended on the sandbox: Linux with
 no sandbox skipped the launch read, so a provider key exported in `~/.zshrc` reached Kubetail
 with bwrap and not without, and Import from shell was refused. `app.New` had to probe the sandbox
-before the shell ran, and `shellexec` carried a policy, a per-run `TMPDIR` and three fault
+before the shell ran, and `shellread` carried a policy, a per-run `TMPDIR` and three fault
 reasons for this alone.
 
 ## Decision
 
 **Kubetail's run of the login shell has the access the user's terminal gives the same files.**
-`shellexec.Run` starts every run unconfined in the home, in a session of its own, under the
+`shellread.Read` starts every run unconfined in the home, in a session of its own, under the
 sandbox's forwarder holding a lifeline (`sandbox.Unconfined`), so the shell's process group is
 killed once the answer is read, or when the sidecar dies while the shell runs. No policy
 applies. The forwarder changes into the home, and the start runs in the sandbox's pool of
@@ -76,7 +76,7 @@ outside the sandbox.
 A startup file behaves in Kubetail as in the user's terminal: it writes the home, reaches the
 network and starts the agent it would. A launch on Linux with no sandbox reads the provider keys,
 and the sidecar answers an import there; the webview offers none, since an imported variable
-reaches only sandboxed commands. `shellexec` applies no sandbox policy, the run folders hold no
+reaches only sandboxed commands. `shellread` applies no sandbox policy, the run folders hold no
 login shell `TMPDIR`, and the sandbox's probe no longer has to come first in `app.New`.
 
 The order that remains is load-bearing: the login shell runs before anything that reads the

@@ -22,7 +22,7 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellexec"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellread"
 )
 
 // maxEnvironBytes caps Environ's stdout. A whole environment is larger than
@@ -55,7 +55,7 @@ func environThrough(ctx context.Context, find ShellLookup) (map[string]string, *
 	if filepath.Base(shell) == "nu" {
 		return nil, fault(ReasonUnsupportedShell)
 	}
-	out, f := shellexec.Run(ctx, shellexec.Command{Shell: shell, Args: shellexec.InteractiveLogin(environCommand), Env: scrubbedEnv(shell), Limit: maxEnvironBytes, Done: func(buf []byte, _ int) bool {
+	out, f := shellread.Read(ctx, shellread.Command{Shell: shell, Args: shellread.InteractiveLogin(environCommand), Env: scrubbedEnv(shell), Limit: maxEnvironBytes, Done: func(buf []byte, _ int) bool {
 		_, ok := parseEnviron(buf)
 		return ok
 	}})

@@ -27,12 +27,12 @@ import (
 	"time"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellexec"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellread"
 )
 
 // DefaultPath is what a sandboxed run searches before the login shell was
 // ever read: the PATH a login shell starts from here.
-const DefaultPath = shellexec.DefaultPath
+const DefaultPath = shellread.DefaultPath
 
 // pipeGrace bounds the wait for the output pipe to close once the group has
 // been killed: a descendant that left the group can still hold it, and the

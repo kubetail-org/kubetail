@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellexec"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellread"
 	"github.com/stretchr/testify/require"
 )
 
@@ -62,7 +62,7 @@ func TestAccountShellFallsBack(t *testing.T) {
 			defaultShells = []string{first}
 			_, f = AccountShell(t.Context())
 			require.NotNil(t, f)
-			require.Equal(t, shellexec.ReasonNoShell, f.Reason)
+			require.Equal(t, shellread.ReasonNoShell, f.Reason)
 		})
 	}
 }
@@ -81,5 +81,5 @@ func TestResolveBoundsShellDiscovery(t *testing.T) {
 	defer cancel()
 	_, f := resolveThrough(ctx, stalled, nil)
 	require.NotNil(t, f)
-	require.Equal(t, shellexec.ReasonTimeout, f.Reason)
+	require.Equal(t, shellread.ReasonTimeout, f.Reason)
 }

@@ -23,7 +23,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellexec"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellread"
 	"github.com/stretchr/testify/require"
 )
 
@@ -75,12 +75,12 @@ func TestEnvironRefusesNushell(t *testing.T) {
 }
 
 func TestEnvironFailsWithoutAShell(t *testing.T) {
-	noShell := func(context.Context) (string, *Fault) { return "", fault(shellexec.ReasonNoShell) }
+	noShell := func(context.Context) (string, *Fault) { return "", fault(shellread.ReasonNoShell) }
 
 	got, f := environThrough(t.Context(), noShell)
 	require.Nil(t, got)
 	require.NotNil(t, f)
-	require.Equal(t, shellexec.ReasonNoShell, f.Reason)
+	require.Equal(t, shellread.ReasonNoShell, f.Reason)
 }
 
 func TestEnvironFailsWithoutAnAnswer(t *testing.T) {
@@ -89,7 +89,7 @@ func TestEnvironFailsWithoutAnAnswer(t *testing.T) {
 	got, f := environ(t)
 	require.Nil(t, got)
 	require.NotNil(t, f)
-	require.Equal(t, shellexec.ReasonShellExited, f.Reason)
+	require.Equal(t, shellread.ReasonShellExited, f.Reason)
 }
 
 // An env that fails, after the opening marker and part of its output, is a
@@ -103,7 +103,7 @@ func TestEnvironFailsWhenEnvFails(t *testing.T) {
 	got, f := environ(t)
 	require.Nil(t, got)
 	require.NotNil(t, f)
-	require.Equal(t, shellexec.ReasonShellExited, f.Reason)
+	require.Equal(t, shellread.ReasonShellExited, f.Reason)
 }
 
 func TestParseEnvironReadsTheVariablesBetweenTheMarkers(t *testing.T) {
