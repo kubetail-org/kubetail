@@ -21,11 +21,12 @@ import { notificationRecord } from '@/test-utils';
 
 import { NotificationRow } from './row';
 
-function draw(notification: Notification, over: { error?: string; marking?: boolean } = {}) {
+function draw(notification: Notification, over: { error?: string; marking?: boolean; clusterName?: string } = {}) {
   const onMarkRead = vi.fn();
   const { container } = render(
     <NotificationRow
       notification={notification}
+      clusterName={over.clusterName}
       incidentState={undefined}
       expanded={false}
       waiting={false}
@@ -51,6 +52,12 @@ describe('NotificationRow', () => {
     draw(notificationRecord({ readAt: '2026-11-02T00:00:00Z' }));
     expect(screen.queryByText('Unread')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Mark as read' })).not.toBeInTheDocument();
+  });
+
+  it('names its cluster, drawn as text', () => {
+    const { container } = draw(notificationRecord(), { clusterName: 'prod‮' });
+    expect(screen.getByRole('button', { name: /prod/ })).toBeInTheDocument();
+    expect(container.querySelectorAll('mark')).toHaveLength(1);
   });
 
   it('names its severity in words, beside the dot', () => {

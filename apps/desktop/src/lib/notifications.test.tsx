@@ -63,6 +63,7 @@ const {
   NotificationsProvider,
   incidentIDOf,
   loudestUnread,
+  countUnread,
   summaryLine,
   useMarkIncidentNotificationsRead,
   useNotificationMarkAllRead,
@@ -166,6 +167,18 @@ describe('useUnreadNotifications', () => {
     expect(result.current).toBeNull();
     pushNotifications(bookmark);
     expect(result.current).toEqual({ total: 3, critical: 1, warning: 1, info: 1 });
+  });
+});
+
+describe('countUnread', () => {
+  it('counts the unread alone, in all and by severity', () => {
+    expect(
+      countUnread([
+        notificationRecord({ id: 'c', severity: 'Critical' }),
+        notificationRecord({ id: 'i', severity: 'Info' }),
+        notificationRecord({ id: 'r', severity: 'Warning', readAt: '2026-11-03T00:00:00Z' }),
+      ]),
+    ).toEqual({ total: 2, critical: 1, warning: 0, info: 1 });
   });
 });
 

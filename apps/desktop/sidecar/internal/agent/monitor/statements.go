@@ -98,7 +98,7 @@ var statements = []sqlstmt.Statement{
 	// changed is an alert raised, which then has its notification.
 	stmtAlertIncident: sqlstmt.OnWriter(`UPDATE incidents SET alerted_at = ? WHERE id = ? AND alerted_at IS NULL`),
 	// What an alerted incident's notification is made of.
-	stmtSelectAlertNotification: sqlstmt.OnWriter(`SELECT i.subject_label, i.signal_label, i.severity, t.label
+	stmtSelectAlertNotification: sqlstmt.OnWriter(`SELECT i.subject_label, i.signal_label, i.severity, t.label, t.integration, t.key
 	FROM incidents i JOIN monitor_targets t ON t.id = i.target_id WHERE i.id = ?`),
 	stmtInsertOccurrence: sqlstmt.OnWriter(`INSERT INTO incident_occurrences (id, incident_id, seq, started_at, detail_json)
 	VALUES (?, ?, ?, ?, ?)`),

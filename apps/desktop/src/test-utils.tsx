@@ -242,6 +242,7 @@ export function notificationRecord(over: Partial<Notification> = {}): Notificati
     severity: 'Critical',
     title: 'Crash loop',
     body: 'Deployment default/web on prod',
+    clusterID: null,
     destination: incidentDestination('i1'),
     occurredAt: '2026-11-01T00:00:00Z',
     createdAt: '2026-11-01T00:00:00Z',

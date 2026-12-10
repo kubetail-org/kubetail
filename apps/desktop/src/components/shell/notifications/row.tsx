@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A notification's row: its severity, title, body and time, and its incident's
-// state. An unread row is set in a heavier weight and says Unread, so read and
-// unread differ by more than color.
+// A notification's row: its severity, title, body and time, its cluster's name,
+// and its incident's state. An unread row is set in a heavier weight and says
+// Unread, so read and unread differ by more than color.
 import { Button } from '@kubetail/ui/elements/button';
 import { cn } from '@kubetail/ui/lib/utils';
 
@@ -26,6 +26,7 @@ import type { Notification } from '@/lib/notifications';
 
 export function NotificationRow({
   notification,
+  clusterName,
   incidentState,
   expanded,
   waiting,
@@ -35,6 +36,8 @@ export function NotificationRow({
   onMarkRead,
 }: {
   notification: Notification;
+  // Its cluster's current name; undefined for none, or one the app does not know.
+  clusterName: string | undefined;
   // Its incident's state; undefined for none, or one the lists lack or still load.
   incidentState: string | undefined;
   expanded: boolean;
@@ -71,6 +74,7 @@ export function NotificationRow({
           </span>
           <span className="flex gap-2 text-xs text-muted-foreground">
             <RelativeTime ms={Date.parse(notification.createdAt)} />
+            {clusterName && <VisibleText text={clusterName} />}
             {incidentState && <span>{incidentState}</span>}
             {waiting && <span>Opening…</span>}
           </span>

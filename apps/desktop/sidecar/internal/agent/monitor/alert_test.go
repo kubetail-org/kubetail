@@ -25,7 +25,9 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/appdb/appdbtest"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/notifications/notificationstest"
 )
 
 // An occurrence that starts alerts or queues a triage as the setting, the
@@ -74,9 +76,9 @@ func TestATriagesOutcomeAlertsByTheRule(t *testing.T) {
 
 // storedNotification is a notification row as the monitor writes it.
 type storedNotification struct {
-	EventKey, Category, EventType, Severity, Title, Body, SourceType, SourceID, Labels, Destination string
-	OccurredAt                                                                                      int64
-	Delivered                                                                                       bool
+	EventKey, Category, EventType, Severity, Title, Body, SourceType, SourceID, ClusterID, Labels, Destination string
+	OccurredAt                                                                                                 int64
+	Delivered                                                                                                  bool
 }
 
 // refuseNotifications makes every insert into notifications fail.
@@ -90,7 +92,7 @@ func refuseNotifications(t *testing.T, db *appdb.DB) {
 func notificationsOf(t *testing.T, db *appdb.DB) map[string]storedNotification {
 	t.Helper()
 	rows, err := db.Read.Query(`SELECT n.event_key, n.category, n.event_type, n.severity, n.title, n.body,
-		coalesce(n.source_type, ''), coalesce(n.source_id, n.id), n.labels_json, coalesce(n.destination_json, ''), n.occurred_at, d.seq IS NOT NULL
+		coalesce(n.source_type, ''), coalesce(n.source_id, n.id), coalesce(n.cluster_id, ''), n.labels_json, coalesce(n.destination_json, ''), n.occurred_at, d.seq IS NOT NULL
 		FROM notifications n LEFT JOIN os_notification_deliveries d ON d.notification_id = n.id`)
 	require.NoError(t, err)
 	defer rows.Close()
@@ -98,7 +100,7 @@ func notificationsOf(t *testing.T, db *appdb.DB) map[string]storedNotification {
 	for rows.Next() {
 		var n storedNotification
 		require.NoError(t, rows.Scan(&n.EventKey, &n.Category, &n.EventType, &n.Severity, &n.Title, &n.Body, &n.SourceType, &n.SourceID,
-			&n.Labels, &n.Destination, &n.OccurredAt, &n.Delivered))
+			&n.ClusterID, &n.Labels, &n.Destination, &n.OccurredAt, &n.Delivered))
 		out[n.SourceID] = n
 	}
 	require.NoError(t, rows.Err())
@@ -150,6 +152,20 @@ func TestAnIncidentThatAlertsAddsOneNotification(t *testing.T) {
 	}, n)
 	assert.JSONEq(t, `{"subject":"Deployment web","target":"dev","signal":"Crash"}`, n.Labels)
 	assert.JSONEq(t, `{"type":"incident","incidentID":"`+incident+`"}`, n.Destination)
+}
+
+// An incident on a target of an integration with clusters names the target's
+// cluster in its notification.
+func TestAnIncidentsNotificationNamesItsTargetsCluster(t *testing.T) {
+	db := appdbtest.Open(t)
+	clusterOf := func(key string) apimeta.ClusterID { return apimeta.ClusterID("cluster-" + key) }
+	st, err := openStore(db, notificationstest.New(t, db), func() time.Time { return t0 }, []Registration{{Name: "fake", ClusterOf: clusterOf}})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, st.close()) })
+
+	incident := alertWeb(t, newCommitter(t, st, targetOf(t, st, "dev")), seeing(crash.Name, "web"))
+
+	assert.Equal(t, "cluster-dev", notificationsOf(t, db)[incident].ClusterID)
 }
 
 // A fold that fails after its incident alerts adds neither the notification nor
