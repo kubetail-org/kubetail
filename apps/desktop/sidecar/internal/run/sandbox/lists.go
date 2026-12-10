@@ -23,12 +23,11 @@ import (
 
 // Lists is what the sandbox reads and hides on a platform, before a run adds
 // its own paths. A path starting with ~/ is under the user's home; with no
-// home, Toolchain, Closed and the ~/ paths of Never add nothing.
+// home, Toolchain and the ~/ paths of Never add nothing.
 type Lists struct {
 	System    []string   // readable by default
 	Toolchain []Location // readable under the home by default, when present
 	Never     []string   // denied always
-	Closed    []string   // denied, but a grant inside one opens what it names
 	NoWrite   []string   // run by something outside the sandbox: a Read rule may name one, a Write rule may not
 }
 
@@ -158,7 +157,6 @@ var sharedLists = Lists{
 		"/run/containerd", "/var/run/docker.sock", "/run/docker.sock", "/run/podman",
 		"~/.rd/docker.sock", "~/.orbstack/run", "~/.colima", "~/.lima",
 	},
-	Closed: []string{"~/Documents", "~/Desktop", "~/Downloads"},
 	// The shells' startup folders and files, which the login shell runs and
 	// whose snapshot shapes every command outside the sandbox.
 	NoWrite: []string{

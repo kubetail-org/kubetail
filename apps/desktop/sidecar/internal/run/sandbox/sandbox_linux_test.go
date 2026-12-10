@@ -1197,28 +1197,26 @@ func TestEtcSecretsStayHidden(t *testing.T) {
 	assert.Equal(t, "read\n", out)
 }
 
-// A Read of the home leaves the Closed folders shut, and a Read of a folder
-// inside one opens that folder.
-func TestAGrantOfTheHomeLeavesClosedFoldersShut(t *testing.T) {
+// A Read of the home reads ~/Documents, ~/Desktop and ~/Downloads like any
+// folder of it, and a denied-always path under it stays shut.
+func TestAGrantOfTheHomeReadsDocumentsButNotItsNeverPaths(t *testing.T) {
 	t.Parallel()
 
 	s := confining(t)
 	r := shRun(t, "")
-	notes := write(t, filepath.Join(r.home, "notes"), "home-read")
-	private := write(t, filepath.Join(r.home, "Documents", "private"), "secret")
-	project := write(t, filepath.Join(r.home, "Documents", "project", "main.go"), "project-read")
-	r.Args[1] = "cat " + notes + " " + private + " " + project
+	var files []string
+	for _, dir := range []string{"Documents", "Desktop", "Downloads"} {
+		files = append(files, write(t, filepath.Join(r.home, dir, "notes"), dir+"-read"))
+	}
+	key := write(t, filepath.Join(r.home, ".ssh", "id_ed25519"), "secret")
+	r.Args[1] = "cat " + strings.Join(files, " ") + " " + key
 	r.files.Read = []string{r.home}
 
 	_, out := run(t, s, r)
 
-	assert.Contains(t, out, "home-read")
-	assert.NotContains(t, out, "secret")
-	assert.NotContains(t, out, "project-read")
-
-	r.files.Read = append(r.files.Read, filepath.Dir(project))
-	_, out = run(t, s, r)
-	assert.Contains(t, out, "project-read")
+	for _, dir := range []string{"Documents", "Desktop", "Downloads"} {
+		assert.Contains(t, out, dir+"-read")
+	}
 	assert.NotContains(t, out, "secret")
 }
 

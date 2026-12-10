@@ -15,7 +15,6 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 | SBX-5 | A run whose own path is a link is refused. | **Enforced** | — |
 | SBX-6 | Of the user's `PATH`, only a folder every run reads already or one the user typed is readable. The boundaries open no `PATH` entry. | **Enforced** | — |
 | SBX-7 | A toolchain folder is readable whole but for the denied-always list and Kubetail's directories. A toolchain folder on a credential path is left out, `~/.docker/bin` among them. | **Enforced** | — |
-| SBX-8 | `~/Documents`, `~/Desktop` and `~/Downloads` stay shut under a Read of the home. | **Enforced** | — |
 | SBX-9 | Every rule of a run's policy answers alike on both platforms. | **Enforced** | — |
 | SBX-10 | A policy its `Check` refuses, or one Linux cannot enforce over its fixed mounts, starts nothing. | **Enforced** | — |
 | SBX-11 | A missing Read or Write path opens nothing. | **Enforced** | — |
@@ -110,11 +109,6 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 - **Records:** [Bash runs in a sandbox](../security/2026-09-28-bash-runs-in-a-sandbox.md), [a run cannot replace its own paths](../security/2026-09-30-a-run-cannot-replace-its-own-paths.md), [the sandbox's own environment](../security/2026-10-02-the-sandboxs-own-environment.md)
 - `TestSystemLeavesOutTheNeverPaths`, `TestDockerDesktopsBinStaysDenied`, `TestTheProbeKeepsTheCredentialsHidden` — a toolchain folder on a credential path is left out, `~/.docker/bin` among them.
 
-### SBX-8
-
-- **Where:** `sidecar/internal/run/sandbox`
-- `TestAGrantOfTheHomeLeavesClosedFoldersShut` — `~/Documents`, `~/Desktop` and `~/Downloads` stay shut under a Read of the home.
-
 ### SBX-9
 
 - **Where:** `sidecar/internal/run/sandbox`
@@ -153,7 +147,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 
 - **Where:** `sidecar/internal/run/sandbox/policy.go`
 - `TestTheDeniedAlwaysListWinsOverARead` — the denied-always list wins over a Read, on both platforms.
-- `TestADeniedAlwaysPathStaysHiddenUnderAGrantedHome` — over a real grant of a home, `~/.ssh`, `~/.kube`, a closed folder and Kubetail's `app.db` stay shut, on both platforms.
+- `TestADeniedAlwaysPathStaysHiddenUnderAGrantedHome`, `TestAGrantOfTheHomeReadsDocumentsButNotItsNeverPaths` — over a real grant of a home, `~/.ssh`, `~/.kube` and Kubetail's `app.db` stay shut while `~/Documents`, `~/Desktop` and `~/Downloads` open, on both platforms.
 - Note: an example of the residual is `ssh-keygen` making a key while a background command reads `~`.
 - Note: macOS has no such residual. See SBX-28.
 
@@ -359,7 +353,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 
 - **Where:** `sidecar/internal/run/sandbox/lists_unix.go`, `sidecar/internal/services/settings/folders.go`, `src/components/settings/settings-dialog/sandbox-folders.tsx`
 - `TestTheReadGroupsAddUpToWhatEveryRunReads`, `TestSystemGroupsItsReads` — the groups are the policy's Read rules, by where each comes from, and a folder no run may read is in none, nor a System folder the machine lacks.
-- `TestAToolchainLinkToAClosedFolderIsNotRead`, `TestARemovedShellPrefixIsNotRead`, `TestAToolchainLinkToRootIsNotRead` — a Read on the very folder of a Deny is in no group, and one inside a Closed folder is; nor is a shell folder that is gone, or a path the denied-always list holds.
+- `TestAToolchainLinkToAClosedFolderIsNotRead`, `TestARemovedShellPrefixIsNotRead`, `TestAToolchainLinkToRootIsNotRead` — a Read on the very folder of a Deny is in no group, and one inside a closed folder is; nor is a shell folder that is gone, or a path the denied-always list holds.
 - `TestAStoredGrantOutlivesABoundariesTimeout`, `keeps the grants when the lists are unknown` — a mount stalled since launch leaves the stored grants drawn and removable.
 - `TestSettingsReadTheSandboxsGroups`, `TestSystemReadsAreReadAfresh`, `TestSandboxReadsStateWatchFollowsThePath` — Settings serves the groups the sandbox builds, read afresh as a run reads them, and a read past the bound fails.
 - `TestADrawnListPastTheBoundFails`, `TestAStuckReadOfTheBoundariesIsShared`, `TestTheGrantsNeverReadWhatEveryRunReads`, `keeps the grants while what every command reads is unknown` — a stalled mount fails only what draws from it, strands one read, and never hides the grants.

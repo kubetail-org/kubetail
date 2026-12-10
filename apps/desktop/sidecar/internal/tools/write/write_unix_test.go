@@ -238,7 +238,7 @@ func TestWriteIsARename(t *testing.T) {
 }
 
 // granted is a home of the test's own, with a key under a never-readable
-// .ssh, notes in a closed Documents, and a code folder holding a file the
+// .ssh, notes in a closed var, and a code folder holding a file the
 // chat has read; Write knowing both closed paths; and a runtime whose session
 // grants folders.
 type granted struct {
@@ -250,7 +250,7 @@ type granted struct {
 func newGranted(t *testing.T, folders func(home string) []session.Folder) granted {
 	t.Helper()
 	home := filepath.Join(testutil.GrantableDir(t), "home")
-	for rel, body := range map[string]string{".ssh/id_ed25519": "key", "Documents/notes.txt": "notes", "code/x.txt": "old"} {
+	for rel, body := range map[string]string{".ssh/id_ed25519": "key", "var/notes.txt": "notes", "code/x.txt": "old"} {
 		p := filepath.Join(home, rel)
 		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
 		require.NoError(t, os.WriteFile(p, []byte(body), 0o600))
@@ -258,7 +258,7 @@ func newGranted(t *testing.T, folders func(home string) []session.Folder) grante
 	data := filepath.Join(t.TempDir(), "data")
 	require.NoError(t, os.Mkdir(data, 0o700))
 	tl, err := New(0o022, func() (never, closed []string) {
-		return []string{filepath.Join(home, ".ssh")}, []string{filepath.Join(home, "Documents")}
+		return []string{filepath.Join(home, ".ssh")}, []string{filepath.Join(home, "var")}
 	}, data)
 	require.NoError(t, err)
 	st := stamps{filepath.Join(home, "code/x.txt"): {Sum: sha256.Sum256([]byte("old")), Whole: true}}

@@ -997,30 +997,26 @@ func TestAFolderOnThePathIsNotRead(t *testing.T) {
 	assert.False(t, ok, out)
 }
 
-// A Read of the home leaves the Closed folders shut, and a Read of a folder
-// inside one opens that folder.
-func TestAGrantOfTheHomeLeavesClosedFoldersShut(t *testing.T) {
+// A Read of the home reads ~/Documents, ~/Desktop and ~/Downloads like any
+// folder of it, and a denied-always path under it stays shut.
+func TestAGrantOfTheHomeReadsDocumentsButNotItsNeverPaths(t *testing.T) {
 	t.Parallel()
 
 	s := confining(t)
 	m := standIn(t)
-	notes := write(t, m.home, "notes")
-	private := write(t, m.home, "Documents/private")
-	project := write(t, m.home, "Documents/project/main.go")
+	var files []string
+	for _, dir := range []string{"Documents", "Desktop", "Downloads"} {
+		files = append(files, write(t, m.home, dir+"/notes"))
+	}
+	key := write(t, m.home, ".ssh/id_ed25519")
 	r := m.on(s)
 	r.Policy.Files.Read = append(r.Policy.Files.Read, m.home)
 
-	out, ok := sh(t, s, r, `cat "$F"`, "F="+notes)
-	assert.True(t, ok, out)
-	for _, f := range []string{private, project} {
-		out, ok = sh(t, s, r, `cat "$F"`, "F="+f)
-		assert.False(t, ok, out)
+	for _, f := range files {
+		out, ok := sh(t, s, r, `cat "$F"`, "F="+f)
+		assert.True(t, ok, out)
 	}
-
-	r.Policy.Files.Read = append(r.Policy.Files.Read, filepath.Dir(project))
-	out, ok = sh(t, s, r, `cat "$F"`, "F="+project)
-	assert.True(t, ok, out)
-	out, ok = sh(t, s, r, `cat "$F"`, "F="+private)
+	out, ok := sh(t, s, r, `cat "$F"`, "F="+key)
 	assert.False(t, ok, out)
 }
 

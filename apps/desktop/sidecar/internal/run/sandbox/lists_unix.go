@@ -74,10 +74,10 @@ func inHome(home string, paths []string) []string {
 // System is what every sandboxed run on this machine starts from, from one
 // look at home. It reads the System folders, this executable at its resolved
 // path, each Toolchain folder that exists and is not broad (broadDirs) and
-// shell's folders (shellReads), and denies Homebrew's var and the Closed
-// folders. It holds no Read on or inside a path Never lists, and none over a
-// fixed mount. Its Reads are what a run's policy enforces of them (enforced).
-// A location's Env is set when its first folder exists.
+// shell's folders (shellReads), and denies Homebrew's var. It holds no Read
+// on or inside a path Never lists, and none over a fixed mount. Its Reads are
+// what a run's policy enforces of them (enforced). A location's Env is set
+// when its first folder exists.
 func (s *Sandbox) System(home, shell string) System {
 	var sys System
 	never := realpath.ResolveDirs(s.Never(home))
@@ -116,7 +116,7 @@ func (s *Sandbox) System(home, shell string) System {
 		}
 	}
 	sys.Reads.Shell = readable(shellOnly)
-	deny := slices.Concat(brewVar, inHome(home, slices.Concat(sharedLists.Closed, platformLists.Closed)))
+	deny := slices.Clone(brewVar)
 	sys.Files = FilePolicy{Read: sys.Reads.all(), Deny: deny}
 	sys.Reads = sys.Reads.enforced(deny)
 	return sys

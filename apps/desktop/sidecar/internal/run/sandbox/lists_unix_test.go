@@ -39,7 +39,6 @@ func listPaths() [][]string {
 		slices.Concat(sharedLists.System, platformLists.System),
 		toolchain,
 		slices.Concat(sharedLists.Never, platformLists.Never),
-		slices.Concat(sharedLists.Closed, platformLists.Closed),
 		slices.Concat(sharedLists.NoWrite, platformLists.NoWrite),
 	}
 }
@@ -187,7 +186,6 @@ func TestSystemReadsTheBoundaries(t *testing.T) {
 			{Name: "asdf", Read: []string{"~/.asdf"}, Env: map[string]string{"ASDF_DATA_DIR": "~/.asdf", "ASDF_HOME_TEST": "~/.asdf"}},
 			{Name: "gone", Read: []string{"~/gone", "~/late"}, Env: map[string]string{"GONE": "~/gone"}},
 		},
-		Closed: []string{"~/Documents"},
 	})
 	brewVar = []string{filepath.Join(base, "usr", "var")}
 	s := &Sandbox{self: filepath.Join(base, "self-link")}
@@ -196,7 +194,7 @@ func TestSystemReadsTheBoundaries(t *testing.T) {
 
 	assert.Equal(t, FilePolicy{
 		Read: []string{filepath.Join(base, "usr"), self, d[0], d[1], d[3], d[2]},
-		Deny: []string{filepath.Join(base, "usr", "var"), filepath.Join(home, "Documents")},
+		Deny: []string{filepath.Join(base, "usr", "var")},
 	}, got.Files)
 	assert.Equal(t, []string{"ASDF_DATA_DIR=" + d[1], "ASDF_HOME_TEST=" + d[1]}, got.Env)
 	assert.True(t, got.Asdf)
@@ -261,19 +259,19 @@ func TestTheReadGroupsAddUpToWhatEveryRunReads(t *testing.T) {
 	}
 }
 
-// A toolchain folder that links to a Closed folder is not read, since the Deny
-// on that folder wins the tie; one inside a Closed folder is, since the deeper
-// rule wins.
+// A toolchain folder that links to a closed folder, such as Homebrew's var,
+// is not read, since the Deny on that folder wins the tie; one inside a
+// closed folder is, since the deeper rule wins.
 func TestAToolchainLinkToAClosedFolderIsNotRead(t *testing.T) {
 	// withLists changes the package's lists, so this test stays serial.
 	base := realpath.Resolved(t.TempDir())
 	home := filepath.Join(base, "home")
-	d := mkdirs(t, home, "Documents/tools")
-	require.NoError(t, os.Symlink(filepath.Join(home, "Documents"), filepath.Join(home, ".nvm")))
+	d := mkdirs(t, home, "var/tools")
+	require.NoError(t, os.Symlink(filepath.Join(home, "var"), filepath.Join(home, ".nvm")))
 	withLists(t, Lists{
-		Toolchain: []Location{{Name: "nvm", Read: []string{"~/.nvm"}}, {Name: "tools", Read: []string{"~/Documents/tools"}}},
-		Closed:    []string{"~/Documents"},
+		Toolchain: []Location{{Name: "nvm", Read: []string{"~/.nvm"}}, {Name: "tools", Read: []string{"~/var/tools"}}},
 	})
+	brewVar = []string{filepath.Join(home, "var")}
 	s := &Sandbox{self: "/usr/bin/true"}
 
 	got := s.System(home, "/bin/sh")
@@ -407,6 +405,20 @@ func TestAShellLinkReadsWhereItLeads(t *testing.T) {
 	read := s.System(home, filepath.Join(d[0], "bash")).Files.Read
 
 	assert.Equal(t, []string{realpath.Resolved(s.self), d[0], d[1], d[2]}, read)
+}
+
+// System closes no folder of the home, so ~/Documents, ~/Desktop and
+// ~/Downloads are granted whole like any other.
+func TestSystemClosesNoFolderOfTheHome(t *testing.T) {
+	t.Parallel()
+
+	home := realpath.Resolved(t.TempDir())
+	mkdirs(t, home, "Documents", "Desktop", "Downloads")
+	s := &Sandbox{self: "/usr/bin/true"}
+
+	for _, p := range s.System(home, "/bin/sh").Files.Deny {
+		assert.False(t, realpath.Within(p, home), p)
+	}
 }
 
 // A Toolchain folder inside a Never path makes no rule, so a policy of

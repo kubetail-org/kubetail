@@ -45,7 +45,7 @@ import (
 func newFolderServer(t *testing.T) (*httptest.Server, string) {
 	t.Helper()
 	home := testutil.GrantableDir(t)
-	for _, d := range []string{".ssh", "code", "Documents"} {
+	for _, d := range []string{".ssh", "code", "var"} {
 		require.NoError(t, os.MkdirAll(filepath.Join(home, d), 0o755))
 	}
 	store, err := settings.Open(appdbtest.Open(t))
@@ -53,7 +53,7 @@ func newFolderServer(t *testing.T) (*httptest.Server, string) {
 	security := settings.NewService(store, func() foldercheck.Boundaries {
 		return foldercheck.Boundaries{
 			Never: []string{filepath.Join(home, ".ssh")},
-			Open:  sandbox.FilePolicy{Read: []string{"/usr", filepath.Join(home, ".nvm"), "/opt/zsh"}, Deny: []string{filepath.Join(home, "Documents")}},
+			Open:  sandbox.FilePolicy{Read: []string{"/usr", filepath.Join(home, ".nvm"), "/opt/zsh"}, Deny: []string{filepath.Join(home, "var")}},
 			Reads: sandbox.Reads{
 				System: []string{"/usr"},
 				Toolchains: []sandbox.ToolchainReads{
@@ -419,7 +419,7 @@ func TestFolderBoundariesStateWatchFollowsThePath(t *testing.T) {
 	events := sseEvents(t, resp)
 	first := boundariesFrame(t, events)
 	assert.Equal(t, []any{filepath.Join(home, ".ssh")}, first["never"])
-	assert.Equal(t, []any{filepath.Join(home, "Documents")}, first["closed"])
+	assert.Equal(t, []any{filepath.Join(home, "var")}, first["closed"])
 	assert.Contains(t, first["wide"], home)
 
 	res := post(t, srv, `mutation { sandboxPathSet(value: "$PATH:~/code") { value } }`)

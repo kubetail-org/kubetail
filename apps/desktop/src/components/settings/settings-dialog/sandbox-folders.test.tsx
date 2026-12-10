@@ -208,7 +208,7 @@ describe('SandboxFolderGroups', () => {
     expect(within(rows[1]).getByRole('combobox')).toBeDisabled();
   });
 
-  it('says a folder inside a closed one may meet a macOS prompt, on macOS alone', () => {
+  it('says a folder inside Documents may meet a macOS prompt, on macOS alone', () => {
     withFolders({ always: [folder('/Users/ren/Documents/runbooks')] });
     const { unmount } = render(<SandboxFolderGroups path={pathOf()} />);
     expect(screen.queryByText(/macOS may ask/)).toBeNull();
@@ -248,7 +248,7 @@ describe('SandboxFolderGroups', () => {
   it('lists what is never readable, and the folders only a folder inside of can be granted', async () => {
     withFolders({
       never: ['/Users/ren/.ssh', '/Users/ren/.aws '],
-      closed: ['/Users/ren/Documents', '/opt/homebrew/var'],
+      closed: ['/opt/homebrew/var'],
     });
     render(<SandboxFolderGroups path={pathOf()} />);
     await userEvent.click(screen.getByRole('button', { name: 'Closed folders' }));
@@ -263,7 +263,7 @@ describe('SandboxFolderGroups', () => {
       within(inside)
         .getAllByRole('listitem')
         .map((li) => li.textContent),
-    ).toEqual(['/Users/ren/Documents', '/opt/homebrew/var']);
+    ).toEqual(['/opt/homebrew/var']);
     expect(screen.queryByText(/other users/)).toBeNull();
   });
 
@@ -459,7 +459,7 @@ describe('SandboxFolderGroups', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 
-  it('says a closed folder itself may meet a macOS prompt, and nothing before the home is known', () => {
+  it('says Documents itself may meet a macOS prompt, and nothing before the home is known', () => {
     mac.current = true;
     withFolders({ always: [folder('/Users/ren/Desktop')] });
     const { unmount } = render(<SandboxFolderGroups path={pathOf()} />);

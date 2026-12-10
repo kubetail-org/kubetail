@@ -38,8 +38,8 @@ import (
 )
 
 // grantFixture is a home in miniature: a never-readable .ssh, a toolchain
-// folder, a closed Documents, and a startup file, beside a system folder
-// every run reads.
+// folder and a startup file, beside a system folder every run reads, with
+// a closed var inside it.
 type grantFixture struct {
 	base, home, system string
 	boundaries         foldercheck.Boundaries
@@ -49,13 +49,13 @@ func newGrantFixture(t *testing.T) *grantFixture {
 	t.Helper()
 	base := testutil.GrantableDir(t)
 	f := &grantFixture{base: base, home: filepath.Join(base, "home"), system: filepath.Join(base, "usr")}
-	for _, d := range []string{"home/.ssh", "home/.local/bin", "home/Documents/project", "home/code/svc", "home/Library/Keychains", "usr/local/bin"} {
+	for _, d := range []string{"home/.ssh", "home/.local/bin", "usr/var/project", "home/code/svc", "home/Library/Keychains", "usr/local/bin"} {
 		require.NoError(t, os.MkdirAll(filepath.Join(base, d), 0o755))
 	}
 	require.NoError(t, os.WriteFile(filepath.Join(f.home, ".zshrc"), nil, 0o644))
 	f.boundaries = foldercheck.Boundaries{
 		Never:   []string{f.in(".ssh"), f.in("Library/Keychains")},
-		Open:    sandbox.FilePolicy{Read: []string{f.system, f.in(".local/bin")}, Deny: []string{f.in("Documents")}},
+		Open:    sandbox.FilePolicy{Read: []string{f.system, f.in(".local/bin")}, Deny: []string{filepath.Join(f.system, "var")}},
 		Home:    f.home,
 		NoWrite: []string{f.in(".zshrc"), f.in(".config/fish")},
 	}
@@ -120,7 +120,7 @@ func TestTheBoundariesAreASnapshot(t *testing.T) {
 	assert.Equal(t, int32(1), calls.Load(), "the checks read the snapshot, never the boundaries")
 	never, closed := s.Hidden()
 	assert.Equal(t, []string{f.in(".ssh"), f.in("Library/Keychains")}, never)
-	assert.Equal(t, []string{f.in("Documents")}, closed)
+	assert.Equal(t, []string{filepath.Join(f.system, "var")}, closed)
 
 	require.NoError(t, s.RefreshPath(t.Context()))
 	assert.Equal(t, int32(2), calls.Load(), "a refresh takes the snapshot again")
@@ -311,9 +311,9 @@ func TestAClosedFolderOpensOnlyAFolderInsideIt(t *testing.T) {
 	s := NewService(store, func() foldercheck.Boundaries { return f.boundaries }, nil, nil, "")
 	closed, err := s.ClosedFolders(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, []string{f.in("Documents")}, closed)
-	assert.Equal(t, "closed", ruleOf(t, s.CheckFolder(t.Context(), f.in("Documents"), foldercheck.Read)))
-	assert.NoError(t, s.CheckFolder(t.Context(), f.in("Documents/project"), foldercheck.Read))
+	assert.Equal(t, []string{filepath.Join(f.system, "var")}, closed)
+	assert.Equal(t, "closed", ruleOf(t, s.CheckFolder(t.Context(), filepath.Join(f.system, "var"), foldercheck.Read)))
+	assert.NoError(t, s.CheckFolder(t.Context(), filepath.Join(f.system, "var", "project"), foldercheck.Read))
 }
 
 func TestWideIsTheHomeAndEachFolderOverIt(t *testing.T) {

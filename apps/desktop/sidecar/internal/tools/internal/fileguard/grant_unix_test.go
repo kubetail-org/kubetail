@@ -32,7 +32,7 @@ import (
 )
 
 // grantHome is a home of the test's own with a never-readable .ssh holding a
-// key, a closed Documents holding a project, and a code folder; and a fence
+// key, a closed var holding a project, and a code folder; and a fence
 // whose hidden sets name the two, resolved.
 type grantHome struct {
 	home  string
@@ -44,8 +44,8 @@ func newGrantHome(t *testing.T) grantHome {
 	base := testutil.GrantableDir(t)
 	home := filepath.Join(base, "home")
 	for rel, body := range map[string]string{
-		".ssh/id_ed25519": "key", ".netrc": "netrc", "Documents/notes.txt": "notes",
-		"Documents/project/a.txt": "a", "code/svc/main.go": "package main", "code/README": "readme",
+		".ssh/id_ed25519": "key", ".netrc": "netrc", "var/notes.txt": "notes",
+		"var/project/a.txt": "a", "code/svc/main.go": "package main", "code/README": "readme",
 	} {
 		p := filepath.Join(home, rel)
 		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
@@ -54,7 +54,7 @@ func newGrantHome(t *testing.T) grantHome {
 	fence, err := NewFence(filepath.Join(base, "kubetail"))
 	require.NoError(t, err)
 	fence = fence.WithHidden(func() (never, closed []string) {
-		return []string{filepath.Join(home, ".ssh"), filepath.Join(home, ".netrc")}, []string{filepath.Join(home, "Documents")}
+		return []string{filepath.Join(home, ".ssh"), filepath.Join(home, ".netrc")}, []string{filepath.Join(home, "var")}
 	})
 	return grantHome{home: home, fence: fence}
 }
@@ -70,15 +70,15 @@ func TestGrantedComparesResolvedPaths(t *testing.T) {
 	got, ok := g.fence.Granted(t.Context(), []session.Folder{home}, g.in("../home-link/code/README"))
 	assert.True(t, ok, "a path under a link to a grant matches it")
 	assert.Equal(t, home, got)
-	for _, p := range []string{g.in(".ssh/id_ed25519"), g.in("alias/id_ed25519"), g.in(".netrc"), g.in("Documents/notes.txt"), g.in("Documents/project/a.txt")} {
+	for _, p := range []string{g.in(".ssh/id_ed25519"), g.in("alias/id_ed25519"), g.in(".netrc"), g.in("var/notes.txt"), g.in("var/project/a.txt")} {
 		_, ok = g.fence.Granted(t.Context(), []session.Folder{home}, p)
 		assert.False(t, ok, "%s is hidden under a granted home", p)
 	}
 	_, ok = g.fence.Granted(t.Context(), []session.Folder{home}, g.in("code/new/file"))
 	assert.True(t, ok, "a path not yet made is judged through its deepest folder")
 
-	project := session.Folder{Path: g.in("Documents/project")}
-	got, ok = g.fence.Granted(t.Context(), []session.Folder{home, project}, g.in("Documents/project/a.txt"))
+	project := session.Folder{Path: g.in("var/project")}
+	got, ok = g.fence.Granted(t.Context(), []session.Folder{home, project}, g.in("var/project/a.txt"))
 	assert.True(t, ok, "a closed folder above the grant is the grant it opens")
 	assert.Equal(t, project, got)
 
