@@ -310,9 +310,8 @@ never touches the filesystem**: a UNC path touched before the user decides start
 **The wrapper** (`wrapper.go`) sources the snapshot (outside the sandbox) and `eval`s the quoted
 command. On Windows it is a file, never a command line, which MSYS would reparse. **The snapshot**
 (`snapshot.go`) is the user's profile, dumped once per start, for commands outside the sandbox alone;
-its stop kills the shell and waits for its reap, on Unix the forwarder's, which leads the shell's
-group. → [bash runs the login
-shell](../../../docs/security/2026-09-23-bash-runs-the-login-shell.md).
+its stop kills the shell's group and waits for the reap, on Unix through the forwarder. → [bash
+runs the login shell](../../../docs/security/2026-09-23-bash-runs-the-login-shell.md).
 
 **A stop is the runner's record** (`result.Stop`), never read off the exit code, and **a stopped
 command is always an error result**. A cancel kills at once. →
@@ -325,4 +324,5 @@ that failed ends with `sandboxLine`, so the model knows the sandbox may be why.
 
 **A background command** (`run_in_background`) is approved like any other. `startTask` is bounded by
 the call's context only until the process starts, then clears the `exec.Cmd`'s `Cancel`; the chat
-holds the task from there. `TaskStop` (`tools/taskstop`) is the model's stop.
+holds the task from there. Inside the sandbox or out, a task ends with the app: outside, it starts
+through `outside.Command`. `TaskStop` (`tools/taskstop`) is the model's stop.

@@ -44,6 +44,9 @@ func initMain(args []string) int {
 	if err != nil {
 		return fail(os.Stderr, initSubcommand, "bad arguments", err)
 	}
+	if a.control >= 0 {
+		return initOutside(a)
+	}
 	if a.stderrOnStdin {
 		if err := takeStderr(); err != nil {
 			return fail(os.Stderr, initSubcommand, "cannot take the run's stderr", err)
@@ -69,12 +72,7 @@ func initMain(args []string) int {
 		}
 		go accept(ln, a.socket, minAcceptWait)
 	}
-	// The forwarder shares the child's process group, so a stop reaches both,
-	// and it waits for the child either way. Caught and dropped, never
-	// ignored: an ignored signal stays ignored across exec, and a shell cannot
-	// trap one that was ignored when it started. A caught one is reset to its
-	// default in the child.
-	signal.Notify(make(chan os.Signal, 1), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+	dropStops()
 	first := os.Getpid() == 1
 	if first { // coverage:ignore only the sandbox's PID 1 guards its memory, and it writes no coverage
 		if err := guardMemory(); err != nil {
@@ -96,6 +94,15 @@ func initMain(args []string) int {
 		return fail(os.Stderr, initSubcommand, "cannot start "+a.argv[0], err)
 	}
 	return waitFor(pid, first)
+}
+
+// dropStops catches and drops SIGTERM, SIGINT and SIGHUP. The forwarder
+// shares a sandboxed child's process group, so a stop reaches both, and it
+// waits for the child either way. Caught, never ignored: an ignored signal
+// stays ignored across exec, and a shell cannot trap one that was ignored when
+// it started. A caught one is reset to its default in the child.
+func dropStops() {
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 }
 
 // inheritListener is the listener on fd. net.FileListener keeps a

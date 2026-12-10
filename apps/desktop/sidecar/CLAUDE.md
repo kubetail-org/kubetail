@@ -280,7 +280,7 @@ Each holds what a run's proxy under `internal/run` signs with.
   last answered; a retrieval holds the turn until the SDK's refresh ends, even once its caller has
   given up, or until `retrieveTimeout`, after which its chain is unloaded. **A `credential_process`
   runs quiet** (`process_unix.go`): no stdin, no stderr (the host logs the sidecar's stderr as is),
-  in a session of its own so it has no terminal to prompt on. The SDK's timeout kills its process
+  in a session of its own so it has no terminal to prompt on. Its one-minute timeout kills its process
   group; a descendant that left the group is waited for no longer than `helperWaitDelay`. A role assumed from a source profile's
   process is no login. The package is Unix-only: Windows has no sandbox to reach AWS from. →
   [ADR](../docs/adr/2026-11-18-a-runs-aws-identity-follows-its-chats-cluster.md).

@@ -1,9 +1,19 @@
 # internal/run — what confines one run
 
-Leaves that know no tool and no record: the login shell, run folders, the session, the sandbox,
-permissions, the cluster proxy and each cloud platform's proxy. A tool imports these; none imports
-a tool.
+Leaves that know no tool and no record: the start outside the sandbox, the login shell, run
+folders, the session, the sandbox, permissions, the cluster proxy and each cloud platform's
+proxy. A tool imports these; none imports a tool.
 Posture and the tests that pin it: [`docs/security-model.md`](../../../docs/security-model.md).
+
+## A process outside the sandbox (`outside`)
+
+**A process outside the sandbox starts through `outside.Command`, one inside it through
+`Sandbox.Command`** (`open` in `lib/oauth/browser` excepted). On Unix the forwarder starts it in a
+group that dies with the sidecar while the forwarder lives. **Stop it by its `Cmd`** (`Stop`,
+`Kill`), never by pid; start and wait through `Cmd`, not exec. A caller replacing
+`SysProcAttr` keeps `Setpgid` or `Setsid`, `Dir` unset. Its test binary runs `sandbox.Main` in
+`TestMain`; each site has an `outsidetest` kill test. →
+[ADR](../../../docs/adr/2026-12-10-start-every-process-outside-the-sandbox-through-one-function.md)
 
 ## The user's shell (`shellread`, `app/userenv`)
 
@@ -14,9 +24,7 @@ Windows), and again on Refresh PATH, which sets the sandbox's `PATH` and needs a
 too; its `Keys` are never set on the process. The shell is the account record's (`accountShell`), never `$SHELL`. The environment is scrubbed and `PATH` starts at
 `DefaultPath`. **`app/userenv` reads the user's environment** (`Resolve`, `Environ`) through
 **`shellread.Read`**; `tools/bash` takes its snapshot through it too. Each asks for an answer, never
-a command. Each run starts under `sandbox.Unconfined`, the forwarder with the process's lifeline
-and no policy, so it dies with the sidecar; a test binary that reaches `shellread.Read` calls
-`sandbox.Main` from its `TestMain`. → [ADR: the login shell runs outside the sandbox](../../../docs/adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md),
+a command. Each run starts through `outside.Command`, in the home. → [ADR: the login shell runs outside the sandbox](../../../docs/adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md),
 [security record](../../../docs/security/2026-12-10-the-login-shell-runs-outside-the-sandbox.md).
 **`Environ`** is the one read of the whole environment, for *Import from shell* alone: `env -0`
 between markers, never logged, never set on the process →
@@ -142,8 +150,8 @@ by name. **Under `--memory` or `--processes` it execs through a raw `execve` wit
 first** (`execLimited`): an allocation past `RLIMIT_AS` crashes the runtime.
 
 **The forwarder is `kubetail-sidecar sandbox-init`** (`forward.go`), reached through `sandbox.Main`
-before `main` reads a flag; `ForwarderArgs` is the one writer of its command line. On Linux a run
-with the internet starts as `sandbox-pasta` (`pasta_linux.go`), which keeps pasta's own output out
+before `main` reads a flag; `ForwarderArgs` and `OutsideArgs` write its command line. On Linux a
+run with the internet starts as `sandbox-pasta` (`pasta_linux.go`), which keeps pasta's own output out
 of the run's and hands the run's stderr to `sandbox-init` on stdin. The forwarder relays its one
 port to the socket, reaps as PID 1, and checks nothing (every check is the proxy's). **It catches
 and drops `SIGTERM`/`SIGINT`/`SIGHUP` with `signal.Notify`, never `signal.Ignore`**: an ignored

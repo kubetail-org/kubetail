@@ -26,6 +26,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellread"
 )
@@ -143,7 +144,7 @@ func run(parent context.Context, s spec) result {
 	s.hooks.waitBeforeReap(ctx)
 	_ = cmd.Wait() // the verdict is ProcessState's; Wait's error can be the context's
 	res := result{Stop: g.reap()}
-	_ = signalGroup(cmd, syscall.SIGKILL)
+	_ = cmd.signal(syscall.SIGKILL)
 	s.hooks.waitAfterReap(ctx)
 	awaitCopy(read, r, s.pipeGrace)
 	_ = r.Close()
@@ -171,15 +172,64 @@ func startError(ctx context.Context, err error, timeout time.Duration) string {
 	}
 }
 
-// shellCmd is bash on s.command in s.dir, through the sandbox when s has one, in
-// a process group of its own, its stdout and stderr on w, or why the sandbox
-// cannot run it. ctx is what exec kills it on; a task passes none.
+// process is bash's process: a sandboxed run's, or a command's outside the
+// sandbox, whose Start returns once bash has started, and whose group is
+// signalled through its forwarder.
+type process struct {
+	*exec.Cmd
+	outside *outside.Cmd // nil for a sandboxed run
+}
+
+// Start starts bash.
+func (p process) Start() error {
+	if p.outside != nil {
+		return p.outside.Start()
+	}
+	return p.Cmd.Start()
+}
+
+// StartContext starts bash, ctx bounding the start alone of a command outside
+// the sandbox: one it outlasts is killed, and is ctx's error. A sandboxed
+// run's start is bounded by the ctx it was made with.
+func (p process) StartContext(ctx context.Context) error {
+	if p.outside != nil {
+		return p.outside.StartContext(ctx)
+	}
+	return p.Cmd.Start()
+}
+
+// Wait waits for bash.
+func (p process) Wait() error {
+	if p.outside != nil {
+		return p.outside.Wait()
+	}
+	return p.Cmd.Wait()
+}
+
+// signal sends SIGTERM or SIGKILL to bash's process group: bash and everything
+// it started that stayed in it. Called only once Start has succeeded.
+func (p process) signal(sig syscall.Signal) error {
+	switch {
+	case p.outside == nil:
+		return syscall.Kill(-p.Process.Pid, sig)
+	case sig == syscall.SIGKILL:
+		return p.outside.Kill()
+	default:
+		return p.outside.Stop()
+	}
+}
+
+// shellCmd is bash on s.command in s.dir, through the sandbox when s has one and
+// outside.Command when it has none, in a process group of its own, its stdout
+// and stderr on w, or why it cannot start. ctx is what exec kills it on; a
+// task passes none. Either way the command, a task included, ends with the
+// sidecar.
 //
 // A sandboxed run also leads a session of its own, so it has no controlling
 // terminal: input pushed into one (TIOCSTI) is run by whatever reads it,
 // outside the sandbox. The sidecar has one when started from a terminal.
-func shellCmd(ctx context.Context, s spec, w *os.File) (*exec.Cmd, error) {
-	var cmd *exec.Cmd
+func shellCmd(ctx context.Context, s spec, w *os.File) (process, error) {
+	var p process
 	attr := &syscall.SysProcAttr{Setpgid: true}
 	if s.sandboxedRun != nil {
 		r := s.sandboxedRun.run
@@ -187,24 +237,29 @@ func shellCmd(ctx context.Context, s spec, w *os.File) (*exec.Cmd, error) {
 		if s.args != nil {
 			r.Args = s.args
 		}
-		var err error
-		if cmd, err = s.sandboxedRun.boxer.Command(ctx, r); err != nil {
-			return nil, err
+		cmd, err := s.sandboxedRun.boxer.Command(ctx, r)
+		if err != nil {
+			return process{}, err
 		}
+		p.Cmd = cmd
 		attr = &syscall.SysProcAttr{Setsid: true}
 	} else {
-		cmd = exec.CommandContext(ctx, s.shell, "-c", s.command)
-		cmd.Dir, cmd.Env = s.dir, outsideEnv(os.Environ(), s.env, s.dir)
+		cmd, err := outside.Command(ctx, s.dir, s.shell, "-c", s.command)
+		if err != nil {
+			return process{}, err
+		}
+		p.Cmd, p.outside = cmd.Cmd, cmd
+		p.Env = outsideEnv(os.Environ(), s.env, s.dir)
 	}
-	cmd.Stdout, cmd.Stderr = w, w
-	cmd.SysProcAttr = attr
-	return cmd, nil
+	p.Stdout, p.Stderr = w, w
+	p.SysProcAttr = attr
+	return p, nil
 }
 
 // stopBash is cmd.Cancel. exec can run it after the OS has reaped bash and
 // before Wait returns, so a bash already collected exited on its own: nothing is
 // recorded and nothing is sent to a group id that may be free by now.
-func stopBash(parent context.Context, cmd *exec.Cmd, g *guard, killGrace time.Duration) error {
+func stopBash(parent context.Context, cmd process, g *guard, killGrace time.Duration) error {
 	if errors.Is(cmd.Process.Signal(syscall.Signal(0)), os.ErrProcessDone) {
 		return os.ErrProcessDone
 	}
@@ -213,14 +268,8 @@ func stopBash(parent context.Context, cmd *exec.Cmd, g *guard, killGrace time.Du
 		return nil
 	}
 	if why == stopCancel {
-		return signalGroup(cmd, syscall.SIGKILL)
+		return cmd.signal(syscall.SIGKILL)
 	}
-	go g.escalate(parent, killGrace, func() { _ = signalGroup(cmd, syscall.SIGKILL) })
-	return signalGroup(cmd, syscall.SIGTERM)
-}
-
-// signalGroup sends sig to the command's process group: bash and everything it
-// started that stayed in it. Called only once Start has succeeded.
-func signalGroup(cmd *exec.Cmd, sig syscall.Signal) error {
-	return syscall.Kill(-cmd.Process.Pid, sig)
+	go g.escalate(parent, killGrace, func() { _ = cmd.signal(syscall.SIGKILL) })
+	return cmd.signal(syscall.SIGTERM)
 }

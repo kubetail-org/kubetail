@@ -18,12 +18,10 @@ package sandbox
 
 import (
 	"bufio"
-	"errors"
 	"io"
 	"math"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"syscall"
 	"testing"
@@ -133,57 +131,6 @@ func TestTheForwarderEndsTheRunAtTheLifelinesEOF(t *testing.T) {
 	requireEndsWithTheLifeline(t, cmd, w)
 
 	assert.Equal(t, 128+int(syscall.SIGKILL), ExitCode(cmd.ProcessState), "the kill reached the forwarder too")
-}
-
-// An unconfined command runs under the forwarder with the process's lifeline,
-// in the directory and environment it is given, and one it cannot start exits
-// InitFailed.
-func TestAnUnconfinedCommandRunsUnderTheLifeline(t *testing.T) {
-	t.Parallel()
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	require.NoError(t, err)
-
-	cmd, err := Unconfined(dir, "/bin/sh", "-c", `printf '%s %s' "$GIVEN" "$(pwd -P)"`)
-	require.NoError(t, err)
-	assert.Empty(t, cmd.Dir, "the forwarder changes into the directory, not the fork")
-	cmd.Env = []string{"GIVEN=yes"}
-	code, stdout, _ := runInit(t, cmd)
-	assert.Equal(t, 0, code)
-	assert.Equal(t, "yes "+dir, stdout)
-	lifeline, err := processLifeline.get()
-	require.NoError(t, err)
-	assert.Equal(t, []*os.File{lifeline}, cmd.ExtraFiles)
-
-	for _, args := range [][]string{{dir, "/nonexistent/shell"}, {filepath.Join(dir, "gone"), "/bin/sh"}} {
-		cmd, err = Unconfined(args[0], args[1])
-		require.NoError(t, err)
-		code, _, stderr := runInit(t, cmd)
-		assert.Equal(t, InitFailed, code)
-		assert.Contains(t, stderr, "sandbox-init: cannot start "+args[1])
-	}
-}
-
-// A lifeline that could not be made is made by a later call, and one made is
-// kept.
-func TestALifelineThatFailedIsMadeAgain(t *testing.T) {
-	t.Parallel()
-	made := 0
-	once := &lifelineOnce{make: func() (*os.File, error) {
-		made++
-		if made == 1 {
-			return nil, errors.New("no descriptor")
-		}
-		return os.Stdin, nil
-	}}
-
-	_, err := once.get()
-	require.Error(t, err)
-	for range 2 {
-		file, err := once.get()
-		require.NoError(t, err)
-		assert.Same(t, os.Stdin, file)
-	}
-	assert.Equal(t, 2, made)
 }
 
 // A forwarder told of a lifeline it was not given fails before its child

@@ -1024,7 +1024,7 @@ func TestTheDefinitionIsTheReferences(t *testing.T) {
 		"A `cd` does not carry to the next call: set `workdir` instead of starting a command with `cd`. "+
 		"Shell state (env vars, functions) does not persist; outside the sandbox, the shell is initialized from the user's profile.\n")
 	assert.Contains(t, def.Description, "- `run_in_background` runs the command detached: it keeps running across turns and re-invokes you when it exits. "+
-		"No `&` needed. Check on it with `Read` on its output file; stop it with `TaskStop`.\n")
+		"It ends when Kubetail quits, in the sandbox or outside it. No `&` needed. Check on it with `Read` on its output file; stop it with `TaskStop`.\n")
 	assert.NotContains(t, def.Description, "network", "the schema's property says it")
 	assert.NotContains(t, def.Description, "Monitor")
 	assert.NotContains(t, string(def.InputSchema), "dangerouslyDisableSandbox")
@@ -1519,4 +1519,10 @@ func typedDefaultPath(context.Context) (settings.RunPath, error) {
 		list.Search = append(list.Search, settings.PathFolder{Path: dir, Origin: settings.OriginTyped})
 	}
 	return list, nil
+}
+
+// A bash that cannot be started has no version.
+func TestAMissingBashHasNoVersion(t *testing.T) {
+	t.Parallel()
+	assert.Empty(t, readVersion(filepath.Join(t.TempDir(), "bash")))
 }

@@ -17,6 +17,7 @@
 package gcpauth
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -25,7 +26,25 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside/outsidetest"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 )
+
+// TestMain answers the forwarder gcloud starts under, and the starter
+// TestAGcloudEndsWithTheSidecar kills.
+func TestMain(m *testing.M) {
+	if code, ok := sandbox.Main(os.Args); ok {
+		testutil.ExitHelper(code)
+	}
+	outsidetest.Main(map[string]func(string){
+		"gcloud": func(program string) {
+			_, _ = runner(program)(context.Background(), false)
+		},
+	})
+	os.Exit(m.Run())
+}
 
 func TestOutputPastTheBoundIsRefused(t *testing.T) {
 	program := filepath.Join(t.TempDir(), "gcloud")
@@ -52,4 +71,10 @@ func TestTheRunnerReadsGcloudsOutput(t *testing.T) {
 	_, err = runner("false")(t.Context(), false)
 	_, isExit := errors.AsType[*exec.ExitError](err)
 	assert.True(t, isExit, "%v", err)
+}
+
+// A gcloud outlives no sidecar: killed mid-run, the sidecar leaves nothing of
+// its group running.
+func TestAGcloudEndsWithTheSidecar(t *testing.T) {
+	outsidetest.RequireEndsWithItsStarter(t, "gcloud")
 }

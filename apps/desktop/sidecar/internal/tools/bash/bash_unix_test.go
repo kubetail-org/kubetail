@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,6 +40,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside/outsidetest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/rundir"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/session"
@@ -226,6 +228,7 @@ func TestRunKillsTheGroupOnCancel(t *testing.T) {
 	h.awaitStarted(t)
 	cancel()
 	r := testutil.Recv(t, res, "the run to end")
+	require.Empty(t, r.Error, "the command started")
 	assert.Equal(t, stopCancel, r.Stop)
 	assert.Equal(t, 137, r.ExitCode)
 	h.awaitGone(t)
@@ -335,19 +338,34 @@ func TestACommandSeesKubetailsOwnVariables(t *testing.T) {
 	assert.Equal(t, "1/"+strconv.Itoa(os.Getpid())+"/unset\n", r.Output)
 }
 
-// TestMain runs the drain test's helper when the test binary is started as one,
-// and the forwarder, the shell launcher and a cluster client when a sandboxed
-// run starts it as any of them.
+// TestMain runs the forwarder, the shell launcher and a cluster client when a
+// run starts the test binary as any of them, the drain test's helper when it
+// is started as one, and the starters the tests of a start outside the
+// sandbox kill. The forwarder comes first: a run outside the sandbox inherits
+// the drain test's variables.
 func TestMain(m *testing.M) {
+	if code, ok := sandbox.Main(os.Args); ok {
+		testutil.ExitHelper(code)
+	}
 	if ready := os.Getenv("KUBETAIL_BASH_HELPER_READY"); ready != "" {
 		testutil.ExitHelper(holdThePipe(ready, os.Getenv("KUBETAIL_BASH_HELPER_RELEASE")))
 	}
 	if os.Getenv("KUBETAIL_BASH_COVER_SEED") != "" {
 		os.Exit(0) // not ExitHelper: os.Exit runs the hook that writes the meta-data file
 	}
-	if code, ok := sandbox.Main(os.Args); ok {
-		testutil.ExitHelper(code)
-	}
+	outsidetest.Main(map[string]func(string){
+		"command": func(program string) {
+			run(context.Background(), outsideSpec(program))
+		},
+		"task": func(program string) {
+			if tk, err := startTask(context.Background(), outsideSpec(program), io.Discard); err == nil {
+				tk.Wait()
+			}
+		},
+		"version": func(program string) {
+			readVersion(program)
+		},
+	})
 	if len(os.Args) > 1 && os.Args[1] == clientCommand {
 		testutil.ExitHelper(runClient(os.Args[2:]))
 	}
@@ -770,7 +788,7 @@ func TestAStopAfterTheOSReapSendsNothing(t *testing.T) {
 
 	var seen []stop
 	g := newGuard(hooks{onStop: func(s stop) { seen = append(seen, s) }})
-	assert.ErrorIs(t, stopBash(t.Context(), cmd, g, time.Hour), os.ErrProcessDone)
+	assert.ErrorIs(t, stopBash(t.Context(), process{Cmd: cmd}, g, time.Hour), os.ErrProcessDone)
 	assert.Empty(t, seen)
 	assert.Equal(t, stopNone, g.reap())
 }
@@ -790,7 +808,7 @@ func TestAStopAfterTheReapSendsNothing(t *testing.T) {
 	var seen []stop
 	g := newGuard(hooks{onStop: func(s stop) { seen = append(seen, s) }})
 	g.reap()
-	require.NoError(t, stopBash(t.Context(), cmd, g, time.Hour))
+	require.NoError(t, stopBash(t.Context(), process{Cmd: cmd}, g, time.Hour))
 	assert.Empty(t, seen)
 
 	// Nothing was sent, so bash is still reading, and exits cleanly on a line.
@@ -1776,4 +1794,55 @@ func TestUserShellTakesAnAbsoluteExecutableSHELL(t *testing.T) {
 	t.Setenv("SHELL", notExecutable)
 	_, ok = userShell()
 	require.False(t, ok)
+}
+
+// outsideSpec is a run of program outside the sandbox, with every bound an
+// hour.
+func outsideSpec(program string) spec {
+	return spec{
+		shell: "/bin/sh", dir: os.TempDir(), command: program, capture: 1024,
+		timeout: time.Hour, killGrace: time.Hour, pipeGrace: time.Hour,
+	}
+}
+
+// A command outside the sandbox outlives no sidecar: killed mid-run, the
+// sidecar leaves nothing of the command's group running.
+func TestACommandOutsideTheSandboxEndsWithTheSidecar(t *testing.T) {
+	t.Parallel()
+	outsidetest.RequireEndsWithItsStarter(t, "command")
+}
+
+// The bash --version read outlives no sidecar either.
+func TestTheVersionReadEndsWithTheSidecar(t *testing.T) {
+	t.Parallel()
+	outsidetest.RequireEndsWithItsStarter(t, "version")
+}
+
+// A shell that is missing starts no command outside the sandbox.
+func TestAMissingShellStartsNothingOutside(t *testing.T) {
+	t.Parallel()
+	w, err := os.CreateTemp(t.TempDir(), "out")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = w.Close() })
+
+	_, err = shellCmd(t.Context(), spec{shell: filepath.Join(t.TempDir(), "bash"), command: "true", dir: t.TempDir()}, w)
+	assert.ErrorIs(t, err, fs.ErrNotExist)
+}
+
+// A command outside the sandbox that never started is a start failure, in the
+// foreground and in the background, never an exit code: a command can exit
+// 125 itself.
+func TestACommandOutsideThatCannotStartIsAStartFailure(t *testing.T) {
+	t.Parallel()
+	s := outsideSpec("true")
+	s.dir = filepath.Join(t.TempDir(), "gone")
+
+	res := run(t.Context(), s)
+	assert.Contains(t, res.Error, "cannot start /bin/sh")
+	assert.NotContains(t, res.Error, "sandbox-init", "nothing blames a sandbox the command ran outside")
+	assert.Zero(t, res.ExitCode)
+
+	_, err := startTask(t.Context(), s, io.Discard)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cannot start /bin/sh")
 }

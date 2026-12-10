@@ -17,6 +17,7 @@
 package githubauth
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -24,7 +25,25 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside/outsidetest"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 )
+
+// TestMain answers the forwarder gh starts under, and the starter
+// TestAGhEndsWithTheSidecar kills.
+func TestMain(m *testing.M) {
+	if code, ok := sandbox.Main(os.Args); ok {
+		testutil.ExitHelper(code)
+	}
+	outsidetest.Main(map[string]func(string){
+		"gh": func(program string) {
+			_, _ = ghToken(program, time.Hour)(context.Background())
+		},
+	})
+	os.Exit(m.Run())
+}
 
 // fakeGhAt writes a gh that runs script, and answers its path. A test that
 // runs it stays serial: a fork in a parallel test can inherit the script's
@@ -61,4 +80,10 @@ func TestAGhThatFailsIsAnError(t *testing.T) { // serial: see fakeGhAt
 func TestAGhPastItsBoundIsKilled(t *testing.T) { // serial: see fakeGhAt
 	_, err := ghToken(fakeGhAt(t, "exec sleep 60\n"), 10*time.Millisecond)(t.Context())
 	assert.Equal(t, "timed out", failureOf(err))
+}
+
+// A gh outlives no sidecar: killed mid-run, the sidecar leaves nothing of
+// its group running.
+func TestAGhEndsWithTheSidecar(t *testing.T) {
+	outsidetest.RequireEndsWithItsStarter(t, "gh")
 }

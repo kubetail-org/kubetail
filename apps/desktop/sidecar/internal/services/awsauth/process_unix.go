@@ -18,8 +18,10 @@ package awsauth
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
-	"os/exec"
 	"syscall"
 	"time"
 
@@ -27,9 +29,11 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials/processcreds"
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
+
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside"
 )
 
-// quiet is cfg's credentials with a credential_process run by quietCommand:
+// quiet is cfg's credentials with a credential_process run by processProvider:
 // the SDK's own command hands the helper the sidecar's stderr, which the host
 // logs as is, and the helper's diagnostics can name accounts or hold a
 // credential. A process the SDK runs as an assumed role's source is built
@@ -38,8 +42,9 @@ func quiet(cfg aws.Config) aws.CredentialsProvider {
 	profile := sharedConfig(cfg)
 	switch {
 	case aws.IsCredentialsProvider(cfg.Credentials, (*processcreds.Provider)(nil)):
-		helper := quietCommand{line: profile.CredentialProcess, waitDelay: helperWaitDelay}
-		return aws.NewCredentialsCache(processcreds.NewProviderCommand(helper))
+		return aws.NewCredentialsCache(processProvider{
+			line: profile.CredentialProcess, timeout: processcreds.DefaultTimeout, waitDelay: helperWaitDelay,
+		})
 	case aws.IsCredentialsProvider(cfg.Credentials, (*stscreds.AssumeRoleProvider)(nil)) && runsProcess(profile):
 		return nil
 	}
@@ -83,23 +88,65 @@ func runsProcess(profile config.SharedConfig) bool {
 // once it has exited or been killed, before the wait for it ends anyway.
 const helperWaitDelay = 5 * time.Second
 
-// quietCommand runs a credential_process as the SDK does, through sh, but
-// with no stdin and no stderr: the sidecar's stdin is the host's pipe, and
-// its stderr the host's log. It leads a session of its own: with no
-// controlling terminal, a helper that would prompt fails at once rather than
-// stopping for input, and the SDK's timeout kills its process group whole. A
-// descendant that left the group keeps its output open no longer than
-// waitDelay, so a hung helper never holds the service's turn.
-type quietCommand struct {
+// processProvider runs a credential_process as the SDK's provider does,
+// through sh, and reads its answer as the SDK does, but with no stdin and no
+// stderr: the sidecar's stdin is the host's pipe, and its stderr the host's
+// log. It starts through outside.Command, so it ends with the sidecar, in a
+// session its forwarder leads: with no controlling terminal, a helper that
+// would prompt fails at once rather than stopping for input, and the timeout
+// kills its process group whole. A descendant that left the group keeps its
+// output open no longer than waitDelay, so a hung helper never holds the
+// service's turn.
+type processProvider struct {
 	line      string
+	timeout   time.Duration
 	waitDelay time.Duration
 }
 
-func (c quietCommand) NewCommand(ctx context.Context) (*exec.Cmd, error) {
-	cmd := exec.CommandContext(ctx, "sh", "-c", c.line)
+// Retrieve runs the helper and answers the credentials it prints. No error
+// carries the output, which can hold a key.
+func (p processProvider) Retrieve(ctx context.Context) (aws.Credentials, error) {
+	none := aws.Credentials{Source: processcreds.ProviderName}
+	ctx, cancel := context.WithTimeout(ctx, p.timeout)
+	defer cancel()
+	cmd, err := p.command(ctx)
+	if err != nil {
+		return none, err
+	}
+	out, err := cmd.Output()
+	if err != nil {
+		return none, fmt.Errorf("credential_process: %w", err)
+	}
+	var resp processcreds.CredentialProcessResponse
+	switch {
+	case json.Unmarshal(out, &resp) != nil:
+		return none, errors.New("credential_process: the output is not its JSON")
+	case resp.Version != 1:
+		return none, errors.New("credential_process: the output's Version is not 1")
+	case resp.AccessKeyID == "" || resp.SecretAccessKey == "":
+		return none, errors.New("credential_process: the output lacks a key")
+	}
+	creds := aws.Credentials{
+		Source:          processcreds.ProviderName,
+		AccessKeyID:     resp.AccessKeyID,
+		SecretAccessKey: resp.SecretAccessKey,
+		SessionToken:    resp.SessionToken,
+		AccountID:       resp.AccountID,
+	}
+	if resp.Expiration != nil {
+		creds.CanExpire, creds.Expires = true, *resp.Expiration
+	}
+	return creds, nil
+}
+
+// command is the helper's command, which ctx kills.
+func (p processProvider) command(ctx context.Context) (*outside.Cmd, error) {
+	cmd, err := outside.Command(ctx, "", "sh", "-c", p.line)
+	if err != nil {
+		return nil, err
+	}
 	cmd.Env = os.Environ()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = c.waitDelay
+	cmd.WaitDelay = p.waitDelay
 	return cmd, nil
 }

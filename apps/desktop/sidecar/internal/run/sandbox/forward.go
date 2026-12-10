@@ -49,6 +49,19 @@ func ForwarderArgs(r Relay) []string {
 	return append(args, "--")
 }
 
+// OutsideArgs is the forwarder's command line, after the executable, for a
+// command outside the sandbox: initSubcommand, the control pipe's read end on
+// ControlFD and the started pipe's write end on StartedFD, the directory dir
+// unless it is empty, and the -- the command follows. internal/run/outside is
+// its one caller.
+func OutsideArgs(dir string) []string {
+	args := []string{initSubcommand, controlFlag, strconv.Itoa(ControlFD), startedFlag, strconv.Itoa(StartedFD)}
+	if dir != "" {
+		args = append(args, dirFlag, dir)
+	}
+	return append(args, "--")
+}
+
 // InitFailed is the forwarder's or the shell launcher's own failure, clear of
 // the shell's 126 and 127. A command can exit 125 itself, so the subcommand's
 // line on stderr is what tells the two apart.
@@ -64,9 +77,12 @@ type initArgs struct {
 	// stderrOnStdin is set under sandbox-pasta, which passes the run's stderr
 	// on stdin.
 	stderrOnStdin bool
-	lifeline      int      // the lifeline's descriptor, -1 for none
-	dir           string   // the child's directory, empty for the forwarder's
-	argv          []string // the command to run as the child
+	// control and started are a command outside the sandbox's pipes
+	// (initOutside), -1 for none.
+	control, started int
+	lifeline         int      // the lifeline's descriptor, -1 for none
+	dir              string   // the child's directory, empty for the forwarder's
+	argv             []string // the command to run as the child
 }
 
 // lifelineFlag names the descriptor the lifeline (Sandbox.lifeline) arrives
@@ -86,6 +102,23 @@ const (
 // stderrOnStdinFlag is the flag that sets initArgs.stderrOnStdin.
 const stderrOnStdinFlag = "--stderr-on-stdin"
 
+// controlFlag and startedFlag name the descriptors a command outside the
+// sandbox's pipes arrive on: ControlFD and StartedFD, the first and second of
+// exec.Cmd.ExtraFiles.
+const (
+	controlFlag = "--control"
+	ControlFD   = 3
+	startedFlag = "--started"
+	StartedFD   = 4
+)
+
+// ControlStop and ControlKill are what the control pipe carries: a stop
+// (SIGTERM) and a kill (SIGKILL) of the command's group. Its EOF is a kill.
+const (
+	ControlStop = 's'
+	ControlKill = 'k'
+)
+
 // runStarted is what sandbox-init writes on the stderr sandbox-pasta gave
 // pasta once it holds the run's own: pasta's and bwrap's output before it is
 // theirs, and the run has started.
@@ -95,9 +128,10 @@ const runStarted = "\x00sandbox-init: started\x00"
 // it, so a stalled mount holds the forwarder and never a fork of the sidecar.
 const dirFlag = "--dir"
 
-// parseInitArgs reads [--stderr-on-stdin] [--lifeline <fd>] [--dir <path>] [--socket <path>
-// (--port <n> | --listener <fd>)] -- <argv…>, a socket with one of the two or
-// neither; flag stops at the --, so argv is never read as flags.
+// parseInitArgs reads [--stderr-on-stdin] [--lifeline <fd>] [--control <fd>
+// --started <fd>] [--dir <path>] [--socket <path> (--port <n> | --listener
+// <fd>)] -- <argv…>, a socket with one of the two or neither; flag stops at the
+// --, so argv is never read as flags.
 func parseInitArgs(args []string) (initArgs, error) {
 	var a initArgs
 	fs := flag.NewFlagSet(initSubcommand, flag.ContinueOnError)
@@ -106,6 +140,8 @@ func parseInitArgs(args []string) (initArgs, error) {
 	fs.IntVar(&a.port, "port", 0, "")
 	fs.IntVar(&a.listener, listenerFlag[2:], -1, "")
 	fs.BoolVar(&a.stderrOnStdin, stderrOnStdinFlag[2:], false, "")
+	fs.IntVar(&a.control, controlFlag[2:], -1, "")
+	fs.IntVar(&a.started, startedFlag[2:], -1, "")
 	lifelineVar(fs, &a.lifeline)
 	fs.StringVar(&a.dir, dirFlag[2:], "", "")
 	if err := fs.Parse(args); err != nil {
@@ -127,6 +163,10 @@ func parseInitArgs(args []string) (initArgs, error) {
 		return initArgs{}, errors.New("no --listener above the standard streams and apart from the lifeline")
 	case a.socket != "" && !hasListener && (a.port < 1 || a.port > 65535):
 		return initArgs{}, errors.New("no --port from 1 to 65535")
+	case set[controlFlag[2:]] != set[startedFlag[2:]]:
+		return initArgs{}, errors.New("--control without --started, or --started without --control")
+	case set[controlFlag[2:]] && (a.control < 3 || a.started < 3 || a.control == a.started):
+		return initArgs{}, errors.New("no --control and --started above the standard streams and apart")
 	case set[dirFlag[2:]] && !filepath.IsAbs(a.dir):
 		return initArgs{}, errors.New("no absolute --dir")
 	case len(a.argv) == 0:

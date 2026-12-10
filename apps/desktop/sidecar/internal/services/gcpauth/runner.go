@@ -19,8 +19,9 @@ import (
 	"context"
 	"errors"
 	"io"
-	"os/exec"
 	"time"
+
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside"
 )
 
 // maxOutput is the most of the helper's output read.
@@ -40,11 +41,14 @@ func runner(program string) func(ctx context.Context, refresh bool) ([]byte, err
 		if refresh {
 			args = append(args, "--force-auth-refresh")
 		}
-		cmd := exec.CommandContext(ctx, program, args...)
+		cmd, err := outside.Command(ctx, "", program, args...)
+		if err != nil {
+			return nil, err
+		}
 		cmd.WaitDelay = time.Second
 		out := &capped{max: maxOutput}
 		cmd.Stdout = out
-		err := cmd.Run()
+		err = cmd.Run()
 		if out.over {
 			return nil, errTooLong
 		}

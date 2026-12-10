@@ -356,6 +356,10 @@ func TestInitRefusesBadArguments(t *testing.T) {
 		"no socket":  {"--port", "1", "--", "true"},
 		"no port":    {"--socket", "s", "--", "true"},
 		"no command": {"--socket", "s", "--port", "1", "--"},
+		"no started": {"--control", "3", "--", "true"},
+		"no control": {"--started", "4", "--", "true"},
+		"one pipe":   {"--control", "3", "--started", "3", "--", "true"},
+		"stdin":      {"--control", "0", "--started", "4", "--", "true"},
 	} {
 		code, _, stderr := runInit(t, initCmd(args...))
 		assert.Equal(t, 125, code, name)
