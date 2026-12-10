@@ -59,7 +59,33 @@ gofile() {
   gofile linux/linux.go linux
   gofile linux/debug_windows.go linux debug
   gofile plain/plain.go plain
-  GOWORK=off run tagged_packages "$mod" debug
+  GOWORK=off run tagged_packages "$mod" linux debug
   [ "$status" -eq 0 ]
   [ "$output" = $'example.com/m\nexample.com/m/test\nexample.com/m/xtest' ]
+}
+
+@test "tagged_packages lists a package whose cgo files the tag changes on its GOOS" {
+  [ -n "$real_go" ] || skip "needs go"
+  PATH="${PATH#"$bin:"}"
+  mod="$BATS_TEST_TMPDIR/mod"
+  mkdir -p "$mod"
+  printf 'module example.com/m\n\ngo 1.21\n' >"$mod/go.mod"
+  gofile keyring/keyring.go keyring
+  gofile keyring/native_darwin.go keyring '!debug'
+  printf '\nimport "C"\n' >>"$mod/keyring/native_darwin.go"
+  gofile plain/plain.go plain
+  run env GOWORK=off GOOS=darwin CGO_ENABLED=1 go -C "$mod" list -f '{{.CgoFiles}}' ./keyring
+  [ "$output" = "[native_darwin.go]" ]
+  GOWORK=off CGO_ENABLED=1 run tagged_packages "$mod" darwin debug
+  [ "$status" -eq 0 ]
+  [ "$output" = example.com/m/keyring ]
+  GOWORK=off CGO_ENABLED=1 run tagged_packages "$mod" linux debug
+  [ "$output" = "" ]
+}
+
+@test "go_builds gives the sidecar's macOS debug build cgo" {
+  tagged_packages() { [ "$2" != darwin ] || [ "${CGO_ENABLED:-}" = 1 ] && echo "example.com/$2"; }
+  run go_builds apps/desktop/sidecar
+  [[ "$output" == *$'\nlinux - debug example.com/linux\n'* ]]
+  [[ "$output" == *$'\ndarwin arm64 debug example.com/darwin\n'* ]]
 }

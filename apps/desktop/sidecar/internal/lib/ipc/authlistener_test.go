@@ -16,6 +16,7 @@ package ipc
 
 import (
 	"errors"
+	"io"
 	"net"
 	"os"
 	"testing"
@@ -145,10 +146,136 @@ func assertRoundTrip(t *testing.T, accepted <-chan net.Conn, path string) {
 func TestRejectNamesWhyAPeerIsRefused(t *testing.T) {
 	refuse := func(p peer, err error) string {
 		l := &authListener{peerOf: func(net.Conn) (peer, error) { return p, err }}
-		return l.reject(nil)
+		_, reason := l.reject(nil)
+		return reason
 	}
 
 	assert.Equal(t, "peer credentials unavailable: no creds", refuse(peer{}, errors.New("no creds")))
 	assert.Equal(t, "uid mismatch", refuse(peer{pid: os.Getpid(), uid: os.Getuid() + 1}, nil))
 	assert.Empty(t, refuse(peer{pid: os.Getpid(), uid: os.Getuid()}, nil))
+}
+
+// A peer that passes the uid and pid checks but fails the signature check is
+// refused and verifies no host, so a signed sidecar started by hand with
+// --host-pid naming its caller serves nothing and reads no keyring. The next
+// peer passes, is served and verifies the host.
+func TestAuthenticated_RejectsAPeerThatFailsTheSignatureCheck(t *testing.T) {
+	verified := make(chan struct{})
+	ln, path := listenAuth(t, Policy{HostPID: os.Getpid(), Verified: verified})
+	first := true
+	ln.(*authListener).verifyHost = func(net.Conn) error {
+		if first {
+			first = false
+			return errors.New("not the host")
+		}
+		return nil
+	}
+
+	accepted := acceptOne(ln)
+	rejected, err := dialEndpoint(path)
+	require.NoError(t, err)
+	defer rejected.Close()
+
+	assertClosed(t, rejected)
+	select {
+	case <-verified:
+		t.Fatal("a refused peer verified the host")
+	default:
+	}
+
+	assertRoundTrip(t, accepted, path)
+	testutil.Wait(t, verified, "the host verified")
+	assertRoundTrip(t, acceptOne(ln), path)
+}
+
+// The signature check's error names the refusal.
+func TestRejectNamesAFailedSignature(t *testing.T) {
+	l := &authListener{
+		peerOf:     func(net.Conn) (peer, error) { return peer{pid: os.Getpid(), uid: os.Getuid()}, nil },
+		verifyHost: func(net.Conn) error { return errors.New("not the host") },
+	}
+	_, reason := l.reject(nil)
+	assert.Equal(t, "host signature: not the host", reason)
+}
+
+// A connection whose signature was checked serves the peer that passed, and
+// only while the peer's socket is used by that pid: once another process
+// writes to it, as a child handed the socket by a process that then exec'd
+// the host would, the read returns none of the data and closes the
+// connection.
+func TestAPinnedConnectionRefusesDataAnotherProcessSent(t *testing.T) {
+	server, client := net.Pipe()
+	defer client.Close()
+	pid := 42
+	conn := &pinnedConn{Conn: server, pid: 42, peerOf: func(net.Conn) (peer, error) { return peer{pid: pid}, nil }}
+
+	go func() { _, _ = client.Write([]byte("host")) }()
+	buf := make([]byte, 8)
+	n, err := conn.Read(buf)
+	require.NoError(t, err)
+	assert.Equal(t, "host", string(buf[:n]))
+
+	pid = 43
+	go func() { _, _ = client.Write([]byte("child")) }()
+	n, err = conn.Read(buf)
+	assert.ErrorIs(t, err, errPeerChanged)
+	assert.Zero(t, n)
+	_, err = client.Write([]byte("x"))
+	assert.ErrorIs(t, err, io.ErrClosedPipe, "the connection is closed")
+}
+
+// A pinned connection whose peer can no longer be read is closed too.
+func TestAPinnedConnectionRefusesDataFromAnUnknownPeer(t *testing.T) {
+	server, client := net.Pipe()
+	defer client.Close()
+	conn := &pinnedConn{Conn: server, pid: 42, peerOf: func(net.Conn) (peer, error) { return peer{}, errors.New("gone") }}
+	go func() { _, _ = client.Write([]byte("x")) }()
+	n, err := conn.Read(make([]byte, 1))
+	assert.ErrorIs(t, err, errPeerChanged)
+	assert.Zero(t, n)
+}
+
+// A read that returns no data has nothing to attribute, so the pin passes its
+// error through without asking for the peer.
+func TestAPinnedConnectionPassesAnEmptyReadThrough(t *testing.T) {
+	server, client := net.Pipe()
+	defer server.Close()
+	conn := &pinnedConn{Conn: server, pid: 42, peerOf: func(net.Conn) (peer, error) {
+		t.Error("asked for the peer of an empty read")
+		return peer{}, nil
+	}}
+	require.NoError(t, client.Close())
+	n, err := conn.Read(make([]byte, 1))
+	assert.ErrorIs(t, err, io.EOF)
+	assert.Zero(t, n)
+}
+
+// Only a connection whose signature was checked is pinned.
+func TestOnlyASignatureCheckedConnectionIsPinned(t *testing.T) {
+	accept := func(verifyHost func(net.Conn) error) net.Conn {
+		ln, path := listenAuth(t, Policy{HostPID: os.Getpid()})
+		ln.(*authListener).verifyHost = verifyHost
+		accepted := acceptOne(ln)
+		client, err := dialEndpoint(path)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = client.Close() })
+		conn := testutil.Recv(t, accepted, "accepted")
+		t.Cleanup(func() { _ = conn.Close() })
+		return conn
+	}
+
+	assert.IsType(t, &pinnedConn{}, accept(func(net.Conn) error { return nil }))
+	_, pinned := accept(nil).(*pinnedConn)
+	assert.False(t, pinned)
+}
+
+// assertClosed checks that the sidecar closed conn: a read that times out
+// instead means the peer was accepted and is waiting to be served.
+func assertClosed(t *testing.T, conn net.Conn) {
+	t.Helper()
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(testutil.Timeout)))
+	_, err := conn.Read(make([]byte, 1))
+	require.Error(t, err, "the peer must not be served")
+	var netErr net.Error
+	require.False(t, errors.As(err, &netErr) && netErr.Timeout(), "the peer was not closed: %v", err)
 }

@@ -107,10 +107,11 @@ jobs:
       - name: Lint
         run: make lint-desktop-sidecar lint-desktop-headers
 
-  # One leg per platform, on Linux: the macOS and Windows runners run tests
-  # alone, so this job is the one place the _darwin.go and _windows.go files
-  # are vetted. The sidecar splits by GOARCH on Linux (seccomp_linux_<arch>.go)
-  # and by the debug and live-check tags, so each leg vets each set of tags.
+  # One leg per platform, on Linux: the Windows runners run tests alone, so
+  # this job is the one place the _windows.go files are vetted. The sidecar
+  # splits by GOARCH on Linux (seccomp_linux_<arch>.go) and by the debug and
+  # live-check tags, so each leg vets each set of tags. darwin has a job of its
+  # own, on macOS.
   desktop-sidecar-vet:
     name: Vet · Go
     needs: plan
@@ -118,11 +119,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Keep in step with scripts/lib/go-builds.sh's sidecar platforms.
+        # Keep in step with scripts/lib/go-builds.sh's sidecar platforms but
+        # darwin, which desktop-sidecar-vet-darwin vets.
         include:
           - {goos: linux, goarch: amd64}
           - {goos: linux, goarch: arm64}
-          - {goos: darwin, goarch: amd64}
           - {goos: windows, goarch: amd64}
     runs-on: ubuntu-24.04
     steps:
@@ -139,6 +140,34 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
         run: make vet-desktop-sidecar FULL=1
+
+  # On macOS, so the darwin build compiles with cgo, as its release does: from
+  # Linux it compiles the cgo-free files in their place. Staticcheck sees darwin
+  # alone here, so its unused-code check is off; the Linux job runs it over
+  # every build. It also tests the keyring of the darwin builds that never
+  # ship: debug, and cgo-free.
+  desktop-sidecar-vet-darwin:
+    name: Vet · Go (darwin, arm64)
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
+    runs-on: ${{ fromJSON(needs.plan.outputs.runners)['macos-27-arm64'] }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-environment
+        with:
+          setup-go: "true"
+          go-cache-key: desktop-sidecar-test-macos-27-arm64
+          go-cache-mode: ${{ env.CACHE_MODE }}
+      - name: Vet
+        run: make vet-desktop-sidecar FULL=1
+      - name: Run staticcheck
+        env:
+          GO_BUILDS: host
+        run: make staticcheck-desktop-sidecar
+      - name: Test the keyring of the dev and cgo-free builds
+        run: make test-desktop-sidecar-keyring
 
   # Saves a Go cache of its own: staticcheck compiles every dependency for
   # each platform it checks, linux/amd64 among them.

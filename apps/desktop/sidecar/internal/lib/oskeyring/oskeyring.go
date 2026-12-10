@@ -17,11 +17,7 @@
 // abandon one, and a Gate opens the keyring once for every reader.
 package oskeyring
 
-import (
-	"errors"
-
-	"github.com/zalando/go-keyring"
-)
+import "errors"
 
 // ErrNoEntry is an account the keyring holds nothing under.
 var ErrNoEntry = errors.New("oskeyring: no keyring entry")
@@ -39,30 +35,12 @@ type Keyring interface {
 }
 
 // New is the OS keyring under service, behind a gate.
-func New(service string) Keyring { return Gate(osKeyring{service: service}, DefaultPace) }
+func New(service string) Keyring { return Gate(newOSKeyring(service), DefaultPace) }
 
-// osKeyring is the OS keyring through go-keyring.
-type osKeyring struct {
-	service string
-}
-
-func (k osKeyring) Get(account string) (string, error) {
-	v, err := keyring.Get(k.service, account)
-	if errors.Is(err, keyring.ErrNotFound) {
-		return "", ErrNoEntry
-	}
-	return v, unavailable(err)
-}
-
-func (k osKeyring) Set(account, value string) error {
-	return unavailable(keyring.Set(k.service, account, value))
-}
-
-func (k osKeyring) Delete(account string) error {
-	if err := keyring.Delete(k.service, account); err != nil && !errors.Is(err, keyring.ErrNotFound) {
-		return unavailable(err)
-	}
-	return nil
+// NewAfter is New with its gate held shut until ready closes: no entry is
+// read before then. A nil ready opens at once.
+func NewAfter(service string, ready <-chan struct{}) Keyring {
+	return GateAfter(newOSKeyring(service), DefaultPace, ready)
 }
 
 // Check writes and deletes a throwaway entry under account, so a caller learns

@@ -39,14 +39,21 @@ var DefaultPace = Pace{Retries: 4, Backoff: 500 * time.Millisecond}
 // keyring, and every Get waits for that probe. A probe that answers opens the
 // gate for good; one that fails, a dismissed unlock prompt included, fails
 // every Get after it with its error, calling nothing. Writes are not gated.
-func Gate(k Keyring, pace Pace) Keyring {
-	return &gate{Keyring: k, pace: pace, opened: make(chan struct{})}
+func Gate(k Keyring, pace Pace) Keyring { return GateAfter(k, pace, nil) }
+
+// GateAfter is Gate with its opening held until ready closes: until then
+// every Get waits and the keyring is not asked. A nil ready holds nothing.
+// The sidecar's ready is its first verified host, so one started by any other
+// process reads no entry.
+func GateAfter(k Keyring, pace Pace, ready <-chan struct{}) Keyring {
+	return &gate{Keyring: k, pace: pace, ready: ready, opened: make(chan struct{})}
 }
 
 type gate struct {
 	Keyring
-	pace Pace
-	once sync.Once
+	pace  Pace
+	ready <-chan struct{}
+	once  sync.Once
 	// opened closes when the opening ends; err is then its outcome.
 	opened chan struct{}
 	err    error
@@ -80,6 +87,9 @@ func (g *gate) wait() error {
 // open probes the keyring, retrying one not there yet, and keeps the outcome.
 func (g *gate) open() {
 	defer close(g.opened)
+	if g.ready != nil {
+		<-g.ready
+	}
 	backoff := g.pace.Backoff
 	for retries := g.pace.Retries; ; retries-- {
 		_, err := g.Keyring.Get(probeAccount)

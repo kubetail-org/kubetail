@@ -24,6 +24,9 @@
 // It is Go rather than shell because `tauri dev` runs it through cmd.exe on
 // Windows, where there is no POSIX shell and `bash` is WSL's.
 //
+// The macOS sidecar is built with cgo, for the bundle's minimum macOS; every
+// other is not.
+//
 // KUBETAIL_HOST_TRIPLE names the Rust host triple, so CI can skip installing
 // Rust. The version stamped into internal/lib/version is
 // KUBETAIL_SIDECAR_VERSION, or else the VERSION file beside scripts/, which
@@ -31,6 +34,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -97,7 +101,25 @@ func build(tags string) error {
 	fmt.Println("→ building", out)
 	cmd := exec.Command("go", "build", "-trimpath", "-tags", tags, "-ldflags", ldflags, "-o", built, ".")
 	cmd.Dir = "sidecar"
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+	env := []string{"CGO_ENABLED=0"}
+	if isMacOS(triple) {
+		// The cgo link runs Xcode's linker, which otherwise stamps the
+		// runner's macOS as the binary's minimum. The flags carry the minimum
+		// into Go's build cache key, which MACOSX_DEPLOYMENT_TARGET alone
+		// does not, so a changed minimum rebuilds.
+		minimum, err := macOSMinimum()
+		if err != nil {
+			return err
+		}
+		minFlag := " -mmacosx-version-min=" + minimum
+		env = []string{
+			"CGO_ENABLED=1",
+			"MACOSX_DEPLOYMENT_TARGET=" + minimum,
+			"CGO_CFLAGS=" + cgoFlags("CGO_CFLAGS") + minFlag,
+			"CGO_LDFLAGS=" + cgoFlags("CGO_LDFLAGS") + minFlag,
+		}
+	}
+	cmd.Env = append(os.Environ(), env...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
@@ -108,6 +130,43 @@ func build(tags string) error {
 	}
 	fmt.Println("✓", out)
 	return nil
+}
+
+// cgoFlags is the caller's value of the cgo flags variable name, or Go's
+// default, which setting the variable would otherwise drop.
+func cgoFlags(name string) string {
+	if v, ok := os.LookupEnv(name); ok {
+		return v
+	}
+	return "-O2 -g"
+}
+
+// isMacOS reports whether triple is a macOS target, whose sidecar calls
+// Security.framework through cgo. Each macOS architecture is built on a macOS
+// runner of its own, so the host's clang is the target's.
+func isMacOS(triple string) bool { return strings.HasSuffix(triple, "-apple-darwin") }
+
+// macOSMinimum is the oldest macOS the bundle supports,
+// src-tauri/tauri.conf.json's bundle.macOS.minimumSystemVersion.
+func macOSMinimum() (string, error) {
+	b, err := os.ReadFile(filepath.Join("src-tauri", "tauri.conf.json"))
+	if err != nil {
+		return "", err
+	}
+	var conf struct {
+		Bundle struct {
+			MacOS struct {
+				MinimumSystemVersion string `json:"minimumSystemVersion"`
+			} `json:"macOS"`
+		} `json:"bundle"`
+	}
+	if err := json.Unmarshal(b, &conf); err != nil {
+		return "", fmt.Errorf("tauri.conf.json: %w", err)
+	}
+	if v := conf.Bundle.MacOS.MinimumSystemVersion; v != "" {
+		return v, nil
+	}
+	return "", errors.New("tauri.conf.json names no bundle.macOS.minimumSystemVersion")
 }
 
 // sidecarVersion is KUBETAIL_SIDECAR_VERSION, or else the VERSION file, so a

@@ -53,7 +53,7 @@ func TestUnavailable(t *testing.T) {
 func TestTheOSKeyringIsUnavailableWithoutTheService(t *testing.T) {
 	keyring.MockInitWithError(dbus.NewError("org.freedesktop.DBus.Error.ServiceUnknown", nil))
 	t.Cleanup(keyring.MockInit)
-	k := osKeyring{service: "Kubetail-test"}
+	k := goKeyring{service: "Kubetail-test"}
 
 	_, err := k.Get("a")
 	assert.ErrorIs(t, err, ErrUnavailable)

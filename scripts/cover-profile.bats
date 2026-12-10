@@ -90,7 +90,14 @@ EOF
 }
 
 @test "the sidecar's other legs list its packages as the release builds them" {
-  CGO_ENABLED=1 FAKE_GOOS=darwin run bash "$script" desktop-sidecar "$out" darwin
+  CGO_ENABLED=0 FAKE_GOOS=darwin run bash "$script" desktop-sidecar "$out" darwin
+  [ "$status" -eq 0 ]
+  [ "$(grep -c "^list under CGO_ENABLED=1$" "$GO_LOG")" -eq 2 ]
+  ! grep -q "^list under CGO_ENABLED=[^1]" "$GO_LOG"
+}
+
+@test "every sidecar leg but macOS's builds without cgo" {
+  CGO_ENABLED=1 FAKE_GOOS=windows run bash "$script" desktop-sidecar "$out" windows
   [ "$status" -eq 0 ]
   [ "$(grep -c "^list under CGO_ENABLED=0$" "$GO_LOG")" -eq 2 ]
   ! grep -q "^list under CGO_ENABLED=[^0]" "$GO_LOG"
@@ -111,6 +118,23 @@ EOF
   run bash "$script" desktop-sidecar "$out" windows
   [ "$status" -eq 0 ]
   grep -q -- "-coverprofile=.*/untagged.out example.com/c$" "$GO_LOG"
+}
+
+@test "the sidecar's other legs run a package whose cgo files alone split by OS" {
+  cat >"$bin/go" <<'EOF'
+#!/bin/sh
+echo "go $*" >>"$GO_LOG"
+case "$1" in
+env) echo darwin ;;
+list)
+  case "$*" in *'{{.GoFiles}} {{.CgoFiles}}'*) ;; *) exit 1 ;; esac
+  if [ "${GOOS:-darwin}" = linux ]; then echo "example.com/d [d.go] [] [] []"; else echo "example.com/d [d.go] [native_darwin.go] [] []"; fi
+  ;;
+esac
+EOF
+  run bash "$script" desktop-sidecar "$out" darwin
+  [ "$status" -eq 0 ]
+  grep -q -- "-coverprofile=.*/untagged.out example.com/d$" "$GO_LOG"
 }
 
 @test "the sidecar's other legs fail when no package splits by OS" {

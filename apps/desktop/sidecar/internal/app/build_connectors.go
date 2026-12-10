@@ -33,8 +33,9 @@ func (b *builder) buildConnectors(context.Context) error {
 	rt, cfg, db := b.rt, b.cfg, b.rt.DB
 
 	// One keyring for every service, so they share its gate: a locked keyring
-	// asks the user once for their reads.
-	b.keyring = cmp.Or(cfg.Keyring, oskeyring.New(cmp.Or(cfg.KeychainService, defaultKeychainService)))
+	// asks the user once for their reads, and none reads before a verified
+	// host connects.
+	b.keyring = cmp.Or(cfg.Keyring, oskeyring.NewAfter(cmp.Or(cfg.KeychainService, defaultKeychainService), cfg.HostVerified))
 	keyring := b.keyring
 
 	var err error

@@ -162,9 +162,12 @@ case "$area" in
     else
       pkgs=$(go_dirs "$sidecar")
       if [ -n "$pkgs" ]; then
-        # The login shell's tests read SSH_AUTH_SOCK, as in CI's run.
+        # The login shell's tests read SSH_AUTH_SOCK, as in CI's run. cgo as
+        # the release builds it: on macOS alone.
+        cgo=0
+        [ "$(go env GOOS)" != darwin ] || cgo=1
         # shellcheck disable=SC2086 # one argument per package
-        CGO_ENABLED=0 SSH_AUTH_SOCK="" go -C "$sidecar" test -covermode=atomic -coverpkg=./... -coverprofile="$out/sidecar.out" $pkgs
+        CGO_ENABLED=$cgo SSH_AUTH_SOCK="" go -C "$sidecar" test -covermode=atomic -coverpkg=./... -coverprofile="$out/sidecar.out" $pkgs
         (cd tools && go run ./coverignore -dir "../$sidecar" -o "$out/sidecar-filtered.out" "$out/sidecar.out")
         reports+=(-go "$sidecar=$out/sidecar-filtered.out")
       fi

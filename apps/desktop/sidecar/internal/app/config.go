@@ -96,6 +96,9 @@ type Config struct {
 	// Keyring stands in for the OS keyring in every service; nil is the OS
 	// keyring under KeychainService. A test sets it, so no test asks the real one.
 	Keyring oskeyring.Keyring
+	// HostVerified closes when the first verified host connects. The OS
+	// keyring reads no entry before then; nil reads at once.
+	HostVerified <-chan struct{}
 	// HostPID is the host's process, which a command's kill is refused against;
 	// 0 when the sidecar was not told it.
 	HostPID int

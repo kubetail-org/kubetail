@@ -25,7 +25,7 @@ arm64) and `windows-2025-vs2026`; *every leg* is the nine runners in `runners.js
 | Workflow · job | Runs | Runners | Events | Filter |
 | --- | --- | --- | --- | --- |
 | ci · Go · Lint | gofmt, coverage markers | ubuntu-24.04 | PR, main, dispatch | go |
-| ci · Go · Vet | `go vet` per GOOS on sidecar, CLI, tools; sidecar deps; `go fix` | ubuntu-24.04 | PR, main, dispatch | go |
+| ci · Go · Vet | `go vet` per GOOS on sidecar, CLI, tools; sidecar deps; `go fix` | ubuntu-24.04; xcode-27 (macOS 27, arm64) for the sidecar's darwin, with cgo, its darwin-only staticcheck and the keyring tests of its debug and cgo-free builds | PR, main, dispatch | go |
 | ci · Go · Staticcheck | `scripts/staticcheck.sh` | ubuntu-24.04 | PR, main, dispatch | go |
 | ci · Go · Build and Test | sidecar build, `-race -short` tests; CLI `-race`; tools (not Windows) | PR legs; every leg on main | PR, main, dispatch | go |
 | ci · Sandbox · Check AppArmor profiles | bwrap, pasta, `.deb` install, `check-sandbox-chain.sh` | ubuntu-24.04, ubuntu-24.04-arm | PR, main, dispatch | go |
@@ -34,7 +34,7 @@ arm64) and `windows-2025-vs2026`; *every leg* is the nine runners in `runners.js
 | ci · Rust · Build and Test | `cargo build`, `cargo test` | PR legs; every leg on main | PR, main, dispatch | rust |
 | ci · TypeScript · Lint, Test, Build | oxlint, oxfmt, Tailwind; vitest (jsdom); `pnpm build` | ubuntu-24.04 | PR, main, dispatch | typescript |
 | ci · Shell, YAML, Markdown · Lint | shellcheck; yamllint, actionlint, zizmor; lychee | ubuntu-24.04 | PR (Markdown always), main, dispatch | shell, yaml, — |
-| coverage · Go | sidecar untagged and `-tags debug`, `CGO_ENABLED=0`; CLI | PR legs | PR, main, `wip/**`, dispatch | go |
+| coverage · Go | sidecar untagged and `-tags debug`, cgo as the release builds it (macOS alone); CLI | PR legs | PR, main, `wip/**`, dispatch | go |
 | coverage · Rust | `cargo llvm-cov` | PR legs | PR, main, `wip/**`, dispatch | rust |
 | coverage · TypeScript | vitest with coverage | ubuntu-24.04 | PR, main, `wip/**`, dispatch | typescript |
 | stress · Go · Stress | sidecar, `-shuffle=on -count=3`, `-cpu` 1 and 4, race and not | every leg | nightly, dispatch | — |
@@ -43,7 +43,7 @@ arm64) and `windows-2025-vs2026`; *every leg* is the nine runners in `runners.js
 
 | Suite | Ships on | A PR tests | `main` adds |
 | --- | --- | --- | --- |
-| Sidecar | darwin, linux, windows × amd64, arm64; `CGO_ENABLED=0` | one leg per OS, with `-race` (cgo) and without cgo | the other six legs; nightly stress on all nine |
+| Sidecar | darwin, linux, windows × amd64, arm64; cgo on darwin alone ([ADR](2026-12-10-the-macos-sidecar-calls-system-apis-through-cgo.md)) | one leg per OS, with `-race` (cgo) and as the release builds it | the other six legs; nightly stress on all nine |
 | CLI | the same six, cross-compiled with `CGO_ENABLED=0` | one leg per OS, with `-race` (cgo) only | the other six legs |
 | `tools/` | CI's Linux runners, maintainers' Macs | Linux, macOS; vetted for Windows | Linux arm64, four macOS legs |
 | Rust host | Linux amd64/arm64 (built on Ubuntu 22.04), macOS universal, Windows amd64/arm64; release profile | one leg per OS, dev profile | the other six legs, dev profile |

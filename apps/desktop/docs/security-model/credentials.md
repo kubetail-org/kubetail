@@ -2,7 +2,7 @@
 
 [← Security model](../security-model.md)
 
-A credential stays in the keyring and in memory. No log line, file, `app.db` row or GraphQL field holds one. Each credential signs requests to its own provider's address alone, redirects included. A sign-in that finishes after a sign-out, a Cancel or a newer sign-in keeps nothing. These rows defend against a hostile callback, a redirecting or misbehaving issuer, and code that reads the log, the data directory or the GraphQL API. Code in the webview can call every mutation, so it can still replace a saved key. Several connectors are built and tested, and wait on live checks against the real provider.
+A credential stays in the keyring and in memory. What the keyring protects differs by platform: on macOS each item trusts the signed sidecar, and any other program asking for it is shown a prompt; on Linux and Windows every process of the user reads every item. No log line, file, `app.db` row or GraphQL field holds one. Each credential signs requests to its own provider's address alone, redirects included. A sign-in that finishes after a sign-out, a Cancel or a newer sign-in keeps nothing. These rows defend against a hostile callback, a redirecting or misbehaving issuer, and code that reads the log, the data directory or the GraphQL API. Code in the webview can call every mutation, so it can still replace a saved key. Several connectors are built and tested, and wait on live checks against the real provider.
 
 ## Protections
 
@@ -41,6 +41,8 @@ A credential stays in the keyring and in memory. No log line, file, `app.db` row
 | CRED-31 | Sign-out clears the local credential, and nothing is revoked before it. | **Enforced** | The server-side revoke beside it is not a promise. A failed revoke, or a quit before it finishes, leaves the grant live while the app reports signed out. |
 | CRED-32 | A sign-out holds when one store's write fails, and errs only when the row's and the entry's both do. | **Enforced** | — |
 | CRED-33 | A provider the user disabled signs no request, one under a binding made before the disable included, and keeps its credentials. | **Enforced** | A request already sent when the provider is disabled runs to its end, and its turn can run the tools the reply asks for. |
+| CRED-34 | On macOS each credential is a Keychain item that trusts the signed sidecar: another program asking for it, `security` included, is shown a prompt. | **Built**, not yet checked end to end | Enforced once the hand check on a signed, notarized build is recorded. A build without a Team ID is signed ad hoc, so each upgrade prompts once per item. |
+| CRED-35 | On Linux (Secret Service) and Windows (Credential Manager) every process of the user reads every keyring item. | **By decision** | Neither offers a per-app item. |
 
 ## Evidence
 
@@ -256,3 +258,17 @@ A credential stays in the keyring and in memory. No log line, file, `app.db` row
 - `TestADisableWhileWaitingForTheRestoreRefusesTheRequest`, `TestARequestWhileDisabledIsRefusedBeforeTheRestore` — a request keeps the switch it started under through the wait for the restore.
 - `TestNewListsNoModelOfADisabledProvider` — a disabled provider lists no model from launch.
 - `TestSetEnabledTurnsAProviderOffAndBackOn` — the credentials stay.
+
+### CRED-34
+
+- **Where:** `sidecar/internal/lib/oskeyring/keychain.go`, `sidecar/internal/lib/oskeyring/keychain_darwin.go`, `scripts/build-sidecar.go`, `scripts/check-macos-app.sh`
+- **Records:** [macOS credentials bound to the signed sidecar](../security/2026-12-10-macos-credentials-bound-to-the-signed-sidecar.md)
+- `TestTheKeychain` — a value's bytes are stored as they are, added or updated.
+- `TestASaveNeverUpdatesAnItemInPlace` — a save deletes whatever item holds the account and adds its own, so an item whose access list trusts another program never receives a credential.
+- `TestAMacOSBuildWithoutCgoHasNoKeyring` — a cgo-free macOS build keeps no credential, `debug` or not, and `release-desktop.yml` refuses one.
+- Note: the Security.framework calls are measured by no test: the login keychain prompts or is locked on a headless runner.
+
+### CRED-35
+
+- **Where:** `sidecar/internal/lib/oskeyring/gokeyring.go`
+- **Records:** [ADR: a macOS credential is bound to the signed sidecar](../adr/2026-12-10-a-macos-credential-is-bound-to-the-signed-sidecar.md)

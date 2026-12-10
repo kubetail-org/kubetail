@@ -25,6 +25,10 @@
 // are left alone; `make clean-desktop-data` clears its folders. On macOS
 // WKWebView's folders are shared with a dev build, so its localStorage goes
 // too. It is Go rather than shell so it runs on Windows too.
+//
+// On macOS it deletes the keyring entries through the security command, which
+// the items trust no more than any other program: macOS may ask to allow each
+// deletion.
 package main
 
 import (
