@@ -15,10 +15,12 @@
 package outside
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -36,11 +38,12 @@ func TestTheBrowserOpenerIsDisclaimed(t *testing.T) {
 	dir := t.TempDir()
 	out := filepath.Join(dir, "out")
 	opener := filepath.Join(dir, "open")
-	require.NoError(t, os.WriteFile(opener, []byte("#!/bin/sh\necho $$ \"$1\" > '"+out+".tmp' && mv '"+out+".tmp' '"+out+"'\nexec sleep 300\n"), 0o700))
+	q := outsidetest.ShellQuote
+	require.NoError(t, os.WriteFile(opener, []byte("#!/bin/sh\necho $$ \"$1\" > "+q(out+".tmp")+" && mv "+q(out+".tmp")+" "+q(out)+"\nexec sleep 300\n"), 0o700))
 
-	cmd, err := startDisclaimed(opener, []string{"https://example.invalid/"})
+	started, err := startDisclaimed(opener, []string{opener, "https://example.invalid/"})
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = cmd.Process.Kill() })
+	t.Cleanup(func() { _ = syscall.Kill(started, syscall.SIGKILL) })
 	var fields []string
 	require.Eventually(t, func() bool {
 		b, err := os.ReadFile(out)
@@ -50,16 +53,16 @@ func TestTheBrowserOpenerIsDisclaimed(t *testing.T) {
 	pid, err := strconv.Atoi(fields[0])
 	require.NoError(t, err)
 
-	assert.Equal(t, cmd.Process.Pid, pid)
+	assert.Equal(t, started, pid)
 	assert.Equal(t, "https://example.invalid/", fields[1])
 	assert.Equal(t, pid, outsidetest.ResponsibleFor(t, pid))
 }
 
-// An opener that cannot start is OpenURL's error, with the subcommand's line,
-// so a sign-in reports it rather than wait for a browser that never opened.
+// An opener that cannot start is OpenURL's error, so a sign-in reports it
+// rather than wait for a browser that never opened.
 func TestABrowserOpenerThatCannotStartIsAnError(t *testing.T) {
 	t.Parallel()
-	_, err := startDisclaimed(filepath.Join(t.TempDir(), "gone"), []string{"https://example.invalid/"})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), disclaimSubcommand+": cannot start ")
+	gone := filepath.Join(t.TempDir(), "gone")
+	_, err := startDisclaimed(gone, []string{gone, "https://example.invalid/"})
+	assert.ErrorIs(t, err, fs.ErrNotExist)
 }

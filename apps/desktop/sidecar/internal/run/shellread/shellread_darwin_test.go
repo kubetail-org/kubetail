@@ -35,7 +35,8 @@ import (
 // shell's name.
 func TestTheLoginShellIsDisclaimed(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "pid")
-	shell := writeScript(t, "shell", "#!/bin/sh\necho $$ > '"+pidFile+".tmp' && mv '"+pidFile+".tmp' '"+pidFile+"'\nsleep 300\n")
+	q := outsidetest.ShellQuote
+	shell := writeScript(t, "shell", "#!/bin/sh\necho $$ > "+q(pidFile+".tmp")+" && mv "+q(pidFile+".tmp")+" "+q(pidFile)+"\nsleep 300\n")
 	ctx, cancel := context.WithTimeout(t.Context(), testDeadline)
 	defer cancel()
 	read := make(chan struct{})

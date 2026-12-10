@@ -20,17 +20,21 @@ sandbox](2026-12-10-the-login-shell-runs-outside-the-sandbox.md) accepted. The l
   descriptors (`TestAnExecPluginIsDisclaimed`,
   `TestTheDisclaimSubcommandBecomesTheProgramDisclaimed`). Its env rides inert through the
   sidecar, which is still Kubetail's, so a `DYLD_` variable loads nothing there
-  (`TestAnExecPluginsEnvTakesNoEffectInTheSidecar`); `KUBERNETES_EXEC_INFO` is the one client-go
-  sets for each run, never the kubeconfig's. It is looked up on the sidecar's `PATH` and
-  runs with the variables its env sets, as client-go ran it
-  (`TestAnExecPluginIsLookedUpOnTheSidecarsPath`), and a signal its starter ignores stays ignored
+  (`TestAnExecPluginsEnvTakesNoEffectInTheSidecar`). It gets only the variables its own run names,
+  never one another starter left behind, and `KUBERNETES_EXEC_INFO` is the one client-go sets for
+  each run, never the kubeconfig's nor one a name with `=` would become
+  (`TestTheDisclaimSubcommandGivesTheProgramItsOwnVariables`,
+  `TestAnExecPluginsEnvNameWithAnEqualsSignIsRefused`,
+  `TestTheDisclaimSubcommandRefusesWhatItCannotStart`). It is looked up on the sidecar's `PATH`,
+  after `filepath.Clean`, and runs with the variables its env sets, as client-go ran it
+  (`TestAnExecPluginIsLookedUpOnTheSidecarsPath`, `TestAnExecPluginsPathIsCleanedAsClientGoCleansIt`),
+  and a signal its starter ignores stays ignored
   (`TestTheDisclaimSubcommandKeepsAnIgnoredSignal`). The connection key still hashes the user's
   own plugin (`TestRESTConfigKeysTheUsersOwnExecPlugin`).
-- **The browser opener runs through the same subcommand**, as `/usr/bin/open` by path, never a
-  program of that name on the login shell's `PATH` (`TestTheBrowserOpenerIsDisclaimed`). One
-  that cannot start is the sign-in's error, and `OpenURL` returns once it has started, so a stalled
-  opener holds up no request (`TestABrowserOpenerThatCannotStartIsAnError`,
-  `TestTheDisclaimSubcommandSaysWhyOnTheStartedDescriptor`).
+- **The browser opener is spawned disclaimed**, as `/usr/bin/open` by path, never a program of
+  that name on the login shell's `PATH` (`TestTheBrowserOpenerIsDisclaimed`). One that cannot
+  start is the sign-in's error, and `OpenURL` never waits for it, so a stalled opener holds up no
+  request (`TestABrowserOpenerThatCannotStartIsAnError`).
 - **Its prompts name it.** A startup file that reads `~/Documents` prompts as the shell, not as
   Kubetail.
 

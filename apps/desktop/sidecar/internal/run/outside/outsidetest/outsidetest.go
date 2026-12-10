@@ -29,6 +29,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -77,6 +78,12 @@ func RequireEndsWithItsStarter(t *testing.T, site string) {
 // last line is last, killing the starter once every file named until is made:
 // ready by the program, once it has started the sleep, and returned by the
 // starter, once the site has returned.
+// ShellQuote is s as one sh word, whatever it holds: a temporary folder's
+// path may hold a quote.
+func ShellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
 func requireEndsWithItsStarter(t *testing.T, site, last string, until ...string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -84,7 +91,7 @@ func requireEndsWithItsStarter(t *testing.T, site, last string, until ...string)
 	marker := strconv.Itoa(100000 + rand.IntN(900000))
 	ready, returned := filepath.Join(dir, "ready"), filepath.Join(dir, "returned")
 	program := filepath.Join(dir, "program")
-	script := fmt.Sprintf("#!/bin/sh\nsleep %s &\n: > '%s'\n%s\n", marker, ready, last)
+	script := fmt.Sprintf("#!/bin/sh\nsleep %s &\n: > %s\n%s\n", marker, ShellQuote(ready), last)
 	require.NoError(t, os.WriteFile(program, []byte(script), 0o700))
 
 	starter := startStarter(t, site, program, returned)

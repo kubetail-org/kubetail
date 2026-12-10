@@ -71,6 +71,21 @@ func tokenServer(t *testing.T) (*httptest.Server, <-chan string) {
 // as its exec env lines, and sends one request through it in the background.
 func requestThroughPlugin(t *testing.T, srv *httptest.Server, command, env string) {
 	t.Helper()
+	restCfg, err := pluginRESTConfig(t, srv, command, env)
+	require.NoError(t, err)
+	client, err := rest.HTTPClientFor(restCfg)
+	require.NoError(t, err)
+	go func() {
+		if resp, err := client.Get(srv.URL); err == nil {
+			_ = resp.Body.Close()
+		}
+	}()
+}
+
+// pluginRESTConfig writes a kubeconfig whose user runs command, with env as
+// its exec lines, and answers its REST config.
+func pluginRESTConfig(t *testing.T, srv *httptest.Server, command, env string) (*rest.Config, error) {
+	t.Helper()
 	ca := base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))
 	path := filepath.Join(t.TempDir(), "config")
 	require.NoError(t, os.WriteFile(path, fmt.Appendf(nil, `apiVersion: v1
@@ -85,7 +100,7 @@ users:
   user:
     exec:
       apiVersion: client.authentication.k8s.io/v1
-      command: %s
+      command: %q
       interactiveMode: Never
 %s
 contexts:
@@ -97,14 +112,7 @@ contexts:
 	svc := newServiceAt(t, path, testInterval)
 	start(t, svc)
 	restCfg, _, err := svc.RESTConfig("prod")
-	require.NoError(t, err)
-	client, err := rest.HTTPClientFor(restCfg)
-	require.NoError(t, err)
-	go func() {
-		if resp, err := client.Get(srv.URL); err == nil {
-			_ = resp.Body.Close()
-		}
-	}()
+	return restCfg, err
 }
 
 // A kubeconfig's exec plugin holds none of Kubetail's privacy permissions:
@@ -119,8 +127,8 @@ func TestAnExecPluginIsDisclaimed(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = fifo.Close() })
 	plugin := filepath.Join(dir, "get-token")
-	require.NoError(t, os.WriteFile(plugin, fmt.Appendf(nil, "#!/bin/sh\necho $$ > '%[1]s.tmp' && mv '%[1]s.tmp' '%[1]s'\nread _ < '%[2]s'\n%[3]s\n",
-		pidFile, release, credential("t")), 0o700))
+	require.NoError(t, os.WriteFile(plugin, fmt.Appendf(nil, "#!/bin/sh\necho $$ > %[1]s && mv %[1]s %[2]s\nread _ < %[3]s\n%[4]s\n",
+		outsidetest.ShellQuote(pidFile+".tmp"), outsidetest.ShellQuote(pidFile), outsidetest.ShellQuote(release), credential("t")), 0o700))
 	srv, tokens := tokenServer(t)
 	requestThroughPlugin(t, srv, plugin, "")
 
@@ -154,4 +162,13 @@ func TestAnExecPluginIsLookedUpOnTheSidecarsPath(t *testing.T) {
 	requestThroughPlugin(t, srv, "get-token", "      env:\n      - name: KUBERNETES_EXEC_INFO\n        value: stale\n      - name: PLUGIN_VAR\n        value: set\n      - name: PATH\n        value: "+theirs+":/usr/bin:/bin")
 
 	assert.Equal(t, "ours-fresh-set-"+theirs+":/usr/bin:/bin", testutil.Recv(t, tokens, "the plugin's token"))
+}
+
+// A plugin the sidecar cannot find fails the config with client-go's message
+// and the kubeconfig's install hint, not a failure of the sidecar.
+func TestAMissingExecPluginFailsTheConfigWithItsInstallHint(t *testing.T) {
+	srv, _ := tokenServer(t)
+	_, err := pluginRESTConfig(t, srv, "kubetail-no-such-plugin", "      installHint: brew install it")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "exec: executable kubetail-no-such-plugin not found\n\nbrew install it")
 }

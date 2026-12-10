@@ -21,20 +21,21 @@ import (
 )
 
 func TestDisclaimArgsNameTheProgramAfterTheDashes(t *testing.T) {
-	assert.Equal(t, []string{disclaimSubcommand, "--", "get-token", "--flag", "--"},
-		disclaimArgs("get-token", []string{"--flag", "--"}))
+	assert.Equal(t, []string{disclaimSubcommand, "--env", "PATH", "--", "get-token", "--flag", "--"},
+		disclaimArgs("get-token", []string{"--flag", "--"}, []string{"PATH"}))
 }
 
 // The subcommand starts nothing it was not plainly given, nor a program it
-// cannot find.
+// cannot find, and restores no variable that is not itself.
 func TestTheDisclaimSubcommandRefusesWhatItCannotStart(t *testing.T) {
 	for name, args := range map[string][]string{
-		"no arguments":                   nil,
-		"no dashes":                      {"sh"},
-		"no command":                     {"--"},
-		"no such program":                {"--", "kubetail-no-such-program"},
-		"a bad --started":                {"--started", "x", "--", "sh"},
-		"a standard stream as --started": {"--started", "1", "--", "sh"},
+		"no arguments":                     nil,
+		"no dashes":                        {"sh"},
+		"no command":                       {"--"},
+		"no such program":                  {"--", "kubetail-no-such-program"},
+		"an empty name":                    {"--env", "", "--", "sh"},
+		"a name with =":                    {"--env", "KUBERNETES_EXEC_INFO=x", "--", "sh"},
+		"client-go's KUBERNETES_EXEC_INFO": {"--env", execInfoEnv, "--", "sh"},
 	} {
 		assert.Equal(t, initFailed, disclaimMain(args), name)
 	}
@@ -42,10 +43,17 @@ func TestTheDisclaimSubcommandRefusesWhatItCannotStart(t *testing.T) {
 
 // The program gets the variables its starter carried for it under their own
 // names, in place of the subcommand's, after the subcommand looked it up on
-// its own PATH.
+// its own PATH. One it was not given, though held, is dropped: another
+// starter's, inherited.
 func TestTheDisclaimSubcommandGivesTheProgramItsOwnVariables(t *testing.T) {
-	assert.Equal(t, []string{"A=1", "PATH=/plugin", "DYLD_INSERT_LIBRARIES=x=y"},
-		disclaimEnv([]string{"PATH=/sidecar", "A=1", disclaimEnvPrefix + "PATH=/plugin", disclaimEnvPrefix + "DYLD_INSERT_LIBRARIES=x=y"}))
-	assert.Equal(t, []string{"PATH=/sidecar", "A=1"},
-		disclaimEnv([]string{"PATH=/sidecar", "A=1"}))
+	environ := []string{
+		"PATH=/sidecar", "A=1", execInfoEnv + "=fresh",
+		disclaimEnvPrefix + "PATH=/plugin",
+		disclaimEnvPrefix + "DYLD_INSERT_LIBRARIES=x=y",
+		disclaimEnvPrefix + execInfoEnv + "=stale",
+	}
+	assert.Equal(t, []string{"A=1", execInfoEnv + "=fresh", "PATH=/plugin", "DYLD_INSERT_LIBRARIES=x=y"},
+		disclaimEnv(environ, []string{"PATH", "DYLD_INSERT_LIBRARIES"}))
+	assert.Equal(t, []string{"PATH=/sidecar", "A=1", execInfoEnv + "=fresh"},
+		disclaimEnv(environ, nil))
 }

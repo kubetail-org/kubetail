@@ -20,88 +20,99 @@ import (
 	"os"
 	"os/exec"
 	"slices"
-	"strconv"
 	"strings"
 )
 
 // disclaimSubcommand replaces the sidecar with a program that macOS charges to
 // itself rather than to Kubetail for privacy permissions (TCC), keeping the
-// pid, the descriptors, the environment and the directory: a start the
-// sidecar does not make itself, a kubeconfig's exec plugin, which client-go
-// starts, runs through it. Its whole work is the spawn: it reads no config and
-// logs nothing of its arguments.
+// pid, the descriptors and the directory: a kubeconfig's exec plugin, which
+// client-go starts, runs through it. Its whole work is the spawn: it reads no
+// config and logs nothing of its arguments.
 const disclaimSubcommand = "outside-disclaim"
-
-// disclaimArgs is the sidecar's command line, after the executable, that
-// runs name with args through disclaimSubcommand. name is looked up as exec
-// would, against the PATH the subcommand is given.
-func disclaimArgs(name string, args []string) []string {
-	return append([]string{disclaimSubcommand, "--", name}, args...)
-}
 
 // disclaimEnvPrefix carries the program's own variables past
 // disclaimSubcommand, inert: the subcommand is the sidecar, still charged to
 // Kubetail, and a variable such as DYLD_INSERT_LIBRARIES or PATH would act on
 // it. The subcommand looks the program up on its own PATH, as client-go does
-// for an exec plugin, then gives the program each variable under its name.
+// for an exec plugin, then gives the program each variable its --env names.
 const disclaimEnvPrefix = "KUBETAIL_DISCLAIM_ENV_"
 
-// disclaimStartedFlag names a descriptor the subcommand's starter reads to
-// learn whether the program started without waiting for it to end: the spawn
-// closes it, and a failure writes its line there first.
-const disclaimStartedFlag = "--started"
+// execInfoEnv is the variable client-go describes each plugin run in, set
+// after the plugin's env: never one the subcommand restores.
+const execInfoEnv = "KUBERNETES_EXEC_INFO"
 
-// disclaimMain is disclaimSubcommand on its arguments: [--started <fd>], --
-// and the program's argv.
+// disclaimArgs is the sidecar's command line, after the executable, that
+// runs name with args through disclaimSubcommand, with each of carried, held
+// under disclaimEnvPrefix, restored under its own name. name is looked up as
+// exec would, against the PATH the subcommand is given.
+func disclaimArgs(name string, args, carried []string) []string {
+	cl := []string{disclaimSubcommand}
+	for _, v := range carried {
+		cl = append(cl, "--env", v)
+	}
+	return append(append(cl, "--", name), args...)
+}
+
+// checkCarried refuses a name the subcommand cannot restore as itself: one
+// with = would become another variable, and KUBERNETES_EXEC_INFO is
+// client-go's for each run.
+func checkCarried(name string) error {
+	if name == "" || strings.Contains(name, "=") || name == execInfoEnv {
+		return fmt.Errorf("%q is not a variable an exec plugin may set", name)
+	}
+	return nil
+}
+
+// disclaimMain is disclaimSubcommand on its arguments: --env <name> for each
+// carried variable, -- and the program's argv.
 func disclaimMain(args []string) int {
-	started := -1
-	if len(args) >= 2 && args[0] == disclaimStartedFlag {
-		fd, err := strconv.Atoi(args[1])
-		if err != nil || fd < 3 {
-			return disclaimFailed(started, "bad arguments", fmt.Errorf("no %s above the standard streams", disclaimStartedFlag))
+	var carried []string
+	for len(args) >= 2 && args[0] == "--env" {
+		if err := checkCarried(args[1]); err != nil {
+			return disclaimFailed("bad arguments", err)
 		}
-		started, args = fd, args[2:]
+		carried, args = append(carried, args[1]), args[2:]
 	}
 	if len(args) < 2 || args[0] != "--" {
-		return disclaimFailed(started, "bad arguments", errors.New("no -- and command"))
+		return disclaimFailed("bad arguments", errors.New("no -- and command"))
 	}
 	argv := args[1:]
 	path, err := exec.LookPath(argv[0])
 	if err == nil {
-		err = execDisclaimed(path, argv, disclaimEnv(os.Environ()))
+		err = execDisclaimed(path, argv, disclaimEnv(os.Environ(), carried))
 	}
-	return disclaimFailed(started, "cannot start "+argv[0], err)
+	return disclaimFailed("cannot start "+argv[0], err)
 }
 
 // disclaimFailed writes the subcommand's one line on stderr, which its
-// starter reads as the program's, and on started unless it is -1, and
-// answers initFailed.
-func disclaimFailed(started int, what string, err error) int {
-	line := fmt.Sprintf("%s: %s: %v\n", disclaimSubcommand, what, err)
-	fmt.Fprint(os.Stderr, line)
-	if started != -1 {
-		f := os.NewFile(uintptr(started), "started")
-		_, _ = f.WriteString(line)
-		_ = f.Close()
-	}
+// starter reads as the program's, and answers initFailed.
+func disclaimFailed(what string, err error) int {
+	fmt.Fprintf(os.Stderr, "%s: %s: %v\n", disclaimSubcommand, what, err)
 	return initFailed
 }
 
-// disclaimEnv is environ with each variable disclaimEnvPrefix carries under
-// its own name, in place of any the environment holds.
-func disclaimEnv(environ []string) []string {
-	var env, carried []string
+// disclaimEnv is environ without any variable under disclaimEnvPrefix, and
+// with each of carried that one held, under its own name in place of any the
+// environment holds. A variable carried by another starter, inherited, is
+// dropped, never restored.
+func disclaimEnv(environ, carried []string) []string {
+	held := map[string]string{}
+	var env []string
 	for _, kv := range environ {
 		if v, found := strings.CutPrefix(kv, disclaimEnvPrefix); found {
-			carried = append(carried, v)
+			name, value, _ := strings.Cut(v, "=")
+			held[name] = value
 		} else {
 			env = append(env, kv)
 		}
 	}
-	for _, kv := range carried {
-		name, _, _ := strings.Cut(kv, "=")
-		env = slices.DeleteFunc(env, func(e string) bool { return strings.HasPrefix(e, name+"=") })
-		env = append(env, kv)
+	for _, name := range carried {
+		value, ok := held[name]
+		if !ok {
+			continue
+		}
+		env = slices.DeleteFunc(env, func(kv string) bool { return strings.HasPrefix(kv, name+"=") })
+		env = append(env, name+"="+value)
 	}
 	return env
 }

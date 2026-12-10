@@ -34,12 +34,18 @@ import (
 // firstFields reads r's first line as fields, failing the test if none comes.
 func firstFields(t *testing.T, r *bufio.Reader) []string {
 	t.Helper()
+	return strings.Fields(nextLine(t, r))
+}
+
+// nextLine is r's next line, without its newline.
+func nextLine(t *testing.T, r *bufio.Reader) string {
+	t.Helper()
 	line := make(chan string, 1)
 	go func() {
 		s, _ := r.ReadString('\n')
-		line <- s
+		line <- strings.TrimSuffix(s, "\n")
 	}()
-	return strings.Fields(testutil.Recv(t, line, "the command's first line"))
+	return testutil.Recv(t, line, "the command's next line")
 }
 
 // pidOf is s as a pid.
@@ -79,7 +85,7 @@ func TestTheDisclaimSubcommandBecomesTheProgramDisclaimed(t *testing.T) {
 	t.Parallel()
 	dir, err := filepath.EvalSymlinks(t.TempDir()) // macOS's temporary folder is under a link
 	require.NoError(t, err)
-	cmd := exec.Command(os.Args[0], disclaimArgs("sh", []string{"-c", `echo $$ "$KUBETAIL_DISCLAIM_TEST" "$(pwd)"; read _; exit 7`})...)
+	cmd := exec.Command(os.Args[0], disclaimArgs("sh", []string{"-c", `echo $$ "$KUBETAIL_DISCLAIM_TEST"; pwd; read _; exit 7`}, nil)...)
 	cmd.Env = append(os.Environ(), "KUBETAIL_DISCLAIM_TEST=given")
 	cmd.Dir = dir
 	stdin, err := cmd.StdinPipe()
@@ -89,11 +95,14 @@ func TestTheDisclaimSubcommandBecomesTheProgramDisclaimed(t *testing.T) {
 	require.NoError(t, cmd.Start())
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
 
-	f := firstFields(t, bufio.NewReader(stdout))
-	require.Len(t, f, 3)
+	r := bufio.NewReader(stdout)
+	f := firstFields(t, r)
+	require.Len(t, f, 2)
 	pid := pidOf(t, f[0])
 	assert.Equal(t, cmd.Process.Pid, pid)
-	assert.Equal(t, []string{"given", dir}, f[1:])
+	assert.Equal(t, "given", f[1])
+	// On its own line: the folder's path may hold a space.
+	assert.Equal(t, dir, nextLine(t, r))
 	assert.Equal(t, pid, outsidetest.ResponsibleFor(t, pid))
 
 	require.NoError(t, stdin.Close())
@@ -107,7 +116,7 @@ func TestTheDisclaimSubcommandBecomesTheProgramDisclaimed(t *testing.T) {
 // it: a plugin started with SIGHUP ignored survives a hangup.
 func TestTheDisclaimSubcommandKeepsAnIgnoredSignal(t *testing.T) {
 	t.Parallel()
-	args := append([]string{"-c", `trap "" HUP; exec "$0" "$@"`, os.Args[0]}, disclaimArgs("/bin/sh", []string{"-c", "kill -HUP $$; echo alive"})...)
+	args := append([]string{"-c", `trap "" HUP; exec "$0" "$@"`, os.Args[0]}, disclaimArgs("/bin/sh", []string{"-c", "kill -HUP $$; echo alive"}, nil)...)
 	out, err := exec.Command("/bin/sh", args...).Output()
 	require.NoError(t, err)
 	assert.Equal(t, "alive\n", string(out))

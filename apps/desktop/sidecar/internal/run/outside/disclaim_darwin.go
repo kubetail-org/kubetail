@@ -94,6 +94,8 @@ import "C"
 
 import (
 	"errors"
+	"fmt"
+	"os"
 	"syscall"
 	"unsafe"
 )
@@ -113,6 +115,27 @@ func forkExecOutside(path string, argv []string, attr *syscall.ProcAttr) (int, e
 		pgid = attr.Sys.Pgid
 	}
 	return spawnDisclaimed(path, argv, attr.Env, attr.Files, pgid, false)
+}
+
+// startDisclaimed starts path with argv, disclaimed as forkExecOutside's are,
+// with the sidecar's environment and its standard streams on /dev/null, and
+// reaps it once it exits. It returns once the spawn has, with the spawn's
+// error, never waiting for the program.
+func startDisclaimed(path string, argv []string) (int, error) {
+	null, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
+	if err != nil { // coverage:ignore every macOS has /dev/null
+		return 0, err
+	}
+	defer null.Close()
+	fd := null.Fd()
+	pid, err := spawnDisclaimed(path, argv, os.Environ(), []uintptr{fd, fd, fd}, -1, false)
+	if err != nil {
+		return 0, fmt.Errorf("start %s: %w", path, err)
+	}
+	// FindProcess never fails on Unix.
+	p, _ := os.FindProcess(pid)
+	go func() { _, _ = p.Wait() }()
+	return pid, nil
 }
 
 // execDisclaimed replaces this process with path, run with argv and env,

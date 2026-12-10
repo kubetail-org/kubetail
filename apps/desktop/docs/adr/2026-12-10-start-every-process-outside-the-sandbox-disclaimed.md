@@ -44,28 +44,32 @@ is read under Kubetail's grant.
 
 **A kubeconfig's `exec` plugin runs through the sidecar's `outside-disclaim` subcommand.**
 `restConfigFrom` rewrites the resolved config's `ExecProvider` to run the sidecar with
-`outside-disclaim -- <command> <args…>` (`outside.WrapExecPlugin`), after `fingerprint` has hashed
-the user's own values. The kubeconfig file is never touched, and `restConfigFrom` is the one place
-the sidecar builds a client config. client-go starts the sidecar with the plugin's `env` set, and
-the sidecar is still charged to Kubetail, so no variable of it may act there: a `DYLD_` variable
-would load code into a build without the hardened runtime, and a `PATH` would change the lookup.
-The rewrite prefixes each name with `KUBETAIL_DISCLAIM_ENV_`, and drops a `KUBERNETES_EXEC_INFO`:
-client-go sets that one for each run, after the plugin's `env`. The subcommand looks the program up
-on its own `PATH`, the sidecar's, as client-go did, gives the program each carried variable under
-its own name, keeps its `argv[0]`, then calls `posix_spawn` with the disclaim attribute and
+`outside-disclaim [--env <name>]… -- <command> <args…>` (`outside.WrapExecPlugin`), after
+`fingerprint` has hashed the user's own values. The kubeconfig file is never touched, and
+`restConfigFrom` is the one place the sidecar builds a client config. The command is cleaned with
+`filepath.Clean`, as client-go cleans it, and one the sidecar cannot find fails the config with
+client-go's own "not found" and the kubeconfig's install hint: client-go sees only the sidecar,
+which always starts. client-go starts the sidecar with the plugin's `env` set, and the sidecar is
+still charged to Kubetail, so no variable of it may act there: a `DYLD_` variable would load code
+into a build without the hardened runtime, and a `PATH` would change the lookup. The rewrite
+prefixes each name with `KUBETAIL_DISCLAIM_ENV_` and names it in an `--env`. It drops a
+`KUBERNETES_EXEC_INFO`, which client-go sets for each run after the plugin's `env`, and refuses a
+name with `=`, which client-go would write as another variable; the subcommand refuses both too.
+The subcommand looks the program up on its own `PATH`, the sidecar's, as client-go did, gives the
+program each variable its `--env`s name under that name, drops every other prefixed one, keeps its
+`argv[0]`, then calls `posix_spawn` with the disclaim attribute and
 `POSIX_SPAWN_SETEXEC`, which replaces the sidecar with the program. The pid, descriptors and
 directory stay, so client-go waits for and reads the plugin as before. `outside.Main` dispatches
 it, before the environment scrub in `main`, and it does nothing but the spawn: no config, no
 keyring, no logging of its arguments.
 
-**The browser opener runs through the same subcommand.** On macOS `outside.OpenURL` starts
-`/usr/bin/open`, by path since the sidecar's `PATH` is the login shell's, through
-`outside-disclaim`. The connectors and the app's URL opener call it; on Linux and Windows it is
-`browser.Open`. Not through `outside.Command`: `open` hands the URL to LaunchServices and exits,
-and nothing of it needs to end with the sidecar. `OpenURL` returns once the opener has started,
-never waiting for it: the subcommand gets a pipe as `--started 3`, which the spawn closes and a
-failure writes its line to first. An opener that could not start is the sign-in's error, and one
-that stalls holds up nothing.
+**The browser opener is spawned disclaimed by the sidecar itself.** On macOS `outside.OpenURL`
+starts `/usr/bin/open`, by path since the sidecar's `PATH` is the login shell's, with the same
+spawn, its standard streams on `/dev/null`, and reaps it once it exits. The connectors and the
+app's URL opener call it; on Linux and Windows it is `browser.Open`. Not through `outside.Command`:
+`open` hands the URL to LaunchServices and exits, and nothing of it needs to end with the sidecar.
+`OpenURL` returns the spawn's own result and never waits for the opener, so one that could not
+start is the sign-in's error, and one that stalls holds up nothing.
 
 **The functions are weak imports from libSystem**, declared in the cgo file since they have no
 header. A macOS without `responsibility_spawnattrs_setdisclaim` still loads the sidecar, and
@@ -105,8 +109,9 @@ shows, and the security model records it.
   name.
 - `posix_spawn` reports a program that cannot run as its error, as `ForkExec` did, so the
   forwarder's "cannot start" line is unchanged.
-- A missing plugin is `outside-disclaim`'s line on stderr and exit 125, where client-go would have
-  reported the command not found with the kubeconfig's install hint.
+- A plugin missing when the config is built is client-go's "not found" with the install hint, but
+  one removed after is `outside-disclaim`'s line on stderr and a failure of the sidecar with exit
+  125.
 - The disclaim rests on private API. A macOS that changes it fails the macOS tests before a
   release ships.
 - A new process outside the sandbox must start through `outside.Command`, or for a start the

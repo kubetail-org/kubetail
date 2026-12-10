@@ -66,7 +66,7 @@ func restConfigFrom(cfg *api.Config, contextName string) (*rest.Config, string, 
 	// The key hashes the user's own exec plugin, before it runs outside.
 	key := fingerprint(restCfg, contextProxyURL(cfg, contextName))
 	if ep := restCfg.ExecProvider; ep != nil {
-		if err := outside.WrapExecPlugin(ep); err != nil { // coverage:ignore the kernel always knows a running process's own executable
+		if err := outside.WrapExecPlugin(ep); err != nil {
 			return nil, "", err
 		}
 	}

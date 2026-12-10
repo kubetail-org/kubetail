@@ -43,7 +43,7 @@ func RequireDisclaimed(t *testing.T, site string) {
 	// The sleep's duration is what tells it from every other sleep.
 	marker := strconv.Itoa(100000 + rand.IntN(900000))
 	pidFile, program := filepath.Join(dir, "pid"), filepath.Join(dir, "program")
-	script := fmt.Sprintf("#!/bin/sh\necho $$ > '%[1]s.tmp' && mv '%[1]s.tmp' '%[1]s'\nexec sleep %[2]s\n", pidFile, marker)
+	script := fmt.Sprintf("#!/bin/sh\necho $$ > %[1]s && mv %[1]s %[2]s\nexec sleep %[3]s\n", ShellQuote(pidFile+".tmp"), ShellQuote(pidFile), marker)
 	require.NoError(t, os.WriteFile(program, []byte(script), 0o700))
 
 	starter := startStarter(t, site, program, filepath.Join(dir, "returned"))

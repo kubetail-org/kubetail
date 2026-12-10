@@ -31,6 +31,11 @@ func forkExecOutside(string, []string, *syscall.ProcAttr) (int, error) { // cove
 	return 0, errNoCgo
 }
 
+// startDisclaimed refuses, as execDisclaimed does.
+func startDisclaimed(string, []string) (int, error) { // coverage:ignore every macOS test run has cgo
+	return 0, errNoCgo
+}
+
 // execDisclaimed refuses: see errNoCgo.
 func execDisclaimed(string, []string, []string) error { // coverage:ignore every macOS test run has cgo
 	return errNoCgo

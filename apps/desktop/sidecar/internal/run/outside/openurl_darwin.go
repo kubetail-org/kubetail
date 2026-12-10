@@ -15,55 +15,18 @@
 package outside
 
 import (
-	"errors"
-	"io"
-	"os"
-	"os/exec"
 	"runtime"
-	"strings"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/oauth/browser"
 )
 
-// OpenURL opens rawURL in the default browser, through the sidecar, which
-// makes macOS charge the opener to itself rather than to Kubetail for privacy
-// permissions. Not through Command: the opener hands the URL to
-// LaunchServices and exits, and nothing of it needs to end with the sidecar.
+// OpenURL opens rawURL in the default browser with an opener that macOS
+// charges to itself rather than to Kubetail for privacy permissions. Not
+// through Command: the opener hands the URL to LaunchServices and exits, and
+// nothing of it needs to end with the sidecar. It returns once the opener has
+// started, so an opener that stalls holds up no caller.
 func OpenURL(rawURL string) error { // coverage:ignore it opens the real browser, which no test may do
 	name, args := browser.Command(runtime.GOOS, rawURL)
-	_, err := startDisclaimed(name, args)
+	_, err := startDisclaimed(name, append([]string{name}, args...))
 	return err
-}
-
-// startDisclaimed starts name with args through the sidecar's disclaim
-// subcommand and returns once the program has started, never waiting for it
-// to end: a program that could not start is the subcommand's line as an
-// error. It reaps the program once it exits.
-func startDisclaimed(name string, args []string) (*exec.Cmd, error) {
-	self, err := os.Executable()
-	if err != nil { // coverage:ignore the kernel always knows a running process's own executable
-		return nil, err
-	}
-	r, w, err := os.Pipe()
-	if err != nil { // coverage:ignore only a failed pipe(2) reaches it
-		return nil, err
-	}
-	defer r.Close()
-	// The first of ExtraFiles is descriptor 3.
-	cmd := exec.Command(self, append([]string{disclaimSubcommand, disclaimStartedFlag, "3", "--", name}, args...)...)
-	cmd.ExtraFiles = []*os.File{w}
-	err = cmd.Start()
-	_ = w.Close()
-	if err != nil { // coverage:ignore only a failed fork of the sidecar reaches it
-		return nil, err
-	}
-	// The pipe ends once the spawn closes the subcommand's end, or once the
-	// subcommand exits.
-	line, _ := io.ReadAll(r)
-	if len(line) > 0 {
-		_ = cmd.Wait()
-		return nil, errors.New(strings.TrimSpace(string(line)))
-	}
-	go func() { _ = cmd.Wait() }()
-	return cmd, nil
 }
