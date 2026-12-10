@@ -56,9 +56,10 @@ variable the sidecar inherits or a kubeconfig names is a carrier, and one per pr
 client-go keys its exec authenticators, and their cached credentials, on the config. The subcommand
 looks the program up on its own `PATH`, the sidecar's, as client-go did, then decodes every
 carrier at once and gives the program each under its own name, as client-go would have set it,
-leaving every other variable as it is. A name with `=` decodes as client-go writes it. One that
-decodes as `KUBERNETES_EXEC_INFO` is never restored: client-go sets that for each run, after the
-plugin's `env`. It keeps the program's `argv[0]`, then calls `posix_spawn` with the disclaim attribute and
+leaving every other variable as it is. Names are read as `os/exec` reads them, so one with `=`
+reaches the plugin as client-go would write it. client-go sets `KUBERNETES_EXEC_INFO` for each run,
+after the plugin's `env`, so the rewrite drops a kubeconfig's, and the subcommand never restores
+one. It keeps the program's `argv[0]`, then calls `posix_spawn` with the disclaim attribute and
 `POSIX_SPAWN_SETEXEC`, which replaces the sidecar with the program. The pid, descriptors and
 directory stay, so client-go waits for and reads the plugin as before. `outside.Main` dispatches
 it, before the environment scrub in `main`, and it does nothing but the spawn: no config, no

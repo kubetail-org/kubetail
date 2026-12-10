@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestDisclaimArgsNameTheProgramAfterTheDashes(t *testing.T) {
@@ -28,25 +29,36 @@ func TestDisclaimArgsNameTheProgramAfterTheDashes(t *testing.T) {
 
 // Each sidecar carries under its own random prefix, the same for every wrap.
 func TestTheCarrierPrefixIsRandomAndStable(t *testing.T) {
-	p := carrierPrefix()
-	assert.Equal(t, p, carrierPrefix())
-	assert.Regexp(t, `^KUBETAIL_DISCLAIM_[A-Z2-7]{26}_$`, p)
+	assert.Equal(t, carrierPrefix(), carrierPrefix())
+	a, b := newCarrierPrefix(), newCarrierPrefix()
+	assert.NotEqual(t, a, b)
+	assert.Regexp(t, `^KUBETAIL_DISCLAIM_[A-Z2-7]{26}_$`, a)
 }
 
-// The subcommand starts nothing it was not plainly given, nor a program it
-// cannot find, and takes no prefix that would carry every variable.
+// The subcommand takes nothing it was not plainly given, and no prefix that
+// would carry variables no wrap set. Parsed alone, so a case wrongly taken
+// starts nothing.
 func TestTheDisclaimSubcommandRefusesWhatItCannotStart(t *testing.T) {
 	for name, args := range map[string][]string{
 		"no arguments":    nil,
 		"no dashes":       {"sh"},
 		"no command":      {"--"},
-		"no such program": {"--", "kubetail-no-such-program"},
 		"an empty prefix": {"--carried", "", "--", "sh"},
 		"a bare prefix":   {"--carried", carrierPrefixStart, "--", "sh"},
+		"no random part":  {"--carried", carrierPrefixStart + "_", "--", "sh"},
+		"no trailing _":   {"--carried", carrierPrefixStart + "X", "--", "sh"},
 		"another prefix":  {"--carried", "PATH", "--", "sh"},
 	} {
-		assert.Equal(t, initFailed, disclaimMain(args), name)
+		_, _, err := parseDisclaimArgs(args)
+		assert.Error(t, err, name)
 	}
+	prefix, argv, err := parseDisclaimArgs([]string{"--carried", "KUBETAIL_DISCLAIM_X_", "--", "sh", "-c"})
+	require.NoError(t, err)
+	assert.Equal(t, "KUBETAIL_DISCLAIM_X_", prefix)
+	assert.Equal(t, []string{"sh", "-c"}, argv)
+
+	// It finds nothing, so it starts nothing.
+	assert.Equal(t, initFailed, disclaimMain([]string{"--", "kubetail-no-such-program"}))
 }
 
 // The program gets the variables carried for it under their own names, in
@@ -64,10 +76,25 @@ func TestTheDisclaimSubcommandGivesTheProgramItsOwnVariables(t *testing.T) {
 		p + "FOO=inner",
 		p + execInfoEnv + "=stale",
 		p + execInfoEnv + "=x=stale",
+		p + "=LABEL=v",
 	}
 	assert.Equal(t, []string{
 		"A=1", execInfoEnv + "=fresh",
-		"PATH=/plugin", "DYLD_INSERT_LIBRARIES=x=y", "KUBETAIL_DISCLAIM_ENV_FOO=outer", "FOO=inner",
+		"PATH=/plugin", "DYLD_INSERT_LIBRARIES=x=y", "KUBETAIL_DISCLAIM_ENV_FOO=outer", "FOO=inner", "=LABEL=v",
 	}, disclaimEnv(environ, p))
 	assert.Equal(t, environ, disclaimEnv(environ, ""))
+}
+
+// A variable's name is read as os/exec reads it, so the program gets each as
+// client-go would have given it.
+func TestEnvNameIsReadAsOsExecReadsIt(t *testing.T) {
+	for kv, name := range map[string]string{
+		"A=1":      "A",
+		"A=1=2":    "A",
+		"=LABEL=v": "=LABEL",
+		"=v":       "=v",
+		"":         "",
+	} {
+		assert.Equal(t, name, envName(kv), "%q", kv)
+	}
 }

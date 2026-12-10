@@ -327,7 +327,7 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 - `TestAnExecPluginIsDisclaimed`, `TestTheDisclaimSubcommandBecomesTheProgramDisclaimed` — client-go's exec plugin runs through the sidecar, which becomes the plugin disclaimed, with its pid, environment and directory.
 - `TestAnExecPluginsEnvTakesNoEffectInTheSidecar` — the plugin's env reaches the sidecar, still Kubetail's, under inert names.
 - `TestTheCarrierPrefixIsRandomAndStable`, `TestTheDisclaimSubcommandRefusesWhatItCannotStart` — the carriers are this sidecar's alone, and no prefix carries every variable.
-- `TestAnExecPluginIsLookedUpOnTheSidecarsPath`, `TestAnExecPluginsPathIsCleanedAsClientGoCleansIt`, `TestTheDisclaimSubcommandGivesTheProgramItsOwnVariables` — the plugin is the one client-go would run, with the variables its own run carries restored, every other as it was, and client-go's `KUBERNETES_EXEC_INFO` in place of any the kubeconfig sets.
+- `TestAnExecPluginIsLookedUpOnTheSidecarsPath`, `TestAnExecPluginsPathIsCleanedAsClientGoCleansIt`, `TestTheDisclaimSubcommandGivesTheProgramItsOwnVariables`, `TestEnvNameIsReadAsOsExecReadsIt` — the plugin is the one client-go would run, with the variables its own run carries restored, every other as it was, and client-go's `KUBERNETES_EXEC_INFO` in place of any the kubeconfig sets.
 - `TestTheDisclaimSubcommandKeepsAnIgnoredSignal` — a signal the starter ignores stays ignored.
 - `TestTheBrowserOpenerIsDisclaimed`, `TestABrowserOpenerThatCannotStartIsAnError` — the opener `OpenURL` spawns is its own responsible process; one that cannot start is an error, and `OpenURL` never waits for it.
 - `TestRESTConfigKeysTheUsersOwnExecPlugin` — the connection key hashes the user's own plugin.

@@ -38,7 +38,10 @@ const disclaimSubcommand = "outside-disclaim"
 // would act on it. Random, so no variable the sidecar inherits or a
 // kubeconfig names is one, and one per process, so client-go, which keys its
 // exec authenticators on the config, keeps a plugin's cached credential.
-var carrierPrefix = sync.OnceValue(func() string { return "KUBETAIL_DISCLAIM_" + rand.Text() + "_" })
+var carrierPrefix = sync.OnceValue(newCarrierPrefix)
+
+// newCarrierPrefix is a carrier prefix none drawn before is.
+func newCarrierPrefix() string { return carrierPrefixStart + rand.Text() + "_" }
 
 // carrierPrefixStart is how every carrierPrefix starts.
 const carrierPrefixStart = "KUBETAIL_DISCLAIM_"
@@ -59,25 +62,34 @@ func disclaimArgs(name string, args []string, prefix string) []string {
 	return append(append(cl, "--", name), args...)
 }
 
-// disclaimMain is disclaimSubcommand on its arguments: [--carried <prefix>],
-// -- and the program's argv.
+// disclaimMain is disclaimSubcommand on its arguments.
 func disclaimMain(args []string) int {
-	prefix := ""
-	if len(args) >= 2 && args[0] == "--carried" {
-		prefix, args = args[1], args[2:]
-		if !strings.HasPrefix(prefix, carrierPrefixStart) || !strings.HasSuffix(prefix, "_") || len(prefix) <= len(carrierPrefixStart)+1 {
-			return disclaimFailed("bad arguments", fmt.Errorf("%q is not a carrier prefix", prefix))
-		}
+	prefix, argv, err := parseDisclaimArgs(args)
+	if err != nil {
+		return disclaimFailed("bad arguments", err)
 	}
-	if len(args) < 2 || args[0] != "--" {
-		return disclaimFailed("bad arguments", errors.New("no -- and command"))
-	}
-	argv := args[1:]
 	path, err := exec.LookPath(argv[0])
 	if err == nil {
 		err = execDisclaimed(path, argv, disclaimEnv(os.Environ(), prefix))
 	}
 	return disclaimFailed("cannot start "+argv[0], err)
+}
+
+// parseDisclaimArgs reads disclaimSubcommand's arguments: [--carried
+// <prefix>], -- and the program's argv. It refuses a prefix that is not one
+// carrierPrefix could be, which could carry variables no wrap set.
+func parseDisclaimArgs(args []string) (prefix string, argv []string, err error) {
+	if len(args) >= 2 && args[0] == "--carried" {
+		prefix, args = args[1], args[2:]
+		random, ok := strings.CutPrefix(prefix, carrierPrefixStart)
+		if !ok || len(random) < 2 || !strings.HasSuffix(random, "_") {
+			return "", nil, fmt.Errorf("%q is not a carrier prefix", prefix)
+		}
+	}
+	if len(args) < 2 || args[0] != "--" {
+		return "", nil, errors.New("no -- and command")
+	}
+	return prefix, args[1:], nil
 }
 
 // disclaimFailed writes the subcommand's one line on stderr, which its
@@ -104,7 +116,7 @@ func disclaimEnv(environ []string, prefix string) []string {
 		}
 	}
 	for _, kv := range carried {
-		name, _, _ := strings.Cut(kv, "=")
+		name := envName(kv)
 		if name == "" || name == execInfoEnv {
 			continue
 		}
@@ -112,4 +124,15 @@ func disclaimEnv(environ []string, prefix string) []string {
 		env = append(env, kv)
 	}
 	return env
+}
+
+// envName is kv's variable name as os/exec reads it: up to the first =, but
+// for a single leading one, which is part of the name.
+func envName(kv string) string {
+	name, _, _ := strings.Cut(kv, "=")
+	if name == "" && kv != "" {
+		rest, _, _ := strings.Cut(kv[1:], "=")
+		name = "=" + rest
+	}
+	return name
 }

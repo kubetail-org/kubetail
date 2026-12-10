@@ -33,7 +33,12 @@ func WrapExecPlugin(ep *api.ExecConfig) error {
 		return err
 	}
 	prefix := carrierPrefix()
-	env := slices.Clone(ep.Env)
+	// client-go sets KUBERNETES_EXEC_INFO last, for each run, so a
+	// kubeconfig's never reaches the plugin; carried, it would still count
+	// toward the sidecar's start.
+	env := slices.DeleteFunc(slices.Clone(ep.Env), func(e api.ExecEnvVar) bool {
+		return envName(e.Name+"="+e.Value) == execInfoEnv
+	})
 	for i := range env {
 		env[i].Name = prefix + env[i].Name
 	}
