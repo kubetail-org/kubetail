@@ -14,10 +14,11 @@
 
 //go:build !windows
 
-package sandbox
+package outside
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -31,6 +32,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 )
 
 // outsideInit is a started forwarder for a command outside the sandbox in dir,
@@ -44,14 +46,14 @@ type outsideInit struct {
 	stderr  *bytes.Buffer
 }
 
-// startOutside starts the forwarder on argv as outside.Command does.
+// startOutside starts the forwarder on argv as Command does.
 func startOutside(t *testing.T, dir string, argv ...string) *outsideInit {
 	t.Helper()
 	controlR, controlW, err := os.Pipe()
 	require.NoError(t, err)
 	startedR, startedW, err := os.Pipe()
 	require.NoError(t, err)
-	cmd := exec.Command(os.Args[0], append(OutsideArgs(dir), argv...)...)
+	cmd := exec.Command(os.Args[0], append(forwarderArgs(dir), argv...)...)
 	cmd.ExtraFiles = []*os.File{controlR, startedW}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdout, err := cmd.StdoutPipe()
@@ -91,7 +93,7 @@ func (o *outsideInit) wait(t *testing.T) int {
 	}()
 	require.NoError(t, testutil.Recv(t, drained, "the command's group to let go of stdout"))
 	_ = o.cmd.Wait()
-	return ExitCode(o.cmd.ProcessState)
+	return sandbox.ExitCode(o.cmd.ProcessState)
 }
 
 // A command leaves nothing in its group once it exits, and its exit code
@@ -126,7 +128,7 @@ func TestTheForwarderRelaysAStop(t *testing.T) {
 	require.Equal(t, "\x00", o.startedLine(t))
 	waitForFile(t, ready)
 
-	_, err := o.control.Write([]byte{ControlStop})
+	_, err := o.control.Write([]byte{controlStop})
 	require.NoError(t, err)
 
 	assert.Equal(t, 7, o.wait(t))
@@ -146,7 +148,7 @@ func waitForFile(t *testing.T, path string) {
 func TestTheForwarderKillsTheGroup(t *testing.T) {
 	t.Parallel()
 	for name, end := range map[string]func(*os.File) error{
-		"a kill":            func(f *os.File) error { _, err := f.Write([]byte{ControlKill}); return err },
+		"a kill":            func(f *os.File) error { _, err := f.Write([]byte{controlKill}); return err },
 		"the control's end": func(f *os.File) error { return f.Close() },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -170,13 +172,13 @@ func TestAStopBeforeTheStartIsKept(t *testing.T) {
 	controlR, controlW, err := os.Pipe()
 	require.NoError(t, err)
 	defer controlW.Close()
-	_, err = controlW.Write([]byte{ControlStop})
+	_, err = controlW.Write([]byte{controlStop})
 	require.NoError(t, err)
 	startedR, startedW, err := os.Pipe()
 	require.NoError(t, err)
 	defer startedR.Close()
 
-	cmd := exec.Command(os.Args[0], append(OutsideArgs(""), "/bin/sh", "-c", "sleep 1000")...)
+	cmd := exec.Command(os.Args[0], append(forwarderArgs(""), "/bin/sh", "-c", "sleep 1000")...)
 	cmd.ExtraFiles = []*os.File{controlR, startedW}
 	code, _, _ := runInit(t, cmd)
 	require.NoError(t, controlR.Close())
@@ -200,7 +202,7 @@ func TestAKillDuringTheStartKillsTheGroup(t *testing.T) {
 	}
 	code := make(chan int, 1)
 	go func() {
-		code <- g.run("/bin/sh", []string{"/bin/sh", "-c", "sleep 1000"}, startedW, func(string, error) int { return InitFailed })
+		code <- g.run("/bin/sh", []string{"/bin/sh", "-c", "sleep 1000"}, startedW, func(string, error) int { return initFailed })
 	}()
 
 	assert.Equal(t, 128+int(syscall.SIGKILL), testutil.Recv(t, code, "the command's group to be killed"))
@@ -216,12 +218,12 @@ func TestTheForwarderSaysWhyACommandCannotStart(t *testing.T) {
 	o := startOutside(t, filepath.Join(t.TempDir(), "gone"), "/bin/sh", "-c", "true")
 
 	assert.True(t, strings.HasPrefix(o.startedLine(t), "cannot start /bin/sh: "))
-	assert.Equal(t, InitFailed, o.wait(t))
+	assert.Equal(t, initFailed, o.wait(t))
 	assert.Empty(t, o.stderr.String())
 
 	o = startOutside(t, "", "kubetail-no-such-program")
 	assert.True(t, strings.HasPrefix(o.startedLine(t), "cannot start kubetail-no-such-program: "))
-	assert.Equal(t, InitFailed, o.wait(t))
+	assert.Equal(t, initFailed, o.wait(t))
 
 	dir, err := filepath.EvalSymlinks(t.TempDir()) // macOS's temporary folder is under a link
 	require.NoError(t, err)
@@ -230,4 +232,63 @@ func TestTheForwarderSaysWhyACommandCannotStart(t *testing.T) {
 	out, err := io.ReadAll(o.stdout)
 	require.NoError(t, err)
 	assert.Equal(t, dir, filepath.Clean(string(out[:len(out)-1])))
+}
+
+// runInit runs cmd, the forwarder, and answers its exit code and output.
+func runInit(t *testing.T, cmd *exec.Cmd) (code int, stdout, stderr string) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	err := cmd.Run()
+	if _, ok := errors.AsType[*exec.ExitError](err); err != nil && !ok {
+		require.NoError(t, err)
+	}
+	return sandbox.ExitCode(cmd.ProcessState), out.String(), errOut.String()
+}
+
+// The forwarder's command line parses back to its pipes, the directory when
+// one is given, and the command.
+func TestForwarderArgsRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	args := forwarderArgs(dir)
+	require.Equal(t, initSubcommand, args[0])
+	got, err := parseInitArgs(append(args[1:], "/bin/sh", "-c", "--dir x"))
+	require.NoError(t, err)
+	assert.Equal(t, initArgs{control: controlFD, started: startedFD, dir: dir, argv: []string{"/bin/sh", "-c", "--dir x"}}, got)
+
+	got, err = parseInitArgs(append(forwarderArgs("")[1:], "/bin/sh"))
+	require.NoError(t, err)
+	assert.Equal(t, initArgs{control: controlFD, started: startedFD, argv: []string{"/bin/sh"}}, got)
+}
+
+func TestInitArgsRefuseWhatIsMissing(t *testing.T) {
+	t.Parallel()
+
+	for name, args := range map[string][]string{
+		"no pipes":     {"--", "x"},
+		"no started":   {controlFlag, "3", "--", "x"},
+		"no control":   {startedFlag, "4", "--", "x"},
+		"one pipe":     {controlFlag, "3", startedFlag, "3", "--", "x"},
+		"stdin":        {controlFlag, "0", startedFlag, "4", "--", "x"},
+		"relative dir": {controlFlag, "3", startedFlag, "4", dirFlag, "home", "--", "x"},
+		"empty dir":    {controlFlag, "3", startedFlag, "4", dirFlag, "", "--", "x"},
+		"no command":   {controlFlag, "3", startedFlag, "4", "--"},
+		"an unknown":   {controlFlag, "3", startedFlag, "4", "--other", "--", "x"},
+	} {
+		_, err := parseInitArgs(args)
+		assert.Error(t, err, name)
+	}
+}
+
+// Arguments the forwarder cannot read are its own failure: 125, and one line
+// saying so on stderr, since there is no started pipe to say it on.
+func TestInitRefusesBadArguments(t *testing.T) {
+	t.Parallel()
+
+	code, _, stderr := runInit(t, exec.Command(os.Args[0], initSubcommand, controlFlag, "3", "--", "true"))
+	assert.Equal(t, initFailed, code)
+	assert.True(t, strings.HasPrefix(stderr, "outside-init: bad arguments: "), stderr)
+	assert.Equal(t, 1, strings.Count(stderr, "\n"), stderr)
 }

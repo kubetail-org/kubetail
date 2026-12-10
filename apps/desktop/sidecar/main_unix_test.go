@@ -207,6 +207,14 @@ func TestMainHandsASandboxSubcommandToTheSandbox(t *testing.T) {
 	assert.Contains(t, out, "sandbox-confine: bad arguments")
 }
 
+// outside-init is the forwarder of a command outside the sandbox, run before
+// the sidecar's flags are read.
+func TestMainHandsOutsideInitToTheForwarder(t *testing.T) {
+	code, out := runMain(t, "outside-init")
+	assert.NotEqual(t, 2, code, "the sidecar's flags were never parsed: %s", out)
+	assert.Contains(t, out, "outside-init: bad arguments")
+}
+
 // A bad flag exits 2, after the flag package says why.
 func TestMainExitsTwoOnABadFlag(t *testing.T) {
 	code, out := runMain(t, "--no-such-flag")

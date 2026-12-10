@@ -49,6 +49,9 @@ func TestMain(m *testing.M) {
 	if code, ok := sandbox.Main(os.Args); ok {
 		testutil.ExitHelper(code)
 	}
+	if code, ok := outside.Main(os.Args); ok {
+		testutil.ExitHelper(code)
+	}
 	if ready := os.Getenv(orphanEnv); ready != "" {
 		Read(context.Background(), Command{
 			Shell: "/bin/sh", Args: []string{"-c", "sleep " + os.Getenv(orphanEnv+"_MARKER") + " & echo > " + ready + "; wait"},

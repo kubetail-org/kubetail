@@ -37,6 +37,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside/outsidetest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
 )
@@ -45,6 +46,9 @@ import (
 // starter TestACredentialProcessEndsWithTheSidecar kills.
 func TestMain(m *testing.M) {
 	if code, ok := sandbox.Main(os.Args); ok {
+		testutil.ExitHelper(code)
+	}
+	if code, ok := outside.Main(os.Args); ok {
 		testutil.ExitHelper(code)
 	}
 	outsidetest.Main(map[string]func(string){

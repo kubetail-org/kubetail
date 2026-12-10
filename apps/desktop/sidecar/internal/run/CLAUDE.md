@@ -8,12 +8,14 @@ Posture and the tests that pin it: [`docs/security-model.md`](../../../docs/secu
 ## A process outside the sandbox (`outside`)
 
 **A process outside the sandbox starts through `outside.Command`, one inside it through
-`Sandbox.Command`** (`open` in `lib/oauth/browser` excepted). On Unix the forwarder starts it in a
-group that dies with the sidecar while the forwarder lives. **Stop it by its `Cmd`** (`Stop`,
+`Sandbox.Command`** (`open` in `lib/oauth/browser` excepted). On Unix its forwarder
+(`outside-init`) starts it in a group that dies with the sidecar while the
+forwarder lives. **Stop it by its `Cmd`** (`Stop`,
 `Kill`), never by pid; start and wait through `Cmd`, not exec. A caller replacing
-`SysProcAttr` keeps `Setpgid` or `Setsid`, `Dir` unset. Its test binary runs `sandbox.Main` in
-`TestMain`; each site has an `outsidetest` kill test. →
-[ADR](../../../docs/adr/2026-12-10-start-every-process-outside-the-sandbox-through-one-function.md)
+`SysProcAttr` keeps `Setpgid` or `Setsid`, `Dir` unset. Its test binary runs `outside.Main`
+in `TestMain`; each site has an `outsidetest` kill test. →
+[ADR](../../../docs/adr/2026-12-10-start-every-process-outside-the-sandbox-through-one-function.md),
+[ADR](../../../docs/adr/2026-12-10-the-forwarder-of-a-command-outside-the-sandbox-lives-in-outside.md)
 
 ## The user's shell (`shellread`, `app/userenv`)
 
@@ -152,7 +154,7 @@ by name. **Under `--memory` or `--processes` it execs through a raw `execve` wit
 first** (`execLimited`): an allocation past `RLIMIT_AS` crashes the runtime.
 
 **The forwarder is `kubetail-sidecar sandbox-init`** (`forward.go`), reached through `sandbox.Main`
-before `main` reads a flag; `ForwarderArgs` and `OutsideArgs` write its command line. On Linux a
+before `main` reads a flag; `ForwarderArgs` writes its command line. On Linux a
 run with the internet starts as `sandbox-pasta` (`pasta_linux.go`), which keeps pasta's own output out
 of the run's and hands the run's stderr to `sandbox-init` on stdin. The forwarder relays its one
 port to the socket, reaps as PID 1, and checks nothing (every check is the proxy's). **It catches

@@ -46,7 +46,7 @@ func TestMain(m *testing.M) {
 	if gate := os.Getenv(gateEnv); gate != "" {
 		holdAtGate(gate)
 	}
-	if code, ok := sandbox.Main(os.Args); ok {
+	if code, ok := Main(os.Args); ok {
 		testutil.ExitHelper(code)
 	}
 	outsidetest.Main(map[string]func(string){

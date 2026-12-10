@@ -58,7 +58,7 @@ order (`rt.add`); stop and close reverse it. An edge back to a later service is 
 (`SetFolderGrants`, `SetCacheFiles`). **kubeconfig before cluster is load-bearing**
 (`build_test.go`). → [ADR: the runtime is built in order](../docs/adr/2026-10-06-the-runtime-is-built-in-order.md).
 
-**`main` runs `sandbox.Main` first** (the `sandbox-*` subcommands), then `scrubExecEnvironment`
+**`main` runs `sandbox.Main` and `outside.Main` first**, then `scrubExecEnvironment`
 (`scrubexec_unix.go`): started with a provider key variable set, the sidecar execs itself once with
 the keys on a pipe named by `--keys-fd` and the variables left out, so the launch strings the
 kernel keeps hold no key. The flag is the re-exec's alone; one naming anything but a readable pipe

@@ -40,6 +40,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside/outsidetest"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/rundir"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/sandbox"
@@ -407,6 +408,9 @@ func TestACommandSeesKubetailsOwnVariables(t *testing.T) {
 // the drain test's variables.
 func TestMain(m *testing.M) {
 	if code, ok := sandbox.Main(os.Args); ok {
+		testutil.ExitHelper(code)
+	}
+	if code, ok := outside.Main(os.Args); ok {
 		testutil.ExitHelper(code)
 	}
 	if ready := os.Getenv("KUBETAIL_BASH_HELPER_READY"); ready != "" {
