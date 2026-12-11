@@ -3,6 +3,8 @@ title: The COPR package builds for rawhide, EPEL 10 and Mageia
 date: 2026-12-11
 scope: repo
 status: Accepted
+amended_by:
+  - [CI builds the COPR package on each chroot it publishes for](2026-12-11-ci-builds-the-copr-package-on-each-chroot-it-publishes-for.md)
 amends:
   - [Fedora gets the app on COPR, built from the vendored source](2026-12-04-fedora-gets-the-app-on-copr-built-from-the-vendored-source.md)
 ---
