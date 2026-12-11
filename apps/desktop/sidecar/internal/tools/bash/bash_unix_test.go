@@ -443,6 +443,12 @@ func TestMain(m *testing.M) {
 		if err := seedCoverDir(dir); err != nil {
 			panic(err)
 		}
+		// Every child that inherits this environment, such as the forwarder
+		// of a command outside the sandbox, then writes to the seeded dir.
+		// The parent uses go test's -test.gocoverdir during m.Run() teardown.
+		if err := os.Setenv("GOCOVERDIR", dir); err != nil {
+			panic(err)
+		}
 	}
 	childCoverDir = dir
 	code := m.Run()
