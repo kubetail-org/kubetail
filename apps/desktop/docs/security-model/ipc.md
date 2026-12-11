@@ -2,7 +2,7 @@
 
 [← Security model](../security-model.md)
 
-The host and the sidecar talk over one Unix socket or named pipe, and each end checks who is on the other. The socket is bound owner-only, and on Windows the named pipe is restricted to the owner by DACL. A sidecar the host launched accepts only the host's PID, and a signed macOS sidecar only the host signed by its own team; the host refuses any peer that is not the sidecar it spawned. Every connection then opens with a challenge the host echoes before anything else. The sidecar reads no keyring entry before a peer passes. The sidecar takes its OAuth endpoints from the host's arguments, not from inherited environment. The Windows arm of the host's peer check is exercised only by a native run.
+The host and the sidecar talk over one Unix socket or named pipe, and each end checks who is on the other. The socket is bound owner-only, and on Windows the named pipe is restricted to the owner by DACL. A sidecar the host launched accepts only the host's PID, and a signed macOS sidecar only the host signed by its own team; the host refuses any peer that is not the sidecar it spawned. Every connection then opens with a challenge the host echoes before anything else. The sidecar reads no keyring entry before a peer passes. The sidecar takes its OAuth endpoints from the host's arguments, not from inherited environment. On Windows, the host's dial lets the server identify the host but not act as it. The Windows arm of the host's peer check is exercised only by a native run.
 
 ## Protections
 
@@ -18,6 +18,7 @@ The host and the sidecar talk over one Unix socket or named pipe, and each end c
 | IPC-8 | The sidecar reads no keyring entry until a peer has passed every check. | **Enforced** | — |
 | IPC-9 | A `debug` build, or a sidecar macOS reports unsigned or signed ad hoc with no Team ID (a build from source), checks the host by pid alone. | **By decision** | Any process of the user can start it with `--host-pid` naming itself; its items trust a build signed ad hoc. |
 | IPC-10 | Every connection the sidecar accepts serves nothing until its first bytes echo a random challenge, written after the peer passed every check, so requests queued before the host exec'd under the peer's pid are refused. The host answers it on every dial. | **Enforced** | The attack is confirmed on macOS 15, 26 and 27 with an Apple-signed program in the host's place; with the signed host, only by the hand check on a signed, notarized build, not yet run. |
+| IPC-11 | On Windows, the host's dial lets the pipe's server identify the host but not impersonate it, so a peer the host is about to refuse cannot act as the host first. | **Enforced** | — |
 
 ## Evidence
 
@@ -91,3 +92,8 @@ The host and the sidecar talk over one Unix socket or named pipe, and each end c
 - `TestOnlyASignatureCheckedConnectionIsPinned` — every accepted connection opens with the challenge.
 - `connect_succeeds_against_a_listening_endpoint`, `connect_fails_when_the_challenge_is_cut_short`, `connect_gives_up_on_a_sidecar_that_never_challenges`, `query_fails_when_the_sidecar_closes_after_the_echo` — the host echoes the challenge as its first bytes (the fake sidecar asserts it), a dial that gets no whole challenge fails within the budget its retries started, and a sidecar that closes after the echo serves no query. Every fake sidecar in the host's tests challenges the host (`accept_host`), so each transport's tests run through the handshake.
 - Note: a probe confirmed the attack on macOS 15, 26 and 27, with `/bin/sleep` in the host's place; with the signed host it is confirmed only by the hand check ([record](../security/2026-12-10-macos-credentials-bound-to-the-signed-sidecar.md)).
+
+### IPC-11
+
+- **Where:** `src-tauri/src/services/sidecar/ipc.rs`
+- `a_pipe_server_can_identify_but_not_impersonate_the_host` — a server that impersonates the dialing host gets an identification-level token.

@@ -42,7 +42,8 @@ strip = true        # strip symbols from the shipped binary
 # Test-only tokio features: `test-util` provides the paused-clock helpers
 # (`pause`/`advance`/`start_paused`) the wake coalescer tests use to drive the
 # debounce deterministically without wall-clock sleeps. `net` provides
-# `UnixSocket`, which binds a socket without listening on it.
+# `UnixSocket`, which binds a socket without listening on it, and the named
+# pipe server a Windows test impersonates its client from.
 tokio = { version = "1", features = ["test-util", "macros", "rt", "net"] }
 # Tauri's mock runtime (`tauri::test`): builds an app with no window system, so
 # the commands and `AppState` run under test.
@@ -270,5 +271,11 @@ windows-sys = { version = "0.101", features = [
   # os_theme.rs: reads HKCU's `AppsUseLightTheme` to resolve the `system`
   # color-scheme preference before the first window exists.
   "Win32_System_Registry",
+  # services/sidecar/ipc.rs: opens the sidecar's pipe with `CreateFileW`,
+  # which returns a busy pipe's error rather than waiting on it, and inspects
+  # it with `GetNamedPipeInfo`.
+  "Win32_Storage_FileSystem",
+  "Win32_Security",
+  "Win32_System_Pipes",
 ] }
 

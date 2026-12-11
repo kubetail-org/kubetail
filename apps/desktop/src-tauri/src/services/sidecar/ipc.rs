@@ -115,6 +115,95 @@ impl Endpoint {
         // Aligns with sidecar/listen_windows.go (`kubetail-sidecar-<pid>`).
         Ok(Endpoint(format!(r"\\.\pipe\kubetail-sidecar-{pid}-{n}")))
     }
+
+    /// Makes one attempt to connect, failing at once if the address cannot
+    /// take a connection yet: the caller's retry loop does the waiting.
+    #[cfg(unix)]
+    async fn open(&self) -> std::io::Result<Stream> {
+        use interprocess::local_socket::{traits::tokio::Stream as _, GenericFilePath, ToFsName};
+
+        let name = self.0.as_str().to_fs_name::<GenericFilePath>()?;
+        Stream::connect(name).await
+    }
+
+    /// Opens the pipe itself: `interprocess`'s connect waits out a busy pipe
+    /// in an unbounded `WaitNamedPipeW` on a blocking worker, past any budget
+    /// and past the dial that started it. A single `CreateFileW` returns
+    /// `ERROR_PIPE_BUSY` to the retry loop instead.
+    ///
+    /// The server may identify the host but not impersonate it: whoever
+    /// answers has not yet passed the peer check.
+    #[cfg(windows)]
+    async fn open(&self) -> std::io::Result<Stream> {
+        use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+
+        use interprocess::os::windows::named_pipe::local_socket::tokio::Stream as PipeStream;
+        use windows_sys::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE};
+        use windows_sys::Win32::Storage::FileSystem::{
+            CreateFileW, FILE_FLAG_OVERLAPPED, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+            SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
+        };
+        use windows_sys::Win32::System::Pipes::GetNamedPipeInfo;
+
+        let path: Vec<u16> = self.0.encode_utf16().chain(std::iter::once(0)).collect();
+        // The access and sharing `interprocess` opens a duplex byte pipe
+        // with; tokio needs `FILE_FLAG_OVERLAPPED`.
+        // SAFETY: `path` is NUL-terminated and outlives the call; the
+        // security attributes and template handle may be null.
+        let raw = unsafe {
+            CreateFileW(
+                path.as_ptr(),
+                GENERIC_READ | GENERIC_WRITE,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION,
+                std::ptr::null_mut(),
+            )
+        };
+        if raw == INVALID_HANDLE_VALUE {
+            return Err(std::io::Error::last_os_error());
+        }
+        // SAFETY: `raw` was just opened, and nothing else owns it.
+        let handle = unsafe { OwnedHandle::from_raw_handle(raw) };
+        // The call `interprocess` makes first, made here while the handle is
+        // still ours to close.
+        let mut flags: u32 = 0;
+        // SAFETY: the handle is live, `flags` outlives the call, and the
+        // other out-params may be null.
+        let inspected = unsafe {
+            GetNamedPipeInfo(
+                handle.as_raw_handle(),
+                &mut flags,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        if inspected == 0 {
+            // coverage:ignore-start needs Windows to refuse a pipe handle just opened
+            return Err(std::io::Error::last_os_error());
+            // coverage:ignore-stop
+        }
+        let stream = PipeStream::try_from(handle).map_err(|err| {
+            // coverage:ignore-start needs Windows or tokio to refuse a pipe handle just opened
+            // tokio owns the handle from before it registers it, and closes it
+            // when that fails, yet `interprocess` hands it back too: closing
+            // it again could close a handle Windows has since reused. The
+            // returned handle is leaked instead. That leaks a live one only if
+            // `interprocess`'s `GetNamedPipeInfo` fails where the same call
+            // above passed.
+            std::mem::forget(err.source);
+            err.cause
+                .unwrap_or_else(|| std::io::Error::other("cannot wrap the pipe handle"))
+        })?;
+        // coverage:ignore-stop
+        // A stream built from a handle is otherwise flushed on drop by a
+        // worker thread, which blocks until the sidecar has read everything
+        // sent. `interprocess`'s own connect starts its streams flushed.
+        stream.inner().assume_flushed();
+        Ok(stream.into())
+    }
 }
 
 /// Where the sidecar listens, and which process has to be answering there. The
@@ -159,7 +248,7 @@ impl Target {
         self.connect_with_budget(DEFAULT_CONNECT_BUDGET).await
     }
 
-    /// Retries `Stream::connect` with capped exponential backoff until the
+    /// Retries [`Endpoint::open`] with capped exponential backoff until the
     /// endpoint accepts or `budget` is exhausted, then refuses any peer that is
     /// not the expected process, then answers the sidecar's challenge within
     /// the same budget.
@@ -173,27 +262,14 @@ impl Target {
     /// A wrong peer is refused rather than retried: the address is taken, so
     /// retrying would only spend the budget waiting for a squatter to leave.
     pub async fn connect_with_budget(&self, budget: Duration) -> Result<Stream> {
-        /// Windows `ERROR_PIPE_BUSY` (see tokio's named-pipe docs).
-        const ERROR_PIPE_BUSY: i32 = 231;
-
-        use interprocess::local_socket::{traits::tokio::Stream as _, GenericFilePath, ToFsName};
-
         // Checked before dialing: with no sidecar there is nothing to wait for.
         self.expected_pid()?;
-
-        // `GenericFilePath` accepts both Unix paths and `\\.\pipe\…` strings —
-        // no cfg-branch.
-        let name = self
-            .endpoint
-            .as_arg()
-            .to_fs_name::<GenericFilePath>()
-            .map_err(AppError::Io)?;
 
         let deadline = Instant::now() + budget;
         let mut delay = INITIAL_RETRY_DELAY;
 
         let last_err = loop {
-            match Stream::connect(name.clone()).await {
+            match self.endpoint.open().await {
                 Ok(stream) => {
                     let mut stream = self.verify_peer(stream)?;
                     // The budget covers the challenge too: a sidecar that
@@ -213,7 +289,7 @@ impl Target {
                     let retryable = matches!(
                         err.kind(),
                         std::io::ErrorKind::NotFound | std::io::ErrorKind::WouldBlock,
-                    ) || err.raw_os_error() == Some(ERROR_PIPE_BUSY);
+                    ) || is_pipe_busy(&err);
                     if !retryable || Instant::now() >= deadline {
                         break err;
                     }
@@ -255,6 +331,19 @@ async fn answer_challenge(stream: &mut Stream) -> Result<()> {
     stream.read_exact(&mut challenge).await?;
     stream.write_all(&challenge).await?;
     Ok(())
+}
+
+/// Every instance of the named pipe is taken; the sidecar makes another
+/// available as it accepts.
+#[cfg(windows)]
+fn is_pipe_busy(err: &std::io::Error) -> bool {
+    use windows_sys::Win32::Foundation::ERROR_PIPE_BUSY;
+    err.raw_os_error() == Some(ERROR_PIPE_BUSY as i32)
+}
+
+#[cfg(unix)]
+fn is_pipe_busy(_err: &std::io::Error) -> bool {
+    false
 }
 
 fn refused(detail: impl std::fmt::Display) -> AppError {
@@ -586,6 +675,220 @@ mod tests {
             "expected connect to succeed; got {stream:?}"
         );
         cleanup_path(path.as_arg());
+    }
+
+    /// Creates an instance of the pipe at `path`, which may have up to
+    /// `max_instances`. It is overlapped, so tokio can serve it.
+    #[cfg(windows)]
+    fn pipe_instance(path: &str, max_instances: u32) -> std::os::windows::io::OwnedHandle {
+        use std::os::windows::io::{FromRawHandle, OwnedHandle};
+
+        use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+        use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX};
+        use windows_sys::Win32::System::Pipes::{CreateNamedPipeW, PIPE_TYPE_BYTE};
+
+        let wide: Vec<u16> = path.encode_utf16().chain([0]).collect();
+        // SAFETY: `wide` is NUL-terminated and outlives the call; the security
+        // attributes may be null.
+        let raw = unsafe {
+            CreateNamedPipeW(
+                wide.as_ptr(),
+                PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
+                PIPE_TYPE_BYTE,
+                max_instances,
+                0,
+                0,
+                0,
+                std::ptr::null(),
+            )
+        };
+        let created = std::io::Error::last_os_error();
+        assert_ne!(raw, INVALID_HANDLE_VALUE, "{created}");
+        // SAFETY: `raw` was just created, and nothing else owns it.
+        unsafe { OwnedHandle::from_raw_handle(raw) }
+    }
+
+    /// Holds `held` until the sender is signalled or ten seconds pass on the
+    /// wall clock, then drops it; the thread reports whether time ran out.
+    ///
+    /// A dial that waits on a pipe in a blocking worker stops the paused
+    /// clock, so no tokio timer can end it. Dropping the pipe's handles does:
+    /// the dial returns, and the test fails rather than hangs.
+    #[cfg(windows)]
+    fn watchdog<T: Send + 'static>(
+        held: T,
+    ) -> (std::sync::mpsc::Sender<()>, std::thread::JoinHandle<bool>) {
+        let (release, released) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            let expired = released.recv_timeout(Duration::from_secs(10)).is_err();
+            drop(held);
+            expired
+        });
+        (release, thread)
+    }
+
+    /// A pipe whose every instance is taken is retried like one not yet
+    /// bound, until the budget runs out and no longer. On a paused clock only
+    /// the backoff spends time, so the busy error arrives at the deadline.
+    /// The tokio timeout catches a dial stuck in an asynchronous wait.
+    #[cfg(windows)]
+    #[tokio::test(start_paused = true)]
+    async fn a_dial_to_a_busy_pipe_fails_within_its_budget() {
+        let path = Endpoint::pick(Path::new("ignored")).expect("pick");
+        // One instance, taken: every later open finds the pipe busy.
+        let server = pipe_instance(path.as_arg(), 1);
+        let client = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path.as_arg())
+            .expect("take the only instance");
+        let (release, watchdog) = watchdog((client, server));
+
+        let budget = Duration::from_millis(300);
+        let started = Instant::now();
+        let target = ours(path);
+        let dial = target.connect_with_budget(budget);
+        let result = tokio::time::timeout(Duration::from_secs(10), dial).await;
+        let elapsed = started.elapsed();
+        let _ = release.send(());
+
+        assert!(
+            !watchdog.join().expect("watchdog"),
+            "the dial waited on the busy pipe"
+        );
+        let err = result
+            .expect("the dial must not outlast its budget")
+            .expect_err("a busy pipe cannot be dialed");
+        let busy = matches!(&err, AppError::Io(e) if is_pipe_busy(e));
+        assert!(busy, "got: {err}");
+        // A timer fires on the next millisecond tick at or after its deadline.
+        assert!(
+            elapsed >= budget && elapsed <= budget + Duration::from_millis(1),
+            "the dial should retry until its budget runs out, took {elapsed:?}"
+        );
+    }
+
+    /// A busy pipe is retried, not given up on: once the sidecar offers
+    /// another instance, the same dial connects and answers its challenge.
+    /// On a live clock, since a paused one can jump to the dial's deadline
+    /// while the handshake waits on the pipe.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_dial_to_a_busy_pipe_connects_once_an_instance_is_free() {
+        use std::future::Future;
+        use std::os::windows::io::IntoRawHandle;
+        use std::task::Poll;
+
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::windows::named_pipe::NamedPipeServer;
+
+        let path = Endpoint::pick(Path::new("ignored")).expect("pick");
+        // Room for two instances, but the one there is taken: opens find the
+        // pipe busy until the second is created.
+        let _first = pipe_instance(path.as_arg(), 2);
+        let _client = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path.as_arg())
+            .expect("take the only instance");
+        // One open, outside the code under test, which may wait on a busy pipe.
+        let busy = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path.as_arg())
+            .expect_err("the pipe is busy");
+        assert!(is_pipe_busy(&busy), "got: {busy}");
+
+        let target = ours(path.clone());
+        let mut dial = std::pin::pin!(target.connect_with_budget(Duration::from_secs(5)));
+        // The first poll spends the first open on the busy pipe and leaves
+        // the dial waiting out its backoff.
+        let parked = std::future::poll_fn(|cx| Poll::Ready(dial.as_mut().poll(cx).is_pending()));
+        assert!(parked.await, "the dial should wait on a busy pipe");
+
+        let instance = pipe_instance(path.as_arg(), 2);
+        // SAFETY: the handle is overlapped, and the server takes sole
+        // ownership of it.
+        let mut server = unsafe { NamedPipeServer::from_raw_handle(instance.into_raw_handle()) }
+            .expect("serve the new instance");
+        // The new instance answers as the sidecar does (`accept_host`).
+        let serve = async {
+            server.connect().await?;
+            server.write_all(&TEST_CHALLENGE).await?;
+            let mut echo = [0u8; CHALLENGE_LEN];
+            server.read_exact(&mut echo).await?;
+            Ok::<_, std::io::Error>(echo)
+        };
+        let dial = async move {
+            dial.await
+                .map_err(|err| std::io::Error::other(err.to_string()))
+        };
+        // Either side failing ends both, and the whole exchange is bounded.
+        let (_stream, echo) = tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::try_join!(dial, serve)
+        })
+        .await
+        .expect("the dial and its challenge should finish")
+        .expect("the dial should connect once an instance is free");
+        assert_eq!(echo, TEST_CHALLENGE, "the host echoes the challenge");
+    }
+
+    /// Whoever answers the pipe, the sidecar or a squatter, learns who the
+    /// host is but cannot act as the host: the dial grants identification
+    /// alone, and the peer check runs only after it.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_pipe_server_can_identify_but_not_impersonate_the_host() {
+        use std::os::windows::io::AsRawHandle;
+
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::windows::named_pipe::ServerOptions;
+        use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+        use windows_sys::Win32::Security::{
+            GetTokenInformation, RevertToSelf, SecurityIdentification, TokenImpersonationLevel,
+            SECURITY_IMPERSONATION_LEVEL, TOKEN_QUERY,
+        };
+        use windows_sys::Win32::System::Pipes::ImpersonateNamedPipeClient;
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, OpenThreadToken};
+
+        let path = Endpoint::pick(Path::new("ignored")).expect("pick");
+        let mut server = ServerOptions::new()
+            .first_pipe_instance(true)
+            .create(path.as_arg())
+            .expect("create pipe");
+        let mut client = path.open().await.expect("open the pipe");
+        server.connect().await.expect("accept the host");
+        // A server can impersonate only a client it has read from.
+        client.write_all(b"x").await.expect("write");
+        server.read_exact(&mut [0u8; 1]).await.expect("read");
+
+        // SAFETY: the pipe and token handles are live for each call, and the
+        // out-params match their documented types. The thread reverts to its
+        // own token before anything else runs on it.
+        let level = unsafe {
+            let impersonating = ImpersonateNamedPipeClient(server.as_raw_handle());
+            assert_ne!(impersonating, 0, "{}", std::io::Error::last_os_error());
+            let mut token: HANDLE = std::ptr::null_mut();
+            let opened = OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, 1, &mut token);
+            let open_err = std::io::Error::last_os_error();
+            RevertToSelf();
+            assert_ne!(opened, 0, "{open_err}");
+
+            let mut level: SECURITY_IMPERSONATION_LEVEL = 0;
+            let mut len = 0u32;
+            let read = GetTokenInformation(
+                token,
+                TokenImpersonationLevel,
+                (&raw mut level).cast(),
+                size_of::<SECURITY_IMPERSONATION_LEVEL>() as u32,
+                &mut len,
+            );
+            let read_err = std::io::Error::last_os_error();
+            CloseHandle(token);
+            assert_ne!(read, 0, "{read_err}");
+            level
+        };
+        assert_eq!(level, SecurityIdentification);
     }
 
     /// If nothing ever binds, `connect` must surface a transport error
