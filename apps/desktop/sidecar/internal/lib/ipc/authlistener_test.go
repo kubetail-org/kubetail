@@ -127,13 +127,15 @@ func assertRoundTrip(t *testing.T, accepted <-chan net.Conn, path string) {
 	defer server.Close()
 
 	// Written from its own goroutine: a Windows named pipe holds the write until someone
-	// reads, and the reader is this goroutine.
+	// reads, and the reader is this goroutine. The server's first write runs the
+	// challenge.
 	written := make(chan error, 1)
 	go func() {
 		_, err := server.Write([]byte{42})
 		written <- err
 	}()
 
+	require.NoError(t, AnswerChallenge(client))
 	buf := make([]byte, 1)
 	_, err = client.Read(buf)
 	require.NoError(t, err)
@@ -264,8 +266,13 @@ func TestOnlyASignatureCheckedConnectionIsPinned(t *testing.T) {
 		return conn
 	}
 
-	assert.IsType(t, &pinnedConn{}, accept(func(net.Conn) error { return nil }))
-	_, pinned := accept(nil).(*pinnedConn)
+	underChallenge := func(conn net.Conn) net.Conn {
+		challenged, ok := conn.(*challengedConn)
+		require.True(t, ok, "every accepted connection opens with a challenge")
+		return challenged.Conn
+	}
+	assert.IsType(t, &pinnedConn{}, underChallenge(accept(func(net.Conn) error { return nil })))
+	_, pinned := underChallenge(accept(nil)).(*pinnedConn)
 	assert.False(t, pinned)
 }
 
@@ -278,4 +285,30 @@ func assertClosed(t *testing.T, conn net.Conn) {
 	require.Error(t, err, "the peer must not be served")
 	var netErr net.Error
 	require.False(t, errors.As(err, &netErr) && netErr.Timeout(), "the peer was not closed: %v", err)
+}
+
+// halfClosable is a connection that records a half-close.
+type halfClosable struct {
+	net.Conn
+	closedWrite bool
+}
+
+func (c *halfClosable) CloseWrite() error {
+	c.closedWrite = true
+	return nil
+}
+
+// http.Server half-closes a connection it ends with a request unread, so the
+// host reads the response rather than a reset. Neither wrapper hides that,
+// and over a connection that cannot half-close it does nothing.
+func TestTheWrappersForwardAHalfClose(t *testing.T) {
+	inner := &halfClosable{}
+	conn := &challengedConn{Conn: &pinnedConn{Conn: inner}}
+	require.NoError(t, conn.CloseWrite())
+	assert.True(t, inner.closedWrite)
+
+	server, client := net.Pipe()
+	defer server.Close()
+	defer client.Close()
+	assert.NoError(t, (&challengedConn{Conn: server}).CloseWrite())
 }

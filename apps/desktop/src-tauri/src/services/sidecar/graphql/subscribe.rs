@@ -304,12 +304,10 @@ fn error_frame(message: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::ipc::Endpoint;
+    use super::super::super::ipc::{accept_host, Endpoint};
     use super::super::super::testutil::read_head;
     use super::*;
-    use interprocess::local_socket::{
-        traits::tokio::Listener as _, GenericFilePath, ListenerOptions, ToFsName,
-    };
+    use interprocess::local_socket::{GenericFilePath, ListenerOptions, ToFsName};
     use tokio::io::AsyncWriteExt;
     use tokio::sync::mpsc;
 
@@ -351,7 +349,7 @@ mod tests {
             .create_tokio()
             .expect("bind listener");
         tokio::spawn(async move {
-            let mut stream = listener.accept().await.unwrap();
+            let mut stream = accept_host(&listener).await;
             read_head(&mut stream).await;
             let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\
                         Cache-Control: no-cache\r\nTransfer-Encoding: chunked\r\n\r\n";
@@ -647,7 +645,7 @@ mod tests {
         let name = arg.as_str().to_fs_name::<GenericFilePath>().unwrap();
         let listener = ListenerOptions::new().name(name).create_tokio().unwrap();
         tokio::spawn(async move {
-            let mut stream = listener.accept().await.unwrap();
+            let mut stream = accept_host(&listener).await;
             read_head(&mut stream).await;
             let response = "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n";
             stream.write_all(response.as_bytes()).await.unwrap();

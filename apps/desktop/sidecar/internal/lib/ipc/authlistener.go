@@ -35,8 +35,8 @@ type Policy struct {
 	// HostPID is the process allowed to connect. Zero disables the pid check —
 	// a standalone sidecar run has no host to pin, and falls back to the uid.
 	HostPID int
-	// Verified, when set, closes when the first peer is accepted: until then
-	// no verified host has connected.
+	// Verified, when set, closes when the first peer echoes its challenge:
+	// until then no verified host has connected.
 	Verified chan struct{}
 }
 
@@ -56,8 +56,12 @@ type Policy struct {
 // connected: a process can connect, hand the socket to a child and exec the
 // host, which then passes the check while the child speaks. So a connection
 // whose signature was checked is pinned to its pid, and every read checks the
-// pid again: the child's write makes it the last user. Data the process wrote
-// before its own exec still passes (#2237).
+// pid again: the child's write makes it the last user.
+//
+// A pid survives exec, so neither check tells data the process wrote before
+// its own exec from the host's. Every accepted connection therefore opens
+// with a challenge (challengedConn): the first bytes the peer sends must echo
+// it, and bytes queued before it was written cannot.
 func Authenticated(ln net.Listener, p Policy) net.Listener {
 	return &authListener{Listener: ln, policy: p, peerOf: peerOf, verifyHost: hostVerifier()}
 }
@@ -85,13 +89,18 @@ func (l *authListener) Accept() (net.Conn, error) {
 			_ = conn.Close()
 			continue
 		}
-		if l.policy.Verified != nil {
-			l.verifiedOnce.Do(func() { close(l.policy.Verified) })
-		}
+		// Pinned under the challenge, so the echo is checked against the pid.
 		if l.verifyHost != nil {
-			return &pinnedConn{Conn: conn, pid: p.pid, peerOf: l.peerOf}, nil
+			conn = &pinnedConn{Conn: conn, pid: p.pid, peerOf: l.peerOf}
 		}
-		return conn, nil
+		return &challengedConn{Conn: conn, passed: l.markVerified, writeTimeout: challengeWriteTimeout}, nil
+	}
+}
+
+// markVerified closes the policy's Verified, once.
+func (l *authListener) markVerified() {
+	if l.policy.Verified != nil {
+		l.verifiedOnce.Do(func() { close(l.policy.Verified) })
 	}
 }
 
@@ -126,6 +135,18 @@ type pinnedConn struct {
 	net.Conn
 	pid    int
 	peerOf func(net.Conn) (peer, error)
+}
+
+func (c *pinnedConn) CloseWrite() error { return closeWrite(c.Conn) }
+
+// closeWrite half-closes conn where it can. http.Server half-closes a
+// connection it ends with a request unread, so the peer reads the response
+// rather than a reset: a wrapper must not hide it.
+func closeWrite(conn net.Conn) error {
+	if cw, ok := conn.(interface{ CloseWrite() error }); ok {
+		return cw.CloseWrite()
+	}
+	return nil
 }
 
 func (c *pinnedConn) Read(b []byte) (int, error) {

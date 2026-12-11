@@ -32,6 +32,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/ipc"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/version"
 )
@@ -73,7 +74,7 @@ func TestRunServesUntilStdinCloses(t *testing.T) {
 
 	client := &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "unix", sock)
+			return dialHost(ctx, sock)
 		},
 	}}
 	// The socket appears when run binds it; a served response proves Serve is up.
@@ -131,7 +132,7 @@ func runSidecar(t *testing.T, ctx context.Context, cfg config) (*http.Client, fu
 
 	client := &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "unix", cfg.Socket)
+			return dialHost(ctx, cfg.Socket)
 		},
 	}}
 	require.Eventually(t, func() bool {
@@ -329,4 +330,18 @@ func TestOwnSocketIsNamedInTheResolvedRuntimeFolder(t *testing.T) {
 	elsewhere := filepath.Join(t.TempDir(), "s.sock")
 	cfg.Socket = elsewhere
 	assert.Equal(t, elsewhere, ownSocket(cfg))
+}
+
+// dialHost dials the sidecar's socket and answers its challenge, as the host
+// does.
+func dialHost(ctx context.Context, socket string) (net.Conn, error) {
+	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", socket)
+	if err != nil {
+		return nil, err
+	}
+	if err := ipc.AnswerChallenge(conn); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	return conn, nil
 }

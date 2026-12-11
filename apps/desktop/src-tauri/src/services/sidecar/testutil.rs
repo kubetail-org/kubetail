@@ -21,7 +21,6 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use interprocess::local_socket::tokio::Stream;
-use interprocess::local_socket::traits::tokio::Listener as _;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, BufReader, ReadBuf};
 use tokio::sync::watch;
 use tonic::transport::server::Connected;
@@ -42,7 +41,7 @@ use super::grpc::notification::{
 };
 use super::grpc::poke::poke_service_server::{PokeService, PokeServiceServer};
 use super::grpc::poke::{PokeRequest, PokeResponse};
-use super::ipc::{bind_listener, cleanup_path, Endpoint};
+use super::ipc::{accept_host, bind_listener, cleanup_path, Endpoint};
 
 /// Reads a request's head off `stream`, through its blank line.
 pub async fn read_head(stream: &mut Stream) {
@@ -75,7 +74,8 @@ impl FakeGrpc {
         let endpoint = Endpoint::pick(&std::env::temp_dir()).expect("pick an endpoint");
         let listener = bind_listener(endpoint.as_arg());
         let incoming = futures_util::stream::unfold(listener, |listener| async move {
-            Some((listener.accept().await.map(Conn), listener))
+            let conn = Conn(accept_host(&listener).await);
+            Some((Ok::<_, std::io::Error>(conn), listener))
         });
         let server = Server::builder()
             .add_service(AuthServiceServer::new(self.clone()))

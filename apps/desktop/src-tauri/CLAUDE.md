@@ -74,6 +74,7 @@ A log window (`logs-N`) shows one tool call's logs, paired to the app window tha
 
 The sidecar is a bundled child process on a per-instance socket picked before the spawn, inside an owner-only runtime directory (`paths.rs::runtime_dir`).
 
+- **A fake sidecar accepts with `accept_host`**, which writes the challenge every dial echoes (`ipc.rs`).
 - **Stdout carries the readiness protocol and nothing else**: `READY `, or `FATAL <reason>` when the sidecar cannot compose its app, which `ready()` returns for the start screen to show.
 - **`SidecarService::ready()` waits on `READY_BUDGET` (30s), not `DEFAULT_CONNECT_BUDGET`**, since the sidecar runs the login shell before it binds. `ReadyGate` does not retry, so one timeout is an error screen.
 - **Closing the last window does not exit the app**; only Quit or a Unix signal does. Dropping the child closes stdin, and on EOF the sidecar runs its stop sequence.

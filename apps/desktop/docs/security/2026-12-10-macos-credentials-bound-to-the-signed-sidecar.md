@@ -5,7 +5,7 @@ keychain item that trusts the signed sidecar, and reads none until a peer whose 
 the host's has connected. The decisions are [ADR: the macOS sidecar calls system APIs through
 cgo](../adr/2026-12-10-the-macos-sidecar-calls-system-apis-through-cgo.md) and [ADR: a macOS
 credential is bound to the signed sidecar](../adr/2026-12-10-a-macos-credential-is-bound-to-the-signed-sidecar.md).
-The living model is [security-model.md](../security-model.md) (CRED-34, CRED-35, IPC-7 to IPC-9).
+The living model is [security-model.md](../security-model.md) (CRED-34, CRED-35, IPC-7 to IPC-10).
 
 ## What changes
 
@@ -26,9 +26,13 @@ The living model is [security-model.md](../security-model.md) (CRED-34, CRED-35,
   macOS names the process that last used the peer's socket, so the connection is pinned to the
   pid that passed, and a read of data another process sent closes it
   (`TestAPinnedConnectionRefusesDataAnotherProcessSent`): a process that connects, hands the socket
-  to a child and execs the host cannot speak through the child. What it wrote before the exec is
-  still served (*What stays open*). The keyring's gate stays shut
-  until a peer passes (`TestTheKeyringStaysShutUntilAVerifiedHostConnects`), so the launch's
+  to a child and execs the host cannot speak through the child. A pid survives `exec`, so what that
+  process wrote before its exec passes both checks. Every connection therefore opens with a random
+  challenge the sidecar writes after the checks, and closes unless the first bytes it reads echo it
+  (IPC-10, [ADR: open every sidecar connection with a challenge the host
+  echoes](../adr/2026-12-11-every-sidecar-connection-opens-with-a-challenge.md)): bytes queued before the exec cannot hold it
+  (`TestAChallengedConnectionRefusesBytesQueuedBeforeTheChallenge`). The keyring's gate stays shut
+  until a peer echoes its challenge (`TestTheKeyringStaysShutUntilAVerifiedHostConnects`), so the launch's
   background restore reads nothing for a sidecar no verified host connects to.
 - **The host check fails closed.** A Team ID always means a check
   (`TestASignedSidecarChecksTheHostAgainstItsTeam`). Without one, only positive evidence keeps the
@@ -54,14 +58,6 @@ The living model is [security-model.md](../security-model.md) (CRED-34, CRED-35,
 
 ## What stays open
 
-- **Data written before the host's exec passes the check.** A pid survives `exec`, and macOS
-  resolves the audit token when the check runs. A process can start the signed sidecar naming
-  itself the host, stop it, connect and queue requests, fork a child that keeps the socket, exec
-  the host and resume the sidecar. The check then sees the host, the keyring opens, the queued
-  requests run and the child reads the answers. A nonce on the sidecar's stdin would not help,
-  since that process started the sidecar. The fix is a challenge the sidecar writes after the
-  check, which the first bytes read must echo ([#2237](https://github.com/kubetail-org/kubetail/issues/2237)). Confirm the attack on a
-  signed build first.
 - **Code injected into a signed binary inherits its identity.** The host ships
   `com.apple.security.cs.disable-library-validation`, `allow-jit` and
   `allow-unsigned-executable-memory` (`src-tauri/entitlements.plist`, H-3 in
@@ -106,3 +102,31 @@ then CRED-34 and IPC-7 stay **Built**.
    signed build.
 5. `codesign -dv --entitlements - Kubetail.app/Contents/MacOS/kubetail-sidecar` shows identifier
    `kubetail-sidecar`, the team, the `runtime` flag, and which entitlements Tauri gave the sidecar.
+6. Data queued before the host's exec is refused. A program starts the bundled sidecar with
+   `--host-pid` naming itself and stops it with `SIGSTOP`, connects and writes a GraphQL request,
+   forks a child that keeps the socket and sleeps, then execs `Kubetail.app`'s host; the child
+   resumes the sidecar. While the exec'd host does not touch the socket, `LOCAL_PEERPID` on the
+   sidecar's end still names the exec'd host, as the probe below found. The sidecar's log shows
+   `rejected IPC peer` naming the challenge, the child reads no answer, and no keyring entry is
+   read ([#2237](https://github.com/kubetail-org/kubetail/issues/2237)).
+
+## Probe of the exec'd peer, 11 December 2026
+
+A throwaway test ran the attack against the sidecar's own check (`checkPeer`, by audit token),
+with `/bin/sleep`, which Apple signed, in the host's place and `anchor apple` as the requirement.
+A test binary connected and queued a request, forked a child that kept the socket, then exec'd
+`/bin/sleep` under its own pid.
+
+| macOS | Arch | Before the exec | After the exec | Queued bytes read after | After the child wrote |
+| --- | --- | --- | --- | --- | --- |
+| 27.2.1 | arm64 | check fails | same pid, check passes | yes | child's pid, check fails |
+| 26.7.3 | arm64 | check fails | same pid, check passes | yes | child's pid, check fails |
+| 26.6.1 | amd64 | check fails | same pid, check passes | yes | child's pid, check fails |
+| 15.8.2 | arm64 | check fails | same pid, check passes | yes | child's pid, check fails |
+| 15.8.3 | amd64 | check fails | same pid, check passes | yes | child's pid, check fails |
+
+27.2.1 ran on a developer's machine, the rest on GitHub's runners ([run](https://github.com/amorey/kubetail/actions/runs/48724834238)).
+macOS names the peer by the pid that last used the socket and resolves its code when asked, so
+bytes queued before the exec pass the check as the exec'd program, and a child's write moves the
+peer to the child. The first is what the challenge (IPC-10) refuses; the second is what the pin
+(`pinnedConn`) refuses. Step 6 of the hand check still runs the attack against the signed host.

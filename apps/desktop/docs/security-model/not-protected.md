@@ -180,8 +180,9 @@ Every row of the model that no test enforces, and every residual an enforced row
 
 - [IPC-4](ipc.md#ipc-4), residual. The Windows arm compiles from the same code but is exercised only by a native run.
 - [IPC-5](ipc.md#ipc-5), residual. The Windows arm compiles from the same code but is exercised only by a native run.
-- [IPC-7](ipc.md#ipc-7), Built, not yet checked end to end. Where the sidecar's own signature carries a Team ID, it accepts only a peer whose code is the host, `com.kubetail.desktop`, signed by that team, checked by audit token. Residual: Enforced once the hand check on a signed, notarized build is recorded. Code injected into the host inherits its identity (H-3). Requests a process queues before it execs the host pass the check ([#2237](https://github.com/kubetail-org/kubetail/issues/2237)).
+- [IPC-7](ipc.md#ipc-7), Built, not yet checked end to end. Where the sidecar's own signature carries a Team ID, it accepts only a peer whose code is the host, `com.kubetail.desktop`, signed by that team, checked by audit token. Residual: Enforced once the hand check on a signed, notarized build is recorded. Code injected into the host inherits its identity (H-3).
 - [IPC-9](ipc.md#ipc-9), By decision. A `debug` build, or a sidecar macOS reports unsigned or signed ad hoc with no Team ID (a build from source), checks the host by pid alone. Residual: Any process of the user can start it with `--host-pid` naming itself; its items trust a build signed ad hoc.
+- [IPC-10](ipc.md#ipc-10), residual. The attack is confirmed on macOS 15, 26 and 27 with an Apple-signed program in the host's place; with the signed host, only by the hand check on a signed, notarized build, not yet run.
 
 ## Logs
 

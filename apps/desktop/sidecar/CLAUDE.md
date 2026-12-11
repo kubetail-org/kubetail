@@ -133,11 +133,11 @@ Full picture: [`docs/security-model.md`](../docs/security-model.md).
   shell](../docs/security/2026-10-07-provider-keys-from-the-login-shell.md), [cloud providers from the
   environment](../docs/security/2026-09-12-cloud-providers-from-the-environment.md).
 - **Only the host process may connect.** `ipc.Authenticated` checks the peer's pid against
-  `--host-pid`. A signed macOS sidecar checks the peer's code signature too, then rechecks the pid
-  on every read (`pinnedConn`). The socket is 0600, the pipe owner-only. Never widen it or add a
-  TCP listener. The GET transport beside POST and SSE (`server.go`) is harmless only because the
-  transport is local.
-- **No keyring read precedes the first accepted peer.** →
+  `--host-pid`. A signed macOS sidecar also checks the peer's signature and pins its pid. A client
+  answers a challenge first (`ipc.AnswerChallenge`). Socket and pipe are owner-only. Never widen it
+  or add a TCP listener. The GET transport beside POST and SSE (`server.go`) is harmless only
+  because the transport is local.
+- **No keyring read precedes the first verified peer.** →
   [ADR](../docs/adr/2026-12-10-a-macos-credential-is-bound-to-the-signed-sidecar.md).
 - **Redaction happens at write time, off the body's own group and kind** (`kubestore/objects.go`);
   a read path never re-derives it. It fails closed (check a `Nested*` read's `err`, not `found`). A
