@@ -38,7 +38,7 @@ withhold an update or leave a stale one.
   promotes it and a lost or stolen current key strands no app.
   `the_updater_pins_its_keys_manifests_and_signed_version` holds each endpoint to its key's id, and
   `scripts/sign-updater.sh` fails the release when the current key is not the committed one or the
-  standby is unset or a key it signs with ([`updater-key.md`](../updater-key.md)).
+  standby is unset or a key it signs with ([`update-keys.md`](../update-keys.md)).
 - **A signature names its version.** Each is made with `--app-version`, and `requireSignedVersion`
   refuses an artifact whose signed version is not the manifest's, so an older release cannot be
   replayed under a newer number. The plugin offers only a version greater than the running one.

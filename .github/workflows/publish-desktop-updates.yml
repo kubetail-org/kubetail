@@ -1,6 +1,6 @@
 name: publish-desktop-updates
 
-# Signs a desktop final's updater manifest with the updater pairs and puts the
+# Signs a desktop final's updater manifest with the update pairs and puts the
 # envelopes on updates.kubetail.com, where installed apps read them. It runs
 # only by dispatch from main: desktop-released.yml dispatches it when a final
 # is published, and a maintainer dispatches it to withdraw a release. The
@@ -91,7 +91,7 @@ jobs:
           VERSION: ${{ steps.config.outputs.version }}
         run: bash scripts/check-desktop-release-published.sh "$VERSION"
 
-  # The updater pairs' secrets. It runs main's code and key policy, checked
+  # The update pairs' secrets. It runs main's code and key policy, checked
   # out at the dispatch's commit, and takes from the release only its unsigned
   # manifest, which the release key pair must vouch for. A dry run enters no
   # environment and signs with throwaway keys.
@@ -142,7 +142,7 @@ jobs:
         run: bash scripts/check-desktop-release-published.sh "$VERSION"
 
       # The previous pair's secrets are set only while a retired pair is kept
-      # (apps/desktop/docs/updater-key.md). The standby is offline.
+      # (apps/desktop/docs/update-keys.md). The standby is offline.
       - name: Sign
         id: sign
         env:

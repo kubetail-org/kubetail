@@ -67,7 +67,7 @@ release_test_edit_keys() {
   mv "$keys.tmp" "$keys"
 }
 
-# update_test_pair <dir> <name> writes a throwaway updater pair: <name>.pem and
+# update_test_pair <dir> <name> writes a throwaway update pair: <name>.pem and
 # <name>.pub.pem, ML-DSA-87, <name>.p384.pem and <name>.p384.pub.pem, ECDSA
 # P-384, and <name>.id, the pair's id.
 update_test_pair() {

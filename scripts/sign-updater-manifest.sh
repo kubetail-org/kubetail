@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Signs a desktop final's unsigned updater manifest for the stable channel, once
-# per updater pair, and writes each pair's envelope, latest-<pair id>.json, to
+# per update pair, and writes each pair's envelope, latest-<pair id>.json, to
 # <out dir>. Prints each envelope's name.
 #
 # Before it reads a key, it requires:

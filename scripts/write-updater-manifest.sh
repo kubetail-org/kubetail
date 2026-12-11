@@ -3,7 +3,7 @@
 # <dir>/kubetail-desktop-<version>-update-manifest.json: each update bundle's
 # URL, size and SHA-512, and a minisign signature by a throwaway key made here,
 # whose public half it names. The private key is deleted when the script ends.
-# Publication signs the manifest with the updater pairs
+# Publication signs the manifest with the update pairs
 # (sign-updater-manifest.sh); the minisign signature is no part of the trust,
 # only what tauri-plugin-updater's install demands.
 #

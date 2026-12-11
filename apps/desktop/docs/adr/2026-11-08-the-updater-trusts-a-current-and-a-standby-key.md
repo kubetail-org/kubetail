@@ -70,7 +70,7 @@ stop signing with it, and the apps move on the standby. A thief holding it can s
 apps that have not updated, if they can also serve a manifest, which means writing to
 `updates.kubetail.com` or breaking TLS to it. An app two rotations behind trusts neither
 key in service; keeping the retired key as the previous key serves it, and retiring that is a
-choice. The procedures are in [`docs/updater-key.md`](../updater-key.md).
+choice. The procedures are in [`docs/update-keys.md`](../update-keys.md).
 
 **Linux applies no update.** The plugin is not built there. The `.deb` and `.rpm` belong to the
 system's package manager; replacing them from inside the app would need root through `pkexec` and

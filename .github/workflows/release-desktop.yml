@@ -568,7 +568,7 @@ jobs:
   # The unsigned updater manifest: each bundle's size and SHA-512, and a
   # throwaway minisign key's signatures, which the plugin's install demands. It
   # holds no secret: the release key pair vouches for the manifest through
-  # SHA512SUMS, and publish-desktop-updates.yml signs it with the updater pairs.
+  # SHA512SUMS, and publish-desktop-updates.yml signs it with the update pairs.
   # → apps/desktop/src-tauri/src/updater/CLAUDE.md
   write-updater-manifest:
     name: Build · Updater manifest
