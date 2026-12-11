@@ -13,10 +13,11 @@
 // limitations under the License.
 
 // Command cicallers checks that ci.yml, coverage.yml, check-builds.yml,
-// check-channels.yml and stress.yml call every area workflow beside them
-// (ci-*.yml, coverage-*.yml, check-builds-*.yml, check-channels-*.yml,
-// stress-*.yml). An area file runs on a pull request, on a push to main,
-// daily or nightly only when its caller calls it.
+// check-channels.yml, publish.yml and stress.yml call every area workflow
+// beside them (ci-*.yml, coverage-*.yml, check-builds-*.yml,
+// check-channels-*.yml, publish-*.yml, stress-*.yml). An area file runs on a
+// pull request, on a push to main, daily, nightly or on a release only when
+// its caller calls it.
 // `make lint-repo-yaml` runs it.
 //
 //	go run ./cicallers ../.github/workflows
@@ -40,7 +41,15 @@ var callers = map[string]string{
 	"coverage.yml":       "coverage-*.yml",
 	"check-builds.yml":   "check-builds-*.yml",
 	"check-channels.yml": "check-channels-*.yml",
+	"publish.yml":        "publish-*.yml",
 	"stress.yml":         "stress-*.yml",
+}
+
+// uncalled lists the area workflows no caller calls. publish.yml dispatches
+// publish-desktop-updates.yml on main instead, so that it signs with main's
+// code and key policy, never the release tag's.
+var uncalled = map[string]bool{
+	"publish-desktop-updates.yml": true,
 }
 
 func main() {
@@ -69,6 +78,7 @@ func run(dir string) error {
 		for i, a := range areas {
 			areas[i] = filepath.Base(a)
 		}
+		areas = slices.DeleteFunc(areas, func(a string) bool { return uncalled[a] })
 		if err := check(data, areas); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", path, err))
 		}

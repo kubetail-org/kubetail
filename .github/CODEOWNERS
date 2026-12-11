@@ -16,5 +16,5 @@
 /.github/workflows/release-cli.yml          @amorey
 /.github/workflows/release-desktop.yml      @amorey
 /.github/workflows/publish-desktop-updates.yml @amorey
-/.github/workflows/desktop-released.yml     @amorey
+/.github/workflows/publish.yml              @amorey
 /.github/CODEOWNERS                         @amorey

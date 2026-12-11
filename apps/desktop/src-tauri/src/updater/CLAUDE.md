@@ -19,7 +19,7 @@ macOS and Windows update in the app; Linux does not, nor does a build without th
 ## The keys and publishing
 
 - **The release holds no update key**: it writes an unsigned manifest, and refuses placeholder keys before the draft.
-- **Only `publish-desktop-updates.yml`'s `sign` job reads the pairs' secrets**, with `main`'s code, after the release key pair's signatures over `SHA512SUMS` verify. `desktop-released.yml` dispatches it on `main` when a final is published. The standby is offline ([`docs/update-keys.md`](../../../docs/update-keys.md)).
+- **Only `publish-desktop-updates.yml`'s `sign` job reads the pairs' secrets**, with `main`'s code, after the release key pair's signatures over `SHA512SUMS` verify. `publish.yml` dispatches it on `main` when a final is published. The standby is offline ([`docs/update-keys.md`](../../../docs/update-keys.md)).
 - **`upload` leaves the bucket holding exactly the envelopes `sign` wrote in the same attempt**, and moves the channel back only with `force`.
 - **`check-channels-desktop.yml`'s `updates` job checks the live envelopes daily** with `examples/check_update_manifest.rs`, through `check::fetch`, `manifest::verify` and `download::download`: the current pair's must offer the latest final, and every bundle must match. It is why `updater` is `pub`.
 - `testdata/make-fixtures.sh` makes the fixtures.
