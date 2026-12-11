@@ -7,10 +7,11 @@ name: check-builds-desktop
 # one from the vendored source, installs them on Arch and runs the sandbox of
 # the source one in an Arch VM, installs the GURU packages on Gentoo, one from
 # the .deb and one built from the vendored source, builds the COPR package from
-# the vendored source and installs it on Fedora, builds the OBS package on
-# openSUSE Leap and Tumbleweed and installs it, builds the PPA's package as
-# Launchpad does and installs it on Ubuntu 24.04, and builds the app from its
-# vendored source with no network, as the build farms do. On macOS it builds
+# the vendored source and installs it on Fedora, rawhide, CentOS Stream 10 and
+# Mageia 10, builds the OBS package on openSUSE Leap and Tumbleweed and
+# installs it, builds the PPA's package as Launchpad does and installs it on
+# Ubuntu 24.04, and builds the app from its vendored source with no network, as
+# the build farms do. On macOS it builds
 # and installs the MacPorts port from that source, on arm64 and on x86_64. On
 # Windows it validates the WinGet manifests, builds the MSI unsigned, and
 # installs the Chocolatey package from it on amd64 and arm64.
@@ -431,22 +432,41 @@ jobs:
           ssh lima-default bash check-linux-sandbox.sh none "$package"
 
   # The COPR package, built from the vendored source as COPR builds it, on
-  # each of its chroots' architectures.
+  # each of its chroots' architectures, in an image of each chroot it
+  # publishes for: CentOS Stream 10 with EPEL stands in for epel-10 and
+  # rhel+epel-10, since Red Hat's UBI images carry no GTK or WebKitGTK -devel
+  # packages. The chroot names each leg, so a fedora-rawhide failure reads as
+  # Fedora's development branch, not a release.
   copr:
-    name: Install and Check · COPR (${{ matrix.arch }})
+    name: Install and Check · COPR (${{ matrix.chroot }}, ${{ matrix.arch }})
     needs: [build]
     strategy:
       fail-fast: false
       matrix:
+        chroot:
+          - fedora
+          - fedora-rawhide
+          - epel-10
+          - mageia-10
         arch:
           - amd64
           - arm64
         include:
+          - chroot: fedora
+            image: fedora:latest
+          - chroot: fedora-rawhide
+            image: fedora:rawhide
+          - chroot: epel-10
+            image: quay.io/centos/centos:stream10
+          - chroot: mageia-10
+            image: mageia:10
           - arch: amd64
             runner: ubuntu-24.04
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
+    env:
+      IMAGE: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -465,21 +485,28 @@ jobs:
           path: vendored-source
 
       - name: Build the COPR package
-        run: bash apps/desktop/scripts/build-copr-package.sh vendored-source/*.tar.gz copr
+        run: bash apps/desktop/scripts/build-copr-package.sh "$IMAGE" vendored-source/*.tar.gz copr
 
       # The spec installs the release .rpm's files, so their lists must be equal.
       - name: Compare the packages' files
         run: |
           files() {
-            docker run --rm -v "$PWD:/work:ro" -w /work fedora:latest rpm -qlp "$1"
+            docker run --rm -v "$PWD:/work:ro" -w /work "$IMAGE" rpm -qlp "$1"
           }
           diff -u <(files packages/*.rpm) <(files copr/*.rpm)
 
-      # In a fresh container, without the build's packages.
+      # In a fresh container, without the build's packages, with the chroot's
+      # repositories enabled: CentOS users enable CRB and EPEL first, as
+      # EPEL's instructions say.
       - name: Install and check the package
         run: |
-          docker run --rm -v "$PWD:/work" -w /work fedora:latest \
-            bash apps/desktop/scripts/check-linux-package.sh copr/*.rpm
+          docker run --rm -v "$PWD:/work" -w /work "$IMAGE" bash -euo pipefail -c '
+            . /etc/os-release
+            if [ "$ID" = centos ]; then
+              dnf install -y dnf-plugins-core epel-release
+              dnf config-manager --set-enabled crb
+            fi
+            bash apps/desktop/scripts/check-linux-package.sh copr/*.rpm'
 
   # The OBS package, built from the vendored source with no network on each
   # openSUSE OBS builds it for. It installs the .rpm's files, so their lists

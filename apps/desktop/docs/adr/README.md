@@ -289,3 +289,4 @@ What differs here:
 | 2026-12-10 | [Start every process outside the sandbox disclaimed on macOS](2026-12-10-start-every-process-outside-the-sandbox-disclaimed.md) | sidecar | Accepted |
 | 2026-12-11 | [Open every sidecar connection with a challenge the host echoes](2026-12-11-every-sidecar-connection-opens-with-a-challenge.md) | cross-cutting | Accepted |
 | 2026-12-11 | [The COPR package builds for rawhide, EPEL 10 and Mageia](2026-12-11-the-copr-package-builds-for-rawhide-epel-10-and-mageia.md) | repo | Accepted |
+| 2026-12-11 | [CI builds the COPR package on each chroot it publishes for](2026-12-11-ci-builds-the-copr-package-on-each-chroot-it-publishes-for.md) | repo | Accepted |

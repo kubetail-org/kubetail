@@ -46,7 +46,7 @@ Tag and push a new semver release for the `desktop` component.
      --jq '.jobs[] | select(.name | startswith("desktop / ")) | [.name, .status, .conclusion] | @tsv'
    ```
 
-   Report each run's commit, whether it is HEAD's, and any desktop job that failed, was cancelled or is still running. If HEAD's commit has no run, say so: the user can dispatch the desktop's checks alone with `gh workflow run check-builds-desktop.yml --repo kubetail-org/kubetail --ref main` and wait for it; find that run with `gh run list --repo kubetail-org/kubetail --workflow check-builds-desktop.yml --branch main --limit 1`, and read its jobs without the `desktop / ` prefix. Then ask whether to continue. This step informs; the user decides.
+   Report each run's commit, whether it is HEAD's, and any desktop job that failed, was cancelled or is still running. Report a failed `fedora-rawhide` COPR leg apart: rawhide is Fedora's development branch, and its break may be Fedora's, not the release's. If HEAD's commit has no run, say so: the user can dispatch the desktop's checks alone with `gh workflow run check-builds-desktop.yml --repo kubetail-org/kubetail --ref main` and wait for it; find that run with `gh run list --repo kubetail-org/kubetail --workflow check-builds-desktop.yml --branch main --limit 1`, and read its jobs without the `desktop / ` prefix. Then ask whether to continue. This step informs; the user decides.
 
 6. **Confirm with user before tagging** — present a summary:
 
