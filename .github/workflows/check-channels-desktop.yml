@@ -316,7 +316,7 @@ jobs:
   # each platform's bundle must download at its signed size and SHA-512. It
   # reads no secret.
   updates:
-    name: Check · Update manifest
+    name: Check · Updates
     needs: plan
     runs-on: ubuntu-24.04
     steps:
@@ -428,7 +428,7 @@ jobs:
               echo "$row"
             done
             echo ""
-            echo "## Update manifest"
+            echo "## Updates"
             echo ""
             # One row per pair that serves an envelope, and the version it
             # offers; no table means the check failed.
