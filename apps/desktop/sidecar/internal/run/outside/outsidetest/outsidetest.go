@@ -30,6 +30,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -82,6 +83,21 @@ func RequireEndsWithItsStarter(t *testing.T, site string) {
 // path may hold a quote.
 func ShellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// RequireReaped waits until the process whose pid a command wrote to pidFile
+// has exited and been reaped: for a command outside the sandbox, until its
+// forwarder has said how it exited.
+func RequireReaped(t *testing.T, pidFile string) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		b, err := os.ReadFile(pidFile)
+		if err != nil {
+			return false
+		}
+		pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+		return err == nil && errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
+	}, testutil.Timeout, 10*time.Millisecond, "the process to be reaped")
 }
 
 func requireEndsWithItsStarter(t *testing.T, site, last string, until ...string) {

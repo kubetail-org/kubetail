@@ -687,41 +687,37 @@ func TestAnExitReapedBeforeTheDeadlineIsNotRelabelled(t *testing.T) {
 	assert.Equal(t, "", resultText(r, time.Minute, nil, unconfined))
 }
 
-// Bash that exited but was not yet reaped when the deadline fired reads as
-// timed out: true at that moment, and never a success.
-func TestAnExitUnreapedAtTheDeadlineIsATimeout(t *testing.T) {
+// Bash outside the sandbox that exits before its deadline or a cancel answers
+// its own exit: the stop, recorded while its forwarder still lived, reached
+// nothing.
+func TestAnExitBeforeTheStopIsItsOwn(t *testing.T) {
 	t.Parallel()
 
-	tl := tool(t)
-	c := newClock()
-	stops := make(chan stop, 1)
-	s := tl.spec("exit 0", 1024)
-	s.hooks = hooks{after: c.after, onStop: func(s stop) { stops <- s }, beforeReap: func(context.Context) {
-		c.fire()
-		testutil.Recv(t, stops, "the stop")
-	}}
-	r := run(t.Context(), s)
-	assert.Equal(t, stopTimeout, r.Stop)
-	assert.True(t, r.failed())
-}
+	for name, stopNow := range map[string]func(clock, context.CancelFunc){
+		"the deadline": func(c clock, _ context.CancelFunc) { c.fire() },
+		"a cancel":     func(_ clock, cancel context.CancelFunc) { cancel() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-// The one race in which a cancelled command exited 0: it must still be an error,
-// or the loop would keep it as a success.
-func TestAnExitUnreapedAtACancelIsAnError(t *testing.T) {
-	t.Parallel()
-
-	tl := tool(t)
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	stops := make(chan stop, 1)
-	s := tl.spec("exit 0", 1024)
-	s.hooks = hooks{onStop: func(s stop) { stops <- s }, beforeReap: func(context.Context) {
-		cancel()
-		testutil.Recv(t, stops, "the stop")
-	}}
-	r := run(ctx, s)
-	assert.Equal(t, stopCancel, r.Stop)
-	assert.True(t, r.failed())
+			tl := tool(t)
+			pidFile := filepath.Join(t.TempDir(), "pid")
+			c := newClock()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			stops := make(chan stop, 1)
+			s := tl.spec("echo $$ > "+outsidetest.ShellQuote(pidFile)+"; exit 0", 1024)
+			s.hooks = hooks{after: c.after, onStop: func(s stop) { stops <- s }, beforeReap: func(context.Context) {
+				outsidetest.RequireReaped(t, pidFile)
+				stopNow(c, cancel)
+				testutil.Recv(t, stops, "the stop to be recorded")
+			}}
+			r := run(ctx, s)
+			assert.Equal(t, stopNone, r.Stop)
+			assert.Equal(t, 0, r.ExitCode)
+			assert.False(t, r.failed())
+		})
+	}
 }
 
 // A command that exits 0 and leaves a process outside its group holding the pipe

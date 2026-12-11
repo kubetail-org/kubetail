@@ -1278,7 +1278,8 @@ type result struct {
 }
 
 // failed is whether the model is answered with an error. A stopped command is
-// one whatever it exited with, so a cancel is never kept as a success.
+// one whatever it exited with, so a command a cancel stopped is never kept as
+// a success.
 func (r result) failed() bool {
 	return r.Error != "" || r.CodeUnknown || r.ExitCode != 0 || r.Stop != stopNone
 }

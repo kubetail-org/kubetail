@@ -50,6 +50,8 @@ type Cmd struct {
 	waitDelay time.Duration // the exec.Cmd's, taken at Start
 	copies    []*outputCopy
 
+	exitedFirst bool // the forwarder said the command exited before a stop or kill reached it
+
 	failed chan struct{} // closed once a failed start's forwarder is reaped
 }
 
@@ -115,13 +117,19 @@ func (c *Cmd) StartContext(ctx context.Context) error {
 		c.joinCopies()
 		return err
 	}
-	// The started pipe ends once the forwarder writes or ends, which a start
-	// held in an exec on a stalled mount puts off.
+	// The forwarder answers once it writes or ends, which a start held in an
+	// exec on a stalled mount puts off. A started command's zero byte leaves
+	// the pipe open for what its exit writes, which wait reads.
 	read := make(chan []byte, 1)
 	go func() {
-		line, _ := io.ReadAll(c.started)
-		_ = c.started.Close()
-		read <- line
+		b := make([]byte, 1)
+		n, _ := c.started.Read(b)
+		if n == 1 && b[0] == 0 {
+			read <- b
+			return
+		}
+		rest, _ := io.ReadAll(c.started)
+		read <- append(b[:n], rest...)
 	}()
 	var line []byte
 	var cut error
@@ -287,9 +295,12 @@ func (c *Cmd) Wait() error {
 	return c.wait()
 }
 
-// wait is Wait's.
+// wait is Wait's. The forwarder gone, the started pipe holds all it will.
 func (c *Cmd) wait() error {
 	err := c.Cmd.Wait()
+	exit, _ := io.ReadAll(c.started)
+	_ = c.started.Close()
+	c.exitedFirst = len(exit) == 1 && exit[0] == exitedFirst
 	_ = c.control.Close()
 	if drained := c.drain(); err == nil {
 		err = drained
@@ -348,6 +359,12 @@ func (c *Cmd) drain() error {
 	}
 	return nil
 }
+
+// ExitedFirst reports whether the command had exited when its forwarder took
+// the first Stop or Kill, or exited with none: a stop sent as it exits signals
+// only what it left in its group. Read it once Wait has returned. It is false
+// when the forwarder never said, as when it was killed itself.
+func (c *Cmd) ExitedFirst() bool { return c.exitedFirst }
 
 // Stop asks the forwarder to send SIGTERM to the command's group.
 func (c *Cmd) Stop() error { return c.send(controlStop) }

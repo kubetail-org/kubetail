@@ -119,6 +119,20 @@ func TestATaskStopAfterTheReapDoesNothing(t *testing.T) {
 	assert.False(t, tk.g.stop != stopNone, "nothing recorded after the reap")
 }
 
+// A stop that comes once bash outside the sandbox has exited, while its
+// forwarder still lives, leaves the exit its own.
+func TestATaskStopAfterTheExitIsNotAStop(t *testing.T) {
+	t.Parallel()
+
+	tl := tool(t)
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	tk, err := startTask(t.Context(), tl.spec("echo $$ > "+outsidetest.ShellQuote(pidFile)+"; exit 4", 1024), taskOut(t))
+	require.NoError(t, err)
+	outsidetest.RequireReaped(t, pidFile)
+	tk.Stop(false)
+	assert.Equal(t, tools.Exit{Code: 4, OK: true}, tk.Wait())
+}
+
 // Bash's exit kills its group, as a foreground command's does: a sleep left
 // behind in it is gone once Wait returns.
 func TestATasksGroupDiesWithBash(t *testing.T) {

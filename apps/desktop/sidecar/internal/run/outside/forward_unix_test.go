@@ -72,9 +72,24 @@ func startOutside(t *testing.T, dir string, argv ...string) *outsideInit {
 	return &outsideInit{cmd: cmd, control: controlW, started: startedR, stdout: stdout, stderr: &stderr}
 }
 
-// startedLine is what the forwarder wrote on the started pipe, failing the
-// test if the pipe never ends.
+// startedLine is what the forwarder wrote on the started pipe about the start:
+// its zero byte, or the line ending the pipe.
 func (o *outsideInit) startedLine(t *testing.T) string {
+	t.Helper()
+	require.NoError(t, o.started.SetReadDeadline(time.Now().Add(testutil.Timeout)))
+	b := make([]byte, 1)
+	_, err := o.started.Read(b)
+	require.NoError(t, err)
+	if b[0] == 0 {
+		return "\x00"
+	}
+	rest, err := io.ReadAll(o.started)
+	require.NoError(t, err)
+	return string(b) + string(rest)
+}
+
+// exitLine is what the forwarder wrote on the started pipe after the start.
+func (o *outsideInit) exitLine(t *testing.T) string {
 	t.Helper()
 	require.NoError(t, o.started.SetReadDeadline(time.Now().Add(testutil.Timeout)))
 	b, err := io.ReadAll(o.started)
@@ -104,6 +119,7 @@ func TestTheForwarderEndsTheGroupItsCommandLeft(t *testing.T) {
 
 	assert.Equal(t, "\x00", o.startedLine(t))
 	assert.Equal(t, 3, o.wait(t))
+	assert.Equal(t, string(exitedFirst), o.exitLine(t), "nothing stopped it")
 }
 
 // The command runs in a group it does not lead, so an interactive shell keeps
@@ -132,6 +148,7 @@ func TestTheForwarderRelaysAStop(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, 7, o.wait(t))
+	assert.Equal(t, string(signalledFirst), o.exitLine(t))
 }
 
 // waitForFile waits for the command to make path.
@@ -208,7 +225,71 @@ func TestAKillDuringTheStartKillsTheGroup(t *testing.T) {
 	assert.Equal(t, 128+int(syscall.SIGKILL), testutil.Recv(t, code, "the command's group to be killed"))
 	b, err := io.ReadAll(startedR)
 	require.NoError(t, err)
-	assert.Equal(t, "\x00", string(b))
+	assert.Equal(t, "\x00"+string(signalledFirst), string(b))
+}
+
+// A stop or a kill counts only while the command has yet to exit: one that
+// comes once it has exited, before the forwarder has seen the exit, reached
+// nothing.
+func TestAStopAfterTheExitIsNotSignalled(t *testing.T) {
+	t.Parallel()
+	for name, send := range map[string]func(*outsideGroup){
+		"a stop": (*outsideGroup).stop,
+		"a kill": (*outsideGroup).kill,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			for _, c := range []struct {
+				command   string
+				signalled bool
+			}{
+				{"exit 0", false},
+				{"sleep 1000", true},
+			} {
+				argv := []string{"/bin/sh", "-c", c.command}
+				pid, err := syscall.ForkExec(argv[0], argv, &syscall.ProcAttr{Sys: &syscall.SysProcAttr{Setpgid: true}})
+				require.NoError(t, err)
+				if !c.signalled {
+					require.NoError(t, awaitExited(pid))
+				}
+				g := &outsideGroup{pgid: pid, pid: pid}
+				send(g)
+				assert.Equal(t, c.signalled, g.signalled, c.command)
+				_ = syscall.Kill(-pid, syscall.SIGKILL)
+				_, _ = reap(pid)
+			}
+		})
+	}
+}
+
+// A stop taken as the command starts counts only if the command has not
+// exited once its pid is known.
+func TestAStopDuringTheStartAfterTheExitIsNotSignalled(t *testing.T) {
+	t.Parallel()
+	startedR, startedW, err := os.Pipe()
+	require.NoError(t, err)
+	defer startedR.Close()
+	defer startedW.Close() // run closes it once the command has started
+	g := &outsideGroup{}
+	var exitErr error // set on run's goroutine, read once run has returned
+	g.forkExec = func(path string, argv []string, attr *syscall.ProcAttr) (int, error) {
+		pid, err := syscall.ForkExec(path, argv, attr)
+		if err == nil && argv[0] != "sh" { // the command, not the holder
+			exitErr = awaitExited(pid)
+			g.stop()
+		}
+		return pid, err
+	}
+	code := make(chan int, 1)
+	go func() {
+		code <- g.run("/bin/sh", []string{"/bin/sh", "-c", "exit 0"}, startedW, func(string, error) int { return initFailed })
+	}()
+
+	require.Equal(t, 0, testutil.Recv(t, code, "the command to exit"))
+	require.NoError(t, exitErr)
+	b, err := io.ReadAll(startedR)
+	require.NoError(t, err)
+	assert.Equal(t, "\x00"+string(exitedFirst), string(b))
 }
 
 // A command that cannot start is the forwarder's failure, said on the started

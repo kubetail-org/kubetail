@@ -314,7 +314,8 @@ its stop kills the shell's group and waits for the reap, on Unix through the for
 runs the login shell](../../../docs/security/2026-09-23-bash-runs-the-login-shell.md).
 
 **A stop is the runner's record** (`result.Stop`), never read off the exit code, and **a stopped
-command is always an error result**. A cancel kills at once. →
+command is always an error result**. Outside the sandbox a stop is dropped when
+`outside.Cmd.ExitedFirst` says bash had exited when its forwarder took the stop. A cancel kills at once. →
 [ADR](../../../docs/adr/2026-10-17-a-bash-stop-is-the-runners-record.md).
 
 **An error result's first line is the sidecar's** (`Exit code N`, `Command timed out …`) and the

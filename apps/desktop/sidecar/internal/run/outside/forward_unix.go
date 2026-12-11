@@ -51,6 +51,14 @@ const (
 	controlKill = 'k'
 )
 
+// exitedFirst and signalledFirst are what the started pipe carries after its
+// zero byte, as the command exits: whether it exited before any stop or kill
+// reached it. A pipe that ends without either says nothing.
+const (
+	exitedFirst    = 'e'
+	signalledFirst = 's'
+)
+
 // dirFlag names the command's directory, which the forwarder changes into for
 // it, so a stalled mount holds the forwarder and never a fork of the sidecar.
 const dirFlag = "--dir"
@@ -107,7 +115,8 @@ func parseInitArgs(args []string) (initArgs, error) {
 // is never lost, and starts the command in a process group of its own, which
 // a holder leads. It writes one zero byte on the started pipe once the
 // command has started, or the line saying why it could not, there alone: a
-// full stderr nobody reads yet never holds it back. On macOS the command is
+// full stderr nobody reads yet never holds it back. A started command's exit
+// then writes exitedFirst or signalledFirst there. On macOS the command is
 // its own responsible process for privacy permissions, and the forwarder
 // stays Kubetail's (forkExecOutside). It answers the process's exit code.
 func initMain(args []string) int {
@@ -165,13 +174,15 @@ func initMain(args []string) int {
 // it only while pgid is set, under mu, and reaps the holder last, after
 // killing what the command left there.
 type outsideGroup struct {
-	mu       sync.Mutex
-	pgid     int                // the holder's pid, 0 before the command starts and once reaped
-	starting bool               // the fork and exec are under way
-	reaped   bool               // set with pgid back to 0
-	stopped  bool               // a stop came before the command started
-	killed   bool               // a kill came as the command started
-	status   syscall.WaitStatus // the reaped command's
+	mu        sync.Mutex
+	pgid      int                // the holder's pid, 0 before the command starts and once reaped
+	pid       int                // the command's, set with pgid
+	starting  bool               // the fork and exec are under way
+	reaped    bool               // set with pgid back to 0
+	stopped   bool               // a stop came before the command started
+	killed    bool               // a kill came as the command started
+	signalled bool               // a stop or a kill was taken while the command ran
+	status    syscall.WaitStatus // the reaped command's
 
 	forkExec func(string, []string, *syscall.ProcAttr) (int, error) // forkExecOutside
 }
@@ -207,6 +218,7 @@ func (g *outsideGroup) watch(fd int) error {
 func (g *outsideGroup) stop() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	g.signalled = g.signalled || g.running()
 	if g.pgid != 0 {
 		_ = syscall.Kill(-g.pgid, syscall.SIGTERM)
 	} else {
@@ -221,6 +233,7 @@ func (g *outsideGroup) stop() {
 func (g *outsideGroup) kill() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	g.signalled = g.signalled || g.running()
 	switch {
 	case g.pgid != 0:
 		_ = syscall.Kill(-g.pgid, syscall.SIGKILL)
@@ -231,9 +244,19 @@ func (g *outsideGroup) kill() {
 	}
 }
 
+// running reports whether the command has started and not yet exited; under
+// mu. It asks the kernel, since run learns of the exit only once waitExited
+// returns. A stop or a kill taken before the start is judged once the
+// command's pid is known. The command can still exit on its own between this
+// answer and the signal.
+func (g *outsideGroup) running() bool {
+	return g.pgid != 0 && !exited(g.pid)
+}
+
 // run starts the holder and the command in its group, tells started, waits
-// for the command to exit, kills the group, then reaps the command and the
-// holder, keeps the command's status and answers how it ended.
+// for the command to exit, tells started whether a stop or a kill came first,
+// kills the group, then reaps the command and the holder, keeps the command's
+// status and answers how it ended.
 //
 // The holder, /bin/sh reading a pipe that never carries anything, leads the
 // group so the command does not: on macOS an interactive shell that leads its
@@ -263,7 +286,10 @@ func (g *outsideGroup) run(path string, argv []string, started *os.File, failed 
 		_, _ = reap(holder)
 		return failed("cannot start "+argv[0], err)
 	}
-	g.pgid = holder
+	g.pgid, g.pid = holder, pid
+	if g.killed || g.stopped {
+		g.signalled = g.running()
+	}
 	switch {
 	case g.killed:
 		_ = syscall.Kill(-holder, syscall.SIGKILL)
@@ -272,18 +298,17 @@ func (g *outsideGroup) run(path string, argv []string, started *os.File, failed 
 	}
 	g.mu.Unlock()
 	_, _ = started.Write([]byte{0})
-	_ = started.Close()
-	for {
-		err := waitExited(pid)
-		if err == nil {
-			break
-		}
-		if !errors.Is(err, syscall.EINTR) { // coverage:ignore only a pid that is not this process's child reaches it
-			return fail(os.Stderr, initSubcommand, "cannot wait for the child", err)
-		}
+	if err := awaitExited(pid); err != nil { // coverage:ignore only a pid that is not this process's child reaches it
+		return fail(os.Stderr, initSubcommand, "cannot wait for the child", err)
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	exit := byte(exitedFirst)
+	if g.signalled {
+		exit = signalledFirst
+	}
+	_, _ = started.Write([]byte{exit})
+	_ = started.Close()
 	_ = syscall.Kill(-holder, syscall.SIGKILL)
 	g.pgid, g.reaped = 0, true
 	ws, err := reap(pid)
@@ -317,6 +342,16 @@ func (g *outsideGroup) startHolder() (int, *os.File, error) {
 		return 0, nil, err
 	}
 	return pid, w, nil
+}
+
+// awaitExited is waitExited, retried through EINTR.
+func awaitExited(pid int) error {
+	for {
+		err := waitExited(pid)
+		if !errors.Is(err, syscall.EINTR) {
+			return err
+		}
+	}
 }
 
 // reap waits for pid to end and answers its status.

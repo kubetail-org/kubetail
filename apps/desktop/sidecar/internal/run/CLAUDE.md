@@ -11,7 +11,8 @@ Posture and the tests that pin it: [`docs/security-model.md`](../../../docs/secu
 `Sandbox.Command`**, a URL through `outside.OpenURL`. On Unix its forwarder
 (`outside-init`) starts it in a group that dies with the sidecar while the
 forwarder lives. **Stop it by its `Cmd`** (`Stop`,
-`Kill`), never by pid; start and wait through `Cmd`, not exec. A caller replacing
+`Kill`), never by pid; start and wait through `Cmd`, not exec. `ExitedFirst` says whether the
+command had exited when its forwarder took a stop. A caller replacing
 `SysProcAttr` keeps `Setpgid` or `Setsid`, `Dir` unset. Its test binary runs `outside.Main`
 in `TestMain`; each site has an `outsidetest` kill test, and a `RequireDisclaimed` one on macOS. →
 [ADR](../../../docs/adr/2026-12-10-start-every-process-outside-the-sandbox-through-one-function.md),
