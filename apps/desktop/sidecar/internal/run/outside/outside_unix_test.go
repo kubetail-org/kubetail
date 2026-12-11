@@ -217,7 +217,9 @@ func TestAStopReachesTheCommand(t *testing.T) {
 
 // A start that ctx outlasts kills the command, and is ctx's error at once,
 // whether ctx bounds the start alone or the command; Wait then waits for the
-// forwarder's reap. A ctx already ended starts nothing.
+// forwarder's reap. The command's ctx waits for the forwarder's answer, and
+// an answer that comes with the cancel is a start, which the kill ends. A ctx
+// already ended starts nothing.
 func TestAStartCutShortIsTheContexts(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -245,12 +247,21 @@ func TestAStartCutShortIsTheContexts(t *testing.T) {
 			if bound {
 				assert.ErrorIs(t, testutil.Recv(t, started, "the start to end"), context.Canceled)
 				release()
+				assert.NoError(t, cmd.Wait())
 			} else {
 				// The command's ctx waits for the forwarder's answer.
 				release()
-				assert.ErrorIs(t, testutil.Recv(t, started, "the start to end"), context.Canceled)
+				err := testutil.Recv(t, started, "the start to end")
+				if err == nil {
+					// The answer came with the cancel and outranks it: the
+					// command started, and its ctx kills it.
+					_ = cmd.Wait()
+					assert.Equal(t, 137, sandbox.ExitCode(cmd.ProcessState))
+				} else {
+					assert.ErrorIs(t, err, context.Canceled)
+					assert.NoError(t, cmd.Wait())
+				}
 			}
-			assert.NoError(t, cmd.Wait())
 			assert.Error(t, syscall.Kill(pid, 0), "the forwarder is reaped")
 		})
 	}
