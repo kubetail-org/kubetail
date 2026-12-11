@@ -241,6 +241,83 @@ jobs:
           path: /tmp/results/*.txt
           retention-days: 1
 
+  # home:kubetail/kubetail-desktop on OBS, on each repository its project
+  # builds for; a new Leap's repository is added here by hand.
+  linux-zypper:
+    name: Install and Check · OBS zypper (${{ matrix.os }}, ${{ matrix.arch }})
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - opensuse-tumbleweed
+          - opensuse-leap-16.0
+          - opensuse-leap-15.6
+          - opensuse-leap-15.5
+        arch:
+          - amd64
+          - arm64
+        include:
+          # --- for arches ---
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+          # --- for oses ---
+          - os: opensuse-tumbleweed
+            image: opensuse/tumbleweed
+            repo: openSUSE_Tumbleweed
+          - os: opensuse-leap-16.0
+            image: opensuse/leap:16.0
+            repo: "16.0"
+          - os: opensuse-leap-15.6
+            image: opensuse/leap:15.6
+            repo: "15.6"
+          - os: opensuse-leap-15.5
+            image: opensuse/leap:15.5
+            repo: "15.5"
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: ${{ matrix.image }}
+      options: --user 0 --platform linux/${{ matrix.arch }}
+    env:
+      REPO_URL: https://download.opensuse.org/repositories/home:/kubetail/${{ matrix.repo }}/
+      TRIPLET: zypper_${{ matrix.os }}_${{ matrix.arch }}
+    steps:
+      # The image has no git, so checkout unpacks a tarball.
+      - name: Setup
+        run: |
+          zypper -n install tar gzip
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install
+        run: |
+          rpm --import "${REPO_URL}repodata/repomd.xml.key"
+          zypper -n addrepo "$REPO_URL" kubetail
+          zypper -n refresh
+          zypper -n install kubetail-desktop
+
+      # The script reinstalls the downloaded package, a no-op, then fails on
+      # a library an installed program links and the system lacks.
+      - name: Check
+        run: |
+          zypper -n --pkg-cache-dir "$PWD/obs" download kubetail-desktop
+          bash apps/desktop/scripts/check-linux-package.sh \
+            "$(find obs -name 'kubetail-desktop-*.rpm' | head -n 1)"
+
+          mkdir -p /tmp/results
+          rpm -q --qf '%{VERSION}-%{RELEASE}\n' kubetail-desktop > "/tmp/results/${TRIPLET}.txt"
+
+      - name: Upload result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: version-desktop-${{ env.TRIPLET }}
+          path: /tmp/results/*.txt
+          retention-days: 1
+
   # The in-app updater's envelopes on updates.kubetail.com, verified by the
   # app's own code against the keys main pins (examples/
   # check_update_manifest.rs). The manifest must offer the latest final, and
@@ -298,6 +375,7 @@ jobs:
       - linux-copr
       - linux-aur
       - linux-apt
+      - linux-zypper
       - updates
     runs-on: ubuntu-24.04
     if: always() && needs.plan.result == 'success'
@@ -342,6 +420,18 @@ jobs:
               row="| $series |"
               for arch in amd64 arm64; do
                 row+=" $(cat "results/apt_${series}_${arch}.txt" 2>/dev/null || true) |"
+              done
+              echo "$row"
+            done
+            echo ""
+            echo "## OBS zypper"
+            echo ""
+            echo "| OS | amd64 | arm64 |"
+            echo "| --- | --- | --- |"
+            for os in opensuse-tumbleweed opensuse-leap-16.0 opensuse-leap-15.6 opensuse-leap-15.5; do
+              row="| $os |"
+              for arch in amd64 arm64; do
+                row+=" $(cat "results/zypper_${os}_${arch}.txt" 2>/dev/null || true) |"
               done
               echo "$row"
             done
