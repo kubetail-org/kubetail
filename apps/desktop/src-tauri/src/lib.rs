@@ -41,7 +41,9 @@ mod quit;
 mod services;
 mod state;
 mod tray;
-mod updater;
+// Public for `examples/check_update_manifest.rs`, which checks the live
+// manifest with the app's own code.
+pub mod updater;
 mod wake;
 mod webview_log;
 #[cfg(not(target_os = "macos"))]

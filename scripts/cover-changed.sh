@@ -90,6 +90,7 @@ ignored=(
   'apps/desktop/src-tauri/src/wake/linux.rs'
   'apps/desktop/src-tauri/src/wake/windows.rs'
   'apps/desktop/src-tauri/src/updater/platform.rs'
+  'apps/desktop/src-tauri/examples/check_update_manifest.rs'
 )
 measured=("${paths[@]}")
 for p in "${ignored[@]}"; do measured+=(":(exclude,glob)$p"); done
