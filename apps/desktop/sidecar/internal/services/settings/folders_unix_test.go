@@ -93,7 +93,7 @@ func TestNoSnapshotRefusesEveryFolder(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, list)
 	}
-	reads, err := s.SystemReads(t.Context())
+	reads, err := s.SandboxReads(t.Context())
 	require.NoError(t, err)
 	assert.Zero(t, reads)
 }
@@ -176,11 +176,11 @@ func TestAFolderCheckReadsOneSnapshot(t *testing.T) {
 	store := newStore(t)
 	var calls atomic.Int32
 	s := NewService(store, func() foldercheck.Boundaries {
-		z := f.boundaries
+		b := f.boundaries
 		if calls.Add(1) > 1 {
-			z.Home = other
+			b.Home = other
 		}
-		return z
+		return b
 	}, nil, nil, "")
 	_, err := s.SetShellPath(t.Context(), []string{f.system})
 	require.NoError(t, err)
@@ -218,7 +218,7 @@ func TestTheSnapshotIsTakenOnFirstUse(t *testing.T) {
 // Settings draws what every run reads in the boundaries' groups, read afresh as a
 // run reads them, never from the snapshot; a read past the bound fails, so no
 // one reads it as a sandbox that reads nothing.
-func TestSystemReadsAreReadAfresh(t *testing.T) {
+func TestSandboxReadsAreReadAfresh(t *testing.T) {
 	store := newStore(t)
 	asdf := sandbox.ToolchainReads{Name: "asdf", Folders: []string{"/home/me/.asdf"}, Read: []string{}}
 	installed := sandbox.ToolchainReads{Name: "asdf", Folders: asdf.Folders, Read: asdf.Folders}
@@ -231,10 +231,10 @@ func TestSystemReadsAreReadAfresh(t *testing.T) {
 		return foldercheck.Boundaries{Reads: sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{tool}}}
 	}, nil, nil, "")
 
-	first, err := s.SystemReads(t.Context())
+	first, err := s.SandboxReads(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, []sandbox.ToolchainReads{asdf}, first.Toolchains)
-	second, err := s.SystemReads(t.Context())
+	second, err := s.SandboxReads(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{installed}}, second)
 
@@ -245,7 +245,7 @@ func TestSystemReadsAreReadAfresh(t *testing.T) {
 		return foldercheck.Boundaries{}
 	}, nil, nil, "")
 	stalled.diskTimeout = time.Millisecond
-	_, err = stalled.SystemReads(t.Context())
+	_, err = stalled.SandboxReads(t.Context())
 	assert.ErrorIs(t, err, errBoundariesTimeout)
 }
 
@@ -329,7 +329,7 @@ func TestAStuckReadOfTheBoundariesIsShared(t *testing.T) {
 	}, nil, nil, "")
 	s.diskTimeout = time.Millisecond
 	for range 3 {
-		_, err := s.SystemReads(t.Context())
+		_, err := s.SandboxReads(t.Context())
 		require.ErrorIs(t, err, errBoundariesTimeout)
 		_, err = s.ClosedFolders(t.Context())
 		require.ErrorIs(t, err, errBoundariesTimeout)
@@ -345,10 +345,10 @@ func TestAStuckReadOfTheBoundariesIsShared(t *testing.T) {
 	close(release)
 	s.diskTimeout = DiskTimeout
 	require.Eventually(t, func() bool {
-		reads, err := s.SystemReads(t.Context())
+		reads, err := s.SandboxReads(t.Context())
 		return err == nil && slices.Equal(reads.System, []string{"/usr"})
 	}, DiskTimeout, time.Millisecond)
-	_, err := s.SystemReads(t.Context())
+	_, err := s.SandboxReads(t.Context())
 	require.NoError(t, err)
 	assert.GreaterOrEqual(t, calls.Load(), int32(2))
 }

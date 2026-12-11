@@ -187,9 +187,9 @@ func newSettingsService(store *settings.Store, sb sandboxer, state sandbox.State
 	home, _ := os.UserHomeDir()
 	boundaries := func() foldercheck.Boundaries {
 		sys := sb.System(home)
-		z := foldercheck.NewBoundaries(sb.Never(home), kubetail.DeniedDirs, sys.Files, home, kubetail.Links)
-		z.Reads = sys.Reads.Outside(kubetail.DeniedDirs...)
-		return z
+		b := foldercheck.NewBoundaries(sb.Never(home), kubetail.DeniedDirs, sys.Files, home, kubetail.Links)
+		b.Reads = sys.Reads.Outside(kubetail.DeniedDirs...)
+		return b
 	}
 	return settings.NewService(store, boundaries, resolvePath, filepath.SplitList(bash.DefaultPath), fault)
 }

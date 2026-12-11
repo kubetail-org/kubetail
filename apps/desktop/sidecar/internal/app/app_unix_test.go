@@ -517,7 +517,7 @@ func TestSettingsReadTheSandboxsGroups(t *testing.T) {
 
 	svc := newSettingsService(store, sb, sandbox.State{Available: true}, bash.Paths{DeniedDirs: []string{kubetail}}, nil, "")
 
-	got, err := svc.SystemReads(t.Context())
+	got, err := svc.SandboxReads(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, sandbox.Reads{System: []string{"/usr"}, Toolchains: []sandbox.ToolchainReads{{Name: "nvm", Folders: []string{inside}, Read: []string{}}}}, got)
 }

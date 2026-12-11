@@ -70,7 +70,7 @@ func ruleOf(t *testing.T, err error) string {
 	return string(r.Rule)
 }
 
-func TestCheckFolderRefusesEachRule(t *testing.T) {
+func TestCheckRefusesEachRule(t *testing.T) {
 	f := newGrantFixture(t)
 	require.NoError(t, os.Symlink(f.in(".ssh"), f.in("alias")))
 	for _, c := range []struct {
@@ -203,12 +203,12 @@ func TestAPathThatCannotBeFollowedShutsNoOtherFolder(t *testing.T) {
 	loop := f.in("loop")
 	require.NoError(t, os.Symlink(loop, loop))
 	bin := filepath.Join(loop, "bin")
-	z := f.boundaries
-	z.Never = append(slices.Clone(z.Never), bin)
-	z.NoWrite = append(slices.Clone(z.NoWrite), bin)
+	b := f.boundaries
+	b.Never = append(slices.Clone(b.Never), bin)
+	b.NoWrite = append(slices.Clone(b.NoWrite), bin)
 
-	assert.NoError(t, Check(f.in("work"), Write, z, []string{bin}))
-	assert.NoError(t, CheckStored(f.in("work"), Write, z, []string{bin, "relative"}))
+	assert.NoError(t, Check(f.in("work"), Write, b, []string{bin}))
+	assert.NoError(t, CheckStored(f.in("work"), Write, b, []string{bin, "relative"}))
 }
 
 func TestAWriteGrantOnCodeThatRunsIsRefused(t *testing.T) {

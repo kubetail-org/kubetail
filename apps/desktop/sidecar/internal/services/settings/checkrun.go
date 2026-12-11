@@ -36,8 +36,8 @@ type RunCheck struct {
 // NewRunCheck resolves open, never and home's broad folders once for every
 // folder of a run.
 func NewRunCheck(open sandbox.FilePolicy, never []string, home string) RunCheck {
-	z := foldercheck.Boundaries{Never: never, Open: open, Home: home}
-	return RunCheck{boundaries: z, search: searchBoundariesOf(z), check: foldercheck.Check}
+	b := foldercheck.Boundaries{Never: never, Open: open, Home: home}
+	return RunCheck{boundaries: b, search: searchBoundariesOf(b), check: foldercheck.Check}
 }
 
 // CheckedFolder is one folder of a run's PATH as the checks judged it.

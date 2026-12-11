@@ -40,20 +40,20 @@ type searchBoundaries struct {
 	never, broad, read, deny []string
 }
 
-func searchBoundariesOf(z foldercheck.Boundaries) searchBoundaries {
-	return searchBoundaries{never: z.Never, broad: sandbox.Broad(z.Home), read: z.Open.Read, deny: z.Open.Deny}
+func searchBoundariesOf(b foldercheck.Boundaries) searchBoundaries {
+	return searchBoundaries{never: b.Never, broad: sandbox.Broad(b.Home), read: b.Open.Read, deny: b.Open.Deny}
 }
 
 // open reports whether target is under a Read path and no Deny path: every
 // run reads it already.
-func (z searchBoundaries) open(target string) bool {
-	return realpath.UnderAny(target, z.read) && !realpath.UnderAny(target, z.deny)
+func (b searchBoundaries) open(target string) bool {
+	return realpath.UnderAny(target, b.read) && !realpath.UnderAny(target, b.deny)
 }
 
 // filterDir is dir as a pathDir, or the rule that drops it: the sandbox's
 // rules for a folder a run may search, then this list's own.
-func filterDir(dir string, z searchBoundaries) (pathDir, string) {
-	target, info, reason := sandbox.SearchFolder(dir, z.never, z.broad)
+func filterDir(dir string, b searchBoundaries) (pathDir, string) {
+	target, info, reason := sandbox.SearchFolder(dir, b.never, b.broad)
 	switch {
 	case reason != "":
 		return pathDir{}, reason

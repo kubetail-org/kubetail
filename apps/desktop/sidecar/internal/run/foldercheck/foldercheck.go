@@ -104,12 +104,12 @@ func (r Refusal) Error() string { return r.Reason }
 func refuse(rule Rule, reason string) error { return Refusal{Rule: rule, Reason: reason} }
 
 // Check is nil when path can be granted with access, else a Refusal. It reads
-// the disk: path is made canonical, and compared as a file with z and
+// the disk: path is made canonical, and compared as a file with b and
 // pathNoWrite, the PATH folders no write grant may reach. A link on or above
 // path, or a spelling the disk is known not to use, is refused with the
 // canonical path, so the folder the user reads is the folder the sandbox
 // checks.
-func Check(path string, access Access, z Boundaries, pathNoWrite []string) error {
+func Check(path string, access Access, b Boundaries, pathNoWrite []string) error {
 	resolved, canonical, err := locate(path)
 	switch {
 	case err != nil:
@@ -121,13 +121,13 @@ func Check(path string, access Access, z Boundaries, pathNoWrite []string) error
 		// sandbox's profile matches the one the volume stores.
 		return Refusal{Rule: RuleSpelling, Reason: path + " is spelled " + canonical + " on disk; grant " + canonical + " instead.", Target: canonical}
 	}
-	return checkRules(path, access, z, pathNoWrite)
+	return checkRules(path, access, b, pathNoWrite)
 }
 
 // CheckStored is Check for a grant already stored: one that resolves
 // elsewhere than it did has moved, or had a link put in its place, since it
 // was granted.
-func CheckStored(path string, access Access, z Boundaries, pathNoWrite []string) error {
+func CheckStored(path string, access Access, b Boundaries, pathNoWrite []string) error {
 	resolved, canonical, err := locate(path)
 	switch {
 	case err != nil:
@@ -135,7 +135,7 @@ func CheckStored(path string, access Access, z Boundaries, pathNoWrite []string)
 	case resolved != path || canonical != path:
 		return refuse(RuleMoved, "This folder has moved or become a link. Grant it again.")
 	}
-	return checkRules(path, access, z, pathNoWrite)
+	return checkRules(path, access, b, pathNoWrite)
 }
 
 // locate is resolve for a path checkSyntax passes.
@@ -180,19 +180,19 @@ func resolve(path string) (resolved, canonical string, err error) {
 
 // checkRules is the read rules, then with Write the write rules, over a
 // canonical path.
-func checkRules(path string, access Access, z Boundaries, pathNoWrite []string) error {
-	if err := checkRead(path, z); err != nil || access != Write {
+func checkRules(path string, access Access, b Boundaries, pathNoWrite []string) error {
+	if err := checkRead(path, b); err != nil || access != Write {
 		return err
 	}
-	return checkWrite(path, z, pathNoWrite)
+	return checkWrite(path, b, pathNoWrite)
 }
 
 // checkRead refuses a folder no grant may read.
-func checkRead(path string, z Boundaries) error {
+func checkRead(path string, b Boundaries) error {
 	switch {
-	case realpath.UnderAny(path, z.Never):
+	case realpath.UnderAny(path, b.Never):
 		return refuse(RuleNever, "This folder is never readable in the sandbox.")
-	case slices.ContainsFunc(z.Open.Deny, func(d string) bool { return realpath.Same(d, path) }):
+	case slices.ContainsFunc(b.Open.Deny, func(d string) bool { return realpath.Same(d, path) }):
 		// A closed folder's Deny is not outranked by a Read on the same path.
 		return refuse(RuleClosed, "Grant a folder inside it.")
 	}
@@ -200,26 +200,26 @@ func checkRead(path string, z Boundaries) error {
 }
 
 // checkWrite refuses a folder no grant may write.
-func checkWrite(path string, z Boundaries, pathNoWrite []string) error {
-	if z.Home != "" && realpath.Same(path, z.Home) {
+func checkWrite(path string, b Boundaries, pathNoWrite []string) error {
+	if b.Home != "" && realpath.Same(path, b.Home) {
 		// A command that can write a folder can rename what is under it.
 		return refuse(RuleHome, "Your home can be granted read-only.")
 	}
-	for _, l := range z.Links {
+	for _, l := range b.Links {
 		if realpath.Under(l.Parent, path) {
 			return refuse(RuleLinkParent, "Kubetail follows the link "+l.Name+", and a command that can write "+path+" could repoint it. Grant it read-only.")
 		}
 	}
-	if p, ok := overlapping(path, slices.Concat(z.Open.Read, absolute(pathNoWrite))); ok {
+	if p, ok := overlapping(path, slices.Concat(b.Open.Read, absolute(pathNoWrite))); ok {
 		return refuse(RuleTool, "Kubetail reads tools from "+p+"; grant it read-only, or a folder beside it.")
 	}
-	if p, ok := inside(path, z.Open.Deny); ok {
+	if p, ok := inside(path, b.Open.Deny); ok {
 		return refuse(RuleOverClosed, p+" is closed in the sandbox; grant a folder inside it.")
 	}
-	if p, ok := overlapping(path, z.NoWrite); ok {
+	if p, ok := overlapping(path, b.NoWrite); ok {
 		return refuse(RuleCode, "Something outside the sandbox runs what is in "+p+"; grant it read-only.")
 	}
-	if p, ok := inside(path, z.Never); ok {
+	if p, ok := inside(path, b.Never); ok {
 		return refuse(RuleOverNever, p+" is never readable in the sandbox, so this folder can be granted read-only.")
 	}
 	return nil

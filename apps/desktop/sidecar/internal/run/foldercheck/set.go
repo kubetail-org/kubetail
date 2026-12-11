@@ -31,9 +31,9 @@ type Set struct {
 	never, closed []string
 }
 
-// NewSet is folders over z.
-func NewSet(folders []Folder, z Boundaries) Set {
-	return Set{folders: folders, never: z.Never, closed: z.Open.Deny}
+// NewSet is folders over b.
+func NewSet(folders []Folder, b Boundaries) Set {
+	return Set{folders: folders, never: b.Never, closed: b.Open.Deny}
 }
 
 // Covering is the folder that grants path, and false for a path under none
