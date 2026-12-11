@@ -166,14 +166,14 @@ func read(ctx context.Context, c Command, start func(*outside.Cmd, context.Conte
 // a start left behind holds a slot, not a thread of its own. A shell that
 // starts after the deadline is ended by whichever of the start and this call
 // finishes last.
-func startBounded(ctx context.Context, c Command, home string, start func(*outside.Cmd, context.Context) error) (*shell, *Fault) {
+func startBounded(ctx context.Context, c Command, home string, start func(*outside.Cmd, context.Context) error) (*process, *Fault) {
 	var (
 		mu        sync.Mutex
 		abandoned bool
-		late      *shell
+		late      *process
 	)
-	sh, err := sandbox.Bounded(ctx, func() (*shell, error) {
-		sh, err := startShell(ctx, c, home, start)
+	sh, err := sandbox.Bounded(ctx, func() (*process, error) {
+		sh, err := startProcess(ctx, c, home, start)
 		mu.Lock()
 		defer mu.Unlock()
 		switch {
@@ -202,25 +202,25 @@ func startBounded(ctx context.Context, c Command, home string, start func(*outsi
 	return nil, fault(ReasonTimeout)
 }
 
-// shell is a started shell and the read ends of its stdout and stderr.
-type shell struct {
+// process is a started shell and the read ends of its stdout and stderr.
+type process struct {
 	cmd            *outside.Cmd
 	stdout, stderr *os.File
 }
 
 // end kills the shell's process group, reaps the shell and closes the read
 // ends.
-func (sh *shell) end() {
+func (sh *process) end() {
 	_ = sh.cmd.Kill()
 	_ = sh.cmd.Wait()
 	_ = sh.stdout.Close()
 	_ = sh.stderr.Close()
 }
 
-// startShell starts c in home under the forwarder, with its stdout and stderr
+// startProcess starts c in home under the forwarder, with its stdout and stderr
 // on pipes of their own; ctx ending first kills it. It closes every descriptor
 // it made on failure.
-func startShell(ctx context.Context, c Command, home string, start func(*outside.Cmd, context.Context) error) (*shell, error) {
+func startProcess(ctx context.Context, c Command, home string, start func(*outside.Cmd, context.Context) error) (*process, error) {
 	// ctx bounds the start alone: Read ends the shell itself, one that starts
 	// past the deadline included (startBounded).
 	cmd, err := outside.Command(context.Background(), home, c.Shell, c.Args...)
@@ -256,7 +256,7 @@ func startShell(ctx context.Context, c Command, home string, start func(*outside
 		_ = stderr.Close()
 		return nil, err
 	}
-	return &shell{cmd: cmd, stdout: stdout, stderr: stderr}, nil
+	return &process{cmd: cmd, stdout: stdout, stderr: stderr}, nil
 }
 
 // shellProcAttr puts the shell in a session of its own. One kill then reaches
