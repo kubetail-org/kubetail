@@ -2012,6 +2012,9 @@ mod tests {
                 "allow-log-window-close-all",
                 "allow-os-notification-permission-state-watch",
                 "allow-os-notification-press-take",
+                "allow-update-offer-state-watch",
+                "allow-install-update",
+                "allow-open-release-page",
             ],
             "the app window holds what it calls and nothing else — add a permission here only with the consumer that needs it"
         );

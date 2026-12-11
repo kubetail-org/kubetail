@@ -59,9 +59,10 @@ tauri-runtime = "2"
 # (We don't distribute via the Mac App Store, so this is a prod-hygiene rule,
 # not an App Store one.) Build with `pnpm tauri build --features debug-prod`.
 debug-prod = ["tauri/devtools"]
-# The in-app updater's checks, on macOS and Windows. A package manager that
-# builds the app and updates it itself, MacPorts, builds without it
-# (`--no-default-features`).
+# The updater's checks, on every platform. A package manager that builds the
+# app and updates it itself, MacPorts, builds without it
+# (`--no-default-features`); a Linux channel's package keeps it and installs
+# the marker that stops the check (`updater::PACKAGE_MANAGER_MARKER`).
 updater = []
 default = ["updater"]
 

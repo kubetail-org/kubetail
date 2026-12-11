@@ -235,7 +235,7 @@ jobs:
           MODULE: ${{ matrix.module }}
         run: |
           package="$(basename packages/*."$FORMAT")"
-          ssh lima-default bash check-linux-sandbox.sh "$MODULE" "$package"
+          ssh lima-default bash check-linux-sandbox.sh "$MODULE" "$package" release
 
   install:
     name: Install and Check · Packages (${{ matrix.distro }}, ${{ matrix.arch }})
@@ -287,7 +287,7 @@ jobs:
           FORMAT: ${{ matrix.format }}
         run: |
           docker run --rm -v "$PWD:/work" -w /work "$DISTRO" \
-            bash apps/desktop/scripts/check-linux-package.sh packages/*."$FORMAT"
+            bash apps/desktop/scripts/check-linux-package.sh packages/*."$FORMAT" release
 
   # Both AUR packages, on the archlinux image, which is amd64 alone: the
   # aarch64 builds go untested.
@@ -343,8 +343,10 @@ jobs:
       - name: Install and check the packages
         run: |
           for package in aur/*.pkg.tar.zst; do
+            # <name>-<version>-<release>-<arch>.pkg.tar.zst
+            name="$(basename "$package")"
             docker run --rm -v "$PWD:/work" -w /work archlinux:latest \
-              bash apps/desktop/scripts/check-linux-package.sh "$package"
+              bash apps/desktop/scripts/check-linux-package.sh "$package" "aur:${name%-*-*-*}"
           done
 
   # Both GURU packages, installed in gentoo/stage3 on each architecture their
@@ -429,7 +431,7 @@ jobs:
       - name: Install the package and run the sandbox's chains
         run: |
           package="$(basename packages/kubetail-desktop-[0-9]*.pkg.tar.zst)"
-          ssh lima-default bash check-linux-sandbox.sh none "$package"
+          ssh lima-default bash check-linux-sandbox.sh none "$package" aur:kubetail-desktop
 
   # The COPR package, built from the vendored source as COPR builds it, on
   # each of its chroots' architectures, in an image of each chroot it
@@ -487,13 +489,14 @@ jobs:
       - name: Build the COPR package
         run: bash apps/desktop/scripts/build-copr-package.sh "$IMAGE" vendored-source/*.tar.gz copr
 
-      # The spec installs the release .rpm's files, so their lists must be equal.
+      # The spec installs the release .rpm's files and the channel's marker.
       - name: Compare the packages' files
         run: |
           files() {
             docker run --rm -v "$PWD:/work:ro" -w /work "$IMAGE" rpm -qlp "$1"
           }
-          diff -u <(files packages/*.rpm) <(files copr/*.rpm)
+          diff -u <({ files packages/*.rpm; echo /usr/lib/kubetail-desktop/install-channel; } | sort) \
+            <(files copr/*.rpm | sort)
 
       # In a fresh container, without the build's packages, with the chroot's
       # repositories enabled: CentOS users enable CRB and EPEL first, as
@@ -506,7 +509,7 @@ jobs:
               dnf install -y dnf-plugins-core epel-release
               dnf config-manager --set-enabled crb
             fi
-            bash apps/desktop/scripts/check-linux-package.sh copr/*.rpm'
+            bash apps/desktop/scripts/check-linux-package.sh copr/*.rpm copr:kubetail/kubetail'
 
   # The OBS package, built from the vendored source with no network on each
   # openSUSE OBS builds it for. It installs the .rpm's files, so their lists
@@ -551,20 +554,22 @@ jobs:
       - name: Build the OBS package
         run: bash apps/desktop/scripts/build-obs-package.sh "$IMAGE" vendored-source/*.tar.gz obs
 
-      # Files alone: the OBS package also owns its directories.
+      # Files alone: the OBS package also owns its directories. It adds the
+      # channel's marker.
       - name: Compare the packages' files
         run: |
           files() {
             docker run --rm -v "$PWD:/work:ro" -w /work "$IMAGE" \
-              rpm -qp --qf '[%{FILEMODES:perms} %{FILENAMES}\n]' "$1" | grep -v '^d' | cut -d ' ' -f 2 | sort
+              rpm -qp --qf '[%{FILEMODES:perms} %{FILENAMES}\n]' "$1" | grep -v '^d' | cut -d ' ' -f 2
           }
-          diff -u <(files packages/*.rpm) <(files obs/*.rpm)
+          diff -u <({ files packages/*.rpm; echo /usr/lib/kubetail-desktop/install-channel; } | sort) \
+            <(files obs/*.rpm | sort)
 
       # In a fresh container, without the build's packages.
       - name: Install and check the package
         run: |
           docker run --rm -v "$PWD:/work" -w /work "$IMAGE" \
-            bash apps/desktop/scripts/check-linux-package.sh obs/*.rpm
+            bash apps/desktop/scripts/check-linux-package.sh obs/*.rpm obs:home:kubetail
 
   # The PPA's package, built as Launchpad builds it, on noble alone: resolute
   # and stonking build with the same Rust and a newer system.
@@ -604,20 +609,22 @@ jobs:
         run: bash apps/desktop/scripts/build-launchpad-package.sh vendored-source/*.tar.gz launchpad
 
       # Files and modes. debhelper adds the copyright file and the Debian
-      # changelog, and Tauri's entries have no leading `./`.
+      # changelog, the package adds the channel's marker, and Tauri's entries
+      # have no leading `./`.
       - name: Compare the packages' files
         run: |
           files() {
             dpkg-deb -c "$1" | awk '$1 !~ /^d/ { sub(/^\.\//, "", $6); print $1, $6 }' |
-              grep -Ev ' usr/share/doc/kubetail-desktop/(copyright|changelog\.Debian\.gz)$' | sort
+              grep -Ev ' usr/share/doc/kubetail-desktop/(copyright|changelog\.Debian\.gz)$'
           }
-          diff -u <(files packages/*.deb) <(files launchpad/*.deb)
+          diff -u <({ files packages/*.deb; echo '-rw-r--r-- usr/lib/kubetail-desktop/install-channel'; } | sort) \
+            <(files launchpad/*.deb | sort)
 
       # In a fresh container, without the build's packages.
       - name: Install and check the package
         run: |
           docker run --rm -v "$PWD:/work" -w /work ubuntu:24.04 \
-            bash apps/desktop/scripts/check-linux-package.sh launchpad/*.deb
+            bash apps/desktop/scripts/check-linux-package.sh launchpad/*.deb ppa:kubetail/kubetail
 
   # A farm builds from the archive with no network, so a dependency it lacks
   # fails here, not in a farm after a release. As release-desktop.yml checks,

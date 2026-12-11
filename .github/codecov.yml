@@ -131,9 +131,11 @@ ignore:
   # system bus or the Win32 API.
   - apps/desktop/src-tauri/src/wake/linux.rs
   - apps/desktop/src-tauri/src/wake/windows.rs
-  # The updater plugin's wiring: a real release, its network and its installer.
-  # The check loop and the offer are tested in updater/mod.rs.
+  # The updater's wiring: a real release, its network and, on macOS and
+  # Windows, the plugin's installer. The check loop, the marker and the offer
+  # are tested in updater/mod.rs.
   - apps/desktop/src-tauri/src/updater/platform.rs
+  - apps/desktop/src-tauri/src/updater/linux.rs
   # The live update manifest's check, run against updates.kubetail.com by
   # check-channels-desktop.yml. What it calls is tested in updater/.
   - apps/desktop/src-tauri/examples/check_update_manifest.rs

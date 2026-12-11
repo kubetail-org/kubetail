@@ -32,6 +32,8 @@ override_dh_auto_install:
 	install -D -m 0644 $(HOST)/linux/kubetail-desktop-bwrap $(HOST)/linux/kubetail-desktop-pasta \
 	  -t $(DEST)/usr/lib/kubetail-desktop/apparmor
 	install -D -m 0644 debian/kubetail-desktop.desktop -t $(DEST)/usr/share/applications
+	# Tells the app a package manager owns this install, so it makes no update check.
+	printf 'ppa:kubetail/kubetail\n' | install -D -m 0644 /dev/stdin $(DEST)/usr/lib/kubetail-desktop/install-channel
 	install -D -m 0644 $(HOST)/icons/32x32.png $(DEST)/usr/share/icons/hicolor/32x32/apps/kubetail-desktop.png
 	install -D -m 0644 $(HOST)/icons/128x128.png $(DEST)/usr/share/icons/hicolor/128x128/apps/kubetail-desktop.png
 	install -D -m 0644 $(HOST)/icons/128x128@2x.png $(DEST)/usr/share/icons/hicolor/256x256@2/apps/kubetail-desktop.png

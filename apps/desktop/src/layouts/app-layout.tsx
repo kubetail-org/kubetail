@@ -31,6 +31,7 @@ import { AppDialogs } from '@/components/shell/app-dialogs';
 import { ConnectionStatus } from '@/components/shell/connection-status';
 import { LeftSidebar } from '@/components/shell/left-sidebar';
 import { RightSidebar, pageMinWidth } from '@/components/shell/right-sidebar';
+import { UpdateNotice } from '@/components/shell/update-notice';
 import { useFixWindowContext } from '@/lib/active-kube-context';
 import type { AppMode } from '@/lib/app-mode';
 import { ChatOutboxProvider } from '@/lib/chat-outbox';
@@ -97,6 +98,7 @@ export function AppLayout() {
                             className="h-(--app-min-h) min-h-0 flex-col bg-app-bar"
                           >
                             <AppBar />
+                            <UpdateNotice />
                             {/* The content row, a box inset 8px from the window's left, right and
                       bottom edges; the column's fill, the bar's colour, shows around it.
                       `relative`: too narrow for the sidebar beside the page, `LeftSidebar`

@@ -229,6 +229,7 @@ fn window_destroyed<R: Runtime>(app: &AppHandle<R>, label: &str) {
     if let Some(state) = app.try_state::<AppState>() {
         state.window_manager.window_destroyed(label);
         state.os_notification_permission.unsubscribe(label);
+        state.update_offer.unsubscribe(label);
     }
 }
 
@@ -285,6 +286,9 @@ fn invoke_handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 's
         commands::log_window_show_chat,
         commands::os_notification_permission_state_watch,
         commands::os_notification_press_take,
+        commands::update_offer_state_watch,
+        commands::install_update,
+        app::open_release_page,
     ]
 }
 

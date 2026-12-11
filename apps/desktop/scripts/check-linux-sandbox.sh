@@ -5,12 +5,14 @@
 # sandbox's chains as the VM's own user. check-builds-desktop.yml runs it over
 # SSH in each Lima VM, with the scripts and the package in the user's home.
 #
-# Usage: scripts/check-linux-sandbox.sh <selinux|apparmor|none> <package>
+# Usage: scripts/check-linux-sandbox.sh <selinux|apparmor|none> <package> [<channel>|release]
+#   The last argument is check-linux-package.sh's.
 set -euo pipefail
 
-usage="usage: check-linux-sandbox.sh <selinux|apparmor|none> <package>"
+usage="usage: check-linux-sandbox.sh <selinux|apparmor|none> <package> [<channel>|release]"
 module="${1:?$usage}"
 package="${2:?$usage}"
+channel="${3:-}"
 here="$(dirname "$0")"
 
 # A check under a module that does not enforce proves nothing.
@@ -37,7 +39,7 @@ case "$module" in
     ;;
 esac
 
-sudo bash "$here/check-linux-package.sh" "$package"
+sudo bash "$here/check-linux-package.sh" "$package" ${channel:+"$channel"}
 
 # postinst.sh skips the profiles without failing the install, so only the
 # loaded profile shows they took.

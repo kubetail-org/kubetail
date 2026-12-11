@@ -49,6 +49,8 @@ package() {
   install -Dm755 src-tauri/target/release/kubetail-desktop -t "${pkgdir}/usr/bin"
   install -Dm755 "src-tauri/binaries/kubetail-sidecar-${CARCH}-unknown-linux-gnu" "${pkgdir}/usr/bin/kubetail-sidecar"
   install -Dm755 src-tauri/linux/bwrap src-tauri/linux/pasta -t "${pkgdir}/usr/lib/kubetail-desktop"
+  # Tells the app a package manager owns this install, so it makes no update check.
+  printf 'aur:%s\n' "${pkgname}" | install -Dm644 /dev/stdin "${pkgdir}/usr/lib/kubetail-desktop/install-channel"
 
   install -Dm644 /dev/stdin "${pkgdir}/usr/share/applications/kubetail-desktop.desktop" <<EOF
 [Desktop Entry]

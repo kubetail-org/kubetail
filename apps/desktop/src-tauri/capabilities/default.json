@@ -28,6 +28,9 @@
     "allow-log-window-focus",
     "allow-log-window-close-all",
     "allow-os-notification-permission-state-watch",
-    "allow-os-notification-press-take"
+    "allow-os-notification-press-take",
+    "allow-update-offer-state-watch",
+    "allow-install-update",
+    "allow-open-release-page"
   ]
 }

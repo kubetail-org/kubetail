@@ -199,9 +199,11 @@ three are the ones a model's command crosses, and the app's own update.
    the sidecar adds the user's credential outside the sandbox, a read passes unasked and a change
    asks. → [the cluster proxy](security-model/cluster-proxy.md),
    [cloud platforms and GitHub](security-model/cloud-platforms.md).
-10. **App → update server.** On macOS and Windows the app fetches a manifest from
-    `updates.kubetail.com` and installs only an artifact signed by one of the two keys it was built
-    with. → [supply chain](security-model/supply-chain.md).
+10. **App → update server.** Unless a package manager owns the install, the app fetches a manifest
+    from `updates.kubetail.com`, sending no identity and no cluster data, and believes only one signed by
+    one of the pairs it was built with. On macOS and Windows it installs only the artifact that
+    manifest names; on Linux it shows the version and opens its release page.
+    → [supply chain](security-model/supply-chain.md).
 
 ## Protections
 
@@ -237,9 +239,9 @@ must reproduce. A row's **Residual** is what its protection leaves open.
 | [The sandbox: files and the fence](security-model/sandbox-files.md) | 42 | 0 | 0 | 6 | 0 | 0 |
 | [The sandbox: network and the run's door](security-model/sandbox-network.md) | 16 | 0 | 0 | 5 | 0 | 0 |
 | [The sandbox: environment, PATH and processes](security-model/sandbox-process.md) | 26 | 0 | 0 | 15 | 0 | 0 |
-| [Supply chain, release and updates](security-model/supply-chain.md) | 14 | 4 | 10 | 8 | 3 | 0 |
+| [Supply chain, release and updates](security-model/supply-chain.md) | 14 | 5 | 10 | 8 | 2 | 0 |
 | [The webview and the windows](security-model/webview.md) | 20 | 0 | 0 | 3 | 0 | 0 |
-| **All** | 461 | 21 | 14 | 152 | 6 | 14 |
+| **All** | 461 | 22 | 14 | 152 | 5 | 14 |
 <!-- index:stop -->
 
 `make lint-desktop` checks every row against the code: each cited test and file exists,

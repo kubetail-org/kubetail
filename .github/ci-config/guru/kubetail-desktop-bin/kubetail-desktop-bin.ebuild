@@ -53,4 +53,8 @@ src_install() {
 		usr/share/doc/kubetail-desktop/apparmor-LICENSE || die
 
 	cp -a usr "${ED}" || die
+
+	# Tells the app a package manager owns this install, so it makes no update check.
+	insinto /usr/lib/kubetail-desktop
+	newins - install-channel <<<"guru:${CATEGORY}/${PN}"
 }

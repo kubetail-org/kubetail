@@ -132,6 +132,10 @@ pub struct Manifest {
     pub version: Version,
     /// The release's throwaway minisign key, which the plugin's install
     /// checks. No part of the trust.
+    #[cfg_attr(
+        target_os = "linux",
+        allow(dead_code, reason = "Linux installs no bundle")
+    )]
     pub minisign_pubkey: String,
     pub platforms: BTreeMap<String, Entry>,
 }
@@ -183,11 +187,17 @@ pub fn verify(envelope: &[u8], pair: &Pair) -> Result<Manifest, Refused> {
     Ok(manifest)
 }
 
+/// Whether `offered` is a release to offer an app at `installed`. A final
+/// sorts after its own pre-releases, so an rc's final is offered to the rc.
+pub fn is_newer(offered: &Version, installed: &Version) -> bool {
+    offered > installed
+}
+
 impl Manifest {
     /// The target's bundle, when the manifest's version is newer than the
     /// installed one.
     pub fn update_for(&self, target: &str, installed: &Version) -> Option<&Entry> {
-        if self.version <= *installed {
+        if !is_newer(&self.version, installed) {
             return None;
         }
         self.platforms.get(target)
@@ -263,6 +273,28 @@ pub(crate) mod tests {
         assert!(manifest
             .update_for("darwin-aarch64", &version("1.2.0-rc.1"))
             .is_some());
+    }
+
+    /// An off-by-one here offers the running version forever, or never offers
+    /// the next.
+    #[test]
+    fn only_a_newer_version_is_offered() {
+        for (offered, installed, want) in [
+            ("1.2.0", "1.1.9", true),
+            ("1.2.0", "1.2.0-rc.1", true),
+            ("2.0.0", "1.99.99", true),
+            ("1.2.1", "1.2.0", true),
+            ("1.2.0", "1.2.0", false),
+            ("1.1.9", "1.2.0", false),
+            ("1.2.0", "1.10.0", false),
+            ("0.9.0", "1.0.0", false),
+        ] {
+            assert_eq!(
+                is_newer(&version(offered), &version(installed)),
+                want,
+                "{offered} offered to {installed}"
+            );
+        }
     }
 
     #[test]

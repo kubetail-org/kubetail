@@ -12,38 +12,53 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The in-app updater, on macOS and Windows. The app trusts two pairs of keys,
-//! each an ML-DSA-87 and an ECDSA P-384 key, in `update-keys.json`: the
-//! current pair and an offline standby. The host checks each pair's envelope,
+//! The updater. The app trusts two pairs of keys, each an ML-DSA-87 and an
+//! ECDSA P-384 key, in `update-keys.json`: the current pair and an offline
+//! standby. A release build checks each pair's envelope,
 //! `https://updates.kubetail.com/desktop/stable/latest-<pair id>.json`, at
 //! launch and every 12 hours by the wall clock, verifies it against that pair's
-//! two keys, and offers what it finds as a tray item, replacing the offer when
-//! a newer release appears; the user's click downloads the bundle, checks its
-//! size and SHA-512 against the verified manifest, installs it, stops the
-//! sidecar as a quit does and restarts, so the old sidecar stops before the
-//! new one starts. The webview is granted nothing from the updater plugin.
-//! Linux applies no update: its package manager owns the install. Nor does a
-//! build without the `updater` feature, as MacPorts' is.
+//! two keys, and offers a newer final it finds, replacing the offer when a
+//! newer release appears. The offer is a tray item on macOS and Windows and a
+//! notice in each app window everywhere (`offer_watch`). On macOS and Windows
+//! the user's click downloads the bundle, checks its size and SHA-512 against
+//! the verified manifest, installs it, stops the sidecar as a quit does and
+//! restarts, so the old sidecar stops before the new one starts. On Linux the
+//! notice links the release: the system's package manager owns the install.
+//! An install a package manager owns and updates makes no check: a Linux
+//! channel's package installs `PACKAGE_MANAGER_MARKER`, and MacPorts builds
+//! without the `updater` feature. The webview is granted nothing from the
+//! updater plugin.
 //! → ADR
 //! `docs/adr/2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md`,
-//! `docs/adr/2026-12-04-macos-gets-the-app-on-macports-built-from-the-vendored-source.md`.
+//! `docs/adr/2026-12-11-the-host-checks-for-updates-on-every-platform-and-the-webview-shows-its-offer.md`,
+//! `docs/adr/2026-12-11-an-install-a-package-manager-owns-makes-no-update-check.md`.
 //!
-//! This file, `manifest.rs`, `check.rs` and `download.rs` are the part every
-//! platform compiles and tests; `install.rs` and `platform.rs` hold the plugin.
-
-// Linux tests this file but runs no updater.
-#![cfg_attr(target_os = "linux", allow(dead_code))]
+//! This file, `manifest.rs`, `check.rs`, `download.rs` and `offer_watch.rs` are
+//! the part every platform compiles and tests; `install.rs` and `platform.rs`
+//! hold the plugin, and `linux.rs` the Linux wiring.
 
 pub mod check;
+#[cfg_attr(
+    target_os = "linux",
+    allow(dead_code, reason = "Linux installs no bundle; tested everywhere")
+)]
 pub mod download;
 #[cfg(any(target_os = "macos", windows))]
 mod install;
+#[cfg(target_os = "linux")]
+pub mod linux;
 pub mod manifest;
+mod offer_watch;
 #[cfg(any(target_os = "macos", windows))]
 pub mod platform;
 
+pub use offer_watch::{UpdateAction, UpdateOffer, UpdateOfferWatch};
+
 use std::fmt::Display;
 use std::future::Future;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, SystemTime};
 
 use tauri::{AppHandle, Manager, Runtime};
@@ -98,8 +113,48 @@ pub fn client_builder(version: impl Display) -> reqwest::ClientBuilder {
         .read_timeout(DOWNLOAD_STALL)
 }
 
+/// The file a Linux channel's package installs (the PPA, COPR, OBS, the AUR
+/// and GURU), under the prefix the app is installed in: a package manager
+/// owns the install and its updates, and its channel says when a release is
+/// out. Its one line is the channel's id; the app reads only that it is there.
+/// The release's own packages carry none.
+#[cfg_attr(
+    not(target_os = "linux"),
+    allow(dead_code, reason = "only Linux packages carry it")
+)]
+pub const PACKAGE_MANAGER_MARKER: &str = "lib/kubetail-desktop/install-channel";
+
+/// Where the marker is for the program at `exe`, in `<prefix>/bin`: the
+/// sidecar finds bwrap and pasta from its own path the same way, so a package
+/// under another prefix needs no patch.
+#[cfg_attr(
+    not(target_os = "linux"),
+    allow(dead_code, reason = "only Linux packages carry the marker")
+)]
+pub fn package_manager_marker(exe: &Path) -> io::Result<PathBuf> {
+    let prefix = exe
+        .parent()
+        .and_then(Path::parent)
+        .ok_or_else(|| io::Error::other("the program is in no install prefix"))?;
+    Ok(prefix.join(PACKAGE_MANAGER_MARKER))
+}
+
+/// Whether a package manager owns the install, by the marker its package
+/// installs at `marker`. An error is a lookup that could not tell.
+#[cfg_attr(
+    not(target_os = "linux"),
+    allow(dead_code, reason = "only Linux packages carry the marker")
+)]
+pub fn package_manager_owns(marker: &Path) -> io::Result<bool> {
+    marker.try_exists()
+}
+
 /// The manifest's key for this platform: the plugin's `{{target}}`,
 /// `<os>-<arch>` with `darwin` for macOS. A manifest names no Linux target.
+#[cfg_attr(
+    target_os = "linux",
+    allow(dead_code, reason = "Linux installs no bundle; tested everywhere")
+)]
 pub fn target() -> String {
     target_of(std::env::consts::OS, std::env::consts::ARCH)
 }
@@ -195,6 +250,31 @@ pub async fn watch<U, E, Fut>(
     shutdown.run_until_cancelled(watching).await;
 }
 
+/// Runs `watch` once the marker at `marker` is known to be absent. A package
+/// manager that owns the install (`package_manager_owns`) tells the user of a
+/// release through its channel, so the app requests nothing; nor does it when
+/// the lookup fails, since the marker may be there.
+#[cfg_attr(
+    not(target_os = "linux"),
+    allow(dead_code, reason = "only Linux packages carry the marker")
+)]
+pub async fn watch_direct_install<U, E, Fut>(
+    marker: io::Result<PathBuf>,
+    shutdown: CancellationToken,
+    schedule: Schedule<impl Fn() -> SystemTime>,
+    check: impl FnMut() -> Fut,
+    found: impl FnMut(Option<U>),
+) where
+    E: Display,
+    Fut: Future<Output = Result<Option<U>, E>>,
+{
+    match marker.and_then(|marker| package_manager_owns(&marker)) {
+        Ok(false) => watch(shutdown, schedule, check, found).await,
+        Ok(true) => tracing::info!("a package manager owns this install; no update check"),
+        Err(err) => tracing::warn!(%err, "cannot tell who owns this install; no update check"),
+    }
+}
+
 /// An update a check found.
 pub trait Found {
     fn version(&self) -> &str;
@@ -230,14 +310,23 @@ impl<U: Found> Offer<U> {
     }
 
     /// Takes the offered update for the tray's click. Answers are ignored
-    /// until the install fails.
+    /// until the install fails. With none on offer it changes nothing, so a
+    /// second click leaves the first's install under way.
+    #[cfg_attr(
+        target_os = "linux",
+        allow(dead_code, reason = "Linux installs nothing; tested everywhere")
+    )]
     pub fn take(&mut self) -> Option<U> {
-        let update = self.update.take();
-        self.installing = update.is_some();
-        update
+        let update = self.update.take()?;
+        self.installing = true;
+        Some(update)
     }
 
     /// Offers again the update an install failed to apply.
+    #[cfg_attr(
+        target_os = "linux",
+        allow(dead_code, reason = "Linux installs nothing; tested everywhere")
+    )]
     pub fn failed(&mut self, update: U) {
         self.installing = false;
         self.update = Some(update);
@@ -248,17 +337,114 @@ impl<U: Found> Offer<U> {
     }
 }
 
-/// Sets the version the tray offers to update to, or withdraws the offer. The
-/// caller rebuilds the menu.
-pub fn offer<R: Runtime>(app: &AppHandle<R>, version: Option<String>) {
+/// The update on offer, managed per kind of update the platform finds.
+pub struct Pending<U>(Mutex<Offer<U>>);
+
+impl<U> Default for Pending<U> {
+    fn default() -> Self {
+        Pending(Mutex::new(Offer::default()))
+    }
+}
+
+impl<U> Pending<U> {
+    pub fn lock(&self) -> MutexGuard<'_, Offer<U>> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+}
+
+/// Changes the managed `Pending<U>` and offers the version it then holds
+/// (`offer`), under `Pending`'s lock: a check's answer and a click change it
+/// from two threads, and the later change is the one every surface shows.
+fn change_offer<R: Runtime, U: Found + Send + Sync + 'static, T>(
+    app: &AppHandle<R>,
+    change: impl FnOnce(&mut Offer<U>) -> T,
+) -> T {
+    let pending = app.state::<Pending<U>>();
+    let mut pending = pending.lock();
+    let result = change(&mut pending);
+    offer(app, pending.version().map(str::to_owned));
+    result
+}
+
+/// Takes a check's answer and offers the version it leaves. Returns whether
+/// the version changed, so the caller rebuilds the tray's menu.
+pub fn checked<R: Runtime, U: Found + Send + Sync + 'static>(
+    app: &AppHandle<R>,
+    found: Option<U>,
+) -> bool {
+    change_offer(app, |offer: &mut Offer<U>| {
+        let changed = offer.checked(found);
+        if changed {
+            match offer.version() {
+                Some(version) => tracing::info!(%version, "update available"),
+                None => tracing::info!("update withdrawn"),
+            }
+        }
+        changed
+    })
+}
+
+/// Takes the offered update to install and withdraws the offer. The caller
+/// rebuilds the tray's menu.
+#[cfg_attr(
+    target_os = "linux",
+    allow(dead_code, reason = "Linux installs nothing; tested everywhere")
+)]
+pub fn take<R: Runtime, U: Found + Send + Sync + 'static>(app: &AppHandle<R>) -> Option<U> {
+    change_offer(app, Offer::take)
+}
+
+/// Offers again the update an install failed to apply. The caller rebuilds
+/// the tray's menu.
+#[cfg_attr(
+    target_os = "linux",
+    allow(dead_code, reason = "Linux installs nothing; tested everywhere")
+)]
+pub fn failed<R: Runtime, U: Found + Send + Sync + 'static>(app: &AppHandle<R>, update: U) {
+    change_offer(app, |offer: &mut Offer<U>| offer.failed(update));
+}
+
+/// Offers `version`, or withdraws the offer, as this platform does.
+fn offer<R: Runtime>(app: &AppHandle<R>, version: Option<String>) {
+    offer_as(app, version, UpdateAction::for_this_platform());
+}
+
+/// Sets the offer each app window's notice reads and, where the app installs
+/// it, the tray's item, together.
+fn offer_as<R: Runtime>(app: &AppHandle<R>, version: Option<String>, action: UpdateAction) {
     let state = app.state::<AppState>();
-    state.tray.lock().unwrap_or_else(|p| p.into_inner()).update = version;
+    if action == UpdateAction::Install {
+        state.tray.lock().unwrap_or_else(|p| p.into_inner()).update = version.clone();
+    }
+    state
+        .update_offer
+        .set(version.map(|version| UpdateOffer { version, action }));
+}
+
+/// What the notice's Restart to Update runs: the tray item's install. Only
+/// macOS and Windows manage one.
+pub struct Installer(Box<dyn Fn() + Send + Sync>);
+
+impl Installer {
+    #[cfg_attr(
+        target_os = "linux",
+        allow(dead_code, reason = "Linux installs nothing; tested everywhere")
+    )]
+    pub fn new(install: impl Fn() + Send + Sync + 'static) -> Self {
+        Installer(Box::new(install))
+    }
+
+    pub fn install(&self) {
+        (self.0)()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::cell::{Cell, RefCell};
     use std::future::ready;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
 
     use super::*;
     use crate::logging::capture_thread;
@@ -454,6 +640,19 @@ mod tests {
         assert!(offer.checked(Some("1.2.3")));
     }
 
+    /// Two windows' clicks: the second finds nothing to take and leaves the
+    /// first's install under way.
+    #[test]
+    fn a_second_take_leaves_the_install_under_way() {
+        let mut offer = Offer::default();
+        offer.checked(Some("1.2.3"));
+
+        assert_eq!(offer.take(), Some("1.2.3"));
+        assert_eq!(offer.take(), None);
+        assert!(!offer.checked(Some("1.2.3")));
+        assert_eq!(offer.version(), None);
+    }
+
     #[tokio::test]
     async fn the_first_key_to_find_an_update_wins() {
         let checks = [ready(Ok::<_, &str>(None)), ready(Ok(Some("standby")))];
@@ -600,16 +799,208 @@ mod tests {
         assert_eq!(go_name("aarch64"), "arm64");
     }
 
+    /// The notice and the tray's item are set together, so they never name
+    /// different versions; the tray offers only an install.
     #[test]
-    fn an_offer_reaches_the_tray_snapshot_and_withdraws() {
+    fn an_offer_reaches_the_notice_and_the_tray_where_the_app_installs() {
         let scratch = Scratch::new();
         let app = mock_app(scratch.path(), SidecarService::without_process(None));
         let state = app.state::<AppState>();
+        let tray = || state.tray.lock().unwrap().update.clone();
+        let page = || state.update_offer.release_page();
 
-        offer(app.handle(), Some("1.2.3".into()));
-        assert_eq!(state.tray.lock().unwrap().update.as_deref(), Some("1.2.3"));
+        offer_as(app.handle(), Some("1.2.3".into()), UpdateAction::Install);
+        assert_eq!(tray().as_deref(), Some("1.2.3"));
+        assert!(page().is_some_and(|url| url.ends_with("v1.2.3")));
 
-        offer(app.handle(), None);
-        assert_eq!(state.tray.lock().unwrap().update, None);
+        offer_as(app.handle(), None, UpdateAction::Install);
+        assert_eq!(tray(), None);
+        assert_eq!(page(), None);
+
+        offer_as(app.handle(), Some("1.2.3".into()), UpdateAction::Download);
+        assert_eq!(tray(), None);
+        assert!(page().is_some_and(|url| url.ends_with("v1.2.3")));
+
+        offer(app.handle(), Some("1.3.0".into()));
+        let installs = UpdateAction::for_this_platform() == UpdateAction::Install;
+        assert_eq!(tray().is_some(), installs);
+        assert!(page().is_some_and(|url| url.ends_with("v1.3.0")));
+    }
+
+    #[test]
+    fn an_answer_is_offered_only_when_the_version_changes() {
+        let scratch = Scratch::new();
+        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        app.manage(Pending::<&'static str>::default());
+        let page = || app.state::<AppState>().update_offer.release_page();
+
+        assert!(checked(app.handle(), Some("1.2.3")));
+        assert!(page().is_some_and(|url| url.ends_with("v1.2.3")));
+        assert!(!checked(app.handle(), Some("1.2.3")));
+
+        assert!(checked::<_, &str>(app.handle(), None));
+        assert_eq!(page(), None);
+        assert!(!checked::<_, &str>(app.handle(), None));
+    }
+
+    /// A take withdraws the offer from the notice with the update it takes, and
+    /// a failed install puts both back; a check that answers meanwhile offers
+    /// nothing.
+    #[test]
+    fn a_take_withdraws_the_offer_until_the_install_fails() {
+        let scratch = Scratch::new();
+        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        app.manage(Pending::<&'static str>::default());
+        let page = || app.state::<AppState>().update_offer.release_page();
+        checked(app.handle(), Some("1.2.3"));
+
+        assert_eq!(take::<_, &str>(app.handle()), Some("1.2.3"));
+        assert_eq!(page(), None);
+        assert_eq!(take::<_, &str>(app.handle()), None);
+        assert!(!checked(app.handle(), Some("1.2.3")));
+        assert_eq!(page(), None);
+
+        failed(app.handle(), "1.2.3");
+        assert!(page().is_some_and(|url| url.ends_with("v1.2.3")));
+    }
+
+    /// A change publishes while it holds `Pending`'s lock, so a slower change
+    /// cannot publish over a later one. The frame sent on subscribing is the
+    /// watch's own.
+    #[test]
+    fn an_offer_is_published_under_the_pending_lock() {
+        let scratch = Scratch::new();
+        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        app.manage(Pending::<&'static str>::default());
+        let locked = Arc::new(Mutex::new(Vec::new()));
+        let (seen, handle) = (locked.clone(), app.handle().clone());
+        let channel = tauri::ipc::Channel::new(move |_| {
+            let pending = handle.state::<Pending<&'static str>>();
+            seen.lock().unwrap().push(pending.0.try_lock().is_err());
+            Ok(())
+        });
+        app.state::<AppState>()
+            .update_offer
+            .subscribe("main", channel);
+
+        checked(app.handle(), Some("1.2.3"));
+        take::<_, &str>(app.handle());
+        failed(app.handle(), "1.2.3");
+
+        assert_eq!(*locked.lock().unwrap(), [false, true, true, true]);
+    }
+
+    /// The webview's Restart to Update runs what it was given: the tray's install.
+    #[test]
+    fn the_installer_runs_its_install() {
+        let runs = Arc::new(AtomicUsize::new(0));
+        let counted = runs.clone();
+        let installer = Installer::new(move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+        });
+        installer.install();
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+    }
+
+    /// Runs `watch_direct_install` against a server that counts its requests,
+    /// until one answer arrives or the marker stops it, and returns the count.
+    async fn requests_with_marker(marker: io::Result<PathBuf>) -> usize {
+        use download::tests::{client, ok, serve};
+
+        let requests = Arc::new(AtomicUsize::new(0));
+        let counted = requests.clone();
+        let base = serve(move |_, stream| {
+            counted.fetch_add(1, Ordering::SeqCst);
+            ok(stream, manifest::tests::fixture("current-1.2.0.json"))
+        })
+        .await;
+        let pairs = [manifest::Pair {
+            endpoint: format!("{base}/current"),
+            ..manifest::tests::fixture_pair("current")
+        }];
+        let installed = semver::Version::new(1, 0, 0);
+        let client = client();
+        let shutdown = CancellationToken::new();
+        let mut found = Vec::new();
+
+        watch_direct_install(
+            marker,
+            shutdown.clone(),
+            Schedule::wall_clock(),
+            || check::check_release_pairs(&client, &pairs, &installed),
+            |release| {
+                found.push(release);
+                shutdown.cancel();
+            },
+        )
+        .await;
+
+        assert_eq!(found.len(), requests.load(Ordering::SeqCst));
+        requests.load(Ordering::SeqCst)
+    }
+
+    /// An install a package manager owns asks `updates.kubetail.com` nothing:
+    /// its channel tells the user of a release.
+    #[tokio::test]
+    async fn a_package_manager_install_makes_no_update_request() {
+        let scratch = Scratch::new();
+        let marker = scratch.path().join("install-channel");
+        std::fs::write(&marker, "ppa:kubetail/kubetail\n").unwrap();
+        assert!(package_manager_owns(&marker).unwrap());
+        assert_eq!(requests_with_marker(Ok(marker)).await, 0);
+    }
+
+    /// A lookup that fails has not shown the marker absent, so the app asks
+    /// nothing: a program with no path to look from, and a marker it cannot
+    /// look up.
+    #[tokio::test]
+    async fn an_install_of_unknown_owner_makes_no_update_request() {
+        let no_exe = io::Error::other("no path to the program");
+        assert_eq!(requests_with_marker(Err(no_exe)).await, 0);
+
+        let scratch = Scratch::new();
+        let marker = scratch.path().join("install\0channel");
+        assert!(package_manager_owns(&marker).is_err());
+        assert_eq!(requests_with_marker(Ok(marker)).await, 0);
+    }
+
+    #[tokio::test]
+    async fn a_direct_install_checks_at_launch() {
+        let scratch = Scratch::new();
+        let marker = scratch.path().join("install-channel");
+        assert!(!package_manager_owns(&marker).unwrap());
+        assert_eq!(requests_with_marker(Ok(marker)).await, 1);
+    }
+
+    /// No marker means a direct install, so the release's own packages carry
+    /// none: only a channel's package does.
+    #[test]
+    fn the_release_packages_carry_no_package_manager_marker() {
+        let linux: serde_json::Value =
+            serde_json::from_str(include_str!("../../tauri.linux.conf.json")).unwrap();
+        for format in ["deb", "rpm"] {
+            let files = linux["bundle"]["linux"][format]["files"]
+                .as_object()
+                .unwrap();
+            assert!(
+                !files.contains_key("/usr/lib/kubetail-desktop/install-channel"),
+                "the release's {format} carries the marker"
+            );
+        }
+    }
+
+    /// The marker sits under the prefix the program is installed in, where
+    /// each channel's package writes it.
+    #[test]
+    fn the_marker_is_found_from_the_programs_own_prefix() {
+        assert_eq!(
+            package_manager_marker(Path::new("/usr/bin/kubetail-desktop")).unwrap(),
+            PathBuf::from("/usr/lib/kubetail-desktop/install-channel")
+        );
+        assert_eq!(
+            package_manager_marker(Path::new("/opt/kubetail/bin/kubetail-desktop")).unwrap(),
+            PathBuf::from("/opt/kubetail/lib/kubetail-desktop/install-channel")
+        );
+        assert!(package_manager_marker(Path::new("/")).is_err());
     }
 }

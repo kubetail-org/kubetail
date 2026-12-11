@@ -3,6 +3,7 @@ title: Keep the chrome's shape as an app-wide default in localStorage
 date: 2026-10-17
 scope: frontend
 status: Accepted
+amended_by: 2026-12-11-sync-a-localstorage-key-across-windows-where-every-window-must-agree.md
 ---
 
 # Keep the chrome's shape as an app-wide default in localStorage

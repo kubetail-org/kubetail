@@ -1,6 +1,6 @@
 # src/components/shell — the app's frame
 
-The app bar, both sidebars, the window frame and its controls, the startup gate and `layouts/app-layout.tsx`. Also owns `src/lib/`'s `window-drag.ts`, `focus-trap.ts`, `persisted-width.ts`, `right-sidebar.tsx` and `notifications.tsx`. **`context-omnibox/` is described in the cluster guide** ([`../cluster/CLAUDE.md`](../cluster/CLAUDE.md)): open it before changing the omnibox.
+The app bar, both sidebars, the window frame and its controls, the startup gate and `layouts/app-layout.tsx`. Also owns `src/lib/`'s `window-drag.ts`, `focus-trap.ts`, `persisted-width.ts`, `right-sidebar.tsx`, `notifications.tsx` and `update-offer.ts`. **`context-omnibox/` is described in the cluster guide** ([`../cluster/CLAUDE.md`](../cluster/CLAUDE.md)): open it before changing the omnibox.
 
 ## Startup
 
@@ -14,6 +14,7 @@ The app bar, both sidebars, the window frame and its controls, the startup gate 
 - On macOS `TrafficLightGutter` (76px, shared with the log window's bar) reserves the native lights; `window_manager.rs`, the dialogs' drag band and both boot strips mirror the 56px. **Only the two bars check the platform** (this one and `log-window/bar.tsx`) — not mounting `AppMenu` on macOS keeps its `Ctrl/Cmd+N`/`Q` from firing beside the native menu's. Bar tokens are `--app-bar*` in `index.css`.
 - **The left sidebar**: the library's `SidebarProvider` owns `Cmd/Ctrl+B`; open/collapsed is controlled from the layout via `usePersistedFlag`, since the library's `sidebar_state` cookie is never read back. Open is its stored width, capped to fit the row (`leftSidebarRoom`); its contents keep the open width, clipped and `inert` when closed. **Narrowness is the provider's own `isMobile`, never a second media query** — `toggleSidebar` branches on it to flip `open` or `openMobile`, so a component using another rule flips a state nothing shows. Narrow, the panel opens as a drawer over the content row. The controls at its top wear `SIDEBAR_CONTROL_CLASS` (`src/lib/control-style.ts`).
 - **The drawer is `role="dialog" aria-modal`, held by `useFocusTrap`** (`src/lib/focus-trap.ts`). Both yield to an overlay opened inside it: the trap stands aside while its node sits under an `aria-hidden="true"` element, and the drawer's Escape listener is on `window`, after the `document` listener a dialog dismisses on, so one keypress closes the dialog alone.
+- **The update notice** (`update-notice.tsx`) is a band under the app bar, never an overlay or in the bar, which carries no body text. → [ADR](../../../docs/adr/2026-12-11-the-host-checks-for-updates-on-every-platform-and-the-webview-shows-its-offer.md)
 - **The right sidebar** (`right-sidebar.tsx`) is a row item, taking width from the page. A drag stops where `<main>` reaches its floor, `min(320px, 50%)` of the row (`PAGE_MIN_WIDTH`); on a narrower window it shrinks to its minimum first, leaving the stored width alone. Its state is `useRightSidebar` (`src/lib/right-sidebar.tsx`), persisted **per mode** (open state and width); `usePersistedWidth` re-reads when its key changes. **The `aside` does not scroll**; its contents own a scroller each.
 
 ## The bell

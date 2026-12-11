@@ -60,6 +60,24 @@ pub fn open_account_url<R: Runtime>(app: AppHandle<R>) -> crate::error::Result<(
 }
 // coverage:ignore-stop
 
+// coverage:ignore-start opens the user's browser
+/// Opens the page of the release the host offers in the user's browser: the
+/// notice's Download.
+///
+/// Takes no URL and no version, for the reason `open_account_url` takes none:
+/// the host names the page from the version it offers (`release_page_url`).
+#[tauri::command]
+pub fn open_release_page<R: Runtime>(app: AppHandle<R>) -> crate::error::Result<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let Some(url) = app.state::<AppState>().update_offer.release_page() else {
+        tracing::warn!("no update is on offer; opened no release page");
+        return Ok(());
+    };
+    app.opener().open_url(url, None::<&str>)?;
+    Ok(())
+}
+// coverage:ignore-stop
+
 // coverage:ignore-start needs a real window system's monitors
 /// The real runtime's monitors, which the window manager places windows on.
 struct AppMonitors(AppHandle);
@@ -412,6 +430,8 @@ pub fn run() {
 
             #[cfg(any(target_os = "macos", windows))]
             crate::updater::platform::spawn_update_checker(app.handle(), rebuild_tray_menu);
+            #[cfg(target_os = "linux")]
+            crate::updater::linux::spawn_update_checker(app.handle());
 
             // Poke the sidecar on OS wake / network-return; see
             // docs/adr/2026-08-09-poke-resync-fanout.md.
