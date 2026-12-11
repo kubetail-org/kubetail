@@ -20,7 +20,7 @@
 //!   2. **Dialing.** [`Target::connect`] / [`Target::connect_with_budget`] —
 //!      capped-backoff retry, returning a [`Stream`] hyper consumes identically
 //!      on both platforms, and only after the peer answering it proves to be
-//!      the sidecar we spawned.
+//!      the sidecar we spawned and its challenge is answered.
 //!
 //! "ipc", not "socket" — the latter would exclude Windows named pipes.
 
@@ -50,6 +50,10 @@ static COUNTER: AtomicU64 = AtomicU64::new(0);
 /// Default connect-retry budget: covers sidecar startup with margin without
 /// dragging out launch when it's never coming up.
 pub const DEFAULT_CONNECT_BUDGET: Duration = Duration::from_secs(5);
+
+/// Length of the challenge the sidecar writes on every connection
+/// (`sidecar/internal/lib/ipc/challenge.go`).
+const CHALLENGE_LEN: usize = 32;
 
 /// Initial retry delay, doubling up to [`MAX_RETRY_DELAY`].
 const INITIAL_RETRY_DELAY: Duration = Duration::from_millis(50);
@@ -157,7 +161,8 @@ impl Target {
 
     /// Retries `Stream::connect` with capped exponential backoff until the
     /// endpoint accepts or `budget` is exhausted, then refuses any peer that is
-    /// not the expected process.
+    /// not the expected process, then answers the sidecar's challenge within
+    /// the same budget.
     ///
     /// Retryable ("not ready yet"): `NotFound` (sidecar hasn't bound) and
     /// `WouldBlock`/`ERROR_PIPE_BUSY` (all pipe instances busy). Anything else
@@ -189,7 +194,21 @@ impl Target {
 
         let last_err = loop {
             match Stream::connect(name.clone()).await {
-                Ok(stream) => return self.verify_peer(stream),
+                Ok(stream) => {
+                    let mut stream = self.verify_peer(stream)?;
+                    // The budget covers the challenge too: a sidecar that
+                    // accepted but never answers must not hold the dial, or
+                    // the gRPC lock it is under.
+                    tokio::time::timeout_at(deadline, answer_challenge(&mut stream))
+                        .await
+                        .map_err(|_| {
+                            std::io::Error::new(
+                                std::io::ErrorKind::TimedOut,
+                                "the sidecar's challenge timed out",
+                            )
+                        })??;
+                    return Ok(stream);
+                }
                 Err(err) => {
                     let retryable = matches!(
                         err.kind(),
@@ -225,6 +244,19 @@ impl Target {
     }
 }
 
+/// Reads the challenge the sidecar writes on a new connection and echoes it,
+/// before any other byte. The sidecar serves a connection only once its first
+/// bytes echo the challenge, so requests another process queued on the socket
+/// before it exec'd the host are never served.
+async fn answer_challenge(stream: &mut Stream) -> Result<()> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let mut challenge = [0u8; CHALLENGE_LEN];
+    stream.read_exact(&mut challenge).await?;
+    stream.write_all(&challenge).await?;
+    Ok(())
+}
+
 fn refused(detail: impl std::fmt::Display) -> AppError {
     AppError::Io(std::io::Error::new(
         std::io::ErrorKind::PermissionDenied,
@@ -243,6 +275,28 @@ pub(crate) fn bind_listener(path: &str) -> interprocess::local_socket::tokio::Li
         .name(name)
         .create_tokio()
         .expect("bind listener")
+}
+
+/// The challenge a fake sidecar writes.
+#[cfg(test)]
+const TEST_CHALLENGE: [u8; CHALLENGE_LEN] = *b"a challenge of thirty-two bytes!";
+
+/// Accepts the next connection on `listener` as the sidecar does: writes the
+/// challenge and checks the echo.
+#[cfg(test)]
+pub(crate) async fn accept_host(listener: &interprocess::local_socket::tokio::Listener) -> Stream {
+    use interprocess::local_socket::traits::tokio::Listener as _;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let mut stream = listener.accept().await.expect("accept");
+    stream
+        .write_all(&TEST_CHALLENGE)
+        .await
+        .expect("write the challenge");
+    let mut echo = [0u8; CHALLENGE_LEN];
+    stream.read_exact(&mut echo).await.expect("read the echo");
+    assert_eq!(echo, TEST_CHALLENGE, "the host echoes the challenge");
+    stream
 }
 
 /// Removes a UDS socket file post-test. No-op on Windows where named pipes are
@@ -390,15 +444,78 @@ mod tests {
     }
 
     /// Happy path: if the sidecar is already listening when the host
-    /// dials, `connect` returns a usable stream on the first attempt.
+    /// dials, `connect` returns a usable stream on the first attempt, once it
+    /// has echoed the challenge as its first bytes.
     #[tokio::test]
     async fn connect_succeeds_against_a_listening_endpoint() {
         let path = Endpoint::pick(&std::env::temp_dir()).expect("pick");
-        let _listener = bind_listener(path.as_arg());
+        let listener = bind_listener(path.as_arg());
+        let sidecar = tokio::spawn(async move { accept_host(&listener).await });
         ours(path.clone())
             .connect_with_budget(Duration::from_secs(1))
             .await
             .expect("connect should succeed");
+        sidecar.await.expect("the challenge was echoed");
+        cleanup_path(path.as_arg());
+    }
+
+    /// A sidecar that accepts but never writes its challenge fails the dial
+    /// when the budget the retries started is spent, rather than holding it.
+    #[tokio::test(start_paused = true)]
+    async fn connect_gives_up_on_a_sidecar_that_never_challenges() {
+        use interprocess::local_socket::traits::tokio::Listener as _;
+
+        let path = Endpoint::pick(&std::env::temp_dir()).expect("pick");
+        let path_arg = path.as_arg().to_owned();
+        let (accepted_tx, accepted_rx) = tokio::sync::oneshot::channel();
+        // Bound late, so the retries spend part of the budget first.
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            let listener = bind_listener(&path_arg);
+            let stream = listener.accept().await.expect("accept");
+            // Handed to the test, which holds it open and silent.
+            let _ = accepted_tx.send(stream);
+        });
+
+        let budget = Duration::from_secs(1);
+        let started = Instant::now();
+        let err = ours(path.clone())
+            .connect_with_budget(budget)
+            .await
+            .expect_err("a sidecar that writes no challenge cannot be answered");
+
+        let timed_out = matches!(&err, AppError::Io(e) if e.kind() == std::io::ErrorKind::TimedOut);
+        assert!(timed_out, "got: {err}");
+        assert_eq!(
+            Instant::now() - started,
+            budget,
+            "the retries and the challenge share one budget"
+        );
+        let _held = accepted_rx.await.expect("accepted");
+        cleanup_path(path.as_arg());
+    }
+
+    /// A sidecar that closes the connection before its challenge is whole, as
+    /// one that refused the host would, fails the dial rather than handing
+    /// hyper a dead stream.
+    #[tokio::test]
+    async fn connect_fails_when_the_challenge_is_cut_short() {
+        use tokio::io::AsyncWriteExt;
+
+        let path = Endpoint::pick(&std::env::temp_dir()).expect("pick");
+        let listener = bind_listener(path.as_arg());
+        tokio::spawn(async move {
+            use interprocess::local_socket::traits::tokio::Listener as _;
+            let mut stream = listener.accept().await.expect("accept");
+            let _ = stream.write_all(&TEST_CHALLENGE[..CHALLENGE_LEN / 2]).await;
+        });
+
+        let err = ours(path.clone())
+            .connect_with_budget(Duration::from_secs(1))
+            .await
+            .expect_err("a cut-short challenge cannot be answered");
+
+        assert!(matches!(err, AppError::Io(_)), "got: {err}");
         cleanup_path(path.as_arg());
     }
 
@@ -446,7 +563,9 @@ mod tests {
     /// — it spawns concurrently. `connect` must keep retrying until the
     /// listener comes up, within its budget. Driven on a paused clock: the
     /// endpoint appears at virtual 150ms while the dial retries, and tokio
-    /// auto-advances virtual time between the parked timers — no real sleep.
+    /// auto-advances virtual time between the parked timers. The clock resumes
+    /// once the endpoint is bound: the handshake runs on real socket I/O,
+    /// which a paused clock could outrun to the dial's deadline.
     #[tokio::test(start_paused = true)]
     async fn connect_retries_until_endpoint_appears() {
         let path = Endpoint::pick(&std::env::temp_dir()).expect("pick");
@@ -456,10 +575,12 @@ mod tests {
 
         let bind_later = async move {
             tokio::time::sleep(Duration::from_millis(150)).await;
-            bind_listener(&path_arg)
+            let listener = bind_listener(&path_arg);
+            tokio::time::resume();
+            accept_host(&listener).await;
         };
 
-        let (stream, _listener) = tokio::join!(dial, bind_later);
+        let (stream, ()) = tokio::join!(dial, bind_later);
         assert!(
             stream.is_ok(),
             "expected connect to succeed; got {stream:?}"

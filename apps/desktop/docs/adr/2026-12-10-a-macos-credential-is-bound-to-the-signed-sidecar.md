@@ -41,8 +41,9 @@ socket, not the one that connected. A process could connect, hand the socket to 
 the host, which then passes the check while the child speaks. So a connection whose signature was
 checked is pinned to that pid: every read that returns data checks the peer's pid again, and closes
 the connection, returning none of the data, when it changed (`ipc.pinnedConn`). The child's write
-makes it the socket's last user. Data the process wrote before its own `exec` still passes: a pid
-survives `exec`, so the pin cannot tell it from the host's ([#2237](https://github.com/kubetail-org/kubetail/issues/2237)).
+makes it the socket's last user. Data the process wrote before its own `exec` passes the pin, since
+a pid survives `exec`; the challenge every connection opens with refuses it ([ADR: open every
+sidecar connection with a challenge the host echoes](2026-12-11-every-sidecar-connection-opens-with-a-challenge.md)).
 
 No keyring entry is read until a peer has passed. `main` hands `app.Config.HostVerified` to
 `oskeyring.NewAfter`, and the gate's opening waits on it. This holds on every platform: the host

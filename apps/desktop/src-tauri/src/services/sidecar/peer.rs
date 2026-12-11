@@ -78,7 +78,7 @@ fn local_peer_pid(fd: std::os::fd::RawFd) -> Result<u32> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::ipc::{bind_listener, cleanup_path, Endpoint, Target};
+    use super::super::ipc::{accept_host, bind_listener, cleanup_path, Endpoint, Target};
     use std::time::Duration;
 
     /// The one fact no unit test can fake: the pid the kernel reports for the
@@ -87,12 +87,15 @@ mod tests {
     #[tokio::test]
     async fn peer_pid_reports_the_listening_process() {
         let endpoint = Endpoint::pick(&std::env::temp_dir()).expect("pick");
-        let _listener = bind_listener(endpoint.as_arg());
+        let listener = bind_listener(endpoint.as_arg());
+        let sidecar = tokio::spawn(async move { accept_host(&listener).await });
         let target = Target::expecting(endpoint.clone(), Some(std::process::id()));
         let stream = target
             .connect_with_budget(Duration::from_secs(1))
             .await
             .expect("connect");
+        // Held open, so the peer is still there to ask about.
+        let _served = sidecar.await.expect("the challenge was echoed");
 
         assert_eq!(
             super::peer_pid(&stream).expect("peer pid"),

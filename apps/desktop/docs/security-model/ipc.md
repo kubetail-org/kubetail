@@ -2,7 +2,7 @@
 
 [← Security model](../security-model.md)
 
-The host and the sidecar talk over one Unix socket or named pipe, and each end checks who is on the other. The socket is bound owner-only, and on Windows the named pipe is restricted to the owner by DACL. A sidecar the host launched accepts only the host's PID, and a signed macOS sidecar only the host signed by its own team; the host refuses any peer that is not the sidecar it spawned. The sidecar reads no keyring entry before a peer passes. The sidecar takes its OAuth endpoints from the host's arguments, not from inherited environment. The Windows arm of the host's peer check is exercised only by a native run.
+The host and the sidecar talk over one Unix socket or named pipe, and each end checks who is on the other. The socket is bound owner-only, and on Windows the named pipe is restricted to the owner by DACL. A sidecar the host launched accepts only the host's PID, and a signed macOS sidecar only the host signed by its own team; the host refuses any peer that is not the sidecar it spawned. Every connection then opens with a challenge the host echoes before anything else. The sidecar reads no keyring entry before a peer passes. The sidecar takes its OAuth endpoints from the host's arguments, not from inherited environment. The Windows arm of the host's peer check is exercised only by a native run.
 
 ## Protections
 
@@ -14,9 +14,10 @@ The host and the sidecar talk over one Unix socket or named pipe, and each end c
 | IPC-4 | The host refuses any IPC peer that is not the sidecar it spawned. The check is wired into the transport, not merely available. | **Enforced** | The Windows arm compiles from the same code but is exercised only by a native run. |
 | IPC-5 | The host refuses to connect when no sidecar is running: the exited child's PID may be one the OS has reassigned. | **Enforced** | The Windows arm compiles from the same code but is exercised only by a native run. |
 | IPC-6 | OAuth endpoints come from the host's arguments, not from inherited environment. | **Enforced** | — |
-| IPC-7 | Where the sidecar's own signature carries a Team ID, it accepts only a peer whose code is the host, `com.kubetail.desktop`, signed by that team, checked by audit token. | **Built**, not yet checked end to end | Enforced once the hand check on a signed, notarized build is recorded. Code injected into the host inherits its identity (H-3). Requests a process queues before it execs the host pass the check ([#2237](https://github.com/kubetail-org/kubetail/issues/2237)). |
+| IPC-7 | Where the sidecar's own signature carries a Team ID, it accepts only a peer whose code is the host, `com.kubetail.desktop`, signed by that team, checked by audit token. | **Built**, not yet checked end to end | Enforced once the hand check on a signed, notarized build is recorded. Code injected into the host inherits its identity (H-3). |
 | IPC-8 | The sidecar reads no keyring entry until a peer has passed every check. | **Enforced** | — |
 | IPC-9 | A `debug` build, or a sidecar macOS reports unsigned or signed ad hoc with no Team ID (a build from source), checks the host by pid alone. | **By decision** | Any process of the user can start it with `--host-pid` naming itself; its items trust a build signed ad hoc. |
+| IPC-10 | Every connection the sidecar accepts serves nothing until its first bytes echo a random challenge, written after the peer passed every check, so requests queued before the host exec'd under the peer's pid are refused. The host answers it on every dial. | **Enforced** | The attack is confirmed on macOS 15, 26 and 27 with an Apple-signed program in the host's place; with the signed host, only by the hand check on a signed, notarized build, not yet run. |
 
 ## Evidence
 
@@ -62,17 +63,31 @@ The host and the sidecar talk over one Unix socket or named pipe, and each end c
 - `TestHostRequirementPinsTheIdentifierAndTeam`, `TestASignedSidecarChecksTheHostAgainstItsTeam` — each peer is checked against the host's identifier and the sidecar's team under an Apple anchor.
 - `TestTheHostCheckFailsClosedWhenTheOwnSignatureIsUnreadable`, `TestASignatureWithNoTeamRefusesEveryPeer` — a signature the sidecar cannot read, or one with neither a Team ID nor positive evidence of being unsigned or ad hoc, refuses every peer.
 - `TestCheckPeerChecksThePeersCodeAgainstTheRequirement` — on macOS, the audit-token lookup and Security.framework's check read the peer's code, not the sidecar's: `nc`, signed by Apple, meets `anchor apple`, which the test binary does not.
-- `TestAPinnedConnectionRefusesDataAnotherProcessSent`, `TestAPinnedConnectionRefusesDataFromAnUnknownPeer`, `TestOnlyASignatureCheckedConnectionIsPinned` — a checked connection is pinned to the pid that passed, so a child handed the socket by a process that then exec'd the host cannot speak through it. Data that process wrote before the exec still passes ([#2237](https://github.com/kubetail-org/kubetail/issues/2237)).
+- `TestAPinnedConnectionRefusesDataAnotherProcessSent`, `TestAPinnedConnectionRefusesDataFromAnUnknownPeer`, `TestOnlyASignatureCheckedConnectionIsPinned` — a checked connection is pinned to the pid that passed, so a child handed the socket by a process that then exec'd the host cannot speak through it. What that process wrote before the exec is refused by the challenge (IPC-10).
 - Note: a test binary is signed ad hoc, with no Team ID, so the check against the host's requirement runs only in the hand check. The release checks the bundled host against the same requirement.
 
 ### IPC-8
 
 - **Where:** `sidecar/internal/lib/oskeyring/gate.go`, `sidecar/internal/lib/ipc/authlistener.go`, `sidecar/main.go`
 - `TestTheKeyringStaysShutUntilAVerifiedHostConnects` — no probe and no read until the host is verified.
-- `TestAuthenticated_RejectsAPeerThatFailsTheSignatureCheck` — a refused peer verifies no host; the first accepted one does.
+- `TestAuthenticated_RejectsAPeerThatFailsTheSignatureCheck` — a refused peer verifies no host; the first peer that passes the checks and echoes its challenge does.
+- `TestAChallengedConnectionRefusesBytesQueuedBeforeTheChallenge`, `TestAChallengedConnectionRefusesAWrongEcho` — a peer that passed accept but did not echo its challenge verifies no host.
 
 ### IPC-9
 
 - **Where:** `sidecar/internal/lib/ipc/hostcheck.go`, `sidecar/internal/lib/ipc/hostcheck_other.go`
 - **Records:** [ADR: a macOS credential is bound to the signed sidecar](../adr/2026-12-10-a-macos-credential-is-bound-to-the-signed-sidecar.md)
 - Note: only positive evidence takes this path: `SecCodeCheckValidity` answering `errSecCSUnsigned`, or the ad hoc code directory flag with no Team ID, each agreeing with the kernel's state of the running image (`TestAnUnsignedOrAdHocSidecarKeepsThePIDCheckAlone`, and `TestATestBinaryKeepsThePIDCheckAlone` on macOS).
+
+### IPC-10
+
+- **Where:** `sidecar/internal/lib/ipc/challenge.go`, `sidecar/internal/lib/ipc/authlistener.go`, `src-tauri/src/services/sidecar/ipc.rs`
+- **Records:** [ADR: open every sidecar connection with a challenge the host echoes](../adr/2026-12-11-every-sidecar-connection-opens-with-a-challenge.md)
+- `TestAChallengedConnectionRefusesBytesQueuedBeforeTheChallenge` — bytes a peer sent before the challenge close the connection unserved, and verify no host.
+- `TestAChallengedConnectionServesAPeerThatEchoesTheChallenge` — a correct echo serves what the peer sends next.
+- `TestAChallengedConnectionRefusesAWrongEcho`, `TestAChallengedConnectionRefusesAPeerThatDoesNotAnswer`, `TestAChallengedConnectionRefusesAPeerThatNeverReads` — a wrong echo, or none, closes the connection, as does a peer that never reads the challenge.
+- Note: the queued-bytes test runs on Unix alone; a Windows named pipe holds a write until it is read, so the bytes cannot be queued first.
+- `TestTheEchoMustComeFromThePinnedPid` — on a pinned connection the echo must come from the pid that passed.
+- `TestOnlyASignatureCheckedConnectionIsPinned` — every accepted connection opens with the challenge.
+- `connect_succeeds_against_a_listening_endpoint`, `connect_fails_when_the_challenge_is_cut_short`, `connect_gives_up_on_a_sidecar_that_never_challenges`, `query_fails_when_the_sidecar_closes_after_the_echo` — the host echoes the challenge as its first bytes (the fake sidecar asserts it), a dial that gets no whole challenge fails within the budget its retries started, and a sidecar that closes after the echo serves no query. Every fake sidecar in the host's tests challenges the host (`accept_host`), so each transport's tests run through the handshake.
+- Note: a probe confirmed the attack on macOS 15, 26 and 27, with `/bin/sleep` in the host's place; with the signed host it is confirmed only by the hand check ([record](../security/2026-12-10-macos-credentials-bound-to-the-signed-sidecar.md)).

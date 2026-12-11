@@ -156,12 +156,10 @@ impl QueryClient {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::ipc::Endpoint;
+    use super::super::super::ipc::{accept_host, Endpoint};
     use super::super::super::testutil::read_head;
     use super::*;
-    use interprocess::local_socket::{
-        traits::tokio::Listener as _, GenericFilePath, ListenerOptions, ToFsName,
-    };
+    use interprocess::local_socket::{GenericFilePath, ListenerOptions, ToFsName};
     use std::time::Duration;
     use tokio::io::AsyncWriteExt;
 
@@ -190,7 +188,7 @@ mod tests {
             .create_tokio()
             .expect("bind listener");
         tokio::spawn(async move {
-            let mut stream = listener.accept().await.unwrap();
+            let mut stream = accept_host(&listener).await;
             read_head(&mut stream).await;
             let response = format!(
                 "HTTP/1.1 {status_line}\r\nContent-Length: {}\r\nContent-Type: application/json\r\n\r\n{}",
@@ -248,6 +246,31 @@ mod tests {
         let _ = std::fs::remove_file(arg);
     }
 
+    /// A sidecar that closes the connection after the echo, as it does on a
+    /// wrong one, fails the query.
+    #[tokio::test]
+    async fn query_fails_when_the_sidecar_closes_after_the_echo() {
+        let path = Endpoint::pick(&std::env::temp_dir()).expect("pick");
+        let arg = path.as_arg().to_owned();
+        let name = arg.as_str().to_fs_name::<GenericFilePath>().unwrap();
+        let listener = ListenerOptions::new().name(name).create_tokio().unwrap();
+        let sidecar = tokio::spawn(async move {
+            drop(accept_host(&listener).await);
+        });
+
+        let err = QueryClient::new(ours(path))
+            .try_query("{}".to_string())
+            .await
+            .expect_err("a refused connection serves no query");
+
+        assert!(
+            matches!(err, TransportError::Io(_)),
+            "expected Io variant, got {err:?}"
+        );
+        sidecar.await.expect("the challenge was echoed first");
+        let _ = std::fs::remove_file(arg);
+    }
+
     /// Asserts the failure phase against `try_query` directly (it collapses to
     /// `AppError::Io` at the boundary). Connect is the arm users hit most (sidecar
     /// not running yet), so make sure it's tagged correctly.
@@ -285,7 +308,7 @@ mod tests {
             .create_tokio()
             .expect("bind");
         tokio::spawn(async move {
-            let mut stream = listener.accept().await.unwrap();
+            let mut stream = accept_host(&listener).await;
             read_head(&mut stream).await;
             // Announce a body 1 byte over the cap; `Limited` fails once the
             // announced length exceeds it or bytes accumulate past it.
@@ -398,7 +421,7 @@ mod tests {
         let name = path.as_arg().to_fs_name::<GenericFilePath>().unwrap();
         let listener = ListenerOptions::new().name(name).create_tokio().unwrap();
         tokio::spawn(async move {
-            let mut stream = listener.accept().await.unwrap();
+            let mut stream = accept_host(&listener).await;
             read_head(&mut stream).await;
             respond(stream).await;
         });
@@ -422,22 +445,34 @@ mod tests {
         let _ = std::fs::remove_file(path.as_arg());
     }
 
-    /// A sidecar that never answers is given up on at the request budget.
-    #[tokio::test(start_paused = true)]
-    async fn a_silent_sidecar_times_out() {
+    /// Queries a sidecar that reads the request and never answers. The clock
+    /// pauses only once the request is in: the handshake before it runs on
+    /// real socket I/O, which a paused clock could outrun to the dial's
+    /// deadline.
+    async fn query_a_silent_sidecar(body: &str) -> AppError {
         let path = Endpoint::pick(&std::env::temp_dir()).expect("pick");
+        let (read_tx, read_rx) = tokio::sync::oneshot::channel::<()>();
         serve_once(&path, |stream| async move {
             let _held = stream;
+            let _ = read_tx.send(());
             std::future::pending::<()>().await;
         });
 
-        let err = QueryClient::new(ours(path.clone()))
-            .query("{}".to_string())
-            .await
-            .expect_err("a timeout");
-
-        assert_eq!(err.to_string(), "query exceeded request budget");
+        let client = QueryClient::new(ours(path.clone()));
+        let body = body.to_string();
+        let query = tokio::spawn(async move { client.query(body).await });
+        read_rx.await.expect("the request was read");
+        tokio::time::pause();
+        let err = query.await.expect("join").expect_err("a timeout");
         let _ = std::fs::remove_file(path.as_arg());
+        err
+    }
+
+    /// A sidecar that never answers is given up on at the request budget.
+    #[tokio::test]
+    async fn a_silent_sidecar_times_out() {
+        let err = query_a_silent_sidecar("{}").await;
+        assert_eq!(err.to_string(), "query exceeded request budget");
     }
 
     /// The body a provider key rides in: `query` forwards it unread.
@@ -482,23 +517,13 @@ mod tests {
     }
 
     /// Nor does a query the sidecar never answers.
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn a_timed_out_query_logs_no_body() {
         let (capture, _guard) = crate::logging::capture_thread();
-        let path = Endpoint::pick(&std::env::temp_dir()).expect("pick");
-        serve_once(&path, |stream| async move {
-            let _held = stream;
-            std::future::pending::<()>().await;
-        });
-
-        QueryClient::new(ours(path.clone()))
-            .query(SECRET_BODY.to_string())
-            .await
-            .expect_err("a timeout");
+        query_a_silent_sidecar(SECRET_BODY).await;
 
         let logged = capture.text();
         assert!(logged.contains("query exceeded request budget"), "{logged}");
         assert!(!logged.contains("gsk-host"), "{logged}");
-        let _ = std::fs::remove_file(path.as_arg());
     }
 }
