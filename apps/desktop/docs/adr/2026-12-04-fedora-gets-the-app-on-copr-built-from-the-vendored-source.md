@@ -3,6 +3,8 @@ title: Fedora gets the app on COPR, built from the vendored source
 date: 2026-12-04
 scope: repo
 status: Accepted
+amended_by:
+  - [The COPR package builds for rawhide, EPEL 10 and Mageia](2026-12-11-the-copr-package-builds-for-rawhide-epel-10-and-mageia.md)
 amends:
   - [Linux ships only the .deb and the .rpm](2026-11-07-linux-ships-only-the-deb-and-the-rpm.md)
   - [Desktop pre-releases are rc.N, mapped to a version per package format](2026-11-06-desktop-pre-releases-are-rc-n-mapped-per-package-format.md)

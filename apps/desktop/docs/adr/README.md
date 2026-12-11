@@ -288,3 +288,4 @@ What differs here:
 | 2026-12-10 | [Only a trusted shell runs outside the sandbox](2026-12-10-only-a-trusted-shell-runs-outside-the-sandbox.md) | sidecar | Accepted |
 | 2026-12-10 | [Start every process outside the sandbox disclaimed on macOS](2026-12-10-start-every-process-outside-the-sandbox-disclaimed.md) | sidecar | Accepted |
 | 2026-12-11 | [Open every sidecar connection with a challenge the host echoes](2026-12-11-every-sidecar-connection-opens-with-a-challenge.md) | cross-cutting | Accepted |
+| 2026-12-11 | [The COPR package builds for rawhide, EPEL 10 and Mageia](2026-12-11-the-copr-package-builds-for-rawhide-epel-10-and-mageia.md) | repo | Accepted |

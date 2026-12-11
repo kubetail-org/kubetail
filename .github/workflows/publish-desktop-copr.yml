@@ -108,9 +108,8 @@ jobs:
           bash kubetail/apps/desktop/scripts/render-copr-spec.sh "$VERSION" \
             "downloads/kubetail-desktop-$VERSION-vendored.tar.gz" > kubetail-desktop.spec
 
-      # The project also builds the CLI for EPEL, Mageia and RHEL, which the
-      # app does not support: it builds for the project's Fedora releases
-      # alone, without rawhide.
+      # The project also builds the CLI for chroots the app does not support:
+      # it builds for Fedora, EPEL 10, RHEL 10 with EPEL and Mageia 10.
       - name: Publish to copr
         env:
           DRY_RUN: ${{ steps.config.outputs.dry_run }}
@@ -119,9 +118,9 @@ jobs:
           from copr.v3 import Client
           client = Client.create_from_config_file()
           print("\n".join(client.project_proxy.get("kubetail", "kubetail").chroot_repos))
-          ' | grep -E '^fedora-[0-9]+-(x86_64|aarch64)$' | sort)
+          ' | grep -E '^(fedora-([0-9]+|rawhide)|epel-10|rhel\+epel-10|mageia-10)-(x86_64|aarch64)$' | sort)
           if [ "${#chroots[@]}" -eq 0 ]; then
-            echo "The kubetail project has no Fedora release chroot" >&2
+            echo "The kubetail project has no chroot the app supports" >&2
             exit 1
           fi
           printf '%s\n' "${chroots[@]}"
