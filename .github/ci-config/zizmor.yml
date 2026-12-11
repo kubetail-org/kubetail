@@ -28,6 +28,13 @@ rules:
     ignore:
       - action.yml:308
 
+  # Every publish secret is a `production` environment secret, which a call
+  # cannot pass by name: the calling job runs in no environment. The called
+  # job declares `production`, which keeps its tag and branch rules.
+  secrets-inherit:
+    ignore:
+      - publish.yml
+
   # The prow action reads the comment only to match /assign and /unassign, runs
   # no code from the repository, and holds `issues: write` alone.
   dangerous-triggers:

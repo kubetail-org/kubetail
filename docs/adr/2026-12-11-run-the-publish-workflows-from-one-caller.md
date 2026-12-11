@@ -3,6 +3,7 @@ title: Run the publish workflows from one caller
 date: 2026-12-11
 scope: repo
 status: Accepted
+amended_by: 2026-12-12-pass-secrets-to-the-called-publish-workflows.md
 ---
 
 # Run the publish workflows from one caller
