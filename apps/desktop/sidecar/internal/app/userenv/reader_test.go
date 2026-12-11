@@ -23,33 +23,31 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// testReader is New over AccountShell with testDeadline for its timeout.
-func testReader() *Reader {
-	r := New(anyAccountShell)
+// testReader is New over find with testDeadline for its timeout.
+func testReader(find ShellLookup) *Reader {
+	r := New(find)
 	r.timeout = testDeadline
 	return r
 }
 
-// Resolve reads the PATH and a provider key the login shell exports. Serial:
-// it swaps the account lookup.
+// Resolve reads the PATH and a provider key the login shell exports.
 func TestResolveReadsTheLoginShell(t *testing.T) {
 	dir, _ := fixturePlugin(t)
-	useAccountShell(t, fakeShell(t, dir, "export ANTHROPIC_API_KEY=sk-from-the-shell\n", ""))
+	find := anyAccountShell(fakeAccount(t, fakeShell(t, dir, "export ANTHROPIC_API_KEY=sk-from-the-shell\n", "")))
 
-	res, f := testReader().Resolve(t.Context(), []string{"ANTHROPIC_API_KEY"})
+	res, f := testReader(find).Resolve(t.Context(), []string{"ANTHROPIC_API_KEY"})
 
 	require.Nil(t, f)
 	assert.Contains(t, res.Path, dir)
 	assert.Equal(t, "sk-from-the-shell", res.Keys["ANTHROPIC_API_KEY"])
 }
 
-// Environ answers what the login shell exports. Serial: it swaps the account
-// lookup.
+// Environ answers what the login shell exports.
 func TestEnvironAnswersWhatTheShellExports(t *testing.T) {
 	dir, _ := fixturePlugin(t)
-	useAccountShell(t, fakeShell(t, dir, "export HELM_NAMESPACE=apps\n", ""))
+	find := anyAccountShell(fakeAccount(t, fakeShell(t, dir, "export HELM_NAMESPACE=apps\n", "")))
 
-	env, f := testReader().Environ(t.Context())
+	env, f := testReader(find).Environ(t.Context())
 
 	require.Nil(t, f)
 	assert.Equal(t, "apps", env["HELM_NAMESPACE"])

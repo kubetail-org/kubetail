@@ -49,8 +49,7 @@ func TestMain(m *testing.M) {
 	}
 	outsidetest.Main(map[string]func(string){
 		"account lookup": func(program string) {
-			lookupCommand = program
-			recordShell(context.Background())
+			account{lookupCommand: program}.recordShell(context.Background())
 		},
 	})
 	os.Exit(m.Run())
@@ -64,13 +63,13 @@ const testDeadline = testutil.Timeout
 
 func TestResolveImportsThePathTheShellBuilds(t *testing.T) {
 	dir, plugin := fixturePlugin(t)
-	useAccountShell(t, fakeShell(t, dir, "", ""))
+	find := anyAccountShell(fakeAccount(t, fakeShell(t, dir, "", "")))
 	t.Setenv("PATH", "/usr/bin:/bin")
 	t.Setenv("KUBETAIL_UNRELATED", "kept")
 	_, err := exec.LookPath(plugin)
 	require.Error(t, err, "fixture must be off the inherited PATH")
 
-	got, f := resolveThrough(context.Background(), anyAccountShell, nil)
+	got, f := resolveThrough(context.Background(), find, nil)
 	require.Nil(t, f)
 	require.Contains(t, got.Env["PATH"], dir)
 
@@ -88,12 +87,12 @@ func TestResolveStopsAtTheLastMarker(t *testing.T) {
 	// answers and never exits. Neither sleep is a wait for time to pass: they
 	// are a pipe nobody will close, which is the trap.
 	pre := "sleep 300 &\necho $! > '" + pidFile + "'\n"
-	useAccountShell(t, fakeShell(t, dir, pre, "sleep 300\n"))
+	find := anyAccountShell(fakeAccount(t, fakeShell(t, dir, pre, "sleep 300\n")))
 
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
 
-	got, f := resolveThrough(ctx, anyAccountShell, nil)
+	got, f := resolveThrough(ctx, find, nil)
 	require.Nil(t, f, "an answer in hand must not wait on the pipe closing")
 	require.Contains(t, got.Env["PATH"], dir)
 
@@ -118,12 +117,12 @@ func TestResolveImportsTheVariablesTheShellExports(t *testing.T) {
 	// The second entry is relative, so it means nothing outside the shell that
 	// reported it.
 	pre := "export KUBECONFIG='/etc/k.yaml:.kube/work.yaml'\nexport AWS_PROFILE=work\n"
-	useAccountShell(t, fakeShell(t, dir, pre, ""))
+	find := anyAccountShell(fakeAccount(t, fakeShell(t, dir, pre, "")))
 
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
 
-	got, f := resolveThrough(ctx, anyAccountShell, nil)
+	got, f := resolveThrough(ctx, find, nil)
 	require.Nil(t, f)
 	require.Contains(t, got.Env["PATH"], dir)
 	require.Equal(t, "/etc/k.yaml:"+filepath.Join(home, ".kube/work.yaml"), got.Env["KUBECONFIG"])
@@ -135,12 +134,12 @@ func TestResolveImportsTheVariablesTheShellExports(t *testing.T) {
 func TestResolveReadsTheKeysItIsAskedFor(t *testing.T) {
 	dir, _ := fixturePlugin(t)
 	pre := "export ANTHROPIC_API_KEY='sk-ant shell'\nexport OPENAI_API_KEY=\n"
-	useAccountShell(t, fakeShell(t, dir, pre, ""))
+	find := anyAccountShell(fakeAccount(t, fakeShell(t, dir, pre, "")))
 
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
 
-	got, f := resolveThrough(ctx, anyAccountShell, []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GROQ_API_KEY"})
+	got, f := resolveThrough(ctx, find, []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GROQ_API_KEY"})
 	require.Nil(t, f)
 	require.Contains(t, got.Env["PATH"], dir)
 	require.Equal(t, map[string]string{"ANTHROPIC_API_KEY": "sk-ant shell"}, got.Keys)
@@ -157,12 +156,12 @@ func TestResolveResolvesAgainstTheDirectoryTheShellEndedIn(t *testing.T) {
 	// A startup file that changes directory: the entry means the directory the
 	// shell ended in, not the one it was started in.
 	pre := "mkdir -p work\ncd work\nexport KUBECONFIG=config\n"
-	useAccountShell(t, fakeShell(t, dir, pre, ""))
+	find := anyAccountShell(fakeAccount(t, fakeShell(t, dir, pre, "")))
 
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
 
-	got, f := resolveThrough(ctx, anyAccountShell, nil)
+	got, f := resolveThrough(ctx, find, nil)
 	require.Nil(t, f)
 	require.Equal(t, filepath.Join(home, "work", "config"), got.Env["KUBECONFIG"])
 }
@@ -171,19 +170,19 @@ func TestResolveResolvesAgainstTheDirectoryTheShellEndedIn(t *testing.T) {
 // would leave the process unable to find any command.
 func TestResolveRefusesAPathThatFindsNothing(t *testing.T) {
 	dir, _ := fixturePlugin(t)
-	useAccountShell(t, fakeShell(t, dir, "PATH=\n", ""))
+	find := anyAccountShell(fakeAccount(t, fakeShell(t, dir, "PATH=\n", "")))
 
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
 
-	_, f := resolveThrough(ctx, anyAccountShell, nil)
+	_, f := resolveThrough(ctx, find, nil)
 	require.NotNil(t, f)
 	require.Equal(t, shellread.ReasonBadOutput, f.Reason)
 }
 
 func TestResolveOmitsWhatTheShellDoesNotSet(t *testing.T) {
 	dir, _ := fixturePlugin(t)
-	useAccountShell(t, fakeShell(t, dir, "", ""))
+	find := anyAccountShell(fakeAccount(t, fakeShell(t, dir, "", "")))
 	// Empty is unset as far as a frame goes, and whoever runs this may have
 	// either one set for real.
 	t.Setenv("KUBECONFIG", "")
@@ -192,7 +191,7 @@ func TestResolveOmitsWhatTheShellDoesNotSet(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
 
-	got, f := resolveThrough(ctx, anyAccountShell, nil)
+	got, f := resolveThrough(ctx, find, nil)
 	require.Nil(t, f)
 	require.NotContains(t, got.Env, "KUBECONFIG")
 	require.NotContains(t, got.Env, "AWS_PROFILE")
@@ -215,12 +214,12 @@ func TestResolveFallsBackWhenTheShellCannotAnswer(t *testing.T) {
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			useAccountShell(t, writeScript(t, "shell", tc.script))
+			find := anyAccountShell(fakeAccount(t, writeScript(t, "shell", tc.script)))
 
 			ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 			defer cancel()
 
-			_, f := resolveThrough(ctx, anyAccountShell, nil)
+			_, f := resolveThrough(ctx, find, nil)
 			require.NotNil(t, f)
 			require.Equal(t, tc.reason, f.Reason)
 			if tc.code >= 0 {
@@ -234,24 +233,24 @@ func TestResolveFallsBackWhenTheShellNeverAnswers(t *testing.T) {
 	// The deadline is the assertion, not a wait: this shell never answers, so
 	// only ctx can end the call. Short because production's ten seconds is the
 	// caller's to choose.
-	useAccountShell(t, writeScript(t, "shell", "#!/bin/sh\nsleep 300\n"))
+	find := anyAccountShell(fakeAccount(t, writeScript(t, "shell", "#!/bin/sh\nsleep 300\n")))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
 	defer cancel()
 
-	_, f := resolveThrough(ctx, anyAccountShell, nil)
+	_, f := resolveThrough(ctx, find, nil)
 	require.NotNil(t, f)
 	require.Equal(t, shellread.ReasonTimeout, f.Reason)
 }
 
 func TestResolveLeavesTheEnvironmentAloneOnFailure(t *testing.T) {
-	useAccountShell(t, writeScript(t, "shell", "#!/bin/sh\nexit 1\n"))
+	find := anyAccountShell(fakeAccount(t, writeScript(t, "shell", "#!/bin/sh\nexit 1\n")))
 	t.Setenv("PATH", "/usr/bin:/bin")
 
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
 
-	_, f := resolveThrough(ctx, anyAccountShell, nil)
+	_, f := resolveThrough(ctx, find, nil)
 	require.NotNil(t, f)
 	require.Equal(t, "/usr/bin:/bin", os.Getenv("PATH"), "a fallback must keep the inherited PATH")
 }
@@ -482,12 +481,12 @@ func TestImportedIsExactlyTheAllowlist(t *testing.T) {
 func TestResolveRunsTheAccountShell(t *testing.T) {
 	dir, _ := fixturePlugin(t)
 	t.Setenv("SHELL", writeScript(t, "shell", "#!/bin/sh\nexit 7\n"))
-	useAccountShell(t, fakeShell(t, dir, "", ""))
+	find := anyAccountShell(fakeAccount(t, fakeShell(t, dir, "", "")))
 
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
 
-	got, f := resolveThrough(ctx, anyAccountShell, nil)
+	got, f := resolveThrough(ctx, find, nil)
 	require.Nil(t, f)
 	require.Contains(t, got.Path, dir)
 }
@@ -495,12 +494,12 @@ func TestResolveRunsTheAccountShell(t *testing.T) {
 // Path is PATH as the shell exported it, split, with nothing resolved or dropped.
 func TestResolveAnswersThePathAsExported(t *testing.T) {
 	dir, _ := fixturePlugin(t)
-	useAccountShell(t, fakeShell(t, dir, "PATH=\"$PATH:bin::~/x\"\n", ""))
+	find := anyAccountShell(fakeAccount(t, fakeShell(t, dir, "PATH=\"$PATH:bin::~/x\"\n", "")))
 
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
 
-	got, f := resolveThrough(ctx, anyAccountShell, nil)
+	got, f := resolveThrough(ctx, find, nil)
 	require.Nil(t, f)
 	want := append(append([]string{dir}, filepath.SplitList(shellread.DefaultPath)...), "bin", "", "~/x")
 	require.Equal(t, want, got.Path)
@@ -512,7 +511,7 @@ func TestTheShellsEnvironmentIsScrubbed(t *testing.T) {
 	dir, _ := fixturePlugin(t)
 	seen := filepath.Join(t.TempDir(), "env")
 	shell := writeScript(t, "shell", "#!/bin/sh\n/usr/bin/env > '"+seen+"'\n/bin/sh -c \"$4\"\n")
-	useAccountShell(t, shell)
+	find := anyAccountShell(fakeAccount(t, shell))
 	kept := map[string]string{
 		"HOME": t.TempDir(), "USER": "ren", "LOGNAME": "ren", "TMPDIR": t.TempDir(), "LANG": "en_US.UTF-8", "TZ": "UTC",
 		"SSH_AUTH_SOCK": "/tmp/agent.sock", "SSH_AGENT_PID": "42", "GPG_AGENT_INFO": "/tmp/gpg:1:1", "XDG_RUNTIME_DIR": t.TempDir(),
@@ -526,7 +525,7 @@ func TestTheShellsEnvironmentIsScrubbed(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
-	_, f := resolveThrough(ctx, anyAccountShell, nil)
+	_, f := resolveThrough(ctx, find, nil)
 	require.Nil(t, f)
 
 	out, err := os.ReadFile(seen)
@@ -548,11 +547,11 @@ func TestTheShellsEnvironmentIsScrubbed(t *testing.T) {
 
 // With no record and none of the platform's shells, there is nothing to ask.
 func TestResolveFallsBackWhenThereIsNoShell(t *testing.T) {
-	useAccountShell(t, "")
-	defer func(shells []string) { defaultShells = shells }(defaultShells)
-	defaultShells = []string{filepath.Join(t.TempDir(), "zsh")}
+	a := fakeAccount(t, "")
+	a.shells = []string{filepath.Join(t.TempDir(), "zsh")}
+	find := anyAccountShell(a)
 
-	_, f := resolveThrough(t.Context(), anyAccountShell, nil)
+	_, f := resolveThrough(t.Context(), find, nil)
 	require.NotNil(t, f)
 	require.Equal(t, shellread.ReasonNoShell, f.Reason)
 	require.Equal(t, -1, f.ExitCode)
@@ -586,11 +585,11 @@ func TestResolveReadsEachShellKind(t *testing.T) {
 			require.NoError(t, os.WriteFile(shell, []byte("#!/bin/sh\n"+
 				"[ \"$1 $2 $3\" = \""+tc.flags+"\" ] || [ \"$1 $2\" = \""+tc.flags+"\" ] && [ $# = "+
 				strconv.Itoa(len(strings.Fields(tc.flags))+1)+" ] || exit 9\n"+tc.answer+"\n"), 0o700))
-			useAccountShell(t, shell)
+			find := anyAccountShell(fakeAccount(t, shell))
 
 			ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 			defer cancel()
-			got, f := resolveThrough(ctx, anyAccountShell, nil)
+			got, f := resolveThrough(ctx, find, nil)
 			require.Nil(t, f)
 			require.Equal(t, []string{"/a", "/b"}, got.Path)
 			require.Equal(t, tc.env, got.Env)
@@ -603,11 +602,11 @@ func TestResolveRefusesAnEmptyNuPath(t *testing.T) {
 	m := `\000` + marker + `\000`
 	shell := filepath.Join(t.TempDir(), "nu")
 	require.NoError(t, os.WriteFile(shell, []byte("#!/bin/sh\n/usr/bin/printf '"+m+"/home\\n"+m+"\\n"+m+"'\n"), 0o700))
-	useAccountShell(t, shell)
+	find := anyAccountShell(fakeAccount(t, shell))
 
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
-	_, f := resolveThrough(ctx, anyAccountShell, nil)
+	_, f := resolveThrough(ctx, find, nil)
 	require.NotNil(t, f)
 	require.Equal(t, shellread.ReasonBadOutput, f.Reason)
 }

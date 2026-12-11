@@ -24,26 +24,24 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// useAccountShell points the lookup at a fake getent that answers shell for
-// the current user, and for no one else.
-func useAccountShell(t *testing.T, shell string) {
+// fakeAccount is the system's account read by a fake getent that answers
+// shell for the current user, and for no one else.
+func fakeAccount(t *testing.T, shell string) account {
 	t.Helper()
 	u, err := user.Current()
 	require.NoError(t, err)
-	script := writeScript(t, "getent", "#!/bin/sh\n"+
+	a := systemAccount()
+	a.lookupCommand = writeScript(t, "getent", "#!/bin/sh\n"+
 		"[ \"$1 $2\" = \"passwd "+u.Username+"\" ] || exit 2\n"+
 		"echo '"+u.Username+":x:"+u.Uid+":"+u.Gid+"::/home/x:"+shell+"'\n")
-	defer func(cmd string) { t.Cleanup(func() { lookupCommand = cmd }) }(lookupCommand)
-	lookupCommand = script
+	return a
 }
 
 // getent answers for a directory account /etc/passwd does not list, so it is
 // asked before the file.
 func TestAccountShellAsksGetent(t *testing.T) {
 	shell := writeScript(t, "fish", "#!/bin/sh\nexit 0\n")
-	useAccountShell(t, shell)
-
-	got, f := anyAccountShell(t.Context())
+	got, f := anyAccountShell(fakeAccount(t, shell))(t.Context())
 	require.Nil(t, f)
 	require.Equal(t, shell, got)
 }
@@ -55,10 +53,9 @@ func TestAccountShellReadsThePasswdFileWithoutGetent(t *testing.T) {
 	shell := writeScript(t, "fish", "#!/bin/sh\nexit 0\n")
 	passwd := writeScript(t, "passwd", "other:x:1:1::/home/other:/bin/false\n"+
 		u.Username+":x:"+u.Uid+":"+u.Gid+"::/home/x:"+shell+"\n")
-	defer func(cmd, file string) { lookupCommand, passwdFile = cmd, file }(lookupCommand, passwdFile)
-	lookupCommand, passwdFile = filepath.Join(t.TempDir(), "getent"), passwd
+	a := account{lookupCommand: filepath.Join(t.TempDir(), "getent"), passwdFile: passwd}
 
-	got, f := anyAccountShell(t.Context())
+	got, f := anyAccountShell(a)(t.Context())
 	require.Nil(t, f)
 	require.Equal(t, shell, got)
 }
@@ -68,12 +65,9 @@ func TestAccountShellReadsThePasswdFileWithoutGetent(t *testing.T) {
 func TestAccountShellFallsBackWhenThePasswdFileLacksTheUser(t *testing.T) {
 	passwd := writeScript(t, "passwd", "other:x:1:1::/home/other:/bin/false\n")
 	fallback := writeScript(t, "sh", "#!/bin/sh\nexit 0\n")
-	defer func(cmd, file string, shells []string) {
-		lookupCommand, passwdFile, defaultShells = cmd, file, shells
-	}(lookupCommand, passwdFile, defaultShells)
-	lookupCommand, passwdFile, defaultShells = filepath.Join(t.TempDir(), "getent"), passwd, []string{fallback}
+	a := account{lookupCommand: filepath.Join(t.TempDir(), "getent"), passwdFile: passwd, shells: []string{fallback}}
 
-	got, f := anyAccountShell(t.Context())
+	got, f := anyAccountShell(a)(t.Context())
 	require.Nil(t, f)
 	require.Equal(t, fallback, got)
 }
@@ -82,12 +76,9 @@ func TestAccountShellFallsBackWhenThePasswdFileLacksTheUser(t *testing.T) {
 // own shell is taken.
 func TestAccountShellFallsBackWithoutAPasswdFile(t *testing.T) {
 	fallback := writeScript(t, "sh", "#!/bin/sh\nexit 0\n")
-	defer func(cmd, file string, shells []string) {
-		lookupCommand, passwdFile, defaultShells = cmd, file, shells
-	}(lookupCommand, passwdFile, defaultShells)
-	lookupCommand, passwdFile, defaultShells = filepath.Join(t.TempDir(), "getent"), filepath.Join(t.TempDir(), "passwd"), []string{fallback}
+	a := account{lookupCommand: filepath.Join(t.TempDir(), "getent"), passwdFile: filepath.Join(t.TempDir(), "passwd"), shells: []string{fallback}}
 
-	got, f := anyAccountShell(t.Context())
+	got, f := anyAccountShell(a)(t.Context())
 	require.Nil(t, f)
 	require.Equal(t, fallback, got)
 }

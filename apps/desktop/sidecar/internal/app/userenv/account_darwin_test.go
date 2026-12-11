@@ -23,30 +23,28 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/outside/outsidetest"
 )
 
-// useAccountShell points the lookup at a fake dscl that answers shell for the
-// current user, and for no one else.
-func useAccountShell(t *testing.T, shell string) {
+// fakeAccount is the system's account read by a fake dscl that answers shell
+// for the current user, and for no one else.
+func fakeAccount(t *testing.T, shell string) account {
 	t.Helper()
 	u, err := user.Current()
 	require.NoError(t, err)
-	useDscl(t, "[ \"$1 $2 $3 $4\" = \"/Search -read /Users/"+u.Username+" UserShell\" ] || exit 56\n"+
+	return fakeDscl(t, "[ \"$1 $2 $3 $4\" = \"/Search -read /Users/"+u.Username+" UserShell\" ] || exit 56\n"+
 		"echo 'UserShell: "+shell+"'\n")
 }
 
-// useDscl points the lookup at a fake dscl running body.
-func useDscl(t *testing.T, body string) {
+// fakeDscl is the system's account read by a fake dscl running body.
+func fakeDscl(t *testing.T, body string) account {
 	t.Helper()
-	script := writeScript(t, "dscl", "#!/bin/sh\n"+body)
-	defer func(cmd string) { t.Cleanup(func() { lookupCommand = cmd }) }(lookupCommand)
-	lookupCommand = script
+	a := systemAccount()
+	a.lookupCommand = writeScript(t, "dscl", "#!/bin/sh\n"+body)
+	return a
 }
 
 // dscl answers for a network account as well as a local one, so it is asked.
 func TestAccountShellAsksDscl(t *testing.T) {
 	shell := writeScript(t, "fish", "#!/bin/sh\nexit 0\n")
-	useAccountShell(t, shell)
-
-	got, f := anyAccountShell(t.Context())
+	got, f := anyAccountShell(fakeAccount(t, shell))(t.Context())
 	require.Nil(t, f)
 	require.Equal(t, shell, got)
 }
@@ -57,8 +55,7 @@ func TestRecordShellIsEmptyWithoutARecord(t *testing.T) {
 		"fails":        "exit 56\n",
 		"no UserShell": "echo 'NFSHomeDirectory: /Users/x'\n",
 	} {
-		useDscl(t, body)
-		require.Empty(t, recordShell(t.Context()), name)
+		require.Empty(t, fakeDscl(t, body).recordShell(t.Context()), name)
 	}
 }
 

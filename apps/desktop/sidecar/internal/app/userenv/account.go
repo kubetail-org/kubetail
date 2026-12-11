@@ -34,9 +34,15 @@ import (
 // of the same name, which reads the same startup files, else the first of
 // the platform's own shells, each only if trusted passes it.
 func AccountShell(trusted func(shell string) bool) ShellLookup {
+	return accountShell(systemAccount(), trusted)
+}
+
+// accountShell is AccountShell reading a's record and falling back to a's
+// shells.
+func accountShell(a account, trusted func(shell string) bool) ShellLookup {
 	return func(ctx context.Context) (string, *Fault) {
-		record := recordShell(ctx)
-		for _, shell := range append([]string{record, filepath.Join(systemBin, filepath.Base(record))}, defaultShells...) {
+		record := a.recordShell(ctx)
+		for _, shell := range append([]string{record, filepath.Join(systemBin, filepath.Base(record))}, a.shells...) {
 			if filepath.IsAbs(shell) && executable(shell) && trusted(shell) {
 				return shell, nil
 			}
@@ -50,10 +56,15 @@ func AccountShell(trusted func(shell string) bool) ShellLookup {
 // or defaultTimeout ends first, since the lookup can block as AccountShell's
 // does (findShellOrTimeout).
 func UntrustedShell(ctx context.Context, trusted func(shell string) bool) string {
+	return untrustedShell(ctx, systemAccount(), trusted)
+}
+
+// untrustedShell is UntrustedShell reading a's record.
+func untrustedShell(ctx context.Context, a account, trusted func(shell string) bool) string {
 	ctx, cancel := context.WithTimeout(ctx, defaultTimeout)
 	defer cancel()
 	shell, _ := sandbox.Bounded(ctx, func() (string, error) {
-		if shell := recordShell(ctx); filepath.IsAbs(shell) && executable(shell) && !trusted(shell) {
+		if shell := a.recordShell(ctx); filepath.IsAbs(shell) && executable(shell) && !trusted(shell) {
 			return shell, nil
 		}
 		return "", nil
