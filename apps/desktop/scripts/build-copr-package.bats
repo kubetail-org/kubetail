@@ -11,8 +11,7 @@ setup() {
   scripts="$(dirname "$BATS_TEST_FILENAME")"
   repo="$BATS_TEST_TMPDIR/repo"
   mkdir -p "$repo/apps/desktop/scripts" "$repo/.github/ci-config/copr"
-  cp "$scripts/build-copr-package.sh" "$scripts/render-copr-spec.sh" "$scripts/enable-copr-repos.sh" \
-    "$repo/apps/desktop/scripts/"
+  cp "$scripts/build-copr-package.sh" "$scripts/render-copr-spec.sh" "$repo/apps/desktop/scripts/"
   cp "$scripts/../../../.github/ci-config/copr/kubetail-desktop.spec.tmpl" "$repo/.github/ci-config/copr/"
 
   bin="$BATS_TEST_TMPDIR/bin"
@@ -68,14 +67,14 @@ build() {
   [ ! -s "$CALLS" ]
 }
 
-@test "it installs the BuildRequires in the image given, after enabling its repositories" {
+@test "it installs the BuildRequires in the image given" {
   archive 1.2.3
   build fedora:rawhide kubetail-desktop-1.2.3-vendored.tar.gz out
   [ "$status" -eq 0 ]
   first="$(head -n 1 "$CALLS")"
   [[ "$first" == "run --name kubetail-desktop-copr-build "* ]]
-  [[ "$first" == *":/scripts:ro fedora:rawhide bash "* ]]
-  [[ "$first" == *"bash /scripts/enable-copr-repos.sh"* ]]
+  [[ "$first" == *":/specs:ro fedora:rawhide bash "* ]]
+  [[ "$first" == *"rpmspec -q --buildrequires"* ]]
 }
 
 @test "it builds with no network, no Go proxy and as this user" {

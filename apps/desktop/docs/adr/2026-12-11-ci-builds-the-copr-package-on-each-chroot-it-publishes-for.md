@@ -30,9 +30,8 @@ with `apps/desktop/scripts/build-copr-package.sh <image>`:
   `rhel+epel-10`.
 - `mageia:10` with `kubetail/rust` and `kubetail/golang` enabled, as its chroot builds.
 
-`apps/desktop/scripts/enable-copr-repos.sh` enables the chroot's build repositories. The build
-script runs it, installs the spec's `BuildRequires` from them, then runs `rpmbuild -bb` with
-`--network none`. Each leg fails when its package's file list differs from the CI `.rpm`'s, then
+The build script enables the chroot's build repositories, installs the spec's `BuildRequires` from
+them, then runs `rpmbuild -bb` with `--network none`. Each leg fails when its package's file list differs from the CI `.rpm`'s, then
 installs the package in a fresh container of its image with only the repositories a user enables:
 CRB and EPEL on CentOS, as EPEL's instructions say, and none of the build's `kubetail/*` projects.
 
