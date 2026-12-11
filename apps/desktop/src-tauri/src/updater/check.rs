@@ -59,15 +59,10 @@ pub enum CheckError {
     Refused(#[from] Refused),
 }
 
-/// Checks one pair's endpoint for an update to `installed` on `target`. A pair
-/// with no envelope, as the standby has until it is promoted, finds nothing:
+/// Fetches one pair's envelope and verifies it against that pair alone. A pair
+/// with no envelope, as the standby has until it is promoted, has no manifest:
 /// S3 answers 403 for a missing object it may not list.
-pub async fn check(
-    client: &reqwest::Client,
-    pair: &Pair,
-    target: &str,
-    installed: &Version,
-) -> Result<Option<Available>, CheckError> {
+pub async fn fetch(client: &reqwest::Client, pair: &Pair) -> Result<Option<Manifest>, CheckError> {
     let mut response = client
         .get(&pair.endpoint)
         .timeout(CHECK_TIMEOUT)
@@ -85,7 +80,19 @@ pub async fn check(
         }
         envelope.extend_from_slice(&chunk);
     }
-    let manifest = manifest::verify(&envelope, pair)?;
+    Ok(Some(manifest::verify(&envelope, pair)?))
+}
+
+/// Checks one pair's endpoint for an update to `installed` on `target`.
+pub async fn check(
+    client: &reqwest::Client,
+    pair: &Pair,
+    target: &str,
+    installed: &Version,
+) -> Result<Option<Available>, CheckError> {
+    let Some(manifest) = fetch(client, pair).await? else {
+        return Ok(None);
+    };
     let Some(entry) = manifest.update_for(target, installed).cloned() else {
         return Ok(None);
     };
