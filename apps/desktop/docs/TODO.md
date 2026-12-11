@@ -1270,23 +1270,19 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
   blocker first:** every `release-desktop.yml` job checks out `refs/tags/desktop/v<version>`, so each variant
   means pushing a real tag until an optional `ref` input exists.
 
-- **H-4a — the app never says it is out of date (medium; release owner).** Linux has no updater (H-4b)
-  and no platform has a notice, so someone who installs a Linux package stays on that version until
-  they happen to visit the releases page — including past a security fix. Saying so needs no signing
-  key. Shape: the sidecar fetches `updates.kubetail.com`'s `latest-<pair id>.json` (H-4b's envelope), verifies it as the host does, on launch and
-  every 12 hours by the wall clock, jittered, compares versions, and publishes the answer on the GraphQL surface; the
-  webview shows a quiet notice whose link opens the release page in the system browser. The check
-  belongs in the sidecar because the webview has no network access. It sends the version and nothing
-  else — no identity, no machine id, no cluster data — and a failed check is silent, since not
-  knowing about an update is where the user already was. It is **on by default**, said plainly in the
-  settings dialog, with a toggle that persists in `host.json`: a notice nobody switches on is not a
-  notice. Version comparison is a pure function and earns its own table-driven test, because an
-  off-by-one here is a nag loop.
+- **H-4a — the update check has no off switch (low; release owner).** A direct install checks
+  `updates.kubetail.com` at launch and every 12 hours, and shows a notice when a newer final is out
+  ([ADR](adr/2026-12-11-the-host-checks-for-updates-on-every-platform-and-the-webview-shows-its-offer.md));
+  an install a package manager owns makes no check
+  ([ADR](adr/2026-12-11-an-install-a-package-manager-owns-makes-no-update-check.md)). A user who
+  wants no request to the update server has no way to say so. Add a setting, on by default, said
+  plainly in the settings dialog and persisted in `host.json`, that stops the host's check on every
+  platform and so the tray's item and the notice with it.
 
 - **H-4b — the in-app updater is unchecked (medium; release owner).** The updater is built on macOS
   and Windows ([ADR](adr/2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md),
-  [record](security/2026-12-06-updater-keys-become-ml-dsa-87-and-ecdsa-p384-pairs.md)); Linux applies
-  no update. Publishing a final dispatches `publish-desktop-updates.yml` on `main`, which signs its
+  [record](security/2026-12-06-updater-keys-become-ml-dsa-87-and-ecdsa-p384-pairs.md)); Linux
+  installs no update. Publishing a final dispatches `publish-desktop-updates.yml` on `main`, which signs its
   manifest and puts the envelopes on `updates.kubetail.com`. Three things remain. First, generate the
   current and the standby pairs, each an ML-DSA-87 and an ECDSA P-384 key: the current pair's
   private keys become `desktop-update-signing`'s `DESKTOP_UPDATE_MLDSA87_SIGNING_KEY` and

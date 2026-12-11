@@ -12,8 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! One pair's check: fetch its envelope, verify it against that pair alone,
-//! and offer the target's bundle when the version is newer.
+//! One pair's check: fetch its envelope and verify it against that pair alone.
+//! macOS and Windows offer the target's bundle when the version is newer; Linux,
+//! which a manifest names no target for, offers the newer version alone.
 
 use reqwest::StatusCode;
 use semver::Version;
@@ -22,6 +23,10 @@ use super::manifest::{self, Entry, Manifest, Pair, Refused, MAX_ENVELOPE};
 use super::{Found, CHECK_TIMEOUT};
 
 /// An update a pair's verified manifest offers.
+#[cfg_attr(
+    target_os = "linux",
+    allow(dead_code, reason = "Linux installs no bundle; tested everywhere")
+)]
 #[derive(Clone, Debug)]
 pub struct Available {
     pub pair: Pair,
@@ -42,6 +47,23 @@ impl Available {
 }
 
 impl Found for Available {
+    fn version(&self) -> &str {
+        &self.version
+    }
+}
+
+/// A newer final a pair's verified manifest names, for a platform that installs
+/// no bundle: the user downloads the release.
+#[cfg_attr(
+    not(target_os = "linux"),
+    allow(dead_code, reason = "only Linux offers a release to download")
+)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Release {
+    version: String,
+}
+
+impl Found for Release {
     fn version(&self) -> &str {
         &self.version
     }
@@ -84,6 +106,10 @@ pub async fn fetch(client: &reqwest::Client, pair: &Pair) -> Result<Option<Manif
 }
 
 /// Checks one pair's endpoint for an update to `installed` on `target`.
+#[cfg_attr(
+    target_os = "linux",
+    allow(dead_code, reason = "Linux installs no bundle; tested everywhere")
+)]
 pub async fn check(
     client: &reqwest::Client,
     pair: &Pair,
@@ -99,8 +125,34 @@ pub async fn check(
     Ok(Some(Available::new(pair.clone(), manifest, entry)))
 }
 
+/// Checks one pair's endpoint for a final newer than `installed`, whatever
+/// targets its manifest names.
+#[cfg_attr(
+    not(target_os = "linux"),
+    allow(dead_code, reason = "only Linux offers a release to download")
+)]
+pub async fn check_release(
+    client: &reqwest::Client,
+    pair: &Pair,
+    installed: &Version,
+) -> Result<Option<Release>, CheckError> {
+    let Some(manifest) = fetch(client, pair).await? else {
+        return Ok(None);
+    };
+    if !manifest::is_newer(&manifest.version, installed) {
+        return Ok(None);
+    }
+    Ok(Some(Release {
+        version: manifest.version.to_string(),
+    }))
+}
+
 /// Checks each pair in order and returns the first update found
 /// (`check_each`).
+#[cfg_attr(
+    target_os = "linux",
+    allow(dead_code, reason = "Linux installs no bundle; tested everywhere")
+)]
 pub async fn check_pairs(
     client: &reqwest::Client,
     pairs: &[Pair],
@@ -112,6 +164,25 @@ pub async fn check_pairs(
     let checks: Vec<_> = pairs
         .iter()
         .map(|pair| check(client, pair, target, installed))
+        .collect();
+    super::check_each(checks).await
+}
+
+/// Checks each pair in order and returns the first newer final found
+/// (`check_each`).
+#[cfg_attr(
+    not(target_os = "linux"),
+    allow(dead_code, reason = "only Linux offers a release to download")
+)]
+pub async fn check_release_pairs(
+    client: &reqwest::Client,
+    pairs: &[Pair],
+    installed: &Version,
+) -> Result<Option<Release>, CheckError> {
+    // Collected first, as in `check_pairs`.
+    let checks: Vec<_> = pairs
+        .iter()
+        .map(|pair| check_release(client, pair, installed))
         .collect();
     super::check_each(checks).await
 }
@@ -250,6 +321,89 @@ mod tests {
         .await;
         let pairs = [local_pair("current", &base), local_pair("standby", &base)];
         assert_eq!(offered(&pairs).await.as_deref(), Some("1.3.0 by current"));
+    }
+
+    /// Checks the named fixture pair for a release newer than `installed`.
+    async fn check_release_of(
+        name: &str,
+        envelope: &'static str,
+        installed: &str,
+    ) -> Result<Option<Release>, CheckError> {
+        let base = serve(move |_, stream| ok(stream, fixture(envelope))).await;
+        check_release(
+            &client(),
+            &local_pair(name, &base),
+            &Version::parse(installed).unwrap(),
+        )
+        .await
+    }
+
+    /// A manifest names no Linux target, so the release check reads its
+    /// version alone.
+    #[tokio::test]
+    async fn a_release_check_offers_a_verified_newer_final_whatever_its_targets() {
+        let found = check_release_of("current", "current-1.2.0.json", "1.0.0").await;
+        assert_eq!(found.unwrap().unwrap().version(), "1.2.0");
+
+        let found = check_release_of("current", "current-macos-only.json", "1.0.0").await;
+        assert_eq!(found.unwrap().unwrap().version(), "1.2.0");
+    }
+
+    #[tokio::test]
+    async fn a_release_check_offers_nothing_not_newer() {
+        for installed in ["1.2.0", "1.3.0"] {
+            let found = check_release_of("current", "current-1.2.0.json", installed).await;
+            assert_eq!(found.unwrap(), None, "from {installed}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_release_check_refuses_a_manifest_with_a_bad_signature() {
+        let err = check_release_of("current", "third-naming-current.json", "1.0.0")
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, CheckError::Refused(Refused::Signature)),
+            "got {err}"
+        );
+
+        // A pair's envelope signed by the other pair offers nothing either.
+        let base = serve(|_, stream| ok(stream, fixture("standby-1.2.0.json"))).await;
+        let pairs = [local_pair("current", &base)];
+        let err = check_release_pairs(&client(), &pairs, &installed())
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, CheckError::Refused(Refused::Signature)),
+            "got {err}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_release_check_refuses_a_prerelease() {
+        let err = check_release_of("current", "current-prerelease.json", "0.1.0")
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, CheckError::Refused(Refused::NotFinal(_))),
+            "got {err}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_release_check_takes_the_first_pair_to_find_one() {
+        let base = serve(|path, stream| async move {
+            match path.as_str() {
+                "/standby" => ok(stream, fixture("standby-1.2.0.json")).await,
+                _ => not_found(stream).await,
+            }
+        })
+        .await;
+        let pairs = [local_pair("current", &base), local_pair("standby", &base)];
+        let found = check_release_pairs(&client(), &pairs, &installed())
+            .await
+            .unwrap();
+        assert_eq!(found.unwrap().version(), "1.2.0");
     }
 
     #[tokio::test]

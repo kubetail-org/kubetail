@@ -7,9 +7,9 @@
 # render-guru-ebuild.sh prints it. pkgcheck scans each as
 # publish-desktop-guru.yml scans it, and emerge installs each with the testing
 # keyword. Each program a package installs must find every library it links,
-# and the two must install the same files outside /usr/share/doc, whose
-# directory Portage names after the version. check-builds-desktop.yml runs it
-# daily on main.
+# each package must install the channel's marker naming it, and the two
+# must install the same files outside /usr/share/doc, whose directory Portage
+# names after the version. check-builds-desktop.yml runs it daily on main.
 #
 # Emerge takes the dependencies from Gentoo's binary package host, signed,
 # since building WebKitGTK from source takes hours. The host builds for
@@ -135,6 +135,12 @@ docker run --rm \
           status=1
         fi
       done
+      # Tells the app a package manager owns this install.
+      marker=/usr/lib/kubetail-desktop/install-channel
+      if [ "$(stat -c %a "$marker")" != 644 ] || ! echo "guru:dev-util/$package" | diff - "$marker"; then
+        echo "$package: $marker is not a mode-0644 file holding the line guru:dev-util/$package" >&2
+        status=1
+      fi
       files "$package" >"/tmp/$package.files"
       # Each blocks the other.
       emerge --quiet --unmerge "dev-util/$package"

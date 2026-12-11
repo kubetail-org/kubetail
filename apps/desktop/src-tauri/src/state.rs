@@ -25,6 +25,7 @@ use crate::os_notifications::PluginNotices;
 use crate::quit::Quit;
 use crate::services::sidecar::SidecarService;
 use crate::tray::TraySnapshots;
+use crate::updater::UpdateOfferWatch;
 use crate::webview_log::{Limiter, LimiterConfig};
 use crate::window_manager::{Monitors, WindowManager};
 
@@ -54,6 +55,8 @@ pub struct AppState {
     /// Whether the OS shows Kubetail's notifications, as each Monitoring tab
     /// reads it.
     pub os_notification_permission: OsNotificationPermissionWatch,
+    /// The update on offer, as each app window's notice reads it.
+    pub update_offer: UpdateOfferWatch,
     /// The notifications `tauri-plugin-notification` showed, which its presses
     /// name.
     #[cfg(not(target_os = "macos"))]
@@ -80,6 +83,7 @@ impl AppState {
             webview_log: Mutex::new(Limiter::new(LimiterConfig::DEFAULT)),
             log_windows: LogWindows::default(),
             os_notification_permission: OsNotificationPermissionWatch::default(),
+            update_offer: UpdateOfferWatch::default(),
             #[cfg(not(target_os = "macos"))]
             plugin_notices: PluginNotices::default(),
         }

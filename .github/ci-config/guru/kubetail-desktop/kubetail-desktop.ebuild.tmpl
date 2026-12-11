@@ -87,6 +87,9 @@ src_install() {
 
 	exeinto /usr/lib/kubetail-desktop
 	doexe src-tauri/linux/bwrap src-tauri/linux/pasta
+	# Tells the app a package manager owns this install, so it makes no update check.
+	insinto /usr/lib/kubetail-desktop
+	newins - install-channel <<<"guru:${CATEGORY}/${PN}"
 
 	cat >"${T}/kubetail-desktop.desktop" <<-EOF || die
 	[Desktop Entry]

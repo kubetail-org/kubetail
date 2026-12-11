@@ -1,14 +1,16 @@
-# src-tauri/src/updater — the in-app updater
+# src-tauri/src/updater — the updater
 
-macOS and Windows update in the app; Linux does not, nor does a build without the default `updater` feature, which the MacPorts port leaves out ([ADR](../../../docs/adr/2026-12-04-macos-gets-the-app-on-macports-built-from-the-vendored-source.md)). Also owns the `*-update-*.sh`, `check-desktop-release-published.sh` and `check-signing-policy-current.sh` scripts and the workflows that run them. → [ADR: the updater trusts ML-DSA-87 and ECDSA P-384 pairs](../../../docs/adr/2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md).
+Every platform checks; macOS and Windows install, and Linux's notice links the release ([ADR](../../../docs/adr/2026-12-11-the-host-checks-for-updates-on-every-platform-and-the-webview-shows-its-offer.md)). A package manager's install checks nothing ([ADR](../../../docs/adr/2026-12-11-an-install-a-package-manager-owns-makes-no-update-check.md)): MacPorts builds without the `updater` feature, and a Linux channel's package installs `PACKAGE_MANAGER_MARKER`. Also owns the `*-update-*.sh`, `check-desktop-release-published.sh` and `check-signing-policy-current.sh` scripts and the workflows that run them. → [ADR: the updater trusts ML-DSA-87 and ECDSA P-384 pairs](../../../docs/adr/2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md).
 
-`install.rs` and `platform.rs` use `tauri-plugin-updater`, macOS/Windows-only; `platform.rs`, wiring alone, is in `.github/codecov.yml`'s `ignore`. The rest builds and is tested everywhere.
+`install.rs` and `platform.rs` use `tauri-plugin-updater`, macOS/Windows-only. `platform.rs` and `linux.rs`, wiring alone, are in `.github/codecov.yml`'s `ignore`. The rest builds and is tested everywhere.
 
 ## The check
 
 - **A release build checks each pair's envelope** (`update-keys.json`) at launch and every 12 hours by the wall clock, on an hourly tick, since Tokio's timers stop in sleep. Current pair first, then the standby, absent until promoted: a 404 or 403 is no update. The first update found wins (`check_each`).
 - **`manifest::verify` checks both signatures of one pair before reading the bytes**, then `format`, the `stable` channel, the pair's id and a final version. A refused manifest fails that pair's check like a network error.
 - A check over `CHECK_TIMEOUT` fails like any other. The check and the download send the sidecar's User-Agent (`client_builder`).
+- **A manifest names no Linux target**, so Linux reads its version alone (`check_release`).
+- **The tray's item and each window's notice are one state**, set under `Pending`'s lock (`change_offer`); never set one alone.
 
 ## The install
 

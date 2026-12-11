@@ -36,6 +36,9 @@ const COMMANDS: &[&str] = &[
     "log_window_show_chat",
     "os_notification_permission_state_watch",
     "os_notification_press_take",
+    "update_offer_state_watch",
+    "install_update",
+    "open_release_page",
 ];
 
 /// The worktree's dev ID, which `sidecar/scripts/run-tauri-dev.go` passes in

@@ -37,8 +37,8 @@ What our jobs run, what a build installs and what a release signs are each pinne
 | SUPPLY-28 | The agent writes to GitHub only a draft's notes, only when the user asks. | **Held by review** for the agent's own write | — |
 | SUPPLY-29 | The twenty-one advisories Tauri's Linux stack, `urlpattern`, the Tauri plugins' zbus 5 and `tauri-utils`' `serde_with` pin are left unresolved. | **By decision** | — |
 | SUPPLY-30 | picomatch's ReDoS advisory, unpatched upstream, is left unresolved in build and test tooling. | **By decision** | — |
-| SUPPLY-31 | The app tells the user a newer release exists. | **Not built** | Nothing checks, so a user can sit on a version with a known bug indefinitely. |
-| SUPPLY-32 | Signed in-app updates on macOS and Windows: the app installs only a bundle whose size and SHA-512 a manifest names that both keys of one of its two pairs signed, an ML-DSA-87 and an ECDSA P-384 key. | **Built**, not yet checked end to end | The source's status is "Built, not yet checked end to end". The manual check waits on the real keys. A signed manifest carries no expiry, so whoever answers for `updates.kubetail.com` can replay a withdrawn release's to an app older than it. Linux applies no update. |
+| SUPPLY-31 | The app tells the user a newer release exists only from a manifest both keys of one of its pairs signed, a final newer than the app, and an install a package manager owns asks `updates.kubetail.com` nothing. | **Built**, not yet checked end to end | As SUPPLY-32. A package manager's install learns of a release only from its package manager. A channel that drops the marker makes its users' apps check. |
+| SUPPLY-32 | Signed in-app updates on macOS and Windows: the app installs only a bundle whose size and SHA-512 a manifest names that both keys of one of its two pairs signed, an ML-DSA-87 and an ECDSA P-384 key. | **Built**, not yet checked end to end | The source's status is "Built, not yet checked end to end". The manual check waits on the real keys. A signed manifest carries no expiry, so whoever answers for `updates.kubetail.com` can replay a withdrawn release's to an app older than it. Linux installs no update; a direct install opens the release page. |
 | SUPPLY-33 | An in-app update is a final on the stable channel, newer than the app, in a manifest of the updater's format. | **Built**, not yet checked end to end | As SUPPLY-32. |
 | SUPPLY-34 | Each update pair has its own envelope on `updates.kubetail.com`, each endpoint is held to its pair's id, and a manifest signed for one pair cannot stand in for another's. | **Built**, not yet checked end to end | As SUPPLY-32. |
 | SUPPLY-35 | A release is gated on the checks for its own commit. | **Not built** | `release-desktop.yml` grants write permissions to every job, and audits run only per pull request. |
@@ -253,9 +253,18 @@ What our jobs run, what a build installs and what a release signs are each pinne
 
 ### SUPPLY-31
 
-- **Records:** [TODO](../TODO.md#security)
-- Note: no spec yet.
-- Note: nothing checks, so a user can sit on a version with a known bug indefinitely.
+- **Where:** `src-tauri/src/updater/`, `.github/ci-config/` (each channel's package)
+- **Records:** [the host checks for updates on every platform](../adr/2026-12-11-the-host-checks-for-updates-on-every-platform-and-the-webview-shows-its-offer.md), [an install a package manager owns makes no update check](../adr/2026-12-11-an-install-a-package-manager-owns-makes-no-update-check.md), [TODO](../TODO.md#security)
+- `a_package_manager_install_makes_no_update_request` — with the marker present, no request reaches the server.
+- `a_release_check_refuses_a_manifest_with_a_bad_signature` — Linux's check refuses a manifest its pairs did not sign.
+- `a_release_check_refuses_a_prerelease` — a pre-release offers nothing.
+- `a_release_check_offers_nothing_not_newer` — the installed version and an older one offer nothing.
+- `only_a_newer_version_is_offered` — the comparison every platform shares.
+- `the_release_packages_carry_no_package_manager_marker` — the release's .deb and .rpm do not silence the check.
+- `the_release_page_is_the_offered_versions` — Download opens the offered version's release page, a URL the host builds.
+- Note: the notice's commands take no argument from the webview.
+- Note: `check-builds-desktop.yml` fails on a channel's package without the marker and on a release package with it.
+- Note: the source's status is **Built, not yet checked end to end**, as SUPPLY-32.
 
 ### SUPPLY-32
 
@@ -274,7 +283,7 @@ What our jobs run, what a build installs and what a release signs are each pinne
 - Note: the plugin's minisign check, by a throwaway key the signed manifest names, is no part of the trust.
 - Note: a rotation promotes the standby, so a lost or stolen current pair strands no app.
 - Note: the release fails on placeholder or malformed `update-keys.json` (`scripts/check-update-keys.sh`); publication fails on a current pair that is not the committed one or a standby that is unset.
-- Note: Linux applies no update.
+- Note: Linux installs no update; a direct install opens the release page (SUPPLY-31).
 - Note: the manual check (an update installs, a changed bundle is refused) waits on the real keys.
 
 ### SUPPLY-33

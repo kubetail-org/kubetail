@@ -38,6 +38,8 @@ winget install Kubetail.KubetailDesktop
 choco install kubetail-desktop
 ```
 
+A package that updates the app itself installs a one-line file at `<prefix>/lib/kubetail-desktop/install-channel`, beside `<prefix>/bin/kubetail-desktop`, holding its id: a service and what it serves there, as `ppa:kubetail/kubetail`. The app then makes no update check. Linux alone reads it.
+
 ## Requirements
 
 - [Rust](https://rustup.rs/), through rustup: `src-tauri/rust-toolchain.toml` pins the version

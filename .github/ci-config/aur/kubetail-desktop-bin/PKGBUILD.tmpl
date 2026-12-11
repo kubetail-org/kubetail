@@ -40,4 +40,7 @@ package() {
   # namespaces, so nothing loads the .deb's profiles here.
   rm -r "${pkgdir}/usr/lib/kubetail-desktop/apparmor" \
     "${pkgdir}/usr/share/doc/kubetail-desktop/apparmor-LICENSE"
+
+  # Tells the app a package manager owns this install, so it makes no update check.
+  printf 'aur:%s\n' "${pkgname}" | install -Dm644 /dev/stdin "${pkgdir}/usr/lib/kubetail-desktop/install-channel"
 }

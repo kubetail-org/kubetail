@@ -54,6 +54,8 @@ cd apps/desktop
 install -Dm755 src-tauri/target/release/kubetail-desktop -t %{buildroot}%{_bindir}
 install -Dm755 src-tauri/binaries/kubetail-sidecar-* %{buildroot}%{_bindir}/kubetail-sidecar
 install -Dm755 src-tauri/linux/bwrap src-tauri/linux/pasta -t %{buildroot}%{_prefix}/lib/kubetail-desktop
+# Tells the app a package manager owns this install, so it makes no update check.
+printf 'obs:home:kubetail\n' | install -Dm644 /dev/stdin %{buildroot}%{_prefix}/lib/kubetail-desktop/install-channel
 
 install -Dm644 /dev/stdin %{buildroot}%{_datadir}/applications/kubetail-desktop.desktop <<'ENTRY'
 [Desktop Entry]
@@ -81,6 +83,7 @@ install -Dm644 src-tauri/icons/128x128@2x.png "$icons/256x256@2/apps/kubetail-de
 %dir %{_prefix}/lib/kubetail-desktop
 %{_prefix}/lib/kubetail-desktop/bwrap
 %{_prefix}/lib/kubetail-desktop/pasta
+%{_prefix}/lib/kubetail-desktop/install-channel
 %{_datadir}/applications/kubetail-desktop.desktop
 %{_datadir}/icons/hicolor/32x32/apps/kubetail-desktop.png
 %{_datadir}/icons/hicolor/128x128/apps/kubetail-desktop.png

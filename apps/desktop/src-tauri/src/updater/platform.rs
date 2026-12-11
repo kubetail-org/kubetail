@@ -12,30 +12,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The updater's wiring: the check, the offer and the install, on the real
-//! runtime against a real release. Wiring alone; what it decides is in
-//! `mod.rs`, `check.rs`, `download.rs`, `install.rs` and `lib.rs`. Listed in
-//! `.github/codecov.yml`'s `ignore`.
-
-use std::sync::{Mutex, MutexGuard};
+//! The updater's wiring on macOS and Windows: the check, the offer and the
+//! install, on the real runtime against a real release. Wiring alone; what it
+//! decides is in `mod.rs`, `check.rs`, `download.rs`, `install.rs` and
+//! `lib.rs`. Listed in `.github/codecov.yml`'s `ignore`.
 
 use tauri::plugin::TauriPlugin;
 use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_updater::{Config, UpdaterExt};
 
 use super::check::Available;
-use super::{Found, Offer};
+use super::{Found, Installer, Pending};
 use crate::state::AppState;
-
-/// The update the tray offers.
-#[derive(Default)]
-struct Pending(Mutex<Offer<Available>>);
-
-impl Pending {
-    fn lock(&self) -> MutexGuard<'_, Offer<Available>> {
-        self.0.lock().unwrap_or_else(|p| p.into_inner())
-    }
-}
 
 /// The plugin, configured by `plugins.updater` in `tauri.conf.json`, which
 /// names no endpoint: the host checks the manifests itself, and the plugin
@@ -50,12 +38,15 @@ fn client(app: &AppHandle) -> reqwest::Result<reqwest::Client> {
     super::client_builder(&app.package_info().version).build()
 }
 
-/// Checks for an update until the app quits, and keeps the tray's offer to the
-/// latest answer. A debug build checks nothing: it is not an installed app.
-/// Nor does a build without the `updater` feature: a package manager that
-/// builds the app, MacPorts, owns the install and its updates.
+/// Checks for an update until the app quits, and keeps the offer, the tray's
+/// and the notice's, to the latest answer. The notice's Restart to Update runs
+/// the tray item's `install`. A debug build checks nothing: it is not an
+/// installed app. Nor does a build without the `updater` feature: a package
+/// manager that builds the app, MacPorts, owns the install and its updates.
 pub fn spawn_update_checker(app: &AppHandle, rebuild: fn(&AppHandle)) {
-    app.manage(Pending::default());
+    app.manage(Pending::<Available>::default());
+    let installing = app.clone();
+    app.manage(Installer::new(move || install(&installing, rebuild)));
     if cfg!(debug_assertions) || cfg!(not(feature = "updater")) {
         return;
     }
@@ -78,19 +69,9 @@ pub fn spawn_update_checker(app: &AppHandle, rebuild: fn(&AppHandle)) {
             super::Schedule::wall_clock(),
             || super::check::check_pairs(&client, &pairs, &target, &installed),
             |found| {
-                let pending = app.state::<Pending>();
-                let mut offer = pending.lock();
-                if !offer.checked(found) {
-                    return;
+                if super::checked(&app, found) {
+                    rebuild(&app);
                 }
-                let version = offer.version().map(str::to_owned);
-                drop(offer);
-                match &version {
-                    Some(version) => tracing::info!(%version, "update available"),
-                    None => tracing::info!("update withdrawn"),
-                }
-                super::offer(&app, version);
-                rebuild(&app);
             },
         )
         .await;
@@ -102,10 +83,9 @@ pub fn spawn_update_checker(app: &AppHandle, rebuild: fn(&AppHandle)) {
 /// restarts. The offer is withdrawn while it runs and comes back if it fails
 /// before the sidecar is stopped.
 pub fn install(app: &AppHandle, rebuild: fn(&AppHandle)) {
-    let Some(update) = app.state::<Pending>().lock().take() else {
+    let Some(update) = super::take::<_, Available>(app) else {
         return;
     };
-    super::offer(app, None);
     rebuild(app);
 
     let app = app.clone();
@@ -170,8 +150,7 @@ pub fn install(app: &AppHandle, rebuild: fn(&AppHandle)) {
 }
 
 fn offer_again(app: &AppHandle, update: Available, rebuild: fn(&AppHandle)) {
-    super::offer(app, Some(update.version().to_owned()));
-    app.state::<Pending>().lock().failed(update);
+    super::failed(app, update);
     rebuild(app);
 }
 

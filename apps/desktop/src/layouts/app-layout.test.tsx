@@ -50,6 +50,10 @@ vi.mock('@/components/shell/app-bar/settings-button', () => ({
 vi.mock('@/components/shell/connection-status', () => ({
   ConnectionStatus: () => <div data-testid="connection-status" />,
 }));
+// The update notice reads the host's offer; its own test covers what it draws.
+vi.mock('@/components/shell/update-notice', () => ({
+  UpdateNotice: () => <div data-testid="update-notice" />,
+}));
 // The log windows' provider talks to the host and reads the window's cluster; its own
 // suite covers it. Here it serves an inert value, and says it was mounted.
 const { logWindowsMounted } = vi.hoisted(() => ({ logWindowsMounted: { current: false } }));
@@ -206,6 +210,16 @@ describe('AppLayout', () => {
     expect(row.contains(sidebarOf(container))).toBe(true);
     expect(row.contains(screen.getByTestId('app-bar'))).toBe(false);
     expect(bands.indexOf(screen.getByTestId('app-bar'))).toBeLessThan(bands.indexOf(row));
+  });
+
+  it('puts the update notice between the app bar and the row, outside the bar', async () => {
+    const { container } = await renderWithRouter(buildTree(), '/');
+    const bands = bandsOf(container);
+    const notice = screen.getByTestId('update-notice');
+
+    expect(screen.getByTestId('app-bar').contains(notice)).toBe(false);
+    expect(bands.indexOf(screen.getByTestId('app-bar'))).toBeLessThan(bands.indexOf(notice));
+    expect(bands.indexOf(notice)).toBeLessThan(bands.indexOf(contentRowOf(container)));
   });
 
   it('renders the routed page in the page area, not the sidebar', async () => {

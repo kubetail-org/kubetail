@@ -23,6 +23,7 @@ use crate::log_windows::{self, Call, Frame, Subscribed, View};
 use crate::os_notifications::OsNotificationPermission;
 use crate::services::sidecar::GraphqlResponse;
 use crate::state::AppState;
+use crate::updater::{Installer, UpdateOffer};
 use crate::webview_log::{self, WebviewRecord};
 use crate::window_manager::{self, on_blocking_pool, Press};
 
@@ -134,6 +135,28 @@ pub fn os_notification_permission_state_watch<R: Runtime>(
     state
         .os_notification_permission
         .subscribe(webview.label(), channel);
+}
+
+/// Sends the update on offer on `channel`, or none, at once and on each
+/// change. See `updater::offer_watch`.
+#[tauri::command]
+pub fn update_offer_state_watch<R: Runtime>(
+    state: State<'_, AppState>,
+    webview: Webview<R>,
+    channel: Channel<Option<UpdateOffer>>,
+) {
+    state.update_offer.subscribe(webview.label(), channel);
+}
+
+/// The notice's Restart to Update: runs the tray item's install. Takes no
+/// argument: the host installs the update it offers, or nothing. Only macOS
+/// and Windows manage an `Installer`.
+#[tauri::command]
+pub fn install_update<R: Runtime>(app: AppHandle<R>) {
+    match app.try_state::<Installer>() {
+        Some(installer) => installer.install(),
+        None => tracing::warn!("this platform installs no update"),
+    }
 }
 
 /// Takes the OS notification's press waiting for the calling window's page, if
@@ -469,6 +492,40 @@ mod tests {
             invoke(&main, "os_notification_permission_state_watch", args),
             Ok(json!(null))
         );
+    }
+
+    /// The offer watch sends its value at once to the calling webview's
+    /// channel.
+    #[test]
+    fn update_offer_state_watch_subscribes_the_caller() {
+        let scratch = Scratch::new();
+        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let main = window(&app, "main");
+
+        let args = json!({ "channel": "__CHANNEL__:1" });
+        assert_eq!(
+            invoke(&main, "update_offer_state_watch", args),
+            Ok(json!(null))
+        );
+    }
+
+    /// The notice's install is the one the platform's wiring hands the host,
+    /// the tray's; with none, as on Linux, nothing runs.
+    #[test]
+    fn install_update_runs_the_platforms_installer() {
+        let scratch = Scratch::new();
+        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let main = window(&app, "main");
+
+        assert_eq!(invoke(&main, "install_update", json!({})), Ok(json!(null)));
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        let tx = std::sync::Mutex::new(tx);
+        app.manage(crate::updater::Installer::new(move || {
+            tx.lock().unwrap().send(()).unwrap();
+        }));
+        assert_eq!(invoke(&main, "install_update", json!({})), Ok(json!(null)));
+        assert_eq!(rx.try_recv(), Ok(()));
     }
 
     /// A page takes the press waiting for its own window, and once.
