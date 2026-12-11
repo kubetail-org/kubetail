@@ -15,15 +15,19 @@
 package sandbox
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 )
 
 // sandbox-init, sandbox-confine or sandbox-pasta as the first argument runs that part of a run,
-// whose own arguments come after it; anything else is the caller's.
+// whose own arguments come after it; anything else is the caller's. Serial:
+// sandbox-init sets GOMAXPROCS, which the cleanup restores before any parallel
+// test runs.
 func TestMainRunsTheSubcommandItNames(t *testing.T) {
-	t.Parallel()
+	procs := runtime.GOMAXPROCS(0)
+	t.Cleanup(func() { runtime.GOMAXPROCS(procs) })
 
 	for _, command := range []string{initSubcommand, confineSubcommand, pastaSubcommand} {
 		code, ok := Main([]string{"kubetail-sidecar", command})
