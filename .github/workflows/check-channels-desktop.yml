@@ -169,6 +169,78 @@ jobs:
           path: /tmp/results/*.txt
           retention-days: 1
 
+  # ppa:kubetail/kubetail, on each series publish-desktop-launchpad.yml
+  # uploads to; a new Ubuntu release's series is added here by hand. The
+  # package builds for amd64 and arm64 alone, so no arch is emulated.
+  linux-apt:
+    name: Install and Check · Launchpad (${{ matrix.series }}, ${{ matrix.arch }})
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        series:
+          - noble
+          - resolute
+          - stonking
+        arch:
+          - amd64
+          - arm64
+        include:
+          # --- for arches ---
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+          # --- for series ---
+          - series: noble
+            image: ubuntu:24.04
+          - series: resolute
+            image: ubuntu:26.04
+          - series: stonking
+            image: ubuntu:26.10
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: ${{ matrix.image }}
+      options: --user 0 --platform linux/${{ matrix.arch }}
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      TRIPLET: apt_${{ matrix.series }}_${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup
+        run: |
+          apt-get update
+          apt-get install -y software-properties-common
+
+      - name: Install
+        run: |
+          add-apt-repository -y ppa:kubetail/kubetail
+          apt-get update
+          apt-get install -y kubetail-desktop
+
+      # The script reinstalls the downloaded package, a no-op, then fails on
+      # a library an installed program links and the system lacks.
+      - name: Check
+        run: |
+          mkdir launchpad
+          (cd launchpad && apt-get download kubetail-desktop)
+          bash apps/desktop/scripts/check-linux-package.sh launchpad/kubetail-desktop_*.deb
+
+          mkdir -p /tmp/results
+          dpkg-query -W -f '${Version}\n' kubetail-desktop > "/tmp/results/${TRIPLET}.txt"
+
+      # Artifact names are unique across a run, and under check-channels.yml
+      # every component uploads into one: each name carries desktop.
+      - name: Upload result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: version-desktop-${{ env.TRIPLET }}
+          path: /tmp/results/*.txt
+          retention-days: 1
+
   # The in-app updater's envelopes on updates.kubetail.com, verified by the
   # app's own code against the keys main pins (examples/
   # check_update_manifest.rs). The manifest must offer the latest final, and
@@ -225,6 +297,7 @@ jobs:
       - plan
       - linux-copr
       - linux-aur
+      - linux-apt
       - updates
     runs-on: ubuntu-24.04
     if: always() && needs.plan.result == 'success'
@@ -259,6 +332,18 @@ jobs:
             echo "| --- | --- |"
             for package in kubetail-desktop-bin kubetail-desktop; do
               echo "| $package | $(cat "results/aur_${package}_amd64.txt" 2>/dev/null || true) |"
+            done
+            echo ""
+            echo "## Launchpad"
+            echo ""
+            echo "| Series | amd64 | arm64 |"
+            echo "| --- | --- | --- |"
+            for series in noble resolute stonking; do
+              row="| $series |"
+              for arch in amd64 arm64; do
+                row+=" $(cat "results/apt_${series}_${arch}.txt" 2>/dev/null || true) |"
+              done
+              echo "$row"
             done
             echo ""
             echo "## Update manifest"
