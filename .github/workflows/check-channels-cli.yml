@@ -35,9 +35,9 @@ jobs:
       fail-fast: false
       matrix:
         mgr:
-          - arch-aur
           - asdf
-          - gentoo-guru
+          - aur
+          - guru
           - homebrew
           - krew
           - nix
@@ -51,7 +51,7 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
           # --- for package managers ---
-          - mgr: arch-aur
+          - mgr: aur
             image: archlinux:latest
             os: arch
             setup: |
@@ -65,6 +65,7 @@ jobs:
               su - builder -c 'git clone https://aur.archlinux.org/kubetail-cli.git && cd kubetail-cli && makepkg -si --noconfirm'
             version: |
               kubetail --version
+          # kubetail-org/asdf-kubetail, which reads release-cli.yml's releases.
           - mgr: asdf
             image: homebrew/brew:latest
             os: linux
@@ -75,7 +76,7 @@ jobs:
               asdf install kubetail latest
             version: |
               asdf latest kubetail
-          - mgr: gentoo-guru
+          - mgr: guru
             image: gentoo/stage3:latest
             os: gentoo
             setup: |
@@ -87,6 +88,7 @@ jobs:
               ACCEPT_KEYWORDS="~$(portageq envvar ARCH)" emerge dev-util/kubetail
             version: |
               kubetail --version
+          # Homebrew's own homebrew-core formula.
           - mgr: homebrew
             image: homebrew/brew:latest
             os: linux
@@ -109,6 +111,7 @@ jobs:
               PATH="$HOME/.krew/bin:$PATH" kubectl krew install kubetail
             version: |
               kubectl kubetail --version
+          # kubetail-org/kubetail-nix's own release.yml.
           - mgr: nix
             image: ubuntu:24.04
             os: ubuntu-24.04
@@ -122,7 +125,7 @@ jobs:
               . /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
               kubetail --version
         exclude:
-          - mgr: arch-aur
+          - mgr: aur
             arch: arm64
     runs-on: ${{ matrix.runner }}
     container:
@@ -171,7 +174,7 @@ jobs:
           retention-days: 1
 
   # Alpine's package, from edge's testing repository.
-  linux-apk:
+  linux-alpine:
     name: Install and Check · Alpine (${{ matrix.arch }})
     needs: plan
     strategy:
@@ -189,7 +192,7 @@ jobs:
           - s390x
     runs-on: ubuntu-24.04
     env:
-      TRIPLET: apk_alpine-edge_${{ matrix.arch }}
+      TRIPLET: alpine_edge_${{ matrix.arch }}
     steps:
       - name: Setup Alpine
         uses: jirutka/setup-alpine@ae3b3ddba35054804fc4a3507b519fa7e8152050 # v1.4.1
@@ -505,8 +508,8 @@ jobs:
       - *upload_step
 
   # The Snap Store's snap, on ubuntu-24.04.
-  linux-snap:
-    name: Install and Check · Snap (${{ matrix.arch }})
+  linux-snapcraft:
+    name: Install and Check · Snapcraft (${{ matrix.arch }})
     needs: plan
     strategy:
       fail-fast: false
@@ -521,7 +524,7 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     env:
-      TRIPLET: snap_ubuntu-24.04_${{ matrix.arch }}
+      TRIPLET: snapcraft_ubuntu-24.04_${{ matrix.arch }}
     steps:
       - name: Setup
         run: |
@@ -636,6 +639,7 @@ jobs:
             runner: macos-15
             macports_url: https://github.com/macports/macports-base/releases/download/v2.11.6/MacPorts-2.11.6-15-Sequoia.pkg
           # --- for package managers ---
+          # kubetail-org/asdf-kubetail, which reads release-cli.yml's releases.
           - mgr: asdf
             setup: |
               brew install asdf
@@ -644,6 +648,7 @@ jobs:
               asdf install kubetail latest
             version: |
               asdf latest kubetail
+          # Homebrew's own homebrew-core formula.
           - mgr: homebrew
             setup: skip
             install: |
@@ -674,6 +679,7 @@ jobs:
               sudo /opt/local/bin/port install kubetail
             version: |
               kubetail --version
+          # kubetail-org/kubetail-nix's own release.yml.
           - mgr: nix
             setup: |
               curl --proto '=https' --tlsv1.2 -sSf -L https://install.determinate.systems/nix | sh -s -- install --no-confirm
@@ -754,6 +760,7 @@ jobs:
               choco install kubetail -y --no-progress
             check_ver: |
               kubetail.exe --version
+          # Scoop's own main bucket.
           - mgr: scoop
             setup: |
               # Install scoop if not present
@@ -838,6 +845,7 @@ jobs:
           path: ${{ runner.temp }}/results/*.txt
           retention-days: 1
 
+  # release-cli.yml's assets, through www.kubetail.com/install.sh.
   install-sh:
     name: Install and Check · install.sh (${{ matrix.os }}, ${{ matrix.arch }})
     needs: plan
@@ -897,7 +905,8 @@ jobs:
           path: ${{ runner.temp }}/results/*.txt
           retention-days: 1
 
-  # The kubetail-cli image at its latest final, from Docker Hub and GHCR.
+  # The kubetail-cli image release-docker.yml publishes, at its latest final,
+  # from Docker Hub and GHCR.
   docker:
     name: Install and Check · Docker (${{ matrix.arch }})
     needs: plan
@@ -978,13 +987,13 @@ jobs:
       - docker
       - install-sh
       - linux
-      - linux-apk
+      - linux-alpine
       - linux-copr
       - linux-launchpad
       - linux-launchpad-emulated
       - linux-obs-dnf
       - linux-obs-zypper
-      - linux-snap
+      - linux-snapcraft
       - macos
       - windows
     runs-on: ubuntu-24.04
