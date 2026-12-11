@@ -1,4 +1,4 @@
-# The updater keys
+# The update keys
 
 The desktop app on macOS and Windows installs an update only when a manifest signed by both keys
 of one of its two pairs names it: the current pair or the standby. Each pair is an ML-DSA-87 key
@@ -23,7 +23,7 @@ A pair is named by its id, the first 8 bytes of the SHA-512 of its ML-DSA-87 key
 uppercase hex:
 
 ```sh
-openssl pkey -in updater-<date>-a-ml-dsa-87.pem -pubout -outform DER | openssl dgst -sha512 -r | cut -c1-16 | tr a-f A-F
+openssl pkey -in update-<date>-a-ml-dsa-87.pem -pubout -outform DER | openssl dgst -sha512 -r | cut -c1-16 | tr a-f A-F
 ```
 
 **Each pair has its own envelope**, `https://updates.kubetail.com/desktop/stable/latest-<id>.json`,
@@ -32,11 +32,11 @@ standby's, which is absent until it is promoted.
 
 ## How an update is signed
 
-A release writes an unsigned manifest, `kubetail-desktop-<version>-updater-manifest.json`, which
+A release writes an unsigned manifest, `kubetail-desktop-<version>-update-manifest.json`, which
 `SHA512SUMS` lists and the release key pair signs. Publishing a final dispatches
 `publish-desktop-updates.yml` on `main`. Its `sign` job checks the release key pair's signatures
 and the manifest's attestation, then signs the manifest with each pair in the secrets
-(`scripts/sign-updater-manifest.sh`). It fails when the current pair is not the committed one,
+(`scripts/sign-update-manifest.sh`). It fails when the current pair is not the committed one,
 when the standby is unset or shares a key with a pair it signs with, when only one of the previous
 pair's secrets is set, or when an endpoint does not name its pair's id. Its `upload` job puts each
 envelope on `updates.kubetail.com` and deletes every other one there.
@@ -49,16 +49,16 @@ Generate both pairs:
 
 ```sh
 for p in a b; do
-  openssl genpkey -algorithm ML-DSA-87 -out updater-<date>-$p-ml-dsa-87.pem
+  openssl genpkey -algorithm ML-DSA-87 -out update-<date>-$p-ml-dsa-87.pem
   openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 -pkeyopt ec_param_enc:named_curve \
-    -out updater-<date>-$p-ecdsa-p384.pem
+    -out update-<date>-$p-ecdsa-p384.pem
   for alg in ml-dsa-87 ecdsa-p384; do
-    openssl pkey -in updater-<date>-$p-$alg.pem -aes-256-cbc -out updater-<date>-$p-$alg.offline.pem
-    openssl pkey -in updater-<date>-$p-$alg.pem -pubout -outform DER | openssl base64 -A   # into update-keys.json
+    openssl pkey -in update-<date>-$p-$alg.pem -aes-256-cbc -out update-<date>-$p-$alg.offline.pem
+    openssl pkey -in update-<date>-$p-$alg.pem -pubout -outform DER | openssl base64 -A   # into update-keys.json
   done
 done
-gh secret set DESKTOP_UPDATE_MLDSA87_SIGNING_KEY --env desktop-update-signing < updater-<date>-a-ml-dsa-87.pem
-gh secret set DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY --env desktop-update-signing < updater-<date>-a-ecdsa-p384.pem
+gh secret set DESKTOP_UPDATE_MLDSA87_SIGNING_KEY --env desktop-update-signing < update-<date>-a-ml-dsa-87.pem
+gh secret set DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY --env desktop-update-signing < update-<date>-a-ecdsa-p384.pem
 ```
 
 Commit pair `a`'s public keys as `current` and pair `b`'s as `standby`, each with the endpoint

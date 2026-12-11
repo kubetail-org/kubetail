@@ -1,7 +1,7 @@
 # shellcheck shell=sh
 # Sourced, after ml-dsa.sh, ecdsa.sh and release-keys.sh, by the scripts that
 # read the desktop updater's update-keys.json: check-update-keys.sh and
-# sign-updater-manifest.sh. Each pair, `current` and `standby`, holds an
+# sign-update-manifest.sh. Each pair, `current` and `standby`, holds an
 # ML-DSA-87 and an ECDSA P-384 key, as release-keys.json's slots do, and the
 # endpoint of the manifest it signs.
 

@@ -16,7 +16,7 @@
 //! envelope carries. A manifest is read only once both keys of one pair have
 //! verified it: ML-DSA-87, which holds against a quantum attacker, and ECDSA
 //! P-384, which holds if ML-DSA-87 or its implementation breaks. Publication
-//! signs it (`scripts/sign-updater-manifest.sh`).
+//! signs it (`scripts/sign-update-manifest.sh`).
 
 use std::collections::BTreeMap;
 

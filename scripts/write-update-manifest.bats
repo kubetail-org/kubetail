@@ -3,7 +3,7 @@
 setup() {
   dir=$BATS_TEST_TMPDIR/release
   mkdir "$dir"
-  script="$(dirname "$BATS_TEST_FILENAME")/write-updater-manifest.sh"
+  script="$(dirname "$BATS_TEST_FILENAME")/write-update-manifest.sh"
   # A cargo-tauri that writes recognizable keys and signatures, and logs where
   # it wrote the private key.
   export CARGO_TAURI=$BATS_TEST_TMPDIR/cargo-tauri
@@ -34,10 +34,10 @@ STUB
   printf 'app' >"$dir/kubetail-desktop-1.2.3-darwin-universal.app.tar.gz"
   printf 'amd64 msi' >"$dir/kubetail-desktop-1.2.3-windows-amd64.msi"
   printf 'arm64 msi!' >"$dir/kubetail-desktop-1.2.3-windows-arm64.msi"
-  manifest=$dir/kubetail-desktop-1.2.3-updater-manifest.json
+  manifest=$dir/kubetail-desktop-1.2.3-update-manifest.json
 }
 
-@test "write_updater_manifest_names_each_bundles_size_and_sha512" {
+@test "write_update_manifest_names_each_bundles_size_and_sha512" {
   run bash "$script" 1.2.3 "$dir"
   [ "$status" -eq 0 ]
 
@@ -55,7 +55,7 @@ STUB
   done
 }
 
-@test "write_updater_manifest leaves no minisign private key and no signature file" {
+@test "write_update_manifest leaves no minisign private key and no signature file" {
   run bash "$script" 1.2.3 "$dir"
   [ "$status" -eq 0 ]
   key=$(cat "$STUB_LOG")

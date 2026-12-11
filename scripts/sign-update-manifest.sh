@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Signs a desktop final's unsigned updater manifest for the stable channel, once
-# per updater pair, and writes each pair's envelope, latest-<pair id>.json, to
+# Signs a desktop final's unsigned update manifest for the stable channel, once
+# per update pair, and writes each pair's envelope, latest-<pair id>.json, to
 # <out dir>. Prints each envelope's name.
 #
 # Before it reads a key, it requires:
 #   - <version> a final, the manifest's version, and the manifest exactly the
-#     shape write-updater-manifest.sh writes;
+#     shape write-update-manifest.sh writes;
 #   - the manifest vouched for by the release key pair: SHA512SUMS, .sig and
 #     .p384.sig beside it verify for desktop/v<version>
 #     (verify-release-checksums.sh, against KUBETAIL_RELEASE_KEYS).
@@ -22,7 +22,7 @@
 # the manifest with a throwaway current pair, and writes the throwaway
 # update-keys.json, with a standby, to <dir>.
 #
-#   bash scripts/sign-updater-manifest.sh [--throwaway-keys <dir>] <manifest> <version> <out dir>
+#   bash scripts/sign-update-manifest.sh [--throwaway-keys <dir>] <manifest> <version> <out dir>
 set -euo pipefail
 
 scripts=$(cd "$(dirname "$0")" && pwd)
@@ -43,7 +43,7 @@ if [ "${1:-}" = --throwaway-keys ]; then
   shift 2
 fi
 if [ $# -ne 3 ]; then
-  echo "usage: sign-updater-manifest.sh [--throwaway-keys <dir>] <manifest> <version> <out dir>" >&2
+  echo "usage: sign-update-manifest.sh [--throwaway-keys <dir>] <manifest> <version> <out dir>" >&2
   exit 2
 fi
 manifest=$1 version=$2 out=$3
@@ -70,7 +70,7 @@ if ! jq -e '
   and (.platforms | type == "object"
     and keys == ["darwin-aarch64", "darwin-x86_64", "windows-aarch64", "windows-x86_64"]
     and all(.[]; entry))' "$manifest" >/dev/null 2>&1; then
-  echo "$manifest is not an unsigned updater manifest" >&2
+  echo "$manifest is not an unsigned update manifest" >&2
   exit 1
 fi
 got=$(jq -r .version "$manifest")

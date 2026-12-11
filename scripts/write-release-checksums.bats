@@ -12,7 +12,7 @@ setup() {
   assets="$dir/assets"
   mkdir "$assets"
   for name in kubetail-desktop-1.2.3-linux-amd64.deb kubetail-desktop-1.2.3-darwin-universal.dmg \
-    kubetail-desktop-1.2.3-updater-manifest.json; do
+    kubetail-desktop-1.2.3-update-manifest.json; do
     echo "$name" >"$assets/$name"
   done
 }
@@ -36,7 +36,7 @@ statement_verifies() {
   write desktop/v1.2.3 "$assets"
   [ "$status" -eq 0 ]
   for name in kubetail-desktop-1.2.3-linux-amd64.deb kubetail-desktop-1.2.3-darwin-universal.dmg \
-    kubetail-desktop-1.2.3-updater-manifest.json; do
+    kubetail-desktop-1.2.3-update-manifest.json; do
     run bash "$scripts/verify-release-checksums.sh" desktop/v1.2.3 "$assets" "$name"
     [ "$status" -eq 0 ]
   done

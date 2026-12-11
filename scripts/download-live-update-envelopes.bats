@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 
 setup() {
-  script="$(dirname "$BATS_TEST_FILENAME")/download-live-updater-envelopes.sh"
+  script="$(dirname "$BATS_TEST_FILENAME")/download-live-update-envelopes.sh"
   # An aws that lists $STUB_KEYS, or fails when it is "fail", and copies each
   # object as its key, failing on $STUB_CP_FAIL.
   mkdir "$BATS_TEST_TMPDIR/bin"
@@ -29,7 +29,7 @@ STUB
   live=$BATS_TEST_TMPDIR/live
 }
 
-@test "download_live_updater_envelopes_fetches_each_listed_envelope" {
+@test "download_live_update_envelopes_fetches_each_listed_envelope" {
   STUB_KEYS=$'desktop/stable/latest-AAAAAAAAAAAAAAAA.json\tdesktop/stable/latest-BBBBBBBBBBBBBBBB.json\ndesktop/stable/latest-CCCCCCCCCCCCCCCC.json' \
     run bash "$script" bucket desktop/stable "$live"
   [ "$status" -eq 0 ]
@@ -53,7 +53,7 @@ STUB
   [ -z "$(ls -A "$live")" ]
 }
 
-@test "download_live_updater_envelopes_fails_when_the_listing_fails" {
+@test "download_live_update_envelopes_fails_when_the_listing_fails" {
   STUB_KEYS=fail run bash "$script" bucket desktop/stable "$live"
   [ "$status" -ne 0 ]
   [[ "$output" == *AccessDenied* ]]

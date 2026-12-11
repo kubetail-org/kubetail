@@ -25,7 +25,7 @@ expected=(
   "kubetail-desktop-$version-windows-arm64.msi"
   "kubetail-desktop-$version.cdx.json"
   "kubetail-desktop-$version-vendored.tar.gz"
-  "kubetail-desktop-$version-updater-manifest.json"
+  "kubetail-desktop-$version-update-manifest.json"
   SHA256SUMS SHA256SUMS.sig SHA256SUMS.p384.sig SHA256SUMS.asc
   SHA512SUMS SHA512SUMS.sig SHA512SUMS.p384.sig SHA512SUMS.asc
 )

@@ -66,7 +66,7 @@ deletes the private half. At install the host builds an `Updater` with that publ
 not part of the trust: a quantum attacker could derive the throwaway private key from its public
 half. The signed SHA-512, checked before `install`, is what binds the bytes.
 
-The procedures are in [`docs/updater-key.md`](../updater-key.md).
+The procedures are in [`docs/update-keys.md`](../update-keys.md).
 
 ## Alternatives considered
 

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Writes a desktop release's unsigned updater manifest,
-# <dir>/kubetail-desktop-<version>-updater-manifest.json: each update bundle's
+# Writes a desktop release's unsigned update manifest,
+# <dir>/kubetail-desktop-<version>-update-manifest.json: each update bundle's
 # URL, size and SHA-512, and a minisign signature by a throwaway key made here,
 # whose public half it names. The private key is deleted when the script ends.
-# Publication signs the manifest with the updater pairs
-# (sign-updater-manifest.sh); the minisign signature is no part of the trust,
+# Publication signs the manifest with the update pairs
+# (sign-update-manifest.sh); the minisign signature is no part of the trust,
 # only what tauri-plugin-updater's install demands.
 #
 # <dir> holds kubetail-desktop-<version>-darwin-universal.app.tar.gz and the
@@ -13,11 +13,11 @@
 # The signer is the Tauri CLI's prebuilt cargo-tauri, checked against its
 # SHA-256; CARGO_TAURI names another, for the tests.
 #
-#   bash scripts/write-updater-manifest.sh <version> <dir>
+#   bash scripts/write-update-manifest.sh <version> <dir>
 set -euo pipefail
 
 if [ $# -ne 2 ]; then
-  echo "usage: write-updater-manifest.sh <version> <dir>" >&2
+  echo "usage: write-update-manifest.sh <version> <dir>" >&2
   exit 2
 fi
 version=$1 dir=$2
@@ -89,4 +89,4 @@ done
 
 jq -n --arg v "$version" --rawfile pubkey "$tmp/minisign.key.pub" --argjson p "$platforms" \
   '{version: $v, minisign_pubkey: $pubkey, platforms: $p}' \
-  >"$dir/kubetail-desktop-$version-updater-manifest.json"
+  >"$dir/kubetail-desktop-$version-update-manifest.json"

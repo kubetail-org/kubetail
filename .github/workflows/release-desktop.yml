@@ -378,8 +378,8 @@ jobs:
         env:
           VERSION: ${{ needs.config.outputs.version }}
         run: |
-          mkdir -p updater
-          COPYFILE_DISABLE=1 tar --no-mac-metadata -czf "updater/kubetail-desktop-$VERSION-darwin-universal.app.tar.gz" \
+          mkdir -p update
+          COPYFILE_DISABLE=1 tar --no-mac-metadata -czf "update/kubetail-desktop-$VERSION-darwin-universal.app.tar.gz" \
             -C apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos Kubetail.app
 
       - name: Upload signed bundle
@@ -392,8 +392,8 @@ jobs:
       - name: Upload the updater's archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: updater-input-macos
-          path: updater/*
+          name: update-input-macos
+          path: update/*
 
   build-bundle-windows:
     name: Build · Bundle (windows, ${{ matrix.arch }})
@@ -565,13 +565,13 @@ jobs:
           }
           if ($failed) { exit 1 }
 
-  # The unsigned updater manifest: each bundle's size and SHA-512, and a
+  # The unsigned update manifest: each bundle's size and SHA-512, and a
   # throwaway minisign key's signatures, which the plugin's install demands. It
   # holds no secret: the release key pair vouches for the manifest through
-  # SHA512SUMS, and publish-desktop-updates.yml signs it with the updater pairs.
+  # SHA512SUMS, and publish-desktop-updates.yml signs it with the update pairs.
   # → apps/desktop/src-tauri/src/updater/CLAUDE.md
   write-updater-manifest:
-    name: Build · Updater manifest
+    name: Build · Update manifest
     needs: [config, build-bundle-macos, sign-bundle-windows, check-bundle-windows]
     permissions:
       contents: read
@@ -585,29 +585,29 @@ jobs:
       - name: Download the macOS archive
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: updater-input-macos
-          path: updater
+          name: update-input-macos
+          path: update
 
       # The MSIs as SignPath signed them: the updater installs these bytes.
       - name: Download the signed MSIs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: assets-bundle-windows-*
-          path: updater
+          path: update
           merge-multiple: true
 
       - name: Write the manifest
         env:
           VERSION: ${{ needs.config.outputs.version }}
         run: |
-          bash scripts/write-updater-manifest.sh "$VERSION" updater
-          rm updater/*.msi
+          bash scripts/write-update-manifest.sh "$VERSION" update
+          rm update/*.msi
 
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: assets-bundle-updater
-          path: updater/*
+          name: assets-bundle-update
+          path: update/*
 
   # Its own job, so neither sbom-action nor the Syft it downloads shares a
   # runner with the steps that read the release's signing keys.

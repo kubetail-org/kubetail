@@ -3,7 +3,7 @@
 # throwaway pairs (current, standby and third), whose private halves are
 # deleted once they have signed, a bundle with its throwaway minisign key
 # and signature, and envelopes signed by `openssl pkeyutl` as
-# scripts/sign-updater-manifest.sh signs them, so the tests prove OpenSSL's
+# scripts/sign-update-manifest.sh signs them, so the tests prove OpenSSL's
 # signatures verify in aws-lc-rs. Some envelopes carry what the signer refuses
 # to sign. Needs OpenSSL 3.5 and a cargo-tauri, CARGO_TAURI.
 #

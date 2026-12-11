@@ -1,6 +1,6 @@
 name: publish-desktop-updates
 
-# Signs a desktop final's updater manifest with the updater pairs and puts the
+# Signs a desktop final's update manifest with the update pairs and puts the
 # envelopes on updates.kubetail.com, where installed apps read them. It runs
 # only by dispatch from main: desktop-released.yml dispatches it when a final
 # is published, and a maintainer dispatches it to withdraw a release. The
@@ -91,7 +91,7 @@ jobs:
           VERSION: ${{ steps.config.outputs.version }}
         run: bash scripts/check-desktop-release-published.sh "$VERSION"
 
-  # The updater pairs' secrets. It runs main's code and key policy, checked
+  # The update pairs' secrets. It runs main's code and key policy, checked
   # out at the dispatch's commit, and takes from the release only its unsigned
   # manifest, which the release key pair must vouch for. A dry run enters no
   # environment and signs with throwaway keys.
@@ -125,14 +125,14 @@ jobs:
       - name: Download the manifest and the checksums
         run: |
           gh release download "desktop/v$VERSION" --dir release \
-            --pattern "kubetail-desktop-$VERSION-updater-manifest.json" \
+            --pattern "kubetail-desktop-$VERSION-update-manifest.json" \
             --pattern SHA512SUMS --pattern SHA512SUMS.sig --pattern SHA512SUMS.p384.sig
 
       # Which run built the file. Classical; the release key pair's ML-DSA-87
       # signature, checked by the signing script, is what holds.
       - name: Verify the manifest's attestation
         run: |
-          gh attestation verify "release/kubetail-desktop-$VERSION-updater-manifest.json" \
+          gh attestation verify "release/kubetail-desktop-$VERSION-update-manifest.json" \
             --repo "$GH_REPO" \
             --source-ref "refs/tags/desktop/v$VERSION" \
             --signer-workflow "$GH_REPO/.github/workflows/release-desktop.yml"
@@ -142,7 +142,7 @@ jobs:
         run: bash scripts/check-desktop-release-published.sh "$VERSION"
 
       # The previous pair's secrets are set only while a retired pair is kept
-      # (apps/desktop/docs/updater-key.md). The standby is offline.
+      # (apps/desktop/docs/update-keys.md). The standby is offline.
       - name: Sign
         id: sign
         env:
@@ -156,8 +156,8 @@ jobs:
           if [ "$DRY_RUN" = true ]; then
             throwaway=(--throwaway-keys throwaway)
           fi
-          envelopes=$(bash scripts/sign-updater-manifest.sh "${throwaway[@]}" \
-            "release/kubetail-desktop-$VERSION-updater-manifest.json" "$VERSION" envelopes)
+          envelopes=$(bash scripts/sign-update-manifest.sh "${throwaway[@]}" \
+            "release/kubetail-desktop-$VERSION-update-manifest.json" "$VERSION" envelopes)
           {
             echo "envelopes=$(paste -sd' ' <<<"$envelopes")"
             echo "run_attempt=$GITHUB_RUN_ATTEMPT"
@@ -234,7 +234,7 @@ jobs:
 
       - name: Download the live envelopes
         if: ${{ needs.check.outputs.dry_run == 'false' }}
-        run: bash scripts/download-live-updater-envelopes.sh "$BUCKET" "$PREFIX" live
+        run: bash scripts/download-live-update-envelopes.sh "$BUCKET" "$PREFIX" live
 
       - name: Download the throwaway update keys
         if: ${{ needs.check.outputs.dry_run == 'true' }}
@@ -258,7 +258,7 @@ jobs:
 
       - name: Plan
         run: |
-          bash scripts/plan-updater-upload.sh "$UPDATE_KEYS" live envelopes "$ENVELOPES" "$VERSION" "$FORCE" > plan
+          bash scripts/plan-update-upload.sh "$UPDATE_KEYS" live envelopes "$ENVELOPES" "$VERSION" "$FORCE" > plan
           cat plan
 
       # The release may have changed while this job awaited approval.

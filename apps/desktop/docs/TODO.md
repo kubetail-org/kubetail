@@ -1292,7 +1292,7 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
   private keys become `desktop-update-signing`'s `DESKTOP_UPDATE_MLDSA87_SIGNING_KEY` and
   `DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY`, the standby's stay offline, apart from the current pair's
   offline copy, and each pair's public keys and endpoint are committed in `update-keys.json`
-  ([*Set up the keys*](updater-key.md#set-up-the-keys)); delete `DESKTOP_UPDATE_ED25519_SIGNING_KEY`
+  ([*Set up the keys*](update-keys.md#set-up-the-keys)); delete `DESKTOP_UPDATE_ED25519_SIGNING_KEY`
   and give the `updates` role `s3:DeleteObject` on the prefix. Then rehearse the chain from a release
   event to the bucket on a fork, with throwaway keys, a rotation and a withdrawal. Last, run the [first record](security/2026-11-08-in-app-updater.md)'s
   manual check once: an older build updates to a newer one, and refuses a bundle changed by one byte.

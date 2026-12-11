@@ -1,6 +1,6 @@
 # src-tauri/src/updater — the in-app updater
 
-macOS and Windows update in the app; Linux does not, nor does a build without the default `updater` feature, which the MacPorts port leaves out ([ADR](../../../docs/adr/2026-12-04-macos-gets-the-app-on-macports-built-from-the-vendored-source.md)). Also owns the `*-updater-*.sh`, `check-update-keys.sh`, `check-desktop-release-published.sh` and `check-signing-policy-current.sh` scripts and the workflows that run them. → [ADR: the updater trusts ML-DSA-87 and ECDSA P-384 pairs](../../../docs/adr/2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md).
+macOS and Windows update in the app; Linux does not, nor does a build without the default `updater` feature, which the MacPorts port leaves out ([ADR](../../../docs/adr/2026-12-04-macos-gets-the-app-on-macports-built-from-the-vendored-source.md)). Also owns the `*-update-*.sh`, `check-desktop-release-published.sh` and `check-signing-policy-current.sh` scripts and the workflows that run them. → [ADR: the updater trusts ML-DSA-87 and ECDSA P-384 pairs](../../../docs/adr/2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md).
 
 `install.rs` and `platform.rs` use `tauri-plugin-updater`, macOS/Windows-only; `platform.rs`, wiring alone, is in `.github/codecov.yml`'s `ignore`. The rest builds and is tested everywhere.
 
@@ -18,7 +18,7 @@ macOS and Windows update in the app; Linux does not, nor does a build without th
 
 ## The keys and publishing
 
-- **The release holds no updater key**: it writes an unsigned manifest, and refuses placeholder keys before the draft.
-- **Only `publish-desktop-updates.yml`'s `sign` job reads the pairs' secrets**, with `main`'s code, after the release key pair's signatures over `SHA512SUMS` verify. `desktop-released.yml` dispatches it on `main` when a final is published. The standby is offline ([`docs/updater-key.md`](../../../docs/updater-key.md)).
+- **The release holds no update key**: it writes an unsigned manifest, and refuses placeholder keys before the draft.
+- **Only `publish-desktop-updates.yml`'s `sign` job reads the pairs' secrets**, with `main`'s code, after the release key pair's signatures over `SHA512SUMS` verify. `desktop-released.yml` dispatches it on `main` when a final is published. The standby is offline ([`docs/update-keys.md`](../../../docs/update-keys.md)).
 - **`upload` leaves the bucket holding exactly the envelopes `sign` wrote in the same attempt**, and moves the channel back only with `force`.
 - `testdata/make-fixtures.sh` makes the fixtures.

@@ -5,7 +5,7 @@ setup() {
   . "$(dirname "$BATS_TEST_FILENAME")/lib/ml-dsa-testing.bash"
   ml_dsa_skip_unless_supported
   dir=$BATS_TEST_TMPDIR
-  script="$(dirname "$BATS_TEST_FILENAME")/plan-updater-upload.sh"
+  script="$(dirname "$BATS_TEST_FILENAME")/plan-update-upload.sh"
   mkdir "$dir/live" "$dir/new"
   update_test_pair "$dir" a
   update_test_pair "$dir" b
@@ -27,7 +27,7 @@ plan() {
   run bash "$script" "$dir/update-keys.json" "$dir/live" "$dir/new" "$1" "${2:-1.2.0}" "${3:-false}"
 }
 
-@test "plan_updater_upload_deletes_a_retired_keys_manifest" {
+@test "plan_update_upload_deletes_a_retired_keys_manifest" {
   envelope "$dir/live" "$A" 1.1.0
   envelope "$dir/live" "$B" 1.1.0
   envelope "$dir/new" "$B" 1.2.0
@@ -48,7 +48,7 @@ delete $A" ]
   [[ "$output" != *delete* ]]
 }
 
-@test "plan_updater_upload_refuses_a_rollback_across_a_rotation" {
+@test "plan_update_upload_refuses_a_rollback_across_a_rotation" {
   envelope "$dir/live" "$A" 1.2.0
   envelope "$dir/new" "$B" 1.1.0
   plan "$B" 1.1.0
@@ -90,7 +90,7 @@ delete $A" ]
 delete $A" ]
 }
 
-@test "plan_updater_upload_refuses_an_incomplete_handoff" {
+@test "plan_update_upload_refuses_an_incomplete_handoff" {
   envelope "$dir/live" "$A" 1.1.0
   envelope "$dir/live" "$B" 1.1.0
 

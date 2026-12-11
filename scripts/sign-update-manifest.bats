@@ -6,7 +6,7 @@ setup() {
   ml_dsa_skip_unless_supported
   dir=$BATS_TEST_TMPDIR
   scripts="$(dirname "$BATS_TEST_FILENAME")"
-  script="$scripts/sign-updater-manifest.sh"
+  script="$scripts/sign-update-manifest.sh"
   mkdir "$dir/rk" "$dir/out"
   release_test_keys "$dir/rk" previous
   export KUBETAIL_RELEASE_KEYS=$dir/rk/release-keys.json
@@ -23,7 +23,7 @@ setup() {
 release() {
   local rel=$dir/v$1
   mkdir "$rel"
-  manifest=$rel/kubetail-desktop-$1-updater-manifest.json
+  manifest=$rel/kubetail-desktop-$1-update-manifest.json
   local entry
   entry=$(jq -n --arg sha "$(printf x | openssl dgst -sha512 -r | cut -d' ' -f1)" \
     '{url: "https://github.com/kubetail-org/kubetail/releases/download/x", size: 1, sha512: $sha, minisign_signature: "SIG"}')
@@ -58,7 +58,7 @@ no_envelope() {
   [ -z "$(ls "$dir/out")" ]
 }
 
-@test "sign_updater_manifest_writes_envelopes_openssl_verifies" {
+@test "sign_update_manifest_writes_envelopes_openssl_verifies" {
   release 1.2.3
   sign
   [ "$status" -eq 0 ]
@@ -67,7 +67,7 @@ no_envelope() {
   [ "$(ls "$dir/out" | wc -l | tr -d ' ')" = 1 ]
 }
 
-@test "sign_updater_manifest_refuses_a_prerelease" {
+@test "sign_update_manifest_refuses_a_prerelease" {
   release 1.2.3-rc.1
   sign 1.2.3-rc.1
   [ "$status" -eq 1 ]
@@ -75,7 +75,7 @@ no_envelope() {
   no_envelope
 }
 
-@test "sign_updater_manifest_refuses_a_version_other_than_the_tag" {
+@test "sign_update_manifest_refuses_a_version_other_than_the_tag" {
   release 1.2.3
   sign 1.2.4
   [ "$status" -eq 1 ]
@@ -83,19 +83,19 @@ no_envelope() {
   no_envelope
 }
 
-@test "sign_updater_manifest_refuses_another_shape" {
+@test "sign_update_manifest_refuses_another_shape" {
   for filter in 'del(.platforms["windows-x86_64"].size)' '.platforms["darwin-x86_64"].extra = 1' \
     'del(.platforms["windows-aarch64"])' '.pub_date = "x"' '.platforms["darwin-aarch64"].size = "1"'; do
     rm -rf "$dir/v1.2.3"
     release 1.2.3 "$filter"
     sign
     [ "$status" -eq 1 ]
-    [[ "$output" == *"is not an unsigned updater manifest"* ]]
+    [[ "$output" == *"is not an unsigned update manifest"* ]]
   done
   no_envelope
 }
 
-@test "sign_updater_manifest_refuses_a_manifest_the_release_key_did_not_sign_for_the_tag" {
+@test "sign_update_manifest_refuses_a_manifest_the_release_key_did_not_sign_for_the_tag" {
   # Changed after signing.
   release 1.2.3
   jq '.minisign_pubkey = "OTHER"' "$manifest" >"$manifest.tmp" && mv "$manifest.tmp" "$manifest"
@@ -194,7 +194,7 @@ no_envelope() {
   no_envelope
 }
 
-@test "sign_updater_manifest_refuses_a_key_in_the_wrong_slot" {
+@test "sign_update_manifest_refuses_a_key_in_the_wrong_slot" {
   release 1.2.3
   mkdir "$dir/x"
   update_test_pair "$dir/x" swapped
@@ -224,7 +224,7 @@ no_envelope() {
   no_envelope
 }
 
-@test "sign_updater_manifest_refuses_half_a_previous_pair" {
+@test "sign_update_manifest_refuses_half_a_previous_pair" {
   release 1.2.3
   export DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_PREVIOUS
   DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_PREVIOUS=$(cat "$dir/c.pem")
@@ -241,7 +241,7 @@ no_envelope() {
   no_envelope
 }
 
-@test "sign_updater_manifest_refuses_a_previous_pair_sharing_a_key_with_the_current" {
+@test "sign_update_manifest_refuses_a_previous_pair_sharing_a_key_with_the_current" {
   release 1.2.3
   export DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_PREVIOUS DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_PREVIOUS
   DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_PREVIOUS=$(cat "$dir/a.pem")
@@ -258,7 +258,7 @@ no_envelope() {
   no_envelope
 }
 
-@test "sign_updater_manifest_withdraws_across_a_rotation" {
+@test "sign_update_manifest_withdraws_across_a_rotation" {
   # Written while A was current; today B is current and C the standby.
   release 1.2.3
   update_test_keys "$dir" b c
