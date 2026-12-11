@@ -2,7 +2,7 @@
 
 **Subject:** the in-app updater (`src-tauri/src/updater/`) trusts two pairs of keys, each an
 ML-DSA-87 and an ECDSA P-384 key, in place of two minisign keys, and a manifest that publication
-signs from `main` (`publish-desktop-updates.yml`, `scripts/sign-updater-manifest.sh`). The
+signs from `main` (`publish-desktop-updates.yml`, `scripts/sign-update-manifest.sh`). The
 decision is
 [the updater trusts ML-DSA-87 and ECDSA P-384 pairs](../adr/2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md);
 the first record is [the in-app updater](2026-11-08-in-app-updater.md); the living model is

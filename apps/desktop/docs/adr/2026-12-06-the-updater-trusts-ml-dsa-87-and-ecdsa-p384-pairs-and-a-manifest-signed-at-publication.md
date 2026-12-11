@@ -41,8 +41,8 @@ of it before both verify, then requires the manifest's `format`, the `stable` ch
 id and a final version newer than the app. The bundle's download stops at the signed size and is
 refused unless its SHA-512 is the signed one (`updater/download.rs`).
 
-**Only publication signs.** `release-desktop.yml` holds no updater key: it writes an unsigned
-manifest, `kubetail-desktop-<version>-updater-manifest.json`, which `SHA512SUMS` lists and the
+**Only publication signs.** `release-desktop.yml` holds no update key: it writes an unsigned
+manifest, `kubetail-desktop-<version>-update-manifest.json`, which `SHA512SUMS` lists and the
 release key pair signs with every other file, and which the build attests. Publishing a final runs
 `desktop-released.yml`, which holds no secret and dispatches `publish-desktop-updates.yml` on
 `main` with the version as data. Its `sign` job runs `main`'s code and key policy in
@@ -55,7 +55,7 @@ no key, and accepts envelopes only from a `sign` of the same attempt.
 
 **The bucket holds exactly the envelopes publication signed.** `upload` deletes every other live
 `latest-<id>.json`, a retired pair's included, and refuses a version older than any live one without
-`force` (`scripts/plan-updater-upload.sh`). An app built when a retired pair was current then
+`force` (`scripts/plan-update-upload.sh`). An app built when a retired pair was current then
 reads that pair's endpoint as absent and takes the next pair's offer. Withdrawing a bad release is
 a dispatch of the last good final with `force`.
 
