@@ -3,6 +3,7 @@ title: Move the repo to Go 1.27
 date: 2026-12-04
 scope: repo
 status: Accepted
+amended_by: 2026-12-11-keep-the-packages-go-floor-apart-from-the-ci-pin.md
 ---
 
 # Move the repo to Go 1.27

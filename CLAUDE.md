@@ -58,7 +58,7 @@ Four modules under the root `go.work`: `cli`, `dashboard`, `cluster/api` and `li
 - **Imports point one way.** `libs/go-common` imports no sibling. `dashboard` and `cluster/api` import `libs/go-common` alone. `cli` imports `libs/go-common` and exactly two Dashboard packages, `dashboard/pkg/app` and `dashboard/pkg/config`. Nothing imports `cli` or `cluster/api`.
 - **Each module builds without `go.work`**, as the release builds do. Every `go.mod` carries a `replace` for each sibling it imports and a complete `go.sum`. A new import of a sibling module needs the `replace`, and a `COPY` in the component's `Dockerfile`, to the same relative place it has in the repo. → [ADR: each Go module builds without go.work](docs/adr/2026-11-09-each-go-module-builds-without-go-work.md)
 - **Every workspace module pins `fsnotify` to v1.8.0 with a `replace`**; keep the four in step. → [ADR: pin fsnotify to v1.8.0](docs/adr/2026-11-09-pin-fsnotify-to-v1-8-0.md)
-- **Go is 1.27**; CI and the Dockerfiles pin the patch version (`go-version` in `.github/actions/setup-environment/action.yml`).
+- **Go is 1.27**; CI and the Dockerfiles pin the patch version (`go-version` in `.github/actions/setup-environment/action.yml`). The `go` lines are the distro packages' floor and may trail the pin. → [ADR: keep the packages' Go floor apart from the CI pin](docs/adr/2026-12-11-keep-the-packages-go-floor-apart-from-the-ci-pin.md)
 
 ### Checks
 
