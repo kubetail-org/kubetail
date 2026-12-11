@@ -7,8 +7,9 @@ name: publish
 # A pre-release sends no `released`, so only finals are published. GitHub
 # allows 50 unique reusable workflows per caller.
 #
-# A called job that needs a secret declares `environment: production` and reads
-# that environment's secrets itself, so no call passes secrets.
+# A called workflow sees only the secrets its call passes, even in a job that
+# declares `environment: production`, so each call whose workflow reads one
+# passes `secrets: inherit`; that job's environment then supplies them.
 
 permissions:
   contents: read
@@ -25,6 +26,7 @@ jobs:
       github.repository == 'kubetail-org/kubetail'
       && startsWith(github.event.release.tag_name, 'cli/v')
     uses: ./.github/workflows/publish-cli-alpine.yml
+    secrets: inherit
     permissions:
       contents: read
 
@@ -34,6 +36,7 @@ jobs:
       github.repository == 'kubetail-org/kubetail'
       && startsWith(github.event.release.tag_name, 'cli/v')
     uses: ./.github/workflows/publish-cli-aur.yml
+    secrets: inherit
     permissions:
       contents: read
 
@@ -43,6 +46,7 @@ jobs:
       github.repository == 'kubetail-org/kubetail'
       && startsWith(github.event.release.tag_name, 'cli/v')
     uses: ./.github/workflows/publish-cli-chocolatey.yml
+    secrets: inherit
     permissions:
       contents: read
 
@@ -52,6 +56,7 @@ jobs:
       github.repository == 'kubetail-org/kubetail'
       && startsWith(github.event.release.tag_name, 'cli/v')
     uses: ./.github/workflows/publish-cli-copr.yml
+    secrets: inherit
     permissions:
       contents: read
 
@@ -61,6 +66,7 @@ jobs:
       github.repository == 'kubetail-org/kubetail'
       && startsWith(github.event.release.tag_name, 'cli/v')
     uses: ./.github/workflows/publish-cli-guru.yml
+    secrets: inherit
     permissions:
       contents: read
 
@@ -79,6 +85,7 @@ jobs:
       github.repository == 'kubetail-org/kubetail'
       && startsWith(github.event.release.tag_name, 'cli/v')
     uses: ./.github/workflows/publish-cli-launchpad.yml
+    secrets: inherit
     permissions:
       contents: read
 
@@ -88,6 +95,7 @@ jobs:
       github.repository == 'kubetail-org/kubetail'
       && startsWith(github.event.release.tag_name, 'cli/v')
     uses: ./.github/workflows/publish-cli-macports.yml
+    secrets: inherit
     permissions:
       contents: read
 
@@ -97,6 +105,7 @@ jobs:
       github.repository == 'kubetail-org/kubetail'
       && startsWith(github.event.release.tag_name, 'cli/v')
     uses: ./.github/workflows/publish-cli-obs.yml
+    secrets: inherit
     permissions:
       contents: read
 
@@ -106,6 +115,7 @@ jobs:
       github.repository == 'kubetail-org/kubetail'
       && startsWith(github.event.release.tag_name, 'cli/v')
     uses: ./.github/workflows/publish-cli-snapcraft.yml
+    secrets: inherit
     permissions:
       contents: read
 
@@ -115,6 +125,7 @@ jobs:
       github.repository == 'kubetail-org/kubetail'
       && startsWith(github.event.release.tag_name, 'cli/v')
     uses: ./.github/workflows/publish-cli-winget.yml
+    secrets: inherit
     permissions:
       contents: read
 
@@ -124,6 +135,7 @@ jobs:
       github.repository == 'kubetail-org/kubetail'
       && startsWith(github.event.release.tag_name, 'desktop/v')
     uses: ./.github/workflows/publish-desktop-aur.yml
+    secrets: inherit
     permissions:
       contents: read
 
@@ -133,6 +145,7 @@ jobs:
       github.repository == 'kubetail-org/kubetail'
       && startsWith(github.event.release.tag_name, 'desktop/v')
     uses: ./.github/workflows/publish-desktop-chocolatey.yml
+    secrets: inherit
     permissions:
       contents: read
 
@@ -142,6 +155,7 @@ jobs:
       github.repository == 'kubetail-org/kubetail'
       && startsWith(github.event.release.tag_name, 'desktop/v')
     uses: ./.github/workflows/publish-desktop-copr.yml
+    secrets: inherit
     permissions:
       contents: read
 
@@ -151,6 +165,7 @@ jobs:
       github.repository == 'kubetail-org/kubetail'
       && startsWith(github.event.release.tag_name, 'desktop/v')
     uses: ./.github/workflows/publish-desktop-guru.yml
+    secrets: inherit
     permissions:
       contents: read
 
@@ -160,6 +175,7 @@ jobs:
       github.repository == 'kubetail-org/kubetail'
       && startsWith(github.event.release.tag_name, 'desktop/v')
     uses: ./.github/workflows/publish-desktop-launchpad.yml
+    secrets: inherit
     permissions:
       contents: read
 
@@ -169,6 +185,7 @@ jobs:
       github.repository == 'kubetail-org/kubetail'
       && startsWith(github.event.release.tag_name, 'desktop/v')
     uses: ./.github/workflows/publish-desktop-macports.yml
+    secrets: inherit
     permissions:
       contents: read
 
@@ -178,6 +195,7 @@ jobs:
       github.repository == 'kubetail-org/kubetail'
       && startsWith(github.event.release.tag_name, 'desktop/v')
     uses: ./.github/workflows/publish-desktop-obs.yml
+    secrets: inherit
     permissions:
       contents: read
 
@@ -187,6 +205,7 @@ jobs:
       github.repository == 'kubetail-org/kubetail'
       && startsWith(github.event.release.tag_name, 'desktop/v')
     uses: ./.github/workflows/publish-desktop-winget.yml
+    secrets: inherit
     permissions:
       contents: read
 
