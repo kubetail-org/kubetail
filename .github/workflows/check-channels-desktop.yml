@@ -172,7 +172,7 @@ jobs:
   # ppa:kubetail/kubetail, on each series publish-desktop-launchpad.yml
   # uploads to; a new Ubuntu release's series is added here by hand. The
   # package builds for amd64 and arm64 alone, so no arch is emulated.
-  linux-apt:
+  linux-launchpad:
     name: Install and Check · Launchpad (${{ matrix.series }}, ${{ matrix.arch }})
     needs: plan
     strategy:
@@ -204,7 +204,7 @@ jobs:
       options: --user 0 --platform linux/${{ matrix.arch }}
     env:
       DEBIAN_FRONTEND: noninteractive
-      TRIPLET: apt_${{ matrix.series }}_${{ matrix.arch }}
+      TRIPLET: launchpad_${{ matrix.series }}_${{ matrix.arch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -243,8 +243,8 @@ jobs:
 
   # home:kubetail/kubetail-desktop on OBS, on each repository its project
   # builds for; a new Leap's repository is added here by hand.
-  linux-zypper:
-    name: Install and Check · OBS zypper (${{ matrix.os }}, ${{ matrix.arch }})
+  linux-obs:
+    name: Install and Check · OBS (${{ matrix.os }}, ${{ matrix.arch }})
     needs: plan
     strategy:
       fail-fast: false
@@ -274,7 +274,7 @@ jobs:
       options: --user 0 --platform linux/${{ matrix.arch }}
     env:
       REPO_URL: https://download.opensuse.org/repositories/home:/kubetail/${{ matrix.repo }}/
-      TRIPLET: zypper_${{ matrix.os }}_${{ matrix.arch }}
+      TRIPLET: obs_${{ matrix.os }}_${{ matrix.arch }}
     steps:
       # The image has no git, so checkout unpacks a tarball.
       - name: Setup
@@ -366,8 +366,8 @@ jobs:
       - plan
       - linux-copr
       - linux-aur
-      - linux-apt
-      - linux-zypper
+      - linux-launchpad
+      - linux-obs
       - updates
     runs-on: ubuntu-24.04
     if: always() && needs.plan.result == 'success'
@@ -411,19 +411,19 @@ jobs:
             for series in noble resolute stonking; do
               row="| $series |"
               for arch in amd64 arm64; do
-                row+=" $(cat "results/apt_${series}_${arch}.txt" 2>/dev/null || true) |"
+                row+=" $(cat "results/launchpad_${series}_${arch}.txt" 2>/dev/null || true) |"
               done
               echo "$row"
             done
             echo ""
-            echo "## OBS zypper"
+            echo "## OBS"
             echo ""
             echo "| OS | amd64 | arm64 |"
             echo "| --- | --- | --- |"
             for os in opensuse-tumbleweed opensuse-leap-16.0; do
               row="| $os |"
               for arch in amd64 arm64; do
-                row+=" $(cat "results/zypper_${os}_${arch}.txt" 2>/dev/null || true) |"
+                row+=" $(cat "results/obs_${os}_${arch}.txt" 2>/dev/null || true) |"
               done
               echo "$row"
             done
