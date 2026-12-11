@@ -33,7 +33,7 @@ jobs:
   # dnf would pick. No UBI 10 image is known to resolve the app's EPEL
   # dependencies, so rhel+epel-10's build installs on CentOS Stream 10.
   linux-copr:
-    name: Install and Check · COPR (${{ matrix.chroot }}, ${{ matrix.arch }})
+    name: COPR (${{ matrix.chroot }}, ${{ matrix.arch }})
     needs: plan
     strategy:
       fail-fast: false
@@ -95,17 +95,30 @@ jobs:
           dnf config-manager --set-enabled crb
           dnf -y install epel-release
 
+      # Mageia's dnf5 has no copr command, so its repository is added as
+      # COPR's repo file would add it.
       - name: Install
         run: |
-          dnf -y copr enable kubetail/kubetail "$CHROOT-$(uname -m)"
+          if [ "$CHROOT" = mageia-10 ]; then
+            cat > /etc/yum.repos.d/copr-kubetail.repo <<'EOF'
+          [copr-kubetail]
+          name=kubetail/kubetail
+          baseurl=https://download.copr.fedorainfracloud.org/results/kubetail/kubetail/mageia-10-$basearch/
+          gpgcheck=1
+          gpgkey=https://download.copr.fedorainfracloud.org/results/kubetail/kubetail/pubkey.gpg
+          EOF
+          else
+            dnf -y copr enable kubetail/kubetail "$CHROOT-$(uname -m)"
+          fi
           dnf -y install kubetail-desktop
 
       # The script reinstalls the downloaded package, a no-op, then fails on
-      # a library an installed program links and the system lacks.
+      # a library an installed program links and the system lacks. Fedora's
+      # dnf downloads the source package too.
       - name: Check
         run: |
           dnf -y download --destdir copr kubetail-desktop
-          bash apps/desktop/scripts/check-linux-package.sh copr/kubetail-desktop-*.rpm
+          bash apps/desktop/scripts/check-linux-package.sh copr/kubetail-desktop-*."$(uname -m)".rpm
 
           mkdir -p /tmp/results
           rpm -q --qf '%{VERSION}-%{RELEASE}\n' kubetail-desktop > "/tmp/results/${TRIPLET}.txt"
@@ -122,7 +135,7 @@ jobs:
   # Both AUR packages, built from their published PKGBUILDs, on the archlinux
   # image, which is amd64 alone: the aarch64 builds go unchecked.
   linux-aur:
-    name: Install and Check · AUR (${{ matrix.package }})
+    name: AUR (${{ matrix.package }})
     needs: plan
     strategy:
       fail-fast: false
@@ -173,7 +186,7 @@ jobs:
   # uploads to; a new Ubuntu release's series is added here by hand. The
   # package builds for amd64 and arm64 alone, so no arch is emulated.
   linux-launchpad:
-    name: Install and Check · Launchpad (${{ matrix.series }}, ${{ matrix.arch }})
+    name: Launchpad (${{ matrix.series }}, ${{ matrix.arch }})
     needs: plan
     strategy:
       fail-fast: false
@@ -244,7 +257,7 @@ jobs:
   # home:kubetail/kubetail-desktop on OBS, on each repository its project
   # builds for; a new Leap's repository is added here by hand.
   linux-obs:
-    name: Install and Check · OBS (${{ matrix.os }}, ${{ matrix.arch }})
+    name: OBS (${{ matrix.os }}, ${{ matrix.arch }})
     needs: plan
     strategy:
       fail-fast: false
@@ -276,10 +289,11 @@ jobs:
       REPO_URL: https://download.opensuse.org/repositories/home:/kubetail/${{ matrix.repo }}/
       TRIPLET: obs_${{ matrix.os }}_${{ matrix.arch }}
     steps:
-      # The image has no git, so checkout unpacks a tarball.
+      # The image has no git, so checkout unpacks a tarball; nor find, which
+      # the check runs.
       - name: Setup
         run: |
-          zypper -n install tar gzip
+          zypper -n install tar gzip findutils
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -316,7 +330,7 @@ jobs:
   # each platform's bundle must download at its signed size and SHA-512. It
   # reads no secret.
   updates:
-    name: Check · Updates
+    name: Updates
     needs: plan
     runs-on: ubuntu-24.04
     steps:

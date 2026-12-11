@@ -29,7 +29,7 @@ jobs:
       - run: "true"
 
   linux:
-    name: Install and Check · Linux (${{ matrix.mgr }}, ${{ matrix.os }}, ${{ matrix.arch }})
+    name: ${{ matrix.mgr }} (${{ matrix.os }}, ${{ matrix.arch }})
     needs: plan
     strategy:
       fail-fast: false
@@ -175,7 +175,7 @@ jobs:
 
   # Alpine's package, from edge's testing repository.
   linux-alpine:
-    name: Install and Check · Alpine (${{ matrix.arch }})
+    name: Alpine (${{ matrix.arch }})
     needs: plan
     strategy:
       fail-fast: false
@@ -225,7 +225,7 @@ jobs:
 
   # The Launchpad PPA, on each series it builds for.
   linux-launchpad:
-    name: Install and Check · Launchpad (${{ matrix.series }}, ${{ matrix.arch }})
+    name: Launchpad (${{ matrix.series }}, ${{ matrix.arch }})
     needs: plan
     strategy:
       fail-fast: false
@@ -287,7 +287,7 @@ jobs:
 
   # As linux-launchpad, on the architectures GitHub hosts no runner of, emulated.
   linux-launchpad-emulated:
-    name: Install and Check · Launchpad emulated (${{ matrix.series }}, ${{ matrix.arch }})
+    name: Launchpad emulated (${{ matrix.series }}, ${{ matrix.arch }})
     needs: plan
     strategy:
       fail-fast: false
@@ -357,7 +357,7 @@ jobs:
           retention-days: 1
 
   linux-copr:
-    name: Install and Check · COPR (${{ matrix.os }}, ${{ matrix.arch }})
+    name: COPR (${{ matrix.os }}, ${{ matrix.arch }})
     needs: plan
     strategy:
       fail-fast: false
@@ -430,7 +430,7 @@ jobs:
 
   # OBS's repositories, through dnf.
   linux-obs-dnf:
-    name: Install and Check · OBS dnf (${{ matrix.os }}, ${{ matrix.arch }})
+    name: OBS dnf (${{ matrix.os }}, ${{ matrix.arch }})
     needs: plan
     strategy:
       fail-fast: false
@@ -509,7 +509,7 @@ jobs:
 
   # The Snap Store's snap, on ubuntu-24.04.
   linux-snapcraft:
-    name: Install and Check · Snapcraft (${{ matrix.arch }})
+    name: Snapcraft (${{ matrix.arch }})
     needs: plan
     strategy:
       fail-fast: false
@@ -550,7 +550,7 @@ jobs:
 
   # OBS's repositories, through zypper.
   linux-obs-zypper:
-    name: Install and Check · OBS zypper (${{ matrix.os }}, ${{ matrix.arch }})
+    name: OBS zypper (${{ matrix.os }}, ${{ matrix.arch }})
     needs: plan
     strategy:
       fail-fast: false
@@ -607,7 +607,7 @@ jobs:
       - *upload_step
 
   macos:
-    name: Install and Check · macOS (${{ matrix.mgr }}, ${{ matrix.os }}, ${{ matrix.arch }})
+    name: ${{ matrix.mgr }} (${{ matrix.os }}, ${{ matrix.arch }})
     needs: plan
     strategy:
       fail-fast: false
@@ -709,7 +709,7 @@ jobs:
       - *upload_step
 
   windows:
-    name: Install and Check · Windows (${{ matrix.mgr }}, ${{ matrix.arch }})
+    name: ${{ matrix.mgr }} (windows, ${{ matrix.arch }})
     needs: plan
     strategy:
       fail-fast: false
@@ -847,7 +847,7 @@ jobs:
 
   # release-cli.yml's assets, through www.kubetail.com/install.sh.
   install-sh:
-    name: Install and Check · install.sh (${{ matrix.os }}, ${{ matrix.arch }})
+    name: install.sh (${{ matrix.os }}, ${{ matrix.arch }})
     needs: plan
     strategy:
       fail-fast: false
@@ -908,7 +908,7 @@ jobs:
   # The kubetail-cli image release-docker.yml publishes, at its latest final,
   # from Docker Hub and GHCR.
   docker:
-    name: Install and Check · Docker (${{ matrix.arch }})
+    name: Docker (${{ matrix.arch }})
     needs: plan
     strategy:
       fail-fast: false
@@ -953,7 +953,7 @@ jobs:
   # trails a final released more than two hours ago means that run is paused
   # or failing.
   nix-current:
-    name: Check · Nix version
+    name: Nix version
     needs: plan
     runs-on: ubuntu-24.04
     env:

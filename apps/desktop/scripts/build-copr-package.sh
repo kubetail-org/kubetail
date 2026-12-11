@@ -3,9 +3,9 @@
 # into <out dir>, as COPR builds it for the chroot <image> stands in for:
 # rpmbuild -bb on the spec render-copr-spec.sh prints, in an <image> container
 # started with --network none. The container first enables the repositories
-# that chroot builds with, through enable-copr-repos.sh, and installs the
-# spec's BuildRequires from them, so the build uses that chroot's Go and Rust,
-# and a dependency the archive lacks fails it. check-builds-desktop.yml runs it
+# that chroot builds with and installs the spec's BuildRequires from them, so
+# the build uses that chroot's Go and Rust, and a dependency the archive lacks
+# fails it. check-builds-desktop.yml runs it
 # daily on main.
 #
 # Usage: scripts/build-copr-package.sh <image> <archive> <out dir>   (needs docker)
@@ -40,10 +40,29 @@ bash "$scripts/render-copr-spec.sh" "$version" "$archive" >"$work/SPECS/kubetail
 # The spec's Source0, by the name rpmbuild looks for.
 cp "$archive" "$work/SOURCES/$name"
 
-# The chroot's repositories first, then the spec's BuildRequires from them.
-# rpmspec lists them on Fedora's dnf5 and the others' dnf4 alike.
-docker run --name "$builder" -v "$work/SPECS:/specs:ro" -v "$scripts:/scripts:ro" "$image" bash -euo pipefail -c '
-  bash /scripts/enable-copr-repos.sh
+# Each chroot's repositories, as COPR sets them: epel-10 builds on CentOS
+# Stream 10 with CRB and EPEL; mageia-10 also takes Rust and Go from the
+# kubetail/rust and kubetail/golang COPR projects. rpmspec lists the
+# BuildRequires on Fedora's dnf5 and the others' dnf4 alike.
+docker run --name "$builder" -v "$work/SPECS:/specs:ro" "$image" bash -euo pipefail -c '
+  . /etc/os-release
+  case "$ID" in
+    centos)
+      dnf install -y dnf-plugins-core epel-release
+      dnf config-manager --set-enabled crb
+      ;;
+    mageia)
+      for project in rust golang; do
+        cat >"/etc/yum.repos.d/copr-kubetail-$project.repo" <<EOF
+[copr-kubetail-$project]
+name=kubetail/$project
+baseurl=https://download.copr.fedorainfracloud.org/results/kubetail/$project/mageia-$VERSION_ID-\$basearch/
+gpgcheck=1
+gpgkey=https://download.copr.fedorainfracloud.org/results/kubetail/$project/pubkey.gpg
+EOF
+      done
+      ;;
+  esac
   dnf install -y rpm-build
   mapfile -t requires < <(rpmspec -q --buildrequires /specs/kubetail-desktop.spec)
   dnf install -y "${requires[@]}"'
