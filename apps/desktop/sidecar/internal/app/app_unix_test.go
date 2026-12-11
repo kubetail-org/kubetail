@@ -707,7 +707,7 @@ const (
 	azTenant = "0000000a-0000-0000-0000-000000000000"
 	// azConverge bounds a command running az, whose first run in a fresh
 	// configuration directory takes seconds, more on a loaded runner.
-	azConverge = 2 * time.Minute
+	azConverge = 4 * time.Minute
 )
 
 // fakeAzLogin is the user's az as Azure's mount reads it: signed into one

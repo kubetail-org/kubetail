@@ -48,8 +48,9 @@ import (
 )
 
 // e2eConverge bounds each wait of an end-to-end test: the probes, the mirror,
-// a turn and a sandboxed kubectl all sit between a write and its effect.
-const e2eConverge = 30 * time.Second
+// a turn and a sandboxed kubectl all sit between a write and its effect. It is
+// a failsafe: a loaded runner under -race -cpu 1 slows each of them severalfold.
+const e2eConverge = 2 * time.Minute
 
 // fakeCluster is an API server answering what the connection's probes, the
 // mirror and kubectl ask of a cluster holding two pods in default, a delete of
