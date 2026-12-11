@@ -52,7 +52,7 @@ and so do `Read`, `Write` and `Edit` without a request.
   list stores or the login shell answered, whatever its state, a system or toolchain Read path,
   and `sandbox.NoWrite` — the shells' startup files and folders, launchd's agents, systemd's units,
   at their resolved targets (`TestAWriteGrantOnCodeThatRunsIsRefused`,
-  `TestCheckFolderRefusesEachRule`). The home is read-only.
+  `TestCheckRefusesEachRule`). The home is read-only.
 - **A file tool walks a granted path by handle from `/`.** The grant's own folder is checked like
   every other, a link inside the grant is followed only while it stays inside, and each handle is
   compared with the closed paths, so a link — swapped in or not — never leads it into a closed
