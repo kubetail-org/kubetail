@@ -22,7 +22,7 @@ apps/desktop/sidecar/internal/services/providercredentials/CLAUDE.md: 3840
 apps/desktop/sidecar/internal/services/settings/CLAUDE.md: 8192
 apps/desktop/sidecar/internal/tools/CLAUDE.md: 25600
 apps/desktop/src-tauri/CLAUDE.md: 25216
-apps/desktop/src-tauri/linux/CLAUDE.md: 7168
+apps/desktop/src-tauri/linux/CLAUDE.md: 7680
 apps/desktop/src-tauri/src/updater/CLAUDE.md: 3584
 apps/desktop/src/CLAUDE.md: 25088
 apps/desktop/src/components/chat/CLAUDE.md: 19456
