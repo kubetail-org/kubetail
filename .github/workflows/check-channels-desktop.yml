@@ -252,8 +252,6 @@ jobs:
         os:
           - opensuse-tumbleweed
           - opensuse-leap-16.0
-          - opensuse-leap-15.6
-          - opensuse-leap-15.5
         arch:
           - amd64
           - arm64
@@ -270,12 +268,6 @@ jobs:
           - os: opensuse-leap-16.0
             image: opensuse/leap:16.0
             repo: "16.0"
-          - os: opensuse-leap-15.6
-            image: opensuse/leap:15.6
-            repo: "15.6"
-          - os: opensuse-leap-15.5
-            image: opensuse/leap:15.5
-            repo: "15.5"
     runs-on: ${{ matrix.runner }}
     container:
       image: ${{ matrix.image }}
@@ -428,7 +420,7 @@ jobs:
             echo ""
             echo "| OS | amd64 | arm64 |"
             echo "| --- | --- | --- |"
-            for os in opensuse-tumbleweed opensuse-leap-16.0 opensuse-leap-15.6 opensuse-leap-15.5; do
+            for os in opensuse-tumbleweed opensuse-leap-16.0; do
               row="| $os |"
               for arch in amd64 arm64; do
                 row+=" $(cat "results/zypper_${os}_${arch}.txt" 2>/dev/null || true) |"
