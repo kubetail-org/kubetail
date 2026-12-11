@@ -37,10 +37,10 @@ func otherCase(t *testing.T, dir string) string {
 // On a volume that folds case, a typed folder in another case opens, but is
 // left out naming the disk's spelling, which the sandbox's profile matches.
 func TestATypedFolderInAnotherCaseIsLeftOut(t *testing.T) {
-	z := newBoundaries(t)
-	dir := z.dir(t, "home/tools")
+	b := newBoundaries(t)
+	dir := b.dir(t, "home/tools")
 
-	got := checked(z, typedFolder(otherCase(t, dir)))
+	got := checked(b, typedFolder(otherCase(t, dir)))
 	assert.False(t, got[0].Searched)
 	assert.Contains(t, got[0].Reason, "is spelled "+dir)
 }

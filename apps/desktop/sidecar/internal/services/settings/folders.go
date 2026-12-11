@@ -40,11 +40,11 @@ type snapshot struct {
 }
 
 // takeSnapshot reads the disk.
-func takeSnapshot(z foldercheck.Boundaries) *snapshot {
+func takeSnapshot(b foldercheck.Boundaries) *snapshot {
 	wide, _ := realpath.Canonical(wideDirs)
-	snap := &snapshot{boundaries: z, wideDirs: wide}
-	if z.Home != "" {
-		home, _ := realpath.Canonical([]string{z.Home})
+	snap := &snapshot{boundaries: b, wideDirs: wide}
+	if b.Home != "" {
+		home, _ := realpath.Canonical([]string{b.Home})
 		snap.home = home[0]
 	}
 	return snap
@@ -178,7 +178,7 @@ var (
 
 // checkFunc is a check of a folder grant, foldercheck.Check or
 // foldercheck.CheckStored.
-type checkFunc func(path string, access foldercheck.Access, z foldercheck.Boundaries, pathNoWrite []string) error
+type checkFunc func(path string, access foldercheck.Access, b foldercheck.Boundaries, pathNoWrite []string) error
 
 // CheckFolder is foldercheck.Check against the snapshot's boundaries, resolved
 // now, and the PATH's NoWrite folders (PathNoWrite). Its disk reads are
@@ -257,11 +257,11 @@ func (s *Service) ClosedFolders(ctx context.Context) ([]string, error) {
 	return snap.boundaries.Open.Deny, nil
 }
 
-// SystemReads is what every run reads, in the groups Settings draws. Each run
+// SandboxReads is what every run reads, in the groups Settings draws. Each run
 // reads its boundaries afresh, so this does too rather than read the snapshot: a
 // toolchain installed since shows as read. The zero Reads on a machine with
 // no sandbox; errBoundariesTimeout when the boundaries run past the bound.
-func (s *Service) SystemReads(ctx context.Context) (sandbox.Reads, error) {
+func (s *Service) SandboxReads(ctx context.Context) (sandbox.Reads, error) {
 	if s.boundaries == nil {
 		return sandbox.Reads{}, nil
 	}

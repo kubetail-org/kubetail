@@ -327,14 +327,14 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 - **Where:** `sidecar/internal/run/foldercheck/foldercheck.go`, `sidecar/internal/run/sandbox/lists*.go`
 - **Records:** [path grants](../security/2026-10-04-path-grants.md)
 - `TestAFixedMountCannotBeGranted`, `TestTmpIsAFixedMountOnLinux` — no grant reaches a mount every run has its own of.
-- `TestCheckFolderRefusesEachRule` — the folder check refuses each rule.
+- `TestCheckRefusesEachRule` — the folder check refuses each rule.
 
 ### SBX-45
 
 - **Where:** `sidecar/internal/run/foldercheck/foldercheck.go`, `sidecar/internal/services/settings/folders.go`, `sidecar/internal/run/sandbox/lists*.go`
 - **Records:** [path grants](../security/2026-10-04-path-grants.md)
 - `TestAWriteGrantOnCodeThatRunsIsRefused` — a startup file at its resolved target included.
-- `TestCheckFolderRefusesEachRule` — the folder check refuses each rule.
+- `TestCheckRefusesEachRule` — the folder check refuses each rule.
 - `TestAWriteGrantOnAShellFolderIsRefusedWithoutPath`, `TestAWriteGrantOnATypedPathFolderIsRefused` — a folder of the `PATH` setting, typed or from the login shell, whatever the setting says of the shell's.
 - `TestARunKeepsItsNoWriteAfterTheSettingChanges` — a run keeps its `NoWrite` after the setting changes.
 - `TestAFolderCheckReadsOneSnapshot` — a typed `PATH` folder expands over the home of the boundaries the check reads, also when a `SetShellPath` lands during the check.
@@ -361,7 +361,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 - `TestTheReadGroupsAddUpToWhatEveryRunReads`, `TestSystemGroupsItsReads` — the groups are the policy's Read rules, by where each comes from, and a folder no run may read is in none, nor a System folder the machine lacks.
 - `TestAToolchainLinkToAClosedFolderIsNotRead`, `TestSystemLeavesOutTheNeverPaths` — a Read on the very folder of a Deny is in no group, and one inside a closed folder is; nor is a path the denied-always list holds.
 - `TestAStoredGrantOutlivesABoundariesTimeout`, `keeps the grants when the lists are unknown` — a mount stalled since launch leaves the stored grants drawn and removable.
-- `TestSettingsReadTheSandboxsGroups`, `TestSystemReadsAreReadAfresh`, `TestSandboxReadsStateWatchFollowsThePath` — Settings serves the groups the sandbox builds, read afresh as a run reads them, and a read past the bound fails.
+- `TestSettingsReadTheSandboxsGroups`, `TestSandboxReadsAreReadAfresh`, `TestSandboxReadsStateWatchFollowsThePath` — Settings serves the groups the sandbox builds, read afresh as a run reads them, and a read past the bound fails.
 - `TestADrawnListPastTheBoundFails`, `TestAStuckReadOfTheBoundariesIsShared`, `TestTheGrantsNeverReadWhatEveryRunReads`, `keeps the grants while what every command reads is unknown` — a stalled mount fails only what draws from it, strands one read, and never hides the grants.
 - `TestReadsOutsideDropsTheFoldersInsideKubetailsDirectories`, `TestSettingsReadTheSandboxsGroups` — a folder inside Kubetail's directories is in no group.
 - `lists each toolchain location's folders, saying which every command reads`, `lists the system folders every command reads, collapsed` — each path and location name is drawn through `VisibleText`.

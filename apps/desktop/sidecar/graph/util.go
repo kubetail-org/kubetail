@@ -795,7 +795,7 @@ func (r *Resolver) sandboxReads(ctx context.Context) (*model.SandboxReads, error
 	if !r.SandboxState.Available {
 		return out, nil
 	}
-	reads, err := r.Settings.SystemReads(ctx)
+	reads, err := r.Settings.SandboxReads(ctx)
 	if err != nil {
 		return nil, err
 	}

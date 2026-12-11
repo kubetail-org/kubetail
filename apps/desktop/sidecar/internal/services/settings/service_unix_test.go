@@ -47,28 +47,28 @@ func newBoundaries(t *testing.T) *boundaryFixture {
 	// Not under /tmp, which a typed folder's check refuses on Linux as a
 	// mount every run has its own of.
 	base := testutil.GrantableDir(t)
-	z := &boundaryFixture{
+	b := &boundaryFixture{
 		base:   base,
 		open:   dirWithMode(t, base, "open", 0o755),
 		closed: dirWithMode(t, base, "open/closed", 0o755),
 		home:   dirWithMode(t, base, "home", 0o755),
 		never:  dirWithMode(t, base, "never", 0o755),
 	}
-	z.boundaries = foldercheck.Boundaries{Never: []string{z.never}, Open: sandbox.FilePolicy{Read: []string{z.open}, Deny: []string{z.closed}}}
-	return z
+	b.boundaries = foldercheck.Boundaries{Never: []string{b.never}, Open: sandbox.FilePolicy{Read: []string{b.open}, Deny: []string{b.closed}}}
+	return b
 }
 
 // dir makes a folder under the fixture's base and answers its path.
-func (z *boundaryFixture) dir(t *testing.T, rel string) string {
+func (b *boundaryFixture) dir(t *testing.T, rel string) string {
 	t.Helper()
-	return dirWithMode(t, z.base, rel, 0o755)
+	return dirWithMode(t, b.base, rel, 0o755)
 }
 
-// newTestService is a Service over a fresh app.db, judging by z.
-func newTestService(t *testing.T, z *boundaryFixture, resolve func(context.Context) ([]string, error)) *Service {
+// newTestService is a Service over a fresh app.db, judging by b.
+func newTestService(t *testing.T, b *boundaryFixture, resolve func(context.Context) ([]string, error)) *Service {
 	t.Helper()
 	store := newStore(t)
-	return NewService(store, func() foldercheck.Boundaries { return z.boundaries }, resolve, nil, "")
+	return NewService(store, func() foldercheck.Boundaries { return b.boundaries }, resolve, nil, "")
 }
 
 // shellDirs is the shell_path row, split; nil with none.
@@ -86,30 +86,30 @@ func shellDirs(t *testing.T, s *Service) []string {
 // A read of the shell is stored as it answered, and says whether it changed
 // the row.
 func TestSetShellPathAnswersWhetherItChanged(t *testing.T) {
-	z := newBoundaries(t)
-	s := newTestService(t, z, nil)
-	a, b := z.dir(t, "open/a"), z.dir(t, "home/b")
+	b := newBoundaries(t)
+	s := newTestService(t, b, nil)
+	dirA, dirB := b.dir(t, "open/a"), b.dir(t, "home/b")
 
-	changed, err := s.SetShellPath(t.Context(), []string{a, b, "bin"})
+	changed, err := s.SetShellPath(t.Context(), []string{dirA, dirB, "bin"})
 	require.NoError(t, err)
 	assert.True(t, changed)
-	assert.Equal(t, []string{a, b, "bin"}, shellDirs(t, s), "stored unfiltered, as the shell answered")
+	assert.Equal(t, []string{dirA, dirB, "bin"}, shellDirs(t, s), "stored unfiltered, as the shell answered")
 
-	changed, err = s.SetShellPath(t.Context(), []string{a, b, "bin"})
+	changed, err = s.SetShellPath(t.Context(), []string{dirA, dirB, "bin"})
 	require.NoError(t, err)
 	assert.False(t, changed)
 
 	_, err = s.SetShellPath(t.Context(), nil)
 	assert.ErrorIs(t, err, ErrEmptyShellPath)
-	assert.Equal(t, []string{a, b, "bin"}, shellDirs(t, s))
+	assert.Equal(t, []string{dirA, dirB, "bin"}, shellDirs(t, s))
 }
 
 // Each read of the shell retakes the boundaries, so a folder closed since reaches
 // the folder checks, and pings the watchers, though the PATH is the same.
 func TestARefreshRetakesTheBoundaries(t *testing.T) {
-	z := newBoundaries(t)
-	s := newTestService(t, z, nil)
-	dir := z.dir(t, "open/bin")
+	b := newBoundaries(t)
+	s := newTestService(t, b, nil)
+	dir := b.dir(t, "open/bin")
 	rx := s.ListenForSandboxPathChanges()
 	t.Cleanup(rx.Close)
 
@@ -117,18 +117,18 @@ func TestARefreshRetakesTheBoundaries(t *testing.T) {
 	require.NoError(t, err)
 	closed, err := s.ClosedFolders(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, []string{z.closed}, closed)
+	assert.Equal(t, []string{b.closed}, closed)
 	_, err = rx.TryRecv()
 	require.NoError(t, err)
 
-	later := z.dir(t, "open/later")
-	z.boundaries.Open.Deny = append(z.boundaries.Open.Deny, later)
+	later := b.dir(t, "open/later")
+	b.boundaries.Open.Deny = append(b.boundaries.Open.Deny, later)
 	changed, err := s.SetShellPath(t.Context(), []string{dir})
 	require.NoError(t, err)
 	assert.False(t, changed)
 	closed, err = s.ClosedFolders(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, []string{z.closed, later}, closed)
+	assert.Equal(t, []string{b.closed, later}, closed)
 	_, err = rx.TryRecv()
 	assert.NoError(t, err, "an unchanged PATH still pings")
 }
@@ -136,9 +136,9 @@ func TestARefreshRetakesTheBoundaries(t *testing.T) {
 // Reads of the shell run one at a time, so an older one never lands after a
 // newer one.
 func TestShellPathWritesRunOneAtATime(t *testing.T) {
-	z := newBoundaries(t)
-	s := newTestService(t, z, nil)
-	first, second := z.dir(t, "open/first"), z.dir(t, "open/second")
+	b := newBoundaries(t)
+	s := newTestService(t, b, nil)
+	first, second := b.dir(t, "open/first"), b.dir(t, "open/second")
 	// Each write retakes the boundaries before it writes; the first holds there
 	// until released.
 	reading := testutil.NewProbe[struct{}](2)
@@ -169,9 +169,9 @@ func TestShellPathWritesRunOneAtATime(t *testing.T) {
 // A write waiting on the one before it gives up at its bound, and one whose
 // boundaries run past it writes nothing.
 func TestAShellPathWriteIsBounded(t *testing.T) {
-	z := newBoundaries(t)
-	s := newTestService(t, z, nil)
-	dir := z.dir(t, "open/bin")
+	b := newBoundaries(t)
+	s := newTestService(t, b, nil)
+	dir := b.dir(t, "open/bin")
 	s.diskTimeout = time.Millisecond
 
 	s.writing <- struct{}{}
@@ -185,7 +185,7 @@ func TestAShellPathWriteIsBounded(t *testing.T) {
 	t.Cleanup(func() { close(release) })
 	s.boundaries = func() foldercheck.Boundaries {
 		<-release
-		return z.boundaries
+		return b.boundaries
 	}
 	_, err := s.SetShellPath(t.Context(), []string{dir})
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
@@ -195,9 +195,9 @@ func TestAShellPathWriteIsBounded(t *testing.T) {
 // A tracked tool whose first open folder moves is logged once, after the
 // write, and a probe that hangs never holds it.
 func TestAMovedToolIsLogged(t *testing.T) {
-	z := newBoundaries(t)
-	s := newTestService(t, z, nil)
-	kept, fresh, closed := z.dir(t, "open/kept"), z.dir(t, "open/fresh"), z.dir(t, "home/bin")
+	b := newBoundaries(t)
+	s := newTestService(t, b, nil)
+	kept, fresh, closed := b.dir(t, "open/kept"), b.dir(t, "open/fresh"), b.dir(t, "home/bin")
 	for _, dir := range []string{kept, fresh, closed} {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "kubectl"), nil, 0o755))
 	}
@@ -217,9 +217,9 @@ func TestAMovedToolIsLogged(t *testing.T) {
 
 // A probe of a tool that hangs never holds the write.
 func TestAHungToolProbeDoesNotHoldTheWrite(t *testing.T) {
-	z := newBoundaries(t)
-	s := newTestService(t, z, nil)
-	dir := z.dir(t, "open/bin")
+	b := newBoundaries(t)
+	s := newTestService(t, b, nil)
+	dir := b.dir(t, "open/bin")
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	probed := make(chan string, 16)
@@ -239,11 +239,11 @@ func TestAHungToolProbeDoesNotHoldTheWrite(t *testing.T) {
 // A read of the shell that fails, or answers no PATH, keeps the last PATH
 // and says why; one that answers clears the fault.
 func TestAFailedShellReadKeepsTheLastPath(t *testing.T) {
-	z := newBoundaries(t)
-	dir := z.dir(t, "open/bin")
+	b := newBoundaries(t)
+	dir := b.dir(t, "open/bin")
 	var answer []string
 	var fail error
-	s := newTestService(t, z, func(context.Context) ([]string, error) { return answer, fail })
+	s := newTestService(t, b, func(context.Context) ([]string, error) { return answer, fail })
 	s.fault = "timeout"
 	assert.Equal(t, "timeout", s.PathFault(), "the launch's fault until a refresh answers")
 
@@ -265,7 +265,7 @@ func TestAFailedShellReadKeepsTheLastPath(t *testing.T) {
 
 	// A PATH the shell answered but that could not be stored leaves the
 	// fault standing.
-	answer = []string{z.dir(t, "open/other")}
+	answer = []string{b.dir(t, "open/other")}
 	s.writing <- struct{}{}
 	s.diskTimeout = time.Millisecond
 	assert.ErrorIs(t, s.RefreshPath(t.Context()), context.DeadlineExceeded)
@@ -277,12 +277,12 @@ func TestAFailedShellReadKeepsTheLastPath(t *testing.T) {
 // The last PATH read lives in app.db, so a launch whose own read fails finds
 // it.
 func TestTheShellsPathOutlivesARestart(t *testing.T) {
-	z := newBoundaries(t)
-	dir := z.dir(t, "open/bin")
+	b := newBoundaries(t)
+	dir := b.dir(t, "open/bin")
 	db := appdbtest.Open(t)
 	open := func() *Service {
 		store := openStore(t, db)
-		return NewService(store, func() foldercheck.Boundaries { return z.boundaries }, nil, nil, "")
+		return NewService(store, func() foldercheck.Boundaries { return b.boundaries }, nil, nil, "")
 	}
 	_, err := open().SetShellPath(t.Context(), []string{dir})
 	require.NoError(t, err)
@@ -293,11 +293,11 @@ func TestTheShellsPathOutlivesARestart(t *testing.T) {
 // platform's default folders before a read ever answered. Its NoWrite folders
 // are the shell's and the typed ones, whatever the setting says.
 func TestARunPathExpandsTheSetting(t *testing.T) {
-	z := newBoundaries(t)
-	z.boundaries.Home = z.home
-	fallback, shell, typed := z.dir(t, "open/default"), z.dir(t, "open/shell"), z.dir(t, "home/bin")
+	b := newBoundaries(t)
+	b.boundaries.Home = b.home
+	fallback, shell, typed := b.dir(t, "open/default"), b.dir(t, "open/shell"), b.dir(t, "home/bin")
 	store := newStore(t)
-	s := NewService(store, func() foldercheck.Boundaries { return z.boundaries }, nil, []string{fallback}, "")
+	s := NewService(store, func() foldercheck.Boundaries { return b.boundaries }, nil, []string{fallback}, "")
 	ctx := t.Context()
 
 	got, err := s.RunPath(ctx)
@@ -330,11 +330,11 @@ func TestARunPathExpandsTheSetting(t *testing.T) {
 // A refused setting starts no run, and its NoWrite folders are the shell's
 // alone, since no typed folder can be read.
 func TestARefusedPathStartsNoRun(t *testing.T) {
-	z := newBoundaries(t)
-	shell := z.dir(t, "open/shell")
+	b := newBoundaries(t)
+	shell := b.dir(t, "open/shell")
 	db := appdbtest.Open(t)
 	store := openStore(t, db)
-	s := NewService(store, func() foldercheck.Boundaries { return z.boundaries }, nil, nil, "")
+	s := NewService(store, func() foldercheck.Boundaries { return b.boundaries }, nil, nil, "")
 	_, err := s.SetShellPath(t.Context(), []string{shell})
 	require.NoError(t, err)
 	exec(t, db, `INSERT INTO settings (key, value, created_at, updated_at) VALUES ('sandbox.path', 'bin:$PATH', 0, 0)`)
@@ -352,10 +352,10 @@ func TestARefusedPathStartsNoRun(t *testing.T) {
 // default folders, never $PATH.
 func TestARunPathReadThatFailsIsAnError(t *testing.T) {
 	for _, table := range []string{"settings", "shell_path"} {
-		z := newBoundaries(t)
+		b := newBoundaries(t)
 		db := appdbtest.Open(t)
 		store := openStore(t, db)
-		s := NewService(store, func() foldercheck.Boundaries { return z.boundaries }, nil, []string{z.open}, "")
+		s := NewService(store, func() foldercheck.Boundaries { return b.boundaries }, nil, []string{b.open}, "")
 		exec(t, db, `DROP TABLE `+table)
 
 		_, err := s.RunPath(t.Context())
@@ -368,12 +368,12 @@ func TestARunPathReadThatFailsIsAnError(t *testing.T) {
 // Settings lists the setting and each of its folders as a run would judge
 // them; a refused setting lists none, and with no sandbox only the setting.
 func TestSettingsListsThePathsFolders(t *testing.T) {
-	z := newBoundaries(t)
-	z.boundaries.Home = z.home
-	open, closed, typed := z.dir(t, "open/bin"), z.dir(t, "home/closed"), z.dir(t, "home/bin")
+	b := newBoundaries(t)
+	b.boundaries.Home = b.home
+	open, closed, typed := b.dir(t, "open/bin"), b.dir(t, "home/closed"), b.dir(t, "home/bin")
 	db := appdbtest.Open(t)
 	store := openStore(t, db)
-	s := NewService(store, func() foldercheck.Boundaries { return z.boundaries }, nil, nil, "")
+	s := NewService(store, func() foldercheck.Boundaries { return b.boundaries }, nil, nil, "")
 	ctx := t.Context()
 	_, err := s.SetShellPath(ctx, []string{open, closed})
 	require.NoError(t, err)
@@ -406,11 +406,11 @@ func TestSettingsListsThePathsFolders(t *testing.T) {
 
 // Settings' disk reads are bounded, as a read of the shell's are.
 func TestSettingsListIsBounded(t *testing.T) {
-	z := newBoundaries(t)
-	s := newTestService(t, z, nil)
-	_, err := s.SetShellPath(t.Context(), []string{z.dir(t, "open/bin")})
+	b := newBoundaries(t)
+	s := newTestService(t, b, nil)
+	_, err := s.SetShellPath(t.Context(), []string{b.dir(t, "open/bin")})
 	require.NoError(t, err)
-	require.NoError(t, s.SetPath(t.Context(), z.dir(t, "home/bin")+":$PATH"))
+	require.NoError(t, s.SetPath(t.Context(), b.dir(t, "home/bin")+":$PATH"))
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	s.check = func(string, foldercheck.Access, foldercheck.Boundaries, []string) error {
@@ -421,7 +421,7 @@ func TestSettingsListIsBounded(t *testing.T) {
 
 	setting, folders, err := s.PathFolders(t.Context())
 	require.NoError(t, err, "the setting is still there to show and edit")
-	assert.Equal(t, z.dir(t, "home/bin")+":$PATH", setting.Value)
+	assert.Equal(t, b.dir(t, "home/bin")+":$PATH", setting.Value)
 	require.Len(t, folders, 2)
 	for _, f := range folders {
 		assert.False(t, f.Searched)
@@ -433,13 +433,13 @@ func TestSettingsListIsBounded(t *testing.T) {
 // past the bound refuse both, never expand ~ against nothing. Settings shows
 // the setting with no folder.
 func TestAPathWhoseBoundariesRunPastTheBoundIsRefused(t *testing.T) {
-	z := newBoundaries(t)
-	s := newTestService(t, z, nil)
+	b := newBoundaries(t)
+	s := newTestService(t, b, nil)
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	s.boundaries = func() foldercheck.Boundaries {
 		<-release
-		return z.boundaries
+		return b.boundaries
 	}
 	s.diskTimeout = time.Millisecond
 

@@ -66,7 +66,7 @@ widened. A new field is classed by that rule and gets its line in
 **Every rule a folder grant is judged by, and how grants overlap**; stateless, it imports `sandbox`
 and `realpath` alone. `Check` (a new grant) and `CheckStored` (a stored one: `moved` where `Check`
 says `link` or `spelling`) run syntax, resolve, the read rules, then for `Write` the write rules.
-A refusal is a `Refusal` naming a `Rule` constant (`TestCheckFolderRefusesEachRule`). **A grant is
+A refusal is a `Refusal` naming a `Rule` constant (`TestCheckRefusesEachRule`). **A grant is
 its canonical path, compared with the boundaries as files**, never by text. **`Set` is the overlap
 rule**: `Covering` (the file tools) is the deepest folder, a read-write one first, unless the boundaries
 shut the path; `Policy` (Bash) is one rule per folder, the wider access, none under a `Write`.
@@ -119,7 +119,7 @@ directories from `Files` with `Outside` drops them from `Reads` too. `FixedMount
 grant may name. A stalled mount can hang building a probe's policy or a command: both are
 `bounded`, as `userenv`'s lookup of the shell, `shellread`'s start and `tools/bash`'s run folders are, all in one pool of slots; a direct `System` or `Never` is not. A test
 that strands one waits on `boundedCalls`.
-→ [ADR: the sandbox's zones are Kubetail's
+→ [ADR: the sandbox's boundaries are Kubetail's
 lists](../../../docs/adr/2026-10-02-the-sandboxs-zones-are-kubetails-lists.md),
 [path grants](../../../docs/security/2026-10-04-path-grants.md).
 
