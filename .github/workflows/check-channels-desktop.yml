@@ -169,12 +169,63 @@ jobs:
           path: /tmp/results/*.txt
           retention-days: 1
 
+  # The in-app updater's envelopes on updates.kubetail.com, verified by the
+  # app's own code against the keys main pins (examples/
+  # check_update_manifest.rs). The manifest must offer the latest final, and
+  # each platform's bundle must download at its signed size and SHA-512. It
+  # reads no secret.
+  updates:
+    name: Check · Update manifest
+    needs: plan
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-environment
+        with:
+          setup-rust: "true"
+          rust-workspace: apps/desktop/src-tauri
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # tauri-build needs the sidecar's file, never its contents.
+      - uses: ./.github/actions/stub-sidecar
+
+      - name: Check
+        working-directory: ./apps/desktop/src-tauri
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh release list --repo kubetail-org/kubetail \
+            --exclude-drafts --exclude-pre-releases --limit 200 --json tagName \
+            --jq '.[].tagName | select(test("^desktop/v[0-9]+\\.[0-9]+\\.[0-9]+$")) | ltrimstr("desktop/v")' \
+            | sort -V | tail -n 1)
+          if [ -z "$latest" ]; then
+            echo "::error::No desktop final is published"
+            exit 1
+          fi
+          echo "latest final: $latest"
+
+          mkdir -p "$RUNNER_TEMP/results"
+          cargo run --locked --example check_update_manifest -- "$latest" \
+            > "$RUNNER_TEMP/results/updates.txt"
+          cat "$RUNNER_TEMP/results/updates.txt"
+
+      - name: Upload result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: version-desktop-updates
+          path: ${{ runner.temp }}/results/*.txt
+          retention-days: 1
+
   summary:
     name: Report · Failures
     needs:
       - plan
       - linux-copr
       - linux-aur
+      - updates
     runs-on: ubuntu-24.04
     if: always() && needs.plan.result == 'success'
     steps:
@@ -209,4 +260,18 @@ jobs:
             for package in kubetail-desktop-bin kubetail-desktop; do
               echo "| $package | $(cat "results/aur_${package}_amd64.txt" 2>/dev/null || true) |"
             done
+            echo ""
+            echo "## Update manifest"
+            echo ""
+            # One row per pair that serves an envelope, and the version it
+            # offers; no table means the check failed.
+            if [ -f results/updates.txt ]; then
+              echo "| Pair | Version |"
+              echo "| --- | --- |"
+              while read -r pair version; do
+                echo "| $pair | $version |"
+              done < results/updates.txt
+            else
+              echo "The check failed."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
