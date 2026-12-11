@@ -136,7 +136,8 @@ func executable(file string) bool {
 // run runs one command under parent. The call's own deadline stops it with
 // SIGTERM to its group and SIGKILL after the grace; parent ending stops it with
 // SIGKILL at once. The stop is recorded as it is sent, under a lock the reap
-// closes, so an exit reaped before the stop is never relabelled.
+// closes, so an exit reaped before the stop is never relabelled. Outside the
+// sandbox the forwarder outlives bash, and says whether bash exited first.
 func run(parent context.Context, s spec) result {
 	// The pipe is the package's own so Wait returns the moment bash exits
 	// rather than when the last holder of the pipe does — a process bash
@@ -170,6 +171,9 @@ func run(parent context.Context, s spec) result {
 	s.hooks.waitBeforeReap(ctx)
 	_ = cmd.Wait() // the verdict is ProcessState's; Wait's error can be the context's
 	res := result{Stop: g.reap()}
+	if cmd.exitedFirst() {
+		res.Stop = stopNone
+	}
 	_ = cmd.signal(syscall.SIGKILL)
 	s.hooks.waitAfterReap(ctx)
 	awaitCopy(read, r, s.pipeGrace)
@@ -230,6 +234,14 @@ func (p process) Wait() error {
 		return p.outside.Wait()
 	}
 	return p.Cmd.Wait()
+}
+
+// exitedFirst reports, once Wait has returned, whether bash outside the
+// sandbox exited before a stop reached it: its forwarder outlives it, so a
+// stop recorded while the forwarder lived can have come after the exit. A
+// sandboxed run's stop is recorded only before its reap.
+func (p process) exitedFirst() bool {
+	return p.outside != nil && p.outside.ExitedFirst()
 }
 
 // signal sends SIGTERM or SIGKILL to bash's process group: bash and everything

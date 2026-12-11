@@ -27,3 +27,10 @@ func waitExited(pid int) error {
 	}
 	return nil
 }
+
+// exited reports whether the child pid has exited, leaving it unreaped.
+func exited(pid int) bool {
+	var info C.siginfo_t
+	r, _ := C.waitid(C.P_PID, C.id_t(pid), &info, C.WEXITED|C.WNOWAIT|C.WNOHANG)
+	return r == 0 && info.si_signo == C.SIGCHLD
+}

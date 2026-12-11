@@ -132,10 +132,11 @@ program on a stalled mount lands once the exec returns. The group outlives a for
 first: on Linux the command dies with it (`Pdeathsig`) but its descendants do not, and on macOS
 nothing does.
 
-A Bash command's or background task's stop is recorded while the forwarder lives. A deadline or
-cancel that falls after bash exits, while the forwarder kills the group, reaps bash and the holder
-and exits, labels a finished command as stopped, though nothing is signalled: a window of
-milliseconds. `Command` looks the program up in the
+The forwarder outlives the command while it kills the group and reaps, so a stop can reach it
+after the command has exited. At the command's exit the forwarder writes on the started pipe
+whether the command had exited when it took the first stop or kill, asking the kernel, and
+`Cmd.ExitedFirst` reads it: a Bash command or background task that had exited answers its own
+exit, not a stop. One that exits on its own between that check and the signal reads as stopped. `Command` looks the program up in the
 sidecar, before any forwarder exists, so a lookup on a stalled mount holds its caller: the login
 shell's runs in the sandbox's pool of bounded calls, a Bash command's does not.
 

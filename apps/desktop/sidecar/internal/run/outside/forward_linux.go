@@ -26,6 +26,13 @@ func waitExited(pid int) error {
 	return unix.Waitid(unix.P_PID, pid, &info, unix.WEXITED|unix.WNOWAIT, nil)
 }
 
+// exited reports whether the child pid has exited, leaving it unreaped.
+func exited(pid int) bool {
+	var info unix.Siginfo
+	err := unix.Waitid(unix.P_PID, pid, &info, unix.WEXITED|unix.WNOWAIT|unix.WNOHANG, nil)
+	return err == nil && info.Signo == int32(unix.SIGCHLD)
+}
+
 // outsideAttr starts a process in group pgid, or as the leader of a group of
 // its own for 0, killed if the forwarder dies first.
 func outsideAttr(pgid int) *syscall.SysProcAttr {

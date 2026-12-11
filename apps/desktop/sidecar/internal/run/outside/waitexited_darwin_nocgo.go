@@ -37,3 +37,11 @@ func waitExited(pid int) error {
 	}
 	return nil
 }
+
+// exited reports whether the child pid has exited, leaving it unreaped.
+func exited(pid int) bool {
+	var info [128]byte // a siginfo_t, whose first field is si_signo
+	//lint:ignore SA1019 a build without cgo has no libSystem waitid to call, and no release is one (scripts/build-sidecar.go).
+	_, _, errno := unix.Syscall6(unix.SYS_WAITID, pPID, uintptr(pid), uintptr(unsafe.Pointer(&info[0])), unix.WEXITED|unix.WNOWAIT|unix.WNOHANG, 0, 0)
+	return errno == 0 && *(*int32)(unsafe.Pointer(&info[0])) == int32(unix.SIGCHLD)
+}

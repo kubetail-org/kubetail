@@ -73,7 +73,7 @@ func startTask(ctx context.Context, s spec, out io.Writer) (*task, error) {
 // the copy to drain.
 func (t *task) Wait() tools.Exit {
 	_ = t.cmd.Wait()
-	exit := tools.Exit{Stopped: t.g.reap() != stopNone}
+	exit := tools.Exit{Stopped: t.g.reap() != stopNone && !t.cmd.exitedFirst()}
 	_ = t.cmd.signal(syscall.SIGKILL)
 	awaitCopy(t.read, t.r, t.pipeGrace)
 	_ = t.r.Close()

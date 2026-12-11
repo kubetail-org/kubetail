@@ -213,6 +213,26 @@ func TestAStopReachesTheCommand(t *testing.T) {
 	_ = cmd.Wait()
 
 	assert.Equal(t, 7, sandbox.ExitCode(cmd.ProcessState))
+	assert.False(t, cmd.ExitedFirst())
+}
+
+// A command that exits on its own exited first, and stays so though a stop
+// reaches its forwarder after the exit.
+func TestACommandThatExitsOnItsOwnExitedFirst(t *testing.T) {
+	cmd, err := Command(t.Context(), "", "true")
+	require.NoError(t, err)
+	assert.False(t, cmd.ExitedFirst(), "nothing is known before Wait")
+	require.NoError(t, cmd.Run())
+	assert.True(t, cmd.ExitedFirst())
+
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	cmd, err = Command(t.Context(), "", "/bin/sh", "-c", `echo $$ > "$1"`, "sh", pidFile)
+	require.NoError(t, err)
+	require.NoError(t, cmd.Start())
+	outsidetest.RequireReaped(t, pidFile)
+	_ = cmd.Stop() // the forwarder may have exited too
+	require.NoError(t, cmd.Wait())
+	assert.True(t, cmd.ExitedFirst())
 }
 
 // A start that ctx outlasts kills the command, and is ctx's error at once,
