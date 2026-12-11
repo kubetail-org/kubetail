@@ -28,11 +28,11 @@ import (
 )
 
 // environ is environThrough under testDeadline.
-func environ(t *testing.T) (map[string]string, *Fault) {
+func environ(t *testing.T, find ShellLookup) (map[string]string, *Fault) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
-	return environThrough(ctx, anyAccountShell)
+	return environThrough(ctx, find)
 }
 
 func TestEnvironReadsWhatTheStartupFilesExport(t *testing.T) {
@@ -41,9 +41,9 @@ func TestEnvironReadsWhatTheStartupFilesExport(t *testing.T) {
 		"export MULTI='one\ntwo=2'\n" +
 		"export EMPTY=\n" +
 		"export LANG=C\n"
-	useAccountShell(t, fakeShell(t, dir, pre, ""))
+	find := anyAccountShell(fakeAccount(t, fakeShell(t, dir, pre, "")))
 
-	got, f := environ(t)
+	got, f := environ(t, find)
 	require.Nil(t, f)
 	require.Equal(t, "apps", got["HELM_NAMESPACE"])
 	require.Equal(t, "one\ntwo=2", got["MULTI"], "a value is kept byte for byte")
@@ -55,9 +55,9 @@ func TestEnvironReadsWhatTheStartupFilesExport(t *testing.T) {
 // the user's.
 func TestEnvironLeavesOutWhatKubetailGaveTheShell(t *testing.T) {
 	dir, _ := fixturePlugin(t)
-	useAccountShell(t, fakeShell(t, dir, "export LANG=C\n", ""))
+	find := anyAccountShell(fakeAccount(t, fakeShell(t, dir, "export LANG=C\n", "")))
 
-	got, f := environ(t)
+	got, f := environ(t, find)
 	require.Nil(t, f)
 	for _, name := range []string{"PATH", "SHELL", "TERM", "DISABLE_AUTO_UPDATE", "HOME", "LANG", "PWD", "OLDPWD", "SHLVL", "_"} {
 		require.NotContains(t, got, name)
@@ -67,9 +67,9 @@ func TestEnvironLeavesOutWhatKubetailGaveTheShell(t *testing.T) {
 func TestEnvironRefusesNushell(t *testing.T) {
 	shell := filepath.Join(t.TempDir(), "nu")
 	require.NoError(t, os.WriteFile(shell, []byte("#!/bin/sh\nexit 0\n"), 0o700))
-	useAccountShell(t, shell)
+	find := anyAccountShell(fakeAccount(t, shell))
 
-	_, f := environThrough(t.Context(), anyAccountShell)
+	_, f := environThrough(t.Context(), find)
 	require.NotNil(t, f)
 	require.Equal(t, ReasonUnsupportedShell, f.Reason)
 }
@@ -84,9 +84,9 @@ func TestEnvironFailsWithoutAShell(t *testing.T) {
 }
 
 func TestEnvironFailsWithoutAnAnswer(t *testing.T) {
-	useAccountShell(t, writeScript(t, "shell", "#!/bin/sh\nexit 3\n"))
+	find := anyAccountShell(fakeAccount(t, writeScript(t, "shell", "#!/bin/sh\nexit 3\n")))
 
-	got, f := environ(t)
+	got, f := environ(t, find)
 	require.Nil(t, got)
 	require.NotNil(t, f)
 	require.Equal(t, shellread.ReasonShellExited, f.Reason)
@@ -98,9 +98,9 @@ func TestEnvironFailsWhenEnvFails(t *testing.T) {
 	failing := strings.Replace(environCommand, "/usr/bin/env -0", "/usr/bin/printf 'A=1\\000'; /bin/false", 1)
 	require.NotEqual(t, environCommand, failing)
 	command := writeScript(t, "command", failing)
-	useAccountShell(t, writeScript(t, "shell", "#!/bin/sh\nexec /bin/sh '"+command+"'\n"))
+	find := anyAccountShell(fakeAccount(t, writeScript(t, "shell", "#!/bin/sh\nexec /bin/sh '"+command+"'\n")))
 
-	got, f := environ(t)
+	got, f := environ(t, find)
 	require.Nil(t, got)
 	require.NotNil(t, f)
 	require.Equal(t, shellread.ReasonShellExited, f.Reason)

@@ -22,21 +22,25 @@ import (
 	"strings"
 )
 
-// lookupCommand reads the account record. A variable so a test can stand in
-// a fake.
-var lookupCommand = "/usr/bin/dscl"
+// An account is where the user's login shell is read from.
+type account struct {
+	lookupCommand string   // dscl, which reads the account record
+	shells        []string // the platform's own login shells, in order
+}
 
-// defaultShells is macOS's own login shell.
-var defaultShells = []string{"/bin/zsh"}
+// systemAccount is the account as macOS keeps it.
+func systemAccount() account {
+	return account{lookupCommand: "/usr/bin/dscl", shells: []string{"/bin/zsh"}}
+}
 
 // recordShell is the UserShell dscl reads, "" when it reads none. dscl
 // answers for a network account as well as a local one.
-func recordShell(ctx context.Context) string {
+func (a account) recordShell(ctx context.Context) string {
 	u, err := user.Current()
 	if err != nil { // coverage:ignore user.Current caches the process's own user, which no test can take away
 		return ""
 	}
-	out, err := lookUp(ctx, lookupCommand, "/Search", "-read", "/Users/"+u.Username, "UserShell")
+	out, err := lookUp(ctx, a.lookupCommand, "/Search", "-read", "/Users/"+u.Username, "UserShell")
 	if err != nil {
 		return ""
 	}

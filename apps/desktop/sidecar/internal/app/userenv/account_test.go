@@ -29,10 +29,10 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/run/shellread"
 )
 
-// anyAccountShell is AccountShell trusting every shell: a test's shell is in a
-// temporary folder, which no run reads.
-func anyAccountShell(ctx context.Context) (string, *Fault) {
-	return AccountShell(func(string) bool { return true })(ctx)
+// anyAccountShell is the lookup of a's shell trusting every shell: a test's
+// shell is in a temporary folder, which no run reads.
+func anyAccountShell(a account) ShellLookup {
+	return accountShell(a, func(string) bool { return true })
 }
 
 // A record's shell that is no trusted shell never runs outside the sandbox:
@@ -41,30 +41,27 @@ func anyAccountShell(ctx context.Context) (string, *Fault) {
 func TestAccountShellPassesOverAnUntrustedShell(t *testing.T) {
 	record := writeScript(t, "fish", "#!/bin/sh\nexit 0\n")
 	platform := writeScript(t, "sh", "#!/bin/sh\nexit 0\n")
-	useAccountShell(t, record)
-	defer func(shells []string) { defaultShells = shells }(defaultShells)
-	defaultShells = []string{platform}
+	a := fakeAccount(t, record)
+	a.shells = []string{platform}
 	trusted := func(shell string) bool { return shell == platform }
 
-	got, f := AccountShell(trusted)(t.Context())
+	got, f := accountShell(a, trusted)(t.Context())
 	require.Nil(t, f)
 	require.Equal(t, platform, got)
-	require.Equal(t, record, UntrustedShell(t.Context(), trusted))
+	require.Equal(t, record, untrustedShell(t.Context(), a, trusted))
 
-	require.Empty(t, UntrustedShell(t.Context(), func(string) bool { return true }), "a trusted record's shell")
-	useAccountShell(t, "")
-	require.Empty(t, UntrustedShell(t.Context(), trusted), "no record's shell")
+	require.Empty(t, untrustedShell(t.Context(), a, func(string) bool { return true }), "a trusted record's shell")
+	require.Empty(t, untrustedShell(t.Context(), fakeAccount(t, ""), trusted), "no record's shell")
 }
 
 // A record's shell passed over gives way to the system's shell of the same
 // name, which reads the same startup files.
 func TestAccountShellFallsBackToTheSystemsShellOfTheSameName(t *testing.T) {
 	record := writeScript(t, "sh", "#!/bin/sh\nexit 0\n")
-	useAccountShell(t, record)
-	defer func(shells []string) { defaultShells = shells }(defaultShells)
-	defaultShells = nil
+	a := fakeAccount(t, record)
+	a.shells = nil
 
-	got, f := AccountShell(func(shell string) bool { return shell == "/bin/sh" })(t.Context())
+	got, f := accountShell(a, func(shell string) bool { return shell == "/bin/sh" })(t.Context())
 
 	require.Nil(t, f)
 	require.Equal(t, "/bin/sh", got)
@@ -73,9 +70,7 @@ func TestAccountShellFallsBackToTheSystemsShellOfTheSameName(t *testing.T) {
 // The account record's shell is taken when it names an executable file.
 func TestAccountShellTakesTheRecordsShell(t *testing.T) {
 	shell := writeScript(t, "zsh", "#!/bin/sh\nexit 0\n")
-	useAccountShell(t, shell)
-
-	got, f := anyAccountShell(t.Context())
+	got, f := anyAccountShell(fakeAccount(t, shell))(t.Context())
 	require.Nil(t, f)
 	require.Equal(t, shell, got)
 }
@@ -88,7 +83,6 @@ func TestAccountShellFallsBack(t *testing.T) {
 	require.NoError(t, os.WriteFile(notExecutable, nil, 0o600))
 	first := filepath.Join(t.TempDir(), "missing")
 	second := writeScript(t, "sh", "#!/bin/sh\nexit 0\n")
-	defer func(shells []string) { defaultShells = shells }(defaultShells)
 
 	for name, record := range map[string]string{
 		"nothing":        "",
@@ -97,14 +91,14 @@ func TestAccountShellFallsBack(t *testing.T) {
 		"not executable": notExecutable,
 	} {
 		t.Run(name, func(t *testing.T) {
-			useAccountShell(t, record)
-			defaultShells = []string{first, second}
-			got, f := anyAccountShell(t.Context())
+			a := fakeAccount(t, record)
+			a.shells = []string{first, second}
+			got, f := anyAccountShell(a)(t.Context())
 			require.Nil(t, f)
 			require.Equal(t, second, got)
 
-			defaultShells = []string{first}
-			_, f = anyAccountShell(t.Context())
+			a.shells = []string{first}
+			_, f = anyAccountShell(a)(t.Context())
 			require.NotNil(t, f)
 			require.Equal(t, shellread.ReasonNoShell, f.Reason)
 		})

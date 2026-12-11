@@ -25,28 +25,30 @@ import (
 	"strings"
 )
 
-// lookupCommand reads the account record, and passwdFile is read when it
-// cannot. Variables so a test can stand in fakes.
-var (
-	lookupCommand = "/usr/bin/getent"
-	passwdFile    = "/etc/passwd"
-)
+// An account is where the user's login shell is read from.
+type account struct {
+	lookupCommand string   // getent, which reads the account record
+	passwdFile    string   // read when lookupCommand cannot answer
+	shells        []string // the platform's own login shells, in order
+}
 
-// defaultShells is the platform's own login shells, in order.
-var defaultShells = []string{"/bin/bash", "/bin/sh"}
+// systemAccount is the account as the system keeps it.
+func systemAccount() account {
+	return account{lookupCommand: "/usr/bin/getent", passwdFile: "/etc/passwd", shells: []string{"/bin/bash", "/bin/sh"}}
+}
 
 // recordShell is the shell field of the user's passwd entry, "" when there is
 // none. getent answers for a directory account (LDAP, SSSD) too, so it is
 // asked first, and the file is read when getent cannot answer.
-func recordShell(ctx context.Context) string {
+func (a account) recordShell(ctx context.Context) string {
 	u, err := user.Current()
 	if err != nil { // coverage:ignore user.Current caches the process's own user, which no test can take away
 		return ""
 	}
-	if out, err := lookUp(ctx, lookupCommand, "passwd", u.Username); err == nil {
+	if out, err := lookUp(ctx, a.lookupCommand, "passwd", u.Username); err == nil {
 		return passwdShell(out, u.Username)
 	}
-	out, err := os.ReadFile(passwdFile)
+	out, err := os.ReadFile(a.passwdFile)
 	if err != nil {
 		return ""
 	}
