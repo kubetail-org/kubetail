@@ -33,7 +33,7 @@ jobs:
   # dnf would pick. No UBI 10 image is known to resolve the app's EPEL
   # dependencies, so rhel+epel-10's build installs on CentOS Stream 10.
   linux-copr:
-    name: Install and Check · COPR (${{ matrix.chroot }}, ${{ matrix.arch }})
+    name: COPR (${{ matrix.chroot }}, ${{ matrix.arch }})
     needs: plan
     strategy:
       fail-fast: false
@@ -135,7 +135,7 @@ jobs:
   # Both AUR packages, built from their published PKGBUILDs, on the archlinux
   # image, which is amd64 alone: the aarch64 builds go unchecked.
   linux-aur:
-    name: Install and Check · AUR (${{ matrix.package }})
+    name: AUR (${{ matrix.package }})
     needs: plan
     strategy:
       fail-fast: false
@@ -186,7 +186,7 @@ jobs:
   # uploads to; a new Ubuntu release's series is added here by hand. The
   # package builds for amd64 and arm64 alone, so no arch is emulated.
   linux-launchpad:
-    name: Install and Check · Launchpad (${{ matrix.series }}, ${{ matrix.arch }})
+    name: Launchpad (${{ matrix.series }}, ${{ matrix.arch }})
     needs: plan
     strategy:
       fail-fast: false
@@ -257,7 +257,7 @@ jobs:
   # home:kubetail/kubetail-desktop on OBS, on each repository its project
   # builds for; a new Leap's repository is added here by hand.
   linux-obs:
-    name: Install and Check · OBS (${{ matrix.os }}, ${{ matrix.arch }})
+    name: OBS (${{ matrix.os }}, ${{ matrix.arch }})
     needs: plan
     strategy:
       fail-fast: false
@@ -330,7 +330,7 @@ jobs:
   # each platform's bundle must download at its signed size and SHA-512. It
   # reads no secret.
   updates:
-    name: Check · Updates
+    name: Updates
     needs: plan
     runs-on: ubuntu-24.04
     steps:

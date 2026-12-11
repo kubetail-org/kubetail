@@ -30,7 +30,7 @@ jobs:
       - run: "true"
 
   docker:
-    name: Install and Check · Docker (${{ matrix.component }}, ${{ matrix.arch }})
+    name: Docker (${{ matrix.component }}, ${{ matrix.arch }})
     needs: plan
     strategy:
       fail-fast: false
