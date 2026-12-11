@@ -10,7 +10,7 @@ setup() {
     kubetail-desktop-1.2.3-darwin-universal.dmg kubetail-desktop-1.2.3-darwin-universal.app.tar.gz \
     kubetail-desktop-1.2.3-windows-amd64.msi kubetail-desktop-1.2.3-windows-arm64.msi \
     kubetail-desktop-1.2.3.cdx.json kubetail-desktop-1.2.3-vendored.tar.gz \
-    kubetail-desktop-1.2.3-updater-manifest.json \
+    kubetail-desktop-1.2.3-update-manifest.json \
     SHA256SUMS SHA256SUMS.sig SHA256SUMS.p384.sig SHA256SUMS.asc SHA512SUMS SHA512SUMS.sig SHA512SUMS.p384.sig SHA512SUMS.asc; do
     touch "$dir/$name"
   done
@@ -33,7 +33,7 @@ check() {
 }
 
 @test "a missing manifest fails" {
-  rm "$dir/kubetail-desktop-1.2.3-updater-manifest.json"
+  rm "$dir/kubetail-desktop-1.2.3-update-manifest.json"
   check
   [ "$status" -eq 1 ]
 }

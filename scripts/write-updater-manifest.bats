@@ -34,7 +34,7 @@ STUB
   printf 'app' >"$dir/kubetail-desktop-1.2.3-darwin-universal.app.tar.gz"
   printf 'amd64 msi' >"$dir/kubetail-desktop-1.2.3-windows-amd64.msi"
   printf 'arm64 msi!' >"$dir/kubetail-desktop-1.2.3-windows-arm64.msi"
-  manifest=$dir/kubetail-desktop-1.2.3-updater-manifest.json
+  manifest=$dir/kubetail-desktop-1.2.3-update-manifest.json
 }
 
 @test "write_updater_manifest_names_each_bundles_size_and_sha512" {

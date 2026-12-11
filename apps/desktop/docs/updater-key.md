@@ -32,7 +32,7 @@ standby's, which is absent until it is promoted.
 
 ## How an update is signed
 
-A release writes an unsigned manifest, `kubetail-desktop-<version>-updater-manifest.json`, which
+A release writes an unsigned manifest, `kubetail-desktop-<version>-update-manifest.json`, which
 `SHA512SUMS` lists and the release key pair signs. Publishing a final dispatches
 `publish-desktop-updates.yml` on `main`. Its `sign` job checks the release key pair's signatures
 and the manifest's attestation, then signs the manifest with each pair in the secrets

@@ -55,11 +55,11 @@ verify() {
 @test "verify_release_checksums_matches_the_file_name_literally" {
   out="$dir/desktop/v1.2.3"
   mkdir -p "$out"
-  echo manifest >"$out/kubetail-desktop-1x2x3-updater-manifestXjson"
+  echo manifest >"$out/kubetail-desktop-1x2x3-update-manifestXjson"
   bash "$scripts/write-release-checksums.sh" desktop/v1.2.3 "$out"
-  verify desktop/v1.2.3 "$out" kubetail-desktop-1.2.3-updater-manifest.json
+  verify desktop/v1.2.3 "$out" kubetail-desktop-1.2.3-update-manifest.json
   [ "$status" -eq 1 ]
-  [[ "$output" == *"does not list kubetail-desktop-1.2.3-updater-manifest.json exactly once"* ]]
+  [[ "$output" == *"does not list kubetail-desktop-1.2.3-update-manifest.json exactly once"* ]]
 }
 
 @test "a SHA512SUMS listing the file twice fails" {

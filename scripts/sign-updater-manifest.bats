@@ -23,7 +23,7 @@ setup() {
 release() {
   local rel=$dir/v$1
   mkdir "$rel"
-  manifest=$rel/kubetail-desktop-$1-updater-manifest.json
+  manifest=$rel/kubetail-desktop-$1-update-manifest.json
   local entry
   entry=$(jq -n --arg sha "$(printf x | openssl dgst -sha512 -r | cut -d' ' -f1)" \
     '{url: "https://github.com/kubetail-org/kubetail/releases/download/x", size: 1, sha512: $sha, minisign_signature: "SIG"}')

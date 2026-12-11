@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Writes a desktop release's unsigned updater manifest,
-# <dir>/kubetail-desktop-<version>-updater-manifest.json: each update bundle's
+# <dir>/kubetail-desktop-<version>-update-manifest.json: each update bundle's
 # URL, size and SHA-512, and a minisign signature by a throwaway key made here,
 # whose public half it names. The private key is deleted when the script ends.
 # Publication signs the manifest with the updater pairs
@@ -89,4 +89,4 @@ done
 
 jq -n --arg v "$version" --rawfile pubkey "$tmp/minisign.key.pub" --argjson p "$platforms" \
   '{version: $v, minisign_pubkey: $pubkey, platforms: $p}' \
-  >"$dir/kubetail-desktop-$version-updater-manifest.json"
+  >"$dir/kubetail-desktop-$version-update-manifest.json"
