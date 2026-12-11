@@ -8,7 +8,7 @@ The desktop app's native host (Tauri 2): windows, the tray and menus, the sideca
 
 **A release file is named `kubetail-desktop-<version>-<os>-<arch>.<ext>`**, all lowercase, with Go's words (`linux`, `darwin`, `windows`; `amd64`, `arm64`, and `universal` for the one macOS build). `<version>` is the SemVer, also for the RPM and MSI. The `release` job fails on any set of files other than the one it lists. `release-desktop.yml` renames Tauri's files as it collects them, the `.msi` only after SignPath has signed it. → [ADR: release files are named kubetail-\<product\>-\<version\>-\<os\>-\<arch\>](../docs/adr/2026-11-08-release-files-are-named-kubetail-product-version-os-arch.md).
 
-**Cut a release with `/release-desktop`**, which pushes `desktop/v<version>` and makes a draft release. Write its notes with `/release-notes desktop desktop/v<version>` before publishing it. A published final reaches installed apps: `desktop-released.yml` dispatches `publish-desktop-updates.yml` on `main`, which signs its updater manifest.
+**Cut a release with `/release-desktop`**, which pushes `desktop/v<version>` and makes a draft release. Write its notes with `/release-notes desktop desktop/v<version>` before publishing it. A published final reaches installed apps: `desktop-released.yml` dispatches `publish-desktop-updates.yml` on `main`, which signs its update manifest.
 
 **A desktop version is `<x>.<y>.<z>` or `<x>.<y>.<z>-rc.<n>`**; `scripts/check-release-version.sh`, which `release-desktop.yml`'s `config` job and the skill run, rejects any other and derives the RPM's and the MSI's versions, which cannot carry a SemVer pre-release. → [ADR: desktop pre-releases are rc.N](../docs/adr/2026-11-06-desktop-pre-releases-are-rc-n-mapped-per-package-format.md).
 

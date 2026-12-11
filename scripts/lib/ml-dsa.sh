@@ -2,7 +2,7 @@
 # Sourced by every script that signs or verifies with an ML-DSA-87 key:
 # check-release-keys.sh, sign-release.sh, write-release-checksums.sh,
 # verify-release-checksums.sh, check-update-keys.sh and
-# sign-updater-manifest.sh. release-keys.sh and update-keys.sh use its helpers. Each key is
+# sign-update-manifest.sh. release-keys.sh and update-keys.sh use its helpers. Each key is
 # checked by its DER SubjectPublicKeyInfo, which names the algorithm: `openssl
 # pkeyutl` takes the algorithm from the key, so a matching key pair of another
 # parameter set would otherwise sign and verify.

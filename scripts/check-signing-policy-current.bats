@@ -49,7 +49,7 @@ check() {
 }
 
 @test "a change to a signing script or the workflow fails" {
-  for path in scripts/lib/x.sh scripts/sign-updater-manifest.sh apps/desktop/src-tauri/update-keys.json \
+  for path in scripts/lib/x.sh scripts/sign-update-manifest.sh apps/desktop/src-tauri/update-keys.json \
     .github/workflows/publish-desktop-updates.yml; do
     mkdir -p "$(dirname "$path")"
     echo x >>"$path"

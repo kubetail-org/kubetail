@@ -2,7 +2,7 @@
 # Sourced by every script that signs or verifies with an ECDSA P-384 key:
 # check-release-keys.sh, sign-release.sh, write-release-checksums.sh,
 # verify-release-checksums.sh, check-update-keys.sh and
-# sign-updater-manifest.sh. Each key is checked by its DER
+# sign-update-manifest.sh. Each key is checked by its DER
 # SubjectPublicKeyInfo, which names the curve: `openssl pkeyutl` takes the
 # curve from the key, so a matching key pair on another curve would otherwise
 # sign and verify. A signature is over the message's SHA-384, DER-encoded.

@@ -15,9 +15,9 @@ paths=(
   scripts/check-desktop-release-published.sh
   scripts/check-signing-policy-current.sh
   scripts/check-update-keys.sh
-  scripts/download-live-updater-envelopes.sh
-  scripts/plan-updater-upload.sh
-  scripts/sign-updater-manifest.sh
+  scripts/download-live-update-envelopes.sh
+  scripts/plan-update-upload.sh
+  scripts/sign-update-manifest.sh
   scripts/verify-release-checksums.sh
   scripts/lib/
   .github/workflows/publish-desktop-updates.yml

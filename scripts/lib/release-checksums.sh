@@ -1,6 +1,6 @@
 # shellcheck shell=sh
 # Sourced by write-release-checksums.sh, verify-release-checksums.sh and
-# sign-updater-manifest.sh: the statement the release key signs for each
+# sign-update-manifest.sh: the statement the release key signs for each
 # checksum list. It names the tag, so an older release's files cannot pass for
 # a newer one's, and the list, so one list's signature cannot pass for the
 # other's.

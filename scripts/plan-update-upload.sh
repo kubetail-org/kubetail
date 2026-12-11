@@ -12,11 +12,11 @@
 #
 # It needs no ML-DSA support: a pair's id is the SHA-512 of its key's DER.
 #
-#   bash scripts/plan-updater-upload.sh <update-keys.json> <live dir> <envelope dir> <expected names> <version> <force>
+#   bash scripts/plan-update-upload.sh <update-keys.json> <live dir> <envelope dir> <expected names> <version> <force>
 set -euo pipefail
 
 if [ $# -ne 6 ]; then
-  echo "usage: plan-updater-upload.sh <update-keys.json> <live dir> <envelope dir> <expected names> <version> <force>" >&2
+  echo "usage: plan-update-upload.sh <update-keys.json> <live dir> <envelope dir> <expected names> <version> <force>" >&2
   exit 2
 fi
 keys=$1 live=$2 envelopes=$3 expected=$4 version=$5 force=$6

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Downloads every live updater envelope, s3://<bucket>/<prefix>/latest-<id>.json,
-# into <dir>, which it creates. plan-updater-upload.sh plans against what it
+# into <dir>, which it creates. plan-update-upload.sh plans against what it
 # leaves, so a listing or a download that fails fails the script: an empty
 # <dir> means an empty prefix, never a read that failed. Listing, unlike a
 # read, tells a missing envelope from a refused one, which S3 answers alike
@@ -8,11 +8,11 @@
 # otherwise named, is skipped: no app reads it, and saved by its basename it
 # could stand in for a live envelope.
 #
-#   bash scripts/download-live-updater-envelopes.sh <bucket> <prefix> <dir>
+#   bash scripts/download-live-update-envelopes.sh <bucket> <prefix> <dir>
 set -euo pipefail
 
 if [ $# -ne 3 ]; then
-  echo "usage: download-live-updater-envelopes.sh <bucket> <prefix> <dir>" >&2
+  echo "usage: download-live-update-envelopes.sh <bucket> <prefix> <dir>" >&2
   exit 2
 fi
 bucket=$1 prefix=$2 dir=$3

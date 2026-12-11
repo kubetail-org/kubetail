@@ -43,7 +43,7 @@ What our jobs run, what a build installs and what a release signs are each pinne
 | SUPPLY-34 | Each update pair has its own envelope on `updates.kubetail.com`, each endpoint is held to its pair's id, and a manifest signed for one pair cannot stand in for another's. | **Built**, not yet checked end to end | As SUPPLY-32. |
 | SUPPLY-35 | A release is gated on the checks for its own commit. | **Not built** | `release-desktop.yml` grants write permissions to every job, and audits run only per pull request. |
 | SUPPLY-36 | The macOS bundle grants only the hardened-runtime exceptions it needs. | **Not built** | Three exceptions ship whose necessity has never been tested against a signed build. |
-| SUPPLY-37 | A tagged release signs its MSIs with SignPath's release certificate, and fails on an MSI whose Authenticode signature is not `Valid` before the updater manifest names it. | **Built**, not yet run on a tag | No `desktop/v*` tag has run it. |
+| SUPPLY-37 | A tagged release signs its MSIs with SignPath's release certificate, and fails on an MSI whose Authenticode signature is not `Valid` before the update manifest names it. | **Built**, not yet run on a tag | No `desktop/v*` tag has run it. |
 | SUPPLY-38 | A release comes only from a tag push: a dispatch of `release-desktop.yml` is a dry run on SignPath's test certificate. | **Held by review** | — |
 | SUPPLY-39 | `updates.kubetail.com` holds exactly the envelopes publication signed for the pairs in service, over a manifest the release key pair vouched for at its final's tag, and the channel moves back only by a dispatch with `force`. | **Held by review** | Who can write to the bucket is who can run a job in the `updates` environment, or an administrator of the AWS account. |
 | SUPPLY-40 | Only the `release` jobs read the release keys and the release-time copy of the GPG key, from the `release-signing` environment, and a dry run reads neither. | **Held by review** | Who can use the keys is who can run a job in `release-signing`. |
@@ -181,7 +181,7 @@ What our jobs run, what a build installs and what a release signs are each pinne
 
 ### SUPPLY-21
 
-- **Where:** `.github/workflows/publish-desktop-updates.yml`, `.github/workflows/desktop-released.yml`, `scripts/sign-updater-manifest.sh`, `scripts/check-signing-policy-current.sh`
+- **Where:** `.github/workflows/publish-desktop-updates.yml`, `.github/workflows/desktop-released.yml`, `scripts/sign-update-manifest.sh`, `scripts/check-signing-policy-current.sh`
 - Note: only `publish-desktop-updates.yml`'s `sign` job reads `DESKTOP_UPDATE_MLDSA87_SIGNING_KEY`, `DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY` and, when a retired pair is kept, their `_PREVIOUS` secrets, from `desktop-update-signing`. It installs nothing and holds no AWS role; `upload` holds the role and no key.
 - Note: the workflow runs only by dispatch from `main`; `desktop-released.yml` dispatches it when a final is published, and holds no secret.
 - Note: `scripts/check-signing-policy-current.sh` fails a rerun whose commit's keys or signing code `main` has since changed, and `upload` refuses envelopes `sign` did not write in the same attempt.
@@ -259,7 +259,7 @@ What our jobs run, what a build installs and what a release signs are each pinne
 
 ### SUPPLY-32
 
-- **Where:** `src-tauri/src/updater/`, `src-tauri/update-keys.json`, `scripts/sign-updater-manifest.sh`
+- **Where:** `src-tauri/src/updater/`, `src-tauri/update-keys.json`, `scripts/sign-update-manifest.sh`
 - **Records:** [the updater trusts ML-DSA-87 and ECDSA P-384 pairs](../adr/2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md), [records](../security/2026-11-08-in-app-updater.md), [2026-12-06](../security/2026-12-06-updater-keys-become-ml-dsa-87-and-ecdsa-p384-pairs.md), [the update keys](../update-keys.md), [TODO](../TODO.md#security)
 - `update_refuses_manifest_not_signed_by_a_pinned_key` — a third pair, a signature cut by a byte and changed signed bytes are refused.
 - `update_refuses_manifest_missing_either_signature` — each signature alone is refused.
@@ -285,7 +285,7 @@ What our jobs run, what a build installs and what a release signs are each pinne
 - `update_refuses_a_prerelease_or_another_channel` — a pre-release or another channel offers nothing.
 - `update_refuses_manifest_of_another_format` — bytes signed for another purpose are refused.
 - `prepare_refuses_a_release_not_newer_than_the_app` — the plugin's comparison holds too.
-- Note: publication signs only a final, the tag's version (`scripts/sign-updater-manifest.sh`).
+- Note: publication signs only a final, the tag's version (`scripts/sign-update-manifest.sh`).
 - Note: the source's status is **Built, not yet checked end to end**, as SUPPLY-32.
 
 ### SUPPLY-34
@@ -326,10 +326,10 @@ What our jobs run, what a build installs and what a release signs are each pinne
 
 ### SUPPLY-39
 
-- **Where:** `.github/workflows/publish-desktop-updates.yml`, `scripts/plan-updater-upload.sh`, `scripts/download-live-updater-envelopes.sh`, `scripts/check-desktop-release-published.sh`, `scripts/verify-release-checksums.sh`
+- **Where:** `.github/workflows/publish-desktop-updates.yml`, `scripts/plan-update-upload.sh`, `scripts/download-live-update-envelopes.sh`, `scripts/check-desktop-release-published.sh`, `scripts/verify-release-checksums.sh`
 - Note: `sign` requires the release key pair's signatures over `SHA512SUMS` for `desktop/v<version>` and the manifest's line in it, against `main`'s `release-keys.json`, and the manifest's attestation by `release-desktop.yml` at the tag.
-- Note: `upload` plans with `scripts/plan-updater-upload.sh`: it uploads each envelope, deletes every other live one, and refuses a rollback across every live envelope without `force`, or an incomplete handoff, before any operation (`scripts/plan-updater-upload.bats`).
-- Note: the plan reads every live envelope; a listing or a download that fails fails the job, so an empty set means an empty prefix. Only a key named `<prefix>/latest-<id>.json` is read, so one nested deeper cannot stand in for a live envelope (`scripts/download-live-updater-envelopes.bats`).
+- Note: `upload` plans with `scripts/plan-update-upload.sh`: it uploads each envelope, deletes every other live one, and refuses a rollback across every live envelope without `force`, or an incomplete handoff, before any operation (`scripts/plan-update-upload.bats`).
+- Note: the plan reads every live envelope; a listing or a download that fails fails the job, so an empty set means an empty prefix. Only a key named `<prefix>/latest-<id>.json` is read, so one nested deeper cannot stand in for a live envelope (`scripts/download-live-update-envelopes.bats`).
 - Note: the release must be a published final when the run plans, when `sign` starts after its approval, and before `upload` writes (`scripts/check-desktop-release-published.bats`).
 - Note: the AWS role, the bucket and the distribution are made by hand; the role trusts only the `updates` environment, which holds no secrets.
 

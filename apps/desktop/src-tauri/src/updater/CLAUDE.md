@@ -1,6 +1,6 @@
 # src-tauri/src/updater — the in-app updater
 
-macOS and Windows update in the app; Linux does not, nor does a build without the default `updater` feature, which the MacPorts port leaves out ([ADR](../../../docs/adr/2026-12-04-macos-gets-the-app-on-macports-built-from-the-vendored-source.md)). Also owns the `*-updater-*.sh`, `check-update-keys.sh`, `check-desktop-release-published.sh` and `check-signing-policy-current.sh` scripts and the workflows that run them. → [ADR: the updater trusts ML-DSA-87 and ECDSA P-384 pairs](../../../docs/adr/2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md).
+macOS and Windows update in the app; Linux does not, nor does a build without the default `updater` feature, which the MacPorts port leaves out ([ADR](../../../docs/adr/2026-12-04-macos-gets-the-app-on-macports-built-from-the-vendored-source.md)). Also owns the `*-update-*.sh`, `check-desktop-release-published.sh` and `check-signing-policy-current.sh` scripts and the workflows that run them. → [ADR: the updater trusts ML-DSA-87 and ECDSA P-384 pairs](../../../docs/adr/2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md).
 
 `install.rs` and `platform.rs` use `tauri-plugin-updater`, macOS/Windows-only; `platform.rs`, wiring alone, is in `.github/codecov.yml`'s `ignore`. The rest builds and is tested everywhere.
 

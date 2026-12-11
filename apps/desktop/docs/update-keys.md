@@ -36,7 +36,7 @@ A release writes an unsigned manifest, `kubetail-desktop-<version>-update-manife
 `SHA512SUMS` lists and the release key pair signs. Publishing a final dispatches
 `publish-desktop-updates.yml` on `main`. Its `sign` job checks the release key pair's signatures
 and the manifest's attestation, then signs the manifest with each pair in the secrets
-(`scripts/sign-updater-manifest.sh`). It fails when the current pair is not the committed one,
+(`scripts/sign-update-manifest.sh`). It fails when the current pair is not the committed one,
 when the standby is unset or shares a key with a pair it signs with, when only one of the previous
 pair's secrets is set, or when an endpoint does not name its pair's id. Its `upload` job puts each
 envelope on `updates.kubetail.com` and deletes every other one there.

@@ -1,6 +1,6 @@
 name: publish-desktop-updates
 
-# Signs a desktop final's updater manifest with the update pairs and puts the
+# Signs a desktop final's update manifest with the update pairs and puts the
 # envelopes on updates.kubetail.com, where installed apps read them. It runs
 # only by dispatch from main: desktop-released.yml dispatches it when a final
 # is published, and a maintainer dispatches it to withdraw a release. The
@@ -156,7 +156,7 @@ jobs:
           if [ "$DRY_RUN" = true ]; then
             throwaway=(--throwaway-keys throwaway)
           fi
-          envelopes=$(bash scripts/sign-updater-manifest.sh "${throwaway[@]}" \
+          envelopes=$(bash scripts/sign-update-manifest.sh "${throwaway[@]}" \
             "release/kubetail-desktop-$VERSION-update-manifest.json" "$VERSION" envelopes)
           {
             echo "envelopes=$(paste -sd' ' <<<"$envelopes")"
@@ -234,7 +234,7 @@ jobs:
 
       - name: Download the live envelopes
         if: ${{ needs.check.outputs.dry_run == 'false' }}
-        run: bash scripts/download-live-updater-envelopes.sh "$BUCKET" "$PREFIX" live
+        run: bash scripts/download-live-update-envelopes.sh "$BUCKET" "$PREFIX" live
 
       - name: Download the throwaway update keys
         if: ${{ needs.check.outputs.dry_run == 'true' }}
@@ -258,7 +258,7 @@ jobs:
 
       - name: Plan
         run: |
-          bash scripts/plan-updater-upload.sh "$UPDATE_KEYS" live envelopes "$ENVELOPES" "$VERSION" "$FORCE" > plan
+          bash scripts/plan-update-upload.sh "$UPDATE_KEYS" live envelopes "$ENVELOPES" "$VERSION" "$FORCE" > plan
           cat plan
 
       # The release may have changed while this job awaited approval.
