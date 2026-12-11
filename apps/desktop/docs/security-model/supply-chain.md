@@ -181,9 +181,9 @@ What our jobs run, what a build installs and what a release signs are each pinne
 
 ### SUPPLY-21
 
-- **Where:** `.github/workflows/publish-desktop-updates.yml`, `.github/workflows/desktop-released.yml`, `scripts/sign-update-manifest.sh`, `scripts/check-signing-policy-current.sh`
+- **Where:** `.github/workflows/publish-desktop-updates.yml`, `.github/workflows/publish.yml`, `scripts/sign-update-manifest.sh`, `scripts/check-signing-policy-current.sh`
 - Note: only `publish-desktop-updates.yml`'s `sign` job reads `DESKTOP_UPDATE_MLDSA87_SIGNING_KEY`, `DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY` and, when a retired pair is kept, their `_PREVIOUS` secrets, from `desktop-update-signing`. It installs nothing and holds no AWS role; `upload` holds the role and no key.
-- Note: the workflow runs only by dispatch from `main`; `desktop-released.yml` dispatches it when a final is published, and holds no secret.
+- Note: the workflow runs only by dispatch from `main`; `publish.yml`'s `desktop-updates` job dispatches it when a final is published, and holds no secret.
 - Note: `scripts/check-signing-policy-current.sh` fails a rerun whose commit's keys or signing code `main` has since changed, and `upload` refuses envelopes `sign` did not write in the same attempt.
 - Note: the standby pair is offline and never a secret. `release-desktop.yml` holds no update key: its manifest is unsigned.
 - Note: `desktop-update-signing` also admits any workflow on `staging`, which only admins can push: accepted, and closed by restricting the environment to `main`.

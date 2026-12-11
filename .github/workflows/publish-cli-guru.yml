@@ -11,9 +11,19 @@ permissions:
   contents: read
 
 on:
-  release:
-    types:
-      - released
+  # publish.yml calls it when a release is published. A called workflow sees
+  # the caller's event, so the steps read the tag; the inputs serve a dispatch.
+  workflow_call:
+    inputs:
+      version:
+        description: "Version to deploy"
+        required: false
+        type: string
+      dry_run:
+        description: "Dry run"
+        required: false
+        type: boolean
+        default: true
   workflow_dispatch:
     inputs:
       version:

@@ -1,0 +1,214 @@
+name: publish
+
+# Publishes a released final to each channel. Each channel is a workflow of
+# its own, publish-<component>-<channel>.yml, which this one calls and which a
+# dispatch also runs alone; each job here is gated on the repository and its
+# component's tag prefix, so the other component's channels show as skipped.
+# A pre-release sends no `released`, so only finals are published. GitHub
+# allows 50 unique reusable workflows per caller.
+#
+# A called job that needs a secret declares `environment: production` and reads
+# that environment's secrets itself, so no call passes secrets.
+
+permissions:
+  contents: read
+
+on:
+  release:
+    types:
+      - released
+
+jobs:
+  cli-alpine:
+    name: cli-alpine
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && startsWith(github.event.release.tag_name, 'cli/v')
+    uses: ./.github/workflows/publish-cli-alpine.yml
+    permissions:
+      contents: read
+
+  cli-aur:
+    name: cli-aur
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && startsWith(github.event.release.tag_name, 'cli/v')
+    uses: ./.github/workflows/publish-cli-aur.yml
+    permissions:
+      contents: read
+
+  cli-chocolatey:
+    name: cli-chocolatey
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && startsWith(github.event.release.tag_name, 'cli/v')
+    uses: ./.github/workflows/publish-cli-chocolatey.yml
+    permissions:
+      contents: read
+
+  cli-copr:
+    name: cli-copr
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && startsWith(github.event.release.tag_name, 'cli/v')
+    uses: ./.github/workflows/publish-cli-copr.yml
+    permissions:
+      contents: read
+
+  cli-guru:
+    name: cli-guru
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && startsWith(github.event.release.tag_name, 'cli/v')
+    uses: ./.github/workflows/publish-cli-guru.yml
+    permissions:
+      contents: read
+
+  cli-krew:
+    name: cli-krew
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && startsWith(github.event.release.tag_name, 'cli/v')
+    uses: ./.github/workflows/publish-cli-krew.yml
+    permissions:
+      contents: read
+
+  cli-launchpad:
+    name: cli-launchpad
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && startsWith(github.event.release.tag_name, 'cli/v')
+    uses: ./.github/workflows/publish-cli-launchpad.yml
+    permissions:
+      contents: read
+
+  cli-macports:
+    name: cli-macports
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && startsWith(github.event.release.tag_name, 'cli/v')
+    uses: ./.github/workflows/publish-cli-macports.yml
+    permissions:
+      contents: read
+
+  cli-obs:
+    name: cli-obs
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && startsWith(github.event.release.tag_name, 'cli/v')
+    uses: ./.github/workflows/publish-cli-obs.yml
+    permissions:
+      contents: read
+
+  cli-snapcraft:
+    name: cli-snapcraft
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && startsWith(github.event.release.tag_name, 'cli/v')
+    uses: ./.github/workflows/publish-cli-snapcraft.yml
+    permissions:
+      contents: read
+
+  cli-winget:
+    name: cli-winget
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && startsWith(github.event.release.tag_name, 'cli/v')
+    uses: ./.github/workflows/publish-cli-winget.yml
+    permissions:
+      contents: read
+
+  desktop-aur:
+    name: desktop-aur
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && startsWith(github.event.release.tag_name, 'desktop/v')
+    uses: ./.github/workflows/publish-desktop-aur.yml
+    permissions:
+      contents: read
+
+  desktop-chocolatey:
+    name: desktop-chocolatey
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && startsWith(github.event.release.tag_name, 'desktop/v')
+    uses: ./.github/workflows/publish-desktop-chocolatey.yml
+    permissions:
+      contents: read
+
+  desktop-copr:
+    name: desktop-copr
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && startsWith(github.event.release.tag_name, 'desktop/v')
+    uses: ./.github/workflows/publish-desktop-copr.yml
+    permissions:
+      contents: read
+
+  desktop-guru:
+    name: desktop-guru
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && startsWith(github.event.release.tag_name, 'desktop/v')
+    uses: ./.github/workflows/publish-desktop-guru.yml
+    permissions:
+      contents: read
+
+  desktop-launchpad:
+    name: desktop-launchpad
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && startsWith(github.event.release.tag_name, 'desktop/v')
+    uses: ./.github/workflows/publish-desktop-launchpad.yml
+    permissions:
+      contents: read
+
+  desktop-macports:
+    name: desktop-macports
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && startsWith(github.event.release.tag_name, 'desktop/v')
+    uses: ./.github/workflows/publish-desktop-macports.yml
+    permissions:
+      contents: read
+
+  desktop-obs:
+    name: desktop-obs
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && startsWith(github.event.release.tag_name, 'desktop/v')
+    uses: ./.github/workflows/publish-desktop-obs.yml
+    permissions:
+      contents: read
+
+  desktop-winget:
+    name: desktop-winget
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && startsWith(github.event.release.tag_name, 'desktop/v')
+    uses: ./.github/workflows/publish-desktop-winget.yml
+    permissions:
+      contents: read
+
+  # Hands a desktop final to publish-desktop-updates.yml, dispatched on main
+  # rather than called: a release runs workflows as the tag's commit has them,
+  # and the update manifest must be signed with main's code and key policy.
+  # The job holds no secret and checks nothing; the version is passed as data.
+  # → apps/desktop/src-tauri/src/updater/CLAUDE.md
+  desktop-updates:
+    name: Dispatch · desktop-updates
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && startsWith(github.event.release.tag_name, 'desktop/v')
+    runs-on: ubuntu-slim
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch publish-desktop-updates on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh workflow run publish-desktop-updates.yml --ref main \
+            -f version="${RELEASE_TAG#desktop/v}" -f dry_run=false

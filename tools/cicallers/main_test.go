@@ -67,6 +67,8 @@ func TestRun_NamesTheCaller(t *testing.T) {
 		"check-builds-a.yml":   "on: workflow_call\n",
 		"check-channels.yml":   "jobs:\n  a: {uses: ./.github/workflows/check-channels-a.yml}\n",
 		"check-channels-a.yml": "on: workflow_call\n",
+		"publish.yml":          "jobs:\n  a: {uses: ./.github/workflows/publish-a.yml}\n",
+		"publish-a.yml":        "on: workflow_call\n",
 		"stress.yml":           "jobs:\n  a: {uses: ./.github/workflows/stress-a.yml}\n",
 		"stress-a.yml":         "on: workflow_call\n",
 	}
@@ -79,7 +81,7 @@ func TestRun_NamesTheCaller(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "ci.yml: no job calls ci-a.yml") {
 		t.Fatalf("err = %v, want ci.yml to miss ci-a.yml", err)
 	}
-	for _, other := range []string{"coverage.yml", "check-builds.yml", "check-channels.yml", "stress.yml"} {
+	for _, other := range []string{"coverage.yml", "check-builds.yml", "check-channels.yml", "publish.yml", "stress.yml"} {
 		if strings.Contains(err.Error(), other) {
 			t.Errorf("blames %s: %v", other, err)
 		}
@@ -99,6 +101,8 @@ func TestRun_ChecksTheChannelsCaller(t *testing.T) {
 		"check-channels.yml":   "jobs:\n  a: {uses: ./.github/workflows/check-channels-a.yml}\n",
 		"check-channels-a.yml": "on: workflow_call\n",
 		"check-channels-b.yml": "on: workflow_call\n",
+		"publish.yml":          "jobs:\n  a: {uses: ./.github/workflows/publish-a.yml}\n",
+		"publish-a.yml":        "on: workflow_call\n",
 		"stress.yml":           "jobs:\n  a: {uses: ./.github/workflows/stress-a.yml}\n",
 		"stress-a.yml":         "on: workflow_call\n",
 	}
@@ -110,6 +114,54 @@ func TestRun_ChecksTheChannelsCaller(t *testing.T) {
 	err := run(dir)
 	if err == nil || !strings.Contains(err.Error(), "check-channels.yml: no job calls check-channels-b.yml") {
 		t.Fatalf("err = %v, want check-channels.yml to miss check-channels-b.yml", err)
+	}
+}
+
+// A publish-*.yml that publish.yml does not call fails, except
+// publish-desktop-updates.yml, which it dispatches.
+func TestRun_ChecksThePublishCaller(t *testing.T) {
+	tests := []struct {
+		name    string
+		area    string
+		wantErr string
+	}{
+		{"misses a channel", "publish-b.yml", "publish.yml: no job calls publish-b.yml"},
+		{"skips the updates", "publish-desktop-updates.yml", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			files := map[string]string{
+				"ci.yml":               "jobs:\n  a: {uses: ./.github/workflows/ci-a.yml}\n",
+				"ci-a.yml":             "on: workflow_call\n",
+				"coverage.yml":         "jobs:\n  a: {uses: ./.github/workflows/coverage-a.yml}\n",
+				"coverage-a.yml":       "on: workflow_call\n",
+				"check-builds.yml":     "jobs:\n  a: {uses: ./.github/workflows/check-builds-a.yml}\n",
+				"check-builds-a.yml":   "on: workflow_call\n",
+				"check-channels.yml":   "jobs:\n  a: {uses: ./.github/workflows/check-channels-a.yml}\n",
+				"check-channels-a.yml": "on: workflow_call\n",
+				"publish.yml":          "jobs:\n  a: {uses: ./.github/workflows/publish-a.yml}\n",
+				"publish-a.yml":        "on: workflow_call\n",
+				tt.area:                "on: workflow_dispatch\n",
+				"stress.yml":           "jobs:\n  a: {uses: ./.github/workflows/stress-a.yml}\n",
+				"stress-a.yml":         "on: workflow_call\n",
+			}
+			for name, body := range files {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := run(dir)
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("err = %v, want %q", err, tt.wantErr)
+			}
+		})
 	}
 }
 

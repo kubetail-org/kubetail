@@ -2,8 +2,8 @@ name: publish-desktop-updates
 
 # Signs a desktop final's update manifest with the update pairs and puts the
 # envelopes on updates.kubetail.com, where installed apps read them. It runs
-# only by dispatch from main: desktop-released.yml dispatches it when a final
-# is published, and a maintainer dispatches it to withdraw a release. The
+# only by dispatch from main: publish.yml dispatches it when a final is
+# published, and a maintainer dispatches it to withdraw a release. The
 # signing job holds the keys and no AWS role; the upload job holds the role
 # and no key. The bucket, the distribution and the role are made by hand.
 # → apps/desktop/src-tauri/src/updater/CLAUDE.md
