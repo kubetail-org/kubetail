@@ -2,7 +2,7 @@
 
 Removes the update notices from the Dashboard and the web UI: the CLI's and the chart's. `kubetail serve` and the Dashboard it embeds are to be removed in favour of the desktop app, so the Dashboard gains no new notice. A user of `kubetail serve` sees the CLI's notice in the terminal.
 
-Needs: step 2b, landed on `wip/cli-updates`, after which the CLI no longer imports `libs/go-common/versioncheck`.
+Needs: step 0, landed on `wip/cli-updates`, after which the CLI no longer imports `libs/go-common/versioncheck`.
 
 ## Design
 

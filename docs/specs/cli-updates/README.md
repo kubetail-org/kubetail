@@ -26,7 +26,7 @@ Settled before these specs. Each step's *When it lands* names the ADR that recor
 | Keys | A CLI update pair of its own, current and standby, apart from the desktop's and the release's | 1a |
 | Who checks | Direct installs. A managed install is one with a marker file or under a package manager's own directory | 1b |
 | Notice or self-update | Notice only | 2b |
-| Chart check | Removed from the CLI, the Dashboard and the web UI | 2b, 3 |
+| Chart check | Removed from the CLI, the Dashboard and the web UI | 0, 3 |
 | The Dashboard's notice | Removed, not rebuilt: `kubetail serve` is leaving | 3 |
 | What the notice promises | A courtesy: no lock, the cache is the last fetch's answer and may lag the channel by one fetch, and the network can delay it as it can the desktop's | 2b |
 
@@ -36,11 +36,11 @@ Every step in a wave can be built at the same time. Each is one PR into `wip/cli
 
 | Step | Spec | Needs | Status |
 |---|---|---|---|
-| 1a | [Verifier and keys](1a-verifier-and-keys.md) | — | Planned |
-| 1b | [Install channel](1b-install-channel.md) | — | Planned |
+| 1a | [Verifier and keys](1a-verifier-and-keys.md) | 0 | Planned |
+| 1b | [Install channel](1b-install-channel.md) | 0 | Planned |
 | 2a | [Publication](2a-publication.md) | 1a | Planned |
 | 2b | [The check](2b-check.md) | 1a, 1b | Planned |
-| 3 | [Dashboard and web](3-dashboard-and-web.md) | 2b | Planned |
+| 3 | [Dashboard and web](3-dashboard-and-web.md) | 0 | Planned |
 
 ## By hand
 
