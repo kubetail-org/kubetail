@@ -7,7 +7,7 @@ name: publish-cli-aur
 # check-builds-cli.yml builds and installs kubetail-cli from main's files daily;
 # kubetail-bin, which needs the release's binaries, is checked only after it
 # is published. check-channels-cli.yml installs both published packages
-# daily, on x86_64 alone.
+# daily, on x86_64 and aarch64.
 
 permissions:
   contents: read

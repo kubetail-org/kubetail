@@ -29,10 +29,11 @@ jobs:
       - run: "true"
 
   # Both AUR packages, kubetail-bin and kubetail-cli, built from their
-  # published PKGBUILDs, on the archlinux image, which is amd64 alone: the
-  # aarch64 builds go unchecked.
+  # published PKGBUILDs. The archlinux image is amd64 alone, so arm64 runs
+  # Arch Linux ARM's aarch64 rootfs, checked against its build key. Each
+  # step runs in one container the job starts.
   linux-aur:
-    name: AUR (${{ matrix.package }})
+    name: AUR (${{ matrix.package }}, ${{ matrix.arch }})
     needs: plan
     strategy:
       fail-fast: false
@@ -40,36 +41,66 @@ jobs:
         package:
           - kubetail-bin
           - kubetail-cli
-    runs-on: ubuntu-24.04
-    container:
-      image: archlinux:latest
-      options: --user 0 --platform linux/amd64
-    defaults:
-      run:
-        shell: bash
+        arch:
+          - amd64
+          - arm64
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            image: archlinux:latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            image: archlinuxarm
+    runs-on: ${{ matrix.runner }}
     env:
+      ARCH: ${{ matrix.arch }}
+      IMAGE: ${{ matrix.image }}
       PACKAGE: ${{ matrix.package }}
-      TRIPLET: aur_${{ matrix.package }}_amd64
+      TRIPLET: aur_${{ matrix.package }}_${{ matrix.arch }}
     steps:
+      # The rootfs comes over plain HTTP from a mirror; its signature must
+      # be by the Arch Linux ARM Build System's key.
+      - name: Import Arch Linux ARM
+        if: matrix.arch == 'arm64'
+        env:
+          BUILD_KEY: 68B3537F39A313B3E574D06777193F152BDBE6A6
+        run: |
+          curl -fsSL -o rootfs.tar.gz http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz
+          curl -fsSL -o rootfs.tar.gz.sig http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz.sig
+          gpg --batch --keyserver hkps://keyserver.ubuntu.com --recv-keys "$BUILD_KEY"
+          gpg --batch --status-fd 1 --verify rootfs.tar.gz.sig rootfs.tar.gz \
+            | awk -v key="$BUILD_KEY" '$2 == "VALIDSIG" && $NF == key { found = 1 } END { exit !found }'
+          docker import rootfs.tar.gz "$IMAGE"
+
       # makepkg refuses root, so it runs as a user who installs the
-      # dependencies through sudo.
+      # dependencies through sudo. Arch Linux ARM's rootfs ships an
+      # uninitialised keyring, and in a container pacman's CheckSpace fails
+      # and Docker refuses the Landlock sandbox its downloads run in.
       - name: Setup
         run: |
-          pacman -Syu --noconfirm
-          pacman -S --noconfirm base-devel git
+          docker run -d --name arch -e ARCH -e PACKAGE "$IMAGE" sleep infinity
+          docker exec arch bash -euo pipefail -c '
+            if [ "$ARCH" = arm64 ]; then
+              pacman-key --init
+              pacman-key --populate archlinuxarm
+              sed -i -e "s/^CheckSpace/#CheckSpace/" -e "/^\[options\]/a DisableSandbox" /etc/pacman.conf
+            fi
+            pacman -Syu --noconfirm
+            pacman -S --noconfirm --needed base-devel git sudo
 
-          useradd -m builder
-          passwd -d builder
-          echo 'builder ALL=(ALL) NOPASSWD: ALL' >> /etc/sudoers
+            useradd -m builder
+            passwd -d builder
+            echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers'
 
       - name: Install
         run: |
-          su - builder -c "git clone https://aur.archlinux.org/$PACKAGE.git && cd $PACKAGE && makepkg -si --noconfirm"
+          docker exec arch bash -euo pipefail -c '
+            su - builder -c "git clone https://aur.archlinux.org/$PACKAGE.git && cd $PACKAGE && makepkg -si --noconfirm"'
 
       - name: Check
         run: |
-          mkdir -p /tmp/results
-          kubetail --version | tee "/tmp/results/${TRIPLET}.txt"
+          mkdir -p "$RUNNER_TEMP/results"
+          docker exec arch kubetail --version | tee "$RUNNER_TEMP/results/${TRIPLET}.txt"
 
       # Artifact names are unique across a run, and under check-channels.yml
       # every component uploads into one: each name carries cli.
@@ -77,7 +108,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: version-cli-${{ env.TRIPLET }}
-          path: /tmp/results/*.txt
+          path: ${{ runner.temp }}/results/*.txt
           retention-days: 1
 
   # Alpine's package, from edge's testing repository.
@@ -1274,9 +1305,9 @@ jobs:
           }
 
           {
-            table AUR Package amd64
+            table AUR Package amd64 arm64
             for package in kubetail-bin kubetail-cli; do
-              row "$package" "aur_${package}_amd64"
+              row "$package" "aur_${package}_amd64" "aur_${package}_arm64"
             done
             echo ""
 
