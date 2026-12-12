@@ -287,6 +287,102 @@ func TestAStartCutShortIsTheContexts(t *testing.T) {
 	}
 }
 
+// The command's ctx ending during the start runs the caller's Cancel, once,
+// though Start and exec both see the end, so a caller that records its stops
+// sees this one: exec's own call can come once the forwarder has exited. The
+// Cancel stops rather than kills, so the outcome is the same whether the
+// forwarder reads it before or after the fork.
+func TestAStartTheCommandsContextEndsRunsItsCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	cmd, err := Command(ctx, "", "sleep", "1000")
+	require.NoError(t, err)
+	calls := make(chan struct{}, 2)
+	cmd.Cancel = func() error {
+		calls <- struct{}{}
+		return cmd.Stop()
+	}
+	start := newBackgroundStart(t, cmd)
+	reached, release := gateForwarder(t, cmd)
+	start.begin()
+	reached()
+
+	cancel()
+	testutil.Recv(t, calls, "the cancel")
+	release()
+	require.NoError(t, start.result())
+	_ = cmd.Wait()
+	assert.Equal(t, 128+int(syscall.SIGTERM), sandbox.ExitCode(cmd.ProcessState))
+	assert.Empty(t, calls, "the cancel ran once")
+}
+
+// With no Cancel, the command's ctx ending during the start kills the
+// command. The forwarder is released only once the kill is on its control
+// pipe, so the start sees the end before any answer.
+func TestAStartTheCommandsContextEndsKillsWithNoCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	cmd, err := Command(ctx, "", "sleep", "1000")
+	require.NoError(t, err)
+	cmd.Cancel = nil
+	start := newBackgroundStart(t, cmd)
+	reached, controlled, release := gateForwarderOnControl(t, cmd)
+	start.begin()
+	reached()
+
+	cancel()
+	controlled()
+	release()
+	if err := start.result(); err == nil {
+		// The fork came before the kill was read: the command started, and
+		// the kill ends it.
+		_ = cmd.Wait()
+		assert.Equal(t, 137, sandbox.ExitCode(cmd.ProcessState))
+	} else {
+		assert.ErrorIs(t, err, context.Canceled)
+		assert.NoError(t, cmd.Wait())
+	}
+}
+
+// backgroundStart is cmd's Start on a goroutine of its own, whose result the
+// test takes with result.
+type backgroundStart struct {
+	t      *testing.T
+	cmd    *Cmd
+	done   chan error
+	begun  bool
+	waited bool
+}
+
+// newBackgroundStart is a start of cmd. At cleanup, one begun whose result
+// the test did not take is waited for, and a command it started is killed
+// and reaped. Make it before gateForwarder, whose cleanup releases the
+// forwarder first.
+func newBackgroundStart(t *testing.T, cmd *Cmd) *backgroundStart {
+	t.Helper()
+	s := &backgroundStart{t: t, cmd: cmd, done: make(chan error, 1)}
+	t.Cleanup(func() {
+		if s.begun && !s.waited && testutil.Recv(t, s.done, "the start to end") == nil {
+			_ = cmd.Kill()
+			_ = cmd.Wait()
+		}
+	})
+	return s
+}
+
+// begin starts the command.
+func (s *backgroundStart) begin() {
+	s.begun = true
+	go func() { s.done <- s.cmd.Start() }()
+}
+
+// result waits for the start to end and answers its error.
+func (s *backgroundStart) result() error {
+	err := testutil.Recv(s.t, s.done, "the start to end")
+	s.waited = true
+	return err
+}
+
 // A start that fails leaves no copy of the output writing to the caller's
 // writer.
 func TestAFailedStartEndsItsCopies(t *testing.T) {
@@ -315,16 +411,28 @@ func TestAForwarderKilledBeforeTheStartIsWaitsError(t *testing.T) {
 }
 
 // gateEnv names the fifo a forwarder of this test binary waits at before it
-// runs, once it has written its pid beside it.
-const gateEnv = "KUBETAIL_OUTSIDE_GATE"
+// runs, once it has written its pid beside it. With gateControlEnv set too, it
+// first waits for something on its control pipe, which it leaves unread, and
+// writes its pid to a second file.
+const (
+	gateEnv        = "KUBETAIL_OUTSIDE_GATE"
+	gateControlEnv = "KUBETAIL_OUTSIDE_GATE_CONTROL"
+)
 
 // holdAtGate writes this process's pid to gate's pid file, then waits until
 // the test opens gate.
 func holdAtGate(gate string) {
 	// coverage:ignore-start runs only in a gated forwarder, whose coverage no run collects
-	tmp := gate + ".tmp"
-	_ = os.WriteFile(tmp, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600)
-	_ = os.Rename(tmp, gate+".pid")
+	writePid(gate + ".pid")
+	if os.Getenv(gateControlEnv) != "" {
+		fds := []unix.PollFd{{Fd: controlFD, Events: unix.POLLIN}}
+		for {
+			if _, err := unix.Poll(fds, -1); !errors.Is(err, unix.EINTR) {
+				break
+			}
+		}
+		writePid(gate + ".control")
+	}
 	f, err := os.Open(gate)
 	if err == nil {
 		_, _ = io.Copy(io.Discard, f)
@@ -333,20 +441,55 @@ func holdAtGate(gate string) {
 	// coverage:ignore-stop
 }
 
+// writePid writes this process's pid to path, whole or not at all.
+func writePid(path string) {
+	// coverage:ignore-start runs only in a gated forwarder, whose coverage no run collects
+	tmp := path + ".tmp"
+	_ = os.WriteFile(tmp, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600)
+	_ = os.Rename(tmp, path)
+	// coverage:ignore-stop
+}
+
 // gateForwarder holds cmd's forwarder before it runs. reached waits for it to
 // get there and answers its pid; release lets it run.
 func gateForwarder(t *testing.T, cmd *Cmd) (reached func() int, release func()) {
 	t.Helper()
+	gate := newGate(t, cmd)
+	return func() int { return readPid(t, gate+".pid") }, func() { releaseGate(t, gate) }
+}
+
+// gateForwarderOnControl is gateForwarder whose forwarder, once there, waits
+// at the gate only once something is on its control pipe. controlled waits
+// for that.
+func gateForwarderOnControl(t *testing.T, cmd *Cmd) (reached, controlled, release func()) {
+	t.Helper()
+	gate := newGate(t, cmd)
+	cmd.Env = append(cmd.Env, gateControlEnv+"=1")
+	return func() { readPid(t, gate+".pid") }, func() { readPid(t, gate+".control") }, func() { releaseGate(t, gate) }
+}
+
+// newGate makes the gate cmd's forwarder waits at. At cleanup it releases a
+// forwarder still there, as one a failed test left is; with none there it
+// opens nothing, since an open with no reader would block.
+func newGate(t *testing.T, cmd *Cmd) string {
+	t.Helper()
 	gate := filepath.Join(t.TempDir(), "gate")
 	require.NoError(t, unix.Mkfifo(gate, 0o600))
 	cmd.Env = append(os.Environ(), gateEnv+"="+gate)
-	reached = func() int { return readPid(t, gate+".pid") }
-	release = func() {
-		f, err := os.OpenFile(gate, os.O_WRONLY, 0)
-		require.NoError(t, err)
-		require.NoError(t, f.Close())
-	}
-	return reached, release
+	t.Cleanup(func() {
+		if f, err := os.OpenFile(gate, os.O_WRONLY|unix.O_NONBLOCK, 0); err == nil {
+			_ = f.Close()
+		}
+	})
+	return gate
+}
+
+// releaseGate lets the forwarder at gate run.
+func releaseGate(t *testing.T, gate string) {
+	t.Helper()
+	f, err := os.OpenFile(gate, os.O_WRONLY, 0)
+	require.NoError(t, err)
+	require.NoError(t, f.Close())
 }
 
 // Output a descendant that left the group holds open is waited for no longer
