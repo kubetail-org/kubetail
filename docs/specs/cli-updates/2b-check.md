@@ -1,6 +1,6 @@
 # Step 2b: The check
 
-Replaces `cli/internal/updatecheck`'s check with one that reads a verified manifest, runs only on a direct install, never holds a command and prints one quiet line. Removes the CLI's chart check.
+Adds the CLI's update check: it reads a verified manifest, runs only on a direct install, never holds a command and prints one quiet line.
 
 Needs: steps 1a and 1b, landed on `wip/cli-updates`: `Verify`, the keys and `InstallChannel()`, as `cli/CLAUDE.md` and the code state them.
 
@@ -42,7 +42,7 @@ A check that does not run makes no request, prints nothing and writes nothing.
 - **A record with times and no envelope is valid.** It is what a failed first fetch, or a channel with nothing published, leaves.
 - **A cache that is missing, corrupt or of another schema is none**, and a fetch is due.
 
-The check deletes `cli-update-check.json` and `cluster-update-check.json` beside the cache.
+The check deletes the cache files of the check step 0 removed, `cli-update-check.json` and `cluster-update-check.json`, beside its own.
 
 ### The fetch
 
@@ -107,10 +107,6 @@ A version is announced at most once in 24 hours. The process picks the version, 
 
 `serve` is a command like any other here: the check runs around it and the Dashboard shows nothing of it. Step 3 removes the Dashboard's own notice.
 
-### The chart check
-
-`RefreshHelmCache`, the Helm cache file and the "Kubetail API" warning leave the CLI, and the CLI imports `libs/go-common/versioncheck` no more.
-
 ## Tasks
 
 1. The cache: its read, which verifies, and its three writes.
@@ -118,7 +114,7 @@ A version is announced at most once in 24 hours. The process picks the version, 
 3. The notice.
 4. `general.update-check` in the config and its three default files, then `go generate ./...` in `cli`.
 5. The owner in `Execute` and the exclusions.
-6. Remove the chart check and the old cache files.
+6. Delete the old check's cache files.
 
 ## Acceptance
 
@@ -175,10 +171,6 @@ Each a test, named for the property, with a supplied clock and injected write re
 - The version printed is the version whose announced time was written.
 - An offer whose last completed fetch is over 7 days old is not announced, and is again once a completed fetch verifies an offer newer than the binary.
 - Nothing prints, and no announced time is written, when stderr is not a terminal.
-
-**The chart**
-
-- The update check never lists Helm releases.
 
 ## When it lands
 
