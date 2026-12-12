@@ -28,11 +28,18 @@ jobs:
     steps:
       - run: "true"
 
-  # The AUR's kubetail-cli, built from its published PKGBUILD, on the
-  # archlinux image, which is amd64 alone: the aarch64 build goes unchecked.
+  # Both AUR packages, kubetail-bin and kubetail-cli, built from their
+  # published PKGBUILDs, on the archlinux image, which is amd64 alone: the
+  # aarch64 builds go unchecked.
   linux-aur:
-    name: AUR
+    name: AUR (${{ matrix.package }})
     needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - kubetail-bin
+          - kubetail-cli
     runs-on: ubuntu-24.04
     container:
       image: archlinux:latest
@@ -41,7 +48,8 @@ jobs:
       run:
         shell: bash
     env:
-      TRIPLET: aur_arch_amd64
+      PACKAGE: ${{ matrix.package }}
+      TRIPLET: aur_${{ matrix.package }}_amd64
     steps:
       # makepkg refuses root, so it runs as a user who installs the
       # dependencies through sudo.
@@ -56,7 +64,7 @@ jobs:
 
       - name: Install
         run: |
-          su - builder -c 'git clone https://aur.archlinux.org/kubetail-cli.git && cd kubetail-cli && makepkg -si --noconfirm'
+          su - builder -c "git clone https://aur.archlinux.org/$PACKAGE.git && cd $PACKAGE && makepkg -si --noconfirm"
 
       - name: Check
         run: |
@@ -1267,7 +1275,9 @@ jobs:
 
           {
             table AUR Package amd64
-            row kubetail-cli aur_arch_amd64
+            for package in kubetail-bin kubetail-cli; do
+              row "$package" "aur_${package}_amd64"
+            done
             echo ""
 
             table Alpine Arch edge
