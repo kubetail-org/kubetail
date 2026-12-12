@@ -287,6 +287,51 @@ func TestAStartCutShortIsTheContexts(t *testing.T) {
 	}
 }
 
+// The command's ctx ending during the start runs the caller's Cancel, once, and
+// sends the command nothing else, so a caller that records its stops in Cancel
+// sees this one. The Cancel sends nothing: a kill the start sent would be on
+// the control pipe ahead of the test's stop, and end the command first.
+func TestAStartTheCommandsContextEndsRunsItsCancelOnce(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	cmd, err := Command(ctx, "", "sleep", "1000")
+	require.NoError(t, err)
+	calls := make(chan struct{}, 2)
+	cmd.Cancel = func() error {
+		calls <- struct{}{}
+		return nil
+	}
+	reached, release := gateForwarder(t, cmd)
+	started := make(chan error, 1)
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		started <- cmd.Start()
+		_ = cmd.Wait()
+	}()
+	pid := reached()
+	held := true
+	t.Cleanup(func() {
+		// A failed test leaves the forwarder at the gate, or the command running.
+		if held {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		} else {
+			_ = cmd.Kill()
+		}
+		testutil.Wait(t, ended, "the command to end")
+	})
+
+	cancel()
+	testutil.Recv(t, calls, "the cancel")
+	release()
+	held = false
+	require.NoError(t, testutil.Recv(t, started, "the start to end"))
+	require.NoError(t, cmd.Stop())
+	testutil.Wait(t, ended, "the stop to end the command")
+	assert.Equal(t, 128+int(syscall.SIGTERM), sandbox.ExitCode(cmd.ProcessState))
+	assert.Empty(t, calls, "the cancel ran once")
+}
+
 // A start that fails leaves no copy of the output writing to the caller's
 // writer.
 func TestAFailedStartEndsItsCopies(t *testing.T) {
