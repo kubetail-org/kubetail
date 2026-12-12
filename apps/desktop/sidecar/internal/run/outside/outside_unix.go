@@ -25,6 +25,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -88,8 +89,9 @@ func Command(ctx context.Context, dir, name string, args ...string) (*Cmd, error
 
 // Start starts the forwarder and returns once it has started the command. A
 // command the forwarder cannot start is the forwarder's line as an error.
-// The command's ctx ending first kills it, as exec's Cancel would, and Start
-// still waits for the forwarder's answer: a command that started is started.
+// The command's ctx ending first runs its Cancel, once however many see the
+// end, or Kill when it has none, and Start still waits for the forwarder's
+// answer: a command that started is started.
 // After an error the caller calls nothing on c but Wait, which waits for the
 // forwarder's reap and returns nil.
 func (c *Cmd) Start() error { return c.StartContext(context.Background()) }
@@ -102,6 +104,11 @@ func (c *Cmd) StartContext(ctx context.Context) error {
 		return err
 	}
 	c.waitDelay, c.Cmd.WaitDelay = c.Cmd.WaitDelay, 0
+	// The start and exec can both see the command's ctx end: one call of a
+	// Cancel that records a stop, its answer shared.
+	if c.Cancel != nil {
+		c.Cancel = sync.OnceValue(c.Cancel)
+	}
 	theirs, err := c.pipe()
 	if err == nil {
 		err = c.Cmd.Start()
@@ -138,7 +145,7 @@ func (c *Cmd) StartContext(ctx context.Context) error {
 	case <-ctx.Done():
 		cut = ctx.Err()
 	case <-c.ctx.Done():
-		_ = c.Kill()
+		c.cancelStart()
 		select {
 		case line = <-read:
 		case <-ctx.Done(): // coverage:ignore only a start ctx ending after the command's reaches it
@@ -164,6 +171,17 @@ func (c *Cmd) StartContext(ctx context.Context) error {
 	}
 	// A forwarder that ended with no line was killed: by ctx, if it ended.
 	return cmp.Or(ctx.Err(), c.ctx.Err(), err)
+}
+
+// cancelStart ends a start the command's ctx outlasted through the caller's
+// Cancel, which can record the stop: exec's own call can come once the
+// forwarder has exited, or not at all. With no Cancel it kills the command.
+func (c *Cmd) cancelStart() {
+	if c.Cancel != nil {
+		_ = c.Cancel()
+		return
+	}
+	_ = c.Kill()
 }
 
 // abandon answers err for a start ctx outlasted, and leaves the forwarder to
