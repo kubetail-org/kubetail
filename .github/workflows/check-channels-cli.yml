@@ -431,85 +431,6 @@ jobs:
 
       - *upload_step
 
-  # OBS's repositories, through dnf.
-  linux-obs-dnf:
-    name: OBS dnf (${{ matrix.os }}, ${{ matrix.arch }})
-    needs: plan
-    strategy:
-      fail-fast: false
-      matrix:
-        os:
-          - fedora-43
-          - fedora-rawhide
-          - centos-stream-10
-          - centos-stream-9
-          - rhel-8
-        arch:
-          - amd64
-          - arm64
-        include:
-          # --- for arches ---
-          - arch: amd64
-            runner: ubuntu-24.04
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-          # --- for oses ---
-          - os: fedora-43
-            image: fedora:43
-            distro: Fedora_43
-            setup: |
-              dnf config-manager addrepo --from-repofile=https://download.opensuse.org/repositories/home:/kubetail/${DISTRO}/home:kubetail.repo
-          - os: fedora-rawhide
-            image: fedora:rawhide
-            distro: Fedora_Rawhide
-            setup: |
-              dnf config-manager addrepo --from-repofile=https://download.opensuse.org/repositories/home:/kubetail/${DISTRO}/home:kubetail.repo
-          - os: centos-stream-10
-            image: dokken/centos-stream-10:latest
-            distro: CentOS_Stream_10
-            setup: |
-              dnf config-manager addrepo --add-repo https://download.opensuse.org/repositories/home:/kubetail/${DISTRO}/home:kubetail.repo
-          - os: centos-stream-9
-            image: dokken/centos-stream-9:latest
-            distro: CentOS_Stream_9
-            setup: |
-              dnf config-manager addrepo --add-repo https://download.opensuse.org/repositories/home:/kubetail/${DISTRO}/home:kubetail.repo
-          - os: rhel-8
-            image: redhat/ubi8:latest
-            distro: RHEL_8
-            setup: |
-              dnf config-manager addrepo --add-repo https://download.opensuse.org/repositories/home:/kubetail/${DISTRO}/home:kubetail.repo
-        exclude:
-          - os: rhel-8
-            arch: arm64
-    runs-on: ${{ matrix.runner }}
-    container:
-      image: ${{ matrix.image }}
-      options: --user 0 --platform linux/${{ matrix.arch }}
-    env:
-      DISTRO: ${{ matrix.distro }}
-      TRIPLET: obs-dnf_${{ matrix.os }}_${{ matrix.arch }}
-    steps:
-      - *setup_step
-
-      - name: Install
-        shell: bash
-        run: |
-          set -euxo pipefail
-          dnf -y install kubetail-cli
-
-      - name: Check version
-        shell: bash
-        run: |
-          set -euxo pipefail
-          cli_ver="$(kubetail --version)"
-
-          # Save result for summary table
-          mkdir -p /tmp/results
-          echo "${cli_ver}" > "/tmp/results/${TRIPLET}.txt"
-
-      - *upload_step
-
   # The Snap Store's snap, on ubuntu-24.04.
   linux-snapcraft:
     name: Snapcraft (${{ matrix.arch }})
@@ -551,17 +472,17 @@ jobs:
 
       - *upload_step
 
-  # OBS's repositories, through zypper.
+  # home:kubetail/kubetail-cli on OBS, on each repository its project builds
+  # for; a new Leap's repository is added here by hand.
   linux-obs-zypper:
-    name: OBS zypper (${{ matrix.os }}, ${{ matrix.arch }})
+    name: OBS (${{ matrix.os }}, ${{ matrix.arch }})
     needs: plan
     strategy:
       fail-fast: false
       matrix:
         os:
+          - opensuse-tumbleweed
           - opensuse-leap-16.0
-          - opensuse-leap-15.6
-          - opensuse-leap-15.5
         arch:
           - amd64
           - arm64
@@ -572,28 +493,27 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
           # --- for oses ---
+          - os: opensuse-tumbleweed
+            image: opensuse/tumbleweed
+            repo: openSUSE_Tumbleweed
           - os: opensuse-leap-16.0
             image: opensuse/leap:16.0
-          - os: opensuse-leap-15.6
-            image: opensuse/leap:15.6
-          - os: opensuse-leap-15.5
-            image: opensuse/leap:15.5
+            repo: "16.0"
     runs-on: ${{ matrix.runner }}
     container:
       image: ${{ matrix.image }}
       options: --user 0 --platform linux/${{ matrix.arch }}
     env:
-      TRIPLET: obs-zypper_${{ matrix.os }}_${{ matrix.arch }}
+      REPO_URL: https://download.opensuse.org/repositories/home:/kubetail/${{ matrix.repo }}/
+      TRIPLET: obs_${{ matrix.os }}_${{ matrix.arch }}
     steps:
       - name: Install
         shell: bash
         run: |
           set -euxo pipefail
-          IMAGE="${{ matrix.image }}"
-          OS_VERSION="${IMAGE##*:}"
           zypper -n refresh
-          rpm --import "https://download.opensuse.org/repositories/home:/kubetail/${OS_VERSION}/repodata/repomd.xml.key"
-          zypper -n addrepo "https://download.opensuse.org/repositories/home:/kubetail/${OS_VERSION}/" kubetail
+          rpm --import "${REPO_URL}repodata/repomd.xml.key"
+          zypper -n addrepo "$REPO_URL" kubetail
           zypper -n refresh
           zypper install -y kubetail-cli
 
@@ -994,7 +914,6 @@ jobs:
       - linux-copr
       - linux-launchpad
       - linux-launchpad-emulated
-      - linux-obs-dnf
       - linux-obs-zypper
       - linux-snapcraft
       - macos
