@@ -374,7 +374,7 @@ jobs:
 
   # The krew index's kubetail plugin.
   linux-krew:
-    name: krew (linux, ${{ matrix.arch }})
+    name: Krew (linux, ${{ matrix.arch }})
     needs: plan
     strategy:
       fail-fast: false
@@ -790,7 +790,7 @@ jobs:
 
   # The krew index's kubetail plugin.
   macos-krew:
-    name: krew (${{ matrix.os }}, ${{ matrix.arch }})
+    name: Krew (${{ matrix.os }}, ${{ matrix.arch }})
     needs: plan
     strategy:
       fail-fast: false
@@ -1339,7 +1339,7 @@ jobs:
             row macos-15 homebrew_macos-15_amd64 homebrew_macos-15_arm64
             echo ""
 
-            table krew OS amd64 arm64
+            table Krew OS amd64 arm64
             row linux krew_linux_amd64 krew_linux_arm64
             row macos-26 - krew_macos-26_arm64
             row macos-15 krew_macos-15_amd64 krew_macos-15_arm64
