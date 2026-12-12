@@ -51,6 +51,10 @@ tauri = { version = "2", features = ["test"] }
 # Builds the monitors the mock runtime lacks (`testutil::monitor`): Tauri's own
 # `Monitor` has no public constructor.
 tauri-runtime = "2"
+# Holds the update manifest fixtures to their JSON Schemas
+# (`src/updater/schemas/`). No HTTP or file resolution: the tests register
+# each schema themselves.
+jsonschema = { version = "0.66", default-features = false }
 
 [features]
 # Compiles the webview inspector (devtools) into an otherwise-release build so

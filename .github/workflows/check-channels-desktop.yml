@@ -324,8 +324,8 @@ jobs:
           path: /tmp/results/*.txt
           retention-days: 1
 
-  # The in-app updater's envelopes on updates.kubetail.com, verified by the
-  # app's own code against the keys main pins (examples/
+  # The in-app updater's envelope on updates.kubetail.com, verified by the
+  # app's own code against the current pair main pins (examples/
   # check_update_manifest.rs). The manifest must offer the latest final, and
   # each platform's bundle must download at its signed size and SHA-512. It
   # reads no secret.
@@ -444,14 +444,8 @@ jobs:
             echo ""
             echo "## Updates"
             echo ""
-            # One row per pair that serves an envelope, and the version it
-            # offers; no table means the check failed.
-            if [ -f results/updates.txt ]; then
-              echo "| Pair | Version |"
-              echo "| --- | --- |"
-              while read -r pair version; do
-                echo "| $pair | $version |"
-              done < results/updates.txt
+            if [ -s results/updates.txt ]; then
+              echo "The envelope offers $(cat results/updates.txt)."
             else
               echo "The check failed."
             fi

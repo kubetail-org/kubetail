@@ -38,20 +38,34 @@ sign() {
   run bash "$script" "$manifest" "${1:-1.2.3}" "$dir/out"
 }
 
-# verify_envelope <name> <pair>: both signatures of the envelope are the
-# pair's, by openssl, over signed bytes naming stable and the pair's id.
+# verify_envelope <pair>...: the envelope is DSSE's, for the desktop's payload
+# type, over a payload naming stable, and carries each pair's two signatures
+# in order, each key named by its id. The signed bytes are written out here by
+# hand, not by dsse.sh, which wrote them.
 verify_envelope() {
-  local env=$dir/out/$1
-  jq -r .manifest "$env" | openssl base64 -d -A >"$dir/signed"
-  jq -r .ml_dsa_87_signature "$env" | openssl base64 -d -A >"$dir/signed.sig"
-  jq -r .ecdsa_p384_signature "$env" | openssl base64 -d -A >"$dir/signed.p384.sig"
-  openssl pkeyutl -verify -rawin -pubin -inkey "$dir/$2.pub.pem" -in "$dir/signed" -sigfile "$dir/signed.sig"
-  openssl pkeyutl -verify -rawin -digest sha384 -pubin -inkey "$dir/$2.p384.pub.pem" \
-    -in "$dir/signed" -sigfile "$dir/signed.p384.sig"
-  [ "$(jq -r .format "$dir/signed")" = kubetail-desktop-update/1 ]
-  [ "$(jq -r .channel "$dir/signed")" = stable ]
-  [ "$(jq -r .key_id "$dir/signed")" = "$(cat "$dir/$2.id")" ]
-  [ "$(jq -c 'del(.format, .channel, .key_id)' "$dir/signed")" = "$(jq -c . "$manifest")" ]
+  local env=$dir/out/latest.json type=application/vnd.kubetail.desktop-update.v1+json at=0 pair
+  [ "$(ls "$dir/out")" = latest.json ]
+  [ "$(jq -r .payloadType "$env")" = "$type" ]
+  [ "$(jq '.signatures | length' "$env")" -eq $(($# * 2)) ]
+  jq -r .payload "$env" | openssl base64 -d -A >"$dir/payload"
+  { printf 'DSSEv1 %s %s %s ' "${#type}" "$type" "$(wc -c <"$dir/payload" | tr -d ' ')"; cat "$dir/payload"; } >"$dir/signed"
+  for pair in "$@"; do
+    [ "$(jq -c --argjson at "$at" '[.signatures[$at, $at + 1].keyid]' "$env")" = \
+      "$(jq -cn --arg ml "$(key_id "$dir/$pair.pub.pem")" --arg ec "$(key_id "$dir/$pair.p384.pub.pem")" '[$ml, $ec]')" ]
+    jq -r --argjson at "$at" '.signatures[$at].sig' "$env" | openssl base64 -d -A >"$dir/signed.sig"
+    jq -r --argjson at "$at" '.signatures[$at + 1].sig' "$env" | openssl base64 -d -A >"$dir/signed.p384.sig"
+    openssl pkeyutl -verify -rawin -pubin -inkey "$dir/$pair.pub.pem" -in "$dir/signed" -sigfile "$dir/signed.sig"
+    openssl pkeyutl -verify -rawin -digest sha384 -pubin -inkey "$dir/$pair.p384.pub.pem" \
+      -in "$dir/signed" -sigfile "$dir/signed.p384.sig"
+    at=$((at + 2))
+  done
+  [ "$(jq -r .channel "$dir/payload")" = stable ]
+  [ "$(jq -c 'del(.channel)' "$dir/payload")" = "$(jq -c . "$manifest")" ]
+}
+
+# key_id <public key PEM>: the SHA-256 of its DER.
+key_id() {
+  openssl pkey -pubin -in "$1" -outform DER | openssl dgst -sha256 -r | cut -d' ' -f1
 }
 
 no_envelope() {
@@ -62,30 +76,39 @@ no_envelope() {
   release 1.2.3
   sign
   [ "$status" -eq 0 ]
-  [ "$output" = "latest-$(cat "$dir/a.id").json" ]
-  verify_envelope "latest-$(cat "$dir/a.id").json" a
-  [ "$(ls "$dir/out" | wc -l | tr -d ' ')" = 1 ]
+  verify_envelope a
 }
 
-@test "sign_update_manifest_refuses_a_prerelease" {
-  release 1.2.3-rc.1
-  sign 1.2.3-rc.1
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"finals only"* ]]
-  no_envelope
+@test "sign_update_manifest_refuses_a_prerelease_or_a_leading_zero" {
+  for version in 1.2.3-rc.1 01.2.3; do
+    release "$version"
+    sign "$version"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"finals only"* ]]
+    no_envelope
+  done
 }
 
 @test "sign_update_manifest_refuses_a_version_other_than_the_tag" {
   release 1.2.3
   sign 1.2.4
   [ "$status" -eq 1 ]
-  [[ "$output" == *"is version 1.2.3, not 1.2.4"* ]]
+  [[ "$output" == *'is version "1.2.3", not 1.2.4'* ]]
+  no_envelope
+
+  rm -rf "$dir/v1.2.3"
+  release 1.2.3 '.version += "\n"'
+  sign 1.2.3
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'is version "1.2.3\n", not 1.2.3'* ]]
   no_envelope
 }
 
 @test "sign_update_manifest_refuses_another_shape" {
   for filter in 'del(.platforms["windows-x86_64"].size)' '.platforms["darwin-x86_64"].extra = 1' \
-    'del(.platforms["windows-aarch64"])' '.pub_date = "x"' '.platforms["darwin-aarch64"].size = "1"'; do
+    'del(.platforms["windows-aarch64"])' '.pub_date = "x"' '.platforms["darwin-aarch64"].size = "1"' \
+    '.platforms["darwin-aarch64"].size = 1e3' '.platforms["darwin-aarch64"].size = 1.5' \
+    '.platforms["darwin-aarch64"].size = 9007199254740992' '.platforms["darwin-aarch64"].sha512 += "\n"'; do
     rm -rf "$dir/v1.2.3"
     release 1.2.3 "$filter"
     sign
@@ -184,16 +207,6 @@ no_envelope() {
   no_envelope
 }
 
-@test "it refuses an endpoint that does not name its pair's id" {
-  release 1.2.3
-  update_test_edit_keys "$dir" --arg e "https://updates.kubetail.com/desktop/stable/latest-$(cat "$dir/c.id").json" \
-    '.standby.endpoint = $e'
-  sign
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"standby endpoint is not"* ]]
-  no_envelope
-}
-
 @test "sign_update_manifest_refuses_a_key_in_the_wrong_slot" {
   release 1.2.3
   mkdir "$dir/x"
@@ -248,13 +261,13 @@ no_envelope() {
   DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_PREVIOUS=$(cat "$dir/c.p384.pem")
   sign
   [ "$status" -eq 1 ]
-  [[ "$output" == *"previous pair shares a key or an envelope with the current pair"* ]]
+  [[ "$output" == *"previous pair shares a key with the current pair"* ]]
 
   DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_PREVIOUS=$(cat "$dir/c.pem")
   DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_PREVIOUS=$(cat "$dir/a.p384.pem")
   sign
   [ "$status" -eq 1 ]
-  [[ "$output" == *"previous pair shares a key or an envelope with the current pair"* ]]
+  [[ "$output" == *"previous pair shares a key with the current pair"* ]]
   no_envelope
 }
 
@@ -264,8 +277,7 @@ no_envelope() {
   update_test_keys "$dir" b c
   sign
   [ "$status" -eq 0 ]
-  [ "$output" = "latest-$(cat "$dir/b.id").json" ]
-  verify_envelope "latest-$(cat "$dir/b.id").json" b
+  verify_envelope b
 
   # A kept as the previous pair.
   rm "$dir/out"/*
@@ -274,12 +286,7 @@ no_envelope() {
   DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_PREVIOUS=$(cat "$dir/a.p384.pem")
   sign
   [ "$status" -eq 0 ]
-  [ "${lines[0]}" = "latest-$(cat "$dir/b.id").json" ]
-  [ "${lines[1]}" = "latest-$(cat "$dir/a.id").json" ]
-  verify_envelope "latest-$(cat "$dir/b.id").json" b
-  verify_envelope "latest-$(cat "$dir/a.id").json" a
-  [ ! -e "$dir/out/latest-$(cat "$dir/c.id").json" ]
-  [ "$(ls "$dir/out" | wc -l | tr -d ' ')" = 2 ]
+  verify_envelope b a
 }
 
 @test "a dry run signs with throwaway keys and reads no production key" {
@@ -297,8 +304,5 @@ no_envelope() {
     openssl pkey -pubin -inform DER -out "$dir/t.pub.pem"
   jq -r .current.ecdsa_p384 "$dir/tk/update-keys.json" | openssl base64 -d -A |
     openssl pkey -pubin -inform DER -out "$dir/t.p384.pub.pem"
-  openssl pkey -pubin -in "$dir/t.pub.pem" -outform DER | openssl dgst -sha512 -r | cut -c1-16 |
-    tr a-f A-F >"$dir/t.id"
-  [ "$(ls "$dir/out")" = "latest-$(cat "$dir/t.id").json" ]
-  verify_envelope "latest-$(cat "$dir/t.id").json" t
+  verify_envelope t
 }

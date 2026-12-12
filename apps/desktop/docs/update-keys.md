@@ -10,7 +10,7 @@ this page is how to handle the keys.
 
 | What | Where |
 | --- | --- |
-| Both pairs' public keys and their envelopes' endpoints | `current` and `standby` in `src-tauri/update-keys.json`, each key base64 of its DER |
+| Both pairs' public keys | `current` and `standby` in `src-tauri/update-keys.json`, each key base64 of its DER |
 | Current pair's private keys | the `desktop-update-signing` environment's secrets `DESKTOP_UPDATE_MLDSA87_SIGNING_KEY` and `DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY`, and an encrypted offline copy |
 | A retired pair, kept for apps two rotations behind | `DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_PREVIOUS` and `DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_PREVIOUS` |
 | Standby pair's private keys | offline only, never a secret, kept apart from the current pair's offline copy |
@@ -19,16 +19,15 @@ Each secret is an unencrypted PKCS#8 PEM: the environment's protection is what g
 `desktop-update-signing` admits jobs on `main` and `staging` and requires no reviewer, so whoever
 can dispatch a workflow on `main` can sign.
 
-A pair is named by its id, the first 8 bytes of the SHA-512 of its ML-DSA-87 key's DER, in
-uppercase hex:
+A key is named by its id, the SHA-256 of its DER in lowercase hex:
 
 ```sh
-openssl pkey -in update-<date>-a-ml-dsa-87.pem -pubout -outform DER | openssl dgst -sha512 -r | cut -c1-16 | tr a-f A-F
+openssl pkey -in update-<date>-a-ml-dsa-87.pem -pubout -outform DER | openssl dgst -sha256 -r | cut -c1-64
 ```
 
-**Each pair has its own envelope**, `https://updates.kubetail.com/desktop/stable/latest-<id>.json`,
-its `endpoint` in `update-keys.json`. The app checks the current pair's first, then the
-standby's, which is absent until it is promoted.
+**Every app reads one envelope**, `https://updates.kubetail.com/desktop/stable/latest.json`, which
+carries the two signatures of each pair in service, each under its key's id. An app accepts it
+when both keys of a pair it trusts have signed it. The standby signs nothing until it is promoted.
 
 ## How an update is signed
 
@@ -37,11 +36,10 @@ A release writes an unsigned manifest, `kubetail-desktop-<version>-update-manife
 `publish-desktop-updates.yml` on `main`. Its `sign` job checks the release key pair's signatures
 and the manifest's attestation, then signs the manifest with each pair in the secrets
 (`scripts/sign-update-manifest.sh`). It fails when the current pair is not the committed one,
-when the standby is unset or shares a key with a pair it signs with, when only one of the previous
-pair's secrets is set, or when an endpoint does not name its pair's id. Its `upload` job puts each
-envelope on `updates.kubetail.com` and deletes every other one there.
-`the_updater_pins_its_keys_and_manifests` holds each endpoint to its pair's id, so a pull request
-that changes a key without its endpoint fails CI.
+when the standby is unset or shares a key with a pair it signs with, or when only one of the
+previous pair's secrets is set. Its `verify` job checks the envelope with the app's own code
+(`examples/verify_update_envelope.rs`): the current pair must verify it, and it must offer the
+version. Its `upload` job then puts the envelope on `updates.kubetail.com`.
 
 ## Set up the keys
 
@@ -61,11 +59,10 @@ gh secret set DESKTOP_UPDATE_MLDSA87_SIGNING_KEY --env desktop-update-signing < 
 gh secret set DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY --env desktop-update-signing < update-<date>-a-ecdsa-p384.pem
 ```
 
-Commit pair `a`'s public keys as `current` and pair `b`'s as `standby`, each with the endpoint
-named for its id, and check the file with `bash scripts/check-update-keys.sh
+Commit pair `a`'s public keys as `current` and pair `b`'s as `standby`, and check the file with `bash scripts/check-update-keys.sh
 apps/desktop/src-tauri/update-keys.json`. Move pair `b`'s offline copies to a different place or
 maintainer than pair `a`'s, and delete every unencrypted private key from the machine. Until then
-the keys are placeholders: empty keys and all-zero ids, which the host's test accepts and the
+the keys are placeholders: empty keys, which the host's test accepts and the
 release refuses, so no release ships without both pairs.
 
 ## Rotate
@@ -75,7 +72,7 @@ keys of a pair rotate together.
 
 1. **Generate the new standby pair**, as above, and keep it offline.
 2. **Promote the standby** in a pull request of its own: the standby becomes `current` in
-   `update-keys.json`, and the new standby's public keys and endpoint go in `standby`. A changed
+   `update-keys.json`, and the new standby's public keys go in `standby`. A changed
    key changes who can install code on every app, so review it as a security change.
 3. **Move the secrets**, just before merging: the promoted pair's private keys become
    `DESKTOP_UPDATE_MLDSA87_SIGNING_KEY` and `DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY`. A publication
@@ -87,18 +84,18 @@ keys of a pair rotate together.
    - **Lost**: nothing to do. Apps two rotations behind trust no pair still in service and must be
      reinstalled by hand: say so in the release notes, pointing to the release page and
      `SHA512SUMS.sig`.
-   - **Compromised**: never sign with it again. First compare each live envelope's signed bytes
-     (`.manifest | @base64d`) with the attested unsigned manifest of the release it names, without
-     the fields publication adds (`format`, `channel`, `key_id`), and check every desktop release's
+   - **Compromised**: never sign with it again. First compare the live envelope's signed bytes
+     (`.payload | @base64d`) with the attested unsigned manifest of the release it names, without
+     the field publication adds (`channel`), and check every desktop release's
      files for an unknown one: installing a forged update also takes serving its envelope, which
      means writing to `updates.kubetail.com` or breaking TLS to it.
 5. **Publish as usual.** The next publication signs with the promoted pair, and the previous one
-   while it is kept, and deletes every other envelope. Installed apps find the old pair's envelope
-   gone, read the promoted pair's, and update to a build that trusts it and the new standby.
+   while it is kept. Installed apps accept the promoted pair's signatures, as their standby's, and
+   update to a build that trusts it and the new standby.
 6. **Retire the previous pair** when you choose: delete the two `_PREVIOUS` secrets and destroy the
-   keys. The next publication deletes its envelope; apps that trust only it then find no update and
-   stay on their version until reinstalled.
-7. **Record the rotation** in a dated note under `docs/security/`, naming the pair ids and the first
+   keys. The next publication carries no signature of theirs; apps that trust only it then find
+   no update and stay on their version until reinstalled.
+7. **Record the rotation** in a dated note under `docs/security/`, naming the key ids and the first
    release built with them. After a compromise, update the [security model](security-model.md)'s
    updater rows if the boundary changed.
 
@@ -109,13 +106,13 @@ check: dispatch again.
 ## Withdraw a release
 
 Dispatch `publish-desktop-updates.yml` from `main` with the last good final's version,
-`dry_run` off and `force` on. It signs that final with the pairs `main` names and replaces every
-live envelope, newer ones included, with them. Apps that installed the bad release are offered
+`dry_run` off and `force` on. It signs that final with the pairs `main` names and replaces the
+live envelope, a newer one included. Apps that installed the bad release are offered
 nothing older, so publish a fixed release soon.
 
-**A withdrawal stops the project's endpoints offering a release; it does not revoke its
+**A withdrawal stops the project's endpoint offering a release; it does not revoke its
 signature.** A signed manifest carries no expiry. Anyone who kept the bad release's envelope and
-can answer an app's request for its endpoint, by controlling `updates.kubetail.com` or breaking TLS
+can answer an app's request for the endpoint, by controlling `updates.kubetail.com` or breaking TLS
 to it, can still offer it to an app that trusts the pair that signed it and runs an older version,
 and the app installs it. For a release that must never be installed, publish the next release
 soon, so apps move past its version and refuse it as not newer.

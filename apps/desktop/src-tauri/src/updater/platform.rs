@@ -67,7 +67,15 @@ pub fn spawn_update_checker(app: &AppHandle, rebuild: fn(&AppHandle)) {
         super::watch(
             shutdown,
             super::Schedule::wall_clock(),
-            || super::check::check_pairs(&client, &pairs, &target, &installed),
+            || {
+                super::check::check(
+                    &client,
+                    super::manifest::ENDPOINT,
+                    &pairs,
+                    &target,
+                    &installed,
+                )
+            },
             |found| {
                 if super::checked(&app, found) {
                     rebuild(&app);

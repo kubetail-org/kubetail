@@ -49,7 +49,7 @@ pub fn spawn_update_checker(app: &AppHandle) {
             marker,
             shutdown,
             super::Schedule::wall_clock(),
-            || super::check::check_release_pairs(&client, &pairs, &installed),
+            || super::check::check_release(&client, super::manifest::ENDPOINT, &pairs, &installed),
             |found| {
                 super::checked(&app, found);
             },

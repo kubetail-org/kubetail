@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:kubetail:update-manifest",
+  "title": "The fields every Kubetail update manifest has",
+  "description": "Each product's manifest schema refers to these. A manifest is the payload of a DSSE envelope whose payload type names the product and the manifest's version.",
+  "$defs": {
+    "channel": {
+      "description": "The channel the manifest is signed for. Kubetail publishes stable alone.",
+      "const": "stable"
+    },
+    "version": {
+      "description": "The release offered: a final SemVer, without a leading v.",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+    }
+  }
+}

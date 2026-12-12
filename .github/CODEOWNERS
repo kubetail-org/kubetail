@@ -8,10 +8,10 @@
 /scripts/write-release-checksums.sh         @amorey
 /scripts/verify-release-checksums.sh        @amorey
 /scripts/write-update-manifest.sh           @amorey
-/scripts/plan-update-upload.sh              @amorey
+/scripts/check-update-upload.sh             @amorey
 /scripts/check-signing-policy-current.sh    @amorey
 /scripts/check-desktop-release-published.sh @amorey
-/scripts/download-live-update-envelopes.sh  @amorey
+/scripts/download-live-update-envelope.sh   @amorey
 /scripts/lib/                               @amorey
 /.github/workflows/release-cli.yml          @amorey
 /.github/workflows/release-desktop.yml      @amorey

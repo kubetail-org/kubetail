@@ -293,3 +293,4 @@ What differs here:
 | 2026-12-11 | [The host checks for updates on every platform, and the webview shows its offer](2026-12-11-the-host-checks-for-updates-on-every-platform-and-the-webview-shows-its-offer.md) | cross-cutting | Accepted |
 | 2026-12-11 | [An install a package manager owns makes no update check](2026-12-11-an-install-a-package-manager-owns-makes-no-update-check.md) | repo | Accepted |
 | 2026-12-11 | [Sync a localStorage key across windows where every window must agree](2026-12-11-sync-a-localstorage-key-across-windows-where-every-window-must-agree.md) | frontend | Accepted |
+| 2026-12-12 | [Sign update manifests in a DSSE envelope and describe them with JSON Schema](2026-12-12-sign-update-manifests-in-a-dsse-envelope-and-describe-them-with-json-schema.md) | cross-cutting | Accepted |

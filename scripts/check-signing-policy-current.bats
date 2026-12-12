@@ -48,9 +48,11 @@ check() {
   [ "$status" -eq 0 ]
 }
 
-@test "a change to a signing script or the workflow fails" {
+@test "a change to a signing script, the workflow or the app's verifier fails" {
   for path in scripts/lib/x.sh scripts/sign-update-manifest.sh apps/desktop/src-tauri/update-keys.json \
-    .github/workflows/publish-desktop-updates.yml; do
+    .github/workflows/publish-desktop-updates.yml apps/desktop/src-tauri/examples/verify_update_envelope.rs \
+    apps/desktop/src-tauri/src/updater/manifest.rs apps/desktop/src-tauri/src/updater/dsse.rs \
+    apps/desktop/src-tauri/Cargo.toml apps/desktop/src-tauri/Cargo.lock; do
     mkdir -p "$(dirname "$path")"
     echo x >>"$path"
     git add -A

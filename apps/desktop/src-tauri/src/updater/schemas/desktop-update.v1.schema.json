@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:kubetail:desktop-update:v1",
+  "title": "Kubetail Desktop update manifest",
+  "description": "The payload of a DSSE envelope of type application/vnd.kubetail.desktop-update.v1+json: one final release, and each target's bundle. scripts/sign-update-manifest.sh writes it from the release's unsigned manifest, $defs/unsigned, by adding channel.",
+  "type": "object",
+  "required": ["version", "minisign_pubkey", "platforms", "channel"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "$ref": "urn:kubetail:update-manifest#/$defs/version" },
+    "channel": { "$ref": "urn:kubetail:update-manifest#/$defs/channel" },
+    "minisign_pubkey": { "$ref": "#/$defs/minisign_pubkey" },
+    "platforms": { "$ref": "#/$defs/platforms" }
+  },
+  "$defs": {
+    "unsigned": {
+      "description": "The unsigned manifest a release carries, as scripts/write-update-manifest.sh writes it.",
+      "type": "object",
+      "required": ["version", "minisign_pubkey", "platforms"],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "description": "The release, without a leading v: a final, or a release candidate, -rc.<n>, which the signer refuses. apps/desktop/scripts/check-release-version.sh admits no other.",
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-rc\\.[1-9][0-9]*)?$"
+        },
+        "minisign_pubkey": { "$ref": "#/$defs/minisign_pubkey" },
+        "platforms": { "$ref": "#/$defs/platforms" }
+      }
+    },
+    "minisign_pubkey": {
+      "description": "The release's throwaway minisign public key, which tauri-plugin-updater's install checks. No part of the trust.",
+      "type": "string",
+      "minLength": 1
+    },
+    "platforms": {
+      "description": "Each installable target's bundle. Linux installs no bundle, so has none.",
+      "type": "object",
+      "required": ["darwin-aarch64", "darwin-x86_64", "windows-aarch64", "windows-x86_64"],
+      "additionalProperties": false,
+      "properties": {
+        "darwin-aarch64": { "$ref": "#/$defs/bundle" },
+        "darwin-x86_64": { "$ref": "#/$defs/bundle" },
+        "windows-aarch64": { "$ref": "#/$defs/bundle" },
+        "windows-x86_64": { "$ref": "#/$defs/bundle" }
+      }
+    },
+    "bundle": {
+      "type": "object",
+      "required": ["url", "size", "sha512", "minisign_signature"],
+      "additionalProperties": false,
+      "properties": {
+        "url": { "type": "string", "pattern": "^https://" },
+        "size": { "description": "The bundle's size in bytes; the download stops there.", "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "sha512": { "description": "The SHA-512 of the bundle, in lowercase hex: what binds its bytes.", "type": "string", "pattern": "^[0-9a-f]{128}$" },
+        "minisign_signature": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

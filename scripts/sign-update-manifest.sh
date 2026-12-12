@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Signs a desktop final's unsigned update manifest for the stable channel, once
-# per update pair, and writes each pair's envelope, latest-<pair id>.json, to
-# <out dir>. Prints each envelope's name.
+# Signs a desktop final's unsigned update manifest for the stable channel and
+# writes its DSSE envelope, latest.json, to <out dir>. The payload is the
+# manifest with `channel` added; each key of each pair in service signs it, and
+# the envelope's keyid names each key by its id.
 #
 # Before it reads a key, it requires:
 #   - <version> a final, the manifest's version, and the manifest exactly the
@@ -15,7 +16,7 @@
 # KUBETAIL_UPDATE_KEYS (by default the committed update-keys.json), and, when
 # both are set, the _PREVIOUS pair: a retired pair, for apps two rotations
 # behind. No pair it signs with shares a key with the standby or another, and
-# every check passes before any envelope is written.
+# every check passes before the envelope is written.
 #
 # --throwaway-keys <dir>, for a dry run, reads no production key: it signs
 # SHA512SUMS beside the manifest again with a throwaway release key pair, and
@@ -36,6 +37,10 @@ scripts=$(cd "$(dirname "$0")" && pwd)
 . "$scripts/lib/update-keys.sh"
 # shellcheck source=scripts/lib/release-checksums.sh
 . "$scripts/lib/release-checksums.sh"
+# shellcheck source=scripts/lib/dsse.sh
+. "$scripts/lib/dsse.sh"
+
+payload_type=application/vnd.kubetail.desktop-update.v1+json
 
 throwaway=''
 if [ "${1:-}" = --throwaway-keys ]; then
@@ -48,7 +53,8 @@ if [ $# -ne 3 ]; then
 fi
 manifest=$1 version=$2 out=$3
 keys=${KUBETAIL_UPDATE_KEYS:-$scripts/../apps/desktop/src-tauri/update-keys.json}
-if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+# A final as the app's semver parses one: no leading zeros.
+if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
   echo "the stable channel takes finals only, not $version" >&2
   exit 1
 fi
@@ -60,8 +66,9 @@ if ! jq -e '
     type == "object"
     and keys == ["minisign_signature", "sha512", "size", "url"]
     and (.url | type == "string" and startswith("https://"))
-    and (.size | type == "number" and . > 0 and . == floor)
-    and (.sha512 | type == "string" and test("^[0-9a-f]{128}$"))
+    # Plain digits, as the app reads a u64: jq keeps 1e3 as written.
+    and (.size | type == "number" and (tojson | test("\\A[1-9][0-9]*\\z")) and . <= 9007199254740991)
+    and (.sha512 | type == "string" and test("\\A[0-9a-f]{128}\\z"))
     and (.minisign_signature | type == "string" and length > 0);
   type == "object"
   and keys == ["minisign_pubkey", "platforms", "version"]
@@ -73,9 +80,9 @@ if ! jq -e '
   echo "$manifest is not an unsigned update manifest" >&2
   exit 1
 fi
-got=$(jq -r .version "$manifest")
-if [ "$got" != "$version" ]; then
-  echo "$manifest is version $got, not $version" >&2
+# Compared in jq: $(...) would drop a trailing newline the payload keeps.
+if ! jq -e --arg version "$version" '.version == $version' "$manifest" >/dev/null; then
+  echo "$manifest is version $(jq .version "$manifest"), not $version" >&2
   exit 1
 fi
 
@@ -99,10 +106,7 @@ if [ -n "$throwaway" ]; then
   update_keys='{}'
   for slot in current standby; do
     pair=$(update_keys_throwaway_pair "$tmp/throwaway" "$slot")
-    openssl pkey -in "$tmp/throwaway/$slot.ml_dsa_87.key" -pubout -out "$tmp/throwaway/$slot.pem"
-    endpoint="${UPDATE_ENDPOINT_PREFIX}latest-$(ml_dsa_key_id "$tmp/throwaway/$slot.pem").json"
-    update_keys=$(jq --arg slot "$slot" --argjson pair "$pair" --arg endpoint "$endpoint" \
-      '.[$slot] = $pair + {$endpoint}' <<<"$update_keys")
+    update_keys=$(jq --arg slot "$slot" --argjson pair "$pair" '.[$slot] = $pair' <<<"$update_keys")
   done
   mkdir -p "$throwaway"
   keys="$throwaway/update-keys.json"
@@ -143,11 +147,10 @@ fi
 
 mkdir "$tmp/pinned"
 for slot in current standby; do
-  update_keys_pair "$keys" "$slot" "$tmp/pinned" >/dev/null
+  update_keys_pair "$keys" "$slot" "$tmp/pinned"
 done
 
-# Each pair's id sits beside its keys, in $tmp/<pair>.id.
-update_keys_private_pair "$tmp/current.ml_dsa_87.key" "$tmp/current.ecdsa_p384.key" "$tmp" current >"$tmp/current.id"
+update_keys_private_pair "$tmp/current.ml_dsa_87.key" "$tmp/current.ecdsa_p384.key" "$tmp" current
 for alg in ml_dsa_87 ecdsa_p384; do
   if ! cmp -s "$tmp/current.$alg.pem" "$tmp/pinned/current.$alg.pem"; then
     echo "the current pair's $alg secret is not the key $keys pins as current" >&2
@@ -156,9 +159,9 @@ for alg in ml_dsa_87 ecdsa_p384; do
 done
 pairs=(current)
 if [ "$previous" = true ]; then
-  update_keys_private_pair "$tmp/previous.ml_dsa_87.key" "$tmp/previous.ecdsa_p384.key" "$tmp" previous >"$tmp/previous.id"
-  if update_keys_share "$tmp/previous" "$tmp/current" || cmp -s "$tmp/previous.id" "$tmp/current.id"; then
-    echo "the previous pair shares a key or an envelope with the current pair" >&2
+  update_keys_private_pair "$tmp/previous.ml_dsa_87.key" "$tmp/previous.ecdsa_p384.key" "$tmp" previous
+  if update_keys_share "$tmp/previous" "$tmp/current"; then
+    echo "the previous pair shares a key with the current pair" >&2
     exit 1
   fi
   pairs+=(previous)
@@ -170,23 +173,22 @@ for pair in "${pairs[@]}"; do
   fi
 done
 
-mkdir "$tmp/out"
+payload="$tmp/payload"
+jq -cj '. + {channel: "stable"}' "$manifest" >"$payload"
+signed="$tmp/signed"
+dsse_pae "$payload_type" "$payload" >"$signed"
+signatures=()
 for pair in "${pairs[@]}"; do
-  id=$(cat "$tmp/$pair.id")
-  signed="$tmp/$pair.manifest"
-  jq -cj --arg id "$id" '. + {format: "kubetail-desktop-update/1", channel: "stable", key_id: $id}' \
-    "$manifest" >"$signed"
   ml_dsa_sign "$tmp/$pair.ml_dsa_87.key" "$signed" "$tmp/$pair.ml_dsa_87.pem"
   ecdsa_sign "$tmp/$pair.ecdsa_p384.key" "$signed" "$tmp/$pair.ecdsa_p384.pem"
-  jq -n --arg m "$(openssl base64 -A <"$signed")" \
-    --arg ml "$(openssl base64 -A <"$signed.sig")" \
-    --arg ec "$(openssl base64 -A <"$signed.p384.sig")" \
-    '{manifest: $m, ml_dsa_87_signature: $ml, ecdsa_p384_signature: $ec}' >"$tmp/out/latest-$id.json"
+  mv "$signed.sig" "$tmp/$pair.sig"
+  mv "$signed.p384.sig" "$tmp/$pair.p384.sig"
+  signatures+=(
+    "$(update_keys_key_id "$tmp/$pair.ml_dsa_87.pem")" "$tmp/$pair.sig"
+    "$(update_keys_key_id "$tmp/$pair.ecdsa_p384.pem")" "$tmp/$pair.p384.sig"
+  )
 done
+dsse_envelope "$payload_type" "$payload" "${signatures[@]}" >"$tmp/latest.json"
 
 mkdir -p "$out"
-for pair in "${pairs[@]}"; do
-  id=$(cat "$tmp/$pair.id")
-  cp "$tmp/out/latest-$id.json" "$out/"
-  echo "latest-$id.json"
-done
+cp "$tmp/latest.json" "$out/"

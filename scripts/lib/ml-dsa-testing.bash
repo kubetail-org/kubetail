@@ -68,22 +68,19 @@ release_test_edit_keys() {
 }
 
 # update_test_pair <dir> <name> writes a throwaway update pair: <name>.pem and
-# <name>.pub.pem, ML-DSA-87, <name>.p384.pem and <name>.p384.pub.pem, ECDSA
-# P-384, and <name>.id, the pair's id.
+# <name>.pub.pem, ML-DSA-87, and <name>.p384.pem and <name>.p384.pub.pem, ECDSA
+# P-384.
 update_test_pair() {
   ml_dsa_test_key "$1" "$2"
   ecdsa_test_key "$1" "$2.p384"
-  openssl pkey -pubin -in "$1/$2.pub.pem" -outform DER | openssl dgst -sha512 -r | cut -c1-16 |
-    tr a-f A-F >"$1/$2.id"
 }
 
 # update_test_pair_json <dir> <name> prints a pair as update-keys.json holds
-# it, its endpoint named for its id.
+# it.
 update_test_pair_json() {
   jq -n --arg ml_dsa_87 "$(ml_dsa_test_der64 "$1/$2.pub.pem")" \
     --arg ecdsa_p384 "$(ml_dsa_test_der64 "$1/$2.p384.pub.pem")" \
-    --arg endpoint "https://updates.kubetail.com/desktop/stable/latest-$(cat "$1/$2.id").json" \
-    '{$ml_dsa_87, $ecdsa_p384, $endpoint}'
+    '{$ml_dsa_87, $ecdsa_p384}'
 }
 
 # update_test_keys <dir> <current> <standby> writes <dir>/update-keys.json

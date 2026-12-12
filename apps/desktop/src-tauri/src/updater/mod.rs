@@ -14,11 +14,11 @@
 
 //! The updater. The app trusts two pairs of keys, each an ML-DSA-87 and an
 //! ECDSA P-384 key, in `update-keys.json`: the current pair and an offline
-//! standby. A release build checks each pair's envelope,
-//! `https://updates.kubetail.com/desktop/stable/latest-<pair id>.json`, at
-//! launch and every 12 hours by the wall clock, verifies it against that pair's
-//! two keys, and offers a newer final it finds, replacing the offer when a
-//! newer release appears. The offer is a tray item on macOS and Windows and a
+//! standby. A release build checks one envelope,
+//! `https://updates.kubetail.com/desktop/stable/latest.json`, at launch and
+//! every 12 hours by the wall clock, verifies it against either pair's two
+//! keys, and offers a newer final it finds, replacing the offer when a newer
+//! release appears. The offer is a tray item on macOS and Windows and a
 //! notice in each app window everywhere (`offer_watch`). On macOS and Windows
 //! the user's click downloads the bundle, checks its size and SHA-512 against
 //! the verified manifest, installs it, stops the sidecar as a quit does and
@@ -33,9 +33,10 @@
 //! `docs/adr/2026-12-11-the-host-checks-for-updates-on-every-platform-and-the-webview-shows-its-offer.md`,
 //! `docs/adr/2026-12-11-an-install-a-package-manager-owns-makes-no-update-check.md`.
 //!
-//! This file, `manifest.rs`, `check.rs`, `download.rs` and `offer_watch.rs` are
-//! the part every platform compiles and tests; `install.rs` and `platform.rs`
-//! hold the plugin, and `linux.rs` the Linux wiring.
+//! This file, `manifest.rs`, `dsse.rs`, `check.rs`, `download.rs` and
+//! `offer_watch.rs` are the part every platform compiles and tests;
+//! `install.rs` and `platform.rs` hold the plugin, and `linux.rs` the Linux
+//! wiring.
 
 pub mod check;
 #[cfg_attr(
@@ -43,6 +44,7 @@ pub mod check;
     allow(dead_code, reason = "Linux installs no bundle; tested everywhere")
 )]
 pub mod download;
+mod dsse;
 #[cfg(any(target_os = "macos", windows))]
 mod install;
 #[cfg(target_os = "linux")]
@@ -74,8 +76,8 @@ pub const CHECK_INTERVAL: Duration = Duration::from_secs(12 * 60 * 60);
 /// during the sleep.
 pub const CHECK_TICK: Duration = Duration::from_secs(60 * 60);
 
-/// How long one pair's check may take. A check that runs out fails like any
-/// other, so the next pair and the next check still run.
+/// How long a check may take. A check that runs out fails like any other, so
+/// the next check still runs.
 pub const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How long a download may go without receiving a byte before it fails.
@@ -167,26 +169,6 @@ fn target_of(os: &str, arch: &str) -> String {
     format!("{os}-{arch}")
 }
 
-/// Runs each pair's check in order and returns the first update found. A failed
-/// check does not hide a later pair's update; when no pair finds one, the first
-/// failure is returned.
-pub async fn check_each<U, E, Fut>(checks: impl IntoIterator<Item = Fut>) -> Result<Option<U>, E>
-where
-    Fut: Future<Output = Result<Option<U>, E>>,
-{
-    let mut failed = None;
-    for check in checks {
-        match check.await {
-            Ok(Some(update)) => return Ok(Some(update)),
-            Ok(None) => {}
-            Err(err) => {
-                failed.get_or_insert(err);
-            }
-        }
-    }
-    failed.map_or(Ok(None), Err)
-}
-
 /// When checks run: at launch, then on the first `tick` after `interval` has
 /// passed by `now`.
 pub struct Schedule<N> {
@@ -218,7 +200,7 @@ impl<N: Fn() -> SystemTime> Schedule<N> {
 }
 
 /// Runs `check` on `schedule` until `shutdown`, and hands each answer to
-/// `found`: the update, or `None` when no pair has one. A failed check is
+/// `found`: the update, or `None` when there is none. A failed check is
 /// logged and never reaches `found`, so the offer stands: not knowing of an
 /// update is where the user already was.
 pub async fn watch<U, E, Fut>(
@@ -653,62 +635,10 @@ mod tests {
         assert_eq!(offer.version(), None);
     }
 
-    #[tokio::test]
-    async fn the_first_key_to_find_an_update_wins() {
-        let checks = [ready(Ok::<_, &str>(None)), ready(Ok(Some("standby")))];
-        assert_eq!(check_each(checks).await, Ok(Some("standby")));
-
-        let checks = [
-            ready(Ok::<_, &str>(Some("current"))),
-            ready(Ok(Some("standby"))),
-        ];
-        assert_eq!(check_each(checks).await, Ok(Some("current")));
-    }
-
-    #[tokio::test]
-    async fn a_failed_check_does_not_hide_another_keys_update() {
-        let checks = [ready(Err("offline")), ready(Ok(Some("standby")))];
-        assert_eq!(check_each(checks).await, Ok(Some("standby")));
-
-        let checks = [
-            ready(Err("offline")),
-            ready(Ok::<Option<()>, _>(None)),
-            ready(Err("refused")),
-        ];
-        assert_eq!(check_each(checks).await, Err("offline"));
-
-        let checks = [ready(Ok::<Option<()>, &str>(None)), ready(Ok(None))];
-        assert_eq!(check_each(checks).await, Ok(None));
-    }
-
-    /// The id a pair's envelope is named after; a placeholder until the keys
-    /// exist, which `scripts/check-update-keys.sh` refuses to release.
-    fn expected_id(pair: &manifest::Pair) -> String {
-        if pair.ml_dsa_87.is_empty() {
-            "0000000000000000".to_owned()
-        } else {
-            pair.id()
-        }
-    }
-
-    /// The id an envelope URL names: `latest-<id>.json` in the desktop's stable
-    /// channel.
-    fn endpoint_id(endpoint: &str) -> &str {
-        endpoint
-            .strip_prefix("https://updates.kubetail.com/desktop/stable/latest-")
-            .and_then(|name| name.strip_suffix(".json"))
-            .expect("updates.kubetail.com's latest-<pair id>.json")
-    }
-
-    /// Fails unless each pair's endpoint names its id and the standby is a
-    /// second pair. Placeholder keys, until they exist, pass.
+    /// Fails unless each pair is both keys or a placeholder, and the standby
+    /// is a second pair. Placeholder keys, until they exist, pass.
     fn assert_pinned(keys: &manifest::Keys) {
         for (name, pair) in [("current", &keys.current), ("standby", &keys.standby)] {
-            assert_eq!(
-                endpoint_id(&pair.endpoint),
-                expected_id(pair),
-                "the {name} endpoint names the {name} pair"
-            );
             assert_eq!(
                 pair.ml_dsa_87.is_empty(),
                 pair.ecdsa_p384.is_empty(),
@@ -724,28 +654,20 @@ mod tests {
         );
     }
 
-    /// A fixture pair with the endpoint `update-keys.json` would give it.
-    fn pinned_fixture(name: &str) -> manifest::Pair {
-        let pair = manifest::tests::fixture_pair(name);
-        manifest::Pair {
-            endpoint: format!(
-                "https://updates.kubetail.com/desktop/stable/latest-{}.json",
-                pair.id()
-            ),
-            ..pair
-        }
-    }
-
-    /// The app trusts what `update-keys.json` names: the current pair and the
-    /// standby, each with the envelope named after its id. The plugin's own
-    /// check is unused: it has no endpoint, and its key is unset.
+    /// The app trusts what `update-keys.json` names, the current pair and the
+    /// standby, and reads one envelope. The plugin's own check is unused: it
+    /// has no endpoint, and its key is unset.
     #[test]
     fn the_updater_pins_its_keys_and_manifests() {
         assert_pinned(&manifest::keys());
         assert_pinned(&manifest::Keys {
-            current: pinned_fixture("current"),
-            standby: pinned_fixture("standby"),
+            current: manifest::tests::fixture_pair("current"),
+            standby: manifest::tests::fixture_pair("standby"),
         });
+        assert_eq!(
+            manifest::ENDPOINT,
+            "https://updates.kubetail.com/desktop/stable/latest.json"
+        );
 
         let config: serde_json::Value =
             serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
@@ -914,10 +836,7 @@ mod tests {
             ok(stream, manifest::tests::fixture("current-1.2.0.json"))
         })
         .await;
-        let pairs = [manifest::Pair {
-            endpoint: format!("{base}/current"),
-            ..manifest::tests::fixture_pair("current")
-        }];
+        let pairs = [manifest::tests::fixture_pair("current")];
         let installed = semver::Version::new(1, 0, 0);
         let client = client();
         let shutdown = CancellationToken::new();
@@ -927,7 +846,7 @@ mod tests {
             marker,
             shutdown.clone(),
             Schedule::wall_clock(),
-            || check::check_release_pairs(&client, &pairs, &installed),
+            || check::check_release(&client, &base, &pairs, &installed),
             |release| {
                 found.push(release);
                 shutdown.cancel();
