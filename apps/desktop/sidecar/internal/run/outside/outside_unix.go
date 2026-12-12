@@ -88,8 +88,9 @@ func Command(ctx context.Context, dir, name string, args ...string) (*Cmd, error
 
 // Start starts the forwarder and returns once it has started the command. A
 // command the forwarder cannot start is the forwarder's line as an error.
-// The command's ctx ending first kills it, as exec's Cancel would, and Start
-// still waits for the forwarder's answer: a command that started is started.
+// The command's ctx ending first is left to exec, which runs Cancel once, and
+// Start still waits for the forwarder's answer: a command that started is
+// started.
 // After an error the caller calls nothing on c but Wait, which waits for the
 // forwarder's reap and returns nil.
 func (c *Cmd) Start() error { return c.StartContext(context.Background()) }
@@ -137,13 +138,6 @@ func (c *Cmd) StartContext(ctx context.Context) error {
 	case line = <-read:
 	case <-ctx.Done():
 		cut = ctx.Err()
-	case <-c.ctx.Done():
-		_ = c.Kill()
-		select {
-		case line = <-read:
-		case <-ctx.Done(): // coverage:ignore only a start ctx ending after the command's reaches it
-			cut = ctx.Err()
-		}
 	}
 	if cut != nil {
 		// An answer already read outranks the end that came with it.
