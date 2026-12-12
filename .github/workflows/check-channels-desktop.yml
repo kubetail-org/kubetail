@@ -27,6 +27,56 @@ jobs:
     steps:
       - run: "true"
 
+  # Both AUR packages, built from their published PKGBUILDs, on the archlinux
+  # image, which is amd64 alone: the aarch64 builds go unchecked.
+  linux-aur:
+    name: AUR (${{ matrix.package }})
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - kubetail-desktop-bin
+          - kubetail-desktop
+    runs-on: ubuntu-24.04
+    env:
+      PACKAGE: ${{ matrix.package }}
+      TRIPLET: aur_${{ matrix.package }}_amd64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # makepkg refuses root, so it runs as a user with the runner's uid, who
+      # can write the checkout, and installs the dependencies through sudo.
+      - name: Build
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work -e BUILDER_UID="$(id -u)" -e PACKAGE archlinux:latest bash -c '
+            set -euo pipefail
+            pacman -Syu --noconfirm --needed base-devel git sudo
+            useradd -m -u "$BUILDER_UID" builder
+            echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
+            su builder -c "git clone https://aur.archlinux.org/$PACKAGE.git aur/$PACKAGE && cd aur/$PACKAGE && makepkg --syncdeps --noconfirm"'
+
+      # In a fresh container, without the build's dependencies. The glob
+      # leaves out the -debug package makepkg splits from the source build.
+      - name: Check
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work archlinux:latest \
+            bash apps/desktop/scripts/check-linux-package.sh aur/"$PACKAGE"/"$PACKAGE"-[0-9]*.pkg.tar.zst
+
+          mkdir -p /tmp/results
+          sed -n 's/^\tpkgver = //p' "aur/$PACKAGE/.SRCINFO" > "/tmp/results/${TRIPLET}.txt"
+
+      # Artifact names are unique across a run, and under check-channels.yml
+      # every component uploads into one: each name carries desktop.
+      - name: Upload result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: version-desktop-${{ env.TRIPLET }}
+          path: /tmp/results/*.txt
+          retention-days: 1
+
   # The kubetail COPR project, on each chroot publish-desktop-copr.yml builds
   # for; a new Fedora release's chroot is added here by hand. Each chroot is
   # enabled by name, so the job checks the build of that chroot, not the one
@@ -122,56 +172,6 @@ jobs:
 
           mkdir -p /tmp/results
           rpm -q --qf '%{VERSION}-%{RELEASE}\n' kubetail-desktop > "/tmp/results/${TRIPLET}.txt"
-
-      # Artifact names are unique across a run, and under check-channels.yml
-      # every component uploads into one: each name carries desktop.
-      - name: Upload result
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: version-desktop-${{ env.TRIPLET }}
-          path: /tmp/results/*.txt
-          retention-days: 1
-
-  # Both AUR packages, built from their published PKGBUILDs, on the archlinux
-  # image, which is amd64 alone: the aarch64 builds go unchecked.
-  linux-aur:
-    name: AUR (${{ matrix.package }})
-    needs: plan
-    strategy:
-      fail-fast: false
-      matrix:
-        package:
-          - kubetail-desktop-bin
-          - kubetail-desktop
-    runs-on: ubuntu-24.04
-    env:
-      PACKAGE: ${{ matrix.package }}
-      TRIPLET: aur_${{ matrix.package }}_amd64
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # makepkg refuses root, so it runs as a user with the runner's uid, who
-      # can write the checkout, and installs the dependencies through sudo.
-      - name: Build
-        run: |
-          docker run --rm -v "$PWD:/work" -w /work -e BUILDER_UID="$(id -u)" -e PACKAGE archlinux:latest bash -c '
-            set -euo pipefail
-            pacman -Syu --noconfirm --needed base-devel git sudo
-            useradd -m -u "$BUILDER_UID" builder
-            echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
-            su builder -c "git clone https://aur.archlinux.org/$PACKAGE.git aur/$PACKAGE && cd aur/$PACKAGE && makepkg --syncdeps --noconfirm"'
-
-      # In a fresh container, without the build's dependencies. The glob
-      # leaves out the -debug package makepkg splits from the source build.
-      - name: Check
-        run: |
-          docker run --rm -v "$PWD:/work" -w /work archlinux:latest \
-            bash apps/desktop/scripts/check-linux-package.sh aur/"$PACKAGE"/"$PACKAGE"-[0-9]*.pkg.tar.zst
-
-          mkdir -p /tmp/results
-          sed -n 's/^\tpkgver = //p' "aur/$PACKAGE/.SRCINFO" > "/tmp/results/${TRIPLET}.txt"
 
       # Artifact names are unique across a run, and under check-channels.yml
       # every component uploads into one: each name carries desktop.
@@ -378,8 +378,8 @@ jobs:
     name: Report · Failures
     needs:
       - plan
-      - linux-copr
       - linux-aur
+      - linux-copr
       - linux-launchpad
       - linux-obs
       - updates
@@ -398,6 +398,14 @@ jobs:
       - name: Generate summary
         run: |
           {
+            echo "## AUR"
+            echo ""
+            echo "| Package | amd64 |"
+            echo "| --- | --- |"
+            for package in kubetail-desktop-bin kubetail-desktop; do
+              echo "| $package | $(cat "results/aur_${package}_amd64.txt" 2>/dev/null || true) |"
+            done
+            echo ""
             echo "## COPR"
             echo ""
             echo "| Chroot | amd64 | arm64 |"
@@ -408,14 +416,6 @@ jobs:
                 row+=" $(cat "results/copr_${chroot}_${arch}.txt" 2>/dev/null || true) |"
               done
               echo "$row"
-            done
-            echo ""
-            echo "## AUR"
-            echo ""
-            echo "| Package | amd64 |"
-            echo "| --- | --- |"
-            for package in kubetail-desktop-bin kubetail-desktop; do
-              echo "| $package | $(cat "results/aur_${package}_amd64.txt" 2>/dev/null || true) |"
             done
             echo ""
             echo "## Launchpad"

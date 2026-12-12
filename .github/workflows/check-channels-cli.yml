@@ -28,89 +28,6 @@ jobs:
     steps:
       - run: "true"
 
-  # Both AUR packages, kubetail-bin and kubetail-cli, built from their
-  # published PKGBUILDs. The archlinux image is amd64 alone, so arm64 runs
-  # Arch Linux ARM's aarch64 rootfs, checked against its build key. Each
-  # step runs in one container the job starts.
-  linux-aur:
-    name: AUR (${{ matrix.package }}, ${{ matrix.arch }})
-    needs: plan
-    strategy:
-      fail-fast: false
-      matrix:
-        package:
-          - kubetail-bin
-          - kubetail-cli
-        arch:
-          - amd64
-          - arm64
-        include:
-          - arch: amd64
-            runner: ubuntu-24.04
-            image: archlinux:latest
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-            image: archlinuxarm
-    runs-on: ${{ matrix.runner }}
-    env:
-      ARCH: ${{ matrix.arch }}
-      IMAGE: ${{ matrix.image }}
-      PACKAGE: ${{ matrix.package }}
-      TRIPLET: aur_${{ matrix.package }}_${{ matrix.arch }}
-    steps:
-      # The rootfs comes over plain HTTP from a mirror; its signature must
-      # be by the Arch Linux ARM Build System's key.
-      - name: Import Arch Linux ARM
-        if: matrix.arch == 'arm64'
-        env:
-          BUILD_KEY: 68B3537F39A313B3E574D06777193F152BDBE6A6
-        run: |
-          curl -fsSL -o rootfs.tar.gz http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz
-          curl -fsSL -o rootfs.tar.gz.sig http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz.sig
-          gpg --batch --keyserver hkps://keyserver.ubuntu.com --recv-keys "$BUILD_KEY"
-          gpg --batch --status-fd 1 --verify rootfs.tar.gz.sig rootfs.tar.gz \
-            | awk -v key="$BUILD_KEY" '$2 == "VALIDSIG" && $NF == key { found = 1 } END { exit !found }'
-          docker import rootfs.tar.gz "$IMAGE"
-
-      # makepkg refuses root, so it runs as a user who installs the
-      # dependencies through sudo. Arch Linux ARM's rootfs ships an
-      # uninitialised keyring, and in a container pacman's CheckSpace fails
-      # and Docker refuses the Landlock sandbox its downloads run in.
-      - name: Setup
-        run: |
-          docker run -d --name arch -e ARCH -e PACKAGE "$IMAGE" sleep infinity
-          docker exec arch bash -euo pipefail -c '
-            if [ "$ARCH" = arm64 ]; then
-              pacman-key --init
-              pacman-key --populate archlinuxarm
-              sed -i -e "s/^CheckSpace/#CheckSpace/" -e "/^\[options\]/a DisableSandbox" /etc/pacman.conf
-            fi
-            pacman -Syu --noconfirm
-            pacman -S --noconfirm --needed base-devel git sudo
-
-            useradd -m builder
-            passwd -d builder
-            echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers'
-
-      - name: Install
-        run: |
-          docker exec arch bash -euo pipefail -c '
-            su - builder -c "git clone https://aur.archlinux.org/$PACKAGE.git && cd $PACKAGE && makepkg -si --noconfirm"'
-
-      - name: Check
-        run: |
-          mkdir -p "$RUNNER_TEMP/results"
-          docker exec arch kubetail --version | tee "$RUNNER_TEMP/results/${TRIPLET}.txt"
-
-      # Artifact names are unique across a run, and under check-channels.yml
-      # every component uploads into one: each name carries cli.
-      - name: Upload result
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: version-cli-${{ env.TRIPLET }}
-          path: ${{ runner.temp }}/results/*.txt
-          retention-days: 1
-
   # Alpine's package, from edge's testing repository.
   linux-alpine:
     name: Alpine (${{ matrix.arch }})
@@ -205,6 +122,189 @@ jobs:
           path: /tmp/results/*.txt
           retention-days: 1
 
+  # kubetail-org/asdf-kubetail, which reads release-cli.yml's releases.
+  macos-asdf:
+    name: asdf (${{ matrix.os }}, ${{ matrix.arch }})
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26
+            arch: arm64
+            runner: macos-26
+          - os: macos-15
+            arch: amd64
+            runner: macos-15-intel
+          - os: macos-15
+            arch: arm64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TRIPLET: asdf_${{ matrix.os }}_${{ matrix.arch }}
+    steps:
+      - name: Setup
+        run: |
+          brew install asdf
+
+      - name: Install
+        run: |
+          asdf plugin add kubetail https://github.com/kubetail-org/asdf-kubetail.git
+          asdf install kubetail latest
+
+      - name: Check
+        run: |
+          mkdir -p /tmp/results
+          asdf latest kubetail | tee "/tmp/results/${TRIPLET}.txt"
+
+      - name: Upload result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: version-cli-${{ env.TRIPLET }}
+          path: /tmp/results/*.txt
+          retention-days: 1
+
+  # Both AUR packages, kubetail-bin and kubetail-cli, built from their
+  # published PKGBUILDs. The archlinux image is amd64 alone, so arm64 runs
+  # Arch Linux ARM's aarch64 rootfs, checked against its build key. Each
+  # step runs in one container the job starts.
+  linux-aur:
+    name: AUR (${{ matrix.package }}, ${{ matrix.arch }})
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - kubetail-bin
+          - kubetail-cli
+        arch:
+          - amd64
+          - arm64
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            image: archlinux:latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            image: archlinuxarm
+    runs-on: ${{ matrix.runner }}
+    env:
+      ARCH: ${{ matrix.arch }}
+      IMAGE: ${{ matrix.image }}
+      PACKAGE: ${{ matrix.package }}
+      TRIPLET: aur_${{ matrix.package }}_${{ matrix.arch }}
+    steps:
+      # The rootfs comes over plain HTTP from a mirror; its signature must
+      # be by the Arch Linux ARM Build System's key.
+      - name: Import Arch Linux ARM
+        if: matrix.arch == 'arm64'
+        env:
+          BUILD_KEY: 68B3537F39A313B3E574D06777193F152BDBE6A6
+        run: |
+          curl -fsSL -o rootfs.tar.gz http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz
+          curl -fsSL -o rootfs.tar.gz.sig http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz.sig
+          gpg --batch --keyserver hkps://keyserver.ubuntu.com --recv-keys "$BUILD_KEY"
+          gpg --batch --status-fd 1 --verify rootfs.tar.gz.sig rootfs.tar.gz \
+            | awk -v key="$BUILD_KEY" '$2 == "VALIDSIG" && $NF == key { found = 1 } END { exit !found }'
+          docker import rootfs.tar.gz "$IMAGE"
+
+      # makepkg refuses root, so it runs as a user who installs the
+      # dependencies through sudo. Arch Linux ARM's rootfs ships an
+      # uninitialised keyring, and in a container pacman's CheckSpace fails
+      # and Docker refuses the Landlock sandbox its downloads run in.
+      - name: Setup
+        run: |
+          docker run -d --name arch -e ARCH -e PACKAGE "$IMAGE" sleep infinity
+          docker exec arch bash -euo pipefail -c '
+            if [ "$ARCH" = arm64 ]; then
+              pacman-key --init
+              pacman-key --populate archlinuxarm
+              sed -i -e "s/^CheckSpace/#CheckSpace/" -e "/^\[options\]/a DisableSandbox" /etc/pacman.conf
+            fi
+            pacman -Syu --noconfirm
+            pacman -S --noconfirm --needed base-devel git sudo
+
+            useradd -m builder
+            passwd -d builder
+            echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers'
+
+      - name: Install
+        run: |
+          docker exec arch bash -euo pipefail -c '
+            su - builder -c "git clone https://aur.archlinux.org/$PACKAGE.git && cd $PACKAGE && makepkg -si --noconfirm"'
+
+      - name: Check
+        run: |
+          mkdir -p "$RUNNER_TEMP/results"
+          docker exec arch kubetail --version | tee "$RUNNER_TEMP/results/${TRIPLET}.txt"
+
+      # Artifact names are unique across a run, and under check-channels.yml
+      # every component uploads into one: each name carries cli.
+      - name: Upload result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: version-cli-${{ env.TRIPLET }}
+          path: ${{ runner.temp }}/results/*.txt
+          retention-days: 1
+
+  # The Chocolatey community repository's package.
+  windows-chocolatey:
+    name: Chocolatey (${{ matrix.arch }})
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - amd64
+          - arm64
+        include:
+          - arch: amd64
+            runner: windows-2025
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TRIPLET: chocolatey_windows_${{ matrix.arch }}
+    steps:
+      - name: Setup
+        run: |
+          if ($env:ChocolateyInstall) {
+            $chocoBin = "$($env:ChocolateyInstall)\bin"
+            $env:PATH = "$chocoBin;" + $env:PATH
+            $chocoBin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          }
+
+      - name: Install
+        run: |
+          choco install kubetail -y --no-progress
+
+      # The cell holds the first version the output names, or "unknown".
+      - name: Check
+        run: |
+          $out = kubetail.exe --version 2>&1
+          $ver = ($out | Select-String -Pattern '\d+\.\d+\.\d+' -AllMatches).Matches.Value | Select-Object -First 1
+          if (-not $ver) {
+            Write-Warning "Could not parse version from output: $out"
+            $ver = "unknown"
+          }
+
+          $resultsDir = Join-Path $env:RUNNER_TEMP "results"
+          New-Item -ItemType Directory -Force -Path $resultsDir | Out-Null
+          Set-Content -Path "$resultsDir\$env:TRIPLET.txt" -Value $ver
+
+      - name: Upload result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: version-cli-${{ env.TRIPLET }}
+          path: ${{ runner.temp }}/results/*.txt
+          retention-days: 1
+
   # The kubetail COPR project, on each OS whose chroot it builds for.
   linux-copr:
     name: COPR (${{ matrix.os }}, ${{ matrix.arch }})
@@ -280,6 +380,49 @@ jobs:
         with:
           name: version-cli-${{ env.TRIPLET }}
           path: /tmp/results/*.txt
+          retention-days: 1
+
+  # The kubetail-cli image release-docker.yml publishes, at its latest final,
+  # from Docker Hub and GHCR.
+  docker:
+    name: Docker (${{ matrix.arch }})
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - amd64
+          - arm64
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      TRIPLET: docker_linux_${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+          sparse-checkout-cone-mode: false
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/results"
+          bash scripts/check-docker-image.sh cli > "$RUNNER_TEMP/results/$TRIPLET.txt"
+
+      - name: Upload result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: version-cli-${{ env.TRIPLET }}
+          path: ${{ runner.temp }}/results/*.txt
           retention-days: 1
 
   # GURU's dev-util/kubetail, keyworded for testing alone, so each arch
@@ -372,6 +515,103 @@ jobs:
           path: /tmp/results/*.txt
           retention-days: 1
 
+  # Homebrew's own homebrew-core formula.
+  macos-homebrew:
+    name: Homebrew (${{ matrix.os }}, ${{ matrix.arch }})
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26
+            arch: arm64
+            runner: macos-26
+          - os: macos-15
+            arch: amd64
+            runner: macos-15-intel
+          - os: macos-15
+            arch: arm64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TRIPLET: homebrew_${{ matrix.os }}_${{ matrix.arch }}
+    steps:
+      - name: Install
+        run: |
+          brew update
+          brew install kubetail
+
+      - name: Check
+        run: |
+          mkdir -p /tmp/results
+          kubetail --version | tee "/tmp/results/${TRIPLET}.txt"
+
+      - name: Upload result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: version-cli-${{ env.TRIPLET }}
+          path: /tmp/results/*.txt
+          retention-days: 1
+
+  # release-cli.yml's assets, through www.kubetail.com/install.sh.
+  install-sh:
+    name: install.sh (${{ matrix.os }}, ${{ matrix.arch }})
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - linux
+          - macos
+          - windows
+        arch:
+          - amd64
+          - arm64
+        include:
+          - os: linux
+            arch: amd64
+            runner: ubuntu-24.04
+          - os: linux
+            arch: arm64
+            runner: ubuntu-24.04-arm
+          - os: macos
+            arch: amd64
+            runner: macos-26-intel
+          - os: macos
+            arch: arm64
+            runner: macos-26
+          - os: windows
+            arch: amd64
+            runner: windows-2025-vs2026
+          - os: windows
+            arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TRIPLET: install-sh_${{ matrix.os }}_${{ matrix.arch }}
+    steps:
+      - name: Install
+        run: |
+          curl -sS https://www.kubetail.com/install.sh | bash
+
+      - name: Check
+        run: |
+          mkdir -p "${RUNNER_TEMP}/results"
+          kubetail --version | tee "${RUNNER_TEMP}/results/${TRIPLET}.txt"
+
+      - name: Upload result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: version-cli-${{ env.TRIPLET }}
+          path: ${{ runner.temp }}/results/*.txt
+          retention-days: 1
+
   # The krew index's kubetail plugin.
   linux-krew:
     name: Krew (linux, ${{ matrix.arch }})
@@ -409,6 +649,56 @@ jobs:
       - name: Install
         run: |
           PATH="$HOME/.krew/bin:$PATH" kubectl krew install kubetail
+
+      - name: Check
+        run: |
+          mkdir -p /tmp/results
+          kubectl kubetail --version | tee "/tmp/results/${TRIPLET}.txt"
+
+      - name: Upload result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: version-cli-${{ env.TRIPLET }}
+          path: /tmp/results/*.txt
+          retention-days: 1
+
+  # The krew index's kubetail plugin.
+  macos-krew:
+    name: Krew (${{ matrix.os }}, ${{ matrix.arch }})
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26
+            arch: arm64
+            runner: macos-26
+          - os: macos-15
+            arch: amd64
+            runner: macos-15-intel
+          - os: macos-15
+            arch: arm64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      ARCH: ${{ matrix.arch }}
+      TRIPLET: krew_${{ matrix.os }}_${{ matrix.arch }}
+    steps:
+      - name: Setup
+        run: |
+          brew install kubectl
+          curl -fsSLO "https://github.com/kubernetes-sigs/krew/releases/latest/download/krew-darwin_${ARCH}.tar.gz"
+          tar zxvf "krew-darwin_${ARCH}.tar.gz"
+          "./krew-darwin_${ARCH}" install krew
+          echo "$HOME/.krew/bin" >> "$GITHUB_PATH"
+
+      - name: Install
+        run: |
+          kubectl krew update
+          kubectl krew install kubetail
 
       - name: Check
         run: |
@@ -553,6 +843,57 @@ jobs:
           path: results/*.txt
           retention-days: 1
 
+  # The MacPorts port, installed with each OS's MacPorts installer.
+  macos-macports:
+    name: MacPorts (${{ matrix.os }}, ${{ matrix.arch }})
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26
+            arch: arm64
+            runner: macos-26
+            installer: https://github.com/macports/macports-base/releases/download/v2.11.6/MacPorts-2.11.6-26-Tahoe.pkg
+          - os: macos-15
+            arch: amd64
+            runner: macos-15-intel
+            installer: https://github.com/macports/macports-base/releases/download/v2.11.6/MacPorts-2.11.6-15-Sequoia.pkg
+          - os: macos-15
+            arch: arm64
+            runner: macos-15
+            installer: https://github.com/macports/macports-base/releases/download/v2.11.6/MacPorts-2.11.6-15-Sequoia.pkg
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      MACPORTS_URL: ${{ matrix.installer }}
+      TRIPLET: macports_${{ matrix.os }}_${{ matrix.arch }}
+    steps:
+      - name: Setup
+        run: |
+          curl -fL -o MacPorts.pkg "$MACPORTS_URL"
+          printf 'Agree\n' | sudo installer -pkg MacPorts.pkg -target /
+          echo "PATH=/opt/local/bin:/opt/local/sbin:$PATH" >> "$GITHUB_ENV"
+
+      - name: Install
+        run: |
+          sudo /opt/local/bin/port -v selfupdate
+          sudo /opt/local/bin/port install kubetail
+
+      - name: Check
+        run: |
+          mkdir -p /tmp/results
+          kubetail --version | tee "/tmp/results/${TRIPLET}.txt"
+
+      - name: Upload result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: version-cli-${{ env.TRIPLET }}
+          path: /tmp/results/*.txt
+          retention-days: 1
+
   # kubetail-org/kubetail-nix's own release.yml.
   linux-nix:
     name: Nix (ubuntu-24.04, ${{ matrix.arch }})
@@ -600,6 +941,81 @@ jobs:
           name: version-cli-${{ env.TRIPLET }}
           path: /tmp/results/*.txt
           retention-days: 1
+
+  # kubetail-org/kubetail-nix's own release.yml, on Apple silicon alone.
+  macos-nix:
+    name: Nix (${{ matrix.os }}, ${{ matrix.arch }})
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26
+            arch: arm64
+            runner: macos-26
+          - os: macos-15
+            arch: arm64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TRIPLET: nix_${{ matrix.os }}_${{ matrix.arch }}
+    steps:
+      - name: Setup
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf -L https://install.determinate.systems/nix | sh -s -- install --no-confirm
+
+      - name: Install
+        run: |
+          . /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
+          nix-env -i -f https://github.com/kubetail-org/kubetail-nix/archive/refs/heads/main.tar.gz
+
+      - name: Check
+        run: |
+          . /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
+          mkdir -p /tmp/results
+          kubetail --version | tee "/tmp/results/${TRIPLET}.txt"
+
+      - name: Upload result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: version-cli-${{ env.TRIPLET }}
+          path: /tmp/results/*.txt
+          retention-days: 1
+
+  # kubetail-nix's release.yml releases each CLI final within the hour, on a
+  # schedule GitHub pauses after 60 days without activity there. A flake that
+  # trails a final released more than two hours ago means that run is paused
+  # or failing. It uploads no result, so Report · Failures does not need it.
+  nix-version:
+    name: Nix version
+    needs: plan
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check
+        run: |
+          set -euo pipefail
+          read -r latest published < <(gh release list --repo kubetail-org/kubetail \
+            --exclude-drafts --exclude-pre-releases --limit 200 --json tagName,publishedAt \
+            --jq '.[] | select(.tagName | test("^cli/v[0-9]+\\.[0-9]+\\.[0-9]+$"))
+              | "\(.tagName | ltrimstr("cli/v")) \(.publishedAt)"' \
+            | sort -V | tail -n 1)
+          current=$(gh api repos/kubetail-org/kubetail-nix/contents/default.nix \
+            -H 'Accept: application/vnd.github.raw' | sed -n 's/^  version = "\(.*\)";$/\1/p')
+          echo "latest final: $latest, published $published; kubetail-nix: $current"
+          if [ "$current" == "$latest" ]; then
+            exit 0
+          fi
+          if (( $(date +%s) - $(date -d "$published" +%s) < 2 * 3600 )); then
+            echo "$latest is under two hours old; kubetail-nix has not run since"
+            exit 0
+          fi
+          echo "::error::kubetail-nix has $current, behind the latest final, $latest"
+          exit 1
 
   # home:kubetail/kubetail-cli on OBS, on each repository its project builds
   # for; a new Leap's repository is added here by hand.
@@ -657,334 +1073,6 @@ jobs:
         with:
           name: version-cli-${{ env.TRIPLET }}
           path: /tmp/results/*.txt
-          retention-days: 1
-
-  # The Snap Store's snap, on ubuntu-24.04.
-  linux-snapcraft:
-    name: Snapcraft (${{ matrix.arch }})
-    needs: plan
-    strategy:
-      fail-fast: false
-      matrix:
-        arch:
-          - amd64
-          - arm64
-        include:
-          - arch: amd64
-            runner: ubuntu-24.04
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
-    env:
-      TRIPLET: snapcraft_ubuntu-24.04_${{ matrix.arch }}
-    steps:
-      - name: Setup
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y snapd
-          sudo systemctl enable --now snapd
-          sudo systemctl status snapd --no-pager
-
-      - name: Install
-        run: |
-          sudo snap install kubetail
-
-      - name: Check
-        shell: bash
-        run: |
-          mkdir -p /tmp/results
-          kubetail --version | tee "/tmp/results/${TRIPLET}.txt"
-
-      - name: Upload result
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: version-cli-${{ env.TRIPLET }}
-          path: /tmp/results/*.txt
-          retention-days: 1
-
-  # kubetail-org/asdf-kubetail, which reads release-cli.yml's releases.
-  macos-asdf:
-    name: asdf (${{ matrix.os }}, ${{ matrix.arch }})
-    needs: plan
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-26
-            arch: arm64
-            runner: macos-26
-          - os: macos-15
-            arch: amd64
-            runner: macos-15-intel
-          - os: macos-15
-            arch: arm64
-            runner: macos-15
-    runs-on: ${{ matrix.runner }}
-    defaults:
-      run:
-        shell: bash
-    env:
-      TRIPLET: asdf_${{ matrix.os }}_${{ matrix.arch }}
-    steps:
-      - name: Setup
-        run: |
-          brew install asdf
-
-      - name: Install
-        run: |
-          asdf plugin add kubetail https://github.com/kubetail-org/asdf-kubetail.git
-          asdf install kubetail latest
-
-      - name: Check
-        run: |
-          mkdir -p /tmp/results
-          asdf latest kubetail | tee "/tmp/results/${TRIPLET}.txt"
-
-      - name: Upload result
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: version-cli-${{ env.TRIPLET }}
-          path: /tmp/results/*.txt
-          retention-days: 1
-
-  # Homebrew's own homebrew-core formula.
-  macos-homebrew:
-    name: Homebrew (${{ matrix.os }}, ${{ matrix.arch }})
-    needs: plan
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-26
-            arch: arm64
-            runner: macos-26
-          - os: macos-15
-            arch: amd64
-            runner: macos-15-intel
-          - os: macos-15
-            arch: arm64
-            runner: macos-15
-    runs-on: ${{ matrix.runner }}
-    defaults:
-      run:
-        shell: bash
-    env:
-      TRIPLET: homebrew_${{ matrix.os }}_${{ matrix.arch }}
-    steps:
-      - name: Install
-        run: |
-          brew update
-          brew install kubetail
-
-      - name: Check
-        run: |
-          mkdir -p /tmp/results
-          kubetail --version | tee "/tmp/results/${TRIPLET}.txt"
-
-      - name: Upload result
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: version-cli-${{ env.TRIPLET }}
-          path: /tmp/results/*.txt
-          retention-days: 1
-
-  # The krew index's kubetail plugin.
-  macos-krew:
-    name: Krew (${{ matrix.os }}, ${{ matrix.arch }})
-    needs: plan
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-26
-            arch: arm64
-            runner: macos-26
-          - os: macos-15
-            arch: amd64
-            runner: macos-15-intel
-          - os: macos-15
-            arch: arm64
-            runner: macos-15
-    runs-on: ${{ matrix.runner }}
-    defaults:
-      run:
-        shell: bash
-    env:
-      ARCH: ${{ matrix.arch }}
-      TRIPLET: krew_${{ matrix.os }}_${{ matrix.arch }}
-    steps:
-      - name: Setup
-        run: |
-          brew install kubectl
-          curl -fsSLO "https://github.com/kubernetes-sigs/krew/releases/latest/download/krew-darwin_${ARCH}.tar.gz"
-          tar zxvf "krew-darwin_${ARCH}.tar.gz"
-          "./krew-darwin_${ARCH}" install krew
-          echo "$HOME/.krew/bin" >> "$GITHUB_PATH"
-
-      - name: Install
-        run: |
-          kubectl krew update
-          kubectl krew install kubetail
-
-      - name: Check
-        run: |
-          mkdir -p /tmp/results
-          kubectl kubetail --version | tee "/tmp/results/${TRIPLET}.txt"
-
-      - name: Upload result
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: version-cli-${{ env.TRIPLET }}
-          path: /tmp/results/*.txt
-          retention-days: 1
-
-  # The MacPorts port, installed with each OS's MacPorts installer.
-  macos-macports:
-    name: MacPorts (${{ matrix.os }}, ${{ matrix.arch }})
-    needs: plan
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-26
-            arch: arm64
-            runner: macos-26
-            installer: https://github.com/macports/macports-base/releases/download/v2.11.6/MacPorts-2.11.6-26-Tahoe.pkg
-          - os: macos-15
-            arch: amd64
-            runner: macos-15-intel
-            installer: https://github.com/macports/macports-base/releases/download/v2.11.6/MacPorts-2.11.6-15-Sequoia.pkg
-          - os: macos-15
-            arch: arm64
-            runner: macos-15
-            installer: https://github.com/macports/macports-base/releases/download/v2.11.6/MacPorts-2.11.6-15-Sequoia.pkg
-    runs-on: ${{ matrix.runner }}
-    defaults:
-      run:
-        shell: bash
-    env:
-      MACPORTS_URL: ${{ matrix.installer }}
-      TRIPLET: macports_${{ matrix.os }}_${{ matrix.arch }}
-    steps:
-      - name: Setup
-        run: |
-          curl -fL -o MacPorts.pkg "$MACPORTS_URL"
-          printf 'Agree\n' | sudo installer -pkg MacPorts.pkg -target /
-          echo "PATH=/opt/local/bin:/opt/local/sbin:$PATH" >> "$GITHUB_ENV"
-
-      - name: Install
-        run: |
-          sudo /opt/local/bin/port -v selfupdate
-          sudo /opt/local/bin/port install kubetail
-
-      - name: Check
-        run: |
-          mkdir -p /tmp/results
-          kubetail --version | tee "/tmp/results/${TRIPLET}.txt"
-
-      - name: Upload result
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: version-cli-${{ env.TRIPLET }}
-          path: /tmp/results/*.txt
-          retention-days: 1
-
-  # kubetail-org/kubetail-nix's own release.yml, on Apple silicon alone.
-  macos-nix:
-    name: Nix (${{ matrix.os }}, ${{ matrix.arch }})
-    needs: plan
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-26
-            arch: arm64
-            runner: macos-26
-          - os: macos-15
-            arch: arm64
-            runner: macos-15
-    runs-on: ${{ matrix.runner }}
-    defaults:
-      run:
-        shell: bash
-    env:
-      TRIPLET: nix_${{ matrix.os }}_${{ matrix.arch }}
-    steps:
-      - name: Setup
-        run: |
-          curl --proto '=https' --tlsv1.2 -sSf -L https://install.determinate.systems/nix | sh -s -- install --no-confirm
-
-      - name: Install
-        run: |
-          . /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
-          nix-env -i -f https://github.com/kubetail-org/kubetail-nix/archive/refs/heads/main.tar.gz
-
-      - name: Check
-        run: |
-          . /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
-          mkdir -p /tmp/results
-          kubetail --version | tee "/tmp/results/${TRIPLET}.txt"
-
-      - name: Upload result
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: version-cli-${{ env.TRIPLET }}
-          path: /tmp/results/*.txt
-          retention-days: 1
-
-  # The Chocolatey community repository's package.
-  windows-chocolatey:
-    name: Chocolatey (${{ matrix.arch }})
-    needs: plan
-    strategy:
-      fail-fast: false
-      matrix:
-        arch:
-          - amd64
-          - arm64
-        include:
-          - arch: amd64
-            runner: windows-2025
-          - arch: arm64
-            runner: windows-11-arm
-    runs-on: ${{ matrix.runner }}
-    defaults:
-      run:
-        shell: pwsh
-    env:
-      TRIPLET: chocolatey_windows_${{ matrix.arch }}
-    steps:
-      - name: Setup
-        run: |
-          if ($env:ChocolateyInstall) {
-            $chocoBin = "$($env:ChocolateyInstall)\bin"
-            $env:PATH = "$chocoBin;" + $env:PATH
-            $chocoBin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
-          }
-
-      - name: Install
-        run: |
-          choco install kubetail -y --no-progress
-
-      # The cell holds the first version the output names, or "unknown".
-      - name: Check
-        run: |
-          $out = kubetail.exe --version 2>&1
-          $ver = ($out | Select-String -Pattern '\d+\.\d+\.\d+' -AllMatches).Matches.Value | Select-Object -First 1
-          if (-not $ver) {
-            Write-Warning "Could not parse version from output: $out"
-            $ver = "unknown"
-          }
-
-          $resultsDir = Join-Path $env:RUNNER_TEMP "results"
-          New-Item -ItemType Directory -Force -Path $resultsDir | Out-Null
-          Set-Content -Path "$resultsDir\$env:TRIPLET.txt" -Value $ver
-
-      - name: Upload result
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: version-cli-${{ env.TRIPLET }}
-          path: ${{ runner.temp }}/results/*.txt
           retention-days: 1
 
   # Scoop's own main bucket.
@@ -1052,6 +1140,49 @@ jobs:
           path: ${{ runner.temp }}/results/*.txt
           retention-days: 1
 
+  # The Snap Store's snap, on ubuntu-24.04.
+  linux-snapcraft:
+    name: Snapcraft (${{ matrix.arch }})
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - amd64
+          - arm64
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      TRIPLET: snapcraft_ubuntu-24.04_${{ matrix.arch }}
+    steps:
+      - name: Setup
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y snapd
+          sudo systemctl enable --now snapd
+          sudo systemctl status snapd --no-pager
+
+      - name: Install
+        run: |
+          sudo snap install kubetail
+
+      - name: Check
+        shell: bash
+        run: |
+          mkdir -p /tmp/results
+          kubetail --version | tee "/tmp/results/${TRIPLET}.txt"
+
+      - name: Upload result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: version-cli-${{ env.TRIPLET }}
+          path: /tmp/results/*.txt
+          retention-days: 1
+
   # The winget-pkgs manifest, on amd64 alone.
   windows-winget:
     name: WinGet
@@ -1101,163 +1232,32 @@ jobs:
           path: ${{ runner.temp }}/results/*.txt
           retention-days: 1
 
-  # release-cli.yml's assets, through www.kubetail.com/install.sh.
-  install-sh:
-    name: install.sh (${{ matrix.os }}, ${{ matrix.arch }})
-    needs: plan
-    strategy:
-      fail-fast: false
-      matrix:
-        os:
-          - linux
-          - macos
-          - windows
-        arch:
-          - amd64
-          - arm64
-        include:
-          - os: linux
-            arch: amd64
-            runner: ubuntu-24.04
-          - os: linux
-            arch: arm64
-            runner: ubuntu-24.04-arm
-          - os: macos
-            arch: amd64
-            runner: macos-26-intel
-          - os: macos
-            arch: arm64
-            runner: macos-26
-          - os: windows
-            arch: amd64
-            runner: windows-2025-vs2026
-          - os: windows
-            arch: arm64
-            runner: windows-11-arm
-    runs-on: ${{ matrix.runner }}
-    defaults:
-      run:
-        shell: bash
-    env:
-      TRIPLET: install-sh_${{ matrix.os }}_${{ matrix.arch }}
-    steps:
-      - name: Install
-        run: |
-          curl -sS https://www.kubetail.com/install.sh | bash
-
-      - name: Check
-        run: |
-          mkdir -p "${RUNNER_TEMP}/results"
-          kubetail --version | tee "${RUNNER_TEMP}/results/${TRIPLET}.txt"
-
-      - name: Upload result
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: version-cli-${{ env.TRIPLET }}
-          path: ${{ runner.temp }}/results/*.txt
-          retention-days: 1
-
-  # The kubetail-cli image release-docker.yml publishes, at its latest final,
-  # from Docker Hub and GHCR.
-  docker:
-    name: Docker (${{ matrix.arch }})
-    needs: plan
-    strategy:
-      fail-fast: false
-      matrix:
-        arch:
-          - amd64
-          - arm64
-        include:
-          - arch: amd64
-            runner: ubuntu-24.04
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
-    env:
-      TRIPLET: docker_linux_${{ matrix.arch }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: scripts
-          sparse-checkout-cone-mode: false
-
-      - name: Install Cosign
-        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-
-      - name: Check
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/results"
-          bash scripts/check-docker-image.sh cli > "$RUNNER_TEMP/results/$TRIPLET.txt"
-
-      - name: Upload result
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: version-cli-${{ env.TRIPLET }}
-          path: ${{ runner.temp }}/results/*.txt
-          retention-days: 1
-
-  # kubetail-nix's release.yml releases each CLI final within the hour, on a
-  # schedule GitHub pauses after 60 days without activity there. A flake that
-  # trails a final released more than two hours ago means that run is paused
-  # or failing. It uploads no result, so Report · Failures does not need it.
-  nix-version:
-    name: Nix version
-    needs: plan
-    runs-on: ubuntu-24.04
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - name: Check
-        run: |
-          set -euo pipefail
-          read -r latest published < <(gh release list --repo kubetail-org/kubetail \
-            --exclude-drafts --exclude-pre-releases --limit 200 --json tagName,publishedAt \
-            --jq '.[] | select(.tagName | test("^cli/v[0-9]+\\.[0-9]+\\.[0-9]+$"))
-              | "\(.tagName | ltrimstr("cli/v")) \(.publishedAt)"' \
-            | sort -V | tail -n 1)
-          current=$(gh api repos/kubetail-org/kubetail-nix/contents/default.nix \
-            -H 'Accept: application/vnd.github.raw' | sed -n 's/^  version = "\(.*\)";$/\1/p')
-          echo "latest final: $latest, published $published; kubetail-nix: $current"
-          if [ "$current" == "$latest" ]; then
-            exit 0
-          fi
-          if (( $(date +%s) - $(date -d "$published" +%s) < 2 * 3600 )); then
-            echo "$latest is under two hours old; kubetail-nix has not run since"
-            exit 0
-          fi
-          echo "::error::kubetail-nix has $current, behind the latest final, $latest"
-          exit 1
-
   summary:
     name: Report · Failures
     needs:
       - plan
-      - linux-aur
       - linux-alpine
       - linux-asdf
+      - macos-asdf
+      - linux-aur
+      - windows-chocolatey
       - linux-copr
+      - docker
       - linux-guru
       - linux-homebrew
+      - macos-homebrew
+      - install-sh
       - linux-krew
+      - macos-krew
       - linux-launchpad
       - linux-launchpad-emulated
-      - linux-nix
-      - linux-obs
-      - linux-snapcraft
-      - macos-asdf
-      - macos-homebrew
-      - macos-krew
       - macos-macports
+      - linux-nix
       - macos-nix
-      - windows-chocolatey
+      - linux-obs
       - windows-scoop
+      - linux-snapcraft
       - windows-winget
-      - install-sh
-      - docker
     runs-on: ubuntu-24.04
     if: always() && needs.plan.result == 'success'
     steps:
@@ -1305,12 +1305,6 @@ jobs:
           }
 
           {
-            table AUR Package amd64 arm64
-            for package in kubetail-bin kubetail-cli; do
-              row "$package" "aur_${package}_amd64" "aur_${package}_arm64"
-            done
-            echo ""
-
             table Alpine Arch edge
             for arch in x86_64 x86 aarch64 armhf armv7 loongarch64 ppc64le riscv64 s390x; do
               row "$arch" "alpine_edge_$arch"
@@ -1323,10 +1317,24 @@ jobs:
             row macos-15 asdf_macos-15_amd64 asdf_macos-15_arm64
             echo ""
 
+            table AUR Package amd64 arm64
+            for package in kubetail-bin kubetail-cli; do
+              row "$package" "aur_${package}_amd64" "aur_${package}_arm64"
+            done
+            echo ""
+
+            table Chocolatey OS amd64 arm64
+            row windows chocolatey_windows_amd64 chocolatey_windows_arm64
+            echo ""
+
             table COPR OS amd64 arm64
             for os in centos-stream-9 centos-stream-10 fedora-43 fedora-44 fedora-45 fedora-rawhide mageia-9 rhel-8 rhel-9 rhel-10; do
               row "$os" "copr_${os}_amd64" "copr_${os}_arm64"
             done
+            echo ""
+
+            table Docker OS amd64 arm64
+            row linux docker_linux_amd64 docker_linux_arm64
             echo ""
 
             table GURU OS amd64 arm64
@@ -1337,6 +1345,12 @@ jobs:
             row linux homebrew_linux_amd64 homebrew_linux_arm64
             row macos-26 - homebrew_macos-26_arm64
             row macos-15 homebrew_macos-15_amd64 homebrew_macos-15_arm64
+            echo ""
+
+            table install.sh OS amd64 arm64
+            for os in linux macos windows; do
+              row "$os" "install-sh_${os}_amd64" "install-sh_${os}_arm64"
+            done
             echo ""
 
             table Krew OS amd64 arm64
@@ -1372,28 +1386,14 @@ jobs:
             done
             echo ""
 
-            table Snapcraft OS amd64 arm64
-            row ubuntu-24.04 snapcraft_ubuntu-24.04_amd64 snapcraft_ubuntu-24.04_arm64
-            echo ""
-
-            table Chocolatey OS amd64 arm64
-            row windows chocolatey_windows_amd64 chocolatey_windows_arm64
-            echo ""
-
             table Scoop OS amd64 arm64
             row windows scoop_windows_amd64 scoop_windows_arm64
             echo ""
 
+            table Snapcraft OS amd64 arm64
+            row ubuntu-24.04 snapcraft_ubuntu-24.04_amd64 snapcraft_ubuntu-24.04_arm64
+            echo ""
+
             table WinGet OS amd64 arm64
             row windows winget_windows_amd64 -
-            echo ""
-
-            table install.sh OS amd64 arm64
-            for os in linux macos windows; do
-              row "$os" "install-sh_${os}_amd64" "install-sh_${os}_arm64"
-            done
-            echo ""
-
-            table Docker OS amd64 arm64
-            row linux docker_linux_amd64 docker_linux_arm64
           } >> "$GITHUB_STEP_SUMMARY"
