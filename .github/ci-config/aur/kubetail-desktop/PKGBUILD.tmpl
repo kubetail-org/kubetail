@@ -23,6 +23,9 @@ depends=(
   'webkit2gtk-4.1'
 )
 makedepends=('cargo' 'go' 'meson' 'ninja')
+# makepkg's -flto=auto makes cc emit GCC LTO bytecode for aws-lc-sys, which
+# rustc's default linker, lld, cannot read.
+options=('!lto')
 
 # The release's vendored source: every Go module and crate the build needs,
 # and the webview prebuilt from apps/desktop/src/, so the build needs no Node.
