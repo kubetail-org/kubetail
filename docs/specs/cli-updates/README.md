@@ -36,7 +36,6 @@ Every step in a wave can be built at the same time. Each is one PR into `wip/cli
 
 | Step | Spec | Needs | Status |
 |---|---|---|---|
-| 0 | [Remove the check](0-remove-the-check.md) | — | Planned |
 | 1a | [Verifier and keys](1a-verifier-and-keys.md) | 0 | Planned |
 | 1b | [Install channel](1b-install-channel.md) | 0 | Planned |
 | 2a | [Publication](2a-publication.md) | 1a | Planned |

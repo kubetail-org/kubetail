@@ -2,7 +2,7 @@
 
 The Go code that decides whether an update manifest is trusted, and the keys it trusts. Nothing calls it until step 2b.
 
-Needs: step 0, landed on `wip/cli-updates`, so `cli/internal/updatecheck` starts empty.
+Needs: step 0, landed on `wip/cli-updates`: `cli/internal/updatecheck` starts empty.
 
 ## Design
 

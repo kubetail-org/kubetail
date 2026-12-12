@@ -30,7 +30,6 @@ CI also runs `make staticcheck-cli`.
 - **`headFlag` and `tailFlag` are package variables** shared by every command built with `addLogsCmdFlags`, so a value set in one subtest is still set in the next, and no test resets them. Don't add another flag that way.
 - **Flag names are kebab-case.** `applyFlagNormalization` accepts `_` for `-` in any flag and `--context` for `--kube-context`. `-h` is `--head`; `--help` has no shorthand.
 - **A fatal error exits the process**: `cli.ExitOnError(err)` in `logs` and `cluster`, `zlog.Fatal()` in `serve` and `config init`. Neither returns, so code behind one cannot be tested: decide in a function that returns an error and exit in `Run`.
-- **The update check runs around every command** (`PersistentPreRunE`, `PersistentPostRunE`) and is skipped when the version is `dev`.
 
 ## Config
 
@@ -52,5 +51,5 @@ CI also runs `make staticcheck-cli`.
 
 ## Tests
 
-- **Seams are fields and interfaces.** `updatecheck.Options` takes the `Checker`, the `HelmLister`, the cache paths and a `Runner` (a test passes one that runs synchronously). `internal/clusterapi` has `newClientForTest` and `newStreamForTest`, and `Stream` talks to an unexported `clientIface` a test fakes.
+- **Seams are fields and interfaces.** `internal/clusterapi` has `newClientForTest` and `newStreamForTest`, and `Stream` talks to an unexported `clientIface` a test fakes.
 - **A test that loads config sets `HOME` to a `t.TempDir()`** (`t.Setenv`), or it reads the developer's own `~/.kubetail/config.yaml`.
