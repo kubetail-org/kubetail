@@ -484,8 +484,8 @@ jobs:
   # Packs the snap on the host (--destructive-mode), whose release must be the
   # snap's base, core22 (ubuntu-22.04), so its build can download the tarball
   # from a file:// URL. Then installs it, on amd64.
-  snap:
-    name: Install and Check · Snap
+  snapcraft:
+    name: Install and Check · Snapcraft
     needs: [plan, binaries]
     runs-on: ubuntu-22.04
     env:
@@ -712,7 +712,7 @@ jobs:
       - macports
       - binaries
       - krew
-      - snap
+      - snapcraft
       - windows-manifests
       - winget
       - chocolatey

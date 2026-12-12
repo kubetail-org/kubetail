@@ -5,8 +5,9 @@ name: publish-cli-aur
 # source. A pre-release sends no `released`, so only finals are published.
 # Both packages are rendered by cli/scripts/render-aur-package.sh.
 # check-builds-cli.yml builds and installs kubetail-cli from main's files daily;
-# kubetail-bin, which needs the release's binaries, only check-channels-cli.yml
-# checks, after it is published.
+# kubetail-bin, which needs the release's binaries, is checked only after it
+# is published. check-channels-cli.yml installs both published packages
+# daily, on x86_64 and aarch64.
 
 permissions:
   contents: read
