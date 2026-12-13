@@ -25,7 +25,6 @@ import (
 	"time"
 
 	"github.com/99designs/gqlgen/graphql/handler/transport"
-	release "helm.sh/helm/v4/pkg/release/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -39,28 +38,10 @@ import (
 	"k8s.io/utils/ptr"
 
 	gqlerrors "github.com/kubetail-org/kubetail/libs/go-common/graphql/errors"
-	"github.com/kubetail-org/kubetail/libs/go-common/helm"
 
 	"github.com/kubetail-org/kubetail/dashboard/graph/model"
 	clusterapi "github.com/kubetail-org/kubetail/dashboard/internal/cluster-api"
 )
-
-// helmReleaseLister is an interface for listing kubetail Helm releases across
-// all namespaces in a given kubeContext.
-type helmReleaseLister interface {
-	ListReleasesForContext(kubeContext string) ([]*release.Release, error)
-}
-
-// defaultHelmReleaseLister implements helmReleaseLister by creating a new
-// helm client per request, scoped to the given kubeContext.
-type defaultHelmReleaseLister struct {
-	kubeconfigPath string
-}
-
-func (g *defaultHelmReleaseLister) ListReleasesForContext(kubeContext string) ([]*release.Release, error) {
-	client := helm.NewClient(helm.WithKubeconfigPath(g.kubeconfigPath), helm.WithKubeContext(kubeContext))
-	return client.ListReleases()
-}
 
 // Represents response from fetchListResource()
 type FetchResponse struct {

@@ -19,7 +19,6 @@
 const ENV_KEYS = {
   authMode: 'VITE_AUTH_MODE',
   basePath: 'VITE_BASE_PATH',
-  cliVersion: 'VITE_CLI_VERSION',
   clusterAPIEnabled: 'VITE_CLUSTER_API_ENABLED',
   columns: 'VITE_COLUMNS',
   environment: 'VITE_ENVIRONMENT',
@@ -48,8 +47,6 @@ export class Config {
   authMode = 'auto';
 
   basePath = '/';
-
-  cliVersion = '';
 
   clusterAPIEnabled = true;
 

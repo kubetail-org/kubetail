@@ -56,9 +56,8 @@ type Config struct {
 	AllowedOrigins    []string `mapstructure:"allowed-origins" validate:"dive,url"`
 	AuthMode          AuthMode `mapstructure:"auth-mode"`
 	BasePath          string   `mapstructure:"base-path"`
-	CLIVersion        string
-	ClusterAPIEnabled bool   `mapstructure:"cluster-api-enabled"`
-	GinMode           string `mapstructure:"gin-mode" validate:"omitempty,oneof=debug release"`
+	ClusterAPIEnabled bool     `mapstructure:"cluster-api-enabled"`
+	GinMode           string   `mapstructure:"gin-mode" validate:"omitempty,oneof=debug release"`
 	Environment       sharedcfg.Environment
 
 	// Parent directory for local files (preferences, future cache/state).

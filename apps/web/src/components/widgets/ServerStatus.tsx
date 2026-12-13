@@ -27,7 +27,6 @@ import {
   useKubernetesAPIServerStatus,
   useClusterAPIServerStatus,
 } from '@/lib/server-status';
-import { useClusterUpdateNotification } from '@/lib/update-notifications';
 import { cn } from '@/lib/util';
 
 const kubernetesAPIServerStatusMapState = atom(new Map<string, ServerStatus>());
@@ -167,10 +166,6 @@ const KubernetesAPIServerStatusRow = ({ kubeContext, dashboardServerStatus }: Se
 const ClusterAPIServerStatusRow = ({ kubeContext, dashboardServerStatus }: ServerStatusRowProps) => {
   const serverStatusMap = useAtomValue(clusterAPIServerStatusMapState);
   const serverStatus = serverStatusMap.get(kubeContext) ?? new ServerStatus();
-  const { updateAvailable } = useClusterUpdateNotification(appConfig.environment === 'desktop' ? kubeContext : '');
-
-  const isInstalled = serverStatus.status !== Status.NotFound && serverStatus.status !== Status.Unknown;
-  const showClusterUpdate = appConfig.environment === 'desktop' && updateAvailable && isInstalled;
 
   return (
     <TableRow>
@@ -194,11 +189,6 @@ const ClusterAPIServerStatusRow = ({ kubeContext, dashboardServerStatus }: Serve
                 >
                   Install
                 </a>
-              )}
-              {showClusterUpdate && (
-                <span className="rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-xs text-blue-900 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-100">
-                  Update available
-                </span>
               )}
             </div>
           </TableCell>
