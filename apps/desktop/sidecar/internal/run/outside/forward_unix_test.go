@@ -137,10 +137,13 @@ func TestTheCommandDoesNotLeadItsGroup(t *testing.T) {
 }
 
 // A stop reaches the command's group as SIGTERM, which the command can trap.
+// The command is ready once its sleep has started, so the stop ends the sleep
+// too: bash 3.2, macOS's sh, runs a trap that lands before its wait starts
+// only once the wait returns.
 func TestTheForwarderRelaysAStop(t *testing.T) {
 	t.Parallel()
 	ready := filepath.Join(t.TempDir(), "ready")
-	o := startOutside(t, "", "/bin/sh", "-c", "trap 'exit 7' TERM; : > \"$1\"; sleep 1000 & wait", "sh", ready)
+	o := startOutside(t, "", "/bin/sh", "-c", "trap 'exit 7' TERM; sleep 1000 & : > \"$1\"; wait", "sh", ready)
 	require.Equal(t, "\x00", o.startedLine(t))
 	waitForFile(t, ready)
 
@@ -171,7 +174,7 @@ func TestTheForwarderKillsTheGroup(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			ready := filepath.Join(t.TempDir(), "ready")
-			o := startOutside(t, "", "/bin/sh", "-c", "trap '' TERM; : > \"$1\"; sleep 1000 & wait", "sh", ready)
+			o := startOutside(t, "", "/bin/sh", "-c", "trap '' TERM; sleep 1000 & : > \"$1\"; wait", "sh", ready)
 			require.Equal(t, "\x00", o.startedLine(t))
 			waitForFile(t, ready)
 
