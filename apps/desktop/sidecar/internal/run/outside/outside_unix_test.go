@@ -141,7 +141,7 @@ func TestACommandThatCannotStart(t *testing.T) {
 // hold its output open.
 func TestACancelledCommandEndsItsGroup(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
-	cmd, err := Command(ctx, "", "/bin/sh", "-c", "sleep 1000 & echo up; wait")
+	cmd, err := Command(ctx, "", "/bin/sh", "-c", "sleep 1000 & echo up; "+waitForever)
 	require.NoError(t, err)
 	stdout, err := cmd.StdoutPipe()
 	require.NoError(t, err)
@@ -200,7 +200,7 @@ func TestAKillIsToldFromAnExitOf137(t *testing.T) {
 // forwarder's exit code is the command's.
 func TestAStopReachesTheCommand(t *testing.T) {
 	ready := filepath.Join(t.TempDir(), "ready")
-	cmd, err := Command(t.Context(), "", "/bin/sh", "-c", `trap 'exit 7' TERM; sleep 1000 & : > "$1"; wait`, "sh", ready)
+	cmd, err := Command(t.Context(), "", "/bin/sh", "-c", `trap 'exit 7' TERM; sleep 1000 & : > "$1"; `+waitForever, "sh", ready)
 	require.NoError(t, err)
 	require.NoError(t, cmd.Start())
 	t.Cleanup(func() { _ = cmd.Kill(); _ = cmd.Wait() })
