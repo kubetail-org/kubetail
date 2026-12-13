@@ -32,7 +32,6 @@ import (
 	"github.com/kubetail-org/kubetail/libs/go-common/graphql/wstransport"
 	"github.com/kubetail-org/kubetail/libs/go-common/httphelpers"
 	"github.com/kubetail-org/kubetail/libs/go-common/k8shelpers"
-	"github.com/kubetail-org/kubetail/libs/go-common/versioncheck"
 
 	clusterapi "github.com/kubetail-org/kubetail/dashboard/internal/cluster-api"
 	"github.com/kubetail-org/kubetail/dashboard/pkg/config"
@@ -66,8 +65,6 @@ func NewServer(cfg *config.Config, cm k8shelpers.ConnectionManager, hm clusterap
 		hm:                hm,
 		environment:       cfg.Environment,
 		allowedNamespaces: cfg.AllowedNamespaces,
-		versionChecker:    versioncheck.NewChecker(),
-		helmReleaseLister: &defaultHelmReleaseLister{kubeconfigPath: cfg.KubeconfigPath},
 	}
 
 	if path := cfg.PreferencesPath(); path != "" {

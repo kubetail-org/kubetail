@@ -24,7 +24,7 @@ const IS_DESKTOP = appConfig.environment === 'desktop';
 
 type KubeConfigState = { data: KubeConfigFragmentFragment | null; loading: boolean };
 
-export const kubeConfigAtom = atom<KubeConfigState>({ data: null, loading: IS_DESKTOP });
+const kubeConfigAtom = atom<KubeConfigState>({ data: null, loading: IS_DESKTOP });
 
 /** Mounts once at the app root. Owns the single KUBE_CONFIG_WATCH subscription. */
 export function KubeConfigEffect() {

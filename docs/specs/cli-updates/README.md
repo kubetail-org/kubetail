@@ -32,11 +32,7 @@ Settled before these specs. Each step's *When it lands* names the ADR that recor
 
 ## Steps
 
-Every step in a wave can be built at the same time. Each is one PR into `wip/cli-updates`.
-
-| Step | Spec | Needs | Status |
-|---|---|---|---|
-| 3 | [Dashboard and web](3-dashboard-and-web.md) | 0 | Planned |
+Every step has landed on `wip/cli-updates`.
 
 ## By hand
 

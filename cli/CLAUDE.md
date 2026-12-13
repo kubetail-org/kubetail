@@ -49,7 +49,7 @@ CI also runs `make staticcheck-cli`.
 
 ## serve
 
-`loadServerConfig` starts from the Dashboard's `DefaultConfig()` and sets the environment (`desktop`, or `cluster` with `--in-cluster`), the address, the kubeconfig, the CLI's version and the local storage directory. If the port is taken it listens on a free one. `--test` loads the config, prints `ok` and exits without starting a server; CI's Alpine build uses it as a smoke test.
+`loadServerConfig` starts from the Dashboard's `DefaultConfig()` and sets the environment (`desktop`, or `cluster` with `--in-cluster`), the address, the kubeconfig and the local storage directory. If the port is taken it listens on a free one. `--test` loads the config, prints `ok` and exits without starting a server; CI's Alpine build uses it as a smoke test.
 
 ## Updates
 
