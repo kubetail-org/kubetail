@@ -20,29 +20,8 @@ fake_openssl() {
   PATH="$dir/bin:$PATH"
 }
 
-@test "ml_dsa_key_id_is_the_sha512_prefix_of_the_der" {
-  want=$(openssl pkey -pubin -in "$dir/key.pub.pem" -outform DER | openssl dgst -sha512 -r | cut -c1-16 | tr a-f A-F)
-  run ml_dsa_key_id "$dir/key.pub.pem"
-  [ "$status" -eq 0 ]
-  [ "${#output}" -eq 16 ]
-  [ "$output" = "$want" ]
-}
-
-@test "ml_dsa_key_id of a fixed key is the value computed by hand" {
-  # The SPKI of an all-zero ML-DSA-87 public key. Its id, the first 8 bytes of
-  # the SHA-512 of these 2,614 bytes, was computed with sha512sum.
-  {
-    printf '\x30\x82\x0a\x32\x30\x0b\x06\x09\x60\x86\x48\x01\x65\x03\x04\x03\x13\x03\x82\x0a\x21\x00'
-    head -c 2592 /dev/zero
-  } >"$dir/zero.der"
-  openssl pkey -pubin -inform DER -in "$dir/zero.der" -out "$dir/zero.pem"
-  run ml_dsa_key_id "$dir/zero.pem"
-  [ "$status" -eq 0 ]
-  [ "$output" = 57868FECB947AC2C ]
-}
-
-@test "ml_dsa_key_id of an unreadable key fails under plain sh" {
-  run sh -c '. "$1" && ml_dsa_key_id "$2"' sh "$(dirname "$BATS_TEST_FILENAME")/ml-dsa.sh" "$dir/missing.pem"
+@test "ml_dsa_fingerprint of an unreadable key fails under plain sh" {
+  run sh -c '. "$1" && ml_dsa_fingerprint "$2"' sh "$(dirname "$BATS_TEST_FILENAME")/ml-dsa.sh" "$dir/missing.pem"
   [ "$status" -eq 1 ]
   [[ "$output" == *"is not a public key"* ]]
 }

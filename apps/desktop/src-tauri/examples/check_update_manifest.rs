@@ -12,18 +12,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Checks the live update manifest with the app's own code, against the keys
-//! it pins: each pair's envelope must verify and offer `<version>`, and each
-//! platform's bundle must download at its signed size and SHA-512. The current
-//! pair must serve an envelope; the standby's is absent until a rotation
-//! promotes it. Prints each pair that serves one and the version it offers.
-//! `check-channels-desktop.yml` runs it with the latest final.
+//! Checks the live update manifest with the app's own code: the current pair
+//! must verify the envelope, which must offer `<version>`, and each platform's
+//! bundle must download at its signed size and SHA-512. Prints the version it
+//! offers. An app also accepts the standby pair, but the standby is offline
+//! and signs nothing, so an envelope only it verifies is a failure here. `check-channels-desktop.yml` runs it with the latest
+//! final.
 //!
 //!   cargo run --example check_update_manifest -- <version>
 
 use std::process::ExitCode;
 
-use kubetail_lib::updater::manifest::{self, Pair};
+use kubetail_lib::updater::manifest::{self, ENDPOINT};
 use kubetail_lib::updater::{check, client_builder, download};
 use semver::Version;
 
@@ -49,22 +49,13 @@ async fn main() -> ExitCode {
         }
     };
 
-    let keys = manifest::keys();
-    let mut failures = Vec::new();
-    for (name, pair, required) in [
-        ("current", &keys.current, true),
-        ("standby", &keys.standby, false),
-    ] {
-        let id = pair.id();
-        match check_pair(&client, pair, &want).await {
-            Ok(true) => println!("{name} {want}"),
-            Ok(false) if required => failures.push(format!("{name} pair {id}: no envelope")),
-            Ok(false) => eprintln!("{name} pair {id}: no envelope"),
-            Err(errs) => {
-                failures.extend(errs.into_iter().map(|e| format!("{name} pair {id}: {e}")))
-            }
+    let failures = match check_envelope(&client, &want).await {
+        Ok(()) => {
+            println!("{want}");
+            Vec::new()
         }
-    }
+        Err(errs) => errs,
+    };
     for failure in &failures {
         eprintln!("::error::{failure}");
     }
@@ -75,18 +66,14 @@ async fn main() -> ExitCode {
     }
 }
 
-/// Checks one pair's envelope, and returns whether it has one.
-async fn check_pair(
-    client: &reqwest::Client,
-    pair: &Pair,
-    want: &Version,
-) -> Result<bool, Vec<String>> {
-    let manifest = match check::fetch(client, pair).await {
+/// Checks the live envelope and every bundle it names.
+async fn check_envelope(client: &reqwest::Client, want: &Version) -> Result<(), Vec<String>> {
+    let manifest = match check::fetch(client, ENDPOINT, &[manifest::keys().current]).await {
         Ok(Some(manifest)) => manifest,
-        Ok(None) => return Ok(false),
+        Ok(None) => return Err(vec![format!("{ENDPOINT}: no envelope")]),
         Err(err) => return Err(vec![err.to_string()]),
     };
-    eprintln!("{} offers {}", pair.endpoint, manifest.version);
+    eprintln!("{ENDPOINT} offers {}", manifest.version);
     let mut errs = Vec::new();
     if manifest.version != *want {
         errs.push(format!(
@@ -107,7 +94,7 @@ async fn check_pair(
         }
     }
     if errs.is_empty() {
-        Ok(true)
+        Ok(())
     } else {
         Err(errs)
     }

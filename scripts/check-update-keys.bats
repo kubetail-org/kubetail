@@ -75,17 +75,6 @@ set_field() {
   [[ "$output" == *"holds one key in both pairs"* ]]
 }
 
-@test "an endpoint naming another id fails" {
-  set_field .current.endpoint "https://updates.kubetail.com/desktop/stable/latest-$(cat "$dir/b.id").json"
-  check
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"current endpoint is not"* ]]
-
-  set_field .current.endpoint "https://example.com/latest-$(cat "$dir/a.id").json"
-  check
-  [ "$status" -eq 1 ]
-}
-
 @test "unknown fields fail" {
   set_field .previous x
   check

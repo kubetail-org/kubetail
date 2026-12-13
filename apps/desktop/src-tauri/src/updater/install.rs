@@ -20,14 +20,13 @@
 use tauri_plugin_updater::{Update, UpdaterBuilder};
 
 use super::check::Available;
+use super::manifest::ENDPOINT;
 
 /// Why no `Update` was made.
 #[derive(Debug, thiserror::Error)]
 pub enum PrepareError {
     #[error(transparent)]
     Plugin(#[from] tauri_plugin_updater::Error),
-    #[error("the pair's endpoint is not a URL: {0}")]
-    Endpoint(String),
     #[error("the release is not newer than the app")]
     NotNewer,
 }
@@ -42,8 +41,7 @@ pub enum PrepareError {
 pub fn prepare(builder: UpdaterBuilder, update: &Available) -> Result<Update, PrepareError> {
     // `restore_update` never fetches the endpoint, but `build` refuses an
     // updater without one.
-    let endpoint = tauri::Url::parse(&update.pair.endpoint)
-        .map_err(|err| PrepareError::Endpoint(err.to_string()))?;
+    let endpoint = tauri::Url::parse(ENDPOINT).expect("ENDPOINT is a URL");
     let updater = builder
         .pubkey(update.manifest.minisign_pubkey.clone())
         .endpoints(vec![endpoint])?
@@ -88,10 +86,9 @@ mod tests {
 
     /// The fixture release, 1.2.0, verified against the current pair.
     fn available() -> Available {
-        let pair = fixture_pair("current");
-        let manifest = verify(&fixture("current-1.2.0.json"), &pair).unwrap();
+        let manifest = verify(&fixture("current-1.2.0.json"), &[fixture_pair("current")]).unwrap();
         let entry = manifest.platforms["darwin-aarch64"].clone();
-        Available::new(pair, manifest, entry)
+        Available::new(manifest, entry)
     }
 
     #[test]

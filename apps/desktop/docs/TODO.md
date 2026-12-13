@@ -1283,13 +1283,12 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
   and Windows ([ADR](adr/2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md),
   [record](security/2026-12-06-updater-keys-become-ml-dsa-87-and-ecdsa-p384-pairs.md)); Linux
   installs no update. Publishing a final dispatches `publish-desktop-updates.yml` on `main`, which signs its
-  manifest and puts the envelopes on `updates.kubetail.com`. Three things remain. First, generate the
+  manifest and puts the envelope on `updates.kubetail.com`. Three things remain. First, generate the
   current and the standby pairs, each an ML-DSA-87 and an ECDSA P-384 key: the current pair's
   private keys become `desktop-update-signing`'s `DESKTOP_UPDATE_MLDSA87_SIGNING_KEY` and
   `DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY`, the standby's stay offline, apart from the current pair's
-  offline copy, and each pair's public keys and endpoint are committed in `update-keys.json`
-  ([*Set up the keys*](update-keys.md#set-up-the-keys)); delete `DESKTOP_UPDATE_ED25519_SIGNING_KEY`
-  and give the `updates` role `s3:DeleteObject` on the prefix. Then rehearse the chain from a release
+  offline copy, and each pair's public keys are committed in `update-keys.json`
+  ([*Set up the keys*](update-keys.md#set-up-the-keys)); delete `DESKTOP_UPDATE_ED25519_SIGNING_KEY`. Then rehearse the chain from a release
   event to the bucket on a fork, with throwaway keys, a rotation and a withdrawal. Last, run the [first record](security/2026-11-08-in-app-updater.md)'s
   manual check once: an older build updates to a newer one, and refuses a bundle changed by one byte.
   Record the result there and update the security model's rows.

@@ -19,18 +19,42 @@ setup() {
   update_test_keys "$dir" a b
 }
 
-@test "update_keys_pair writes a slot's keys and prints its id" {
+@test "update_keys_key_id names either key by the SHA-256 of its DER" {
+  for key in b.pub.pem b.p384.pub.pem; do
+    run update_keys_key_id "$dir/$key"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$(openssl pkey -pubin -in "$dir/$key" -outform DER | openssl dgst -sha256 -r | cut -c1-64)" ]
+  done
+}
+
+@test "update_keys_key_id of a fixed key is the value computed by hand" {
+  # The SPKI of an all-zero ML-DSA-87 public key, hashed with sha256sum.
+  {
+    printf '\x30\x82\x0a\x32\x30\x0b\x06\x09\x60\x86\x48\x01\x65\x03\x04\x03\x13\x03\x82\x0a\x21\x00'
+    head -c 2592 /dev/zero
+  } >"$dir/zero.der"
+  openssl pkey -pubin -inform DER -in "$dir/zero.der" -out "$dir/zero.pem"
+  run update_keys_key_id "$dir/zero.pem"
+  [ "$status" -eq 0 ]
+  [ "$output" = ff1ed4d6678dcd17127ac2e6c58786f56a9616e24df415b5b65f4fe227f9c0bc ]
+}
+
+@test "update_keys_key_id of an unreadable key fails" {
+  run update_keys_key_id "$dir/missing.pem"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"is not a public key"* ]]
+}
+
+@test "update_keys_pair writes a slot's keys" {
   run update_keys_pair "$dir/update-keys.json" standby "$dir"
   [ "$status" -eq 0 ]
-  [ "$output" = "$(cat "$dir/b.id")" ]
   cmp "$dir/standby.ml_dsa_87.pem" "$dir/b.pub.pem"
   cmp "$dir/standby.ecdsa_p384.pem" "$dir/b.p384.pub.pem"
 }
 
-@test "update_keys_private_pair prints the id of the pair the private keys make" {
+@test "update_keys_private_pair writes the public halves of the private keys" {
   run update_keys_private_pair "$dir/a.pem" "$dir/a.p384.pem" "$dir" x
   [ "$status" -eq 0 ]
-  [ "$output" = "$(cat "$dir/a.id")" ]
   cmp "$dir/x.ml_dsa_87.pem" "$dir/a.pub.pem"
 }
 
@@ -59,7 +83,7 @@ setup() {
 
 @test "update_keys_throwaway_pair makes a pair of the slot's algorithms" {
   update_keys_throwaway_pair "$dir" t >"$dir/t.json"
-  jq --argjson t "$(cat "$dir/t.json")" '.current = ($t + {endpoint: .current.endpoint})' \
+  jq --argjson t "$(cat "$dir/t.json")" '.current = $t' \
     "$dir/update-keys.json" >"$dir/keys.json"
   run update_keys_pair "$dir/keys.json" current "$dir"
   [ "$status" -eq 0 ]

@@ -3,6 +3,7 @@ title: The updater trusts ML-DSA-87 and ECDSA P-384 pairs, and a manifest signed
 date: 2026-12-06
 scope: cross-cutting
 status: Accepted
+amended_by: [Sign update manifests in a DSSE envelope and describe them with JSON Schema](2026-12-12-sign-update-manifests-in-a-dsse-envelope-and-describe-them-with-json-schema.md)
 ---
 
 # The updater trusts ML-DSA-87 and ECDSA P-384 pairs, and a manifest signed at publication

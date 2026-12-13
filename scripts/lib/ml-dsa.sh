@@ -66,13 +66,6 @@ ml_dsa_fingerprint() {
 	openssl pkey -pubin -in "$1" -outform DER | openssl dgst -sha512 -r | cut -c1-128
 }
 
-# ml_dsa_key_id <public key PEM> prints the fingerprint's first 8 bytes, as 16
-# uppercase hex digits.
-ml_dsa_key_id() {
-	_fp=$(ml_dsa_fingerprint "$1") || return
-	printf '%s\n' "$_fp" | cut -c1-16 | tr a-f A-F
-}
-
 # ml_dsa_verify <public key PEM> <file> <signature> fails unless the signature
 # is the key's over <file>.
 ml_dsa_verify() {

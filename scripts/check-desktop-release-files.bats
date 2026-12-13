@@ -39,10 +39,10 @@ check() {
 }
 
 @test "a signed envelope fails: only publication signs one" {
-  touch "$dir/latest-0123456789ABCDEF.json"
+  touch "$dir/latest.json"
   check
   [ "$status" -eq 1 ]
-  [[ "$output" == *"> latest-0123456789ABCDEF.json"* ]]
+  [[ "$output" == *"> latest.json"* ]]
 }
 
 @test "an extra file fails" {

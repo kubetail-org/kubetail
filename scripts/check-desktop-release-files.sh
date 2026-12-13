@@ -2,7 +2,7 @@
 # Checks a desktop release's files: every one is named
 # kubetail-desktop-<version>[-<os>-<arch>].<ext>, but the two checksum lists
 # with their signatures. The updater's manifest is the unsigned one; no
-# release carries a signed envelope, latest-<id>.json. A missing, extra or
+# release carries a signed envelope, latest.json. A missing, extra or
 # misnamed file fails, dry run included.
 #
 #   bash scripts/check-desktop-release-files.sh <version> <dir>

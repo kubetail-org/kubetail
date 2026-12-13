@@ -6,8 +6,8 @@ Every platform checks; macOS and Windows install, and Linux's notice links the r
 
 ## The check
 
-- **A release build checks each pair's envelope** (`update-keys.json`) at launch and every 12 hours by the wall clock, on an hourly tick, since Tokio's timers stop in sleep. Current pair first, then the standby, absent until promoted: a 404 or 403 is no update. The first update found wins (`check_each`).
-- **`manifest::verify` checks both signatures of one pair before reading the bytes**, then `format`, the `stable` channel, the pair's id and a final version. A refused manifest fails that pair's check like a network error.
+- **A release build checks one envelope** (`manifest::ENDPOINT`) at launch and every 12 hours by the wall clock, on an hourly tick, since Tokio's timers stop in sleep. A 404 or 403 is no update.
+- **The envelope is DSSE's (`dsse.rs`), and `manifest::verify` requires a signature by each key of one trusted pair (`update-keys.json`), the current or the standby, before reading the payload**, then its type, the `stable` channel and a final version. A refused manifest fails the check like a network error. → [ADR](../../../docs/adr/2026-12-12-sign-update-manifests-in-a-dsse-envelope-and-describe-them-with-json-schema.md)
 - A check over `CHECK_TIMEOUT` fails like any other. The check and the download send the sidecar's User-Agent (`client_builder`).
 - **A manifest names no Linux target**, so Linux reads its version alone (`check_release`).
 - **The tray's item and each window's notice are one state**, set under `Pending`'s lock (`change_offer`); never set one alone.
@@ -22,6 +22,6 @@ Every platform checks; macOS and Windows install, and Linux's notice links the r
 
 - **The release holds no update key**: it writes an unsigned manifest, and refuses placeholder keys before the draft.
 - **Only `publish-desktop-updates.yml`'s `sign` job reads the pairs' secrets**, with `main`'s code, after the release key pair's signatures over `SHA512SUMS` verify. `publish.yml` dispatches it on `main` when a final is published. The standby is offline ([`docs/update-keys.md`](../../../docs/update-keys.md)).
-- **`upload` leaves the bucket holding exactly the envelopes `sign` wrote in the same attempt**, and moves the channel back only with `force`.
-- **`check-channels-desktop.yml`'s `updates` job checks the live envelopes daily** with `examples/check_update_manifest.rs`, through `check::fetch`, `manifest::verify` and `download::download`: the current pair's must offer the latest final, and every bundle must match. It is why `updater` is `pub`.
-- `testdata/make-fixtures.sh` makes the fixtures.
+- **One envelope carries the signatures of each pair in service**: the current pair's and, while kept, the previous one's. `upload` takes only the envelope `sign` wrote in the same attempt, once `verify` accepts it, and moves the channel back only with `force`.
+- **`check-channels-desktop.yml`'s `updates` job checks the live envelope daily** with `examples/check_update_manifest.rs`: the current pair must verify it, it must offer the latest final and every bundle must match. The examples are why `updater` is `pub`.
+- `testdata/make-fixtures.sh` makes the fixtures. **`schemas/` describes what the signer writes**: change both together.
