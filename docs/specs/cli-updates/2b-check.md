@@ -21,7 +21,7 @@ The notice is a courtesy, and the design is sized to that.
 Only when all of these hold:
 
 - the version is not `dev`;
-- `InstallChannel()` returns `direct`, without an error;
+- `InstallChannel()` returns `direct`, without an error ([ADR: know a managed install by a marker or its path](../../adr/2026-12-13-know-a-managed-install-by-a-marker-or-its-path.md));
 - the config loads and `general.update-check` is not `false`. A config that cannot be read or parsed has not said the check is on, so no check runs;
 - the command is not `version`, not `completion` or any command under it (`kubetail completion bash` runs the `bash` child), and not cobra's hidden `__complete` or `__completeNoDesc`. The AUR and GURU builds run `kubetail completion bash` from a build directory, where the binary has no marker and no managed path.
 

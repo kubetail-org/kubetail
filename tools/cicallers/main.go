@@ -46,9 +46,10 @@ var callers = map[string]string{
 }
 
 // uncalled lists the area workflows no caller calls. publish.yml dispatches
-// publish-desktop-updates.yml on main instead, so that it signs with main's
-// code and key policy, never the release tag's.
+// publish-cli-updates.yml and publish-desktop-updates.yml on main instead, so
+// that each signs with main's code and key policy, never the release tag's.
 var uncalled = map[string]bool{
+	"publish-cli-updates.yml":     true,
 	"publish-desktop-updates.yml": true,
 }
 

@@ -209,6 +209,26 @@ jobs:
     permissions:
       contents: read
 
+  # Hands a CLI final to publish-cli-updates.yml, dispatched on main for the
+  # reason desktop-updates gives. → cli/CLAUDE.md
+  cli-updates:
+    name: Dispatch · cli-updates
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && startsWith(github.event.release.tag_name, 'cli/v')
+    runs-on: ubuntu-slim
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch publish-cli-updates on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh workflow run publish-cli-updates.yml --ref main \
+            -f version="${RELEASE_TAG#cli/v}" -f dry_run=false
+
   # Hands a desktop final to publish-desktop-updates.yml, dispatched on main
   # rather than called: a release runs workflows as the tag's commit has them,
   # and the update manifest must be signed with main's code and key policy.

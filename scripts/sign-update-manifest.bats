@@ -19,9 +19,9 @@ setup() {
 
 # release <version> [<jq filter>] writes desktop/v<version>'s unsigned
 # manifest, changed by the filter, to $dir/v<version>/, with SHA512SUMS and its
-# signatures by the release key pair, and sets $manifest.
+# signatures by the release key pair, and sets $rel and $manifest.
 release() {
-  local rel=$dir/v$1
+  rel=$dir/v$1
   mkdir "$rel"
   manifest=$rel/kubetail-desktop-$1-update-manifest.json
   local entry
@@ -35,15 +35,36 @@ release() {
 }
 
 sign() {
-  run bash "$script" "$manifest" "${1:-1.2.3}" "$dir/out"
+  run bash "$script" desktop "$rel" "${1:-1.2.3}" "$dir/out"
+}
+
+# cli_release <version> writes cli/v<version>'s SHA512SUMS, over one binary,
+# and its signatures by the release key pair to $dir/cli-v<version>/, sets
+# $rel, and makes the CLI's slots, and no longer the desktop's, the ones set.
+cli_release() {
+  rel=$dir/cli-v$1
+  mkdir "$rel"
+  printf bytes >"$rel/kubetail-linux-amd64"
+  bash "$scripts/write-release-checksums.sh" "cli/v$1" "$rel" >/dev/null
+  rm "$rel"/SHA256SUMS*
+  unset DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_1 DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_1
+  UPDATE_TEST_SECRET=CLI_UPDATE update_test_slot "$dir" 1 a
+}
+
+cli_sign() {
+  run bash "$script" cli "$rel" "${1:-1.2.3}" "$dir/out"
 }
 
 # verify_envelope <pair>...: the envelope is DSSE's, for the desktop's payload
 # type, over a payload naming stable, and carries each pair's two signatures
 # in order, each key named by its id. The signed bytes are written out here by
-# hand, not by dsse.sh, which wrote them.
+# hand, not by dsse.sh, which wrote them. With $cli_version set, the envelope
+# is the CLI's, for that version.
 verify_envelope() {
   local env=$dir/out/latest.json type=application/vnd.kubetail.desktop-update.v1+json at=0 pair
+  if [ -n "${cli_version:-}" ]; then
+    type=application/vnd.kubetail.cli-update.v1+json
+  fi
   [ "$(ls "$dir/out")" = latest.json ]
   [ "$(jq -r .payloadType "$env")" = "$type" ]
   [ "$(jq '.signatures | length' "$env")" -eq $(($# * 2)) ]
@@ -59,6 +80,10 @@ verify_envelope() {
       -in "$dir/signed" -sigfile "$dir/signed.p384.sig"
     at=$((at + 2))
   done
+  if [ -n "${cli_version:-}" ]; then
+    [ "$(cat "$dir/payload")" = "{\"version\":\"$cli_version\",\"channel\":\"stable\"}" ]
+    return
+  fi
   [ "$(jq -r .channel "$dir/payload")" = stable ]
   [ "$(jq -c 'del(.channel)' "$dir/payload")" = "$(jq -c . "$manifest")" ]
 }
@@ -90,10 +115,19 @@ no_envelope() {
 }
 
 @test "sign_update_manifest_refuses_a_version_other_than_the_tag" {
+  # 1.2.3's manifest under 1.2.4's name.
   release 1.2.3
+  cp "$manifest" "$rel/kubetail-desktop-1.2.4-update-manifest.json"
   sign 1.2.4
   [ "$status" -eq 1 ]
   [[ "$output" == *'is version "1.2.3", not 1.2.4'* ]]
+  no_envelope
+
+  # A release with no manifest for the version.
+  rm "$rel/kubetail-desktop-1.2.4-update-manifest.json"
+  sign 1.2.4
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"is not an unsigned update manifest"* ]]
   no_envelope
 
   rm -rf "$dir/v1.2.3"
@@ -339,7 +373,7 @@ no_envelope() {
   update_test_slot "$dir" 2 c
   unset RELEASE_MLDSA87_SIGNING_KEY RELEASE_ECDSAP384_SIGNING_KEY
   export KUBETAIL_UPDATE_KEYS=$dir/missing.json KUBETAIL_RELEASE_KEYS=$dir/missing.json
-  run bash "$script" --throwaway-keys "$dir/tk" "$manifest" 1.2.3 "$dir/out"
+  run bash "$script" --throwaway-keys "$dir/tk" desktop "$rel" 1.2.3 "$dir/out"
   [ "$status" -eq 0 ]
   run bash "$scripts/check-update-keys.sh" "$dir/tk/update-keys.json"
   [ "$status" -eq 0 ]
@@ -350,4 +384,108 @@ no_envelope() {
   jq -r '.pairs[0].ecdsa_p384' "$dir/tk/update-keys.json" | openssl base64 -d -A |
     openssl pkey -pubin -inform DER -out "$dir/t.p384.pub.pem"
   verify_envelope t
+}
+
+@test "sign_update_manifest_writes_the_clis_envelope_from_the_version" {
+  cli_release 1.2.3
+  cli_sign
+  [ "$status" -eq 0 ]
+  cli_version=1.2.3 verify_envelope a
+}
+
+@test "the cli signs only with its own slots" {
+  cli_release 1.2.3
+  unset CLI_UPDATE_MLDSA87_SIGNING_KEY_1 CLI_UPDATE_ECDSAP384_SIGNING_KEY_1
+  update_test_slot "$dir" 1 a
+  cli_sign
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no slot has its two secrets set"* ]]
+  no_envelope
+
+  # And the desktop with its own.
+  release 1.2.3
+  sign
+  [ "$status" -eq 0 ]
+  verify_envelope a
+}
+
+@test "sign_update_manifest_refuses_a_cli_release_whose_statement_does_not_verify" {
+  # Valid signatures, made for another tag.
+  cli_release 1.2.3
+  printf 'kubetail-release-checksums/1\ncli/v1.2.4\nSHA512SUMS\n' | cat - "$rel/SHA512SUMS" >"$dir/statement"
+  openssl pkeyutl -sign -rawin -inkey "$dir/rk/current.pem" -in "$dir/statement" -out "$rel/SHA512SUMS.sig"
+  openssl pkeyutl -sign -rawin -digest sha384 -inkey "$dir/rk/current.p384.pem" -in "$dir/statement" \
+    -out "$rel/SHA512SUMS.p384.sig"
+  cli_sign
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"not one release key pair's signatures for cli/v1.2.3"* ]]
+  no_envelope
+
+  # A desktop release's, at the same version.
+  rm -rf "$rel"
+  release 1.2.3
+  cli_sign
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"not one release key pair's signatures for cli/v1.2.3"* ]]
+  no_envelope
+}
+
+@test "sign_update_manifest_refuses_a_cli_release_with_no_SHA512SUMS" {
+  # As cli/v0.18.3, released before SHA512SUMS was signed.
+  mkdir "$dir/cli-v0.18.3"
+  rel=$dir/cli-v0.18.3
+  cli_sign 0.18.3
+  [ "$status" -ne 0 ]
+  no_envelope
+}
+
+@test "sign_update_manifest_refuses_a_cli_prerelease" {
+  cli_release 1.2.3-rc.1
+  cli_sign 1.2.3-rc.1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"finals only"* ]]
+  no_envelope
+}
+
+@test "sign_update_manifest_refuses_when_no_cli_signing_pair_is_listed" {
+  cli_release 1.2.3
+  update_test_keys "$dir" b c
+  cli_sign
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no signing pair is in $KUBETAIL_UPDATE_KEYS"* ]]
+  no_envelope
+}
+
+@test "a cli dry run signs with throwaway keys and reads no production key" {
+  cli_release 1.2.3
+  # The release keys' public halves stay: the dry run verifies the release.
+  unset RELEASE_MLDSA87_SIGNING_KEY RELEASE_ECDSAP384_SIGNING_KEY
+  export KUBETAIL_UPDATE_KEYS=$dir/missing.json
+  run bash "$script" --throwaway-keys "$dir/tk" cli "$rel" 1.2.3 "$dir/out"
+  [ "$status" -eq 0 ]
+  jq -r '.pairs[0].ml_dsa_87' "$dir/tk/update-keys.json" | openssl base64 -d -A |
+    openssl pkey -pubin -inform DER -out "$dir/t.pub.pem"
+  jq -r '.pairs[0].ecdsa_p384' "$dir/tk/update-keys.json" | openssl base64 -d -A |
+    openssl pkey -pubin -inform DER -out "$dir/t.p384.pub.pem"
+  cli_version=1.2.3 verify_envelope t
+}
+
+@test "another product is a usage error" {
+  release 1.2.3
+  run bash "$script" dashboard "$rel" 1.2.3 "$dir/out"
+  [ "$status" -eq 2 ]
+  run bash "$script" "$rel" 1.2.3 "$dir/out"
+  [ "$status" -eq 2 ]
+}
+
+@test "a cli dry run refuses a release whose signatures were made for another tag" {
+  # 1.2.4 ships 1.2.3's list and signatures.
+  cli_release 1.2.3
+  mkdir "$dir/cli-v1.2.4"
+  cp "$rel"/SHA512SUMS* "$dir/cli-v1.2.4/"
+  rel=$dir/cli-v1.2.4
+  run bash "$script" --throwaway-keys "$dir/tk" cli "$rel" 1.2.4 "$dir/out"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"not one release key pair's signatures for cli/v1.2.4"* ]]
+  no_envelope
 }

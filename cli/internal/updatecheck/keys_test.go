@@ -46,7 +46,7 @@ func TestTrustedKeys_IsAListOfPairs(t *testing.T) {
 }
 
 func TestParseKeys_RefusesAnythingButAListOfPairs(t *testing.T) {
-	keys, err := parseKeys([]byte(`{"pairs": []}`))
+	keys, err := ParseKeys([]byte(`{"pairs": []}`))
 	require.NoError(t, err)
 	assert.Empty(t, keys.Pairs)
 
@@ -57,7 +57,7 @@ func TestParseKeys_RefusesAnythingButAListOfPairs(t *testing.T) {
 		`{"pairs": [], "pairs": []}`,
 		`{"pairs": [{"ml_dsa_87": "!", "ecdsa_p384": ""}]}`,
 	} {
-		_, err := parseKeys([]byte(bad))
+		_, err := ParseKeys([]byte(bad))
 		assert.Error(t, err, bad)
 	}
 }
@@ -126,7 +126,7 @@ func TestPair_RefusesAKeyThatIsNotOfItsAlgorithm(t *testing.T) {
 }
 
 func TestPair_APlaceholderVerifiesNothing(t *testing.T) {
-	keys, err := parseKeys([]byte(`{"pairs": [{"ml_dsa_87": "", "ecdsa_p384": ""}]}`))
+	keys, err := ParseKeys([]byte(`{"pairs": [{"ml_dsa_87": "", "ecdsa_p384": ""}]}`))
 	require.NoError(t, err)
 	_, err = Verify(fixture(t, "first-0.13.0.json"), keys.Pairs)
 	assert.ErrorIs(t, err, ErrSignature)

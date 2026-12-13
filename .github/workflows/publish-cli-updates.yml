@@ -1,0 +1,331 @@
+name: publish-cli-updates
+
+# Signs a CLI final's update manifest with the CLI's update pairs and puts the
+# envelope on updates.kubetail.com, at updatecheck.Endpoint. It mirrors
+# publish-desktop-updates.yml and runs only by dispatch from main: publish.yml
+# dispatches it when a final is published, and a maintainer dispatches it to
+# withdraw a release. The signing job holds the keys and no AWS role; the
+# upload job holds the role and no key.
+# → cli/CLAUDE.md
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish"
+        required: true
+        type: string
+      dry_run:
+        description: "Dry run"
+        required: false
+        type: boolean
+        default: true
+      force:
+        description: "Replace a newer live manifest (to stop offering a bad release)"
+        required: false
+        type: boolean
+        default: false
+
+# A release and a dispatch never compare and write the manifests at once.
+# A dry run writes nothing, so it has a group of its own: a group keeps one
+# pending run, and a dry run must never replace a publication awaiting
+# approval.
+concurrency:
+  group: publish-cli-updates-${{ inputs.dry_run && 'dry-run' || 'publish' }}
+  cancel-in-progress: false
+
+# GitHub's bash runs with pipefail, unlike the default shell.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Plan
+    if: github.repository == 'kubetail-org/kubetail'
+    runs-on: ubuntu-slim
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.config.outputs.version }}
+      dry_run: ${{ steps.config.outputs.dry_run }}
+      force: ${{ steps.config.outputs.force }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Config
+        id: config
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_FORCE: ${{ inputs.force }}
+        run: |
+          # The code that signs and the keys it trusts are main's alone.
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "Dispatch from main, not $GITHUB_REF" >&2
+            exit 1
+          fi
+          # The stable channel takes finals only.
+          if [[ ! "$INPUT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Not a CLI final: $INPUT_VERSION" >&2
+            exit 1
+          fi
+          case "$INPUT_DRY_RUN" in true|false) ;; *) exit 1 ;; esac
+          case "$INPUT_FORCE" in true|false) ;; *) exit 1 ;; esac
+          {
+            echo "version=$INPUT_VERSION"
+            echo "dry_run=$INPUT_DRY_RUN"
+            echo "force=$INPUT_FORCE"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      # A dispatch can name any tag; only a published final is offered. sign
+      # and upload check again once their environments approve them.
+      - name: Check the release
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+        run: bash scripts/check-release-published.sh cli "$VERSION"
+
+  # The update pairs' secrets. It runs main's code and key policy, checked
+  # out at the dispatch's commit. The CLI's manifest names no release file, so
+  # it takes from the release only SHA512SUMS, whose statement for the tag the
+  # release key pair must have signed, and writes the manifest from the
+  # version. A dry run enters no environment and signs with throwaway keys.
+  sign:
+    name: Sign · Manifests
+    needs: [check]
+    environment: ${{ needs.check.outputs.dry_run == 'false' && 'cli-update-signing' || '' }}
+    # Its OpenSSL is 3.5, the first to sign ML-DSA.
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    outputs:
+      run_attempt: ${{ steps.sign.outputs.run_attempt }}
+      envelope_artifact_id: ${{ steps.envelope.outputs.artifact-id }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      # A rerun keeps its run's commit: it must not sign under a policy main
+      # has since changed.
+      - name: Check the signing policy is main's
+        run: bash scripts/check-signing-policy-current.sh "$GITHUB_SHA"
+
+      - name: Download the checksums
+        run: |
+          gh release download "cli/v$VERSION" --dir release \
+            --pattern SHA512SUMS --pattern SHA512SUMS.sig --pattern SHA512SUMS.p384.sig
+
+      # The release may have changed while this job awaited approval.
+      - name: Check the release is still a published final
+        run: bash scripts/check-release-published.sh cli "$VERSION"
+
+      # Signs with each slot whose two secrets are set
+      # (apps/desktop/docs/update-keys.md, The CLI's keys). An offline pair has
+      # no slot.
+      - name: Sign
+        id: sign
+        env:
+          DRY_RUN: ${{ needs.check.outputs.dry_run }}
+          CLI_UPDATE_MLDSA87_SIGNING_KEY_1: ${{ secrets.CLI_UPDATE_MLDSA87_SIGNING_KEY_1 }}
+          CLI_UPDATE_ECDSAP384_SIGNING_KEY_1: ${{ secrets.CLI_UPDATE_ECDSAP384_SIGNING_KEY_1 }}
+          CLI_UPDATE_MLDSA87_SIGNING_KEY_2: ${{ secrets.CLI_UPDATE_MLDSA87_SIGNING_KEY_2 }}
+          CLI_UPDATE_ECDSAP384_SIGNING_KEY_2: ${{ secrets.CLI_UPDATE_ECDSAP384_SIGNING_KEY_2 }}
+          CLI_UPDATE_MLDSA87_SIGNING_KEY_3: ${{ secrets.CLI_UPDATE_MLDSA87_SIGNING_KEY_3 }}
+          CLI_UPDATE_ECDSAP384_SIGNING_KEY_3: ${{ secrets.CLI_UPDATE_ECDSAP384_SIGNING_KEY_3 }}
+        run: |
+          throwaway=()
+          if [ "$DRY_RUN" = true ]; then
+            throwaway=(--throwaway-keys throwaway)
+          fi
+          bash scripts/sign-update-manifest.sh "${throwaway[@]}" cli release "$VERSION" envelope
+          echo "run_attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the envelope
+        id: envelope
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: envelope
+          path: envelope/latest.json
+
+      # A dry run's update-keys.json names the throwaway pairs it signed with.
+      - name: Upload the throwaway update keys
+        if: ${{ needs.check.outputs.dry_run == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: throwaway-update-keys
+          path: throwaway/update-keys.json
+
+  # The CLI's own code checks the envelope sign wrote, against the pairs main
+  # lists: what a CLI built from main would refuse never reaches the upload.
+  # It reads no secret.
+  verify:
+    name: Verify · Manifests
+    needs: [check, sign]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      # A dry run signed with throwaway pairs.
+      UPDATE_KEYS: ${{ needs.check.outputs.dry_run == 'true' && format('{0}/update-keys.json', github.workspace) || format('{0}/cli/internal/updatecheck/update-keys.json', github.workspace) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-environment
+        with:
+          setup-go: "true"
+
+      # An empty id would download every artifact, so it fails here.
+      - name: Check sign returned the envelope's id
+        env:
+          ENVELOPE_ARTIFACT_ID: ${{ needs.sign.outputs.envelope_artifact_id }}
+        run: |
+          if [[ ! "$ENVELOPE_ARTIFACT_ID" =~ ^[0-9]+$ ]]; then
+            echo "sign returned no artifact id for the envelope: '$ENVELOPE_ARTIFACT_ID'" >&2
+            exit 1
+          fi
+
+      # By the id sign's upload returned: a later step can replace an artifact
+      # of the same name, never the one with this id.
+      - name: Download the envelope
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.sign.outputs.envelope_artifact_id }}
+          path: envelope
+
+      - name: Download the throwaway update keys
+        if: ${{ needs.check.outputs.dry_run == 'true' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: throwaway-update-keys
+
+      # Outside the workspace, so the build reads only the cli/go.mod and
+      # go.sum that check-signing-policy-current.sh watches.
+      - name: Verify
+        working-directory: ./cli
+        env:
+          GOWORK: "off"
+        run: |
+          go run ./internal/updatecheck/cmd/verify-update-envelope \
+            "$GITHUB_WORKSPACE/envelope/latest.json" "$UPDATE_KEYS" "$VERSION"
+
+  # The AWS role trusts the updates environment's jobs alone. It holds no
+  # secrets, and this job reads no key. A dry run checks against a fixture and
+  # touches neither the bucket nor the role.
+  upload:
+    name: Upload · Manifests
+    needs: [check, sign, verify]
+    environment: ${{ needs.check.outputs.dry_run == 'false' && 'updates' || '' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      BUCKET: ${{ vars.UPDATES_BUCKET }}
+      PREFIX: cli/stable
+      VERSION: ${{ needs.check.outputs.version }}
+      FORCE: ${{ needs.check.outputs.force }}
+      # A dry run checks against the throwaway pairs sign used.
+      UPDATE_KEYS: ${{ needs.check.outputs.dry_run == 'true' && 'update-keys.json' || 'cli/internal/updatecheck/update-keys.json' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Check the signing policy is main's
+        if: ${{ needs.check.outputs.dry_run == 'false' }}
+        run: bash scripts/check-signing-policy-current.sh "$GITHUB_SHA"
+
+      # Deleting a pair's secrets changes no file, so only a sign in this
+      # attempt shows which pairs sign: a rerun of this job alone would replay
+      # the signatures of a pair whose secrets are gone.
+      - name: Check sign ran in this attempt
+        if: ${{ needs.check.outputs.dry_run == 'false' }}
+        env:
+          SIGN_ATTEMPT: ${{ needs.sign.outputs.run_attempt }}
+        run: |
+          if [ "$SIGN_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]; then
+            echo "sign ran in attempt $SIGN_ATTEMPT, not $GITHUB_RUN_ATTEMPT; rerun all jobs" >&2
+            exit 1
+          fi
+
+      # An empty id would download every artifact, so it fails here.
+      - name: Check sign returned the envelope's id
+        env:
+          ENVELOPE_ARTIFACT_ID: ${{ needs.sign.outputs.envelope_artifact_id }}
+        run: |
+          if [[ ! "$ENVELOPE_ARTIFACT_ID" =~ ^[0-9]+$ ]]; then
+            echo "sign returned no artifact id for the envelope: '$ENVELOPE_ARTIFACT_ID'" >&2
+            exit 1
+          fi
+
+      # By the id sign's upload returned: a later step can replace an artifact
+      # of the same name, never the one with this id.
+      - name: Download the envelope
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.sign.outputs.envelope_artifact_id }}
+          path: envelope
+
+      - name: Configure AWS credentials
+        if: ${{ needs.check.outputs.dry_run == 'false' }}
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.UPDATES_AWS_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Download the live envelope
+        if: ${{ needs.check.outputs.dry_run == 'false' }}
+        run: bash scripts/download-live-update-envelope.sh "$BUCKET" "$PREFIX" live
+
+      - name: Download the throwaway update keys
+        if: ${{ needs.check.outputs.dry_run == 'true' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: throwaway-update-keys
+
+      # A lower version, as a publication after the first finds.
+      - name: Write the live fixture
+        if: ${{ needs.check.outputs.dry_run == 'true' }}
+        run: |
+          mkdir live
+          jq -n '{payloadType: "application/vnd.kubetail.cli-update.v1+json",
+            payload: ({version: "0.0.0"} | tojson | @base64), signatures: []}' > live/latest.json
+
+      - name: Check the upload
+        run: bash scripts/check-update-upload.sh cli "$UPDATE_KEYS" live envelope "$VERSION" "$FORCE"
+
+      # The release may have changed while this job awaited approval.
+      - name: Check the release is still a published final
+        if: ${{ needs.check.outputs.dry_run == 'false' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash scripts/check-release-published.sh cli "$VERSION"
+
+      # Nothing is invalidated: the cache lifetime is enough.
+      - name: Upload
+        if: ${{ needs.check.outputs.dry_run == 'false' }}
+        run: |
+          aws s3 cp envelope/latest.json "s3://$BUCKET/$PREFIX/latest.json" \
+            --cache-control "max-age=300" --content-type application/json --only-show-errors
+          echo "- uploaded \`latest.json\`: $VERSION" >> "$GITHUB_STEP_SUMMARY"

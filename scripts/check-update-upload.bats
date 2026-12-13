@@ -12,14 +12,22 @@ setup() {
   EC=$(printf ec | openssl dgst -sha256 -r | cut -c1-64)
   ML2=$(printf ml2 | openssl dgst -sha256 -r | cut -c1-64)
   EC2=$(printf ec2 | openssl dgst -sha256 -r | cut -c1-64)
+  PRODUCT=desktop
+  TYPE=application/vnd.kubetail.desktop-update.v1+json
+}
+
+# as_cli: the checks that follow are the CLI's.
+as_cli() {
+  PRODUCT=cli
+  TYPE=application/vnd.kubetail.cli-update.v1+json
 }
 
 # envelope <dir> <version>: an envelope whose payload names the version, with
 # a signature under each key id of the first listed pair. The check verifies
 # none: sign made them.
 envelope() {
-  jq -n --arg p "$(jq -cn --arg v "$2" '{version: $v}' | openssl base64 -A)" --arg ml "$ML" --arg ec "$EC" \
-    '{payloadType: "application/vnd.kubetail.desktop-update.v1+json", payload: $p,
+  jq -n --arg p "$(jq -cn --arg v "$2" '{version: $v}' | openssl base64 -A)" --arg ml "$ML" --arg ec "$EC" --arg type "$TYPE" \
+    '{payloadType: $type, payload: $p,
       signatures: [{keyid: $ml, sig: "c2ln"}, {keyid: $ec, sig: "c2ln"}]}' >"$1/latest.json"
 }
 
@@ -30,7 +38,7 @@ edit() {
 }
 
 check() {
-  run bash "$script" "$dir/update-keys.json" "$dir/live" "$dir/new" "${1:-1.2.0}" "${2:-false}"
+  run bash "$script" "$PRODUCT" "$dir/update-keys.json" "$dir/live" "$dir/new" "${1:-1.2.0}" "${2:-false}"
 }
 
 @test "check_update_upload_passes_a_newer_version" {
@@ -152,7 +160,7 @@ check() {
   edit '.padding += "x"'
   check
   [ "$status" -eq 1 ]
-  [[ "$output" == *"latest.json is 65537 bytes, over the 65536 the app reads"* ]]
+  [[ "$output" == *"latest.json is 65537 bytes, over the 65536 the desktop reads"* ]]
 }
 
 @test "an envelope of another payload type fails" {
@@ -187,7 +195,47 @@ check() {
   [ "$status" -eq 2 ]
 }
 
-@test "the wrong number of arguments is a usage error" {
-  run bash "$script" "$dir/update-keys.json" "$dir/live"
+@test "the wrong number of arguments or another product is a usage error" {
+  run bash "$script" desktop "$dir/update-keys.json" "$dir/live"
   [ "$status" -eq 2 ]
+  envelope "$dir/new" 1.2.0
+  PRODUCT=dashboard check
+  [ "$status" -eq 2 ]
+}
+
+@test "check_update_upload_refuses_a_cli_rollback_without_force" {
+  as_cli
+  envelope "$dir/live" 1.10.0
+  envelope "$dir/new" 1.2.0
+  check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"1.10.0 is live, newer than 1.2.0"* ]]
+
+  check 1.2.0 true
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"replacing live 1.10.0 with 1.2.0"* ]]
+
+  envelope "$dir/new" 1.11.0
+  check 1.11.0
+  [ "$status" -eq 0 ]
+}
+
+@test "check_update_upload_refuses_the_other_products_payload_type" {
+  as_cli
+  envelope "$dir/new" 1.2.0
+  edit '.payloadType = "application/vnd.kubetail.desktop-update.v1+json"'
+  check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"is of type application/vnd.kubetail.desktop-update.v1+json, not application/vnd.kubetail.cli-update.v1+json"* ]]
+}
+
+@test "a cli envelope larger than the CLI reads fails" {
+  as_cli
+  envelope "$dir/new" 1.2.0
+  edit '.padding = ""'
+  pad=$((65537 - $(wc -c <"$dir/new/latest.json")))
+  edit ".padding = \"x\" * $pad"
+  check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"over the 65536 the cli reads"* ]]
 }
