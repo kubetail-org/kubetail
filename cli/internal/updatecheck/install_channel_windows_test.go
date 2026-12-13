@@ -15,10 +15,15 @@
 package updatecheck
 
 import (
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sys/windows"
 )
 
 // The layouts each manager documents, as the program's resolved path.
@@ -56,4 +61,65 @@ func TestPathChannel_KnowsEachManagerByItsDirectory(t *testing.T) {
 			assert.Equal(t, tt.want, channel)
 		})
 	}
+}
+
+// junction makes, in dir, link a junction to the directory target, as Scoop
+// makes its apps\<app>\current. A junction needs no privilege, unlike a
+// symlink. The names are relative, so cmd parses no part of dir.
+func junction(t *testing.T, dir, link, target string) {
+	t.Helper()
+	cmd := exec.Command("cmd", "/c", "mklink", "/J", link, target)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, string(out))
+}
+
+// Scoop runs the program through apps\kubetail\current, a junction to the
+// installed version.
+func TestInstallChannel_KnowsScoopThroughItsCurrentJunction(t *testing.T) {
+	scoop := t.TempDir()
+	app := filepath.Join(scoop, "apps", "kubetail")
+	require.NoError(t, os.MkdirAll(filepath.Join(app, "0.18.3"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(app, "0.18.3", "kubetail.exe"), nil, 0o755))
+	junction(t, app, "current", "0.18.3")
+
+	channel, err := installChannel(filepath.Join(app, "current", "kubetail.exe"), env(map[string]string{"SCOOP": scoop}))
+
+	require.NoError(t, err)
+	assert.Equal(t, "scoop", channel)
+}
+
+func TestResolvePath_FollowsAJunction(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "target"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "target", "kubetail.exe"), nil, 0o755))
+	junction(t, dir, "link", "target")
+	want, err := resolvePath(filepath.Join(dir, "target", "kubetail.exe"))
+	require.NoError(t, err)
+
+	got, err := resolvePath(filepath.Join(dir, "link", "kubetail.exe"))
+
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+}
+
+func TestResolvePath_AMissingPathDoesNotExist(t *testing.T) {
+	_, err := resolvePath(filepath.Join(t.TempDir(), "missing", "kubetail.exe"))
+
+	require.ErrorIs(t, err, os.ErrNotExist)
+}
+
+func TestResolvePath_RefusesAPathWithANul(t *testing.T) {
+	_, err := resolvePath("C:\\kube\x00tail.exe")
+
+	require.Error(t, err)
+}
+
+// A removed share holds nothing; a share that refuses the user leaves the
+// answer unknown.
+func TestNotExist_CountsAMissingShareAsMissing(t *testing.T) {
+	assert.ErrorIs(t, notExist(windows.ERROR_BAD_NET_NAME), fs.ErrNotExist)
+	assert.ErrorIs(t, notExist(windows.ERROR_BAD_NET_NAME), windows.ERROR_BAD_NET_NAME)
+	assert.ErrorIs(t, notExist(windows.ERROR_PATH_NOT_FOUND), fs.ErrNotExist)
+	assert.NotErrorIs(t, notExist(windows.ERROR_ACCESS_DENIED), fs.ErrNotExist)
 }
