@@ -122,7 +122,7 @@ no_envelope() {
   # Changed after signing.
   release 1.2.3
   jq '.minisign_pubkey = "OTHER"' "$manifest" >"$manifest.tmp" && mv "$manifest.tmp" "$manifest"
-  unset DESKTOP_UPDATE_MLDSA87_SIGNING_KEY
+  unset DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_1
   sign
   [ "$status" -eq 1 ]
   [[ "$output" == *"does not match its line in SHA512SUMS"* ]]
@@ -171,39 +171,37 @@ no_envelope() {
   no_envelope
 }
 
-@test "it refuses an unset standby" {
+@test "it refuses a placeholder in update-keys.json" {
   release 1.2.3
-  update_test_edit_keys "$dir" '.standby.ml_dsa_87 = ""'
+  update_test_edit_keys "$dir" '.pairs[1].ml_dsa_87 = ""'
   sign
   [ "$status" -eq 1 ]
-  [[ "$output" == *"has no standby ml_dsa_87 key"* ]]
+  [[ "$output" == *"has no ml_dsa_87 key in pair 2"* ]]
   no_envelope
 }
 
-@test "it refuses a standby sharing a key with a pair it signs with" {
+@test "sign_update_manifest_refuses_a_slot_holding_one_key_of_a_listed_pair" {
   release 1.2.3
-  # The previous pair's ECDSA P-384 key is the standby's.
-  export DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_PREVIOUS DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_PREVIOUS
-  DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_PREVIOUS=$(cat "$dir/c.pem")
-  DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_PREVIOUS=$(cat "$dir/b.p384.pem")
+  # Slot 1's ML-DSA-87 key is c's, its ECDSA P-384 key pair 1's.
+  DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_1=$(cat "$dir/c.pem")
   sign
   [ "$status" -eq 1 ]
-  [[ "$output" == *"previous pair shares a key with the standby"* ]]
-  no_envelope
-}
-
-@test "it refuses a current pair either of whose keys is not the committed one" {
-  release 1.2.3
-  DESKTOP_UPDATE_MLDSA87_SIGNING_KEY=$(cat "$dir/c.pem")
-  sign
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"current pair's ml_dsa_87 secret is not the key"* ]]
+  [[ "$output" == *"slot-1 shares a key with pair 1 of $KUBETAIL_UPDATE_KEYS without being that pair"* ]]
 
   update_test_keys "$dir" a b
-  DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY=$(cat "$dir/c.p384.pem")
+  DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_1=$(cat "$dir/c.p384.pem")
   sign
   [ "$status" -eq 1 ]
-  [[ "$output" == *"current pair's ecdsa_p384 secret is not the key"* ]]
+  [[ "$output" == *"slot-1 shares a key with pair 1"* ]]
+
+  # A second slot holding one key of the offline pair 2.
+  update_test_keys "$dir" a b
+  export DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_2 DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_2
+  DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_2=$(cat "$dir/c.pem")
+  DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_2=$(cat "$dir/b.p384.pem")
+  sign
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"slot-2 shares a key with pair 2"* ]]
   no_envelope
 }
 
@@ -212,86 +210,133 @@ no_envelope() {
   mkdir "$dir/x"
   update_test_pair "$dir/x" swapped
   ecdsa_test_key "$dir/x" p256 P-256
-  # Each wrong key with its own public half pinned in the slot.
+  # Each wrong key with its own public half listed in the field.
   for case in ml_dsa_87:swapped.p384 ecdsa_p384:swapped ecdsa_p384:p256; do
-    slot=${case%%:*} key=${case#*:}
+    field=${case%%:*} key=${case#*:}
     update_test_keys "$dir" a b
-    update_test_edit_keys "$dir" --arg k "$(ml_dsa_test_der64 "$dir/x/$key.pub.pem")" ".current.$slot = \$k"
-    if [ "$slot" = ml_dsa_87 ]; then
-      DESKTOP_UPDATE_MLDSA87_SIGNING_KEY=$(cat "$dir/x/$key.pem")
+    update_test_edit_keys "$dir" --arg k "$(ml_dsa_test_der64 "$dir/x/$key.pub.pem")" ".pairs[0].$field = \$k"
+    if [ "$field" = ml_dsa_87 ]; then
+      DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_1=$(cat "$dir/x/$key.pem")
     else
-      DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY=$(cat "$dir/x/$key.pem")
+      DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_1=$(cat "$dir/x/$key.pem")
     fi
     sign
     [ "$status" -eq 1 ]
     [[ "$output" == *"is not an ML-DSA-87 key"* || "$output" == *"is not an ECDSA P-384 key"* ]]
   done
 
-  # And with the committed keys, each secret in the other's slot.
+  # And with the listed keys, each secret in the other's slot.
   update_test_keys "$dir" a b
-  DESKTOP_UPDATE_MLDSA87_SIGNING_KEY=$(cat "$dir/a.p384.pem")
-  DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY=$(cat "$dir/a.pem")
+  DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_1=$(cat "$dir/a.p384.pem")
+  DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_1=$(cat "$dir/a.pem")
   sign
   [ "$status" -eq 1 ]
-  [[ "$output" == *"ML-DSA-87 secret is not an ML-DSA-87 key"* ]]
+  [[ "$output" == *"slot-1's ML-DSA-87 secret is not an ML-DSA-87 key"* ]]
   no_envelope
 }
 
-@test "sign_update_manifest_refuses_half_a_previous_pair" {
+@test "sign_update_manifest_refuses_a_slot_with_one_secret" {
   release 1.2.3
-  export DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_PREVIOUS
-  DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_PREVIOUS=$(cat "$dir/c.pem")
+  export DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_2
+  DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_2=$(cat "$dir/c.pem")
   sign
   [ "$status" -eq 1 ]
-  [[ "$output" == *"one of the previous pair's secrets is set without the other"* ]]
+  [[ "$output" == *"slot 2 has one of its two secrets set"* ]]
 
-  unset DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_PREVIOUS
-  export DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_PREVIOUS
-  DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_PREVIOUS=$(cat "$dir/c.p384.pem")
+  # A workflow passes an unset secret as empty.
+  export DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_2=
   sign
   [ "$status" -eq 1 ]
-  [[ "$output" == *"one of the previous pair's secrets is set without the other"* ]]
+  [[ "$output" == *"slot 2 has one of its two secrets set"* ]]
+
+  unset DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_2
+  export DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_2
+  DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_2=$(cat "$dir/c.p384.pem")
+  sign
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"slot 2 has one of its two secrets set"* ]]
   no_envelope
 }
 
-@test "sign_update_manifest_refuses_a_previous_pair_sharing_a_key_with_the_current" {
+@test "sign_update_manifest_skips_a_slot_whose_secrets_are_both_empty" {
   release 1.2.3
-  export DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_PREVIOUS DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_PREVIOUS
-  DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_PREVIOUS=$(cat "$dir/a.pem")
-  DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_PREVIOUS=$(cat "$dir/c.p384.pem")
+  export DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_2= DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_2=
   sign
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"previous pair shares a key with the current pair"* ]]
+  [ "$status" -eq 0 ]
+  verify_envelope a
+}
 
-  DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_PREVIOUS=$(cat "$dir/c.pem")
-  DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_PREVIOUS=$(cat "$dir/a.p384.pem")
+@test "sign_update_manifest_refuses_two_slots_sharing_a_key" {
+  release 1.2.3
+  export DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_2 DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_2
+  DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_2=$(cat "$dir/a.pem")
+  DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_2=$(cat "$dir/c.p384.pem")
   sign
   [ "$status" -eq 1 ]
-  [[ "$output" == *"previous pair shares a key with the current pair"* ]]
+  [[ "$output" == *"slot-1 and slot-2 share a key"* ]]
+
+  update_test_slot "$dir" 2 a
+  sign
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"slot-1 and slot-2 share a key"* ]]
   no_envelope
 }
 
-@test "sign_update_manifest_withdraws_across_a_rotation" {
-  # Written while A was current; today B is current and C the standby.
+@test "sign_update_manifest_refuses_when_no_signing_pair_is_listed" {
+  release 1.2.3
+  # Slot 1 holds a, which main no longer lists.
+  update_test_keys "$dir" b c
+  update_test_slot "$dir" 1 a
+  sign
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no signing pair is in $KUBETAIL_UPDATE_KEYS"* ]]
+
+  unset DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_1 DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_1
+  sign
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no slot has its two secrets set"* ]]
+  no_envelope
+}
+
+@test "sign_update_manifest_signs_with_every_slot_set" {
+  # Written while A was listed; today main lists B and C, C offline, and A is
+  # still set for apps built when it was listed.
   release 1.2.3
   update_test_keys "$dir" b c
   sign
   [ "$status" -eq 0 ]
   verify_envelope b
 
-  # A kept as the previous pair.
+  # Signed in slot order, whatever order the environment lists them in.
   rm "$dir/out"/*
-  export DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_PREVIOUS DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_PREVIOUS
-  DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_PREVIOUS=$(cat "$dir/a.pem")
-  DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_PREVIOUS=$(cat "$dir/a.p384.pem")
+  update_test_slot "$dir" 1 a
+  update_test_slot "$dir" 10 b
   sign
   [ "$status" -eq 0 ]
-  verify_envelope b a
+  verify_envelope a b
+
+  # Both listed pairs signing.
+  rm "$dir/out"/*
+  update_test_slot "$dir" 1 b
+  update_test_slot "$dir" 10 c
+  sign
+  [ "$status" -eq 0 ]
+  verify_envelope b c
+}
+
+@test "a slot number with a leading zero is no slot" {
+  release 1.2.3
+  export DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_02
+  DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_02=$(cat "$dir/c.pem")
+  sign
+  [ "$status" -eq 0 ]
+  verify_envelope a
 }
 
 @test "a dry run signs with throwaway keys and reads no production key" {
   release 1.2.3
-  unset DESKTOP_UPDATE_MLDSA87_SIGNING_KEY DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY
+  # A production slot set is ignored.
+  update_test_slot "$dir" 2 c
   unset RELEASE_MLDSA87_SIGNING_KEY RELEASE_ECDSAP384_SIGNING_KEY
   export KUBETAIL_UPDATE_KEYS=$dir/missing.json KUBETAIL_RELEASE_KEYS=$dir/missing.json
   run bash "$script" --throwaway-keys "$dir/tk" "$manifest" 1.2.3 "$dir/out"
@@ -299,10 +344,10 @@ no_envelope() {
   run bash "$scripts/check-update-keys.sh" "$dir/tk/update-keys.json"
   [ "$status" -eq 0 ]
 
-  # The envelope is the throwaway current pair's, and verifies against it.
-  jq -r .current.ml_dsa_87 "$dir/tk/update-keys.json" | openssl base64 -d -A |
+  # The envelope is the first throwaway pair's alone, and verifies against it.
+  jq -r '.pairs[0].ml_dsa_87' "$dir/tk/update-keys.json" | openssl base64 -d -A |
     openssl pkey -pubin -inform DER -out "$dir/t.pub.pem"
-  jq -r .current.ecdsa_p384 "$dir/tk/update-keys.json" | openssl base64 -d -A |
+  jq -r '.pairs[0].ecdsa_p384' "$dir/tk/update-keys.json" | openssl base64 -d -A |
     openssl pkey -pubin -inform DER -out "$dir/t.p384.pub.pem"
   verify_envelope t
 }

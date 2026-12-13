@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Signs a desktop final's unsigned update manifest for the stable channel and
 # writes its DSSE envelope, latest.json, to <out dir>. The payload is the
-# manifest with `channel` added; each key of each pair in service signs it, and
+# manifest with `channel` added; each key of each signing pair signs it, and
 # the envelope's keyid names each key by its id.
 #
 # Before it reads a key, it requires:
@@ -11,17 +11,20 @@
 #     .p384.sig beside it verify for desktop/v<version>
 #     (verify-release-checksums.sh, against KUBETAIL_RELEASE_KEYS).
 #
-# It signs with DESKTOP_UPDATE_MLDSA87_SIGNING_KEY and
-# DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY, which must be the `current` pair of
-# KUBETAIL_UPDATE_KEYS (by default the committed update-keys.json), and, when
-# both are set, the _PREVIOUS pair: a retired pair, for apps two rotations
-# behind. No pair it signs with shares a key with the standby or another, and
-# every check passes before the envelope is written.
+# The signing pairs are the numbered slots whose two secrets are set:
+# DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_<n> and
+# DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_<n>, signed in slot order. A slot with
+# one secret set fails, as do two slots sharing a key and a slot sharing a key
+# with a pair of KUBETAIL_UPDATE_KEYS (by default the committed
+# update-keys.json) without being that pair. At least one signing pair must be
+# in KUBETAIL_UPDATE_KEYS, so an app built from it can take the next update. A
+# signing pair outside it reaches apps built when it was listed. Every check
+# passes before the envelope is written.
 #
 # --throwaway-keys <dir>, for a dry run, reads no production key: it signs
 # SHA512SUMS beside the manifest again with a throwaway release key pair, and
-# the manifest with a throwaway current pair, and writes the throwaway
-# update-keys.json, with a standby, to <dir>.
+# the manifest with the first of two throwaway pairs, and writes the throwaway
+# update-keys.json listing both to <dir>.
 #
 #   bash scripts/sign-update-manifest.sh [--throwaway-keys <dir>] <manifest> <version> <out dir>
 set -euo pipefail
@@ -41,6 +44,7 @@ scripts=$(cd "$(dirname "$0")" && pwd)
 . "$scripts/lib/dsse.sh"
 
 payload_type=application/vnd.kubetail.desktop-update.v1+json
+slot_pattern='^DESKTOP_UPDATE_(MLDSA87|ECDSAP384)_SIGNING_KEY_([1-9][0-9]*)$'
 
 throwaway=''
 if [ "${1:-}" = --throwaway-keys ]; then
@@ -103,75 +107,82 @@ if [ -n "$throwaway" ]; then
   cp "$tmp/throwaway/statement.sig" "$sums.sig"
   cp "$tmp/throwaway/statement.p384.sig" "$sums.p384.sig"
 
-  update_keys='{}'
-  for slot in current standby; do
-    pair=$(update_keys_throwaway_pair "$tmp/throwaway" "$slot")
-    update_keys=$(jq --arg slot "$slot" --argjson pair "$pair" '.[$slot] = $pair' <<<"$update_keys")
-  done
   mkdir -p "$throwaway"
   keys="$throwaway/update-keys.json"
-  printf '%s\n' "$update_keys" >"$keys"
-  DESKTOP_UPDATE_MLDSA87_SIGNING_KEY=$(cat "$tmp/throwaway/current.ml_dsa_87.key")
-  DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY=$(cat "$tmp/throwaway/current.ecdsa_p384.key")
-  unset DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_PREVIOUS DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_PREVIOUS
+  jq -n --argjson first "$(update_keys_throwaway_pair "$tmp/throwaway" pair-1)" \
+    --argjson second "$(update_keys_throwaway_pair "$tmp/throwaway" pair-2)" \
+    '{pairs: [$first, $second]}' >"$keys"
+  for var in $(compgen -e); do
+    if [[ "$var" =~ $slot_pattern ]]; then
+      unset "$var"
+    fi
+  done
+  DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_1=$(cat "$tmp/throwaway/pair-1.ml_dsa_87.key")
+  DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_1=$(cat "$tmp/throwaway/pair-1.ecdsa_p384.key")
+  export DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_1 DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_1
 fi
 bash "$scripts/verify-release-checksums.sh" "desktop/v$version" "$(dirname "$manifest")" "$(basename "$manifest")" >/dev/null
 
 bash "$scripts/check-update-keys.sh" "$keys"
-for var in DESKTOP_UPDATE_MLDSA87_SIGNING_KEY DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY; do
-  if [ -z "${!var:-}" ]; then
-    echo "$var is not set" >&2
-    exit 1
-  fi
+mkdir "$tmp/listed"
+listed=$(update_keys_count "$keys")
+for ((n = 1; n <= listed; n++)); do
+  update_keys_pair "$keys" "$n" "$tmp/listed"
 done
-previous=false
-if [ -n "${DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_PREVIOUS:-}" ] ||
-  [ -n "${DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_PREVIOUS:-}" ]; then
-  if [ -z "${DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_PREVIOUS:-}" ] ||
-    [ -z "${DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_PREVIOUS:-}" ]; then
-    echo "one of the previous pair's secrets is set without the other" >&2
-    exit 1
-  fi
-  previous=true
-fi
 
-(
-  umask 077
-  printf '%s\n' "$DESKTOP_UPDATE_MLDSA87_SIGNING_KEY" >"$tmp/current.ml_dsa_87.key"
-  printf '%s\n' "$DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY" >"$tmp/current.ecdsa_p384.key"
-  if [ "$previous" = true ]; then
-    printf '%s\n' "$DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_PREVIOUS" >"$tmp/previous.ml_dsa_87.key"
-    printf '%s\n' "$DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_PREVIOUS" >"$tmp/previous.ecdsa_p384.key"
-  fi
+slots=$(
+  for var in $(compgen -e); do
+    if [[ "$var" =~ $slot_pattern ]]; then
+      echo "${BASH_REMATCH[2]}"
+    fi
+  done | sort -nu
 )
 
-mkdir "$tmp/pinned"
-for slot in current standby; do
-  update_keys_pair "$keys" "$slot" "$tmp/pinned"
-done
-
-update_keys_private_pair "$tmp/current.ml_dsa_87.key" "$tmp/current.ecdsa_p384.key" "$tmp" current
-for alg in ml_dsa_87 ecdsa_p384; do
-  if ! cmp -s "$tmp/current.$alg.pem" "$tmp/pinned/current.$alg.pem"; then
-    echo "the current pair's $alg secret is not the key $keys pins as current" >&2
+pairs=()
+for slot in $slots; do
+  ml=DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_$slot ec=DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_$slot
+  # A workflow passes an unset secret as an empty value.
+  if [ -z "${!ml:-}" ] && [ -z "${!ec:-}" ]; then
+    continue
+  fi
+  if [ -z "${!ml:-}" ] || [ -z "${!ec:-}" ]; then
+    echo "slot $slot has one of its two secrets set" >&2
     exit 1
   fi
+  (
+    umask 077
+    printf '%s\n' "${!ml}" >"$tmp/slot-$slot.ml_dsa_87.key"
+    printf '%s\n' "${!ec}" >"$tmp/slot-$slot.ecdsa_p384.key"
+  )
+  update_keys_private_pair "$tmp/slot-$slot.ml_dsa_87.key" "$tmp/slot-$slot.ecdsa_p384.key" "$tmp" "slot-$slot"
+  pairs+=("slot-$slot")
 done
-pairs=(current)
-if [ "$previous" = true ]; then
-  update_keys_private_pair "$tmp/previous.ml_dsa_87.key" "$tmp/previous.ecdsa_p384.key" "$tmp" previous
-  if update_keys_share "$tmp/previous" "$tmp/current"; then
-    echo "the previous pair shares a key with the current pair" >&2
-    exit 1
-  fi
-  pairs+=(previous)
+if [ ${#pairs[@]} -eq 0 ]; then
+  echo "no slot has its two secrets set" >&2
+  exit 1
 fi
-for pair in "${pairs[@]}"; do
-  if update_keys_share "$tmp/$pair" "$tmp/pinned/standby"; then
-    echo "the $pair pair shares a key with the standby, which signs nothing" >&2
-    exit 1
-  fi
+
+in_list=false
+for ((a = 0; a < ${#pairs[@]}; a++)); do
+  for ((b = a + 1; b < ${#pairs[@]}; b++)); do
+    if update_keys_share "$tmp/${pairs[a]}" "$tmp/${pairs[b]}"; then
+      echo "${pairs[a]} and ${pairs[b]} share a key" >&2
+      exit 1
+    fi
+  done
+  for ((n = 1; n <= listed; n++)); do
+    if update_keys_same "$tmp/${pairs[a]}" "$tmp/listed/pair-$n"; then
+      in_list=true
+    elif update_keys_share "$tmp/${pairs[a]}" "$tmp/listed/pair-$n"; then
+      echo "${pairs[a]} shares a key with pair $n of $keys without being that pair" >&2
+      exit 1
+    fi
+  done
 done
+if [ "$in_list" != true ]; then
+  echo "no signing pair is in $keys, so apps built from it would take no later update" >&2
+  exit 1
+fi
 
 payload="$tmp/payload"
 jq -cj '. + {channel: "stable"}' "$manifest" >"$payload"

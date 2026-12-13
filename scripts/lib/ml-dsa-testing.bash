@@ -83,16 +83,26 @@ update_test_pair_json() {
     '{$ml_dsa_87, $ecdsa_p384}'
 }
 
-# update_test_keys <dir> <current> <standby> writes <dir>/update-keys.json
-# naming two pairs update_test_pair made, and exports the current pair's
-# private halves as the signing secrets.
+# update_test_keys <dir> <pair>... writes <dir>/update-keys.json listing
+# pairs update_test_pair made, and exports the first pair's private halves as
+# slot 1's signing secrets.
 update_test_keys() {
-  jq -n --argjson current "$(update_test_pair_json "$1" "$2")" \
-    --argjson standby "$(update_test_pair_json "$1" "$3")" \
-    '{$current, $standby}' >"$1/update-keys.json"
-  DESKTOP_UPDATE_MLDSA87_SIGNING_KEY=$(cat "$1/$2.pem")
-  DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY=$(cat "$1/$2.p384.pem")
-  export DESKTOP_UPDATE_MLDSA87_SIGNING_KEY DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY
+  local dir=$1 pairs='[]' name
+  shift
+  for name in "$@"; do
+    pairs=$(jq --argjson pair "$(update_test_pair_json "$dir" "$name")" '. + [$pair]' <<<"$pairs")
+  done
+  jq -n --argjson pairs "$pairs" '{$pairs}' >"$dir/update-keys.json"
+  DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_1=$(cat "$dir/$1.pem")
+  DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_1=$(cat "$dir/$1.p384.pem")
+  export DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_1 DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_1
+}
+
+# update_test_slot <dir> <slot> <pair> exports a pair update_test_pair made as
+# the slot's signing secrets.
+update_test_slot() {
+  export "DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_$2=$(cat "$1/$3.pem")"
+  export "DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_$2=$(cat "$1/$3.p384.pem")"
 }
 
 # update_test_edit_keys <dir> <jq argument>... rewrites <dir>/update-keys.json

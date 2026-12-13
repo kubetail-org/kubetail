@@ -59,8 +59,7 @@ pub fn spawn_update_checker(app: &AppHandle, rebuild: fn(&AppHandle)) {
                 return;
             }
         };
-        let keys = super::manifest::keys();
-        let pairs = [keys.current, keys.standby];
+        let pairs = super::manifest::keys().pairs;
         let target = super::target();
         let installed = app.package_info().version.clone();
         let shutdown = app.state::<AppState>().shutdown.clone();

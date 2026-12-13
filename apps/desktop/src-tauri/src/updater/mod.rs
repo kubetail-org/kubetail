@@ -12,11 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The updater. The app trusts two pairs of keys, each an ML-DSA-87 and an
-//! ECDSA P-384 key, in `update-keys.json`: the current pair and an offline
-//! standby. A release build checks one envelope,
+//! The updater. The app trusts the pairs of keys `update-keys.json` listed at
+//! its build, each an ML-DSA-87 and an ECDSA P-384 key. A release build checks
+//! one envelope,
 //! `https://updates.kubetail.com/desktop/stable/latest.json`, at launch and
-//! every 12 hours by the wall clock, verifies it against either pair's two
+//! every 12 hours by the wall clock, verifies it against any one pair's two
 //! keys, and offers a newer final it finds, replacing the offer when a newer
 //! release appears. The offer is a tray item on macOS and Windows and a
 //! notice in each app window everywhere (`offer_watch`). On macOS and Windows
@@ -30,11 +30,13 @@
 //! updater plugin.
 //! → ADR
 //! `docs/adr/2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md`,
+//! `docs/adr/2026-12-13-the-updater-trusts-a-list-of-update-key-pairs.md`,
 //! `docs/adr/2026-12-11-the-host-checks-for-updates-on-every-platform-and-the-webview-shows-its-offer.md`,
 //! `docs/adr/2026-12-11-an-install-a-package-manager-owns-makes-no-update-check.md`.
 //!
-//! This file, `manifest.rs`, `dsse.rs`, `check.rs`, `download.rs` and
-//! `offer_watch.rs` are the part every platform compiles and tests;
+//! This file, `manifest.rs`, `dsse.rs`, `check.rs`, `download.rs`,
+//! `live_check.rs` and `offer_watch.rs` are the part every platform compiles
+//! and tests;
 //! `install.rs` and `platform.rs` hold the plugin, and `linux.rs` the Linux
 //! wiring.
 
@@ -49,6 +51,7 @@ mod dsse;
 mod install;
 #[cfg(target_os = "linux")]
 pub mod linux;
+pub mod live_check;
 pub mod manifest;
 mod offer_watch;
 #[cfg(any(target_os = "macos", windows))]
@@ -635,34 +638,40 @@ mod tests {
         assert_eq!(offer.version(), None);
     }
 
-    /// Fails unless each pair is both keys or a placeholder, and the standby
-    /// is a second pair. Placeholder keys, until they exist, pass.
+    /// Fails unless each pair is both keys or a placeholder, the list holds
+    /// at least two, and no key is in two pairs. Placeholder keys pass.
     fn assert_pinned(keys: &manifest::Keys) {
-        for (name, pair) in [("current", &keys.current), ("standby", &keys.standby)] {
+        assert!(keys.pairs.len() >= 2, "the list holds at least two pairs");
+        for (n, pair) in keys.pairs.iter().enumerate() {
             assert_eq!(
                 pair.ml_dsa_87.is_empty(),
                 pair.ecdsa_p384.is_empty(),
-                "the {name} pair is both keys or a placeholder"
+                "pair {n} is both keys or a placeholder"
             );
         }
-        let placeholders = keys.current.ml_dsa_87.is_empty() && keys.standby.ml_dsa_87.is_empty();
-        assert!(
-            placeholders
-                || (keys.current.ml_dsa_87 != keys.standby.ml_dsa_87
-                    && keys.current.ecdsa_p384 != keys.standby.ecdsa_p384),
-            "the standby is a second pair"
-        );
+        let listed: Vec<&Vec<u8>> = keys
+            .pairs
+            .iter()
+            .flat_map(|pair| [&pair.ml_dsa_87, &pair.ecdsa_p384])
+            .filter(|key| !key.is_empty())
+            .collect();
+        for (n, key) in listed.iter().enumerate() {
+            assert!(!listed[n + 1..].contains(key), "no key is in two pairs");
+        }
     }
 
-    /// The app trusts what `update-keys.json` names, the current pair and the
-    /// standby, and reads one envelope. The plugin's own check is unused: it
-    /// has no endpoint, and its key is unset.
+    /// The app trusts the pairs `update-keys.json` lists, and reads one
+    /// envelope. The plugin's own check is unused: it has no endpoint, and its
+    /// key is unset.
     #[test]
     fn the_updater_pins_its_keys_and_manifests() {
         assert_pinned(&manifest::keys());
         assert_pinned(&manifest::Keys {
-            current: manifest::tests::fixture_pair("current"),
-            standby: manifest::tests::fixture_pair("standby"),
+            pairs: vec![
+                manifest::tests::fixture_pair("first"),
+                manifest::tests::fixture_pair("second"),
+                manifest::tests::fixture_pair("third"),
+            ],
         });
         assert_eq!(
             manifest::ENDPOINT,
@@ -833,10 +842,10 @@ mod tests {
         let counted = requests.clone();
         let base = serve(move |_, stream| {
             counted.fetch_add(1, Ordering::SeqCst);
-            ok(stream, manifest::tests::fixture("current-1.2.0.json"))
+            ok(stream, manifest::tests::fixture("first-1.2.0.json"))
         })
         .await;
-        let pairs = [manifest::tests::fixture_pair("current")];
+        let pairs = [manifest::tests::fixture_pair("first")];
         let installed = semver::Version::new(1, 0, 0);
         let client = client();
         let shutdown = CancellationToken::new();

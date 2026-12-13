@@ -2,9 +2,10 @@
 # Checks an updater publication before the upload: <envelope dir> holds
 # latest.json alone, an envelope no larger than the app reads, of the desktop's
 # payload type, that names <version> and carries a signature under each key id
-# of <update-keys.json>'s current pair, and, unless <force> is true, <version>
-# is no older than the version the live envelope in <live dir> offers. A live
-# envelope whose version is not a desktop final needs <force> too.
+# of at least one pair <update-keys.json> lists, and, unless <force> is true,
+# <version> is no older than the version the live envelope in <live dir>
+# offers. A live envelope whose version is not a desktop final needs <force>
+# too.
 #
 # It verifies no signature, so it needs no ML-DSA support: sign made them, and
 # this catches an envelope no app would accept before it replaces the live one.
@@ -35,6 +36,11 @@ fi
 # An envelope's payload, decoded from either base64 alphabet, as the app does.
 payload='.payload | gsub("-"; "+") | gsub("_"; "/") | @base64d | fromjson'
 
+# key_id <base64 DER>: a key's id, the SHA-256 of its DER.
+key_id() {
+  printf '%s' "$1" | openssl base64 -d -A | openssl dgst -sha256 -r | cut -c1-64
+}
+
 # The version an envelope's payload names, or nothing.
 signed_version() {
   jq -r "$payload | .version | strings" "$1" 2>/dev/null || true
@@ -64,15 +70,21 @@ if [ "$got" != "$payload_type" ]; then
   echo "latest.json is of type ${got:-none}, not $payload_type" >&2
   exit 1
 fi
-for alg in ml_dsa_87 ecdsa_p384; do
-  id=$(jq -r --arg alg "$alg" '.current[$alg] // "" | strings' "$keys" | openssl base64 -d -A |
-    openssl dgst -sha256 -r | cut -c1-64)
-  if ! jq -e --arg id "$id" 'any(.signatures[]; .keyid == $id and (.sig | length > 0))' \
+# The keys of each listed pair, one pair to a line.
+pairs=$(jq -r '.pairs[] | [.ml_dsa_87, .ecdsa_p384] | map(strings) | join(" ")' "$keys")
+signed=false
+while read -r ml ec; do
+  if jq -e --arg ml "$(key_id "$ml")" --arg ec "$(key_id "$ec")" '
+    . as $envelope | [$ml, $ec] | all(. as $id | any($envelope.signatures[]; .keyid == $id and (.sig | length > 0)))' \
     "$envelopes/latest.json" >/dev/null; then
-    echo "latest.json carries no signature by the current pair's $alg key, $id" >&2
-    exit 1
+    signed=true
+    break
   fi
-done
+done <<<"$pairs"
+if [ "$signed" != true ]; then
+  echo "latest.json carries no signature by both keys of a pair $keys lists" >&2
+  exit 1
+fi
 
 [ -e "$live/latest.json" ] || exit 0
 got=$(signed_version "$live/latest.json")

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Writes the updater tests' fixtures: the public halves of three
-# throwaway pairs (current, standby and third), whose private halves are
+# throwaway pairs (first, second and third), whose private halves are
 # deleted once they have signed, a bundle with its throwaway minisign key
 # and signature, and DSSE envelopes signed by `openssl pkeyutl` and written by
 # scripts/lib/dsse.sh, as scripts/sign-update-manifest.sh signs them, so the
@@ -26,7 +26,7 @@ key_id() {
 
 desktop_type=application/vnd.kubetail.desktop-update.v1+json
 
-for pair in current standby third; do
+for pair in first second third; do
   openssl genpkey -algorithm ML-DSA-87 -out "$tmp/$pair.ml_dsa_87.pem"
   openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 -pkeyopt ec_param_enc:named_curve \
     -out "$tmp/$pair.ecdsa_p384.pem"
@@ -68,15 +68,15 @@ envelope() {
     "$(key_id "$2.ml_dsa_87.der")" "$tmp/ml" "$(key_id "$2.ecdsa_p384.der")" "$tmp/ec" >"$1"
 }
 
-manifest 1.2.0 | envelope current-1.2.0.json current
-manifest 1.3.0 | envelope current-1.3.0.json current
-manifest 1.2.0 | envelope standby-1.2.0.json standby
+manifest 1.2.0 | envelope first-1.2.0.json first
+manifest 1.3.0 | envelope first-1.3.0.json first
+manifest 1.2.0 | envelope second-1.2.0.json second
 manifest 1.2.0 | envelope third-1.2.0.json third
-manifest 0.3.0-rc.1 | envelope current-prerelease.json current
-manifest 1.2.0 '.channel = "beta"' | envelope current-beta.json current
+manifest 0.3.0-rc.1 | envelope first-prerelease.json first
+manifest 1.2.0 '.channel = "beta"' | envelope first-beta.json first
 manifest 1.2.0 'del(.platforms["windows-x86_64"], .platforms["windows-aarch64"])' |
-  envelope current-macos-only.json current
-printf 'not json' | envelope current-not-json.json current
-manifest 1.2.0 | envelope current-cli.json current application/vnd.kubetail.cli-update.v1+json
-manifest 1.2.0 | envelope current-v2.json current application/vnd.kubetail.desktop-update.v2+json
-manifest 1.2.0 | envelope current-type-with-parameter.json current "$desktop_type; charset=utf-8"
+  envelope first-macos-only.json first
+printf 'not json' | envelope first-not-json.json first
+manifest 1.2.0 | envelope first-cli.json first application/vnd.kubetail.cli-update.v1+json
+manifest 1.2.0 | envelope first-v2.json first application/vnd.kubetail.desktop-update.v2+json
+manifest 1.2.0 | envelope first-type-with-parameter.json first "$desktop_type; charset=utf-8"

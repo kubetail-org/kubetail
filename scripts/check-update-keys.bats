@@ -8,6 +8,7 @@ setup() {
   script="$(dirname "$BATS_TEST_FILENAME")/check-update-keys.sh"
   update_test_pair "$dir" a
   update_test_pair "$dir" b
+  update_test_pair "$dir" c
   update_test_keys "$dir" a b
 }
 
@@ -23,66 +24,84 @@ set_field() {
 @test "a well-formed file passes" {
   check
   [ "$status" -eq 0 ]
+
+  update_test_keys "$dir" a b c
+  check
+  [ "$status" -eq 0 ]
 }
 
 @test "check_update_keys_refuses_placeholders" {
-  committed="$(dirname "$BATS_TEST_FILENAME")/../apps/desktop/src-tauri/update-keys.json"
-  [ -z "$(jq -r '.current.ml_dsa_87' "$committed")" ] || skip "update-keys.json holds keys"
-  run bash "$script" "$committed"
+  set_field '.pairs[1].ml_dsa_87' ""
+  check
   [ "$status" -eq 1 ]
-  [[ "$output" == *"has no current ml_dsa_87 key"* ]]
+  [[ "$output" == *"has no ml_dsa_87 key in pair 2"* ]]
 }
 
-@test "the committed update-keys.json passes once it holds keys" {
+@test "the committed update-keys.json passes" {
   committed="$(dirname "$BATS_TEST_FILENAME")/../apps/desktop/src-tauri/update-keys.json"
-  [ -n "$(jq -r '.current.ml_dsa_87' "$committed")" ] || skip "update-keys.json holds placeholders until task 1"
   run bash "$script" "$committed"
   [ "$status" -eq 0 ]
 }
 
-@test "a missing standby fails" {
-  update_test_edit_keys "$dir" 'del(.standby)'
+@test "fewer than two pairs fail" {
+  update_test_keys "$dir" a
   check
   [ "$status" -eq 1 ]
-  [[ "$output" == *"has no standby ml_dsa_87 key"* ]]
+  [[ "$output" == *"lists 1 pairs, not at least two"* ]]
+
+  update_test_edit_keys "$dir" '.pairs = []'
+  check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"lists 0 pairs, not at least two"* ]]
 }
 
-@test "an ECDSA P-384 key in an ml_dsa_87 slot fails" {
-  set_field .standby.ml_dsa_87 "$(ml_dsa_test_der64 "$dir/b.p384.pub.pem")"
+@test "a file with no list of pairs fails" {
+  for filter in 'del(.pairs)' '.pairs = {}'; do
+    update_test_keys "$dir" a b
+    update_test_edit_keys "$dir" "$filter"
+    check
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"has no list of pairs"* ]]
+  done
+}
+
+@test "an ECDSA P-384 key in an ml_dsa_87 field fails" {
+  set_field '.pairs[1].ml_dsa_87' "$(ml_dsa_test_der64 "$dir/b.p384.pub.pem")"
   check
   [ "$status" -eq 1 ]
   [[ "$output" == *"is not an ML-DSA-87 key"* ]]
 }
 
-@test "a P-256 key in an ecdsa_p384 slot fails" {
+@test "a P-256 key in an ecdsa_p384 field fails" {
   ecdsa_test_key "$dir" p256 P-256
-  set_field .current.ecdsa_p384 "$(ml_dsa_test_der64 "$dir/p256.pub.pem")"
+  set_field '.pairs[0].ecdsa_p384' "$(ml_dsa_test_der64 "$dir/p256.pub.pem")"
   check
   [ "$status" -eq 1 ]
   [[ "$output" == *"is not an ECDSA P-384 key"* ]]
 }
 
-@test "a key shared by both pairs fails" {
-  set_field .standby.ecdsa_p384 "$(ml_dsa_test_der64 "$dir/a.p384.pub.pem")"
+@test "check_update_keys_refuses_a_key_shared_between_pairs" {
+  update_test_keys "$dir" a b c
+  set_field '.pairs[2].ecdsa_p384' "$(ml_dsa_test_der64 "$dir/a.p384.pub.pem")"
   check
   [ "$status" -eq 1 ]
-  [[ "$output" == *"holds one key in both pairs"* ]]
+  [[ "$output" == *"holds one key in pairs 1 and 3"* ]]
 
   update_test_keys "$dir" a b
-  update_test_edit_keys "$dir" '.standby = .current'
+  update_test_edit_keys "$dir" '.pairs[1] = .pairs[0]'
   check
   [ "$status" -eq 1 ]
-  [[ "$output" == *"holds one key in both pairs"* ]]
+  [[ "$output" == *"holds one key in pairs 1 and 2"* ]]
 }
 
 @test "unknown fields fail" {
-  set_field .previous x
+  set_field .current x
   check
   [ "$status" -eq 1 ]
-  [[ "$output" == *"unknown fields: previous"* ]]
+  [[ "$output" == *"unknown fields: current"* ]]
 
   update_test_keys "$dir" a b
-  set_field .current.ed25519 x
+  set_field '.pairs[0].ed25519' x
   check
   [ "$status" -eq 1 ]
   [[ "$output" == *"unknown pair fields: ed25519"* ]]

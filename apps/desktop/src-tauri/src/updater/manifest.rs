@@ -14,9 +14,9 @@
 
 //! The update keys the app trusts, and the signed manifest the envelope
 //! carries. The envelope is DSSE's (`dsse.rs`), and its manifest is read only
-//! once both keys of one trusted pair have verified it: ML-DSA-87, which holds
-//! against a quantum attacker, and ECDSA P-384, which holds if ML-DSA-87 or its
-//! implementation breaks. Publication signs it
+//! once both keys of one pair in the build's list have verified it: ML-DSA-87,
+//! which holds against a quantum attacker, and ECDSA P-384, which holds if
+//! ML-DSA-87 or its implementation breaks. Publication signs it
 //! (`scripts/sign-update-manifest.sh`).
 
 use std::collections::BTreeMap;
@@ -70,16 +70,16 @@ impl Pair {
     }
 }
 
-/// The pairs the app is built with: the current pair, which signs, and an
-/// offline standby, which signs nothing until a rotation promotes it.
+/// The pairs the app is built with, any one of which may sign an update. An
+/// installed app keeps the list it was built with.
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Keys {
-    pub current: Pair,
-    pub standby: Pair,
+    pub pairs: Vec<Pair>,
 }
 
-/// The committed `update-keys.json`. Until the keys exist each pair is a
-/// placeholder, which verifies nothing and which the release refuses
+/// The committed `update-keys.json`. A placeholder pair, with empty keys,
+/// verifies nothing, and the release refuses one
 /// (`scripts/check-update-keys.sh`).
 pub fn keys() -> Keys {
     serde_json::from_str(include_str!("../../update-keys.json")).expect("update-keys.json")
@@ -155,6 +155,47 @@ pub struct Entry {
 /// must have signed the envelope, which must then name this payload type, and
 /// its manifest the stable channel and a final version.
 pub fn verify(envelope: &[u8], pairs: &[Pair]) -> Result<Manifest, Refused> {
+    verify_payload(envelope, pairs)?.manifest()
+}
+
+/// A verified envelope's payload: the manifest's bytes as they were signed.
+#[derive(Debug)]
+pub struct Payload(Vec<u8>);
+
+impl Payload {
+    pub fn bytes(&self) -> &[u8] {
+        &self.0
+    }
+
+    /// Reads the manifest, refusing one the app would not offer.
+    pub fn manifest(&self) -> Result<Manifest, Refused> {
+        let manifest: Manifest =
+            serde_json::from_slice(&self.0).map_err(|err| Refused::Manifest(err.to_string()))?;
+        checked(manifest)
+    }
+
+    /// Whether the payload is `unsigned`, a release's unsigned manifest, with
+    /// `channel` added and nothing else changed.
+    pub fn is_release_manifest(&self, unsigned: &serde_json::Value) -> bool {
+        let Ok(serde_json::Value::Object(mut signed)) = serde_json::from_slice(&self.0) else {
+            return false;
+        };
+        signed.remove("channel");
+        serde_json::Value::Object(signed) == *unsigned
+    }
+}
+
+#[cfg(test)]
+impl Payload {
+    /// A payload no signature vouches for, for a test of what reads one.
+    pub(crate) fn unverified(bytes: Vec<u8>) -> Self {
+        Payload(bytes)
+    }
+}
+
+/// Verifies an envelope and returns its payload. Both keys of one of `pairs`
+/// must have signed the envelope, which must name this payload type.
+pub fn verify_payload(envelope: &[u8], pairs: &[Pair]) -> Result<Payload, Refused> {
     if envelope.len() > MAX_ENVELOPE {
         return Err(Refused::TooLarge);
     }
@@ -172,9 +213,7 @@ pub fn verify(envelope: &[u8], pairs: &[Pair]) -> Result<Manifest, Refused> {
     if payload_type != PAYLOAD_TYPE {
         return Err(Refused::PayloadType(payload_type));
     }
-    let manifest: Manifest =
-        serde_json::from_slice(&payload).map_err(|err| Refused::Manifest(err.to_string()))?;
-    checked(manifest)
+    Ok(Payload(payload))
 }
 
 /// Refuses a verified manifest the app would not offer, or whose bundles no
@@ -268,17 +307,17 @@ pub(crate) mod tests {
 
     #[test]
     fn a_manifest_signed_by_both_keys_of_the_pair_verifies() {
-        let manifest = verify(&fixture("current-1.2.0.json"), &[fixture_pair("current")]).unwrap();
+        let manifest = verify(&fixture("first-1.2.0.json"), &[fixture_pair("first")]).unwrap();
         assert_eq!(manifest.version, version("1.2.0"));
         assert_eq!(manifest.platforms.len(), 4);
 
-        let manifest = verify(&fixture("standby-1.2.0.json"), &[fixture_pair("standby")]).unwrap();
+        let manifest = verify(&fixture("second-1.2.0.json"), &[fixture_pair("second")]).unwrap();
         assert_eq!(manifest.version, version("1.2.0"));
     }
 
     #[test]
     fn update_refuses_version_not_newer_than_installed() {
-        let manifest = verify(&fixture("current-1.2.0.json"), &[fixture_pair("current")]).unwrap();
+        let manifest = verify(&fixture("first-1.2.0.json"), &[fixture_pair("first")]).unwrap();
         assert!(manifest
             .update_for("darwin-aarch64", &version("1.2.0"))
             .is_none());
@@ -317,13 +356,13 @@ pub(crate) mod tests {
 
     #[test]
     fn update_refuses_a_prerelease_or_another_channel() {
-        let current = [fixture_pair("current")];
+        let first = [fixture_pair("first")];
         assert_eq!(
-            verify(&fixture("current-prerelease.json"), &current).unwrap_err(),
+            verify(&fixture("first-prerelease.json"), &first).unwrap_err(),
             Refused::NotFinal(version("0.3.0-rc.1"))
         );
         assert_eq!(
-            verify(&fixture("current-beta.json"), &current).unwrap_err(),
+            verify(&fixture("first-beta.json"), &first).unwrap_err(),
             Refused::Channel("beta".into())
         );
     }
@@ -332,7 +371,7 @@ pub(crate) mod tests {
     /// not every download.
     #[test]
     fn update_refuses_a_sha512_that_is_not_lowercase_hex() {
-        let manifest: Manifest = serde_json::from_slice(&payload("current-1.2.0.json")).unwrap();
+        let manifest: Manifest = serde_json::from_slice(&payload("first-1.2.0.json")).unwrap();
         let digest = manifest.platforms["darwin-aarch64"].sha512.clone();
         assert!(checked(manifest.clone()).is_ok());
         for bad in [
@@ -353,37 +392,37 @@ pub(crate) mod tests {
 
     #[test]
     fn update_refuses_manifest_not_signed_by_a_pinned_key() {
-        let current = [fixture_pair("current")];
+        let first = [fixture_pair("first")];
         assert_eq!(
-            verify(&fixture("third-1.2.0.json"), &current).unwrap_err(),
+            verify(&fixture("third-1.2.0.json"), &first).unwrap_err(),
             UNSIGNED
         );
 
         for at in 0..2 {
-            let mut cut = envelope("current-1.2.0.json");
+            let mut cut = envelope("first-1.2.0.json");
             edit(&mut cut, &format!("/signatures/{at}/sig"), |sig| {
                 sig.pop();
             });
             assert_eq!(
-                verify(&bytes(&cut), &current).unwrap_err(),
+                verify(&bytes(&cut), &first).unwrap_err(),
                 UNSIGNED,
                 "signature {at} cut by a byte"
             );
         }
 
-        let mut changed = envelope("current-1.2.0.json");
+        let mut changed = envelope("first-1.2.0.json");
         edit(&mut changed, "/payload", |signed| {
             let at = signed.iter().position(|&b| b == b'2').unwrap();
             signed[at] = b'9';
         });
-        assert_eq!(verify(&bytes(&changed), &current).unwrap_err(), UNSIGNED);
+        assert_eq!(verify(&bytes(&changed), &first).unwrap_err(), UNSIGNED);
     }
 
-    /// The app trusts two pairs, and either one's signatures verify.
+    /// Any pair in the list verifies, whatever its place in it.
     #[test]
-    fn an_envelope_either_trusted_pair_signed_verifies() {
-        let trusted = [fixture_pair("current"), fixture_pair("standby")];
-        for file in ["current-1.2.0.json", "standby-1.2.0.json"] {
+    fn an_envelope_any_listed_pair_signed_verifies() {
+        let trusted = [fixture_pair("first"), fixture_pair("second")];
+        for file in ["first-1.2.0.json", "second-1.2.0.json"] {
             let manifest = verify(&fixture(file), &trusted).unwrap();
             assert_eq!(manifest.version, version("1.2.0"), "{file}");
         }
@@ -392,49 +431,145 @@ pub(crate) mod tests {
             UNSIGNED
         );
         assert_eq!(
-            verify(&fixture("current-1.2.0.json"), &[]).unwrap_err(),
+            verify(&fixture("first-1.2.0.json"), &[]).unwrap_err(),
             UNSIGNED
         );
+
+        let three = [
+            fixture_pair("third"),
+            fixture_pair("second"),
+            fixture_pair("first"),
+        ];
+        for file in ["first-1.2.0.json", "second-1.2.0.json", "third-1.2.0.json"] {
+            assert!(verify(&fixture(file), &three).is_ok(), "{file}");
+        }
+    }
+
+    /// The payload is the signed bytes, unparsed: what the daily check
+    /// compares with the release's unsigned manifest.
+    #[test]
+    fn the_verified_payload_is_the_signed_bytes() {
+        let first = [fixture_pair("first")];
+        assert_eq!(
+            verify_payload(&fixture("first-1.2.0.json"), &first)
+                .unwrap()
+                .bytes(),
+            payload("first-1.2.0.json")
+        );
+        assert_eq!(
+            verify_payload(&fixture("first-not-json.json"), &first)
+                .unwrap()
+                .bytes(),
+            b"not json"
+        );
+        assert_eq!(
+            verify_payload(&fixture("third-1.2.0.json"), &first).unwrap_err(),
+            UNSIGNED
+        );
+        assert_eq!(
+            verify_payload(&fixture("first-cli.json"), &first).unwrap_err(),
+            Refused::PayloadType("application/vnd.kubetail.cli-update.v1+json".into())
+        );
+    }
+
+    /// The daily check holds the live payload to the release's own manifest,
+    /// so an update pair alone cannot change what it names.
+    #[test]
+    fn the_daily_check_refuses_a_payload_that_changes_the_release_manifest() {
+        let first = [fixture_pair("first")];
+        let verified = verify_payload(&fixture("first-1.2.0.json"), &first).unwrap();
+        let mut unsigned: serde_json::Value =
+            serde_json::from_slice(&payload("first-1.2.0.json")).unwrap();
+        unsigned.as_object_mut().unwrap().remove("channel");
+        assert!(verified.is_release_manifest(&unsigned));
+
+        let changed = |change: fn(&mut serde_json::Value)| {
+            let mut changed = unsigned.clone();
+            change(&mut changed);
+            changed
+        };
+        for (what, release) in [
+            (
+                "a digest",
+                changed(|m| m["platforms"]["darwin-aarch64"]["sha512"] = "0".repeat(128).into()),
+            ),
+            (
+                "a url",
+                changed(|m| {
+                    m["platforms"]["windows-x86_64"]["url"] = "https://example.invalid/other".into()
+                }),
+            ),
+            (
+                "a size",
+                changed(|m| m["platforms"]["darwin-x86_64"]["size"] = 1.into()),
+            ),
+            (
+                "a platform",
+                changed(|m| {
+                    m["platforms"]
+                        .as_object_mut()
+                        .unwrap()
+                        .remove("windows-aarch64");
+                }),
+            ),
+            ("a field", changed(|m| m["extra"] = true.into())),
+            ("the channel", changed(|m| m["channel"] = CHANNEL.into())),
+        ] {
+            assert!(!verified.is_release_manifest(&release), "{what} differs");
+        }
+
+        let not_json = verify_payload(&fixture("first-not-json.json"), &first).unwrap();
+        assert!(!not_json.is_release_manifest(&unsigned));
+    }
+
+    #[test]
+    fn update_keys_json_is_a_list_of_pairs() {
+        let keys: Result<Keys, _> = serde_json::from_value(serde_json::json!({
+            "current": {"ml_dsa_87": "", "ecdsa_p384": ""}
+        }));
+        assert!(keys.is_err());
+        let keys: Keys = serde_json::from_value(serde_json::json!({"pairs": []})).unwrap();
+        assert!(keys.pairs.is_empty());
     }
 
     #[test]
     fn update_refuses_another_pairs_manifest() {
         assert_eq!(
-            verify(&fixture("standby-1.2.0.json"), &[fixture_pair("current")]).unwrap_err(),
+            verify(&fixture("second-1.2.0.json"), &[fixture_pair("first")]).unwrap_err(),
             UNSIGNED
         );
     }
 
     #[test]
     fn update_refuses_manifest_missing_either_signature() {
-        let current = [fixture_pair("current")];
+        let first = [fixture_pair("first")];
         for at in 0..2 {
-            let mut absent = envelope("current-1.2.0.json");
+            let mut absent = envelope("first-1.2.0.json");
             signatures(&mut absent).remove(at);
             assert_eq!(
-                verify(&bytes(&absent), &current).unwrap_err(),
+                verify(&bytes(&absent), &first).unwrap_err(),
                 UNSIGNED,
                 "signature {at} absent"
             );
 
-            let mut empty = envelope("current-1.2.0.json");
+            let mut empty = envelope("first-1.2.0.json");
             empty["signatures"][at]["sig"] = "".into();
             assert_eq!(
-                verify(&bytes(&empty), &current).unwrap_err(),
+                verify(&bytes(&empty), &first).unwrap_err(),
                 UNSIGNED,
                 "signature {at} empty"
             );
         }
-        let mut none = envelope("current-1.2.0.json");
+        let mut none = envelope("first-1.2.0.json");
         signatures(&mut none).clear();
-        assert_eq!(verify(&bytes(&none), &current).unwrap_err(), UNSIGNED);
+        assert_eq!(verify(&bytes(&none), &first).unwrap_err(), UNSIGNED);
     }
 
     #[test]
     fn update_refuses_signatures_from_two_pairs() {
-        let current = envelope("current-1.2.0.json");
-        let standby = envelope("standby-1.2.0.json");
-        for (base, other) in [(&current, &standby), (&standby, &current)] {
+        let first = envelope("first-1.2.0.json");
+        let second = envelope("second-1.2.0.json");
+        for (base, other) in [(&first, &second), (&second, &first)] {
             for at in 0..2 {
                 // The other pair's signature, under its own keyid and under the
                 // keyid it replaces.
@@ -443,7 +578,7 @@ pub(crate) mod tests {
                 let mut renamed = mixed.clone();
                 renamed["signatures"][at]["keyid"] = base["signatures"][at]["keyid"].clone();
                 for envelope in [&mixed, &renamed] {
-                    for pair in ["current", "standby"] {
+                    for pair in ["first", "second"] {
                         assert_eq!(
                             verify(&bytes(envelope), &[fixture_pair(pair)]).unwrap_err(),
                             UNSIGNED
@@ -458,32 +593,32 @@ pub(crate) mod tests {
     /// more signers than the pair.
     #[test]
     fn a_signature_by_another_pair_is_skipped() {
-        let mut both = envelope("current-1.2.0.json");
-        let standby = envelope("standby-1.2.0.json");
-        signatures(&mut both).extend(standby["signatures"].as_array().unwrap().iter().cloned());
-        let manifest = verify(&bytes(&both), &[fixture_pair("current")]).unwrap();
+        let mut both = envelope("first-1.2.0.json");
+        let second = envelope("second-1.2.0.json");
+        signatures(&mut both).extend(second["signatures"].as_array().unwrap().iter().cloned());
+        let manifest = verify(&bytes(&both), &[fixture_pair("first")]).unwrap();
         assert_eq!(manifest.version, version("1.2.0"));
     }
 
     #[test]
     fn update_refuses_another_payload_type() {
-        let current = [fixture_pair("current")];
+        let first = [fixture_pair("first")];
         for (file, payload_type) in [
             (
-                "current-cli.json",
+                "first-cli.json",
                 "application/vnd.kubetail.cli-update.v1+json",
             ),
             (
-                "current-v2.json",
+                "first-v2.json",
                 "application/vnd.kubetail.desktop-update.v2+json",
             ),
             (
-                "current-type-with-parameter.json",
+                "first-type-with-parameter.json",
                 "application/vnd.kubetail.desktop-update.v1+json; charset=utf-8",
             ),
         ] {
             assert_eq!(
-                verify(&fixture(file), &current).unwrap_err(),
+                verify(&fixture(file), &first).unwrap_err(),
                 Refused::PayloadType(payload_type.into()),
                 "{file}"
             );
@@ -494,49 +629,45 @@ pub(crate) mod tests {
     /// fails on the signature, even when it is the app's own.
     #[test]
     fn update_refuses_a_payload_type_changed_after_signing() {
-        let current = [fixture_pair("current")];
-        let mut changed = envelope("current-1.2.0.json");
+        let first = [fixture_pair("first")];
+        let mut changed = envelope("first-1.2.0.json");
         changed["payloadType"] = "application/vnd.kubetail.cli-update.v1+json".into();
-        assert_eq!(verify(&bytes(&changed), &current).unwrap_err(), UNSIGNED);
+        assert_eq!(verify(&bytes(&changed), &first).unwrap_err(), UNSIGNED);
 
-        let mut cli = envelope("current-cli.json");
+        let mut cli = envelope("first-cli.json");
         cli["payloadType"] = PAYLOAD_TYPE.into();
-        assert_eq!(verify(&bytes(&cli), &current).unwrap_err(), UNSIGNED);
+        assert_eq!(verify(&bytes(&cli), &first).unwrap_err(), UNSIGNED);
     }
 
     #[test]
     fn update_reads_nothing_before_the_signature_verifies() {
-        let current = [fixture_pair("current")];
+        let first = [fixture_pair("first")];
         // Signed, the bytes fail as a manifest.
         assert!(matches!(
-            verify(&fixture("current-not-json.json"), &current).unwrap_err(),
+            verify(&fixture("first-not-json.json"), &first).unwrap_err(),
             Refused::Manifest(_)
         ));
         // Signed by a key the app does not trust, they fail on the signature.
         assert_eq!(
-            verify(&fixture("current-not-json.json"), &[fixture_pair("third")]).unwrap_err(),
+            verify(&fixture("first-not-json.json"), &[fixture_pair("third")]).unwrap_err(),
             UNSIGNED
         );
     }
 
     #[test]
     fn update_refuses_manifest_over_the_size_limit() {
-        let current = [fixture_pair("current")];
-        let mut padded = fixture("current-1.2.0.json");
+        let first = [fixture_pair("first")];
+        let mut padded = fixture("first-1.2.0.json");
         padded.resize(MAX_ENVELOPE + 1, b' ');
-        assert_eq!(verify(&padded, &current).unwrap_err(), Refused::TooLarge);
+        assert_eq!(verify(&padded, &first).unwrap_err(), Refused::TooLarge);
 
         padded.truncate(MAX_ENVELOPE);
-        assert!(verify(&padded, &current).is_ok());
+        assert!(verify(&padded, &first).is_ok());
     }
 
     #[test]
     fn update_offers_nothing_for_a_target_the_manifest_lacks() {
-        let manifest = verify(
-            &fixture("current-macos-only.json"),
-            &[fixture_pair("current")],
-        )
-        .unwrap();
+        let manifest = verify(&fixture("first-macos-only.json"), &[fixture_pair("first")]).unwrap();
         assert!(manifest
             .update_for("darwin-x86_64", &version("1.0.0"))
             .is_some());
@@ -591,10 +722,10 @@ pub(crate) mod tests {
     fn each_fixture_matches_the_schema_but_what_the_signer_refuses() {
         let manifest = schema("");
         let refused = [
-            "current-beta.json",
-            "current-prerelease.json",
-            "current-not-json.json",
-            "current-macos-only.json",
+            "first-beta.json",
+            "first-prerelease.json",
+            "first-not-json.json",
+            "first-macos-only.json",
         ];
         let mut checked = Vec::new();
         for entry in std::fs::read_dir(testdata("")).unwrap() {
@@ -615,7 +746,7 @@ pub(crate) mod tests {
     fn the_unsigned_manifest_is_the_payload_without_channel() {
         let unsigned = schema("/$defs/unsigned");
         let mut manifest: serde_json::Value =
-            serde_json::from_slice(&payload("current-1.2.0.json")).unwrap();
+            serde_json::from_slice(&payload("first-1.2.0.json")).unwrap();
         assert!(!unsigned.is_valid(&manifest));
         manifest.as_object_mut().unwrap().remove("channel");
         assert!(unsigned.is_valid(&manifest));
@@ -627,7 +758,7 @@ pub(crate) mod tests {
     fn only_the_unsigned_manifest_may_name_a_release_candidate() {
         let (signed, unsigned) = (schema(""), schema("/$defs/unsigned"));
         let mut manifest: serde_json::Value =
-            serde_json::from_slice(&payload("current-1.2.0.json")).unwrap();
+            serde_json::from_slice(&payload("first-1.2.0.json")).unwrap();
         manifest["version"] = "1.2.0-rc.1".into();
         assert!(!signed.is_valid(&manifest));
         manifest.as_object_mut().unwrap().remove("channel");
@@ -648,8 +779,8 @@ pub(crate) mod tests {
     #[test]
     fn a_key_id_is_the_sha256_of_its_der() {
         // `make-fixtures.sh` wrote each keyid with `openssl dgst -sha256`.
-        let pair = fixture_pair("current");
-        let signatures = envelope("current-1.2.0.json")["signatures"].take();
+        let pair = fixture_pair("first");
+        let signatures = envelope("first-1.2.0.json")["signatures"].take();
         assert_eq!(signatures[0]["keyid"], key_id(&pair.ml_dsa_87));
         assert_eq!(signatures[1]["keyid"], key_id(&pair.ecdsa_p384));
         assert_eq!(
@@ -667,7 +798,7 @@ pub(crate) mod tests {
         }))
         .unwrap();
         assert_eq!(
-            verify(&fixture("current-1.2.0.json"), &[placeholder]).unwrap_err(),
+            verify(&fixture("first-1.2.0.json"), &[placeholder]).unwrap_err(),
             UNSIGNED
         );
         let malformed = serde_json::from_value::<Pair>(serde_json::json!({

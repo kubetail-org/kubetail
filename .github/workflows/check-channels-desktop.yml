@@ -324,14 +324,70 @@ jobs:
           path: /tmp/results/*.txt
           retention-days: 1
 
-  # The in-app updater's envelope on updates.kubetail.com, verified by the
-  # app's own code against the current pair main pins (examples/
-  # check_update_manifest.rs). The manifest must offer the latest final, and
-  # each platform's bundle must download at its signed size and SHA-512. It
-  # reads no secret.
-  updates:
-    name: Updates
+  # The latest desktop final and its unsigned update manifest, which the
+  # release key pair's signatures over SHA512SUMS must vouch for. Ubuntu 26.04
+  # has OpenSSL 3.5, the first to verify ML-DSA.
+  updates-manifest:
+    name: Updates · Manifest
     needs: plan
+    runs-on: ubuntu-26.04
+    outputs:
+      version: ${{ steps.latest.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Its own step, so updates-envelope has the version even when the
+      # manifest fails to verify.
+      - name: Find the latest final
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh release list --repo kubetail-org/kubetail \
+            --exclude-drafts --exclude-pre-releases --limit 200 --json tagName \
+            --jq '.[].tagName | select(test("^desktop/v[0-9]+\\.[0-9]+\\.[0-9]+$")) | ltrimstr("desktop/v")' \
+            | sort -V | tail -n 1)
+          if [ -z "$latest" ]; then
+            echo "::error::No desktop final is published"
+            exit 1
+          fi
+          echo "latest final: $latest"
+          echo "version=$latest" >> "$GITHUB_OUTPUT"
+
+      - name: Download and verify the manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.latest.outputs.version }}
+        run: |
+          manifest="kubetail-desktop-$VERSION-update-manifest.json"
+          gh release download "desktop/v$VERSION" --repo kubetail-org/kubetail --dir release \
+            --pattern "$manifest" --pattern SHA512SUMS --pattern SHA512SUMS.sig --pattern SHA512SUMS.p384.sig
+          bash scripts/verify-release-checksums.sh "desktop/v$VERSION" release "$manifest"
+          mv "release/$manifest" release/update-manifest.json
+
+      - name: Upload the manifest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-updates-unsigned-manifest
+          path: release/update-manifest.json
+          retention-days: 1
+
+  # The in-app updater's envelope on updates.kubetail.com, verified by the
+  # app's own code against the pairs main lists (examples/
+  # check_update_manifest.rs). Its payload, less channel, must be the latest
+  # final's unsigned manifest, so a forgery needs the release key pair as well
+  # as an update pair, and each platform's bundle must download at its signed
+  # size and SHA-512. When the manifest fails to verify, it still checks the
+  # envelope's signatures and reports the version it offers, but downloads no
+  # bundle. It reads no secret.
+  updates-envelope:
+    name: Updates · Envelope
+    needs: [plan, updates-manifest]
+    if: >-
+      !cancelled() && needs.plan.result == 'success'
+      && needs.updates-manifest.outputs.version != ''
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -347,23 +403,24 @@ jobs:
       # tauri-build needs the sidecar's file, never its contents.
       - uses: ./.github/actions/stub-sidecar
 
+      - name: Download the release's manifest
+        if: ${{ needs.updates-manifest.result == 'success' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-updates-unsigned-manifest
+          path: ${{ runner.temp }}/release
+
       - name: Check
         working-directory: ./apps/desktop/src-tauri
         env:
-          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.updates-manifest.outputs.version }}
         run: |
-          latest=$(gh release list --repo kubetail-org/kubetail \
-            --exclude-drafts --exclude-pre-releases --limit 200 --json tagName \
-            --jq '.[].tagName | select(test("^desktop/v[0-9]+\\.[0-9]+\\.[0-9]+$")) | ltrimstr("desktop/v")' \
-            | sort -V | tail -n 1)
-          if [ -z "$latest" ]; then
-            echo "::error::No desktop final is published"
-            exit 1
+          unsigned=()
+          if [ -e "$RUNNER_TEMP/release/update-manifest.json" ]; then
+            unsigned=("$RUNNER_TEMP/release/update-manifest.json")
           fi
-          echo "latest final: $latest"
-
           mkdir -p "$RUNNER_TEMP/results"
-          cargo run --locked --example check_update_manifest -- "$latest" \
+          cargo run --locked --example check_update_manifest -- "$VERSION" "${unsigned[@]}" \
             > "$RUNNER_TEMP/results/updates.txt"
           cat "$RUNNER_TEMP/results/updates.txt"
 
@@ -382,7 +439,8 @@ jobs:
       - linux-copr
       - linux-launchpad
       - linux-obs
-      - updates
+      - updates-manifest
+      - updates-envelope
     runs-on: ubuntu-24.04
     if: always() && needs.plan.result == 'success'
     steps:

@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Checks an envelope before publication with the app's own code: the current
-//! pair of `<update-keys.json>` must verify it, and it must offer `<version>`.
+//! Checks an envelope before publication with the app's own code: a pair
+//! `<update-keys.json>` lists must verify it, and it must offer `<version>`.
 //! `publish-desktop-updates.yml` runs it between signing and the upload, so
 //! nothing an app would refuse replaces the live envelope.
 //!
@@ -45,7 +45,7 @@ fn verify(envelope: &str, keys: &str, version: &str) -> Result<(), String> {
         .map_err(|err| format!("reading {keys}: {err}"))
         .and_then(|json| serde_json::from_slice(&json).map_err(|err| format!("{keys}: {err}")))?;
     let envelope = std::fs::read(envelope).map_err(|err| err.to_string())?;
-    let manifest = manifest::verify(&envelope, &[keys.current]).map_err(|err| err.to_string())?;
+    let manifest = manifest::verify(&envelope, &keys.pairs).map_err(|err| err.to_string())?;
     if manifest.version != want {
         return Err(format!("offers {}, not {want}", manifest.version));
     }
