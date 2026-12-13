@@ -52,7 +52,8 @@ check() {
   for path in scripts/lib/x.sh scripts/sign-update-manifest.sh apps/desktop/src-tauri/update-keys.json \
     .github/workflows/publish-desktop-updates.yml apps/desktop/src-tauri/examples/verify_update_envelope.rs \
     apps/desktop/src-tauri/src/updater/manifest.rs apps/desktop/src-tauri/src/updater/dsse.rs \
-    apps/desktop/src-tauri/Cargo.toml apps/desktop/src-tauri/Cargo.lock; do
+    apps/desktop/src-tauri/Cargo.toml apps/desktop/src-tauri/Cargo.lock \
+    scripts/check-release-published.sh scripts/verify-release-statement.sh; do
     mkdir -p "$(dirname "$path")"
     echo x >>"$path"
     git add -A
@@ -64,6 +65,37 @@ check() {
     git reset -q --hard "$run_sha"
     git push -qf origin main
   done
+}
+
+@test "a change to the cli's workflow, keys or verifier fails" {
+  for path in .github/workflows/publish-cli-updates.yml cli/internal/updatecheck/update-keys.json \
+    .github/actions/setup-environment/action.yml \
+    cli/internal/updatecheck/verify.go cli/internal/updatecheck/install_channel.go \
+    cli/internal/updatecheck/cmd/verify-update-envelope/main.go cli/go.mod cli/go.sum; do
+    mkdir -p "$(dirname "$path")"
+    echo x >>"$path"
+    git add -A
+    git commit -qm "$path"
+    git push -q origin main
+    check "$run_sha"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"$path"* ]]
+    git reset -q --hard "$run_sha"
+    git push -qf origin main
+  done
+}
+
+@test "a change to the cli verifier's tests or fixtures passes" {
+  for path in cli/internal/updatecheck/verify_test.go cli/internal/updatecheck/testdata/first.json \
+    cli/internal/updatecheck/cmd/verify-update-envelope/main_test.go cli/cmd/root.go; do
+    mkdir -p "$(dirname "$path")"
+    echo x >>"$path"
+    git add -A
+    git commit -qm "$path"
+    git push -q origin main
+  done
+  check "$run_sha"
+  [ "$status" -eq 0 ]
 }
 
 @test "an unreachable remote fails" {

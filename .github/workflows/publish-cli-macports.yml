@@ -129,8 +129,10 @@ jobs:
         if: ${{ steps.config.outputs.port_checks == 'true' }}
         env:
           VERSION: ${{ steps.config.outputs.version }}
+          # The first final whose CLI has the version command; empty until then.
+          FIRST_VERSION: ""
         run: |
-          bash kubetail/cli/scripts/check-macports-port.sh "$VERSION" \
+          bash kubetail/cli/scripts/check-macports-port.sh --since "$FIRST_VERSION" "$VERSION" \
             "downloads/kubetail-${VERSION}-vendored.tar.gz"
 
       - name: Execute PR body template

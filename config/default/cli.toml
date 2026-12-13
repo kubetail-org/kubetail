@@ -10,6 +10,12 @@ version = 1
 # Path to kubeconfig. If empty, uses ~/.kube/config or KUBECONFIG env var.
 kubeconfig = ""
 
+# If true, a direct install checks updates.kubetail.com about twice a day and
+# prints a line on stderr when a newer release is out. An install that a
+# package manager owns never checks, and nothing checks when stderr is not a
+# terminal.
+update-check = true
+
 [commands.logs]
 # Specific Kubernetes context to use. If empty, uses active context.
 kube-context = ""

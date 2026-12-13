@@ -29,6 +29,15 @@ setup() {
   done
 }
 
+@test "ecdsa_require_p384 refuses a point that is not uncompressed" {
+  for form in hybrid compressed; do
+    openssl ec -pubin -in "$dir/key.pub.pem" -conv_form "$form" -out "$dir/$form.pub.pem" 2>/dev/null
+    run ecdsa_require_p384 "$dir/$form.pub.pem"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"is not an ECDSA P-384 key"* ]]
+  done
+}
+
 @test "ecdsa_sign writes a SHA-384 signature the public key verifies" {
   run ecdsa_sign "$dir/key.pem" "$dir/file" "$dir/key.pub.pem"
   [ "$status" -eq 0 ]

@@ -10,8 +10,11 @@ name: check-builds-cli
 # macOS. From the archive it also builds the
 # release's binaries, unsigned, and from those renders and checks the
 # manifests of the channels that repackage them: krew, Snap, WinGet and
-# Chocolatey. Apart, it builds the kubetail-cli image on amd64 and arm64 as
-# release-docker.yml does, and starts it.
+# Chocolatey, and packages the AUR's kubetail-bin. Homebrew, asdf and Scoop
+# install nothing from a local package, so it installs their published one and
+# puts main's binary in its place. Apart, it builds the kubetail-cli image on
+# amd64 and arm64 as release-docker.yml does, and starts it. Each install must
+# name its channel in `kubetail version` (cli/scripts/check-install-channel.sh).
 
 # check-builds.yml calls this daily, holds the concurrency group and skips a
 # fork's scheduled run; a dispatch runs it alone.
@@ -106,7 +109,8 @@ jobs:
             if [ "$actual" != "$expected" ]; then
               echo "::error::expected \"$expected\" but got \"$actual\""
               exit 1
-            fi'
+            fi
+            sh cli/scripts/check-install-channel.sh copr:kubetail/kubetail kubetail'
 
   # The OBS package, built from the vendored source with no network on each
   # openSUSE OBS builds it for.
@@ -158,7 +162,8 @@ jobs:
             if [ "$actual" != "$expected" ]; then
               echo "::error::expected \"$expected\" but got \"$actual\""
               exit 1
-            fi'
+            fi
+            sh cli/scripts/check-install-channel.sh obs:home:kubetail kubetail'
 
   # The GURU ebuild, built and installed from the archive on each architecture
   # its KEYWORDS name, in gentoo/stage3. Portage builds Go and pkgcheck from
@@ -236,16 +241,16 @@ jobs:
             apt-get update
             apt-get install -y --no-install-recommends curl ./launchpad/*.deb
             kubetail --version | grep -F "$VERSION"
+            sh cli/scripts/check-install-channel.sh ppa:kubetail/kubetail kubetail
             printf "apiVersion: v1\nkind: Config\n" >/tmp/kubeconfig
             kubetail serve --kubeconfig /tmp/kubeconfig --skip-open --port 7500 &
             curl -fsSL --retry 30 --retry-connrefused --retry-delay 1 http://localhost:7500/ |
               grep -qi "<!doctype html"'
 
-  # kubetail-cli alone: kubetail-bin repackages the release's binaries, which
-  # this workflow does not build. On the archlinux image, which is amd64
-  # alone, so the aarch64 build goes untested.
+  # kubetail-cli, from the vendored source. On the archlinux image, which is
+  # amd64 alone, so the aarch64 build goes untested.
   aur:
-    name: Install and Check · AUR
+    name: Install and Check · AUR (kubetail-cli)
     needs: [plan, vendored]
     runs-on: ubuntu-24.04
     steps:
@@ -279,7 +284,8 @@ jobs:
           docker run --rm -v "$PWD:/work" -w /work -e VERSION="${VERSION//-/_}" archlinux:latest bash -c '
             set -euo pipefail
             pacman -U --noconfirm aur/kubetail-cli-*.pkg.tar.zst
-            kubetail --version | grep -F "$VERSION"'
+            kubetail --version | grep -F "$VERSION"
+            sh cli/scripts/check-install-channel.sh aur:kubetail-cli kubetail'
 
   # Alpine's package, built from the vendored source with no network, as
   # Alpine's builders build it, and installed on alpine:latest.
@@ -316,8 +322,10 @@ jobs:
       # signed with a throwaway key.
       - name: Install and check the package
         run: |
-          docker run --rm -v "$PWD/alpine:/alpine:ro" alpine:latest \
-            sh -c 'apk add --allow-untrusted /alpine/*.apk && kubetail --version'
+          docker run --rm -v "$PWD:/work:ro" -w /work alpine:latest sh -euc '
+            apk add --allow-untrusted alpine/*.apk
+            kubetail --version
+            sh cli/scripts/check-install-channel.sh alpine:kubetail kubetail'
 
   # kubetail-nix's flake, with default.nix rendered from its own template for
   # main's archive.
@@ -441,6 +449,49 @@ jobs:
           name: binaries
           path: assets/*
 
+  # kubetail-bin, from this workflow's linux binaries. On the archlinux image,
+  # which is amd64 alone, so the aarch64 package goes untested.
+  aur-bin:
+    name: Install and Check · AUR (kubetail-bin)
+    needs: [plan, binaries]
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            cli/scripts
+            .github/ci-config/aur
+          sparse-checkout-cone-mode: false
+
+      - name: Download binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: binaries
+          path: assets
+
+      # makepkg refuses root, so it runs as a user with the runner's uid, who
+      # can write the checkout.
+      - name: Build the AUR package
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work -e VERSION -e BUILDER_UID="$(id -u)" archlinux:latest bash -c '
+            set -euo pipefail
+            pacman -Syu --noconfirm --needed base-devel diffutils gettext
+            useradd -m -u "$BUILDER_UID" builder
+            su builder -c "bash cli/scripts/build-aur-bin-package.sh \"$VERSION\" assets aur"'
+
+      # In a fresh container. pkgver holds the version with its `-` mapped to
+      # `_`; the binary holds it as built.
+      - name: Install and check the package
+        run: |
+          docker run --rm -v "$PWD:/work:ro" -w /work -e VERSION archlinux:latest bash -c '
+            set -euo pipefail
+            pacman -U --noconfirm aur/kubetail-bin-*.pkg.tar.zst
+            kubetail --version | grep -F "$VERSION"
+            sh cli/scripts/check-install-channel.sh aur:kubetail-bin kubetail'
+
   # Installs the plugin from the local manifest and tarball, which krew checks
   # against the manifest's SHA-256. On ubuntu-24.04, amd64.
   krew:
@@ -480,6 +531,9 @@ jobs:
 
       - name: Check the version
         run: kubectl kubetail --version | grep -F -- "$VERSION"
+
+      - name: Check the install channel
+        run: sh cli/scripts/check-install-channel.sh krew kubectl kubetail
 
   # Packs the snap on the host (--destructive-mode), whose release must be the
   # snap's base, core22 (ubuntu-22.04), so its build can download the tarball
@@ -522,6 +576,119 @@ jobs:
 
       - name: Check the version
         run: /snap/bin/kubetail --version | grep -F -- "$VERSION"
+
+      # As installed: the snap is read-only, so its path alone names it.
+      - name: Check the install channel
+        run: sh cli/scripts/check-install-channel.sh snap /snap/bin/kubetail
+
+  # The managers this workflow cannot install from a local package: each
+  # installs the published package, and this workflow's binary replaces the
+  # one it installed. The binary placed where install.sh puts it is direct.
+  # On macos-26, arm64.
+  candidate-macos:
+    name: Install and Check · Candidate (macOS)
+    needs: [plan, binaries]
+    runs-on: macos-26
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
+      - name: Download binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: binaries
+          path: assets
+
+      # A new file, not one written over: macOS kills a process whose
+      # executable changed in place.
+      - name: Homebrew
+        run: |
+          brew install kubetail
+          bin="$(realpath "$(brew --prefix)/bin/kubetail")"
+          # Homebrew is known by its path; a marker would hide a broken rule.
+          marker="$(dirname "$(dirname "$bin")")/lib/kubetail/install-channel"
+          if [ -e "$marker" ]; then
+            echo "::error::the formula installs $marker"
+            exit 1
+          fi
+          rm "$bin"
+          install -m 0755 assets/kubetail-darwin-arm64 "$bin"
+          "$(brew --prefix)/bin/kubetail" --version | grep -F -- "$VERSION"
+          sh cli/scripts/check-install-channel.sh homebrew "$(brew --prefix)/bin/kubetail"
+
+      # Through asdf's shim, which runs the binary under its installs.
+      - name: asdf
+        run: |
+          brew install asdf
+          asdf plugin add kubetail https://github.com/kubetail-org/asdf-kubetail.git
+          asdf install kubetail latest
+          asdf set --home kubetail latest
+          bin="$(asdf which kubetail)"
+          # asdf is known by its path; a marker would hide a broken rule.
+          marker="$(dirname "$(dirname "$bin")")/lib/kubetail/install-channel"
+          if [ -e "$marker" ]; then
+            echo "::error::the plugin installs $marker"
+            exit 1
+          fi
+          rm "$bin"
+          install -m 0755 assets/kubetail-darwin-arm64 "$bin"
+          shim="${ASDF_DATA_DIR:-$HOME/.asdf}/shims/kubetail"
+          "$shim" --version | grep -F -- "$VERSION"
+          sh cli/scripts/check-install-channel.sh asdf "$shim"
+
+      - name: install.sh
+        run: |
+          sudo install -m 0755 assets/kubetail-darwin-arm64 /usr/local/bin/kubetail
+          sh cli/scripts/check-install-channel.sh direct /usr/local/bin/kubetail
+
+  # Scoop, per user and global, as candidate-macos checks Homebrew and asdf.
+  # On windows-2025, amd64.
+  candidate-windows:
+    name: Install and Check · Candidate (Windows)
+    needs: [plan, binaries]
+    runs-on: windows-2025
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
+      - name: Download binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: binaries
+          path: assets
+
+      # The runner is an administrator, which Scoop's installer refuses
+      # without -RunAsAdmin; a global install needs one.
+      - name: Install Scoop and the package
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          iex "& {$(irm get.scoop.sh)} -RunAsAdmin"
+          $env:PATH = "$env:USERPROFILE\scoop\shims;" + $env:PATH
+          try { scoop bucket add extras | Out-Null } catch { }
+          scoop install kubetail
+          scoop install --global kubetail
+
+      # Through each shim, which runs the binary under Scoop's apps. install
+      # fails where Scoop installed nothing.
+      - name: Check the install channel
+        shell: bash
+        run: |
+          for root in "$(cygpath "$USERPROFILE")/scoop" "$(cygpath "$ProgramData")/scoop"; do
+            install -m 0755 assets/kubetail-windows-amd64 "$root/apps/kubetail/current/kubetail.exe"
+            "$root/shims/kubetail.exe" --version | grep -F -- "$VERSION"
+            sh cli/scripts/check-install-channel.sh scoop "$root/shims/kubetail.exe"
+          done
 
   # Renders the WinGet and Chocolatey manifests on Linux, as their publish
   # workflows do, for the Windows jobs. winget-published is the form
@@ -571,6 +738,12 @@ jobs:
     env:
       VERSION: ${{ needs.plan.outputs.version }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
       - name: Download binaries
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -624,6 +797,11 @@ jobs:
           Write-Output $out
           if (-not ($out -match [regex]::Escape($env:VERSION))) { throw "want version $env:VERSION" }
 
+      # Through the link, which resolves into WinGet's Packages directory.
+      - name: Check the install channel
+        shell: bash
+        run: sh cli/scripts/check-install-channel.sh winget "$(cygpath "$LOCALAPPDATA")/Microsoft/WinGet/Links/kubetail.exe"
+
   # Packs the package and installs it from the local source. Its install
   # script downloads the binary from the server and checks its SHA-256. On
   # windows-2025, amd64.
@@ -634,6 +812,12 @@ jobs:
     env:
       VERSION: ${{ needs.plan.outputs.version }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
       - name: Download binaries
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -667,6 +851,11 @@ jobs:
           Write-Output $out
           if (-not ($out -match [regex]::Escape($env:VERSION))) { throw "want version $env:VERSION" }
 
+      # Through the shim, which runs the binary under Chocolatey's lib.
+      - name: Check the install channel
+        shell: bash
+        run: sh cli/scripts/check-install-channel.sh chocolatey "$(cygpath "$ChocolateyInstall")/bin/kubetail.exe"
+
   # The kubetail-cli image, as release-docker.yml builds it on each arch's
   # runner, from main's files and with no cache.
   docker:
@@ -698,6 +887,12 @@ jobs:
           VERSION: ${{ needs.plan.outputs.version }}
         run: bash scripts/build-docker-image.sh cli
 
+      - name: Check the install channel
+        run: |
+          for target in final final-alpine; do
+            sh cli/scripts/check-install-channel.sh docker docker run --rm "kubetail-cli:$target"
+          done
+
   summary:
     name: Report · Failures
     needs:
@@ -707,12 +902,15 @@ jobs:
       - guru
       - launchpad
       - aur
+      - aur-bin
       - alpine
       - nix
       - macports
       - binaries
       - krew
       - snapcraft
+      - candidate-macos
+      - candidate-windows
       - windows-manifests
       - winget
       - chocolatey

@@ -31,6 +31,42 @@ openssl pkey -in update-<date>-ml-dsa-87.pem -pubout -outform DER | openssl dgst
 carries the two signatures of each pair that signs, each under its key's id. An app accepts it when
 both keys of a pair in its list have signed it.
 
+## The CLI's keys
+
+The `kubetail` CLI trusts a list of pairs of its own, handled as the app's are under other names.
+It installs nothing: its manifest names only a version, for a notice. A CLI that no package
+manager owns reads the envelope about twice a day and prints that version on stderr.
+
+Publishing a CLI final dispatches `publish-cli-updates.yml` on `main`, which signs as the app's
+does. Its manifest names no release file, so `sign` checks only that the release key pair signed
+`SHA512SUMS` for the tag, and writes the manifest from the version. `verify` checks the envelope
+with the CLI's own code (`cli/internal/updatecheck/cmd/verify-update-envelope`).
+`check-channels-cli.yml` checks the live envelope daily: a listed pair must verify it, and it must
+offer the latest final, whose `SHA512SUMS` the release key pair signed. Withdraw a CLI release as
+the app's, by dispatching `publish-cli-updates.yml` with `force`.
+
+After a compromise, tell a forged CLI envelope from a publication or a withdrawal by its bytes:
+compare its SHA-256 with that of the `envelope` artifact of the last `publish-cli-updates.yml` run
+that uploaded, a forced withdrawal included. A stolen pair can sign a new envelope for a published
+final, so its signatures and its version show only that it is consistent with a publication. Check
+the signatures with
+`go run ./internal/updatecheck/cmd/verify-update-envelope <envelope> internal/updatecheck/update-keys.json <version>`
+in `cli/`. A forged envelope can only name a version for the notice; it installs nothing.
+
+| What | The app's | The CLI's |
+| --- | --- | --- |
+| The pairs a build trusts | `src-tauri/update-keys.json` | `cli/internal/updatecheck/update-keys.json` |
+| Envelope | `desktop/stable/latest.json` | `cli/stable/latest.json` |
+| Payload type | `application/vnd.kubetail.desktop-update.v1+json` | `application/vnd.kubetail.cli-update.v1+json` |
+| Environment | `desktop-update-signing` | `cli-update-signing` |
+| Publication | `publish-desktop-updates.yml` | `publish-cli-updates.yml` |
+| Secrets | `DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_<n>`, `DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_<n>` | `CLI_UPDATE_MLDSA87_SIGNING_KEY_<n>`, `CLI_UPDATE_ECDSAP384_SIGNING_KEY_<n>` |
+| Refuses placeholders | `release-desktop.yml` | `release-cli.yml` |
+
+Make, add and remove the CLI's pairs with the steps below and these names; *The one rule* holds
+for an installed CLI. Make every key new: nothing compares the CLI's keys with the app's or the
+release key pair's.
+
 ## The one rule
 
 **An installed app keeps the list it was built with.** To reach it, publication must sign with at

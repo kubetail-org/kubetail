@@ -8,7 +8,6 @@ package graph
 import (
 	"context"
 	"fmt"
-	"os"
 	"slices"
 	"time"
 
@@ -511,57 +510,6 @@ func (r *queryResolver) HelmListReleases(ctx context.Context, kubeContext *strin
 	}
 
 	return releases, nil
-}
-
-// CliLatestVersion is the resolver for the cliLatestVersion field.
-func (r *queryResolver) CliLatestVersion(ctx context.Context) (*string, error) {
-	if r.environment != sharedcfg.EnvironmentDesktop {
-		return nil, nil
-	}
-
-	latestInfo, err := r.versionChecker.GetLatestCLIVersion()
-	if err != nil {
-		zlog.Warn().Err(err).Msg("Failed to check latest CLI version")
-		return nil, nil
-	}
-
-	return &latestInfo.Version, nil
-}
-
-// ClusterVersionStatus is the resolver for the clusterVersionStatus field.
-func (r *queryResolver) ClusterVersionStatus(ctx context.Context, kubeContext *string) (*model.VersionStatus, error) {
-	var currentVersion string
-
-	if r.environment == sharedcfg.EnvironmentDesktop {
-		// Desktop mode: list kubetail releases across all namespaces for the
-		// active kubeContext and pick the oldest version so the upgrade prompt
-		// reflects the install most in need of upgrading.
-		kubeContextVal := r.cm.DerefKubeContext(kubeContext)
-		releases, err := r.helmReleaseLister.ListReleasesForContext(kubeContextVal)
-		if err != nil {
-			return nil, nil
-		}
-		currentVersion = helm.OldestChartVersion(releases)
-	} else {
-		// Cluster mode: read chart version from environment variable
-		currentVersion = os.Getenv("KUBETAIL_CHART_VERSION")
-	}
-
-	if currentVersion == "" {
-		return nil, nil
-	}
-
-	latestInfo, err := r.versionChecker.GetLatestHelmChartVersion()
-	if err != nil {
-		zlog.Warn().Err(err).Msg("Failed to check latest Helm chart version")
-		return nil, nil
-	}
-
-	return &model.VersionStatus{
-		CurrentVersion:  currentVersion,
-		LatestVersion:   latestInfo.Version,
-		UpdateAvailable: helm.IsUpdateAvailable(currentVersion, latestInfo.Version),
-	}, nil
 }
 
 // KubeConfigGet is the resolver for the kubeConfigGet field.

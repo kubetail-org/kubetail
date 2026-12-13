@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds kubetail-org/kubetail-nix's flake from a vendored source archive and
-# checks `kubetail --version`. It renders default.nix with kubetail-nix's
+# checks `kubetail --version`, and that `kubetail version` names nix. It renders default.nix with kubetail-nix's
 # scripts/render-default-nix.sh, the script its release.yml publishes with, so
 # it builds what a release would publish. check-builds-cli.yml runs it on
 # main's archive.
@@ -31,3 +31,10 @@ if [ "$actual" != "$expected" ]; then
   echo "::error::expected \"$expected\" but got \"$actual\""
   exit 1
 fi
+
+# Nix is known by its path; a marker would hide a broken path rule.
+if [ -e "$out/lib/kubetail/install-channel" ]; then
+  echo "::error::the package installs lib/kubetail/install-channel"
+  exit 1
+fi
+sh "$(dirname "$0")/check-install-channel.sh" nix "$out/bin/kubetail"

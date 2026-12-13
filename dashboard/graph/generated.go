@@ -602,10 +602,8 @@ type ComplexityRoot struct {
 		BatchV1CronJobsList     func(childComplexity int, kubeContext *string, namespace *string, options *v1.ListOptions) int
 		BatchV1JobsGet          func(childComplexity int, kubeContext *string, namespace *string, name string, options *v1.GetOptions) int
 		BatchV1JobsList         func(childComplexity int, kubeContext *string, namespace *string, options *v1.ListOptions) int
-		CliLatestVersion        func(childComplexity int) int
 		ClusterAPIHealthzGet    func(childComplexity int, kubeContext *string) int
 		ClusterAPIReadyWait     func(childComplexity int, kubeContext *string) int
-		ClusterVersionStatus    func(childComplexity int, kubeContext *string) int
 		CoreV1NamespacesList    func(childComplexity int, kubeContext *string, options *v1.ListOptions) int
 		CoreV1NodesList         func(childComplexity int, kubeContext *string, options *v1.ListOptions) int
 		CoreV1PodsGet           func(childComplexity int, kubeContext *string, namespace *string, name string, options *v1.GetOptions) int
@@ -638,12 +636,6 @@ type ComplexityRoot struct {
 		KubernetesAPIReadyWait    func(childComplexity int, kubeContext *string) int
 		LogRecordsFollow          func(childComplexity int, kubeContext *string, sources []string, since *string, after *string, grep *string, sourceFilter *model.LogSourceFilter) int
 		LogSourcesWatch           func(childComplexity int, kubeContext *string, sources []string) int
-	}
-
-	VersionStatus struct {
-		CurrentVersion  func(childComplexity int) int
-		LatestVersion   func(childComplexity int) int
-		UpdateAvailable func(childComplexity int) int
 	}
 }
 
@@ -711,8 +703,6 @@ type QueryResolver interface {
 	ClusterAPIReadyWait(ctx context.Context, kubeContext *string) (bool, error)
 	ClusterAPIHealthzGet(ctx context.Context, kubeContext *string) (*model.HealthCheckResponse, error)
 	HelmListReleases(ctx context.Context, kubeContext *string) ([]*v14.Release, error)
-	CliLatestVersion(ctx context.Context) (*string, error)
-	ClusterVersionStatus(ctx context.Context, kubeContext *string) (*model.VersionStatus, error)
 	KubeConfigGet(ctx context.Context) (*model.KubeConfig, error)
 	KubernetesAPIReadyWait(ctx context.Context, kubeContext *string) (bool, error)
 	KubernetesAPIHealthzGet(ctx context.Context, kubeContext *string) (*model.HealthCheckResponse, error)
@@ -2741,12 +2731,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.BatchV1JobsList(childComplexity, args["kubeContext"].(*string), args["namespace"].(*string), args["options"].(*v1.ListOptions)), true
-	case "Query.cliLatestVersion":
-		if e.ComplexityRoot.Query.CliLatestVersion == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Query.CliLatestVersion(childComplexity), true
 	case "Query.clusterAPIHealthzGet":
 		if e.ComplexityRoot.Query.ClusterAPIHealthzGet == nil {
 			break
@@ -2769,17 +2753,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.ClusterAPIReadyWait(childComplexity, args["kubeContext"].(*string)), true
-	case "Query.clusterVersionStatus":
-		if e.ComplexityRoot.Query.ClusterVersionStatus == nil {
-			break
-		}
-
-		args, err := ec.field_Query_clusterVersionStatus_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Query.ClusterVersionStatus(childComplexity, args["kubeContext"].(*string)), true
 	case "Query.coreV1NamespacesList":
 		if e.ComplexityRoot.Query.CoreV1NamespacesList == nil {
 			break
@@ -3086,25 +3059,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Subscription.LogSourcesWatch(childComplexity, args["kubeContext"].(*string), args["sources"].([]string)), true
-
-	case "VersionStatus.currentVersion":
-		if e.ComplexityRoot.VersionStatus.CurrentVersion == nil {
-			break
-		}
-
-		return e.ComplexityRoot.VersionStatus.CurrentVersion(childComplexity), true
-	case "VersionStatus.latestVersion":
-		if e.ComplexityRoot.VersionStatus.LatestVersion == nil {
-			break
-		}
-
-		return e.ComplexityRoot.VersionStatus.LatestVersion(childComplexity), true
-	case "VersionStatus.updateAvailable":
-		if e.ComplexityRoot.VersionStatus.UpdateAvailable == nil {
-			break
-		}
-
-		return e.ComplexityRoot.VersionStatus.UpdateAvailable(childComplexity), true
 
 	}
 	return 0, false
@@ -3733,14 +3687,6 @@ enum HealthCheckStatus {
   NOTFOUND
 }
 
-# --- Version Status ---
-
-type VersionStatus {
-  currentVersion: String!
-  latestVersion: String!
-  updateAvailable: Boolean!
-}
-
 # --- Helm ---
 
 type HelmChart {
@@ -4024,12 +3970,6 @@ type Query {
   Helm
   """
   helmListReleases(kubeContext: String): [HelmRelease!]!
-
-  """
-  Version status
-  """
-  cliLatestVersion: String
-  clusterVersionStatus(kubeContext: String): VersionStatus
 
   """
   KubeConfig queries
@@ -5188,18 +5128,6 @@ func (ec *executionContext) childFields_Preferences(ctx context.Context, field g
 	return nil, fmt.Errorf("no field named %q was found under type Preferences", field.Name)
 }
 
-func (ec *executionContext) childFields_VersionStatus(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-	switch field.Name {
-	case "currentVersion":
-		return ec.fieldContext_VersionStatus_currentVersion(ctx, field)
-	case "latestVersion":
-		return ec.fieldContext_VersionStatus_latestVersion(ctx, field)
-	case "updateAvailable":
-		return ec.fieldContext_VersionStatus_updateAvailable(ctx, field)
-	}
-	return nil, fmt.Errorf("no field named %q was found under type VersionStatus", field.Name)
-}
-
 func (ec *executionContext) childFields___Directive(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "name":
@@ -5789,20 +5717,6 @@ func (ec *executionContext) field_Query_clusterAPIHealthzGet_args(ctx context.Co
 }
 
 func (ec *executionContext) field_Query_clusterAPIReadyWait_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "kubeContext",
-		func(ctx context.Context, v any) (*string, error) {
-			return ec.unmarshalOString2ᚖstring(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["kubeContext"] = arg0
-	return args, nil
-}
-
-func (ec *executionContext) field_Query_clusterVersionStatus_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
 	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "kubeContext",
@@ -15141,73 +15055,6 @@ func (ec *executionContext) fieldContext_Query_helmListReleases(ctx context.Cont
 	return fc, nil
 }
 
-func (ec *executionContext) _Query_cliLatestVersion(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Query_cliLatestVersion(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.Query().CliLatestVersion(ctx)
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
-			return ec.marshalOString2ᚖstring(ctx, selections, v)
-		},
-		true,
-		false,
-	)
-}
-func (ec *executionContext) fieldContext_Query_cliLatestVersion(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("Query", field, true, true, "String")
-}
-
-func (ec *executionContext) _Query_clusterVersionStatus(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Query_clusterVersionStatus(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Query().ClusterVersionStatus(ctx, fc.Args["kubeContext"].(*string))
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *model.VersionStatus) graphql.Marshaler {
-			return ec.marshalOVersionStatus2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋdashboardᚋgraphᚋmodelᚐVersionStatus(ctx, selections, v)
-		},
-		true,
-		false,
-	)
-}
-func (ec *executionContext) fieldContext_Query_clusterVersionStatus(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Query",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_VersionStatus(ctx, field)
-		},
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			err = ec.Recover(ctx, r)
-			ec.Error(ctx, err)
-		}
-	}()
-	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Query_clusterVersionStatus_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
-		ec.Error(ctx, err)
-		return fc, err
-	}
-	return fc, nil
-}
-
 func (ec *executionContext) _Query_kubeConfigGet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -16240,75 +16087,6 @@ func (ec *executionContext) fieldContext_Subscription_logSourcesWatch(ctx contex
 		return fc, err
 	}
 	return fc, nil
-}
-
-func (ec *executionContext) _VersionStatus_currentVersion(ctx context.Context, field graphql.CollectedField, obj *model.VersionStatus) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_VersionStatus_currentVersion(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.CurrentVersion, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNString2string(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_VersionStatus_currentVersion(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("VersionStatus", field, false, false, "String")
-}
-
-func (ec *executionContext) _VersionStatus_latestVersion(ctx context.Context, field graphql.CollectedField, obj *model.VersionStatus) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_VersionStatus_latestVersion(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.LatestVersion, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNString2string(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_VersionStatus_latestVersion(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("VersionStatus", field, false, false, "String")
-}
-
-func (ec *executionContext) _VersionStatus_updateAvailable(ctx context.Context, field graphql.CollectedField, obj *model.VersionStatus) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_VersionStatus_updateAvailable(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.UpdateAvailable, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
-			return ec.marshalNBoolean2bool(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_VersionStatus_updateAvailable(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("VersionStatus", field, false, false, "Boolean")
 }
 
 func (ec *executionContext) ___Directive_name(ctx context.Context, field graphql.CollectedField, obj *introspection.Directive) (ret graphql.Marshaler) {
@@ -21609,18 +21387,6 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_helmListReleases(ctx, field)
 				})
-		case "cliLatestVersion":
-			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
-				true, false,
-				func(ctx context.Context) graphql.Marshaler {
-					return ec._Query_cliLatestVersion(ctx, field)
-				})
-		case "clusterVersionStatus":
-			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
-				true, false,
-				func(ctx context.Context) graphql.Marshaler {
-					return ec._Query_clusterVersionStatus(ctx, field)
-				})
 		case "kubeConfigGet":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
 				true, false,
@@ -21732,49 +21498,6 @@ func (ec *executionContext) _Subscription(ctx context.Context, sel ast.Selection
 	default:
 		panic("unknown field " + strconv.Quote(fields[0].Name))
 	}
-}
-
-var versionStatusImplementors = []string{"VersionStatus"}
-
-func (ec *executionContext) _VersionStatus(ctx context.Context, sel ast.SelectionSet, obj *model.VersionStatus) graphql.Marshaler {
-	fields := graphql.CollectFields(ec.OperationContext, sel, versionStatusImplementors)
-
-	out := graphql.NewFieldSet(fields)
-	deferred := graphql.NewDeferredGroup(ctx)
-	for i, field := range fields {
-		switch field.Name {
-		case "__typename":
-			out.Values[i] = graphql.MarshalString("VersionStatus")
-		case "currentVersion":
-			out.Values[i] = ec._VersionStatus_currentVersion(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "latestVersion":
-			out.Values[i] = ec._VersionStatus_latestVersion(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "updateAvailable":
-			out.Values[i] = ec._VersionStatus_updateAvailable(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		default:
-			panic("unknown field " + strconv.Quote(field.Name))
-		}
-	}
-	out.Dispatch(ctx)
-	if out.Invalids > 0 {
-		return graphql.Null
-	}
-
-	if n := len(deferred.Defers); n > 0 {
-		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
-		ec.ProcessDeferredGroup(deferred)
-	}
-
-	return out
 }
 
 var __DirectiveImplementors = []string{"__Directive"}
@@ -23682,13 +23405,6 @@ func (ec *executionContext) marshalOStringMap2map(ctx context.Context, sel ast.S
 	_ = ctx
 	res := model.MarshalStringMap(v)
 	return res
-}
-
-func (ec *executionContext) marshalOVersionStatus2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋdashboardᚋgraphᚋmodelᚐVersionStatus(ctx context.Context, sel ast.SelectionSet, v *model.VersionStatus) graphql.Marshaler {
-	if v == nil {
-		return graphql.Null
-	}
-	return ec._VersionStatus(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalO__EnumValue2ᚕgithubᚗcomᚋ99designsᚋgqlgenᚋgraphqlᚋintrospectionᚐEnumValueᚄ(ctx context.Context, sel ast.SelectionSet, v []introspection.EnumValue) graphql.Marshaler {

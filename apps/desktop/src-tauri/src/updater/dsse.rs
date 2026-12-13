@@ -17,9 +17,13 @@
 //! JSON envelope and its multi-signature verification, with every trusted key
 //! required. `scripts/lib/dsse.sh` is the signer's side.
 
+use std::fmt;
+use std::marker::PhantomData;
+
 use aws_lc_rs::signature::{UnparsedPublicKey, VerificationAlgorithm};
 use base64::prelude::*;
-use serde::Deserialize;
+use serde::de::{self, value::MapAccessDeserializer};
+use serde::{Deserialize, Deserializer};
 
 /// A key the verifier trusts.
 pub struct Key<'a> {
@@ -49,7 +53,7 @@ pub enum Error {
 struct Envelope {
     payload: String,
     payload_type: String,
-    signatures: Vec<Signature>,
+    signatures: Vec<Object<Signature>>,
 }
 
 #[derive(Deserialize)]
@@ -57,6 +61,33 @@ struct Signature {
     #[serde(default)]
     keyid: String,
     sig: String,
+}
+
+/// A JSON object read as `T`. A derived struct also reads an array of its
+/// fields in order, which DSSE and the manifests' schemas do not define and
+/// the CLI's verifier refuses.
+pub(crate) struct Object<T>(pub(crate) T);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor<T>(PhantomData<T>);
+
+        impl<'de, T: Deserialize<'de>> de::Visitor<'de> for Visitor<T> {
+            type Value = T;
+
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("a JSON object")
+            }
+
+            fn visit_map<A: de::MapAccess<'de>>(self, map: A) -> Result<T, A::Error> {
+                T::deserialize(MapAccessDeserializer::new(map))
+            }
+        }
+
+        deserializer
+            .deserialize_map(Visitor(PhantomData))
+            .map(Object)
+    }
 }
 
 /// Returns the envelope's payload and type once each of `keys` has verified a
@@ -67,12 +98,13 @@ struct Signature {
 /// names, or against every key when it names none. The caller checks the
 /// payload type before it parses the payload.
 pub fn verify(envelope: &[u8], keys: &[Key]) -> Result<Verified, Error> {
-    let envelope: Envelope = serde_json::from_slice(envelope).map_err(|_| Error::Malformed)?;
+    let Object(envelope): Object<Envelope> =
+        serde_json::from_slice(envelope).map_err(|_| Error::Malformed)?;
     let payload = decode(&envelope.payload)?;
     let signatures = envelope
         .signatures
         .iter()
-        .map(|signature| Ok((signature.keyid.as_str(), decode(&signature.sig)?)))
+        .map(|Object(signature)| Ok((signature.keyid.as_str(), decode(&signature.sig)?)))
         .collect::<Result<Vec<_>, Error>>()?;
 
     let signed = pae(&envelope.payload_type, &payload);
@@ -317,6 +349,49 @@ mod tests {
                 Error::Malformed,
                 "{field}"
             );
+        }
+    }
+
+    /// DSSE defines an object; serde would also read a derived struct from an
+    /// array of its fields.
+    #[test]
+    fn verify_refuses_an_envelope_or_signature_written_as_an_array() {
+        let a = Signer::new("a");
+        let key = [a.key()];
+        let object = envelope(&[a.signature()]);
+        assert!(check(&object, &key).is_ok());
+
+        let array = json!([
+            object["payload"],
+            object["payloadType"],
+            object["signatures"]
+        ]);
+        let signature = &object["signatures"][0];
+        let mut signature_array = object.clone();
+        signature_array["signatures"][0] = json!([signature["keyid"], signature["sig"]]);
+        for bad in [array, signature_array] {
+            assert_eq!(check(&bad, &key).unwrap_err(), Error::Malformed, "{bad}");
+        }
+    }
+
+    /// An object still reads as serde reads a struct: a field it knows named
+    /// twice is refused, one it does not know is skipped however often it
+    /// comes.
+    #[test]
+    fn an_object_reads_as_a_struct() {
+        let a = Signer::new("a");
+        let key = [a.key()];
+        let text = serde_json::to_string(&envelope(&[a.signature()])).unwrap();
+        for (changed, ok) in [
+            (text.replacen('{', r#"{"payload":"","#, 1), false),
+            (text.replacen(r#""sig""#, r#""sig":"","sig""#, 1), false),
+            (text.replacen('{', r#"{"later":1,"later":2,"#, 1), true),
+            (
+                text.replacen(r#""keyid""#, r#""later":1,"later":2,"keyid""#, 1),
+                true,
+            ),
+        ] {
+            assert_eq!(verify(changed.as_bytes(), &key).is_ok(), ok, "{changed}");
         }
     }
 

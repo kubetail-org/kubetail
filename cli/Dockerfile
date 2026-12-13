@@ -78,6 +78,9 @@ COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 # copy kubetail binary
 COPY --from=builder /work/bin/kubetail /usr/local/bin/kubetail
 
+# Tells the CLI the image owns this install, so it makes no update check.
+RUN mkdir -p /usr/local/lib/kubetail && printf 'docker\n' > /usr/local/lib/kubetail/install-channel
+
 ENTRYPOINT ["kubetail"]
 CMD []
 
@@ -92,6 +95,9 @@ COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 
 # copy kubetail binary
 COPY --from=builder /work/bin/kubetail /usr/local/bin/kubetail
+
+# Tells the CLI the image owns this install, so it makes no update check.
+RUN mkdir -p /usr/local/lib/kubetail && printf 'docker\n' > /usr/local/lib/kubetail/install-channel
 
 ENTRYPOINT ["kubetail"]
 CMD []

@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Writes the updater tests' fixtures: the public halves of three
+# Writes the update verifiers' fixtures, the desktop's here and the CLI's in
+# cli/internal/updatecheck/testdata: the public halves of three
 # throwaway pairs (first, second and third), whose private halves are
 # deleted once they have signed, a bundle with its throwaway minisign key
 # and signature, and DSSE envelopes signed by `openssl pkeyutl` and written by
 # scripts/lib/dsse.sh, as scripts/sign-update-manifest.sh signs them, so the
-# tests prove OpenSSL's signatures verify in aws-lc-rs. Some envelopes carry
-# what the signer refuses to sign. Needs OpenSSL 3.5 and a cargo-tauri,
-# CARGO_TAURI: the npm package's `tauri` will do.
+# tests prove OpenSSL's signatures verify in aws-lc-rs and in Go. Some
+# envelopes carry what the signer refuses to sign. Needs OpenSSL 3.5 and a
+# cargo-tauri, CARGO_TAURI: the npm package's `tauri` will do.
 #
 #   CARGO_TAURI=<path> bash src/updater/testdata/make-fixtures.sh
 set -euo pipefail
@@ -14,7 +15,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 # shellcheck source=scripts/lib/dsse.sh
 . ../../../../../../scripts/lib/dsse.sh
-rm -f -- *.der *.json bundle bundle.sig minisign.pub
+cli=../../../../../../cli/internal/updatecheck/testdata
+rm -f -- *.der *.json bundle bundle.sig minisign.pub "$cli"/*.der "$cli"/*.json
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -25,6 +27,7 @@ key_id() {
 }
 
 desktop_type=application/vnd.kubetail.desktop-update.v1+json
+cli_type=application/vnd.kubetail.cli-update.v1+json
 
 for pair in first second third; do
   openssl genpkey -algorithm ML-DSA-87 -out "$tmp/$pair.ml_dsa_87.pem"
@@ -32,6 +35,7 @@ for pair in first second third; do
     -out "$tmp/$pair.ecdsa_p384.pem"
   for alg in ml_dsa_87 ecdsa_p384; do
     openssl pkey -in "$tmp/$pair.$alg.pem" -pubout -outform DER -out "$pair.$alg.der"
+    cp "$pair.$alg.der" "$cli/"
   done
 done
 
@@ -77,6 +81,43 @@ manifest 1.2.0 '.channel = "beta"' | envelope first-beta.json first
 manifest 1.2.0 'del(.platforms["windows-x86_64"], .platforms["windows-aarch64"])' |
   envelope first-macos-only.json first
 printf 'not json' | envelope first-not-json.json first
-manifest 1.2.0 | envelope first-cli.json first application/vnd.kubetail.cli-update.v1+json
+manifest 1.2.0 | envelope first-cli.json first "$cli_type"
 manifest 1.2.0 | envelope first-v2.json first application/vnd.kubetail.desktop-update.v2+json
 manifest 1.2.0 | envelope first-type-with-parameter.json first "$desktop_type; charset=utf-8"
+
+# as_arrays <envelope> <dir>: the envelope, signed, written as an array of its
+# fields, and with each signature as one, which both verifiers refuse.
+as_arrays() {
+  jq -c '[.payload, .payloadType, .signatures]' "$2/$1" >"$2/first-array.json"
+  jq -c '.signatures |= map([.keyid, .sig])' "$2/$1" >"$2/first-signature-array.json"
+}
+as_arrays first-1.2.0.json .
+
+# cli_manifest <version> [<jq filter>]: the payload of a CLI manifest, changed
+# by the filter.
+cli_manifest() {
+  jq -n --arg v "$1" '{version: $v, channel: "stable"}' | jq -cj "${2:-.}"
+}
+
+# cli_envelope <out> <signing pair> [<payload type>]: envelope, into the
+# CLI's fixtures, with the CLI's payload type by default.
+cli_envelope() {
+  envelope "$cli/$1" "$2" "${3:-$cli_type}"
+}
+
+for pair in first second third; do
+  cli_manifest 0.13.0 | cli_envelope "$pair-0.13.0.json" "$pair"
+done
+cli_manifest 0.13.0-rc.1 | cli_envelope first-prerelease.json first
+cli_manifest 0.13.0+build.1 | cli_envelope first-build.json first
+cli_manifest v0.13.0 | cli_envelope first-v-prefix.json first
+cli_manifest 0.13.0 '.channel = "beta"' | cli_envelope first-beta.json first
+printf 'not json' | cli_envelope first-not-json.json first
+manifest 1.2.0 | cli_envelope first-desktop.json first "$desktop_type"
+cli_manifest 0.13.0 | cli_envelope first-v2.json first application/vnd.kubetail.cli-update.v2+json
+cli_manifest 0.13.0 | cli_envelope first-type-with-parameter.json first "$cli_type; charset=utf-8"
+# Fields jq cannot write: a repeated one, and one in another case.
+printf '{"version":"0.13.0","channel":"stable","version":"9.0.0"}' |
+  cli_envelope first-repeated-version.json first
+printf '{"Version":"0.13.0","channel":"stable"}' | cli_envelope first-version-in-another-case.json first
+as_arrays first-0.13.0.json "$cli"

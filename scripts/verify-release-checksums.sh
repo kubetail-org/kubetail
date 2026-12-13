@@ -31,28 +31,8 @@ ml_dsa_require_openssl
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-# The digest is read from the copy whose signature verified, not from
-# $dir/SHA512SUMS again, which could change between the two reads.
-cp "$dir/SHA512SUMS" "$tmp/SHA512SUMS"
-release_checksums_statement "$tag" SHA512SUMS "$tmp/SHA512SUMS" >"$tmp/statement"
-slots=(current)
-if jq -e 'has("previous")' "$keys" >/dev/null; then
-  slots+=(previous)
-fi
-verified=false
-for slot in "${slots[@]}"; do
-  release_key "$keys" "$slot" ml_dsa_87 "$tmp/$slot.ml_dsa_87.pem"
-  release_key "$keys" "$slot" ecdsa_p384 "$tmp/$slot.ecdsa_p384.pem"
-  if ml_dsa_verify "$tmp/$slot.ml_dsa_87.pem" "$tmp/statement" "$dir/SHA512SUMS.sig" 2>/dev/null &&
-    ecdsa_verify "$tmp/$slot.ecdsa_p384.pem" "$tmp/statement" "$dir/SHA512SUMS.p384.sig" 2>/dev/null; then
-    verified=true
-    break
-  fi
-done
-if [ "$verified" != true ]; then
-  echo "SHA512SUMS.sig and SHA512SUMS.p384.sig are not one release key pair's signatures for $tag" >&2
-  exit 1
-fi
+# The digest is read from the copy whose signatures verified.
+release_checksums_verify "$keys" "$tag" "$dir" "$tmp"
 
 want=$(f=$file awk '
   substr($0, 1, 128) !~ /[^0-9a-f]/ && substr($0, 129, 2) == "  " &&

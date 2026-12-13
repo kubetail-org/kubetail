@@ -3,6 +3,7 @@
 # for review; the main ruleset does not yet require it.
 /release-keys.json                          @amorey
 /apps/desktop/src-tauri/update-keys.json    @amorey
+/cli/internal/updatecheck/update-keys.json  @amorey
 /scripts/sign-*.sh                          @amorey
 /scripts/check-*-keys.sh                    @amorey
 /scripts/write-release-checksums.sh         @amorey
@@ -10,11 +11,13 @@
 /scripts/write-update-manifest.sh           @amorey
 /scripts/check-update-upload.sh             @amorey
 /scripts/check-signing-policy-current.sh    @amorey
-/scripts/check-desktop-release-published.sh @amorey
+/scripts/check-release-published.sh         @amorey
+/scripts/verify-release-statement.sh        @amorey
 /scripts/download-live-update-envelope.sh   @amorey
 /scripts/lib/                               @amorey
 /.github/workflows/release-cli.yml          @amorey
 /.github/workflows/release-desktop.yml      @amorey
 /.github/workflows/publish-desktop-updates.yml @amorey
+/.github/workflows/publish-cli-updates.yml  @amorey
 /.github/workflows/publish.yml              @amorey
 /.github/CODEOWNERS                         @amorey
