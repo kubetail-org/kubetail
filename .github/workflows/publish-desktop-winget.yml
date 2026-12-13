@@ -46,6 +46,7 @@ jobs:
         || startsWith(github.event.release.tag_name, 'desktop/v'))
     environment: production
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     env:
       UPSTREAM_REPO: microsoft/winget-pkgs
       FORK_REPO: kubetail-org/winget-pkgs
@@ -147,18 +148,39 @@ jobs:
           GH_TOKEN: ${{ secrets.AMOREY_PAT }}
           VERSION: ${{ steps.config.outputs.version }}
           DRY_RUN: ${{ steps.config.outputs.dry_run }}
+          # Fail rather than wait on a prompt.
+          GIT_TERMINAL_PROMPT: "0"
+          GIT_SSH_COMMAND: ssh -o BatchMode=yes -o ConnectTimeout=30
         run: |
           BRANCH_NAME="release-kubetail-desktop-${VERSION}"
           MANIFESTS_DIR="${PACKAGE_DIR}/${VERSION}"
 
           FORK_REPO_OWNER=${FORK_REPO%%/*}
 
-          git remote add fork "git@github.com:${FORK_REPO}.git"
+          retry() {
+            local attempt
+            for attempt in 1 2 3; do
+              "$@" && return 0
+              echo "attempt $attempt failed: $*" >&2
+              sleep $((attempt * 15))
+            done
+            "$@"
+          }
 
-          if git ls-remote --exit-code --heads fork "${BRANCH_NAME}" >/dev/null 2>&1; then
-            echo "remote branch ${BRANCH_NAME} already exists"
-            exit 1
+          # A re-run after the PR was opened succeeds without opening another.
+          # --head matches the branch name alone, so the owner is filtered here.
+          open_pr="$(retry gh pr list \
+            --repo "$UPSTREAM_REPO" \
+            --head "${BRANCH_NAME}" \
+            --state open \
+            --json url,headRepositoryOwner \
+            --jq ".[] | select(.headRepositoryOwner.login == \"${FORK_REPO_OWNER}\") | .url")"
+          if [ -n "$open_pr" ]; then
+            echo "PR already open: $open_pr"
+            exit 0
           fi
+
+          git remote add fork "git@github.com:${FORK_REPO}.git"
 
           git switch -C "${BRANCH_NAME}"
 
@@ -177,9 +199,11 @@ jobs:
             exit 0
           fi
 
-          git push --set-upstream fork "${BRANCH_NAME}"
+          # A branch left by a run that failed before its PR has no PR, so it
+          # is replaced by this run's commit.
+          retry git push --force --set-upstream fork "${BRANCH_NAME}"
 
-          gh pr create \
+          retry gh pr create \
             --repo "$UPSTREAM_REPO" \
             --head "${FORK_REPO_OWNER}:${BRANCH_NAME}" \
             --base master \
