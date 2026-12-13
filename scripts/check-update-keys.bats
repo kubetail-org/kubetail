@@ -43,6 +43,17 @@ set_field() {
   [ "$status" -eq 0 ]
 }
 
+@test "the CLI's committed update-keys.json fails while it holds placeholders, and passes after" {
+  committed="$(dirname "$BATS_TEST_FILENAME")/../cli/internal/updatecheck/update-keys.json"
+  run bash "$script" "$committed"
+  if jq -e '[.pairs[][]] | any(. == "")' "$committed" >/dev/null; then
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"has no "*" key in pair "* ]]
+  else
+    [ "$status" -eq 0 ]
+  fi
+}
+
 @test "fewer than two pairs fail" {
   update_test_keys "$dir" a
   check
@@ -112,4 +123,60 @@ set_field() {
   check
   [ "$status" -eq 1 ]
   [[ "$output" == *"is not a JSON object"* ]]
+}
+
+@test "a file the CLI's and the desktop's readers refuse fails, though jq reads it" {
+  good="$dir/update-keys.json"
+  compact=$(jq -c . "$good")
+  # A list of placeholders, then the good list: jq keeps the last.
+  placeholders=$(jq -c '.pairs |= map(map_values(""))' "$good")
+  printf '%s,"pairs":%s}' "${placeholders%\}}" "$(jq -c .pairs "$good")" >"$dir/twice.json"
+  [ "$(jq -c . "$dir/twice.json")" = "$compact" ]
+  # A key named twice inside a pair, and a second value.
+  printf '%s' "${compact/\"ml_dsa_87\":/\"ml_dsa_87\":\"\",\"ml_dsa_87\":}" >"$dir/key-twice.json"
+  cat "$good" "$good" >"$dir/two.json"
+  for bad in twice key-twice two; do
+    run bash "$script" "$dir/$bad.json"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"is not one JSON object with each member named once"* ]]
+  done
+}
+
+@test "a file starting with a byte order mark fails" {
+  { printf '\357\273\277' && cat "$dir/update-keys.json"; } >"$dir/bom.json"
+  run bash "$script" "$dir/bom.json"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"starts with a byte order mark"* ]]
+}
+
+@test "a key that is not its DER's base64 alone fails, though openssl decodes it" {
+  key=$(jq -r '.pairs[0].ml_dsa_87' "$dir/update-keys.json")
+  # The DER's last byte leaves four bits of the last character before the
+  # padding unset: setting one is base64 openssl and Go take and the
+  # desktop's reader refuses.
+  alphabet=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/
+  last=${key:${#key}-3:1}
+  prefix=${alphabet%%"$last"*}
+  [ "${key: -2}" = "==" ]
+  [ $((${#prefix} % 16)) -eq 0 ]
+  trailing_bits="${key:0:${#key}-3}${alphabet:${#prefix}+1:1}=="
+  # A trailing newline and a NUL, which a shell variable drops.
+  for bad in "$key\\n" "\\u0000$key" "$trailing_bits"; do
+    update_test_keys "$dir" a b
+    update_test_edit_keys "$dir" --argjson k "\"$bad\"" '.pairs[0].ml_dsa_87 = $k'
+    check
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"pair 1 ml_dsa_87 key is not its DER's base64 alone"* ]]
+  done
+}
+
+@test "a well-formed file passes with a jq that ends its lines with CRLF" {
+  # A native Windows jq's output.
+  mkdir "$dir/bin"
+  real_jq=$(command -v jq)
+  printf '#!/usr/bin/env bash\nset -o pipefail\n"%s" "$@" | sed "s/\\$/\\r/"\n' "$real_jq" >"$dir/bin/jq"
+  chmod +x "$dir/bin/jq"
+  [ "$(PATH="$dir/bin:$PATH" jq -n 1 | od -An -c | tr -d ' ')" = '1\r\n' ]
+  PATH="$dir/bin:$PATH" run bash "$script" "$dir/update-keys.json"
+  [ "$status" -eq 0 ]
 }

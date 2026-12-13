@@ -3,6 +3,7 @@
 # for review; the main ruleset does not yet require it.
 /release-keys.json                          @amorey
 /apps/desktop/src-tauri/update-keys.json    @amorey
+/cli/internal/updatecheck/update-keys.json  @amorey
 /scripts/sign-*.sh                          @amorey
 /scripts/check-*-keys.sh                    @amorey
 /scripts/write-release-checksums.sh         @amorey

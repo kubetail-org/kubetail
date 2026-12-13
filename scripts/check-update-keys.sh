@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Checks the desktop updater's update-keys.json, the public halves of the
-# pairs an app built from it trusts, with no private key: `pairs` lists at
-# least two; each holds an ML-DSA-87 key as `ml_dsa_87` and an ECDSA P-384 key
-# as `ecdsa_p384`; no key is in two pairs. An empty key is a placeholder,
-# refused.
+# Checks a product's update-keys.json, the desktop app's or the CLI's, the
+# public halves of the pairs a build from it trusts, with no private key:
+# `pairs` lists at least two; each holds an ML-DSA-87 key as `ml_dsa_87` and
+# an ECDSA P-384 key as `ecdsa_p384`; no key is in two pairs. An empty key is
+# a placeholder, refused. The file is one JSON value, each member named once.
 #
 #   bash scripts/check-update-keys.sh <update-keys.json>
 set -euo pipefail
@@ -21,8 +21,20 @@ lib="$(dirname "$0")/lib"
 keys=${1:?usage: check-update-keys.sh <update-keys.json>}
 ml_dsa_require_openssl
 
+# jq skips a byte order mark, which the CLI's and the desktop's readers refuse.
+if [ "$(head -c 3 "$keys" | od -An -tx1 | tr -d ' \n')" = efbbbf ]; then
+  echo "$keys starts with a byte order mark" >&2
+  exit 1
+fi
 if ! jq -e 'type == "object"' "$keys" >/dev/null 2>&1; then
   echo "$keys is not a JSON object" >&2
+  exit 1
+fi
+# jq reads a second value, and keeps the last of a member named twice, where
+# the CLI's and the desktop's readers refuse the file. A member named twice
+# makes the file's streamed events differ from those of the value jq kept.
+if ! jq -es 'length == 1' "$keys" >/dev/null || [ "$(jq -c --stream . "$keys")" != "$(jq -c tostream "$keys")" ]; then
+  echo "$keys is not one JSON object with each member named once" >&2
   exit 1
 fi
 if extra=$(jq -er 'keys - ["pairs"] | select(length > 0) | join(", ")' "$keys"); then

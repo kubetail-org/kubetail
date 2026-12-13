@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:kubetail:cli-update:v1",
+  "title": "Kubetail CLI update manifest",
+  "description": "The payload of a DSSE envelope of type application/vnd.kubetail.cli-update.v1+json: the latest final release of the CLI, which the CLI's notice names. It names no file: the CLI installs nothing. cli/internal/updatecheck verifies it.",
+  "type": "object",
+  "required": ["version", "channel"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "$ref": "urn:kubetail:update-manifest#/$defs/version" },
+    "channel": { "$ref": "urn:kubetail:update-manifest#/$defs/channel" }
+  }
+}

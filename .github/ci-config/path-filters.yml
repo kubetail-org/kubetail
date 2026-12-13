@@ -31,6 +31,9 @@ cli:
   - .github/workflows/ci-cli.yml
   - .github/workflows/coverage-cli.yml
   - cli/**
+  # updatecheck's tests hold its fixtures to the CLI manifest's schema.
+  - apps/desktop/src-tauri/src/updater/schemas/cli-update.v1.schema.json
+  - apps/desktop/src-tauri/src/updater/schemas/update-manifest.schema.json
   - '!**/*.md'
 dashboard:
   - dashboard/**
