@@ -166,6 +166,7 @@ Each a test, named for the property, with a supplied clock and injected write re
 ## When it lands
 
 - **`cli/CLAUDE.md`**: the update check's line in *Commands*, the config key in *Config*, and the seams line in *Tests*.
+- **`apps/desktop/docs/update-keys.md`**: § *The CLI's keys* no longer says that nothing reads a CLI envelope.
 - **Root `CLAUDE.md`**: the release-tag bullet. Binaries released before this read `releases/latest` and parse `cli/v<semver>`, so the tag scheme and the repo's latest release stay a contract.
 - **ADR** in `docs/adr/`: the CLI checks a signed manifest in the background and only notifies, with what the notice promises and what it leaves to the next fetch. It says which part of [release each component by its own tag](../../adr/2026-11-09-release-each-component-by-its-own-tag.md) it changes, the CLI's lookup of the latest release, and that the tag contract stands.
 - Delete this spec and its row in the README.

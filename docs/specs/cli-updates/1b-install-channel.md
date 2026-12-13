@@ -2,7 +2,7 @@
 
 How the CLI knows whether a package manager owns its install. Step 2b makes no check on an install that one does.
 
-Needs: step 0, landed on `wip/cli-updates`: `cli/internal/updatecheck` starts empty.
+Needs: step 0, landed on `wip/cli-updates`.
 
 ## Design
 
