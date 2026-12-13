@@ -36,7 +36,6 @@ Every step in a wave can be built at the same time. Each is one PR into `wip/cli
 
 | Step | Spec | Needs | Status |
 |---|---|---|---|
-| 2a | [Publication](2a-publication.md) | 1a | Planned |
 | 2b | [The check](2b-check.md) | 1a, 1b | Planned |
 | 3 | [Dashboard and web](3-dashboard-and-web.md) | 0 | Planned |
 
@@ -47,11 +46,11 @@ A maintainer does these. The first two come before `wip/cli-updates` lands, sinc
 1. Make two pairs and commit their public keys (`apps/desktop/docs/update-keys.md`, *The CLI's keys* and *Set up*).
 2. Create the `cli-update-signing` environment and set slot 1's two secrets.
 3. Give the `updates` environment's AWS role what the upload job uses, scoped to the CLI's envelope: `s3:ListBucket` on the bucket for the listing the job sends, whose prefix is `cli/stable/latest.json`, and `s3:GetObject` and `s3:PutObject` on `cli/stable/latest.json`. The job lists and downloads the live envelope before it checks the upload. Run the listing with the role, on the empty prefix, before the first publication.
-4. After the first signed final is published, remove step 2a's bootstrap condition from the daily check, and set `FIRST_VERSION` in `check-channels-cli.yml` and `publish-cli-macports.yml` to that final.
+4. After the first signed final is published, remove `BOOTSTRAP_VERSION` and its exception from `check-channels-cli.yml`'s `updates-envelope` job, and set `FIRST_VERSION` in `check-channels-cli.yml` and `publish-cli-macports.yml` to that final.
 
 ## Rollout
 
-The endpoint starts absent, which a check reads as no update. `cli/v0.18.3`, the latest final, was released before `release-cli.yml` signed `SHA512SUMS`, so step 2a's signer refuses it and nothing seeds the endpoint by hand. The first final released after this lands carries both the check and the signed lists, and its publication writes the first envelope. No step makes an exception to a signature check.
+The endpoint starts absent, which a check reads as no update. `cli/v0.18.3`, the latest final, was released before `release-cli.yml` signed `SHA512SUMS`, so `publish-cli-updates.yml` refuses it and nothing seeds the endpoint by hand. The first final released after this lands carries both the check and the signed lists, and its publication writes the first envelope. No step makes an exception to a signature check.
 
 ## When it lands
 

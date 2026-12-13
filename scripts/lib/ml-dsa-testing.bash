@@ -93,16 +93,16 @@ update_test_keys() {
     pairs=$(jq --argjson pair "$(update_test_pair_json "$dir" "$name")" '. + [$pair]' <<<"$pairs")
   done
   jq -n --argjson pairs "$pairs" '{$pairs}' >"$dir/update-keys.json"
-  DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_1=$(cat "$dir/$1.pem")
-  DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_1=$(cat "$dir/$1.p384.pem")
-  export DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_1 DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_1
+  update_test_slot "$dir" 1 "$1"
 }
 
 # update_test_slot <dir> <slot> <pair> exports a pair update_test_pair made as
-# the slot's signing secrets.
+# the slot's signing secrets, the desktop's unless UPDATE_TEST_SECRET names
+# another product's prefix (CLI_UPDATE).
 update_test_slot() {
-  export "DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_$2=$(cat "$1/$3.pem")"
-  export "DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_$2=$(cat "$1/$3.p384.pem")"
+  local secret=${UPDATE_TEST_SECRET:-DESKTOP_UPDATE}
+  export "${secret}_MLDSA87_SIGNING_KEY_$2=$(cat "$1/$3.pem")"
+  export "${secret}_ECDSAP384_SIGNING_KEY_$2=$(cat "$1/$3.p384.pem")"
 }
 
 # update_test_edit_keys <dir> <jq argument>... rewrites <dir>/update-keys.json

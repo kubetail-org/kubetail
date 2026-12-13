@@ -1466,6 +1466,85 @@ jobs:
           path: ${{ runner.temp }}/results/*.txt
           retention-days: 1
 
+  # The CLI's update envelope on updates.kubetail.com, verified by the CLI's
+  # own code against the pairs main lists (cli/internal/updatecheck/cmd/
+  # check-update-envelope). It must offer the latest final, whose SHA512SUMS
+  # statement the release key pair signed, so a forgery that passes needs an
+  # update pair and the release key pair. It reads no secret. Ubuntu 26.04 has
+  # OpenSSL 3.5, the first to verify ML-DSA.
+  updates-envelope:
+    name: Updates · Envelope
+    needs: plan
+    runs-on: ubuntu-26.04
+    env:
+      # Until the first signed final is published over it, the latest final is
+      # this one, which has no SHA512SUMS and no envelope. A maintainer removes
+      # the exception after the first publication.
+      BOOTSTRAP_VERSION: 0.18.3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-environment
+        with:
+          setup-go: "true"
+
+      # Every page: the other components' releases can push the CLI's latest
+      # final past any fixed limit. bash runs with pipefail, so a page that
+      # fails fails the step rather than leaving an older final, and the
+      # bootstrap exception, in force.
+      - name: Find the latest final
+        id: latest
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh api --paginate repos/kubetail-org/kubetail/releases \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name
+              | select(test("^cli/v[0-9]+\\.[0-9]+\\.[0-9]+$")) | ltrimstr("cli/v")' \
+            | sort -V | tail -n 1)
+          if [ -z "$latest" ]; then
+            echo "::error::No CLI final is published"
+            exit 1
+          fi
+          echo "latest final: $latest"
+          echo "version=$latest" >> "$GITHUB_OUTPUT"
+
+      - name: Verify the release's statement
+        if: ${{ steps.latest.outputs.version != env.BOOTSTRAP_VERSION }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.latest.outputs.version }}
+        run: |
+          gh release download "cli/v$VERSION" --repo kubetail-org/kubetail --dir release \
+            --pattern SHA512SUMS --pattern SHA512SUMS.sig --pattern SHA512SUMS.p384.sig
+          bash scripts/verify-release-statement.sh "cli/v$VERSION" release
+
+      # During bootstrap a 404 or a 403 passes, and an envelope that is served
+      # must still verify.
+      - name: Check
+        working-directory: ./cli
+        env:
+          GOWORK: "off"
+          VERSION: ${{ steps.latest.outputs.version }}
+        run: |
+          allow_absent=()
+          if [ "$VERSION" = "$BOOTSTRAP_VERSION" ]; then
+            allow_absent=(-allow-absent)
+          fi
+          mkdir -p "$RUNNER_TEMP/results"
+          go run ./internal/updatecheck/cmd/check-update-envelope "${allow_absent[@]}" "$VERSION" \
+            > "$RUNNER_TEMP/results/updates.txt"
+          cat "$RUNNER_TEMP/results/updates.txt"
+
+      - name: Upload result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: version-cli-updates
+          path: ${{ runner.temp }}/results/*.txt
+          retention-days: 1
+
   summary:
     name: Report · Failures
     needs:
@@ -1492,6 +1571,7 @@ jobs:
       - windows-scoop
       - linux-snapcraft
       - windows-winget
+      - updates-envelope
     runs-on: ubuntu-24.04
     if: always() && needs.plan.result == 'success'
     steps:
@@ -1630,4 +1710,13 @@ jobs:
 
             table WinGet OS amd64 arm64
             row windows winget_windows_amd64 -
+            echo ""
+
+            echo "## Updates"
+            echo ""
+            if [ -s results/updates.txt ]; then
+              echo "\`cli/stable/latest.json\` $(cat results/updates.txt)."
+            else
+              echo "The check failed."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"

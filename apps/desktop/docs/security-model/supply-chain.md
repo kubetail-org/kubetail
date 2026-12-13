@@ -344,11 +344,11 @@ What our jobs run, what a build installs and what a release signs are each pinne
 
 ### SUPPLY-39
 
-- **Where:** `.github/workflows/publish-desktop-updates.yml`, `scripts/check-update-upload.sh`, `scripts/download-live-update-envelope.sh`, `scripts/check-desktop-release-published.sh`, `scripts/verify-release-checksums.sh`
+- **Where:** `.github/workflows/publish-desktop-updates.yml`, `scripts/check-update-upload.sh`, `scripts/download-live-update-envelope.sh`, `scripts/check-release-published.sh`, `scripts/verify-release-checksums.sh`
 - Note: `sign` requires the release key pair's signatures over `SHA512SUMS` for `desktop/v<version>` and the manifest's line in it, against `main`'s `release-keys.json`, and the manifest's attestation by `release-desktop.yml` at the tag.
 - Note: `upload` checks with `scripts/check-update-upload.sh` before it writes: it refuses a rollback of the live envelope without `force`, and anything but `latest.json` for the version, of the desktop's payload type, with a signature under each key id of at least one listed pair (`scripts/check-update-upload.bats`). It needs `verify` first, which checks the envelope with the app's own `manifest::verify` against `main`'s list and requires the version (`examples/verify_update_envelope.rs`), so an envelope every app would refuse never replaces the live one.
 - Note: the check reads the live envelope; a listing or a download that fails fails the job, so none read means none live. Only the key `<prefix>/latest.json` is read, so a longer key cannot stand in for it (`scripts/download-live-update-envelope.bats`).
-- Note: the release must be a published final when the run plans, when `sign` starts after its approval, and before `upload` writes (`scripts/check-desktop-release-published.bats`).
+- Note: the release must be a published final when the run plans, when `sign` starts after its approval, and before `upload` writes (`scripts/check-release-published.bats`).
 - Note: the AWS role, the bucket and the distribution are made by hand; the role trusts only the `updates` environment, which holds no secrets.
 
 ### SUPPLY-40
