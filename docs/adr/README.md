@@ -122,4 +122,5 @@ The root `CLAUDE.md` asks code comments and docs to describe only the current co
 | 2026-12-06 | [Sign releases with ML-DSA-87](2026-12-06-sign-releases-with-ml-dsa-87.md) | repo | Accepted |
 | 2026-12-11 | [Run the publish workflows from one caller](2026-12-11-run-the-publish-workflows-from-one-caller.md) | repo | Accepted |
 | 2026-12-12 | [Pass secrets to the called publish workflows](2026-12-12-pass-secrets-to-the-called-publish-workflows.md) | repo | Accepted |
+| 2026-12-12 | [Give the CLI update key pairs of its own](2026-12-12-give-the-cli-update-key-pairs-of-its-own.md) | cli | Accepted |
 | 2026-11-09 | [Share informers and gate each caller with an access review](2026-11-09-share-informers-and-gate-each-caller-with-an-access-review.md) | shared | Accepted |

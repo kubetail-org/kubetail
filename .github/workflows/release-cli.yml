@@ -490,6 +490,24 @@ jobs:
           path: assets
           merge-multiple: true
 
+      # A CLI built with placeholder or malformed keys could never verify an
+      # update manifest, so no such build becomes a release, dry run included.
+      # The keys are read from the archive the binaries were built from, which
+      # a dry run does not check out. A tag without the file builds a CLI that
+      # embeds no update keys.
+      - name: Check the update keys
+        env:
+          VERSION: ${{ needs.config.outputs.version }}
+        run: |
+          keys="kubetail-$VERSION/cli/internal/updatecheck/update-keys.json"
+          tar -tzf "assets/kubetail-$VERSION-vendored.tar.gz" >"$RUNNER_TEMP/source-files"
+          if ! grep -qxF "$keys" "$RUNNER_TEMP/source-files"; then
+            echo "::notice::this tag's CLI embeds no update keys, so there are none to check"
+            exit 0
+          fi
+          tar -C "$RUNNER_TEMP" -xzf "assets/kubetail-$VERSION-vendored.tar.gz" "$keys"
+          bash scripts/check-update-keys.sh "$RUNNER_TEMP/$keys"
+
       - name: Write and sign the checksums
         if: ${{ needs.config.outputs.dry_run == 'false' }}
         env:

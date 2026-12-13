@@ -31,6 +31,25 @@ openssl pkey -in update-<date>-ml-dsa-87.pem -pubout -outform DER | openssl dgst
 carries the two signatures of each pair that signs, each under its key's id. An app accepts it when
 both keys of a pair in its list have signed it.
 
+## The CLI's keys
+
+The `kubetail` CLI trusts a list of pairs of its own, handled as the app's are under other names.
+It installs nothing: its manifest names only a version, for a notice. Nothing publishes or reads a
+CLI envelope yet, so its keys guard nothing until the CLI's publication and check are built.
+
+| What | The app's | The CLI's |
+| --- | --- | --- |
+| The pairs a build trusts | `src-tauri/update-keys.json` | `cli/internal/updatecheck/update-keys.json` |
+| Envelope | `desktop/stable/latest.json` | `cli/stable/latest.json` |
+| Payload type | `application/vnd.kubetail.desktop-update.v1+json` | `application/vnd.kubetail.cli-update.v1+json` |
+| Environment | `desktop-update-signing` | `cli-update-signing` |
+| Secrets | `DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_<n>`, `DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_<n>` | `CLI_UPDATE_MLDSA87_SIGNING_KEY_<n>`, `CLI_UPDATE_ECDSAP384_SIGNING_KEY_<n>` |
+| Refuses placeholders | `release-desktop.yml` | `release-cli.yml` |
+
+Make, add and remove the CLI's pairs with the steps below and these names; *The one rule* holds
+for an installed CLI. Make every key new: nothing compares the CLI's keys with the app's or the
+release key pair's.
+
 ## The one rule
 
 **An installed app keeps the list it was built with.** To reach it, publication must sign with at

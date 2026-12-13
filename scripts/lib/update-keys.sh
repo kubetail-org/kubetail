@@ -1,20 +1,26 @@
 # shellcheck shell=sh
 # Sourced, after ml-dsa.sh, ecdsa.sh and release-keys.sh, by the scripts that
-# read the desktop updater's update-keys.json: check-update-keys.sh and
-# sign-update-manifest.sh. Its `pairs` lists the pairs an app built from it
-# trusts, each an ML-DSA-87 and an ECDSA P-384 key, numbered here from 1.
+# read a product's update-keys.json, the desktop app's or the CLI's:
+# check-update-keys.sh and sign-update-manifest.sh. Its `pairs` lists the
+# pairs a build from it trusts, each an ML-DSA-87 and an ECDSA P-384 key,
+# numbered here from 1. A native Windows jq ends its lines with CRLF, so the
+# carriage returns are dropped from what it prints.
 
 # update_keys_count <update-keys.json> prints how many pairs the file lists.
 update_keys_count() {
-	jq -er '.pairs | arrays | length' "$1" 2>/dev/null || {
+	_count=$(jq -er '.pairs | arrays | length' "$1" 2>/dev/null) || {
 		echo "$1 has no list of pairs" >&2
 		return 1
 	}
+	printf '%s\n' "$_count" | tr -d '\r'
 }
 
 # update_keys_pair <update-keys.json> <n> <dir> writes the nth pair's keys to
 # <dir>/pair-<n>.ml_dsa_87.pem and <dir>/pair-<n>.ecdsa_p384.pem. Fails when
-# either key is absent or empty, a placeholder, or not of its algorithm.
+# either key is absent or empty, a placeholder, or not of its algorithm, and
+# when its string is not exactly its DER's base64: a shell variable drops a
+# NUL and a trailing newline, and openssl takes nonzero trailing bits, which
+# the CLI's and the desktop's readers refuse.
 update_keys_pair() {
 	for _alg in ml_dsa_87 ecdsa_p384; do
 		_b64=$(jq -r --argjson i "$(($2 - 1))" --arg alg "$_alg" \
@@ -22,11 +28,18 @@ update_keys_pair() {
 			echo "$1 is not a JSON object" >&2
 			return 1
 		}
+		_b64=$(printf '%s' "$_b64" | tr -d '\r')
 		if [ -z "$_b64" ]; then
 			echo "$1 has no $_alg key in pair $2" >&2
 			return 1
 		fi
 		release_key_decode "$_b64" "$1's pair $2 $_alg key" "$_alg" "$3/pair-$2.$_alg.pem" || return
+		_der64=$(openssl pkey -pubin -in "$3/pair-$2.$_alg.pem" -outform DER | openssl base64 -A)
+		jq -e --argjson i "$(($2 - 1))" --arg alg "$_alg" --arg want "$_der64" \
+			'.pairs[$i][$alg] == $want' "$1" >/dev/null || {
+			echo "$1's pair $2 $_alg key is not its DER's base64 alone" >&2
+			return 1
+		}
 	done
 }
 
