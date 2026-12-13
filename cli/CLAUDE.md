@@ -49,8 +49,9 @@ CI also runs `make staticcheck-cli`.
 
 `loadServerConfig` starts from the Dashboard's `DefaultConfig()` and sets the environment (`desktop`, or `cluster` with `--in-cluster`), the address, the kubeconfig, the CLI's version and the local storage directory. If the port is taken it listens on a free one. `--test` loads the config, prints `ok` and exits without starting a server; CI's Alpine build uses it as a smoke test.
 
-## Update keys
+## Updates
 
+- **`internal/updatecheck.InstallChannel` names the package manager that owns the install, or `direct`**: the id in the marker `<prefix>/lib/kubetail/install-channel` for `<prefix>/bin/kubetail` (empty: `unknown`), else a path rule in `install_channel_{unix,windows}.go`. A failed lookup or a bad marker is an error, never `direct`. A new channel installs the marker or adds a rule. `kubetail version` prints it; scripts parse `--version`: keep it. → [ADR](../docs/adr/2026-12-13-know-a-managed-install-by-a-marker-or-its-path.md)
 - **`internal/updatecheck.Verify` reads the DSSE envelope's payload only once both keys of one listed pair have signed it**: ML-DSA-87 and ECDSA P-384. It then requires the CLI's payload type, the `stable` channel and a final version. It reads an envelope as the desktop's `manifest::verify` does: change both together.
 - **The pairs are `pairs` in the embedded `internal/updatecheck/update-keys.json`**; [`update-keys.md`](../apps/desktop/docs/update-keys.md) says how to make and change them. A placeholder, an empty key, verifies nothing, and `release-cli.yml` refuses it (`scripts/check-update-keys.sh`). → [ADR](../docs/adr/2026-12-12-give-the-cli-update-key-pairs-of-its-own.md)
 - **`internal/updatecheck/testdata` is written by the desktop's `src/updater/testdata/make-fixtures.sh`**; rerun it, never edit one. The manifest's schema is the desktop's `schemas/cli-update.v1.schema.json`.
