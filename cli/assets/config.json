@@ -1,7 +1,8 @@
 {
   "version": 1,
   "general": {
-    "kubeconfig": ""
+    "kubeconfig": "",
+    "update-check": true
   },
   "commands": {
     "logs": {

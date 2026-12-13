@@ -36,7 +36,6 @@ Every step in a wave can be built at the same time. Each is one PR into `wip/cli
 
 | Step | Spec | Needs | Status |
 |---|---|---|---|
-| 2b | [The check](2b-check.md) | 1a, 1b | Planned |
 | 3 | [Dashboard and web](3-dashboard-and-web.md) | 0 | Planned |
 
 ## By hand
