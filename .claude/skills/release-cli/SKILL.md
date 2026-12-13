@@ -30,7 +30,23 @@ Tag and push a new semver release for the `cli` component.
    - If it finds nothing to release, stop.
    - Take its recommended version as `{X.Y.Z}`, or the alternative it offers if the user picks that.
 
-4. **Confirm with user before tagging** — present a summary:
+4. **Show the packages' status** — `check-builds.yml` builds the CLI's vendored source from `main` nightly, so its latest run is usually from the night before and HEAD's commit may have none. List the latest runs on `main`, scheduled and dispatched:
+
+   ```sh
+   gh run list --repo kubetail-org/kubetail --workflow check-builds.yml --branch main --limit 5 \
+     --json databaseId,headSha,event,status,conclusion,createdAt,url
+   ```
+
+   For the latest run, and for HEAD's commit's run if it has one and it is another, show the CLI jobs:
+
+   ```sh
+   gh run view {run id} --repo kubetail-org/kubetail --json jobs \
+     --jq '.jobs[] | select(.name | startswith("cli / ")) | [.name, .status, .conclusion] | @tsv'
+   ```
+
+   Report each run's commit, whether it is HEAD's, and any CLI job that failed, was cancelled or is still running. If HEAD's commit has no run, say so: the user can dispatch the CLI's checks alone with `gh workflow run check-builds-cli.yml --repo kubetail-org/kubetail --ref main` and wait for it; find that run with `gh run list --repo kubetail-org/kubetail --workflow check-builds-cli.yml --branch main --limit 1`, and read its jobs without the `cli / ` prefix. Then ask whether to continue. This step informs; the user decides.
+
+5. **Confirm with user before tagging** — present a summary:
 
    ```
    Component | Current tag  | New tag      | Reason
@@ -40,7 +56,7 @@ Tag and push a new semver release for the `cli` component.
 
    Wait for explicit user confirmation before proceeding.
 
-5. **Tag and push**:
+6. **Tag and push**:
 
    ```sh
    git tag -s cli/v{X.Y.Z} -m "release: cli/v{X.Y.Z}"
@@ -49,7 +65,7 @@ Tag and push a new semver release for the `cli` component.
 
    Confirm the push succeeded.
 
-6. **Write the notes** — `release-cli.yml` opens a draft release for the tag. Once it has, tell the user to run `/release-notes cli cli/v{X.Y.Z}`, which writes the notes to the draft. The user publishes the draft on GitHub.
+7. **Write the notes** — `release-cli.yml` opens a draft release for the tag. Once it has, tell the user to run `/release-notes cli cli/v{X.Y.Z}`, which writes the notes to the draft. The user publishes the draft on GitHub.
 
 ## Rules
 

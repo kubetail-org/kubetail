@@ -29,7 +29,7 @@ on:
 
 jobs:
   config:
-    name: Configure workflow
+    name: Plan
     runs-on: ubuntu-slim
     outputs:
       version: ${{ steps.config.outputs.version }}
@@ -53,7 +53,7 @@ jobs:
           fi
 
   prepare:
-    name: Prepare source
+    name: Prepare · Source
     needs: config
     runs-on: ubuntu-24.04
     steps:
@@ -67,35 +67,33 @@ jobs:
           setup-node: "true"
           setup-go: "true"
 
-      - name: Build frontend
-        working-directory: dashboard-ui
-        run: |
-          pnpm install
-          pnpm build
-
-      - name: Vendor backend
+      - name: Build vendored source
         env:
-          GOWORK: "off"
-        run: |
-          rm -rf modules/dashboard/website
-          mv dashboard-ui/dist modules/dashboard/website
-          cd modules/cli
-          go mod vendor
+          VERSION: ${{ needs.config.outputs.version }}
+        run: make build-cli-vendored-source
 
-      - name: Clean up source directory
-        run: |
-          rm -rf .git
-          rm -rf dashboard-ui/node_modules
+      # The release job collects every assets-* artifact.
+      - name: Upload vendored source
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: assets-vendored-source
+          path: bin/cli-source/*
+
+      # The binaries and the SBOM are built from the archive's files.
+      - name: Unpack vendored source
+        env:
+          VERSION: ${{ needs.config.outputs.version }}
+        run: tar -C "$RUNNER_TEMP" -xzf "bin/cli-source/kubetail-${VERSION}-vendored.tar.gz"
 
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: source
-          path: .
+          path: ${{ runner.temp }}/kubetail-${{ needs.config.outputs.version }}
           include-hidden-files: true
 
   sbom:
-    name: Generate SBOM
+    name: Build · SBOM
     needs: [config, prepare]
     runs-on: ubuntu-24.04
     steps:
@@ -110,12 +108,12 @@ jobs:
         run: mkdir -p sbom
 
       - name: Generate SPDX SBOM
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         env:
           SYFT_SOURCE_NAME: kubetail
           SYFT_SOURCE_VERSION: ${{ needs.config.outputs.version }}
         with:
-          path: kubetail-cli/modules/cli
+          path: kubetail-cli/cli
           format: spdx-json
           output-file: sbom/kubetail-${{ needs.config.outputs.version }}.spdx.json
           upload-artifact: false
@@ -130,7 +128,7 @@ jobs:
           path: sbom
 
   build:
-    name: Build binaries
+    name: Build · Binaries
     needs: [config, prepare]
     strategy:
       matrix:
@@ -181,16 +179,16 @@ jobs:
           path: kubetail-cli
 
       - name: Build binary
-        working-directory: kubetail-cli/modules/cli
+        working-directory: kubetail-cli/cli
         env:
           GOWORK: "off"
           CGO_ENABLED: 0
           GOOS: ${{ matrix.os }}
           GOARCH: ${{ matrix.arch }}
-          LDFLAGS: "-s -w -X 'github.com/kubetail-org/kubetail/modules/cli/cmd.version=${{ needs.config.outputs.version }}'"
+          LDFLAGS: "-s -w -X 'github.com/kubetail-org/kubetail/cli/cmd.version=${{ needs.config.outputs.version }}'"
         shell: bash
         run: |
-          go build -mod=vendor -ldflags="${LDFLAGS}" -o ../../bin/kubetail .
+          go build -mod=vendor -ldflags="${LDFLAGS}" -o ../bin/kubetail .
 
       - name: Append os/arch to binary file name
         working-directory: kubetail-cli
@@ -206,7 +204,7 @@ jobs:
           name: assets-${{ matrix.os }}-${{ matrix.arch }}
 
   sign-darwin:
-    name: Sign darwin binaries
+    name: Sign · Binaries (darwin, ${{ matrix.arch }})
     needs: [config, build]
     if: ${{ needs.config.outputs.dry_run == 'false' }}
     environment: production
@@ -271,7 +269,7 @@ jobs:
           overwrite: true
 
   sign-windows:
-    name: Create windows zip and sign binaries
+    name: Sign · Binaries (windows, ${{ matrix.arch }})
     needs: [config, build]
     if: ${{ needs.config.outputs.dry_run == 'false' }}
     environment: production
@@ -308,7 +306,7 @@ jobs:
           overwrite: true
 
       - name: Sign Windows Binaries
-        uses: signpath/github-action-submit-signing-request@f6d04783b4569d051e0c80105fe66e82819d0092 # v3.0
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
         with:
           api-token: "${{ secrets.SIGNPATH_API_TOKEN }}"
           organization-id: "${{ vars.SIGNPATH_ORGANIZATION_ID }}"
@@ -332,7 +330,7 @@ jobs:
   # Checks the artifacts the release job downloads, not the files the signing
   # jobs held, so a binary that reaches the release unsigned fails here.
   verify-signatures:
-    name: Verify signatures
+    name: Verify · Binaries
     needs: [config, sign-darwin, sign-windows]
     if: ${{ needs.config.outputs.dry_run == 'false' }}
     runs-on: ${{ matrix.runner }}
@@ -402,7 +400,7 @@ jobs:
           if ($failed) { exit 1 }
 
   package-tarball:
-    name: Create gzipped tarballs
+    name: Package · Binaries
     # On a dry run the signing jobs are skipped and the unsigned build
     # artifacts, which carry the same names, are packaged instead.
     needs: [config, build, sign-darwin, sign-windows, verify-signatures]
@@ -462,19 +460,29 @@ jobs:
           path: out
 
   release:
-    name: Create GitHub release
+    name: Release · GitHub
     needs: [config, sbom, package-tarball]
     # A skipped signing job upstream would skip this job by default.
     if: ${{ !failure() && !cancelled() }}
-    # An empty name runs the job outside any environment.
-    environment: ${{ needs.config.outputs.dry_run == 'false' && 'production' || '' }}
-    runs-on: ubuntu-24.04
+    # The release key and the release-time copy of the GPG key. A dry run
+    # enters no environment and signs with throwaway keys. An empty name runs
+    # the job outside any environment.
+    environment: ${{ needs.config.outputs.dry_run == 'false' && 'release-signing' || '' }}
+    # Its OpenSSL is 3.5, the first to sign ML-DSA.
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
       # Build provenance, signed keylessly with the job's identity.
       id-token: write
       attestations: write
     steps:
+      # For the signing scripts and release-keys.json, at the tag a release is
+      # cut from.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.config.outputs.dry_run == 'false' && format('refs/tags/cli/v{0}', needs.config.outputs.version) || github.sha }}
+          persist-credentials: false
+
       - name: Download binaries
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -482,43 +490,51 @@ jobs:
           path: assets
           merge-multiple: true
 
-      - name: Download vendored source
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: source
-          path: kubetail-${{ needs.config.outputs.version }}
-
-      - name: Create vendored tarball
+      # A CLI built with placeholder or malformed keys could never verify an
+      # update manifest, so no such build becomes a release, dry run included.
+      # The keys are read from the archive the binaries were built from, which
+      # a dry run does not check out. A tag without the file builds a CLI that
+      # embeds no update keys.
+      - name: Check the update keys
         env:
           VERSION: ${{ needs.config.outputs.version }}
         run: |
-          tar -czf "assets/kubetail-${VERSION}-vendored.tar.gz" "kubetail-${VERSION}"
+          keys="kubetail-$VERSION/cli/internal/updatecheck/update-keys.json"
+          tar -tzf "assets/kubetail-$VERSION-vendored.tar.gz" >"$RUNNER_TEMP/source-files"
+          if ! grep -qxF "$keys" "$RUNNER_TEMP/source-files"; then
+            echo "::notice::this tag's CLI embeds no update keys, so there are none to check"
+            exit 0
+          fi
+          tar -C "$RUNNER_TEMP" -xzf "assets/kubetail-$VERSION-vendored.tar.gz" "$keys"
+          bash scripts/check-update-keys.sh "$RUNNER_TEMP/$keys"
 
-      - name: Generate SHA-256 checksums
-        working-directory: ./assets
-        run: |
-          sha256sum * > SHA256SUMS
-
-      - name: Import GPG key
+      - name: Write and sign the checksums
         if: ${{ needs.config.outputs.dry_run == 'false' }}
-        uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd # v7.0.0
-        with:
-          gpg_private_key: ${{ secrets.KUBETAIL_BOT_GPG_SIGNING_KEY }}
-          passphrase: ${{ secrets.KUBETAIL_BOT_GPG_PASSWORD }}
-          fingerprint: ${{ vars.KUBETAIL_BOT_GPG_SIGNING_KEY_FINGERPRINT }}
+        env:
+          VERSION: ${{ needs.config.outputs.version }}
+          RELEASE_MLDSA87_SIGNING_KEY: ${{ secrets.RELEASE_MLDSA87_SIGNING_KEY }}
+          RELEASE_ECDSAP384_SIGNING_KEY: ${{ secrets.RELEASE_ECDSAP384_SIGNING_KEY }}
+        run: bash scripts/write-release-checksums.sh "cli/v$VERSION" assets
 
-      - name: Sign SHA256SUMS with GPG
+      - name: Write and sign the checksums with throwaway keys
+        if: ${{ needs.config.outputs.dry_run == 'true' }}
+        env:
+          VERSION: ${{ needs.config.outputs.version }}
+        run: bash scripts/write-release-checksums.sh --throwaway-keys "cli/v$VERSION" assets
+
+      # Before any third-party action runs with the job's token: the script
+      # removes the key when it ends.
+      - name: Sign the checksums with GPG
         if: ${{ needs.config.outputs.dry_run == 'false' }}
-        working-directory: ./assets
-        run: |
-          gpg --armor --detach-sign SHA256SUMS
+        env:
+          GPG_SIGNING_KEY: ${{ secrets.KUBETAIL_BOT_GPG_SIGNING_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.KUBETAIL_BOT_GPG_PASSWORD }}
+          GPG_FINGERPRINT: ${{ vars.KUBETAIL_BOT_GPG_SIGNING_KEY_FINGERPRINT }}
+        run: bash scripts/sign-release-gpg.sh assets/SHA256SUMS assets/SHA512SUMS
 
-      # Unload the key before any third-party action runs with the job's token.
-      - name: Cleanup GPG
-        if: always()
-        run: |
-          gpgconf --kill gpg-agent
-          rm -rf ~/.gnupg
+      - name: Sign the checksums with a throwaway GPG key
+        if: ${{ needs.config.outputs.dry_run == 'true' }}
+        run: bash scripts/sign-release-gpg.sh --throwaway-key assets/SHA256SUMS assets/SHA512SUMS
 
       - name: Attest build provenance
         if: ${{ needs.config.outputs.dry_run == 'false' }}
@@ -530,10 +546,10 @@ jobs:
         if: ${{ needs.config.outputs.dry_run == 'true' }}
         run: |
           ls -lah assets/*
-          cat assets/SHA256SUMS
+          cat assets/SHA256SUMS assets/SHA512SUMS
 
       - name: Create release
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         if: ${{ needs.config.outputs.dry_run == 'false' }}
         with:
           tag_name: cli/v${{ needs.config.outputs.version }}

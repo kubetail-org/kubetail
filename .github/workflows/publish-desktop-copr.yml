@@ -1,0 +1,147 @@
+name: publish-desktop-copr
+
+# Publishes a desktop final to the kubetail COPR project as kubetail-desktop,
+# built from the release's vendored source by the spec render-copr-spec.sh
+# prints from the triggering ref's template and script and the archive's Go
+# and Rust floors, so a dispatch from main can re-publish a release with fixed
+# packaging. A pre-release sends no `released`, and the project's one
+# repository would carry an rc to every user, so only finals are published.
+# check-builds-desktop.yml builds and installs the spec's package from main's
+# files daily.
+
+permissions:
+  contents: read
+
+on:
+  # publish.yml calls it when a release is published. A called workflow sees
+  # the caller's event, so the steps read the tag; the inputs serve a dispatch.
+  workflow_call:
+    inputs:
+      version:
+        description: "Version to publish"
+        required: false
+        type: string
+      dry_run:
+        description: "Dry run"
+        required: false
+        type: boolean
+        default: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish"
+        required: true
+        type: string
+      dry_run:
+        description: "Dry run"
+        required: false
+        type: boolean
+        default: true
+
+jobs:
+  publish:
+    name: Publish · COPR
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && (github.event_name == 'workflow_dispatch'
+        || startsWith(github.event.release.tag_name, 'desktop/v'))
+    environment: production
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Config
+        id: config
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]; then
+            version="$INPUT_VERSION"
+            dry_run="$INPUT_DRY_RUN"
+          else
+            version="${RELEASE_TAG#desktop/v}"
+            dry_run="false"
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Not a desktop final: $version" >&2
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "dry_run=$dry_run"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Checkout kubetail repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/ci-config/copr
+            apps/desktop/scripts
+          sparse-checkout-cone-mode: false
+          fetch-depth: 1
+          path: kubetail
+
+      - name: Install dependencies
+        run: |
+          pip3 install --user copr-cli
+
+      - name: Configure copr-cli
+        env:
+          COPR_LOGIN: ${{ vars.COPR_LOGIN }}
+          COPR_TOKEN: ${{ secrets.COPR_TOKEN }}
+        run: |
+          mkdir -p ~/.config
+          cat > ~/.config/copr <<EOF
+          [copr-cli]
+          login = $COPR_LOGIN
+          username = kubetail
+          token = $COPR_TOKEN
+          copr_url = https://copr.fedorainfracloud.org
+          EOF
+
+      # The release's own archive, whose go.mod and rust-toolchain.toml give the
+      # Go and Rust the spec requires.
+      - name: Download vendored source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.config.outputs.version }}
+        run: |
+          gh release download "desktop/v$VERSION" --dir downloads \
+            --pattern "kubetail-desktop-$VERSION-vendored.tar.gz"
+
+      - name: Render the spec
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+        run: |
+          bash kubetail/apps/desktop/scripts/render-copr-spec.sh "$VERSION" \
+            "downloads/kubetail-desktop-$VERSION-vendored.tar.gz" > kubetail-desktop.spec
+
+      # The project also builds the CLI for chroots the app does not support:
+      # it builds for Fedora, EPEL 10, RHEL 10 with EPEL and Mageia 10.
+      - name: Publish to copr
+        env:
+          DRY_RUN: ${{ steps.config.outputs.dry_run }}
+        run: |
+          mapfile -t chroots < <(python3 -c '
+          from copr.v3 import Client
+          client = Client.create_from_config_file()
+          print("\n".join(client.project_proxy.get("kubetail", "kubetail").chroot_repos))
+          ' | grep -E '^(fedora-([0-9]+|rawhide)|epel-10|rhel\+epel-10|mageia-10)-(x86_64|aarch64)$' | sort)
+          if [ "${#chroots[@]}" -eq 0 ]; then
+            echo "The kubetail project has no chroot the app supports" >&2
+            exit 1
+          fi
+          printf '%s\n' "${chroots[@]}"
+
+          if [ "$DRY_RUN" = "false" ]; then
+            copr-cli build --nowait "${chroots[@]/#/--chroot=}" kubetail ./kubetail-desktop.spec
+          else
+            cat kubetail-desktop.spec
+          fi
+
+      - name: Cleanup
+        if: always()
+        run: |
+          rm -f ~/.config/copr

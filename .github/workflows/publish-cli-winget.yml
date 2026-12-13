@@ -1,0 +1,219 @@
+name: publish-cli-winget
+
+# Opens a pull request on microsoft/winget-pkgs with a CLI final's manifests,
+# which install the release's Windows zips. A pre-release sends no `released`,
+# so only finals are published. cli/scripts/render-winget-manifest.sh renders
+# the manifests. check-channels-cli.yml checks the published channel daily;
+# check-builds-cli.yml validates main's manifests and installs from them
+# daily.
+
+permissions:
+  contents: read
+
+on:
+  # publish.yml calls it when a release is published. A called workflow sees
+  # the caller's event, so the steps read the tag; the inputs serve a dispatch.
+  workflow_call:
+    inputs:
+      version:
+        description: "Version to deploy"
+        required: false
+        type: string
+      dry_run:
+        description: "Dry run"
+        required: false
+        type: boolean
+        default: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to deploy"
+        required: true
+        type: string
+      dry_run:
+        description: "Dry run"
+        required: false
+        type: boolean
+        default: true
+
+jobs:
+  winget-release:
+    name: Publish · WinGet
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && (github.event_name == 'workflow_dispatch'
+        || startsWith(github.event.release.tag_name, 'cli/v'))
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      UPSTREAM_REPO: microsoft/winget-pkgs
+      FORK_REPO: kubetail-org/winget-pkgs
+    steps:
+      - name: Configure
+        id: config
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]; then
+            echo "version=$INPUT_VERSION" >> $GITHUB_OUTPUT
+            echo "dry_run=$INPUT_DRY_RUN" >> $GITHUB_OUTPUT
+          else
+            echo "version=${GITHUB_REF#refs/tags/cli/v}" >> $GITHUB_OUTPUT
+            echo "dry_run=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Checkout winget-pkgs upstream repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: "${{ env.UPSTREAM_REPO }}"
+          sparse-checkout: manifests/k/Kubetail/Kubetail
+          sparse-checkout-cone-mode: false
+          path: winget-pkgs
+          persist-credentials: false
+
+      - name: Checkout this repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            cli/scripts
+            .github/ci-config/winget
+          sparse-checkout-cone-mode: false
+          path: kubetail
+          persist-credentials: false
+
+      - name: Download SHA256SUMS
+        id: release-info
+        uses: robinraju/release-downloader@28fc21f50d76778e7023361aa1f863e717d3d56f # v1.13
+        with:
+          repository: kubetail-org/kubetail
+          tag: ${{ format('cli/v{0}', steps.config.outputs.version) }}
+          fileName: "SHA256SUMS"
+          out-file-path: "downloads"
+
+      - name: Render manifests
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+          DST_DIR: winget-pkgs/manifests/k/Kubetail/Kubetail/${{ steps.config.outputs.version }}
+          DRY_RUN: ${{ steps.config.outputs.dry_run }}
+        run: |
+          bash kubetail/cli/scripts/render-winget-manifest.sh "$VERSION" downloads/SHA256SUMS "$DST_DIR"
+
+          if [ "$DRY_RUN" == "true" ]; then
+            ls -lah "${DST_DIR}"
+            cat "${DST_DIR}"/*
+          fi
+
+      - name: Load kubetail-bot ssh key
+        uses: webfactory/ssh-agent@e83874834305fe9a4a2997156cb26c5de65a8555 # v0.10.0
+        with:
+          ssh-private-key: ${{ secrets.KUBETAIL_BOT_SSH_PRIVATE_KEY }}
+
+      - name: Configure gpg
+        uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd # v7.0.0
+        with:
+          gpg_private_key: ${{ secrets.KUBETAIL_BOT_GPG_SIGNING_KEY }}
+          passphrase: ${{ secrets.KUBETAIL_BOT_GPG_PASSWORD }}
+          fingerprint: ${{ vars.KUBETAIL_BOT_GPG_SIGNING_KEY_FINGERPRINT }}
+
+      - name: Configure git
+        working-directory: winget-pkgs
+        env:
+          BOT_NAME: ${{ vars.KUBETAIL_BOT_NAME }}
+          BOT_EMAIL: ${{ vars.KUBETAIL_BOT_EMAIL }}
+          GPG_FINGERPRINT: ${{ vars.KUBETAIL_BOT_GPG_SIGNING_KEY_FINGERPRINT }}
+        run: |
+          # Configure git
+          git config --local gpg.program gpg
+          git config --local commit.gpgsign true
+
+          git config --local user.name "$BOT_NAME"
+          git config --local user.email "$BOT_EMAIL"
+          git config --local user.signingkey "$GPG_FINGERPRINT"
+
+      - name: Commit changes and raise PR
+        working-directory: winget-pkgs
+        env:
+          GH_TOKEN: ${{ secrets.AMOREY_PAT }}
+          VERSION: ${{ steps.config.outputs.version }}
+          DRY_RUN: ${{ steps.config.outputs.dry_run }}
+          # Fail rather than wait on a prompt.
+          GIT_TERMINAL_PROMPT: "0"
+          GIT_SSH_COMMAND: ssh -o BatchMode=yes -o ConnectTimeout=30
+        run: |
+          BRANCH_NAME="release-kubetail-${VERSION}"
+          MANIFESTS_DIR="manifests/k/Kubetail/Kubetail/${VERSION}"
+
+          FORK_REPO_OWNER=${FORK_REPO%%/*}
+
+          retry() {
+            local attempt
+            for attempt in 1 2 3; do
+              "$@" && return 0
+              echo "attempt $attempt failed: $*" >&2
+              sleep $((attempt * 15))
+            done
+            "$@"
+          }
+
+          # A re-run after the PR was opened succeeds without opening another.
+          # --head matches the branch name alone, so the owner is filtered here.
+          open_pr="$(retry gh pr list \
+            --repo "$UPSTREAM_REPO" \
+            --head "${BRANCH_NAME}" \
+            --state open \
+            --json url,headRepositoryOwner \
+            --jq ".[] | select(.headRepositoryOwner.login == \"${FORK_REPO_OWNER}\") | .url")"
+          if [ -n "$open_pr" ]; then
+            echo "PR already open: $open_pr"
+            exit 0
+          fi
+
+          git remote add fork "git@github.com:${FORK_REPO}.git"
+
+          git switch -C "${BRANCH_NAME}"
+
+          git add "${MANIFESTS_DIR}"
+
+          if git diff --staged --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+
+          git commit -s -m "New version: Kubetail.Kubetail ${VERSION}"
+
+          if [ "$DRY_RUN" == "true" ]; then
+            ls -lah "${MANIFESTS_DIR}"
+            cat "${MANIFESTS_DIR}"/*
+            exit 0
+          fi
+
+          # The checkout is one commit deep, so the branch is first pointed at
+          # the commit's parent: without a base the fork advertises, git would
+          # send the whole tree instead of the manifests. A branch left by a
+          # run that failed before its PR has no PR, so it is replaced.
+          base_sha="$(git rev-parse HEAD^)"
+          branch_ref="refs/heads/${BRANCH_NAME}"
+          existing_ref="$(retry gh api "repos/${FORK_REPO}/git/matching-refs/heads/${BRANCH_NAME}" \
+            --jq ".[] | select(.ref == \"${branch_ref}\") | .ref")"
+          if [ -n "$existing_ref" ]; then
+            retry gh api --method PATCH "repos/${FORK_REPO}/git/${branch_ref}" \
+              -f sha="$base_sha" -F force=true > /dev/null
+          else
+            retry gh api --method POST "repos/${FORK_REPO}/git/refs" \
+              -f ref="$branch_ref" -f sha="$base_sha" > /dev/null
+          fi
+
+          retry git push --force --set-upstream fork "${BRANCH_NAME}"
+
+          retry gh pr create \
+            --repo "$UPSTREAM_REPO" \
+            --head "${FORK_REPO_OWNER}:${BRANCH_NAME}" \
+            --base master \
+            --title "New version: Kubetail.Kubetail version ${VERSION}" \
+            --body "This PR adds the manifest for Kubetail.Kubetail version ${VERSION}."
+
+      - name: Cleanup GPG
+        if: always()
+        run: rm -rf ~/.gnupg

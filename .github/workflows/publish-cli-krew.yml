@@ -1,0 +1,92 @@
+name: publish-cli-krew
+
+# Opens a pull request on krew-index, through krew-release-bot, with a CLI
+# final's plugin manifest, which installs the release's tarballs. A
+# pre-release sends no `released`, so only finals are published.
+# cli/scripts/render-krew-manifest.sh renders the manifest.
+# check-channels-cli.yml checks the published channel daily;
+# check-builds-cli.yml installs the plugin from main's manifest daily.
+
+permissions:
+  contents: read
+
+on:
+  # publish.yml calls it when a release is published. A called workflow sees
+  # the caller's event, so the steps read the tag; the inputs serve a dispatch.
+  workflow_call:
+    inputs:
+      version:
+        description: "Version to deploy"
+        required: false
+        type: string
+      dry_run:
+        description: "Dry run"
+        required: false
+        type: boolean
+        default: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to deploy"
+        required: true
+        type: string
+      dry_run:
+        description: "Dry run"
+        required: false
+        type: boolean
+        default: true
+
+jobs:
+  update-krew-index-repo:
+    name: Publish · Krew
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && (github.event_name == 'workflow_dispatch'
+        || startsWith(github.event.release.tag_name, 'cli/v'))
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Config
+        id: config
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]; then
+            echo "version=$INPUT_VERSION" >> $GITHUB_OUTPUT
+            echo "dry_run=$INPUT_DRY_RUN" >> $GITHUB_OUTPUT
+          else
+            echo "version=${GITHUB_REF#refs/tags/cli/v}" >> $GITHUB_OUTPUT
+            echo "dry_run=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Get scripts and template
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            cli/scripts
+            .github/ci-config/krew
+          sparse-checkout-cone-mode: false
+
+      - name: Download SHA256SUMS
+        uses: robinraju/release-downloader@28fc21f50d76778e7023361aa1f863e717d3d56f # v1.13
+        with:
+          repository: kubetail-org/kubetail
+          tag: ${{ format('cli/v{0}', steps.config.outputs.version) }}
+          fileName: "SHA256SUMS"
+          out-file-path: "downloads"
+
+      - name: Render manifest
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+        run: bash cli/scripts/render-krew-manifest.sh "$VERSION" downloads/SHA256SUMS .
+
+      - name: Debug
+        if: ${{ steps.config.outputs.dry_run == 'true' }}
+        run: cat krew.yaml
+
+      - name: Update new version in krew-index
+        if: ${{ steps.config.outputs.dry_run != 'true' }}
+        uses: rajatjindal/krew-release-bot@c970b8a8f6dbc2f2285a26e3ae160903b87002c3 # v0.0.51
+        with:
+          krew_template_file: krew.yaml

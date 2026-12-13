@@ -1,0 +1,9 @@
+[Desktop Entry]
+Categories=
+Comment=Kubetail desktop app
+Exec=kubetail-desktop
+StartupWMClass=kubetail-desktop
+Icon=kubetail-desktop
+Name=Kubetail
+Terminal=false
+Type=Application

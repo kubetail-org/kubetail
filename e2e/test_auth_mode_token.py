@@ -8,19 +8,16 @@ own SA-fallback path stays identical.
 """
 
 import asyncio
-import subprocess
-import time
 
 import pytest
-import requests
 import websockets
 import websockets.exceptions
 
+from _listeners import port_forward, wait_healthy
 from _namespace_rbac import (
     KUBECONFIG,
     SA1_NS,
     SA2_NS,
-    free_port,
     has_authz_denial,
     kubectl,
     session,
@@ -162,42 +159,10 @@ def token_dashboard_url(cluster_api_url):
             "--timeout=120s",
         )
 
-        local_port = free_port()
-        pf = subprocess.Popen(
-            [
-                "kubectl",
-                f"--kubeconfig={KUBECONFIG}",
-                "-n",
-                _NS,
-                "port-forward",
-                f"service/{_NAME}",
-                f"{local_port}:8080",
-            ],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        try:
-            base = f"http://localhost:{local_port}"
-            deadline = time.monotonic() + 15
-            ready = False
-            while time.monotonic() < deadline:
-                try:
-                    if requests.get(f"{base}/healthz", timeout=1).status_code == 200:
-                        ready = True
-                        break
-                except requests.RequestException:
-                    pass
-                time.sleep(0.2)
-            if not ready:
-                raise RuntimeError("token-mode dashboard never became healthy")
-            yield base
-        finally:
-            pf.terminate()
-            try:
-                pf.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                pf.kill()
-                pf.wait()
+        with port_forward(KUBECONFIG, _NS, f"service/{_NAME}", 8080) as port:
+            base_url = f"http://localhost:{port}"
+            wait_healthy(base_url, "token-mode dashboard")
+            yield base_url
     finally:
         for kind in ("service", "deployment", "configmap"):
             kubectl(

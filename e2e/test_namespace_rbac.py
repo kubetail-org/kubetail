@@ -23,19 +23,16 @@ denied when querying any other namespace's logs. Four paths are exercised:
 
 import json
 import os
-import subprocess
 import tempfile
-import time
 
 import pytest
-import requests
 
+from _listeners import serve
 from _namespace_rbac import (
     GROUP_NS,
     SA1_NAME,
     SA1_NS,
     SA2_NS,
-    free_port,
     graphql_field,
     has_authz_denial,
     kubectl,
@@ -103,38 +100,12 @@ def restricted_serve_url(restricted_sa_tokens, cli):
     json.dump(kubeconfig, fh)
     fh.close()
 
-    port = free_port()
     env = os.environ.copy()
     env["KUBECONFIG"] = fh.name
-    serve_proc = subprocess.Popen(
-        [cli, "serve", "--port", str(port), "--skip-open"],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        env=env,
-    )
-
-    base_url = f"http://localhost:{port}"
     try:
-        deadline = time.monotonic() + 15
-        ready = False
-        while time.monotonic() < deadline:
-            try:
-                if requests.get(f"{base_url}/healthz", timeout=1).status_code == 200:
-                    ready = True
-                    break
-            except requests.RequestException:
-                pass
-            time.sleep(0.2)
-        if not ready:
-            raise RuntimeError("kubetail serve never became healthy")
-        yield base_url
+        with serve(cli, env) as base_url:
+            yield base_url
     finally:
-        serve_proc.terminate()
-        try:
-            serve_proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            serve_proc.kill()
-            serve_proc.wait()
         os.unlink(fh.name)
 
 

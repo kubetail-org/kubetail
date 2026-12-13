@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "general": {
+    "kubeconfig": "",
+    "update-check": true
+  },
+  "commands": {
+    "logs": {
+      "kube-context": "",
+      "head": 10,
+      "tail": 10,
+      "columns": ["timestamp", "dot"]
+    },
+    "serve": {
+      "host": "localhost",
+      "port": 7500,
+      "skip-open": false
+    }
+  },
+  "dashboard": {
+    "columns": ["timestamp", "dot"]
+  }
+}

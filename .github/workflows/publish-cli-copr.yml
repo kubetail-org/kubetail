@@ -1,0 +1,119 @@
+name: publish-cli-copr
+
+# Builds a CLI final in the kubetail COPR project as kubetail, from the
+# release's vendored source by the spec cli/scripts/render-copr-spec.sh
+# prints from that archive. A pre-release sends no `released`, so only finals
+# are published. check-builds-cli.yml builds and installs the spec's package
+# from main's files daily; check-channels-cli.yml checks the published channel
+# daily.
+
+permissions:
+  contents: read
+
+on:
+  # publish.yml calls it when a release is published. A called workflow sees
+  # the caller's event, so the steps read the tag; the inputs serve a dispatch.
+  workflow_call:
+    inputs:
+      version:
+        description: "Version to release"
+        required: false
+        type: string
+      dry_run:
+        description: "Dry run"
+        required: false
+        type: boolean
+        default: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release"
+        required: true
+        type: string
+      dry_run:
+        description: "Dry run"
+        required: false
+        type: boolean
+        default: true
+
+jobs:
+  publish:
+    name: Publish · COPR
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && (github.event_name == 'workflow_dispatch'
+        || startsWith(github.event.release.tag_name, 'cli/v'))
+    runs-on: ubuntu-24.04
+    environment: production
+    steps:
+      - id: config
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]; then
+            echo "version=$INPUT_VERSION" >> $GITHUB_OUTPUT
+            echo "dry_run=$INPUT_DRY_RUN" >> $GITHUB_OUTPUT
+          else
+            echo "version=${GITHUB_REF#refs/tags/cli/v}" >> $GITHUB_OUTPUT
+            echo "dry_run=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Install dependencies
+        run: |
+          pip3 install --user copr-cli
+
+      - name: Checkout this repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/ci-config/copr/kubetail-cli
+            cli/scripts
+          sparse-checkout-cone-mode: false
+          path: kubetail
+
+      - name: Configure copr-cli
+        env:
+          COPR_LOGIN: ${{ vars.COPR_LOGIN }}
+          COPR_TOKEN: ${{ secrets.COPR_TOKEN }}
+        run: |
+          mkdir -p ~/.config
+          cat > ~/.config/copr <<EOF
+          [copr-cli]
+          login = $COPR_LOGIN
+          username = kubetail
+          token = $COPR_TOKEN
+          copr_url = https://copr.fedorainfracloud.org
+          EOF
+
+      # The release's own archive, so the spec requires the Go its go.mod
+      # names, even when main re-publishes an older release.
+      - name: Download vendored source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.config.outputs.version }}
+        run: |
+          gh release download "cli/v$VERSION" --pattern "kubetail-$VERSION-vendored.tar.gz" --dir downloads
+
+      - name: Render the spec
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+        run: |
+          bash kubetail/cli/scripts/render-copr-spec.sh "downloads/kubetail-$VERSION-vendored.tar.gz" > kubetail.spec
+
+      - name: Publish to copr
+        env:
+          DRY_RUN: ${{ steps.config.outputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = "false" ]; then
+            copr-cli build --nowait kubetail ./kubetail.spec
+          else
+            cat kubetail.spec
+          fi
+
+      - name: Cleanup
+        if: always()
+        run: |
+          rm -f ~/.config/copr

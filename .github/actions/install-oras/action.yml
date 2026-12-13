@@ -1,0 +1,19 @@
+name: 'Install oras'
+description: "Installs the pinned oras release, checked by its SHA-256"
+
+# release-docker.yml pushes each image index with oras, so it knows the digest
+# of the bytes it pushed.
+runs:
+  using: "composite"
+  steps:
+    - name: Install oras
+      shell: bash
+      env:
+        ORAS_VERSION: 1.4.0
+        # Of oras_<version>_linux_amd64.tar.gz.
+        ORAS_SHA256: d8e1dce2fd8ce996f1d901845b688eb0cf505a6082897606f053825bb47935d1
+      run: |
+        curl -fsSL -o "$RUNNER_TEMP/oras.tar.gz" \
+          "https://github.com/oras-project/oras/releases/download/v${ORAS_VERSION}/oras_${ORAS_VERSION}_linux_amd64.tar.gz"
+        echo "$ORAS_SHA256  $RUNNER_TEMP/oras.tar.gz" | sha256sum --check
+        sudo tar -xzf "$RUNNER_TEMP/oras.tar.gz" -C /usr/local/bin oras

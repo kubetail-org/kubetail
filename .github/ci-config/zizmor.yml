@@ -1,4 +1,4 @@
-# zizmor configuration. `make lint-yaml` and CI's `YAML · Lint` job fail on any
+# zizmor configuration. `make lint-repo-yaml` and CI's `Lint · YAML` job fail on any
 # finding not ignored here. Every entry gives its reason.
 rules:
   # Every action pinned to a commit SHA, first-party ones included.
@@ -13,23 +13,46 @@ rules:
   self-repository:
     disable: true
 
+  # The desktop's release token can publish to every job, and nothing gates the
+  # release job: R-08 (apps/desktop/docs/TODO.md#security).
+  excessive-permissions:
+    ignore:
+      - release-desktop.yml
+
+  # zizmor cannot see which triggers run a composite action, so it flags every
+  # env-file write in one. setup-environment's kubectl install adds a fixed
+  # directory to PATH, under workflows with no trigger an outsider's fork
+  # controls. An entry names a file by its name alone, so the line keeps it to
+  # that step; moving the step moves the line.
+  github-env:
+    ignore:
+      - action.yml:308
+
+  # Every publish secret is a `production` environment secret, which a call
+  # cannot pass by name: the calling job runs in no environment. The called
+  # job declares `production`, which keeps its tag and branch rules.
+  secrets-inherit:
+    ignore:
+      - publish.yml
+
   # The prow action reads the comment only to match /assign and /unassign, runs
   # no code from the repository, and holds `issues: write` alone.
   dangerous-triggers:
     ignore:
       - auto-assign-issue.yml
 
-  # The healthcheck installs our released packages on each distro's current
-  # image; a digest would freeze the distro it tests against.
+  # The check-channels files install our released packages on each distro's
+  # current image; a digest would freeze the distro they test against.
   unpinned-images:
     ignore:
-      - package-healthcheck.yml
+      - check-channels-cli.yml
+      - check-channels-desktop.yml
 
   # The Windows runners ship no package manager with bats, so npm installs it,
   # pinned to a version.
   adhoc-packages:
     ignore:
-      - ci.yml
+      - ci-repo.yml
 
   # action-gh-release takes the tag from the pushed ref; `gh release create`
   # would need it worked out in shell, including on a dispatch.

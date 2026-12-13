@@ -18,6 +18,8 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -162,5 +164,23 @@ func TestCollectCmdPrintsJSON(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), `"untrusted": {`) {
 		t.Errorf("no untrusted field in %s", out.String())
+	}
+}
+
+// The notes name the key that signed the release, read at its tag.
+func TestCollectReadsTheReleaseKeyAtTheTag(t *testing.T) {
+	tl := keysRepo(t)
+	if err := os.MkdirAll(filepath.Join(tl.dir, filepath.Dir(filtersFile)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tl.dir, filtersFile), []byte(testFilters), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, err := tl.collect(context.Background(), "cli", "cli/v0.1.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Keys != keysAtV010 {
+		t.Errorf("Keys = %+v; want the keys at cli/v0.1.0", c.Keys)
 	}
 }

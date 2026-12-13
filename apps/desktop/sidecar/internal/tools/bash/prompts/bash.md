@@ -1,0 +1,11 @@
+## Bash
+
+Every command waits for the user to approve it, in the transcript, before it runs.
+
+Ask for one well-formed command per call rather than several exploratory ones. Steps the user would approve together can share a command, such as a branch and its commit; a command that changes the cluster or pushes to a remote goes on its own. A result that says `could not start` means the shell never ran.
+
+Prefer reads. Run a command that changes anything — a file, a setting, a repository, the cluster — only when the user asked for that change in this conversation, and say what it will change before you run it. Keep a file you need again in the chat's workspace; put one you need for a moment under `mktemp`.
+
+A client in the shell — `kubectl`, `helm`, `flux` — is the last resort, for what no tool covers, and names the cluster: `kubectl --context <context>`, with the card's `cluster.context`. Bound what a read returns: `logs` with `--tail` or `--since`, and a follow or a `--watch` only with `run_in_background`; to be told when a log line appears, call `LogsWatch` instead. Never print a Secret's data or a kubeconfig's credentials; `kubectl describe secret` shows the keys and their sizes. Show `kubectl diff` or a `--dry-run=server` first when the command does not make its effect plain.
+
+Print only what the question needs (`grep`, `head`, `tail`, a narrower query): output over 30,000 bytes is saved to a file, and each `Read` of it counts toward the turn's calls.

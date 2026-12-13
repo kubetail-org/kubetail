@@ -1,0 +1,146 @@
+name: publish-cli-launchpad
+
+# Uploads a CLI final to ppa:kubetail/kubetail as the kubetail-cli source
+# package, one upload per Ubuntu series, which Launchpad builds from the
+# release's vendored source. A pre-release sends no `released`, so only finals
+# are published. check-channels-cli.yml checks the published channel daily,
+# and check-builds-cli.yml builds the package from main's files daily.
+
+permissions:
+  contents: read
+
+on:
+  # publish.yml calls it when a release is published. A called workflow sees
+  # the caller's event, so the steps read the tag; the inputs serve a dispatch.
+  workflow_call:
+    inputs:
+      version:
+        description: "Version to release"
+        required: false
+        type: string
+      series:
+        description: "Ubuntu series to publish"
+        required: false
+        type: string
+        default: "jammy noble resolute stonking"
+      debian_revision:
+        description: "Debian revision number"
+        required: false
+        type: string
+        default: "1"
+      dry_run:
+        description: "Dry run"
+        required: false
+        type: boolean
+        default: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release"
+        required: true
+        type: string
+      series:
+        description: "Ubuntu series to publish"
+        required: false
+        type: string
+        default: "jammy noble resolute stonking"
+      debian_revision:
+        description: "Debian revision number"
+        required: false
+        type: string
+        default: "1"
+      dry_run:
+        description: "Dry run"
+        required: false
+        type: boolean
+        default: true
+
+jobs:
+  publish:
+    name: Publish · Launchpad
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && (github.event_name == 'workflow_dispatch'
+        || startsWith(github.event.release.tag_name, 'cli/v'))
+    runs-on: ubuntu-24.04
+    environment: production
+    steps:
+      - id: config
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_SERIES: ${{ inputs.series }}
+          INPUT_DEBIAN_REVISION: ${{ inputs.debian_revision }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]; then
+            echo "version=$INPUT_VERSION" >> $GITHUB_OUTPUT
+            echo "dry_run=$INPUT_DRY_RUN" >> $GITHUB_OUTPUT
+            echo "series=$INPUT_SERIES" >> $GITHUB_OUTPUT
+            echo "debian_revision=$INPUT_DEBIAN_REVISION" >> $GITHUB_OUTPUT
+          else
+            echo "version=${GITHUB_REF#refs/tags/cli/v}" >> $GITHUB_OUTPUT
+            echo "dry_run=false" >> $GITHUB_OUTPUT
+            echo "series=jammy noble resolute stonking" >> $GITHUB_OUTPUT
+            echo "debian_revision=1" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Checkout this repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            .github/ci-config/launchpad/kubetail-cli
+            cli/scripts/build-launchpad-source.sh
+          sparse-checkout-cone-mode: false
+          path: kubetail
+          persist-credentials: false
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            devscripts \
+            debhelper-compat
+
+      - name: Download vendored source bundle
+        uses: robinraju/release-downloader@28fc21f50d76778e7023361aa1f863e717d3d56f # v1.13
+        with:
+          repository: kubetail-org/kubetail
+          tag: ${{ format('cli/v{0}', steps.config.outputs.version) }}
+          fileName: "kubetail-${{ steps.config.outputs.version }}-vendored.tar.gz"
+          out-file-path: "downloads"
+
+      - name: Configure gpg
+        uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd # v7.0.0
+        with:
+          gpg_private_key: ${{ secrets.KUBETAIL_BOT_GPG_SIGNING_KEY }}
+          passphrase: ${{ secrets.KUBETAIL_BOT_GPG_PASSWORD }}
+          fingerprint: ${{ vars.KUBETAIL_BOT_GPG_SIGNING_KEY_FINGERPRINT }}
+
+      # -sa for every series: each is a self-contained upload, and Launchpad
+      # keeps one copy of the orig tarball they share.
+      - name: Build and push packages
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+          SERIES_LIST: ${{ steps.config.outputs.series }}
+          DEBIAN_REVISION: ${{ steps.config.outputs.debian_revision }}
+          DEBFULLNAME: ${{ vars.KUBETAIL_BOT_NAME }}
+          DEBEMAIL: ${{ vars.KUBETAIL_BOT_EMAIL }}
+          GPG_FINGERPRINT: ${{ vars.KUBETAIL_BOT_GPG_SIGNING_KEY_FINGERPRINT }}
+          DRY_RUN: ${{ steps.config.outputs.dry_run }}
+        run: |
+          for SERIES in $SERIES_LIST; do
+            rm -rf work
+            tree="$(bash kubetail/cli/scripts/build-launchpad-source.sh \
+              "downloads/kubetail-$VERSION-vendored.tar.gz" "$SERIES" work)"
+            (cd "$tree" && debuild -sa -S -d -k"$GPG_FINGERPRINT")
+
+            if [ "$DRY_RUN" = "false" ]; then
+              dput ppa:kubetail/kubetail work/*_source.changes
+            else
+              cat "$tree/debian/control" "$tree/debian/changelog" work/*_source.changes
+            fi
+          done
+
+      - name: Cleanup GPG
+        if: always()
+        run: rm -rf ~/.gnupg

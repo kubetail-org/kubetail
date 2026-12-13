@@ -1,0 +1,944 @@
+name: check-builds-cli
+
+# Builds the CLI's vendored source archive as release-cli.yml does, from main's
+# files: the archive every channel that builds from source downloads. From it,
+# it builds and installs the COPR package on Fedora, the OBS package on
+# openSUSE Leap and Tumbleweed and the PPA's package as Launchpad builds it,
+# emerges the GURU ebuild in gentoo/stage3, and builds and installs the AUR's
+# kubetail-cli on Arch and Alpine's package on alpine:latest, builds
+# kubetail-nix's flake, and lints, tests and installs the MacPorts port on
+# macOS. From the archive it also builds the
+# release's binaries, unsigned, and from those renders and checks the
+# manifests of the channels that repackage them: krew, Snap, WinGet and
+# Chocolatey, and packages the AUR's kubetail-bin. Homebrew, asdf and Scoop
+# install nothing from a local package, so it installs their published one and
+# puts main's binary in its place. Apart, it builds the kubetail-cli image on
+# amd64 and arm64 as release-docker.yml does, and starts it. Each install must
+# name its channel in `kubetail version` (cli/scripts/check-install-channel.sh).
+
+# check-builds.yml calls this daily, holds the concurrency group and skips a
+# fork's scheduled run; a dispatch runs it alone.
+on:
+  workflow_call: {}
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-slim
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      # A SemVer prerelease of 0.0.0 that names the commit. The `g` keeps an
+      # all-digit SHA prefix a valid identifier.
+      - id: version
+        env:
+          SHA: ${{ github.sha }}
+        run: echo "version=0.0.0-g${SHA:0:12}" >> "$GITHUB_OUTPUT"
+
+  # On the release's runner.
+  vendored:
+    name: Build · Vendored source
+    needs: [plan]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-environment
+        with:
+          setup-node: "true"
+          setup-go: "true"
+
+      - name: Build vendored source
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: make build-cli-vendored-source
+
+      - name: Upload vendored source
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vendored-source
+          path: bin/cli-source/*
+
+  # The COPR package, built from the vendored source with no network in
+  # fedora:latest, as COPR builds it.
+  copr:
+    name: Install and Check · COPR (${{ matrix.arch }})
+    needs: [plan, vendored]
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - amd64
+          - arm64
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download vendored source
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vendored-source
+          path: vendored-source
+
+      - name: Build the COPR package
+        run: bash cli/scripts/build-copr-package.sh vendored-source/*.tar.gz copr
+
+      # In a fresh container, without the build's packages.
+      - name: Install and check the package
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work -e VERSION fedora:latest bash -euo pipefail -c '
+            dnf install -y ./copr/*.rpm
+            expected="kubetail version $VERSION"
+            actual="$(kubetail --version)"
+            echo "$actual"
+            if [ "$actual" != "$expected" ]; then
+              echo "::error::expected \"$expected\" but got \"$actual\""
+              exit 1
+            fi
+            sh cli/scripts/check-install-channel.sh copr:kubetail/kubetail kubetail'
+
+  # The OBS package, built from the vendored source with no network on each
+  # openSUSE OBS builds it for.
+  obs:
+    name: Install and Check · OBS (${{ matrix.image }}, ${{ matrix.arch }})
+    needs: [plan, vendored]
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - opensuse/leap:latest
+          - opensuse/tumbleweed
+        arch:
+          - amd64
+          - arm64
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      IMAGE: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download vendored source
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vendored-source
+          path: vendored-source
+
+      - name: Build the OBS package
+        run: bash cli/scripts/build-obs-package.sh "$IMAGE" vendored-source/*.tar.gz obs
+
+      # In a fresh container, without the build's packages. The package is
+      # unsigned, as rpmbuild leaves it.
+      - name: Install and check the package
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work -e VERSION "$IMAGE" bash -euo pipefail -c '
+            zypper --non-interactive install --allow-unsigned-rpm obs/*.rpm
+            expected="kubetail version $VERSION"
+            actual="$(kubetail --version)"
+            echo "$actual"
+            if [ "$actual" != "$expected" ]; then
+              echo "::error::expected \"$expected\" but got \"$actual\""
+              exit 1
+            fi
+            sh cli/scripts/check-install-channel.sh obs:home:kubetail kubetail'
+
+  # The GURU ebuild, built and installed from the archive on each architecture
+  # its KEYWORDS name, in gentoo/stage3. Portage builds Go and pkgcheck from
+  # source, so it is slow.
+  guru:
+    name: Install and Check · GURU (${{ matrix.arch }})
+    needs: [vendored]
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - amd64
+          - arm64
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download vendored source
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vendored-source
+          path: vendored-source
+
+      - name: Build and install the GURU package
+        run: bash cli/scripts/check-guru-package.sh vendored-source/*.tar.gz
+
+  # The PPA's package, built as Launchpad builds it, on noble (ubuntu:24.04)
+  # alone: the other series build with the same Go.
+  launchpad:
+    name: Install and Check · Launchpad (${{ matrix.arch }})
+    needs: [plan, vendored]
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - amd64
+          - arm64
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download vendored source
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vendored-source
+          path: vendored-source
+
+      - name: Build the Launchpad package
+        run: bash cli/scripts/build-launchpad-package.sh vendored-source/*.tar.gz launchpad
+
+      # In a fresh container, without the build's dependencies. serve needs a
+      # kubeconfig file, not a cluster, and answers / with 404 when the binary
+      # embeds no UI. curl retries until the server listens.
+      - name: Install and check the package
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          docker run --rm -v "$PWD:/work:ro" -w /work -e VERSION ubuntu:24.04 bash -euo pipefail -c '
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update
+            apt-get install -y --no-install-recommends curl ./launchpad/*.deb
+            kubetail --version | grep -F "$VERSION"
+            sh cli/scripts/check-install-channel.sh ppa:kubetail/kubetail kubetail
+            printf "apiVersion: v1\nkind: Config\n" >/tmp/kubeconfig
+            kubetail serve --kubeconfig /tmp/kubeconfig --skip-open --port 7500 &
+            curl -fsSL --retry 30 --retry-connrefused --retry-delay 1 http://localhost:7500/ |
+              grep -qi "<!doctype html"'
+
+  # kubetail-cli, from the vendored source. On the archlinux image, which is
+  # amd64 alone, so the aarch64 build goes untested.
+  aur:
+    name: Install and Check · AUR (kubetail-cli)
+    needs: [plan, vendored]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download vendored source
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vendored-source
+          path: vendored-source
+
+      # makepkg refuses root, so it runs as a user with the runner's uid, who
+      # can write the checkout, and installs Go through sudo.
+      - name: Build the AUR package
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work -e BUILDER_UID="$(id -u)" archlinux:latest bash -c '
+            set -euo pipefail
+            pacman -Syu --noconfirm --needed base-devel diffutils sudo
+            useradd -m -u "$BUILDER_UID" builder
+            echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
+            su builder -c "bash cli/scripts/build-aur-package.sh vendored-source/*.tar.gz aur"'
+
+      # In a fresh container, without the build's dependencies. pkgver holds
+      # the version with its `-` mapped to `_`.
+      - name: Install and check the package
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work -e VERSION="${VERSION//-/_}" archlinux:latest bash -c '
+            set -euo pipefail
+            pacman -U --noconfirm aur/kubetail-cli-*.pkg.tar.zst
+            kubetail --version | grep -F "$VERSION"
+            sh cli/scripts/check-install-channel.sh aur:kubetail-cli kubetail'
+
+  # Alpine's package, built from the vendored source with no network, as
+  # Alpine's builders build it, and installed on alpine:latest.
+  alpine:
+    name: Install and Check · Alpine (${{ matrix.arch }})
+    needs: [vendored]
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - amd64
+          - arm64
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download vendored source
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vendored-source
+          path: vendored-source
+
+      - name: Build the Alpine package
+        run: bash cli/scripts/build-alpine-package.sh vendored-source/*.tar.gz alpine
+
+      # In a fresh container, without the build's packages. The package is
+      # signed with a throwaway key.
+      - name: Install and check the package
+        run: |
+          docker run --rm -v "$PWD:/work:ro" -w /work alpine:latest sh -euc '
+            apk add --allow-untrusted alpine/*.apk
+            kubetail --version
+            sh cli/scripts/check-install-channel.sh alpine:kubetail kubetail'
+
+  # kubetail-nix's flake, with default.nix rendered from its own template for
+  # main's archive.
+  nix:
+    name: Install and Check · Nix (${{ matrix.system }})
+    needs: [plan, vendored]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: x86_64-linux
+            runner: ubuntu-24.04
+          - system: aarch64-linux
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: kubetail-org/kubetail-nix
+          persist-credentials: false
+          path: kubetail-nix
+
+      - name: Download vendored source
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vendored-source
+          path: vendored-source
+
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+
+      - name: Build and check the package
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: bash cli/scripts/check-nix-package.sh "$VERSION" "vendored-source/kubetail-$VERSION-vendored.tar.gz" kubetail-nix
+
+  # The Portfile publish-cli-macports.yml publishes, built from a local ports
+  # tree on its runner.
+  macports:
+    name: Install and Check · MacPorts
+    needs: [plan, vendored]
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download vendored source
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vendored-source
+          path: vendored-source
+
+      - name: Build, install and check the port
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: bash cli/scripts/check-macports-port.sh "$VERSION" "vendored-source/kubetail-$VERSION-vendored.tar.gz"
+
+  # The release's binaries and archives as release-cli.yml's build,
+  # package-tarball and sign-windows jobs name and pack them, unsigned, with a
+  # SHA256SUMS of their own. Cross-compiled on one runner: CGO is off.
+  binaries:
+    name: Build · Binaries
+    needs: [plan, vendored]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/setup-environment
+          sparse-checkout-cone-mode: false
+
+      - uses: ./.github/actions/setup-environment
+        with:
+          setup-go: "true"
+
+      - name: Download vendored source
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vendored-source
+          path: vendored-source
+
+      - name: Build and pack the binaries
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          tar -C "$RUNNER_TEMP" -xzf "vendored-source/kubetail-$VERSION-vendored.tar.gz"
+          src="$RUNNER_TEMP/kubetail-$VERSION"
+          assets="$PWD/assets"
+          mkdir -p "$assets"
+          for os in darwin linux windows; do
+            for arch in amd64 arm64; do
+              name="kubetail-$os-$arch"
+              (cd "$src/cli" && GOWORK=off CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
+                go build -mod=vendor -o "$assets/$name" \
+                -ldflags="-s -w -X 'github.com/kubetail-org/kubetail/cli/cmd.version=$VERSION'" .)
+              exe=kubetail
+              if [ "$os" = windows ]; then exe=kubetail.exe; fi
+              pack="$(mktemp -d)"
+              install -m 755 "$assets/$name" "$pack/$exe"
+              cp "$src/LICENSE" "$pack/"
+              tar -C "$pack" -czf "$assets/$name.tar.gz" "$exe" LICENSE
+              if [ "$os" = windows ]; then
+                (cd "$pack" && zip -q "$assets/$name.zip" "$exe")
+              fi
+            done
+          done
+          (cd "$assets" && sha256sum -- * > SHA256SUMS)
+          cat "$assets/SHA256SUMS"
+
+      - name: Upload binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: binaries
+          path: assets/*
+
+  # kubetail-bin, from this workflow's linux binaries. On the archlinux image,
+  # which is amd64 alone, so the aarch64 package goes untested.
+  aur-bin:
+    name: Install and Check · AUR (kubetail-bin)
+    needs: [plan, binaries]
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            cli/scripts
+            .github/ci-config/aur
+          sparse-checkout-cone-mode: false
+
+      - name: Download binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: binaries
+          path: assets
+
+      # makepkg refuses root, so it runs as a user with the runner's uid, who
+      # can write the checkout.
+      - name: Build the AUR package
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work -e VERSION -e BUILDER_UID="$(id -u)" archlinux:latest bash -c '
+            set -euo pipefail
+            pacman -Syu --noconfirm --needed base-devel diffutils gettext
+            useradd -m -u "$BUILDER_UID" builder
+            su builder -c "bash cli/scripts/build-aur-bin-package.sh \"$VERSION\" assets aur"'
+
+      # In a fresh container. pkgver holds the version with its `-` mapped to
+      # `_`; the binary holds it as built.
+      - name: Install and check the package
+        run: |
+          docker run --rm -v "$PWD:/work:ro" -w /work -e VERSION archlinux:latest bash -c '
+            set -euo pipefail
+            pacman -U --noconfirm aur/kubetail-bin-*.pkg.tar.zst
+            kubetail --version | grep -F "$VERSION"
+            sh cli/scripts/check-install-channel.sh aur:kubetail-bin kubetail'
+
+  # Installs the plugin from the local manifest and tarball, which krew checks
+  # against the manifest's SHA-256. On ubuntu-24.04, amd64.
+  krew:
+    name: Install and Check · Krew
+    needs: [plan, binaries]
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            cli/scripts
+            .github/ci-config/krew
+          sparse-checkout-cone-mode: false
+
+      - name: Download binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: binaries
+          path: assets
+
+      - name: Render the manifest
+        run: bash cli/scripts/render-krew-manifest.sh "$VERSION" assets/SHA256SUMS krew
+
+      # The runner image ships kubectl.
+      - name: Install krew
+        run: |
+          curl -fsSLO https://github.com/kubernetes-sigs/krew/releases/latest/download/krew-linux_amd64.tar.gz
+          tar -xzf krew-linux_amd64.tar.gz
+          ./krew-linux_amd64 install krew
+          echo "$HOME/.krew/bin" >> "$GITHUB_PATH"
+
+      - name: Install the plugin
+        run: kubectl krew install --manifest=krew/krew.yaml --archive=assets/kubetail-linux-amd64.tar.gz
+
+      - name: Check the version
+        run: kubectl kubetail --version | grep -F -- "$VERSION"
+
+      - name: Check the install channel
+        run: sh cli/scripts/check-install-channel.sh krew kubectl kubetail
+
+  # Packs the snap on the host (--destructive-mode), whose release must be the
+  # snap's base, core22 (ubuntu-22.04), so its build can download the tarball
+  # from a file:// URL. Then installs it, on amd64.
+  snapcraft:
+    name: Install and Check · Snapcraft
+    needs: [plan, binaries]
+    runs-on: ubuntu-22.04
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            cli/scripts
+            .github/ci-config/snapcraft
+          sparse-checkout-cone-mode: false
+
+      - name: Download binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: binaries
+          path: assets
+
+      - name: Render snapcraft.yaml
+        run: |
+          RELEASE_URL="file://$PWD/assets" \
+            bash cli/scripts/render-snapcraft-manifest.sh "$VERSION" snapcraft
+
+      - name: Install snapcraft
+        run: sudo snap install snapcraft --classic
+
+      - name: Pack the snap
+        working-directory: snapcraft
+        run: sudo snapcraft pack --destructive-mode
+
+      - name: Install the snap
+        run: sudo snap install --dangerous snapcraft/kubetail_*.snap
+
+      - name: Check the version
+        run: /snap/bin/kubetail --version | grep -F -- "$VERSION"
+
+      # As installed: the snap is read-only, so its path alone names it.
+      - name: Check the install channel
+        run: sh cli/scripts/check-install-channel.sh snap /snap/bin/kubetail
+
+  # The managers this workflow cannot install from a local package: each
+  # installs the published package, and this workflow's binary replaces the
+  # one it installed. The binary placed where install.sh puts it is direct.
+  # On macos-26, arm64.
+  candidate-macos:
+    name: Install and Check · Candidate (macOS)
+    needs: [plan, binaries]
+    runs-on: macos-26
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
+      - name: Download binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: binaries
+          path: assets
+
+      # A new file, not one written over: macOS kills a process whose
+      # executable changed in place.
+      - name: Homebrew
+        run: |
+          brew install kubetail
+          bin="$(realpath "$(brew --prefix)/bin/kubetail")"
+          # Homebrew is known by its path; a marker would hide a broken rule.
+          marker="$(dirname "$(dirname "$bin")")/lib/kubetail/install-channel"
+          if [ -e "$marker" ]; then
+            echo "::error::the formula installs $marker"
+            exit 1
+          fi
+          rm "$bin"
+          install -m 0755 assets/kubetail-darwin-arm64 "$bin"
+          "$(brew --prefix)/bin/kubetail" --version | grep -F -- "$VERSION"
+          sh cli/scripts/check-install-channel.sh homebrew "$(brew --prefix)/bin/kubetail"
+
+      # Through asdf's shim, which runs the binary under its installs.
+      - name: asdf
+        run: |
+          brew install asdf
+          asdf plugin add kubetail https://github.com/kubetail-org/asdf-kubetail.git
+          asdf install kubetail latest
+          asdf set --home kubetail latest
+          bin="$(asdf which kubetail)"
+          # asdf is known by its path; a marker would hide a broken rule.
+          marker="$(dirname "$(dirname "$bin")")/lib/kubetail/install-channel"
+          if [ -e "$marker" ]; then
+            echo "::error::the plugin installs $marker"
+            exit 1
+          fi
+          rm "$bin"
+          install -m 0755 assets/kubetail-darwin-arm64 "$bin"
+          shim="${ASDF_DATA_DIR:-$HOME/.asdf}/shims/kubetail"
+          "$shim" --version | grep -F -- "$VERSION"
+          sh cli/scripts/check-install-channel.sh asdf "$shim"
+
+      - name: install.sh
+        run: |
+          sudo install -m 0755 assets/kubetail-darwin-arm64 /usr/local/bin/kubetail
+          sh cli/scripts/check-install-channel.sh direct /usr/local/bin/kubetail
+
+  # Scoop, per user and global, as candidate-macos checks Homebrew and asdf.
+  # On windows-2025, amd64.
+  candidate-windows:
+    name: Install and Check · Candidate (Windows)
+    needs: [plan, binaries]
+    runs-on: windows-2025
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
+      - name: Download binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: binaries
+          path: assets
+
+      # The runner is an administrator, which Scoop's installer refuses
+      # without -RunAsAdmin; a global install needs one.
+      - name: Install Scoop and the package
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          iex "& {$(irm get.scoop.sh)} -RunAsAdmin"
+          $env:PATH = "$env:USERPROFILE\scoop\shims;" + $env:PATH
+          try { scoop bucket add extras | Out-Null } catch { }
+          scoop install kubetail
+          scoop install --global kubetail
+
+      # Through each shim, which runs the binary under Scoop's apps. install
+      # fails where Scoop installed nothing.
+      - name: Check the install channel
+        shell: bash
+        run: |
+          for root in "$(cygpath "$USERPROFILE")/scoop" "$(cygpath "$ProgramData")/scoop"; do
+            install -m 0755 assets/kubetail-windows-amd64 "$root/apps/kubetail/current/kubetail.exe"
+            "$root/shims/kubetail.exe" --version | grep -F -- "$VERSION"
+            sh cli/scripts/check-install-channel.sh scoop "$root/shims/kubetail.exe"
+          done
+
+  # Renders the WinGet and Chocolatey manifests on Linux, as their publish
+  # workflows do, for the Windows jobs. winget-published is the form
+  # publish-cli-winget.yml proposes; the local forms download the binaries
+  # from the server each Windows job runs on 127.0.0.1:8000.
+  windows-manifests:
+    name: Render · Windows manifests
+    needs: [plan, binaries]
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            cli/scripts
+            .github/ci-config/winget
+            .github/ci-config/chocolatey
+          sparse-checkout-cone-mode: false
+
+      - name: Download binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: binaries
+          path: assets
+
+      - name: Render the manifests
+        run: |
+          bash cli/scripts/render-winget-manifest.sh "$VERSION" assets/SHA256SUMS manifests/winget-published
+          export RELEASE_URL=http://127.0.0.1:8000
+          bash cli/scripts/render-winget-manifest.sh "$VERSION" assets/SHA256SUMS manifests/winget
+          bash cli/scripts/render-chocolatey-manifest.sh "$VERSION" assets/SHA256SUMS manifests/chocolatey
+
+      - name: Upload manifests
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-manifests
+          path: manifests
+
+  # Validates the published form, then installs from the local one, which
+  # needs an http URL: WinGet takes no file:// one. On windows-2025, amd64.
+  winget:
+    name: Install and Check · WinGet
+    needs: [plan, binaries, windows-manifests]
+    runs-on: windows-2025
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
+      - name: Download binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: binaries
+          path: assets
+
+      - name: Download manifests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-manifests
+          path: manifests
+
+      - name: Validate the manifests
+        shell: pwsh
+        run: |
+          winget validate --manifest manifests/winget-published
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # Until the job ends, so the install steps can download from it.
+      - &serve_step
+        name: Serve the binaries
+        shell: pwsh
+        run: |
+          Start-Process python -ArgumentList '-m', 'http.server', '8000', '--bind', '127.0.0.1', '--directory', "$PWD\assets"
+          $deadline = (Get-Date).AddSeconds(60)
+          while ($true) {
+            try {
+              Invoke-WebRequest http://127.0.0.1:8000/SHA256SUMS -UseBasicParsing | Out-Null
+              break
+            } catch {
+              if ((Get-Date) -gt $deadline) { throw "the server did not start: $_" }
+              Start-Sleep -Milliseconds 200
+            }
+          }
+
+      # Installing from a local manifest is off until an admin enables it.
+      - name: Install from the manifests
+        shell: pwsh
+        run: |
+          winget settings --enable LocalManifestFiles
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          winget install --manifest manifests/winget --accept-source-agreements --accept-package-agreements --disable-interactivity
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # The session's PATH predates the alias WinGet links for a portable
+      # package.
+      - name: Check the version
+        shell: pwsh
+        run: |
+          $out = & "$env:LOCALAPPDATA\Microsoft\WinGet\Links\kubetail.exe" --version
+          Write-Output $out
+          if (-not ($out -match [regex]::Escape($env:VERSION))) { throw "want version $env:VERSION" }
+
+      # Through the link, which resolves into WinGet's Packages directory.
+      - name: Check the install channel
+        shell: bash
+        run: sh cli/scripts/check-install-channel.sh winget "$(cygpath "$LOCALAPPDATA")/Microsoft/WinGet/Links/kubetail.exe"
+
+  # Packs the package and installs it from the local source. Its install
+  # script downloads the binary from the server and checks its SHA-256. On
+  # windows-2025, amd64.
+  chocolatey:
+    name: Install and Check · Chocolatey
+    needs: [plan, binaries, windows-manifests]
+    runs-on: windows-2025
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
+      - name: Download binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: binaries
+          path: assets
+
+      - name: Download manifests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-manifests
+          path: manifests
+
+      - name: Pack the package
+        shell: pwsh
+        run: |
+          choco pack manifests/chocolatey/kubetail.nuspec --output-directory packages
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - *serve_step
+
+      - name: Install the package
+        shell: pwsh
+        run: |
+          choco install kubetail --source "$PWD\packages" --version $env:VERSION --prerelease --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Check the version
+        shell: pwsh
+        run: |
+          $out = & "$env:ChocolateyInstall\bin\kubetail.exe" --version
+          Write-Output $out
+          if (-not ($out -match [regex]::Escape($env:VERSION))) { throw "want version $env:VERSION" }
+
+      # Through the shim, which runs the binary under Chocolatey's lib.
+      - name: Check the install channel
+        shell: bash
+        run: sh cli/scripts/check-install-channel.sh chocolatey "$(cygpath "$ChocolateyInstall")/bin/kubetail.exe"
+
+  # The kubetail-cli image, as release-docker.yml builds it on each arch's
+  # runner, from main's files and with no cache.
+  docker:
+    name: Build · Docker (${{ matrix.arch }})
+    needs: [plan]
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - amd64
+          - arm64
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build and start the image
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: bash scripts/build-docker-image.sh cli
+
+      - name: Check the install channel
+        run: |
+          for target in final final-alpine; do
+            sh cli/scripts/check-install-channel.sh docker docker run --rm "kubetail-cli:$target"
+          done
+
+  summary:
+    name: Report · Failures
+    needs:
+      - vendored
+      - copr
+      - obs
+      - guru
+      - launchpad
+      - aur
+      - aur-bin
+      - alpine
+      - nix
+      - macports
+      - binaries
+      - krew
+      - snapcraft
+      - candidate-macos
+      - candidate-windows
+      - windows-manifests
+      - winget
+      - chocolatey
+      - docker
+    # A scheduled run is on main. failure() is true only when a job failed, so
+    # a run that skipped whole files nothing.
+    if: failure() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Fix the CLI's packages failing on main"
+          number=$(gh issue list --state open --label ci/cd \
+            --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "Failed again: $RUN_URL"
+          else
+            gh issue create --title "$title" --label ci/cd --label cli --label packaging --body "## Summary
+
+          check-builds-cli.yml failed on main: $RUN_URL
+
+          ## Done when
+
+          - check-builds-cli.yml passes on main."
+          fi

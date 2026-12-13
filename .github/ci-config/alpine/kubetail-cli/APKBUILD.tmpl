@@ -1,0 +1,38 @@
+# Contributor: Andres Morey <andres@kubetail.com>
+# Maintainer: Andres Morey <andres@kubetail.com>
+pkgname=kubetail
+pkgver=${VERSION}
+pkgrel=0
+pkgdesc="Real-time logging dashboard for Kubernetes"
+url="https://github.com/kubetail-org/kubetail"
+arch="all"
+license="Apache-2.0"
+makedepends="go>=${GO_VERSION}"
+source="https://github.com/kubetail-org/kubetail/releases/download/cli%2Fv$pkgver/kubetail-$pkgver-vendored.tar.gz"
+
+build() {
+	cd cli
+
+	local ldflags="
+	-s
+	-w
+	-X github.com/kubetail-org/kubetail/cli/cmd.version=$pkgver
+	"
+	GOWORK=off go build -mod=vendor -ldflags "$ldflags" -o ../bin/kubetail
+}
+
+check() {
+	./bin/kubetail serve --test
+}
+
+package() {
+	install -Dm755 bin/$pkgname "$pkgdir"/usr/bin/$pkgname
+	# Tells the CLI a package manager owns this install, so it makes no update check.
+	mkdir -p "$pkgdir"/usr/lib/kubetail
+	printf 'alpine:kubetail\n' >"$pkgdir"/usr/lib/kubetail/install-channel
+	chmod 0644 "$pkgdir"/usr/lib/kubetail/install-channel
+}
+
+sha512sums="
+${SHA512}  kubetail-${VERSION}-vendored.tar.gz
+"

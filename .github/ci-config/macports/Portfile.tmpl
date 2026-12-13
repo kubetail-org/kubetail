@@ -29,14 +29,21 @@ checksums           ${distname}${extract.suffix} \
 
 build.env-append GO111MODULE=on \
                  GOWORK=off
-build.dir ${worksrcpath}/modules/cli
+build.dir ${worksrcpath}/cli
 build.args-append \
     -mod=vendor \
-    -ldflags \"-s -w -X ${go.package}/modules/cli/cmd.version=${version}\" \
-    -o ../../bin/kubetail
+    -ldflags \"-s -w -X ${go.package}/cli/cmd.version=${version}\" \
+    -o ../bin/kubetail
 
 destroot {
     xinstall -m 0755 ${worksrcpath}/bin/kubetail ${destroot}${prefix}/bin/kubetail
+
+    # Tells the CLI a package manager owns this install, so it makes no update check.
+    xinstall -d ${destroot}${prefix}/lib/kubetail
+    set marker [open ${destroot}${prefix}/lib/kubetail/install-channel w]
+    puts $marker "macports:kubetail"
+    close $marker
+    file attributes ${destroot}${prefix}/lib/kubetail/install-channel -permissions 0644
 
     xinstall -d ${destroot}${prefix}/share/doc/${name}
     if {[file exists ${worksrcpath}/LICENSE]} {

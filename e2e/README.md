@@ -22,15 +22,32 @@ Default values are in `.env`. Override any value by editing that file or setting
 |-------------------|-------------------------|--------------------------------------|
 | `DASHBOARD_URL`   | `http://localhost:9999` | URL of the cluster dashboard         |
 | `CLUSTER_API_URL` | `https://localhost:9998` | URL of the kubetail cluster-api     |
-| `SERVE_PORT`      | `9898`                  | Port used by `kubetail serve`        |
 | `KUBETAIL_CLI`    | `../bin/kubetail`       | Path to the kubetail binary          |
+
+## Checks
+
+In `e2e/`.
+
+While working, against what is deployed:
+
+```sh
+uv run pytest -v -k <name>
+```
+
+Before you push:
+
+```sh
+make lint-e2e              # from the repo root: ruff
+```
+
+and the tests you changed, as above. `make test-e2e FULL=1` builds, deploys and runs the whole suite; CI runs it.
 
 ## Run the full suite
 
 From the repo root:
 
 ```sh
-make test-e2e
+make test-e2e FULL=1
 ```
 
 This builds the CLI and Docker images, brings up the kind cluster (reusing

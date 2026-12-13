@@ -70,8 +70,47 @@ func TestRenderAFirstReleaseWithNothingInIt(t *testing.T) {
 	}
 }
 
-// Only the CLI's release has downloads to check.
-func TestRenderNamesChecksumsForTheCLIAlone(t *testing.T) {
+// The desktop's release has downloads to check, as the CLI's does.
+func TestRenderNamesChecksumsForTheDesktop(t *testing.T) {
+	c := collection{Repo: testRepo, Tag: "desktop/v0.1.0", Range: "desktop/v0.1.0"}
+	got := render(notes{Summary: []string{"First."}}, c)
+	if !strings.HasSuffix(got, "signed in `SHA256SUMS.asc`.\n") {
+		t.Errorf("render does not name the checksums:\n%s", got)
+	}
+}
+
+// A release whose tag holds release-keys.json names both lists, every kind of
+// signature and every key's fingerprint.
+func TestRenderNamesTheReleaseKeys(t *testing.T) {
+	c := collection{Repo: testRepo, Tag: "cli/v0.1.0", Range: "cli/v0.1.0", Keys: keysAtV010}
+	got := render(notes{Summary: []string{"First."}}, c)
+	want := "\nEach download's SHA-256 is in `SHA256SUMS` and its SHA-512 in `SHA512SUMS`. " +
+		"Each list is signed with the release key pair, ML-DSA-87 in `<list>.sig` and ECDSA P-384 in `<list>.p384.sig`, " +
+		"and with GPG, in `<list>.asc`.\n" +
+		"\nCheck the release keys' fingerprints against https://www.kubetail.com/security/release-keys before you trust them:\n\n" +
+		"- ML-DSA-87: `" + fingerprintOfA + "`\n" +
+		"- ECDSA P-384: `" + fingerprintOfC + "`\n" +
+		"- GPG: `" + keyA + "`\n"
+	if !strings.HasSuffix(got, want) {
+		t.Errorf("render does not name the release keys:\n%s", got)
+	}
+}
+
+// With no GPG key pinned at the tag, the notes name the release key pair alone.
+func TestRenderNamesTheReleaseKeyPairAlone(t *testing.T) {
+	c := collection{Repo: testRepo, Tag: "cli/v0.1.0", Range: "cli/v0.1.0",
+		Keys: fingerprints{MLDSA87: fingerprintOfA, ECDSAP384: fingerprintOfC}}
+	got := render(notes{Summary: []string{"First."}}, c)
+	want := "before you trust them:\n\n" +
+		"- ML-DSA-87: `" + fingerprintOfA + "`\n" +
+		"- ECDSA P-384: `" + fingerprintOfC + "`\n"
+	if !strings.HasSuffix(got, want) {
+		t.Errorf("render does not name the release key pair:\n%s", got)
+	}
+}
+
+// An image's release has no downloads to check.
+func TestRenderNamesNoChecksumsForAnImage(t *testing.T) {
 	c := collection{Repo: testRepo, Tag: "dashboard/v0.1.0", Range: "dashboard/v0.1.0"}
 	got := render(notes{Summary: []string{"First."}}, c)
 	if strings.Contains(got, "SHA256SUMS") {

@@ -1,0 +1,132 @@
+name: publish-cli-obs
+
+# Publishes a CLI final to the Open Build Service as
+# home:kubetail/kubetail-cli, which builds from the release's vendored source.
+# A pre-release sends no `released`, so only finals are published.
+# check-builds-cli.yml builds and installs the package from main's files daily,
+# and check-channels-cli.yml checks the published channel daily.
+
+permissions:
+  contents: read
+
+on:
+  # publish.yml calls it when a release is published. A called workflow sees
+  # the caller's event, so the steps read the tag; the inputs serve a dispatch.
+  workflow_call:
+    inputs:
+      version:
+        description: "Version to release"
+        required: false
+        type: string
+      dry_run:
+        description: "Dry run"
+        required: false
+        type: boolean
+        default: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release"
+        required: true
+        type: string
+      dry_run:
+        description: "Dry run"
+        required: false
+        type: boolean
+        default: true
+
+jobs:
+  publish:
+    name: Publish · OBS
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && (github.event_name == 'workflow_dispatch'
+        || startsWith(github.event.release.tag_name, 'cli/v'))
+    runs-on: ubuntu-24.04
+    environment: production
+    steps:
+      - id: config
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]; then
+            echo "version=$INPUT_VERSION" >> $GITHUB_OUTPUT
+            echo "dry_run=$INPUT_DRY_RUN" >> $GITHUB_OUTPUT
+          else
+            echo "version=${GITHUB_REF#refs/tags/cli/v}" >> $GITHUB_OUTPUT
+            echo "dry_run=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Install dependencies
+        run: |
+          sudo apt install -y osc
+
+      - name: Checkout this repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            .github/ci-config/obs/kubetail-cli
+            cli/scripts/render-obs-package.sh
+          sparse-checkout-cone-mode: false
+          path: kubetail
+          persist-credentials: false
+
+      # The script reads the version, the SHA-256 and the Go floor from the
+      # release's archive, so a dispatch from main renders an older release
+      # with that release's Go.
+      - name: Download the vendored source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.config.outputs.version }}
+        run: |
+          gh release download "cli/v$VERSION" -R kubetail-org/kubetail --dir downloads \
+            --pattern SHA256SUMS --pattern "kubetail-$VERSION-vendored.tar.gz"
+          cd downloads
+          tr -d '\r' < SHA256SUMS | grep -Fx "$(sha256sum "kubetail-$VERSION-vendored.tar.gz")"
+
+      - name: Configure osc and checkout project
+        env:
+          OBS_USERNAME: ${{ vars.OBS_USERNAME }}
+          OBS_PASSWORD: ${{ secrets.OBS_PASSWORD }}
+        run: |
+          cat > ~/.oscrc <<EOF
+          [general]
+          apiurl = https://api.opensuse.org
+
+          [https://api.opensuse.org]
+          user = ${OBS_USERNAME}
+          pass = ${OBS_PASSWORD}
+          EOF
+
+          osc checkout home:kubetail/kubetail-cli
+
+      - name: Execute templates
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+        run: |
+          bash kubetail/cli/scripts/render-obs-package.sh \
+            "downloads/kubetail-$VERSION-vendored.tar.gz" "home:kubetail/kubetail-cli"
+
+      - name: Publish to OBS
+        working-directory: "home:kubetail/kubetail-cli"
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+          DRY_RUN: ${{ steps.config.outputs.dry_run }}
+        run: |
+          osc addremove
+
+          osc status
+          osc diff
+
+          if [ "$DRY_RUN" = "false" ]; then
+            osc ci -m "Update _service and spec for ${VERSION}"
+          else
+            cat kubetail-cli.spec
+            cat _service
+          fi
+
+      - name: Cleanup
+        if: always()
+        run: |
+          rm -f ~/.oscrc

@@ -1,0 +1,253 @@
+name: ci-libs
+
+# libs/go-common, which every Go component imports. It ships inside the CLI,
+# so its tests run on every platform the CLI ships for. ci-cli.yml and
+# ci-cluster.yml run on a change to it too.
+
+permissions:
+  contents: read
+
+# ci.yml calls this; a dispatch runs it alone.
+on:
+  workflow_call:
+    inputs:
+      cache-mode:
+        description: ci.yml's dispatch input, passed down
+        type: string
+        default: ""
+  workflow_dispatch:
+    inputs:
+      cache-mode:
+        description: >-
+          use: restore the caches, save none. update: also save new ones.
+          rebuild: start the Go caches from empty and save them. Off main, a
+          saved cache is that branch's alone; PRs never read it.
+        type: choice
+        options:
+          - use
+          - update
+          - rebuild
+        default: use
+
+env:
+  # Whether this run saves caches. Nothing else decides it.
+  #   use      Restore the caches and save none. Every pull request, since a
+  #            copy per PR would push the repo past its cache limit.
+  #   update   Also save a new Go cache per job and runner. Every push to main.
+  #   rebuild  Start the Go caches from empty, then save them.
+  # A dispatch takes its input. Prune · Caches deletes the caches a save
+  # replaced.
+  CACHE_MODE: ${{ inputs.cache-mode || github.ref == 'refs/heads/main' && 'update' || 'use' }}
+
+jobs:
+  # Picks the jobs to run. Each line of `jobs` is a group of jobs and the
+  # path-filters.yml keys that run it: on a pull request, when a path under one
+  # of them changed; on any other event, always.
+  #
+  # Every other job needs this one, so its `if:` gates the whole workflow:
+  # GitHub starts push runs in forks too, and a fork runs this only for a pull
+  # request or a dispatch.
+  plan:
+    name: Plan
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      || github.event_name == 'pull_request'
+      || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: read
+    outputs:
+      # For Prune · Caches: a job's `if:` cannot read `env`.
+      cache-mode: ${{ env.CACHE_MODE }}
+      go: ${{ fromJSON(steps.plan.outputs.jobs).go }}
+      legs: ${{ steps.plan.outputs.legs }}
+      runners: ${{ steps.plan.outputs.runners }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - id: plan
+        uses: ./.github/actions/plan
+        with:
+          # libs/proto generates libs/go-common's *.pb.go.
+          jobs: |
+            go: shared libs go-common proto
+
+  ##############################
+  # Lint and vet jobs
+  ##############################
+
+  libs-lint:
+    name: Lint
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-environment
+        with:
+          setup-go: "true"
+      - name: Lint
+        run: make lint-libs
+
+  # Vets each platform scripts/lib/go-builds.sh lists, on Linux: the Windows
+  # runners run tests alone, so this is the one place the _windows.go files
+  # are vetted. Then staticcheck, over every platform at once. Its Go cache
+  # holds every platform's build, so each check here starts warm.
+  libs-vet:
+    name: Vet
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: setup
+        uses: ./.github/actions/setup-environment
+        with:
+          setup-go: "true"
+          go-cache-key: ${{ github.job }}
+          go-cache-mode: ${{ env.CACHE_MODE }}
+      # Staticcheck keeps its analysis apart from GOCACHE, so it has a small
+      # cache of its own.
+      - name: Restore staticcheck cache
+        if: env.CACHE_MODE != 'rebuild'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/staticcheck
+          # Never matches, so restore-keys finds the newest cache.
+          key: doesntexist
+          restore-keys: ${{ github.job }}-ubuntu-24.04-run-
+      - name: Vet (linux)
+        run: make vet-libs FULL=1
+      # Each check runs after a failed one, so a run reports every finding.
+      - name: Vet (windows)
+        if: ${{ !cancelled() }}
+        env:
+          GOOS: windows
+        run: make vet-libs FULL=1
+      - name: Run staticcheck
+        if: ${{ !cancelled() }}
+        env:
+          STATICCHECK_CACHE: ${{ runner.temp }}/staticcheck
+        run: make staticcheck-libs
+      # After every check passed, so a failed job leaves the last caches the
+      # newest.
+      - name: Save staticcheck cache
+        if: env.CACHE_MODE != 'use'
+        uses: ./.github/actions/save-go-cache
+        with:
+          path: ${{ runner.temp }}/staticcheck
+          key: ${{ github.job }}-ubuntu-24.04-run-${{ github.run_id }}
+          restored-at: ${{ steps.setup.outputs.go-cache-restored-at }}
+          trim: ${{ runner.temp }}/staticcheck
+      - name: Save Go cache
+        if: env.CACHE_MODE != 'use'
+        uses: ./.github/actions/save-go-cache
+        with:
+          path: ${{ steps.setup.outputs.go-cache-path }}
+          key: ${{ steps.setup.outputs.go-cache-key }}
+          restored-at: ${{ steps.setup.outputs.go-cache-restored-at }}
+
+  ##############################
+  # Test jobs
+  ##############################
+
+  # Vet type-checks the build; this builds the packages, then runs the
+  # tests.
+  libs-test:
+    name: Build and Test
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # coverage-libs.yml runs the tests on macOS and Windows on every PR, so
+        # a PR runs linux/amd64 alone. main runs each OS and arch the CLI
+        # ships for.
+        include: ${{ fromJSON(needs.plan.outputs.legs) }}
+    runs-on: ${{ fromJSON(needs.plan.outputs.runners)[format('{0}-{1}', matrix.os, matrix.arch)] }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: setup
+        uses: ./.github/actions/setup-environment
+        with:
+          setup-make: "true"
+          setup-go: "true"
+          go-cache-key: ${{ github.job }}-${{ matrix.os }}-${{ matrix.arch }}
+          go-cache-mode: ${{ env.CACHE_MODE }}
+      # Builds, then runs the tests without and with the race detector, where
+      # the platform has one.
+      - name: Build and test
+        shell: bash
+        run: make test-libs FULL=1
+      # After every test passed, so a failed job leaves its runner's last cache
+      # the newest. The test flags must match a PR's, or a PR replays nothing.
+      - name: Save Go cache
+        if: env.CACHE_MODE != 'use'
+        uses: ./.github/actions/save-go-cache
+        with:
+          path: ${{ steps.setup.outputs.go-cache-path }}
+          key: ${{ steps.setup.outputs.go-cache-key }}
+          restored-at: ${{ steps.setup.outputs.go-cache-restored-at }}
+
+  ##############################
+  # Jobs a pull request skips
+  ##############################
+
+  # A PR runs one platform; main and a dispatch run these too.
+
+  # GOARCH=386 runs natively on the amd64 runner. It stands for the 32-bit
+  # architectures the packages build for (x86, armhf, armv7), whose tests no
+  # runner can run natively.
+  libs-test-386:
+    name: Test (linux, 386)
+    needs: plan
+    if: needs.plan.outputs.go == 'true' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Reads Build and Test's module cache and saves none.
+      - uses: ./.github/actions/setup-environment
+        with:
+          setup-go: "true"
+          go-cache-key: libs-test-linux-amd64
+          go-cache-mode: ${{ env.CACHE_MODE }}
+      - name: Build and test
+        run: GOARCH=386 make test-libs FULL=1
+
+  ##############################
+  # Cache jobs
+  ##############################
+
+  # Deletes the caches this run's saves replaced, so the ref holds one copy of
+  # each. It keeps the newest rather than this run's, so a failed save leaves
+  # the last good cache in place.
+  cache-prune:
+    name: Prune · Caches
+    needs:
+      - plan
+      - libs-vet
+      - libs-test
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.cache-mode != 'use'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/prune-caches
+      - uses: ./.github/actions/prune-caches
+        with:
+          caches: libs-vet libs-test

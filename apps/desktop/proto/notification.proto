@@ -1,0 +1,79 @@
+// Copyright 2024 The Kubetail Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Shared proto contract for host(Rust) <-> sidecar(Go) gRPC notifications.
+// This file is the single source of truth for the NotificationService wire
+// format, consumed by the Go sidecar (via protoc, see sidecar/grpc/notificationpb)
+// and the Rust host (via tonic-build, see src-tauri/build.rs).
+syntax = "proto3";
+
+package notification;
+
+option go_package = "github.com/kubetail-org/kubetail/apps/desktop/sidecar/grpc/notificationpb";
+
+// NotificationService carries what the native host reads of the notifications:
+// the unread counts its tray shows, and the ones it shows through the OS, with
+// no window open. The webview reads the notifications over GraphQL.
+service NotificationService {
+  // WatchUnreadNotificationsState sends the unread state at once, then again on
+  // each change to it. Each frame is the whole state.
+  rpc WatchUnreadNotificationsState(WatchUnreadNotificationsStateRequest) returns (stream UnreadNotificationsState);
+
+  // SubscribeOSNotificationEventFeed sends the newest 100 OS deliveries, newest
+  // first, then one BOOKMARK, then each new one in seq order, and again
+  // each of the newest 100 whose read changed. A seq the subscriber never
+  // hears of is one deleted before it was read.
+  rpc SubscribeOSNotificationEventFeed(SubscribeOSNotificationEventFeedRequest) returns (stream OSNotificationEventFeedFrame);
+}
+
+message WatchUnreadNotificationsStateRequest {}
+
+message SubscribeOSNotificationEventFeedRequest {}
+
+// UnreadNotificationsState counts the unread notifications, in all and by
+// severity.
+message UnreadNotificationsState {
+  int32 total = 1;
+  int32 critical = 2;
+  int32 warning = 3;
+  int32 info = 4;
+}
+
+message OSNotificationEventFeedFrame {
+  enum Type {
+    TYPE_UNSPECIFIED = 0;
+    // Carries a delivery: new, or sent before and now read.
+    EVENT = 1;
+    // Closes the snapshot, once, carrying none.
+    BOOKMARK = 2;
+  }
+  Type type = 1;
+  OSNotificationDelivery delivery = 2; // set on EVENT alone
+}
+
+// OSNotificationDelivery is a notification queued for the OS, which the host
+// decides whether to show. It carries labels, never a producer's title, body or
+// destination: the host words the text itself, and a press reaches the webview
+// by notification_id. Each label is text a producer read, to show as text.
+message OSNotificationDelivery {
+  string notification_id = 1;
+  string category = 2;
+  string event_type = 3;
+  string severity = 4;
+  map<string, string> labels = 5;
+  bool read = 6;
+  // Its delivery's place in commit order, from 1, never reused.
+  int64 seq = 7;
+  int64 created_at_unix_ms = 8; // by the sidecar's wall clock
+}

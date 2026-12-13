@@ -1,0 +1,154 @@
+name: publish-desktop-obs
+
+# Publishes a desktop final to the Open Build Service as
+# home:kubetail/kubetail-desktop, which builds from the release's vendored
+# source for openSUSE. Its templates and script are the triggering ref's and
+# its Go and Rust floors the archive's, so a dispatch from main can re-publish
+# a release with fixed packaging. A pre-release sends no `released`, and an
+# rc's RPM version would replace the final for every user, so only finals are
+# published. check-builds-desktop.yml builds and installs the package from
+# main's files daily.
+
+permissions:
+  contents: read
+
+on:
+  # publish.yml calls it when a release is published. A called workflow sees
+  # the caller's event, so the steps read the tag; the inputs serve a dispatch.
+  workflow_call:
+    inputs:
+      version:
+        description: "Version to publish"
+        required: false
+        type: string
+      dry_run:
+        description: "Dry run"
+        required: false
+        type: boolean
+        default: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish"
+        required: true
+        type: string
+      dry_run:
+        description: "Dry run"
+        required: false
+        type: boolean
+        default: true
+
+jobs:
+  publish:
+    name: Publish · OBS
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      && (github.event_name == 'workflow_dispatch'
+        || startsWith(github.event.release.tag_name, 'desktop/v'))
+    environment: production
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PROJECT: home:kubetail
+      PACKAGE: kubetail-desktop
+    steps:
+      - name: Config
+        id: config
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]; then
+            version="$INPUT_VERSION"
+            dry_run="$INPUT_DRY_RUN"
+          else
+            version="${RELEASE_TAG#desktop/v}"
+            dry_run="false"
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Not a desktop final: $version" >&2
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "dry_run=$dry_run"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y osc
+
+      - name: Checkout kubetail repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/ci-config/obs/kubetail-desktop
+            apps/desktop/scripts/render-obs-package.sh
+          sparse-checkout-cone-mode: false
+          fetch-depth: 1
+          path: kubetail
+
+      # The release's own archive, checked against its SHA256SUMS: the
+      # _service checks its SHA-256, and the spec requires the Go and Rust its
+      # go.mod and rust-toolchain.toml pin.
+      - name: Download vendored source
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+        run: |
+          gh release download "desktop/v$VERSION" --dir downloads \
+            --pattern SHA256SUMS --pattern "kubetail-desktop-$VERSION-vendored.tar.gz"
+          cd downloads
+          tr -d '\r' < SHA256SUMS | grep " kubetail-desktop-$VERSION-vendored.tar.gz$" | sha256sum -c -
+
+      - name: Configure osc and checkout project
+        env:
+          OBS_USERNAME: ${{ vars.OBS_USERNAME }}
+          OBS_PASSWORD: ${{ secrets.OBS_PASSWORD }}
+        run: |
+          cat > ~/.oscrc <<EOF
+          [general]
+          apiurl = https://api.opensuse.org
+
+          [https://api.opensuse.org]
+          user = ${OBS_USERNAME}
+          pass = ${OBS_PASSWORD}
+          EOF
+
+          osc checkout "$PROJECT/$PACKAGE"
+
+      - name: Execute templates
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+        run: |
+          bash kubetail/apps/desktop/scripts/render-obs-package.sh "$VERSION" \
+            "downloads/kubetail-desktop-$VERSION-vendored.tar.gz" "$PROJECT/$PACKAGE"
+
+      - name: Publish to OBS
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+          DRY_RUN: ${{ steps.config.outputs.dry_run }}
+        run: |
+          cd "$PROJECT/$PACKAGE"
+          osc addremove
+
+          osc status
+          osc diff
+
+          if [ "$DRY_RUN" = "false" ]; then
+            osc ci -m "Update _service and spec for ${VERSION}"
+          else
+            echo "========= _service ========="
+            cat _service
+
+            echo "========= kubetail-desktop.spec ========="
+            cat kubetail-desktop.spec
+          fi
+
+      - name: Cleanup
+        if: always()
+        run: |
+          rm -f ~/.oscrc
