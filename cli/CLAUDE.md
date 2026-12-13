@@ -1,6 +1,6 @@
 # cli — the `kubetail` command
 
-A Go CLI built with [Cobra](https://github.com/spf13/cobra): `logs`, `serve`, `cluster` (Kubetail's Helm release, through the Helm library in `libs/go-common/helm`) and `config init`. It also installs as a kubectl plugin, where it calls itself `kubectl kubetail` (`getCommandDisplayName`).
+A Go CLI built with [Cobra](https://github.com/spf13/cobra): `logs`, `serve`, `app`, `cluster` (Kubetail's Helm release, through the Helm library in `libs/go-common/helm`) and `config init`. It also installs as a kubectl plugin, where it calls itself `kubectl kubetail` (`getCommandDisplayName`).
 
 **The binary embeds the UI through the Dashboard module.** `make` from the repo root builds the UI, copies it in and builds `bin/kubetail`. A plain `go build` or `go test` here works without a built UI; `serve` then answers 404 for every page. A change in `libs/go-common`, `dashboard/pkg/app` or `dashboard/pkg/config` changes this binary.
 
@@ -30,6 +30,7 @@ CI also runs `make staticcheck-cli`.
 - **`headFlag` and `tailFlag` are package variables** shared by every command built with `addLogsCmdFlags`, so a value set in one subtest is still set in the next, and no test resets them. Don't add another flag that way.
 - **Flag names are kebab-case.** `applyFlagNormalization` accepts `_` for `-` in any flag and `--context` for `--kube-context`. `-h` is `--head`; `--help` has no shorthand.
 - **`Execute` starts the update check once cobra has resolved the command** (`cmd/update_check.go`). A subcommand's `PersistentPreRun` would replace the root's and skip it.
+- **`app`'s install commands are `apps/desktop/README.md`'s**: change both.
 - **A fatal error exits the process**: `cli.ExitOnError(err)` in `logs` and `cluster`, `zlog.Fatal()` in `serve` and `config init`. Neither returns, so code behind one cannot be tested: decide in a function that returns an error and exit in `Run`.
 
 ## Config

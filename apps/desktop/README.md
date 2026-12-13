@@ -15,7 +15,7 @@ Its releases are tagged `desktop/v<semver>`; the [CHANGELOG](../../CHANGELOG.md#
 
 ## Install
 
-Each [release](https://github.com/kubetail-org/kubetail/releases) attaches the app for macOS, Windows and Linux. A package manager also installs it and keeps it up to date:
+Each [release](https://github.com/kubetail-org/kubetail/releases) attaches the app for macOS, Windows and Linux. A package manager also installs it and keeps it up to date. `kubetail app` in the CLI starts the app, or lists those that suit the machine and runs the one chosen:
 
 ```sh
 # macOS (MacPorts), built from source, updated by port rather than in the app

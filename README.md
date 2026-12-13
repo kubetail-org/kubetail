@@ -144,6 +144,12 @@ kubetail cluster install
 kubetail config init
 ```
 
+**5. Start Kubetail Desktop, or install it**
+
+```console
+kubetail app
+```
+
 See the documentation for a full list of [commands](https://www.kubetail.com/docs/cli#subcommands). Have fun tailing your logs!
 
 ## Run Anywhere
