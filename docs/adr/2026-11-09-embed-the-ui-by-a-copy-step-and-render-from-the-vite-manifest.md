@@ -3,6 +3,7 @@ title: Embed the UI by a copy step and render from the Vite manifest
 date: 2026-11-09
 scope: cross-cutting
 status: Accepted
+amended_by: 2026-12-13-show-no-update-notice-in-the-dashboard-and-check-no-chart.md
 ---
 
 # Embed the UI by a copy step and render from the Vite manifest

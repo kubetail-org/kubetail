@@ -28,7 +28,6 @@ import (
 
 	sharedcfg "github.com/kubetail-org/kubetail/libs/go-common/config"
 	"github.com/kubetail-org/kubetail/libs/go-common/k8shelpers"
-	"github.com/kubetail-org/kubetail/libs/go-common/versioncheck"
 
 	"github.com/kubetail-org/kubetail/dashboard/graph/model"
 	clusterapi "github.com/kubetail-org/kubetail/dashboard/internal/cluster-api"
@@ -48,8 +47,6 @@ type Resolver struct {
 	hm                clusterapi.HealthMonitor
 	environment       sharedcfg.Environment
 	allowedNamespaces []string
-	versionChecker    versioncheck.Checker
-	helmReleaseLister helmReleaseLister
 	preferencesStore  *preferences.Store
 }
 

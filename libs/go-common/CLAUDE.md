@@ -63,6 +63,6 @@ What an ordinary change here can break, beside the root guide's list:
 
 ## Tests
 
-- **Fakes**: `k8s.io/client-go/kubernetes/fake` with reactors for the Kubernetes API (`k8shelpers/authorizer_test.go`); `mockLogFetcher` and `mockSourceWatcher` for a stream (`logs/stream_test.go`); `httptest` behind a URL field for the GitHub client (`versioncheck/github_test.go`).
-- **`k8shelpers/mock`, `logs/mock` and `versioncheck/mock` are for other packages' tests.**
+- **Fakes**: `k8s.io/client-go/kubernetes/fake` with reactors for the Kubernetes API (`k8shelpers/authorizer_test.go`); `mockLogFetcher` and `mockSourceWatcher` for a stream (`logs/stream_test.go`).
+- **`k8shelpers/mock` and `logs/mock` are for other packages' tests.**
 - **A watcher is awaited, not slept on**: `k8shelpers/kube-config-watcher_test.go` waits on a `sync.WaitGroup` its subscription feeds.

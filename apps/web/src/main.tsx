@@ -22,7 +22,6 @@ import { SessionProvider } from '@/lib/auth';
 import { KubeConfigEffect } from '@/lib/kubeconfig';
 import { PreferencesProvider } from '@/lib/preferences';
 import { ThemeEffect } from '@/lib/theme';
-import { UpdateNotificationProvider } from '@/lib/update-notifications';
 import { getBasename } from '@/lib/util';
 
 import { routes } from './routes';
@@ -39,9 +38,7 @@ createRoot(document.getElementById('root')!).render(
         <PreferencesProvider>
           <ThemeEffect />
           <KubeConfigEffect />
-          <UpdateNotificationProvider>
-            <RouterProvider router={router} />
-          </UpdateNotificationProvider>
+          <RouterProvider router={router} />
         </PreferencesProvider>
       </ApolloProvider>
     </SessionProvider>
