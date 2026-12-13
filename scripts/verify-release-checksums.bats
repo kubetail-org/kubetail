@@ -135,3 +135,21 @@ verify() {
   verify cli/v1.0.0 "$dir/cli/v1.0.0" kubetail-linux-amd64
   [ "$status" -eq 1 ]
 }
+
+@test "the file's line is read from the SHA512SUMS whose signatures verified" {
+  release cli/v1.0.0 old
+  out="$dir/cli/v1.0.0"
+  printf changed >"$out/kubetail-linux-amd64"
+  # An awk that, before the lookup, rewrites the release's SHA512SUMS to list
+  # the changed file, as a writer racing the check could.
+  mkdir "$dir/bin"
+  cat >"$dir/bin/awk" <<STUB
+#!/usr/bin/env bash
+printf '%s  kubetail-linux-amd64\n' "\$(printf changed | openssl dgst -sha512 -r | cut -d' ' -f1)" >"$out/SHA512SUMS"
+exec $(command -v awk) "\$@"
+STUB
+  chmod +x "$dir/bin/awk"
+  PATH=$dir/bin:$PATH verify cli/v1.0.0 "$out" kubetail-linux-amd64
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"does not match its line"* ]]
+}

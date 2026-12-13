@@ -1,32 +1,39 @@
 #!/usr/bin/env bash
-# Signs a desktop final's unsigned update manifest for the stable channel and
-# writes its DSSE envelope, latest.json, to <out dir>. The payload is the
-# manifest with `channel` added; each key of each signing pair signs it, and
-# the envelope's keyid names each key by its id.
+# Signs a final's update manifest for the stable channel and writes its DSSE
+# envelope, latest.json, to <out dir>. <product> is cli or desktop. The
+# desktop's payload is its release's unsigned manifest,
+# <release dir>/kubetail-desktop-<version>-update-manifest.json, with
+# `channel` added; the CLI's names only the version and the channel. Each key
+# of each signing pair signs it, and the envelope's keyid names each key by
+# its id.
 #
 # Before it reads a key, it requires:
-#   - <version> a final, the manifest's version, and the manifest exactly the
-#     shape write-update-manifest.sh writes;
-#   - the manifest vouched for by the release key pair: SHA512SUMS, .sig and
-#     .p384.sig beside it verify for desktop/v<version>
-#     (verify-release-checksums.sh, against KUBETAIL_RELEASE_KEYS).
+#   - <version> a final, and the desktop's manifest its version and exactly
+#     the shape write-update-manifest.sh writes;
+#   - the release vouched for by the release key pair: SHA512SUMS, .sig and
+#     .p384.sig in <release dir> verify for <product>/v<version>, against
+#     KUBETAIL_RELEASE_KEYS, and list the desktop's manifest
+#     (verify-release-checksums.sh). The CLI's manifest names no release file,
+#     so its statement alone is verified (verify-release-statement.sh).
 #
 # The signing pairs are the numbered slots whose two secrets are set:
-# DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_<n> and
-# DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_<n>, signed in slot order. A slot with
-# one secret set fails, as do two slots sharing a key and a slot sharing a key
-# with a pair of KUBETAIL_UPDATE_KEYS (by default the committed
-# update-keys.json) without being that pair. At least one signing pair must be
-# in KUBETAIL_UPDATE_KEYS, so an app built from it can take the next update. A
-# signing pair outside it reaches apps built when it was listed. Every check
-# passes before the envelope is written.
+# <PRODUCT>_UPDATE_MLDSA87_SIGNING_KEY_<n> and
+# <PRODUCT>_UPDATE_ECDSAP384_SIGNING_KEY_<n>, signed in slot order, where
+# <PRODUCT> is CLI or DESKTOP. A slot with one secret set fails, as do two
+# slots sharing a key and a slot sharing a key with a pair of
+# KUBETAIL_UPDATE_KEYS (by default the product's committed update-keys.json)
+# without being that pair. At least one signing pair must be in
+# KUBETAIL_UPDATE_KEYS, so a build from it can take the next update. A signing
+# pair outside it reaches builds made when it was listed. Every check passes
+# before the envelope is written.
 #
 # --throwaway-keys <dir>, for a dry run, reads no production key: it signs
-# SHA512SUMS beside the manifest again with a throwaway release key pair, and
 # the manifest with the first of two throwaway pairs, and writes the throwaway
-# update-keys.json listing both to <dir>.
+# update-keys.json listing both to <dir>. For the desktop it also signs
+# SHA512SUMS in <release dir> again with a throwaway release key pair; the
+# CLI's dry run verifies the release's own signatures.
 #
-#   bash scripts/sign-update-manifest.sh [--throwaway-keys <dir>] <manifest> <version> <out dir>
+#   bash scripts/sign-update-manifest.sh [--throwaway-keys <dir>] <cli|desktop> <release dir> <version> <out dir>
 set -euo pipefail
 
 scripts=$(cd "$(dirname "$0")" && pwd)
@@ -43,21 +50,37 @@ scripts=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=scripts/lib/dsse.sh
 . "$scripts/lib/dsse.sh"
 
-payload_type=application/vnd.kubetail.desktop-update.v1+json
-slot_pattern='^DESKTOP_UPDATE_(MLDSA87|ECDSAP384)_SIGNING_KEY_([1-9][0-9]*)$'
-
 throwaway=''
 if [ "${1:-}" = --throwaway-keys ]; then
   throwaway=${2:?usage: --throwaway-keys <dir>}
   shift 2
 fi
-if [ $# -ne 3 ]; then
-  echo "usage: sign-update-manifest.sh [--throwaway-keys <dir>] <manifest> <version> <out dir>" >&2
+if [ $# -ne 4 ]; then
+  echo "usage: sign-update-manifest.sh [--throwaway-keys <dir>] <cli|desktop> <release dir> <version> <out dir>" >&2
   exit 2
 fi
-manifest=$1 version=$2 out=$3
-keys=${KUBETAIL_UPDATE_KEYS:-$scripts/../apps/desktop/src-tauri/update-keys.json}
-# A final as the app's semver parses one: no leading zeros.
+product=$1 release=$2 version=$3 out=$4
+case "$product" in
+cli)
+  payload_type=application/vnd.kubetail.cli-update.v1+json
+  secret=CLI_UPDATE
+  default_keys=$scripts/../cli/internal/updatecheck/update-keys.json
+  ;;
+desktop)
+  payload_type=application/vnd.kubetail.desktop-update.v1+json
+  secret=DESKTOP_UPDATE
+  default_keys=$scripts/../apps/desktop/src-tauri/update-keys.json
+  ;;
+*)
+  echo "not a product with update manifests: $product" >&2
+  exit 2
+  ;;
+esac
+tag=$product/v$version
+manifest=$release/kubetail-desktop-$version-update-manifest.json
+slot_pattern="^${secret}_(MLDSA87|ECDSAP384)_SIGNING_KEY_([1-9][0-9]*)\$"
+keys=${KUBETAIL_UPDATE_KEYS:-$default_keys}
+# A final as each product's semver parses one: no leading zeros.
 if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
   echo "the stable channel takes finals only, not $version" >&2
   exit 1
@@ -65,7 +88,7 @@ fi
 ml_dsa_require_openssl
 
 # The contract between every past release's manifest and this signer.
-if ! jq -e '
+if [ "$product" = desktop ] && ! jq -e '
   def entry:
     type == "object"
     and keys == ["minisign_signature", "sha512", "size", "url"]
@@ -85,7 +108,7 @@ if ! jq -e '
   exit 1
 fi
 # Compared in jq: $(...) would drop a trailing newline the payload keeps.
-if ! jq -e --arg version "$version" '.version == $version' "$manifest" >/dev/null; then
+if [ "$product" = desktop ] && ! jq -e --arg version "$version" '.version == $version' "$manifest" >/dev/null; then
   echo "$manifest is version $(jq .version "$manifest"), not $version" >&2
   exit 1
 fi
@@ -95,17 +118,22 @@ trap 'rm -rf "$tmp"' EXIT
 
 if [ -n "$throwaway" ]; then
   mkdir "$tmp/throwaway"
-  jq -n --argjson current "$(update_keys_throwaway_pair "$tmp/throwaway" release)" '{$current}' \
-    >"$tmp/throwaway/release-keys.json"
-  export KUBETAIL_RELEASE_KEYS="$tmp/throwaway/release-keys.json"
-  RELEASE_MLDSA87_SIGNING_KEY=$(cat "$tmp/throwaway/release.ml_dsa_87.key")
-  RELEASE_ECDSAP384_SIGNING_KEY=$(cat "$tmp/throwaway/release.ecdsa_p384.key")
-  export RELEASE_MLDSA87_SIGNING_KEY RELEASE_ECDSAP384_SIGNING_KEY
-  sums="$(dirname "$manifest")/SHA512SUMS"
-  release_checksums_statement "desktop/v$version" SHA512SUMS "$sums" >"$tmp/throwaway/statement"
-  bash "$scripts/sign-release.sh" "$tmp/throwaway/statement"
-  cp "$tmp/throwaway/statement.sig" "$sums.sig"
-  cp "$tmp/throwaway/statement.p384.sig" "$sums.p384.sig"
+  # A CLI dry run checks the release's own signatures, against the committed
+  # release keys: that reads no secret, and a release the real run would
+  # refuse fails the dry run too.
+  if [ "$product" = desktop ]; then
+    jq -n --argjson current "$(update_keys_throwaway_pair "$tmp/throwaway" release)" '{$current}' \
+      >"$tmp/throwaway/release-keys.json"
+    export KUBETAIL_RELEASE_KEYS="$tmp/throwaway/release-keys.json"
+    RELEASE_MLDSA87_SIGNING_KEY=$(cat "$tmp/throwaway/release.ml_dsa_87.key")
+    RELEASE_ECDSAP384_SIGNING_KEY=$(cat "$tmp/throwaway/release.ecdsa_p384.key")
+    export RELEASE_MLDSA87_SIGNING_KEY RELEASE_ECDSAP384_SIGNING_KEY
+    sums=$release/SHA512SUMS
+    release_checksums_statement "$tag" SHA512SUMS "$sums" >"$tmp/throwaway/statement"
+    bash "$scripts/sign-release.sh" "$tmp/throwaway/statement"
+    cp "$tmp/throwaway/statement.sig" "$sums.sig"
+    cp "$tmp/throwaway/statement.p384.sig" "$sums.p384.sig"
+  fi
 
   mkdir -p "$throwaway"
   keys="$throwaway/update-keys.json"
@@ -117,11 +145,14 @@ if [ -n "$throwaway" ]; then
       unset "$var"
     fi
   done
-  DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_1=$(cat "$tmp/throwaway/pair-1.ml_dsa_87.key")
-  DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_1=$(cat "$tmp/throwaway/pair-1.ecdsa_p384.key")
-  export DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_1 DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_1
+  export "${secret}_MLDSA87_SIGNING_KEY_1=$(cat "$tmp/throwaway/pair-1.ml_dsa_87.key")"
+  export "${secret}_ECDSAP384_SIGNING_KEY_1=$(cat "$tmp/throwaway/pair-1.ecdsa_p384.key")"
 fi
-bash "$scripts/verify-release-checksums.sh" "desktop/v$version" "$(dirname "$manifest")" "$(basename "$manifest")" >/dev/null
+if [ "$product" = desktop ]; then
+  bash "$scripts/verify-release-checksums.sh" "$tag" "$release" "$(basename "$manifest")" >/dev/null
+else
+  bash "$scripts/verify-release-statement.sh" "$tag" "$release" >/dev/null
+fi
 
 bash "$scripts/check-update-keys.sh" "$keys"
 mkdir "$tmp/listed"
@@ -140,7 +171,7 @@ slots=$(
 
 pairs=()
 for slot in $slots; do
-  ml=DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_$slot ec=DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_$slot
+  ml=${secret}_MLDSA87_SIGNING_KEY_$slot ec=${secret}_ECDSAP384_SIGNING_KEY_$slot
   # A workflow passes an unset secret as an empty value.
   if [ -z "${!ml:-}" ] && [ -z "${!ec:-}" ]; then
     continue
@@ -180,12 +211,16 @@ for ((a = 0; a < ${#pairs[@]}; a++)); do
   done
 done
 if [ "$in_list" != true ]; then
-  echo "no signing pair is in $keys, so apps built from it would take no later update" >&2
+  echo "no signing pair is in $keys, so builds from it would take no later update" >&2
   exit 1
 fi
 
 payload="$tmp/payload"
-jq -cj '. + {channel: "stable"}' "$manifest" >"$payload"
+if [ "$product" = desktop ]; then
+  jq -cj '. + {channel: "stable"}' "$manifest" >"$payload"
+else
+  jq -ncj --arg version "$version" '{version: $version, channel: "stable"}' >"$payload"
+fi
 signed="$tmp/signed"
 dsse_pae "$payload_type" "$payload" >"$signed"
 signatures=()

@@ -118,7 +118,8 @@ func TestRun_ChecksTheChannelsCaller(t *testing.T) {
 }
 
 // A publish-*.yml that publish.yml does not call fails, except
-// publish-desktop-updates.yml, which it dispatches.
+// publish-cli-updates.yml and publish-desktop-updates.yml, which it
+// dispatches.
 func TestRun_ChecksThePublishCaller(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -126,7 +127,8 @@ func TestRun_ChecksThePublishCaller(t *testing.T) {
 		wantErr string
 	}{
 		{"misses a channel", "publish-b.yml", "publish.yml: no job calls publish-b.yml"},
-		{"skips the updates", "publish-desktop-updates.yml", ""},
+		{"skips the desktop's updates", "publish-desktop-updates.yml", ""},
+		{"skips the CLI's updates", "publish-cli-updates.yml", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

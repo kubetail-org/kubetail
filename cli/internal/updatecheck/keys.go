@@ -57,16 +57,17 @@ type Keys struct {
 // keys exist each is a placeholder, which the release refuses
 // (scripts/check-update-keys.sh).
 func TrustedKeys() Keys {
-	keys, err := parseKeys(updateKeysJSON)
+	keys, err := ParseKeys(updateKeysJSON)
 	if err != nil {
 		panic(fmt.Sprintf("update-keys.json: %v", err)) // coverage:ignore the embedded file parses, as TestTrustedKeys_IsAListOfPairs checks
 	}
 	return keys
 }
 
-// parseKeys reads an update-keys.json, refusing a field it does not know and
-// a missing or null list, as the desktop's serde does.
-func parseKeys(data []byte) (Keys, error) {
+// ParseKeys reads an update-keys.json as TrustedKeys reads the embedded one,
+// refusing a field it does not know and a missing or null list, as the
+// desktop's serde does.
+func ParseKeys(data []byte) (Keys, error) {
 	var keys struct {
 		Pairs *[]Pair `json:"pairs"`
 	}

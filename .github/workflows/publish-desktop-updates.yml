@@ -89,7 +89,7 @@ jobs:
       - name: Check the release
         env:
           VERSION: ${{ steps.config.outputs.version }}
-        run: bash scripts/check-desktop-release-published.sh "$VERSION"
+        run: bash scripts/check-release-published.sh desktop "$VERSION"
 
   # The update pairs' secrets. It runs main's code and key policy, checked
   # out at the dispatch's commit, and takes from the release only its unsigned
@@ -138,7 +138,7 @@ jobs:
 
       # The release may have changed while this job awaited approval.
       - name: Check the release is still a published final
-        run: bash scripts/check-desktop-release-published.sh "$VERSION"
+        run: bash scripts/check-release-published.sh desktop "$VERSION"
 
       # Signs with each slot whose two secrets are set
       # (apps/desktop/docs/update-keys.md). An offline pair has no slot.
@@ -157,8 +157,7 @@ jobs:
           if [ "$DRY_RUN" = true ]; then
             throwaway=(--throwaway-keys throwaway)
           fi
-          bash scripts/sign-update-manifest.sh "${throwaway[@]}" \
-            "release/kubetail-desktop-$VERSION-update-manifest.json" "$VERSION" envelope
+          bash scripts/sign-update-manifest.sh "${throwaway[@]}" desktop release "$VERSION" envelope
           echo "run_attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
       - name: Upload the envelope
@@ -295,7 +294,7 @@ jobs:
             > live/latest.json
 
       - name: Check the upload
-        run: bash scripts/check-update-upload.sh "$UPDATE_KEYS" live envelope "$VERSION" "$FORCE"
+        run: bash scripts/check-update-upload.sh desktop "$UPDATE_KEYS" live envelope "$VERSION" "$FORCE"
 
       # The release may have changed while this job awaited approval.
       - name: Check the release is still a published final
@@ -303,7 +302,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: bash scripts/check-desktop-release-published.sh "$VERSION"
+        run: bash scripts/check-release-published.sh desktop "$VERSION"
 
       # Nothing is invalidated: the cache lifetime is enough.
       - name: Upload

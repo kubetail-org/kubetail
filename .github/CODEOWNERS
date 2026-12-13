@@ -11,11 +11,13 @@
 /scripts/write-update-manifest.sh           @amorey
 /scripts/check-update-upload.sh             @amorey
 /scripts/check-signing-policy-current.sh    @amorey
-/scripts/check-desktop-release-published.sh @amorey
+/scripts/check-release-published.sh         @amorey
+/scripts/verify-release-statement.sh        @amorey
 /scripts/download-live-update-envelope.sh   @amorey
 /scripts/lib/                               @amorey
 /.github/workflows/release-cli.yml          @amorey
 /.github/workflows/release-desktop.yml      @amorey
 /.github/workflows/publish-desktop-updates.yml @amorey
+/.github/workflows/publish-cli-updates.yml  @amorey
 /.github/workflows/publish.yml              @amorey
 /.github/CODEOWNERS                         @amorey
