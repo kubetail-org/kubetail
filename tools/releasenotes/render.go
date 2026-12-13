@@ -107,11 +107,12 @@ func render(n notes, c collection) string {
 		b.WriteString("\nEach download's SHA-256 is in `SHA256SUMS` and its SHA-512 in `SHA512SUMS`. " +
 			"Each list is signed with the release key pair, ML-DSA-87 in `<list>.sig` and ECDSA P-384 in `<list>.p384.sig`, " +
 			"and with GPG, in `<list>.asc`.\n")
-		fmt.Fprintf(&b, "\nThe release keys' fingerprints are `%s` (ML-DSA-87) and `%s` (ECDSA P-384)", c.Keys.MLDSA87, c.Keys.ECDSAP384)
+		fmt.Fprintf(&b, "\nCheck the release keys' fingerprints against %s before you trust them:\n\n", releaseKeysPage)
+		fmt.Fprintf(&b, "- ML-DSA-87: `%s`\n", c.Keys.MLDSA87)
+		fmt.Fprintf(&b, "- ECDSA P-384: `%s`\n", c.Keys.ECDSAP384)
 		if c.Keys.GPG != "" {
-			fmt.Fprintf(&b, ", and the GPG key's `%s`", c.Keys.GPG)
+			fmt.Fprintf(&b, "- GPG: `%s`\n", c.Keys.GPG)
 		}
-		fmt.Fprintf(&b, ". Check them against %s before you trust them.\n", releaseKeysPage)
 	default:
 		b.WriteString("\nEach download's SHA-256 is in `SHA256SUMS`, signed in `SHA256SUMS.asc`.\n")
 	}

@@ -87,8 +87,10 @@ func TestRenderNamesTheReleaseKeys(t *testing.T) {
 	want := "\nEach download's SHA-256 is in `SHA256SUMS` and its SHA-512 in `SHA512SUMS`. " +
 		"Each list is signed with the release key pair, ML-DSA-87 in `<list>.sig` and ECDSA P-384 in `<list>.p384.sig`, " +
 		"and with GPG, in `<list>.asc`.\n" +
-		"\nThe release keys' fingerprints are `" + fingerprintOfA + "` (ML-DSA-87) and `" + fingerprintOfC + "` (ECDSA P-384), " +
-		"and the GPG key's `" + keyA + "`. Check them against https://www.kubetail.com/security/release-keys before you trust them.\n"
+		"\nCheck the release keys' fingerprints against https://www.kubetail.com/security/release-keys before you trust them:\n\n" +
+		"- ML-DSA-87: `" + fingerprintOfA + "`\n" +
+		"- ECDSA P-384: `" + fingerprintOfC + "`\n" +
+		"- GPG: `" + keyA + "`\n"
 	if !strings.HasSuffix(got, want) {
 		t.Errorf("render does not name the release keys:\n%s", got)
 	}
@@ -99,8 +101,9 @@ func TestRenderNamesTheReleaseKeyPairAlone(t *testing.T) {
 	c := collection{Repo: testRepo, Tag: "cli/v0.1.0", Range: "cli/v0.1.0",
 		Keys: fingerprints{MLDSA87: fingerprintOfA, ECDSAP384: fingerprintOfC}}
 	got := render(notes{Summary: []string{"First."}}, c)
-	want := "\nThe release keys' fingerprints are `" + fingerprintOfA + "` (ML-DSA-87) and `" + fingerprintOfC + "` (ECDSA P-384). " +
-		"Check them against https://www.kubetail.com/security/release-keys before you trust them.\n"
+	want := "before you trust them:\n\n" +
+		"- ML-DSA-87: `" + fingerprintOfA + "`\n" +
+		"- ECDSA P-384: `" + fingerprintOfC + "`\n"
 	if !strings.HasSuffix(got, want) {
 		t.Errorf("render does not name the release key pair:\n%s", got)
 	}
