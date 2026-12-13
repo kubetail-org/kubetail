@@ -75,26 +75,10 @@ jobs:
             echo "dry_run=$dry_run"
           } >> "$GITHUB_OUTPUT"
 
-      # The checkout is one commit deep, so the push's base must be a commit
-      # the fork already has: from upstream's master, git would send the
-      # whole tree instead of the manifests.
-      - name: Sync fork with upstream
-        if: steps.config.outputs.dry_run != 'true'
-        env:
-          GH_TOKEN: ${{ secrets.AMOREY_PAT }}
-        run: |
-          for attempt in 1 2 3; do
-            gh repo sync "$FORK_REPO" --source "$UPSTREAM_REPO" --branch master && exit 0
-            echo "attempt $attempt failed" >&2
-            sleep $((attempt * 15))
-          done
-          gh repo sync "$FORK_REPO" --source "$UPSTREAM_REPO" --branch master
-
-      - name: Checkout winget-pkgs fork
+      - name: Checkout winget-pkgs upstream repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: "${{ env.FORK_REPO }}"
-          ref: master
+          repository: "${{ env.UPSTREAM_REPO }}"
           sparse-checkout: ${{ env.PACKAGE_DIR }}
           sparse-checkout-cone-mode: false
           path: winget-pkgs
@@ -215,8 +199,22 @@ jobs:
             exit 0
           fi
 
-          # A branch left by a run that failed before its PR has no PR, so it
-          # is replaced by this run's commit.
+          # The checkout is one commit deep, so the branch is first pointed at
+          # the commit's parent: without a base the fork advertises, git would
+          # send the whole tree instead of the manifests. A branch left by a
+          # run that failed before its PR has no PR, so it is replaced.
+          base_sha="$(git rev-parse HEAD^)"
+          branch_ref="refs/heads/${BRANCH_NAME}"
+          existing_ref="$(retry gh api "repos/${FORK_REPO}/git/matching-refs/heads/${BRANCH_NAME}" \
+            --jq ".[] | select(.ref == \"${branch_ref}\") | .ref")"
+          if [ -n "$existing_ref" ]; then
+            retry gh api --method PATCH "repos/${FORK_REPO}/git/${branch_ref}" \
+              -f sha="$base_sha" -F force=true > /dev/null
+          else
+            retry gh api --method POST "repos/${FORK_REPO}/git/refs" \
+              -f ref="$branch_ref" -f sha="$base_sha" > /dev/null
+          fi
+
           retry git push --force --set-upstream fork "${BRANCH_NAME}"
 
           retry gh pr create \
